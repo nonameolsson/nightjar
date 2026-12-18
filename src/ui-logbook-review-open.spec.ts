@@ -129,9 +129,12 @@ describe('opening a round or a fix of the Review', () => {
 			'data-open="review-round-2"'
 		]);
 		expect(svg).toContain(
-			'role="button" tabindex="0" aria-expanded="false" aria-controls="review-round-1" aria-label="Review round 1: changes asked. Open its entries" data-open="review-round-1" data-part="part-3"'
+			'role="button" tabindex="0" aria-expanded="false" aria-controls="review-round-1" aria-label="Round 1 of 3: Standards yours + 1 issue, Spec 1 issue. Open its entries" data-open="review-round-1" data-part="part-3"'
 		);
-		expect(svg).toContain('aria-label="Review round 2: approved. Open its entries"');
+		// the name starts with the round's visible title and says what each axis says (WCAG Label in Name)
+		expect(svg).toContain(
+			'aria-label="Round 2 of 3: Standards approved, Spec approved. Open its entries"'
+		);
 		expect(svg).toContain('aria-label="Review fix 1: took 1 issue. Open its entries"');
 		// a button is no part of a link: the part's own link holds its box and its words only
 		const link = svg.slice(
@@ -161,9 +164,8 @@ describe('opening a round or a fix of the Review', () => {
 		expect(panel).toContain('aria-label="Spec"');
 		expect(panel).toContain('Two things to change.');
 		// the issues with their file and line, each by who clears it
-		expect(panel).toContain(
-			'<code>src/a.ts:12</code> It escapes twice. <small class="">a Session can fix it</small>'
-		);
+		expect(panel).toContain('<code>src/a.ts:12</code> It escapes twice.</span>');
+		// an issue a Session can fix says nothing more: its grey loop already does
 		expect(panel).toMatch(
 			/<li data-fix="person">[^]*?<code>src\/a\.ts:12<\/code> Pick a cache size\. <small class="lb-yours-t">yours to decide<\/small>/
 		);
@@ -261,16 +263,21 @@ describe('the Review as a list for a phone', () => {
 		).toEqual(['Start', 'Ticket #1', 'Review', 'Draft pull request']);
 		expect(s).toContain('<span class="lb-sw">approved in round 2</span>');
 		// round 1: Standards 2 issues (one yours), Spec 1 issue; the fix between; round 2 approved
-		const rows = [...s.matchAll(/<button type="button" [^>]*aria-label="([^"]*)"/g)].map(
-			(m) => m[1]
+		// a row's button is named by its visible words, with a hidden "Open its entries" after them
+		const rows = [...s.matchAll(/<button type="button" [^>]*>([^]*?)<\/button>/g)].map((m) =>
+			m[1]
+				?.replace(/<[^>]*>/g, ' ')
+				.replace(/\s+/g, ' ')
+				.trim()
 		);
 		expect(rows).toEqual([
-			'Review round 1: changes asked. Open its entries',
-			'Review fix 1: took 1 issue. Open its entries',
-			'Review round 2: approved. Open its entries'
+			'Round 1 of 3 Standards yours + 1 issue Spec 1 issue Open its entries',
+			'fix 1 took 1 issue Open its entries',
+			'Round 2 of 3 Standards approved Spec approved Open its entries'
 		]);
+		expect(s).not.toContain('aria-label="Review round ');
 		expect(s).toContain('<span class="lb-rn">Round 1 of 3</span>');
-		expect(s).toContain('Standards <b>yours, 1 more</b>');
+		expect(s).toContain('Standards <b>yours + 1 issue</b>');
 		expect(s).toContain('Spec <b>1 issue</b>');
 		expect(s).toContain('data-open="review-round-1" data-part="part-3"');
 	});
@@ -279,7 +286,7 @@ describe('the Review as a list for a phone', () => {
 		const s = stack(card(partsOf(book(started(), ...built(), pass([issue('x')], [])), reading, 2)));
 		expect(s.match(/lb-here/g)).toHaveLength(1);
 		expect(s).toMatch(
-			/<li class="lb-rr lb-fixrow lb-here" aria-current="step"><button [^>]*aria-label="Review fix 1: running/
+			/<li class="lb-rr lb-fixrow lb-here" aria-current="step"><button [^>]*><span class="lb-rn">fix 1<\/span>[^]*?running/
 		);
 		expect(s).toContain(
 			'<li class="lb-slotrow"><span class="lb-rn">Round 2 of 3</span><span class="lb-ax2">runs after fix 1</span></li>'

@@ -167,7 +167,7 @@
 .lb-loop-head { fill: var(--muted); }
 .lb-yours { fill: var(--ask); }
 /* a mark that settles, turns in or draws moves by transform and opacity only, about its own centre (src/browser/logbook.ts); its ring is one thin circle that opens and goes */
-.wm-svg :is(.lb-done, .lb-yours, .lb-loop, .lb-loop-head, .lb-failed, .lb-cross, .lb-ring) { transform-box: fill-box; transform-origin: center; }
+.wm-svg :is(.lb-done, .lb-yours, .lb-loopmark, .lb-failed, .lb-cross, .lb-ring) { transform-box: fill-box; transform-origin: center; }
 .lb-ring { fill: none; pointer-events: none; stroke-width: 1.5; }
 .lb-ring-done { stroke: var(--built); }
 .lb-ring-ask { stroke: var(--ask); }
@@ -263,7 +263,7 @@
 .wm-svg [role="button"] { cursor: pointer; }
 .wm-svg [role="button"]:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .wm-svg .wm-col[role="button"]:hover > .wm-round { stroke: var(--muted); }
-.wm-svg .wm-col[aria-expanded="true"] > .wm-round, .wm-svg .wm-fix[aria-expanded="true"] > .wm-pill { fill: color-mix(in oklab, var(--accent) 12%, var(--bg)); }
+.wm-svg .wm-col[aria-expanded="true"] > .wm-round, .wm-svg .wm-fix[aria-expanded="true"] > .wm-pill { fill: color-mix(in oklab, var(--accent) 22%, var(--bg)); }
 .wm-svg .wm-fix[role="button"]:hover > .wm-pill { stroke: var(--muted); }
 /* the entries a round or a fix opens: each axis with its mark and word, its issues one to a line with the mark of who clears it, and the links to its Sessions */
 .lb-axis h4 { align-items: center; display: flex; flex-wrap: wrap; font-size: var(--text-md); font-weight: 600; gap: var(--space-1) var(--space-2); margin: var(--space-3) 0 var(--space-1); }

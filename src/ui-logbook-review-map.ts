@@ -18,6 +18,8 @@ const MARK_W = 16;
 // a round's column: its inner pad, its least width, and the height of an axis's row
 const COL_PAD = 8;
 const COL_MIN = 156;
+// the most the latest round widens to, so its issue text wraps in two lines of about 40 characters
+const LATEST_MAX = 264;
 const ROW = 20;
 const ISSUE_LINE = 15;
 // the gap between two columns, which holds the fix chip
@@ -45,7 +47,8 @@ export function markSvg(kind: MarkKind, cx: number, cy: number, size = 1): Html 
 		case 'done':
 			return html`<circle class="lb-done" ${c} r="${n(4.5 * size)}"/>`;
 		case 'reading':
-			return liveMark(cx, cy, true);
+			// still: of the marks of one part in flight only its header's turns (Quiet Motion Rule: motion says where a thing went, once)
+			return liveMark(cx, cy);
 		case 'yours': {
 			const r = 5 * size;
 			return html`<path class="lb-yours" d="M${n(cx)} ${n(cy - r)}L${n(cx + r)} ${n(cy)}L${n(cx)} ${n(cy + r)}L${n(cx - r)} ${n(cy)}Z"/>`;
@@ -56,10 +59,8 @@ export function markSvg(kind: MarkKind, cx: number, cy: number, size = 1): Html 
 			const ex = cx + r * 0.5;
 			const ey = cy - r * 0.866;
 			const h = 2 * size;
-			return joinHtml([
-				html`<path class="lb-loop" d="M${n(cx + r)} ${n(cy)}A${n(r)} ${n(r)} 0 1 1 ${n(ex)} ${n(ey)}"/>`,
-				html`<path class="lb-loop-head" d="M${n(ex + h * 0.866)} ${n(ey + h * 0.5)}L${n(ex - h * 0.5)} ${n(ey + h * 0.866)}L${n(ex + h * 0.5)} ${n(ey - h * 0.866)}Z"/>`
-			]);
+			// one group, so the arc and its arrowhead move about one centre when the mark arrives
+			return html`<g class="lb-loopmark"><path class="lb-loop" d="M${n(cx + r)} ${n(cy)}A${n(r)} ${n(r)} 0 1 1 ${n(ex)} ${n(ey)}"/><path class="lb-loop-head" d="M${n(ex + h * 0.866)} ${n(ey + h * 0.5)}L${n(ex - h * 0.5)} ${n(ey + h * 0.866)}L${n(ex + h * 0.5)} ${n(ey - h * 0.866)}Z"/></g>`;
 		}
 		case 'cross': {
 			const r = 4.5 * size;
@@ -103,7 +104,8 @@ export function axisSaid(a: RoundAxis): Said {
 				const yours = person === 1 ? 'yours' : `${String(person)} yours`;
 				return {
 					mark: 'yours',
-					word: agent > 0 ? `${yours}, ${String(agent)} more` : yours,
+					word:
+						agent > 0 ? `${yours} + ${String(agent)} ${agent === 1 ? 'issue' : 'issues'}` : yours,
 					tone: 'ask'
 				};
 			}
@@ -199,6 +201,12 @@ export function roundWord(round: ReviewRoundOf): string {
 	return states.includes('paused') ? 'paused' : 'no verdict';
 }
 
+// What a round's control is named: the round's own title as it reads on the map, then what each axis says, so a screen reader hears what a sighted reader sees and a voice-control user can say "Round 2 of 3".
+export function roundLabel(round: ReviewRoundOf, title: string): string {
+	const axes = REVIEW_AXES.map((a) => `${AXIS_NAMES[a]} ${axisSaid(round.axes[a]).word}`);
+	return `${title}: ${axes.join(', ')}. Open its entries`;
+}
+
 // What a fix says in a word or two, as its control names it.
 export function fixWord(fix: ReviewFix): string {
 	const said = fixSaid(fix).word;
@@ -245,8 +253,8 @@ export function slotsOf(model: ReviewModel): Slot[] {
 export function reviewDrawing(model: ReviewModel, head: ReviewHead, ids: ReviewIds): ReviewDrawing {
 	const of = model.limit === null ? null : model.limit + 1;
 	const latest = model.rounds.length - 1;
-	const issueWidth = (colW: number) => colW - COL_PAD * 2 - MARK_W + 2;
-	// the column's width: its widest row, and never less than the least
+	const issueWidth = (w: number) => w - COL_PAD * 2 - MARK_W + 2;
+	// the columns' width: the widest row of any, and never less than the least
 	const rowWidth = (a: RoundAxis) => {
 		const said = axisSaid(a);
 		return (
@@ -268,6 +276,20 @@ export function reviewDrawing(model: ReviewModel, head: ReviewHead, ids: ReviewI
 			...slots.map((s) => COL_PAD * 2 + textWidth(s.line ?? '', SMALL))
 		)
 	);
+	// the latest round is the one that shows its issues, so it takes the room they need, up to a cap; an earlier round shows only its rows and keeps the least
+	const latestRound = model.rounds.at(-1);
+	const issueNeed = Math.max(
+		0,
+		...REVIEW_AXES.flatMap((a) =>
+			(latestRound?.axes[a].issues ?? [])
+				.slice(0, ISSUES_SHOWN)
+				.map((i) => textWidth(i.problem, SMALL))
+		)
+	);
+	const latestW = Math.min(
+		LATEST_MAX,
+		Math.max(colW, Math.ceil(issueNeed) + COL_PAD * 2 + MARK_W - 2)
+	);
 	const columns: Column[] = [
 		...model.rounds.map((round, i): Column => {
 			const issues: Record<ReviewAxis, IssueLines[]> = { standards: [], spec: [] };
@@ -277,7 +299,7 @@ export function reviewDrawing(model: ReviewModel, head: ReviewHead, ids: ReviewI
 					const all = round.axes[a].issues;
 					issues[a] = all.slice(0, ISSUES_SHOWN).map((issue) => ({
 						issue,
-						lines: wrapLines(issue.problem, SMALL, issueWidth(colW), ISSUE_LINES)
+						lines: wrapLines(issue.problem, SMALL, issueWidth(latestW), ISSUE_LINES)
 					}));
 					more[a] = Math.max(0, all.length - ISSUES_SHOWN);
 				}
@@ -304,11 +326,21 @@ export function reviewDrawing(model: ReviewModel, head: ReviewHead, ids: ReviewI
 		return { rows, height: y + 9 };
 	};
 	const laid = columns.map(layout);
-	const colH = Math.max(...laid.map((l) => l.height));
+	// each round is as tall as its own rows, top-aligned so the arrows and chips line up; a dashed slot is as tall as the earlier rounds, never as the latest one's issues
+	const earlier = Math.max(0, ...laid.slice(0, Math.max(0, latest)).map((l) => l.height));
+	const heights = columns.map((col, i) =>
+		col.kind === 'slot' ? Math.max(laid[i]?.height ?? 0, earlier) : (laid[i]?.height ?? 0)
+	);
+	const widths = columns.map((_, i) => (i === latest ? latestW : colW));
+	// where each column's left edge sits, from the part's own left
+	const lefts = widths.map(
+		(_, i) => PAD + widths.slice(0, i).reduce((sum, w) => sum + w, 0) + i * FIX_W
+	);
+	const colH = Math.max(...heights);
 	// a fix after the last column, with no round after it: it ended the Review, or runs with no round left to draw
 	const trailing = model.fixes.length >= columns.length;
 	const gaps = columns.length - 1 + (trailing ? 1 : 0);
-	const width = Math.max(140, PAD * 2 + columns.length * colW + gaps * FIX_W);
+	const width = Math.max(140, PAD * 2 + widths.reduce((sum, w) => sum + w, 0) + gaps * FIX_W);
 	const saidLines = wrapLines(head.said, SMALL, width - PAD * 2 - MARK_W, 3, true);
 	// the header: the name, then what it says, then its cost; the columns under it
 	const nameY = PAD + 12;
@@ -331,11 +363,14 @@ export function reviewDrawing(model: ReviewModel, head: ReviewHead, ids: ReviewI
 		const parts: Html[] = [];
 		const cy = top + colTop;
 		for (const [i, col] of columns.entries()) {
-			const cx = x + PAD + i * (colW + FIX_W);
-			parts.push(columnSvg(col, laid[i]?.rows ?? [], cx, cy, colW, colH, i === latest, ids));
+			const cx = x + (lefts[i] ?? PAD);
+			const w = widths[i] ?? colW;
+			parts.push(
+				columnSvg(col, laid[i]?.rows ?? [], cx, cy, w, heights[i] ?? colH, i === latest, ids)
+			);
 			const fix = model.fixes[i];
 			const next = columns[i + 1];
-			const gapX = cx + colW;
+			const gapX = cx + w;
 			if (fix !== undefined) parts.push(fixSvg(fix, gapX, cy + ARROW_Y, next !== undefined, ids));
 			else if (next !== undefined)
 				parts.push(
@@ -379,7 +414,7 @@ function columnSvg(
 		]);
 	}
 	const parts: Html[] = [
-		html`<g class="wm-col${latest ? ' wm-latest' : ''}" data-round="${col.round.round}" ${openAttrs(roundIdOf(ids, col.round.round), ids.part, `Review round ${String(col.round.round)}: ${roundWord(col.round)}. Open its entries`)}><rect class="wm-round" x="${n(x + 0.5)}" y="${n(top + 0.5)}" width="${n(w - 1)}" height="${n(h - 1)}" rx="5"/>`,
+		html`<g class="wm-col${latest ? ' wm-latest' : ''}" data-round="${col.round.round}" ${openAttrs(roundIdOf(ids, col.round.round), ids.part, roundLabel(col.round, col.title))}><rect class="wm-round" x="${n(x + 0.5)}" y="${n(top + 0.5)}" width="${n(w - 1)}" height="${n(h - 1)}" rx="5"/>`,
 		html`<text class="wm-rnd" x="${n(x + COL_PAD)}" y="${n(top + 17)}">${escape(col.title)}</text>`
 	];
 	for (const row of rows) {
@@ -395,7 +430,7 @@ function columnSvg(
 			const kind: MarkKind = at.issue.fix === 'person' ? 'yours' : 'loop';
 			parts.push(
 				html`<g class="wm-iss" data-fix="${at.issue.fix}"><title>${escape(at.issue.problem)}</title>`,
-				markSvg(kind, x + COL_PAD + 5, top + (ys[0] ?? 0) - 4, 0.7),
+				markSvg(kind, x + COL_PAD + 5, top + (ys[0] ?? 0) - 4, 1),
 				html`<text class="wm-issue">${joinHtml(at.lines.map((line, i) => html`<tspan x="${n(x + COL_PAD + MARK_W)}" y="${n(top + (ys[i] ?? 0))}">${escape(line)}</tspan>`))}</text></g>`
 			);
 		}
@@ -421,6 +456,10 @@ function fixSvg(fix: ReviewFix, x: number, y: number, onward: boolean, ids: Revi
 	const wordX = marked ? mid - (wordW + 14) / 2 + 14 : mid - wordW / 2;
 	return joinHtml([
 		html`<g class="wm-fix wm-fix-${fix.state}" data-fix="${fix.fix}" ${openAttrs(fixIdOf(ids, fix.fix), ids.part, `Review fix ${String(fix.fix)}: ${fixWord(fix)}. Open its entries`)}>`,
+		// under a pointer the chip says what its short word counts: of the issues it was given, how many it took on
+		fix.state === 'done'
+			? html`<title>${escape(`took ${String(fix.taken)} of ${String(fix.given.length)} ${fix.given.length === 1 ? 'issue' : 'issues'}`)}</title>`
+			: html``,
 		// the pill's whole gap is its target, so a click on the arrow opens it too
 		html`<rect class="wm-hit" x="${n(x)}" y="${n(y - 14)}" width="${FIX_W}" height="48"/>`,
 		onward

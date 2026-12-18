@@ -737,6 +737,8 @@ const SMALL = 12;
 // the most Tickets a folded box lists one by one
 const FOLD_ROWS = 6;
 const FOLD_MAX_W = 220;
+// the pitch of a folded Ticket's row, which is its link's height: 24px, the least a target of the map may be
+const FOLD_ROW = 24;
 const LOOP_Y = 30;
 // the boxes' top: under the loops' band, or at the top when no part went round again
 const LOOPS_TOP = 46;
@@ -829,13 +831,14 @@ export function reviewSaid(part: Part): string {
 			if (end.why === 'fixFailed') {
 				const failed = model.fixes.at(-1);
 				const why = (failed?.why ?? '').trim().replace(/[\s.]+$/, '');
-				return `fix ${String(failed?.fix ?? 1)} failed${why === '' ? '' : `: ${why}`}. ${yours}`;
+				return `${yours}. Fix ${String(failed?.fix ?? 1)} failed${why === '' ? '' : `: ${why}`}.`;
 			}
-			if (end.why === 'stopped') return `stopped by a person. ${yours}`;
-			const at = round(last?.round ?? 1);
+			if (end.why === 'stopped') return `${yours}. Stopped by a person.`;
+			// the person's move leads, as the First Line Says What You Must Do Rule has it; the reason follows
+			const at = round(last?.round ?? 1).replace(/^r/, 'R');
 			return end.why === 'person'
-				? `${at} left issues for you. ${yours}`
-				: `${at} asked again. ${yours}`;
+				? `${yours}. ${at} left issues for you.`
+				: `${yours}. ${at} asked again.`;
 		}
 		case 'unsettled':
 			switch (end.why) {
@@ -900,10 +903,11 @@ function foldBox(parts: readonly Part[], folded: readonly number[]) {
 		)
 	);
 	const more = folded.length - shown.length;
-	const lines = 2 + rows.length + (more > 0 ? 1 : 0);
-	const height = PAD * 2 + lines * LINE;
+	// each Ticket's row is a link 24px tall (WCAG 2.5.8), the header's two lines are the map's usual pitch
+	const height = PAD * 2 + 2 * LINE + rows.length * FOLD_ROW - 4 + (more > 0 ? LINE : 0);
 	const draw = (x: number, top: number): Html => {
-		const base = (i: number) => top + PAD + 12 + i * LINE;
+		const head2 = (i: number) => top + PAD + 12 + i * LINE;
+		const base = (i: number) => (i < 2 ? head2(i) : head2(2) + 4 + (i - 2) * FOLD_ROW);
 		const inner = width - PAD * 2 - MARK_W;
 		return joinHtml([
 			html`<g class="lb-is-done lb-fold">`,
@@ -916,11 +920,11 @@ function foldBox(parts: readonly Part[], folded: readonly number[]) {
 			joinHtml(
 				rows.map(({ at, part, text }, i) => {
 					const id = partId(at);
-					return html`<a href="#${id}" data-box="${id}"><title>${escape(part.name)}</title><rect class="wm-hit" x="${n(x + 4)}" y="${n(base(i + 2) - 12)}" width="${n(width - 8)}" height="${LINE}" rx="3"/><circle class="lb-done" cx="${n(x + PAD + 5)}" cy="${n(base(i + 2) - 4)}" r="3.5"/><text class="wm-tk" x="${n(x + PAD + MARK_W)}" y="${n(base(i + 2))}">${escape(fitLine(text, SMALL, inner))}</text></a>`;
+					return html`<a href="#${id}" data-box="${id}"><title>${escape(part.name)}</title><rect class="wm-hit" x="${n(x + 4)}" y="${n(base(i + 2) - 16)}" width="${n(width - 8)}" height="${FOLD_ROW}" rx="3"/><circle class="lb-done" cx="${n(x + PAD + 5)}" cy="${n(base(i + 2) - 4)}" r="3.5"/><text class="wm-tk" x="${n(x + PAD + MARK_W)}" y="${n(base(i + 2))}">${escape(fitLine(text, SMALL, inner))}</text></a>`;
 				})
 			),
 			more > 0
-				? html`<text class="wm-note" x="${n(x + PAD + MARK_W)}" y="${n(base(lines - 1))}">${escape(`and ${String(more)} more`)}</text>`
+				? html`<text class="wm-note" x="${n(x + PAD + MARK_W)}" y="${n(base(rows.length + 1) + 18)}">${escape(`and ${String(more)} more`)}</text>`
 				: html``,
 			html`</g>`
 		]);

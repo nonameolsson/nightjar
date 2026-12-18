@@ -78,6 +78,8 @@ function mapOpen(control: HTMLElement | SVGElement) {
 	const target = was ? control.dataset.part : control.dataset.open;
 	if (!target || !mapSelect(target)) return;
 	mapChosen = target;
+	// a screen reader hears which entries now show, as it does for a part
+	mapSay(target);
 	history.replaceState(null, '', '#' + encodeURIComponent(target));
 	// a row of the phone's list opens a panel that may sit below the fold: bring it into view
 	if (!was && control.closest('.lb-stack'))
@@ -95,8 +97,10 @@ document.addEventListener('keydown', (e) => {
 		mapOpen(t);
 		return;
 	}
-	// Escape closes the entries open, and leaves the focus where it is
-	if (e.key === 'Escape' && !e.defaultPrevented) {
+	// Escape closes the entries open, and leaves the focus where it is; typing in a field of the page (a reply, a note) keeps its own Escape
+	const typing =
+		t instanceof HTMLElement && t.matches('input, textarea, select, [contenteditable]');
+	if (e.key === 'Escape' && !e.defaultPrevented && !typing) {
 		const open = document.querySelector<HTMLElement>('[data-open][aria-expanded="true"]');
 		if (open) mapOpen(open);
 	}

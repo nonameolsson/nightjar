@@ -40,7 +40,7 @@ const isCriterion = (i: RoundIssue) =>
 // The issue as one line of an opened round: its mark by who clears it, its place, its problem, and who must settle it.
 function issueItem(i: RoundIssue): Html {
 	const person = i.fix === 'person';
-	return html`<li data-fix="${i.fix}">${markIcon(person ? 'yours' : 'loop')}<span>${whereOf(i)}${escape(i.problem)} <small class="${person ? 'lb-yours-t' : ''}">${person ? 'yours to decide' : 'a Session can fix it'}</small></span></li>`;
+	return html`<li data-fix="${i.fix}">${markIcon(person ? 'yours' : 'loop')}<span>${whereOf(i)}${escape(i.problem)}${person ? html` <small class="lb-yours-t">yours to decide</small>` : html``}</span></li>`;
 }
 
 // A Session's two links: its page, and its Transcript, which is the page's heading of it.
@@ -138,8 +138,10 @@ function hereOf(model: ReviewModel): { readonly kind: 'round' | 'fix'; readonly 
 	return last === undefined ? null : { kind: 'round', n: last.round };
 }
 
-const buttonAttrs = (id: string, part: string, label: string) =>
-	html`type="button" aria-expanded="false" aria-controls="${escape(id)}" aria-label="${escape(label)}" data-open="${escape(id)}" data-part="${escape(part)}"`;
+// A row's button is named by its own visible words (its round and its axes), with a hidden "Open its entries" after them, so what a voice-control user says and what a screen reader hears are what is on screen.
+const buttonAttrs = (id: string, part: string) =>
+	html`type="button" aria-expanded="false" aria-controls="${escape(id)}" data-open="${escape(id)}" data-part="${escape(part)}"`;
+const OPEN_SR = html`<span class="sr"> Open its entries</span>`;
 
 // The Review as a list for a phone, in the order it ran: a row for each round with its axes and words, a line for each fix between, and a dashed line for each round not run yet. Each row opens its entries, as the map's round does; the one in flight is the only one ringed.
 export function reviewStack(model: ReviewModel, ids: ReviewIds): Html {
@@ -150,22 +152,20 @@ export function reviewStack(model: ReviewModel, ids: ReviewIds): Html {
 	for (let i = 0; i < count; i += 1) {
 		const r = model.rounds[i];
 		if (r !== undefined) {
-			const label = `Review round ${String(r.round)}: ${roundWord(r)}. Open its entries`;
 			const axes = REVIEW_AXES.map((a) => {
 				const said = axisSaid(r.axes[a]);
 				return html`<span class="lb-ax2">${markIcon(said.mark)}${escape(AXIS_NAMES[a])} <b>${escape(said.word)}</b></span>`;
 			});
 			rows.push(
-				html`<li class="lb-rr${here?.kind === 'round' && here.n === r.round ? ' lb-here' : ''}"${here?.kind === 'round' && here.n === r.round ? html` aria-current="step"` : html``}><button ${buttonAttrs(roundIdOf(ids, r.round), ids.part, label)}><span class="lb-rn">${escape(roundTitle(r.round, of))}</span>${joinHtml(axes)}</button></li>`
+				html`<li class="lb-rr${here?.kind === 'round' && here.n === r.round ? ' lb-here' : ''}"${here?.kind === 'round' && here.n === r.round ? html` aria-current="step"` : html``}><button ${buttonAttrs(roundIdOf(ids, r.round), ids.part)}><span class="lb-rn">${escape(roundTitle(r.round, of))}</span>${joinHtml(axes)}${OPEN_SR}</button></li>`
 			);
 		}
 		const f = model.fixes[i];
 		if (f !== undefined) {
-			const label = `Review fix ${String(f.fix)}: ${fixWord(f)}. Open its entries`;
 			const said = fixSaid(f);
 			const on = here?.kind === 'fix' && here.n === f.fix;
 			rows.push(
-				html`<li class="lb-rr lb-fixrow${on ? ' lb-here' : ''}"${on ? html` aria-current="step"` : html``}><button ${buttonAttrs(fixIdOf(ids, f.fix), ids.part, label)}><span class="lb-rn">fix ${f.fix}</span><span class="lb-ax2">${markIcon(said.mark)}<b>${escape(fixWord(f))}</b></span></button></li>`
+				html`<li class="lb-rr lb-fixrow${on ? ' lb-here' : ''}"${on ? html` aria-current="step"` : html``}><button ${buttonAttrs(fixIdOf(ids, f.fix), ids.part)}><span class="lb-rn">fix ${f.fix}</span><span class="lb-ax2">${markIcon(said.mark)}<b>${escape(fixWord(f))}</b></span>${OPEN_SR}</button></li>`
 			);
 		}
 	}

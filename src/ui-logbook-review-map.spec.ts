@@ -181,9 +181,9 @@ describe('the Review drawn as one part with a column per round (C+)', () => {
 		expect(c).toContain('<g class="lb-is-handed lb-review">');
 		expect(c.match(/data-round="\d+"/g)).toHaveLength(3);
 		expect(c.match(/<g class="wm-fix wm-fix-done"/g)).toHaveLength(2);
-		expect(c).toMatch(/>round 3 of 3 asked again\. <\/tspan>|round 3 of 3 asked again\. Handed/);
+		// the person's move leads the header, as the First Line Says What You Must Do Rule has it, and the reason follows
 		expect(c.replace(/<\/tspan><tspan[^>]*>/g, ' ')).toContain(
-			'round 3 of 3 asked again. Handed back: your move'
+			'Handed back: your move. Round 3 of 3 asked again.'
 		);
 		const draft = parts.find((p) => p.kind === 'pull');
 		expect(draft).toMatchObject({
@@ -200,6 +200,19 @@ describe('the Review drawn as one part with a column per round (C+)', () => {
 		expect(merged.find((p) => p.kind === 'pull')?.also).toBeUndefined();
 	});
 
+	it('gives each round the height of its own rows, and the latest round, which shows its issues, the room for them', () => {
+		const c = card(partsOf(ranOut(), null));
+		const rounds = [
+			...c.matchAll(/<rect class="wm-round" [^>]*width="([\d.]+)" height="([\d.]+)"/g)
+		].map((m) => ({ w: Number(m[1]), h: Number(m[2]) }));
+		expect(rounds).toHaveLength(3);
+		// the earlier rounds show their two rows only: as tall and as wide as each other, and no taller than the latest
+		expect(rounds[0]).toEqual(rounds[1]);
+		expect(rounds[2]?.h).toBeGreaterThan(rounds[0]?.h ?? 0);
+		expect(rounds[2]?.w).toBeGreaterThanOrEqual(rounds[0]?.w ?? 0);
+		expect(rounds[2]?.w).toBeLessThanOrEqual(264);
+	});
+
 	it('draws a failed fix with Fault’s cross and failed, ends the Review handed back, and draws no round after it', () => {
 		const c = card(partsOf(fixFailed(), null));
 		expect(c).toContain('<g class="lb-is-handed lb-review">');
@@ -207,7 +220,7 @@ describe('the Review drawn as one part with a column per round (C+)', () => {
 			/<g class="wm-fix wm-fix-failed" data-fix="1"[^>]*>[^]*?<circle class="lb-failed"[^]*?<path class="lb-cross"[^]*?>failed<\/text>/
 		);
 		expect(c.replace(/<\/tspan><tspan[^>]*>/g, ' ')).toContain(
-			'fix 1 failed: the check stayed red. Handed back: your move'
+			'Handed back: your move. Fix 1 failed: the check stayed red.'
 		);
 		expect(c.match(/data-round="\d+"/g)).toHaveLength(1);
 		expect(c).not.toContain('wm-slot');
@@ -219,7 +232,7 @@ describe('the Review drawn as one part with a column per round (C+)', () => {
 			for (const row of c.match(/<g class="wm-axis"[^]*?<\/g>/g) ?? []) {
 				const diamond = row.includes('class="lb-yours"');
 				expect(diamond, row).toBe(row.includes('data-mark="yours"'));
-				if (diamond) expect(row).toMatch(/>(\d+ )?yours(, \d+ more)?<\/text>/);
+				if (diamond) expect(row).toMatch(/>(\d+ )?yours( \+ \d+ issues?)?<\/text>/);
 			}
 			for (const line of c.match(/<g class="wm-iss"[^]*?<\/g>/g) ?? []) {
 				const person = line.includes('data-fix="person"');
@@ -235,7 +248,7 @@ describe('the Review drawn as one part with a column per round (C+)', () => {
 		expect(c).toMatch(/data-axis="spec" data-mark="yours">[^]*?>yours<\/text>/);
 	});
 
-	it('rings the Review in flight, turns its Building marks, and draws the rounds still to run as dashed slots', () => {
+	it('rings the Review in flight, turns its Building mark once, and draws the rounds still to run as dashed slots', () => {
 		const reading = fromPartial<Building>({
 			kind: 'building',
 			ticket: null,
@@ -251,7 +264,9 @@ describe('the Review drawn as one part with a column per round (C+)', () => {
 			/<g class="lb-is-live lb-now lb-review"><a [^>]*><title>Review<\/title><rect class="wm-run"/
 		);
 		expect(c).toContain('>reading round 2 of 3</tspan>');
-		expect(c.match(/<circle class="lb-turn"/g)?.length).toBeGreaterThanOrEqual(3);
+		// only the header's Building mark turns: the reading axes show it still, so one part in flight says "reading" with one motion
+		expect(c.match(/<circle class="lb-turn"/g)).toHaveLength(1);
+		expect(c.match(/<path class="lb-live-half"/g)?.length).toBeGreaterThanOrEqual(2);
 		expect(c).toContain('>Round 3 of 3</text>');
 		expect(c).toContain('>only if round 2 asks</text>');
 		expect(c).toMatch(/so far, 1 running<\/text>/);

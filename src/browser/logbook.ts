@@ -9,7 +9,7 @@ function tick() {
 	}
 }
 // Motion on the Logbook map (DESIGN.md's Quiet Motion Rule). It runs only on a change a live event brings, never on a load: `lbFxSnap` is taken before the new markup goes in, and `lbFxPlay` compares after. Only transform and opacity move, so no layout does; under reduced motion each is a fade.
-const lbFxMarks = '.lb-done, .lb-yours, .lb-loop, .lb-failed, .lb-cross';
+const lbFxMarks = '.lb-done, .lb-yours, .lb-loopmark, .lb-failed, .lb-cross';
 const lbFxEase = 'cubic-bezier(0.16, 1, 0.3, 1)';
 const lbFxLayout = 'cubic-bezier(0.2, 0, 0, 1)';
 interface LbFxSnap {
@@ -110,9 +110,12 @@ function lbFxPlay(was: LbFxSnap | null) {
 		const b = now.getBoundingClientRect();
 		const dx = was.here.left - b.left;
 		const dy = was.here.top - b.top;
+		// a ring that changes size on its way (a box to the Review's columns) fades in at its new place, as a slide would draw it in the wrong size
+		const resized =
+			Math.abs(was.here.width - b.width) > 2 || Math.abs(was.here.height - b.height) > 2;
 		if (Math.abs(dx) > 1 || Math.abs(dy) > 1)
 			now.animate(
-				calm
+				calm || resized
 					? [{ opacity: 0 }, { opacity: 1 }]
 					: [{ transform: `translate(${String(dx)}px, ${String(dy)}px)` }, { transform: 'none' }],
 				{ duration: calm ? 240 : 360, easing: lbFxLayout }

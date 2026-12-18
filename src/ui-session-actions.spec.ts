@@ -177,9 +177,13 @@ const open = async (
 		...extra
 	});
 	// the Queue is read as the page opens
-	await vi.waitFor(async () => {
-		expect(await get('/')).toContain('data-feature="6" data-nth="1"');
-	});
+	// the first read of a cold page can take longer than vitest's 1s wait while the whole suite runs
+	await vi.waitFor(
+		async () => {
+			expect(await get('/')).toContain('data-feature="6" data-nth="1"');
+		},
+		{ timeout: 10_000 }
+	);
 	return ui;
 };
 
