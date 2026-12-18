@@ -38,6 +38,17 @@ The Review ends one of two ways:
 
 A Feature built again gets a new Review part for that run, with its own rounds.
 
+## Open a round or a fix
+
+Each round and each fix on the map is a button. Click it, or Tab to it and press Enter, and its entries open under the map:
+
+- **A round** lists both sides, Standards and Spec, with every issue: its file and line, and the problem. An issue only you can settle says "yours to decide". The acceptance criteria the Spec side found nothing to show are listed under "Unverified criteria". Links open the Session that read each side, and its Transcript.
+- **A fix** lists the issues it was given, the ones it declined with its reason, its commit, and links to its Session and Transcript.
+
+The round you opened is tinted with the accent colour. The solid ring stays on the part in flight, so the two never read as one. Focus stays on the round, and a screen reader hears it as expanded. Press Esc to close it, or click it again. The address changes to `#review-round-2` (or `#review-fix-1`), so you can send the link, and the page opens that round on load. A Feature built again has a Review for each run: its links read `#review-2-round-1` from the second run on.
+
+On a phone (a window under 760 px wide) the map gives way to a list. Each part of the build is a heading with its mark and how it stands. Under the Review, each round is a row with its Standards and Spec words, each fix is a line, and each round still to run is dashed. Only the round or fix in flight is ringed. Tap a row to open the same entries.
+
 ## On a terminal: `nightjar logbook`
 
 Run it from anywhere in the repo. It reads `.factory/` only, so it needs no login.

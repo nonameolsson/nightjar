@@ -169,6 +169,9 @@
 	.lb-body .lb-table td:nth-child(3)::before { content: "Sessions "; }
 	.lb-body .lb-table td:nth-child(4)::before { content: "Cost "; }
 	.lb-body .lb-table td:empty { display: none; }
+	/* the map gives way to the stacked list of the parts, a Review's rounds and fixes as rows (src/ui-logbook-review-open.ts); the Table view keeps its own */
+	.lb-body .wf-loop[data-view="map"] .wf-map { display: none; }
+	.lb-body .wf-loop[data-view="map"] .lb-stack { display: block; }
 }
 /* on a phone the mark keeps its bird and gives its word's room to the bar's links */
 @media (max-width: 480px) {

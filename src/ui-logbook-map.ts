@@ -12,7 +12,9 @@ import { reviewOutcome } from './logbook-text.js';
 import type { LogbookEntry } from './logbook.js';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import { reviewOf, type ReviewModel } from './ui-logbook-review.js';
-import { liveMark, reviewDrawing } from './ui-logbook-review-map.js';
+import { reviewPanels, reviewStack } from './ui-logbook-review-open.js';
+import { liveMark, reviewDrawing, type ReviewIds } from './ui-logbook-review-map.js';
+import type { View } from './ui-views.js';
 import { AXIS_NAMES } from './prompt.js';
 import { handbookHref } from './handbook/handbook.js';
 import { slug } from './handbook/reader.js';
@@ -697,15 +699,23 @@ function boxGroup(
 	top: number,
 	size: { readonly width: number; readonly height: number },
 	id: Html,
-	inner: Html
+	inner: Html,
+	// what is drawn over the box and outside its link: a Review's rounds and fixes, each a button of its own
+	over: Html = html``
 ): Html {
 	const group = html` class="${stateClass(part)}${part.state === 'live' ? ' lb-now' : ''}${cls === '' ? '' : html` ${cls}`}"`;
 	const run =
 		part.state === 'live'
 			? html`<rect class="wm-run" x="${n(x - RUN_GAP + 0.5)}" y="${n(top - RUN_GAP + 0.5)}" width="${n(size.width + RUN_GAP * 2 - 1)}" height="${n(size.height + RUN_GAP * 2 - 1)}" rx="9" pathLength="100"/>`
 			: html``;
-	return html`<g${group}><a href="#${id}" data-box="${id}"><title>${escape(part.name)}</title>${run}${inner}</a></g>`;
+	return html`<g${group}><a href="#${id}" data-box="${id}"><title>${escape(part.name)}</title>${run}${inner}</a>${over}</g>`;
 }
+
+// Where a Review part's rounds and fixes open: its panels take ids by the part's key (`review-round-1` for the first run's Review, `review-2-round-1` for the second's), and a closed one gives the page back to the part's own panel.
+const reviewIdsOf = (part: Part, id: Html): ReviewIds => ({
+	prefix: part.key.replace(':', '-'),
+	part: id
+});
 
 // A part's box: its name, its mark and how it stands, and its Sessions. A Review the build has not reached yet is dashed.
 function partBox(part: Part, x: number, top: number, height: number, id: Html): Html {
@@ -871,15 +881,29 @@ function mapSvg(parts: readonly Part[]): Html {
 		}
 		const id = partId(i);
 		if (drawnAsRounds(part)) {
-			const drawn = reviewDrawing(part.review, {
-				said: reviewSaid(part),
-				note: noteText(part, sessionsIn(part)),
-				mark: (cx, cy) => stateMark(part.state, cx, cy, part.state === 'live')
-			});
+			const drawn = reviewDrawing(
+				part.review,
+				{
+					said: reviewSaid(part),
+					note: noteText(part, sessionsIn(part)),
+					mark: (cx, cy) => stateMark(part.state, cx, cy, part.state === 'live')
+				},
+				reviewIdsOf(part, id)
+			);
 			placed.push({
 				width: drawn.width,
 				height: drawn.height,
-				draw: (x, top) => boxGroup(part, 'lb-review', x, top, drawn, id, drawn.body(x, top)),
+				draw: (x, top) =>
+					boxGroup(
+						part,
+						'lb-review',
+						x,
+						top,
+						drawn,
+						id,
+						drawn.body(x, top),
+						drawn.controls(x, top)
+					),
 				loop: null
 			});
 			continue;
@@ -996,16 +1020,45 @@ const openAt = (parts: readonly Part[]) => {
 	return ended >= 0 ? ended : parts.length - 1;
 };
 
-// The run card: the map of the build's parts, the table of the same, and the open part's entries.
-export function runCard(parts: readonly Part[], entries: EntriesHtml): Html {
+// How the map names itself to a reader of a screen: by the part in flight, where one is.
+function mapLabel(parts: readonly Part[]): Html {
+	const live = parts.find((p) => p.state === 'live');
+	return live === undefined
+		? html`The map of the build, scrolls sideways`
+		: html`The map of the build, in flight: ${escape(live.name)}, ${escape(partSaid(live))}. Scrolls sideways`;
+}
+
+// The parts as a stacked list for a phone, in the order the build ran: each part an `h3` with its mark and how it stands, a Review's rounds and fixes as rows under its own. The stylesheet shows it in place of the map below 760 px. The part in flight is ringed, a Review's round or fix in flight and no more.
+function stackHtml(parts: readonly Part[]): Html {
+	const items = parts.map((p, i) => {
+		const id = partId(i);
+		const rounds = drawnAsRounds(p) ? reviewStack(p.review, reviewIdsOf(p, id)) : html``;
+		const here = p.state === 'live' && !drawnAsRounds(p);
+		return html`<li class="lb-sp ${stateClass(p)}"><h3><a href="#${id}" data-box="${id}"${here ? html` class="lb-here" aria-current="step"` : html``}>${stateIcon(p.state)}<span class="lb-sn">${escape(p.name)}</span> <span class="lb-sw">${escape(partSaid(p))}</span></a></h3>${rounds}</li>`;
+	});
+	return html`<ol class="lb-stack" aria-label="The parts of the build, in order">${joinHtml(items)}</ol>`;
+}
+
+// The panels of each Review's rounds and fixes, hidden until one opens; they sit with the parts' own, so the same script shows one.
+function reviewPanelsOf(parts: readonly Part[], from?: View): Html {
+	return joinHtml(
+		parts.map((p, i) =>
+			drawnAsRounds(p) ? reviewPanels(p.review, reviewIdsOf(p, partId(i)), from) : html``
+		)
+	);
+}
+
+// The run card: the map of the build's parts, the same as a list for a phone, the table of the same, and the open part's entries. `from` is the view the page is in, which the links to a Session keep.
+export function runCard(parts: readonly Part[], entries: EntriesHtml, from?: View): Html {
 	if (parts.length === 0) return html``;
 	const open = openAt(parts);
 	return joinHtml([
 		html`<section class="wf-card wf-loop" aria-labelledby="run" data-view="map" data-first="${partId(open)}">`,
 		viewSwitchHead(html`run`, html`The build`, html`the build`),
-		mapRegion(mapSvg(parts)),
+		mapRegion(mapSvg(parts), mapLabel(parts)),
+		stackHtml(parts),
 		tableHtml(parts),
-		html`<div class="wf-boxes">${joinHtml(parts.map((p, i) => partPanel(p, i, i === open, entries)))}</div>`,
+		html`<div class="wf-boxes">${joinHtml(parts.map((p, i) => partPanel(p, i, i === open, entries)))}${reviewPanelsOf(parts, from)}</div>`,
 		html`</section>`
 	]);
 }

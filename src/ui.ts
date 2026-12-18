@@ -5108,7 +5108,7 @@ export function logbookMain(
 		lost,
 		standing,
 		html`<div class="wf-body lb-body"><div class="wf-main">`,
-		runCard(withMerge(parts, merged), entries),
+		runCard(withMerge(parts, merged), entries, links.from),
 		// the whole Logbook, folded: the open part's entries are under the map already
 		html`<section class="wf-card lb-all" aria-labelledby="all"><details data-key="all">`,
 		html`<summary><h2 id="all">Every entry</h2> <small>${entriesText(book.items.length)}</small></summary>`,

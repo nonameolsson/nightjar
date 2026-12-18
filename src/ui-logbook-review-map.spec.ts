@@ -157,14 +157,14 @@ describe('the Review drawn as one part with a column per round (C+)', () => {
 		expect(c).toContain(
 			'<g class="lb-is-done lb-review"><a href="#part-3" data-box="part-3"><title>Review</title>'
 		);
-		expect(c.match(/<g class="wm-col[^"]*" data-round="\d+">/g)).toEqual([
-			'<g class="wm-col" data-round="1">',
-			'<g class="wm-col wm-latest" data-round="2">'
+		expect(c.match(/<g class="wm-col[^"]*" data-round="\d+"/g)).toEqual([
+			'<g class="wm-col" data-round="1"',
+			'<g class="wm-col wm-latest" data-round="2"'
 		]);
 		expect(c).toContain('>Round 1 of 3</text>');
 		expect(c).toContain('>approved in round 2</tspan>');
 		expect(c).toMatch(
-			/<g class="wm-fix wm-fix-done" data-fix="1">[^]*?>fix 1<\/text>[^]*?>took 1<\/text>/
+			/<g class="wm-fix wm-fix-done" data-fix="1"[^>]*>[^]*?>fix 1<\/text>[^]*?>took 1<\/text>/
 		);
 		// the chip never says fixed: the next round does
 		expect(c).not.toMatch(/>fixed</);
@@ -204,7 +204,7 @@ describe('the Review drawn as one part with a column per round (C+)', () => {
 		const c = card(partsOf(fixFailed(), null));
 		expect(c).toContain('<g class="lb-is-handed lb-review">');
 		expect(c).toMatch(
-			/<g class="wm-fix wm-fix-failed" data-fix="1">[^]*?<circle class="lb-failed"[^]*?<path class="lb-cross"[^]*?>failed<\/text>/
+			/<g class="wm-fix wm-fix-failed" data-fix="1"[^>]*>[^]*?<circle class="lb-failed"[^]*?<path class="lb-cross"[^]*?>failed<\/text>/
 		);
 		expect(c.replace(/<\/tspan><tspan[^>]*>/g, ' ')).toContain(
 			'fix 1 failed: the check stayed red. Handed back: your move'
@@ -265,7 +265,7 @@ describe('the Review drawn as one part with a column per round (C+)', () => {
 			startedAt: '2026-01-01T10:00:00.000Z'
 		});
 		const f = card(partsOf(book(started(), ...built(), pass([issue('x')], [])), fixing));
-		expect(f).toMatch(/<g class="wm-fix wm-fix-running" data-fix="1">[^]*?>running<\/text>/);
+		expect(f).toMatch(/<g class="wm-fix wm-fix-running" data-fix="1"[^>]*>[^]*?>running<\/text>/);
 		expect(f).toContain('>runs after fix 1</text>');
 		expect(f).toContain('>fix 1 running</tspan>');
 	});

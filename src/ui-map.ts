@@ -172,9 +172,9 @@ export function viewSwitchHead(id: Html, heading: Html, what: Html): Html {
 	]);
 }
 
-// The map in a region of its own that scrolls sideways, so the page never does, and a keyboard reaches.
-export const mapRegion = (svg: Html) =>
-	html`<div class="wf-map" tabindex="0" role="region" aria-label="The map, scrolls sideways">${svg}</div>`;
+// The map in a region of its own that scrolls sideways, so the page never does, and a keyboard reaches. `label` names it where the map knows where the build is: by the part in flight.
+export const mapRegion = (svg: Html, label: Html = html`The map, scrolls sideways`) =>
+	html`<div class="wf-map" tabindex="0" role="region" aria-label="${label}">${svg}</div>`;
 
 // Following a box's link, in the drawing, the table or a list, opens its detail under the map and marks its box; the Map and Table switch shows one or the other. What the person chose is kept, so `mapRestore()` puts it back after a live page's content comes again.
 export const MAP_SCRIPT = browserScript('map');

@@ -37,9 +37,9 @@ export function liveMark(cx: number, cy: number, turns = false): Html {
 }
 
 // How an axis or an issue is marked: approved Built's disc, an issue a Session can fix the grey loop (asked again), a person's issue Waiting on you's amber diamond, an axis reading the turning Building mark, one that did not finish Fault's ring with a cross, and anything else a small grey dot.
-type MarkKind = 'done' | 'loop' | 'yours' | 'reading' | 'cross' | 'dot';
+export type MarkKind = 'done' | 'loop' | 'yours' | 'reading' | 'cross' | 'dot';
 
-function markSvg(kind: MarkKind, cx: number, cy: number, size = 1): Html {
+export function markSvg(kind: MarkKind, cx: number, cy: number, size = 1): Html {
 	const c = html`cx="${n(cx)}" cy="${n(cy)}"`;
 	switch (kind) {
 		case 'done':
@@ -75,9 +75,9 @@ function markSvg(kind: MarkKind, cx: number, cy: number, size = 1): Html {
 }
 
 // The tone of a word: approved in Built green, yours in amber, reading in Blue Ink, a fault in red, the rest in Ink or Muted.
-type Tone = 'ok' | 'ask' | 'live' | 'fault' | 'plain' | 'quiet';
+export type Tone = 'ok' | 'ask' | 'live' | 'fault' | 'plain' | 'quiet';
 
-interface Said {
+export interface Said {
 	readonly mark: MarkKind;
 	readonly word: string;
 	readonly tone: Tone;
@@ -121,7 +121,7 @@ export function axisSaid(a: RoundAxis): Said {
 }
 
 // What a fix chip says under its pill: what it took on, that it runs, or how it ended. It never says fixed: the next round says whether they are.
-function fixSaid(fix: ReviewFix): Said {
+export function fixSaid(fix: ReviewFix): Said {
 	switch (fix.state) {
 		case 'running':
 			return { mark: 'reading', word: 'running', tone: 'live' };
@@ -151,7 +151,7 @@ interface Row {
 }
 
 // A round not yet run, drawn as a dashed slot with what it waits on
-interface Slot {
+export interface Slot {
 	readonly kind: 'slot';
 	readonly title: string;
 	readonly line: string | null;
@@ -177,18 +177,49 @@ export interface ReviewHead {
 	readonly mark: (cx: number, cy: number) => Html;
 }
 
+// Where a Review's rounds and fixes open: the id its entries' panels take (`<prefix>-round-N`, `<prefix>-fix-N`, the address `#review-round-1` for the first run's Review) and the id of the part's own panel, which a closed round gives the page back to.
+export interface ReviewIds {
+	readonly prefix: string;
+	readonly part: string;
+}
+
+export const roundIdOf = (ids: ReviewIds, round: number) => `${ids.prefix}-round-${String(round)}`;
+export const fixIdOf = (ids: ReviewIds, fix: number) => `${ids.prefix}-fix-${String(fix)}`;
+
+// What a round says in a word, as its control names it: approved, changes asked, or how it did not come to a verdict.
+export function roundWord(round: ReviewRoundOf): string {
+	const states = REVIEW_AXES.map((a) => round.axes[a].state);
+	if (states.includes('reading')) return 'reading';
+	if (round.verdict === 'approve') return 'approved';
+	if (round.verdict === 'changes') return 'changes asked';
+	return states.includes('paused') ? 'paused' : 'no verdict';
+}
+
+// What a fix says in a word or two, as its control names it.
+export function fixWord(fix: ReviewFix): string {
+	const said = fixSaid(fix).word;
+	return fix.state === 'done' ? `${said} ${fix.taken === 1 ? 'issue' : 'issues'}` : said;
+}
+
+// The attributes of a control that opens a round's or a fix's entries: a button, reached by Tab in the order the part is drawn, that says what it opens and whether it is open. `data-open` is the panel's id and `data-part` the part's own panel (src/browser/map.ts).
+function openAttrs(id: string, part: string, label: string): Html {
+	return html`role="button" tabindex="0" aria-expanded="false" aria-controls="${escape(id)}" aria-label="${escape(label)}" data-open="${escape(id)}" data-part="${escape(part)}"`;
+}
+
 export interface ReviewDrawing {
 	readonly width: number;
 	readonly height: number;
-	// the part's box and everything in it, its left at `x` and its top at `top`
+	// the part's box, its name, how it stands and its cost, its left at `x` and its top at `top`: the part's link wraps it
 	readonly body: (x: number, top: number) => Html;
+	// the rounds, the fixes between them and the arrows, drawn over the box and outside the part's link: each round and each fix is a button of its own
+	readonly controls: (x: number, top: number) => Html;
 }
 
-const roundTitle = (round: number, of: number | null) =>
+export const roundTitle = (round: number, of: number | null) =>
 	of === null ? `Round ${String(round)}` : `Round ${String(round)} of ${String(of)}`;
 
 // The rounds the Review may still run while it is in flight, each a dashed slot with what it waits on: the first after a fix that runs says it runs after it; each other runs only if the round before it asks.
-function slotsOf(model: ReviewModel): Slot[] {
+export function slotsOf(model: ReviewModel): Slot[] {
 	if (model.end.kind !== 'inFlight' || model.limit === null) return [];
 	const of = model.limit + 1;
 	const ran = model.rounds.length;
@@ -207,7 +238,7 @@ function slotsOf(model: ReviewModel): Slot[] {
 }
 
 // The Review of one run as one part (C+): its header (the part's name, its mark and what it says now, its cost) over a column per round with Standards above Spec, each with its mark and word; the latest round also shows its issues. A fix sits between two rounds as a chip; a round not yet run is a dashed slot. Every line is measured, so none runs past its box.
-export function reviewDrawing(model: ReviewModel, head: ReviewHead): ReviewDrawing {
+export function reviewDrawing(model: ReviewModel, head: ReviewHead, ids: ReviewIds): ReviewDrawing {
 	const of = model.limit === null ? null : model.limit + 1;
 	const latest = model.rounds.length - 1;
 	const issueWidth = (colW: number) => colW - COL_PAD * 2 - MARK_W + 2;
@@ -289,14 +320,19 @@ export function reviewDrawing(model: ReviewModel, head: ReviewHead): ReviewDrawi
 			html`<text class="wm-who wm-said">${joinHtml(saidLines.map((line, i) => html`<tspan x="${n(x + PAD + MARK_W)}" y="${n(top + saidY(i))}">${escape(line)}</tspan>`))}</text>`,
 			html`<text class="wm-note" x="${n(x + PAD)}" y="${n(top + noteY)}">${escape(head.note)}</text>`
 		];
+		return joinHtml(parts);
+	};
+	// in the order Tab reaches them: round 1, fix 1, round 2, fix 2
+	const controls = (x: number, top: number): Html => {
+		const parts: Html[] = [];
 		const cy = top + colTop;
 		for (const [i, col] of columns.entries()) {
 			const cx = x + PAD + i * (colW + FIX_W);
-			parts.push(columnSvg(col, laid[i]?.rows ?? [], cx, cy, colW, colH, i === latest));
+			parts.push(columnSvg(col, laid[i]?.rows ?? [], cx, cy, colW, colH, i === latest, ids));
 			const fix = model.fixes[i];
 			const next = columns[i + 1];
 			const gapX = cx + colW;
-			if (fix !== undefined) parts.push(fixSvg(fix, gapX, cy + ARROW_Y, next !== undefined));
+			if (fix !== undefined) parts.push(fixSvg(fix, gapX, cy + ARROW_Y, next !== undefined, ids));
 			else if (next !== undefined)
 				parts.push(
 					next.kind === 'slot'
@@ -306,7 +342,7 @@ export function reviewDrawing(model: ReviewModel, head: ReviewHead): ReviewDrawi
 		}
 		return joinHtml(parts);
 	};
-	return { width, height, body };
+	return { width, height, body, controls };
 }
 
 const TONE_CLASS = {
@@ -325,7 +361,8 @@ function columnSvg(
 	top: number,
 	w: number,
 	h: number,
-	latest: boolean
+	latest: boolean,
+	ids: ReviewIds
 ): Html {
 	if (col.kind === 'slot') {
 		return joinHtml([
@@ -338,7 +375,7 @@ function columnSvg(
 		]);
 	}
 	const parts: Html[] = [
-		html`<g class="wm-col${latest ? ' wm-latest' : ''}" data-round="${col.round.round}"><rect class="wm-round" x="${n(x + 0.5)}" y="${n(top + 0.5)}" width="${n(w - 1)}" height="${n(h - 1)}" rx="5"/>`,
+		html`<g class="wm-col${latest ? ' wm-latest' : ''}" data-round="${col.round.round}" ${openAttrs(roundIdOf(ids, col.round.round), ids.part, `Review round ${String(col.round.round)}: ${roundWord(col.round)}. Open its entries`)}><rect class="wm-round" x="${n(x + 0.5)}" y="${n(top + 0.5)}" width="${n(w - 1)}" height="${n(h - 1)}" rx="5"/>`,
 		html`<text class="wm-rnd" x="${n(x + COL_PAD)}" y="${n(top + 17)}">${escape(col.title)}</text>`
 	];
 	for (const row of rows) {
@@ -370,7 +407,7 @@ function columnSvg(
 }
 
 // A fix between two rounds: "fix N" in a pill on the arrow, and under it what it took on, that it runs, or how it ended. A fix with no round after it draws no arrowhead, as nothing follows it.
-function fixSvg(fix: ReviewFix, x: number, y: number, onward: boolean): Html {
+function fixSvg(fix: ReviewFix, x: number, y: number, onward: boolean, ids: ReviewIds): Html {
 	const label = `fix ${String(fix.fix)}`;
 	const pillW = Math.ceil(textWidth(label, SMALL, true) + 14);
 	const mid = x + FIX_W / 2;
@@ -379,7 +416,9 @@ function fixSvg(fix: ReviewFix, x: number, y: number, onward: boolean): Html {
 	const wordW = textWidth(said.word, SMALL, bold(said.tone));
 	const wordX = marked ? mid - (wordW + 14) / 2 + 14 : mid - wordW / 2;
 	return joinHtml([
-		html`<g class="wm-fix wm-fix-${fix.state}" data-fix="${fix.fix}">`,
+		html`<g class="wm-fix wm-fix-${fix.state}" data-fix="${fix.fix}" ${openAttrs(fixIdOf(ids, fix.fix), ids.part, `Review fix ${String(fix.fix)}: ${fixWord(fix)}. Open its entries`)}>`,
+		// the pill's whole gap is its target, so a click on the arrow opens it too
+		html`<rect class="wm-hit" x="${n(x)}" y="${n(y - 14)}" width="${FIX_W}" height="48"/>`,
 		onward
 			? arrowSvg(x, x + FIX_W, y)
 			: html`<path class="wm-flow" d="M${n(x)} ${n(y)}H${n(mid - pillW / 2)}"/>`,
