@@ -2,7 +2,7 @@
 
 // gh's and az's dialer, Node's lookup codes, and a line cut short after "dial tcp"
 const LOST =
-	/network is unreachable|no such host|connection refused|connection reset|TLS handshake timeout|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ECONNREFUSED|ECONNRESET|ETIMEDOUT|i\/o timeout|dial tcp/i;
+	/network is unreachable|no such host|connection refused|connection reset|TLS handshake timeout|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|i\/o timeout|dial tcp/i;
 
 // the words offlineWords puts in place of the dialer's
 const SAID = /(?:^|: )no connection to /;

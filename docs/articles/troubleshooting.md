@@ -82,7 +82,7 @@ If the third try stops on a passing fault too, the Feature gets [`needs-info`](r
 
 ## The connection drops while Nightjar runs
 
-Each GitHub call is a `gh` process with a connection of its own, and some networks refuse new connections for a while after a burst of them (a provider's shared NAT, for example). Nightjar runs at most 3 `gh` processes at once, in each Nightjar process: a run and `nightjar ui` hold 3 each. To run fewer, or more, set `NIGHTJAR_GH_LIMIT` before you start it:
+Each GitHub call is a `gh` process with a connection of its own, and some networks refuse new connections for a while after a burst of them (a provider's shared NAT, for example). Nightjar runs at most 3 `gh` processes at once, in each Nightjar process: a run and [`nightjar ui`](reference/cli.md#nightjar-ui) hold 3 each. To run fewer, or more, set `NIGHTJAR_GH_LIMIT` before you start it:
 
 ```bash
 NIGHTJAR_GH_LIMIT=1 nightjar --watch
