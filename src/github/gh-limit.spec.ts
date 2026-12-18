@@ -8,6 +8,7 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	unlinkSync,
 	utimesSync,
 	writeFileSync
@@ -111,6 +112,27 @@ describe('the limit on gh processes', () => {
 			'end',
 			''
 		]);
+	});
+
+	it('stamps a slot with the time it was taken, not the time its call began to wait', async () => {
+		const slots = ghSlotsPath(join(dir, 'home'));
+		const slot = join(slots, '0');
+		mkdirSync(slots, { recursive: true });
+		writeFileSync(slot, `${String(process.pid)} other\n`);
+		const call = ghRunner(dir, { ...env, NIGHTJAR_GH_LIMIT: '1' }, new Gate(1))(['api', 'user']);
+		await new Promise((r) => setTimeout(r, 1500));
+		const freedAt = Date.now();
+		unlinkSync(slot);
+		// the waiting call takes slot 0 while its gh runs
+		let stamp = 0;
+		for (let i = 0; i < 100 && stamp === 0; i++) {
+			await new Promise((r) => setTimeout(r, 10));
+			if (existsSync(slot) && !readFileSync(slot, 'utf8').includes('other'))
+				stamp = statSync(slot).mtimeMs;
+		}
+		expect((await call).ok).toBe(true);
+		// a stamp from before the wait makes a long wait's slot look stale to the other processes at once
+		expect(stamp).toBeGreaterThanOrEqual(freedAt - 100);
 	});
 
 	it('runs the call when the slots folder cannot be made', async () => {
