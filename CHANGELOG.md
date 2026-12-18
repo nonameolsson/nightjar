@@ -20,6 +20,14 @@ Start Nightjar through a short network outage, and send GitHub fewer connections
 
 A run that can't reach GitHub as it starts says so and tries again for about 2 minutes, without telling you to sign `gh` in. Nightjar runs at most 3 `gh` calls at once; `NIGHTJAR_GH_LIMIT` sets another limit.
 
+## 2026-12-17 — Fixed — A check that fails on broken dependencies is no longer a failed Ticket
+
+A check that fails on a worktree's broken dependencies no longer spends fix rounds, and a failed repair reaches you as a Machine problem.
+
+When a run's first check is red, Nightjar runs your `setup` command again outside the sandbox, then the check again, before any fix round. A green check then counts the Ticket as built, and the Logbook says setup ran again. When setup fails on the rerun, the Feature stops with the Cause Machine problem, the end of setup's output, and a Next step that names the worktree and the command to repair it. A check that is still red goes to the fix rounds as before, and a repo with no `setup` gets no rerun.
+
+Feature: #1320.
+
 ## 2026-12-16 — Improved — One word, one mark and one count in nightjar ui
 
 See at a glance where a Feature is, and how Nightjar's last piece of work on it ended, in every view of `nightjar ui`.

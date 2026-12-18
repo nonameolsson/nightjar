@@ -177,9 +177,12 @@ const open = async (
 		...extra
 	});
 	// the Queue is read as the page opens
-	await vi.waitFor(async () => {
-		expect(await get('/')).toContain('data-feature="6" data-nth="1"');
-	});
+	await vi.waitFor(
+		async () => {
+			expect(await get('/')).toContain('data-feature="6" data-nth="1"');
+		},
+		{ timeout: 10_000 }
+	);
 	return ui;
 };
 

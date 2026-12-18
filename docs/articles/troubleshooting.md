@@ -96,6 +96,12 @@ The Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment t
 
 Do what its **Next step** says: run the check on that branch yourself, fix what fails, and push the fix to the branch. Then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar takes in your push and goes on from there.
 
+## The check fails on missing dependencies
+
+The check stops at its first step with an error such as `Cannot find type definition file for 'node'`, though your `package.json` and lock file name the dependency. The Feature's worktree has a missing or half installed `node_modules`, often after an install the network cut short. No change to the branch mends it, and a Session cannot reinstall: it has no network. Nightjar tries to mend it first by running [`setup`](configure.md#setup-install-what-the-build-needs) again ([When the check is red](red-check.md)).
+
+When it hands the Feature back with the Cause **Machine problem**, its **Next step** names the worktree and the command. Run your `setup` command in that worktree with the network up, until it ends cleanly. Then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar goes on from the branch. A repo with no `setup` command: add one, or install the dependencies by hand in the worktree.
+
 ## The check fails on every Ticket
 
 Run your check yourself on a clean checkout. If it fails there, Nightjar can't make it pass either. Fix it first, then give the Go again.

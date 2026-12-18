@@ -97,8 +97,14 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 			.array(z.object({ name: z.string(), point: z.enum(['afterEachTicket', 'afterAllTickets']) }))
 			.optional()
 	}),
-	// factory.json's setup command ran in a new worktree
-	z.object({ kind: z.literal('setup'), command: z.string(), ok: z.boolean() }),
+	// factory.json's setup command ran in a new worktree; with `again: 'check'` it ran again in the Feature's worktree because the run's first check was red, and `checkAfter` says whether the check then passed (`green`) or was still red, so the fix rounds went on; `checkAfter` is left out when the setup failed and no check ran
+	z.object({
+		kind: z.literal('setup'),
+		command: z.string(),
+		ok: z.boolean(),
+		again: z.literal('check').optional(),
+		checkAfter: z.enum(['green', 'red']).optional()
+	}),
 	z.object({ kind: z.literal('ticketStarted') }),
 	// the Ticket's one commit on the branch; `alreadyDone` when that commit has no change in it, because the branch already did the Ticket's work and the check was green on it
 	z.object({

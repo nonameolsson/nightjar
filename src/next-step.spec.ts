@@ -244,6 +244,15 @@ describe('next steps', () => {
 				'a fault in a Pull-check fix',
 				next.faultStep(names, { passing: false, place: 'pullFix' }),
 				'Fix what the fault above names first'
+			],
+			[
+				'a setup rerun that failed',
+				next.faultStep(names, {
+					passing: false,
+					place: 'ticket',
+					repair: { command: 'npm ci', folder: '/w/app/factory/1-a' }
+				}),
+				"Repair the Feature's worktree, `/w/app/factory/1-a`: run `npm ci` there yourself"
 			]
 		];
 
