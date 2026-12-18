@@ -169,6 +169,8 @@ function ending(w: World) {
 		said: Object.fromEntries(ITEMS.map((n) => [n, w.tracker.said(n)])),
 		pullComments: pulls.map((p) => p.comments),
 		reviews: w.host.reviews.length,
+		// which Review each code review is, by its verdict, oldest first: the build's last Review approves where a Review round answered its issue
+		verdicts: w.host.reviews.map((r) => r.review.verdict),
 		threads: w.host.lineThreads.length,
 		// the feedback each reply answers
 		replied: w.host.threads.map((t) => t.id),
@@ -626,6 +628,7 @@ describe('a run that dies at any point', () => {
 			expect(end.statusNotes).toBe(1);
 			// the pull request holds the code review of the build's last Review once, with no Review thread posted twice, and a Review round's commit at most once
 			expect(end.reviews).toBe(asUnbroken.reviews);
+			expect(end.verdicts).toEqual(asUnbroken.verdicts);
 			expect(end.threads).toBe(asUnbroken.threads);
 			expect(end.commits.filter((c) => c.startsWith(REVIEW_COMMIT)).length).toBeLessThanOrEqual(1);
 			// a Feedback round's commit at most once, and each piece of feedback it answered gets one reply
