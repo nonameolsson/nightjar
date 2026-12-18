@@ -234,6 +234,7 @@ const PublishedSchema = z.looseObject({ node_id: z.string(), draft: z.boolean().
 const ClosedPullSchema = z.looseObject({
 	merged_at: z.string().nullish(),
 	merge_commit_sha: z.string().nullish(),
+	html_url: z.string().nullish(),
 	head: z.looseObject({ sha: z.string() })
 });
 
@@ -950,7 +951,14 @@ export class GitHubCodeHost implements CodeHost {
 		return raw.flatMap((p) =>
 			p.merged_at == null || p.merge_commit_sha == null
 				? []
-				: [{ head: p.head.sha, mergeCommit: p.merge_commit_sha }]
+				: [
+						{
+							head: p.head.sha,
+							mergeCommit: p.merge_commit_sha,
+							mergedAt: p.merged_at,
+							...(p.html_url == null ? {} : { url: p.html_url })
+						}
+					]
 		);
 	}
 

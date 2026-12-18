@@ -105,4 +105,13 @@ This is the one time Nightjar takes needs info or needs a person off itself. It 
 
 It writes each merge once: a later poll or run leaves a Feature whose note already says Merged for that pull request alone, and leaves a Feature whose note a run wrote after the merge to what that run said. Each look reads the Code host's merged pull requests since the last look in one request, not one per Feature, and `.factory/merges.json` keeps when it last looked, so the next run starts there; with nothing kept it looks 7 days back. A Code host module without `mergedNightjarPulls`, or a Tracker without a Status note, skips the part it cannot do ([Another Tracker or Code host](another-tracker.md)). Why: [ADR 0048](../adr/0048-a-merged-pull-request-ends-the-features-wait.md).
 
+## A Go on a Feature whose pull request merged
+
+Give the Go ([`factory-go`](reference/signals.md#factory-go)) on a Feature whose pull request you merged and Nightjar first takes the base that holds the merge into the Feature's branch. What happens next depends on whether the branch takes the base in:
+
+- **It takes the base in cleanly, however far behind it is.** The Tickets the merge left out are built on the new base, and the next draft holds only that new work.
+- **It clashes**, with the base that holds the merge or with the Base merge that follows. The branch holds work the base already has, so a build would repeat it on old code, and a Conflict fix cannot help. Nightjar builds nothing: it starts no Session and spends nothing, takes the Go off, puts [`needs-info`](reference/signals.md#needs-info) on the Feature and comments with the Cause Out of reach (see [The Cause of a hand-back](#the-cause-of-a-hand-back)). The comment links the merged pull request, gives its date, and offers three next steps: close the Feature if the merged pull request holds what it asked for; write a new Feature for what is left; or delete the Feature's branch (on the remote) and its worktree, then give the Go again, so the build starts from the base. The Logbook's catch-up entry records which step clashed.
+
+Staleness here means a clash, not a count of commits behind. There is no flag to build anyway: deleting the branch is how you say it.
+
 Next: [Run it](run.md)

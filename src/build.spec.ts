@@ -1311,6 +1311,41 @@ describe('a Feature whose pull request a person merged', () => {
 			expect(world.tracker.said('1').join('\n')).toContain('merged into origin/main');
 		});
 
+		it.each([
+			['the catch-up clashes', 'conflicts', false],
+			['the Base merge is undone for a conflict', 'none', true]
+		] as const)(
+			'words its comment for the case: the merged pull request linked and dated, nothing built or spent, and three next steps in order, when %s',
+			async (_when, caughtUp, moved) => {
+				const world = makeWorld();
+				await mergedFirst(world);
+				if (moved) clash(world);
+				world.trees.forceCatchUp(tree(), caughtUp);
+				await buildFeature(deps(world), setup(world), '1');
+
+				const merged = world.host.pulls.find((p) => p.merged === true);
+				if (merged === undefined) throw new Error('no merged pull request');
+				const comment = world.tracker.said('1').at(-1) ?? '';
+				expect(comment).toContain(`merged into origin/main on 2026-10-30: ${merged.url}`);
+				expect(comment).toContain(
+					'The branch holds work origin/main already has, and it cannot be brought up to date without a clash'
+				);
+				expect(comment).toContain('Nightjar built nothing and spent nothing: no Session ran.');
+
+				const steps = (comment.split('**Next step**\n\n')[1] ?? '')
+					.split('\n')
+					.filter((l) => /^\d+\. /.test(l));
+				expect(steps).toHaveLength(3);
+				expect(steps[0]).toBe(
+					'1. Close this Feature if the merged pull request holds what it asked for.'
+				);
+				expect(steps[1]).toBe('2. Or write a new Feature for what is left.');
+				expect(steps[2]).toMatch(
+					/^3\. Or to build it from the base, delete this Feature's branch \(on the remote, and its worktree\), then on this Feature, remove `needs-info` and add `factory-go`/
+				);
+			}
+		);
+
 		it('hands the Go back, with no Base merge tried, when the catch-up clashes over a base that also moved', async () => {
 			const world = makeWorld();
 			await mergedFirst(world);

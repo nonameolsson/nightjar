@@ -693,6 +693,7 @@
 		"the-survey-tab"
 	],
 	"the-go": [
+		"a-go-on-a-feature-whose-pull-request-merged",
 		"a-lone-issue",
 		"a-standing-go-from-a-source",
 		"a-ticket-the-branch-already-did",
