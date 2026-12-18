@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { CAUSES } from './cause.js';
 import { STOP_CAUSES } from './fix-stop.js';
-import { handedBlockedShape, handedReviewShape } from './handed-review.js';
+import { handedBlockedShape, handedReviewShape, handedStepsShape } from './handed-review.js';
 import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
 import { PROOF_VERDICTS } from './proof.js';
 import { SIGNALS } from './signals.js';
@@ -315,14 +315,15 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('standingGo'), source: z.string(), owner: z.string() }),
 	// a run left the Feature alone: its `**Repo:**` line names another repo than the run builds in; its Signals and Tracker stay as they were
 	z.object({ kind: z.literal('skipped'), why: z.string() }),
-	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person, and its Cause. A Feature handed back for its Review also records what the Review left (`HandedReview`, src/status-shape.ts), and one with Tickets that wait on Blocking Features their ids (`HandedBlocked`); older entries lack them.
+	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person, and its Cause. A Feature handed back for its Review also records what the Review left (`HandedReview`, src/status-shape.ts), one with Tickets that wait on Blocking Features their ids (`HandedBlocked`), and one a build's end handed back every move it asks, in order, the first of them its Cause (`HandedSteps`); older entries lack them, and an entry without steps reads as one step of its Cause (`stepsOf`, src/cause.ts).
 	z.object({
 		kind: z.literal('handed'),
 		to: z.enum(['needsInfo', 'human']),
 		why: z.string(),
 		cause: CauseField,
 		...handedReviewShape,
-		...handedBlockedShape
+		...handedBlockedShape,
+		...handedStepsShape
 	}),
 	// a Tripwire (docs/adr/0050) the build found on the branch it pushed, and showed a person as it handed the Feature back: its file, the file's content id at that commit (git's blob id; null for a file the branch deleted), whether a guarded path or an added line `tripped` it, and why the path is guarded or which pattern the added line, `line`, holds
 	z.object({

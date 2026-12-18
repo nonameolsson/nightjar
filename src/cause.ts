@@ -1,7 +1,7 @@
 // A Cause (GLOSSARY.md): why a Feature was handed to a person, one of a fixed list the build records where it hands the Feature back, and never guesses from the reason's text afterwards. The page, the Status note and any other UI say a Cause in these words, through `causeWords`. It loads no other module, so @nonameolsson/nightjar/run exports it as it is.
-import type { Cause } from './status-shape.js';
+import type { Cause, HandBackStep } from './status-shape.js';
 
-export type { Cause } from './status-shape.js';
+export type { Cause, HandBackStep, SteppedTripwire } from './status-shape.js';
 
 // Where a Cause's move is made, as a button or link a row gives: Answer on the Tracker, the Feature on the Tracker, its pull request, Give the Go, or the Feature's own drawer, which holds what the page knows of it.
 export type CauseAct = 'answer' | 'tracker' | 'pull' | 'go' | 'feature';
@@ -137,3 +137,66 @@ export const isCause = (value: unknown): value is Cause => CAUSES.some((cause) =
 
 // The Cause a file recorded: unknown when it recorded none, as one written before Causes were, or one this code does not know, as a newer Nightjar's.
 export const causeOf = (value: unknown): Cause => (isCause(value) ? value : 'unknown');
+
+// The kind of move a Hand-back step asks (GLOSSARY.md): a question only the person can answer, a hold for safety, or anything else to read or fix.
+export type StepKind = 'question' | 'hold' | 'other';
+
+// Every Cause in the order a hand-back lists its steps (docs/adr/0058-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md): questions first, as a pick can change the branch and with it what a Tripwire is about; then the holds for safety; then the rest, a person's own moves before the machine's, and unknown last.
+export const STEP_RANK = [
+	'review',
+	'question',
+	'tripwire',
+	'secretFound',
+	'outOfReach',
+	'check',
+	'pullChecks',
+	'conflict',
+	'changes',
+	'note',
+	'machine',
+	'passing',
+	'stranded',
+	'unknown'
+] as const satisfies readonly Cause[];
+
+// A Cause added to the type and left out of STEP_RANK does not compile.
+const _everyCauseRanked: [Exclude<Cause, (typeof STEP_RANK)[number]>] extends [never]
+	? true
+	: never = true;
+
+// Which kind of move each Cause's step asks. A Record, so a Cause added without a kind does not compile.
+const STEP_KINDS: Readonly<Record<Cause, StepKind>> = {
+	review: 'question',
+	question: 'question',
+	tripwire: 'hold',
+	secretFound: 'hold',
+	outOfReach: 'other',
+	check: 'other',
+	pullChecks: 'other',
+	conflict: 'other',
+	changes: 'other',
+	note: 'other',
+	machine: 'other',
+	passing: 'other',
+	stranded: 'other',
+	unknown: 'other'
+};
+
+// The kind of move a Cause's step asks.
+export const stepKind = (cause: Cause): StepKind => STEP_KINDS[cause];
+
+// Hand-back steps in the order of STEP_RANK; steps of one Cause keep the order they came in.
+export const rankSteps = <T extends { readonly cause: Cause }>(steps: readonly T[]): T[] =>
+	steps
+		.map((step, i) => ({ step, i, rank: STEP_RANK.indexOf(step.cause) }))
+		.sort((a, b) => a.rank - b.rank || a.i - b.i)
+		.map(({ step }) => step);
+
+// The Hand-back steps a recorded hand-back asks, in order: the steps it recorded, or, for one that recorded none (written before Nightjar recorded steps, or by a hand-back that asks one move), one step of its Cause, unknown when it recorded none.
+export const stepsOf = (handed: {
+	readonly cause?: Cause;
+	readonly steps?: readonly HandBackStep[];
+}): readonly HandBackStep[] =>
+	handed.steps !== undefined && handed.steps.length > 0
+		? handed.steps
+		: [{ cause: handed.cause ?? 'unknown' }];

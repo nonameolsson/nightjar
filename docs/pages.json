@@ -548,6 +548,7 @@
 		"completedbuild",
 		"constants",
 		"functions",
+		"handbackstep",
 		"handedreview",
 		"limitwarning",
 		"nonameolssonnightjarrun",
@@ -579,6 +580,7 @@
 		"runwatch",
 		"signalnames",
 		"slotkind",
+		"steppedtripwire",
 		"trackeraccount",
 		"types",
 		"unsupportedrun",
@@ -692,6 +694,7 @@
 		"on-github",
 		"the-cause-of-a-hand-back",
 		"the-go",
+		"when-a-build-leaves-you-more-than-one-move",
 		"when-you-merge-the-pull-request",
 		"while-it-works-and-when-it-hands-back"
 	],

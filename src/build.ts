@@ -1,5 +1,5 @@
 // The build loop: one Feature from the Go to a draft pull request, through the Tracker and Code host seams alone.
-import type { Cause } from './cause.js';
+import { rankSteps, type Cause } from './cause.js';
 import type { CheckResult, RunCheck } from './check.js';
 import type { CodeHost, EvidenceLink, NightjarDraft, PostedReview, Pull } from './code-host.js';
 import {
@@ -140,7 +140,7 @@ import {
 } from './evidence.js';
 import type { Failure } from './session.js';
 import { openIssueOf, replyPlaces, type ReplyPlace } from './handed-review.js';
-import type { HandedReview } from './status-shape.js';
+import type { HandBackStep, HandedBlocked, HandedReview, SteppedTripwire } from './status-shape.js';
 import { NOTES_FOLDER } from './settings.js';
 import { blockingFeatures, everyTicketWaits } from './blocking-features.js';
 import {
@@ -742,6 +742,38 @@ interface HandsTo {
 	readonly signal: 'needsInfo' | 'human';
 	readonly ask: Ask;
 	readonly cause: Cause;
+}
+
+// One move a run's end hands a person, as the Hand-back step it records (GLOSSARY.md), with what it comes from: the stop on a red check or waiting Tickets, the branch's Tripwires, the Review left open, or the Workflow's note. `cause` is the step's, by which `rankSteps` orders the moves.
+interface Move {
+	readonly cause: Cause;
+	readonly from: 'stop' | 'tripwire' | 'review' | 'note';
+	readonly step: HandBackStep;
+}
+
+const move = (from: Move['from'], step: HandBackStep): Move => ({ cause: step.cause, from, step });
+
+// What the first move of a run's end hands a person by: its Signal, why in the Logbook's words, the comment that asks, and the Blocking Features a stop on waiting Tickets records.
+interface Hand {
+	readonly signal: 'needsInfo' | 'human';
+	readonly why: string;
+	readonly ask: Ask;
+	readonly blocking?: HandedBlocked;
+}
+
+// The Tripwires a step points at: each file once with its content id, in the order the draft lists them.
+const steppedTripwires = (found: readonly Tripwire[]): SteppedTripwire[] =>
+	found.flatMap((t, i) =>
+		found.findIndex((u) => u.file === t.file && u.content === t.content) === i
+			? [{ file: t.file, content: t.content }]
+			: []
+	);
+
+// The Open issues a Review step asks a person to settle, by their place in the Review's issues: its person's issues, or, when it left none, every issue, which a person settles by the Go or a merge.
+function settledBy(review: Review): number[] {
+	const all = review.issues.map((_, i) => i);
+	const person = all.filter((i) => review.issues[i]?.fix === 'person');
+	return person.length > 0 ? person : all;
 }
 
 const NEXT: Step = { kind: 'next' };
@@ -3724,14 +3756,33 @@ class FeatureRun {
 		const tripped = await this.tripwires(done);
 		// a paused run gets the Go back and checks again at its next push, so only a run that lets the Feature go hands it back for them; a stop on a red check or waiting Tickets keeps its own Cause, so its Tripwires are not shown to a person and fire again at the next Go
 		const handsTripwire = tripped.length > 0 && paused === null && !stops;
+		// every move the run hands a person, one Hand-back step each, in the fixed order of `STEP_RANK`: the first one's Cause is the hand-back's, and gives its Signal, sentence and comment
+		const moves = rankSteps([
+			...(stops
+				? [
+						move('stop', {
+							cause: this.stopCause(red, last.kind === 'repeated', left),
+							...(red === null || red.ticket === '' ? {} : { ticket: red.ticket })
+						})
+					]
+				: []),
+			...(handsTripwire
+				? [move('tripwire', { cause: 'tripwire', tripwires: steppedTripwires(tripped) })]
+				: []),
+			...(handsReview && review !== null && review !== 'off'
+				? [move('review', { cause: 'review', issues: settledBy(review) })]
+				: []),
+			...(noteName === null ? [] : [move('note', { cause: 'note', workflow: noteName })])
+		]);
+		const firstMove = moves[0]?.from ?? null;
 		const handedIn = (tense: Tense) =>
-			stops
+			firstMove === 'stop'
 				? stoppedIn(tense)
-				: handsTripwire
+				: firstMove === 'tripwire'
 					? tripwireSentence(tripped.length, tense)
-					: handsReview && open !== null
+					: firstMove === 'review' && open !== null
 						? reviewSentence(open, tense)
-						: noteName !== null
+						: firstMove === 'note' && noteName !== null
 							? noteSentence(noteName, tense)
 							: null;
 		// the branch was pushed, so its head is the draft's
@@ -3811,9 +3862,11 @@ class FeatureRun {
 		});
 		// each Tripwire the draft now shows a person, so the Case file and the Retro can tell what held the Feature
 		if (handsTripwire) this.noteTripwires(tripped);
-		// what hands the Feature to a person, with its own Next step: one new comment, and the Status note says it
+		// what hands the Feature to a person, with its own Next step: one new comment, and the Status note says it; the first move gives the comment, the Signal and the Cause, and the hand-back records every move as its steps
 		let ask: HandsTo | null = null;
-		if (stopped !== null) {
+		const first = moves[0];
+		let hand: Hand | null = null;
+		if (first?.from === 'stop' && stopped !== null) {
 			const waits = `${String(left.length)} Ticket${left.length === 1 ? '' : 's'} wait`;
 			const branch = this.tree.at.branch;
 			const next = featureAfterRunStep(this.setup.signals, {
@@ -3827,29 +3880,11 @@ class FeatureRun {
 				: last.kind === 'repeated'
 					? `Tickets keep failing: ${last.why}`
 					: waits;
-			// a check that could not run at all is the machine's; one that ran and stayed red is the code's
-			const cause: Cause = red
-				? red.broken === true
-					? 'machine'
-					: 'check'
-				: last.kind === 'repeated'
-					? REPEATED_CAUSE
-					: this.ticketsCause(left);
 			// a stop records Blocking Features only when waiting on them is all that stopped it
 			const blocking = this.blockingRecord(left, {
 				red: red !== null,
 				repeated: last.kind === 'repeated'
 			});
-			this.deps.status.happened({
-				kind: 'needs-info',
-				feature: id,
-				ticket: null,
-				why,
-				next,
-				cause,
-				...blocking
-			});
-			this.note({ kind: 'handed', to: 'needsInfo', why, cause, ...blocking });
 			const failed =
 				red === null
 					? ''
@@ -3865,9 +3900,10 @@ class FeatureRun {
 			// with a red check, a list of waiting Tickets only when there are some; a stop on waiting Tickets is the list
 			const waitingPart =
 				red === null || left.length > 0 ? waitingList(left, hash, this.blocked) : '';
-			ask = {
+			hand = {
 				signal: 'needsInfo',
-				cause,
+				why,
+				blocking,
 				ask: {
 					sentence: stopped,
 					cause: [repeated.trim(), failed, waitingPart].filter((p) => p !== '').join('\n\n'),
@@ -3883,16 +3919,35 @@ class FeatureRun {
 					next
 				}
 			};
-		} else if (handsTripwire) {
-			ask = { signal: 'human', cause: 'tripwire', ask: this.handTripwire(pull, tripped) };
-		} else if (open !== null && review !== null && review !== 'off') {
-			ask = {
-				signal: 'human',
-				cause: 'review',
-				ask: await this.handReview(pull, open, review, head)
-			};
-		} else if (noteName !== null) {
-			ask = { signal: 'human', cause: 'note', ask: this.handNote(pull, noteName) };
+		} else if (first?.from === 'tripwire') {
+			hand = this.handTripwire(pull, tripped);
+		} else if (first?.from === 'review' && open !== null && review !== null && review !== 'off') {
+			hand = this.handReview(pull, open, review);
+		} else if (first?.from === 'note' && noteName !== null) {
+			hand = this.handNote(pull, noteName);
+		}
+		if (first !== undefined && hand !== null) {
+			// what the Review left is recorded whenever the Review is one of the steps, so the page has its Choices whichever step comes first
+			const reviewed =
+				handsReview && open !== null && review !== null && review !== 'off'
+					? await this.reviewRecord(pull, open, review, head)
+					: {};
+			const { cause } = first;
+			const { why, signal, blocking } = hand;
+			const steps = moves.map((m) => m.step);
+			this.deps.status.happened({
+				kind: 'needs-info',
+				feature: id,
+				ticket: null,
+				why,
+				next: hand.ask.next,
+				cause,
+				...reviewed,
+				...blocking,
+				steps
+			});
+			this.note({ kind: 'handed', to: signal, why, cause, ...reviewed, ...blocking, steps });
+			ask = { signal, cause, ask: hand.ask };
 		}
 		await this.letGo(this.pullEnd(pull, ask, paused, pausedUntil));
 		return {
@@ -4257,13 +4312,7 @@ class FeatureRun {
 	}
 
 	// The Feature is a person's now: the Review still asks for changes, and Nightjar's Review rounds could not, or did not get to, answer them. The run's end gives it needs a person.
-	private async handReview(
-		pull: Pull,
-		open: ReviewLeftOpen,
-		review: Review,
-		head: string
-	): Promise<Ask> {
-		const id = this.feature.id;
+	private handReview(pull: Pull, open: ReviewLeftOpen, review: Review): Hand {
 		const next = reviewStep(this.setup.signals);
 		const why =
 			open.kind === 'failed'
@@ -4271,9 +4320,28 @@ class FeatureRun {
 				: open.kind === 'person'
 					? 'its Review left issues for a person to settle'
 					: 'its Review still asks for changes';
+		return {
+			signal: 'human',
+			why,
+			ask: {
+				sentence: reviewSentence(open),
+				cause: reviewOpenCause(open, review),
+				// the pull request body holds the issues the Review found
+				pull: { url: pull.url, section: 'Review' },
+				next
+			}
+		};
+	}
+
+	// What the page says of the Review's Open issues, which a hand-back records whenever its Review is one of its steps: they stand as the build leaves them, with where a person replies to each, the rounds it used and what the Review and its rounds cost.
+	private async reviewRecord(
+		pull: Pull,
+		open: ReviewLeftOpen,
+		review: Review,
+		head: string
+	): Promise<HandedReview> {
 		const places = await this.replyPlacesOf(pull, review);
-		// what the page says of the Review's Open issues: they stand as the build leaves them, the rounds it used and what the Review and its rounds cost
-		const recorded: HandedReview = {
+		return {
 			open: review.issues.map((issue, i) => openIssueOf(issue, places[i])),
 			rounds: {
 				used: open.kind === 'failed' ? open.round : open.rounds,
@@ -4287,24 +4355,6 @@ class FeatureRun {
 			reviewUsd: this.costs
 				.filter((c) => c.work === 'review' || c.work === 'reviewRound')
 				.reduce((n, c) => n + c.usd, 0)
-		};
-		const cause: Cause = 'review';
-		this.deps.status.happened({
-			kind: 'needs-info',
-			feature: id,
-			ticket: null,
-			why,
-			next,
-			cause,
-			...recorded
-		});
-		this.note({ kind: 'handed', to: 'human', why, cause, ...recorded });
-		return {
-			sentence: reviewSentence(open),
-			cause: reviewOpenCause(open, review),
-			// the pull request body holds the issues the Review found
-			pull: { url: pull.url, section: 'Review' },
-			next
 		};
 	}
 
@@ -4322,41 +4372,42 @@ class FeatureRun {
 	}
 
 	// A Tripwire holds the Feature for a person: the draft is open with its Review and lists each one, and the run's end gives it needs a person. Publish leaves the draft, as the body's mark says a Tripwire holds.
-	private handTripwire(pull: Pull, found: readonly Tripwire[]): Ask {
+	private handTripwire(pull: Pull, found: readonly Tripwire[]): Hand {
 		const next = tripwireStep(this.setup.signals);
-		const why = `its branch trips ${plural(found.length, 'Tripwire')}`;
-		const cause: Cause = 'tripwire';
-		this.deps.status.happened({
-			kind: 'needs-info',
-			feature: this.feature.id,
-			ticket: null,
-			why,
-			next,
-			cause
-		});
-		this.note({ kind: 'handed', to: 'human', why, cause });
 		return {
-			sentence: tripwireSentence(found.length),
-			cause: found.map(tripwireLine).join('\n'),
-			pull: { url: pull.url, section: 'Tripwires' },
-			next
+			signal: 'human',
+			why: `its branch trips ${plural(found.length, 'Tripwire')}`,
+			ask: {
+				sentence: tripwireSentence(found.length),
+				cause: found.map(tripwireLine).join('\n'),
+				pull: { url: pull.url, section: 'Tripwires' },
+				next
+			}
 		};
 	}
 
 	// A note is findings for a person, never a change to merge unread: the Feature is handed to them to read it, with needs a person at the run's end.
-	private handNote(pull: Pull, workflow: string): Ask {
-		const id = this.feature.id;
-		const next = noteStep(pull.url);
-		const why = 'its note is for a person to read';
-		const cause: Cause = 'note';
-		this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next, cause });
-		this.note({ kind: 'handed', to: 'human', why, cause });
+	private handNote(pull: Pull, workflow: string): Hand {
 		return {
-			sentence: noteSentence(workflow),
-			cause: `The note is under \`${NOTES_FOLDER}/\` in ${pull.url}. It holds findings, not code.`,
-			pull: { url: pull.url },
-			next
+			signal: 'human',
+			why: 'its note is for a person to read',
+			ask: {
+				sentence: noteSentence(workflow),
+				cause: `The note is under \`${NOTES_FOLDER}/\` in ${pull.url}. It holds findings, not code.`,
+				pull: { url: pull.url },
+				next: noteStep(pull.url)
+			}
 		};
+	}
+
+	// The Cause of a run's end that stops on a red check, Tickets that keep failing or Tickets left waiting: a check that could not run at all is the machine's, and one that ran and stayed red the code's.
+	private stopCause(
+		red: { readonly broken?: boolean } | null,
+		repeated: boolean,
+		left: readonly Waiting[]
+	): Cause {
+		if (red !== null) return red.broken === true ? 'machine' : 'check';
+		return repeated ? REPEATED_CAUSE : this.ticketsCause(left);
 	}
 
 	// The run pauses: the Logbook and the run's status say so now, and the run's end puts the Go back with the Paused note (`pausedEnd`). A Session the usage limit cut off and kept is named, so the Logbook shows the Pause between its two halves.

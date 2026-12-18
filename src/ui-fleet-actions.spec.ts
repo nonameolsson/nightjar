@@ -133,10 +133,13 @@ const open = async (
 		...(signals === null ? {} : { signals: () => Promise.resolve(signals) }),
 		...extra
 	});
-	// the Queue is read as the page opens
-	await vi.waitFor(async () => {
-		expect(await get()).toContain('data-feature="6" data-nth="1"');
-	});
+	// the Queue is read as the page opens; the file's first page is drawn cold, which can take past a second on a busy machine
+	await vi.waitFor(
+		async () => {
+			expect(await get()).toContain('data-feature="6" data-nth="1"');
+		},
+		{ timeout: 5000 }
+	);
 	return ui;
 };
 

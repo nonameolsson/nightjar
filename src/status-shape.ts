@@ -190,6 +190,30 @@ export interface HandedBlocked {
 	readonly blocking?: readonly string[];
 }
 
+// A Tripwire a Hand-back step points at: its file, and the file's content id (git's blob id) at the head the build pushed, null for a file the branch deleted.
+export interface SteppedTripwire {
+	readonly file: string;
+	readonly content: string | null;
+}
+
+// One Hand-back step (GLOSSARY.md): one move a hand-back asks of a person, with its Cause and what it points at. A hand-back carries its steps in the fixed order of `STEP_RANK` (src/cause.ts), and the first one's Cause is the hand-back's.
+export interface HandBackStep {
+	readonly cause: Cause;
+	// a `review` step's: the Open issues a person is asked to settle, by their place in the hand-back's `open` list, from 0
+	readonly issues?: readonly number[];
+	// a `tripwire` step's: each Tripwire the branch trips
+	readonly tripwires?: readonly SteppedTripwire[];
+	// a `check` or `machine` step's: the Ticket after which the check was red or could not run
+	readonly ticket?: string;
+	// a `note` step's: the Workflow whose note is to read
+	readonly workflow?: string;
+}
+
+// What a hand-back records of every move it asks, in order (GLOSSARY.md: Hand-back step). The hand-back at the end of a build records it; older files, and the hand-backs that record none (a Ticket's, the Preflight's), lack it, and a reader takes such a hand-back as one step of its Cause (`stepsOf`, src/cause.ts).
+export interface HandedSteps {
+	readonly steps?: readonly HandBackStep[];
+}
+
 export type Happened =
 	| { readonly kind: 'built'; readonly feature: string; readonly ticket: string }
 	| ({
@@ -202,7 +226,8 @@ export type Happened =
 			// why the build handed it back (cause.ts); older files lack it, and a reader takes that as unknown
 			readonly cause?: Cause;
 	  } & HandedReview &
-			HandedBlocked)
+			HandedBlocked &
+			HandedSteps)
 	| {
 			readonly kind: 'failed';
 			readonly feature: string;
@@ -232,7 +257,7 @@ export type Happened =
 export type Event = Happened & { readonly seq: number; readonly at: string };
 
 // Why Nightjar last handed a Feature, or one of its Tickets, to a person, and the Next step its comment gave.
-export interface HandBack extends HandedReview, HandedBlocked {
+export interface HandBack extends HandedReview, HandedBlocked, HandedSteps {
 	readonly feature: string;
 	// null when the Feature itself was handed back
 	readonly ticket: string | null;

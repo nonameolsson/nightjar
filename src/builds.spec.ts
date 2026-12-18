@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildOpenings, readBuilds, type Build } from './builds.js';
 import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision, type LogbookEntry } from './logbook.js';
+import { readRun } from './run.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile, type Building } from './status.js';
 
@@ -233,6 +234,39 @@ describe('the Builds of a repo', () => {
 		expect(latest?.get('2')?.cause).toBe('machine');
 		expect(latest?.get('3')?.cause).toBe('check');
 		expect(latest?.get('5')).not.toHaveProperty('cause');
+	});
+
+	it('carries every step a hand-back recorded, in order, and one step of its Cause for one that recorded none, as the page and @nonameolsson/nightjar/run read it', () => {
+		const steps = [
+			{ cause: 'review' as const, issues: [0] },
+			{ cause: 'tripwire' as const, tripwires: [{ file: 'package.json', content: 'abc123' }] }
+		];
+		started('2', 0);
+		log('2', 12, {
+			kind: 'handed',
+			to: 'human',
+			why: 'its Review left issues for a person to settle',
+			cause: 'review',
+			steps
+		});
+		// a hand-back from before steps were recorded
+		started('3', 0);
+		log('3', 12, { kind: 'handed', to: 'human', why: 'a Tripwire', cause: 'tripwire' });
+		started('4', 0);
+		log('4', 12, { kind: 'stranded', started: t(0), why: 'no outcome', pushed: false });
+		// a hand-back from before Causes were recorded has no Cause, and so no steps
+		started('5', 0);
+		log('5', 12, { kind: 'handed', to: 'human', why: 'the Review asks for changes' });
+		expect(of('2')[0]).toMatchObject({ cause: 'review', handBackSteps: steps });
+		expect(of('3')[0]).toMatchObject({ handBackSteps: [{ cause: 'tripwire' }] });
+		expect(of('4')[0]).toMatchObject({ handBackSteps: [{ cause: 'stranded' }] });
+		expect(of('5')[0]).not.toHaveProperty('handBackSteps');
+		const latest = readFactory(root, { now: () => now, alive: () => true }).latest;
+		expect(latest?.get('2')?.handBackSteps).toEqual(steps);
+		const client = readRun(root, { now: () => now, alive: () => true });
+		const repo = client.supported ? client.builds : [];
+		expect(repo.find((b) => b.feature.id === '2')?.handBackSteps).toEqual(steps);
+		expect(repo.find((b) => b.feature.id === '3')?.handBackSteps).toEqual([{ cause: 'tripwire' }]);
 	});
 
 	it("reads a build in a Slot as Building, with no duration, its Session's latest Tool call as its last step, and what its Sessions cost so far", () => {
