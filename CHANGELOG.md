@@ -2,6 +2,14 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-18 — Improved — Every move a hand-back asks of you
+
+See every move a hand-back asks of you, and keep or undo a Tripwire's change from the page.
+
+When a build leaves you more than one thing to do, such as a Review question and a Tripwire, `nightjar ui` lists them as numbered steps on the Feature's card and at the top of its page, with Give the Go last. The Go is held while a question is open, and says why. On a Tripwire's step, press Keep this change to record your call and lift the Tripwire, or Undo it to have the next build put the file back.
+
+Feature: #1342. Decision: `docs/adr/0058-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md`.
+
 ## 2026-12-18 — Improved — nightjar ui reads GitHub in a few calls
 
 `nightjar ui` now reads GitHub in about the same few calls each minute, however many Features and pull requests it shows.
