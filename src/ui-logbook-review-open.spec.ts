@@ -317,6 +317,48 @@ describe('the Review as a list for a phone', () => {
 		}
 	});
 
+	// happy-dom lays nothing out, so the 390px phone is held by its rules: every row of the list and of the entries it opens wraps or breaks its words, and none is given a width, so none is wider than the window and the page never scrolls sideways
+	it('fits a 390px phone with no sideways scroll: every row wraps, long words break, and nothing sets a width', () => {
+		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}\n')[0] ?? '';
+		expect(phone).toContain('.lb-body .wf-loop[data-view="map"] .wf-map { display: none; }');
+		const own = [
+			'.lb-stack',
+			'.lb-sp',
+			'.lb-sn',
+			'.lb-sw',
+			'.lb-fixrow',
+			'.lb-rows',
+			'.lb-rr',
+			'.lb-rrs',
+			'.lb-rn',
+			'.lb-ax2',
+			'.lb-slotrow',
+			'.lb-here',
+			'.lb-axis',
+			'.lb-ax-w',
+			'.lb-sum',
+			'.lb-iss',
+			'.lb-sess',
+			'.lb-back'
+		];
+		const rules = STYLE.split('\n').filter((l) => own.some((s) => l.trimStart().startsWith(s)));
+		expect(rules.length).toBeGreaterThan(own.length);
+		for (const rule of rules) {
+			expect(rule, rule).not.toMatch(/white-space: nowrap|(?<![-\w])(?:min-)?width: \d+px/);
+		}
+		const line = (start: string) => STYLE.split('\n').find((l) => l.startsWith(start)) ?? '';
+		// each row lays out as a wrapping flex line
+		for (const row of ['.lb-sp h3 a {', '.lb-rr button {', '.lb-rrs {', '.lb-slotrow {'])
+			expect(line(row), row).toContain('flex-wrap: wrap');
+		// a part's name, an issue's path and problem, and a Session's line break where they must
+		expect(line('.lb-sn {')).toContain('overflow-wrap: anywhere');
+		expect(line('.lb-iss li > span, .lb-sess li {')).toContain(
+			'min-width: 0; overflow-wrap: anywhere;'
+		);
+		// a row is the full width of the list, never more
+		expect(line('.lb-rr button {')).toContain('width: 100%');
+	});
+
 	it('tints the opened round with the Accent and leaves the ring to the part in flight', () => {
 		const line =
 			STYLE.split('\n').find((l) => l.includes('.wm-col[aria-expanded="true"] > .wm-round')) ?? '';

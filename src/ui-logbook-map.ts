@@ -824,7 +824,8 @@ export function reviewSaid(part: Part): string {
 	const round = (r: number) =>
 		of === null ? `round ${String(r)}` : `round ${String(r)} of ${String(of)}`;
 	const fixLast = model.fixes.length >= model.rounds.length ? model.fixes.at(-1) : undefined;
-	const yours = 'Handed back: your move';
+	// the person's move only where it still is: the last Review handed back with nothing building since (`partsOf` makes it `handed`); a Review of an earlier run, handed back and then built again, says only that it was handed back
+	const yours = part.state === 'handed' ? 'Handed back: your move' : 'Handed back';
 	const { end } = model;
 	switch (end.kind) {
 		case 'inFlight':

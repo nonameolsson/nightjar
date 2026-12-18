@@ -272,6 +272,8 @@
 .lb-sum { color: var(--muted); font-size: var(--text-sm); line-height: 1.5; margin: 0 0 var(--space-1_5); max-width: 72ch; }
 .lb-iss li { align-items: baseline; display: flex; gap: var(--space-2); }
 .lb-iss li > svg { flex: none; transform: translateY(2px); }
+/* a long path or problem breaks inside its line, so a phone at 390px never scrolls sideways */
+.lb-iss li > span, .lb-sess li { min-width: 0; overflow-wrap: anywhere; }
 .lb-iss code { color: var(--muted); font-size: var(--text-xs); }
 .lb-iss .lb-yours-t { color: var(--ink); font-weight: 600; }
 .lb-sess { display: flex; flex-direction: column; gap: var(--space-1); list-style: none; margin: var(--space-3) 0 0; padding: 0; }
@@ -279,7 +281,6 @@
 .lb-sess a.open { margin-right: var(--space-2); }
 .lb-back { font-size: var(--text-sm); margin: var(--space-2) 0 0; }
 .lb-mk, .lb-ax2 svg { flex: none; }
-.lb-mk .lb-turn { animation: lb-turn 1.6s linear infinite; fill: none; stroke: var(--blue); stroke-width: 4.5; transform: rotate(-90deg); transform-box: fill-box; transform-origin: center; }
 /* below 760 px the map gives way to a stacked list: each part an h3 with its mark and word, a Review's rounds as rows with their axes and words and its fixes as lines, every control 44px tall. The part in flight, or the Review's round or fix in flight, is the only one ringed */
 .lb-stack { display: none; list-style: none; margin: var(--space-2) 0 0; padding: 0; }
 .lb-sp { border-top: 1px solid var(--line); padding: var(--space-0_5) 0 var(--space-1); }

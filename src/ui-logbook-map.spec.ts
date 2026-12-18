@@ -10,6 +10,7 @@ import {
 	aboutCard,
 	mergedLine,
 	partsOf,
+	reviewSaid,
 	runCard,
 	standingLine,
 	withMerge
@@ -963,6 +964,39 @@ describe('the Review as one part with its rounds', () => {
 		expect(live.find((p) => p.kind === 'review')?.review?.end).toMatchObject({
 			kind: 'handedBack'
 		});
+	});
+
+	it('says "your move" only on the last Review handed back, never on an earlier run’s', () => {
+		const settle = issue('Pick a cache size.', 'person');
+		const handed = () =>
+			decision({
+				kind: 'handed',
+				to: 'human',
+				why: 'its Review left issues for a person to settle',
+				cause: 'review',
+				rounds: { used: 0, limit: 3 }
+			});
+		const twice = book(
+			started(),
+			...built(),
+			pass([], [settle]),
+			opened(),
+			handed(),
+			started('feedback'),
+			decision({ kind: 'feedbackRound', end: 'answered', answered: ['c1'], left: [] }),
+			pass([], [settle]),
+			opened(false),
+			handed()
+		);
+		const [first, second] = reviews(twice);
+		if (first === undefined || second === undefined) throw new Error('two Review parts');
+		// both runs' Reviews were handed back; only the second is still the person's move
+		expect(first.review?.end.kind).toBe('handedBack');
+		expect(first.state).not.toBe('handed');
+		expect(reviewSaid(first)).toMatch(/^Handed back\. Round 1/);
+		expect(reviewSaid(first)).not.toContain('your move');
+		expect(second.state).toBe('handed');
+		expect(reviewSaid(second)).toMatch(/^Handed back: your move\. Round 1/);
 	});
 
 	it('puts a Review logged before the axes under Standards', () => {
