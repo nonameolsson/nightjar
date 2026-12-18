@@ -15,6 +15,9 @@ import {
 	standingLine,
 	withMerge
 } from './ui-logbook-map.js';
+import { reviewOf } from './ui-logbook-review.js';
+import { fixSaid, fixWord, takenLine } from './ui-logbook-review-map.js';
+import { reviewPanels } from './ui-logbook-review-open.js';
 import { fromPartial } from '@total-typescript/shoehorn';
 
 let minute = 0;
@@ -686,6 +689,78 @@ describe('the Review as one part with its rounds', () => {
 		});
 	});
 
+	it('keeps a Pull-check fix and a Conflict fix after an approved Review, and the check rounds they run, out of the Review', () => {
+		// src/build.ts hands a Pull-check fix's check, and a Conflict fix's, to the fix rounds with no Ticket, after the draft opens
+		const after = book(
+			started(),
+			...built(),
+			pass([], []),
+			opened(),
+			session({ kind: 'pullChecks', ticket: null, outcome: 'pull checks 1', costUsd: 1 }),
+			session({ kind: 'quick', ticket: null, outcome: 'quick round 1', costUsd: 0.5 }),
+			session({ kind: 'fix', ticket: null, outcome: 'round 1', costUsd: 0.5 }),
+			decision({ kind: 'pullFix', round: 1, rounds: 3, failing: [], end: 'pushed' }),
+			session({ kind: 'conflicts', ticket: null, outcome: 'conflicts 1', costUsd: 1 }),
+			session({ kind: 'fix', ticket: null, outcome: 'round 1', costUsd: 0.5 })
+		);
+		const parts = partsOf(after, null, 2);
+		expect(parts.map((p) => p.name)).toEqual([
+			'Start',
+			'Ticket #1',
+			'Review',
+			'Draft pull request',
+			'Pull-check fix',
+			'Conflict fix'
+		]);
+		const sessionsIn = (name: string) =>
+			parts
+				.find((p) => p.name === name)
+				?.items.flatMap(({ item }) => (item.kind === 'session' ? [item.session.kind] : []));
+		expect(sessionsIn('Pull-check fix')).toEqual(['pullChecks', 'quick', 'fix']);
+		expect(sessionsIn('Conflict fix')).toEqual(['conflicts', 'fix']);
+		// the approved Review draws no fix chip, and stays approved
+		const model = parts.find((p) => p.kind === 'review')?.review;
+		expect(model?.fixes).toEqual([]);
+		expect(model?.end).toEqual({ kind: 'approved' });
+		// a check round of the Pull-check fix running now is that fix's, not the Review's
+		const checking = fromPartial<Building>({
+			kind: 'building',
+			ticket: null,
+			step: 'fix',
+			round: 1,
+			rounds: 3,
+			startedAt: '2026-01-01T10:00:00.000Z'
+		});
+		const live = partsOf(book(...after.items.slice(0, 9)), checking, 2);
+		expect(live.at(-1)).toMatchObject({ name: 'Pull-check fix', state: 'live' });
+		expect(live.find((p) => p.kind === 'review')?.review?.end).toEqual({ kind: 'approved' });
+		// and a Quick or fix round the Review model is given after its approval starts no fix
+		const review = parts.find((p) => p.kind === 'review');
+		expect(
+			reviewOf([...(review?.items.map(({ item }) => item) ?? []), ...after.items.slice(7, 9)], {
+				handed: null,
+				live: null
+			})
+		).toMatchObject({ fixes: [], end: { kind: 'approved' } });
+	});
+
+	it('says what a fix was given is not known where the Logbook holds no round right before it, and never "took 0"', () => {
+		// the usage limit cut a fix off in the run before: this run's Review part starts with the fix, as the build goes on with it
+		const resumed = book(started(), ...fix(1, 'fixed'), pass([], []), opened());
+		const model = modelOf(resumed, null, 2);
+		expect(model?.fixes).toEqual([
+			expect.objectContaining({ fix: 1, state: 'done', given: null, taken: null })
+		]);
+		const only = model?.fixes[0];
+		if (model === undefined || only === undefined) throw new Error('no fix');
+		expect(fixSaid(only).word).toBe('done');
+		expect(fixWord(only)).toBe('done, its issues not logged');
+		expect(takenLine(only)).toBe('the issues it was given are not in the Logbook');
+		const panels = String(reviewPanels(model, { prefix: 'review', part: 'p-review' }));
+		expect(panels).toContain('the issues it was given are not in the Logbook');
+		expect(panels).not.toContain('took 0');
+	});
+
 	it('shows a fix running while its check runs a Quick or fix round on no Ticket, and draws no part of that round', () => {
 		// src/review-round.ts hands its check to the fix rounds with `ticket: null`: the status file says `quick` or `fix`, not `reviewRound`
 		const asked = () =>
@@ -772,7 +847,7 @@ describe('the Review as one part with its rounds', () => {
 			['person']
 		]);
 		// each fix is given only the issues a Session should fix
-		expect(model?.fixes.map((f) => [f.fix, f.state, f.given.length, f.taken])).toEqual([
+		expect(model?.fixes.map((f) => [f.fix, f.state, f.given?.length, f.taken])).toEqual([
 			[1, 'done', 1, 1],
 			[2, 'done', 2, 1]
 		]);

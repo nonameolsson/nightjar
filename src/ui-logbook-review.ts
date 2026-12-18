@@ -53,10 +53,10 @@ export interface ReviewFix {
 	// its Review round of the build, from 1: fix N follows round N
 	readonly fix: number;
 	readonly state: FixState;
-	// the issues of the round before it that a Session should fix, which it was given; empty where the Logbook holds no round before it, as a fix the usage limit cut off in the run before
-	readonly given: readonly RoundIssue[];
-	// how many of them it took on: those it was given and did not decline
-	readonly taken: number;
+	// the issues of the round before it that a Session should fix, which it was given; null where the Logbook holds no round right before it, as a fix the usage limit cut off in the run before, so what it was given is not known
+	readonly given: readonly RoundIssue[] | null;
+	// how many of them it took on: those it was given and did not decline; null where what it was given is not known
+	readonly taken: number | null;
 	readonly declined: readonly DeclinedIssue[];
 	// its commit, on a `done` fix that changed a file
 	readonly commit?: string;
@@ -196,7 +196,7 @@ const FIX_STATE = {
 	stopped: 'stopped'
 } as const satisfies Record<Extract<LogbookEntry, { kind: 'reviewRound' }>['end'], FixState>;
 
-// The Review of one run from its part's items, in the order they were logged: a Review of axes is a round; a Review round's Session, and a Quick or fix round on no Ticket after the Review, are the Sessions of the fix running; a `reviewRound` entry ends that fix. A Review logged before the axes (a `review` Session and entry with no axis) is a round of Standards alone.
+// The Review of one run from its part's items, in the order they were logged: a Review of axes is a round; a Review round's Session starts a fix, and a Quick or fix round on no Ticket is a Session of the fix running (`fixOfCheck`); a `reviewRound` entry ends that fix. A Review logged before the axes (a `review` Session and entry with no axis) is a round of Standards alone.
 export function reviewOf(items: readonly LogbookItem[], inputs: ReviewInputs): ReviewModel {
 	const rounds: ReviewRoundOf[] = [];
 	const fixes: Mutable<ReviewFix>[] = [];
@@ -212,13 +212,19 @@ export function reviewOf(items: readonly LogbookItem[], inputs: ReviewInputs): R
 	const fixRunning = (): Mutable<ReviewFix> => {
 		const open = fixes.at(-1);
 		if (now.last === 'fix' && open?.state === 'running') return open;
+		const latest = rounds.at(-1);
+		// a fix right after a round was given that round's issues; one after another fix, or with no round before it, was given what the Logbook does not hold
 		const given =
-			now.last === 'round' && rounds.at(-1)?.verdict === 'changes' ? agentOf(rounds.at(-1)) : [];
+			now.last === 'round' && latest !== undefined
+				? latest.verdict === 'changes'
+					? agentOf(latest)
+					: []
+				: null;
 		const fix: Mutable<ReviewFix> = {
 			fix: nextFix(),
 			state: 'running',
 			given,
-			taken: given.length,
+			taken: given === null ? null : given.length,
 			declined: [],
 			sessions: [],
 			costUsd: 0
@@ -227,6 +233,12 @@ export function reviewOf(items: readonly LogbookItem[], inputs: ReviewInputs): R
 		now.last = 'fix';
 		now.halt = null;
 		return fix;
+	};
+	// the fix a Quick or fix round on no Ticket checks: the one running, or, in a Logbook from before a Review round had a Session of its own, a new one right after a round that asked for changes; null for a check that is no fix's, as one after the Review approved
+	const fixOfCheck = (): Mutable<ReviewFix> | null => {
+		const open = fixes.at(-1);
+		if (now.last === 'fix' && open?.state === 'running') return open;
+		return now.last === 'round' && rounds.at(-1)?.verdict === 'changes' ? fixRunning() : null;
 	};
 	const addRound = (round: ReviewRoundOf) => {
 		rounds.push(round);
@@ -242,9 +254,11 @@ export function reviewOf(items: readonly LogbookItem[], inputs: ReviewInputs): R
 			const s = item.session;
 			if (s.kind === 'review') older.push(s);
 			else if (s.kind === 'reviewRound' || s.kind === 'quick' || s.kind === 'fix') {
-				const fix = fixRunning();
-				fix.sessions = [...fix.sessions, s];
-				fix.costUsd += s.costUsd;
+				const fix = s.kind === 'reviewRound' ? fixRunning() : fixOfCheck();
+				if (fix !== null) {
+					fix.sessions = [...fix.sessions, s];
+					fix.costUsd += s.costUsd;
+				}
 			}
 			continue;
 		}
@@ -279,7 +293,7 @@ export function reviewOf(items: readonly LogbookItem[], inputs: ReviewInputs): R
 					...(d.line === undefined ? {} : { line: d.line }),
 					reason: d.reason
 				}));
-				fix.taken = Math.max(0, fix.given.length - fix.declined.length);
+				fix.taken = fix.given === null ? null : Math.max(0, fix.given.length - fix.declined.length);
 				if (e.commit !== undefined) fix.commit = e.commit;
 				if (e.why !== undefined) fix.why = e.why;
 				break;
@@ -325,9 +339,11 @@ export function reviewOf(items: readonly LogbookItem[], inputs: ReviewInputs): R
 			);
 		}
 	} else if (fixing) {
-		const fix = fixRunning();
 		// a fix's own Session says its round; its Quick and fix rounds count theirs
-		if (live?.step === 'reviewRound' && live.round !== null) fix.fix = live.round;
+		if (live?.step === 'reviewRound') {
+			const fix = fixRunning();
+			if (live.round !== null) fix.fix = live.round;
+		} else fixOfCheck();
 	}
 	// a fix the run ended in with no word of how, and nothing building: a fault or a stop that left no entry, or a build from before the Logbook kept Review rounds, so it says nothing of how the Review ended
 	const open = fixes.at(-1);

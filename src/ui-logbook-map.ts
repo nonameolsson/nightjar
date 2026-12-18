@@ -221,11 +221,10 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 	}
 }
 
-// Which part a Session works in: a Ticket's build, Quick round, fix round or judge of its Takes, else by its kind. A Review round, or a Quick or fix round on no Ticket after the run's Review, is a fix inside the Review (`review`, the run's own: `reviewKey`); a build on no Ticket is in the part before it; a Step round belongs to the Step its verdict names after it, so it takes a part of its own until then.
+// Which part a Session works in: a Ticket's build, Quick round, fix round or judge of its Takes, else by its kind. A Review round is a fix inside the Review (`review`, the run's own: `reviewKey`); a Quick or fix round on no Ticket checks the work of the part the build is in, as `liveKey` reads it: a Review fix's inside the Review, and a Pull-check fix's, a Conflict fix's, a Feedback round's or a Step's in that part, never the Review the run had before; a build on no Ticket is in the part before it; a Step round belongs to the Step its verdict names after it, so it takes a part of its own until then.
 function sessionKey(
 	s: LoggedSession,
 	current: string | null,
-	reviewed: boolean,
 	// the Step the build was in ended with its verdict: a Step round after it is another Step's
 	stepEnded: boolean
 ): string {
@@ -235,7 +234,7 @@ function sessionKey(
 	switch (s.kind) {
 		case 'quick':
 		case 'fix':
-			return reviewed ? 'review' : (current ?? 'start');
+			return current ?? 'start';
 		case 'step':
 			return current?.startsWith('step') === true && !stepEnded ? current : 'step:?';
 		case 'reviewRound':
@@ -389,7 +388,7 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 	};
 	for (const [at, item] of book.items.entries()) {
 		if (item.kind === 'session') {
-			into(ofRun(sessionKey(item.session, current, reviewed, stepEnded)), item, at);
+			into(ofRun(sessionKey(item.session, current, stepEnded)), item, at);
 			if (item.session.kind === 'step') stepEnded = false;
 			if (item.session.kind === 'review') reviewed = true;
 			continue;

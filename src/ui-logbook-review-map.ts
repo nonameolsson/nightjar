@@ -132,7 +132,12 @@ export function fixSaid(fix: ReviewFix): Said {
 		case 'running':
 			return { mark: 'reading', word: 'running', tone: 'live' };
 		case 'done':
-			return { mark: 'dot', word: `took ${String(fix.taken)}`, tone: 'quiet' };
+			// where the Logbook holds no round right before it, what it took on is not known, and the chip does not make up a count
+			return {
+				mark: 'dot',
+				word: fix.taken === null ? 'done' : `took ${String(fix.taken)}`,
+				tone: 'quiet'
+			};
 		case 'failed':
 			return { mark: 'cross', word: 'failed', tone: 'fault' };
 		case 'paused':
@@ -222,7 +227,17 @@ export function roundLabel(round: ReviewRoundOf, title: string): string {
 // What a fix says in a word or two, as its control names it.
 export function fixWord(fix: ReviewFix): string {
 	const said = fixSaid(fix).word;
-	return fix.state === 'done' ? `${said} ${fix.taken === 1 ? 'issue' : 'issues'}` : said;
+	if (fix.state !== 'done') return said;
+	return fix.taken === null
+		? `${said}, its issues not logged`
+		: `${said} ${fix.taken === 1 ? 'issue' : 'issues'}`;
+}
+
+// Of the issues a fix was given, how many it took on: "took 1 of 2 issues", or, where the Logbook holds no round right before it, that it does not say
+export function takenLine(fix: ReviewFix): string {
+	if (fix.given === null || fix.taken === null)
+		return 'the issues it was given are not in the Logbook';
+	return `took ${String(fix.taken)} of ${String(fix.given.length)} ${fix.given.length === 1 ? 'issue' : 'issues'}`;
 }
 
 // The attributes of a control that opens a round's or a fix's entries: a button, reached by Tab in the order the part is drawn, that says what it opens and whether it is open. `data-open` is the panel's id and `data-part` the part's own panel (src/browser/map.ts).
@@ -496,9 +511,7 @@ function fixSvg(fix: ReviewFix, x: number, y: number, onward: boolean, ids: Revi
 	return joinHtml([
 		html`<g class="wm-fix wm-fix-${fix.state}" data-fix="${fix.fix}" ${openAttrs(fixIdOf(ids, fix.fix), ids.part, `Review fix ${String(fix.fix)}: ${fixWord(fix)}. Open its entries`)}>`,
 		// under a pointer the chip says what its short word counts: of the issues it was given, how many it took on
-		fix.state === 'done'
-			? html`<title>${escape(`took ${String(fix.taken)} of ${String(fix.given.length)} ${fix.given.length === 1 ? 'issue' : 'issues'}`)}</title>`
-			: html``,
+		fix.state === 'done' ? html`<title>${escape(takenLine(fix))}</title>` : html``,
 		// the pill's whole gap is its target, so a click on the arrow opens it too
 		html`<rect class="wm-hit" x="${n(x)}" y="${n(y - 14)}" width="${FIX_W}" height="48"/>`,
 		onward

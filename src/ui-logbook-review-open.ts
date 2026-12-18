@@ -22,6 +22,7 @@ import {
 	roundTitle,
 	roundWord,
 	slotsOf,
+	takenLine,
 	type ReviewIds
 } from './ui-logbook-review-map.js';
 import { sessionHref } from './ui-links.js';
@@ -93,7 +94,7 @@ const declinedItem = (d: DeclinedIssue): Html =>
 function fixPanel(f: ReviewFix, ids: ReviewIds, from?: View): Html {
 	const said = fixSaid(f);
 	const facts = [
-		`took ${String(f.taken)} of ${String(f.given.length)} ${f.given.length === 1 ? 'issue' : 'issues'}`,
+		takenLine(f),
 		...(f.commit === undefined ? [] : [`commit ${f.commit.slice(0, 7)}`]),
 		...(f.sessions.length === 0 ? [] : [dollars(f.costUsd)])
 	];
@@ -102,7 +103,7 @@ function fixPanel(f: ReviewFix, ids: ReviewIds, from?: View): Html {
 		html`<h3>Review fix ${f.fix}</h3>`,
 		html`<p class="wf-box-who">${markIcon(said.mark)}${escape(f.state === 'done' ? 'done' : said.word)} · ${escape(facts.join(' · '))}</p>`,
 		f.why === undefined || f.why === '' ? html`` : html`<p class="lb-sum">${escape(f.why)}</p>`,
-		f.given.length === 0
+		f.given === null || f.given.length === 0
 			? html``
 			: html`<section class="lb-axis" aria-label="Given to it"><h4>Given to it</h4><ul class="lb-open lb-iss" aria-label="Issues it was given">${joinHtml(f.given.map(issueItem))}</ul></section>`,
 		f.declined.length === 0
