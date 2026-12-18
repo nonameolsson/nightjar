@@ -927,7 +927,9 @@ for (const { feature: id, kind } of reviewedLogbooks) {
 		by: 'go',
 		branch: `nightjar/${id}`,
 		base: 'main',
-		workflow: null
+		workflow: null,
+		// the Review's round limit this run saw, as a real build records it: #292's run ends in round 3 of 3, so two fixes
+		reviewFixRounds: kind === 'ranOut' ? 2 : 3
 	});
 	entry(id, minute, { kind: 'setup', command: 'npm ci', ok: true });
 	for (const ticket of ['1', '2']) {

@@ -88,8 +88,15 @@ const built = () => [
 	session(),
 	decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' })
 ];
+// the run's `review.fixRounds` as its `buildStarted` records it: 2, so three rounds
 const started = () =>
-	decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow: null });
+	decision({
+		kind: 'buildStarted',
+		by: 'go',
+		branch: 'nightjar/9',
+		workflow: null,
+		reviewFixRounds: 2
+	});
 const opened = () =>
 	decision({ kind: 'pullOpened', url: 'https://example.test/pull/9', created: true });
 const UNVERIFIED: Issue = {
@@ -365,6 +372,14 @@ describe('the Review as a list for a phone', () => {
 		expect(line).toContain('fill: color-mix(in oklab, var(--accent)');
 		expect(line).not.toContain('stroke');
 		expect(STYLE).toContain('.lb-here, .lb-sp h3 a.lb-here { outline: 2px solid var(--blue);');
+	});
+
+	it('draws the here ring of a part in flight solid and still, as the Feature and DESIGN.md say', () => {
+		const ring = STYLE.split('\n').find((l) => l.startsWith('.wm-run {')) ?? '';
+		expect(ring).toContain('stroke: var(--blue)');
+		expect(ring).not.toMatch(/animation|stroke-dasharray/);
+		// nothing is left of the marching it had
+		expect(STYLE).not.toContain('@keyframes march');
 	});
 });
 

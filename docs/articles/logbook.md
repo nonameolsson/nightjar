@@ -38,6 +38,8 @@ The Review ends one of two ways:
 
 A Feature built again gets a new Review part for that run, with its own rounds.
 
+The "of 4" in "Round 3 of 4" is the limit the run itself saw: Nightjar records [`review.fixRounds`](reference/factory-json.md#reviewfixrounds) when a build starts, so changing it later does not change how an earlier run reads. A run from before Nightjar recorded it says "Round 3" with no "of", unless it was handed back, when the hand-back names the limit.
+
 ## How a Step that goes round reads on the map
 
 A [Workflow](workflows.md) Step with an `until` runs again while its condition does not hold, up to its `maxRounds`. The map draws it the way it draws the Review, so a Feature reads one way throughout:

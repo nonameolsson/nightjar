@@ -89,8 +89,15 @@ const built = (ticket = '1') => [
 	session({ ticket }),
 	decision({ kind: 'ticketBuilt', commit: 'abc', ticket })
 ];
-const started = () =>
-	decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow: null });
+// the run's `review.fixRounds` as its `buildStarted` records it (2, so three rounds); null for an older Logbook that records none
+const started = (rounds: number | null = 2) =>
+	decision({
+		kind: 'buildStarted',
+		by: 'go',
+		branch: 'nightjar/9',
+		workflow: null,
+		...(rounds === null ? {} : { reviewFixRounds: rounds })
+	});
 const opened = () =>
 	decision({ kind: 'pullOpened', url: 'https://example.test/pull/9', created: true });
 const OPEN: readonly OpenIssue[] = [
@@ -345,8 +352,14 @@ describe('the Review drawn as one part with a column per round', () => {
 		expect(c).toContain('The Review has not run yet.');
 		// the Tickets do not fold while one builds
 		expect(c).not.toContain('lb-fold');
-		// with no limit known the map forecasts nothing
-		expect(partsOf(book(started(), ...built()), ticket).map((p) => p.name)).not.toContain('Review');
+		// the run's own record wins over factory.json's now
+		expect(
+			partsOf(book(started(4), ...built()), ticket, 2).find((p) => p.kind === 'review')?.said
+		).toBe('up to 5 rounds');
+		// with no limit known (none recorded, none from factory.json) the map forecasts nothing
+		expect(partsOf(book(started(null), ...built()), ticket).map((p) => p.name)).not.toContain(
+			'Review'
+		);
 	});
 
 	it('keeps every word inside its box and its round’s column', () => {

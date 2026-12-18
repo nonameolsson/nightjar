@@ -12812,6 +12812,20 @@ describe('the Logbook the build loop writes', () => {
 		expect(ledger(world).find((e) => e.step === 'review')?.outcome).toBe('changes');
 	});
 
+	it("records the run's review.fixRounds on buildStarted, so its Logbook map does not read today's factory.json", async () => {
+		const given = makeWorld();
+		await buildFeature(deps(given), setup(given, { review: { fixRounds: 4 } }), '1');
+		expect(entries(given, 'buildStarted')).toMatchObject([{ reviewFixRounds: 4 }]);
+		// left out, the Review's default is what the run saw
+		const left = makeWorld();
+		await buildFeature(deps(left), setup(left), '1');
+		expect(entries(left, 'buildStarted')).toMatchObject([{ reviewFixRounds: 3 }]);
+		// a run with the Review off records no limit
+		const off = makeWorld();
+		await buildFeature(deps(off), setup(off, { review: { enabled: false } }), '1');
+		expect(entries(off, 'buildStarted')[0]).not.toHaveProperty('reviewFixRounds');
+	});
+
 	it('writes each axis of the Review its own entry and ledger line, tagged with its axis', async () => {
 		const world = makeWorld();
 		const style: ReviewIssue = { file: 'a.ts', line: 1, problem: 'Tabs.', fix: 'agent' };

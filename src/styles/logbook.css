@@ -154,11 +154,11 @@
 .lb-cross { stroke: var(--fault); stroke-linecap: round; stroke-width: 1.5; }
 .lb-neutral { fill: var(--pending); }
 .lb-now .wm-name { font-weight: 600; }
-/* A Logbook's part in flight and a part that failed stand out from the rest: a strong wash and a 2px edge of their hue, their words in weight; the part in flight also wears a dashed ring that runs round it. A failure the build got past (.lb-past) keeps only its edge in full red and its mark, so an old failure never outshouts where the build is now */
+/* A Logbook's part in flight and a part that failed stand out from the rest: a strong wash and a 2px edge of their hue, their words in weight; the part in flight also wears a solid ring, which stands still (only its Building mark turns). A failure the build got past (.lb-past) keeps only its edge in full red and its mark, so an old failure never outshouts where the build is now */
 .wm-svg g[class]:is(.lb-is-live, .lb-is-failed:not(.lb-past)) > a > .wm-box { fill: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); stroke: var(--h); stroke-width: 2; }
 .wm-svg g.lb-is-failed.lb-past > a > .wm-box { stroke: var(--h); }
 .wm-svg g:is(.lb-is-live, .lb-is-failed:not(.lb-past)) .wm-who, .lb-is-failed:not(.lb-past) .wm-name { font-weight: 600; }
-.wm-run { animation: march 1.2s linear infinite; fill: none; stroke: var(--blue); stroke-dasharray: 1.6 1; stroke-linecap: round; stroke-width: 1.5; }
+.wm-run { fill: none; stroke: var(--blue); stroke-width: 1.5; }
 /* the part in flight's Building mark: its half, a thick stroke round the centre, turns once in 1.6s; under reduced motion it holds still as the right half */
 .wm-svg .lb-turn { animation: lb-turn 1.6s linear infinite; fill: none; stroke: var(--blue); stroke-width: 4.5; transform: rotate(-90deg); transform-box: fill-box; transform-origin: center; }
 @keyframes lb-turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
@@ -203,7 +203,6 @@
 .wf-table tr:is(.lb-is-live, .lb-is-failed:not(.lb-past)) { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
 .wf-table tr:is(.lb-is-live, .lb-is-failed:not(.lb-past)) td { font-weight: 500; }
 .book > li.failed::before { background: linear-gradient(45deg, transparent 44%, var(--fault) 44% 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, var(--fault) 44% 56%, transparent 56%); border: 1.5px solid var(--fault); height: 14px; left: 0; top: 10px; width: 14px; }
-@keyframes march { to { stroke-dashoffset: -5.2; } }
 .lb-cost { font-size: var(--text-sm); margin-top: var(--space-1_5); }
 .lb-cost :is(td, th) { padding: 5px 0; white-space: normal; }
 .lb-cost td:last-child { text-align: right; }

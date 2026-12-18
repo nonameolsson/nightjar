@@ -362,6 +362,8 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 	let stepList: readonly { name: string; point: string; rounds?: number | undefined }[] = [];
 	// each run's hand-back for its Review, by its Review part: it comes after the draft opens, so it is in another part
 	const handedBack = new Map<string, Extract<LogbookEntry, { kind: 'handed' }>>();
+	// the Review limit each run recorded (`review.fixRounds` on its `buildStarted`), by its Review part; a run from before builds recorded it has none
+	const recorded = new Map<string, number>();
 	// `review` is the Review of the run the Logbook is in
 	const ofRun = (key: string) => (key === 'review' ? reviewKey(run) : key);
 	// where in the Logbook each part last took its standing
@@ -407,6 +409,7 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 		if (e.kind === 'buildStarted') {
 			run += 1;
 			reviewed = false;
+			if (e.reviewFixRounds !== undefined) recorded.set(reviewKey(run), e.reviewFixRounds);
 			stepList = e.steps ?? [];
 			for (const s of stepList) if (s.rounds !== undefined) limits.set(s.name, s.rounds);
 		}
@@ -539,7 +542,9 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 	}
 	// the run building now is before its Review: the Review it will reach is drawn ahead, dashed, with the rounds it may run
 	const own = reviewKey(run);
-	if (live !== null && fixRounds !== undefined && !parts.has(own) && beforeReview) {
+	// its limit is what the run recorded, else factory.json's now
+	const aheadRounds = recorded.get(own) ?? fixRounds;
+	if (live !== null && aheadRounds !== undefined && !parts.has(own) && beforeReview) {
 		parts.set(own, {
 			key: own,
 			kind: 'review',
@@ -547,7 +552,7 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 			items: [],
 			visits: 1,
 			state: 'neutral',
-			said: `up to ${String(fixRounds + 1)} ${fixRounds === 0 ? 'round' : 'rounds'}`,
+			said: `up to ${String(aheadRounds + 1)} ${aheadRounds === 0 ? 'round' : 'rounds'}`,
 			past: false,
 			then: null,
 			ahead: true
@@ -555,12 +560,15 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 	}
 	for (const part of parts.values()) {
 		if (part.kind !== 'review') continue;
+		const saw = recorded.get(part.key);
 		part.review = reviewOf(
 			part.items.map(({ item }) => item),
 			{
 				handed: handedBack.get(part.key) ?? null,
 				live: liveIn === part.key ? live : null,
-				...(fixRounds === undefined ? {} : { fixRounds })
+				...(saw === undefined ? {} : { recorded: saw }),
+				// factory.json's limit stands in only for the run building now: a finished run's is what it recorded, or not known
+				...(fixRounds === undefined || live === null || part.key !== own ? {} : { fixRounds })
 			}
 		);
 		if (part.review.end.kind === 'approved' && part.ahead !== true) part.state = 'done';
@@ -759,7 +767,7 @@ const stateClass = (part: Part) => html`lb-is-${part.state}${part.past ? ' lb-pa
 // The id of a part's detail on the page.
 const partId = (at: number) => html`part-${at + 1}`;
 
-// The group a part's box is drawn in, its link to its detail, and the ring of the part in flight: a dashed ring just outside its box, which runs round it while the build works.
+// The group a part's box is drawn in, its link to its detail, and the ring of the part in flight: a solid ring just outside its box, which stands still (the part's turning Building mark says it works).
 function boxGroup(
 	part: Part,
 	cls: '' | 'lb-review' | 'lb-ahead',
@@ -774,7 +782,7 @@ function boxGroup(
 	const group = html` class="${stateClass(part)}${part.state === 'live' ? ' lb-now' : ''}${cls === '' ? '' : html` ${cls}`}"`;
 	const run =
 		part.state === 'live'
-			? html`<rect class="wm-run" x="${n(x - RUN_GAP + 0.5)}" y="${n(top - RUN_GAP + 0.5)}" width="${n(size.width + RUN_GAP * 2 - 1)}" height="${n(size.height + RUN_GAP * 2 - 1)}" rx="9" pathLength="100"/>`
+			? html`<rect class="wm-run" x="${n(x - RUN_GAP + 0.5)}" y="${n(top - RUN_GAP + 0.5)}" width="${n(size.width + RUN_GAP * 2 - 1)}" height="${n(size.height + RUN_GAP * 2 - 1)}" rx="9"/>`
 			: html``;
 	return html`<g${group}><a href="#${id}" data-box="${id}"><title>${escape(part.name)}</title>${run}${inner}</a>${over}</g>`;
 }

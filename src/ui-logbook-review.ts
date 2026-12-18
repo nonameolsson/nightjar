@@ -85,7 +85,7 @@ export type ReviewEnd =
 
 // The Review of one run: its rounds and the fixes between them, in the order they ran, and how it ended.
 export interface ReviewModel {
-	// the fixes the run may make (`review.fixRounds`), so at most limit + 1 rounds; null where neither the Logbook nor the caller says
+	// the fixes the run may make (`review.fixRounds`), so at most limit + 1 rounds; null where the run did not record it and is not the one building now
 	readonly limit: number | null;
 	readonly rounds: readonly ReviewRoundOf[];
 	readonly fixes: readonly ReviewFix[];
@@ -100,7 +100,9 @@ export interface ReviewInputs {
 	readonly handed: Extract<LogbookEntry, { kind: 'handed' }> | null;
 	// the build now, where it is in this Review: reading a round (`review`) or running a fix (`reviewRound`)
 	readonly live: Building | null;
-	// the limit to fall back on where the run's Logbook records none: factory.json's now
+	// the limit the run recorded when it began (`review.fixRounds` on its `buildStarted`); left out for a run from before builds recorded it
+	readonly recorded?: number;
+	// the limit to fall back on for the run building now where it recorded none: factory.json's now. Left out for a finished run, whose limit is then not known and the map says "Round N", not "of M"
 	readonly fixRounds?: number;
 }
 
@@ -355,6 +357,7 @@ export function reviewOf(items: readonly LogbookItem[], inputs: ReviewInputs): R
 	const limit =
 		handed?.rounds?.limit ??
 		(live?.step === 'reviewRound' ? live.rounds : null) ??
+		inputs.recorded ??
 		inputs.fixRounds ??
 		null;
 	return {

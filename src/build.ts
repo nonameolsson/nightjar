@@ -917,7 +917,11 @@ async function startFeature(
 		// the branch its own is cut from, which the Fleet shows beside the Build
 		base: base !== null && 'branch' in base ? base.branch : setup.baseBranch,
 		workflow: chosen.kind === 'workflow' ? chosen.name : null,
-		...(chosen.kind === 'workflow' ? { steps: chosen.workflow.steps.map(shownStep) } : {})
+		...(chosen.kind === 'workflow' ? { steps: chosen.workflow.steps.map(shownStep) } : {}),
+		// the Review's round limit as this run saw it, so its Logbook map says "of M" for this run and not for today's factory.json
+		...(setup.review?.enabled === false
+			? {}
+			: { reviewFixRounds: setup.review?.fixRounds ?? DEFAULT_REVIEW_FIX_ROUNDS })
 	});
 	await signals.on('working');
 	await signals.off('go');

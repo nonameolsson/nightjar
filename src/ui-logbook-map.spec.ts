@@ -578,8 +578,15 @@ describe('the Review as one part with its rounds', () => {
 			...(end === 'fixed' ? { commit: `c${String(round)}` } : { why: 'the check stayed red' })
 		})
 	];
-	const started = (by: 'go' | 'feedback' = 'go') =>
-		decision({ kind: 'buildStarted', by, branch: 'nightjar/9', workflow: null });
+	// `rounds` is the run's `review.fixRounds` as its `buildStarted` records it; an older Logbook records none
+	const started = (by: 'go' | 'feedback' = 'go', rounds?: number) =>
+		decision({
+			kind: 'buildStarted',
+			by,
+			branch: 'nightjar/9',
+			workflow: null,
+			...(rounds === undefined ? {} : { reviewFixRounds: rounds })
+		});
 	const built = () => [
 		decision({ kind: 'ticketStarted', ticket: '1' }),
 		session(),
@@ -603,15 +610,18 @@ describe('the Review as one part with its rounds', () => {
 	it('builds a Review approved in round 2: both rounds with both axes, and the fix between them', () => {
 		const escapes = issue('It escapes twice.');
 		const approved = book(
-			started(),
+			started('go', 3),
 			...built(),
 			pass([escapes], []),
 			...fix(1, 'fixed'),
 			pass([], []),
 			opened()
 		);
-		const model = modelOf(approved, null, 3);
+		const model = modelOf(approved);
+		// the run's own limit, as its `buildStarted` recorded it
 		expect(model?.limit).toBe(3);
+		// not today's factory.json: it changed since, and the recorded one wins
+		expect(modelOf(approved, null, 5)?.limit).toBe(3);
 		expect(model?.rounds.map((r) => [r.round, r.verdict])).toEqual([
 			[1, 'changes'],
 			[2, 'approve']
@@ -642,8 +652,18 @@ describe('the Review as one part with its rounds', () => {
 		expect(model?.end).toEqual({ kind: 'approved' });
 		// four axes at $0.50 and the fix at $2
 		expect(model?.costUsd).toBe(4);
-		// where the Logbook records no limit and the caller gives none, the model says it is not known
-		expect(modelOf(approved)?.limit).toBeNull();
+		// a finished run whose Logbook records no limit does not take today's factory.json's: its limit is not known, and the map says "Round N", not "of M"
+		const older = book(
+			started(),
+			...built(),
+			pass([escapes], []),
+			...fix(1, 'fixed'),
+			pass([], []),
+			opened()
+		);
+		expect(modelOf(older, null, 3)?.limit).toBeNull();
+		// the run building now, with none recorded, does: factory.json is what it is running on
+		expect(modelOf(book(started(), ...built()), reading, 3)?.limit).toBe(3);
 	});
 
 	it('puts every Session of a Review round in the Review part, and draws no Review rounds part', () => {
@@ -997,7 +1017,7 @@ describe('the Review as one part with its rounds', () => {
 	it('gives a Feature whose second run reviewed again two Review parts, the second after its Feedback round', () => {
 		const settle = issue('Pick a cache size.', 'person');
 		const twoRuns = book(
-			started(),
+			started('go', 3),
 			...built(),
 			pass([], [settle]),
 			opened(),
@@ -1008,14 +1028,14 @@ describe('the Review as one part with its rounds', () => {
 				cause: 'review',
 				rounds: { used: 0, limit: 3 }
 			}),
-			started('feedback'),
+			started('feedback', 2),
 			decision({ kind: 'feedbackRound', end: 'answered', answered: ['c1'], left: [] }),
 			pass([issue('It escapes twice.')], []),
 			...fix(1, 'fixed'),
 			pass([], []),
 			opened(false)
 		);
-		const parts = partsOf(twoRuns, null, 2);
+		const parts = partsOf(twoRuns, null);
 		expect(parts.map((p) => p.name)).toEqual([
 			'Start',
 			'Ticket #1',

@@ -101,7 +101,9 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 					rounds: z.number().optional()
 				})
 			)
-			.optional()
+			.optional(),
+		// `review.fixRounds` as this run saw it: the fixes its Review may make, so at most one more round than that; left out where the Review is off, and in an entry from before builds recorded it
+		reviewFixRounds: z.number().optional()
 	}),
 	// factory.json's setup command ran in a new worktree
 	z.object({ kind: z.literal('setup'), command: z.string(), ok: z.boolean() }),
