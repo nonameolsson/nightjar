@@ -121,3 +121,5 @@ You open [`nightjar ui`](../reference/cli.md#nightjar-ui). Today lists #50 under
 You don't have to watch. One page tells you what needs you, in the order to do it.
 
 When something went wrong, the Logbook and the Transcript say why, without running anything again. And the Standings tell you what the night bought: so many drafts, so many questions, so much still queued.
+
+Next: [What it may spend, and when it waits](spending-and-waiting.md)

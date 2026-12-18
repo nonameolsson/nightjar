@@ -715,6 +715,18 @@
 		"what-intake-makes",
 		"when-an-alert-resolves-and-returns"
 	],
+	"spending-and-waiting": [
+		"a-passing-fault-a-session-tries-again",
+		"a-pause-the-run-waits-and-loses-nothing",
+		"a-retry-the-build-tries-again-later",
+		"one-night-four-stops",
+		"the-caps-on-a-ticket-what-one-ticket-may-spend",
+		"the-daily-limit-what-one-day-may-spend",
+		"the-usage-limit-what-your-claude-plan-allows",
+		"the-usage-reserve-room-you-keep-for-yourself",
+		"what-it-may-spend-and-when-it-waits",
+		"what-it-unlocks"
+	],
 	"status-line": ["install-it", "nightjar-in-your-claude-code-status-line", "where-it-reads-from"],
 	"survey": [
 		"find-code-that-is-hard-to-change-nightjar-survey",

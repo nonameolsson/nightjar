@@ -73,7 +73,7 @@ Then take [`needs-info`](reference/signals.md#needs-info) off, put [`ready-for-a
 
 ## A Feature stopped because GitHub or the network was unreachable
 
-Nothing in the Feature is wrong, and you need not do anything yet: Nightjar tries it again by itself. A build that stops on a **passing fault** (the network, a service that is overloaded or unreachable) gets the Go back, a Status note that says **Paused** until its next try, and a comment that names the fault and the time. It takes the Feature again on its own, 5 and then 15 minutes later, three tries in all.
+Nothing in the Feature is wrong, and you need not do anything yet: Nightjar tries it again by itself. A build that stops on a **passing fault** (the network, a service that is overloaded or unreachable) gets a [Retry](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later): the Go back, a Status note that says **Paused** until its next try, and a comment that names the fault and the time. It takes the Feature again on its own, 5 and then 15 minutes later, three tries in all.
 
 In [`nightjar ui`](reference/cli.md#nightjar-ui), the Feature is not in **Your move**. **Running** lists it beside the Queue with its Cause, **Passing fault**, the fault's first line, the try that comes (`next try 2 of 3`) and a countdown, and the Board's Queue shows the same line. Its Logbook page (`/features/42`) lists each try with its fault.
 
@@ -104,7 +104,7 @@ Only comments from people with write access (or on the `trusted` list in `factor
 
 ## Nothing is happening, and the terminal says it paused
 
-The daily limit (or your Claude plan's limit) was reached. Nightjar waits and carries on by itself. Raise `dailyUsd` in your own settings if you want it to do more each day ([Your own settings](settings.md)).
+The daily limit (or your Claude plan's limit) was reached. Nightjar [pauses](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) and carries on by itself. Raise `dailyUsd` in your own settings if you want it to do more each day ([Your own settings](settings.md)).
 
 If it says the Claude Code login **failed to authenticate**, your login expired or was signed out. Nightjar left the labels as they were. A [`--watch`](reference/cli.md#nightjar-build) run stops on it rather than trying again every 30 minutes. Sign in again with `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login for unattended runs](unattended.md#keep-the-login).
 

@@ -40,7 +40,7 @@ A work item counts as closed once Azure DevOps has stamped its Closed Date, whic
 
 ## A standing Go from a Source
 
-A Source with `"go": true` and an `owner` gives each Feature it makes the Go: intake assigns the Feature to the owner, then adds the Go, and the owner's [`--watch`](reference/cli.md#nightjar-build) builds it. This is the one place Nightjar gives a Feature the Go no person gave; the only other is a [Retry](limits.md#when-the-run-pauses), which puts back the Go a person gave after a passing fault. Whoever commits such a Source to `factory.json` gives a standing Go, ahead of time, to every Feature it makes ([ADR 0003](../adr/0003-a-source-may-give-a-standing-go.md)). It is bounded by the Source's `maxPerDay`, the [limits](limits.md) of each Ticket, and the owner's own `dailyUsd`.
+A Source with `"go": true` and an `owner` gives each Feature it makes the Go: intake assigns the Feature to the owner, then adds the Go, and the owner's [`--watch`](reference/cli.md#nightjar-build) builds it. This is the one place Nightjar gives a Feature the Go no person gave; the only other is a [Retry](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later), which puts back the Go a person gave after a passing fault. Whoever commits such a Source to `factory.json` gives a standing Go, ahead of time, to every Feature it makes ([ADR 0003](../adr/0003-a-source-may-give-a-standing-go.md)). It is bounded by the Source's `maxPerDay`, the [limits](limits.md) of each Ticket, and the owner's own `dailyUsd`.
 
 ```json
 "sources": {

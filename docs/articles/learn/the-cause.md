@@ -50,7 +50,7 @@ The moves only you can make come first. [`nightjar ui`](../reference/cli.md#nigh
 | Pull checks red | Fix the code | the [Pull checks](../configure.md#pullchecks-fix-red-ci-on-the-drafts) on the draft stayed red | Fix the failing Pull checks on the pull request. |
 | Merge conflict | Fix the code | the branch conflicts with its base, or a person pushed to it first | Resolve the conflict on the branch, then give the Go again. |
 | Machine problem | Fix the machine | setup, git or signing failed, the check could not run, or a Session kept failing | Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox), then give the Go again. |
-| [Passing fault](../limits.md#when-the-run-pauses) | Fix the machine | the network or a service was down, and the build's tries ran out | Give the Go again once the network or the service is back. |
+| [Passing fault](spending-and-waiting.md#a-retry-the-build-tries-again-later) | Fix the machine | the network or a service was down, and the build's tries ran out | Give the Go again once the network or the service is back. |
 | Stranded | Fix the machine | the run that took the Feature ended without an outcome | See what the last run left, then give the Go again. |
 | [Tripwire](../pull-request.md#tripwires) | Held for safety | the branch changes what judges it, and no Ticket asked | Read the Tripwires on the pull request. Undo a change you do not want, or name its file in the Feature, then give the Go again. |
 | Secret found | Held for safety | [the Code host refused a push](../pull-request.md#a-secret-the-code-host-refuses) that holds a secret | Remove the secret from the branch's history, then give the Go again. |
