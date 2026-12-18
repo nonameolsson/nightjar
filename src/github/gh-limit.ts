@@ -1,6 +1,14 @@
 // How many gh processes run at once on the machine: each is a new connection to GitHub, and a burst of them trips a provider's NAT or GitHub's secondary rate limit.
 import { randomUUID } from 'node:crypto';
-import { linkSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+	linkSync,
+	mkdirSync,
+	readFileSync,
+	statSync,
+	unlinkSync,
+	utimesSync,
+	writeFileSync
+} from 'node:fs';
 import { join } from 'node:path';
 import type { Env } from '../git.js';
 
@@ -78,6 +86,9 @@ async function takeSlot(slots: string, limit: number): Promise<(() => void) | nu
 	}
 	try {
 		for (;;) {
+			// a slot is linked to `own` and takes its time, which must be now and not when the wait began
+			const now = new Date();
+			utimesSync(own, now, now);
 			for (let n = 0; n < limit; n++) {
 				const slot = join(slots, String(n));
 				if (linked(own, slot)) return () => removeIfSays(slot, mine);
