@@ -1681,6 +1681,33 @@ describe('the Preflight', () => {
 		expect(world.host.pulls).toHaveLength(1);
 	});
 
+	describe('takes a ready Signal off a Lone issue or a Feature at the Go', () => {
+		it('takes it off a Lone issue, whose hand-back then shows its own Signal and no ready', async () => {
+			const world = makeWorld();
+			world.tracker.add({
+				id: '9',
+				title: 'Fix the typo',
+				body: 'Fix it.\n\n### Acceptance criteria\n\n- [ ] typo gone',
+				assignees: ['ann'],
+				signals: ['go', 'ready']
+			});
+			world.acts['9'] = 'ask';
+			await buildFeature(deps(world), on(world), '9');
+			const left = world.tracker.signalsOf('9');
+			expect(left).not.toContain('ready');
+			expect(left).toContain('needsInfo');
+		});
+
+		it('takes it off a Feature and leaves its Tickets theirs', async () => {
+			const world = makeWorld();
+			world.acts['2'] = 'ask';
+			await world.tracker.addSignal('1', 'ready');
+			await buildFeature(deps(world), on(world), '1');
+			expect(world.tracker.signalsOf('1')).not.toContain('ready');
+			expect(world.tracker.signalsOf('3')).toEqual(['ready']);
+		});
+	});
+
 	it('hands it the Feature’s Workflow and changes nothing of the Session the Workflow’s Steps get', async () => {
 		const world = makeWorld();
 		const feature = world.tracker.items.get('1');
