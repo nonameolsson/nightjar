@@ -3241,7 +3241,9 @@ describe('buildFeature', () => {
 				check: { command: 'make check', branch: 'factory/1-one-escape' }
 			}),
 			// the red check leads over the waiting Ticket, so it is the Cause
-			cause: 'check'
+			cause: 'check',
+			// its one step names the Ticket after which the check is red
+			steps: [{ cause: 'check', ticket: '2' }]
 		});
 		expect(handedCauses(world).at(-1)).toBe('check');
 		expect(world.tracker.note('1')).toContain('**Cause**: Check failed');
@@ -4900,7 +4902,8 @@ describe('buildFeature', () => {
 				broken: true
 			}),
 			// a check that could not start is the machine's, not the code's
-			cause: 'machine'
+			cause: 'machine',
+			steps: [{ cause: 'machine', ticket: '2' }]
 		});
 		expect(handedCauses(world).at(-1)).toBe('machine');
 		expect(world.tracker.note('1')).toContain('**Cause**: Machine problem');
@@ -5401,7 +5404,8 @@ describe('a Workflow whose output is a note', () => {
 			ticket: null,
 			why: 'its note is for a person to read',
 			next,
-			cause: 'note'
+			cause: 'note',
+			steps: [{ cause: 'note', workflow: 'exploration' }]
 		});
 		expect(handedCauses(world, '9')).toEqual(['note']);
 		expect(world.tracker.note('9')).toContain('**Cause**: Note to read');
@@ -16924,6 +16928,68 @@ describe('a Tripwire', () => {
 		await buildFeature(deps(world), setup(world), '1');
 		expect(handedCauses(world)).toEqual(['check']);
 		expect(tripwireEntries(world)).toEqual([]);
+	});
+
+	// the hand-back's steps, from the event in status.json and the Logbook's `handed` note
+	const stepsOf = (world: World) => ({
+		event: world.happened.flatMap((e) => (e.kind === 'needs-info' ? [e] : [])).at(-1),
+		note: (world.logbook.read('1') ?? []).flatMap((e) => (e.kind === 'handed' ? [e] : [])).at(-1)
+	});
+
+	it('records one step, the Tripwire with its file and content id, when it is all the build hands back', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+		await buildFeature(deps(world), setup(world), '1');
+
+		const [shown] = tripwireEntries(world);
+		const step = {
+			cause: 'tripwire',
+			tripwires: [
+				{ file: 'package.json', content: shown?.kind === 'tripwire' ? shown.content : '' }
+			]
+		};
+		expect(step.tripwires[0]?.content).toMatch(/\S/);
+		const { event, note } = stepsOf(world);
+		expect(event).toMatchObject({ cause: 'tripwire', steps: [step] });
+		expect(note).toMatchObject({ to: 'human', cause: 'tripwire', steps: [step] });
+		expect(world.tracker.signalsOf('1')).toContain('human');
+	});
+
+	// #1328: the build ended with a Tripwire and a Review that left a person's issue with Choices; the question comes first, as a pick can change the branch
+	it("records two steps, the Review's question first and then the Tripwire, when the Review leaves a person's issue with Choices", async () => {
+		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+		const choices = [
+			{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true },
+			{ letter: 'B', label: 'Delete it', consequence: 'The spec goes.', recommended: false }
+		];
+		const problem = 'Keep, loosen or delete scripts/quick.spec.ts?';
+		world.reviewAgent = (req) =>
+			reviewed(req, 'changes', [{ file: 'README.md', problem, fix: 'person', choices }]);
+		await buildFeature(deps(world), setup(world), '1');
+
+		const { event, note } = stepsOf(world);
+		const steps = [
+			{ cause: 'review', issues: [0] },
+			{ cause: 'tripwire', tripwires: [{ file: 'package.json' }] }
+		];
+		// one needs-info event, of the Cause review, with both steps and what the Review left open
+		expect(world.happened.filter((e) => e.kind === 'needs-info')).toHaveLength(1);
+		expect(event).toMatchObject({ kind: 'needs-info', cause: 'review', steps });
+		expect(event?.open).toMatchObject([{ text: problem, fix: 'person', choices }]);
+		expect(note).toMatchObject({ to: 'human', cause: 'review', steps });
+		expect(handedCauses(world)).toEqual(['review']);
+		// the first step gives the one Signal, the Status note's Cause and the comment's headline
+		expect(world.tracker.signalsOf('1')).toContain('human');
+		expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+		expect(world.tracker.note('1')).toContain('**Cause**: Review not satisfied');
+		expect(world.tracker.said('1').join('\n')).toContain(
+			'Its Review left 1 issue for a person to settle.'
+		);
+		expect(bodyOf(world).split('\n')[0]).toContain(
+			'its Review left 1 issue for a person to settle'
+		);
+		// the draft still lists the Tripwire and is marked as holding one, so Publish leaves it
+		expect(bodyOf(world)).toContain('## Tripwires');
+		expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: true });
 	});
 
 	describe("with the repo's own globs in factory.json's tripwires", () => {

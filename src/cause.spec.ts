@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { CAUSE_FAMILIES, CAUSES, causeOf, causeWords } from './cause.js';
+import {
+	CAUSE_FAMILIES,
+	CAUSES,
+	STEP_RANK,
+	causeOf,
+	causeWords,
+	rankSteps,
+	stepKind,
+	stepsOf
+} from './cause.js';
 import * as run from './run.js';
 import { causeText } from './status-note.js';
 
@@ -64,5 +73,56 @@ describe('the Causes', () => {
 		expect(run.causeWords).toBe(causeWords);
 		expect(run.CAUSES).toBe(CAUSES);
 		expect(causeText('passing')).toBe(`**Cause**: ${causeWords('passing').label}`);
+	});
+});
+
+describe('the rank of Hand-back steps', () => {
+	const KIND_ORDER = ['question', 'hold', 'other'];
+
+	it('orders every Cause, each once', () => {
+		expect([...STEP_RANK].sort()).toEqual([...CAUSES].sort());
+		expect(new Set(STEP_RANK).size).toBe(STEP_RANK.length);
+	});
+
+	it('puts the questions first, then the holds for safety, then the rest, with unknown last', () => {
+		const kinds = STEP_RANK.map(stepKind);
+		expect(kinds.map((k) => KIND_ORDER.indexOf(k))).toEqual(
+			kinds.map((k) => KIND_ORDER.indexOf(k)).sort((a, b) => a - b)
+		);
+		expect(STEP_RANK.filter((c) => stepKind(c) === 'question')).toEqual(['review', 'question']);
+		expect(STEP_RANK.filter((c) => stepKind(c) === 'hold')).toEqual(['tripwire', 'secretFound']);
+		expect(STEP_RANK.at(-1)).toBe('unknown');
+	});
+
+	it("orders a hand-back's steps by it, whatever order they came in, keeping steps of one Cause in theirs", () => {
+		expect(
+			rankSteps([
+				{ cause: 'note' },
+				{ cause: 'tripwire' },
+				{ cause: 'check', ticket: '2' },
+				{ cause: 'review' },
+				{ cause: 'check', ticket: '3' }
+			])
+		).toEqual([
+			{ cause: 'review' },
+			{ cause: 'tripwire' },
+			{ cause: 'check', ticket: '2' },
+			{ cause: 'check', ticket: '3' },
+			{ cause: 'note' }
+		]);
+		// a Tripwire and an open question: the question first, as a pick can change the branch
+		expect(rankSteps([{ cause: 'tripwire' }, { cause: 'review' }]).map((s) => s.cause)).toEqual([
+			'review',
+			'tripwire'
+		]);
+	});
+
+	it('reads the steps a hand-back recorded as they are, and one that recorded none as one step of its Cause', () => {
+		const steps = [{ cause: 'review' as const, issues: [0] }, { cause: 'tripwire' as const }];
+		expect(stepsOf({ cause: 'review', steps })).toBe(steps);
+		expect(stepsOf({ cause: 'tripwire' })).toEqual([{ cause: 'tripwire' }]);
+		expect(stepsOf({ cause: 'check', steps: [] })).toEqual([{ cause: 'check' }]);
+		// a hand-back from before Causes were
+		expect(stepsOf({})).toEqual([{ cause: 'unknown' }]);
 	});
 });

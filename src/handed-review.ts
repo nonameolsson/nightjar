@@ -1,7 +1,14 @@
-// What a build records when it hands a Feature back for its Review (`HandedReview`, src/status-shape.ts), or with Tickets that wait on Blocking Features (`HandedBlocked`), as the schema the `needs-info` event in status.json and the Logbook's `handed` note both read it with. Each field reads as absent where an older file lacks it or a hand edit made it something else, so a bad value costs only itself.
+// What a build records when it hands a Feature back for its Review (`HandedReview`, src/status-shape.ts), with Tickets that wait on Blocking Features (`HandedBlocked`), or with every move it asks (`HandedSteps`), as the schema the `needs-info` event in status.json and the Logbook's `handed` note both read it with. Each field reads as absent where an older file lacks it or a hand edit made it something else, so a bad value costs only itself.
 import { z } from 'zod';
+import { CAUSES } from './cause.js';
 import type { ReviewIssue } from './prompt.js';
-import type { HandedBlocked, HandedReview, OpenIssue } from './status-shape.js';
+import type {
+	HandBackStep,
+	HandedBlocked,
+	HandedReview,
+	HandedSteps,
+	OpenIssue
+} from './status-shape.js';
 
 const OpenIssueSchema = z.object({
 	axis: z.enum(['standards', 'spec']).optional().catch(undefined),
@@ -119,3 +126,35 @@ export const handedBlockedShape = {
 // The Blocking Features a record names, in the shape a note or event is written with: nothing when it names none.
 export const handedBlockedOf = (record: HandedBlocked): HandedBlocked =>
 	record.blocking === undefined ? {} : { blocking: record.blocking };
+
+// One Hand-back step as a file holds it: a Cause this code does not know, as a newer Nightjar's, reads as unknown, and a field that does not read is left out, so the step still reads with its Cause.
+const StepSchema = z.object({
+	cause: z.enum(CAUSES).catch('unknown'),
+	issues: z.array(z.number()).readonly().optional().catch(undefined),
+	tripwires: z
+		.array(z.object({ file: z.string(), content: z.string().nullable() }))
+		.readonly()
+		.optional()
+		.catch(undefined),
+	ticket: z.string().optional().catch(undefined),
+	workflow: z.string().optional().catch(undefined)
+});
+
+// What a hand-back records of its steps (`HandedSteps`, src/status-shape.ts), read the same way: a step that does not read is left out, and a list left with none reads as absent, so the hand-back reads as one step of its Cause (`stepsOf`, src/cause.ts).
+export const handedStepsShape = {
+	steps: z
+		.array(z.unknown())
+		.transform((items): HandBackStep[] | undefined => {
+			const read = items.flatMap((value) => {
+				const step = StepSchema.safeParse(value);
+				return step.success ? [step.data] : [];
+			});
+			return read.length === 0 ? undefined : read;
+		})
+		.optional()
+		.catch(undefined)
+};
+
+// The steps a record names, in the shape a note or event is written with: nothing when it names none.
+export const handedStepsOf = (record: HandedSteps): HandedSteps =>
+	record.steps === undefined ? {} : { steps: record.steps };

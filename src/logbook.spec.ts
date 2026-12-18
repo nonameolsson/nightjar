@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { stepsOf } from './cause.js';
 import { memoryLogbook } from './fakes/logbook.js';
 import { placeText, type FaultPlace } from './fault.js';
 import {
@@ -465,6 +466,44 @@ describe('the Logbook file', () => {
 		// the entry is kept, its Cause read as none, which a reader takes as unknown
 		expect(read[3]).toMatchObject({ kind: 'handed', at: at(14) });
 		expect(read[3]?.kind === 'handed' ? read[3].cause : 'not handed').toBeUndefined();
+	});
+
+	it('reads a hand-back with the steps it recorded, in order, and one written before steps were as one step of its Cause', () => {
+		const root = join(dir, 'app');
+		const steps = [
+			{ cause: 'review' as const, issues: [0] },
+			{ cause: 'tripwire' as const, tripwires: [{ file: 'package.json', content: 'abc123' }] }
+		];
+		const handed: LogbookEntry = {
+			at: at(11),
+			feature: '1',
+			kind: 'handed',
+			to: 'human',
+			why: 'its Review left issues for a person to settle',
+			cause: 'review',
+			steps
+		};
+		const older = { at: at(12), feature: '1', kind: 'handed', to: 'human', why: 'a Tripwire' };
+		const before = { ...older, at: at(13), cause: 'tripwire' };
+		// a step of a Cause this code does not know reads as unknown, and one that is no step is left out
+		const newer = {
+			...older,
+			at: at(14),
+			cause: 'review',
+			steps: [{ cause: 'review', issues: 'one' }, { cause: 'somethingNewer' }, 'not a step']
+		};
+		const logbook = fileLogbook(root);
+		logbook.write(handed);
+		for (const e of [older, before, newer])
+			appendFileSync(logbookPath(root, '1'), `${JSON.stringify(e)}\n`);
+		const read = (logbook.read('1') ?? []).flatMap((e) => (e.kind === 'handed' ? [e] : []));
+		expect(read[0]).toEqual(handed);
+		expect(read.map(stepsOf)).toEqual([
+			steps,
+			[{ cause: 'unknown' }],
+			[{ cause: 'tripwire' }],
+			[{ cause: 'review' }, { cause: 'unknown' }]
+		]);
 	});
 
 	it("reads a Feedback round's entry with the text of what it answered, and one written before it kept any", () => {

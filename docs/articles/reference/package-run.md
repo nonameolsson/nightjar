@@ -224,6 +224,24 @@ interface CompletedBuild {
 }
 ```
 
+### `HandBackStep`
+
+One Hand-back step (GLOSSARY.md): one move a hand-back asks of a person, with its Cause and what it points at. A hand-back carries its steps in the fixed order of `STEP_RANK` (src/cause.ts), and the first one's Cause is the hand-back's.
+
+```ts
+interface HandBackStep {
+	readonly cause: Cause;
+	// a `review` step's: the Open issues a person is asked to settle, by their place in the hand-back's `open` list, from 0
+	readonly issues?: readonly number[];
+	// a `tripwire` step's: each Tripwire the branch trips
+	readonly tripwires?: readonly SteppedTripwire[];
+	// a `check` or `machine` step's: the Ticket after which the check was red or could not run
+	readonly ticket?: string;
+	// a `note` step's: the Workflow whose note is to read
+	readonly workflow?: string;
+}
+```
+
 ### `HandedReview`
 
 What a build records when it hands a Feature back because its Review still asks for changes (its Review rounds ran out, one was thrown away, or the Review left a person's issues). Every field is optional: older files lack them, and the page never reads the pull request body for them.
@@ -364,6 +382,8 @@ interface RepoBuild {
 	readonly reason: string | null;
 	// set on a Build handed back because its Review still asks for changes, where its hand-back recorded what the Review left: the Open issues, the Review rounds used of the limit, the draft's head commit and what the Review and its rounds cost. Absent on any other Build, and on a hand-back from before Nightjar recorded it.
 	readonly handed?: HandedReview;
+	// set on a Build its hand-back or fault gave a Cause: every move it asks of a person, in order, the first one's Cause the Build's (GLOSSARY.md: Hand-back step). A hand-back from before Nightjar recorded steps reads as one step of its Cause.
+	readonly handBackSteps?: readonly HandBackStep[];
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
 }
@@ -596,6 +616,17 @@ type SlotKind =
 	| 'pullCheckFix'
 	| 'conflictFix'
 	| 'feedbackRound';
+```
+
+### `SteppedTripwire`
+
+A Tripwire a Hand-back step points at: its file, and the file's content id (git's blob id) at the head the build pushed, null for a file the branch deleted.
+
+```ts
+interface SteppedTripwire {
+	readonly file: string;
+	readonly content: string | null;
+}
 ```
 
 ### `TrackerAccount`

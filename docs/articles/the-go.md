@@ -94,6 +94,18 @@ Where you see it:
 
 A client says a Cause in the same words with `causeWords(cause)` from `@nonameolsson/nightjar/run`: its `label`, its `move`, and its `acts`, where the move is made (`answer`, `tracker`, `pull`, `go`, `feature`), the main one first. The module also exports `CAUSES`, `causeOf` and the `CauseAct` type.
 
+### When a build leaves you more than one move
+
+A build can end with more than one thing for you to do, such as a Tripwire and a Review question. It then records each one as a **step**, with its own Cause, in a fixed order:
+
+1. Questions: the Review's Choices, the Preflight's questions.
+2. Holds for safety: a Tripwire, a secret found.
+3. Everything else to read or fix.
+
+Questions come first, because your pick can change the branch, and with it what a Tripwire is about. The first step's Cause is the Feature's Cause: it picks the Signal and the family on Today.
+
+`status.json` keeps the steps on the `needs-info` event, and the Logbook on its `handed` entry. A client reads them as a Build's [`handBackSteps`](reference/package-run.md#repobuild), each a [`HandBackStep`](reference/package-run.md#handbackstep). A hand-back from before steps were recorded reads as one step of its Cause.
+
 ## When you merge the pull request
 
 Once you merge a Feature's pull request, nothing waits on anyone, so you need not hand it back. The next run of [`--once`](reference/cli.md#nightjar-build), or the next [`--watch`](reference/cli.md#nightjar-build) poll, sees the merge on the Code host and:
