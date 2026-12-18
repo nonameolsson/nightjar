@@ -721,6 +721,16 @@
 		"make-this-the-feature",
 		"the-survey-tab"
 	],
+	"the-cause": [
+		"already-done-a-ticket-an-earlier-one-built",
+		"five-families-what-kind-of-move",
+		"four-stops-on-one-feature",
+		"stranded-a-run-that-ended-without-a-word",
+		"the-cause-why-it-waits-on-you",
+		"what-it-unlocks",
+		"where-you-see-the-cause",
+		"why-a-build-stopped-the-cause"
+	],
 	"the-go": [
 		"a-lone-issue",
 		"a-standing-go-from-a-source",

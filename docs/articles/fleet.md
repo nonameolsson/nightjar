@@ -21,7 +21,7 @@ A Feature whose latest Build opened its draft, or whose draft merged, is settled
 
 ## Why a Build ended, and what to do
 
-Under a line whose latest Build Failed or was Handed back, a row gives:
+Under a line whose latest Build Failed or was Handed back, a row says why the Build waits on you, by its [Cause](learn/the-cause.md), and what to do:
 
 - the Cause its Logbook recorded (such as **Machine problem** or **Stranded**) and the reason, to two lines;
 - what to do about it, such as "Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox), then give the Go again."

@@ -151,3 +151,5 @@ When Nightjar needs you, the headline says **Waiting on you**, with why and the 
 You can leave a Build alone. The agent cannot reach past its copy of your repo. Nothing is committed that your own check did not pass. And everything it guessed is written down for you to read.
 
 So the draft you open in the morning is worth reading: one commit per Ticket, green, with its guesses listed. One glance at the Feature's Status note tells you where it stands, without opening a terminal.
+
+Next: [Why a build stopped: the Cause](the-cause.md)

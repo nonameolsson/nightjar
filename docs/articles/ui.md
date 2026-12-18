@@ -34,7 +34,7 @@ Today ([`/#today`](reference/cli.md#today), the page that opens) is what needs y
 
 ### Your move
 
-**Your move** lists the Features waiting on you, grouped by the kind of **Cause**. It also lists each pull request that asks more of you than a review, or whose latest Build failed:
+**Your move** lists the Features waiting on you, grouped by the family of their [Cause](learn/the-cause.md#five-families-what-kind-of-move). It also lists each pull request that asks more of you than a review, or whose latest Build failed. Each family is a heading with its icon, colour and count:
 
 | Family | Colour | Causes |
 |---|---|---|
@@ -62,6 +62,8 @@ Each row's buttons, at its right end:
 | Cause unknown | Answer, where [`needs-info`](reference/signals.md#needs-info) or [`ready-for-human`](reference/signals.md#ready-for-human) asks you |
 
 A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason. Where the Status note on the Tracker names no Cause, the row takes the one the Logbook recorded, so Today and the Fleet name the same Cause.
+
+A pull request that asks more of you than a review takes its Cause from the Code host: Merge conflict, else Pull checks red, else Changes requested. So does one handed back with no Cause recorded. A Feature handed back while its pull request is open keeps its hand-back's Cause, and sits in that Cause's family here, though the Board shows it in Pull request ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)).
 
 ### Running
 

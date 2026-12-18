@@ -26,7 +26,7 @@ You write a **Feature**, split into **Tickets**, on your **Tracker**. You give i
 
 - **Signal**: a mark on a Feature or Ticket. On GitHub it is a label; on Azure DevOps, a tag. You and Nightjar steer a build with them. See [Signals and the Go](learn/signals-and-the-go.md).
 - **Go**: the Signal you put on a Feature to say "build this". See [Signals and the Go](learn/signals-and-the-go.md).
-- **Cause**: why Nightjar handed a Feature back to you, such as a red check or a Tripwire. The Status note names it, with what to do next.
+- **Cause**: why Nightjar handed a Feature back to you, such as a red check or a Tripwire. The Status note names it, with what to do next. See [Why a build stopped: the Cause](learn/the-cause.md).
 
 | Signal        | Default name      | Who puts it on | What it means                                  |
 | ------------- | ----------------- | -------------- | ---------------------------------------------- |
