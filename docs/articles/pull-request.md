@@ -50,9 +50,16 @@ A Pull-check fix or Conflict fix that adds one hands the Feature back the same w
 
 **To lift one**, pick one of these:
 
+- On the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui), open the Tripwire's step and press **Keep this change** or **Undo it** for each file ([A Feature's page: its steps](ui.md#a-features-page-its-steps)). Then give the Go.
 - Name the file in the Feature or a Ticket before the build.
-- Undo the change on the branch, then give the Go again.
+- Undo the change on the branch yourself, then give the Go again.
 - Read it and give the Go again as it is. A file with the same content does not fire twice. A file that changed since does.
+
+**Keep this change** records your call in the Logbook as a `tripwireCall` entry, with the file, its content and who you are. The step is done. The next build raises no Tripwire for that file while it stays as it is. A later change to it raises the Tripwire again.
+
+**Undo it** records your call too. The next build first puts the file back as the branch's base has it, as a commit of its own (`Undo the change to …`), before setup or any Ticket. A file the base lacks is deleted. The step is done once that commit lands, and the Logbook records a `tripwireUndone` entry. Until then the page shows it as **Undo on the next build**.
+
+You can press the other button to change your call before the next build. The latest one holds. Both are writes from the page, refused from another site as the Fleet's are.
 
 An edit to an existing test is never a Tripwire. It is listed under **Tests no Ticket asked to change**.
 

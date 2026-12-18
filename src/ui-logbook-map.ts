@@ -33,6 +33,7 @@ import {
 	stepName
 } from './ui-feature.js';
 import { fileDiffHref } from './ui-links.js';
+import type { TripwireCall } from './tripwires.js';
 
 // What part of a build an entry or a Session belongs to.
 type PartKind =
@@ -745,9 +746,12 @@ export function standingLine(
 				? html`Draft pull request opened <a class="ext" href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(url.replace(/^https:\/\//, ''))}</a>`
 				: html`Draft pull request opened`;
 	}
-	// a hand-back that asks more than one move lists them all, numbered, with the Go after them (docs/adr/0058)
+	// a hand-back that asks more than one move lists them all, numbered, with the Go after them, and so does a lone Tripwire, whose step holds Keep this change and Undo it (docs/adr/0058)
 	const steps = state === 'handedBack' ? (latest.handBackSteps ?? []) : [];
-	if (steps.length > 1) return stepsBanner(steps, latest.pullUrl, handed, go, draft);
+	const loneTripwire =
+		steps.length === 1 && steps[0] !== undefined && stepFiles(steps[0]).length > 0;
+	if (steps.length > 1 || loneTripwire)
+		return stepsBanner(steps, latest.pullUrl, handed, go, draft);
 	// a Build handed back carries the Answer its Board card gives, so the fix is on the Logbook too
 	const act = state === 'handedBack' ? answer : '';
 	const headline = html`${stateIcon(mark)}<strong>${escape(BUILD_STATE_WORDS[state])}</strong>${said === '' ? '' : html` <span>${said}</span>`}${act}`;
@@ -768,14 +772,26 @@ export function standingLine(
 // The replies the page sent, where it posts them; a page that posts none knows of none
 const sentOf = (go: GoAction) => (go.post === undefined ? undefined : go.sent);
 
-// Whether the page knows a step done: a Review step whose every person's issue has a reply the page sent. The page cannot tell any other step done, so it stays to do until the next build.
-function stepDone(step: HandBackStep, open: readonly OpenIssue[], go: GoAction): boolean {
-	if (step.cause !== 'review') return false;
+// Where the page knows a step stands: `done`, a Review step whose every person's issue has a reply the page sent, or a Tripwire step whose every file the person kept; `asked`, a Tripwire step whose every file has the person's call and one of them is to undo, which the next build does before anything else; else `todo`, as the page cannot tell any other step done until the next build.
+export function stepState(
+	step: HandBackStep,
+	open: readonly OpenIssue[],
+	go: GoAction
+): 'todo' | 'asked' | 'done' {
+	if (step.cause === 'tripwire') {
+		const calls = stepFiles(step).map((f) => go.calls?.get(f)?.call);
+		if (calls.length === 0 || calls.includes(undefined)) return 'todo';
+		return calls.every((c) => c === 'keep') ? 'done' : 'asked';
+	}
+	if (step.cause !== 'review') return 'todo';
 	const person = stepIssues(step, open).filter((i) => i.fix === 'person');
-	return person.length > 0 && !holdsTheGo(step, open, sentOf(go));
+	return person.length > 0 && !holdsTheGo(step, open, sentOf(go)) ? 'done' : 'todo';
 }
 
-// The banner of a hand-back that asks more than one move (docs/adr/0058): its headline counts the steps still to do ("Waiting on you: 2 steps, then the Go"), then one Muted line of facts, then the steps, numbered in the order they are done, each opening where it is acted on, the first still to do opened; then Give the Go, last, held with its reason while a step before it is open.
+// How a step stands, in the words its row says it
+const STEP_STANDING = { done: 'Done', asked: 'Undo on the next build' } as const;
+
+// The banner of a hand-back that asks more than one move, or a lone Tripwire (docs/adr/0058): its headline counts the steps still to do ("Waiting on you: 2 steps, then the Go"), then one Muted line of facts, then the steps, numbered in the order they are done, each opening where it is acted on, the first still to do opened; then Give the Go, last, held with its reason while a step before it is open.
 function stepsBanner(
 	steps: readonly HandBackStep[],
 	pullUrl: string | null,
@@ -784,18 +800,18 @@ function stepsBanner(
 	draft: DraftRead | null
 ): Html {
 	const open = handed?.open ?? [];
-	const done = steps.map((s) => stepDone(s, open, go));
-	const left = done.filter((d) => !d).length;
+	const states = steps.map((s) => stepState(s, open, go));
+	const left = states.filter((s) => s === 'todo').length;
 	const task =
 		left === 0
 			? 'Ready for the Go'
 			: `Waiting on you: ${left === 1 ? '1 step' : `${String(left)} steps`}, then the Go`;
 	const head = html`${stateIcon(ENDED_MARK.handedBack)}<span class="lb-state">${escape(BUILD_STATE_WORDS.handedBack)}</span> <strong class="lb-task">${escape(task)}</strong>`;
-	const first = done.indexOf(false);
+	const first = states.indexOf('todo');
 	const rows = steps.map((s, i) => {
 		const body = stepBody(s, open, pullUrl, go, handed, draft);
-		const state = done[i] === true ? 'done' : 'todo';
-		const standing = done[i] === true ? 'Done' : causeWords(s.cause).label;
+		const state = states[i] ?? 'todo';
+		const standing = state === 'todo' ? causeWords(s.cause).label : STEP_STANDING[state];
 		return html`<li data-step="${state}" data-cause="${s.cause}"><details name="lb-hsteps" data-key="${escape(`lb-hstep-${String(i + 1)}`)}"${i === first ? html` open` : html``}><summary><span class="lb-ix" aria-hidden="true"><span>${i + 1}</span>${CHECK_SVG}</span><span class="lb-q">${withCode(stepName(s, open))}</span><span class="lb-st">${escape(standing)}</span></summary><div class="lb-row">${body}</div></details></li>`;
 	});
 	return html`<div class="lb-standing lb-has-open lb-has-steps lb-is-${ENDED_MARK.handedBack}"><h2 class="lb-head">${head}</h2>${factsLine(handed?.rounds, handed?.reviewUsd, pullUrl)}<ol class="lb-list lb-hsteps" aria-label="Your steps, in order">${joinHtml(rows)}</ol>${goAfterSteps(steps, open, go)}</div>`;
@@ -826,10 +842,39 @@ function stepBody(
 		const list =
 			files.length === 0
 				? html``
-				: html`<ul class="lb-files" aria-label="Guarded files">${joinHtml(files.map((f) => html`<li>${link(f)}</li>`))}</ul>`;
-		return html`<p class="lb-note">The branch changes ${files.length === 1 ? 'a guarded file' : 'guarded files'} that neither the Feature nor any of its Tickets names.</p>${list}<p class="lb-reply">Undo the change on the branch if you do not want it, or name the file in the Feature, which lifts its Tripwire.</p>`;
+				: html`<ul class="lb-files" aria-label="Guarded files">${joinHtml(files.map((f) => html`<li>${link(f)}${callHtml(f, go)}</li>`))}</ul>`;
+		const how =
+			go.tripwire === undefined
+				? html`<p class="lb-reply">Undo the change on the branch if you do not want it, or name the file in the Feature, which lifts its Tripwire.</p>`
+				: html`<p class="lb-reply">Keep the change if you want it: its Tripwire stays lifted while the file stays as it is. Undo it, and the next build puts the file back as the base has it, as a commit of its own, before anything else. Naming the file in the Feature or a Ticket lifts it too.</p><p class="lb-said" role="status" data-call-said></p>`;
+		return html`<p class="lb-note">The branch changes ${files.length === 1 ? 'a guarded file' : 'guarded files'} that neither the Feature nor any of its Tickets names.</p>${list}${how}`;
 	}
 	return html`<p class="lb-reply">${withCode(causeWords(step.cause).move)}</p>`;
+}
+
+// A guarded file's call, under its link: what the person called on it, by whom, and Keep this change and Undo it where the page posts calls, the one they pressed marked pressed. Either can be pressed again to change the call, as the latest one holds.
+function callHtml(file: string, go: GoAction): Html {
+	const made = go.calls?.get(file);
+	const said =
+		made === undefined
+			? html``
+			: made.call === 'keep'
+				? html`<p class="lb-note">Kept by ${escape(made.by)}: no Tripwire for it while the file stays as it is.</p>`
+				: html`<p class="lb-note">Undo asked by ${escape(made.by)}: the next build puts it back as the base has it.</p>`;
+	if (go.tripwire === undefined) return said;
+	const button = (call: TripwireCall, words: string) =>
+		html`<button type="button" class="fact" data-tripwire-call="${call}" data-file="${escape(file)}" data-post="${escape(go.tripwire ?? '')}" aria-pressed="${made?.call === call ? 'true' : 'false'}" aria-label="${escape(`${words}: ${file}`)}">${escape(words)}</button>`;
+	return html`<div class="lb-calls" role="group" aria-label="${escape(`Your call on ${file}`)}">${button('keep', 'Keep this change')} ${button('undo', 'Undo it')}</div>${said}`;
+}
+
+// The latest call a person made on each file of the hand-back the page shows, from the Feature's Logbook entries (oldest first): those after its last `buildStarted`, as a call made before the build that handed it back was settled by that build.
+export function callsOf(entries: readonly LogbookEntry[]): ReadonlyMap<string, CallMade> {
+	const calls = new Map<string, CallMade>();
+	for (const e of entries) {
+		if (e.kind === 'buildStarted') calls.clear();
+		else if (e.kind === 'tripwireCall') calls.set(e.file, { call: e.call, by: e.by, at: e.at });
+	}
+	return calls;
 }
 
 // Give the Go, after the steps: held, with why in words, while a step before it is open; else as a lone hand-back's last step gives it, its button, that the Go is on already, or its name linked to the Feature on the Tracker.
@@ -1162,6 +1207,17 @@ export interface GoAction {
 	readonly sent?: ReadonlyMap<string, SentReply>;
 	// the Feature on the Tracker, where a page that cannot write to it says to give the Go
 	readonly tracker?: { readonly url: string; readonly name: string };
+	// where the page posts a person's call on a Tripwire, Keep this change or Undo it (`/features/<id>/tripwire`, docs/adr/0058); left out, the page posts none, and a Tripwire's step says how to lift it on the branch
+	readonly tripwire?: string;
+	// the calls the person made on the Tripwires of the hand-back the page shows, the latest of each file (`callsOf`): a kept file's step is done, and one to undo waits for the next build
+	readonly calls?: ReadonlyMap<string, CallMade>;
+}
+
+// A person's call on a Tripwire's file, as the Feature page shows it: keep or undo, who made it and when
+export interface CallMade {
+	readonly call: TripwireCall;
+	readonly by: string;
+	readonly at: string;
 }
 
 // The words for who clears an Open issue, where its list does not group them (the merged fold).

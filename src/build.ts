@@ -36,6 +36,7 @@ import { outputEndOf, pullChecksGate, testFile, untimed } from './gate.js';
 import { checkEnv } from './ticket-check.js';
 import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
 import {
+	calledOnBranch,
 	shownOnBranch,
 	tripwireLine,
 	tripwires,
@@ -1012,7 +1013,10 @@ async function startFeature(
 		(line) => deps.say(`${hash(id)}: ${line}`)
 	);
 	// a worktree that keeps a Session the usage limit cut off stays as it stands until that Session goes on
-	if ((await tree.cutNote()) === null) await catchUpMerged(deps, tree, id);
+	if ((await tree.cutNote()) === null) {
+		await catchUpMerged(deps, tree, id);
+		await undoTripwires(deps, tree, id, note);
+	}
 	const built = await tree.built();
 	where.now = () => ({
 		place: SETUP,
@@ -1071,6 +1075,23 @@ async function startFeature(
 	);
 	where.now = () => run.whereabouts();
 	return run.build();
+}
+
+// A person pressed Undo it on a Tripwire on the Feature page (docs/adr/0058): before setup, the Preflight or any Ticket, the build puts each file they asked to undo back as its base has it, as one commit of its own, and the Logbook says the undo landed, which settles the call. The push after the build's Tickets takes the commit to the draft.
+async function undoTripwires(
+	deps: Pick<Deps, 'logbook' | 'say'>,
+	tree: Pick<Worktree, 'at' | 'undoFiles'>,
+	feature: ItemId,
+	note: Note
+): Promise<void> {
+	const { undo } = calledOnBranch(deps.logbook.read(feature) ?? [], tree.at.branch);
+	if (undo.length === 0) return;
+	const commit = await tree.undoFiles(undo);
+	deps.say(
+		`${hash(feature)}: ${commit === null ? 'nothing to undo in' : `undid the change to`} ${undo.join(', ')}${commit === null ? ', which already stood as the base has it' : `, as asked on the Feature page (${commit})`}`
+	);
+	for (const file of undo)
+		note({ kind: 'tripwireUndone', file, ...(commit === null ? {} : { commit }) });
 }
 
 // A person merged the branch's pull request, and the Feature still has Tickets to build: the base that holds the merge is taken in first, so the next draft holds only the new work and merging the base later clashes with nothing the branch already holds.
@@ -5529,7 +5550,7 @@ function handOverConflicts(
 	);
 }
 
-// The Tripwires of a Feature's branch as it stands (docs/adr/0050): its whole diff with its base, read against `texts`, the Feature's and its built Tickets', and against the Tripwires the Feature's Logbook says a person was shown on this branch, which do not fire again while their file's content is the same. Every push of the branch is followed by this, whichever round made it.
+// The Tripwires of a Feature's branch as it stands (docs/adr/0050): its whole diff with its base, read against `texts`, the Feature's and its built Tickets', and against the Tripwires the Feature's Logbook says a person was shown or kept on this branch, which do not fire again while their file's content is the same. Every push of the branch is followed by this, whichever round made it.
 async function branchTripwires(
 	setup: Pick<Setup, 'reviewFiles' | 'tripwires'>,
 	logbook: Pick<Logbook, 'read'>,
@@ -5538,13 +5559,15 @@ async function branchTripwires(
 	texts: readonly string[]
 ): Promise<Tripwire[]> {
 	const { changed, added } = await tree.branchChanges();
+	const book = logbook.read(feature.id) ?? [];
 	return tripwires({
 		changed,
 		added,
 		texts,
 		rules: reviewRuleFiles(setup.reviewFiles),
 		globs: setup.tripwires ?? [],
-		shown: shownOnBranch(logbook.read(feature.id) ?? [], tree.at.branch)
+		shown: shownOnBranch(book, tree.at.branch),
+		kept: calledOnBranch(book, tree.at.branch).kept
 	});
 }
 

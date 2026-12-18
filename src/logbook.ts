@@ -11,7 +11,7 @@ import { SIGNALS } from './signals.js';
 import type { NoteState } from './status-note.js';
 import { PICK_RULES, TAKE_OUTCOMES } from './takes.js';
 import type { ItemId } from './tracker.js';
-import { GUARDS } from './tripwires.js';
+import { GUARDS, TRIPWIRE_CALLS } from './tripwires.js';
 
 // `fix` is left out of the entries logged before issues said who fixes them, and `axis` of those logged before the Review had axes
 const Issue = z.object({
@@ -334,6 +334,20 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		guard: z.enum(GUARDS).optional(),
 		line: z.number().optional(),
 		pattern: z.string().optional()
+	}),
+	// a person's call on a Tripwire, made on the Feature page of `nightjar ui` (docs/adr/0058): `keep` the change to `file`, whose content id was `content` (null for a file the branch deleted), which lifts its Tripwire while the file has that content, or `undo` it, which the next build does as a commit of its own; `by` is who made the call, and the entry's `at` when
+	z.object({
+		kind: z.literal('tripwireCall'),
+		file: z.string(),
+		content: z.string().nullable(),
+		call: z.enum(TRIPWIRE_CALLS),
+		by: z.string()
+	}),
+	// the build reverted `file` to its base on the branch, as a person's call to undo it asked, before anything else it did: `commit` is the short id of the commit that did it, left out where the file already stood as its base
+	z.object({
+		kind: z.literal('tripwireUndone'),
+		file: z.string(),
+		commit: z.string().optional()
 	}),
 	// a person stopped the Build, from the Fleet (docs/adr/0021) or with Ctrl-C (docs/adr/0030): its Session ended, the Tickets committed before it stayed on the branch, and the Feature waits on them with needs a person
 	z.object({ kind: z.literal('stopped') }),

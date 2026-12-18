@@ -22,6 +22,7 @@ import {
 	ticketCommitMessage,
 	ticketTestsOf,
 	trailersOf,
+	undoCommitMessage,
 	type CatchUp,
 	type FeatureBranch,
 	type MergeOutcome,
@@ -53,6 +54,8 @@ interface Commit {
 	readonly step?: string;
 	// for a merge commit, how many commits of the base it holds
 	readonly mergedBase?: number;
+	// the files it deletes, as an undo of a file the base lacks does; the model deletes no other file
+	readonly deletes?: ReadonlySet<string>;
 }
 
 // A merge begun and not yet committed: the base commits it takes in, up to this many.
@@ -301,7 +304,9 @@ class MemoryWorktree implements Worktree {
 	read(path: string) {
 		const dirty = this.folder.dirty.get(path) ?? this.folder.saved.get(path);
 		if (dirty !== undefined) return Promise.resolve(dirty);
-		const commit = [...this.folder.commits].reverse().find((c) => c.files.has(path));
+		const commit = [...this.folder.commits]
+			.reverse()
+			.find((c) => c.files.has(path) || c.deletes?.has(path) === true);
 		return Promise.resolve(commit?.files.get(path) ?? null);
 	}
 
@@ -655,14 +660,25 @@ class MemoryWorktree implements Worktree {
 		);
 	};
 
-	// Each file the branch's commits write, with a hash of its latest text as its content id, and each line of that text its base's text of the file lacks, numbered where it stands; the model deletes no file.
-	branchChanges = (): Promise<BranchChanges> => {
+	// The base's text of each file, as the branch holds the base.
+	private onBase(): Map<string, string> {
 		const onBase = new Map<string, string>();
 		for (const c of this.base.slice(0, this.holdsOfBase()))
 			for (const [file, text] of c) onBase.set(file, text);
+		return onBase;
+	}
+
+	// Each file the branch's commits write, with a hash of its latest text as its content id, and each line of that text its base's text of the file lacks, numbered where it stands; a file a later commit put back as the base has it, or deleted where the base lacks it, is no change.
+	branchChanges = (): Promise<BranchChanges> => {
+		const onBase = this.onBase();
 		const latest = new Map<string, string>();
-		for (const c of this.folder.commits)
-			for (const [file, text] of c.files) if (onBase.get(file) !== text) latest.set(file, text);
+		for (const c of this.folder.commits) {
+			for (const [file, text] of c.files) {
+				if (onBase.get(file) !== text) latest.set(file, text);
+				else latest.delete(file);
+			}
+			for (const file of c.deletes ?? []) latest.delete(file);
+		}
 		const files = [...latest.keys()].sort();
 		return Promise.resolve({
 			changed: files.map((file) => ({
@@ -680,6 +696,27 @@ class MemoryWorktree implements Worktree {
 			})
 		});
 	};
+
+	// One commit of each file back as the base has it, a file the base lacks deleted; a short id made of the commit's place on the branch, as `commitFeedback`'s is, or null when each already stood as its base.
+	undoFiles(files: readonly string[]) {
+		const onBase = this.onBase();
+		const now = new Map<string, string>();
+		for (const c of this.folder.commits) {
+			for (const [file, text] of c.files) now.set(file, text);
+			for (const file of c.deletes ?? []) now.delete(file);
+		}
+		const writes = new Map<string, string>();
+		const deletes = new Set<string>();
+		for (const file of files) {
+			const base = onBase.get(file);
+			if (base === undefined && now.has(file)) deletes.add(file);
+			else if (base !== undefined && now.has(file) && now.get(file) !== base)
+				writes.set(file, base);
+		}
+		if (writes.size === 0 && deletes.size === 0) return Promise.resolve(null);
+		this.folder.commits.push({ message: undoCommitMessage(files), files: writes, deletes });
+		return Promise.resolve(`c0ffee${String(this.folder.commits.length)}`);
+	}
 
 	discard(before: string, ticket: string) {
 		const kept = [

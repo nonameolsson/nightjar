@@ -217,10 +217,10 @@ It is the same Markdown [`nightjar diagnose`](reference/cli.md#nightjar-diagnose
 
 ## A Feature's page: its steps
 
-When a build leaves you more than one move, the Feature's page opens with them. Its heading counts what is left, such as "Waiting on you: 2 steps, then the Go". Under it, the steps are numbered in the order to do them. Click one to open it where you act on it:
+When a build leaves you more than one move, or a Tripwire, the Feature's page opens with them. Its heading counts what is left, such as "Waiting on you: 2 steps, then the Go". Under it, the steps are numbered in the order to do them. Click one to open it where you act on it:
 
 - **Pick a Choice** opens the Review's questions, each with its Choices and **Send**.
-- **Keep or undo** opens each guarded file the Tripwire names, with a link to its change on the pull request.
+- **Keep or undo** opens each guarded file the Tripwire names, with a link to its change on the pull request, and two buttons. **Keep this change** marks the step done. **Undo it** has the next build revert the file first, and the step shows **Undo on the next build** ([Tripwires](pull-request.md#tripwires)).
 - Any other step says what its Cause asks.
 
 **Then the Go** comes last. While a question is open, Give the Go is greyed out and says why, such as "Pick a Choice first". Once you send your picks, that step shows a tick and the Go is yours to give.

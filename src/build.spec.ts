@@ -16629,6 +16629,124 @@ describe('a Tripwire a person was shown', () => {
 	});
 });
 
+// a person pressed Keep this change or Undo it on the Tripwire's step on the Feature page, then gave the Go (docs/adr/0058)
+describe('a Tripwire a person kept or undid on the Feature page', () => {
+	const PACKAGE = '{"scripts":{"check":"true"}}\n';
+	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+	const entries = (world: World) => world.logbook.read('1') ?? [];
+
+	// the first build, which hands the Feature back for package.json, and the content id it showed
+	async function handedBack(world: World) {
+		const d = deps(world);
+		await buildFeature(d, setup(world), '1');
+		expect(handedCauses(world)).toEqual(['tripwire']);
+		const shown = entries(world).find((e) => e.kind === 'tripwire');
+		const content = shown?.kind === 'tripwire' ? shown.content : null;
+		expect(content).toMatch(/\S/);
+		return { again: () => buildFeature(d, setup(world), '1'), content };
+	}
+
+	// the person's call on the page, as the page writes it to the Feature's Logbook
+	const call = (world: World, how: 'keep' | 'undo', content: string | null) => {
+		world.logbook.write({
+			kind: 'tripwireCall',
+			file: 'package.json',
+			content,
+			call: how,
+			by: 'ann',
+			at: '2026-10-30T12:00:00.000Z',
+			feature: '1'
+		});
+	};
+
+	// a request for changes on the draft, whose Session then writes package.json again
+	function feedbackWrites(world: World, text: string) {
+		const pull = world.host.pulls[0];
+		if (pull === undefined) throw new Error('no draft was opened');
+		world.host.give(pull, {
+			kind: 'comment',
+			author: 'ann',
+			body: 'Name it escapeHtml.',
+			trusted: true,
+			path: 'src/marks.ts',
+			line: 3
+		});
+		world.settle = (req) => {
+			if (req.kind === 'feedback') world.trees.write(req.at.folder, 'package.json', text);
+			return undefined;
+		};
+	}
+
+	it('raises no Tripwire for the file on the next build, its content the same, after Keep this change', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const { again, content } = await handedBack(world);
+		call(world, 'keep', content);
+
+		await again();
+
+		expect(handedCauses(world)).toEqual(['tripwire']);
+		expect(bodyOf(world)).not.toContain('## Tripwires');
+		expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: false });
+		// the change stays on the branch: Keep reverts nothing
+		expect(subjects(world).some((s) => s.startsWith('Undo the change'))).toBe(false);
+	});
+
+	it('raises the Tripwire again after Keep when a later change touches the file', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const { again, content } = await handedBack(world);
+		call(world, 'keep', content);
+		feedbackWrites(world, '{"scripts":{"check":"exit 0"}}\n');
+
+		await again();
+
+		expect(handedCauses(world)).toEqual(['tripwire', 'tripwire']);
+		expect(bodyOf(world)).toContain('- `package.json`: a file the check reads');
+	});
+
+	it('reverts the file to its base as a commit of its own before any Ticket after Undo it, and raises no Tripwire for it', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const { again, content } = await handedBack(world);
+		call(world, 'undo', content);
+		// a Ticket added since, which the next build builds after the undo
+		world.tracker.add({ id: '4', title: 'Add a note', signals: ['ready'], blockedBy: ['3'] });
+		const feature = world.tracker.items.get('1');
+		if (feature === undefined) throw new Error('no Feature');
+		world.tracker.items.set('1', { ...feature, children: [...feature.children, '4'] });
+
+		await again();
+
+		// newest first: the new Ticket's commit, then the undo, then the first build's
+		expect(subjects(world).slice(0, 2)).toEqual([
+			'Add a note (#4)',
+			'Undo the change to `package.json`'
+		]);
+		expect(world.trees.messages(tree())[1]).toContain('Factory-Undo: package.json');
+		const at = (kind: LogbookEntry['kind']) => entries(world).findLastIndex((e) => e.kind === kind);
+		const landed = entries(world)[at('tripwireUndone')];
+		expect(landed).toMatchObject({ kind: 'tripwireUndone', file: 'package.json' });
+		expect(landed?.kind === 'tripwireUndone' ? landed.commit : undefined).toMatch(/\S/);
+		expect(at('tripwireUndone')).toBeGreaterThan(at('buildStarted'));
+		expect(at('tripwireUndone')).toBeLessThan(at('ticketBuilt'));
+		// the branch no longer changes package.json, so nothing holds the draft
+		expect(handedCauses(world)).toEqual(['tripwire']);
+		expect(bodyOf(world)).not.toContain('## Tripwires');
+	});
+
+	it('undoes the file once: the build after the undo landed makes no second commit', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const { again, content } = await handedBack(world);
+		call(world, 'undo', content);
+		await again();
+		const undone = subjects(world).filter((s) => s.startsWith('Undo the change'));
+		expect(undone).toHaveLength(1);
+
+		await again();
+
+		expect(subjects(world).filter((s) => s.startsWith('Undo the change'))).toEqual(undone);
+		expect(entries(world).filter((e) => e.kind === 'tripwireUndone')).toHaveLength(1);
+	});
+});
+
 // every round that pushes the Feature's branch checks for Tripwires, not only the build's
 describe('a Tripwire in a round after the first draft', () => {
 	// a line that quiets a lint rule, which no Ticket of the Feature asks for

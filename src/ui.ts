@@ -191,6 +191,14 @@ import {
 	type SentReply
 } from './ui-reply.js';
 import {
+	CALL_DONE,
+	CALL_MOST,
+	caller,
+	TRIPWIRE_PATH,
+	tripwireCallEntry,
+	tripwireCallInput
+} from './ui-tripwire.js';
+import {
 	actionOf,
 	buildActions,
 	fromAnotherSite,
@@ -255,6 +263,7 @@ import type { Asks, Placed } from './ui-reasons.js';
 import { STATE_WORDS, untilText } from './status-note.js';
 import {
 	aboutCard,
+	callsOf,
 	partsOf,
 	runCard,
 	stateIcon,
@@ -4312,6 +4321,9 @@ const LOGBOOK_SCRIPT = joinScripts(
 // a Feature page that posts a person's pick on their Open issues (docs/adr/0054)
 const REPLY_SCRIPT = browserScript('reply');
 
+// a Feature page that posts a person's call on a Tripwire, Keep this change or Undo it (docs/adr/0058)
+const TRIPWIRE_SCRIPT = browserScript('tripwire');
+
 // The Session page's own script: it follows a running Session, each event bringing the head again, which `swapIn` morphs in, and the whole Transcript view (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
 const SESSION_SCRIPT = joinScripts(
 	serverValues({ two, elapsed, ago, viewPatched }),
@@ -5039,7 +5051,9 @@ export function logbookMain(
 	// the page posts a person's pick on their Open issues as their reply (docs/adr/0054): the banner draws each one's Choices as a form
 	canReply = false,
 	// the replies the page posted on the Feature's Open issues, by question (`.factory/replies.json`), so the form says what it sent
-	sent: ReadonlyMap<string, SentReply> = new Map()
+	sent: ReadonlyMap<string, SentReply> = new Map(),
+	// the page writes a person's call on a Tripwire, Keep this change or Undo it, to the Feature's Logbook (docs/adr/0058): a Tripwire's step offers both
+	canCall = false
 ): Html {
 	// a merged Feature is on none of the Tracker's lists: its pull request names it, as the Board does
 	const title = featureTitles(view, tracker?.last ?? null, code).get(book.feature);
@@ -5117,6 +5131,13 @@ export function logbookMain(
 				};
 	// the Code host says the pull request merged: the Board stands the Feature in Merged, and the page leads with it, whatever the last build left
 	const settled = pullUrl == null ? undefined : code?.cache?.settled[pullUrl];
+	// the person's calls on the Tripwires of the hand-back the banner shows, and where the page posts one
+	const calls = {
+		calls: callsOf(book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []))),
+		...(canCall && actions !== undefined
+			? { tripwire: `/features/${encodeURIComponent(book.feature)}/tripwire` }
+			: {})
+	};
 	const merged =
 		doing === null && settled?.state === 'merged' && pullUrl != null
 			? { url: pullUrl, at: settled.at }
@@ -5140,8 +5161,9 @@ export function logbookMain(
 					view.latest?.get(book.feature)?.handed ?? null,
 					actions === undefined
 						? // a page that cannot write to the Tracker points to the Feature there, where the Go is given
-							trackerOf(book.feature, links)
+							{ ...trackerOf(book.feature, links), ...calls }
 						: {
+								...calls,
 								button:
 									actions.includes('giveGo') && !goOn
 										? sessionActionsHtml(
@@ -5280,7 +5302,9 @@ export function logbookPage(
 	// the page posts a person's pick on their Open issues (`logbookMain`)
 	canReply = false,
 	// the replies it posted there (`logbookMain`)
-	sent: ReadonlyMap<string, SentReply> = new Map()
+	sent: ReadonlyMap<string, SentReply> = new Map(),
+	// the page writes a person's call on a Tripwire (`logbookMain`)
+	canCall = false
 ): Html {
 	// the events bring the page's content again, whose links to a Session name the same view as the page's own
 	const events = escape(
@@ -5291,7 +5315,19 @@ export function logbookPage(
 	return shell(
 		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null, code)}Logbook of ${idText(book.feature)}`,
 		html`Logbook`,
-		logbookMain(book, view, links, summaryOf, tracker, actions, code, goOn, canReply, sent),
+		logbookMain(
+			book,
+			view,
+			links,
+			summaryOf,
+			tracker,
+			actions,
+			code,
+			goOn,
+			canReply,
+			sent,
+			canCall
+		),
 		links,
 		{
 			events,
@@ -5312,7 +5348,8 @@ export function logbookPage(
 							MAP_SCRIPT,
 							MORPH_SCRIPT,
 							SESSION_ACTIONS_SCRIPT,
-							...(canReply ? [REPLY_SCRIPT] : [])
+							...(canReply ? [REPLY_SCRIPT] : []),
+							...(canCall ? [TRIPWIRE_SCRIPT] : [])
 						]
 					})
 		}
@@ -5692,7 +5729,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			pullsNow(),
 			featureGo(feature),
 			canPost,
-			sentReplies(o.root, feature)
+			sentReplies(o.root, feature),
+			true
 		);
 	// a Feature's Logbook in another repo the run builds in, read from that repo's root
 	const otherLogbookNow = (feature: string, at: string, from: View | null) =>
@@ -6041,6 +6079,56 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		});
 	};
 
+	// The Feature page's write to the Logbook (docs/adr/0058), `POST /features/<id>/tripwire` with `{ file, call }`: the person's Keep this change or Undo it on a Tripwire of the Feature's latest hand-back, recorded in its Logbook as theirs (src/ui-tripwire.ts), which the next build reads. A request that shows another site is refused before anything is read or written, as the Fleet's writes are (docs/adr/0021, docs/adr/0031).
+	const answerTripwire = (req: IncomingMessage, res: ServerResponse, port: number) => {
+		const say = ({ status, body }: { status: number; body: object }) => {
+			res.writeHead(status, {
+				'content-type': 'application/json; charset=utf-8',
+				'cache-control': 'no-store',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(JSON.stringify(body));
+		};
+		if (fromAnotherSite(req.headers, port, o.allowHost)) {
+			req.resume();
+			say({ status: 403, body: { ok: false, why: 'the request came from another site' } });
+			return;
+		}
+		const id = featureId(TRIPWIRE_PATH.exec(pathOf(req.url))?.[1] ?? '');
+		const chunks: Buffer[] = [];
+		let size = 0;
+		req.on('data', (chunk: Buffer) => {
+			size += chunk.length;
+			if (size <= CALL_MOST) chunks.push(chunk);
+		});
+		req.on('end', () => {
+			const input =
+				size > CALL_MOST ? null : tripwireCallInput(Buffer.concat(chunks).toString('utf8'));
+			if (id === null || input === null) {
+				say({ status: 400, body: { ok: false, why: 'not a call on a Tripwire' } });
+				return;
+			}
+			const made = tripwireCallEntry(
+				id,
+				factoryNow().latest?.get(id),
+				input,
+				caller(),
+				clockNow().toISOString()
+			);
+			if (!('entry' in made)) {
+				say(made);
+				return;
+			}
+			try {
+				fileLogbook(o.root).write(made.entry);
+			} catch (fault) {
+				say({ status: 500, body: { ok: false, why: why(fault) } });
+				return;
+			}
+			say({ status: 200, body: { ok: true, said: CALL_DONE[input.call] } });
+		});
+	};
+
 	// The Survey tab's one write, `POST /survey/make?survey=<name>&rank=<n>`: the person's own press of Make this the Feature, which makes the candidate's Feature and its Tickets on the Tracker with no Signal and records it in the Survey file (src/ui-survey-make.ts). A request that shows another site is refused before anything is read or written; the cards are drawn again with what the press did.
 	const answerMake = (req: IncomingMessage, res: ServerResponse, port: number) => {
 		req.resume();
@@ -6092,6 +6180,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			answerAction(req, res, action, port);
 		} else if (req.method === 'POST' && REPLY_PATH.test(pathOf(req.url))) {
 			answerReply(req, res, port);
+		} else if (req.method === 'POST' && TRIPWIRE_PATH.test(pathOf(req.url))) {
+			answerTripwire(req, res, port);
 		} else if (req.method === 'POST' && pathOf(req.url) === SURVEY_MAKE_PATH) {
 			answerMake(req, res, port);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -6289,7 +6379,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					sideNow(),
 					featureGo(id),
 					canPost,
-					sentReplies(o.root, id)
+					sentReplies(o.root, id),
+					true
 				);
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}

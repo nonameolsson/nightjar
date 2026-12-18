@@ -390,6 +390,23 @@ describe('decisionText', () => {
 				{ kind: 'tripwire', file: 'src/a.ts', content: 'e4f5a6b', tripped: 'pattern' },
 				'Tripwire shown: src/a.ts (line not recorded) adds a pattern that was not recorded'
 			],
+			// a person's call on a Tripwire from the Feature page, and the undo the next build landed
+			[
+				{ kind: 'tripwireCall', file: 'package.json', content: 'a1b2c3d', call: 'keep', by: 'ann' },
+				'ann kept the change to package.json: its Tripwire is lifted while the file stays as it is'
+			],
+			[
+				{ kind: 'tripwireCall', file: 'package.json', content: 'a1b2c3d', call: 'undo', by: 'ann' },
+				'ann asked to undo the change to package.json: the next build reverts it to its base'
+			],
+			[
+				{ kind: 'tripwireUndone', file: 'package.json', commit: 'c0ffee5' },
+				'Reverted package.json to its base, as asked, in c0ffee5'
+			],
+			[
+				{ kind: 'tripwireUndone', file: 'package.json' },
+				'Undo of package.json asked for: it already stood as its base'
+			],
 			[
 				{ kind: 'pullOpened', url: 'https://example.test/pull/1', created: false },
 				'Draft pull request updated: https://example.test/pull/1'

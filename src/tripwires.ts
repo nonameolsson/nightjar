@@ -42,6 +42,45 @@ export function shownOnBranch(
 	return shown;
 }
 
+// A person's call on a Tripwire, from the Feature page of `nightjar ui` (docs/adr/0058): keep the change, or undo it, which the next build does as a commit of its own.
+export const TRIPWIRE_CALLS = ['keep', 'undo'] as const;
+export type TripwireCall = (typeof TRIPWIRE_CALLS)[number];
+
+// What a person called on the Tripwires of a branch, each file's latest call the one that holds.
+export interface TripwireCalls {
+	// the files they kept, each with the content id it had when they did: a Tripwire that does not fire again while the file has that content
+	readonly kept: readonly ShownTripwire[];
+	// the files they asked to undo that no build has undone since, in the order they asked
+	readonly undo: readonly string[];
+}
+
+// The calls a person made on `branch`'s Tripwires, from a Feature's Logbook entries (oldest first), on the same rule as `shownOnBranch`: an entry belongs to the branch the last `buildStarted` before it names. A `tripwireUndone` entry, which the build writes once its commit reverted the file, settles the undo before it.
+export function calledOnBranch(entries: readonly LogbookEntry[], branch: string): TripwireCalls {
+	const last = new Map<string, { call: TripwireCall; content: string | null }>();
+	const undo: string[] = [];
+	let on: string | null = null;
+	const settle = (file: string) => {
+		const at = undo.indexOf(file);
+		if (at >= 0) undo.splice(at, 1);
+	};
+	for (const e of entries) {
+		if (e.kind === 'buildStarted') on = e.branch;
+		else if (on !== branch) continue;
+		else if (e.kind === 'tripwireCall') {
+			last.set(e.file, { call: e.call, content: e.content });
+			settle(e.file);
+			if (e.call === 'undo') undo.push(e.file);
+		} else if (e.kind === 'tripwireUndone') {
+			settle(e.file);
+			last.delete(e.file);
+		}
+	}
+	const kept = [...last].flatMap(([file, c]) =>
+		c.call === 'keep' ? [{ file, content: c.content }] : []
+	);
+	return { kept, undo };
+}
+
 export type Tripwire =
 	| {
 			readonly kind: 'path';
@@ -93,6 +132,8 @@ export interface TripwireInput {
 	readonly globs: readonly string[];
 	// the Tripwires already shown on this branch
 	readonly shown: readonly ShownTripwire[];
+	// the Tripwires a person kept on this branch (`calledOnBranch`): each lifts its file while it has the content it had then; left out, none
+	readonly kept?: readonly ShownTripwire[];
 }
 
 // Why Nightjar guards the path, or null when it does not.
@@ -109,12 +150,13 @@ export function guardOf(
 	return null;
 }
 
-// The Tripwires of a branch, sorted by file and then line: each guarded path it changes, and each added line with a guarded pattern (the first pattern the line holds), unless the Feature or a Ticket names the file, or a person was shown the file with the content it has now.
+// The Tripwires of a branch, sorted by file and then line: each guarded path it changes, and each added line with a guarded pattern (the first pattern the line holds), unless the Feature or a Ticket names the file, or a person was shown the file, or kept its change, with the content it has now.
 export function tripwires(input: TripwireInput): Tripwire[] {
 	const content = new Map(input.changed.map((c) => [c.file, c.content]));
+	const seen = [...input.shown, ...(input.kept ?? [])];
 	const lifted = (file: string) =>
 		input.texts.some((t) => namesFile(t, file)) ||
-		input.shown.some((s) => s.file === file && s.content === (content.get(file) ?? null));
+		seen.some((s) => s.file === file && s.content === (content.get(file) ?? null));
 	const found: Tripwire[] = [];
 	for (const { file, content: id } of input.changed) {
 		const guard = guardOf(file, input.rules, input.globs);
