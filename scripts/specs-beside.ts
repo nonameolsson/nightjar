@@ -22,10 +22,6 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 
 // Modules with behaviour whose change needs no change to their spec, each with the reason. Add one only with a reason a reviewer would accept: a module with its own spec belongs here only when a change to it cannot change what the spec holds (a reworded string, a moved constant). A file that is merely hard to test does not.
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
-	'src/logbook.ts':
-		'only a new entry type for the catch-up result; src/build.spec.ts and src/logbook-text.spec.ts hold that it is written and worded.',
-	'src/ui-logbook-map.ts':
-		'one line that maps the new catch-up entry to no row of its own; src/logbook-text.spec.ts holds how the Logbook words it.',
 	'src/azure-devops/api.ts':
 		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
 	'src/azure-devops/code-host.ts':

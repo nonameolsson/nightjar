@@ -601,10 +601,12 @@ describe('the run card', () => {
 		expect(endedCard).toContain('data-first="part-2"');
 	});
 
-	it('puts a Base merge in the Start part, which it neither fails nor starts a part of its own', () => {
+	it('puts a catch-up and a Base merge in the Start part, which they neither fail nor start a part of their own', () => {
 		const parts = partsOf(
 			book(
 				decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow: null }),
+				decision({ kind: 'catchUp', end: 'conflicts', base: 'origin/main' }),
+				decision({ kind: 'catchUp', end: 'merged', base: 'origin/main' }),
 				decision({ kind: 'baseMerge', end: 'merged', base: 'origin/main' }),
 				decision({ kind: 'baseMerge', end: 'undone', base: 'origin/main' }),
 				decision({ kind: 'ticketStarted', ticket: '1' }),
@@ -618,11 +620,12 @@ describe('the run card', () => {
 		]);
 	});
 
-	it('keeps a Base merge in the Start part, not in the part the build is in when it is read', () => {
+	it('keeps a catch-up and a Base merge in the Start part, not in the part the build is in when it is read', () => {
 		const parts = partsOf(
 			book(
 				decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow: null }),
 				decision({ kind: 'ticketStarted', ticket: '1' }),
+				decision({ kind: 'catchUp', end: 'none', base: 'origin/main' }),
 				decision({ kind: 'baseMerge', end: 'merged', base: 'origin/main' })
 			),
 			null
@@ -631,7 +634,7 @@ describe('the run card', () => {
 			parts
 				.find((p) => p.name === name)
 				?.items.map(({ item }) => (item.kind === 'decision' ? item.entry.kind : item.kind));
-		expect(kindsIn('Start')).toEqual(['buildStarted', 'baseMerge']);
+		expect(kindsIn('Start')).toEqual(['buildStarted', 'catchUp', 'baseMerge']);
 		expect(kindsIn('Ticket #1')).toEqual(['ticketStarted']);
 	});
 

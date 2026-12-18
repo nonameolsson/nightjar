@@ -780,6 +780,19 @@ describe('docs/articles', () => {
 		);
 	});
 
+	// #1351: the Go's Article says what a Go does on a Feature whose pull request merged, and links its Reference entries and the Cause rather than repeat them; the test above holds that each link reaches a heading that exists
+	it('describes a Go on a Feature whose pull request merged, linking factory-go, needs-info and the Cause', () => {
+		const article = readFileSync('docs/articles/the-go.md', 'utf8');
+		const section =
+			article.split('\n## A Go on a Feature whose pull request merged\n')[1]?.split(/\n## /)[0] ??
+			'';
+		expect(section).toContain('cleanly, however far behind it is');
+		expect(section).toContain('starts no Session and spends nothing');
+		expect(section).toContain('(reference/signals.md#factory-go)');
+		expect(section).toContain('(reference/signals.md#needs-info)');
+		expect(section).toContain('(#the-cause-of-a-hand-back)');
+	});
+
 	it('keeps every heading of going-further.md, gone in #1283, reaching where its facts went', () => {
 		const redirects = z
 			.record(z.string(), z.object({ anchors: z.record(z.string(), z.string()) }))
