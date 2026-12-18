@@ -24,8 +24,6 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/logbook.ts':
 		'only a new entry type for the catch-up result; src/build.spec.ts and src/logbook-text.spec.ts hold that it is written and worded.',
-	'src/stranded.ts':
-		'only the words for the new catch-up entry in a Stranded reading; src/build.spec.ts and src/logbook-text.spec.ts hold the entry itself.',
 	'src/ui-logbook-map.ts':
 		'one line that maps the new catch-up entry to no row of its own; src/logbook-text.spec.ts holds how the Logbook words it.',
 	'src/azure-devops/api.ts':
