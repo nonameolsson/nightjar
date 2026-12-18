@@ -11,6 +11,7 @@ import {
 	replyInput,
 	repliesPath,
 	sentReplies,
+	sharedQuestions,
 	type ReplyPoster
 } from './ui-reply.js';
 
@@ -117,5 +118,51 @@ describe('a person’s pick, posted from the page', () => {
 			})
 		);
 		expect([...sentReplies(root, '9').keys()]).toEqual(['comment:2']);
+	});
+});
+
+describe('the picks sent together', () => {
+	// a Code host that counts its reads of the questions, and fails the first when told to
+	const counted = (failFirst = false) => {
+		let reads = 0;
+		const poster: ReplyPoster = {
+			questions: () => {
+				reads += 1;
+				return failFirst && reads === 1
+					? Promise.reject(new Error('gh could not list the reviews'))
+					: Promise.resolve([{ id: 'comment:1', problem: 'Pick a size.', choices }]);
+			},
+			answer: () => Promise.resolve()
+		};
+		return { poster, reads: () => reads };
+	};
+
+	it('check their questions against one read of the Code host, the requests still waiting on it included', async () => {
+		const { poster, reads } = counted();
+		const askedOnce = sharedQuestions(20_000, () => 0);
+		const answers = await Promise.all(
+			['A', 'B', 'A'].map((letter) =>
+				postReply(askedOnce(poster), pull, 'comment:1', { letter, note: '' })
+			)
+		);
+		expect(answers.map((a) => a.status)).toEqual([200, 200, 200]);
+		expect(reads()).toBe(1);
+	});
+
+	it('read the questions again once the last read is older than its freshness, or failed', async () => {
+		let at = 0;
+		const { poster, reads } = counted(true);
+		const askedOnce = sharedQuestions(20_000, () => at);
+		await expect(askedOnce(poster).questions(pull)).rejects.toThrow('could not list');
+		await askedOnce(poster).questions(pull);
+		expect(reads()).toBe(2);
+		at = 19_999;
+		await askedOnce(poster).questions(pull);
+		expect(reads()).toBe(2);
+		at = 20_000;
+		await askedOnce(poster).questions(pull);
+		expect(reads()).toBe(3);
+		await askedOnce(poster).questions({ id: 10, url: 'https://example.test/pull/10' });
+		expect(reads()).toBe(4);
 	});
 });

@@ -8,6 +8,8 @@ let replyFocus: { form: string; field: string } | null = null;
 // a send went out: the redraw it brings opens the next issue not yet answered
 let replyAdvance = false;
 let replyBusy = false;
+// the picks on their way to the page, by where they post: their lines say so until each lands
+const replySending = new Set<string>();
 
 const replyKey = (form: HTMLFormElement) => form.dataset.reply ?? '';
 const replyForms = () => Array.from(document.querySelectorAll<HTMLFormElement>('form[data-reply]'));
@@ -40,9 +42,17 @@ function replyShow(): void {
 		const pick = replyPending(form);
 		if (row === null || row === undefined || st === null || st === undefined) continue;
 		st.dataset.base ??= st.textContent ?? '';
+		const sending = replySending.has(replyKey(form));
 		row.dataset.pending = String(pick !== null);
-		st.textContent =
-			pick === null
+		row.dataset.sending = String(sending);
+		row.setAttribute('aria-busy', String(sending));
+		for (const field of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+			'input, textarea'
+		))
+			field.disabled = sending;
+		st.textContent = sending
+			? `Sending ${pick?.letter ?? ''}…`
+			: pick === null
 				? (st.dataset.base ?? '')
 				: row.dataset.state === 'sent'
 					? `Changed to ${pick.letter}, not sent`
@@ -52,8 +62,65 @@ function replyShow(): void {
 	if (button === null) return;
 	const n = pending.length;
 	button.disabled = replyBusy || n === 0;
-	button.textContent =
-		n === 0 ? 'Send replies' : `Send ${String(n)} ${n === 1 ? 'reply' : 'replies'}`;
+	button.textContent = replyBusy
+		? 'Sending…'
+		: n === 0
+			? 'Send replies'
+			: `Send ${String(n)} ${n === 1 ? 'reply' : 'replies'}`;
+}
+
+// how many replies go out at once: enough that three or four picks land together, few enough that a long list does not start a crowd of `gh` calls
+const REPLY_AT_ONCE = 4;
+
+// post one pick; what the page said it posted, or why it did not
+async function replyPost(
+	key: string,
+	pick: { letter: string; note: string }
+): Promise<{ said: string } | { why: string }> {
+	try {
+		const res = await fetch(key, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(pick)
+		});
+		const body: unknown = await res.json().catch(() => null);
+		const field = (name: string) => {
+			if (typeof body !== 'object' || body === null) return '';
+			const value: unknown = Object.entries(body).find(([k]) => k === name)?.[1];
+			return typeof value === 'string' ? value : '';
+		};
+		return res.ok
+			? { said: field('said') }
+			: { why: field('why') || `the page answered ${String(res.status)}` };
+	} catch {
+		return { why: 'the page did not answer. Is `nightjar ui` still running?' };
+	}
+}
+
+// the line under the list while replies go out: how many there are, and how many have landed
+function replyProgress(total: number, landed: number): void {
+	replyTell(
+		total === 1
+			? 'Sending your reply to the pull request…'
+			: `Sending ${String(total)} replies to the pull request… ${String(landed)} of ${String(total)} sent`,
+		true
+	);
+}
+
+// a reply landed: its line reads as sent at once, before the push draws the page again
+function replyLanded(key: string, pick: { letter: string; note: string }, said: string): void {
+	const form = replyForms().find((f) => replyKey(f) === key);
+	if (form === undefined) return;
+	for (const radio of form.querySelectorAll<HTMLInputElement>('input[name="pick"]')) {
+		if (radio.value === pick.letter) radio.dataset.was = '';
+		else delete radio.dataset.was;
+	}
+	const area = form.querySelector<HTMLTextAreaElement>('textarea[name="note"]');
+	if (area) area.dataset.was = pick.note;
+	const row = form.closest<HTMLElement>('li[data-state]');
+	const st = row?.querySelector<HTMLElement>('[data-st]');
+	if (row) row.dataset.state = 'sent';
+	if (st) st.dataset.base = `Sent: ${said || pick.letter}`;
 }
 
 async function replySendAll(): Promise<void> {
@@ -66,32 +133,28 @@ async function replySendAll(): Promise<void> {
 		return;
 	}
 	replyBusy = true;
+	for (const { key } of pending) replySending.add(key);
 	replyShow();
-	replyTell(pending.length === 1 ? 'Sending…' : `Sending ${String(pending.length)} replies…`, true);
 	const sent: string[] = [];
 	const failed: string[] = [];
-	for (const { key, pick } of pending) {
-		try {
-			const res = await fetch(key, {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify(pick)
-			});
-			const body: unknown = await res.json().catch(() => null);
-			const field = (name: string) => {
-				if (typeof body !== 'object' || body === null) return '';
-				const value: unknown = Object.entries(body).find(([k]) => k === name)?.[1];
-				return typeof value === 'string' ? value : '';
-			};
-			if (res.ok) {
+	replyProgress(pending.length, 0);
+	// a few at once, each line told as it lands, rather than one after another behind one word
+	const queue = [...pending];
+	const worker = async () => {
+		for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+			const { key, pick } = next;
+			const answer = await replyPost(key, pick);
+			replySending.delete(key);
+			if ('said' in answer) {
 				replyDrafts.delete(key);
-				sent.push(field('said'));
-			} else
-				failed.push(`${pick.letter}: ${field('why') || `the page answered ${String(res.status)}`}`);
-		} catch {
-			failed.push(`${pick.letter}: the page did not answer. Is \`nightjar ui\` still running?`);
+				replyLanded(key, pick, answer.said);
+				sent.push(answer.said || pick.letter);
+			} else failed.push(`${pick.letter}: ${answer.why}`);
+			replyShow();
+			if (replySending.size > 0) replyProgress(pending.length, sent.length);
 		}
-	}
+	};
+	await Promise.all(Array.from({ length: Math.min(REPLY_AT_ONCE, pending.length) }, worker));
 	replyBusy = false;
 	replyAdvance = sent.length > 0;
 	const did = sent.length === 0 ? '' : `Sent ${sent.join('; ')}.`;

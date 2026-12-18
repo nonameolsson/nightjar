@@ -2,6 +2,14 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-18 — Improved — Faster replies from the Feature page
+
+Send your picks on a Feature's Open issues and they reach the pull request together, with each row showing it is on its way.
+
+Before, Send posted one reply after another, each reading the Review's questions from the Code host again, so three picks took three times as long behind one line of words. Now the picks go out at once and share one read of the questions. Each row says Sending, its number ringed by a turning arc, and turns to Sent as its reply lands; the line beside the button counts how many are sent.
+
+Decision: `docs/adr/0054-the-feature-page-posts-a-persons-pick-as-their-reply.md`.
+
 ## 2026-12-18 — Improved — nightjar ui reads GitHub in a few calls
 
 `nightjar ui` now reads GitHub in about the same few calls each minute, however many Features and pull requests it shows.

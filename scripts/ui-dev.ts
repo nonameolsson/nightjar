@@ -2169,6 +2169,8 @@ const page = () =>
 		person: 'ann',
 		workflows: []
 	});
+// a stand-in's wait, as long as a call to the Code host takes
+const slowly = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const ui = await startUi({
 	root,
 	now: clock,
@@ -2188,14 +2190,14 @@ const ui = await startUi({
 	scenario === 'github-sweep'
 		? { signals: () => Promise.resolve(tracker) }
 		: {}),
-	// a person's pick on #264's Open issue is posted to a stand-in that says what it would post, so Send reply is drawn and a press shows what went
+	// a person's pick on #264's Open issue is posted to a stand-in that says what it would post, so Send reply is drawn and a press shows what went; it takes about as long as GitHub does (its three listings, then the read and the post), so the page's Sending is seen
 	...(reviewing
 		? {
 				signals: () => Promise.resolve(tracker),
 				replies: () =>
 					Promise.resolve({
 						questions: () =>
-							Promise.resolve(
+							slowly(1500).then(() =>
 								handedNow.open.flatMap((i) =>
 									'question' in i && 'choices' in i
 										? [
@@ -2209,10 +2211,10 @@ const ui = await startUi({
 										: []
 								)
 							),
-						answer: (_pull: unknown, _question: string, body: string) => {
-							console.log(`posted on the pull request: ${body}`);
-							return Promise.resolve();
-						}
+						answer: (_pull: unknown, _question: string, body: string) =>
+							slowly(1000).then(() => {
+								console.log(`posted on the pull request: ${body}`);
+							})
 					})
 			}
 		: {}),
