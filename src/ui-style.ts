@@ -80,7 +80,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 h1, h2 { font-size: 1em; margin: 0; }
 header { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 12px 0 2px; }
 h1 { font-size: 16px; font-weight: 600; }
-header span { color: var(--muted); font-size: 12px; }
+header > span { color: var(--muted); font-size: 12px; }
 h1 b { color: var(--muted); font-weight: 400; margin-right: 2px; }
 header .state { background: var(--surface-3); border-radius: 9999px; color: var(--ink); font-size: 12px; font-weight: 500; padding: 1px 8px; }
 header .stale { color: var(--ask); }
@@ -121,7 +121,7 @@ pre { background: var(--surface-2); border: 1px solid var(--line); border-radius
 .slot { display: inline-grid; place-items: center; }
 .eggs { align-items: center; display: flex; flex-wrap: wrap; gap: 4px; }
 .legend { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 6px 18px; margin: 0 0 12px; }
-.legend span { align-items: center; display: inline-flex; gap: 6px; }
+.legend > span { align-items: center; display: inline-flex; gap: 6px; }
 .cols { display: block; }
 .left { container: board / inline-size; min-width: 0; }
 .head { display: none; }
@@ -520,9 +520,9 @@ tr[hidden] { display: none; }
 /* the daily chart: its scale on the left (the costliest day and the Daily limit, each at its height), the columns, and a date every so often under them */
 .chart { column-gap: 8px; display: grid; grid-template-columns: auto minmax(0, 1fr); margin-top: 14px; }
 .scale { block-size: 96px; color: var(--muted); display: grid; font-size: 12px; grid-template-rows: minmax(0, 1fr); justify-items: end; }
-.scale span { align-self: end; grid-area: 1 / 1; line-height: 1.2; position: relative; transform: translateY(50%); white-space: nowrap; }
-.scale span[data-place="above"] { transform: none; }
-.scale span[data-place="below"] { transform: translateY(100%); }
+.scale > span { align-self: end; grid-area: 1 / 1; line-height: 1.2; position: relative; transform: translateY(50%); white-space: nowrap; }
+.scale > span[data-place="above"] { transform: none; }
+.scale > span[data-place="below"] { transform: translateY(100%); }
 .columns { block-size: 96px; border-bottom: 1px solid var(--bar); position: relative; }
 .columns ol { align-items: stretch; display: flex; gap: clamp(1px, 0.25%, 2px); height: 100%; margin: 0; }
 .columns li { align-items: flex-end; display: flex; flex: 1; min-width: 0; }
@@ -533,8 +533,8 @@ tr[hidden] { display: none; }
 .columns li[data-over] i::before { background: var(--ask); clip-path: polygon(35% 0, 65% 0, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0 65%, 0 35%, 35% 35%); content: ""; height: 7px; left: 50%; position: absolute; top: -10px; transform: translateX(-50%); width: 7px; }
 .dlimit { border-top: 1px dashed var(--ask); left: 0; pointer-events: none; position: absolute; right: 0; }
 .ticks { block-size: 18px; color: var(--muted); font-size: 12px; grid-column: 2; position: relative; }
-.ticks span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
-.ticks span[data-end] { right: 0; transform: none; }
+.ticks > span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
+.ticks > span[data-end] { right: 0; transform: none; }
 .stages { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0; }
 .stage { align-items: baseline; display: inline-flex; gap: 6px; }
 .stage b { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
@@ -626,8 +626,8 @@ a.act:hover { background: var(--surface-2); text-decoration: none; }
 a.act::after, .side a.away::after { background: currentColor; color: var(--muted); content: ""; height: 12px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M6 3H3v10h10v-3M9 2h5v5M14 2 7 9'/%3E%3C/svg%3E") center / contain no-repeat; width: 12px; }
 .clock a.act { margin-left: auto; }
 button.why { align-items: center; flex-wrap: wrap; background: none; border: 0; color: inherit; cursor: pointer; display: inline-flex; font: inherit; padding: 2px 0; text-align: left; }
-button.why span { color: var(--muted); flex-basis: 100%; font-weight: 400; padding: 2px 0 0 20px; text-decoration: underline dotted; text-underline-offset: 2px; white-space: nowrap; }
-button.why[aria-expanded="true"] span { color: var(--ink); }
+button.why > span { color: var(--muted); flex-basis: 100%; font-weight: 400; padding: 2px 0 0 20px; text-decoration: underline dotted; text-underline-offset: 2px; white-space: nowrap; }
+button.why[aria-expanded="true"] > span { color: var(--ink); }
 .entry > .help { background: var(--ask-bg); border-radius: 6px; font-size: 12.5px; grid-column: 1 / -1; margin: 0; padding: 8px 12px; }
 .help p { margin: 4px 0; }
 .help p:last-child { color: var(--muted); }
@@ -947,7 +947,7 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .wf-none { color: var(--muted); }
 .wf-steps { list-style: none; margin: 0; padding: 0; }
 .wf-steps li + li { margin-top: 2px; }
-.wf-steps span { color: var(--muted); font-size: 12px; }
+.wf-steps > li > span { color: var(--muted); font-size: 12px; }
 .wf-nav { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 0 4px; }
 .wf-nav a { align-items: center; border-radius: 6px; color: var(--muted); display: inline-flex; font-size: 12.5px; height: 28px; overflow-wrap: anywhere; padding: 0 10px; text-decoration: none; }
 .wf-nav a:hover { background: var(--surface-2); color: var(--ink); }
@@ -1104,7 +1104,7 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .lb-cost { font-size: 12.5px; margin-top: 6px; }
 .lb-cost :is(td, th) { padding: 5px 0; white-space: normal; }
 .lb-cost td:last-child { text-align: right; }
-.lb-cost td span { color: var(--muted); }
+.lb-cost td > span { color: var(--muted); }
 .lb-cost tbody tr { height: auto; }
 .lb-cost tbody tr:hover { background: none; }
 .lb-cost tfoot th { border-bottom: 0; font-weight: 600; text-align: left; }
@@ -1168,7 +1168,7 @@ header > .wf-nav { flex-basis: 100%; margin: 4px 0 0; }
 .mat .eggcell .wfsteps { display: none; }
 .mat .entry > details.cost { grid-column: 1 / -1; }
 /* a Waiting on you row keeps its reason, Cause and Next step under its line in full: they are the person's move. Its what to do sits beside its reason, and a Cause's name leads its words on one line */
-.mat .now button.why span { flex-basis: auto; padding: 2px 0 0 6px; }
+.mat .now button.why > span { flex-basis: auto; padding: 2px 0 0 6px; }
 .mat .under > :is(.causelabel, .cause) { display: inline; }
 .mat .under > .causelabel { margin-right: 6px; }
 .mat .under > .nexts { margin: 2px 0 0; }
@@ -1282,7 +1282,7 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 .wf-nav a[aria-current="page"] { background: var(--accent-bg); }
 #cards .stat.limit, #cards .stat.limit b { color: var(--ask); }
 #cards .stat.limit b { font-weight: 600; }
-#cards .stat.limit span { color: var(--muted); }
+#cards .stat.limit > span { color: var(--muted); }
 .over-mark { background: var(--ask); clip-path: polygon(35% 0, 65% 0, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0 65%, 0 35%, 35% 35%); display: inline-block; height: 9px; margin-right: 5px; vertical-align: -1px; width: 9px; }
 .fleet th { color: var(--muted); font-size: 12px; font-weight: 500; }
 .fleet tbody tr { background: var(--bg); }
@@ -1676,7 +1676,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	/* a bar under 5% of the spend would be a stray tick this narrow, so it goes; its dollars are said beside it */
 	.lostbar[data-small], .meter i[data-small] { display: none; }
 	/* where the dates would crowd, every other one goes */
-	.ticks span[data-minor] { display: none; }
+	.ticks > span[data-minor] { display: none; }
 }
 /* last, so it outranks every rule that moves */
 @media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .yrow.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .raw, .lb-all details, .lost, .lost .rest, .days)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } .mwin[data-drawn] :is(.lostbar i, .meter i) { animation: none; } .mwin[data-drawn] .columns li i { animation: none; } }

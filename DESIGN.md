@@ -171,6 +171,7 @@ Don't:
 - Don't rely on colour alone for state.
 - Don't add a theme, a toggle or a stored preference beyond a Mat's fold and the Key's: the page follows the machine's scheme and nothing else. The sidebar has no collapse button and stores nothing; only the window's width changes it.
 - Don't add a hue outside the set of the five states plus Focus Blue.
+- Don't style a span as a bare descendant (`.legend span`): it also reaches a span the markup nests inside it later. Write `.legend > span` for a direct child, or give the span a class (`src/ui-style.spec.ts` fails the rule).
 Do:
 - Do draw state with a mark's shape plus its hue, and say the state in words (Hue-Plus-Shape).
 - Do let each Standing own its hue across its region: the Mat's wash, its cards' edges, its count pill, its map boxes.

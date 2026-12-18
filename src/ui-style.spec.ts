@@ -167,3 +167,137 @@ describe('the page stylesheet', () => {
 		expect(Object.keys(tokens('light')).length).toBeGreaterThan(10);
 	});
 });
+
+// The elements a rule may not reach as a bare descendant. A span is a generic inline container: `.tx-diff span` also styles a span the markup later nests inside one, as `header span.state` once reached the run header's pill. The Review raised it on three Features (R44, R45, R53).
+const BARE_ELEMENTS = ['span'];
+
+// a compound that is the element alone, with no class or id, and at most attributes and pseudo-classes or -elements: `span`, `span[data-end]`, `span::before`
+const BARE = new RegExp(
+	`^(?:${BARE_ELEMENTS.join('|')})(?:\\[[^\\]]*\\]|::?[\\w-]+(?:\\([^)]*\\))?)*$`
+);
+
+// The text up to each top-level comma, one selector of a list
+function splitList(list: string): string[] {
+	const parts: string[] = [];
+	let depth = 0;
+	let quote = '';
+	let part = '';
+	for (const ch of list) {
+		if (quote !== '') {
+			if (ch === quote) quote = '';
+		} else if (ch === '"' || ch === "'") quote = ch;
+		else if (ch === '(' || ch === '[') depth++;
+		else if (ch === ')' || ch === ']') depth--;
+		else if (ch === ',' && depth === 0) {
+			parts.push(part);
+			part = '';
+			continue;
+		}
+		part += ch;
+	}
+	return [...parts, part].map((p) => p.trim()).filter((p) => p !== '');
+}
+
+// A selector's compounds, each with the combinator before it: ' ' (descendant), '>', '+', '~', or '' for the first
+function compoundsOf(selector: string): { combinator: string; text: string }[] {
+	const out: { combinator: string; text: string }[] = [];
+	let depth = 0;
+	let quote = '';
+	let text = '';
+	let combinator = '';
+	const push = () => {
+		if (text === '') return;
+		out.push({ combinator, text });
+		text = '';
+		combinator = '';
+	};
+	for (const ch of selector.trim()) {
+		if (quote !== '') {
+			if (ch === quote) quote = '';
+		} else if (ch === '"' || ch === "'") quote = ch;
+		else if (ch === '(' || ch === '[') depth++;
+		else if (ch === ')' || ch === ']') depth--;
+		else if (depth === 0 && /[\s>+~]/.test(ch)) {
+			push();
+			combinator = /\s/.test(ch) ? combinator || ' ' : ch;
+			continue;
+		}
+		text += ch;
+	}
+	push();
+	return out;
+}
+
+// The selector lists inside a compound's :is(), :where(), :not() and :has()
+function argumentsOf(compound: string): string[] {
+	return [...compound.matchAll(/:(?:is|where|not|has)\(/g)].map((m) => {
+		const start = m.index + m[0].length;
+		let depth = 1;
+		let end = start;
+		while (end < compound.length && depth > 0) {
+			if (compound[end] === '(') depth++;
+			if (compound[end] === ')') depth--;
+			end++;
+		}
+		return compound.slice(start, end - 1);
+	});
+}
+
+// Whether a selector, or one inside its :is() and the like, ends in a bare element after a descendant combinator
+function hasBareDescendant(selector: string): boolean {
+	return compoundsOf(selector).some(
+		(c) =>
+			(c.combinator === ' ' && BARE.test(c.text)) ||
+			argumentsOf(c.text).some((list) => splitList(list).some(hasBareDescendant))
+	);
+}
+
+// Each rule's selectors, the comments off and the @media and @keyframes preludes left out
+function selectorsOf(css: string): string[] {
+	return [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{/g)]
+		.map((m) => m[1] ?? '')
+		.filter((prelude) => !prelude.trim().startsWith('@'))
+		.flatMap(splitList);
+}
+
+describe('a rule that styles a span', () => {
+	it('fails a bare descendant span, and passes a direct child', () => {
+		expect(hasBareDescendant('.tx-diff span')).toBe(true);
+		expect(hasBareDescendant('.tx-diff > span')).toBe(false);
+	});
+
+	it('fails a span with only an attribute, a pseudo-class or a pseudo-element, and one inside :is() or :not()', () => {
+		expect(hasBareDescendant('.ticks span[data-end]')).toBe(true);
+		expect(hasBareDescendant('.row span:first-child')).toBe(true);
+		expect(hasBareDescendant('.row span::before')).toBe(true);
+		expect(hasBareDescendant('.band:is([data-band="done"], .x) span')).toBe(true);
+		expect(hasBareDescendant('.row:is(.a span, .b)')).toBe(true);
+		expect(hasBareDescendant('.row:not(.a span)')).toBe(true);
+	});
+
+	it('passes a span with a class, one under `>`, and a descendant that is not a span', () => {
+		expect(hasBareDescendant('.ticks > span[data-end]')).toBe(false);
+		expect(hasBareDescendant('header span.state[role="status"]')).toBe(false);
+		expect(hasBareDescendant('.log .out > span small::before')).toBe(false);
+		expect(hasBareDescendant('.row:has(> span)')).toBe(false);
+		expect(hasBareDescendant('.row:is(.a > span, .b)')).toBe(false);
+		expect(hasBareDescendant('.wf-steps > li > span')).toBe(false);
+		expect(hasBareDescendant('.lb-cost td > span')).toBe(false);
+		expect(hasBareDescendant('.span-name b')).toBe(false);
+	});
+
+	it('is never a bare descendant in the page stylesheet: it is `>` for a direct child, or the span has a class', () => {
+		const selectors = selectorsOf(STYLE);
+		// a parse that lost the rules would pass for the wrong reason
+		expect(selectors.length).toBeGreaterThan(500);
+		expect(selectors).toContain('.tx-diff > span');
+		expect(
+			selectors
+				.filter(hasBareDescendant)
+				.map(
+					(s) =>
+						`${s}: write \`>\` between the span and its parent where it is a direct child, or give the span a class`
+				)
+		).toEqual([]);
+	});
+});
