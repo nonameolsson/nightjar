@@ -13437,7 +13437,7 @@ describe('a Ticket that fails the Ticket contract', () => {
 			expect(comment).toContain(FAULT);
 			expect(comment).toContain('Its **Model:** line has no value');
 			expect(comment).toContain('**Next step**');
-			expect(comment).toContain('Edit this issue’s body to fix each fault above.');
+			expect(comment).toContain("Edit this issue's body to fix each fault above.");
 			expect(comment).toContain('on this Feature, remove `needs-info` and add `factory-go`');
 			for (const said of [
 				'answer its comments',
@@ -13459,7 +13459,7 @@ describe('a Ticket that fails the Ticket contract', () => {
 			expect(note).toContain('**Waiting on you**: ');
 			expect(note).toContain('**Cause**: Ticket to fix');
 			expect(note).toContain(FAULT);
-			expect(note).toContain('Edit this issue’s body to fix each fault above.');
+			expect(note).toContain("Edit this issue's body to fix each fault above.");
 			expect(note).toContain('on this Feature, remove `needs-info` and add `factory-go`');
 			expect(note).not.toContain('answer its comments');
 			expect(note).not.toContain('Deal with');

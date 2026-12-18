@@ -133,7 +133,7 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 				sentence: 'Nightjar built nothing for this Feature.',
 				tickets: [],
 				pull: null,
-				next: ['Edit the issue’s body.'],
+				next: ["Edit the issue's body."],
 				session: null,
 				cause: 'contract',
 				faults

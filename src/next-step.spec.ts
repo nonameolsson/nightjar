@@ -124,7 +124,7 @@ describe('next steps', () => {
 
 	it('tells a person to edit a lone issue’s body, then remove needs-info and add the Go, and never to answer comments or give the ready Signal', () => {
 		const got = text(next.loneContractStep(names));
-		expect(got).toContain('1. Edit this issue’s body to fix each fault above.');
+		expect(got).toContain("1. Edit this issue's body to fix each fault above.");
 		expect(got).toContain(
 			'2. Then hand it back: on this Feature, remove `needs-info` and add `factory-go`'
 		);
@@ -136,7 +136,7 @@ describe('next steps', () => {
 
 	it('tells a person to fix a Ticket whose body fails the contract, then hand it back', () => {
 		const got = ticketStep(names, 'contract');
-		expect(got).toContain('1. Edit this Ticket’s body to fix each fault above.');
+		expect(got).toContain("1. Edit this Ticket's body to fix each fault above.");
 		expect(got).toContain('remove `needs-info` and add `ready-for-agent`');
 		expect(got).toContain('on its Feature, remove `needs-info` and add `factory-go`');
 	});

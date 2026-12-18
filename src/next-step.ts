@@ -40,8 +40,8 @@ const FIX_THE_FAULT =
 const STRANDED_WHY =
 	'Read what the run last recorded above, and settle it first if it names something to fix.';
 // A Ticket or a Lone issue whose body fails the Ticket contract (docs/ticket-contract.md): nobody asked a question, so the fix is an edit of the body.
-const FIX_TICKET_BODY = 'Edit this Ticket’s body to fix each fault above.';
-const FIX_ISSUE_BODY = 'Edit this issue’s body to fix each fault above.';
+const FIX_TICKET_BODY = "Edit this Ticket's body to fix each fault above.";
+const FIX_ISSUE_BODY = "Edit this issue's body to fix each fault above.";
 
 // 'contract': the Ticket fails the Ticket contract, so its body is what to edit
 export type TicketHandBack = 'answer' | 'retry' | 'human' | 'contract';
@@ -321,12 +321,12 @@ const ON_PAGE: ReadonlyMap<string, (shown: boolean) => string> = new Map([
 	[
 		FIX_TICKET_BODY,
 		(shown: boolean) =>
-			`Edit the Ticket’s body to fix each fault ${shown ? 'it names' : `named ${IN_COMMENT}`}.`
+			`Edit the Ticket's body to fix each fault ${shown ? 'it names' : `named ${IN_COMMENT}`}.`
 	],
 	[
 		FIX_ISSUE_BODY,
 		(shown: boolean) =>
-			`Edit the issue’s body to fix each fault ${shown ? 'it names' : `named ${IN_COMMENT}`}.`
+			`Edit the issue's body to fix each fault ${shown ? 'it names' : `named ${IN_COMMENT}`}.`
 	],
 	[
 		BUILD_IT,
