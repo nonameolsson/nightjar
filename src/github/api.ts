@@ -1,8 +1,9 @@
 // Calls through `gh api`: as the person gh is signed in as, or, with a Nightjar App, as the App through the GH_TOKEN its runner adds (app-token.ts); no token is read or kept here.
+import { homedir } from 'node:os';
 import { z } from 'zod';
 import { firstLine, run, type Env, type Run } from '../git.js';
 import { RateLimit } from '../rate-limit.js';
-import { ghGate, ghLimitOf } from './gh-limit.js';
+import { ghGate, ghLimitOf, ghSlotsPath, inMachineSlot, type Gate } from './gh-limit.js';
 
 // A GitHub call Nightjar cannot do without; its message names the call and gh's reason.
 export class GitHubFailure extends Error {}
@@ -21,11 +22,17 @@ const RateLimitSchema = z.looseObject({
 // One gh call; `env` is what the call adds to gh's environment, such as the Nightjar App's GH_TOKEN (app-token.ts).
 export type GhRunner = (args: readonly string[], env?: Env) => Promise<Run>;
 
-// Each call waits its turn at the process's one gate (gh-limit.ts), so a poll's burst of reads opens a few connections at a time.
-export const ghRunner = (cwd: string, env: Env): GhRunner => {
-	ghGate.limit = ghLimitOf(env);
+// Each call waits its turn at the process's one gate, then for a slot shared by every Nightjar process on the machine (gh-limit.ts), so a poll's burst of reads opens a few connections at a time.
+export const ghRunner = (cwd: string, env: Env, gate: Gate = ghGate): GhRunner => {
+	const limit = ghLimitOf(env);
+	gate.limit = limit;
+	const slots = ghSlotsPath(env.HOME ?? homedir());
 	return (args, extra) =>
-		ghGate.run(() => run('gh', args, cwd, extra === undefined ? env : { ...env, ...extra }));
+		gate.run(() =>
+			inMachineSlot(slots, limit, () =>
+				run('gh', args, cwd, extra === undefined ? env : { ...env, ...extra })
+			)
+		);
 };
 
 export const IssueSchema = z.looseObject({

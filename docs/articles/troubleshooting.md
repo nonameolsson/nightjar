@@ -82,13 +82,13 @@ If the third try stops on a passing fault too, the Feature gets [`needs-info`](r
 
 ## The connection drops while Nightjar runs
 
-Each GitHub call is a `gh` process with a connection of its own, and some networks refuse new connections for a while after a burst of them (a provider's shared NAT, for example). Nightjar runs at most 3 `gh` processes at once, in each Nightjar process: a run and [`nightjar ui`](reference/cli.md#nightjar-ui) hold 3 each. To run fewer, or more, set `NIGHTJAR_GH_LIMIT` before you start it:
+Each GitHub call is a `gh` process with a connection of its own, and some networks refuse new connections for a while after a burst of them (a provider's shared NAT, for example). Nightjar runs at most 3 `gh` processes at once on your machine, shared by every Nightjar process: a run and [`nightjar ui`](reference/cli.md#nightjar-ui) side by side hold 3 between them. To run fewer, or more, set `NIGHTJAR_GH_LIMIT` before you start each of them, to the same value:
 
 ```bash
 NIGHTJAR_GH_LIMIT=1 nightjar --watch
 ```
 
-A lower limit makes each poll take longer, not less fresh. A start that can't reach GitHub tries again for about 2 minutes; a Feature that stops on the network is tried again later ([above](#a-feature-stopped-because-github-or-the-network-was-unreachable)).
+A lower limit makes each poll take longer, not less fresh. Each running call holds a file in `~/.nightjar/gh-slots/`, removed when the call ends; a file left by a Nightjar process that stopped is taken over, so you never need to remove one. A start that can't reach GitHub tries again for about 2 minutes; a Feature that stops on the network is tried again later ([above](#a-feature-stopped-because-github-or-the-network-was-unreachable)).
 
 ## The check stayed red after a Ticket
 
