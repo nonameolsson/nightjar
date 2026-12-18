@@ -780,7 +780,7 @@ describe('docs/articles', () => {
 		);
 	});
 
-	// #1353: the Go's Article says what a Go does on a Feature whose pull request merged (a clean catch-up builds, a clash is handed back), and links its Reference entries and the Cause rather than repeat them; the test above holds that each link reaches a file and heading that exist, and `npm run quick` runs this file
+	// the Go's Article says what a Go does on a Feature whose pull request merged (a clean catch-up builds, a clash is handed back), and links its Reference entries and the Cause rather than repeat them; the test above holds that each link reaches a file and heading that exist, and `npm run quick` runs this file
 	it('describes a Go on a Feature whose pull request merged, linking factory-go, needs-info and the Cause', () => {
 		const article = readFileSync('docs/articles/the-go.md', 'utf8');
 		const section =

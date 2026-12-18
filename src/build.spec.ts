@@ -1210,9 +1210,9 @@ describe('setup again on the first red check', () => {
 
 // A person squash-merged the Feature's draft while a Ticket was still to build: the next build goes on from the same branch.
 describe('a Feature whose pull request a person merged', () => {
-	const mergedFirst = async (world: World) => {
+	const mergedFirst = async (world: World, made: Setup = setup(world)) => {
 		world.acts['3'] = 'ask';
-		await buildFeature(deps(world), setup(world), '1');
+		await buildFeature(deps(world), made, '1');
 		const [first] = world.host.pulls;
 		if (first === undefined) throw new Error('no draft');
 		world.host.merge(first, '2026-10-30T10:00:00Z');
@@ -1265,6 +1265,9 @@ describe('a Feature whose pull request a person merged', () => {
 	});
 
 	describe('whose branch cannot take its base in', () => {
+		// a repo with a setup command, so a run that got as far as setup would run it: the hand-back specs hold that none does
+		const withSetup = (world: World) => setup(world, { setupCommand: 'make deps' });
+
 		// the machine as it stands when the Go comes again: setup would run if the run got that far
 		function again(world: World) {
 			world.trees.loseSetup(tree());
@@ -1301,10 +1304,10 @@ describe('a Feature whose pull request a person merged', () => {
 
 		it('hands the Go back before any setup, Session or spend when the catch-up clashes', async () => {
 			const world = makeWorld();
-			await mergedFirst(world);
+			await mergedFirst(world, withSetup(world));
 			world.trees.forceCatchUp(tree(), 'conflicts');
 			const before = again(world);
-			const outcome = await buildFeature(deps(world), setup(world), '1');
+			const outcome = await buildFeature(deps(world), withSetup(world), '1');
 
 			expect(outcome.kind).toBe('nothing');
 			handedBack(world, before);
@@ -1348,11 +1351,11 @@ describe('a Feature whose pull request a person merged', () => {
 
 		it('hands the Go back, with no Base merge tried, when the catch-up clashes over a base that also moved', async () => {
 			const world = makeWorld();
-			await mergedFirst(world);
+			await mergedFirst(world, withSetup(world));
 			clash(world);
 			world.trees.forceCatchUp(tree(), 'conflicts');
 			const before = again(world);
-			await buildFeature(deps(world), setup(world), '1');
+			await buildFeature(deps(world), withSetup(world), '1');
 
 			handedBack(world, before);
 			expect(loggedOf(world, 'baseMerge')).toEqual([]);
@@ -1360,11 +1363,11 @@ describe('a Feature whose pull request a person merged', () => {
 
 		it('hands the Go back when the catch-up is clean but the Base merge is undone for a conflict', async () => {
 			const world = makeWorld();
-			await mergedFirst(world);
+			await mergedFirst(world, withSetup(world));
 			clash(world);
 			world.trees.forceCatchUp(tree(), 'none');
 			const before = again(world);
-			const outcome = await buildFeature(deps(world), setup(world), '1');
+			const outcome = await buildFeature(deps(world), withSetup(world), '1');
 
 			expect(outcome.kind).toBe('nothing');
 			handedBack(world, before);
@@ -1374,10 +1377,13 @@ describe('a Feature whose pull request a person merged', () => {
 
 		it('builds as before when the catch-up takes the base in', async () => {
 			const world = makeWorld();
-			await mergedFirst(world);
+			await mergedFirst(world, withSetup(world));
 			clash(world);
-			await buildFeature(deps(world), setup(world), '1');
+			const before = again(world);
+			await buildFeature(deps(world), withSetup(world), '1');
 
+			// the same machine the hand-back specs start from runs setup here, so their no-setup check can fail
+			expect(world.setups.length).toBeGreaterThan(before.setups);
 			expect(subjects(world).slice(0, 3)).toEqual([
 				'Use it in marks (#3)',
 				"Merge origin/main, which holds this branch's merged pull request",
