@@ -120,7 +120,6 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['words.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `| ${label('needsInfo')} |`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.human', `| ${label('human')} |`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.explore', `| ${label('explore')} |`],
-	['README.md', 'DEFAULT_SIGNAL_NAMES.go', `add the ${label('go')} label`],
 	['first-feature.md', 'DEFAULT_SIGNAL_NAMES.go', `add the label ${label('go')}`],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.go', `add the label ${label('go')}`],
 	['troubleshooting.md', 'DEFAULT_SIGNAL_NAMES.go', `the Go, ${label('go')}`],

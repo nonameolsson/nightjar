@@ -1,20 +1,6 @@
 # The Nightjar guide
 
-Nightjar builds your repo's Features while nobody is at the keyboard. You write what you want on your Tracker (GitHub Issues or Azure DevOps Boards), say "go", and Nightjar has Claude Code build it and opens a draft pull request for you to review.
-
-These Articles are the whole of Nightjar's docs: each starts with the short path, and goes on to every command, flag and key of its topic. The [README](../../README.md) is a short pitch, with the platforms Nightjar runs on.
-
-How it works:
-
-1. **You write a Feature**: an issue with a spec, split into small Tickets, each with acceptance criteria.
-2. **You give it the Go**: assign the Feature to yourself and add the [`factory-go`](reference/signals.md#factory-go) label.
-3. **Nightjar builds it**: one Ticket at a time, on its own branch, running your repo's check after each one.
-4. **You get a draft pull request**: one per Feature, with a commit per Ticket and a review already done.
-5. **You review it**: merge it, or comment and give the Go again to have Nightjar answer.
-
-Nightjar never merges, never closes your issues by hand, and never starts work you did not give the Go.
-
-New to all of it? Read [Install](install.md), then [Your first Feature](first-feature.md). The examples use a made-up repo, `acme/widgets`: a small web app in any language. A word with a dotted underline is one of Nightjar's own: point at it or tap it to see what it means.
+Nightjar builds your repo's Features while nobody is at the keyboard, and opens a draft pull request for you to review: [What Nightjar solves](learn/what-nightjar-solves.md) says how. The examples use a made-up repo, `acme/widgets`, and a word with a dotted underline is one of Nightjar's own: point at it or tap it to see what it means.
 
 ## Get started
 
@@ -26,6 +12,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 
 ## Learn
 
+- [What Nightjar solves](learn/what-nightjar-solves.md): you want to know what Nightjar is for, and which problem each Learn Article answers
 - [Features and Tickets](learn/features-and-tickets.md): you want to know how to cut work so an agent builds it well
 - [Signals and the Go](learn/signals-and-the-go.md): you want to know what starts a build, and how Nightjar tells you it is stuck
 - [One build, start to finish](learn/one-build.md): you want to know what happens between the Go and the draft, and why you can trust it
