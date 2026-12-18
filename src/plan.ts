@@ -11,6 +11,10 @@ const buildable = (ticket: Ticket, built: ReadonlySet<ItemId>) =>
 	ticket.signals.includes('ready') &&
 	unblocked(ticket, built);
 
+// The Tickets the run would start now: each open, marked ready and with its blockers closed or built. One built or handed back opens the way to others, which this leaves out.
+export const startable = (tickets: readonly Ticket[], built: ReadonlySet<ItemId>): Ticket[] =>
+	tickets.filter((t) => buildable(t, built));
+
 export function nextTicket(tickets: readonly Ticket[], built: ReadonlySet<ItemId>): Ticket | null {
 	return tickets.find((t) => buildable(t, built)) ?? null;
 }

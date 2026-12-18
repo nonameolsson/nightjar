@@ -51,6 +51,20 @@ describe('the Causes', () => {
 		expect(causeText('secretFound')).toBe('**Cause**: Secret found');
 	});
 
+	it('words a Ticket that fails the Ticket contract as Ticket to fix, in the Answer or decide family, with Open on the Tracker as its act', () => {
+		expect(causeWords('contract')).toEqual({
+			label: 'Ticket to fix',
+			move: "Fix what the comment names in the Ticket's body, then give the Go again.",
+			acts: ['tracker']
+		});
+		expect(CAUSE_FAMILIES.find((f) => f.family === 'decide')?.causes).toContain('contract');
+		expect(CAUSES).toContain('contract');
+		expect(causeText('contract')).toBe('**Cause**: Ticket to fix');
+		expect(causeOf('contract')).toBe('contract');
+		// Out of reach no longer names a Ticket that fails the contract
+		expect(causeWords('outOfReach').move).not.toMatch(/Ticket contract/);
+	});
+
 	it('reads a recorded Cause as it is, and none or one it does not know as unknown', () => {
 		expect(causeOf('conflict')).toBe('conflict');
 		expect(causeOf('tripwire')).toBe('tripwire');

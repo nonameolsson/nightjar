@@ -452,7 +452,8 @@ describe('Today', () => {
 				'22': 'outOfReach',
 				'23': 'check',
 				'24': 'machine',
-				'25': 'passing'
+				'25': 'passing',
+				'27': 'contract'
 			} as const;
 			for (const id of Object.keys(causes))
 				t.add({ id, title: `Feature ${id}`, assignees: ['ann'], signals: ['needsInfo'] });
@@ -476,6 +477,11 @@ describe('Today', () => {
 			expect(actsOf('23')).toEqual(['Give the Go']);
 			expect(actsOf('24')).toEqual(['Give the Go']);
 			expect(actsOf('25')).toEqual(['Give the Go']);
+			// a Ticket that fails the contract is fixed on the Tracker, in its body, under the label Ticket to fix
+			expect(actsOf('27')).toEqual(['Open on GitHub']);
+			expect(yours).toMatch(
+				/<article class="yrow" data-id="27" data-cause="contract"[^>]*>[^]*?<b class="clabel">Ticket to fix<\/b>/
+			);
 			// a Cause nothing recorded keeps Answer for the Signal that asks; its title opens the drawer, so no button repeats it
 			expect(actsOf('26')).toEqual(['Answer']);
 			expect(yours).not.toContain('Open the Feature');

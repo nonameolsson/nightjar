@@ -59,7 +59,8 @@ const OwedNote = z.object({
 	pull: z.object({ url: z.string() }).nullable(),
 	next: z.array(z.string()).readonly().nullable(),
 	session: z.string().nullable(),
-	cause: CauseField
+	cause: CauseField,
+	faults: z.array(z.string()).readonly().optional()
 });
 
 // Where a fault happened, as structure: a `FaultPlace` (src/fault.ts) as is, so a reader never has to take it from the fault's sentence.

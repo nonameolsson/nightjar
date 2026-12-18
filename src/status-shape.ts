@@ -6,6 +6,7 @@ import type { LimitWarning, PauseData } from './limit.js';
 export type Cause =
 	| 'question'
 	| 'outOfReach'
+	| 'contract'
 	| 'review'
 	| 'check'
 	| 'pullChecks'
