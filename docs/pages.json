@@ -719,6 +719,7 @@
 		"the-check-fails-on-every-ticket",
 		"the-check-fails-on-missing-dependencies",
 		"the-check-stayed-red-after-a-ticket",
+		"the-connection-drops-while-nightjar-runs",
 		"the-costs-look-about-twice-what-they-should",
 		"troubleshooting"
 	],

@@ -2,6 +2,24 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-18 — Improved — nightjar ui reads GitHub in a few calls
+
+`nightjar ui` now reads GitHub in about the same few calls each minute, however many Features and pull requests it shows.
+
+It reads the Status notes, the Features a run left, the Tickets of all your Features and the Features they wait on in a few GraphQL queries, not one call per Feature. After pushes, it reads the commits, reviews, comments and checks of every changed pull request in one query too. It reads who is signed in once. A custom Tracker can do the same with the optional `readMany` method.
+
+## 2026-12-18 — Improved — One gh limit for the whole machine
+
+Run `nightjar --watch` and `nightjar ui` side by side, and they share one limit on `gh` calls.
+
+Before, each Nightjar process ran up to 3 `gh` calls at once, so two processes opened up to 6 connections. Now every Nightjar process on your machine waits for one of the same 3 slots, kept as files in `~/.nightjar/gh-slots/`. `NIGHTJAR_GH_LIMIT` still sets another limit: give each process the same value.
+
+## 2026-12-18 — Improved — Gentler on a flaky network
+
+Start Nightjar through a short network outage, and send GitHub fewer connections at once.
+
+A run that can't reach GitHub as it starts says so and tries again for about 2 minutes, without telling you to sign `gh` in. Nightjar runs at most 3 `gh` calls at once; `NIGHTJAR_GH_LIMIT` sets another limit.
+
 ## 2026-12-17 — Fixed — A check that fails on broken dependencies is no longer a failed Ticket
 
 A check that fails on a worktree's broken dependencies no longer spends fix rounds, and a failed repair reaches you as a Machine problem.

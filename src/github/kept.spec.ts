@@ -66,4 +66,23 @@ describe('Kept', () => {
 		await kept.get('a', 's', read('x'));
 		expect(reads()).toBe(1);
 	});
+
+	it('holds an answer `put` kept, which `get` gives without reading, until the stamp changes', async () => {
+		const { kept, read, reads } = world();
+		expect(kept.holds('a', 's1')).toBe(false);
+		kept.put('a', 's1', 'x');
+		expect(kept.holds('a', 's1')).toBe(true);
+		expect(await kept.get('a', 's1', read('y'))).toBe('x');
+		expect(reads()).toBe(0);
+		expect(kept.holds('a', 's2')).toBe(false);
+		expect(await kept.get('a', 's2', read('y'))).toBe('y');
+	});
+
+	it('forgets the answer kept longest once `put` passes the most it keeps', () => {
+		const { kept } = world();
+		kept.put('a', 's', 1);
+		kept.put('b', 's', 2);
+		kept.put('c', 's', 3);
+		expect(['a', 'b', 'c'].map((k) => kept.holds(k, 's'))).toEqual([false, true, true]);
+	});
 });

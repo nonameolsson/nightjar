@@ -144,7 +144,7 @@ describe('nightjar ui with tracker.reach "owner"', () => {
 		expect(html.split('<div class="overview">')[1]).toContain(REPO_NAMED);
 		expect(html.split('<div class="table">')[1]).toContain(REPO_NAMED);
 		// the page only reads
-		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+		expect(github.writes()).toEqual([]);
 	});
 
 	it('links a Feature of another repo to its issue there', async () => {
