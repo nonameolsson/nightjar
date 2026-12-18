@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
-import { endedInHtml, linksFor, NO_LINKS } from './ui-links.js';
+import { endedInHtml, fileDiffHref, linksFor, NO_LINKS } from './ui-links.js';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -128,5 +129,22 @@ describe('endedInHtml', () => {
 		).toBe(
 			'<a class="endat" href="/sessions/s-2" title="Open Session s-2">Ended in a build; its Transcript is not on this machine</a>'
 		);
+	});
+});
+
+describe('fileDiffHref', () => {
+	it("links a file's change on a GitHub pull request by the SHA-256 of its path, and on Azure DevOps by the path", () => {
+		const sha = createHash('sha256').update('package.json').digest('hex');
+		expect(fileDiffHref('https://github.com/o/app/pull/9', 'package.json')).toBe(
+			`https://github.com/o/app/pull/9/files#diff-${sha}`
+		);
+		expect(fileDiffHref('https://dev.azure.com/o/p/_git/app/pullrequest/12', 'src/a b.ts')).toBe(
+			'https://dev.azure.com/o/p/_git/app/pullrequest/12?_a=files&path=%2Fsrc%2Fa%20b.ts'
+		);
+	});
+
+	it('falls back to the pull request where its address names no file, and to nothing for one that is no web page', () => {
+		expect(fileDiffHref('https://example.test/pr/9/', 'a')).toBe('https://example.test/pr/9');
+		expect(fileDiffHref('javascript:alert(1)', 'a')).toBe(null);
 	});
 });

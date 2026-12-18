@@ -1993,6 +1993,140 @@ describe('nightjar ui board', () => {
 		expect(drawerOf('5')).not.toContain('Another Feature');
 	});
 
+	describe("a hand-back's steps on its card (#1328's facts)", () => {
+		const choices = [
+			{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true }
+		];
+		const links = {
+			...NO_LINKS,
+			tracker: 'GitHub',
+			issue: (id: string) => `https://github.com/o/app/issues/${id}`
+		};
+		// #4 was handed back with a Review question and a Tripwire on `package.json`; #5 with a Tripwire alone, as a hand-back of one step
+		const drawn = () => {
+			const file = status();
+			file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+			file.happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'its Review left issues for a person to settle',
+				next: ['Settle it.'],
+				cause: 'review',
+				open: [{ text: 'Keep, loosen or delete the quick spec', fix: 'person', choices }],
+				steps: [
+					{ cause: 'review', issues: [0] },
+					{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] }
+				]
+			});
+			file.happened({
+				kind: 'needs-info',
+				feature: '5',
+				ticket: null,
+				why: 'its branch trips 1 Tripwire',
+				next: ['Read the Tripwires.'],
+				cause: 'tripwire',
+				steps: [{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] }]
+			});
+			const tracker: TrackerLists = {
+				last: {
+					queue: [],
+					waiting: [
+						{ kind: 'feature', id: '4', title: 'Exports', why: 'needs a person' },
+						{ kind: 'feature', id: '5', title: 'Imports', why: 'needs a person' }
+					],
+					trackerCannotList: false,
+					shelf: { features: [], total: 0 },
+					person: 'ann',
+					at: at.toISOString()
+				},
+				fault: null
+			};
+			return renderPanels(
+				root,
+				readFactory(root, { alive: () => true, now: () => at }),
+				links,
+				tracker
+			);
+		};
+		const line =
+			'<span class="hstep"><b class="hn">1</b> Pick a Choice</span><span class="hsep" aria-hidden="true"> · </span><span class="hstep"><b class="hn">2</b> Keep or undo <code>package.json</code></span>';
+		const held =
+			'<span class="go-wait"><button type="button" class="act go-held" disabled>Give the Go</button> <small class="go-why">Pick a Choice first</small></span>';
+		const today = (page: string) =>
+			page.split('<div class="today">')[1]?.split('<div class="board">')[0] ?? '';
+		const rowOf = (page: string, id: string) =>
+			today(page)
+				.split('<article class="yrow"')
+				.slice(1)
+				.find((a) => a.includes(`data-id="${id}"`)) ?? '';
+		const cardOf = (page: string, title: string) =>
+			(atTable(page)[0] ?? '')
+				.split('<article')
+				.slice(1)
+				.find((a) => a.includes(title)) ?? '';
+		const tableRowOf = (page: string, title: string) =>
+			(atTable(page)[1] ?? '')
+				.split('<tr ')
+				.find((r) => r.includes(title))
+				?.split('</tr>')[0] ?? '';
+
+		it('shows both steps, the question first, on Today, the Board and the Table, with the Go held and its reason', () => {
+			const page = drawn();
+			// Today: the steps after the first step's Cause label, in place of its move
+			const row = rowOf(page, '4');
+			expect(row).toContain(
+				`<b class="clabel">Review not satisfied</b> <span class="hsteps">${line}</span>`
+			);
+			// the Board: under its Cause label
+			const card = cardOf(page, 'Exports');
+			expect(card).toContain(
+				`<p class="causelabel">Review not satisfied</p><p class="hsteps">${line}</p>`
+			);
+			// the Table: in its Outcome
+			const tableRow = tableRowOf(page, 'Exports');
+			expect(tableRow).toContain(`<span class="hsteps">${line}</span>`);
+			for (const shown of [row, card, tableRow]) {
+				// Pick a Choice leads, the Go comes last, drawn and held with why in words, never hidden
+				expect(shown).toContain('>Pick a Choice</a>');
+				expect(shown).toContain(held);
+				expect(shown.indexOf('>Pick a Choice</a>')).toBeLessThan(shown.indexOf(held));
+				expect(shown).not.toContain('aria-label="Give the Go to #4');
+			}
+		});
+
+		it('keeps the card in its first step’s family, and counts the Feature once in Your move', () => {
+			const page = drawn();
+			const decide =
+				today(page)
+					.split('<div class="cfam" data-family="decide"')[1]
+					?.split('<div class="cfam"')[0] ?? '';
+			expect(decide).toContain('data-id="4"');
+			const heldFamily =
+				today(page)
+					.split('<div class="cfam" data-family="held"')[1]
+					?.split('<div class="cfam"')[0] ?? '';
+			expect(heldFamily).not.toContain('data-id="4"');
+			// #4 and #5, one each, however many steps #4 has
+			expect(today(page).split('data-id="4"')).toHaveLength(2);
+			expect(page).toContain('<b data-moves="2">2</b>');
+		});
+
+		it('looks as it did before for a hand-back of one step', () => {
+			const page = drawn();
+			const row = rowOf(page, '5');
+			expect(row).toContain(
+				'<b class="clabel">Tripwire</b> <span class="cmove">Read the Tripwires on the pull request'
+			);
+			for (const shown of [row, cardOf(page, 'Imports'), tableRowOf(page, 'Imports')]) {
+				expect(shown).not.toContain('hsteps');
+				expect(shown).not.toContain('go-held');
+				expect(shown).not.toContain('Pick a Choice');
+				expect(shown).toContain('aria-label="Give the Go to #5 on GitHub"');
+			}
+		});
+	});
+
 	it('cuts a long first line of the reason on the card, and folds the whole of it beneath', async () => {
 		const file = status();
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });

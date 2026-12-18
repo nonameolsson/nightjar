@@ -117,6 +117,8 @@
 .yrow .clabel { color: color-mix(in oklab, var(--h) 62%, var(--ink)); font-weight: 500; margin-right: var(--space-1); }
 /* the Cause's move after its label, in Muted, so what to do is read without a tooltip; cut with an ellipsis, the whole sentence in the line's tooltip */
 .yrow .move .cmove { color: var(--muted); font-size: var(--text-sm); margin-left: var(--space-1_5); }
+/* a hand-back of several steps says them, numbered, in place of its Cause's move */
+.yrow .move .hsteps { margin-left: var(--space-1_5); }
 .yrow .act .act { margin-left: 0; }
 .yrow .act .act:not([aria-label^="Give the Go"]) { background: none; border: 0; box-shadow: none; color: var(--muted); font-size: var(--text-base); height: 28px; padding: 0 var(--space-1_5); }
 .yrow .act .act:not([aria-label^="Give the Go"]):hover { background: var(--surface-3); color: var(--ink); }

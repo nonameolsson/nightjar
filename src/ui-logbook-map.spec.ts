@@ -784,6 +784,42 @@ describe('the run card', () => {
 		);
 	});
 
+	it('lists the steps of a hand-back that asks more than one move, each by its Cause, and leaves the Go free where no question holds it', () => {
+		const parts = partsOf(whole(), null);
+		const line = standingLine(
+			parts,
+			{
+				...latest('handedBack', 'its branch trips 1 Tripwire'),
+				handBackSteps: [
+					{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: null }] },
+					{ cause: 'note', workflow: 'audit' }
+				]
+			},
+			null,
+			'',
+			'',
+			'',
+			null,
+			{ tracker: { url: 'https://example.test/issues/9', name: 'GitHub' } }
+		);
+		expect(line).toContain('<strong class="lb-task">Waiting on you: 2 steps, then the Go</strong>');
+		expect(line).toContain('<span class="lb-q">Keep or undo <code>package.json</code></span>');
+		// a pull request whose address names no file: its link goes to the pull request
+		expect(line).toContain(
+			'<a class="ext" href="https://example.test/pull/9" target="_blank" rel="noopener noreferrer" data-place="pull">See the change to <code>package.json</code>'
+		);
+		// a step the page has no place for says its Cause's move
+		expect(line).toContain(
+			'<span class="lb-q">Read the note</span><span class="lb-st">Note to read</span></summary><div class="lb-row"><p class="lb-reply">Read the note on the pull request; it holds findings, not code.</p>'
+		);
+		// neither step is a question, so the Go is offered, here on the Tracker
+		expect(line).not.toContain('go-held');
+		expect(line).toContain(
+			'>Give the Go on GitHub<span class="sr"> (opens in a new tab)</span></a>'
+		);
+		expect(line.indexOf('Then the Go')).toBeGreaterThan(line.indexOf('Read the note'));
+	});
+
 	describe('a Feature whose pull request merged', () => {
 		const merged = { url: 'https://example.test/pull/9', at: '2026-01-02T09:00:00.000Z' };
 

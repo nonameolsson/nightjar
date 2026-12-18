@@ -125,7 +125,8 @@ import {
 	causeWords,
 	type Cause,
 	type CauseAct,
-	type CauseFamily
+	type CauseFamily,
+	type HandBackStep
 } from './cause.js';
 import { offlineWords } from './offline.js';
 import type { Retrying } from './passing-retry.js';
@@ -166,7 +167,15 @@ import {
 	type PullsWatch
 } from './ui-pulls.js';
 import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
-import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
+import {
+	FEATURE_DIALOG,
+	FEATURE_PATH,
+	FEATURE_SCRIPT,
+	featureAnswer,
+	goWaitsFor,
+	heldGoHtml,
+	stepsLineHtml
+} from './ui-feature.js';
 import { PAGE_STYLESHEET } from './stylesheet.js';
 import { pageStepLine } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
@@ -988,11 +997,26 @@ function withLoggedCause(
 			? b.cause
 			: undefined;
 	if (b === undefined || cause === undefined) return back;
+	// the Hand-back steps the Logbook's latest Build recorded, which a hand-back that records none takes where they lead with its Cause
+	const steps = (taken: Cause) =>
+		b.handBackSteps !== undefined &&
+		b.handBackSteps.length > 1 &&
+		b.handBackSteps[0]?.cause === taken
+			? { steps: b.handBackSteps }
+			: {};
 	if (back === undefined)
 		return b.reason === null
 			? undefined
-			: { feature, ticket: null, why: b.reason, cause, at: b.endedAt ?? b.startedAt ?? '' };
-	return (back.cause ?? 'unknown') === 'unknown' ? { ...back, cause } : back;
+			: {
+					feature,
+					ticket: null,
+					why: b.reason,
+					cause,
+					...steps(cause),
+					at: b.endedAt ?? b.startedAt ?? ''
+				};
+	const taken = (back.cause ?? 'unknown') === 'unknown' ? { ...back, cause } : back;
+	return taken.steps === undefined ? { ...taken, ...steps(taken.cause ?? cause) } : taken;
 }
 
 function lastHandBack(
@@ -1636,13 +1660,19 @@ function features(
 			if (i.kind !== 'feature') continue;
 			// the Status note on the Tracker first, then what this run wrote to status.json
 			const recorded = backOf(i.id);
-			// the Tracker's note lacks the Open issues a run recorded in status.json
+			// the Tracker's note lacks the Open issues and the Hand-back steps a run recorded in status.json
 			const noted =
 				i.note === undefined
 					? recorded
-					: i.note.open === undefined && recorded?.open !== undefined
-						? { ...i.note, open: recorded.open }
-						: i.note;
+					: {
+							...i.note,
+							...(i.note.open === undefined && recorded?.open !== undefined
+								? { open: recorded.open }
+								: {}),
+							...(i.note.steps === undefined && recorded?.steps !== undefined
+								? { steps: recorded.steps }
+								: {})
+						};
 			// a note from before Nightjar recorded a Cause, or none, takes the one the Logbook's latest Build recorded, so Today names the Cause the Fleet does
 			const cause = noted?.cause ?? recorded?.cause;
 			const handBack = withLoggedCause(
@@ -2132,9 +2162,20 @@ function cardCause(card: WaitingCard): Cause {
 	return card.handBack?.cause ?? (card.answer?.stranded === undefined ? 'unknown' : 'stranded');
 }
 
-// The headline of a waiting Feature's card: its Cause's label, above what it stopped on
+// Every move a waiting Feature's hand-back asks, in order (GLOSSARY.md: Hand-back step): the steps it recorded, where they lead with the Cause its card shows; else one step of that Cause, as a hand-back from before steps were recorded reads.
+function cardSteps(card: WaitingCard): readonly HandBackStep[] {
+	const cause = cardCause(card);
+	const steps = card.handBack?.steps ?? [];
+	return steps.length > 1 && steps[0]?.cause === cause ? steps : [{ cause }];
+}
+
+// A waiting Feature's steps as its card's numbered line, after its Cause's label; nothing for one step
+const cardStepsHtml = (card: WaitingCard, tag: 'p' | 'span' = 'p'): Html =>
+	stepsLineHtml(cardSteps(card), card.handBack?.open ?? [], tag);
+
+// The headline of a waiting Feature's card: its Cause's label, above what it stopped on, then its Hand-back steps where it has more than one
 const causeLabelHtml = (card: WaitingCard): Html =>
-	html`<p class="causelabel">${escape(causeWords(cardCause(card)).label)}</p>`;
+	html`<p class="causelabel">${escape(causeWords(cardCause(card)).label)}</p>${cardStepsHtml(card)}`;
 
 // Where a row's actions may lead: `pull`, the url of the Feature's pull request, which a row that links it already leaves out; `opens`, false where no drawer opens from a button (the drawer itself, the Table, a Logbook page)
 interface ActsAt {
@@ -2144,6 +2185,12 @@ interface ActsAt {
 	readonly open?: HandBack['open'];
 }
 
+// The acts of a hand-back of several steps: each step's acts (cause.ts) in the steps' order, each once, and Give the Go last, as the move that comes after them all (docs/adr/0058)
+const stepActs = (steps: readonly HandBackStep[]): CauseAct[] => [
+	...new Set(steps.flatMap((s) => causeWords(s.cause).acts).filter((a) => a !== 'go')),
+	'go'
+];
+
 // The actions a Feature that waits on the person gives, in the order of its Cause's acts (cause.ts), so the button is where its move is made: Answer for a question, the Feature on the Tracker for Out of reach, its pull request for a move made there, Give the Go for one the machine's next run makes, its drawer where the page must show more first. A Feature handed back for its Blocking Features has no question to answer: Give the Go, once they merge. One whose Cause nothing recorded keeps Answer where a Signal asks the person. An act with nowhere to lead (no pull request, a Tracker the page cannot link, no drawer) is left out.
 function causeActions(
 	card: FeatureCard,
@@ -2151,13 +2198,19 @@ function causeActions(
 	u: Unblock | null,
 	blocked: boolean,
 	links: Links,
-	at: ActsAt
+	at: ActsAt,
+	// every move its hand-back asks, the first of Cause `cause`: with more than one, the card gives each step's acts in their order and Give the Go last, held while a step before it is open
+	steps: readonly HandBackStep[] = [{ cause }]
 ): Html {
 	const acts: readonly CauseAct[] = blocked
 		? ['go']
-		: cause === 'unknown' && u !== null
-			? ['feature', 'answer']
-			: causeWords(cause).acts;
+		: steps.length > 1
+			? stepActs(steps)
+			: cause === 'unknown' && u !== null
+				? ['feature', 'answer']
+				: causeWords(cause).acts;
+	// why the Go waits, where an open step holds it; the card cannot tell a reply sent from the page, so a Review step holds it until the next build
+	const waits = blocked ? null : goWaitsFor(steps, at.open ?? []);
 	const target = u?.target ?? card.id;
 	const href = target === '' ? null : links.issue(target);
 	const one = (act: CauseAct): Html => {
@@ -2173,16 +2226,16 @@ function causeActions(
 			case 'pull':
 				return at.pull === undefined ? html`` : pullLinkHtml(at.pull, html`Open pull request`);
 			case 'go':
-				return giveTheGo(card, links);
+				return waits === null ? giveTheGo(card, links) : heldGoHtml(waits);
 			case 'feature':
 				return !at.opens || card.id === ''
 					? html``
 					: html`<button type="button" class="act" data-feature="${escape(card.id)}"${card.opens === true ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature">Open the Feature</button>`;
 		}
 	};
-	// a Review that left the person Choices to pick from: the Feature page shows them and where to reply, so the card leads there, before its pull request
+	// a Review that left the person Choices to pick from, as any of its steps: the Feature page shows them and where to reply, so the card leads there, before its pull request
 	const picks =
-		cause === 'review' &&
+		steps.some((s) => s.cause === 'review') &&
 		!blocked &&
 		card.id !== '' &&
 		(at.open ?? []).some((i) => i.fix === 'person' && (i.choices?.length ?? 0) > 0)
@@ -2201,7 +2254,9 @@ function waitingAction(
 	at: ActsAt = { opens: true, ...(card.pull === undefined ? {} : { pull: card.pull.url }) }
 ): Html {
 	at = { ...at, ...(card.handBack?.open === undefined ? {} : { open: card.handBack.open }) };
-	return causeActions(card, cardCause(card), u, blockedSentence(card) !== null, links, at);
+	const cause = cardCause(card);
+	const blocked = blockedSentence(card) !== null;
+	return causeActions(card, cause, u, blocked, links, at, cardSteps(card));
 }
 
 // A Feature that waits on a person. It leads, under its title, with its Cause's label as its headline, then what it stopped on, then the person's one move (its Next step's first line, else one plain sentence of it), then its action; the plain sentence of what happened and the later steps are in the drawer. A Stranded Feature's label says its move.
@@ -2676,7 +2731,11 @@ function pullBackHtml(back: WaitingCard): Html {
 			: raw.length > CAUSE_MAX
 				? `${raw.slice(0, CAUSE_MAX - 1).trimEnd()}…`
 				: raw;
-	return joinHtml([label, line === '' ? html`` : html`<p class="cause">${escape(line)}</p>`]);
+	return joinHtml([
+		label,
+		cardStepsHtml(back),
+		line === '' ? html`` : html`<p class="cause">${escape(line)}</p>`
+	]);
 }
 
 // Why a pull request with no hand-back asks the person for more than a review, on its Pull request row: its Cause's label beside Waiting on you's diamond, then its move in Muted, as a hand-back's row says its why
@@ -3083,7 +3142,9 @@ function yourRow(
 	cause: Cause,
 	action: Html,
 	links: Links,
-	move: string | null = null
+	move: string | null = null,
+	// its hand-back's steps as a numbered line, which stands after its Cause's label in place of that Cause's move; nothing for one step
+	steps: Html = html``
 ): Html {
 	const id = card.id === '' ? html`` : html` data-id="${escape(card.id)}"`;
 	const act = action === '' ? html`` : html`<div class="act">${action}</div>`;
@@ -3098,7 +3159,9 @@ function yourRow(
 				? facts === ''
 					? html``
 					: html`<p class="move">${facts}</p>`
-				: html`<p class="move" title="${escape(causeWords(cause).move)}"><b class="clabel">${escape(causeWords(cause).label)}</b> <span class="cmove">${escape(causeWords(cause).move)}</span>${facts}</p>`;
+				: steps !== ''
+					? html`<p class="move"><b class="clabel">${escape(causeWords(cause).label)}</b> ${steps}${facts}</p>`
+					: html`<p class="move" title="${escape(causeWords(cause).move)}"><b class="clabel">${escape(causeWords(cause).label)}</b> <span class="cmove">${escape(causeWords(cause).move)}</span>${facts}</p>`;
 	// Done's line names a pull request in Your move by its id and links here
 	const anchor = card.id === '' ? html`` : html` id="${yourRowId(card.id)}" tabindex="-1"`;
 	// its latest Build's mark and word after the title, as every Feature card shows it; nothing for one with no Build
@@ -3135,23 +3198,36 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 			...(c.pull === undefined ? {} : { pull: c.pull.url })
 		});
 		const move = moveOf(cause, c);
-		add(cause, yourRow(c, cause, action, links, move));
+		// the row stays in its first step's family, one row however many steps it has
+		add(cause, yourRow(c, cause, action, links, move, cardStepsHtml(c, 'span')));
 	}
 	for (const c of all.pull.filter(asksOfYou)) {
 		const cause = pullCause(c);
 		const back = c.back;
 		const u = back === undefined ? null : unblock(back, links);
 		const blocked = back !== undefined && blockedSentence(back) !== null;
+		// a hand-back's steps, where they lead with the row's Cause
+		const steps = back === undefined || cardCause(back) !== cause ? [{ cause }] : cardSteps(back);
 		// its pull request is linked on every row, after the acts of a Cause whose move is made elsewhere
-		const acts = causeActions(c, cause, u, blocked, links, {
-			opens: false,
-			pull: c.url,
-			...(back?.handBack?.open === undefined ? {} : { open: back.handBack.open })
-		});
-		const linked = !blocked && causeWords(cause).acts.includes('pull');
+		const acts = causeActions(
+			c,
+			cause,
+			u,
+			blocked,
+			links,
+			{
+				opens: false,
+				pull: c.url,
+				...(back?.handBack?.open === undefined ? {} : { open: back.handBack.open })
+			},
+			steps
+		);
+		const linked =
+			!blocked && (steps.length > 1 ? stepActs(steps) : causeWords(cause).acts).includes('pull');
 		const action = linked ? acts : joinHtml([acts, pullLinkHtml(c.url, html`Open pull request`)]);
 		const move = moveOf(cause, back);
-		add(cause, yourRow(c, cause, action, links, move));
+		const line = stepsLineHtml(steps, back?.handBack?.open ?? [], 'span');
+		add(cause, yourRow(c, cause, action, links, move, line));
 	}
 	const groups = joinHtml(
 		CAUSE_FAMILIES.flatMap(({ family, name, causes }) => {
@@ -3469,12 +3545,14 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			...notesOf(card, false, cause !== undefined)
 		].join(', ');
 		const pulled = pullOutcome(card, said);
+		// a hand-back of several steps lists them, numbered, after what it says
+		const steps = cardStepsHtml(card, 'span');
 		rows.push({
 			card,
 			state: 'waiting',
 			...ranFor(card.done),
 			outcome: pulled.outcome,
-			outcomeText: html`${escape(said)}${pulled.marks}${earlierHtml(card)}`,
+			outcomeText: html`${escape(said)}${steps === '' ? html`` : html` ${steps}`}${pulled.marks}${earlierHtml(card)}`,
 			action: waitingAction(card, unblock(card, links), links, { opens: false }),
 			progress: card.progress,
 			yours: true
@@ -3544,9 +3622,10 @@ function table(all: Features, lists: Lists, links: Links): Html {
 				: open.length > 0
 					? openIssuesSummary(open)
 					: ((back.handBack?.why ?? '').trim().split('\n')[0]?.trim() ?? '');
+		const steps = back === undefined ? html`` : cardStepsHtml(back, 'span');
 		return {
 			said: [words.label, why].filter((x) => x !== '').join(': '),
-			html: html`<i class="ask-mark" aria-hidden="true"></i><b class="causelabel">${escape(words.label)}</b> ${escape(why)}`,
+			html: html`<i class="ask-mark" aria-hidden="true"></i><b class="causelabel">${escape(words.label)}</b> ${steps === '' ? html`` : html`${steps} `}${escape(why)}`,
 			action:
 				back === undefined
 					? causeActions(card, cause, null, false, at, { opens: false })

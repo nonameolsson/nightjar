@@ -1,6 +1,7 @@
 // The run view of a Feature's Logbook page: the parts of its build left to right as a map (its start, each Ticket, the Steps, the Review and its rounds, the draft pull request and the fixes after it), each with how it stands, its Sessions and what they cost; a table of the same; the open part's entries under the map; and a side with what the build is and what it cost. The Logbook's own list of every entry stays under it.
 import { resumes } from './build-cost.js';
 import type { BuildState, LatestBuild } from './builds.js';
+import { causeWords, type HandBackStep } from './cause.js';
 import {
 	sessionsOfItems,
 	type LoggedSession,
@@ -23,6 +24,15 @@ import { dollars, elapsed, KIND_TEXT } from './view-text.js';
 import { factChip } from './ui-pull-facts.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
 import type { SentReply } from './ui-reply.js';
+import {
+	goWaitsFor,
+	heldGoHtml,
+	holdsTheGo,
+	stepFiles,
+	stepIssues,
+	stepName
+} from './ui-feature.js';
+import { fileDiffHref } from './ui-links.js';
 
 // What part of a build an entry or a Session belongs to.
 type PartKind =
@@ -735,6 +745,9 @@ export function standingLine(
 				? html`Draft pull request opened <a class="ext" href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(url.replace(/^https:\/\//, ''))}</a>`
 				: html`Draft pull request opened`;
 	}
+	// a hand-back that asks more than one move lists them all, numbered, with the Go after them (docs/adr/0058)
+	const steps = state === 'handedBack' ? (latest.handBackSteps ?? []) : [];
+	if (steps.length > 1) return stepsBanner(steps, latest.pullUrl, handed, go, draft);
 	// a Build handed back carries the Answer its Board card gives, so the fix is on the Logbook too
 	const act = state === 'handedBack' ? answer : '';
 	const headline = html`${stateIcon(mark)}<strong>${escape(BUILD_STATE_WORDS[state])}</strong>${said === '' ? '' : html` <span>${said}</span>`}${act}`;
@@ -750,6 +763,106 @@ export function standingLine(
 			: html`${stateIcon(mark)}<span class="lb-state">${escape(BUILD_STATE_WORDS[state])}</span> <strong class="lb-task">${escape(task)}</strong>`;
 	// the banner, in the order the person reads it: the headline, which says what the person must do; one Muted line of facts; the Open issues, a person's first and open, each with its Choices and where to reply, a Session's folded, and whether the branch moved since; and last the person's move, as numbered steps. A hand-back from before Open issues were recorded has the headline and the move
 	return html`<div class="lb-standing lb-has-open lb-is-${mark}"><h2 class="lb-head">${head}</h2>${factsLine(handed?.rounds, handed?.reviewUsd, latest.pullUrl)}${issuesHtml(open, latest.pullUrl, go)}${open.length === 0 ? '' : staleLine(handed?.head, draft)}${moveHtml(open, latest.pullUrl, go, draft, handed?.feedback)}</div>`;
+}
+
+// The replies the page sent, where it posts them; a page that posts none knows of none
+const sentOf = (go: GoAction) => (go.post === undefined ? undefined : go.sent);
+
+// Whether the page knows a step done: a Review step whose every person's issue has a reply the page sent. The page cannot tell any other step done, so it stays to do until the next build.
+function stepDone(step: HandBackStep, open: readonly OpenIssue[], go: GoAction): boolean {
+	if (step.cause !== 'review') return false;
+	const person = stepIssues(step, open).filter((i) => i.fix === 'person');
+	return person.length > 0 && !holdsTheGo(step, open, sentOf(go));
+}
+
+// The banner of a hand-back that asks more than one move (docs/adr/0058): its headline counts the steps still to do ("Waiting on you: 2 steps, then the Go"), then one Muted line of facts, then the steps, numbered in the order they are done, each opening where it is acted on, the first still to do opened; then Give the Go, last, held with its reason while a step before it is open.
+function stepsBanner(
+	steps: readonly HandBackStep[],
+	pullUrl: string | null,
+	handed: HandedReview | null,
+	go: GoAction,
+	draft: DraftRead | null
+): Html {
+	const open = handed?.open ?? [];
+	const done = steps.map((s) => stepDone(s, open, go));
+	const left = done.filter((d) => !d).length;
+	const task =
+		left === 0
+			? 'Ready for the Go'
+			: `Waiting on you: ${left === 1 ? '1 step' : `${String(left)} steps`}, then the Go`;
+	const head = html`${stateIcon(ENDED_MARK.handedBack)}<span class="lb-state">${escape(BUILD_STATE_WORDS.handedBack)}</span> <strong class="lb-task">${escape(task)}</strong>`;
+	const first = done.indexOf(false);
+	const rows = steps.map((s, i) => {
+		const body = stepBody(s, open, pullUrl, go, handed, draft);
+		const state = done[i] === true ? 'done' : 'todo';
+		const standing = done[i] === true ? 'Done' : causeWords(s.cause).label;
+		return html`<li data-step="${state}" data-cause="${s.cause}"><details name="lb-hsteps" data-key="${escape(`lb-hstep-${String(i + 1)}`)}"${i === first ? html` open` : html``}><summary><span class="lb-ix" aria-hidden="true"><span>${i + 1}</span>${CHECK_SVG}</span><span class="lb-q">${withCode(stepName(s, open))}</span><span class="lb-st">${escape(standing)}</span></summary><div class="lb-row">${body}</div></details></li>`;
+	});
+	return html`<div class="lb-standing lb-has-open lb-has-steps lb-is-${ENDED_MARK.handedBack}"><h2 class="lb-head">${head}</h2>${factsLine(handed?.rounds, handed?.reviewUsd, pullUrl)}<ol class="lb-list lb-hsteps" aria-label="Your steps, in order">${joinHtml(rows)}</ol>${goAfterSteps(steps, open, go)}</div>`;
+}
+
+// Where a step is acted on, as its row opens to: a Review's Open issues for the person, each with its Choices and where to reply, and whether the branch moved since; each file a Tripwire guards, linked to its change on the pull request; else what its Cause asks.
+function stepBody(
+	step: HandBackStep,
+	open: readonly OpenIssue[],
+	pullUrl: string | null,
+	go: GoAction,
+	handed: HandedReview | null,
+	draft: DraftRead | null
+): Html {
+	if (step.cause === 'review') {
+		const issues = stepIssues(step, open);
+		if (issues.length > 0)
+			return html`${issuesHtml(issues, pullUrl, go)}${staleLine(handed?.head, draft)}`;
+	}
+	if (step.cause === 'tripwire') {
+		const files = stepFiles(step);
+		const link = (file: string) => {
+			const href = pullUrl === null ? null : fileDiffHref(pullUrl, file);
+			return href === null
+				? html`<code>${escape(file)}</code>`
+				: html`<a class="ext" href="${escape(href)}" target="_blank" rel="noopener noreferrer" data-place="pull">See the change to <code>${escape(file)}</code><span class="sr"> (opens in a new tab)</span></a>`;
+		};
+		const list =
+			files.length === 0
+				? html``
+				: html`<ul class="lb-files" aria-label="Guarded files">${joinHtml(files.map((f) => html`<li>${link(f)}</li>`))}</ul>`;
+		return html`<p class="lb-note">The branch changes ${files.length === 1 ? 'a guarded file' : 'guarded files'} that neither the Feature nor any of its Tickets names.</p>${list}<p class="lb-reply">Undo the change on the branch if you do not want it, or name the file in the Feature, which lifts its Tripwire.</p>`;
+	}
+	return html`<p class="lb-reply">${withCode(causeWords(step.cause).move)}</p>`;
+}
+
+// Give the Go, after the steps: held, with why in words, while a step before it is open; else as a lone hand-back's last step gives it, its button, that the Go is on already, or its name linked to the Feature on the Tracker.
+function goAfterSteps(
+	steps: readonly HandBackStep[],
+	open: readonly OpenIssue[],
+	go: GoAction
+): Html {
+	const { button = '', result = '', on = false, tracker } = go;
+	const label = 'Give the Go';
+	const waits = goWaitsFor(steps, open, sentOf(go));
+	const item = (name: Html, line: string) =>
+		html`<li><span class="lb-step">${name}</span><span class="lb-line">${escape(line)}</span></li>`;
+	const step =
+		waits !== null
+			? item(
+					heldGoHtml(waits),
+					'The Go comes after the steps above: a build before them goes without your answer.'
+				)
+			: on
+				? item(
+						html`<strong>${escape(label)}</strong> <small class="lb-given">on</small>`,
+						'The Go is on already: the next run builds it again.'
+					)
+				: item(
+						button !== ''
+							? button
+							: tracker !== undefined && /^https:\/\//.test(tracker.url)
+								? html`<a class="ext lb-to" href="${escape(tracker.url)}" target="_blank" rel="noopener noreferrer" data-place="tracker">${escape(`${label} on ${tracker.name}`)}<span class="sr"> (opens in a new tab)</span></a>`
+								: html`<strong>${escape(label)}</strong>`,
+						'A new build takes the Feature on from the steps above.'
+					);
+	return html`<section class="lb-move" aria-labelledby="lb-move"><h3 class="lb-label" id="lb-move">Then the Go</h3><ul class="lb-steps lb-one" aria-label="Then the Go">${step}</ul>${result}</section>`;
 }
 
 // What a hand-back for its Review asks of the person, as the headline's bold clause says it: pick a Choice on (or settle) the Open issues that are theirs; else, every one a Session's, give the Go so one fixes them, or that the next build does where the Go is on; null with no Open issue recorded, so the headline keeps the Build's reason.

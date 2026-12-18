@@ -728,7 +728,9 @@
 	],
 	"ui": [
 		"a-card-with-an-open-pull-request-outside-pull-request",
+		"a-feature-with-more-than-one-step",
 		"a-features-page-copy-case-file",
+		"a-features-page-its-steps",
 		"a-pull-request-row",
 		"a-waiting-on-you-card",
 		"building",

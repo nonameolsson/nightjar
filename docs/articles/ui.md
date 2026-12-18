@@ -63,6 +63,16 @@ Each row's buttons, at its right end:
 
 A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason. Where the Status note on the Tracker names no Cause, the row takes the one the Logbook recorded, so Today and the Fleet name the same Cause.
 
+### A Feature with more than one step
+
+When a build leaves you more than one move ([When a build leaves you more than one move](the-go.md#when-a-build-leaves-you-more-than-one-move)), its row lists them, numbered, after the first step's Cause: "Review not satisfied 1 Pick a Choice · 2 Keep or undo `package.json`". The same line shows on the Board and the Table.
+
+- **Its family** is the first step's. The Feature is one row, and Your move counts it once.
+- **Pick a Choice** comes first whenever one step is a Review question.
+- **Give the Go** comes last. While a question is still open it is greyed out, with why beside it: "Pick a Choice first". On the card it stays that way until the next build. On the [Feature's page](#a-features-page-its-steps) it frees up once you send your picks.
+
+A Feature with one step looks as it always has.
+
 ### Building
 
 **Building** lists what builds now, what waits for a Slot, and any Feature waiting to retry after a passing fault.
@@ -111,7 +121,7 @@ A Queue card, and a Stranded Feature's Waiting on you card, can have an open pul
 
 ### A Waiting on you card
 
-A Waiting on you card leads with its Cause, what it stopped on and the Next step, then the one button that makes the move: Answer for a question, Give the Go for a problem on the machine. Click the Feature's title to open the drawer. **what to do** opens the steps on the Tracker, in your repo's Signal names.
+A Waiting on you card leads with its Cause, what it stopped on and the Next step, then the one button that makes the move: Answer for a question, Give the Go for a problem on the machine. A card with more than one step lists them under its Cause, with Give the Go last ([A Feature with more than one step](#a-feature-with-more-than-one-step)). Click the Feature's title to open the drawer. **what to do** opens the steps on the Tracker, in your repo's Signal names.
 
 ### A Pull request row
 
@@ -126,7 +136,7 @@ The Table ([`/#table`](reference/cli.md#table)) lists every Feature as one row, 
 - **Folding.** Click a head to fold its rows; the page remembers.
 - **Sorting.** Sort by a column to mix the Standings. Each row then shows its Standing's mark.
 - **Filtering.** Pick Standings, an Outcome, or both; the page remembers. The Outcomes are the Build words: **Draft opened**, **Failed** and **Handed back** each keep the rows whose [Last Build](#last-build) says that word, whatever Standing they are in. When nothing matches, **Clear filters** shows every row again. On a phone the filters fold behind one **Filters** button, which says how many are on.
-- **Outcome.** A Feature that waits on you names its Cause, such as Machine problem, as Today does. So does a Feature in Pull request that waits on you, handed back or with a conflict, red Pull checks or changes requested: its row leads with Waiting on you's diamond, its Cause and its move, with Answer or Give the Go, as on the Board. Waiting on you's head counts them ("+2 waiting on you, in Pull request"), so the Table adds up to the header's your move.
+- **Outcome.** A Feature that waits on you names its Cause, such as Machine problem, as Today does, and its numbered steps where it has more than one. So does a Feature in Pull request that waits on you, handed back or with a conflict, red Pull checks or changes requested: its row leads with Waiting on you's diamond, its Cause and its move, with Answer or Give the Go, as on the Board. Waiting on you's head counts them ("+2 waiting on you, in Pull request"), so the Table adds up to the header's your move.
 - **Progress.** A row counts its Tickets built ("2 of 4 Tickets"; point at it for the whole sentence). A row that is building names the stage in flight instead, such as "Tickets now". An estimated time starts with `~`.
 - **Quiet rows.** A row repeats nothing its head says. Who moves next shows only when it is unusual for that Standing.
 - **Controls.** At rest a row shows only Answer or Give the Go. Its pull request and Logbook links appear when you point at the row.
@@ -204,6 +214,16 @@ Each browser keeps its own place, so another browser or a cleared one starts fre
 A Feature's page (`/features/42`) has a **Copy Case file** button. It puts the Feature's Case file on the clipboard, after reading the Tracker and Code host. If the browser refuses the copy, the page shows the Case file selected, to copy with Ctrl+C (Cmd+C on a Mac).
 
 It is the same Markdown [`nightjar diagnose`](reference/cli.md#nightjar-diagnose) prints, also at `/features/42/case-file.md` ([Diagnose a stuck Feature](diagnose.md)). A Feature with nothing recorded on this machine has no button.
+
+## A Feature's page: its steps
+
+When a build leaves you more than one move, the Feature's page opens with them. Its heading counts what is left, such as "Waiting on you: 2 steps, then the Go". Under it, the steps are numbered in the order to do them. Click one to open it where you act on it:
+
+- **Pick a Choice** opens the Review's questions, each with its Choices and **Send**.
+- **Keep or undo** opens each guarded file the Tripwire names, with a link to its change on the pull request.
+- Any other step says what its Cause asks.
+
+**Then the Go** comes last. While a question is open, Give the Go is greyed out and says why, such as "Pick a Choice first". Once you send your picks, that step shows a tick and the Go is yours to give.
 
 The Logbook and each Session's page are in [The Logbook](logbook.md).
 

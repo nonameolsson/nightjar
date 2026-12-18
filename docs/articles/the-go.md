@@ -104,6 +104,8 @@ A build can end with more than one thing for you to do, such as a Tripwire and a
 
 Questions come first, because your pick can change the branch, and with it what a Tripwire is about. The first step's Cause is the Feature's Cause: it picks the Signal and the family on Today.
 
+[`nightjar ui`](reference/cli.md#nightjar-ui) lists the steps, numbered, on the Feature's card and at the top of its page, with Give the Go last ([A Feature with more than one step](ui.md#a-feature-with-more-than-one-step)).
+
 `status.json` keeps the steps on the `needs-info` event, and the Logbook on its `handed` entry. A client reads them as a Build's [`handBackSteps`](reference/package-run.md#repobuild), each a [`HandBackStep`](reference/package-run.md#handbackstep). A hand-back from before steps were recorded reads as one step of its Cause.
 
 ## When you merge the pull request

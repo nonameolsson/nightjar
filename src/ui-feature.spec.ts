@@ -7,8 +7,22 @@ import { Idiomorph, STAND_IN_DOM } from './fakes/browser.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
-import { FEATURE_SCRIPT, featureAnswer, featurePanel } from './ui-feature.js';
+import { createHash } from 'node:crypto';
+import type { LatestBuild } from './builds.js';
+import type { HandBackStep } from './cause.js';
+import { html } from './html.js';
+import type { HandedReview, OpenIssue } from './status-shape.js';
+import {
+	FEATURE_SCRIPT,
+	featureAnswer,
+	featurePanel,
+	goWaitsFor,
+	stepName,
+	stepsLineHtml
+} from './ui-feature.js';
+import { partsOf, standingLine } from './ui-logbook-map.js';
 import { NO_LINKS, type Links } from './ui-links.js';
+import type { SentReply } from './ui-reply.js';
 import { detailFrom, readFeature } from './ui-tracker.js';
 import { branchFor } from './worktree.js';
 
@@ -721,5 +735,166 @@ describe('the panel script', () => {
 		const p = page(() => Promise.reject(new Error('offline')));
 		p.fire('panels', 'click', { target: p.title });
 		await vi.waitFor(() => expect(p.content.appendChild).toHaveBeenCalledTimes(2));
+	});
+});
+
+// #1328's facts: a Review left a person one question with Choices, and the branch changed `package.json`, which no Ticket named
+const choices = [
+	{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true },
+	{ letter: 'B', label: 'Delete it', consequence: 'The spec goes.', recommended: false }
+];
+const question: OpenIssue = {
+	axis: 'spec',
+	text: 'Keep, loosen or delete the quick spec',
+	fix: 'person',
+	choices,
+	question: 'q1'
+};
+const steps: HandBackStep[] = [
+	{ cause: 'review', issues: [0] },
+	{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] }
+];
+// the person's pick on that question, which the page sent
+const picked: ReadonlyMap<string, SentReply> = new Map([
+	['q1', { said: 'A', letter: 'A', note: '', at: '2026-01-01T11:00:00.000Z' }]
+]);
+
+describe("a hand-back's steps", () => {
+	it('names each step in a few words, a Review question as Pick a Choice and a Tripwire by its file', () => {
+		expect(stepName(steps[0] ?? { cause: 'review' }, [question])).toBe('Pick a Choice');
+		expect(stepName(steps[1] ?? { cause: 'tripwire' }, [question])).toBe(
+			'Keep or undo `package.json`'
+		);
+		// a person's issue with no Choices is settled in words; a Review that left a person none is the Review's
+		expect(stepName({ cause: 'review' }, [{ text: 'Say why', fix: 'person' }])).toBe(
+			'Settle your Open issues'
+		);
+		expect(stepName({ cause: 'review' }, [{ text: 'Fix it', fix: 'agent' }])).toBe(
+			'Settle the Review'
+		);
+		const files = (...names: string[]): HandBackStep => ({
+			cause: 'tripwire',
+			tripwires: names.map((file) => ({ file, content: null }))
+		});
+		expect(stepName(files('a', 'b'))).toBe('Keep or undo `a` and `b`');
+		expect(stepName(files('a', 'b', 'c'))).toBe('Keep or undo 3 guarded files');
+		expect(stepName({ cause: 'check' })).toBe('Make the check pass');
+	});
+
+	it('draws the steps as one numbered line, the question first, and nothing for one step', () => {
+		expect(stepsLineHtml(steps, [question])).toBe(
+			'<p class="hsteps"><span class="hstep"><b class="hn">1</b> Pick a Choice</span><span class="hsep" aria-hidden="true"> · </span><span class="hstep"><b class="hn">2</b> Keep or undo <code>package.json</code></span></p>'
+		);
+		expect(stepsLineHtml([{ cause: 'tripwire' }], [question])).toBe('');
+	});
+
+	it('holds the Go while a question is open, says why, and lets it go once every pick is sent', () => {
+		expect(goWaitsFor(steps, [question])).toBe('Pick a Choice first');
+		expect(goWaitsFor(steps, [question], picked)).toBe(null);
+		// a hand-back of one step keeps its Go as it always had it
+		expect(goWaitsFor([{ cause: 'review' }], [question])).toBe(null);
+		// a step whose own move ends with the Go does not hold it
+		expect(goWaitsFor([{ cause: 'tripwire' }, { cause: 'note' }], [])).toBe(null);
+	});
+
+	describe('on the Feature page', () => {
+		const parts = partsOf(
+			{
+				feature: '4',
+				recorded: true,
+				items: [
+					{
+						kind: 'decision',
+						entry: {
+							at: '2026-01-01T10:00:00.000Z',
+							feature: '4',
+							kind: 'buildStarted',
+							by: 'go',
+							branch: 'nightjar/4',
+							workflow: null
+						}
+					}
+				]
+			},
+			null
+		);
+		const reason = 'its Review left issues for a person to settle';
+		const latest = (handBackSteps?: readonly HandBackStep[]): LatestBuild => ({
+			kind: 'build',
+			state: 'handedBack',
+			startedAt: '2026-01-01T10:00:00.000Z',
+			endedAt: '2026-01-01T10:30:00.000Z',
+			reason,
+			pullUrl: 'https://github.com/o/app/pull/9',
+			unended: false,
+			cause: 'review',
+			...(handBackSteps === undefined ? {} : { handBackSteps })
+		});
+		const handed: HandedReview = { open: [question], rounds: { used: 2, limit: 2 } };
+		const button = html`<button type="button" class="fact go" data-act="giveGo">Give the Go</button>`;
+		const banner = (
+			s?: readonly HandBackStep[],
+			sent: ReadonlyMap<string, SentReply> = new Map()
+		) =>
+			standingLine(parts, latest(s), null, '', '', '', handed, {
+				button,
+				post: '/features/4/reply',
+				sent
+			});
+
+		it('lists both steps at the top, the question first, each opening where it is acted on, and the Go after them, held', () => {
+			const page = banner(steps);
+			expect(page).toContain(
+				'<strong class="lb-task">Waiting on you: 2 steps, then the Go</strong>'
+			);
+			const [review = '', tripwire = ''] =
+				page.split('<ol class="lb-list lb-hsteps"')[1]?.split('<li data-step=').slice(1) ?? [];
+			// the question first, open, with its Choices as the form the page posts
+			expect(review).toMatch(
+				/^"todo" data-cause="review"><details name="lb-hsteps" data-key="lb-hstep-1" open>/
+			);
+			expect(review).toContain(
+				'<span class="lb-q">Pick a Choice</span><span class="lb-st">Review not satisfied</span>'
+			);
+			expect(review).toContain(
+				'<form class="lb-answer" data-reply="/features/4/reply?question=q1"'
+			);
+			expect(review).toContain('Keep, loosen or delete the quick spec');
+			// then the Tripwire, its file a link to its change on the pull request
+			expect(tripwire).toMatch(
+				/^"todo" data-cause="tripwire"><details name="lb-hsteps" data-key="lb-hstep-2">/
+			);
+			expect(tripwire).toContain(
+				'<span class="lb-q">Keep or undo <code>package.json</code></span><span class="lb-st">Tripwire</span>'
+			);
+			const diff = `https://github.com/o/app/pull/9/files#diff-${createHash('sha256').update('package.json').digest('hex')}`;
+			expect(tripwire).toContain(`<a class="ext" href="${diff}"`);
+			// the Go comes after the steps, drawn and held, with why in words; its own button is not offered
+			const move = page.split('<h3 class="lb-label" id="lb-move">Then the Go</h3>')[1] ?? '';
+			expect(page.indexOf('Then the Go')).toBeGreaterThan(page.indexOf('data-cause="tripwire"'));
+			expect(move).toContain(
+				'<button type="button" class="act go-held" disabled>Give the Go</button> <small class="go-why">Pick a Choice first</small>'
+			);
+			expect(page).not.toContain('data-act="giveGo"');
+		});
+
+		it('ticks the question once its pick is sent, counts down, and offers the Go', () => {
+			const page = banner(steps, picked);
+			expect(page).toContain(
+				'<strong class="lb-task">Waiting on you: 1 step, then the Go</strong>'
+			);
+			expect(page).toContain('<li data-step="done" data-cause="review">');
+			expect(page).toContain('<span class="lb-st">Done</span>');
+			// the Tripwire, the first still to do, is the one open
+			expect(page).toContain('data-key="lb-hstep-2" open>');
+			expect(page).toContain('data-act="giveGo"');
+			expect(page).not.toContain('go-held');
+		});
+
+		it('looks as it did before with one step', () => {
+			expect(banner([{ cause: 'review', issues: [0] }])).toBe(banner());
+			expect(banner()).not.toContain('lb-hsteps');
+			expect(banner()).toContain('<strong class="lb-task">Pick a Choice for 1 Open issue</strong>');
+		});
 	});
 });

@@ -83,6 +83,8 @@ When the Review still asks for changes after its Review rounds, the Logbook says
 
 The issues a Session can fix are folded under yours. **Fix it by hand** and **Accept** are under "Other ways to finish it".
 
+When the build left you more than one move, such as a Review question and a Tripwire, the page lists them as numbered steps, with the Go last ([A Feature's page: its steps](ui.md#a-features-page-its-steps)).
+
 Once the pull request merges, the Logbook leads with **Merged**, and the earlier hand-back is history under it.
 
 A program can read the hand-back's record as [`HandedReview`](reference/package-run.md#handedreview), from [`@nonameolsson/nightjar/run`](reference/package-run.md).

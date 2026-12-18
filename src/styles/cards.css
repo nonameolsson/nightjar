@@ -161,6 +161,15 @@ tr.group[data-folded="true"] .chev { margin: 0 var(--space-0_5) 0 0; transform: 
 .cause { color: var(--ink); overflow-wrap: anywhere; }
 .under > .cause { font-weight: 500; }
 .under > .causelabel { color: var(--ink); font-weight: 650; margin: 0 0 var(--space-0_5); }
+/* a hand-back of several steps lists them as one numbered line after its Cause's label, each number in a small Hairline ring, the steps split by a Muted middle dot (docs/adr/0058); a hand-back of one step has no such line */
+.hsteps { color: var(--ink); font-size: var(--text-sm); }
+p.hsteps { margin: var(--space-0_5) 0; }
+.hn { align-items: center; border: 1px solid var(--line-strong); border-radius: 9999px; display: inline-flex; font-size: var(--text-2xs); font-variant-numeric: tabular-nums; font-weight: 600; height: 1.25rem; justify-content: center; margin-right: var(--space-0_5); vertical-align: middle; width: 1.25rem; }
+.hsep { color: var(--muted); }
+/* Give the Go held while a step before it is open: drawn on a dashed Muted edge and never pressed, never hidden, its reason in words beside it */
+.go-wait { align-items: center; display: inline-flex; flex-wrap: wrap; gap: var(--space-1) var(--space-1_5); }
+.act.go-held, .act.go-held:hover { background: none; border-style: dashed; color: var(--muted); cursor: not-allowed; }
+.go-why { color: var(--muted); font-size: var(--text-xs); }
 .raw p, .move .cause { margin: var(--space-0_5) 0 var(--space-1); overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-wrap; }
 .move .cause { font-size: var(--text-sm); }
 .move .open-issues { font-size: var(--text-sm); list-style: disc; margin: var(--space-0_5) 0 var(--space-1_5); padding-left: 1.4em; }

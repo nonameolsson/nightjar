@@ -1,8 +1,11 @@
-// The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009).
+// The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009). It also holds the words of a hand-back's Hand-back steps, which a waiting card and the Feature page list, numbered, with Give the Go last (docs/adr/0058).
 import { blockingStateWords, type BlockedTicket, type BlockingState } from './blocking-words.js';
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
+import type { Cause, HandBackStep } from './cause.js';
 import { tallyChecks, type TicketChecks } from './feature-faults.js';
-import { escape, html, joinHtml, type Html } from './html.js';
+import { escape, html, joinHtml, withCode, type Html } from './html.js';
+import type { OpenIssue } from './status-shape.js';
+import type { SentReply } from './ui-reply.js';
 import { inline, markdown } from './markdown.js';
 import { why } from './say.js';
 import type { Signal } from './signals.js';
@@ -173,6 +176,105 @@ export function featureFault(id: ItemId, fault: unknown, links: Links, logbook =
 		onTracker(id, links) +
 		logbook
 	);
+}
+
+// Each Cause's step, in a few words in the imperative, where what the step points at does not change them. A Record, so a Cause added without a name does not compile.
+const STEP_NAMES: Readonly<Record<Cause, string>> = {
+	question: 'Answer the question',
+	outOfReach: 'Change the Feature, or build it yourself',
+	review: 'Settle the Review',
+	check: 'Make the check pass',
+	pullChecks: 'Fix the Pull checks',
+	conflict: 'Resolve the conflict',
+	changes: 'Answer the changes asked for',
+	note: 'Read the note',
+	machine: 'Fix the machine',
+	passing: 'Wait for the service',
+	stranded: 'See what the run left',
+	tripwire: 'Keep or undo the guarded change',
+	secretFound: 'Remove the secret',
+	unknown: 'Read the reason'
+};
+
+// The Open issues a Review step asks a person to settle: those it names by their place in the hand-back's list, else every one.
+export function stepIssues(step: HandBackStep, open: readonly OpenIssue[]): OpenIssue[] {
+	if (step.issues === undefined) return [...open];
+	return step.issues.flatMap((i) => {
+		const issue = open[i];
+		return issue === undefined ? [] : [issue];
+	});
+}
+
+const hasPicks = (issue: OpenIssue) => (issue.choices?.length ?? 0) > 0;
+const personsOf = (step: HandBackStep, open: readonly OpenIssue[]) =>
+	stepIssues(step, open).filter((i) => i.fix === 'person');
+
+// Each file a Tripwire step points at, once, in the order it names them.
+export const stepFiles = (step: HandBackStep): string[] => [
+	...new Set((step.tripwires ?? []).map((t) => t.file))
+];
+
+// One step's name, a file it points at as a `code span`: "Pick a Choice" for a Review that left a person Choices, "Keep or undo `package.json`" for a Tripwire, else its Cause's own words.
+export function stepName(step: HandBackStep, open: readonly OpenIssue[] = []): string {
+	if (step.cause === 'review') {
+		const person = personsOf(step, open);
+		if (person.some(hasPicks)) return 'Pick a Choice';
+		if (person.length > 0) return 'Settle your Open issues';
+	}
+	if (step.cause === 'tripwire') {
+		const files = stepFiles(step).map((f) => `\`${f}\``);
+		if (files.length === 1) return `Keep or undo ${files[0] ?? ''}`;
+		if (files.length === 2) return `Keep or undo ${files[0] ?? ''} and ${files[1] ?? ''}`;
+		if (files.length > 2) return `Keep or undo ${String(files.length)} guarded files`;
+	}
+	return STEP_NAMES[step.cause];
+}
+
+// Whether a step holds Give the Go until it is settled: a question only the person can answer (their Open issues of a Review, the Preflight's questions), as a Go before the answer builds without it and a pick can change the branch (docs/adr/0058). A Review step is settled once every one of the person's issues has a reply the page sent (`sent`, by question); a Review that left the person none asks the Go itself. Any other step's own move ends with the Go, so it does not hold it.
+export function holdsTheGo(
+	step: HandBackStep,
+	open: readonly OpenIssue[],
+	sent?: ReadonlyMap<string, SentReply>
+): boolean {
+	if (step.cause === 'question') return true;
+	if (step.cause !== 'review') return false;
+	const person = personsOf(step, open);
+	return (
+		person.length > 0 &&
+		!person.every((i) => i.question !== undefined && sent?.has(i.question) === true)
+	);
+}
+
+// Why Give the Go waits, in the words a held Go says beside it ("Pick a Choice first"): the first step that holds it. Null where none does, and for a hand-back of one step, whose Go stands as it always has.
+export function goWaitsFor(
+	steps: readonly HandBackStep[],
+	open: readonly OpenIssue[],
+	sent?: ReadonlyMap<string, SentReply>
+): string | null {
+	if (steps.length < 2) return null;
+	const first = steps.find((s) => holdsTheGo(s, open, sent));
+	return first === undefined ? null : `${stepName(first, open).replace(/`/g, '')} first`;
+}
+
+// Give the Go held by an open step: drawn, never hidden, never pressed, with why it waits beside it in words.
+export const heldGoHtml = (reason: string): Html =>
+	html`<span class="go-wait"><button type="button" class="act go-held" disabled>Give the Go</button> <small class="go-why">${escape(reason)}</small></span>`;
+
+// A hand-back's steps as a card's numbered line, "1 Pick a Choice · 2 Keep or undo `package.json`", after its first step's Cause label; nothing for a hand-back of one step, whose card says it as it always has. `tag` is `span` inside a line of its own (Today's row, the Table's Outcome).
+export function stepsLineHtml(
+	steps: readonly HandBackStep[],
+	open: readonly OpenIssue[] = [],
+	tag: 'p' | 'span' = 'p'
+): Html {
+	if (steps.length < 2) return html``;
+	const items = steps.map(
+		(s, i) =>
+			html`<span class="hstep"><b class="hn">${i + 1}</b> ${withCode(stepName(s, open))}</span>`
+	);
+	const line = joinHtml(items, html`<span class="hsep" aria-hidden="true"> · </span>`);
+	return tag === 'p'
+		? html`<p class="hsteps">${line}</p>`
+		: html`<span class="hsteps">${line}</span>`;
 }
 
 // The panel's frame on the page, outside the panels each event replaces, so an event never closes it.

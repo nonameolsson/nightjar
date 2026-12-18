@@ -37,7 +37,7 @@ import {
 	tripwireStep
 } from '../src/next-step.js';
 import { DEFAULT_SIGNAL_NAMES } from '../src/signals.js';
-import type { Cause } from '../src/cause.js';
+import type { Cause, HandBackStep } from '../src/cause.js';
 import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
 import { FakeGitHub } from '../src/github/fake-github.js';
@@ -54,6 +54,7 @@ const SCENARIOS = [
 	'conflict-fix',
 	'review-handed',
 	'review-many',
+	'steps',
 	'fleet',
 	'many-repos',
 	'sweep',
@@ -813,14 +814,22 @@ const manyReview = {
 		}
 	]
 } as const;
-const reviewing = scenario === 'review-handed' || scenario === 'review-many';
+const reviewing =
+	scenario === 'review-handed' || scenario === 'review-many' || scenario === 'steps';
 const handedNow = scenario === 'review-many' ? manyReview : handedReview;
+// in `steps` the hand-back asks two moves (docs/adr/0058), as on #1328: the person's question first, then a Tripwire on `package.json`, which no Ticket named
+const handBackSteps: HandBackStep[] = [
+	{ cause: 'review', issues: [1] },
+	{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'a1b2c3d' }] }
+];
+const stepped = scenario === 'steps' ? { steps: handBackSteps } : {};
 entry('264', 44, {
 	kind: 'handed',
 	to: 'human',
 	why: 'Its Review still asks for changes.',
 	cause: 'review',
-	...(reviewing ? handedNow : {})
+	...(reviewing ? handedNow : {}),
+	...stepped
 });
 
 // #280's Logbook: a person stopped its build, so the Fleet has a Build of each state
@@ -951,7 +960,8 @@ if (reviewing) {
 		feature: '264',
 		ticket: null,
 		why: 'Its Review still asks for changes.',
-		...handedNow
+		...handedNow,
+		...(scenario === 'steps' ? { cause: 'review' as const, ...stepped } : {})
 	});
 }
 file.happened({
