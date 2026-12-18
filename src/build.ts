@@ -743,6 +743,8 @@ interface HandsTo {
 	readonly signal: 'needsInfo' | 'human';
 	readonly ask: Ask;
 	readonly cause: Cause;
+	// what a Lone issue lacks against the Ticket contract, which its Status note lists under the Cause
+	readonly faults?: readonly string[];
 }
 
 const NEXT: Step = { kind: 'next' };
@@ -3754,17 +3756,24 @@ class FeatureRun {
 				: null;
 		// one sentence, naming Tickets by the Tracker's reference, so the comment and the Status note read identically; the pull request body says it in the past tense, and leaves out what the Tickets wait on, which is the Feature's state and goes stale
 		const stops = !paused && (left.length > 0 || red !== null || repeated !== '');
+		// a Lone issue that fails the Ticket contract, on a branch that holds commits already (a person's, or an earlier run's), is handed back as with nothing ahead: its faults, and an edit of its body as the Next step
+		const loneFaults =
+			this.feature.lone === true && red === null && last.kind !== 'repeated'
+				? this.contractFaults.get(id)
+				: undefined;
 		const stoppedIn = (tense: Tense) =>
-			stoppedSentence(
-				{
-					left,
-					red,
-					repeated: last.kind === 'repeated' ? last.why : null,
-					name: (n) => tracker.reference(n).text,
-					lone: this.feature.lone === true
-				},
-				tense
-			);
+			loneFaults !== undefined
+				? `${tense === 'now' ? 'Stopped' : 'it stopped'}: this issue does not meet the Ticket contract.`
+				: stoppedSentence(
+						{
+							left,
+							red,
+							repeated: last.kind === 'repeated' ? last.why : null,
+							name: (n) => tracker.reference(n).text,
+							lone: this.feature.lone === true
+						},
+						tense
+					);
 		const stopped = stops ? `${stoppedIn('now')}${waitsOn === null ? '' : ` ${waitsOn}`}` : null;
 		// what the pushed branch changes that no Ticket asked for, found by this code and never by a Session (docs/adr/0050); it runs whether the Review or Publish is on or off
 		const tripped = await this.tripwires(done);
@@ -3862,18 +3871,23 @@ class FeatureRun {
 		if (stopped !== null) {
 			const waits = `${String(left.length)} Ticket${left.length === 1 ? '' : 's'} wait`;
 			const branch = this.tree.at.branch;
-			const next = featureAfterRunStep(this.setup.signals, {
-				waiting: left,
-				red: red !== null,
-				broken: red?.broken === true,
-				contract: [...this.contractFaults.keys()],
-				check: { command: this.setup.check, branch }
-			});
+			const next =
+				loneFaults === undefined
+					? featureAfterRunStep(this.setup.signals, {
+							waiting: left,
+							red: red !== null,
+							broken: red?.broken === true,
+							contract: [...this.contractFaults.keys()],
+							check: { command: this.setup.check, branch }
+						})
+					: loneContractStep(this.setup.signals);
 			const why = red
 				? `the check ${red.broken === true ? 'could not run' : 'fails'} after ${hash(red.ticket)}`
 				: last.kind === 'repeated'
 					? `Tickets keep failing: ${last.why}`
-					: waits;
+					: loneFaults === undefined
+						? waits
+						: `it fails the Ticket contract: ${loneFaults.join(' ')}`;
 			// a check that could not run at all is the machine's; one that ran and stayed red is the code's
 			const cause: Cause = red
 				? red.broken === true
@@ -3911,12 +3925,15 @@ class FeatureRun {
 						});
 			// with a red check, a list of waiting Tickets only when there are some; a stop on waiting Tickets is the list
 			const waitingPart =
-				red === null || left.length > 0
-					? waitingList(left, hash, this.blocked, this.contractFaults)
-					: '';
+				loneFaults !== undefined
+					? loneFaults.map((f) => `- ${f}`).join('\n')
+					: red === null || left.length > 0
+						? waitingList(left, hash, this.blocked, this.contractFaults)
+						: '';
 			ask = {
 				signal: 'needsInfo',
 				cause,
+				...(loneFaults === undefined ? {} : { faults: loneFaults }),
 				ask: {
 					sentence: stopped,
 					cause: [repeated.trim(), failed, waitingPart].filter((p) => p !== '').join('\n\n'),
@@ -3993,7 +4010,7 @@ class FeatureRun {
 		paused: Pause | null,
 		pausedUntil: string | undefined
 	): FeatureEnd {
-		if (ask !== null) return this.askEnd(ask.signal, ask.ask, ask.cause);
+		if (ask !== null) return this.askEnd(ask.signal, ask.ask, ask.cause, ask.faults);
 		// a pause still puts the Go back
 		if (this.feedbackAsk !== null) {
 			return {

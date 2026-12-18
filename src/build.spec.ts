@@ -13470,6 +13470,38 @@ describe('a Ticket that fails the Ticket contract', () => {
 			expect(note).toContain(nextStepText(loneContractStep(DEFAULT_SIGNAL_NAMES)));
 		});
 
+		it('says the same when its branch holds a person’s commits, which go up in a draft', async () => {
+			const world = makeWorld();
+			lone(world);
+			world.trees.commitAsPerson(join(base, 'worktrees', '9-fix-the-typo'), 'Mine', 'mine.txt');
+			const got = await buildFeature(deps(world), setup(world), '9');
+
+			expect(got).toMatchObject({ kind: 'pull' });
+			const step = nextStepText(loneContractStep(DEFAULT_SIGNAL_NAMES));
+			const comments = world.tracker.said('9').filter((c) => c.startsWith('**Waiting on you**'));
+			expect(comments).toHaveLength(1);
+			const note = world.tracker.note('9') ?? '';
+			for (const said of [comments[0] ?? '', note]) {
+				expect(said).toContain('this issue does not meet the Ticket contract');
+				expect(said).toContain(FAULT);
+				expect(said).toContain(step);
+				for (const not of [
+					'answer its comments',
+					'Deal with',
+					'Fix the body of',
+					'ready-for-agent'
+				]) {
+					expect(said).not.toContain(not);
+				}
+			}
+			expect(note).toContain('**Cause**: Ticket to fix');
+			expect(world.happened.at(-1)).toMatchObject({
+				kind: 'needs-info',
+				ticket: null,
+				cause: 'contract'
+			});
+		});
+
 		it('starts no Session, hands the issue to a person with needs info, and records the Cause once', async () => {
 			const world = makeWorld();
 			lone(world);
