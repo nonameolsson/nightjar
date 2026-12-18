@@ -1,4 +1,4 @@
-// `npm run quick`, the quick check a Nightjar Session's fix round runs in the sandbox, runs the docs specs after typecheck and lint, so a Session that changes an Article finds a heading `docs/pages.json` lacks and an unlinked mention itself (#1328).
+// `npm run quick`, the quick check a Nightjar Session's fix round runs in the sandbox, runs the docs specs after typecheck and lint, so a Session that changes an Article finds a heading `docs/pages.json` lacks and an unlinked mention itself.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
