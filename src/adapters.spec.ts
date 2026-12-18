@@ -2,13 +2,14 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { importModule } from './adapter-module.js';
 import { makeAdapters } from './adapters.js';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { ConfigError, type Config } from './config.js';
 import { appKey, FakeGitHubApp } from './github/fake-app.js';
 import { FakeGitHub } from './github/fake-github.js';
+import { GH_LIMIT_DEFAULT, ghSlotsPath } from './github/gh-limit.js';
 import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES } from './signals.js';
 let dir: string;
 beforeEach(() => {
@@ -39,12 +40,40 @@ const config = (over: Partial<Config>): Config => ({
 	...over
 });
 
-const env = () => ({ ...process.env, PATH: `${dir}:${process.env.PATH ?? ''}` });
+// HOME is the spec's own, so its gh waits on no gh slot (gh-limit.ts) and reads no config.json of another process on the machine
+const env = () => {
+	const {
+		XDG_CONFIG_HOME: _x,
+		NIGHTJAR_APP_ID: _id,
+		NIGHTJAR_APP_KEY_FILE: _key,
+		...rest
+	} = process.env;
+	return { ...rest, HOME: dir, PATH: `${dir}:${process.env.PATH ?? ''}` };
+};
 
 describe('makeAdapters', () => {
 	it('trusts a writer by default', async () => {
 		const { tracker } = await makeAdapters(config({}), dir, env());
 		expect((await tracker.comments('1')).map((c) => c.trusted)).toEqual([true]);
+	});
+
+	it('reads through its own gh while every gh call on the machine is busy', async () => {
+		// the person's HOME, whose gh slots a long gh call of another process holds
+		const machine = join(dir, 'machine');
+		const slots = ghSlotsPath(machine);
+		mkdirSync(slots, { recursive: true });
+		for (let n = 0; n < GH_LIMIT_DEFAULT; n++)
+			writeFileSync(join(slots, String(n)), `${String(process.pid)} busy\n`);
+		vi.stubEnv('HOME', machine);
+		try {
+			const { tracker } = await makeAdapters(config({}), dir, env());
+			const late = new Promise<string>((done) =>
+				setTimeout(() => done('waited on the machine'), 5000)
+			);
+			expect(await Promise.race([tracker.comments('1').then(() => 'read'), late])).toBe('read');
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 
 	it('names the owner whose repos one run is for only where the GitHub Tracker has reach "owner"', async () => {
