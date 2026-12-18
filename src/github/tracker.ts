@@ -626,10 +626,19 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 				feature: this.featureOfNode(node, at),
 				standing: this.standingOfNode(node),
 				...(ask.comments === true ? { comments: await this.commentsOfNode(node, at.repo) } : {}),
-				...(tickets === undefined ? {} : { tickets })
+				...(tickets === undefined ? {} : { tickets }),
+				...(ask.featureOf === true ? { featureOf: this.ownerOfNode(node, at) } : {})
 			});
 		}
 		return found;
+	}
+
+	// as `featureOf` reads it from REST: the issue itself when it has sub-issues, else its sub-issue parent, else none
+	private ownerOfNode(node: IssueNode, at: Place): ItemId | null {
+		if (node.subIssuesSummary.total > 0) return this.idOf(at.repo, node.number);
+		return node.parent === null
+			? null
+			: this.idOf(node.parent.repository.nameWithOwner, node.parent.number);
 	}
 
 	// as `isLone` reads an issue from REST

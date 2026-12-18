@@ -1202,7 +1202,8 @@ describe('GitHubTracker readMany', () => {
 			title,
 			open,
 			blockedBy
-		}))
+		})),
+		featureOf: (await t.featureOf(id))?.id ?? null
 	});
 
 	const graphql = (github: FakeGitHub) => github.calls.filter((c) => c.path === 'graphql');
@@ -1210,7 +1211,7 @@ describe('GitHubTracker readMany', () => {
 	it('gives each issue what reading it alone gives, in one query and one for the blockers', async () => {
 		const { github, t } = world();
 		const ids = ['1', '2', '3', '4', '5'];
-		const many = await t.readMany(ids, { comments: true, tickets: true });
+		const many = await t.readMany(ids, { comments: true, tickets: true, featureOf: true });
 		expect(graphql(github)).toHaveLength(2);
 		for (const id of ids) expect(many.get(id)).toEqual(await alone(t, id));
 	});

@@ -1,6 +1,6 @@
 // `nightjar ui`'s own read of the Tracker (docs/adr/0009): the Queue, Waiting on you and the Shelf, read-only, so all are known while Nightjar is off; and one Feature for its detail panel.
 import { makeAdapters, personOf, type Seams } from './adapters.js';
-import { blockingFeatures } from './blocking-features.js';
+import { blockerWaits, blockingFeatures } from './blocking-features.js';
 import type { BlockedTicket } from './blocking-words.js';
 import { featureOfBody } from './build.js';
 import type { Remote } from './case-file-remote.js';
@@ -171,11 +171,15 @@ interface ItemReads {
 	readonly feature?: (id: ItemId) => Promise<Feature>;
 	readonly comments?: (id: ItemId) => Promise<readonly Comment[]>;
 	readonly tickets?: (id: ItemId) => Promise<readonly TicketOutline[]>;
+	// the id of the Feature that owns the item, as `featureOf` gives it
+	readonly featureOf?: (id: ItemId) => Promise<ItemId | null>;
 }
 
 // The reads of each of `ids`: through one `readMany` of them all where the Tracker has it, so a poll's calls do not grow with its Features, else one read of each. An item `readMany` left out, or a `readMany` that failed, fails that item's reads, as a read of it alone that failed would; it is not read again alone, so a Tracker that fails is asked no more until the next poll.
 function itemReads(
-	tracker: Partial<Pick<Tracker, 'standing' | 'feature' | 'comments' | 'tickets' | 'readMany'>>,
+	tracker: Partial<
+		Pick<Tracker, 'standing' | 'feature' | 'comments' | 'tickets' | 'featureOf' | 'readMany'>
+	>,
 	ids: readonly ItemId[],
 	ask: ManyAsk
 ): ItemReads {
@@ -185,7 +189,12 @@ function itemReads(
 			...(tracker.standing === undefined ? {} : { standing: tracker.standing.bind(tracker) }),
 			...(tracker.feature === undefined ? {} : { feature: tracker.feature.bind(tracker) }),
 			...(tracker.comments === undefined ? {} : { comments: tracker.comments.bind(tracker) }),
-			...(tracker.tickets === undefined ? {} : { tickets: tracker.tickets.bind(tracker) })
+			...(tracker.tickets === undefined ? {} : { tickets: tracker.tickets.bind(tracker) }),
+			...(tracker.featureOf === undefined
+				? {}
+				: {
+						featureOf: async (id: ItemId) => (await tracker.featureOf?.(id))?.id ?? null
+					})
 		};
 	}
 	const many =
@@ -209,6 +218,9 @@ function itemReads(
 			: {}),
 		...(ask.tickets === true
 			? { tickets: async (id: ItemId) => whole((await of(id)).tickets, id) }
+			: {}),
+		...(ask.featureOf === true
+			? { featureOf: async (id: ItemId) => whole((await of(id)).featureOf, id) }
 			: {})
 	};
 }
@@ -267,17 +279,8 @@ async function closedOf(
 	if (ids.length === 0) return found;
 	const { standing } = itemReads(tracker, ids, {});
 	if (standing === undefined) return found;
-	let next = 0;
-	const worker = async () => {
-		for (let id = ids[next++]; id !== undefined; id = ids[next++]) {
-			try {
-				found.set(id, (await standing(id)).closed === true);
-			} catch {
-				// left out: the page cannot tell whether it is open
-			}
-		}
-	};
-	await Promise.all(Array.from({ length: Math.min(CLOSED_READS, ids.length) }, worker));
+	const read = await fewAtOnce(ids, CLOSED_READS, standing);
+	for (const [id, stands] of read) found.set(id, stands.closed === true);
 	return found;
 }
 
@@ -353,40 +356,31 @@ export async function readUpcoming(
 	};
 }
 
-// How many Features' Tickets the page reads at once for the Blocking Features, so a long Shelf is read at the Tracker's pace and not all at once (docs/adr/0009)
+// How many Features' Tickets, and blockers' Features, the page reads at once for the Blocking Features where the Tracker reads one item at a time, so a long Shelf is read at the Tracker's pace and not all at once (docs/adr/0009)
 const BLOCKING_READS = 4;
 
-// Calls to `read` kept by their argument for the life of the returned function, so what many cards name is read once.
-function once<K, V>(read: (key: K) => Promise<V>): (key: K) => Promise<V> {
-	const kept = new Map<K, Promise<V>>();
-	return (key) => {
-		let found = kept.get(key);
-		if (found === undefined) {
-			found = read(key);
-			kept.set(key, found);
-		}
-		return found;
-	};
-}
-
-// The reads the Blocking Features reader makes, each kept for one read of the lists, so a Blocking Feature that several cards name has its Feature, Signals and pull requests read once. A read that failed stays failed until the next read of the lists.
-function sharedReach({ tracker, codeHost }: NonNullable<PageTracker['hosts']>): BlockingReach {
-	const featureOf = tracker.featureOf?.bind(tracker);
-	const mergedPulls = codeHost.mergedPulls?.bind(codeHost);
-	return {
-		tracker: {
-			standing: once((id: ItemId) => tracker.standing(id)),
-			...(featureOf === undefined ? {} : { featureOf: once(featureOf) })
-		},
-		codeHost: {
-			openPull: once((branch: string) => codeHost.openPull(branch)),
-			...(mergedPulls === undefined ? {} : { mergedPulls: once(mergedPulls) }),
-			...(codeHost.branchPrefixes === undefined ? {} : { branchPrefixes: codeHost.branchPrefixes })
+// `read` of each of `ids`, `atOnce` at a time; one that fails is left out.
+async function fewAtOnce<T>(
+	ids: readonly ItemId[],
+	atOnce: number,
+	read: (id: ItemId) => Promise<T>
+): Promise<Map<ItemId, T>> {
+	const found = new Map<ItemId, T>();
+	let next = 0;
+	const worker = async () => {
+		for (let id = ids[next++]; id !== undefined; id = ids[next++]) {
+			try {
+				found.set(id, await read(id));
+			} catch {
+				// left out: the page goes without it
+			}
 		}
 	};
+	await Promise.all(Array.from({ length: Math.min(atOnce, ids.length) }, worker));
+	return found;
 }
 
-// The Blocking Features of each Feature in `ids` that has some, read from its Tickets, a few Features at a time. Like the counts, a nicety: a Feature whose Tickets cannot be read is left out, and a Tracker with no `featureOf`, or a page with no Tracker and Code host whole, gives none, as no Blocking Feature can then be told from the blocking Ticket.
+// The Blocking Features of each Feature in `ids` that has some: the Features of the blockers its open Tickets wait on outside it (`blockerWaits`, as the Blocking Features reader picks them), each blocker's Feature read once for the whole read of the lists. The page shows only which Features they are, so their Signals and pull requests are not read. Like the counts, a nicety: a Feature whose Tickets cannot be read, or a blocker whose Feature cannot, is left out, and a Tracker with no `featureOf`, or a page with no Tracker and Code host whole, gives none, as no Blocking Feature can then be told from the blocking Ticket.
 async function blockingOf(
 	hosts: PageTracker['hosts'],
 	ids: readonly ItemId[]
@@ -394,24 +388,20 @@ async function blockingOf(
 	const found = new Map<ItemId, ItemId[]>();
 	if (hosts === undefined || hosts.tracker.featureOf === undefined || ids.length === 0)
 		return found;
-	const reach = sharedReach(hosts);
 	const { tickets: ticketsOf } = itemReads(hosts.tracker, ids, { tickets: true });
 	if (ticketsOf === undefined) return found;
-	let next = 0;
-	const worker = async () => {
-		for (let id = ids[next++]; id !== undefined; id = ids[next++]) {
-			try {
-				const tickets = await ticketsOf(id);
-				const waits = await blockingFeatures(tickets, reach.tracker, reach.codeHost);
-				const features = new Set(waits.flatMap((w) => (w.feature === null ? [] : [w.feature.id])));
-				features.delete(id);
-				if (features.size > 0) found.set(id, [...features]);
-			} catch {
-				// left out: the card shows no mark
-			}
-		}
-	};
-	await Promise.all(Array.from({ length: Math.min(BLOCKING_READS, ids.length) }, worker));
+	const waits = await fewAtOnce(ids, BLOCKING_READS, async (id) =>
+		blockerWaits(await ticketsOf(id)).map((w) => w.blocker)
+	);
+	const blockers = [...new Set([...waits.values()].flat())];
+	const { featureOf } = itemReads(hosts.tracker, blockers, { featureOf: true });
+	if (featureOf === undefined) return found;
+	const owners = await fewAtOnce(blockers, BLOCKING_READS, featureOf);
+	for (const [id, waitsOn] of waits) {
+		const features = new Set(waitsOn.flatMap((b) => owners.get(b) ?? []));
+		features.delete(id);
+		if (features.size > 0) found.set(id, [...features]);
+	}
 	return found;
 }
 

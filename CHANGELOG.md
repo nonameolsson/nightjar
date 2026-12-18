@@ -6,7 +6,7 @@ What each release of Nightjar added, improved and fixed. Each entry is one Featu
 
 `nightjar ui` now reads GitHub in about the same few calls each minute, however many Features it shows.
 
-It reads the Status notes, the Features a run left and the Tickets of all your Features in a few GraphQL queries, not one call per Feature. It reads who is signed in once. A custom Tracker can do the same with the optional `readMany` method.
+It reads the Status notes, the Features a run left, the Tickets of all your Features and the Features they wait on in a few GraphQL queries, not one call per Feature. It reads who is signed in once. A custom Tracker can do the same with the optional `readMany` method.
 
 ## 2026-12-18 — Improved — Gentler on a flaky network
 

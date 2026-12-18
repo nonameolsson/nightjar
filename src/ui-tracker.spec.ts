@@ -288,28 +288,28 @@ describe('readUpcoming of the Blocking Features', () => {
 		expect(got.blocking?.get('24')).toEqual(['10']);
 	});
 
-	it('reads a Blocking Feature that several cards name once, in the Tracker and on the Code host', async () => {
+	it('reads the Feature of a blocker that several cards wait on once, and no Signals or pull requests of a Blocking Feature', async () => {
 		const tracker = blockedTracker();
 		const codeHost = new FakeCodeHost();
 		const standing = vi.spyOn(tracker, 'standing');
 		const featureOf = vi.spyOn(tracker, 'featureOf');
 		const openPull = vi.spyOn(codeHost, 'openPull');
+		const mergedPulls = vi.spyOn(codeHost, 'mergedPulls');
 		await read(tracker, codeHost);
-		// #10 stands for #20, #21, #22 and #23 and is read once; #11 once for #22
-		expect(standing.mock.calls.filter(([id]) => id === '10')).toHaveLength(1);
-		expect(standing.mock.calls.filter(([id]) => id === '11')).toHaveLength(1);
+		// #101, a Ticket of #10, blocks a Ticket of #20, #21, #22 and #23, and its Feature is read once
 		expect(featureOf.mock.calls.filter(([id]) => id === '101')).toHaveLength(1);
-		expect(
-			openPull.mock.calls.filter(([branch]) => branch === branchFor('10', 'Saved views'))
-		).toHaveLength(1);
+		// the card names the Blocking Feature only, so where it stands is not read
+		expect(standing.mock.calls.filter(([id]) => id === '10' || id === '11')).toEqual([]);
+		expect(openPull).not.toHaveBeenCalled();
+		expect(mergedPulls).not.toHaveBeenCalled();
 	});
 
 	it('reads them again at the next read', async () => {
 		const tracker = blockedTracker();
-		const standing = vi.spyOn(tracker, 'standing');
+		const featureOf = vi.spyOn(tracker, 'featureOf');
 		await read(tracker);
 		await read(tracker);
-		expect(standing.mock.calls.filter(([id]) => id === '10')).toHaveLength(2);
+		expect(featureOf.mock.calls.filter(([id]) => id === '101')).toHaveLength(2);
 	});
 
 	it('gives a Lone issue blocked by a Ticket of another Feature its wait, as a Feature of one Ticket', async () => {
@@ -441,14 +441,11 @@ describe('readUpcoming of the Features whose latest Build ended on a person', ()
 });
 
 describe('readUpcoming over GitHub', () => {
-	// n Features of Ann's that need info, each with a Ticket and a Status note; n a run took and left with the working Signal; n of Bob's whose Build ended, closed; the first waiting Feature's Ticket waits on a Ticket of Bob's #1
+	// n Features of Ann's that need info, each with a Ticket and a Status note; n a run took and left with the working Signal; n of Bob's whose Build ended, closed; each waiting Feature's Ticket waits on a Ticket of a Feature of Bob's, its Blocking Feature
 	const github = (n: number) => {
 		const fake = new FakeGitHub('o/app', 'ann');
 		const issue = (title: string, labels: string[], assignees: string[]) =>
 			fake.issue({ title, body: '', state: 'open', labels, assignees });
-		const blocker = issue('Theirs', [], ['bob']);
-		const blockerTicket = issue('Their Ticket', [DEFAULT_SIGNAL_NAMES.ready], []);
-		fake.addSubIssue(blocker, blockerTicket);
 		const note = statusNoteText({
 			state: 'waiting',
 			sentence: 'It asked a question.',
@@ -461,11 +458,16 @@ describe('readUpcoming over GitHub', () => {
 		const waiting: string[] = [];
 		const taken: string[] = [];
 		const ended: string[] = [];
+		const blockers: string[] = [];
 		for (let i = 0; i < n; i += 1) {
+			const blocker = issue(`Theirs ${String(i)}`, [], ['bob']);
+			const blockerTicket = issue(`Their Ticket ${String(i)}`, [DEFAULT_SIGNAL_NAMES.ready], []);
+			fake.addSubIssue(blocker, blockerTicket);
+			blockers.push(String(blocker));
 			const feature = issue(`Waits ${String(i)}`, [DEFAULT_SIGNAL_NAMES.needsInfo], ['ann']);
 			const ticket = issue(`Ticket ${String(i)}`, [DEFAULT_SIGNAL_NAMES.ready], []);
 			fake.addSubIssue(feature, ticket);
-			if (i === 0) fake.block(ticket, blockerTicket);
+			fake.block(ticket, blockerTicket);
 			fake.say(feature, 'ann', note);
 			waiting.push(String(feature));
 			const left = issue(`Left ${String(i)}`, [DEFAULT_SIGNAL_NAMES.working], ['ann']);
@@ -482,7 +484,7 @@ describe('readUpcoming over GitHub', () => {
 			hosts: { tracker, codeHost: new FakeCodeHost() }
 		};
 		const poll = () => readUpcoming(page, () => at, taken, ended);
-		return { fake, poll, waiting, taken, ended, blocker: String(blocker) };
+		return { fake, poll, waiting, taken, ended, blockers };
 	};
 
 	// the calls one poll makes after the first, which reads who is signed in and whose words count
@@ -506,7 +508,7 @@ describe('readUpcoming over GitHub', () => {
 	});
 
 	it('gives each Feature what reading it alone gives', async () => {
-		const { fake, poll, waiting, taken, ended, blocker } = github(3);
+		const { fake, poll, waiting, taken, ended, blockers } = github(3);
 		await poll();
 		const got = await poll();
 		expect(fake.calls.length).toBeGreaterThan(0);
@@ -520,7 +522,7 @@ describe('readUpcoming over GitHub', () => {
 			note: null
 		});
 		expect(got.closed).toEqual(new Map(ended.map((id) => [id, true])));
-		expect(got.blocking).toEqual(new Map([[waiting[0], [blocker]]]));
+		expect(got.blocking).toEqual(new Map(waiting.map((id, i) => [id, [blockers[i]]])));
 	});
 });
 
