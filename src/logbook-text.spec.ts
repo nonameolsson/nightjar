@@ -30,6 +30,18 @@ describe('decisionText', () => {
 				'Build started by a request for changes (r-1) on factory/1-a'
 			],
 			[{ kind: 'setup', command: 'npm ci', ok: false }, 'Setup `npm ci` failed'],
+			[
+				{ kind: 'setup', command: 'npm ci', ok: true, again: 'check', checkAfter: 'green' },
+				'Setup `npm ci` ran again because the check was red, and the check then passed'
+			],
+			[
+				{ kind: 'setup', command: 'npm ci', ok: true, again: 'check', checkAfter: 'red' },
+				'Setup `npm ci` ran again because the check was red, and the check was still red'
+			],
+			[
+				{ kind: 'setup', command: 'npm ci', ok: false, again: 'check' },
+				'Setup `npm ci` failed again because the check was red'
+			],
 			[{ kind: 'ticketStarted' }, 'Ticket started'],
 			[{ kind: 'ticketBuilt', commit: 'abc1234' }, 'Ticket built in commit abc1234'],
 			[

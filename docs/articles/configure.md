@@ -48,7 +48,7 @@ The agent has no network, so `npm install` can't fetch anything. Put installs in
 "setup": "npm ci"
 ```
 
-It runs again before a later run when `node_modules` (or what it left) is gone, or a lockfile, `.nvmrc` or `mise.toml` changed. If it fails, the Feature stops with a comment saying why.
+It runs again before a later run when `node_modules` (or what it left) is gone, or a lockfile, `.nvmrc` or `mise.toml` changed, and once more when a run's first check is red, before any fix round ([When the check is red](red-check.md)). If it fails, the Feature stops with a comment saying why.
 
 ### `tests`: do the new tests prove anything?
 

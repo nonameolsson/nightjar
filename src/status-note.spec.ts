@@ -329,6 +329,19 @@ describe('waitingCommentText', () => {
 		);
 	});
 
+	it('quotes output no pull request holds, such as a failed setup rerun’s, beside the pull request', () => {
+		const text = waitingCommentText({
+			...COMMENT,
+			output: 'npm ERR! network is unreachable',
+			quoteOutput: true,
+			pull: { url: 'https://example.test/o/app/pull/9' }
+		});
+		expect(text).toContain('The pull request: https://example.test/o/app/pull/9');
+		expect(text).toContain('```\nnpm ERR! network is unreachable\n```');
+		// the pull request's line comes before the output it does not hold
+		expect(text.indexOf('The pull request')).toBeLessThan(text.indexOf('npm ERR!'));
+	});
+
 	it('names a pull request that has no section of its own', () => {
 		const pull = { url: 'https://example.test/o/app/pull/9' };
 		const text = waitingCommentText({ ...COMMENT, pull });

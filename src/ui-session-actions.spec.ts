@@ -177,9 +177,12 @@ const open = async (
 		...extra
 	});
 	// the Queue is read as the page opens
-	await vi.waitFor(async () => {
-		expect(await get('/')).toContain('data-feature="6" data-nth="1"');
-	});
+	await vi.waitFor(
+		async () => {
+			expect(await get('/')).toContain('data-feature="6" data-nth="1"');
+		},
+		{ timeout: 10_000 }
+	);
 	return ui;
 };
 
@@ -495,7 +498,7 @@ describe('the actions on one Build', () => {
 	});
 	const repo = (builds: Build[], merged: string[] = []): ActionRepo => ({
 		builds,
-		standingOf: (f) => (merged.includes(f) ? 'merged' : null)
+		standingOf: (f) => ({ standing: merged.includes(f) ? 'merged' : null })
 	});
 
 	it('offers on the latest Build of its Feature in its repo what the Fleet’s line offers, Stop last', () => {

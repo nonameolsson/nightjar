@@ -154,7 +154,8 @@ export const NOT_OFFERED = `${NOT_OFFERED_NOW}; the page may be out of date`;
 // One repo the Fleet lists, as much of it as the check of a press reads
 export interface ActionRepo {
 	readonly builds: readonly Build[];
-	readonly standingOf: (feature: ItemId) => string | null;
+	// where a Feature stands; null where it is on no Mat, or the page cannot place it
+	readonly standingOf: (feature: ItemId) => { readonly standing: string | null };
 }
 
 // Whether the Fleet offers the action on the Feature now, as it draws its lines: `repos` are the repos the Fleet lists, `goes` the Features that carry the Go. Only the latest Build of a Feature in a repo offers an action, and a merged Feature none. The press names only a Feature, so any of its lines offering the action allows it. A Feature with no Build offers none, but Give the Go where it waits on the person (in Waiting on you, or in Pull request) with no Go: the Fleet's notice offers it to undo a Take over that took a Queued line, and with it the Feature's only Build, off the Fleet.
@@ -171,7 +172,7 @@ export function stillOffered(
 			!goes.has(feature) &&
 			repos.some((r) => {
 				// needs a person on a Feature with an open pull request stands it in Pull request (ADR 0039)
-				const standing = r.standingOf(feature);
+				const { standing } = r.standingOf(feature);
 				return standing === 'waiting' || standing === 'pull';
 			})
 		);
@@ -214,7 +215,7 @@ export const inSlots = (actions: readonly FleetAction[]): FleetAction[] =>
 const lineActions = (build: Build, repo: ActionRepo, context: ActionContext) =>
 	offeredActions(build, context, {
 		latest: true,
-		merged: repo.standingOf(build.feature) === 'merged'
+		merged: repo.standingOf(build.feature).standing === 'merged'
 	});
 
 // The actions the Fleet offers on the `nth` Build of a Feature in `repo`, one of the `repos` it lists, as the Session page's header offers them: its line's actions where that Build is the Feature's latest in the repo, and none on an earlier Build, nor on a Feature the repo has no such Build of. In the line's order (`inSlots`).

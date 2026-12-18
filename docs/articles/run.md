@@ -102,7 +102,7 @@ Nightjar takes the Go off a Feature when it starts building it. Put the Go back 
 
 ## When GitHub or the network drops
 
-If a build stops because GitHub or the network could not be reached, Nightjar tries again on its own, 5 and then 15 minutes later. The Status note says **Paused** until then. In [`nightjar ui`](reference/cli.md#nightjar-ui), **Running** shows the fault and a countdown to the next try.
+If a build stops because GitHub or the network could not be reached, Nightjar tries again on its own, 5 and then 15 minutes later. The Status note says **Paused** until then. In [`nightjar ui`](reference/cli.md#nightjar-ui), **Building** shows the fault and a countdown to the next try.
 
 If the third try fails too, the Feature gets [`needs-info`](reference/signals.md#needs-info) and shows in **Your move**. Give it the Go again once the connection is back. More: [Troubleshooting](troubleshooting.md#a-feature-stopped-because-github-or-the-network-was-unreachable).
 

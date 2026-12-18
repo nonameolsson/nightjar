@@ -164,8 +164,20 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			const workflow = entry.workflow === null ? '' : `, Workflow ${entry.workflow}`;
 			return { line: `Build started ${by} on ${entry.branch}${workflow}` };
 		}
-		case 'setup':
-			return { line: `Setup \`${entry.command}\` ${entry.ok ? 'ran' : 'failed'}` };
+		case 'setup': {
+			if (entry.again !== 'check') {
+				return { line: `Setup \`${entry.command}\` ${entry.ok ? 'ran' : 'failed'}` };
+			}
+			const then =
+				entry.checkAfter === 'green'
+					? ', and the check then passed'
+					: entry.checkAfter === 'red'
+						? ', and the check was still red'
+						: '';
+			return {
+				line: `Setup \`${entry.command}\` ${entry.ok ? 'ran again' : 'failed again'} because the check was red${then}`
+			};
+		}
 		case 'ticketStarted':
 			return { line: 'Ticket started' };
 		case 'ticketBuilt':

@@ -1163,3 +1163,120 @@ describe('GitHubTracker standing', () => {
 		expect((await t.standing(id)).closed).toBe(true);
 	});
 });
+
+describe('GitHubTracker readMany', () => {
+	const issue = (title: string, labels: string[] = [], assignees: string[] = []) => ({
+		title,
+		body: `${title}'s body`,
+		state: 'open' as const,
+		labels,
+		assignees
+	});
+	// #1 a Feature of Tickets #2, blocked by lone issue #4, and #3, closed; #4 needs info and waits on #5, closed; comments on #1 by Ann and Bob, a writer
+	const world = () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const feature = github.issue(issue('Saved filters', ['factory-go'], ['ann']));
+		const model = github.issue(issue('Model', ['ready-for-agent']));
+		const view = github.issue(issue('View'));
+		const lone = github.issue(issue('Audit log', ['needs-info'], ['ann', 'bob']));
+		const done = github.issue(issue('Old'));
+		github.addSubIssue(feature, model);
+		github.addSubIssue(feature, view);
+		github.close(view);
+		github.block(model, lone);
+		github.block(lone, done);
+		github.close(done);
+		github.grant('bob', 'write');
+		github.say(feature, 'ann', 'Mine.');
+		github.say(feature, 'bob', 'Theirs.');
+		return { github, t: new GitHubTracker('o/r', github.gh, DEFAULT_SIGNAL_NAMES) };
+	};
+
+	// what reading the issue alone gives, its Tickets in outline
+	const alone = async (t: GitHubTracker, id: string) => ({
+		feature: await t.feature(id),
+		standing: await t.standing(id),
+		comments: await t.comments(id),
+		tickets: (await t.tickets(id)).map(({ id: ticket, title, open, blockedBy }) => ({
+			id: ticket,
+			title,
+			open,
+			blockedBy
+		})),
+		featureOf: (await t.featureOf(id))?.id ?? null
+	});
+
+	const graphql = (github: FakeGitHub) => github.calls.filter((c) => c.path === 'graphql');
+
+	it('gives each issue what reading it alone gives, in one query and one for the blockers', async () => {
+		const { github, t } = world();
+		const ids = ['1', '2', '3', '4', '5'];
+		const many = await t.readMany(ids, { comments: true, tickets: true, featureOf: true });
+		expect(graphql(github)).toHaveLength(2);
+		for (const id of ids) expect(many.get(id)).toEqual(await alone(t, id));
+	});
+
+	it('reads only what it is asked for beside the Feature and its Standing, in one query', async () => {
+		const { github, t } = world();
+		const many = await t.readMany(['1', '4'], {});
+		expect(graphql(github)).toHaveLength(1);
+		expect(many.get('4')).toEqual({
+			feature: await t.feature('4'),
+			standing: await t.standing('4')
+		});
+	});
+
+	it('leaves out an issue GitHub has none of, a pull request and an id of no issue, and reads the rest', async () => {
+		const { github, t } = world();
+		await github.gh(['api', '-X', 'POST', 'repos/o/r/pulls', '-f', 'title=P', '-f', 'head=x']);
+		const pull = String(Math.max(...github.numbers()));
+		const many = await t.readMany(['1', '99', pull, 'o/x#1'], {});
+		expect([...many.keys()]).toEqual(['1']);
+	});
+
+	it('reads 50 issues to a query', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const ids = Array.from({ length: 51 }, (_, i) => String(github.issue(issue(`F${String(i)}`))));
+		const t = new GitHubTracker('o/r', github.gh, DEFAULT_SIGNAL_NAMES);
+		expect((await t.readMany(ids, {})).size).toBe(51);
+		expect(graphql(github)).toHaveLength(2);
+	});
+
+	it('fails when GitHub answers none', async () => {
+		const { github, t } = world();
+		github.signOut();
+		await expect(t.readMany(['1'], {})).rejects.toThrow(GitHubFailure);
+	});
+
+	it("names a Nightjar App's bot as REST and `me` do, though GraphQL leaves out its [bot]", async () => {
+		const BOT = 'nightjar-ann[bot]';
+		const github = new FakeGitHub('o/r', 'ann');
+		const n = github.issue(issue('One'));
+		github.say(n, BOT, 'From the App.');
+		const t = new GitHubTracker('o/r', github.gh, DEFAULT_SIGNAL_NAMES);
+		const many = await t.readMany([String(n)], { comments: true });
+		expect(many.get(String(n))?.comments?.map((c) => c.author)).toEqual([BOT]);
+	});
+
+	it('names a Ticket of another repo of the owner as `tickets` does, with reach "owner"', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const other = github.other('o/other');
+		const feature = github.issue(issue('Home'));
+		const away = other.issue(issue('Away'));
+		github.addSubIssue(feature, away, other);
+		const t = new GitHubTracker(
+			'o/r',
+			github.gh,
+			DEFAULT_SIGNAL_NAMES,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			'owner'
+		);
+		const many = await t.readMany([String(feature)], { tickets: true });
+		expect(many.get(String(feature))?.tickets).toEqual([
+			{ id: 'o/other#1', title: 'Away', open: true, blockedBy: [] }
+		]);
+	});
+});

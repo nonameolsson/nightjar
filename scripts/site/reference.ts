@@ -22,6 +22,7 @@ import { LOGBOOK_USAGE } from '../../src/logbook-command.js';
 import { MCP_USAGE } from '../../src/mcp-command.js';
 import { REPAIR_LEDGER_USAGE } from '../../src/repair-ledger-command.js';
 import { slug } from '../../src/handbook/reader.js';
+import { homeLine, homeOf } from './key-homes.js';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, SIGNALS } from '../../src/signals.js';
 import { SWEEP_USAGE } from '../../src/sweep.js';
 import { UI_USAGE } from '../../src/ui-command.js';
@@ -200,6 +201,10 @@ function factoryJson(released: Surface): string {
 		if (key.defaultText !== null) out.push(`Default: \`${key.defaultText}\``);
 		if (key.allowed.length > 0) out.push(`Allowed: ${key.allowed.join(', ')}.`);
 		if (key.description !== '') out.push(prose(key.description));
+		// the section that explains the key's idea (key-homes.ts), from the reference folder
+		const home = homeOf(path);
+		if (home === null) throw new Error(`key-homes: \`${path}\` has no home; add one to KEY_HOMES`);
+		out.push(homeLine(home));
 	}
 	return `${out.join('\n\n')}\n`;
 }

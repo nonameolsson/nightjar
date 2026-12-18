@@ -76,6 +76,23 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		expect(logbook.read('1')).toEqual([stopped]);
 	});
 
+	it('gives back a setup that ran again for a red check, with whether the check then passed', () => {
+		const logbook = make();
+		const again: LogbookEntry = {
+			at: at(6),
+			feature: '1',
+			kind: 'setup',
+			command: 'npm ci',
+			ok: true,
+			again: 'check',
+			checkAfter: 'green',
+			ticket: '2',
+			session: 'session-1'
+		};
+		logbook.write(again);
+		expect(logbook.read('1')).toEqual([again]);
+	});
+
 	it('gives back an owed write with the Status note it would make, and the paid entry that clears it', () => {
 		const logbook = make();
 		const note = noteFor(logbook, '1', () => new Date(2026, 9, 30, 9, 3));
