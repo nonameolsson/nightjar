@@ -9,17 +9,16 @@ const LEARN_SO_FAR = [
 	'the-cause',
 	'watching',
 	'spending-and-waiting',
-	'talk-back'
+	'talk-back',
+	'the-review'
 ];
 
 describe('the Handbook’s Learn group', () => {
-	it('lists the Learn Articles in reading order, Talk back on the draft after What it may spend, and when it waits', () => {
+	it('lists the Learn Articles in reading order, The Review after Talk back on the draft', () => {
 		const learn = readHandbook().groups.find((g) => g.name === 'Learn');
 		const slugs = (learn?.items ?? []).map((i) => i.slug);
 		expect(slugs.filter((s) => LEARN_SO_FAR.includes(s))).toEqual(LEARN_SO_FAR);
-		expect(learn?.items.find((i) => i.slug === 'spending-and-waiting')?.title).toBe(
-			'What it may spend, and when it waits'
-		);
 		expect(learn?.items.find((i) => i.slug === 'talk-back')?.title).toBe('Talk back on the draft');
+		expect(learn?.items.find((i) => i.slug === 'the-review')?.title).toBe('The Review');
 	});
 });

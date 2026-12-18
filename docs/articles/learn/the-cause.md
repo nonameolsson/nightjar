@@ -43,7 +43,7 @@ The moves only you can make come first. [`nightjar ui`](../reference/cli.md#nigh
 | --- | --- | --- | --- |
 | Question to answer | Answer or decide | a Session, or the [Preflight](../preflight.md), asked a question | Answer the questions on the Tracker, then give the Go again. |
 | Out of reach | Answer or decide | Nightjar cannot build the Feature or a Ticket as it stands, or a Session reached its cap ([Limits](../limits.md)) | Change the Feature or its Tickets so Nightjar can build them, or build it yourself. |
-| Review not satisfied | Answer or decide | the [Review](../configure.md#review) left issues it could not settle | Settle what the Review left open on the pull request, or merge it as it stands. |
+| Review not satisfied | Answer or decide | the [Review](the-review.md) left issues it could not settle | Settle what the Review left open on the pull request, or merge it as it stands. |
 | Changes requested | Answer or decide | Nightjar did not answer [a request for changes](../pull-request.md#ask-for-changes) | Answer the request for changes on the pull request, or give the Go to have Nightjar try again. |
 | Note to read | Answer or decide | a [Workflow](../workflows.md) wrote a note in place of code | Read the note on the pull request. It holds findings, not code. |
 | Check failed | Fix the code | the check is still red after its fix rounds | Make the repo's check pass on the branch, then give the Go again. |

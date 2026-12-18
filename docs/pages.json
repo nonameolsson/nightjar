@@ -768,6 +768,19 @@
 		"when-you-merge-the-pull-request",
 		"while-it-works-and-when-it-hands-back"
 	],
+	"the-review": [
+		"a-review-round-the-fix-before-you-read",
+		"choices-a-decision-only-you-can-make",
+		"issues-whose-fix-is-it",
+		"one-review-start-to-finish",
+		"settled-asked-once",
+		"standards-and-spec-two-readers-who-never-meet",
+		"the-review",
+		"the-review-a-second-reader-before-the-draft",
+		"the-verdict-nightjar-decides-not-the-model",
+		"what-it-unlocks",
+		"when-rounds-run-out"
+	],
 	"ticket-contract": [
 		"a-features-base-branch",
 		"a-features-repo",

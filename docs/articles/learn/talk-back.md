@@ -20,7 +20,7 @@ Only Feedback from [trusted people](signals-and-the-go.md#trusted-comments-whose
 
 Give the Feature the Go again, and the next Build runs a **Feedback round**. A Session reads all the Feedback no commit has answered yet, and changes the code to answer it. Your check runs, with its fix rounds, as for a Ticket.
 
-The round lands as one commit on the same branch. Nightjar replies to each comment with that commit, and you resolve the threads. It runs before the [Review](../configure.md#review), so the Review reads your changes too.
+The round lands as one commit on the same branch. Nightjar replies to each comment with that commit, and you resolve the threads. It runs before the [Review](the-review.md), so the Review reads your changes too.
 
 A round that cannot answer is thrown away. That is a check that stays red, a Session that says it is blocked, or one that answers nothing. The Feature comes back to you with [needs info](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back), and a comment says what was left unanswered.
 
@@ -79,7 +79,7 @@ To have Nightjar change it again, ask: request changes, or give the Go. A Feedba
 
 A draft asks no one for a review. With [`publish`](../reference/factory-json.md#publish) on, [`--watch`](../reference/cli.md#nightjar-build) can **Publish** a draft: take it out of draft, so it asks for review like any pull request.
 
-It Publishes only a draft that is ready to merge, that no person has engaged with yet. Every Ticket is built, the check is green, the [Review](../configure.md#review) approved, and the Pull checks are green. Every condition: [`publish`](../configure.md#publish-take-ready-drafts-out-of-draft).
+It Publishes only a draft that is ready to merge, that no person has engaged with yet. Every Ticket is built, the check is green, the [Review](the-review.md) approved, and the Pull checks are green. Every condition: [`publish`](../configure.md#publish-take-ready-drafts-out-of-draft).
 
 Publish is as far as Nightjar goes. It never merges a pull request, and never turns one back into a draft. The merge is yours.
 
@@ -112,3 +112,5 @@ With [`publish`](../reference/factory-json.md#publish) on too, the draft would s
 Your review comments are the work order. You talk back on the draft as to a colleague, and the answer lands on the same branch, with a reply to each comment.
 
 You never fix the bot's red CI or its conflicts by hand. Under [`--watch`](../reference/cli.md#nightjar-build), its drafts keep themselves green and mergeable, and stop the moment you step in. And a merge ends the Feature's wait, with nothing to hand back.
+
+Next: [The Review](the-review.md)

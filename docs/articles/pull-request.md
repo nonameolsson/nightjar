@@ -86,7 +86,9 @@ After 5 such rounds on one pull request, a request starts no round. The Feature 
 
 ## Pick a Choice
 
-When the [Review](configure.md#review) leaves an issue for a person with **Choices** (A, B, C), reply in its thread with the letter: `b) keep the log line` picks **B**, with "keep the log line" as your note. The letter may be either case, followed by `.`, `)`, `:` or `,`. A pick from someone who is not trusted picks nothing.
+When the Review leaves you an issue with [Choices](learn/the-review.md#choices-a-decision-only-you-can-make) (A, B, C), pick one by replying in its thread with its letter.
+
+`b) keep the log line` picks **B**, with "keep the log line" as your note. The letter may be either case, followed by `.`, `)`, `:` or `,`. A pick from someone who is not trusted picks nothing.
 
 An issue on a line the diff does not have gets its own place. On GitHub that is a comment headed `Decision N`; you pick with `2B` or `2 b keep the log line`. On Azure Repos it is a thread with no file. A later Review leaves earlier Decision comments as they are.
 
@@ -94,6 +96,6 @@ The next Feedback round carries out each pick and nothing more, and replies with
 
 Once you have picked on every person's issue, a round starts without a Go, as above. It counts toward the same 5. An advisory Review ([`review.fixRounds`](reference/factory-json.md#reviewfixrounds) 0) starts one too.
 
-A picked issue stays **settled**. Every later Review is told your pick and does not raise the issue again, even after a new Go. The body's Review section lists it under **Settled**. This needs a Code host module with `questions`.
+Once a round has carried out your pick, the issue is [settled](learn/the-review.md#settled-asked-once), and the body's Review section lists it under **Settled**. This needs a Code host module with `questions`.
 
 After a round has answered your pick, a later reply in that thread is ordinary feedback.

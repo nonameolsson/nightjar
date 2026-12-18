@@ -290,12 +290,7 @@ The lowest Nightjar version the file needs, as `X.Y.Z` (`"0.9.3"`). An older Nig
 
 ### `review`
 
-The Review reads the whole diff before the draft opens. It runs on two axes, each a fresh Session:
-
-- **Standards** holds the diff to your rules files. It never sees the Feature.
-- **Spec** holds it to the Feature and its Tickets, and marks every acceptance criterion `met`, `not met` or `unverified`. It never sees the rules.
-
-Each axis has its own cap, so a Review costs up to $6.
+The [Review](learn/the-review.md) reads the Feature's whole change on two axes, Standards and Spec, before the draft opens, and these keys tune it.
 
 | Key | What it does |
 | --- | --- |
@@ -303,19 +298,7 @@ Each axis has its own cap, so a Review costs up to $6.
 | `model`, `effort` | The Review's own. Give it a stronger model than the Tickets build on, such as `opus` over `sonnet`, as a different model finds different issues. |
 | `standards` | The coding standards file; `CODING_STANDARDS.md` when the base branch has one. Without any rules file, Standards is skipped. |
 | `fixRounds` | Review rounds a build gets (0 to 5, default 3). `0` makes the Review advisory. |
-| `usd`, `minutes` | `usd` (default 3) and `minutes` (default 10) cap the review's Sessions, and the Retro's and the judge of Takes too. |
-
-**What it reads.** The standards file, `CLAUDE.md`, `AGENTS.md` and the `rules` file, from the base branch, not the Feature's. A Feature that edits one is reviewed against the old version. Nightjar adds no reviewer from another vendor ([ADR 0013](../adr/0013-a-second-opinion-is-the-code-hosts-not-nightjars.md)).
-
-**Issues.** Each issue says who should fix it: `agent` (a Session can) or `person` (a decision for you). A `person` issue that is a choice between known ways comes with 2 to 4 **Choices**, A first and recommended ([Pick a Choice](pull-request.md#pick-a-choice), [ADR 0020](../adr/0020-a-persons-issue-offers-choices-and-a-pick-outlasts-the-build.md)).
-
-**The verdict.** Nightjar decides it, not the model. The Review approves only when both axes finished with no issue and no criterion `not met`. An `unverified` criterion becomes an `agent` issue, and so does a `met` one resting only on tests [Proof](proof.md) found `not proven`.
-
-**Review rounds.** On a complete Feature, an `agent` issue starts a **Review round**: a Session fixes the issues, the check runs, and it lands as a commit with a `Factory-Review:` trailer. Then both axes run again. A round may decline an issue with a reason; the next Review is told, and the pull request lists it. A failed round is kept on the `-attempt-review` side branch, and no more rounds run.
-
-**When rounds run out** with any issue open, the Feature gets [`ready-for-human`](reference/signals.md#ready-for-human), and the draft is never published on its own. `person` issues never get a round: they go straight to the draft's **Still open** list and its Review threads. A partial build's Review is advisory.
-
-The pull request body lists each Review and round in order. The comment on the pull request carries the last Review.
+| `usd`, `minutes` | `usd` (default 3) and `minutes` (default 10) cap the review's Sessions, each axis on its own, so a Review costs up to twice `usd`. They cap the Retro's and the judge of Takes too. |
 
 ## Azure DevOps
 

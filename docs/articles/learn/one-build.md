@@ -92,7 +92,7 @@ Nightjar keeps the Assumptions in the Ticket's commit message, and lists them in
 
 ## The draft pull request
 
-After the last Ticket, the [Review](../configure.md#review) reads the whole change before the draft opens.
+After the last Ticket, the [Review](the-review.md) reads the whole change before the draft opens.
 
 Then Nightjar pushes the branch and opens one **draft pull request** on your Code host. The branch is named `factory/<id>-<title>`, which `factory.json`'s [`branchPrefix`](../reference/factory-json.md#branchprefix) changes. It holds one commit per Ticket.
 

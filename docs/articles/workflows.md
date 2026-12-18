@@ -218,7 +218,7 @@ Pair it with checks that have the network, which Nightjar runs outside the sandb
 
 ### `code-review` fixes before the Review
 
-Every build already ends with the [Review](configure.md#review). `code-review` does three things the Review doesn't:
+Every build already ends with the [Review](learn/the-review.md). `code-review` does three things the Review doesn't:
 
 - **It fixes, and it runs first.** By the time the Review reads the diff, what a Session can clear is gone, so fewer Features come back for a round.
 - **It reads the Feature as one change.** It catches two Tickets that named one thing twice, or wrote the same helper twice.
