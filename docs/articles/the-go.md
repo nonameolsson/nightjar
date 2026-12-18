@@ -65,12 +65,22 @@ An earlier Ticket of the Feature may have done what a later one asks. The later 
 
 A Session that says it built the Ticket and changed no file, without answering already done, is handed back with the Cause Out of reach. The comment quotes what the Session said, so the reason is on the Ticket.
 
+### A Ticket whose body fails the contract
+
+A Ticket that fails the [Ticket contract](../ticket-contract.md), such as one with no "Acceptance criteria" heading, starts no Session. It is handed back with the Cause **Ticket to fix**, because nobody asked a question: the fix is an edit of the Ticket's body.
+
+- **A Ticket of a Feature** gets its own comment, which lists each fault. The Feature's comment names the Ticket and its faults too, and its Next step says to fix the Ticket's body, then put the ready Signal back and give the Go again.
+- **A Lone issue** gets one comment, not two, and its Status note lists the same faults. Its Next step is to edit the issue's body, then remove [`needs-info`](reference/signals.md#needs-info) and add the Go. A Lone issue needs no ready Signal.
+
+When the check runs is in [Before the Preflight](preflight.md#before-the-preflight).
+
 ## The Cause of a hand-back
 
 Every hand-back records its **Cause**: why the Feature or Ticket waits. The build picks it from a fixed list where it hands back, never from the reason's text:
 
 - Question to answer
-- Out of reach
+- Out of reach (the Preflight's answer, a Session's budget, a Session that changed no file, a Workflow, Base or Repo line Nightjar cannot build)
+- Ticket to fix (a Ticket's body fails the [Ticket contract](../ticket-contract.md))
 - Review not satisfied
 - Check failed
 - Pull checks red
