@@ -1,12 +1,11 @@
 # The Nightjar guide
 
-Nightjar builds your repo's Features while nobody is at the keyboard, and opens a draft pull request for you to review: [What Nightjar solves](learn/what-nightjar-solves.md) says how. The examples use a made-up repo, `acme/widgets`, and a word with a dotted underline is one of Nightjar's own: point at it or tap it to see what it means.
+Nightjar builds your repo's Features while nobody is at the keyboard, and opens a draft pull request for you to review: [What Nightjar solves](learn/what-nightjar-solves.md) says how. The examples use a made-up repo, `acme/widgets`, and a word with a dotted underline is one of Nightjar's own: point at it or tap it to see what it means. A word like Signal or Go is new to you? Read the [Learn](#learn) group after Get started, in order: each Article teaches one idea.
 
 ## Get started
 
 - [Install](install.md): you are setting up your machine
 - [Your first Feature](first-feature.md): you want to see one build end to end
-- [Words you'll meet](words.md): a word like Signal or Go is new to you
 - [`nightjar init` in full](init.md): you want every question, file and flag of the setup, or to script it
 - [Read a run from your own code](client.md): your own tool should show what Nightjar is doing, or check Tickets the way it does
 
@@ -71,6 +70,7 @@ Nightjar builds your repo's Features while nobody is at the keyboard, and opens 
 
 ## Reference
 
+- [Words you'll meet](words.md): a word like Signal or Go is new to you, and you want it in one line
 - [The Ticket contract](../ticket-contract.md): you want every rule a Feature and its Tickets follow
 - [CLI commands](reference/cli.md): you want every command and its flags
 - [`factory.json` keys](reference/factory-json.md): you want every key, its type and its default

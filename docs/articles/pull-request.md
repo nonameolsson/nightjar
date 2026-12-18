@@ -15,7 +15,7 @@ Merging the draft closes the Tickets it built, and the Feature once every Ticket
 
 ## Read the body
 
-Read **Assumptions** first: it is where you check what the agent guessed. The body has these parts, in order:
+Read the Assumptions first: it is where you check what the agent guessed. The body has these parts, in order:
 
 1. **Why the build ended**, in one line, at the commit it ended on. For example: "Nightjar's build ended at `7ef6dbb`: it built 3 of 3 Tickets, and the check passed." It never says where the Feature stands now, as that changes once you push or merge. The Status note on the Feature says that ([ADR 0049](../adr/0049-the-pull-request-body-records-the-build-and-never-says-the-features-state.md)).
 2. **What was built.**

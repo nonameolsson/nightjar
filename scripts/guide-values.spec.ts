@@ -36,19 +36,14 @@ const label = (signal: Signal) =>
 const caseFileKb = String(
 	Math.round(Object.values(SECTION_BYTES).reduce((sum, bytes) => sum + bytes, 0) / 1024)
 );
-// The waits between a passing fault's tries, in minutes, and the try whose stop hands the Feature back, as words.md says them.
+// The waits between a passing fault's tries, in minutes, as the Articles say them.
 const retryWaits = Array.from({ length: PASSING_TRIES - 1 }, (_, i) =>
 	String(waitAfter(i + 1) / 60_000)
 ).join(' and then ');
-const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth'];
-const lastTry = ORDINALS[PASSING_TRIES - 1] ?? String(PASSING_TRIES);
 const allLabels = `${SIGNALS.slice(0, -1).map(label).join(', ')} and ${label('explore')}`;
 
 // Each default an Article quotes: the Article, the constant, and the words it quotes it in.
 const QUOTED: readonly (readonly [string, string, string])[] = [
-	['words.md', 'DEFAULT_DAILY_USD', `$${daily} unless`],
-	['words.md', 'FIRST_WAIT_MS, WAIT_GROWTH', `again on its own, ${retryWaits} minutes later`],
-	['words.md', 'PASSING_TRIES', `After the ${lastTry} such stop in a row`],
 	['run.md', 'FIRST_WAIT_MS, WAIT_GROWTH', `again on its own, ${retryWaits} minutes later`],
 	[
 		'troubleshooting.md',
@@ -109,12 +104,6 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	],
 	['configure.md', 'DEFAULT_SIGNAL_NAMES', `The defaults are ${allLabels}.`],
 	['configure.md', 'DEFAULT_MARK', `\`${DEFAULT_MARK}\` unless you rename it`],
-	['words.md', 'DEFAULT_SIGNAL_NAMES.go', `| ${label('go')} |`],
-	['words.md', 'DEFAULT_SIGNAL_NAMES.ready', `| ${label('ready')} |`],
-	['words.md', 'DEFAULT_SIGNAL_NAMES.working', `| ${label('working')} |`],
-	['words.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `| ${label('needsInfo')} |`],
-	['words.md', 'DEFAULT_SIGNAL_NAMES.human', `| ${label('human')} |`],
-	['words.md', 'DEFAULT_SIGNAL_NAMES.explore', `| ${label('explore')} |`],
 	['first-feature.md', 'DEFAULT_SIGNAL_NAMES.go', `add the label ${label('go')}`],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.go', `add the label ${label('go')}`],
 	['troubleshooting.md', 'DEFAULT_SIGNAL_NAMES.go', `the Go, ${label('go')}`],
