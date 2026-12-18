@@ -57,6 +57,7 @@ const SCENARIOS = [
 	'review-approved',
 	'review-ran-out',
 	'review-fix-failed',
+	'step-rounds',
 	'fleet',
 	'many-repos',
 	'sweep',
@@ -1464,6 +1465,7 @@ if (
 	scenario === 'two-builds' ||
 	scenario === 'stopped' ||
 	scenario === 'review-round' ||
+	scenario === 'step-rounds' ||
 	scenario === 'conflict-fix' ||
 	scenario === 'long-session'
 )
@@ -1481,6 +1483,7 @@ if (
 	scenario === 'two-builds' ||
 	scenario === 'stopped' ||
 	scenario === 'review-round' ||
+	scenario === 'step-rounds' ||
 	scenario === 'conflict-fix' ||
 	scenario === 'fleet' ||
 	scenario === 'many-repos' ||
@@ -1560,30 +1563,65 @@ if (
 		ticket: '1'
 	});
 	building(11, { kind: 'ticketStarted', ticket: '3' });
+	// `step-rounds`: the Workflow's Polish Step, which goes round up to 3 times, is in its second round. Its first round left two items; Audit, which may go round twice, has not started, and lint-fix, with no until, ran once on each Ticket
+	const rounding = scenario === 'step-rounds';
+	if (rounding) {
+		ran('272', 10.5, '3', 'build', 's-272-3', 1.1, 'built');
+		building(10, { kind: 'ticketBuilt', commit: 'c3d4e5f', ticket: '3' });
+		building(9.5, {
+			kind: 'stepVerdict',
+			workflow: 'default',
+			step: 'lint-fix',
+			verdict: 'done',
+			left: [],
+			ticket: '3'
+		});
+		ran('272', 8, null, 'step', 's-272-polish', 0.6, 'default/polish: round 1');
+		building(7, {
+			kind: 'stepRound',
+			workflow: 'default',
+			step: 'polish',
+			round: 1,
+			rounds: 3,
+			holds: false,
+			left: [
+				'src/views.css: the hover colour is a raw hex',
+				'src/views-list.ts: the empty state has no heading'
+			],
+			session: 's-272-polish'
+		});
+	}
 	const reviewing = scenario === 'review-round';
 	// a Conflict fix works on the pull request, so it has no Ticket either
 	const conflicting = scenario === 'conflict-fix';
-	const wholeFeature = reviewing || conflicting;
+	const wholeFeature = reviewing || conflicting || rounding;
 	file.doing({
 		kind: 'building',
 		feature: '272',
 		title: 'Custom <views>',
-		// a Review round works on the whole Feature, so it has no Ticket
+		// a Review round, or a Step after all Tickets, works on the whole Feature, so it has no Ticket
 		ticket: wholeFeature ? null : '3',
-		step: reviewing ? 'reviewRound' : conflicting ? 'conflicts' : 'build',
-		round: reviewing ? 2 : 1,
+		step: reviewing ? 'reviewRound' : conflicting ? 'conflicts' : rounding ? 'step' : 'build',
+		...(rounding ? { stepName: 'polish' } : {}),
+		round: reviewing ? 2 : rounding ? 2 : 1,
 		rounds: reviewing ? 2 : 3,
 		session: 'dev',
 		startedAt: ago(4),
 		featureStartedAt: ago(20),
-		// its Workflow, whose Steps the card names under its Steps bar
+		// its Workflow, whose Steps the card names under its Steps bar; a Step with an `until` says how many rounds it may run
 		workflow: {
 			name: 'default',
-			steps: [
-				{ name: 'lint-fix', point: 'afterEachTicket' },
-				{ name: 'critique', point: 'afterAllTickets' },
-				{ name: 'polish', point: 'afterAllTickets' }
-			]
+			steps: rounding
+				? [
+						{ name: 'lint-fix', point: 'afterEachTicket' },
+						{ name: 'polish', point: 'afterAllTickets', rounds: 3 },
+						{ name: 'audit', point: 'afterAllTickets', rounds: 2 }
+					]
+				: [
+						{ name: 'lint-fix', point: 'afterEachTicket' },
+						{ name: 'critique', point: 'afterAllTickets' },
+						{ name: 'polish', point: 'afterAllTickets', rounds: 3 }
+					]
 		},
 		tickets: wholeFeature
 			? [

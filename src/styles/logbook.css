@@ -288,6 +288,8 @@
 .lb-rows { list-style: none; margin: 0 0 var(--space-1) var(--space-4); padding: 0; }
 .lb-rr { border-radius: 6px; }
 .lb-rr button { align-items: center; background: none; border: 0; border-radius: 6px; color: inherit; cursor: pointer; display: flex; flex-wrap: wrap; font: inherit; gap: var(--space-0_5) var(--space-3); min-height: 44px; padding: var(--space-1) var(--space-2); text-align: left; width: 100%; }
+/* a round of a Step that goes round is a row to read, not a button: it has no entries of its own */
+.lb-rrs { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-3); min-height: 44px; padding: var(--space-1) var(--space-2); }
 .lb-rr button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .lb-rr button[aria-expanded="true"] { background: color-mix(in oklab, var(--accent) 12%, var(--bg)); }
 .lb-here, .lb-sp h3 a.lb-here { outline: 2px solid var(--blue); outline-offset: -2px; }

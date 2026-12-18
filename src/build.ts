@@ -266,6 +266,7 @@ import {
 	type FixEnd,
 	type FixWork,
 	type Halt,
+	shownStep,
 	type StepRound,
 	type WorkflowConfig,
 	type WorkflowRun,
@@ -916,9 +917,7 @@ async function startFeature(
 		// the branch its own is cut from, which the Fleet shows beside the Build
 		base: base !== null && 'branch' in base ? base.branch : setup.baseBranch,
 		workflow: chosen.kind === 'workflow' ? chosen.name : null,
-		...(chosen.kind === 'workflow'
-			? { steps: chosen.workflow.steps.map((s) => ({ name: s.name, point: s.point })) }
-			: {})
+		...(chosen.kind === 'workflow' ? { steps: chosen.workflow.steps.map(shownStep) } : {})
 	});
 	await signals.on('working');
 	await signals.off('go');
@@ -1720,7 +1719,7 @@ function withWorkflow(show: ShowBuilding, chosen: Chosen): ShowBuilding {
 	if (chosen.kind !== 'workflow') return show;
 	const workflow = {
 		name: chosen.name,
-		steps: chosen.workflow.steps.map((s) => ({ name: s.name, point: s.point }))
+		steps: chosen.workflow.steps.map(shownStep)
 	};
 	return (at) => ({ ...show(at), workflow });
 }
@@ -2231,6 +2230,18 @@ class FeatureRun {
 					left: [...report.left],
 					...(report.ticket === null ? {} : { ticket: report.ticket }),
 					...(session === undefined ? {} : { session })
+				}),
+			roundEnded: ({ step, ticket, round, rounds, holds, left, session }) =>
+				this.note({
+					kind: 'stepRound',
+					workflow: workflow.name,
+					step: step.name,
+					round,
+					rounds,
+					holds,
+					left: [...left],
+					...(ticket === null ? {} : { ticket }),
+					session
 				}),
 			building: (ticket, session, rounds, attempt, step) =>
 				this.building(ticket, 'step', session, rounds, attempt, step),

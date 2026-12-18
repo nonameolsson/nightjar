@@ -6,7 +6,7 @@ What each release of Nightjar added, improved and fixed. Each entry is one Featu
 
 See on a Feature's Logbook map which Review round is in flight, what each round asked for, and when the Feature comes back to you.
 
-The Review is one part with a column for each round, Standards above Spec, each with a mark and a word. An issue only you can settle wears the amber diamond; one a Session can fix wears a grey loop. The fix between two rounds sits on the arrow, and the rounds still to run are dashed. A Review handed back turns amber, and its draft pull request says "opened: your move" with the issues Still open. Built Tickets fold into one stacked box.
+The Review is one part with a column for each round, Standards above Spec, each with a mark and a word. An issue only you can settle wears the amber diamond; one a Session can fix wears a grey loop. The fix between two rounds sits on the arrow, and the rounds still to run are dashed. A Review handed back turns amber, and its draft pull request says "opened: your move" with the issues Still open. Built Tickets fold into one stacked box, and a Workflow Step that goes round (one with an `until`) is drawn the same way, a column for each round with the items it left.
 
 Feature: #1322.
 

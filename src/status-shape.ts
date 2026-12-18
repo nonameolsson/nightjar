@@ -118,6 +118,8 @@ export interface WorkflowShown {
 	readonly steps: readonly {
 		readonly name: string;
 		readonly point: 'afterEachTicket' | 'afterAllTickets';
+		// for a Step with an `until`, the most rounds it may run; older files lack it
+		readonly rounds?: number;
 	}[];
 }
 

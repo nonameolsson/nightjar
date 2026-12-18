@@ -74,6 +74,10 @@ export function markSvg(kind: MarkKind, cx: number, cy: number, size = 1): Html 
 	}
 }
 
+// A mark in a line of text: a small SVG of the one shape.
+export const markIcon = (kind: MarkKind) =>
+	html`<svg class="lb-mk" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" focusable="false">${markSvg(kind, 7, 7)}</svg>`;
+
 // The tone of a word: approved in Built green, yours in amber, reading in Blue Ink, a fault in red, the rest in Ink or Muted.
 export type Tone = 'ok' | 'ask' | 'live' | 'fault' | 'plain' | 'quiet';
 
@@ -83,7 +87,7 @@ export interface Said {
 	readonly tone: Tone;
 }
 
-const bold = (tone: Tone) => tone === 'ok' || tone === 'ask';
+export const bold = (tone: Tone) => tone === 'ok' || tone === 'ask';
 
 // What an axis of a round says, as its mark and word. An issue that is the person's makes the axis theirs: it wears the amber diamond and says yours; issues a Session can fix wear the grey loop and are counted.
 export function axisSaid(a: RoundAxis): Said {
@@ -345,7 +349,7 @@ export function reviewDrawing(model: ReviewModel, head: ReviewHead, ids: ReviewI
 	return { width, height, body, controls };
 }
 
-const TONE_CLASS = {
+export const TONE_CLASS = {
 	ok: 'wm-w lb-w-ok',
 	ask: 'wm-w lb-w-ask',
 	live: 'wm-w lb-w-live',

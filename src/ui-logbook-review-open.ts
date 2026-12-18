@@ -16,21 +16,16 @@ import {
 	fixIdOf,
 	fixSaid,
 	fixWord,
-	markSvg,
+	markIcon,
 	roundIdOf,
 	roundTitle,
 	roundWord,
 	slotsOf,
-	type MarkKind,
 	type ReviewIds
 } from './ui-logbook-review-map.js';
 import { sessionHref } from './ui-links.js';
 import type { View } from './ui-views.js';
 import { dollars, KIND_TEXT } from './view-text.js';
-
-// A mark in a line of text: a small SVG of the one shape.
-const markIcon = (kind: MarkKind) =>
-	html`<svg class="lb-mk" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" focusable="false">${markSvg(kind, 7, 7)}</svg>`;
 
 // Where an issue sits: its file and line, where it names a file; an issue of a criterion names its Ticket (`#12`) instead, which is no file.
 const whereOf = (i: { readonly file: string; readonly line?: number }): Html =>

@@ -6099,6 +6099,52 @@ describe('the cost split in the pull request', () => {
 		);
 	});
 
+	it('logs the rounds a Step with an until may run, and how each round ended, for the Logbook map', async () => {
+		const world = makeWorld();
+		const polish = {
+			name: 'polish',
+			prompt: 'polish it',
+			point: 'afterAllTickets',
+			until: 'it shines',
+			maxRounds: 3
+		} as const;
+		const critique = { name: 'critique', prompt: 'look', point: 'afterAllTickets' } as const;
+		feature(world, '**Workflow:** ui');
+		world.stepAgent = (req) =>
+			req.step.name === 'polish'
+				? stepDone(req, {
+						untilHolds: req.round === 2,
+						left: req.round === 2 ? [] : ['the hover colour is a raw hex']
+					})
+				: stepDone(req);
+		await buildFeature(
+			deps(world),
+			setup(world, { workflows: { ui: { steps: [polish, critique] } } }),
+			'1'
+		);
+
+		// a Step with no until names no limit, and logs no round
+		expect(loggedOf(world, 'buildStarted')).toMatchObject([
+			{
+				steps: [
+					{ name: 'polish', point: 'afterAllTickets', rounds: 3 },
+					{ name: 'critique', point: 'afterAllTickets' }
+				]
+			}
+		]);
+		expect(loggedOf(world, 'stepRound')).toMatchObject([
+			{
+				workflow: 'ui',
+				step: 'polish',
+				round: 1,
+				rounds: 3,
+				holds: false,
+				left: ['the hover colour is a raw hex']
+			},
+			{ workflow: 'ui', step: 'polish', round: 2, rounds: 3, holds: true, left: [] }
+		]);
+	});
+
 	it('lists each model with its dollars and tokens, summed over the run', async () => {
 		const world = makeWorld();
 		world.models = [

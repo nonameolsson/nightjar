@@ -160,6 +160,41 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		expect(entries?.[4]).toMatchObject({ left: [{ id: 'review:2' }], session: 'session-4' });
 	});
 
+	it('gives back the round of a Step that goes round, and the limits its build named, as written', () => {
+		const logbook = make();
+		const note = noteFor(logbook, '1', () => new Date(2026, 9, 30, 9, 3));
+		note({
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'nightjar/1',
+			workflow: 'w',
+			steps: [
+				{ name: 'polish', point: 'afterAllTickets', rounds: 3 },
+				{ name: 'lint', point: 'afterEachTicket' }
+			]
+		});
+		note({
+			kind: 'stepRound',
+			workflow: 'w',
+			step: 'polish',
+			round: 1,
+			rounds: 3,
+			holds: false,
+			left: ['a.ts: unused import']
+		});
+		const entries = logbook.read('1');
+		expect(entries?.[0]).toMatchObject({
+			steps: [{ name: 'polish', rounds: 3 }, { name: 'lint' }]
+		});
+		expect(entries?.[1]).toMatchObject({
+			kind: 'stepRound',
+			round: 1,
+			rounds: 3,
+			holds: false,
+			left: ['a.ts: unused import']
+		});
+	});
+
 	it('dates what a writer for one Feature notes, and files it under that Feature', () => {
 		const logbook = make();
 		const note = noteFor(logbook, '1', () => new Date(2026, 9, 30, 9, 3));

@@ -92,9 +92,15 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		base: z.string().optional(),
 		// the Feature's Workflow, null with none
 		workflow: z.string().nullable(),
-		// the Workflow's Steps, each at its point; older entries lack it
+		// the Workflow's Steps, each at its point, and for a Step with an `until` the most rounds it may run; older entries lack it
 		steps: z
-			.array(z.object({ name: z.string(), point: z.enum(['afterEachTicket', 'afterAllTickets']) }))
+			.array(
+				z.object({
+					name: z.string(),
+					point: z.enum(['afterEachTicket', 'afterAllTickets']),
+					rounds: z.number().optional()
+				})
+			)
 			.optional()
 	}),
 	// factory.json's setup command ran in a new worktree
@@ -188,6 +194,16 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		verdict: z.enum(['done', 'unmet', 'undone']),
 		why: z.string().optional(),
 		rounds: z.number().optional(),
+		left: z.array(z.string())
+	}),
+	// a round of a Step with an `until` ended: round `round` of the `rounds` the Step may run, whether its condition `holds` after it, and what is `left` to do (the Step's own list). The Step's last round is followed by its stepVerdict.
+	z.object({
+		kind: z.literal('stepRound'),
+		workflow: z.string(),
+		step: z.string(),
+		round: z.number(),
+		rounds: z.number(),
+		holds: z.boolean(),
 		left: z.array(z.string())
 	}),
 	// the build's capture of the Feature's pages before its Review: the screenshots `taken` and `notTaken`; `skipped`, with `why`, when no file the branch changes matches the Workflow's capture.changed, so nothing was served or taken

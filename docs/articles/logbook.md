@@ -10,7 +10,7 @@ It stays on your machine. Nothing in it is posted to the pull request or the Tra
 
 In [`nightjar ui`](reference/cli.md#nightjar-ui), click a Feature's card on Today, the Board or the Table, or a Build on the [Fleet](fleet.md). The Logbook is at `/features/<id>`.
 
-The top says where the build stands. Under it, a map shows the build's parts, such as each Ticket and the Review. Click a part to read its entries. A loop on a part means it went round again. Here the draft conflicts with its base branch, and a Conflict fix is running:
+The top says where the build stands. Under it, a map shows the build's parts, such as each Ticket and the Review. Click a part to read its entries. A loop over a part means it went round again inside one Session. Here the draft conflicts with its base branch, and a Conflict fix is running:
 
 ![The Logbook of a Feature in nightjar ui while a Conflict fix runs on its pull request](https://nonameolsson.github.io/nightjar/pictures/conflict-fix.png)
 
@@ -37,6 +37,20 @@ The Review ends one of two ways:
 - **Handed back.** The rounds ran out with changes still asked, or a fix failed. The Review turns amber and says "Handed back: your move". The draft pull request box says "opened: your move" and how many issues are Still open. What to do next is under [When a build hands a Feature back](#when-a-build-hands-a-feature-back-and-when-it-merges).
 
 A Feature built again gets a new Review part for that run, with its own rounds.
+
+## How a Step that goes round reads on the map
+
+A [Workflow](workflows.md) Step with an `until` runs again while its condition does not hold, up to its `maxRounds`. The map draws it the way it draws the Review, so a Feature reads one way throughout:
+
+- **Before it runs**, it is a dashed box: "up to 3 rounds".
+- **Each round** is a column with one row: a mark and a word. *running* has the turning Building mark. *3 left* has the grey loop, and says how many items the Step listed as still to do. *done* has the filled disc: its condition held.
+- **Between two rounds** is an "again" arrow.
+- **A round not run yet** is a dashed slot, "Round 3 of 3, if items left".
+- **When the Step ends**, the slots it never needed go. Its header says "done in 2 rounds", or "condition unmet after 3 rounds".
+
+A Step with no `until` runs once and stays one box. A Step run before Nightjar logged its rounds also stays a box, with a loop over it. A loop over a box means the part went round again inside one Session, such as a Ticket's fix rounds on a red check. A loop of Sessions, the Review's fixes or a Step's rounds, is columns.
+
+A Step that runs after each Ticket is one part for all its runs. The map draws its latest run.
 
 ## Open a round or a fix
 

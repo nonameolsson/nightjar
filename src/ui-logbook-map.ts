@@ -14,6 +14,8 @@ import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import { reviewOf, type ReviewModel } from './ui-logbook-review.js';
 import { reviewPanels, reviewStack } from './ui-logbook-review-open.js';
 import { liveMark, reviewDrawing, type ReviewIds } from './ui-logbook-review-map.js';
+import { stepOf, type StepModel } from './ui-logbook-step.js';
+import { stepDrawing, stepSaid, stepStack } from './ui-logbook-step-map.js';
 import type { View } from './ui-views.js';
 import { AXIS_NAMES } from './prompt.js';
 import { handbookHref } from './handbook/handbook.js';
@@ -75,7 +77,9 @@ export interface Part {
 	merged?: MergedPull;
 	// a Review part: its rounds, the fixes between them and how it ended
 	review?: ReviewModel;
-	// a Review the run building now has not reached yet, drawn dashed with the rounds it may run
+	// a Step that goes round (it has an `until`): its rounds, as the Logbook and the status file say them, up to its limit
+	steps?: StepModel;
+	// a Review the run building now has not reached yet, or a Step that goes round, drawn dashed with the rounds it may run
 	ahead?: true;
 	// a second line under how it stands: the draft pull request of a Review handed back counts the issues Still open
 	also?: string;
@@ -190,6 +194,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'fixStopped':
 			return e.ticket === undefined ? null : `ticket:${e.ticket}`;
 		case 'stepVerdict':
+		case 'stepRound':
 			return `step:${e.step}`;
 		case 'review':
 		case 'reviewSkipped':
@@ -212,7 +217,13 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 }
 
 // Which part a Session works in: a Ticket's build, Quick round, fix round or judge of its Takes, else by its kind. A Review round, or a Quick or fix round on no Ticket after the run's Review, is a fix inside the Review (`review`, the run's own: `reviewKey`); a build on no Ticket is in the part before it; a Step round belongs to the Step its verdict names after it, so it takes a part of its own until then.
-function sessionKey(s: LoggedSession, current: string | null, reviewed: boolean): string {
+function sessionKey(
+	s: LoggedSession,
+	current: string | null,
+	reviewed: boolean,
+	// the Step the build was in ended with its verdict: a Step round after it is another Step's
+	stepEnded: boolean
+): string {
 	if (s.ticket !== null && (s.kind === 'build' || s.kind === 'judge' || resumes(s.kind))) {
 		return `ticket:${s.ticket}`;
 	}
@@ -221,7 +232,7 @@ function sessionKey(s: LoggedSession, current: string | null, reviewed: boolean)
 		case 'fix':
 			return reviewed ? 'review' : (current ?? 'start');
 		case 'step':
-			return current?.startsWith('step') === true ? current : 'step:?';
+			return current?.startsWith('step') === true && !stepEnded ? current : 'step:?';
 		case 'reviewRound':
 			return 'review';
 		case 'build':
@@ -340,6 +351,11 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 	// the run the Logbook is in, by its `buildStarted` entries, and whether that run has reached its Review
 	let run = 0;
 	let reviewed = false;
+	// the Step the build was in ended with its verdict, so a Step round now is another Step's
+	let stepEnded = false;
+	// the round limit of each Step that goes round, as the Workflow of the latest build names it, and its Steps in order (`buildStarted`)
+	const limits = new Map<string, number>();
+	let stepList: readonly { name: string; point: string; rounds?: number | undefined }[] = [];
 	// each run's hand-back for its Review, by its Review part: it comes after the draft opens, so it is in another part
 	const handedBack = new Map<string, Extract<LogbookEntry, { kind: 'handed' }>>();
 	// `review` is the Review of the run the Logbook is in
@@ -368,7 +384,8 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 	};
 	for (const [at, item] of book.items.entries()) {
 		if (item.kind === 'session') {
-			into(ofRun(sessionKey(item.session, current, reviewed)), item, at);
+			into(ofRun(sessionKey(item.session, current, reviewed, stepEnded)), item, at);
+			if (item.session.kind === 'step') stepEnded = false;
 			if (item.session.kind === 'review') reviewed = true;
 			continue;
 		}
@@ -386,24 +403,32 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 		if (e.kind === 'buildStarted') {
 			run += 1;
 			reviewed = false;
+			stepList = e.steps ?? [];
+			for (const s of stepList) if (s.rounds !== undefined) limits.set(s.name, s.rounds);
 		}
 		let key = entryKey(e, current);
 		if (key !== null) key = ofRun(key);
-		// a Step's verdict names the part its rounds ran in before it
-		if (e.kind === 'stepVerdict' && current === 'step:?') {
+		// a Step's verdict, or the end of one of its rounds, names the part its rounds ran in before it; a Step that ran before, after another Ticket, goes on in its part
+		if ((e.kind === 'stepVerdict' || e.kind === 'stepRound') && current === 'step:?') {
 			const pending = parts.get('step:?');
 			if (pending !== undefined) {
 				parts.delete('step:?');
-				const named = { ...pending, key: `step:${e.step}`, name: e.step };
-				parts.set(named.key, named);
-				current = named.key;
+				const named = `step:${e.step}`;
+				const before = parts.get(named);
+				if (before === undefined) parts.set(named, { ...pending, key: named, name: e.step });
+				else {
+					before.items.push(...pending.items);
+					before.visits += 1;
+				}
+				current = named;
 				const was = settled.get('step:?');
-				if (was !== undefined) settled.set(named.key, was);
+				if (was !== undefined) settled.set(named, was);
 			}
 		}
 		if (e.kind === 'review') reviewed = true;
 		key ??= current ?? 'start';
 		into(key, item, at);
+		if (e.kind === 'stepVerdict') stepEnded = true;
 		const standing = standingOf(e);
 		const part = parts.get(key);
 		if (standing !== null && part !== undefined) {
@@ -467,6 +492,41 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 		settled.set(key, Infinity);
 	}
 	const liveIn = live === null ? null : ofRun(liveKey(live));
+	// the Steps of the build now, in the order it runs them, with the most rounds each that goes round may run: the status file's, else the latest build's in the Logbook
+	const workflowSteps = live?.workflow?.steps ?? stepList;
+	for (const s of workflowSteps) if (s.rounds !== undefined) limits.set(s.name, s.rounds);
+	// a Step that goes round the build has not reached yet is drawn dashed, with the rounds it may run, before the Review it comes ahead of
+	if (live !== null && BEFORE_REVIEW.includes(live.step)) {
+		const order = [
+			...workflowSteps.filter((s) => s.point === 'afterEachTicket'),
+			...workflowSteps.filter((s) => s.point === 'afterAllTickets')
+		];
+		const now = live.step === 'step' ? order.findIndex((s) => s.name === live.stepName) : -1;
+		for (const [i, s] of order.entries()) {
+			const key = `step:${s.name}`;
+			if (s.rounds === undefined || i <= now || parts.has(key) || key === liveIn) continue;
+			parts.set(key, {
+				key,
+				...partOfKey(key),
+				items: [],
+				visits: 1,
+				state: 'neutral',
+				said: `up to ${String(s.rounds)} ${s.rounds === 1 ? 'round' : 'rounds'}`,
+				past: false,
+				then: null,
+				ahead: true
+			});
+		}
+	}
+	// a Step that goes round is its rounds, up to its limit; a Step that runs once stays a box
+	for (const part of parts.values()) {
+		if (part.kind !== 'step' || part.ahead === true || part.key === 'step:?') continue;
+		const model = stepOf(
+			part.items.map(({ item }) => item),
+			{ limit: limits.get(part.name), live: liveIn === part.key ? live : null }
+		);
+		if (model !== null) part.steps = model;
+	}
 	// the run building now is before its Review: the Review it will reach is drawn ahead, dashed, with the rounds it may run
 	const own = reviewKey(run);
 	if (
@@ -795,8 +855,16 @@ export function reviewSaid(part: Part): string {
 const drawnAsRounds = (part: Part): part is Part & { review: ReviewModel } =>
 	part.review !== undefined && part.ahead !== true && part.review.rounds.length > 0;
 
-// How a part stands in words where the table and its detail say it: a Review as its header says it.
-const partSaid = (part: Part) => (drawnAsRounds(part) ? reviewSaid(part) : saidText(part));
+// A Step that goes round and has run is drawn as columns too, one per round; a Step not yet run, or one that runs once, is a box.
+const drawnAsSteps = (part: Part): part is Part & { steps: StepModel } =>
+	part.steps !== undefined && part.ahead !== true && part.steps.rounds.length > 0;
+
+// How a part stands in words where the table and its detail say it: a Review or a Step that goes round as its header says it.
+function partSaid(part: Part): string {
+	if (drawnAsRounds(part)) return reviewSaid(part);
+	if (drawnAsSteps(part)) return stepSaid(part.steps) ?? saidText(part);
+	return saidText(part);
+}
 
 // The Tickets fold into one stacked box once every one is built and the build has gone on past them: they are at its first Ticket's place, and nothing building or failed hides in it.
 function foldOf(parts: readonly Part[]): number[] {
@@ -871,7 +939,9 @@ interface Placed {
 
 function mapSvg(parts: readonly Part[]): Html {
 	const folded = foldOf(parts);
-	const boxes = parts.filter((p, i) => !drawnAsRounds(p) && !folded.includes(i));
+	const boxes = parts.filter(
+		(p, i) => !drawnAsRounds(p) && !drawnAsSteps(p) && !folded.includes(i)
+	);
 	const boxH = PAD * 2 + Math.max(4, ...boxes.map(boxLines)) * LINE;
 	const placed: Placed[] = [];
 	for (const [i, part] of parts.entries()) {
@@ -908,12 +978,27 @@ function mapSvg(parts: readonly Part[]): Html {
 			});
 			continue;
 		}
+		if (drawnAsSteps(part)) {
+			const drawn = stepDrawing(part.steps, {
+				name: part.name,
+				said: partSaid(part),
+				note: noteText(part, sessionsIn(part)),
+				mark: (cx, cy) => stateMark(part.state, cx, cy, part.state === 'live')
+			});
+			placed.push({
+				width: drawn.width,
+				height: drawn.height,
+				draw: (x, top) => boxGroup(part, '', x, top, drawn, id, drawn.body(x, top)),
+				loop: null
+			});
+			continue;
+		}
 		placed.push({
 			width: BOX_W,
 			height: boxH,
 			draw: (x, top) => partBox(part, x, top, boxH, id),
-			// a loop of Sessions (the Review's fixes) is drawn as columns, never an arc
-			loop: part.kind === 'review' ? null : roundsText(part)
+			// a loop of Sessions (the Review's fixes, a Step's rounds) is drawn as columns, never an arc
+			loop: part.kind === 'review' || part.steps !== undefined ? null : roundsText(part)
 		});
 	}
 	const looped = placed.some((p) => p.loop !== null);
@@ -986,7 +1071,9 @@ function partPanel(part: Part, at: number, open: boolean, entries: EntriesHtml):
 		part.merged !== undefined
 			? html`<p class="empty">The pull request merged ${stampHtml(part.merged.at)}.</p>`
 			: part.ahead === true
-				? html`<p class="empty">The Review has not run yet. It reads the Feature once every Ticket is built, ${escape(part.said)}.</p>`
+				? part.kind === 'step'
+					? html`<p class="empty">The Step has not run yet. It goes round again while items are left, ${escape(part.said)}.</p>`
+					: html`<p class="empty">The Review has not run yet. It reads the Feature once every Ticket is built, ${escape(part.said)}.</p>`
 				: part.items.length === 0
 					? html`<p class="empty">The Logbook has nothing for this part yet: its Session is running.</p>`
 					: html`<ol class="book" aria-label="Entries of ${escape(part.name)}">${entries(part.items, html`m${at}`)}</ol>`;
@@ -1032,8 +1119,16 @@ function mapLabel(parts: readonly Part[]): Html {
 function stackHtml(parts: readonly Part[]): Html {
 	const items = parts.map((p, i) => {
 		const id = partId(i);
-		const rounds = drawnAsRounds(p) ? reviewStack(p.review, reviewIdsOf(p, id)) : html``;
-		const here = p.state === 'live' && !drawnAsRounds(p);
+		const rounds = drawnAsRounds(p)
+			? reviewStack(p.review, reviewIdsOf(p, id))
+			: drawnAsSteps(p)
+				? stepStack(p.steps)
+				: html``;
+		// the part is ringed unless one of its rounds is, which is the one in flight
+		const here =
+			p.state === 'live' &&
+			!drawnAsRounds(p) &&
+			!(drawnAsSteps(p) && p.steps.rounds.some((r) => r.state === 'running'));
 		return html`<li class="lb-sp ${stateClass(p)}"><h3><a href="#${id}" data-box="${id}"${here ? html` class="lb-here" aria-current="step"` : html``}>${stateIcon(p.state)}<span class="lb-sn">${escape(p.name)}</span> <span class="lb-sw">${escape(partSaid(p))}</span></a></h3>${rounds}</li>`;
 	});
 	return html`<ol class="lb-stack" aria-label="The parts of the build, in order">${joinHtml(items)}</ol>`;
