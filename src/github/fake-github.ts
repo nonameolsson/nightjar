@@ -772,6 +772,11 @@ export class FakeGitHub {
 		this.signedOut = true;
 	}
 
+	// The person signs gh in again.
+	signIn(): void {
+		this.signedOut = false;
+	}
+
 	// From now on the repo refuses new labels, as a token without the right to write them does.
 	refuseLabels(): void {
 		this.labelsRefused = true;
