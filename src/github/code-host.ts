@@ -55,6 +55,16 @@ import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
 import { GitHubApi, GitHubFailure, PAGE, type GhRunner } from './api.js';
 import { newSideLines } from './diff.js';
 import { Kept, type KeptRead } from './kept.js';
+import {
+	keyOf,
+	PULL,
+	PULL_FIELDS,
+	PullNodeSchema,
+	readIssues,
+	restLogin,
+	type PullNode,
+	type RollupContext
+} from './many.js';
 import { secretSpots } from './push-protection.js';
 import { GitHubTrust } from './trust.js';
 
@@ -274,6 +284,47 @@ const ClosedListedSchema = ListedPullSchema.extend({ merged_at: z.string().nulli
 
 // How many pull requests the list gives to a page, which `PAGE` asks for.
 const PAGE_SIZE = 100;
+
+type ListedPull = z.infer<typeof ListedPullSchema>;
+
+// What a listed pull request's kept answers are kept under: they hold while its updated_at and head commit do.
+const pullStamp = (p: ListedPull): string => `${String(p.updated_at)} ${p.head.sha}`;
+
+// The check runs and commit statuses of a commit's GraphQL roll-up as REST's `check-runs?filter=latest` and `status` give them. A status GitHub expects and no one has reported is in neither REST list, so it is left out.
+function restChecks(
+	nodes: readonly RollupContext[]
+): [z.infer<typeof CheckRunsSchema>, z.infer<typeof StatusesSchema>] {
+	const lower = (s: string | null | undefined) => (s == null ? null : s.toLowerCase());
+	const runs = nodes.flatMap((n) =>
+		n.__typename === 'CheckRun' && n.databaseId != null
+			? [
+					{
+						id: n.databaseId,
+						name: n.name ?? '',
+						status: lower(n.status) ?? '',
+						conclusion: lower(n.conclusion),
+						app: n.checkSuite?.app == null ? null : { slug: n.checkSuite.app.slug },
+						output: { title: n.title ?? null, summary: n.summary ?? null }
+					}
+				]
+			: []
+	);
+	// as `filter=latest` keeps them: the newest run of each name and app, so an earlier attempt of a re-run never counts
+	const newest = new Map<string, (typeof runs)[number]>();
+	for (const r of runs) {
+		const key = `${r.app?.slug ?? ''} ${r.name}`;
+		if ((newest.get(key)?.id ?? -1) < r.id) newest.set(key, r);
+	}
+	const statuses = nodes.flatMap((n) =>
+		n.__typename === 'StatusContext' && n.state !== 'EXPECTED'
+			? [{ context: n.context ?? '', state: lower(n.state) ?? '', description: n.description }]
+			: []
+	);
+	return [
+		{ check_runs: runs.filter((r) => newest.get(`${r.app?.slug ?? ''} ${r.name}`) === r) },
+		{ statuses }
+	];
+}
 
 // The most pages of closed pull requests one look for merges reads (50 pages of 100, so 5,000 pull requests): a run off for long enough to need more misses the merges past them.
 const MERGED_PAGES = 50;
@@ -589,8 +640,93 @@ export class GitHubCodeHost implements CodeHost {
 		options?: KeptRead<T>
 	): Promise<T> {
 		if (p.updated_at == null) return read();
-		const key = `${what} ${String(p.number)}`;
-		return this.kept.get(key, `${p.updated_at} ${p.head.sha}`, read, options);
+		return this.kept.get(`${what} ${String(p.number)}`, pullStamp(p), read, options);
+	}
+
+	// The commits, reviews and comments, and the head commit's checks, of each of `ps` whose kept answer `want` names is stale, read in one GraphQL query for each 50 (src/github/many.ts) and kept as `ofPull` and `pullChecks` keep them, so a poll after many pushes makes one call and not several for each. A pull request GitHub gave no updated_at for, one whose list ran past a hundred, and one the query could not answer are left to those reads, which read it alone.
+	private async readStale(
+		ps: readonly ListedPull[],
+		want: {
+			readonly commits?: boolean;
+			readonly asked?: boolean;
+			readonly engaged?: boolean;
+			readonly checks?: (p: ListedPull) => Glanced | undefined;
+		}
+	): Promise<void> {
+		const stale = (what: string, p: ListedPull) =>
+			p.updated_at != null && !this.kept.holds(`${what} ${String(p.number)}`, pullStamp(p));
+		const staleChecks = (p: ListedPull) => {
+			const glanced = want.checks?.(p);
+			return glanced !== undefined && !this.kept.holds(`checks ${p.head.sha}`, glanced.checks);
+		};
+		const asked = ps.filter(
+			(p) =>
+				(want.commits === true && stale('commits', p)) ||
+				(want.asked === true && stale('asked', p)) ||
+				(want.engaged === true && stale('engaged', p)) ||
+				staleChecks(p)
+		);
+		if (asked.length === 0) return;
+		let nodes: Map<string, PullNode>;
+		try {
+			nodes = await readIssues(
+				this.api,
+				'read the open pull requests',
+				asked.map((p) => ({ repo: this.repo, n: String(p.number) })),
+				PULL_FIELDS,
+				PullNodeSchema,
+				PULL
+			);
+		} catch (fault) {
+			// each is then read alone, as before
+			if (fault instanceof GitHubFailure) return;
+			throw fault;
+		}
+		for (const p of asked) {
+			const node = nodes.get(keyOf({ repo: this.repo, n: String(p.number) }));
+			if (node === undefined) continue;
+			const put = (what: string, value: unknown) =>
+				this.kept.put(`${what} ${String(p.number)}`, pullStamp(p), value);
+			if (want.commits === true && stale('commits', p) && node.commits.totalCount <= PAGE_SIZE) {
+				put(
+					'commits',
+					node.commits.nodes.map(({ commit }): PullCommit => ({
+						message: commit.message,
+						at: commit.committedDate ?? commit.authoredDate ?? ''
+					}))
+				);
+			}
+			const reviews = node.reviews.nodes.map((r) => ({
+				id: r.databaseId ?? 0,
+				body: r.body,
+				user: r.author === null ? null : { login: restLogin(r.author) },
+				state: r.state,
+				submitted_at: r.submittedAt,
+				author_association: r.authorAssociation
+			}));
+			if (want.asked === true && stale('asked', p) && node.reviews.totalCount <= PAGE_SIZE) {
+				put('asked', await this.requestsIn(reviews));
+			}
+			if (want.engaged === true && stale('engaged', p)) {
+				const comments = node.comments.nodes.map((c) => ({
+					body: c.body,
+					user: c.author === null ? null : { login: restLogin(c.author) }
+				}));
+				put('engaged', await this.engagedBy([...reviews, ...comments]));
+			}
+			const glanced = want.checks?.(p);
+			const head = node.head.nodes[0]?.commit;
+			if (glanced !== undefined && staleChecks(p) && head?.oid === p.head.sha) {
+				const contexts = head.statusCheckRollup?.contexts ?? { totalCount: 0, nodes: [] };
+				if (contexts.totalCount <= PAGE_SIZE) {
+					this.kept.put(
+						`checks ${p.head.sha}`,
+						glanced.checks,
+						await this.checksFrom(...restChecks(contexts.nodes))
+					);
+				}
+			}
+		}
 	}
 
 	// Where a push goes and what it adds to git's environment. Without a Nightjar App it goes to origin with git's own credentials. With one, it goes to the repo's https address, as an origin that is an ssh remote would ignore a header and push as the person, and carries the App's token as a header for github.com alone: never in a URL or a config file, and with no credential helper to ask the person's login once the token is refused.
@@ -1194,6 +1330,11 @@ export class GitHubCodeHost implements CodeHost {
 				own(p.head.repo?.full_name)
 		);
 		const glanceAt = ours.length === 0 ? () => undefined : await this.glance();
+		await this.readStale(ours, {
+			engaged: true,
+			checks: glanceAt,
+			commits: listing.commits === true
+		});
 		for (const p of ours) {
 			const pull = toPull(p);
 			const glanced = glanceAt(p);
@@ -1229,8 +1370,10 @@ export class GitHubCodeHost implements CodeHost {
 		);
 		const own = (full: string | undefined) => full?.toLowerCase() === this.repo.toLowerCase();
 		const found: OpenPull[] = [];
-		for (const p of raw) {
-			if (!p.head.ref.startsWith(prefix) || !own(p.head.repo?.full_name)) continue;
+		const ours = raw.filter((p) => p.head.ref.startsWith(prefix) && own(p.head.repo?.full_name));
+		// the reviews it reads for requests for changes say whether a person engaged too, which `nightjarDrafts` asks next
+		await this.readStale(ours, { commits: true, asked: true, engaged: true });
+		for (const p of ours) {
 			const pull = toPull(p);
 			found.push({
 				pull,
@@ -1259,6 +1402,7 @@ export class GitHubCodeHost implements CodeHost {
 			(p) => prefixes.some((prefix) => p.head.ref.startsWith(prefix)) && own(p.head.repo?.full_name)
 		);
 		const glanceAt = theirs.length === 0 ? () => undefined : await this.glance();
+		await this.readStale(theirs, { checks: glanceAt });
 		for (const p of theirs) {
 			found.push({
 				pull: toPull(p),
@@ -1307,6 +1451,10 @@ export class GitHubCodeHost implements CodeHost {
 			z.array(ReviewSchema),
 			(page) => page
 		);
+		return this.requestsIn(raw);
+	}
+
+	private async requestsIn(raw: readonly z.infer<typeof ReviewSchema>[]): Promise<ChangeRequest[]> {
 		const found: ChangeRequest[] = [];
 		for (const r of raw.filter((r) => r.state === 'CHANGES_REQUESTED')) {
 			const { id, author, at, trusted } = await this.said('review', r.id, r, r.submitted_at ?? '');
@@ -1403,6 +1551,14 @@ export class GitHubCodeHost implements CodeHost {
 			[`${commit}/status?${PAGE}`],
 			StatusesSchema
 		);
+		return this.checksFrom(runs, statuses);
+	}
+
+	// What the check runs and commit statuses on a commit say, as REST gives them.
+	private async checksFrom(
+		runs: z.infer<typeof CheckRunsSchema>,
+		statuses: z.infer<typeof StatusesSchema>
+	): Promise<{ checks: PullChecks; count: number }> {
 		const pending =
 			runs.check_runs.some((r) => r.status !== 'completed') ||
 			statuses.statuses.some((s) => s.state === 'pending');
@@ -1498,6 +1654,12 @@ export class GitHubCodeHost implements CodeHost {
 			AuthoredSchema
 		);
 		return [...reviews, ...comments].some((a) => !this.nightjars(a, me));
+	}
+
+	// Whether any of `said`, a pull request's reviews and comments, is a person's, as `personEngaged` reads them.
+	private async engagedBy(said: z.infer<typeof AuthoredSchema>): Promise<boolean> {
+		const me = await this.login();
+		return said.some((a) => !this.nightjars(a, me));
 	}
 
 	async feedback(pull: Pull): Promise<Feedback[]> {

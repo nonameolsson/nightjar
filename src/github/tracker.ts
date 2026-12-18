@@ -60,6 +60,7 @@ import {
 	IssueNodeSchema,
 	keyOf,
 	readIssues,
+	restLogin,
 	TICKET_FIELDS,
 	type IssueAt,
 	type IssueNode
@@ -676,13 +677,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		return this.trustedComments(
 			repo,
 			(node.comments?.nodes ?? []).map((c) => ({
-				// GraphQL names a Bot without the `[bot]` REST, and so `me`, gives it
-				author:
-					c.author === null
-						? ''
-						: c.author.__typename === 'Bot'
-							? `${c.author.login}[bot]`
-							: c.author.login,
+				author: restLogin(c.author),
 				body: c.body,
 				at: c.createdAt,
 				association: c.authorAssociation

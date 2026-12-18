@@ -24,6 +24,21 @@ export class Kept {
 		private readonly maxKept = MAX_KEPT
 	) {}
 
+	// Whether `get` under `key` and `stamp`, with no `lasts`, would answer without reading, so a caller can read many stale answers in one call and `put` them.
+	holds(key: string, stamp: string): boolean {
+		return this.answers.get(key)?.stamp === stamp;
+	}
+
+	// `value` kept under `key` as a `get` with no `lasts` and no `keep` that read it would keep it.
+	put(key: string, stamp: string, value: unknown): void {
+		this.answers.delete(key);
+		this.answers.set(key, { stamp, at: this.now(), value });
+		if (this.answers.size > this.maxKept) {
+			const oldest = this.answers.keys().next().value;
+			if (oldest !== undefined) this.answers.delete(oldest);
+		}
+	}
+
 	// `read`'s answer under `key`, read again only once `stamp` changes or, with `lasts`, it ran out.
 	async get<T>(
 		key: string,
