@@ -9,6 +9,8 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { ConfigError } from './config.js';
 import { appKey, FakeGitHubApp } from './github/fake-app.js';
 import { FakeGitHub } from './github/fake-github.js';
+import { GitHubTracker } from './github/tracker.js';
+import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { makeFeature } from './create.js';
 import { readFeatureFile } from './feature-file.js';
 import { FakeTracker } from './fakes/tracker.js';
@@ -435,6 +437,90 @@ describe('readUpcoming of the Features whose latest Build ended on a person', ()
 		);
 		expect(blind.closed).toBeUndefined();
 		expect((await readUpcoming({ tracker: fake, person: 'ann' }, () => at)).closed).toBeUndefined();
+	});
+});
+
+describe('readUpcoming over GitHub', () => {
+	// n Features of Ann's that need info, each with a Ticket and a Status note; n a run took and left with the working Signal; n of Bob's whose Build ended, closed; the first waiting Feature's Ticket waits on a Ticket of Bob's #1
+	const github = (n: number) => {
+		const fake = new FakeGitHub('o/app', 'ann');
+		const issue = (title: string, labels: string[], assignees: string[]) =>
+			fake.issue({ title, body: '', state: 'open', labels, assignees });
+		const blocker = issue('Theirs', [], ['bob']);
+		const blockerTicket = issue('Their Ticket', [DEFAULT_SIGNAL_NAMES.ready], []);
+		fake.addSubIssue(blocker, blockerTicket);
+		const note = statusNoteText({
+			state: 'waiting',
+			sentence: 'It asked a question.',
+			tickets: [],
+			pull: null,
+			next: ['Answer it.'],
+			earlier: [],
+			logbook: { feature: '1', session: null }
+		});
+		const waiting: string[] = [];
+		const taken: string[] = [];
+		const ended: string[] = [];
+		for (let i = 0; i < n; i += 1) {
+			const feature = issue(`Waits ${String(i)}`, [DEFAULT_SIGNAL_NAMES.needsInfo], ['ann']);
+			const ticket = issue(`Ticket ${String(i)}`, [DEFAULT_SIGNAL_NAMES.ready], []);
+			fake.addSubIssue(feature, ticket);
+			if (i === 0) fake.block(ticket, blockerTicket);
+			fake.say(feature, 'ann', note);
+			waiting.push(String(feature));
+			const left = issue(`Left ${String(i)}`, [DEFAULT_SIGNAL_NAMES.working], ['ann']);
+			fake.addSubIssue(left, issue(`Its Ticket ${String(i)}`, [], []));
+			taken.push(String(left));
+			const done = issue(`Done ${String(i)}`, [], ['bob']);
+			fake.close(done);
+			ended.push(String(done));
+		}
+		const tracker = new GitHubTracker('o/app', fake.gh, DEFAULT_SIGNAL_NAMES);
+		const page = {
+			tracker,
+			person: 'ann',
+			hosts: { tracker, codeHost: new FakeCodeHost() }
+		};
+		const poll = () => readUpcoming(page, () => at, taken, ended);
+		return { fake, poll, waiting, taken, ended, blocker: String(blocker) };
+	};
+
+	// the calls one poll makes after the first, which reads who is signed in and whose words count
+	const pollCalls = async (n: number) => {
+		const { fake, poll } = github(n);
+		await poll();
+		const before = fake.calls.length;
+		const got = await poll();
+		return { got, calls: fake.calls.slice(before) };
+	};
+
+	it('makes as many calls for many Features as for few', async () => {
+		const few = await pollCalls(2);
+		const many = await pollCalls(6);
+		expect(many.calls.length).toBe(few.calls.length);
+	});
+
+	it('reads who is signed in once, not at each poll', async () => {
+		const { calls } = await pollCalls(3);
+		expect(calls.filter((c) => c.path === 'user')).toEqual([]);
+	});
+
+	it('gives each Feature what reading it alone gives', async () => {
+		const { fake, poll, waiting, taken, ended, blocker } = github(3);
+		await poll();
+		const got = await poll();
+		expect(fake.calls.length).toBeGreaterThan(0);
+		expect(got.waiting.map((w) => [w.id, w.note?.why])).toEqual(
+			waiting.map((id) => [id, 'It asked a question.'])
+		);
+		expect([...(got.taken?.keys() ?? [])]).toEqual(taken);
+		expect(got.taken?.get(taken[0] ?? '')).toEqual({
+			title: 'Left 0',
+			signals: ['working'],
+			note: null
+		});
+		expect(got.closed).toEqual(new Map(ended.map((id) => [id, true])));
+		expect(got.blocking).toEqual(new Map([[waiting[0], [blocker]]]));
 	});
 });
 

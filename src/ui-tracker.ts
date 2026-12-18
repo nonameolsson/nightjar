@@ -17,12 +17,16 @@ import type { TrackerView } from './stranded.js';
 import {
 	SHELF_MAX,
 	statusNoteOf,
+	type Comment,
 	type Feature,
 	type FeatureWriter,
 	type ItemId,
+	type ManyAsk,
 	type Shelf,
+	type Standing,
 	type SweepMaker,
 	type Ticket,
+	type TicketOutline,
 	type Tracker,
 	type WaitingFeature
 } from './tracker.js';
@@ -32,10 +36,10 @@ import { TICKET_TRAILER, trailersOf } from './worktree.js';
 export const TRACKER_EVERY_MS = 60_000;
 
 // The Tracker as the page holds it: reads only, so the page can give no Signal, assign no one and write no comment (docs/adr/0003).
-// `comments` and `me` are read to find a Waiting on you Feature's Status note; a Tracker without either leaves the note unread. `standing` and `feature` are read for a Feature a run took and left, to tell whether the Tracker still shows it as taken (`taken`); a Tracker without either shows none.
+// `comments` and `me` are read to find a Waiting on you Feature's Status note; a Tracker without either leaves the note unread. `standing` and `feature` are read for a Feature a run took and left, to tell whether the Tracker still shows it as taken (`taken`); a Tracker without either shows none. `readMany`, where the Tracker has it, reads them for many Features in a few calls (`itemReads`).
 type Lists = Pick<Tracker, 'assignedFeatures' | 'waitingOn' | 'ticketCounts' | 'shelf'>;
 export type ReadingTracker = Lists &
-	Partial<Pick<Tracker, 'comments' | 'me' | 'owner' | 'standing' | 'feature'>>;
+	Partial<Pick<Tracker, 'comments' | 'me' | 'owner' | 'standing' | 'feature' | 'readMany'>>;
 
 // The reads the Feature detail panel makes of one Feature, when it opens.
 export type FeatureReader = Pick<Tracker, 'feature' | 'tickets' | 'reference'>;
@@ -161,6 +165,54 @@ const waitingItem = (f: WaitingFeature): WaitingItem => ({
 
 const samePerson = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+// The reads of one item a read of the lists makes; one the Tracker cannot make is left out.
+interface ItemReads {
+	readonly standing?: (id: ItemId) => Promise<Standing>;
+	readonly feature?: (id: ItemId) => Promise<Feature>;
+	readonly comments?: (id: ItemId) => Promise<readonly Comment[]>;
+	readonly tickets?: (id: ItemId) => Promise<readonly TicketOutline[]>;
+}
+
+// The reads of each of `ids`: through one `readMany` of them all where the Tracker has it, so a poll's calls do not grow with its Features, else one read of each. An item `readMany` left out, or a `readMany` that failed, fails that item's reads, as a read of it alone that failed would; it is not read again alone, so a Tracker that fails is asked no more until the next poll.
+function itemReads(
+	tracker: Partial<Pick<Tracker, 'standing' | 'feature' | 'comments' | 'tickets' | 'readMany'>>,
+	ids: readonly ItemId[],
+	ask: ManyAsk
+): ItemReads {
+	const { readMany } = tracker;
+	if (readMany === undefined) {
+		return {
+			...(tracker.standing === undefined ? {} : { standing: tracker.standing.bind(tracker) }),
+			...(tracker.feature === undefined ? {} : { feature: tracker.feature.bind(tracker) }),
+			...(tracker.comments === undefined ? {} : { comments: tracker.comments.bind(tracker) }),
+			...(tracker.tickets === undefined ? {} : { tickets: tracker.tickets.bind(tracker) })
+		};
+	}
+	const many =
+		ids.length === 0
+			? Promise.resolve(new Map<ItemId, never>())
+			: readMany.call(tracker, ids, ask).catch(() => new Map<ItemId, never>());
+	const of = async (id: ItemId) => {
+		const read = (await many).get(id);
+		if (read === undefined) throw new Error(`the Tracker could not read ${id}`);
+		return read;
+	};
+	const whole = <T>(value: T | undefined, id: ItemId): T => {
+		if (value === undefined) throw new Error(`the Tracker did not read ${id} whole`);
+		return value;
+	};
+	return {
+		standing: async (id) => (await of(id)).standing,
+		feature: async (id) => (await of(id)).feature,
+		...(ask.comments === true
+			? { comments: async (id: ItemId) => whole((await of(id)).comments, id) }
+			: {}),
+		...(ask.tickets === true
+			? { tickets: async (id: ItemId) => whole((await of(id)).tickets, id) }
+			: {})
+	};
+}
+
 // What the Tracker shows of each Feature a run took on this machine and left unended (`candidates`), those the lists above do not hold: they carry the working Signal, or none, so the Queue and Waiting on you miss them, and a Shelf cut at SHELF_MAX may too. A Feature that is not the person's or is a Ticket of another is left out, as is one the Tracker could not read: like the counts, a nicety, which at worst leaves a Stranded Feature off the page until the next read.
 async function takenOf(
 	tracker: ReadingTracker,
@@ -169,8 +221,10 @@ async function takenOf(
 	now: () => Date
 ): Promise<Map<ItemId, Taken>> {
 	const taken = new Map<ItemId, Taken>();
-	const { standing, feature, comments, me } = tracker;
-	if (standing === undefined || feature === undefined || candidates.length === 0) return taken;
+	const { me } = tracker;
+	if (candidates.length === 0) return taken;
+	const { standing, feature, comments } = itemReads(tracker, candidates, { comments: true });
+	if (standing === undefined || feature === undefined) return taken;
 	let who: string | null = null;
 	try {
 		who = me === undefined ? null : await me.call(tracker);
@@ -180,15 +234,15 @@ async function takenOf(
 	await Promise.all(
 		candidates.map(async (id) => {
 			try {
-				const stands = await standing.call(tracker, id);
+				const stands = await standing(id);
 				// as a run judges it: a Ticket of another Feature, or someone else's, is no Stranded Feature of the person's
 				if (stands.parent !== undefined) return;
 				if (!stands.assignees.some((a) => samePerson(a, person))) return;
-				const found = await feature.call(tracker, id);
+				const found = await feature(id);
 				// working says the run took it; the note only tells a Feature with no Signal
 				let note: NoteState | null = null;
 				if (!stands.signals.includes('working') && comments !== undefined && who !== null) {
-					const mine = statusNoteOf(await comments.call(tracker, id), who, tracker.owner);
+					const mine = statusNoteOf(await comments(id), who, tracker.owner);
 					if (mine !== undefined)
 						note = readStatusNote(mine.body, now().toISOString()).current?.state ?? null;
 				}
@@ -210,13 +264,14 @@ async function closedOf(
 	ids: readonly ItemId[]
 ): Promise<Map<ItemId, boolean>> {
 	const found = new Map<ItemId, boolean>();
-	const { standing } = tracker;
-	if (standing === undefined || ids.length === 0) return found;
+	if (ids.length === 0) return found;
+	const { standing } = itemReads(tracker, ids, {});
+	if (standing === undefined) return found;
 	let next = 0;
 	const worker = async () => {
 		for (let id = ids[next++]; id !== undefined; id = ids[next++]) {
 			try {
-				found.set(id, (await standing.call(tracker, id)).closed === true);
+				found.set(id, (await standing(id)).closed === true);
 			} catch {
 				// left out: the page cannot tell whether it is open
 			}
@@ -340,11 +395,13 @@ async function blockingOf(
 	if (hosts === undefined || hosts.tracker.featureOf === undefined || ids.length === 0)
 		return found;
 	const reach = sharedReach(hosts);
+	const { tickets: ticketsOf } = itemReads(hosts.tracker, ids, { tickets: true });
+	if (ticketsOf === undefined) return found;
 	let next = 0;
 	const worker = async () => {
 		for (let id = ids[next++]; id !== undefined; id = ids[next++]) {
 			try {
-				const tickets = await hosts.tracker.tickets(id);
+				const tickets = await ticketsOf(id);
 				const waits = await blockingFeatures(tickets, reach.tracker, reach.codeHost);
 				const features = new Set(waits.flatMap((w) => (w.feature === null ? [] : [w.feature.id])));
 				features.delete(id);
@@ -364,18 +421,24 @@ async function notesOf(
 	items: readonly WaitingItem[]
 ): Promise<Map<ItemId, HandBack>> {
 	const notes = new Map<ItemId, HandBack>();
-	const { comments, me } = tracker;
-	if (comments === undefined || me === undefined || items.length === 0) return notes;
+	const { me } = tracker;
+	if (me === undefined || items.length === 0) return notes;
 	let who: string;
 	try {
 		who = await me.call(tracker);
 	} catch {
 		return notes;
 	}
+	const { comments } = itemReads(
+		tracker,
+		items.map((i) => i.id),
+		{ comments: true }
+	);
+	if (comments === undefined) return notes;
 	await Promise.all(
 		items.map(async (item) => {
 			try {
-				const note = statusNoteOf(await comments.call(tracker, item.id), who, tracker.owner);
+				const note = statusNoteOf(await comments(item.id), who, tracker.owner);
 				const waiting = note === undefined ? null : waitingOfNote(note.body, note.at);
 				if (note !== undefined && waiting !== null) {
 					notes.set(item.id, {

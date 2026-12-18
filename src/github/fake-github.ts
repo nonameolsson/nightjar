@@ -1167,9 +1167,12 @@ export class FakeGitHub {
 		});
 	}
 
-	// GraphQL as far as Nightjar asks: marking a draft pull request ready for review by its node id, listing a pull request's line threads, and resolving one.
+	// GraphQL as far as Nightjar asks: marking a draft pull request ready for review by its node id, listing a pull request's line threads, resolving one, and reading many issues at once (src/github/many.ts).
 	private graphql(call: GhCall): Run {
 		const query = call.fields.query;
+		if (typeof query === 'string' && query.includes('fragment F on Issue')) {
+			return this.renderMany(query);
+		}
 		if (typeof query === 'string' && query.includes('statusCheckRollup')) {
 			return this.glance();
 		}
@@ -1194,6 +1197,96 @@ export class FakeGitHub {
 		if (!pull.pull.draft) return failed('gh: Pull request is not a draft');
 		this.markReady(pull.number);
 		return ok({ data: { markPullRequestReadyForReview: { pullRequest: { isDraft: false } } } });
+	}
+
+	// Each issue the query names by alias, under its repo's alias, with only the fields its fragment asks for, as GitHub answers. An issue there is none of (a pull request too) is null with an error, and gh then fails though it prints the answer.
+	private renderMany(query: string): Run {
+		const fragment = query.slice(query.indexOf('fragment F on Issue'));
+		const asks = (field: string) => new RegExp(`\\b${field}\\b`).test(fragment);
+		const repos = [...query.matchAll(/(r\d+): repository\(owner: ("[^"]*"), name: ("[^"]*")\)/g)];
+		const data: Record<string, Record<string, unknown> | null> = {};
+		const errors: string[] = [];
+		for (const [at, repo] of repos.entries()) {
+			const [, alias = '', owner = '""', name = '""'] = repo;
+			const full = `${String(JSON.parse(owner))}/${String(JSON.parse(name))}`;
+			const fake = this.family().find((f) => f.repo.toLowerCase() === full.toLowerCase());
+			const end = repos[at + 1]?.index ?? query.indexOf('fragment F on Issue');
+			const inRepo: Record<string, unknown> = {};
+			for (const [, n = ''] of query
+				.slice(repo.index, end)
+				.matchAll(/i\d+: issue\(number: (\d+)\)/g)) {
+				const issue = fake?.issues.get(Number(n));
+				if (fake === undefined || issue === undefined || issue.pull !== undefined) {
+					inRepo[`i${n}`] = null;
+					errors.push(`Could not resolve to an Issue with the number of ${n}.`);
+				} else {
+					inRepo[`i${n}`] = fake.renderNode(issue, asks);
+				}
+			}
+			data[alias] = inRepo;
+		}
+		const answer = {
+			data,
+			...(errors.length === 0 ? {} : { errors: errors.map((message) => ({ message })) })
+		};
+		return errors.length === 0
+			? ok(answer)
+			: { ok: false, out: JSON.stringify(answer), err: `gh: ${errors[0] ?? ''}`, missing: false };
+	}
+
+	// An issue as GraphQL gives it, each field only when `asks` says the query names it.
+	private renderNode(issue: Issue, asks: (field: string) => boolean): Record<string, unknown> {
+		const state = (i: Issue) => i.state.toUpperCase();
+		const repository = { nameWithOwner: this.repo };
+		const parent = this.parentOf({ fake: this, number: issue.number });
+		const all: Record<string, unknown> = {
+			number: issue.number,
+			title: issue.title,
+			body: issue.body ?? '',
+			state: state(issue),
+			labels: { nodes: issue.labels.map((name) => ({ name })) },
+			assignees: { nodes: issue.assignees.map((login) => ({ login })) },
+			parent:
+				parent === undefined
+					? null
+					: { number: parent.number, repository: { nameWithOwner: parent.fake.repo } },
+			subIssuesSummary: { total: issue.subIssues.length },
+			issueDependenciesSummary: { totalBlockedBy: issue.blockedBy.length },
+			comments: {
+				nodes: (this.comments.get(issue.number) ?? []).slice(0, 100).map((c) => ({
+					body: c.body,
+					createdAt: c.createdAt,
+					authorAssociation: this.association(c.login),
+					// GraphQL names a Bot without the `[bot]` REST gives it
+					author: c.login.endsWith('[bot]')
+						? { __typename: 'Bot', login: c.login.slice(0, -'[bot]'.length) }
+						: { __typename: 'User', login: c.login }
+				}))
+			},
+			subIssues: {
+				nodes: issue.subIssues.flatMap((r) => {
+					const sub = r.fake.issues.get(r.number);
+					return sub === undefined
+						? []
+						: [
+								{
+									number: sub.number,
+									title: sub.title,
+									state: state(sub),
+									repository: { nameWithOwner: r.fake.repo },
+									issueDependenciesSummary: { totalBlockedBy: sub.blockedBy.length }
+								}
+							];
+				})
+			},
+			blockedBy: {
+				nodes: issue.blockedBy.flatMap((n) => {
+					const by = this.issues.get(n);
+					return by === undefined ? [] : [{ number: n, state: state(by), repository }];
+				})
+			}
+		};
+		return Object.fromEntries(Object.entries(all).filter(([field]) => asks(field)));
 	}
 
 	// A pull request's line threads, oldest first, `threadsPage` to a page, each with its first hundred comments; `number` must come as an integer, as `gh api -F` sends it.

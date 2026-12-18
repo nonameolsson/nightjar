@@ -247,6 +247,17 @@ To let [`nightjar doctor FEATURE`](articles/reference/cli.md#nightjar-doctor), a
 		featureOf: todo('featureOf'),
 ```
 
+To let [`nightjar ui`](articles/reference/cli.md#nightjar-ui) read many Features in a few calls, give the Tracker one more optional method. Each minute the page reads the Status notes of the Features that wait on you, what the Tracker shows of Features a run left, and the Tickets of the Features it shows. A Tracker without it builds as before, and the page reads those one Feature at a time.
+
+```js
+		// each of `ids` read now, as a Map from its id to { feature, standing, comments, tickets }:
+		// `feature` and `standing` as `feature(id)` and `standing(id)` give them, `comments` as
+		// `comments(id)` gives them when `ask.comments` is true, and `tickets` as `tickets(id)`
+		// gives them, each as { id, title, open, blockedBy }, when `ask.tickets` is true. Leave out
+		// an item you cannot read; reject only when you can read none.
+		readMany: todo('readMany'),
+```
+
 A Code host module is the same, exporting `createCodeHost` and returning `push`, `openPull`, `createDraft`, `editBody`, `placeReferences` and `comment`.
 
 To let Nightjar fix the failed Pull checks of its own draft pull requests ([`pullChecks.enabled`](articles/reference/factory-json.md#pullchecksenabled) in `factory.json`), give the Code host one more optional method. A Code host without it builds as before, and gets no Pull-check pass.
