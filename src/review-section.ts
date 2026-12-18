@@ -1,8 +1,8 @@
-// The Review section of a pull request body: each Review of the build and each Review round after it, in order, then what is still open, then the issues a person settled by picking a Choice (the problem, the Choice, who picked it and the commit that acted on it), then the issues the rounds declined with their reasons. A Review on its axes shows Standards and Spec side by side, each with its summary or why it has none (its `summary`), and each issue still open names its axis.
+// The Review section of a pull request body: the last Review of the build, with its summary and criteria, then what is still open, then the issues a person settled by picking a Choice (the problem, the Choice, who picked it and the commit that acted on it). The rest of the history folds under `<details>`: each earlier Review and each Review round on one line, then each issue the rounds declined on one line with its reason. A Review on its axes shows Standards and Spec side by side, each with its summary or why it has none (its `summary`), and each issue still open names its axis.
 import {
 	AXIS_NAMES,
 	axisIssueLine,
-	declinedLine,
+	issueLine,
 	REVIEW_AXES,
 	settledLine,
 	type Declined,
@@ -14,11 +14,12 @@ import { dollars } from './view-text.js';
 
 const counted = (n: number) => (n === 0 ? 'no issues' : `${String(n)} issue${n === 1 ? '' : 's'}`);
 const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+const plural = (n: number, word: string) => `${String(n)} ${word}${n === 1 ? '' : 's'}`;
 
 // One Session of the build's Review, in order: a Review, or the Review round after it.
 export type ReviewSession =
-	// null when the Review did not finish
-	| { readonly kind: 'review'; readonly review: Review | null }
+	// null when the Review did not finish; `usd` is what it cost, when the build measured it
+	| { readonly kind: 'review'; readonly review: Review | null; readonly usd?: number }
 	| {
 			readonly kind: 'round';
 			readonly round: number;
@@ -48,11 +49,103 @@ export function stillOpen(
 	return open(sessions).filter((i) => !decided.has(i.problem));
 }
 
+// The end of a text's first sentence: a full stop, question or exclamation mark with any closing quotes or brackets, then a space and a word that starts one (a capital, a digit, a quote, a backtick or bold).
+const SENTENCE_END = /[.!?]["'”’)\]]*(?= [\p{Lu}\p{N}"“'(`*])/u;
+
+// A text's first sentence, on one line; the whole text when it has no second.
+export function firstSentence(text: string): string {
+	const flat = text.replaceAll(/\s+/g, ' ').trim();
+	const end = SENTENCE_END.exec(flat);
+	return end === null ? flat : flat.slice(0, end.index + end[0].length);
+}
+
 // One acceptance criterion as a checklist line: ticked when met, with its status in words when it is not.
 function criterionLine(c: ReviewCriterion): string {
 	const status = c.status === 'met' ? '' : `${c.status}: `;
 	const evidence = c.evidence === '' ? '' : ` (${c.evidence})`;
 	return `- [${c.status === 'met' ? 'x' : ' '}] #${String(c.ticket)} ${status}${c.criterion}${evidence}`;
+}
+
+// An earlier Review or a Review round as one line of the history: its number, its verdict or outcome, its cost, and the first sentence of what it said or did.
+function historyLine(session: ReviewSession, review: number): string {
+	const said = (clause: string) => (clause === '' ? '.' : `. ${clause}`);
+	if (session.kind === 'round') {
+		return `- **Round ${String(session.round)}**: ${session.outcome}, ${dollars(session.usd)}${said(firstSentence(session.text))}`;
+	}
+	const cost = session.usd === undefined ? '' : `, ${dollars(session.usd)}`;
+	const name = `- **Review ${String(review)}**`;
+	if (session.review === null) return `${name}: did not finish${cost}.`;
+	const verdict = session.review.verdict === 'approve' ? 'approved' : 'changes asked';
+	return `${name}: ${verdict}${cost}${said(reviewClause(session.review))}`;
+}
+
+// What a Review said, for its line: on its axes, the first sentence of each axis that reviewed, so a skipped axis does not stand in for it; else the first sentence of its summary.
+function reviewClause(review: Review): string {
+	const { axes } = review;
+	const said =
+		axes === undefined
+			? []
+			: REVIEW_AXES.flatMap((a) => {
+					const got = axes[a];
+					return got.kind === 'reviewed' ? [`${AXIS_NAMES[a]}: ${firstSentence(got.summary)}`] : [];
+				});
+	return said.length === 0 ? firstSentence(review.summary) : said.join(' ');
+}
+
+// An issue a Review round declined, on one line: where it sits and what it is, then why, each cut to a sentence.
+const declinedHistoryLine = (d: Declined) =>
+	`${issueLine({ ...d, problem: firstSentence(d.problem) })} Reason: ${firstSentence(d.reason)}`;
+
+// Each declined issue once, where rounds declined it again, with the reason it was last declined for.
+function eachOnce(declined: readonly Declined[]): Declined[] {
+	const key = (d: Declined) => `${d.file}\n${String(d.line)}\n${d.problem}`;
+	const last = new Map(declined.map((d) => [key(d), d]));
+	return [...last.values()];
+}
+
+// The fold of the build's Review history: the earlier Reviews and the rounds, a line each, then the declined issues; null when there is none.
+function historySection(
+	sessions: readonly ReviewSession[],
+	lastReview: number,
+	declined: readonly Declined[]
+): string | null {
+	let reviews = 0;
+	const lines = sessions.flatMap((session, at) => {
+		if (session.kind === 'review') reviews += 1;
+		return at === lastReview ? [] : [historyLine(session, reviews)];
+	});
+	const once = eachOnce(declined);
+	if (lines.length === 0 && once.length === 0) return null;
+	const rounds = sessions.length - reviews;
+	const parts = [
+		...(lines.length === 0 ? [] : [lines.join('\n')]),
+		...(once.length === 0
+			? []
+			: [
+					`**Declined by the rounds (${String(once.length)})**`,
+					once.map(declinedHistoryLine).join('\n')
+				])
+	];
+	return `<details>\n<summary>Review history (${plural(reviews, 'Review')}, ${plural(rounds, 'round')})</summary>\n\n${parts.join('\n\n')}\n\n</details>`;
+}
+
+// The last Review's block: its verdict, summary and criteria, and with `posted` how many issues it raised and the link to them.
+function lastReviewBlock(review: Review | null, number: number, posted?: string): string {
+	const name = `### Review ${String(number)}`;
+	if (review === null) return `${name}: did not finish`;
+	const verdict = review.verdict === 'approve' ? 'Approve' : 'Changes asked';
+	const list = (review.criteria ?? []).map(criterionLine).join('\n');
+	const head = `${name}: ${verdict}\n\n${review.summary}${list === '' ? '' : `\n\n${list}`}`;
+	if (posted === undefined) return head;
+	const { axes } = review;
+	const all = review.issues;
+	const link = `[the posted review](${posted})`;
+	if (axes === undefined) return `${head}\n\n${capital(counted(all.length))} on ${link}.`;
+	// a Review on its axes counts each axis's issues apart; one that was skipped or did not finish has none to count
+	const each = REVIEW_AXES.filter((a) => axes[a].kind === 'reviewed')
+		.map((a) => `${AXIS_NAMES[a]}, ${counted(all.filter((i) => i.axis === a).length)}`)
+		.join('; ');
+	return `${head}\n\nOn ${link}: ${each}.`;
 }
 
 // `posted` is the link to the code review the Code host holds the last Review's issues in; the last Review's block then says how many issues it raised and links it. Without it the section is as a Code host without postReview shows it.
@@ -62,35 +155,18 @@ export function reviewSection(
 	posted?: string,
 	settled: readonly Settled[] = []
 ): string {
-	let reviews = 0;
 	const lastReview = sessions.findLastIndex((s) => s.kind === 'review');
-	const blocks = sessions.map((session, at) => {
-		if (session.kind === 'round') {
-			return `### Review round ${String(session.round)}: ${session.outcome}, ${dollars(session.usd)}\n\n${session.text}`;
-		}
-		reviews += 1;
-		const name = `### Review ${String(reviews)}`;
-		if (session.review === null) return `${name}: did not finish`;
-		const verdict = session.review.verdict === 'approve' ? 'Approve' : 'Changes asked';
-		const list = (session.review.criteria ?? []).map(criterionLine).join('\n');
-		const head = `${name}: ${verdict}\n\n${session.review.summary}${list === '' ? '' : `\n\n${list}`}`;
-		if (posted === undefined || at !== lastReview) return head;
-		const { axes } = session.review;
-		const all = session.review.issues;
-		const link = `[the posted review](${posted})`;
-		if (axes === undefined) return `${head}\n\n${capital(counted(all.length))} on ${link}.`;
-		// a Review on its axes counts each axis's issues apart; one that was skipped or did not finish has none to count
-		const each = REVIEW_AXES.filter((a) => axes[a].kind === 'reviewed')
-			.map((a) => `${AXIS_NAMES[a]}, ${counted(all.filter((i) => i.axis === a).length)}`)
-			.join('; ');
-		return `${head}\n\nOn ${link}: ${each}.`;
-	});
+	const last = sessions[lastReview];
+	const blocks: string[] = [];
+	if (last?.kind === 'review') {
+		const number = sessions.slice(0, lastReview + 1).filter((s) => s.kind === 'review').length;
+		blocks.push(lastReviewBlock(last.review, number, posted));
+	}
 	// a settled issue is decided, so it is no longer open
 	const issues = stillOpen(sessions, settled);
 	if (issues.length > 0) blocks.push(`### Still open\n\n${issues.map(axisIssueLine).join('\n')}`);
 	if (settled.length > 0) blocks.push(`### Settled\n\n${settled.map(settledLine).join('\n')}`);
-	if (declined.length > 0) {
-		blocks.push(`### Issues declined\n\n${declined.map(declinedLine).join('\n')}`);
-	}
+	const history = historySection(sessions, lastReview, declined);
+	if (history !== null) blocks.push(history);
 	return `## Review\n\n${blocks.join('\n\n')}`;
 }

@@ -239,6 +239,17 @@ describe('the Tripwires a round adds to a draft body', () => {
 		expect(got).not.toContain('tripwire=no');
 	});
 
+	it('makes the section before the cost fold, and replaces it there without touching the fold', () => {
+		const fold = `<!-- nightjar-cost -->\n<details>\n<summary>Cost: $1.00</summary>\n\n- Review: $1.00\n\n</details>`;
+		const folded = body.replace('## Cost\n\n$1.00', fold);
+		const got = withTripwires(folded, found);
+		expect(got).toContain(`- \`package.json\`: a file the check reads\n\n${fold}`);
+		const again = withTripwires(got, tripwires(branch(['factory.json'])));
+		expect(again).toContain(fold);
+		expect(again.match(/## Tripwires/g)).toHaveLength(1);
+		expect(again).not.toContain('- `package.json`');
+	});
+
 	it('replaces the section a body holds, and an old two-field mark gains the field', () => {
 		const again = withTripwires(
 			withTripwires(body, found).replace(' tripwire=yes', ''),

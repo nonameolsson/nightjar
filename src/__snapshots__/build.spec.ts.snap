@@ -22,13 +22,15 @@ exports[`buildFeature > names its Feature in the pull request body, once even af
 
 On [the posted review](https://code.example/pull/100#review-1): Spec, no issues.
 
-## Cost
-
-Estimated cost of this run: $6.50.
+<!-- nightjar-cost -->
+<details>
+<summary>Cost: $6.50</summary>
 
 - #2 Share the function: build $3.00
 - #3 Use it in marks: build $3.00
 - Review: $0.50
+
+</details>
 
 <!-- nightjar-feature: 1 -->
 
@@ -73,13 +75,15 @@ Failing Pull checks:
 - \`CI / lint\`: job lint, step Run eslint
 <!-- /nightjar-pull-checks-section -->
 
-## Cost
-
-Estimated cost of this run: $6.50.
+<!-- nightjar-cost -->
+<details>
+<summary>Cost: $6.50</summary>
 
 - #2 Share the function: build $3.00
 - #3 Use it in marks: build $3.00
 - Review: $0.50
+
+</details>
 
 <!-- nightjar-feature: 1 -->
 

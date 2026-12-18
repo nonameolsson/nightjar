@@ -539,8 +539,21 @@ const isReference = (line: string) => /^- \S/.test(line);
 
 const split = (body: string) => splitReferences(body, isReference);
 
-// The body with its references, cut to what Azure Repos keeps; the references are never cut.
-function join(text: string, lines: readonly string[]): string {
+// A body in GitHub's syntax as Azure Repos shows it, which documents neither alerts nor `<details>` for a pull request: an alert's marker line goes, leaving a plain blockquote, and each fold becomes a bold line of its summary followed by its content. A body already rewritten comes out the same.
+export function azureMarkdown(body: string): string {
+	return body
+		.replaceAll(/^> ?\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*\n/gm, '')
+		.replaceAll(
+			/<details(?:\s[^>]*)?>\s*<summary>([^<]*)<\/summary>/g,
+			(_, summary: string) => `**${summary.trim()}**`
+		)
+		.replaceAll('\n\n</details>', '')
+		.replaceAll('</details>', '');
+}
+
+// The body with its references, in Azure Repos' syntax and cut to what Azure Repos keeps; the references are never cut.
+function join(body: string, lines: readonly string[]): string {
+	const text = azureMarkdown(body);
 	const tail = lines.length === 0 ? '' : `\n\n${REFERENCES_MARK}\n${lines.join('\n')}`;
 	if (text.length + tail.length <= DESCRIPTION_LIMIT) return `${text}${tail}`;
 	return `${text.slice(0, Math.max(0, DESCRIPTION_LIMIT - tail.length - CUT.length)).trimEnd()}${CUT}${tail}`;

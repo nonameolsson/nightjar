@@ -7,7 +7,9 @@ import { withFooter } from '../footer.js';
 import { run, type Env, type Run } from '../git.js';
 import { threadText } from '../review-threads.js';
 import { AzureDevOpsApi, AzureDevOpsFailure } from './api.js';
+import { YOUR_MOVE } from '../pull-opening.js';
 import {
+	azureMarkdown,
 	AzureReposCodeHost,
 	DESCRIPTION_LIMIT,
 	REFERENCES_MARK,
@@ -189,6 +191,52 @@ describe('AzureReposCodeHost', () => {
 		expect(body.endsWith(`${REFERENCES_MARK}\n- [issue 7](https://github.com/o/r/issues/7)`)).toBe(
 			true
 		);
+	});
+
+	it("rewrites GitHub's alert and folds before it cuts the body, so Your move still comes first", async () => {
+		const ado = world();
+		const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
+		const host = new AzureReposCodeHost(
+			api,
+			{ project: 'Fabrikam', repo: 'app', referencesAs: 'text' },
+			noGit
+		);
+		const opening = `Nightjar's build ended at \`abc1234\`: the Review left you a choice.\n\n${YOUR_MOVE}\n>\n> - Pick A or B for \`src/a.ts\`.\n>\n> Then hand it back.`;
+		const history = `<details>\n<summary>Review history (3 Reviews, 2 rounds)</summary>\n\n${'- **Round 1**: fixed, $0.50. Added a spec.\n'.repeat(100)}\n</details>`;
+		const cost = `<!-- nightjar-cost -->\n<details>\n<summary>Cost: $3.95</summary>\n\n- Review: $1.85\n\n</details>`;
+		const body = `${opening}\n\n## Review\n\n### Review 3: Changes asked\n\n${history}\n\n${cost}`;
+		expect(body.length).toBeGreaterThan(DESCRIPTION_LIMIT);
+		const pull = await host.createDraft({ title: 'A', head: 'factory/1-a', base: 'main', body });
+		await host.placeReferences(pull, [{ id: '7', text: '#7' }]);
+		const posted = [ado.pullRequestAt(pull.id).description];
+		await host.editBody(pull, body);
+		posted.push(ado.pullRequestAt(pull.id).description);
+		for (const text of posted) {
+			expect(text).not.toMatch(/<details|<summary|<\/details>|\[!IMPORTANT\]/);
+			expect(text.length).toBeLessThanOrEqual(DESCRIPTION_LIMIT);
+			expect(
+				text.startsWith(
+					"Nightjar's build ended at `abc1234`: the Review left you a choice.\n\n> **Your move**\n>\n> - Pick A or B"
+				)
+			).toBe(true);
+			expect(text).toContain(
+				'### Review 3: Changes asked\n\n**Review history (3 Reviews, 2 rounds)**\n\n- **Round 1**'
+			);
+			expect(text).toContain('Cut short');
+		}
+	});
+
+	it('rewrites a fold as its summary in bold followed by its content, and keeps the hidden line', () => {
+		expect(
+			azureMarkdown(
+				`Top.\n\n<!-- nightjar-cost -->\n<details>\n<summary>Cost: $3.95</summary>\n\n- Review: $1.85\n\n</details>\n\n<!-- nightjar-feature: 1 -->`
+			)
+		).toBe(
+			'Top.\n\n<!-- nightjar-cost -->\n**Cost: $3.95**\n\n- Review: $1.85\n\n<!-- nightjar-feature: 1 -->'
+		);
+		const once = azureMarkdown(`${YOUR_MOVE}\n>\n> - One.`);
+		expect(once).toBe('> **Your move**\n>\n> - One.');
+		expect(azureMarkdown(once)).toBe(once);
 	});
 
 	it('keeps one references block when the body it is given holds blocks already, and keeps the marks', async () => {

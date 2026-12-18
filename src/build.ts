@@ -207,7 +207,7 @@ import {
 import { reviewRound } from './review-round.js';
 import { reviewSection, stillOpen, type ReviewSession } from './review-section.js';
 import { reviewText } from './review-threads.js';
-import { byModel } from './build-cost.js';
+import { COST_MARK } from './build-cost.js';
 import {
 	sessionFactsOf,
 	type Allowance,
@@ -217,7 +217,7 @@ import {
 	type Spend
 } from './spend.js';
 import type { Doing, PauseDetail, StatusReport, TicketProgress } from './status.js';
-import { dollars, idMark, tokensText } from './view-text.js';
+import { dollars, idMark } from './view-text.js';
 import {
 	buildingSentence,
 	feedbackAnsweredSentence,
@@ -2259,6 +2259,14 @@ class FeatureRun {
 		return comments.filter((c) => c.trusted && !isStatusNote(c.body));
 	}
 
+	// What the Sessions logged since the `from`th cost line spent on one kind of work.
+	private spentSince(from: number, work: Work): number {
+		return this.costs
+			.slice(from)
+			.filter((c) => c.work === work)
+			.reduce((n, c) => n + c.usd, 0);
+	}
+
 	// A Take's Sessions say which Take they ran in, as "built, take 2 of 3".
 	private log(logged: LogEntry, work: Work = workOf(logged.step), stepRound?: StepRound) {
 		const take = this.take;
@@ -3614,7 +3622,7 @@ class FeatureRun {
 			this.settled = await this.readSettled();
 		}
 		if (cutRound !== null) {
-			const rounds = await this.reviewRounds(null, done, cutRound);
+			const rounds = await this.reviewRounds({ review: null, usd: 0 }, done, cutRound);
 			review = rounds.review;
 			open = rounds.open;
 			declined = rounds.declined;
@@ -3627,7 +3635,9 @@ class FeatureRun {
 		} else if (this.setup.review?.enabled !== false) {
 			// only this first Review gets the Evidence: a Review round may change the code after it
 			const evidence = captured === null ? null : reviewEvidence(captured, this.tree.at.folder);
+			const reviewed = this.costs.length;
 			const got = await this.review(done, [], evidence ?? undefined);
+			const usd = this.spentSince(reviewed, 'review');
 			// a Review stopped with Ctrl-C does not end the run on its own: it is past its last Ticket, and the draft still goes up
 			this.noteStopIfAborted();
 			if (got !== null && 'paused' in got) {
@@ -3637,7 +3647,7 @@ class FeatureRun {
 					this.pause(paused);
 				}
 			} else if (left.length === 0 && red === null && paused === null) {
-				const rounds = await this.reviewRounds(got, done);
+				const rounds = await this.reviewRounds({ review: got, usd }, done);
 				review = rounds.review;
 				open = rounds.open;
 				declined = rounds.declined;
@@ -3650,7 +3660,7 @@ class FeatureRun {
 				}
 			} else {
 				review = got;
-				reviewSessions = [{ kind: 'review', review: got }];
+				reviewSessions = [{ kind: 'review', review: got, usd }];
 			}
 		}
 		this.place = { kind: 'pull' };
@@ -4167,7 +4177,8 @@ class FeatureRun {
 	// On a complete Feature, while the Review has issues a Session should fix: a Review round on those, then the Review again, up to review.fixRounds in the build. A round that fails ends them, the Review before it the last; one a person stops ends the run. `open` says why a person must look: a round that failed, rounds that ran out on changes, or issues only a person can settle. With review.fixRounds 0 the Review is advisory, and hands nothing to a person.
 	// `cut` is a Review round the usage limit cut off in a run before: the rounds go on from it, its Session resumed, with the issues and declines it had.
 	private async reviewRounds(
-		first: Review | null,
+		// the Review before the rounds, and what it cost
+		first: { readonly review: Review | null; readonly usd: number },
 		done: readonly Ticket[],
 		cut?: Cut
 	): Promise<{
@@ -4186,9 +4197,10 @@ class FeatureRun {
 		let declined: readonly Declined[] = from?.declined ?? [];
 		// a cut round's Review ran in the run before, so this run's list starts with the round
 		let review: Review | null =
-			from === undefined ? first : { verdict: 'changes', summary: '', issues: from.issues };
+			from === undefined ? first.review : { verdict: 'changes', summary: '', issues: from.issues };
 		let ran = 0;
-		const sessions: ReviewSession[] = from === undefined ? [{ kind: 'review', review }] : [];
+		const sessions: ReviewSession[] =
+			from === undefined ? [{ kind: 'review', review, usd: first.usd }] : [];
 		let resumed: CutState | undefined = cut === undefined ? undefined : cutState(cut);
 		// a round is given only the issues a Session should fix; a person's go to the pull request
 		for (
@@ -4250,10 +4262,7 @@ class FeatureRun {
 				return { review, sessions, paused: null, stopped: true, open: null, declined };
 			}
 			// what the round and its fix rounds cost
-			const usd = this.costs
-				.slice(before)
-				.filter((c) => c.work === 'reviewRound')
-				.reduce((n, c) => n + c.usd, 0);
+			const usd = this.spentSince(before, 'reviewRound');
 			sessions.push(
 				end.kind === 'fixed'
 					? { kind: 'round', round, outcome: 'fixed', text: end.summary, usd }
@@ -4271,12 +4280,13 @@ class FeatureRun {
 			}
 			ran = round;
 			declined = [...declined, ...end.declined];
+			const reviewed = this.costs.length;
 			const again = await this.review(done, declined);
 			if (again !== null && 'paused' in again) {
 				return { review, sessions, paused: again.paused, stopped: false, open: null, declined };
 			}
 			review = again;
-			sessions.push({ kind: 'review', review });
+			sessions.push({ kind: 'review', review, usd: this.spentSince(reviewed, 'review') });
 		}
 		const open = rounds === 0 ? null : leftOpen(review, ran);
 		return { review, sessions, paused: null, stopped: false, open, declined };
@@ -6761,19 +6771,7 @@ function stepLines(costs: readonly Cost[]): string[] {
 	});
 }
 
-// Each model's dollars and tokens over the run's Sessions, and what the Sessions that named none cost; null when none did.
-function modelLines(costs: readonly Cost[]): string | null {
-	const models = byModel(costs);
-	if (models.length === 0) return null;
-	const line = (m: ModelUsage) => `- ${m.model}: ${dollars(m.costUsd)}; tokens: ${tokensText(m)}`;
-	const lines = models.map(line);
-	const bare = costs.filter((c) => c.models === undefined);
-	if (bare.length > 0)
-		lines.push(`- models not recorded: ${dollars(bare.reduce((n, c) => n + c.usd, 0))}`);
-	return `### By model\n\n${lines.join('\n')}`;
-}
-
-// The total, then what each Ticket cost by kind of work, each Step after all Tickets with its rounds, the Feedback round, the review and its rounds, and then each model; a kind with no Session is left out.
+// The cost fold: a hidden line that sections added later go before, then under `<details>` titled with the total (which the summary's Cost row also shows) what each Ticket cost by kind of work, each Step after all Tickets with its rounds, the Feedback round, the review and its rounds; a kind with no Session is left out. Tokens and models stay in the Logbook and on the page; with no Session at all there is nothing to fold.
 function costSection(
 	spent: number,
 	costs: readonly Cost[],
@@ -6807,9 +6805,8 @@ function costSection(
 	if (has(null, 'feedback')) lines.push(`- Feedback round: ${dollars(sum(null, 'feedback'))}`);
 	if (has(null, 'review')) lines.push(`- Review: ${dollars(sum(null, 'review'))}`);
 	if (has(null, 'reviewRound')) lines.push(`- Review rounds: ${dollars(sum(null, 'reviewRound'))}`);
-	const head = `## Cost\n\nEstimated cost of this run: ${dollars(spent)}.`;
-	const models = modelLines(costs);
-	return [head, lines.join('\n'), models ?? ''].filter((part) => part !== '').join('\n\n');
+	if (lines.length === 0) return COST_MARK;
+	return `${COST_MARK}\n<details>\n<summary>Cost: ${dollars(spent)}</summary>\n\n${lines.join('\n')}\n\n</details>`;
 }
 
 // Why the Feature needs a person after its Review rounds: one failed and was thrown away, or the rounds ran out with the Review still saying changes.
