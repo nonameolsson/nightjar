@@ -27,6 +27,7 @@ nightjar doctor 42
 | It says Windows is not supported            | Use WSL2. Native Windows and WSL1 can't run Claude Code's sandbox.      |
 | It stops because git can't sign             | Unlock your signing key (for example, start your GPG or SSH agent).     |
 | A field in `factory.json` is wrong          | The message names it. Fix it and run `doctor` again.                    |
+| It says `no connection to api.github.com, trying again` | Nothing yet: the machine can't reach GitHub for now. Nightjar tries again for about 2 minutes, then stops. Check the connection and start it again. |
 
 ## A Feature isn't being built
 
@@ -78,6 +79,16 @@ Nothing in the Feature is wrong, and you need not do anything yet: Nightjar trie
 In [`nightjar ui`](reference/cli.md#nightjar-ui), the Feature is not in **Your move**. **Building** lists it beside the Queue with its Cause, **Passing fault**, the fault's first line, the try that comes (`next try 2 of 3`) and a countdown, and the Board's Queue shows the same line. Its Logbook page (`/features/42`) lists each try with its fault.
 
 If the third try stops on a passing fault too, the Feature gets [`needs-info`](reference/signals.md#needs-info) and lands in Your move under **Passing fault**, and its comment says the tries ran out. The outage is lasting: check that the machine can reach GitHub, then give the Go again. To build a Feature before its next try, run [`nightjar 42`](reference/cli.md#nightjar-build); to stop the retries, take the Go off.
+
+## The connection drops while Nightjar runs
+
+Each GitHub call is a `gh` process with a connection of its own, and some networks refuse new connections for a while after a burst of them (a provider's shared NAT, for example). Nightjar runs at most 3 `gh` processes at once, in each Nightjar process: a run and `nightjar ui` hold 3 each. To run fewer, or more, set `NIGHTJAR_GH_LIMIT` before you start it:
+
+```bash
+NIGHTJAR_GH_LIMIT=1 nightjar --watch
+```
+
+A lower limit makes each poll take longer, not less fresh. A start that can't reach GitHub tries again for about 2 minutes; a Feature that stops on the network is tried again later ([above](#a-feature-stopped-because-github-or-the-network-was-unreachable)).
 
 ## The check stayed red after a Ticket
 

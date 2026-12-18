@@ -718,6 +718,7 @@
 		"the-agent-couldnt-run-a-command",
 		"the-check-fails-on-every-ticket",
 		"the-check-stayed-red-after-a-ticket",
+		"the-connection-drops-while-nightjar-runs",
 		"the-costs-look-about-twice-what-they-should",
 		"troubleshooting"
 	],

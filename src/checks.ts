@@ -31,6 +31,7 @@ import { loadPersonConfig, type PersonConfig } from './person-config.js';
 import { NOTES_FOLDER } from './settings.js';
 import { firstLine, run, type Env } from './git.js';
 import { goFault } from './intake.js';
+import { isOffline, offlineWords } from './offline.js';
 import { isLoaded, loadedSkills, type LoadedSkills } from './skills.js';
 import { templateFaults } from './template.js';
 import { sandboxFinding, type Os, type SandboxFinding } from './sandbox.js';
@@ -393,6 +394,10 @@ export const APP_CHECKS = [
 	appTokenCheck
 ] as const;
 
+// A fault said with how to fix it, unless it is the network's: signing in again fixes no lost connection.
+const fixUnlessOffline = (fix: (said: string) => string, said: string): string =>
+	isOffline(said) ? offlineWords(said) : fix(said);
+
 export const trackerCheck = check({
 	name: 'Tracker',
 	needs: ['adapters'],
@@ -401,7 +406,7 @@ export const trackerCheck = check({
 		try {
 			me = await adapters.tracker.me();
 		} catch (fault) {
-			throw new Refusal(adapters.trackerFix(why(fault)));
+			throw new Refusal(fixUnlessOffline(adapters.trackerFix, why(fault)));
 		}
 		return { found: { me }, detail: adapters.checked(me) };
 	}
@@ -415,7 +420,7 @@ export const codeHostCheck = check({
 		try {
 			await adapters.reachCodeHost();
 		} catch (fault) {
-			throw new Refusal(adapters.codeHostFix(why(fault)));
+			throw new Refusal(fixUnlessOffline(adapters.codeHostFix, why(fault)));
 		}
 		return { detail: adapters.repo, summary: null };
 	}

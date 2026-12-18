@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { firstLine, run, type Env, type Run } from '../git.js';
 import { RateLimit } from '../rate-limit.js';
+import { ghGate, ghLimitOf } from './gh-limit.js';
 
 // A GitHub call Nightjar cannot do without; its message names the call and gh's reason.
 export class GitHubFailure extends Error {}
@@ -20,10 +21,12 @@ const RateLimitSchema = z.looseObject({
 // One gh call; `env` is what the call adds to gh's environment, such as the Nightjar App's GH_TOKEN (app-token.ts).
 export type GhRunner = (args: readonly string[], env?: Env) => Promise<Run>;
 
-export const ghRunner =
-	(cwd: string, env: Env): GhRunner =>
-	(args, extra) =>
-		run('gh', args, cwd, extra === undefined ? env : { ...env, ...extra });
+// Each call waits its turn at the process's one gate (gh-limit.ts), so a poll's burst of reads opens a few connections at a time.
+export const ghRunner = (cwd: string, env: Env): GhRunner => {
+	ghGate.limit = ghLimitOf(env);
+	return (args, extra) =>
+		ghGate.run(() => run('gh', args, cwd, extra === undefined ? env : { ...env, ...extra }));
+};
 
 export const IssueSchema = z.looseObject({
 	// GitHub's own id, which the sub-issue and dependency calls take
