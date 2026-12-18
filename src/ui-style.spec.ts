@@ -1,6 +1,26 @@
-import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Window } from 'happy-dom';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { FakeTracker } from './fakes/tracker.js';
+import { ownLogin } from './fakes/login.js';
+import { escape } from './html.js';
+import { fileSpend, ledgerPath, record } from './ledger.js';
+import { measures } from './measures.js';
+import { WINDOW_DAYS, windowMeasures } from './measures-window.js';
+import type { Entry } from './spend.js';
+import { readFactory } from './status-reader.js';
+import { StatusFile } from './status.js';
+import { noSessionPage, renderPanels } from './ui.js';
+import { NO_LINKS, type Links } from './ui-links.js';
+import { aboutCard } from './ui-logbook-map.js';
 import { STYLE } from './ui-style.js';
+import { readUpcoming } from './ui-tracker.js';
+import { workflowMain, workflowsMain } from './ui-workflows.js';
+
+// the machine's own Claude login and its Pause never reach a page
+ownLogin();
 
 // The page-level checks (hit areas, the type ramp, Hue-Plus-Shape) read the stylesheet as served, in ui.spec.ts.
 describe('the page stylesheet', () => {
@@ -299,5 +319,196 @@ describe('a rule that styles a span', () => {
 						`${s}: write \`>\` between the span and its parent where it is a direct child, or give the span a class`
 				)
 		).toEqual([]);
+	});
+});
+
+// Each rule that once ended in a bare `span` descendant, as it was and as it is now
+const MOVED: readonly (readonly [string, string])[] = [
+	['header span', 'header > span'],
+	['.legend span', '.legend > span'],
+	['.scale span', '.scale > span'],
+	['.scale span[data-place="above"]', '.scale > span[data-place="above"]'],
+	['.scale span[data-place="below"]', '.scale > span[data-place="below"]'],
+	['.ticks span', '.ticks > span'],
+	['.ticks span[data-end]', '.ticks > span[data-end]'],
+	['.ticks span[data-minor]', '.ticks > span[data-minor]'],
+	['button.why span', 'button.why > span'],
+	['button.why[aria-expanded="true"] span', 'button.why[aria-expanded="true"] > span'],
+	['.wf-steps span', '.wf-steps > li > span'],
+	['.lb-cost td span', '.lb-cost td > span'],
+	['.mat .now button.why span', '.mat .now button.why > span'],
+	['#cards .stat.limit span', '#cards .stat.limit > span']
+];
+
+// The declarations of the rule with exactly this selector, one per entry
+const declarationsOf = (selector: string): string[] =>
+	(
+		STYLE.split('\n')
+			.find((line) => line.startsWith(`${selector} { `))
+			?.slice(selector.length + 3, -2) ?? ''
+	)
+		.split(';')
+		.map((d) => d.trim())
+		.filter((d) => d !== '');
+
+describe('a rule moved from a bare `span` descendant to `>`', () => {
+	const at = new Date(Date.UTC(2026, 10, 10, 9, 0));
+	let root: string;
+	let windows: Window[];
+	beforeEach(() => {
+		root = mkdtempSync(join(tmpdir(), 'nightjar-ui-style-'));
+		windows = [];
+	});
+	afterEach(async () => {
+		await Promise.all(windows.map((w) => w.happyDOM.close()));
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	// The pages that draw what the moved rules style, as the page draws them: the Board and the other views over a run past its Daily limit with a Feature waiting on the person, the Measures with a day's spend, the Fleet, the Workflows and one Workflow's page, a Logbook's cost table and a Session's header
+	async function pages(): Promise<string[]> {
+		// placeholder repo names only: scripts/leak-check.ts rejects a real one
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test'],
+				workflows: {
+					design: { steps: [{ name: 'Polish', prompt: 'Polish it.', point: 'afterAllTickets' }] }
+				}
+			})
+		);
+		const spent: Entry = {
+			at: new Date(at.getTime() - 60 * 60_000).toISOString(),
+			repo: 'o/app',
+			feature: '4',
+			ticket: '1',
+			branch: 'factory/4',
+			step: 'build',
+			session: 's-4',
+			costUsd: 9,
+			outcome: 'built',
+			durationMs: 10 * 60_000
+		};
+		record(ledgerPath(root), spent);
+		new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => at,
+			pid: 42,
+			dailyUsd: 8,
+			watching: true
+		}).doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		const tracker = new FakeTracker('ann', () => at);
+		tracker.add({ id: '2', title: 'Asked', assignees: ['ann'], signals: ['needsInfo'] });
+		const links: Links = {
+			...NO_LINKS,
+			tracker: 'GitHub',
+			issue: (id) => `https://github.com/o/app/issues/${id}`
+		};
+		const windowsOf = WINDOW_DAYS.map((days) =>
+			windowMeasures({
+				entries: [spent],
+				logbooks: new Map(),
+				builds: [],
+				pullStates: new Map(),
+				now: at,
+				days
+			})
+		);
+		const board = renderPanels(
+			root,
+			readFactory(root, { now: () => at, alive: () => true }),
+			links,
+			{ last: await readUpcoming({ tracker, person: 'ann' }, () => at), fault: null },
+			true,
+			{
+				measures: measures({
+					entries: [spent],
+					logbooks: new Map(),
+					pullStates: new Map(),
+					now: at
+				}),
+				windows: windowsOf,
+				note: null,
+				fault: null,
+				readAt: at.toISOString(),
+				retros: { merged: [], unlinked: [] }
+			},
+			undefined,
+			{ repos: [], now: at }
+		);
+		const workflow = await workflowMain(root, 'design');
+		const cost = aboutCard(
+			{
+				feature: '4',
+				recorded: true,
+				items: [
+					{
+						kind: 'session',
+						session: {
+							id: 's-4',
+							at: spent.at,
+							kind: 'build',
+							ticket: '1',
+							outcome: 'built',
+							costUsd: 9,
+							durationMs: 60_000,
+							transcript: '/dev/null'
+						}
+					}
+				]
+			},
+			escape
+		);
+		return [board, await workflowsMain(root), workflow?.main ?? '', cost, noSessionPage('s-4')];
+	}
+
+	function documentOf(markup: string) {
+		const window = new Window();
+		windows.push(window);
+		window.document.body.innerHTML = markup;
+		return window.document;
+	}
+
+	it('styles the same elements as before on every page that draws them, but for the Key’s mover marks, which `.mover` styles alike', async () => {
+		const docs = (await pages()).map(documentOf);
+		const reached = new Map<string, number>();
+		const apart: string[] = [];
+		for (const [was, is] of MOVED) {
+			for (const doc of docs) {
+				const before = [...doc.querySelectorAll(was)];
+				const after = [...doc.querySelectorAll(is)];
+				reached.set(is, (reached.get(is) ?? 0) + after.length);
+				for (const e of before.filter((b) => !after.includes(b)))
+					apart.push(`${was} reached, ${is} does not: ${e.outerHTML}`);
+				for (const e of after.filter((a) => !before.includes(a)))
+					apart.push(`${is} reaches, ${was} did not: ${e.outerHTML}`);
+			}
+		}
+		// the Key's "you move next" and "Nightjar moves next" marks sit one span deeper, in a span.mover whose own rule sets what `.legend span` did
+		const mover = (line: string) =>
+			line.startsWith('.legend span reached, .legend > span does not: <span class="mover ');
+		expect(apart.filter((line) => !mover(line))).toEqual([]);
+		expect(apart.filter(mover)).toHaveLength(2);
+		expect(declarationsOf('.mover')).toEqual(
+			expect.arrayContaining(declarationsOf('.legend > span'))
+		);
+		expect(declarationsOf('.legend > span').length).toBeGreaterThan(0);
+		// each rule that styles a span on a page as drawn here reaches one, so none passes for want of markup; the rest style a span only a script marks (`aria-expanded="true"`) or only some data draws
+		for (const is of [
+			'header > span',
+			'.legend > span',
+			'.scale > span',
+			'.ticks > span',
+			'.ticks > span[data-end]',
+			'.ticks > span[data-minor]',
+			'button.why > span',
+			'.wf-steps > li > span',
+			'.lb-cost td > span',
+			'#cards .stat.limit > span'
+		])
+			expect([is, reached.get(is) ?? 0]).not.toEqual([is, 0]);
 	});
 });

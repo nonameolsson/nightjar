@@ -110,6 +110,22 @@ describe('specsChanged', () => {
 		expect(specsChanged(root, 'main').ok).toBe(true);
 	});
 
+	it('leaves a module in the allowlist alone, and only that one', () => {
+		const root = repo();
+		commit(root, {
+			'src/build.ts': 'export const run = () => 2;\n',
+			'src/fresh.ts': CODE
+		});
+		const allowed = { 'src/build.ts': 'a reworded string the spec does not read' };
+		const verdict = specsChanged(root, 'main', allowed);
+		expect(verdict.ok).toBe(false);
+		expect(verdict.message).not.toContain('src/build.ts');
+		expect(verdict.message).toContain('src/fresh.ts');
+		expect(
+			specsChanged(root, 'main', { ...allowed, 'src/fresh.ts': 'nothing to test yet' }).ok
+		).toBe(true);
+	});
+
 	it('leaves a file outside src/ alone', () => {
 		const root = repo();
 		commit(root, { 'scripts/tool.ts': CODE });

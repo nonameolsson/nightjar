@@ -20,8 +20,12 @@ const tryGit = (cwd: string, args: readonly string[]): string | null => {
 	}
 };
 
-// The base is the merge base of HEAD with origin/main, or with the branch SPECS_BASE names; the diff runs from it to the working tree, so a change not yet committed counts.
-export function specsChanged(cwd: string, against = 'origin/main'): Verdict {
+// The base is the merge base of HEAD with origin/main, or with the branch SPECS_BASE names; the diff runs from it to the working tree, so a change not yet committed counts. `noSpecChange` is the allowlist, NO_SPEC_CHANGE unless a spec passes its own.
+export function specsChanged(
+	cwd: string,
+	against = 'origin/main',
+	noSpecChange: Readonly<Record<string, string>> = NO_SPEC_CHANGE
+): Verdict {
 	const pass = (message: string): Verdict => ({ ok: true, message: `specs check: ${message}` });
 	if (tryGit(cwd, ['rev-parse', '--verify', '--quiet', `${against}^{commit}`]) === null) {
 		const shallow = tryGit(cwd, ['rev-parse', '--is-shallow-repository'])?.trim() === 'true';
@@ -43,7 +47,9 @@ export function specsChanged(cwd: string, against = 'origin/main'): Verdict {
 		].filter(Boolean)
 	);
 	const missing = [...touched]
-		.filter((path) => isSource(path) && !GRANDFATHERED.has(path) && !(path in NO_SPEC_CHANGE))
+		.filter(
+			(path) => isSource(path) && !GRANDFATHERED.has(path) && !Object.hasOwn(noSpecChange, path)
+		)
 		.filter((path) => existsSync(join(cwd, path)))
 		.filter((path) => hasBehaviour(readFileSync(join(cwd, path), 'utf8')))
 		.filter((path) => !touched.has(specOf(path)))
