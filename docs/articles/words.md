@@ -41,12 +41,12 @@ What each Signal means, and one Feature's Signals from the Go to its draft, is i
 
 ## While it runs
 
-- **Queue**: your Features with the Go, waiting to be built, oldest first.
-- **Shelf**: your Features with no Signal yet: work you could give the Go.
-- **Slot**: one place in a run for one Feature. A run has one Slot unless you ask for more.
+- **Queue**: your Features with the Go, waiting to be built, oldest first. See [Watching from afar](learn/watching.md#the-queue-and-the-shelf).
+- **Shelf**: your Features with no Signal yet: work you could give the Go. See [Watching from afar](learn/watching.md#the-queue-and-the-shelf).
+- **Slot**: one place in a run for one Feature. A run has one Slot unless you ask for more. See [Watching from afar](learn/watching.md#a-slot-one-feature-at-a-time).
 - **Status note**: the one comment Nightjar keeps on a Feature and updates as it goes: what it is doing and what you should do next. See [One build, start to finish](learn/one-build.md#the-status-note-where-it-stands).
-- **Logbook**: everything Nightjar did on a Feature, kept on your machine. See [The Logbook](logbook.md).
-- **Transcript**: everything the Coding agent said and did in one Session, in order, kept on your machine. See [The Logbook](logbook.md#a-sessions-page).
+- **Logbook**: everything Nightjar did on a Feature, kept on your machine. See [Watching from afar](learn/watching.md#the-logbook-what-nightjar-did).
+- **Transcript**: everything the Coding agent said and did in one Session, in order, kept on your machine. See [Watching from afar](learn/watching.md#the-transcript-what-the-agent-did).
 - **Tool call**: one thing the Coding agent did in a Session, such as running a command or editing a file, with what came back.
 - **Daily limit**: how much Nightjar may spend in a day in one repo. $60 unless you set another. See [Limits](limits.md).
 - **Pause**: Nightjar waiting, because it hit the daily limit or your Claude plan's limit. It picks up again on its own. See [Limits](limits.md#when-the-run-pauses).

@@ -128,3 +128,5 @@ A Session that says it built the Ticket but changed no file, without answering a
 ## What it unlocks
 
 You know whose move it is before you open anything. An Answer or decide Cause is one only you can settle, so it goes first. A Fix the machine Cause needs nothing from your code: fix the machine once, and give the Go again to every Feature it stopped. A Held for safety Cause says Nightjar stopped on purpose, so you look before you let it go on.
+
+Next: [Watching from afar](watching.md)

@@ -30,6 +30,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 - [Signals and the Go](learn/signals-and-the-go.md): you want to know what starts a build, and how Nightjar tells you it is stuck
 - [One build, start to finish](learn/one-build.md): you want to know what happens between the Go and the draft, and why you can trust it
 - [Why a build stopped: the Cause](learn/the-cause.md): a Feature came back to you, and you want to know whose move it is
+- [Watching from afar](learn/watching.md): you left it running, and want to know what happened and what needs you
 
 ## Write work
 

@@ -1,8 +1,6 @@
 # The Logbook
 
-A Feature's **Logbook** shows what Nightjar did on it: every Session, and each decision between them, in order. Open it to see why a build stopped, what the check said, or what the Coding agent tried.
-
-It stays on your machine. Nothing in it is posted to the pull request or the Tracker.
+Open a Feature's [Logbook](learn/watching.md#the-logbook-what-nightjar-did) to see why a build stopped, what the check said, or what the Coding agent tried.
 
 ![The Logbook of a Feature in nightjar ui, with a Review that asked for changes and the Review round in flight](https://nonameolsson.github.io/nightjar/pictures/review-round.png)
 
@@ -41,7 +39,7 @@ When the Session's Transcript is not on this machine, or no tool call failed (it
 
 ## A Session's page
 
-Click a Session in the Logbook to open its page, `/sessions/<id>`. It shows the Session's **Transcript**: what the Coding agent said, then a line for each tool call it made.
+Click a Session in the Logbook to open its page, `/sessions/<id>`. It shows the Session's [Transcript](learn/watching.md#the-transcript-what-the-agent-did): what the Coding agent said, then a line for each tool call it made.
 
 - **The header** says what the Session was, how it ended, its cost, model and branch. A running Session says how long it has run, and shows **Stuck** once it has written nothing for a while ([`stuckMinutes`](settings.md#every-key)).
 - **Context**, above the timeline, shows the prompt the Session was given and the tools it was allowed. Read it to tell a bad instruction from a bad tool call.

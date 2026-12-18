@@ -56,7 +56,7 @@ Nightjar first checks your machine: Node, `factory.json`, the Tracker and Code h
 
 ## One run at a time
 
-You can have one building run on a machine at a time, so your daily limit holds across them. A second [`--once`](reference/cli.md#nightjar-build), [`--watch`](reference/cli.md#nightjar-build) or `build` is refused with exit code 2, naming the run that holds `~/.nightjar/run.lock`. To build another Feature, give it the Go and the live run picks it up.
+A machine has one building run at a time, which builds as many Features at once as it has [Slots](learn/watching.md#a-slot-one-feature-at-a-time). A second [`--once`](reference/cli.md#nightjar-build), [`--watch`](reference/cli.md#nightjar-build) or `build` is refused with exit code 2, naming the run that holds `~/.nightjar/run.lock`. To build another Feature, give it the Go and the live run picks it up.
 
 A lock left by a run that died, or from before the machine last started, is taken over. If the named run is still not going, remove `~/.nightjar/run.lock` and start again. `doctor`, `ui` and the other commands that build nothing run beside a live run.
 
@@ -100,7 +100,7 @@ Each Ticket may spend up to $15 and 60 minutes, unless `factory.json` sets [`lim
 nightjar logbook 42
 ```
 
-This prints every Session and decision on Feature 42. [`nightjar ui`](reference/cli.md#nightjar-ui) shows the same at `/features/42`, with each Session's Transcript ([The Logbook](logbook.md)).
+This prints Feature 42's [Logbook](learn/watching.md#the-logbook-what-nightjar-did): every Session and decision on it. [`nightjar ui`](reference/cli.md#nightjar-ui) shows the same at `/features/42`, with each Session's Transcript ([The Logbook](logbook.md)).
 
 When a Feature is stuck, [`nightjar diagnose 42`](reference/cli.md#nightjar-diagnose) prints a Case file to paste into a conversation with Claude Code ([Diagnose a stuck Feature](diagnose.md)). What Nightjar keeps on disk is in [The `.factory/` folder](factory-folder.md).
 

@@ -67,7 +67,7 @@ A pull request that asks more of you than a review takes its Cause from the Code
 
 ### Running
 
-**Running** lists what builds now, what waits for a Slot, and any Feature waiting to retry after a passing fault.
+**Running** lists what builds now, what waits for a [Slot](learn/watching.md#a-slot-one-feature-at-a-time), and any Feature waiting to retry after a passing fault.
 
 ### Done today
 
@@ -79,17 +79,9 @@ The header over every view says whether Nightjar is watching, when the Tracker a
 
 ## The Board
 
-The Board ([`/#board`](reference/cli.md#board)) puts each Feature on the Mat of its **Standing**, the one place it stands now.
+The Board ([`/#board`](reference/cli.md#board)) puts each Feature on the Mat of its [Standing](learn/watching.md#standing-where-each-feature-stands), the one place it stands now: Shelf, Queue, Building, Waiting on you, Pull request and Merged.
 
-
-- **Shelf**: yours, with no Go yet. Give the Go to build it.
-- **Queue**: has the Go, and waits for a free Slot.
-- **Building**: Nightjar is building it now.
-- **Waiting on you**: needs info, needs a person, or its last build failed.
-- **Pull request**: its pull request is open.
-- **Merged**: merged in the last 7 days. It starts folded.
-
-Each Mat shows its count. Fold a Mat to make room; the browser remembers. A card slides to its new Mat when its Standing changes, or fades if your system asks for reduced motion.
+The Merged Mat holds the last 7 days, and starts folded. Each Mat shows its count. Fold a Mat to make room; the browser remembers. A card slides to its new Mat when its Standing changes, or fades if your system asks for reduced motion.
 
 **The Shelf** holds your open Features with no Signal yet, newest first, up to 50. An item with no Tickets is marked as a Lone issue. If a Tracker read fails, the page keeps the last lists and marks their age. With no network, it says which host it couldn't reach.
 

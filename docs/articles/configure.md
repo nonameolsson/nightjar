@@ -147,22 +147,11 @@ A Signal's name, `needs-triage` and `wontfix` are refused. A refused write is re
 
 ### `issueStatus`: show the Standing on the issue
 
-Signals are labels, so a board laid out by status can't tell where Nightjar is. With [`issueStatus`](reference/factory-json.md#issuestatus) on, Nightjar writes each Feature's Standing to the issue's own status:
+With [`issueStatus`](reference/factory-json.md#issuestatus) on, Nightjar writes each Feature's Standing to the issue's own status, Todo, In progress or In review, so a board laid out by status shows where Nightjar is ([which status each Standing writes](learn/watching.md#standing-where-each-feature-stands)).
 
 ```json
 "issueStatus": true
 ```
-
-| The Feature | Its status |
-| --- | --- |
-| On your Shelf | left alone |
-| In the Queue, or paused with the Go back on | Todo |
-| Being built | In progress |
-| Waiting on you (needs info, needs a person, or stopped) | In progress |
-| Its draft pull request open | In review |
-| Merged | Done, set by GitHub when the pull request closes the issue |
-
-A Ticket is In progress while its Session runs, In review once its commit is on the draft, and Todo when handed back.
 
 - Nightjar writes only when the Standing changes, so a card you drag stays put until Nightjar's next step.
 - It never reads the status back. The Signals still decide everything.

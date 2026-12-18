@@ -795,6 +795,17 @@
 		"your-move"
 	],
 	"unattended": ["a-pause-on-the-usage-limit", "keep-the-login", "run-unattended"],
+	"watching": [
+		"a-slot-one-feature-at-a-time",
+		"nightjar-ui-every-feature-on-one-page",
+		"one-morning-four-features",
+		"standing-where-each-feature-stands",
+		"the-logbook-what-nightjar-did",
+		"the-queue-and-the-shelf",
+		"the-transcript-what-the-agent-did",
+		"watching-from-afar",
+		"what-it-unlocks"
+	],
 	"words": [
 		"ai-coding-words",
 		"building-and-checking",
