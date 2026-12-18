@@ -264,8 +264,9 @@ describe('a page of the Handbook', () => {
 		);
 		expect(got.main).toContain('<div class="term-defs" hidden>');
 		expect(got.main).toContain('<p id="def-term-ticket"><strong>Ticket</strong>:');
-		// the page its definition's See names explains Tripwire in full, so it links none of its uses
-		expect(got.main).not.toContain('#term-tripwire');
+		// the page its definition's See names explains Tripwire in full, so it links none of its uses; a page that only uses it links it
+		expect(got.main).toContain('#term-tripwire');
+		expect(handbookPage(book, 'trusting-the-check', '/').main).not.toContain('#term-tripwire');
 	});
 
 	it("gives each definition its anchor on Words you'll meet, whose entries link the other terms they use on the page itself", () => {

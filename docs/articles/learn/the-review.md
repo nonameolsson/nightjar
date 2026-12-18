@@ -51,7 +51,7 @@ An `unverified` criterion is not let through either. It becomes an `agent` issue
 <details>
 <summary>A criterion met on tests that prove nothing</summary>
 
-A criterion Spec calls `met` can rest only on tests that pass with or without the change. [Proof](../proof.md) finds those. When every test that names a criterion is found not to prove it, the criterion counts as `unverified`, and becomes an `agent` issue too.
+A criterion Spec calls `met` can rest only on tests that pass with or without the change. [Proof](trusting-the-check.md#proof-and-the-reviews-spec-verdict) finds those. When every test that names a criterion is found not to prove it, the criterion counts as `unverified`, and becomes an `agent` issue too.
 
 </details>
 
@@ -113,3 +113,5 @@ The second Review finds nothing more for a Session. You reply `a` in the thread.
 The draft you open has already been read twice, against your rules and against your spec, by Sessions that did not write it. What a Session could fix is fixed.
 
 What is left is what only you can decide, each with its Choices and the one recommended. You reply with a letter, and the decision holds for every Review after.
+
+Next: [Is the check telling the truth?](trusting-the-check.md)

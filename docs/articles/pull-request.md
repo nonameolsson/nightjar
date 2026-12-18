@@ -11,7 +11,7 @@ Each Feature gets one branch, with one commit per Ticket, and one draft pull req
 
 ## How it closes your Tickets
 
-Merging the draft closes the Tickets it built, and the Feature once every Ticket is built and the check passes: how each Tracker lists them is in [One build, start to finish](learn/one-build.md#the-draft-pull-request). The Feature is listed too when the check is red only on the base ([When the check is red](red-check.md)).
+Merging the draft closes the Tickets it built, and the Feature once every Ticket is built and the check passes: how each Tracker lists them is in [One build, start to finish](learn/one-build.md#the-draft-pull-request). The Feature is listed too when the check is red only on the base ([Base failures](learn/trusting-the-check.md#base-failures-red-on-the-base-too)).
 
 ## Read the body
 
@@ -28,18 +28,17 @@ When the check fails or could not run, a section says so and names the commit. A
 
 ## Tripwires
 
-A **Tripwire** is a change no Ticket asked for to what judges the branch. Nightjar's own code looks for them on every push. No Session or Review decides it, so nothing in the diff can talk Nightjar out of one ([ADR 0050](../adr/0050-a-tripwire-holds-a-feature-for-a-person.md)).
+A Tripwire holds the Feature for you when its branch changes what judges it and no Ticket asked: why, and what it holds back, is in [A Tripwire](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it).
 
-Two things trip one:
+Every guarded file and line:
 
-- **A guarded file the branch changes, adds or deletes.** That is a file the check reads (`package.json`, `tsconfig*.json`, test runner, linter and formatter config, `pyproject.toml`, `Makefile` and the like), anything under `.github/workflows/`, `factory.json`, and the rules the Review reads (`CODING_STANDARDS.md` or the file [`review.standards`](reference/factory-json.md#reviewstandards) names, `CLAUDE.md`, `AGENTS.md` and the `rules` file). Add your own globs with [`tripwires`](configure.md#tripwires-guard-more-of-your-files).
+- **A guarded file the branch changes, adds or deletes.** That is a file the check reads (`package.json`, `tsconfig*.json`, test runner, linter and formatter config, `pyproject.toml`, `Makefile` and the like), anything under `.github/workflows/`, `factory.json`, and the rules the Review reads (`CODING_STANDARDS.md` or the file [`review.standards`](reference/factory-json.md#reviewstandards) names, `CLAUDE.md`, `AGENTS.md` and the [`rules`](reference/factory-json.md#rules) file). Add your own globs with [`tripwires`](configure.md#tripwires-guard-more-of-your-files).
 - **An added line that skips a test or quiets a check**: `.skip(`, `.only(`, `xit(`, `xdescribe(`, `@pytest.mark.skip`, `t.Skip`, `eslint-disable`, `@ts-expect-error` or `@ts-ignore`. Prose files (`.md`, `.txt`) are not read.
 
-A Tripwire refuses nothing. The push goes up and the Review runs. Then:
+What you see:
 
 - The draft's **Tripwires** section lists each one, with the file and why it is guarded, or the line that tripped it.
 - The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human) with the Cause **Tripwire**.
-- `publish` never takes the draft out of draft while one holds.
 - The Logbook records a `tripwire` entry for each.
 
 A Pull-check fix or Conflict fix that adds one hands the Feature back the same way. When a build stops for another reason, such as a red check, the draft still lists the Tripwires, but they fire again at the next Go.

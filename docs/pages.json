@@ -807,6 +807,19 @@
 		"the-costs-look-about-twice-what-they-should",
 		"troubleshooting"
 	],
+	"trusting-the-check": [
+		"a-base-run-was-it-red-before",
+		"a-flake-re-run-red-once-green-again",
+		"a-proof-round-make-the-test-prove-something",
+		"a-proof-run-does-the-new-test-fail-without-the-change",
+		"a-tripwire-the-branch-changed-what-judges-it",
+		"base-failures-red-on-the-base-too",
+		"is-the-check-telling-the-truth",
+		"one-feature-four-questions",
+		"proof-and-the-reviews-spec-verdict",
+		"the-report-feature-a-red-base-told-once",
+		"what-it-unlocks"
+	],
 	"ui": [
 		"a-features-page-copy-case-file",
 		"a-pull-request-row",

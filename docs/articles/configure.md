@@ -49,7 +49,7 @@ It runs again before a later run when `node_modules` (or what it left) is gone, 
 
 ### `tests`: do the new tests prove anything?
 
-A test that passes without the change proves nothing. List your test files and how to run some of them. Nightjar then runs each Ticket's new and changed tests on the base commit, once its check is green:
+List your test files and how to run some of them, and Nightjar runs each Ticket's new and changed tests on the base commit to show they fail without the change: why, and what each verdict means, is in [A Proof run](learn/trusting-the-check.md#a-proof-run-does-the-new-test-fail-without-the-change).
 
 ```json
 "tests": [
@@ -59,14 +59,13 @@ A test that passes without the change proves nothing. List your test files and h
 ```
 
 - `{files}` gets the files to run. A `run` without it is refused.
-- Each file comes out **proven** (it fails on the base), **not proven** (it passes there) or **not run**. A file not proven gets one Proof round.
 - `support` lists helpers the tests need beside them, copied onto the base with them.
 
 The full rules are in [Proof](proof.md).
 
 ### `tripwires`: guard more of your files
 
-Nightjar holds a Feature for you when its branch changes what judges it and no Ticket asked ([Tripwires](pull-request.md#tripwires)). Add the globs of files that matter in your repo:
+Add the globs of files that matter in your repo, and a change to one that no Ticket asked for holds the Feature for you: why, in [A Tripwire](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it).
 
 ```json
 "tripwires": ["migrations/**", "infra/**"]
@@ -278,7 +277,7 @@ If the rounds give up, the Feature gets [`ready-for-human`](reference/signals.md
 With `true`, [`--watch`](reference/cli.md#nightjar-build) [Publishes](learn/talk-back.md#publish-out-of-draft) a draft, taking it out of draft, once:
 
 - every Ticket is built and the check is green;
-- the last Review approved, and no [Tripwire](pull-request.md#tripwires) holds;
+- the last Review approved, and no [Tripwire](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it) holds;
 - the Pull checks on its head finished green, or none came within 10 minutes;
 - no person has reviewed, commented on, pushed to or closed it.
 
