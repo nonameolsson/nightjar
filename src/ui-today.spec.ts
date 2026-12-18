@@ -480,7 +480,7 @@ describe('Today', () => {
 			// a Ticket that fails the contract is fixed on the Tracker, in its body, under the label Ticket to fix
 			expect(actsOf('27')).toEqual(['Open on GitHub']);
 			expect(yours).toMatch(
-				/<article class="yrow" data-id="27" data-cause="contract">[^]*?<b class="clabel">Ticket to fix<\/b>/
+				/<article class="yrow" data-id="27" data-cause="contract"[^>]*>[^]*?<b class="clabel">Ticket to fix<\/b>/
 			);
 			// a Cause nothing recorded keeps Answer for the Signal that asks; its title opens the drawer, so no button repeats it
 			expect(actsOf('26')).toEqual(['Answer']);
