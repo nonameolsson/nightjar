@@ -410,6 +410,8 @@ export interface Deps {
 	readonly baseTurns: BaseTurns;
 	// writes the Verifier's specs into a folder of their own for a run; a folder under the machine's temp folder when left out (src/verifier.ts)
 	readonly stage?: StageFiles;
+	// whether the Feature's worktree already holds a file, which keeps a Verifier spec off that test's path; the disk when left out (src/verifier.ts)
+	readonly holds?: (folder: string, file: string) => Promise<boolean>;
 	readonly now: () => Date;
 	// waits between the Tries of a Session that ended on a Passing fault; a spec swaps it for a stand-in
 	readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -4217,7 +4219,7 @@ class FeatureRun {
 					runSetup: deps.runSetup,
 					runCheck: deps.runProof,
 					turns: deps.baseTurns,
-					holds: holdsFile,
+					holds: deps.holds ?? holdsFile,
 					stage: deps.stage ?? stageFiles,
 					say: deps.say
 				},

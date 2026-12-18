@@ -631,6 +631,9 @@ function deps(world: World): Deps {
 			world.staged.push({ folder, files: [...files.keys()] });
 			return Promise.resolve({ folder, remove: () => Promise.resolve() });
 		},
+		// whether the Feature's worktree holds a file, read from the adapter the world runs over
+		holds: (folder, file) =>
+			Promise.resolve(world.git ? existsSync(join(folder, file)) : world.trees.has(folder, file)),
 		// a Proof run's command, on the base; a green one keeps its output, as the real one does
 		runProof: (command, cwd, env) => {
 			const held = world.git ? untracked(world, cwd) : world.trees.left(cwd);
@@ -3673,6 +3676,23 @@ describe('buildFeature', () => {
 			expect(world.trees.has(tree(), 'verify/three.spec.ts')).toBe(false);
 			expect(world.trees.left(baseTree(world))).toEqual([]);
 			expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+		});
+
+		it("keeps a spec off the path of a test the Feature's worktree holds, read through the worktree the build runs over", async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			// #3 built a test at the path the Verifier picks for its spec
+			world.writes = { '3': ['verify/three.spec.ts'] };
+			wrote(world, BOTH);
+			const d = sided(world, (side) => side === 'base');
+
+			await buildFeature(d, setup(world, { tests: TESTS, verifier: ON }), '1');
+			expect([...(world.staged[0]?.files ?? [])]).toEqual(['verify/two.spec.ts']);
+			const section = bodyOf(world).split('## Review\n\n')[1] ?? '';
+			expect(section).toContain('[Verifier, spec `verify/two.spec.ts`: met]');
+			expect(section).toContain(
+				'[Verifier, no spec: not verified, the repo already holds a test at its path, which a spec would replace]'
+			);
 		});
 
 		it('leaves every criterion not verified, with why, when factory.json names no tests, and starts no Session', async () => {
