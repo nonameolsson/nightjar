@@ -111,11 +111,15 @@ export function withMerge(parts: readonly Part[], merged: MergedPull | null): Pa
 	];
 }
 
-// The live build's step, as the part it works in; `review` for the Review of the run building now, reading a round or running a fix.
-function liveKey(doing: Building): string {
+// The steps of the check's own rounds, which name a Ticket when they check one
+const CHECKING: readonly Building['step'][] = ['quick', 'fix', 'rerun'];
+
+// The live build's step, as the part it works in; `review` for the Review of the run building now, reading a round or running a fix. A Quick, fix or re-run round on no Ticket is the check of the work the build is in (`current`, the part it last logged): a Review fix's (src/review-round.ts hands its check to the fix rounds with no Ticket), a Feedback round's or a Step's after all Tickets.
+function liveKey(doing: Building, current: string | null): string {
 	if (doing.ticket !== null && ['build', 'quick', 'rerun', 'fix', 'proof'].includes(doing.step)) {
 		return `ticket:${doing.ticket}`;
 	}
+	if (doing.ticket === null && CHECKING.includes(doing.step)) return current ?? 'start';
 	const own: Readonly<Record<string, string>> = {
 		review: 'review',
 		reviewRound: 'review',
@@ -456,8 +460,15 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 		const last = [...part.items].reverse().find((i) => i.item.kind === 'session')?.item;
 		part.said = last?.kind === 'session' ? last.session.outcome : '';
 	}
-	if (live !== null) {
-		const key = ofRun(liveKey(live));
+	// the build checks the work of the part it is in, after the run's Review: a fix inside it, or a Feedback round, and no step before the Review
+	const beforeReview =
+		live !== null &&
+		BEFORE_REVIEW.includes(live.step) &&
+		!(reviewed && live.ticket === null && CHECKING.includes(live.step));
+	// the part the build works in now, by the part it last logged
+	const liveIn = live === null ? null : ofRun(liveKey(live, current));
+	if (live !== null && liveIn !== null) {
+		const key = liveIn;
 		// the earlier rounds of the Step running now, which wait for its verdict to be named, are its part
 		const pending = parts.get('step:?');
 		if (
@@ -491,12 +502,11 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 		parts.set(key, part);
 		settled.set(key, Infinity);
 	}
-	const liveIn = live === null ? null : ofRun(liveKey(live));
 	// the Steps of the build now, in the order it runs them, with the most rounds each that goes round may run: the status file's, else the latest build's in the Logbook
 	const workflowSteps = live?.workflow?.steps ?? stepList;
 	for (const s of workflowSteps) if (s.rounds !== undefined) limits.set(s.name, s.rounds);
 	// a Step that goes round the build has not reached yet is drawn dashed, with the rounds it may run, before the Review it comes ahead of
-	if (live !== null && BEFORE_REVIEW.includes(live.step)) {
+	if (live !== null && beforeReview) {
 		const order = [
 			...workflowSteps.filter((s) => s.point === 'afterEachTicket'),
 			...workflowSteps.filter((s) => s.point === 'afterAllTickets')
@@ -529,12 +539,7 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 	}
 	// the run building now is before its Review: the Review it will reach is drawn ahead, dashed, with the rounds it may run
 	const own = reviewKey(run);
-	if (
-		live !== null &&
-		fixRounds !== undefined &&
-		!parts.has(own) &&
-		BEFORE_REVIEW.includes(live.step)
-	) {
+	if (live !== null && fixRounds !== undefined && !parts.has(own) && beforeReview) {
 		parts.set(own, {
 			key: own,
 			kind: 'review',

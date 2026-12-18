@@ -685,6 +685,56 @@ describe('the Review as one part with its rounds', () => {
 		});
 	});
 
+	it('shows a fix running while its check runs a Quick or fix round on no Ticket, and draws no part of that round', () => {
+		// src/review-round.ts hands its check to the fix rounds with `ticket: null`: the status file says `quick` or `fix`, not `reviewRound`
+		const asked = () =>
+			book(
+				started(),
+				...built(),
+				pass([issue('x')], []),
+				session({ kind: 'reviewRound', ticket: null, outcome: 'fixed', costUsd: 2 })
+			);
+		for (const step of ['quick', 'fix'] as const) {
+			const checking = fromPartial<Building>({
+				kind: 'building',
+				ticket: null,
+				step,
+				round: 2,
+				rounds: 3,
+				startedAt: '2026-01-01T10:00:00.000Z'
+			});
+			const parts = partsOf(asked(), checking, 2);
+			expect(parts.map((p) => [p.name, p.state])).toEqual([
+				['Start', 'neutral'],
+				['Ticket #1', 'done'],
+				['Review', 'live']
+			]);
+			// the fix keeps its own number, not the check's round, and the limit stays the Review's
+			expect(parts.at(-1)?.review).toMatchObject({
+				limit: 2,
+				fixes: [{ fix: 1, state: 'running', taken: 1 }],
+				end: { kind: 'inFlight' }
+			});
+		}
+		// a Ticket's Quick round is still that Ticket's, and the Review ahead of it is drawn dashed
+		const ticket = fromPartial<Building>({
+			kind: 'building',
+			ticket: '2',
+			step: 'quick',
+			round: 1,
+			rounds: 3,
+			startedAt: '2026-01-01T10:00:00.000Z'
+		});
+		expect(
+			partsOf(book(started(), ...built()), ticket, 2).map((p) => [p.name, p.ahead === true])
+		).toEqual([
+			['Start', false],
+			['Ticket #1', false],
+			['Ticket #2', false],
+			['Review', true]
+		]);
+	});
+
 	it('builds three rounds then a hand-back with a person’s issue still open, split by who fixes them', () => {
 		const settle = issue('Pick a cache size.', 'person');
 		const stays = issue('It escapes twice.');

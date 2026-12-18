@@ -167,7 +167,7 @@
 .lb-loop-head { fill: var(--muted); }
 .lb-yours { fill: var(--ask); }
 /* a mark that settles, turns in or draws moves by transform and opacity only, about its own centre (src/browser/logbook.ts); its ring is one thin circle that opens and goes */
-.wm-svg :is(.lb-done, .lb-yours, .lb-loopmark, .lb-failed, .lb-cross, .lb-ring) { transform-box: fill-box; transform-origin: center; }
+.wm-svg :is(.lb-done, .lb-yours, .lb-handed, .lb-bang, .lb-loopmark, .lb-failed, .lb-cross, .lb-ring) { transform-box: fill-box; transform-origin: center; }
 .lb-ring { fill: none; pointer-events: none; stroke-width: 1.5; }
 .lb-ring-done { stroke: var(--built); }
 .lb-ring-ask { stroke: var(--ask); }

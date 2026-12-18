@@ -9,7 +9,8 @@ function tick() {
 	}
 }
 // Motion on the Logbook map (DESIGN.md's Quiet Motion Rule). It runs only on a change a live event brings, never on a load: `lbFxSnap` is taken before the new markup goes in, and `lbFxPlay` compares after. Only transform and opacity move, so no layout does; under reduced motion each is a fade.
-const lbFxMarks = '.lb-done, .lb-yours, .lb-loopmark, .lb-failed, .lb-cross';
+// a part handed back takes the handed mark (`.lb-handed` and its bang, `stateMark` in src/ui-logbook-map.ts), on the Review's header and the draft pull request's box alike
+const lbFxMarks = '.lb-done, .lb-yours, .lb-handed, .lb-bang, .lb-loopmark, .lb-failed, .lb-cross';
 const lbFxEase = 'cubic-bezier(0.16, 1, 0.3, 1)';
 const lbFxLayout = 'cubic-bezier(0.2, 0, 0, 1)';
 interface LbFxSnap {
@@ -86,6 +87,16 @@ function lbFxPlay(was: LbFxSnap | null) {
 				{ duration: 380, easing: lbFxEase }
 			);
 			ring(m, 'ask', 760);
+		} else if (cls.includes('lb-handed') || cls.includes('lb-bang')) {
+			// the map turns amber: the handed mark turns in once, its disc with one amber ring, and never loops
+			m.animate(
+				[
+					{ opacity: 0, transform: 'rotate(-90deg) scale(0.6)' },
+					{ opacity: 1, transform: 'none' }
+				],
+				{ duration: 380, easing: lbFxEase }
+			);
+			if (cls.includes('lb-handed')) ring(m, 'ask', 760);
 		} else if (cls.includes('lb-failed') || cls.includes('lb-cross'))
 			// a fix's red cross draws once, growing from its centre
 			m.animate(

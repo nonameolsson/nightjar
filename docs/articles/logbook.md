@@ -27,7 +27,7 @@ The Review is one part of the map, with a column for each of its rounds.
   - *yours*, with an amber diamond: an issue only you can settle.
   - *reading*: the Review is reading now.
 
-  The latest round also lists its issues.
+  The latest round also lists its issues. Under Spec it counts the acceptance criteria nothing shows yet, such as "1 criterion unverified".
 - **Between two rounds** is the fix: "fix 1", then how many issues it took on. It says "running" while it works, and "failed" with a red cross if its work was thrown away. The next round says whether the issues are fixed.
 - **A round not run yet** is a dashed slot, such as "Round 3 of 4, only if round 2 asks".
 

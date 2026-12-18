@@ -142,6 +142,14 @@ export function fixSaid(fix: ReviewFix): Said {
 	}
 }
 
+// An acceptance criterion the Spec axis found nothing to show, or one whose only test passes without the change: the issue Nightjar makes of it (src/prompt.ts, `unverifiedIssue`). The latest round counts these in one line under Spec, and an opened round lists them apart.
+export const isCriterion = (i: RoundIssue) =>
+	i.axis === 'spec' && i.problem.startsWith('Acceptance criterion of ');
+
+// The line under Spec that counts its unverified criteria: "1 criterion unverified"
+export const criteriaLine = (count: number) =>
+	`${String(count)} ${count === 1 ? 'criterion' : 'criteria'} unverified`;
+
 // One issue line of the latest round: its mark by who clears it, and its text in at most two lines
 interface IssueLines {
 	readonly issue: RoundIssue;
@@ -154,6 +162,8 @@ interface Row {
 	readonly y: number;
 	readonly issues: readonly { readonly at: IssueLines; readonly ys: readonly number[] }[];
 	readonly more: number | null;
+	// the baseline of the line that counts Spec's unverified criteria
+	readonly criteria: number | null;
 }
 
 // A round not yet run, drawn as a dashed slot with what it waits on
@@ -171,8 +181,10 @@ type Column =
 			readonly title: string;
 			// the issues it shows under each axis's row: the latest round's only
 			readonly issues: Readonly<Record<ReviewAxis, readonly IssueLines[]>>;
-			// how many of an axis's issues it does not show
+			// how many of an axis's issues it does not show, its criteria aside
 			readonly more: Readonly<Record<ReviewAxis, number>>;
+			// how many of an axis's issues are unverified criteria, which the latest round counts in one line
+			readonly criteria: Readonly<Record<ReviewAxis, number>>;
 	  }
 	| Slot;
 
@@ -278,13 +290,20 @@ export function reviewDrawing(model: ReviewModel, head: ReviewHead, ids: ReviewI
 	);
 	// the latest round is the one that shows its issues, so it takes the room they need, up to a cap; an earlier round shows only its rows and keeps the least
 	const latestRound = model.rounds.at(-1);
+	// an axis's issues shown one by one: its unverified criteria are counted in a line of their own
+	const listed = (a: RoundAxis) => a.issues.filter((i) => !isCriterion(i));
 	const issueNeed = Math.max(
 		0,
-		...REVIEW_AXES.flatMap((a) =>
-			(latestRound?.axes[a].issues ?? [])
-				.slice(0, ISSUES_SHOWN)
-				.map((i) => textWidth(i.problem, SMALL))
-		)
+		...REVIEW_AXES.flatMap((a) => {
+			if (latestRound === undefined) return [];
+			const criteria = latestRound.axes[a].issues.filter(isCriterion).length;
+			return [
+				...listed(latestRound.axes[a])
+					.slice(0, ISSUES_SHOWN)
+					.map((i) => textWidth(i.problem, SMALL)),
+				criteria === 0 ? 0 : textWidth(criteriaLine(criteria), SMALL)
+			];
+		})
 	);
 	const latestW = Math.min(
 		LATEST_MAX,
@@ -294,17 +313,19 @@ export function reviewDrawing(model: ReviewModel, head: ReviewHead, ids: ReviewI
 		...model.rounds.map((round, i): Column => {
 			const issues: Record<ReviewAxis, IssueLines[]> = { standards: [], spec: [] };
 			const more: Record<ReviewAxis, number> = { standards: 0, spec: 0 };
+			const criteria: Record<ReviewAxis, number> = { standards: 0, spec: 0 };
 			if (i === latest) {
 				for (const a of REVIEW_AXES) {
-					const all = round.axes[a].issues;
+					const all = listed(round.axes[a]);
 					issues[a] = all.slice(0, ISSUES_SHOWN).map((issue) => ({
 						issue,
 						lines: wrapLines(issue.problem, SMALL, issueWidth(latestW), ISSUE_LINES)
 					}));
 					more[a] = Math.max(0, all.length - ISSUES_SHOWN);
+					criteria[a] = round.axes[a].issues.length - all.length;
 				}
 			}
-			return { kind: 'round', round, title: roundTitle(round.round, of), issues, more };
+			return { kind: 'round', round, title: roundTitle(round.round, of), issues, more, criteria };
 		}),
 		...slots
 	];
@@ -321,7 +342,8 @@ export function reviewDrawing(model: ReviewModel, head: ReviewHead, ids: ReviewI
 				ys: lines.lines.map(() => (y += ISSUE_LINE))
 			}));
 			const more = col.more[a] > 0 ? (y += ISSUE_LINE) : null;
-			rows.push({ axis: a, y: at, issues, more });
+			const criteria = col.criteria[a] > 0 ? (y += ISSUE_LINE) : null;
+			rows.push({ axis: a, y: at, issues, more, criteria });
 		}
 		return { rows, height: y + 9 };
 	};
@@ -435,9 +457,26 @@ function columnSvg(
 			);
 		}
 		if (row.more !== null) {
-			const left = col.round.axes[row.axis].issues.length - ISSUES_SHOWN;
 			parts.push(
-				html`<text class="wm-issue" x="${n(x + COL_PAD + MARK_W)}" y="${n(top + row.more)}">${escape(`and ${String(left)} more`)}</text>`
+				html`<text class="wm-issue" x="${n(x + COL_PAD + MARK_W)}" y="${n(top + row.more)}">${escape(`and ${String(col.more[row.axis])} more`)}</text>`
+			);
+		}
+		// Spec's unverified criteria, counted in one line, marked by who clears them as an issue is: the grey loop where a fix takes them on, the amber diamond where one is the person's
+		if (row.criteria !== null) {
+			const fix = col.round.axes[row.axis].issues.some((i) => isCriterion(i) && i.fix === 'person')
+				? 'person'
+				: 'agent';
+			const line =
+				wrapLines(
+					criteriaLine(col.criteria[row.axis]),
+					SMALL,
+					w - COL_PAD * 2 - MARK_W + 2,
+					1
+				)[0] ?? '';
+			parts.push(
+				html`<g class="wm-iss wm-crit" data-fix="${fix}">`,
+				markSvg(fix === 'person' ? 'yours' : 'loop', x + COL_PAD + 5, top + row.criteria - 4, 1),
+				html`<text class="wm-issue" x="${n(x + COL_PAD + MARK_W)}" y="${n(top + row.criteria)}">${escape(line)}</text></g>`
 			);
 		}
 	}

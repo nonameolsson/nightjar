@@ -16,6 +16,7 @@ import {
 	fixIdOf,
 	fixSaid,
 	fixWord,
+	isCriterion,
 	markIcon,
 	roundIdOf,
 	roundTitle,
@@ -32,10 +33,6 @@ const whereOf = (i: { readonly file: string; readonly line?: number }): Html =>
 	i.file === ''
 		? html``
 		: html`<code>${escape(i.line === undefined ? i.file : `${i.file}:${String(i.line)}`)}</code> `;
-
-// An acceptance criterion the Spec axis found nothing to show, or one whose only test passes without the change: the issue Nightjar makes of it (src/prompt.ts, `unverifiedIssue`).
-const isCriterion = (i: RoundIssue) =>
-	i.axis === 'spec' && i.problem.startsWith('Acceptance criterion of ');
 
 // The issue as one line of an opened round: its mark by who clears it, its place, its problem, and who must settle it.
 function issueItem(i: RoundIssue): Html {

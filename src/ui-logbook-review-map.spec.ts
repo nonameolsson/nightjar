@@ -150,6 +150,23 @@ const fixFailed = () =>
 			rounds: { used: 1, limit: 3 }
 		})
 	);
+// an acceptance criterion the Spec axis found nothing to show, as src/prompt.ts makes it an issue
+const UNVERIFIED: Issue = {
+	file: '#1',
+	problem:
+		'Acceptance criterion of #1 is unverified, nothing in the diff or the specs shows it: "it saves". Add or change the test, or the code, that shows it, and name it.',
+	fix: 'agent'
+};
+// round 1 asked about a criterion, fix 1 ran, and round 2 still finds it unverified, with a person's issue beside it
+const criteria = () =>
+	book(
+		started(),
+		...built(),
+		pass([], [UNVERIFIED]),
+		...fix(1),
+		pass([], [issue('Pick a cache size.', 'person'), UNVERIFIED]),
+		opened()
+	);
 
 describe('the Review drawn as one part with a column per round (C+)', () => {
 	it('draws approved in round 2: two rounds, the fix between them, approved in the header, and the draft opened', () => {
@@ -248,6 +265,29 @@ describe('the Review drawn as one part with a column per round (C+)', () => {
 		expect(c).toMatch(/data-axis="spec" data-mark="yours">[^]*?>yours<\/text>/);
 	});
 
+	it('counts Spec’s unverified criteria in one line under its row in the latest round, not as issues of their own', () => {
+		const c = card(partsOf(criteria(), null, 2));
+		const latest = c.slice(c.indexOf('<g class="wm-col wm-latest"'), c.indexOf('</svg>'));
+		const spec = latest.slice(latest.indexOf('data-axis="spec"'));
+		// the line under Spec, with the grey loop a fix takes it on with; a person's issue stays one of its own
+		expect(spec).toMatch(
+			/<g class="wm-iss wm-crit" data-fix="agent"><g class="lb-loopmark">[^]*?>1 criterion unverified<\/text><\/g>/
+		);
+		expect(spec).toContain('>Pick a cache size.</tspan>');
+		expect(spec).not.toContain('Acceptance criterion of');
+		// the row's word still counts every issue the axis asked about
+		expect(spec).toMatch(/data-axis="spec" data-mark="yours">[^]*?>yours \+ 1 issue<\/text>/);
+		// two criteria read as a plural; an earlier round shows none of its issues, criteria included
+		expect(
+			card(partsOf(book(started(), ...built(), pass([], [UNVERIFIED, UNVERIFIED])), null, 2))
+		).toContain('>2 criteria unverified</text>');
+		const earlier = c.slice(
+			c.indexOf('<g class="wm-col"'),
+			c.indexOf('<g class="wm-col wm-latest"')
+		);
+		expect(earlier).not.toContain('unverified');
+	});
+
 	it('rings the Review in flight, turns its Building mark once, and draws the rounds still to run as dashed slots', () => {
 		const reading = fromPartial<Building>({
 			kind: 'building',
@@ -324,6 +364,7 @@ describe('the Review drawn as one part with a column per round (C+)', () => {
 		);
 		const cards = [
 			card(partsOf(approvedIn2(), null, 2)),
+			card(partsOf(criteria(), null, 2)),
 			card(partsOf(ranOut(), null)),
 			card(partsOf(fixFailed(), null)),
 			card(

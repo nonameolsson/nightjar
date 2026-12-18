@@ -304,6 +304,7 @@ export function reviewOf(items: readonly LogbookItem[], inputs: ReviewInputs): R
 		}
 	}
 	const { live, handed } = inputs;
+	const fixing = fixingNow(live);
 	if (live?.step === 'review') {
 		const latest = rounds.at(-1);
 		const missing =
@@ -323,13 +324,14 @@ export function reviewOf(items: readonly LogbookItem[], inputs: ReviewInputs): R
 				})
 			);
 		}
-	} else if (live?.step === 'reviewRound') {
+	} else if (fixing) {
 		const fix = fixRunning();
-		if (live.round !== null) fix.fix = live.round;
+		// a fix's own Session says its round; its Quick and fix rounds count theirs
+		if (live?.step === 'reviewRound' && live.round !== null) fix.fix = live.round;
 	}
 	// a fix the run ended in with no word of how, and nothing building: a fault or a stop that left no entry, or a build from before the Logbook kept Review rounds, so it says nothing of how the Review ended
 	const open = fixes.at(-1);
-	const unlogged = live?.step !== 'reviewRound' && open?.state === 'running';
+	const unlogged = !fixing && open?.state === 'running';
 	if (unlogged) open.state = 'stopped';
 	const limit =
 		handed?.rounds?.limit ??
@@ -355,6 +357,13 @@ export function reviewOf(items: readonly LogbookItem[], inputs: ReviewInputs): R
 	};
 }
 
+// The build runs a fix of this Review: its Session (`reviewRound`), or the Quick, fix or re-run round of its check, which names no Ticket (src/review-round.ts hands the check to the fix rounds with `ticket: null`). The map gives this model the live build only where it works in this Review.
+const fixingNow = (live: Building | null): boolean =>
+	live !== null &&
+	(live.step === 'reviewRound' ||
+		(live.ticket === null &&
+			(live.step === 'quick' || live.step === 'fix' || live.step === 'rerun')));
+
 // The issues of a round a Session should fix: those a fix is given.
 const agentOf = (round: ReviewRoundOf | undefined): RoundIssue[] =>
 	round === undefined
@@ -376,7 +385,7 @@ function endOf(
 		readonly unlogged: boolean;
 	}
 ): ReviewEnd {
-	if (o.live?.step === 'review' || o.live?.step === 'reviewRound') return { kind: 'inFlight' };
+	if (o.live?.step === 'review' || fixingNow(o.live)) return { kind: 'inFlight' };
 	const latest = rounds.at(-1);
 	const lastFix = o.fixLast ? fixes.at(-1) : undefined;
 	const fixLast = lastFix !== undefined;
