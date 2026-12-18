@@ -75,6 +75,8 @@ interface Folder {
 	merge: PendingMerge | null;
 	// the merge commits on the base of the merged pull requests the branch took in
 	caughtUp: Set<string>;
+	// what the catch-up returns whatever the base holds, while a spec forces one; null leaves it to the model
+	catchUp: 'conflicts' | 'none' | null;
 	// the note of a Session the usage limit cut off, while the worktree keeps one
 	cut: string | null;
 }
@@ -109,6 +111,8 @@ export interface MemoryWorktrees {
 	commitAsPerson(folder: string, message: string, file: string): void;
 	// A commit of one file on a base branch, which a Feature's branch holds only once merged in; a branch is made on its first.
 	moveBase(baseBranch: string, file: string, text: string): void;
+	// Makes the catch-up of a merged pull request in the worktree at `folder` return `conflicts` (what the branch did since clashes with the base) or `none`, with the branch as it was; `null` leaves it to the model. A clashing Base merge is made with `moveBase` on a file the branch wrote.
+	forceCatchUp(folder: string, got: 'conflicts' | 'none' | null): void;
 }
 
 // The messages of the commits the Code host holds on a branch, oldest first, or null for one it lacks.
@@ -140,6 +144,7 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 				forkedAt: null,
 				merge: null,
 				caughtUp: new Set(),
+				catchUp: null,
 				cut: null
 			};
 			folders.set(folder, got);
@@ -240,6 +245,9 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 		},
 		moveBase: (baseBranch, file, text) => {
 			baseOf(baseBranch).push(new Map([[file, text]]));
+		},
+		forceCatchUp: (folder, got) => {
+			state(folder).catchUp = got;
 		}
 	};
 }
@@ -616,6 +624,8 @@ class MemoryWorktree implements Worktree {
 
 	// The model has no hashes: a merged pull request is taken in once, as one merge commit that holds the base.
 	catchUpMerged(merged: MergedPull): Promise<CatchUp> {
+		// a result a spec forced: the branch is left as it was, and nothing is marked taken in
+		if (this.folder.catchUp !== null) return Promise.resolve(this.folder.catchUp);
 		if (this.folder.caughtUp.has(merged.mergeCommit)) return Promise.resolve('none');
 		this.folder.caughtUp.add(merged.mergeCommit);
 		const message = catchUpCommitMessage(this.at.base, merged);

@@ -111,6 +111,12 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		end: z.enum(['merged', 'undone']),
 		base: z.string()
 	}),
+	// the catch-up a build run makes for a branch whose pull request a person merged: the base `base` that holds the merge was taken into the branch (`merged`), the branch's later work clashed with it and the branch was left as it stood (`conflicts`), or there was nothing to take in (`none`). A branch with no merged pull request writes none.
+	z.object({
+		kind: z.literal('catchUp'),
+		end: z.enum(['merged', 'conflicts', 'none']),
+		base: z.string()
+	}),
 	z.object({ kind: z.literal('ticketStarted') }),
 	// the Ticket's one commit on the branch; `alreadyDone` when that commit has no change in it, because the branch already did the Ticket's work and the check was green on it
 	z.object({

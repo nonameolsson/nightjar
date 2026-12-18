@@ -31,6 +31,18 @@ describe('decisionText', () => {
 			],
 			[{ kind: 'setup', command: 'npm ci', ok: false }, 'Setup `npm ci` failed'],
 			[
+				{ kind: 'catchUp', end: 'merged', base: 'origin/main' },
+				"Catch-up: took in origin/main, which holds the branch's merged pull request"
+			],
+			[
+				{ kind: 'catchUp', end: 'conflicts', base: 'origin/main' },
+				"Catch-up clashed: the branch's merged pull request is in origin/main, and what the branch did since conflicts with it"
+			],
+			[
+				{ kind: 'catchUp', end: 'none', base: 'origin/main' },
+				"Catch-up: nothing to take in from origin/main for the branch's merged pull request"
+			],
+			[
 				{ kind: 'baseMerge', end: 'merged', base: 'origin/main' },
 				'Base merge: took in origin/main, which the branch was behind'
 			],

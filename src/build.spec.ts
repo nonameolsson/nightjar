@@ -1263,6 +1263,179 @@ describe('a Feature whose pull request a person merged', () => {
 			'Share the function (#2)'
 		]);
 	});
+
+	describe('whose branch cannot take its base in', () => {
+		// the machine as it stands when the Go comes again: setup would run if the run got that far
+		function again(world: World) {
+			world.trees.loseSetup(tree());
+			return {
+				asked: world.asked.length,
+				setups: world.setups.length,
+				checks: world.checks.length,
+				pushes: world.host.pushes.length,
+				handed: loggedOf(world, 'handed').length,
+				subjects: subjects(world)
+			};
+		}
+
+		function handedBack(world: World, before: ReturnType<typeof again>) {
+			expect(world.asked).toHaveLength(before.asked);
+			expect(world.setups).toHaveLength(before.setups);
+			expect(world.checks).toHaveLength(before.checks);
+			expect(world.host.pushes).toHaveLength(before.pushes);
+			expect(subjects(world)).toEqual(before.subjects);
+			const signals = world.tracker.items.get('1')?.signals ?? [];
+			expect(signals).toContain('needsInfo');
+			expect(signals).not.toContain('go');
+			expect(signals).not.toContain('working');
+			expect(world.happened.at(-1)).toMatchObject({ kind: 'needs-info', cause: 'outOfReach' });
+			expect(loggedOf(world, 'handed').slice(before.handed)).toMatchObject([
+				{ to: 'needsInfo', cause: 'outOfReach' }
+			]);
+		}
+
+		const clash = (world: World) => {
+			world.trees.moveBase('main', 'ticket-2.txt', 'from the base\n');
+			world.trees.moveBase('main', 'base.txt', 'from the base\n');
+		};
+
+		it('hands the Go back before any setup, Session or spend when the catch-up clashes', async () => {
+			const world = makeWorld();
+			await mergedFirst(world);
+			world.trees.forceCatchUp(tree(), 'conflicts');
+			const before = again(world);
+			const outcome = await buildFeature(deps(world), setup(world), '1');
+
+			expect(outcome.kind).toBe('nothing');
+			handedBack(world, before);
+			expect(world.tracker.said('1').join('\n')).toContain('merged into origin/main');
+		});
+
+		it('hands the Go back, with no Base merge tried, when the catch-up clashes over a base that also moved', async () => {
+			const world = makeWorld();
+			await mergedFirst(world);
+			clash(world);
+			world.trees.forceCatchUp(tree(), 'conflicts');
+			const before = again(world);
+			await buildFeature(deps(world), setup(world), '1');
+
+			handedBack(world, before);
+			expect(loggedOf(world, 'baseMerge')).toEqual([]);
+		});
+
+		it('hands the Go back when the catch-up is clean but the Base merge is undone for a conflict', async () => {
+			const world = makeWorld();
+			await mergedFirst(world);
+			clash(world);
+			world.trees.forceCatchUp(tree(), 'none');
+			const before = again(world);
+			const outcome = await buildFeature(deps(world), setup(world), '1');
+
+			expect(outcome.kind).toBe('nothing');
+			handedBack(world, before);
+			expect(loggedOf(world, 'baseMerge')).toMatchObject([{ end: 'undone', base: 'origin/main' }]);
+			expect(world.tracker.said('1').join('\n')).toContain('would conflict');
+		});
+
+		it('builds as before when the catch-up takes the base in', async () => {
+			const world = makeWorld();
+			await mergedFirst(world);
+			clash(world);
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(subjects(world).slice(0, 3)).toEqual([
+				'Use it in marks (#3)',
+				"Merge origin/main, which holds this branch's merged pull request",
+				'Share the function (#2)'
+			]);
+			expect(handedCauses(world)).not.toContain('outOfReach');
+		});
+
+		it('builds as before when the catch-up has nothing to take in and the Base merge is clean', async () => {
+			const world = makeWorld();
+			await mergedFirst(world);
+			world.trees.moveBase('main', 'base.txt', 'from the base\n');
+			world.trees.forceCatchUp(tree(), 'none');
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(subjects(world).slice(0, 3)).toEqual([
+				'Use it in marks (#3)',
+				'Merge origin/main into the branch',
+				'Share the function (#2)'
+			]);
+			expect(handedCauses(world)).not.toContain('outOfReach');
+			expect(loggedOf(world, 'baseMerge')).toMatchObject([{ end: 'merged' }]);
+			expect(loggedOf(world, 'catchUp')).toMatchObject([{ end: 'none', base: 'origin/main' }]);
+		});
+
+		it('writes the catch-up result and the refusal to the Logbook', async () => {
+			const world = makeWorld();
+			await mergedFirst(world);
+			world.trees.forceCatchUp(tree(), 'conflicts');
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(loggedOf(world, 'catchUp')).toMatchObject([{ end: 'conflicts', base: 'origin/main' }]);
+			const handed = loggedOf(world, 'handed').filter((e) => e.cause === 'outOfReach');
+			expect(handed).toHaveLength(1);
+			expect(handed[0]?.why).toContain('merged into origin/main');
+			const kinds = world.logbook.all().map((e) => e.kind);
+			expect(kinds.lastIndexOf('catchUp')).toBeLessThan(kinds.lastIndexOf('handed'));
+		});
+
+		it('writes a catch-up entry for a catch-up that took the base in', async () => {
+			const world = makeWorld();
+			await mergedFirst(world);
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(loggedOf(world, 'catchUp')).toMatchObject([{ end: 'merged', base: 'origin/main' }]);
+		});
+
+		it('writes no catch-up entry for a branch whose pull request did not merge', async () => {
+			const world = makeWorld();
+			world.acts['3'] = 'ask';
+			await buildFeature(deps(world), setup(world), '1');
+			world.acts['3'] = 'build';
+			await world.tracker.addSignal('3', 'ready');
+			await world.tracker.addSignal('1', 'go');
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(loggedOf(world, 'catchUp')).toEqual([]);
+		});
+
+		it('keeps a clashing Base merge on a branch with no merged pull request as before: it builds, and a Conflict fix runs', async () => {
+			const world = makeWorld();
+			world.acts['3'] = 'ask';
+			await buildFeature(deps(world), setup(world), '1');
+			clash(world);
+			world.acts['3'] = 'build';
+			await world.tracker.addSignal('3', 'ready');
+			await world.tracker.addSignal('1', 'go');
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(loggedOf(world, 'baseMerge')).toMatchObject([{ end: 'undone', base: 'origin/main' }]);
+			expect(handedCauses(world)).not.toContain('outOfReach');
+			expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+
+			const pull = world.host.pulls[0];
+			if (pull === undefined) throw new Error('no draft was opened');
+			world.host.setConflict(pull, 'yes');
+			world.asked.length = 0;
+			const fixed = await fixConflicts(deps(world), setup(world), {
+				feature: '1',
+				draft: {
+					pull: { id: pull.id, url: pull.url },
+					branch: pull.head,
+					headCommit: '',
+					body: pull.body,
+					checks: pull.checks,
+					personEngaged: false,
+					conflicts: 'yes'
+				}
+			});
+			expect(fixed).toMatchObject({ kind: 'fixed' });
+			expect(askedOf(world, 'conflicts')).toHaveLength(1);
+		});
+	});
 });
 
 // The branch was cut at an old base, and the base has moved on since: the next Go builds on it after a Base merge (docs/adr/0034).

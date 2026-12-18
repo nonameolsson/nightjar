@@ -134,6 +134,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 			return e.again === undefined || e.ticket === undefined ? 'start' : `ticket:${e.ticket}`;
 		case 'buildStarted':
 		case 'baseMerge':
+		case 'catchUp':
 		case 'madeBySource':
 		case 'standingGo':
 		case 'skipped':
