@@ -335,11 +335,56 @@ describe('waitingCommentText', () => {
 		expect(text).toContain('The pull request: https://example.test/o/app/pull/9');
 	});
 
-	it('names the Session in its Logbook line once there is one', () => {
+	it('names no Session in its Logbook line, as the Logbook holds it', () => {
 		const logbook = { feature: '12', session: 's-1' };
-		expect(waitingCommentText({ ...COMMENT, logbook })).toContain(
-			'Logbook: nightjar ui → #12 · session s-1 (on the machine that ran it)'
-		);
+		const text = waitingCommentText({ ...COMMENT, logbook });
+		expect(text).toContain('Logbook: nightjar ui → #12 (on the machine that ran it)');
+		expect(text).not.toContain('s-1');
+	});
+
+	describe('for a pull request that holds Your move', () => {
+		const pull = { url: 'https://example.test/o/app/pull/9', yourMove: true };
+		const held: WaitingComment = {
+			...COMMENT,
+			sentence: 'A Tripwire holds the pull request.',
+			cause: '**Tripwire**: `package.json` changed.\n- `scripts/a.ts` added `.skip(`',
+			next: [
+				'Read the Tripwires section of the pull request.',
+				'Then hand it back: remove `ready-for-human` and add `factory-go`.'
+			],
+			pull
+		};
+
+		it('is the headline and one link: no cause list, no Next step, no section name', () => {
+			const text = waitingCommentText({ ...held, pull: { ...pull, section: 'Tripwires' } });
+			expect(text).toBe(
+				[
+					'**Waiting on you**: A Tripwire holds the pull request.',
+					'The pull request: https://example.test/o/app/pull/9',
+					'Logbook: nightjar ui → #12 (on the machine that ran it)'
+				].join('\n\n') + '\n\n---\n_Built by Nightjar._'
+			);
+			expect(text).not.toContain('**Next step**');
+			expect(text).not.toContain('Tripwire**');
+			expect(text).not.toContain('section');
+			expect(text).not.toMatch(/^- /m);
+		});
+
+		it('keeps the hidden mark and the @mention before the headline', () => {
+			const text = waitingCommentText({ ...held, mention: 'ann', mark: '<!-- m -->' });
+			expect(text.startsWith('<!-- m -->\n@ann **Waiting on you**: ')).toBe(true);
+			expect(endsWithFooter(text)).toBe(true);
+		});
+
+		it('leaves the comment of a pull request that does not hold Your move as it was', () => {
+			const text = waitingCommentText({
+				...held,
+				pull: { url: pull.url, section: 'Conflicts' }
+			});
+			expect(text).toContain('**Tripwire**: `package.json` changed.');
+			expect(text).toContain('**Next step**');
+			expect(text).toContain(`More in the pull request ${pull.url}, in its “Conflicts” section.`);
+		});
 	});
 
 	it('opens with a hidden mark when it has one, so Nightjar finds it again', () => {
@@ -488,17 +533,107 @@ describe('statusNoteText', () => {
 		);
 	});
 
-	it('ends its text with the Logbook line, naming the Session once there is one', () => {
+	it('ends its text with the Logbook line, which names no Session', () => {
 		const before = text({});
 		expect(before).toContain(
 			'Logbook: nightjar ui → #12 (on the machine that ran it)\n\n---\n_Built by Nightjar._'
 		);
-		expect(text({ logbook: { feature: '12', session: 'abc123' } })).toContain(
-			'Logbook: nightjar ui → #12 · session abc123 (on the machine that ran it)\n\n---'
-		);
+		const after = text({ logbook: { feature: '12', session: 'abc123' } });
+		expect(after).toContain('Logbook: nightjar ui → #12 (on the machine that ran it)\n\n---');
+		expect(after).not.toContain('abc123');
 		expect(logbookLine({ feature: 'PROJ-4', session: 's-1' })).toBe(
-			'Logbook: nightjar ui → #PROJ-4 · session s-1 (on the machine that ran it)'
+			'Logbook: nightjar ui → #PROJ-4 (on the machine that ran it)'
 		);
+	});
+
+	describe('a Waiting on you note whose pull request holds Your move', () => {
+		const URL = 'https://example.test/o/app/pull/9';
+		const STEPS = [
+			'Read the Tripwires section of the pull request.',
+			'Undo each change you do not want.',
+			'Then hand it back: remove `ready-for-human` and add `factory-go` on this Feature (keep it assigned to you).'
+		];
+		const earlier = [
+			{ at: '2026-01-02T00:00:00Z', state: 'stopped' as const, sentence: 'A person stopped it.' }
+		];
+		const waiting: Partial<StatusNote> = {
+			state: 'waiting',
+			sentence: 'A Tripwire holds the pull request.',
+			cause: 'tripwire',
+			pull: { url: URL, yourMove: true },
+			next: STEPS,
+			earlier
+		};
+
+		it('says its Next step in one line: the pointer to the pull request, then how to hand it back', () => {
+			const note = text(waiting);
+			expect(note).toContain(
+				`**Next step**\n\nYour move is at the top of the pull request ${URL}: do what it lists. ${STEPS[2] ?? ''}\n\n`
+			);
+			expect(note).not.toMatch(/^\d+\. /m);
+			expect(note).not.toContain('Undo each change');
+		});
+
+		it('keeps the headline, the hidden lines, the Tickets and the Earlier runs', () => {
+			const note = text({
+				...waiting,
+				at: '2026-02-01T00:00:00Z',
+				tickets: [{ id: '3', title: 'A', state: 'built' }]
+			});
+			expect(note.split('\n').slice(0, 5)).toEqual([
+				STATUS_MARKER,
+				'**Waiting on you**: A Tripwire holds the pull request.',
+				'<!-- nightjar:at 2026-02-01T00:00:00Z -->',
+				'<!-- nightjar:cause tripwire -->',
+				''
+			]);
+			expect(note).toContain('**Tickets**\n\n- #3 A: built');
+			expect(note).toContain(`**Pull request**: ${URL}`);
+			expect(note).toContain(
+				'**Earlier runs**\n\n- 2026-01-02 · **Stopped**: A person stopped it.'
+			);
+		});
+
+		it('reads to the same state and Earlier runs as the note written before, with its numbered steps', () => {
+			const now = text(waiting);
+			const before = text({ ...waiting, pull: { url: URL } });
+			expect(before).toContain('**Next step**\n\n1. Read the Tripwires section');
+			const at = '2026-02-01T00:00:00Z';
+			expect(readStatusNote(now, at)).toEqual(readStatusNote(before, at));
+			expect(readStatusNote(now, at).current?.state).toBe('waiting');
+			expect(readStatusNote(now, at).earlier).toEqual([
+				{ at: '2026-01-02', state: 'stopped', sentence: 'A person stopped it.' }
+			]);
+			const read = waitingOfNote(now, at);
+			expect(read?.why).toBe('A Tripwire holds the pull request.');
+			expect(read?.cause).toBe('tripwire');
+			expect(read?.next).toEqual([
+				`Your move is at the top of the pull request ${URL}: do what it lists. ${STEPS[2] ?? ''}`
+			]);
+			expect(waitingOfNote(before, at)?.next).toEqual(STEPS);
+		});
+
+		it('keeps the numbered Next step for a Feature with no pull request', () => {
+			const note = text({ ...waiting, pull: null });
+			expect(note).toContain(
+				'**Next step**\n\n1. Read the Tripwires section of the pull request.\n2. Undo each change you do not want.\n3. Then hand it back:'
+			);
+		});
+
+		it('keeps the numbered Next step when the pull request does not hold Your move', () => {
+			const note = text({ ...waiting, pull: { url: URL } });
+			expect(note).toContain('**Next step**\n\n1. Read the Tripwires section');
+		});
+
+		it('keeps the numbered Next step when it hands nothing back', () => {
+			const note = text({ ...waiting, next: ['Read the note.', 'Close the Feature.'] });
+			expect(note).toContain('**Next step**\n\n1. Read the note.\n2. Close the Feature.');
+		});
+
+		it('keeps a Next step that is no Waiting on you note numbered', () => {
+			const note = text({ ...waiting, state: 'pull' });
+			expect(note).toContain('**Next step**\n\n1. Read the Tripwires section');
+		});
 	});
 
 	it('lays its parts out in order: headline, Tickets, pull request, Next step, earlier runs, Logbook', () => {

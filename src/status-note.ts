@@ -3,7 +3,7 @@ import { causeOf, causeWords, type Cause } from './cause.js';
 import { FOOTER } from './footer.js';
 import { plain } from './gate.js';
 import { localStamp } from './limit.js';
-import { nextStepText, type NextStep } from './next-step.js';
+import { nextStepText, pullStepLine, type NextStep } from './next-step.js';
 import type { TicketProgress } from './status-shape.js';
 import { STATUS_MARKER, type ItemId } from './tracker.js';
 
@@ -38,7 +38,7 @@ export interface EarlierRun {
 // Where the Feature's Logbook is, which the note names and never holds.
 export interface LogbookPointer {
 	readonly feature: ItemId;
-	// the Session the run was last in; null before its first
+	// the Session the run was last in; null before its first. The Logbook line does not print it: a Session's id is a UUID no person reads, and the Logbook names it.
 	readonly session: string | null;
 }
 
@@ -54,7 +54,8 @@ export interface StatusNote {
 	readonly cause?: Cause;
 	// a Lone issue is its own Ticket, so it lists none
 	readonly tickets: readonly NoteTicket[];
-	readonly pull: { readonly url: string } | null;
+	// `yourMove`: the pull request body holds what the person does, in the Your move box at its top, so a Waiting on you note says its Next step in one line that points there
+	readonly pull: { readonly url: string; readonly yourMove?: boolean } | null;
 	// null when there is nothing for a person to do
 	readonly next: NextStep | null;
 	// oldest first
@@ -125,9 +126,8 @@ export function feedbackAnsweredSentence(o: {
 export const strandedSentence = (startedAt: string): string =>
 	`the run that took this Feature at ${startedAt.slice(11, 16)} UTC ended without an outcome.`;
 
-export function logbookLine({ feature, session }: LogbookPointer): string {
-	const where = session === null ? '' : ` · session ${session}`;
-	return `Logbook: nightjar ui → #${feature}${where} (on the machine that ran it)`;
+export function logbookLine({ feature }: LogbookPointer): string {
+	return `Logbook: nightjar ui → #${feature} (on the machine that ran it)`;
 }
 
 function ticketLine(t: NoteTicket): string {
@@ -176,18 +176,19 @@ export interface WaitingComment {
 	readonly cause: string;
 	// the raw output behind the cause, such as a failed command's end; quoted only when no pull request holds it
 	readonly output?: string;
-	// where the full output is when the Feature has a pull request: the link, and the section of its body
-	readonly pull?: { readonly url: string; readonly section?: string };
+	// where the full output is when the Feature has a pull request: the link, and the section of its body. `yourMove`: the body the build just wrote holds what the person does, in the Your move box at its top, so the comment is the headline and the link alone: it lists no cause, repeats no Next step and names no section.
+	readonly pull?: { readonly url: string; readonly section?: string; readonly yourMove?: boolean };
 	readonly next: NextStep;
 	readonly logbook: LogbookPointer;
 }
 
 export function waitingCommentText(c: WaitingComment): string {
 	const mention = c.mention === undefined ? '' : `@${c.mention} `;
-	const parts = [
-		`${c.mark === undefined ? '' : `${c.mark}\n`}${mention}${headline('waiting', c.sentence)}`,
-		c.cause.trim()
-	];
+	const top = `${c.mark === undefined ? '' : `${c.mark}\n`}${mention}${headline('waiting', c.sentence)}`;
+	if (c.pull?.yourMove === true) {
+		return `${[top, `The pull request: ${c.pull.url}`, logbookLine(c.logbook)].join('\n\n')}${FOOTER}`;
+	}
+	const parts = [top, c.cause.trim()];
 	if (c.pull !== undefined) {
 		parts.push(
 			c.pull.section === undefined
@@ -255,7 +256,14 @@ export function statusNoteText(note: StatusNote, zone?: string): string {
 		parts.push(`**Tickets**\n\n${note.tickets.map(ticketLine).join('\n')}`);
 	}
 	if (note.pull !== null) parts.push(`**Pull request**: ${note.pull.url}`);
-	if (note.next !== null && note.next.length > 0) parts.push(nextStepText(note.next));
+	if (note.next !== null && note.next.length > 0) {
+		// a Waiting on you note whose pull request holds what the person does points there in one line
+		const one =
+			note.state === 'waiting' && note.pull?.yourMove === true
+				? pullStepLine(note.pull.url, note.next)
+				: null;
+		parts.push(one === null ? nextStepText(note.next) : `**Next step**\n\n${one}`);
+	}
 	if (note.earlier.length > 0) parts.push(earlierSection(note.earlier));
 	parts.push(logbookLine(note.logbook));
 	return `${parts.join('\n\n')}${FOOTER}`;
@@ -341,7 +349,8 @@ export function ticketsOfNote(body: string): NoteTicket[] {
 export const mergedSentence = (mergedAt: string): string =>
 	`Its pull request was merged on ${mergedAt.slice(0, 10)}, so its work is on the base branch and nothing waits on anyone.`;
 
-const NEXT_STEP = /\*\*Next step\*\*\n\n((?:\d+\. [^\n]*(?:\n|$))+)/;
+// a Next step is numbered lines, or, on a note whose pull request holds what the person does, one line with no number
+const NEXT_STEP = /\*\*Next step\*\*\n\n((?:\d+\. [^\n]*(?:\n|$))+|[^\n]+)/;
 
 // What a Status note in the Waiting on you state says to the person: its headline's sentence as the reason, its Next step's lines as the Next step, and its Cause, unknown on a note written before Causes were or naming one this code does not know. Null for a note in any other state, or one whose headline cannot be read.
 export function waitingOfNote(

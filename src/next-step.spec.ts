@@ -29,6 +29,22 @@ const pushRejectedStep = (n: SignalNames, side: string) => text(next.pushRejecte
 const names = DEFAULT_SIGNAL_NAMES;
 const renamed: SignalNames = { ...names, go: 'run-it', ready: 'build-me', needsInfo: 'stuck' };
 
+describe('pullStepLine', () => {
+	const url = 'https://example.test/o/app/pull/9';
+
+	it('points to Your move in the pull request, then gives the step that hands the Feature back', () => {
+		const steps = next.tripwireStep(names);
+		expect(next.pullStepLine(url, steps)).toBe(
+			`Your move is at the top of the pull request ${url}: do what it lists. ${steps[2] ?? ''}`
+		);
+	});
+
+	it('gives none for a Next step that hands nothing back', () => {
+		expect(next.pullStepLine(url, next.noteStep(url))).toBeNull();
+		expect(next.pullStepLine(url, [])).toBeNull();
+	});
+});
+
 describe('next steps', () => {
 	it('tells a person to answer, hand the Ticket back and give the Go again', () => {
 		const got = ticketStep(names, 'answer');

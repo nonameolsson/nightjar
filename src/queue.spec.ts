@@ -238,7 +238,8 @@ describe('queue --once', () => {
 			'**Waiting on you**: Nightjar stopped on a fault in the Review: the disk is full.'
 		);
 		expect(comment).toContain('fix what it names before giving the Go again');
-		expect(comment).toContain('session session-4');
+		expect(comment).toContain('Logbook: nightjar ui → #2');
+		expect(comment).not.toContain('session session-4');
 		expect(w.tracker.said('2')).toHaveLength(1);
 	});
 });
@@ -305,7 +306,7 @@ describe('a build stopped on a passing fault (docs/adr/0038)', () => {
 		expect(comments[0]?.startsWith(headline)).toBe(true);
 		expect(comments[0]).toContain('**Cause**: Passing fault');
 		expect(comments[0]).toContain(`tries it again by itself at ${untilText(until)}`);
-		expect(comments[0]).toContain('session session-4');
+		expect(comments[0]).not.toContain('session session-4');
 		// nothing was handed back, so Your move has nothing new
 		expect(r.w.happened).toEqual([]);
 		expect(r.retries()).toMatchObject([{ attempt: 1, of: 3, until }]);
@@ -4570,7 +4571,8 @@ describe('the Stranded Features', () => {
 			"Nothing it left on `factory/10-dropped` since that branch's last push was pushed"
 		);
 		expect(comment).toContain(nextStepText(strandedStep(DEFAULT_SIGNAL_NAMES)));
-		expect(comment).toContain('Logbook: nightjar ui → #10 · session s-1');
+		expect(comment).toContain('Logbook: nightjar ui → #10 (on the machine that ran it)');
+		expect(comment).not.toContain('session s-1');
 		expect(w.tracker.note('10')).toContain(HEADLINE);
 		expect(w.tracker.note('10')).toContain('**Cause**: Stranded');
 		expect(w.happened).toContainEqual(

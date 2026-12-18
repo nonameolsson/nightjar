@@ -1228,7 +1228,10 @@ const waitingNote = ({ ask, cause, tickets, session }: Asking): NoteWrite => ({
 	sentence: ask.sentence,
 	cause,
 	tickets,
-	pull: ask.pull === undefined ? null : { url: ask.pull.url },
+	pull:
+		ask.pull === undefined
+			? null
+			: { url: ask.pull.url, ...(ask.pull.yourMove === true ? { yourMove: true } : {}) },
 	next: ask.next.length > 0 ? ask.next : null,
 	session
 });
@@ -4364,8 +4367,8 @@ class FeatureRun {
 		return {
 			sentence: reviewSentence(open),
 			cause: reviewOpenCause(open, review),
-			// the pull request body holds the issues the Review found
-			pull: { url: pull.url, section: 'Review' },
+			// the pull request body holds the issues the Review found, and its Your move box what to do about them
+			pull: { url: pull.url, yourMove: true },
 			next
 		};
 	}
@@ -4400,7 +4403,8 @@ class FeatureRun {
 		return {
 			sentence: tripwireSentence(found.length),
 			cause: found.map(tripwireLine).join('\n'),
-			pull: { url: pull.url, section: 'Tripwires' },
+			// the pull request body lists each Tripwire, and its Your move box what to do about them
+			pull: { url: pull.url, yourMove: true },
 			next
 		};
 	}
