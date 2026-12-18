@@ -42,13 +42,7 @@ Give a Feature the Go, have Nightjar build it, and follow along.
 
 ## What Nightjar does
 
-For each Ticket, in Build order, Nightjar:
-
-1. starts a Claude Code Session in a sandbox with no network;
-2. runs your check, and gives the agent up to 3 rounds to fix it if it fails;
-3. commits the Ticket.
-
-Then it reviews the whole change, fixes what the Review found, pushes the branch and opens a **draft** pull request. A **Status note** comment on the Feature says where it stands throughout.
+Nightjar builds each Ticket in a sandboxed Session, runs your check on it and commits it, then opens a draft pull request: [One build, start to finish](learn/one-build.md) walks through it.
 
 A test that fails outside the Feature's files may be your base branch's fault, not the Feature's. Nightjar checks that and costs the Feature no round for it: see [When the check is red](red-check.md).
 

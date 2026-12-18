@@ -112,3 +112,5 @@ Every Signal change of a build, the rarer ones too, is in [the Ticket contract](
 - When you merge the draft pull request, Nightjar takes the Signals off the Feature itself: see [When you merge the pull request](../the-go.md#when-you-merge-the-pull-request).
 
 </details>
+
+Next: [One build, start to finish](one-build.md)

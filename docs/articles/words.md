@@ -18,9 +18,9 @@ You write a **Feature**, split into **Tickets**, on your **Tracker**. You give i
 
 - **Tracker**: where your Features and Tickets live: GitHub Issues or Azure DevOps Boards. See [Features and Tickets](learn/features-and-tickets.md).
 - **Code host**: where the branch is pushed and the draft pull request opens: GitHub or Azure Repos. It can differ from the Tracker. See [Features and Tickets](learn/features-and-tickets.md).
-- **Coding agent**: the program that writes the code. Today that is Claude Code.
-- **Session**: one run of the Coding agent on one piece of work, such as one Ticket.
-- **check**: your repo's own command, such as `make check` or `npm test`, that says whether the work is good. Nightjar runs it after every Ticket.
+- **Coding agent**: the program that writes the code. Today that is Claude Code. See [One build, start to finish](learn/one-build.md).
+- **Session**: one run of the Coding agent on one piece of work, such as one Ticket. See [One build, start to finish](learn/one-build.md).
+- **check**: your repo's own command, such as `make check` or `npm test`, that says whether the work is good. Nightjar runs it after every Ticket. See [One build, start to finish](learn/one-build.md).
 
 ## Steering: Signals
 
@@ -44,7 +44,7 @@ What each Signal means, and one Feature's Signals from the Go to its draft, is i
 - **Queue**: your Features with the Go, waiting to be built, oldest first.
 - **Shelf**: your Features with no Signal yet: work you could give the Go.
 - **Slot**: one place in a run for one Feature. A run has one Slot unless you ask for more.
-- **Status note**: the one comment Nightjar keeps on a Feature and updates as it goes: what it is doing and what you should do next.
+- **Status note**: the one comment Nightjar keeps on a Feature and updates as it goes: what it is doing and what you should do next. See [One build, start to finish](learn/one-build.md#the-status-note-where-it-stands).
 - **Logbook**: everything Nightjar did on a Feature, kept on your machine. See [The Logbook](logbook.md).
 - **Transcript**: everything the Coding agent said and did in one Session, in order, kept on your machine. See [The Logbook](logbook.md#a-sessions-page).
 - **Tool call**: one thing the Coding agent did in a Session, such as running a command or editing a file, with what came back.
@@ -57,10 +57,10 @@ What each Signal means, and one Feature's Signals from the Go to its draft, is i
 
 ## Building and checking
 
-- **Build**: one attempt at one Feature: the work that starts at the Go, or a fix Nightjar starts on its own draft. Its Sessions are in the Feature's Logbook.
+- **Build**: one attempt at one Feature: the work that starts at the Go, or a fix Nightjar starts on its own draft. Its Sessions are in the Feature's Logbook. See [One build, start to finish](learn/one-build.md).
 - **Preflight**: a Session before the first Ticket that reads the Feature and says whether it can be built, changing nothing. Off unless you switch it on. See [Check a Feature before the Go](preflight.md).
-- **fix round**: a Session that goes back to the work while the check is red, with the check's report.
-- **quick round**: like a fix round, but for your quick command, such as a typecheck, which runs before the check.
+- **fix round**: a Session that goes back to the work while the check is red, with the check's report. See [One build, start to finish](learn/one-build.md#fix-rounds-and-quick-rounds).
+- **quick round**: like a fix round, but for your quick command, such as a typecheck, which runs before the check. See [One build, start to finish](learn/one-build.md#fix-rounds-and-quick-rounds).
 - **Passing fault**: a Session that stopped for a reason that says nothing about its work, such as an overloaded model. Nightjar tries the work again on its own.
 - **Helper**: a named piece of work the Coding agent may hand off inside a Session, with its own instructions. It stays inside that Session's sandbox.
 - **Proof run**: a Ticket's new tests, run on the code before the change, to show they fail without it. See [Proof](proof.md).
@@ -95,7 +95,7 @@ These are not Nightjar's own words, but these Articles and [`nightjar ui`](refer
 - **Effort**: how hard the model thinks before it answers. More effort costs more and works better on hard Tickets.
 - **token**: the unit a model reads and writes, roughly a word. What a Session costs is counted in tokens.
 - **Context window**: everything the model can see at once. A Ticket's Session starts with an empty one, which is why a Ticket must say all it needs.
-- **sandbox**: the walled-off place a Session runs in, with no network. The Coding agent can change the Feature's own copy of your repo there, and nothing else.
+- **sandbox**: the walled-off place a Session runs in, with no network. The Coding agent can change the Feature's own copy of your repo there, and nothing else. See [One build, start to finish](learn/one-build.md#the-sandbox-what-the-agent-can-reach).
 - **skill**: a packaged set of instructions the Coding agent loads when a task needs it. A Workflow Step can name one, such as `/impeccable`.
 - **CLAUDE.md** or **AGENTS.md**: a file in your repo that every Session reads first: your project's standing brief to the Coding agent.
 - **AFK**: away from keyboard. Nightjar's way of working: you give the Go and leave, and it builds unattended.

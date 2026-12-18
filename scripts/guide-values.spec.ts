@@ -126,15 +126,15 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['troubleshooting.md', 'DEFAULT_SIGNAL_NAMES.go', `the Go, ${label('go')}`],
 	['write-a-feature.md', 'DEFAULT_SIGNAL_NAMES.ready', `the label ${label('ready')} on each`],
 	['troubleshooting.md', 'DEFAULT_SIGNAL_NAMES.ready', `carry ${label('ready')}`],
-	['run.md', 'DEFAULT_SIGNAL_NAMES.ready', `Put ${label('ready')} back`],
+	['run.md', 'DEFAULT_SIGNAL_NAMES.ready', `for ${label('ready')}, then take`],
 	// a heading, which links nothing
 	[
 		'troubleshooting.md',
 		'DEFAULT_SIGNAL_NAMES.needsInfo',
 		`came back with \`${DEFAULT_SIGNAL_NAMES.needsInfo}\``
 	],
-	['run.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `**${label('needsInfo')}**`],
-	['run.md', 'DEFAULT_SIGNAL_NAMES.human', `**${label('human')}**`],
+	['run.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `swap its ${label('needsInfo')}`],
+	['run.md', 'DEFAULT_SIGNAL_NAMES.human', `(or ${label('human')})`],
 	['troubleshooting.md', 'SECTION_BYTES', `capped near ${caseFileKb} KB`],
 	['many-repos.md', 'DEFAULT_REACH', `- \`"${DEFAULT_REACH}"\`, the default, is one run`]
 ];

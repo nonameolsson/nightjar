@@ -78,7 +78,7 @@ Copy it from [`templates/workflows/migrate.json`](../../templates/workflows/migr
 
 ### `migrate` and the network: the new version comes from outside
 
-A Session has no network ([What no setting changes](limits.md#what-no-setting-changes)), so it cannot install the new version. A lockfile edited by hand will not install either. So the prompt tells each Ticket to leave the manifest, the lockfile and the toolchain files alone.
+A Session has no network ([The sandbox](learn/one-build.md#the-sandbox-what-the-agent-can-reach)), so it cannot install the new version. A lockfile edited by hand will not install either. So the prompt tells each Ticket to leave the manifest, the lockfile and the toolchain files alone.
 
 Make the version bump first, on a branch of its own, and build the Feature on top of it:
 
@@ -206,7 +206,7 @@ For the rendered page, use [`design-review`](#design-review-needs-the-running-ap
 
 ### `deps` and the network
 
-A Session has no network ([What no setting changes](limits.md#what-no-setting-changes)), so `deps` cannot run `npm audit` or reinstall anything. It judges only what the diff and the files on disk show. It does not know whether a version has a known vulnerability.
+A Session has no network ([The sandbox](learn/one-build.md#the-sandbox-what-the-agent-can-reach)), so `deps` cannot run `npm audit` or reinstall anything. It judges only what the diff and the files on disk show. It does not know whether a version has a known vulnerability.
 
 It does check every licence that changed, for runtime and dev, direct and transitive, peer, optional and bundled packages. A licence it cannot read is listed as unverified, not as unchanged. Some lockfiles, such as `Cargo.lock` and `go.sum`, record no licence, so most packages there are unverified.
 

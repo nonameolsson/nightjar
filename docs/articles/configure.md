@@ -22,15 +22,13 @@ The keys you are most likely to touch:
 
 ### `check`: is the work good?
 
-The command Nightjar runs after every Ticket, such as `npm test`, `make check` or `pytest`. Exit 0 means good. Anything else gives the agent rounds to fix it.
-
-Make it what your CI runs. A check that can't fail, such as `true`, checks nothing.
+The command Nightjar runs after every Ticket to judge the agent's work: why, and what a red one starts, is in [One build, start to finish](learn/one-build.md#the-check-done-means-green). Set it to what your CI runs, such as `npm test`, `make check` or `pytest`.
 
 When the check runs on one Ticket's work (its build, its fix rounds, and a Step after it), Nightjar sets `NIGHTJAR_TICKET_CHECK=1` in its environment. It sets it too on a Step after all Tickets that comes before the Workflow's Step named `changelog`. The check of any other Step after all Tickets, of a Review or Feedback round, and of your CI runs without it. Your check can read it to wait on a rule only the whole Feature can meet, such as an entry a Step after all Tickets writes.
 
 ### `allowedCommands`: what the agent may run
 
-The commands the Coding agent may run, so it can test its own work:
+The commands the Coding agent may run in its sandbox, to test its own work: what the sandbox denies whatever you list is in [One build, start to finish](learn/one-build.md#the-sandbox-what-the-agent-can-reach).
 
 ```json
 "allowedCommands": ["npm test", "npm test *", "npm run lint"]
@@ -38,11 +36,10 @@ The commands the Coding agent may run, so it can test its own work:
 
 - A command without `*` allows **exactly** that command. `npm test` does not allow `npm test src/button.test.ts`.
 - End a pattern in ` *` to let the agent add arguments, such as one test file.
-- Committing, pushing, switching branches, `gh` and the network are always denied, whatever you list.
 
 ### `setup`: install what the build needs
 
-The agent has no network, so `npm install` can't fetch anything. Put installs in `setup`. Nightjar runs it outside the sandbox, with the network, in each new worktree:
+The install command Nightjar runs for the agent, outside the sandbox, in each new worktree: why the agent can't install is in [One build, start to finish](learn/one-build.md#the-sandbox-what-the-agent-can-reach).
 
 ```json
 "setup": "npm ci"
@@ -249,7 +246,7 @@ On GitHub, [`codeHost.trustedChecks`](reference/factory-json.md#codehosttrustedc
 
 ### `quickCheck`: a fast check first
 
-A fast, static command, such as `npm run typecheck && npm run lint`, run before the `check`. When it fails, Nightjar resumes the Session in a **Quick round** with its output, and skips the `check` that time. After 2 Quick rounds ([`limits.quickRounds`](reference/factory-json.md#limitsquickrounds)) the `check` runs anyway. Quick rounds count toward the Ticket's money, not its fix rounds. [`nightjar init`](reference/cli.md#nightjar-init) offers your `typecheck` and `lint` scripts.
+A fast, static command, such as `npm run typecheck && npm run lint`, run before the `check`: when it fails, a Quick round mends it ([One build, start to finish](learn/one-build.md#fix-rounds-and-quick-rounds)). After 2 Quick rounds ([`limits.quickRounds`](reference/factory-json.md#limitsquickrounds)) the `check` runs anyway. Quick rounds count toward the Ticket's money, not its fix rounds. [`nightjar init`](reference/cli.md#nightjar-init) offers your `typecheck` and `lint` scripts.
 
 `gate` shapes what a fix round is told about a red check. By default it gets every failing test from Vitest-style `FAIL` lines, with its error, and about 30,000 characters of output, cut from the middle. The whole output is in `.factory/check/output.log` in the worktree.
 

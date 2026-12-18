@@ -4,18 +4,14 @@ What Nightjar opens for each Feature, what its body tells you, and how to ask fo
 
 ## What you get
 
-- **One branch** per Feature, named `factory/<id>-<title-slug>` (or under [`branchPrefix`](configure.md#branchprefix-name-nightjars-branches)). It has one commit per Ticket. On GitHub it is pushed to `origin`; on Azure Repos, to the repo `factory.json` names.
-- **One draft pull request** per Feature. When the Review is on, its summary is the first comment.
+Each Feature gets one branch, with one commit per Ticket, and one draft pull request that Nightjar never merges: why is in [One build, start to finish](learn/one-build.md#the-draft-pull-request).
 
-Nightjar never merges, completes or abandons the pull request. It stays a draft unless you turn on [`publish`](configure.md#publish-take-ready-drafts-out-of-draft).
+- **The branch** is named `factory/<id>-<title-slug>` (or under [`branchPrefix`](configure.md#branchprefix-name-nightjars-branches)). On GitHub it is pushed to `origin`; on Azure Repos, to the repo `factory.json` names.
+- **The draft pull request** gets the Review's summary as its first comment, when the Review is on. Nightjar never completes or abandons it either.
 
 ## How it closes your Tickets
 
-On GitHub, each built issue is listed as `Closes #N`, so merging closes it. An Azure DevOps work item is listed as `AB#N`, which the [Azure Boards app](https://learn.microsoft.com/azure/devops/boards/github/) links once it is installed on the repo. A Tracker module's Ticket is listed in that module's own words.
-
-On Azure Repos, each built Ticket from Azure DevOps Boards in the same organization is attached as a linked work item. A Ticket from anywhere else is linked by its page, because Azure Repos reads `#N` as one of its own work items. Azure Repos keeps 4000 characters of a description; Nightjar cuts a longer one, but never its references.
-
-When every Ticket is built and the check passes, the Feature is listed too, so it closes with its Tickets. That is also true when the check is red only on the base.
+Merging the draft closes the Tickets it built, and the Feature once every Ticket is built and the check passes: how each Tracker lists them is in [One build, start to finish](learn/one-build.md#the-draft-pull-request). The Feature is listed too when the check is red only on the base ([When the check is red](red-check.md)).
 
 ## Read the body
 
@@ -23,7 +19,7 @@ Read **Assumptions** first: it is where you check what the agent guessed. The bo
 
 1. **Why the build ended**, in one line, at the commit it ended on. For example: "Nightjar's build ended at `7ef6dbb`: it built 3 of 3 Tickets, and the check passed." It never says where the Feature stands now, as that changes once you push or merge. The Status note on the Feature says that ([ADR 0049](../adr/0049-the-pull-request-body-records-the-build-and-never-says-the-features-state.md)).
 2. **What was built.**
-3. **Assumptions**: the choices each Ticket's Session made where the Ticket left the answer open. They are listed by Ticket, in build order. Nightjar keeps them in each commit message, so a later run still lists them.
+3. **Assumptions**: where each Ticket's Session guessed, listed by Ticket, in build order ([Assumptions](learn/one-build.md#assumptions-where-the-agent-guessed)).
 4. **Tests no Ticket asked to change**: each existing test the branch edits or deletes that no Ticket or the Feature names. It refuses nothing: check that each one still tests what it did. A new test is not listed.
 5. **The Review**, when it is on.
 6. **[Tripwires](#tripwires)**, when there are any.

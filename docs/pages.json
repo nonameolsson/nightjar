@@ -389,6 +389,19 @@
 		"without-nightjar-app"
 	],
 	"onboard": ["agents-that-do-not-know-nightjar", "onboard-a-repo", "steps"],
+	"one-build": [
+		"a-build-from-the-go-to-the-draft",
+		"assumptions-where-the-agent-guessed",
+		"fix-rounds-and-quick-rounds",
+		"one-build-start-to-finish",
+		"one-commit-per-ticket",
+		"the-check-done-means-green",
+		"the-coding-agent-and-its-session",
+		"the-draft-pull-request",
+		"the-sandbox-what-the-agent-can-reach",
+		"the-status-note-where-it-stands",
+		"what-it-unlocks"
+	],
 	"package": [
 		"account",
 		"adaptercontext",
