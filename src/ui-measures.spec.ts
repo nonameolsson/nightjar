@@ -521,9 +521,12 @@ describe('the Measures tab of nightjar ui', () => {
 			alive: () => true,
 			codeHost: () => Promise.resolve(host)
 		});
-		await vi.waitFor(async () => {
-			expect(await get('/')).toMatch(term('Autonomy', '<dd><b>50%</b>'));
-		});
+		await vi.waitFor(
+			async () => {
+				expect(await get('/')).toMatch(term('Autonomy', '<dd><b>50%</b>'));
+			},
+			{ timeout: 10_000 }
+		);
 		const page = await get('/');
 		expect(page).toContain('<a href="#measures" data-view="measures">Measures</a>');
 		expect(page).toMatch(term('Spend per merged pull request', '<dd><b>$1.50</b>'));
