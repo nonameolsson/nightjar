@@ -89,9 +89,10 @@ export interface Part {
 export function withMerge(parts: readonly Part[], merged: MergedPull | null): Part[] {
 	if (merged === null || parts.length === 0) return [...parts];
 	return [
-		// the merge settled what the hand-back left: the draft is no longer the person's move
+		// the merge settled what the hand-back left: neither the Review handed back nor its draft is the person's move any more, so the Review says only that it was handed back (`reviewSaid`) and the draft that it opened
 		...parts.map((p): Part => {
-			if (p.kind !== 'pull' || p.also === undefined) return p;
+			if (p.state !== 'handed' || (p.kind !== 'pull' && p.kind !== 'review')) return p;
+			if (p.kind === 'review') return { ...p, state: 'neutral' };
 			const settled: Part = { ...p, state: 'done', said: 'opened' };
 			delete settled.also;
 			return settled;
@@ -565,8 +566,9 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 		);
 		if (part.review.end.kind === 'approved' && part.ahead !== true) part.state = 'done';
 	}
-	// the last Review handed back (its rounds ran out, a fix failed, or it left a person's issues), with nothing building since, is the person's move: it and its draft pull request, which counts the issues Still open on it
-	const lastReview = [...parts.values()].findLast((p) => p.kind === 'review' && p.ahead !== true);
+	// the last run's Review handed back (its rounds ran out, a fix failed, or it left a person's issues), with nothing building since, is the person's move: it and its draft pull request, which counts the issues Still open on it. Only the last run's own: a later run that failed or paused before its Review ended elsewhere, and the earlier run's hand-back is no longer what the person is asked
+	const ownReview = parts.get(own);
+	const lastReview = ownReview?.ahead === true ? undefined : ownReview;
 	const draft = parts.get('pull');
 	const ended = lastReview?.review?.end;
 	if (lastReview !== undefined && ended?.kind === 'handedBack' && live === null) {

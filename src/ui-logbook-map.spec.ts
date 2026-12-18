@@ -999,6 +999,105 @@ describe('the Review as one part with its rounds', () => {
 		expect(reviewSaid(second)).toMatch(/^Handed back: your move\. Round 1/);
 	});
 
+	it('says "your move" on no Review when the run after a hand-back ended before its own Review', () => {
+		const settle = issue('Pick a cache size.', 'person');
+		const run1 = [
+			started(),
+			...built(),
+			pass([], [settle]),
+			opened(),
+			decision({
+				kind: 'handed',
+				to: 'human',
+				why: 'its Review left issues for a person to settle',
+				cause: 'review',
+				rounds: { used: 0, limit: 3 }
+			})
+		];
+		// run 2, a Feedback round, fails or pauses before it reaches its Review
+		for (const ending of [
+			decision({
+				kind: 'feedbackRound',
+				end: 'thrownAway',
+				why: 'the check stayed red',
+				answered: [],
+				left: []
+			}),
+			decision({ kind: 'fault', place: 'setup', why: 'no disk', passing: false }),
+			decision({ kind: 'paused', why: 'the daily limit' })
+		]) {
+			const parts = partsOf(book(...run1, started('feedback'), ending), null, 2);
+			const [first, ...later] = parts.filter((p) => p.kind === 'review');
+			if (first === undefined) throw new Error('a Review part');
+			expect(later).toEqual([]);
+			expect(first.review?.end.kind).toBe('handedBack');
+			expect(first.state).not.toBe('handed');
+			expect(reviewSaid(first)).not.toContain('your move');
+			const draft = parts.find((p) => p.kind === 'pull');
+			expect(draft?.said).not.toContain('your move');
+			expect(draft?.also).toBeUndefined();
+		}
+		// with the run itself the last, its Review handed back is still the person's move
+		const still = partsOf(book(...run1), null, 2);
+		expect(still.find((p) => p.kind === 'review')?.state).toBe('handed');
+		expect(still.find((p) => p.kind === 'pull')).toMatchObject({
+			said: 'opened: your move',
+			also: '1 issue Still open'
+		});
+	});
+
+	it('settles a Review handed back and its draft once the pull request merged', () => {
+		const settle = issue('Pick a cache size.', 'person');
+		const handedBack = (open: boolean) =>
+			book(
+				started(),
+				...built(),
+				pass([issue('It escapes twice.')], [settle]),
+				...fix(1, 'fixed'),
+				pass([], [settle]),
+				opened(),
+				decision({
+					kind: 'handed',
+					to: 'human',
+					why: 'its Review left issues for a person to settle',
+					cause: 'review',
+					// a hand-back that recorded no Open issues counts none Still open on its draft
+					...(open
+						? {
+								open: [
+									{
+										axis: 'spec',
+										text: 'Pick a cache size.',
+										path: 'src/a.ts',
+										line: 3,
+										fix: 'person'
+									}
+								]
+							}
+						: { open: [] }),
+					rounds: { used: 1, limit: 3 }
+				})
+			);
+		const merged = { url: 'https://example.test/pull/9', at: '2026-01-02T09:00:00.000Z' };
+		for (const open of [true, false]) {
+			const before = partsOf(handedBack(open), null, 3);
+			expect(before.find((p) => p.kind === 'review')?.state).toBe('handed');
+			expect(before.find((p) => p.kind === 'pull')?.said).toBe('opened: your move');
+			const after = withMerge(before, merged);
+			const review = after.find((p) => p.kind === 'review');
+			if (review === undefined) throw new Error('a Review part');
+			expect(review.state).not.toBe('handed');
+			expect(reviewSaid(review)).toMatch(/^Handed back\. /);
+			expect(reviewSaid(review)).not.toContain('your move');
+			const draft = after.find((p) => p.kind === 'pull');
+			expect(draft).toMatchObject({ state: 'done', said: 'opened' });
+			expect(draft?.also).toBeUndefined();
+			expect(after.at(-1)?.kind).toBe('merged');
+			// the drawn map says it too
+			expect(runCard(after, () => html``)).not.toContain('your move');
+		}
+	});
+
 	it('puts a Review logged before the axes under Standards', () => {
 		const older = book(
 			session({ kind: 'review', ticket: null, outcome: 'changes' }),
