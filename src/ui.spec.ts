@@ -38,7 +38,7 @@ import {
 	templatePage,
 	type Ui
 } from './ui.js';
-import { NO_LINKS } from './ui-links.js';
+import { NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
 import { featureMarker } from './build.js';
 import { FakeCodeHost } from './fakes/code-host.js';
@@ -1991,6 +1991,50 @@ describe('nightjar ui board', () => {
 		);
 		expect(cardOf('Imports')).not.toContain('Another Feature');
 		expect(drawerOf('5')).not.toContain('Another Feature');
+	});
+
+	it('shows, in Your move, the items the Tracker read says carry the Go and will not build, each linked, and says what a Tracker cannot list', () => {
+		const tracker: TrackerLists = {
+			last: {
+				queue: [],
+				waiting: [],
+				trackerCannotList: false,
+				shelf: { features: [], total: 0 },
+				person: 'ann',
+				at: at.toISOString(),
+				notBuilding: {
+					cannotSee: true,
+					items: [
+						{ id: '40', title: 'Audit <trail>', why: 'carries the Go but is assigned to nobody' },
+						{
+							id: '41',
+							title: 'Export',
+							why: 'the Go is on Ticket #41; put it on its Feature, #40'
+						}
+					]
+				}
+			},
+			fault: null
+		};
+		const links: Links = {
+			...NO_LINKS,
+			tracker: 'GitHub',
+			issue: (id) => `https://github.com/o/app/issues/${id}`
+		};
+		const page = renderPanels(
+			root,
+			readFactory(root, { alive: () => true, now: () => at }),
+			links,
+			tracker
+		);
+		const yours = page.split('data-band="yours"')[1]?.split('data-band="')[0] ?? '';
+		expect(yours).toContain('Not building <i class="tally">2</i>');
+		expect(yours).toContain('href="https://github.com/o/app/issues/40"');
+		// a title is text, never markup
+		expect(yours).toContain('#40 Audit &#60;trail&#62;');
+		expect(yours).toContain('the Go is on Ticket #41; put it on its Feature, #40');
+		expect(yours).toContain('This Tracker cannot list the items that carry the Go');
+		expect(yours).not.toContain('Nothing needs you');
 	});
 
 	it('cuts a long first line of the reason on the card, and folds the whole of it beneath', async () => {

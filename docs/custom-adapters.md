@@ -237,6 +237,18 @@ To let [`--watch`](articles/reference/cli.md#nightjar-build) run Explorations an
 		explorations: todo('explorations'),
 ```
 
+To let [`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) and Today's Your move in [`nightjar ui`](articles/reference/cli.md#nightjar-ui) say why an item that carries the Go is not built, give the Tracker one more optional method. `assignedFeatures` lists only the Features assigned to one person, so a Go on a Ticket, or on a Feature assigned to nobody or to someone else, never shows there. A Tracker without this method still loads: `doctor` says it cannot list the items that carry the Go and are not assigned to the person, and names only what it can see.
+
+```js
+		// the open items that carry the Go, whoever they are assigned to, oldest first, as
+		// [{ id, title, body, kind, feature?, assignees }]: `kind` is 'feature' (it has Tickets, or is
+		// of the type that plays the Feature), 'ticket' (it belongs to a Feature, whose id is
+		// `feature`) or 'lone' (an issue with no Tickets and no parent, if your Tracker has them);
+		// `assignees` are the logins it is assigned to, empty for none. A pull request is no item;
+		// an item you cannot place as one of the three is left out.
+		carryingGo: todo('carryingGo'),
+```
+
 To let [`nightjar doctor FEATURE`](articles/reference/cli.md#nightjar-doctor), and a build's comment, Status note and draft pull request, name the **Blocking Feature** of a Ticket that waits on another Feature (that Feature, its pull request and where it stands, rather than only the blocking item), give the Tracker one more optional method. A Tracker without it builds as before, bar one thing: a Feature whose every open Ticket waits outside it is still handed back before any Session. `doctor` and the build then name only the blocking item.
 
 ```js

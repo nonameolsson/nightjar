@@ -20,6 +20,10 @@ On GitHub a Feature is an issue and its Tickets are sub-issues, built in their B
 
 5. Assign the Feature to yourself and add the Go label.
 
+## The Go is on and nothing is built
+
+Run [`nightjar doctor`](reference/cli.md#nightjar-doctor). Under `Not building` it names each open item that carries the Go and that a run will not build: a Feature assigned to nobody or to someone else, the Go on a Ticket instead of its Feature, and a Feature skipped for its `**Repo:**` line. Each line says why and what to change. [`nightjar ui`](reference/cli.md#nightjar-ui) shows the same items in Today's Your move. [Troubleshooting](troubleshooting.md#a-feature-isnt-being-built) has the rest of the checklist.
+
 ## A lone issue
 
 A [Lone issue](learn/features-and-tickets.md#a-lone-issue-for-a-small-job), an issue with no sub-issues, is built once it is assigned to you and carries the Go. Put the acceptance criteria in its body, and optional `**Model:**`, `**Effort:**` and `**Workflow:**` lines. `nightjar <id>`, [`--once`](reference/cli.md#nightjar-build), [`--watch`](reference/cli.md#nightjar-build) and `doctor` find it with no new flag. It gets one branch, one commit and one draft pull request that says `Closes #<id>`. The Go alone is enough. It waits until every issue blocking it is closed, and the run names each open blocker. A ready Signal on it is not needed: the build takes it off with the Go ([Signals through a build](../ticket-contract.md#signals-through-a-build)).

@@ -1,6 +1,7 @@
 // What the Azure Boards Tracker does beyond the contract, over a fake Azure DevOps.
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { notBuildingOf } from '../not-building.js';
 import { DEFAULT_SIGNAL_NAMES } from '../signals.js';
 import { defined } from '../fakes/defined.js';
 import { AzureDevOpsApi, AzureDevOpsFailure } from './api.js';
@@ -104,6 +105,54 @@ describe('AzureBoardsTracker', () => {
 		for (const call of ado.asked) {
 			expect(`${call.url} ${JSON.stringify(call.body)}`).not.toMatch(/state/i);
 		}
+	});
+
+	it('lists every open item that carries the Go, whoever it is assigned to, and names each a run of ann will not build', async () => {
+		const { ado, tracker } = setUp();
+		const go = [DEFAULT_SIGNAL_NAMES.go];
+		const feature = (title: string, assignedTo?: string) =>
+			ado.workItem({
+				type: 'Product Backlog Item',
+				title,
+				tags: go,
+				...(assignedTo === undefined ? {} : { assignedTo })
+			});
+		const mine = feature('Mine', ANN);
+		const nobody = feature('Nobody’s');
+		const theirs = feature('Bob’s', 'bob@contoso.com');
+		for (const f of [mine, nobody, theirs]) {
+			ado.addChild(f, ado.workItem({ type: 'Task', title: `Ticket of ${String(f)}` }));
+		}
+		// the Go on a Ticket of a Feature of ann's, and on a Feature that is closed
+		const ticket = ado.workItem({ type: 'Task', title: 'Ticket with the Go', tags: go });
+		const owner = ado.workItem({ type: 'Product Backlog Item', title: 'Owner', assignedTo: ANN });
+		ado.addChild(owner, ticket);
+		ado.workItem({ type: 'Product Backlog Item', title: 'Closed', tags: go, closed: true });
+
+		const carriers = await tracker.carryingGo();
+		expect(carriers.map((c) => [c.id, c.kind, c.assignees])).toEqual([
+			[String(mine), 'feature', [ANN]],
+			[String(nobody), 'feature', []],
+			[String(theirs), 'feature', ['bob@contoso.com']],
+			[String(ticket), 'ticket', []]
+		]);
+		expect(carriers.find((c) => c.kind === 'ticket')?.feature).toBe(String(owner));
+
+		const listed = await tracker.assignedFeatures(ANN);
+		const { items, cannotSee } = await notBuildingOf({ tracker, person: ANN }, listed, new Map());
+		expect(cannotSee).toBe(false);
+		expect(items.map((i) => [i.id, i.why])).toEqual([
+			[String(nobody), 'carries the Go but is assigned to nobody; assign it to yourself'],
+			[
+				String(theirs),
+				'carries the Go but is assigned to @bob@contoso.com; a run of theirs builds it'
+			],
+			[
+				String(ticket),
+				`the Go is on Ticket #${String(ticket)}; put it on its Feature, #${String(owner)}`
+			]
+		]);
+		expect(listed.map((f) => f.id)).toEqual([String(mine)]);
 	});
 
 	it('names the Feature that owns a work item by its Hierarchy-Reverse link, itself for one of featureType, none for neither', async () => {

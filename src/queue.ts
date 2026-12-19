@@ -48,6 +48,13 @@ import { nextTryOf, passingNext, type PassingNext } from './passing-retry.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { noteFor, type Logbook, type LogbookEntry, type Note } from './logbook.js';
 import { owedOf } from './owed.js';
+import {
+	cannotSeeLine,
+	NOT_BUILDING,
+	notBuildingLine,
+	notBuildingOf,
+	skipsOf
+} from './not-building.js';
 import { lookForMerges, mergesMemory, type MergesPass } from './merges.js';
 import { markPublished, readyToPublish } from './publish.js';
 import { noChecksWaitMs, publishOn, type Config } from './config.js';
@@ -591,22 +598,6 @@ export async function buildOne(
 		await stoppedOnFault(deps, feature, fault, startedAt);
 		return null;
 	}
-}
-
-// Why the run skips each of `features`, by its id, as `deps.reach` says; none for a Feature it keeps. The Features it holds now are `features` and `building`, the bodies of those in a Slot, which a claim took out of the Queue: one that names another repo keeps Features with no line waiting until its build ends.
-function skipsOf(
-	deps: Pick<QueueDeps, 'reach'>,
-	features: readonly { readonly id: ItemId; readonly body: string }[],
-	building: readonly string[] = []
-): Map<ItemId, string> {
-	const reach = deps.reach?.() ?? null;
-	const many = reach !== null && manyRepos(reach, [...features.map((f) => f.body), ...building]);
-	const skips = new Map<ItemId, string>();
-	for (const f of features) {
-		const reason = skipWhy(f.body, reach, many);
-		if (reason !== null) skips.set(f.id, reason);
-	}
-	return skips;
 }
 
 // The Features the run builds: those whose `**Repo:**` line names a repo it builds in, and those with no line where it builds in one repo. Each one skipped is said, and written to its Logbook, once for each time it is added to `told`; it keeps its Go and its Signals, and nothing is pushed or commented. A line that names no repo is no skip: the build hands that Feature back with the fault.
@@ -1927,6 +1918,7 @@ export async function dryRun(
 	const listed = await deps.tracker.assignedFeatures(deps.person);
 	const skips = skipsOf(deps, listed);
 	const features = listed.filter((f) => !skips.has(f.id));
+	const notBuilding = await notBuildingOf(deps, listed, skips);
 	const reach = deps.reach?.();
 	// a Feature of another repo of the run says which
 	const where = (body: string) => {
@@ -1956,10 +1948,6 @@ export async function dryRun(
 			`would build ${idMark(f.id)} ${f.title}${f.lone === true ? ' (a lone issue)' : ''}${where(f.body)}`
 		);
 	}
-	for (const f of listed) {
-		const reason = skips.get(f.id);
-		if (reason !== undefined) deps.say(`would skip ${idMark(f.id)} ${f.title}: ${reason}`);
-	}
 	for (const a of asked) {
 		const { id, title } = a.feature;
 		if (!atLimit(a)) {
@@ -1977,6 +1965,11 @@ export async function dryRun(
 		deps.say(
 			`would publish ${idMark(feature)}${title === '' ? '' : ` ${title}`}, on ${draft.pull.url}`
 		);
+	}
+	if (notBuilding.items.length > 0 || notBuilding.cannotSee) {
+		deps.say(NOT_BUILDING);
+		for (const item of notBuilding.items) deps.say(`  ${notBuildingLine(item)}`);
+		if (notBuilding.cannotSee) deps.say(`  ${cannotSeeLine(deps.person)}`);
 	}
 	if (explorable === undefined) deps.say(EXPLORE_NOT_SUPPORTED);
 }

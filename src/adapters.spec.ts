@@ -880,6 +880,45 @@ describe('makeAdapters and explorations', () => {
 	});
 });
 
+describe('makeAdapters and carryingGo', () => {
+	it('keeps it on a Tracker whose references it rewrites for Azure Repos', async () => {
+		moduleFile(
+			'carries.mjs',
+			`export const createTracker = () => (${trackerBody('carryingGo: async () => [],')});`
+		);
+		signedInAz();
+		const adapters = await makeAdapters(
+			config({
+				tracker: { type: 'module', path: './carries.mjs' },
+				codeHost: { ...repos, organization: 'other' }
+			}),
+			dir,
+			env()
+		);
+		expect(typeof adapters.tracker.carryingGo).toBe('function');
+	});
+
+	it('loads a module Tracker that lacks it, and leaves it off', async () => {
+		moduleFile('reads-go.mjs', `export const createTracker = () => (${trackerBody()});`);
+		const adapters = await makeAdapters(
+			config({ tracker: { type: 'module', path: './reads-go.mjs' }, codeHost: repos }),
+			dir,
+			env()
+		);
+		expect('carryingGo' in adapters.tracker).toBe(false);
+	});
+
+	it('refuses a module whose carryingGo is not a function', async () => {
+		moduleFile(
+			'bad-go.mjs',
+			`export const createTracker = () => (${trackerBody('carryingGo: 1,')});`
+		);
+		expect(await refusal(config({ tracker: { type: 'module', path: './bad-go.mjs' } }))).toBe(
+			'factory.json: tracker: createTracker in ./bad-go.mjs returned a Tracker whose carryingGo is not a function'
+		);
+	});
+});
+
 describe('makeAdapters and addMark', () => {
 	it('keeps it on a Tracker whose references it rewrites for Azure Repos', async () => {
 		moduleFile(

@@ -14,6 +14,7 @@ import type {
 	Comment,
 	Feature,
 	FeatureWriter,
+	GoCarrier,
 	ItemId,
 	ItemText,
 	ReferencedItem,
@@ -357,8 +358,8 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 		return this.toFeature(await this.item(workItem(id)));
 	}
 
-	async standing(id: ItemId): Promise<Standing> {
-		const item = await this.item(workItem(id));
+	// The name the item is assigned to, the signed-in person's as `me` gives it; empty for none.
+	private async assigneesOf(item: Item): Promise<string[]> {
 		const assigned = IdentityRefSchema.safeParse(item.fields['System.AssignedTo']);
 		const me = await this.trust.me();
 		const name = !assigned.success
@@ -366,8 +367,51 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 			: assigned.data.id === me.id
 				? me.name
 				: (assigned.data.uniqueName ?? assigned.data.displayName ?? null);
+		return name === null ? [] : [name];
+	}
+
+	// The open work items of the project that carry the Go, of any type and whoever they are assigned to, oldest first: a Feature (of `featureType`) or a Ticket (of another type, with a parent). An item of another type with no parent is neither, and is left out.
+	async carryingGo(): Promise<GoCarrier[]> {
+		const query =
+			'SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project' +
+			` AND [System.Tags] CONTAINS ${quoted(this.names.go)}` +
+			' ORDER BY [System.Id]';
+		const found = await this.api.parse(
+			`find the work items that carry ${this.names.go}`,
+			{
+				method: 'POST',
+				url: this.api.at(`${this.project}/_apis/wit/wiql?${API}`),
+				body: { query }
+			},
+			WiqlSchema
+		);
+		const items = await this.items(
+			found.workItems.map((w) => w.id),
+			true
+		);
+		const carriers: GoCarrier[] = [];
+		for (const item of items.sort((a, b) => a.id - b.id)) {
+			if (item.fields[CLOSED_DATE] !== undefined || !this.signalsOf(item).includes('go')) continue;
+			const base = {
+				id: String(item.id),
+				title: text(item.fields['System.Title']),
+				body: this.body(item),
+				assignees: await this.assigneesOf(item)
+			};
+			const [parent] = linked(item, PARENT);
+			if (same(text(item.fields['System.WorkItemType']), this.settings.featureType)) {
+				carriers.push({ ...base, kind: 'feature' });
+			} else if (parent !== undefined) {
+				carriers.push({ ...base, kind: 'ticket', feature: String(parent) });
+			}
+		}
+		return carriers;
+	}
+
+	async standing(id: ItemId): Promise<Standing> {
+		const item = await this.item(workItem(id));
 		return {
-			assignees: name === null ? [] : [name],
+			assignees: await this.assigneesOf(item),
 			signals: this.signalsOf(item),
 			...(item.fields[CLOSED_DATE] === undefined ? {} : { closed: true as const })
 		};

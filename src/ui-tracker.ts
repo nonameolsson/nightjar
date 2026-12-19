@@ -8,6 +8,7 @@ import { nightjarPulls, type CodeHost, type OpenPull } from './code-host.js';
 import { loadConfig } from './config.js';
 import { checkTickets, type TicketChecks } from './feature-faults.js';
 import type { Env } from './git.js';
+import { notBuildingOf, type NotBuildingList } from './not-building.js';
 import { buildOrder, NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { inProject, repoOf, repoOfItem, sameRepo } from './repo-line.js';
 import { why } from './say.js';
@@ -42,7 +43,9 @@ export const LIST_SHARE_MS = 10_000;
 // `comments` and `me` are read to find a Waiting on you Feature's Status note; a Tracker without either leaves the note unread. `standing` and `feature` are read for a Feature a run took and left, to tell whether the Tracker still shows it as taken (`taken`); a Tracker without either shows none. `readMany`, where the Tracker has it, reads them for many Features in a few calls (`itemReads`).
 type Lists = Pick<Tracker, 'assignedFeatures' | 'waitingOn' | 'ticketCounts' | 'shelf'>;
 export type ReadingTracker = Lists &
-	Partial<Pick<Tracker, 'comments' | 'me' | 'owner' | 'standing' | 'feature' | 'readMany'>>;
+	Partial<
+		Pick<Tracker, 'comments' | 'me' | 'owner' | 'standing' | 'feature' | 'readMany' | 'carryingGo'>
+	>;
 
 // The reads the Feature detail panel makes of one Feature, when it opens.
 export type FeatureReader = Pick<Tracker, 'feature' | 'tickets' | 'reference'>;
@@ -137,6 +140,8 @@ export interface Upcoming {
 	readonly blocking?: ReadonlyMap<ItemId, readonly ItemId[]>;
 	// whether the Tracker shows each Feature the read asked about as closed (as completed or as not planned): true closed, false open. A Feature the Tracker could not say is left out, so the page can tell "open" from "cannot tell". Absent when none was asked about, and in a hand-made read.
 	readonly closed?: ReadonlyMap<ItemId, boolean>;
+	// the open items that carry the Go and that a run will not build, as `nightjar doctor` lists them under Not building (src/not-building.ts); Today's Your move shows them. The page knows no `**Repo:**` reach, so a Feature a run skips for its repo line is only in doctor's. Absent when there are none, when the Tracker could not be asked, and in a hand-made read.
+	readonly notBuilding?: NotBuildingList;
 }
 
 // A Feature as the Tracker shows it to the page, when a run took it and left it: its title with the Signals and the Status note `strandedOf` judges.
@@ -287,6 +292,20 @@ async function closedOf(
 	return found;
 }
 
+// The items that carry the Go and that a run will not build, as `doctor` lists them; null when there are none. A nicety, like the counts: a fault in the read leaves it out (null), never the lists unread.
+async function notBuildingRead(
+	tracker: ReadingTracker,
+	person: string,
+	listed: readonly Feature[]
+): Promise<NotBuildingList | null> {
+	try {
+		const list = await notBuildingOf({ tracker, person }, listed, new Map());
+		return list.items.length === 0 ? null : list;
+	} catch {
+		return null;
+	}
+}
+
 // One read of the lists. Ticket counts are a nicety: a fault there leaves each count unknown, never the lists unread. `candidates` are the Features a run took on this machine and left unended, whose Tracker standing `taken` gives. `ended` are the Features whose latest Build here Failed, was Handed back or was Stopped, which the Fleet lists until the Tracker shows them closed (`closed`); one the lists below hold is open, so it is not asked about.
 export async function readUpcoming(
 	page: PageTracker,
@@ -302,6 +321,7 @@ export async function readUpcoming(
 		pullsOf(page.codeHost)
 	]);
 	const found = (waitingOn ?? []).map(waitingItem);
+	const notBuilding = await notBuildingRead(tracker, person, features);
 	const notes = await notesOf(tracker, found);
 	const waiting = found.map((w): WaitingItem => {
 		const note = notes.get(w.id);
@@ -354,6 +374,7 @@ export async function readUpcoming(
 		person,
 		at: now().toISOString(),
 		...(taken.size === 0 ? {} : { taken }),
+		...(notBuilding === null ? {} : { notBuilding }),
 		...(blocking.size === 0 ? {} : { blocking }),
 		...(closed.size === 0 ? {} : { closed })
 	};

@@ -133,8 +133,31 @@ describe('nightjar doctor', () => {
 		expect(out.filter((l) => l.startsWith('nightjar:'))).toEqual([
 			'nightjar: would build #1 One escape',
 			'nightjar: would build o/other#1 Over there (a lone issue)',
-			`nightjar: would skip #${String(far)} Far away: its \`**Repo:**\` line names \`p/elsewhere\`, which is not a repo of \`o\`, the owner this run builds in`
+			'nightjar: Not building',
+			`nightjar:   #${String(far)} Far away: would be skipped: its \`**Repo:**\` line names \`p/elsewhere\`, which is not a repo of \`o\`, the owner this run builds in`
 		]);
+	});
+
+	it('names a Feature with the Go that is assigned to nobody, and one assigned to someone else, each with its fix, and builds neither', async () => {
+		m = machine();
+		m.writeConfig(GITHUB);
+		const lone = (title: string, assignees: string[]) => ({
+			title,
+			body: 'Some words.',
+			state: 'open' as const,
+			labels: ['factory-go'],
+			assignees
+		});
+		const nobody = github.issue(lone('Nobody’s', []));
+		const theirs = github.issue(lone('Bob’s', ['bob']));
+		expect(await start()).toBe(0);
+		expect(out.filter((l) => l.startsWith('nightjar:'))).toEqual([
+			'nightjar: would build #1 One escape',
+			'nightjar: Not building',
+			`nightjar:   #${String(nobody)} Nobody’s: carries the Go but is assigned to nobody; assign it to yourself`,
+			`nightjar:   #${String(theirs)} Bob’s: carries the Go but is assigned to @bob; a run of theirs builds it`
+		]);
+		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
 	});
 
 	describe('with tracker.reach "owner", the Signal labels of each repo that holds Features', () => {
@@ -1763,7 +1786,8 @@ describe('nightjar doctor where the run reaches the other repos of its project',
 		await dryRunReady(ready);
 		expect(out).toEqual([
 			`nightjar: would build #21 Elsewhere (a lone issue) in ${OTHER}`,
-			'nightjar: would skip #20 No line: it has no `**Repo:**` line, and this run builds in more than one repo, so it does not guess which'
+			'nightjar: Not building',
+			'nightjar:   #20 No line: would be skipped: it has no `**Repo:**` line, and this run builds in more than one repo, so it does not guess which'
 		]);
 	});
 });

@@ -6,6 +6,7 @@ import type {
 	Comment,
 	Feature,
 	FeatureWriter,
+	GoCarrier,
 	ItemId,
 	ItemText,
 	MirroredStanding,
@@ -185,6 +186,22 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 					)
 					.map((i) => this.asFeature(i))
 			)
+		);
+
+	// every open item with the Go, whoever it is assigned to, oldest first
+	carryingGo = (): Promise<GoCarrier[]> =>
+		Promise.resolve(
+			[...this.items.values()]
+				.filter((i) => i.open && i.signals.includes('go'))
+				.sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }))
+				.map((i): GoCarrier => {
+					const base = { id: i.id, title: i.title, body: i.body, assignees: [...i.assignees] };
+					if (i.children.length > 0) return { ...base, kind: 'feature' };
+					const parent = this.parentOf(i.id);
+					return parent === undefined
+						? { ...base, kind: 'lone' }
+						: { ...base, kind: 'ticket', feature: parent };
+				})
 		);
 
 	// each item is taken as made a minute after the one added before it, unless it says when

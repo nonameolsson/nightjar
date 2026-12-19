@@ -8,7 +8,7 @@ Something stopped, or nothing started. Start here.
 nightjar doctor
 ```
 
-It checks your machine, your sign-ins and `factory.json`, and lists the Features it would build, without building anything. Every line is `ok`, `FAIL` (with how to fix it), `warn` or `skip`. Fix the `FAIL` lines from the top. A `warn` line stops nothing: it tells you about a setting you may want to change.
+It checks your machine, your sign-ins and `factory.json`, and lists the Features it would build, and under `Not building` each item that carries the Go and that a run will not build, without building anything. Every line is `ok`, `FAIL` (with how to fix it), `warn` or `skip`. Fix the `FAIL` lines from the top. A `warn` line stops nothing: it tells you about a setting you may want to change.
 
 One `warn` is about secrets, which Nightjar leaves to the Code host's push protection ([A secret the Code host refuses](pull-request.md#a-secret-the-code-host-refuses)). `doctor` warns `push protection: push protection is off on <repo>` when a GitHub repo has it off; turn on "Push protection" under Secret Protection in the repo's Settings, Advanced Security. It says nothing when the setting is on, and nothing when it cannot tell: on Azure Repos, or on GitHub with a token that may not read the repo's security settings.
 
@@ -31,7 +31,25 @@ nightjar doctor 42
 
 ## A Feature isn't being built
 
-Check, on the Tracker:
+Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) first. Under `Not building` it names each open item that carries the Go and that a run will not build, with the reason and the fix. [`nightjar ui`](reference/cli.md#nightjar-ui) shows the same items under Not building in Today's Your move, each linked to its item on the Tracker.
+
+```text
+Not building
+  #6 Dashboards: carries the Go but is assigned to @bob; a run of theirs builds it
+  #30 Audit trail: carries the Go but is assigned to nobody; assign it to yourself
+  #41 Export button: the Go is on Ticket #41; put it on its Feature, #40
+```
+
+| `doctor` says | Do this |
+| --- | --- |
+| `carries the Go but is assigned to nobody` | Assign the Feature to yourself. |
+| `carries the Go but is assigned to @someone` | Nothing: a run of theirs builds it. To build it here, assign it to yourself. |
+| `the Go is on Ticket #41` | Take the Go off the Ticket and put it on its Feature. |
+| `would be skipped` | Read the reason: it names the repo the Feature's `**Repo:**` line points at, or the line it lacks. |
+
+`doctor` can only list items it can ask the Tracker for. A Tracker module without the `carryingGo` read ([Another Tracker or Code host](another-tracker.md)) gets one line saying it cannot list the items that carry the Go and are not assigned to you.
+
+If the Feature is not on that list, check, on the Tracker:
 
 - Is the Feature **assigned to you**?
 - Does the **Feature** (not a Ticket) carry the Go, [`factory-go`](reference/signals.md#factory-go)?

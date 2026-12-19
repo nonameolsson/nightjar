@@ -17,6 +17,7 @@ import type {
 	Comment,
 	Feature,
 	FeatureWriter,
+	GoCarrier,
 	ItemId,
 	ItemText,
 	ManyAsk,
@@ -321,6 +322,41 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 				})
 				.map((i) => ({ id: String(i.number), title: i.title, createdAt: i.created_at }))
 		);
+	}
+
+	// The open issues of the Tracker's own repo that carry the Go, whoever they are assigned to, oldest first: a Feature (it has sub-issues), a Ticket (it has a parent) or a lone issue. A pull request is none, and an issue GitHub gave no sub-issue summary for cannot be placed, so it is left out.
+	async carryingGo(): Promise<GoCarrier[]> {
+		const query = new URLSearchParams({
+			state: 'open',
+			labels: this.names.go,
+			sort: 'created',
+			direction: 'asc',
+			per_page: '100'
+		});
+		const raw = await this.api.parse(
+			'list the issues that carry the Go',
+			[`repos/${this.repo}/issues?${query.toString()}`],
+			z.array(IssueSchema)
+		);
+		const found: GoCarrier[] = [];
+		for (const i of raw) {
+			if (i.pull_request !== undefined) continue;
+			const base = {
+				id: this.idOfRaw(i, this.repo),
+				title: i.title,
+				body: i.body ?? '',
+				assignees: (i.assignees ?? []).map((a) => a.login)
+			};
+			if ((i.sub_issues_summary?.total ?? 0) > 0) found.push({ ...base, kind: 'feature' });
+			else if (i.parent_issue_url) {
+				const parent = this.idOf(
+					repoOfApiUrl(i.parent_issue_url) ?? this.repo,
+					numberOf(i.parent_issue_url)
+				);
+				found.push({ ...base, kind: 'ticket', feature: parent });
+			} else if (isLone(i)) found.push({ ...base, kind: 'lone' });
+		}
+		return found;
 	}
 
 	// the issues whose body holds the Source's marker, open or closed, oldest first

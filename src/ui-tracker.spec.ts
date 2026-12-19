@@ -85,6 +85,45 @@ describe('readUpcoming', () => {
 		expect(repos.size).toBe(3);
 	});
 
+	it('reads the items that carry the Go and that a run will not build, as doctor lists them, and none when every one builds', async () => {
+		const tracker = fakeTracker()
+			.add({ id: '11', title: 'Nobody’s', signals: ['go'] })
+			.add({ id: '12', title: 'Bob’s', assignees: ['bob'], signals: ['go'] });
+		const got = await readUpcoming({ tracker, person: 'ann' }, () => at);
+		expect(got.notBuilding).toEqual({
+			cannotSee: false,
+			items: [
+				{
+					id: '11',
+					title: 'Nobody’s',
+					why: 'carries the Go but is assigned to nobody; assign it to yourself'
+				},
+				{
+					id: '12',
+					title: 'Bob’s',
+					why: 'carries the Go but is assigned to @bob; a run of theirs builds it'
+				}
+			]
+		});
+		const clean = await readUpcoming({ tracker: fakeTracker(), person: 'ann' }, () => at);
+		expect('notBuilding' in clean).toBe(false);
+	});
+
+	it('leaves the list out, and the lists whole, when the read of the items with the Go fails', async () => {
+		const tracker = fakeTracker();
+		const refusing: ReadingTracker = {
+			assignedFeatures: (person) => tracker.assignedFeatures(person),
+			waitingOn: (person) => tracker.waitingOn(person),
+			ticketCounts: (ids) => tracker.ticketCounts(ids),
+			shelf: (person, max) => tracker.shelf(person, max),
+			carryingGo: () => Promise.reject(new Error('the Tracker refused')),
+			me: () => tracker.me()
+		};
+		const got = await readUpcoming({ tracker: refusing, person: 'ann' }, () => at);
+		expect('notBuilding' in got).toBe(false);
+		expect(got.queue.map((q) => q.id)).toEqual(['1']);
+	});
+
 	it('reads the Queue and Waiting on you, with Ticket counts, and writes nothing', async () => {
 		const tracker = fakeTracker();
 		const before = structuredClone([...tracker.items.values()]);

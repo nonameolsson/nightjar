@@ -72,7 +72,8 @@ const SCENARIOS = [
 	'measures',
 	'causes',
 	'blocked',
-	'survey'
+	'survey',
+	'not-building'
 ] as const;
 
 const usage = (): never => {
@@ -1442,6 +1443,27 @@ if (scenario === 'blocked') {
 		cause: 'question',
 		blocking: ['471', '480']
 	});
+}
+// `not-building`: Your move names each item that carries the Go and that a run will not build, as `nightjar doctor` lists them under Not building: a Feature assigned to nobody (#610), one assigned to bob (#620), and the Go on a Ticket (#630) of ann's Feature #631.
+if (scenario === 'not-building') {
+	ticket('611');
+	ticket('621');
+	tracker
+		.add({ id: '610', title: 'Audit trail', signals: ['go'], children: ['611'] })
+		.add({
+			id: '620',
+			title: 'Team dashboards',
+			assignees: ['bob'],
+			signals: ['go'],
+			children: ['621']
+		})
+		.add({
+			id: '630',
+			title: 'Add the export button',
+			assignees: ['ann'],
+			signals: ['go', 'ready']
+		})
+		.add({ id: '631', title: 'Export to PDF', assignees: ['ann'], children: ['630'] });
 }
 // The Shelf: Features of ann's that carry no Signal. One has a Ticket; the rest are lone issues. Bob's is on no Shelf of hers.
 ticket('301');

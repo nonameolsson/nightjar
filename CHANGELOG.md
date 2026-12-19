@@ -2,6 +2,14 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-19 — Added — Not building: why a Feature with the Go is not built
+
+Run `nightjar doctor` or open Today in `nightjar ui`, and see why an item with the Go is not being built.
+
+`nightjar doctor` lists each open item that carries the Go and that a run will not build under `Not building`, with the reason and the fix. It names a Feature assigned to nobody or to someone else, the Go put on a Ticket instead of its Feature, and a Feature skipped for its `**Repo:**` line. Your move on Today shows the same items, each linked to its item on the Tracker. A Tracker module without the new optional `carryingGo` read still loads, and `doctor` says it cannot list the items that are not assigned to you.
+
+Feature: #855.
+
 ## 2026-12-19 — Fixed — nightjar ui no longer runs out of memory behind a stalled tab
 
 Leave `nightjar ui` running for hours with a browser tab that has stopped reading, and it keeps a steady amount of memory.

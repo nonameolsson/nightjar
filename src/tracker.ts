@@ -161,6 +161,21 @@ export interface Tracker {
 	featureOf?(id: ItemId): Promise<Feature | null>;
 	// optional, so a Tracker module written before it still loads: many items read now in as few calls as the Tracker can (GitHub: one GraphQL query for each 50, and one more for the Tickets' blockers), each with what `feature` and `standing` give and, as `ask` says, what `comments` gives, its Tickets in outline, and the id of the Feature `featureOf` gives. `nightjar ui` reads its lists' Features, and the blockers of their Tickets, with it each minute, so its calls do not grow with them. An item the Tracker cannot read is left out. Left out, the page reads each item alone.
 	readMany?(ids: readonly ItemId[], ask: ManyAsk): Promise<Map<ItemId, ManyRead>>;
+	// optional, so a Tracker module written before it still loads: the open items that carry the Go, whoever they are assigned to, oldest first, each with its kind and assignees. `assignedFeatures` lists only the Features assigned to one person, so a Go on a Ticket, on an unassigned Feature or on another person's never shows there; `doctor` and the page's Your move name each such item as not building with this. Left out, they say they cannot see those.
+	carryingGo?(): Promise<GoCarrier[]>;
+}
+
+// An open item that carries the Go, as `carryingGo` lists it.
+export interface GoCarrier {
+	readonly id: ItemId;
+	readonly title: string;
+	readonly body: string;
+	// a Feature (it has Tickets), a Ticket of a Feature, or a lone issue
+	readonly kind: 'feature' | 'ticket' | 'lone';
+	// for a Ticket, the Feature that owns it
+	readonly feature?: ItemId;
+	// the logins it is assigned to; empty for none
+	readonly assignees: readonly string[];
 }
 
 // What `readMany` reads of each item beyond its Feature and its Standing.
