@@ -65,14 +65,7 @@ A Ticket gets a set number of fix rounds ([Limits](../limits.md)). They stop ear
 
 A **quick round** is a fix round for a faster command. Set `factory.json`'s [`quickCheck`](../reference/factory-json.md#quickcheck) to your typecheck or lint. Nightjar runs it before the check. When it is red, a quick round mends it, and the slower check waits. After a few quick rounds the check runs anyway ([Limits](../limits.md)).
 
-<details>
-<summary>What a fix round is told</summary>
-
-By default a fix round gets every failing test, with its error, and the end of the check's output. The whole output is in `.factory/check/output.log` in the Feature's worktree. To change what it is told, set `factory.json`'s [`gate`](../reference/factory-json.md#gate).
-
-Quick rounds count toward the Ticket's money, not its fix rounds.
-
-</details>
+What a fix round is told about a red check, and what a quick round costs, are in [`quickCheck`](../configure.md#quickcheck-a-fast-check-first).
 
 ## One commit per Ticket
 
@@ -140,7 +133,7 @@ The note changes as the Build goes:
 | Nightjar takes #42 | **Building**: Ticket 1 of 2: Add a dark theme |
 | #43 is committed and #44 starts | **Building**: Ticket 2 of 2: Add the toggle to settings |
 | The draft opens | **Pull request**: Nightjar built 2 of 2 Tickets into a draft pull request. |
-| You merge it, and the next run sees it | **Merged**, with a link to the pull request |
+| You merge it, and the next run sees it | **[Merged](talk-back.md#merged-the-wait-is-over)**, with a link to the pull request |
 
 When the draft opens, the note gains the pull request's link, and a Next step: review it, and merge it when it is right.
 

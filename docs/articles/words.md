@@ -51,7 +51,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 - **Costly**: a Build that is running and has spent most of its cap. See [The Fleet](fleet.md#why-a-build-ended-and-what-to-do).
 - **Measures**: the view of [`nightjar ui`](reference/cli.md#nightjar-ui) that says how well the factory has worked over the last days, and what to change first. See [Measures](measures.md).
 - **Autonomy**: the share of merged pull requests whose commits are all Nightjar's. A commit a person added counts against it. See [Measures](measures.md#the-six-figures).
-- **Steps bar**: the row of segments on a Feature's card in [`nightjar ui`](reference/cli.md#nightjar-ui), one for each stage of its latest build, each marked passed, failed, running or not reached. See [Watching from afar](learn/watching.md#nightjar-ui-every-feature-on-one-page).
+- **Steps bar**: the row of segments on a Feature's card in [`nightjar ui`](reference/cli.md#nightjar-ui), one for each stage of its latest build, each marked passed, failed, running or not reached. See [The Board › Its marks](ui.md#its-marks).
 
 ## What it may spend, and when it waits
 

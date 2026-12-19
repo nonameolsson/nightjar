@@ -97,10 +97,11 @@ Every Session runs on a **model**, at an **effort**: how hard the model thinks b
 For each Session, the model is the first of these that is set:
 
 1. [`--model`](../reference/cli.md#nightjar-build) on the command line, for a one-off run. It wins over everything, the Review included.
-2. The Ticket's `**Model:**` line, or a Step's own `model`.
-3. For a Take, its model from the Takes list. A Ticket's `**Takes:**` list comes before its `**Model:**` line; a Workflow's `takes` comes after it.
-4. The Workflow's `model`.
-5. `factory.json`'s top-level [`model`](../reference/factory-json.md#model).
+2. For a Take, its model from the Ticket's own `**Takes:**` list.
+3. The Ticket's `**Model:**` line, or a Step's own `model`.
+4. For a Take, its model from the Workflow's [`takes`](../reference/factory-json.md#workflowsnametakes) list.
+5. The Workflow's `model`.
+6. `factory.json`'s top-level [`model`](../reference/factory-json.md#model).
 
 Effort is picked the same way, on its own: [`--effort`](../reference/cli.md#nightjar-build), the Ticket's `**Effort:**` line or a Step's `effort`, the Workflow's, then `factory.json`'s top-level [`effort`](../reference/factory-json.md#effort). A Ticket's `**Effort:**` line holds for each of its Takes.
 
