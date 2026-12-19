@@ -10,6 +10,14 @@ Before, a background tab the browser froze, or a stalled connection, made the pa
 
 Feature: #1374.
 
+## 2026-12-18 — Fixed — The Go takes a stray ready Signal off a Lone issue or a Feature
+
+A Lone issue or a Feature no longer shows `ready-for-agent` beside `ready-for-human` or `needs-info`.
+
+The ready Signal belongs to a Ticket, but triage often puts it on a Lone issue, where it stayed for good. Now the build takes it off the Lone issue or the Feature when it takes the Go. Tickets keep their own until they are built or handed back.
+
+Feature: #1354.
+
 ## 2026-12-18 — Improved — nightjar ui reads GitHub in a few calls
 
 `nightjar ui` now reads GitHub in about the same few calls each minute, however many Features and pull requests it shows.

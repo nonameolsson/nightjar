@@ -958,8 +958,11 @@ async function startFeature(
 	});
 	await signals.on('working');
 	await signals.off('go');
+	const standing = await tracker.standing(id);
+	// ready belongs to a Ticket: one a triage put on a Lone issue or a Feature would sit beside the hand-back's Signal for good
+	if (standing.signals.includes('ready')) await signals.off('ready');
 	// a person who gives the Go takes needs a person off; a request for changes starts with no person at the Signals
-	if (started !== undefined && (await tracker.standing(id)).signals.includes('human')) {
+	if (started !== undefined && standing.signals.includes('human')) {
 		await signals.off('human');
 	}
 	await markFeature(deps, feature.id, note);
