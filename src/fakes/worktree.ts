@@ -24,7 +24,7 @@ import {
 	ticketTestsOf,
 	trailersOf,
 	type BaseMerge,
-	type CatchUp,
+	type CatchUpResult,
 	type FeatureBranch,
 	type MergeOutcome,
 	type OpenBaseWorktree,
@@ -62,6 +62,9 @@ interface PendingMerge {
 	readonly upTo: number;
 }
 
+// A catch-up result a spec forces: see `MemoryWorktrees.forceCatchUp`.
+export type ForcedCatchUp = 'conflicts' | 'none' | 'pending';
+
 interface Folder {
 	commits: Commit[];
 	// what is written and not yet committed
@@ -76,7 +79,7 @@ interface Folder {
 	// the merge commits on the base of the merged pull requests the branch took in
 	caughtUp: Set<string>;
 	// what the catch-up returns whatever the base holds, while a spec forces one; null leaves it to the model
-	catchUp: 'conflicts' | 'none' | null;
+	catchUp: ForcedCatchUp | null;
 	// the note of a Session the usage limit cut off, while the worktree keeps one
 	cut: string | null;
 }
@@ -111,8 +114,8 @@ export interface MemoryWorktrees {
 	commitAsPerson(folder: string, message: string, file: string): void;
 	// A commit of one file on a base branch, which a Feature's branch holds only once merged in; a branch is made on its first.
 	moveBase(baseBranch: string, file: string, text: string): void;
-	// Makes the catch-up of a merged pull request in the worktree at `folder` return `conflicts` (what the branch did since clashes with the base) or `none`, with the branch as it was; `null` leaves it to the model. A clashing Base merge is made with `moveBase` on a file the branch wrote.
-	forceCatchUp(folder: string, got: 'conflicts' | 'none' | null): void;
+	// Makes the catch-up of a merged pull request in the worktree at `folder` return, with the branch as it was: `conflicts` (what the branch did since clashes with the base), `none` (nothing outstanding: the branch was rebuilt from the base or already holds the merge commit) or `pending` (`none`, with the merged work still not taken in: the branch holds the merged head and not its merge commit); `null` leaves it to the model. A clashing Base merge is made with `moveBase` on a file the branch wrote.
+	forceCatchUp(folder: string, got: ForcedCatchUp | null): void;
 }
 
 // The messages of the commits the Code host holds on a branch, oldest first, or null for one it lacks.
@@ -623,14 +626,22 @@ class MemoryWorktree implements Worktree {
 	}
 
 	// The model has no hashes: a merged pull request is taken in once, as one merge commit that holds the base.
-	catchUpMerged(merged: MergedPull): Promise<CatchUp> {
+	catchUpMerged(merged: MergedPull): Promise<CatchUpResult> {
 		// a result a spec forced: the branch is left as it was, and nothing is marked taken in
-		if (this.folder.catchUp !== null) return Promise.resolve(this.folder.catchUp);
-		if (this.folder.caughtUp.has(merged.mergeCommit)) return Promise.resolve('none');
+		const forced = this.folder.catchUp;
+		if (forced !== null) {
+			return Promise.resolve({
+				end: forced === 'pending' ? 'none' : forced,
+				pending: forced !== 'none'
+			});
+		}
+		if (this.folder.caughtUp.has(merged.mergeCommit)) {
+			return Promise.resolve({ end: 'none', pending: false });
+		}
 		this.folder.caughtUp.add(merged.mergeCommit);
 		const message = catchUpCommitMessage(this.at.base, merged);
 		this.folder.commits.push({ message, files: new Map(), mergedBase: this.seen });
-		return Promise.resolve('merged');
+		return Promise.resolve({ end: 'merged', pending: false });
 	}
 
 	commitConflictFix(round: number, summary: string, session: string) {

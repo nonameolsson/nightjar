@@ -274,7 +274,7 @@ import {
 	GitFailure,
 	takeBranch,
 	type BaseMerge,
-	type CatchUp,
+	type CatchUpResult,
 	type OpenBaseWorktree,
 	type OpenWorktree,
 	type TicketAssumptions,
@@ -1038,8 +1038,10 @@ async function startFeature(
 		}
 		// a build that a request for changes starts, with no Go, is a revisit pass: it merges no base (docs/adr/0034)
 		if (started === undefined) {
-			const merged = await baseMerge(deps, tree, id, note, caught !== null);
-			if (caught !== null && merged === 'conflicts') {
+			// only a branch whose merged work is still not taken in is handed back for a clashing Base merge: one caught up earlier, or rebuilt from the base, keeps its Conflict fix
+			const pending = caught?.pending === true;
+			const merged = await baseMerge(deps, tree, id, note, pending);
+			if (caught !== null && pending && merged === 'conflicts') {
 				return mergedClashStop(mergedClash(tree.at.base, 'merge'), caught.pull, tree.at.base);
 			}
 		}
@@ -1105,16 +1107,16 @@ async function startFeature(
 }
 
 // A person merged the branch's pull request, and the Feature still has Tickets to build: the base that holds the merge is taken in first, so the next draft holds only the new work and merging the base later clashes with nothing the branch already holds.
-// Returns what the catch-up came to and the merged pull request it took in, or null when the branch has no merged pull request, where it writes no entry.
+// Returns what the catch-up came to, whether the branch's merged work is still not taken in (`pending`), and the merged pull request, or null when the branch has no merged pull request, where it writes no entry.
 async function catchUpMerged(
 	deps: Pick<Deps, 'codeHost' | 'say'>,
 	tree: Pick<Worktree, 'at' | 'catchUpMerged'>,
 	id: ItemId,
 	note: Note
-): Promise<{ readonly end: CatchUp; readonly pull: MergedPull } | null> {
+): Promise<(CatchUpResult & { readonly pull: MergedPull }) | null> {
 	const [merged] = (await deps.codeHost.mergedPulls?.(tree.at.branch)) ?? [];
 	if (merged === undefined) return null;
-	const got = await tree.catchUpMerged(merged);
+	const { end: got, pending } = await tree.catchUpMerged(merged);
 	note({ kind: 'catchUp', end: got, base: tree.at.base });
 	if (got === 'merged') {
 		deps.say(`${hash(id)}: took in ${tree.at.base}, which holds the branch's merged pull request`);
@@ -1127,7 +1129,7 @@ async function catchUpMerged(
 			`${hash(id)}: the branch's merged pull request needed no catch-up into ${tree.at.base}`
 		);
 	}
-	return { end: got, pull: merged };
+	return { end: got, pending, pull: merged };
 }
 
 // The comment's words for a Go handed back over a merged branch that cannot take its base in: the merged pull request, linked and dated when the Code host says so, what holds of the branch, and that nothing was built or spent.
@@ -1147,20 +1149,20 @@ function mergedClash(base: string, step: 'catch-up' | 'merge'): string {
 		: `the branch's pull request merged into ${base}, and merging ${base} into the branch would conflict, so the branch cannot be brought up to date`;
 }
 
-// The Base merge (docs/adr/0034): a branch that is behind its base takes the base in before its first Ticket, so no Ticket is built, checked or reviewed over code the base has since replaced. A clean merge is one commit that goes out with the run's next push, and setup runs again after it when a file it installs from changed. A merge that would conflict is undone and the run builds on the branch as it stood: the conflict is the Conflict fix's, unless the branch's pull request merged, which the caller hands back. No check runs for it alone. Returns what the merge came to.
+// The Base merge (docs/adr/0034): a branch that is behind its base takes the base in before its first Ticket, so no Ticket is built, checked or reviewed over code the base has since replaced. A clean merge is one commit that goes out with the run's next push, and setup runs again after it when a file it installs from changed. A merge that would conflict is undone and the run builds on the branch as it stood: the conflict is the Conflict fix's, unless the branch's pull request merged and its merged work is still not taken in, which the caller hands back. No check runs for it alone. Returns what the merge came to.
 async function baseMerge(
 	deps: Pick<Deps, 'say'>,
 	tree: Pick<Worktree, 'at' | 'baseMerge'>,
 	id: ItemId,
 	note: Note,
-	pullMerged: boolean
+	handBack: boolean
 ): Promise<BaseMerge> {
 	const got = await tree.baseMerge();
 	if (got === 'none') return got;
 	const base = tree.at.base;
 	note({ kind: 'baseMerge', end: got === 'merged' ? 'merged' : 'undone', base });
-	const goes = pullMerged
-		? "; the branch's pull request merged, so the Go is handed back"
+	const goes = handBack
+		? "; the branch's pull request merged and its work is not taken in, so the Go is handed back"
 		: '; it goes on as it was, and a Conflict fix takes the conflict';
 	deps.say(
 		got === 'merged'

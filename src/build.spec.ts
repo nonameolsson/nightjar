@@ -1302,6 +1302,28 @@ describe('a Feature whose pull request a person merged', () => {
 			world.trees.moveBase('main', 'base.txt', 'from the base\n');
 		};
 
+		// the draft the build opened conflicts with its base: the Conflict fix runs a Session on it
+		async function conflictFixRuns(world: World) {
+			const pull = world.host.pulls.find((p) => p.merged !== true);
+			if (pull === undefined) throw new Error('no draft was opened');
+			world.host.setConflict(pull, 'yes');
+			world.asked.length = 0;
+			const fixed = await fixConflicts(deps(world), setup(world), {
+				feature: '1',
+				draft: {
+					pull: { id: pull.id, url: pull.url },
+					branch: pull.head,
+					headCommit: '',
+					body: pull.body,
+					checks: pull.checks,
+					personEngaged: false,
+					conflicts: 'yes'
+				}
+			});
+			expect(fixed).toMatchObject({ kind: 'fixed' });
+			expect(askedOf(world, 'conflicts')).toHaveLength(1);
+		}
+
 		it('hands the Go back before any setup, Session or spend when the catch-up clashes', async () => {
 			const world = makeWorld();
 			await mergedFirst(world, withSetup(world));
@@ -1316,7 +1338,11 @@ describe('a Feature whose pull request a person merged', () => {
 
 		it.each([
 			['the catch-up clashes', 'conflicts', false],
-			['the Base merge is undone for a conflict', 'none', true]
+			[
+				'the merged work is not taken in and the Base merge is undone for a conflict',
+				'pending',
+				true
+			]
 		] as const)(
 			'words its comment for the case: the merged pull request linked and dated, nothing built or spent, and three next steps in order, when %s',
 			async (_when, caughtUp, moved) => {
@@ -1361,11 +1387,11 @@ describe('a Feature whose pull request a person merged', () => {
 			expect(loggedOf(world, 'baseMerge')).toEqual([]);
 		});
 
-		it('hands the Go back when the catch-up is clean but the Base merge is undone for a conflict', async () => {
+		it('hands the Go back when the merged work is not taken in and the Base merge is undone for a conflict', async () => {
 			const world = makeWorld();
 			await mergedFirst(world, withSetup(world));
 			clash(world);
-			world.trees.forceCatchUp(tree(), 'none');
+			world.trees.forceCatchUp(tree(), 'pending');
 			const before = again(world);
 			const outcome = await buildFeature(deps(world), withSetup(world), '1');
 
@@ -1456,25 +1482,22 @@ describe('a Feature whose pull request a person merged', () => {
 			expect(loggedOf(world, 'baseMerge')).toMatchObject([{ end: 'undone', base: 'origin/main' }]);
 			expect(handedCauses(world)).not.toContain('outOfReach');
 			expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+			await conflictFixRuns(world);
+		});
 
-			const pull = world.host.pulls[0];
-			if (pull === undefined) throw new Error('no draft was opened');
-			world.host.setConflict(pull, 'yes');
-			world.asked.length = 0;
-			const fixed = await fixConflicts(deps(world), setup(world), {
-				feature: '1',
-				draft: {
-					pull: { id: pull.id, url: pull.url },
-					branch: pull.head,
-					headCommit: '',
-					body: pull.body,
-					checks: pull.checks,
-					personEngaged: false,
-					conflicts: 'yes'
-				}
-			});
-			expect(fixed).toMatchObject({ kind: 'fixed' });
-			expect(askedOf(world, 'conflicts')).toHaveLength(1);
+		// a branch whose merged pull request has nothing outstanding (it took its base in on an earlier Go, or was rebuilt from the base) is not handed back for a later clashing Base merge: it builds, and a Conflict fix takes the clash
+		it('keeps a clashing Base merge on a branch whose merged work is already taken in: it builds, and a Conflict fix runs', async () => {
+			const world = makeWorld();
+			await mergedFirst(world);
+			clash(world);
+			world.trees.forceCatchUp(tree(), 'none');
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(loggedOf(world, 'catchUp')).toMatchObject([{ end: 'none', base: 'origin/main' }]);
+			expect(loggedOf(world, 'baseMerge')).toMatchObject([{ end: 'undone', base: 'origin/main' }]);
+			expect(handedCauses(world)).not.toContain('outOfReach');
+			expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+			await conflictFixRuns(world);
 		});
 	});
 });
