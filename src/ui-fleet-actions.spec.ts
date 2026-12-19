@@ -134,9 +134,13 @@ const open = async (
 		...extra
 	});
 	// the Queue is read as the page opens
-	await vi.waitFor(async () => {
-		expect(await get()).toContain('data-feature="6" data-nth="1"');
-	});
+	// the first read of a file's first test runs cold, and a whole check runs hundreds of files at once
+	await vi.waitFor(
+		async () => {
+			expect(await get()).toContain('data-feature="6" data-nth="1"');
+		},
+		{ timeout: 10_000 }
+	);
 	return ui;
 };
 
@@ -1217,16 +1221,26 @@ describe('what the Fleet offers past a line’s own buttons', () => {
 	});
 
 	it('takes the notice’s Give the Go on a Feature a Take over took off the Fleet: no Build, waiting on the person, no Go', () => {
-		const waiting = { builds: [failed('8')], standingOf: () => 'waiting' };
+		const waiting = { builds: [failed('8')], standingOf: () => ({ standing: 'waiting' }) };
 		expect(stillOffered('giveGo', '9', [waiting], new Set())).toBe(true);
 		// needs a person on a Feature with an open pull request stands it in Pull request
-		expect(stillOffered('giveGo', '9', [{ ...waiting, standingOf: () => 'pull' }], new Set())).toBe(
-			true
-		);
+		expect(
+			stillOffered(
+				'giveGo',
+				'9',
+				[{ ...waiting, standingOf: () => ({ standing: 'pull' }) }],
+				new Set()
+			)
+		).toBe(true);
 		// not one that carries the Go, nor one that waits on no one, nor a Take over
 		expect(stillOffered('giveGo', '9', [waiting], new Set(['9']))).toBe(false);
 		expect(
-			stillOffered('giveGo', '9', [{ ...waiting, standingOf: () => 'shelf' }], new Set())
+			stillOffered(
+				'giveGo',
+				'9',
+				[{ ...waiting, standingOf: () => ({ standing: 'shelf' }) }],
+				new Set()
+			)
 		).toBe(false);
 		expect(stillOffered('takeOver', '9', [waiting], new Set())).toBe(false);
 	});
@@ -1234,6 +1248,8 @@ describe('what the Fleet offers past a line’s own buttons', () => {
 	it('suggests the action a Cause’s move names, where the line offers it, and Stop on a Costly Build', () => {
 		expect(suggestedAction(['takeOver', 'giveGo'], 'machine', false)).toBe('giveGo');
 		expect(suggestedAction(['takeOver', 'giveGo'], 'outOfReach', false)).toBe('takeOver');
+		// a Ticket fixed in its body is built with the Go again, not taken over
+		expect(suggestedAction(['takeOver', 'giveGo'], 'contract', false)).toBe('giveGo');
 		// a Tripwire shown or a secret removed is answered with the Go again
 		expect(suggestedAction(['takeOver', 'giveGo'], 'tripwire', false)).toBe('giveGo');
 		expect(suggestedAction(['takeOver', 'giveGo'], 'secretFound', false)).toBe('giveGo');

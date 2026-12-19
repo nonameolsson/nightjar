@@ -30,6 +30,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 - **quick round**: like a fix round, but for your quick command, such as a typecheck, which runs before the check. See [One build, start to finish](learn/one-build.md#fix-rounds-and-quick-rounds).
 - **Assumption**: a choice a Session made where its Ticket left the answer open, and built on rather than asking. The draft lists each one. See [One build, start to finish](learn/one-build.md#assumptions-where-the-agent-guessed).
 - **Status note**: the one comment Nightjar keeps on a Feature and updates as it goes: what it is doing and what you should do next. See [One build, start to finish](learn/one-build.md#the-status-note-where-it-stands).
+- **Base merge**: the merge of the base into a Feature's branch that a run makes before its first Ticket, when the branch is behind it. See [When the base has moved on](run.md#when-the-base-has-moved-on).
 
 ## Why a build stopped: the Cause
 
@@ -86,6 +87,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 - **Base failure**: a test that fails on the code the Feature started from. A check whose only failures are Base failures still passes. See [Is the check telling the truth?](learn/trusting-the-check.md#base-failures-red-on-the-base-too).
 - **report Feature**: the one Feature per repo that tells you the base is red, made by Nightjar with no Go and rewritten as the failures change. See [Is the check telling the truth?](learn/trusting-the-check.md#the-report-feature-a-red-base-told-once).
 - **Proof run**: a Ticket's new tests, run on the code before the change, to show they fail without it. See [Is the check telling the truth?](learn/trusting-the-check.md#a-proof-run-does-the-new-test-fail-without-the-change).
+- **Verifier**: a Session that never saw the build and writes a spec for each acceptance criterion, which Nightjar runs on the base and on the branch and then throws away. See [Verifier](verifier.md).
 - **Tripwire**: a change no Ticket asked for to a file that judges your branch, such as your test config, CI or lint rules. Nightjar's own code spots it, and the Feature waits for you. See [Is the check telling the truth?](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it).
 
 ## Shape the build: Workflows

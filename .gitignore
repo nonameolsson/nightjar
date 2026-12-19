@@ -1,4 +1,5 @@
-node_modules/
+# a directory, or a symlink to one in a temporary worktree (CLAUDE.md), which `node_modules/` would miss
+node_modules
 dist/
 site-dist/
 .factory/

@@ -40,7 +40,7 @@ With no network, the agent cannot install anything: `npm install` fails. So Nigh
 <summary>How the sandbox holds</summary>
 
 - It is Seatbelt on macOS, and bubblewrap on Linux and WSL2.
-- It holds every Session, not only a Ticket's build.
+- It holds every Session, not only a Ticket's build: the [Verifier](../verifier.md) too.
 - It fails closed: a command it cannot hold does not run, and is never tried again outside it.
 - No hooks run in a Session.
 - Nightjar runs [`setup`](../reference/factory-json.md#setup) and the check itself, outside the sandbox, so they may reach the network.

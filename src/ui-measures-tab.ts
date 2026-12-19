@@ -74,6 +74,7 @@ const STEP_WORDS = {
 	feedback: 'Feedback rounds',
 	reviewRound: 'Review rounds',
 	preflight: 'Preflight',
+	verify: 'Verifier',
 	retro: 'Retros',
 	survey: 'Surveys',
 	explore: 'Explorations'

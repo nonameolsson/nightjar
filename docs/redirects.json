@@ -36,5 +36,10 @@
 			"building-and-checking": "articles/words.md#one-build-start-to-finish",
 			"extras": "articles/words.md#beyond-one-build"
 		}
+	},
+	"ui": {
+		"anchors": {
+			"running": "articles/ui.md#building"
+		}
 	}
 }

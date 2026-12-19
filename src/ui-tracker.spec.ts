@@ -9,6 +9,8 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { ConfigError } from './config.js';
 import { appKey, FakeGitHubApp } from './github/fake-app.js';
 import { FakeGitHub } from './github/fake-github.js';
+import { GitHubTracker } from './github/tracker.js';
+import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { makeFeature } from './create.js';
 import { readFeatureFile } from './feature-file.js';
 import { FakeTracker } from './fakes/tracker.js';
@@ -21,6 +23,7 @@ import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
 import { logbookMain, renderPanels } from './ui.js';
 import { readLogbook } from './logbook-reader.js';
+import type { PullsView } from './ui-pulls.js';
 import {
 	listsFrom,
 	openOnce,
@@ -285,28 +288,28 @@ describe('readUpcoming of the Blocking Features', () => {
 		expect(got.blocking?.get('24')).toEqual(['10']);
 	});
 
-	it('reads a Blocking Feature that several cards name once, in the Tracker and on the Code host', async () => {
+	it('reads the Feature of a blocker that several cards wait on once, and no Signals or pull requests of a Blocking Feature', async () => {
 		const tracker = blockedTracker();
 		const codeHost = new FakeCodeHost();
 		const standing = vi.spyOn(tracker, 'standing');
 		const featureOf = vi.spyOn(tracker, 'featureOf');
 		const openPull = vi.spyOn(codeHost, 'openPull');
+		const mergedPulls = vi.spyOn(codeHost, 'mergedPulls');
 		await read(tracker, codeHost);
-		// #10 stands for #20, #21, #22 and #23 and is read once; #11 once for #22
-		expect(standing.mock.calls.filter(([id]) => id === '10')).toHaveLength(1);
-		expect(standing.mock.calls.filter(([id]) => id === '11')).toHaveLength(1);
+		// #101, a Ticket of #10, blocks a Ticket of #20, #21, #22 and #23, and its Feature is read once
 		expect(featureOf.mock.calls.filter(([id]) => id === '101')).toHaveLength(1);
-		expect(
-			openPull.mock.calls.filter(([branch]) => branch === branchFor('10', 'Saved views'))
-		).toHaveLength(1);
+		// the card names the Blocking Feature only, so where it stands is not read
+		expect(standing.mock.calls.filter(([id]) => id === '10' || id === '11')).toEqual([]);
+		expect(openPull).not.toHaveBeenCalled();
+		expect(mergedPulls).not.toHaveBeenCalled();
 	});
 
 	it('reads them again at the next read', async () => {
 		const tracker = blockedTracker();
-		const standing = vi.spyOn(tracker, 'standing');
+		const featureOf = vi.spyOn(tracker, 'featureOf');
 		await read(tracker);
 		await read(tracker);
-		expect(standing.mock.calls.filter(([id]) => id === '10')).toHaveLength(2);
+		expect(featureOf.mock.calls.filter(([id]) => id === '101')).toHaveLength(2);
 	});
 
 	it('gives a Lone issue blocked by a Ticket of another Feature its wait, as a Feature of one Ticket', async () => {
@@ -437,6 +440,92 @@ describe('readUpcoming of the Features whose latest Build ended on a person', ()
 	});
 });
 
+describe('readUpcoming over GitHub', () => {
+	// n Features of Ann's that need info, each with a Ticket and a Status note; n a run took and left with the working Signal; n of Bob's whose Build ended, closed; each waiting Feature's Ticket waits on a Ticket of a Feature of Bob's, its Blocking Feature
+	const github = (n: number) => {
+		const fake = new FakeGitHub('o/app', 'ann');
+		const issue = (title: string, labels: string[], assignees: string[]) =>
+			fake.issue({ title, body: '', state: 'open', labels, assignees });
+		const note = statusNoteText({
+			state: 'waiting',
+			sentence: 'It asked a question.',
+			tickets: [],
+			pull: null,
+			next: ['Answer it.'],
+			earlier: [],
+			logbook: { feature: '1', session: null }
+		});
+		const waiting: string[] = [];
+		const taken: string[] = [];
+		const ended: string[] = [];
+		const blockers: string[] = [];
+		for (let i = 0; i < n; i += 1) {
+			const blocker = issue(`Theirs ${String(i)}`, [], ['bob']);
+			const blockerTicket = issue(`Their Ticket ${String(i)}`, [DEFAULT_SIGNAL_NAMES.ready], []);
+			fake.addSubIssue(blocker, blockerTicket);
+			blockers.push(String(blocker));
+			const feature = issue(`Waits ${String(i)}`, [DEFAULT_SIGNAL_NAMES.needsInfo], ['ann']);
+			const ticket = issue(`Ticket ${String(i)}`, [DEFAULT_SIGNAL_NAMES.ready], []);
+			fake.addSubIssue(feature, ticket);
+			fake.block(ticket, blockerTicket);
+			fake.say(feature, 'ann', note);
+			waiting.push(String(feature));
+			const left = issue(`Left ${String(i)}`, [DEFAULT_SIGNAL_NAMES.working], ['ann']);
+			fake.addSubIssue(left, issue(`Its Ticket ${String(i)}`, [], []));
+			taken.push(String(left));
+			const done = issue(`Done ${String(i)}`, [], ['bob']);
+			fake.close(done);
+			ended.push(String(done));
+		}
+		const tracker = new GitHubTracker('o/app', fake.gh, DEFAULT_SIGNAL_NAMES);
+		const page = {
+			tracker,
+			person: 'ann',
+			hosts: { tracker, codeHost: new FakeCodeHost() }
+		};
+		const poll = () => readUpcoming(page, () => at, taken, ended);
+		return { fake, poll, waiting, taken, ended, blockers };
+	};
+
+	// the calls one poll makes after the first, which reads who is signed in and whose words count
+	const pollCalls = async (n: number) => {
+		const { fake, poll } = github(n);
+		await poll();
+		const before = fake.calls.length;
+		const got = await poll();
+		return { got, calls: fake.calls.slice(before) };
+	};
+
+	it('makes as many calls for many Features as for few', async () => {
+		const few = await pollCalls(2);
+		const many = await pollCalls(6);
+		expect(many.calls.length).toBe(few.calls.length);
+	});
+
+	it('reads who is signed in once, not at each poll', async () => {
+		const { calls } = await pollCalls(3);
+		expect(calls.filter((c) => c.path === 'user')).toEqual([]);
+	});
+
+	it('gives each Feature what reading it alone gives', async () => {
+		const { fake, poll, waiting, taken, ended, blockers } = github(3);
+		await poll();
+		const got = await poll();
+		expect(fake.calls.length).toBeGreaterThan(0);
+		expect(got.waiting.map((w) => [w.id, w.note?.why])).toEqual(
+			waiting.map((id) => [id, 'It asked a question.'])
+		);
+		expect([...(got.taken?.keys() ?? [])]).toEqual(taken);
+		expect(got.taken?.get(taken[0] ?? '')).toEqual({
+			title: 'Left 0',
+			signals: ['working'],
+			note: null
+		});
+		expect(got.closed).toEqual(new Map(ended.map((id) => [id, true])));
+		expect(got.blocking).toEqual(new Map(waiting.map((id, i) => [id, [blockers[i]]])));
+	});
+});
+
 describe('openOnce', () => {
 	it('opens the Tracker once, and again after an open that failed', async () => {
 		let opens = 0;
@@ -487,6 +576,26 @@ describe('openPageTracker', () => {
 		expect(made).toEqual({ feature: '1', tickets: ['2'] });
 		expect(github.labelsOf(1)).toEqual([]);
 		expect(github.labelsOf(2)).toEqual(['ready-for-agent']);
+	});
+
+	it("gives a Code host that lists the open pull requests once for one poll's calls", async () => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+		const github = new FakeGitHub('o/app', 'ann');
+		const { hosts } = await openPageTracker(root, { XDG_CONFIG_HOME: root }, { gh: github.gh });
+		const from = github.calls.length;
+		await hosts?.codeHost.openPulls?.('factory/');
+		await hosts?.codeHost.nightjarDrafts?.();
+		expect(
+			github.calls.slice(from).filter((c) => c.method === 'GET' && c.path === 'repos/o/app/pulls')
+		).toHaveLength(1);
 	});
 
 	describe('with a Nightjar App', () => {
@@ -1299,6 +1408,64 @@ describe('the page over what it read of the Tracker', () => {
 				expect(where(html, 'Old idea')).toEqual(['waiting']);
 				expect(where(html, 'Reports')).toEqual(['waiting']);
 				expect(card(html, 'waiting', 'Old idea')).toContain(SENTENCE);
+			});
+
+			it("shows a Stranded Feature's open draft facts on its Board card and its row in Your move, as a Pull request card does", async () => {
+				status();
+				took('7', 20);
+				draft('7', 25);
+				const code: PullsView = {
+					known: { reader: 'full', fault: null },
+					now: at,
+					cache: {
+						readAt: at.toISOString(),
+						open: [
+							{
+								url: 'https://code.example/pull/7',
+								id: 7,
+								feature: '7',
+								mine: true,
+								draft: true,
+								conflict: true
+							}
+						],
+						unsettled: [],
+						settled: {}
+					}
+				};
+				const last = await readUpcoming({ tracker: tracker(), person: 'ann' }, () => at, [
+					...unendedRuns(root, () => false).keys()
+				]);
+				const html = renderPanels(
+					root,
+					readFactory(root, { now: () => at, alive: () => false }),
+					NO_LINKS,
+					{ last, fault: null },
+					false,
+					undefined,
+					code
+				);
+				const reports = card(html, 'waiting', 'Reports');
+				expect(reports).toContain(SENTENCE);
+				expect(reports).toMatch(
+					/<p class="meta facts"><span class="pf cf">[^]*?<\/svg>conflict<\/span> <span class="kind"><i class="prk draft"><\/i>draft<\/span><\/p>/
+				);
+				const yours = html.split('data-band="yours"')[1]?.split('data-band=')[0] ?? '';
+				expect(yours).toContain(
+					'conflict</span> <span class="kind"><i class="prk draft"></i>draft</span>'
+				);
+			});
+
+			it('says a Stranded Feature known only from a Logbook has its state not read yet, and one with no pull request says nothing of one', async () => {
+				status();
+				took('6', 20);
+				took('7', 20);
+				draft('7', 25);
+				const html = await strandedPage();
+				expect(card(html, 'waiting', 'Reports')).toContain('its state is not read yet');
+				const old = card(html, 'waiting', 'Old idea');
+				expect(old).not.toContain('not read yet');
+				expect(old).not.toContain('class="meta facts"');
 			});
 
 			it('leaves a Feature handed back, or one with the Go, where it stands', async () => {

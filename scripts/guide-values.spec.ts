@@ -4,7 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { APP_PORT } from '../src/app-command.js';
 import { LIMITS } from '../src/build.js';
 import { SECTION_BYTES } from '../src/case-file.js';
-import { DEFAULT_EXPLORE, DEFAULT_PREFLIGHT, DEFAULT_REACH } from '../src/config.js';
+import {
+	DEFAULT_EXPLORE,
+	DEFAULT_PREFLIGHT,
+	DEFAULT_REACH,
+	DEFAULT_REVIEW_FIX_ROUNDS,
+	DEFAULT_VERIFIER
+} from '../src/config.js';
 import { MAX_REFERENCED } from '../src/explore.js';
 import { RENEW_MS } from '../src/github/app-token.js';
 import {
@@ -47,6 +53,8 @@ const retryWaits = Array.from({ length: PASSING_TRIES - 1 }, (_, i) =>
 const [firstWait, secondWait] = [waitAfter(1) / 60_000, waitAfter(2) / 60_000].map(String);
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth'];
 const lastTry = ORDINALS[PASSING_TRIES - 1] ?? String(PASSING_TRIES);
+// The Review's rounds on the default config, as logbook.md says them: one round, then one more after each fix round.
+const reviewRounds = String(DEFAULT_REVIEW_FIX_ROUNDS + 1);
 const allLabels = `${SIGNALS.slice(0, -1).map(label).join(', ')} and ${label('explore')}`;
 
 // Each default an Article quotes: the Article, the constant, and the words it quotes it in.
@@ -76,6 +84,11 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		'configure.md',
 		'LIMITS.reviewUsd, LIMITS.reviewMinutes',
 		`\`usd\` (default ${String(LIMITS.reviewUsd)}) and \`minutes\` (default ${String(LIMITS.reviewMinutes)}) cap the review's Sessions`
+	],
+	[
+		'configure.md',
+		'DEFAULT_VERIFIER',
+		`, and Nightjar runs them. \`usd\` (default ${String(DEFAULT_VERIFIER.usd)}) and \`minutes\` (default ${String(DEFAULT_VERIFIER.minutes)}) cap it`
 	],
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
 	['nightjar-app.md', 'APP_PORT', `serves a page on \`http://127.0.0.1:${String(APP_PORT)}\``],
@@ -113,6 +126,11 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		`its next try comes ${firstWait} minutes later, then ${secondWait}.`
 	],
 	['limits.md', 'PASSING_TRIES', `The ${lastTry} passing fault in a row hands the Feature back`],
+	[
+		'limits.md',
+		'DEFAULT_VERIFIER',
+		`| Spend and minutes per Verifier | $${String(DEFAULT_VERIFIER.usd)}, ${String(DEFAULT_VERIFIER.minutes)} | [\`verifier.usd\`](reference/factory-json.md#verifierusd), [\`verifier.minutes\`](reference/factory-json.md#verifierminutes) |`
+	],
 	['survey.md', 'SURVEY_USD', `one session of at most $${String(SURVEY_USD)} and 10 minutes`],
 	['explore.md', 'MAX_REFERENCED', `puts up to ${String(MAX_REFERENCED)} of them in the prompt`],
 	[
@@ -145,7 +163,14 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['run.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `swap its ${label('needsInfo')}`],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.human', `(or ${label('human')})`],
 	['troubleshooting.md', 'SECTION_BYTES', `capped near ${caseFileKb} KB`],
-	['many-repos.md', 'DEFAULT_REACH', `- \`"${DEFAULT_REACH}"\`, the default, is one run`]
+	['many-repos.md', 'DEFAULT_REACH', `- \`"${DEFAULT_REACH}"\`, the default, is one run`],
+	['logbook.md', 'DEFAULT_REVIEW_FIX_ROUNDS', `it is a dashed box: "up to ${reviewRounds} rounds"`],
+	['logbook.md', 'DEFAULT_REVIEW_FIX_ROUNDS', `"Round 3 of ${reviewRounds}, only if round 2 asks"`],
+	[
+		'logbook.md',
+		'DEFAULT_REVIEW_FIX_ROUNDS',
+		`The "of ${reviewRounds}" in "Round 3 of ${reviewRounds}" is the limit`
+	]
 ];
 
 describe('docs/articles', () => {

@@ -68,7 +68,7 @@ Your repo can add its own Helpers, from a plugin that `factory.json`'s [`plugins
 
 Every Session that builds gets them: a Ticket's build and its rounds, Steps, Feedback rounds, Pull-check fixes, Conflict fixes and Review rounds.
 
-The Review's own readers and the judge of Takes load none. Neither do the [Preflight](../preflight.md), the [Retro](../retro.md) or the [Survey](../survey.md). So the branch under review has no say in how it is reviewed.
+The Review's own readers and the judge of Takes load none. Neither do the [Preflight](../preflight.md), the [Verifier](../verifier.md), the [Retro](../retro.md) or the [Survey](../survey.md). So the branch under review has no say in how it is reviewed.
 
 </details>
 
@@ -107,7 +107,7 @@ Effort is picked the same way, on its own: [`--effort`](../reference/cli.md#nigh
 
 A Workflow's model and effort reach every Session that builds its Feature: the Tickets, their Takes, the Steps, Feedback rounds, Pull-check fixes and Conflict fixes. A Ticket's fix rounds and Quick rounds stay on the model the Ticket was built with.
 
-The Review, its rounds and the judge of Takes never use a Workflow's model. They use `factory.json`'s [`review.model`](../reference/factory-json.md#reviewmodel) and [`review.effort`](../reference/factory-json.md#revieweffort), else the top-level ones. So a Workflow can make the build stronger without changing who reads it. The [Preflight](../preflight.md) has its own too: [`preflight.model`](../reference/factory-json.md#preflightmodel) and [`preflight.effort`](../reference/factory-json.md#preflighteffort).
+The Review, its rounds and the judge of Takes never use a Workflow's model. They use `factory.json`'s [`review.model`](../reference/factory-json.md#reviewmodel) and [`review.effort`](../reference/factory-json.md#revieweffort), else the top-level ones. The Preflight and the [Verifier](../verifier.md) use their own settings in the same way. So a Workflow can make the build stronger without changing who reads it. The [Preflight](../preflight.md) has its own too: [`preflight.model`](../reference/factory-json.md#preflightmodel) and [`preflight.effort`](../reference/factory-json.md#preflighteffort).
 
 To see what a Feature will run on before you give the Go, run [`nightjar create --dry-run`](../reference/cli.md#nightjar-create) on its file: it prints `on the Workflow security, on opus at high`. The Workflows page of [`nightjar ui`](../reference/cli.md#nightjar-ui) shows it as **Runs on**, and the draft's Workflow section names it.
 

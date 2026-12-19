@@ -25,6 +25,7 @@ Each has a default, and the key that changes it: in the repo's [`factory.json`](
 | Spend and minutes per Retro | $5, 15 | none: fixed |
 | Spend and minutes per Survey | as per review: $3, 10 | [`review.usd`](reference/factory-json.md#reviewusd), [`review.minutes`](reference/factory-json.md#reviewminutes) |
 | Spend and minutes per Preflight | $1, 10 | [`preflight.usd`](reference/factory-json.md#preflightusd), [`preflight.minutes`](reference/factory-json.md#preflightminutes) |
+| Spend and minutes per Verifier | $2, 15 | [`verifier.usd`](reference/factory-json.md#verifierusd), [`verifier.minutes`](reference/factory-json.md#verifierminutes) |
 | Spend and minutes per Exploration | $3, 20 | [`explore.usd`](reference/factory-json.md#exploreusd), [`explore.minutes`](reference/factory-json.md#exploreminutes) |
 | Spend, minutes and rounds per Pull-check fix | $5, 30, 2 | [`pullChecks.fixUsd`](reference/factory-json.md#pullchecksfixusd), `fixMinutes`, `fixRounds` |
 | Spend, minutes and rounds per Conflict fix | $5, 30, 2 | [`conflicts.fixUsd`](reference/factory-json.md#conflictsfixusd), `fixMinutes`, `fixRounds` |
@@ -44,9 +45,9 @@ A Session that ends on a Passing fault gets more Tries, as many as [the table](#
 
 How the Tries are counted:
 
-- **Work covered.** A Ticket's build and each of its Takes, the Takes' judge, a fix round, a Quick round, a Step round, each axis of the Review, a Feedback round, a Review round, a Pull-check fix, a Conflict fix, the Preflight and the Retro.
-- **Minutes are shared.** A Ticket's build and its Takes, the Takes' judge, each axis of the Review and a Step round share their work's minutes across their Tries ([`limits.ticketMinutes`](reference/factory-json.md#limitsticketminutes), or [`review.minutes`](reference/factory-json.md#reviewminutes) for the judge and the Review), so three Tries never run three times as long. Each Try is given the minutes left of its work, where the work has a time cap.
-- **Preflight.** It starts a retry with a quarter of [`preflight.usd`](reference/factory-json.md#preflightusd) left, as a Preflight costs cents, where other work needs $1.
+- **Work covered.** A Ticket's build and each of its Takes, the Takes' judge, a fix round, a Quick round, a Step round, each axis of the Review, a Feedback round, a Review round, a Pull-check fix, a Conflict fix, the Preflight, the Verifier and the Retro.
+- **Minutes are shared.** A Ticket's build and its Takes, the Takes' judge, each axis of the Review, the Verifier and a Step round share their work's minutes across their Tries ([`limits.ticketMinutes`](reference/factory-json.md#limitsticketminutes), or [`review.minutes`](reference/factory-json.md#reviewminutes) for the judge and the Review, or [`verifier.minutes`](reference/factory-json.md#verifierminutes)), so three Tries never run three times as long. Each Try is given the minutes left of its work, where the work has a time cap.
+- **Preflight and Verifier.** Each starts a retry with a quarter of its cap left ([`preflight.usd`](reference/factory-json.md#preflightusd), [`verifier.usd`](reference/factory-json.md#verifierusd)), as each costs cents to dollars, where other work needs $1.
 - **Each Try is its own line** in `.factory/runs.jsonl`. A fresh Session gets a new Session id each Try; one that resumes a Session resumes the same one.
 - **Pull-check and Conflict fixes** try again from the commit before the round, within their pass's `fixUsd` and `fixMinutes` ([`pullChecks`](reference/factory-json.md#pullchecks) or `conflicts`). A Conflict fix's Try is a new Session each time and merges the base again first. A Pull-check fix that resumes the head commit's Session resumes it again, and one that starts fresh starts a new Session each Try. The fix rounds after it resume the Session its last Try ran under.
 
@@ -69,7 +70,7 @@ A build that a passing fault stops gets a [Retry](learn/spending-and-waiting.md#
 - **While it waits.** Its Status note reads `**Cause**: Passing fault`, and its comment names the try, such as `try 1 of 3`. The terminal says `#12 … waits for its next try at 09:05`.
 - **When the tries run out.** The third passing fault in a row hands the Feature back, and its comment says the tries ran out.
 - **Not retried this way.** A fault in a Pull-check fix or a Conflict fix: the next pass takes another fix.
-- **In [`nightjar ui`](reference/cli.md#nightjar-ui).** Today's Running lists it beside the Queue with its Cause (Passing fault), the fault's first line, the try that comes (`next try 2 of 3`) and a countdown. The Board's Queue card and the Table's row carry the same line in place of "last build failed". Once the third try fails too, the Feature sits in Your move under Passing fault, and its Logbook page lists each try with its fault and the time of the next.
+- **In [`nightjar ui`](reference/cli.md#nightjar-ui).** Today's Building lists it beside the Queue with its Cause (Passing fault), the fault's first line, the try that comes (`next try 2 of 3`) and a countdown. The Board's Queue card and the Table's row carry the same line in place of "last build failed". Once the third try fails too, the Feature sits in Your move under Passing fault, and its Logbook page lists each try with its fault and the time of the next.
 
 ## What no setting changes
 

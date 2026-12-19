@@ -39,6 +39,8 @@ const OWN: Readonly<Record<Exclude<Entry['step'], 'quick' | 'fix' | 'proof'>, St
 	judge: 'tickets',
 	step: 'steps',
 	review: 'review',
+	// the Verifier's specs go to the Review, so what it costs is part of the Review's
+	verify: 'review',
 	reviewRound: 'reviewRounds',
 	pullChecks: 'pullChecks',
 	// a Conflict fix, like a Pull-check fix, fixes the draft after the pull request opens

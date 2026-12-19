@@ -14,6 +14,7 @@ import {
 	type FixRequest,
 	type JudgeRequest,
 	type PreflightRequest,
+	type VerifierRequest,
 	type RetroRequest,
 	type ReviewRequest,
 	type ReviewRoundRequest,
@@ -49,6 +50,7 @@ import {
 	buildSettings,
 	noteSettings,
 	preflightSettings,
+	verifierSettings,
 	reviewSettings
 } from './settings.js';
 import type { Feature, Ticket } from './tracker.js';
@@ -2220,6 +2222,86 @@ const preflightRequest = (over: Partial<PreflightRequest> = {}): PreflightReques
 	...over
 });
 
+const verifierRequest = (over: Partial<VerifierRequest> = {}): VerifierRequest => ({
+	kind: 'verify',
+	at,
+	sessionId: 's-16',
+	tickets: [{ id: '2', title: 'Share the function', criteria: ['it escapes', 'it reads well'] }],
+	named: [],
+	tests: [{ files: ['**/*.spec.ts'], run: 'unit {files}' }],
+	minutes: 15,
+	budgetUsd: 2,
+	...over
+});
+
+describe('the Verifier', () => {
+	const answered = (answer: unknown) => fakeSession(done(answer));
+
+	it('starts a new reading Session: Read, Glob and Grep, no Bash, no edit, in the sandbox, within its caps, with no plugin', async () => {
+		const { sent, session } = answered({ specs: [], skipped: [] });
+		await codingAgent({ ...SETUP, plugins: ['.claude'] }, session).verify(verifierRequest());
+		const req = sent[0];
+		expect(req?.sessionId).toBe('s-16');
+		expect(req?.resume).toBeUndefined();
+		expect(req?.tools).toEqual(['Read', 'Glob', 'Grep']);
+		expect(req?.settings).toEqual(verifierSettings());
+		expect(permissions(req).allow).toEqual(['Read', 'Glob', 'Grep']);
+		expect(permissions(req).deny).toEqual(expect.arrayContaining(['Bash', 'Edit', 'Write']));
+		expect(req?.settings).toMatchObject({ disableAllHooks: true, sandbox: SEALED });
+		expect(req?.plugins).toEqual([]);
+		expect([req?.budgetUsd, req?.minutes]).toEqual([2, 15]);
+	});
+
+	it("is told the Tickets' criteria, the test files it may write and how each runs, and nothing of the build", async () => {
+		const { sent, session } = answered({ specs: [], skipped: [] });
+		await codingAgent(SETUP, session).verify(
+			verifierRequest({
+				named: [{ ticket: '2', criterion: 'it reads well' }],
+				tickets: [
+					{ id: '2', title: 'Share the function', criteria: ['it escapes', 'it reads well'] }
+				]
+			})
+		);
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain('## #2 Share the function');
+		expect(prompt).toContain('- it escapes\n');
+		expect(prompt).toContain(
+			'- it reads well (it names a check a person wrote: write no spec for it)'
+		);
+		expect(prompt).toContain('files matching `**/*.spec.ts`, run as `unit {files}`');
+		expect(prompt).not.toContain('diff');
+		expect(prompt).not.toContain('Review');
+	});
+
+	it('answers the specs and the skipped criteria it was given', async () => {
+		const given = {
+			specs: [{ ticket: '2', criterion: 'it escapes', file: 'v/a.spec.ts', content: 'test()' }],
+			skipped: [{ ticket: '2', criterion: 'it reads well', reason: 'prose' }]
+		};
+		const { session } = answered(given);
+		expect(await codingAgent(SETUP, session).verify(verifierRequest())).toMatchObject({
+			kind: 'answered',
+			answer: given
+		});
+	});
+
+	it('fails on an answer that is not the two lists', async () => {
+		const { session } = answered({ specs: 'none' });
+		expect(await codingAgent(SETUP, session).verify(verifierRequest())).toMatchObject({
+			kind: 'failed',
+			why: 'it answered in a shape not known'
+		});
+	});
+
+	it('runs on its own model and effort when factory.json names them', async () => {
+		const { sent, session } = answered({ specs: [], skipped: [] });
+		await codingAgent({ ...SETUP, verifier: { model: 'haiku', effort: 'low' } }, session).verify(
+			verifierRequest()
+		);
+		expect(sent[0]).toMatchObject({ model: 'haiku', effort: 'low' });
+	});
+});
+
 // A Workflow with every input a Workflow has, none of which may reach the Preflight's own Session.
 const loud: WorkflowConfig = {
 	prompt: 'Use the browser for everything.',
@@ -2959,6 +3041,7 @@ describe("Nightjar's Session plugin", () => {
 	// the Sessions that stay closed: the repo's plugins and Nightjar's alike stay out
 	const closed: [string, Call, readonly string[]][] = [
 		['the Preflight', (agent) => agent.preflight(preflightRequest()), ['Read', 'Glob', 'Grep']],
+		['the Verifier', (agent) => agent.verify(verifierRequest()), ['Read', 'Glob', 'Grep']],
 		['the Spec review', (agent) => agent.review(reviewRequest('spec')), REVIEW_TOOLS],
 		['the Standards review', (agent) => agent.review(reviewRequest('standards')), REVIEW_TOOLS],
 		['the Retro', (agent) => agent.retro(retroRequest()), REVIEW_TOOLS],

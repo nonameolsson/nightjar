@@ -135,6 +135,23 @@ describe('loadConfig', () => {
 		expect(refusal()).toMatch(/prompt/);
 	});
 
+	it('loads the Verifier settings, and leaves them out when not set, so the Verifier is off', () => {
+		const verifier = { enabled: true, usd: 1, minutes: 5, model: 'sonnet', effort: 'low' };
+		write({ ...VALID, verifier });
+		expect(loadConfig(root)).toMatchObject({ verifier });
+		write(VALID);
+		expect(loadConfig(root)).not.toHaveProperty('verifier');
+	});
+
+	it('refuses a Verifier setting it does not know, and caps that are not above 0', () => {
+		write({ ...VALID, verifier: { enabled: 'yes' } });
+		expect(refusal()).toMatch(/^factory\.json: verifier\.enabled: /m);
+		write({ ...VALID, verifier: { usd: 0 } });
+		expect(refusal()).toMatch(/^factory\.json: verifier\.usd: /m);
+		write({ ...VALID, verifier: { prompt: 'Check more.' } });
+		expect(refusal()).toMatch(/prompt/);
+	});
+
 	it("loads an Exploration's caps and serve, and leaves them out when not set", () => {
 		const explore = { usd: 8, minutes: 45, serve: 'npm run dev' };
 		const ports = { count: 1, env: ['PORT'] };

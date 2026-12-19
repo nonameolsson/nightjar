@@ -124,7 +124,7 @@ Only that Feature waits. The run goes on with the rest of your Queue, so a Retry
 
 - its [Status note](one-build.md#the-status-note-where-it-stands) says **Paused** until its next try, with the Cause Passing fault;
 - a comment names the fault, which try it was, and when the next one comes;
-- [`nightjar ui`](../reference/cli.md#nightjar-ui) lists it under Running with a countdown, not under Your move, as nothing waits on you.
+- [`nightjar ui`](../reference/cli.md#nightjar-ui) lists it under Building with a countdown, not under Your move, as nothing waits on you.
 
 Each wait is longer than the one before ([Limits](../limits.md#every-limit-its-default-and-its-key)). If the last try fails too, the Feature comes back to you with [needs info](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back) and the Cause Passing fault. The outage is lasting: check the machine can reach GitHub, then give the Go again. A build that ends any other way starts the count again.
 

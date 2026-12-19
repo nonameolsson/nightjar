@@ -16,7 +16,7 @@ To audit or restructure the docs site as a whole (which pages exist, where each 
    - _Quick start_ (`first-feature.md`): the shortest path from install to a working result, for one way of using Nightjar. It teaches nothing: it links each idea to its Learn section and each command or key to its Reference entry.
    - _Learn_: what one idea is and why it exists, for a user. It runs the problem-first arc: the problem in the reader's words, the idea that solves it (by its `GLOSSARY.md` term), the idea working, and what it unlocks. Ideas come in the order a reader needs them, never mentioned before their own section.
    - _How-to_ (`run.md`, `the-go.md`): the steps for one task, and what the reader sees. Title it the way a person searches for the task.
-   - _Reference_ (`docs/articles/reference/`): every key, flag, Signal and view. It is generated (`npm run reference`); do not repeat it by hand.
+   - _Reference_ (`docs/articles/reference/`): every key, flag, Signal and view. It is generated (`npm run reference`); do not repeat it by hand. Each `factory.json` key's entry links to the section that explains it (`scripts/site/key-homes.ts`), so renaming one of those headings means updating that map and running `npm run reference`.
    - _Troubleshooting_ (`troubleshooting.md`): a symptom, its cause, the fix.
    - _Decision_ (an ADR): why it was built this way, for a contributor.
 

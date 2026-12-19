@@ -45,7 +45,7 @@ The install command Nightjar runs for the agent, outside the sandbox, in each ne
 "setup": "npm ci"
 ```
 
-It runs again before a later run when `node_modules` (or what it left) is gone, or a lockfile, `.nvmrc` or `mise.toml` changed. If it fails, the Feature stops with a comment saying why.
+It runs again before a later run when `node_modules` (or what it left) is gone, or a lockfile, `.nvmrc` or `mise.toml` changed, and once more when a run's first check is red, before any fix round ([When the check is red](red-check.md)). If it fails, the Feature stops with a comment saying why.
 
 ### `tests`: do the new tests prove anything?
 
@@ -213,6 +213,7 @@ Only [`tracker`](reference/factory-json.md#tracker), [`codeHost`](reference/fact
 | [`model`](reference/factory-json.md#model), [`effort`](reference/factory-json.md#effort), [`limits`](reference/factory-json.md#limits) | [Above](#model-and-effort-how-hard-the-agent-works). |
 | [`review`](reference/factory-json.md#review) | The Review of the whole diff: [below](#review). |
 | [`preflight`](reference/factory-json.md#preflight) | Asks whether a Feature can be built, before its first Ticket: [below](#preflight-check-before-the-first-ticket). |
+| [`verifier`](reference/factory-json.md#verifier) | Tests each acceptance criterion with a spec Nightjar runs: [below](#verifier-test-each-acceptance-criterion). |
 | [`pullChecks`](reference/factory-json.md#pullchecks) | Fixes the red CI on Nightjar's own drafts: [below](#pullchecks-fix-red-ci-on-the-drafts). |
 | [`publish`](reference/factory-json.md#publish) | Takes a ready draft out of draft: [below](#publish-take-ready-drafts-out-of-draft). |
 | [`explore`](reference/factory-json.md#explore) | Caps an Exploration: [Find a bug's cause](explore.md). |
@@ -255,11 +256,15 @@ Reserves `count` (1 to 100) ports per run, so two runs never share one. `env` na
 
 `rules` is a text file added to the agent's prompt. Conventions usually live in `CLAUDE.md` or `AGENTS.md` instead.
 
-`plugins` lists plugin folders every building Session loads, after Nightjar's own. They may hold skills and [Helpers](learn/shape-the-build.md#helpers-help-inside-one-session). A Session ignores the repo's `.claude/skills`, so a skill a Step names must come from a plugin: `[".claude"]` loads those. The Preflight, Review, Retro and Survey load none.
+`plugins` lists plugin folders every building Session loads, after Nightjar's own. They may hold skills and [Helpers](learn/shape-the-build.md#helpers-help-inside-one-session). A Session ignores the repo's `.claude/skills`, so a skill a Step names must come from a plugin: `[".claude"]` loads those. The Preflight, Verifier, Review, Retro and Survey load none.
 
 ### `preflight`: check before the first Ticket
 
 With `enabled: true`, every build runs a [Preflight](preflight.md) before its first Ticket: a read-only Session that says whether the Feature can build in the sandbox. Its caps, `model` and `effort` are the keys of [`preflight`](reference/factory-json.md#preflight).
+
+### `verifier`: test each acceptance criterion
+
+With `enabled: true` and `tests`, one read-only Session that never saw the build writes a spec for each acceptance criterion a test can show, before the Review, and Nightjar runs them. `usd` (default 2) and `minutes` (default 15) cap it; `model` and `effort` are its own. Off by default, and a Workflow can't change it. What each result means and what the draft shows: [Verifier](verifier.md).
 
 ### `pullChecks`: fix red CI on the drafts
 

@@ -182,6 +182,10 @@ function entryReason(e: LogbookEntry, feedback: boolean): string | null {
 			return e.ok
 				? `it ran the setup command \`${e.command}\``
 				: `the setup command \`${e.command}\` failed`;
+		case 'baseMerge':
+			return e.end === 'merged'
+				? `it merged ${e.base} into the branch`
+				: `it found merging ${e.base} would conflict`;
 		case 'buildStarted':
 			return e.by === 'feedback'
 				? 'it had just started a Feedback round'

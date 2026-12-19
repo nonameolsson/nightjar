@@ -13,11 +13,14 @@ import { why } from '../say.js';
 import { loneTicket } from '../ticket-making.js';
 import type {
 	Account,
+	Blocker,
 	Comment,
 	Feature,
 	FeatureWriter,
 	ItemId,
 	ItemText,
+	ManyAsk,
+	ManyRead,
 	MirroredStanding,
 	ReferencedItem,
 	Shelf,
@@ -26,6 +29,7 @@ import type {
 	SweepMaker,
 	Ticket,
 	TicketCount,
+	TicketOutline,
 	TicketReference,
 	Tracker
 } from '../tracker.js';
@@ -48,6 +52,19 @@ import {
 	type GhRunner,
 	type RawIssue
 } from './api.js';
+import {
+	BLOCKER_FIELDS,
+	BlockersSchema,
+	COMMENT_FIELDS,
+	ISSUE_FIELDS,
+	IssueNodeSchema,
+	keyOf,
+	readIssues,
+	restLogin,
+	TICKET_FIELDS,
+	type IssueAt,
+	type IssueNode
+} from './many.js';
 import { referencesIn } from './references.js';
 import { GitHubTrust } from './trust.js';
 
@@ -136,7 +153,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 	private readonly counts = new Map<ItemId, TicketCount>();
 	// the rule for whose words count, by the repo whose write access it reads
 	private readonly trustByRepo = new Map<string, GitHubTrust>();
-	// the signed-in login, read once, for the Status note
+	// the signed-in login, read once
 	private login: Promise<string> | null = null;
 	// each repo's Todo, In progress and In review, read once, for the issue status mirror
 	private readonly statuses = new Map<string, Promise<ReadonlyMap<string, IssueStatus>>>();
@@ -234,7 +251,16 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		);
 	}
 
-	async me(): Promise<string> {
+	// read once, as the login does not change while Nightjar runs; a read that failed is not kept, so the next call asks again
+	me(): Promise<string> {
+		this.login ??= this.readMe().catch((fault: unknown) => {
+			this.login = null;
+			throw fault;
+		});
+		return this.login;
+	}
+
+	private async readMe(): Promise<string> {
 		if (this.actingLogin !== undefined) return this.actingLogin();
 		const user = await this.api.parse(
 			'read the signed-in user',
@@ -540,18 +566,184 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 			[`${at.path}/comments?${PAGE}`],
 			z.array(CommentSchema)
 		);
-		const trust = this.trustOf(at.repo);
-		const comments: Comment[] = [];
-		for (const c of raw) {
-			const author = c.user?.login ?? '';
-			comments.push({
-				author,
+		return this.trustedComments(
+			at.repo,
+			raw.map((c) => ({
+				author: c.user?.login ?? '',
 				body: c.body ?? '',
 				at: c.created_at,
-				trusted: await trust.isTrusted(author, c.author_association)
-			});
+				association: c.author_association
+			}))
+		);
+	}
+
+	private async trustedComments(
+		repo: string,
+		raw: readonly { author: string; body: string; at: string; association?: string }[]
+	): Promise<Comment[]> {
+		const trust = this.trustOf(repo);
+		const comments: Comment[] = [];
+		for (const { association, ...c } of raw) {
+			comments.push({ ...c, trusted: await trust.isTrusted(c.author, association) });
 		}
 		return comments;
+	}
+
+	// Each issue of `ids` in one GraphQL query for each MANY (src/github/many.ts), with a second for the blockers of the Tickets that have some.
+	async readMany(ids: readonly ItemId[], ask: ManyAsk): Promise<Map<ItemId, ManyRead>> {
+		const places = new Map<ItemId, Place>();
+		for (const id of ids) {
+			try {
+				places.set(id, this.at(id));
+			} catch {
+				// no issue of this Tracker: left out
+			}
+		}
+		const fields = [
+			ISSUE_FIELDS,
+			...(ask.comments === true ? [COMMENT_FIELDS] : []),
+			...(ask.tickets === true ? [TICKET_FIELDS] : [])
+		].join(' ');
+		const nodes = await readIssues(
+			this.api,
+			'read the issues',
+			[...places.values()],
+			fields,
+			IssueNodeSchema
+		);
+		const read = [...places.values()].flatMap((at): [Place, IssueNode][] => {
+			const node = nodes.get(keyOf(at));
+			return node === undefined ? [] : [[at, node]];
+		});
+		const blockers = ask.tickets === true ? await this.blockersOf(read) : null;
+		const found = new Map<ItemId, ManyRead>();
+		for (const [id, at] of places) {
+			const node = nodes.get(keyOf(at));
+			if (node === undefined) continue;
+			const tickets = blockers === null ? undefined : this.outline(node, at, blockers);
+			// a Ticket whose blockers could not be read leaves its Feature's Tickets unknown
+			if (tickets === null) continue;
+			found.set(id, {
+				feature: this.featureOfNode(node, at),
+				standing: this.standingOfNode(node),
+				...(ask.comments === true ? { comments: await this.commentsOfNode(node, at.repo) } : {}),
+				...(tickets === undefined ? {} : { tickets }),
+				...(ask.featureOf === true ? { featureOf: this.ownerOfNode(node, at) } : {})
+			});
+		}
+		return found;
+	}
+
+	// as `featureOf` reads it from REST: the issue itself when it has sub-issues, else its sub-issue parent, else none
+	private ownerOfNode(node: IssueNode, at: Place): ItemId | null {
+		if (node.subIssuesSummary.total > 0) return this.idOf(at.repo, node.number);
+		return node.parent === null
+			? null
+			: this.idOf(node.parent.repository.nameWithOwner, node.parent.number);
+	}
+
+	// as `isLone` reads an issue from REST
+	private loneNode(node: IssueNode): boolean {
+		return node.subIssuesSummary.total === 0 && node.parent === null;
+	}
+
+	private featureOfNode(node: IssueNode, at: Place): Feature {
+		return {
+			id: this.idOf(at.repo, node.number),
+			title: node.title,
+			body: node.body,
+			...(this.loneNode(node) ? { lone: true as const } : {})
+		};
+	}
+
+	// as `standing` reads it from REST
+	private standingOfNode(node: IssueNode): Standing {
+		const parent =
+			node.subIssuesSummary.total === 0 && node.parent !== null
+				? this.idOf(node.parent.repository.nameWithOwner, node.parent.number)
+				: undefined;
+		return {
+			assignees: node.assignees.nodes.map((a) => a.login),
+			signals: signalsFrom(
+				(node.labels?.nodes ?? []).map((l) => l.name),
+				this.names
+			),
+			...(parent === undefined ? {} : { parent }),
+			...(node.state === 'CLOSED' ? { closed: true as const } : {})
+		};
+	}
+
+	private commentsOfNode(node: IssueNode, repo: string): Promise<Comment[]> {
+		return this.trustedComments(
+			repo,
+			(node.comments?.nodes ?? []).map((c) => ({
+				author: restLogin(c.author),
+				body: c.body,
+				at: c.createdAt,
+				association: c.authorAssociation
+			}))
+		);
+	}
+
+	// The blockers of each issue `read` that has some: a lone issue's own, and each sub-issue's; by `keyOf`.
+	private async blockersOf(read: readonly [Place, IssueNode][]): Promise<Map<string, Blocker[]>> {
+		const asked: IssueAt[] = [];
+		for (const [at, node] of read) {
+			if (this.loneNode(node) && (node.issueDependenciesSummary?.totalBlockedBy ?? 0) > 0)
+				asked.push(at);
+			for (const sub of node.subIssues?.nodes ?? []) {
+				if (sub.issueDependenciesSummary.totalBlockedBy > 0)
+					asked.push({ repo: sub.repository.nameWithOwner, n: String(sub.number) });
+			}
+		}
+		const found = new Map<string, Blocker[]>();
+		if (asked.length === 0) return found;
+		const lists = await readIssues(
+			this.api,
+			'list what blocks the Tickets',
+			asked,
+			BLOCKER_FIELDS,
+			BlockersSchema
+		);
+		for (const [key, { blockedBy }] of lists) {
+			found.set(
+				key,
+				blockedBy.nodes.map((b) => ({
+					id: this.idOf(b.repository.nameWithOwner, b.number),
+					open: b.state === 'OPEN'
+				}))
+			);
+		}
+		return found;
+	}
+
+	// The node's Tickets in outline, as `tickets` gives them: a lone issue is its own; null when a Ticket has blockers that were not read.
+	private outline(
+		node: IssueNode,
+		at: Place,
+		blockers: ReadonlyMap<string, readonly Blocker[]>
+	): TicketOutline[] | null {
+		const blockedBy = (where: IssueAt, count: number): readonly Blocker[] | null =>
+			count === 0 ? [] : (blockers.get(keyOf(where)) ?? null);
+		if (this.loneNode(node)) {
+			const own = blockedBy(at, node.issueDependenciesSummary?.totalBlockedBy ?? 0);
+			if (own === null) return null;
+			const id = this.idOf(at.repo, node.number);
+			return [{ id, title: node.title, open: node.state === 'OPEN', blockedBy: own }];
+		}
+		const tickets: TicketOutline[] = [];
+		for (const sub of node.subIssues?.nodes ?? []) {
+			const where = { repo: sub.repository.nameWithOwner, n: String(sub.number) };
+			const own = blockedBy(where, sub.issueDependenciesSummary.totalBlockedBy);
+			if (own === null) return null;
+			tickets.push({
+				id: this.idOf(where.repo, sub.number),
+				title: sub.title,
+				open: sub.state === 'OPEN',
+				blockedBy: own
+			});
+		}
+		return tickets;
 	}
 
 	// The issues (or pull requests) the body and comments refer to as `#12`, `o/r#12` or a link, in the repo the issue lives in, each read with its comments. Only these are read: what they refer to is not followed. A reference GitHub does not answer for is skipped, and the tries are capped, as anyone may write a thousand references.
@@ -721,7 +913,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 	// Every page of the comments is read, so a note made among more than one page's worth is still found. A note the owner wrote before a Nightjar App acted for them is never edited: the App posts its own, which the caller carried the old note's Earlier runs into (docs/adr/0051).
 	async statusNote(id: ItemId, body: string): Promise<void> {
 		const at = this.at(id);
-		const me = await this.signedIn();
+		const me = await this.me();
 		const listed = await this.api.everyPage(
 			`list the comments on ${at.ref}`,
 			`${at.path}/comments`,
@@ -768,15 +960,6 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 			['-X', 'PATCH', at.path, '-f', `title=${title}`, '-f', `body=${body}`],
 			IssueSchema
 		);
-	}
-
-	private signedIn(): Promise<string> {
-		// a read that failed is not kept, so the next note asks again
-		this.login ??= this.me().catch((fault: unknown) => {
-			this.login = null;
-			throw fault;
-		});
-		return this.login;
 	}
 
 	// `#N` for an issue of the Tracker's own repo, `owner/name#N` for one of another repo.

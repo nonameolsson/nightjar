@@ -22,4 +22,8 @@ To have every build run it first, set [`preflight.enabled`](reference/factory-js
 
 The build then runs the Preflight after `setup` and before its first Ticket, only while no Ticket is built yet. Buildable goes on to the Tickets. A Preflight that gives no answer lets the build go on, and the draft says why. What each answer does to the Signals is in [the Ticket contract](../ticket-contract.md#signals-through-a-build).
 
+## Before the Preflight
+
+A build checks each Ticket against the [Ticket contract](../ticket-contract.md) before it runs the Preflight, and the check costs no Session. When every Ticket the run would start fails it, the build skips the Preflight and hands each Ticket back with the Cause Ticket to fix ([the Go](the-go.md#a-ticket-whose-body-fails-the-contract)). When at least one Ticket meets the contract, the Preflight runs as before. [`nightjar preflight`](reference/cli.md#nightjar-preflight) runs the Preflight alone and does not check the contract.
+
 Next: [Learn from failures](retro.md)

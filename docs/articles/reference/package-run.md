@@ -112,7 +112,7 @@ function watchRun(
 Every Cause, in the order of `WORDS`: a person's own moves first, then the machine's, then the one nothing recorded.
 
 ```ts
-const CAUSES: readonly ["question", "outOfReach", "review", "check", "pullChecks", "conflict", "changes", "note", "machine", "passing", "stranded", "tripwire", "secretFound", "unknown"]
+const CAUSES: readonly ["question", "outOfReach", "contract", "review", "check", "pullChecks", "conflict", "changes", "note", "machine", "passing", "stranded", "tripwire", "secretFound", "unknown"]
 ```
 
 ## Types
@@ -175,6 +175,7 @@ Why a Feature was handed to a person (GLOSSARY.md: Cause); `cause.ts` holds the 
 type Cause =
 	| 'question'
 	| 'outOfReach'
+	| 'contract'
 	| 'review'
 	| 'check'
 	| 'pullChecks'
@@ -591,6 +592,7 @@ type SlotKind =
 	| 'proofRound'
 	| 'stepRound'
 	| 'review'
+	| 'verify'
 	| 'reviewRound'
 	| 'pullCheckFix'
 	| 'conflictFix'

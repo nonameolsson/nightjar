@@ -50,6 +50,15 @@ While it builds, Nightjar marks the work working, and when it cannot go on it ha
 
 When an earlier Ticket already built what a later one asks, the later Ticket's Session answers already done, and Nightjar checks that claim with your check: see [Already done](learn/the-cause.md#already-done-a-ticket-an-earlier-one-built).
 
+### A Ticket whose body fails the contract
+
+A Ticket that fails the [Ticket contract](../ticket-contract.md), such as one with no "Acceptance criteria" heading, starts no Session. It is handed back with the Cause **Ticket to fix**, because nobody asked a question: the fix is an edit of the Ticket's body.
+
+- **A Ticket of a Feature** gets its own comment, which lists each fault. The Feature's comment names the Ticket and its faults too, and its Next step says to fix the Ticket's body, then put the ready Signal back and give the Go again.
+- **A Lone issue** gets one comment, not two, and its Status note lists the same faults. Its Next step is to edit the issue's body, then remove [`needs-info`](reference/signals.md#needs-info) and add the Go. A Lone issue needs no ready Signal.
+
+When the check runs is in [Before the Preflight](preflight.md#before-the-preflight).
+
 ## The Cause of a hand-back
 
 Every hand-back names its Cause, why the work waits on you and what your move is: see [Why a build stopped: the Cause](learn/the-cause.md).

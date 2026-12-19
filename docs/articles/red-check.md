@@ -1,6 +1,14 @@
 # When the check is red
 
-What Nightjar does when your repo's check fails on tests the Feature did not touch, and how a red base reaches you once.
+What Nightjar does when your repo's check fails, whether the worktree's dependencies or tests the Feature did not touch are to blame, and how a red base reaches you once.
+
+The first red check of a run goes through one more step before any fix round. When the repo has a [`setup`](configure.md#setup-install-what-the-build-needs) command, Nightjar runs it again in the Feature's worktree, outside the sandbox, and then runs the check again. It does this because a check that fails on dependencies that are missing or half installed (an install the network cut short, say) fails the same way whatever the Feature's code holds, and no fix round can mend it: a Session has no network to reinstall with. Nightjar matches no error text. The rerun tells the two apart:
+
+- **The check is green.** The worktree was at fault. No fix round runs, and the Ticket counts as built. The Logbook records a `setup` decision that says setup ran again because the check was red, and that the check then passed.
+- **The check is still red.** The code is at fault, and the fix rounds go on as below, with the Cause **Check failed** if they do not mend it.
+- **Setup fails on the rerun.** The Feature stops before any fix round with the Cause **Machine problem** and the end of what setup printed. See [The check fails on missing dependencies](troubleshooting.md#the-check-fails-on-missing-dependencies).
+
+It runs once per run, so a later red check goes straight to what follows. A repo with no `setup` command gets no rerun, and neither does a check that could not run at all (the shell could not find the command). The rerun's time counts toward the run, and it costs no Session.
 
 Before a red check's first fix round, Nightjar tells a flaky test or an already red base from the Feature's own failure: why, and what each answer means, is in [Is the check telling the truth?](learn/trusting-the-check.md#a-flake-re-run-red-once-green-again).
 

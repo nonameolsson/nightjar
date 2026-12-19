@@ -53,7 +53,7 @@ const panel = (builds: readonly Build[], endedIn?: FleetRepo['endedIn']): string
 				compare: () => null,
 				builds,
 				spentTodayUsd: 0,
-				standingOf: () => null,
+				standingOf: () => ({ standing: null, because: 'unknown' }),
 				...(endedIn === undefined ? {} : { endedIn })
 			}
 		],

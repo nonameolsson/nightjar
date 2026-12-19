@@ -54,6 +54,10 @@ const SCENARIOS = [
 	'conflict-fix',
 	'review-handed',
 	'review-many',
+	'review-approved',
+	'review-ran-out',
+	'review-fix-failed',
+	'step-rounds',
 	'fleet',
 	'many-repos',
 	'sweep',
@@ -868,6 +872,185 @@ if (scenario === 'review-round') {
 		session: 's-272-spec'
 	});
 }
+// `review-approved`, `review-ran-out` and `review-fix-failed`: a Feature of two built Tickets whose Review the Logbook map draws as one part with a column per round. #291 is approved in round 2, #292's three rounds keep asking (a person's issue among them) and it is handed back, and #293's fix 1 fails on a red check. Open /features/<id>.
+interface DevIssue {
+	readonly file: string;
+	readonly line?: number;
+	readonly problem: string;
+	readonly fix: 'agent' | 'person';
+}
+const REVIEWED = {
+	'review-approved': { feature: '291', title: 'Team invites', kind: 'approved' },
+	'review-ran-out': { feature: '292', title: 'Audit export', kind: 'ranOut' },
+	'review-fix-failed': { feature: '293', title: 'Slack digest', kind: 'fixFailed' }
+} as const;
+const reviewed =
+	scenario === 'review-approved' ||
+	scenario === 'review-ran-out' ||
+	scenario === 'review-fix-failed'
+		? REVIEWED[scenario]
+		: null;
+// the default scenario, which a Workflow's `serve` captures, holds all three Logbooks too (and nothing on the Tracker or in status, so Today and the Board stay as they are)
+const reviewedLogbooks =
+	scenario === 'building' ? Object.values(REVIEWED) : reviewed === null ? [] : [reviewed];
+// what #292 and #293 leave open when they are handed back
+const ranOutOpen = [
+	{
+		axis: 'standards',
+		text: 'the CSV writer has no test for an empty log',
+		path: 'src/audit/csv.ts',
+		line: 18,
+		fix: 'agent'
+	},
+	{
+		axis: 'spec',
+		text: 'export every field, or only the ones the Ticket lists?',
+		path: 'src/audit/export.ts',
+		fix: 'person'
+	}
+] as const;
+const failedOpen = [
+	{
+		axis: 'standards',
+		text: 'the digest is sent twice when the job retries',
+		path: 'src/slack/digest.ts',
+		line: 44,
+		fix: 'agent'
+	}
+] as const;
+for (const { feature: id, kind } of reviewedLogbooks) {
+	let minute = 90;
+	// each step a few minutes after the one before it
+	const next = (gap = 4) => (minute -= gap);
+	entry(id, minute, {
+		kind: 'buildStarted',
+		by: 'go',
+		branch: `nightjar/${id}`,
+		base: 'main',
+		workflow: null,
+		// the Review's round limit this run saw, as a real build records it: #292's run ends in round 3 of 3, so two fixes
+		reviewFixRounds: kind === 'ranOut' ? 2 : 3
+	});
+	entry(id, minute, { kind: 'setup', command: 'npm ci', ok: true });
+	for (const ticket of ['1', '2']) {
+		entry(id, next(), { kind: 'ticketStarted', ticket });
+		ran(id, next(6), ticket, 'build', `s-${id}-${ticket}`, 1.1, 'built');
+		entry(id, minute, { kind: 'ticketBuilt', commit: `${id}${ticket}a0c1`, ticket });
+	}
+	// one round of the Review: each axis's Session and its verdict
+	const round = (n: number, standards: DevIssue[], spec: DevIssue[]) => {
+		for (const [axis, issues] of [
+			['standards', standards],
+			['spec', spec]
+		] as const) {
+			const session = `s-${id}-r${String(n)}-${axis}`;
+			const verdict = issues.length === 0 ? 'approve' : 'changes';
+			ran(id, next(), null, 'review', session, 0.4, verdict, undefined, axis);
+			entry(id, minute, {
+				kind: 'review',
+				axis,
+				verdict,
+				summary: verdict === 'approve' ? 'It does what it should.' : 'It asks for changes.',
+				issues: issues.map((i) => ({ ...i, axis })),
+				session
+			});
+		}
+	};
+	// a fix between two rounds: its Session, and how it ended
+	const fix = (n: number, end: 'fixed' | 'thrownAway', declined: DevIssue[] = []) => {
+		const session = `s-${id}-fix${String(n)}`;
+		ran(id, next(6), null, 'reviewRound', session, 1.3, end === 'fixed' ? 'fixed' : 'thrown away');
+		if (end === 'thrownAway')
+			entry(id, next(1), {
+				kind: 'checkRed',
+				report: 'src/slack/digest.spec.ts > sends once\n  expected 1 call, got 2',
+				round: 3,
+				rounds: 3,
+				session
+			});
+		entry(id, minute, {
+			kind: 'reviewRound',
+			round: n,
+			end,
+			declined: declined.map((d) => ({ ...d, reason: 'The Ticket asks for it as it is.' })),
+			...(end === 'fixed'
+				? { commit: `${id}f${String(n)}0d` }
+				: { why: 'the check stayed red after 3 fix rounds' }),
+			session
+		});
+	};
+	const opened = () =>
+		entry(id, next(1), {
+			kind: 'pullOpened',
+			url: `https://github.com/o/app/pull/3${id.slice(1)}`,
+			created: true
+		});
+	const csv = {
+		file: 'src/audit/csv.ts',
+		line: 18,
+		problem: ranOutOpen[0].text,
+		fix: 'agent'
+	} as const;
+	const fields = {
+		file: 'src/audit/export.ts',
+		problem: ranOutOpen[1].text,
+		fix: 'person'
+	} as const;
+	const zone = {
+		file: 'src/audit/csv.ts',
+		line: 31,
+		problem: 'the date column ignores the time zone',
+		fix: 'agent'
+	} as const;
+	if (kind === 'approved') {
+		round(
+			1,
+			[
+				{
+					file: 'src/invites.ts',
+					line: 12,
+					problem: 'the invite link never expires: give it seven days',
+					fix: 'agent'
+				}
+			],
+			[]
+		);
+		fix(1, 'fixed');
+		round(2, [], []);
+		opened();
+	} else if (kind === 'ranOut') {
+		round(1, [csv], [fields]);
+		fix(1, 'fixed');
+		round(2, [csv, zone], [fields]);
+		fix(2, 'fixed', [zone]);
+		round(3, [csv], [fields]);
+		opened();
+		entry(id, minute, {
+			kind: 'handed',
+			to: 'human',
+			why: 'Its Review still asks for changes.',
+			cause: 'review',
+			open: [...ranOutOpen],
+			rounds: { used: 2, limit: 2 }
+		});
+	} else {
+		round(
+			1,
+			[{ file: failedOpen[0].path, line: 44, problem: failedOpen[0].text, fix: 'agent' }],
+			[]
+		);
+		fix(1, 'thrownAway');
+		opened();
+		entry(id, minute, {
+			kind: 'handed',
+			to: 'human',
+			why: 'Its Review round 1 was thrown away: the check stayed red.',
+			cause: 'review',
+			open: [...failedOpen],
+			rounds: { used: 1, limit: 3 }
+		});
+	}
+}
 // The drafts the Code host stand-in holds below, as each Feature's Logbook shows it opened: #268 and #266 merged since this morning, #260 two days ago, and #269 is open with a conflict
 const DAY = 24 * 60;
 entry('268', 70, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/301', created: true });
@@ -953,6 +1136,32 @@ if (reviewing) {
 		why: 'Its Review still asks for changes.',
 		...handedNow
 	});
+}
+// the Feature of `review-approved`, `review-ran-out` and `review-fix-failed`: its draft opened, and, where the Review handed it back, what the build recorded
+if (reviewed !== null) {
+	const handedBack =
+		scenario === 'review-ran-out'
+			? { open: [...ranOutOpen], rounds: { used: 2, limit: 2 } }
+			: scenario === 'review-fix-failed'
+				? { open: [...failedOpen], rounds: { used: 1, limit: 3 } }
+				: null;
+	if (handedBack === null)
+		file.happened({
+			kind: 'pull',
+			feature: reviewed.feature,
+			title: reviewed.title,
+			url: `https://github.com/o/app/pull/3${reviewed.feature.slice(1)}`,
+			startedAt: ago(90),
+			tickets: { built: 2, total: 2 }
+		});
+	else
+		file.happened({
+			kind: 'needs-info',
+			feature: reviewed.feature,
+			ticket: null,
+			why: 'Its Review still asks for changes.',
+			...handedBack
+		});
 }
 file.happened({
 	kind: 'failed',
@@ -1245,12 +1454,20 @@ tracker
 	.add({ id: '269', title: 'Slack alerts', assignees: ['ann'] });
 if (scenario === 'preflight-stopped')
 	tracker.add({ id: '287', title: 'Export to CSV', assignees: ['ann'] });
+if (reviewed !== null)
+	tracker.add({
+		id: reviewed.feature,
+		title: reviewed.title,
+		assignees: ['ann'],
+		...(scenario === 'review-approved' ? {} : { signals: ['human' as const] })
+	});
 // the Feature a run is building carries the working Signal. In `stopped` its run is gone and nothing took the Signal off, so the page finds it Stranded and shows it in Waiting on you.
 if (
 	scenario === 'building' ||
 	scenario === 'two-builds' ||
 	scenario === 'stopped' ||
 	scenario === 'review-round' ||
+	scenario === 'step-rounds' ||
 	scenario === 'conflict-fix' ||
 	scenario === 'long-session'
 )
@@ -1268,6 +1485,7 @@ if (
 	scenario === 'two-builds' ||
 	scenario === 'stopped' ||
 	scenario === 'review-round' ||
+	scenario === 'step-rounds' ||
 	scenario === 'conflict-fix' ||
 	scenario === 'fleet' ||
 	scenario === 'many-repos' ||
@@ -1347,30 +1565,65 @@ if (
 		ticket: '1'
 	});
 	building(11, { kind: 'ticketStarted', ticket: '3' });
+	// `step-rounds`: the Workflow's Polish Step, which goes round up to 3 times, is in its second round. Its first round left two items; Audit, which may go round twice, has not started, and lint-fix, with no until, ran once on each Ticket
+	const rounding = scenario === 'step-rounds';
+	if (rounding) {
+		ran('272', 10.5, '3', 'build', 's-272-3', 1.1, 'built');
+		building(10, { kind: 'ticketBuilt', commit: 'c3d4e5f', ticket: '3' });
+		building(9.5, {
+			kind: 'stepVerdict',
+			workflow: 'default',
+			step: 'lint-fix',
+			verdict: 'done',
+			left: [],
+			ticket: '3'
+		});
+		ran('272', 8, null, 'step', 's-272-polish', 0.6, 'default/polish: round 1');
+		building(7, {
+			kind: 'stepRound',
+			workflow: 'default',
+			step: 'polish',
+			round: 1,
+			rounds: 3,
+			holds: false,
+			left: [
+				'src/views.css: the hover colour is a raw hex',
+				'src/views-list.ts: the empty state has no heading'
+			],
+			session: 's-272-polish'
+		});
+	}
 	const reviewing = scenario === 'review-round';
 	// a Conflict fix works on the pull request, so it has no Ticket either
 	const conflicting = scenario === 'conflict-fix';
-	const wholeFeature = reviewing || conflicting;
+	const wholeFeature = reviewing || conflicting || rounding;
 	file.doing({
 		kind: 'building',
 		feature: '272',
 		title: 'Custom <views>',
-		// a Review round works on the whole Feature, so it has no Ticket
+		// a Review round, or a Step after all Tickets, works on the whole Feature, so it has no Ticket
 		ticket: wholeFeature ? null : '3',
-		step: reviewing ? 'reviewRound' : conflicting ? 'conflicts' : 'build',
-		round: reviewing ? 2 : 1,
+		step: reviewing ? 'reviewRound' : conflicting ? 'conflicts' : rounding ? 'step' : 'build',
+		...(rounding ? { stepName: 'polish' } : {}),
+		round: reviewing ? 2 : rounding ? 2 : 1,
 		rounds: reviewing ? 2 : 3,
 		session: 'dev',
 		startedAt: ago(4),
 		featureStartedAt: ago(20),
-		// its Workflow, whose Steps the card names under its Steps bar
+		// its Workflow, whose Steps the card names under its Steps bar; a Step with an `until` says how many rounds it may run
 		workflow: {
 			name: 'default',
-			steps: [
-				{ name: 'lint-fix', point: 'afterEachTicket' },
-				{ name: 'critique', point: 'afterAllTickets' },
-				{ name: 'polish', point: 'afterAllTickets' }
-			]
+			steps: rounding
+				? [
+						{ name: 'lint-fix', point: 'afterEachTicket' },
+						{ name: 'polish', point: 'afterAllTickets', rounds: 3 },
+						{ name: 'audit', point: 'afterAllTickets', rounds: 2 }
+					]
+				: [
+						{ name: 'lint-fix', point: 'afterEachTicket' },
+						{ name: 'critique', point: 'afterAllTickets' },
+						{ name: 'polish', point: 'afterAllTickets', rounds: 3 }
+					]
 		},
 		tickets: wholeFeature
 			? [
@@ -2232,7 +2485,9 @@ if (get !== undefined) {
 	await ui.trackerRead();
 	const res = await fetch(`http://127.0.0.1:${String(ui.port)}${get}`);
 	const body = await res.text();
-	if (res.status === 200) process.stdout.write(body);
+	// a pipe on macOS is written in the background, so the exit waits for the page to be written whole
+	if (res.status === 200)
+		await new Promise<void>((done) => process.stdout.write(body, () => done()));
 	else console.error(`GET ${get}: ${String(res.status)}${body === '' ? '' : ` ${body.trim()}`}`);
 	await stop(res.status === 200 ? 0 : 1);
 }
