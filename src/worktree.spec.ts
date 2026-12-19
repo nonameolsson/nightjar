@@ -2001,14 +2001,14 @@ describe('the git worktree after its pull request merged', () => {
 		expect(await again.head()).toBe(head);
 	});
 
-	it('leaves the merged work outstanding when the branch holds the merged head and the base lacks the merge commit', async () => {
+	it('leaves no merged work outstanding when the base lacks the merge commit, as the base does not hold the merged work', async () => {
 		const { open, merged } = await landed();
 		const again = await open();
 		const head = await again.head();
-		// a merge commit the base never held: the branch holds the head, not that commit, and there is nothing to replay
+		// a merge commit the base never held (merged into another branch): the branch holds nothing the base has, so a later clashing Base merge is a Conflict fix's, not a hand-back
 		expect(await again.catchUpMerged({ ...merged, mergeCommit: 'f'.repeat(40) })).toEqual({
 			end: 'none',
-			pending: true
+			pending: false
 		});
 		expect(await again.head()).toBe(head);
 	});

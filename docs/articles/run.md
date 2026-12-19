@@ -62,7 +62,7 @@ A Feature keeps one branch across runs, and your base branch moves while it wait
 
 A clean merge is one commit, `Merge origin/main into the branch`, with a `Factory-Base` trailer that names the base commit. It goes out with the run's next push. No check runs for the merge alone: the run's next check covers it. Setup runs again when the merge changed a file it installs from, such as a lock file, `.nvmrc` or `mise.toml`.
 
-- **A merge that would conflict is undone.** The branch stays exactly as it was, and the run builds on it. Resolving the conflict is the [Conflict fix](words.md)'s, where you turned it on.
+- **A merge that would conflict is undone.** The branch stays exactly as it was, and the run builds on it. Resolving the conflict is the [Conflict fix](words.md)'s, where you turned it on ([`conflicts.enabled`](reference/factory-json.md#conflictsenabled)). One exception: a Go on a Feature whose pull request merged, and whose branch cannot take that merge in, is handed back before any Session instead. See [A Go on a Feature whose pull request merged](the-go.md#a-go-on-a-feature-whose-pull-request-merged).
 - **A branch that already holds the base gets no commit.** A branch with no commit of its own moves to the base with none.
 - **It runs with or without a draft**, and whether or not you engaged with it. No `factory.json` key turns it off, and it is never a rebase.
 - **It does not run** in a worktree that keeps a Session the usage limit cut off, or in a Feedback round, Pull-check fix or Conflict fix that no Go started.
