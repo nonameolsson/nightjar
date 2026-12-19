@@ -4,6 +4,8 @@ What each release of Nightjar added, improved and fixed. Each entry is one Featu
 
 ## 2026-12-19 — Fixed — nightjar ui no longer runs out of memory behind a stalled tab
 
+Version: 0.10.9
+
 Leave `nightjar ui` running for hours with a browser tab that has stopped reading, and it keeps a steady amount of memory.
 
 Before, a background tab the browser froze, or a stalled connection, made the page's server keep every update it could not send, until it ran out of memory and crashed. Now it holds at most one update for such a tab. When the tab reads again, it gets the latest drawing at once. This covers the Board, a Feature's Logbook and a running Session's page. A Session's page still gets its last update and closes when the Session ends.
@@ -11,6 +13,8 @@ Before, a background tab the browser froze, or a stalled connection, made the pa
 Feature: #1374.
 
 ## 2026-12-18 — Improved — Faster replies from the Feature page
+
+Version: 0.10.9
 
 Send your picks on a Feature's Open issues and they reach the pull request together, with each row showing it is on its way.
 
@@ -20,6 +24,8 @@ Decision: `docs/adr/0054-the-feature-page-posts-a-persons-pick-as-their-reply.md
 
 ## 2026-12-18 — Fixed — The Go takes a stray ready Signal off a Lone issue or a Feature
 
+Version: 0.10.9
+
 A Lone issue or a Feature no longer shows `ready-for-agent` beside `ready-for-human` or `needs-info`.
 
 The ready Signal belongs to a Ticket, but triage often puts it on a Lone issue, where it stayed for good. Now the build takes it off the Lone issue or the Feature when it takes the Go. Tickets keep their own until they are built or handed back.
@@ -28,11 +34,15 @@ Feature: #1354.
 
 ## 2026-12-18 — Improved — nightjar ui reads GitHub in a few calls
 
+Version: 0.10.9
+
 `nightjar ui` now reads GitHub in about the same few calls each minute, however many Features and pull requests it shows.
 
 It reads the Status notes, the Features a run left, the Tickets of all your Features and the Features they wait on in a few GraphQL queries, not one call per Feature. After pushes, it reads the commits, reviews, comments and checks of every changed pull request in one query too. It reads who is signed in once. A custom Tracker can do the same with the optional `readMany` method.
 
 ## 2026-12-18 — Improved — One gh limit for the whole machine
+
+Version: 0.10.9
 
 Run `nightjar --watch` and `nightjar ui` side by side, and they share one limit on `gh` calls.
 
@@ -40,11 +50,15 @@ Before, each Nightjar process ran up to 3 `gh` calls at once, so two processes o
 
 ## 2026-12-18 — Improved — Gentler on a flaky network
 
+Version: 0.10.9
+
 Start Nightjar through a short network outage, and send GitHub fewer connections at once.
 
 A run that can't reach GitHub as it starts says so and tries again for about 2 minutes, without telling you to sign `gh` in. Nightjar runs at most 3 `gh` calls at once; `NIGHTJAR_GH_LIMIT` sets another limit.
 
 ## 2026-12-17 — Added — A Learn section in the docs
+
+Version: 0.10.9
 
 A new Learn section of the docs teaches each idea Nightjar asks you to hold, one Article each, in the order you need them.
 
@@ -54,6 +68,8 @@ Feature: #1298.
 
 ## 2026-12-17 — Improved — The Review on the Logbook map, round by round
 
+Version: 0.10.9
+
 See on a Feature's Logbook map which Review round is in flight, what each round asked for, and when the Feature comes back to you.
 
 The Review is one part with a column for each round, Standards above Spec, each with a mark and a word. An issue only you can settle wears the amber diamond; one a Session can fix wears a grey loop. The fix between two rounds sits on the arrow, and the rounds still to run are dashed. A Review handed back turns amber, and its draft pull request says "opened: your move" with the issues Still open. Built Tickets fold into one stacked box, and a Workflow Step that goes round (one with an `until`) is drawn the same way, a column for each round with the items it left.
@@ -61,6 +77,8 @@ The Review is one part with a column for each round, Standards above Spec, each 
 Feature: #1322.
 
 ## 2026-12-17 — Fixed — A check that fails on broken dependencies is no longer a failed Ticket
+
+Version: 0.10.9
 
 A check that fails on a worktree's broken dependencies no longer spends fix rounds, and a failed repair reaches you as a Machine problem.
 
@@ -70,6 +88,8 @@ Feature: #1320.
 
 ## 2026-12-16 — Fixed — A run merges the base into a branch behind it
 
+Version: 0.10.9
+
 A run now merges the base into a Feature's branch that is behind it, before the first Ticket.
 
 Tickets are no longer built and checked on code the base has since replaced. The merge is one commit with a `Factory-Base` trailer, and it goes out with the run's next push. A merge that would conflict is undone, and the run builds on the branch as it was. The Logbook and `nightjar ui` say whether the merge was made or undone. No setting turns it off.
@@ -77,6 +97,8 @@ Tickets are no longer built and checked on code the base has since replaced. The
 Feature: #408. Decision: `docs/adr/0034-a-build-run-merges-the-base-into-a-branch-behind-it.md`.
 
 ## 2026-12-16 — Improved — One word, one mark and one count in nightjar ui
+
+Version: 0.10.9
 
 See at a glance where a Feature is, and how Nightjar's last piece of work on it ended, in every view of `nightjar ui`.
 
@@ -88,6 +110,8 @@ Feature: #821.
 
 ## 2026-12-16 — Fixed — A Ticket that fails the contract says why
 
+Version: 0.10.9
+
 A Ticket or Lone issue that fails the Ticket contract is handed back as Ticket to fix, with each fault named.
 
 A Lone issue gets one comment, and its Status note lists the same faults. Its Next step is to edit its body, then remove `needs-info` and add the Go. A Feature with Tickets names each failing Ticket in its comment and says to fix the Ticket's body. Nightjar checks the contract before the Preflight, so a Feature whose Tickets all fail it costs no Session. Out of reach no longer names a Ticket that fails the contract.
@@ -95,6 +119,8 @@ A Lone issue gets one comment, and its Status note lists the same faults. Its Ne
 Feature: #1316.
 
 ## 2026-12-16 — Fixed — A closed Feature leaves the Fleet
+
+Version: 0.10.9
 
 A Feature whose issue is closed on the Tracker no longer stays on the Fleet, so "to look at" counts only Features that want you.
 
@@ -104,6 +130,8 @@ Feature: #1247.
 
 ## 2026-12-16 — Added — The package's Reference and a client quick start
 
+Version: 0.10.9
+
 Read a run or check Tickets from your own code, with a quick start and a Reference entry for every export of the package.
 
 Start with Read a run from your own code in the guide. Each entry point, `@nonameolsson/nightjar`, `@nonameolsson/nightjar/run` and `@nonameolsson/nightjar/tickets`, has a Reference page with each export's signature and what it does.
@@ -112,6 +140,8 @@ Decision: `docs/adr/0015-a-client-reads-run-state-through-the-exported-reader.md
 
 ## 2026-12-16 — Added — The Verifier
 
+Version: 0.10.9
+
 Have each acceptance criterion tested by a spec that a Session which never saw the build wrote and Nightjar runs itself.
 
 Set `verifier.enabled` in `factory.json`, with `tests`. Nightjar runs each spec on the base commit and on the branch, then throws it away. Red on the base and green on the branch is met; green on both is not verified; red on the branch is not met. The draft's Review section names each spec and its result beside its criterion. A not met criterion keeps the Review at changes and goes to a Review round, and the draft still opens.
@@ -119,6 +149,8 @@ Set `verifier.enabled` in `factory.json`, with `tests`. Nightjar runs each spec 
 Feature: #462. Decision: `docs/adr/0058-the-verifier-proves-each-criterion-with-a-spec-nightjar-runs.md`.
 
 ## 2026-12-16 — Added — The Changelog
+
+Version: 0.10.9
 
 See what each release of Nightjar added, improved and fixed, on the docs site and in `nightjar ui`.
 

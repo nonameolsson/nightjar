@@ -528,8 +528,6 @@ More in [Check a Feature before the Go: `nightjar preflight`](../preflight.md).
 
 ## `verifier`
 
-Unreleased.
-
 Type: `object`
 
 A session that never saw the build, which writes a spec for each acceptance criterion a test can show, from the Tickets alone. Nightjar runs each spec itself, outside the sandbox, on the base commit and on the branch, and throws it away: red on the base and green on the branch is met, green on both is not verified, red on the branch is not met, and a criterion with no spec is not verified. A not met criterion keeps the Review at changes. The draft pull request's Review section names each spec and its result.
@@ -538,8 +536,6 @@ More in [`verifier`: test each acceptance criterion](../configure.md#verifier-te
 
 ### `verifier.enabled`
 
-Unreleased.
-
 Type: `boolean`
 
 true has the Verifier write and run a spec for each acceptance criterion before the Review; off by default. It runs the specs with the `tests` entries, so it needs `tests`
@@ -547,8 +543,6 @@ true has the Verifier write and run a spec for each acceptance criterion before 
 More in [`verifier`: test each acceptance criterion](../configure.md#verifier-test-each-acceptance-criterion), in Configure `factory.json`.
 
 ### `verifier.usd`
-
-Unreleased.
 
 Type: `number`
 
@@ -560,8 +554,6 @@ More in [`verifier`: test each acceptance criterion](../configure.md#verifier-te
 
 ### `verifier.minutes`
 
-Unreleased.
-
 Type: `number`
 
 Allowed: more than 0.
@@ -572,8 +564,6 @@ More in [`verifier`: test each acceptance criterion](../configure.md#verifier-te
 
 ### `verifier.model`
 
-Unreleased.
-
 Type: `string`
 
 The Verifier session's own model; else the default model
@@ -581,8 +571,6 @@ The Verifier session's own model; else the default model
 More in [`verifier`: test each acceptance criterion](../configure.md#verifier-test-each-acceptance-criterion), in Configure `factory.json`.
 
 ### `verifier.effort`
-
-Unreleased.
 
 Type: `string`
 
