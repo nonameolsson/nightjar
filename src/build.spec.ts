@@ -124,6 +124,7 @@ import { baseRuns, type BaseRuns } from './base-run.js';
 import { baseTurns, type BaseTurns } from './base-turns.js';
 import { BASE_RED_MARKER, reportBaseRuns } from './base-report.js';
 import { noteFor, type LogbookEntry } from './logbook.js';
+import { decisionText } from './logbook-text.js';
 import { owedOf } from './owed.js';
 import { baseLine, botPullMarker } from './base-line.js';
 
@@ -1397,7 +1398,13 @@ describe('a Feature whose pull request a person merged', () => {
 
 			expect(outcome.kind).toBe('nothing');
 			handedBack(world, before);
-			expect(loggedOf(world, 'baseMerge')).toMatchObject([{ end: 'undone', base: 'origin/main' }]);
+			// the Logbook says the Go was handed back, not that the build went on from the branch as it stood
+			const [undone] = loggedOf(world, 'baseMerge');
+			expect(undone).toMatchObject({ end: 'undone', base: 'origin/main', handedBack: true });
+			if (undone === undefined) throw new Error('no Base merge entry');
+			const words = decisionText(undone, DEFAULT_SIGNAL_NAMES).line;
+			expect(words).toContain('so the Go was handed back');
+			expect(words).not.toContain('went on');
 			expect(world.tracker.said('1').join('\n')).toContain('would conflict');
 		});
 
@@ -1495,6 +1502,7 @@ describe('a Feature whose pull request a person merged', () => {
 
 			expect(loggedOf(world, 'catchUp')).toMatchObject([{ end: 'none', base: 'origin/main' }]);
 			expect(loggedOf(world, 'baseMerge')).toMatchObject([{ end: 'undone', base: 'origin/main' }]);
+			expect(loggedOf(world, 'baseMerge')[0]).not.toHaveProperty('handedBack');
 			expect(handedCauses(world)).not.toContain('outOfReach');
 			expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
 			await conflictFixRuns(world);

@@ -51,6 +51,10 @@ describe('decisionText', () => {
 				'Base merge undone: merging origin/main would conflict, so the build went on from the branch as it stood'
 			],
 			[
+				{ kind: 'baseMerge', end: 'undone', base: 'origin/main', handedBack: true },
+				"Base merge undone: merging origin/main would conflict, and the branch's merged pull request is not taken in, so the Go was handed back"
+			],
+			[
 				{ kind: 'setup', command: 'npm ci', ok: true, again: 'check', checkAfter: 'green' },
 				'Setup `npm ci` ran again because the check was red, and the check then passed'
 			],

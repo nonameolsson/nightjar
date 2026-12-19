@@ -1160,7 +1160,13 @@ async function baseMerge(
 	const got = await tree.baseMerge();
 	if (got === 'none') return got;
 	const base = tree.at.base;
-	note({ kind: 'baseMerge', end: got === 'merged' ? 'merged' : 'undone', base });
+	note(
+		got === 'merged'
+			? { kind: 'baseMerge', end: 'merged', base }
+			: handBack
+				? { kind: 'baseMerge', end: 'undone', base, handedBack: true }
+				: { kind: 'baseMerge', end: 'undone', base }
+	);
 	const goes = handBack
 		? "; the branch's pull request merged and its work is not taken in, so the Go is handed back"
 		: '; it goes on as it was, and a Conflict fix takes the conflict';

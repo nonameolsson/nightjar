@@ -248,7 +248,7 @@ export type MergeOutcome =
 // What taking in the base that holds the branch's merged pull request came to: a merge commit, nothing to do, or a clash that left the branch as it was.
 export type CatchUp = 'merged' | 'none' | 'conflicts';
 
-// What `catchUpMerged` came to, and whether the branch's merged work is still not taken in: `pending` is true when the branch holds the merged pull request's head but not its merge commit, after the catch-up as well (a clash, or a base it could not replay). It is false when the catch-up took the base in, when the branch already holds the merge commit, and when the branch does not hold the merged head at all (it was rebuilt from the base). Only a pending branch is handed back for a clashing Base merge; any other keeps its Conflict fix.
+// What `catchUpMerged` came to, and whether the branch's merged work is still not taken in: `pending` is true when the branch holds the merged pull request's head but not its merge commit, and the base holds that head only under other hashes (a squash or rebase merge), after the catch-up as well (a clash, or a base it could not replay). It is false when the catch-up took the base in, when the branch already holds the merge commit, when the branch does not hold the merged head at all (it was rebuilt from the base), and when the base holds the merged head itself (a true merge, which any Base merge takes in). Only a pending branch is handed back for a clashing Base merge; any other keeps its Conflict fix.
 export interface CatchUpResult {
 	readonly end: CatchUp;
 	readonly pending: boolean;
@@ -1110,8 +1110,9 @@ export class GitWorktree implements Worktree {
 		// a branch rebuilt from the base does not hold the merged head, and one that holds the merge commit took it in already: neither has merged work outstanding
 		if (!(await this.isAncestor(merged.head, 'HEAD'))) return { end: 'none', pending: false };
 		if (await this.isAncestor(merged.mergeCommit, 'HEAD')) return { end: 'none', pending: false };
-		// from here the branch holds the merged head and not its merge commit: its merged work is not taken in, whatever stops the catch-up
-		if (await this.isAncestor(merged.head, base)) return { end: 'none', pending: true };
+		// a true merge: the base holds the branch's merged head under the same hash, so the merged work is taken in by any Base merge and a clash there is only over later work, a Conflict fix's
+		if (await this.isAncestor(merged.head, base)) return { end: 'none', pending: false };
+		// from here the branch holds the merged head and not its merge commit, and the base holds it under other hashes: its merged work is not taken in, whatever stops the catch-up
 		if (!(await this.isAncestor(merged.mergeCommit, base))) return { end: 'none', pending: true };
 		const before = await this.head();
 		// the replay runs off the branch, so a clash leaves the branch where it was

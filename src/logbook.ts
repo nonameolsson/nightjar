@@ -105,11 +105,12 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		again: z.literal('check').optional(),
 		checkAfter: z.enum(['green', 'red']).optional()
 	}),
-	// the Base merge a build run makes before its first Ticket (docs/adr/0034): `base`, the ref it merged in, was taken into the branch as one commit (`merged`), or the merge would have conflicted and was undone, the branch left as it stood (`undone`). A run whose branch holds the base writes none.
+	// the Base merge a build run makes before its first Ticket (docs/adr/0034): `base`, the ref it merged in, was taken into the branch as one commit (`merged`), or the merge would have conflicted and was undone, the branch left as it stood (`undone`). `handedBack` marks an undone merge on a branch whose pull request merged and whose merged work is not taken in: the Go was handed back, and the build did not go on (docs/adr/0059); left out otherwise. A run whose branch holds the base writes none.
 	z.object({
 		kind: z.literal('baseMerge'),
 		end: z.enum(['merged', 'undone']),
-		base: z.string()
+		base: z.string(),
+		handedBack: z.literal(true).optional()
 	}),
 	// the catch-up a build run makes for a branch whose pull request a person merged: the base `base` that holds the merge was taken into the branch (`merged`), the branch's later work clashed with it and the branch was left as it stood (`conflicts`), or there was nothing to take in (`none`). A branch with no merged pull request writes none.
 	z.object({

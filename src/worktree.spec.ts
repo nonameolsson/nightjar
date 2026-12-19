@@ -2012,4 +2012,22 @@ describe('the git worktree after its pull request merged', () => {
 		});
 		expect(await again.head()).toBe(head);
 	});
+
+	it('leaves no merged work outstanding after a true merge, whose base holds the merged head itself', async () => {
+		const { base, branch, open, clone, merged } = await landed();
+		// a merge commit on the base whose second parent is the branch's head, as a "Create a merge commit" merge makes
+		sh('-C', clone, 'fetch', '-q', 'origin', branch);
+		sh('-C', clone, 'merge', '-q', '--no-ff', '-m', 'Merge pull request #8', 'FETCH_HEAD');
+		const mergeCommit = sh('-C', clone, 'rev-parse', 'HEAD');
+		sh('-C', clone, 'push', '-q', 'origin', base);
+
+		const again = await open();
+		const head = await again.head();
+		// nothing to replay, and a later clashing Base merge is a Conflict fix's, not a hand-back
+		expect(await again.catchUpMerged({ head: merged.head, mergeCommit })).toEqual({
+			end: 'none',
+			pending: false
+		});
+		expect(await again.head()).toBe(head);
+	});
 });
