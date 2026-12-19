@@ -114,6 +114,6 @@ Give the Go ([`factory-go`](reference/signals.md#factory-go)) on a Feature whose
 
 A branch with nothing outstanding is never handed back: one that took the base in on an earlier Go, or that you rebuilt from the base, builds as before, and a Base merge that clashes later goes to a Conflict fix.
 
-Staleness here means a clash, not a count of commits behind. There is no flag to build anyway: deleting the branch is how you say it.
+Staleness here means a clash, not a count of commits behind. There is no flag to build anyway: deleting the branch is how you say it. Why: [ADR 0059](../adr/0059-a-go-on-a-merged-branch-that-clashes-with-its-base-is-handed-back.md).
 
 Next: [Run it](run.md)
