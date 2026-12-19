@@ -175,9 +175,11 @@ import {
 	NOTE_MOST,
 	postReply,
 	pullOf,
+	QUESTIONS_FRESH_MS,
 	recordSent,
 	replyInput,
 	sentReplies,
+	sharedQuestions,
 	type ReplyPoster,
 	type SentReply
 } from './ui-reply.js';
@@ -5874,6 +5876,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	};
 
 	// The Feature page's write to the Code host (docs/adr/0054), `POST /features/<id>/reply?question=<id>` with `{ letter, note }`: the person's pick on one of their Open issues, posted as their reply on the Feature's draft pull request (src/ui-reply.ts). A request that shows another site is refused before anything is read or written; a run under `--watch` is woken, so a Feedback round that the pick completes starts now.
+	// the picks a press of Send posts together check their questions against one read of the Code host (src/ui-reply.ts)
+	const askedOnce = sharedQuestions(QUESTIONS_FRESH_MS, () => clockNow().getTime());
 	const answerReply = (req: IncomingMessage, res: ServerResponse, port: number) => {
 		const say = ({ status, body }: { status: number; body: object }) => {
 			res.writeHead(status, {
@@ -5918,7 +5922,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				.then((host) =>
 					typeof host === 'string'
 						? { status: 404, body: { ok: false, why: host } }
-						: postReply(host, pull, question, input)
+						: postReply(askedOnce(host), pull, question, input)
 				)
 				.then(
 					(answer) => {

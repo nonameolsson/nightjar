@@ -10,6 +10,14 @@ Before, a background tab the browser froze, or a stalled connection, made the pa
 
 Feature: #1374.
 
+## 2026-12-18 — Improved — Faster replies from the Feature page
+
+Send your picks on a Feature's Open issues and they reach the pull request together, with each row showing it is on its way.
+
+Before, Send posted one reply after another, each reading the Review's questions from the Code host again, so three picks took three times as long behind one line of words. Now the picks go out at once and share one read of the questions. Each row says Sending, its number ringed by a turning arc, and turns to Sent as its reply lands; the line beside the button counts how many are sent.
+
+Decision: `docs/adr/0054-the-feature-page-posts-a-persons-pick-as-their-reply.md`.
+
 ## 2026-12-18 — Fixed — The Go takes a stray ready Signal off a Lone issue or a Feature
 
 A Lone issue or a Feature no longer shows `ready-for-agent` beside `ready-for-human` or `needs-info`.

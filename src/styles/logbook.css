@@ -70,6 +70,11 @@
 .lb-list li[data-state="sent"]:not([data-pending="true"]) .lb-ix > span { display: none; }
 .lb-list li[data-state="sent"]:not([data-pending="true"]) .lb-ix svg { display: block; }
 .lb-list li[data-state="words"] .lb-ix { border-style: dashed; }
+/* a reply on its way to the pull request: its ring gives way to an Accent arc that runs round it until the reply lands, and its line reads Sending; the one other loop on the page, as work in flight moves */
+.lb-ix { position: relative; }
+.lb-list li[data-sending="true"] .lb-ix { border-color: color-mix(in oklab, var(--accent) 22%, var(--line)); color: var(--accent); }
+.lb-list li[data-sending="true"] .lb-ix::before { animation: turn 0.9s linear infinite; border: 1.5px solid transparent; border-radius: inherit; border-top-color: var(--accent); content: ""; inset: -1.5px; position: absolute; }
+.lb-list li[data-sending="true"] summary { cursor: progress; }
 .lb-q { flex: 1; font-size: var(--text-md); line-height: 1.45; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lb-q b { color: var(--muted); font-size: var(--text-xs); font-weight: 600; margin-right: var(--space-1); }
 .lb-list details[open] .lb-q { font-weight: 600; white-space: normal; }
