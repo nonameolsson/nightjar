@@ -190,6 +190,52 @@ describe('the Review section of a pull request', () => {
 		);
 	});
 
+	it('names each spec and its result beside its criterion, and lists a criterion the Spec axis did not list as it words it', () => {
+		const verified = (result: 'met' | 'not met' | 'not verified', over = {}) => ({
+			ticket: '101',
+			criterion: 'it escapes',
+			result,
+			...over
+		});
+		const criteria = [
+			{
+				ticket: 101,
+				criterion: 'it escapes',
+				status: 'met',
+				evidence: 'src/a.ts:2',
+				verified: verified('met', { spec: 'v/a.spec.ts' })
+			},
+			{
+				ticket: 101,
+				criterion: 'it keeps',
+				status: 'not met',
+				evidence: '',
+				verified: verified('not met', {
+					criterion: 'it keeps',
+					spec: 'v/b.spec.ts',
+					reason: 'FAIL v/b.spec.ts\nAssertionError'
+				})
+			},
+			{
+				ticket: 102,
+				criterion: 'it logs',
+				status: 'unverified',
+				evidence: '',
+				verified: verified('not verified', { ticket: '102', criterion: 'it logs', reason: 'prose' })
+			}
+		] as const;
+		const unlisted = [
+			verified('met', { ticket: '103', criterion: 'it names', spec: 'v/c.spec.ts' })
+		];
+		const section = reviewSection([review({ ...changes, criteria: [...criteria], unlisted })]);
+		expect(section).toContain(
+			'- [x] #101 it escapes (src/a.ts:2) [Verifier, spec `v/a.spec.ts`: met]\n' +
+				'- [ ] #101 not met: it keeps [Verifier, spec `v/b.spec.ts`: not met, FAIL v/b.spec.ts]\n' +
+				'- [ ] #102 unverified: it logs [Verifier, no spec: not verified, prose]\n' +
+				'- [x] #103 it names [Verifier, spec `v/c.spec.ts`: met]'
+		);
+	});
+
 	it('lists what the last Review still asks for as open', () => {
 		const section = reviewSection([review(changes)]);
 		expect(section).toContain('### Still open\n\n- `src/marks.ts:3`: It escapes twice.');

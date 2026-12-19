@@ -68,6 +68,7 @@ export type SlotKind =
 	| 'proofRound'
 	| 'stepRound'
 	| 'review'
+	| 'verify'
 	| 'reviewRound'
 	| 'pullCheckFix'
 	| 'conflictFix'
@@ -83,6 +84,7 @@ const KINDS: Readonly<Record<Building['step'], SlotKind>> = {
 	proof: 'proofRound',
 	step: 'stepRound',
 	review: 'review',
+	verify: 'verify',
 	reviewRound: 'reviewRound',
 	pullChecks: 'pullCheckFix',
 	conflicts: 'conflictFix',

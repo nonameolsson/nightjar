@@ -154,7 +154,8 @@ const BuildingSchema = z.looseObject({
 		'conflicts',
 		'feedback',
 		'reviewRound',
-		'preflight'
+		'preflight',
+		'verify'
 	]),
 	round: z.number().nullable(),
 	rounds: z.number().nullable(),

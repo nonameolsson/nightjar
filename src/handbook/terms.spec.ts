@@ -216,6 +216,16 @@ describe('markTerms', () => {
 		expect(linkedTerms(marked)).toEqual(['term-feature', 'term-ticket', 'term-review', 'term-go']);
 	});
 
+	it('marks inside a details block, and counts its terms with the page', () => {
+		const marked = markTerms(
+			article(
+				'A Feature.\n\n<details>\n<summary>More</summary>\n\nThen a Ticket and a Feature.\n\n</details>'
+			).blocks,
+			TERMS
+		);
+		expect(linkedTerms(marked)).toEqual(['term-feature', 'term-ticket']);
+	});
+
 	it('starts over in each list item when the scope is an item, and never when it is a page', () => {
 		const blocks = article('- A Feature.\n- A Feature.\n\n## Next\n\nA Feature.').blocks;
 		const count = (scope: 'item' | 'page') =>
@@ -254,6 +264,16 @@ describe('neverMarked', () => {
 		expect(neverMarked(terms, [a]).map(({ term: t, written }) => [t.name, written])).toEqual([
 			['Sandbox', 'sandbox']
 		]);
+	});
+
+	it('reads a term written only inside a details block', () => {
+		const a = readArticle(
+			'docs/articles/a.md',
+			'# A\n\n<details>\n<summary>More</summary>\n\nThe sandbox runs it.\n\n</details>\n'
+		);
+		expect(
+			neverMarked([term('Sandbox')], [a]).map(({ term: t, written }) => [t.name, written])
+		).toEqual([['Sandbox', 'sandbox']]);
 	});
 
 	it("passes a term written only on its home or on the dictionary's page", () => {

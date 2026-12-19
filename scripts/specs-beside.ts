@@ -40,8 +40,6 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
 	'src/review-choices.ts':
 		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
-	'src/run.ts':
-		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
 	'src/tracker.ts':
 		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
 	'src/code-host.ts':
@@ -54,8 +52,20 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 		'#1214 added only the optional `LimitWarning.login` type; the wording and the standing of a reading are unchanged, and src/status.spec.ts (a run keeps only its own login’s readings) and src/run-banner.spec.ts (a Pause hides its window’s warning) hold the new behaviour.',
 	'src/adapters.ts':
 		'#768 added only the optional `Seams.alertmanager` type, which makeAdapters never reads: intake passes it to the alertmanager module, and src/intake.spec.ts and src/alertmanager.spec.ts hold what it carries.',
+	'src/ledger.ts':
+		'#462 added only `verify` to the step names the ledger’s zod enum takes; no other behaviour changed, and src/build.spec.ts (the Verifier) writes and reads a `verify` line through it.',
+	'src/status.ts':
+		'#462 added only `verify` to the step names status.json’s zod enum takes; no other behaviour changed, and src/build.spec.ts (the Verifier) marks the run building in that step.',
+	'src/spend.ts':
+		'#462 added only `verify` to the BuildStep type and its comment; no behaviour changed, and src/build.spec.ts (the Verifier) holds the cost of its Session.',
+	'src/run.ts':
+		'a doc comment above an export, which the package’s Reference shows (scripts/site/reference.spec.ts holds that every export has one), and #462 added only `verify` to the SlotKind type and its KINDS list, so a Slot can say it is in the Verifier; src/run-status.spec.ts and src/ui.spec.ts hold how a Slot’s kind reads.',
+	'src/ui-measures-tab.ts':
+		'#462 added only the word `Verifier`, the glossary’s name, for the `verify` step in a table of step names; no behaviour changed.',
 	'src/proof.ts':
-		'#1142 moved `criterionKey` to src/prompt.ts, where the unverified-criterion rule shares it, and imports it back; behaviour is unchanged, `keptTests` in proof.spec.ts holds the matching (spacing, list marker, checkbox ignored) through it, and prompt.spec.ts holds the helper.'
+		'#1142 moved `criterionKey` to src/prompt.ts, where the unverified-criterion rule shares it, and imports it back; behaviour is unchanged, `keptTests` in proof.spec.ts holds the matching (spacing, list marker, checkbox ignored) through it, and prompt.spec.ts holds the helper. #462 only exported `entryOf` and `didNotLoad` for src/verifier.ts: `entryOf` picks the `tests` entry that runs a spec, and `didNotLoad` tells a spec that failed to load from one that ran red. Their behaviour is unchanged: `testsToProve` in proof.spec.ts holds `entryOf` and `verdictsOf` (a file that did not load) holds `didNotLoad`, and src/verifier.spec.ts holds the Verifier’s use of each, in `planSpecs` and in `verifyRun` (a spec that failed to load is not called not met).',
+	'src/ui.ts':
+		'one added call to shippedHandbook() as the server starts, so the first page does not wait while every Article is parsed; what each page shows is unchanged, and handbook.spec.ts holds that shippedHandbook() reads once and gives the same Handbook on every later call. #1374 moved the live streams (`listen`, `refresh`) out of `startUi` into src/ui-streams.ts, called through `pageStreams()`; what each stream sends a client that reads is unchanged, the ui specs that open `/events`, a Feature’s and a Session’s stream hold it unchanged, and src/ui-streams.spec.ts holds the streams, a client that stops reading included.'
 };
 
 // A source file a spec sits beside: a .ts under src/ that is not a spec, a stand-in, a contract suite or a barrel.

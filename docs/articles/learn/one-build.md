@@ -1,0 +1,148 @@
+# One build, start to finish
+
+An agent left alone says "done" when it isn't, and touches what it shouldn't.
+
+You ask it for a toggle and come back to "All done!", with three tests failing. Or it pushed to `main`, upgraded a library you pinned, or rewrote a file no one asked about. You weren't there to stop it, and you can't take its word for what it did.
+
+So Nightjar never takes the agent's word. It walls the agent in, runs your own check on what it wrote, and keeps only what passes. What you get back is a draft pull request to read, and one note on the Feature that says where it stands.
+
+## A Build: from the Go to the draft
+
+A **Build** is one go at one Feature: the work that starts when Nightjar takes the Go. It ends with a draft pull request, or with the Feature handed back to you. Each Go starts a new Build, which goes on from the branch the last one left.
+
+Here is a Build, from start to finish:
+
+1. Nightjar makes the Feature its own copy of your repo, a worktree on the Feature's branch, under `~/.nightjar/worktrees/`. Your checkout is never touched.
+2. It runs `factory.json`'s [`setup`](../reference/factory-json.md#setup) there, to install what the build needs.
+3. For each Ticket, in Build order, a **Session** of the Coding agent builds it, in the sandbox.
+4. Nightjar runs your **check**. Red, the Session gets fix rounds. Green, the Ticket becomes one commit.
+5. After the last Ticket, Nightjar pushes the branch and opens one **draft pull request**.
+
+All along, the **Status note** on the Feature says where the Build stands. The rest of this page takes each step in turn.
+
+## The Coding agent and its Session
+
+The **Coding agent** is the program that writes the code: Claude Code. A **Session** is one run of it on one piece of work, such as one Ticket.
+
+Each Ticket gets a fresh Session. It reads your repo, the Feature's spec, its own Ticket and the [Trusted comments](signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent) on it. It edits files and runs the commands you allowed. Then it reports: the Ticket is built, or it has a question. A question hands the Ticket back to you with [needs info](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back).
+
+The agent never commits, pushes or touches your Tracker. Nightjar does all three, once it has checked the work.
+
+## The sandbox: what the agent can reach
+
+Every Session runs in Claude Code's **sandbox**. There the agent can change the Feature's own copy of your repo, and nothing else. It has no network. It cannot commit, push, switch branches or run `gh`. No key in `factory.json` loosens this, not even a list of domains. The one exception is localhost: a [Workflow](shape-the-build.md) with [`localNetwork`](../reference/factory-json.md#workflowsnamelocalnetwork) lets its Steps reach your app there, and nothing else.
+
+Inside the sandbox, the agent may run only the commands `factory.json`'s [`allowedCommands`](../reference/factory-json.md#allowedcommands) lists, such as `npm test`. That is enough to test its own work. Any other command is refused.
+
+With no network, the agent cannot install anything: `npm install` fails. So Nightjar runs [`setup`](../reference/factory-json.md#setup) for it, outside the sandbox, before the first Session. Put your installs there, such as `npm ci`.
+
+<details>
+<summary>How the sandbox holds</summary>
+
+- It is Seatbelt on macOS, and bubblewrap on Linux and WSL2.
+- It holds every Session, not only a Ticket's build: the [Verifier](../verifier.md) too.
+- It fails closed: a command it cannot hold does not run, and is never tried again outside it.
+- No hooks run in a Session.
+- Nightjar runs [`setup`](../reference/factory-json.md#setup) and the check itself, outside the sandbox, so they may reach the network.
+
+Why it was built this way: [ADR 0005](../../adr/0005-every-session-runs-in-the-sandbox-with-no-network.md).
+
+</details>
+
+## The check: done means green
+
+The agent says it is done. Nightjar does not take its word: it runs your repo's **check**, `factory.json`'s [`check`](../reference/factory-json.md#check). That is your own command, such as `npm test`, `make check` or `pytest`. Exit 0 means the work is good. Anything else means it is not.
+
+Nightjar runs the check itself, outside the sandbox. So the answer is your check's, not the agent's.
+
+Make it what your CI runs. A check that can't fail, such as `true`, checks nothing, and every Ticket passes it.
+
+## Fix rounds and quick rounds
+
+A red check does not end the Ticket. It starts a **fix round**: Nightjar resumes the same Session and hands it the check's report, with the failing tests and their errors. The agent fixes what failed, and the check runs again.
+
+A Ticket gets a set number of fix rounds ([Limits](../limits.md)). They stop early when a round leaves the same failure as the round before. If the check is still red, Nightjar hands the Ticket back to you with needs info, and the Build stops there.
+
+A **quick round** is a fix round for a faster command. Set `factory.json`'s [`quickCheck`](../reference/factory-json.md#quickcheck) to your typecheck or lint. Nightjar runs it before the check. When it is red, a quick round mends it, and the slower check waits. After a few quick rounds the check runs anyway ([Limits](../limits.md)).
+
+What a fix round is told about a red check, and what a quick round costs, are in [`quickCheck`](../configure.md#quickcheck-a-fast-check-first).
+
+## One commit per Ticket
+
+Once the check is green, Nightjar commits the Ticket: one commit per Ticket. Its message holds the Session's summary and its Assumptions. A trailer names the Ticket, such as `Factory-Ticket: #43`.
+
+Then the next Ticket starts a fresh Session, on top of that commit. So the branch reads as the Feature's Tickets, in order, one commit each.
+
+The trailers are how a later Build knows which Tickets are built. It reads them, and builds only the Tickets with no commit yet.
+
+## Assumptions: where the agent guessed
+
+A Ticket never says everything. Where it leaves a choice open, the Session picks, builds on it, and says so. Each **Assumption** is one plain sentence that names the choice, and why when that is not obvious.
+
+A choice the Session should not make alone is a question instead, and the Ticket comes back to you.
+
+Nightjar keeps the Assumptions in the Ticket's commit message, and lists them in the draft pull request under **Check these choices**, by Ticket. Read them right after [Your move](../pull-request.md#your-move). They are where the agent guessed, so they are where it may have guessed wrong.
+
+## The draft pull request
+
+After the last Ticket, the [Review](the-review.md) reads the whole change before the draft opens.
+
+Then Nightjar pushes the branch and opens one **draft pull request** on your Code host. The branch is named `factory/<id>-<title>`, which `factory.json`'s [`branchPrefix`](../reference/factory-json.md#branchprefix) changes. It holds one commit per Ticket.
+
+The pull request stays a draft, unless you turn on `factory.json`'s [`publish`](../reference/factory-json.md#publish). Nightjar never merges it. You read it, and you merge it.
+
+Merging it closes your Tickets. On GitHub each built Ticket is listed as `Closes #N`. Once every Ticket is built and the check passes, the Feature is listed too, so it closes with its Tickets. A draft that holds only some of the Tickets leaves the Feature open.
+
+<details>
+<summary>How it closes Tickets off GitHub</summary>
+
+- An Azure DevOps work item is listed as `AB#N`. The [Azure Boards app](https://learn.microsoft.com/azure/devops/boards/github/) links it, once the app is installed on the repo.
+- On Azure Repos, each built Ticket from Azure DevOps Boards in the same organization is attached as a linked work item. A Ticket from anywhere else is linked by its page, as Azure Repos reads `#N` as one of its own work items.
+- Azure Repos keeps only so much of a description. Nightjar cuts a longer one, but never its references.
+- A Tracker module's Ticket is listed in that module's own words.
+
+</details>
+
+## The Status note: where it stands
+
+You are not at the terminal. So Nightjar keeps one comment on the Feature, the **Status note**, and rewrites it as the Build goes. An edited comment notifies no one, so the note never pings you.
+
+Here is the note on #42 while its second Ticket builds:
+
+```text
+**Building**: Ticket 2 of 2: Add the toggle to settings
+
+**Tickets**
+
+- #43 Add a dark theme: built
+- #44 Add the toggle to settings: building
+```
+
+From the top, it holds:
+
+- **The headline**: a word for where the Feature stands, such as **Building**, **Waiting on you** or **Pull request**, and one sentence.
+- **The Tickets**, each built, building or waiting.
+- **The pull request**, once there is one.
+- **The Next step**, when there is something for you to do ([The Next step](signals-and-the-go.md#the-next-step)).
+- **Earlier runs**: one line for each earlier Build, with the headline it ended on.
+
+The note changes as the Build goes:
+
+| When | The headline |
+| --- | --- |
+| Nightjar takes #42 | **Building**: Ticket 1 of 2: Add a dark theme |
+| #43 is committed and #44 starts | **Building**: Ticket 2 of 2: Add the toggle to settings |
+| The draft opens | **Pull request**: Nightjar built 2 of 2 Tickets into a draft pull request. |
+| You merge it, and the next run sees it | **[Merged](talk-back.md#merged-the-wait-is-over)**, with a link to the pull request |
+
+When the draft opens, the note gains the pull request's link, and a Next step: review it, and merge it when it is right.
+
+When Nightjar needs you, the headline says **Waiting on you**, with why and the Next step. But an edit sends no notification. So Nightjar also posts a new comment that says the same, and that one reaches you.
+
+## What it unlocks
+
+You can leave a Build alone. The agent cannot reach past its copy of your repo. Nothing is committed that your own check did not pass. And everything it guessed is written down for you to read.
+
+So the draft you open in the morning is worth reading: one commit per Ticket, green, with its guesses listed. One glance at the Feature's Status note tells you where it stands, without opening a terminal.
+
+Next: [Why a build stopped: the Cause](the-cause.md)

@@ -36,6 +36,9 @@ function mapSelect(id: string | null | undefined, reveal = true): boolean {
 		if (on) a.setAttribute('aria-current', 'true');
 		else a.removeAttribute('aria-current');
 	}
+	// a Review's round or fix, on the map and as a row of the phone's list, says whether its entries are the panel that shows
+	for (const o of document.querySelectorAll<HTMLElement>('[data-open]'))
+		o.setAttribute('aria-expanded', String(o.dataset.open === id));
 	if (reveal) {
 		// a box the person picks brings its detail in; a live swap keeps it still
 		panel.classList.remove('wf-in');
@@ -69,7 +72,45 @@ function mapRestore(x?: number) {
 	if (region && kept) region.scrollLeft = x;
 	mapEdge();
 }
+// opens the entries of a round or a fix under the map, or, where they are open, gives the page back to the Review's own panel; the control keeps the focus, and the address names what shows (`#review-round-2`)
+function mapOpen(control: HTMLElement | SVGElement) {
+	const was = control.getAttribute('aria-expanded') === 'true';
+	const target = was ? control.dataset.part : control.dataset.open;
+	if (!target || !mapSelect(target)) return;
+	mapChosen = target;
+	// a screen reader hears which entries now show, as it does for a part
+	mapSay(target);
+	history.replaceState(null, '', '#' + encodeURIComponent(target));
+	// a row of the phone's list opens a panel that may sit below the fold: bring it into view
+	if (!was && control.closest('.lb-stack'))
+		document.getElementById(target)?.scrollIntoView({ block: 'nearest' });
+}
+document.addEventListener('keydown', (e) => {
+	const t = e.target instanceof Element ? e.target : null;
+	// a round on the map is a group, not a button, so it answers Enter and Space itself
+	if (
+		(e.key === 'Enter' || e.key === ' ') &&
+		t instanceof SVGElement &&
+		t.matches('g[data-open]')
+	) {
+		e.preventDefault();
+		mapOpen(t);
+		return;
+	}
+	// Escape closes the entries open, and leaves the focus where it is; typing in a field of the page (a reply, a note) keeps its own Escape
+	const typing =
+		t instanceof HTMLElement && t.matches('input, textarea, select, [contenteditable]');
+	if (e.key === 'Escape' && !e.defaultPrevented && !typing) {
+		const open = document.querySelector<HTMLElement>('[data-open][aria-expanded="true"]');
+		if (open) mapOpen(open);
+	}
+});
 document.addEventListener('click', (e) => {
+	const control = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-open]') : null;
+	if (control) {
+		mapOpen(control);
+		return;
+	}
 	const a = e.target instanceof Element ? e.target.closest<HTMLElement>('a[data-box]') : null;
 	const box = a ? a.dataset.box : undefined;
 	if (box !== undefined && mapSelect(box)) {

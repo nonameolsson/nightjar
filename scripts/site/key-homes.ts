@@ -25,6 +25,7 @@ export const KEY_HOMES: Readonly<Record<string, string>> = {
 	review: 'configure.md#review',
 	limits: 'limits.md#every-limit-its-default-and-its-key',
 	preflight: 'preflight.md',
+	verifier: 'configure.md#verifier-test-each-acceptance-criterion',
 	survey: 'survey.md',
 	explore: 'explore.md#what-it-costs',
 	signals: 'configure.md#signals-rename-the-labels',
@@ -49,8 +50,7 @@ export const KEY_HOMES: Readonly<Record<string, string>> = {
 	setup: 'configure.md#setup-install-what-the-build-needs',
 	ports: 'configure.md#ports-reserve-ports-for-a-run',
 	pullChecks: 'configure.md#pullchecks-fix-red-ci-on-the-drafts',
-	// no section explains the Conflict fix yet; its definition is in the Extras of words.md
-	conflicts: 'words.md#extras',
+	conflicts: 'learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in',
 	publish: 'configure.md#publish-take-ready-drafts-out-of-draft'
 };
 

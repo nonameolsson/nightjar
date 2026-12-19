@@ -74,7 +74,7 @@ Then take [`needs-info`](reference/signals.md#needs-info) off, put [`ready-for-a
 
 ## A Feature stopped because GitHub or the network was unreachable
 
-Nothing in the Feature is wrong, and you need not do anything yet: Nightjar tries it again by itself. A build that stops on a **passing fault** (the network, a service that is overloaded or unreachable) gets the Go back, a Status note that says **Paused** until its next try, and a comment that names the fault and the time. It takes the Feature again on its own, 5 and then 15 minutes later, three tries in all.
+Nothing in the Feature is wrong, and you need not do anything yet: Nightjar tries it again by itself. A build that stops on a **passing fault** (the network, a service that is overloaded or unreachable) gets a [Retry](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later): the Go back, a Status note that says **Paused** until its next try, and a comment that names the fault and the time. It takes the Feature again on its own, 5 and then 15 minutes later, three tries in all.
 
 In [`nightjar ui`](reference/cli.md#nightjar-ui), the Feature is not in **Your move**. **Building** lists it beside the Queue with its Cause, **Passing fault**, the fault's first line, the try that comes (`next try 2 of 3`) and a countdown, and the Board's Queue shows the same line. Its Logbook page (`/features/42`) lists each try with its fault.
 
@@ -96,6 +96,12 @@ The Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment t
 
 Do what its **Next step** says: run the check on that branch yourself, fix what fails, and push the fix to the branch. Then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar takes in your push and goes on from there.
 
+## The check fails on missing dependencies
+
+The check stops at its first step with an error such as `Cannot find type definition file for 'node'`, though your `package.json` and lock file name the dependency. The Feature's worktree has a missing or half installed `node_modules`, often after an install the network cut short. No change to the branch mends it, and a Session cannot reinstall: it has no network. Nightjar tries to mend it first by running [`setup`](configure.md#setup-install-what-the-build-needs) again ([When the check is red](red-check.md)).
+
+When it hands the Feature back with the Cause **Machine problem**, its **Next step** names the worktree and the command. Run your `setup` command in that worktree with the network up, until it ends cleanly. Then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar goes on from the branch. A repo with no `setup` command: add one, or install the dependencies by hand in the worktree.
+
 ## The check fails on every Ticket
 
 Run your check yourself on a clean checkout. If it fails there, Nightjar can't make it pass either. Fix it first, then give the Go again.
@@ -115,7 +121,7 @@ Only comments from people with write access (or on the `trusted` list in `factor
 
 ## Nothing is happening, and the terminal says it paused
 
-The daily limit (or your Claude plan's limit) was reached. Nightjar waits and carries on by itself. Raise `dailyUsd` in your own settings if you want it to do more each day ([Your own settings](settings.md)).
+The daily limit (or your Claude plan's limit) was reached. Nightjar [pauses](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) and carries on by itself. Raise `dailyUsd` in your own settings if you want it to do more each day ([Your own settings](settings.md)).
 
 If it says the Claude Code login **failed to authenticate**, your login expired or was signed out. Nightjar left the labels as they were. A [`--watch`](reference/cli.md#nightjar-build) run stops on it rather than trying again every 30 minutes. Sign in again with `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login for unattended runs](unattended.md#keep-the-login).
 

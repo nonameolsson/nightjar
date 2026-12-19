@@ -26,6 +26,17 @@
 			"unreadable-lines": "articles/logbook.md"
 		}
 	},
+	"words": {
+		"anchors": {
+			"the-story-in-one-paragraph": "articles/learn/what-nightjar-solves.md#how-it-works",
+			"the-work": "articles/words.md#features-and-tickets",
+			"where-things-are": "articles/words.md#features-and-tickets",
+			"steering-signals": "articles/words.md#signals-and-the-go",
+			"while-it-runs": "articles/words.md#watching-from-afar",
+			"building-and-checking": "articles/words.md#one-build-start-to-finish",
+			"extras": "articles/words.md#beyond-one-build"
+		}
+	},
 	"ui": {
 		"anchors": {
 			"running": "articles/ui.md#building"

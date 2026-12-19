@@ -329,6 +329,19 @@ describe('waitingCommentText', () => {
 		);
 	});
 
+	it('quotes output no pull request holds, such as a failed setup rerun’s, beside the pull request', () => {
+		const text = waitingCommentText({
+			...COMMENT,
+			output: 'npm ERR! network is unreachable',
+			quoteOutput: true,
+			pull: { url: 'https://example.test/o/app/pull/9' }
+		});
+		expect(text).toContain('The pull request: https://example.test/o/app/pull/9');
+		expect(text).toContain('```\nnpm ERR! network is unreachable\n```');
+		// the pull request's line comes before the output it does not hold
+		expect(text.indexOf('The pull request')).toBeLessThan(text.indexOf('npm ERR!'));
+	});
+
 	it('names a pull request that has no section of its own', () => {
 		const pull = { url: 'https://example.test/o/app/pull/9' };
 		const text = waitingCommentText({ ...COMMENT, pull });
@@ -420,6 +433,25 @@ describe('waitingCommentText', () => {
 });
 
 describe('statusNoteText', () => {
+	it('lists a Lone issue’s Ticket contract faults under its Cause, and none on a note without them', () => {
+		const faults = [
+			'It has no "Acceptance criteria" heading with a checklist under it; add the heading with "- [ ]" items.',
+			'Its **Model:** line has no value; give it one or leave the line out.'
+		];
+		const note = text({
+			state: 'waiting',
+			sentence: 'Nightjar built nothing.',
+			cause: 'contract',
+			faults
+		});
+		const list = faults.map((f) => `- ${f}`).join('\n');
+		expect(note).toContain(`**Cause**: Ticket to fix`);
+		expect(note.indexOf(list)).toBeGreaterThan(note.indexOf('**Cause**: Ticket to fix'));
+		expect(
+			text({ state: 'waiting', sentence: 'Nightjar built nothing.', cause: 'contract', faults: [] })
+		).toBe(text({ state: 'waiting', sentence: 'Nightjar built nothing.', cause: 'contract' }));
+	});
+
 	it('opens with the hidden marker, then the state word and the sentence', () => {
 		const note = text({});
 		expect(note.split('\n').slice(0, 2)).toEqual([

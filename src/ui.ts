@@ -12,7 +12,7 @@ import { lastRepo, ledgerPath, readEntries } from './ledger.js';
 import { localDay, onNoFeature, sessionEndOf, type Entry } from './spend.js';
 import { inProject, namesRepo, repoOfItem } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
-import { loadConfig, publishOn } from './config.js';
+import { DEFAULT_REVIEW_FIX_ROUNDS, loadConfig, publishOn } from './config.js';
 import {
 	checkCommands,
 	featureTotals,
@@ -175,9 +175,11 @@ import {
 	NOTE_MOST,
 	postReply,
 	pullOf,
+	QUESTIONS_FRESH_MS,
 	recordSent,
 	replyInput,
 	sentReplies,
+	sharedQuestions,
 	type ReplyPoster,
 	type SentReply
 } from './ui-reply.js';
@@ -297,6 +299,7 @@ import {
 import { sessionContext, sessionResults, type CheckResult } from './session-context.js';
 import { contextHtml, resultsHtml, verdictHtml } from './ui-session-context.js';
 import { compareWith, triesOf } from './session-compare.js';
+import { pageStreams } from './ui-streams.js';
 import { viewPatch, viewPatched } from './view-patch.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
@@ -1548,6 +1551,16 @@ function publishes(root: string): boolean {
 		return publishOn(loadConfig(root).publish);
 	} catch {
 		return false;
+	}
+}
+
+// The Review rounds the repo's factory.json gives a build (`review.fixRounds`), for a Logbook map whose run recorded none; undefined where the Review is off or the config cannot be read.
+function reviewFixRounds(root: string): number | undefined {
+	try {
+		const { review } = loadConfig(root);
+		return review?.enabled === false ? undefined : (review?.fixRounds ?? DEFAULT_REVIEW_FIX_ROUNDS);
+	} catch {
+		return undefined;
 	}
 }
 
@@ -4960,7 +4973,9 @@ export function logbookMain(
 	// the page posts a person's pick on their Open issues as their reply (docs/adr/0054): the banner draws each one's Choices as a form
 	canReply = false,
 	// the replies the page posted on the Feature's Open issues, by question (`.factory/replies.json`), so the form says what it sent
-	sent: ReadonlyMap<string, SentReply> = new Map()
+	sent: ReadonlyMap<string, SentReply> = new Map(),
+	// the Review rounds factory.json gives a build (`reviewFixRounds`): the map's limit where the Logbook records none
+	fixRounds?: number
 ): Html {
 	// a merged Feature is on none of the Tracker's lists: its pull request names it, as the Board does
 	const title = featureTitles(view, tracker?.last ?? null, code).get(book.feature);
@@ -5015,7 +5030,7 @@ export function logbookMain(
 				? html``
 				: html`<p class="meta">${countText(sessions, doing !== null)}</p>`
 		]);
-	const parts = partsOf(book, doing);
+	const parts = partsOf(book, doing, fixRounds);
 	if (parts.length === 0) {
 		return html`${head}${lost}${note}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`;
 	}
@@ -5096,7 +5111,7 @@ export function logbookMain(
 		lost,
 		standing,
 		html`<div class="wf-body lb-body"><div class="wf-main">`,
-		runCard(withMerge(parts, merged), entries),
+		runCard(withMerge(parts, merged), entries, links.from),
 		// the whole Logbook, folded: the open part's entries are under the map already
 		html`<section class="wf-card lb-all" aria-labelledby="all"><details data-key="all">`,
 		html`<summary><h2 id="all">Every entry</h2> <small>${entriesText(book.items.length)}</small></summary>`,
@@ -5201,7 +5216,9 @@ export function logbookPage(
 	// the page posts a person's pick on their Open issues (`logbookMain`)
 	canReply = false,
 	// the replies it posted there (`logbookMain`)
-	sent: ReadonlyMap<string, SentReply> = new Map()
+	sent: ReadonlyMap<string, SentReply> = new Map(),
+	// the Review rounds factory.json gives a build (`logbookMain`)
+	fixRounds?: number
 ): Html {
 	// the events bring the page's content again, whose links to a Session name the same view as the page's own
 	const events = escape(
@@ -5212,7 +5229,19 @@ export function logbookPage(
 	return shell(
 		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null, code)}Logbook of ${idText(book.feature)}`,
 		html`Logbook`,
-		logbookMain(book, view, links, summaryOf, tracker, actions, code, goOn, canReply, sent),
+		logbookMain(
+			book,
+			view,
+			links,
+			summaryOf,
+			tracker,
+			actions,
+			code,
+			goOn,
+			canReply,
+			sent,
+			fixRounds
+		),
 		links,
 		{
 			events,
@@ -5613,7 +5642,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			pullsNow(),
 			featureGo(feature),
 			canPost,
-			sentReplies(o.root, feature)
+			sentReplies(o.root, feature),
+			reviewFixRounds(o.root)
 		);
 	// a Feature's Logbook in another repo the run builds in, read from that repo's root
 	const otherLogbookNow = (feature: string, at: string, from: View | null) =>
@@ -5625,7 +5655,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			tracker?.lists(),
 			featureActions(at, feature),
 			undefined,
-			featureGo(feature)
+			featureGo(feature),
+			false,
+			new Map(),
+			reviewFixRounds(at)
 		);
 	// A Feature's Case file as `nightjar diagnose` prints it (src/case-file.ts renders both), read from `.factory/` and git and from the Tracker and Code host the page holds; null when nothing is recorded for the Feature. A Tracker or Code host that cannot be reached is no reason to lose the rest: the Case file says "could not read" in its place. `at` is another repo the run builds in, whose Tracker and Code host the page does not hold.
 	const caseFileNow = async (feature: string, at: string | null): Promise<string | null> => {
@@ -5655,55 +5688,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		});
 		return found === null ? null : renderCaseFile(found);
 	};
-	const send = (res: ServerResponse, panels: string, json = false) =>
-		res.write(`data: ${json ? panels : JSON.stringify(panels)}\n\n`);
-
-	// each page that listens: what it shows (`key`, drawn once per refresh for all its listeners) and what it was sent last
-	interface Client {
-		readonly key: string;
-		readonly render: () => string;
-		// a stream that has said its last ends after it
-		readonly over: (() => boolean) | undefined;
-		// `render` gives JSON already, not text to encode
-		readonly json: boolean;
-		last: string;
-	}
-	const clients = new Map<ServerResponse, Client>();
-	const listen = (
-		res: ServerResponse,
-		key: string,
-		render: () => string,
-		how: { over?: () => boolean; json?: boolean } = {}
-	) => {
-		res.writeHead(200, {
-			'content-type': 'text/event-stream',
-			'cache-control': 'no-store'
-		});
-		const first = render();
-		const json = how.json === true;
-		send(res, first, json);
-		if (how.over?.() === true) {
-			res.end();
-			return;
-		}
-		clients.set(res, { key, render, over: how.over, json, last: first });
-		res.on('close', () => clients.delete(res));
-	};
-	// pushes to a page only when what it shows has changed
-	const refresh = () => {
-		const drawn = new Map<string, string>();
-		for (const [res, client] of clients) {
-			const now = drawn.get(client.key) ?? client.render();
-			drawn.set(client.key, now);
-			if (now === client.last) continue;
-			client.last = now;
-			send(res, now, client.json);
-			if (client.over?.() === true) {
-				clients.delete(res);
-				res.end();
-			}
-		}
-	};
+	// each page that listens, pushed to only when what it shows has changed, and held back while it does not read (src/ui-streams.ts)
+	const { listen, refresh } = pageStreams();
 	// The Passages are read with the machine's environment, whose secrets they hide, and the repo's check commands.
 	const passagesOptions = (at: string): PassagesOptions => ({
 		env: o.env ?? process.env,
@@ -5890,6 +5876,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	};
 
 	// The Feature page's write to the Code host (docs/adr/0054), `POST /features/<id>/reply?question=<id>` with `{ letter, note }`: the person's pick on one of their Open issues, posted as their reply on the Feature's draft pull request (src/ui-reply.ts). A request that shows another site is refused before anything is read or written; a run under `--watch` is woken, so a Feedback round that the pick completes starts now.
+	// the picks a press of Send posts together check their questions against one read of the Code host (src/ui-reply.ts)
+	const askedOnce = sharedQuestions(QUESTIONS_FRESH_MS, () => clockNow().getTime());
 	const answerReply = (req: IncomingMessage, res: ServerResponse, port: number) => {
 		const say = ({ status, body }: { status: number; body: object }) => {
 			res.writeHead(status, {
@@ -5934,7 +5922,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				.then((host) =>
 					typeof host === 'string'
 						? { status: 404, body: { ok: false, why: host } }
-						: postReply(host, pull, question, input)
+						: postReply(askedOnce(host), pull, question, input)
 				)
 				.then(
 					(answer) => {
@@ -6189,7 +6177,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						featureActions(at, id),
 						undefined,
 						sideNow(),
-						featureGo(id)
+						featureGo(id),
+						false,
+						new Map(),
+						reviewFixRounds(at)
 					);
 					res.end(req.method === 'HEAD' ? undefined : page);
 				}
@@ -6210,7 +6201,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					sideNow(),
 					featureGo(id),
 					canPost,
-					sentReplies(o.root, id)
+					sentReplies(o.root, id),
+					reviewFixRounds(o.root)
 				);
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}
@@ -6360,6 +6352,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				return;
 			}
 			const { address, port } = where;
+			// every page's How this works reads the Handbook: read it now, once, so the first request does not wait on every Article being parsed
+			shippedHandbook();
 			done({
 				address,
 				port,

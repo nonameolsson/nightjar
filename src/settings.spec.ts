@@ -5,7 +5,8 @@ import {
 	buildSettings,
 	noteSettings,
 	reviewSettings,
-	staysDenied
+	staysDenied,
+	verifierSettings
 } from './settings.js';
 
 const Permissions = z.object({
@@ -252,6 +253,18 @@ describe('reviewSettings', () => {
 
 	it('sandboxes the review with no network, as every Session', () => {
 		expect(reviewSettings()).toMatchObject({ disableAllHooks: true, sandbox: SEALED });
+	});
+});
+
+describe('verifierSettings', () => {
+	it('lets the Verifier only read, with every fixed deny rule kept', () => {
+		const deny = permissions(verifierSettings()).deny;
+		expect(deny).toEqual(expect.arrayContaining([...FIXED_DENY, 'Bash', 'Edit', 'Write']));
+		expect(deny).toEqual(expect.arrayContaining(permissions(buildSettings([])).deny));
+	});
+
+	it('sandboxes the Verifier with no network, as every Session', () => {
+		expect(verifierSettings()).toMatchObject({ disableAllHooks: true, sandbox: SEALED });
 	});
 });
 

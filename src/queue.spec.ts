@@ -23,7 +23,7 @@ import type { ExploreEnd } from './explore.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { memoryLogbook } from './fakes/logbook.js';
 import { FakeTracker, type NewItem } from './fakes/tracker.js';
-import { BuildFault } from './fault.js';
+import { BuildFault, SetupFailure } from './fault.js';
 import { FOOTER } from './footer.js';
 import { fileLogbook, noteFor, type Decision, type Logbook, type Place } from './logbook.js';
 import { mergesPass, type MergesPass } from './merges.js';
@@ -241,6 +241,32 @@ describe('queue --once', () => {
 		expect(comment).toContain('Logbook: nightjar ui → #2');
 		expect(comment).not.toContain('session session-4');
 		expect(w.tracker.said('2')).toHaveLength(1);
+	});
+
+	it('hands back a failed setup rerun with a Next step naming the worktree and the command, and setup’s output beside the pull request', async () => {
+		const w = world();
+		w.failWith(
+			new BuildFault(
+				new SetupFailure(
+					'the setup command `npm ci` could not run again\nnpm ERR! network is unreachable',
+					{ command: 'npm ci', folder: '/w/app/factory/2-a' }
+				),
+				{
+					place: { kind: 'ticket', ticket: '3' },
+					tickets: [],
+					session: 'session-4',
+					pull: 'https://example.test/pull/9'
+				}
+			)
+		);
+		await queue({ ...w.deps, signals: DEFAULT_SIGNAL_NAMES }, true);
+		const [comment = ''] = w.tracker.said('2');
+		expect(w.happened).toMatchObject([{ kind: 'failed', cause: 'machine' }]);
+		expect(comment).toContain(
+			"1. Repair the Feature's worktree, `/w/app/factory/2-a`: run `npm ci` there yourself"
+		);
+		expect(comment).toContain('The pull request: https://example.test/pull/9');
+		expect(comment).toContain('npm ERR! network is unreachable');
 	});
 });
 

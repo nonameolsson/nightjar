@@ -55,7 +55,7 @@
 .mat .eggcell .wfsteps { display: none; }
 .mat .entry > details.cost { grid-column: 1 / -1; }
 /* a Waiting on you row keeps its reason, Cause and Next step under its line in full: they are the person's move. Its what to do sits beside its reason, and a Cause's name leads its words on one line */
-.mat .now button.why span { flex-basis: auto; padding: var(--space-0_5) 0 0 var(--space-1_5); }
+.mat .now button.why > span { flex-basis: auto; padding: var(--space-0_5) 0 0 var(--space-1_5); }
 .mat .under > :is(.causelabel, .cause) { display: inline; }
 .mat .under > .causelabel { margin-right: var(--space-1_5); }
 .mat .under > .nexts { margin: var(--space-0_5) 0 0; }

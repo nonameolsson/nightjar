@@ -10,6 +10,7 @@ import {
 	type ReviewCriterion,
 	type Settled
 } from './prompt.js';
+import { verifierText, type VerifierResult } from './verifier.js';
 import { dollars } from './view-text.js';
 
 const counted = (n: number) => (n === 0 ? 'no issues' : `${String(n)} issue${n === 1 ? '' : 's'}`);
@@ -63,7 +64,9 @@ export function firstSentence(text: string): string {
 function criterionLine(c: ReviewCriterion): string {
 	const status = c.status === 'met' ? '' : `${c.status}: `;
 	const evidence = c.evidence === '' ? '' : ` (${c.evidence})`;
-	return `- [${c.status === 'met' ? 'x' : ' '}] #${String(c.ticket)} ${status}${c.criterion}${evidence}`;
+	// the Verifier's spec and its result, when the Verifier ran
+	const verified = c.verified === undefined ? '' : ` [Verifier, ${verifierText(c.verified)}]`;
+	return `- [${c.status === 'met' ? 'x' : ' '}] #${String(c.ticket)} ${status}${c.criterion}${evidence}${verified}`;
 }
 
 // An earlier Review or a Review round as one line of the history: its number, its verdict or outcome, its cost, and the first sentence of what it said or did.
@@ -134,7 +137,10 @@ function lastReviewBlock(review: Review | null, number: number, posted?: string)
 	const name = `### Review ${String(number)}`;
 	if (review === null) return `${name}: did not finish`;
 	const verdict = review.verdict === 'approve' ? 'Approve' : 'Changes asked';
-	const list = (review.criteria ?? []).map(criterionLine).join('\n');
+	const list = [
+		...(review.criteria ?? []).map(criterionLine),
+		...(review.unlisted ?? []).map(unlistedLine)
+	].join('\n');
 	const head = `${name}: ${verdict}\n\n${review.summary}${list === '' ? '' : `\n\n${list}`}`;
 	if (posted === undefined) return head;
 	const { axes } = review;
@@ -147,6 +153,10 @@ function lastReviewBlock(review: Review | null, number: number, posted?: string)
 		.join('; ');
 	return `${head}\n\nOn ${link}: ${each}.`;
 }
+
+// A criterion the Spec axis did not list, with the Verifier's spec and result beside it.
+const unlistedLine = (r: VerifierResult): string =>
+	`- [${r.result === 'met' ? 'x' : ' '}] #${r.ticket} ${r.criterion} [Verifier, ${verifierText(r)}]`;
 
 // `posted` is the link to the code review the Code host holds the last Review's issues in; the last Review's block then says how many issues it raised and links it. Without it the section is as a Code host without postReview shows it.
 export function reviewSection(

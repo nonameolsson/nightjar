@@ -18,6 +18,9 @@ export const REVIEW_TOOLS = ['Read', 'Glob', 'Grep', 'Bash'];
 // The Preflight reads and nothing more: no Bash, no Edit, no Write.
 export const PREFLIGHT_TOOLS = ['Read', 'Glob', 'Grep'];
 
+// The Verifier reads and nothing more, as the Preflight does: it answers each spec's text, and Nightjar writes and runs it.
+export const VERIFIER_TOOLS = ['Read', 'Glob', 'Grep'];
+
 // Credentials, denied to sandboxed commands and the Read tool alike; the rest of home stays readable for nvm, mise, pyenv or ~/.cargo.
 const CREDENTIAL_PATHS = [
 	'~/.ssh',
@@ -189,6 +192,18 @@ export function noteSettings(): object {
 
 // The Preflight's settings take no argument, so nothing of a Workflow or factory.json can reach them: Read, Glob and Grep, in the sandbox every Session runs in.
 export function preflightSettings(): object {
+	return sessionSettings(
+		{
+			defaultMode: 'dontAsk',
+			allow: ['Read', 'Glob', 'Grep'],
+			deny: [...DENY, 'Bash', 'Edit', 'Write']
+		},
+		SANDBOX
+	);
+}
+
+// The Verifier's settings take no argument either: Read, Glob and Grep in the sandbox, with Bash, Edit and Write denied, so no Workflow or factory.json reaches them.
+export function verifierSettings(): object {
 	return sessionSettings(
 		{
 			defaultMode: 'dontAsk',

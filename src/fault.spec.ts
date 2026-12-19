@@ -5,6 +5,7 @@ import {
 	faultCause,
 	passingFault,
 	placeText,
+	SetupFailure,
 	stackOf,
 	withoutStack,
 	type FaultPlace
@@ -56,6 +57,21 @@ describe('passingFault', () => {
 		expect(passingFault(fault)).toBe(true);
 		expect(passingFault(new BuildFault(fault, run))).toBe(true);
 		expect(faultCause(new BuildFault(fault, run), run.place)).toBe('passing');
+	});
+
+	it('takes a failed setup rerun as the machine’s, never a passing fault, whatever it printed', () => {
+		const fault = new SetupFailure(
+			'the setup command `npm ci` could not run again\nnetwork is unreachable'
+		);
+		const run = {
+			place: { kind: 'ticket', ticket: '2' } as const,
+			tickets: [],
+			session: null,
+			pull: null
+		};
+		expect(passingFault(fault)).toBe(false);
+		expect(passingFault(new BuildFault(fault, run))).toBe(false);
+		expect(faultCause(new BuildFault(fault, run), run.place)).toBe('machine');
 	});
 });
 
@@ -147,6 +163,16 @@ describe('faultAsk', () => {
 		expect(pointed).toContain('The pull request: https://example.test/pull/1');
 		expect(pointed).not.toContain('remote: rejected');
 		for (const text of [quoted, pointed]) expect(text).not.toContain('git.js');
+	});
+
+	it('quotes the end of a failed setup rerun’s output even with a pull request, which holds none of it', () => {
+		const fault = new SetupFailure(
+			'the setup command `npm ci` could not run again\nnpm ERR! network is unreachable',
+			{ command: 'npm ci', folder: '/w/app/factory/1-a' }
+		);
+		const text = comment({ fault, pull: 'https://example.test/pull/1' });
+		expect(text).toContain('The pull request: https://example.test/pull/1');
+		expect(text).toContain('```\nnpm ERR! network is unreachable\n```');
 	});
 
 	it('cuts a long first line short in the headline', () => {

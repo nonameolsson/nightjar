@@ -1,6 +1,6 @@
 # One Feature, many repos
 
-A Feature builds in one repo. This page shows how to choose that repo, how to build in many repos from one run, and how to make one change in many repos with a Sweep.
+The same change is due in fifty repos, or your Tracker serves several. A [Feature](learn/features-and-tickets.md) builds in one repo, so this page shows how to choose that repo, how to build in many repos from one [run](learn/one-build.md), and how to make one change in many repos with a Sweep.
 
 ## Which repo a Feature builds in
 
