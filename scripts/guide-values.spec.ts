@@ -8,6 +8,7 @@ import {
 	DEFAULT_EXPLORE,
 	DEFAULT_PREFLIGHT,
 	DEFAULT_REACH,
+	DEFAULT_REVIEW_FIX_ROUNDS,
 	DEFAULT_VERIFIER
 } from '../src/config.js';
 import { MAX_REFERENCED } from '../src/explore.js';
@@ -47,6 +48,8 @@ const retryWaits = Array.from({ length: PASSING_TRIES - 1 }, (_, i) =>
 ).join(' and then ');
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth'];
 const lastTry = ORDINALS[PASSING_TRIES - 1] ?? String(PASSING_TRIES);
+// The Review's rounds on the default config, as logbook.md says them: one round, then one more after each fix round.
+const reviewRounds = String(DEFAULT_REVIEW_FIX_ROUNDS + 1);
 const allLabels = `${SIGNALS.slice(0, -1).map(label).join(', ')} and ${label('explore')}`;
 
 // Each default an Article quotes: the Article, the constant, and the words it quotes it in.
@@ -151,7 +154,14 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['run.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `**${label('needsInfo')}**`],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.human', `**${label('human')}**`],
 	['troubleshooting.md', 'SECTION_BYTES', `capped near ${caseFileKb} KB`],
-	['many-repos.md', 'DEFAULT_REACH', `- \`"${DEFAULT_REACH}"\`, the default, is one run`]
+	['many-repos.md', 'DEFAULT_REACH', `- \`"${DEFAULT_REACH}"\`, the default, is one run`],
+	['logbook.md', 'DEFAULT_REVIEW_FIX_ROUNDS', `it is a dashed box: "up to ${reviewRounds} rounds"`],
+	['logbook.md', 'DEFAULT_REVIEW_FIX_ROUNDS', `"Round 3 of ${reviewRounds}, only if round 2 asks"`],
+	[
+		'logbook.md',
+		'DEFAULT_REVIEW_FIX_ROUNDS',
+		`The "of ${reviewRounds}" in "Round 3 of ${reviewRounds}" is the limit`
+	]
 ];
 
 describe('docs/articles', () => {

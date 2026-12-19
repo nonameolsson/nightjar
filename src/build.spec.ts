@@ -6754,6 +6754,52 @@ describe('the cost split in the pull request', () => {
 		);
 	});
 
+	it('logs the rounds a Step with an until may run, and how each round ended, for the Logbook map', async () => {
+		const world = makeWorld();
+		const polish = {
+			name: 'polish',
+			prompt: 'polish it',
+			point: 'afterAllTickets',
+			until: 'it shines',
+			maxRounds: 3
+		} as const;
+		const critique = { name: 'critique', prompt: 'look', point: 'afterAllTickets' } as const;
+		feature(world, '**Workflow:** ui');
+		world.stepAgent = (req) =>
+			req.step.name === 'polish'
+				? stepDone(req, {
+						untilHolds: req.round === 2,
+						left: req.round === 2 ? [] : ['the hover colour is a raw hex']
+					})
+				: stepDone(req);
+		await buildFeature(
+			deps(world),
+			setup(world, { workflows: { ui: { steps: [polish, critique] } } }),
+			'1'
+		);
+
+		// a Step with no until names no limit, and logs no round
+		expect(loggedOf(world, 'buildStarted')).toMatchObject([
+			{
+				steps: [
+					{ name: 'polish', point: 'afterAllTickets', rounds: 3 },
+					{ name: 'critique', point: 'afterAllTickets' }
+				]
+			}
+		]);
+		expect(loggedOf(world, 'stepRound')).toMatchObject([
+			{
+				workflow: 'ui',
+				step: 'polish',
+				round: 1,
+				rounds: 3,
+				holds: false,
+				left: ['the hover colour is a raw hex']
+			},
+			{ workflow: 'ui', step: 'polish', round: 2, rounds: 3, holds: true, left: [] }
+		]);
+	});
+
 	it('lists each model with its dollars and tokens, summed over the run', async () => {
 		const world = makeWorld();
 		world.models = [
@@ -13441,6 +13487,20 @@ describe('the Logbook the build loop writes', () => {
 			{ verdict: 'changes', summary: 'Reads well.', issues: [call] }
 		]);
 		expect(ledger(world).find((e) => e.step === 'review')?.outcome).toBe('changes');
+	});
+
+	it("records the run's review.fixRounds on buildStarted, so its Logbook map does not read today's factory.json", async () => {
+		const given = makeWorld();
+		await buildFeature(deps(given), setup(given, { review: { fixRounds: 4 } }), '1');
+		expect(entries(given, 'buildStarted')).toMatchObject([{ reviewFixRounds: 4 }]);
+		// left out, the Review's default is what the run saw
+		const left = makeWorld();
+		await buildFeature(deps(left), setup(left), '1');
+		expect(entries(left, 'buildStarted')).toMatchObject([{ reviewFixRounds: 3 }]);
+		// a run with the Review off records no limit
+		const off = makeWorld();
+		await buildFeature(deps(off), setup(off, { review: { enabled: false } }), '1');
+		expect(entries(off, 'buildStarted')[0]).not.toHaveProperty('reviewFixRounds');
 	});
 
 	it('writes each axis of the Review its own entry and ledger line, tagged with its axis', async () => {
