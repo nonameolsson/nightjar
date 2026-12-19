@@ -127,7 +127,8 @@ describe('faultAsk', () => {
 		expect(text).toMatch(
 			/^\*\*Waiting on you\*\*: Nightjar stopped on a fault in the Review: the disk is full\.\n\nThis fault will probably happen again, so fix what it names before giving the Go again\.\n\n\*\*Next step\*\*\n\n1\. Fix what the fault above names first/
 		);
-		expect(text).toContain('Logbook: nightjar ui → #1 · session session-2');
+		expect(text).toContain('Logbook: nightjar ui → #1 (on the machine that ran it)');
+		expect(text).not.toContain('session-2');
 	});
 
 	it('says giving the Go again is likely to work for a passing fault', () => {

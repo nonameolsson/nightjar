@@ -2091,7 +2091,7 @@ describe('buildFeature', () => {
 			title: 'One escape',
 			draft: true
 		});
-		expect(world.host.pulls[0]?.body).toContain('- #2 Share the function\n- #3 Use it in marks');
+		expect(world.host.pulls[0]?.body).toContain('| Built | #2, #3, every Ticket |');
 		expect(refs(world)).toEqual(['#1', '#2', '#3']);
 		expect(world.host.reviews.map((r) => r.pull)).toEqual([world.host.pulls[0]?.id]);
 		expect(world.host.reviews[0]?.body).toContain('**Nightjar review: approve**');
@@ -3134,7 +3134,7 @@ describe('buildFeature', () => {
 		expect(builds.map((r) => r.ticket.id)).toEqual(['3']);
 		expect(builds[0]?.ticketComments.map((c) => c.body)).toContain('Use marks.ts.');
 		expect(world.host.pulls).toHaveLength(1);
-		expect(world.host.pulls[0]?.body).toContain('Nightjar built all of #1 One escape.');
+		expect(world.host.pulls[0]?.body).toContain('| Built | #2, #3, every Ticket |');
 		expect(refs(world)).toEqual(['#2', '#1', '#3']);
 	});
 
@@ -3813,7 +3813,11 @@ describe('buildFeature', () => {
 			const section = body.split('## Red on the base too')[1]?.split('\n## ')[0] ?? '';
 			expect(section).toContain(`\`${BASE}\``);
 			expect(section).toContain(`- ${OTHER_TEST}`);
-			expect(body).toContain('Nightjar built all of');
+			expect(body).toContain('| Built | #2, #3, every Ticket |');
+			expect(body).toContain('| Check | Green at `2`, but for 1 test red on the base too |');
+			expect(body).toContain(
+				'> - 1 test failed on the base commit too; fix it on the base branch ([Red on the base too](#red-on-the-base-too)).'
+			);
 			expect(body).not.toContain('## The check fails');
 			expect(world.tracker.note('1')?.split('\n')[1]).toBe(
 				'**Pull request**: Nightjar built 2 of 2 Tickets into a draft pull request, and the check is red on the base too.'
@@ -6681,21 +6685,25 @@ describe('the cost split in the pull request', () => {
 		if (item) world.tracker.items.set('1', { ...item, body: text });
 	};
 
-	it('splits a Ticket into its build and its fix rounds, and the review apart', async () => {
+	it('splits a Ticket into its build and its fix rounds, and the review apart, folded under the total', async () => {
 		const world = makeWorld();
 		world.checkOk = false;
 		await buildFeature(deps(world), setup(world), '1');
 
+		expect(body(world)).toContain('| Cost | $6.50 |');
 		expect(body(world)).toContain(
 			[
-				'## Cost',
-				'',
-				'Estimated cost of this run: $6.50.',
+				'<!-- nightjar-cost -->',
+				'<details>',
+				'<summary>Cost: $6.50</summary>',
 				'',
 				'- #2 Share the function: build $3.00, fix $3.00',
-				'- Review: $0.50'
+				'- Review: $0.50',
+				'',
+				'</details>'
 			].join('\n')
 		);
+		expect(body(world)).not.toContain('## Cost');
 	});
 
 	it('lists a Ticket by its build alone, and leaves out one that had no Session', async () => {
@@ -6735,7 +6743,7 @@ describe('the cost split in the pull request', () => {
 
 		expect(body(world)).toContain(
 			[
-				'Estimated cost of this run: $11.50.',
+				'<summary>Cost: $11.50</summary>',
 				'',
 				'- #2 Share the function: build $3.00, Steps $2.00',
 				'- #3 Use it in marks: build $3.00, Steps $1.00',
@@ -6829,7 +6837,7 @@ describe('the cost split in the pull request', () => {
 		]);
 	});
 
-	it('lists each model with its dollars and tokens, summed over the run', async () => {
+	it('leaves the models and their tokens out of the body, which the Logbook and the page keep', async () => {
 		const world = makeWorld();
 		world.models = [
 			{
@@ -6852,46 +6860,10 @@ describe('the cost split in the pull request', () => {
 		await buildFeature(deps(world), setup(world), '1');
 
 		// two builds and a Review, each on both models
-		expect(body(world)).toContain(
-			[
-				'- Review: $0.50',
-				'',
-				'### By model',
-				'',
-				'- model-a: $4.50; tokens: 3.6k in, 120 out, 7.5M cache read, 900 cache write',
-				'- model-b: $0.75; tokens: 30 in, 15 out, 0 cache read, 0 cache write',
-				'',
-				'<!--'
-			].join('\n')
-		);
-	});
-
-	it('leaves the models out when no Session named them', async () => {
-		const world = makeWorld();
-		await buildFeature(deps(world), setup(world), '1');
+		expect(body(world)).toContain('- Review: $0.50\n\n</details>\n\n<!--');
 		expect(body(world)).not.toContain('By model');
-	});
-
-	it('says what the Sessions that named no model cost, beside the models', async () => {
-		const world = makeWorld();
-		world.models = [
-			{
-				model: 'model-a',
-				inputTokens: 1,
-				outputTokens: 1,
-				cacheReadTokens: 0,
-				cacheWriteTokens: 0,
-				costUsd: 3
-			}
-		];
-		// the builds say which models they ran on; the Review, last, says none
-		world.reviewAgent = (req) => {
-			world.models = undefined;
-			return reviewed(req, 'approve');
-		};
-		await buildFeature(deps(world), setup(world), '1');
-		expect(body(world)).toContain('- model-a: $6.00;');
-		expect(body(world)).toContain('- models not recorded: $0.50');
+		expect(body(world)).not.toContain('model-a');
+		expect(body(world)).not.toMatch(/tokens|cache read/);
 	});
 
 	it('leaves the review out when it is off', async () => {
@@ -6899,7 +6871,7 @@ describe('the cost split in the pull request', () => {
 		await buildFeature(deps(world), setup(world, { review: { enabled: false } }), '1');
 
 		expect(body(world)).toContain(
-			'Estimated cost of this run: $6.00.\n\n- #2 Share the function: build $3.00\n- #3 Use it in marks: build $3.00\n\n'
+			'<summary>Cost: $6.00</summary>\n\n- #2 Share the function: build $3.00\n- #3 Use it in marks: build $3.00\n\n'
 		);
 		expect(body(world)).not.toContain('- Review:');
 	});
@@ -6914,7 +6886,7 @@ describe('the cost split in the pull request', () => {
 
 		expect(body(world)).toContain(
 			[
-				'Estimated cost of this run: $5.00.',
+				'<summary>Cost: $5.00</summary>',
 				'',
 				'- #2 Share the function: build $3.00',
 				'- #3 Use it in marks: build $1.50',
@@ -6925,7 +6897,7 @@ describe('the cost split in the pull request', () => {
 });
 
 describe('a comment that stands on its own when a person is needed', () => {
-	const LOGBOOK = /Logbook: nightjar ui → #1 · session \S+ \(on the machine that ran it\)/;
+	const LOGBOOK = /Logbook: nightjar ui → #1 \(on the machine that ran it\)(?!.*session)/;
 	const waitingOn = (world: World, id: string) =>
 		world.tracker.said(id).filter((c) => c.startsWith('**Waiting on you**'));
 
@@ -8445,7 +8417,7 @@ describe('the limits of the Pull-check pass', () => {
 		expect(comment).not.toContain('```');
 		expect(comment).toContain('**Next step**');
 		expect(comment).toContain('remove `ready-for-human` and add `factory-go`');
-		expect(comment).toContain('Logbook: nightjar ui → #1 · session ');
+		expect(comment).toContain('Logbook: nightjar ui → #1 (on the machine that ran it)');
 		expect(world.tracker.note('1')).toMatch(/^<!-- nightjar:status -->\n\*\*Waiting on you\*\*:/);
 		expect(world.tracker.note('1')).toContain('**Cause**: Pull checks red');
 		expect(handedCauses(world).at(-1)).toBe('pullChecks');
@@ -8455,7 +8427,7 @@ describe('the limits of the Pull-check pass', () => {
 		});
 		// the body keeps what Nightjar wrote and tells the round, with the hidden mark at its end
 		const body = world.host.pulls[0]?.body ?? '';
-		expect(body).toContain('Nightjar built all of #1 One escape.');
+		expect(body).toContain('**#1 One escape**');
 		expect(body).toContain('### Round 1: gave up, $4.00');
 		expect(handedOver(body)).toBe(true);
 	});
@@ -8720,8 +8692,10 @@ describe('what a person sees of a Pull-check fix round', () => {
 				'## Pull checks\n\n### Round 1: pushed, $1.00\n\nSet TZ in the test job.\n\nFailing Pull checks:\n\n' +
 					'- `CI / test`: job test, step Run npm test\n- `CI / lint`: job lint, step Run eslint'
 			);
-			// before the Cost section, and the body still ends signed
-			expect(body(world).indexOf('## Pull checks')).toBeLessThan(body(world).indexOf('## Cost'));
+			// before the cost fold, and the body still ends signed
+			expect(body(world).indexOf('## Pull checks')).toBeLessThan(
+				body(world).indexOf('<!-- nightjar-cost -->')
+			);
 			expect(body(world)).toMatch(/Built by Nightjar\._$/);
 			expect(body(world)).toMatchSnapshot();
 		});
@@ -8753,7 +8727,7 @@ describe('what a person sees of a Pull-check fix round', () => {
 			expect(first).toBeGreaterThan(0);
 			expect(text.indexOf('### Round 2: pushed, $1.00')).toBeGreaterThan(first);
 			expect(text.match(/## Pull checks/g)).toHaveLength(1);
-			expect(text.indexOf('### Round 2')).toBeLessThan(text.indexOf('## Cost'));
+			expect(text.indexOf('### Round 2')).toBeLessThan(text.indexOf('<!-- nightjar-cost -->'));
 		});
 
 		it('tells a round that gave up too, and keeps the section before the mark that hands the pull request over', async () => {
@@ -9592,7 +9566,7 @@ describe('the Conflict fix in --watch', () => {
 			expect(
 				world.happened.findLast((e) => e.kind === 'needs-info' && e.feature === '1')
 			).toMatchObject({ cause: 'conflict' });
-			expect(body(world)).toContain('Nightjar built all of #1 One escape.');
+			expect(body(world)).toContain('**#1 One escape**');
 			expect(conflictsHandedOver(body(world))).toBe(true);
 			// the mark is the Conflict fix's own: the Pull-check pass still takes the draft
 			expect(handedOver(body(world))).toBe(false);
@@ -10726,7 +10700,7 @@ describe('a Feedback round on the draft pull request', () => {
 				// the pull request holds the report, so the comment points to its section
 				expect(comment).toContain(`${pull.url}, in its “Feedback” section`);
 				expect(comment).toContain('**Next step**');
-				expect(comment).toContain('Logbook: nightjar ui → #1 · session ');
+				expect(comment).toContain('Logbook: nightjar ui → #1 (on the machine that ran it)');
 				// the one new comment notifies; the Status note says the same, in place
 				const asked = world.tracker.said('1').filter((c) => c.startsWith('**Waiting on you**'));
 				expect(asked).toHaveLength(1);
@@ -11617,9 +11591,11 @@ describe('a Review round', () => {
 			"### Still open\n\n- Spec: `src/cache.ts:1`: Pick a cache size. (a person's to settle)"
 		);
 		expect(world.tracker.signalsOf('1')).toContain('human');
-		expect(world.tracker.said('1').join('\n')).toContain(
-			'Nightjar ran 1 Review round, and the last Review left 1 issue for a person to settle'
-		);
+		// the comment is the headline and a link: the pull request's Your move and Review hold the rest
+		const said = world.tracker.said('1').join('\n');
+		expect(said).toContain('**Waiting on you**: Its Review left 1 issue for a person to settle.');
+		expect(said).toContain(`The pull request: ${world.host.pulls[0]?.url ?? 'no draft'}`);
+		expect(said).not.toContain('Nightjar ran 1 Review round');
 		expect(publishMarkOf(body(world))).toEqual({
 			complete: true,
 			approved: false,
@@ -11636,10 +11612,12 @@ describe('a Review round', () => {
 		expect(world.tracker.signalsOf('1')).toContain('human');
 		const said = world.tracker.said('1').join('\n');
 		expect(said).toContain('**Waiting on you**: Its Review left 1 issue for a person to settle.');
-		expect(said).toContain(
-			`The Review left 1 issue for a person to settle, a decision or a trade-off no Review round is given:\n\n${SPEC_ONLY('One bug.')}`
-		);
+		// the comment lists no issue: the pull request's Review section does
+		expect(said).not.toContain('One bug.');
+		expect(said).not.toContain('**Next step**');
+		expect(said).toContain(`The pull request: ${world.host.pulls[0]?.url ?? 'no draft'}`);
 		expect(body(world)).toContain('### Review 1: Changes asked');
+		expect(body(world)).toContain('One bug.');
 		expect(publishMarkOf(body(world))).toEqual({
 			complete: true,
 			approved: false,
@@ -12028,19 +12006,19 @@ describe('a Review round', () => {
 				[
 					'## Review',
 					'',
-					'### Review 1: Changes asked',
-					'',
-					SPEC_ONLY('One bug.'),
-					'',
-					'### Review round 1: fixed, $3.00',
-					'',
-					'Fixed what the Review found.\n\nFixed the lint.',
-					'',
 					'### Review 2: Approve',
 					'',
 					SPEC_ONLY('Reads well.'),
 					'',
-					`On [the posted review](${world.host.reviews[0]?.url ?? ''}): Spec, no issues.`
+					`On [the posted review](${world.host.reviews[0]?.url ?? ''}): Spec, no issues.`,
+					'',
+					'<details>',
+					'<summary>Review history (2 Reviews, 1 round)</summary>',
+					'',
+					'- **Review 1**: changes asked, $0.50. Spec: One bug.',
+					'- **Round 1**: fixed, $3.00. Fixed what the Review found.',
+					'',
+					'</details>'
 				].join('\n')
 			);
 			expect(body(world)).not.toContain('Still open');
@@ -12091,7 +12069,7 @@ describe('a Review round', () => {
 			expect(world.host.reviews).toHaveLength(1);
 			expect(body(world).split(link)).toHaveLength(2);
 			expect(body(world)).toContain(
-				`### Review 1: Changes asked\n\n${SPEC_ONLY('One bug.')}\n\n### Review round 1`
+				'- **Review 1**: changes asked, $0.50. Spec: One bug.\n- **Round 1**'
 			);
 			expect(body(world)).toContain(
 				`### Review 2: Approve\n\n${SPEC_ONLY('Reads well.')}\n\nOn ${link}: Spec, no issues.`
@@ -12176,13 +12154,14 @@ describe('a Review round', () => {
 					'',
 					`On [the posted review](${world.host.reviews[0]?.url ?? ''}): Spec, 1 issue.`,
 					'',
-					'### Review round 1: thrown away, $1.00',
-					'',
-					'it reports itself blocked: The Review is wrong.',
-					'',
 					'### Still open',
 					'',
-					'- Spec: `src/marks.ts:3`: It escapes twice.'
+					'- Spec: `src/marks.ts:3`: It escapes twice.',
+					'',
+					'<details>',
+					'<summary>Review history (1 Review, 1 round)</summary>',
+					'',
+					'- **Round 1**: thrown away, $1.00. it reports itself blocked: The Review is wrong.'
 				].join('\n')
 			);
 		});
@@ -12195,16 +12174,21 @@ describe('a Review round', () => {
 			const headings = body(world)
 				.split('\n')
 				.filter((l) => l.startsWith('### '));
-			expect(headings).toEqual([
-				'### Review 1: Changes asked',
-				'### Review round 1: fixed, $2.00',
-				'### Review 2: Changes asked',
-				'### Review round 2: fixed, $2.00',
-				'### Review 3: Changes asked',
-				'### Review round 3: fixed, $2.00',
-				'### Review 4: Changes asked',
-				'### Still open'
-			]);
+			expect(headings).toEqual(['### Review 4: Changes asked', '### Still open']);
+			expect(body(world)).toContain(
+				[
+					'<summary>Review history (4 Reviews, 3 rounds)</summary>',
+					'',
+					'- **Review 1**: changes asked, $0.50. Spec: One bug.',
+					'- **Round 1**: fixed, $2.00. Fixed what the Review found.',
+					'- **Review 2**: changes asked, $0.50. Spec: One bug.',
+					'- **Round 2**: fixed, $2.00. Fixed what the Review found.',
+					'- **Review 3**: changes asked, $0.50. Spec: One bug.',
+					'- **Round 3**: fixed, $2.00. Fixed what the Review found.',
+					'',
+					'</details>'
+				].join('\n')
+			);
 		});
 
 		it('says a Review that did not finish did not', async () => {
@@ -12223,7 +12207,7 @@ describe('a Review round', () => {
 					: undefined;
 
 			await buildFeature(deps(world), setup(world), '1');
-			expect(body(world)).toContain('### Review round 1: fixed, $2.00');
+			expect(body(world)).toContain('- **Round 1**: fixed, $2.00.');
 			expect(body(world)).toContain('### Review 2: did not finish');
 			expect(body(world)).not.toContain('Still open');
 		});
@@ -12402,15 +12386,16 @@ describe('a Review round', () => {
 			world.reviewRoundWrites = false;
 
 			await buildFeature(deps(world), setup(world), '1');
+			// each once, however many rounds declined it, a line each with its reason
 			expect(body(world)).toContain(
-				'### Issues declined\n\n- `src/marks.ts:3`: It escapes twice.\n  Reason: Reason 0.\n- `README.md`: The flag is not described.\n  Reason: Reason 1.'
+				'**Declined by the rounds (2)**\n\n- `src/marks.ts:3`: It escapes twice. Reason: Reason 0.\n- `README.md`: The flag is not described. Reason: Reason 1.\n\n</details>'
 			);
-			// the Review section ends with them, after the issues still open
-			expect(body(world).indexOf('### Issues declined')).toBeGreaterThan(
+			// the Review section ends with them, folded, after the issues still open
+			expect(body(world).indexOf('**Declined by the rounds')).toBeGreaterThan(
 				body(world).indexOf('### Still open')
 			);
-			expect(body(world).indexOf('### Issues declined')).toBeGreaterThan(
-				body(world).indexOf('## Review')
+			expect(body(world).indexOf('**Declined by the rounds')).toBeGreaterThan(
+				body(world).indexOf('<details>')
 			);
 		});
 
@@ -12440,8 +12425,10 @@ describe('a Review round', () => {
 				expect(round?.issues[0]?.problem).toContain('"it logs"');
 				// the decline stands: the next Review does not raise the criterion again, and the build is not handed back
 				expect(kinds(world)).toEqual(['build', 'build', 'review', 'reviewRound', 'review']);
-				expect(body(world)).toContain('### Issues declined');
-				expect(body(world)).toContain('Reason 0.');
+				expect(body(world)).toContain('**Declined by the rounds (1)**');
+				// one sentence of the issue, without what the round was asked to do about it
+				expect(body(world)).toContain('shows it: "it logs". Reason: Reason 0.\n\n</details>');
+				expect(body(world)).not.toContain('Add or change the test');
 				expect(body(world)).not.toContain('### Still open');
 				expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
 			});
@@ -12525,7 +12512,7 @@ describe('a Review round', () => {
 			changesFor(world, 1);
 
 			await buildFeature(deps(world), setup(world), '1');
-			expect(body(world)).not.toContain('Issues declined');
+			expect(body(world)).not.toContain('Declined by the rounds');
 		});
 	});
 
@@ -12549,7 +12536,7 @@ describe('a Review round', () => {
 
 	describe('hands the Feature to a person', () => {
 		const said = (world: World) =>
-			world.tracker.said('1').filter((c) => c.includes('in its “Review” section'));
+			world.tracker.said('1').filter((c) => c.startsWith('**Waiting on you**'));
 
 		it('when a round fails: needs a person, a comment naming what the Review left open and ending with its Next step, and agent-working off', async () => {
 			const world = makeWorld();
@@ -12570,14 +12557,19 @@ describe('a Review round', () => {
 			const url = world.host.pulls[0]?.url ?? 'no draft';
 			expect(comment).toMatch(/^\*\*Waiting on you\*\*: /);
 			expect(comment).toContain('Review round 1 was thrown away: it reports itself blocked');
-			expect(comment).toContain('factory/1-one-escape-attempt-review');
-			expect(comment).toContain('The last Review said changes');
-			// the pull request's Review section holds the issues, so the comment points to it
-			expect(comment).toContain(`${url}, in its “Review” section`);
+			// the comment is the headline and a link: the pull request holds the issues, Your move and the Next step's words
+			expect(comment).toContain(`The pull request: ${url}`);
+			expect(comment).not.toContain('factory/1-one-escape-attempt-review');
+			expect(comment).not.toContain('The last Review said changes');
+			expect(comment).not.toContain('section');
+			expect(comment).not.toContain('**Next step**');
 			expect(comment).not.toContain('It escapes twice');
 			expect(world.host.pulls[0]?.body).toContain('- Spec: `src/marks.ts:3`: It escapes twice.');
-			expect(comment).toMatch(
-				/\*\*Next step\*\*[\s\S]*remove `ready-for-human` and add `factory-go`/
+			// the Status note says its Next step in one line, which points to the pull request
+			expect(world.tracker.note('1')).toMatch(
+				new RegExp(
+					`\\*\\*Next step\\*\\*\\n\\nYour move is at the top of the pull request ${url.replaceAll('.', '\\.')}: do what it lists\\. Then hand it back: [^\\n]*remove \`ready-for-human\` and add \`factory-go\``
+				)
 			);
 			// the headline of the comment and the note says the round was thrown away, and why; the pull request body says so at the commit the build ended on
 			const headline =
@@ -12610,9 +12602,10 @@ describe('a Review round', () => {
 			expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(
 				"Nightjar's build ended at `5`: its Review still asked for changes after 3 Review rounds."
 			);
-			expect(comment).toContain('still says changes');
-			expect(comment).toContain('in its “Review” section');
-			expect(comment).toContain('**Next step**');
+			expect(comment).not.toContain('still says changes');
+			expect(comment).not.toContain('section');
+			expect(comment).not.toContain('**Next step**');
+			expect(comment).toContain(`The pull request: ${world.host.pulls[0]?.url ?? 'no draft'}`);
 			expect(world.host.pulls).toHaveLength(1);
 			expect(world.happened.at(-1)).toMatchObject({ kind: 'needs-info', cause: 'review' });
 			expect(handedCauses(world)).toEqual(['review']);
@@ -13338,7 +13331,7 @@ describe('a Ticket the branch already did', () => {
 		expect(message).toContain('Built #3\n\nAlready done on the branch:\n' + ALREADY_EVIDENCE);
 		expect(message).toMatch(/Factory-Ticket: #3\nFactory-Session: session-2$/);
 		// the pull request lists it with the Tickets it closes, the Status note's event and the Logbook say it was built
-		expect(world.host.pulls[0]?.body).toContain('- #2 Share the function\n- #3 Use it in marks');
+		expect(world.host.pulls[0]?.body).toContain('| Built | #2, #3, every Ticket |');
 		expect(world.happened).toContainEqual({ kind: 'built', feature: '1', ticket: '3' });
 		expect(builtEntries(world).map((e) => e.alreadyDone)).toEqual([undefined, true]);
 		// the Ticket is not handed back
@@ -14154,10 +14147,9 @@ describe('the Status note', () => {
 		// in Build order: #3 waits for #2, though the Feature lists it first
 		expect(note).toContain('- #2 Share the function: built\n- #3 Use it in marks: built');
 		expect(note).toContain(`1. Review the draft pull request ${url}.`);
-		// the last Session that built
-		expect(note).toContain(
-			'Logbook: nightjar ui → #1 · session session-2 (on the machine that ran it)'
-		);
+		// the Logbook line names no Session
+		expect(note).toContain('Logbook: nightjar ui → #1 (on the machine that ran it)');
+		expect(note).not.toContain('session-2');
 		expect(note.endsWith(FOOTER)).toBe(true);
 		// the note is the only comment: a build that asks nothing of a person posts none
 		expect(all(world, '1')).toEqual([note]);
@@ -15583,9 +15575,9 @@ describe('Quick rounds', () => {
 	describe('in the draft pull request', () => {
 		const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
 		const OPENING =
-			'## Assumptions\n\nChoices the Sessions made where a Ticket left the answer open, and built on rather than asking. Check that each is the one you want.';
+			'## Check these choices\n\nChoices the Sessions made where a Ticket left the answer open, and built on rather than asking. Check that each is the one you want.';
 
-		it('lists each Ticket’s Assumptions right after Built, in build order, and leaves out a Ticket with none', async () => {
+		it('lists each Ticket’s Assumptions under Check these choices right after the summary, in build order, and leaves out a Ticket with none', async () => {
 			const world = makeWorld();
 			world.assumed['3'] = ['Put it in src/b.ts.'];
 			world.assumed['2'] = ['Used the older helper.', 'Kept the old name.'];
@@ -15593,8 +15585,9 @@ describe('Quick rounds', () => {
 
 			const body = bodyOf(world);
 			expect(body).toContain(
-				`## Built\n\n- #2 Share the function\n- #3 Use it in marks\n\n${OPENING}\n\n#2 Share the function\n\n- Used the older helper.\n- Kept the old name.\n\n#3 Use it in marks\n\n- Put it in src/b.ts.\n\n`
+				`| Cost | $6.50 |\n\n${OPENING}\n\n#2 Share the function\n\n- Used the older helper.\n- Kept the old name.\n\n#3 Use it in marks\n\n- Put it in src/b.ts.\n\n`
 			);
+			expect(body).not.toContain('## Assumptions');
 		});
 
 		it('leaves a Ticket that named none out, and the whole section out when none did', async () => {
@@ -15606,10 +15599,10 @@ describe('Quick rounds', () => {
 
 			const none = makeWorld();
 			await buildFeature(deps(none), setup(none), '1');
-			expect(bodyOf(none)).not.toContain('Assumptions');
+			expect(bodyOf(none)).not.toContain('## Check these choices');
 		});
 
-		it('comes after the note of a Workflow whose output is a note', async () => {
+		it('comes before the note of a Workflow whose output is a note, which Your move links', async () => {
 			const world = makeWorld();
 			world.tracker.add({
 				id: '9',
@@ -15629,8 +15622,13 @@ describe('Quick rounds', () => {
 			);
 
 			const body = bodyOf(world);
-			expect(body.indexOf('## Built')).toBeLessThan(body.indexOf('## A note, not code'));
-			expect(body.indexOf('## A note, not code')).toBeLessThan(body.indexOf('## Assumptions'));
+			expect(body).toContain(
+				'> - Read the note the Workflow `exploration` wrote under `docs/research/` ([A note, not code](#a-note-not-code)).\n>\n> Then close #9 if the note settles it, or write a Feature for what it recommends.'
+			);
+			expect(body.indexOf('| Cost |')).toBeLessThan(body.indexOf('## Check these choices'));
+			expect(body.indexOf('## Check these choices')).toBeLessThan(
+				body.indexOf('## A note, not code')
+			);
 			expect(body).toContain('#9 Why the build is slow\n\n- Read only the build loop.');
 		});
 
@@ -17075,8 +17073,8 @@ describe('the tests no Ticket asked to change', () => {
 		expect(body).toContain(
 			`${HEADING}\n\nThe branch edits or deletes these tests, and no Ticket names them. Nothing was refused and the Review's verdict is unchanged: check that each still holds the code to what it did before.\n\n- \`src/a.spec.ts\`\n\n`
 		);
-		expect(body.indexOf('## Assumptions')).toBeLessThan(body.indexOf(HEADING));
-		expect(body.split('## Tripwires')[0]).not.toContain('`package.json`');
+		expect(body.indexOf('## Check these choices')).toBeLessThan(body.indexOf(HEADING));
+		expect(body.split(HEADING)[1]?.split('\n## ')[0]).not.toContain('`package.json`');
 		// flagged, not refused: the build ends in its draft and the Review approves
 		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
 		expect(world.host.reviews.at(-1)?.review.verdict).toBe('approve');
@@ -17106,8 +17104,124 @@ describe('the tests no Ticket asked to change', () => {
 	it('shows no such heading when the Feature touches none', async () => {
 		const world = touching({});
 		await buildFeature(deps(world), setup(world), '1');
-		expect(bodyOf(world)).toContain('## Built');
+		expect(bodyOf(world)).toContain('| Built | #2, #3, every Ticket |');
 		expect(bodyOf(world)).not.toContain(HEADING);
+	});
+});
+
+describe('the opening of the draft pull request body', () => {
+	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+	const CHOICES: Choice[] = [
+		{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true },
+		{ letter: 'B', label: 'Halve it', consequence: 'It fits.', recommended: false }
+	];
+	// a Review that leaves one issue only a person can settle, with Choices, asked in Decision 1
+	const personsIssue = (world: World) => {
+		world.reviewAgent = (req) =>
+			reviewed(req, 'changes', [
+				{ file: 'README.md', problem: 'Pick a cache size.', fix: 'person', choices: CHOICES }
+			]);
+	};
+
+	it('opens with the ended line, then Your move with a line for the Tripwire and the person’s Review issue, each linking to where to act, and how to hand it back', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+		personsIssue(world);
+		await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		const [ended, gap, alert, name, blank, tripwire, issue, ...rest] = body.split('\n');
+		expect(ended).toMatch(/^Nightjar's build ended at `[^`]+`: /);
+		expect(gap).toBe('');
+		expect(alert).toBe('> [!IMPORTANT]');
+		expect(name).toBe('> **Your move**');
+		expect(blank).toBe('>');
+		expect(tripwire).toBe(
+			'> - **Tripwire**: the branch changed `package.json`, and no Ticket names it; keep it or undo it ([Tripwires](#tripwires)).'
+		);
+		// the issue links to the Decision comment the Code host read back once the Review was posted
+		const pull = world.host.pulls[0]?.url ?? '-';
+		expect(issue).toMatch(
+			new RegExp(
+				`^> - Pick A or B for \`README\\.md\` in \\[its thread\\]\\(${pull}#[^)]+\\); the Review recommends \\*\\*A\\*\\*: Keep it\\.$`
+			)
+		);
+		expect(rest.slice(0, 2)).toEqual([
+			'>',
+			'> Then hand it back: on #1, remove `ready-for-human` and add `factory-go`.'
+		]);
+		// the full sections stay further down
+		expect(body).toContain('## Tripwires');
+		expect(body).toContain('### Still open');
+		expect(handedCauses(world)).toEqual(['tripwire']);
+	});
+
+	it('links the person’s issue to the body’s Review section on a Code host that posts no Review', async () => {
+		const world = touching({});
+		personsIssue(world);
+		const { postReview: _postReview, ...without } = world.host;
+		await buildFeature({ ...deps(world), codeHost: without }, setup(world), '1');
+
+		expect(bodyOf(world)).toContain(
+			'> - Pick A or B for `README.md` in [Review](#review); the Review recommends **A**: Keep it.\n>\n> Then hand it back: on #1, remove `ready-for-human` and add `factory-go`.'
+		);
+	});
+
+	it('has no Your move when the build left nothing to a person', async () => {
+		const world = makeWorld();
+		await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		expect(body).not.toContain('[!IMPORTANT]');
+		expect(body).not.toContain('Your move');
+		expect(body.split('\n\n')[1]).toBe('**#1 One escape**');
+	});
+
+	it('follows Your move with the summary: the Feature’s title once, then a table of Built, Check, Review and Cost, then Check these choices', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+		world.assumed['2'] = ['Used the older helper.'];
+		await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		const above = body.split('## Check these choices')[0] ?? '';
+		expect(above.indexOf('**Your move**')).toBeGreaterThan(0);
+		expect(above.indexOf('**Your move**')).toBeLessThan(above.indexOf('**#1 One escape**'));
+		expect(above).toContain(
+			'**#1 One escape**\n\n| | |\n|---|---|\n| Built | #2, #3, every Ticket |\n| Check | Green at `2` |\n| Review | Approved: 1 Review, 0 rounds. |\n| Cost | $6.50 |\n\n'
+		);
+		expect(above.match(/One escape/g)).toHaveLength(1);
+		expect(body).not.toContain('## Built');
+		expect(body).not.toContain('Nightjar built all of');
+		// plain lists, never a checkbox a rebuild would lose
+		expect(above).not.toMatch(/\[[ x]\]/);
+	});
+
+	it('names in the table the Tickets left waiting and a red check', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		expect(body).toMatch(/\| Check \| Red after #2, at `[^`]+` \|/);
+		expect(body).toMatch(
+			/> - The check failed after #2, at `[^`]+`; fix it on the branch \(\[The check fails\]\(#the-check-fails\)\)\./
+		);
+		expect(body).toContain('> Then hand it back: on #1, remove `needs-info` and add `factory-go`.');
+		expect(body).toContain('## The check fails');
+	});
+
+	it('keeps the hidden marks, which read a new body and an old one alike', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+		await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		expect(body).toContain('<!-- nightjar-feature: 1 -->');
+		expect(body).toContain('<!-- nightjar-publish: complete=yes approved=yes tripwire=yes -->');
+		expect(featureOfBody(body)).toBe('1');
+		expect(publishMarkOf(body)).toEqual({ complete: true, approved: true, tripwire: true });
+		const old =
+			"Nightjar's build ended at `2`: it built 2 of 2 Tickets, and the check passed.\n\nNightjar built all of #1 One escape.\n\n## Built\n\n- #2 Share the function\n\n## Assumptions\n\n- Used it.\n\n<!-- nightjar-feature: 1 -->\n\n<!-- nightjar-publish: complete=yes approved=no tripwire=no -->\n\n---\n_Built by Nightjar._";
+		expect(featureOfBody(old)).toBe('1');
+		expect(publishMarkOf(old)).toEqual({ complete: true, approved: false, tripwire: false });
 	});
 });
 
@@ -17501,7 +17615,9 @@ describe('a Tripwire in a round after the first draft', () => {
 			held(world);
 			// the round's own record stays in the body
 			expect(bodyOf(world)).toContain('## Pull checks');
-			expect(bodyOf(world).indexOf('## Tripwires')).toBeLessThan(bodyOf(world).indexOf('## Cost'));
+			expect(bodyOf(world).indexOf('## Tripwires')).toBeLessThan(
+				bodyOf(world).indexOf('<!-- nightjar-cost -->')
+			);
 		});
 
 		it('changes nothing it did before when its commit adds none', async () => {

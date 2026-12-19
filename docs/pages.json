@@ -667,7 +667,8 @@
 		"the-draft-pull-request",
 		"tripwires",
 		"what-you-get",
-		"without-a-go"
+		"without-a-go",
+		"your-move"
 	],
 	"red-check": ["the-report-feature", "when-the-check-is-red"],
 	"retro": [

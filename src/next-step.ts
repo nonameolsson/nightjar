@@ -15,6 +15,13 @@ const KEEP = '(keep it assigned to you)';
 // A Next step that hands a Feature or Ticket back to Nightjar puts the person's task first and ends with this step: the Signal changes come last.
 export const HAND_BACK = 'Then hand it back:';
 
+// A Next step as one line, for a Feature whose pull request holds what the person does (its Your move box, at the top of the body): the pointer to the pull request, then the step that hands the Feature back, which the Signal changes live in. Null when the Next step hands nothing back, so it has no one line that says it all and stays as its numbered lines.
+export function pullStepLine(url: string, next: NextStep): string | null {
+	const back = next.findLast((l) => l.startsWith(HAND_BACK));
+	if (back === undefined) return null;
+	return `Your move is at the top of the pull request ${url}: do what it lists. ${back}`;
+}
+
 // A handed-back Ticket leaves its Feature carrying needs-info, which only a person takes off.
 const giveGo = (n: SignalNames) =>
 	`on its Feature, remove ${tag(n.needsInfo)} and add ${tag(n.go)} ${KEEP}. Nightjar goes on from the branch.`;

@@ -157,6 +157,7 @@ import type { Failure } from './session.js';
 import { openIssueOf, replyPlaces, type ReplyPlace } from './handed-review.js';
 import type { HandedReview } from './status-shape.js';
 import { NOTES_FOLDER } from './settings.js';
+import { summary, yourMove, type HandBack, type LeftToAPerson } from './pull-opening.js';
 import { blockingFeatures, everyTicketWaits } from './blocking-features.js';
 import {
 	blockingHeadline,
@@ -221,9 +222,9 @@ import {
 	type Tried
 } from './session-runner.js';
 import { reviewRound } from './review-round.js';
-import { reviewSection, type ReviewSession } from './review-section.js';
+import { reviewSection, stillOpen, type ReviewSession } from './review-section.js';
 import { reviewText } from './review-threads.js';
-import { byModel } from './build-cost.js';
+import { COST_MARK } from './build-cost.js';
 import {
 	sessionFactsOf,
 	type Allowance,
@@ -233,7 +234,7 @@ import {
 	type Spend
 } from './spend.js';
 import type { Doing, PauseDetail, StatusReport, TicketProgress } from './status.js';
-import { dollars, idMark, tokensText } from './view-text.js';
+import { dollars, idMark } from './view-text.js';
 import {
 	buildingSentence,
 	feedbackAnsweredSentence,
@@ -1291,7 +1292,10 @@ const waitingNote = ({ ask, cause, tickets, session, faults }: Asking): NoteWrit
 	cause,
 	...(faults === undefined ? {} : { faults }),
 	tickets,
-	pull: ask.pull === undefined ? null : { url: ask.pull.url },
+	pull:
+		ask.pull === undefined
+			? null
+			: { url: ask.pull.url, ...(ask.pull.yourMove === true ? { yourMove: true } : {}) },
 	next: ask.next.length > 0 ? ask.next : null,
 	session
 });
@@ -2342,6 +2346,14 @@ class FeatureRun {
 	private async trusted(id: ItemId): Promise<Comment[]> {
 		const comments = await this.deps.tracker.comments(id);
 		return comments.filter((c) => c.trusted && !isStatusNote(c.body));
+	}
+
+	// What the Sessions logged since the `from`th cost line spent on one kind of work.
+	private spentSince(from: number, work: Work): number {
+		return this.costs
+			.slice(from)
+			.filter((c) => c.work === work)
+			.reduce((n, c) => n + c.usd, 0);
 	}
 
 	// A Take's Sessions say which Take they ran in, as "built, take 2 of 3".
@@ -3739,7 +3751,7 @@ class FeatureRun {
 			this.settled = await this.readSettled();
 		}
 		if (cutRound !== null) {
-			const rounds = await this.reviewRounds(null, done, cutRound);
+			const rounds = await this.reviewRounds({ review: null, usd: 0 }, done, cutRound);
 			review = rounds.review;
 			open = rounds.open;
 			declined = rounds.declined;
@@ -3752,7 +3764,9 @@ class FeatureRun {
 		} else if (this.setup.review?.enabled !== false) {
 			// only this first Review gets the Evidence: a Review round may change the code after it
 			const evidence = captured === null ? null : reviewEvidence(captured, this.tree.at.folder);
+			const reviewed = this.costs.length;
 			const got = await this.review(done, [], evidence ?? undefined);
+			const usd = this.spentSince(reviewed, 'review');
 			// a Review stopped with Ctrl-C does not end the run on its own: it is past its last Ticket, and the draft still goes up
 			this.noteStopIfAborted();
 			if (got !== null && 'paused' in got) {
@@ -3762,7 +3776,7 @@ class FeatureRun {
 					this.pause(paused);
 				}
 			} else if (left.length === 0 && red === null && paused === null) {
-				const rounds = await this.reviewRounds(got, done);
+				const rounds = await this.reviewRounds({ review: got, usd }, done);
 				review = rounds.review;
 				open = rounds.open;
 				declined = rounds.declined;
@@ -3775,7 +3789,7 @@ class FeatureRun {
 				}
 			} else {
 				review = got;
-				reviewSessions = [{ kind: 'review', review: got }];
+				reviewSessions = [{ kind: 'review', review: got, usd }];
 			}
 		}
 		this.place = { kind: 'pull' };
@@ -3869,16 +3883,58 @@ class FeatureRun {
 			this.feature.body,
 			...done.map((t) => t.body)
 		]);
+		// what the build leaves to a person, which the Your move box lists: the last Review's issues still open, its criteria it could not verify, and how the Feature is handed back, by what the run's end leaves on it
+		const lastReview =
+			reviewSessions === 'off' ? undefined : reviewSessions.findLast((s) => s.kind === 'review');
+		const openIssues = reviewSessions === 'off' ? [] : stillOpen(reviewSessions, this.settled);
+		const personal = openIssues.filter((i) => i.fix === 'person');
+		const handBack: HandBack = stops
+			? 'needsInfo'
+			: handsTripwire || handsReview
+				? 'human'
+				: noteName !== null
+					? 'note'
+					: paused !== null
+						? 'paused'
+						: this.feedbackAsk !== null
+							? 'needsInfo'
+							: 'none';
+		const leftToAPerson: LeftToAPerson = {
+			feature: tracker.reference(id).text,
+			signals: this.setup.signals,
+			handBack,
+			tripwires: tripped,
+			issues: personal.map((issue) => ({ issue })),
+			// an agent's issue is a person's only once no Review round is left to fix it
+			unfixed: handsReview ? openIssues.length - personal.length : 0,
+			unverified:
+				lastReview?.kind === 'review'
+					? (lastReview.review?.criteria ?? []).filter((c) => c.status === 'unverified')
+					: [],
+			red:
+				red === null
+					? null
+					: {
+							ticket: tracker.reference(red.ticket).text,
+							commit: red.commit,
+							broken: red.broken === true
+						},
+			onBase: onBase.reduce((n, b) => n + b.tests.length, 0),
+			waiting: left.map((w) => tracker.reference(w.id).text),
+			note: noteName,
+			paused: paused?.why ?? null
+		};
 		const body = pullBody({
 			assumptions,
 			unasked,
 			tripwires: tripped,
 			ended: endedLine(head, this.endedClause(handedIn('then'), paused?.why ?? null)),
+			head,
+			move: yourMove(leftToAPerson),
 			tracker,
 			feature: this.feature,
 			check: this.setup.check,
 			complete,
-			whole,
 			done,
 			left,
 			blocked: this.blocked,
@@ -3914,13 +3970,27 @@ class FeatureRun {
 			linked.map((n) => tracker.reference(n))
 		);
 		await this.replyToFeedback(pull);
+		// where a person replies to each issue of the posted Review, read once for the body's Your move and the hand-back
+		let places: readonly (ReplyPlace | undefined)[] | undefined;
 		if (review !== 'off' && review) {
 			const posted = await postReview(codeHost, pull, review);
-			// the body was written before the review was posted, so it links the review now
+			// the body was written before the review was posted, so it links the review now, and Your move each person's issue to its thread
 			if (posted !== null && reviewSessions !== 'off') {
 				const plain = reviewSection(reviewSessions, declined, undefined, this.settled);
 				const section = reviewSection(reviewSessions, declined, posted.url, this.settled);
-				const linkedBody = standing.replace(plain, () => section);
+				let linkedBody = standing.replace(plain, () => section);
+				if (personal.length > 0) places = await this.replyPlacesOf(pull, review);
+				const plainMove = yourMove(leftToAPerson);
+				const linkedMove = yourMove({
+					...leftToAPerson,
+					posted: posted.url,
+					issues: personal.map((issue) => {
+						const url = places?.[review.issues.indexOf(issue)]?.url;
+						return url === undefined ? { issue } : { issue, url };
+					})
+				});
+				if (plainMove !== null && linkedMove !== null)
+					linkedBody = linkedBody.replace(plainMove, () => linkedMove);
 				if (linkedBody !== standing) await codeHost.editBody(pull, linkedBody);
 			}
 		}
@@ -4027,7 +4097,7 @@ class FeatureRun {
 			ask = {
 				signal: 'human',
 				cause: 'review',
-				ask: await this.handReview(pull, open, review, head)
+				ask: await this.handReview(pull, open, review, head, places)
 			};
 		} else if (noteName !== null) {
 			ask = { signal: 'human', cause: 'note', ask: this.handNote(pull, noteName) };
@@ -4369,7 +4439,8 @@ class FeatureRun {
 	// On a complete Feature, while the Review has issues a Session should fix: a Review round on those, then the Review again, up to review.fixRounds in the build. A round that fails ends them, the Review before it the last; one a person stops ends the run. `open` says why a person must look: a round that failed, rounds that ran out on changes, or issues only a person can settle. With review.fixRounds 0 the Review is advisory, and hands nothing to a person.
 	// `cut` is a Review round the usage limit cut off in a run before: the rounds go on from it, its Session resumed, with the issues and declines it had.
 	private async reviewRounds(
-		first: Review | null,
+		// the Review before the rounds, and what it cost
+		first: { readonly review: Review | null; readonly usd: number },
 		done: readonly Ticket[],
 		cut?: Cut
 	): Promise<{
@@ -4388,9 +4459,10 @@ class FeatureRun {
 		let declined: readonly Declined[] = from?.declined ?? [];
 		// a cut round's Review ran in the run before, so this run's list starts with the round
 		let review: Review | null =
-			from === undefined ? first : { verdict: 'changes', summary: '', issues: from.issues };
+			from === undefined ? first.review : { verdict: 'changes', summary: '', issues: from.issues };
 		let ran = 0;
-		const sessions: ReviewSession[] = from === undefined ? [{ kind: 'review', review }] : [];
+		const sessions: ReviewSession[] =
+			from === undefined ? [{ kind: 'review', review, usd: first.usd }] : [];
 		let resumed: CutState | undefined = cut === undefined ? undefined : cutState(cut);
 		// a round is given only the issues a Session should fix; a person's go to the pull request
 		for (
@@ -4452,10 +4524,7 @@ class FeatureRun {
 				return { review, sessions, paused: null, stopped: true, open: null, declined };
 			}
 			// what the round and its fix rounds cost
-			const usd = this.costs
-				.slice(before)
-				.filter((c) => c.work === 'reviewRound')
-				.reduce((n, c) => n + c.usd, 0);
+			const usd = this.spentSince(before, 'reviewRound');
 			sessions.push(
 				end.kind === 'fixed'
 					? { kind: 'round', round, outcome: 'fixed', text: end.summary, usd }
@@ -4473,12 +4542,13 @@ class FeatureRun {
 			}
 			ran = round;
 			declined = [...declined, ...end.declined];
+			const reviewed = this.costs.length;
 			const again = await this.review(done, declined);
 			if (again !== null && 'paused' in again) {
 				return { review, sessions, paused: again.paused, stopped: false, open: null, declined };
 			}
 			review = again;
-			sessions.push({ kind: 'review', review });
+			sessions.push({ kind: 'review', review, usd: this.spentSince(reviewed, 'review') });
 		}
 		const open = rounds === 0 ? null : leftOpen(review, ran);
 		return { review, sessions, paused: null, stopped: false, open, declined };
@@ -4514,7 +4584,9 @@ class FeatureRun {
 		pull: Pull,
 		open: ReviewLeftOpen,
 		review: Review,
-		head: string
+		head: string,
+		// where to reply to each issue, when the build already read it back for the body
+		read?: readonly (ReplyPlace | undefined)[]
 	): Promise<Ask> {
 		const id = this.feature.id;
 		const next = reviewStep(this.setup.signals);
@@ -4524,7 +4596,7 @@ class FeatureRun {
 				: open.kind === 'person'
 					? 'its Review left issues for a person to settle'
 					: 'its Review still asks for changes';
-		const places = await this.replyPlacesOf(pull, review);
+		const places = read ?? (await this.replyPlacesOf(pull, review));
 		// what the page says of the Review's Open issues: they stand as the build leaves them, the rounds it used and what the Review and its rounds cost
 		const recorded: HandedReview = {
 			open: review.issues.map((issue, i) => openIssueOf(issue, places[i])),
@@ -4555,8 +4627,8 @@ class FeatureRun {
 		return {
 			sentence: reviewSentence(open),
 			cause: reviewOpenCause(open, review),
-			// the pull request body holds the issues the Review found
-			pull: { url: pull.url, section: 'Review' },
+			// the pull request body holds the issues the Review found, and its Your move box what to do about them
+			pull: { url: pull.url, yourMove: true },
 			next
 		};
 	}
@@ -4591,7 +4663,8 @@ class FeatureRun {
 		return {
 			sentence: tripwireSentence(found.length),
 			cause: found.map(tripwireLine).join('\n'),
-			pull: { url: pull.url, section: 'Tripwires' },
+			// the pull request body lists each Tripwire, and its Your move box what to do about them
+			pull: { url: pull.url, yourMove: true },
 			next
 		};
 	}
@@ -6833,7 +6906,7 @@ function waitingList(
 	return `Waiting:\n\n${left.map(line).join('\n')}`;
 }
 
-// The Assumptions section: one sentence, then each Ticket that named any, in the order built, with its Assumptions as `- ` lines; null when no Ticket named one.
+// The Assumptions section, `## Check these choices`: one sentence, then each Ticket that named any, in the order built, with its Assumptions as `- ` lines; null when no Ticket named one.
 function assumptionsSection(
 	assumptions: readonly TicketAssumptions[],
 	ref: (id: ItemId) => string,
@@ -6846,7 +6919,7 @@ function assumptionsSection(
 		const head = title === undefined ? ref(t.ticket) : `${ref(t.ticket)} ${title}`;
 		return `${head}\n\n${t.assumptions.map((a) => `- ${a}`).join('\n')}`;
 	});
-	return `## Assumptions\n\nChoices the Sessions made where a Ticket left the answer open, and built on rather than asking. Check that each is the one you want.\n\n${each.join('\n\n')}`;
+	return `## Check these choices\n\nChoices the Sessions made where a Ticket left the answer open, and built on rather than asking. Check that each is the one you want.\n\n${each.join('\n\n')}`;
 }
 
 function pullBody(p: {
@@ -6858,13 +6931,15 @@ function pullBody(p: {
 	tripwires: readonly Tripwire[];
 	// the line the body opens with: why the build ended, at the commit it ended on, never the Feature's state (docs/adr/0049)
 	ended: string;
+	// the commit the build ended at, which the summary's Check row names
+	head: string;
+	// the Your move box that follows the ended line, null when the build left nothing to a person
+	move: string | null;
 	tracker: Tracker;
 	feature: Feature;
 	check: string;
 	// every Ticket built, the check green and no Base failure left: the publish mark's complete
 	complete: boolean;
-	// every Ticket built and the check green, Base failures aside
-	whole: boolean;
 	// the Base failures the checks passed on, by base commit; while any remain the Feature is not complete
 	onBase: readonly BaseFailures[];
 	// in the order they were built, which is the order of the branch's commits
@@ -6902,18 +6977,33 @@ function pullBody(p: {
 	note: string | null;
 }): string {
 	const ref = (id: ItemId) => p.tracker.reference(id).text;
+	// the ended line, then what is left to a person, then the summary, whose title and Built row say what the build made
 	const parts = [
 		p.ended,
-		`Nightjar built ${p.whole ? 'all of' : 'part of'} ${ref(p.feature.id)} ${p.feature.title}.`,
-		`## Built\n\n${p.done.map((t) => `- ${ref(t.id)} ${t.title}`).join('\n')}`
+		...(p.move === null ? [] : [p.move]),
+		summary({
+			feature: ref(p.feature.id),
+			title: p.feature.title,
+			built: p.done.map((t) => ref(t.id)),
+			waiting: p.left.length,
+			head: p.head,
+			red:
+				p.red === null
+					? null
+					: { ticket: ref(p.red.ticket), commit: p.red.commit, broken: p.red.broken === true },
+			onBase: p.onBase.reduce((n, b) => n + b.tests.length, 0),
+			reviews: p.reviewSessions,
+			settled: p.settled,
+			spent: p.spent
+		})
 	];
+	const assumed = assumptionsSection(p.assumptions, ref, p.titleOf);
+	if (assumed !== null) parts.push(assumed);
 	if (p.note !== null) {
 		parts.push(
 			`## A note, not code\n\nThe Workflow \`${p.note}\` writes findings, not code: this pull request holds a note under \`${NOTES_FOLDER}/\`. Read it, then close the Feature or follow up on what it recommends. It is not meant to be merged unread.`
 		);
 	}
-	const assumed = assumptionsSection(p.assumptions, ref, p.titleOf);
-	if (assumed !== null) parts.push(assumed);
 	const flagged = unaskedSection(p.unasked);
 	if (flagged !== null) parts.push(flagged);
 	const at =
@@ -7012,19 +7102,7 @@ function stepLines(costs: readonly Cost[]): string[] {
 	});
 }
 
-// Each model's dollars and tokens over the run's Sessions, and what the Sessions that named none cost; null when none did.
-function modelLines(costs: readonly Cost[]): string | null {
-	const models = byModel(costs);
-	if (models.length === 0) return null;
-	const line = (m: ModelUsage) => `- ${m.model}: ${dollars(m.costUsd)}; tokens: ${tokensText(m)}`;
-	const lines = models.map(line);
-	const bare = costs.filter((c) => c.models === undefined);
-	if (bare.length > 0)
-		lines.push(`- models not recorded: ${dollars(bare.reduce((n, c) => n + c.usd, 0))}`);
-	return `### By model\n\n${lines.join('\n')}`;
-}
-
-// The total, then what each Ticket cost by kind of work, each Step after all Tickets with its rounds, the Feedback round, the review and its rounds, and then each model; a kind with no Session is left out.
+// The cost fold: a hidden line that sections added later go before, then under `<details>` titled with the total (which the summary's Cost row also shows) what each Ticket cost by kind of work, each Step after all Tickets with its rounds, the Feedback round, the review and its rounds; a kind with no Session is left out. Tokens and models stay in the Logbook and on the page; with no Session at all there is nothing to fold.
 function costSection(
 	spent: number,
 	costs: readonly Cost[],
@@ -7059,9 +7137,8 @@ function costSection(
 	if (has(null, 'verify')) lines.push(`- Verifier: ${dollars(sum(null, 'verify'))}`);
 	if (has(null, 'review')) lines.push(`- Review: ${dollars(sum(null, 'review'))}`);
 	if (has(null, 'reviewRound')) lines.push(`- Review rounds: ${dollars(sum(null, 'reviewRound'))}`);
-	const head = `## Cost\n\nEstimated cost of this run: ${dollars(spent)}.`;
-	const models = modelLines(costs);
-	return [head, lines.join('\n'), models ?? ''].filter((part) => part !== '').join('\n\n');
+	if (lines.length === 0) return COST_MARK;
+	return `${COST_MARK}\n<details>\n<summary>Cost: ${dollars(spent)}</summary>\n\n${lines.join('\n')}\n\n</details>`;
 }
 
 // Why the Feature needs a person after its Review rounds: one failed and was thrown away, or the rounds ran out with the Review still saying changes.

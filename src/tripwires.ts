@@ -1,5 +1,6 @@
 // Tripwires (GLOSSARY.md, docs/adr/0050): a change no Ticket or the Feature asked for to a guarded file or pattern, found here by Nightjar's code and never by a Session. It refuses nothing; the build hands the Feature to a person and Publish leaves the draft while one holds. Pure: the build reads the branch and the Logbook and passes them in.
 import { posix } from 'node:path';
+import { costStart } from './build-cost.js';
 import type { LogbookEntry } from './logbook.js';
 import { withTripwireMark } from './publish.js';
 import { isCheckFile, namesFile } from './touched-tests.js';
@@ -169,7 +170,7 @@ const SECTION = /\n\n## Tripwires\n\n[\s\S]*?(?=\n\n## |\n\n<!--|$)/;
 export function withTripwires(body: string, found: readonly Tripwire[]): string {
 	const section = tripwiresSection(found);
 	if (section === null) return body;
-	const cost = body.indexOf('\n\n## Cost');
+	const cost = costStart(body);
 	const placed = SECTION.test(body)
 		? body.replace(SECTION, () => `\n\n${section}`)
 		: cost < 0

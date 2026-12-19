@@ -15,16 +15,36 @@ Merging the draft closes the Tickets it built, and the Feature once every Ticket
 
 ## Read the body
 
-Read the Assumptions first: it is where you check what the agent guessed. The body has these parts, in order:
+Read **Your move** first, when there is one: it is what the build left for you to do. Then read **Check these choices**: it is where you check what the agent guessed. The body has these parts, in order:
 
 1. **Why the build ended**, in one line, at the commit it ended on. For example: "Nightjar's build ended at `7ef6dbb`: it built 3 of 3 Tickets, and the check passed." It never says where the Feature stands now, as that changes once you push or merge. The Status note on the Feature says that ([ADR 0049](../adr/0049-the-pull-request-body-records-the-build-and-never-says-the-features-state.md)).
-2. **What was built.**
-3. **Assumptions**: where each Ticket's Session guessed, listed by Ticket, in build order ([Assumptions](learn/one-build.md#assumptions-where-the-agent-guessed)).
-4. **Tests no Ticket asked to change**: each existing test the branch edits or deletes that no Ticket or the Feature names. It refuses nothing: check that each one still tests what it did. A new test is not listed.
-5. **The Review**, when it is on.
-6. **[Tripwires](#tripwires)**, when there are any.
+2. **Your move**, a box with one line for each thing the build left to you, and how to hand the Feature back. Each line links to where you act. A build that left you nothing has no box. See [Your move](#your-move).
+3. **The summary**: the Feature's title, then a table. **Built** names the Tickets built, **Check** says whether the check passed and at which commit, **Review** counts the Reviews, the Review rounds, the criteria met and the issues left to a person, and **Cost** gives the run's estimated cost.
+4. **Check these choices**: where each Ticket's Session guessed, listed by Ticket, in build order ([Assumptions](learn/one-build.md#assumptions-where-the-agent-guessed)).
+5. **Tests no Ticket asked to change**: each existing test the branch edits or deletes that no Ticket or the Feature names. It refuses nothing: check that each one still tests what it did. A new test is not listed.
+6. **The Review**, when it is on. The last Review comes first, with its summary and its acceptance criteria. Then **Still open** lists what it left, and **Settled** lists the issues you picked a Choice on. The rest is folded under **Review history**: each earlier Review and each Review round on one line, with its cost, and each issue the rounds declined once, with why.
+7. **[Tripwires](#tripwires)**, when there are any.
+8. **Cost**, folded: what each Ticket, Step, Review and Review round cost. The total is in the summary's **Cost** row. The models and tokens are in the Logbook and on [`nightjar ui`](reference/cli.md#nightjar-ui), not in the body.
 
 When the check fails or could not run, a section says so and names the commit. A Conflict fix adds its record under **Conflicts**.
+
+On Azure Repos, which shows neither GitHub's alert box nor its folds in a description, Your move is a plain quote that opens with **Your move**. Each fold's title is a bold line, with what it held under it. Nightjar rewrites them before it cuts the description to 4000 characters, so Your move is never cut.
+
+### Your move
+
+The box lists, one line each:
+
+- each [Tripwire](#tripwires), to keep or undo;
+- each Review issue left for a person, with the Choice the Review recommends and a link to its thread (see [Pick a Choice](#pick-a-choice));
+- the Review's other issues, when its rounds ran out;
+- each acceptance criterion the Review could not verify;
+- a check that failed or could not run;
+- tests that fail on the base too;
+- Tickets left waiting;
+- a note a Workflow wrote for you to read;
+- a pause.
+
+Its last line says how to hand the Feature back, such as "remove [`ready-for-human`](reference/signals.md#ready-for-human) and add [`factory-go`](reference/signals.md#factory-go)". The full sections stay further down the body. The box adds no Signal to the Feature.
 
 ## Tripwires
 
