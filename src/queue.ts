@@ -40,7 +40,7 @@ import {
 	revisitFix,
 	SetupFailure
 } from './fault.js';
-import { footer } from './footer.js';
+import { footer, withoutTermLinks } from './footer.js';
 import { noResetWaitMs, pauseWords } from './limit.js';
 import { loginPauseData, loginPauseOf, type LoginPause, type LoginPauses } from './login-pause.js';
 import { faultStep, feedbackLimitStep, retryStep, strandedStep } from './next-step.js';
@@ -1204,7 +1204,11 @@ async function limitSaid(deps: QueueDeps, a: AskedFeature): Promise<boolean> {
 			: [statusNoteOf(comments, await deps.tracker.me(), deps.tracker.owner)].filter(
 					(c) => c !== undefined
 				);
-	return read.some((c) => c.body.includes(PICKS_LIMIT) && c.body.includes(a.open.pull.url));
+	// read without the links to the Words page the words carry, such as on "Choices"
+	return read.some((c) => {
+		const words = withoutTermLinks(c.body);
+		return words.includes(PICKS_LIMIT) && words.includes(a.open.pull.url);
+	});
 }
 
 // A request for changes, or a set of picks on every person's issue, past the limit starts no round: the Feature gets needs a person and a comment saying why, once (`limitSaid`).

@@ -10,6 +10,7 @@ import {
 	withoutStack,
 	type FaultPlace
 } from './fault.js';
+import { termLink, withoutTermLinks } from './footer.js';
 import { faultStep } from './next-step.js';
 import { PassingFault } from './passing-fault.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
@@ -127,7 +128,9 @@ describe('faultAsk', () => {
 
 	it('opens with the place and the cause, then says what to fix before the Go', () => {
 		const text = comment({});
-		expect(text).toMatch(
+		// the comment's first use of the Go links to the Words page
+		expect(text).toContain(`before giving ${termLink('Go', 'the Go')} again.`);
+		expect(withoutTermLinks(text)).toMatch(
 			/^\*\*Waiting on you\*\*: Nightjar stopped on a fault in the Review: the disk is full\.\n\nThis fault will probably happen again, so fix what it names before giving the Go again\.\n\n\*\*Next step\*\*\n\n1\. Fix what the fault above names first/
 		);
 		expect(text).toContain('Logbook: nightjar ui → #1 (on the machine that ran it)');
@@ -135,7 +138,7 @@ describe('faultAsk', () => {
 	});
 
 	it('says giving the Go again is likely to work for a passing fault', () => {
-		expect(comment({ fault: new Error('read ETIMEDOUT') })).toContain(
+		expect(withoutTermLinks(comment({ fault: new Error('read ETIMEDOUT') }))).toContain(
 			'so giving the Go again is likely to work.'
 		);
 	});

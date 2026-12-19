@@ -78,7 +78,7 @@ import type { Choice, CodeHost, Feedback, Pull } from './code-host.js';
 import { FakeCodeHost, type FakeLineThread } from './fakes/code-host.js';
 import { fakeCapture, type FakeCapture } from './fakes/capture.js';
 import { FOOTER } from './fakes/footer.js';
-import { endsWithFooter, footer, termLink } from './footer.js';
+import { endsWithFooter, footer, termLink, withoutTermLinks } from './footer.js';
 import { memoryLogbook, type MemoryLogbook } from './fakes/logbook.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
@@ -401,6 +401,13 @@ function worldOf(o: {
 	const { root, env } = o;
 	const dir = o.dir ?? base;
 	const tracker = new FakeTracker('ann', () => new Date(2026, 9, 30, 8));
+	// these specs read the words of the Status note and the comments; the links to the Words page those add are `linkTerms`', which its own specs and 'links the first use of each term' below read from the comments as posted
+	const { note, said } = tracker;
+	tracker.note = (id) => {
+		const text = note(id);
+		return text === undefined ? text : withoutTermLinks(text);
+	};
+	tracker.said = (id) => said(id).map(withoutTermLinks);
 	// the Feature lists 3 first, but 3 waits for 2
 	tracker.add({
 		id: '1',
@@ -2821,7 +2828,7 @@ describe('buildFeature', () => {
 				"Nightjar's build ended at `1`: it stopped with 1 Ticket waiting: #3."
 			);
 			expect(body).toContain(
-				'- #3 Use it in marks: blocked by #11, a Ticket of Feature #10, which has no pull request yet (no Go yet). Next step: give #10 the Go.'
+				`- #3 Use it in marks: blocked by #11, a ${termLink('Ticket')} of Feature #10, which has no pull request yet (no Go yet). Next step: give #10 ${termLink('Go', 'the Go')}.`
 			);
 			// the comment is the headline and a link to the draft, whose Your move and Waiting sections say what #3 waits on
 			const said = world.tracker.said('1')[0] ?? '';
@@ -5165,8 +5172,9 @@ describe('buildFeature', () => {
 		await buildFeature(deps(world), setup(world), '1');
 
 		const body = world.host.pulls[0]?.body ?? '';
+		// the section's first use of each term links to the Words page
 		expect(body).toContain(
-			"- AB#4 Mark the rest: blocked by AB#90, a Ticket outside this Feature: it closes when its Feature's pull request merges. Merge that, then give the Go again."
+			`- AB#4 Mark the rest: blocked by AB#90, a ${termLink('Ticket')} outside this Feature: it closes when its Feature's pull request merges. Merge that, then give ${termLink('Go', 'the Go')} again.`
 		);
 	});
 
@@ -12067,7 +12075,7 @@ describe('a Review round', () => {
 					'<summary>Review history (2 Reviews, 1 round)</summary>',
 					'',
 					'- **Review 1**: changes asked, $0.50. Spec: One bug.',
-					'- **Round 1**: fixed, $3.00. Fixed what the Review found.',
+					`- **${termLink('Review round')} 1**: fixed, $3.00. Fixed what the Review found.`,
 					'',
 					'</details>'
 				].join('\n')
@@ -12120,7 +12128,7 @@ describe('a Review round', () => {
 			expect(world.host.reviews).toHaveLength(1);
 			expect(body(world).split(link)).toHaveLength(2);
 			expect(body(world)).toContain(
-				'- **Review 1**: changes asked, $0.50. Spec: One bug.\n- **Round 1**'
+				`- **Review 1**: changes asked, $0.50. Spec: One bug.\n- **${termLink('Review round')} 1**`
 			);
 			expect(body(world)).toContain(
 				`### Review 2: Approve\n\n${SPEC_ONLY('Reads well.')}\n\nOn ${link}: Spec, no issues.`
@@ -12212,7 +12220,7 @@ describe('a Review round', () => {
 					'<details>',
 					'<summary>Review history (1 Review, 1 round)</summary>',
 					'',
-					'- **Round 1**: thrown away, $1.00. it reports itself blocked: The Review is wrong.'
+					`- **${termLink('Review round')} 1**: thrown away, $1.00. it reports itself blocked: The Review is wrong.`
 				].join('\n')
 			);
 		});
@@ -12231,11 +12239,11 @@ describe('a Review round', () => {
 					'<summary>Review history (4 Reviews, 3 rounds)</summary>',
 					'',
 					'- **Review 1**: changes asked, $0.50. Spec: One bug.',
-					'- **Round 1**: fixed, $2.00. Fixed what the Review found.',
+					`- **${termLink('Review round')} 1**: fixed, $2.00. Fixed what the Review found.`,
 					'- **Review 2**: changes asked, $0.50. Spec: One bug.',
-					'- **Round 2**: fixed, $2.00. Fixed what the Review found.',
+					'- **Review round 2**: fixed, $2.00. Fixed what the Review found.',
 					'- **Review 3**: changes asked, $0.50. Spec: One bug.',
-					'- **Round 3**: fixed, $2.00. Fixed what the Review found.',
+					'- **Review round 3**: fixed, $2.00. Fixed what the Review found.',
 					'',
 					'</details>'
 				].join('\n')
@@ -12258,7 +12266,7 @@ describe('a Review round', () => {
 					: undefined;
 
 			await buildFeature(deps(world), setup(world), '1');
-			expect(body(world)).toContain('- **Round 1**: fixed, $2.00.');
+			expect(body(world)).toContain(`- **${termLink('Review round')} 1**: fixed, $2.00.`);
 			expect(body(world)).toContain('### Review 2: did not finish');
 			expect(body(world)).not.toContain('Still open');
 		});
@@ -12482,6 +12490,24 @@ describe('a Review round', () => {
 				expect(body(world)).not.toContain('Add or change the test');
 				expect(body(world)).not.toContain('### Still open');
 				expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+			});
+
+			it('is asked once in Your move when the rounds run out, by its own line and not as a change still asked for', async () => {
+				const world = makeWorld();
+				world.reviewAgent = (req) => unverified(req);
+
+				await buildFeature(deps(world), setup(world, roundOf({ fixRounds: 1 })), '1');
+				expect(kinds(world)).toEqual(['build', 'build', 'review', 'reviewRound', 'review']);
+				// the box alone, after the ended line
+				const box = body(world).split('\n\n')[1] ?? '';
+				expect(box).toContain('> **Your move**');
+				expect(box.split('\n').filter((l) => l.startsWith('> - '))).toEqual([
+					'> - Check by hand that #2 meets “it logs”: the Review could not verify it ([Review](#review)).'
+				]);
+				expect(box).not.toContain('still asked for');
+				// the table counts no issue left to a person for it either
+				expect(body(world)).not.toContain('left to a person.');
+				expect(world.tracker.signalsOf('1')).toContain('human');
 			});
 		});
 
@@ -14299,8 +14325,10 @@ describe('the Status note', () => {
 			waiting: [{ id: '3', title: 'Use it in marks', why: 'needs info' }],
 			red: false
 		});
-		expect(note).toContain(`**Next step**\n\n${pullStepLine(url, next) ?? 'no line'}`);
-		expect(note).not.toContain(nextStepText(next));
+		expect(note).toContain(
+			`**Next step**\n\n${withoutTermLinks(pullStepLine(url, next) ?? 'no line')}`
+		);
+		expect(note).not.toContain(withoutTermLinks(nextStepText(next)));
 		// the comment is the headline and the link alone
 		const comment = world.tracker.said('1')[0] ?? '';
 		expect(comment).toContain(`The pull request: ${url}`);
@@ -14457,7 +14485,7 @@ describe('the Status note', () => {
 
 		expect(without.tracker.note('1')).toBeUndefined();
 		for (const id of ['1', '2', '3']) {
-			expect(all(without, id)).toEqual(withNote.tracker.said(id));
+			expect(all(without, id).map(withoutTermLinks)).toEqual(withNote.tracker.said(id));
 		}
 	});
 
@@ -15641,7 +15669,7 @@ describe('Quick rounds', () => {
 	describe('in the draft pull request', () => {
 		const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
 		const OPENING =
-			'## Check these choices\n\nChoices the Sessions made where a Ticket left the answer open, and built on rather than asking. Check that each is the one you want.';
+			'## Check these choices\n\nWhere a Ticket left the answer open, the Sessions chose. Check that each is the one you want.';
 
 		it('lists each Ticket’s Assumptions under Check these choices right after the summary, in build order, and leaves out a Ticket with none', async () => {
 			const world = makeWorld();
@@ -17219,6 +17247,129 @@ describe('the opening of the draft pull request body', () => {
 		expect(body).toContain('## Tripwires');
 		expect(body).toContain('### Still open');
 		expect(handedCauses(world)).toEqual(['tripwire']);
+	});
+
+	// the Feature's own measure, on the facts of the draft it was written from: a Tripwire, 3 Reviews and 2 Review rounds over 5 criteria, a declined issue, and a person's Choice left by the last Review
+	it('keeps the part of the body outside <details> under 300 words, with Your move in its first 1,000 characters', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+		world.assumed['2'] = ['Kept the old quick command beside the new one.'];
+		const criteria = [
+			'The quick check runs typecheck, then lint, then the docs specs, as one allowed command.',
+			'A fix round is asked to run the quick check, and its prompt names the command.',
+			'The quick check stops at the first step that fails and prints which one it was.',
+			'The docs say what the quick check runs and when a Session runs it.',
+			'Every Ticket below is met.'
+		].map((criterion, n) => ({
+			ticket: n < 2 ? 2 : 3,
+			criterion,
+			status: 'met' as const,
+			evidence: 'scripts/quick.spec.ts covers it.'
+		}));
+		const summary =
+			'Each criterion is met, but the spec of `scripts/quick.spec.ts` runs the real commands, which a person should weigh.';
+		let reviews = 0;
+		world.reviewAgent = (req) => {
+			reviews += 1;
+			const issues: Review['issues'] =
+				reviews < 3
+					? [
+							{
+								file: 'scripts/quick.ts',
+								line: 12,
+								problem: `The quick check swallows the exit code of lint, round ${String(reviews)}.`,
+								fix: 'agent'
+							},
+							{
+								file: 'README.md',
+								problem: 'The README repeats what the Article says about the quick check.',
+								fix: 'agent'
+							}
+						]
+					: [
+							{
+								file: 'scripts/quick.spec.ts',
+								line: 1,
+								problem:
+									'The spec spawns the real typecheck, lint and docs specs, which takes a minute in CI. Pick how to hold it.',
+								fix: 'person',
+								choices: [
+									{
+										letter: 'A',
+										label: 'Keep the real commands',
+										consequence: 'CI stays slow.',
+										recommended: true
+									},
+									{
+										letter: 'B',
+										label: 'Fake the commands',
+										consequence: 'The spec proves less.',
+										recommended: false
+									},
+									{
+										letter: 'C',
+										label: 'Move it to an end-to-end suite',
+										consequence: 'It runs less often.',
+										recommended: false
+									}
+								]
+							}
+						];
+			return {
+				kind: 'reviewed',
+				review: { verdict: 'changes', summary, issues, criteria },
+				sessionId: req.sessionId,
+				costUsd: 1.2
+			};
+		};
+		world.reviewRoundAgent = (req) => ({
+			kind: 'fixed',
+			summary: 'Fixed the exit code.',
+			declined: req.issues
+				.filter((i) => i.file === 'README.md')
+				.map((i) => ({
+					...i,
+					reason: 'The README only links the Article; it says nothing the Article says twice.'
+				})),
+			sessionId: req.sessionId,
+			costUsd: 2
+		});
+		await buildFeature(deps(world), setup(world), '1');
+		const body = bodyOf(world);
+		expect(reviews).toBe(3);
+		expect(body).toContain('| Review | Changes asked: 3 Reviews, 2 rounds. 5 of 5 criteria met.');
+		expect(body).toContain('<details>');
+		// the words a person reads: no fold, no hidden mark, a link by its text, and no bare Markdown mark (a table's bars, a quote's `>`, a list's `-`)
+		const shown = body
+			.replaceAll(/<details>[\s\S]*?<\/details>/g, '')
+			.replaceAll(/<!--[\s\S]*?-->/g, '')
+			.replaceAll(/\[([^\]]*)\]\([^)\s]*\)/g, '$1');
+		const words = shown.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
+		expect(words.length).toBeLessThan(300);
+		const box = body.indexOf('> **Your move**');
+		expect(box).toBeGreaterThan(0);
+		expect(body.indexOf('Pick a [Choice]')).toBeLessThan(1000);
+		expect(body.indexOf(`**${termLink('Tripwire')}**`)).toBeLessThan(1000);
+		// the criteria are printed once, from the last Review
+		expect(body.split(criteria[0]?.criterion ?? '-')).toHaveLength(2);
+	});
+
+	it('links the first use of each term in the Status note and the hand-back comment, as posted', async () => {
+		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+		await buildFeature(deps(world), setup(world), '1');
+
+		const posted = (world.tracker.items.get('1')?.comments ?? []).map((c) => c.body);
+		const note = posted.find((c) => c.startsWith('<!-- nightjar:status -->')) ?? '';
+		const comment = posted.find((c) => c.startsWith('**Waiting on you**')) ?? '';
+		for (const text of [note, comment]) {
+			expect(text.match(/words\/#term-tripwire/g), text).toHaveLength(1);
+			expect(text).toContain(
+				`**Waiting on you**: 1 ${termLink('Tripwire')} holds it for a person: its branch changes a guarded file or adds a guarded line that neither the Feature nor its ${termLink('Ticket', 'Tickets')} name.`
+			);
+		}
+		// the note reads back as the words it says, so its next headline under Earlier runs is plain
+		expect(world.tracker.note('1')).toContain(
+			'**Waiting on you**: 1 Tripwire holds it for a person'
+		);
 	});
 
 	it('links the person’s issue to the body’s Review section on a Code host that posts no Review', async () => {

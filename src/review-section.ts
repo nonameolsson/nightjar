@@ -1,4 +1,4 @@
-// The Review section of a pull request body: the last Review of the build, with its summary and criteria, then what is still open, then the issues a person settled by picking a Choice (the problem, the Choice, who picked it and the commit that acted on it). The rest of the history folds under `<details>`: each earlier Review and each Review round on one line, then each issue the rounds declined on one line with its reason. A Review on its axes shows Standards and Spec side by side, each with its summary or why it has none (its `summary`), and each issue still open names its axis.
+// The Review section of a pull request body: the last Review of the build, with its summary and criteria (the met ones folded), then what is still open, then the issues a person settled by picking a Choice (the problem, the Choice, who picked it and the commit that acted on it). The rest of the history folds under `<details>`: each earlier Review and each Review round on one line, then each issue the rounds declined on one line with its reason. A Review on its axes shows Standards and Spec side by side, each with its summary or why it has none (its `summary`), and each issue still open names its axis.
 import {
 	AXIS_NAMES,
 	axisIssueLine,
@@ -10,6 +10,7 @@ import {
 	type ReviewCriterion,
 	type Settled
 } from './prompt.js';
+import { linkTerms } from './footer.js';
 import { verifierText, type VerifierResult } from './verifier.js';
 import { dollars } from './view-text.js';
 
@@ -73,7 +74,7 @@ function criterionLine(c: ReviewCriterion): string {
 function historyLine(session: ReviewSession, review: number): string {
 	const said = (clause: string) => (clause === '' ? '.' : `. ${clause}`);
 	if (session.kind === 'round') {
-		return `- **Round ${String(session.round)}**: ${session.outcome}, ${dollars(session.usd)}${said(firstSentence(session.text))}`;
+		return `- **Review round ${String(session.round)}**: ${session.outcome}, ${dollars(session.usd)}${said(firstSentence(session.text))}`;
 	}
 	const cost = session.usd === undefined ? '' : `, ${dollars(session.usd)}`;
 	const name = `- **Review ${String(review)}**`;
@@ -132,15 +133,29 @@ function historySection(
 	return `<details>\n<summary>Review history (${plural(reviews, 'Review')}, ${plural(rounds, 'round')})</summary>\n\n${parts.join('\n\n')}\n\n</details>`;
 }
 
+// The last Review's criteria: each one not met or not verified in view, as a person acts on it, then the met ones folded under how many they are, which the summary's Review row also counts; empty when the Review gave none.
+function criteriaList(review: Review): string {
+	const each = [
+		...(review.criteria ?? []).map((c) => ({ met: c.status === 'met', line: criterionLine(c) })),
+		...(review.unlisted ?? []).map((r) => ({ met: r.result === 'met', line: unlistedLine(r) }))
+	];
+	const open = each.filter((c) => !c.met).map((c) => c.line);
+	const met = each.filter((c) => c.met).map((c) => c.line);
+	const fold =
+		met.length === 0
+			? []
+			: [
+					`<details>\n<summary>Criteria met (${String(met.length)} of ${String(each.length)})</summary>\n\n${met.join('\n')}\n\n</details>`
+				];
+	return [...(open.length === 0 ? [] : [open.join('\n')]), ...fold].join('\n\n');
+}
+
 // The last Review's block: its verdict, summary and criteria, and with `posted` how many issues it raised and the link to them.
 function lastReviewBlock(review: Review | null, number: number, posted?: string): string {
 	const name = `### Review ${String(number)}`;
 	if (review === null) return `${name}: did not finish`;
 	const verdict = review.verdict === 'approve' ? 'Approve' : 'Changes asked';
-	const list = [
-		...(review.criteria ?? []).map(criterionLine),
-		...(review.unlisted ?? []).map(unlistedLine)
-	].join('\n');
+	const list = criteriaList(review);
 	const head = `${name}: ${verdict}\n\n${review.summary}${list === '' ? '' : `\n\n${list}`}`;
 	if (posted === undefined) return head;
 	const { axes } = review;
@@ -178,5 +193,5 @@ export function reviewSection(
 	if (settled.length > 0) blocks.push(`### Settled\n\n${settled.map(settledLine).join('\n')}`);
 	const history = historySection(sessions, lastReview, declined);
 	if (history !== null) blocks.push(history);
-	return `## Review\n\n${blocks.join('\n\n')}`;
+	return linkTerms(`## Review\n\n${blocks.join('\n\n')}`);
 }

@@ -1,6 +1,6 @@
 // The Status note's words (docs/adr/0012, GLOSSARY.md): one pure function from a Feature's state to the Markdown Nightjar keeps on it.
 import { causeArticle, causeOf, causeWords, type Cause } from './cause.js';
-import { footer, footerStart } from './footer.js';
+import { footer, footerStart, linkTerms, withoutTermLinks } from './footer.js';
 import { plain } from './gate.js';
 import { localStamp } from './limit.js';
 import { nextStepText, pullStepLine, type NextStep } from './next-step.js';
@@ -191,8 +191,9 @@ export function waitingCommentText(c: WaitingComment, cause: Cause): string {
 	const signature = footer(causeArticle(cause));
 	const mention = c.mention === undefined ? '' : `@${c.mention} `;
 	const top = `${c.mark === undefined ? '' : `${c.mark}\n`}${mention}${headline('waiting', c.sentence)}`;
+	// the first use of each term in the comment links to the Words page; a quoted output and the hidden mark are left alone
 	if (c.pull?.yourMove === true) {
-		return `${[top, `The pull request: ${c.pull.url}`, logbookLine(c.logbook)].join('\n\n')}${signature}`;
+		return `${linkTerms([top, `The pull request: ${c.pull.url}`, logbookLine(c.logbook)].join('\n\n'))}${signature}`;
 	}
 	const parts = [top, c.cause.trim()];
 	if (c.pull !== undefined) {
@@ -208,7 +209,7 @@ export function waitingCommentText(c: WaitingComment, cause: Cause): string {
 	}
 	if (c.next.length > 0) parts.push(nextStepText(c.next));
 	parts.push(logbookLine(c.logbook));
-	return `${parts.join('\n\n')}${signature}`;
+	return `${linkTerms(parts.join('\n\n'))}${signature}`;
 }
 
 // The comment on a build a passing fault stopped, which the run tries again by itself (docs/adr/0038). It stands on its own, as a waiting comment does: Paused until the next try, the Cause, the pull request when there is one, the Next step and where the Logbook is.
@@ -257,11 +258,13 @@ export function statusNoteText(note: StatusNote, zone?: string): string {
 		note.state === undefined
 			? note.sentence
 			: headline(note.state, note.sentence, note.until, zone);
-	const parts = [`${STATUS_MARKER}\n${top}${written}${named}`];
-	if (note.cause !== undefined) parts.push(causeText(note.cause));
+	const lead = [`${STATUS_MARKER}\n${top}${written}${named}`];
+	if (note.cause !== undefined) lead.push(causeText(note.cause));
 	if (note.faults !== undefined && note.faults.length > 0) {
-		parts.push(note.faults.map((f) => `- ${f}`).join('\n'));
+		lead.push(note.faults.map((f) => `- ${f}`).join('\n'));
 	}
+	// a note that hands the Feature to a person links the first use of each term in its headline, Cause and faults; `readStatusNote` reads the headline back without the links
+	const parts = [note.state === 'waiting' ? linkTerms(lead.join('\n\n')) : lead.join('\n\n')];
 	if (note.tickets.length > 0) {
 		parts.push(`**Tickets**\n\n${note.tickets.map(ticketLine).join('\n')}`);
 	}
@@ -318,7 +321,7 @@ export function readStatusNote(body: string, fallbackAt: string): NoteRead {
 	const match = HEADLINE.exec(lines.find((l) => l.startsWith('**')) ?? '');
 	const state = stateOf(match?.[1] ?? '');
 	if (match !== null && state !== undefined) {
-		current = { at: at ?? fallbackAt, state, sentence: match[2] ?? '' };
+		current = { at: at ?? fallbackAt, state, sentence: withoutTermLinks(match[2] ?? '') };
 	}
 	const earlier: EarlierRun[] = [];
 	for (const line of EARLIER_SECTION.exec(text)?.[0].split('\n').slice(2) ?? []) {
@@ -331,7 +334,7 @@ export function readStatusNote(body: string, fallbackAt: string): NoteRead {
 		earlier.push({
 			at: m[1] ?? '',
 			...(earlierState === undefined ? {} : { state: earlierState }),
-			sentence: `${said}${m[3] ?? ''}`
+			sentence: `${said}${withoutTermLinks(m[3] ?? '')}`
 		});
 	}
 	return { current, earlier };

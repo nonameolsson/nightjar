@@ -6,7 +6,7 @@ What each release of Nightjar added, improved and fixed. Each entry is one Featu
 
 Open Nightjar's draft pull request and the first thing you read is Your move: one line for each thing the build left to you.
 
-Under it, a short summary table gives what was built, the check, the Review and the cost, then Check these choices. The Review's history and the cost breakdown are folded away, and the last Review's criteria are printed once. On Azure Repos the box and the folds become a plain quote and bold lines. The Status note and the comment Nightjar posts when it hands a Feature back are a headline and a link to the pull request. The first use of a term in each section links to its entry on the Words page, and the footer links to the page that explains the text.
+Under it, a short summary table gives what was built, the check, the Review and the cost, then Check these choices. The Review's history, its met criteria and the cost breakdown are folded away, and only the criteria not met stay in view. On Azure Repos the box and the folds become a plain quote and bold lines. The Status note and the comment Nightjar posts when it hands a Feature back are a headline and a link to the pull request. The first use of a term in each section links to its entry on the Words page, and the footer links to the page that explains the text.
 
 Feature: #1335.
 

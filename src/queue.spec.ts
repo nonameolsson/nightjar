@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { termLink, withoutTermLinks } from './footer.js';
 import { fileLoginPauses } from './login-pause.js';
 import { pauseWords } from './limit.js';
 import {
@@ -237,7 +238,8 @@ describe('queue --once', () => {
 		expect(comment).toContain(
 			'**Waiting on you**: Nightjar stopped on a fault in the Review: the disk is full.'
 		);
-		expect(comment).toContain('fix what it names before giving the Go again');
+		// the comment's first use of the Go links to the Words page
+		expect(comment).toContain(`fix what it names before giving ${termLink('Go', 'the Go')} again`);
 		expect(comment).toContain('Logbook: nightjar ui → #2');
 		expect(comment).not.toContain('session session-4');
 		expect(w.tracker.said('2')).toHaveLength(1);
@@ -3420,7 +3422,9 @@ describe('--once with picks on every person’s issue', () => {
 		const limit = () => w.tracker.said('30').filter((c) => c.includes('5 automatic Feedback'));
 		expect(await run([{ id: 'comment:7', at: late }], commits, true)).toEqual([]);
 		expect(limit()).toHaveLength(1);
-		expect(limit()[0]).toContain('Nightjar did not act on the Choices bea picked');
+		expect(withoutTermLinks(limit()[0] ?? '')).toContain(
+			'Nightjar did not act on the Choices bea picked'
+		);
 
 		await queue(w.deps, true);
 		expect(limit()).toHaveLength(1);

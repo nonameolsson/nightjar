@@ -374,7 +374,8 @@ describe('waitingCommentText', () => {
 			const text = waitingCommentText({ ...held, pull: { ...pull, section: 'Tripwires' } });
 			expect(text).toBe(
 				[
-					'**Waiting on you**: A Tripwire holds the pull request.',
+					// the comment's first use of a term links to the Words page
+					`**Waiting on you**: A ${termLink('Tripwire')} holds the pull request.`,
 					'The pull request: https://example.test/o/app/pull/9',
 					'Logbook: nightjar ui → #12 (on the machine that ran it)'
 				].join('\n\n') + footer('troubleshooting')
@@ -447,8 +448,10 @@ describe('statusNoteText', () => {
 			faults
 		});
 		const list = faults.map((f) => `- ${f}`).join('\n');
-		expect(note).toContain(`**Cause**: Ticket to fix`);
-		expect(note.indexOf(list)).toBeGreaterThan(note.indexOf('**Cause**: Ticket to fix'));
+		// the Cause holds the note's first use of "Ticket", which links to the Words page
+		const cause = `**Cause**: ${termLink('Ticket')} to fix`;
+		expect(note).toContain(cause);
+		expect(note.indexOf(list)).toBeGreaterThan(note.indexOf(cause));
 		expect(
 			text({ state: 'waiting', sentence: 'Nightjar built nothing.', cause: 'contract', faults: [] })
 		).toBe(text({ state: 'waiting', sentence: 'Nightjar built nothing.', cause: 'contract' }));
@@ -616,7 +619,7 @@ describe('statusNoteText', () => {
 			});
 			expect(note.split('\n').slice(0, 5)).toEqual([
 				STATUS_MARKER,
-				'**Waiting on you**: A Tripwire holds the pull request.',
+				`**Waiting on you**: A ${termLink('Tripwire')} holds the pull request.`,
 				'<!-- nightjar:at 2026-02-01T00:00:00Z -->',
 				'<!-- nightjar:cause tripwire -->',
 				''
@@ -645,6 +648,20 @@ describe('statusNoteText', () => {
 				`Your move is at the top of the pull request ${URL}: do what it lists. ${STEPS[2] ?? ''} (${termLink('Go', 'the Go')})`
 			]);
 			expect(waitingOfNote(before, at)?.next).toEqual(STEPS);
+		});
+
+		it('links the headline’s first use of a term, and reads back the sentence a note written before the links says', () => {
+			const now = text(waiting);
+			expect(now).toContain(`A ${termLink('Tripwire')} holds the pull request.`);
+			// a note from before the links: its headline plain
+			const old = now.replace(termLink('Tripwire'), 'Tripwire');
+			const at = '2026-02-01T00:00:00Z';
+			expect(readStatusNote(now, at)).toEqual(readStatusNote(old, at));
+			expect(readStatusNote(now, at).current?.sentence).toBe('A Tripwire holds the pull request.');
+			// a note that hands nothing to a person links no term in its headline
+			expect(text({ ...waiting, state: 'building' })).toContain(
+				'**Building**: A Tripwire holds the pull request.'
+			);
 		});
 
 		it('keeps the numbered Next step for a Feature with no pull request', () => {

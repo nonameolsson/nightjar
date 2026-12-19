@@ -91,7 +91,7 @@ import {
 	type FeedbackRoundEnd,
 	type Unanswered
 } from './feedback-round.js';
-import { footer, withFooter } from './footer.js';
+import { footer, linkTerms, withFooter } from './footer.js';
 import { baseOf, botPullOf } from './base-line.js';
 import { cutState, cutText, keepsWork, readCut, type Cut, type CutState } from './cut.js';
 import {
@@ -125,6 +125,7 @@ import { failingLine, withPullRound, type PullRound } from './pull-checks-sectio
 import {
 	agentIssues,
 	AXIS_NAMES,
+	isUnverifiedIssue,
 	joinAxes,
 	QUESTIONS_MARK,
 	questionList,
@@ -3909,6 +3910,14 @@ class FeatureRun {
 			reviewSessions === 'off' ? undefined : reviewSessions.findLast((s) => s.kind === 'review');
 		const openIssues = reviewSessions === 'off' ? [] : stillOpen(reviewSessions, this.settled);
 		const personal = openIssues.filter((i) => i.fix === 'person');
+		const unverified =
+			lastReview?.kind === 'review'
+				? (lastReview.review?.criteria ?? []).filter((c) => c.status === 'unverified')
+				: [];
+		// an agent's issue an unverified criterion made is asked once, by the criterion's own line
+		const unfixed = openIssues.filter(
+			(i) => i.fix !== 'person' && !unverified.some((c) => isUnverifiedIssue(i, c))
+		).length;
 		const handBack: HandBack = stops
 			? 'needsInfo'
 			: handsTripwire || handsReview
@@ -3927,11 +3936,8 @@ class FeatureRun {
 			tripwires: tripped,
 			issues: personal.map((issue) => ({ issue })),
 			// an agent's issue is a person's only once no Review round is left to fix it
-			unfixed: handsReview ? openIssues.length - personal.length : 0,
-			unverified:
-				lastReview?.kind === 'review'
-					? (lastReview.review?.criteria ?? []).filter((c) => c.status === 'unverified')
-					: [],
+			unfixed: handsReview ? unfixed : 0,
+			unverified,
 			red:
 				red === null
 					? null
@@ -6972,7 +6978,7 @@ function assumptionsSection(
 		const head = title === undefined ? ref(t.ticket) : `${ref(t.ticket)} ${title}`;
 		return `${head}\n\n${t.assumptions.map((a) => `- ${a}`).join('\n')}`;
 	});
-	return `## Check these choices\n\nChoices the Sessions made where a Ticket left the answer open, and built on rather than asking. Check that each is the one you want.\n\n${each.join('\n\n')}`;
+	return `## Check these choices\n\nWhere a Ticket left the answer open, the Sessions chose. Check that each is the one you want.\n\n${each.join('\n\n')}`;
 }
 
 function pullBody(p: {
@@ -7086,7 +7092,7 @@ function pullBody(p: {
 		);
 	}
 	if (p.onBase.length > 0) parts.push(redOnBaseSection(p.check, p.onBase));
-	if (p.left.length > 0) parts.push(`## ${waitingList(p.left, ref, p.blocked)}`);
+	if (p.left.length > 0) parts.push(`## ${linkTerms(waitingList(p.left, ref, p.blocked))}`);
 	if (p.paused)
 		parts.push(
 			`## Paused\n\nThe run paused because ${p.paused}. It goes on from here when the Feature gets the Go again.`

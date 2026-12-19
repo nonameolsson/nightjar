@@ -327,7 +327,7 @@ describe('the summary', () => {
 		expect(base).toBe('| Check | Green at `0123456`, but for 1 test red on the base too |');
 	});
 
-	// #1340: the Article that explains the body names each part this module and the Review section write, by the words the body uses
+	// the Article that explains the body names each part this module and the Review section write, by the words the body uses
 	it('is described in docs/articles/pull-request.md, with Your move and the folds', () => {
 		const article = readFileSync('docs/articles/pull-request.md', 'utf8');
 		const read = article.split('\n## Read the body\n')[1]?.split('\n## ')[0] ?? '';

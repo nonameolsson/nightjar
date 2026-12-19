@@ -1,5 +1,5 @@
 // The opening of a draft pull request body, after its ended line (docs/adr/0049): the Your move box, one line for each thing the build left to a person and how to hand the Feature back, then the summary: the Feature's title and a table of what was built, the check, the Review and the cost. Each line names the action and links to the section of the body, or the Review thread, where the person acts; the full sections stay further down. Like the ended line, it describes the commit the build ended at, never the Feature's state now. Plain lists, no checkboxes: a rebuild rewrites the body, and a person's ticks would be lost.
-import { termLink } from './footer.js';
+import { termLink, withoutTermLinks } from './footer.js';
 import { bareLabel, type ReviewCriterion, type ReviewIssue } from './prompt.js';
 import type { ReviewSession } from './review-section.js';
 import { NOTES_FOLDER } from './settings.js';
@@ -205,10 +205,6 @@ function passLines(left: PassLeft, once: Once): string[] {
 	}
 }
 
-// A line with each link to the Words page as its text alone.
-const unlinked = (line: string) =>
-	line.replaceAll(/\[([^\]]*)\]\(https:\/\/[^)\s]*\/words\/#term-[^)\s]*\)/g, '$1');
-
 // The box's name line, and the alert's marker line before it, which Azure Repos drops.
 const BOX_NAME = /^> \*\*Your move\*\*\s*$/;
 const BOX_MARKER = /^> ?\[!IMPORTANT\]\s*$/;
@@ -235,8 +231,8 @@ export function withYourMove(
 	// a term the kept lines link stays linked once
 	const once = linker(kept.join('\n'));
 	// a line the box holds already, whether or not it links its terms, is not written twice
-	const said = new Set(kept.map(unlinked));
-	const added = passLines(left, once).filter((l) => !said.has(unlinked(l)));
+	const said = new Set(kept.map(withoutTermLinks));
+	const added = passLines(left, once).filter((l) => !said.has(withoutTermLinks(l)));
 	const facts: LeftToAPerson = {
 		feature: o.feature,
 		signals: o.signals,
