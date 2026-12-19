@@ -278,16 +278,20 @@ const FAILURES = [
 	}
 ];
 
-// --watch over a built draft, until its first idle tick, with the revisit pass `passes` gives: it fixes the draft it takes, as the Queue does when no Feature waits.
+// --watch over a built draft, for two looks, with the revisit pass `passes` gives: it fixes the draft it takes, as the Queue does when no Feature waits, so a run that builds the Feature on its first look fixes the draft on its second. `settle` is what the Code host does while the run sleeps.
 function watching(
-	passes: (w: World) => Pick<QueueDeps, 'pullChecks' | 'conflicts'>
+	passes: (w: World) => Pick<QueueDeps, 'pullChecks' | 'conflicts'>,
+	settle: (w: World) => void
 ): Course['run'] {
 	return async (w) => {
 		const stop = new AbortController();
+		let looks = 0;
 		const code = await queue(
 			queueOf(w, {
 				sleep: () => {
-					stop.abort();
+					settle(w);
+					looks += 1;
+					if (looks >= 2) stop.abort();
 					return Promise.resolve();
 				},
 				signal: stop.signal,
@@ -299,8 +303,8 @@ function watching(
 	};
 }
 
-// The person takes the Signal the run that died left on the Feature off, as the Tracker's refusal to build it asks, and starts --watch again. No Go is given: the Feature is built, and only a Feature with no Signal has its draft fixed.
-const takeWorkingOff = (w: World): Promise<void> => w.tracker.removeSignal(FEATURE, 'working');
+// The person does nothing before the next run: a fix runs on a Feature with no Signal, so there is no Go to give again, and the run that died left the Feature with working, which the next run takes in itself (`unendedBuildOf` counts a Pull-check fix and a Conflict fix as a Build). Its ask's Next step then has the person give the Go, as `resume` does.
+const waitForTakeIn = (): Promise<void> => Promise.resolve();
 
 const builtDraft = async (w: World) => {
 	await build(w);
@@ -309,39 +313,58 @@ const builtDraft = async (w: World) => {
 	return pull;
 };
 
-// A Feature built into a draft whose Pull checks then failed; the Pull-check pass fixes it.
+// Whether the branch the Code host holds for the draft has a commit that starts with `message`.
+const holdsCommit = (w: World, pull: { readonly head: string }, message: string): boolean =>
+	(w.host.branchMessages(pull.head) ?? []).some((m) => m.startsWith(message));
+
+// A Feature built into a draft whose Pull checks then failed; the Pull-check pass fixes it. The Code host runs them again after each push, as CI does: they fail while the branch lacks the fix, and pass once it holds it, whichever run pushed it.
 const RED: Course = {
-	person: takeWorkingOff,
+	person: waitForTakeIn,
 	start: async (w) => {
 		w.host.setChecks(await builtDraft(w), { pending: false, failed: FAILURES });
 	},
-	run: watching((w) => {
-		const pass = pullChecksPass({ enabled: true }, w.host, (red) =>
-			fixPullChecks(w.deps, SETUP, red)
-		);
-		if (pass === null) throw new Error('the fake Code host cannot list drafts');
-		return { pullChecks: pass };
-	})
+	run: watching(
+		(w) => {
+			const pass = pullChecksPass({ enabled: true }, w.host, (red) =>
+				fixPullChecks(w.deps, SETUP, red)
+			);
+			if (pass === null) throw new Error('the fake Code host cannot list drafts');
+			return { pullChecks: pass };
+		},
+		(w) => {
+			for (const pull of w.host.pulls.filter((p) => p.checks.pending)) {
+				const fixed = holdsCommit(w, pull, PULL_FIX_COMMIT);
+				w.host.setChecks(pull, { pending: false, failed: fixed ? [] : FAILURES });
+			}
+		}
+	)
 };
 
-// A Feature built into a draft that then conflicts with its base, both having changed the first Ticket's file; the Conflict fix pass fixes it, and the Code host then sees no conflict.
+// A Feature built into a draft that then conflicts with its base, both having changed the first Ticket's file; the Conflict fix pass fixes it. The Code host sees no conflict once the branch holds the merge, whichever run pushed it.
 const CONFLICTING: Course = {
-	person: takeWorkingOff,
+	person: waitForTakeIn,
 	start: async (w) => {
 		const pull = await builtDraft(w);
 		w.trees.moveBase('main', 'ticket-2.txt', 'from the base\n');
 		w.trees.moveBase('main', 'base.txt', 'from the base\n');
 		w.host.setConflict(pull, 'yes');
 	},
-	run: watching((w) => {
-		const pass = conflictsPass({ enabled: true }, w.host, async (conflicting) => {
-			const got = await fixConflicts(w.deps, SETUP, conflicting);
-			if (got.kind === 'fixed') w.host.setConflict(conflicting.draft.pull, 'no');
-			return got;
-		});
-		if (pass === null) throw new Error('the fake Code host cannot list drafts');
-		return { conflicts: pass };
-	})
+	run: watching(
+		(w) => {
+			const pass = conflictsPass({ enabled: true }, w.host, async (conflicting) => {
+				const got = await fixConflicts(w.deps, SETUP, conflicting);
+				if (got.kind === 'fixed') w.host.setConflict(conflicting.draft.pull, 'no');
+				return got;
+			});
+			if (pass === null) throw new Error('the fake Code host cannot list drafts');
+			return { conflicts: pass };
+		},
+		(w) => {
+			for (const pull of w.host.pulls.filter((p) => holdsCommit(w, p, CONFLICT_FIX_COMMIT))) {
+				w.host.setConflict(pull, 'no');
+			}
+		}
+	)
 };
 
 // A point found broken: what came out twice or went missing, and `shows`, which holds the run that resumed to that very symptom against the unbroken run's end.
@@ -381,6 +404,42 @@ const ASK_LOSES_SESSION: Broken = {
 		expect(logbookLines(end)).toEqual(['Logbook: nightjar ui → #1 (on the machine that ran it)']);
 	}
 };
+
+// The draft got a second code review, on the commits the first one reviewed, where an unbroken fix posts none.
+const reviewedTwice = (end: Ending, unbroken: Ending): void => {
+	expect(unbroken.verdicts).toEqual(['approve']);
+	expect(end.verdicts).toEqual(['approve', 'approve']);
+};
+
+// How a run that dies in a Pull-check fix or a Conflict fix resumes: the next run takes in the Feature it left with working and hands it back with needs info, and the Go that ask's Next step asks for rebuilds the Feature, which is built already.
+const FIX_TAKEN_IN =
+	'the next run takes in the Feature the fix left with working and hands it back with needs info, and the Go its Next step asks for rebuilds the built Feature';
+
+// Found broken where a run dies during a fix's Session: the next look redoes the fix once, as an unbroken run does, but the rebuild before it posts a second Review.
+const REVIEWED_AGAIN_AFTER_FIX: Broken = {
+	what: `the draft gets the Review twice: ${FIX_TAKEN_IN}, whose build posts a second Review on commits the first one reviewed`,
+	shows: (end, unbroken) => {
+		reviewedTwice(end, unbroken);
+		// all else ends as an unbroken fix does: its commit and its block once
+		expect({ ...end, strandedAsks: 0, reviews: 1, verdicts: unbroken.verdicts }).toEqual(unbroken);
+	}
+};
+
+// Found broken where a run dies after a fix's commit and before its push: the rebuild pushes that commit, so the draft holds the fix, but no run writes its block in the body, and the rebuild posts a second Review.
+const fixBlockLost = (
+	fix: string,
+	commit: string,
+	block: 'pullFixBlocks' | 'conflictFixBlocks'
+): Broken => ({
+	what: `${fix}'s block never reaches the body, and the draft gets the Review twice: ${FIX_TAKEN_IN}, whose build pushes the commit the run that died left unpushed, so no later run redoes the fix or writes its block, and posts a second Review on commits the first one reviewed`,
+	shows: (end, unbroken) => {
+		reviewedTwice(end, unbroken);
+		expect(unbroken.commits.filter((c) => c.startsWith(commit))).toHaveLength(1);
+		expect(end.commits).toEqual(unbroken.commits);
+		expect(unbroken.pulls[0]?.[block]).toBe(1);
+		expect(end.pulls[0]?.[block]).toBe(0);
+	}
+});
 
 // An unbroken run of the point's course, then a run that dies at the point and the run after it on the same world, and where each ended.
 async function resume(point: Point) {
@@ -512,40 +571,26 @@ const POINTS: readonly Point[] = [
 	{
 		at: "during a Pull-check fix's Session",
 		course: RED,
-		die: (w) => w.agent.dies.at('fix')
+		die: (w) => w.agent.dies.at('fix'),
+		broken: REVIEWED_AGAIN_AFTER_FIX
 	},
 	{
 		at: "after a Pull-check fix's commit, before the push",
 		course: RED,
 		die: (w) => w.host.dies.at('push', () => w.agent.started.includes('fix')),
-		broken: {
-			what: "the Pull-check fix is lost: its commit stays unpushed on the machine's branch, and every later run leaves the draft alone as its branch holds a commit the Code host lacks, so the fix is never pushed or redone, and the body gets no block for the round",
-			shows: (end, unbroken) => {
-				expect(unbroken.commits.filter((c) => c.startsWith(PULL_FIX_COMMIT))).toHaveLength(1);
-				expect(unbroken.pulls[0]?.pullFixBlocks).toBe(1);
-				expect(end.commits.filter((c) => c.startsWith(PULL_FIX_COMMIT))).toEqual([]);
-				expect(end.pulls[0]?.pullFixBlocks).toBe(0);
-			}
-		}
+		broken: fixBlockLost('the Pull-check fix round', PULL_FIX_COMMIT, 'pullFixBlocks')
 	},
 	{
 		at: "during a Conflict fix's Session",
 		course: CONFLICTING,
-		die: (w) => w.agent.dies.at('conflicts')
+		die: (w) => w.agent.dies.at('conflicts'),
+		broken: REVIEWED_AGAIN_AFTER_FIX
 	},
 	{
 		at: "after a Conflict fix's merge commit, before the push",
 		course: CONFLICTING,
 		die: (w) => w.host.dies.at('push', () => w.agent.started.includes('conflicts')),
-		broken: {
-			what: "the Conflict fix is lost: its merge commit stays unpushed on the machine's branch, and every later run leaves the draft alone as its branch holds a commit the Code host lacks, so the conflict is never resolved and the body gets no block for the fix",
-			shows: (end, unbroken) => {
-				expect(unbroken.commits.filter((c) => c.startsWith(CONFLICT_FIX_COMMIT))).toHaveLength(1);
-				expect(unbroken.pulls[0]?.conflictFixBlocks).toBe(1);
-				expect(end.commits.filter((c) => c.startsWith(CONFLICT_FIX_COMMIT))).toEqual([]);
-				expect(end.pulls[0]?.conflictFixBlocks).toBe(0);
-			}
-		}
+		broken: fixBlockLost('the Conflict fix', CONFLICT_FIX_COMMIT, 'conflictFixBlocks')
 	}
 ];
 
@@ -641,6 +686,18 @@ describe('a run that dies at any point', () => {
 		expect(stranded).toBe(true);
 		expect(end.strandedAsks).toBe(1);
 		expect(end.signals[FEATURE]).toEqual([]);
+	});
+
+	it('takes in a Feature whose run died in a Pull-check fix or a Conflict fix before it fixes the draft again, with no hand from the person but the Go its ask asks for', async () => {
+		const fixes = POINTS.filter((p) => p.course === RED || p.course === CONFLICTING);
+		expect(fixes).toHaveLength(4);
+		for (const point of fixes) {
+			const { stranded, end } = await resume(point);
+
+			expect(stranded).toBe(true);
+			expect(end.strandedAsks).toBe(1);
+			expect(end.signals[FEATURE]).toEqual([]);
+		}
 	});
 
 	for (const point of POINTS) {
