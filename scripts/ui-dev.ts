@@ -1444,7 +1444,7 @@ if (scenario === 'blocked') {
 		blocking: ['471', '480']
 	});
 }
-// `not-building`: Your move names each item that carries the Go and that a run will not build, as `nightjar doctor` lists them under Not building: a Feature assigned to nobody (#610), one assigned to bob (#620), and the Go on a Ticket (#630) of ann's Feature #631.
+// `not-building`: Your move names each item that carries the Go and that a run will not build, as `nightjar doctor` lists them under Not building: a Feature assigned to nobody (#610), one assigned to bob (#620), the Go on a Ticket (#630) of ann's Feature #631, which a trusted person gave and a run would move, and the Go on a Ticket (#640) of ann's Feature #641, which eve, who is not trusted, gave and a run leaves.
 if (scenario === 'not-building') {
 	ticket('611');
 	ticket('621');
@@ -1463,7 +1463,11 @@ if (scenario === 'not-building') {
 			assignees: ['ann'],
 			signals: ['go', 'ready']
 		})
-		.add({ id: '631', title: 'Export to PDF', assignees: ['ann'], children: ['630'] });
+		.add({ id: '631', title: 'Export to PDF', assignees: ['ann'], children: ['630'] })
+		.add({ id: '640', title: 'Add the share link', signals: ['go', 'ready'] })
+		.add({ id: '641', title: 'Share a view', assignees: ['ann'], children: ['640'] });
+	// ann, who is trusted, gave #630 the Go, so a run moves it to #631; eve, who is not, gave #640 the Go, which stays
+	tracker.giveGo('630', 'ann').giveGo('640', 'eve');
 }
 // The Shelf: Features of ann's that carry no Signal. One has a Ticket; the rest are lone issues. Bob's is on no Shelf of hers.
 ticket('301');

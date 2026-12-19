@@ -81,6 +81,25 @@ const ItemsSchema = z.looseObject({ value: z.array(ItemSchema.nullable()) });
 
 const WiqlSchema = z.looseObject({ workItems: z.array(z.looseObject({ id: z.int() })) });
 
+// The updates of a work item: who made each, and, for one that changed the tags, the tags before and after.
+const UpdatesSchema = z.looseObject({
+	value: z.array(
+		z.looseObject({
+			revisedBy: IdentityRefSchema.nullish(),
+			fields: z
+				.looseObject({
+					'System.Tags': z
+						.looseObject({ oldValue: z.string().nullish(), newValue: z.string().nullish() })
+						.optional()
+				})
+				.nullish()
+		})
+	)
+});
+
+// How many updates one read asks for.
+const UPDATES_PAGE = 200;
+
 // A level of the backlog: a higher rank is a higher level (Task 0, then the requirement level, the Feature level, the Epic level).
 const BacklogLevelSchema = z.looseObject({
 	rank: z.number(),
@@ -406,6 +425,36 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 			}
 		}
 		return carriers;
+	}
+
+	// The sign-in name of whoever last added the Go tag, from the work item's updates, by the name `me` gives for the signed-in person; null when no update shows the tag added.
+	async goGivenBy(id: ItemId): Promise<string | null> {
+		const n = String(workItem(id));
+		const go = this.names.go.toLowerCase();
+		const has = (tags: string | null | undefined) =>
+			(tags ?? '').split(';').some((t) => t.trim().toLowerCase() === go);
+		let given: z.infer<typeof UpdatesSchema>['value'][number] | undefined;
+		for (let skip = 0; ; skip += UPDATES_PAGE) {
+			const got = await this.api.parse(
+				`read the updates of work item ${n}`,
+				{
+					method: 'GET',
+					url: this.api.at(
+						`${this.project}/_apis/wit/workItems/${n}/updates?$top=${String(UPDATES_PAGE)}&$skip=${String(skip)}&${API}`
+					)
+				},
+				UpdatesSchema
+			);
+			given =
+				got.value.findLast((u) => {
+					const tags = u.fields?.['System.Tags'];
+					return tags !== undefined && has(tags.newValue) && !has(tags.oldValue);
+				}) ?? given;
+			if (got.value.length < UPDATES_PAGE) break;
+		}
+		if (given === undefined) return null;
+		const { name } = await this.trust.person(given.revisedBy);
+		return name === '' ? null : name;
 	}
 
 	async standing(id: ItemId): Promise<Standing> {

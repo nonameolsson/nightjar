@@ -3247,7 +3247,7 @@ describe('a lone issue', () => {
 			'would build #4 Later',
 			'would build #20 Fix a typo (a lone issue)',
 			'Not building',
-			'  #3 Ticket 3: the Go is on Ticket #3; put it on its Feature, #2',
+			'  #3 Ticket 3: the Go is on Ticket #3; put it on its Feature, #2 (a run does not move it: the Tracker keeps no record of who gave the Go)',
 			'  #6 Not mine: carries the Go but is assigned to @bob; a run of theirs builds it'
 		]);
 	});
@@ -3290,7 +3290,7 @@ describe('dryRun', () => {
 			w.tracker.add({ id: '41', title: 'Feature 41', assignees: ['ann'], children: ['40'] });
 			await dryRun(w.deps);
 			expect(w.lines).toContain(
-				'  #40 Ticket 40: the Go is on Ticket #40; put it on its Feature, #41'
+				'  #40 Ticket 40: the Go is on Ticket #40; put it on its Feature, #41 (a run does not move it: the Tracker keeps no record of who gave the Go)'
 			);
 		});
 

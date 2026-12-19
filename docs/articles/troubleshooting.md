@@ -37,22 +37,24 @@ Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) first. Under `Not buil
 Not building
   #6 Dashboards: carries the Go but is assigned to @bob; a run of theirs builds it
   #30 Audit trail: carries the Go but is assigned to nobody; assign it to yourself
-  #41 Export button: the Go is on Ticket #41; put it on its Feature, #40
+  #41 Export button: would move the Go from Ticket #41 to its Feature, #40
+  #52 Reports: the Go is on Ticket #52; put it on its Feature, #50 (a run does not move it: @eve, who gave the Go, is not trusted)
 ```
 
 | `doctor` says | Do this |
 | --- | --- |
 | `carries the Go but is assigned to nobody` | Assign the Feature to yourself. |
 | `carries the Go but is assigned to @someone` | Nothing: a run of theirs builds it. To build it here, assign it to yourself. |
-| `the Go is on Ticket #41` | Take the Go off the Ticket and put it on its Feature. |
+| `would move the Go from Ticket #41 to its Feature, #40` | Nothing: a run does it, and builds the Feature if it is yours ([A Go on a Ticket](the-go.md#a-go-on-a-ticket)). |
+| `the Go is on Ticket #52 ... a run does not move it` | Take the Go off the Ticket and put it on its Feature yourself. The reason says why a run will not: the person who gave it is not trusted, or the Tracker cannot say who they are. |
 | `would be skipped` | Read the reason: it names the repo the Feature's `**Repo:**` line points at, or the line it lacks. |
 
-`doctor` can only list items it can ask the Tracker for. A Tracker module without the `carryingGo` read ([Another Tracker or Code host](another-tracker.md)) gets one line saying it cannot list the items that carry the Go and are not assigned to you.
+`doctor` can only list items it can ask the Tracker for. A Tracker module without the `carryingGo` read ([Another Tracker or Code host](another-tracker.md)) gets one line saying it cannot list the items that carry the Go and are not assigned to you. A module without the `goGivenBy` read cannot say who gave a Go on a Ticket, so a run moves none of them.
 
 If the Feature is not on that list, check, on the Tracker:
 
 - Is the Feature **assigned to you**?
-- Does the **Feature** (not a Ticket) carry the Go, [`factory-go`](reference/signals.md#factory-go)?
+- Does the **Feature** carry the Go, [`factory-go`](reference/signals.md#factory-go)? A Go that a trusted person put on a Ticket moves to its Feature by itself ([A Go on a Ticket](the-go.md#a-go-on-a-ticket)); one from anyone else stays on the Ticket.
 - Does each Ticket carry [`ready-for-agent`](reference/signals.md#ready-for-agent)?
 - Is a Ticket blocked by something outside the Feature that is still open? It waits until that is closed. [`nightjar doctor 42`](reference/cli.md#nightjar-doctor) names the Feature it waits on, that Feature's pull request, where it stands, and what to do next. See [A Feature that waits on another Feature](#a-feature-that-waits-on-another-feature).
 - Does its `**Repo:**` line name another repo? Only a run in that repo, or one that builds in many, builds it ([One Feature, many repos](many-repos.md)). On Azure Repos, while a run holds a Feature for another repo, it skips Features with no line.

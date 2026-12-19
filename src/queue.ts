@@ -55,6 +55,7 @@ import {
 	notBuildingOf,
 	skipsOf
 } from './not-building.js';
+import { moveGos, ticketGosOf } from './go-move.js';
 import { lookForMerges, mergesMemory, type MergesPass } from './merges.js';
 import { markPublished, readyToPublish } from './publish.js';
 import { noChecksWaitMs, publishOn, type Config } from './config.js';
@@ -1684,6 +1685,21 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 	};
 
+	// the Gos on Tickets this run said it leaves, so a tick does not say them again
+	const goLeftTold = new Set<string>();
+	// Moves each Go a trusted person gave a Ticket to its Feature, before any Slot takes work, so the Feature is built on this same tick (a Tracker without `carryingGo` has none to find). A Rate limit pauses --watch, which looks again once the pause ends; --once says it and goes on, as does any other fault.
+	const goTick = async () => {
+		const carryingGo = deps.tracker.carryingGo?.bind(deps.tracker);
+		if (carryingGo === undefined) return;
+		try {
+			const gos = await ticketGosOf(deps.tracker, await carryingGo());
+			await moveGos(deps, gos, new Set(running.keys()), goLeftTold);
+		} catch (error) {
+			if (error instanceof RateLimit && !once) pauseAll(rateLimitPause(error));
+			else deps.say(`could not move a Go from a Ticket to its Feature: ${why(error)}`);
+		}
+	};
+
 	// whether the Stranded Features are still to be taken in: once, before any Slot takes work
 	let strandedLeft = true;
 	// Takes in the Stranded Features. A Rate limit pauses --watch, which takes them in once the pause ends; --once says it and goes on, as does a fault of any other kind.
@@ -1830,6 +1846,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		await strandedTick();
 		await payTick();
 		await mergesTick();
+		// not awaited at all while a pause holds the run or it is stopping, so those paths take as many turns as before
+		if (run.pausing === null && run.fault === null && stop?.aborted !== true) await goTick();
 		// this poll reads the Tracker afresh, so a wake that came before it is spent; one taken during it still ends the next sleep
 		deps.wake?.clear();
 		await fill();

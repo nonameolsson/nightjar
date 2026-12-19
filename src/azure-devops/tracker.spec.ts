@@ -149,10 +149,64 @@ describe('AzureBoardsTracker', () => {
 			],
 			[
 				String(ticket),
-				`the Go is on Ticket #${String(ticket)}; put it on its Feature, #${String(owner)}`
+				`the Go is on Ticket #${String(ticket)}; put it on its Feature, #${String(owner)} (a run does not move it: the Tracker keeps no record of who gave the Go)`
 			]
 		]);
 		expect(listed.map((f) => f.id)).toEqual([String(mine)]);
+	});
+
+	describe('goGivenBy', () => {
+		const ticket = (ado: FakeAzureDevOps) => ado.workItem({ type: 'Task', title: 'A Ticket' });
+
+		it('names the person who last added the Go tag, by their sign-in name, from the work item’s updates', async () => {
+			const { ado, tracker } = setUp();
+			const item = ticket(ado);
+			ado.tag(item, 'ready-for-agent', 'bea@contoso.com');
+			ado.tag(item, DEFAULT_SIGNAL_NAMES.go, 'cat@contoso.com');
+			expect(await tracker.goGivenBy(String(item))).toBe('cat@contoso.com');
+			// a person puts it on again after it came off: the latest counts
+			await tracker.removeSignal(String(item), 'go');
+			ado.tag(item, DEFAULT_SIGNAL_NAMES.go, 'dan@contoso.com');
+			expect(await tracker.goGivenBy(String(item))).toBe('dan@contoso.com');
+		});
+
+		it('names the signed-in person, by the name `me` gives, for a Go the run itself put on', async () => {
+			const { ado, tracker } = setUp();
+			const item = ticket(ado);
+			await tracker.addSignal(String(item), 'go');
+			expect(await tracker.goGivenBy(String(item))).toBe(ANN);
+		});
+
+		it('answers null for a tag the work item was made with, which no update shows added', async () => {
+			const { ado, tracker } = setUp();
+			const item = ado.workItem({
+				type: 'Task',
+				title: 'Made with it',
+				tags: [DEFAULT_SIGNAL_NAMES.go]
+			});
+			expect(await tracker.goGivenBy(String(item))).toBeNull();
+		});
+
+		it('says whether the person is trusted: a Contributor is, anyone else is not', async () => {
+			const { ado, tracker } = setUp();
+			ado.join('cat@contoso.com', { contributor: true });
+			ado.join('eve@contoso.com', { contributor: false });
+			const item = ticket(ado);
+			ado.tag(item, DEFAULT_SIGNAL_NAMES.go, 'cat@contoso.com');
+			expect(await tracker.trusts((await tracker.goGivenBy(String(item))) ?? '')).toBe(true);
+			const other = ticket(ado);
+			ado.tag(other, DEFAULT_SIGNAL_NAMES.go, 'eve@contoso.com');
+			expect(await tracker.trusts((await tracker.goGivenBy(String(other))) ?? '')).toBe(false);
+		});
+
+		it('makes no write', async () => {
+			const { ado, tracker } = setUp();
+			const item = ticket(ado);
+			ado.tag(item, DEFAULT_SIGNAL_NAMES.go, 'cat@contoso.com');
+			const before = ado.asked.length;
+			await tracker.goGivenBy(String(item));
+			expect(ado.asked.slice(before).every((c) => c.method === 'GET')).toBe(true);
+		});
 	});
 
 	it('names the Feature that owns a work item by its Hierarchy-Reverse link, itself for one of featureType, none for neither', async () => {

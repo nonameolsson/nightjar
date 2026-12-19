@@ -6,7 +6,9 @@ What each release of Nightjar added, improved and fixed. Each entry is one Featu
 
 Run `nightjar doctor` or open Today in `nightjar ui`, and see why an item with the Go is not being built.
 
-`nightjar doctor` lists each open item that carries the Go and that a run will not build under `Not building`, with the reason and the fix. It names a Feature assigned to nobody or to someone else, the Go put on a Ticket instead of its Feature, and a Feature skipped for its `**Repo:**` line. Your move on Today shows the same items, each linked to its item on the Tracker. A Tracker module without the new optional `carryingGo` read still loads, and `doctor` says it cannot list the items that are not assigned to you.
+`nightjar doctor` lists each open item that carries the Go and that a run will not build under `Not building`, with the reason and the fix, and Your move on Today shows the same items, each linked to its item on the Tracker. It names a Feature assigned to nobody or to someone else, the Go put on a Ticket instead of its Feature, and a Feature skipped for its `**Repo:**` line. A Tracker module without the new optional `carryingGo` read still loads, and `doctor` says it cannot list the items that are not assigned to you.
+
+A Go that a trusted person gives a Ticket now moves to its Feature by itself, with a comment on each, and the Feature builds on that tick; `doctor` says which move it would make and writes nothing. A Go from anyone else stays where it is and is listed with the reason, and a Tracker module needs the new optional `goGivenBy` read to say who gave it.
 
 Feature: #855.
 

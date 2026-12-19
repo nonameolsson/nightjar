@@ -163,6 +163,8 @@ export interface Tracker {
 	readMany?(ids: readonly ItemId[], ask: ManyAsk): Promise<Map<ItemId, ManyRead>>;
 	// optional, so a Tracker module written before it still loads: the open items that carry the Go, whoever they are assigned to, oldest first, each with its kind and assignees. `assignedFeatures` lists only the Features assigned to one person, so a Go on a Ticket, on an unassigned Feature or on another person's never shows there; `doctor` and the page's Your move name each such item as not building with this. Left out, they say they cannot see those.
 	carryingGo?(): Promise<GoCarrier[]>;
+	// optional, so a Tracker module written before it still loads: the login that last put the Go on the item `id`, or null when the Tracker keeps no record of who did. A run moves the Go that a trusted person put on a Ticket to its Feature (`trusts` says who is trusted); with a Tracker that lacks this read, or that answers null, it moves none, and `doctor` says it cannot tell who gave the Go.
+	goGivenBy?(id: ItemId): Promise<string | null>;
 }
 
 // An open item that carries the Go, as `carryingGo` lists it.

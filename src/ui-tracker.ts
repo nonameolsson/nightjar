@@ -44,7 +44,18 @@ export const LIST_SHARE_MS = 10_000;
 type Lists = Pick<Tracker, 'assignedFeatures' | 'waitingOn' | 'ticketCounts' | 'shelf'>;
 export type ReadingTracker = Lists &
 	Partial<
-		Pick<Tracker, 'comments' | 'me' | 'owner' | 'standing' | 'feature' | 'readMany' | 'carryingGo'>
+		Pick<
+			Tracker,
+			| 'comments'
+			| 'me'
+			| 'owner'
+			| 'standing'
+			| 'feature'
+			| 'readMany'
+			| 'carryingGo'
+			| 'goGivenBy'
+			| 'trusts'
+		>
 	>;
 
 // The reads the Feature detail panel makes of one Feature, when it opens.

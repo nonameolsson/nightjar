@@ -340,6 +340,13 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('standingGo'), source: z.string(), owner: z.string() }),
 	// a run left the Feature alone: its `**Repo:**` line names another repo than the run builds in; its Signals and Tracker stay as they were
 	z.object({ kind: z.literal('skipped'), why: z.string() }),
+	// a run took the Go that `by`, a trusted person, gave the Ticket `from` off it, and put it on this Feature, which it builds; `already` when the Feature carried the Go, so the Ticket's was only taken off
+	z.object({
+		kind: z.literal('goMoved'),
+		from: z.string(),
+		by: z.string(),
+		already: z.boolean().optional()
+	}),
 	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person, and its Cause. A Feature handed back for its Review also records what the Review left (`HandedReview`, src/status-shape.ts), and one with Tickets that wait on Blocking Features their ids (`HandedBlocked`); older entries lack them.
 	z.object({
 		kind: z.literal('handed'),

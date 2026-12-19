@@ -36,7 +36,10 @@ describe('notBuildingOf', () => {
 		);
 		expect(cannotSee).toBe(false);
 		expect(reasons(items)).toEqual([
-			['4', 'the Go is on Ticket #4; put it on its Feature, #2'],
+			[
+				'4',
+				'the Go is on Ticket #4; put it on its Feature, #2 (a run does not move it: the Tracker keeps no record of who gave the Go)'
+			],
 			['6', 'carries the Go but is assigned to @bob; a run of theirs builds it'],
 			['7', 'carries the Go but is assigned to nobody; assign it to yourself']
 		]);

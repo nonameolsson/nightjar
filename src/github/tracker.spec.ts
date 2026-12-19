@@ -1280,3 +1280,55 @@ describe('GitHubTracker readMany', () => {
 		]);
 	});
 });
+
+describe('GitHubTracker goGivenBy', () => {
+	const open = (labels: string[] = []) => ({
+		title: 'A Ticket',
+		body: null,
+		state: 'open' as const,
+		labels,
+		assignees: []
+	});
+
+	it('names the login that last put the Go label on the issue, from the issue’s events', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const n = github.issue(open());
+		github.labeled(n, 'ready-for-agent', 'bea');
+		github.labeled(n, 'factory-go', 'cat');
+		const t = tracker(github.gh);
+		expect(await t.goGivenBy(String(n))).toBe('cat');
+		// a person puts it on again after it came off: the latest counts
+		await t.removeSignal(String(n), 'go');
+		github.labeled(n, 'factory-go', 'dan');
+		expect(await t.goGivenBy(String(n))).toBe('dan');
+	});
+
+	it('names the signed-in login for a Go the run itself put on', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const n = github.issue(open());
+		const t = tracker(github.gh);
+		await t.addSignal(String(n), 'go');
+		expect(await t.goGivenBy(String(n))).toBe('ann');
+	});
+
+	it('answers null for a Go no event names, such as a label the issue was opened with', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const n = github.issue(open(['factory-go']));
+		expect(await tracker(github.gh).goGivenBy(String(n))).toBeNull();
+	});
+
+	it('reads the Go by the name factory.json gives it, in any case', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const n = github.issue(open());
+		github.labeled(n, 'Ship-It', 'cat');
+		expect(await tracker(github.gh, MINE).goGivenBy(String(n))).toBe('cat');
+	});
+
+	it('makes no write', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const n = github.issue(open());
+		github.labeled(n, 'factory-go', 'cat');
+		await tracker(github.gh).goGivenBy(String(n));
+		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+	});
+});

@@ -76,6 +76,13 @@ const CommentSchema = z.looseObject({
 	author_association: z.string().optional()
 });
 
+// One event of an issue's history: for a `labeled` one, who put which label on. The actor is null once their account is gone.
+const EventSchema = z.looseObject({
+	event: z.string(),
+	actor: z.looseObject({ login: z.string() }).nullish(),
+	label: z.looseObject({ name: z.string() }).nullish()
+});
+
 const CreatedIssueSchema = IssueSchema.extend({ created_at: z.string() });
 
 const SearchSchema = z.looseObject({
@@ -357,6 +364,23 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 			} else if (isLone(i)) found.push({ ...base, kind: 'lone' });
 		}
 		return found;
+	}
+
+	// The login that last put the Go label on the issue, from the issue's events, oldest first; null when no event says, such as a label put on before GitHub kept the event, or by an account since deleted.
+	async goGivenBy(id: ItemId): Promise<string | null> {
+		const at = this.at(id);
+		const events = await this.api.everyPage(
+			`list the events of ${at.ref}`,
+			`${at.path}/events`,
+			z.array(EventSchema),
+			(page) => page
+		);
+		// label names are case-insensitive on GitHub
+		const go = this.names.go.toLowerCase();
+		const given = events.findLast(
+			(e) => e.event === 'labeled' && e.label?.name.toLowerCase() === go
+		);
+		return given?.actor?.login ?? null;
 	}
 
 	// the issues whose body holds the Source's marker, open or closed, oldest first

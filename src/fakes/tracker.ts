@@ -113,6 +113,22 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 		return this;
 	}
 
+	// the login that put the Go on each item, for an item given the Go after it was added
+	private readonly goGivers = new Map<ItemId, string>();
+
+	// A person, `login`, gives the item the Go, as `goGivenBy` tells; one added with the Go already on has no giver.
+	giveGo(id: ItemId, login: string): this {
+		const item = this.get(id);
+		this.goGivers.set(id, login);
+		if (!item.signals.includes('go')) this.put({ ...item, signals: [...item.signals, 'go'] });
+		return this;
+	}
+
+	goGivenBy = (id: ItemId): Promise<string | null> => {
+		this.get(id);
+		return Promise.resolve(this.goGivers.get(id) ?? null);
+	};
+
 	close(id: ItemId): this {
 		this.put({ ...this.get(id), open: false });
 		return this;
@@ -370,6 +386,7 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 		const item = this.get(id);
 		if (!item.signals.includes(signal)) {
 			this.put({ ...item, signals: [...item.signals, signal] });
+			if (signal === 'go') this.goGivers.set(id, this.person);
 		}
 		return Promise.resolve();
 	};
@@ -380,6 +397,7 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 		const item = this.get(id);
 		if (item.signals.includes(signal)) {
 			this.put({ ...item, signals: item.signals.filter((s) => s !== signal) });
+			if (signal === 'go') this.goGivers.delete(id);
 		}
 		return Promise.resolve();
 	};
