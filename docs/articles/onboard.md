@@ -2,7 +2,7 @@
 
 Start Nightjar on a repo that already has issues, without any of them being built by accident.
 
-Nightjar ignores every issue until a person promotes it. A Feature is built only when it is assigned to you and carries the Go; a Ticket only when it carries the ready Signal. Issues that were there before Nightjar, and issues an agent filed without knowing Nightjar, are never built by accident.
+Nightjar ignores every issue until a person gives it the Go ([Signals and the Go](learn/signals-and-the-go.md)), so issues that were there before Nightjar, or that an agent filed without knowing it, are never built by accident.
 
 ## Steps
 

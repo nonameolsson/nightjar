@@ -4,18 +4,13 @@ Add your own work to a build, such as reproducing a bug first or a design review
 
 ## The idea
 
-Nightjar's build is fixed: Tickets, the check, the Review, the draft pull request. A **Workflow** adds to it without changing that loop. It can:
+A **Workflow** adds your own work, such as a prompt for every Ticket or Steps after them, to the build of each Feature that picks it ([Shape the build: Workflows](learn/shape-the-build.md)).
 
-- add a **prompt** to every Ticket's Session, such as "reproduce the bug with a test first";
-- add **Steps**: extra instructions for the agent, after each Ticket or once after all of them. A Step's prompt may name any skill.
-
-Workflows live in `factory.json` under `workflows`. A Feature picks one with a line anywhere in its body:
+To pick one, write a line anywhere in the Feature's body:
 
 ```markdown
 **Workflow:** bug
 ```
-
-A Feature with no such line gets [`defaultWorkflow`](reference/factory-json.md#defaultworkflow), if you set one. Otherwise it builds as usual. A name no Workflow has gets the Feature [`needs-info`](reference/signals.md#needs-info), with a comment listing the Workflows that exist.
 
 To see a Workflow, open the Workflows page of [`nightjar ui`](reference/cli.md#nightjar-ui) (`/workflows`). It draws the build loop as a map of boxes; open a box for its detail. Each box's mark says who does it: the **Coding agent**, **Nightjar, no agent**, or **a person**. A tinted box is a Step of this Workflow, a grey one is off in `factory.json`, and a loop goes round again.
 
@@ -78,7 +73,7 @@ Copy it from [`templates/workflows/migrate.json`](../../templates/workflows/migr
 
 ### `migrate` and the network: the new version comes from outside
 
-A Session has no network ([What no setting changes](limits.md#what-no-setting-changes)), so it cannot install the new version. A lockfile edited by hand will not install either. So the prompt tells each Ticket to leave the manifest, the lockfile and the toolchain files alone.
+A Session has no network ([The sandbox](learn/one-build.md#the-sandbox-what-the-agent-can-reach)), so it cannot install the new version. A lockfile edited by hand will not install either. So the prompt tells each Ticket to leave the manifest, the lockfile and the toolchain files alone.
 
 Make the version bump first, on a branch of its own, and build the Feature on top of it:
 
@@ -206,7 +201,7 @@ For the rendered page, use [`design-review`](#design-review-needs-the-running-ap
 
 ### `deps` and the network
 
-A Session has no network ([What no setting changes](limits.md#what-no-setting-changes)), so `deps` cannot run `npm audit` or reinstall anything. It judges only what the diff and the files on disk show. It does not know whether a version has a known vulnerability.
+A Session has no network ([The sandbox](learn/one-build.md#the-sandbox-what-the-agent-can-reach)), so `deps` cannot run `npm audit` or reinstall anything. It judges only what the diff and the files on disk show. It does not know whether a version has a known vulnerability.
 
 It does check every licence that changed, for runtime and dev, direct and transitive, peer, optional and bundled packages. A licence it cannot read is listed as unverified, not as unchanged. Some lockfiles, such as `Cargo.lock` and `go.sum`, record no licence, so most packages there are unverified.
 
@@ -218,7 +213,7 @@ Pair it with checks that have the network, which Nightjar runs outside the sandb
 
 ### `code-review` fixes before the Review
 
-Every build already ends with the [Review](configure.md#review). `code-review` does three things the Review doesn't:
+Every build already ends with the [Review](learn/the-review.md). `code-review` does three things the Review doesn't:
 
 - **It fixes, and it runs first.** By the time the Review reads the diff, what a Session can clear is gone, so fewer Features come back for a round.
 - **It reads the Feature as one change.** It catches two Tickets that named one thing twice, or wrote the same helper twice.
@@ -321,17 +316,17 @@ Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) after you name a `/ski
 
 ## Helpers: a Session's own help
 
-A **Helper** is a named piece of work a Session hands off, with its own instructions, tools and model. It hands back only its answer, so what it read stays out of the Session's context. It runs inside the Session's sandbox, and its cost counts toward the Session's budget.
+A **Helper** is a named piece of work a Session hands off inside its own sandbox, so what the Helper reads stays out of the Session's context ([Helpers: help inside one Session](learn/shape-the-build.md#helpers-help-inside-one-session)).
 
-Nightjar ships one, `nightjar-session:check-reader`. It reads a red check's saved output and answers with the failing tests and the likely cause, on the smallest model. A Step can name it in its prompt. Nightjar also offers it to a fix round, a Quick round or a Pull-check fix when the check's output was too long to show whole. The Pull-check fix saves each failed job's log under `.factory/check/pull/` for it.
+To use Nightjar's own in a Step, name `nightjar-session:check-reader` in the Step's prompt. Nightjar offers it by itself to a fix round, a Quick round or a Pull-check fix when the check's output was too long to show whole. The Pull-check fix saves each failed job's log under `.factory/check/pull/` for it.
 
-To add your own, put an `agents/` folder of Helper definitions in a plugin that `factory.json`'s [`plugins`](reference/factory-json.md#plugins) lists. A Helper's name starts with its plugin's (`<plugin>:<helper>`), so yours never replace Nightjar's.
-
-Helpers reach every building Session: a Ticket's build and its rounds, Steps, and Feedback, Review, Pull-check and Conflict fix rounds. The Preflight, the Verifier, the Review, the Retro, the Survey and the judge of Takes load none, so the branch under review has no say in how it is reviewed.
+To add your own, put an `agents/` folder of Helper definitions in a plugin that `factory.json`'s [`plugins`](reference/factory-json.md#plugins) lists. A Helper's name starts with its plugin's (`<plugin>:<helper>`).
 
 ## Build every Ticket more than once
 
-A Workflow can give its Tickets **Takes**: Nightjar builds each Ticket several times from the same commit, keeps the ones whose check is green, and a judge picks the best. Set `takes` to a number from 2 to 4, or a list of 2 to 4 models, one Take each:
+A Workflow can give its Tickets **Takes**: several builds of each Ticket, of which the best green one is kept ([Takes](learn/shape-the-build.md#takes-build-a-hard-ticket-more-than-once)).
+
+Set `takes` to a number from 2 to 4, or a list of 2 to 4 models, one Take each:
 
 ```json
 {
@@ -345,11 +340,10 @@ A Workflow can give its Tickets **Takes**: Nightjar builds each Ticket several t
 ```
 
 - It applies to every Ticket on that Workflow. To use it everywhere, set it on your [`defaultWorkflow`](reference/factory-json.md#defaultworkflow).
-- A Ticket's own `**Takes:**` line wins; `**Takes:** 1` opts out.
-- A Ticket with a `**Model:**` line builds every Take on that model.
+- To build one Ticket once, write `**Takes:** 1` in its body.
 - A Workflow with `"output": "note"` can't have Takes.
 
-Each Take has the Ticket's full budget, so 3 Takes can cost three times as much. The judge doesn't see which model built a Take; the draft's `## Takes` section does. Details are in [the Ticket contract](../ticket-contract.md).
+Every rule of Takes is in [the Ticket contract](../ticket-contract.md#a-ticket).
 
 ## A scan that must pass doesn't go in a Step
 
@@ -381,7 +375,9 @@ A Workflow's `description` is one line on what it is for and when to pick it, su
 
 ## A Workflow's model and effort
 
-A Workflow can set its own `model` and `effort`, so a security Workflow builds on a stronger model without a `**Model:**` line on every Ticket:
+A Workflow can set its own `model` and `effort`, which a Ticket's own lines win over ([Model and Effort](learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from)).
+
+To build a security Workflow on a stronger model, without a `**Model:**` line on every Ticket:
 
 ```json
 {
@@ -395,18 +391,6 @@ A Workflow can set its own `model` and `effort`, so a security Workflow builds o
 	}
 }
 ```
-
-They apply to every Session of a Feature on the Workflow: builds, Takes, Steps, and Feedback, Pull-check and Conflict fix rounds. A Ticket's Quick and fix rounds stay on the model it was built with. For each Session, the model is the first of:
-
-1. `--model` on the command line;
-2. the Ticket's `**Model:**` line, or a Step's own `model`;
-3. for a Take, its Takes list (a Ticket's `**Takes:**` list comes before its `**Model:**` line; a Workflow's `takes` after it);
-4. the Workflow's `model`;
-5. the top-level `model`.
-
-Effort is picked the same way, on its own.
-
-The Review, its rounds, the judge of Takes, the Preflight, the Verifier and the Retro never use the Workflow's model. They use `review`, `preflight` or `verifier` settings, else the repo's.
 
 To check, [`nightjar create --dry-run`](reference/cli.md#nightjar-create) prints the model and effort (`on the Workflow security, on opus at high`). The [Workflows page](ui.md#the-workflows-page) shows them as **Runs on**, and the draft's `## Workflow` section names them.
 

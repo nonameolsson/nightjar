@@ -1,28 +1,27 @@
 # The Nightjar guide
 
-Nightjar builds your repo's Features while nobody is at the keyboard. You write what you want on your Tracker (GitHub Issues or Azure DevOps Boards), say "go", and Nightjar has Claude Code build it and opens a draft pull request for you to review.
-
-These Articles are the whole of Nightjar's docs: each starts with the short path, and goes on to every command, flag and key of its topic. The [README](../../README.md) is a short pitch, with the platforms Nightjar runs on.
-
-How it works:
-
-1. **You write a Feature**: an issue with a spec, split into small Tickets, each with acceptance criteria.
-2. **You give it the Go**: assign the Feature to yourself and add the [`factory-go`](reference/signals.md#factory-go) label.
-3. **Nightjar builds it**: one Ticket at a time, on its own branch, running your repo's check after each one.
-4. **You get a draft pull request**: one per Feature, with a commit per Ticket and a review already done.
-5. **You review it**: merge it, or comment and give the Go again to have Nightjar answer.
-
-Nightjar never merges, never closes your issues by hand, and never starts work you did not give the Go.
-
-New to all of it? Read [Install](install.md), then [Your first Feature](first-feature.md). The examples use a made-up repo, `acme/widgets`: a small web app in any language. A word with a dotted underline is one of Nightjar's own: point at it or tap it to see what it means.
+Nightjar builds your repo's Features while nobody is at the keyboard, and opens a draft pull request for you to review: [What Nightjar solves](learn/what-nightjar-solves.md) says how. The examples use a made-up repo, `acme/widgets`, and a word with a dotted underline is one of Nightjar's own: point at it or tap it to see what it means.
 
 ## Get started
 
 - [Install](install.md): you are setting up your machine
-- [Your first Feature](first-feature.md): you want to see one build end to end
-- [Words you'll meet](words.md): a word like Signal or Go is new to you
+- [Your first Feature](first-feature.md): you want to see one build end to end, then read [Learn](learn/what-nightjar-solves.md) in order for each idea it used
 - [`nightjar init` in full](init.md): you want every question, file and flag of the setup, or to script it
 - [Read a run from your own code](client.md): your own tool should show what Nightjar is doing, or check Tickets the way it does
+
+## Learn
+
+- [What Nightjar solves](learn/what-nightjar-solves.md): you want to know what Nightjar is for, and which problem each Learn Article answers
+- [Features and Tickets](learn/features-and-tickets.md): you want to know how to cut work so an agent builds it well
+- [Signals and the Go](learn/signals-and-the-go.md): you want to know what starts a build, and how Nightjar tells you it is stuck
+- [One build, start to finish](learn/one-build.md): you want to know what happens between the Go and the draft, and why you can trust it
+- [Why a build stopped: the Cause](learn/the-cause.md): a Feature came back to you, and you want to know whose move it is
+- [Watching from afar](learn/watching.md): you left it running, and want to know what happened and what needs you
+- [What it may spend, and when it waits](learn/spending-and-waiting.md): you want to know what stops a run from burning money, and why it paused
+- [Talk back on the draft](learn/talk-back.md): you want Nightjar to answer your review, and keep its drafts green and mergeable
+- [The Review](learn/the-review.md): you want the draft read and fixed before you read it, and only your decisions left
+- [Is the check telling the truth?](learn/trusting-the-check.md): you want a red check to be the Feature's fault, and a green one to prove something
+- [Shape the build: Workflows](learn/shape-the-build.md): your repo needs more than build and check, such as a bug repro first or a changelog entry
 
 ## Write work
 
@@ -72,6 +71,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 
 ## Reference
 
+- [Words you'll meet](words.md): a word like Signal or Go is new to you, and you want it in one line
 - [The Ticket contract](../ticket-contract.md): you want every rule a Feature and its Tickets follow
 - [CLI commands](reference/cli.md): you want every command and its flags
 - [`factory.json` keys](reference/factory-json.md): you want every key, its type and its default

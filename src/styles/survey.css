@@ -40,7 +40,7 @@
 .survey .skind { border: 1px solid var(--line); border-radius: 9999px; color: var(--muted); font-size: var(--text-xs); padding: 1px var(--space-2); }
 .survey .swhy { line-height: 1.5; margin: var(--space-2) 0 0; max-width: 70ch; text-wrap: pretty; }
 .survey .sadr { color: var(--muted); font-size: var(--text-base); margin: var(--space-1) 0 0; max-width: 70ch; text-wrap: pretty; }
-.survey .sadr span { color: var(--ink); font-weight: 500; margin-right: var(--space-1); }
+.survey .sadr > span { color: var(--ink); font-weight: 500; margin-right: var(--space-1); }
 /* Make this the Feature, under the Tickets; the Feature it made, or why the page cannot make it, in its place */
 .survey .smake { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1_5) var(--space-3); margin: var(--space-2_5) 0 var(--space-0_5); }
 .survey .smake p { font-size: var(--text-base); margin: 0; max-width: 70ch; text-wrap: pretty; }

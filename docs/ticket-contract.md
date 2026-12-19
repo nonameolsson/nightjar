@@ -23,7 +23,7 @@ A Ticket is one child of a Feature, built as one commit. It holds:
   **Effort:** high
   ```
 
-  The first word after the colon is read, in any case; the bold is optional. A Ticket's lines win over its Feature's Workflow's `model` and `effort` in `factory.json` ([a Workflow's model and effort](articles/workflows.md#a-workflows-model-and-effort)), and those win over the top-level `model` and `effort`; a Ticket without its own lines runs on its Workflow's, each key on its own, else on the top-level ones. `--model` and `--effort` on the command line win over all of them.
+  The first word after the colon is read, in any case; the bold is optional. A Ticket's lines win over its Workflow's and the top-level ones, each key on its own, and lose to the command line's: the whole order is in [Model and Effort](articles/learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from).
 
 - Optionally, a **`**Takes:**`** line, for a hard Ticket where a wrong approach would be costly: Nightjar builds it more than once from the same commit, one Take after another, and keeps the best green one ([docs/adr/0027](adr/0027-a-judge-session-picks-among-a-tickets-green-takes.md)). It takes one of two forms:
 
@@ -77,19 +77,17 @@ Which Signal each item carries, and when it changes, under the default names:
 
 The pass counts a pull request's rounds from the `Factory-Pull-Fix` trailers on its branch, so neither a new run nor taking [`ready-for-human`](articles/reference/signals.md#ready-for-human) off resets them. Once it hands a Feature to a person it marks the pull request's body, and leaves the pull request alone from then on; the Go runs a normal build on the branch, which writes the body afresh.
 
-Nightjar never takes [`needs-info`](articles/reference/signals.md#needs-info) or [`ready-for-human`](articles/reference/signals.md#ready-for-human) off: the person does, and gives the Go again. The one exception is a merge: once a run sees, on the Code host, that a pull request carrying Nightjar's `nightjar-feature` marker merged, the work is on the base and nothing waits on anyone, so it takes both off the Feature the marker names, with [`agent-working`](articles/reference/signals.md#agent-working) and the Go, and writes **Merged** on its Status note, once per merge. It adds no Signal, and never reopens or closes the Feature: the pull request's `Closes #n` does that. A Feature closed without a merge is not Merged ([ADR 0048](adr/0048-a-merged-pull-request-ends-the-features-wait.md)). It never sets a tracker state or a GitHub Project's Status field, bar closing a Feature it made itself as done ([docs/adr/0002](adr/0002-signals-are-labels-or-tags-never-states.md)). With `factory.json`'s [`issueStatus`](articles/reference/factory-json.md#issuestatus) on, it also writes each Feature's Standing, and each Ticket's progress, to the issue's own status as they change (Todo, In progress, In review), as a mirror for people: it never reads that status to decide anything, and never writes one that closes the issue ([`issueStatus`](articles/configure.md#issuestatus-show-the-standing-on-the-issue), [docs/adr/0043](adr/0043-a-repo-may-mirror-the-standing-to-a-status.md)).
+Nightjar never takes [`needs-info`](articles/reference/signals.md#needs-info) or [`ready-for-human`](articles/reference/signals.md#ready-for-human) off: the person does, and gives the Go again. The one exception is a merge, which marks the Feature [Merged](articles/learn/talk-back.md#merged-the-wait-is-over) and takes both off, as the table's last row says ([When you merge the pull request](articles/the-go.md#when-you-merge-the-pull-request)). Nightjar never sets a tracker state or a GitHub Project's Status field, bar closing a Feature it made itself as done ([docs/adr/0002](adr/0002-signals-are-labels-or-tags-never-states.md)). With `factory.json`'s [`issueStatus`](articles/reference/factory-json.md#issuestatus) on, it also writes each Feature's Standing, and each Ticket's progress, to the issue's own status as they change (Todo, In progress, In review), as a mirror for people: it never reads that status to decide anything, and never writes one that closes the issue ([`issueStatus`](articles/configure.md#issuestatus-show-the-standing-on-the-issue), [docs/adr/0043](adr/0043-a-repo-may-mirror-the-standing-to-a-status.md)).
 
 Every comment Nightjar leaves for a person ends with a **Next step**: first the person's task, worded from what was handed back (for example "Answer the questions above"), then, as its last step, "Then hand it back: …", which names the Signal to take off and put on and the Go to give again, by the names `factory.json` sets (`src/next-step.ts`).
 
 ## A Feature's Workflow
 
-A Feature may carry a **`**Workflow:**`** line anywhere in its body, on a line of its own, to add the Steps of a Workflow from `factory.json` to its build:
+A Feature may carry a **`**Workflow:**`** line anywhere in its body, on a line of its own, naming the Workflow of `factory.json` it builds on; without one it gets [`defaultWorkflow`](articles/reference/factory-json.md#defaultworkflow), and a name no Workflow has marks it as needing info ([Shape the build: Workflows](articles/learn/shape-the-build.md)):
 
 ```markdown
 **Workflow:** design-review
 ```
-
-The rest of the line is the Workflow's name. Without the line the Feature gets the repo's [`defaultWorkflow`](articles/reference/factory-json.md#defaultworkflow), if it has one; a name no Workflow has marks the Feature as needing info. See [Workflows](articles/workflows.md).
 
 ## A Feature's base branch
 

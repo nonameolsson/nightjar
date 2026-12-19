@@ -423,6 +423,10 @@ _Avoid_: plugin, provider, driver, integration
 A Markdown page of the user's docs in `docs/articles/`, shown on GitHub and on the docs site. Its index, `docs/articles/README.md`, lists every Article under a group heading; `docs/ticket-contract.md` and `docs/custom-adapters.md` stay where they are and are read as Articles too.
 _Avoid_: guide page, doc page, post
 
+**Learn**:
+The Articles that each teach one idea a user must hold, in the order a reader needs them: the home of what an idea is and why it exists.
+_Avoid_: concepts, explanation, overview
+
 **Handbook**:
 The Articles as `nightjar ui` shows them at `/handbook`, read from the copy installed with Nightjar: its own sidebar holds the way back to the page the person came from, every Article by its index's groups, the open Article's sections, and Search, the docs site's own (ADR 0045). Its index page is titled Handbook there, one name for the place its sidebar link opens.
 _Avoid_: help center, docs page, manual
