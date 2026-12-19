@@ -251,6 +251,19 @@ describe('decisionText', () => {
 			],
 			[
 				{
+					kind: 'stepRound',
+					workflow: 'default',
+					step: 'docs',
+					round: 1,
+					rounds: 3,
+					holds: false,
+					left: ['README']
+				},
+				'Step docs of Workflow default: round 1 of 3, 1 left',
+				'Left: README'
+			],
+			[
+				{
 					kind: 'review',
 					verdict: 'changes',
 					summary: 'Needs work.',

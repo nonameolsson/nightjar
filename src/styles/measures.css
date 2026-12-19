@@ -141,9 +141,9 @@
 /* the daily chart: its scale on the left (the costliest day and the Daily limit, each at its height), the columns, and a date every so often under them */
 .chart { column-gap: var(--space-2); display: grid; grid-template-columns: auto minmax(0, 1fr); margin-top: var(--space-3_5); }
 .scale { block-size: 96px; color: var(--muted); display: grid; font-size: var(--text-xs); grid-template-rows: minmax(0, 1fr); justify-items: end; }
-.scale span { align-self: end; grid-area: 1 / 1; line-height: 1.2; position: relative; transform: translateY(50%); white-space: nowrap; }
-.scale span[data-place="above"] { transform: none; }
-.scale span[data-place="below"] { transform: translateY(100%); }
+.scale > span { align-self: end; grid-area: 1 / 1; line-height: 1.2; position: relative; transform: translateY(50%); white-space: nowrap; }
+.scale > span[data-place="above"] { transform: none; }
+.scale > span[data-place="below"] { transform: translateY(100%); }
 .columns { block-size: 96px; border-bottom: 1px solid var(--bar); position: relative; }
 .columns ol { align-items: stretch; display: flex; gap: clamp(1px, 0.25%, var(--space-0_5)); height: 100%; margin: 0; }
 .columns li { align-items: flex-end; display: flex; flex: 1; min-width: 0; }
@@ -154,8 +154,8 @@
 .columns li[data-over] i::before { background: var(--ask); clip-path: polygon(35% 0, 65% 0, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0 65%, 0 35%, 35% 35%); content: ""; height: 7px; left: 50%; position: absolute; top: -10px; transform: translateX(-50%); width: 7px; }
 .dlimit { border-top: 1px dashed var(--ask); left: 0; pointer-events: none; position: absolute; right: 0; }
 .ticks { block-size: 18px; color: var(--muted); font-size: var(--text-xs); grid-column: 2; position: relative; }
-.ticks span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
-.ticks span[data-end] { right: 0; transform: none; }
+.ticks > span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
+.ticks > span[data-end] { right: 0; transform: none; }
 .stages { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1_5) var(--space-3_5); margin: var(--space-1_5) 0; }
 .stage { align-items: baseline; display: inline-flex; gap: var(--space-1_5); }
 .stage b { font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }

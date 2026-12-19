@@ -247,8 +247,60 @@ describe('readArticle', () => {
 		);
 	});
 
+	it('reads a closed <details> block as its summary and the Markdown it opens to', () => {
+		const article = readArticle(
+			'a.md',
+			'# T\n\n<details>\n<summary> Another Tracker? </summary>\n\nSee [b](b.md).\n\n```text\n</details>\n```\n\n</details>\n\nAfter\n'
+		);
+		expect(article.blocks).toEqual([
+			{
+				kind: 'details',
+				line: 3,
+				summary: 'Another Tracker?',
+				blocks: [
+					{
+						kind: 'paragraph',
+						line: 6,
+						text: [
+							text('See '),
+							{ kind: 'link', href: 'b.md', line: 6, children: [text('b')] },
+							text('.')
+						]
+					},
+					{ kind: 'code', line: 8, lang: 'text', code: '</details>' }
+				]
+			},
+			{ kind: 'paragraph', line: 14, text: [text('After')] }
+		]);
+		expect(links(article.blocks)).toEqual([{ href: 'b.md', line: 6 }]);
+	});
+
+	it('fails a <details> block out of its shape with its file and line', () => {
+		expect(() =>
+			readArticle('a.md', '# T\n\n<details open>\n<summary>S</summary>\n</details>\n')
+		).toThrow(/^a\.md:3: a <details> block opens with <details> alone/);
+		expect(() => readArticle('a.md', '# T\n\n<details>\nText\n</details>\n')).toThrow(
+			/^a\.md:4: a <details> block names what it holds/
+		);
+		expect(() =>
+			readArticle('a.md', '# T\n\n<details>\n<summary>The `x` key</summary>\n</details>\n')
+		).toThrow(/^a\.md:4: a <summary> holds plain words/);
+		expect(() =>
+			readArticle('a.md', '# T\n\n<details>\n<summary>S</summary>\nText\n</details>\n')
+		).toThrow(/^a\.md:5: a blank line after <summary>/);
+		expect(() => readArticle('a.md', '# T\n\n<details>\n<summary>S</summary>\n\nText\n')).toThrow(
+			/^a\.md:3: a <details> block that is never closed/
+		);
+		expect(() =>
+			readArticle('a.md', '# T\n\n<details>\n<summary>S</summary>\n\n## H\n\n</details>\n')
+		).toThrow(/^a\.md:6: a heading inside/);
+		expect(() => readArticle('a.md', '# T\n\n- <details>\n')).toThrow(
+			/^a\.md:3: a <details> block inside/
+		);
+	});
+
 	it('fails a raw HTML block with its file and line', () => {
-		expect(() => readArticle('docs/articles/a.md', '# T\n\nText\n\n<details>\n')).toThrow(
+		expect(() => readArticle('docs/articles/a.md', '# T\n\nText\n\n<div>\n')).toThrow(
 			new ArticleError('docs/articles/a.md', 5, 'raw HTML: write it in Markdown')
 		);
 		expect(() => readArticle('a.md', '# T\n\nSee <b>this</b>\n')).toThrow(/^a\.md:3: raw HTML/);

@@ -50,6 +50,8 @@ export function blockTexts(blocks: readonly Block[]): string[] {
 					return b.items.flatMap((item) => blockTexts(item.blocks));
 				case 'quote':
 					return blockTexts(b.blocks);
+				case 'details':
+					return [b.summary, ...blockTexts(b.blocks)];
 				case 'table':
 					return [...b.head, ...b.rows.flat()].map(plain);
 				case 'image':

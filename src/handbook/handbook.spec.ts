@@ -81,6 +81,29 @@ describe('the Handbook', () => {
 		expect(PACKAGE_ROOT.endsWith('/')).toBe(true);
 	});
 
+	it('gives the same Handbook on every later call', () => {
+		const first = shippedHandbook();
+		expect(first).not.toBeNull();
+		expect(shippedHandbook()).toBe(first);
+	});
+
+	it('lists the Learn Articles in the order a reader needs them', () => {
+		const learn = readHandbook(process.cwd()).groups.find((g) => g.name === 'Learn');
+		expect((learn?.items ?? []).map((i) => [i.slug, i.title])).toEqual([
+			['what-nightjar-solves', 'What Nightjar solves'],
+			['features-and-tickets', 'Features and Tickets'],
+			['signals-and-the-go', 'Signals and the Go'],
+			['one-build', 'One build, start to finish'],
+			['the-cause', 'Why a build stopped: the Cause'],
+			['watching', 'Watching from afar'],
+			['spending-and-waiting', 'What it may spend, and when it waits'],
+			['talk-back', 'Talk back on the draft'],
+			['the-review', 'The Review'],
+			['trusting-the-check', 'Is the check telling the truth?'],
+			['shape-the-build', 'Shape the build: Workflows']
+		]);
+	});
+
 	it('reads what docs/redirects.json moves as Handbook addresses, and nothing without the file', () => {
 		const root = repo();
 		expect(readHandbook(root).moved.size).toBe(0);
@@ -179,6 +202,22 @@ describe('articleEntries', () => {
 			},
 			{ kind: 'heading', text: 'Time', article: 'Limits', url: '/limits#time' }
 		]);
+	});
+});
+
+describe('articleEntries details', () => {
+	it('indexes the key terms written inside a details block under its heading', () => {
+		const article = readArticle(
+			'docs/articles/limits.md',
+			'# Limits\n\n## Turns\n\n<details>\n<summary>More</summary>\n\nSet **a budget** and `maxTurns`.\n\n</details>\n'
+		);
+		expect(articleEntries(article, (a) => `/limits#${a}`)[1]).toEqual({
+			kind: 'heading',
+			text: 'Turns',
+			article: 'Limits',
+			url: '/limits#turns',
+			terms: ['a budget', '`maxTurns`']
+		});
 	});
 });
 

@@ -42,17 +42,11 @@ Give a Feature the Go, have Nightjar build it, and follow along.
 
 ## What Nightjar does
 
-For each Ticket, in Build order, Nightjar:
-
-1. starts a Claude Code Session in a sandbox with no network;
-2. runs your check, and gives the agent up to 3 rounds to fix it if it fails;
-3. commits the Ticket.
-
-Then it reviews the whole change, fixes what the Review found, pushes the branch and opens a **draft** pull request. A **Status note** comment on the Feature says where it stands throughout.
+Nightjar builds each Ticket in a sandboxed Session, runs your check on it and commits it, then opens a draft pull request: [One build, start to finish](learn/one-build.md) walks through it.
 
 Before the first Ticket, a run merges your base branch into the Feature's branch when the branch is behind it: see [When the base has moved on](#when-the-base-has-moved-on).
 
-A test that fails outside the Feature's files may be your base branch's fault, not the Feature's. Nightjar checks that and costs the Feature no round for it: see [When the check is red](red-check.md).
+A test that fails outside the Feature's files may be your base branch's fault, not the Feature's. Nightjar checks that and costs the Feature no round for it: see [A Base run](learn/trusting-the-check.md#a-base-run-was-it-red-before).
 
 A Ticket that waits on a Ticket of another Feature waits for that Feature to merge. See [A Feature that waits on another Feature](troubleshooting.md#a-feature-that-waits-on-another-feature).
 
@@ -77,31 +71,23 @@ Nightjar first checks your machine: Node, `factory.json`, the Tracker and Code h
 
 ## One run at a time
 
-You can have one building run on a machine at a time, so your daily limit holds across them. A second [`--once`](reference/cli.md#nightjar-build), [`--watch`](reference/cli.md#nightjar-build) or `build` is refused with exit code 2, naming the run that holds `~/.nightjar/run.lock`. To build another Feature, give it the Go and the live run picks it up.
+A machine has one building run at a time, which builds as many Features at once as it has [Slots](learn/watching.md#a-slot-one-feature-at-a-time). A second [`--once`](reference/cli.md#nightjar-build), [`--watch`](reference/cli.md#nightjar-build) or `build` is refused with exit code 2, naming the run that holds `~/.nightjar/run.lock`. To build another Feature, give it the Go and the live run picks it up.
 
 A lock left by a run that died, or from before the machine last started, is taken over. If the named run is still not going, remove `~/.nightjar/run.lock` and start again. `doctor`, `ui` and the other commands that build nothing run beside a live run.
 
 ## When Nightjar needs you
 
-If Nightjar can't finish a Ticket, it comments on the Tracker with a **Next step** and adds one of two Signals:
+If Nightjar can't finish a Ticket, it hands it back to you with a Signal and a comment that ends with a Next step: see [Signals and the Go](learn/signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back).
 
-- **[`needs-info`](reference/signals.md#needs-info)**: it has a question, or the check stayed red.
-- **[`ready-for-human`](reference/signals.md#ready-for-human)**: a person must decide or finish this.
-
-To hand it back:
-
-1. Answer in a comment on the Ticket.
-2. Take [`needs-info`](reference/signals.md#needs-info) (or [`ready-for-human`](reference/signals.md#ready-for-human)) off.
-3. Put [`ready-for-agent`](reference/signals.md#ready-for-agent) back on the Ticket.
-4. Give the Feature the Go again.
-
-The next run picks up on the same branch and pull request. Only comments from [trusted](configure.md#every-key) people reach the agent.
+To hand it back: answer in a comment on the Ticket, swap its [`needs-info`](reference/signals.md#needs-info) (or [`ready-for-human`](reference/signals.md#ready-for-human)) for [`ready-for-agent`](reference/signals.md#ready-for-agent), then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. The next run picks up on the same branch and pull request.
 
 In [`nightjar ui`](reference/cli.md#nightjar-ui), a Feature handed back with its draft open shows under **Pull request**, since that is where you act. **Your move** on Today still lists it.
 
 ## Ask for changes
 
-Comment on the draft pull request, then give the Feature the Go again. Nightjar answers in one commit and replies to each comment. Under [`--watch`](reference/cli.md#nightjar-build), a **Request changes** review starts this on its own. The rules: [Ask for changes](pull-request.md#ask-for-changes).
+Comment on the draft pull request, then give the Feature the Go again, and a [Feedback round](learn/talk-back.md#a-feedback-round-nightjar-answers-you) answers your comments in one commit.
+
+The rules: [Ask for changes](pull-request.md#ask-for-changes).
 
 ## Stop and restart a run
 
@@ -117,13 +103,15 @@ Nightjar takes the Go off a Feature when it starts building it. Put the Go back 
 
 ## When GitHub or the network drops
 
-If a build stops because GitHub or the network could not be reached, Nightjar tries again on its own, 5 and then 15 minutes later. The Status note says **Paused** until then. In [`nightjar ui`](reference/cli.md#nightjar-ui), **Building** shows the fault and a countdown to the next try.
+If GitHub or the network drops, Nightjar tries the build again on its own, 5 and then 15 minutes later: a [Retry](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later).
 
 If the third try fails too, the Feature gets [`needs-info`](reference/signals.md#needs-info) and shows in **Your move**. Give it the Go again once the connection is back. More: [Troubleshooting](troubleshooting.md#a-feature-stopped-because-github-or-the-network-was-unreachable).
 
 ## What things cost
 
-Each Ticket may spend up to $15 and 60 minutes, unless `factory.json` sets [`limits`](configure.md#limits-how-much-a-ticket-may-spend). A day in one repo is capped at $60, the **daily limit**. When it is reached, Nightjar pauses and carries on when there is room again. Change it in [Your own settings](settings.md); every limit is in [Limits](limits.md).
+Each Ticket may spend up to $15 and 60 minutes, and a day in one repo is capped at $60: see [What it may spend, and when it waits](learn/spending-and-waiting.md).
+
+To change a Ticket's caps, set [`limits`](configure.md#limits-how-much-a-ticket-may-spend) in `factory.json`. To change your daily limit, set `dailyUsd` in [Your own settings](settings.md). Every limit is in [Limits](limits.md).
 
 ## See what happened
 
@@ -131,7 +119,7 @@ Each Ticket may spend up to $15 and 60 minutes, unless `factory.json` sets [`lim
 nightjar logbook 42
 ```
 
-This prints every Session and decision on Feature 42. [`nightjar ui`](reference/cli.md#nightjar-ui) shows the same at `/features/42`, with each Session's Transcript ([The Logbook](logbook.md)).
+This prints Feature 42's [Logbook](learn/watching.md#the-logbook-what-nightjar-did): every Session and decision on it. [`nightjar ui`](reference/cli.md#nightjar-ui) shows the same at `/features/42`, with each Session's Transcript ([The Logbook](logbook.md)).
 
 When a Feature is stuck, [`nightjar diagnose 42`](reference/cli.md#nightjar-diagnose) prints a Case file to paste into a conversation with Claude Code ([Diagnose a stuck Feature](diagnose.md)). What Nightjar keeps on disk is in [The `.factory/` folder](factory-folder.md).
 

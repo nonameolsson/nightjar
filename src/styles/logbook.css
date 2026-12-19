@@ -25,7 +25,7 @@
 .lb-picks li { font-size: var(--text-sm); line-height: 1.45; }
 .lb-picks b { display: inline-block; margin-right: var(--space-1); min-width: 1ch; }
 .lb-picks .lb-rec { border: 1px solid var(--line-strong); border-radius: 9999px; color: var(--muted); font-size: var(--text-2xs); padding: 0 var(--space-1_5); }
-.lb-picks span { color: var(--muted); font-size: var(--text-xs); }
+.lb-picks :is(li, label) > span { color: var(--muted); font-size: var(--text-xs); }
 /* under a person's issue's Choices: where to reply and what to write, its link to the thread and the letters as code */
 .lb-reply { font-size: var(--text-sm); margin: var(--space-1_5) 0 0; }
 .lb-reply a[data-place] { color: var(--ink); font-weight: 600; text-decoration: underline 1px color-mix(in oklab, var(--ink) 30%, transparent); text-underline-offset: 3px; }
@@ -67,7 +67,7 @@
 .lb-ix { align-items: center; border: 1.5px solid var(--line-strong); border-radius: 9999px; display: inline-flex; flex: none; font-size: var(--text-xs); font-variant-numeric: tabular-nums; font-weight: 700; height: 1.5rem; justify-content: center; width: 1.5rem; }
 .lb-ix svg { display: none; }
 .lb-list li[data-state="sent"]:not([data-pending="true"]) .lb-ix { background: var(--built); border-color: var(--built); color: var(--on-fill); }
-.lb-list li[data-state="sent"]:not([data-pending="true"]) .lb-ix span { display: none; }
+.lb-list li[data-state="sent"]:not([data-pending="true"]) .lb-ix > span { display: none; }
 .lb-list li[data-state="sent"]:not([data-pending="true"]) .lb-ix svg { display: block; }
 .lb-list li[data-state="words"] .lb-ix { border-style: dashed; }
 /* a reply on its way to the pull request: its ring gives way to an Accent arc that runs round it until the reply lands, and its line reads Sending; the one other loop on the page, as work in flight moves */
@@ -159,19 +159,59 @@
 .lb-cross { stroke: var(--fault); stroke-linecap: round; stroke-width: 1.5; }
 .lb-neutral { fill: var(--pending); }
 .lb-now .wm-name { font-weight: 600; }
-/* A Logbook's part in flight and a part that failed stand out from the rest: a strong wash and a 2px edge of their hue, their words in weight; the part in flight also wears a dashed ring that runs round it. A failure the build got past (.lb-past) keeps only its edge in full red and its mark, so an old failure never outshouts where the build is now */
+/* A Logbook's part in flight and a part that failed stand out from the rest: a strong wash and a 2px edge of their hue, their words in weight; the part in flight also wears a solid ring, which stands still (only its Building mark turns). A failure the build got past (.lb-past) keeps only its edge in full red and its mark, so an old failure never outshouts where the build is now */
 .wm-svg g[class]:is(.lb-is-live, .lb-is-failed:not(.lb-past)) > a > .wm-box { fill: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); stroke: var(--h); stroke-width: 2; }
 .wm-svg g.lb-is-failed.lb-past > a > .wm-box { stroke: var(--h); }
 .wm-svg g:is(.lb-is-live, .lb-is-failed:not(.lb-past)) .wm-who, .lb-is-failed:not(.lb-past) .wm-name { font-weight: 600; }
-.wm-run { animation: march 1.2s linear infinite; fill: none; stroke: var(--blue); stroke-dasharray: 1.6 1; stroke-linecap: round; stroke-width: 1.5; }
+.wm-run { fill: none; stroke: var(--blue); stroke-width: 1.5; }
+/* the part in flight's Building mark: its half, a thick stroke round the centre, turns once in 1.6s; under reduced motion it holds still as the right half */
+.wm-svg .lb-turn { animation: lb-turn 1.6s linear infinite; fill: none; stroke: var(--blue); stroke-width: 4.5; transform: rotate(-90deg); transform-box: fill-box; transform-origin: center; }
+@keyframes lb-turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+/* a Review's issue marks: one a Session can fix the grey loop (asked again), one that is the person's Waiting on you's amber diamond */
+.lb-loop { fill: none; stroke: var(--muted); stroke-linecap: round; stroke-width: 1.4; }
+.lb-loop-head { fill: var(--muted); }
+.lb-yours { fill: var(--ask); }
+/* a mark that settles, turns in or draws moves by transform and opacity only, about its own centre (src/browser/logbook.ts); its ring is one thin circle that opens and goes */
+.wm-svg :is(.lb-done, .lb-yours, .lb-handed, .lb-bang, .lb-loopmark, .lb-failed, .lb-cross, .lb-ring) { transform-box: fill-box; transform-origin: center; }
+.lb-ring { fill: none; pointer-events: none; stroke-width: 1.5; }
+.lb-ring-done { stroke: var(--built); }
+.lb-ring-ask { stroke: var(--ask); }
+/* the Review as one part: a column per round on Paper inside a Hairline, Standards above Spec, each with its mark and word; a fix as a pill on the arrow between two rounds; a round not yet run a dashed slot. Handed back, the part takes the amber wash and edge, the person's move */
+.wm-round { fill: var(--bg); stroke: var(--line); }
+.wm-latest > .wm-round { stroke: var(--line-strong); }
+.wm-slot-box { fill: none; stroke: var(--pending); stroke-dasharray: 4 3; }
+.wm-slot-t { fill: var(--muted); font: var(--text-xs) var(--sans); }
+.wm-rnd { fill: var(--ink); font: 600 var(--text-xs) var(--sans); }
+.wm-ax { fill: var(--ink); font: var(--text-xs) var(--sans); }
+.wm-w { fill: var(--ink); font: var(--text-xs) var(--sans); }
+.lb-w-ok { fill: var(--built); font-weight: 600; }
+.lb-w-ask { fill: var(--ask); font-weight: 600; }
+.lb-w-live { fill: var(--blue-ink); font-weight: 500; }
+.lb-w-fault { fill: var(--fault); font-weight: 500; }
+.lb-w-quiet { fill: var(--muted); }
+.wm-issue { fill: var(--muted); font: var(--text-xs) var(--sans); }
+.wm-tk { fill: var(--ink); font: var(--text-xs) var(--sans); }
+.wm-pill { fill: var(--bg); stroke: var(--line-strong); }
+.wm-fix-running > .wm-pill { stroke: var(--blue); }
+.wm-fix-failed > .wm-pill { stroke: var(--fault); }
+.wm-pill-t { fill: var(--ink); font: 500 var(--text-xs) var(--sans); }
+.wm-ahead .wm-flow { stroke-dasharray: 3 3; }
+.wm-ahead .wm-head { fill: var(--pending); }
+.wm-svg g.lb-review.lb-is-handed > a > .wm-box { fill: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); stroke: var(--h); stroke-width: 1.5; }
+.wm-svg g.lb-ahead > a > .wm-box { fill: var(--bg); stroke: var(--pending); stroke-dasharray: 4 3; }
+/* the built Tickets folded: a stacked box, each Ticket a line that opens its own detail */
+.wm-svg g.lb-fold > .wm-box { fill: color-mix(in oklab, var(--h) var(--wash), var(--bg)); stroke: color-mix(in oklab, var(--h) var(--edge), var(--line)); }
+.wm-stack { fill: var(--bg); stroke: color-mix(in oklab, var(--built) var(--edge), var(--line)); }
+.wm-hit { fill: transparent; }
+.lb-fold a:hover > .wm-hit { fill: color-mix(in oklab, var(--ink) 5%, transparent); }
+.lb-fold a.wm-on > .wm-hit { fill: color-mix(in oklab, var(--ink) 8%, transparent); stroke: var(--ink); }
 .wf-table tr:is(.lb-is-live, .lb-is-failed:not(.lb-past)) { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
 .wf-table tr:is(.lb-is-live, .lb-is-failed:not(.lb-past)) td { font-weight: 500; }
 .book > li.failed::before { background: linear-gradient(45deg, transparent 44%, var(--fault) 44% 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, var(--fault) 44% 56%, transparent 56%); border: 1.5px solid var(--fault); height: 14px; left: 0; top: 10px; width: 14px; }
-@keyframes march { to { stroke-dashoffset: -5.2; } }
 .lb-cost { font-size: var(--text-sm); margin-top: var(--space-1_5); }
 .lb-cost :is(td, th) { padding: 5px 0; white-space: normal; }
 .lb-cost td:last-child { text-align: right; }
-.lb-cost td span { color: var(--muted); }
+.lb-cost td > span { color: var(--muted); }
 .lb-cost tbody tr { height: auto; }
 .lb-cost tbody tr:hover { background: none; }
 .lb-cost tfoot th { border-bottom: 0; font-weight: 600; text-align: left; }
@@ -223,3 +263,47 @@
 .wf-box .book { margin-top: var(--space-3); }
 .wm-line { color: var(--muted); font-size: var(--text-sm); margin: var(--space-2) 0; }
 .wm-fault { color: var(--fault); }
+/* a round or a fix of the Review is a button: it opens its entries under the map. The open one is tinted with the Accent and keeps its Hairline, so it is never read as the part in flight, which wears the solid ring */
+.lb-review g[data-open] { cursor: pointer; }
+.lb-review g[data-open]:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.lb-review .wm-col[data-open]:hover > .wm-round { stroke: var(--muted); }
+.lb-review .wm-col[aria-expanded="true"] > .wm-round, .lb-review .wm-fix[aria-expanded="true"] > .wm-pill { fill: color-mix(in oklab, var(--accent) 22%, var(--bg)); }
+.lb-review .wm-fix[data-open]:hover > .wm-pill { stroke: var(--muted); }
+/* the entries a round or a fix opens: each axis with its mark and word, its issues one to a line with the mark of who clears it, and the links to its Sessions */
+.lb-axis h4 { align-items: center; display: flex; flex-wrap: wrap; font-size: var(--text-md); font-weight: 600; gap: var(--space-1) var(--space-2); margin: var(--space-3) 0 var(--space-1); }
+.lb-ax-w { align-items: center; color: var(--muted); display: inline-flex; font-size: var(--text-sm); font-weight: 400; gap: var(--space-1); }
+.lb-axis h5 { color: var(--muted); font-size: var(--text-xs); font-weight: 600; margin: var(--space-2) 0 var(--space-1); }
+.lb-sum { color: var(--muted); font-size: var(--text-sm); line-height: 1.5; margin: 0 0 var(--space-1_5); max-width: 72ch; }
+.lb-iss li { align-items: baseline; display: flex; gap: var(--space-2); }
+.lb-iss li > svg { flex: none; transform: translateY(2px); }
+/* a long path or problem breaks inside its line, so a phone at 390px never scrolls sideways */
+.lb-iss li > span, .lb-sess li { min-width: 0; overflow-wrap: anywhere; }
+.lb-iss code { color: var(--muted); font-size: var(--text-xs); }
+.lb-iss .lb-yours-t { color: var(--ink); font-weight: 600; }
+.lb-sess { display: flex; flex-direction: column; gap: var(--space-1); list-style: none; margin: var(--space-3) 0 0; padding: 0; }
+.lb-sess li { color: var(--muted); font-size: var(--text-sm); }
+.lb-sess a.open { margin-right: var(--space-2); }
+.lb-back { font-size: var(--text-sm); margin: var(--space-2) 0 0; }
+.lb-mk, .lb-ax2 svg { flex: none; }
+/* below 760 px the map gives way to a stacked list: each part an h3 with its mark and word, a Review's rounds as rows with their axes and words and its fixes as lines, every control 44px tall. The part in flight, or the Review's round or fix in flight, is the only one ringed */
+.lb-stack { display: none; list-style: none; margin: var(--space-2) 0 0; padding: 0; }
+.lb-sp { border-top: 1px solid var(--line); padding: var(--space-0_5) 0 var(--space-1); }
+.lb-sp h3 { font-size: var(--text-base); font-weight: 600; margin: 0; }
+.lb-sp h3 a { align-items: center; border-radius: 6px; color: var(--ink); display: flex; flex-wrap: wrap; gap: 0 var(--space-2); min-height: 44px; padding-inline: var(--space-2); text-decoration: none; }
+.lb-sp h3 a.wm-on .lb-sn { text-decoration: underline 1px; text-underline-offset: 3px; }
+.lb-sn { overflow-wrap: anywhere; }
+.lb-fixrow { margin-left: var(--space-3); }
+.lb-rnd .wf-box-who svg { flex: none; }
+.lb-sw { color: var(--muted); font-size: var(--text-sm); font-weight: 400; }
+.lb-rows { list-style: none; margin: 0 0 var(--space-1) var(--space-4); padding: 0; }
+.lb-rr { border-radius: 6px; }
+.lb-rr button { align-items: center; background: none; border: 0; border-radius: 6px; color: inherit; cursor: pointer; display: flex; flex-wrap: wrap; font: inherit; gap: var(--space-0_5) var(--space-3); min-height: 44px; padding: var(--space-1) var(--space-2); text-align: left; width: 100%; }
+/* a round of a Step that goes round is a row to read, not a button: it has no entries of its own */
+.lb-rrs { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-3); min-height: 44px; padding: var(--space-1) var(--space-2); }
+.lb-rr button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.lb-rr button[aria-expanded="true"] { background: color-mix(in oklab, var(--accent) 12%, var(--bg)); }
+.lb-here, .lb-sp h3 a.lb-here { outline: 2px solid var(--blue); outline-offset: -2px; }
+.lb-rn { font-size: var(--text-sm); font-weight: 600; }
+.lb-ax2 { align-items: center; color: var(--muted); display: inline-flex; font-size: var(--text-sm); gap: var(--space-1); }
+.lb-ax2 b { color: var(--ink); font-weight: 500; }
+.lb-slotrow { align-items: center; border: 1px dashed var(--pending); border-radius: 6px; display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-3); margin-block: var(--space-0_5); min-height: 44px; padding: var(--space-1) var(--space-2); }

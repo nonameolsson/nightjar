@@ -49,6 +49,14 @@ describe('an Article as HTML', () => {
 		expect(blocksHtml(article(md).blocks, render())).toBe('<p>picture board</p>');
 	});
 
+	it('draws a closed details block with its summary escaped and its blocks inside', () => {
+		const md =
+			'<details>\n<summary> Say "go" to it? </summary>\n\nSee [b](b.md).\n\n- one\n\n</details>';
+		expect(blocksHtml(article(md).blocks, render())).toBe(
+			'<details><summary>Say &#34;go&#34; to it?</summary><p>See <a href="/to/b.md">b</a>.</p>\n<ul><li>one</li></ul></details>'
+		);
+	});
+
 	it('draws a fenced block with its language, and a table with its alignment', () => {
 		expect(blocksHtml(article('```bash\nnightjar ui\n```').blocks, render())).toBe(
 			'<pre><code class="language-bash">nightjar ui</code></pre>'

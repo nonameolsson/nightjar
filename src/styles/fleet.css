@@ -12,7 +12,7 @@ tbody tr[data-state]:hover { background: var(--surface-2); }
 .wf-nav a[aria-current="page"] { background: var(--accent-bg); }
 #cards .stat.limit, #cards .stat.limit b { color: var(--ask); }
 #cards .stat.limit b { font-weight: 600; }
-#cards .stat.limit span { color: var(--muted); }
+#cards .stat.limit > span { color: var(--muted); }
 .over-mark { background: var(--ask); clip-path: polygon(35% 0, 65% 0, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0 65%, 0 35%, 35% 35%); display: inline-block; height: 9px; margin-right: 5px; vertical-align: -1px; width: 9px; }
 .fleet th { color: var(--muted); font-size: var(--text-xs); font-weight: 500; }
 .fleet tbody tr { background: var(--bg); }

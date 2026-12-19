@@ -26,7 +26,7 @@ header + .wf-desc { margin: 0 0 var(--space-4); }
 .wf-none { color: var(--muted); }
 .wf-steps { list-style: none; margin: 0; padding: 0; }
 .wf-steps li + li { margin-top: var(--space-0_5); }
-.wf-steps span { color: var(--muted); font-size: var(--text-xs); }
+.wf-steps > li > span { color: var(--muted); font-size: var(--text-xs); }
 .wf-nav { display: flex; flex-wrap: wrap; gap: var(--space-0_5); margin: 0 0 var(--space-1); }
 .wf-nav a { align-items: center; border-radius: 6px; color: var(--muted); display: inline-flex; font-size: var(--text-sm); height: 28px; overflow-wrap: anywhere; padding: 0 var(--space-2_5); text-decoration: none; }
 .wf-nav a:hover { background: var(--surface-2); color: var(--ink); }

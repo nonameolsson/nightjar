@@ -8,6 +8,7 @@ import {
 	DEFAULT_EXPLORE,
 	DEFAULT_PREFLIGHT,
 	DEFAULT_REACH,
+	DEFAULT_REVIEW_FIX_ROUNDS,
 	DEFAULT_VERIFIER
 } from '../src/config.js';
 import { MAX_REFERENCED } from '../src/explore.js';
@@ -37,23 +38,27 @@ const ticket = `$${String(LIMITS.ticketUsd)} and ${String(LIMITS.ticketMinutes)}
 // A Signal's default name as the Articles write it: linked to its entry (scripts/docs-links.ts)
 const label = (signal: Signal) =>
 	`[\`${DEFAULT_SIGNAL_NAMES[signal]}\`](reference/signals.md#${DEFAULT_SIGNAL_NAMES[signal]})`;
+// `label`, from an Article under learn/
+const learnLabel = (signal: Signal) =>
+	`[\`${DEFAULT_SIGNAL_NAMES[signal]}\`](../reference/signals.md#${DEFAULT_SIGNAL_NAMES[signal]})`;
 // The Case file's cap: its sections' shares added up, in whole KB.
 const caseFileKb = String(
 	Math.round(Object.values(SECTION_BYTES).reduce((sum, bytes) => sum + bytes, 0) / 1024)
 );
-// The waits between a passing fault's tries, in minutes, and the try whose stop hands the Feature back, as words.md says them.
+// The waits between a passing fault's tries, in minutes, as the Articles say them.
 const retryWaits = Array.from({ length: PASSING_TRIES - 1 }, (_, i) =>
 	String(waitAfter(i + 1) / 60_000)
 ).join(' and then ');
+// The waits of a Retry, in minutes, and the try whose stop hands the Feature back, as limits.md says them.
+const [firstWait, secondWait] = [waitAfter(1) / 60_000, waitAfter(2) / 60_000].map(String);
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth'];
 const lastTry = ORDINALS[PASSING_TRIES - 1] ?? String(PASSING_TRIES);
+// The Review's rounds on the default config, as logbook.md says them: one round, then one more after each fix round.
+const reviewRounds = String(DEFAULT_REVIEW_FIX_ROUNDS + 1);
 const allLabels = `${SIGNALS.slice(0, -1).map(label).join(', ')} and ${label('explore')}`;
 
 // Each default an Article quotes: the Article, the constant, and the words it quotes it in.
 const QUOTED: readonly (readonly [string, string, string])[] = [
-	['words.md', 'DEFAULT_DAILY_USD', `$${daily} unless`],
-	['words.md', 'FIRST_WAIT_MS, WAIT_GROWTH', `again on its own, ${retryWaits} minutes later`],
-	['words.md', 'PASSING_TRIES', `After the ${lastTry} such stop in a row`],
 	['run.md', 'FIRST_WAIT_MS, WAIT_GROWTH', `again on its own, ${retryWaits} minutes later`],
 	[
 		'troubleshooting.md',
@@ -79,11 +84,6 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		'configure.md',
 		'LIMITS.reviewUsd, LIMITS.reviewMinutes',
 		`\`usd\` (default ${String(LIMITS.reviewUsd)}) and \`minutes\` (default ${String(LIMITS.reviewMinutes)}) cap the review's Sessions`
-	],
-	[
-		'configure.md',
-		'DEFAULT_PREFLIGHT',
-		`\`usd\` (default ${String(DEFAULT_PREFLIGHT.usd)}) and \`minutes\` (default ${String(DEFAULT_PREFLIGHT.minutes)}) cap it`
 	],
 	[
 		'configure.md',
@@ -117,6 +117,17 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['limits.md', 'DEFAULT_DAILY_USD', `| $${daily} | \`dailyUsd\` in config.json |`],
 	[
 		'limits.md',
+		'PASSING_TRIES, FIRST_WAIT_MS, WAIT_GROWTH',
+		`| Tries of a build a Passing fault stops (a Retry) | ${String(PASSING_TRIES)} (the next ${firstWait} min later, then ${secondWait} min) |`
+	],
+	[
+		'limits.md',
+		'FIRST_WAIT_MS, WAIT_GROWTH',
+		`its next try comes ${firstWait} minutes later, then ${secondWait}.`
+	],
+	['limits.md', 'PASSING_TRIES', `The ${lastTry} passing fault in a row hands the Feature back`],
+	[
+		'limits.md',
 		'DEFAULT_VERIFIER',
 		`| Spend and minutes per Verifier | $${String(DEFAULT_VERIFIER.usd)}, ${String(DEFAULT_VERIFIER.minutes)} | [\`verifier.usd\`](reference/factory-json.md#verifierusd), [\`verifier.minutes\`](reference/factory-json.md#verifierminutes) |`
 	],
@@ -129,29 +140,37 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	],
 	['configure.md', 'DEFAULT_SIGNAL_NAMES', `The defaults are ${allLabels}.`],
 	['configure.md', 'DEFAULT_MARK', `\`${DEFAULT_MARK}\` unless you rename it`],
-	['words.md', 'DEFAULT_SIGNAL_NAMES.go', `| ${label('go')} |`],
-	['words.md', 'DEFAULT_SIGNAL_NAMES.ready', `| ${label('ready')} |`],
-	['words.md', 'DEFAULT_SIGNAL_NAMES.working', `| ${label('working')} |`],
-	['words.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `| ${label('needsInfo')} |`],
-	['words.md', 'DEFAULT_SIGNAL_NAMES.human', `| ${label('human')} |`],
-	['words.md', 'DEFAULT_SIGNAL_NAMES.explore', `| ${label('explore')} |`],
-	['README.md', 'DEFAULT_SIGNAL_NAMES.go', `add the ${label('go')} label`],
+	...SIGNALS.map(
+		(signal) =>
+			[
+				'learn/signals-and-the-go.md',
+				`DEFAULT_SIGNAL_NAMES.${signal}`,
+				`| ${learnLabel(signal)} |`
+			] as const
+	),
 	['first-feature.md', 'DEFAULT_SIGNAL_NAMES.go', `add the label ${label('go')}`],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.go', `add the label ${label('go')}`],
 	['troubleshooting.md', 'DEFAULT_SIGNAL_NAMES.go', `the Go, ${label('go')}`],
 	['write-a-feature.md', 'DEFAULT_SIGNAL_NAMES.ready', `the label ${label('ready')} on each`],
 	['troubleshooting.md', 'DEFAULT_SIGNAL_NAMES.ready', `carry ${label('ready')}`],
-	['run.md', 'DEFAULT_SIGNAL_NAMES.ready', `Put ${label('ready')} back`],
+	['run.md', 'DEFAULT_SIGNAL_NAMES.ready', `for ${label('ready')}, then take`],
 	// a heading, which links nothing
 	[
 		'troubleshooting.md',
 		'DEFAULT_SIGNAL_NAMES.needsInfo',
 		`came back with \`${DEFAULT_SIGNAL_NAMES.needsInfo}\``
 	],
-	['run.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `**${label('needsInfo')}**`],
-	['run.md', 'DEFAULT_SIGNAL_NAMES.human', `**${label('human')}**`],
+	['run.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `swap its ${label('needsInfo')}`],
+	['run.md', 'DEFAULT_SIGNAL_NAMES.human', `(or ${label('human')})`],
 	['troubleshooting.md', 'SECTION_BYTES', `capped near ${caseFileKb} KB`],
-	['many-repos.md', 'DEFAULT_REACH', `- \`"${DEFAULT_REACH}"\`, the default, is one run`]
+	['many-repos.md', 'DEFAULT_REACH', `- \`"${DEFAULT_REACH}"\`, the default, is one run`],
+	['logbook.md', 'DEFAULT_REVIEW_FIX_ROUNDS', `it is a dashed box: "up to ${reviewRounds} rounds"`],
+	['logbook.md', 'DEFAULT_REVIEW_FIX_ROUNDS', `"Round 3 of ${reviewRounds}, only if round 2 asks"`],
+	[
+		'logbook.md',
+		'DEFAULT_REVIEW_FIX_ROUNDS',
+		`The "of ${reviewRounds}" in "Round 3 of ${reviewRounds}" is the limit`
+	]
 ];
 
 describe('docs/articles', () => {

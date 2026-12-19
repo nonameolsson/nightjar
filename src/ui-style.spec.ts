@@ -1,6 +1,26 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Window } from 'happy-dom';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CAUSE_FAMILIES, CAUSES } from './cause.js';
+import { FakeTracker } from './fakes/tracker.js';
+import { ownLogin } from './fakes/login.js';
+import { escape } from './html.js';
+import { fileSpend, ledgerPath, record } from './ledger.js';
+import { measures } from './measures.js';
+import { WINDOW_DAYS, windowMeasures } from './measures-window.js';
+import type { Entry } from './spend.js';
+import { readFactory } from './status-reader.js';
+import { StatusFile } from './status.js';
+import { noSessionPage, renderPanels } from './ui.js';
+import { NO_LINKS, type Links } from './ui-links.js';
+import { aboutCard } from './ui-logbook-map.js';
+import { readUpcoming } from './ui-tracker.js';
+import { workflowMain, workflowsMain } from './ui-workflows.js';
+
+// the machine's own Claude login and its Pause never reach a page
+ownLogin();
 import { BUILD_STATE_WORDS } from './ui-fleet.js';
 import { VIEWS } from './ui-views.js';
 import { SHEETS, STYLE } from './ui-style.js';
@@ -1041,5 +1061,317 @@ describe('the marks of a failure the Session recovered from', () => {
 		expect(STYLE).toContain(
 			'.tx-failures .tx-unrecovered { color: var(--ink); font-weight: 500; }'
 		);
+	});
+});
+
+// The elements a rule may not reach as a bare descendant. A span is a generic inline container: `.tx-diff span` also styles a span the markup later nests inside one, as `header span.state` once reached the run header's pill. The Review raised it on three Features (R44, R45, R53; #1007).
+const BARE_ELEMENTS = ['span'];
+
+// a compound that is the element alone, with no class or id, and at most attributes and pseudo-classes or -elements: `span`, `span[data-end]`, `span::before`
+const BARE = new RegExp(
+	`^(?:${BARE_ELEMENTS.join('|')})(?:\\[[^\\]]*\\]|::?[\\w-]+(?:\\([^)]*\\))?)*$`
+);
+
+// The text up to each top-level comma, one selector of a list
+function splitList(list: string): string[] {
+	const parts: string[] = [];
+	let depth = 0;
+	let quote = '';
+	let part = '';
+	for (const ch of list) {
+		if (quote !== '') {
+			if (ch === quote) quote = '';
+		} else if (ch === '"' || ch === "'") quote = ch;
+		else if (ch === '(' || ch === '[') depth++;
+		else if (ch === ')' || ch === ']') depth--;
+		else if (ch === ',' && depth === 0) {
+			parts.push(part);
+			part = '';
+			continue;
+		}
+		part += ch;
+	}
+	return [...parts, part].map((p) => p.trim()).filter((p) => p !== '');
+}
+
+// A selector's compounds, each with the combinator before it: ' ' (descendant), '>', '+', '~', or '' for the first
+function compoundsOf(selector: string): { combinator: string; text: string }[] {
+	const out: { combinator: string; text: string }[] = [];
+	let depth = 0;
+	let quote = '';
+	let text = '';
+	let combinator = '';
+	const push = () => {
+		if (text === '') return;
+		out.push({ combinator, text });
+		text = '';
+		combinator = '';
+	};
+	for (const ch of selector.trim()) {
+		if (quote !== '') {
+			if (ch === quote) quote = '';
+		} else if (ch === '"' || ch === "'") quote = ch;
+		else if (ch === '(' || ch === '[') depth++;
+		else if (ch === ')' || ch === ']') depth--;
+		else if (depth === 0 && /[\s>+~]/.test(ch)) {
+			push();
+			combinator = /\s/.test(ch) ? combinator || ' ' : ch;
+			continue;
+		}
+		text += ch;
+	}
+	push();
+	return out;
+}
+
+// The selector lists inside a compound's :is(), :where(), :not() and :has()
+function argumentsOf(compound: string): string[] {
+	return [...compound.matchAll(/:(?:is|where|not|has)\(/g)].map((m) => {
+		const start = m.index + m[0].length;
+		let depth = 1;
+		let end = start;
+		while (end < compound.length && depth > 0) {
+			if (compound[end] === '(') depth++;
+			if (compound[end] === ')') depth--;
+			end++;
+		}
+		return compound.slice(start, end - 1);
+	});
+}
+
+// Whether a selector, or one inside its :is() and the like, ends in a bare element after a descendant combinator
+function hasBareDescendant(selector: string): boolean {
+	return compoundsOf(selector).some(
+		(c) =>
+			(c.combinator === ' ' && BARE.test(c.text)) ||
+			argumentsOf(c.text).some((list) => splitList(list).some(hasBareDescendant))
+	);
+}
+
+// Each rule's selectors, the comments off and the @media and @keyframes preludes left out
+function selectorsOf(css: string): string[] {
+	return [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{/g)]
+		.map((m) => m[1] ?? '')
+		.filter((prelude) => !prelude.trim().startsWith('@'))
+		.flatMap(splitList);
+}
+
+describe('a rule that styles a span', () => {
+	it('fails a bare descendant span, and passes a direct child', () => {
+		expect(hasBareDescendant('.tx-diff span')).toBe(true);
+		expect(hasBareDescendant('.tx-diff > span')).toBe(false);
+	});
+
+	it('fails a span with only an attribute, a pseudo-class or a pseudo-element, and one inside :is() or :not()', () => {
+		expect(hasBareDescendant('.ticks span[data-end]')).toBe(true);
+		expect(hasBareDescendant('.row span:first-child')).toBe(true);
+		expect(hasBareDescendant('.row span::before')).toBe(true);
+		expect(hasBareDescendant('.band:is([data-band="done"], .x) span')).toBe(true);
+		expect(hasBareDescendant('.row:is(.a span, .b)')).toBe(true);
+		expect(hasBareDescendant('.row:not(.a span)')).toBe(true);
+	});
+
+	it('passes a span with a class, one under `>`, and a descendant that is not a span', () => {
+		expect(hasBareDescendant('.ticks > span[data-end]')).toBe(false);
+		expect(hasBareDescendant('header span.state[role="status"]')).toBe(false);
+		expect(hasBareDescendant('.log .out > span small::before')).toBe(false);
+		expect(hasBareDescendant('.row:has(> span)')).toBe(false);
+		expect(hasBareDescendant('.row:is(.a > span, .b)')).toBe(false);
+		expect(hasBareDescendant('.wf-steps > li > span')).toBe(false);
+		expect(hasBareDescendant('.lb-cost td > span')).toBe(false);
+		expect(hasBareDescendant('.span-name b')).toBe(false);
+	});
+
+	it('is never a bare descendant in the page stylesheet: it is `>` for a direct child, or the span has a class', () => {
+		const selectors = selectorsOf(STYLE);
+		// a parse that lost the rules would pass for the wrong reason
+		expect(selectors.length).toBeGreaterThan(500);
+		expect(selectors).toContain('.tx-diff > span');
+		expect(
+			selectors
+				.filter(hasBareDescendant)
+				.map(
+					(s) =>
+						`${s}: write \`>\` between the span and its parent where it is a direct child, or give the span a class`
+				)
+		).toEqual([]);
+	});
+});
+
+// Each rule that once ended in a bare `span` descendant, as it was and as it is now
+const MOVED: readonly (readonly [string, string])[] = [
+	['header span', 'header > span'],
+	['.scale span', '.scale > span'],
+	['.scale span[data-place="above"]', '.scale > span[data-place="above"]'],
+	['.scale span[data-place="below"]', '.scale > span[data-place="below"]'],
+	['.ticks span', '.ticks > span'],
+	['.ticks span[data-end]', '.ticks > span[data-end]'],
+	['.ticks span[data-minor]', '.ticks > span[data-minor]'],
+	['button.why span', 'button.why > span'],
+	['button.why[aria-expanded="true"] span', 'button.why[aria-expanded="true"] > span'],
+	['.wf-steps span', '.wf-steps > li > span'],
+	['.lb-cost td span', '.lb-cost td > span'],
+	['.mat .now button.why span', '.mat .now button.why > span'],
+	['#cards .stat.limit span', '#cards .stat.limit > span'],
+	['.survey .sadr span', '.survey .sadr > span'],
+	['.lb-picks span', '.lb-picks :is(li, label) > span'],
+	[
+		'.lb-list li[data-state="sent"]:not([data-pending="true"]) .lb-ix span',
+		'.lb-list li[data-state="sent"]:not([data-pending="true"]) .lb-ix > span'
+	],
+	['.table .ffold span', '.table .ffold > span']
+];
+
+describe('a rule moved from a bare `span` descendant to `>`', () => {
+	const at = new Date(Date.UTC(2026, 10, 10, 9, 0));
+	let root: string;
+	let windows: Window[];
+	beforeEach(() => {
+		root = mkdtempSync(join(tmpdir(), 'nightjar-ui-style-'));
+		windows = [];
+	});
+	afterEach(async () => {
+		await Promise.all(windows.map((w) => w.happyDOM.close()));
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	// The pages that draw what the moved rules style, as the page draws them: the Board and the other views over a run past its Daily limit with a Feature waiting on the person, the Measures with a day's spend, the Fleet, the Workflows and one Workflow's page, a Logbook's cost table and a Session's header
+	async function pages(): Promise<string[]> {
+		// placeholder repo names only: scripts/leak-check.ts rejects a real one
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test'],
+				workflows: {
+					design: { steps: [{ name: 'Polish', prompt: 'Polish it.', point: 'afterAllTickets' }] }
+				}
+			})
+		);
+		const spent: Entry = {
+			at: new Date(at.getTime() - 60 * 60_000).toISOString(),
+			repo: 'o/app',
+			feature: '4',
+			ticket: '1',
+			branch: 'factory/4',
+			step: 'build',
+			session: 's-4',
+			costUsd: 9,
+			outcome: 'built',
+			durationMs: 10 * 60_000
+		};
+		record(ledgerPath(root), spent);
+		new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => at,
+			pid: 42,
+			dailyUsd: 8,
+			watching: true
+		}).doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		const tracker = new FakeTracker('ann', () => at);
+		tracker.add({ id: '2', title: 'Asked', assignees: ['ann'], signals: ['needsInfo'] });
+		const links: Links = {
+			...NO_LINKS,
+			tracker: 'GitHub',
+			issue: (id) => `https://github.com/o/app/issues/${id}`
+		};
+		const windowsOf = WINDOW_DAYS.map((days) =>
+			windowMeasures({
+				entries: [spent],
+				logbooks: new Map(),
+				builds: [],
+				pullStates: new Map(),
+				now: at,
+				days
+			})
+		);
+		const board = renderPanels(
+			root,
+			readFactory(root, { now: () => at, alive: () => true }),
+			links,
+			{ last: await readUpcoming({ tracker, person: 'ann' }, () => at), fault: null },
+			true,
+			{
+				measures: measures({
+					entries: [spent],
+					logbooks: new Map(),
+					pullStates: new Map(),
+					now: at
+				}),
+				windows: windowsOf,
+				note: null,
+				fault: null,
+				readAt: at.toISOString(),
+				retros: { merged: [], unlinked: [] }
+			},
+			undefined,
+			{ repos: [], now: at }
+		);
+		const workflow = await workflowMain(root, 'design');
+		const cost = aboutCard(
+			{
+				feature: '4',
+				recorded: true,
+				items: [
+					{
+						kind: 'session',
+						session: {
+							id: 's-4',
+							at: spent.at,
+							kind: 'build',
+							ticket: '1',
+							outcome: 'built',
+							costUsd: 9,
+							durationMs: 60_000,
+							transcript: '/dev/null'
+						}
+					}
+				]
+			},
+			escape
+		);
+		return [board, await workflowsMain(root), workflow?.main ?? '', cost, noSessionPage('s-4')];
+	}
+
+	function documentOf(markup: string) {
+		const window = new Window();
+		windows.push(window);
+		window.document.body.innerHTML = markup;
+		return window.document;
+	}
+
+	it('styles the same elements as before on every page that draws them', async () => {
+		const docs = (await pages()).map(documentOf);
+		const reached = new Map<string, number>();
+		const apart: string[] = [];
+		for (const [was, is] of MOVED) {
+			for (const doc of docs) {
+				const before = [...doc.querySelectorAll(was)];
+				const after = [...doc.querySelectorAll(is)];
+				reached.set(is, (reached.get(is) ?? 0) + after.length);
+				for (const e of before.filter((b) => !after.includes(b)))
+					apart.push(`${was} reached, ${is} does not: ${e.outerHTML}`);
+				for (const e of after.filter((a) => !before.includes(a)))
+					apart.push(`${is} reaches, ${was} did not: ${e.outerHTML}`);
+			}
+		}
+		expect(apart).toEqual([]);
+		// each rule that styles a span on a page as drawn here reaches one, so none passes for want of markup; the rest style a span only a script marks (`aria-expanded="true"`) or only some data draws
+		for (const is of [
+			'header > span',
+			'.scale > span',
+			'.ticks > span',
+			'.ticks > span[data-end]',
+			'.ticks > span[data-minor]',
+			'button.why > span',
+			'.wf-steps > li > span',
+			'.lb-cost td > span',
+			'#cards .stat.limit > span',
+			'.table .ffold > span'
+		])
+			expect([is, reached.get(is) ?? 0]).not.toEqual([is, 0]);
 	});
 });

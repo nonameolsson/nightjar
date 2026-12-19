@@ -55,6 +55,8 @@ function blockHtml(b: Block, r: Render): Html {
 			return html`<pre><code${b.lang === '' ? '' : html` class="language-${escape(b.lang)}"`}>${escape(b.code)}</code></pre>`;
 		case 'quote':
 			return html`<blockquote>${blocksHtml(b.blocks, r)}</blockquote>`;
+		case 'details':
+			return html`<details><summary>${escape(b.summary)}</summary>${blocksHtml(b.blocks, r)}</details>`;
 		case 'image':
 			return html`<p><img src="${escape(r.resolve(b.src, b.line))}" alt="${escape(b.alt)}"></p>`;
 		case 'picture':

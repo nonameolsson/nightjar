@@ -6972,8 +6972,13 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain(
 			'<details data-key="all"><summary><h2 id="all">Every entry</h2> <small>9 entries</small></summary>'
 		);
-		const titles = [...page.matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]).slice(1);
+		// each part's link is titled with its name; an issue line inside the Review has a title of its own
+		const titles = [...page.matchAll(/data-box="[^"]*"><title>([^<]*)<\/title>/g)].map((m) => m[1]);
 		expect(titles).toEqual(['Start', 'Ticket #266', 'Review', 'Draft pull request']);
+		// the Review is one part drawn round by round, its latest round listing its issue by who clears it
+		expect(page).toMatch(/<g class="lb-is-[a-z]+(?: lb-now)? lb-review">/);
+		expect(page).toContain('data-round="1"');
+		expect(page).toMatch(/<g class="wm-iss" data-fix="(?:agent|person)"><title>no test<\/title>/);
 		// the map keeps the part the person opened, and the view, when the Logbook comes again
 		const scripts = page
 			.split('<script>')
