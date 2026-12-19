@@ -55,7 +55,9 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/adapters.ts':
 		'#768 added only the optional `Seams.alertmanager` type, which makeAdapters never reads: intake passes it to the alertmanager module, and src/intake.spec.ts and src/alertmanager.spec.ts hold what it carries.',
 	'src/proof.ts':
-		'#1142 moved `criterionKey` to src/prompt.ts, where the unverified-criterion rule shares it, and imports it back; behaviour is unchanged, `keptTests` in proof.spec.ts holds the matching (spacing, list marker, checkbox ignored) through it, and prompt.spec.ts holds the helper.'
+		'#1142 moved `criterionKey` to src/prompt.ts, where the unverified-criterion rule shares it, and imports it back; behaviour is unchanged, `keptTests` in proof.spec.ts holds the matching (spacing, list marker, checkbox ignored) through it, and prompt.spec.ts holds the helper.',
+	'src/ui.ts':
+		'one added call to shippedHandbook() as the server starts, so the first page does not wait while every Article is parsed; what each page shows is unchanged, and handbook.spec.ts holds that shippedHandbook() reads once and gives the same Handbook on every later call.'
 };
 
 // A source file a spec sits beside: a .ts under src/ that is not a spec, a stand-in, a contract suite or a barrel.

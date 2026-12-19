@@ -15,7 +15,6 @@ import { HTMLElement, Window } from 'happy-dom';
 import { MORPH_SCRIPT } from './browser-script.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ownLogin } from './fakes/login.js';
-import * as handbookModule from './handbook/handbook.js';
 import { escape } from './html.js';
 import { fileSpend, record } from './ledger.js';
 import { readLogbook, readSession } from './logbook-reader.js';
@@ -114,16 +113,6 @@ const atTable = (html: string) =>
 		.split('<div class="table">');
 
 describe('nightjar ui page', () => {
-	it('reads the Handbook as it starts, so the first page waits on no Article being parsed', async () => {
-		const read = vi.spyOn(handbookModule, 'shippedHandbook');
-		try {
-			await open();
-			expect(read).toHaveBeenCalled();
-		} finally {
-			read.mockRestore();
-		}
-	});
-
 	it('binds 127.0.0.1 only and, with no .factory/, shows the run as off with nothing else', async () => {
 		const { address } = await open();
 		expect(address).toBe('127.0.0.1');

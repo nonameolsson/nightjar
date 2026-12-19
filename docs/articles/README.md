@@ -1,11 +1,11 @@
 # The Nightjar guide
 
-Nightjar builds your repo's Features while nobody is at the keyboard, and opens a draft pull request for you to review: [What Nightjar solves](learn/what-nightjar-solves.md) says how. The examples use a made-up repo, `acme/widgets`, and a word with a dotted underline is one of Nightjar's own: point at it or tap it to see what it means. A word like Signal or Go is new to you? Read the [Learn](#learn) group after Get started, in order: each Article teaches one idea.
+Nightjar builds your repo's Features while nobody is at the keyboard, and opens a draft pull request for you to review: [What Nightjar solves](learn/what-nightjar-solves.md) says how. The examples use a made-up repo, `acme/widgets`, and a word with a dotted underline is one of Nightjar's own: point at it or tap it to see what it means.
 
 ## Get started
 
 - [Install](install.md): you are setting up your machine
-- [Your first Feature](first-feature.md): you want to see one build end to end
+- [Your first Feature](first-feature.md): you want to see one build end to end, then read [Learn](learn/what-nightjar-solves.md) in order for each idea it used
 - [`nightjar init` in full](init.md): you want every question, file and flag of the setup, or to script it
 - [Read a run from your own code](client.md): your own tool should show what Nightjar is doing, or check Tickets the way it does
 

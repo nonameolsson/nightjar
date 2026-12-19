@@ -76,7 +76,7 @@ A build that a passing fault stops gets a [Retry](learn/spending-and-waiting.md#
 - Claude Code is the only Coding agent.
 - GitHub Issues and Azure DevOps Boards are the Trackers built in, and GitHub and Azure Repos the Code hosts; others are [custom Adapter modules](another-tracker.md).
 - The agent never commits, pushes, switches branches, reaches the network, or runs `gh`. Nightjar does that, and `factory.json` cannot loosen it.
-- Every Session runs in Claude Code's sandbox, with no network, and no key in `factory.json` opens it: see [The sandbox](learn/one-build.md#the-sandbox-what-the-agent-can-reach).
+- Every Session runs in Claude Code's sandbox, with no network, and no key in `factory.json` opens it beyond localhost, which a Workflow's [`localNetwork`](reference/factory-json.md#workflowsnamelocalnetwork) opens to its Steps: see [The sandbox](learn/one-build.md#the-sandbox-what-the-agent-can-reach).
 - One run builds one Feature at a time.
 - On Azure DevOps Boards a Removed work item counts as open, because it has no Closed Date and Nightjar never reads a state (see [On Azure DevOps Boards](the-go.md#on-azure-devops-boards)).
 - When every Ticket of a Feature is built and the check passes, even if it is red on the base too, its draft pull request references the Feature as well as its Tickets: on GitHub `Closes #N` closes it on merge too. A draft that holds only some of the Tickets leaves the Feature open.

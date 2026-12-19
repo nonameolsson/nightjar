@@ -30,7 +30,7 @@ The agent never commits, pushes or touches your Tracker. Nightjar does all three
 
 ## The sandbox: what the agent can reach
 
-Every Session runs in Claude Code's **sandbox**. There the agent can change the Feature's own copy of your repo, and nothing else. It has no network. It cannot commit, push, switch branches or run `gh`. No key in `factory.json` loosens this, not even a list of domains.
+Every Session runs in Claude Code's **sandbox**. There the agent can change the Feature's own copy of your repo, and nothing else. It has no network. It cannot commit, push, switch branches or run `gh`. No key in `factory.json` loosens this, not even a list of domains. The one exception is localhost: a [Workflow](shape-the-build.md) with [`localNetwork`](../reference/factory-json.md#workflowsnamelocalnetwork) lets its Steps reach your app there, and nothing else.
 
 Inside the sandbox, the agent may run only the commands `factory.json`'s [`allowedCommands`](../reference/factory-json.md#allowedcommands) lists, such as `npm test`. That is enough to test its own work. Any other command is refused.
 

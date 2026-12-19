@@ -40,6 +40,13 @@ const caseFileKb = String(
 const retryWaits = Array.from({ length: PASSING_TRIES - 1 }, (_, i) =>
 	String(waitAfter(i + 1) / 60_000)
 ).join(' and then ');
+// The same, from an Article under learn/
+const learnLabel = (signal: Signal) =>
+	`[\`${DEFAULT_SIGNAL_NAMES[signal]}\`](../reference/signals.md#${DEFAULT_SIGNAL_NAMES[signal]})`;
+// The waits of a Retry, in minutes, and the try whose stop hands the Feature back, as limits.md says them.
+const [firstWait, secondWait] = [waitAfter(1) / 60_000, waitAfter(2) / 60_000].map(String);
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth'];
+const lastTry = ORDINALS[PASSING_TRIES - 1] ?? String(PASSING_TRIES);
 const allLabels = `${SIGNALS.slice(0, -1).map(label).join(', ')} and ${label('explore')}`;
 
 // Each default an Article quotes: the Article, the constant, and the words it quotes it in.
@@ -95,6 +102,17 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		`| $${String(LIMITS.ticketUsd)} | [\`limits.ticketUsd\`](reference/factory-json.md#limitsticketusd) |`
 	],
 	['limits.md', 'DEFAULT_DAILY_USD', `| $${daily} | \`dailyUsd\` in config.json |`],
+	[
+		'limits.md',
+		'PASSING_TRIES, FIRST_WAIT_MS, WAIT_GROWTH',
+		`| Tries of a build a Passing fault stops (a Retry) | ${String(PASSING_TRIES)} (the next ${firstWait} min later, then ${secondWait} min) |`
+	],
+	[
+		'limits.md',
+		'FIRST_WAIT_MS, WAIT_GROWTH',
+		`its next try comes ${firstWait} minutes later, then ${secondWait}.`
+	],
+	['limits.md', 'PASSING_TRIES', `The ${lastTry} passing fault in a row hands the Feature back`],
 	['survey.md', 'SURVEY_USD', `one session of at most $${String(SURVEY_USD)} and 10 minutes`],
 	['explore.md', 'MAX_REFERENCED', `puts up to ${String(MAX_REFERENCED)} of them in the prompt`],
 	[
@@ -104,6 +122,14 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	],
 	['configure.md', 'DEFAULT_SIGNAL_NAMES', `The defaults are ${allLabels}.`],
 	['configure.md', 'DEFAULT_MARK', `\`${DEFAULT_MARK}\` unless you rename it`],
+	...SIGNALS.map(
+		(signal) =>
+			[
+				'learn/signals-and-the-go.md',
+				`DEFAULT_SIGNAL_NAMES.${signal}`,
+				`| ${learnLabel(signal)} |`
+			] as const
+	),
 	['first-feature.md', 'DEFAULT_SIGNAL_NAMES.go', `add the label ${label('go')}`],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.go', `add the label ${label('go')}`],
 	['troubleshooting.md', 'DEFAULT_SIGNAL_NAMES.go', `the Go, ${label('go')}`],

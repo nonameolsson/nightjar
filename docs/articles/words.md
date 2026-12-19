@@ -55,7 +55,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 
 ## What it may spend, and when it waits
 
-- **Daily limit**: how much Nightjar may spend in a day in one repo. It has a default you can change. See [Limits](limits.md).
+- **Daily limit**: how much Nightjar may spend in a day in one repo. It has a default you can change. See [What it may spend, and when it waits](learn/spending-and-waiting.md#the-daily-limit-what-one-day-may-spend).
 - **Pause**: Nightjar waiting, because it hit the daily limit or your Claude plan's limit. It picks up again on its own. See [What it may spend, and when it waits](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing).
 - **Usage limit**: what your Claude login may spend in a window, set by your Claude plan and not by Nightjar. Your own use of Claude counts against it too. See [What it may spend, and when it waits](learn/spending-and-waiting.md#the-usage-limit-what-your-claude-plan-allows).
 - **Usage reserve**: the part of each Usage limit window you keep for your own use of Claude, which Nightjar pauses before it spends. See [What it may spend, and when it waits](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself).

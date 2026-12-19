@@ -21,7 +21,7 @@ A Workflow can add:
 - its own **model and effort**, so its Features build on a stronger model;
 - **Takes**, so each of its Tickets is built more than once.
 
-It adds to the build, and changes none of it. The Tickets, the check, the Review and the draft all still run. No Workflow can loosen [the sandbox](one-build.md#the-sandbox-what-the-agent-can-reach) either: a Session still has no network, and cannot commit or push.
+It adds to the build, and changes none of it. The Tickets, the check, the Review and the draft all still run. No Workflow can loosen [the sandbox](one-build.md#the-sandbox-what-the-agent-can-reach) either: a Session still cannot commit or push, and reaches no network. The one exception is [`localNetwork`](../reference/factory-json.md#workflowsnamelocalnetwork), which lets a Workflow's Steps reach your app on localhost and nothing else ([Serve the app and reach localhost](../workflows.md#serve-the-app-and-reach-localhost)).
 
 A Feature with no `**Workflow:**` line builds on [`defaultWorkflow`](../reference/factory-json.md#defaultworkflow), when you set one. Otherwise it builds as usual. A line that names no Workflow stops the Feature before it builds: it gets [`needs-info`](../reference/signals.md#needs-info), with a comment that lists the Workflows you have.
 
@@ -164,7 +164,7 @@ An answer before you spend, from a Session that builds nothing:
 
 - [Check a Feature before the Go](../preflight.md): learn whether its Tickets can build in the sandbox.
 - [Find a bug's cause](../explore.md): have an issue investigated and its cause posted as a comment.
-- [Find code that is hard to change](../survey.md): get up to five refactors ranked, each as a Feature file.
+- [Find code that is hard to change](../survey.md): get a few refactors ranked, each as a Feature file.
 - [Learn from failures](../retro.md): get changes to your repo's guidance, so later Sessions fail less.
 
 Why a Feature keeps stopping, and how well the factory works:
