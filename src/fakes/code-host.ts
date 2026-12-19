@@ -477,7 +477,12 @@ export class FakeCodeHost implements CodeHost {
 			merged: true,
 			...(at === undefined ? {} : { mergedAt: at }),
 			closedAt,
-			mergedAs: { head: this.heads.get(p.head) ?? '', mergeCommit: `merge-of-${String(p.id)}` }
+			mergedAs: {
+				head: this.heads.get(p.head) ?? '',
+				mergeCommit: `merge-of-${String(p.id)}`,
+				url: p.url,
+				mergedAt: at ?? closedAt
+			}
 		}));
 	}
 

@@ -780,6 +780,22 @@ describe('docs/articles', () => {
 		);
 	});
 
+	// the Go's Article has a section on a Go over a merged pull request that links the Signals it names and the Cause, rather than repeat them; its words are free to change. The test above holds that each link reaches a file and heading that exist, and scripts/docs-links.spec.ts that no mention goes unlinked
+	it('links the Signals and the Cause from its section on a Go over a merged pull request', () => {
+		const article = readFileSync('docs/articles/the-go.md', 'utf8');
+		const section = article
+			.split('\n## ')
+			.find((s) => s.startsWith('A Go on a Feature whose pull request merged\n'));
+		const links = [...(section ?? '').matchAll(/\]\(([^)\s]+)\)/g)].map(([, href]) => href);
+		expect(links).toEqual(
+			expect.arrayContaining([
+				'reference/signals.md#factory-go',
+				'reference/signals.md#needs-info',
+				'#the-cause-of-a-hand-back'
+			])
+		);
+	});
+
 	it('keeps every heading of going-further.md, gone in #1283, reaching where its facts went', () => {
 		const redirects = z
 			.record(z.string(), z.object({ anchors: z.record(z.string(), z.string()) }))

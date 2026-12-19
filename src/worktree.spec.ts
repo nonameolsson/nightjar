@@ -1955,7 +1955,7 @@ describe('the git worktree after its pull request merged', () => {
 		const ticket = await tree.head();
 
 		const again = await open();
-		expect(await again.catchUpMerged(merged)).toBe('merged');
+		expect(await again.catchUpMerged(merged)).toEqual({ end: 'merged', pending: false });
 
 		expect(inTree(again, 'rev-parse', 'HEAD^1')).toBe(ticket);
 		expect(inTree(again, 'rev-parse', 'HEAD^2')).toBe(inTree(again, 'rev-parse', again.at.base));
@@ -1963,14 +1963,14 @@ describe('the git worktree after its pull request merged', () => {
 		expect(inTree(again, 'status', '--porcelain')).toBe('');
 		expect(await again.built()).toEqual(new Set(['2', '3']));
 		expect(await again.behindBase()).toBe(false);
-		// once merged, the branch holds the merge commit, and a second open does nothing
-		expect(await again.catchUpMerged(merged)).toBe('none');
+		// once merged, the branch holds the merge commit, and a second open does nothing: nothing is outstanding, so a later clashing Base merge is a Conflict fix's
+		expect(await again.catchUpMerged(merged)).toEqual({ end: 'none', pending: false });
 	});
 
 	it('merges the base in when the branch has done nothing since, so its content is the base', async () => {
 		const { open, merged } = await landed();
 		const again = await open();
-		expect(await again.catchUpMerged(merged)).toBe('merged');
+		expect(await again.catchUpMerged(merged)).toEqual({ end: 'merged', pending: false });
 		expect(inTree(again, 'diff', '--name-only', again.at.base, 'HEAD')).toBe('');
 		expect(await again.built()).toEqual(new Set(['2']));
 	});
@@ -1983,17 +1983,51 @@ describe('the git worktree after its pull request merged', () => {
 		const ticket = await tree.head();
 
 		const again = await open();
-		expect(await again.catchUpMerged(merged)).toBe('conflicts');
+		// the merged work is still not taken in
+		expect(await again.catchUpMerged(merged)).toEqual({ end: 'conflicts', pending: true });
 		expect(await again.head()).toBe(ticket);
 		expect(inTree(again, 'status', '--porcelain')).toBe('');
 		expect(inTree(again, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(again.at.branch);
 	});
 
-	it('does nothing when the merged head is not on the branch', async () => {
+	it('does nothing, with no merged work outstanding, when the merged head is not on the branch', async () => {
 		const { open, merged } = await landed();
 		const again = await open();
 		const head = await again.head();
-		expect(await again.catchUpMerged({ ...merged, head: merged.mergeCommit })).toBe('none');
+		expect(await again.catchUpMerged({ ...merged, head: merged.mergeCommit })).toEqual({
+			end: 'none',
+			pending: false
+		});
+		expect(await again.head()).toBe(head);
+	});
+
+	it('leaves no merged work outstanding when the base lacks the merge commit, as the base does not hold the merged work', async () => {
+		const { open, merged } = await landed();
+		const again = await open();
+		const head = await again.head();
+		// a merge commit the base never held (merged into another branch): the branch holds nothing the base has, so a later clashing Base merge is a Conflict fix's, not a hand-back
+		expect(await again.catchUpMerged({ ...merged, mergeCommit: 'f'.repeat(40) })).toEqual({
+			end: 'none',
+			pending: false
+		});
+		expect(await again.head()).toBe(head);
+	});
+
+	it('leaves no merged work outstanding after a true merge, whose base holds the merged head itself', async () => {
+		const { base, branch, open, clone, merged } = await landed();
+		// a merge commit on the base whose second parent is the branch's head, as a "Create a merge commit" merge makes
+		sh('-C', clone, 'fetch', '-q', 'origin', branch);
+		sh('-C', clone, 'merge', '-q', '--no-ff', '-m', 'Merge pull request #8', 'FETCH_HEAD');
+		const mergeCommit = sh('-C', clone, 'rev-parse', 'HEAD');
+		sh('-C', clone, 'push', '-q', 'origin', base);
+
+		const again = await open();
+		const head = await again.head();
+		// nothing to replay, and a later clashing Base merge is a Conflict fix's, not a hand-back
+		expect(await again.catchUpMerged({ head: merged.head, mergeCommit })).toEqual({
+			end: 'none',
+			pending: false
+		});
 		expect(await again.head()).toBe(head);
 	});
 });
