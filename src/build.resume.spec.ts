@@ -140,13 +140,30 @@ const SETUP: Setup = {
 
 const build = (w: World): Promise<FeatureOutcome> => buildFeature(w.deps, SETUP, FEATURE);
 
+// The Queue as `nightjar` starts it, over this World. Every real run begins with the Stranded take-in (`takeInStranded`, docs/adr/0024), so the Queue gets the Logbook the runs share, and an `alive` that reads each process the Logbook names as gone: the build logs this test process's own pid, which a killed run's is not.
+const queueOf = (w: World, more: Partial<QueueDeps> = {}): QueueDeps => ({
+	tracker: w.tracker,
+	person: 'ann',
+	logbook: w.deps.logbook,
+	alive: () => false,
+	build: ({ id }) => buildFeature(w.deps, SETUP, id),
+	status: w.deps.status,
+	now: w.deps.now,
+	say: () => undefined,
+	sleep: () => Promise.resolve(),
+	...more
+});
+
 // The heading each Pull-check fix round and each Conflict fix opens its block in the body with.
 const PULL_FIX_BLOCK = /^### Round \d+: /gm;
 const CONFLICT_FIX_BLOCK = /^### Conflict fix \d+: /gm;
 
 const blocksOf = (body: string, heading: RegExp): number => body.match(heading)?.length ?? 0;
 
-// Where a run ended, as a person reads it on the Tracker and the Code host.
+// The comment the Stranded take-in leaves on a Feature whose run ended without an outcome (`strandedSentence`): the one comment a run that died has and an unbroken run has not.
+const isStrandedAsk = (body: string): boolean => body.includes('ended without an outcome.');
+
+// Where a run ended, as a person reads it on the Tracker and the Code host. The Stranded ask is counted apart (`strandedAsks`) and left out of what each item said, so the rest compares with an unbroken run.
 function ending(w: World) {
 	const pulls = w.host.pulls.filter((p) => p.open);
 	const [pull] = pulls;
@@ -166,7 +183,10 @@ function ending(w: World) {
 			(message) => trailersOf(message).get(TICKET_TRAILER) ?? message.split('\n')[0] ?? ''
 		),
 		statusNotes: comments.filter((c) => c.author === 'ann' && isStatusNote(c.body)).length,
-		said: Object.fromEntries(ITEMS.map((n) => [n, w.tracker.said(n)])),
+		said: Object.fromEntries(
+			ITEMS.map((n) => [n, w.tracker.said(n).filter((body) => !isStrandedAsk(body))])
+		),
+		strandedAsks: w.tracker.said(FEATURE).filter(isStrandedAsk).length,
 		pullComments: pulls.map((p) => p.comments),
 		reviews: w.host.reviews.length,
 		// which Review each code review is, by its verdict, oldest first: the build's last Review approves where a Review round answered its issue
@@ -188,14 +208,14 @@ interface Course {
 	readonly run: (w: World) => Promise<string>;
 	// The run that dies has built the Feature by its point, so the Go given again builds it a second time, and every build posts a Review of its own. The unbroken run is then given the Go again too, so both hold the same builds.
 	readonly buildsAgain?: true;
-	// what the person does before the next run; gives the Go again when left out
+	// what the person does before the next run; gives the Go again when left out. A Feature the run that died left with working is Stranded: the next run takes it in, handing it back with needs info, so the person answers that ask, as its Next step says, and a run after it builds.
 	readonly person?: (w: World) => Promise<void>;
 }
 
-// The build loop alone: a Feature with the Go, built into a draft.
+// --once: the Queue takes in what a run left Stranded, then builds the Feature that has the Go into a draft.
 const BUILDING: Course = {
 	start: () => Promise.resolve(),
-	run: async (w) => (await build(w)).kind
+	run: async (w) => String(await queue(queueOf(w), true))
 };
 
 // A trusted comment on a line of the draft, which gives the feedback id the reply names.
@@ -212,11 +232,12 @@ const giveFeedback = (w: World): string => {
 	});
 };
 
-// A Feature built into a draft, on which a person left trusted feedback; the run is the Go given again, which answers it.
+// A Feature built into a draft, on which a person left trusted feedback and then the Go; the run builds it again, which answers the feedback.
 const FEEDBACK: Course = {
 	start: async (w) => {
 		await build(w);
 		giveFeedback(w);
+		await w.tracker.addSignal(FEATURE, 'go');
 	},
 	run: BUILDING.run
 };
@@ -231,13 +252,7 @@ const PUBLISHING: Course = {
 		const stop = new AbortController();
 		let looks = 0;
 		const code = await queue(
-			{
-				tracker: w.tracker,
-				person: 'ann',
-				build: ({ id }) => buildFeature(w.deps, SETUP, id),
-				status: w.deps.status,
-				now: w.deps.now,
-				say: () => undefined,
+			queueOf(w, {
 				sleep: () => {
 					for (const pull of w.host.pulls) w.host.setChecks(pull, { pending: false, failed: [] });
 					looks += 1;
@@ -246,7 +261,7 @@ const PUBLISHING: Course = {
 				},
 				signal: stop.signal,
 				publish: pass
-			},
+			}),
 			false
 		);
 		return String(code);
@@ -270,20 +285,14 @@ function watching(
 	return async (w) => {
 		const stop = new AbortController();
 		const code = await queue(
-			{
-				tracker: w.tracker,
-				person: 'ann',
-				build: ({ id }) => buildFeature(w.deps, SETUP, id),
-				status: w.deps.status,
-				now: w.deps.now,
-				say: () => undefined,
+			queueOf(w, {
 				sleep: () => {
 					stop.abort();
 					return Promise.resolve();
 				},
 				signal: stop.signal,
 				...passes(w)
-			},
+			}),
 			false
 		);
 		return String(code);
@@ -392,8 +401,16 @@ async function resume(point: Point) {
 	const reached = await Promise.race([died.then(() => 'died' as const), first]);
 	// the person gives the Go again, or does what the course says
 	await (course.person?.(w) ?? w.tracker.addSignal(FEATURE, 'go'));
-	const again = await course.run(w);
-	return { reached, whole, again, end: ending(w), unbroken: ending(unbroken) };
+	// a Feature still holding working is the one the run that died left Stranded, which the next run takes in before it takes any work
+	const stranded = w.tracker.signalsOf(FEATURE).includes('working');
+	let again = await course.run(w);
+	if (stranded) {
+		// that run handed the Feature to the person with needs info and built nothing; they answer it with the Go, and the run after it builds from the branch
+		await w.tracker.removeSignal(FEATURE, 'needsInfo');
+		await w.tracker.addSignal(FEATURE, 'go');
+		again = await course.run(w);
+	}
+	return { reached, whole, again, stranded, end: ending(w), unbroken: ending(unbroken) };
 }
 
 // The commits that answer a Review: one for each Review round.
@@ -564,7 +581,9 @@ describe('a run that dies at any point', () => {
 		const w = world();
 		await build(w);
 		const id = giveFeedback(w);
-		expect(await FEEDBACK.run(w)).toBe('pull');
+		await w.tracker.addSignal(FEATURE, 'go');
+		// the exit code of a run that ended well
+		expect(await FEEDBACK.run(w)).toBe('0');
 
 		const end = ending(w);
 		expect(end.pulls).toHaveLength(1);
@@ -614,15 +633,28 @@ describe('a run that dies at any point', () => {
 		expect(end.statusNotes).toBe(1);
 	});
 
+	it("takes in a Feature whose run died in a Ticket's Session before it builds again, handing it back once with one ask", async () => {
+		const first = POINTS[0];
+		if (first === undefined) throw new Error('no point to run');
+		const { stranded, end } = await resume(first);
+
+		expect(stranded).toBe(true);
+		expect(end.strandedAsks).toBe(1);
+		expect(end.signals[FEATURE]).toEqual([]);
+	});
+
 	for (const point of POINTS) {
 		const { broken } = point;
 		// a point found broken runs as a known failure until its bug is fixed
 		const test = broken === undefined ? it : it.fails;
 		test(`resumes after a run dies ${point.at}, ending where an unbroken run ends`, async () => {
-			const { reached, whole, again, end, unbroken: asUnbroken } = await resume(point);
+			const { reached, whole, again, stranded, end, unbroken: asUnbroken } = await resume(point);
 
 			expect(reached).toBe('died');
 			expect(again).toBe(whole);
+			// the Feature the run left with working is taken in once, with one ask; an unbroken run posts none
+			expect(asUnbroken.strandedAsks).toBe(0);
+			expect(end.strandedAsks).toBe(stranded ? 1 : 0);
 			expect(end.pulls).toHaveLength(1);
 			expect(end.commits.filter((c) => c.startsWith('#'))).toEqual(['#2', '#3']);
 			expect(end.statusNotes).toBe(1);
@@ -645,7 +677,7 @@ describe('a run that dies at any point', () => {
 			).toBeLessThanOrEqual(1);
 			expect(end.pulls.map((p) => p.pullFixBlocks).every((n) => n <= 1)).toBe(true);
 			expect(end.pulls.map((p) => p.conflictFixBlocks).every((n) => n <= 1)).toBe(true);
-			expect(end).toEqual(asUnbroken);
+			expect(end).toEqual({ ...asUnbroken, strandedAsks: end.strandedAsks });
 		});
 		// The known failure above passes on any failed assertion; this pins it to the symptom it names, and fails once the bug is fixed, when the point drops `broken`.
 		if (broken !== undefined) {
