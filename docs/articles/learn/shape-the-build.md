@@ -98,12 +98,12 @@ For each Session, the model is the first of these that is set:
 
 1. [`--model`](../reference/cli.md#nightjar-build) on the command line, for a one-off run. It wins over everything, the Review included.
 2. For a Take, its model from the Ticket's own `**Takes:**` list.
-3. The Ticket's `**Model:**` line, or a Step's own `model`.
+3. The Ticket's `**Model:**` line, or a Step's own [`model`](../reference/factory-json.md#workflowsnamestepsmodel).
 4. For a Take, its model from the Workflow's [`takes`](../reference/factory-json.md#workflowsnametakes) list.
-5. The Workflow's `model`.
+5. The Workflow's [`model`](../reference/factory-json.md#workflowsnamemodel).
 6. `factory.json`'s top-level [`model`](../reference/factory-json.md#model).
 
-Effort is picked the same way, on its own: [`--effort`](../reference/cli.md#nightjar-build), the Ticket's `**Effort:**` line or a Step's `effort`, the Workflow's, then `factory.json`'s top-level [`effort`](../reference/factory-json.md#effort). A Ticket's `**Effort:**` line holds for each of its Takes.
+Effort is picked the same way, on its own: [`--effort`](../reference/cli.md#nightjar-build), the Ticket's `**Effort:**` line or a Step's [`effort`](../reference/factory-json.md#workflowsnamestepseffort), the Workflow's [`effort`](../reference/factory-json.md#workflowsnameeffort), then `factory.json`'s top-level [`effort`](../reference/factory-json.md#effort). A Ticket's `**Effort:**` line holds for each of its Takes.
 
 A Workflow's model and effort reach every Session that builds its Feature: the Tickets, their Takes, the Steps, Feedback rounds, Pull-check fixes and Conflict fixes. A Ticket's fix rounds and Quick rounds stay on the model the Ticket was built with.
 
