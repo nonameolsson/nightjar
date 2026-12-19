@@ -40,7 +40,7 @@ A run of Nightjar builds only the Features assigned to the person who runs it. A
 
 A Ticket carries **ready** when it may be built. Nightjar skips a Ticket without it. [`nightjar create`](../reference/cli.md#nightjar-create) puts ready on every Ticket it makes, and you can put it on by hand.
 
-Ready belongs to a Ticket. On a Feature it means nothing: the Go is the Feature's Signal. A Lone issue needs only the Go, as it is its own Ticket.
+Ready belongs to a Ticket. On a Feature it means nothing: the Go is the Feature's Signal, and a ready Signal on a Feature is taken off when the build takes the Go. A Lone issue needs only the Go, as it is its own Ticket, and its ready Signal is taken off at the Go too.
 
 ## working: Nightjar is on it
 

@@ -2,6 +2,14 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-19 — Fixed — nightjar ui no longer runs out of memory behind a stalled tab
+
+Leave `nightjar ui` running for hours with a browser tab that has stopped reading, and it keeps a steady amount of memory.
+
+Before, a background tab the browser froze, or a stalled connection, made the page's server keep every update it could not send, until it ran out of memory and crashed. Now it holds at most one update for such a tab. When the tab reads again, it gets the latest drawing at once. This covers the Board, a Feature's Logbook and a running Session's page. A Session's page still gets its last update and closes when the Session ends.
+
+Feature: #1374.
+
 ## 2026-12-18 — Improved — Faster replies from the Feature page
 
 Send your picks on a Feature's Open issues and they reach the pull request together, with each row showing it is on its way.
@@ -9,6 +17,14 @@ Send your picks on a Feature's Open issues and they reach the pull request toget
 Before, Send posted one reply after another, each reading the Review's questions from the Code host again, so three picks took three times as long behind one line of words. Now the picks go out at once and share one read of the questions. Each row says Sending, its number ringed by a turning arc, and turns to Sent as its reply lands; the line beside the button counts how many are sent.
 
 Decision: `docs/adr/0054-the-feature-page-posts-a-persons-pick-as-their-reply.md`.
+
+## 2026-12-18 — Fixed — The Go takes a stray ready Signal off a Lone issue or a Feature
+
+A Lone issue or a Feature no longer shows `ready-for-agent` beside `ready-for-human` or `needs-info`.
+
+The ready Signal belongs to a Ticket, but triage often puts it on a Lone issue, where it stayed for good. Now the build takes it off the Lone issue or the Feature when it takes the Go. Tickets keep their own until they are built or handed back.
+
+Feature: #1354.
 
 ## 2026-12-18 — Improved — nightjar ui reads GitHub in a few calls
 
