@@ -25,7 +25,7 @@ import type {
 	ReleaseState,
 	Review
 } from '../code-host.js';
-import { answerText, endsWithFooter, withFooter } from '../footer.js';
+import { answerText, endsWithFooter, REPLY_ARTICLE, withFooter } from '../footer.js';
 import { publishedByNightjar } from '../publish.js';
 import { splitReferences } from '../references-block.js';
 import {
@@ -637,7 +637,10 @@ export class FakeCodeHost implements CodeHost {
 				new Error(`the fake Code host has no feedback ${feedbackId} on ${String(pull.id)}`)
 			);
 		}
-		const said = answered.path === undefined ? answerText(answered.body, body) : withFooter(body);
+		const said =
+			answered.path === undefined
+				? answerText(answered.body, body)
+				: withFooter(body, REPLY_ARTICLE);
 		if (answered.path === undefined) {
 			this.change(pull.id, (p) => ({ comments: [...p.comments, said] }));
 		} else {

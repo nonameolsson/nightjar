@@ -217,7 +217,9 @@ describe('the Tripwires section of the draft', () => {
 		expect(section.startsWith('## Tripwires\n\n')).toBe(true);
 		expect(section).toContain('- `package.json`: a file the check reads');
 		expect(section).toContain("- `src/a.spec.ts:7` adds `.skip(`: `it.skip('sorts')`");
-		expect(section).toContain('Naming the file in the Feature or in a Ticket lifts its Tripwire');
+		expect(section).toContain(
+			'name the file in the Feature or in a Ticket to lift it on the next build'
+		);
 	});
 
 	it('is not written when there are none', () => {

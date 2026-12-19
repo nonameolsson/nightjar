@@ -40,7 +40,7 @@ import {
 	revisitFix,
 	SetupFailure
 } from './fault.js';
-import { FOOTER } from './footer.js';
+import { footer } from './footer.js';
 import { noResetWaitMs, pauseWords } from './limit.js';
 import { loginPauseData, loginPauseOf, type LoginPause, type LoginPauses } from './login-pause.js';
 import { faultStep, feedbackLimitStep, retryStep, strandedStep } from './next-step.js';
@@ -1601,7 +1601,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		try {
 			await deps.tracker.comment(
 				feature,
-				`Nightjar paused: ${reason.replace(/\.$/, '')}.\n\nNothing to do. Nightjar tries this Feature again by itself when the pause ends, and the Go stays on it.${FOOTER}`
+				`Nightjar paused: ${reason.replace(/\.$/, '')}.\n\nNothing to do. Nightjar tries this Feature again by itself when the pause ends, and the Go stays on it.${footer('limits')}`
 			);
 		} catch {
 			// the pause goes on without the comment

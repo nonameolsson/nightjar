@@ -27,7 +27,7 @@ import type {
 	ReleaseState,
 	Review
 } from '../code-host.js';
-import { answerText, endsWithFooter, withFooter } from '../footer.js';
+import { answerText, endsWithFooter, REPLY_ARTICLE, withFooter } from '../footer.js';
 import { pushFault, type Env, type Run } from '../git.js';
 import { DEFAULT_MARK } from '../signals.js';
 import { logTail, wholeLog } from '../log-tail.js';
@@ -1506,7 +1506,7 @@ export class AzureReposCodeHost implements CodeHost {
 		const text =
 			feedback.path === undefined && asked !== true
 				? answerText(feedback.body, body)
-				: withFooter(body);
+				: withFooter(body, REPLY_ARTICLE);
 		await this.api.call(`reply to comment ${feedbackId}`, {
 			method: 'POST',
 			url: this.at(`pullRequests/${n}/threads/${String(thread)}/comments?${API}`),

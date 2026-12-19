@@ -7,7 +7,7 @@ import { runCheck, type RunCheck } from './check.js';
 import type { Ready } from './checks.js';
 import { codingAgent, type CodingAgent, type ExploreOutcome } from './coding-agent.js';
 import { DEFAULT_EXPLORE, serveReadyMs } from './config.js';
-import { FOOTER } from './footer.js';
+import { footer } from './footer.js';
 import type { Env } from './git.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { exploreFailedStep, exploredStep, nextStepText, type NextStep } from './next-step.js';
@@ -54,7 +54,7 @@ const bullets = (items: readonly string[], none: string) =>
 	items.length === 0 ? none : items.map((i) => `- ${safe(i)}`).join('\n');
 
 const comment = (body: string, step: NextStep, marked: boolean) =>
-	`${body}\n\n${nextStepText(step)}${FOOTER}${marked ? `\n\n${EXPLORATION_MARKER}` : ''}`;
+	`${body}\n\n${nextStepText(step)}${footer('explore')}${marked ? `\n\n${EXPLORATION_MARKER}` : ''}`;
 
 // The write-up, in its settled order: the cause (or what was ruled out), the reproduction, the probable fix, its side effects, one line on how sure and how wide, the Next step, and the marker.
 export function explorationText(a: ExploreAnswer, signals: SignalNames): string {

@@ -77,7 +77,8 @@ import { onTicket, TICKET_CHECK } from './ticket-check.js';
 import type { Choice, CodeHost, Feedback, Pull } from './code-host.js';
 import { FakeCodeHost, type FakeLineThread } from './fakes/code-host.js';
 import { fakeCapture, type FakeCapture } from './fakes/capture.js';
-import { FOOTER } from './footer.js';
+import { FOOTER } from './fakes/footer.js';
+import { endsWithFooter, termLink } from './footer.js';
 import { memoryLogbook, type MemoryLogbook } from './fakes/logbook.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
@@ -992,7 +993,7 @@ describe('worktree setup', () => {
 		expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
 		expect(world.tracker.said('1')[0]).toContain('`make deps`');
 		expect(world.tracker.said('1')[0]).toContain('deps: registry unreachable');
-		expect(world.tracker.said('1')[0]).toMatch(/Built by Nightjar\._$/);
+		expect(world.tracker.said('1')[0]).toMatch(/Built by \[Nightjar\]\([^)]+\)\._$/);
 		// setup is the machine's, whatever it printed: the event, the Logbook and the Status note say so
 		expect(world.happened.at(-1)).toMatchObject({
 			kind: 'needs-info',
@@ -2914,9 +2915,9 @@ describe('buildFeature', () => {
 		world.acts['3'] = 'ask';
 		await buildFeature(deps(world), setup(world), '1');
 		const pull = world.host.pulls[0];
-		expect(pull?.body).toMatch(/Built by Nightjar\._$/);
-		expect(world.host.reviews[0]?.body).toMatch(/Built by Nightjar\._$/);
-		expect(world.tracker.said('1')[0]).toMatch(/Built by Nightjar\._$/);
+		expect(pull?.body).toMatch(/Built by \[Nightjar\]\([^)]+\)\._$/);
+		expect(world.host.reviews[0]?.body).toMatch(/Built by \[Nightjar\]\([^)]+\)\._$/);
+		expect(world.tracker.said('1')[0]).toMatch(/Built by \[Nightjar\]\([^)]+\)\._$/);
 		expect(world.tracker.said('3')[0]?.startsWith('<!-- nightjar:questions -->')).toBe(true);
 	});
 
@@ -6921,7 +6922,7 @@ describe('a comment that stands on its own when a person is needed', () => {
 		expect(comment).not.toContain('\u001b');
 		expect(comment.indexOf('```')).toBeLessThan(comment.indexOf('**Next step**'));
 		expect(comment).toContain('Logbook: nightjar ui → #1 (on the machine that ran it)');
-		expect(comment).toMatch(/\n\n---\n_Built by Nightjar\._$/);
+		expect(comment).toMatch(/\n\n---\n_Built by \[Nightjar\]\([^)]+\)\._$/);
 		expect(world.tracker.note('1')).toContain(
 			'**Waiting on you**: Nightjar built nothing: the setup command `make deps` failed.'
 		);
@@ -6978,7 +6979,7 @@ describe('a comment that stands on its own when a person is needed', () => {
 			expect(comment).toMatch(LOGBOOK);
 			expect(comment).not.toContain('claude --resume');
 			expect(comment).not.toContain('Session: `');
-			expect(comment).toMatch(/\n\n---\n_Built by Nightjar\._$/);
+			expect(comment).toMatch(/\n\n---\n_Built by \[Nightjar\]\([^)]+\)\._$/);
 			// the Logbook line comes after the Next step, and the footer last
 			expect(comment.indexOf('Logbook:')).toBeGreaterThan(comment.indexOf('**Next step**'));
 		};
@@ -7111,7 +7112,7 @@ describe('the next step in each comment', () => {
 		expect(said(world, '2')).toContain('**Next step**');
 		expect(said(world, '2')).toContain('add `ready-for-agent`');
 		expect(said(world, '2')).toContain('on its Feature, remove `needs-info` and add `factory-go`');
-		expect(said(world, '2')).toMatch(/\n\n---\n_Built by Nightjar\._$/);
+		expect(said(world, '2')).toMatch(/\n\n---\n_Built by \[Nightjar\]\([^)]+\)\._$/);
 	});
 
 	it('uses the Signal names factory.json sets', async () => {
@@ -7892,7 +7893,7 @@ describe('the Pull-check pass in --watch', () => {
 			expect(comments[0]).toContain(`\`${SIDE}\``);
 			expect(comments[0]).toContain('will not push to it again');
 			expect(comments[0]).toContain('**Next step**');
-			expect(comments[0]?.endsWith(FOOTER)).toBe(true);
+			expect(endsWithFooter(comments[0] ?? '')).toBe(true);
 			// the fix is kept aside, and the branch here is the person's
 			expect(world.trees.sides.get(SIDE)).toEqual(['ci.txt']);
 			expect(world.trees.subjects(tree())[0]).toBe('Fix a typo');
@@ -7986,7 +7987,7 @@ describe('the Pull-check pass in --watch', () => {
 			});
 			expect(world.tracker.note('1')).toContain('**Cause**: Cause unknown');
 			expect(comments[0]).toContain(`the work is kept on ${SIDE}`);
-			expect(comments[0]?.endsWith(FOOTER)).toBe(true);
+			expect(endsWithFooter(comments[0] ?? '')).toBe(true);
 			// the fix is kept aside, and the branch here is the Code host's again
 			expect(world.trees.sides.get(SIDE)).toEqual(['ci.txt']);
 			expect(world.trees.messages(tree())).toEqual(before);
@@ -8696,7 +8697,7 @@ describe('what a person sees of a Pull-check fix round', () => {
 			expect(body(world).indexOf('## Pull checks')).toBeLessThan(
 				body(world).indexOf('<!-- nightjar-cost -->')
 			);
-			expect(body(world)).toMatch(/Built by Nightjar\._$/);
+			expect(body(world)).toMatch(/Built by \[Nightjar\]\([^)]+\)\._$/);
 			expect(body(world)).toMatchSnapshot();
 		});
 
@@ -9316,7 +9317,7 @@ describe('the Conflict fix in --watch', () => {
 				'## Conflicts\n\n### Conflict fix 1: fixed, $2.00\n\nKept both sides.\n\nResolved files:\n\n- `ticket-2.txt`'
 			);
 			expect(body(world)).not.toContain('Conflicts with');
-			expect(body(world)).toMatch(/Built by Nightjar\._$/);
+			expect(body(world)).toMatch(/Built by \[Nightjar\]\([^)]+\)\._$/);
 		});
 
 		it('costs the block what the ledger says the Conflict fix spent, its check fix rounds in it', async () => {
@@ -11164,7 +11165,7 @@ describe('a push of the build that a person beat', () => {
 		expect(comments).toHaveLength(1);
 		expect(comments[0]).toContain(`\`${SIDE}\``);
 		expect(comments[0]).toContain('will not push to it again');
-		expect(comments[0]?.endsWith(FOOTER)).toBe(true);
+		expect(endsWithFooter(comments[0] ?? '')).toBe(true);
 		expect(world.host.threads).toEqual([]);
 		expect(world.host.pulls[0]?.body).toBe(bodyBefore);
 		expect(world.host.pulls[0]?.comments.some((c) => c.includes('Answered in'))).toBe(false);
@@ -12086,7 +12087,7 @@ describe('a Review round', () => {
 				tripwire: false
 			});
 			expect(body(world).match(/<!-- nightjar-publish:/g)).toHaveLength(1);
-			expect(body(world)).toMatch(/Built by Nightjar\._$/);
+			expect(body(world)).toMatch(/Built by \[Nightjar\]\([^)]+\)\._$/);
 		});
 
 		it('writes the section as before on a Code host without postReview', async () => {
@@ -17136,18 +17137,18 @@ describe('the opening of the draft pull request body', () => {
 		expect(name).toBe('> **Your move**');
 		expect(blank).toBe('>');
 		expect(tripwire).toBe(
-			'> - **Tripwire**: the branch changed `package.json`, and no Ticket names it; keep it or undo it ([Tripwires](#tripwires)).'
+			`> - **${termLink('Tripwire')}**: the branch changed \`package.json\`, and no Ticket names it; keep it or undo it ([Tripwires](#tripwires)).`
 		);
 		// the issue links to the Decision comment the Code host read back once the Review was posted
 		const pull = world.host.pulls[0]?.url ?? '-';
 		expect(issue).toMatch(
 			new RegExp(
-				`^> - Pick A or B for \`README\\.md\` in \\[its thread\\]\\(${pull}#[^)]+\\); the Review recommends \\*\\*A\\*\\*: Keep it\\.$`
+				`^> - Pick a \\[Choice\\]\\([^)]+\\) \\(A or B\\) for \`README\\.md\` in \\[its thread\\]\\(${pull}#[^)]+\\); the Review recommends \\*\\*A\\*\\*: Keep it\\.$`
 			)
 		);
 		expect(rest.slice(0, 2)).toEqual([
 			'>',
-			'> Then hand it back: on #1, remove `ready-for-human` and add `factory-go`.'
+			`> Then hand it back: on #1, remove \`ready-for-human\` and add \`factory-go\` (${termLink('Go', 'the Go')}).`
 		]);
 		// the full sections stay further down
 		expect(body).toContain('## Tripwires');
@@ -17162,7 +17163,7 @@ describe('the opening of the draft pull request body', () => {
 		await buildFeature({ ...deps(world), codeHost: without }, setup(world), '1');
 
 		expect(bodyOf(world)).toContain(
-			'> - Pick A or B for `README.md` in [Review](#review); the Review recommends **A**: Keep it.\n>\n> Then hand it back: on #1, remove `ready-for-human` and add `factory-go`.'
+			`> - Pick a ${termLink('Choice')} (A or B) for \`README.md\` in [Review](#review); the Review recommends **A**: Keep it.\n>\n> Then hand it back: on #1, remove \`ready-for-human\` and add \`factory-go\` (${termLink('Go', 'the Go')}).`
 		);
 	});
 
@@ -17205,7 +17206,9 @@ describe('the opening of the draft pull request body', () => {
 		expect(body).toMatch(
 			/> - The check failed after #2, at `[^`]+`; fix it on the branch \(\[The check fails\]\(#the-check-fails\)\)\./
 		);
-		expect(body).toContain('> Then hand it back: on #1, remove `needs-info` and add `factory-go`.');
+		expect(body).toContain(
+			`> Then hand it back: on #1, remove \`needs-info\` and add \`factory-go\` (${termLink('Go', 'the Go')}).`
+		);
 		expect(body).toContain('## The check fails');
 	});
 
@@ -17240,7 +17243,11 @@ describe('a Tripwire', () => {
 		expect(body).toContain('## Tripwires');
 		expect(body.indexOf('## Review')).toBeLessThan(body.indexOf('## Tripwires'));
 		expect(body).toContain('- `package.json`: a file the check reads');
-		expect(body).toContain('Naming the file in the Feature or in a Ticket lifts its Tripwire');
+		// the section links the word to the Words page and no longer explains it
+		expect(body).toContain(
+			`Each ${termLink('Tripwire')} below holds this draft: undo the change, or name the file in the Feature or in a Ticket to lift it on the next build.`
+		);
+		expect(body).not.toContain('Nothing was refused and the Review ran');
 		expect(world.tracker.signalsOf('1')).toContain('human');
 		expect(handedCauses(world)).toEqual(['tripwire']);
 		expect(world.happened).toContainEqual(

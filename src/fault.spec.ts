@@ -111,16 +111,19 @@ describe('withoutStack', () => {
 
 describe('faultAsk', () => {
 	const comment = (o: Partial<Parameters<typeof faultAsk>[0]>) =>
-		waitingCommentText({
-			...faultAsk({
-				fault: new Error('the disk is full'),
-				place: { kind: 'review' },
-				pull: null,
-				next: NEXT,
-				...o
-			}),
-			logbook: { feature: '1', session: 'session-2' }
-		});
+		waitingCommentText(
+			{
+				...faultAsk({
+					fault: new Error('the disk is full'),
+					place: { kind: 'review' },
+					pull: null,
+					next: NEXT,
+					...o
+				}),
+				logbook: { feature: '1', session: 'session-2' }
+			},
+			'machine'
+		);
 
 	it('opens with the place and the cause, then says what to fix before the Go', () => {
 		const text = comment({});

@@ -37,7 +37,7 @@ On [the posted review](https://code.example/pull/100#review-1): Spec, no issues.
 <!-- nightjar-publish: complete=yes approved=yes tripwire=no -->
 
 ---
-_Built by Nightjar._"
+_Built by [Nightjar](https://nonameolsson.github.io/nightjar/pull-request/)._"
 `;
 
 exports[`what a person sees of a Pull-check fix round > the pull request body > gains a Pull checks section with the round: its summary, its failing checks and its cost 1`] = `
@@ -90,5 +90,5 @@ Failing Pull checks:
 <!-- nightjar-publish: complete=yes approved=yes tripwire=no -->
 
 ---
-_Built by Nightjar._"
+_Built by [Nightjar](https://nonameolsson.github.io/nightjar/pull-request/)._"
 `;

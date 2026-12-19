@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { endsWithFooter } from './footer.js';
+import { endsWithFooter, footer, termLink } from './footer.js';
 import {
 	EXCERPT_LINES,
 	STATE_WORDS,
@@ -18,7 +18,7 @@ import {
 	ticketsOfNote,
 	withEarlier,
 	untilText,
-	waitingCommentText,
+	waitingCommentText as commentFor,
 	waitingOfNote,
 	type NoteState,
 	type StatusNote,
@@ -272,6 +272,8 @@ describe('excerptOf', () => {
 });
 
 describe('waitingCommentText', () => {
+	// a machine Cause, whose Article the footer links
+	const waitingCommentText = (c: WaitingComment) => commentFor(c, 'machine');
 	const COMMENT: WaitingComment = {
 		sentence: 'Nightjar built nothing: the setup command `make setup` failed.',
 		cause: 'Nightjar ran it in the new worktree, and no Ticket was started.',
@@ -289,7 +291,7 @@ describe('waitingCommentText', () => {
 			'Nightjar ran it in the new worktree',
 			'**Next step**',
 			'Logbook: nightjar ui → #12 (on the machine that ran it)',
-			'_Built by Nightjar._'
+			'_Built by [Nightjar](https://nonameolsson.github.io/nightjar/troubleshooting/)._'
 		].map((part) => text.indexOf(part));
 		expect(order.every((at) => at >= 0)).toBe(true);
 		expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -375,7 +377,7 @@ describe('waitingCommentText', () => {
 					'**Waiting on you**: A Tripwire holds the pull request.',
 					'The pull request: https://example.test/o/app/pull/9',
 					'Logbook: nightjar ui → #12 (on the machine that ran it)'
-				].join('\n\n') + '\n\n---\n_Built by Nightjar._'
+				].join('\n\n') + footer('troubleshooting')
 			);
 			expect(text).not.toContain('**Next step**');
 			expect(text).not.toContain('Tripwire**');
@@ -491,10 +493,10 @@ describe('statusNoteText', () => {
 				logbook: { feature: '12', session: 'abc123' }
 			})
 		];
-		for (const note of notes) {
-			expect(endsWithFooter(note)).toBe(true);
-			expect(note.endsWith('\n\n---\n_Built by Nightjar._')).toBe(true);
-		}
+		// a note with a pull request is explained by its Article, one with none by the Go's
+		expect(notes.map((note) => endsWithFooter(note))).toEqual([true, true]);
+		expect(notes[0]?.endsWith(footer('the-go'))).toBe(true);
+		expect(notes[1]?.endsWith(footer('pull-request'))).toBe(true);
 	});
 
 	it('lists the Tickets with their states, linking the comment that handed one back', () => {
@@ -568,7 +570,7 @@ describe('statusNoteText', () => {
 	it('ends its text with the Logbook line, which names no Session', () => {
 		const before = text({});
 		expect(before).toContain(
-			'Logbook: nightjar ui → #12 (on the machine that ran it)\n\n---\n_Built by Nightjar._'
+			`Logbook: nightjar ui → #12 (on the machine that ran it)${footer('the-go')}`
 		);
 		const after = text({ logbook: { feature: '12', session: 'abc123' } });
 		expect(after).toContain('Logbook: nightjar ui → #12 (on the machine that ran it)\n\n---');
@@ -600,7 +602,7 @@ describe('statusNoteText', () => {
 		it('says its Next step in one line: the pointer to the pull request, then how to hand it back', () => {
 			const note = text(waiting);
 			expect(note).toContain(
-				`**Next step**\n\nYour move is at the top of the pull request ${URL}: do what it lists. ${STEPS[2] ?? ''}\n\n`
+				`**Next step**\n\nYour move is at the top of the pull request ${URL}: do what it lists. ${STEPS[2] ?? ''} (${termLink('Go', 'the Go')})\n\n`
 			);
 			expect(note).not.toMatch(/^\d+\. /m);
 			expect(note).not.toContain('Undo each change');
@@ -640,7 +642,7 @@ describe('statusNoteText', () => {
 			expect(read?.why).toBe('A Tripwire holds the pull request.');
 			expect(read?.cause).toBe('tripwire');
 			expect(read?.next).toEqual([
-				`Your move is at the top of the pull request ${URL}: do what it lists. ${STEPS[2] ?? ''}`
+				`Your move is at the top of the pull request ${URL}: do what it lists. ${STEPS[2] ?? ''} (${termLink('Go', 'the Go')})`
 			]);
 			expect(waitingOfNote(before, at)?.next).toEqual(STEPS);
 		});
@@ -685,7 +687,7 @@ describe('statusNoteText', () => {
 			'**Next step**',
 			'**Earlier runs**',
 			'Logbook:',
-			'_Built by Nightjar._'
+			'_Built by [Nightjar](https://nonameolsson.github.io/nightjar/pull-request/)._'
 		].map((part) => note.indexOf(part));
 		expect(order.every((at) => at >= 0)).toBe(true);
 		expect([...order].sort((a, b) => a - b)).toEqual(order);

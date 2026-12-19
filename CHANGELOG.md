@@ -2,6 +2,14 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-19 — Improved — A draft pull request that opens with what you do next
+
+Open Nightjar's draft pull request and the first thing you read is Your move: one line for each thing the build left to you.
+
+Under it, a short summary table gives what was built, the check, the Review and the cost, then Check these choices. The Review's history and the cost breakdown are folded away, and the last Review's criteria are printed once. On Azure Repos the box and the folds become a plain quote and bold lines. The Status note and the comment Nightjar posts when it hands a Feature back are a headline and a link to the pull request. The first use of a term in each section links to its entry on the Words page, and the footer links to the page that explains the text.
+
+Feature: #1335.
+
 ## 2026-12-19 — Fixed — nightjar ui no longer runs out of memory behind a stalled tab
 
 Leave `nightjar ui` running for hours with a browser tab that has stopped reading, and it keeps a steady amount of memory.

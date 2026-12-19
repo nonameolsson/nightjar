@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FOOTER } from './footer.js';
+import { FOOTER } from './fakes/footer.js';
 import { STATUS_MARKER, statusNoteOf } from './tracker.js';
 
 const note = (author: string, words: string, footer = true) => ({

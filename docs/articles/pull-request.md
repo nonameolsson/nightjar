@@ -28,6 +28,8 @@ Read **Your move** first, when there is one: it is what the build left for you t
 
 When the check fails or could not run, a section says so and names the commit. A Conflict fix adds its record under **Conflicts**.
 
+The first time a section uses a term, such as Tripwire, Ticket, Review round, Choice or the Go, the term links to its entry on the [Words](words.md) page, so the body does not explain it. The footer, **Built by Nightjar**, links back to this page. The Status note and the comments Nightjar posts link to the page that explains them, such as [The Go](the-go.md) for a Feature waiting on you.
+
 On Azure Repos, which shows neither GitHub's alert box nor its folds in a description, Your move is a plain quote that opens with **Your move**. Each fold's title is a bold line, with what it held under it. Nightjar rewrites them before it cuts the description to 4000 characters, so Your move is never cut.
 
 ### Your move

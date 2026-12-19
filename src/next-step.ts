@@ -1,4 +1,5 @@
 import { revisitFix, type FaultPlace } from './fault.js';
+import { termLink } from './footer.js';
 import { needsAPerson, NOT_MARKED_READY, type Waiting } from './plan.js';
 import type { SignalNames } from './signals.js';
 
@@ -19,7 +20,7 @@ export const HAND_BACK = 'Then hand it back:';
 export function pullStepLine(url: string, next: NextStep): string | null {
 	const back = next.findLast((l) => l.startsWith(HAND_BACK));
 	if (back === undefined) return null;
-	return `Your move is at the top of the pull request ${url}: do what it lists. ${back}`;
+	return `Your move is at the top of the pull request ${url}: do what it lists. ${back} (${termLink('Go', 'the Go')})`;
 }
 
 // A handed-back Ticket leaves its Feature carrying needs-info, which only a person takes off.

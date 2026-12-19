@@ -100,7 +100,7 @@ export {
 	type LineIssue,
 	type ThreadComment
 } from './review-threads.js';
-export { FOOTER } from './footer.js';
+export { footer } from './footer.js';
 export type { AdapterContext, CodeHostFactory, TrackerFactory } from './adapter-module.js';
 export { DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal, type SignalNames } from './signals.js';
 export { ConfigError, ConfigSchema, configJsonSchema, loadConfig, type Config } from './config.js';

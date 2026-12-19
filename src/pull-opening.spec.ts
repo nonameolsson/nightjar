@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { termLink } from './footer.js';
 import { summary, yourMove, type LeftToAPerson, type SummaryFacts } from './pull-opening.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 
@@ -69,12 +70,12 @@ describe('Your move', () => {
 				'> [!IMPORTANT]',
 				'> **Your move**',
 				'>',
-				'> - **Tripwire**: the branch changed `package.json`, and no Ticket names it; keep it or undo it ([Tripwires](#tripwires)).',
+				`> - **${termLink('Tripwire')}**: the branch changed \`package.json\`, and no Ticket names it; keep it or undo it ([Tripwires](#tripwires)).`,
 				'> - **Tripwire**: `src/a.spec.ts:4` added `.skip(`, and no Ticket names the file; keep it or undo it ([Tripwires](#tripwires)).',
-				'> - Pick A, B or C for `src/cache.ts:3` in [its thread](https://code.example/pull/1#r1); the Review recommends **A**: Keep it.',
+				`> - Pick a ${termLink('Choice')} (A, B or C) for \`src/cache.ts:3\` in [its thread](https://code.example/pull/1#r1); the Review recommends **A**: Keep it.`,
 				"> - Settle the Review's issue on the pull request in [the posted review](https://code.example/pull/1#review-1).",
 				'>',
-				'> Then hand it back: on #1, remove `ready-for-human` and add `factory-go`.'
+				`> Then hand it back: on #1, remove \`ready-for-human\` and add \`factory-go\` (${termLink('Go', 'the Go')}).`
 			].join('\n')
 		);
 	});
@@ -109,13 +110,13 @@ describe('Your move', () => {
 			)
 		).toEqual([
 			'> - 2 tests failed on the base commit too; fix them on the base branch ([Red on the base too](#red-on-the-base-too)).',
-			'> - 2 Tickets waited: #4 and #5; see what each waits on ([Waiting](#waiting)).',
+			`> - 2 ${termLink('Ticket', 'Tickets')} waited: #4 and #5; see what each waits on ([Waiting](#waiting)).`,
 			'> - Read the note the Workflow `exploration` wrote under `docs/research/` ([A note, not code](#a-note-not-code)).',
 			'> - The run paused because the usage limit was reached ([Paused](#paused)).'
 		]);
 		// more waiting Tickets than a line names are counted
 		expect(linesOf(yourMove({ ...NOTHING, waiting: ['#4', '#5', '#6', '#7'] }))).toEqual([
-			'> - 4 Tickets waited; see what each waits on ([Waiting](#waiting)).'
+			`> - 4 ${termLink('Ticket', 'Tickets')} waited; see what each waits on ([Waiting](#waiting)).`
 		]);
 	});
 
@@ -131,7 +132,7 @@ describe('Your move', () => {
 				})
 			)
 		).toEqual([
-			'> - The Review still asked for 2 changes after its rounds; make them on the branch, or give the Go again ([Review](#review)).',
+			`> - The Review still asked for 2 changes after its ${termLink('Review round', 'Review rounds')}; make them on the branch, or give the Go again ([Review](#review)).`,
 			'> - Check by hand that #2 meets “The page loads fast”: the Review could not verify it ([Review](#review)).'
 		]);
 	});
@@ -140,15 +141,17 @@ describe('Your move', () => {
 		const last = (handBack: LeftToAPerson['handBack']) =>
 			(yourMove({ ...NOTHING, handBack, onBase: 1 }) ?? '').split('\n').at(-1);
 		expect(last('needsInfo')).toBe(
-			'> Then hand it back: on #1, remove `needs-info` and add `factory-go`.'
+			`> Then hand it back: on #1, remove \`needs-info\` and add \`factory-go\` (${termLink('Go', 'the Go')}).`
 		);
 		expect(last('note')).toBe(
 			'> Then close #1 if the note settles it, or write a Feature for what it recommends.'
 		);
 		expect(last('paused')).toBe(
-			'> Nothing to hand back: the run left the Go on #1, so Nightjar goes on from the branch.'
+			`> Nothing to hand back: the run left ${termLink('Go', 'the Go')} on #1, so Nightjar goes on from the branch.`
 		);
-		expect(last('none')).toBe('> When you want Nightjar to build again, add `factory-go` on #1.');
+		expect(last('none')).toBe(
+			`> When you want Nightjar to build again, add \`factory-go\` (${termLink('Go', 'the Go')}) on #1.`
+		);
 	});
 
 	it('writes no checkbox', () => {

@@ -1,6 +1,6 @@
 // The GitHub Code host's feedback and reply, over the fake GitHub; the contract suite holds what every Code host keeps.
 import { describe, expect, it } from 'vitest';
-import { FOOTER } from '../footer.js';
+import { FOOTER } from '../fakes/footer.js';
 import { failed, fakeGh, ok, on } from './fake-gh.js';
 import { GitHubFailure, type GhRunner } from './api.js';
 import { GitHubCodeHost, type GitHubCodeHostOptions, type GitRunner } from './code-host.js';

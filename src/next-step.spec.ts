@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blockingSteps, type BlockedTicket } from './blocking-words.js';
+import { termLink } from './footer.js';
 import * as next from './next-step.js';
 import type { Waiting } from './plan.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
@@ -35,7 +36,7 @@ describe('pullStepLine', () => {
 	it('points to Your move in the pull request, then gives the step that hands the Feature back', () => {
 		const steps = next.tripwireStep(names);
 		expect(next.pullStepLine(url, steps)).toBe(
-			`Your move is at the top of the pull request ${url}: do what it lists. ${steps[2] ?? ''}`
+			`Your move is at the top of the pull request ${url}: do what it lists. ${steps[2] ?? ''} (${termLink('Go', 'the Go')})`
 		);
 	});
 

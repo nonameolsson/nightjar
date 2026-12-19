@@ -1,4 +1,5 @@
 // The opening of a draft pull request body, after its ended line (docs/adr/0049): the Your move box, one line for each thing the build left to a person and how to hand the Feature back, then the summary: the Feature's title and a table of what was built, the check, the Review and the cost. Each line names the action and links to the section of the body, or the Review thread, where the person acts; the full sections stay further down. Like the ended line, it describes the commit the build ended at, never the Feature's state now. Plain lists, no checkboxes: a rebuild rewrites the body, and a person's ticks would be lost.
+import { termLink } from './footer.js';
 import { bareLabel, type ReviewCriterion, type ReviewIssue, type Settled } from './prompt.js';
 import { stillOpen, type ReviewSession } from './review-section.js';
 import { NOTES_FOLDER } from './settings.js';
@@ -71,15 +72,26 @@ export interface LeftToAPerson {
 	readonly paused: string | null;
 }
 
-function tripwireLine(t: Tripwire): string {
+// Links a term to its entry on the Words page the first time it is used, and writes it plain after: one link for each term in a box.
+type Once = (term: string, text?: string) => string;
+const linker = (): Once => {
+	const seen = new Set<string>();
+	return (term, text = term) => {
+		if (seen.has(term)) return text;
+		seen.add(term);
+		return termLink(term, text);
+	};
+};
+
+function tripwireLine(t: Tripwire, once: Once): string {
 	const what =
 		t.kind === 'path'
 			? `the branch changed ${code(t.file)}, and no Ticket names it`
 			: `${code(`${t.file}:${String(t.line)}`)} added ${code(t.pattern)}, and no Ticket names the file`;
-	return `**Tripwire**: ${what}; keep it or undo it (${section('Tripwires')}).`;
+	return `**${once('Tripwire')}**: ${what}; keep it or undo it (${section('Tripwires')}).`;
 }
 
-function issueLine(p: PersonIssue, posted: string | undefined): string {
+function issueLine(p: PersonIssue, posted: string | undefined, once: Once): string {
 	const { issue } = p;
 	const where =
 		issue.file === ''
@@ -99,33 +111,33 @@ function issueLine(p: PersonIssue, posted: string | undefined): string {
 		choices.map((c) => c.letter),
 		'or'
 	);
-	return `Pick ${letters} for ${where} in ${link}; the Review recommends **${advised.letter}**: ${clause(bareLabel(advised.label))}.`;
+	return `Pick a ${once('Choice')} (${letters}) for ${where} in ${link}; the Review recommends **${advised.letter}**: ${clause(bareLabel(advised.label))}.`;
 }
 
-function handBackLine(o: LeftToAPerson): string {
-	const go = code(o.signals.go);
+function handBackLine(o: LeftToAPerson, once: Once): string {
+	const go = () => `${code(o.signals.go)} (${once('Go', 'the Go')})`;
 	switch (o.handBack) {
 		case 'needsInfo':
 		case 'human':
-			return `Then hand it back: on ${o.feature}, remove ${code(o.signals[o.handBack])} and add ${go}.`;
+			return `Then hand it back: on ${o.feature}, remove ${code(o.signals[o.handBack])} and add ${go()}.`;
 		case 'note':
 			return `Then close ${o.feature} if the note settles it, or write a Feature for what it recommends.`;
 		case 'paused':
-			return `Nothing to hand back: the run left the Go on ${o.feature}, so Nightjar goes on from the branch.`;
+			return `Nothing to hand back: the run left ${once('Go', 'the Go')} on ${o.feature}, so Nightjar goes on from the branch.`;
 		case 'none':
-			return `When you want Nightjar to build again, add ${go} on ${o.feature}.`;
+			return `When you want Nightjar to build again, add ${go()} on ${o.feature}.`;
 	}
 }
 
 // The lines of the box, one for each thing the build left to a person, in the order a person acts on them: what holds the draft, the Review's calls, then what stopped the build.
-export function yourMoveLines(o: LeftToAPerson): string[] {
+export function yourMoveLines(o: LeftToAPerson, once: Once = linker()): string[] {
 	const review = o.posted === undefined ? section('Review') : `[the posted review](${o.posted})`;
 	const lines = [
-		...o.tripwires.map(tripwireLine),
-		...o.issues.map((p) => issueLine(p, o.posted)),
+		...o.tripwires.map((t) => tripwireLine(t, once)),
+		...o.issues.map((p) => issueLine(p, o.posted, once)),
 		...(o.unfixed > 0
 			? [
-					`The Review still asked for ${plural(o.unfixed, 'change')} after its rounds; make ${o.unfixed === 1 ? 'it' : 'them'} on the branch, or give the Go again (${review}).`
+					`The Review still asked for ${plural(o.unfixed, 'change')} after its ${once('Review round', 'Review rounds')}; make ${o.unfixed === 1 ? 'it' : 'them'} on the branch, or give the Go again (${review}).`
 				]
 			: []),
 		...o.unverified.map(
@@ -148,7 +160,7 @@ export function yourMoveLines(o: LeftToAPerson): string[] {
 	if (o.waiting.length > 0) {
 		const named = o.waiting.length <= MOST_NAMED ? `: ${either(o.waiting, 'and')}` : '';
 		lines.push(
-			`${plural(o.waiting.length, 'Ticket')} waited${named}; see what each waits on (${section('Waiting')}).`
+			`${String(o.waiting.length)} ${once('Ticket', o.waiting.length === 1 ? 'Ticket' : 'Tickets')} waited${named}; see what each waits on (${section('Waiting')}).`
 		);
 	}
 	if (o.note !== null)
@@ -162,9 +174,10 @@ export function yourMoveLines(o: LeftToAPerson): string[] {
 
 // The Your move box: GitHub's alert, with a line for each thing the build left to a person and how to hand the Feature back; null when it left nothing.
 export function yourMove(o: LeftToAPerson): string | null {
-	const lines = yourMoveLines(o);
+	const once = linker();
+	const lines = yourMoveLines(o, once);
 	if (lines.length === 0) return null;
-	return `${YOUR_MOVE}\n>\n${lines.map((l) => `> - ${l}`).join('\n')}\n>\n> ${handBackLine(o)}`;
+	return `${YOUR_MOVE}\n>\n${lines.map((l) => `> - ${l}`).join('\n')}\n>\n> ${handBackLine(o, once)}`;
 }
 
 // What the summary table reads.

@@ -742,9 +742,15 @@ describe('AzureReposCodeHost.postReview', () => {
 		const pull = await open('factory/1-a');
 		ado.diff(pull.id, [{ path: 'src/a.ts', hunks: [{ from: 1, to: 9 }] }]);
 		const on = { path: 'src/a.ts', line: 3 };
-		ado.sayOnPull(pull.id, ado.person, withFooter('Fixed already.'), { on, status: 'fixed' });
-		ado.sayOnPull(pull.id, ado.person, withFooter('Still open.'), { on, status: 'pending' });
-		await host.comment(pull, withFooter('A note of its own.'));
+		ado.sayOnPull(pull.id, ado.person, withFooter('Fixed already.', 'pull-request'), {
+			on,
+			status: 'fixed'
+		});
+		ado.sayOnPull(pull.id, ado.person, withFooter('Still open.', 'pull-request'), {
+			on,
+			status: 'pending'
+		});
+		await host.comment(pull, withFooter('A note of its own.', 'pull-request'));
 		await host.postReview(pull, { verdict: 'approve', summary: 'Reads well.', issues: [] });
 		expect(ado.pullThreads(pull.id).map((t) => t.status)).toEqual([
 			'fixed',
@@ -841,7 +847,7 @@ describe('AzureReposCodeHost.questions', () => {
 			await host.reply(pull, id, 'Wrote it in abc1234.');
 			expect(ado.repliesIn(pull.id, thread.id)).toEqual([
 				'B: write it later',
-				withFooter('Wrote it in abc1234.')
+				withFooter('Wrote it in abc1234.', 'pull-request')
 			]);
 		});
 

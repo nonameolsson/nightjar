@@ -91,7 +91,7 @@ import {
 	type FeedbackRoundEnd,
 	type Unanswered
 } from './feedback-round.js';
-import { FOOTER, withFooter } from './footer.js';
+import { footer, withFooter } from './footer.js';
 import { baseOf, botPullOf } from './base-line.js';
 import { cutState, cutText, keepsWork, readCut, type Cut, type CutState } from './cut.js';
 import {
@@ -582,7 +582,8 @@ export const pauseDetail = (pause: Pause): PauseDetail =>
 		: { ...pause.limit, reset: isoOf(pause.resetsAt), work: pause.work ?? null };
 
 // A comment for a person: what happened, then what they do next.
-const withNext = (body: string, step: NextStep) => `${body}\n\n${nextStepText(step)}${FOOTER}`;
+const withNext = (body: string, step: NextStep, article: string) =>
+	`${body}\n\n${nextStepText(step)}${footer(article)}`;
 
 // What a piece of work with a `cap` that has spent `spent` may still spend. The day's limit with the other Slots' caps is checked where each Session starts (`heldSession`), which makes the Session wait for room rather than leave the work red.
 const allowanceOf =
@@ -1255,12 +1256,21 @@ async function postComment(
 
 // The new comment that tells a person they are needed. It is a comment, not an edit, so it notifies them, and it stands on its own: the headline, the cause, the Next step and where the Logbook is, the Feature's.
 // With a Nightjar App acting for an owner (`Tracker.owner`, passed as `owner`), it opens with an @mention of them, as GitHub notifies a person of another login's mention and never of their own act (docs/adr/0051).
-const askText = (feature: ItemId, ask: Ask, session: string | null, owner?: string): string =>
-	waitingCommentText({
-		...ask,
-		...(owner === undefined ? {} : { mention: owner }),
-		logbook: { feature, session }
-	});
+const askText = (
+	feature: ItemId,
+	ask: Ask,
+	session: string | null,
+	cause: Cause,
+	owner?: string
+): string =>
+	waitingCommentText(
+		{
+			...ask,
+			...(owner === undefined ? {} : { mention: owner }),
+			logbook: { feature, session }
+		},
+		cause
+	);
 
 // The comment that asks, posted on `to`, the Feature or the Ticket it goes on.
 function postAsk(
@@ -1269,10 +1279,11 @@ function postAsk(
 		readonly to: ItemId;
 		readonly feature: ItemId;
 		readonly ask: Ask;
+		readonly cause: Cause;
 		readonly session: string | null;
 	}
 ): Promise<string | undefined> {
-	return postComment(tracker, o.to, askText(o.feature, o.ask, o.session, tracker.owner));
+	return postComment(tracker, o.to, askText(o.feature, o.ask, o.session, o.cause, tracker.owner));
 }
 
 // What a Feature that needs a person is told, its Cause, and the Tickets and Session its Status note shows.
@@ -1309,7 +1320,7 @@ export const handedEnd = (
 ): FeatureEnd => ({
 	signal,
 	note: waitingNote(o),
-	comment: askText(feature, o.ask, o.session, tracker.owner)
+	comment: askText(feature, o.ask, o.session, o.cause, tracker.owner)
 });
 
 // A Feature that needs a person, with no run on it: a new comment that notifies them, and its Status note saying Waiting on you.
@@ -1319,8 +1330,8 @@ export async function askAPerson(
 	o: Asking,
 	note?: Note
 ): Promise<void> {
-	const { ask, session } = o;
-	await postAsk(deps.tracker, { to: feature.id, feature: feature.id, ask, session });
+	const { ask, cause, session } = o;
+	await postAsk(deps.tracker, { to: feature.id, feature: feature.id, ask, cause, session });
 	await writeStatusNote(deps, feature, waitingNote(o), note);
 }
 
@@ -2215,6 +2226,7 @@ class FeatureRun {
 					to: this.feature.id,
 					feature: this.feature.id,
 					ask: this.feedbackAsk,
+					cause,
 					session: this.session
 				});
 				return NEXT;
@@ -2404,6 +2416,7 @@ class FeatureRun {
 			to: ticket.id,
 			feature: this.feature.id,
 			ask: { ...rest, cause: `${ask.cause}${kept}`, ...(quoted ? { output } : {}), next },
+			cause,
 			session
 		});
 		if (link !== undefined) this.handBackLinks.set(ticket.id, link);
@@ -4139,7 +4152,7 @@ class FeatureRun {
 				session: this.session
 			},
 			...(this.deps.tracker.statusNote === undefined
-				? { comment: withNext('The Nightjar run was stopped by a person.', next) }
+				? { comment: withNext('The Nightjar run was stopped by a person.', next, 'the-go') }
 				: {})
 		});
 		return { kind: 'stopped' };
@@ -4196,7 +4209,7 @@ class FeatureRun {
 		return {
 			signal,
 			note: this.waitingNote(ask, cause, faults),
-			comment: askText(this.feature.id, ask, this.session, this.deps.tracker.owner)
+			comment: askText(this.feature.id, ask, this.session, cause, this.deps.tracker.owner)
 		};
 	}
 
@@ -4763,7 +4776,8 @@ class FeatureRun {
 		const bot = botPullOf(this.feature.body);
 		if (bot === null) return;
 		const text = withFooter(
-			`Nightjar opened ${made.url} with a fix for the red checks here. It holds this pull request's commits too. Merge it, then close this one.`
+			`Nightjar opened ${made.url} with a fix for the red checks here. It holds this pull request's commits too. Merge it, then close this one.`,
+			'pull-request'
 		);
 		try {
 			await this.deps.codeHost.comment(bot, text);
@@ -7060,7 +7074,7 @@ function pullBody(p: {
 		p.reviewSessions === 'off' ? undefined : p.reviewSessions.findLast((r) => r.kind === 'review');
 	const approved = last?.kind === 'review' && last.review?.verdict === 'approve';
 	parts.push(publishMark({ complete: p.complete, approved, tripwire: p.tripwires.length > 0 }));
-	return `${parts.join('\n\n')}${FOOTER}`;
+	return `${parts.join('\n\n')}${footer('pull-request')}`;
 }
 
 // The draft's list of Base failures (docs/adr/0029): why it is not complete though every Ticket is built.
@@ -7226,7 +7240,8 @@ export function secretFoundAsk(
 export function branchMovedComment(n: SignalNames, branch: string, side: string): string {
 	return withNext(
 		`Nightjar could not push to \`${branch}\`: the branch moved on the Code host while Nightjar worked, so a person has pushed to it. Nightjar set its own work aside on the local branch \`${side}\`, put \`${branch}\` back at the Code host's head, and will not push to it again on its own.`,
-		pushRejectedStep(n, side)
+		pushRejectedStep(n, side),
+		'the-go'
 	);
 }
 

@@ -1,6 +1,6 @@
 // The Status note's words (docs/adr/0012, GLOSSARY.md): one pure function from a Feature's state to the Markdown Nightjar keeps on it.
-import { causeOf, causeWords, type Cause } from './cause.js';
-import { FOOTER } from './footer.js';
+import { causeArticle, causeOf, causeWords, type Cause } from './cause.js';
+import { footer, footerStart } from './footer.js';
 import { plain } from './gate.js';
 import { localStamp } from './limit.js';
 import { nextStepText, pullStepLine, type NextStep } from './next-step.js';
@@ -186,11 +186,13 @@ export interface WaitingComment {
 	readonly logbook: LogbookPointer;
 }
 
-export function waitingCommentText(c: WaitingComment): string {
+// `cause`: why the Feature waits, whose Article (cause.ts) the footer links.
+export function waitingCommentText(c: WaitingComment, cause: Cause): string {
+	const signature = footer(causeArticle(cause));
 	const mention = c.mention === undefined ? '' : `@${c.mention} `;
 	const top = `${c.mark === undefined ? '' : `${c.mark}\n`}${mention}${headline('waiting', c.sentence)}`;
 	if (c.pull?.yourMove === true) {
-		return `${[top, `The pull request: ${c.pull.url}`, logbookLine(c.logbook)].join('\n\n')}${FOOTER}`;
+		return `${[top, `The pull request: ${c.pull.url}`, logbookLine(c.logbook)].join('\n\n')}${signature}`;
 	}
 	const parts = [top, c.cause.trim()];
 	if (c.pull !== undefined) {
@@ -206,7 +208,7 @@ export function waitingCommentText(c: WaitingComment): string {
 	}
 	if (c.next.length > 0) parts.push(nextStepText(c.next));
 	parts.push(logbookLine(c.logbook));
-	return `${parts.join('\n\n')}${FOOTER}`;
+	return `${parts.join('\n\n')}${signature}`;
 }
 
 // The comment on a build a passing fault stopped, which the run tries again by itself (docs/adr/0038). It stands on its own, as a waiting comment does: Paused until the next try, the Cause, the pull request when there is one, the Next step and where the Logbook is.
@@ -221,7 +223,7 @@ export function retryCommentText(c: {
 	const parts = [headline('paused', c.sentence, c.until), causeText('passing')];
 	if (c.pull !== undefined) parts.push(`The pull request: ${c.pull}`);
 	parts.push(nextStepText(c.next), logbookLine(c.logbook));
-	return `${parts.join('\n\n')}${FOOTER}`;
+	return `${parts.join('\n\n')}${footer(causeArticle('passing'))}`;
 }
 
 const day = (at: string) => at.slice(0, 10);
@@ -274,7 +276,14 @@ export function statusNoteText(note: StatusNote, zone?: string): string {
 	}
 	if (note.earlier.length > 0) parts.push(earlierSection(note.earlier));
 	parts.push(logbookLine(note.logbook));
-	return `${parts.join('\n\n')}${FOOTER}`;
+	// a note with no Cause is explained by the pull request's Article when it has a pull request, else the Go's
+	const article =
+		note.cause !== undefined
+			? causeArticle(note.cause)
+			: note.pull !== null
+				? 'pull-request'
+				: 'the-go';
+	return `${parts.join('\n\n')}${footer(article)}`;
 }
 
 // What the headline of a Feature that no run has built says: a Source made it and it waits for the Go. It is no run, so a build does not move it under Earlier runs.
@@ -388,9 +397,9 @@ export function withEarlier(body: string, earlier: readonly EarlierRun[]): strin
 	if (EARLIER_SECTION.test(body)) return body.replace(EARLIER_SECTION, () => section);
 	const at = body.lastIndexOf('\n\nLogbook: ');
 	if (at >= 0) return `${body.slice(0, at)}\n\n${section}${body.slice(at)}`;
-	const footer = body.lastIndexOf(FOOTER);
-	return footer >= 0
-		? `${body.slice(0, footer)}\n\n${section}${body.slice(footer)}`
+	const end = footerStart(body);
+	return end >= 0
+		? `${body.slice(0, end)}\n\n${section}${body.slice(end)}`
 		: `${body}\n\n${section}`;
 }
 
