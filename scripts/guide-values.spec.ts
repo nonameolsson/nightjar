@@ -32,6 +32,9 @@ const ticket = `$${String(LIMITS.ticketUsd)} and ${String(LIMITS.ticketMinutes)}
 // A Signal's default name as the Articles write it: linked to its entry (scripts/docs-links.ts)
 const label = (signal: Signal) =>
 	`[\`${DEFAULT_SIGNAL_NAMES[signal]}\`](reference/signals.md#${DEFAULT_SIGNAL_NAMES[signal]})`;
+// `label`, from an Article under learn/
+const learnLabel = (signal: Signal) =>
+	`[\`${DEFAULT_SIGNAL_NAMES[signal]}\`](../reference/signals.md#${DEFAULT_SIGNAL_NAMES[signal]})`;
 // The Case file's cap: its sections' shares added up, in whole KB.
 const caseFileKb = String(
 	Math.round(Object.values(SECTION_BYTES).reduce((sum, bytes) => sum + bytes, 0) / 1024)
@@ -40,9 +43,6 @@ const caseFileKb = String(
 const retryWaits = Array.from({ length: PASSING_TRIES - 1 }, (_, i) =>
 	String(waitAfter(i + 1) / 60_000)
 ).join(' and then ');
-// The same, from an Article under learn/
-const learnLabel = (signal: Signal) =>
-	`[\`${DEFAULT_SIGNAL_NAMES[signal]}\`](../reference/signals.md#${DEFAULT_SIGNAL_NAMES[signal]})`;
 // The waits of a Retry, in minutes, and the try whose stop hands the Feature back, as limits.md says them.
 const [firstWait, secondWait] = [waitAfter(1) / 60_000, waitAfter(2) / 60_000].map(String);
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth'];
