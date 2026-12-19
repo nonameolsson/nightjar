@@ -337,7 +337,10 @@
 		"a-sessions-page",
 		"compare-two-tries",
 		"context-and-results",
+		"how-a-step-that-goes-round-reads-on-the-map",
+		"how-the-review-reads-on-the-map",
 		"on-a-terminal-nightjar-logbook",
+		"open-a-round-or-a-fix",
 		"open-it",
 		"refused-tool-calls",
 		"the-header",
@@ -623,6 +626,7 @@
 		"steps"
 	],
 	"preflight": [
+		"before-the-preflight",
 		"check-a-feature-before-the-go-nightjar-preflight",
 		"what-it-answers",
 		"what-it-does"
@@ -696,6 +700,7 @@
 		"a-lone-issue",
 		"a-standing-go-from-a-source",
 		"a-ticket-the-branch-already-did",
+		"a-ticket-whose-body-fails-the-contract",
 		"on-azure-devops-boards",
 		"on-github",
 		"the-cause-of-a-hand-back",

@@ -3,13 +3,16 @@ import { Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import {
 	arrowSvg,
+	fitLine,
 	loopSvg,
 	MAP_SCRIPT,
 	mapRegion,
 	nameLines,
 	progressRing,
+	textWidth,
 	viewSwitchHead,
-	wrap
+	wrap,
+	wrapLines
 } from './ui-map.js';
 
 describe('the drawing a map is made of', () => {
@@ -18,6 +21,22 @@ describe('the drawing a map is made of', () => {
 		expect(wrap('Pull-check fix')).toEqual(['Pull-check fix']);
 		expect(wrap('abcdefghijklmnopqrstuvwxyz')).toEqual(['abcdefghijklmnop', 'qrstuvwxyz']);
 		expect(wrap('')).toEqual(['']);
+	});
+
+	it('measures a line by its characters, and cuts or wraps it to fit a width, never past it', () => {
+		expect(textWidth('iii', 12)).toBeLessThan(textWidth('mmm', 12));
+		expect(textWidth('Review', 13, true)).toBeGreaterThan(textWidth('Review', 13));
+		expect(fitLine('approved', 12, 200)).toBe('approved');
+		const cut = fitLine('the access token is written to the log', 12, 80);
+		expect(cut).toMatch(/…$/);
+		expect(textWidth(cut, 12)).toBeLessThanOrEqual(80);
+		const lines = wrapLines('the access token is written to the log on every sign-in', 12, 90, 2);
+		expect(lines).toHaveLength(2);
+		expect(lines[1]).toMatch(/…$/);
+		for (const line of lines) expect(textWidth(line, 12)).toBeLessThanOrEqual(90);
+		expect(wrapLines('fix 1 done', 12, 200, 3)).toEqual(['fix 1 done']);
+		expect(wrapLines('one two', 12, 200, 1)).toEqual(['one two']);
+		expect(wrapLines('', 12, 200, 2)).toEqual(['']);
 	});
 
 	it('keeps a name to two lines, the second ending in an ellipsis when it runs on', () => {

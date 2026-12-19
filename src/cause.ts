@@ -25,6 +25,11 @@ const WORDS: Readonly<Record<Cause, CauseWords>> = {
 		move: 'Change the Feature or its Tickets so Nightjar can build them, or build it yourself.',
 		acts: ['tracker']
 	},
+	contract: {
+		label: 'Ticket to fix',
+		move: "Fix what the comment names in the Ticket's body, then give the Go again.",
+		acts: ['tracker']
+	},
 	review: {
 		label: 'Review not satisfied',
 		move: 'Settle what the Review left open on the pull request, or merge it as it stands.',
@@ -91,6 +96,7 @@ const WORDS: Readonly<Record<Cause, CauseWords>> = {
 export const CAUSES = [
 	'question',
 	'outOfReach',
+	'contract',
 	'review',
 	'check',
 	'pullChecks',
@@ -124,7 +130,7 @@ export const CAUSE_FAMILIES: readonly {
 	{
 		family: 'decide',
 		name: 'Answer or decide',
-		causes: ['question', 'outOfReach', 'review', 'changes', 'note']
+		causes: ['question', 'outOfReach', 'contract', 'review', 'changes', 'note']
 	},
 	{ family: 'code', name: 'Fix the code', causes: ['check', 'pullChecks', 'conflict'] },
 	{ family: 'machine', name: 'Fix the machine', causes: ['machine', 'passing', 'stranded'] },

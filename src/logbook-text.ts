@@ -240,6 +240,12 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 				? { line }
 				: { line, more: { label: 'Left', text: entry.left.join('\n') } };
 		}
+		case 'stepRound': {
+			const line = `Step ${entry.step} of Workflow ${entry.workflow}: round ${String(entry.round)} of ${String(entry.rounds)}, ${entry.holds ? 'its condition holds' : `${String(entry.left.length)} left`}`;
+			return entry.left.length === 0
+				? { line }
+				: { line, more: { label: 'Left', text: entry.left.join('\n') } };
+		}
 		case 'capture':
 			return {
 				line:

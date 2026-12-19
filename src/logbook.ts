@@ -59,7 +59,8 @@ const OwedNote = z.object({
 	pull: z.object({ url: z.string() }).nullable(),
 	next: z.array(z.string()).readonly().nullable(),
 	session: z.string().nullable(),
-	cause: CauseField
+	cause: CauseField,
+	faults: z.array(z.string()).readonly().optional()
 });
 
 // Where a fault happened, as structure: a `FaultPlace` (src/fault.ts) as is, so a reader never has to take it from the fault's sentence.
@@ -92,10 +93,18 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		base: z.string().optional(),
 		// the Feature's Workflow, null with none
 		workflow: z.string().nullable(),
-		// the Workflow's Steps, each at its point; older entries lack it
+		// the Workflow's Steps, each at its point, and for a Step with an `until` the most rounds it may run; older entries lack it
 		steps: z
-			.array(z.object({ name: z.string(), point: z.enum(['afterEachTicket', 'afterAllTickets']) }))
-			.optional()
+			.array(
+				z.object({
+					name: z.string(),
+					point: z.enum(['afterEachTicket', 'afterAllTickets']),
+					rounds: z.number().optional()
+				})
+			)
+			.optional(),
+		// `review.fixRounds` as this run saw it: the fixes its Review may make, so at most one more round than that; left out where the Review is off, and in an entry from before builds recorded it
+		reviewFixRounds: z.number().optional()
 	}),
 	// factory.json's setup command ran in a new worktree; with `again: 'check'` it ran again in the Feature's worktree because the run's first check was red, and `checkAfter` says whether the check then passed (`green`) or was still red, so the fix rounds went on; `checkAfter` is left out when the setup failed and no check ran
 	z.object({
@@ -200,6 +209,16 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		verdict: z.enum(['done', 'unmet', 'undone']),
 		why: z.string().optional(),
 		rounds: z.number().optional(),
+		left: z.array(z.string())
+	}),
+	// a round of a Step with an `until` ended: round `round` of the `rounds` the Step may run, whether its condition `holds` after it, and what is `left` to do (the Step's own list). The Step's last round is followed by its stepVerdict.
+	z.object({
+		kind: z.literal('stepRound'),
+		workflow: z.string(),
+		step: z.string(),
+		round: z.number(),
+		rounds: z.number(),
+		holds: z.boolean(),
 		left: z.array(z.string())
 	}),
 	// the build's capture of the Feature's pages before its Review: the screenshots `taken` and `notTaken`; `skipped`, with `why`, when no file the branch changes matches the Workflow's capture.changed, so nothing was served or taken

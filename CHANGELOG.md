@@ -20,6 +20,14 @@ Start Nightjar through a short network outage, and send GitHub fewer connections
 
 A run that can't reach GitHub as it starts says so and tries again for about 2 minutes, without telling you to sign `gh` in. Nightjar runs at most 3 `gh` calls at once; `NIGHTJAR_GH_LIMIT` sets another limit.
 
+## 2026-12-17 — Improved — The Review on the Logbook map, round by round
+
+See on a Feature's Logbook map which Review round is in flight, what each round asked for, and when the Feature comes back to you.
+
+The Review is one part with a column for each round, Standards above Spec, each with a mark and a word. An issue only you can settle wears the amber diamond; one a Session can fix wears a grey loop. The fix between two rounds sits on the arrow, and the rounds still to run are dashed. A Review handed back turns amber, and its draft pull request says "opened: your move" with the issues Still open. Built Tickets fold into one stacked box, and a Workflow Step that goes round (one with an `until`) is drawn the same way, a column for each round with the items it left.
+
+Feature: #1322.
+
 ## 2026-12-17 — Fixed — A check that fails on broken dependencies is no longer a failed Ticket
 
 A check that fails on a worktree's broken dependencies no longer spends fix rounds, and a failed repair reaches you as a Machine problem.
@@ -45,6 +53,14 @@ A Fleet line says why its Feature stands where it does, or "Not on the Board" an
 The header's "your move" says what it is made of, and the Fleet's "need you" is now "to look at". The Table, Today and the Overview use one word for each Standing and outcome, and a Queue card shows its open draft's facts.
 
 Feature: #821.
+
+## 2026-12-16 — Fixed — A Ticket that fails the contract says why
+
+A Ticket or Lone issue that fails the Ticket contract is handed back as Ticket to fix, with each fault named.
+
+A Lone issue gets one comment, and its Status note lists the same faults. Its Next step is to edit its body, then remove `needs-info` and add the Go. A Feature with Tickets names each failing Ticket in its comment and says to fix the Ticket's body. Nightjar checks the contract before the Preflight, so a Feature whose Tickets all fail it costs no Session. Out of reach no longer names a Ticket that fails the contract.
+
+Feature: #1316.
 
 ## 2026-12-16 — Fixed — A closed Feature leaves the Fleet
 

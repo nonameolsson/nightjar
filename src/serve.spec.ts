@@ -1,5 +1,5 @@
 import { connect, createServer } from 'node:net';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { startServe } from './serve.js';
 
 const open = (port: number) =>
@@ -35,7 +35,8 @@ describe('startServe', () => {
 		expect(served.ok).toBe(true);
 		expect(await open(port)).toBe(true);
 		if (served.ok) await served.stop();
-		expect(await open(port)).toBe(false);
+		// the kernel closes the listener a moment after the process ends, longer when the machine is loaded
+		await vi.waitFor(async () => expect(await open(port)).toBe(false), { timeout: 10_000 });
 	});
 
 	it('fails with what the command said when it exits before it listens', async () => {

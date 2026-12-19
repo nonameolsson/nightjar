@@ -10,9 +10,60 @@ It stays on your machine. Nothing in it is posted to the pull request or the Tra
 
 In [`nightjar ui`](reference/cli.md#nightjar-ui), click a Feature's card on Today, the Board or the Table, or a Build on the [Fleet](fleet.md). The Logbook is at `/features/<id>`.
 
-The top says where the build stands. Under it, a map shows the build's parts, such as each Ticket and the Review. Click a part to read its entries. A loop on a part means it went round again. Here the draft conflicts with its base branch, and a Conflict fix is running:
+The top says where the build stands. Under it, a map shows the build's parts, such as each Ticket and the Review. Click a part to read its entries. A loop over a part means it went round again inside one Session. Here the draft conflicts with its base branch, and a Conflict fix is running:
 
 ![The Logbook of a Feature in nightjar ui while a Conflict fix runs on its pull request](https://nonameolsson.github.io/nightjar/pictures/conflict-fix.png)
+
+Once every Ticket is built, they fold into one stacked box: "3 of 3 built", with a line per Ticket and the fix rounds it took. Click a line to read that Ticket's entries.
+
+## How the Review reads on the map
+
+The Review is one part of the map, with a column for each of its rounds.
+
+- **Before it runs**, it is a dashed box: "up to 4 rounds". A build gets one round, then one more after each of its [`review.fixRounds`](reference/factory-json.md#reviewfixrounds).
+- **Each round** has two rows, Standards and Spec, each with a mark and a word:
+  - *approved*: this side of the Review is happy.
+  - *2 issues*, with a grey loop: a Session can fix them.
+  - *yours*, with an amber diamond: an issue only you can settle.
+  - *reading*: the Review is reading now.
+
+  The latest round also lists its issues. Under Spec it counts the acceptance criteria nothing shows yet, such as "1 criterion unverified".
+- **Between two rounds** is the fix: "fix 1", then how many issues it took on. It says "running" while it works, and "failed" with a red cross if its work was thrown away. The next round says whether the issues are fixed.
+- **A round not run yet** is a dashed slot, such as "Round 3 of 4, only if round 2 asks".
+
+The Review ends one of two ways:
+
+- **Approved.** Its header says in which round, and the draft pull request opens.
+- **Handed back.** The rounds ran out with changes still asked, or a fix failed. The Review turns amber and says "Handed back: your move". The draft pull request box says "opened: your move" and how many issues are Still open. What to do next is under [When a build hands a Feature back](#when-a-build-hands-a-feature-back-and-when-it-merges).
+
+A Feature built again gets a new Review part for that run, with its own rounds.
+
+The "of 4" in "Round 3 of 4" is the limit the run itself saw: Nightjar records [`review.fixRounds`](reference/factory-json.md#reviewfixrounds) when a build starts, so changing it later does not change how an earlier run reads. A run from before Nightjar recorded it says "Round 3" with no "of", unless it was handed back, when the hand-back names the limit.
+
+## How a Step that goes round reads on the map
+
+A [Workflow](workflows.md) Step with an `until` runs again while its condition does not hold, up to its `maxRounds`. The map draws it the way it draws the Review, so a Feature reads one way throughout:
+
+- **Before it runs**, it is a dashed box: "up to 3 rounds".
+- **Each round** is a column with one row: a mark and a word. *running* has the turning Building mark. *3 left* has the grey loop, and says how many items the Step listed as still to do. *done* has the filled disc: its condition held.
+- **Between two rounds** is an "again" arrow.
+- **A round not run yet** is a dashed slot, "Round 3 of 3, if items left".
+- **When the Step ends**, the slots it never needed go. Its header says "done in 2 rounds", or "condition unmet after 3 rounds".
+
+A Step with no `until` runs once and stays one box. A Step run before Nightjar logged its rounds also stays a box, with a loop over it. A loop over a box means the part went round again inside one Session, such as a Ticket's fix rounds on a red check. A loop of Sessions, the Review's fixes or a Step's rounds, is columns.
+
+A Step that runs after each Ticket is one part for all its runs. The map draws its latest run.
+
+## Open a round or a fix
+
+Each round and each fix on the map is a button. Click it, or Tab to it and press Enter, and its entries open under the map:
+
+- **A round** lists both sides, Standards and Spec, with every issue: its file and line, and the problem. An issue only you can settle says "yours to decide". The acceptance criteria the Spec side found nothing to show are listed under "Unverified criteria". Links open the Session that read each side, and its Transcript.
+- **A fix** lists the issues it was given, the ones it declined with its reason, its commit, and links to its Session and Transcript.
+
+The round you opened is tinted with the accent colour. The solid ring stays on the part in flight, so the two never read as one. Focus stays on the round, and a screen reader hears it as expanded. Press Esc to close it, or click it again. The address changes to `#review-round-2` (or `#review-fix-1`), so you can send the link, and the page opens that round on load. A Feature built again has a Review for each run: its links read `#review-2-round-1` from the second run on.
+
+On a phone (a window under 760 px wide) the map gives way to a list. Each part of the build is a heading with its mark and how it stands. Under the Review, each round is a row with its Standards and Spec words, each fix is a line, and each round still to run is dashed. Only the round or fix in flight is ringed. Tap a row to open the same entries.
 
 ## On a terminal: `nightjar logbook`
 
