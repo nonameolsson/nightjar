@@ -40,9 +40,22 @@ describe('pullStepLine', () => {
 		);
 	});
 
-	it('gives none for a Next step that hands nothing back', () => {
-		expect(next.pullStepLine(url, next.noteStep(url))).toBeNull();
+	it('points a note to Your move, then gives the step that settles the Feature, as a note is never handed back', () => {
+		expect(next.pullStepLine(url, next.noteStep(url))).toBe(
+			`Your move is at the top of the pull request ${url}: do what it lists. Then close this Feature if the note settles it, or follow up: write a Feature for what the note recommends.`
+		);
+	});
+
+	it('gives none for a Next step that neither hands the Feature back nor settles it', () => {
+		expect(next.pullStepLine(url, next.draftStep(url))).toBeNull();
 		expect(next.pullStepLine(url, [])).toBeNull();
+	});
+
+	it('gives one line for a stop on a red check or waiting Tickets, which hands the Feature back', () => {
+		const steps = next.featureAfterRunStep(names, { waiting: [asks], red: true });
+		expect(next.pullStepLine(url, steps)).toBe(
+			`Your move is at the top of the pull request ${url}: do what it lists. ${steps.at(-1) ?? ''} (${termLink('Go', 'the Go')})`
+		);
 	});
 });
 

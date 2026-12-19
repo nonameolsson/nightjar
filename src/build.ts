@@ -157,7 +157,15 @@ import type { Failure } from './session.js';
 import { openIssueOf, replyPlaces, type ReplyPlace } from './handed-review.js';
 import type { HandedReview } from './status-shape.js';
 import { NOTES_FOLDER } from './settings.js';
-import { summary, yourMove, type HandBack, type LeftToAPerson } from './pull-opening.js';
+import {
+	issuesLeft,
+	summary,
+	withYourMove,
+	yourMove,
+	type HandBack,
+	type LeftToAPerson,
+	type PassLeft
+} from './pull-opening.js';
 import { blockingFeatures, everyTicketWaits } from './blocking-features.js';
 import {
 	blockingHeadline,
@@ -3937,13 +3945,15 @@ class FeatureRun {
 			note: noteName,
 			paused: paused?.why ?? null
 		};
+		// the box the body opens with; while there is one, a hand-back's comment and Status note point to it in one line
+		const move = yourMove(leftToAPerson);
 		const body = pullBody({
 			assumptions,
 			unasked,
 			tripwires: tripped,
 			ended: endedLine(head, this.endedClause(handedIn('then'), paused?.why ?? null)),
 			head,
-			move: yourMove(leftToAPerson),
+			move,
 			tracker,
 			feature: this.feature,
 			check: this.setup.check,
@@ -3957,6 +3967,7 @@ class FeatureRun {
 			reviewSessions,
 			declined,
 			settled: this.settled,
+			issuesLeft: issuesLeft(leftToAPerson),
 			spent: this.costs.reduce((n, c) => n + c.usd, 0),
 			costs: this.costs,
 			titleOf: (id) => this.tickets.find((t) => t.id === id)?.title,
@@ -3993,7 +4004,7 @@ class FeatureRun {
 				const section = reviewSection(reviewSessions, declined, posted.url, this.settled);
 				let linkedBody = standing.replace(plain, () => section);
 				if (personal.length > 0) places = await this.replyPlacesOf(pull, review);
-				const plainMove = yourMove(leftToAPerson);
+				const plainMove = move;
 				const linkedMove = yourMove({
 					...leftToAPerson,
 					posted: posted.url,
@@ -4092,14 +4103,19 @@ class FeatureRun {
 				ask: {
 					sentence: stopped,
 					cause: [repeated.trim(), failed, waitingPart].filter((p) => p !== '').join('\n\n'),
-					// the pull request body holds the check's output, or the list of waiting Tickets
+					// the pull request body holds the check's output, or the list of waiting Tickets, and its Your move box what to do about them; a Ticket or a Lone issue that fails the Ticket contract is fixed by an edit of its body, whose faults only the comment lists, so it keeps them
 					pull: {
 						url: pull.url,
 						section: red
 							? red.broken === true
 								? 'The check could not run'
 								: 'The check fails'
-							: 'Waiting'
+							: 'Waiting',
+						...(move === null ||
+						loneFaults !== undefined ||
+						left.some((w) => this.contractFaults.has(w.id))
+							? {}
+							: { yourMove: true })
 					},
 					next
 				}
@@ -4113,7 +4129,7 @@ class FeatureRun {
 				ask: await this.handReview(pull, open, review, head, places)
 			};
 		} else if (noteName !== null) {
-			ask = { signal: 'human', cause: 'note', ask: this.handNote(pull, noteName) };
+			ask = { signal: 'human', cause: 'note', ask: this.handNote(pull, noteName, move !== null) };
 		}
 		await this.letGo(this.pullEnd(pull, ask, paused, pausedUntil));
 		return {
@@ -4682,8 +4698,8 @@ class FeatureRun {
 		};
 	}
 
-	// A note is findings for a person, never a change to merge unread: the Feature is handed to them to read it, with needs a person at the run's end.
-	private handNote(pull: Pull, workflow: string): Ask {
+	// A note is findings for a person, never a change to merge unread: the Feature is handed to them to read it, with needs a person at the run's end. `moves`: the body opens with a Your move box, which the comment and the Status note point to in one line.
+	private handNote(pull: Pull, workflow: string, moves: boolean): Ask {
 		const id = this.feature.id;
 		const next = noteStep(pull.url);
 		const why = 'its note is for a person to read';
@@ -4693,7 +4709,7 @@ class FeatureRun {
 		return {
 			sentence: noteSentence(workflow),
 			cause: `The note is under \`${NOTES_FOLDER}/\` in ${pull.url}. It holds findings, not code.`,
-			pull: { url: pull.url },
+			pull: { url: pull.url, ...(moves ? { yourMove: true } : {}) },
 			next
 		};
 	}
@@ -5716,11 +5732,16 @@ interface HandOverAsk {
 	readonly next: NextStep;
 	// the clause the body's first line says it in, in the past tense; the sentence with "Nightjar" as "it" when left out
 	readonly ended?: string;
+	// what the pass leaves to a person, which the body's Your move box lists
+	readonly left: PassLeft;
+	// the detail holds what the body does not, such as the side branch a Conflict fix kept its try on, so the comment keeps it with the numbered Next step rather than pointing to Your move alone
+	readonly detailOnlyHere?: true;
 }
 
-// The Feature is a person's now: the body as given, which carries the pass's mark so it leaves the pull request alone once the Signal comes off, under a first line that says in the past tense why the pass ended, at its commit, and no Conflicts notice; then the pass lets go of the Feature with the Status note saying Waiting on you, needs a person on it, and a comment saying why and naming the pull request.
+// The Feature is a person's now: the body as given, which carries the pass's mark so it leaves the pull request alone once the Signal comes off, under a first line that says in the past tense why the pass ended, at its commit, then its Your move box said anew with what the pass left and how to hand back needs a person, and no Conflicts notice; then the pass lets go of the Feature with the Status note saying Waiting on you, needs a person on it, and a comment of the headline and a link to the pull request, whose Your move says what to do (or, with `detailOnlyHere`, the comment saying why with its numbered Next step).
 async function handOver(
 	deps: Deps,
+	setup: Pick<Setup, 'signals'>,
 	of: HandingOver,
 	pull: Pull,
 	ask: HandOverAsk,
@@ -5734,13 +5755,24 @@ async function handOver(
 	const tickets = await deps.tracker.tickets(feature.id);
 	await deps.codeHost.editBody(
 		pull,
-		withEndedLine(withoutConflictsNotice(body), endedLine(of.head, ask.ended ?? asClause(sentence)))
+		withYourMove(
+			withEndedLine(
+				withoutConflictsNotice(body),
+				endedLine(of.head, ask.ended ?? asClause(sentence))
+			),
+			ask.left,
+			{ feature: deps.tracker.reference(feature.id).text, signals: setup.signals }
+		)
 	);
 	const asking: Asking = {
 		ask: {
 			sentence,
 			cause: detail,
-			pull: section === undefined ? { url: pull.url } : { url: pull.url, section },
+			pull: {
+				url: pull.url,
+				...(section === undefined ? {} : { section }),
+				...(ask.detailOnlyHere === true ? {} : { yourMove: true })
+			},
 			next
 		},
 		cause,
@@ -5764,6 +5796,7 @@ function handOverPullChecks(
 	const failing = draft.checks.failed.map(failingLine);
 	return handOver(
 		deps,
+		setup,
 		of,
 		draft.pull,
 		{
@@ -5772,7 +5805,8 @@ function handOverPullChecks(
 			sentence: `Nightjar could not make the Pull checks of its pull request green: ${why}.`,
 			detail: `Failing Pull checks:\n\n${failing.join('\n')}`,
 			section: 'Pull checks',
-			next: pullChecksStep(setup.signals)
+			next: pullChecksStep(setup.signals),
+			left: { kind: 'pullChecks' }
 		},
 		markHandedOver(body)
 	);
@@ -5804,6 +5838,7 @@ function handOverConflicts(
 	].join(' ');
 	return handOver(
 		deps,
+		setup,
 		of,
 		pull,
 		{
@@ -5812,7 +5847,9 @@ function handOverConflicts(
 			sentence: `Nightjar could not resolve the conflicts of its pull request with ${code(of.base)}: ${why}.`,
 			detail,
 			...(hasConflictFixes(body) ? { section: 'Conflicts' } : {}),
-			next: conflictsStep(setup.signals, of.base)
+			next: conflictsStep(setup.signals, of.base),
+			left: { kind: 'conflicts', base: of.base, section: hasConflictFixes(body) },
+			detailOnlyHere: true
 		},
 		markConflictsHandedOver(body)
 	);
@@ -5875,6 +5912,7 @@ async function holdOnTripwires(
 	noteTripwires(of.note, found);
 	await handOver(
 		deps,
+		setup,
 		of,
 		pull,
 		{
@@ -5884,7 +5922,8 @@ async function holdOnTripwires(
 			ended: tripwireSentence(found.length, 'then'),
 			detail: found.map(tripwireLine).join('\n'),
 			section: 'Tripwires',
-			next: tripwireStep(setup.signals)
+			next: tripwireStep(setup.signals),
+			left: { kind: 'tripwires', tripwires: found }
 		},
 		withTripwires(body, found)
 	);
@@ -6971,6 +7010,8 @@ function pullBody(p: {
 	declined: readonly Declined[];
 	// the person's issues a person settled by picking a Choice, with the commit that acted on each
 	settled: readonly Settled[];
+	// how many of the Review's issues the Your move box hands a person, which the summary's Review row counts
+	issuesLeft: number;
 	spent: number;
 	costs: readonly Cost[];
 	titleOf: (id: ItemId) => string | undefined;
@@ -7007,7 +7048,7 @@ function pullBody(p: {
 					: { ticket: ref(p.red.ticket), commit: p.red.commit, broken: p.red.broken === true },
 			onBase: p.onBase.reduce((n, b) => n + b.tests.length, 0),
 			reviews: p.reviewSessions,
-			settled: p.settled,
+			issuesLeft: p.issuesLeft,
 			spent: p.spent
 		})
 	];

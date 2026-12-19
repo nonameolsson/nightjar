@@ -1,7 +1,7 @@
 // The opening of a draft pull request body, after its ended line (docs/adr/0049): the Your move box, one line for each thing the build left to a person and how to hand the Feature back, then the summary: the Feature's title and a table of what was built, the check, the Review and the cost. Each line names the action and links to the section of the body, or the Review thread, where the person acts; the full sections stay further down. Like the ended line, it describes the commit the build ended at, never the Feature's state now. Plain lists, no checkboxes: a rebuild rewrites the body, and a person's ticks would be lost.
 import { termLink } from './footer.js';
-import { bareLabel, type ReviewCriterion, type ReviewIssue, type Settled } from './prompt.js';
-import { stillOpen, type ReviewSession } from './review-section.js';
+import { bareLabel, type ReviewCriterion, type ReviewIssue } from './prompt.js';
+import type { ReviewSession } from './review-section.js';
 import { NOTES_FOLDER } from './settings.js';
 import type { SignalNames } from './signals.js';
 import type { Tripwire } from './tripwires.js';
@@ -72,12 +72,13 @@ export interface LeftToAPerson {
 	readonly paused: string | null;
 }
 
-// Links a term to its entry on the Words page the first time it is used, and writes it plain after: one link for each term in a box.
+// Links a term to its entry on the Words page the first time it is used, and writes it plain after: one link for each term in a box. `before` is what the box already says, whose links count as used.
 type Once = (term: string, text?: string) => string;
-const linker = (): Once => {
+const linker = (before = ''): Once => {
 	const seen = new Set<string>();
 	return (term, text = term) => {
-		if (seen.has(term)) return text;
+		// the link's address, `(…)`, after the empty text `[]`
+		if (seen.has(term) || before.includes(termLink(term, '').slice(2))) return text;
 		seen.add(term);
 		return termLink(term, text);
 	};
@@ -172,12 +173,89 @@ export function yourMoveLines(o: LeftToAPerson, once: Once = linker()): string[]
 	return lines;
 }
 
+// How many of the Review's issues the box hands a person: each of a person's still open, and the agent's the rounds left; the summary's Review row counts these.
+export const issuesLeft = (o: LeftToAPerson): number => o.issues.length + o.unfixed;
+
 // The Your move box: GitHub's alert, with a line for each thing the build left to a person and how to hand the Feature back; null when it left nothing.
 export function yourMove(o: LeftToAPerson): string | null {
 	const once = linker();
 	const lines = yourMoveLines(o, once);
 	if (lines.length === 0) return null;
 	return `${YOUR_MOVE}\n>\n${lines.map((l) => `> - ${l}`).join('\n')}\n>\n> ${handBackLine(o, once)}`;
+}
+
+// What a pass after the build (a Pull-check fix or a Conflict fix) leaves to a person when it hands the Feature over: the Tripwires its push trips, the Pull checks it could not make green, or the conflicts it could not resolve, with whether the body has a Conflicts section to point to.
+export type PassLeft =
+	| { readonly kind: 'tripwires'; readonly tripwires: readonly Tripwire[] }
+	| { readonly kind: 'pullChecks' }
+	| { readonly kind: 'conflicts'; readonly base: string; readonly section: boolean };
+
+function passLines(left: PassLeft, once: Once): string[] {
+	switch (left.kind) {
+		case 'tripwires':
+			return left.tripwires.map((t) => tripwireLine(t, once));
+		case 'pullChecks':
+			return [
+				`Make the failing ${once('Pull checks')} green on the branch, or review the pull request yourself (${section('Pull checks')}).`
+			];
+		case 'conflicts':
+			return [
+				`Merge ${code(left.base)} into the branch and resolve the conflicts, or review the pull request yourself${left.section ? ` (${section('Conflicts')})` : ''}.`
+			];
+	}
+}
+
+// A line with each link to the Words page as its text alone.
+const unlinked = (line: string) =>
+	line.replaceAll(/\[([^\]]*)\]\(https:\/\/[^)\s]*\/words\/#term-[^)\s]*\)/g, '$1');
+
+// The box's name line, and the alert's marker line before it, which Azure Repos drops.
+const BOX_NAME = /^> \*\*Your move\*\*\s*$/;
+const BOX_MARKER = /^> ?\[!IMPORTANT\]\s*$/;
+
+// The body with its Your move box said anew for a pass after the build that hands the Feature to a person, with needs a person: the box's lines kept, as what the build left is still the person's, then a line for each thing the pass left, and the hand-back line for the Signal the pass puts on. A body with no box, as one written before it or by a build that left nothing, gets one after its first line, the ended line. `feature`: the Feature as the Tracker names it.
+export function withYourMove(
+	body: string,
+	left: PassLeft,
+	o: { readonly feature: string; readonly signals: SignalNames }
+): string {
+	const lines = body.split('\n');
+	const named = lines.findIndex((l) => BOX_NAME.test(l));
+	// the box runs from its marker, or its name where Azure Repos dropped the marker, through each line that opens with `>`
+	const from = named > 0 && BOX_MARKER.test(lines[named - 1] ?? '') ? named - 1 : named;
+	let to = named;
+	while (named !== -1 && (lines[to + 1] ?? '').startsWith('>')) to += 1;
+	const kept =
+		named === -1
+			? []
+			: lines
+					.slice(from, to + 1)
+					.filter((l) => l.startsWith('> - '))
+					.map((l) => l.slice('> - '.length).trimEnd());
+	// a term the kept lines link stays linked once
+	const once = linker(kept.join('\n'));
+	// a line the box holds already, whether or not it links its terms, is not written twice
+	const said = new Set(kept.map(unlinked));
+	const added = passLines(left, once).filter((l) => !said.has(unlinked(l)));
+	const facts: LeftToAPerson = {
+		feature: o.feature,
+		signals: o.signals,
+		handBack: 'human',
+		tripwires: [],
+		issues: [],
+		unfixed: 0,
+		unverified: [],
+		red: null,
+		onBase: 0,
+		waiting: [],
+		note: null,
+		paused: null
+	};
+	const box = `${YOUR_MOVE}\n>\n${[...kept, ...added].map((l) => `> - ${l}`).join('\n')}\n>\n> ${handBackLine(facts, once)}`;
+	if (named !== -1) return [...lines.slice(0, from), box, ...lines.slice(to + 1)].join('\n');
+	const [first = '', ...rest] = lines;
+	const after = rest.join('\n').replace(/^\n+/, '');
+	return after === '' ? `${first}\n\n${box}` : `${first}\n\n${box}\n\n${after}`;
 }
 
 // What the summary table reads.
@@ -199,7 +277,8 @@ export interface SummaryFacts {
 	// how many tests failed on the base commit too
 	readonly onBase: number;
 	readonly reviews: readonly ReviewSession[] | 'off';
-	readonly settled: readonly Settled[];
+	// how many of the Review's issues the Your move box hands a person (`issuesLeft`), so the row and the box agree: an advisory Review's issues, or the agent's while rounds are left, are not counted
+	readonly issuesLeft: number;
 	readonly spent: number;
 }
 
@@ -232,7 +311,7 @@ function reviewRow(f: SummaryFacts): string {
 	const verdict = last.review.verdict === 'approve' ? 'Approved' : 'Changes asked';
 	const criteria = last.review.criteria ?? [];
 	const met = criteria.filter((c) => c.status === 'met').length;
-	const left = stillOpen(f.reviews, f.settled).length;
+	const left = f.issuesLeft;
 	return [
 		`${verdict}: ${counts}`,
 		...(criteria.length === 0

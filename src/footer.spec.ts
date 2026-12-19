@@ -83,7 +83,7 @@ describe('footer', () => {
 
 describe('the links to the Words page', () => {
 	it('point at an anchor the Words page gives its terms', () => {
-		for (const term of ['Tripwire', 'Ticket', 'Review round', 'Choice', 'Go']) {
+		for (const term of ['Tripwire', 'Ticket', 'Review round', 'Choice', 'Go', 'Pull checks']) {
 			expect(linksIn(termLink(term)), term).toHaveLength(1);
 			const anchor = termLink(term).split('#')[1]?.replace(/\)$/, '') ?? '';
 			expect(anchors.has(anchor), `${term} → ${anchor}`).toBe(true);

@@ -48,6 +48,10 @@ The box lists, one line each:
 
 Its last line says how to hand the Feature back, such as "remove [`ready-for-human`](reference/signals.md#ready-for-human) and add [`factory-go`](reference/signals.md#factory-go)". The full sections stay further down the body. The box adds no Signal to the Feature.
 
+A Pull-check fix or a Conflict fix that hands the Feature to you after the build adds its own line to the box: each Tripwire its push trips, the Pull checks it could not make green, or the conflicts it could not resolve. The box keeps the build's lines, and its last line then names [`ready-for-human`](reference/signals.md#ready-for-human), the Signal the hand-over puts on.
+
+While the box is there, the comment Nightjar posts when it hands the Feature to you is its headline and a link to the pull request, and the Status note's **Next step** is one line that points to the box and says how to hand the Feature back. Two hand-backs keep the whole comment and its numbered Next step, as they hold what the body does not: a Ticket that fails the [Ticket contract](../ticket-contract.md), whose fix is an edit of its body, and a Conflict fix, whose comment names the files the merge stopped on and the local branch that keeps what it tried.
+
 ## Tripwires
 
 A Tripwire holds the Feature for you when its branch changes what judges it and no Ticket asked: why, and what it holds back, is in [A Tripwire](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it).

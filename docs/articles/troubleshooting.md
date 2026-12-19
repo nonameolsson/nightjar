@@ -92,9 +92,9 @@ A lower limit makes each poll take longer, not less fresh. Each running call hol
 
 ## The check stayed red after a Ticket
 
-The Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment that opens **The check still fails after Ticket #N**, then says why Nightjar stopped its fix rounds: it ran all of them, a round left the same failure as before, or the money cap was reached. Under **What failed** it names the check command, the branch and the failing tests, and quotes the end of the output; the pull request holds more.
+The Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment that opens **The check still fails after Ticket #N**, then says why Nightjar stopped its fix rounds: it ran all of them, a round left the same failure as before, or the money cap was reached. When Nightjar opened a draft pull request, the comment links it and says no more: the draft's [Your move](pull-request.md#your-move) and its **The check fails** section name the commit and quote the end of the output. With no draft, the comment's **What failed** names the check command, the branch and the failing tests, and quotes the end of the output.
 
-Do what its **Next step** says: run the check on that branch yourself, fix what fails, and push the fix to the branch. Then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar takes in your push and goes on from there.
+Run the check on that branch yourself, fix what fails, and push the fix to the branch. Then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar takes in your push and goes on from there.
 
 ## The check fails on missing dependencies
 

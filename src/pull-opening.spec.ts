@@ -1,7 +1,18 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { termLink } from './footer.js';
-import { summary, yourMove, type LeftToAPerson, type SummaryFacts } from './pull-opening.js';
+import {
+	issuesLeft,
+	summary,
+	withYourMove,
+	YOUR_MOVE,
+	yourMove,
+	type LeftToAPerson,
+	type SummaryFacts
+} from './pull-opening.js';
+import { reviewSection } from './review-section.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
+import type { Tripwire } from './tripwires.js';
 
 // a build that left nothing to a person
 const NOTHING: LeftToAPerson = {
@@ -160,6 +171,55 @@ describe('Your move', () => {
 	});
 });
 
+describe('Your move said anew by a pass after the build', () => {
+	const trip: Tripwire = { kind: 'path', file: 'package.json', content: 'a1', guard: 'check' };
+	const o = { feature: '#1', signals: DEFAULT_SIGNAL_NAMES };
+	const ENDED = "Nightjar's build ended at `abc1234`: 1 Tripwire held it.";
+	const REST = '**#1 One escape**\n\n## Tripwires';
+
+	it('keeps the build’s lines, adds the pass’s, and hands back needs a person, the Signal the pass puts on', () => {
+		const built = yourMove({ ...NOTHING, handBack: 'needsInfo', waiting: ['#3'] }) ?? 'no box';
+		const body = withYourMove(
+			`${ENDED}\n\n${built}\n\n${REST}`,
+			{ kind: 'tripwires', tripwires: [trip] },
+			o
+		);
+		const box = linesOf(body);
+		expect(box).toHaveLength(2);
+		expect(box[0]).toContain('waited: #3');
+		expect(box[1]).toContain('`package.json`');
+		expect(body).toContain(
+			`> Then hand it back: on #1, remove \`ready-for-human\` and add \`factory-go\` (${termLink('Go', 'the Go')}).`
+		);
+		expect(body).not.toContain('remove `needs-info`');
+		expect(body.startsWith(`${ENDED}\n\n> [!IMPORTANT]\n> **Your move**`)).toBe(true);
+		expect(body.endsWith(`\n\n${REST}`)).toBe(true);
+		// the build's line linked Ticket, the pass's links Tripwire: each term once
+		expect(body.match(/#term-ticket\)/g)).toHaveLength(1);
+		expect(body.match(/#term-tripwire\)/g)).toHaveLength(1);
+	});
+
+	it('adds a box under the ended line of a body that has none, and finds a box Azure Repos kept without its marker', () => {
+		const added = withYourMove(`${ENDED}\n\n${REST}`, { kind: 'pullChecks' }, o);
+		expect(added.split('\n').slice(0, 4)).toEqual([ENDED, '', '> [!IMPORTANT]', '> **Your move**']);
+		expect(linesOf(added)).toEqual([
+			`> - Make the failing ${termLink('Pull checks')} green on the branch, or review the pull request yourself ([Pull checks](#pull-checks)).`
+		]);
+		const azure = added.replace('> [!IMPORTANT]\n', '');
+		const again = withYourMove(azure, { kind: 'conflicts', base: 'main', section: true }, o);
+		expect(again.match(/\*\*Your move\*\*/g)).toHaveLength(1);
+		expect(linesOf(again)).toHaveLength(2);
+		expect(linesOf(again)[1]).toBe(
+			'> - Merge `main` into the branch and resolve the conflicts, or review the pull request yourself ([Conflicts](#conflicts)).'
+		);
+	});
+
+	it('writes a line the box holds already once', () => {
+		const once = withYourMove(`${ENDED}\n\n${REST}`, { kind: 'pullChecks' }, o);
+		expect(linesOf(withYourMove(once, { kind: 'pullChecks' }, o))).toHaveLength(1);
+	});
+});
+
 describe('the summary', () => {
 	const FACTS: SummaryFacts = {
 		feature: '#1',
@@ -170,7 +230,7 @@ describe('the summary', () => {
 		red: null,
 		onBase: 0,
 		reviews: 'off',
-		settled: [],
+		issuesLeft: 0,
 		spent: 3.95
 	};
 	const rowsOf = (text: string) => text.split('\n').filter((l) => /^\| [A-Z]/.test(l));
@@ -213,20 +273,40 @@ describe('the summary', () => {
 						}
 					}
 				],
-				settled: [
-					{
-						problem: 'Settled one.',
-						choice: { letter: 'A', label: 'Keep', consequence: 'It stays.', recommended: true },
-						note: '',
-						by: 'bea',
-						commit: 'abc'
-					}
-				]
+				issuesLeft: 1
 			})
 		);
 		expect(review).toBe(
 			'| Review | Changes asked: 2 Reviews, 1 round. 1 of 2 criteria met. 1 issue left to a person. |'
 		);
+	});
+
+	it('counts as left to a person only the issues the Your move box hands one', () => {
+		const advisory = { ...NOTHING, issues: [], unfixed: 0 };
+		const handed = {
+			...NOTHING,
+			issues: [{ issue: { file: 'a.ts', problem: 'Which?', fix: 'person' as const } }],
+			unfixed: 2
+		};
+		expect(issuesLeft(advisory)).toBe(0);
+		expect(issuesLeft(handed)).toBe(3);
+		const reviews: SummaryFacts['reviews'] = [
+			{
+				kind: 'review',
+				review: {
+					verdict: 'changes',
+					summary: 'Two.',
+					issues: [
+						{ file: 'a.ts', problem: 'Rename it.', fix: 'agent' },
+						{ file: 'b.ts', problem: 'Split it.', fix: 'agent' }
+					]
+				}
+			}
+		];
+		// an advisory Review (no round to fix its agent's issues, and none handed to a person) leaves the row and the box saying nothing is left
+		const [, , row] = rowsOf(summary({ ...FACTS, reviews, issuesLeft: issuesLeft(advisory) }));
+		expect(row).toBe('| Review | Changes asked: 1 Review, 0 rounds. |');
+		expect(yourMove(advisory)).toBeNull();
 	});
 
 	it('names the Tickets left waiting, a red check and Base failures', () => {
@@ -245,5 +325,33 @@ describe('the summary', () => {
 		expect(broken).toBe('| Check | Could not run after #3, at `abcdef0` |');
 		const [, base] = rowsOf(summary({ ...FACTS, onBase: 1 }));
 		expect(base).toBe('| Check | Green at `0123456`, but for 1 test red on the base too |');
+	});
+
+	// #1340: the Article that explains the body names each part this module and the Review section write, by the words the body uses
+	it('is described in docs/articles/pull-request.md, with Your move and the folds', () => {
+		const article = readFileSync('docs/articles/pull-request.md', 'utf8');
+		const read = article.split('\n## Read the body\n')[1]?.split('\n## ')[0] ?? '';
+		expect(read).not.toBe('');
+		// the box, by the name it opens with, and its own section the body's lines are listed in
+		expect(YOUR_MOVE).toContain('**Your move**');
+		expect(read).toContain('**Your move**');
+		expect(read).toContain('\n### Your move\n');
+		// each row of the summary table, by its name
+		for (const row of rowsOf(summary(FACTS))) {
+			const name = /^\| (\w+) \|/.exec(row)?.[1] ?? '';
+			expect(read, name).toContain(`**${name}**`);
+		}
+		expect(read).toContain('**Check these choices**');
+		// the Review's fold, by the words its <summary> opens with, and the cost's
+		const history = reviewSection([
+			{ kind: 'review', review: { verdict: 'changes', summary: 'One.', issues: [] } },
+			{ kind: 'round', round: 1, outcome: 'fixed', text: 'Fixed.', usd: 1 },
+			{ kind: 'review', review: { verdict: 'approve', summary: 'Two.', issues: [] } }
+		]);
+		const fold = /<summary>([A-Za-z ]+) \(/.exec(history)?.[1] ?? 'no fold';
+		expect(read).toContain(`folded under **${fold}**`);
+		expect(read).toContain('**Cost**, folded');
+		// and what Azure Repos makes of them
+		expect(read).toContain('On Azure Repos');
 	});
 });
