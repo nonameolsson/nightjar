@@ -160,17 +160,8 @@ function partOfKey(key: string): { kind: PartKind; name: string } {
 	return kind === undefined ? { kind: 'step', name: key } : { kind, name: PART_NAME[kind] };
 }
 
-// The steps of a build before its Review, while which the map draws the Review ahead
-const BEFORE_REVIEW: readonly Building['step'][] = [
-	'setup',
-	'preflight',
-	'build',
-	'quick',
-	'rerun',
-	'fix',
-	'proof',
-	'step'
-];
+// The parts of a build before its Review, while the build works in which the map draws the Review ahead
+const BEFORE_REVIEW_PARTS: readonly PartKind[] = ['start', 'preflight', 'ticket', 'step'];
 
 // The key of the Review part of the Feature's `run`th run, counted by its `buildStarted` entries: `review` for the first (and for a Logbook with none), `review:<run>` for each later one, so a later run's Review is a part of its own and never adds rounds to an earlier one's.
 const reviewKey = (run: number) => (run <= 1 ? 'review' : `review:${String(run)}`);
@@ -352,9 +343,8 @@ function reviewStanding(pass: ReviewPass): { state: PartState; said: string } {
 export function partsOf(book: LogbookView, live: Building | null, fixRounds?: number): Part[] {
 	const parts = new Map<string, Part>();
 	let current: string | null = null;
-	// the run the Logbook is in, by its `buildStarted` entries, and whether that run has reached its Review
+	// the run the Logbook is in, by its `buildStarted` entries
 	let run = 0;
-	let reviewed = false;
 	// the Step the build was in ended with its verdict, so a Step round now is another Step's
 	let stepEnded = false;
 	// the round limit of each Step that goes round, as the Workflow of the latest build names it, and its Steps in order (`buildStarted`)
@@ -392,14 +382,12 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 		if (item.kind === 'session') {
 			into(ofRun(sessionKey(item.session, current, stepEnded)), item, at);
 			if (item.session.kind === 'step') stepEnded = false;
-			if (item.session.kind === 'review') reviewed = true;
 			continue;
 		}
 		// a Review of axes is one item of the Review part, whose standing it sets
 		if (item.kind === 'review') {
 			const key = reviewKey(run);
 			into(key, item, at);
-			reviewed = true;
 			const part = parts.get(key);
 			if (part !== undefined) Object.assign(part, reviewStanding(item.review));
 			continue;
@@ -408,7 +396,6 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 		// a new run: its Review, if it reviews, is a part of its own
 		if (e.kind === 'buildStarted') {
 			run += 1;
-			reviewed = false;
 			if (e.reviewFixRounds !== undefined) recorded.set(reviewKey(run), e.reviewFixRounds);
 			stepList = e.steps ?? [];
 			for (const s of stepList) if (s.rounds !== undefined) limits.set(s.name, s.rounds);
@@ -432,7 +419,6 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 				if (was !== undefined) settled.set(named, was);
 			}
 		}
-		if (e.kind === 'review') reviewed = true;
 		key ??= current ?? 'start';
 		into(key, item, at);
 		if (e.kind === 'stepVerdict') stepEnded = true;
@@ -463,13 +449,10 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 		const last = [...part.items].reverse().find((i) => i.item.kind === 'session')?.item;
 		part.said = last?.kind === 'session' ? last.session.outcome : '';
 	}
-	// the build checks the work of the part it is in, after the run's Review: a fix inside it, or a Feedback round, and no step before the Review
-	const beforeReview =
-		live !== null &&
-		BEFORE_REVIEW.includes(live.step) &&
-		!(reviewed && live.ticket === null && CHECKING.includes(live.step));
 	// the part the build works in now, by the part it last logged
 	const liveIn = live === null ? null : ofRun(liveKey(live, current));
+	// the build is before the run's Review while it works in a part that comes before it: the start, Preflight, a Ticket or a Step. A Quick, fix or re-run round on no Ticket is the check of the part it is in (`liveKey`), so a Feedback round's, a Pull-check fix's or a Review fix's check is never before the Review, even in a later run that has not reviewed yet
+	const beforeReview = liveIn !== null && BEFORE_REVIEW_PARTS.includes(partOfKey(liveIn).kind);
 	if (live !== null && liveIn !== null) {
 		const key = liveIn;
 		// the earlier rounds of the Step running now, which wait for its verdict to be named, are its part

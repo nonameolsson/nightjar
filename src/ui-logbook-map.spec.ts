@@ -1077,6 +1077,59 @@ describe('the Review as one part with its rounds', () => {
 		});
 	});
 
+	it('draws nothing ahead while a later run’s Feedback round or its check runs, before that run has reviewed', () => {
+		const run1 = [
+			started('go', 3),
+			...built(),
+			pass([], [issue('Pick a cache size.', 'person')]),
+			opened(),
+			decision({
+				kind: 'handed',
+				to: 'human',
+				why: 'its Review left issues for a person to settle',
+				cause: 'review',
+				rounds: { used: 0, limit: 3 }
+			})
+		];
+		// run 2 has a Step that goes round after all Tickets, which a build before its Review draws dashed
+		const run2 = decision({
+			kind: 'buildStarted',
+			by: 'feedback',
+			branch: 'nightjar/9',
+			workflow: 'design',
+			steps: [{ name: 'polish', point: 'afterAllTickets', rounds: 3 }],
+			reviewFixRounds: 2
+		});
+		const living = (step: Building['step'], ticket: string | null = null) =>
+			fromPartial<Building>({
+				kind: 'building',
+				ticket,
+				step,
+				round: null,
+				rounds: null,
+				startedAt: '2026-01-01T10:00:00.000Z'
+			});
+		const ahead = (b: LogbookView, live: Building) =>
+			partsOf(b, live, 2)
+				.filter((p) => p.ahead === true)
+				.map((p) => p.key);
+		// the Feedback round's Session, then the Quick round that checks its work (`ticket: null`): both are in the Feedback round, so the map stays the same between them
+		expect(ahead(book(...run1, run2), living('feedback'))).toEqual([]);
+		const answered = book(
+			...run1,
+			run2,
+			session({ kind: 'feedback', ticket: null, outcome: 'answered' })
+		);
+		for (const step of ['quick', 'fix', 'rerun'] as const)
+			expect(ahead(answered, living(step))).toEqual([]);
+		expect(partsOf(answered, living('quick'), 2).at(-1)).toMatchObject({
+			key: 'feedback',
+			state: 'live'
+		});
+		// a Ticket the run builds is before its Review: the Step and the Review are drawn ahead
+		expect(ahead(book(...run1, run2), living('build', '2'))).toEqual(['step:polish', 'review:2']);
+	});
+
 	it('says "your move" only on the last Review handed back, never on an earlier run’s', () => {
 		const settle = issue('Pick a cache size.', 'person');
 		const handed = () =>
