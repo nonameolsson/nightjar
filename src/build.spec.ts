@@ -43,6 +43,7 @@ import {
 	queue,
 	type QueueDeps
 } from './queue.js';
+import { BuildFault, faultCause } from './fault.js';
 import { RateLimit } from './rate-limit.js';
 import type {
 	BuildOutcome,
@@ -63,7 +64,9 @@ import type {
 	ReviewRoundOutcome,
 	ReviewRoundRequest,
 	StepOutcome,
-	StepRequest
+	StepRequest,
+	VerifierOutcome,
+	VerifierRequest
 } from './coding-agent.js';
 import { codingAgent, type CodingAgent } from './coding-agent.js';
 import type { Session, SessionRequest } from './session.js';
@@ -83,6 +86,7 @@ import { memoryWorktrees, type MemoryWorktrees } from './fakes/worktree.js';
 import {
 	faultStep,
 	featureAfterRunStep,
+	loneContractStep,
 	nextStepText,
 	noteStep,
 	pausedStep,
@@ -156,7 +160,8 @@ type Work =
 	| ReviewRequest
 	| ReviewRoundRequest
 	| JudgeRequest
-	| PreflightRequest;
+	| PreflightRequest
+	| VerifierRequest;
 
 // How any kind of work can end besides its answer.
 type Ending = Ended & { readonly sessionId: string; readonly costUsd: number };
@@ -221,6 +226,10 @@ interface World {
 	preflightAgent: (req: PreflightRequest) => PreflightOutcome;
 	// whether the Preflight leaves a changed file; the default does not
 	preflightWrites: boolean;
+	// what the scripted Verifier answers: the specs it wrote and the criteria it skipped; the default writes none, at a cost of $0.30
+	verifyAgent: (req: VerifierRequest) => VerifierOutcome;
+	// the folders the Verifier's specs were staged in, each with its files
+	readonly staged: { readonly folder: string; readonly files: readonly string[] }[];
 	acts: Record<string, Act>;
 	// how many Passing faults a 'flaky' Ticket has before it builds
 	flaky: number;
@@ -461,6 +470,13 @@ function worldOf(o: {
 			costUsd: 0.4
 		}),
 		preflightWrites: false,
+		verifyAgent: (req) => ({
+			kind: 'answered',
+			answer: { specs: [], skipped: [] },
+			sessionId: req.sessionId,
+			costUsd: 0.3
+		}),
+		staged: [],
 		acts: {},
 		flaky: 1,
 		waits: [],
@@ -607,8 +623,19 @@ function deps(world: World): Deps {
 				answer(req, () => {
 					if (world.preflightWrites) write(world, req.at.folder, 'preflight.txt');
 					return world.preflightAgent(req);
-				})
+				}),
+			verify: (req) => answer(req, () => world.verifyAgent(req))
 		},
+		// the Verifier's specs are staged in a folder the in-memory worktrees can copy from
+		stage: (files) => {
+			const folder = `${world.worktrees}/.stage-${String(world.staged.length + 1)}`;
+			for (const [file, text] of files) world.trees.write(folder, file, text);
+			world.staged.push({ folder, files: [...files.keys()] });
+			return Promise.resolve({ folder, remove: () => Promise.resolve() });
+		},
+		// whether the Feature's worktree holds a file, read from the adapter the world runs over
+		holds: (folder, file) =>
+			Promise.resolve(world.git ? existsSync(join(folder, file)) : world.trees.has(folder, file)),
 		// a Proof run's command, on the base; a green one keeps its output, as the real one does
 		runProof: (command, cwd, env) => {
 			const held = world.git ? untracked(world, cwd) : world.trees.left(cwd);
@@ -991,6 +1018,197 @@ describe('worktree setup', () => {
 	});
 });
 
+// A check that fails on a worktree whose dependencies are broken fails before it reaches the Feature's code, and no fix round in the sandbox can reinstall: the run's first red check runs setup again, outside the sandbox, and the check again, before any fix round.
+describe('setup again on the first red check', () => {
+	// The deps with the check red on its first `redRuns` runs and green after; `setupFails` makes each setup from the nth on fail. `order` is what ran: setup, check, fix.
+	const watched = (world: World, o: { redRuns: number; setupFails?: number }) => {
+		const inner = deps(world);
+		const order: string[] = [];
+		let checks = 0;
+		let setups = 0;
+		const watching: Deps = {
+			...inner,
+			runSetup: (command, cwd, env) => {
+				setups += 1;
+				order.push('setup');
+				world.setupOk = o.setupFails === undefined || setups < o.setupFails;
+				return inner.runSetup(command, cwd, env);
+			},
+			runCheck: (command, cwd, env) => {
+				checks += 1;
+				order.push('check');
+				world.checkOk = checks > o.redRuns;
+				return inner.runCheck(command, cwd, env);
+			},
+			codingAgent: {
+				...inner.codingAgent,
+				fix: (req) => {
+					order.push('fix');
+					return inner.codingAgent.fix(req);
+				}
+			}
+		};
+		return { order, deps: watching };
+	};
+	const setups = (world: World) =>
+		world.logbook.all().filter((e): e is Extract<LogbookEntry, { kind: 'setup' }> => {
+			return e.kind === 'setup';
+		});
+	const WITH_SETUP = (world: World) => setup(world, { setupCommand: 'make deps' });
+
+	it('runs setup and then the check again before any fix round, and a green check then spends no fix round', async () => {
+		const world = makeWorld();
+		const run = watched(world, { redRuns: 1 });
+		const got = await buildFeature(run.deps, WITH_SETUP(world), '1');
+
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		expect(run.order.slice(0, 4)).toEqual(['setup', 'check', 'setup', 'check']);
+		expect(run.order).not.toContain('fix');
+		expect(world.setups.map((s) => [s.command, s.cwd])).toEqual([
+			['make deps', tree()],
+			['make deps', tree()]
+		]);
+		// no Session ran for it, so the ledger holds none for a fix round
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(ledger(world).map((e) => e.step)).not.toContain('fix');
+		expect(world.logbook.all().some((e) => e.kind === 'checkRed' || e.kind === 'fixStopped')).toBe(
+			false
+		);
+		// the Logbook says setup ran again because the check was red, and that the check then passed
+		expect(setups(world)).toMatchObject([
+			{ command: 'make deps', ok: true },
+			{ command: 'make deps', ok: true, again: 'check', checkAfter: 'green', ticket: '2' }
+		]);
+		expect(handedCauses(world)).toEqual([]);
+	});
+
+	it('runs it at most once per run, and the fix rounds go on with the Cause Check failed when the check is still red', async () => {
+		const world = makeWorld();
+		const run = watched(world, { redRuns: Number.POSITIVE_INFINITY });
+		await buildFeature(run.deps, WITH_SETUP(world), '1');
+
+		// the first setup, the one the red check made, and no third
+		expect(world.setups).toHaveLength(2);
+		expect(run.order.slice(0, 5)).toEqual(['setup', 'check', 'setup', 'check', 'fix']);
+		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1, 2, 3]);
+		expect(setups(world)).toMatchObject([
+			{ ok: true },
+			{ ok: true, again: 'check', checkAfter: 'red', ticket: '2' }
+		]);
+		expect(handedCauses(world).at(-1)).toBe('check');
+		expect(world.tracker.note('1')).toContain('**Cause**: Check failed');
+	});
+
+	it("counts the rerun's time toward the run, and charges no Session cost for it", async () => {
+		// a run whose check stays red, and its first fix round; `setupMinutes` is how long the setup run again for the red check takes on the clock
+		const redRun = async (o: { setupCommand?: string; setupMinutes: number }) => {
+			const world = makeWorld();
+			const run = watched(world, { redRuns: Number.POSITIVE_INFINITY });
+			let clock = new Date(2026, 9, 30, 9).getTime();
+			let setupsRun = 0;
+			const timed: Deps = {
+				...run.deps,
+				now: () => new Date(clock),
+				runSetup: async (command, cwd, env) => {
+					setupsRun += 1;
+					if (setupsRun === 2) clock += o.setupMinutes * 60_000;
+					return run.deps.runSetup(command, cwd, env);
+				}
+			};
+			await buildFeature(
+				timed,
+				setup(world, o.setupCommand === undefined ? {} : { setupCommand: o.setupCommand }),
+				'1'
+			);
+			// the run's span in its Logbook, from its first entry to its last
+			const at = (world.logbook.read('1') ?? []).map((e) => new Date(e.at).getTime());
+			const span = Math.max(...at) - Math.min(...at);
+			return { world, span, fix: askedOf(world, 'fix')[0] };
+		};
+		const plain = await redRun({ setupMinutes: 0 });
+		const reran = await redRun({ setupCommand: 'make deps', setupMinutes: 10 });
+
+		expect(reran.world.setups).toHaveLength(2);
+		// the ten minutes setup took again are the run's: its Logbook spans them, on the clock every limit reads
+		expect(plain.span).toBe(0);
+		expect(reran.span).toBe(10 * 60_000);
+		// the money left for the fix round is the same as with no rerun, and the ledger holds no entry for it
+		expect(reran.fix?.budgetUsd).toBeGreaterThan(0);
+		expect(reran.fix?.budgetUsd).toBe(plain.fix?.budgetUsd);
+		expect(ledger(reran.world).map((e) => [e.step, e.costUsd])).toEqual(
+			ledger(plain.world).map((e) => [e.step, e.costUsd])
+		);
+	});
+
+	it('stops before any fix round with the Cause Machine problem and the end of its output when the setup rerun fails', async () => {
+		const world = makeWorld();
+		const run = watched(world, { redRuns: 1, setupFails: 2 });
+		const fault = await buildFeature(run.deps, WITH_SETUP(world), '1').then(
+			() => undefined,
+			(thrown: unknown) => thrown
+		);
+
+		expect(fault).toBeInstanceOf(BuildFault);
+		if (!(fault instanceof BuildFault)) return;
+		expect(faultCause(fault, fault.place)).toBe('machine');
+		expect(fault.message).toContain('the setup command `make deps` could not run again');
+		expect(fault.message).toContain('deps: registry unreachable');
+		expect(run.order).toEqual(['setup', 'check', 'setup']);
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(world.host.pulls).toEqual([]);
+		expect(world.logbook.all().filter((e) => e.kind === 'fault')).toMatchObject([
+			{ cause: 'machine' }
+		]);
+		expect(setups(world)).toMatchObject([{ ok: true }, { ok: false, again: 'check' }]);
+	});
+
+	it('stops with the Cause Machine problem when the failed setup output looks like a passing fault, as the setup is the machine’s', async () => {
+		const world = makeWorld();
+		const run = watched(world, { redRuns: 1, setupFails: 2 });
+		const inner = run.deps;
+		const down: Deps = {
+			...inner,
+			runSetup: async (command, cwd, env) => {
+				const got = await inner.runSetup(command, cwd, env);
+				return got.ok ? got : { ...got, tail: 'dial tcp: connect: network is unreachable' };
+			}
+		};
+		const fault = await buildFeature(down, WITH_SETUP(world), '1').then(
+			() => undefined,
+			(thrown: unknown) => thrown
+		);
+		expect(fault).toBeInstanceOf(BuildFault);
+		if (!(fault instanceof BuildFault)) return;
+		expect(faultCause(fault, fault.place)).toBe('machine');
+	});
+
+	it('runs no setup again in a repo with no setup command: a red check goes straight to the fix rounds', async () => {
+		const world = makeWorld();
+		const run = watched(world, { redRuns: Number.POSITIVE_INFINITY });
+		await buildFeature(run.deps, setup(world), '1');
+
+		expect(world.setups).toEqual([]);
+		expect(run.order.slice(0, 2)).toEqual(['check', 'fix']);
+		expect(world.logbook.all().filter((e) => e.kind === 'setup')).toEqual([]);
+	});
+
+	it('keeps its handling of a check that never ran: no setup again, no fix round', async () => {
+		const world = makeWorld();
+		world.checkBroken = true;
+		await buildFeature(deps(world), WITH_SETUP(world), '1');
+
+		expect(world.setups).toHaveLength(1);
+		expect(world.checks).toHaveLength(1);
+		expect(askedOf(world, 'fix')).toEqual([]);
+	});
+
+	it('runs no setup again when the first check is green', async () => {
+		const world = makeWorld();
+		await buildFeature(deps(world), WITH_SETUP(world), '1');
+		expect(world.setups).toHaveLength(1);
+	});
+});
+
 // A person squash-merged the Feature's draft while a Ticket was still to build: the next build goes on from the same branch.
 describe('a Feature whose pull request a person merged', () => {
 	const mergedFirst = async (world: World) => {
@@ -1021,6 +1239,20 @@ describe('a Feature whose pull request a person merged', () => {
 		expect(world.host.pulls.map((p) => p.open)).toEqual([false, true]);
 	});
 
+	it('makes a Base merge only when the branch is still behind: the catch-up that took in the whole base leaves none', async () => {
+		const world = makeWorld();
+		await mergedFirst(world);
+		world.trees.moveBase('main', 'base.txt', 'from the base\n');
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(subjects(world)).toEqual([
+			'Use it in marks (#3)',
+			"Merge origin/main, which holds this branch's merged pull request",
+			'Share the function (#2)'
+		]);
+		expect(loggedOf(world, 'baseMerge')).toEqual([]);
+	});
+
 	it('builds as before over a Code host that cannot say which of its pull requests merged', async () => {
 		const world = makeWorld();
 		await mergedFirst(world);
@@ -1031,6 +1263,149 @@ describe('a Feature whose pull request a person merged', () => {
 			'Use it in marks (#3)',
 			'Share the function (#2)'
 		]);
+	});
+});
+
+// The branch was cut at an old base, and the base has moved on since: the next Go builds on it after a Base merge (docs/adr/0034).
+describe('a build run whose branch is behind its base', () => {
+	const BRANCH = 'factory/1-one-escape';
+	const mergeMessages = (world: World) =>
+		world.trees.messages(tree()).filter((m) => m.includes('Factory-Base: '));
+
+	// Feature 1 built Ticket #2 and stopped at #3; then the base wrote `file`, and the Go came again for #3
+	async function behindBy(world: World, file = 'base.txt', over: Partial<Setup> = {}) {
+		world.acts['3'] = 'ask';
+		await buildFeature(deps(world), setup(world, over), '1');
+		world.trees.moveBase('main', file, 'from the base\n');
+		world.acts['3'] = 'build';
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+		world.asked.length = 0;
+	}
+
+	// what the branch and the machine held when each Ticket's Session started
+	function atEachSession(world: World) {
+		const seen: { subjects: string[]; left: string[]; setups: number; checks: number }[] = [];
+		world.settle = (req) => {
+			if (req.kind !== 'build') return undefined;
+			seen.push({
+				subjects: subjects(world),
+				left: left(world),
+				setups: world.setups.length,
+				checks: world.checks.length
+			});
+			return undefined;
+		};
+		return seen;
+	}
+
+	it('merges the base into the branch before the first Ticket, as one commit with a Factory-Base trailer, and pushes it with the next push', async () => {
+		const world = makeWorld();
+		await behindBy(world);
+		const pushedBefore = world.host.branchMessages(BRANCH) ?? [];
+		const seen = atEachSession(world);
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(seen[0]?.subjects).toEqual([
+			'Merge origin/main into the branch',
+			'Share the function (#2)'
+		]);
+		expect(subjects(world)).toEqual([
+			'Use it in marks (#3)',
+			'Merge origin/main into the branch',
+			'Share the function (#2)'
+		]);
+		expect(mergeMessages(world)).toHaveLength(1);
+		const pushed = world.host.branchMessages(BRANCH) ?? [];
+		expect(pushed).toHaveLength(pushedBefore.length + 2);
+		expect(pushed.filter((m) => /^Factory-Base: origin\/main@\d+$/m.test(m))).toHaveLength(1);
+		expect(pushed.every((m) => /^Factory-[\w-]+: /m.test(m))).toBe(true);
+		// the Tickets built before the merge stay built, and only #3 was built after it
+		expect(askedOf(world, 'build').map((b) => b.ticket.id)).toEqual(['3']);
+		expect(world.host.pulls.map((p) => p.open)).toEqual([true]);
+	});
+
+	it('runs no check for the merge alone', async () => {
+		const world = makeWorld();
+		await behindBy(world);
+		const seen = atEachSession(world);
+		const checks = world.checks.length;
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(seen[0]?.checks).toBe(checks);
+		expect(world.checks.length).toBeGreaterThan(checks);
+	});
+
+	it('writes a Base merge entry to the Logbook after the build started and before the first Ticket', async () => {
+		const world = makeWorld();
+		await behindBy(world);
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(loggedOf(world, 'baseMerge')).toMatchObject([{ end: 'merged', base: 'origin/main' }]);
+		const kinds = world.logbook.all().map((e) => e.kind);
+		expect(kinds.indexOf('baseMerge')).toBeGreaterThan(kinds.lastIndexOf('buildStarted'));
+		expect(kinds.indexOf('baseMerge')).toBeLessThan(kinds.lastIndexOf('ticketStarted'));
+	});
+
+	it('makes no merge commit, and writes no entry, when the branch already holds its base', async () => {
+		const world = makeWorld();
+		world.acts['3'] = 'ask';
+		await buildFeature(deps(world), setup(world), '1');
+		world.acts['3'] = 'build';
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+		expect(loggedOf(world, 'baseMerge')).toEqual([]);
+	});
+
+	it('undoes a merge that would conflict, leaves the branch as it was, and builds the Tickets on it', async () => {
+		const world = makeWorld();
+		await behindBy(world, 'ticket-2.txt');
+		world.trees.moveBase('main', 'base.txt', 'from the base\n');
+		const before = world.trees.messages(tree());
+		const seen = atEachSession(world);
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(seen[0]).toMatchObject({ subjects: ['Share the function (#2)'], left: [] });
+		expect(has(world, 'base.txt')).toBe(false);
+		expect(world.trees.messages(tree()).slice(1)).toEqual(before);
+		expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+		expect(mergeMessages(world)).toEqual([]);
+		expect(loggedOf(world, 'baseMerge')).toMatchObject([{ end: 'undone', base: 'origin/main' }]);
+		expect(world.host.pulls.map((p) => p.open)).toEqual([true]);
+	});
+
+	it('runs setup again before the first Ticket when the merge took in a lock file', async () => {
+		const SETUP = { setupCommand: 'npm ci' };
+		const world = makeWorld();
+		await behindBy(world, 'package-lock.json', SETUP);
+		expect(world.setups).toHaveLength(1);
+		const seen = atEachSession(world);
+		await buildFeature(deps(world), setup(world, SETUP), '1');
+
+		expect(seen[0]?.setups).toBe(2);
+		expect(world.setups).toHaveLength(2);
+	});
+
+	it('runs setup no more than once when the merge took in no lock file', async () => {
+		const SETUP = { setupCommand: 'npm ci' };
+		const world = makeWorld();
+		await behindBy(world, 'base.txt', SETUP);
+		await buildFeature(deps(world), setup(world, SETUP), '1');
+
+		expect(loggedOf(world, 'baseMerge')).toHaveLength(1);
+		expect(world.setups).toHaveLength(1);
+	});
+
+	it('makes none for a request for changes that starts a Feedback round with no Go', async () => {
+		const world = makeWorld();
+		await behindBy(world);
+		await buildFeature(deps(world), setup(world), '1', { asked: 'review-7' });
+
+		expect(mergeMessages(world)).toEqual([]);
+		expect(loggedOf(world, 'baseMerge')).toEqual([]);
 	});
 });
 
@@ -3422,6 +3797,286 @@ describe('buildFeature', () => {
 			expect(askedOf(world, 'review')).toHaveLength(1);
 			// every Ticket is built, so the draft closes the Feature with its Tickets when a person merges it
 			expect(refs(world)).toEqual(['#1', '#2', '#3']);
+		});
+	});
+
+	describe('the Verifier', () => {
+		const TESTS = [{ files: ['**/*.spec.ts'], run: 'unit --run {files}' }];
+		const ON = { enabled: true } as const;
+		const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+		// the Spec axis answers both Tickets' criteria met, as the criterion of each default Ticket words it
+		const meetsBoth = (req: ReviewRequest): ReviewOutcome => ({
+			kind: 'reviewed',
+			review: {
+				verdict: 'approve',
+				summary: 'Reads well.',
+				issues: [],
+				criteria: [
+					{ ticket: 2, criterion: 'it works', status: 'met', evidence: 'src/a.ts:1' },
+					{ ticket: 3, criterion: 'it works', status: 'met', evidence: 'src/b.ts:1' }
+				]
+			},
+			sessionId: req.sessionId,
+			costUsd: 0.5
+		});
+		const wrote = (
+			world: World,
+			specs: readonly { ticket: string; file: string }[],
+			skipped: readonly { ticket: string; reason: string }[] = []
+		) => {
+			world.verifyAgent = (req) => ({
+				kind: 'answered',
+				answer: {
+					specs: specs.map((s) => ({
+						ticket: s.ticket,
+						criterion: 'it works',
+						file: s.file,
+						content: `// spec for #${s.ticket}\n`
+					})),
+					skipped: skipped.map((s) => ({
+						ticket: s.ticket,
+						criterion: 'it works',
+						reason: s.reason
+					}))
+				},
+				sessionId: req.sessionId,
+				costUsd: 0.3
+			});
+		};
+		// Which side each spec is red on: the base worktree is opened at the base commit, the branch's at the branch's head
+		function sided(world: World, red: (side: 'base' | 'branch', file: string) => boolean) {
+			const inner = deps(world);
+			const state: { side: 'base' | 'branch' } = { side: 'base' };
+			const wrapped = {
+				...inner,
+				openBaseWorktree: (root: string, worktrees: string, commit: string, env: Env) => {
+					state.side = commit.startsWith('origin/') ? 'base' : 'branch';
+					return inner.openBaseWorktree(root, worktrees, commit, env);
+				}
+			};
+			world.proofOutput = (command) => {
+				const files = [...command.matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '');
+				const failing = files.filter((file) => red(state.side, file));
+				return failing.length === 0
+					? null
+					: failing.map((file) => failingTest(file, '1.0s', file)).join('\n');
+			};
+			return wrapped;
+		}
+		const BOTH = [
+			{ ticket: '2', file: 'verify/two.spec.ts' },
+			{ ticket: '3', file: 'verify/three.spec.ts' }
+		];
+
+		it('runs no Verifier Session and no spec in a repo that does not opt in', async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			wrote(world, BOTH);
+			world.proofOutput = () => 'unexpected';
+
+			await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+			expect(askedOf(world, 'verify')).toEqual([]);
+			expect(world.proofRuns).toEqual([]);
+			expect(world.staged).toEqual([]);
+			expect(bodyOf(world)).not.toContain('Verifier');
+			expect(ledger(world).some((e) => e.step === 'verify')).toBe(false);
+		});
+
+		it("asks a Session that has not seen the build for a spec per criterion, from the Tickets' words alone, before the Review", async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			wrote(world, BOTH);
+			const d = sided(world, () => false);
+
+			await buildFeature(d, setup(world, { tests: TESTS, verifier: ON }), '1');
+			const [asked] = askedOf(world, 'verify');
+			expect(askedOf(world, 'verify')).toHaveLength(1);
+			expect(asked).toMatchObject({
+				kind: 'verify',
+				tickets: [
+					{ id: '2', title: 'Share the function', criteria: ['it works'] },
+					{ id: '3', title: 'Use it in marks', criteria: ['it works'] }
+				],
+				named: [],
+				tests: TESTS
+			});
+			// a new Session: none that built a Ticket, and none resumed
+			const earlier = world.asked.filter((r) => r.kind === 'build').map((r) => r.sessionId);
+			expect(earlier).not.toContain(asked?.sessionId);
+			expect(asked).not.toHaveProperty('resume');
+			// it sees nothing of the build but the Tickets: no diff, no Review, no Feature body
+			expect(Object.keys(asked ?? {}).sort()).toEqual(
+				['at', 'budgetUsd', 'kind', 'minutes', 'named', 'sessionId', 'tests', 'tickets'].sort()
+			);
+			const kinds = world.asked.map((r) => r.kind);
+			expect(kinds.indexOf('verify')).toBeGreaterThan(kinds.lastIndexOf('build'));
+			expect(kinds.indexOf('verify')).toBeLessThan(kinds.indexOf('review'));
+			expect(ledger(world).filter((e) => e.step === 'verify')).toMatchObject([
+				{ ticket: null, costUsd: 0.3 }
+			]);
+		});
+
+		it('runs each spec on the base and on the branch, and marks red on the base and green on the branch met, and red on the branch not met', async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			wrote(world, BOTH);
+			// #2's spec fails on the base and passes on the branch; #3's fails on both
+			const d = sided(world, (side, file) => side === 'base' || file.includes('three'));
+
+			const got = await buildFeature(d, setup(world, { tests: TESTS, verifier: ON }), '1');
+			expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+			// the base first, in one run of both specs; then the branch, where #2's spec runs again alone as the shared run named no failing test in it
+			expect(world.proofRuns.slice(0, 3).map((r) => r.command)).toEqual([
+				"unit --run 'verify/two.spec.ts' 'verify/three.spec.ts'",
+				"unit --run 'verify/two.spec.ts' 'verify/three.spec.ts'",
+				"unit --run 'verify/two.spec.ts'"
+			]);
+			const section = bodyOf(world).split('## Review\n\n')[1] ?? '';
+			expect(section).toContain(
+				'- [x] #2 it works (src/a.ts:1) [Verifier, spec `verify/two.spec.ts`: met]'
+			);
+			expect(section).toContain(
+				'- [ ] #3 not met: it works (src/b.ts:1) [Verifier, spec `verify/three.spec.ts`: not met, '
+			);
+		});
+
+		it('marks a spec green on both sides not verified, and a criterion with no spec not verified, as no failure', async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			wrote(
+				world,
+				[{ ticket: '2', file: 'verify/two.spec.ts' }],
+				[{ ticket: '3', reason: 'prose about wording' }]
+			);
+			const d = sided(world, () => false);
+
+			await buildFeature(d, setup(world, { tests: TESTS, verifier: ON }), '1');
+			const section = bodyOf(world).split('## Review\n\n')[1] ?? '';
+			expect(section).toContain(
+				'[Verifier, spec `verify/two.spec.ts`: not verified, its spec passes on the base too, so it shows nothing of the change]'
+			);
+			expect(section).toContain('[Verifier, no spec: not verified, prose about wording]');
+			// neither is a failure: the Review approves and no round runs
+			expect(section).toContain('### Review 1: Approve');
+			expect(askedOf(world, 'reviewRound')).toEqual([]);
+		});
+
+		it("keeps the Review's verdict at changes on a not met criterion, and the draft still opens", async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			wrote(world, BOTH);
+			const d = sided(world, (side, file) => side === 'base' || file.includes('three'));
+
+			const got = await buildFeature(
+				d,
+				setup(world, { tests: TESTS, verifier: ON, review: { fixRounds: 0 } }),
+				'1'
+			);
+			expect(got).toMatchObject({ kind: 'pull' });
+			expect(world.host.pulls).toHaveLength(1);
+			expect(bodyOf(world)).toContain('### Review 1: Changes asked');
+			expect(bodyOf(world)).toContain('### Still open');
+		});
+
+		it('gives a Review round the not met criterion with what its spec reported, and runs the same specs again before the next Review', async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			wrote(world, BOTH);
+			let fixed = false;
+			world.reviewRoundAgent = (req) => {
+				write(world, req.at.folder, `review-${req.sessionId}.txt`);
+				fixed = true;
+				return {
+					kind: 'fixed',
+					summary: 'Fixed it.',
+					declined: [],
+					sessionId: req.sessionId,
+					costUsd: 2
+				};
+			};
+			const d = sided(world, (side, file) => side === 'base' || (!fixed && file.includes('three')));
+
+			await buildFeature(d, setup(world, { tests: TESTS, verifier: ON }), '1');
+			const [round] = askedOf(world, 'reviewRound');
+			expect(round?.issues).toHaveLength(1);
+			expect(round?.issues[0]).toMatchObject({ fix: 'agent', axis: 'spec', file: '#3' });
+			expect(round?.issues[0]?.problem).toContain('`verify/three.spec.ts`');
+			expect(round?.issues[0]?.problem).toContain('"it works"');
+			// the Session wrote the specs once; the second Review ran them again and finds both met
+			expect(askedOf(world, 'verify')).toHaveLength(1);
+			expect(askedOf(world, 'review')).toHaveLength(2);
+			const section = bodyOf(world).split('## Review\n\n')[1] ?? '';
+			expect(section).toContain('### Review 2: Approve');
+			expect(section).toContain('[Verifier, spec `verify/three.spec.ts`: met]');
+		});
+
+		it('never commits a spec: the branch, the Feature worktree and the base worktree hold none after the run', async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			wrote(world, BOTH);
+			const d = sided(world, (side) => side === 'base');
+
+			await buildFeature(d, setup(world, { tests: TESTS, verifier: ON }), '1');
+			expect(world.staged).toHaveLength(1);
+			expect([...(world.staged[0]?.files ?? [])].sort()).toEqual([
+				'verify/three.spec.ts',
+				'verify/two.spec.ts'
+			]);
+			expect(world.trees.has(tree(), 'verify/two.spec.ts')).toBe(false);
+			expect(world.trees.has(tree(), 'verify/three.spec.ts')).toBe(false);
+			expect(world.trees.left(baseTree(world))).toEqual([]);
+			expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+		});
+
+		it("keeps a spec off the path of a test the Feature's worktree holds, read through the worktree the build runs over", async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			// #3 built a test at the path the Verifier picks for its spec
+			world.writes = { '3': ['verify/three.spec.ts'] };
+			wrote(world, BOTH);
+			const d = sided(world, (side) => side === 'base');
+
+			await buildFeature(d, setup(world, { tests: TESTS, verifier: ON }), '1');
+			expect([...(world.staged[0]?.files ?? [])]).toEqual(['verify/two.spec.ts']);
+			const section = bodyOf(world).split('## Review\n\n')[1] ?? '';
+			expect(section).toContain('[Verifier, spec `verify/two.spec.ts`: met]');
+			expect(section).toContain(
+				'[Verifier, no spec: not verified, the repo already holds a test at its path, which a spec would replace]'
+			);
+		});
+
+		it('leaves every criterion not verified, with why, when factory.json names no tests, and starts no Session', async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+
+			await buildFeature(deps(world), setup(world, { verifier: ON }), '1');
+			expect(askedOf(world, 'verify')).toEqual([]);
+			expect(bodyOf(world)).toContain(
+				'[Verifier, no spec: not verified, factory.json names no `tests` to run a spec with]'
+			);
+		});
+
+		it('leaves every criterion not verified when the Session fails, and the build goes on', async () => {
+			const world = makeWorld();
+			world.reviewAgent = meetsBoth;
+			world.verifyAgent = (req) => ({
+				kind: 'failed',
+				why: 'it reached its budget',
+				failure: 'budget',
+				sessionId: req.sessionId,
+				costUsd: 2
+			});
+
+			const got = await buildFeature(
+				deps(world),
+				setup(world, { tests: TESTS, verifier: ON }),
+				'1'
+			);
+			expect(got).toMatchObject({ kind: 'pull' });
+			expect(world.proofRuns).toEqual([]);
+			expect(bodyOf(world)).toContain(
+				'[Verifier, no spec: not verified, the Verifier gave no answer]'
+			);
 		});
 	});
 
@@ -7544,6 +8199,18 @@ describe('the limits of the Pull-check pass', () => {
 		expect(loggedOf(world, 'pullFix')).toMatchObject([{ round: 1, end: 'pushed' }]);
 	});
 
+	it('makes no Base merge when the base has moved on', async () => {
+		const world = makeWorld();
+		await redDraft(world);
+		world.trees.moveBase('main', 'base.txt', 'from the base\n');
+		await watch(world);
+
+		expect(world.trees.subjects(tree())[0]).toBe('Fix the Pull checks, round 1');
+		expect(world.trees.messages(tree()).some((m) => m.includes('Factory-Base: '))).toBe(false);
+		expect(world.trees.has(tree(), 'base.txt')).toBe(false);
+		expect(loggedOf(world, 'baseMerge')).toEqual([]);
+	});
+
 	describe("the round's Logbook entries", () => {
 		// the Logbook entries written since `from`: a Signal as +name or -name, any other by its kind
 		const since = (world: World, from: number) =>
@@ -8407,6 +9074,16 @@ describe('the Conflict fix in --watch', () => {
 			expect(pushesOf(world)).toBe(1);
 			expect(lastSaid(world)).toContain('npm ci');
 		});
+	});
+
+	it('makes no Base merge of its own: its merge commit is the only one, with no Factory-Base trailer', async () => {
+		const world = makeWorld();
+		await conflictingDraft(world);
+		await queue(watch(world), false);
+
+		expect(subjects(world)[0]).toBe('Merge origin/main into the branch, conflict fix round 1');
+		expect(world.trees.messages(tree()).some((m) => m.includes('Factory-Base: '))).toBe(false);
+		expect(loggedOf(world, 'baseMerge')).toEqual([]);
 	});
 
 	it('pushes one merge commit with a Factory-Conflicts trailer, keeping every commit Nightjar’s, before the next Feature', async () => {
@@ -13214,6 +13891,208 @@ describe('a Feature with a **Base:** line, as a botPulls Source makes one', () =
 	});
 });
 
+describe('a Ticket that fails the Ticket contract', () => {
+	const waitingOn = (world: World, id: string) =>
+		world.tracker.said(id).filter((c) => c.startsWith('**Waiting on you**'));
+	// a body with no "Acceptance criteria" heading
+	const bodyless = (world: World, id: string) => {
+		const item = world.tracker.items.get(id);
+		if (item) world.tracker.items.set(id, { ...item, body: 'Just do it.' });
+	};
+	const FAULT = 'It has no "Acceptance criteria" heading with a checklist under it';
+	const preflightOn = (world: World) => setup(world, { preflight: { enabled: true } });
+	// a lone issue: no sub-issues, so its body is its own Ticket
+	const lone = (world: World, body = 'Just do it.') => {
+		world.tracker.add({
+			id: '9',
+			title: 'Fix the typo',
+			assignees: ['ann'],
+			signals: ['go'],
+			body
+		});
+	};
+
+	it('is handed back with the Cause contract, labelled Ticket to fix, in the event, the Logbook and the Status note', async () => {
+		const world = makeWorld();
+		bodyless(world, '2');
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(world.happened).toContainEqual(
+			expect.objectContaining({ kind: 'needs-info', ticket: '2', cause: 'contract' })
+		);
+		expect(world.happened.at(-1)).toMatchObject({
+			kind: 'needs-info',
+			ticket: null,
+			cause: 'contract'
+		});
+		expect(handedCauses(world)).toEqual(['contract', 'contract']);
+		expect(world.tracker.note('1')).toContain('**Cause**: Ticket to fix');
+		expect(world.tracker.note('1')).not.toContain('Out of reach');
+	});
+
+	it('gives a Ticket of a Feature its own hand-back, and names the Ticket and its fault in the Feature’s comment, which tells the person to fix the Ticket’s body', async () => {
+		const world = makeWorld();
+		bodyless(world, '2');
+		await buildFeature(deps(world), setup(world), '1');
+
+		const [own = ''] = waitingOn(world, '2');
+		expect(own).toContain('Nightjar did not start this Ticket');
+		expect(own).toContain(FAULT);
+		const comments = world.tracker.said('1');
+		expect(comments).toHaveLength(1);
+		const [comment = ''] = comments;
+		expect(comment).toContain('- #2 Share the function: needs info');
+		expect(comment).toContain(FAULT);
+		expect(comment).toContain('Fix the body of #2 above');
+		expect(comment).not.toContain('answer its comments');
+		expect(comment).not.toContain('Deal with');
+	});
+
+	it('keeps "answer its comments" for a Ticket handed back with a question', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'ask';
+		await buildFeature(deps(world), setup(world), '1');
+
+		const [comment = ''] = world.tracker.said('1');
+		expect(comment).toContain('Deal with #2 above: answer its comments');
+		expect(comment).not.toContain('Fix the body');
+		expect(handedCauses(world)).toContain('question');
+		expect(handedCauses(world)).not.toContain('contract');
+	});
+
+	it('keeps Out of reach for a Session that changed no file', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'empty';
+		await buildFeature(deps(world), setup(world), '1');
+		expect(handedCauses(world)).toContain('outOfReach');
+		expect(handedCauses(world)).not.toContain('contract');
+	});
+
+	describe('on a lone issue', () => {
+		it('gets one hand-back comment, which lists each fault and tells the person to edit the body, then remove needs-info and add the Go', async () => {
+			const world = makeWorld();
+			lone(world, '**Model:**\nJust do it.');
+			await buildFeature(deps(world), setup(world), '9');
+
+			const comments = world.tracker.said('9');
+			expect(comments).toHaveLength(1);
+			const [comment = ''] = comments;
+			expect(comment).toMatch(/^\*\*Waiting on you\*\*: /);
+			expect(comment).toContain(FAULT);
+			expect(comment).toContain('Its **Model:** line has no value');
+			expect(comment).toContain('**Next step**');
+			expect(comment).toContain("Edit this issue's body to fix each fault above.");
+			expect(comment).toContain('on this Feature, remove `needs-info` and add `factory-go`');
+			for (const said of [
+				'answer its comments',
+				'Deal with',
+				'ready-for-agent',
+				'Out of reach',
+				'on this Ticket'
+			]) {
+				expect(comment).not.toContain(said);
+			}
+		});
+
+		it('says the same in the Status note, with the Cause Ticket to fix', async () => {
+			const world = makeWorld();
+			lone(world);
+			await buildFeature(deps(world), setup(world), '9');
+
+			const note = world.tracker.note('9') ?? '';
+			expect(note).toContain('**Waiting on you**: ');
+			expect(note).toContain('**Cause**: Ticket to fix');
+			expect(note).toContain(FAULT);
+			expect(note).toContain("Edit this issue's body to fix each fault above.");
+			expect(note).toContain('on this Feature, remove `needs-info` and add `factory-go`');
+			expect(note).not.toContain('answer its comments');
+			expect(note).not.toContain('Deal with');
+			expect(note).not.toContain('ready-for-agent');
+			// the one comment holds what the note holds: the fault and the Next step
+			const [comment = ''] = world.tracker.said('9');
+			expect(comment).toContain(nextStepText(loneContractStep(DEFAULT_SIGNAL_NAMES)));
+			expect(note).toContain(nextStepText(loneContractStep(DEFAULT_SIGNAL_NAMES)));
+		});
+
+		it('says the same when its branch holds a person’s commits, which go up in a draft', async () => {
+			const world = makeWorld();
+			lone(world);
+			world.trees.commitAsPerson(join(base, 'worktrees', '9-fix-the-typo'), 'Mine', 'mine.txt');
+			const got = await buildFeature(deps(world), setup(world), '9');
+
+			expect(got).toMatchObject({ kind: 'pull' });
+			const step = nextStepText(loneContractStep(DEFAULT_SIGNAL_NAMES));
+			const comments = world.tracker.said('9').filter((c) => c.startsWith('**Waiting on you**'));
+			expect(comments).toHaveLength(1);
+			const note = world.tracker.note('9') ?? '';
+			for (const said of [comments[0] ?? '', note]) {
+				expect(said).toContain('this issue does not meet the Ticket contract');
+				expect(said).toContain(FAULT);
+				expect(said).toContain(step);
+				for (const not of [
+					'answer its comments',
+					'Deal with',
+					'Fix the body of',
+					'ready-for-agent'
+				]) {
+					expect(said).not.toContain(not);
+				}
+			}
+			expect(note).toContain('**Cause**: Ticket to fix');
+			expect(world.happened.at(-1)).toMatchObject({
+				kind: 'needs-info',
+				ticket: null,
+				cause: 'contract'
+			});
+		});
+
+		it('starts no Session, hands the issue to a person with needs info, and records the Cause once', async () => {
+			const world = makeWorld();
+			lone(world);
+			const got = await buildFeature(deps(world), setup(world), '9');
+
+			expect(got).toMatchObject({ kind: 'nothing' });
+			expect(world.asked).toEqual([]);
+			expect(world.tracker.signalsOf('9')).toEqual(['needsInfo']);
+			expect(handedCauses(world, '9')).toEqual(['contract']);
+			expect(world.happened.filter((e) => e.kind === 'needs-info')).toEqual([
+				expect.objectContaining({ feature: '9', ticket: null, cause: 'contract' })
+			]);
+		});
+	});
+
+	describe('before the Preflight', () => {
+		it('hands a Feature back with no Preflight Session when every Ticket the run would start fails', async () => {
+			const world = makeWorld();
+			bodyless(world, '2');
+			bodyless(world, '3');
+			const got = await buildFeature(deps(world), preflightOn(world), '1');
+
+			expect(got).toMatchObject({ kind: 'nothing' });
+			expect(askedOf(world, 'preflight')).toEqual([]);
+			expect(world.asked).toEqual([]);
+			expect(ledger(world).filter((e) => e.step === 'preflight')).toEqual([]);
+			expect(handedCauses(world)).toContain('contract');
+		});
+
+		it('runs the Preflight as before when one Ticket meets the contract', async () => {
+			const world = makeWorld();
+			// #3 waits for #2, so #2 is the one Ticket the run would start, and it meets the contract
+			bodyless(world, '3');
+			await buildFeature(deps(world), preflightOn(world), '1');
+
+			expect(askedOf(world, 'preflight')).toHaveLength(1);
+			expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2']);
+		});
+
+		it('runs the Preflight as before when every Ticket meets the contract', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), preflightOn(world), '1');
+			expect(askedOf(world, 'preflight')).toHaveLength(1);
+		});
+	});
+});
+
 describe('the Status note', () => {
 	// each Session's sight of the Feature's note, as a person reading the Tracker would see it then
 	const watch = (world: World, id: string): (string | undefined)[] => {
@@ -15138,6 +16017,18 @@ describe('a Session the usage limit cut off is resumed after the reset', () => {
 		]);
 	});
 
+	it('makes no Base merge in the worktree that keeps the Session, as it takes in no merged pull request', async () => {
+		const world = makeWorld();
+		await cutInBuild(world);
+		world.trees.moveBase('main', 'base.txt', 'from the base\n');
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+
+		expect(world.trees.messages(tree()).some((m) => m.includes('Factory-Base: '))).toBe(false);
+		expect(loggedOf(world, 'baseMerge')).toEqual([]);
+		expect(ticketCommitted(world, '2')).toBe(true);
+		expect(has(world, 'base.txt')).toBe(false);
+	});
+
 	it('shows the Pause in the Logbook between the two halves of the Session', async () => {
 		const world = makeWorld();
 		await cutInBuild(world);
@@ -16757,6 +17648,8 @@ describe('a Workflow’s model and effort', () => {
 				return agent.judge(req);
 			case 'preflight':
 				return agent.preflight(req);
+			case 'verify':
+				return agent.verify(req);
 		}
 	};
 

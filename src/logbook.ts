@@ -59,7 +59,8 @@ const OwedNote = z.object({
 	pull: z.object({ url: z.string() }).nullable(),
 	next: z.array(z.string()).readonly().nullable(),
 	session: z.string().nullable(),
-	cause: CauseField
+	cause: CauseField,
+	faults: z.array(z.string()).readonly().optional()
 });
 
 // Where a fault happened, as structure: a `FaultPlace` (src/fault.ts) as is, so a reader never has to take it from the fault's sentence.
@@ -105,8 +106,20 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		// `review.fixRounds` as this run saw it: the fixes its Review may make, so at most one more round than that; left out where the Review is off, and in an entry from before builds recorded it
 		reviewFixRounds: z.number().optional()
 	}),
-	// factory.json's setup command ran in a new worktree
-	z.object({ kind: z.literal('setup'), command: z.string(), ok: z.boolean() }),
+	// factory.json's setup command ran in a new worktree; with `again: 'check'` it ran again in the Feature's worktree because the run's first check was red, and `checkAfter` says whether the check then passed (`green`) or was still red, so the fix rounds went on; `checkAfter` is left out when the setup failed and no check ran
+	z.object({
+		kind: z.literal('setup'),
+		command: z.string(),
+		ok: z.boolean(),
+		again: z.literal('check').optional(),
+		checkAfter: z.enum(['green', 'red']).optional()
+	}),
+	// the Base merge a build run makes before its first Ticket (docs/adr/0034): `base`, the ref it merged in, was taken into the branch as one commit (`merged`), or the merge would have conflicted and was undone, the branch left as it stood (`undone`). A run whose branch holds the base writes none.
+	z.object({
+		kind: z.literal('baseMerge'),
+		end: z.enum(['merged', 'undone']),
+		base: z.string()
+	}),
 	z.object({ kind: z.literal('ticketStarted') }),
 	// the Ticket's one commit on the branch; `alreadyDone` when that commit has no change in it, because the branch already did the Ticket's work and the check was green on it
 	z.object({

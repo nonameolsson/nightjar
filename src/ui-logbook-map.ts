@@ -169,8 +169,11 @@ const reviewKey = (run: number) => (run <= 1 ? 'review' : `review:${String(run)}
 // Which part a decision is about; null for one that belongs where the build already is, as a Signal or a pause. `review` is the Review of the run the entry is in (`reviewKey`).
 function entryKey(e: LogbookEntry, current: string | null): string | null {
 	switch (e.kind) {
-		case 'buildStarted':
 		case 'setup':
+			// a setup run again for a red check belongs to the Ticket whose check it was
+			return e.again === undefined || e.ticket === undefined ? 'start' : `ticket:${e.ticket}`;
+		case 'buildStarted':
+		case 'baseMerge':
 		case 'madeBySource':
 		case 'standingGo':
 		case 'skipped':

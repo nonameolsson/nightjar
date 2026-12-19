@@ -27,6 +27,7 @@ import {
 	faultCause,
 	passingFault,
 	placeText,
+	SetupFailure,
 	stackOf,
 	type FaultPlace,
 	type FaultRun
@@ -66,6 +67,21 @@ import {
 	preflightRemembered
 } from './preflight.js';
 import {
+	criteriaToVerify,
+	namedChecks,
+	NO_SPEC,
+	planSpecs,
+	holdsFile,
+	stageFiles,
+	verifyRun,
+	VERIFIER_RESULTS,
+	type StageFiles,
+	type VerifierPlan,
+	type VerifierResult,
+	type VerifierTarget
+} from './verifier.js';
+import { verifierSession } from './verifier-session.js';
+import {
 	feedbackRound,
 	feedbackRounds,
 	feedbackSection,
@@ -94,7 +110,7 @@ import { stopSentence, type FixStop } from './fix-stop.js';
 import { noteFor, type Logbook, type Note, type OwedWrite } from './logbook.js';
 import type { Owed } from './owed.js';
 import { DEFAULT_DAILY_USD } from './person-config.js';
-import { buildOrder, nextTicket, progress, waiting, type Waiting } from './plan.js';
+import { buildOrder, nextTicket, progress, startable, waiting, type Waiting } from './plan.js';
 import {
 	type ConflictFix,
 	hasConflictFixes,
@@ -157,6 +173,7 @@ import {
 	featureAfterRunStep,
 	featureStopStep,
 	feedbackStep,
+	loneContractStep,
 	mergedStep,
 	nextStepText,
 	noteStep,
@@ -394,6 +411,10 @@ export interface Deps {
 	readonly baseRuns: BaseRuns;
 	// the turns in the repo's base worktree, which the Base runs take too: a Proof run takes one (src/proof.ts)
 	readonly baseTurns: BaseTurns;
+	// writes the Verifier's specs into a folder of their own for a run; a folder under the machine's temp folder when left out (src/verifier.ts)
+	readonly stage?: StageFiles;
+	// whether the Feature's worktree already holds a file, which keeps a Verifier spec off that test's path; the disk when left out (src/verifier.ts)
+	readonly holds?: (folder: string, file: string) => Promise<boolean>;
 	readonly now: () => Date;
 	// waits between the Tries of a Session that ended on a Passing fault; a spec swaps it for a stand-in
 	readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -457,6 +478,15 @@ export interface Setup extends WorkflowSettings {
 	readonly preflight?: {
 		readonly enabled?: boolean;
 		// DEFAULT_PREFLIGHT's when it says nothing
+		readonly usd?: number;
+		readonly minutes?: number;
+		readonly model?: string;
+		readonly effort?: string;
+	};
+	// factory.json's verifier settings; the Verifier is off unless `enabled` is true, and no Workflow reaches them
+	readonly verifier?: {
+		readonly enabled?: boolean;
+		// DEFAULT_VERIFIER's when it says nothing
 		readonly usd?: number;
 		readonly minutes?: number;
 		readonly model?: string;
@@ -584,7 +614,8 @@ type Work =
 	| 'conflicts'
 	| 'feedback'
 	| 'reviewRound'
-	| 'preflight';
+	| 'preflight'
+	| 'verify';
 
 // What this run spent on one kind of work, after one Ticket or, with no Ticket, after all of them.
 interface Cost {
@@ -742,6 +773,8 @@ interface HandsTo {
 	readonly signal: 'needsInfo' | 'human';
 	readonly ask: Ask;
 	readonly cause: Cause;
+	// what a Lone issue lacks against the Ticket contract, which its Status note lists under the Cause
+	readonly faults?: readonly string[];
 }
 
 const NEXT: Step = { kind: 'next' };
@@ -982,7 +1015,11 @@ async function startFeature(
 		(line) => deps.say(`${hash(id)}: ${line}`)
 	);
 	// a worktree that keeps a Session the usage limit cut off stays as it stands until that Session goes on
-	if ((await tree.cutNote()) === null) await catchUpMerged(deps, tree, id);
+	if ((await tree.cutNote()) === null) {
+		await catchUpMerged(deps, tree, id);
+		// a build that a request for changes starts, with no Go, is a revisit pass: it merges no base (docs/adr/0034)
+		if (started === undefined) await baseMerge(deps, tree, id, note);
+	}
 	const built = await tree.built();
 	where.now = () => ({
 		place: SETUP,
@@ -1059,6 +1096,24 @@ async function catchUpMerged(
 			`${hash(id)}: the branch's merged pull request is in ${tree.at.base}, and what the branch did since clashes with it; it goes on as it was`
 		);
 	}
+}
+
+// The Base merge (docs/adr/0034): a branch that is behind its base takes the base in before its first Ticket, so no Ticket is built, checked or reviewed over code the base has since replaced. A clean merge is one commit that goes out with the run's next push, and setup runs again after it when a file it installs from changed. A merge that would conflict is undone and the run builds on the branch as it stood: the conflict is the Conflict fix's. No check runs for it alone.
+async function baseMerge(
+	deps: Pick<Deps, 'say'>,
+	tree: Pick<Worktree, 'at' | 'baseMerge'>,
+	id: ItemId,
+	note: Note
+): Promise<void> {
+	const got = await tree.baseMerge();
+	if (got === 'none') return;
+	const base = tree.at.base;
+	note({ kind: 'baseMerge', end: got === 'merged' ? 'merged' : 'undone', base });
+	deps.say(
+		got === 'merged'
+			? `${hash(id)}: merged ${base} into the branch, which was behind it`
+			: `${hash(id)}: merging ${base} into the branch would conflict; it goes on as it was, and a Conflict fix takes the conflict`
+	);
 }
 
 // Why setup runs again in a worktree it ran in before: the whole reason, which the comment on a failure gives, and the short one the line said gives.
@@ -1222,13 +1277,16 @@ interface Asking {
 	readonly cause: Cause;
 	readonly tickets: readonly NoteTicket[];
 	readonly session: string | null;
+	// what a Lone issue lacks against the Ticket contract, which its note lists under the Cause
+	readonly faults?: readonly string[];
 }
 
 // The Status note of a Feature that needs a person: Waiting on you, with the same sentence and Next step as the comment that asked, and its Cause.
-const waitingNote = ({ ask, cause, tickets, session }: Asking): NoteWrite => ({
+const waitingNote = ({ ask, cause, tickets, session, faults }: Asking): NoteWrite => ({
 	state: 'waiting',
 	sentence: ask.sentence,
 	cause,
+	...(faults === undefined ? {} : { faults }),
 	tickets,
 	pull: ask.pull === undefined ? null : { url: ask.pull.url },
 	next: ask.next.length > 0 ? ask.next : null,
@@ -1750,8 +1808,12 @@ class FeatureRun {
 		[];
 	// the Base failures its checks passed on this run, by base commit (docs/adr/0029)
 	private readonly baseRed = new Map<string, Set<string>>();
+	// whether the run reran setup for its first red check, which it does once
+	private readonly setupAgain = { used: false };
 	// each file's Proof verdict this run, for the draft's Proof section
 	private readonly proofs: ProofResult[] = [];
+	// the specs the Verifier wrote this build, kept in memory for each Review's run and thrown away with the build: never written to the branch
+	private verifierPlan: VerifierPlan | null = null;
 	private featureComments: Comment[] = [];
 	// the run's Feedback round that landed, whose feedback gets its replies after the push
 	private answered: Extract<FeedbackRoundEnd, { kind: 'answered' }> | null = null;
@@ -1773,6 +1835,8 @@ class FeatureRun {
 	private readonly handBackLinks = new Map<ItemId, string>();
 	// the Cause of each Ticket handed back this run, which the Feature's Cause comes from when it ends with Tickets waiting
 	private readonly ticketCauses = new Map<ItemId, Cause>();
+	// the Tickets handed back this run for failing the Ticket contract, with each one's faults, which the Feature's comment names; a Lone issue's is held for the run's end, which posts its one comment
+	private readonly contractFaults = new Map<ItemId, readonly string[]>();
 	// what a Feedback round that was thrown away asked of a person, whose comment is posted; the Status note at the end of the run says it
 	private feedbackAsk: Ask | null = null;
 	// where in the build the run is, which a fault that escapes it names
@@ -1990,6 +2054,9 @@ class FeatureRun {
 	private async runPreflight(): Promise<Step | PreflightStop> {
 		const on = this.setup.preflight;
 		if (on?.enabled !== true || this.built.size > 0) return NEXT;
+		// the Ticket contract is checked first, as it costs no Session: when every Ticket the run would start fails it, the loop hands each back, and no Preflight Session is paid for a Feature nothing of which is built
+		const toStart = startable(this.tickets, this.built);
+		if (toStart.length > 0 && toStart.every((t) => ticketFaults(t.body).length > 0)) return NEXT;
 		// a `buildable` this machine's ledger holds for the branch is not asked for twice, so a Go after a pause at the day's limit goes on to the Tickets
 		if (preflightRemembered(this.deps.spend.entries(), this.setup.repo, this.tree.at.branch)) {
 			return NEXT;
@@ -2186,6 +2253,7 @@ class FeatureRun {
 				quicking: (ticket, session, rounds, attempt) =>
 					this.building(ticket, 'quick', session, rounds, attempt),
 				rerunning: (ticket, session) => this.rerunning(ticket, session),
+				setupAgain: this.setupAgain,
 				log: (entry) => this.log({ ...entry, step: 'feedback' }),
 				note: this.note
 			},
@@ -2334,6 +2402,16 @@ class FeatureRun {
 		};
 	}
 
+	// A Lone issue that fails the Ticket contract: it is its own Feature, so the run's end hands it back in one comment that lists each fault, and its Status note says the same (`finish`). It gets no comment as a Ticket, and none asks for the ready Signal, which a Lone issue does not need. Here it only stops being built, and is counted as waiting on a person.
+	private holdLone(ticket: Ticket): void {
+		this.ticketCauses.set(ticket.id, 'contract');
+		const i = this.tickets.indexOf(ticket);
+		this.tickets[i] = {
+			...ticket,
+			signals: [...ticket.signals.filter((s) => s !== 'ready'), 'needsInfo']
+		};
+	}
+
 	// Takes the branch back to `before`; what the Ticket's work left is kept on an attempt branch, which the Logbook names with `why`.
 	private async throwAway(before: string, ticket: ItemId, why: string): Promise<string | null> {
 		const side = await this.tree.discard(before, ticket);
@@ -2456,6 +2534,11 @@ class FeatureRun {
 		takes: TakesPlan | null
 	): Promise<Step> {
 		if (faults.length > 0) {
+			this.contractFaults.set(ticket.id, faults);
+			if (ticket.id === this.feature.id) {
+				this.holdLone(ticket);
+				return NEXT;
+			}
 			await this.handBack(
 				ticket,
 				before,
@@ -2463,9 +2546,9 @@ class FeatureRun {
 					sentence: 'Nightjar did not start this Ticket: it does not meet the Ticket contract.',
 					cause: faults.map((f) => `- ${f}`).join('\n')
 				},
-				'retry',
-				// Nightjar cannot build the Ticket as it stands
-				'outOfReach',
+				'contract',
+				// the Ticket's body is what to fix
+				'contract',
 				`it fails the Ticket contract: ${faults.join(' ')}`,
 				null
 			);
@@ -3255,6 +3338,7 @@ class FeatureRun {
 				quicking: (ticket, session, rounds, attempt) =>
 					this.building(ticket, 'quick', session, rounds, attempt),
 				rerunning: (ticket, session) => this.rerunning(ticket, session),
+				setupAgain: this.setupAgain,
 				log: (entry) => this.log({ ...entry, step: 'proof' }),
 				note: this.note
 			},
@@ -3413,6 +3497,7 @@ class FeatureRun {
 				quicking: (ticket, session, rounds, attempt) =>
 					this.building(ticket, 'quick', session, rounds, attempt),
 				rerunning: (ticket, session) => this.rerunning(ticket, session),
+				setupAgain: this.setupAgain,
 				log: (entry, work) => {
 					this.log(entry, work, o.stepRound);
 				},
@@ -3455,7 +3540,8 @@ class FeatureRun {
 			| 'step'
 			| 'feedback'
 			| 'reviewRound'
-			| 'preflight',
+			| 'preflight'
+			| 'verify',
 		session: string,
 		rounds: { readonly round: number | null; readonly rounds: number | null },
 		attempt = 1,
@@ -3560,13 +3646,28 @@ class FeatureRun {
 				await this.letGo(this.pausedEnd(paused.why, this.pausedUntil(paused)));
 				return { kind: 'paused', ...paused };
 			}
-			const next = featureAfterRunStep(this.setup.signals, {
-				waiting: left,
-				red: false
-			});
+			// a Lone issue that fails the Ticket contract is its own Feature: the one comment names its faults, and its Next step is an edit of its body
+			const loneFaults = this.feature.lone === true ? this.contractFaults.get(id) : undefined;
+			const next =
+				loneFaults === undefined
+					? featureAfterRunStep(this.setup.signals, {
+							waiting: left,
+							red: false,
+							contract: [...this.contractFaults.keys()]
+						})
+					: loneContractStep(this.setup.signals);
 			const why =
-				last.kind === 'repeated' ? `Tickets keep failing: ${last.why}` : 'it built nothing';
-			const cause = last.kind === 'repeated' ? REPEATED_CAUSE : this.ticketsCause(left);
+				last.kind === 'repeated'
+					? `Tickets keep failing: ${last.why}`
+					: loneFaults === undefined
+						? 'it built nothing'
+						: `it fails the Ticket contract: ${loneFaults.join(' ')}`;
+			const cause: Cause =
+				last.kind === 'repeated'
+					? REPEATED_CAUSE
+					: loneFaults === undefined
+						? this.ticketsCause(left)
+						: 'contract';
 			const outside = this.blockedOf(left);
 			const blocking = this.blockingRecord(left, {
 				red: false,
@@ -3583,15 +3684,22 @@ class FeatureRun {
 			});
 			this.note({ kind: 'handed', to: 'needsInfo', why, cause, ...blocking });
 			const waitsOn = last.kind === 'repeated' ? null : blockingHeadline(outside, hash);
-			const nothing: Ask = {
-				sentence:
-					last.kind === 'repeated'
-						? 'Nightjar stopped building this Feature and built nothing.'
-						: `Nightjar built nothing for this Feature.${waitsOn === null ? '' : ` ${waitsOn}`}`,
-				cause: `${repeated}${waitingList(left, hash, this.blocked)}`,
-				next
-			};
-			await this.letGo(this.askEnd('needsInfo', nothing, cause));
+			const nothing: Ask =
+				loneFaults === undefined
+					? {
+							sentence:
+								last.kind === 'repeated'
+									? 'Nightjar stopped building this Feature and built nothing.'
+									: `Nightjar built nothing for this Feature.${waitsOn === null ? '' : ` ${waitsOn}`}`,
+							cause: `${repeated}${waitingList(left, hash, this.blocked, this.contractFaults)}`,
+							next
+						}
+					: {
+							sentence: 'Nightjar built nothing: this issue does not meet the Ticket contract.',
+							cause: loneFaults.map((f) => `- ${f}`).join('\n'),
+							next
+						};
+			await this.letGo(this.askEnd('needsInfo', nothing, cause, loneFaults));
 			return { kind: 'nothing', waiting: left };
 		}
 
@@ -3717,17 +3825,24 @@ class FeatureRun {
 				: null;
 		// one sentence, naming Tickets by the Tracker's reference, so the comment and the Status note read identically; the pull request body says it in the past tense, and leaves out what the Tickets wait on, which is the Feature's state and goes stale
 		const stops = !paused && (left.length > 0 || red !== null || repeated !== '');
+		// a Lone issue that fails the Ticket contract, on a branch that holds commits already (a person's, or an earlier run's), is handed back as with nothing ahead: its faults, and an edit of its body as the Next step
+		const loneFaults =
+			this.feature.lone === true && red === null && last.kind !== 'repeated'
+				? this.contractFaults.get(id)
+				: undefined;
 		const stoppedIn = (tense: Tense) =>
-			stoppedSentence(
-				{
-					left,
-					red,
-					repeated: last.kind === 'repeated' ? last.why : null,
-					name: (n) => tracker.reference(n).text,
-					lone: this.feature.lone === true
-				},
-				tense
-			);
+			loneFaults !== undefined
+				? `${tense === 'now' ? 'Stopped' : 'it stopped'}: this issue does not meet the Ticket contract.`
+				: stoppedSentence(
+						{
+							left,
+							red,
+							repeated: last.kind === 'repeated' ? last.why : null,
+							name: (n) => tracker.reference(n).text,
+							lone: this.feature.lone === true
+						},
+						tense
+					);
 		const stopped = stops ? `${stoppedIn('now')}${waitsOn === null ? '' : ` ${waitsOn}`}` : null;
 		// what the pushed branch changes that no Ticket asked for, found by this code and never by a Session (docs/adr/0050); it runs whether the Review or Publish is on or off
 		const tripped = await this.tripwires(done);
@@ -3825,17 +3940,23 @@ class FeatureRun {
 		if (stopped !== null) {
 			const waits = `${String(left.length)} Ticket${left.length === 1 ? '' : 's'} wait`;
 			const branch = this.tree.at.branch;
-			const next = featureAfterRunStep(this.setup.signals, {
-				waiting: left,
-				red: red !== null,
-				broken: red?.broken === true,
-				check: { command: this.setup.check, branch }
-			});
+			const next =
+				loneFaults === undefined
+					? featureAfterRunStep(this.setup.signals, {
+							waiting: left,
+							red: red !== null,
+							broken: red?.broken === true,
+							contract: [...this.contractFaults.keys()],
+							check: { command: this.setup.check, branch }
+						})
+					: loneContractStep(this.setup.signals);
 			const why = red
 				? `the check ${red.broken === true ? 'could not run' : 'fails'} after ${hash(red.ticket)}`
 				: last.kind === 'repeated'
 					? `Tickets keep failing: ${last.why}`
-					: waits;
+					: loneFaults === undefined
+						? waits
+						: `it fails the Ticket contract: ${loneFaults.join(' ')}`;
 			// a check that could not run at all is the machine's; one that ran and stayed red is the code's
 			const cause: Cause = red
 				? red.broken === true
@@ -3873,10 +3994,15 @@ class FeatureRun {
 						});
 			// with a red check, a list of waiting Tickets only when there are some; a stop on waiting Tickets is the list
 			const waitingPart =
-				red === null || left.length > 0 ? waitingList(left, hash, this.blocked) : '';
+				loneFaults !== undefined
+					? loneFaults.map((f) => `- ${f}`).join('\n')
+					: red === null || left.length > 0
+						? waitingList(left, hash, this.blocked, this.contractFaults)
+						: '';
 			ask = {
 				signal: 'needsInfo',
 				cause,
+				...(loneFaults === undefined ? {} : { faults: loneFaults }),
 				ask: {
 					sentence: stopped,
 					cause: [repeated.trim(), failed, waitingPart].filter((p) => p !== '').join('\n\n'),
@@ -3953,7 +4079,7 @@ class FeatureRun {
 		paused: Pause | null,
 		pausedUntil: string | undefined
 	): FeatureEnd {
-		if (ask !== null) return this.askEnd(ask.signal, ask.ask, ask.cause);
+		if (ask !== null) return this.askEnd(ask.signal, ask.ask, ask.cause, ask.faults);
 		// a pause still puts the Go back
 		if (this.feedbackAsk !== null) {
 			return {
@@ -3977,20 +4103,26 @@ class FeatureRun {
 	}
 
 	// The Status note of a Feature this run hands to a person, its sentence with why the Preflight gave no answer, and its Cause.
-	private waitingNote(ask: Ask, cause: Cause): NoteWrite {
+	private waitingNote(ask: Ask, cause: Cause, faults?: readonly string[]): NoteWrite {
 		return waitingNote({
 			ask: { ...ask, sentence: this.said(ask.sentence) },
 			cause,
 			tickets: this.listed(),
-			session: this.session
+			session: this.session,
+			...(faults === undefined ? {} : { faults })
 		});
 	}
 
-	// The run hands its Feature to a person: the Status note with its Cause, `signal`, and the comment that asks.
-	private askEnd(signal: 'needsInfo' | 'human', ask: Ask, cause: Cause): FeatureEnd {
+	// The run hands its Feature to a person: the Status note with its Cause, `signal`, and the comment that asks. `faults`, of a Lone issue that fails the Ticket contract, the note lists under its Cause as the comment does.
+	private askEnd(
+		signal: 'needsInfo' | 'human',
+		ask: Ask,
+		cause: Cause,
+		faults?: readonly string[]
+	): FeatureEnd {
 		return {
 			signal,
-			note: this.waitingNote(ask, cause),
+			note: this.waitingNote(ask, cause, faults),
 			comment: askText(this.feature.id, ask, this.session, this.deps.tracker.owner)
 		};
 	}
@@ -4105,6 +4237,9 @@ class FeatureRun {
 		this.place = { kind: 'review' };
 		// the Spec axis is shown the Proof results
 		const proofs = await this.proofsFor(done);
+		// the Verifier's specs run before each Review, so a Review round's change is held to them again
+		const verified = await this.verify(done);
+		if (verified.kind === 'paused') return { paused: verified.pause };
 		return reviewFeature(
 			this.deps,
 			this.setup,
@@ -4118,8 +4253,114 @@ class FeatureRun {
 			(e) => this.log(e),
 			this.note,
 			evidence,
-			proofs
+			proofs,
+			verified.results
 		);
+	}
+
+	// The Tickets the Verifier holds the branch to: those built, in the order built, or for a Lone issue the Feature itself.
+	private verifierTargets(done: readonly Ticket[]): VerifierTarget[] {
+		return this.feature.lone === true
+			? [{ ticket: this.feature.id, title: this.feature.title, body: this.feature.body }]
+			: done.map((t) => ({ ticket: t.id, title: t.title, body: t.body }));
+	}
+
+	// The Verifier (src/verifier.ts), when factory.json switches it on: one result for each acceptance criterion of the Tickets built. Its Session runs once in a build, and writes the specs, which are kept in memory and never committed; each Review runs them again, on the base and on the branch as it stands. It fails open: it never stops a build, and a Session that gives no answer, a worktree that will not open or a spec that cannot run leaves its criteria `not verified`, with why. Only a pause ends it. A note Feature has no code to verify.
+	private async verify(
+		done: readonly Ticket[]
+	): Promise<
+		| { readonly kind: 'results'; readonly results: readonly VerifierResult[] }
+		| { readonly kind: 'paused'; readonly pause: Pause }
+	> {
+		const { deps, setup } = this;
+		const none = { kind: 'results', results: [] } as const;
+		if (setup.verifier?.enabled !== true || this.output.output === 'note') return none;
+		const targets = this.verifierTargets(done);
+		const criteria = criteriaToVerify(targets);
+		if (criteria.length === 0) return none;
+		const tests = setup.tests ?? [];
+		const say = (line: string) => deps.say(`${hash(this.feature.id)}: ${line}`);
+		const unverified = (reason: string) => ({
+			kind: 'results' as const,
+			results: criteria.map((c): VerifierResult => ({ ...c, result: 'not verified', reason }))
+		});
+		if (tests.length === 0) {
+			say('Verifier: factory.json names no `tests` to run a spec with');
+			return unverified(NO_SPEC.noTests);
+		}
+		let plan = this.verifierPlan;
+		if (plan === null) {
+			const day = this.dailyPause();
+			if (day !== null) {
+				say(`Verifier: not run, ${day}`);
+				return unverified(NO_SPEC.noAnswer);
+			}
+			const end = await verifierSession({
+				codingAgent: deps.codingAgent,
+				newId: deps.newId,
+				say: deps.say,
+				sleep: deps.sleep,
+				now: deps.now,
+				allowance: allowanceOf(deps),
+				...(setup.signal === undefined ? {} : { signal: setup.signal }),
+				caps: {
+					...(setup.verifier.usd === undefined ? {} : { usd: setup.verifier.usd }),
+					...(setup.verifier.minutes === undefined ? {} : { minutes: setup.verifier.minutes })
+				},
+				feature: this.feature,
+				tickets: targets.map((t) => ({
+					id: t.ticket,
+					title: t.title,
+					criteria: criteriaToVerify([t]).map((c) => c.criterion)
+				})),
+				named: criteria.filter((c) => namedChecks(c.criterion, tests).length > 0),
+				tests,
+				tree: this.tree,
+				log: (entry) => this.log(entry),
+				building: (session, attempt) => this.building(null, 'verify', session, NO_ROUND, attempt)
+			});
+			if (end.kind === 'paused')
+				return { kind: 'paused', pause: { why: end.why, ...pauseFacts(end) } };
+			// a stop by a person ends the Review's own Sessions too, and nothing is written of it
+			if (end.kind === 'aborted') return unverified(NO_SPEC.noAnswer);
+			plan = planSpecs(criteria, end.kind === 'answered' ? end.answer : null, tests);
+			this.verifierPlan = plan;
+		}
+		let results: VerifierResult[];
+		try {
+			results = await verifyRun(
+				{
+					openBaseWorktree: deps.openBaseWorktree,
+					runSetup: deps.runSetup,
+					runCheck: deps.runProof,
+					turns: deps.baseTurns,
+					holds: deps.holds ?? holdsFile,
+					stage: deps.stage ?? stageFiles,
+					say: deps.say
+				},
+				{
+					criteria,
+					plan,
+					tests,
+					from: this.tree.at.folder,
+					base: await this.tree.baseCommit(),
+					head: await this.tree.head(),
+					root: setup.root,
+					worktrees: setup.worktrees,
+					gitEnv: setup.env,
+					runEnv: envOf(setup),
+					...(setup.setupCommand === undefined ? {} : { setupCommand: setup.setupCommand }),
+					...(setup.loadFailure === undefined ? {} : { loadFailure: setup.loadFailure })
+				}
+			);
+		} catch (fault) {
+			say(`Verifier: the run failed: ${why(fault)}`);
+			return unverified('the Verifier run failed');
+		}
+		const count = (name: (typeof VERIFIER_RESULTS)[number]) =>
+			results.filter((r) => r.result === name).length;
+		say(`Verifier: ${VERIFIER_RESULTS.map((n) => `${String(count(n))} ${n}`).join(', ')}`);
+		return { kind: 'results', results };
 	}
 
 	// On a complete Feature, while the Review has issues a Session should fix: a Review round on those, then the Review again, up to review.fixRounds in the build. A round that fails ends them, the Review before it the last; one a person stops ends the run. `open` says why a person must look: a round that failed, rounds that ran out on changes, or issues only a person can settle. With review.fixRounds 0 the Review is advisory, and hands nothing to a person.
@@ -4255,6 +4496,7 @@ class FeatureRun {
 				quicking: (ticket, session, quick, attempt) =>
 					this.building(ticket, 'quick', session, quick, attempt),
 				rerunning: (ticket, session) => this.rerunning(ticket, session),
+				setupAgain: this.setupAgain,
 				log: (entry) => this.log({ ...entry, step: 'reviewRound' }),
 				note: this.note
 			},
@@ -4478,6 +4720,8 @@ interface FixContext {
 	readonly log: (entry: LogEntry, work: Work) => void;
 	// shows the check run again before the first fix round, which is no Session and no round
 	readonly rerunning: (ticket: ItemId | null, session: string) => void;
+	// whether the run reran setup for its first red check yet; left out where no run counts it (a revisit pass's fix), which reruns none
+	readonly setupAgain?: { used: boolean };
 	// writes the Feature's Logbook
 	readonly note: Note;
 }
@@ -4494,6 +4738,46 @@ const checkEnvOf = (setup: Setup, o: Pick<FixWork, 'ticket' | 'of' | 'ticketChec
 		envOf(setup),
 		o.ticketCheck === true || (o.ticket !== null && (o.of.kind === 'build' || o.of.kind === 'step'))
 	);
+
+// A run's first red check, before any fix round, when the repo has a `setup` command: setup runs again in the worktree, outside the sandbox, and then the check. A check that fails on dependencies that are missing or half installed fails the same way whatever the Feature's code holds, and no fix round can mend it, as a Session has no network. Nightjar matches no error text: the rerun's result tells the worktree's fault from the code's. A green check is the worktree's fault mended and the fix rounds never run; a red one is the code's, and they go on as they always did. Once per run (`ctx.setupAgain`), none for a check that could not run, a repo with no `setup`, or a context with no run to count it in. The time counts toward the run's, as it passes on its clock, and no Session is charged. A setup that fails here is thrown as a SetupFailure, the machine's, before any fix round.
+async function rerunSetupFirst(
+	ctx: FixContext,
+	o: FixWork,
+	check: CheckResult
+): Promise<{ readonly check: CheckResult; readonly halt?: Halt }> {
+	const { deps, setup, tree, setupAgain } = ctx;
+	const command = setup.setupCommand;
+	if (setupAgain === undefined || setupAgain.used || command === undefined) return { check };
+	if (check.ok || check.broken === true) return { check };
+	setupAgain.used = true;
+	const at = { ...(o.ticket === null ? {} : { ticket: o.ticket }), session: o.sessionId };
+	deps.say(`${o.name}: the check fails, running setup again before any fix round: ${command}`);
+	// a stop by a person may come while either command runs, and ends the run: what it cut short is no fault
+	const stopped = () => setup.signal?.aborted === true;
+	const got = await deps.runSetup(command, tree.at.folder, envOf(setup));
+	if (stopped()) return { check, halt: { kind: 'aborted' } };
+	if (!got.ok) {
+		ctx.note({ kind: 'setup', command, ok: false, again: 'check', ...at });
+		throw new SetupFailure(
+			`the setup command \`${command}\` could not run again, since the check failed and no fix round can reinstall\n${got.tail}`,
+			{ command, folder: tree.at.folder }
+		);
+	}
+	await tree.markSetUp();
+	deps.say(`${o.name}: setup ran again, running the check again`);
+	ctx.rerunning(o.ticket, o.sessionId);
+	const again = await deps.runCheck(setup.check, tree.at.folder, checkEnvOf(setup, o));
+	ctx.note({
+		kind: 'setup',
+		command,
+		ok: true,
+		again: 'check',
+		checkAfter: again.ok ? 'green' : 'red',
+		...at
+	});
+	if (stopped()) return { check: again, halt: { kind: 'aborted' } };
+	return { check: again };
+}
 
 // The check run once more on the same commit when it is red on failing tests, none in a file the Feature changed: a failure the Feature cannot have caused may be a flake. Nightjar has only the check command, so it is the whole check, on the Feature's commit. `failing` are the tests it asks about, the check's own but for the Base failures already known. `outside` is the re-run's failing tests outside the change when it stays red, which the fix rounds tell the Session, and `all` says every one of them is; `flaky` when it is green.
 async function rerunBeforeFixing(
@@ -4715,6 +4999,21 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 			};
 		}
 		check = first.check;
+	}
+	// the run's first red check may be the worktree's fault: setup runs again, and the check, before any fix round
+	const reinstalled = await rerunSetupFirst(ctx, o, check);
+	check = reinstalled.check;
+	if (reinstalled.halt !== undefined) {
+		const rounds = o.resumed?.rounds ?? 0;
+		return {
+			check,
+			spent,
+			summaries,
+			assumptions,
+			rounds,
+			quickRounds,
+			halt: reinstalled.halt
+		};
 	}
 	// the fix rounds that began, one that gave up too; a resumed piece of work goes on from those before its cut
 	let rounds = o.resumed?.rounds ?? 0;
@@ -6230,7 +6529,9 @@ async function reviewFeature(
 	note: Note,
 	// the screenshots the build's capture took, for the Spec axis alone
 	evidence?: ReviewEvidence,
-	proofs: readonly ProofResult[] = []
+	proofs: readonly ProofResult[] = [],
+	// the Verifier's result for each acceptance criterion, when it ran; they join the Review as the Proof results do
+	verified: readonly VerifierResult[] = []
 ): Promise<Review | null | { readonly paused: Pause }> {
 	const before = await tree.head();
 	const review = (axis: ReviewAxis) =>
@@ -6257,7 +6558,7 @@ async function reviewFeature(
 	if (standards.kind === 'paused') return { paused: standards.pause };
 	if (spec.kind === 'paused') return { paused: spec.pause };
 	// the Proof results and the declines take part in the join: an unverified criterion is an issue a round may decline
-	return joinAxes({ standards, spec }, proofs, declined);
+	return joinAxes({ standards, spec }, proofs, declined, verified);
 }
 
 // One axis of the Review: its Session, through the Session runner, logged with its axis.
@@ -6505,19 +6806,27 @@ function whatFailed(o: {
 }
 
 // `name` is how the place the list goes names a Ticket: #N on the Tracker, its reference on the Code host. `blocked`, what the Blocking Features reader found, names the Blocking Feature of a Ticket that waits outside the Feature; with none found for it, the line says only that its blocker is outside.
+// `contract`, the faults of each Ticket this run handed back for failing the Ticket contract, are listed under its line, so the comment alone names what to fix.
 function waitingList(
 	left: readonly Waiting[],
 	name: (id: ItemId) => string,
-	blocked: readonly BlockedTicket[]
+	blocked: readonly BlockedTicket[],
+	contract: ReadonlyMap<ItemId, readonly string[]> = new Map()
 ): string {
 	if (left.length === 0) return 'No Ticket is waiting.';
+	const faultsOf = (w: Waiting) => {
+		const faults = contract.get(w.id);
+		return faults === undefined
+			? ''
+			: `, it fails the Ticket contract:\n${faults.map((f) => `  - ${f}`).join('\n')}`;
+	};
 	const outside = (w: Waiting) =>
 		blockingLine(
 			blocked.find((b) => b.ticket.id === w.id && b.blocker === w.blocker),
 			name
 		);
 	const line = (w: Waiting) =>
-		`- ${name(w.id)} ${w.title}: ${w.why}${w.blocker === undefined ? '' : ` ${name(w.blocker)}`}${w.outside ? outside(w) : ''}`;
+		`- ${name(w.id)} ${w.title}: ${w.why}${w.blocker === undefined ? '' : ` ${name(w.blocker)}`}${w.outside ? outside(w) : ''}${faultsOf(w)}`;
 	return `Waiting:\n\n${left.map(line).join('\n')}`;
 }
 
@@ -6744,6 +7053,7 @@ function costSection(
 	if (has(null, 'preflight')) lines.unshift(`- Preflight: ${dollars(sum(null, 'preflight'))}`);
 	lines.push(...stepLines(costs));
 	if (has(null, 'feedback')) lines.push(`- Feedback round: ${dollars(sum(null, 'feedback'))}`);
+	if (has(null, 'verify')) lines.push(`- Verifier: ${dollars(sum(null, 'verify'))}`);
 	if (has(null, 'review')) lines.push(`- Review: ${dollars(sum(null, 'review'))}`);
 	if (has(null, 'reviewRound')) lines.push(`- Review rounds: ${dollars(sum(null, 'reviewRound'))}`);
 	const head = `## Cost\n\nEstimated cost of this run: ${dollars(spent)}.`;

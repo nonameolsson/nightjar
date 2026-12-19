@@ -77,7 +77,8 @@
 		"tests-do-the-new-tests-prove-anything",
 		"tracker-and-codehost",
 		"tripwires-guard-more-of-your-files",
-		"trusted-whose-comments-reach-the-agent"
+		"trusted-whose-comments-reach-the-agent",
+		"verifier-test-each-acceptance-criterion"
 	],
 	"custom-adapters": [
 		"custom-adapter-modules",
@@ -223,6 +224,12 @@
 		"trackertype",
 		"tripwires",
 		"trusted",
+		"verifier",
+		"verifiereffort",
+		"verifierenabled",
+		"verifierminutes",
+		"verifiermodel",
+		"verifierusd",
 		"workflows",
 		"workflowsname",
 		"workflowsnameallowedcommands",
@@ -619,6 +626,7 @@
 		"steps"
 	],
 	"preflight": [
+		"before-the-preflight",
 		"check-a-feature-before-the-go-nightjar-preflight",
 		"what-it-answers",
 		"what-it-does"
@@ -655,7 +663,8 @@
 		"what-nightjar-does",
 		"what-things-cost",
 		"when-github-or-the-network-drops",
-		"when-nightjar-needs-you"
+		"when-nightjar-needs-you",
+		"when-the-base-has-moved-on"
 	],
 	"settings": ["every-key", "your-own-settings"],
 	"signals": [
@@ -691,6 +700,7 @@
 		"a-lone-issue",
 		"a-standing-go-from-a-source",
 		"a-ticket-the-branch-already-did",
+		"a-ticket-whose-body-fails-the-contract",
 		"on-azure-devops-boards",
 		"on-github",
 		"the-cause-of-a-hand-back",
@@ -720,7 +730,9 @@
 		"still-stuck",
 		"the-agent-couldnt-run-a-command",
 		"the-check-fails-on-every-ticket",
+		"the-check-fails-on-missing-dependencies",
 		"the-check-stayed-red-after-a-ticket",
+		"the-connection-drops-while-nightjar-runs",
 		"the-costs-look-about-twice-what-they-should",
 		"troubleshooting"
 	],
@@ -754,6 +766,11 @@
 		"your-move"
 	],
 	"unattended": ["a-pause-on-the-usage-limit", "keep-the-login", "run-unattended"],
+	"verifier": [
+		"verifier-each-acceptance-criterion-tested-by-a-spec",
+		"what-it-does",
+		"what-the-draft-shows"
+	],
 	"words": [
 		"ai-coding-words",
 		"building-and-checking",

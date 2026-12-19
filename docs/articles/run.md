@@ -50,9 +50,24 @@ For each Ticket, in Build order, Nightjar:
 
 Then it reviews the whole change, fixes what the Review found, pushes the branch and opens a **draft** pull request. A **Status note** comment on the Feature says where it stands throughout.
 
+Before the first Ticket, a run merges your base branch into the Feature's branch when the branch is behind it: see [When the base has moved on](#when-the-base-has-moved-on).
+
 A test that fails outside the Feature's files may be your base branch's fault, not the Feature's. Nightjar checks that and costs the Feature no round for it: see [When the check is red](red-check.md).
 
 A Ticket that waits on a Ticket of another Feature waits for that Feature to merge. See [A Feature that waits on another Feature](troubleshooting.md#a-feature-that-waits-on-another-feature).
+
+## When the base has moved on
+
+A Feature keeps one branch across runs, and your base branch moves while it waits. Each run ([`--watch`](reference/cli.md#nightjar-build), [`--once`](reference/cli.md#nightjar-build) or [`nightjar build`](reference/cli.md#nightjar-build)) starts with a **Base merge**: after it opens the Feature's worktree, and before setup, Nightjar merges the base into the branch when the branch is behind it. Every Ticket is then built, checked and reviewed on the code the base has now, so a fix on the base reaches the branch before a fix round pays for the failure it had.
+
+A clean merge is one commit, `Merge origin/main into the branch`, with a `Factory-Base` trailer that names the base commit. It goes out with the run's next push. No check runs for the merge alone: the run's next check covers it. Setup runs again when the merge changed a file it installs from, such as a lock file, `.nvmrc` or `mise.toml`.
+
+- **A merge that would conflict is undone.** The branch stays exactly as it was, and the run builds on it. Resolving the conflict is the [Conflict fix](words.md)'s, where you turned it on.
+- **A branch that already holds the base gets no commit.** A branch with no commit of its own moves to the base with none.
+- **It runs with or without a draft**, and whether or not you engaged with it. No `factory.json` key turns it off, and it is never a rebase.
+- **It does not run** in a worktree that keeps a Session the usage limit cut off, or in a Feedback round, Pull-check fix or Conflict fix that no Go started.
+
+The Logbook records each Base merge, merged or undone, and [`nightjar ui`](reference/cli.md#nightjar-ui) shows it under the part where the build starts. The draft's body does not mention it.
 
 ## Before it builds
 

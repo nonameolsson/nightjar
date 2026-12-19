@@ -10,6 +10,8 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 | `ready-for-human`          | `ready-for-human`    | Requires human implementation            |
 | `wontfix`                  | `wontfix`            | Will not be actioned                     |
 
+`ready-for-agent` is also Nightjar's ready Signal (`src/signals.ts`), which belongs to a Ticket alone. Put it on a Ticket, a sub-issue of a Feature, only. A Lone issue or a Feature gets the Go (`factory-go`) instead: Nightjar ignores `ready-for-agent` there and leaves it on, so the issue later shows it beside `ready-for-human` (#1354).
+
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
 Edit the "Label in our tracker" column to match whatever vocabulary you actually use.

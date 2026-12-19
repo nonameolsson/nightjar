@@ -8,7 +8,8 @@ import {
 	DEFAULT_EXPLORE,
 	DEFAULT_PREFLIGHT,
 	DEFAULT_REACH,
-	DEFAULT_REVIEW_FIX_ROUNDS
+	DEFAULT_REVIEW_FIX_ROUNDS,
+	DEFAULT_VERIFIER
 } from '../src/config.js';
 import { MAX_REFERENCED } from '../src/explore.js';
 import { RENEW_MS } from '../src/github/app-token.js';
@@ -87,6 +88,11 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		'DEFAULT_PREFLIGHT',
 		`\`usd\` (default ${String(DEFAULT_PREFLIGHT.usd)}) and \`minutes\` (default ${String(DEFAULT_PREFLIGHT.minutes)}) cap it`
 	],
+	[
+		'configure.md',
+		'DEFAULT_VERIFIER',
+		`, and Nightjar runs them. \`usd\` (default ${String(DEFAULT_VERIFIER.usd)}) and \`minutes\` (default ${String(DEFAULT_VERIFIER.minutes)}) cap it`
+	],
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
 	['nightjar-app.md', 'APP_PORT', `serves a page on \`http://127.0.0.1:${String(APP_PORT)}\``],
 	[
@@ -112,6 +118,11 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		`| $${String(LIMITS.ticketUsd)} | [\`limits.ticketUsd\`](reference/factory-json.md#limitsticketusd) |`
 	],
 	['limits.md', 'DEFAULT_DAILY_USD', `| $${daily} | \`dailyUsd\` in config.json |`],
+	[
+		'limits.md',
+		'DEFAULT_VERIFIER',
+		`| Spend and minutes per Verifier | $${String(DEFAULT_VERIFIER.usd)}, ${String(DEFAULT_VERIFIER.minutes)} | [\`verifier.usd\`](reference/factory-json.md#verifierusd), [\`verifier.minutes\`](reference/factory-json.md#verifierminutes) |`
+	],
 	['survey.md', 'SURVEY_USD', `one session of at most $${String(SURVEY_USD)} and 10 minutes`],
 	['explore.md', 'MAX_REFERENCED', `puts up to ${String(MAX_REFERENCED)} of them in the prompt`],
 	[

@@ -494,6 +494,10 @@ describe('runningStage', () => {
 		expect(runningStage({ step: 'feedback', ticket: null })).toBe('feedback');
 		expect(runningStage({ step: 'preflight', ticket: null })).toBe('preflight');
 	});
+
+	it('counts the Verifier’s Session as part of the Review', () => {
+		expect(runningStage({ step: 'verify', ticket: null })).toBe('review');
+	});
 });
 
 describe('stoppedAt', () => {

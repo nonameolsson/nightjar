@@ -6,6 +6,7 @@ import type { LimitWarning, PauseData } from './limit.js';
 export type Cause =
 	| 'question'
 	| 'outOfReach'
+	| 'contract'
 	| 'review'
 	| 'check'
 	| 'pullChecks'
@@ -93,7 +94,8 @@ export interface Building {
 		| 'conflicts'
 		| 'feedback'
 		| 'reviewRound'
-		| 'preflight';
+		| 'preflight'
+		| 'verify';
 	// a build's question round, a Quick round or a fix round, of how many there may be (none for the flake re-run of the check, which is no round); for a Pull-check fix or a Conflict fix, its round of the pull request's; for a Review round, its round of the build's
 	readonly round: number | null;
 	readonly rounds: number | null;

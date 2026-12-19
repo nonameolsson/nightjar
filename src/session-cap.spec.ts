@@ -54,6 +54,13 @@ describe('the cap of a Session in a step', () => {
 		expect(cap('build')).toBe(15);
 	});
 
+	it('gives the Verifier its own cap, $2 by default and the repo’s verifier.usd when set', () => {
+		factory();
+		expect(capsOf(root)('verify')).toBe(2);
+		factory({ verifier: { usd: 0.75 } });
+		expect(capsOf(root)('verify')).toBe(0.75);
+	});
+
 	it('follows the repo’s limits for a Ticket’s work and its review block for the Review', () => {
 		factory({ limits: { ticketUsd: 25 }, review: { usd: 4 } });
 		const cap = capsOf(root);

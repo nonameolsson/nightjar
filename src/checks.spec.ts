@@ -43,6 +43,10 @@ const options = (over: Partial<CheckOptions> = {}): CheckOptions => ({
 	...over
 });
 
+// what gh says when it cannot reach GitHub at all
+const UNREACHABLE =
+	'gh could not read the signed-in user: Get "https://api.github.com/user": dial tcp 4.225.11.201:443: connect: network is unreachable';
+
 // Adapters whose Tracker and Code host fail as `fault` says, each fixed with its own hint.
 function adapters(fault: string | null): Adapters {
 	const reach = () => (fault === null ? Promise.resolve() : Promise.reject(new Error(fault)));
@@ -127,6 +131,15 @@ describe('the Tracker check', () => {
 		expect(found.me).toBeUndefined();
 	});
 
+	it('says a lost connection in a few words, with no fix: signing in fixes no network', async () => {
+		const { lines } = await runChecks([trackerCheck], options(), false, {
+			adapters: adapters(UNREACHABLE)
+		});
+		expect(lines[0]?.detail).toBe(
+			'gh could not read the signed-in user: no connection to api.github.com'
+		);
+	});
+
 	it('says nothing when there are no adapters to reach it by', async () => {
 		const { lines } = await runChecks([trackerCheck], options(), false);
 		expect(lines).toEqual([]);
@@ -146,6 +159,15 @@ describe('the Code host check', () => {
 			adapters: adapters('the host is down.')
 		});
 		expect(lines[0]?.detail).toBe('the host is down. Sign in to the host.');
+	});
+
+	it('says a lost connection in a few words, with no fix: signing in fixes no network', async () => {
+		const { lines } = await runChecks([codeHostCheck], options(), false, {
+			adapters: adapters(UNREACHABLE)
+		});
+		expect(lines[0]?.detail).toBe(
+			'gh could not read the signed-in user: no connection to api.github.com'
+		);
 	});
 
 	it('is skipped without a usable factory.json', async () => {

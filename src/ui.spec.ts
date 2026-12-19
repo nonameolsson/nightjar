@@ -6877,6 +6877,19 @@ describe('nightjar ui Logbook page', () => {
 		);
 	});
 
+	it('shows a Base merge, merged or undone, in the Logbook and in the part where the build starts', () => {
+		note(0, { kind: 'buildStarted', by: 'go', branch: 'factory/261-logbook', workflow: null });
+		note(1, { kind: 'baseMerge', end: 'merged', base: 'origin/main' });
+		note(2, { kind: 'baseMerge', end: 'undone', base: 'origin/main' });
+		const page = drawn();
+		const list = page.slice(page.indexOf('<ol class="book" aria-label="Logbook">'));
+		expect(list).toContain('Base merge: took in origin/main, which the branch was behind');
+		expect(list).toContain('Base merge undone: merging origin/main would conflict');
+		// both belong to the part the build starts in, and make no part of their own
+		const titles = [...page.matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]).slice(1);
+		expect(titles).toEqual(['Start']);
+	});
+
 	it('says how many Logbook lines could not be read, and nothing when all were', () => {
 		seed();
 		const path = join(root, '.factory', 'logbook', '261.jsonl');

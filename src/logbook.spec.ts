@@ -76,6 +76,23 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		expect(logbook.read('1')).toEqual([stopped]);
 	});
 
+	it('gives back a setup that ran again for a red check, with whether the check then passed', () => {
+		const logbook = make();
+		const again: LogbookEntry = {
+			at: at(6),
+			feature: '1',
+			kind: 'setup',
+			command: 'npm ci',
+			ok: true,
+			again: 'check',
+			checkAfter: 'green',
+			ticket: '2',
+			session: 'session-1'
+		};
+		logbook.write(again);
+		expect(logbook.read('1')).toEqual([again]);
+	});
+
 	it('gives back an owed write with the Status note it would make, and the paid entry that clears it', () => {
 		const logbook = make();
 		const note = noteFor(logbook, '1', () => new Date(2026, 9, 30, 9, 3));
@@ -100,6 +117,30 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 				note: { tickets: [{ id: '2', state: 'waiting' }], next: ['Answer here.'] }
 			},
 			{ kind: 'paid', what: 'note' }
+		]);
+	});
+
+	it('gives back the Ticket contract faults an owed Status note lists', () => {
+		const logbook = make();
+		const note = noteFor(logbook, '1', () => new Date(2026, 9, 30, 9, 3));
+		const faults = ['It has no "Acceptance criteria" heading with a checklist under it.'];
+		note({
+			kind: 'owed',
+			what: 'note',
+			why: 'the Tracker is down',
+			note: {
+				state: 'waiting',
+				sentence: 'Nightjar built nothing for this Feature.',
+				tickets: [],
+				pull: null,
+				next: ["Edit the issue's body."],
+				session: null,
+				cause: 'contract',
+				faults
+			}
+		});
+		expect(logbook.read('1')).toMatchObject([
+			{ kind: 'owed', what: 'note', note: { cause: 'contract', faults } }
 		]);
 	});
 
@@ -337,6 +378,23 @@ describe('the Logbook file', () => {
 		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...opened, when: 'merged' })}\n`);
 		logbook.write(published);
 		expect(logbook.read('1')).toEqual([opened, published]);
+	});
+
+	it('reads a Base merge entry, merged or undone, and drops one with another end', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const merged: LogbookEntry = {
+			at: at(11),
+			feature: '1',
+			kind: 'baseMerge',
+			end: 'merged',
+			base: 'origin/main'
+		};
+		const undone: LogbookEntry = { ...merged, end: 'undone' };
+		logbook.write(merged);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...merged, end: 'rebased' })}\n`);
+		logbook.write(undone);
+		expect(logbook.read('1')).toEqual([merged, undone]);
 	});
 
 	it('reads a fault entry with the place as structure, whichever place, and one written before it', () => {

@@ -38,6 +38,15 @@ describe('the stages of a build', () => {
 		]);
 	});
 
+	it('counts the Verifier’s Session under the Review', () => {
+		const lines = [
+			line('review', 'a', 1, { ticket: null }),
+			line('verify', 'b', 0.5, { ticket: null })
+		];
+		expect(stagesOf(lines)).toEqual(['review', 'review']);
+		expect(buildCost(lines).stages).toEqual([{ stage: 'review', usd: 1.5, sessions: 2 }]);
+	});
+
 	it('puts a fix round with the work whose Session it resumes, a Step after a Ticket too', () => {
 		const lines = [
 			line('build', 'a', 3),

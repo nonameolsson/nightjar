@@ -14,6 +14,7 @@ import { StatusFile, type Building } from './status.js';
 import { startUi, type Ui } from './ui.js';
 import { readUpcoming } from './ui-tracker.js';
 import { defined } from './fakes/defined.js';
+import { READ_WAIT, slowly } from './fakes/slow.js';
 
 const HOME = 'contoso/Fabrikam/app';
 const API = 'contoso/Fabrikam/api';
@@ -297,13 +298,14 @@ describe('the Fleet over several repos', () => {
 				codeHost: () => Promise.resolve(new FakeCodeHost()),
 				codeHostOf: (name) => {
 					asked.push(name);
-					return Promise.resolve(name === API ? apiHost : undefined);
+					// late, so the page waits on the read as it does under load
+					return slowly(name === API ? apiHost : undefined);
 				}
 			}
 		);
 		await vi.waitFor(async () => {
 			expect(await get()).not.toContain(`data-fline="${API} 12"`);
-		});
+		}, READ_WAIT);
 		const page = await get();
 		expect(rowOf(page, API, '12')).toBe('');
 		expect(rowOf(page, API, '13')).toContain('Failed');
@@ -328,7 +330,7 @@ describe('the Fleet over several repos', () => {
 		);
 		await vi.waitFor(async () => {
 			expect(rows(await get()).length).toBe(4);
-		});
+		}, READ_WAIT);
 		const page = await get();
 		expect(rowOf(page, API, '2')).toContain('Failed');
 		expect(rowOf(page, API, '10')).toContain('Queued');
@@ -350,7 +352,7 @@ describe('the Fleet over several repos', () => {
 		);
 		await vi.waitFor(async () => {
 			expect(rows(await get()).length).toBe(2);
-		});
+		}, READ_WAIT);
 		const page = await get();
 		expect(rowOf(page, WEB, '30')).toContain('Queued');
 		expect(rowOf(page, WEB, '31')).toContain('Queued');
@@ -376,7 +378,7 @@ describe('the Fleet over several repos', () => {
 		);
 		await vi.waitFor(async () => {
 			expect(rows(await get()).length).toBe(1);
-		});
+		}, READ_WAIT);
 		const page = await get();
 		expect(page).toContain(`data-repo="${API}" data-problem="missing"`);
 		expect(page).toContain('is missing');
@@ -428,7 +430,7 @@ describe('the Fleet over several repos', () => {
 		);
 		await vi.waitFor(async () => {
 			expect(stat(await get(), 'queued')).toBe('2');
-		});
+		}, READ_WAIT);
 		const page = await get();
 		expect(stat(page, 'building')).toBe('1');
 		expect(stat(page, 'failed')).toBe('2');
@@ -470,7 +472,7 @@ describe('the Fleet over several repos', () => {
 		);
 		await vi.waitFor(async () => {
 			expect(rowOf(await get(), API, '2')).toBe('');
-		});
+		}, READ_WAIT);
 		const page = await get();
 		expect(rowOf(page, HOME, '1')).toBe('');
 		expect(rowOf(page, API, '3')).toContain('Failed');

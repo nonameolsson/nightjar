@@ -1558,6 +1558,8 @@ interface Review {
 	readonly axes?: Readonly<Record<ReviewAxis, AxisReview>>;
 	// the Spec axis's answer to each acceptance criterion, in the Tickets' order; left out of a Review that gave none
 	readonly criteria?: readonly ReviewCriterion[];
+	// the Verifier's results for criteria the Spec axis did not list, as each Ticket words them; left out when there are none
+	readonly unlisted?: readonly VerifierResult[];
 }
 ```
 
@@ -1860,6 +1862,8 @@ interface Tracker {
 	mirrorStanding?(id: ItemId, standing: MirroredStanding): Promise<void>;
 	// optional, so a Tracker module written before it still loads: the Feature that owns the item, read now: the item itself when it is a Feature (GitHub: it has sub-issues; Azure DevOps: it is of the Feature's type), else its parent (GitHub: the sub-issue parent; Azure DevOps: the `Hierarchy-Reverse` link); null for an item with neither, such as a lone issue or a Ticket with no parent. The Blocking Features reader (src/blocking-features.ts) asks it of each open blocker outside a Feature; left out, a wait on another Feature names only the blocking item.
 	featureOf?(id: ItemId): Promise<Feature | null>;
+	// optional, so a Tracker module written before it still loads: many items read now in as few calls as the Tracker can (GitHub: one GraphQL query for each 50, and one more for the Tickets' blockers), each with what `feature` and `standing` give and, as `ask` says, what `comments` gives, its Tickets in outline, and the id of the Feature `featureOf` gives. `nightjar ui` reads its lists' Features, and the blockers of their Tickets, with it each minute, so its calls do not grow with them. An item the Tracker cannot read is left out. Left out, the page reads each item alone.
+	readMany?(ids: readonly ItemId[], ask: ManyAsk): Promise<Map<ItemId, ManyRead>>;
 }
 ```
 
