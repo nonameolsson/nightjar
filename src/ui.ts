@@ -297,6 +297,7 @@ import {
 import { sessionContext, sessionResults, type CheckResult } from './session-context.js';
 import { contextHtml, resultsHtml, verdictHtml } from './ui-session-context.js';
 import { compareWith, triesOf } from './session-compare.js';
+import { pageStreams } from './ui-streams.js';
 import { viewPatch, viewPatched } from './view-patch.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
@@ -5685,55 +5686,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		});
 		return found === null ? null : renderCaseFile(found);
 	};
-	const send = (res: ServerResponse, panels: string, json = false) =>
-		res.write(`data: ${json ? panels : JSON.stringify(panels)}\n\n`);
-
-	// each page that listens: what it shows (`key`, drawn once per refresh for all its listeners) and what it was sent last
-	interface Client {
-		readonly key: string;
-		readonly render: () => string;
-		// a stream that has said its last ends after it
-		readonly over: (() => boolean) | undefined;
-		// `render` gives JSON already, not text to encode
-		readonly json: boolean;
-		last: string;
-	}
-	const clients = new Map<ServerResponse, Client>();
-	const listen = (
-		res: ServerResponse,
-		key: string,
-		render: () => string,
-		how: { over?: () => boolean; json?: boolean } = {}
-	) => {
-		res.writeHead(200, {
-			'content-type': 'text/event-stream',
-			'cache-control': 'no-store'
-		});
-		const first = render();
-		const json = how.json === true;
-		send(res, first, json);
-		if (how.over?.() === true) {
-			res.end();
-			return;
-		}
-		clients.set(res, { key, render, over: how.over, json, last: first });
-		res.on('close', () => clients.delete(res));
-	};
-	// pushes to a page only when what it shows has changed
-	const refresh = () => {
-		const drawn = new Map<string, string>();
-		for (const [res, client] of clients) {
-			const now = drawn.get(client.key) ?? client.render();
-			drawn.set(client.key, now);
-			if (now === client.last) continue;
-			client.last = now;
-			send(res, now, client.json);
-			if (client.over?.() === true) {
-				clients.delete(res);
-				res.end();
-			}
-		}
-	};
+	// each page that listens, pushed to only when what it shows has changed, and held back while it does not read (src/ui-streams.ts)
+	const { listen, refresh } = pageStreams();
 	// The Passages are read with the machine's environment, whose secrets they hide, and the repo's check commands.
 	const passagesOptions = (at: string): PassagesOptions => ({
 		env: o.env ?? process.env,
