@@ -2128,6 +2128,35 @@ describe('buildFeature', () => {
 		expect(world.tracker.signalsOf('9')).not.toContain('working');
 	});
 
+	describe('takes a ready Signal off a Lone issue or a Feature at the Go', () => {
+		it('takes it off a Lone issue, whose hand-back for a red check then shows its own Signal and no ready', async () => {
+			const world = makeWorld();
+			world.tracker.add({
+				id: '9',
+				title: 'Fix the typo',
+				body: 'Fix it.\n\n### Acceptance criteria\n\n- [ ] typo gone',
+				assignees: ['ann'],
+				signals: ['go', 'ready']
+			});
+			// built, not handed back as a Ticket: a Ticket's hand-back takes ready off by itself, so it would not show the Go's doing
+			world.checkOk = false;
+			await buildFeature(deps(world), setup(world), '9');
+			expect(world.host.pulls).toHaveLength(1);
+			const left = world.tracker.signalsOf('9');
+			expect(left).not.toContain('ready');
+			expect(left).toContain('needsInfo');
+		});
+
+		it('takes it off a Feature and leaves its Tickets theirs', async () => {
+			const world = makeWorld();
+			world.acts['2'] = 'ask';
+			await world.tracker.addSignal('1', 'ready');
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.tracker.signalsOf('1')).not.toContain('ready');
+			expect(world.tracker.signalsOf('3')).toEqual(['ready']);
+		});
+	});
+
 	describe('the Nightjar mark', () => {
 		it('is on the Feature a build took, and on none of its Tickets', async () => {
 			const world = makeWorld();
