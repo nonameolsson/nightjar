@@ -6394,6 +6394,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				return;
 			}
 			const { address, port } = where;
+			// every page's How this works reads the Handbook: read it now, once, so the first request does not wait on every Article being parsed
+			shippedHandbook();
 			done({
 				address,
 				port,

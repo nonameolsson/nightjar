@@ -20,6 +20,14 @@ Start Nightjar through a short network outage, and send GitHub fewer connections
 
 A run that can't reach GitHub as it starts says so and tries again for about 2 minutes, without telling you to sign `gh` in. Nightjar runs at most 3 `gh` calls at once; `NIGHTJAR_GH_LIMIT` sets another limit.
 
+## 2026-12-17 — Added — A Learn section in the docs
+
+A new Learn section of the docs teaches each idea Nightjar asks you to hold, one Article each, in the order you need them.
+
+Open Learn in the docs sidebar, right after Get started. Read its Articles in order, from What Nightjar solves to Shape the build: Workflows. Each one teaches one idea. Words you'll meet now sits under Reference, and each word links to the Article that explains it.
+
+Feature: #1298.
+
 ## 2026-12-17 — Improved — The Review on the Logbook map, round by round
 
 See on a Feature's Logbook map which Review round is in flight, what each round asked for, and when the Feature comes back to you.

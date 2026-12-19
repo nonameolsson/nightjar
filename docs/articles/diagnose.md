@@ -1,8 +1,8 @@
 # Diagnose a stuck Feature: `nightjar diagnose`
 
-When a Feature is stuck, print everything Nightjar knows of it as one Markdown document, to paste into a conversation with Claude Code.
+A Feature has stopped three times, and the reason is spread over its ticket, its pull request, its Logbook and a transcript. [`nightjar diagnose`](reference/cli.md#nightjar-diagnose) prints all of it as one **Case file**, a Markdown document to paste into a conversation with Claude Code, once you know [why a build stopped](learn/the-cause.md) and [how to watch it](learn/watching.md).
 
-When a Feature is stuck (stopped, handed back, red, or left on the working Signal), [`nightjar diagnose`](reference/cli.md#nightjar-diagnose) prints its **Case file**: one Markdown document with everything Nightjar knows of it, from this machine and from the Tracker and the Code host, to paste into a conversation with Claude Code in place of a ticket, a pull request, a Logbook and a transcript pasted one at a time.
+A Feature is stuck when it is stopped, handed back, red, or left on the working Signal. The Case file holds what Nightjar knows of it, from this machine and from the Tracker and the Code host, in place of a ticket, a pull request, a Logbook and a transcript pasted one at a time.
 
 ```bash
 nightjar diagnose 42                 # print the Case file of Feature 42

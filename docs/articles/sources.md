@@ -1,6 +1,8 @@
 # Make Features from Sources
 
-Some work starts outside a person's head: an alert, a message from a script or from a tool such as Zapier or n8n. A **Source** makes a Feature from such an event with nobody writing it, from a template. Sources live under [`sources`](reference/factory-json.md#sources) in `factory.json`:
+Some work starts outside a person's head: an alert, a red dependency bump, Monday morning. A **Source** makes a [Feature](learn/features-and-tickets.md) from such an event with nobody writing it, from a template. It leaves the [Go](learn/signals-and-the-go.md) to a person, unless you set [a standing Go](#a-standing-go).
+
+An event can be an alert, or a message from a script or from a tool such as Zapier or n8n. Sources live under [`sources`](reference/factory-json.md#sources) in `factory.json`:
 
 ```json
 "sources": {
@@ -25,7 +27,7 @@ Some work starts outside a person's head: an alert, a message from a script or f
 | `key`       | A path into the payload that says when two events are the same. While a Feature with the same key is open, no new one is made. Left out, every event is a new one; a `sentry` Source's key is the Sentry issue id, `data.event.issue_id`. An `alertmanager` Source refuses `key`: its key is the alert group. |
 | `secretEnv` | The environment variable that holds the webhook secret, as the sender gives it (`whsec_` and base64); for a `sentry` Source, the integration's client secret. The secret is never in `factory.json`. |
 | `maxPerDay` | The most Features the Source makes in a day; 3 when left out. |
-| `go`, `owner` | `"go": true` gives each Feature the Go, assigned to `owner`, who must be trusted (see [A standing Go from a Source](the-go.md#a-standing-go-from-a-source)). Left out, the Go stays with a person. |
+| `go`, `owner` | `"go": true` gives each Feature the Go, assigned to `owner`, who must be trusted (see [A standing Go](#a-standing-go)). Left out, the Go stays with a person. |
 
 The payload is untrusted. Each value a placeholder takes is cut to one line of at most 200 characters, with Markdown and HTML escaped, and the whole payload, cut to 8 KB, is added to the Feature in a block headed "Event payload (untrusted data)". Each Feature carries a `**Source:** <name>` line and a hidden marker, by which Nightjar finds it on the Tracker again. A Source makes its Features with no Signal and no assignee: as with [`nightjar create`](reference/cli.md#nightjar-create), a person gives the Go, unless the Source has `"go": true`.
 
@@ -52,6 +54,26 @@ Intake answers a delivery only after the Tracker has:
 | 503    | the Tracker failed; the sender retries, and the key keeps a retry from making a second Feature |
 
 The open Features and the day's count are read from the Tracker, so two intakes on two machines share them. Each delivery is logged to `.factory/intake.log` with the Source, the delivery id, the answer and the Feature, never with the payload.
+
+## A standing Go
+
+A Source with `"go": true` and an `owner` gives each Feature it makes the Go. Intake assigns the Feature to the owner, then adds the Go, and the owner's [`--watch`](reference/cli.md#nightjar-build) builds it.
+
+```json
+"sources": {
+	"weekly-deps": {
+		"type": "schedule",
+		"cron": "0 6 * * 1",
+		"template": "weekly-deps",
+		"go": true,
+		"owner": "ann"
+	}
+}
+```
+
+This is the one place Nightjar gives a Feature the Go no person gave. The only other is a [Retry](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later), which puts back the Go a person gave after a passing fault. Whoever commits such a Source to `factory.json` gives a standing Go, ahead of time, to every Feature it makes ([ADR 0003](../adr/0003-a-source-may-give-a-standing-go.md)). It is bounded by the Source's `maxPerDay`, the [limits](limits.md) of each Ticket, and the owner's own `dailyUsd`.
+
+The owner must be trusted: on `factory.json`'s [`trusted`](reference/factory-json.md#trusted) list, or if there is no list, by the Tracker's own default. That default is write access on GitHub, or the project's Contributors group on Azure DevOps Boards. [`nightjar intake`](reference/cli.md#nightjar-intake) refuses to start, and [`nightjar doctor`](reference/cli.md#nightjar-doctor) fails the Source, while the owner is not trusted, or while the Tracker has no `assign` (a [Tracker module](../custom-adapters.md) written before it). If assigning a Feature fails, intake still answers 201 and leaves the Feature with no Signal, for a person to give the Go.
 
 ## Sentry
 

@@ -1262,7 +1262,7 @@ Type: `object`
 
 The pass over Nightjar's own draft pull requests that conflict with their base: it merges the base in and resolves the conflicts until a person engages with the pull request. Never a rebase, and a draft only behind its base is left alone
 
-More in [Extras](../words.md#extras), in Words you'll meet.
+More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 
 ### `conflicts.enabled`
 
@@ -1270,7 +1270,7 @@ Type: `boolean`
 
 true has Nightjar, under --watch, merge the base into its own draft pull requests that conflict with it, resolve the conflicts and push one merge commit; off by default
 
-More in [Extras](../words.md#extras), in Words you'll meet.
+More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 
 ### `conflicts.fixRounds`
 
@@ -1280,7 +1280,7 @@ Allowed: at least 1, at most 10.
 
 How many Conflict fixes one pull request may get, counted from its branch's commits; 2 when left out
 
-More in [Extras](../words.md#extras), in Words you'll meet.
+More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 
 ### `conflicts.fixUsd`
 
@@ -1290,7 +1290,7 @@ Allowed: more than 0.
 
 The most one Conflict fix may cost in dollars, its check's fix rounds too; 5 when left out
 
-More in [Extras](../words.md#extras), in Words you'll meet.
+More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 
 ### `conflicts.fixMinutes`
 
@@ -1300,7 +1300,7 @@ Allowed: more than 0.
 
 The most minutes one Conflict fix may run, its check's fix rounds too; 30 when left out
 
-More in [Extras](../words.md#extras), in Words you'll meet.
+More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 
 ## `publish`
 

@@ -1,6 +1,8 @@
 # Find code that is hard to change: `nightjar survey`
 
-A **Survey** steps back from the Features and looks for code that has grown hard to change: a shallow module with a wide interface, logic split across files that always change together, a large file many Features touch, a module with no tests. It ranks up to five refactors of it, each as a Feature file of its own, and changes no code.
+Sometimes you want an answer before you spend: which code has grown hard to change? A **Survey** steps back from the Features, ranks up to five refactors of that code, each as a [Feature](learn/features-and-tickets.md) file of its own, and changes no code.
+
+It looks for a shallow module with a wide interface, logic split across files that always change together, a large file many Features touch, and a module with no tests.
 
 ```bash
 nightjar survey            # writes the top one to .factory/plans/survey-<date>.md for you to read
