@@ -26,6 +26,8 @@ interface Client {
 	last: string;
 	// it has not read its last update: nothing more is written until its response drains
 	backedUp: boolean;
+	// a refresh skipped it while it was backed up: it is drawn again once it drains, and only then
+	missed: boolean;
 }
 
 /** The streams of one page server. */
@@ -45,6 +47,7 @@ export function pageStreams(): Streams {
 	const push = (res: StreamResponse, client: Client, drawn: Map<string, string>) => {
 		if (client.backedUp || res.writableNeedDrain) {
 			client.backedUp = true;
+			client.missed = true;
 			return;
 		}
 		// a Session stream's drawing is a patch against what it sent last, so it is drawn only when it is to be sent: the one a backed-up client gets is a patch against what it last received
@@ -72,12 +75,23 @@ export function pageStreams(): Streams {
 				res.end();
 				return;
 			}
-			const client: Client = { key, render, over: how.over, json, last: first, backedUp: !taken };
+			const client: Client = {
+				key,
+				render,
+				over: how.over,
+				json,
+				last: first,
+				backedUp: !taken,
+				missed: false
+			};
 			clients.set(res, client);
 			res.on('close', () => clients.delete(res));
+			// a large update makes `write` return false even for a client that reads, so a drain that follows no skipped refresh draws nothing: the next refresh sends what changed
 			res.on('drain', () => {
 				if (!clients.has(res)) return;
 				client.backedUp = false;
+				if (!client.missed) return;
+				client.missed = false;
 				push(res, client, new Map());
 			});
 		},

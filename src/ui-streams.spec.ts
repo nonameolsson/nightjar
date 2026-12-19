@@ -118,6 +118,30 @@ describe('the live streams of nightjar ui', () => {
 		expect(res.received.map(panelsOf)).toEqual([drawing(0), drawing(5)]);
 	});
 
+	it('draws nothing on a drain that follows no skipped refresh', () => {
+		const { listen, refresh } = pageStreams();
+		let n = 0;
+		let drawn = 0;
+		const res = new SlowResponse();
+		listen(res, '/', () => {
+			drawn += 1;
+			return drawing(n);
+		});
+		// an update too large for the response's buffer: `write` says false, and the client reads it before the next refresh
+		res.stopReading();
+		n = 1;
+		refresh();
+		expect(drawn).toBe(2);
+		res.read();
+		expect(drawn).toBe(2);
+		expect(res.received.map(panelsOf)).toEqual([drawing(0), drawing(1)]);
+		// the next refresh draws and sends as before
+		n = 2;
+		refresh();
+		expect(drawn).toBe(3);
+		expect(res.received.map(panelsOf)).toEqual([drawing(0), drawing(1), drawing(2)]);
+	});
+
 	it('sends a client that reads normally each changed drawing once', () => {
 		const { listen, refresh } = pageStreams();
 		let n = 0;
