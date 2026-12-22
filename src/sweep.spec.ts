@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { machine, type Machine } from './fakes/machine.js';
+import { withoutTermLinks } from './footer.js';
 import { runNightjar } from './main.js';
 
 const ANN = 'ann@contoso.com';
@@ -459,6 +460,7 @@ describe('a run and a Sweep', () => {
 			.map((c) => JSON.stringify(c.body))
 			.join('\n');
 		expect(said).toContain(`#${String(feature)} is a Sweep`);
-		expect(said).toContain('No Ticket was started.');
+		// the comment's first use of "Ticket" links to the Words page; the words are read without it
+		expect(withoutTermLinks(said)).toContain('No Ticket was started.');
 	});
 });

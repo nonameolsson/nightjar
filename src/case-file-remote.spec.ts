@@ -4,7 +4,7 @@ import { NIGHTJAR_COMMENTS, readRemote, type Remote } from './case-file-remote.j
 import type { CodeHost } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
-import { FOOTER } from './footer.js';
+import { FOOTER } from './fakes/footer.js';
 import { STATUS_MARKER, type Tracker } from './tracker.js';
 
 const feature = () =>

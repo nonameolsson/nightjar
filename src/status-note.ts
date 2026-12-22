@@ -1,9 +1,9 @@
 // The Status note's words (docs/adr/0012, GLOSSARY.md): one pure function from a Feature's state to the Markdown Nightjar keeps on it.
-import { causeOf, causeWords, type Cause } from './cause.js';
-import { FOOTER } from './footer.js';
+import { causeArticle, causeOf, causeWords, type Cause } from './cause.js';
+import { footer, footerStart, linkTerms, withoutTermLinks } from './footer.js';
 import { plain } from './gate.js';
 import { localStamp } from './limit.js';
-import { nextStepText, type NextStep } from './next-step.js';
+import { nextStepText, pullStepLine, type NextStep } from './next-step.js';
 import type { TicketProgress } from './status-shape.js';
 import { STATUS_MARKER, type ItemId } from './tracker.js';
 
@@ -38,7 +38,7 @@ export interface EarlierRun {
 // Where the Feature's Logbook is, which the note names and never holds.
 export interface LogbookPointer {
 	readonly feature: ItemId;
-	// the Session the run was last in; null before its first
+	// the Session the run was last in; null before its first. The Logbook line does not print it: a Session's id is a UUID no person reads, and the Logbook names it.
 	readonly session: string | null;
 }
 
@@ -56,7 +56,8 @@ export interface StatusNote {
 	readonly faults?: readonly string[];
 	// a Lone issue is its own Ticket, so it lists none
 	readonly tickets: readonly NoteTicket[];
-	readonly pull: { readonly url: string } | null;
+	// `yourMove`: the pull request body holds what the person does, in the Your move box at its top, so a Waiting on you note says its Next step in one line that points there
+	readonly pull: { readonly url: string; readonly yourMove?: boolean } | null;
 	// null when there is nothing for a person to do
 	readonly next: NextStep | null;
 	// oldest first
@@ -127,9 +128,8 @@ export function feedbackAnsweredSentence(o: {
 export const strandedSentence = (startedAt: string): string =>
 	`the run that took this Feature at ${startedAt.slice(11, 16)} UTC ended without an outcome.`;
 
-export function logbookLine({ feature, session }: LogbookPointer): string {
-	const where = session === null ? '' : ` · session ${session}`;
-	return `Logbook: nightjar ui → #${feature}${where} (on the machine that ran it)`;
+export function logbookLine({ feature }: LogbookPointer): string {
+	return `Logbook: nightjar ui → #${feature} (on the machine that ran it)`;
 }
 
 function ticketLine(t: NoteTicket): string {
@@ -180,18 +180,22 @@ export interface WaitingComment {
 	readonly output?: string;
 	// quote `output` even when a pull request is there, as it holds none of it, such as a failed setup rerun's
 	readonly quoteOutput?: boolean;
-	// where the full output is when the Feature has a pull request: the link, and the section of its body
-	readonly pull?: { readonly url: string; readonly section?: string };
+	// where the full output is when the Feature has a pull request: the link, and the section of its body. `yourMove`: the body the build just wrote holds what the person does, in the Your move box at its top, so the comment is the headline and the link alone: it lists no cause, repeats no Next step and names no section.
+	readonly pull?: { readonly url: string; readonly section?: string; readonly yourMove?: boolean };
 	readonly next: NextStep;
 	readonly logbook: LogbookPointer;
 }
 
-export function waitingCommentText(c: WaitingComment): string {
+// `cause`: why the Feature waits, whose Article (cause.ts) the footer links.
+export function waitingCommentText(c: WaitingComment, cause: Cause): string {
+	const signature = footer(causeArticle(cause));
 	const mention = c.mention === undefined ? '' : `@${c.mention} `;
-	const parts = [
-		`${c.mark === undefined ? '' : `${c.mark}\n`}${mention}${headline('waiting', c.sentence)}`,
-		c.cause.trim()
-	];
+	const top = `${c.mark === undefined ? '' : `${c.mark}\n`}${mention}${headline('waiting', c.sentence)}`;
+	// the first use of each term in the comment links to the Words page; a quoted output and the hidden mark are left alone
+	if (c.pull?.yourMove === true) {
+		return `${linkTerms([top, `The pull request: ${c.pull.url}`, logbookLine(c.logbook)].join('\n\n'))}${signature}`;
+	}
+	const parts = [top, c.cause.trim()];
 	if (c.pull !== undefined) {
 		parts.push(
 			c.pull.section === undefined
@@ -205,7 +209,7 @@ export function waitingCommentText(c: WaitingComment): string {
 	}
 	if (c.next.length > 0) parts.push(nextStepText(c.next));
 	parts.push(logbookLine(c.logbook));
-	return `${parts.join('\n\n')}${FOOTER}`;
+	return `${linkTerms(parts.join('\n\n'))}${signature}`;
 }
 
 // The comment on a build a passing fault stopped, which the run tries again by itself (docs/adr/0038). It stands on its own, as a waiting comment does: Paused until the next try, the Cause, the pull request when there is one, the Next step and where the Logbook is.
@@ -220,7 +224,7 @@ export function retryCommentText(c: {
 	const parts = [headline('paused', c.sentence, c.until), causeText('passing')];
 	if (c.pull !== undefined) parts.push(`The pull request: ${c.pull}`);
 	parts.push(nextStepText(c.next), logbookLine(c.logbook));
-	return `${parts.join('\n\n')}${FOOTER}`;
+	return `${parts.join('\n\n')}${footer(causeArticle('passing'))}`;
 }
 
 const day = (at: string) => at.slice(0, 10);
@@ -254,19 +258,35 @@ export function statusNoteText(note: StatusNote, zone?: string): string {
 		note.state === undefined
 			? note.sentence
 			: headline(note.state, note.sentence, note.until, zone);
-	const parts = [`${STATUS_MARKER}\n${top}${written}${named}`];
-	if (note.cause !== undefined) parts.push(causeText(note.cause));
+	const lead = [`${STATUS_MARKER}\n${top}${written}${named}`];
+	if (note.cause !== undefined) lead.push(causeText(note.cause));
 	if (note.faults !== undefined && note.faults.length > 0) {
-		parts.push(note.faults.map((f) => `- ${f}`).join('\n'));
+		lead.push(note.faults.map((f) => `- ${f}`).join('\n'));
 	}
+	// a note that hands the Feature to a person links the first use of each term in its headline, Cause and faults; `readStatusNote` reads the headline back without the links
+	const parts = [note.state === 'waiting' ? linkTerms(lead.join('\n\n')) : lead.join('\n\n')];
 	if (note.tickets.length > 0) {
 		parts.push(`**Tickets**\n\n${note.tickets.map(ticketLine).join('\n')}`);
 	}
 	if (note.pull !== null) parts.push(`**Pull request**: ${note.pull.url}`);
-	if (note.next !== null && note.next.length > 0) parts.push(nextStepText(note.next));
+	if (note.next !== null && note.next.length > 0) {
+		// a Waiting on you note whose pull request holds what the person does points there in one line
+		const one =
+			note.state === 'waiting' && note.pull?.yourMove === true
+				? pullStepLine(note.pull.url, note.next)
+				: null;
+		parts.push(one === null ? nextStepText(note.next) : `**Next step**\n\n${one}`);
+	}
 	if (note.earlier.length > 0) parts.push(earlierSection(note.earlier));
 	parts.push(logbookLine(note.logbook));
-	return `${parts.join('\n\n')}${FOOTER}`;
+	// a note with no Cause is explained by the pull request's Article when it has a pull request, else the Go's
+	const article =
+		note.cause !== undefined
+			? causeArticle(note.cause)
+			: note.pull !== null
+				? 'pull-request'
+				: 'the-go';
+	return `${parts.join('\n\n')}${footer(article)}`;
 }
 
 // What the headline of a Feature that no run has built says: a Source made it and it waits for the Go. It is no run, so a build does not move it under Earlier runs.
@@ -301,7 +321,7 @@ export function readStatusNote(body: string, fallbackAt: string): NoteRead {
 	const match = HEADLINE.exec(lines.find((l) => l.startsWith('**')) ?? '');
 	const state = stateOf(match?.[1] ?? '');
 	if (match !== null && state !== undefined) {
-		current = { at: at ?? fallbackAt, state, sentence: match[2] ?? '' };
+		current = { at: at ?? fallbackAt, state, sentence: withoutTermLinks(match[2] ?? '') };
 	}
 	const earlier: EarlierRun[] = [];
 	for (const line of EARLIER_SECTION.exec(text)?.[0].split('\n').slice(2) ?? []) {
@@ -314,7 +334,7 @@ export function readStatusNote(body: string, fallbackAt: string): NoteRead {
 		earlier.push({
 			at: m[1] ?? '',
 			...(earlierState === undefined ? {} : { state: earlierState }),
-			sentence: `${said}${m[3] ?? ''}`
+			sentence: `${said}${withoutTermLinks(m[3] ?? '')}`
 		});
 	}
 	return { current, earlier };
@@ -349,7 +369,8 @@ export function ticketsOfNote(body: string): NoteTicket[] {
 export const mergedSentence = (mergedAt: string): string =>
 	`Its pull request was merged on ${mergedAt.slice(0, 10)}, so its work is on the base branch and nothing waits on anyone.`;
 
-const NEXT_STEP = /\*\*Next step\*\*\n\n((?:\d+\. [^\n]*(?:\n|$))+)/;
+// a Next step is numbered lines, or, on a note whose pull request holds what the person does, one line with no number
+const NEXT_STEP = /\*\*Next step\*\*\n\n((?:\d+\. [^\n]*(?:\n|$))+|[^\n]+)/;
 
 // What a Status note in the Waiting on you state says to the person: its headline's sentence as the reason, its Next step's lines as the Next step, and its Cause, unknown on a note written before Causes were or naming one this code does not know. Null for a note in any other state, or one whose headline cannot be read.
 export function waitingOfNote(
@@ -379,9 +400,9 @@ export function withEarlier(body: string, earlier: readonly EarlierRun[]): strin
 	if (EARLIER_SECTION.test(body)) return body.replace(EARLIER_SECTION, () => section);
 	const at = body.lastIndexOf('\n\nLogbook: ');
 	if (at >= 0) return `${body.slice(0, at)}\n\n${section}${body.slice(at)}`;
-	const footer = body.lastIndexOf(FOOTER);
-	return footer >= 0
-		? `${body.slice(0, footer)}\n\n${section}${body.slice(footer)}`
+	const end = footerStart(body);
+	return end >= 0
+		? `${body.slice(0, end)}\n\n${section}${body.slice(end)}`
 		: `${body}\n\n${section}`;
 }
 

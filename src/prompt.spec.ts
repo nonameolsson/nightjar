@@ -783,13 +783,16 @@ describe('the Verifier’s answer', () => {
 
 describe('question rounds', () => {
 	it('counts its own question comments and nothing else', () => {
-		const asked = waitingCommentText({
-			mark: QUESTIONS_MARK,
-			sentence: 'Nightjar has questions about this Ticket.',
-			cause: questionList([{ question: 'Q', recommendation: 'R' }]),
-			next: [],
-			logbook: { feature: '1', session: null }
-		});
+		const asked = waitingCommentText(
+			{
+				mark: QUESTIONS_MARK,
+				sentence: 'Nightjar has questions about this Ticket.',
+				cause: questionList([{ question: 'Q', recommendation: 'R' }]),
+				next: [],
+				logbook: { feature: '1', session: null }
+			},
+			'question'
+		);
 		const comments = [comment(asked), comment('my answer'), comment(`quoting: ${asked}`)];
 		expect(questionRounds(comments)).toBe(1);
 		expect(asked).toContain('1. Q\n   - Recommended: R');

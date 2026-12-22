@@ -11,7 +11,7 @@ import type {
 import type { FeedbackOutcome, FeedbackRequest } from './coding-agent.js';
 import type { CutState } from './cut.js';
 import { FakeCodeHost } from './fakes/code-host.js';
-import { FOOTER } from './footer.js';
+import { FOOTER } from './fakes/footer.js';
 import { failed } from './github/fake-gh.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { FakeGitHub } from './github/fake-github.js';

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blockingSteps, type BlockedTicket } from './blocking-words.js';
+import { termLink } from './footer.js';
 import * as next from './next-step.js';
 import type { Waiting } from './plan.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
@@ -28,6 +29,35 @@ const pushRejectedStep = (n: SignalNames, side: string) => text(next.pushRejecte
 
 const names = DEFAULT_SIGNAL_NAMES;
 const renamed: SignalNames = { ...names, go: 'run-it', ready: 'build-me', needsInfo: 'stuck' };
+
+describe('pullStepLine', () => {
+	const url = 'https://example.test/o/app/pull/9';
+
+	it('points to Your move in the pull request, then gives the step that hands the Feature back', () => {
+		const steps = next.tripwireStep(names);
+		expect(next.pullStepLine(url, steps)).toBe(
+			`Your move is at the top of the pull request ${url}: do what it lists. ${steps[2] ?? ''} (${termLink('Go', 'the Go')})`
+		);
+	});
+
+	it('points a note to Your move, then gives the step that settles the Feature, as a note is never handed back', () => {
+		expect(next.pullStepLine(url, next.noteStep(url))).toBe(
+			`Your move is at the top of the pull request ${url}: do what it lists. Then close this Feature if the note settles it, or follow up: write a Feature for what the note recommends.`
+		);
+	});
+
+	it('gives none for a Next step that neither hands the Feature back nor settles it', () => {
+		expect(next.pullStepLine(url, next.draftStep(url))).toBeNull();
+		expect(next.pullStepLine(url, [])).toBeNull();
+	});
+
+	it('gives one line for a stop on a red check or waiting Tickets, which hands the Feature back', () => {
+		const steps = next.featureAfterRunStep(names, { waiting: [asks], red: true });
+		expect(next.pullStepLine(url, steps)).toBe(
+			`Your move is at the top of the pull request ${url}: do what it lists. ${steps.at(-1) ?? ''} (${termLink('Go', 'the Go')})`
+		);
+	});
+});
 
 describe('next steps', () => {
 	it('tells a person to answer, hand the Ticket back and give the Go again', () => {

@@ -1,7 +1,7 @@
 // The feedback suite is no rubber stamp: a Code host that breaks one rule fails the case for it.
 import { describe, expect, it } from 'vitest';
 import type { Feedback } from '../code-host.js';
-import { FOOTER } from '../footer.js';
+import { FOOTER } from '../fakes/footer.js';
 import { asFakeCodeHost, fakeCodeHostHarness } from '../fakes/harness.js';
 import type { CodeHostHarness } from './code-host.js';
 import { feedbackContract } from './feedback.js';

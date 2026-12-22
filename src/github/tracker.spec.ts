@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fromAny } from '@total-typescript/shoehorn';
-import { FOOTER } from '../footer.js';
+import { FOOTER } from '../fakes/footer.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from '../signals.js';
 import { STATUS_MARKER, type MirroredStanding } from '../tracker.js';
 import { GitHubFailure, type GhRunner } from './api.js';
