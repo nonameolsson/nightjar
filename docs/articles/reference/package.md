@@ -58,6 +58,8 @@ function decisionText(issue: DecisionIssue, review: string): string
 
 ### `footer`
 
+Unreleased.
+
 Nightjar's signature on every comment and reply it posts, which links "Nightjar" to `article`, the Article of docs/articles/ (its file name without `.md`) that explains the text. Without a Nightjar App it signs in as a person, often the reviewer, so the footer alone tells its words from theirs; with one, the App's bot is its author first (docs/adr/0051), and the footer still marks its words. A comment written before the footer linked says `_Built by Nightjar._`, and still reads as Nightjar's.
 
 ```ts
