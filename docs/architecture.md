@@ -23,7 +23,7 @@ Words are in [GLOSSARY.md](../GLOSSARY.md), and decisions in [docs/adr/](adr/).
 `src/queue.ts` picks a Feature, and `buildFeature` in `src/build.ts` takes it from the Go to a draft pull request:
 
 1. **Claim.** A Feature whose every open Ticket waits on another Feature is handed back before anything runs (`src/blocking-features.ts`, ADR 0007).
-2. **Worktree and `setup`** (`src/worktree.ts`). A branch behind its base takes the base in first. ADR 0034, ADR 0017.
+2. **Worktree and `setup`** (`src/worktree.ts`). A branch behind its base takes the base in first. ADR 0034, ADR 0017. A merged branch that cannot take it in is handed back. ADR 0062.
 3. **Preflight** (`src/preflight.ts`), when it is on and no Ticket is built.
 4. **Each Ticket, in Build order** (`src/plan.ts`): its body held to `src/ticket-contract.ts`, a Session, Quick rounds, the check (`src/check.ts`, `src/gate.ts`) and its fix rounds, the Proof run (`src/proof.ts`), then one commit. Takes (`src/takes.ts`) repeat this and keep one. ADR 0027.
 5. **The Workflow's Steps** (`src/workflow.ts`), after each Ticket or after them all, with `serve` up (`src/serve.ts`).

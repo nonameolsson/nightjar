@@ -203,6 +203,9 @@ export type ReleaseState = 'in release' | 'not yet' | 'no release branch';
 export interface MergedPull {
 	readonly head: string;
 	readonly mergeCommit: string;
+	// its web address and when it merged, as an ISO time; optional, so a Code host module written before them still loads. A Go handed back over a merged branch that cannot take its base in links the pull request and dates it from them.
+	readonly url?: string;
+	readonly mergedAt?: string;
 }
 
 // A pull request of one of Nightjar's branches that a person merged, as the run reads it to end its Feature's wait (docs/adr/0048).

@@ -248,6 +248,12 @@ export type MergeOutcome =
 // What taking in the base that holds the branch's merged pull request came to: a merge commit, nothing to do, or a clash that left the branch as it was.
 export type CatchUp = 'merged' | 'none' | 'conflicts';
 
+// What `catchUpMerged` came to, and whether the branch's merged work is still not taken in: `pending` is true when the branch holds the merged pull request's head but not its merge commit, and the base holds the merge commit with that head only under other hashes (a squash or rebase merge), after the catch-up as well (a clash). It is false when the catch-up took the base in, when the branch already holds the merge commit, when the branch does not hold the merged head at all (it was rebuilt from the base), when the base holds the merged head itself (a true merge, which any Base merge takes in), and when the base lacks the merge commit (it does not hold the merged work, so the branch holds nothing the base has). Git's adapter answers `pending` only with `conflicts`, as it replays every other pending branch; the build loop still hands back a pending branch whose Base merge clashes, for an adapter that answers `none` with it. Any branch that is not pending keeps its Conflict fix.
+export interface CatchUpResult {
+	readonly end: CatchUp;
+	readonly pending: boolean;
+}
+
 // The merge commit `catchUpMerged` makes; `base` is the ref it merged in.
 export function catchUpCommitMessage(base: string, merged: MergedPull): string {
 	return `Merge ${base}, which holds this branch's merged pull request\n\nWhat the branch did after ${merged.head.slice(0, 9)} stays on top of the base.\n\n${MERGED_TRAILER}: ${merged.mergeCommit}`;
@@ -455,8 +461,8 @@ export interface Worktree {
 	conflictFixes(): Promise<number>;
 	// The base's commits the branch lacks, the ones since it forked or was last merged, each naming the files it writes, as a log cut at `limit` characters; the same while a merge of them is pending.
 	baseCommits(limit: number): Promise<{ text: string; truncated: boolean }>;
-	// After a person merged the branch's pull request under other hashes (a squash or a rebase merge), one merge commit of the base whose content is the base and what the branch did after the merged head, so merging the base again clashes with nothing it already holds, and the Tickets built before stay built by their trailers. None when the merged head is not on the branch, is on the base itself (a true merge), or the base was taken in since; conflicts when what the branch did since clashes with the base, the branch left as it was.
-	catchUpMerged(merged: MergedPull): Promise<CatchUp>;
+	// After a person merged the branch's pull request under other hashes (a squash or a rebase merge), one merge commit of the base whose content is the base and what the branch did after the merged head, so merging the base again clashes with nothing it already holds, and the Tickets built before stay built by their trailers. `end` is `none` when the merged head is not on the branch, is on the base itself (a true merge), or the base was taken in since; `conflicts` when what the branch did since clashes with the base, the branch left as it was. `pending` says why a `none` left the merged work alone: false when the branch does not hold the merged head (it was rebuilt from the base) or already holds the merge commit, true when it holds the head but not the merge commit and the catch-up did not take it in.
+	catchUpMerged(merged: MergedPull): Promise<CatchUpResult>;
 	// A build run's Base merge (docs/adr/0034): when the base holds commits the branch lacks, merges the base as the worktree last fetched it into the branch as one commit, `Merge <base> into the branch`, with a `Factory-Base` trailer naming the base commit, never a rebase. A branch with no commit of its own is moved to the base instead, with no commit. A merge that stops on conflicts is undone, so the head, the files and the merge state are as they were, and says `conflicts`. `none` when the branch holds the base. A merge git refuses for another reason throws.
 	baseMerge(): Promise<BaseMerge>;
 	// Whether the base holds commits the branch lacks, as the worktree last fetched it.
@@ -1110,12 +1116,16 @@ export class GitWorktree implements Worktree {
 		return { kind: 'conflicts', files };
 	}
 
-	async catchUpMerged(merged: MergedPull): Promise<CatchUp> {
+	async catchUpMerged(merged: MergedPull): Promise<CatchUpResult> {
 		const base = this.at.base;
-		if (!(await this.isAncestor(merged.head, 'HEAD'))) return 'none';
-		if (await this.isAncestor(merged.head, base)) return 'none';
-		if (!(await this.isAncestor(merged.mergeCommit, base))) return 'none';
-		if (await this.isAncestor(merged.mergeCommit, 'HEAD')) return 'none';
+		// a branch rebuilt from the base does not hold the merged head, and one that holds the merge commit took it in already: neither has merged work outstanding
+		if (!(await this.isAncestor(merged.head, 'HEAD'))) return { end: 'none', pending: false };
+		if (await this.isAncestor(merged.mergeCommit, 'HEAD')) return { end: 'none', pending: false };
+		// a true merge: the base holds the branch's merged head under the same hash, so the merged work is taken in by any Base merge and a clash there is only over later work, a Conflict fix's
+		if (await this.isAncestor(merged.head, base)) return { end: 'none', pending: false };
+		// a base that lacks the merge commit (the pull request merged into another branch, or the base was fetched before it merged) does not hold the merged work: the branch holds nothing the base has, so a clashing Base merge is an ordinary conflict, a Conflict fix's
+		if (!(await this.isAncestor(merged.mergeCommit, base))) return { end: 'none', pending: false };
+		// from here the branch holds the merged head and not its merge commit, and the base holds the merge commit, with the head only under other hashes: its merged work is not taken in until the replay lands
 		const before = await this.head();
 		// the replay runs off the branch, so a clash leaves the branch where it was
 		await this.git(['checkout', '-q', '--detach']);
@@ -1129,14 +1139,14 @@ export class GitWorktree implements Worktree {
 		if (!replayed.ok) {
 			await run('git', ['rebase', '--abort'], this.at.folder, this.env);
 			await this.git(['checkout', '-q', '-f', this.at.branch]);
-			return 'conflicts';
+			return { end: 'conflicts', pending: true };
 		}
 		const tree = (await this.git(['rev-parse', 'HEAD^{tree}'])).trim();
 		await this.git(['checkout', '-q', this.at.branch]);
 		const message = catchUpCommitMessage(base, merged);
 		const commit = await this.git(['commit-tree', tree, '-p', before, '-p', base, '-m', message]);
 		await this.git(['reset', '-q', '--hard', commit.trim()]);
-		return 'merged';
+		return { end: 'merged', pending: false };
 	}
 
 	async baseMerge(): Promise<BaseMerge> {

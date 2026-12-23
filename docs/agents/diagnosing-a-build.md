@@ -11,7 +11,7 @@ From GitHub (`gh api`, see `issue-tracker.md`):
 - **The Feature's branch**, `factory/<id>-<slug>`: each commit's `Factory-` trailers say which Ticket, round or fix made it. Fetch it by name and compare it with `main`:
   - `git merge-base origin/<branch> origin/main`: the release it was cut from.
   - `git rev-list --count origin/<branch>..origin/main`: how far `main` has moved since.
-  - the branch's pull requests, merged or open: a merged one means the branch's work is already on `main`, squashed, and the branch still holds the originals (#408).
+  - the branch's pull requests, merged or open: a merged one means the branch's work is already on `main`, squashed, and the branch still holds the originals (#408). A Go on such a branch that cannot take `main` in (the catch-up or the Base merge clashes) is handed back before any Session, with the Cause Out of reach and a comment that links the merged pull request (#1351); the Logbook says which clashed: a `catchUp` entry with `end: 'conflicts'` for the catch-up, or a `baseMerge` entry with `end: 'undone'` and `handedBack: true` for the Base merge (git's worktree replays every branch whose merged work is not taken in, so expect the `catchUp` one). A branch that took the base in on an earlier Go, was rebuilt from the base, whose pull request was merged with a merge commit (the base holds its head), or whose base lacks the merge commit (merged into another branch) is not handed back for a clashing Base merge: it builds, and a Conflict fix takes the clash. Close the Feature, write a new one, or delete the branch and its worktree and give the Go again.
 
 Only on the person's machine:
 

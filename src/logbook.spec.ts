@@ -392,10 +392,31 @@ describe('the Logbook file', () => {
 			base: 'origin/main'
 		};
 		const undone: LogbookEntry = { ...merged, end: 'undone' };
+		const handedBack: LogbookEntry = { ...merged, end: 'undone', handedBack: true };
 		logbook.write(merged);
 		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...merged, end: 'rebased' })}\n`);
 		logbook.write(undone);
-		expect(logbook.read('1')).toEqual([merged, undone]);
+		logbook.write(handedBack);
+		expect(logbook.read('1')).toEqual([merged, undone, handedBack]);
+	});
+
+	it('reads a catch-up entry, merged, clashed or none, and drops one with another end', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const merged: LogbookEntry = {
+			at: at(11),
+			feature: '1',
+			kind: 'catchUp',
+			end: 'merged',
+			base: 'origin/main'
+		};
+		const conflicts: LogbookEntry = { ...merged, end: 'conflicts' };
+		const none: LogbookEntry = { ...merged, end: 'none' };
+		logbook.write(merged);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...merged, end: 'undone' })}\n`);
+		logbook.write(conflicts);
+		logbook.write(none);
+		expect(logbook.read('1')).toEqual([merged, conflicts, none]);
 	});
 
 	it('reads a fault entry with the place as structure, whichever place, and one written before it', () => {

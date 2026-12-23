@@ -397,8 +397,18 @@ describe('GitHubCodeHost', () => {
 		);
 		const host = new GitHubCodeHost('o/r', gh, noGit);
 		expect(await host.mergedPulls('factory/1-a')).toEqual([
-			{ head: 'head11', mergeCommit: 'squash11' },
-			{ head: 'head9', mergeCommit: 'squash9' }
+			{
+				head: 'head11',
+				mergeCommit: 'squash11',
+				mergedAt: '2026-12-01T18:04:18Z',
+				url: 'https://github.com/o/r/pull/11'
+			},
+			{
+				head: 'head9',
+				mergeCommit: 'squash9',
+				mergedAt: '2026-11-20T10:00:00Z',
+				url: 'https://github.com/o/r/pull/9'
+			}
 		]);
 		expect(await host.mergedPulls('factory/2-b')).toEqual([]);
 		expect(calls[0]?.query.get('state')).toBe('closed');
