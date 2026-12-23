@@ -433,7 +433,7 @@ const CHECKS: readonly Check[] = [
 			await still.waitForTimeout(300);
 			assert.equal(await still.locator('#demo-play').textContent(), 'Play');
 			await still.locator('#demo-reel li button').nth(1).click();
-			await still.locator('#demo-stage .tag').waitFor({ state: 'visible' });
+			await still.locator('#demo-stage .tag').first().waitFor({ state: 'visible' });
 			assert.equal(await still.locator('#demo-play').textContent(), 'Play');
 		}
 	},

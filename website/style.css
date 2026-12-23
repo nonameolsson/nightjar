@@ -306,7 +306,7 @@ nav a:hover {
 	font-size: 1.18rem;
 }
 
-/* the demo: one issue on the screens a person meets it on. Without its script the page shows every step's words and the merged pull request */
+/* the demo: one evening on the screens a person meets it on. Without its script the page shows every step's words and the merged pull request */
 .demo {
 	background: var(--butter);
 	padding-block: clamp(48px, 5vw, 72px);
@@ -507,6 +507,14 @@ nav a:hover {
 	background: #ffe9ed;
 	color: var(--ox);
 }
+.lights li[data-light='read'] {
+	background: #fff;
+	color: var(--ox);
+}
+.lights li[data-light='ask'] {
+	background: var(--pink);
+	color: var(--ox);
+}
 .lights li[data-light='red'] {
 	background: var(--red);
 }
@@ -522,6 +530,37 @@ nav a:hover {
 .talk {
 	display: grid;
 	gap: 6px;
+}
+.chat .page,
+.issues .page {
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0;
+}
+.issues .talk {
+	margin-top: 12px;
+}
+.issues .tag,
+.issues .ready {
+	grid-area: 1 / 2 / 3;
+	align-self: center;
+	justify-self: end;
+}
+.issues li > .swap {
+	grid-area: 1 / 2 / 3;
+}
+.issues .swap > i {
+	grid-area: 1 / 1;
+}
+.chat .tasks {
+	margin: 6px 0 0;
+}
+.chat .tasks li {
+	grid-template-columns: minmax(0, 1fr);
+	padding: 8px 14px;
+}
+.talk .mine {
+	background: #e6e8fb;
+	justify-self: end;
 }
 .talk p {
 	padding: 8px 14px;
@@ -688,9 +727,6 @@ nav a:hover {
 		font-size: 1.25rem;
 		margin-bottom: 4px;
 	}
-	.issue .name + p {
-		display: none;
-	}
 	.page dl {
 		display: grid;
 		grid-auto-flow: column;
@@ -709,11 +745,8 @@ nav a:hover {
 	.tasks li {
 		padding: 7px 0;
 	}
-	.ready {
-		grid-area: auto / 1;
-		justify-self: start;
-		margin-top: 3px;
-		font-size: 0.8rem;
+	.chat .tasks li {
+		padding: 5px 12px;
 	}
 	.pull .move {
 		margin: 6px 0;
