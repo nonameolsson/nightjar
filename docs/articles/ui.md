@@ -5,7 +5,7 @@ A page about the repo's builds, served on your own machine: what builds now, wha
 ## Start it
 
 ```bash
-nightjar ui [--port PORT] [--allow-host NAME]
+nightjar ui
 ```
 
 The page opens at `http://127.0.0.1:4545`. It listens on 127.0.0.1 only, and answers only requests for that address or `localhost`.

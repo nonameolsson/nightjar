@@ -5,8 +5,10 @@ Sometimes you want an answer before you spend: can this Feature's [Tickets](lear
 Run it once you have written a Feature and its Tickets. It finds a library the Tickets need that is not in the lockfile, a command `allowedCommands` does not allow, or a decision the Tickets leave open.
 
 ```bash
-nightjar preflight 42     # buildable, questions, or out of reach with the reason
+nightjar preflight 42
 ```
+
+It answers buildable, questions, or out of reach with the reason.
 
 ## What it does
 

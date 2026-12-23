@@ -30,8 +30,8 @@ const SEARCH_PLACEHOLDER = 'Search for a command, key, Signal or question';
 // the most results the missing page shows for the name asked for
 const FOUND_ON_MISSING = 5;
 
-/** An Article's situation as the sidebar says it: the index's words ("you are setting up your machine") after "When". */
-export const whenSaid = (when: string): string => `When ${when}`;
+/** What an Article holds as the sidebar says it: the index's words ("what your machine needs"), starting a sentence. */
+export const whenSaid = (when: string): string => when.charAt(0).toUpperCase() + when.slice(1);
 
 // every place a ? button stands: each view of the page, and each page of its own
 export const HOW_VIEWS = [

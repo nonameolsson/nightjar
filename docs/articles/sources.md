@@ -51,8 +51,10 @@ A `webhook` Source takes messages signed by the [Standard Webhooks](https://www.
 1. Set the variable `secretEnv` names to the sender's secret, and start intake:
 
    ```bash
-   ALERTS_HOOK_SECRET=whsec_... nightjar intake            # http://127.0.0.1:4546
+   ALERTS_HOOK_SECRET=whsec_... nightjar intake
    ```
+
+   It listens on `http://127.0.0.1:4546`.
 
 2. Point the sender at `POST /sources/alerts`, the Source's name. A sender on the internet needs [a public HTTPS address](#public-https).
 

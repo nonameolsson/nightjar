@@ -156,7 +156,7 @@ describe('a page of the Handbook', () => {
 			'<p class="hb-group" id="hb-g-get-started">Get started</p><ul aria-labelledby="hb-g-get-started">'
 		);
 		expect(side).toContain(
-			'<a href="/handbook/ui?from=%2F%23board" title="When you want the page, its Fleet and its Measures" aria-describedby="hb-w-ui" aria-current="page"><span><code>nightjar ui</code></span></a><span class="hb-when" id="hb-w-ui">When you want the page, its Fleet and its Measures</span><ul class="hb-sections" id="hb-on-page" aria-label="On this page">'
+			'<a href="/handbook/ui?from=%2F%23board" title="The page, its Fleet and its Measures" aria-describedby="hb-w-ui" aria-current="page"><span><code>nightjar ui</code></span></a><span class="hb-when" id="hb-w-ui">The page, its Fleet and its Measures</span><ul class="hb-sections" id="hb-on-page" aria-label="On this page">'
 		);
 		expect(side).toContain('<li><a href="#the-board"><span>The Board</span></a></li>');
 		expect(handbookPage(book, 'run', '/features/42').side).toContain(
@@ -198,7 +198,7 @@ describe('a page of the Handbook', () => {
 			text: 'Install',
 			article: 'Install',
 			url: '/handbook/install?from=%2F',
-			when: 'you are setting up your machine'
+			when: 'what your machine needs, then one command'
 		});
 		expect(search.filter((e) => e.kind === 'title')).toHaveLength(
 			book.groups.reduce((n, g) => n + g.items.length, 0)
@@ -217,7 +217,7 @@ describe('a page of the Handbook', () => {
 	it("gives each Article its situation as its link's description, shown under the open one", () => {
 		const { side } = handbookPage(book, 'install', '/');
 		expect(side).toContain(
-			'aria-describedby="hb-w-install" aria-current="page"><span>Install</span></a><span class="hb-when" id="hb-w-install">When you are setting up your machine</span>'
+			'aria-describedby="hb-w-install" aria-current="page"><span>Install</span></a><span class="hb-when" id="hb-w-install">What your machine needs, then one command</span>'
 		);
 		// every other's under its name while the keyboard is on it
 		expect(side).toMatch(
