@@ -176,7 +176,7 @@ const open = async (
 		...(signals === null ? {} : { signals: () => Promise.resolve(signals) }),
 		...extra
 	});
-	// the Queue is read as the page opens
+	// the Queue is read as the page opens; the first page a file draws can take past waitFor's default 1s under a whole check's load
 	await vi.waitFor(
 		async () => {
 			expect(await get('/')).toContain('data-feature="6" data-nth="1"');
@@ -816,7 +816,7 @@ describe('the Feature page’s Send reply', () => {
 	});
 });
 
-// a person's call on a Tripwire, Keep this change or Undo it, made on the Feature's page and recorded in its Logbook as theirs (docs/adr/0058)
+// a person's call on a Tripwire, Keep this change or Undo it, made on the Feature's page and recorded in its Logbook as theirs (docs/adr/0061)
 describe('the Feature page’s Keep this change and Undo it', () => {
 	// Feature 8 was handed back for a Tripwire on package.json, at content blob-1
 	const handedForTripwire = () => {

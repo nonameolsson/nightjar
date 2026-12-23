@@ -21,6 +21,14 @@ describe('withPullRound', () => {
 		expect(got.indexOf('## Pull checks')).toBeLessThan(got.indexOf('## Cost'));
 	});
 
+	it('adds the section before the cost fold', () => {
+		const fold =
+			'<!-- nightjar-cost -->\n<details>\n<summary>Cost: $1.00</summary>\n\n- Review: $1.00\n\n</details>';
+		const got = withPullRound(`Opening.\n\n${fold}`, round(1));
+		expect(got.startsWith('Opening.\n\n<!-- nightjar-pull-checks-section -->')).toBe(true);
+		expect(got.endsWith(`<!-- /nightjar-pull-checks-section -->\n\n${fold}`)).toBe(true);
+	});
+
 	it('adds a later round to the section, the earlier ones as they were', () => {
 		const once = withPullRound(body, round(1));
 		const twice = withPullRound(once, round(2, { outcome: 'gave up', summary: 'It gave up.' }));

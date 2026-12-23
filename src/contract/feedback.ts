@@ -1,7 +1,7 @@
 // The feedback contract (docs/custom-adapters.md): run over a Code host that has the optional `feedback` and `reply`.
 import assert from 'node:assert/strict';
 import type { CodeHost, Feedback, Pull } from '../code-host.js';
-import { endsWithFooter, FOOTER } from '../footer.js';
+import { endsWithFooter, footer } from '../footer.js';
 import { has, type ContractCase } from './case.js';
 import type { CodeHostHarness, CodeHostSubject, FeedbackBench, Given } from './code-host.js';
 
@@ -219,7 +219,7 @@ export const feedbackContract: readonly ContractCase<CodeHostHarness>[] = [
 	feedbackCase(
 		"never reads Nightjar's own words as feedback, whoever wrote them, and so not its replies",
 		async ({ host, bench, pull }) => {
-			const own = `**Nightjar review: changes**\n\n- \`src/a.ts:3\`: a thing${FOOTER}`;
+			const own = `**Nightjar review: changes**\n\n- \`src/a.ts:3\`: a thing${footer('pull-request')}`;
 			for (const author of ['ann', 'mallory']) {
 				const trusted = author === 'ann';
 				await bench.give(pull, { kind: 'comment', author, body: own, trusted });

@@ -26,9 +26,43 @@
 			"unreadable-lines": "articles/logbook.md"
 		}
 	},
+	"words": {
+		"anchors": {
+			"the-story-in-one-paragraph": "articles/learn/what-nightjar-solves.md#how-it-works",
+			"the-work": "articles/words.md#features-and-tickets",
+			"where-things-are": "articles/words.md#features-and-tickets",
+			"steering-signals": "articles/words.md#signals-and-the-go",
+			"while-it-runs": "articles/words.md#watching-from-afar",
+			"building-and-checking": "articles/words.md#one-build-start-to-finish",
+			"extras": "articles/words.md#beyond-one-build"
+		}
+	},
 	"ui": {
 		"anchors": {
 			"running": "articles/ui.md#building"
+		}
+	},
+	"init": {
+		"anchors": {
+			"before-it-asks-anything": "articles/init.md",
+			"the-tour": "articles/init.md#what-it-asks",
+			"the-summary": "articles/init.md#what-it-asks",
+			"the-questions": "articles/init.md#what-it-asks",
+			"the-first-feature-and-its-build": "articles/init.md#the-first-feature",
+			"the-recap": "articles/init.md#the-first-feature",
+			"without-a-terminal-or-as-a-script": "articles/init.md#as-a-script"
+		}
+	},
+	"install": {
+		"anchors": {
+			"in-claude-code": "articles/claude-code.md",
+			"what-init-adds-to-your-repo": "articles/init.md#what-it-writes",
+			"what-youll-see": "articles/install.md#steps"
+		}
+	},
+	"first-feature": {
+		"anchors": {
+			"on-azure-devops": "articles/azure-devops.md"
 		}
 	}
 }

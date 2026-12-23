@@ -14,6 +14,7 @@ import {
 	JUDGE_SCHEMA,
 	PREFLIGHT_SCHEMA,
 	PROOF_SCHEMA,
+	VERIFIER_SCHEMA,
 	RETRO_SCHEMA,
 	REVIEW_ROUND_SCHEMA,
 	REVIEW_SCHEMA,
@@ -40,6 +41,9 @@ import {
 	readJudgeAnswer,
 	readRetroAnswer,
 	readPreflightAnswer,
+	readVerifierAnswer,
+	verifierPrompt,
+	type VerifierContext,
 	readCriteria,
 	readReview,
 	readReviewRoundAnswer,
@@ -77,10 +81,12 @@ import {
 	BUILD_TOOLS,
 	PREFLIGHT_TOOLS,
 	REVIEW_TOOLS,
+	VERIFIER_TOOLS,
 	buildSettings,
 	noteSettings,
 	preflightSettings,
 	reviewSettings,
+	verifierSettings,
 	sandboxFacts,
 	stepTools,
 	type StepExtras
@@ -89,6 +95,7 @@ import { sessionFactsOf, type ModelUsage } from './spend.js';
 import { ticketSettings } from './ticket-contract.js';
 import type { Comment, Feature, ReferencedItem, Ticket } from './tracker.js';
 import type { StepConfig, WorkflowConfig } from './workflow.js';
+import type { VerifierAnswer } from './verifier.js';
 import type { FeatureBranch } from './worktree.js';
 
 // A model and effort, each named or left to the next in line.
@@ -121,6 +128,7 @@ export interface AgentSetup {
 	readonly defaults?: ModelEffort;
 	readonly review?: ModelEffort;
 	readonly preflight?: ModelEffort;
+	readonly verifier?: ModelEffort;
 	readonly limits: {
 		readonly ticketMinutes: number;
 		readonly reviewMinutes: number;
@@ -338,6 +346,19 @@ export interface PreflightRequest extends Work {
 	readonly minutes: number;
 }
 
+// The Verifier (docs/adr/0058-the-verifier-proves-each-criterion-with-a-spec-nightjar-runs.md): one reading Session on the finished branch that writes a spec for each acceptance criterion from the Tickets alone, as the text of its answer, and sees none of the build: no diff, no Review, no Session of the build.
+export interface VerifierRequest extends Work {
+	readonly kind: 'verify';
+	readonly sessionId: string;
+	// the Tickets, and for a Lone issue the Feature itself, each with its acceptance criteria
+	readonly tickets: VerifierContext['tickets'];
+	// the criteria that name a check a person wrote, which need no spec
+	readonly named: VerifierContext['named'];
+	readonly tests: VerifierContext['tests'];
+	// the most minutes the Session may run
+	readonly minutes: number;
+}
+
 // The Retro works on no Feature: it reads the main checkout and writes nothing.
 // What it reads is its prompt's context: the window's failures, Review issues, Preflight answers and Corrections.
 export interface RetroRequest extends RetroContext {
@@ -495,6 +516,12 @@ export type PreflightOutcome = Outcome<{
 	readonly answer: PreflightAnswer;
 }>;
 
+// `answer`: the specs' text and the criteria it skipped, not yet checked against the Tickets' criteria or the repo's test files (`planSpecs`)
+export type VerifierOutcome = Outcome<{
+	readonly kind: 'answered';
+	readonly answer: VerifierAnswer;
+}>;
+
 // How a Retro's or a Survey's Session ends, as far as the ledger reads it: it proposed, it found nothing to propose, or it ended without an answer.
 export type PlanOutcome = Outcome<{ readonly kind: 'proposed' } | { readonly kind: 'nothing' }>;
 
@@ -536,6 +563,7 @@ export interface CodingAgent {
 	reviewRound(req: ReviewRoundRequest): Promise<ReviewRoundOutcome>;
 	judge(req: JudgeRequest): Promise<JudgeOutcome>;
 	preflight(req: PreflightRequest): Promise<PreflightOutcome>;
+	verify(req: VerifierRequest): Promise<VerifierOutcome>;
 	retro(req: RetroRequest): Promise<RetroOutcome>;
 	survey(req: SurveyRequest): Promise<SurveyOutcome>;
 	explore(req: ExploreRequest): Promise<ExploreOutcome>;
@@ -1044,6 +1072,31 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		);
 	};
 
+	// The Verifier reads and writes nothing, in the sandbox, on its own model and effort: its tools, settings and rules are fixed here, so no Workflow or factory.json input reaches them. It loads no plugin, as it has no Skill tool to use one with.
+	const verify = (req: VerifierRequest) =>
+		outcomeOf(
+			request(req, {
+				prompt: verifierPrompt({
+					tickets: req.tickets,
+					named: req.named,
+					tests: req.tests,
+					check: setup.check,
+					...(setup.rules === undefined ? {} : { rules: setup.rules })
+				}),
+				sessionId: req.sessionId,
+				schema: VERIFIER_SCHEMA,
+				tools: VERIFIER_TOOLS,
+				settings: verifierSettings(),
+				minutes: req.minutes,
+				plugins: [],
+				...pick(setup.verifier)
+			}),
+			(output) => {
+				const answer = readVerifierAnswer(output);
+				return answer === null ? null : { kind: 'answered' as const, answer };
+			}
+		);
+
 	// The Retro and the Survey read as the review does, with its tools and settings: no Edit, no Write, and Bash only for git's read commands.
 	const readOnly = (req: RetroRequest | SurveyRequest, prompt: string, schema: object) =>
 		request(
@@ -1134,6 +1187,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		reviewRound,
 		judge,
 		preflight,
+		verify,
 		retro,
 		survey,
 		explore,

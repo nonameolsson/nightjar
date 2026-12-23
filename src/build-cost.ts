@@ -1,6 +1,15 @@
 // What a build cost, split by the stages of the build loop and by the models its Sessions ran on, from its ledger lines.
 import type { Entry, ModelUsage } from './spend.js';
 
+// The hidden line a draft body's cost fold opens with: a section added to the body later, such as Tripwires or Pull checks, goes before it.
+export const COST_MARK = '<!-- nightjar-cost -->';
+
+// Where the cost part of a draft body starts, at the blank line before it: its hidden line, or the `## Cost` heading of a body written before the fold; -1 when it has neither.
+export function costStart(body: string): number {
+	const mark = body.indexOf(`\n\n${COST_MARK}`);
+	return mark >= 0 ? mark : body.indexOf('\n\n## Cost');
+}
+
 // A stage of the build loop.
 export type Stage =
 	'preflight' | 'tickets' | 'steps' | 'review' | 'reviewRounds' | 'pullChecks' | 'feedback';
@@ -39,6 +48,8 @@ const OWN: Readonly<Record<Exclude<Entry['step'], 'quick' | 'fix' | 'proof'>, St
 	judge: 'tickets',
 	step: 'steps',
 	review: 'review',
+	// the Verifier's specs go to the Review, so what it costs is part of the Review's
+	verify: 'review',
 	reviewRound: 'reviewRounds',
 	pullChecks: 'pullChecks',
 	// a Conflict fix, like a Pull-check fix, fixes the draft after the pull request opens

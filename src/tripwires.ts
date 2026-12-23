@@ -1,5 +1,7 @@
 // Tripwires (GLOSSARY.md, docs/adr/0050): a change no Ticket or the Feature asked for to a guarded file or pattern, found here by Nightjar's code and never by a Session. It refuses nothing; the build hands the Feature to a person and Publish leaves the draft while one holds. Pure: the build reads the branch and the Logbook and passes them in.
 import { posix } from 'node:path';
+import { costStart } from './build-cost.js';
+import { termLink } from './footer.js';
 import type { LogbookEntry } from './logbook.js';
 import { withTripwireMark } from './publish.js';
 import { isCheckFile, namesFile } from './touched-tests.js';
@@ -42,7 +44,7 @@ export function shownOnBranch(
 	return shown;
 }
 
-// A person's call on a Tripwire, from the Feature page of `nightjar ui` (docs/adr/0058): keep the change, or undo it, which the next build does as a commit of its own.
+// A person's call on a Tripwire, from the Feature page of `nightjar ui` (docs/adr/0061): keep the change, or undo it, which the next build does as a commit of its own.
 export const TRIPWIRE_CALLS = ['keep', 'undo'] as const;
 export type TripwireCall = (typeof TRIPWIRE_CALLS)[number];
 
@@ -211,7 +213,7 @@ const SECTION = /\n\n## Tripwires\n\n[\s\S]*?(?=\n\n## |\n\n<!--|$)/;
 export function withTripwires(body: string, found: readonly Tripwire[]): string {
 	const section = tripwiresSection(found);
 	if (section === null) return body;
-	const cost = body.indexOf('\n\n## Cost');
+	const cost = costStart(body);
 	const placed = SECTION.test(body)
 		? body.replace(SECTION, () => `\n\n${section}`)
 		: cost < 0
@@ -223,5 +225,5 @@ export function withTripwires(body: string, found: readonly Tripwire[]): string 
 // The draft's section for them; null when there are none.
 export function tripwiresSection(found: readonly Tripwire[]): string | null {
 	if (found.length === 0) return null;
-	return `## Tripwires\n\nThe branch changes these guarded files or adds these lines, and neither the Feature nor any of its Tickets names the file. Nothing was refused and the Review ran, but Nightjar will not take this draft out of draft while one holds: read each, and undo the change if you do not want it. Naming the file in the Feature or in a Ticket lifts its Tripwire on the next build.\n\n${found.map(tripwireLine).join('\n')}`;
+	return `## Tripwires\n\nEach ${termLink('Tripwire')} below holds this draft: undo the change, or name the file in the Feature or in a Ticket to lift it on the next build.\n\n${found.map(tripwireLine).join('\n')}`;
 }

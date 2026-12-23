@@ -136,10 +136,10 @@ describe('buildSite', () => {
 			})
 		);
 		expect(pageAt(pages, 'run/index.html')).toContain(
-			'<p><picture><source srcset="../pictures/board-dark.png" media="(prefers-color-scheme: dark)"><img src="../pictures/board.png" alt="The Board" width="1280" height="800"></picture></p>'
+			'<p><picture><source srcset="../../pictures/board-dark.png" media="(prefers-color-scheme: dark)"><img src="../../pictures/board.png" alt="The Board" width="1280" height="800"></picture></p>'
 		);
 		expect(pageAt(pages, 'index.html')).toContain(
-			'<source srcset="pictures/today-dark.png" media="(prefers-color-scheme: dark)"><img src="pictures/today.png"'
+			'<source srcset="../pictures/today-dark.png" media="(prefers-color-scheme: dark)"><img src="../pictures/today.png"'
 		);
 	});
 
@@ -245,7 +245,7 @@ describe('the layout', () => {
 
 	it('writes a 404 page that links to the index', () => {
 		expect(pageAt(pages, '404.html')).toContain('Page not found');
-		expect(pageAt(pages, '404.html')).toContain('<a href="/nightjar/">');
+		expect(pageAt(pages, '404.html')).toContain('<a href="/nightjar/docs/">');
 	});
 
 	it('loads nothing from another origin', () => {

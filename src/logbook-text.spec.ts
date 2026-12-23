@@ -31,6 +31,14 @@ describe('decisionText', () => {
 			],
 			[{ kind: 'setup', command: 'npm ci', ok: false }, 'Setup `npm ci` failed'],
 			[
+				{ kind: 'baseMerge', end: 'merged', base: 'origin/main' },
+				'Base merge: took in origin/main, which the branch was behind'
+			],
+			[
+				{ kind: 'baseMerge', end: 'undone', base: 'origin/main' },
+				'Base merge undone: merging origin/main would conflict, so the build went on from the branch as it stood'
+			],
+			[
 				{ kind: 'setup', command: 'npm ci', ok: true, again: 'check', checkAfter: 'green' },
 				'Setup `npm ci` ran again because the check was red, and the check then passed'
 			],
@@ -239,6 +247,19 @@ describe('decisionText', () => {
 					left: ['README']
 				},
 				'Step docs of Workflow default: ran every round with its condition unmet after 2 rounds',
+				'Left: README'
+			],
+			[
+				{
+					kind: 'stepRound',
+					workflow: 'default',
+					step: 'docs',
+					round: 1,
+					rounds: 3,
+					holds: false,
+					left: ['README']
+				},
+				'Step docs of Workflow default: round 1 of 3, 1 left',
 				'Left: README'
 			],
 			[

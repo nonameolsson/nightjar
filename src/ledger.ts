@@ -27,6 +27,7 @@ const EntrySchema = z.looseObject({
 		'feedback',
 		'reviewRound',
 		'preflight',
+		'verify',
 		'retro',
 		'survey',
 		'explore'

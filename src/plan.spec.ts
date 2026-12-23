@@ -5,6 +5,7 @@ import {
 	nextTicket,
 	NOT_MARKED_READY,
 	progress,
+	startable,
 	waiting
 } from './plan.js';
 import type { Ticket } from './tracker.js';
@@ -78,6 +79,27 @@ describe('nextTicket', () => {
 	it('never takes a closed Ticket, a built one, or one not marked ready', () => {
 		const tickets = [ticket(1, { open: false }), ticket(2), ticket(3, { signals: ['needsInfo'] })];
 		expect(nextTicket(tickets, new Set(['2']))).toBeNull();
+	});
+});
+
+describe('startable', () => {
+	it('gives every Ticket the run would start now: open, marked ready, not built, its blockers closed or built', () => {
+		const tickets = [
+			ticket(1),
+			ticket(2, { open: false }),
+			ticket(3, { signals: [] }),
+			ticket(4, { blockedBy: [{ id: '1', open: true }] }),
+			ticket(5, { blockedBy: [{ id: '9', open: false }] }),
+			ticket(6),
+			ticket(7, { blockedBy: [{ id: '6', open: true }] })
+		];
+		expect(startable(tickets, new Set(['6'])).map((t) => t.id)).toEqual(['1', '5', '7']);
+	});
+
+	it('gives none when no Ticket can start', () => {
+		expect(startable([ticket(1, { signals: [] }), ticket(2, { open: false })], new Set())).toEqual(
+			[]
+		);
 	});
 });
 

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Declined, Review, ReviewIssue, Settled } from './prompt.js';
-import { reviewSection, type ReviewSession } from './review-section.js';
+import { termLink } from './footer.js';
+import { firstSentence, reviewSection, stillOpen, type ReviewSession } from './review-section.js';
+
+// the section's first use of the term, which links to the Words page
+const ROUND = termLink('Review round');
 
 const ISSUE: ReviewIssue = {
 	file: 'src/marks.ts',
@@ -22,26 +26,220 @@ const fixed: ReviewSession = {
 	usd: 2.5
 };
 
+describe('what the build leaves open', () => {
+	const CALL: ReviewIssue = { file: 'a.ts', problem: 'Pick a size.', fix: 'person' };
+	const both: Review = { verdict: 'changes', summary: 'Two.', issues: [ISSUE, CALL] };
+
+	it('is the last Review’s issues, none once a round fixed them, and none after an approval', () => {
+		expect(stillOpen([review(both)])).toEqual([ISSUE, CALL]);
+		expect(stillOpen([review(both), fixed])).toEqual([]);
+		expect(stillOpen([review(both), fixed, review(approve)])).toEqual([]);
+	});
+
+	it('leaves out an issue a person settled by picking a Choice', () => {
+		const settled: Settled = {
+			problem: 'Pick a size.',
+			choice: { letter: 'A', label: 'Keep', consequence: 'It stays.', recommended: true },
+			note: '',
+			by: 'bea',
+			commit: 'abc1234'
+		};
+		expect(stillOpen([review(both)], [settled])).toEqual([ISSUE]);
+	});
+});
+
+describe('the first sentence of a text', () => {
+	it('ends at the first full stop that a new sentence follows, on one line', () => {
+		expect(firstSentence('It escapes twice.\nSee src/a.ts. It is old.')).toBe('It escapes twice.');
+		expect(firstSentence('Use docs/pages.json, e.g. its heading.')).toBe(
+			'Use docs/pages.json, e.g. its heading.'
+		);
+		expect(firstSentence('No full stop')).toBe('No full stop');
+		expect(firstSentence('It says "no." Then it stops.')).toBe('It says "no."');
+	});
+});
+
 describe('the Review section of a pull request', () => {
-	it('lists each Review and Review round in order, each round with its cost', () => {
-		expect(reviewSection([review(changes), fixed, review(approve)])).toBe(
+	const criteria = (status: 'met' | 'not met') => [
+		{ ticket: 101, criterion: 'it escapes', status: 'met' as const, evidence: 'src/a.ts:2' },
+		{ ticket: 101, criterion: 'it keeps', status, evidence: 'src/a.ts:9' }
+	];
+	const round = (n: number, text: string): ReviewSession => ({
+		kind: 'round',
+		round: n,
+		outcome: 'fixed',
+		text,
+		usd: n / 2
+	});
+	// 3 Reviews and 2 rounds, each Review with its criteria, the rounds declining two issues
+	const threeReviews: ReviewSession[] = [
+		{
+			kind: 'review',
+			review: {
+				...changes,
+				summary: 'Two criteria unverified. More here.',
+				criteria: criteria('not met')
+			},
+			usd: 1.2
+		},
+		round(1, 'Added a spec.\n\nIt reads the file.'),
+		{ kind: 'review', review: { ...changes, criteria: criteria('not met') }, usd: 0.9 },
+		round(2, 'Took the number out.'),
+		{
+			kind: 'review',
+			review: { ...changes, summary: 'One issue is yours.', criteria: criteria('met') },
+			usd: 0.8
+		}
+	];
+	const twoDeclined: Declined[] = [
+		{
+			file: '#101',
+			problem:
+				'Acceptance criterion of #101 is unverified, nothing in the diff or the specs shows it: "it logs". Add or change the test, or the code, that shows it, and name it.',
+			fix: 'agent',
+			reason: 'The specs show it already. See build.spec.ts:713 for the case.'
+		},
+		{ file: 'README.md', problem: 'Not described.', fix: 'agent', reason: 'It is internal.' }
+	];
+
+	it('prints the acceptance criteria once, from the last Review, of 3 Reviews and 2 rounds', () => {
+		const section = reviewSection(threeReviews, twoDeclined);
+		expect(section.split('#101 it escapes')).toHaveLength(2);
+		// each met, so all folded under how many they are, which the summary's table counts too
+		expect(
+			section.startsWith(
+				'## Review\n\n### Review 3: Changes asked\n\nOne issue is yours.\n\n<details>\n<summary>Criteria met (2 of 2)</summary>\n\n- [x] #101 it escapes (src/a.ts:2)\n- [x] #101 it keeps (src/a.ts:9)\n\n</details>'
+			)
+		).toBe(true);
+		expect(section).not.toContain('not met');
+	});
+
+	it('folds the earlier Reviews, the rounds and the declined issues into one <details>, a line each', () => {
+		const section = reviewSection(threeReviews, twoDeclined);
+		// the met criteria's fold, then the history's
+		expect(section.split('<details>')).toHaveLength(3);
+		const fold = section.slice(section.lastIndexOf('<details>'));
+		expect(fold).toBe(
 			[
-				'## Review',
-				'### Review 1: Changes asked\n\nOne bug.',
-				'### Review round 1: fixed, $2.50\n\nEscaped once.',
-				'### Review 2: Approve\n\nGood.'
+				'<details>\n<summary>Review history (3 Reviews, 2 rounds)</summary>',
+				[
+					'- **Review 1**: changes asked, $1.20. Two criteria unverified.',
+					`- **${ROUND} 1**: fixed, $0.50. Added a spec.`,
+					'- **Review 2**: changes asked, $0.90. One bug.',
+					'- **Review round 2**: fixed, $1.00. Took the number out.'
+				].join('\n'),
+				'**Declined by the rounds (2)**',
+				[
+					'- `#101`: Acceptance criterion of #101 is unverified, nothing in the diff or the specs shows it: "it logs". Reason: The specs show it already.',
+					'- `README.md`: Not described. Reason: It is internal.'
+				].join('\n'),
+				'</details>'
 			].join('\n\n')
+		);
+		expect(section).not.toContain('Add or change the test');
+		expect(section.endsWith('</details>')).toBe(true);
+	});
+
+	it('lists an issue the rounds declined again once, with the reason it was last declined for', () => {
+		const again: Declined = {
+			file: 'README.md',
+			problem: 'Not described.',
+			fix: 'agent',
+			reason: 'Still internal. It always was.'
+		};
+		const section = reviewSection(threeReviews, [...twoDeclined, again]);
+		expect(section).toContain('**Declined by the rounds (2)**');
+		expect(section).toContain('- `README.md`: Not described. Reason: Still internal.');
+		expect(section).not.toContain('It is internal.');
+	});
+
+	it('says what each axis that reviewed found on a Review’s line, not an axis it skipped', () => {
+		const axes: Review = {
+			...changes,
+			summary: '**Standards**: skipped.\n\n**Spec**: One bug. More.',
+			axes: {
+				standards: { kind: 'skipped' },
+				spec: { kind: 'reviewed', summary: 'One bug. More.', issues: [ISSUE] }
+			}
+		};
+		expect(reviewSection([review(axes), fixed, review(approve)])).toContain(
+			'- **Review 1**: changes asked. Spec: One bug.\n'
 		);
 	});
 
-	it('lists the criteria under the Review, ticked when met and with the status in words otherwise', () => {
+	it('keeps Still open in view under the last Review, before the fold', () => {
+		const section = reviewSection(threeReviews, twoDeclined);
+		expect(section).toContain('### Still open\n\n- `src/marks.ts:3`: It escapes twice.');
+		expect(section.indexOf('### Still open')).toBeLessThan(section.indexOf('Review history'));
+	});
+
+	it('folds nothing for one Review with no rounds and nothing declined', () => {
+		expect(reviewSection([review(approve)])).toBe('## Review\n\n### Review 1: Approve\n\nGood.');
+	});
+
+	it('names a Review that did not finish in the fold, and one with no cost measured without a cost', () => {
+		const section = reviewSection([review(null), fixed, review(approve)]);
+		expect(section).toContain(
+			`- **Review 1**: did not finish.\n- **${ROUND} 1**: fixed, $2.50. Escaped once.`
+		);
+		expect(section).toContain('### Review 2: Approve\n\nGood.');
+	});
+
+	it('lists the criteria under the Review, each not met in view with its status in words, and the met ones ticked in a fold', () => {
 		const criteria = [
 			{ ticket: 101, criterion: 'it escapes', status: 'met', evidence: 'src/a.ts:2' },
 			{ ticket: 101, criterion: 'it keeps', status: 'not met', evidence: 'src/a.ts:9' },
 			{ ticket: 102, criterion: 'it logs', status: 'unverified', evidence: '' }
 		] as const;
 		expect(reviewSection([review({ ...changes, criteria: [...criteria] })])).toContain(
-			'One bug.\n\n- [x] #101 it escapes (src/a.ts:2)\n- [ ] #101 not met: it keeps (src/a.ts:9)\n- [ ] #102 unverified: it logs'
+			'One bug.\n\n- [ ] #101 not met: it keeps (src/a.ts:9)\n- [ ] #102 unverified: it logs\n\n<details>\n<summary>Criteria met (1 of 3)</summary>\n\n- [x] #101 it escapes (src/a.ts:2)\n\n</details>'
+		);
+	});
+
+	it('names each spec and its result beside its criterion, and lists a criterion the Spec axis did not list as it words it', () => {
+		const verified = (result: 'met' | 'not met' | 'not verified', over = {}) => ({
+			ticket: '101',
+			criterion: 'it escapes',
+			result,
+			...over
+		});
+		const criteria = [
+			{
+				ticket: 101,
+				criterion: 'it escapes',
+				status: 'met',
+				evidence: 'src/a.ts:2',
+				verified: verified('met', { spec: 'v/a.spec.ts' })
+			},
+			{
+				ticket: 101,
+				criterion: 'it keeps',
+				status: 'not met',
+				evidence: '',
+				verified: verified('not met', {
+					criterion: 'it keeps',
+					spec: 'v/b.spec.ts',
+					reason: 'FAIL v/b.spec.ts\nAssertionError'
+				})
+			},
+			{
+				ticket: 102,
+				criterion: 'it logs',
+				status: 'unverified',
+				evidence: '',
+				verified: verified('not verified', { ticket: '102', criterion: 'it logs', reason: 'prose' })
+			}
+		] as const;
+		const unlisted = [
+			verified('met', { ticket: '103', criterion: 'it names', spec: 'v/c.spec.ts' })
+		];
+		const section = reviewSection([review({ ...changes, criteria: [...criteria], unlisted })]);
+		expect(section).toContain(
+			'- [ ] #101 not met: it keeps [Verifier, spec `v/b.spec.ts`: not met, FAIL v/b.spec.ts]\n' +
+				'- [ ] #102 unverified: it logs [Verifier, no spec: not verified, prose]\n\n' +
+				'<details>\n<summary>Criteria met (2 of 4)</summary>\n\n' +
+				'- [x] #101 it escapes (src/a.ts:2) [Verifier, spec `v/a.spec.ts`: met]\n' +
+				'- [x] #103 it names [Verifier, spec `v/c.spec.ts`: met]\n\n</details>'
 		);
 	});
 
@@ -93,9 +291,7 @@ describe('the Review section of a pull request', () => {
 			usd: 1
 		};
 		const section = reviewSection([review(changes), thrown]);
-		expect(section).toContain(
-			'### Review round 1: thrown away, $1.00\n\nIt reports itself blocked.'
-		);
+		expect(section).toContain(`- **${ROUND} 1**: thrown away, $1.00. It reports itself blocked.`);
 		expect(section).toContain('### Still open\n\n- `src/marks.ts:3`: It escapes twice.');
 	});
 
@@ -105,18 +301,19 @@ describe('the Review section of a pull request', () => {
 		expect(section).not.toContain('Still open');
 	});
 
-	it('ends with the issues declined, each with its reason, after those still open', () => {
+	it('ends with the issues declined, each with its reason on its line, after those still open', () => {
 		const section = reviewSection([review(changes)], DECLINED);
 		expect(
 			section.endsWith(
-				'### Issues declined\n\n- `README.md`: Not described.\n  Reason: It is internal.'
+				'**Declined by the rounds (1)**\n\n- `README.md`: Not described. Reason: It is internal.\n\n</details>'
 			)
 		).toBe(true);
-		expect(section.indexOf('### Still open')).toBeLessThan(section.indexOf('### Issues declined'));
+		expect(section).toContain('<summary>Review history (1 Review, 0 rounds)</summary>');
+		expect(section.indexOf('### Still open')).toBeLessThan(section.indexOf('Declined by'));
 	});
 
 	it('lists no declined issues when there are none', () => {
-		expect(reviewSection([review(approve)])).not.toContain('Issues declined');
+		expect(reviewSection([review(changes), fixed, review(approve)])).not.toContain('Declined');
 	});
 
 	describe('with issues a person settled', () => {
@@ -176,9 +373,9 @@ describe('the Review section of a pull request', () => {
 					`### Review 2: Changes asked\n\nOne bug.\n\n1 issue on [the posted review](${url}).`
 				)
 			);
-			expect(linked).toContain('### Review 1: Changes asked\n\nOne bug.\n\n### Review round 1');
+			expect(linked).toContain(`- **Review 1**: changes asked. One bug.\n- **${ROUND} 1**`);
 			expect(linked).toContain('### Still open');
-			expect(linked).toContain('### Issues declined');
+			expect(linked).toContain('**Declined by the rounds (1)**');
 		});
 
 		it('says no issues for a Review that raised none, and counts several', () => {

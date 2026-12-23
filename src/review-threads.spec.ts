@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fromAny } from '@total-typescript/shoehorn';
 import type { Feedback } from './code-host.js';
-import { FOOTER } from './footer.js';
+import { FOOTER } from './fakes/footer.js';
 import { joinAxes, SKIPPED_TEXT, type Review, type ReviewIssue } from './prompt.js';
 import {
 	decisionText,

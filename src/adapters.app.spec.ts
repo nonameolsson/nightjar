@@ -10,7 +10,7 @@ import { ConfigError, type Config } from './config.js';
 import { passingFault } from './fault.js';
 import { newRequest } from './feedback-round.js';
 import { oneEscape } from './fakes/github.js';
-import { FOOTER } from './footer.js';
+import { FOOTER } from './fakes/footer.js';
 import { appKey, FakeGitHubApp } from './github/fake-app.js';
 import type { FakeGitHub } from './github/fake-github.js';
 import { PassingFault } from './passing-fault.js';

@@ -1,8 +1,8 @@
 # Diagnose a stuck Feature: `nightjar diagnose`
 
-When a Feature is stuck, print everything Nightjar knows of it as one Markdown document, to paste into a conversation with Claude Code.
+A Feature has stopped three times, and the reason is spread over its ticket, its pull request, its Logbook and a transcript. [`nightjar diagnose`](reference/cli.md#nightjar-diagnose) prints all of it as one **Case file**, a Markdown document to paste into a conversation with Claude Code, once you know [why a build stopped](learn/the-cause.md) and [how to watch it](learn/watching.md).
 
-When a Feature is stuck (stopped, handed back, red, or left on the working Signal), [`nightjar diagnose`](reference/cli.md#nightjar-diagnose) prints its **Case file**: one Markdown document with everything Nightjar knows of it, from this machine and from the Tracker and the Code host, to paste into a conversation with Claude Code in place of a ticket, a pull request, a Logbook and a transcript pasted one at a time.
+A Feature is stuck when it is stopped, handed back, red, or left on the working Signal. The Case file holds what Nightjar knows of it, from this machine and from the Tracker and the Code host, in place of a ticket, a pull request, a Logbook and a transcript pasted one at a time.
 
 ```bash
 nightjar diagnose 42                 # print the Case file of Feature 42
@@ -31,7 +31,7 @@ Its sections are level-2 headings, always these, in this order; a section with n
 
 It is safe to paste: GitHub tokens (`ghp_`, `gho_`, `ghs_`, `github_pat_`), Anthropic keys (`sk-ant-`), credentials in a URL (such as an Azure DevOps PAT) and `Authorization:` and `Bearer` values become `[redacted]`, and your home folder is written `~`. Each section has its own share of the cap; a section cut to its share says how much was left out and the command that shows it whole, such as [`nightjar logbook --session SESSION_ID --full`](reference/cli.md#nightjar-logbook) for a transcript.
 
-Nightjar's own comments are told apart from people's by the marks it writes: the Status note opens with its hidden marker, and every other comment of Nightjar's ends with the `_Built by Nightjar._` signature. A comment by a person is counted and left out. The Case file asks only what a Tracker and a Code host must answer, and the optional methods it reads with are `pullState`, `nightjarDrafts` (to tell a draft from a pull request taken out of draft) and `mergedPulls`; an Adapter without one gets a line saying so in its place, and the rest of the section prints. The `Tracker` and `Pull request` sections are capped like the others and cleaned the same way.
+Nightjar's own comments are told apart from people's by the marks it writes: the Status note opens with its hidden marker, and every other comment of Nightjar's ends with the `_Built by [Nightjar](…)._` signature, whose link leads to the page that explains the comment (a comment from before that link says `_Built by Nightjar._`, and counts as Nightjar's too). A comment by a person is counted and left out. The Case file asks only what a Tracker and a Code host must answer, and the optional methods it reads with are `pullState`, `nightjarDrafts` (to tell a draft from a pull request taken out of draft) and `mergedPulls`; an Adapter without one gets a line saying so in its place, and the rest of the section prints. The `Tracker` and `Pull request` sections are capped like the others and cleaned the same way.
 
 [`nightjar diagnose`](reference/cli.md#nightjar-diagnose) for a Feature nothing was recorded for on this machine prints a message and exits 1; a wrong argument exits 2.
 

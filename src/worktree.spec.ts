@@ -876,7 +876,7 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		]);
 	});
 
-	// Undo it on a Tripwire's step on the Feature page (docs/adr/0058)
+	// Undo it on a Tripwire's step on the Feature page (docs/adr/0061)
 	it("undoes the branch's change to the files a person asked, as one commit of its own, each back as the base has it", async () => {
 		const world = make();
 		world.moveBase('undo-base', 'a.json', '{}\n');
@@ -1240,6 +1240,94 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await tree.commitConflictFix(1, 'Kept both.', 's5')).toBe(true);
 		expect(await tree.mergeBase()).toEqual({ kind: 'clean' });
 		expect(await tree.commitConflictFix(2, 'Nothing.', 's5')).toBe(false);
+	});
+
+	it('makes a Base merge of a base the branch is behind: one commit with a Factory-Base trailer naming the base commit, every earlier commit kept', async () => {
+		const { world, reopen, moveBase } = await forked();
+		moveBase('base.txt', 'from the base\n');
+		const tree = await reopen();
+		expect(await tree.behindBase()).toBe(true);
+
+		expect(await tree.baseMerge()).toBe('merged');
+		expect(world.subjects(tree)).toEqual([
+			`Merge ${tree.at.base} into the branch`,
+			'Share it (#2)'
+		]);
+		expect(Object.fromEntries(await tree.headTrailers())).toEqual({
+			'Factory-Base': await tree.baseCommit()
+		});
+		expect(await tree.behindBase()).toBe(false);
+		expect(await tree.built()).toEqual(new Set(['2']));
+		expect(await tree.conflictFixes()).toBe(0);
+		expect(world.has(tree, 'base.txt')).toBe(true);
+		expect(world.left(tree)).toEqual([]);
+		// nothing is left pending for a Conflict fix to commit
+		expect(await tree.commitConflictFix(1, 'Nothing.', 's5')).toBe(false);
+	});
+
+	it('makes no Base merge when the branch holds its base, nor a second one once it has made one', async () => {
+		const { world, reopen, moveBase } = await forked();
+		const tree = await reopen();
+		const head = await tree.head();
+		expect(await tree.baseMerge()).toBe('none');
+		expect(await tree.head()).toBe(head);
+		expect(world.subjects(tree)).toEqual(['Share it (#2)']);
+
+		moveBase('base.txt', 'from the base\n');
+		expect(await (await reopen()).baseMerge()).toBe('merged');
+		const merged = await reopen();
+		const after = await merged.head();
+		expect(await merged.baseMerge()).toBe('none');
+		expect(await merged.head()).toBe(after);
+		expect(world.subjects(merged)).toHaveLength(2);
+	});
+
+	it('undoes a Base merge that would conflict: the head, the files and the merge state are as they were', async () => {
+		const { world, reopen, moveBase } = await forked();
+		moveBase('base.txt', 'from the base\n');
+		moveBase('shared.txt', 'from the base\n');
+		const tree = await reopen();
+		const head = await tree.head();
+
+		expect(await tree.baseMerge()).toBe('conflicts');
+		expect(await tree.head()).toBe(head);
+		expect(world.subjects(tree)).toEqual(['Share it (#2)']);
+		expect(world.has(tree, 'base.txt')).toBe(false);
+		expect(world.left(tree)).toEqual([]);
+		expect(await tree.changed()).toEqual([]);
+		expect(await tree.behindBase()).toBe(true);
+		// no merge is pending, and a Conflict fix's own merge starts from the same place
+		expect(await tree.commitConflictFix(1, 'Nothing.', 's5')).toBe(false);
+		expect(await tree.mergeBase()).toEqual({ kind: 'conflicts', files: ['shared.txt'] });
+	});
+
+	it('takes the base in with no merge commit when the branch has no commit of its own', async () => {
+		const world = make();
+		n += 1;
+		const base = `idle-${String(n)}`;
+		const reopen = () =>
+			world.open('/unused', world.worktrees, `factory/${String(n)}-idle`, base, {});
+		world.moveBase(base, 'seed.txt', 'seed\n');
+		await reopen();
+		world.moveBase(base, 'base.txt', 'from the base\n');
+		const tree = await reopen();
+		expect(await tree.behindBase()).toBe(true);
+
+		expect(await tree.baseMerge()).toBe('merged');
+		expect(await tree.ahead()).toBe(0);
+		expect(await tree.behindBase()).toBe(false);
+		expect(await tree.baseMerge()).toBe('none');
+	});
+
+	it('leaves setup stale when a Base merge took in a lock file', async () => {
+		const { reopen, moveBase } = await forked();
+		await (await reopen()).markSetUp();
+		moveBase('package-lock.json', '{"cross-spawn":"7.1.2"}\n');
+		const tree = await reopen();
+		expect(await tree.setupStatus()).toBe('done');
+
+		expect(await tree.baseMerge()).toBe('merged');
+		expect(await tree.setupStatus()).toBe('stale');
 	});
 
 	it("reads the head commit's trailers, and none from a person's own commit", async () => {

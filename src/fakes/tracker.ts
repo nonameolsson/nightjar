@@ -1,4 +1,5 @@
 // A Tracker kept in memory, for the build loop's specs and for anyone testing against the seam.
+import { DiePoint } from './die.js';
 import { repoOf, reposOf } from '../repo-line.js';
 import { featureSignals, type Signal } from '../signals.js';
 import type {
@@ -47,6 +48,9 @@ export interface FakeItem {
 	readonly updated?: string;
 }
 
+// The writes a run can be made to die at, by the method that makes each.
+export type TrackerWrite = 'statusNote' | 'comment' | 'addSignal' | 'removeSignal';
+
 // An item to add to a `FakeTracker`: its id and title, and any of the rest; what is left out takes a default.
 export type NewItem = Pick<FakeItem, 'id' | 'title'> & Partial<FakeItem>;
 
@@ -54,6 +58,8 @@ export type NewItem = Pick<FakeItem, 'id' | 'title'> & Partial<FakeItem>;
 export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 	readonly loneIssues = true;
 	readonly items = new Map<ItemId, FakeItem>();
+	// the write a run dies at, as one killed before the write lands
+	readonly dies = new DiePoint<TrackerWrite>();
 	// the people it trusts besides the signed-in person
 	private readonly trustedPeople = new Set<string>();
 	private changes = 0;
@@ -342,6 +348,8 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 	comments = (id: ItemId): Promise<Comment[]> => Promise.resolve([...this.get(id).comments]);
 
 	addSignal = (id: ItemId, signal: Signal): Promise<void> => {
+		const dead = this.dies.reached('addSignal');
+		if (dead !== null) return dead;
 		const item = this.get(id);
 		if (!item.signals.includes(signal)) {
 			this.put({ ...item, signals: [...item.signals, signal] });
@@ -350,6 +358,8 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 	};
 
 	removeSignal = (id: ItemId, signal: Signal): Promise<void> => {
+		const dead = this.dies.reached('removeSignal');
+		if (dead !== null) return dead;
 		const item = this.get(id);
 		if (item.signals.includes(signal)) {
 			this.put({ ...item, signals: item.signals.filter((s) => s !== signal) });
@@ -376,18 +386,26 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 	};
 
 	// answers with an address for the comment, as GitHub does
-	comment = (id: ItemId, body: string): Promise<string> => {
+	comment = (id: ItemId, body: string): Promise<string> =>
+		this.dies.reached('comment') ?? Promise.resolve(this.post(id, body));
+
+	private post(id: ItemId, body: string): string {
 		this.say(id, { author: this.person, body, trusted: true });
 		const n = String(this.get(id).comments.length);
-		return Promise.resolve(`https://tracker.example/o/app/${id}#comment-${n}`);
-	};
+		return `https://tracker.example/o/app/${id}#comment-${n}`;
+	}
 
 	// edits the signed-in person's Status note in place, keeping when it was made; makes it when there is none
 	statusNote = (id: ItemId, body: string): Promise<void> => {
+		const dead = this.dies.reached('statusNote');
+		if (dead !== null) return dead;
 		const item = this.get(id);
 		const at = item.comments.findIndex((c) => c.author === this.person && isStatusNote(c.body));
 		const found = item.comments[at];
-		if (found === undefined) return this.comment(id, body).then(() => undefined);
+		if (found === undefined) {
+			this.post(id, body);
+			return Promise.resolve();
+		}
 		const comments = item.comments.with(at, { ...found, body });
 		this.put({ ...item, comments });
 		return Promise.resolve();

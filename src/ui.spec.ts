@@ -7011,6 +7011,19 @@ describe('nightjar ui Logbook page', () => {
 		);
 	});
 
+	it('shows a Base merge, merged or undone, in the Logbook and in the part where the build starts', () => {
+		note(0, { kind: 'buildStarted', by: 'go', branch: 'factory/261-logbook', workflow: null });
+		note(1, { kind: 'baseMerge', end: 'merged', base: 'origin/main' });
+		note(2, { kind: 'baseMerge', end: 'undone', base: 'origin/main' });
+		const page = drawn();
+		const list = page.slice(page.indexOf('<ol class="book" aria-label="Logbook">'));
+		expect(list).toContain('Base merge: took in origin/main, which the branch was behind');
+		expect(list).toContain('Base merge undone: merging origin/main would conflict');
+		// both belong to the part the build starts in, and make no part of their own
+		const titles = [...page.matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]).slice(1);
+		expect(titles).toEqual(['Start']);
+	});
+
 	it('says how many Logbook lines could not be read, and nothing when all were', () => {
 		seed();
 		const path = join(root, '.factory', 'logbook', '261.jsonl');
@@ -7093,8 +7106,13 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain(
 			'<details data-key="all"><summary><h2 id="all">Every entry</h2> <small>9 entries</small></summary>'
 		);
-		const titles = [...page.matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]).slice(1);
+		// each part's link is titled with its name; an issue line inside the Review has a title of its own
+		const titles = [...page.matchAll(/data-box="[^"]*"><title>([^<]*)<\/title>/g)].map((m) => m[1]);
 		expect(titles).toEqual(['Start', 'Ticket #266', 'Review', 'Draft pull request']);
+		// the Review is one part drawn round by round, its latest round listing its issue by who clears it
+		expect(page).toMatch(/<g class="lb-is-[a-z]+(?: lb-now)? lb-review">/);
+		expect(page).toContain('data-round="1"');
+		expect(page).toMatch(/<g class="wm-iss" data-fix="(?:agent|person)"><title>no test<\/title>/);
 		// the map keeps the part the person opened, and the view, when the Logbook comes again
 		const scripts = page
 			.split('<script>')
@@ -9370,5 +9388,65 @@ describe('nightjar ui Workflow template page', () => {
 		expect(page).toContain('<title>nightjar: No such template</title>');
 		expect(page).toContain('<a class="open" href="/workflows#templates">See every template</a>');
 		expect(page).toContain('<li><a href="/workflows" aria-current="page">Workflows</a></li>');
+	});
+});
+
+// the picks one press of Send posts together, each its own request (src/browser/reply.ts): they check their questions against one read of the Code host
+describe('the Feature page’s replies sent together', () => {
+	it('reads the questions once for the picks posted at the same time', async () => {
+		const book = fileLogbook(root);
+		const when = at.toISOString();
+		book.write({
+			at: when,
+			feature: '8',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/8',
+			base: 'main',
+			workflow: null
+		});
+		book.write({
+			at: when,
+			feature: '8',
+			kind: 'pullOpened',
+			url: 'https://github.com/o/app/pull/31',
+			created: true
+		});
+		const choices = [
+			{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true },
+			{ letter: 'B', label: 'Halve it', consequence: 'It fits.', recommended: false }
+		];
+		let reads = 0;
+		const posted: string[] = [];
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => alive,
+			env: {},
+			replies: () =>
+				Promise.resolve({
+					questions: () => {
+						reads += 1;
+						return Promise.resolve(
+							['1', '2', '3'].map((n) => ({ id: `comment:${n}`, problem: 'Pick.', choices }))
+						);
+					},
+					answer: (_pull, question) => {
+						posted.push(question);
+						return Promise.resolve();
+					}
+				})
+		});
+		const press = (n: string) =>
+			fetch(`http://127.0.0.1:${String(ui?.port)}/features/8/reply?question=comment%3A${n}`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: '{"letter":"A"}'
+			});
+		const answers = await Promise.all(['1', '2', '3'].map(press));
+		expect(answers.map((a) => a.status)).toEqual([200, 200, 200]);
+		expect(posted.sort()).toEqual(['comment:1', 'comment:2', 'comment:3']);
+		expect(reads).toBe(1);
 	});
 });

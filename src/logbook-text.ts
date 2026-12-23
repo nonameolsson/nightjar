@@ -164,6 +164,13 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			const workflow = entry.workflow === null ? '' : `, Workflow ${entry.workflow}`;
 			return { line: `Build started ${by} on ${entry.branch}${workflow}` };
 		}
+		case 'baseMerge':
+			return {
+				line:
+					entry.end === 'merged'
+						? `Base merge: took in ${entry.base}, which the branch was behind`
+						: `Base merge undone: merging ${entry.base} would conflict, so the build went on from the branch as it stood`
+			};
 		case 'setup': {
 			if (entry.again !== 'check') {
 				return { line: `Setup \`${entry.command}\` ${entry.ok ? 'ran' : 'failed'}` };
@@ -229,6 +236,12 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 		case 'stepVerdict': {
 			const rounds = entry.rounds === undefined ? '' : ` after ${count(entry.rounds, 'round')}`;
 			const line = `Step ${entry.step} of Workflow ${entry.workflow}: ${VERDICT[entry.verdict]}${rounds}${why(entry.why)}`;
+			return entry.left.length === 0
+				? { line }
+				: { line, more: { label: 'Left', text: entry.left.join('\n') } };
+		}
+		case 'stepRound': {
+			const line = `Step ${entry.step} of Workflow ${entry.workflow}: round ${String(entry.round)} of ${String(entry.rounds)}, ${entry.holds ? 'its condition holds' : `${String(entry.left.length)} left`}`;
 			return entry.left.length === 0
 				? { line }
 				: { line, more: { label: 'Left', text: entry.left.join('\n') } };

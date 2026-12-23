@@ -1,6 +1,6 @@
 # Find a bug's cause: `nightjar explore`
 
-Have Nightjar investigate one issue and post its cause as a comment. An **Exploration** builds nothing: no commit, no push, no pull request.
+Sometimes you want an answer before you spend: why does this bug happen? A [Signal](learn/signals-and-the-go.md) starts an **Exploration**: Nightjar investigates one issue in [the sandbox](learn/one-build.md#the-sandbox-what-the-agent-can-reach) and posts its cause as a comment, with no commit, no push and no pull request.
 
 ```bash
 nightjar explore 42

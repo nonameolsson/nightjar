@@ -1,6 +1,6 @@
 // The statusNote contract (docs/custom-adapters.md, docs/adr/0012): run over a Tracker that has the optional method.
 import assert from 'node:assert/strict';
-import { FOOTER } from '../footer.js';
+import { footer } from '../footer.js';
 import { STATUS_MARKER, statusNoteOf, type ItemId, type Tracker } from '../tracker.js';
 import { has, type ContractCase } from './case.js';
 import type { TrackerHarness, TrackerSubject, TrackerWorld } from './tracker.js';
@@ -35,7 +35,7 @@ function noteCase(
 
 // A Status note as Nightjar writes one: the marker first, the footer last, and text a Tracker must keep as it is between them.
 const note = (state: string) =>
-	`${STATUS_MARKER}\n**${state}**: Nightjar is on it.\n\n- #1 "first" \`$(rm -rf /)\` @here & <b>this</b>${FOOTER}`;
+	`${STATUS_MARKER}\n**${state}**: Nightjar is on it.\n\n- #1 "first" \`$(rm -rf /)\` @here & <b>this</b>${footer('the-go')}`;
 
 type Comments = TrackerWorld['items'][number]['comments'];
 

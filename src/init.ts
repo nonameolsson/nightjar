@@ -70,7 +70,7 @@ import { recap } from './recap.js';
 import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES, SIGNALS } from './signals.js';
 import type { FeatureWriter, ItemId, Tracker } from './tracker.js';
 import type { FeatureOutcome } from './build.js';
-import { endsWithFooter, FOOTER } from './footer.js';
+import { endsWithFooter, withoutFooter } from './footer.js';
 import { linksFor } from './ui-links.js';
 import { packageVersion, releaseOf } from './version.js';
 
@@ -1381,7 +1381,6 @@ function waitStop(given: AbortSignal | undefined): { signal: AbortSignal; end: (
 }
 
 const NEXT_STEP = '**Next step**';
-const SIGNATURE = FOOTER.trim();
 
 // The names this repo's Signals are made under where a live run of the same owner builds owner-wide (docs/adr/0026): those of that run's Home repo, whose factory.json every repo of the owner must agree with on them. The run lock (docs/adr/0022) names the Home repo only while its run lives. Null where no run holds the lock, it is this repo's own, another owner's or not owner-wide, or the Home repo's factory.json cannot be read, which is said.
 async function homeSignalNames(o: InitOptions, adapters: Adapters): Promise<SignalSetup | null> {
@@ -1427,8 +1426,7 @@ async function lastStep(tracker: Tracker, id: ItemId): Promise<string | null> {
 	const comments = await tracker.comments(id);
 	const step = comments.findLast((c) => c.body.includes(NEXT_STEP) && endsWithFooter(c.body));
 	if (step === undefined) return null;
-	const body = step.body.replace(/\r\n/g, '\n').trimEnd();
-	return body.slice(0, -SIGNATURE.length).trimEnd();
+	return withoutFooter(step.body);
 }
 
 // After a build that opened no pull request: the Next step Nightjar posted on each Ticket it handed back, else on the Feature, and how to give the Go again.

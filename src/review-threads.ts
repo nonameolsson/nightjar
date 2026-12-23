@@ -1,6 +1,6 @@
 // The build's last Review as a Code host posts it (GLOSSARY.md, Review thread): one review whose top text is the verdict and the summary, with a Review thread for each issue on a line of the diff.
 import type { ChoiceQuestion, Feedback } from './code-host.js';
-import { endsWithFooter, FOOTER, withFooter } from './footer.js';
+import { endsWithFooter, footer, REPLY_ARTICLE, withFooter, withoutFooter } from './footer.js';
 import {
 	AXIS_NAMES,
 	axisText,
@@ -100,7 +100,7 @@ export function reviewText(
 ): string {
 	const verdict = review.verdict === 'approve' ? 'approve' : 'changes';
 	const replaces = earlier === undefined ? '' : `\n\nReplaces [the earlier review](${earlier}).`;
-	return `${HEADING}${verdict}**\n\n${body(review, listed, pointer)}${replaces}${FOOTER}`;
+	return `${HEADING}${verdict}**\n\n${body(review, listed, pointer)}${replaces}${footer(REPLY_ARTICLE)}`;
 }
 
 // A list of issues after a blank line, or nothing for none; an issue with a Decision points to it.
@@ -159,7 +159,7 @@ export const resolvedByLaterReview = (comments: readonly ThreadComment[], me: st
 
 // A Review thread's first comment: the axis that found the issue, when it has one, then its problem, marked when it is a person's to settle, then a line for each Choice and how to reply when it offers any, ending with the footer, so it is never Feedback.
 export function threadText(issue: ReviewIssue): string {
-	return withFooter(asking(issue, REPLY_LINE));
+	return withFooter(asking(issue, REPLY_LINE), REPLY_ARTICLE);
 }
 
 // An issue as a comment asks it: its axis, its problem, a line for each Choice, then `reply`; no footer.
@@ -181,7 +181,7 @@ const DECISION_HEAD = /^\*\*Decision (\d+)\*\*[^\n]* \(\[the Review\]\(([^)\s]+)
 export function decisionText(issue: DecisionIssue, review: string): string {
 	const where = issue.line === undefined ? issue.file : `${issue.file}:${String(issue.line)}`;
 	const head = `**Decision ${String(issue.decision)}**: \`${where}\` ([the Review](${review}))`;
-	return withFooter(`${head}\n\n${asking(issue, decisionReply(issue.decision))}`);
+	return withFooter(`${head}\n\n${asking(issue, decisionReply(issue.decision))}`, REPLY_ARTICLE);
 }
 
 // A Decision comment read back: its number and the review it is from, then the problem and the Choices as `readQuestion` reads a thread's.
@@ -200,8 +200,6 @@ export interface AskedQuestion {
 // One Choice's line as `choiceLine` writes it: its letter, `(recommended)` on the first, then its label and what follows.
 const CHOICE_LINE = /^\*\*([A-Z])\*\* ?(\(recommended\))?: (.*)$/;
 
-const SIGNATURE = FOOTER.trim();
-
 // A Review thread's first comment read back into the problem and the Choices `threadText` wrote in it; null for one that offers no Choices, or that is not Nightjar's (it lacks the footer). A Code host keeps only the words it posted, so this is how it knows a thread's Choices. A label holding `. ` is split at its first one, which leaves the Choice's words whole when joined again.
 export function readQuestion(body: string): AskedQuestion | null {
 	const blocks = blocksOf(body);
@@ -210,10 +208,8 @@ export function readQuestion(body: string): AskedQuestion | null {
 
 // A comment Nightjar wrote as its blank-line-separated blocks without its footer; null for a comment that lacks the footer.
 function blocksOf(body: string): string[] | null {
-	const text = body.replace(/\r\n/g, '\n').trimEnd();
-	if (!endsWithFooter(text)) return null;
-	return text
-		.slice(0, text.length - SIGNATURE.length)
+	if (!endsWithFooter(body)) return null;
+	return withoutFooter(body)
 		.trim()
 		.split(/\n{2,}/)
 		.map((b) => b.trim());

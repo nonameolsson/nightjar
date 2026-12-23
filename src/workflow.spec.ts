@@ -233,6 +233,15 @@ describe('the Steps of a Workflow', () => {
 		readonly fixes: FixWork[];
 		readonly logged: StepLog[];
 		readonly said: string[];
+		// how each round of a Step with an until ended, as the run tells the Logbook
+		readonly ended: {
+			step: string;
+			round: number;
+			rounds: number;
+			holds: boolean;
+			left: readonly string[];
+			session: string;
+		}[];
 		readonly shown: {
 			ticket: string | null;
 			session: string;
@@ -270,6 +279,7 @@ describe('the Steps of a Workflow', () => {
 			fixes: [],
 			logged: [],
 			said: [],
+			ended: [],
 			shown: [],
 			commits: [],
 			reverts: [],
@@ -349,6 +359,8 @@ describe('the Steps of a Workflow', () => {
 			},
 			log: (entry) => b.logged.push(entry),
 			verdict: () => undefined,
+			roundEnded: ({ step, round, rounds, holds, left, session }) =>
+				b.ended.push({ step: step.name, round, rounds, holds, left, session }),
 			building: (t, session, rounds, _attempt, step) =>
 				b.shown.push({ ticket: t, session, ...rounds, step }),
 			dailyPause: () => b.dailyPause,
@@ -638,6 +650,28 @@ describe('the Steps of a Workflow', () => {
 		expect(steps.section([], ref)).toContain(
 			'did not hold after 2 rounds. Left:\n  - a.ts: unused import'
 		);
+	});
+
+	it('tells the Logbook how each round of a Step with an until ended, and nothing of a Step with none', async () => {
+		const b = bench();
+		b.agent = (req) =>
+			stepDone(req, {
+				untilHolds: req.round > 1,
+				left: req.round > 1 ? [] : ['a.ts: unused import']
+			});
+		const steps = await open(b, { steps: [tidy(3), critique] });
+		await steps.runAt('afterAllTickets', null);
+		expect(b.ended).toEqual([
+			{
+				step: 'tidy',
+				round: 1,
+				rounds: 3,
+				holds: false,
+				left: ['a.ts: unused import'],
+				session: 'session-1'
+			},
+			{ step: 'tidy', round: 2, rounds: 3, holds: true, left: [], session: 'session-1' }
+		]);
 	});
 
 	it('stops a Step when its condition holds, before maxRounds', async () => {

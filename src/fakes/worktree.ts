@@ -7,6 +7,7 @@ import {
 	SETUP_INPUTS,
 	BASE_WORKTREE,
 	attemptBranch,
+	baseMergeCommitMessage,
 	catchUpCommitMessage,
 	conflictFixCommitMessage,
 	feedbackCommitMessage,
@@ -23,6 +24,7 @@ import {
 	ticketTestsOf,
 	trailersOf,
 	undoCommitMessage,
+	type BaseMerge,
 	type CatchUp,
 	type FeatureBranch,
 	type MergeOutcome,
@@ -575,15 +577,46 @@ class MemoryWorktree implements Worktree {
 				}
 			}
 		}
-		// a lock file, .nvmrc or mise.toml the merge took in leaves the install behind it, as git's worktree finds by the file
+		this.staleAfterTakingIn(held);
+		return Promise.resolve(
+			conflicts.length === 0 ? { kind: 'clean' } : { kind: 'conflicts', files: conflicts.sort() }
+		);
+	}
+
+	// a lock file, .nvmrc or mise.toml the base commits since `held` wrote leaves the install behind it, as git's worktree finds by the file
+	private staleAfterTakingIn(held: number): void {
 		const inputs: readonly string[] = SETUP_INPUTS;
 		const tookIn = this.base
 			.slice(held, this.seen)
 			.some((c) => [...c.keys()].some((f) => inputs.includes(f)));
 		if (tookIn && this.folder.setUp === 'done') this.folder.setUp = 'stale';
-		return Promise.resolve(
-			conflicts.length === 0 ? { kind: 'clean' } : { kind: 'conflicts', files: conflicts.sort() }
-		);
+	}
+
+	// A Base merge: the base's commits the branch lacks as one commit, or undone on a conflict, the files and the merge state as they were; a branch with no commit of its own moves to the base with none.
+	async baseMerge(): Promise<BaseMerge> {
+		const held = this.holdsOfBase();
+		if (this.seen <= held) return 'none';
+		if (this.folder.commits.length === 0) {
+			this.folder.forkedAt = this.seen;
+			this.staleAfterTakingIn(held);
+			return 'merged';
+		}
+		const dirty = new Map(this.folder.dirty);
+		const merge = this.folder.merge;
+		const setUp = this.folder.setUp;
+		const got = await this.mergeBase();
+		if (got.kind === 'conflicts') {
+			this.folder.dirty = dirty;
+			this.folder.merge = merge;
+			this.folder.setUp = setUp;
+			return 'conflicts';
+		}
+		const commit = `${this.at.base}@${String(this.seen)}`;
+		const message = baseMergeCommitMessage(this.at.base, commit);
+		this.folder.commits.push({ message, files: this.folder.dirty, mergedBase: this.seen });
+		this.folder.dirty = new Map();
+		this.folder.merge = null;
+		return 'merged';
 	}
 
 	// The model has no hashes: a merged pull request is taken in once, as one merge commit that holds the base.

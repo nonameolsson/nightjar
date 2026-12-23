@@ -133,12 +133,13 @@ const open = async (
 		...(signals === null ? {} : { signals: () => Promise.resolve(signals) }),
 		...extra
 	});
-	// the Queue is read as the page opens; the file's first page is drawn cold, which can take past a second on a busy machine
+	// the Queue is read as the page opens
+	// the first read of a file's first test runs cold, and a whole check runs hundreds of files at once
 	await vi.waitFor(
 		async () => {
 			expect(await get()).toContain('data-feature="6" data-nth="1"');
 		},
-		{ timeout: 5000 }
+		{ timeout: 10_000 }
 	);
 	return ui;
 };
@@ -1247,6 +1248,8 @@ describe('what the Fleet offers past a line’s own buttons', () => {
 	it('suggests the action a Cause’s move names, where the line offers it, and Stop on a Costly Build', () => {
 		expect(suggestedAction(['takeOver', 'giveGo'], 'machine', false)).toBe('giveGo');
 		expect(suggestedAction(['takeOver', 'giveGo'], 'outOfReach', false)).toBe('takeOver');
+		// a Ticket fixed in its body is built with the Go again, not taken over
+		expect(suggestedAction(['takeOver', 'giveGo'], 'contract', false)).toBe('giveGo');
 		// a Tripwire shown or a secret removed is answered with the Go again
 		expect(suggestedAction(['takeOver', 'giveGo'], 'tripwire', false)).toBe('giveGo');
 		expect(suggestedAction(['takeOver', 'giveGo'], 'secretFound', false)).toBe('giveGo');

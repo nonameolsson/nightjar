@@ -1,7 +1,7 @@
 // The GitHub Code host's postReview, over the fake GitHub; the reviewThreads contract holds what every Code host keeps.
 import { describe, expect, it } from 'vitest';
 import type { Review } from '../code-host.js';
-import { FOOTER } from '../footer.js';
+import { FOOTER } from '../fakes/footer.js';
 import type { Run } from '../git.js';
 import { failed, fakeGh, ok, on, type GhCall } from './fake-gh.js';
 import { GitHubFailure } from './api.js';

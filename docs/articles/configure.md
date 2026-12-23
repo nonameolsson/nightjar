@@ -22,15 +22,13 @@ The keys you are most likely to touch:
 
 ### `check`: is the work good?
 
-The command Nightjar runs after every Ticket, such as `npm test`, `make check` or `pytest`. Exit 0 means good. Anything else gives the agent rounds to fix it.
-
-Make it what your CI runs. A check that can't fail, such as `true`, checks nothing.
+The command Nightjar runs after every Ticket to judge the agent's work: why, and what a red one starts, is in [One build, start to finish](learn/one-build.md#the-check-done-means-green). Set it to what your CI runs, such as `npm test`, `make check` or `pytest`.
 
 When the check runs on one Ticket's work (its build, its fix rounds, and a Step after it), Nightjar sets `NIGHTJAR_TICKET_CHECK=1` in its environment. It sets it too on a Step after all Tickets that comes before the Workflow's Step named `changelog`. The check of any other Step after all Tickets, of a Review or Feedback round, and of your CI runs without it. Your check can read it to wait on a rule only the whole Feature can meet, such as an entry a Step after all Tickets writes.
 
 ### `allowedCommands`: what the agent may run
 
-The commands the Coding agent may run, so it can test its own work:
+The commands the Coding agent may run in its sandbox, to test its own work: what the sandbox denies whatever you list is in [One build, start to finish](learn/one-build.md#the-sandbox-what-the-agent-can-reach).
 
 ```json
 "allowedCommands": ["npm test", "npm test *", "npm run lint"]
@@ -38,11 +36,10 @@ The commands the Coding agent may run, so it can test its own work:
 
 - A command without `*` allows **exactly** that command. `npm test` does not allow `npm test src/button.test.ts`.
 - End a pattern in ` *` to let the agent add arguments, such as one test file.
-- Committing, pushing, switching branches, `gh` and the network are always denied, whatever you list.
 
 ### `setup`: install what the build needs
 
-The agent has no network, so `npm install` can't fetch anything. Put installs in `setup`. Nightjar runs it outside the sandbox, with the network, in each new worktree:
+The install command Nightjar runs for the agent, outside the sandbox, in each new worktree: why the agent can't install is in [One build, start to finish](learn/one-build.md#the-sandbox-what-the-agent-can-reach).
 
 ```json
 "setup": "npm ci"
@@ -52,7 +49,7 @@ It runs again before a later run when `node_modules` (or what it left) is gone, 
 
 ### `tests`: do the new tests prove anything?
 
-A test that passes without the change proves nothing. List your test files and how to run some of them. Nightjar then runs each Ticket's new and changed tests on the base commit, once its check is green:
+List your test files and how to run some of them, and Nightjar runs each Ticket's new and changed tests on the base commit to show they fail without the change: why, and what each verdict means, is in [A Proof run](learn/trusting-the-check.md#a-proof-run-does-the-new-test-fail-without-the-change).
 
 ```json
 "tests": [
@@ -62,14 +59,13 @@ A test that passes without the change proves nothing. List your test files and h
 ```
 
 - `{files}` gets the files to run. A `run` without it is refused.
-- Each file comes out **proven** (it fails on the base), **not proven** (it passes there) or **not run**. A file not proven gets one Proof round.
 - `support` lists helpers the tests need beside them, copied onto the base with them.
 
 The full rules are in [Proof](proof.md).
 
 ### `tripwires`: guard more of your files
 
-Nightjar holds a Feature for you when its branch changes what judges it and no Ticket asked ([Tripwires](pull-request.md#tripwires)). Add the globs of files that matter in your repo:
+Add the globs of files that matter in your repo, and a change to one that no Ticket asked for holds the Feature for you: why, in [A Tripwire](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it).
 
 ```json
 "tripwires": ["migrations/**", "infra/**"]
@@ -88,7 +84,7 @@ The defaults for every Session:
 "effort": "high"
 ```
 
-A [Workflow](workflows.md#a-workflows-model-and-effort) can set its own, and a Ticket's `**Model:**` and `**Effort:**` lines win over its Workflow's. For a one-off, [`nightjar --watch --model opus`](reference/cli.md#nightjar-build) overrides them all, the Review's included.
+A Workflow's and a Ticket's own win over these: where each Session's model comes from is in [Model and Effort](learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from). For a one-off, [`nightjar --watch --model opus`](reference/cli.md#nightjar-build) overrides them all, the Review's included.
 
 ### `limits`: how much a Ticket may spend
 
@@ -150,22 +146,11 @@ A Signal's name, `needs-triage` and `wontfix` are refused. A refused write is re
 
 ### `issueStatus`: show the Standing on the issue
 
-Signals are labels, so a board laid out by status can't tell where Nightjar is. With [`issueStatus`](reference/factory-json.md#issuestatus) on, Nightjar writes each Feature's Standing to the issue's own status:
+With [`issueStatus`](reference/factory-json.md#issuestatus) on, Nightjar writes each Feature's Standing to the issue's own status, Todo, In progress or In review, so a board laid out by status shows where Nightjar is ([which status each Standing writes](learn/watching.md#standing-where-each-feature-stands)).
 
 ```json
 "issueStatus": true
 ```
-
-| The Feature | Its status |
-| --- | --- |
-| On your Shelf | left alone |
-| In the Queue, or paused with the Go back on | Todo |
-| Being built | In progress |
-| Waiting on you (needs info, needs a person, or stopped) | In progress |
-| Its draft pull request open | In review |
-| Merged | Done, set by GitHub when the pull request closes the issue |
-
-A Ticket is In progress while its Session runs, In review once its commit is on the draft, and Todo when handed back.
 
 - Nightjar writes only when the Standing changes, so a card you drag stays put until Nightjar's next step.
 - It never reads the status back. The Signals still decide everything.
@@ -228,6 +213,7 @@ Only [`tracker`](reference/factory-json.md#tracker), [`codeHost`](reference/fact
 | [`model`](reference/factory-json.md#model), [`effort`](reference/factory-json.md#effort), [`limits`](reference/factory-json.md#limits) | [Above](#model-and-effort-how-hard-the-agent-works). |
 | [`review`](reference/factory-json.md#review) | The Review of the whole diff: [below](#review). |
 | [`preflight`](reference/factory-json.md#preflight) | Asks whether a Feature can be built, before its first Ticket: [below](#preflight-check-before-the-first-ticket). |
+| [`verifier`](reference/factory-json.md#verifier) | Tests each acceptance criterion with a spec Nightjar runs: [below](#verifier-test-each-acceptance-criterion). |
 | [`pullChecks`](reference/factory-json.md#pullchecks) | Fixes the red CI on Nightjar's own drafts: [below](#pullchecks-fix-red-ci-on-the-drafts). |
 | [`publish`](reference/factory-json.md#publish) | Takes a ready draft out of draft: [below](#publish-take-ready-drafts-out-of-draft). |
 | [`explore`](reference/factory-json.md#explore) | Caps an Exploration: [Find a bug's cause](explore.md). |
@@ -249,7 +235,7 @@ On GitHub, [`codeHost.trustedChecks`](reference/factory-json.md#codehosttrustedc
 
 ### `quickCheck`: a fast check first
 
-A fast, static command, such as `npm run typecheck && npm run lint`, run before the `check`. When it fails, Nightjar resumes the Session in a **Quick round** with its output, and skips the `check` that time. After 2 Quick rounds ([`limits.quickRounds`](reference/factory-json.md#limitsquickrounds)) the `check` runs anyway. Quick rounds count toward the Ticket's money, not its fix rounds. [`nightjar init`](reference/cli.md#nightjar-init) offers your `typecheck` and `lint` scripts.
+A fast, static command, such as `npm run typecheck && npm run lint`, run before the `check`: when it fails, a Quick round mends it ([One build, start to finish](learn/one-build.md#fix-rounds-and-quick-rounds)). After 2 Quick rounds ([`limits.quickRounds`](reference/factory-json.md#limitsquickrounds)) the `check` runs anyway. Quick rounds count toward the Ticket's money, not its fix rounds. [`nightjar init`](reference/cli.md#nightjar-init) offers your `typecheck` and `lint` scripts.
 
 `gate` shapes what a fix round is told about a red check. By default it gets every failing test from Vitest-style `FAIL` lines, with its error, and about 30,000 characters of output, cut from the middle. The whole output is in `.factory/check/output.log` in the worktree.
 
@@ -260,7 +246,7 @@ A fast, static command, such as `npm run typecheck && npm run lint`, run before 
 
 ### `trusted`: whose comments reach the agent
 
-The logins whose comments reach the agent. On Azure DevOps they are sign-in names such as `ann@contoso.com`, in any case. Setting it replaces the default: on GitHub, anyone with write access; on Azure DevOps, the project's Contributors group.
+The logins whose comments reach the agent, as Trusted comments: why only those do is in [Signals and the Go](learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent). On Azure DevOps they are sign-in names such as `ann@contoso.com`, in any case. Setting it replaces the default: on GitHub, anyone with write access; on Azure DevOps, the project's Contributors group.
 
 ### `ports`: reserve ports for a run
 
@@ -270,17 +256,19 @@ Reserves `count` (1 to 100) ports per run, so two runs never share one. `env` na
 
 `rules` is a text file added to the agent's prompt. Conventions usually live in `CLAUDE.md` or `AGENTS.md` instead.
 
-`plugins` lists plugin folders every building Session loads, after Nightjar's own. They may hold skills and [Helpers](workflows.md#helpers-a-sessions-own-help). A Session ignores the repo's `.claude/skills`, so a skill a Step names must come from a plugin: `[".claude"]` loads those. The Preflight, Review, Retro and Survey load none.
+`plugins` lists plugin folders every building Session loads, after Nightjar's own. They may hold skills and [Helpers](learn/shape-the-build.md#helpers-help-inside-one-session). A Session ignores the repo's `.claude/skills`, so a skill a Step names must come from a plugin: `[".claude"]` loads those. The Preflight, Verifier, Review, Retro and Survey load none.
 
 ### `preflight`: check before the first Ticket
 
-With `enabled: true`, one read-only Session reads the Feature, its Tickets, its trusted comments and the repo, and says whether the build can work in the sandbox. It runs after `setup` and before the first Ticket, only while no Ticket is built yet. It has Read, Glob and Grep only. `usd` (default 1) and `minutes` (default 10) cap it; `model` and `effort` are its own.
+With `enabled: true`, every build runs a [Preflight](preflight.md) before its first Ticket: a read-only Session that says whether the Feature can build in the sandbox. Its caps, `model` and `effort` are the keys of [`preflight`](reference/factory-json.md#preflight).
 
-`buildable` goes on to the Tickets. A Preflight that gives no answer lets the build go on, and the draft says why. Off by default, and a Workflow can't change it. To run one by hand: [Check a Feature before the Go](preflight.md).
+### `verifier`: test each acceptance criterion
+
+With `enabled: true` and `tests`, one read-only Session that never saw the build writes a spec for each acceptance criterion a test can show, before the Review, and Nightjar runs them. `usd` (default 2) and `minutes` (default 15) cap it; `model` and `effort` are its own. Off by default, and a Workflow can't change it. What each result means and what the draft shows: [Verifier](verifier.md).
 
 ### `pullChecks`: fix red CI on the drafts
 
-With `enabled: true`, [`--watch`](reference/cli.md#nightjar-build) fixes the failed Pull checks on Nightjar's own drafts before it takes the next Feature. It leaves alone any pull request a person reviewed, commented on or pushed to.
+With `enabled: true`, [`--watch`](reference/cli.md#nightjar-build) runs a [Pull-check fix](learn/talk-back.md#a-pull-check-fix-nightjar-mends-its-own-red-draft) on each of Nightjar's own drafts whose Pull checks failed, until a person engages with it.
 
 - `fixRounds` (1 to 10, default 2) is how many rounds one pull request gets.
 - `fixUsd` (default 5) and `fixMinutes` (default 30) cap each round.
@@ -289,14 +277,14 @@ If the rounds give up, the Feature gets [`ready-for-human`](reference/signals.md
 
 ### `publish`: take ready drafts out of draft
 
-With `true`, [`--watch`](reference/cli.md#nightjar-build) takes a draft out of draft once:
+With `true`, [`--watch`](reference/cli.md#nightjar-build) [Publishes](learn/talk-back.md#publish-out-of-draft) a draft, taking it out of draft, once:
 
 - every Ticket is built and the check is green;
-- the last Review approved, and no [Tripwire](pull-request.md#tripwires) holds;
+- the last Review approved, and no [Tripwire](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it) holds;
 - the Pull checks on its head finished green, or none came within 10 minutes;
 - no person has reviewed, commented on, pushed to or closed it.
 
-It needs the Review on. Under [`--once`](reference/cli.md#nightjar-build) drafts stay drafts. Nightjar never merges and never turns a pull request back into a draft. Off by default.
+It needs the Review on. Under [`--once`](reference/cli.md#nightjar-build) drafts stay drafts. Off by default.
 
 ### `nightjar`: the version the file needs
 
@@ -304,12 +292,7 @@ The lowest Nightjar version the file needs, as `X.Y.Z` (`"0.9.3"`). An older Nig
 
 ### `review`
 
-The Review reads the whole diff before the draft opens. It runs on two axes, each a fresh Session:
-
-- **Standards** holds the diff to your rules files. It never sees the Feature.
-- **Spec** holds it to the Feature and its Tickets, and marks every acceptance criterion `met`, `not met` or `unverified`. It never sees the rules.
-
-Each axis has its own cap, so a Review costs up to $6.
+The [Review](learn/the-review.md) reads the Feature's whole change on two axes, Standards and Spec, before the draft opens, and these keys tune it.
 
 | Key | What it does |
 | --- | --- |
@@ -317,19 +300,7 @@ Each axis has its own cap, so a Review costs up to $6.
 | `model`, `effort` | The Review's own. Give it a stronger model than the Tickets build on, such as `opus` over `sonnet`, as a different model finds different issues. |
 | `standards` | The coding standards file; `CODING_STANDARDS.md` when the base branch has one. Without any rules file, Standards is skipped. |
 | `fixRounds` | Review rounds a build gets (0 to 5, default 3). `0` makes the Review advisory. |
-| `usd`, `minutes` | `usd` (default 3) and `minutes` (default 10) cap the review's Sessions, and the Retro's and the judge of Takes too. |
-
-**What it reads.** The standards file, `CLAUDE.md`, `AGENTS.md` and the `rules` file, from the base branch, not the Feature's. A Feature that edits one is reviewed against the old version. Nightjar adds no reviewer from another vendor ([ADR 0013](../adr/0013-a-second-opinion-is-the-code-hosts-not-nightjars.md)).
-
-**Issues.** Each issue says who should fix it: `agent` (a Session can) or `person` (a decision for you). A `person` issue that is a choice between known ways comes with 2 to 4 **Choices**, A first and recommended ([Pick a Choice](pull-request.md#pick-a-choice), [ADR 0020](../adr/0020-a-persons-issue-offers-choices-and-a-pick-outlasts-the-build.md)).
-
-**The verdict.** Nightjar decides it, not the model. The Review approves only when both axes finished with no issue and no criterion `not met`. An `unverified` criterion becomes an `agent` issue, and so does a `met` one resting only on tests [Proof](proof.md) found `not proven`.
-
-**Review rounds.** On a complete Feature, an `agent` issue starts a **Review round**: a Session fixes the issues, the check runs, and it lands as a commit with a `Factory-Review:` trailer. Then both axes run again. A round may decline an issue with a reason; the next Review is told, and the pull request lists it. A failed round is kept on the `-attempt-review` side branch, and no more rounds run.
-
-**When rounds run out** with any issue open, the Feature gets [`ready-for-human`](reference/signals.md#ready-for-human), and the draft is never published on its own. `person` issues never get a round: they go straight to the draft's **Still open** list and its Review threads. A partial build's Review is advisory.
-
-The pull request body lists each Review and round in order. The comment on the pull request carries the last Review.
+| `usd`, `minutes` | `usd` (default 3) and `minutes` (default 10) cap the review's Sessions, each axis on its own, so a Review costs up to twice `usd`. They cap the Retro's and the judge of Takes too. |
 
 ## Azure DevOps
 

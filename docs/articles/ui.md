@@ -26,7 +26,7 @@ The **?** button at the top of every view opens **How this works**, which explai
 
 A Ticket that waits on a Ticket of another Feature says so in a muted line, such as `Waits on #472, a Ticket of Feature #471 · draft open · #520` ([A Feature that waits on another Feature](troubleshooting.md#a-feature-that-waits-on-another-feature)).
 
-Tracker text shows as Markdown with its HTML stripped, so a body can't run anything on the page. The page only reads the Tracker. It never assigns, comments or changes a state (ADR 0009, ADR 0002).
+Tracker text shows as Markdown with its HTML stripped, so a body can't run anything on the page. The page writes to the Tracker only when you press a button that says so, such as Give the Go, Take over or **Make this the Feature**. It never assigns a Feature or changes a state (ADR 0002).
 
 ## Today
 
@@ -34,11 +34,11 @@ Today ([`/#today`](reference/cli.md#today), the page that opens) is what needs y
 
 ### Your move
 
-**Your move** lists the Features waiting on you, grouped by the kind of **Cause**. It also lists each pull request that asks more of you than a review, or whose latest Build failed:
+**Your move** lists the Features waiting on you, grouped by the family of their [Cause](learn/the-cause.md#five-families-what-kind-of-move). It also lists each pull request that asks more of you than a review, or whose latest Build failed. Each family is a heading with its icon, colour and count:
 
 | Family | Colour | Causes |
 |---|---|---|
-| Answer or decide | amber | Question to answer, Out of reach, Review not satisfied, Changes requested, Note to read |
+| Answer or decide | amber | Question to answer, Out of reach, Ticket to fix, Review not satisfied, Changes requested, Note to read |
 | Fix the code | red | Check failed, Pull checks red, Merge conflict |
 | Fix the machine | blue | Machine problem, Passing fault, Stranded |
 | Held for safety | purple | Tripwire, Secret found |
@@ -51,7 +51,7 @@ Each row's buttons, at its right end:
 | Cause | Buttons |
 |---|---|
 | Question to answer | Answer, on the Tracker |
-| Out of reach | Open on the Tracker (as Open on GitHub) |
+| Out of reach, Ticket to fix | Open on the Tracker (as Open on GitHub) |
 | Review not satisfied, Pull checks red, Note to read | Open pull request |
 | Changes requested | Open pull request, Give the Go |
 | Check failed, Merge conflict | Give the Go, then Open pull request when there is one |
@@ -63,9 +63,11 @@ Each row's buttons, at its right end:
 
 A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason. Where the Status note on the Tracker names no Cause, the row takes the one the Logbook recorded, so Today and the Fleet name the same Cause.
 
+A pull request that asks more of you than a review takes its Cause from the Code host: Merge conflict, else Pull checks red, else Changes requested. So does one handed back with no Cause recorded. A Feature handed back while its pull request is open keeps its hand-back's Cause, and sits in that Cause's family here, though the Board shows it in Pull request ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)).
+
 ### A Feature with more than one step
 
-When a build leaves you more than one move ([When a build leaves you more than one move](the-go.md#when-a-build-leaves-you-more-than-one-move)), its row lists them, numbered, after the first step's Cause: "Review not satisfied 1 Pick a Choice · 2 Keep or undo `package.json`". The same line shows on the Board and the Table.
+A build can leave you [more than one move](the-go.md#when-a-build-leaves-you-more-than-one-move). The Feature's row then lists them, numbered, after the first step's Cause: "Review not satisfied 1 Pick a Choice · 2 Keep or undo `package.json`". The same line shows on the Board and the Table.
 
 - **Its family** is the first step's. The Feature is one row, and Your move counts it once.
 - **Pick a Choice** comes first whenever one step is a Review question.
@@ -75,7 +77,7 @@ A Feature with one step looks as it always has.
 
 ### Building
 
-**Building** lists what builds now, what waits for a Slot, and any Feature waiting to retry after a passing fault.
+**Building** lists what builds now, what waits for a [Slot](learn/watching.md#a-slot-one-feature-at-a-time), and any Feature waiting to retry after a passing fault.
 
 ### Done today
 
@@ -87,17 +89,9 @@ The header over every view says whether Nightjar is watching, when the Tracker a
 
 ## The Board
 
-The Board ([`/#board`](reference/cli.md#board)) puts each Feature on the Mat of its **Standing**, the one place it stands now.
+The Board ([`/#board`](reference/cli.md#board)) puts each Feature on the Mat of its [Standing](learn/watching.md#standing-where-each-feature-stands), the one place it stands now: Shelf, Queue, Building, Waiting on you, Pull request and Merged.
 
-
-- **Shelf**: yours, with no Go yet. Give the Go to build it.
-- **Queue**: has the Go, and waits for a free Slot.
-- **Building**: Nightjar is building it now.
-- **Waiting on you**: needs info, needs a person, or its last build failed.
-- **Pull request**: its pull request is open.
-- **Merged**: merged in the last 7 days. It starts folded.
-
-Each Mat shows its count. Fold a Mat to make room; the browser remembers. A card slides to its new Mat when its Standing changes, or fades if your system asks for reduced motion.
+The Merged Mat holds the last 7 days, and starts folded. Each Mat shows its count. Fold a Mat to make room; the browser remembers. A card slides to its new Mat when its Standing changes, or fades if your system asks for reduced motion.
 
 ### Last Build
 
@@ -211,9 +205,9 @@ Each browser keeps its own place, so another browser or a cleared one starts fre
 
 ## A Feature's page: Copy Case file
 
-A Feature's page (`/features/42`) has a **Copy Case file** button. It puts the Feature's Case file on the clipboard, after reading the Tracker and Code host. If the browser refuses the copy, the page shows the Case file selected, to copy with Ctrl+C (Cmd+C on a Mac).
+A Feature's page (`/features/42`) has a **Copy Case file** button, which puts the Feature's [Case file](diagnose.md), everything Nightjar knows of a stuck Feature as one Markdown document, on the clipboard.
 
-It is the same Markdown [`nightjar diagnose`](reference/cli.md#nightjar-diagnose) prints, also at `/features/42/case-file.md` ([Diagnose a stuck Feature](diagnose.md)). A Feature with nothing recorded on this machine has no button.
+The page reads the Tracker and Code host first. If the browser refuses the copy, the page shows the Case file selected, to copy with Ctrl+C (Cmd+C on a Mac). The Case file is also served at `/features/42/case-file.md`. A Feature with nothing recorded on this machine has no button.
 
 ## A Feature's page: its steps
 

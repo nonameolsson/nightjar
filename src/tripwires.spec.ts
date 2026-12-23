@@ -209,7 +209,7 @@ describe('the Tripwires a person was shown, read from the Logbook', () => {
 	});
 });
 
-// Keep this change and Undo it on the Feature page (docs/adr/0058)
+// Keep this change and Undo it on the Feature page (docs/adr/0061)
 describe("a person's call on a Tripwire, read from the Logbook", () => {
 	const AT = { at: '2026-01-01T00:00:00Z', feature: '1' };
 	const started = (branch: string): LogbookEntry => ({
@@ -311,7 +311,9 @@ describe('the Tripwires section of the draft', () => {
 		expect(section.startsWith('## Tripwires\n\n')).toBe(true);
 		expect(section).toContain('- `package.json`: a file the check reads');
 		expect(section).toContain("- `src/a.spec.ts:7` adds `.skip(`: `it.skip('sorts')`");
-		expect(section).toContain('Naming the file in the Feature or in a Ticket lifts its Tripwire');
+		expect(section).toContain(
+			'name the file in the Feature or in a Ticket to lift it on the next build'
+		);
 	});
 
 	it('is not written when there are none', () => {
@@ -331,6 +333,17 @@ describe('the Tripwires a round adds to a draft body', () => {
 		expect(got).toContain('- `package.json`: a file the check reads\n\n## Cost\n\n$1.00');
 		expect(got).toContain('complete=yes approved=yes tripwire=yes -->');
 		expect(got).not.toContain('tripwire=no');
+	});
+
+	it('makes the section before the cost fold, and replaces it there without touching the fold', () => {
+		const fold = `<!-- nightjar-cost -->\n<details>\n<summary>Cost: $1.00</summary>\n\n- Review: $1.00\n\n</details>`;
+		const folded = body.replace('## Cost\n\n$1.00', fold);
+		const got = withTripwires(folded, found);
+		expect(got).toContain(`- \`package.json\`: a file the check reads\n\n${fold}`);
+		const again = withTripwires(got, tripwires(branch(['factory.json'])));
+		expect(again).toContain(fold);
+		expect(again.match(/## Tripwires/g)).toHaveLength(1);
+		expect(again).not.toContain('- `package.json`');
 	});
 
 	it('replaces the section a body holds, and an old two-field mark gains the field', () => {

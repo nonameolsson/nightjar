@@ -66,6 +66,9 @@ export const SESSION_TRAILER = 'Factory-Session';
 // The trailer of the merge commit that takes a merged pull request's base in; its value is the merge's commit on the base.
 export const MERGED_TRAILER = 'Factory-Merged';
 
+// The trailer of a Base merge's commit; its value is the base commit the merge took in. It carries no Ticket, round or Session, so no count of Tickets or fix rounds reads it.
+export const BASE_TRAILER = 'Factory-Base';
+
 // Names a test file a Ticket's commit holds and the acceptance criterion its Session says the file shows, as `<file> :: <criterion>`; one trailer for each such file, so a later run reads them back from the branch.
 export const TEST_TRAILER = 'Factory-Test';
 
@@ -259,6 +262,14 @@ export function undoCommitMessage(files: readonly string[]): string {
 	return `Undo the change to ${named}\n\nA person asked on the Feature page of \`nightjar ui\` to undo it: the ${files.length === 1 ? 'file is' : 'files are'} back as the base has ${files.length === 1 ? 'it' : 'them'}.\n\n${files.map((f) => `${UNDO_TRAILER}: ${f}`).join('\n')}`;
 }
 
+// What a Base merge came to: the base was taken in, the branch already held it, or the merge would have conflicted and was undone, the branch left as it stood.
+export type BaseMerge = 'merged' | 'none' | 'conflicts';
+
+// The merge commit of a Base merge; `base` is the ref it merged in, `commit` the base commit it took in.
+export function baseMergeCommitMessage(base: string, commit: string): string {
+	return `Merge ${base} into the branch\n\n${BASE_TRAILER}: ${commit}`;
+}
+
 // The commit of one Review round, the `round`th of its build.
 export function reviewCommitMessage(round: number, summary: string, session: string): string {
 	return `Answer the Review, round ${String(round)}\n\n${summary.trim()}\n\n${REVIEW_TRAILER}: ${String(round)}\n${SESSION_TRAILER}: ${session}`;
@@ -446,6 +457,8 @@ export interface Worktree {
 	baseCommits(limit: number): Promise<{ text: string; truncated: boolean }>;
 	// After a person merged the branch's pull request under other hashes (a squash or a rebase merge), one merge commit of the base whose content is the base and what the branch did after the merged head, so merging the base again clashes with nothing it already holds, and the Tickets built before stay built by their trailers. None when the merged head is not on the branch, is on the base itself (a true merge), or the base was taken in since; conflicts when what the branch did since clashes with the base, the branch left as it was.
 	catchUpMerged(merged: MergedPull): Promise<CatchUp>;
+	// A build run's Base merge (docs/adr/0034): when the base holds commits the branch lacks, merges the base as the worktree last fetched it into the branch as one commit, `Merge <base> into the branch`, with a `Factory-Base` trailer naming the base commit, never a rebase. A branch with no commit of its own is moved to the base instead, with no commit. A merge that stops on conflicts is undone, so the head, the files and the merge state are as they were, and says `conflicts`. `none` when the branch holds the base. A merge git refuses for another reason throws.
+	baseMerge(): Promise<BaseMerge>;
 	// Whether the base holds commits the branch lacks, as the worktree last fetched it.
 	behindBase(): Promise<boolean>;
 	// The base commit the branch holds: its merge-base with the base, where a Base run checks the base.
@@ -460,7 +473,7 @@ export interface Worktree {
 	filesSince(before: string): Promise<string[]>;
 	// What the branch's commits change against its base, as the Tripwire check reads it: each file, sorted, with the id of its content at the head (null for one deleted), and each line the diff adds.
 	branchChanges(): Promise<BranchChanges>;
-	// One commit that puts each of `files` back as its base has it (`baseCommit`), deleting one the base lacks, as a person's Undo it on a Tripwire asks (docs/adr/0058); its short id, or null when every file already stood as its base.
+	// One commit that puts each of `files` back as its base has it (`baseCommit`), deleting one the base lacks, as a person's Undo it on a Tripwire asks (docs/adr/0061); its short id, or null when every file already stood as its base.
 	undoFiles(files: readonly string[]): Promise<string | null>;
 }
 
@@ -1123,6 +1136,35 @@ export class GitWorktree implements Worktree {
 		const message = catchUpCommitMessage(base, merged);
 		const commit = await this.git(['commit-tree', tree, '-p', before, '-p', base, '-m', message]);
 		await this.git(['reset', '-q', '--hard', commit.trim()]);
+		return 'merged';
+	}
+
+	async baseMerge(): Promise<BaseMerge> {
+		if (!(await this.behindBase())) return 'none';
+		const base = this.at.base;
+		const tip = (await this.git(['rev-parse', `${base}^{commit}`])).trim();
+		// a branch with no commit of its own is moved to the base: a merge commit would make it look as if it held work
+		if (await this.isAncestor('HEAD', base)) {
+			await this.git(['merge', '-q', '--ff-only', base]);
+			return 'merged';
+		}
+		const merged = await run(
+			'git',
+			['merge', '--no-commit', '--no-ff', base],
+			this.at.folder,
+			this.env
+		);
+		if (merged.missing) throw new GitFailure('git is not on the PATH.');
+		if (!merged.ok) {
+			const out = await this.git(['diff', '--name-only', '--diff-filter=U']);
+			// undone either way, so the head, the files and the merge state are as they were
+			await run('git', ['merge', '--abort'], this.at.folder, this.env);
+			if (out.split('\n').some((l) => l !== '')) return 'conflicts';
+			// a merge that stopped on no file did not stop on conflicts: git refused it
+			const why = firstLine(merged.err) || firstLine(merged.out);
+			throw new GitFailure(`git merge failed in ${this.at.folder}: ${why}`);
+		}
+		await this.commit(baseMergeCommitMessage(base, tip));
 		return 'merged';
 	}
 

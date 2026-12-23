@@ -3,12 +3,14 @@
 exports[`buildFeature > names its Feature in the pull request body, once even after the body is edited 1`] = `
 "Nightjar's build ended at \`2\`: it built 2 of 2 Tickets, and the check passed.
 
-Nightjar built all of #1 One escape.
+**#1 One escape**
 
-## Built
-
-- #2 Share the function
-- #3 Use it in marks
+| | |
+|---|---|
+| Built | #2, #3, every Ticket |
+| Check | Green at \`2\` |
+| Review | Approved: 1 Review, 0 rounds. |
+| Cost | $6.50 |
 
 ## Review
 
@@ -20,31 +22,35 @@ Nightjar built all of #1 One escape.
 
 On [the posted review](https://code.example/pull/100#review-1): Spec, no issues.
 
-## Cost
-
-Estimated cost of this run: $6.50.
+<!-- nightjar-cost -->
+<details>
+<summary>Cost: $6.50</summary>
 
 - #2 Share the function: build $3.00
 - #3 Use it in marks: build $3.00
 - Review: $0.50
+
+</details>
 
 <!-- nightjar-feature: 1 -->
 
 <!-- nightjar-publish: complete=yes approved=yes tripwire=no -->
 
 ---
-_Built by Nightjar._"
+_Built by [Nightjar](https://nonameolsson.github.io/nightjar/docs/pull-request/)._"
 `;
 
 exports[`what a person sees of a Pull-check fix round > the pull request body > gains a Pull checks section with the round: its summary, its failing checks and its cost 1`] = `
 "Nightjar's build ended at \`2\`: it built 2 of 2 Tickets, and the check passed.
 
-Nightjar built all of #1 One escape.
+**#1 One escape**
 
-## Built
-
-- #2 Share the function
-- #3 Use it in marks
+| | |
+|---|---|
+| Built | #2, #3, every Ticket |
+| Check | Green at \`2\` |
+| Review | Approved: 1 Review, 0 rounds. |
+| Cost | $6.50 |
 
 ## Review
 
@@ -69,18 +75,20 @@ Failing Pull checks:
 - \`CI / lint\`: job lint, step Run eslint
 <!-- /nightjar-pull-checks-section -->
 
-## Cost
-
-Estimated cost of this run: $6.50.
+<!-- nightjar-cost -->
+<details>
+<summary>Cost: $6.50</summary>
 
 - #2 Share the function: build $3.00
 - #3 Use it in marks: build $3.00
 - Review: $0.50
+
+</details>
 
 <!-- nightjar-feature: 1 -->
 
 <!-- nightjar-publish: complete=yes approved=yes tripwire=no -->
 
 ---
-_Built by Nightjar._"
+_Built by [Nightjar](https://nonameolsson.github.io/nightjar/docs/pull-request/)._"
 `;

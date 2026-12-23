@@ -112,7 +112,7 @@ function watchRun(
 Every Cause, in the order of `WORDS`: a person's own moves first, then the machine's, then the one nothing recorded.
 
 ```ts
-const CAUSES: readonly ["question", "outOfReach", "review", "check", "pullChecks", "conflict", "changes", "note", "machine", "passing", "stranded", "tripwire", "secretFound", "unknown"]
+const CAUSES: readonly ["question", "outOfReach", "contract", "review", "check", "pullChecks", "conflict", "changes", "note", "machine", "passing", "stranded", "tripwire", "secretFound", "unknown"]
 ```
 
 ## Types
@@ -175,6 +175,7 @@ Why a Feature was handed to a person (GLOSSARY.md: Cause); `cause.ts` holds the 
 type Cause =
 	| 'question'
 	| 'outOfReach'
+	| 'contract'
 	| 'review'
 	| 'check'
 	| 'pullChecks'
@@ -225,6 +226,8 @@ interface CompletedBuild {
 ```
 
 ### `HandBackStep`
+
+Unreleased.
 
 One Hand-back step (GLOSSARY.md): one move a hand-back asks of a person, with its Cause and what it points at. A hand-back carries its steps in the fixed order of `STEP_RANK` (src/cause.ts), and the first one's Cause is the hand-back's.
 
@@ -611,6 +614,7 @@ type SlotKind =
 	| 'proofRound'
 	| 'stepRound'
 	| 'review'
+	| 'verify'
 	| 'reviewRound'
 	| 'pullCheckFix'
 	| 'conflictFix'
@@ -618,6 +622,8 @@ type SlotKind =
 ```
 
 ### `SteppedTripwire`
+
+Unreleased.
 
 A Tripwire a Hand-back step points at: its file, and the file's content id (git's blob id) at the head the build pushed, null for a file the branch deleted.
 

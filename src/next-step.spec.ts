@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blockingSteps, type BlockedTicket } from './blocking-words.js';
+import { termLink } from './footer.js';
 import * as next from './next-step.js';
 import type { Waiting } from './plan.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
@@ -28,6 +29,35 @@ const pushRejectedStep = (n: SignalNames, side: string) => text(next.pushRejecte
 
 const names = DEFAULT_SIGNAL_NAMES;
 const renamed: SignalNames = { ...names, go: 'run-it', ready: 'build-me', needsInfo: 'stuck' };
+
+describe('pullStepLine', () => {
+	const url = 'https://example.test/o/app/pull/9';
+
+	it('points to Your move in the pull request, then gives the step that hands the Feature back', () => {
+		const steps = next.tripwireStep(names);
+		expect(next.pullStepLine(url, steps)).toBe(
+			`Your move is at the top of the pull request ${url}: do what it lists. ${steps[2] ?? ''} (${termLink('Go', 'the Go')})`
+		);
+	});
+
+	it('points a note to Your move, then gives the step that settles the Feature, as a note is never handed back', () => {
+		expect(next.pullStepLine(url, next.noteStep(url))).toBe(
+			`Your move is at the top of the pull request ${url}: do what it lists. Then close this Feature if the note settles it, or follow up: write a Feature for what the note recommends.`
+		);
+	});
+
+	it('gives none for a Next step that neither hands the Feature back nor settles it', () => {
+		expect(next.pullStepLine(url, next.draftStep(url))).toBeNull();
+		expect(next.pullStepLine(url, [])).toBeNull();
+	});
+
+	it('gives one line for a stop on a red check or waiting Tickets, which hands the Feature back', () => {
+		const steps = next.featureAfterRunStep(names, { waiting: [asks], red: true });
+		expect(next.pullStepLine(url, steps)).toBe(
+			`Your move is at the top of the pull request ${url}: do what it lists. ${steps.at(-1) ?? ''} (${termLink('Go', 'the Go')})`
+		);
+	});
+});
 
 describe('next steps', () => {
 	it('tells a person to answer, hand the Ticket back and give the Go again', () => {
@@ -96,6 +126,49 @@ describe('next steps', () => {
 		expect(got).not.toContain('Deal with #436');
 		expect(got).not.toContain('failing check');
 		expect(got).toContain('on this Feature, remove `needs-info` and add `factory-go`');
+	});
+
+	it('tells a person to fix the body of a Ticket handed back for the Ticket contract, and to answer the comments of one handed back with a question', () => {
+		const got = featureAfterRunStep(names, {
+			waiting: [asks, human],
+			red: false,
+			contract: ['14']
+		});
+		expect(got).toContain('Fix the body of #14 above');
+		expect(got).toContain(
+			'then on it remove `needs-info` or `ready-for-human` and add `ready-for-agent`'
+		);
+		expect(got).toContain('Deal with #12 above: answer its comments');
+		expect(got.match(/#14/g)).toHaveLength(1);
+		const alone = featureAfterRunStep(names, { waiting: [asks], red: false, contract: ['12'] });
+		expect(alone).not.toContain('answer its comments');
+		expect(alone).not.toContain('Deal with');
+		expect(alone).toContain('Fix the body of #12 above');
+		const both = featureAfterRunStep(names, {
+			waiting: [asks, human],
+			red: false,
+			contract: ['12', '14']
+		});
+		expect(both).toContain('Fix the bodies of #12 and #14 above');
+	});
+
+	it('tells a person to edit a lone issue’s body, then remove needs-info and add the Go, and never to answer comments or give the ready Signal', () => {
+		const got = text(next.loneContractStep(names));
+		expect(got).toContain("1. Edit this issue's body to fix each fault above.");
+		expect(got).toContain(
+			'2. Then hand it back: on this Feature, remove `needs-info` and add `factory-go`'
+		);
+		for (const said of ['answer', 'Deal with', 'ready-for-agent', 'on this Ticket']) {
+			expect(got).not.toContain(said);
+		}
+		expect(text(next.loneContractStep(renamed))).toContain('remove `stuck` and add `run-it`');
+	});
+
+	it('tells a person to fix a Ticket whose body fails the contract, then hand it back', () => {
+		const got = ticketStep(names, 'contract');
+		expect(got).toContain("1. Edit this Ticket's body to fix each fault above.");
+		expect(got).toContain('remove `needs-info` and add `ready-for-agent`');
+		expect(got).toContain('on its Feature, remove `needs-info` and add `factory-go`');
 	});
 
 	it('names every Ticket that needs a person in the step', () => {
@@ -327,6 +400,8 @@ describe('a Next step as a page words it', () => {
 	const pointing = [
 		next.ticketStep(names, 'answer')[0],
 		next.ticketStep(names, 'human')[0],
+		next.ticketStep(names, 'contract')[0],
+		next.loneContractStep(names)[0],
 		next.featureStopStep(names)[0],
 		next.preflightQuestionsStep(names)[0],
 		next.preflightOutOfReachStep(names)[0],
@@ -355,6 +430,23 @@ describe('a Next step as a page words it', () => {
 		expect(next.pageStepLine(fault, { shown: true })).toMatch(/^Fix what the fault names first/);
 		expect(next.pageStepLine(fault, { shown: false })).toMatch(
 			/^Fix what the fault in Nightjar's comment on the Tracker/
+		);
+	});
+
+	it("points a Ticket's or a Lone issue's contract faults at the reason the page shows, else at the comment on the Tracker", () => {
+		const ticket = next.ticketStep(names, 'contract')[0] ?? '';
+		expect(next.pageStepLine(ticket, { shown: true })).toBe(
+			"Edit the Ticket's body to fix each fault it names."
+		);
+		expect(next.pageStepLine(ticket, { shown: false })).toBe(
+			"Edit the Ticket's body to fix each fault named in Nightjar's comment on the Tracker."
+		);
+		const lone = next.loneContractStep(names)[0] ?? '';
+		expect(next.pageStepLine(lone, { shown: true })).toBe(
+			"Edit the issue's body to fix each fault it names."
+		);
+		expect(next.pageStepLine(lone, { shown: false })).toBe(
+			"Edit the issue's body to fix each fault named in Nightjar's comment on the Tracker."
 		);
 	});
 
