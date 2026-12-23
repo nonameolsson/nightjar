@@ -36,7 +36,8 @@ export async function dryRunReady(ready: Pick<Ready, 'adapters' | 'assignee' | '
 		codeHost,
 		person: assignee,
 		...(reach === null ? {} : { reach: () => reach }),
-		handBack: (feature) => handBackWhy({ tracker, codeHost, workflows }, feature),
+		handBack: (feature) =>
+			handBackWhy({ tracker, codeHost, workflows, reach: reach ?? undefined }, feature),
 		say,
 		...(conflicts === null ? {} : { conflicts }),
 		...(publish === null ? {} : { publish })

@@ -30,7 +30,7 @@ A Ticket is built by its Feature, never alone, so the Go belongs on the Feature.
 
 This works under [`--watch`](reference/cli.md#nightjar-build) and [`--once`](reference/cli.md#nightjar-build), and only for a Go that a **trusted person** gave. Trusted is what it is for [Trusted comments](learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent): [`trusted`](reference/factory-json.md#trusted) in `factory.json` when it is set, else write access on GitHub or the Contributors group on Azure DevOps. When one run builds in [every repo of an owner](many-repos.md#one-run-for-every-repo-of-an-owner-github), it is write access to the Home repo. The run asks the Tracker who last put the Go on the Ticket. A Go from anyone else, or one whose giver the Tracker cannot name, stays where it is, builds nothing, and is listed by `doctor` with the reason. So does a Go on an item with no Feature the run reaches. That is a story under an Epic, a Bug with no parent, or a sub-issue of an issue in a repo the run does not read.
 
-[`nightjar doctor`](reference/cli.md#nightjar-doctor) says `would move the Go from Ticket #41 to its Feature, #40` and writes nothing. That line stands outside `Not building`, as you have nothing to do. The Feature's Logbook records each move.
+[`nightjar doctor`](reference/cli.md#nightjar-doctor) says `would move the Go from Ticket #41 to its Feature, #40` and writes nothing. That line stands outside `Not building`, as you have nothing to do. The Feature's Logbook records each move. When the Tracker refuses a write of the move, the run says so and builds the Feature only once a later look has finished the move, so it is not built twice. Why: [ADR 0062](../adr/0062-a-trusted-persons-go-on-a-ticket-moves-to-its-feature.md).
 
 ## A lone issue
 
@@ -64,7 +64,7 @@ When an earlier Ticket already built what a later one asks, the later Ticket's S
 
 ### A Ticket whose body fails the contract
 
-When a run takes a Feature with the Go, it first checks it against the [Ticket contract](../ticket-contract.md). A Ticket with no "Acceptance criteria" heading fails it. The whole Feature is handed back before any worktree, setup or Session, with the Cause **Ticket to fix**, because nobody asked a question. The comment and the Status note list each fault, one line each, as [`nightjar doctor 42`](reference/cli.md#nightjar-doctor) words them.
+When a run takes a Feature with the Go, it first checks it against the [Ticket contract](../ticket-contract.md). A Ticket with no "Acceptance criteria" heading fails it. The whole Feature is handed back before any worktree, setup, Preflight or Session, so it costs nothing, with the Cause **Ticket to fix**, because nobody asked a question. The comment and the Status note list each fault, one line each, as [`nightjar doctor 42`](reference/cli.md#nightjar-doctor) words them.
 
 - **A Feature with Tickets** gets one comment, and each line names its Ticket. The Tickets keep their Signals. Fix each fault, then remove [`needs-info`](reference/signals.md#needs-info) from the Feature and give it the Go.
 - **A Lone issue** is checked on its own body. Edit the body, then remove [`needs-info`](reference/signals.md#needs-info) and add the Go. A Lone issue needs no ready Signal.

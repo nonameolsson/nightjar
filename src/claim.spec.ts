@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { handBackWhy } from './claim.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
+import type { RepoReach } from './repo-line.js';
 
 const NOT_READY =
 	'It does not carry the ready Signal, so a build skips it; give it the Signal or close it.';
@@ -68,6 +69,32 @@ describe('handBackWhy', () => {
 			signals: ['go']
 		});
 		expect(await whyBack(tracker, '9')).toMatch(/^It has no "Acceptance criteria" heading/);
+	});
+
+	describe('the Workflow line of a Feature, where the run builds in many repos', () => {
+		const OWNER: RepoReach = { own: 'o/app', others: true, owner: true };
+		const why = (id: string, repo = '') =>
+			handBackWhy(
+				{
+					tracker: new FakeTracker('ann')
+						.add({ id, title: 'Audit', assignees: ['ann'], signals: ['go'], children: ['41'] })
+						.add({ id: '41', title: 'Model', signals: ['ready'] }),
+					codeHost: new FakeCodeHost(),
+					workflows: ['quick'],
+					reach: OWNER
+				},
+				{ id, title: 'Audit', body: `**Workflow:** theirs\n${repo}` }
+			);
+
+		it('is held against the Home repo’s Workflows when it builds there', async () => {
+			expect(await why('40')).toContain('names `theirs`, which factory.json does not have');
+			expect(await why('o/other#40', '**Repo:** app')).toContain('names `theirs`');
+		});
+
+		it('is not checked when it builds in another repo, whose own Workflows the run reads', async () => {
+			expect(await why('o/other#40')).toBeNull();
+			expect(await why('40', '**Repo:** other')).toBeNull();
+		});
 	});
 
 	it('says what is wrong with the Feature’s own body before it reads a Ticket', async () => {

@@ -1447,6 +1447,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 		return true;
 	};
+	// the Features that wait for a Go on a Ticket of theirs to finish its move (`moveGos`), as the last tick that read the Gos left them
+	const goHeld = new Set<ItemId>();
 	// the Features whose Standing this run wrote as Queue, when `issueStatus` is on, so a poll does not write it again
 	const queuedMirrored = new Set<ItemId>();
 	// the Queue last read, less the Features in a Slot
@@ -1503,8 +1505,9 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			await mirrorQueued(deps, f.id, noteOf(deps, f.id));
 			queuedMirrored.add(f.id);
 		}
-		// a Feature waiting for its next try after a passing fault keeps its place in the Queue, and is not taken before then
-		const next = exploring === null ? features.find((f) => !waitsForTry(f)) : undefined;
+		// a Feature waiting for its next try after a passing fault, or for a Ticket's Go to finish its move, keeps its place in the Queue, and is not taken before then
+		const next =
+			exploring === null ? features.find((f) => !goHeld.has(f.id) && !waitsForTry(f)) : undefined;
 		// the Feature about to build is current, so it is not in the Queue; nothing refreshes it mid-build
 		queued = (exploring === null ? features.filter((f) => f !== next) : features).map(named);
 		await waiting.read(queued);
@@ -1698,7 +1701,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		if (carryingGo === undefined) return;
 		try {
 			const gos = await ticketGosOf(deps.tracker, await carryingGo());
-			await moveGos(deps, gos, new Set(running.keys()), goLeftTold);
+			await moveGos(deps, gos, new Set(running.keys()), goLeftTold, goHeld);
 		} catch (error) {
 			if (error instanceof RateLimit && !once) pauseAll(rateLimitPause(error));
 			else deps.say(`could not move a Go from a Ticket to its Feature: ${why(error)}`);

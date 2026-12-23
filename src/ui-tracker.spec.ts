@@ -148,6 +148,28 @@ describe('readUpcoming', () => {
 		});
 	});
 
+	it('leaves out a Feature of another repo on a Workflow that only that repo defines', async () => {
+		const tracker = new FakeTracker('ann', () => at)
+			.add({
+				id: 'o/other#1',
+				title: 'Elsewhere',
+				body: '**Workflow:** theirs',
+				assignees: ['ann'],
+				signals: ['go'],
+				children: ['2']
+			})
+			.add({ id: '2', title: 'Ready', signals: ['ready'] });
+		const page = {
+			tracker,
+			person: 'ann',
+			hosts: { tracker, codeHost: new FakeCodeHost() },
+			workflows: [],
+			reach: { own: 'o/app', others: true, owner: true }
+		};
+		const got = await readUpcoming(page, () => at);
+		expect('notBuilding' in got).toBe(false);
+	});
+
 	it('leaves out a Go that a run moves to its Feature by itself', async () => {
 		const tracker = fakeTracker().trust('cat');
 		tracker.giveGo('3', 'cat');

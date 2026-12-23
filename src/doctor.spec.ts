@@ -1777,6 +1777,20 @@ describe('nightjar doctor where the run reaches the other repos of its project',
 		expect(out).toEqual(['nightjar: would build #20 No line (a lone issue)']);
 	});
 
+	it('would build a Feature of another repo on a Workflow that only that repo defines', async () => {
+		const { tracker, ready } = recorded();
+		await tracker.removeSignal('20', 'go');
+		tracker.add({
+			id: '21',
+			title: 'Elsewhere',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: `**Repo:** other-app\n**Workflow:** theirs\n\n${CRITERIA}`
+		});
+		await dryRunReady(ready);
+		expect(out).toEqual([`nightjar: would build #21 Elsewhere (a lone issue) in ${OTHER}`]);
+	});
+
 	it('would skip a Feature with no Repo line while a Feature with the Go names another repo of the project', async () => {
 		const { tracker, ready } = recorded();
 		tracker.add({

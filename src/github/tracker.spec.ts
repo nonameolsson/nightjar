@@ -1150,7 +1150,8 @@ describe('GitHubTracker across the repos of its owner', () => {
 		other.addSubIssue(feature, ticket);
 		other.labeled(ticket, 'factory-go', 'ann');
 		const deps = { tracker: t, say: () => undefined, now: () => new Date(2026, 9, 30, 9) };
-		await moveGos(deps, await ticketGosOf(t, await t.carryingGo()), new Set(), new Set());
+		const gos = await ticketGosOf(t, await t.carryingGo());
+		await moveGos(deps, gos, new Set(), new Set(), new Set());
 		expect(other.labelsOf(feature)).toEqual(['factory-go']);
 		expect(other.labelsOf(ticket)).toEqual(['ready-for-agent']);
 		expect((await t.assignedFeatures('ann')).map((f) => f.id)).toEqual(['o/other#1']);

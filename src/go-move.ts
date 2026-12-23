@@ -59,7 +59,41 @@ async function giverOf(
 	return (await tracker.trusts(by)) ? { by } : { why: `@${by}, who gave the Go, is not trusted` };
 }
 
-// The Gos on Tickets among `carriers` (the items `carryingGo` lists), each as a move or left where it is. A Tracker fault, a Rate limit too, is thrown.
+// What a run does with the Go on `carrier`, a Ticket of Feature `id`. A Tracker fault is thrown.
+async function ticketGoOf(
+	tracker: GoReader,
+	carrier: GoCarrier,
+	id: ItemId,
+	carriers: readonly GoCarrier[]
+): Promise<GoMove | GoLeft> {
+	const ticket = { id: carrier.id, title: carrier.title };
+	const given = await giverOf(tracker, carrier.id);
+	if ('why' in given) return { ticket, feature: id, why: given.why };
+	const owner = carriers.find((o) => o.id === id);
+	if (owner !== undefined) {
+		return {
+			ticket,
+			feature: { id: owner.id, title: owner.title, body: owner.body },
+			by: given.by,
+			already: true,
+			assignees: owner.assignees
+		};
+	}
+	const standing = await tracker.standing?.(id);
+	if (standing?.closed === true) {
+		return { ticket, feature: id, why: `its Feature, ${idMark(id)}, is closed` };
+	}
+	const feature = await tracker.feature?.(id);
+	return {
+		ticket,
+		feature: feature ?? { id, title: '', body: '' },
+		by: given.by,
+		already: false,
+		assignees: standing?.assignees ?? null
+	};
+}
+
+// The Gos on Tickets among `carriers` (the items `carryingGo` lists), each as a move or left where it is. A Ticket the Tracker refuses to say enough of is left with the refusal as its reason, so it holds up no other. A Rate limit, which would refuse the rest too, is thrown.
 export async function ticketGosOf(
 	tracker: GoReader,
 	carriers: readonly GoCarrier[]
@@ -73,39 +107,18 @@ export async function ticketGosOf(
 			left.push({ ticket, why: 'the Tracker names no Feature of it that this run reaches' });
 			continue;
 		}
-		const given = await giverOf(tracker, c.id);
-		if ('why' in given) {
-			left.push({ ticket, feature: c.feature, why: given.why });
-			continue;
-		}
-		const owner = carriers.find((o) => o.id === c.feature);
-		if (owner !== undefined) {
-			moves.push({
-				ticket,
-				feature: { id: owner.id, title: owner.title, body: owner.body },
-				by: given.by,
-				already: true,
-				assignees: owner.assignees
-			});
-			continue;
-		}
-		const standing = await tracker.standing?.(c.feature);
-		if (standing?.closed === true) {
+		try {
+			const go = await ticketGoOf(tracker, c, c.feature, carriers);
+			if ('why' in go) left.push(go);
+			else moves.push(go);
+		} catch (fault) {
+			if (fault instanceof RateLimit) throw fault;
 			left.push({
 				ticket,
 				feature: c.feature,
-				why: `its Feature, ${idMark(c.feature)}, is closed`
+				why: `could not read who gave the Go, or its Feature: ${why(fault)}`
 			});
-			continue;
 		}
-		const feature = await tracker.feature?.(c.feature);
-		moves.push({
-			ticket,
-			feature: feature ?? { id: c.feature, title: '', body: '' },
-			by: given.by,
-			already: false,
-			assignees: standing?.assignees ?? null
-		});
 	}
 	return { moves, left };
 }
@@ -133,7 +146,7 @@ export interface MoveDeps {
 	readonly now: () => Date;
 }
 
-// Moves one Go: the Go on the Feature first, then off the Ticket, so a fault between the two leaves the Go on both and the next tick finishes it; then a comment on each (on the Ticket alone when the Feature carried the Go), which a fault never undoes, and the Logbook note. A fault in either Signal write is thrown, a Rate limit too; a fault in a comment or the Logbook is said.
+// Moves one Go: the Go on the Feature first, then off the Ticket, so a fault between the two leaves the Go on both and the next tick finishes it (docs/adr/0062); then a comment on each (on the Ticket alone when the Feature carried the Go), which a fault never undoes, and the Logbook note. A fault in either Signal write is thrown, a Rate limit too; a fault in a comment or the Logbook is said.
 export async function moveGo(deps: MoveDeps, move: GoMove): Promise<void> {
 	const { tracker, say } = deps;
 	if (!move.already) await tracker.addSignal(move.feature.id, 'go');
@@ -176,34 +189,40 @@ export async function moveGo(deps: MoveDeps, move: GoMove): Promise<void> {
 	}
 }
 
-// The moves a run makes now, each Feature's first move putting the Go on it and any later one for the same Feature only taking the Ticket's off; a Feature in `busy` (a Slot holds it) waits for its work to end. A Rate limit is thrown, for the run to pause on; another fault is said, and the Go stays where it is for the next tick. `left` are said once each, through `told`.
+// The moves a run makes now, each Feature's first move putting the Go on it and any later one for the same Feature only taking the Ticket's off; a Feature in `busy` (a Slot holds it) waits for its work to end. A Rate limit is thrown, for the run to pause on; another fault is said, and the Go stays where it is for the next tick. `left` are said once each, through `told`. `held` becomes the Features of the moves not made: one may carry the Go while its Ticket still does, and building it now would have the Ticket's Go move again after the build and build it twice.
 export async function moveGos(
 	deps: MoveDeps,
 	gos: TicketGos,
 	busy: ReadonlySet<ItemId>,
-	told: Set<string>
-): Promise<readonly GoMove[]> {
+	told: Set<string>,
+	held: Set<ItemId>
+): Promise<void> {
 	for (const l of gos.left) {
 		const line = `${idMark(l.ticket.id)} ${l.ticket.title}: the Go is on Ticket ${idMark(l.ticket.id)} and a run does not move it: ${l.why}`;
 		if (told.has(line)) continue;
 		told.add(line);
 		deps.say(line);
 	}
-	const made: GoMove[] = [];
+	const unmade = new Set(gos.moves);
 	const put = new Set<ItemId>();
-	for (const move of gos.moves) {
-		if (busy.has(move.feature.id)) continue;
-		const next = put.has(move.feature.id) ? { ...move, already: true } : move;
-		try {
-			await moveGo(deps, next);
-			put.add(move.feature.id);
-			made.push(next);
-		} catch (fault) {
-			if (fault instanceof RateLimit) throw fault;
-			deps.say(
-				`${idMark(move.ticket.id)}: could not move its Go to ${idMark(move.feature.id)}: ${why(fault)}`
-			);
+	try {
+		for (const move of gos.moves) {
+			if (busy.has(move.feature.id)) continue;
+			const next = put.has(move.feature.id) ? { ...move, already: true } : move;
+			try {
+				await moveGo(deps, next);
+				put.add(move.feature.id);
+				unmade.delete(move);
+			} catch (fault) {
+				if (fault instanceof RateLimit) throw fault;
+				deps.say(
+					`${idMark(move.ticket.id)}: could not move its Go to ${idMark(move.feature.id)}, which is not built until it has moved: ${why(fault)}`
+				);
+			}
 		}
+	} finally {
+		// a Rate limit ends the moves early, and --once goes on to build
+		held.clear();
+		for (const move of unmade) held.add(move.feature.id);
 	}
-	return made;
 }

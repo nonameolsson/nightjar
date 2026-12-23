@@ -91,7 +91,7 @@ The mark Nightjar puts on a Feature once a build first takes it, and on each dra
 _Avoid_: Hallmark, factory label, managed label, Signal (for this mark)
 
 **Go**:
-The Signal by which a person tells Nightjar to build a Feature assigned to them. Its own mark, never shared with a triage role. Nightjar gives it in three places only: a Source with `"go": true` gives it to each Feature it makes, in the name of the trusted owner whose commit put that Source in `factory.json` (docs/adr/0003); a build that stopped on a passing fault puts back the Go a person gave, as a Pause does, for a Retry (docs/adr/0038-a-passing-fault-puts-the-go-back-on.md); and a run that finds the Go a trusted person gave a Ticket moves it to the Ticket's Feature, as a Ticket is never built alone.
+The Signal by which a person tells Nightjar to build a Feature assigned to them. Its own mark, never shared with a triage role. Nightjar gives it in three places only: a Source with `"go": true` gives it to each Feature it makes, in the name of the trusted owner whose commit put that Source in `factory.json` (docs/adr/0003); a build that stopped on a passing fault puts back the Go a person gave, as a Pause does, for a Retry (docs/adr/0038-a-passing-fault-puts-the-go-back-on.md); and a run that finds the Go a trusted person gave a Ticket moves it to the Ticket's Feature, as a Ticket is never built alone (docs/adr/0062-a-trusted-persons-go-on-a-ticket-moves-to-its-feature.md).
 _Avoid_: ready-for-agent (on a Feature), start, trigger
 
 **Explore**:
@@ -174,7 +174,7 @@ One Standing's group of Features on the `nightjar ui` Board (Shelf, Queue, Build
 _Avoid_: column, swimlane
 
 **Today**:
-The view `nightjar ui` lands on: three bands in order, Your move (what waits on the person, in a family for each kind of Cause, one row a Feature: its Cause's icon, its title, the Cause's label and move, and its action), Building (the builds in flight and the Queue), and Done since you left (each Feature whose pull request opened or merged since the person last had the page in view, a window that moves on by itself).
+The view `nightjar ui` lands on: three bands in order, Your move (what waits on the person, in a family for each kind of Cause, one row a Feature: its Cause's icon, its title, the Cause's label and move, and its action; then, in a group headed Not building, one row for each open item, a Ticket too, that carries the Go and that a run will not build: its title, linked to the Tracker, and the reason with the fix, but no Cause and no action, and not counted), Building (the builds in flight and the Queue), and Done since you left (each Feature whose pull request opened or merged since the person last had the page in view, a window that moves on by itself).
 _Avoid_: home, dashboard, morning, overview (the Overview is another view)
 
 **Your move**:

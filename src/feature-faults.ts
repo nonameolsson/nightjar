@@ -143,11 +143,11 @@ export function checkTickets(
 }
 
 // The faults a run hands a Feature back for as it takes it: those of `checkTickets`, but for what the build handles in its own way, which is a Ticket blocked by another Feature, and a Ticket without the ready Signal while another can be built. The build skips that Ticket, so nothing of it is checked, its body neither: the others are built, and its own faults are said once it is ready.
-// One line per fault, opened by the `ref` of what has it; a Lone issue is its own one Ticket, so its lines name none. None when the Feature passes.
+// One line per fault, opened by the `ref` of what has it; a Lone issue is its own one Ticket, so its lines name none. None when the Feature passes. With `workflows` null, as for a Feature of another repo read ahead of the run, its Workflow line is not checked.
 export function claimFaults(
 	feature: Feature,
 	tickets: readonly Ticket[],
-	workflows: readonly string[],
+	workflows: readonly string[] | null,
 	ref: (id: ItemId) => string
 ): string[] {
 	const othersBuild = startable(tickets, new Set()).length > 0;
@@ -160,7 +160,9 @@ export function claimFaults(
 		...t,
 		blockedBy: t.blockedBy.filter((b) => own.has(b.id))
 	}));
-	const checks = checkTickets(feature, checked, workflows, ref);
+	// names not known are taken to hold the one the Feature asks for
+	const known = workflows ?? [workflowLine(feature.body) ?? ''];
+	const checks = checkTickets(feature, checked, known, ref);
 	const named = (id: ItemId, fault: string) =>
 		feature.lone === true ? fault : `${ref(id)}: ${fault}`;
 	return [

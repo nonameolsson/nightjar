@@ -4,7 +4,14 @@ import { blockerWaits, blockingFeatures, everyTicketWaits } from './blocking-fea
 import { blockingFault } from './blocking-words.js';
 import type { CodeHost } from './code-host.js';
 import { claimFaults } from './feature-faults.js';
-import { repoOf, reposOf, sweepNeverBuilt } from './repo-line.js';
+import {
+	awayRepo,
+	repoOf,
+	repoOfItem,
+	reposOf,
+	sweepNeverBuilt,
+	type RepoReach
+} from './repo-line.js';
 import type { Feature, ItemId, Ticket, Tracker } from './tracker.js';
 
 // Why Nightjar cannot build a Feature with this body: its `**Base:**` or `**Repo:**` line is no branch or repo name, or it is a Sweep, which is never built (docs/adr/0023); its Features are. Null when it can.
@@ -21,11 +28,11 @@ export function unbuildableWhy(feature: Pick<Feature, 'id' | 'body'>): string | 
 export type ClaimStop =
 	{ readonly kind: 'waits' } | { readonly kind: 'contract'; readonly faults: readonly string[] };
 
-// What stops the claim of a Feature whose Tickets, all of them, are `tickets`; null when the run goes on. `workflows` are the names of the Workflows factory.json defines, and `ref` spells an item's id as the Tracker does.
+// What stops the claim of a Feature whose Tickets, all of them, are `tickets`; null when the run goes on. `workflows` are the names of the Workflows factory.json defines, null when they are not known, and `ref` spells an item's id as the Tracker does.
 export function claimStop(
 	feature: Feature,
 	tickets: readonly Ticket[],
-	workflows: readonly string[],
+	workflows: readonly string[] | null,
 	ref: (id: ItemId) => string
 ): ClaimStop | null {
 	if (everyTicketWaits(tickets, blockerWaits(tickets))) return { kind: 'waits' };
@@ -37,18 +44,21 @@ export function claimStop(
 export interface ClaimReader {
 	readonly tracker: Pick<Tracker, 'tickets' | 'featureOf' | 'standing' | 'reference'>;
 	readonly codeHost: Pick<CodeHost, 'openPull' | 'mergedPulls' | 'branchPrefixes'>;
-	// the names of the Workflows factory.json defines
+	// the names of the Workflows the Home repo's factory.json defines
 	readonly workflows: readonly string[];
+	// the repos the run builds in; left out, every Feature is taken to build in the Home repo
+	readonly reach?: RepoReach | undefined;
 }
 
-// Why a run would hand `feature` back as it takes it, in one line that names each Ticket at fault with its fix; null when it would build it. It reads the Feature's Tickets, and for one whose every Ticket waits the Features they wait on, and writes nothing. A Tracker fault is thrown.
+// Why a run would hand `feature` back as it takes it, in one line that names each Ticket at fault with its fix; null when it would build it. It reads the Feature's Tickets, and for one whose every Ticket waits the Features they wait on, and writes nothing. A Feature that builds in another repo is built on that repo's own Workflows, which only the run fetches, so its `**Workflow:**` line is not checked here. A Tracker fault is thrown.
 export async function handBackWhy(reader: ClaimReader, feature: Feature): Promise<string | null> {
 	const unbuildable = unbuildableWhy(feature);
 	if (unbuildable !== null) return unbuildable;
-	const { tracker, codeHost, workflows } = reader;
+	const { tracker, codeHost, workflows, reach } = reader;
 	const tickets = await tracker.tickets(feature.id);
 	const ref = (id: ItemId) => tracker.reference(id).text;
-	const stop = claimStop(feature, tickets, workflows, ref);
+	const away = reach === undefined ? null : awayRepo(feature.body, repoOfItem(feature.id), reach);
+	const stop = claimStop(feature, tickets, away === null ? workflows : null, ref);
 	if (stop === null) return null;
 	if (stop.kind === 'contract') return stop.faults.join(' ');
 	const blocked = await blockingFeatures(tickets, tracker, codeHost);

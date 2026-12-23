@@ -151,7 +151,7 @@ What to build.
 
 A Ticket on the Tracker is held to the same contract. It fails it without acceptance criteria, with a `**Model:**` or `**Effort:**` line with no value, or with a `**Takes:**` line out of its two forms.
 
-A run checks the contract as soon as it takes a Feature with the Go. This is before it makes a worktree, runs setup or the Preflight, or starts a Session. A Feature that fails is handed back with needs info, so nothing is spent. Its comment and Status note list each fault, and its Tickets keep their Signals. A Lone issue is checked on its own body. More is in [A Ticket whose body fails the contract](articles/the-go.md#a-ticket-whose-body-fails-the-contract). Nightjar never edits the issue.
+A run checks the contract as soon as it takes a Feature with the Go, and hands back a Feature that fails: see [A Ticket whose body fails the contract](articles/the-go.md#a-ticket-whose-body-fails-the-contract). Nightjar never edits the issue.
 
 The run checks what [`nightjar doctor FEATURE`](articles/reference/cli.md#nightjar-doctor) checks, with two exceptions that a build handles by itself:
 

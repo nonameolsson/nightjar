@@ -4,8 +4,9 @@ import type { FeatureOutcome } from './build.js';
 import { memoryLogbook } from './fakes/logbook.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { footer } from './footer.js';
-import { GO_ON_A_TICKET_URL } from './go-move.js';
+import { GO_ON_A_TICKET_URL, ticketGosOf } from './go-move.js';
 import { dryRun, queue, type QueueDeps } from './queue.js';
+import { RateLimit } from './rate-limit.js';
 
 // ann's run. Feature #40 (assigned to ann) has Ticket #41, which `cat`, a trusted person, may give the Go; `mallory` is trusted by nobody.
 function world(
@@ -128,6 +129,95 @@ describe('a Go on a Ticket', () => {
 			expect(w.tracker.signalsOf('41')).toEqual(['ready']);
 			expect(w.tracker.signalsOf('42')).toEqual(['ready']);
 			expect(w.tracker.said('40')).toHaveLength(1);
+		});
+	});
+
+	describe('that the Tracker does not take off the Ticket', () => {
+		// the Tracker answers the first write that takes the Go off #41 with `fault`
+		function refusing(fault: Error) {
+			const w = world();
+			w.tracker.giveGo('41', 'cat');
+			const remove = w.tracker.removeSignal;
+			let refused = false;
+			w.tracker.removeSignal = (id, signal) => {
+				if (id !== '41' || refused) return remove(id, signal);
+				refused = true;
+				return Promise.reject(fault);
+			};
+			return w;
+		}
+
+		it('holds its Feature until a later tick takes it off, and builds it once', async () => {
+			const w = refusing(new Error('the Tracker refused'));
+			let built = -1;
+			const sleep: QueueDeps['sleep'] = (ms, signal) => {
+				if (built !== -1) return w.deps.sleep(ms, signal);
+				built = w.built.length;
+				return Promise.resolve();
+			};
+			await queue({ ...w.deps, sleep }, false);
+			// nothing by the end of the first tick, whose write failed
+			expect(built).toBe(0);
+			expect(w.lines).toContain(
+				'#41: could not move its Go to #40, which is not built until it has moved: the Tracker refused'
+			);
+			expect(w.built).toEqual([{ id: '40', go: true }]);
+			expect(w.tracker.signalsOf('41')).toEqual(['ready']);
+			expect(w.tracker.signalsOf('40')).toEqual([]);
+		});
+
+		it('leaves both for the next run under --once, on a Rate limit too', async () => {
+			for (const fault of [new Error('the Tracker refused'), new RateLimit('the limit')]) {
+				const w = refusing(fault);
+				await queue(w.deps, true);
+				expect(w.built).toEqual([]);
+				expect(w.tracker.signalsOf('40')).toEqual(['go']);
+				await queue(w.deps, true);
+				expect(w.built).toEqual([{ id: '40', go: true }]);
+				expect(w.tracker.signalsOf('41')).toEqual(['ready']);
+			}
+		});
+	});
+
+	describe('whose giver the Tracker cannot be asked for', () => {
+		// #41, whose giver cannot be read, beside Ticket #51 of Feature #50, whose giver can
+		function unread(fault: Error) {
+			const w = world();
+			w.tracker
+				.add({ id: '50', title: 'Another Feature', assignees: ['ann'], children: ['51'] })
+				.add({ id: '51', title: 'Its Ticket', signals: ['ready'] })
+				.giveGo('41', 'cat')
+				.giveGo('51', 'cat');
+			const giver = w.tracker.goGivenBy;
+			w.tracker.goGivenBy = (id) => (id === '41' ? Promise.reject(fault) : giver(id));
+			return w;
+		}
+		const WHY = 'could not read who gave the Go, or its Feature: HTTP 403';
+
+		it('stays, said with the reason, and holds up no other Ticket’s Go', async () => {
+			const w = unread(new Error('HTTP 403'));
+			await queue(w.deps, true);
+			expect(w.built).toEqual([{ id: '50', go: true }]);
+			expect(w.tracker.signalsOf('41')).toEqual(['ready', 'go']);
+			expect(w.lines).toContain(
+				`#41 The Ticket: the Go is on Ticket #41 and a run does not move it: ${WHY}`
+			);
+		});
+
+		it('is listed by doctor, which goes on to the rest', async () => {
+			const w = unread(new Error('HTTP 403'));
+			await dryRun(w.deps);
+			expect(w.lines).toEqual([
+				'would move the Go from Ticket #51 to its Feature, #50',
+				'Not building',
+				`  #41 The Ticket: the Go is on Ticket #41; put it on its Feature, #40 (a run does not move it: ${WHY})`
+			]);
+		});
+
+		it('stops the reads on a Rate limit, which would refuse the rest too', async () => {
+			const w = unread(new RateLimit('the limit'));
+			const carriers = await w.tracker.carryingGo();
+			await expect(ticketGosOf(w.tracker, carriers)).rejects.toBeInstanceOf(RateLimit);
 		});
 	});
 

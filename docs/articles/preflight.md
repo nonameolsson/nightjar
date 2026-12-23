@@ -24,6 +24,6 @@ The build then runs the Preflight after `setup` and before its first Ticket, onl
 
 ## Before the Preflight
 
-A build checks the Feature against the [Ticket contract](../ticket-contract.md) before it runs the Preflight, and the check costs no Session. A Feature that fails it is handed back with no Preflight and no other Session, with the Cause Ticket to fix ([the Go](the-go.md#a-ticket-whose-body-fails-the-contract)). [`nightjar preflight`](reference/cli.md#nightjar-preflight) runs the Preflight alone and does not check the contract.
+A build checks the Feature against the [Ticket contract](../ticket-contract.md) before it runs the Preflight, so a Feature that fails it gets no Preflight ([A Ticket whose body fails the contract](the-go.md#a-ticket-whose-body-fails-the-contract)). [`nightjar preflight`](reference/cli.md#nightjar-preflight) runs the Preflight alone and does not check the contract.
 
 Next: [Learn from failures](retro.md)

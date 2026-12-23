@@ -2,7 +2,7 @@
 
 Nightjar builds only what a person has given the Go, and until now only a person gave it: `nightjar create` and a Source make Features with no Signal. Some work comes back the same every time, such as the weekly dependency update or a Sentry error that only needs reproducing and fixing, and waiting for a person to give each one the Go loses what a Source is for.
 
-So a Source with `"go": true` gives each Feature it makes the Go, assigned to the Source's `owner`. This is the one place Nightjar gives the Go. The Go is still a person's: whoever commits a `go: true` Source to `factory.json` gives a standing Go, ahead of time, to every Feature that Source makes. The commit is that person's, under the repo's own review, and `owner` names who is answerable for each build.
+So a Source with `"go": true` gives each Feature it makes the Go, assigned to the Source's `owner`. This is the one place Nightjar gives a Go that no person gave the Feature or its Ticket (amended December 2026: a Retry, ADR 0038, puts back a Go a person gave, and a run moves one from a Ticket to its Feature, ADR 0062). The Go is still a person's: whoever commits a `go: true` Source to `factory.json` gives a standing Go, ahead of time, to every Feature that Source makes. The commit is that person's, under the repo's own review, and `owner` names who is answerable for each build.
 
 The standing Go is bounded by:
 

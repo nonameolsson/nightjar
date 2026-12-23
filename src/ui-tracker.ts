@@ -320,7 +320,7 @@ async function notBuildingRead(
 	const handBack =
 		hosts === undefined || workflows === undefined
 			? undefined
-			: (feature: Feature) => handBackWhy({ ...hosts, workflows }, feature);
+			: (feature: Feature) => handBackWhy({ ...hosts, workflows, reach }, feature);
 	try {
 		const { items, cannotSee } = await notBuildingOf(
 			{ tracker, person, handBack, reach: reach === undefined ? undefined : () => reach },
