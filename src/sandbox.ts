@@ -29,7 +29,7 @@ export interface SandboxFinding {
 }
 
 const NO_SERVE =
-	'on Linux and WSL2 a sandboxed command has its own loopback, so a direct connection to serve at $APP_PORT may not reach it; only HTTP clients that honour the sandbox proxy variables may (see "localNetwork" in docs/articles/workflows.md)';
+	'on Linux and WSL2 a sandboxed command has its own loopback, so a direct connection to serve at $APP_PORT may not reach it; only HTTP clients that honour the sandbox proxy variables may (see "localNetwork" in docs/articles/running-app.md)';
 
 const BUBBLEWRAP = 'bubblewrap and socat';
 

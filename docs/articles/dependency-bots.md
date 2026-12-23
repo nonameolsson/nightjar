@@ -30,7 +30,7 @@ Dependabot or Renovate opens a pull request for a new version, and its check goe
 
 Nightjar never pushes to the bot's branch, and never [takes this draft out of draft](learn/talk-back.md#publish-out-of-draft) by itself.
 
-The Ticket may not move a dependency back or pin it. When a small change is not enough, the draft says so. Write a Feature on the [`migrate` Workflow](workflows.md#migrate-move-the-code-to-a-new-library-version-or-api) for a larger upgrade, with a `**Base:**` line naming the bot's branch.
+The Ticket may not move a dependency back or pin it. When a small change is not enough, the draft says so. Write a Feature on the [`migrate` Workflow](migrate.md) for a larger upgrade, with a `**Base:**` line naming the bot's branch.
 
 ## When no Feature is made
 

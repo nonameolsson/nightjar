@@ -1,5 +1,4 @@
 {
-	"docs/articles/configure.md": 2,
 	"docs/articles/factory-folder.md": 1,
 	"docs/articles/github-project.md": 1,
 	"docs/articles/logbook.md": 1,
@@ -14,7 +13,6 @@
 	"docs/articles/ui.md": 6,
 	"docs/articles/verifier.md": 2,
 	"docs/articles/words.md": 1,
-	"docs/articles/workflows.md": 1,
 	"docs/articles/write-a-feature.md": 3,
 	"docs/custom-adapters.md": 39,
 	"docs/ticket-contract.md": 28

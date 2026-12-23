@@ -69,7 +69,10 @@ Nightjar builds your repo's Features while nobody is at the keyboard, and opens 
 - [Change `factory.json`](configure.md): you want to change what the repo's `factory.json` says, or look up one of its keys
 - [Your own settings](settings.md): you want to change your daily limit, how many Features build at once, or whose Features to build
 - [The Nightjar App](nightjar-app.md): you want Nightjar's comments and drafts on GitHub to come from an App, not from your own login
-- [Workflows](workflows.md): you want extra Steps in a build, such as a bug repro, new tests, a security scan or a changelog entry
+- [Workflows](workflows.md): you want extra Steps in a build, or a prompt of your own on every Ticket
+- [Ready-made Workflows](shipped-workflows.md): you want a bug repro, new tests, a security scan or a changelog entry, without writing the Workflow
+- [Move to a new library or version](migrate.md): you want your code moved to a new major version, library or API
+- [Show the running app to a build](running-app.md): you want screenshots in the draft, or an agent to look at your screens
 - [Another Tracker or Code host](another-tracker.md): your Tracker or Code host is neither GitHub nor Azure DevOps
 - [GitHub Project](github-project.md): you want to see each Feature with its Tickets on GitHub
 - [Custom Adapter modules](../custom-adapters.md): you are writing that Adapter module
