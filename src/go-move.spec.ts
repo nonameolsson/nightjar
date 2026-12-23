@@ -162,10 +162,12 @@ describe('a Go on a Ticket', () => {
 			const w = world();
 			w.tracker.giveGo('41', 'cat');
 			// as a Tracker lists a Ticket whose parent is an Epic, or an issue of a repo it does not reach
-			const carriers = async () =>
-				(await w.tracker.carryingGo()).map(({ feature: _none, ...c }) => c);
-			w.tracker.carryingGo = carriers;
+			const whole = w.tracker.carryingGo;
+			w.tracker.carryingGo = async () => (await whole()).map(({ feature: _none, ...c }) => c);
 			await queue(w.deps, true);
+			expect(w.lines).toContain(
+				'#41 The Ticket: the Go is on Ticket #41 and a run does not move it: the Tracker names no Feature of it that this run reaches'
+			);
 			expect(w.built).toEqual([]);
 			expect(w.tracker.signalsOf('41')).toEqual(['ready', 'go']);
 			expect(w.tracker.signalsOf('40')).toEqual([]);

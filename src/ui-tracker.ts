@@ -9,7 +9,7 @@ import { nightjarPulls, type CodeHost, type OpenPull } from './code-host.js';
 import { loadConfig } from './config.js';
 import { checkTickets, type TicketChecks } from './feature-faults.js';
 import type { Env } from './git.js';
-import { notBuildingOf, skipsOf, type NotBuildingList } from './not-building.js';
+import { notBuildingOf, type NotBuildingList } from './not-building.js';
 import { buildOrder, NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { inProject, repoOf, repoOfItem, sameRepo, type RepoReach } from './repo-line.js';
 import { why } from './say.js';
@@ -322,8 +322,10 @@ async function notBuildingRead(
 			? undefined
 			: (feature: Feature) => handBackWhy({ ...hosts, workflows }, feature);
 	try {
-		const skips = skipsOf({ reach: reach === undefined ? undefined : () => reach }, listed);
-		const { items, cannotSee } = await notBuildingOf({ tracker, person, handBack }, listed, skips);
+		const { items, cannotSee } = await notBuildingOf(
+			{ tracker, person, handBack, reach: reach === undefined ? undefined : () => reach },
+			listed
+		);
 		return items.length === 0 && !cannotSee ? null : { items, cannotSee };
 	} catch (fault) {
 		return { unread: why(fault) };

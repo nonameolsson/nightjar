@@ -60,6 +60,11 @@
 			"what-youll-see": "articles/install.md#steps"
 		}
 	},
+	"configure": {
+		"anchors": {
+			"trusted-whose-comments-reach-the-agent": "articles/configure.md#trusted-whose-comments-and-go-count"
+		}
+	},
 	"first-feature": {
 		"anchors": {
 			"on-azure-devops": "articles/azure-devops.md"

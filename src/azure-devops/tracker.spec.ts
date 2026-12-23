@@ -1,6 +1,7 @@
 // What the Azure Boards Tracker does beyond the contract, over a fake Azure DevOps.
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { ticketGosOf } from '../go-move.js';
 import { notBuildingOf } from '../not-building.js';
 import { DEFAULT_SIGNAL_NAMES } from '../signals.js';
 import { defined } from '../fakes/defined.js';
@@ -139,7 +140,7 @@ describe('AzureBoardsTracker', () => {
 		expect(carriers.find((c) => c.kind === 'ticket')?.feature).toBe(String(owner));
 
 		const listed = await tracker.assignedFeatures(ANN);
-		const { items, cannotSee } = await notBuildingOf({ tracker, person: ANN }, listed, new Map());
+		const { items, cannotSee } = await notBuildingOf({ tracker, person: ANN }, listed);
 		expect(cannotSee).toBe(false);
 		expect(items.map((i) => [i.id, i.why])).toEqual([
 			[String(nobody), 'carries the Go but is assigned to nobody; assign it to yourself'],
@@ -167,10 +168,50 @@ describe('AzureBoardsTracker', () => {
 		expect(rest).toEqual([]);
 		expect(carrier).toMatchObject({ id: String(story), kind: 'ticket' });
 		expect(carrier).not.toHaveProperty('feature');
-		const { items, moves } = await notBuildingOf({ tracker, person: ANN }, [], new Map());
+		const { items, moves } = await notBuildingOf({ tracker, person: ANN }, []);
 		expect(moves).toEqual([]);
 		expect(items.map((i) => i.why)).toEqual([
 			`the Go is on Ticket #${String(story)}; take it off and give it to a Feature (a run does not move it: the Tracker names no Feature of it that this run reaches)`
+		]);
+	});
+
+	it('names a Sweep that carries the Go as a Sweep, not as a Ticket', async () => {
+		const { ado, tracker } = setUp();
+		const sweep = ado.workItem({
+			type: 'Feature',
+			title: 'Use the logger',
+			description: '**Repos:** app, api',
+			assignedTo: ANN,
+			tags: [DEFAULT_SIGNAL_NAMES.go]
+		});
+		const carriers = await tracker.carryingGo();
+		expect(carriers.map((c) => c.kind)).toEqual(['feature']);
+		// a run has no Go on a Ticket to move or to speak of
+		expect(await ticketGosOf(tracker, carriers)).toEqual({ moves: [], left: [] });
+		const { items } = await notBuildingOf({ tracker, person: ANN }, []);
+		const id = String(sweep);
+		expect(items.map((i) => i.why)).toEqual([
+			`carries the Go, but #${id} is a Sweep, as its \`**Repos:**\` line says, and a Sweep is never built. Run \`nightjar sweep ${id}\` to make its Features, and build those.`
+		]);
+	});
+
+	it('lists an item of another type with no parent that carries the Go, as nothing builds it', async () => {
+		const { ado, tracker } = setUp();
+		const bug = ado.workItem({
+			type: 'Bug',
+			title: 'A bug on its own',
+			assignedTo: ANN,
+			tags: [DEFAULT_SIGNAL_NAMES.go]
+		});
+		expect(await tracker.assignedFeatures(ANN)).toEqual([]);
+		const { items, moves } = await notBuildingOf({ tracker, person: ANN }, []);
+		expect(moves).toEqual([]);
+		expect(items).toEqual([
+			{
+				id: String(bug),
+				title: 'A bug on its own',
+				why: `the Go is on Ticket #${String(bug)}; take it off and give it to a Feature (a run does not move it: the Tracker names no Feature of it that this run reaches)`
+			}
 		]);
 	});
 

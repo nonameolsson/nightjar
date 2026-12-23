@@ -44,7 +44,7 @@ export const KEY_HOMES: Readonly<Record<string, string>> = {
 	sources: 'sources.md',
 	'sources.<name>.cron': 'sources.md#schedules',
 	defaultWorkflow: 'workflows.md#the-idea',
-	trusted: 'configure.md#trusted-whose-comments-reach-the-agent',
+	trusted: 'configure.md#trusted-whose-comments-and-go-count',
 	branchPrefix: 'configure.md#branchprefix-name-nightjars-branches',
 	serveReadySeconds: 'configure.md#ports-reserve-ports-for-a-run',
 	setup: 'configure.md#setup-install-what-the-build-needs',

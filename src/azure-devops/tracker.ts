@@ -389,7 +389,7 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 		return name === null ? [] : [name];
 	}
 
-	// The open work items of the project that carry the Go, of any type and whoever they are assigned to, oldest first: a Feature (of `featureType`) or a Ticket (of another type, with a parent, named as its Feature only when it is of `featureType`). An item of another type with no parent is neither, and is left out.
+	// The open work items of the project that carry the Go, of any type and whoever they are assigned to, oldest first: a Feature (of `featureType`) or a Ticket (of any other type), whose parent is named as its Feature only when it is of `featureType`. An item of another type with no parent is a Ticket with no Feature: nothing builds it, so it must be named and not left out. A Sweep (docs/adr/0023), an item above the Features with a `**Repos:**` line, is given as a Feature, as GitHub gives one: it holds Tickets and is none itself.
 	async carryingGo(): Promise<GoCarrier[]> {
 		const query =
 			'SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project' +
@@ -426,14 +426,14 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 				body: this.body(item),
 				assignees: await this.assigneesOf(item)
 			};
-			const [parent] = linked(item, PARENT);
-			if (isFeature(item)) {
+			const owner = linked(item, PARENT).find((p) => features.has(p));
+			if (isFeature(item) || (owner === undefined && reposOf(base.body) !== null)) {
 				carriers.push({ ...base, kind: 'feature' });
-			} else if (parent !== undefined) {
+			} else {
 				carriers.push({
 					...base,
 					kind: 'ticket',
-					...(features.has(parent) ? { feature: String(parent) } : {})
+					...(owner === undefined ? {} : { feature: String(owner) })
 				});
 			}
 		}

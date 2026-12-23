@@ -58,11 +58,14 @@ Not building
 | `carries the Go but is assigned to @someone` | Nothing: a run of theirs builds it. To build it here, assign it to yourself. |
 | `would move the Go from Ticket #41 to its Feature, #40` | Nothing: a run does it, and builds the Feature if it is yours ([A Go on a Ticket](the-go.md#a-go-on-a-ticket)). The line stands above the list, and Today leaves it out. |
 | `the Go is on Ticket #52 ... a run does not move it` | Take the Go off the Ticket and put it on its Feature yourself. The reason says why a run will not: the person who gave it is not trusted, or the Tracker cannot say who they are. |
-| `take it off and give it to a Feature` | The item's parent is not a Feature this run reaches, such as an Epic or an issue in another repo. Take the Go off, and give it to the Feature you mean. |
+| `take it off and give it to a Feature` | The item has no Feature this run reaches. It has no parent, as a Bug on its own on Azure DevOps Boards, or its parent is an Epic or an issue in a repo the run does not read. Take the Go off, and give it to the Feature you mean. |
+| `is a Sweep` | Take the Go off. A [Sweep](many-repos.md#one-change-for-many-repos-a-sweep) is never built: run [`nightjar sweep`](reference/cli.md#nightjar-sweep) to make its Features, and give those the Go. |
 | `would be handed back` | Fix each fault it names. A run would take the Feature and hand it back at once: a Ticket fails the [Ticket contract](../ticket-contract.md), or every open Ticket [waits on another Feature](#a-feature-that-waits-on-another-feature). |
 | `would be skipped` | Read the reason: it names the repo the Feature's `**Repo:**` line points at, or the line it lacks. |
 
 `doctor` can only list items it can ask the Tracker for. A Tracker module without the `carryingGo` read ([Another Tracker or Code host](another-tracker.md)) gets one line saying it cannot list the items that carry the Go and are not assigned to you. Today says the same. When the page could not read the list, Today says why. A module without the `goGivenBy` read cannot say who gave a Go on a Ticket, so a run moves none of them.
+
+On GitHub, the list covers the Home repo. With [`tracker.reach`](reference/factory-json.md#trackerreach) set to `"owner"`, it covers every repo of the owner that your `gh` login can see. An item in a repo it cannot see is not named.
 
 If the Feature is not on that list, check, on the Tracker:
 

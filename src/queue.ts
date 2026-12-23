@@ -1941,8 +1941,7 @@ export async function dryRun(
 	const explorable = deps.tracker.explorations?.bind(deps.tracker);
 	const exploring = explorable === undefined ? [] : await explorable(deps.person);
 	const listed = await deps.tracker.assignedFeatures(deps.person);
-	const skips = skipsOf(deps, listed);
-	const notBuilding = await notBuildingOf(deps, listed, skips);
+	const notBuilding = await notBuildingOf(deps, listed);
 	const features = listed.filter((f) => !notBuilding.items.some((i) => i.id === f.id));
 	const reach = deps.reach?.();
 	// a Feature of another repo of the run says which

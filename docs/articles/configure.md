@@ -207,7 +207,7 @@ Only [`tracker`](reference/factory-json.md#tracker), [`codeHost`](reference/fact
 | [`check`](reference/factory-json.md#check), [`allowedCommands`](reference/factory-json.md#allowedcommands), [`setup`](reference/factory-json.md#setup), [`tests`](reference/factory-json.md#tests), [`tripwires`](reference/factory-json.md#tripwires) | [Above](#check-is-the-work-good). |
 | [`quickCheck`](reference/factory-json.md#quickcheck), [`gate`](reference/factory-json.md#gate) | A fast first check, and what the report on a red check holds: [below](#quickcheck-a-fast-check-first). |
 | [`signals`](reference/factory-json.md#signals), [`mark`](reference/factory-json.md#mark), [`issueStatus`](reference/factory-json.md#issuestatus), [`branchPrefix`](reference/factory-json.md#branchprefix) | [Above](#signals-rename-the-labels). |
-| [`trusted`](reference/factory-json.md#trusted) | Whose comments reach the agent: [below](#trusted-whose-comments-reach-the-agent). |
+| [`trusted`](reference/factory-json.md#trusted) | Whose comments reach the agent, and whose Go on a Ticket starts its Feature: [below](#trusted-whose-comments-and-go-count). |
 | [`ports`](reference/factory-json.md#ports), [`serveReadySeconds`](reference/factory-json.md#servereadyseconds) | Ports reserved per run, and how long `serve` may take: [below](#ports-reserve-ports-for-a-run). |
 | [`rules`](reference/factory-json.md#rules), [`plugins`](reference/factory-json.md#plugins) | Extra guidance and skills for the agent: [below](#rules-and-plugins-more-for-the-agent). |
 | [`model`](reference/factory-json.md#model), [`effort`](reference/factory-json.md#effort), [`limits`](reference/factory-json.md#limits) | [Above](#model-and-effort-how-hard-the-agent-works). |
@@ -244,9 +244,9 @@ A fast, static command, such as `npm run typecheck && npm run lint`, run before 
 - `loadFailure`: a pattern for a file that failed to load, which [Proof](proof.md) does not count as proof.
 - `stages`: for a check split into stages. `red` names a red stage, and `log` is where its whole log is (`.cache/{stage}.log`).
 
-### `trusted`: whose comments reach the agent
+### `trusted`: whose comments and Go count
 
-The logins whose comments reach the agent, as Trusted comments: why only those do is in [Signals and the Go](learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent). On Azure DevOps they are sign-in names such as `ann@contoso.com`, in any case. Setting it replaces the default: on GitHub, anyone with write access; on Azure DevOps, the project's Contributors group.
+The logins Nightjar trusts. Their comments reach the agent, as Trusted comments: the reason is in [Signals and the Go](learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent). A Go they put on a Ticket moves to its Feature, which then builds ([A Go on a Ticket](the-go.md#a-go-on-a-ticket)). On Azure DevOps they are sign-in names such as `ann@contoso.com`, in any case. Setting it replaces the default: on GitHub, anyone with write access; on Azure DevOps, the project's Contributors group.
 
 ### `ports`: reserve ports for a run
 

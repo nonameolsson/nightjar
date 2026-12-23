@@ -1,6 +1,6 @@
 // Why a run would hand a Feature back as it takes it, read ahead of the run over the fakes.
 import { describe, expect, it } from 'vitest';
-import { handBackWhy, unbuildableWhy } from './claim.js';
+import { handBackWhy } from './claim.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 
@@ -72,8 +72,8 @@ describe('handBackWhy', () => {
 
 	it('says what is wrong with the Feature’s own body before it reads a Ticket', async () => {
 		const tracker = feature(['41'], '**Repo:** not a repo name').add({ id: '41', title: 'Model' });
-		const why = await whyBack(tracker, '40');
-		expect(why).not.toBeNull();
-		expect(why).toBe(unbuildableWhy({ id: '40', body: '**Repo:** not a repo name' }));
+		expect(await whyBack(tracker, '40')).toBe(
+			'its `**Repo:**` line names `not a repo name`, which is no repo name'
+		);
 	});
 });

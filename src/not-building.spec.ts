@@ -1,13 +1,7 @@
 // Not building: the items that carry the Go and that a run will not build, each with its reason and fix.
 import { describe, expect, it } from 'vitest';
 import { FakeTracker } from './fakes/tracker.js';
-import {
-	cannotSeeLine,
-	notBuildingLine,
-	notBuildingOf,
-	skipsOf,
-	type NotBuilding
-} from './not-building.js';
+import { cannotSeeLine, notBuildingLine, notBuildingOf, type NotBuilding } from './not-building.js';
 import { oneRepo } from './repo-line.js';
 import type { GoCarrier, Tracker } from './tracker.js';
 
@@ -23,17 +17,16 @@ function world() {
 	return t;
 }
 
+// why a run in o/app skips a Feature whose body reads `**Repo:** other`
+const ELSEWHERE = 'its `**Repo:**` line names `other`, and this run builds in `o/app`';
+
 const reasons = (items: readonly NotBuilding[]) => items.map((i) => [i.id, i.why]);
 
 describe('notBuildingOf', () => {
 	it('names an item assigned to nobody, one assigned to someone else, and the Go on a Ticket, each with its fix', async () => {
 		const t = world();
 		const listed = await t.assignedFeatures('ann');
-		const { items, cannotSee } = await notBuildingOf(
-			{ tracker: t, person: 'ann' },
-			listed,
-			new Map()
-		);
+		const { items, cannotSee } = await notBuildingOf({ tracker: t, person: 'ann' }, listed);
 		expect(cannotSee).toBe(false);
 		expect(reasons(items)).toEqual([
 			[
@@ -57,7 +50,7 @@ describe('notBuildingOf', () => {
 		});
 		// the Tracker lists #2 for `ann` as GitHub does, whichever way its login is cased
 		const listed = [{ id: '2', title: 'Mine', body: '' }];
-		const { items } = await notBuildingOf({ tracker: t, person: 'ann' }, listed, new Map());
+		const { items } = await notBuildingOf({ tracker: t, person: 'ann' }, listed);
 		expect(reasons(items)).toEqual([
 			['1', 'carries the Go but is assigned to @bob, @cy; a run of theirs builds it']
 		]);
@@ -73,32 +66,87 @@ describe('notBuildingOf', () => {
 			body: '**Repo:** other'
 		});
 		const listed = await t.assignedFeatures('ann');
-		const skips = skipsOf({ reach: () => oneRepo('o/app') }, listed);
-		expect(skips.size).toBe(1);
-		const { items } = await notBuildingOf({ tracker: t, person: 'ann' }, listed, skips);
-		expect(items).toHaveLength(1);
-		expect(items[0]?.why).toBe(`would be skipped: ${skips.get('5') ?? ''}`);
+		const deps = { tracker: t, person: 'ann', reach: () => oneRepo('o/app') };
+		const { items } = await notBuildingOf(deps, listed);
+		expect(reasons(items)).toEqual([['5', `would be skipped: ${ELSEWHERE}`]]);
+	});
+
+	it('names a Feature a Ticket’s Go moves to that the run then skips for its Repo line, and asks no hand-back of it', async () => {
+		const t = new FakeTracker('ann').trust('cat');
+		t.add({ id: '41', title: 'Ticket', signals: ['ready'] })
+			.add({
+				id: '40',
+				title: 'Elsewhere',
+				assignees: ['ann'],
+				children: ['41'],
+				body: '**Repo:** other'
+			})
+			.giveGo('41', 'cat');
+		const asked: string[] = [];
+		const handBack = (f: { readonly id: string }) => {
+			asked.push(f.id);
+			return Promise.resolve(null);
+		};
+		const deps = { tracker: t, person: 'ann', reach: () => oneRepo('o/app'), handBack };
+		const { items, moves } = await notBuildingOf(deps, []);
+		expect(moves).toMatchObject([{ ticket: { id: '41' }, feature: { id: '40' }, already: false }]);
+		expect(reasons(items)).toEqual([
+			[
+				'40',
+				`will carry the Go once it moves here from Ticket #41, but would be skipped: ${ELSEWHERE}`
+			]
+		]);
+		expect(asked).toEqual([]);
+	});
+
+	it('skips a Feature with no Repo line when the Go moves to one that names another repo of the project', async () => {
+		const t = new FakeTracker('ann').trust('cat');
+		t.add({ id: '41', title: 'Ticket', signals: ['ready'] })
+			.add({
+				id: '40',
+				title: 'Other repo',
+				assignees: ['ann'],
+				children: ['41'],
+				body: '**Repo:** other'
+			})
+			.add({ id: '50', title: 'No line', assignees: ['ann'], signals: ['go'] })
+			.giveGo('41', 'cat');
+		const listed = await t.assignedFeatures('ann');
+		const deps = { tracker: t, person: 'ann', reach: () => ({ own: 'org/p/app', others: true }) };
+		const { items } = await notBuildingOf(deps, listed);
+		expect(reasons(items)).toEqual([
+			[
+				'50',
+				'would be skipped: it has no `**Repo:**` line, and this run builds in more than one repo, so it does not guess which'
+			]
+		]);
 	});
 
 	it('names a Feature of the person’s that a run would hand back as it takes it, and asks of none that it skips', async () => {
-		const t = world();
+		const t = world().add({
+			id: '5',
+			title: 'Elsewhere',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: '**Repo:** other'
+		});
 		const listed = await t.assignedFeatures('ann');
 		const asked: string[] = [];
 		const handBack = (f: { readonly id: string }) => {
 			asked.push(f.id);
 			return Promise.resolve(f.id === '8' ? 'It has no criteria.' : null);
 		};
-		const deps = { tracker: t, person: 'ann', handBack };
-		const { items } = await notBuildingOf(deps, listed, new Map([['2', 'it names another repo']]));
-		expect(asked).toEqual(['8']);
+		const deps = { tracker: t, person: 'ann', reach: () => oneRepo('o/app'), handBack };
+		const { items } = await notBuildingOf(deps, listed);
+		expect(asked.toSorted()).toEqual(['2', '8']);
 		expect(reasons(items)).toContainEqual(['8', 'would be handed back: It has no criteria.']);
-		expect(reasons(items)).toContainEqual(['2', 'would be skipped: it names another repo']);
+		expect(reasons(items)).toContainEqual(['5', `would be skipped: ${ELSEWHERE}`]);
 	});
 
 	it('gives a Go that a run moves by itself beside the list, not in it', async () => {
 		const t = world().trust('cat').giveGo('4', 'cat');
 		const listed = await t.assignedFeatures('ann');
-		const got = await notBuildingOf({ tracker: t, person: 'ann' }, listed, new Map());
+		const got = await notBuildingOf({ tracker: t, person: 'ann' }, listed);
 		expect(got.items.map((i) => i.id)).toEqual(['6', '7']);
 		expect(got.moves).toMatchObject([{ ticket: { id: '4' }, feature: { id: '2' }, already: true }]);
 	});
@@ -112,7 +160,7 @@ describe('notBuildingOf', () => {
 			assignees: ['ann']
 		};
 		const tracker: Pick<Tracker, 'carryingGo'> = { carryingGo: () => Promise.resolve([carrier]) };
-		const { items, moves } = await notBuildingOf({ tracker, person: 'ann' }, [], new Map());
+		const { items, moves } = await notBuildingOf({ tracker, person: 'ann' }, []);
 		expect(moves).toEqual([]);
 		expect(reasons(items)).toEqual([
 			[
@@ -131,7 +179,7 @@ describe('notBuildingOf', () => {
 			assignees: ['ann']
 		};
 		const tracker: Pick<Tracker, 'carryingGo'> = { carryingGo: () => Promise.resolve([carrier]) };
-		const { items } = await notBuildingOf({ tracker, person: 'ann' }, [], new Map());
+		const { items } = await notBuildingOf({ tracker, person: 'ann' }, []);
 		expect(reasons(items)).toEqual([
 			['9', 'carries the Go but has no Tickets, so there is nothing to build; give it Tickets']
 		]);
@@ -144,15 +192,15 @@ describe('notBuildingOf', () => {
 			title: 'Elsewhere',
 			assignees: ['ann'],
 			signals: ['go'],
-			body: '**Repo:** x'
+			body: '**Repo:** other'
 		});
 		const listed = await t.assignedFeatures('ann');
-		const skips = new Map([['5', 'it names another repo']]);
 		// a Tracker module written before the read has no such method
 		const older: Pick<Tracker, 'carryingGo'> = {};
-		const got = await notBuildingOf({ tracker: older, person: 'ann' }, listed, skips);
+		const deps = { tracker: older, person: 'ann', reach: () => oneRepo('o/app') };
+		const got = await notBuildingOf(deps, listed);
 		expect(got.cannotSee).toBe(true);
-		expect(reasons(got.items)).toEqual([['5', 'would be skipped: it names another repo']]);
+		expect(reasons(got.items)).toEqual([['5', `would be skipped: ${ELSEWHERE}`]]);
 	});
 
 	it('lists items in the Tracker’s own order of ids, the longer number last', async () => {
@@ -162,7 +210,7 @@ describe('notBuildingOf', () => {
 			title: 'Nine',
 			signals: ['go']
 		});
-		const { items } = await notBuildingOf({ tracker: t, person: 'ann' }, [], new Map());
+		const { items } = await notBuildingOf({ tracker: t, person: 'ann' }, []);
 		expect(items.map((i) => i.id)).toEqual(['9', '10']);
 	});
 });

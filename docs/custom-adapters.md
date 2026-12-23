@@ -242,12 +242,12 @@ To let [`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) and Today'
 ```js
 		// the open items that carry the Go, whoever they are assigned to, oldest first, as
 		// [{ id, title, body, kind, feature?, assignees }]: `kind` is 'feature' (it has Tickets, or is
-		// of the type that plays the Feature), 'ticket' (it belongs to a Feature, whose id is
+		// of the type that plays the Feature, or is a Sweep), 'ticket' (it belongs to a Feature, whose id is
 		// `feature`) or 'lone' (an issue with no Tickets and no parent, if your Tracker has them);
 		// a run moves a Ticket's Go to `feature`, so leave it out when the parent is no Feature,
-		// or is one your Tracker does not reach;
+		// or is one your Tracker does not reach, or there is no parent;
 		// `assignees` are the logins it is assigned to, empty for none. A pull request is no item;
-		// an item you cannot place as one of the three is left out.
+		// give any other item nothing builds as a 'ticket' with no `feature`, so `doctor` names it.
 		carryingGo: todo('carryingGo'),
 ```
 
