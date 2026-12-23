@@ -12,13 +12,16 @@ The page opens at `http://127.0.0.1:4545`. It listens on 127.0.0.1 only, and ans
 
 To reach it through a private network proxy such as `tailscale serve`, add [`--allow-host NAME`](reference/cli.md#nightjar-ui) with one lowercase DNS name. The page has no sign-in, so anyone the proxy lets through can give the Go. Keep the name on a network only your own devices join ([Open the page on your phone](phone.md), ADR 0031).
 
-The views are down a sidebar at the left. At its foot, a switch picks the theme: **System** (the default), **Light** or **Dark**. Each browser keeps its own choice.
+The views are down a sidebar at the left. At its foot are two switches, and each browser keeps its own choices:
+
+- **The look**: **Quiet** (the default) is plain greys. **Dusk** has the colours, the typefaces and the nightjar of the docs site.
+- **The theme**: **System** (the default) follows your machine, **Light** and **Dark** hold one. Both looks have a light and a dark version.
 
 ## What the page shows
 
 What is building, what it cost and the Transcripts come from `.factory/`. The Queue, Waiting on you and the Shelf come from your Tracker, read when the page opens and once a minute. So the page works while Nightjar is off.
 
-The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows** and **Changelog**. Each has its own icon and colour, which it keeps wherever the page names it. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features to look at, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
+The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows** and **Changelog**. Each has its own icon and colour, which it keeps wherever the page names it. In Dusk the icons share one colour. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features to look at, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
 
 The **?** button at the top of every view opens **How this works**, which explains that view and links to [the Handbook](#the-handbook).
 

@@ -1,7 +1,7 @@
 // The page's one stylesheet, inlined by the Board, the Session page, the Logbook page and the Workflows page.
 // A quiet workspace in the register of Linear, Notion and Claude: one content panel inset on a warm neutral Canvas, the sidebar on the Canvas with drawn icons, a Board of cards on quiet column fields (six columns where the Board is wide, stacked where it is not), a Table of one line per Feature, a 13px platform face with tabular figures.
 // A Standing is told by its mark's shape, its hue and its words; only Waiting on you keeps a field of its hue. One indigo accent for focus and selection.
-// Every colour is a token on :root, light first and dark second by the machine's scheme, then the same two under a theme the switch holds, so a line outside :root holds no literal.
+// Every colour is a token on :root, light first and dark second by the machine's scheme, then the same two under a theme the switch holds, so a line outside :root holds no literal. The Dusk look (dusk.css, ADR 0062) holds its own two token sets the same way, over the same rules.
 // A Logbook's entries sit on hairlines, each with a small mark whose shape tells its kind.
 // It is written as CSS files in src/styles/, one a part of the page, which `npm run build` copies to dist/styles/. Their order is the cascade's: a later file outranks an earlier one where two rules match alike, so a file keeps its place in SHEETS (ADR 0052).
 import { readFileSync } from 'node:fs';
@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 export const SHEETS = [
 	'tokens', // the colour tokens, light and dark and under a held theme, and the spacing and type scales
 	'base', // the box model, the body's grid, links, focus and the scrollbars
-	'sidebar', // the sidebar: its entries and their drawn icons, the mark, counts, the theme switch and the Repos
+	'sidebar', // the sidebar: its entries and their drawn icons, the mark, counts, the look and theme switches and the Repos
 	'panel', // the content panel and the head of a page of its own
 	'handbook', // the Handbook's Articles
 	'changelog', // the Changelog page's releases and entries, in the Handbook's prose
@@ -34,6 +34,7 @@ export const SHEETS = [
 	'wide', // wide windows and the Board's columns
 	'touch', // a coarse pointer and a short window
 	'phone', // a phone, at 760px and below
+	'dusk', // the Dusk look: its tokens, its typefaces and what it draws its own way
 	'reduced-motion' // last, so it outranks every rule that moves
 ] as const;
 

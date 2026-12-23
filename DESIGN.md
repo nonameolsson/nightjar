@@ -70,6 +70,76 @@ colors:
     code-number: "#c2c1bc"
     code-comment: "#b0afaa"
     scrim: "rgba(0, 0, 0, 0.45)"
+  dusk-light:
+    canvas: "#f6a8b8"
+    bg: "#fffafa"
+    surface-2: "#fdeff2"
+    surface-3: "#fbdfe5"
+    side-hover: "#f299ab"
+    side-on: "#ffd766"
+    nav-orange: "#3f0a1f"
+    nav-blue: "#3f0a1f"
+    nav-teal: "#3f0a1f"
+    nav-purple: "#3f0a1f"
+    nav-green: "#3f0a1f"
+    nav-rose: "#3f0a1f"
+    nav-brown: "#3f0a1f"
+    ink: "#3f0a1f"
+    muted: "#6e2c43"
+    line: "#f3d5db"
+    line-strong: "#e0aebb"
+    accent: "#2233c4"
+    on-accent: "#ffffff"
+    built: "#11663f"
+    fault: "#b3122f"
+    ask: "#8a5a00"
+    pending: "#b98d99"
+    blue: "#1f6fb0"
+    blue-ink: "#1a5a92"
+    purple: "#8038a8"
+    gray: "#8a6470"
+    on-fill: "#ffffff"
+    code-keyword: "#3f0a1f"
+    code-string: "#642a40"
+    code-number: "#642a40"
+    code-comment: "#6e2c43"
+    scrim: "rgba(63, 10, 31, 0.28)"
+    moon: "#ffd766"
+  dusk-dark:
+    canvas: "#3f0a1f"
+    bg: "#20050f"
+    surface-2: "#2e0917"
+    surface-3: "#4a1228"
+    side-hover: "#55182f"
+    side-on: "#ffd766"
+    nav-orange: "#f6a8b8"
+    nav-blue: "#f6a8b8"
+    nav-teal: "#f6a8b8"
+    nav-purple: "#f6a8b8"
+    nav-green: "#f6a8b8"
+    nav-rose: "#f6a8b8"
+    nav-brown: "#f6a8b8"
+    ink: "#ffe3e8"
+    muted: "#e3a5b3"
+    line: "#4a1529"
+    line-strong: "#6e2942"
+    accent: "#a9b4ff"
+    on-accent: "#20050f"
+    built: "#5fd39a"
+    fault: "#ff8593"
+    ask: "#f5b83d"
+    pending: "#7d4a5a"
+    blue: "#6fb3f2"
+    blue-ink: "#8cc4f7"
+    purple: "#c79bf2"
+    gray: "#b08a95"
+    on-fill: "#20050f"
+    code-keyword: "#ffe3e8"
+    code-string: "#f0bfca"
+    code-number: "#f0bfca"
+    code-comment: "#e3a5b3"
+    scrim: "rgba(16, 2, 8, 0.6)"
+    moon: "#ffe9ed"
 typography:
   title:
     fontFamily: "ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Helvetica, Arial, sans-serif"
@@ -226,6 +296,7 @@ Rules:
 - The Panel Rule. Every page is one content panel on the Canvas: 8px from the window's top, right and bottom edges, a 12px radius, a Hairline and a 1px soft shadow; its head (the run header, or a page's trail bar) and its scroll are the panel's two parts. The sidebar sits on the Canvas beside it with no rule of its own. Below 1100px the panel fills the window with no inset, radius or shadow. The run header reads as identity at its left (the repo and its state chip) and freshness at its right (when the Tracker and the Code host were read), its numbers on the line under them; on a phone the freshness wraps under the identity. Today is one reading column of at most 60rem, its sections 40px apart with a 16px head 8px above its list.
 - The Marks Carry State Rule. A Standing is told by its 14px mark, its hue and its words, not by a washed region: Mats are columns on Surface 2, cards and rows sit on Paper, a Table row is Paper with its group's head on Surface 2. Colour is wayfinding, never a wash that owns a region: a Mat's field takes 5% of its hue over Surface 2, a Table group head the `--wash` of its hue, and every count (`.tally`, `.gn`) is a 6px-radius pill on its hue's 14% wash with the figure in the hue drawn 62% toward Ink, at least 6:1 in both schemes. Only Waiting on you keeps a full field of its hue (its Mat and the Overview's Waiting on you section; Your move keeps the amber on its band's mark and count), as it is the person's move; the Fleet's Failed and Handed back lines and the Measures lead keep their faint wash as the state they report.
 - The Theme Switch Rule. The sidebar's foot holds one segmented switch, System, Light and Dark, each an icon button with its word for a screen reader, 44px square to a finger (a coarse pointer); System follows the machine's scheme, the others hold one, kept in the browser as `nightjar-theme` and set by the head's one script (src/browser/theme.ts) before the body is drawn. A held theme's tokens are the scheme's, word for word (`:root[data-theme]`), which a spec holds.
+- The Two Looks Rule. The sidebar's foot holds a second segmented switch, before the theme switch: Quiet, which is all of this file, and Dusk, the showcase page's and the docs site's world on the same page (ADR 0062, src/styles/dusk.css), each said in words, kept in the browser as `nightjar-look`. Dusk changes tokens (`dusk-light` and `dusk-dark` above), typefaces (Schibsted Grotesk and Fragment Mono) and weights (the mark 900, a page's heads 800, the filled button 700), never markup, sizes, spacing or a mark's shape. The Canvas is the pink evening or the oxblood night. Butter yellow (`--lit`) is the lit window: the current entry, the open view's icon tile, the search result the keyboard is on and a switch's pressed choice; what stands on it takes the `--lit-*` inks in both schemes. The factory's blue (`--pen`) fills Give the Go and Send. The state hues keep their meanings; the places' icons share one ink. The focus ring is the ink's colour. From 1100px wide the sidebar's foot is the factory's blue wall under its roof, with the nightjar asleep before the sun in light and awake before the moon in dark; below 700px of height the wall stands alone, and the Handbook's foot stays plain. Figures are tabular only in columns and clocks, as this face's tabular figures space out the stops and commas of a sentence.
 - The One Filled Button Rule. Give the Go, the one action that starts work, is the page's only filled button: the Indigo accent with `on-accent` text (6:1 in both schemes); every other action is an outlined button on Paper. The accent also draws the mark's crescent tile and the Workflows entry's icon, and nothing decorative.
 - The Drawn Icon Rule. The sidebar's entries and the theme switch carry 16px line icons on one 1.5 stroke, drawn as CSS masks, so the markup stays the entry's words. Each place has a hue of its own, so the eye finds it by colour as well as by name: Today Orange, Board Blue, Table Teal, Overview Purple, Fleet Green, Measures Rose, Survey Brown, Workflows the accent, the Changelog Purple (a page with three lines), the Tracker Teal and Pull requests Rose (the `nav-*` tokens, each at least 3:1 on the Canvas and on its own wash in both schemes); the current entry takes a wash of its own hue (`--nav-wash`, 14% light and 18% dark, over the Canvas) under Ink words. The Repos and the theme switch's icons stay Muted, as the Repos are many and the switch is a control. The pattern holds wherever a place is named, from the same `--ico-*` drawings and `nav-*` hues (`[data-place]`): the open view's head in the run header (`.view-head`: its 16px icon on a 24px tile of its hue's wash, its name in 14px semibold, a Line Strong slash, then the repo), the start of a page's trail, the title of its How this works, and a link that opens it, as "Open pull request" (Pull requests' Rose) and Answer or Open on the Tracker (the Tracker's Teal), each a 14px icon before its words. The hues are line drawings, never the filled marks that say a state, so a count's amber diamond still says Waiting on you alone; the mark is the app icon's crescent cut from a tile in the accent. No emoji or glyph stands in for an icon.
 - The Flat Rows Rule. Today's lists (Your move, Building, Done) are flat rows, as Linear lists issues: no box, radius or shadow round a list. Each band's head leads with its icon on a 28px tile of its hue's 14% wash (Your move Waiting on you's diamond in amber, Done a tick in Built green, Building the Building mark's half ring in blue). Your move groups its rows into Cause families (`CAUSE_FAMILIES`, src/cause.ts), each a head over a Hairline: a 14px line icon on a 22px tile of the family's wash, the name in Ink semibold and the count pill in the family's hue. A family takes one hue of the state set: Answer or decide amber (`--ask`), Fix the code Fault red, Fix the machine blue, Held for safety purple, Cause unknown grey. Each Feature is one row of its Cause's own 16px line icon in the family's hue, its id, title and the Cause's label in the hue drawn 62% toward Ink (weight 500), split from the next row by a Hairline; the Cause's move follows its label in Muted at 12.5px (`.cmove`), one line cut with an ellipsis and whole in the line's tooltip, so what to do is read without a tooltip a touch screen or the keyboard never shows (Laws of UX: Cognitive Load); a sentence of the Feature's own (the Features it waits on, a Cause unknown's recorded reason) is said, in Ink, in place of the label and move. Each Cause's icon is a shape of its own within its family, since the family's hue cannot tell two apart: Ticket to fix is a checklist of two boxes, so it never reads as Note to read's page with lines. Its actions are quiet text buttons in Muted at the right, shown at rest, as acting is what the band is for and a button found only by hovering each row is no button (Pareto Principle); on a phone the icon and title take the first line, the Cause the second and its actions the third, every action a 44px target. Only Give the Go stays filled. A row gives no Open the Feature: a click anywhere on it but its links and buttons opens the drawer, with a pointer cursor, so the target is the whole row its hover fill shows (Fitts's Law); its title is the button the keyboard reaches.
@@ -311,7 +382,7 @@ Don't:
 - Don't rely on colour alone for state.
 - Don't style a span as a bare descendant (`.tx-diff span`): write `>` where it is a direct child, or give it a class, so a span the markup later nests inside never takes the rule (`src/ui-style.spec.ts` fails one).
 - Don't draw a Build's state as a filled shape or in a Standing's silhouette: Build marks are line glyphs (only Queued's dots and Stopped's short bar are small solid forms) and Standing marks are filled shapes (Shelf's hollow ring and Building's half-filled ring are the two that show their edge), so a Fleet line's two states never read as one. Don't give a Standing the "you" disc: Merged is a check.
-- Don't add a stored preference beyond a Mat's fold and the theme: the theme switch is the one control the sidebar holds. (The release this browser last saw the Changelog at, `nightjar-seen-version`, is a reading, not a preference: nothing sets it but opening the page.) The sidebar has no collapse button; only the window's width changes its shape.
+- Don't add a stored preference beyond a Mat's fold, the theme and the look: the look and theme switches are the only controls the sidebar holds. (The release this browser last saw the Changelog at, `nightjar-seen-version`, is a reading, not a preference: nothing sets it but opening the page.) The sidebar has no collapse button; only the window's width changes its shape.
 - Don't add a hue outside the set of the five states plus the Indigo accent (focus, selection, the caret).
 Do:
 - Do draw state with a mark's shape plus its hue, and say the state in words (Hue-Plus-Shape).

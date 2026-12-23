@@ -1,45 +1,74 @@
-// The theme: System follows the machine's scheme, Light or Dark holds one, kept in the browser as `nightjar-theme`. It runs in the head, before the body is drawn, so a held theme never flashes the other; the switch in the sidebar's foot sets it and marks which is pressed.
+// The theme and the look: System follows the machine's scheme, Light or Dark holds one, kept in the browser as `nightjar-theme`; Quiet is the page's own look and Dusk the docs site's, kept as `nightjar-look`. It runs in the head, before the body is drawn, so a held theme or look never flashes the other; the switches in the sidebar's foot set them and mark which is pressed.
 (() => {
 	// a page stand-in (the specs') may have no root or no listeners: the theme is then left to the scheme
 	const root: HTMLElement | undefined = document.documentElement;
 	if (!root || typeof document.addEventListener !== 'function') return;
-	const read = (): string => {
+	// each switch: where the browser keeps it, the root's attribute, its buttons' attribute, and its choices, the first the one nothing is kept for
+	const switches = [
+		{
+			key: 'nightjar-theme',
+			attr: 'data-theme',
+			set: 'data-theme-set',
+			choices: ['system', 'light', 'dark']
+		},
+		{ key: 'nightjar-look', attr: 'data-look', set: 'data-look-set', choices: ['quiet', 'dusk'] }
+	] as const;
+	type Switch = (typeof switches)[number];
+	const read = (s: Switch): string => {
 		try {
-			const kept = localStorage.getItem('nightjar-theme');
-			if (kept === 'light' || kept === 'dark') return kept;
+			const kept = localStorage.getItem(s.key);
+			for (const choice of s.choices) if (choice === kept) return choice;
 		} catch {}
-		return 'system';
+		return s.choices[0];
 	};
-	const apply = (theme: string) => {
-		if (theme === 'system') root.removeAttribute('data-theme');
-		else root.setAttribute('data-theme', theme);
-		for (const b of Array.from(document.querySelectorAll<HTMLElement>('[data-theme-set]')))
-			b.setAttribute('aria-pressed', String(b.dataset.themeSet === theme));
+	const buttons = (s: Switch) => Array.from(document.querySelectorAll<HTMLElement>(`[${s.set}]`));
+	const apply = (s: Switch, choice: string) => {
+		if (choice === s.choices[0]) root.removeAttribute(s.attr);
+		else root.setAttribute(s.attr, choice);
+		for (const b of buttons(s))
+			b.setAttribute('aria-pressed', String(b.getAttribute(s.set) === choice));
 	};
-	apply(read());
+	// an installed page's window bar takes the Canvas in view, once the stylesheet is there to say it
+	const paintBar = () => {
+		if (typeof getComputedStyle !== 'function') return;
+		const canvas = getComputedStyle(root).getPropertyValue('--canvas').trim();
+		if (canvas === '') return;
+		for (const m of Array.from(document.querySelectorAll('meta[name="theme-color"]')))
+			m.setAttribute('content', canvas);
+	};
+	for (const s of switches) apply(s, read(s));
 	document.addEventListener('DOMContentLoaded', () => {
-		apply(read());
+		for (const s of switches) apply(s, read(s));
+		paintBar();
 	});
+	if (typeof matchMedia === 'function')
+		matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paintBar);
 	document.addEventListener('click', (e) => {
-		const button = e.target instanceof Element ? e.target.closest('[data-theme-set]') : null;
-		if (!(button instanceof HTMLElement)) return;
-		const theme = button.dataset.themeSet ?? 'system';
-		try {
-			if (theme === 'system') localStorage.removeItem('nightjar-theme');
-			else localStorage.setItem('nightjar-theme', theme);
-		} catch {}
-		apply(theme);
-		// the tab's icon and the window's bar follow the scheme in view
-		root.dispatchEvent(new Event('nightjar-theme'));
+		if (!(e.target instanceof Element)) return;
+		for (const s of switches) {
+			const choice = e.target.closest(`[${s.set}]`)?.getAttribute(s.set);
+			if (choice === null || choice === undefined) continue;
+			try {
+				if (choice === s.choices[0]) localStorage.removeItem(s.key);
+				else localStorage.setItem(s.key, choice);
+			} catch {}
+			apply(s, choice);
+			paintBar();
+			// the tab's icon follows the colours in view
+			root.dispatchEvent(new Event('nightjar-theme'));
+		}
 	});
-	// a live swap that redraws the sidebar brings the switch again as the server draws it
+	// a live swap that redraws the sidebar brings the switches again as the server draws them
 	if (typeof MutationObserver === 'function')
 		new MutationObserver(() => {
-			const want = read();
-			for (const b of Array.from(document.querySelectorAll<HTMLElement>('[data-theme-set]')))
-				if (b.getAttribute('aria-pressed') !== String(b.dataset.themeSet === want)) {
-					apply(want);
-					return;
-				}
+			for (const s of switches) {
+				const want = read(s);
+				if (
+					buttons(s).some(
+						(b) => b.getAttribute('aria-pressed') !== String(b.getAttribute(s.set) === want)
+					)
+				)
+					apply(s, want);
+			}
 		}).observe(document, { childList: true, subtree: true });
 })();
