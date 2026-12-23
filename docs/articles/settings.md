@@ -28,4 +28,4 @@ Nightjar refuses to start when the file is not JSON or a key is wrong or unknown
 | `backoffSeconds` | `60` | How long the first Rate limit that gave no reset time pauses the run; each such one after it in the run doubles, up to `pauseMinutes`. Above `0`. |
 | `useOverage` | `false`, pause before paid overage | Whether Nightjar may spend past your plan into paid overage, which is billed. When a Session's limit event says your login has moved into overage, Nightjar ends that Session, keeps its work and pauses the run until the window resets, and the Pause says going on would spend past your plan and that `useOverage` allows it. With `useOverage: true` the Session goes on, and the banner at the top of Today, headed "Past your plan.", says the run is spending past your plan until the window resets. Once the paid overage itself is used up (or your plan allows none), the run pauses until the reset with or without `useOverage`, and the Pause says so. There is no flag and no `factory.json` key. `doctor` shows it when it is on. |
 
-Next: [Workflows](workflows.md)
+Next: [The Nightjar App](nightjar-app.md)

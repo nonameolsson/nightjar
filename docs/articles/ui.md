@@ -218,4 +218,4 @@ A link to another Article stays in the Handbook. A link to any other file opens 
 
 Chrome and Edge can install the page as an app: open it, then click the install icon at the end of the address bar. It opens in a window with no tabs or address bar, which you can keep on a monitor of its own. Links to the Tracker or Code host open in your browser. The window's title names the repo. It shows nothing while [`nightjar ui`](reference/cli.md#nightjar-ui) is not running.
 
-Next: [Open the page on your phone](phone.md)
+Next: [The Fleet](fleet.md)

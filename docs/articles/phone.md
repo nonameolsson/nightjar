@@ -52,4 +52,4 @@ See your Fleet, and give the Go, from your phone.
 
 [`nightjar ui`](reference/cli.md#nightjar-ui) says what it also answers when it starts. More: [`nightjar ui`](ui.md#start-it) and ADR 0031.
 
-Next: [The Logbook](logbook.md)
+Next: [Talk to Nightjar from Claude Code](mcp.md)

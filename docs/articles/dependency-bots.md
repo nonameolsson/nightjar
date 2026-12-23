@@ -43,4 +43,4 @@ To bring the branch up to date:
 
 If the check is still red after that, the next read makes the Feature. A line `read failed` in the log means intake could not read your pull requests, with why. It tries again at the next due time.
 
-Next: [Make Features from Sources](sources.md)
+Next: [Run unattended](unattended.md)

@@ -95,4 +95,4 @@ You need not do anything. The Status note, the terminal and [`nightjar ui`](refe
 - On Azure DevOps Boards, a Removed work item counts as open ([On Azure DevOps Boards](the-go.md#on-azure-devops-boards)).
 - Merging a draft closes the Feature only when every Ticket is built ([How it closes your Tickets](pull-request.md#how-it-closes-your-tickets)).
 
-Next: [`factory.json`](configure.md)
+Next: [Run unattended](unattended.md)

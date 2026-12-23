@@ -1,4 +1,4 @@
-// The docs pages' own script, site-dist/docs/page.js, written as the plain script the page runs, since scripts/ is checked without the DOM. It adds only what a page can do without: the Copy buttons, which the page ships hidden, and their result said to a screen reader; a tab stop only on the code and tables that scroll, each table named by its heading; the eye beside "On this page", which keeps pace with the reader; the open page in view in the sidebar; and Escape, or a link to a heading, closing the Contents list, which keeps the page under it out of reach while it is open. With JavaScript off the page reads the same without them. It is a template literal, so it uses no `${` and no backslash.
+// The docs pages' own script, site-dist/docs/page.js, written as the plain script the page runs, since scripts/ is checked without the DOM. It adds only what a page can do without: the Copy buttons, which the page ships hidden, and their result said to a screen reader; a tab stop only on the code and tables that scroll, each table named by its heading; the eye beside "On this page", which keeps pace with the reader, and unfolds the section being read in a long list; the open page in view in the sidebar; and Escape, or a link to a heading, closing the Contents list, which keeps the page under it out of reach while it is open. With JavaScript off the page reads the same without them. It is a template literal, so it uses no `${` and no backslash.
 export const pageScript = (): string => `(function () {
 	var all = function (selector, within) { return Array.from((within || document).querySelectorAll(selector)); };
 
@@ -82,6 +82,13 @@ export const pageScript = (): string => `(function () {
 	var eye = toc.querySelector('i');
 	var links = all('a', toc);
 	var marks = links.map(function (a) { return document.getElementById(decodeURIComponent(a.hash.slice(1))); });
+	// a long list shows a section's own entries only while it is read
+	var folds = toc.classList.contains('long');
+	var section = -1;
+	var parts = links.map(function (a) {
+		if (!a.parentElement.matches('.sub')) section++;
+		return section;
+	});
 	var at = -1;
 	function pace(force) {
 		var now = 0;
@@ -89,7 +96,10 @@ export const pageScript = (): string => `(function () {
 		if (innerHeight + scrollY > document.documentElement.scrollHeight - 120) now = marks.length - 1;
 		if (now === at && !force) return;
 		at = now;
-		links.forEach(function (a, i) { a.toggleAttribute('data-now', i === now); });
+		links.forEach(function (a, i) {
+			a.toggleAttribute('data-now', i === now);
+			if (folds) a.parentElement.toggleAttribute('data-open', parts[i] === parts[now]);
+		});
 		var link = links[now];
 		if (link.offsetParent === null) return;
 		eye.hidden = false;
