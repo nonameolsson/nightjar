@@ -22,8 +22,12 @@ const swap = (text: string, from: string | RegExp, to: string): string => {
 	if (made === text) throw new Error(`prototype: nothing to replace for ${String(from)}`);
 	return made;
 };
-// the words of a run of HTML, its entities as they are; each < goes, closed or not, so no tag can be left
-const text = (html: string) => html.replace(/<[^>]*>?/g, '');
+// the words of a run of HTML, its entities as they are: cut at each <, so none can be left
+const text = (html: string) =>
+	html
+		.split('<')
+		.map((part, at) => (at === 0 ? part : part.slice(part.indexOf('>') + 1)))
+		.join('');
 
 // an address of the built docs, as the prototype's hash
 const route = (folder: string, anchor = '') =>
