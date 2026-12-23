@@ -1,4 +1,4 @@
-// The Feature page's calls on a Tripwire (`callHtml` in src/ui-logbook-map.ts, docs/adr/0061): a press of Keep this change or Undo it posts `{ file, call }` to the page's own server, which records it in the Feature's Logbook as the person's; the step's line then says what the call did, or why it was not made. The push that follows draws the step again with the call; what the last press said is put back on each redraw (`head-drawn`).
+// The Feature page's calls on a Tripwire (`callHtml` in src/ui-logbook-map.ts, docs/adr/0062): a press of Keep this change or Undo it posts `{ file, call }` to the page's own server, which records it in the Feature's Logbook as the person's; the step's line then says what the call did, or why it was not made. The push that follows draws the step again with the call; what the last press said is put back on each redraw (`head-drawn`).
 let callTold: { text: string; ok: boolean } | null = null;
 let callBusy = false;
 

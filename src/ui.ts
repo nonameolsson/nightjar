@@ -2207,7 +2207,7 @@ interface ActsAt {
 	readonly open?: HandBack['open'];
 }
 
-// The acts of a hand-back of several steps: each step's acts (cause.ts) in the steps' order, each once, and Give the Go last, as the move that comes after them all (docs/adr/0061)
+// The acts of a hand-back of several steps: each step's acts (cause.ts) in the steps' order, each once, and Give the Go last, as the move that comes after them all (docs/adr/0062)
 const stepActs = (steps: readonly HandBackStep[]): CauseAct[] => [
 	...new Set(steps.flatMap((s) => causeWords(s.cause).acts).filter((a) => a !== 'go')),
 	'go'
@@ -4334,7 +4334,7 @@ const LOGBOOK_SCRIPT = joinScripts(
 // a Feature page that posts a person's pick on their Open issues (docs/adr/0054)
 const REPLY_SCRIPT = browserScript('reply');
 
-// a Feature page that posts a person's call on a Tripwire, Keep this change or Undo it (docs/adr/0061)
+// a Feature page that posts a person's call on a Tripwire, Keep this change or Undo it (docs/adr/0062)
 const TRIPWIRE_SCRIPT = browserScript('tripwire');
 
 // The Session page's own script: it follows a running Session, each event bringing the head again, which `swapIn` morphs in, and the whole Transcript view (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
@@ -5065,7 +5065,7 @@ export function logbookMain(
 	canReply = false,
 	// the replies the page posted on the Feature's Open issues, by question (`.factory/replies.json`), so the form says what it sent
 	sent: ReadonlyMap<string, SentReply> = new Map(),
-	// the page writes a person's call on a Tripwire, Keep this change or Undo it, to the Feature's Logbook (docs/adr/0061): a Tripwire's step offers both
+	// the page writes a person's call on a Tripwire, Keep this change or Undo it, to the Feature's Logbook (docs/adr/0062): a Tripwire's step offers both
 	canCall = false,
 	// the Review rounds factory.json gives a build (`reviewFixRounds`): the map's limit where the Logbook records none
 	fixRounds?: number
@@ -6057,7 +6057,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		});
 	};
 
-	// The Feature page's write to the Logbook (docs/adr/0061), `POST /features/<id>/tripwire` with `{ file, call }`: the person's Keep this change or Undo it on a Tripwire of the Feature's latest hand-back, recorded in its Logbook as theirs (src/ui-tripwire.ts), which the next build reads. A request that shows another site is refused before anything is read or written, as the Fleet's writes are (docs/adr/0021, docs/adr/0031).
+	// The Feature page's write to the Logbook (docs/adr/0062), `POST /features/<id>/tripwire` with `{ file, call }`: the person's Keep this change or Undo it on a Tripwire of the Feature's latest hand-back, recorded in its Logbook as theirs (src/ui-tripwire.ts), which the next build reads. A request that shows another site is refused before anything is read or written, as the Fleet's writes are (docs/adr/0021, docs/adr/0031).
 	const answerTripwire = (req: IncomingMessage, res: ServerResponse, port: number) => {
 		const say = ({ status, body }: { status: number; body: object }) => {
 			res.writeHead(status, {

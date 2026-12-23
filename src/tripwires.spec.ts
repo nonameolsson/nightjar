@@ -209,7 +209,7 @@ describe('the Tripwires a person was shown, read from the Logbook', () => {
 	});
 });
 
-// Keep this change and Undo it on the Feature page (docs/adr/0061)
+// Keep this change and Undo it on the Feature page (docs/adr/0062)
 describe("a person's call on a Tripwire, read from the Logbook", () => {
 	const AT = { at: '2026-01-01T00:00:00Z', feature: '1' };
 	const started = (branch: string): LogbookEntry => ({

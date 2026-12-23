@@ -85,7 +85,7 @@
 .lb-row { display: flex; flex-direction: column; gap: var(--space-2); padding: 0 var(--space-4) var(--space-4) calc(var(--space-3) + 1.5rem + var(--space-2_5)); }
 .lb-row > code { color: var(--muted); font-size: var(--text-xs); width: fit-content; }
 .lb-row .lb-answer, .lb-row .lb-reply { margin: 0; }
-/* a hand-back of several steps (docs/adr/0061): each step a row of the checklist, a step the page knows done turning its number into the Built check; a Review's own issues, nested in its step, keep body weight until opened; each file a Tripwire step guards is a link to its change */
+/* a hand-back of several steps (docs/adr/0062): each step a row of the checklist, a step the page knows done turning its number into the Built check; a Review's own issues, nested in its step, keep body weight until opened; each file a Tripwire step guards is a link to its change */
 .lb-hsteps > li[data-step="done"] > details > summary .lb-ix { background: var(--built); border-color: var(--built); color: var(--on-fill); }
 .lb-hsteps > li[data-step="done"] > details > summary .lb-ix > span { display: none; }
 .lb-hsteps > li[data-step="done"] > details > summary .lb-ix svg { display: block; }
@@ -94,7 +94,7 @@
 .lb-hsteps .lb-issues > .lb-label { margin-top: 0; }
 .lb-files { list-style: none; margin: 0; padding: 0; }
 .lb-files li + li { margin-top: var(--space-2_5); }
-/* a guarded file's call (docs/adr/0061): Keep this change and Undo it, outlined, the one pressed holding the accent's edge; a step whose undo waits for the next build keeps its number, its ring dashed and its standing in the accent */
+/* a guarded file's call (docs/adr/0062): Keep this change and Undo it, outlined, the one pressed holding the accent's edge; a step whose undo waits for the next build keeps its number, its ring dashed and its standing in the accent */
 .lb-calls { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1_5); }
 .lb-calls button.fact[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); font-weight: 600; }
 .lb-files .lb-note { margin-top: var(--space-1); }
