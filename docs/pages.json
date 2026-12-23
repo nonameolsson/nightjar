@@ -299,6 +299,7 @@
 		"your-first-feature"
 	],
 	"fleet": [
+		"get-a-stopped-feature-going-again",
 		"keys",
 		"on-a-sessions-page",
 		"stop-give-the-go-take-over",
@@ -307,6 +308,7 @@
 		"what-a-line-shows",
 		"what-each-build-state-leads-to",
 		"what-the-page-says-about-a-press",
+		"when-a-feature-leaves-the-fleet",
 		"why-a-build-ended-and-what-to-do"
 	],
 	"github-project": ["see-your-features-in-a-github-project"],
@@ -406,6 +408,7 @@
 	"measures": [
 		"lost-or-reworked",
 		"measures",
+		"read-the-tab-in-a-minute",
 		"the-six-figures",
 		"what-it-lost-or-reworked-and-what-to-change-first",
 		"where-the-money-went-and-flow",
