@@ -14,7 +14,7 @@ Reference for the commands `CLAUDE.md` points here for: the docs site, the `nigh
 
 ## The showcase page
 
-`website/` is one static page that shows Nightjar to people who have not met it: `index.html` with its script (the weaving is drawn there, from letter patterns), `style.css`, its fonts and two pictures of `nightjar ui`. It has no build step; open `website/index.html` in a browser. Nothing deploys it yet. Its look is its own, not `DESIGN.md`'s: read `.impeccable/surfaces/website-index-html.md` before you change it.
+`website/` is one static page that shows Nightjar to people who have not met it: `index.html` with its script and its drawings (inline SVG), `style.css`, its fonts and two pictures of `nightjar ui`. It has no build step; open `website/index.html` in a browser. Nothing deploys it yet. Its look is its own, not `DESIGN.md`'s: read `.impeccable/surfaces/website-index-html.md` before you change it.
 
 ## The `nightjar ui` dev page
 

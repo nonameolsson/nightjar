@@ -15,9 +15,9 @@ Open: where it is served from beside the docs site.
 
 ## Direction contract
 
-THESIS: Your backlog is woven overnight, one row at a time, and red tests are unpicked and woven again. A mill is a factory and makes cloth, so one picture carries both the software factory and the bird. Refuses the dark terminal hero.
-OWN-WORLD: Folk weave, drawn stitch by stitch on canvas from letter patterns in the page's script: no image files and no gradients. Pink is the evening, oxblood the night, butter yellow the morning, and blue is the bird, the buttons and the close. Red is only a failed or refused thing. Schibsted Grotesk, heavy, for everything read; Fragment Mono for commands alone.
-STORY: You were never meant to stand at the loom all evening; Nightjar works the night by your rules; a draft pull request waits, and the merge is yours. They copy the install command.
-FIRST VIEWPORT: The headline at the left, the pitch and the install command at the right, and under them a cloth the width of the page, on which a nightjar with spread wings is woven while the clock runs from 18:10 to 07:30. Weave it again replays it. Reduced motion shows the finished cloth.
-FORM: The fourth prototype, picked by the owner over a door hanger, a night train and a product-first page, in the door hanger's colors. seed: none.
+THESIS: A nightjar sits on the factory roof and keeps the night shift: the bird is awake so you need not be. Refuses the dark terminal hero.
+OWN-WORLD: Flat, crisp SVG drawn in the page itself: no outlines round shapes, no textures, no image files but the two pictures of `nightjar ui`. Pink is the evening, oxblood the night, butter yellow the morning and every lit window; the factory and the buttons are blue. Red is only a failed or refused thing. Schibsted Grotesk, heavy, for everything read; Fragment Mono for commands alone.
+STORY: You were never meant to stand on the factory floor all evening; Nightjar works the night by your rules; a draft pull request waits, and the merge is yours. They copy the install command.
+FIRST VIEWPORT: The headline at the left, the pitch and the install command at the right, and under them a blue factory the width of the page with a large nightjar on its roof. One night plays from 18:10 to 07:30: the sky darkens, one window lights per Ticket, #44 turns red and is fixed, and a draft comes out of the hatch. Play the night again replays it. Reduced motion shows the morning.
+FORM: The layout of the night train prototype in the door hanger's colors. The owner turned down the train and then a woven, pixelated bird: no weaving or pixel pictures. seed: none.
 FINISH: No finish review by a second reader yet.

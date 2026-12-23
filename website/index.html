@@ -5,7 +5,7 @@
 		<title>Nightjar: the night shift for your backlog</title>
 		<meta
 			name="claude:search"
-			content="A landing page for Nightjar, a command-line software factory, set in a weaving mill. A nightjar with spread wings is woven row by row on a pink cloth while one night of building plays: red tests are unpicked and woven again. Has a care label of rules, a swatch book of features and a mill with the install commands."
+			content="A landing page for Nightjar, a command-line software factory. A large flat-drawn nightjar rests on a blue factory roof while one night plays: the sky darkens, a window lights for each Ticket, one turns red when tests fail, and a draft pull request comes out by morning. Pink, oxblood, butter yellow and blue."
 		/>
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta
@@ -16,7 +16,7 @@
 		<link rel="stylesheet" href="style.css" />
 	</head>
 	<body>
-		<header class="top">
+		<header class="top" id="night" data-phase="morning">
 			<div class="in">
 				<a class="mark" href="#top">Nightjar</a>
 				<nav aria-label="Page">
@@ -42,34 +42,553 @@
 				</div>
 			</div>
 
-			<div class="cloth">
-				<canvas
-					id="cloth"
+			<div class="scene">
+				<svg
+					class="night"
+					viewBox="0 0 1440 500"
 					role="img"
-					aria-label="A nightjar with its wings spread, woven into pink cloth, with three moths beside it."
-				></canvas>
-				<div class="in say">
-					<p>
-						<b id="hour">07:30</b
-						><span id="stage">A draft pull request, ready to cut from the loom.</span>
-					</p>
-					<button type="button" id="again" class="again">Weave it again</button>
+					aria-label="A large nightjar resting on the roof of a factory, with one lit window for each of three Tickets."
+				>
+					<circle class="disc" cx="1050" cy="190" r="185" />
+					<g class="puffs">
+						<circle cx="725" cy="92" r="16" />
+						<circle cx="725" cy="92" r="22" />
+						<circle cx="725" cy="92" r="28" />
+					</g>
+					<path d="M700 330V112H750V330Z" fill="#1a2799" />
+					<path d="M692 100H758V122H692Z" fill="#2233c4" />
+					<path
+						d="M0 500V278L80 320V215L280 320V215L480 320V215L680 320H800V200L1440 320V500Z"
+						fill="#2233c4"
+					/>
+					<path d="M98 246L238 320H98ZM298 246L438 320H298ZM498 246L638 320H498Z" fill="#1a2799" />
+					<path d="M800 200L1440 320V334L800 214Z" fill="#1a2799" />
+					<path
+						d="M1016 246l-10-22M1036 250l-8-24"
+						stroke="#3f0a1f"
+						stroke-width="8"
+						stroke-linecap="round"
+					/>
+					<g transform="translate(832 44) rotate(7) scale(.84)">
+						<defs>
+							<clipPath id="nb">
+								<path
+									d="M4 104 C16 88 32 74 50 62 C82 28 138 16 186 32 C262 44 366 96 500 172 L480 212 C400 214 330 226 262 222 C170 218 100 196 64 150 C48 132 22 116 4 104Z"
+								/>
+							</clipPath>
+							<clipPath id="nw">
+								<path
+									d="M176 92 C214 66 276 78 336 108 C420 146 500 180 590 206 C540 214 450 214 380 204 C300 196 226 180 192 148 C176 132 168 108 176 92Z"
+								/>
+							</clipPath>
+							<clipPath id="nt"><path d="M400 140L640 226L628 246L400 212Z" /></clipPath>
+						</defs>
+						<path d="M400 150 L640 226 L628 246 L400 212Z" fill="#8c2546" />
+						<path clip-path="url(#nt)" d="M440 130h14l-14 130h-14z" fill="#3f0a1f" />
+						<path clip-path="url(#nt)" d="M480 130h14l-14 130h-14z" fill="#ee8ea3" />
+						<path clip-path="url(#nt)" d="M520 130h14l-14 130h-14z" fill="#3f0a1f" />
+						<path clip-path="url(#nt)" d="M560 130h14l-14 130h-14z" fill="#ee8ea3" />
+						<path d="M604 215L640 226L628 246L594 241Z" fill="#ffe9ed" />
+						<path
+							d="M4 104 C16 88 32 74 50 62 C82 28 138 16 186 32 C262 44 366 96 500 172 L480 212 C400 214 330 226 262 222 C170 218 100 196 64 150 C48 132 22 116 4 104Z"
+							fill="#8c2546"
+						/>
+						<g clip-path="url(#nb)">
+							<path d="M84 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M108 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path d="M132 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M156 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path d="M180 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M204 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path d="M228 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M252 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path d="M276 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M300 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path d="M324 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M348 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path
+								d="M0 104C40 96 60 120 110 124C150 126 178 104 200 60L200 0L0 0Z"
+								fill="#5b1731"
+							/>
+							<path
+								d="M44 60C90 22 150 14 214 36"
+								fill="none"
+								stroke="#3f0a1f"
+								stroke-width="9"
+								stroke-linecap="round"
+								stroke-dasharray="26 10"
+							/>
+							<path
+								d="M62 54C100 34 150 30 206 50"
+								fill="none"
+								stroke="#3f0a1f"
+								stroke-width="9"
+								stroke-linecap="round"
+								stroke-dasharray="26 10"
+							/>
+							<path
+								d="M2 104C40 108 68 130 112 134C140 136 160 128 172 118C168 146 142 164 112 160C78 156 40 126 2 104Z"
+								fill="#ffe9ed"
+							/>
+						</g>
+						<path
+							d="M176 92 C214 66 276 78 336 108 C420 146 500 180 590 206 C540 214 450 214 380 204 C300 196 226 180 192 148 C176 132 168 108 176 92Z"
+							fill="#5b1731"
+						/>
+						<g clip-path="url(#nw)">
+							<g transform="translate(322 186) rotate(5)">
+								<path
+									d="M0 -10H230Q256 -6 268 2Q250 10 220 10H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<path d="M74 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M104 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M134 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M164 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M194 -9h12l-5 11h-12z" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(318 169) rotate(9)">
+								<path
+									d="M0 -10H230Q256 -6 268 2Q250 10 220 10H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<path d="M83 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M113 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M143 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M173 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M203 -9h12l-5 11h-12z" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(314 152) rotate(13)">
+								<path
+									d="M0 -10H230Q256 -6 268 2Q250 10 220 10H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<path d="M92 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M122 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M152 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M182 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M212 -9h12l-5 11h-12z" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(310 135) rotate(17)">
+								<path
+									d="M0 -10H230Q256 -6 268 2Q250 10 220 10H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<path d="M101 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M131 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M161 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M191 -9h12l-5 11h-12z" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(366 142) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(363 168) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(360 194) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(357 220) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(354 246) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(318 125) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(315 151) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(312 177) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(309 203) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(306 229) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(270 108) rotate(18)">
+								<path
+									d="M0 -14H31Q56 -14 56 0Q56 14 31 14H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="37" cy="0" r="6" fill="#ffd766" />
+							</g>
+							<g transform="translate(267 132) rotate(18)">
+								<path
+									d="M0 -14H31Q56 -14 56 0Q56 14 31 14H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="37" cy="0" r="6" fill="#ffd766" />
+							</g>
+							<g transform="translate(264 156) rotate(18)">
+								<path
+									d="M0 -14H31Q56 -14 56 0Q56 14 31 14H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="37" cy="0" r="6" fill="#ffd766" />
+							</g>
+							<g transform="translate(261 180) rotate(18)">
+								<path
+									d="M0 -14H31Q56 -14 56 0Q56 14 31 14H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="37" cy="0" r="6" fill="#ffd766" />
+							</g>
+							<g transform="translate(258 204) rotate(18)">
+								<path
+									d="M0 -14H31Q56 -14 56 0Q56 14 31 14H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="37" cy="0" r="6" fill="#ffd766" />
+							</g>
+							<g transform="translate(226 92) rotate(18)">
+								<path
+									d="M0 -13H30Q54 -13 54 0Q54 13 30 13H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="36" cy="0" r="5" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(223 114) rotate(18)">
+								<path
+									d="M0 -13H30Q54 -13 54 0Q54 13 30 13H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="36" cy="0" r="5" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(220 136) rotate(18)">
+								<path
+									d="M0 -13H30Q54 -13 54 0Q54 13 30 13H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="36" cy="0" r="5" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(217 158) rotate(18)">
+								<path
+									d="M0 -13H30Q54 -13 54 0Q54 13 30 13H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="36" cy="0" r="5" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(214 180) rotate(18)">
+								<path
+									d="M0 -13H30Q54 -13 54 0Q54 13 30 13H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="36" cy="0" r="5" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(146 63) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(143 85) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(140 107) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(137 129) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(134 151) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(131 173) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+						</g>
+						<path
+							d="M190 82C250 62 330 98 420 142"
+							fill="none"
+							stroke="#ffe9ed"
+							stroke-width="9"
+							stroke-linecap="round"
+						/>
+						<path d="M4 104C14 92 26 84 40 82L46 104C32 108 16 108 4 104Z" fill="#3f0a1f" />
+						<path
+							d="M8 105C44 106 74 128 116 130"
+							fill="none"
+							stroke="#3f0a1f"
+							stroke-width="5"
+							stroke-linecap="round"
+						/>
+						<circle cx="104" cy="84" r="31" fill="#3f0a1f" />
+						<g class="eye">
+							<circle cx="104" cy="84" r="25" fill="#ffd766" />
+							<circle cx="101" cy="84" r="14" fill="#3f0a1f" />
+							<circle cx="95" cy="77" r="5" fill="#fff" />
+						</g>
+						<path
+							class="lid"
+							d="M79 86Q104 100 129 86"
+							fill="none"
+							stroke="#ee8ea3"
+							stroke-width="5"
+							stroke-linecap="round"
+						/>
+					</g>
+					<g class="ticket-window" data-ticket="43">
+						<rect x="800" y="350" width="42" height="40" rx="3" />
+						<rect x="850" y="350" width="42" height="40" rx="3" />
+						<rect x="900" y="350" width="42" height="40" rx="3" />
+						<rect x="800" y="398" width="42" height="40" rx="3" />
+						<rect x="850" y="398" width="42" height="40" rx="3" />
+						<rect x="900" y="398" width="42" height="40" rx="3" />
+						<text x="871" y="474">#43</text>
+					</g>
+					<g class="ticket-window" data-ticket="44">
+						<rect x="975" y="350" width="42" height="40" rx="3" />
+						<rect x="1025" y="350" width="42" height="40" rx="3" />
+						<rect x="1075" y="350" width="42" height="40" rx="3" />
+						<rect x="975" y="398" width="42" height="40" rx="3" />
+						<rect x="1025" y="398" width="42" height="40" rx="3" />
+						<rect x="1075" y="398" width="42" height="40" rx="3" />
+						<text x="1046" y="474">#44</text>
+					</g>
+					<g class="ticket-window" data-ticket="45">
+						<rect x="1150" y="350" width="42" height="40" rx="3" />
+						<rect x="1200" y="350" width="42" height="40" rx="3" />
+						<rect x="1250" y="350" width="42" height="40" rx="3" />
+						<rect x="1150" y="398" width="42" height="40" rx="3" />
+						<rect x="1200" y="398" width="42" height="40" rx="3" />
+						<rect x="1250" y="398" width="42" height="40" rx="3" />
+						<text x="1221" y="474">#45</text>
+					</g>
+					<path d="M1322 350H1420V500H1322Z" fill="#1a2799" />
+					<clipPath id="hatch"><path d="M1314 355H1428V500H1314Z" /></clipPath>
+					<g clip-path="url(#hatch)">
+						<g class="paper">
+							<path d="M1332 378H1410V480H1332Z" fill="#fff" />
+							<path
+								d="M1344 396H1392M1344 410H1380"
+								stroke="#ee8ea3"
+								stroke-width="6"
+								stroke-linecap="round"
+							/>
+							<path
+								d="M1352 446l13 13l24-28"
+								stroke="#11663f"
+								stroke-width="9"
+								fill="none"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+							/>
+						</g>
+					</g>
+					<path d="M1314 340H1428V362H1314Z" fill="#3f0a1f" />
+					<g transform="translate(690 250)">
+						<g class="moth" style="--k: 0">
+							<path
+								d="M0 0C-8-22-34-26-36-10C-37 4-14 10 0 4C14 10 37 4 36-10C34-26 8-22 0 0Z"
+								fill="#ffd766"
+							/>
+							<path
+								d="M-22-10h8M14-10h8"
+								stroke="#8c2546"
+								stroke-width="6"
+								stroke-linecap="round"
+							/>
+							<path
+								d="M0-8V12M-1-9l-7-10M1-9l7-10"
+								stroke="#ee8ea3"
+								stroke-width="5"
+								stroke-linecap="round"
+								fill="none"
+							/>
+						</g>
+					</g>
+					<g transform="translate(600 150)">
+						<g class="moth" style="--k: 1">
+							<path
+								d="M0 0C-8-22-34-26-36-10C-37 4-14 10 0 4C14 10 37 4 36-10C34-26 8-22 0 0Z"
+								fill="#ffd766"
+							/>
+							<path
+								d="M-22-10h8M14-10h8"
+								stroke="#8c2546"
+								stroke-width="6"
+								stroke-linecap="round"
+							/>
+							<path
+								d="M0-8V12M-1-9l-7-10M1-9l7-10"
+								stroke="#ee8ea3"
+								stroke-width="5"
+								stroke-linecap="round"
+								fill="none"
+							/>
+						</g>
+					</g>
+					<g transform="translate(1330 130)">
+						<g class="moth" style="--k: 2">
+							<path
+								d="M0 0C-8-22-34-26-36-10C-37 4-14 10 0 4C14 10 37 4 36-10C34-26 8-22 0 0Z"
+								fill="#ffd766"
+							/>
+							<path
+								d="M-22-10h8M14-10h8"
+								stroke="#8c2546"
+								stroke-width="6"
+								stroke-linecap="round"
+							/>
+							<path
+								d="M0-8V12M-1-9l-7-10M1-9l7-10"
+								stroke="#ee8ea3"
+								stroke-width="5"
+								stroke-linecap="round"
+								fill="none"
+							/>
+						</g>
+					</g>
+				</svg>
+				<div class="say">
+					<div class="in">
+						<p>
+							<b id="hour">07:30</b
+							><span id="stage">A draft pull request, ready for your review.</span>
+						</p>
+						<button type="button" id="again" class="again">Play the night again</button>
+					</div>
 				</div>
 			</div>
 		</header>
 
 		<main>
 			<section class="in why">
-				<h2>You were never meant to stand at the loom all evening</h2>
+				<h2>You were never meant to stand on the factory floor all evening</h2>
 				<div>
 					<p>
 						A coding agent can do the small, well-understood work in your backlog. But it stops to
-						ask, it loses the pattern, and it calls out “done” with the tests red. So you stand
+						ask, it loses the thread, and it calls out “done” with the tests red. So you stand
 						beside it, and it runs only as long as you do.
 					</p>
 					<p>
-						<strong>Nightjar starts from your pattern.</strong> You say what you want and what
-						counts as done. It holds the agent to that until your own tests agree, or until there is
+						<strong>Nightjar starts from your order.</strong> You say what you want and what counts
+						as done. It holds the agent to that until your own tests agree, or until there is
 						something only you can answer.
 					</p>
 				</div>
@@ -77,7 +596,7 @@
 
 			<section class="route" id="stops">
 				<div class="in">
-					<h2>From the first thread to the finished piece</h2>
+					<h2>From the Go to the finished piece</h2>
 					<div class="line">
 						<div class="track" aria-hidden="true"><i></i></div>
 						<ol>
@@ -114,8 +633,8 @@
 									<h3>Your tests decide</h3>
 									<p>
 										After each Ticket, Nightjar runs your repo’s own check. Red goes back to be
-										unpicked, with the failures attached. Green becomes one commit, and the next
-										Ticket starts.
+										fixed, with the failures attached. Green becomes one commit, and the next Ticket
+										starts.
 									</p>
 								</div>
 								<ul class="proof">
@@ -142,7 +661,7 @@
 							<li>
 								<time>23:05</time>
 								<div>
-									<h3>One knot doesn’t stop the mill</h3>
+									<h3>One question doesn’t stop the line</h3>
 									<p>
 										If the next Feature has a question, it asks in a comment on the issue and waits
 										for you. The rest of your queue keeps moving.
@@ -155,7 +674,7 @@
 							<li class="you">
 								<time>07:30</time>
 								<div>
-									<h3>You cut it from the loom</h3>
+									<h3>You sign for it</h3>
 									<p>
 										A draft pull request, one commit per Ticket, tests passed. Nightjar stops here
 										on purpose: the merge is yours.
@@ -206,8 +725,8 @@
 								know where to look twice.
 							</p>
 							<p>
-								<b>Alterations included.</b> Request changes as you would from a colleague, and a
-								new commit answers you.
+								<b>Returns welcome.</b> Request changes as you would from a colleague, and a new
+								commit answers you.
 							</p>
 						</div>
 					</div>
@@ -305,35 +824,140 @@
 
 			<section class="more">
 				<div class="in">
-					<h2>More from the pattern book</h2>
+					<h2>Also made here</h2>
 					<ul>
 						<li>
-							<canvas data-swatch="0" aria-hidden="true"></canvas>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#3f0a1f" />
+								<path
+									d="M206 118L262 166"
+									stroke="#f6a8b8"
+									stroke-width="18"
+									stroke-linecap="round"
+								/>
+								<circle cx="160" cy="80" r="62" fill="#ffe9ed" />
+								<circle cx="160" cy="80" r="62" fill="none" stroke="#f6a8b8" stroke-width="12" />
+								<g transform="translate(160 88) scale(1.25)">
+									<path
+										d="M0 0C-8-22-34-26-36-10C-37 4-14 10 0 4C14 10 37 4 36-10C34-26 8-22 0 0Z"
+										fill="#2233c4"
+									/>
+									<path
+										d="M0-8V12M-1-9l-7-10M1-9l7-10"
+										stroke="#3f0a1f"
+										stroke-width="5"
+										stroke-linecap="round"
+										fill="none"
+									/>
+								</g>
+							</svg>
 							<h3>Find a bug’s cause</h3>
 							<p>It posts what it found on the issue, and builds nothing.</p>
 						</li>
 						<li>
-							<canvas data-swatch="1" aria-hidden="true"></canvas>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#f6a8b8" />
+								<path d="M0 120H320V134H0Z" fill="#3f0a1f" />
+								<circle cx="30" cy="146" r="10" fill="#3f0a1f" />
+								<circle cx="82" cy="146" r="10" fill="#3f0a1f" />
+								<circle cx="134" cy="146" r="10" fill="#3f0a1f" />
+								<circle cx="186" cy="146" r="10" fill="#3f0a1f" />
+								<circle cx="238" cy="146" r="10" fill="#3f0a1f" />
+								<circle cx="290" cy="146" r="10" fill="#3f0a1f" />
+								<path d="M28 70h50v50H28zM242 70h50v50h-50z" fill="#2233c4" />
+								<path d="M118 40h84v80h-84z" fill="#ffd766" />
+								<path
+									d="M160 58v44M138 80h44"
+									stroke="#3f0a1f"
+									stroke-width="10"
+									stroke-linecap="round"
+								/>
+							</svg>
 							<h3>Add your own steps</h3>
 							<p>Such as a security scan. Fifteen Workflows come ready.</p>
 						</li>
 						<li>
-							<canvas data-swatch="2" aria-hidden="true"></canvas>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#2233c4" />
+								<path
+									d="M160 26a44 44 0 0 1 44 44c0 36 8 44 18 54H98c10-10 18-18 18-54a44 44 0 0 1 44-44Z"
+									fill="#ffd766"
+								/>
+								<circle cx="160" cy="138" r="12" fill="#ffd766" />
+								<path
+									d="M84 46Q66 74 80 104M58 34Q32 74 52 118M236 46Q254 74 240 104M262 34Q288 74 268 118"
+									fill="none"
+									stroke="#f6a8b8"
+									stroke-width="9"
+									stroke-linecap="round"
+								/>
+							</svg>
 							<h3>Let events write the work</h3>
 							<p>An alert, a webhook or a schedule can make a Feature.</p>
 						</li>
 						<li>
-							<canvas data-swatch="3" aria-hidden="true"></canvas>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#ffd766" />
+								<path d="M30 118H290" stroke="#3f0a1f" stroke-width="10" stroke-linecap="round" />
+								<path
+									d="M62 118C104 118 96 52 140 52H180C224 52 216 118 258 118"
+									fill="none"
+									stroke="#2233c4"
+									stroke-width="10"
+								/>
+								<circle cx="62" cy="118" r="17" fill="#3f0a1f" />
+								<circle cx="258" cy="118" r="17" fill="#3f0a1f" />
+								<circle cx="160" cy="52" r="24" fill="#2233c4" />
+								<path
+									d="M149 52l8 9l15-17"
+									fill="none"
+									stroke="#fff"
+									stroke-width="7"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+								/>
+							</svg>
 							<h3>Keep drafts mergeable</h3>
 							<p>It can mend red CI and conflicts until you step in.</p>
 						</li>
 						<li>
-							<canvas data-swatch="4" aria-hidden="true"></canvas>
-							<h3>Run many looms</h3>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#ee8ea3" />
+								<circle cx="238" cy="54" r="30" fill="#ffe9ed" />
+								<g transform="translate(18 22) scale(0.9)">
+									<path d="M0 100V30L40 55V30L80 55V30L120 55V100Z" fill="#8c2546" />
+									<path d="M14 68h18v18H14zM51 68h18v18H51zM88 68h18v18H88z" fill="#ffd766" />
+								</g>
+								<g transform="translate(178 40) scale(1)">
+									<path d="M0 100V30L40 55V30L80 55V30L120 55V100Z" fill="#3f0a1f" />
+									<path d="M14 68h18v18H14zM51 68h18v18H51zM88 68h18v18H88z" fill="#ffd766" />
+								</g>
+								<g transform="translate(76 46) scale(1.24)">
+									<path d="M0 100V30L40 55V30L80 55V30L120 55V100Z" fill="#2233c4" />
+									<path d="M14 68h18v18H14zM51 68h18v18H51zM88 68h18v18H88z" fill="#ffd766" />
+								</g>
+							</svg>
+							<h3>Run many factories</h3>
 							<p>Many repos from one machine, several Features side by side.</p>
 						</li>
 						<li>
-							<canvas data-swatch="5" aria-hidden="true"></canvas>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#ffe9ed" />
+								<path
+									d="M50 24H226a16 16 0 0 1 16 16V94a16 16 0 0 1-16 16H112L78 140V110H50a16 16 0 0 1-16-16V40A16 16 0 0 1 50 24Z"
+									fill="#2233c4"
+								/>
+								<path
+									d="M62 54H196M62 80H150"
+									stroke="#fff"
+									stroke-width="10"
+									stroke-linecap="round"
+								/>
+								<circle cx="252" cy="118" r="38" fill="#3f0a1f" />
+								<circle cx="252" cy="118" r="29" fill="#ffd766" />
+								<circle cx="247" cy="116" r="16" fill="#3f0a1f" />
+								<circle cx="240" cy="108" r="5" fill="#fff" />
+							</svg>
 							<h3>Ask from Claude Code</h3>
 							<p>Why did a build stop? Get the answer in the conversation.</p>
 						</li>
@@ -343,8 +967,8 @@
 
 			<section class="board" id="start">
 				<div class="in">
-					<h2>Open your own mill tonight</h2>
-					<div class="mill">
+					<h2>Open your own factory tonight</h2>
+					<div class="plant">
 						<div class="roof" aria-hidden="true"></div>
 						<div class="ticket">
 							<ol>
@@ -406,314 +1030,48 @@
 						setTimeout(() => (button.textContent = 'Copy'), 1800);
 					});
 				}
-				// The cloth: one letter a stitch. The bird is half a pattern, mirrored down the middle, as a weaver would draw it.
-				const COLOR = {
-					'.': '#f6a8b8',
-					k: '#3f0a1f',
-					r: '#2233c4',
-					c: '#ffe9ed',
-					w: '#fff',
-					y: '#ffd766',
-					g: '#ee8ea3'
-				};
-				const BIRD = [
-					'....................................................................................',
-					'....................................................................................',
-					'....................................................................................',
-					'....................................................................................',
-					'....................................................................................',
-					'....................................................................................',
-					'....................................................................................',
-					'k.........................................kkkkkkkkkkk...............................',
-					'kkkk................................kkkkkkkkkkkkkkkkkkkkkk..........................',
-					'kkkkkk...........................kkkkkkkkkkkkkkrrkkkkkkkkkkk........................',
-					'kkkkkkkk.......................kkkkkkkkrkkrrkkrrkkrrkkrrkkkkkk......................',
-					'krrkrrkk....................kkkkkkkkkrrkkrrkkrrkkrrkkrrkkrrkkkk.....................',
-					'krrkyyyrk................kkkkkkkrrkkrrkkrrkkrrkkrrkkrrkkrrkkrkkkk...................',
-					'krryyyyyrk.............kkkkkkkkrrkkrrkkrrkkrrkkrrkkrrkkrrkkrrkkkkkk.................',
-					'krrykkyyrk...........kkkkkkrkkrrkkrrkkrrkkrrkkrrkkrrkkrrkkrrkkrrkkkkk...............',
-					'krrykkyyrk.........kkkkkkrrkkrrkkrrkkrrkkrrkkrrkkrrkkrrkkrrkkrrkkrkkkk..............',
-					'krryyyyyrk.......kkkkkkkrrkkrrkkrrkkrrkkrrkkrrccccccrrkkrrkkrrkkrrkkkkk.............',
-					'krrkyyyrrk.....kkkkkrkkrrkkrrkkrrkkrrkkrccccccccccccccccccccrkkrrkkrrkkk............',
-					'ccrkrrkrrk...kkkkkrrkkrrkkrrkkrrkkrccccccccccccccccccccccccccccrkkrrkkkkk...........',
-					'krrkrrkrrkkkkkkkkrrkkrrkkrrkkrrccccccccccccccccckcccccccccccccccccckkrrkkk..........',
-					'krrkrrkrkkkkkkkkrrkkrrkkrrkkcccccccccccccckkkkkkkkkkkkkkkkkkkccccccccrkkkkk.........',
-					'wwwwwwwwkkkrrkkrrkkrrkkrccccccccccckkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkcccccrkkkk........',
-					'wwwwwwwwkkrrkkrrkkrrkkcccccccccckkkkkkkkkkkccrkrrrrkrrrrkrrrkrwkkkkkkkcckkkkk.......',
-					'kkkkkkkkkrrkkrrkkrrccccccccckkkkkkkkkcccckkrrrrkrrrrkrrrkrrrrrrwwwwcckkkkkkkkk......',
-					'ckrrcckrrrkkrrkkcccccccckkkkkkkkrrrcckcrrrkrrrrkrrrrkrrrrkrrrkrwwkwwckcrkkkkkk......',
-					'krrcckrrckkrrcccccccckkkkkkkrrrkccccckrrrrkrrrrrkccrkcccrkcrrkrwwkwwrkcckkkkkkk.....',
-					'rrcckrrccccccccccckkkkkkrrkrrrrrkccrrkkrrrrkrccckcccckccckcccrcrwwwwrkrckkkkkkkk....',
-					'rcckrrcckccccckkkkkkkcrrrrkrrccckrrrrrkrrrrkcccccrrcckrrcckccckcwwkwwrkrk.kkk.kk....',
-					'cckrrcckrckkkkkkkrccckrrrrrkccccrkrrrrkccccckrrrrkrrrrrrrrkrrckcwwkwwrkrkk.kk..kk...',
-					'ckrrcckrrkkkkrrkccccrkrrrrrkcrrrrkrrrrrkcccckrrrrkrrrrkrrrkrrrrrcwwkwr..k.......kk..',
-					'krrcckrrccrrrrrkkcrrrrkrcccckrrrrrkcccckrrrrrkrrrrkrrrkrrrrkrrrkrwk.kk..............',
-					'rrcckrrcckkrrrcckrrrrrkccccrkrrrrrkccccrkrrrrkrrrrkrrrrkrrrkrrr.kwk..k..............',
-					'rcckrrcckrkccccckkrrrrckrrrrrkrrccckrrrrkrrrrrkccckcccckccckkkk..k..................',
-					'cckrrcckrrrkccrrrkrrccckrrrrrkccccckrrrrrkrrrckcccckccc.kkc...k.....................',
-					'ckrrcckrrcckrrrrrkkcccrrkrrrrckcrrrrkrrrrkcccckkrrk.kkk...k.........................',
-					'krrcckrrcccrkrrrrrkcrrrrkrrccckrrrrrkrrcckkccrk.krk...k.............................',
-					'rrcckrrccrrrkrrrccckrrrrrkcccrrkrrrrkkkcck.kkkk..kk.................................',
-					'rcckrrcckrrrkkccccrkkrrrc.krrrk.kkrkk..kk....k......................................',
-					'cckrrcckkkrrk.kkrrkk.kkck..kkrk...kk....k...........................................',
-					'ckrrcckr..kkk...kkk....kk....k......................................................',
-					'krrcckrr............................................................................',
-					'rrcckrr.............................................................................',
-					'rcckrrc.............................................................................',
-					'cckrrcc.............................................................................',
-					'ckrrccr.............................................................................',
-					'krrkkkkk............................................................................',
-					'rkkkkkkk............................................................................',
-					'rrrrrrrr............................................................................',
-					'ryrrryrrr...........................................................................',
-					'rrrrrrrrr...........................................................................',
-					'kkkkkkkkk...........................................................................',
-					'kkkkkkkkkk..........................................................................',
-					'rrrrkrrrrk..........................................................................',
-					'ryrrkyrrrk..........................................................................',
-					'rrrrkrrrrk..........................................................................',
-					'kkkkkkkkkkk.........................................................................',
-					'kkkkkkkkkkk.........................................................................',
-					'rrrrkrrrwww.........................................................................',
-					'ryrrkyrrwwww........................................................................',
-					'rrrrkrrrwwww........................................................................',
-					'kkkkkkkkwwww........................................................................',
-					'kkkkkkkkwwwww.......................................................................',
-					'rrrrkrrrwwwww.......................................................................',
-					'ryrrkyrrwwww........................................................................',
-					'rrrrkrrrww..........................................................................',
-					'....................................................................................'
-				];
-				const MOTH = [
-					'..k.......k..',
-					'...k.....k...',
-					'yy..k.k.k..yy',
-					'yryy.kkk.yyry',
-					'yrryyrkryyrry',
-					'.yrwkykykwry.',
-					'..yrrrkrrry..',
-					'...yyykyyy...',
-					'....y.k.y....'
-				];
-				const PAD = 3;
-				const ROWS = BIRD.length + PAD + 4;
-				const mod = (a, n) => ((a % n) + n) % n;
-				const mothAt = (x, y, left, top) => MOTH[y - top]?.[x - left] ?? '.';
-				// x counts from the middle of the cloth
-				const cloth = (x, y) => {
-					const bird = BIRD[y - PAD]?.[x < 0 ? -x - 1 : x] ?? '.';
-					if (bird !== '.') return bird;
-					for (const [left, top] of [
-						[25, 53],
-						[43, 47],
-						[61, 55]
-					]) {
-						const moth = mothAt(x, y, left, top);
-						if (moth !== '.') return moth;
-					}
-					return '.';
-				};
-				// Paints stitches over and under, so flat colour reads as woven.
-				const weave = (canvas, cols, rows, cell, at) => {
-					canvas.width = Math.ceil(cols * cell);
-					canvas.height = Math.ceil(rows * cell);
-					const ctx = canvas.getContext('2d');
-					const edge = Math.max(1, cell * 0.13);
-					for (let y = 0; y < rows; y++) {
-						for (let x = 0; x < cols; x++) {
-							const l = Math.round(x * cell);
-							const t = Math.round(y * cell);
-							const w = Math.round((x + 1) * cell) - l;
-							const h = Math.round((y + 1) * cell) - t;
-							ctx.fillStyle = COLOR[at(x, y)];
-							ctx.fillRect(l, t, w, h);
-							const over = (x + y) % 2 === 0;
-							ctx.fillStyle = 'rgb(63 10 31 / 0.18)';
-							if (over) ctx.fillRect(l, t + h - edge, w, edge);
-							else ctx.fillRect(l + w - edge, t, edge, h);
-							ctx.fillStyle = 'rgb(255 255 255 / 0.16)';
-							if (over) ctx.fillRect(l, t, w, edge);
-							else ctx.fillRect(l, t, edge, h);
-						}
-					}
-				};
-
-				const canvas = document.getElementById('cloth');
-				const ctx = canvas.getContext('2d');
-				const done = document.createElement('canvas');
-				let cell = 0;
-				const fit = () => {
-					const width = canvas.parentElement.clientWidth;
-					const scale = Math.min(2, devicePixelRatio || 1);
-					cell = Math.max(2.5, Math.min(9, width / (width < 700 ? 150 : 200))) * scale;
-					const cols = Math.ceil((width * scale) / cell / 2) * 2;
-					weave(done, cols, ROWS, cell, (x, y) => cloth(x - cols / 2, y));
-					canvas.width = Math.round(width * scale);
-					canvas.height = done.height;
-					canvas.style.height = `${done.height / scale}px`;
-				};
-				// row: how much is woven; wrong: the row the bad stretch began on, or null
-				const paint = (row, wrong) => {
-					const w = canvas.width;
-					const off = Math.round((w - done.width) / 2);
-					ctx.clearRect(0, 0, w, canvas.height);
-					const y = Math.min(ROWS, row) * cell;
-					if (row < ROWS) {
-						ctx.fillStyle = 'rgb(63 10 31 / 0.3)';
-						for (let x = off; x < w; x += cell * 2)
-							ctx.fillRect(Math.round(x), 0, Math.max(1, cell * 0.22), canvas.height);
-					}
-					const good = wrong === null ? y : Math.min(y, wrong * cell);
-					if (good > 0) ctx.drawImage(done, 0, 0, done.width, good, off, 0, done.width, good);
-					if (wrong !== null && y > good) {
-						for (let r = wrong; r < row; r++) {
-							const top = Math.round(r * cell);
-							const h = Math.round(Math.min(row, r + 1) * cell) - top;
-							if (h > 0)
-								ctx.drawImage(
-									done,
-									0,
-									top,
-									done.width,
-									h,
-									off + (mod(r * 7, 5) - 2) * 3 * cell,
-									top,
-									done.width,
-									h
-								);
-						}
-						ctx.fillStyle = 'rgb(179 18 47 / 0.66)';
-						ctx.fillRect(0, good, w, y - good);
-					}
-					if (row >= ROWS) return;
-					// the shuttle, trailing its yellow thread
-					const swing = mod(row / 3, 2);
-					const x = (swing < 1 ? swing : 2 - swing) * w;
-					ctx.fillStyle = COLOR.y;
-					ctx.fillRect(0, y - cell * 0.4, x, cell * 0.8);
-					const s = cell * 7;
-					ctx.fillStyle = COLOR.k;
-					ctx.beginPath();
-					ctx.moveTo(x - s, y);
-					ctx.quadraticCurveTo(x, y - s * 0.55, x + s, y);
-					ctx.quadraticCurveTo(x, y + s * 0.55, x - s, y);
-					ctx.fill();
-					ctx.fillStyle = COLOR.y;
-					ctx.fillRect(x - s * 0.3, y - s * 0.09, s * 0.6, s * 0.18);
-				};
-
-				const still = matchMedia('(prefers-reduced-motion: reduce)');
+				const night = document.getElementById('night');
 				const hour = document.getElementById('hour');
 				const stage = document.getElementById('stage');
-				const say = (time, words) => {
-					if (hour.textContent !== time) {
-						hour.textContent = time;
-						stage.textContent = words;
-					}
-				};
-				// Each part of the night: how long it takes, the rows it goes from and to, and the row its bad stretch began on.
+				const windows = [...document.querySelectorAll('[data-ticket]')];
+				// One made-up night: how long each part shows, its phase, the state of each Ticket's window, the clock and the words.
 				const NIGHT = [
-					[900, 0, 8, null, '18:10', 'You give the Go.'],
-					[2300, 8, 32, null, '18:12', 'Claude Code builds, one Ticket at a time.'],
-					[1000, 32, 41, 32, '18:49', 'Your tests are red.'],
-					[1100, 41, 32, 32, '18:50', 'So it is unpicked, and built again.'],
-					[1700, 32, 52, null, '19:01', 'Green. Each Ticket becomes one commit.'],
-					[1700, 52, ROWS, null, '19:40', 'Two fresh readers look it all over.']
+					[1400, 'evening', ['off', 'off', 'off'], '18:10', 'You give the Go.'],
+					[
+						1700,
+						'night',
+						['work', 'off', 'off'],
+						'18:12',
+						'Claude Code builds, one Ticket at a time.'
+					],
+					[1500, 'night', ['done', 'work', 'off'], '18:31', 'Your tests pass. That is one commit.'],
+					[1600, 'night', ['done', 'red', 'off'], '18:49', 'Your tests are red.'],
+					[1400, 'night', ['done', 'work', 'off'], '18:50', 'So it goes back to be fixed.'],
+					[1500, 'night', ['done', 'done', 'work'], '19:01', 'Green. On to the last Ticket.'],
+					[1800, 'night', ['done', 'done', 'done'], '19:40', 'Two fresh readers look it all over.'],
+					[
+						0,
+						'morning',
+						['done', 'done', 'done'],
+						'07:30',
+						'A draft pull request, ready for your review.'
+					]
 				];
-				let frame = 0;
-				let playing = false;
-				const end = () => {
-					playing = false;
-					paint(ROWS, null);
-					say('07:30', 'A draft pull request, ready to cut from the loom.');
+				let timer = 0;
+				const show = (part) => {
+					const [ms, phase, tickets, time, words] = NIGHT[part];
+					night.dataset.phase = phase;
+					windows.forEach((lit, i) => (lit.dataset.state = tickets[i]));
+					hour.textContent = time;
+					stage.textContent = words;
+					if (part < NIGHT.length - 1) timer = setTimeout(show, ms, part + 1);
 				};
-				const start = () => {
-					cancelAnimationFrame(frame);
-					if (still.matches) return end();
-					playing = true;
-					const began = performance.now();
-					const step = (now) => {
-						let left = Math.max(0, now - began);
-						for (const [ms, from, to, wrong, time, words] of NIGHT) {
-							if (left < ms) {
-								paint(from + ((to - from) * left) / ms, wrong);
-								say(time, words);
-								frame = requestAnimationFrame(step);
-								return;
-							}
-							left -= ms;
-						}
-						end();
-					};
-					frame = requestAnimationFrame(step);
+				const play = () => {
+					clearTimeout(timer);
+					show(matchMedia('(prefers-reduced-motion: reduce)').matches ? NIGHT.length - 1 : 0);
 				};
-				fit();
-				let width = innerWidth;
-				addEventListener('resize', () => {
-					if (innerWidth === width) return;
-					width = innerWidth;
-					fit();
-					if (!playing) paint(ROWS, null);
-				});
-				document.getElementById('again').addEventListener('click', start);
-				start();
-
-				// the ribbon down the night, and the pattern book
-				const ribbon = document.createElement('canvas');
-				weave(ribbon, 10, 16, 6, (x, y) => {
-					const d = Math.abs(x - 4.5) + Math.abs(mod(y, 16) - 7.5);
-					return x === 0 || x === 9
-						? 'k'
-						: d < 2
-							? 'y'
-							: d < 4
-								? 'k'
-								: d < 6
-									? 'r'
-									: d < 7
-										? 'c'
-										: '.';
-				});
-				document
-					.querySelector('.track')
-					.style.setProperty('--ribbon', `url(${ribbon.toDataURL()})`);
-				const SWATCH = [
-					(x, y) => {
-						const row = Math.floor(y / 12);
-						const m = mothAt(mod(x + row * 8, 16), mod(y, 12), 1, 1);
-						return m === '.' ? 'g' : m;
-					},
-					(x, y) => 'krrcc'[mod(y + Math.abs(mod(x, 16) - 8), 5)],
-					(x, y) => {
-						const d = Math.abs(mod(x, 14) - 6.5) + Math.abs(mod(y, 14) - 6.5);
-						return d < 2 ? 'k' : d < 4 ? 'y' : d < 6 ? 'w' : 'r';
-					},
-					(x, y) =>
-						mod(x, 12) < 6 === mod(y, 12) < 6
-							? mod(x + y, 4) < 2
-								? 'y'
-								: 'c'
-							: mod(x - y, 4) < 2
-								? 'k'
-								: 'y',
-					(x, y) => {
-						const f = mod(x, 8);
-						const t = mod(y + Math.floor(x / 8) * 4, 14);
-						return f === 0 || t > 12 - Math.abs(f - 4) * 0.8
-							? 'k'
-							: t > 7
-								? 'c'
-								: t > 3
-									? 'r'
-									: '.';
-					},
-					(x, y) => {
-						const d = Math.hypot(mod(x, 18) - 8.5, mod(y, 14) - 6.5);
-						return d < 1.6 ? 'k' : d < 4.4 ? 'y' : d < 5.6 ? 'k' : mod(y, 14) % 4 < 2 ? 'r' : 'c';
-					}
-				];
-				for (const swatch of document.querySelectorAll('[data-swatch]'))
-					weave(swatch, 64, 34, 12, SWATCH[Number(swatch.dataset.swatch)]);
+				document.getElementById('again').addEventListener('click', play);
+				play();
 			}
 		</script>
 	</body>
