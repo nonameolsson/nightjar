@@ -61,7 +61,7 @@
 		"node": ">=24"
 	},
 	"scripts": {
-		"build": "tsc -p tsconfig.build.json && tsc -p src/browser/tsconfig.json && node -e \"require('node:fs').cpSync('src/styles', 'dist/styles', { recursive: true })\"",
+		"build": "tsc -p tsconfig.build.json && tsc -p src/browser/tsconfig.json && node -e \"for (const [from, to] of [['src/styles', 'styles'], ['website/fonts', 'look'], ['scripts/site/bird.svg', 'look/bird.svg']]) require('node:fs').cpSync(from, 'dist/' + to, { recursive: true })\"",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p plugin && npm run typecheck:browser",
 		"typecheck:browser": "tsc -p src/browser/tsconfig.board.json && tsc -p src/browser/tsconfig.logbook.json && tsc -p src/browser/tsconfig.workflows.json && tsc -p src/browser/tsconfig.session.json && tsc -p src/browser/tsconfig.theme.json && tsc -p src/browser/tsconfig.handbook.json && tsc -p src/browser/tsconfig.whats-new.json",
 		"lint": "eslint .",

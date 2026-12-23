@@ -2128,11 +2128,13 @@ describe('nightjar ui board', () => {
 		);
 	});
 
-	it('labels the ledger columns under a CSP that allows only data images, and says when a count is unknown', async () => {
+	it('labels the ledger columns under a CSP that allows only its own and data images, and says when a count is unknown', async () => {
 		await open();
 		const got = await fetch(`http://127.0.0.1:${String(ui?.port)}/`);
 		const page = await got.text();
-		expect(got.headers.get('content-security-policy')).toContain('img-src data:');
+		expect(got.headers.get('content-security-policy')).toContain(
+			"img-src 'self' data:; font-src 'self';"
+		);
 		expect(page).toContain('<span>Tickets</span><span>Standing</span>');
 		// the one ? on the page is the button that opens How this works
 		expect(
@@ -4101,13 +4103,14 @@ describe('nightjar ui audit fixes', () => {
 		expect(style).toContain('@media (prefers-color-scheme: dark) {\n:root { color-scheme: dark;');
 	});
 
-	it('has one stylesheet, no banner, and one theme script in the head, which sets a held theme before the body is drawn', async () => {
+	it('has one stylesheet, no banner, and one theme script in the head, which sets a held theme and look before the body is drawn', async () => {
 		const { page } = await css();
 		expect(page.match(/<style/g)).toHaveLength(1);
 		for (const gone of ['id="themes"', 'banner', 'THEMES']) expect(page, gone).not.toContain(gone);
 		const head = page.split('</head>')[0] ?? '';
 		expect(head.match(/<script data-head>/g)).toHaveLength(1);
-		expect(head).toContain("localStorage.getItem('nightjar-theme')");
+		expect(head).toContain("key: 'nightjar-theme'");
+		expect(head).toContain("key: 'nightjar-look'");
 		expect(page).not.toContain('background-image');
 		expect(page).not.toContain('data:image/webp');
 	});
