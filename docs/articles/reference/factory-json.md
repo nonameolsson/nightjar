@@ -872,7 +872,7 @@ Type: `string`
 
 A command started in the background in the worktree before the Workflow's Steps and stopped after them, such as a dev server. It reads its port from the variables of ports.env, so it needs ports.
 
-More in [Serve the app and reach localhost](../workflows.md#serve-the-app-and-reach-localhost), in Workflows.
+More in [Serve the app and reach localhost](../running-app.md#serve-the-app-and-reach-localhost), in Show the running app to a build.
 
 ### `workflows.<name>.allowedCommands`
 
@@ -896,7 +896,7 @@ Type: `boolean`
 
 true lets the Workflow's Steps reach localhost, and nothing else on the network
 
-More in [Serve the app and reach localhost](../workflows.md#serve-the-app-and-reach-localhost), in Workflows.
+More in [Serve the app and reach localhost](../running-app.md#serve-the-app-and-reach-localhost), in Show the running app to a build.
 
 ### `workflows.<name>.takes`
 
@@ -928,7 +928,7 @@ Type: `object`
 
 Screenshots of the app serve runs, taken once a Feature's Tickets are built and checked, in the machine's own Chrome or Chromium: the Review reads them and the draft pull request shows them. Needs serve.
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.paths`
 
@@ -938,7 +938,7 @@ Default: `[]`
 
 Paths on the served app to capture on every build, such as "/" or "/settings"; each Ticket's Session may name more
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.viewports`
 
@@ -948,7 +948,7 @@ Default: `[{"name":"desktop","width":1280,"height":800},{"name":"phone","width":
 
 The screen sizes each page is captured at; desktop (1280×800) and phone (390×844) when left out
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.viewports[]`
 
@@ -956,7 +956,7 @@ Type: `object`
 
 Required.
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.viewports[].name`
 
@@ -966,7 +966,7 @@ Required.
 
 The viewport's name, in each screenshot's file name, such as phone
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.viewports[].width`
 
@@ -978,7 +978,7 @@ Allowed: at least 200, at most 4000.
 
 Its width in pixels
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.viewports[].height`
 
@@ -990,7 +990,7 @@ Allowed: at least 200, at most 4000.
 
 Its height in pixels
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.changed`
 
@@ -998,7 +998,7 @@ Type: `array of string`
 
 Globs relative to the repo's root, such as ["src/ui/**", "src/**/*.css"], naming the files of the app's UI: Nightjar captures only when the Feature changes one. Left out, every build captures.
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ## `sources`
 

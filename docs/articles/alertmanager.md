@@ -24,7 +24,7 @@ Get a Feature for each group of alerts your Prometheus Alertmanager fires. Its T
    }
    ```
 
-4. Copy the [`exploration` Workflow](workflows.md#exploration-answer-a-question-change-no-code) into [`workflows`](reference/factory-json.md#workflows). The template needs it.
+4. Copy the [`exploration` Workflow](shipped-workflows.md#exploration-answer-a-question-change-no-code) into [`workflows`](reference/factory-json.md#workflows). The template needs it.
 5. Set the token, and see which alerts the Source would take now:
 
    ```bash

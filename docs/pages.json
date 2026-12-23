@@ -431,6 +431,13 @@
 		"where-the-money-went-and-flow",
 		"where-the-numbers-come-from"
 	],
+	"migrate": [
+		"make-the-version-bump-first",
+		"move-to-a-new-library-or-version",
+		"what-the-build-does",
+		"when-you-dont-need-migrate",
+		"write-the-feature"
+	],
 	"nightjar-app": [
 		"how-the-push-signs-in",
 		"one-owner-per-run",
@@ -752,6 +759,14 @@
 		"when-nightjar-needs-you",
 		"when-the-base-has-moved-on"
 	],
+	"running-app": [
+		"screenshots-as-evidence-capture",
+		"serve-the-app-and-reach-localhost",
+		"set-up-design-review",
+		"show-the-running-app-to-a-build",
+		"use-a-design-skill",
+		"when-a-screenshot-is-missing"
+	],
 	"sentry": [
 		"choose-which-errors-reach-nightjar",
 		"fix-errors-from-sentry",
@@ -769,6 +784,22 @@
 		"takes-build-a-hard-ticket-more-than-once",
 		"what-it-unlocks",
 		"where-next"
+	],
+	"shipped-workflows": [
+		"accessibility-the-code-not-the-rendered-page",
+		"add-it-to-your-repo",
+		"bug-prove-it-then-fix-it",
+		"code-review-fixes-before-the-review",
+		"deps-and-the-network",
+		"exploration-answer-a-question-change-no-code",
+		"jobs-that-arent-a-workflow",
+		"performance-a-reading-not-a-measurement",
+		"pick-one",
+		"put-several-in-one-workflow",
+		"qa-build-test-first-then-cover-every-acceptance-criterion",
+		"ready-made-workflows",
+		"refactor-change-the-structure-prove-nothing-else-changed",
+		"what-each-one-cant-see"
 	],
 	"signals": [
 		"agent-working",
@@ -1028,15 +1059,19 @@
 		"migrate-beside-weekly-deps-and-botpulls",
 		"migrate-move-the-code-to-a-new-library-version-or-api",
 		"more-recipes-a-bot-for-each-feature",
+		"pass-findings-to-the-next-step",
 		"performance-a-reading-not-a-measurement",
 		"put-several-in-one-workflow",
 		"qa-build-test-first-then-cover-every-acceptance-criterion",
 		"refactor-change-the-structure-prove-nothing-else-changed",
+		"run-a-step-until-it-is-done",
+		"say-why-a-step-changed-nothing",
 		"screenshots-as-evidence-capture",
 		"serve-the-app-and-reach-localhost",
 		"slice-a-migration-into-tickets",
 		"the-idea",
 		"use-a-shipped-workflow",
+		"what-happens-when-a-step-runs",
 		"workflows",
 		"write-your-own"
 	],
