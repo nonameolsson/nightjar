@@ -924,11 +924,20 @@
 		"a-features-base-branch",
 		"a-features-repo",
 		"a-features-workflow",
+		"a-lone-issue",
 		"a-ticket",
+		"blocking-links",
+		"check-a-feature-on-the-tracker",
+		"check-it-then-make-it",
+		"handing-work-back",
+		"lines-on-a-feature",
+		"optional-lines",
 		"signals-through-a-build",
+		"takes",
 		"the-feature-file",
 		"the-skill",
-		"the-ticket-contract"
+		"the-ticket-contract",
+		"when-a-ticket-breaks-the-contract"
 	],
 	"troubleshooting": [
 		"a-feature-isnt-being-built",
