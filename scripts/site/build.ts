@@ -1,4 +1,5 @@
 // The docs of the site (`npm run site`, scripts/site/home.ts, puts them under docs/, beside the showcase page): the index, docs/articles/README.md, and every Article it lists, each read by the reader (src/handbook/reader.ts) and written as one static page in site-dist/docs/; and the Changelog's page, from CHANGELOG.md (src/changelog.ts), grouped by release, each entry a result of the search. A link to another Article becomes a link to its page; a link to any other file of the repo, to that file on GitHub's main. A link to a file that does not exist, or to a heading the file does not have, fails the build with its file and line. A `nightjar ui` picture (scripts/site/pictures.ts) becomes a `<picture>` of this deploy's light and dark files, at relative paths. A term "Words you'll meet" defines links to its definition the first time a section uses it, with the definition beside it (src/handbook/terms.ts, ADR 0053).
+// The look is the showcase page's (ADR 0061): style.css beside this file, and the drawings of drawings.ts. The index is the start page, its groups drawn as places of the factory; every other page has its head under the sky of its group, the sidebar, its text, and the headings beside it.
 import {
 	existsSync,
 	mkdirSync,
@@ -11,10 +12,11 @@ import {
 import { execFileSync } from 'node:child_process';
 import { format, resolveConfig } from 'prettier';
 import { join, posix } from 'node:path';
-import { escape, html, joinHtml, styleElement, type Html } from '../../src/html.js';
-import { SITE_STYLE } from './style.js';
+import { escape, html, joinHtml, type Html } from '../../src/html.js';
+import { birdFiles, factory, perch, skyOf, type DocsAt, type Sky } from './drawings.js';
+import { pageScript } from './page-script.js';
 import { searchScript } from './search-dialog.js';
-import { REDIRECT_SCRIPT, redirectPage, redirectScript } from './redirects.js';
+import { REDIRECT_SCRIPT, STYLE, redirectPage, redirectScript } from './redirects.js';
 import { PAGES, checkPages, writePages } from './pages.js';
 import { REDIRECTS, lineOf, readRedirects, type Redirects } from '../../src/handbook/redirects.js';
 import { browserScript } from '../../src/browser-script.js';
@@ -31,7 +33,11 @@ import {
 	plain,
 	readArticle,
 	readIndex,
-	type Article
+	whenOf,
+	type Article,
+	type Block,
+	type Index,
+	type Inline
 } from '../../src/handbook/reader.js';
 import type { SearchEntry } from '../../src/handbook/search.js';
 import {
@@ -45,9 +51,11 @@ import {
 } from '../../src/changelog.js';
 import {
 	blocksHtml,
+	codeHtml,
 	inlineHtml,
 	termDefinitions,
 	termLinkAttrs,
+	type CodeBlock,
 	type Render,
 	type Resolve
 } from '../../src/handbook/render.js';
@@ -121,6 +129,7 @@ export function buildSite(
 	const groups = index.groups
 		.map((g) => ({
 			name: g.name,
+			anchor: groupAnchor(index, g.line),
 			items: g.articles.flatMap((a): Listed[] => {
 				const path = posix.normalize(posix.join(ARTICLES, a.href));
 				// the sidebar links the Changelog after the groups
@@ -167,7 +176,7 @@ export function buildSite(
 		checkPages(read(PAGES), siteAnchors(entries), moves.redirects);
 	const built = [...entries.values()].map((entry) => ({
 		path: entry.folder === '' ? 'index.html' : `${entry.folder}/index.html`,
-		html: page(
+		html: (entry.folder === '' ? startPage : page)(
 			entry,
 			layout,
 			updated(entry.article.file),
@@ -220,6 +229,9 @@ export function buildSite(
 			? []
 			: [{ path: REDIRECT_SCRIPT, html: redirectScript() }]),
 		{ path: '404.html', html: notFound() },
+		{ path: STYLE, html: readFileSync(new URL('./style.css', import.meta.url), 'utf8') },
+		{ path: PAGE_SCRIPT, html: pageScript() },
+		...birdFiles(),
 		{ path: 'search.json', html: `${JSON.stringify(found, null, '\t')}\n` },
 		{ path: 'search.js', html: searchScript() },
 		...(dictionary === null
@@ -362,9 +374,20 @@ const pagePath = (from: string, to: string): string =>
 	to === '' ? (from === '' ? './' : '../') : `${from === '' ? '' : '../'}${to}/`;
 const pageHref = (from: string, to: string): Html => escape(pagePath(from, to));
 
+// The anchor of a group's heading, on `line` of the index.
+function groupAnchor(index: Index, line: number): string {
+	const heading = index.article.blocks.find((b) => b.kind === 'heading' && b.line === line);
+	return heading?.kind === 'heading' ? heading.anchor : '';
+}
+
 // The sidebar's groups and the pages in reading order.
 interface Layout {
-	readonly groups: readonly { readonly name: string; readonly items: readonly Listed[] }[];
+	readonly groups: readonly {
+		readonly name: string;
+		// its heading's anchor on the start page
+		readonly anchor: string;
+		readonly items: readonly Listed[];
+	}[];
 	readonly order: readonly Listed[];
 }
 
@@ -374,7 +397,7 @@ interface Listed {
 	readonly article: Article;
 }
 
-// The sidebar's list: the index, then each group with its Articles; the open page is marked, with its `##` headings under it. The Contents button of a narrow screen holds the same list.
+// The sidebar's list: each group with its Articles, the open page's group unfolded; the open page is marked, with its `##` headings under it, which show where there is no room for them beside the text. The Contents button of a narrow screen holds the same list.
 function nav(layout: Layout, open: string): Html {
 	const mark = (folder: string) => (folder === open ? html` aria-current="page"` : '');
 	const headings = (article: Article) =>
@@ -388,33 +411,76 @@ function nav(layout: Layout, open: string): Html {
 	const under = (folder: string, article: Article) =>
 		folder === open ? html`<ul>${headings(article)}</ul>` : '';
 	return html`<nav class="nav" aria-label="Documentation">
-<button type="button" class="search-open" hidden>Search <kbd></kbd></button>
-<a href="${pageHref(open, '')}"${mark('')}>Nightjar docs</a>
 ${layout.groups.map(
-	(g) => html`<p class="group">${escape(g.name)}</p>
-<ul>${g.items.map((i) => html`<li><a href="${pageHref(open, i.folder)}"${mark(i.folder)}>${escape(i.title)}</a>${under(i.folder, i.article)}</li>`)}</ul>`
+	(
+		g
+	) => html`<details${g.items.some((i) => i.folder === open) ? ' open' : ''}><summary>${escape(g.name)}</summary>
+<ul>${g.items.map((i) => html`<li><a href="${pageHref(open, i.folder)}"${mark(i.folder)}>${escape(i.title)}</a>${under(i.folder, i.article)}</li>`)}</ul></details>`
 )}
 <ul class="more"><li><a href="${pageHref(open, CHANGELOG_DIR)}"${mark(CHANGELOG_DIR)}>Changelog</a></li></ul>
 </nav>`;
 }
 
-// The `##` and `###` headings of an Article, for the right-hand column of a wide screen.
-function onThisPage(article: Article): Html {
-	const items = article.blocks.flatMap((b) =>
-		b.kind === 'heading'
-			? [
-					html`<li${b.level === 3 ? html` class="sub"` : ''}><a href="#${escape(b.anchor)}">${escape(plain(b.text))}</a></li>`
-				]
-			: []
-	);
-	return items.length === 0
-		? joinHtml([])
-		: html`<nav class="toc" aria-label="On this page"><p>On this page</p><ul>${items}</ul></nav>`;
+// past this many headings the column beside the text lists the `##` ones alone
+const LONG = 40;
+
+// A heading as the column beside the text lists it.
+interface Mark {
+	readonly level: 2 | 3;
+	readonly anchor: string;
+	readonly text: string;
 }
+
+// The headings beside the text on a wide screen, with the nightjar's eye, which page.js moves to the one being read. Nothing for a page with fewer than two.
+function onThisPage(all: readonly Mark[]): Html | '' {
+	const marks = all.length > LONG ? all.filter((m) => m.level === 2) : all;
+	return marks.length < 2
+		? ''
+		: html`<nav class="toc" aria-label="On this page"><p>On this page</p><div class="rail"><i aria-hidden="true" hidden></i><ul>${marks.map((m) => html`<li${m.level === 3 ? html` class="sub"` : ''}><a href="#${escape(m.anchor)}">${escape(m.text)}</a></li>`)}</ul></div></nav>`;
+}
+
+const headingsOf = (article: Article): Mark[] =>
+	article.blocks.flatMap((b) =>
+		b.kind === 'heading' ? [{ level: b.level, anchor: b.anchor, text: plain(b.text) }] : []
+	);
 
 const DOCS_HOME = '/nightjar/docs/';
 
-// A page: the sidebar, the Article, and its foot. Every page carries its stylesheet, and loads nothing from another origin.
+// An Article as its page draws it: the dictionary's terms marked in its blocks, with their definitions.
+interface Marked {
+	readonly body: readonly Block[];
+	readonly render: Render;
+	// whether it links a term, so the page loads terms.js
+	readonly terms: boolean;
+	readonly definitions: Html | '';
+}
+
+function marked(entry: Entry, resolve: Resolve, dictionary: Dictionary | null): Marked {
+	const { article, folder } = entry;
+	const own = dictionary !== null && dictionary.folder === folder;
+	const body = dictionary === null ? article.blocks : markArticle(article, dictionary.terms);
+	// the dictionary's page links its entries to each other, and needs no definitions beside them
+	const linked = dictionary === null || own ? [] : linkedTerms(body);
+	return {
+		body,
+		render: siteRender(resolve, own),
+		terms: linked.length > 0,
+		definitions: dictionary === null ? '' : termDefinitions(linked, dictionary.terms)
+	};
+}
+
+// a first paragraph this long or longer stays in the text
+const LEAD = 300;
+
+// The opening paragraph that stands with the title, where the Article has a short one; a generated page's first line, which says how it is made, stays in the text.
+function leadOf(blocks: readonly Block[]): readonly Inline[] | null {
+	const [first] = blocks;
+	if (first?.kind !== 'paragraph') return null;
+	const text = plain(first.text);
+	return text.length < LEAD && !text.startsWith('Generated by') ? first.text : null;
+}
+
+// An Article's page: its head, the sidebar, the text and its foot.
 function page(
 	entry: Entry,
 	layout: Layout,
@@ -424,12 +490,7 @@ function page(
 	aliases?: Readonly<Record<string, string>>
 ): string {
 	const { article, folder } = entry;
-	const own = dictionary !== null && dictionary.folder === folder;
-	const body = dictionary === null ? article.blocks : markArticle(article, dictionary.terms);
-	// the dictionary's page links its entries to each other, and needs no definitions beside them
-	const linked = dictionary === null || own ? [] : linkedTerms(body);
-	const render = siteRender(resolve, own);
-	const title = plain(article.title);
+	const { body, render, terms, definitions } = marked(entry, resolve, dictionary);
 	const [anchor = ''] = article.anchors;
 	const at = layout.order.findIndex((l) => l.folder === folder);
 	const prev = at > 0 ? layout.order[at - 1] : undefined;
@@ -438,19 +499,85 @@ function page(
 		to === undefined
 			? ''
 			: html`<a class="${dir}" href="${pageHref(folder, to.folder)}" rel="${dir}"><small>${dir === 'prev' ? 'Previous' : 'Next'}</small>${escape(to.title)}</a>`;
-	return shell({
-		title: folder === '' ? title : `${title} · Nightjar`,
+	const lead = leadOf(body);
+	return reading({
+		title: `${plain(article.title)} · Nightjar`,
 		folder,
 		layout,
-		terms: linked.length > 0,
-		content: html`<h1 id="${escape(anchor)}">${inlineHtml(article.title, render)}</h1>
-${blocksHtml(body, render)}
+		terms,
+		group: layout.groups.find((g) => g.items.some((i) => i.folder === folder)) ?? null,
+		heading: html`<h1 id="${escape(anchor)}">${inlineHtml(article.title, render)}</h1>`,
+		lead: lead === null ? '' : inlineHtml(lead, render),
+		content: html`${blocksHtml(lead === null ? body : body.slice(1), render)}
 <footer class="foot">
 <div class="pager">${pager(prev, 'prev')}${pager(next, 'next')}</div>
 ${meta(article.file, updated)}
 </footer>`,
-		toc: onThisPage(article),
-		definitions: dictionary === null ? '' : termDefinitions(linked, dictionary.terms),
+		toc: onThisPage(headingsOf(article)),
+		definitions,
+		...(aliases === undefined ? {} : { aliases })
+	});
+}
+
+// The words of an index item after its link, as a sentence's start.
+function sentence(rest: readonly Inline[]): readonly Inline[] {
+	const when = whenOf(rest);
+	const [first, ...others] = when;
+	return first?.kind === 'text'
+		? [{ ...first, text: first.text.charAt(0).toUpperCase() + first.text.slice(1) }, ...others]
+		: when;
+}
+
+// The start page, drawn from the index: its opening text over the factory, then each group. Get started is the factory's lit front, Learn a line read in order, Help the morning; every other group is a sign with its list. A group is found by its heading's anchor, so a renamed one becomes a sign and none is lost.
+function startPage(
+	entry: Entry,
+	_layout: Layout,
+	_updated: string | null,
+	resolve: Resolve,
+	dictionary: Dictionary | null,
+	aliases?: Readonly<Record<string, string>>
+): string {
+	const { article, folder } = entry;
+	const { body, render, terms, definitions } = marked(entry, resolve, dictionary);
+	const [anchor = ''] = article.anchors;
+	const first = body.findIndex((b) => b.kind === 'heading');
+	const groups = body.flatMap((b, k) => {
+		const list = body[k + 1];
+		if (b.kind !== 'heading' || list?.kind !== 'list') return [];
+		const items = list.items.map((item) => {
+			const [line] = item.blocks;
+			const [link, ...rest] = line?.kind === 'paragraph' ? line.text : [];
+			const when = sentence(rest);
+			return html`<li><h3>${inlineHtml(link === undefined ? [] : [link], render)}</h3>${when.length === 0 ? '' : html`<p>${inlineHtml(when, render)}</p>`}</li>`;
+		});
+		return [{ anchor: b.anchor, name: inlineHtml(b.text, render), items: joinHtml(items) }];
+	});
+	const place = (at: string, draw: (g: (typeof groups)[number]) => Html) =>
+		groups.filter((g) => g.anchor === at).map(draw);
+	const signs = groups.filter((g) => !['get-started', 'learn', 'help'].includes(g.anchor));
+	return shell({
+		title: plain(article.title),
+		docs: '',
+		folder,
+		sky: 'evening',
+		terms,
+		main: html`<section class="hero sky">
+<div class="in pitch">
+<h1 id="${escape(anchor)}">${inlineHtml(article.title, render)}</h1>
+<div>
+<div class="lead">${blocksHtml(body.slice(0, first), render)}</div>
+<button type="button" class="search-open ask" hidden><span>Search for a command, key or question</span><b>Search</b></button>
+</div>
+</div>
+${factory('', 'evening')}
+</section>
+${place('get-started', (g) => html`<section class="front" id="${escape(g.anchor)}"><div class="in"><h2>${g.name}</h2><ul>${g.items}</ul></div></section>`)}
+${place('learn', (g) => html`<section class="route" id="${escape(g.anchor)}"><div class="in"><h2>${g.name}</h2><div class="line"><div class="track" aria-hidden="true"><i></i></div><ol>${g.items}</ol></div></div></section>`)}
+<div class="in signs">
+${signs.map((g) => html`<section class="sign" id="${escape(g.anchor)}"><h2 class="sky" data-sky="${skyOf(g.anchor)}">${g.name}</h2><ul>${g.items}</ul></section>`)}
+</div>
+${place('help', (g) => html`<section class="help" id="${escape(g.anchor)}"><div class="in"><h2>${g.name}</h2><ul>${g.items}</ul></div></section>`)}`,
+		definitions,
 		...(aliases === undefined ? {} : { aliases })
 	});
 }
@@ -459,53 +586,115 @@ ${meta(article.file, updated)}
 const meta = (file: string, updated: string | null): Html =>
 	html`<p class="meta"><a href="${GITHUB}/blob/main/${escape(file)}">Edit on GitHub</a>${updated === null ? '' : html`<span>Updated <time datetime="${escape(updated)}">${escape(updated)}</time></span>`}</p>`;
 
-interface Shell {
+// A page with text to read: an Article's, or the Changelog's.
+interface Reading {
 	// the document's title
 	readonly title: string;
-	// the page's folder, '' for the index
 	readonly folder: string;
 	readonly layout: Layout;
-	// whether the page links a term, so it loads terms.js
 	readonly terms: boolean;
-	// what the page's `<main>` holds
+	// the group it is in, null for a page outside them
+	readonly group: Layout['groups'][number] | null;
+	readonly heading: Html;
+	// the opening words under the title, or nothing
+	readonly lead: Html | '';
 	readonly content: Html;
 	// the column of on-page headings, or nothing
 	readonly toc: Html | '';
+	readonly definitions: Html | '';
+	readonly aliases?: Readonly<Record<string, string>>;
+}
+
+function reading(r: Reading): string {
+	const { folder, group } = r;
+	const sky = skyOf(group?.anchor ?? 'help');
+	const side = nav(r.layout, folder);
+	return shell({
+		title: r.title,
+		docs: '../',
+		folder,
+		sky,
+		terms: r.terms,
+		contents: side,
+		main: html`<div class="head sky">
+<div class="in"><div class="words">
+<p class="crumb"><a href="../">Docs</a>${group === null ? '' : html` <span aria-hidden="true">/</span> <a href="../#${escape(group.anchor)}">${escape(group.name)}</a>`}</p>
+${r.heading}
+${r.lead === '' ? '' : html`<p class="lead">${r.lead}</p>`}
+</div></div>
+${perch('../', sky)}
+</div>
+<div class="in cols">
+<aside class="sidebar">${side}</aside>
+<article class="article">
+${r.content}
+</article>
+${r.toc}
+</div>`,
+		definitions: r.definitions,
+		...(r.aliases === undefined ? {} : { aliases: r.aliases })
+	});
+}
+
+interface Shell {
+	// the document's title
+	readonly title: string;
+	readonly docs: DocsAt;
+	// the page's folder, '' for the index, null for a page that is not one of the docs'
+	readonly folder: string | null;
+	readonly sky: Sky;
+	// whether the page links a term, so it loads terms.js
+	readonly terms: boolean;
+	// the list of pages the Contents button opens, on a page with a sidebar
+	readonly contents?: Html;
+	// what the page's `<main>` holds
+	readonly main: Html;
 	// the hidden definitions of the terms the page links, or nothing
 	readonly definitions: Html | '';
 	// where each of the page's moved heading anchors went (docs/redirects.json), which redirect.js sends a reader on to; none where it moved none
 	readonly aliases?: Readonly<Record<string, string>>;
 }
 
-// The page around its content: the sidebar, the stylesheet and the scripts.
+const PAGE_SCRIPT = 'page.js';
+
+// The page around its content: the bar, the foot, the stylesheet and the scripts. It loads nothing from another origin.
 function shell(s: Shell): string {
-	const { folder } = s;
-	const side = nav(s.layout, folder);
-	const up = folder === '' ? '' : '../';
+	const { docs } = s;
+	const home = docs === '' ? './' : docs;
 	return html`<!doctype html>
 <html lang="en"${s.aliases === undefined ? '' : html` data-anchors="${escape(JSON.stringify(s.aliases))}"`}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(s.title)}</title>
-${s.aliases === undefined ? '' : html`<script src="${up}${REDIRECT_SCRIPT}"></script>`}
-${styleElement(SITE_STYLE)}
-<script src="${folder === '' ? '' : '../'}search.js" defer></script>
-${s.terms ? html`<script src="${folder === '' ? '' : '../'}terms.js" defer></script>` : ''}
+${s.aliases === undefined ? '' : html`<script src="${docs}${REDIRECT_SCRIPT}"></script>`}
+<link rel="preload" href="${docs}../fonts/schibsted-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="${docs}${STYLE}">
+<script src="${docs}search.js" defer></script>
+<script src="${docs}${PAGE_SCRIPT}" defer></script>
+${s.terms ? html`<script src="${docs}terms.js" defer></script>` : ''}
 </head>
-<body>
-<div class="layout">
-<aside class="sidebar">${side}</aside>
-<div>
-<details class="contents"><summary>Contents</summary>${side}</details>
-<div class="main">
-<main class="article">
-${s.content}
+<body data-sky="${s.sky}">
+<a class="skip" href="#main">Skip to the text</a>
+<header class="top"><div class="bar">
+<a class="mark" href="${home}">Nightjar</a>
+${s.contents === undefined ? '' : html`<details class="contents"><summary>Contents</summary>${s.contents}</details>`}
+<nav class="site-nav" aria-label="Site">
+<a class="wide" href="${docs}../">About</a>
+<a class="wide" href="${docs}${CHANGELOG_DIR}/">Changelog</a>
+<a class="wide" href="${GITHUB}">GitHub</a>
+<button type="button" class="search-open find" aria-label="Search" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><span>Search</span> <kbd></kbd></button>
+</nav>
+</div></header>
+<main id="main" tabindex="-1">
+${s.main}
 </main>
-${s.toc}
-</div>
-</div>
-</div>
+<footer class="board"><div class="in">
+<a class="mark" href="${home}">Nightjar</a>
+<a href="${docs}../">About Nightjar</a>
+<a href="${docs}${CHANGELOG_DIR}/">Changelog</a>
+<a href="${GITHUB}">GitHub</a>
+</div></footer>
 ${s.definitions}
 </body>
 </html>
@@ -580,22 +769,25 @@ ${joinHtml(
 )}
 </section>`;
 	});
-	const toc = html`<nav class="toc" aria-label="On this page"><p>On this page</p><ul>${releases.map(
-		(r) =>
-			html`<li><a href="#${escape(releaseAnchor(r.version))}">${escape(releaseName(r.version))}</a></li>`
-	)}</ul></nav>`;
-	return shell({
+	return reading({
 		title: `${CHANGELOG_TITLE} · Nightjar`,
 		folder: CHANGELOG_DIR,
 		layout,
 		terms: false,
-		content: html`<h1>${CHANGELOG_TITLE}</h1>
-<p>What each release of Nightjar added, improved and fixed, newest first. An entry under Unreleased is on <code>main</code> and in no release yet.</p>
-${releases.length === 0 ? html`<p>Nothing is listed yet.</p>` : joinHtml(sections, html`\n`)}
+		group: null,
+		heading: html`<h1>${CHANGELOG_TITLE}</h1>`,
+		lead: html`What each release of Nightjar added, improved and fixed, newest first. An entry under Unreleased is on <code>main</code> and in no release yet.`,
+		content: html`${releases.length === 0 ? html`<p>Nothing is listed yet.</p>` : joinHtml(sections, html`\n`)}
 <footer class="foot">
 ${meta(CHANGELOG, updated)}
 </footer>`,
-		toc: releases.length === 0 ? '' : toc,
+		toc: onThisPage(
+			releases.map((r) => ({
+				level: 2,
+				anchor: releaseAnchor(r.version),
+				text: releaseName(r.version)
+			}))
+		),
 		definitions: ''
 	});
 }
@@ -627,22 +819,20 @@ function changelogSearch(
 
 // The page shown for an address the site does not have.
 function notFound(): string {
-	return html`<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Page not found · Nightjar</title>
-${styleElement(SITE_STYLE)}
-</head>
-<body>
-<main class="lost">
+	return shell({
+		title: 'Page not found · Nightjar',
+		docs: DOCS_HOME,
+		folder: null,
+		sky: 'night',
+		terms: false,
+		main: html`<div class="lost sky"><div class="in">
 <h1>Page not found</h1>
-<p>This page is not on the site. <a href="${DOCS_HOME}">Go to the Nightjar docs</a>.</p>
-</main>
-</body>
-</html>
-`;
+<p class="lead">This page is not on the site. <a href="${DOCS_HOME}">Go to the Nightjar docs</a>.</p>
+</div>
+${perch(DOCS_HOME, 'night')}
+</div>`,
+		definitions: ''
+	});
 }
 
 // The date of the last commit that changed a file, `YYYY-MM-DD`, or null where git has none (not a repo, a shallow clone, a file not committed).
@@ -661,6 +851,26 @@ export function gitDate(root: string): (file: string) => string | null {
 	};
 }
 
+// what a box of code is called, by its language
+const KINDS: ReadonlyMap<string, Html> = new Map([
+	['bash', html`Shell`],
+	['sh', html`Shell`],
+	['json', html`JSON`],
+	['js', html`JavaScript`],
+	['ts', html`TypeScript`],
+	['markdown', html`Markdown`],
+	['yaml', html`YAML`]
+]);
+
+// A block of code in its box: a command or a file has a Copy button, which page.js shows, and a file its kind above it. `text` is what a command prints, which nobody copies.
+function codeBox(b: CodeBlock): Html {
+	const one = b.code.trim().includes('\n') ? '' : ' one';
+	const pre = html`<pre tabindex="0">${codeHtml(b)}</pre>`;
+	return b.lang === 'text'
+		? html`<div class="code${one}">${pre}</div>`
+		: html`<div class="code file${one}" data-kind="${KINDS.get(b.lang) ?? html`Text`}">${pre}<button type="button" class="copy" hidden>Copy</button></div>`;
+}
+
 // The site's way to show an Article: its links resolved for this page, a term's link marked with its definition, a term's definition given its anchor on the dictionary's own page, and a `nightjar ui` picture as this deploy's copy, its dark twin for a dark scheme, sized as shot so the page does not move as it loads.
 const siteRender = (resolve: Resolve, dictionary = false): Render => ({
 	resolve,
@@ -673,6 +883,9 @@ const siteRender = (resolve: Resolve, dictionary = false): Render => ({
 				}
 			}
 		: {}),
+	code: codeBox,
+	table: (table) =>
+		html`<div class="scroll" tabindex="0" role="region" aria-label="Table">${table}</div>`,
 	picture: (b) => {
 		const files = pictureFiles(b.picture.name);
 		const { width, height } = b.picture.viewport ?? VIEWPORT;

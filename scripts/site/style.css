@@ -1,14 +1,14 @@
-/* PROTOTYPE: the docs in the showcase page's world (website/style.css). Its colors, its faces, its factory; the text itself stays quiet. */
+/* The docs site's one stylesheet, written beside its pages (scripts/site/build.ts). The docs share the showcase page's look (website/style.css, ADR 0061): its colors, its faces, its factory. The text itself stays quiet. The fonts are the showcase page's own files, at the site's root. */
 @font-face {
 	font-family: 'Schibsted Grotesk';
 	font-weight: 400 900;
 	font-display: swap;
-	src: url('fonts/schibsted-grotesk-latin.woff2') format('woff2');
+	src: url('../fonts/schibsted-grotesk-latin.woff2') format('woff2');
 }
 @font-face {
 	font-family: 'Fragment Mono';
 	font-display: swap;
-	src: url('fonts/fragment-mono-400-latin.woff2') format('woff2');
+	src: url('../fonts/fragment-mono-400-latin.woff2') format('woff2');
 }
 :root {
 	color-scheme: light dark;
@@ -28,13 +28,7 @@
 	--gut: clamp(20px, 4vw, 56px);
 	--bar: 68px;
 }
-:root[data-theme='light'] {
-	color-scheme: light;
-}
-:root[data-theme='dark'] {
-	color-scheme: dark;
-}
-/* the sky: which part of the night a page belongs to */
+/* the sky: which part of the night a page belongs to; the body of each page names its own */
 [data-sky='evening'] {
 	--sky: light-dark(#f6a8b8, #6b1a36);
 	--on: light-dark(#3f0a1f, #ffe3e8);
@@ -74,6 +68,8 @@ body {
 		system-ui,
 		sans-serif;
 	overflow-x: clip;
+	/* a long key, address or type name breaks on a phone */
+	overflow-wrap: anywhere;
 }
 [hidden] {
 	display: none !important;
@@ -87,8 +83,7 @@ body {
 	outline-offset: 3px;
 	border-radius: 4px;
 }
-#main:focus,
-#title:focus {
+#main:focus {
 	outline: none;
 }
 h1,
@@ -175,9 +170,6 @@ button:hover {
 .top {
 	background: var(--sky);
 	color: var(--on);
-	transition:
-		background-color 700ms,
-		color 200ms 200ms;
 }
 .top {
 	position: sticky;
@@ -200,18 +192,18 @@ button:hover {
 	text-decoration: none;
 	padding: 6px 0;
 }
-.bar nav {
+.site-nav {
 	margin-left: auto;
 	display: flex;
 	align-items: center;
 	gap: 26px;
 }
-.bar nav a {
+.site-nav a {
 	font-weight: 700;
 	padding: 10px 0;
 	text-decoration-color: transparent;
 }
-.bar nav a:hover {
+.site-nav a:hover {
 	text-decoration-color: currentColor;
 }
 .find {
@@ -238,15 +230,37 @@ kbd {
 	font-weight: 500;
 	color: var(--soft);
 }
-.menu {
+/* the list of pages on a narrow screen: a button in the bar, and the list over the page while it is open */
+.contents {
 	display: none;
-	background: transparent;
-	color: inherit;
+}
+.contents > summary {
+	list-style: none;
+	display: flex;
+	align-items: center;
+	min-height: 44px;
+	padding: 0 18px;
+	border-radius: 6px;
+	font-weight: 700;
+	cursor: pointer;
 	box-shadow: inset 0 0 0 2px currentColor;
 }
-.menu:hover {
+.contents > summary::-webkit-details-marker {
+	display: none;
+}
+.contents > summary:hover,
+.contents[open] > summary {
 	background: var(--on);
 	color: var(--sky);
+}
+.contents > .nav {
+	position: fixed;
+	inset: var(--bar) 0 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 20px calc(var(--gut) - 12px) 60px;
+	background: var(--paper);
+	color: var(--ink);
 }
 
 /* the start page */
@@ -259,6 +273,13 @@ kbd {
 	gap: 24px clamp(36px, 6vw, 96px);
 	align-items: end;
 	padding-top: clamp(28px, 6vh, 64px);
+}
+.hero .lead > * + * {
+	margin-top: 14px;
+}
+.hero img {
+	max-width: 100%;
+	height: auto;
 }
 .hero h1 {
 	font-size: clamp(3rem, 7vw, 5.8rem);
@@ -296,14 +317,6 @@ kbd {
 }
 .disc {
 	fill: var(--moon);
-	transition: fill 700ms;
-}
-.lid,
-.top[data-sky='evening'] ~ main .eye {
-	opacity: 0;
-}
-.top[data-sky='evening'] ~ main .lid {
-	opacity: 1;
 }
 
 /* Get started is the factory's front: each page is a lit pane */
@@ -552,7 +565,7 @@ kbd {
 	gap: clamp(32px, 4.4vw, 68px);
 	align-items: start;
 }
-.side,
+.sidebar,
 .toc {
 	position: sticky;
 	top: var(--bar);
@@ -561,10 +574,10 @@ kbd {
 	padding-block: 36px 48px;
 	scrollbar-width: thin;
 }
-.side {
+.sidebar {
 	margin-left: -12px;
 }
-.side summary {
+.nav summary {
 	list-style: none;
 	display: flex;
 	align-items: center;
@@ -575,10 +588,10 @@ kbd {
 	padding: 6px 12px;
 	border-radius: 6px;
 }
-.side summary::-webkit-details-marker {
+.nav summary::-webkit-details-marker {
 	display: none;
 }
-.side summary::after {
+.nav summary::after {
 	content: '';
 	width: 8px;
 	height: 8px;
@@ -587,14 +600,14 @@ kbd {
 	transform: translateY(-2px) rotate(45deg);
 	transition: transform 160ms;
 }
-.side details[open] > summary::after {
+.nav details[open] > summary::after {
 	transform: translateY(2px) rotate(225deg);
 }
-.side ul {
+.nav ul {
 	list-style: none;
 	padding: 2px 0 14px;
 }
-.side li a {
+.nav li a {
 	display: block;
 	padding: 5px 12px;
 	font-size: 0.97rem;
@@ -602,17 +615,30 @@ kbd {
 	text-decoration: none;
 	border-radius: 4px;
 }
-.side summary:hover,
-.side li a:hover {
+.nav summary:hover,
+.nav li a:hover {
 	background: var(--tint);
 }
+/* the open page's own headings, where they do not fit beside the text */
+.nav ul ul {
+	display: none;
+	padding: 2px 0 8px 14px;
+}
+.nav ul ul a {
+	color: var(--soft);
+}
+.nav .more {
+	border-top: 1px solid var(--rule);
+	margin-top: 10px;
+	padding-top: 10px;
+}
 /* the page you are on is the lit window */
-.side li a[aria-current] {
+.nav li a[aria-current] {
 	background: var(--butter);
 	color: var(--ox);
 	font-weight: 700;
 }
-.side :focus-visible,
+.nav :focus-visible,
 .toc :focus-visible {
 	outline-offset: -3px;
 }
@@ -633,6 +659,7 @@ kbd {
 	margin-left: 9px;
 }
 .rail i {
+	/* shown once the page's script moves it */
 	position: absolute;
 	left: 0;
 	top: 0;
@@ -651,7 +678,7 @@ kbd {
 	text-decoration: none;
 	color: var(--soft);
 }
-.toc .h3 a {
+.toc .sub a {
 	padding-left: 34px;
 }
 .toc a:hover {
@@ -821,10 +848,10 @@ kbd {
 	padding: 0 14px;
 	font-size: 0.95rem;
 }
-.code:not(.one):has(button) pre {
+.code.file:not(.one) pre {
 	padding-top: 4px;
 }
-.code:not(.one):has(button)::before {
+.code.file:not(.one)::before {
 	content: attr(data-kind);
 	display: block;
 	padding: 14px 18px 8px;
@@ -832,7 +859,7 @@ kbd {
 	line-height: 1.5;
 	color: var(--soft);
 }
-.code.one:has(button) {
+.code.one.file {
 	display: flex;
 	align-items: center;
 	padding-right: 6px;
@@ -856,7 +883,12 @@ table {
 	width: 100%;
 	font-size: 0.98rem;
 	line-height: 1.45;
-	font-variant-numeric: tabular-nums;
+}
+/* a command stays on one line, where there is room for it */
+@media (min-width: 861px) {
+	td:first-child code {
+		white-space: nowrap;
+	}
 }
 th,
 td {
@@ -913,9 +945,17 @@ th:last-child {
 	bottom: 8px;
 	max-width: none;
 }
-li[id^='term-']:target,
-li.lit {
+/* a term this browser has shown before (src/browser/term-popover.ts) */
+.term.read:not(:hover) {
+	text-decoration-color: transparent;
+}
+li[id^='term-'] {
+	scroll-margin-top: 30vh;
+}
+li[id^='term-']:target {
 	background: var(--tint);
+	border-radius: 6px;
+	box-shadow: 0 0 0 8px var(--tint);
 }
 
 /* the Changelog's tags */
@@ -999,6 +1039,24 @@ li.lit {
 	gap: 6px 22px;
 	color: var(--soft);
 	font-size: 0.95rem;
+}
+
+/* an address the site lacks, or one that moved */
+.lost {
+	position: relative;
+	min-height: calc(100vh - var(--bar));
+	overflow: hidden;
+}
+.lost .in {
+	padding-block: clamp(40px, 12vh, 120px) 300px;
+}
+.lost h1 {
+	font-size: clamp(3rem, 7vw, 5.8rem);
+	line-height: 0.96;
+	margin-bottom: 20px;
+}
+.lost .perch {
+	width: min(100%, 720px);
 }
 
 .board {
@@ -1119,6 +1177,9 @@ li.lit {
 	.toc {
 		display: none;
 	}
+	.nav ul ul {
+		display: block;
+	}
 }
 @media (max-width: 960px) {
 	.front ul {
@@ -1144,8 +1205,11 @@ li.lit {
 	}
 }
 @media (max-width: 860px) {
-	.reading .menu {
+	.contents {
 		display: block;
+	}
+	body:has(.contents[open]) {
+		overflow: hidden;
 	}
 	.bar .wide {
 		display: none;
@@ -1158,27 +1222,14 @@ li.lit {
 		width: 100%;
 		padding-block: 28px 64px;
 	}
-	.side {
+	.sidebar {
 		display: none;
 	}
-	.open {
-		overflow: hidden;
-	}
-	.open .side {
-		display: block;
-		position: fixed;
-		inset: var(--bar) 0 0;
-		z-index: 9;
-		max-height: none;
-		margin: 0;
-		padding: 20px calc(var(--gut) - 12px) 60px;
-		background: var(--paper);
-	}
-	.open .side summary {
+	.nav summary {
 		font-size: 1.3rem;
 		padding-block: 10px;
 	}
-	.open .side li a {
+	.nav li a {
 		font-size: 1.0625rem;
 		padding-block: 10px;
 	}
@@ -1242,8 +1293,4 @@ li.lit {
 	*::after {
 		transition: none !important;
 	}
-}
-/* a long key or type name in a heading breaks on a phone */
-:is(.article, .head) :is(h1, h2, h3) {
-	overflow-wrap: anywhere;
 }
