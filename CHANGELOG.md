@@ -8,7 +8,7 @@ Give `nightjar ui` the colours, typefaces and nightjar of the docs site.
 
 Press **Dusk** at the foot of the sidebar, and **Quiet** to go back. It has a light and a dark version, so it works with System, Light and Dark. Each browser keeps its own choice, and Quiet stays the default. In a wide, tall window the bird is awake while Nightjar builds and asleep while it does not.
 
-Decision: `docs/adr/0062-nightjar-ui-has-a-second-look-dusk.md`.
+Decision: `docs/adr/0063-nightjar-ui-has-a-second-look-dusk.md`.
 
 ## 2026-12-23 — Fixed — A Session knows how long its answer may be
 

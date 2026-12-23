@@ -1,4 +1,4 @@
-// The files the Dusk look draws with (src/styles/dusk.css, ADR 0062): the showcase page's two typefaces and the nightjar, awake and asleep. `nightjar ui` serves them from its own address, and a browser asks for one only while Dusk is on.
+// The files the Dusk look draws with (src/styles/dusk.css, ADR 0063): the showcase page's two typefaces and the nightjar, awake and asleep. `nightjar ui` serves them from its own address, and a browser asks for one only while Dusk is on.
 import { existsSync, readFileSync } from 'node:fs';
 
 const LOOK_PATH = '/look/';
