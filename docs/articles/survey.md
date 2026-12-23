@@ -15,7 +15,7 @@ nightjar survey --create   # also makes the top one on the Tracker, with no Sign
 3. Press **Make this the Feature** on the one you want.
 4. Assign the Feature to you and [give it the Go](the-go.md). Nothing builds before that.
 
-To hold the build to a refactor and nothing else, copy the [`refactor`](workflows.md#refactor-change-the-structure-prove-nothing-else-changed) Workflow into `factory.json`. Then add `**Workflow:** refactor` to the Feature's body.
+To hold the build to a refactor and nothing else, copy the [`refactor`](shipped-workflows.md#refactor-change-the-structure-prove-nothing-else-changed) Workflow into `factory.json`. Then add `**Workflow:** refactor` to the Feature's body.
 
 A Survey runs only when you start it. [`--watch`](reference/cli.md#nightjar-build) never runs one.
 
