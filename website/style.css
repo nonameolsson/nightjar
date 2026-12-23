@@ -50,6 +50,22 @@ body {
 	outline-offset: 3px;
 	border-radius: 4px;
 }
+/* a button's own text color is lost on the ground around it, so its ring takes the ground's text color */
+button:focus-visible {
+	outline-color: var(--ox);
+}
+.again:focus-visible {
+	outline-color: #fff;
+}
+.demo[data-phase='night'] button:focus-visible {
+	outline-color: var(--pink);
+}
+.cmd button {
+	flex: none;
+}
+.cmd button:focus-visible {
+	outline-offset: 1px;
+}
 h1,
 h2,
 h3,
@@ -335,6 +351,10 @@ nav a:hover {
 	letter-spacing: -0.035em;
 	word-spacing: 0.06em;
 	text-wrap: balance;
+}
+.unsaid .proof {
+	grid-column: 2;
+	font-size: 1.0625rem;
 }
 .unsaid h3 {
 	text-wrap: balance;
@@ -819,103 +839,16 @@ nav a:hover {
 	}
 }
 
-/* the night: one line, and the nightjar's eye keeps pace with the reader */
-.route {
-	background: var(--ox);
-	color: #ffdfe5;
-	padding-block: clamp(80px, 10vw, 140px);
-}
-.route h2,
-.line time {
-	color: var(--pink);
-}
-.line h3 {
-	color: #fff;
-}
-.line {
-	position: relative;
-	margin-top: 64px;
-}
-.track {
-	position: absolute;
-	left: 0;
-	top: 14px;
-	bottom: 0;
-	width: 30px;
-}
-.track::before {
-	content: '';
-	position: absolute;
-	left: 12px;
-	top: 0;
-	bottom: 60px;
-	width: 6px;
-	background: #8c2546;
-}
-.track i {
-	position: sticky;
-	top: 46vh;
-	display: block;
-	width: 50px;
-	height: 50px;
-	margin: -16px 0 60px -10px;
-	z-index: 2;
-	border-radius: 50%;
-	border: 10px solid var(--butter);
-	outline: 6px solid var(--ox);
-	background: radial-gradient(circle at 30% 28%, #fff 0 4px, transparent 4.5px), var(--ox);
-}
-.line ol > li {
-	position: relative;
-	display: grid;
-	grid-template-columns: minmax(0, 2.4fr) minmax(0, 5fr) minmax(0, 4fr);
-	gap: 14px clamp(28px, 4vw, 60px);
-	padding: 0 0 72px 72px;
-	align-items: start;
-}
-.line ol > li::before {
-	content: '';
-	position: absolute;
-	left: 0;
-	top: 8px;
-	width: 30px;
-	height: 30px;
-	border-radius: 50%;
-	border: 7px solid var(--ox);
-	background: #fff;
-}
-.line ol > li.you::before {
-	background: var(--pen);
-	box-shadow: inset 0 0 0 2px #fff;
-}
-.line ol > li:last-child {
-	padding-bottom: 0;
-	min-height: 130px;
-}
-.line time {
-	font-weight: 900;
-	font-size: clamp(2.4rem, 4.4vw, 3.6rem);
-	line-height: 1;
-	letter-spacing: -0.04em;
-}
-.line h3 {
-	margin: 6px 0 8px;
-}
+/* what the night showed, beside what Nightjar says it does */
 .proof {
-	background: #fff;
-	color: var(--ox);
-	border-radius: 10px;
-	padding: 14px 18px;
-}
-.proof li,
-p.proof:has(.tag) {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: space-between;
 	gap: 4px 14px;
-}
-.proof li {
-	padding: 5px 0;
+	background: #fff;
+	color: var(--ox);
+	border-radius: 10px;
+	padding: 14px 18px;
 }
 .tag {
 	background: var(--pen);
@@ -1134,7 +1067,7 @@ figcaption {
 }
 .ticket {
 	display: grid;
-	grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+	grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
 	background: var(--butter);
 	color: var(--ox);
 }
@@ -1146,20 +1079,36 @@ figcaption {
 .ticket ol li {
 	display: grid;
 	grid-template-columns: 9.5em 1fr;
-	align-items: center;
+	align-items: start;
 	gap: 6px 20px;
 	font-weight: 700;
+}
+.ticket li > span {
+	padding-top: 14px;
 }
 .ticket .cmd {
 	background: #fff;
 	font-weight: 400;
 }
+.lines {
+	display: grid;
+	gap: 8px;
+	font-weight: 400;
+}
 .stub {
 	padding: clamp(24px, 3.4vw, 44px);
-	border-left: 12px solid var(--ox);
+	border-right: 12px solid var(--ox);
 	display: grid;
 	gap: 14px;
-	align-content: center;
+	align-content: start;
+}
+.stub ul {
+	display: grid;
+	gap: 10px;
+}
+.stub li {
+	padding-bottom: 10px;
+	border-bottom: 2px solid color-mix(in srgb, var(--ox) 22%, transparent);
 }
 footer {
 	display: flex;
@@ -1183,6 +1132,9 @@ footer a {
 	.unsaid li {
 		grid-template-columns: minmax(0, 1fr);
 	}
+	.unsaid .proof {
+		grid-column: 1;
+	}
 	.pitch {
 		padding-top: 20px;
 	}
@@ -1192,17 +1144,12 @@ footer a {
 	.roof {
 		height: 90px;
 	}
-	.line ol > li {
-		grid-template-columns: minmax(0, 1fr);
-		padding-left: 56px;
-		padding-bottom: 56px;
-	}
 	.ticket {
 		grid-template-columns: minmax(0, 1fr);
 	}
 	.stub {
-		border-left: 0;
-		border-top: 12px solid var(--ox);
+		border-right: 0;
+		border-bottom: 12px solid var(--ox);
 	}
 }
 @media (max-width: 640px) {
@@ -1229,7 +1176,6 @@ footer a {
 
 @media (max-width: 480px) {
 	.ticket .cmd button {
-		flex: none;
 		padding-inline: 14px;
 	}
 	.ticket ol {

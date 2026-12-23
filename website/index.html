@@ -10,7 +10,7 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta
 			name="description"
-			content="Nightjar builds your backlog overnight. You label an issue in the evening, and by morning there’s a draft pull request that passes your own tests."
+			content="Nightjar builds your backlog overnight. You label an issue in the evening, and by morning there’s a draft pull request to review, or a note on what stopped it."
 		/>
 		<meta name="theme-color" content="#f6a8b8" />
 		<link rel="stylesheet" href="style.css" />
@@ -21,7 +21,7 @@
 				<a class="mark" href="#top">Nightjar</a>
 				<nav aria-label="Page">
 					<a href="#demo">See it work</a>
-					<a href="#stops">The night</a>
+
 					<a href="#arrival">The morning</a>
 					<a href="#rules">Care label</a>
 					<a class="keep" href="https://github.com/nonameolsson/nightjar">GitHub</a>
@@ -34,7 +34,7 @@
 					<p class="lead">
 						Write the work up as an issue and label it as ready when you leave for the day. Nightjar
 						has Claude Code build it on your own machine and runs your tests on every piece. By
-						morning there’s a draft pull request waiting for you.
+						morning there’s a draft pull request waiting for you, or a note on what stopped it.
 					</p>
 					<div class="cmd">
 						<code id="c0">npm i -g @nonameolsson/nightjar</code>
@@ -589,8 +589,9 @@
 					</p>
 					<p>
 						With Nightjar you write down what you want and what counts as done, and then you can
-						leave. It keeps the agent at it until your own tests pass, or until it hits a question
-						only you can answer.
+						leave. It sends the agent back when your own tests fail. If they’re still red after a
+						few tries, or there’s a question only you can answer, it stops that issue and tells you
+						why.
 					</p>
 				</div>
 			</section>
@@ -613,7 +614,8 @@
 							<h3>Nightjar checks, whatever the agent says</h3>
 							<p>
 								It runs your repo’s own tests after every task. Only work that passes becomes a
-								commit. If it’s red, the agent gets the failures back to fix.
+								commit. If it’s red, the agent gets the failures back, up to three times unless you
+								change that. If it’s still red after that, you get the task back with the reason.
 							</p>
 						</li>
 						<li>
@@ -623,6 +625,7 @@
 								It works in a sandbox on its own copy of your repo, with no way out to the internet.
 								A prompt only asks it to behave, but the sandbox holds even when it doesn’t.
 							</p>
+							<p class="proof"><code>git push origin main</code><span class="red">refused</span></p>
 						</li>
 						<li>
 							<p class="prompt"><s>Now review your own work.</s></p>
@@ -630,6 +633,9 @@
 							<p>
 								Two fresh agents read the finished change, one against your coding rules and one
 								against what you asked for. What an agent can fix is fixed before you read a line.
+							</p>
+							<p class="proof">
+								<span>No test shows the email is kept</span><span class="green">test added</span>
 							</p>
 						</li>
 						<li>
@@ -666,15 +672,15 @@
 								<li>
 									<h3>You label what’s ready</h3>
 									<p>
-										Assign the issues to yourself and add <code>factory-go</code>, to as many as you
-										like. Nothing else gets built.
+										Assign the issues to yourself and add <code>factory-go</code>, the label that
+										says they’re ready. Nothing else gets built.
 									</p>
 								</li>
 								<li>
 									<h3>Nightjar works through them</h3>
 									<p>
-										Your tests run after every task, and the agent fixes what fails. When an issue
-										needs an answer from you, it asks and starts on the next one.
+										Your tests run after every task, and the agent gets what fails back to fix. When
+										an issue needs an answer from you, it asks and starts on the next one.
 									</p>
 								</li>
 								<li>
@@ -889,98 +895,10 @@
 							</li>
 						</ol>
 					</div>
-					<p class="sample">These are simplified screens with sample data.</p>
-				</div>
-			</section>
-
-			<section class="route" id="stops">
-				<div class="in">
-					<h2>What happens overnight</h2>
-					<div class="line">
-						<div class="track" aria-hidden="true"><i></i></div>
-						<ol>
-							<li class="you">
-								<time>18:10</time>
-								<div>
-									<h3>You say it’s ready</h3>
-									<p>
-										Assign the issue to yourself and add one label. Nothing else starts a build, so
-										Nightjar leaves the rest of your issues alone.
-									</p>
-								</div>
-								<p class="proof"><b>#42 Sign-in page fixes</b><span class="tag">ready</span></p>
-							</li>
-							<li>
-								<time>18:12</time>
-								<div>
-									<h3>The agent works in a sandbox</h3>
-									<p>
-										Nightjar makes a copy of your repo and runs the agent there, with no network. It
-										can’t push, install anything or touch your checkout.
-									</p>
-								</div>
-								<ul class="proof">
-									<li><code>npm test</code><span>allowed</span></li>
-									<li><code>git push origin main</code><span class="red">refused</span></li>
-								</ul>
-							</li>
-							<li>
-								<time>18:49</time>
-								<div>
-									<h3>Your tests decide</h3>
-									<p>
-										Nightjar builds the issue one task at a time and runs your repo’s own tests
-										after each one. If they fail, the agent gets the failures back to fix. Once they
-										pass, the work becomes one commit and the next task starts.
-									</p>
-								</div>
-								<ul class="proof">
-									<li><span>Task #44, first try</span><span class="red">3 failed</span></li>
-									<li><span>Task #44, second try</span><span class="green">passed</span></li>
-								</ul>
-							</li>
-							<li>
-								<time>19:40</time>
-								<div>
-									<h3>Two fresh agents review it</h3>
-									<p>
-										Neither of them wrote the code. One reads the change against your coding rules,
-										the other against what you asked for. Whatever they find that an agent can fix
-										gets fixed before you see it.
-									</p>
-								</div>
-								<ul class="proof">
-									<li>
-										<span>No test shows the email is kept</span
-										><span class="green">test added</span>
-									</li>
-								</ul>
-							</li>
-							<li>
-								<time>21:05</time>
-								<div>
-									<h3>Questions wait for you on the issue</h3>
-									<p>
-										If the next issue needs an answer from you, Nightjar asks in a comment and gets
-										on with the rest of the queue.
-									</p>
-								</div>
-								<p class="proof">
-									Should the export use ISO dates, or the ones in the user’s settings?
-								</p>
-							</li>
-							<li class="you">
-								<time>07:30</time>
-								<div>
-									<h3>You review the draft</h3>
-									<p>
-										You get a draft pull request with one commit per task and your tests passing.
-										Nightjar never merges it, so that part is up to you.
-									</p>
-								</div>
-							</li>
-						</ol>
-					</div>
+					<p class="sample">
+						These are simplified screens with sample data. <code>/nightjar:feature</code> comes with
+						the Claude Code plugin, which is one of <a href="#start">the steps to get started</a>.
+					</p>
 				</div>
 			</section>
 
@@ -1082,7 +1000,10 @@
 							</svg>
 							<div>
 								<h3>Start by hand only</h3>
-								<p>It doesn’t build anything until you label it as ready.</p>
+								<p>
+									It doesn’t build an issue until it’s assigned to you and has the
+									<code>factory-go</code> label.
+								</p>
 							</div>
 						</li>
 						<li>
@@ -1286,6 +1207,28 @@
 					<div class="plant">
 						<div class="roof" aria-hidden="true"></div>
 						<div class="ticket">
+							<div class="stub">
+								<h3>Before you start</h3>
+								<ul>
+									<li>macOS, Linux or WSL2, with Node 24 and git</li>
+									<li>A repo on GitHub or Azure DevOps, with a test command that passes</li>
+									<li><code>gh</code> for GitHub or <code>az</code> for Azure DevOps, signed in</li>
+									<li>Claude Code, signed in</li>
+									<li>
+										On Linux and WSL2, <code>bubblewrap</code> and <code>socat</code> for the
+										sandbox
+									</li>
+								</ul>
+								<p>
+									<a href="https://nonameolsson.github.io/nightjar/docs/install/"
+										>Read the install guide</a
+									>
+								</p>
+								<p>
+									<b>Setup and your first build take about ten minutes.</b> Nightjar suggests a
+									small, safe change to try, a line in your README.
+								</p>
+							</div>
 							<ol>
 								<li>
 									<span>Install</span>
@@ -1302,23 +1245,36 @@
 									</div>
 								</li>
 								<li>
+									<span>Add the Claude Code plugin</span>
+									<div class="lines">
+										<div class="cmd">
+											<code id="c3">/plugin marketplace add nonameolsson/nightjar</code
+											><button type="button" data-copy="c3">Copy</button>
+										</div>
+										<div class="cmd">
+											<code id="c4">/plugin install nightjar@nightjar</code
+											><button type="button" data-copy="c4">Copy</button>
+										</div>
+										<p>
+											Optional. Type these inside Claude Code, and
+											<code>/nightjar:feature</code> writes issues with you.
+										</p>
+									</div>
+								</li>
+								<li>
 									<span>Leave it running</span>
-									<div class="cmd">
-										<code id="c3">nightjar --watch</code
-										><button type="button" data-copy="c3">Copy</button>
+									<div class="lines">
+										<div class="cmd">
+											<code id="c5">nightjar --watch</code
+											><button type="button" data-copy="c5">Copy</button>
+										</div>
+										<p>
+											Leave the computer on with the lid open. Nightjar keeps a Mac awake while it
+											runs. On Linux or WSL2, turn sleep off yourself.
+										</p>
 									</div>
 								</li>
 							</ol>
-							<div class="stub">
-								<p>
-									<b>Setup and your first build take about ten minutes.</b> Nightjar suggests a
-									small, safe change to try, a line in your README.
-								</p>
-								<p>
-									You need Node 24 on macOS, Linux or WSL2, a repo on GitHub or Azure DevOps, and
-									Claude Code signed in.
-								</p>
-							</div>
 						</div>
 					</div>
 					<footer>
