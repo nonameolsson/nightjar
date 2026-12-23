@@ -14,14 +14,22 @@
 		/>
 		<meta name="theme-color" content="#f6a8b8" />
 		<link rel="stylesheet" href="style.css" />
+		<noscript
+			><style>
+				[data-copy],
+				.again {
+					display: none;
+				}
+			</style></noscript
+		>
 	</head>
 	<body>
+		<a class="skip" href="#main">Skip to main content</a>
 		<header class="top" id="night" data-phase="morning">
 			<div class="in">
 				<a class="mark" href="#top">Nightjar</a>
 				<nav aria-label="Page">
 					<a href="#demo">See it work</a>
-
 					<a href="#arrival">The morning</a>
 					<a href="#rules">Care label</a>
 					<a class="keep" href="https://github.com/nonameolsson/nightjar">GitHub</a>
@@ -38,7 +46,9 @@
 					</p>
 					<div class="cmd">
 						<code id="c0">npm i -g @nonameolsson/nightjar</code>
-						<button type="button" data-copy="c0">Copy</button>
+						<button type="button" data-copy="c0">
+							Copy<span class="unseen"> the install command</span>
+						</button>
 					</div>
 				</div>
 			</div>
@@ -578,7 +588,7 @@
 			</div>
 		</header>
 
-		<main>
+		<main id="main" tabindex="-1">
 			<section class="in why">
 				<h2>You shouldn’t have to babysit a coding agent all evening</h2>
 				<div>
@@ -1234,14 +1244,18 @@
 									<span>Install</span>
 									<div class="cmd">
 										<code id="c1">npm i -g @nonameolsson/nightjar</code
-										><button type="button" data-copy="c1">Copy</button>
+										><button type="button" data-copy="c1">
+											Copy<span class="unseen"> the install command</span>
+										</button>
 									</div>
 								</li>
 								<li>
 									<span>Set up your repo</span>
 									<div class="cmd">
 										<code id="c2">nightjar init</code
-										><button type="button" data-copy="c2">Copy</button>
+										><button type="button" data-copy="c2">
+											Copy<span class="unseen"> the setup command</span>
+										</button>
 									</div>
 								</li>
 								<li>
@@ -1249,11 +1263,15 @@
 									<div class="lines">
 										<div class="cmd">
 											<code id="c3">/plugin marketplace add nonameolsson/nightjar</code
-											><button type="button" data-copy="c3">Copy</button>
+											><button type="button" data-copy="c3">
+												Copy<span class="unseen"> the marketplace command</span>
+											</button>
 										</div>
 										<div class="cmd">
 											<code id="c4">/plugin install nightjar@nightjar</code
-											><button type="button" data-copy="c4">Copy</button>
+											><button type="button" data-copy="c4">
+												Copy<span class="unseen"> the plugin command</span>
+											</button>
 										</div>
 										<p>
 											Optional. Type these inside Claude Code, and
@@ -1266,7 +1284,9 @@
 									<div class="lines">
 										<div class="cmd">
 											<code id="c5">nightjar --watch</code
-											><button type="button" data-copy="c5">Copy</button>
+											><button type="button" data-copy="c5">
+												Copy<span class="unseen"> the watch command</span>
+											</button>
 										</div>
 										<p>
 											Leave the computer on with the lid open. Nightjar keeps a Mac awake while it
@@ -1277,32 +1297,44 @@
 							</ol>
 						</div>
 					</div>
-					<footer>
-						<span class="mark">Nightjar</span>
-						<a href="https://github.com/nonameolsson/nightjar">GitHub</a>
-						<a href="https://nonameolsson.github.io/nightjar/docs/">Documentation</a>
-						<a href="https://github.com/nonameolsson/nightjar/blob/main/LICENSE">MIT licence</a>
-					</footer>
 				</div>
 			</section>
 		</main>
+
+		<footer>
+			<div class="in">
+				<span class="mark">Nightjar</span>
+				<a href="https://github.com/nonameolsson/nightjar">GitHub</a>
+				<a href="https://nonameolsson.github.io/nightjar/docs/">Documentation</a>
+				<a href="https://github.com/nonameolsson/nightjar/blob/main/LICENSE">MIT licence</a>
+			</div>
+		</footer>
+		<p class="unseen" role="status" id="copied"></p>
 
 		<script>
 			// The docs were at this address first: an anchor this page lacks is one of theirs.
 			if (location.hash !== '' && !document.getElementById(location.hash.slice(1)))
 				location.replace(`docs/${location.hash}`);
 			{
+				const copied = document.getElementById('copied');
 				for (const button of document.querySelectorAll('[data-copy]')) {
 					button.addEventListener('click', async () => {
 						const code = document.getElementById(button.dataset.copy);
+						// the word alone changes: what the button copies stays in its name
+						const word = button.firstChild;
 						try {
 							await navigator.clipboard.writeText(code.textContent);
-							button.textContent = 'Copied';
+							word.data = 'Copied';
+							copied.textContent = `Copied ${code.textContent}`;
 						} catch {
 							getSelection().selectAllChildren(code);
-							button.textContent = 'Selected';
+							word.data = 'Selected';
+							copied.textContent = 'The command is selected. Copy it with Ctrl+C or Command+C.';
 						}
-						setTimeout(() => (button.textContent = 'Copy'), 1800);
+						setTimeout(() => {
+							word.data = 'Copy';
+							copied.textContent = '';
+						}, 1800);
 					});
 				}
 				const night = document.getElementById('night');
@@ -1344,21 +1376,41 @@
 						'A draft pull request is ready for your review.'
 					]
 				];
+				const LAST = NIGHT.length - 1;
+				const again = document.getElementById('again');
 				let timer = 0;
-				const show = (part) => {
+				let part = 0;
+				let playing = false;
+				// Draws the part, and moves on after its time while the night plays.
+				const run = () => {
+					clearTimeout(timer);
 					const [ms, phase, tickets, time, words] = NIGHT[part];
+					if (part === LAST) playing = false;
 					night.dataset.phase = phase;
+					night.classList.toggle('held', !playing);
 					windows.forEach((lit, i) => (lit.dataset.state = tickets[i]));
 					hour.textContent = time;
 					stage.textContent = words;
-					if (part < NIGHT.length - 1) timer = setTimeout(show, ms, part + 1);
+					again.textContent = playing
+						? 'Pause the night'
+						: part === LAST
+							? 'Play the night again'
+							: 'Play on';
+					if (playing)
+						timer = setTimeout(() => {
+							part += 1;
+							run();
+						}, ms);
 				};
-				const play = () => {
-					clearTimeout(timer);
-					show(matchMedia('(prefers-reduced-motion: reduce)').matches ? NIGHT.length - 1 : 0);
-				};
-				document.getElementById('again').addEventListener('click', play);
-				play();
+				again.addEventListener('click', () => {
+					if (!playing && part === LAST) part = 0;
+					playing = !playing;
+					run();
+				});
+				// with reduced motion the morning shows, and the button is not on the page
+				if (matchMedia('(prefers-reduced-motion: reduce)').matches) part = LAST;
+				else playing = true;
+				run();
 			}
 			// The demo: one made-up evening, from an idea to the merge. What it shows follows from the part alone, so a reader can jump to any step.
 			{
