@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { defined } from './fakes/defined.js';
 import { z } from 'zod';
+import { withAnswerLimits } from './answer-limits.js';
 import type { BaseReader } from './base-rules.js';
 import {
 	SESSION_PLUGIN,
@@ -41,6 +42,7 @@ import {
 	RETRO_CATEGORIES,
 	RETRO_SCHEMA,
 	REVIEW_AXES,
+	STEP_SCHEMA,
 	SURVEY_SCHEMA,
 	type ReviewAxis
 } from './prompt.js';
@@ -120,6 +122,13 @@ const buildRequest = (over: Partial<{ ticket: Ticket; model: string }> = {}) => 
 });
 
 describe('a build', () => {
+	it('tells its Session the length limits of the answer it is held to', async () => {
+		const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Built it' }));
+		await codingAgent(SETUP, session).build(buildRequest());
+		expect(sent[0]?.prompt).toContain('- `summary`: at most 600 characters');
+		expect(sent[0]?.prompt).toContain('- `assumptions[]`: at most 300 characters');
+	});
+
 	it('carries the models its Session reported on the outcome, whether it built or failed', async () => {
 		const models = [
 			{
@@ -166,7 +175,7 @@ describe('a build', () => {
 		const req = sent[0];
 		expect(req?.resume).toBe('cut-1');
 		expect(req?.sessionId).toBe('cut-1');
-		expect(req?.prompt).toBe(CUT_PROMPT);
+		expect(req?.prompt).toBe(withAnswerLimits(CUT_PROMPT, BUILD_SCHEMA));
 		expect(req?.log).toBe('/repo/.factory/logs/cut-1.jsonl');
 		expect(req?.tools).toEqual(BUILD_TOOLS);
 		expect(req?.budgetUsd).toBe(15);
@@ -386,7 +395,7 @@ describe('a fix round', () => {
 		expect(req?.prompt).toMatch(
 			/^The repo's check, `make check`, fails after your work\. This is fix round 2 of 3\./
 		);
-		expect(req?.prompt).toMatch(/\n\nlint: 1 problem$/);
+		expect(req?.prompt).toMatch(/\n\nlint: 1 problem\n\n# The limits of your answer\n/);
 		expect(req?.budgetUsd).toBe(9.5);
 		expect(req?.minutes).toBe(60);
 		expect(req?.log).toBe('/repo/.factory/logs/s-1.jsonl');
@@ -768,7 +777,10 @@ describe('a Step round', () => {
 		const req = sent[0];
 		expect(req?.resume).toBe('s-1');
 		expect(req?.prompt).toBe(
-			'Round 2 of 3. This does not hold yet: it looks right\n\nLeft from the last round:\n- the footer\n\nThe same rules hold: nobody is at the keyboard, do not commit, and answer with the same structured output.'
+			withAnswerLimits(
+				'Round 2 of 3. This does not hold yet: it looks right\n\nLeft from the last round:\n- the footer\n\nThe same rules hold: nobody is at the keyboard, do not commit, and answer with the same structured output.',
+				STEP_SCHEMA
+			)
 		);
 	});
 
