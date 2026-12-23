@@ -24,8 +24,6 @@ Some commands carried a comment or an optional part, which zsh on a Mac refused.
 
 ## 2026-12-23 — Improved — A docs site that shows the way on
 
-## 2026-12-23 — Improved — A docs site that shows the way on
-
 Read the docs on a phone with the text near the top, and let the Next button take you where the page says.
 
 Tables and commands now fit a phone's width, or show a shadow where there is more to scroll to. Search understands more words, such as "upgrade" or "jira", in `nightjar ui`'s Handbook too. On the site it closes with a button on a phone, and points somewhere when nothing matches. A Learn page says how far along Learn it is, and a long reference page lists the entries of the section you are reading.
