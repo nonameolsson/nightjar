@@ -2,6 +2,12 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-23 — Fixed — The drawer says the same move as Today
+
+A Feature whose pull request has a conflict no longer tells you to merge it when you open its drawer.
+
+The drawer now gives the move and the buttons its row in Your move gives: resolve the conflict, fix the red Pull checks or answer the request for changes, then give the Go. Before, it said to review the pull request and merge it, above the mark that said it could not merge.
+
 ## 2026-12-23 — Added — Dusk, a second look for nightjar ui
 
 Give `nightjar ui` the colours, typefaces and nightjar of the docs site.
