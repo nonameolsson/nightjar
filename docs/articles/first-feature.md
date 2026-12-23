@@ -5,7 +5,7 @@ Set up Nightjar in your repo and watch it build one small Feature, start to fini
 ## Before you start
 
 - [Install](install.md) is done: [`nightjar --version`](reference/cli.md#nightjar---help) prints a version.
-- You are in a git checkout whose `origin` is on GitHub or Azure DevOps, and you may create issues there.
+- You are in a git checkout whose `origin` is on GitHub, and you may create issues there. On Azure DevOps, follow [Your first Feature on Azure DevOps](azure-devops.md) instead.
 - You have a command that checks your repo, such as `npm test` or `make check`, and it passes on a clean checkout.
 
 ## Steps
@@ -64,12 +64,8 @@ Nightjar leaves three things, each explained in [One build, start to finish](lea
 
 Pressing Ctrl-C while `init` waits for the Go is fine. The Feature stays as it is. Give it the Go later and run [`nightjar --once`](reference/cli.md#nightjar-build).
 
-## On Azure DevOps
-
-It goes the same way, except that Signals are tags, which appear the first time they are used, and `init` reads your project's work item types for you ([`nightjar init` in full](init.md#an-azure-devops-origin)).
-
 ## Next
 
 - Write real work: [Write a Feature](write-a-feature.md).
-- Every question, file and flag of `init`, and how to script it: [`nightjar init` in full](init.md).
+- What else `init` can do, and how to script it: [`nightjar init` in full](init.md).
 - A word you did not know on the way: point at it or tap it, as each word with a dotted underline shows what it means, or read [Words you'll meet](words.md).

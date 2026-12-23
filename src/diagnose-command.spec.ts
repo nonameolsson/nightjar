@@ -524,7 +524,7 @@ describe('nightjar diagnose FEATURE, with the Tracker and the Code host', () => 
 		expect(comments).toContain('> **Waiting on you**: Nightjar built nothing for this Feature.');
 		expect(comments).toContain('> 1. Answer the comment on #3.');
 		expect(comments).toContain(
-			'> _Built by [Nightjar](https://nonameolsson.github.io/nightjar/pull-request/)._'
+			'> _Built by [Nightjar](https://nonameolsson.github.io/nightjar/docs/pull-request/)._'
 		);
 		// a person's comment is not Nightjar's: it is counted, not shown
 		expect(tracker).not.toContain('Why is this stuck?');

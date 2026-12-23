@@ -63,7 +63,7 @@ The rest (failed checks, the side branch, the trailers) goes in Reference or Tro
 ## Check before you finish
 
 1. Read only the headings and each section's first sentence. Do they tell the reader what the page does?
-2. Count the long sentences: no sentence over 35 words, and few over 25.
+2. No sentence is over 35 words, and few are over 25. `scripts/long-sentences.spec.ts` fails a page with more than `docs/long-sentences.json` counts for it. After you shorten a page, run `npm run sentences` to lower its count.
 3. `npm run site` builds, and `npx vitest run scripts/` passes (links, pictures, the default values the guide quotes).
 4. Grep the docs for the old name or behaviour and update every hit (`CLAUDE.md`, "Keeping docs current").
 5. Every inline mention of a command, flag, key, Signal or view address (`/#fleet`) on the pages you changed links to its Reference entry.

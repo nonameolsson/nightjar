@@ -1,9 +1,13 @@
-// `npm run quick`, the quick check a Nightjar Session's fix round runs in the sandbox, runs the checks that take seconds, so a Session finds these faults itself: a module changed without its spec, a stylesheet changed without DESIGN.md, a heading `docs/pages.json` lacks and an unlinked mention.
+// `npm run quick`, the quick check a Nightjar Session's fix round runs in the sandbox, runs the checks that take seconds, so a Session finds these faults itself: a module changed without its spec, a stylesheet changed without DESIGN.md, a heading `docs/pages.json` lacks, an unlinked mention and a sentence too long.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-const DOCS_SPECS = ['scripts/docs-links.spec.ts', 'scripts/site/build.spec.ts'];
+const DOCS_SPECS = [
+	'scripts/docs-links.spec.ts',
+	'scripts/long-sentences.spec.ts',
+	'scripts/site/build.spec.ts'
+];
 
 const scripts = z
 	.object({ scripts: z.record(z.string(), z.string()) })

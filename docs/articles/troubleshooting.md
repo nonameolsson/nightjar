@@ -29,6 +29,16 @@ nightjar doctor 42
 | A field in `factory.json` is wrong          | The message names it. Fix it and run `doctor` again.                    |
 | It says `no connection to api.github.com, trying again` | Nothing yet: the machine can't reach GitHub for now. Nightjar tries again for about 2 minutes, then stops. Check the connection and start it again. |
 
+## The Nightjar section in your agent file is out of date
+
+`doctor` warns on its `agent file` line, but `init` will not update the section. `init` rewrites only a section it can tell you never edited, so it leaves these for you:
+
+- you edited the section;
+- its begin marker has no release and hash, as an early release wrote it;
+- its end marker, `<!-- nightjar:end -->`, is gone.
+
+Run [`nightjar init --dry-run`](reference/cli.md#nightjar-init) to print the current section. Replace the old one with it, both marker lines included. Later releases can then update it for you, as long as you don't edit it.
+
 ## A Feature isn't being built
 
 Check, on the Tracker:

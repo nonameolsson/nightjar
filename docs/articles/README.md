@@ -6,7 +6,9 @@ Nightjar builds your repo's Features while nobody is at the keyboard, and opens 
 
 - [Install](install.md): you are setting up your machine
 - [Your first Feature](first-feature.md): you want to see one build end to end, then read [Learn](learn/what-nightjar-solves.md) in order for each idea it used
-- [`nightjar init` in full](init.md): you want every question, file and flag of the setup, or to script it
+- [Your first Feature on Azure DevOps](azure-devops.md): the same, with your work on Azure DevOps Boards
+- [Your first Feature from Claude Code](claude-code.md): the same, without leaving a Claude Code conversation
+- [`nightjar init` in full](init.md): you want to know what the setup asks and writes, or to script it
 - [Read a run from your own code](client.md): your own tool should show what Nightjar is doing, or check Tickets the way it does
 
 ## Learn

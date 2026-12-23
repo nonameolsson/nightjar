@@ -12,7 +12,22 @@
 		"write-work"
 	],
 	"another-tracker": ["another-tracker-or-code-host"],
+	"azure-devops": [
+		"before-you-start",
+		"boards-for-the-work-github-for-the-code",
+		"next",
+		"steps",
+		"your-first-feature-on-azure-devops"
+	],
 	"changelog": [],
+	"claude-code": [
+		"before-you-start",
+		"next",
+		"share-the-plugin-with-your-team",
+		"steps",
+		"which-nightjar-the-plugin-runs",
+		"your-first-feature-from-claude-code"
+	],
 	"cli": [
 		"board",
 		"cli-commands",
@@ -314,16 +329,20 @@
 	],
 	"init": [
 		"an-azure-devops-origin",
+		"as-a-script",
 		"before-it-asks-anything",
 		"nightjar-init-in-full",
 		"see-it-first---dry-run",
 		"the-agent-file",
+		"the-first-feature",
 		"the-first-feature-and-its-build",
 		"the-questions",
 		"the-recap",
 		"the-summary",
 		"the-tour",
 		"update-the-section",
+		"what-it-asks",
+		"what-it-writes",
 		"when-factoryjson-is-already-there",
 		"without-a-terminal-or-as-a-script"
 	],
@@ -340,9 +359,14 @@
 	"joining": ["good-to-know", "join-a-repo-that-uses-nightjar", "steps"],
 	"limits": [
 		"a-session-that-fails-for-a-passing-reason",
+		"a-ticket",
 		"every-limit-its-default-and-its-key",
 		"limits",
+		"other-sessions",
+		"the-day-and-tries-after-a-fault",
+		"the-review-and-the-draft",
 		"what-no-setting-changes",
+		"when-one-build-waits",
 		"when-the-run-pauses"
 	],
 	"logbook": [
@@ -657,7 +681,14 @@
 		"what-it-answers",
 		"what-it-does"
 	],
-	"proof": ["proof-a-tickets-tests-run-on-the-base"],
+	"proof": [
+		"a-runner-other-than-vitest",
+		"proof-a-tickets-tests-run-on-the-base",
+		"turn-it-on",
+		"what-youll-see",
+		"when-a-test-is-not-proven",
+		"when-there-is-no-proof-run"
+	],
 	"pull-request": [
 		"a-secret-the-code-host-refuses",
 		"ask-for-changes",
@@ -670,7 +701,13 @@
 		"without-a-go",
 		"your-move"
 	],
-	"red-check": ["the-report-feature", "when-the-check-is-red"],
+	"red-check": [
+		"setup-runs-again",
+		"the-base-run",
+		"the-flake-re-run",
+		"the-report-feature",
+		"when-the-check-is-red"
+	],
 	"retro": [
 		"corrections",
 		"learn-from-failures-nightjar-retro",
@@ -835,6 +872,7 @@
 		"the-check-stayed-red-after-a-ticket",
 		"the-connection-drops-while-nightjar-runs",
 		"the-costs-look-about-twice-what-they-should",
+		"the-nightjar-section-in-your-agent-file-is-out-of-date",
 		"troubleshooting"
 	],
 	"trusting-the-check": [

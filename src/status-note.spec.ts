@@ -291,7 +291,7 @@ describe('waitingCommentText', () => {
 			'Nightjar ran it in the new worktree',
 			'**Next step**',
 			'Logbook: nightjar ui → #12 (on the machine that ran it)',
-			'_Built by [Nightjar](https://nonameolsson.github.io/nightjar/troubleshooting/)._'
+			'_Built by [Nightjar](https://nonameolsson.github.io/nightjar/docs/troubleshooting/)._'
 		].map((part) => text.indexOf(part));
 		expect(order.every((at) => at >= 0)).toBe(true);
 		expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -704,7 +704,7 @@ describe('statusNoteText', () => {
 			'**Next step**',
 			'**Earlier runs**',
 			'Logbook:',
-			'_Built by [Nightjar](https://nonameolsson.github.io/nightjar/pull-request/)._'
+			'_Built by [Nightjar](https://nonameolsson.github.io/nightjar/docs/pull-request/)._'
 		].map((part) => note.indexOf(part));
 		expect(order.every((at) => at >= 0)).toBe(true);
 		expect([...order].sort((a, b) => a - b)).toEqual(order);

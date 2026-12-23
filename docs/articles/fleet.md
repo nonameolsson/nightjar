@@ -2,7 +2,7 @@
 
 A Feature has stopped three times: is it the Feature, the machine or the factory? The Fleet, where you [watch from afar](learn/watching.md), lists each Feature still in play with the [Cause](learn/the-cause.md) of its last stop, so you can Stop it, [Give the Go](learn/signals-and-the-go.md) again or Take it over.
 
-This is the one place [`nightjar ui`](reference/cli.md#nightjar-ui) writes to your Tracker.
+Give the Go and Take over write to your Tracker, in your name, and only when you press them.
 
 ![The Fleet in nightjar ui](https://nonameolsson.github.io/nightjar/pictures/fleet.png)
 
