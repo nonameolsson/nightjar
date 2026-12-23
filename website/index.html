@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Nightjar: order it tonight, review it at breakfast</title>
+		<meta
+			name="claude:search"
+			content="A landing page for Nightjar, a command-line software factory. A hotel door hanger works as an order card: tick the Tickets, give the Go, and watch one night of building end in a draft pull request. Pink, oxblood, butter yellow and ballpoint blue."
+		/>
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta
+			name="description"
+			content="Nightjar builds your backlog while you are away. Write the work as an issue, give it the Go, and come back to a draft pull request your own tests have passed."
+		/>
+		<meta name="theme-color" content="#f6a8b8" />
+		<link
+			rel="preload"
+			href="fonts/yeseva-one-400-latin.woff2"
+			as="font"
+			type="font/woff2"
+			crossorigin
+		/>
+		<link rel="stylesheet" href="style.css" />
+	</head>
+	<body>
+		<a class="skip" href="#main">Skip to the page</a>
+
+		<div class="door" id="door" data-phase="evening">
+			<header class="bar">
+				<a class="wordmark" href="#door">Nightjar</a>
+				<nav aria-label="Page">
+					<a href="#why">Why</a>
+					<a href="#night">The night</a>
+					<a href="#morning">The morning</a>
+					<a href="#rules">House rules</a>
+					<a class="out" href="https://github.com/nonameolsson/nightjar">GitHub</a>
+				</nav>
+			</header>
+
+			<main id="main" class="hero">
+				<div class="pitch">
+					<h1><span>Order it tonight.</span> <span>Review it at breakfast.</span></h1>
+					<p class="lead">
+						Nightjar builds your backlog while you’re away from the keyboard. Write the work as an
+						issue and give it the Go. Claude Code builds it on your own machine, your own tests
+						check it, and you come back to a draft pull request.
+					</p>
+					<div class="install">
+						<code id="cmd">npm i -g @nonameolsson/nightjar</code>
+						<button type="button" class="pen" data-copy="cmd">Copy</button>
+					</div>
+					<p class="fine">
+						Open source. For GitHub and Azure DevOps, on macOS, Linux and WSL2. Runs on your own
+						Claude plan.
+					</p>
+				</div>
+
+				<div class="hang">
+					<div class="sway">
+						<form class="hanger" id="order" aria-labelledby="order-title">
+							<h2 id="order-title">Please build overnight</h2>
+							<p class="field"><span>Feature</span> <b class="hand">#42 Sign-in page fixes</b></p>
+							<fieldset>
+								<legend>Tickets</legend>
+								<label data-ticket="43">
+									<input type="checkbox" checked />
+									<span class="box" aria-hidden="true"
+										><svg viewBox="0 0 24 24">
+											<path d="M3 13.5c2.6 2 4 4.200 5.200 7C11 13 15.500 6.500 22 2" /></svg
+									></span>
+									<span class="name">Say why a sign-in failed</span>
+									<span class="stamp" aria-hidden="true"></span>
+								</label>
+								<label data-ticket="44">
+									<input type="checkbox" checked />
+									<span class="box" aria-hidden="true"
+										><svg viewBox="0 0 24 24">
+											<path d="M3 13.5c2.6 2 4 4.200 5.200 7C11 13 15.500 6.500 22 2" /></svg
+									></span>
+									<span class="name">Remember the email field</span>
+									<span class="stamp" aria-hidden="true"></span>
+								</label>
+								<label data-ticket="45">
+									<input type="checkbox" checked />
+									<span class="box" aria-hidden="true"
+										><svg viewBox="0 0 24 24">
+											<path d="M3 13.5c2.6 2 4 4.200 5.200 7C11 13 15.500 6.500 22 2" /></svg
+									></span>
+									<span class="name">Add a show password button</span>
+									<span class="stamp" aria-hidden="true"></span>
+								</label>
+							</fieldset>
+							<p class="field"><span>Requests</span> <b class="hand">leave the merging to me</b></p>
+							<div class="foot">
+								<div class="ask">
+									<button type="submit" class="pen wide" id="go">Give the Go</button>
+									<p id="hint">Try it: one made-up night in ten seconds.</p>
+								</div>
+								<div class="log" id="log" hidden>
+									<b class="clock" id="clock" aria-hidden="true">18:10</b>
+									<p id="line" role="status"></p>
+									<p class="after" id="after" hidden>
+										<a href="#morning">Read the draft</a>
+										<button type="button" id="again">Start over</button>
+									</p>
+								</div>
+							</div>
+						</form>
+						<span class="knob" aria-hidden="true"></span>
+					</div>
+				</div>
+			</main>
+		</div>
+
+		<section class="why" id="why">
+			<div class="wrap">
+				<div class="say">
+					<h2>An agent works for as long as you sit there</h2>
+					<p>
+						It can do the small, well-understood work in your backlog. But it asks, it wanders, and
+						it says “done” when the tests are red. So you stay in the chair, and your evening goes
+						to watching.
+					</p>
+				</div>
+				<ol class="evening" aria-label="An evening with a coding agent">
+					<li>
+						<time>19:04</time>
+						<p>Should I keep the old endpoint?</p>
+						<b class="hand">yes, keep it</b>
+					</li>
+					<li>
+						<time>19:21</time>
+						<p>All done!</p>
+						<b class="hand">three tests are red</b>
+					</li>
+					<li>
+						<time>19:46</time>
+						<p>Fixed. I also upgraded a library you had pinned.</p>
+						<b class="hand">please put it back</b>
+					</li>
+					<li>
+						<time>20:30</time>
+						<p>Shall I continue?</p>
+						<b class="hand">yes. still here.</b>
+					</li>
+				</ol>
+				<p class="turn">
+					Nightjar takes the chair. You say what you want once, on the issue tracker you already
+					use, and it does the building, checking and fixing without you.
+				</p>
+			</div>
+		</section>
+
+		<section class="night" id="night">
+			<div class="wrap">
+				<h2>What goes on after you leave</h2>
+				<ol class="hours">
+					<li>
+						<time>18:12</time>
+						<div>
+							<h3>It works behind a locked door</h3>
+							<p>
+								Nightjar takes the Feature you gave the Go and makes its own copy of your repo. The
+								agent builds one Ticket at a time in there, in a sandbox with no network. Your
+								checkout is never touched.
+							</p>
+						</div>
+						<ul class="slip tries" aria-label="What the agent may run">
+							<li><code>npm test</code> <span class="ok">allowed</span></li>
+							<li><code>npm install left-pad</code> <span class="no">refused</span></li>
+							<li><code>git push origin main</code> <span class="no">refused</span></li>
+						</ul>
+					</li>
+					<li>
+						<time>18:58</time>
+						<div>
+							<h3>“Done” means your tests pass</h3>
+							<p>
+								The agent’s word counts for nothing. After every Ticket, Nightjar runs your repo’s
+								own check. Red goes back to the agent with the failures. Green becomes one commit.
+							</p>
+						</div>
+						<ul class="slip" aria-label="The check on Ticket 44">
+							<li>
+								<span><code>npm test</code></span> <span class="no">3 failed</span>
+							</li>
+							<li class="mid">Sent back with the three errors</li>
+							<li>
+								<span><code>npm test</code></span> <span class="ok">all passed</span>
+							</li>
+							<li class="mid">Committed as Ticket #44</li>
+						</ul>
+					</li>
+					<li>
+						<time>19:40</time>
+						<div>
+							<h3>Someone else reads it first</h3>
+							<p>
+								Whoever wrote the code is its worst judge. So two fresh readers go through the whole
+								change: one holds it to your coding rules, the other to what you asked for. What
+								they can have fixed is fixed before you see it.
+							</p>
+						</div>
+						<dl class="slip readers">
+							<dt>Your rules</dt>
+							<dd>A color is written out where the theme has one. <span class="ok">Fixed</span></dd>
+							<dt>Your request</dt>
+							<dd>No test shows the email survives a reload. <span class="ok">Test added</span></dd>
+						</dl>
+					</li>
+					<li>
+						<time>23:05</time>
+						<div>
+							<h3>Stuck? It asks, and gets on with the next one</h3>
+							<p>
+								A question lands as a comment on the issue, with the next step spelled out. The rest
+								of your queue keeps moving. Answer from your phone, give the Go again, and Nightjar
+								picks up where it stopped.
+							</p>
+						</div>
+						<div class="slip letter">
+							<p>
+								Ticket #61 doesn’t say which date format the export uses. ISO, or the one in the
+								user’s settings?
+							</p>
+							<b class="hand">ISO please</b>
+						</div>
+					</li>
+				</ol>
+			</div>
+		</section>
+
+		<section class="morning" id="morning">
+			<div class="wrap">
+				<h2>What’s waiting at breakfast</h2>
+				<p class="lead">
+					One draft pull request for each Feature, written to be read over coffee. It opens with
+					what only you can decide.
+				</p>
+				<div class="tray">
+					<article class="pr" aria-label="An example draft pull request">
+						<header>
+							<h3>Sign-in page fixes <span>#51</span></h3>
+							<p><i>Draft</i> 3 Tickets, one commit each, and a Review fix</p>
+						</header>
+						<div class="move">
+							<h4>Your move</h4>
+							<p>Should the email be remembered on a shared computer?</p>
+							<ul>
+								<li><b>A</b> Only when “Remember me” is ticked. <em>Recommended</em></li>
+								<li><b>B</b> Always.</li>
+							</ul>
+							<p class="reply"><b class="hand">a, thanks</b></p>
+						</div>
+						<table>
+							<tbody>
+								<tr>
+									<th scope="row">Built</th>
+									<td>3 of 3 Tickets</td>
+								</tr>
+								<tr>
+									<th scope="row">Check</th>
+									<td>Passed at <code>7ef6dbb</code></td>
+								</tr>
+								<tr>
+									<th scope="row">Review</th>
+									<td>2 issues fixed, 1 left to you</td>
+								</tr>
+							</tbody>
+						</table>
+						<h4>Check these choices</h4>
+						<p>
+							<b>#45</b> The password hides again when the form is sent, as the Ticket didn’t say.
+						</p>
+					</article>
+					<div class="notes">
+						<div>
+							<h3>Decide with one letter</h3>
+							<p>
+								When there’s a real choice to make, you get the options and a recommendation. Reply
+								“a” and Nightjar carries it out.
+							</p>
+						</div>
+						<div>
+							<h3>See where it guessed</h3>
+							<p>
+								A Ticket never says everything. Each gap the agent filled by itself is listed, so
+								you know where to look twice.
+							</p>
+						</div>
+						<div>
+							<h3>Talk back</h3>
+							<p>
+								Request changes as you would from a colleague. Nightjar answers your comments in a
+								new commit.
+							</p>
+						</div>
+					</div>
+				</div>
+				<figure>
+					<picture class="window">
+						<source
+							media="(max-width: 640px)"
+							srcset="pictures/today-phone.jpg"
+							width="780"
+							height="796"
+						/>
+						<img
+							src="pictures/today.jpg"
+							width="1896"
+							height="1120"
+							loading="lazy"
+							alt="The Today view: one Feature waits on a decision, one has a merge conflict, one stopped on a machine problem, and one is building its second of three Tickets."
+						/>
+					</picture>
+					<figcaption>
+						<h3>One page for the whole night</h3>
+						<p>
+							Run <code>nightjar ui</code> to see what needs you, what is building and what got
+							done, in that order. When something stopped, it names the cause and your next move.
+							Shown with sample data.
+						</p>
+					</figcaption>
+				</figure>
+			</div>
+		</section>
+
+		<section class="rules" id="rules">
+			<div class="notice">
+				<h2>House rules</h2>
+				<p>Posted on the back of every door.</p>
+				<ul>
+					<li><b>It never merges.</b> The last word on your code is yours.</li>
+					<li><b>It starts nothing on its own.</b> No Go from you, no work.</li>
+					<li><b>The agent has no network.</b> It can’t push, install or browse.</li>
+					<li>
+						<b>It keeps to a budget.</b> Every Ticket has a cap, and you set the limit for a day.
+					</li>
+					<li>
+						<b>It waits its turn.</b> When your Claude plan is used up it pauses, and goes on after
+						the reset.
+					</li>
+					<li><b>It stays at your place.</b> Your machine, your logins, your plan.</li>
+				</ul>
+			</div>
+		</section>
+
+		<section class="menu" id="menu">
+			<div class="wrap">
+				<h2>Also on the menu</h2>
+				<dl>
+					<div>
+						<dt>Bug hunts</dt>
+						<dd>
+							Point it at an issue and it posts the cause, with how to reproduce it. Builds nothing.
+						</dd>
+					</div>
+					<div>
+						<dt>Your own steps</dt>
+						<dd>
+							Prove a bug with a test first, or end with a security scan. Fifteen Workflows come
+							ready.
+						</dd>
+					</div>
+					<div>
+						<dt>Standing orders</dt>
+						<dd>An alert, a webhook or a Monday morning can write the Feature for you.</dd>
+					</div>
+					<div>
+						<dt>Fresh drafts</dt>
+						<dd>Let it mend red CI and merge conflicts on its own drafts until you step in.</dd>
+					</div>
+					<div>
+						<dt>Many rooms</dt>
+						<dd>One run can build across many repos, and several Features side by side.</dd>
+					</div>
+					<div>
+						<dt>Ask the desk</dt>
+						<dd>Ask “why did #42 stop?” in a Claude Code conversation and get the answer there.</dd>
+					</div>
+				</dl>
+			</div>
+		</section>
+
+		<section class="checkin" id="start">
+			<div class="wrap">
+				<div>
+					<h2>Hang one out tonight</h2>
+					<p class="lead">
+						Setup looks at your repo, suggests the answers and offers a small, safe first Feature: a
+						line in your README. It takes about ten minutes.
+					</p>
+					<p class="need">
+						You need Node 24, git, Claude Code signed in, and <code>gh</code> or <code>az</code>.
+						Linux and WSL2 also need <code>bubblewrap</code> and <code>socat</code>.
+					</p>
+				</div>
+				<ol class="steps">
+					<li>
+						<p>Install it</p>
+						<div class="cmd">
+							<code id="c1">npm i -g @nonameolsson/nightjar</code>
+							<button type="button" data-copy="c1">Copy</button>
+						</div>
+					</li>
+					<li>
+						<p>Set up your repo and build a first Feature</p>
+						<div class="cmd">
+							<code id="c2">nightjar init</code>
+							<button type="button" data-copy="c2">Copy</button>
+						</div>
+					</li>
+					<li>
+						<p>Leave it running, and go home</p>
+						<div class="cmd">
+							<code id="c3">nightjar --watch</code>
+							<button type="button" data-copy="c3">Copy</button>
+						</div>
+					</li>
+				</ol>
+			</div>
+			<footer>
+				<span class="wordmark">Nightjar</span>
+				<a href="https://github.com/nonameolsson/nightjar">GitHub</a>
+				<a href="https://nonameolsson.github.io/nightjar/">Documentation</a>
+				<a href="https://nonameolsson.github.io/nightjar/changelog/">Changelog</a>
+				<a href="https://github.com/nonameolsson/nightjar/blob/main/LICENSE">MIT licence</a>
+			</footer>
+		</section>
+
+		<script>
+			{
+				const $ = (id) => document.getElementById(id);
+
+				for (const button of document.querySelectorAll('[data-copy]')) {
+					button.addEventListener('click', async () => {
+						const code = $(button.dataset.copy);
+						try {
+							await navigator.clipboard.writeText(code.textContent);
+							button.textContent = 'Copied';
+						} catch {
+							// no clipboard here: leave the command selected for the person to copy
+							getSelection().selectAllChildren(code);
+							button.textContent = 'Selected';
+						}
+						setTimeout(() => (button.textContent = 'Copy'), 1800);
+					});
+				}
+
+				// One made-up night, played on the door hanger: each beat is a time, a sentence and what it stamps on a Ticket.
+				const door = $('door');
+				const order = $('order');
+				const still = matchMedia('(prefers-reduced-motion: reduce)');
+				const rows = [...order.querySelectorAll('[data-ticket]')];
+				const ticked = () => rows.filter((row) => row.querySelector('input').checked);
+				const stampOf = (id) => order.querySelector(`[data-ticket="${id}"]`);
+				let timer = 0;
+				let frame = 0;
+
+				const night = (ids) => {
+					const beats = [{ at: 1092, say: 'Nightjar takes #42, on a branch of its own.' }];
+					let at = 1092;
+					for (const id of ids) {
+						beats.push({ at: at + 1, say: `Building Ticket #${id}.`, id, mark: 'building' });
+						if (id === '44') {
+							beats.push({ at: at + 18, say: 'Three tests fail. Back it goes.', id, mark: 'red' });
+							at += 11;
+						}
+						at += 19;
+						beats.push({ at, say: 'Your tests pass. Committed.', id, mark: 'built' });
+					}
+					beats.push({ at: at + 8, say: 'Two fresh readers go through it all.' });
+					beats.push({ at: at + 20, say: 'The draft pull request is open.' });
+					beats.push({ at: 1440 + 450, say: '', end: true });
+					return beats;
+				};
+
+				const show = (minutes) => {
+					const m = Math.round(minutes) % 1440;
+					$('clock').textContent =
+						`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+				};
+				const roll = (from, to, ms) => {
+					cancelAnimationFrame(frame);
+					const start = performance.now();
+					const step = (now) => {
+						const t = Math.min(1, (now - start) / ms);
+						show(from + (to - from) * (1 - (1 - t) ** 3));
+						if (t < 1) frame = requestAnimationFrame(step);
+					};
+					frame = requestAnimationFrame(step);
+				};
+				const stamp = (beat) => {
+					if (beat.mark === undefined) return;
+					const row = stampOf(beat.id);
+					row.dataset.mark = beat.mark;
+					row.querySelector('.stamp').textContent = {
+						building: 'building',
+						red: '3 failed',
+						built: 'built'
+					}[beat.mark];
+				};
+				const morning = (count) => {
+					door.dataset.phase = 'morning';
+					$('line').textContent =
+						`Good morning. ${count === 1 ? 'One Ticket is' : `${count === 2 ? 'Two' : 'Three'} Tickets are`} built, and a draft is waiting.`;
+					$('after').hidden = false;
+				};
+				const play = (beats, i, count) => {
+					const beat = beats[i];
+					if (beat.end) {
+						roll(beats[i - 1].at, beat.at, 1400);
+						timer = setTimeout(() => morning(count), 1100);
+						return;
+					}
+					roll(i === 0 ? 1090 : beats[i - 1].at, beat.at, 450);
+					$('line').textContent = beat.say;
+					stamp(beat);
+					timer = setTimeout(
+						() => play(beats, i + 1, count),
+						beat.mark === 'building' ? 650 : 1000
+					);
+				};
+
+				order.addEventListener('submit', (event) => {
+					event.preventDefault();
+					const ids = ticked().map((row) => row.dataset.ticket);
+					if (ids.length === 0 || door.dataset.phase !== 'evening') return;
+					const beats = night(ids);
+					order.querySelector('fieldset').disabled = true;
+					order.querySelector('.ask').hidden = true;
+					$('log').hidden = false;
+					if (still.matches) {
+						beats.forEach(stamp);
+						show(beats.at(-1).at);
+						morning(ids.length);
+						return;
+					}
+					door.dataset.phase = 'night';
+					play(beats, 0, ids.length);
+				});
+
+				order.addEventListener('change', () => {
+					const none = ticked().length === 0;
+					$('go').disabled = none;
+					$('hint').textContent = none
+						? 'Tick a Ticket first. Nightjar builds only what you ask for.'
+						: 'Try it: one made-up night in ten seconds.';
+				});
+
+				$('again').addEventListener('click', () => {
+					clearTimeout(timer);
+					cancelAnimationFrame(frame);
+					door.dataset.phase = 'evening';
+					for (const row of rows) {
+						delete row.dataset.mark;
+						row.querySelector('.stamp').textContent = '';
+					}
+					order.querySelector('fieldset').disabled = false;
+					order.querySelector('.ask').hidden = false;
+					$('log').hidden = true;
+					$('after').hidden = true;
+					$('go').focus();
+				});
+			}
+		</script>
+	</body>
+</html>
