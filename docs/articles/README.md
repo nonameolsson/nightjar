@@ -29,6 +29,9 @@ Nightjar builds your repo's Features while nobody is at the keyboard, and opens 
 
 - [Write a Feature](write-a-feature.md): you are writing real work for Nightjar
 - [Make Features from Sources](sources.md): you want alerts, webhooks or a schedule to make Features
+- [Fix errors from Sentry](sentry.md): you want a Feature for each error Sentry alerts on
+- [Fix red dependency bumps](dependency-bots.md): Dependabot's or Renovate's pull requests go red
+- [Investigate Alertmanager alerts](alertmanager.md): you want the cause of a Prometheus alert looked into
 - [One Feature, many repos](many-repos.md): you build in several repos, or name which repo a Feature builds in
 - [Onboard a repo](onboard.md): your repo has issues from before Nightjar
 - [Join a repo that uses Nightjar](joining.md): someone else already set it up
@@ -66,7 +69,10 @@ Nightjar builds your repo's Features while nobody is at the keyboard, and opens 
 - [Change `factory.json`](configure.md): you want to change what the repo's `factory.json` says, or look up one of its keys
 - [Your own settings](settings.md): you want to change your daily limit, how many Features build at once, or whose Features to build
 - [The Nightjar App](nightjar-app.md): you want Nightjar's comments and drafts on GitHub to come from an App, not from your own login
-- [Workflows](workflows.md): you want extra Steps in a build, such as a bug repro, new tests, a security scan or a changelog entry
+- [Workflows](workflows.md): you want extra Steps in a build, or a prompt of your own on every Ticket
+- [Ready-made Workflows](shipped-workflows.md): you want a bug repro, new tests, a security scan or a changelog entry, without writing the Workflow
+- [Move to a new library or version](migrate.md): you want your code moved to a new major version, library or API
+- [Show the running app to a build](running-app.md): you want screenshots in the draft, or an agent to look at your screens
 - [Another Tracker or Code host](another-tracker.md): your Tracker or Code host is neither GitHub nor Azure DevOps
 - [GitHub Project](github-project.md): you want to see each Feature with its Tickets on GitHub
 - [Custom Adapter modules](../custom-adapters.md): you are writing that Adapter module
