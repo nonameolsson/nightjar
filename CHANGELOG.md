@@ -2,6 +2,14 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-23 — Added — Dusk, a second look for nightjar ui
+
+Give `nightjar ui` the colours, typefaces and nightjar of the docs site.
+
+Press **Dusk** at the foot of the sidebar, and **Quiet** to go back. It has a light and a dark version, so it works with System, Light and Dark. Each browser keeps its own choice, and Quiet stays the default. In a wide, tall window the bird is awake while Nightjar builds and asleep while it does not.
+
+Decision: `docs/adr/0063-nightjar-ui-has-a-second-look-dusk.md`.
+
 ## 2026-12-23 — Fixed — A Session knows how long its answer may be
 
 A Session is told the length limits of its answer before it writes it, so fewer builds are lost at the last step.
