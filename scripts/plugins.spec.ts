@@ -246,24 +246,24 @@ describe('the nightjar-session plugin', () => {
 });
 
 describe('the commands the docs give for the plugin and a local install', () => {
-	const install = readFileSync(join('docs', 'articles', 'install.md'), 'utf8');
+	const quickStart = readFileSync(join('docs', 'articles', 'claude-code.md'), 'utf8');
 	const mcp = readFileSync(join('docs', 'articles', 'mcp.md'), 'utf8');
 
 	it('installs at project scope a plugin this marketplace lists, by the marketplace`s name', () => {
 		const [, plugin, market, scope] =
-			/^claude plugin install ([a-z-]+)@([a-z-]+) --scope ([a-z]+)$/m.exec(install) ?? [];
+			/^claude plugin install ([a-z-]+)@([a-z-]+) --scope ([a-z]+)$/m.exec(quickStart) ?? [];
 		expect(entry(plugin ?? '')).toBeDefined();
 		expect(market).toBe(marketplace.name);
 		expect(scope).toBe('project');
-		expect(install).toContain(
+		expect(quickStart).toContain(
 			'`--scope` takes `user`, `project` or `local`; `user` is the default'
 		);
 	});
 
 	it('adds, under extraKnownMarketplaces, the marketplace `/plugin marketplace add` adds', () => {
-		const repo = /^\/plugin marketplace add (\S+)$/m.exec(install)?.[1];
+		const repo = /^\/plugin marketplace add (\S+)$/m.exec(quickStart)?.[1];
 		const block =
-			/```json[^\n]*\n(\{\n {2}"extraKnownMarketplaces"[\s\S]*?)```/.exec(install)?.[1] ?? '';
+			/```json[^\n]*\n(\{\n {2}"extraKnownMarketplaces"[\s\S]*?)```/.exec(quickStart)?.[1] ?? '';
 		const settings = z
 			.object({
 				extraKnownMarketplaces: z.record(
