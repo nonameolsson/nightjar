@@ -14,6 +14,14 @@ Read the docs on a phone with the text near the top, and let the Next button tak
 
 Tables and commands now fit a phone's width, or show a shadow where there is more to scroll to. Search understands more words, such as "upgrade" or "jira", in `nightjar ui`'s Handbook too. On the site it closes with a button on a phone, and points somewhere when nothing matches. A Learn page says how far along Learn it is, and a long reference page lists the entries of the section you are reading.
 
+## 2026-12-23 — Added — Dusk, a second look for nightjar ui
+
+Give `nightjar ui` the colours, typefaces and nightjar of the docs site.
+
+Press **Dusk** at the foot of the sidebar, and **Quiet** to go back. It has a light and a dark version, so it works with System, Light and Dark. Each browser keeps its own choice, and Quiet stays the default. In a wide, tall window the bird is awake while Nightjar builds and asleep while it does not.
+
+Decision: `docs/adr/0063-nightjar-ui-has-a-second-look-dusk.md`.
+
 ## 2026-12-23 — Fixed — A Session knows how long its answer may be
 
 A Session is told the length limits of its answer before it writes it, so fewer builds are lost at the last step.
