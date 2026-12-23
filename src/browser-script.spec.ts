@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { browserScript, MORPH_SCRIPT, serverValues } from './browser-script.js';
+import { browserScript, MORPH_SCRIPT, SCROLLERS_SCRIPT, serverValues } from './browser-script.js';
 
 // The page's scripts, read from src/browser/ as the JavaScript a page inlines.
 describe('browserScript', () => {
@@ -28,6 +28,11 @@ describe('browserScript', () => {
 		expect(source).toContain('const root: HTMLElement | undefined');
 		expect(js).not.toContain('HTMLElement | undefined');
 		expect(js).toContain('const root = document.documentElement');
+	});
+
+	it('has the views’ page fit the boxes that scroll after each swap, by the name the scrollers script gives', () => {
+		expect(SCROLLERS_SCRIPT.source).toContain('function fitScrollers(');
+		expect(browserScript('page').source).toContain('fitScrollers()');
 	});
 
 	it('writes nothing a page could read as the end of its script', () => {
