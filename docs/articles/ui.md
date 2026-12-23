@@ -26,7 +26,7 @@ The **?** button at the top of every view opens **How this works**, which explai
 
 A Ticket that waits on a Ticket of another Feature says so in a muted line, such as `Waits on #472, a Ticket of Feature #471 · draft open · #520` ([A Feature that waits on another Feature](troubleshooting.md#a-feature-that-waits-on-another-feature)).
 
-Tracker text shows as Markdown with its HTML stripped, so a body can't run anything on the page. The page only reads the Tracker. It never assigns, comments or changes a state (ADR 0009, ADR 0002).
+Tracker text shows as Markdown with its HTML stripped, so a body can't run anything on the page. The page writes to the Tracker only when you press a button that says so, such as Give the Go, Take over or **Make this the Feature**. It never assigns a Feature or changes a state (ADR 0002).
 
 ## Today
 
