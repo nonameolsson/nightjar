@@ -98,5 +98,11 @@
 			"serve-the-app-and-reach-localhost": "articles/running-app.md#serve-the-app-and-reach-localhost",
 			"screenshots-as-evidence-capture": "articles/running-app.md#screenshots-as-evidence-capture"
 		}
+	},
+	"configure": {
+		"anchors": {
+			"on-azure-devops": "articles/configure.md#azure-devops",
+			"slow-ci-or-a-slow-dev-server": "articles/configure.md#publish-take-ready-drafts-out-of-draft"
+		}
 	}
 }
