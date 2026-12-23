@@ -51,7 +51,7 @@ Nightjar builds your repo's Features while nobody is at the keyboard, and opens 
 - [The Fleet](fleet.md): Stop, Give the Go again or Take over a Build
 - [Measures](measures.md): how well the factory has worked, and what to change first
 - [The Logbook](logbook.md): what a build did, Session by Session
-- [Open the page on your phone](phone.md): [`nightjar ui`](reference/cli.md#nightjar-ui) away from your desk
+- [Open the page on your phone](phone.md): read [`nightjar ui`](reference/cli.md#nightjar-ui) away from your desk
 - [Talk to Nightjar from Claude Code](mcp.md): ask about the builds, or give the Go, in a conversation
 - [Nightjar in your Claude Code status line](status-line.md): what Nightjar builds now, under your prompt
 
