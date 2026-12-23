@@ -1130,7 +1130,7 @@ async function startFeature(
 	return run.build();
 }
 
-// A person pressed Undo it on a Tripwire on the Feature page (docs/adr/0062): before setup, the Preflight or any Ticket, the build puts each file they asked to undo back as its base has it, as one commit of its own, and the Logbook says the undo landed, which settles the call. The push after the build's Tickets takes the commit to the draft.
+// A person pressed Undo it on a Tripwire on the Feature page (docs/adr/0063): before setup, the Preflight or any Ticket, the build puts each file they asked to undo back as its base has it, as one commit of its own, and the Logbook says the undo landed, which settles the call. The push after the build's Tickets takes the commit to the draft.
 async function undoTripwires(
 	deps: Pick<Deps, 'logbook' | 'say'>,
 	tree: Pick<Worktree, 'at' | 'undoFiles'>,

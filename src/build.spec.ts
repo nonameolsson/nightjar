@@ -17250,7 +17250,7 @@ describe('the opening of the draft pull request body', () => {
 		// the full sections stay further down
 		expect(body).toContain('## Tripwires');
 		expect(body).toContain('### Still open');
-		// the Review's question comes before the Tripwire, so it is the hand-back's Cause (docs/adr/0062)
+		// the Review's question comes before the Tripwire, so it is the hand-back's Cause (docs/adr/0063)
 		expect(handedCauses(world)).toEqual(['review']);
 	});
 
@@ -17755,7 +17755,7 @@ describe('a Tripwire a person was shown', () => {
 	});
 });
 
-// a person pressed Keep this change or Undo it on the Tripwire's step on the Feature page, then gave the Go (docs/adr/0062)
+// a person pressed Keep this change or Undo it on the Tripwire's step on the Feature page, then gave the Go (docs/adr/0063)
 describe('a Tripwire a person kept or undid on the Feature page', () => {
 	const PACKAGE = '{"scripts":{"check":"true"}}\n';
 	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';

@@ -360,7 +360,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		line: z.number().optional(),
 		pattern: z.string().optional()
 	}),
-	// a person's call on a Tripwire, made on the Feature page of `nightjar ui` (docs/adr/0062): `keep` the change to `file`, whose content id was `content` (null for a file the branch deleted), which lifts its Tripwire while the file has that content, or `undo` it, which the next build does as a commit of its own; `by` is who made the call, and the entry's `at` when
+	// a person's call on a Tripwire, made on the Feature page of `nightjar ui` (docs/adr/0063): `keep` the change to `file`, whose content id was `content` (null for a file the branch deleted), which lifts its Tripwire while the file has that content, or `undo` it, which the next build does as a commit of its own; `by` is who made the call, and the entry's `at` when
 	z.object({
 		kind: z.literal('tripwireCall'),
 		file: z.string(),

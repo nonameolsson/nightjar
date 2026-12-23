@@ -138,7 +138,7 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 
 - `src/ui.ts` is the server and the views, on 127.0.0.1. It draws on the server, and pushes each change as an event. `src/ui-command.ts` starts it.
 - **Reads:** `.factory/`, the Tracker (`src/ui-tracker.ts`, ADR 0009) and the Code host (`src/ui-pulls.ts`, ADR 0014). A failed read keeps the last answer and says how old it is.
-- **Writes:** only the Fleet's actions (`src/ui-fleet-actions.ts`, ADR 0021), a reply to an Open issue (`src/ui-reply.ts`, ADR 0054), a Survey's Feature (`src/ui-survey-make.ts`, ADR 0044) and a Keep or Undo on a Tripwire, written to the Logbook (`src/ui-tripwire.ts`, ADR 0062). Each refuses a request from another site.
+- **Writes:** only the Fleet's actions (`src/ui-fleet-actions.ts`, ADR 0021), a reply to an Open issue (`src/ui-reply.ts`, ADR 0054), a Survey's Feature (`src/ui-survey-make.ts`, ADR 0044) and a Keep or Undo on a Tripwire, written to the Logbook (`src/ui-tripwire.ts`, ADR 0063). Each refuses a request from another site.
 - **Views:** `src/ui-views.ts` is the one list of them. The larger ones have a module each: `src/ui-fleet.ts`, `src/ui-measures-tab.ts`, `src/ui-survey.ts`, `src/ui-workflows.ts`, `src/ui-handbook.ts` and `src/ui-changelog.ts`.
 - **A Feature's Logbook page** is `src/ui-logbook-map.ts` and the `src/ui-logbook-*.ts` files. `src/ui-map.ts` is the drawing it shares with the Workflows page.
 - **A Session's page** is `src/ui-transcript.ts` and the `src/ui-session-*.ts` files, over the `src/session-*.ts` readers.

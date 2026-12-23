@@ -1,4 +1,4 @@
-// The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009). It also holds the words of a hand-back's Hand-back steps, which a waiting card and the Feature page list, numbered, with Give the Go last (docs/adr/0062).
+// The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009). It also holds the words of a hand-back's Hand-back steps, which a waiting card and the Feature page list, numbered, with Give the Go last (docs/adr/0063).
 import { blockingStateWords, type BlockedTicket, type BlockingState } from './blocking-words.js';
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import type { Cause, HandBackStep } from './cause.js';
@@ -231,7 +231,7 @@ export function stepName(step: HandBackStep, open: readonly OpenIssue[] = []): s
 	return STEP_NAMES[step.cause];
 }
 
-// Whether a step holds Give the Go until it is settled: a question only the person can answer (their Open issues of a Review, the Preflight's questions), as a Go before the answer builds without it and a pick can change the branch (docs/adr/0062). A Review step is settled once every one of the person's issues has a reply the page sent (`sent`, by question); a Review that left the person none asks the Go itself. Any other step's own move ends with the Go, so it does not hold it.
+// Whether a step holds Give the Go until it is settled: a question only the person can answer (their Open issues of a Review, the Preflight's questions), as a Go before the answer builds without it and a pick can change the branch (docs/adr/0063). A Review step is settled once every one of the person's issues has a reply the page sent (`sent`, by question); a Review that left the person none asks the Go itself. Any other step's own move ends with the Go, so it does not hold it.
 export function holdsTheGo(
 	step: HandBackStep,
 	open: readonly OpenIssue[],
