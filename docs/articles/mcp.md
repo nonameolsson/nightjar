@@ -10,7 +10,7 @@ The `nightjar` plugin starts it for you ([The Nightjar skills](write-a-feature.m
 claude mcp add nightjar -- nightjar mcp
 ```
 
-With Nightjar as a dev dependency and no global install, add it through `npx --no-install` ([In Claude Code](install.md#in-claude-code) says why):
+With Nightjar as a dev dependency and no global install, add it through `npx --no-install` ([Which Nightjar the plugin runs](claude-code.md#which-nightjar-the-plugin-runs) says why):
 
 ```bash
 claude mcp add nightjar -- npx --no-install nightjar mcp

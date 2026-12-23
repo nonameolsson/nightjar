@@ -20,8 +20,8 @@ Each item has one Reference entry, whose anchor is its name. An entry says what 
 Each way has its own quick start, first in the index:
 
 - The CLI on GitHub (`first-feature.md`).
-- The CLI on Azure DevOps.
-- Nightjar from Claude Code: the plugin, the skills, `nightjar mcp`.
+- The CLI on Azure DevOps (`azure-devops.md`).
+- Nightjar from Claude Code: the plugin, the skills, `nightjar mcp` (`claude-code.md`).
 - A custom Adapter module (`docs/custom-adapters.md`).
 - A client that reads a run through `/run`, or checks Tickets through `/tickets`.
 
