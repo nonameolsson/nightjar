@@ -21,7 +21,7 @@ $38.77 lost or reworked, 52% of the $73.88 spent; $24.50 of it yours to fix
 ▲ $22.81 more than the 30 days before (29% of spend then)
 ```
 
-**Yours to fix** leaves out what no change to your repo prevents. That is a Build that was stopped, and one that met a [Passing fault](learn/the-cause.md).
+**Yours to fix** leaves out Builds that were stopped or met a [Passing fault](learn/the-cause.md), since no change to your repo prevents those.
 
 **Change first** names the one or two rows with the most money yours to fix. Press one to open its row, which says what to change.
 

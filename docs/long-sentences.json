@@ -1,6 +1,5 @@
 {
 	"docs/articles/configure.md": 2,
-	"docs/articles/diagnose.md": 11,
 	"docs/articles/factory-folder.md": 1,
 	"docs/articles/github-project.md": 1,
 	"docs/articles/logbook.md": 1,
@@ -9,10 +8,8 @@
 	"docs/articles/onboard.md": 1,
 	"docs/articles/preflight.md": 2,
 	"docs/articles/pull-request.md": 6,
-	"docs/articles/retro.md": 12,
 	"docs/articles/settings.md": 4,
 	"docs/articles/sources.md": 11,
-	"docs/articles/survey.md": 7,
 	"docs/articles/the-go.md": 3,
 	"docs/articles/troubleshooting.md": 5,
 	"docs/articles/ui.md": 6,
