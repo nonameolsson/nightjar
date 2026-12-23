@@ -186,6 +186,12 @@ function entryReason(e: LogbookEntry, feedback: boolean): string | null {
 			return e.end === 'merged'
 				? `it merged ${e.base} into the branch`
 				: `it found merging ${e.base} would conflict`;
+		case 'catchUp':
+			return e.end === 'merged'
+				? `it took in ${e.base}, which holds the branch's merged pull request`
+				: e.end === 'conflicts'
+					? `it found the branch's merged pull request in ${e.base} clashes with the branch`
+					: `it found nothing to take in from ${e.base} for the branch's merged pull request`;
 		case 'buildStarted':
 			return e.by === 'feedback'
 				? 'it had just started a Feedback round'
