@@ -15,9 +15,9 @@ Open: where it is served from beside the docs site.
 
 ## Direction contract
 
-THESIS: You order work the way you order hotel breakfast: fill in a card, hang it on the door, and it is there in the morning. Refuses the dark terminal hero.
-OWN-WORLD: Pink is the evening, oxblood the night, butter yellow the morning. Ballpoint blue is always the person: what they write, tick and press. Yeseva One for display, Familjen Grotesk for text, Reenie Beanie for the person's handwriting, Fragment Mono for commands alone.
-STORY: Watching an agent costs you the evening; Nightjar works the night by your rules; a draft pull request waits, and the merge is yours. They copy the install command.
-FIRST VIEWPORT: The page is a panelled door. The headline and the install command stand at the left; at the right a door hanger on a brass knob is a working order card with three Tickets to tick and Give the Go, which plays one night: the door darkens, the Tickets are stamped built, and morning comes.
-FORM: Own candidate, first of the grounded list. seed: none (unavailable), as concept-seed waits on the person's telemetry answer.
-FINISH: "unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance"
+THESIS: Your backlog is woven overnight, one row at a time, and red tests are unpicked and woven again. A mill is a factory and makes cloth, so one picture carries both the software factory and the bird. Refuses the dark terminal hero.
+OWN-WORLD: Folk weave, drawn stitch by stitch on canvas from letter patterns in the page's script: no image files and no gradients. Pink is the evening, oxblood the night, butter yellow the morning, and blue is the bird, the buttons and the close. Red is only a failed or refused thing. Schibsted Grotesk, heavy, for everything read; Fragment Mono for commands alone.
+STORY: You were never meant to stand at the loom all evening; Nightjar works the night by your rules; a draft pull request waits, and the merge is yours. They copy the install command.
+FIRST VIEWPORT: The headline at the left, the pitch and the install command at the right, and under them a cloth the width of the page, on which a nightjar with spread wings is woven while the clock runs from 18:10 to 07:30. Weave it again replays it. Reduced motion shows the finished cloth.
+FORM: The fourth prototype, picked by the owner over a door hanger, a night train and a product-first page, in the door hanger's colors. seed: none.
+FINISH: No finish review by a second reader yet.
