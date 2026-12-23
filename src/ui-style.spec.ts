@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ratio, type Rgba } from '../scripts/site/contrast.js';
 import { CAUSE_FAMILIES, CAUSES } from './cause.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { ownLogin } from './fakes/login.js';
@@ -23,6 +24,7 @@ import { workflowMain, workflowsMain } from './ui-workflows.js';
 ownLogin();
 import { BUILD_STATE_WORDS } from './ui-fleet.js';
 import { VIEWS } from './ui-views.js';
+import { lookAnswer } from './ui-look.js';
 import { SHEETS, STYLE } from './ui-style.js';
 
 // A `display` rule on a `tr` can outrank `tr[hidden] { display: none; }` and bring back a filtered row.
@@ -246,10 +248,21 @@ describe('the page stylesheet', () => {
 		);
 	});
 
-	it('has no banner and draws no image but the data: icon mask', () => {
+	it('has no banner and draws no image but the data: icon mask, and asks for a file only for the Dusk look', () => {
 		expect(STYLE).not.toContain('.banner');
 		expect(STYLE).not.toContain('background-image');
-		expect(STYLE).not.toMatch(/url\((?!"data:)/);
+		const files = [...STYLE.matchAll(/url\("(?!data:)([^"]*)"\)/g)].map((m) => m[1] ?? '');
+		expect(STYLE).not.toMatch(/url\((?!")/);
+		expect(new Set(files)).toEqual(
+			new Set([
+				'/look/schibsted-grotesk-latin.woff2',
+				'/look/fragment-mono-400-latin.woff2',
+				'/look/bird.svg',
+				'/look/bird-asleep.svg'
+			])
+		);
+		// each is one the page serves
+		for (const file of files) expect(lookAnswer(file), file).not.toBeNull();
 	});
 
 	it('cuts the repo named after a title with an ellipsis, in one line', () => {
@@ -757,21 +770,123 @@ describe('the page stylesheet', () => {
 		expect(used.filter((curve) => !allowed.includes(curve))).toEqual([]);
 	});
 
+	// the Dusk look's tokens in a scheme: its light block, its dark one under the machine's scheme, or the one a held dark theme takes
+	const dusk = (selector: string) =>
+		STYLE.split('\n').find((l) => l.startsWith(`${selector} { color-scheme: `)) ?? 'missing';
+	const DUSK_LIGHT = ':root[data-look="dusk"]';
+	const DUSK_DARK = ':root[data-look="dusk"]:not([data-theme="light"])';
+	const DUSK_HELD = ':root[data-look="dusk"][data-theme="dark"]';
+	const hexes = (line: string): Record<string, string> =>
+		Object.fromEntries(
+			[...line.matchAll(/--([\w-]+): (#[0-9a-f]{6});/g)].map(([, k = '', v = '']) => [k, v])
+		);
+
+	it('gives the Dusk look every colour token Quiet has, light and dark, and the same dark ones under a held theme', () => {
+		const names = (line: string) =>
+			Object.keys(hexes(line)).filter((k) => !['moon', 'side-ask'].includes(k));
+		const quiet = names(STYLE.split('\n').find((l) => l.startsWith(':root {')) ?? '');
+		expect(quiet.length).toBeGreaterThan(10);
+		expect(names(dusk(DUSK_LIGHT))).toEqual(quiet);
+		expect(names(dusk(DUSK_DARK))).toEqual(quiet);
+		expect(dusk(DUSK_LIGHT)).toContain('color-scheme: light;');
+		expect(STYLE).toContain(
+			`@media (prefers-color-scheme: dark) {\n${DUSK_DARK} { color-scheme: dark;`
+		);
+		expect(dusk(DUSK_HELD).slice(DUSK_HELD.length)).toBe(dusk(DUSK_DARK).slice(DUSK_DARK.length));
+	});
+
+	it('meets WCAG AA contrast in the Dusk look, on the page, the sidebar, the lit window and the factory', () => {
+		const rgba = (hex = '#000000'): Rgba => [
+			parseInt(hex.slice(1, 3), 16),
+			parseInt(hex.slice(3, 5), 16),
+			parseInt(hex.slice(5, 7), 16),
+			1
+		];
+		const shared = hexes(
+			STYLE.split('\n').find((l) => l.startsWith(':root[data-look="dusk"] { --sans:')) ?? ''
+		);
+		const least = (t: Record<string, string>, ink: string, ground: string, want: number) => {
+			expect(t[ink], ink).toBeDefined();
+			expect(t[ground], ground).toBeDefined();
+			expect(ratio(rgba(t[ink]), rgba(t[ground])), `${ink} on ${ground}`).toBeGreaterThanOrEqual(
+				want
+			);
+		};
+		for (const line of [dusk(DUSK_LIGHT), dusk(DUSK_DARK)]) {
+			const t = { ...hexes(line), ...shared };
+			for (const ink of ['ink', 'muted', 'accent', 'ask', 'blue-ink', 'built', 'fault'])
+				for (const ground of ['bg', 'surface-2', 'surface-3']) least(t, ink, ground, 4.5);
+			for (const ink of ['ink', 'muted'])
+				for (const ground of ['canvas', 'side-hover']) least(t, ink, ground, 4.5);
+			for (const code of ['code-keyword', 'code-string', 'code-number', 'code-comment'])
+				for (const ground of ['bg', 'surface-2']) least(t, code, ground, 4.5);
+			for (const mark of ['blue', 'purple', 'gray', 'nav-orange', 'pending'])
+				for (const ground of ['bg', 'surface-2']) least(t, mark, ground, 3);
+			for (const mark of ['side-ask', 'fault', 'nav-orange']) least(t, mark, 'canvas', 3);
+			for (const text of ['on-lit', 'lit-muted', 'lit-accent']) least(t, text, 'lit', 4.5);
+			for (const mark of ['lit-ask', 'lit-fault']) least(t, mark, 'lit', 3);
+			for (const text of ['on-pen', 'on-pen-soft'])
+				for (const ground of ['pen', 'pen-down']) least(t, text, ground, 4.5);
+		}
+	});
+
+	it('draws the Dusk look’s focus ring in the ink of what is around a control, never the lit window’s, so it shows beside every one', () => {
+		const rules = STYLE.split('\n').filter((l) => l.includes('[data-look="dusk"]'));
+		const ring = rules.filter((l) => l.includes(':focus-visible'));
+		expect(ring).toHaveLength(1);
+		expect(ring[0]).toContain('{ outline-color: var(--ring); }');
+		// the page's ink, which the test above holds to 4.5:1 on Paper, the surfaces and the Canvas; white on the factory's wall, held on both blues; and on butter only where a repo's entry draws the ring inside itself
+		const set = rules.flatMap((l) => {
+			const value = /--ring: ([^;]+);/.exec(l)?.[1];
+			return value === undefined ? [] : [[l.trim().split(' {')[0], value]];
+		});
+		expect(set).toEqual([
+			[':root[data-look="dusk"]', 'var(--ink)'],
+			['[data-look="dusk"] .side-repos a[aria-current="page"]', 'var(--on-lit)'],
+			['[data-look="dusk"] .side-foot:not(.hb-foot)', 'var(--on-pen)']
+		]);
+	});
+
+	it('draws the nightjar awake only while the run builds, and leaves the roof out where it would take an entry’s room', () => {
+		expect(STYLE).toContain('.side-foot:has([data-building]) { --bird: url("/look/bird.svg"); }');
+		expect(STYLE.match(/--bird: url/g)).toHaveLength(2);
+		for (const query of [
+			'(max-height: 859px)',
+			'(pointer: coarse) and (max-height: 899px)',
+			'(pointer: coarse) and (max-height: 1119px)',
+			'(forced-colors: active)'
+		])
+			expect(STYLE, query).toMatch(
+				new RegExp(
+					`@media ${query.replace(/[()]/g, '\\$&')} \\{\\n\\t\\[data-look="dusk"\\] \\.side[^\\n]*::before \\{ content: none; \\}`
+				)
+			);
+	});
+
+	it('marks a switch’s pressed button in forced colors, which drop its fill', () => {
+		expect(STYLE).toContain(
+			'.theme button[aria-pressed="true"] { background: Highlight; color: HighlightText; }'
+		);
+	});
+
 	it('holds the same colours as DESIGN.md, which is derived from it', () => {
 		// a colour token on :root: a hex or rgba value, not a mix, a share, a shadow or a font
-		const tokens = (scheme: 'light' | 'dark'): Record<string, string> => {
-			const root =
-				STYLE.match(new RegExp(`^:root \\{ color-scheme: ${scheme};(.*)\\}$`, 'm'))?.[1] ?? '';
-			return Object.fromEntries(
+		const tokens = (scheme: 'light' | 'dark'): Record<string, string> =>
+			colorsOf(
+				STYLE.match(new RegExp(`^:root \\{ color-scheme: ${scheme};(.*)\\}$`, 'm'))?.[1] ?? ''
+			);
+		const colorsOf = (root: string): Record<string, string> =>
+			Object.fromEntries(
 				[...root.matchAll(/--([\w-]+): (#[0-9a-f]+|rgba\([^)]*\));/gi)].map(
 					([, k = '', v = '']) => [k, v]
 				)
 			);
-		};
 		// DESIGN.md's frontmatter `colors:`, by scheme: `    key: "value"` under `  light:` and `  dark:`
 		const front =
 			readFileSync(new URL('../DESIGN.md', import.meta.url), 'utf8').split('\n---')[0] ?? '';
-		const colors = (scheme: 'light' | 'dark'): Record<string, string> => {
+		const colors = (
+			scheme: 'light' | 'dark' | 'dusk-light' | 'dusk-dark'
+		): Record<string, string> => {
 			const block = front.split(`\n  ${scheme}:\n`)[1]?.split(/\n(?! {4})/)[0] ?? '';
 			return Object.fromEntries(
 				[...block.matchAll(/^ {4}([\w-]+): "([^"]+)"$/gm)].map(([, k = '', v = '']) => [k, v])
@@ -779,6 +894,8 @@ describe('the page stylesheet', () => {
 		};
 		expect(colors('light')).toEqual(tokens('light'));
 		expect(colors('dark')).toEqual(tokens('dark'));
+		expect(colors('dusk-light')).toEqual(colorsOf(dusk(DUSK_LIGHT)));
+		expect(colors('dusk-dark')).toEqual(colorsOf(dusk(DUSK_DARK)));
 		expect(Object.keys(tokens('light')).length).toBeGreaterThan(10);
 	});
 

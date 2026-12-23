@@ -58,6 +58,21 @@ body:has(#panels[data-view="today"]) .view-head[data-place="today"], body:has(#p
 .theme button[aria-pressed="true"] { background: var(--bg); box-shadow: var(--shadow-card); color: var(--ink); }
 .theme button::before { height: 14px; mask-size: 14px 14px; width: 14px; }
 .theme button[aria-pressed="true"]::before { color: var(--ink); }
+/* the look switch says its two choices in words, as no drawing would; it and the theme switch share the foot's last row */
+.side-switches { align-items: center; display: flex; flex: none; flex-wrap: wrap; gap: var(--space-2); padding: 0 0 0 var(--space-2); }
+.side-switches .theme { margin: 0; }
+.look button { font-family: inherit; font-size: var(--text-2xs); font-weight: 500; padding: 0 var(--space-2); width: auto; }
+.look button::before { content: none; }
+.look button:hover { color: var(--ink); }
+.theme button:focus-visible { outline-offset: 0; }
+/* forced colors drop every fill, and with them the pressed button and the drawn icons: both take the system's own colours */
+@media (forced-colors: active) {
+	.theme button { forced-color-adjust: none; color: ButtonText; }
+	.theme button::before, .theme button:hover::before { color: ButtonText; }
+	.theme button[aria-pressed="true"] { background: Highlight; color: HighlightText; }
+	.theme button[aria-pressed="true"]::before { color: HighlightText; }
+	.theme button:focus-visible { outline-color: ButtonText; }
+}
 /* the Repos: a long list scrolls inside its own section, which gives up height before the views and Workflows do, so both stay in reach with twenty repos; a repo's name is what follows the last slash, the project it shares with the rest left to its title; the select is for the compact bar */
 .side-repos { flex: 0 1 auto; min-height: 58px; overflow-y: auto; scrollbar-width: thin; }
 .side-repos a:focus-visible { outline-offset: -2px; }

@@ -144,6 +144,7 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 - **A Session's page** is `src/ui-transcript.ts` and the `src/ui-session-*.ts` files, over the `src/session-*.ts` readers.
 - **In the browser:** `src/browser/` is the page's scripts. `src/browser-script.ts` puts them in the page, and `src/browser/morph.ts` swaps in new content so focus and scroll stay.
 - **Styles:** `src/styles/`, inlined as one stylesheet by `src/ui-style.ts`. See [DESIGN.md](../DESIGN.md) and ADR 0052.
+- **The Dusk look:** `src/styles/dusk.css`; `src/ui-look.ts` serves its typefaces and its bird under `/look/`. See ADR 0063.
 
 ## The docs
 

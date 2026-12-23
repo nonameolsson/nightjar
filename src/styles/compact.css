@@ -5,7 +5,7 @@
 	#top, .pagebar { border-bottom: 1px solid var(--line); }
 	.side { align-items: center; border-bottom: 1px solid var(--line); flex-direction: row; gap: var(--space-4); min-height: 44px; overflow: visible; padding: var(--space-1_5) var(--gut); }
 	.side :is(a[data-view], .side-pages a, a.away, .side-repos a)::before { content: none; }
-	.theme { margin: 0; }
+	.side-switches { flex-wrap: nowrap; padding: 0; }
 	.mark { flex: none; padding: 0; }
 	/* one row that scrolls sideways where it does not fit, never a second line; its padding keeps the focus ring inside the scroll, and it holds what is placed in it (a link's words for a screen reader), so nothing in it widens the page */
 	.side-in { align-items: center; flex-direction: row; gap: var(--space-0_5); margin: -3px 0; min-width: 0; overflow-x: auto; padding: 3px var(--space-0_5); position: relative; scrollbar-width: thin; }
