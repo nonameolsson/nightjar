@@ -15,9 +15,10 @@ import {
 } from '../../src/handbook/reader.js';
 import { CHANGELOG } from '../../src/handbook/handbook.js';
 import { searchFor, type SearchEntry } from '../../src/handbook/search.js';
+import { DOCS } from './home.js';
 import { BASE, serveSite } from './serve.js';
 
-// A page of the site: its folder under site-dist/ ('' for the index), its title, and the Markdown it is built from.
+// A page of the docs: its folder under site-dist/docs/ ('' for the index), its title, and the Markdown it is built from.
 export interface SitePage {
 	readonly folder: string;
 	readonly title: string;
@@ -99,8 +100,10 @@ interface Site {
 	readonly origin: string;
 	readonly home: SitePage;
 	readonly articles: readonly SitePage[];
-	// a page's address: `url('run/')`
+	// a docs page's address: `url('run/')`
 	readonly url: (path: string) => string;
+	// an address from the site's root, where the showcase page is and the docs were
+	readonly root: (path: string) => string;
 	// a fresh browser context, whose requests off the origin are refused and kept in `left`
 	readonly context: (options?: BrowserContextOptions) => Promise<BrowserContext>;
 	readonly left: string[];
@@ -175,7 +178,7 @@ const CHECKS: readonly Check[] = [
 		name: '⌘K opens search, finds a heading, and Enter lands on it',
 		run: async (site) => {
 			const entries = SearchEntries.parse(
-				JSON.parse(readFileSync(join(OUT, 'search.json'), 'utf8'))
+				JSON.parse(readFileSync(join(OUT, DOCS, 'search.json'), 'utf8'))
 			);
 			const target = lonelyHeading(entries);
 			assert.ok(target !== undefined, 'search.json has no heading of its own words');
@@ -191,7 +194,7 @@ const CHECKS: readonly Check[] = [
 			await page.waitForURL(site.url('changelog/'));
 			assert.equal((await page.locator('main.article h1').textContent())?.trim(), 'Changelog');
 			const entries = SearchEntries.parse(
-				JSON.parse(readFileSync(join(OUT, 'search.json'), 'utf8'))
+				JSON.parse(readFileSync(join(OUT, DOCS, 'search.json'), 'utf8'))
 			);
 			const first = entries.find((e) => e.kind === 'heading' && e.article === 'Changelog');
 			if (first === undefined) {
@@ -384,6 +387,52 @@ const CHECKS: readonly Check[] = [
 		}
 	},
 	{
+		name: 'the showcase page is at the root, fits a phone, and plays its night to the draft',
+		run: async (site) => {
+			const page = await newPage(site, { viewport: { width: 390, height: 844 } });
+			const faults: string[] = [];
+			page.on('pageerror', (e) => faults.push(e.message));
+			page.on('response', (r) => {
+				if (r.status() >= 400) faults.push(`${String(r.status())} ${r.url()}`);
+			});
+			await page.goto(site.root(''));
+			assert.match((await page.locator('h1').textContent()) ?? '', /night shift/);
+			assert.equal(
+				await page.evaluate('document.documentElement.scrollWidth <= innerWidth'),
+				true,
+				'the page scrolls sideways at 390px'
+			);
+			await page.locator('footer').scrollIntoViewIfNeeded();
+			await page.locator('header[data-phase="night"]').waitFor({ state: 'attached' });
+			await page
+				.locator('header[data-phase="morning"]')
+				.waitFor({ state: 'attached', timeout: 20_000 });
+			assert.deepEqual(faults, []);
+		}
+	},
+	{
+		name: "a docs page's address from before the docs moved lands on it, anchor kept, and with JavaScript off too",
+		run: async (site) => {
+			const page = await newPage(site);
+			for (const a of site.articles) {
+				await page.goto(site.root(`${a.folder}/#kept`));
+				await page.waitForURL(site.url(`${a.folder}/#kept`));
+			}
+			await page.goto(site.root('changelog/'));
+			await page.waitForURL(site.url('changelog/'));
+			// a page gone before the move goes on to where its facts went
+			await page.goto(site.root('going-further/#tune-the-review'));
+			await page.waitForURL(site.url('configure/#review'));
+			// an anchor of the docs' index, which was at the root
+			await page.goto(site.root('#write-work'));
+			await page.waitForURL(site.url('#write-work'));
+
+			const off = await newPage(site, { javaScriptEnabled: false });
+			await off.goto(site.root('words/'));
+			await off.waitForURL(site.url('words/'));
+		}
+	},
+	{
 		name: "with JavaScript off an Article's full text is there",
 		run: async (site) => {
 			const page = await newPage(site, { javaScriptEnabled: false });
@@ -414,6 +463,12 @@ const CHECKS: readonly Check[] = [
 					const samples = Samples.parse(await page.evaluate(SAMPLE));
 					found.push(...shortfalls(samples).map((s) => `${scheme} /${path}: ${s}`));
 				}
+				// the showcase page, narrow enough that its words stand on a background and not on a drawing, whose color the check cannot see
+				await page.setViewportSize({ width: 1200, height: 800 });
+				await page.goto(site.root(''));
+				const front = Samples.parse(await page.evaluate(SAMPLE));
+				found.push(...shortfalls(front).map((s) => `${scheme} showcase: ${s}`));
+				await page.setViewportSize({ width: 1280, height: 720 });
 				// the search dialog, open with results
 				await page.goto(site.url(''));
 				await page.keyboard.press('ControlOrMeta+k');
@@ -461,7 +516,8 @@ export async function testSite(): Promise<boolean> {
 		origin: server.origin,
 		home: { folder: '', title: plain(index.article.title), file: INDEX },
 		articles: articlePages(index),
-		url: (path) => `${server.origin}${BASE}${path}`,
+		url: (path) => `${server.origin}${BASE}${DOCS}/${path}`,
+		root: (path) => `${server.origin}${BASE}${path}`,
 		left,
 		context: async (options) => {
 			const context = await browser.newContext(options);

@@ -71,6 +71,17 @@ describe('footer', () => {
 		}
 	});
 
+	it('links the docs under docs/, and still reads a comment from when they were at the root', () => {
+		expect(footer('the-go')).toContain('https://nonameolsson.github.io/nightjar/docs/the-go/');
+		const root = 'https://nonameolsson.github.io/nightjar';
+		const old = `Done.\n\n---\n_Built by [Nightjar](${root}/the-go/)._`;
+		expect(endsWithFooter(old)).toBe(true);
+		expect(withoutFooter(old)).toBe('Done.');
+		expect(withoutTermLinks(`A [Ticket](${root}/words/#term-ticket) waits.`)).toBe(
+			'A Ticket waits.'
+		);
+	});
+
 	it('reads as Nightjar’s, with or without the link, and comes off whole', () => {
 		const old = 'Done.\n\n---\n_Built by Nightjar._';
 		expect(endsWithFooter(old)).toBe(true);

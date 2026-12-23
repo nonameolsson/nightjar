@@ -5,10 +5,20 @@ import { SITE_STYLE } from './style.js';
 export const REDIRECT_SCRIPT = 'redirect.js';
 
 // A gone page's page: its targets already resolved to addresses relative to it.
-export function redirectPage(to: string, anchors: Readonly<Record<string, string>>): string {
-	const data = escape(JSON.stringify(anchors));
+export const redirectPage = (to: string, anchors: Readonly<Record<string, string>>): string =>
+	sendOn(
+		to,
+		html`data-anchors="${escape(JSON.stringify(anchors))}"`,
+		html`Its topics now have pages of their own.`
+	);
+
+// The page at a docs page's old address (scripts/site/home.ts): the page itself moved to `to`, so the reader keeps their anchor.
+export const movedPage = (to: string): string =>
+	sendOn(to, html`data-keep-anchor="yes"`, html`The docs have a new address.`);
+
+function sendOn(to: string, where: Html, why: Html): string {
 	return html`<!doctype html>
-<html lang="en" data-to="${escape(to)}" data-anchors="${data}">
+<html lang="en" data-to="${escape(to)}" ${where}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -21,22 +31,23 @@ ${styleElement(SITE_STYLE)}
 <body>
 <main class="lost">
 <h1>This page has moved</h1>
-<p>Its topics now have pages of their own. <a href="${escape(to)}">Go to where it went</a>.</p>
+<p>${why} <a href="${escape(to)}">Go to where it went</a>.</p>
 </main>
 </body>
 </html>
 ` satisfies Html;
 }
 
-// site-dist/redirect.js: sends the reader to where the address's anchor went. On a gone page it sends any other anchor to the page's own target; on a page the site still has, it leaves any other anchor be, and listens for one followed later. It runs in the head, before the page draws.
+// site-dist/redirect.js: sends the reader to where the address's anchor went. On a gone page it sends any other anchor to the page's own target, and on a page that moved whole it keeps the anchor; on a page the site still has, it leaves any other anchor be, and listens for one followed later. It runs in the head, before the page draws.
 export const redirectScript = (): string => `(function () {
 	var root = document.documentElement;
 	var anchors = JSON.parse(root.getAttribute('data-anchors') || '{}');
 	var to = root.getAttribute('data-to');
+	var keep = root.getAttribute('data-keep-anchor') === 'yes';
 	function go() {
 		var anchor = decodeURIComponent(location.hash.slice(1));
 		if (Object.prototype.hasOwnProperty.call(anchors, anchor)) location.replace(anchors[anchor]);
-		else if (to !== null) location.replace(to);
+		else if (to !== null) location.replace(to + (keep ? location.hash : ''));
 	}
 	go();
 	if (to === null) addEventListener('hashchange', go);

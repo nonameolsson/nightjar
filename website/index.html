@@ -1,0 +1,1081 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Nightjar: the night shift for your backlog</title>
+		<meta
+			name="claude:search"
+			content="A landing page for Nightjar, a command-line software factory. A large flat-drawn nightjar rests on a blue factory roof while one night plays: the sky darkens, a window lights for each Ticket, one turns red when tests fail, and a draft pull request comes out by morning. Pink, oxblood, butter yellow and blue."
+		/>
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta
+			name="description"
+			content="Nightjar builds your backlog overnight. It starts when you give the Go and ends with a draft pull request your own tests have passed."
+		/>
+		<meta name="theme-color" content="#f6a8b8" />
+		<link rel="stylesheet" href="style.css" />
+	</head>
+	<body>
+		<header class="top" id="night" data-phase="morning">
+			<div class="in">
+				<a class="mark" href="#top">Nightjar</a>
+				<nav aria-label="Page">
+					<a href="#stops">The shift</a>
+					<a href="#arrival">The piece</a>
+					<a href="#rules">Care label</a>
+					<a class="keep" href="https://github.com/nonameolsson/nightjar">GitHub</a>
+				</nav>
+			</div>
+
+			<div class="in pitch" id="top">
+				<h1>The night shift for your backlog</h1>
+				<div>
+					<p class="lead">
+						Write the work as an issue. When you leave for the day, give it the Go. Nightjar has
+						Claude Code build it on your own machine, runs your tests on every piece, and has a
+						draft pull request ready by morning.
+					</p>
+					<div class="cmd">
+						<code id="c0">npm i -g @nonameolsson/nightjar</code>
+						<button type="button" data-copy="c0">Copy</button>
+					</div>
+				</div>
+			</div>
+
+			<div class="scene">
+				<svg
+					class="night"
+					viewBox="0 0 1440 500"
+					role="img"
+					aria-label="A large nightjar resting on the roof of a factory, with one lit window for each of three Tickets."
+				>
+					<circle class="disc" cx="1050" cy="190" r="185" />
+					<g class="puffs">
+						<circle cx="725" cy="92" r="16" />
+						<circle cx="725" cy="92" r="22" />
+						<circle cx="725" cy="92" r="28" />
+					</g>
+					<path d="M700 330V112H750V330Z" fill="#1a2799" />
+					<path d="M692 100H758V122H692Z" fill="#2233c4" />
+					<path
+						d="M0 500V278L80 320V215L280 320V215L480 320V215L680 320H800V200L1440 320V500Z"
+						fill="#2233c4"
+					/>
+					<path d="M98 246L238 320H98ZM298 246L438 320H298ZM498 246L638 320H498Z" fill="#1a2799" />
+					<path d="M800 200L1440 320V334L800 214Z" fill="#1a2799" />
+					<path
+						d="M1016 246l-10-22M1036 250l-8-24"
+						stroke="#3f0a1f"
+						stroke-width="8"
+						stroke-linecap="round"
+					/>
+					<g transform="translate(832 44) rotate(7) scale(.84)">
+						<defs>
+							<clipPath id="nb">
+								<path
+									d="M4 104 C16 88 32 74 50 62 C82 28 138 16 186 32 C262 44 366 96 500 172 L480 212 C400 214 330 226 262 222 C170 218 100 196 64 150 C48 132 22 116 4 104Z"
+								/>
+							</clipPath>
+							<clipPath id="nw">
+								<path
+									d="M176 92 C214 66 276 78 336 108 C420 146 500 180 590 206 C540 214 450 214 380 204 C300 196 226 180 192 148 C176 132 168 108 176 92Z"
+								/>
+							</clipPath>
+							<clipPath id="nt"><path d="M400 140L640 226L628 246L400 212Z" /></clipPath>
+						</defs>
+						<path d="M400 150 L640 226 L628 246 L400 212Z" fill="#8c2546" />
+						<path clip-path="url(#nt)" d="M440 130h14l-14 130h-14z" fill="#3f0a1f" />
+						<path clip-path="url(#nt)" d="M480 130h14l-14 130h-14z" fill="#ee8ea3" />
+						<path clip-path="url(#nt)" d="M520 130h14l-14 130h-14z" fill="#3f0a1f" />
+						<path clip-path="url(#nt)" d="M560 130h14l-14 130h-14z" fill="#ee8ea3" />
+						<path d="M604 215L640 226L628 246L594 241Z" fill="#ffe9ed" />
+						<path
+							d="M4 104 C16 88 32 74 50 62 C82 28 138 16 186 32 C262 44 366 96 500 172 L480 212 C400 214 330 226 262 222 C170 218 100 196 64 150 C48 132 22 116 4 104Z"
+							fill="#8c2546"
+						/>
+						<g clip-path="url(#nb)">
+							<path d="M84 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M108 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path d="M132 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M156 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path d="M180 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M204 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path d="M228 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M252 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path d="M276 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M300 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path d="M324 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M348 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path
+								d="M0 104C40 96 60 120 110 124C150 126 178 104 200 60L200 0L0 0Z"
+								fill="#5b1731"
+							/>
+							<path
+								d="M44 60C90 22 150 14 214 36"
+								fill="none"
+								stroke="#3f0a1f"
+								stroke-width="9"
+								stroke-linecap="round"
+								stroke-dasharray="26 10"
+							/>
+							<path
+								d="M62 54C100 34 150 30 206 50"
+								fill="none"
+								stroke="#3f0a1f"
+								stroke-width="9"
+								stroke-linecap="round"
+								stroke-dasharray="26 10"
+							/>
+							<path
+								d="M2 104C40 108 68 130 112 134C140 136 160 128 172 118C168 146 142 164 112 160C78 156 40 126 2 104Z"
+								fill="#ffe9ed"
+							/>
+						</g>
+						<path
+							d="M176 92 C214 66 276 78 336 108 C420 146 500 180 590 206 C540 214 450 214 380 204 C300 196 226 180 192 148 C176 132 168 108 176 92Z"
+							fill="#5b1731"
+						/>
+						<g clip-path="url(#nw)">
+							<g transform="translate(322 186) rotate(5)">
+								<path
+									d="M0 -10H230Q256 -6 268 2Q250 10 220 10H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<path d="M74 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M104 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M134 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M164 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M194 -9h12l-5 11h-12z" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(318 169) rotate(9)">
+								<path
+									d="M0 -10H230Q256 -6 268 2Q250 10 220 10H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<path d="M83 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M113 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M143 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M173 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M203 -9h12l-5 11h-12z" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(314 152) rotate(13)">
+								<path
+									d="M0 -10H230Q256 -6 268 2Q250 10 220 10H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<path d="M92 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M122 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M152 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M182 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M212 -9h12l-5 11h-12z" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(310 135) rotate(17)">
+								<path
+									d="M0 -10H230Q256 -6 268 2Q250 10 220 10H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<path d="M101 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M131 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M161 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M191 -9h12l-5 11h-12z" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(366 142) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(363 168) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(360 194) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(357 220) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(354 246) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(318 125) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(315 151) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(312 177) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(309 203) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(306 229) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(270 108) rotate(18)">
+								<path
+									d="M0 -14H31Q56 -14 56 0Q56 14 31 14H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="37" cy="0" r="6" fill="#ffd766" />
+							</g>
+							<g transform="translate(267 132) rotate(18)">
+								<path
+									d="M0 -14H31Q56 -14 56 0Q56 14 31 14H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="37" cy="0" r="6" fill="#ffd766" />
+							</g>
+							<g transform="translate(264 156) rotate(18)">
+								<path
+									d="M0 -14H31Q56 -14 56 0Q56 14 31 14H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="37" cy="0" r="6" fill="#ffd766" />
+							</g>
+							<g transform="translate(261 180) rotate(18)">
+								<path
+									d="M0 -14H31Q56 -14 56 0Q56 14 31 14H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="37" cy="0" r="6" fill="#ffd766" />
+							</g>
+							<g transform="translate(258 204) rotate(18)">
+								<path
+									d="M0 -14H31Q56 -14 56 0Q56 14 31 14H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="37" cy="0" r="6" fill="#ffd766" />
+							</g>
+							<g transform="translate(226 92) rotate(18)">
+								<path
+									d="M0 -13H30Q54 -13 54 0Q54 13 30 13H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="36" cy="0" r="5" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(223 114) rotate(18)">
+								<path
+									d="M0 -13H30Q54 -13 54 0Q54 13 30 13H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="36" cy="0" r="5" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(220 136) rotate(18)">
+								<path
+									d="M0 -13H30Q54 -13 54 0Q54 13 30 13H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="36" cy="0" r="5" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(217 158) rotate(18)">
+								<path
+									d="M0 -13H30Q54 -13 54 0Q54 13 30 13H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="36" cy="0" r="5" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(214 180) rotate(18)">
+								<path
+									d="M0 -13H30Q54 -13 54 0Q54 13 30 13H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="36" cy="0" r="5" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(146 63) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(143 85) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(140 107) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(137 129) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(134 151) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(131 173) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+						</g>
+						<path
+							d="M190 82C250 62 330 98 420 142"
+							fill="none"
+							stroke="#ffe9ed"
+							stroke-width="9"
+							stroke-linecap="round"
+						/>
+						<path d="M4 104C14 92 26 84 40 82L46 104C32 108 16 108 4 104Z" fill="#3f0a1f" />
+						<path
+							d="M8 105C44 106 74 128 116 130"
+							fill="none"
+							stroke="#3f0a1f"
+							stroke-width="5"
+							stroke-linecap="round"
+						/>
+						<circle cx="104" cy="84" r="31" fill="#3f0a1f" />
+						<g class="eye">
+							<circle cx="104" cy="84" r="25" fill="#ffd766" />
+							<circle cx="101" cy="84" r="14" fill="#3f0a1f" />
+							<circle cx="95" cy="77" r="5" fill="#fff" />
+						</g>
+						<path
+							class="lid"
+							d="M79 86Q104 100 129 86"
+							fill="none"
+							stroke="#ee8ea3"
+							stroke-width="5"
+							stroke-linecap="round"
+						/>
+					</g>
+					<g class="ticket-window" data-ticket="43">
+						<rect x="800" y="350" width="42" height="40" rx="3" />
+						<rect x="850" y="350" width="42" height="40" rx="3" />
+						<rect x="900" y="350" width="42" height="40" rx="3" />
+						<rect x="800" y="398" width="42" height="40" rx="3" />
+						<rect x="850" y="398" width="42" height="40" rx="3" />
+						<rect x="900" y="398" width="42" height="40" rx="3" />
+						<text x="871" y="474">#43</text>
+					</g>
+					<g class="ticket-window" data-ticket="44">
+						<rect x="975" y="350" width="42" height="40" rx="3" />
+						<rect x="1025" y="350" width="42" height="40" rx="3" />
+						<rect x="1075" y="350" width="42" height="40" rx="3" />
+						<rect x="975" y="398" width="42" height="40" rx="3" />
+						<rect x="1025" y="398" width="42" height="40" rx="3" />
+						<rect x="1075" y="398" width="42" height="40" rx="3" />
+						<text x="1046" y="474">#44</text>
+					</g>
+					<g class="ticket-window" data-ticket="45">
+						<rect x="1150" y="350" width="42" height="40" rx="3" />
+						<rect x="1200" y="350" width="42" height="40" rx="3" />
+						<rect x="1250" y="350" width="42" height="40" rx="3" />
+						<rect x="1150" y="398" width="42" height="40" rx="3" />
+						<rect x="1200" y="398" width="42" height="40" rx="3" />
+						<rect x="1250" y="398" width="42" height="40" rx="3" />
+						<text x="1221" y="474">#45</text>
+					</g>
+					<path d="M1322 350H1420V500H1322Z" fill="#1a2799" />
+					<clipPath id="hatch"><path d="M1314 355H1428V500H1314Z" /></clipPath>
+					<g clip-path="url(#hatch)">
+						<g class="paper">
+							<path d="M1332 378H1410V480H1332Z" fill="#fff" />
+							<path
+								d="M1344 396H1392M1344 410H1380"
+								stroke="#ee8ea3"
+								stroke-width="6"
+								stroke-linecap="round"
+							/>
+							<path
+								d="M1352 446l13 13l24-28"
+								stroke="#11663f"
+								stroke-width="9"
+								fill="none"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+							/>
+						</g>
+					</g>
+					<path d="M1314 340H1428V362H1314Z" fill="#3f0a1f" />
+					<g transform="translate(690 250)">
+						<g class="moth" style="--k: 0">
+							<path
+								d="M0 0C-8-22-34-26-36-10C-37 4-14 10 0 4C14 10 37 4 36-10C34-26 8-22 0 0Z"
+								fill="#ffd766"
+							/>
+							<path
+								d="M-22-10h8M14-10h8"
+								stroke="#8c2546"
+								stroke-width="6"
+								stroke-linecap="round"
+							/>
+							<path
+								d="M0-8V12M-1-9l-7-10M1-9l7-10"
+								stroke="#ee8ea3"
+								stroke-width="5"
+								stroke-linecap="round"
+								fill="none"
+							/>
+						</g>
+					</g>
+					<g transform="translate(600 150)">
+						<g class="moth" style="--k: 1">
+							<path
+								d="M0 0C-8-22-34-26-36-10C-37 4-14 10 0 4C14 10 37 4 36-10C34-26 8-22 0 0Z"
+								fill="#ffd766"
+							/>
+							<path
+								d="M-22-10h8M14-10h8"
+								stroke="#8c2546"
+								stroke-width="6"
+								stroke-linecap="round"
+							/>
+							<path
+								d="M0-8V12M-1-9l-7-10M1-9l7-10"
+								stroke="#ee8ea3"
+								stroke-width="5"
+								stroke-linecap="round"
+								fill="none"
+							/>
+						</g>
+					</g>
+					<g transform="translate(1330 130)">
+						<g class="moth" style="--k: 2">
+							<path
+								d="M0 0C-8-22-34-26-36-10C-37 4-14 10 0 4C14 10 37 4 36-10C34-26 8-22 0 0Z"
+								fill="#ffd766"
+							/>
+							<path
+								d="M-22-10h8M14-10h8"
+								stroke="#8c2546"
+								stroke-width="6"
+								stroke-linecap="round"
+							/>
+							<path
+								d="M0-8V12M-1-9l-7-10M1-9l7-10"
+								stroke="#ee8ea3"
+								stroke-width="5"
+								stroke-linecap="round"
+								fill="none"
+							/>
+						</g>
+					</g>
+				</svg>
+				<div class="say">
+					<div class="in">
+						<p>
+							<b id="hour">07:30</b
+							><span id="stage">A draft pull request, ready for your review.</span>
+						</p>
+						<button type="button" id="again" class="again">Play the night again</button>
+					</div>
+				</div>
+			</div>
+		</header>
+
+		<main>
+			<section class="in why">
+				<h2>You were never meant to stand on the factory floor all evening</h2>
+				<div>
+					<p>
+						A coding agent can do the small, well-understood work in your backlog. But it stops to
+						ask, it loses the thread, and it calls out “done” with the tests red. So you stand
+						beside it, and it runs only as long as you do.
+					</p>
+					<p>
+						<strong>Nightjar starts from your order.</strong> You say what you want and what counts
+						as done. It holds the agent to that until your own tests agree, or until there is
+						something only you can answer.
+					</p>
+				</div>
+			</section>
+
+			<section class="route" id="stops">
+				<div class="in">
+					<h2>From the Go to the finished piece</h2>
+					<div class="line">
+						<div class="track" aria-hidden="true"><i></i></div>
+						<ol>
+							<li class="you">
+								<time>18:10</time>
+								<div>
+									<h3>You give the Go</h3>
+									<p>
+										Assign the issue to yourself and add one label. Nothing else ever starts a
+										build, so the rest of your issues are safe.
+									</p>
+								</div>
+								<p class="proof">
+									<b>#42 Sign-in page fixes</b><span class="tag">factory-go</span>
+								</p>
+							</li>
+							<li>
+								<time>18:12</time>
+								<div>
+									<h3>It works in a room of its own</h3>
+									<p>
+										Nightjar makes a copy of your repo and shuts the agent in a sandbox with no
+										network. It can’t push, install or touch your checkout.
+									</p>
+								</div>
+								<ul class="proof">
+									<li><code>npm test</code><span>allowed</span></li>
+									<li><code>git push origin main</code><span class="red">refused</span></li>
+								</ul>
+							</li>
+							<li>
+								<time>18:49</time>
+								<div>
+									<h3>Your tests decide</h3>
+									<p>
+										After each Ticket, Nightjar runs your repo’s own check. Red goes back to be
+										fixed, with the failures attached. Green becomes one commit, and the next Ticket
+										starts.
+									</p>
+								</div>
+								<ul class="proof">
+									<li><span>Ticket #44, first try</span><span class="red">3 failed</span></li>
+									<li><span>Ticket #44, second try</span><span class="green">passed</span></li>
+								</ul>
+							</li>
+							<li>
+								<time>19:40</time>
+								<div>
+									<h3>Two inspectors hold it to the light</h3>
+									<p>
+										They didn’t write the code. One reads the change against your coding rules, the
+										other against what you asked for. What can be fixed is fixed before you see it.
+									</p>
+								</div>
+								<ul class="proof">
+									<li>
+										<span>No test shows the email is kept</span
+										><span class="green">test added</span>
+									</li>
+								</ul>
+							</li>
+							<li>
+								<time>23:05</time>
+								<div>
+									<h3>One question doesn’t stop the line</h3>
+									<p>
+										If the next Feature has a question, it asks in a comment on the issue and waits
+										for you. The rest of your queue keeps moving.
+									</p>
+								</div>
+								<p class="proof">
+									Should the export use ISO dates, or the ones in the user’s settings?
+								</p>
+							</li>
+							<li class="you">
+								<time>07:30</time>
+								<div>
+									<h3>You sign for it</h3>
+									<p>
+										A draft pull request, one commit per Ticket, tests passed. Nightjar stops here
+										on purpose: the merge is yours.
+									</p>
+								</div>
+							</li>
+						</ol>
+					</div>
+				</div>
+			</section>
+
+			<section class="arrival" id="arrival">
+				<div class="in">
+					<h2>The finished piece</h2>
+					<div class="two">
+						<article class="pr" aria-label="An example draft pull request">
+							<h3>Sign-in page fixes <span>#51, draft</span></h3>
+							<div class="move">
+								<h4>Your move</h4>
+								<p>Should the email be remembered on a shared computer?</p>
+								<p><b>A</b> Only when “Remember me” is ticked. <strong>Recommended</strong></p>
+								<p><b>B</b> Always.</p>
+							</div>
+							<dl>
+								<div>
+									<dt>Built</dt>
+									<dd>3 of 3 Tickets</dd>
+								</div>
+								<div>
+									<dt>Check</dt>
+									<dd>Passed at <code>7ef6dbb</code></dd>
+								</div>
+								<div>
+									<dt>Review</dt>
+									<dd>2 issues fixed, 1 left to you</dd>
+								</div>
+							</dl>
+							<h4>Check these choices</h4>
+							<p>#45: the password hides again when the form is sent, as the Ticket didn’t say.</p>
+						</article>
+						<div class="notes">
+							<p>
+								<b>Decisions first.</b> It opens with what only you can settle. Reply “a” and
+								Nightjar carries it out.
+							</p>
+							<p>
+								<b>Guesses in the open.</b> Every gap the agent filled by itself is listed, so you
+								know where to look twice.
+							</p>
+							<p>
+								<b>Returns welcome.</b> Request changes as you would from a colleague, and a new
+								commit answers you.
+							</p>
+						</div>
+					</div>
+					<figure>
+						<picture>
+							<source
+								media="(max-width: 640px)"
+								srcset="images/today-phone.jpg"
+								width="780"
+								height="796"
+							/>
+							<img
+								src="images/today.jpg"
+								width="2040"
+								height="1120"
+								loading="lazy"
+								alt="The Today view of nightjar ui: three Features need the person, one is building its second of three Tickets."
+							/>
+						</picture>
+						<figcaption>
+							<b>The foreman’s desk.</b> <code>nightjar ui</code> shows what needs you, what is
+							building and what got done. When something stopped, it names the cause and your next
+							move. Sample data, like the pull request above.
+						</figcaption>
+					</figure>
+				</div>
+			</section>
+
+			<section class="rules" id="rules">
+				<div class="care">
+					<h2>Care label</h2>
+					<ul>
+						<li>
+							<svg viewBox="0 0 48 48" aria-hidden="true">
+								<path d="M14 8v32M14 28c0-10 20-4 20-16M34 12V8M6 42 42 6" />
+							</svg>
+							<div>
+								<h3>Do not merge</h3>
+								<p>It never does. The last word on your code is yours.</p>
+							</div>
+						</li>
+						<li>
+							<svg viewBox="0 0 48 48" aria-hidden="true">
+								<path d="M24 6v18M14 12a16 16 0 1 0 20 0" />
+							</svg>
+							<div>
+								<h3>Start by hand only</h3>
+								<p>No Go from you, no work.</p>
+							</div>
+						</li>
+						<li>
+							<svg viewBox="0 0 48 48" aria-hidden="true">
+								<path
+									d="M24 6a18 18 0 1 0 0 36 18 18 0 0 0 0-36M6 24h36M24 6c-10 10-10 26 0 36M24 6c10 10 10 26 0 36M5 43 43 5"
+								/>
+							</svg>
+							<div>
+								<h3>Keep away from networks</h3>
+								<p>The agent can’t push, install or browse.</p>
+							</div>
+						</li>
+						<li>
+							<svg viewBox="0 0 48 48" aria-hidden="true">
+								<path d="M8 14h32v26H8zM8 6h32M18 27h12" />
+							</svg>
+							<div>
+								<h3>Do not overspend</h3>
+								<p>Every Ticket has a cost limit, and you set one for the day.</p>
+							</div>
+						</li>
+						<li>
+							<svg viewBox="0 0 48 48" aria-hidden="true">
+								<path d="M8 10h32v28H8zM19 18v12M29 18v12" />
+							</svg>
+							<div>
+								<h3>Rest when used up</h3>
+								<p>When your Claude plan runs out it pauses, and goes on after the reset.</p>
+							</div>
+						</li>
+						<li>
+							<svg viewBox="0 0 48 48" aria-hidden="true">
+								<path d="M6 24 24 8l18 16M12 20v20h24V20" />
+							</svg>
+							<div>
+								<h3>Made at home</h3>
+								<p>Your machine, your logins, your Claude plan.</p>
+							</div>
+						</li>
+					</ul>
+					<p class="made">
+						Nightjar. 100% open source. One size fits most repos: GitHub or Azure DevOps.
+					</p>
+				</div>
+			</section>
+
+			<section class="more">
+				<div class="in">
+					<h2>Also made here</h2>
+					<ul>
+						<li>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#3f0a1f" />
+								<path
+									d="M206 118L262 166"
+									stroke="#f6a8b8"
+									stroke-width="18"
+									stroke-linecap="round"
+								/>
+								<circle cx="160" cy="80" r="62" fill="#ffe9ed" />
+								<circle cx="160" cy="80" r="62" fill="none" stroke="#f6a8b8" stroke-width="12" />
+								<g transform="translate(160 88) scale(1.25)">
+									<path
+										d="M0 0C-8-22-34-26-36-10C-37 4-14 10 0 4C14 10 37 4 36-10C34-26 8-22 0 0Z"
+										fill="#2233c4"
+									/>
+									<path
+										d="M0-8V12M-1-9l-7-10M1-9l7-10"
+										stroke="#3f0a1f"
+										stroke-width="5"
+										stroke-linecap="round"
+										fill="none"
+									/>
+								</g>
+							</svg>
+							<h3>Find a bug’s cause</h3>
+							<p>It posts what it found on the issue, and builds nothing.</p>
+						</li>
+						<li>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#f6a8b8" />
+								<path d="M0 120H320V134H0Z" fill="#3f0a1f" />
+								<circle cx="30" cy="146" r="10" fill="#3f0a1f" />
+								<circle cx="82" cy="146" r="10" fill="#3f0a1f" />
+								<circle cx="134" cy="146" r="10" fill="#3f0a1f" />
+								<circle cx="186" cy="146" r="10" fill="#3f0a1f" />
+								<circle cx="238" cy="146" r="10" fill="#3f0a1f" />
+								<circle cx="290" cy="146" r="10" fill="#3f0a1f" />
+								<path d="M28 70h50v50H28zM242 70h50v50h-50z" fill="#2233c4" />
+								<path d="M118 40h84v80h-84z" fill="#ffd766" />
+								<path
+									d="M160 58v44M138 80h44"
+									stroke="#3f0a1f"
+									stroke-width="10"
+									stroke-linecap="round"
+								/>
+							</svg>
+							<h3>Add your own steps</h3>
+							<p>Such as a security scan. Fifteen Workflows come ready.</p>
+						</li>
+						<li>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#2233c4" />
+								<path
+									d="M160 26a44 44 0 0 1 44 44c0 36 8 44 18 54H98c10-10 18-18 18-54a44 44 0 0 1 44-44Z"
+									fill="#ffd766"
+								/>
+								<circle cx="160" cy="138" r="12" fill="#ffd766" />
+								<path
+									d="M84 46Q66 74 80 104M58 34Q32 74 52 118M236 46Q254 74 240 104M262 34Q288 74 268 118"
+									fill="none"
+									stroke="#f6a8b8"
+									stroke-width="9"
+									stroke-linecap="round"
+								/>
+							</svg>
+							<h3>Let events write the work</h3>
+							<p>An alert, a webhook or a schedule can make a Feature.</p>
+						</li>
+						<li>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#ffd766" />
+								<path d="M30 118H290" stroke="#3f0a1f" stroke-width="10" stroke-linecap="round" />
+								<path
+									d="M62 118C104 118 96 52 140 52H180C224 52 216 118 258 118"
+									fill="none"
+									stroke="#2233c4"
+									stroke-width="10"
+								/>
+								<circle cx="62" cy="118" r="17" fill="#3f0a1f" />
+								<circle cx="258" cy="118" r="17" fill="#3f0a1f" />
+								<circle cx="160" cy="52" r="24" fill="#2233c4" />
+								<path
+									d="M149 52l8 9l15-17"
+									fill="none"
+									stroke="#fff"
+									stroke-width="7"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+								/>
+							</svg>
+							<h3>Keep drafts mergeable</h3>
+							<p>It can mend red CI and conflicts until you step in.</p>
+						</li>
+						<li>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#ee8ea3" />
+								<circle cx="238" cy="54" r="30" fill="#ffe9ed" />
+								<g transform="translate(18 22) scale(0.9)">
+									<path d="M0 100V30L40 55V30L80 55V30L120 55V100Z" fill="#8c2546" />
+									<path d="M14 68h18v18H14zM51 68h18v18H51zM88 68h18v18H88z" fill="#ffd766" />
+								</g>
+								<g transform="translate(178 40) scale(1)">
+									<path d="M0 100V30L40 55V30L80 55V30L120 55V100Z" fill="#3f0a1f" />
+									<path d="M14 68h18v18H14zM51 68h18v18H51zM88 68h18v18H88z" fill="#ffd766" />
+								</g>
+								<g transform="translate(76 46) scale(1.24)">
+									<path d="M0 100V30L40 55V30L80 55V30L120 55V100Z" fill="#2233c4" />
+									<path d="M14 68h18v18H14zM51 68h18v18H51zM88 68h18v18H88z" fill="#ffd766" />
+								</g>
+							</svg>
+							<h3>Run many factories</h3>
+							<p>Many repos from one machine, several Features side by side.</p>
+						</li>
+						<li>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#ffe9ed" />
+								<path
+									d="M50 24H226a16 16 0 0 1 16 16V94a16 16 0 0 1-16 16H112L78 140V110H50a16 16 0 0 1-16-16V40A16 16 0 0 1 50 24Z"
+									fill="#2233c4"
+								/>
+								<path
+									d="M62 54H196M62 80H150"
+									stroke="#fff"
+									stroke-width="10"
+									stroke-linecap="round"
+								/>
+								<circle cx="252" cy="118" r="38" fill="#3f0a1f" />
+								<circle cx="252" cy="118" r="29" fill="#ffd766" />
+								<circle cx="247" cy="116" r="16" fill="#3f0a1f" />
+								<circle cx="240" cy="108" r="5" fill="#fff" />
+							</svg>
+							<h3>Ask from Claude Code</h3>
+							<p>Why did a build stop? Get the answer in the conversation.</p>
+						</li>
+					</ul>
+				</div>
+			</section>
+
+			<section class="board" id="start">
+				<div class="in">
+					<h2>Open your own factory tonight</h2>
+					<div class="plant">
+						<div class="roof" aria-hidden="true"></div>
+						<div class="ticket">
+							<ol>
+								<li>
+									<span>Install</span>
+									<div class="cmd">
+										<code id="c1">npm i -g @nonameolsson/nightjar</code
+										><button type="button" data-copy="c1">Copy</button>
+									</div>
+								</li>
+								<li>
+									<span>Set up your repo</span>
+									<div class="cmd">
+										<code id="c2">nightjar init</code
+										><button type="button" data-copy="c2">Copy</button>
+									</div>
+								</li>
+								<li>
+									<span>Leave it running</span>
+									<div class="cmd">
+										<code id="c3">nightjar --watch</code
+										><button type="button" data-copy="c3">Copy</button>
+									</div>
+								</li>
+							</ol>
+							<div class="stub">
+								<p>
+									<b>Ten minutes to the first piece.</b> Setup suggests a small, safe Feature to
+									try: a line in your README.
+								</p>
+								<p>
+									macOS, Linux or WSL2. Node 24. GitHub or Azure DevOps. Claude Code, signed in.
+								</p>
+							</div>
+						</div>
+					</div>
+					<footer>
+						<span class="mark">Nightjar</span>
+						<a href="https://github.com/nonameolsson/nightjar">GitHub</a>
+						<a href="https://nonameolsson.github.io/nightjar/docs/">Documentation</a>
+						<a href="https://github.com/nonameolsson/nightjar/blob/main/LICENSE">MIT licence</a>
+					</footer>
+				</div>
+			</section>
+		</main>
+
+		<script>
+			// The docs were at this address first: an anchor this page lacks is one of theirs.
+			if (location.hash !== '' && !document.getElementById(location.hash.slice(1)))
+				location.replace(`docs/${location.hash}`);
+			{
+				for (const button of document.querySelectorAll('[data-copy]')) {
+					button.addEventListener('click', async () => {
+						const code = document.getElementById(button.dataset.copy);
+						try {
+							await navigator.clipboard.writeText(code.textContent);
+							button.textContent = 'Copied';
+						} catch {
+							getSelection().selectAllChildren(code);
+							button.textContent = 'Selected';
+						}
+						setTimeout(() => (button.textContent = 'Copy'), 1800);
+					});
+				}
+				const night = document.getElementById('night');
+				const hour = document.getElementById('hour');
+				const stage = document.getElementById('stage');
+				const windows = [...document.querySelectorAll('[data-ticket]')];
+				// One made-up night: how long each part shows, its phase, the state of each Ticket's window, the clock and the words.
+				const NIGHT = [
+					[1400, 'evening', ['off', 'off', 'off'], '18:10', 'You give the Go.'],
+					[
+						1700,
+						'night',
+						['work', 'off', 'off'],
+						'18:12',
+						'Claude Code builds, one Ticket at a time.'
+					],
+					[1500, 'night', ['done', 'work', 'off'], '18:31', 'Your tests pass. That is one commit.'],
+					[1600, 'night', ['done', 'red', 'off'], '18:49', 'Your tests are red.'],
+					[1400, 'night', ['done', 'work', 'off'], '18:50', 'So it goes back to be fixed.'],
+					[1500, 'night', ['done', 'done', 'work'], '19:01', 'Green. On to the last Ticket.'],
+					[1800, 'night', ['done', 'done', 'done'], '19:40', 'Two fresh readers look it all over.'],
+					[
+						0,
+						'morning',
+						['done', 'done', 'done'],
+						'07:30',
+						'A draft pull request, ready for your review.'
+					]
+				];
+				let timer = 0;
+				const show = (part) => {
+					const [ms, phase, tickets, time, words] = NIGHT[part];
+					night.dataset.phase = phase;
+					windows.forEach((lit, i) => (lit.dataset.state = tickets[i]));
+					hour.textContent = time;
+					stage.textContent = words;
+					if (part < NIGHT.length - 1) timer = setTimeout(show, ms, part + 1);
+				};
+				const play = () => {
+					clearTimeout(timer);
+					show(matchMedia('(prefers-reduced-motion: reduce)').matches ? NIGHT.length - 1 : 0);
+				};
+				document.getElementById('again').addEventListener('click', play);
+				play();
+			}
+		</script>
+	</body>
+</html>
