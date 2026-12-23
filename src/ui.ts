@@ -2501,7 +2501,15 @@ function moveAction(card: Card, links: Links): Html {
 			}
 			if (a.next === 'nightjar')
 				return html`<p>Nightjar still has work on it: its Pull checks, a request for changes or a Publish.</p>${link}${facts}`;
-			if (p.open?.changes === true) return html`<p>${CHANGES_REQUESTED}</p>${link}${facts}`;
+			// one Today counts in Your move with no hand-back says its Cause's move and gives its action, as its row does: a review comes after the conflict, the red Pull checks or the failed Build
+			if (asksOfYou(p)) {
+				const cause = pullCause(p);
+				const move =
+					cause === 'unknown'
+						? 'Look into why the last build failed, then give the Go again.'
+						: causeWords(cause).move;
+				return html`<p>${escape(move)}</p>${causeActions(p, cause, null, false, links, { opens: false })}${link}${facts}`;
+			}
 			return html`<p>Review the pull request, then merge it.</p>${link}${facts}`;
 		}
 		case 'merged':

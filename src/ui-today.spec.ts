@@ -411,6 +411,24 @@ describe('Today', () => {
 			]);
 			expect(yours).toContain('>Open pull request</a>');
 			expect(yours).not.toContain('data-id="14"');
+			// each one's drawer says the row's move, with its action, and never to merge what cannot merge yet
+			for (const [id, move, go] of [
+				['11', 'Resolve the conflict on the branch, then give the Go again.', true],
+				['12', 'Fix the failing Pull checks on the pull request.', false],
+				[
+					'13',
+					'Answer the request for changes on the pull request, or give the Go to have Nightjar try again.',
+					true
+				]
+			] as const) {
+				const drawer =
+					html.split(`<div data-drawer="${id}">`)[1]?.split('<div data-drawer=')[0] ?? '';
+				expect(yours, id).toContain(move);
+				expect(drawer, id).toContain(`<p>${move}</p>`);
+				expect(drawer, id).not.toContain('then merge it');
+				expect(drawer.includes(`aria-label="Give the Go to #${id} on GitHub"`), id).toBe(go);
+				expect(drawer, id).toContain('>Open pull request</a>');
+			}
 		});
 
 		it('keeps a Feature handed back with an open pull request in Your move, in its hand-back Cause’s group, with the pull request as its action, and its drawer says the hand-back’s move', async () => {
