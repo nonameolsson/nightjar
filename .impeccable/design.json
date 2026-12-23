@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 2,
-	"generatedAt": "2026-12-13T08:35:45Z",
+	"generatedAt": "2026-12-23T16:16:05Z",
 	"title": "Design System: Nightjar UI",
 	"extensions": {
 		"colorMeta": {
@@ -92,6 +92,111 @@
 					"#b8b7b3",
 					"#d8d7d3",
 					"#f2f2ef"
+				]
+			},
+			"light.nav-orange": {
+				"role": "tertiary",
+				"displayName": "Place Orange",
+				"canonical": "#c2571a",
+				"tonalRamp": [
+					"#2a0c00",
+					"#582101",
+					"#873603",
+					"#ba500e",
+					"#e3753e",
+					"#fe9a6b",
+					"#fec7af",
+					"#ffebe3"
+				]
+			},
+			"light.nav-blue": {
+				"role": "tertiary",
+				"displayName": "Place Blue",
+				"canonical": "#2f74b5",
+				"tonalRamp": [
+					"#00172f",
+					"#023560",
+					"#045493",
+					"#3378b9",
+					"#599de1",
+					"#7cbdfe",
+					"#b6d9ff",
+					"#e5f1ff"
+				]
+			},
+			"light.nav-teal": {
+				"role": "tertiary",
+				"displayName": "Place Teal",
+				"canonical": "#13807a",
+				"tonalRamp": [
+					"#001b1a",
+					"#023d3a",
+					"#06605b",
+					"#1d857f",
+					"#4baaa3",
+					"#6dcac3",
+					"#9be6df",
+					"#d8f7f4"
+				]
+			},
+			"light.nav-purple": {
+				"role": "tertiary",
+				"displayName": "Place Purple",
+				"canonical": "#8a4fc0",
+				"tonalRamp": [
+					"#200734",
+					"#480e70",
+					"#6a2d9c",
+					"#8d53c4",
+					"#b278ec",
+					"#cd9ffe",
+					"#e1c9ff",
+					"#f4ecff"
+				]
+			},
+			"light.nav-green": {
+				"role": "tertiary",
+				"displayName": "Place Green",
+				"canonical": "#2f8a3e",
+				"tonalRamp": [
+					"#001d04",
+					"#014011",
+					"#02651f",
+					"#2f8a3e",
+					"#56af61",
+					"#77cf80",
+					"#a2eaa7",
+					"#dbfadc"
+				]
+			},
+			"light.nav-rose": {
+				"role": "tertiary",
+				"displayName": "Place Rose",
+				"canonical": "#c23d6e",
+				"tonalRamp": [
+					"#310014",
+					"#64002f",
+					"#970a4b",
+					"#c03c6d",
+					"#ea6290",
+					"#fd91b1",
+					"#fec2d2",
+					"#ffeaee"
+				]
+			},
+			"light.nav-brown": {
+				"role": "tertiary",
+				"displayName": "Place Brown",
+				"canonical": "#8b5e3c",
+				"tonalRamp": [
+					"#231205",
+					"#4d2a0c",
+					"#724725",
+					"#976947",
+					"#bd8c69",
+					"#ddab88",
+					"#f6ccad",
+					"#ffecdf"
 				]
 			},
 			"light.ink": {
@@ -379,6 +484,21 @@
 					"#f2f2ef"
 				]
 			},
+			"light.scrim": {
+				"role": "neutral",
+				"displayName": "Scrim",
+				"canonical": "rgba(24, 23, 20, 0.18)",
+				"tonalRamp": [
+					"#171615",
+					"#353431",
+					"#54534f",
+					"#767471",
+					"#999894",
+					"#b8b7b3",
+					"#d6d5d2",
+					"#f0f0ee"
+				]
+			},
 			"dark.canvas": {
 				"role": "neutral",
 				"displayName": "Canvas",
@@ -467,6 +587,111 @@
 					"#b7b7b6",
 					"#d7d7d6",
 					"#f2f2f1"
+				]
+			},
+			"dark.nav-orange": {
+				"role": "tertiary",
+				"displayName": "Place Orange",
+				"canonical": "#f0884a",
+				"tonalRamp": [
+					"#290d00",
+					"#552401",
+					"#833b03",
+					"#b75403",
+					"#df793a",
+					"#fe9b62",
+					"#fec8ab",
+					"#ffebe1"
+				]
+			},
+			"dark.nav-blue": {
+				"role": "tertiary",
+				"displayName": "Place Blue",
+				"canonical": "#6aa6e8",
+				"tonalRamp": [
+					"#01172f",
+					"#013563",
+					"#175490",
+					"#3c77b6",
+					"#609cdd",
+					"#7fbcff",
+					"#b8d9fe",
+					"#e6f1ff"
+				]
+			},
+			"dark.nav-teal": {
+				"role": "tertiary",
+				"displayName": "Place Teal",
+				"canonical": "#4cc2b6",
+				"tonalRamp": [
+					"#001b19",
+					"#023d38",
+					"#056059",
+					"#06877d",
+					"#32ada2",
+					"#5acdc1",
+					"#8fe9de",
+					"#d4f9f4"
+				]
+			},
+			"dark.nav-purple": {
+				"role": "tertiary",
+				"displayName": "Place Purple",
+				"canonical": "#b48af0",
+				"tonalRamp": [
+					"#1d0b31",
+					"#421a6b",
+					"#633896",
+					"#855bbd",
+					"#a97fe4",
+					"#c7a2fd",
+					"#decbff",
+					"#f3ecff"
+				]
+			},
+			"dark.nav-green": {
+				"role": "tertiary",
+				"displayName": "Place Green",
+				"canonical": "#6cc87c",
+				"tonalRamp": [
+					"#001d06",
+					"#004015",
+					"#016425",
+					"#2a8a42",
+					"#53af65",
+					"#74cf83",
+					"#a0ebaa",
+					"#dafadd"
+				]
+			},
+			"dark.nav-rose": {
+				"role": "tertiary",
+				"displayName": "Place Rose",
+				"canonical": "#f07aa4",
+				"tonalRamp": [
+					"#2e0316",
+					"#630333",
+					"#8f2051",
+					"#b74772",
+					"#e06c96",
+					"#ff8fb5",
+					"#fec2d4",
+					"#ffeaef"
+				]
+			},
+			"dark.nav-brown": {
+				"role": "tertiary",
+				"displayName": "Place Brown",
+				"canonical": "#c9a27f",
+				"tonalRamp": [
+					"#211306",
+					"#492d10",
+					"#6c4a2a",
+					"#906c4b",
+					"#b6906d",
+					"#d6af8c",
+					"#f0ceb1",
+					"#fcede0"
 				]
 			},
 			"dark.ink": {
@@ -753,6 +978,21 @@
 					"#d9d7d2",
 					"#f2f2ef"
 				]
+			},
+			"dark.scrim": {
+				"role": "neutral",
+				"displayName": "Scrim",
+				"canonical": "rgba(0, 0, 0, 0.45)",
+				"tonalRamp": [
+					"#161616",
+					"#343434",
+					"#535353",
+					"#747474",
+					"#989898",
+					"#b7b7b7",
+					"#d5d5d5",
+					"#f0f0f0"
+				]
 			}
 		},
 		"typographyMeta": {
@@ -791,7 +1031,7 @@
 			{
 				"name": "shadow-pop",
 				"value": "0 0 0 1px rgba(24, 23, 20, 0.05), 0 4px 8px rgba(24, 23, 20, 0.06), 0 16px 40px rgba(24, 23, 20, 0.14)",
-				"purpose": "Only the drawer and the How this works box are lifted. Dark scheme: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 4px 8px rgba(0, 0, 0, 0.3), 0 16px 40px rgba(0, 0, 0, 0.5)."
+				"purpose": "What floats over the page is lifted: the drawer, the How this works box, the Handbook's Search and a term's definition. Dark scheme: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 4px 8px rgba(0, 0, 0, 0.3), 0 16px 40px rgba(0, 0, 0, 0.5)."
 			},
 			{
 				"name": "mark-gap",
@@ -862,8 +1102,8 @@
 			},
 			{
 				"name": "details",
-				"value": "220ms ease-arrive (::details-content, interpolate-size)",
-				"purpose": "The Key, a Next step, a waiting card's Full reason and Every entry ease their height open; their chevrons turn in 150ms."
+				"value": "240ms ease-arrive (::details-content, interpolate-size)",
+				"purpose": "A Next step, a waiting card's Full reason, Every entry and a list of days ease their height open as their words fade in over 200ms; they close in 200ms on ease-layout. Their chevrons turn in 150ms."
 			},
 			{
 				"name": "blip",
@@ -873,12 +1113,7 @@
 			{
 				"name": "turn",
 				"value": "1.6s linear infinite",
-				"purpose": "The progress ring's running arc on a building card: the one loop per building Feature; the Logbook's Building now line hides it."
-			},
-			{
-				"name": "march",
-				"value": "1.2s linear infinite",
-				"purpose": "The dashed ring round a Logbook map's part in flight: the Logbook page's one loop."
+				"purpose": "The progress ring's running arc on a building card: the one loop per building Feature; the Logbook page hides it."
 			},
 			{
 				"name": "shuttle",
@@ -886,26 +1121,66 @@
 				"purpose": "The running Steps-bar segment's half-fill sliding side to side, only where a building Feature has no ring: a building card with no Tickets counted, and a building Table row."
 			},
 			{
+				"name": "mat-fold",
+				"value": "260ms ease-layout (Web Animations, FLIP)",
+				"purpose": "A Mat folded or unfolded by hand: each Mat slides from where it stood, one that grew is uncovered by a clip, and what the pressed Mat now shows fades in over 200ms."
+			},
+			{
+				"name": "glide",
+				"value": "260 to 480ms by distance, ease-layout (Web Animations, FLIP)",
+				"purpose": "A card a live event moves slides from where it stood, lifted on --shadow-pop while it crosses Mats."
+			},
+			{
+				"name": "row-in",
+				"value": "220ms ease-arrive, 16ms apart",
+				"purpose": "The rows of a Table group unfolding fade down into place (The Quiet Table Row Rule)."
+			},
+			{
+				"name": "map-turn",
+				"value": "1.6s linear infinite (.lb-turn)",
+				"purpose": "The Building mark's half in the header of the Logbook map's part in flight: the map's one loop; the here ring round the part is still."
+			},
+			{
+				"name": "map-here",
+				"value": "360ms ease-layout (Web Animations)",
+				"purpose": "The Logbook map's here ring slides to the next part; it fades in where its size changed."
+			},
+			{
+				"name": "map-ring",
+				"value": "600ms (Built) or 760ms (amber), ease-arrive (Web Animations)",
+				"purpose": "One ring opens round a map mark just turned done, or round a person's issue or a handed-back mark, once, and is removed."
+			},
+			{
+				"name": "map-mark",
+				"value": "320ms, 380ms for an amber mark, ease-arrive (Web Animations)",
+				"purpose": "A map mark a live event brings: a failed fix's cross grows from its centre, and a loop, a person's diamond or a handed mark turns in once."
+			},
+			{
+				"name": "sending",
+				"value": "0.9s linear infinite",
+				"purpose": "The Accent arc round the ring of a reply being sent, on the Feature page."
+			},
+			{
 				"name": "reduced-motion",
 				"value": "@media (prefers-reduced-motion: reduce), the stylesheet's last rule",
-				"purpose": "Every animation and transition above stops (the running arc is hidden); colour changes stay."
+				"purpose": "Nothing moves: every loop stops (the running arc is hidden), and what a live event brings, the drawer and a fold only fade; each of the map's changes is a 240ms fade. Colour changes stay."
 			}
 		],
 		"breakpoints": [
 			{
 				"name": "board-columns",
 				"value": "@container board (min-width: 1080px)",
-				"purpose": "The six Mats stand side by side, 12px apart, an empty one growing at half the rate of one that holds Features, a folded one 44px wide; below it they stack 20px apart, Waiting on you first, their cards in a grid of at least 280px (420px in Waiting on you)."
+				"purpose": "The six Mats stand side by side, 12px apart, each between 15rem and 32rem wide, a folded one 44px, and the row scrolls sideways when they do not fit; below it they stack, Waiting on you first."
 			},
 			{
 				"name": "two-columns",
 				"value": "1100px",
-				"purpose": "A Workflow page and a Logbook page split into the main card and a side column of clamp(20rem, 22vw, 28rem)."
+				"purpose": "From here the sidebar is a 232px column on the Canvas and the page an inset panel; below it the sidebar is a top bar and the panel fills the window. A Workflow page and a Logbook page split into the main card and a side column of clamp(20rem, 22vw, 28rem)."
 			},
 			{
 				"name": "workflow-ledger",
 				"value": "900px",
-				"purpose": "A Workflows ledger line puts what sets the Workflow apart beside its name, not under it."
+				"purpose": "A Workflows ledger line puts what sets the Workflow apart beside its name, not under it, and the Session page's Transcript stands beside its timeline."
 			},
 			{
 				"name": "wide",
@@ -915,7 +1190,7 @@
 			{
 				"name": "phone",
 				"value": "760px",
-				"purpose": "12px gutters (from 28px), the mark 12px from the nav, the bar wraps, the run numbers pack tighter, a table keeps a 36rem minimum and scrolls sideways."
+				"purpose": "12px gutters (from 28px) and a compact bar; the filters fold behind one button, controls reach 44px, and the Logbook map gives way to a stacked list of its parts."
 			},
 			{
 				"name": "flat-bar",
@@ -932,32 +1207,52 @@
 			{
 				"name": "tint",
 				"value": "--tint: 8% light, 12% dark",
-				"purpose": "Needs-Person Amber's share in --ask-bg, the help box behind a waiting card's what to do toggle."
+				"purpose": "Needs-Person Amber's share in --ask-bg, Fault Red's in a failed output, and Muted's behind a helper's calls on the Session page."
 			},
 			{
 				"name": "wash",
-				"value": "--wash: 9% light, 14% dark",
-				"purpose": "A Standing's hue mixed into Paper (color-mix(in oklab, var(--h) var(--wash), var(--bg))): a Mat, a Table row, an Overview section, a map box, a troubled Fleet line."
+				"value": "--wash: 6% light, 9% dark",
+				"purpose": "A hue mixed into Paper (color-mix(in oklab, var(--h) var(--wash), var(--bg))): a Table group's head, the Overview's Waiting on you section, a map box, a troubled Fleet line, a hovered Standing chip."
 			},
 			{
 				"name": "wash-strong",
-				"value": "--wash-strong: 13% light, 20% dark",
-				"purpose": "The heavier wash: Waiting on you's Mat and Today's Your move band while they hold a card, a hovered Table row, a pressed Standing chip, a Workflow's own Step, a Logbook part in flight or that ended the build, a hovered troubled Fleet line."
+				"value": "--wash-strong: 10% light, 14% dark",
+				"purpose": "The heavier wash: Waiting on you's Mat while it holds a card, a pressed Standing chip, a Workflow's own Step, a Logbook part in flight or that ended the build, a notice that a run is held, the Measures lead, a hovered troubled Fleet line."
 			},
 			{
 				"name": "edge",
-				"value": "--edge: 40% light, 50% dark",
-				"purpose": "A Standing's hue mixed into the Hairline for a Mat's, a card's, a chip's and a map box's 1px edge; also the progress ring's track mixed into Paper."
+				"value": "--edge: 32% light, 40% dark",
+				"purpose": "A hue mixed into the Hairline for the 1px edge of Waiting on you's Mat, a map box and a washed box; also the progress ring's track mixed into Paper."
 			},
 			{
 				"name": "accent-bg",
 				"value": "color-mix(in oklab, var(--accent) 20%, transparent)",
-				"purpose": "Text selection, the sidebar's current entry and the open Workflow link."
+				"purpose": "Text selection and an added line of a diff."
 			},
 			{
 				"name": "count-pill",
-				"value": "color-mix(in oklab, var(--h) 80%, var(--ink))",
-				"purpose": "A count pill, its On Fill figure at 4.5:1 in both schemes."
+				"value": "color-mix(in oklab, var(--h) 14%, var(--bg))",
+				"purpose": "A count pill (.tally, .gn) at a 6px radius, its figure in the hue drawn 62% toward Ink, at least 6:1 in both schemes."
+			},
+			{
+				"name": "nav-wash",
+				"value": "--nav-wash: 14% light, 18% dark",
+				"purpose": "A place's own hue over the Canvas under the sidebar's current entry, and over Paper behind the open view's icon."
+			},
+			{
+				"name": "mat-field",
+				"value": "color-mix(in oklab, var(--h) 5%, var(--surface-2))",
+				"purpose": "A Mat's field: 5% of its Standing's hue over Surface 2."
+			},
+			{
+				"name": "bar",
+				"value": "--bar: color-mix(in oklab, var(--ink) 55%, var(--bg))",
+				"purpose": "The Measures bars and columns, and the Survey scatter's axes and dots."
+			},
+			{
+				"name": "line-control",
+				"value": "--line-control: color-mix(in oklab, var(--ink) 52%, var(--canvas))",
+				"purpose": "The edge of the Handbook's Search and Contents controls."
 			}
 		]
 	},
@@ -966,9 +1261,9 @@
 			"name": "Nav Entry",
 			"kind": "nav",
 			"refersTo": "nav-entry",
-			"description": "30px entry in the sidebar, in Ink; hover steps to Sidebar Hover, the current view sits on Sidebar Current.",
-			"html": "<nav class=\"ds-views\"><a class=\"ds-tab\" href=\"#\">Today</a><a class=\"ds-tab\" href=\"#\" data-on=\"true\" aria-current=\"page\">Board</a><a class=\"ds-tab\" href=\"#\">Table</a><a class=\"ds-tab\" href=\"#\">Fleet</a></nav>",
-			"css": ".ds-views{display:flex;gap:2px;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;}.ds-tab{align-items:center;border-radius:6px;color:var(--ink);display:inline-flex;height:30px;padding:0 10px;text-decoration:none;transition:background-color 120ms ease-out,color 120ms ease-out}.ds-tab:hover{background:var(--side-hover)}.ds-tab[data-on=true]{background:var(--side-on);color:var(--ink);font-weight:500}.ds-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
+			"description": "30px entry in the sidebar, in Ink, led by its place's 16px line icon in a hue of its own; hover steps to Sidebar Hover, the current view sits on a wash of its own hue.",
+			"html": "<nav class=\"ds-views\" aria-label=\"Views\"><a class=\"ds-tab ds-today\" href=\"#\">Today</a><a class=\"ds-tab ds-board\" href=\"#\" aria-current=\"page\">Board</a><a class=\"ds-tab ds-table\" href=\"#\">Table</a><a class=\"ds-tab ds-fleet\" href=\"#\">Fleet</a></nav>",
+			"css": ".ds-views{background:var(--canvas);display:flex;flex-direction:column;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;gap:2px;padding:12px 10px;width:232px}.ds-tab{align-items:center;border-radius:6px;box-sizing:border-box;color:var(--ink);display:flex;gap:10px;height:30px;padding:0 8px;text-decoration:none;transition:background-color 120ms ease-out}.ds-tab::before{background:var(--nav);content:'';flex:none;height:16px;mask:var(--ico) center/16px 16px no-repeat;width:16px}.ds-tab:hover{background:var(--side-hover)}.ds-tab[aria-current=page]{background:color-mix(in oklab,var(--nav) var(--nav-wash),var(--canvas));font-weight:500}.ds-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-today{--ico:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='3' width='11' height='10.5' rx='2'/%3E%3Cpath d='M2.5 6.5h11M5.5 1.5v3M10.5 1.5v3'/%3E%3C/svg%3E\");--nav:var(--nav-orange)}.ds-board{--ico:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='2.5' width='12' height='11' rx='2'/%3E%3Cpath d='M6 2.5v11M10 2.5v11'/%3E%3C/svg%3E\");--nav:var(--nav-blue)}.ds-table{--ico:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4h11M2.5 8h11M2.5 12h11'/%3E%3C/svg%3E\");--nav:var(--nav-teal)}.ds-fleet{--ico:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.25 14 5.25 8 8.25 2 5.25Z'/%3E%3Cpath d='M2 8.25l6 3 6-3M2 11.25l6 3 6-3'/%3E%3C/svg%3E\");--nav:var(--nav-green)}"
 		},
 		{
 			"name": "Filter Chip",
@@ -991,8 +1286,8 @@
 			"kind": "custom",
 			"refersTo": "fold-button",
 			"description": "A column on Surface 2 with 5% of its Standing's hue and no edge: its mark, name, count pill and fold button over its cards, each on Paper with a Hairline and a 1px soft shadow; folded, only the head stays.",
-			"html": "<section class=\"ds-mat\" style=\"--h:var(--purple)\"><div class=\"ds-head\"><i class=\"ds-dot ds-q\"></i><h2>Queue</h2><i class=\"ds-n\">2</i><button class=\"ds-fold\" aria-expanded=\"true\" aria-label=\"Queue Features\"></button></div><div class=\"ds-lines\"><article class=\"ds-row\"><p class=\"ds-who\"><b>#42</b>Sign in with a passkey</p><p class=\"ds-say\">1st in line</p></article><article class=\"ds-row\"><p class=\"ds-who\"><b>#43</b>Export the audit log</p><p class=\"ds-say\">2nd in line</p></article></div></section><section class=\"ds-mat\" style=\"--h:var(--ink)\"><div class=\"ds-head\"><i class=\"ds-dot\"></i><h2>Merged</h2><i class=\"ds-n\">5</i><button class=\"ds-fold\" aria-expanded=\"false\" aria-label=\"Merged Features\"></button></div></section>",
-			"css": ".ds-mat{background:color-mix(in oklab,var(--h) 5%,var(--surface-2));border:1px solid transparent;border-radius:10px;color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;margin-bottom:12px;padding:6px 6px 8px;width:300px}.ds-head{align-items:center;display:flex;gap:8px;min-height:28px;padding:0 2px}.ds-head h2{font-size:13px;font-weight:600;margin:0}.ds-dot{background:var(--h);border-radius:50%;flex:none;height:10px;width:10px}.ds-q{border-radius:2px}.ds-n{background:color-mix(in oklab,var(--h) 80%,var(--ink));border-radius:9999px;color:var(--on-fill);font-size:12px;font-style:normal;font-weight:600;min-width:20px;padding:1px 7px;text-align:center}.ds-fold{align-items:center;background:none;border:1px solid transparent;border-radius:6px;color:var(--muted);cursor:pointer;display:inline-flex;height:24px;justify-content:center;margin-left:auto;padding:0;width:24px;transition:border-color 120ms ease-out,color 120ms ease-out}.ds-fold:hover{background:var(--surface-3);color:var(--ink)}.ds-fold:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-fold:before{border:solid currentColor;border-width:0 1.5px 1.5px 0;content:'';height:6px;margin-top:-3px;transform:rotate(45deg);width:6px}.ds-fold[aria-expanded=false]:before{margin-top:0;transform:rotate(-45deg)}.ds-lines{display:grid;gap:6px;margin-top:4px}.ds-row{background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 1px 2px rgba(24,23,20,.05);padding:10px 12px;transition:border-color 120ms ease-out}.ds-row:hover{border-color:var(--line-strong)}.ds-row p{margin:0}.ds-who{font-size:13.5px;font-weight:600}.ds-who b{color:var(--muted);font-size:12px;font-weight:400;margin-right:6px}.ds-say{color:var(--muted);font-size:12px;margin-top:3px!important}"
+			"html": "<section class=\"ds-mat\" style=\"--h:var(--purple)\"><div class=\"ds-head\"><i class=\"ds-dot ds-q\"></i><h2>Queue</h2><i class=\"ds-n\">2</i><button class=\"ds-fold\" aria-expanded=\"true\" aria-label=\"Queue Features\"></button></div><div class=\"ds-lines\"><article class=\"ds-row\"><p class=\"ds-who\"><b>#42</b>Sign in with a passkey</p><p class=\"ds-say\">1st in line</p></article><article class=\"ds-row\"><p class=\"ds-who\"><b>#43</b>Export the audit log</p><p class=\"ds-say\">2nd in line</p></article></div></section><section class=\"ds-mat\" style=\"--h:var(--ink)\"><div class=\"ds-head\"><i class=\"ds-dot ds-mg\"></i><h2>Merged</h2><i class=\"ds-n\">5</i><button class=\"ds-fold\" aria-expanded=\"false\" aria-label=\"Merged Features\"></button></div></section>",
+			"css": ".ds-mat{background:color-mix(in oklab,var(--h) 5%,var(--surface-2));border:1px solid transparent;border-radius:10px;color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;margin-bottom:12px;padding:6px 6px 8px;width:300px}.ds-head{align-items:center;display:flex;gap:8px;min-height:28px;padding:0 2px}.ds-head h2{font-size:13px;font-weight:600;margin:0}.ds-dot{background:var(--h);border-radius:50%;flex:none;height:10px;width:10px}.ds-q{border-radius:2px}.ds-n{background:color-mix(in oklab,var(--h) 14%,var(--bg));border-radius:6px;box-sizing:border-box;color:color-mix(in oklab,var(--h) 62%,var(--ink));font-size:12px;font-style:normal;font-weight:600;line-height:18px;min-width:20px;padding:0 6px;text-align:center}.ds-fold{align-items:center;background:none;border:1px solid transparent;border-radius:6px;color:var(--muted);cursor:pointer;display:inline-flex;height:24px;justify-content:center;margin-left:auto;padding:0;width:24px;transition:border-color 120ms ease-out,color 120ms ease-out}.ds-fold:hover{background:var(--surface-3);color:var(--ink)}.ds-fold:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-fold:before{border:solid currentColor;border-width:0 1.5px 1.5px 0;content:'';height:6px;margin-top:-3px;transform:rotate(45deg);width:6px}.ds-fold[aria-expanded=false]:before{margin-top:0;transform:rotate(-45deg)}.ds-lines{display:grid;gap:6px;margin-top:4px}.ds-row{background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-card);padding:10px 12px;transition:border-color 120ms ease-out}.ds-row:hover{border-color:var(--line-strong)}.ds-row p{margin:0}.ds-who{font-size:13.5px;font-weight:600}.ds-who b{color:var(--muted);font-size:12px;font-weight:400;margin-right:6px}.ds-say{color:var(--muted);font-size:12px;margin-top:3px!important}.ds-mg{border-radius:0;mask:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5.4 4 8l4.5-6'/%3E%3C/svg%3E\") center/100% 100% no-repeat}"
 		},
 		{
 			"name": "Building Row",
@@ -1000,15 +1295,15 @@
 			"refersTo": "card",
 			"description": "A building Feature's row as a card in the Building Mat: id inline before the title, the progress ring leading its step, the Ticket it is on by title, the next mover at the end of its second line, then its Tickets and Steps bar under it.",
 			"html": "<div class=\"ds-lines\" style=\"--h:var(--blue)\"><article class=\"ds-card\"><p class=\"ds-who\"><b>#42</b>Sign in with a passkey</p><p class=\"ds-mvr\"><i></i><span>Nightjar</span></p><p class=\"ds-step\"><svg class=\"ds-ring\" viewBox=\"0 0 14 14\" width=\"14\" height=\"14\" role=\"img\" aria-label=\"2 of 3 Tickets built\"><circle class=\"ds-track\" cx=\"7\" cy=\"7\" r=\"5\"/><circle class=\"ds-done\" cx=\"7\" cy=\"7\" r=\"5\" pathLength=\"100\" stroke-dasharray=\"66.7 100\" transform=\"rotate(-90 7 7)\"/></svg>Ticket #45 (3 of 3), build, round 1 of 3</p><p class=\"ds-tt\">Store the passkey on the account</p><div class=\"ds-eggs\"><i class=\"ds-e\"></i><i class=\"ds-e\"></i><i class=\"ds-e ds-eb\"></i><span class=\"ds-cap\">Tickets, running</span></div></article><article class=\"ds-card\"><p class=\"ds-who\"><b>#51</b><span class=\"ds-untitled\">title not read yet</span></p></article></div>",
-			"css": ".ds-lines{background:color-mix(in oklab,var(--h) 5%,var(--surface-2));border-radius:10px;display:grid;gap:6px;padding:6px 6px 8px;width:320px}.ds-card{background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 1px 2px rgba(24,23,20,.05);color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;padding:10px 12px;position:relative;transition:border-color 120ms ease-out}.ds-card:hover{border-color:var(--line-strong)}.ds-card p{margin:0}.ds-who{font-size:13.5px;font-weight:600;padding-right:70px}.ds-who b{color:var(--muted);font-size:12px;font-weight:400;margin-right:6px}.ds-untitled{color:var(--muted);font-weight:400}.ds-mvr{align-items:center;display:inline-flex;font-size:12px;gap:5px;position:absolute;right:14px;top:13px}.ds-mvr i{background:var(--blue);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);height:10px;width:10px}.ds-mvr span{color:var(--muted)}.ds-step{align-items:center;color:var(--muted);display:flex;font-size:12px;gap:6px;margin-top:8px!important}.ds-ring{flex:none}.ds-track{fill:none;stroke:color-mix(in oklab,var(--blue) var(--edge),var(--bg));stroke-width:2}.ds-done{fill:none;stroke:var(--blue);stroke-linecap:round;stroke-width:2}.ds-tt{color:var(--ink);font-size:12.5px;margin-top:2px!important;padding-left:20px}.ds-eggs{align-items:center;border-top:1px solid var(--line);display:flex;gap:4px;margin-top:8px;padding-top:8px}.ds-e{background:var(--built);border-radius:50%;box-sizing:border-box;height:14px;width:14px}.ds-eb{background:conic-gradient(var(--blue) 0 50%,transparent 0);border:1.5px solid var(--blue);box-shadow:inset 0 0 0 1.5px var(--bg)}.ds-cap{color:var(--muted);font-size:12px;margin-left:6px}"
+			"css": ".ds-lines{background:color-mix(in oklab,var(--h) 5%,var(--surface-2));border-radius:10px;display:grid;gap:6px;padding:6px 6px 8px;width:320px}.ds-card{background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-card);color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;padding:10px 12px;position:relative;transition:border-color 120ms ease-out}.ds-card:hover{border-color:var(--line-strong)}.ds-card p{margin:0}.ds-who{font-size:13.5px;font-weight:600;padding-right:70px}.ds-who b{color:var(--muted);font-size:12px;font-weight:400;margin-right:6px}.ds-untitled{color:var(--muted);font-weight:400}.ds-mvr{align-items:center;display:inline-flex;font-size:12px;gap:5px;position:absolute;right:14px;top:13px}.ds-mvr i{background:var(--purple);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);height:10px;width:10px}.ds-mvr span{color:var(--muted)}.ds-step{align-items:center;color:var(--muted);display:flex;font-size:12px;gap:6px;margin-top:8px!important}.ds-ring{flex:none}.ds-track{fill:none;stroke:color-mix(in oklab,var(--blue) var(--edge),var(--bg));stroke-width:2}.ds-done{fill:none;stroke:var(--blue);stroke-linecap:round;stroke-width:2}.ds-tt{color:var(--ink);font-size:12.5px;margin-top:2px!important;padding-left:20px}.ds-eggs{align-items:center;border-top:1px solid var(--line);display:flex;gap:4px;margin-top:8px;padding-top:8px}.ds-e{background:var(--built);border-radius:50%;box-sizing:border-box;height:14px;width:14px}.ds-eb{background:conic-gradient(var(--blue) 0 50%,transparent 0);border:1.5px solid var(--blue);box-shadow:inset 0 0 0 1.5px var(--bg)}.ds-cap{color:var(--muted);font-size:12px;margin-left:6px}"
 		},
 		{
 			"name": "Mat Marks",
 			"kind": "custom",
 			"refersTo": "status-mark",
-			"description": "The six Standings' 10px marks, each its own shape: hollow ring, rounded square, half-filled ring, diamond, triangle, disc.",
+			"description": "The six Standings' 10px marks, each its own shape: hollow ring, rounded square, half-filled ring, diamond, triangle, bare check.",
 			"html": "<span class=\"ds-sm\"><i class=\"ds-k ds-shelf\"></i>Shelf</span><span class=\"ds-sm\"><i class=\"ds-k ds-queue\"></i>Queue</span><span class=\"ds-sm\"><i class=\"ds-k ds-bld\"></i>Building</span><span class=\"ds-sm\"><i class=\"ds-k ds-wait\"></i>Waiting on you</span><span class=\"ds-sm\"><i class=\"ds-k ds-pull\"></i>Pull request</span><span class=\"ds-sm\"><i class=\"ds-k ds-mrg\"></i>Merged</span>",
-			"css": ".ds-sm{align-items:center;color:var(--ink);display:inline-flex;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;font-weight:600;gap:8px;margin-right:16px}.ds-k{box-sizing:border-box;display:inline-block;flex:none;height:10px;width:10px}.ds-shelf{border:1.5px solid var(--gray);border-radius:50%}.ds-queue{background:var(--purple);border-radius:2px}.ds-bld{background:conic-gradient(var(--blue) 0 50%,transparent 0);border:1.5px solid var(--blue);border-radius:50%}.ds-wait{background:var(--ask);border-radius:1px;height:8px;transform:rotate(45deg);width:8px}.ds-pull{background:var(--built);clip-path:polygon(50% 0,100% 100%,0 100%)}.ds-mrg{background:var(--ink);border-radius:50%}"
+			"css": ".ds-sm{align-items:center;color:var(--ink);display:inline-flex;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;font-weight:600;gap:8px;margin-right:16px}.ds-k{box-sizing:border-box;display:inline-block;flex:none;height:10px;width:10px}.ds-shelf{border:1.5px solid var(--gray);border-radius:50%}.ds-queue{background:var(--purple);border-radius:2px}.ds-bld{background:conic-gradient(var(--blue) 0 50%,transparent 0);border:1.5px solid var(--blue);border-radius:50%}.ds-wait{background:var(--ask);border-radius:1px;height:8px;transform:rotate(45deg);width:8px}.ds-pull{background:var(--built);clip-path:polygon(50% 0,100% 100%,0 100%)}.ds-mrg{background:var(--ink);mask:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5.4 4 8l4.5-6'/%3E%3C/svg%3E\") center/100% 100% no-repeat}"
 		},
 		{
 			"name": "Status Marks",
@@ -1038,9 +1333,9 @@
 			"name": "Drawer Move Box and Track",
 			"kind": "custom",
 			"refersTo": "move-box",
-			"description": "In the drawer: whose move it is on Sidebar Hover, then where the Feature is among the six Standings.",
+			"description": "In the drawer: whose move it is on Surface 2, then where the Feature is among the six Standings.",
 			"html": "<div class=\"ds-move\"><p class=\"ds-who2\"><i></i>Nightjar's move</p><p>Builds it when a Slot is free.</p></div><ol class=\"ds-track\"><li class=\"ds-p\"><i></i>Shelf</li><li class=\"ds-here\" aria-current=\"step\"><i></i>Queue</li><li class=\"ds-a\"><i></i>Building</li><li class=\"ds-a\"><i></i>Waiting on you</li><li class=\"ds-a\"><i></i>Pull request</li><li class=\"ds-a\"><i></i>Merged</li></ol>",
-			"css": ".ds-move{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;padding:10px 14px;width:420px}.ds-move p{margin:4px 0}.ds-who2{align-items:center;display:flex;font-size:13.5px;font-weight:600;gap:6px;margin:0 0 2px!important}.ds-who2 i{background:var(--blue);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);height:10px;width:10px}.ds-track{display:flex;flex-wrap:wrap;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;gap:6px 16px;list-style:none;margin:10px 0 0;padding:0;width:420px}.ds-track li{align-items:center;color:var(--muted);display:inline-flex;gap:6px}.ds-track i{box-sizing:border-box;display:inline-block;height:12px;width:12px}.ds-p i{background:var(--built);border-radius:50%}.ds-here{color:var(--ink)!important;font-weight:600}.ds-here i{background:var(--accent);border-radius:2px;transform:rotate(45deg) scale(.85)}.ds-a i{border:1.5px dashed var(--muted);border-radius:50%}"
+			"css": ".ds-move{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;padding:10px 14px;width:420px}.ds-move p{margin:4px 0}.ds-who2{align-items:center;display:flex;font-size:13.5px;font-weight:600;gap:6px;margin:0 0 2px!important}.ds-who2 i{background:var(--purple);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);height:10px;width:10px}.ds-track{display:flex;flex-wrap:wrap;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;gap:6px 16px;list-style:none;margin:10px 0 0;padding:0;width:420px}.ds-track li{align-items:center;color:var(--muted);display:inline-flex;gap:6px}.ds-track i{box-sizing:border-box;display:inline-block;height:12px;width:12px}.ds-p i{background:var(--built);border-radius:50%}.ds-here{color:var(--ink)!important;font-weight:600}.ds-here i{background:var(--accent);border-radius:2px;transform:rotate(45deg) scale(.85)}.ds-a i{border:1.5px dashed var(--muted);border-radius:50%}"
 		},
 		{
 			"name": "Logbook Entry",
@@ -1055,8 +1350,8 @@
 			"kind": "custom",
 			"refersTo": "status-mark",
 			"description": "A Feature in play on the Fleet: its latest Build's mark and words, id with a faint underline as the Tracker link, title, its Builds as a run of marks, its Standing where it says more than the state, when, cost. Only a line that needs the person is washed: a Failed one in Fault Red, the rest in Waiting on you Amber, and a Failed or Handed back line keeps its 32px with a reason row under it on the same wash: the Cause in semibold, the reason in Ink to two lines, the Cause's move in Muted on a line of its own beneath it. Over it, the strip's switches are Hairline chips and More filters a chip with a chevron.",
-			"html": "<div class=\"ds-fleet\"><details class=\"ds-more\"><summary>More filters</summary></details><table><tbody><tr data-l=\"failed\"><td><i class=\"ds-b ds-bf\"></i>Failed</td><td class=\"ds-id\">#271</td><td><a href=\"#\">Bulk edit</a></td><td><i class=\"ds-sd\" style=\"--h:var(--built)\"></i>Pull request</td><td class=\"ds-num\">$7.40</td></tr><tr data-l=\"failed\" class=\"ds-why\"><td colspan=\"2\"></td><td colspan=\"3\"><small><b>Stranded:</b> the run that took it ended without an outcome</small><small class=\"ds-move\">See what the last run left, then give the Go again.</small></td></tr><tr data-l=\"handed\"><td><i class=\"ds-b ds-bh\"></i>Handed back</td><td class=\"ds-id\">#264</td><td><a href=\"#\">SSO</a></td><td><i class=\"ds-sd\" style=\"--h:var(--ask)\"></i>Waiting on you</td><td class=\"ds-num\">$3.40</td></tr><tr data-l=\"handed\" class=\"ds-why\"><td colspan=\"2\"></td><td colspan=\"3\"><small><b>Review not satisfied:</b> Its Review still asks for changes.</small><small class=\"ds-move\">Settle what the Review left open on the pull request, or merge it as it stands.</small></td></tr><tr><td><i class=\"ds-b ds-bq\"></i>Queued</td><td class=\"ds-id\">#275</td><td><a href=\"#\">Saved filters v2</a></td><td><i class=\"ds-sd\" style=\"--h:var(--purple)\"></i>Queue</td><td class=\"ds-num\"></td></tr></tbody></table></div>",
-			"css": ".ds-fleet{color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;width:680px}.ds-more>summary{align-items:center;border:1px solid var(--line);border-radius:9999px;color:var(--muted);cursor:pointer;display:inline-flex;font-size:12.5px;gap:6px;list-style:none;margin-bottom:8px;min-height:24px;padding:1px 10px}.ds-more>summary::-webkit-details-marker{display:none}.ds-more>summary:hover{background:var(--surface-2)}.ds-more>summary:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-more>summary::after{border:solid currentColor;border-width:0 1.5px 1.5px 0;content:'';height:5px;margin-top:-3px;transform:rotate(45deg);width:5px}.ds-fleet table{border-collapse:collapse;width:100%}.ds-fleet td{border-bottom:1px solid var(--line);height:32px;padding:0 8px;white-space:nowrap}.ds-fleet tr:hover{background:var(--surface-2)}.ds-fleet tr[data-l]{--pw:var(--ask);background:color-mix(in oklab,var(--pw) var(--wash),var(--bg))}.ds-fleet tr[data-l=failed]{--pw:var(--fault)}.ds-fleet tr[data-l=failed] td:first-child{color:var(--fault)}.ds-fleet tr[data-l]:hover{background:color-mix(in oklab,var(--pw) var(--wash-strong),var(--bg))}.ds-fleet a{color:var(--ink)}.ds-fleet small{color:var(--muted);font-size:12px;margin-left:6px}.ds-id{text-decoration:underline 1px color-mix(in oklab,var(--ink) 30%,var(--bg));text-underline-offset:3px}.ds-fleet tr:has(+.ds-why) td{border-bottom:0}.ds-fleet tr.ds-why td{height:auto;padding:0 8px 7px;white-space:normal}.ds-fleet tr.ds-why small{color:var(--ink);margin-left:0}.ds-fleet tr.ds-why small{display:block}.ds-fleet tr.ds-why small.ds-move{color:var(--muted)}.ds-fleet tr.ds-why b{font-weight:600}.ds-num{text-align:right}.ds-b{display:inline-block;height:9px;margin-right:6px;vertical-align:-1px;width:9px}.ds-bf{border:1.5px solid var(--fault);border-radius:50%;background:linear-gradient(45deg,transparent 42%,var(--fault) 42% 58%,transparent 58%),linear-gradient(-45deg,transparent 42%,var(--fault) 42% 58%,transparent 58%)}.ds-bh{background:var(--ask);border-radius:1px;height:8px;transform:rotate(45deg);width:8px}.ds-bq{background:var(--purple);border-radius:2px}.ds-sd{background:var(--h);border-radius:50%;display:inline-block;height:6px;margin-right:6px;vertical-align:1px;width:6px}"
+			"html": "<div class=\"ds-fleet\"><details class=\"ds-more\"><summary>More filters</summary></details><table><tbody><tr data-l=\"failed\"><td><i class=\"ds-b ds-bf\"></i>Failed</td><td class=\"ds-id\">#271</td><td><a href=\"#\">Bulk edit</a></td><td>Pull request</td><td class=\"ds-num\">$7.40</td></tr><tr data-l=\"failed\" class=\"ds-why\"><td colspan=\"2\"></td><td colspan=\"3\"><small><b>Stranded:</b> the run that took it ended without an outcome</small><small class=\"ds-move\">See what the last run left, then give the Go again.</small></td></tr><tr data-l=\"handed\"><td><i class=\"ds-b ds-bh\"></i>Handed back</td><td class=\"ds-id\">#264</td><td><a href=\"#\">SSO</a></td><td>Waiting on you</td><td class=\"ds-num\">$3.40</td></tr><tr data-l=\"handed\" class=\"ds-why\"><td colspan=\"2\"></td><td colspan=\"3\"><small><b>Review not satisfied:</b> Its Review still asks for changes.</small><small class=\"ds-move\">Settle what the Review left open on the pull request, or merge it as it stands.</small></td></tr><tr><td><i class=\"ds-b ds-bq\"></i>Queued</td><td class=\"ds-id\">#275</td><td><a href=\"#\">Saved filters v2</a></td><td>Queue</td><td class=\"ds-num\"></td></tr></tbody></table></div>",
+			"css": ".ds-fleet{color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;width:680px}.ds-more>summary{align-items:center;border:1px solid var(--line);border-radius:9999px;color:var(--muted);cursor:pointer;display:inline-flex;font-size:12.5px;gap:6px;list-style:none;margin-bottom:8px;min-height:24px;padding:1px 10px}.ds-more>summary::-webkit-details-marker{display:none}.ds-more>summary:hover{background:var(--surface-2)}.ds-more>summary:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-more>summary::after{border:solid currentColor;border-width:0 1.5px 1.5px 0;content:'';height:5px;margin-top:-3px;transform:rotate(45deg);width:5px}.ds-fleet table{border-collapse:collapse;width:100%}.ds-fleet td{border-bottom:1px solid var(--line);height:32px;padding:0 8px;white-space:nowrap}.ds-fleet tr:hover{background:var(--surface-2)}.ds-fleet tr[data-l]{--pw:var(--ask);background:color-mix(in oklab,var(--pw) var(--wash),var(--bg))}.ds-fleet tr[data-l=failed]{--pw:var(--fault)}.ds-fleet tr[data-l=failed] td:first-child{color:var(--fault)}.ds-fleet tr[data-l]:hover{background:color-mix(in oklab,var(--pw) var(--wash-strong),var(--bg))}.ds-fleet a{color:var(--ink)}.ds-fleet small{color:var(--muted);font-size:12px;margin-left:6px}.ds-id{text-decoration:underline 1px color-mix(in oklab,var(--ink) 30%,var(--bg));text-underline-offset:3px}.ds-fleet tr:has(+.ds-why) td{border-bottom:0}.ds-fleet tr.ds-why td{height:auto;padding:0 8px 7px;white-space:normal}.ds-fleet tr.ds-why small{color:var(--ink);margin-left:0}.ds-fleet tr.ds-why small{display:block}.ds-fleet tr.ds-why small.ds-move{color:var(--muted)}.ds-fleet tr.ds-why b{font-weight:600}.ds-num{text-align:right}.ds-b{background:var(--bh);display:inline-block;height:10px;margin-right:8px;mask:var(--glyph) center/100% 100% no-repeat;vertical-align:-1px;width:10px}.ds-bf{--bh:var(--fault);--glyph:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M2 2l6 6M8 2 2 8'/%3E%3C/svg%3E\")}.ds-bh{--bh:var(--ask);--glyph:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 1.6 1.2 3.7l2 2.1M1.4 3.7H6a2.6 2.6 0 0 1 0 5.2H3.6'/%3E%3C/svg%3E\")}.ds-bq{--bh:var(--purple);--glyph:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='black'%3E%3Ccircle cx='1.6' cy='5' r='1.2'/%3E%3Ccircle cx='5' cy='5' r='1.2'/%3E%3Ccircle cx='8.4' cy='5' r='1.2'/%3E%3C/svg%3E\")}"
 		}
 	],
 	"narrative": {
@@ -1087,24 +1382,24 @@
 			},
 			{
 				"name": "The Theme Switch Rule",
-				"body": "The sidebar's foot holds one segmented switch, System, Light and Dark, each an icon button with its word for a screen reader; System follows the machine's scheme, the others hold one, kept in the browser as `nightjar-theme` and set by the head's one script (src/browser/theme.ts) before the body is drawn. A held theme's tokens are the scheme's, word for word (`:root[data-theme]`), which a spec holds."
+				"body": "The sidebar's foot holds one segmented switch, System, Light and Dark, each an icon button with its word for a screen reader, 44px square to a finger (a coarse pointer); System follows the machine's scheme, the others hold one, kept in the browser as `nightjar-theme` and set by the head's one script (src/browser/theme.ts) before the body is drawn. A held theme's tokens are the scheme's, word for word (`:root[data-theme]`), which a spec holds."
 			},
 			{
 				"name": "The One Filled Button Rule",
-				"body": "Give the Go, the one action that starts work, is the page's only filled button: the Indigo accent with `on-accent` text (6:1 in both schemes); every other action is an outlined button on Paper. The accent also draws the mark's crescent tile and the current sidebar entry's icon, and nothing decorative.",
+				"body": "Give the Go, the one action that starts work, is the page's only filled button: the Indigo accent with `on-accent` text (6:1 in both schemes); every other action is an outlined button on Paper. The accent also draws the mark's crescent tile and the Workflows entry's icon, and nothing decorative.",
 				"section": "colors"
 			},
 			{
 				"name": "The Drawn Icon Rule",
-				"body": "The sidebar's entries and the theme switch carry 16px line icons on one 1.5 stroke, drawn as CSS masks in Muted (the accent on the current entry), so the markup stays the entry's words; the mark is the app icon's crescent cut from a tile in the accent. No emoji or glyph stands in for an icon."
+				"body": "The sidebar's entries and the theme switch carry 16px line icons on one 1.5 stroke, drawn as CSS masks, so the markup stays the entry's words. Each place has a hue of its own, so the eye finds it by colour as well as by name: Today Orange, Board Blue, Table Teal, Overview Purple, Fleet Green, Measures Rose, Survey Brown, Workflows the accent, the Changelog Purple (a page with three lines), the Tracker Teal and Pull requests Rose (the `nav-*` tokens, each at least 3:1 on the Canvas and on its own wash in both schemes); the current entry takes a wash of its own hue (`--nav-wash`, 14% light and 18% dark, over the Canvas) under Ink words. The Repos and the theme switch's icons stay Muted, as the Repos are many and the switch is a control. The pattern holds wherever a place is named, from the same `--ico-*` drawings and `nav-*` hues (`[data-place]`): the open view's head in the run header (`.view-head`: its 16px icon on a 24px tile of its hue's wash, its name in 14px semibold, a Line Strong slash, then the repo), the start of a page's trail, the title of its How this works, and a link that opens it, as \"Open pull request\" (Pull requests' Rose) and Answer or Open on the Tracker (the Tracker's Teal), each a 14px icon before its words. The hues are line drawings, never the filled marks that say a state, so a count's amber diamond still says Waiting on you alone; the mark is the app icon's crescent cut from a tile in the accent. No emoji or glyph stands in for an icon."
 			},
 			{
 				"name": "The Flat Rows Rule",
-				"body": "Today's lists (Your move, Building, Done) are flat rows, as Linear lists issues: no box, radius or shadow round a list. A Cause with two rows or more is a head in Ink semibold over a Hairline, its count in Muted, its fact's mark beside it with no chip or wash; a Cause with one row takes no head, and that row says the Cause's label in Ink semibold. Each Feature is one row of its id, title and Cause, split from the next row by a Hairline; a row says no sentence of what to do, as thirteen rows of \"then give the Go again\" beside a Give the Go button are clutter: the Cause's move is the label's tooltip and the drawer's lead, and only a sentence of the Feature's own (the Features it waits on, a Cause unknown's recorded reason) is said, in Ink, one line cut with an ellipsis. Its actions are quiet text buttons at the right that show only while the row is hovered or holds focus (opacity, so Tab still reaches them), and always on a touch screen (`hover: none`); on a phone the title takes the first line and the Cause and its actions the second, every action a 44px target. Only Give the Go stays filled. A row gives no Open the Feature: its title opens the drawer."
+				"body": "Today's lists (Your move, Building, Done) are flat rows, as Linear lists issues: no box, radius or shadow round a list. Each band's head leads with its icon on a 28px tile of its hue's 14% wash (Your move Waiting on you's diamond in amber, Done a tick in Built green, Building the Building mark's half ring in blue). Your move groups its rows into Cause families (`CAUSE_FAMILIES`, src/cause.ts), each a head over a Hairline: a 14px line icon on a 22px tile of the family's wash, the name in Ink semibold and the count pill in the family's hue. A family takes one hue of the state set: Answer or decide amber (`--ask`), Fix the code Fault red, Fix the machine blue, Held for safety purple, Cause unknown grey. Each Feature is one row of its Cause's own 16px line icon in the family's hue, its id, title and the Cause's label in the hue drawn 62% toward Ink (weight 500), split from the next row by a Hairline; the Cause's move follows its label in Muted at 12.5px (`.cmove`), one line cut with an ellipsis and whole in the line's tooltip, so what to do is read without a tooltip a touch screen or the keyboard never shows (Laws of UX: Cognitive Load); a sentence of the Feature's own (the Features it waits on, a Cause unknown's recorded reason) is said, in Ink, in place of the label and move. Each Cause's icon is a shape of its own within its family, since the family's hue cannot tell two apart: Ticket to fix is a checklist of two boxes, so it never reads as Note to read's page with lines. Its actions are quiet text buttons in Muted at the right, shown at rest, as acting is what the band is for and a button found only by hovering each row is no button (Pareto Principle); on a phone the icon and title take the first line, the Cause the second and its actions the third, every action a 44px target. Only Give the Go stays filled. A row gives no Open the Feature: a click anywhere on it but its links and buttons opens the drawer, with a pointer cursor, so the target is the whole row its hover fill shows (Fitts's Law); its title is the button the keyboard reaches."
 			},
 			{
 				"name": "The Help Not Legends Rule",
-				"body": "The page explains none of its marks in place: no Key, legend, About link or \"how these are counted\" line. Each view's and page's head ends with one 28px round **?** button (`.how-open`, a Hairline Strong ring, Muted ? in semibold), which opens How this works (`.how`), a 360px box on Paper with the drawer's shadow under the head's right end: the title in semibold, the section's first sentence in Muted, its parts as quiet links over a Hairline, and Read more in the accent. The Handbook (`/handbook`) is a page of prose (`.prose`, 46rem of 14px text, `##` headings over a Hairline) with its own sidebar on the Canvas: the way back first, then the Articles by group."
+				"body": "The page explains none of its marks in place: no Key, legend, About link or \"how these are counted\" line. Each view's and page's head ends with one 28px round **?** button (`.how-open`, a Hairline Strong ring, Muted ? in semibold), which opens How this works (`.how`), a 360px box on Paper with the drawer's shadow under the head's right end: the title in semibold, the section's first sentence in Muted, its parts as quiet links over a Hairline, and Read more in the accent. The Handbook (`/handbook`) is a page of prose (`.prose`: a 46rem column of 14px text whose paragraphs and lists keep to a 60ch measure while code and tables take the full column, `##` headings over a Hairline, code shown whole in Ink, table cells that wrap, a heading a link opened shown by a wash of the accent that fades over 1.6s, never the accent's text, which reads as a link) with its own sidebar on the Canvas: a head that holds still (the mark, the way back with a drawn arrow, the Handbook, and Search, a field-shaped button with a glass and its `/` key), then the Contents, which scroll under it with the theme switch held at their foot, the list fading into it over 16px so no row is cut on a hard line; the Handbook link carries a drawn open book as the way back carries its arrow, and the open Article's situation stands under its name in Muted 12px, after \"When\"; another's shows the same way while the keyboard is on it, and a skip link, seen once it has focus, leads past the other Articles to the open one's sections. Where the Contents are scrolled down from their top they fade there over 16px, as they fade into the foot. The Contents step in three: a group's label as the app sidebar's (`.side-h`), its Articles in Ink (code spans kept in mono, no chip), and the open Article's sections stepped in 16px on a Hairline Strong guide, 24px rows of Muted 12.5px, eight shown and the rest behind an **All n sections** row on a dashed guide; the section being read turns Ink and its guide the accent. The current page keeps the sidebar's current fill and adds a 6px accent dot at its row's end, so it is told by shape as well as fill. A control's edge in it (Search, the Contents button) is `--line-control`, Ink 52% over the Canvas, at least 3:1 in both schemes. Search opens the docs site's dialog, outside the sidebar so its narrow row never lays out the results: Paper over a veil of the page's scrim, the field and a Close button (a Muted cross, 44px to a finger) over a Hairline that turns the accent with focus, each result a link holding a drawn 16px mark of its kind in Muted (a page for an Article, a hash for a section), its words with the ones typed in the accent at semibold and its code in mono, then one Muted line of its Article or situation and the key term it was found by (a bold term in Ink, a code span in mono); the active one on the sidebar's current fill inside a 1px accent ring and its mark in the accent, as the fill alone is too faint to tell, and on a touch screen none until an arrow key chooses one, the one the keyboard's Go opens carrying the hover fill and a drawn return mark at its end. A Muted 13px line above the results says what was searched for, that nothing matched, and Did you mean with the words put right as an accent button; the results stand in groups under Muted 12px labels at weight 500 (every word, then the closest to the rest; with nothing typed, Help and On this page); the count stands at the foot's right (\"30 of 39\"), and the foot's Escape says clear while the field holds text. A missing Article's page lists the five results closest to its name and a button for Search with them, a 32px control with a `--line-control` edge and accent words. Below 1100px Search and the Contents are buttons at the bar's end, the Contents naming the open Article and, after a drawn ›, the section being read, the Article's name giving way first (from 761px to 1099px the word Contents is for a screen reader alone, the drawn list saying what the button is), and open them as a sheet on Surface 2 under a Hairline Strong edge with the drawer's shadow; at 480px and below both keep their drawn marks alone (the Contents a bulleted list, 44px square) and the sheet rises from the window's foot over the page's scrim, 16px round at its top under a 36px grab edge, the way back keeps its arrow and its place (\"Today\", \"Feature #42\") with \"Back to\" for a screen reader alone (at 380px and below, the arrow alone), and where the page scrolls as one (400px wide or 480px tall) the Handbook's bar stays at the top. `.prose` resets what the views' `pre`, `th` and `td` rules would give it. The first use of a term in an Article's section (ADR 0053) is the text's own colour on a dotted Muted underline that goes solid when pointed at, never the accent, so a section of them reads as prose and a link is still told from them; a term this browser has already shown keeps no underline until pointed at, so the new words stand out. Its definition shows by the word in a box on Surface 2 (`.term-tip`, 8px round, the pop shadow, whose own ring is its edge, no border, 13.5px Ink, at most 360px wide); at 480px and below it stands at the window's foot as a sheet 8px in from the edges (`.term-tip-sheet`, 12px round), with a Muted line saying a second tap opens the word's entry. A definition a term's link opened on Words you'll meet stands 30% down the window, the accent's wash fading to a tint of it that stays, its bullet inside the tint."
 			},
 			{
 				"name": "The Both Schemes Rule",
@@ -1118,7 +1413,7 @@
 			},
 			{
 				"name": "The Quiet Table Row Rule",
-				"body": "A Table row says nothing its group's head says: no State column, no Standing's usual mover (only Nightjar on a pull request it is fixing, in Muted with its word), no \"merged\" before a Merged row's time, no \"count unknown\". Its Standing's mark (`.gm`) leads its title only while a column's sort hides the heads. Waiting on you's Answer or Give the Go is the one control at rest; the pull request and Logbook links (`.ra`) lie over the row's end on a Surface 2 fade, at opacity 0 until the row is hovered or holds focus, and stay in view with `hover: none`. A group head's name is a button (`.gfold`) with a 6px chevron that turns 90° in 180ms; it folds the group's rows, which fade up 6px in 140ms as they go and fade down in 220ms as they come back, 16ms apart, all on an ease-out curve and still under reduced motion."
+				"body": "A Table row says nothing its group's head says: no State column, no Standing's usual mover (only Nightjar on a pull request it is fixing, in Muted with its word), no \"merged\" before a Merged row's time, no \"count unknown\". Its Standing's mark (`.gm`) leads its title only while a column's sort hides the heads. Waiting on you's Answer or Give the Go is the one control at rest, and a Pull request row in the person's move (handed back, or asking more than a review) leads its Outcome with the 8px amber diamond (`.ask-mark`), its Cause in Ink and its why or move in Muted, with the same button, while Waiting on you's head counts such rows in Ink (\"+2 waiting on you, in Pull request\"); the pull request and Logbook links (`.ra`) lie over the row's end on a Surface 2 fade, at opacity 0 until the row is hovered or holds focus, and stay in view with `hover: none`. A row's Progress words are the count alone (\"2 of 4 Tickets\", the sentence in its tooltip), or, while it builds, the stage in flight in Blue Ink (`.steprun`, \"Tickets now\"); an estimate in the Time column is Muted with a leading `~`, so every figure ends on the column's edge. A filter that matches nothing says so under the heads with a Clear filters button; on a phone the filters fold behind one Filters button (`.ffold`) that says how many are on. A group head's name is a button (`.gfold`, 44px tall on a phone or touch) with a 6px chevron that turns 90° in 180ms; it folds the group's rows, which fade up 6px in 140ms as they go and fade down in 220ms as they come back, 16ms apart, all on an ease-out curve and still under reduced motion."
 			},
 			{
 				"name": "The Hidden Row Rule",
@@ -1130,20 +1425,48 @@
 				"section": "typography"
 			},
 			{
+				"name": "The Long Value Rule",
+				"body": "A value nobody chose the length of (a worktree path, a branch, a refused call, the command that opens a copy in Claude Code) is never cut where a person must read or copy all of it: on the Session page's head each refused call stands on its own line and the resume command is its own block under its label and copy button, both wrapping anywhere; the trail keeps to one line and only its second part (the Feature and its title, or a Workflow's name) gives way, with an ellipsis. A value the page only points at (a Transcript row's target) may end in an ellipsis, as its pane holds it whole. A copy button that may not write the clipboard selects the text beside it instead and says so."
+			},
+			{
+				"name": "The Session Head Rule",
+				"body": "The Session page's head reads in one order: the heading line (Session and its id, both in the heading so a list of headings says which Session it is, then running while it runs, and the Fleet's one move at the line's end, wrapping under on a phone), then the latest red Result, then the one line counting its failed Tool calls by class (`.tx-failures`, left out where none failed), then what the ledger says of it, then where it sits, then its links on, then the resume block. The Feature's Logbook is linked from the trail, not again in the head. Beside the timeline the pane starts at the Transcript's rule, its heading on the Transcript heading's line. The timeline's keyboard keys are said to a screen reader and written in the Article, not shown as a legend. Colour on the head is state only: the Outcome leads with its end's 10px mark (done Built's disc, failed Fault Red's ring with a cross, questions and gave up the amber diamond, stopped and paused a Muted ring), Refused is the timeline's amber refused tag, Give the Go is the one filled button, and each Result leads with its mark (a red check or failed Quick command the fault ring, a Flake re-run the green disc). The head leads with the latest red Result, in Fault Red with its ring, as a link down to it, so why the work went on reads before the Transcript says how; the failures line under it says, in words and with no hue, whether the Session fought its environment or its code, and a running Session's push draws it again with the rest of the head. One meaning per mark: green is done alone, so a Passage that changed a file is a Muted square, not a green disc. A running Session says beside running how long it has run and how long ago it last wrote, written as of the page's read and ticking after, and Stuck in the Fleet's hourglass once it passes the person's limit. A Review's verdict is said as a sentence (\"done: asked for changes\"), so the done disc beside it never reads as the Feature approved. In a forced palette the end marks and the lead's ring keep their shapes in CanvasText."
+			},
+			{
+				"name": "The Two Axes Rule",
+				"body": "A Fleet line names two states and never lets them read as one: its latest Build (how Nightjar's last piece of work ended) and its Standing (where the Feature is now, its Mat on the Board). The chip row puts the muted lead-in \"Latest Build:\" before the two switches that read the Build alone (building now, queued); to look at stands before it, as it reads the Standing too. The Latest Build and Standing column heads each carry their sentence as a tooltip. The Standing cell says its word (`.sword`, Ink, never wrapped), then what stands in a pull request's way (its fact chips, so they are read before any prose), then, where the two states do not plainly agree, why the Feature stands there after a middle dot (`.sreason`, the muted ink, extra small); a Feature on no Mat says \"Not on the Board\" and why, never a blank cell. The cell wraps, so on a narrow window the reason goes under the word and is never cut off; its column is 12rem, at least 9rem. No hue and no mark is added: the reason is words."
+			},
+			{
+				"name": "The Filled Standing, Line Build Rule",
+				"body": "A filled shape says a Standing and a line glyph says a Build, so the Fleet's two axes never share a mark. A Build state's mark (`.bmark`) is a 10px glyph on one 1.5 stroke, drawn as a CSS mask in the state's hue on the mark's `::before`: Queued three dots in a row, Building an open arc (a ring with a quarter gap), Handed back a return arrow, Draft opened an arrow up out of a line, Failed a cross with no ring, Stopped a short filled bar (9px by 4px, so it never reads as Costly's wide bar) and Paused two upright strokes. The latest Build's mark keeps a 1.5px Ink underline (`[data-last]`), never a ring, which a ringed cross would make the red Pull checks fact's silhouette. Merged's Standing mark is a bare check in Ink on the same stroke wherever a Standing is drawn (its Mat's tab, the Table's head and sorted rows, Today, the Overview, the Measures funnel), and a merged pull request's kind mark is the same check, one idea and one mark; the Ink disc is the \"you\" mover's alone. A mark shares no silhouette with another unless both say one idea: the Marks table lists every mark with its shape and meaning, and a spec holds that each Build state's shape is in it once and no other row has it."
+			},
+			{
+				"name": "The Compare Rule",
+				"body": "Compare two tries is a page of its own with the Session page's frame: a trail through the first try's page ending at Compare, and the ? button. What the two tries share (Feature, Ticket, kind, and any field of where they sit that is the same, with the one draft pull request) is said once under the heading; each side says only its own fields, its ledger lines and its timeline, under an h2 of its id that links to its page. The timelines are flat rows that scroll with the page: no box round them and no scroller of their own."
+			},
+			{
 				"name": "The Transcript Marks Rule",
 				"body": "Five marks of the Session page's Transcript, each drawn with what the rest of this file already names and adding no hue. `.tx-err` is the fault tint on an output line that looks like an error, in a Tool call that failed only; it sits beside the fault mark and the words \"looks like an error\", so the hue never travels alone. `.tx-jump` is the \"Jump to the end of the output\" link above an output of more than 24 lines, a link the keyboard reaches, with the accent's focus ring. `.tx-dir` is the folder of a path target, in the muted ink after the file name, so a cut takes the folder and keeps the name. Markdown in the detail pane (the Coding agent's words, a Helper's prompt and answer) keeps its headings the size of body text, in semibold ink, so a heading never looks like a section label of the page. A Helper's Moves (`.tx-helper` in the pane, `.helper` in the Logbook's summary) nest under the `Agent` call that started them on a quiet tint of the muted ink over the page (`--tint`, a Flat Page region with no border, no shadow and no side stripe), so what a Helper read is told from what the Session did by that region and its heading, and no hue is added."
 			},
 			{
-				"name": "The Open Issues Stay In The Banner Rule",
-				"body": "A Feature handed back for its Review lists its Open issues inside the one Standing box of the Feature page's banner (`.lb-open`), under the headline and above the \"Review rounds used: N of M\" line (`.lb-rounds`), in the Review's order: the axis in semibold, the text, the file and line in monospace, and in the muted ink, small, who clears it (\"a Session should fix it\" or \"a person must settle it\"). The words carry the difference and no hue is added, so a person's issue is told from a Session's by its words alone. Under the rounds line come, when they hold, the conflict line and the stale line (\"The branch changed after this Review; these may be fixed.\"), both in the same muted small ink (`.lb-note`) and read live from the Code host. A hand-back recorded without Open issues keeps its headline, and a Build handed back for anything but its Review keeps its one line."
+				"name": "The Recovered Is Quiet Rule",
+				"body": "A failed Tool call the Session worked past is marked quietly and one it did not is marked as failed, and no hue is added to tell them apart. `.tx-mended` is a ring with a check in the muted ink, the recovered Tool call's mark, where the fault mark stays for an unrecovered one only; `.tx-class` is the Failure class in words beside the mark (muted, small, in the ink for an unrecovered one), so a mark never travels alone. `.tx-failures` is the header's one line counting failures by class, in body size with each class a link to its first Tool call, and the words \"not recovered\" in the ink at medium weight. `.endat` is the link a Failed or Handed back Build gives to where it ended (the Session and its Tool call, \"Ended in a fix round, at Tool call 214 (check red)\"), a one-line underlined link in the muted small ink on the Fleet's Build history and the Logbook's decision (`.endat-line`), never a hue."
+			},
+			{
+				"name": "The First Line Says What You Must Do Rule",
+				"body": "A Feature handed back for its Review answers two questions in its Standing box, in this order: what is the person's to do, and how. Its headline is the box's heading (`h2.lb-head`, `--text-xl`): the Build state small and muted (`.lb-state`), then the task in weight on a line of its own (`.lb-task`): \"Pick a Choice for 1 Open issue\" where a person's issue is open, \"Give the Go so a Session fixes 2 Open issues\" where only a Session's are, else the Build's own reason. Everything under it serves that line and is said once: one Muted line of facts (`.lb-facts`: the pull request by its number with its Rose mark, the Review rounds, this run's Review cost as a fact and never a forecast, and How this works); the Open issues by who clears them, a person's under the \"For you to settle\" heading as a numbered checklist (`.lb-list`: a Paper box, a Hairline between rows, every one listed and none folded, as each needs its answer), one row open at a time (an exclusive accordion, at first the first still to pick, on a faint accent wash); each closed row is its number in a ring (`.lb-ix`, dashed where the issue has no Choices, Built-filled with a drawn check once sent), its axis and text on one line (two on a phone), and its standing at the right (`.lb-st`: muted \"To pick\" or \"Reply in its thread\", accent \"B picked, not sent\", Built \"Sent: B\"); open, it shows its file, its lettered Choices (`.lb-picks`, the Review's one marked \"recommended\") and its reply line (`.lb-reply`: the thread or Decision linked, the letters to write as code, the recommended Decision pick to copy), or, where the page posts picks (ADR 0054), its form (`.lb-answer`): each Choice a whole row to press with its radio and none picked, a note that shows once a Choice is picked, and the way to write it by hand under it; one Send under the list (`.lb-sendall`) posts every pick at once, outlined and disabled until something is picked and filled then, its label counting them (\"Send 2 replies\"); while they go out each row sent reads accent \"Sending B…\" with an Accent arc turning round its ring (still under reduced motion, the ring Accent), its form disabled, the button \"Sending…\" and the line beside it \"Sending 3 replies to the pull request… 1 of 3 sent\", each row turning Built as its reply lands; what it posted beside it (the step it completes turns its number into a drawn check in the Built hue, `.lb-sent`); the account that posts it is said once, in the move's reply step; a Session's folded (`.lb-more`) as Give the Go hands them on; whether the branch moved since, under the issues it may have fixed. The group's words carry who clears an issue and no hue is added; the merged fold (`.lb-was`), one list, says it of each in muted small ink. The Board's Answer link is left out of it, as the reply lines link where to reply. Every sentence in it is true of the Feature now: it promises no run that will not come (no Conflict fix runs while a Feature waits on the person, and no Feedback round starts from picks once the pull request has had its automatic ones) and reads the Go from the Tracker, never from what the page offers. A hand-back recorded without Open issues keeps its headline, and a Build handed back for anything but its Review keeps its one line."
 			},
 			{
 				"name": "The One Button Rule",
-				"body": "The banner ends with the person's choices (`.lb-choices`): each a name in semibold and, in the muted ink, small, the one line that says what it starts (`reviewChoices`, src/review-choices.ts, the one place their words are). Give the Go is the only button, in its own item, where the Fleet offers it, as the page writes only Signals; the other choices are plain words with a link to the draft pull request. When every Open issue is a Session's, Give the Go leads; when one is a person's, the reply in the Review thread does. The last run's cost sits under them in the same muted small ink, a fact said as such, never a forecast."
+				"body": "The box ends with \"Your move\" (`.lb-move`, a heading under a Hairline in its hue's edge): numbered steps in the order they are done (`ol.lb-steps`, each number in a small Hairline ring, a lone step unnumbered), each its name over, in the muted ink, small, the one line that says what it starts (`reviewChoices` and `GO_AFTER_REPLY`, src/review-choices.ts, the one place their words are), and the other ways folded under \"Other ways to finish it\". The steps: reply, where a person's issue is open; merge the base in, led by the conflict chip, where the draft conflicts; then Give the Go. Give the Go is the only button, where the Fleet offers it, as the page writes only Signals; after a reply step it is drawn outlined (`.lb-after`, its edge at least 3:1 on the page), its line starts \"Once you have replied\" and its second press asks \"Replied? Press again\", since a Go before the reply raises the same issue again. Where a `--watch` run is on and every person's issue has Choices, the last step says Nightjar takes it from there and no button is drawn, as the picks start a Feedback round by themselves. Where the page offers no button its step says why: the Go is on already (a small \"on\" pill), or the page cannot write to the Tracker and the name links to the Feature there with the Tracker's Teal mark."
 			},
 			{
 				"name": "The Merged Leads Rule",
 				"body": "Once the Code host says a Feature's pull request merged and nothing builds it, the Feature page's banner (`.lb-merged`) leads with Merged, its time and the pull request link, behind the done mark on Paper with a Hairline edge and no wash, as Merged is nobody's move. How the last build ended is one line of muted small ink under it (`.lb-note`), and a hand-back's Open issues sit in a fold (`.lb-was`) whose summary is in the same muted ink; the banner holds no choices, no button and no cost. The Logbook's map ends with a Merged part, so the drawing ends where the Feature did."
+			},
+			{
+				"name": "The Loops Rule",
+				"body": "A loop inside one Session (a Ticket's fix rounds on a red check) is an arc over its box, with its count; a loop of Sessions (the Review and its fixes) is columns, one per round, up to its limit. On the Logbook map the Review is one part: before round 1 a dashed box, \"up to N rounds\"; from round 1 a header (Review, its mark, what it says now, its cost, \"so far\" while it runs) over a column per round on Paper inside a Hairline, Standards on the top row and Spec under it, each with its mark and word (approved in Built green with its disc, \"N issues\" with the grey loop, \"yours\" in amber with the diamond, reading in Blue Ink with the Building mark); only the latest round shows its issues under its rows, each with its own mark, and Spec's unverified criteria as one line of their own (\"1 criterion unverified\"), and it is the one column that is wider (up to 264px) so its issue text is not cut; each column is as tall as its own rows. A fix is a pill on the arrow between two rounds (\"fix N\", then \"took N\", \"running\", or Fault's cross and \"failed\"), never \"fixed\", as the next round says that; a round not yet run is a dashed slot, \"Round N of M\", with a second line only for \"runs after fix N\" or \"only if round N asks\", and none is drawn after the end; M is the limit the run itself saw (`reviewFixRounds` on its `buildStarted`), never today's factory.json, so a finished run that recorded none says \"Round N\" with no \"of M\". Handed back, the Review takes the amber wash and edge and its header leads with \"Handed back: your move\" and the reason after it, and the draft pull request box says \"opened: your move\" with the count Still open. The part in flight keeps the here ring, and only its header's Building mark turns, its half once in 1.6s (`.lb-turn`), still under reduced motion: the rows that read show the same mark still, so one part in flight moves one thing. Built Tickets fold into one stacked box (\"3 of 3 built\", a line per Ticket with the rounds it took, each opening its own detail) once all are built and the build has gone on. Every line on the map is measured (`textWidth`, src/ui-map.ts) and wraps or ends in an ellipsis inside its box; the map's words are 12px or more. Each round and each fix is a button: pressed, its entries open under the map (`.lb-axis`, a section per axis with its mark and word in its `h4`, its summary, its issues one to a line with the mark of who clears it and \"yours to decide\" in Ink semibold on a person's, Spec's unverified criteria under their own `h5`, a fix's issues given and declined, and its Session and Transcript links), and the round or fix opened takes the Accent tint (22% over Paper on its column or pill) and keeps its Hairline, never a ring, so it is never read as the part in flight. Below 760px the map gives way to a stacked list (`.lb-stack`, src/ui-logbook-review-open.ts) in the build's order: each part an `h3` with its mark and word (`.lb-sp`), each Review round a row with its Standards and Spec words (`.lb-rr`, a 12% Accent wash once opened), each fix a line set in under it, each round still to run a dashed row (`.lb-slotrow`), every control 44px tall and every row wrapping its words, so the page never scrolls sideways; the part, round or fix in flight is the only one ringed (`.lb-here`, a 2px Blue Ink outline)."
 			},
 			{
 				"name": "The Soft Depth Rule",
@@ -1152,11 +1475,15 @@
 			},
 			{
 				"name": "The Quiet Motion Rule",
-				"body": "Motion explains where a thing went and nothing else, fast and on one deceleration (`cubic-bezier(0.2, 0, 0, 1)` for a layout, `cubic-bezier(0.16, 1, 0.3, 1)` for an arrival), and leaving is quicker than arriving. A Mat folded or unfolded by hand is drawn in its new place at once and then moves there in 260ms (FLIP on the Mats alone, `foldInPlace` in src/browser/page.ts): each Mat slides from where it stood, carrying its cards, and one that grew is uncovered from its old size by a clip, so a card is never stretched, cut short in a box of another size or drawn twice; the pressed Mat fades in what it now shows, its cards or its rail. No view transition: a snapshot froze the page and drew reflowed words twice. A card a live event moves slides from where it stood (FLIP, `glide` in src/browser/glance.ts), between 260 and 480ms by distance, lifted on `--shadow-pop` while it crosses Mats; a Feature that went into a folded Mat pulses that Mat's count. The drawer slides 32px in from the right in 260ms and back out in 160ms, emptied only once it is gone; a fold (Full reason, more steps) opens its height in 240ms with its words fading in. Under reduced motion nothing moves: a fold and the drawer fade, a landed card fades in, and a Mat folds at once."
+				"body": "Motion explains where a thing went and nothing else, fast and on one deceleration (`cubic-bezier(0.2, 0, 0, 1)` for a layout, `cubic-bezier(0.16, 1, 0.3, 1)` for an arrival), and leaving is quicker than arriving. A Mat folded or unfolded by hand is drawn in its new place at once and then moves there in 260ms (FLIP on the Mats alone, `foldInPlace` in src/browser/page.ts): each Mat slides from where it stood, carrying its cards, and one that grew is uncovered from its old size by a clip, so a card is never stretched, cut short in a box of another size or drawn twice; the pressed Mat fades in what it now shows, its cards or its rail. No view transition: a snapshot froze the page and drew reflowed words twice. A card a live event moves slides from where it stood (FLIP, `glide` in src/browser/glance.ts), between 260 and 480ms by distance, lifted on `--shadow-pop` while it crosses Mats; a Feature that went into a folded Mat pulses that Mat's count. The drawer slides 32px in from the right in 260ms and back out in 160ms, emptied only once it is gone; a fold (Full reason, more steps) opens its height in 240ms with its words fading in. On the Logbook map, only a change a live event brings moves, never a page load (`lbFxSnap` before the swap and `lbFxPlay` after it, src/browser/logbook.ts), and each once: the here ring slides to the next part in 360ms on the layout curve, and fades in where its size changed; a mark just turned done opens one soft Built ring (`.lb-ring-done`, 600ms); the amber diamond of a person's issue, and the handed mark of a Review handed back and its draft, turns in once with one amber ring (`.lb-ring-ask`, 760ms), never looping; a failed fix's red cross grows in from its centre (320ms); and a grey loop mark turns in once as it appears. Only transform and opacity move there, and each ring is removed once it has played. Under reduced motion nothing moves: a fold and the drawer fade, a landed card fades in, a Mat folds at once, and each of the map's changes is a 240ms fade."
 			},
 			{
 				"name": "The Two Line Pull Request Rule",
-				"body": "A Pull request row, on the Board and in Today's Done, is its id and title, then one line in Muted of its draft or published mark (`.prk`), the one worst fact the Code host gave with its own mark, hue and words (`.pf`, as the Table marks it) and how long ago it opened (`2h ago`, the exact time in its tooltip), set apart by 12px and no separator, with Open pull request under them as a plain underlined link (`a.act.plain`). Who moves next shows only when it is Nightjar. Its runs, time and cost, Tickets, Steps bar and cost split are in the drawer (`.pullfacts`). A Feature handed back with its pull request open (`.entry.pull.handed`, ADR 0042) leads with Waiting on you's 8px amber diamond (`.ask-mark`) beside its Cause in Ink semibold, one short line of why in Muted under it, then its action as the row's one box before the plain link; Waiting on you's Mat names how many such Features stand in Pull request on a line of its own (`p.also`, the same diamond). On a wide Board an empty Mat grows at half the rate of one that holds Features."
+				"body": "A Pull request row, on the Board and in Today's Done, is its id and title, then one line in Muted of its draft or published mark (`.prk`), the one worst fact the Code host gave with its own mark, hue and words (`.pf`, as the Table marks it) and how long ago it opened (`2h ago`, the exact time in its tooltip), set apart by 12px and no separator, with Open pull request under them as a plain underlined link (`a.act.plain`); in Today's Done the link stands on the state's line as a Merged row's does, in the same words (`pull request`), so every Done row puts it in one place. Who moves next shows only when it is Nightjar. Its runs, time and cost, Tickets, Steps bar and cost split are in the drawer (`.pullfacts`). A Feature handed back with its pull request open (`.entry.pull.handed`, ADR 0042) leads with Waiting on you's 8px amber diamond (`.ask-mark`) beside its Cause in Ink semibold, one short line of why in Muted under it, and its action as the row's one box before the plain link at the end of its first line, where a Waiting on you card has its actions (under its Cause in a narrow column and on a phone); a pull request Today counts in Your move with no hand-back (a conflict, red Pull checks, a request for changes) is drawn the same, its Cause's move as its line of why, so the Board's moves add up to the header's (Laws of UX: Mental Model). Waiting on you's Mat names how many such Features stand in Pull request on a line of its own (`p.also`, the same diamond, \"+2 waiting on you, in Pull request\"). On a wide Board an empty Mat grows at half the rate of one that holds Features."
+			},
+			{
+				"name": "The Say It Once Rule",
+				"body": "A Board card of Waiting on you says why it waits once: a recorded Cause is its headline, so the Signal's name (needs info, needs a person) and \"last build failed\" are not said beside it, its what to do button reads what to do alone, and that box's middle step is the Cause's move, not \"Answer in a comment\", where the Cause is no question. Its actions are the Cause's own (Give the Go for the machine, Answer for a question), 12px apart as a Shelf row's, and no Open the Feature, as its title opens the drawer, as on Today (Laws of UX: Occam's Razor, Law of Proximity). A building row's Steps bar, too narrow to name its segments under them, names the stage in flight after it in the Building blue (`.steprun`, \"Tickets now\"), so it is read without a tooltip (Laws of UX: Cognitive Load). On a touch screen what to do is a 44px target, as the card's other buttons."
 			},
 			{
 				"name": "The Waits On Line Rule",
@@ -1168,19 +1495,15 @@
 			},
 			{
 				"name": "The Fleet Roster Rule",
-				"body": "The Fleet lists only the Features in play, so its controls stay one strip and one row. The health strip's switches, to look at, building now and queued, are chips at rest (`button.stat`: a Hairline pill, as More filters is, Surface 3 when pressed, 44px tall to a finger), and pressed together they add up; to look at leads with the strip's largest figure, 16px semibold Ink beside Waiting on you's amber diamond, the count the sidebar's Fleet entry carries too, and its lines are the washed ones, listed first, those spending money now (Costly, Stuck) before Failed, Handed back and the rest that wait on the person. The two facts after them, failed in the last 24 hours (its figure in Fault beside Failed's mark) and spent today, are plain text after a wider gap, so nothing that is not a switch looks like one; with more than one repo, spent today opens each repo's spend beneath the strip on Paper inside a Hairline, so opening it moves nothing, and with one it is plain text. Beside the count of Features in play, on a baseline, Show every Feature's Builds, the Repo menu where there is more than one repo, More filters, a chip (`.fleetfilters > summary`) with a chevron that turns when it opens, 44px tall to a finger, whose menus open beneath it so nothing before it moves, then the Showing line and Clear filters while a filter is on. The notice (`.fnotice`, Paper inside a Hairline, sticky at the foot of the view so it shows wherever the press was and moves no line) says where a line a press took off the Fleet went, with Give the Go to undo it and Dismiss, until dismissed or the next press. No line on the page explains the marks or the keys (j, k, o, and g, t, s for the actions): How this works, the view's **?**, does (ADR 0045). The Actions cell gives each button a 6rem slot of its own on every line, all one width, Take over in the first and Give the Go or Stop in the second, so a press lands where the same button stood on the line above; the one the line's Cause names in its move (`data-suggested`) has an Ink border and semibold words, no fill, so an armed ask still outshouts it. A press's words take a row of their own beneath the line on its wash (`tr.fres`), so a long fault never grows the line. On a phone the buttons pack from the left and the suggested one leads, as wide as the row allows. The column heads are drawn once, over the first shelf; a later shelf keeps them at no height for a screen reader and for the widths that line the shelves up, and every opened Feature's Builds share fixed column widths too. A Feature's id is a link with a faint underline at rest and, as it opens the Tracker in a new tab, the opens-elsewhere arrow; only a link that opens elsewhere carries it."
-			},
-			{
-				"name": "The Two Axes Rule",
-				"body": "A Fleet line names two states and never lets them read as one: its latest Build (how Nightjar's last piece of work ended) and its Standing (where the Feature is now, its Mat on the Board). The chip row puts the muted lead-in \"Latest Build:\" before the two switches that read the Build alone (building now, queued); to look at stands before it, as it reads the Standing too. The Latest Build and Standing column heads each carry their sentence as a tooltip. The Standing cell says its word (`.sword`, Ink, never wrapped), then what stands in a pull request's way (its fact chips, so they are read before any prose), then, where the two states do not plainly agree, why the Feature stands there after a middle dot (`.sreason`, the muted ink, extra small); a Feature on no Mat says \"Not on the Board\" and why, never a blank cell. The cell wraps, so on a narrow window the reason goes under the word and is never cut off; its column is 12rem, at least 9rem. No hue and no mark is added: the reason is words."
-			},
-			{
-				"name": "The Filled Standing, Line Build Rule",
-				"body": "A filled shape says a Standing and a line glyph says a Build, so the Fleet's two axes never share a mark. A Build state's mark (`.bmark`) is a 10px glyph on one 1.5 stroke, drawn as a CSS mask in the state's hue on the mark's `::before`: Queued three dots in a row, Building an open arc (a ring with a quarter gap), Handed back a return arrow, Draft opened an arrow up out of a line, Failed a cross with no ring, Stopped a short filled bar (9px by 4px, so it never reads as Costly's wide bar) and Paused two upright strokes. The latest Build's mark keeps a 1.5px Ink underline (`[data-last]`), never a ring, which a ringed cross would make the red Pull checks fact's silhouette. Merged's Standing mark is a bare check in Ink on the same stroke wherever a Standing is drawn (its Mat's tab, the Table's head and sorted rows, Today, the Overview, the Measures funnel), and a merged pull request's kind mark is the same check, one idea and one mark; the Ink disc is the \"you\" mover's alone. A mark shares no silhouette with another unless both say one idea: the Marks table in DESIGN.md lists every mark with its shape and meaning, and a spec holds that each Build state's shape is in it once and no other row has it."
+				"body": "The Fleet lists only the Features in play, so its controls stay one strip and one row. The health strip's switches, to look at, building now and queued, are chips at rest (`button.stat`: a Hairline pill, as More filters is, Surface 3 when pressed, 44px tall to a finger), and pressed together they add up; to look at leads with the strip's largest figure, 16px semibold Ink beside Waiting on you's amber diamond, the count the sidebar's Fleet entry carries too as a plain Muted number (`.cnt.plain`), so only Today's Your move count wears the diamond there and two counts of different Features never read as one count that disagrees with itself (Laws of UX: Law of Similarity), and its lines are the washed ones, listed first, those spending money now (Costly, Stuck) before Failed, Handed back and the rest that wait on the person. The two facts after them, failed in the last 24 hours (its figure in Fault beside Failed's mark) and spent today, are plain text after a wider gap, so nothing that is not a switch looks like one; with more than one repo, spent today opens each repo's spend beneath the strip on Paper inside a Hairline, so opening it moves nothing, and with one it is plain text. Beside the count of Features in play, on a baseline, Show every Feature's Builds, the Repo menu where there is more than one repo, More filters, a chip (`.fleetfilters > summary`) with a chevron that turns when it opens, 44px tall to a finger, whose menus open beneath it so nothing before it moves, then the Showing line and Clear filters while a filter is on. The notice (`.fnotice`, Paper inside a Hairline, sticky at the foot of the view so it shows wherever the press was and moves no line) says where a line a press took off the Fleet went, with Give the Go to undo it and Dismiss, until dismissed or the next press. No line on the page explains the marks or the keys (j, k, o, and g, t, s for the actions): How this works, the view's **?**, does (ADR 0045). The Actions cell gives each button a 6rem slot of its own on every line, all one width, Take over in the first and Give the Go or Stop in the second, so a press lands where the same button stood on the line above; the one the line's Cause names in its move (`data-suggested`) has an Ink border and semibold words, no fill, so an armed ask still outshouts it. A press's words take a row of their own beneath the line on its wash (`tr.fres`), so a long fault never grows the line. On a phone the buttons pack from the left and the suggested one leads, as wide as the row allows. The column heads are drawn once, over the first shelf; a later shelf keeps them at no height for a screen reader and for the widths that line the shelves up, and every opened Feature's Builds share fixed column widths too. A Feature's id is a link with a faint underline at rest and, as it opens the Tracker in a new tab, the opens-elsewhere arrow; only a link that opens elsewhere carries it. Pull request under Standing is such a link to the Feature's draft, so a move made on the pull request is one click from the line (Pareto Principle). The columns keep the widths their heads set (a fixed table layout) and the Feature column takes what is left, its title cut with an ellipsis, so from a 1280px window no column slides under the sticky Actions; When puts \"running\" over its time, and a Workflow's Standing wraps \"Step 1 of 3\" whole under the Step's name (Aesthetic-Usability Effect, Goal-Gradient Effect)."
 			},
 			{
 				"name": "The Reason Row Rule",
-				"body": "A line whose latest Build Failed or was Handed back, or is Stuck or Costly, keeps its 32px and gets a row beneath it on the same wash (`tr.fwhy`), from the title's column to the end: the Cause's label (or Stuck, or Costly) in semibold and what was seen in Ink, clamped to two lines, then the move in Muted, beside it where it fits and under it where it does not; a Build both Stuck and Costly has a line for each. Stuck's mark is an hourglass, a shape no Build state has. The opened Builds give each reason whole, wrapped. Where the line stacks (760px and below) the row goes and the line's title cell shows the same words between the title and the buttons."
+				"body": "A line whose latest Build Failed or was Handed back, or is Stuck or Costly, keeps its 32px and gets a row beneath it on the same wash (`tr.fwhy`), from the title's column to the end: the Cause's label (or Stuck, or Costly, or Cause unknown where the Logbook recorded none, with a move that points at the Logbook) in semibold and what was seen in Ink, clamped to two lines, then the move in Muted, beside it where it fits and under it where it does not; a Build both Stuck and Costly has a line for each. Stuck's mark is an hourglass, a shape no Build state has. The opened Builds give each reason whole, wrapped. Where the line stacks (760px and below) the row goes and the line's title cell shows the same words between the title and the buttons."
+			},
+			{
+				"name": "The Repo After The Title Rule",
+				"body": "Where the Tracker reads the Features of many repos (GitHub with `tracker.reach` \"owner\", ADR 0026), a line of the Queue, Waiting on you or the Shelf, on the Board, the Table, the Overview and Today, whose Feature lives outside the Home repo names its repo after its title: `owner/name` in Muted, small (`small.listrepo`), on the line's one row, cut with an ellipsis at 16rem and whole in its `title`, so the title is never the part that is cut. A Feature of the Home repo, whose id is its number, has none, and a page without `reach` has none anywhere. It adds no hue and no mark: the repo is a fact of the line, as the Fleet's Repo column is, not a state. The Feature's id on such a line is `owner/name#N`, a link to its issue in its own repo; its Logbook is read from that repo's recorded root."
 			}
 		],
 		"dos": [
@@ -1188,8 +1511,12 @@
 			"Do let a Standing's mark and words say it; keep a hue's field for Waiting on you, the person's move.",
 			"Do keep the Mats in the order a Feature moves in the source, and reorder them for the stacked Board with CSS `order` only.",
 			"Do give a new Standing, mover or Build state a mark that differs in shape from every row of the Marks table: a Standing's mark is a filled shape (Merged's a bare check) and a Build's a line glyph.",
+			"Do keep a Workflow's page to what is particular to it: its map's words at 12px or more, the check's fix rounds said once under the map (not in each box's detail), its Steps as the map's boxes only (not listed again under it), a table that gives a stage once at its first box and Who only where it is not the Coding agent, and no line on what holds for every Workflow (the deny rules, the pause), which is the Article's. On a phone it opens on the table, each cell one value (a fact's mark beside its link). In a forced palette the map takes the system's colours (Canvas boxes, CanvasText words and lines, GrayText for what is quiet or off, Highlight on the open box), its shapes and words still telling who and what.",
+			"Do set a Workflow's `description` (`.wf-desc`) in Ink at 13px, under its name on the Workflows page's ledger line and under the heading of its own page, capped at 75ch; Muted stays for how a Feature gets the Workflow.",
+			"Do list the Workflow templates Nightjar ships (`.wf-templates`) under the Workflows page's ledger, 32px below it under a 16px heading of their own (so it reads as a section, not one more row), each in the ledger's Hairline-split row with its name as large as a Workflow's (`.wf-row :is(h2, h3)`), an \"added\" pill (`.wf-pill`, the one pill look \"default\" and \"template\" share) where the repo has it, and its Copy JSON as the page's quiet `button.copy`; on a template's own page, set its entry (`.wf-entry`, never a `.wf-card`) under a Hairline with no box round it, the JSON in Ink on Surface 2 (`.wf-paste pre`, tabs two wide), its button above it.",
 			"Do draw each fact of an open pull request with its own 14px mark (`.pf` and `factMark`: a conflict a Fault Red square with a bang, Pull checks red a ring with a cross, changes requested an amber diamond with a bang, running a half-filled blue ring, green a disc with a tick), put the three that stand in the way on their hue's wash in Ink, and list them worst first; the Table, the Board's Pull request Mat and the Overview's Pull request section list the pull requests to fix first and count each fact at their head (`pullTally`); the Fleet shows a Pull request line's facts after its Standing and draws a Sweep grid's Pull request column with the same marks, its Pull checks with a conflict and changes requested as chips beside them, worst first; Today's Your move gives a Cause that is a pull request's fact (Pull checks red, Merge conflict, Changes requested) that fact's mark, with no wash, on its group's name or its lone row's label; a Logbook page puts its pull request's facts on a wrapping line under This build's link, and leads the banner's conflict line with the conflict chip; a Session's page puts them after its draft pull request's link; on Measures, Lost or reworked's Pull-check fixes and Conflict fixes wear the red-checks and conflict marks in Fault Red, a mark alone, as they count past rework, not a fact standing now; on a Workflow's map, the Conflict fix and Pull-check fix boxes lead their name with the conflict and red-checks marks (Muted on a box that is off), and their detail says \"Answers\" beside the fact's chip; the Feedback round wears no changes-requested diamond, as a person's amber diamond stays the one amber mark on the map.",
-			"Do draw one sidebar on every page (a 232px column on the Canvas from 1100px of window width, a top bar below, a compact bar at 760px and below), with its counts beside their Standing's mark and nothing at zero, and the Board's Mats side by side from 1080px of Board width.",
+			"Do draw one sidebar on every page (a 232px column on the Canvas from 1100px of window width, a top bar below, a compact bar at 760px and below), with Today's count beside Waiting on you's amber diamond, the Fleet's and each repo's as plain Muted numbers, and nothing at zero, and the Board's Mats side by side from 1080px of Board width, each at a width its rows read in (15rem at least, 32rem at most, so one open Mat stands at the left rather than across the panel), the row scrolling sideways when its open Mats do not fit.",
+			"Do draw the Changelog page (`/changelog`, `.cl`) in the Handbook's prose: a section per release under its h2 (Unreleased first), each entry as the docs site draws it, its kind a 6px-radius tag on Surface 2 edged in its own hue with its word inside (`.cl-kind`: Added Built green, Improved Blue, Fixed amber), its name an h3, its date and pointer line in Muted, its lead in semibold. After an upgrade, the sidebar's Changelog link and each entry of a release this browser has not seen carry a New pill (`.side-new`, `.cl-new`): the word in the Changelog's Purple drawn toward Ink on its 14% wash, a count's pill, hidden in the markup and shown only by src/browser/whats-new.ts.",
 			"Do add every colour as a token to both `:root` blocks, and use it as `var(--token)` elsewhere.",
 			"Do draw the Measures tab's Retros tables in Hairline-ruled rows with tabular figures, and show a change as the Muted triangle and words, never red or green, as a lower number is not always the Retro's doing; a side of fewer than five Builds shows counts and no change.",
 			"Do draw the Survey tab's scatter (`.survey .plot`) with no hue: each file a 3px dot in the bars' 55% Ink, solid where a test names it and hollow (Paper inside a 1.5px edge) where none does, the medians dashed in Muted, the axes in the bars' Ink, labels 12px Muted; each candidate's files a 9px Ink disc with its rank in Paper semibold, ringed in Paper so two that touch stay apart, and the accent's focus ring on a hovered or focused one. A sentence for a screen reader names what it shows, and no key sits under it (the Survey Article says what each mark is); the scatter scrolls sideways inside its box below 600px rather than shrink its text.",
@@ -1206,8 +1533,9 @@
 			"Don't use uppercase or tracked labels.",
 			"Don't give a Mat, a row or a box a shadow, or a card a wide one: depth is a 1px soft shadow at most, and only the drawer is lifted.",
 			"Don't rely on colour alone for state.",
+			"Don't style a span as a bare descendant (`.tx-diff span`): write `>` where it is a direct child, or give it a class, so a span the markup later nests inside never takes the rule (`src/ui-style.spec.ts` fails one).",
 			"Don't draw a Build's state as a filled shape or in a Standing's silhouette: Build marks are line glyphs (only Queued's dots and Stopped's short bar are small solid forms) and Standing marks are filled shapes (Shelf's hollow ring and Building's half-filled ring are the two that show their edge), so a Fleet line's two states never read as one. Don't give a Standing the \"you\" disc: Merged is a check.",
-			"Don't add a stored preference beyond a Mat's fold and the theme: the theme switch is the one control the sidebar holds. The sidebar has no collapse button; only the window's width changes its shape.",
+			"Don't add a stored preference beyond a Mat's fold and the theme: the theme switch is the one control the sidebar holds. (The release this browser last saw the Changelog at, `nightjar-seen-version`, is a reading, not a preference: nothing sets it but opening the page.) The sidebar has no collapse button; only the window's width changes its shape.",
 			"Don't add a hue outside the set of the five states plus the Indigo accent (focus, selection, the caret)."
 		]
 	}
