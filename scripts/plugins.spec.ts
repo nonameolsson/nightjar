@@ -261,7 +261,7 @@ describe('the commands the docs give for the plugin and a local install', () => 
 	});
 
 	it('adds, under extraKnownMarketplaces, the marketplace `/plugin marketplace add` adds', () => {
-		const repo = /^\/plugin marketplace add (\S+)$/m.exec(quickStart)?.[1];
+		const repo = /^\s*\/plugin marketplace add (\S+)$/m.exec(quickStart)?.[1];
 		const block =
 			/```json[^\n]*\n(\{\n {2}"extraKnownMarketplaces"[\s\S]*?)```/.exec(quickStart)?.[1] ?? '';
 		const settings = z
