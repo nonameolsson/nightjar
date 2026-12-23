@@ -63,8 +63,11 @@ button:focus-visible {
 .demo[data-phase='night'] button:focus-visible {
 	outline-color: var(--pink);
 }
+/* wide enough for "Selected", so the box keeps its size when the word changes */
 .cmd button {
 	flex: none;
+	min-width: 6em;
+	padding-inline: 10px;
 }
 .cmd button:focus-visible {
 	outline-offset: 1px;
@@ -188,7 +191,8 @@ main:focus {
 
 .top {
 	background: var(--pink);
-	min-height: 100svh;
+	/* the next section shows under it, so the page does not look like it ends here */
+	min-height: calc(100svh - 48px);
 	display: flex;
 	flex-direction: column;
 }
@@ -220,6 +224,13 @@ nav a:hover {
 	align-items: end;
 	padding-top: clamp(20px, 5vh, 60px);
 }
+.next {
+	margin-top: 10px;
+}
+.next a {
+	font-weight: 700;
+	padding-block: 10px;
+}
 .pitch .cmd {
 	margin-top: 24px;
 	width: fit-content;
@@ -242,15 +253,22 @@ nav a:hover {
 	flex: 1;
 	display: flex;
 	flex-direction: column;
-	justify-content: flex-end;
 	margin-top: 12px;
 	overflow: hidden;
 }
+/* the drawing takes the height the screen has left, and its roofs run on past the left edge */
+.draw {
+	position: relative;
+	flex: 1;
+	min-height: 270px;
+}
 .night {
-	display: block;
-	width: 100%;
-	height: auto;
-	margin-bottom: -1px;
+	position: absolute;
+	right: 0;
+	bottom: -1px;
+	height: min(100%, 34.8vw);
+	aspect-ratio: 1440 / 500;
+	overflow: visible;
 }
 .disc {
 	fill: var(--butter);
@@ -283,10 +301,10 @@ nav a:hover {
 	fill: var(--butter);
 	transition: fill 300ms;
 }
-.ticket-window text {
+.key {
 	fill: #fff;
 	font-weight: 700;
-	font-size: 24px;
+	font-size: 28px;
 	text-anchor: middle;
 }
 [data-state='off'] rect {
@@ -312,15 +330,23 @@ nav a:hover {
 	position: absolute;
 	left: 0;
 	right: 0;
-	bottom: 26px;
+	bottom: 20px;
 	color: #fff;
 }
 .say .in {
 	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
 	justify-items: start;
-	gap: 12px;
+	align-items: center;
+	gap: 6px 24px;
 }
 .say p {
+	display: contents;
+}
+.say b {
+	grid-row: span 2;
+}
+.say span {
 	font-weight: 600;
 	font-size: 1.15rem;
 	line-height: 1.3;
@@ -336,7 +362,7 @@ nav a:hover {
 	box-shadow: inset 0 0 0 2px #fff;
 }
 .again {
-	min-width: 12.5em;
+	min-width: 8em;
 }
 .again:hover {
 	background: #fff;
@@ -607,12 +633,13 @@ nav a:hover {
 	display: block;
 	font-size: 1.4rem;
 }
+.lights em {
+	display: block;
+	font-style: normal;
+	font-weight: 700;
+}
 .lights li[data-light='work'] {
 	background: var(--moon);
-	color: var(--ox);
-}
-.lights li[data-light='read'] {
-	background: #fff;
 	color: var(--ox);
 }
 .lights li[data-light='ask'] {
@@ -838,6 +865,17 @@ nav a:hover {
 		font-size: 1.25rem;
 		margin-bottom: 4px;
 	}
+	/* the button that merges comes under the title, so it is on the screen with Pause */
+	.pull .page > div {
+		display: contents;
+	}
+	.pull .act {
+		order: -1;
+		margin: 0;
+	}
+	.pull .name {
+		order: -2;
+	}
 	.page dl {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(4.6em, 1fr));
@@ -915,10 +953,21 @@ nav a:hover {
 }
 .two {
 	display: grid;
-	grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
-	gap: 40px clamp(36px, 6vw, 88px);
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	grid-template-rows: auto auto 1fr;
+	gap: 0 clamp(36px, 6vw, 88px);
 	margin-top: 52px;
-	align-items: center;
+}
+.two article {
+	display: grid;
+	grid-row: span 3;
+	grid-template-rows: subgrid;
+}
+.two article > p {
+	margin: 8px 0 24px;
+}
+.note {
+	margin-top: 24px;
 }
 .pr {
 	background: #fff;
@@ -930,11 +979,17 @@ nav a:hover {
 		conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--z) 51%
 			repeat-x;
 }
-.pr h3 {
-	font-size: 1.8rem;
+.pr h4 {
+	margin-top: 14px;
 }
-.pr h3 span {
-	font-weight: 400;
+.pr .talk {
+	margin-top: 18px;
+}
+.pr .talk p {
+	justify-self: start;
+}
+.pr .talk .mine {
+	justify-self: end;
 }
 .move {
 	background: var(--tint);
@@ -948,65 +1003,23 @@ nav a:hover {
 	display: inline-block;
 	width: 1.5em;
 }
-.pr dl {
-	margin-bottom: 22px;
-}
-.pr dl div {
-	display: grid;
-	grid-template-columns: 6.5em 1fr;
-	padding: 9px 0;
-	border-bottom: 1px solid var(--hair);
-}
 dt {
 	font-weight: 700;
-}
-.notes {
-	display: grid;
-	gap: 28px;
-	font-size: 1.12rem;
-}
-.notes b {
-	display: block;
-	font-size: 1.4rem;
-	letter-spacing: -0.015em;
-}
-figure {
-	margin-top: 72px;
 }
 .overview {
 	background: #fff;
 	border-radius: 12px;
 	padding: clamp(24px, 3.2vw, 42px);
 }
-.overview h3 {
-	font-size: 1.5rem;
-}
-.overview ul + h3 {
-	margin-top: 36px;
-}
-.overview ul {
-	margin-top: 12px;
-}
 .overview li {
 	display: grid;
-	grid-template-columns: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 7fr);
+	grid-template-columns: minmax(0, 1fr) auto;
 	gap: 2px 24px;
-	padding: 13px 0;
+	padding: 14px 0;
 	border-top: 1px solid var(--hair);
 }
-.ask,
-.count {
-	font-weight: 700;
-	color: var(--pen);
-}
-@media (max-width: 640px) {
-	.overview li {
-		grid-template-columns: minmax(0, 1fr);
-	}
-}
-figcaption {
-	margin-top: 18px;
-	max-width: 46em;
+.overview li span:last-child {
+	grid-column: 1 / -1;
 }
 
 .rules {
@@ -1052,6 +1065,9 @@ figcaption {
 .care h3 {
 	margin-bottom: 4px;
 }
+.care code {
+	white-space: nowrap;
+}
 .made {
 	font-weight: 700;
 }
@@ -1073,6 +1089,18 @@ figcaption {
 }
 .more h3 {
 	margin-bottom: 4px;
+}
+/* the link takes the whole card */
+.more li {
+	position: relative;
+}
+.more h3 a::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+}
+.more li:hover a {
+	text-decoration-thickness: 3px;
 }
 
 .board {
@@ -1114,10 +1142,37 @@ figcaption {
 	background: var(--butter);
 	color: var(--ox);
 }
-.ticket ol {
+.steps {
 	padding: clamp(24px, 3.4vw, 44px);
+}
+.ticket ol {
 	display: grid;
 	gap: 18px;
+	counter-reset: step;
+}
+.ticket ol li {
+	counter-increment: step;
+}
+.ticket li > span::before {
+	content: counter(step) '. ';
+}
+.extra {
+	margin-top: 30px;
+	padding-top: 24px;
+	border-top: 2px solid color-mix(in srgb, var(--ox) 22%, transparent);
+	display: grid;
+	gap: 10px;
+}
+/* a window of Claude Code, so its commands do not look like the terminal's */
+.inside {
+	margin-top: 6px;
+	background: #fff;
+	border-radius: 10px;
+	overflow: hidden;
+}
+.inside .cmd + .cmd {
+	border-top: 1px solid var(--hair);
+	border-radius: 0;
 }
 .ticket ol li {
 	display: grid;
@@ -1144,6 +1199,12 @@ figcaption {
 	display: grid;
 	gap: 14px;
 	align-content: start;
+}
+.guide {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	font-weight: 700;
 }
 .stub ul {
 	display: grid;
@@ -1182,6 +1243,9 @@ footer a {
 	.unsaid .proof {
 		grid-column: 1;
 	}
+	.two article + article {
+		margin-top: 48px;
+	}
 	.pitch {
 		padding-top: 20px;
 	}
@@ -1200,8 +1264,18 @@ footer a {
 	}
 }
 @media (max-width: 640px) {
-	nav a:not(.keep) {
+	nav {
+		gap: 18px;
+	}
+	nav .wide {
 		display: none;
+	}
+	/* the links alone: six pictures would put the install steps two screens further down */
+	.more .tile {
+		display: none;
+	}
+	.more ul {
+		gap: 24px;
 	}
 	.more ul,
 	.care ul,
@@ -1231,17 +1305,27 @@ footer a {
 }
 
 @media (max-width: 480px) {
-	.ticket .cmd button {
-		padding-inline: 14px;
+	.ticket .cmd {
+		gap: 8px;
+		padding-left: 12px;
 	}
-	.ticket ol {
+	.ticket .cmd button {
+		min-width: 5.2em;
+		padding-inline: 6px;
+	}
+	.steps {
 		padding-inline: 16px;
 	}
 }
 
-/* beside the button a command would break inside a word, so the button goes under it. In em, so large text gets it too */
+/* the narrowest phones, and large text on any phone. Beside the button a command would break inside a word, so the button goes under it. In em, so large text gets it too */
 @media (max-width: 22em) {
-	.cmd {
+	/* the footer links the docs too */
+	nav .docs {
+		display: none;
+	}
+	.cmd,
+	.ticket .cmd {
 		flex-wrap: wrap;
 		padding-left: 6px;
 	}
@@ -1258,16 +1342,44 @@ footer a {
 	.say {
 		position: static;
 		background: var(--pen);
-		padding-block: 8px 36px;
+		padding-block: 8px 20px;
 	}
-	.say p {
-		min-height: 6em;
+	.draw {
+		min-height: 220px;
 	}
 }
 @media (max-width: 700px) {
+	.top {
+		min-height: calc(100svh - 24px);
+	}
+	.scene {
+		margin-top: 0;
+	}
+	.draw {
+		min-height: 170px;
+	}
 	.night {
-		width: 205%;
-		margin-left: -105%;
+		height: 100%;
+		max-height: 277px;
+	}
+	.key {
+		font-size: 34px;
+	}
+	.say .in {
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 2px 16px;
+	}
+	.say b {
+		grid-row: 1;
+		font-size: 2.2rem;
+	}
+	.say span:not(.unseen) {
+		grid-row: 2;
+		min-height: 2.6em;
+		font-size: 1rem;
+	}
+	.again {
+		grid-area: 1 / 2 / 3;
 	}
 }
 @media (prefers-reduced-motion: no-preference) {
