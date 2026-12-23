@@ -2,17 +2,11 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
-## 2026-12-23 — Fixed — Commands in the docs that run as you copy them
+## 2026-12-23 — Fixed — The drawer says the same move as Today
 
-Copy a command from the docs and it runs as it stands, and `nightjar --help` states what a Retro may really spend.
+A Feature whose pull request has a conflict no longer tells you to merge it when you open its drawer.
 
-Some commands carried a comment or an optional part, which zsh on a Mac refused. The help text said a Retro may spend at most $3 and 10 minutes. Its cap is $5 and 15 minutes, as before. The Install page now says how to update and remove Nightjar, and gives the command for the sandbox's two packages on Linux. The docs' index opens on Install and Your first Feature, and each line says what its page holds.
-
-## 2026-12-23 — Improved — A docs site that shows the way on
-
-Read the docs on a phone with the text near the top, and let the Next button take you where the page says.
-
-Tables and commands now fit a phone's width, or show a shadow where there is more to scroll to. Search understands more words, such as "upgrade" or "jira", in `nightjar ui`'s Handbook too. On the site it closes with a button on a phone, and points somewhere when nothing matches. A Learn page says how far along Learn it is, and a long reference page lists the entries of the section you are reading.
+The drawer now gives the move and the buttons its row in Your move gives: resolve the conflict, fix the red Pull checks or answer the request for changes, then give the Go. Before, it said to review the pull request and merge it, above the mark that said it could not merge.
 
 ## 2026-12-23 — Added — Dusk, a second look for nightjar ui
 
@@ -21,6 +15,20 @@ Give `nightjar ui` the colours, typefaces and nightjar of the docs site.
 Press **Dusk** at the foot of the sidebar, and **Quiet** to go back. It has a light and a dark version, so it works with System, Light and Dark. Each browser keeps its own choice, and Quiet stays the default. In a wide, tall window the bird is awake while Nightjar builds and asleep while it does not.
 
 Decision: `docs/adr/0063-nightjar-ui-has-a-second-look-dusk.md`.
+
+## 2026-12-23 — Fixed — Commands in the docs that run as you copy them
+
+Copy a command from the docs and it runs as it stands, and `nightjar --help` states what a Retro may really spend.
+
+Some commands carried a comment or an optional part, which zsh on a Mac refused. The help text said a Retro may spend at most $3 and 10 minutes. Its cap is $5 and 15 minutes, as before. The Install page now says how to update and remove Nightjar, and gives the command for the sandbox's two packages on Linux. The docs' index opens on Install and Your first Feature, and each line says what its page holds.
+
+## 2026-12-23 — Improved — A docs site that shows the way on
+
+## 2026-12-23 — Improved — A docs site that shows the way on
+
+Read the docs on a phone with the text near the top, and let the Next button take you where the page says.
+
+Tables and commands now fit a phone's width, or show a shadow where there is more to scroll to. Search understands more words, such as "upgrade" or "jira", in `nightjar ui`'s Handbook too. On the site it closes with a button on a phone, and points somewhere when nothing matches. A Learn page says how far along Learn it is, and a long reference page lists the entries of the section you are reading.
 
 ## 2026-12-23 — Fixed — A Session knows how long its answer may be
 
