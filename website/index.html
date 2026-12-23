@@ -1,0 +1,1653 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Nightjar: the night shift for your backlog</title>
+		<meta
+			name="claude:search"
+			content="A landing page for Nightjar, a command-line software factory. A large flat-drawn nightjar rests on a blue factory roof while one night plays: the sky darkens, a window lights for each task, one turns red when tests fail, and a draft pull request comes out by morning. Pink, oxblood, butter yellow and blue."
+		/>
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta
+			name="description"
+			content="Nightjar builds your backlog overnight. You label an issue in the evening, and by morning there’s a draft pull request to review, or a note on what stopped it."
+		/>
+		<meta name="theme-color" content="#f6a8b8" />
+		<link rel="stylesheet" href="style.css" />
+		<noscript
+			><style>
+				[data-copy],
+				.again {
+					display: none;
+				}
+			</style></noscript
+		>
+	</head>
+	<body>
+		<a class="skip" href="#main">Skip to main content</a>
+		<header class="top" id="night" data-phase="morning">
+			<div class="in">
+				<a class="mark" href="#top">Nightjar</a>
+				<nav aria-label="Page">
+					<a href="#demo">See it work</a>
+					<a href="#arrival">The morning</a>
+					<a href="#rules">Care label</a>
+					<a class="keep" href="https://github.com/nonameolsson/nightjar">GitHub</a>
+				</nav>
+			</div>
+
+			<div class="in pitch" id="top">
+				<h1>The night shift for your backlog</h1>
+				<div>
+					<p class="lead">
+						Write the work up as an issue and label it as ready when you leave for the day. Nightjar
+						has Claude Code build it on your own machine and runs your tests on every piece. By
+						morning there’s a draft pull request waiting for you, or a note on what stopped it.
+					</p>
+					<div class="cmd">
+						<code id="c0">npm i -g @nonameolsson/nightjar</code>
+						<button type="button" data-copy="c0">
+							Copy<span class="unseen"> the install command</span>
+						</button>
+					</div>
+				</div>
+			</div>
+
+			<div class="scene">
+				<svg
+					class="night"
+					viewBox="0 0 1440 500"
+					role="img"
+					aria-label="A large nightjar resting on the roof of a factory, with one lit window for each of three tasks."
+				>
+					<circle class="disc" cx="1050" cy="190" r="185" />
+					<g class="puffs">
+						<circle cx="725" cy="92" r="16" />
+						<circle cx="725" cy="92" r="22" />
+						<circle cx="725" cy="92" r="28" />
+					</g>
+					<path d="M700 330V112H750V330Z" fill="#1a2799" />
+					<path d="M692 100H758V122H692Z" fill="#2233c4" />
+					<path
+						d="M0 500V278L80 320V215L280 320V215L480 320V215L680 320H800V200L1440 320V500Z"
+						fill="#2233c4"
+					/>
+					<path d="M98 246L238 320H98ZM298 246L438 320H298ZM498 246L638 320H498Z" fill="#1a2799" />
+					<path d="M800 200L1440 320V334L800 214Z" fill="#1a2799" />
+					<path
+						d="M1016 246l-10-22M1036 250l-8-24"
+						stroke="#3f0a1f"
+						stroke-width="8"
+						stroke-linecap="round"
+					/>
+					<g id="bird" transform="translate(832 44) rotate(7) scale(.84)">
+						<defs>
+							<clipPath id="nb">
+								<path
+									d="M4 104 C16 88 32 74 50 62 C82 28 138 16 186 32 C262 44 366 96 500 172 L480 212 C400 214 330 226 262 222 C170 218 100 196 64 150 C48 132 22 116 4 104Z"
+								/>
+							</clipPath>
+							<clipPath id="nw">
+								<path
+									d="M176 92 C214 66 276 78 336 108 C420 146 500 180 590 206 C540 214 450 214 380 204 C300 196 226 180 192 148 C176 132 168 108 176 92Z"
+								/>
+							</clipPath>
+							<clipPath id="nt"><path d="M400 140L640 226L628 246L400 212Z" /></clipPath>
+						</defs>
+						<path d="M400 150 L640 226 L628 246 L400 212Z" fill="#8c2546" />
+						<path clip-path="url(#nt)" d="M440 130h14l-14 130h-14z" fill="#3f0a1f" />
+						<path clip-path="url(#nt)" d="M480 130h14l-14 130h-14z" fill="#ee8ea3" />
+						<path clip-path="url(#nt)" d="M520 130h14l-14 130h-14z" fill="#3f0a1f" />
+						<path clip-path="url(#nt)" d="M560 130h14l-14 130h-14z" fill="#ee8ea3" />
+						<path d="M604 215L640 226L628 246L594 241Z" fill="#ffe9ed" />
+						<path
+							d="M4 104 C16 88 32 74 50 62 C82 28 138 16 186 32 C262 44 366 96 500 172 L480 212 C400 214 330 226 262 222 C170 218 100 196 64 150 C48 132 22 116 4 104Z"
+							fill="#8c2546"
+						/>
+						<g clip-path="url(#nb)">
+							<path d="M84 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M108 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path d="M132 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M156 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path d="M180 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M204 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path d="M228 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M252 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path d="M276 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M300 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path d="M324 128q-10 50 14 104" fill="none" stroke="#3f0a1f" stroke-width="9" />
+							<path d="M348 128q-10 50 14 104" fill="none" stroke="#f6a8b8" stroke-width="9" />
+							<path
+								d="M0 104C40 96 60 120 110 124C150 126 178 104 200 60L200 0L0 0Z"
+								fill="#5b1731"
+							/>
+							<path
+								d="M44 60C90 22 150 14 214 36"
+								fill="none"
+								stroke="#3f0a1f"
+								stroke-width="9"
+								stroke-linecap="round"
+								stroke-dasharray="26 10"
+							/>
+							<path
+								d="M62 54C100 34 150 30 206 50"
+								fill="none"
+								stroke="#3f0a1f"
+								stroke-width="9"
+								stroke-linecap="round"
+								stroke-dasharray="26 10"
+							/>
+							<path
+								d="M2 104C40 108 68 130 112 134C140 136 160 128 172 118C168 146 142 164 112 160C78 156 40 126 2 104Z"
+								fill="#ffe9ed"
+							/>
+						</g>
+						<path
+							d="M176 92 C214 66 276 78 336 108 C420 146 500 180 590 206 C540 214 450 214 380 204 C300 196 226 180 192 148 C176 132 168 108 176 92Z"
+							fill="#5b1731"
+						/>
+						<g clip-path="url(#nw)">
+							<g transform="translate(322 186) rotate(5)">
+								<path
+									d="M0 -10H230Q256 -6 268 2Q250 10 220 10H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<path d="M74 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M104 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M134 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M164 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M194 -9h12l-5 11h-12z" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(318 169) rotate(9)">
+								<path
+									d="M0 -10H230Q256 -6 268 2Q250 10 220 10H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<path d="M83 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M113 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M143 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M173 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M203 -9h12l-5 11h-12z" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(314 152) rotate(13)">
+								<path
+									d="M0 -10H230Q256 -6 268 2Q250 10 220 10H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<path d="M92 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M122 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M152 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M182 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M212 -9h12l-5 11h-12z" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(310 135) rotate(17)">
+								<path
+									d="M0 -10H230Q256 -6 268 2Q250 10 220 10H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<path d="M101 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M131 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M161 -9h12l-5 11h-12z" fill="#f6a8b8" />
+								<path d="M191 -9h12l-5 11h-12z" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(366 142) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(363 168) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(360 194) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(357 220) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(354 246) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(318 125) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(315 151) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(312 177) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(309 203) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(306 229) rotate(18)">
+								<path
+									d="M0 -15H32Q58 -15 58 0Q58 15 32 15H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="38" cy="0" r="6" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(270 108) rotate(18)">
+								<path
+									d="M0 -14H31Q56 -14 56 0Q56 14 31 14H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="37" cy="0" r="6" fill="#ffd766" />
+							</g>
+							<g transform="translate(267 132) rotate(18)">
+								<path
+									d="M0 -14H31Q56 -14 56 0Q56 14 31 14H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="37" cy="0" r="6" fill="#ffd766" />
+							</g>
+							<g transform="translate(264 156) rotate(18)">
+								<path
+									d="M0 -14H31Q56 -14 56 0Q56 14 31 14H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="37" cy="0" r="6" fill="#ffd766" />
+							</g>
+							<g transform="translate(261 180) rotate(18)">
+								<path
+									d="M0 -14H31Q56 -14 56 0Q56 14 31 14H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="37" cy="0" r="6" fill="#ffd766" />
+							</g>
+							<g transform="translate(258 204) rotate(18)">
+								<path
+									d="M0 -14H31Q56 -14 56 0Q56 14 31 14H0Z"
+									fill="#8c2546"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="37" cy="0" r="6" fill="#ffd766" />
+							</g>
+							<g transform="translate(226 92) rotate(18)">
+								<path
+									d="M0 -13H30Q54 -13 54 0Q54 13 30 13H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="36" cy="0" r="5" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(223 114) rotate(18)">
+								<path
+									d="M0 -13H30Q54 -13 54 0Q54 13 30 13H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="36" cy="0" r="5" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(220 136) rotate(18)">
+								<path
+									d="M0 -13H30Q54 -13 54 0Q54 13 30 13H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="36" cy="0" r="5" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(217 158) rotate(18)">
+								<path
+									d="M0 -13H30Q54 -13 54 0Q54 13 30 13H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="36" cy="0" r="5" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(214 180) rotate(18)">
+								<path
+									d="M0 -13H30Q54 -13 54 0Q54 13 30 13H0Z"
+									fill="#ee8ea3"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="36" cy="0" r="5" fill="#3f0a1f" />
+							</g>
+							<g transform="translate(146 63) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(143 85) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(140 107) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(137 129) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(134 151) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+							<g transform="translate(131 173) rotate(18)">
+								<path
+									d="M0 -13H51Q92 -13 92 0Q92 13 51 13H0Z"
+									fill="#5b1731"
+									stroke="#3f0a1f"
+									stroke-width="3"
+								/>
+								<circle cx="61" cy="0" r="5" fill="#f6a8b8" />
+							</g>
+						</g>
+						<path
+							d="M190 82C250 62 330 98 420 142"
+							fill="none"
+							stroke="#ffe9ed"
+							stroke-width="9"
+							stroke-linecap="round"
+						/>
+						<path d="M4 104C14 92 26 84 40 82L46 104C32 108 16 108 4 104Z" fill="#3f0a1f" />
+						<path
+							d="M8 105C44 106 74 128 116 130"
+							fill="none"
+							stroke="#3f0a1f"
+							stroke-width="5"
+							stroke-linecap="round"
+						/>
+						<circle cx="104" cy="84" r="31" fill="#3f0a1f" />
+						<g class="eye">
+							<circle cx="104" cy="84" r="25" fill="#ffd766" />
+							<circle cx="101" cy="84" r="14" fill="#3f0a1f" />
+							<circle cx="95" cy="77" r="5" fill="#fff" />
+						</g>
+						<path
+							class="lid"
+							d="M79 86Q104 100 129 86"
+							fill="none"
+							stroke="#ee8ea3"
+							stroke-width="5"
+							stroke-linecap="round"
+						/>
+					</g>
+					<g class="ticket-window" data-ticket="43">
+						<rect x="800" y="350" width="42" height="40" rx="3" />
+						<rect x="850" y="350" width="42" height="40" rx="3" />
+						<rect x="900" y="350" width="42" height="40" rx="3" />
+						<rect x="800" y="398" width="42" height="40" rx="3" />
+						<rect x="850" y="398" width="42" height="40" rx="3" />
+						<rect x="900" y="398" width="42" height="40" rx="3" />
+						<text x="871" y="474">#43</text>
+					</g>
+					<g class="ticket-window" data-ticket="44">
+						<rect x="975" y="350" width="42" height="40" rx="3" />
+						<rect x="1025" y="350" width="42" height="40" rx="3" />
+						<rect x="1075" y="350" width="42" height="40" rx="3" />
+						<rect x="975" y="398" width="42" height="40" rx="3" />
+						<rect x="1025" y="398" width="42" height="40" rx="3" />
+						<rect x="1075" y="398" width="42" height="40" rx="3" />
+						<text x="1046" y="474">#44</text>
+					</g>
+					<g class="ticket-window" data-ticket="45">
+						<rect x="1150" y="350" width="42" height="40" rx="3" />
+						<rect x="1200" y="350" width="42" height="40" rx="3" />
+						<rect x="1250" y="350" width="42" height="40" rx="3" />
+						<rect x="1150" y="398" width="42" height="40" rx="3" />
+						<rect x="1200" y="398" width="42" height="40" rx="3" />
+						<rect x="1250" y="398" width="42" height="40" rx="3" />
+						<text x="1221" y="474">#45</text>
+					</g>
+					<path d="M1322 350H1420V500H1322Z" fill="#1a2799" />
+					<clipPath id="hatch"><path d="M1314 355H1428V500H1314Z" /></clipPath>
+					<g clip-path="url(#hatch)">
+						<g class="paper">
+							<path d="M1332 378H1410V480H1332Z" fill="#fff" />
+							<path
+								d="M1344 396H1392M1344 410H1380"
+								stroke="#ee8ea3"
+								stroke-width="6"
+								stroke-linecap="round"
+							/>
+							<path
+								d="M1352 446l13 13l24-28"
+								stroke="#11663f"
+								stroke-width="9"
+								fill="none"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+							/>
+						</g>
+					</g>
+					<path d="M1314 340H1428V362H1314Z" fill="#3f0a1f" />
+					<g transform="translate(690 250)">
+						<g class="moth" style="--k: 0">
+							<path
+								d="M0 0C-8-22-34-26-36-10C-37 4-14 10 0 4C14 10 37 4 36-10C34-26 8-22 0 0Z"
+								fill="#ffd766"
+							/>
+							<path
+								d="M-22-10h8M14-10h8"
+								stroke="#8c2546"
+								stroke-width="6"
+								stroke-linecap="round"
+							/>
+							<path
+								d="M0-8V12M-1-9l-7-10M1-9l7-10"
+								stroke="#ee8ea3"
+								stroke-width="5"
+								stroke-linecap="round"
+								fill="none"
+							/>
+						</g>
+					</g>
+					<g transform="translate(600 150)">
+						<g class="moth" style="--k: 1">
+							<path
+								d="M0 0C-8-22-34-26-36-10C-37 4-14 10 0 4C14 10 37 4 36-10C34-26 8-22 0 0Z"
+								fill="#ffd766"
+							/>
+							<path
+								d="M-22-10h8M14-10h8"
+								stroke="#8c2546"
+								stroke-width="6"
+								stroke-linecap="round"
+							/>
+							<path
+								d="M0-8V12M-1-9l-7-10M1-9l7-10"
+								stroke="#ee8ea3"
+								stroke-width="5"
+								stroke-linecap="round"
+								fill="none"
+							/>
+						</g>
+					</g>
+					<g transform="translate(1330 130)">
+						<g class="moth" style="--k: 2">
+							<path
+								d="M0 0C-8-22-34-26-36-10C-37 4-14 10 0 4C14 10 37 4 36-10C34-26 8-22 0 0Z"
+								fill="#ffd766"
+							/>
+							<path
+								d="M-22-10h8M14-10h8"
+								stroke="#8c2546"
+								stroke-width="6"
+								stroke-linecap="round"
+							/>
+							<path
+								d="M0-8V12M-1-9l-7-10M1-9l7-10"
+								stroke="#ee8ea3"
+								stroke-width="5"
+								stroke-linecap="round"
+								fill="none"
+							/>
+						</g>
+					</g>
+				</svg>
+				<div class="say">
+					<div class="in">
+						<p>
+							<b id="hour">07:30</b
+							><span id="stage">A draft pull request is ready for your review.</span>
+						</p>
+						<button type="button" id="again" class="again">Play the night again</button>
+					</div>
+				</div>
+			</div>
+		</header>
+
+		<main id="main" tabindex="-1">
+			<section class="in why">
+				<h2>You shouldn’t have to babysit a coding agent all evening</h2>
+				<div>
+					<p>
+						A coding agent can handle the small, well-understood jobs in your backlog, but somebody
+						has to stay with it. It stops to ask questions, loses the thread, or tells you it’s done
+						while the tests are red. When you go home, it stops too.
+					</p>
+					<p>
+						With Nightjar you write down what you want and what counts as done, and then you can
+						leave. It sends the agent back when your own tests fail. If they’re still red after a
+						few tries, or there’s a question only you can answer, it stops that issue and tells you
+						why.
+					</p>
+				</div>
+			</section>
+
+			<section class="unsaid" id="difference">
+				<div class="in">
+					<h2>You could just prompt an agent, but you’d be typing this all night</h2>
+					<ul>
+						<li>
+							<p class="prompt"><s>Where were we?</s></p>
+							<h3>The issue remembers, so you don’t have to</h3>
+							<p>
+								Every task starts in a fresh session that reads your repo, the issue, its own task
+								and your comments. No long chat has to hold it all together, and each finished task
+								is a commit you can read.
+							</p>
+						</li>
+						<li>
+							<p class="prompt"><s>Are the tests really passing?</s></p>
+							<h3>Nightjar checks, whatever the agent says</h3>
+							<p>
+								It runs your repo’s own tests after every task. Only work that passes becomes a
+								commit. If it’s red, the agent gets the failures back, up to three times unless you
+								change that. If it’s still red after that, you get the task back with the reason.
+							</p>
+						</li>
+						<li>
+							<p class="prompt"><s>Wait, don’t push that!</s></p>
+							<h3>The agent can’t push anything</h3>
+							<p>
+								It works in a sandbox on its own copy of your repo, with no way out to the internet.
+								A prompt only asks it to behave, but the sandbox holds even when it doesn’t.
+							</p>
+							<p class="proof"><code>git push origin main</code><span class="red">refused</span></p>
+						</li>
+						<li>
+							<p class="prompt"><s>Now review your own work.</s></p>
+							<h3>The reviewers never wrote the code</h3>
+							<p>
+								Two fresh agents read the finished change, one against your coding rules and one
+								against what you asked for. What an agent can fix is fixed before you read a line.
+							</p>
+							<p class="proof">
+								<span>No test shows the email is kept</span><span class="green">test added</span>
+							</p>
+						</li>
+						<li>
+							<p class="prompt"><s>Keep going.</s></p>
+							<h3>The queue moves on without you</h3>
+							<p>
+								When one task is done, the next one starts. An issue that needs your answer waits
+								while Nightjar builds the others, and if your Claude plan runs out, it carries on
+								after the reset.
+							</p>
+						</li>
+					</ul>
+					<p class="lead">
+						Keep chatting with an agent when you’re still working out what you want. Once you can
+						write down what done means, hand it to Nightjar.
+					</p>
+				</div>
+			</section>
+
+			<section class="demo" id="demo" data-phase="morning">
+				<div class="in">
+					<div class="tell">
+						<h2>Hand over three issues and go home</h2>
+						<div class="now">
+							<b id="demo-hour">08:20</b>
+							<ol id="demo-said">
+								<li>
+									<h3>You say what’s wrong</h3>
+									<p>
+										Describe it in Claude Code, and it writes the issue with you: small tasks, and
+										when each one counts as done.
+									</p>
+								</li>
+								<li>
+									<h3>You label what’s ready</h3>
+									<p>
+										Assign the issues to yourself and add <code>factory-go</code>, the label that
+										says they’re ready. Nothing else gets built.
+									</p>
+								</li>
+								<li>
+									<h3>Nightjar works through them</h3>
+									<p>
+										Your tests run after every task, and the agent gets what fails back to fix. When
+										an issue needs an answer from you, it asks and starts on the next one.
+									</p>
+								</li>
+								<li>
+									<h3>You catch up in a minute</h3>
+									<p>
+										Two drafts are ready and one question is waiting. Answer it and label the issue
+										again, and it goes on where it stopped.
+									</p>
+								</li>
+								<li>
+									<h3>You review and merge</h3>
+									<p>
+										The draft opens with what only you can decide. Answer it as you would a
+										colleague. Nightjar never merges, so you do.
+									</p>
+								</li>
+							</ol>
+						</div>
+					</div>
+
+					<div
+						class="stage"
+						id="demo-stage"
+						role="img"
+						aria-label="The screens behind these five steps, with sample data: Claude Code writes an issue with three tasks, three issues get the factory-go label, a terminal runs nightjar --watch through the night, a list shows two drafts and one question in the morning, and a draft pull request is answered and merged."
+					>
+						<i class="moon"></i>
+						<svg class="perch" viewBox="826 40 520 222">
+							<path
+								d="M1016 238v26M1036 242v22"
+								stroke="#3f0a1f"
+								stroke-width="8"
+								stroke-linecap="round"
+							/>
+							<use href="#bird" />
+						</svg>
+						<div class="screen chat" data-from="0" data-to="6">
+							<p class="bar">Claude Code</p>
+							<div class="page">
+								<div class="talk">
+									<p class="mine">
+										<code>/nightjar:feature</code> People lose their email when signing in fails,
+										and can’t tell what went wrong.
+									</p>
+									<div data-from="1">
+										<p>I’d split it into three tasks:</p>
+										<ul class="tasks">
+											<li>
+												<b>Keep the email after an error</b
+												><span>Done when the email is still filled in.</span>
+											</li>
+											<li data-from="2">
+												<b>Say which field is wrong</b
+												><span>Done when the message sits under that field.</span>
+											</li>
+											<li data-from="3">
+												<b>Add a show password button</b
+												><span>Done when one click shows it and the next hides it.</span>
+											</li>
+										</ul>
+									</div>
+									<p class="mine" data-from="4">Looks good, create it.</p>
+									<p data-from="5">
+										Created <b>#42 Sign-in page fixes</b> with three tasks. Label it when you want
+										it built.
+									</p>
+								</div>
+							</div>
+						</div>
+
+						<div class="screen issues" data-from="6" data-to="10">
+							<p class="bar">github.com/you/app/issues</p>
+							<div class="page">
+								<p class="name">Assigned to you</p>
+								<ul class="tasks">
+									<li data-spot="i42">
+										<b>#42 Sign-in page fixes</b><span>3 tasks</span
+										><i class="tag" data-from="7">factory-go</i>
+									</li>
+									<li data-spot="i46">
+										<b>#46 CSV export</b><span>2 tasks</span
+										><i class="tag" data-from="8">factory-go</i>
+									</li>
+									<li data-spot="i49">
+										<b>#49 Faster search</b><span>1 task</span
+										><i class="tag" data-from="9">factory-go</i>
+									</li>
+									<li><b>#38 New billing page</b><span>Not ready yet</span></li>
+								</ul>
+							</div>
+						</div>
+
+						<div class="screen shell" data-from="10" data-to="19">
+							<p class="bar">~/app</p>
+							<div class="term">
+								<p class="typed">$ <span>nightjar --watch</span></p>
+								<div data-from="11">
+									<p class="row"><b id="demo-issue"></b><span id="demo-spent"></span></p>
+									<p id="demo-doing"></p>
+									<p id="demo-last"></p>
+								</div>
+							</div>
+							<ul class="lights" data-from="11">
+								<li data-light="0"><b>#42</b><span></span></li>
+								<li data-light="1"><b>#46</b><span></span></li>
+								<li data-light="2"><b>#49</b><span></span></li>
+							</ul>
+						</div>
+
+						<div class="screen issues" data-from="19" data-to="22">
+							<p class="bar">nightjar ui</p>
+							<div class="page">
+								<p class="name">Waiting for you</p>
+								<ul class="tasks">
+									<li>
+										<b>#42 Sign-in page fixes</b><span>3 of 3 tasks, tests passed</span
+										><i class="ready">Draft #51</i>
+									</li>
+									<li>
+										<b>#49 Faster search</b><span>1 of 1 task, tests passed</span
+										><i class="ready">Draft #52</i>
+									</li>
+									<li>
+										<b>#46 CSV export</b
+										><span
+											>Should the export use ISO dates, or the ones in the user’s settings?</span
+										><i class="swap"
+											><i class="ready" data-from="19" data-to="21">Question</i
+											><i class="ready" data-from="21">Building</i></i
+										>
+									</li>
+								</ul>
+								<div class="talk">
+									<p class="mine" data-from="20">
+										<b>you, on issue #46</b> ISO dates. <i class="tag">factory-go</i>
+									</p>
+									<p data-from="21"><b>Nightjar</b> Building again, with your answer.</p>
+								</div>
+							</div>
+						</div>
+
+						<div class="screen pull" data-from="22">
+							<p class="bar">github.com/you/app/pull/51</p>
+							<div class="page">
+								<div>
+									<p class="name">Sign-in page fixes <span>#51</span></p>
+									<div class="move">
+										<p><strong>Your decision</strong></p>
+										<p>Should the email be remembered on a shared computer?</p>
+										<p><b>A</b> Only when “Remember me” is ticked. <strong>Recommended</strong></p>
+										<p><b>B</b> Always.</p>
+									</div>
+									<div class="talk" data-spot="reply">
+										<p class="mine" data-from="23"><b>you</b> a</p>
+										<p data-from="24">
+											<b>Nightjar</b> Answered in <code>9c2e41b</code>: A, only when “Remember me”
+											is ticked.
+										</p>
+									</div>
+								</div>
+								<div>
+									<dl>
+										<div>
+											<dt>Tasks</dt>
+											<dd>3 of 3 built</dd>
+										</div>
+										<div>
+											<dt>Tests</dt>
+											<dd class="green">Passed</dd>
+										</div>
+										<div>
+											<dt>Review</dt>
+											<dd>2 fixed, 1 left to you</dd>
+										</div>
+									</dl>
+									<p class="swap act" data-spot="merge">
+										<span data-from="22" data-to="25">Draft</span
+										><span class="go" data-from="25" data-to="26">Merge pull request</span
+										><span class="in-main" data-from="26">Merged by you</span>
+									</p>
+								</div>
+							</div>
+						</div>
+						<svg class="hand" id="demo-hand" viewBox="0 0 24 24">
+							<path
+								d="M4 2v17l4.6-4.2 3 6.7 3.2-1.4-3-6.6H18Z"
+								fill="#3f0a1f"
+								stroke="#fff"
+								stroke-width="1.6"
+								stroke-linejoin="round"
+							/>
+						</svg>
+					</div>
+
+					<div class="reel" id="demo-reel" hidden>
+						<button type="button" id="demo-play">Play</button>
+						<ol>
+							<li>
+								<button type="button"><time>17:40</time> <span>Write</span></button>
+							</li>
+							<li>
+								<button type="button"><time>18:10</time> <span>Label</span></button>
+							</li>
+							<li>
+								<button type="button"><time>18:12</time> <span>Leave</span></button>
+							</li>
+							<li>
+								<button type="button"><time>07:30</time> <span>Reply</span></button>
+							</li>
+							<li>
+								<button type="button"><time>08:00</time> <span>Merge</span></button>
+							</li>
+						</ol>
+					</div>
+					<p class="sample">
+						These are simplified screens with sample data. <code>/nightjar:feature</code> comes with
+						the Claude Code plugin, which is one of <a href="#start">the steps to get started</a>.
+					</p>
+				</div>
+			</section>
+
+			<section class="arrival" id="arrival">
+				<div class="in">
+					<h2>What you find in the morning</h2>
+					<div class="two">
+						<article class="pr" aria-label="An example draft pull request">
+							<h3>Sign-in page fixes <span>#51, draft</span></h3>
+							<div class="move">
+								<h4>Your decision</h4>
+								<p>Should the email be remembered on a shared computer?</p>
+								<p><b>A</b> Only when “Remember me” is ticked. <strong>Recommended</strong></p>
+								<p><b>B</b> Always.</p>
+							</div>
+							<dl>
+								<div>
+									<dt>Built</dt>
+									<dd>3 of 3 tasks</dd>
+								</div>
+								<div>
+									<dt>Tests</dt>
+									<dd>Passed at <code>7ef6dbb</code></dd>
+								</div>
+								<div>
+									<dt>Review</dt>
+									<dd>2 issues fixed, 1 left to you</dd>
+								</div>
+							</dl>
+							<h4>Check these choices</h4>
+							<p>#45: the password hides again when the form is sent, as the task didn’t say.</p>
+						</article>
+						<div class="notes">
+							<p>
+								<b>Your decisions come first.</b> The pull request opens with whatever only you can
+								settle. Reply “a” and Nightjar carries it out.
+							</p>
+							<p>
+								<b>It tells you what it guessed.</b> If the task left something out and the agent
+								filled it in, it’s on the list, so you know what to double-check.
+							</p>
+							<p>
+								<b>You can send it back.</b> Request changes as you would from a colleague, and
+								Nightjar answers with a new commit.
+							</p>
+						</div>
+					</div>
+					<figure>
+						<div class="overview">
+							<h3>Waiting for you</h3>
+							<ul>
+								<li>
+									<b>Single sign-on</b><span class="ask">Question</span
+									><span>The review left one point for you to settle.</span>
+								</li>
+								<li>
+									<b>Slack alerts</b><span class="red">Merge conflict</span
+									><span>Resolve the conflict, then start it again.</span>
+								</li>
+								<li>
+									<b>Audit log</b><span class="red">Setup failed</span
+									><span>Fix the setup on your machine, then start it again.</span>
+								</li>
+							</ul>
+							<h3>Building now</h3>
+							<ul>
+								<li>
+									<b>Custom views</b><span class="count">Task 2 of 3</span
+									><span>Running for 20 minutes. Two more issues are in line.</span>
+								</li>
+							</ul>
+						</div>
+						<figcaption>
+							Run <code>nightjar ui</code> for a page that shows what’s waiting for you, what’s
+							building and what got done. If something stopped, it tells you why and what to do
+							next. This is a simplified drawing of it with sample data, and the pull request above
+							is a sample too.
+						</figcaption>
+					</figure>
+				</div>
+			</section>
+
+			<section class="rules" id="rules">
+				<div class="care">
+					<h2>Care label</h2>
+					<ul>
+						<li>
+							<svg viewBox="0 0 48 48" aria-hidden="true">
+								<path d="M14 8v32M14 28c0-10 20-4 20-16M34 12V8M6 42 42 6" />
+							</svg>
+							<div>
+								<h3>Do not merge</h3>
+								<p>Nightjar never does. You decide what goes in.</p>
+							</div>
+						</li>
+						<li>
+							<svg viewBox="0 0 48 48" aria-hidden="true">
+								<path d="M24 6v18M14 12a16 16 0 1 0 20 0" />
+							</svg>
+							<div>
+								<h3>Start by hand only</h3>
+								<p>
+									It doesn’t build an issue until it’s assigned to you and has the
+									<code>factory-go</code> label.
+								</p>
+							</div>
+						</li>
+						<li>
+							<svg viewBox="0 0 48 48" aria-hidden="true">
+								<path
+									d="M24 6a18 18 0 1 0 0 36 18 18 0 0 0 0-36M6 24h36M24 6c-10 10-10 26 0 36M24 6c10 10 10 26 0 36M5 43 43 5"
+								/>
+							</svg>
+							<div>
+								<h3>Keep away from networks</h3>
+								<p>The agent can’t push, install or browse.</p>
+							</div>
+						</li>
+						<li>
+							<svg viewBox="0 0 48 48" aria-hidden="true">
+								<path d="M8 14h32v26H8zM8 6h32M18 27h12" />
+							</svg>
+							<div>
+								<h3>Do not overspend</h3>
+								<p>Every task has a cost limit, and you set another for the day.</p>
+							</div>
+						</li>
+						<li>
+							<svg viewBox="0 0 48 48" aria-hidden="true">
+								<path d="M8 10h32v28H8zM19 18v12M29 18v12" />
+							</svg>
+							<div>
+								<h3>Rest when used up</h3>
+								<p>If your Claude plan runs out, it pauses and carries on after the reset.</p>
+							</div>
+						</li>
+						<li>
+							<svg viewBox="0 0 48 48" aria-hidden="true">
+								<path d="M6 24 24 8l18 16M12 20v20h24V20" />
+							</svg>
+							<div>
+								<h3>Made at home</h3>
+								<p>It runs on your machine, with your logins and your Claude plan.</p>
+							</div>
+						</li>
+					</ul>
+					<p class="made">
+						Nightjar is 100% open source. One size fits most repos, on GitHub or Azure DevOps.
+					</p>
+				</div>
+			</section>
+
+			<section class="more">
+				<div class="in">
+					<h2>What else it can do</h2>
+					<ul>
+						<li>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#3f0a1f" />
+								<path
+									d="M206 118L262 166"
+									stroke="#f6a8b8"
+									stroke-width="18"
+									stroke-linecap="round"
+								/>
+								<circle cx="160" cy="80" r="62" fill="#ffe9ed" />
+								<circle cx="160" cy="80" r="62" fill="none" stroke="#f6a8b8" stroke-width="12" />
+								<g transform="translate(160 88) scale(1.25)">
+									<path
+										d="M0 0C-8-22-34-26-36-10C-37 4-14 10 0 4C14 10 37 4 36-10C34-26 8-22 0 0Z"
+										fill="#2233c4"
+									/>
+									<path
+										d="M0-8V12M-1-9l-7-10M1-9l7-10"
+										stroke="#3f0a1f"
+										stroke-width="5"
+										stroke-linecap="round"
+										fill="none"
+									/>
+								</g>
+							</svg>
+							<h3>Find a bug’s cause</h3>
+							<p>
+								It looks into the issue and posts what it found there, without building anything.
+							</p>
+						</li>
+						<li>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#f6a8b8" />
+								<path d="M0 120H320V134H0Z" fill="#3f0a1f" />
+								<circle cx="30" cy="146" r="10" fill="#3f0a1f" />
+								<circle cx="82" cy="146" r="10" fill="#3f0a1f" />
+								<circle cx="134" cy="146" r="10" fill="#3f0a1f" />
+								<circle cx="186" cy="146" r="10" fill="#3f0a1f" />
+								<circle cx="238" cy="146" r="10" fill="#3f0a1f" />
+								<circle cx="290" cy="146" r="10" fill="#3f0a1f" />
+								<path d="M28 70h50v50H28zM242 70h50v50h-50z" fill="#2233c4" />
+								<path d="M118 40h84v80h-84z" fill="#ffd766" />
+								<path
+									d="M160 58v44M138 80h44"
+									stroke="#3f0a1f"
+									stroke-width="10"
+									stroke-linecap="round"
+								/>
+							</svg>
+							<h3>Add your own steps</h3>
+							<p>
+								Add a security scan, say, or start from one of the fifteen ready-made setups that
+								come with it.
+							</p>
+						</li>
+						<li>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#2233c4" />
+								<path
+									d="M160 26a44 44 0 0 1 44 44c0 36 8 44 18 54H98c10-10 18-18 18-54a44 44 0 0 1 44-44Z"
+									fill="#ffd766"
+								/>
+								<circle cx="160" cy="138" r="12" fill="#ffd766" />
+								<path
+									d="M84 46Q66 74 80 104M58 34Q32 74 52 118M236 46Q254 74 240 104M262 34Q288 74 268 118"
+									fill="none"
+									stroke="#f6a8b8"
+									stroke-width="9"
+									stroke-linecap="round"
+								/>
+							</svg>
+							<h3>Let events write the work</h3>
+							<p>An alert, a webhook or a schedule can create an issue for it to build.</p>
+						</li>
+						<li>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#ffd766" />
+								<path d="M30 118H290" stroke="#3f0a1f" stroke-width="10" stroke-linecap="round" />
+								<path
+									d="M62 118C104 118 96 52 140 52H180C224 52 216 118 258 118"
+									fill="none"
+									stroke="#2233c4"
+									stroke-width="10"
+								/>
+								<circle cx="62" cy="118" r="17" fill="#3f0a1f" />
+								<circle cx="258" cy="118" r="17" fill="#3f0a1f" />
+								<circle cx="160" cy="52" r="24" fill="#2233c4" />
+								<path
+									d="M149 52l8 9l15-17"
+									fill="none"
+									stroke="#fff"
+									stroke-width="7"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+								/>
+							</svg>
+							<h3>Keep pull requests mergeable</h3>
+							<p>
+								It can fix red CI and merge conflicts on its own pull requests until you step in.
+							</p>
+						</li>
+						<li>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#ee8ea3" />
+								<circle cx="238" cy="54" r="30" fill="#ffe9ed" />
+								<g transform="translate(18 22) scale(0.9)">
+									<path d="M0 100V30L40 55V30L80 55V30L120 55V100Z" fill="#8c2546" />
+									<path d="M14 68h18v18H14zM51 68h18v18H51zM88 68h18v18H88z" fill="#ffd766" />
+								</g>
+								<g transform="translate(178 40) scale(1)">
+									<path d="M0 100V30L40 55V30L80 55V30L120 55V100Z" fill="#3f0a1f" />
+									<path d="M14 68h18v18H14zM51 68h18v18H51zM88 68h18v18H88z" fill="#ffd766" />
+								</g>
+								<g transform="translate(76 46) scale(1.24)">
+									<path d="M0 100V30L40 55V30L80 55V30L120 55V100Z" fill="#2233c4" />
+									<path d="M14 68h18v18H14zM51 68h18v18H51zM88 68h18v18H88z" fill="#ffd766" />
+								</g>
+							</svg>
+							<h3>Build in many repos</h3>
+							<p>One machine can look after many repos and build several issues side by side.</p>
+						</li>
+						<li>
+							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
+								<path d="M0 0H320V170H0Z" fill="#ffe9ed" />
+								<path
+									d="M50 24H226a16 16 0 0 1 16 16V94a16 16 0 0 1-16 16H112L78 140V110H50a16 16 0 0 1-16-16V40A16 16 0 0 1 50 24Z"
+									fill="#2233c4"
+								/>
+								<path
+									d="M62 54H196M62 80H150"
+									stroke="#fff"
+									stroke-width="10"
+									stroke-linecap="round"
+								/>
+								<circle cx="252" cy="118" r="38" fill="#3f0a1f" />
+								<circle cx="252" cy="118" r="29" fill="#ffd766" />
+								<circle cx="247" cy="116" r="16" fill="#3f0a1f" />
+								<circle cx="240" cy="108" r="5" fill="#fff" />
+							</svg>
+							<h3>Ask from Claude Code</h3>
+							<p>Ask why a build stopped and get the answer right there in the conversation.</p>
+						</li>
+					</ul>
+				</div>
+			</section>
+
+			<section class="board" id="start">
+				<div class="in">
+					<h2>Try it tonight</h2>
+					<div class="plant">
+						<div class="roof" aria-hidden="true"></div>
+						<div class="ticket">
+							<div class="stub">
+								<h3>Before you start</h3>
+								<ul>
+									<li>macOS, Linux or WSL2, with Node 24 and git</li>
+									<li>A repo on GitHub or Azure DevOps, with a test command that passes</li>
+									<li><code>gh</code> for GitHub or <code>az</code> for Azure DevOps, signed in</li>
+									<li>Claude Code, signed in</li>
+									<li>
+										On Linux and WSL2, <code>bubblewrap</code> and <code>socat</code> for the
+										sandbox
+									</li>
+								</ul>
+								<p>
+									<a href="https://nonameolsson.github.io/nightjar/docs/install/"
+										>Read the install guide</a
+									>
+								</p>
+								<p>
+									<b>Setup and your first build take about ten minutes.</b> Nightjar suggests a
+									small, safe change to try, a line in your README.
+								</p>
+							</div>
+							<ol>
+								<li>
+									<span>Install</span>
+									<div class="cmd">
+										<code id="c1">npm i -g @nonameolsson/nightjar</code
+										><button type="button" data-copy="c1">
+											Copy<span class="unseen"> the install command</span>
+										</button>
+									</div>
+								</li>
+								<li>
+									<span>Set up your repo</span>
+									<div class="cmd">
+										<code id="c2">nightjar init</code
+										><button type="button" data-copy="c2">
+											Copy<span class="unseen"> the setup command</span>
+										</button>
+									</div>
+								</li>
+								<li>
+									<span>Add the Claude Code plugin</span>
+									<div class="lines">
+										<div class="cmd">
+											<code id="c3">/plugin marketplace add nonameolsson/nightjar</code
+											><button type="button" data-copy="c3">
+												Copy<span class="unseen"> the marketplace command</span>
+											</button>
+										</div>
+										<div class="cmd">
+											<code id="c4">/plugin install nightjar@nightjar</code
+											><button type="button" data-copy="c4">
+												Copy<span class="unseen"> the plugin command</span>
+											</button>
+										</div>
+										<p>
+											Optional. Type these inside Claude Code, and
+											<code>/nightjar:feature</code> writes issues with you.
+										</p>
+									</div>
+								</li>
+								<li>
+									<span>Leave it running</span>
+									<div class="lines">
+										<div class="cmd">
+											<code id="c5">nightjar --watch</code
+											><button type="button" data-copy="c5">
+												Copy<span class="unseen"> the watch command</span>
+											</button>
+										</div>
+										<p>
+											Leave the computer on with the lid open. Nightjar keeps a Mac awake while it
+											runs. On Linux or WSL2, turn sleep off yourself.
+										</p>
+									</div>
+								</li>
+							</ol>
+						</div>
+					</div>
+				</div>
+			</section>
+		</main>
+
+		<footer>
+			<div class="in">
+				<span class="mark">Nightjar</span>
+				<a href="https://github.com/nonameolsson/nightjar">GitHub</a>
+				<a href="https://nonameolsson.github.io/nightjar/docs/">Documentation</a>
+				<a href="https://github.com/nonameolsson/nightjar/blob/main/LICENSE">MIT licence</a>
+			</div>
+		</footer>
+		<p class="unseen" role="status" id="copied"></p>
+
+		<script>
+			// The docs were at this address first: an anchor this page lacks is one of theirs.
+			if (location.hash !== '' && !document.getElementById(location.hash.slice(1)))
+				location.replace(`docs/${location.hash}`);
+			{
+				const copied = document.getElementById('copied');
+				for (const button of document.querySelectorAll('[data-copy]')) {
+					button.addEventListener('click', async () => {
+						const code = document.getElementById(button.dataset.copy);
+						// the word alone changes: what the button copies stays in its name
+						const word = button.firstChild;
+						try {
+							await navigator.clipboard.writeText(code.textContent);
+							word.data = 'Copied';
+							copied.textContent = `Copied ${code.textContent}`;
+						} catch {
+							getSelection().selectAllChildren(code);
+							word.data = 'Selected';
+							copied.textContent = 'The command is selected. Copy it with Ctrl+C or Command+C.';
+						}
+						setTimeout(() => {
+							word.data = 'Copy';
+							copied.textContent = '';
+						}, 1800);
+					});
+				}
+				const night = document.getElementById('night');
+				const hour = document.getElementById('hour');
+				const stage = document.getElementById('stage');
+				const windows = [...document.querySelectorAll('[data-ticket]')];
+				// One made-up night: how long each part shows, its phase, the state of each task's window, the clock and the words.
+				const NIGHT = [
+					[1400, 'evening', ['off', 'off', 'off'], '18:10', 'You label the issue as ready.'],
+					[
+						1700,
+						'night',
+						['work', 'off', 'off'],
+						'18:12',
+						'Claude Code builds, one task at a time.'
+					],
+					[
+						1500,
+						'night',
+						['done', 'work', 'off'],
+						'18:31',
+						'Your tests pass, so that’s one commit.'
+					],
+					[1600, 'night', ['done', 'red', 'off'], '18:49', 'Your tests are red.'],
+					[1400, 'night', ['done', 'work', 'off'], '18:50', 'The agent gets it back to fix.'],
+					[1500, 'night', ['done', 'done', 'work'], '19:01', 'Green now, so on to the last task.'],
+					[
+						1800,
+						'night',
+						['done', 'done', 'done'],
+						'19:40',
+						'Two fresh agents review the whole change.'
+					],
+					[
+						0,
+						'morning',
+						['done', 'done', 'done'],
+						'07:30',
+						'A draft pull request is ready for your review.'
+					]
+				];
+				const LAST = NIGHT.length - 1;
+				const again = document.getElementById('again');
+				let timer = 0;
+				let part = 0;
+				let playing = false;
+				// Draws the part, and moves on after its time while the night plays.
+				const run = () => {
+					clearTimeout(timer);
+					const [ms, phase, tickets, time, words] = NIGHT[part];
+					if (part === LAST) playing = false;
+					night.dataset.phase = phase;
+					night.classList.toggle('held', !playing);
+					windows.forEach((lit, i) => (lit.dataset.state = tickets[i]));
+					hour.textContent = time;
+					stage.textContent = words;
+					again.textContent = playing
+						? 'Pause the night'
+						: part === LAST
+							? 'Play the night again'
+							: 'Play on';
+					if (playing)
+						timer = setTimeout(() => {
+							part += 1;
+							run();
+						}, ms);
+				};
+				again.addEventListener('click', () => {
+					if (!playing && part === LAST) part = 0;
+					playing = !playing;
+					run();
+				});
+				// with reduced motion the morning shows, and the button is not on the page
+				if (matchMedia('(prefers-reduced-motion: reduce)').matches) part = LAST;
+				else playing = true;
+				run();
+			}
+			// The demo: one made-up evening, from an idea to the merge. What it shows follows from the part alone, so a reader can jump to any step.
+			{
+				const demo = document.getElementById('demo');
+				const stage = document.getElementById('demo-stage');
+				const hand = document.getElementById('demo-hand');
+				const toggle = document.getElementById('demo-play');
+				const said = [...document.getElementById('demo-said').children];
+				const steps = [...document.querySelectorAll('#demo-reel li button')];
+				const timed = [...stage.querySelectorAll('[data-from]')];
+				const lights = [...stage.querySelectorAll('[data-light]')];
+				const LIGHT = {
+					off: 'waiting',
+					work: 'building',
+					red: 'tests failed',
+					read: 'in review',
+					ask: 'asks you',
+					done: 'draft ready'
+				};
+				// Each part: how long it shows, its step, the clock, and what changes in it. `shell` is the terminal: the issue, the time and cost, the line of the task, the newest line, and each issue's light.
+				const SIGN_IN = '#42 Sign-in page fixes';
+				const EXPORT = '#46 CSV export';
+				const SEARCH = '#49 Faster search';
+				const PARTS = [
+					{ ms: 2100, step: 0, hour: '17:40' },
+					{ ms: 1100, step: 0, hour: '17:42' },
+					{ ms: 900, step: 0, hour: '17:42' },
+					{ ms: 2000, step: 0, hour: '17:42' },
+					{ ms: 1100, step: 0, hour: '17:48' },
+					{ ms: 1800, step: 0, hour: '17:49' },
+					{ ms: 1200, step: 1, hour: '18:10', at: 'i42' },
+					{ ms: 800, step: 1, hour: '18:10', at: 'i42' },
+					{ ms: 900, step: 1, hour: '18:10', at: 'i46' },
+					{ ms: 2000, step: 1, hour: '18:11', at: 'i49' },
+					{ ms: 1800, step: 2, hour: '18:12' },
+					{
+						ms: 1700,
+						step: 2,
+						hour: '18:14',
+						shell: [SIGN_IN, '2m $0.42', '#43 (1/3) build', '▸ run npm test', 'work', 'off', 'off']
+					},
+					{
+						ms: 2500,
+						step: 2,
+						hour: '18:49',
+						shell: [
+							SIGN_IN,
+							'37m $2.10',
+							'#44 (2/3) build',
+							'#44: the check fails, fix round 1',
+							'red',
+							'off',
+							'off'
+						]
+					},
+					{
+						ms: 1400,
+						step: 2,
+						hour: '18:52',
+						shell: [
+							SIGN_IN,
+							'40m $2.18',
+							'#44 (2/3) fix, round 1/3',
+							'▸ Edit src/sign-in.ts',
+							'work',
+							'off',
+							'off'
+						]
+					},
+					{
+						ms: 2000,
+						step: 2,
+						hour: '19:40',
+						shell: [
+							SIGN_IN,
+							'1h 28m $3.60',
+							'3/3 built, review',
+							'▸ Read src/sign-in.ts',
+							'read',
+							'off',
+							'off'
+						]
+					},
+					{
+						ms: 1800,
+						step: 2,
+						hour: '20:16',
+						shell: [
+							EXPORT,
+							'18m $0.90',
+							'#47 (1/2) build',
+							'▸ Read src/export.ts',
+							'done',
+							'work',
+							'off'
+						]
+					},
+					{
+						ms: 2600,
+						step: 2,
+						hour: '21:05',
+						shell: [
+							EXPORT,
+							'1h 7m $3.20',
+							'#48 (2/2) build',
+							'▸ ISO dates, or the user’s settings?',
+							'done',
+							'ask',
+							'off'
+						]
+					},
+					{
+						ms: 1600,
+						step: 2,
+						hour: '21:20',
+						shell: [SEARCH, '14m $0.80', '#49 (1/1) build', '▸ run npm test', 'done', 'ask', 'work']
+					},
+					{
+						ms: 2200,
+						step: 2,
+						hour: '22:20',
+						shell: [
+							SEARCH,
+							'1h 14m $4.30',
+							'1/1 built, review',
+							'#49: draft pull request #52',
+							'done',
+							'ask',
+							'done'
+						]
+					},
+					{ ms: 3000, step: 3, hour: '07:30' },
+					{ ms: 1700, step: 3, hour: '07:32' },
+					{ ms: 2300, step: 3, hour: '07:33' },
+					{ ms: 3400, step: 4, hour: '08:00' },
+					{ ms: 1500, step: 4, hour: '08:04', at: 'reply' },
+					{ ms: 2400, step: 4, hour: '08:16' },
+					{ ms: 1300, step: 4, hour: '08:20', at: 'merge' },
+					{ ms: 0, step: 4, hour: '08:20', at: 'merge' }
+				];
+				const LAST = PARTS.length - 1;
+				const NIGHTFALL = 11;
+				const MORNING = 19;
+				const still = matchMedia('(prefers-reduced-motion: reduce)');
+				let part = 0;
+				let playing = false;
+				let seen = false;
+				let timer = 0;
+
+				const point = () => {
+					const spot = PARTS[part].at && stage.querySelector(`[data-spot="${PARTS[part].at}"]`);
+					hand.classList.toggle('on', Boolean(spot));
+					if (!spot) return;
+					const from = stage.getBoundingClientRect();
+					const to = spot.getBoundingClientRect();
+					const x =
+						to.left -
+						from.left +
+						(spot.matches('li') ? to.width - 48 : Math.min(to.width * 0.5, 90));
+					const y = to.top - from.top + to.height * 0.55;
+					hand.style.transform = `translate(${x}px, ${y}px)`;
+				};
+				const draw = () => {
+					const { step, hour, shell } = PARTS[part];
+					demo.dataset.phase = part < NIGHTFALL ? 'evening' : part < MORNING ? 'night' : 'morning';
+					document.getElementById('demo-hour').textContent = hour;
+					for (const el of timed)
+						el.classList.toggle(
+							'on',
+							part >= Number(el.dataset.from) && part < Number(el.dataset.to ?? Infinity)
+						);
+					said.forEach((li, i) => li.classList.toggle('on', i === step));
+					steps.forEach((b, i) => {
+						if (i === step) b.setAttribute('aria-current', 'step');
+						else b.removeAttribute('aria-current');
+						b.classList.toggle('past', i < step);
+					});
+					if (shell) {
+						const [issue, spent, doing, last, ...states] = shell;
+						document.getElementById('demo-issue').textContent = issue;
+						document.getElementById('demo-spent').textContent = spent;
+						document.getElementById('demo-doing').textContent = doing;
+						document.getElementById('demo-last').textContent = last;
+						lights.forEach((li, i) => {
+							li.dataset.light = states[i];
+							li.lastElementChild.textContent = LIGHT[states[i]];
+						});
+					}
+					point();
+					toggle.textContent = playing ? 'Pause' : part === LAST ? 'Play again' : 'Play';
+				};
+				// Moves on after the part's time, while it plays and is in view.
+				const run = () => {
+					clearTimeout(timer);
+					if (part === LAST) playing = false;
+					draw();
+					if (playing && seen)
+						timer = setTimeout(() => {
+							part += 1;
+							run();
+						}, PARTS[part].ms);
+				};
+				toggle.addEventListener('click', () => {
+					if (!playing && part === LAST) part = 0;
+					playing = !playing;
+					run();
+				});
+				steps.forEach((b, i) =>
+					b.addEventListener('click', () => {
+						// with reduced motion a step shows how it ends, and waits
+						playing = !still.matches;
+						part = still.matches
+							? PARTS.findLastIndex((p) => p.step === i)
+							: PARTS.findIndex((p) => p.step === i);
+						run();
+					})
+				);
+				let begun = false;
+				new IntersectionObserver(
+					([entry]) => {
+						seen = entry.isIntersecting;
+						if (seen && !begun) {
+							begun = true;
+							playing = !still.matches;
+						}
+						run();
+					},
+					{ threshold: 0.45 }
+				).observe(stage);
+				new ResizeObserver(point).observe(stage);
+				// a screen that is still sliding in moves the spot under the pointer
+				stage.addEventListener('transitionend', point);
+				demo.classList.add('live');
+				document.getElementById('demo-reel').hidden = false;
+				if (still.matches) part = PARTS.findLastIndex((p) => p.step === 0);
+				draw();
+			}
+		</script>
+	</body>
+</html>

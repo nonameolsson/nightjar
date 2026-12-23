@@ -7,6 +7,7 @@ import type { Term } from './terms.js';
 export type Resolve = (href: string, line: number) => string;
 
 export type PictureBlock = Extract<Block, { kind: 'picture' }>;
+export type CodeBlock = Extract<Block, { kind: 'code' }>;
 
 export interface Render {
 	readonly resolve: Resolve;
@@ -16,6 +17,10 @@ export interface Render {
 	readonly linkAttrs?: (href: string) => Html;
 	// what a list item adds to its tag, such as the id the site gives a term's definition; nothing unless given
 	readonly itemAttrs?: (item: ListItem) => Html;
+	// a block of code as this page shows it, such as in a box with a Copy button; a plain `<pre>` unless given
+	readonly code?: (b: CodeBlock) => Html;
+	// what holds a table, such as a box that scrolls sideways; nothing unless given
+	readonly table?: (table: Html) => Html;
 }
 
 export function inlineHtml(items: readonly Inline[], r: Render): Html {
@@ -44,6 +49,10 @@ const ALIGN = { left: 'left', center: 'center', right: 'right' } as const;
 const cellStyle = (align: 'left' | 'center' | 'right' | null) =>
 	align === null ? '' : html` style="text-align: ${ALIGN[align]}"`;
 
+/** What a block of code's `<pre>` holds. */
+export const codeHtml = (b: CodeBlock): Html =>
+	html`<code${b.lang === '' ? '' : html` class="language-${escape(b.lang)}"`}>${escape(b.code)}</code>`;
+
 function blockHtml(b: Block, r: Render): Html {
 	switch (b.kind) {
 		case 'heading':
@@ -52,9 +61,11 @@ function blockHtml(b: Block, r: Render): Html {
 		case 'paragraph':
 			return html`<p>${inlineHtml(b.text, r)}</p>`;
 		case 'code':
-			return html`<pre><code${b.lang === '' ? '' : html` class="language-${escape(b.lang)}"`}>${escape(b.code)}</code></pre>`;
+			return r.code?.(b) ?? html`<pre>${codeHtml(b)}</pre>`;
 		case 'quote':
 			return html`<blockquote>${blocksHtml(b.blocks, r)}</blockquote>`;
+		case 'details':
+			return html`<details><summary>${escape(b.summary)}</summary>${blocksHtml(b.blocks, r)}</details>`;
 		case 'image':
 			return html`<p><img src="${escape(r.resolve(b.src, b.line))}" alt="${escape(b.alt)}"></p>`;
 		case 'picture':
@@ -62,7 +73,8 @@ function blockHtml(b: Block, r: Render): Html {
 		case 'table': {
 			const row = (cells: readonly (readonly Inline[])[], tag: 'th' | 'td') =>
 				html`<tr>${cells.map((c, k) => html`<${tag}${cellStyle(b.align[k] ?? null)}>${inlineHtml(c, r)}</${tag}>`)}</tr>`;
-			return html`<table><thead>${row(b.head, 'th')}</thead><tbody>${b.rows.map((rw) => row(rw, 'td'))}</tbody></table>`;
+			const table = html`<table><thead>${row(b.head, 'th')}</thead><tbody>${b.rows.map((rw) => row(rw, 'td'))}</tbody></table>`;
+			return r.table?.(table) ?? table;
 		}
 		case 'list': {
 			const items = b.items.map((item) => {

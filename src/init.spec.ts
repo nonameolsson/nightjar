@@ -2422,7 +2422,7 @@ describe('nightjar init on a terminal', () => {
 			expect(await tour(polls(assign, giveGo), { FAKE_CLAUDE_QUESTIONS: '1' })).toBe(0);
 			expect((await tracked().standing('2')).signals).toContain('needsInfo');
 			const said = github.said(2).at(-1) ?? '';
-			const step = said.slice(0, said.indexOf('\n\n---\n_Built by Nightjar._'));
+			const step = said.slice(0, said.indexOf('\n\n---\n_Built by '));
 			expect(step).toContain('**Next step**');
 			const at = out.indexOf('nightjar: Nightjar handed back the Ticket #2, and said on it:');
 			expect(at).toBeGreaterThan(out.indexOf(ansiRecap()));

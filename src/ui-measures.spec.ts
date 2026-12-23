@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ownLogin } from './fakes/login.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
+import { READ_WAIT, slowly } from './fakes/slow.js';
 import { record } from './ledger.js';
 import { fileLogbook } from './logbook.js';
 import { measuresPath, PULL_STATES_EVERY_MS, refreshPullStates } from './measures-cache.js';
@@ -519,11 +520,12 @@ describe('the Measures tab of nightjar ui', () => {
 			port: 0,
 			now: () => at,
 			alive: () => true,
-			codeHost: () => Promise.resolve(host)
+			// late, so the page waits on the read as it does under load
+			codeHost: () => slowly(host)
 		});
 		await vi.waitFor(async () => {
 			expect(await get('/')).toMatch(term('Autonomy', '<dd><b>50%</b>'));
-		});
+		}, READ_WAIT);
 		const page = await get('/');
 		expect(page).toContain('<a href="#measures" data-view="measures">Measures</a>');
 		expect(page).toMatch(term('Spend per merged pull request', '<dd><b>$1.50</b>'));
@@ -543,7 +545,7 @@ describe('the Measures tab of nightjar ui', () => {
 		});
 		await vi.waitFor(async () => {
 			expect(await get('/')).toContain('this Code host cannot say which pull requests merged');
-		});
+		}, READ_WAIT);
 		const page = await get('/');
 		expect(page).not.toContain('>Autonomy</summary>');
 		expect(page).toMatch(term('Median cost per pull request', '<dd><b>$1.50</b>'));
@@ -577,7 +579,7 @@ describe('the Measures tab of nightjar ui', () => {
 			expect(retrosOf(await get('/'))).toContain(
 				'<small>from <code>retro-2026-10-30</code>, merged Oct 30</small></h4>'
 			);
-		});
+		}, READ_WAIT);
 		const r = retrosOf(await get('/'));
 		expect(r).toContain('After <small>under a day so far, 0 Builds</small>');
 		expect(r).toContain('<li><code>retro-2026-10-29</code> <code class="paste">');

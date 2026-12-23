@@ -27,6 +27,13 @@ export type WorkflowConfig = NonNullable<Config['workflows']>[string];
 export type StepConfig = WorkflowConfig['steps'][number];
 export type StepPoint = StepConfig['point'];
 
+// A Step as the status file and the Logbook name it: its name, its point, and for a Step with an `until` the most rounds it may run.
+export const shownStep = (s: StepConfig) => ({
+	name: s.name,
+	point: s.point,
+	...(s.until === undefined ? {} : { rounds: s.maxRounds ?? DEFAULT_ROUNDS })
+});
+
 // The name of the Step after all Tickets that writes the Feature's Changelog entry (docs/agents/changelog.md).
 export const CHANGELOG_STEP = 'changelog';
 
@@ -299,6 +306,17 @@ export interface StepsRun {
 	readonly log: (entry: StepLog, of: StepRound) => void;
 	// how a Step ended, with the Session that ran it when one did, for the Feature's Logbook
 	readonly verdict: (report: StepReport, session?: string) => void;
+	// how a round of a Step with an `until` ended, for the Feature's Logbook: its number, the most rounds the Step may run, whether its condition holds and what is left; left out, none is logged
+	readonly roundEnded?: (ended: {
+		readonly step: StepConfig;
+		// the Ticket an afterEachTicket Step ran after
+		readonly ticket: ItemId | null;
+		readonly round: number;
+		readonly rounds: number;
+		readonly holds: boolean;
+		readonly left: readonly string[];
+		readonly session: string;
+	}) => void;
 	// tells the status file a Step's round has started, and which Step it is
 	readonly building: (
 		ticket: ItemId | null,
@@ -641,6 +659,8 @@ export class WorkflowRun {
 			if (!checked.check.ok) return giveUp('its changes leave the check failing');
 			left = got.left;
 			holds = got.untilHolds;
+			if (step.until !== undefined)
+				run.roundEnded?.({ step, ticket: after, round, rounds, holds, left, session: sessionId });
 		}
 		await tree.commitStep({
 			workflow: name,

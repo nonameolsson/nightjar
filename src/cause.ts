@@ -25,6 +25,11 @@ const WORDS: Readonly<Record<Cause, CauseWords>> = {
 		move: 'Change the Feature or its Tickets so Nightjar can build them, or build it yourself.',
 		acts: ['tracker']
 	},
+	contract: {
+		label: 'Ticket to fix',
+		move: "Fix what the comment names in the Ticket's body, then give the Go again.",
+		acts: ['tracker']
+	},
 	review: {
 		label: 'Review not satisfied',
 		move: 'Settle what the Review left open on the pull request, or merge it as it stands.',
@@ -91,6 +96,7 @@ const WORDS: Readonly<Record<Cause, CauseWords>> = {
 export const CAUSES = [
 	'question',
 	'outOfReach',
+	'contract',
 	'review',
 	'check',
 	'pullChecks',
@@ -112,6 +118,31 @@ const _everyCauseListed: [Exclude<Cause, (typeof CAUSES)[number]>] extends [neve
 // A Cause's label and move.
 export const causeWords = (cause: Cause): CauseWords => WORDS[cause];
 
+// The Article of docs/articles/ (a file's name without `.md`) that explains a comment about a Cause, which the comment's footer links: the Go for what a person answers or decides, the pull request for what it holds, the red check, and Troubleshooting for the machine's.
+export const causeArticle = (cause: Cause): string => {
+	switch (cause) {
+		case 'review':
+		case 'changes':
+		case 'tripwire':
+		case 'secretFound':
+		case 'conflict':
+		case 'pullChecks':
+			return 'pull-request';
+		case 'check':
+			return 'red-check';
+		case 'machine':
+		case 'passing':
+		case 'stranded':
+			return 'troubleshooting';
+		case 'question':
+		case 'outOfReach':
+		case 'contract':
+		case 'note':
+		case 'unknown':
+			return 'the-go';
+	}
+};
+
 // A Cause family: the Causes whose moves are of one kind, so Today's Your move can group a long list into a few heads a person reads at a glance. Each family names the move its Causes share; each Cause keeps its own label on its row.
 export type CauseFamily = 'decide' | 'code' | 'machine' | 'held' | 'unknown';
 
@@ -124,7 +155,7 @@ export const CAUSE_FAMILIES: readonly {
 	{
 		family: 'decide',
 		name: 'Answer or decide',
-		causes: ['question', 'outOfReach', 'review', 'changes', 'note']
+		causes: ['question', 'outOfReach', 'contract', 'review', 'changes', 'note']
 	},
 	{ family: 'code', name: 'Fix the code', causes: ['check', 'pullChecks', 'conflict'] },
 	{ family: 'machine', name: 'Fix the machine', causes: ['machine', 'passing', 'stranded'] },

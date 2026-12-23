@@ -213,7 +213,7 @@ function blockTerms(blocks: readonly Block[]): string[] {
 				? b.items.flatMap((item) => blockTerms(item.blocks))
 				: b.kind === 'table'
 					? [...b.head, ...b.rows.flat()].flatMap(inlineTerms)
-					: b.kind === 'quote'
+					: b.kind === 'quote' || b.kind === 'details'
 						? blockTerms(b.blocks)
 						: []
 	);

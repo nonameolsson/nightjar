@@ -1,4 +1,5 @@
 // The Pull checks section of a pull request body: one block per Pull-check fix round, added to it every round.
+import { costStart } from './build-cost.js';
 import type { FailedCheck } from './code-host.js';
 import { failedAt } from './gate.js';
 
@@ -36,8 +37,8 @@ export function withPullRound(body: string, round: PullRound): string {
 	const rounds = [...(earlier === undefined ? [] : [earlier]), block(round)];
 	const section = `${START}\n## Pull checks\n\n${rounds.join('\n\n')}\n${END}`;
 	if (earlier !== undefined) return body.replace(SECTION, () => section);
-	const cost = body.indexOf('## Cost');
+	const cost = costStart(body);
 	return cost < 0
 		? `${body}\n\n${section}`
-		: `${body.slice(0, cost)}${section}\n\n${body.slice(cost)}`;
+		: `${body.slice(0, cost)}\n\n${section}${body.slice(cost)}`;
 }

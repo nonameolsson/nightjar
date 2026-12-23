@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Choice, Pull, Review } from '../code-host.js';
-import { FOOTER } from '../footer.js';
+import { FOOTER } from '../fakes/footer.js';
 import { run, type Env, type Run } from '../git.js';
 import { PassingFault } from '../passing-fault.js';
 import { SecretRefused } from '../secret-refused.js';

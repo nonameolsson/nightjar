@@ -455,6 +455,13 @@ function unverifiedIssue(c: ReviewCriterion, proofs: readonly ProofResult[]): Re
 	};
 }
 
+// Whether an issue is the one an unverified criterion makes, so what lists the criterion (the Your move box) does not ask for it a second time as an issue.
+export function isUnverifiedIssue(issue: ReviewIssue, c: ReviewCriterion): boolean {
+	if (c.status !== 'unverified') return false;
+	const made = unverifiedIssue(c, []);
+	return made !== null && made.file === issue.file && made.problem === issue.problem;
+}
+
 // What comes before a not met issue's report: the spec's output, which changes from run to run.
 const REPORTED = ' It reported:\n';
 

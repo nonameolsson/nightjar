@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { CAUSE_FAMILIES, CAUSES, causeOf, causeWords } from './cause.js';
+import { CAUSE_FAMILIES, CAUSES, causeArticle, causeOf, causeWords } from './cause.js';
 import * as run from './run.js';
 import { causeText } from './status-note.js';
+
+describe('the Article of a Cause', () => {
+	it('is a docs Article for every Cause, which the footer of its comment links', () => {
+		for (const cause of CAUSES) {
+			expect(causeArticle(cause), cause).toMatch(/^[a-z-]+$/);
+		}
+		expect(causeArticle('tripwire')).toBe('pull-request');
+		expect(causeArticle('check')).toBe('red-check');
+		expect(causeArticle('machine')).toBe('troubleshooting');
+		expect(causeArticle('question')).toBe('the-go');
+	});
+});
 
 describe('the Causes', () => {
 	it('puts every Cause in exactly one family, each family named once', () => {
@@ -49,6 +61,20 @@ describe('the Causes', () => {
 		});
 		expect(causeText('tripwire')).toBe('**Cause**: Tripwire');
 		expect(causeText('secretFound')).toBe('**Cause**: Secret found');
+	});
+
+	it('words a Ticket that fails the Ticket contract as Ticket to fix, in the Answer or decide family, with Open on the Tracker as its act', () => {
+		expect(causeWords('contract')).toEqual({
+			label: 'Ticket to fix',
+			move: "Fix what the comment names in the Ticket's body, then give the Go again.",
+			acts: ['tracker']
+		});
+		expect(CAUSE_FAMILIES.find((f) => f.family === 'decide')?.causes).toContain('contract');
+		expect(CAUSES).toContain('contract');
+		expect(causeText('contract')).toBe('**Cause**: Ticket to fix');
+		expect(causeOf('contract')).toBe('contract');
+		// Out of reach no longer names a Ticket that fails the contract
+		expect(causeWords('outOfReach').move).not.toMatch(/Ticket contract/);
 	});
 
 	it('reads a recorded Cause as it is, and none or one it does not know as unknown', () => {

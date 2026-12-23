@@ -1,4 +1,5 @@
 import { revisitFix, type FaultPlace } from './fault.js';
+import { termLink } from './footer.js';
 import { needsAPerson, NOT_MARKED_READY, type Waiting } from './plan.js';
 import type { SignalNames } from './signals.js';
 
@@ -14,6 +15,20 @@ const KEEP = '(keep it assigned to you)';
 
 // A Next step that hands a Feature or Ticket back to Nightjar puts the person's task first and ends with this step: the Signal changes come last.
 export const HAND_BACK = 'Then hand it back:';
+
+// The step of a note's Next step that settles the Feature: a note is never handed back to Nightjar, so this is its last word to the person.
+const NOTE_SETTLES =
+	'Close this Feature if the note settles it, or follow up: write a Feature for what the note recommends.';
+
+// A Next step as one line, for a Feature whose pull request holds what the person does (its Your move box, at the top of the body): the pointer to the pull request, then the step that hands the Feature back, which the Signal changes live in, or for a note the step that settles it. Null when the Next step does neither, so it has no one line that says it all and stays as its numbered lines.
+export function pullStepLine(url: string, next: NextStep): string | null {
+	const pointer = `Your move is at the top of the pull request ${url}: do what it lists.`;
+	const back = next.findLast((l) => l.startsWith(HAND_BACK));
+	if (back !== undefined) return `${pointer} ${back} (${termLink('Go', 'the Go')})`;
+	if (next.includes(NOTE_SETTLES))
+		return `${pointer} Then close this Feature if the note settles it, or follow up: write a Feature for what the note recommends.`;
+	return null;
+}
 
 // A handed-back Ticket leaves its Feature carrying needs-info, which only a person takes off.
 const giveGo = (n: SignalNames) =>
@@ -39,8 +54,12 @@ const FIX_THE_FAULT =
 	'Fix what the fault above names first: in the repo, in its setup, or on the machine that ran Nightjar.';
 const STRANDED_WHY =
 	'Read what the run last recorded above, and settle it first if it names something to fix.';
+// A Ticket or a Lone issue whose body fails the Ticket contract (docs/ticket-contract.md): nobody asked a question, so the fix is an edit of the body.
+const FIX_TICKET_BODY = "Edit this Ticket's body to fix each fault above.";
+const FIX_ISSUE_BODY = "Edit this issue's body to fix each fault above.";
 
-export type TicketHandBack = 'answer' | 'retry' | 'human';
+// 'contract': the Ticket fails the Ticket contract, so its body is what to edit
+export type TicketHandBack = 'answer' | 'retry' | 'human' | 'contract';
 
 export function ticketStep(n: SignalNames, kind: TicketHandBack): NextStep {
 	switch (kind) {
@@ -50,11 +69,19 @@ export function ticketStep(n: SignalNames, kind: TicketHandBack): NextStep {
 			return [RETRY_TICKET, handBack(n, n.needsInfo)];
 		case 'human':
 			return [BUILD_IT, handBack(n, n.human)];
+		case 'contract':
+			return [FIX_TICKET_BODY, handBack(n, n.needsInfo)];
 	}
 }
 
 const featureGo = (n: SignalNames) =>
 	`on this Feature, remove ${tag(n.needsInfo)} and add ${tag(n.go)} ${KEEP}.`;
+
+// A Lone issue that fails the Ticket contract: its body is its own Ticket, so one edit fixes it, and the Go on the issue is the one Signal to give: it needs no ready Signal (docs/ticket-contract.md).
+export const loneContractStep = (n: SignalNames): NextStep => [
+	FIX_ISSUE_BODY,
+	`${HAND_BACK} ${featureGo(n)} Nightjar builds the issue from the branch.`
+];
 
 export const featureStopStep = (n: SignalNames): NextStep => [
 	FIX_THE_CAUSE,
@@ -98,6 +125,8 @@ export function featureAfterRunStep(
 		readonly waiting: readonly Waiting[];
 		readonly red: boolean;
 		readonly broken?: boolean;
+		// the Tickets of `waiting` this run handed back for failing the Ticket contract: their fix is an edit of the body, not an answer
+		readonly contract?: readonly string[];
 		// the check command and the Feature's branch, so a red check's step says what to run where
 		readonly check?: { readonly command: string; readonly branch: string };
 	}
@@ -107,13 +136,20 @@ export function featureAfterRunStep(
 			? 'Fix the failing check on the branch.'
 			: `Run ${tag(why.check.command)} on the branch ${tag(why.check.branch)}, fix what fails, and push the fix to that branch.`;
 	const red = why.red && why.broken !== true;
-	const { person, unmarked, blocked, reached } = leftTickets(why.waiting);
+	const { person: asked, unmarked, blocked, reached } = leftTickets(why.waiting);
+	const fix = asked.filter((w) => why.contract?.includes(w.id) === true);
+	const person = asked.filter((w) => !fix.includes(w));
 	const todo = [
 		...(why.red
 			? [
 					why.broken === true
 						? "Make the check run in the Feature's worktree, such as installing its dependencies there."
 						: fixRed
+				]
+			: []),
+		...(fix.length > 0
+			? [
+					`Fix the ${fix.length === 1 ? 'body' : 'bodies'} of ${ticketNames(fix)} above: edit ${fix.length === 1 ? 'it' : 'each'} to meet the Ticket contract, as ${fix.length === 1 ? 'its comment names' : 'their comments name'}, then on ${fix.length === 1 ? 'it' : 'each'} remove ${tag(n.needsInfo)} or ${tag(n.human)} and add ${tag(n.ready)}.`
 				]
 			: []),
 		...(person.length > 0
@@ -171,7 +207,7 @@ export const draftStep = (url: string): NextStep => [
 // A Feature whose Workflow has `output: "note"` ends with the note in a draft pull request, for a person to read and act on.
 export const noteStep = (url: string): NextStep => [
 	`Read the note in ${url}.`,
-	'Close this Feature if the note settles it, or follow up: write a Feature for what the note recommends.',
+	NOTE_SETTLES,
 	'Merge the pull request to keep the note, or close it.'
 ];
 
@@ -304,6 +340,16 @@ const IN_COMMENT = "in Nightjar's comment on the Tracker";
 // How a page that shows a Next step without its comment words each line that points at the comment's own layout: at what the page shows (the reason it shows over the step, when `shown`; the waiting Tickets and a Ticket's reason sit above its Next step on a card too, so those lines stay), else at the comment on the Tracker or the pull request that holds it. Keyed by the comment's own words, so a status file written before this reads the same.
 const ON_PAGE: ReadonlyMap<string, (shown: boolean) => string> = new Map([
 	[ANSWER_HERE, () => "Reply on the Tracker to the questions in Nightjar's comment."],
+	[
+		FIX_TICKET_BODY,
+		(shown: boolean) =>
+			`Edit the Ticket's body to fix each fault ${shown ? 'it names' : `named ${IN_COMMENT}`}.`
+	],
+	[
+		FIX_ISSUE_BODY,
+		(shown: boolean) =>
+			`Edit the issue's body to fix each fault ${shown ? 'it names' : `named ${IN_COMMENT}`}.`
+	],
 	[
 		BUILD_IT,
 		() => `Build it yourself, or answer the questions ${IN_COMMENT} and make the Ticket clear.`

@@ -30,7 +30,7 @@ import type {
 	PushProtection,
 	Review
 } from '../code-host.js';
-import { answerText, endsWithFooter, withFooter } from '../footer.js';
+import { answerText, endsWithFooter, REPLY_ARTICLE, withFooter } from '../footer.js';
 import { firstLine, pushFault, type Env, type Run } from '../git.js';
 import { logTail, wholeLog } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
@@ -1960,7 +1960,7 @@ export class GitHubCodeHost implements CodeHost {
 					'POST',
 					`repos/${this.repo}/pulls/${n}/comments/${thread}/replies`,
 					'-f',
-					`body=${withFooter(body)}`
+					`body=${withFooter(body, REPLY_ARTICLE)}`
 				]);
 				return;
 			}

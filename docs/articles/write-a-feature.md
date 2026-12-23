@@ -2,7 +2,7 @@
 
 Turn an idea into a Feature that Nightjar can build without asking you anything.
 
-A good Feature is a short spec and a few small Tickets. Each Ticket is something that can be built and checked on its own, in one commit.
+A good Feature is a short spec and a few small Tickets, each with acceptance criteria: [Features and Tickets](learn/features-and-tickets.md) says why.
 
 ## The easy way: one file
 
@@ -38,12 +38,7 @@ Write the whole Feature as one Markdown file, then let Nightjar put it on your T
    - [ ] the choice is still there after a reload
    ```
 
-   The rules are few:
-   - The first line is `# ` and the Feature's title. Everything before the first Ticket is the spec.
-   - Each Ticket starts with `## Ticket N: Title`, numbered in the order to build them.
-   - Every Ticket has an `Acceptance criteria` checklist. This is what the Coding agent builds to and the review checks against.
-   - `**Blocked by:** 1` makes a Ticket wait for Ticket 1.
-   - `**Workflow:** bug`, in the spec, builds the Feature on that Workflow from `factory.json` ([Workflows](workflows.md)); leave it out for the repo's [`defaultWorkflow`](reference/factory-json.md#defaultworkflow), if it has one.
+   What each part of the file is for is in [A Feature at work](learn/features-and-tickets.md#a-feature-at-work), and every rule of its shape in [The Feature file](../ticket-contract.md#the-feature-file).
 
 2. See what it would make, without making anything:
 
@@ -82,25 +77,29 @@ On Azure DevOps, Tickets are **child** work items, and waiting is a **Predecesso
 
 ## Small job? Use a lone issue
 
-An issue with no sub-issues is built as a Feature of one Ticket. Put the acceptance criteria in its body and give it the Go. No ready label needed. (GitHub only for now; see [A lone issue](the-go.md#a-lone-issue).)
+A small job can be one issue with no sub-issues, built as a Feature of one Ticket: a [Lone issue](learn/features-and-tickets.md#a-lone-issue-for-a-small-job).
+
+Put the acceptance criteria in its body and give it the Go. No ready label needed. (GitHub only for now; see [A lone issue](the-go.md#a-lone-issue).)
 
 ## Optional lines
 
-Put these on a line of their own in a body:
+Put these on a line of their own in a body. What each one does, and why, is in [Shape the build: Workflows](learn/shape-the-build.md).
 
 | Line                     | Where   | What it does                                        |
 | ------------------------ | ------- | --------------------------------------------------- |
-| `**Model:** opus`        | Ticket  | Build this Ticket on a stronger model               |
-| `**Effort:** high`       | Ticket  | Have the agent think harder on this Ticket          |
-| `**Takes:** 3`           | Ticket  | Build a hard Ticket 2 to 4 times and keep the best green Take; `**Takes:** opus, sonnet` builds one on each model ([the Ticket contract](../ticket-contract.md)) |
-| `**Workflow:** bug`      | Feature | Add a Workflow's Steps to this build ([Workflows](workflows.md)) |
+| `**Model:** opus`        | Ticket  | Build this Ticket on a stronger model ([Model and Effort](learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from)) |
+| `**Effort:** high`       | Ticket  | Have the agent think harder on this Ticket ([Model and Effort](learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from)) |
+| `**Takes:** 3`           | Ticket  | Build a hard Ticket more than once and keep the best green Take; `**Takes:** opus, sonnet` builds one on each model ([Takes](learn/shape-the-build.md#takes-build-a-hard-ticket-more-than-once)) |
+| `**Workflow:** bug`      | Feature | Build this Feature on a Workflow of `factory.json` ([A Workflow](learn/shape-the-build.md#a-workflow-your-own-work-picked-per-feature)) |
 
 ## Tips
 
-- **Small Tickets build better.** If a Ticket needs "and" twice in its title, split it.
-- **Write acceptance criteria you could check yourself.** "Works well" can't be checked. "The choice is still there after a reload" can.
+Why small Tickets and checkable criteria build better is in [Features and Tickets](learn/features-and-tickets.md).
+
+- **Keep Tickets small.** If a Ticket needs "and" twice in its title, split it.
+- **Write acceptance criteria you could check yourself.** How, with an example, is in [Features and Tickets](learn/features-and-tickets.md#acceptance-criteria).
 - **Name how a missing tool is installed.** A Feature that needs a tool not in `node_modules`, such as Playwright, must say in its spec how it is installed (for example, `npm install --save-dev playwright` and `npx playwright install chromium`). The build runs only the commands `factory.json` allows, so a tool nobody installed is a failure, not a guess.
-- **Keep work that depends on each other in one Feature.** A Ticket blocked by another Feature's Ticket waits until that Feature's pull request is merged. Put that link on the Ticket that needs the other work, not on the Feature: Nightjar reads only a Ticket's links, so a Feature blocked by another Feature builds at once.
+- **Keep work that depends on each other in one Feature.** Put a link to another Feature's work on the Ticket that needs it, not on the Feature ([The Build order](learn/features-and-tickets.md#the-build-order)).
 - **In Claude Code**, the `/nightjar:feature` skill writes the file with you and runs [`nightjar create`](reference/cli.md#nightjar-create). Without the plugin, [`nightjar init`](reference/cli.md#nightjar-init) offers to copy it into `.claude/skills` ([The Nightjar skills](#the-nightjar-skills)).
 - **Your agent already knows these rules.** [`nightjar init`](reference/cli.md#nightjar-init) adds a short Nightjar section to your `AGENTS.md` or `CLAUDE.md`, after asking, so an agent files work with [`nightjar create`](reference/cli.md#nightjar-create) and leaves the Go to you ([The agent file](init.md#the-agent-file)).
 
@@ -123,7 +122,7 @@ Install them from inside Claude Code:
 /plugin install nightjar@nightjar
 ```
 
-The plugin also starts [`nightjar mcp`](mcp.md) in the repo each session opens, so you can ask what Nightjar builds without `claude mcp add`. It runs as `npx --no-install nightjar mcp`; which installs it works with, and when it starts, are in [In Claude Code](install.md#in-claude-code). In a folder that is not a git checkout the server does not start, and Claude Code lists it as failed.
+The plugin also starts [`nightjar mcp`](mcp.md) in the repo each session opens, so you can ask what Nightjar builds without `claude mcp add`. It runs as `npx --no-install nightjar mcp`; which install that is, is in [Which Nightjar the plugin runs](claude-code.md#which-nightjar-the-plugin-runs). In a folder that is not a git checkout the server does not start, and Claude Code lists it as failed.
 
 To load it from the installed package instead, without the marketplace: `claude --plugin-dir "$(npm root -g)/@nonameolsson/nightjar/plugin/nightjar"`. With Nightjar as a dev dependency, the package is at `node_modules/@nonameolsson/nightjar` instead.
 

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { KEY_HOMES, headingsOf, homeLine, homeOf } from './key-homes.js';
+import { KEY_HOMES, KEY_IDEAS, headingsOf, homeLine, homeOf } from './key-homes.js';
 import { keysOf, toNode } from './reference.js';
 
 const paths = [
@@ -24,6 +24,17 @@ describe('KEY_HOMES', () => {
 			expect(() => homeLine(home)).not.toThrow();
 		}
 	);
+});
+
+describe('KEY_IDEAS', () => {
+	it('names only top-level keys the schema has, and only Learn sections', () => {
+		expect(Object.keys(KEY_IDEAS).filter((p) => !paths.includes(p) || p.includes('.'))).toEqual([]);
+		expect(Object.values(KEY_IDEAS).filter((idea) => !idea.startsWith('learn/'))).toEqual([]);
+	});
+
+	it.each(Object.entries(KEY_IDEAS))('%s: its idea %s is a heading Learn has', (_key, idea) => {
+		expect(() => homeLine(idea)).not.toThrow();
+	});
 });
 
 describe('homeOf', () => {
@@ -54,6 +65,14 @@ describe('homeLine', () => {
 			'More in [`check`: is the work good?](../configure.md#check-is-the-work-good), in Configure `factory.json`.'
 		);
 		expect(homeLine('limits.md')).toBe('More in [Limits](../limits.md).');
+	});
+
+	it('adds no stop after a title that ends in a question mark', () => {
+		expect(
+			homeLine('learn/trusting-the-check.md#base-failures-red-on-the-base-too', undefined, 'See')
+		).toBe(
+			'See [Base failures: red on the base too](../learn/trusting-the-check.md#base-failures-red-on-the-base-too), in Is the check telling the truth?'
+		);
 	});
 
 	it('throws on a heading the Article lacks, naming both', () => {

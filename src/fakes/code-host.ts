@@ -25,7 +25,7 @@ import type {
 	ReleaseState,
 	Review
 } from '../code-host.js';
-import { answerText, endsWithFooter, withFooter } from '../footer.js';
+import { answerText, endsWithFooter, REPLY_ARTICLE, withFooter } from '../footer.js';
 import { publishedByNightjar } from '../publish.js';
 import { splitReferences } from '../references-block.js';
 import {
@@ -45,6 +45,7 @@ import { SecretRefused, type SecretSpot } from '../secret-refused.js';
 import type { TicketReference } from '../tracker.js';
 import { BRANCH_PREFIX } from '../worktree.js';
 import type { DiffFile } from '../contract/code-host.js';
+import { DiePoint } from './die.js';
 
 // A Review the fake posted as a code review.
 export interface FakeReview {
@@ -113,6 +114,17 @@ export interface FakePull extends Pull, DraftRequest {
 	readonly mergedAs?: MergedPull;
 }
 
+// The writes a run can be made to die at, by the method that makes each.
+export type CodeHostWrite =
+	| 'push'
+	| 'createDraft'
+	| 'editBody'
+	| 'placeReferences'
+	| 'comment'
+	| 'postReview'
+	| 'reply'
+	| 'publish';
+
 const NO_CHECKS: PullChecks = { pending: false, failed: [] };
 
 // the fake's own clock for when a pull request opens: from 31 October 2026, a minute apart
@@ -120,6 +132,8 @@ const openedAfter = (opened: number) => new Date(Date.UTC(2026, 9, 31, 0, opened
 
 // A Code host held in memory, which meets the Code host contract: for a spec or a harness that needs one without a network.
 export class FakeCodeHost implements CodeHost {
+	// the write a run dies at, as one killed before the write lands
+	readonly dies = new DiePoint<CodeHostWrite>();
 	readonly pushes: { readonly folder: string; readonly branch: string }[] = [];
 	pulls: FakePull[] = [];
 	// what the fake calls the commit a push from `folder` puts on a branch; a harness that names its commits sets it
@@ -147,6 +161,8 @@ export class FakeCodeHost implements CodeHost {
 
 	// a new head commit has its Pull checks queued, as a real Code host starts them on a push
 	push = (folder: string, branch: string): Promise<void> => {
+		const dead = this.dies.reached('push');
+		if (dead !== null) return dead;
 		if (this.refusePushesForSecret !== null) {
 			return Promise.reject(new SecretRefused('The fake Code host', this.refusePushesForSecret));
 		}
@@ -182,6 +198,8 @@ export class FakeCodeHost implements CodeHost {
 	};
 
 	createDraft = (request: DraftRequest): Promise<Pull> => {
+		const dead = this.dies.reached('createDraft');
+		if (dead !== null) return dead;
 		const id = 100 + this.pulls.length;
 		const url = `https://code.example/pull/${String(id)}`;
 		this.pulls.push({
@@ -202,6 +220,8 @@ export class FakeCodeHost implements CodeHost {
 	};
 
 	editBody = (pull: Pull, body: string): Promise<void> => {
+		const dead = this.dies.reached('editBody');
+		if (dead !== null) return dead;
 		// the fake keeps references apart from the body, so a references block in `body` is cut out
 		const { text } = splitReferences(body, (line) => line !== '' && !line.startsWith('<'));
 		this.change(pull.id, () => ({ body: text }));
@@ -209,6 +229,8 @@ export class FakeCodeHost implements CodeHost {
 	};
 
 	placeReferences = (pull: Pull, references: readonly TicketReference[]): Promise<void> => {
+		const dead = this.dies.reached('placeReferences');
+		if (dead !== null) return dead;
 		this.change(pull.id, (p) => ({
 			references: [
 				...p.references,
@@ -219,6 +241,8 @@ export class FakeCodeHost implements CodeHost {
 	};
 
 	comment = (pull: Pull, body: string): Promise<void> => {
+		const dead = this.dies.reached('comment');
+		if (dead !== null) return dead;
 		this.change(pull.id, (p) => ({ comments: [...p.comments, body] }));
 		return Promise.resolve();
 	};
@@ -347,6 +371,8 @@ export class FakeCodeHost implements CodeHost {
 
 	// Nightjar takes its own draft out of draft
 	publish = (pull: Pull): Promise<void> => {
+		const dead = this.dies.reached('publish');
+		if (dead !== null) return dead;
 		this.change(pull.id, () => ({ draft: false }));
 		return Promise.resolve();
 	};
@@ -608,13 +634,18 @@ export class FakeCodeHost implements CodeHost {
 	};
 
 	reply = (pull: Pull, feedbackId: string, body: string): Promise<void> => {
+		const dead = this.dies.reached('reply');
+		if (dead !== null) return dead;
 		const answered = (this.given.get(pull.id) ?? []).find((f) => f.id === feedbackId);
 		if (answered === undefined) {
 			return Promise.reject(
 				new Error(`the fake Code host has no feedback ${feedbackId} on ${String(pull.id)}`)
 			);
 		}
-		const said = answered.path === undefined ? answerText(answered.body, body) : withFooter(body);
+		const said =
+			answered.path === undefined
+				? answerText(answered.body, body)
+				: withFooter(body, REPLY_ARTICLE);
 		if (answered.path === undefined) {
 			this.change(pull.id, (p) => ({ comments: [...p.comments, said] }));
 		} else {
@@ -653,6 +684,8 @@ export class FakeCodeHost implements CodeHost {
 	}
 
 	postReview = (pull: Pull, review: Review): Promise<PostedReview> => {
+		const dead = this.dies.reached('postReview');
+		if (dead !== null) return dead;
 		const found = this.pulls.find((p) => p.id === pull.id);
 		if (found === undefined) {
 			return Promise.reject(new Error(`the fake Code host has no pull request ${String(pull.id)}`));

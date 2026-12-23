@@ -5,13 +5,37 @@
 		"get-started",
 		"go-further",
 		"help",
+		"learn",
 		"reference",
 		"the-nightjar-guide",
 		"watch-the-builds",
 		"write-work"
 	],
+	"alertmanager": [
+		"choose-the-alerts-a-repo-takes",
+		"investigate-alertmanager-alerts",
+		"set-it-up",
+		"what-intake-makes",
+		"when-an-alert-resolves-and-returns",
+		"when-it-cannot-read-alertmanager"
+	],
 	"another-tracker": ["another-tracker-or-code-host"],
+	"azure-devops": [
+		"before-you-start",
+		"boards-for-the-work-github-for-the-code",
+		"next",
+		"steps",
+		"your-first-feature-on-azure-devops"
+	],
 	"changelog": [],
+	"claude-code": [
+		"before-you-start",
+		"next",
+		"share-the-plugin-with-your-team",
+		"steps",
+		"which-nightjar-the-plugin-runs",
+		"your-first-feature-from-claude-code"
+	],
 	"cli": [
 		"board",
 		"cli-commands",
@@ -56,12 +80,15 @@
 		"branchprefix-name-nightjars-branches",
 		"check-is-the-work-good",
 		"configure-factoryjson",
+		"decide-what-happens-to-a-draft",
+		"decide-when-work-is-good",
 		"every-key",
 		"factoryjson",
 		"issuestatus-show-the-standing-on-the-issue",
 		"limits-how-much-a-ticket-may-spend",
 		"mark-the-nightjar-mark",
 		"model-and-effort-how-hard-the-agent-works",
+		"name-labels-and-branches",
 		"nightjar-the-version-the-file-needs",
 		"on-azure-devops",
 		"ports-reserve-ports-for-a-run",
@@ -71,6 +98,8 @@
 		"quickcheck-a-fast-check-first",
 		"review",
 		"rules-and-plugins-more-for-the-agent",
+		"say-where-the-work-lives",
+		"set-up-the-agent",
 		"setup-install-what-the-build-needs",
 		"signals-rename-the-labels",
 		"slow-ci-or-a-slow-dev-server",
@@ -86,9 +115,18 @@
 		"test-the-module",
 		"write-the-module"
 	],
+	"dependency-bots": [
+		"fix-red-dependency-bumps",
+		"set-it-up",
+		"what-happens-to-a-red-pull-request",
+		"when-no-feature-is-made"
+	],
 	"diagnose": [
 		"diagnose-a-stuck-feature-nightjar-diagnose",
-		"repair-an-older-ledger-nightjar-repair-ledger"
+		"find-out-why-it-stopped",
+		"is-it-safe-to-paste",
+		"repair-an-older-ledger-nightjar-repair-ledger",
+		"what-the-case-file-holds"
 	],
 	"explore": [
 		"find-a-bugs-cause-nightjar-explore",
@@ -262,6 +300,17 @@
 		"workflowsnamestepsuntil",
 		"workflowsnametakes"
 	],
+	"features-and-tickets": [
+		"a-feature-at-work",
+		"a-feature-split-into-tickets",
+		"a-harder-ticket-model-and-effort",
+		"a-lone-issue-for-a-small-job",
+		"acceptance-criteria",
+		"features-and-tickets",
+		"the-build-order",
+		"what-it-unlocks",
+		"where-the-work-lives-the-tracker-and-the-code-host"
+	],
 	"first-feature": [
 		"before-you-start",
 		"if-you-stop-halfway",
@@ -272,6 +321,7 @@
 		"your-first-feature"
 	],
 	"fleet": [
+		"get-a-stopped-feature-going-again",
 		"keys",
 		"on-a-sessions-page",
 		"stop-give-the-go-take-over",
@@ -280,6 +330,7 @@
 		"what-a-line-shows",
 		"what-each-build-state-leads-to",
 		"what-the-page-says-about-a-press",
+		"when-a-feature-leaves-the-fleet",
 		"why-a-build-ended-and-what-to-do"
 	],
 	"github-project": ["see-your-features-in-a-github-project"],
@@ -302,16 +353,20 @@
 	],
 	"init": [
 		"an-azure-devops-origin",
+		"as-a-script",
 		"before-it-asks-anything",
 		"nightjar-init-in-full",
 		"see-it-first---dry-run",
 		"the-agent-file",
+		"the-first-feature",
 		"the-first-feature-and-its-build",
 		"the-questions",
 		"the-recap",
 		"the-summary",
 		"the-tour",
 		"update-the-section",
+		"what-it-asks",
+		"what-it-writes",
 		"when-factoryjson-is-already-there",
 		"without-a-terminal-or-as-a-script"
 	],
@@ -328,16 +383,24 @@
 	"joining": ["good-to-know", "join-a-repo-that-uses-nightjar", "steps"],
 	"limits": [
 		"a-session-that-fails-for-a-passing-reason",
+		"a-ticket",
 		"every-limit-its-default-and-its-key",
 		"limits",
+		"other-sessions",
+		"the-day-and-tries-after-a-fault",
+		"the-review-and-the-draft",
 		"what-no-setting-changes",
+		"when-one-build-waits",
 		"when-the-run-pauses"
 	],
 	"logbook": [
 		"a-sessions-page",
 		"compare-two-tries",
 		"context-and-results",
+		"how-a-step-that-goes-round-reads-on-the-map",
+		"how-the-review-reads-on-the-map",
 		"on-a-terminal-nightjar-logbook",
+		"open-a-round-or-a-fix",
 		"open-it",
 		"refused-tool-calls",
 		"the-header",
@@ -367,10 +430,18 @@
 	"measures": [
 		"lost-or-reworked",
 		"measures",
+		"read-the-tab-in-a-minute",
 		"the-six-figures",
 		"what-it-lost-or-reworked-and-what-to-change-first",
 		"where-the-money-went-and-flow",
 		"where-the-numbers-come-from"
+	],
+	"migrate": [
+		"make-the-version-bump-first",
+		"move-to-a-new-library-or-version",
+		"what-the-build-does",
+		"when-you-dont-need-migrate",
+		"write-the-feature"
 	],
 	"nightjar-app": [
 		"how-the-push-signs-in",
@@ -385,6 +456,19 @@
 		"without-nightjar-app"
 	],
 	"onboard": ["agents-that-do-not-know-nightjar", "onboard-a-repo", "steps"],
+	"one-build": [
+		"a-build-from-the-go-to-the-draft",
+		"assumptions-where-the-agent-guessed",
+		"fix-rounds-and-quick-rounds",
+		"one-build-start-to-finish",
+		"one-commit-per-ticket",
+		"the-check-done-means-green",
+		"the-coding-agent-and-its-session",
+		"the-draft-pull-request",
+		"the-sandbox-what-the-agent-can-reach",
+		"the-status-note-where-it-stands",
+		"what-it-unlocks"
+	],
 	"package": [
 		"account",
 		"adaptercontext",
@@ -623,11 +707,20 @@
 		"steps"
 	],
 	"preflight": [
+		"before-the-preflight",
 		"check-a-feature-before-the-go-nightjar-preflight",
+		"run-it-before-every-build",
 		"what-it-answers",
 		"what-it-does"
 	],
-	"proof": ["proof-a-tickets-tests-run-on-the-base"],
+	"proof": [
+		"a-runner-other-than-vitest",
+		"proof-a-tickets-tests-run-on-the-base",
+		"turn-it-on",
+		"what-youll-see",
+		"when-a-test-is-not-proven",
+		"when-there-is-no-proof-run"
+	],
 	"pull-request": [
 		"a-secret-the-code-host-refuses",
 		"ask-for-changes",
@@ -637,12 +730,21 @@
 		"the-draft-pull-request",
 		"tripwires",
 		"what-you-get",
-		"without-a-go"
+		"without-a-go",
+		"your-move"
 	],
-	"red-check": ["the-report-feature", "when-the-check-is-red"],
+	"red-check": [
+		"setup-runs-again",
+		"the-base-run",
+		"the-flake-re-run",
+		"the-report-feature",
+		"when-the-check-is-red"
+	],
 	"retro": [
 		"corrections",
 		"learn-from-failures-nightjar-retro",
+		"run-one-and-build-what-it-proposes",
+		"see-whether-the-last-one-helped",
 		"what-it-costs",
 		"what-it-reads",
 		"what-it-writes"
@@ -662,7 +764,48 @@
 		"when-nightjar-needs-you",
 		"when-the-base-has-moved-on"
 	],
+	"running-app": [
+		"screenshots-as-evidence-capture",
+		"serve-the-app-and-reach-localhost",
+		"set-up-design-review",
+		"show-the-running-app-to-a-build",
+		"use-a-design-skill",
+		"when-a-screenshot-is-missing"
+	],
+	"sentry": [
+		"choose-which-errors-reach-nightjar",
+		"fix-errors-from-sentry",
+		"set-it-up",
+		"when-no-feature-is-made"
+	],
 	"settings": ["every-key", "your-own-settings"],
+	"shape-the-build": [
+		"a-workflow-at-work",
+		"a-workflow-your-own-work-picked-per-feature",
+		"helpers-help-inside-one-session",
+		"model-and-effort-where-a-sessions-model-comes-from",
+		"shape-the-build-workflows",
+		"steps-work-after-each-ticket-or-after-all-of-them",
+		"takes-build-a-hard-ticket-more-than-once",
+		"what-it-unlocks",
+		"where-next"
+	],
+	"shipped-workflows": [
+		"accessibility-the-code-not-the-rendered-page",
+		"add-it-to-your-repo",
+		"bug-prove-it-then-fix-it",
+		"code-review-fixes-before-the-review",
+		"deps-and-the-network",
+		"exploration-answer-a-question-change-no-code",
+		"jobs-that-arent-a-workflow",
+		"performance-a-reading-not-a-measurement",
+		"pick-one",
+		"put-several-in-one-workflow",
+		"qa-build-test-first-then-cover-every-acceptance-criterion",
+		"ready-made-workflows",
+		"refactor-change-the-structure-prove-nothing-else-changed",
+		"what-each-one-cant-see"
+	],
 	"signals": [
 		"agent-working",
 		"factory-explore",
@@ -673,30 +816,91 @@
 		"reserved-names",
 		"signals"
 	],
+	"signals-and-the-go": [
+		"assigned-to-you",
+		"needs-info-and-needs-a-person-nightjar-hands-it-back",
+		"one-feature-start-to-finish",
+		"ready-a-ticket-may-be-built",
+		"signals-and-the-go",
+		"signals-marks-on-your-tracker",
+		"the-go-build-this",
+		"the-next-step",
+		"trusted-comments-whose-answer-reaches-the-agent",
+		"what-it-unlocks",
+		"working-nightjar-is-on-it"
+	],
 	"sources": [
+		"a-standing-go",
+		"a-webhook",
 		"alertmanager-alerts",
 		"choose-the-alerts-a-repo-takes",
+		"limit-what-a-source-makes",
 		"make-features-from-sources",
 		"public-https",
 		"red-dependency-bot-pull-requests",
 		"run-the-sources-nightjar-intake",
 		"schedules",
 		"sentry",
+		"set-one-up",
 		"shipped-templates",
 		"what-intake-makes",
-		"when-an-alert-resolves-and-returns"
+		"when-an-alert-resolves-and-returns",
+		"when-no-feature-is-made",
+		"write-a-template"
+	],
+	"spending-and-waiting": [
+		"a-passing-fault-a-session-tries-again",
+		"a-pause-the-run-waits-and-loses-nothing",
+		"a-retry-the-build-tries-again-later",
+		"one-night-four-stops",
+		"the-caps-on-a-ticket-what-one-ticket-may-spend",
+		"the-daily-limit-what-one-day-may-spend",
+		"the-usage-limit-what-your-claude-plan-allows",
+		"the-usage-reserve-room-you-keep-for-yourself",
+		"what-it-may-spend-and-when-it-waits",
+		"what-it-unlocks"
 	],
 	"status-line": ["install-it", "nightjar-in-your-claude-code-status-line", "where-it-reads-from"],
 	"survey": [
 		"find-code-that-is-hard-to-change-nightjar-survey",
 		"make-this-the-feature",
-		"the-survey-tab"
+		"run-one-and-pick-a-refactor",
+		"say-which-files-are-source-and-tests",
+		"the-survey-tab",
+		"what-it-costs",
+		"what-it-looks-for",
+		"what-it-writes"
+	],
+	"talk-back": [
+		"a-conflict-fix-nightjar-merges-your-base-in",
+		"a-feedback-round-nightjar-answers-you",
+		"a-pull-check-fix-nightjar-mends-its-own-red-draft",
+		"a-request-for-changes-no-go-needed",
+		"feedback-what-you-say-on-the-draft",
+		"merged-the-wait-is-over",
+		"one-draft-four-answers",
+		"publish-out-of-draft",
+		"pull-checks-your-ci-on-the-draft",
+		"talk-back-on-the-draft",
+		"until-you-step-in",
+		"what-it-unlocks"
+	],
+	"the-cause": [
+		"already-done-a-ticket-an-earlier-one-built",
+		"five-families-what-kind-of-move",
+		"four-stops-on-one-feature",
+		"stranded-a-run-that-ended-without-a-word",
+		"the-cause-why-it-waits-on-you",
+		"what-it-unlocks",
+		"where-you-see-the-cause",
+		"why-a-build-stopped-the-cause"
 	],
 	"the-go": [
 		"a-go-on-a-feature-whose-pull-request-merged",
 		"a-lone-issue",
 		"a-standing-go-from-a-source",
 		"a-ticket-the-branch-already-did",
+		"a-ticket-whose-body-fails-the-contract",
 		"on-azure-devops-boards",
 		"on-github",
 		"the-cause-of-a-hand-back",
@@ -704,15 +908,37 @@
 		"when-you-merge-the-pull-request",
 		"while-it-works-and-when-it-hands-back"
 	],
+	"the-review": [
+		"a-review-round-the-fix-before-you-read",
+		"choices-a-decision-only-you-can-make",
+		"issues-whose-fix-is-it",
+		"one-review-start-to-finish",
+		"settled-asked-once",
+		"standards-and-spec-two-readers-who-never-meet",
+		"the-review",
+		"the-review-a-second-reader-before-the-draft",
+		"the-verdict-nightjar-decides-not-the-model",
+		"what-it-unlocks",
+		"when-rounds-run-out"
+	],
 	"ticket-contract": [
 		"a-features-base-branch",
 		"a-features-repo",
 		"a-features-workflow",
+		"a-lone-issue",
 		"a-ticket",
+		"blocking-links",
+		"check-a-feature-on-the-tracker",
+		"check-it-then-make-it",
+		"handing-work-back",
+		"lines-on-a-feature",
+		"optional-lines",
 		"signals-through-a-build",
+		"takes",
 		"the-feature-file",
 		"the-skill",
-		"the-ticket-contract"
+		"the-ticket-contract",
+		"when-a-ticket-breaks-the-contract"
 	],
 	"troubleshooting": [
 		"a-feature-isnt-being-built",
@@ -730,7 +956,21 @@
 		"the-check-stayed-red-after-a-ticket",
 		"the-connection-drops-while-nightjar-runs",
 		"the-costs-look-about-twice-what-they-should",
+		"the-nightjar-section-in-your-agent-file-is-out-of-date",
 		"troubleshooting"
+	],
+	"trusting-the-check": [
+		"a-base-run-was-it-red-before",
+		"a-flake-re-run-red-once-green-again",
+		"a-proof-round-make-the-test-prove-something",
+		"a-proof-run-does-the-new-test-fail-without-the-change",
+		"a-tripwire-the-branch-changed-what-judges-it",
+		"base-failures-red-on-the-base-too",
+		"is-the-check-telling-the-truth",
+		"one-feature-four-questions",
+		"proof-and-the-reviews-spec-verdict",
+		"the-report-feature-a-red-base-told-once",
+		"what-it-unlocks"
 	],
 	"ui": [
 		"a-card-with-an-open-pull-request-outside-pull-request",
@@ -767,16 +1007,50 @@
 		"what-it-does",
 		"what-the-draft-shows"
 	],
+	"watching": [
+		"a-slot-one-feature-at-a-time",
+		"nightjar-ui-every-feature-on-one-page",
+		"one-morning-four-features",
+		"standing-where-each-feature-stands",
+		"the-logbook-what-nightjar-did",
+		"the-queue-and-the-shelf",
+		"the-transcript-what-the-agent-did",
+		"watching-from-afar",
+		"what-it-unlocks"
+	],
+	"what-nightjar-solves": [
+		"how-it-works",
+		"knowing-it-works",
+		"knowing-what-happened-overnight",
+		"nightjar-the-agent-builds-and-you-dont-watch",
+		"not-paying-for-a-loop-that-spins",
+		"starting-and-stopping-it-from-afar",
+		"the-problems-it-answers",
+		"what-it-unlocks",
+		"what-nightjar-solves",
+		"work-an-agent-cannot-guess-at"
+	],
 	"words": [
 		"ai-coding-words",
+		"beyond-one-build",
 		"building-and-checking",
 		"extras",
+		"features-and-tickets",
+		"is-the-check-telling-the-truth",
+		"one-build-start-to-finish",
 		"same-idea-different-word",
+		"shape-the-build-workflows",
+		"signals-and-the-go",
 		"steering-signals",
+		"talk-back-on-the-draft",
+		"the-review",
 		"the-story-in-one-paragraph",
 		"the-work",
+		"watching-from-afar",
+		"what-it-may-spend-and-when-it-waits",
 		"where-things-are",
 		"while-it-runs",
+		"why-a-build-stopped-the-cause",
 		"words-youll-meet"
 	],
 	"workflows": [
@@ -800,15 +1074,19 @@
 		"migrate-beside-weekly-deps-and-botpulls",
 		"migrate-move-the-code-to-a-new-library-version-or-api",
 		"more-recipes-a-bot-for-each-feature",
+		"pass-findings-to-the-next-step",
 		"performance-a-reading-not-a-measurement",
 		"put-several-in-one-workflow",
 		"qa-build-test-first-then-cover-every-acceptance-criterion",
 		"refactor-change-the-structure-prove-nothing-else-changed",
+		"run-a-step-until-it-is-done",
+		"say-why-a-step-changed-nothing",
 		"screenshots-as-evidence-capture",
 		"serve-the-app-and-reach-localhost",
 		"slice-a-migration-into-tickets",
 		"the-idea",
 		"use-a-shipped-workflow",
+		"what-happens-when-a-step-runs",
 		"workflows",
 		"write-your-own"
 	],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCost, byModel, stagesOf, type CostLine } from './build-cost.js';
+import { buildCost, byModel, COST_MARK, costStart, stagesOf, type CostLine } from './build-cost.js';
 import type { ModelUsage } from './spend.js';
 
 const use = (model: string, costUsd: number, tokens = 100): ModelUsage => ({
@@ -134,5 +134,13 @@ describe('the cost of a build', () => {
 			unrecorded: { sessions: 0, usd: 0 }
 		});
 		expect(byModel([])).toEqual([]);
+	});
+});
+
+describe('where a draft body’s cost starts', () => {
+	it('is the blank line before the cost fold’s hidden line, or before an older body’s Cost heading', () => {
+		expect(costStart(`Top.\n\n${COST_MARK}\n<details>`)).toBe(4);
+		expect(costStart('Top.\n\n## Cost\n\n$1.00')).toBe(4);
+		expect(costStart('Top.')).toBe(-1);
 	});
 });

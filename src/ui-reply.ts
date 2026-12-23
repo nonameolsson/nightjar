@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { z } from 'zod';
-import type { CodeHost, Pull } from './code-host.js';
+import type { ChoiceQuestion, CodeHost, Pull, QuestionScope } from './code-host.js';
 import { pickText } from './review-threads.js';
 
 // What the page needs of the Code host to post a reply: the questions it lists, and the write
@@ -30,6 +30,33 @@ export function replyInput(raw: string): { letter: string; note: string } | null
 	const note = 'note' in read ? read.note : '';
 	if (typeof letter !== 'string' || typeof note !== 'string') return null;
 	return { letter: letter.trim().toUpperCase(), note };
+}
+
+// How long a read of a pull request's questions serves the replies after it: a press of Send posts each pick as a request of its own, and each checks its question against the Code host, which on GitHub is three listings or more. One read serves the picks sent together, so three replies cost one round of listings, not three. A Review posts its questions minutes apart at the least, so a read this young still lists what the Code host does.
+export const QUESTIONS_FRESH_MS = 20_000;
+
+// A Code host whose `questions` is read once for `fresh` ms per pull request and scope, shared by the requests that ask meanwhile, those still waiting on it included; a read that fails is dropped, so the next asks again. Keep the result across requests: `wrap` each request's host with it.
+export function sharedQuestions(
+	fresh = QUESTIONS_FRESH_MS,
+	now: () => number = Date.now
+): (host: ReplyPoster) => ReplyPoster {
+	const kept = new Map<string, { readonly at: number; readonly read: Promise<ChoiceQuestion[]> }>();
+	return (host) => ({
+		answer: (pull, question, body) => host.answer(pull, question, body),
+		questions: (pull: Pull, scope?: QuestionScope) => {
+			const key = `${pull.url} ${scope ?? 'last'}`;
+			const at = now();
+			for (const [k, v] of kept) if (at - v.at >= fresh) kept.delete(k);
+			const hit = kept.get(key);
+			if (hit !== undefined) return hit.read;
+			const read = host.questions(pull, scope);
+			kept.set(key, { at, read });
+			read.catch(() => {
+				if (kept.get(key)?.read === read) kept.delete(key);
+			});
+			return read;
+		}
+	});
 }
 
 // The pull request a Build's draft url names, by its number at the url's end; null where it names none

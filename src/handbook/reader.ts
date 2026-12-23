@@ -1,4 +1,4 @@
-// An Article read into a typed tree of blocks, which the docs site, its search and its link check read as data rather than as Markdown (docs/adr/0041-an-article-is-markdown-read-by-nightjars-own-reader.md). It reads the Markdown the Articles are written in, as GitHub shows it: a title, `##` and `###` headings with GitHub's anchors, paragraphs, lists and task lists, fenced code, tables, quotes and images, with inline code, links, bold and emphasis. Any other block, such as raw HTML, fails with the file and line, so the site never shows a page GitHub would show another way. An image or link to a `nightjar ui` picture on the site must name one src/handbook/pictures.ts lists, or it fails the same way.
+// An Article read into a typed tree of blocks, which the docs site, its search and its link check read as data rather than as Markdown (docs/adr/0041-an-article-is-markdown-read-by-nightjars-own-reader.md). It reads the Markdown the Articles are written in, as GitHub shows it: a title, `##` and `###` headings with GitHub's anchors, paragraphs, lists and task lists, fenced code, tables, quotes and images, with inline code, links, bold and emphasis, and a closed `<details>` with its `<summary>`, the one HTML it reads (docs/adr/0059-an-article-may-hold-a-closed-details-block.md). Any other block, such as other raw HTML, fails with the file and line, so the site never shows a page GitHub would show another way. An image or link to a `nightjar ui` picture on the site must name one src/handbook/pictures.ts lists, or it fails the same way.
 import { pictureAt, type Picture } from './pictures.js';
 
 export class ArticleError extends Error {
@@ -57,6 +57,13 @@ export type Block =
 			readonly rows: readonly (readonly (readonly Inline[])[])[];
 	  }
 	| { readonly kind: 'quote'; readonly line: number; readonly blocks: readonly Block[] }
+	// depth a first-time reader can skip, shown closed: its summary's plain words, then the blocks it opens to
+	| {
+			readonly kind: 'details';
+			readonly line: number;
+			readonly summary: string;
+			readonly blocks: readonly Block[];
+	  }
 	| {
 			readonly kind: 'image';
 			readonly line: number;
@@ -148,6 +155,11 @@ const QUOTE = /^ {0,3}>[ \t]?(.*)$/;
 const TASK = /^\[([ xX])\][ \t]+(.*)$/;
 // an HTML tag or comment at the start of a block, or anywhere in a line of text
 const HTML = /^<(?:[a-zA-Z][\w-]*(?:[\s/>]|$)|\/[a-zA-Z]|!--)/;
+// a `<details>` block: its opening tag, its `<summary>` line and its closing tag, each alone on its line
+const DETAILS = /^ {0,3}<details(?=[\s>]|$)/;
+const DETAILS_OPEN = /^ {0,3}<details>[ \t]*$/;
+const SUMMARY = /^ {0,3}<summary>(.*\S.*)<\/summary>[ \t]*$/;
+const DETAILS_CLOSE = /^ {0,3}<\/details>[ \t]*$/;
 const IMAGE = /^!\[([^\]]*)\]\(([^)\s]+)\)$/;
 const AUTOLINK = /^<((?:https?:\/\/|mailto:)[^\s<>]+)>/;
 // the ASCII punctuation a backslash escapes
@@ -412,7 +424,60 @@ function paragraphText(ctx: Context, lines: readonly Line[]): Inline[] {
 	return inlines(ctx, lines.map((l) => l.text.trim()).join('\n'), lineAt);
 }
 
-// Blocks out of lines; `top` is false inside a list item or a quote, where a heading may not go.
+// The `<details>` block that starts at line `from`, closed as GitHub shows it: `<details>` alone on its line, `<summary>` and its words on the next, the Markdown it opens to, and `</details>` alone on a line outside a code fence. Its end is the line after that.
+function readDetails(
+	ctx: Context,
+	lines: readonly Line[],
+	from: number
+): { block: Block; end: number } {
+	const { text, line } = lines[from] ?? { text: '', line: 0 };
+	if (!DETAILS_OPEN.test(text))
+		throw fail(ctx, line, 'a <details> block opens with <details> alone on its line, closed');
+	const head = lines[from + 1] ?? { text: '', line };
+	const summary = SUMMARY.exec(head.text)?.[1]?.trim();
+	if (summary === undefined)
+		throw fail(
+			ctx,
+			head.line,
+			'a <details> block names what it holds on the line after <details>, as <summary>words</summary>'
+		);
+	// GitHub shows the words of a summary as they are, so a mark there would read one way on GitHub and another on the site
+	if (/[<>&`*_[\]\\]/.test(summary))
+		throw fail(ctx, head.line, 'a <summary> holds plain words: GitHub shows no Markdown there');
+	const gap = lines[from + 2];
+	if (gap !== undefined && !blank(gap.text) && !DETAILS_CLOSE.test(gap.text))
+		throw fail(
+			ctx,
+			gap.line,
+			'a blank line after <summary>: GitHub reads the Markdown under it only after one'
+		);
+	let fence: string | null = null;
+	for (let j = from + 2; j < lines.length; j += 1) {
+		const next = lines[j]?.text ?? '';
+		if (fence !== null) {
+			const close = CLOSE.exec(next)?.[1];
+			if (close !== undefined && close[0] === fence[0] && close.length >= fence.length)
+				fence = null;
+		} else if (DETAILS_CLOSE.test(next))
+			return {
+				block: {
+					kind: 'details',
+					line,
+					summary,
+					blocks: readBlocks(ctx, lines.slice(from + 2, j), false)
+				},
+				end: j + 1
+			};
+		else fence = FENCE.exec(next)?.[1] ?? null;
+	}
+	throw fail(
+		ctx,
+		line,
+		'a <details> block that is never closed: end it with </details> alone on a line'
+	);
+}
+
+// Blocks out of lines; `top` is false inside a list item, a quote or a `<details>`, where a heading may not go.
 function readBlocks(ctx: Context, lines: readonly Line[], top: boolean): Block[] {
 	const out: Block[] = [];
 	let i = 0;
@@ -443,7 +508,7 @@ function readBlocks(ctx: Context, lines: readonly Line[], top: boolean): Block[]
 			const level = heading[1]?.length ?? 1;
 			if (level === 1) throw fail(ctx, line, 'a second # heading: an Article has one title');
 			if (level > 3) throw fail(ctx, line, 'a heading below ###: an Article goes down to ###');
-			if (!top) throw fail(ctx, line, 'a heading inside a list or a quote');
+			if (!top) throw fail(ctx, line, 'a heading inside a list, a quote or a <details>');
 			const words = heading[2] ?? '';
 			out.push({
 				kind: 'heading',
@@ -456,6 +521,13 @@ function readBlocks(ctx: Context, lines: readonly Line[], top: boolean): Block[]
 			continue;
 		}
 		if (RULE.test(text)) throw fail(ctx, line, 'a thematic break: an Article has none');
+		if (DETAILS.test(text)) {
+			if (!top) throw fail(ctx, line, 'a <details> block inside a list, a quote or a <details>');
+			const details = readDetails(ctx, lines, i);
+			out.push(details.block);
+			i = details.end;
+			continue;
+		}
 		if (HTML.test(text.trimStart())) throw fail(ctx, line, 'raw HTML: write it in Markdown');
 		if (indentOf(text) >= 4)
 			throw fail(ctx, line, 'an indented code block: fence it with ``` instead');
@@ -651,7 +723,7 @@ export function readIndex(file: string, source: string): Index {
 }
 
 // An index item's words after its link, the colon and space that lead them left off.
-function whenOf(rest: readonly Inline[]): readonly Inline[] {
+export function whenOf(rest: readonly Inline[]): readonly Inline[] {
 	const [first, ...others] = rest;
 	if (first?.kind !== 'text') return rest;
 	const text = first.text.replace(/^:\s*/, '');
@@ -671,6 +743,7 @@ export function links(blocks: readonly Block[]): { href: string; line: number }[
 		if (b.kind === 'heading' || b.kind === 'paragraph') inline(b.text);
 		else if (b.kind === 'image' || b.kind === 'picture') out.push({ href: b.src, line: b.line });
 		else if (b.kind === 'quote') out.push(...links(b.blocks));
+		else if (b.kind === 'details') out.push(...links(b.blocks));
 		else if (b.kind === 'list') for (const item of b.items) out.push(...links(item.blocks));
 		else if (b.kind === 'table') for (const row of [b.head, ...b.rows]) row.forEach(inline);
 	}

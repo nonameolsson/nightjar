@@ -28,7 +28,7 @@ Required.
 
 Where the Features and Tickets live
 
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
+More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`. The idea behind it: [Where the work lives: the Tracker and the Code host](../learn/features-and-tickets.md#where-the-work-lives-the-tracker-and-the-code-host), in Features and Tickets.
 
 ### `tracker.type`
 
@@ -108,7 +108,7 @@ Required.
 
 Where the branch is pushed and the draft pull request opened
 
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
+More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`. The idea behind it: [Where the work lives: the Tracker and the Code host](../learn/features-and-tickets.md#where-the-work-lives-the-tracker-and-the-code-host), in Features and Tickets.
 
 ### `codeHost.type`
 
@@ -172,7 +172,7 @@ Required.
 
 The shell command that checks the work in the worktree, run after each Ticket; it fails with a non-zero exit
 
-More in [`check`: is the work good?](../configure.md#check-is-the-work-good), in Configure `factory.json`.
+More in [`check`: is the work good?](../configure.md#check-is-the-work-good), in Configure `factory.json`. The idea behind it: [The check: done means green](../learn/one-build.md#the-check-done-means-green), in One build, start to finish.
 
 ## `quickCheck`
 
@@ -180,7 +180,7 @@ Type: `string`
 
 A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after limits.quickRounds Quick rounds (2 when left out) the check runs anyway. Left out, the check runs alone.
 
-More in [`quickCheck`: a fast check first](../configure.md#quickcheck-a-fast-check-first), in Configure `factory.json`.
+More in [`quickCheck`: a fast check first](../configure.md#quickcheck-a-fast-check-first), in Configure `factory.json`. The idea behind it: [Fix rounds and quick rounds](../learn/one-build.md#fix-rounds-and-quick-rounds), in One build, start to finish.
 
 ## `gate`
 
@@ -246,7 +246,7 @@ Type: `array of object`
 
 The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). A file two entries match goes to the first. Left out, no Proof run.
 
-More in [Proof: a Ticket's tests run on the base](../proof.md).
+More in [Proof: a Ticket's tests run on the base](../proof.md). The idea behind it: [A Proof run: does the new test fail without the change?](../learn/trusting-the-check.md#a-proof-run-does-the-new-test-fail-without-the-change), in Is the check telling the truth?
 
 ## `tests[]`
 
@@ -292,7 +292,7 @@ Type: `array of string`
 
 Globs of the repo's own guarded files, from the repo root, such as "migrations/**". A change to one that neither the Feature nor a Ticket names holds the Feature for a person (a Tripwire). They add to Nightjar's own guarded files, such as the check's config, the CI workflows and factory.json, and never remove from them.
 
-More in [`tripwires`: guard more of your files](../configure.md#tripwires-guard-more-of-your-files), in Configure `factory.json`.
+More in [`tripwires`: guard more of your files](../configure.md#tripwires-guard-more-of-your-files), in Configure `factory.json`. The idea behind it: [A Tripwire: the branch changed what judges it](../learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it), in Is the check telling the truth?
 
 ## `allowedCommands`
 
@@ -302,7 +302,7 @@ Required.
 
 The commands the agent may run, as Claude Code Bash permission patterns without Bash( ), such as "make test" or "make lint *". Committing, pushing, switching branches, the network and gh stay denied.
 
-More in [`allowedCommands`: what the agent may run](../configure.md#allowedcommands-what-the-agent-may-run), in Configure `factory.json`.
+More in [`allowedCommands`: what the agent may run](../configure.md#allowedcommands-what-the-agent-may-run), in Configure `factory.json`. The idea behind it: [The sandbox: what the agent can reach](../learn/one-build.md#the-sandbox-what-the-agent-can-reach), in One build, start to finish.
 
 ## `rules`
 
@@ -326,7 +326,7 @@ Type: `string`
 
 The default model of every session; a Workflow's model, then a Ticket's **Model:** line, override it, and --model overrides all
 
-More in [`model` and `effort`: how hard the agent works](../configure.md#model-and-effort-how-hard-the-agent-works), in Configure `factory.json`.
+More in [`model` and `effort`: how hard the agent works](../configure.md#model-and-effort-how-hard-the-agent-works), in Configure `factory.json`. The idea behind it: [Model and Effort: where a Session's model comes from](../learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from), in Shape the build: Workflows.
 
 ## `effort`
 
@@ -334,7 +334,7 @@ Type: `string`
 
 The default effort of every session; a Workflow's effort, then a Ticket's **Effort:** line, override it, and --effort overrides all
 
-More in [`model` and `effort`: how hard the agent works](../configure.md#model-and-effort-how-hard-the-agent-works), in Configure `factory.json`.
+More in [`model` and `effort`: how hard the agent works](../configure.md#model-and-effort-how-hard-the-agent-works), in Configure `factory.json`. The idea behind it: [Model and Effort: where a Session's model comes from](../learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from), in Shape the build: Workflows.
 
 ## `review`
 
@@ -342,7 +342,7 @@ Type: `object`
 
 The read-only review of the whole diff, run before the draft pull request opens
 
-More in [`review`](../configure.md#review), in Configure `factory.json`.
+More in [`review`](../configure.md#review), in Configure `factory.json`. The idea behind it: [The Review](../learn/the-review.md).
 
 ### `review.enabled`
 
@@ -412,7 +412,7 @@ Type: `object`
 
 What a Ticket's work may spend and run, and how many rounds of each kind Nightjar gives it before a person looks. Each key left out keeps its default
 
-More in [Every limit, its default and its key](../limits.md#every-limit-its-default-and-its-key), in Limits.
+More in [Every limit, its default and its key](../limits.md#every-limit-its-default-and-its-key), in Limits. The idea behind it: [The caps on a Ticket: what one Ticket may spend](../learn/spending-and-waiting.md#the-caps-on-a-ticket-what-one-ticket-may-spend), in What it may spend, and when it waits.
 
 ### `limits.ticketUsd`
 
@@ -528,8 +528,6 @@ More in [Check a Feature before the Go: `nightjar preflight`](../preflight.md).
 
 ## `verifier`
 
-Unreleased.
-
 Type: `object`
 
 A session that never saw the build, which writes a spec for each acceptance criterion a test can show, from the Tickets alone. Nightjar runs each spec itself, outside the sandbox, on the base commit and on the branch, and throws it away: red on the base and green on the branch is met, green on both is not verified, red on the branch is not met, and a criterion with no spec is not verified. A not met criterion keeps the Review at changes. The draft pull request's Review section names each spec and its result.
@@ -538,8 +536,6 @@ More in [`verifier`: test each acceptance criterion](../configure.md#verifier-te
 
 ### `verifier.enabled`
 
-Unreleased.
-
 Type: `boolean`
 
 true has the Verifier write and run a spec for each acceptance criterion before the Review; off by default. It runs the specs with the `tests` entries, so it needs `tests`
@@ -547,8 +543,6 @@ true has the Verifier write and run a spec for each acceptance criterion before 
 More in [`verifier`: test each acceptance criterion](../configure.md#verifier-test-each-acceptance-criterion), in Configure `factory.json`.
 
 ### `verifier.usd`
-
-Unreleased.
 
 Type: `number`
 
@@ -560,8 +554,6 @@ More in [`verifier`: test each acceptance criterion](../configure.md#verifier-te
 
 ### `verifier.minutes`
 
-Unreleased.
-
 Type: `number`
 
 Allowed: more than 0.
@@ -572,8 +564,6 @@ More in [`verifier`: test each acceptance criterion](../configure.md#verifier-te
 
 ### `verifier.model`
 
-Unreleased.
-
 Type: `string`
 
 The Verifier session's own model; else the default model
@@ -581,8 +571,6 @@ The Verifier session's own model; else the default model
 More in [`verifier`: test each acceptance criterion](../configure.md#verifier-test-each-acceptance-criterion), in Configure `factory.json`.
 
 ### `verifier.effort`
-
-Unreleased.
 
 Type: `string`
 
@@ -658,7 +646,7 @@ Default: `{}`
 
 The name each Signal has on a Tracker: a label on GitHub, a tag on Azure DevOps. Leave out the ones you do not rename. needs-triage and wontfix are refused.
 
-More in [`signals`: rename the labels](../configure.md#signals-rename-the-labels), in Configure `factory.json`.
+More in [`signals`: rename the labels](../configure.md#signals-rename-the-labels), in Configure `factory.json`. The idea behind it: [Signals: marks on your Tracker](../learn/signals-and-the-go.md#signals-marks-on-your-tracker), in Signals and the Go.
 
 ### `signals.go`
 
@@ -738,7 +726,7 @@ Default: `false`
 
 true has Nightjar write each Feature's Standing to the Tracker's own status as it changes (GitHub's issue status: Todo, In progress, In review), as a mirror for people. Nightjar never reads it back and never writes a status that closes the item. false when left out
 
-More in [`issueStatus`: show the Standing on the issue](../configure.md#issuestatus-show-the-standing-on-the-issue), in Configure `factory.json`.
+More in [`issueStatus`: show the Standing on the issue](../configure.md#issuestatus-show-the-standing-on-the-issue), in Configure `factory.json`. The idea behind it: [Standing: where each Feature stands](../learn/watching.md#standing-where-each-feature-stands), in Watching from afar.
 
 ## `workflows`
 
@@ -746,7 +734,7 @@ Type: `object of object`
 
 Work a repo adds to the build loop, by name. A Feature picks one with a **Workflow:** line; Nightjar still keeps the branch, the commits, the Signals and the pull request.
 
-More in [Write your own](../workflows.md#write-your-own), in Workflows.
+More in [Write your own](../workflows.md#write-your-own), in Workflows. The idea behind it: [A Workflow: your own work, picked per Feature](../learn/shape-the-build.md#a-workflow-your-own-work-picked-per-feature), in Shape the build: Workflows.
 
 ## `workflows.<name>`
 
@@ -884,7 +872,7 @@ Type: `string`
 
 A command started in the background in the worktree before the Workflow's Steps and stopped after them, such as a dev server. It reads its port from the variables of ports.env, so it needs ports.
 
-More in [Serve the app and reach localhost](../workflows.md#serve-the-app-and-reach-localhost), in Workflows.
+More in [Serve the app and reach localhost](../running-app.md#serve-the-app-and-reach-localhost), in Show the running app to a build.
 
 ### `workflows.<name>.allowedCommands`
 
@@ -908,7 +896,7 @@ Type: `boolean`
 
 true lets the Workflow's Steps reach localhost, and nothing else on the network
 
-More in [Serve the app and reach localhost](../workflows.md#serve-the-app-and-reach-localhost), in Workflows.
+More in [Serve the app and reach localhost](../running-app.md#serve-the-app-and-reach-localhost), in Show the running app to a build.
 
 ### `workflows.<name>.takes`
 
@@ -940,7 +928,7 @@ Type: `object`
 
 Screenshots of the app serve runs, taken once a Feature's Tickets are built and checked, in the machine's own Chrome or Chromium: the Review reads them and the draft pull request shows them. Needs serve.
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.paths`
 
@@ -950,7 +938,7 @@ Default: `[]`
 
 Paths on the served app to capture on every build, such as "/" or "/settings"; each Ticket's Session may name more
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.viewports`
 
@@ -960,7 +948,7 @@ Default: `[{"name":"desktop","width":1280,"height":800},{"name":"phone","width":
 
 The screen sizes each page is captured at; desktop (1280×800) and phone (390×844) when left out
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.viewports[]`
 
@@ -968,7 +956,7 @@ Type: `object`
 
 Required.
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.viewports[].name`
 
@@ -978,7 +966,7 @@ Required.
 
 The viewport's name, in each screenshot's file name, such as phone
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.viewports[].width`
 
@@ -990,7 +978,7 @@ Allowed: at least 200, at most 4000.
 
 Its width in pixels
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.viewports[].height`
 
@@ -1002,7 +990,7 @@ Allowed: at least 200, at most 4000.
 
 Its height in pixels
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.changed`
 
@@ -1010,7 +998,7 @@ Type: `array of string`
 
 Globs relative to the repo's root, such as ["src/ui/**", "src/**/*.css"], naming the files of the app's UI: Nightjar captures only when the Feature changes one. Left out, every build captures.
 
-More in [Screenshots as Evidence: `capture`](../workflows.md#screenshots-as-evidence-capture), in Workflows.
+More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ## `sources`
 
@@ -1052,7 +1040,7 @@ Type: `string`
 
 For alertmanager: Alertmanager's base URL, the address its /api/v2 hangs off, such as https://grafana.example.com/api/alertmanager/abc123 through Grafana's proxy, where abc123 is the uid of Grafana's Alertmanager data source. An alertmanager Source needs it.
 
-More in [Make Features from Sources](../sources.md).
+More in [Investigate Alertmanager alerts](../alertmanager.md).
 
 ### `sources.<name>.tokenEnv`
 
@@ -1060,7 +1048,7 @@ Type: `string`
 
 For alertmanager: the environment variable that holds the read-only token, sent as a bearer token; the token is never in factory.json. An alertmanager Source needs it.
 
-More in [Make Features from Sources](../sources.md).
+More in [Investigate Alertmanager alerts](../alertmanager.md).
 
 ### `sources.<name>.receiver`
 
@@ -1068,7 +1056,7 @@ Type: `string`
 
 For alertmanager: a pattern the receiver Alertmanager routes an alert group to must match, such as critical. An alertmanager Source needs it, matchers, or both.
 
-More in [Make Features from Sources](../sources.md).
+More in [Choose the alerts a repo takes](../alertmanager.md#choose-the-alerts-a-repo-takes), in Investigate Alertmanager alerts.
 
 ### `sources.<name>.matchers`
 
@@ -1076,7 +1064,7 @@ Type: `array of string`
 
 For alertmanager: Alertmanager label matchers an alert group must match, such as ["namespace=\"shop\"", "severity=~\"critical|warning\""]. An alertmanager Source needs them, a receiver, or both.
 
-More in [Make Features from Sources](../sources.md).
+More in [Choose the alerts a repo takes](../alertmanager.md#choose-the-alerts-a-repo-takes), in Investigate Alertmanager alerts.
 
 ### `sources.<name>.branchPrefixes`
 
@@ -1084,7 +1072,7 @@ Type: `array of string`
 
 For botPulls: the branches a dependency bot opens its pull requests from, such as ["dependabot/", "renovate/"]. A botPulls Source needs them.
 
-More in [Make Features from Sources](../sources.md).
+More in [Fix red dependency bumps](../dependency-bots.md).
 
 ### `sources.<name>.template`
 
@@ -1094,7 +1082,7 @@ Required.
 
 A Feature file as a path from the repo's root, or the name of a template Nightjar ships, such as sentry or weekly-deps
 
-More in [Make Features from Sources](../sources.md).
+More in [Write a template](../sources.md#write-a-template), in Make Features from Sources.
 
 ### `sources.<name>.key`
 
@@ -1102,7 +1090,7 @@ Type: `string`
 
 A path into the payload, such as data.event.issue_id, that says when two events are the same; while a Feature with the same key is open, no new one is made
 
-More in [Make Features from Sources](../sources.md).
+More in [A webhook](../sources.md#a-webhook), in Make Features from Sources.
 
 ### `sources.<name>.secretEnv`
 
@@ -1110,7 +1098,7 @@ Type: `string`
 
 The environment variable that holds the webhook secret; the secret is never in factory.json
 
-More in [Make Features from Sources](../sources.md).
+More in [A webhook](../sources.md#a-webhook), in Make Features from Sources.
 
 ### `sources.<name>.maxPerDay`
 
@@ -1120,7 +1108,7 @@ Allowed: at least 1, at most 9007199254740991.
 
 The most Features the Source makes in a day; 3 when left out
 
-More in [Make Features from Sources](../sources.md).
+More in [Limit what a Source makes](../sources.md#limit-what-a-source-makes), in Make Features from Sources.
 
 ### `sources.<name>.go`
 
@@ -1128,7 +1116,7 @@ Type: `boolean`
 
 true gives each Feature the Go, assigned to the owner. Left out, the Go stays with a person. Needs an owner.
 
-More in [Make Features from Sources](../sources.md).
+More in [A standing Go](../sources.md#a-standing-go), in Make Features from Sources.
 
 ### `sources.<name>.owner`
 
@@ -1136,7 +1124,7 @@ Type: `string`
 
 The login a Feature with the Go is assigned to; the Tracker must trust them (on Azure DevOps, a sign-in name such as ann@contoso.com)
 
-More in [Make Features from Sources](../sources.md).
+More in [A standing Go](../sources.md#a-standing-go), in Make Features from Sources.
 
 ## `defaultWorkflow`
 
@@ -1144,7 +1132,7 @@ Type: `string`
 
 The Workflow of a Feature without a **Workflow:** line; none when left out
 
-More in [The idea](../workflows.md#the-idea), in Workflows.
+More in [The idea](../workflows.md#the-idea), in Workflows. The idea behind it: [A Workflow: your own work, picked per Feature](../learn/shape-the-build.md#a-workflow-your-own-work-picked-per-feature), in Shape the build: Workflows.
 
 ## `trusted`
 
@@ -1152,7 +1140,7 @@ Type: `array of string`
 
 The logins whose comments reach the agent (on Azure DevOps, sign-in names such as ann@contoso.com). When set, it replaces the Tracker default (GitHub: write access; Azure DevOps: the project's Contributors group); leave it out to keep the default.
 
-More in [`trusted`: whose comments reach the agent](../configure.md#trusted-whose-comments-reach-the-agent), in Configure `factory.json`.
+More in [`trusted`: whose comments reach the agent](../configure.md#trusted-whose-comments-reach-the-agent), in Configure `factory.json`. The idea behind it: [Trusted comments: whose answer reaches the agent](../learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent), in Signals and the Go.
 
 ## `branchPrefix`
 
@@ -1178,7 +1166,7 @@ Type: `string`
 
 The shell command run once in each new worktree, before the first session, such as one that installs dependencies. When it fails, the Feature stops with a comment saying why. Left out, nothing is run.
 
-More in [`setup`: install what the build needs](../configure.md#setup-install-what-the-build-needs), in Configure `factory.json`.
+More in [`setup`: install what the build needs](../configure.md#setup-install-what-the-build-needs), in Configure `factory.json`. The idea behind it: [The sandbox: what the agent can reach](../learn/one-build.md#the-sandbox-what-the-agent-can-reach), in One build, start to finish.
 
 ## `ports`
 
@@ -1216,7 +1204,7 @@ Type: `object`
 
 The pass over Nightjar's own red draft pull requests: it fixes their failed Pull checks until a person engages with the pull request
 
-More in [`pullChecks`: fix red CI on the drafts](../configure.md#pullchecks-fix-red-ci-on-the-drafts), in Configure `factory.json`.
+More in [`pullChecks`: fix red CI on the drafts](../configure.md#pullchecks-fix-red-ci-on-the-drafts), in Configure `factory.json`. The idea behind it: [A Pull-check fix: Nightjar mends its own red draft](../learn/talk-back.md#a-pull-check-fix-nightjar-mends-its-own-red-draft), in Talk back on the draft.
 
 ### `pullChecks.enabled`
 
@@ -1262,7 +1250,7 @@ Type: `object`
 
 The pass over Nightjar's own draft pull requests that conflict with their base: it merges the base in and resolves the conflicts until a person engages with the pull request. Never a rebase, and a draft only behind its base is left alone
 
-More in [Extras](../words.md#extras), in Words you'll meet.
+More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 
 ### `conflicts.enabled`
 
@@ -1270,7 +1258,7 @@ Type: `boolean`
 
 true has Nightjar, under --watch, merge the base into its own draft pull requests that conflict with it, resolve the conflicts and push one merge commit; off by default
 
-More in [Extras](../words.md#extras), in Words you'll meet.
+More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 
 ### `conflicts.fixRounds`
 
@@ -1280,7 +1268,7 @@ Allowed: at least 1, at most 10.
 
 How many Conflict fixes one pull request may get, counted from its branch's commits; 2 when left out
 
-More in [Extras](../words.md#extras), in Words you'll meet.
+More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 
 ### `conflicts.fixUsd`
 
@@ -1290,7 +1278,7 @@ Allowed: more than 0.
 
 The most one Conflict fix may cost in dollars, its check's fix rounds too; 5 when left out
 
-More in [Extras](../words.md#extras), in Words you'll meet.
+More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 
 ### `conflicts.fixMinutes`
 
@@ -1300,7 +1288,7 @@ Allowed: more than 0.
 
 The most minutes one Conflict fix may run, its check's fix rounds too; 30 when left out
 
-More in [Extras](../words.md#extras), in Words you'll meet.
+More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 
 ## `publish`
 
@@ -1308,7 +1296,7 @@ Type: `boolean | object`
 
 true (or { "enabled": true }) has Nightjar publish its own draft pull request under --watch once the Feature is complete, its last Review approved, its Pull checks are green and no person has engaged; it never merges one or turns one back into a draft. Off by default, so every pull request stays a draft.
 
-More in [`publish`: take ready drafts out of draft](../configure.md#publish-take-ready-drafts-out-of-draft), in Configure `factory.json`.
+More in [`publish`: take ready drafts out of draft](../configure.md#publish-take-ready-drafts-out-of-draft), in Configure `factory.json`. The idea behind it: [Publish: out of draft](../learn/talk-back.md#publish-out-of-draft), in Talk back on the draft.
 
 ### `publish.enabled`
 

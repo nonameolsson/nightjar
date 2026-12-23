@@ -26,9 +26,88 @@
 			"unreadable-lines": "articles/logbook.md"
 		}
 	},
+	"words": {
+		"anchors": {
+			"the-story-in-one-paragraph": "articles/learn/what-nightjar-solves.md#how-it-works",
+			"the-work": "articles/words.md#features-and-tickets",
+			"where-things-are": "articles/words.md#features-and-tickets",
+			"steering-signals": "articles/words.md#signals-and-the-go",
+			"while-it-runs": "articles/words.md#watching-from-afar",
+			"building-and-checking": "articles/words.md#one-build-start-to-finish",
+			"extras": "articles/words.md#beyond-one-build"
+		}
+	},
 	"ui": {
 		"anchors": {
 			"running": "articles/ui.md#building"
+		}
+	},
+	"init": {
+		"anchors": {
+			"before-it-asks-anything": "articles/init.md",
+			"the-tour": "articles/init.md#what-it-asks",
+			"the-summary": "articles/init.md#what-it-asks",
+			"the-questions": "articles/init.md#what-it-asks",
+			"the-first-feature-and-its-build": "articles/init.md#the-first-feature",
+			"the-recap": "articles/init.md#the-first-feature",
+			"without-a-terminal-or-as-a-script": "articles/init.md#as-a-script"
+		}
+	},
+	"install": {
+		"anchors": {
+			"in-claude-code": "articles/claude-code.md",
+			"what-init-adds-to-your-repo": "articles/init.md#what-it-writes",
+			"what-youll-see": "articles/install.md#steps"
+		}
+	},
+	"first-feature": {
+		"anchors": {
+			"on-azure-devops": "articles/azure-devops.md"
+		}
+	},
+	"sources": {
+		"anchors": {
+			"run-the-sources-nightjar-intake": "articles/sources.md#set-one-up",
+			"sentry": "articles/sentry.md",
+			"red-dependency-bot-pull-requests": "articles/dependency-bots.md",
+			"alertmanager-alerts": "articles/alertmanager.md",
+			"what-intake-makes": "articles/alertmanager.md#what-intake-makes",
+			"when-an-alert-resolves-and-returns": "articles/alertmanager.md#when-an-alert-resolves-and-returns",
+			"choose-the-alerts-a-repo-takes": "articles/alertmanager.md#choose-the-alerts-a-repo-takes"
+		}
+	},
+	"workflows": {
+		"anchors": {
+			"bug-prove-it-then-fix-it": "articles/shipped-workflows.md#bug-prove-it-then-fix-it",
+			"refactor-change-the-structure-prove-nothing-else-changed": "articles/shipped-workflows.md#refactor-change-the-structure-prove-nothing-else-changed",
+			"migrate-move-the-code-to-a-new-library-version-or-api": "articles/migrate.md",
+			"migrate-and-the-network-the-new-version-comes-from-outside": "articles/migrate.md#make-the-version-bump-first",
+			"slice-a-migration-into-tickets": "articles/migrate.md#write-the-feature",
+			"migrate-beside-weekly-deps-and-botpulls": "articles/migrate.md#when-you-dont-need-migrate",
+			"exploration-answer-a-question-change-no-code": "articles/shipped-workflows.md#exploration-answer-a-question-change-no-code",
+			"docs-bring-the-docs-in-line-with-the-feature": "articles/shipped-workflows.md#pick-one",
+			"qa-build-test-first-then-cover-every-acceptance-criterion": "articles/shipped-workflows.md#qa-build-test-first-then-cover-every-acceptance-criterion",
+			"more-recipes-a-bot-for-each-feature": "articles/shipped-workflows.md",
+			"performance-a-reading-not-a-measurement": "articles/shipped-workflows.md#performance-a-reading-not-a-measurement",
+			"accessibility-the-code-not-the-rendered-page": "articles/shipped-workflows.md#accessibility-the-code-not-the-rendered-page",
+			"deps-and-the-network": "articles/shipped-workflows.md#deps-and-the-network",
+			"code-review-fixes-before-the-review": "articles/shipped-workflows.md#code-review-fixes-before-the-review",
+			"design-review-needs-the-running-app": "articles/running-app.md#set-up-design-review",
+			"put-several-in-one-workflow": "articles/shipped-workflows.md#put-several-in-one-workflow",
+			"bots-that-start-work-not-finish-it": "articles/shipped-workflows.md#jobs-that-arent-a-workflow",
+			"serve-the-app-and-reach-localhost": "articles/running-app.md#serve-the-app-and-reach-localhost",
+			"screenshots-as-evidence-capture": "articles/running-app.md#screenshots-as-evidence-capture"
+		}
+	},
+	"configure": {
+		"anchors": {
+			"on-azure-devops": "articles/configure.md#azure-devops",
+			"slow-ci-or-a-slow-dev-server": "articles/configure.md#publish-take-ready-drafts-out-of-draft"
+		}
+	},
+	"ticket-contract": {
+		"anchors": {
+			"a-features-workflow": "ticket-contract.md#lines-on-a-feature"
 		}
 	}
 }

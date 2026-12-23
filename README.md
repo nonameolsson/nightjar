@@ -14,6 +14,8 @@ Write down what you want, in small Tickets anyone could check, give it the Go be
 4. **You get a draft pull request**: one per Feature, with a commit per Ticket and a review already done.
 5. **You review it**: merge it, or comment and give the Go again to have Nightjar answer.
 
+Why it works this way, and the problem each part answers: [What Nightjar solves](docs/articles/learn/what-nightjar-solves.md).
+
 ## Platforms and requirements
 
 - macOS, Linux, or WSL2 on Windows. On native Windows every command stops with a message saying so. WSL1 is not supported: Claude Code cannot sandbox there, so Nightjar refuses to build.
@@ -36,7 +38,7 @@ nightjar init
 
 ## Docs
 
-Everything else, from your first Feature to every command, `factory.json` key and Signal, is on the docs site: **<https://nonameolsson.github.io/nightjar/>**. The site is built from the Articles in [`docs/articles/`](docs/articles/README.md), which read on GitHub too. Start with [Install](docs/articles/install.md) and [Your first Feature](docs/articles/first-feature.md); what a Ticket must hold is [the Ticket contract](docs/ticket-contract.md). What each release added, improved and fixed is in the [Changelog](CHANGELOG.md), which the site shows at <https://nonameolsson.github.io/nightjar/changelog/>.
+Everything else, from your first Feature to every command, `factory.json` key and Signal, is on the docs site: **<https://nonameolsson.github.io/nightjar/docs/>**. The site is built from the Articles in [`docs/articles/`](docs/articles/README.md), which read on GitHub too. Start with [Install](docs/articles/install.md) and [Your first Feature](docs/articles/first-feature.md); what a Ticket must hold is [the Ticket contract](docs/ticket-contract.md). What each release added, improved and fixed is in the [Changelog](CHANGELOG.md), which the site shows at <https://nonameolsson.github.io/nightjar/docs/changelog/>.
 
 ## Develop
 
@@ -45,7 +47,7 @@ With [mise](https://mise.jdx.dev/), `mise.toml` pins Node 24: run `mise trust` a
 ```bash
 npm ci
 npm run check    # typecheck, lint, format check, every spec, the build, then the leak, pack and docs checks
-npm run site     # the docs site from docs/articles/, into site-dist/
+npm run site     # the site, into site-dist/: website/ at its root, the docs from docs/articles/ under docs/
 npm run pictures -- --out site-dist/pictures  # the nightjar ui pictures the Articles show (needs a Playwright browser)
 npm run site:test  # drives the built site-dist/ in a browser (needs a Playwright browser)
 npm run reference              # the reference Articles in docs/articles/reference/, from the code

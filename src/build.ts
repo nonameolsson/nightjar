@@ -98,7 +98,7 @@ import {
 	type FeedbackRoundEnd,
 	type Unanswered
 } from './feedback-round.js';
-import { FOOTER, withFooter } from './footer.js';
+import { footer, linkTerms, withFooter } from './footer.js';
 import { baseOf, botPullOf } from './base-line.js';
 import { cutState, cutText, keepsWork, readCut, type Cut, type CutState } from './cut.js';
 import {
@@ -117,7 +117,7 @@ import { stopSentence, type FixStop } from './fix-stop.js';
 import { noteFor, type Logbook, type Note, type OwedWrite } from './logbook.js';
 import type { Owed } from './owed.js';
 import { DEFAULT_DAILY_USD } from './person-config.js';
-import { buildOrder, nextTicket, progress, waiting, type Waiting } from './plan.js';
+import { buildOrder, nextTicket, progress, startable, waiting, type Waiting } from './plan.js';
 import {
 	type ConflictFix,
 	hasConflictFixes,
@@ -132,6 +132,7 @@ import { failingLine, withPullRound, type PullRound } from './pull-checks-sectio
 import {
 	agentIssues,
 	AXIS_NAMES,
+	isUnverifiedIssue,
 	joinAxes,
 	QUESTIONS_MARK,
 	questionList,
@@ -164,6 +165,15 @@ import type { Failure } from './session.js';
 import { openIssueOf, replyPlaces, type ReplyPlace } from './handed-review.js';
 import type { HandedReview } from './status-shape.js';
 import { NOTES_FOLDER } from './settings.js';
+import {
+	issuesLeft,
+	summary,
+	withYourMove,
+	yourMove,
+	type HandBack,
+	type LeftToAPerson,
+	type PassLeft
+} from './pull-opening.js';
 import { blockingFeatures, everyTicketWaits } from './blocking-features.js';
 import {
 	blockingHeadline,
@@ -181,6 +191,7 @@ import {
 	featureStopStep,
 	mergedClashStep,
 	feedbackStep,
+	loneContractStep,
 	mergedStep,
 	nextStepText,
 	noteStep,
@@ -228,9 +239,9 @@ import {
 	type Tried
 } from './session-runner.js';
 import { reviewRound } from './review-round.js';
-import { reviewSection, type ReviewSession } from './review-section.js';
+import { reviewSection, stillOpen, type ReviewSession } from './review-section.js';
 import { reviewText } from './review-threads.js';
-import { byModel } from './build-cost.js';
+import { COST_MARK } from './build-cost.js';
 import {
 	sessionFactsOf,
 	type Allowance,
@@ -240,7 +251,7 @@ import {
 	type Spend
 } from './spend.js';
 import type { Doing, PauseDetail, StatusReport, TicketProgress } from './status.js';
-import { dollars, idMark, tokensText } from './view-text.js';
+import { dollars, idMark } from './view-text.js';
 import {
 	buildingSentence,
 	feedbackAnsweredSentence,
@@ -292,6 +303,7 @@ import {
 	type FixEnd,
 	type FixWork,
 	type Halt,
+	shownStep,
 	type StepRound,
 	type WorkflowConfig,
 	type WorkflowRun,
@@ -589,7 +601,8 @@ export const pauseDetail = (pause: Pause): PauseDetail =>
 		: { ...pause.limit, reset: isoOf(pause.resetsAt), work: pause.work ?? null };
 
 // A comment for a person: what happened, then what they do next.
-const withNext = (body: string, step: NextStep) => `${body}\n\n${nextStepText(step)}${FOOTER}`;
+const withNext = (body: string, step: NextStep, article: string) =>
+	`${body}\n\n${nextStepText(step)}${footer(article)}`;
 
 // What a piece of work with a `cap` that has spent `spent` may still spend. The day's limit with the other Slots' caps is checked where each Session starts (`heldSession`), which makes the Session wait for room rather than leave the work red.
 const allowanceOf =
@@ -781,6 +794,8 @@ interface HandsTo {
 	readonly signal: 'needsInfo' | 'human';
 	readonly ask: Ask;
 	readonly cause: Cause;
+	// what a Lone issue lacks against the Ticket contract, which its Status note lists under the Cause
+	readonly faults?: readonly string[];
 }
 
 const NEXT: Step = { kind: 'next' };
@@ -956,14 +971,19 @@ async function startFeature(
 		// the branch its own is cut from, which the Fleet shows beside the Build
 		base: base !== null && 'branch' in base ? base.branch : setup.baseBranch,
 		workflow: chosen.kind === 'workflow' ? chosen.name : null,
-		...(chosen.kind === 'workflow'
-			? { steps: chosen.workflow.steps.map((s) => ({ name: s.name, point: s.point })) }
-			: {})
+		...(chosen.kind === 'workflow' ? { steps: chosen.workflow.steps.map(shownStep) } : {}),
+		// the Review's round limit as this run saw it, so its Logbook map says "of M" for this run and not for today's factory.json
+		...(setup.review?.enabled === false
+			? {}
+			: { reviewFixRounds: setup.review?.fixRounds ?? DEFAULT_REVIEW_FIX_ROUNDS })
 	});
 	await signals.on('working');
 	await signals.off('go');
+	const standing = await tracker.standing(id);
+	// ready belongs to a Ticket: one a triage put on a Lone issue or a Feature would sit beside the hand-back's Signal for good
+	if (standing.signals.includes('ready')) await signals.off('ready');
 	// a person who gives the Go takes needs a person off; a request for changes starts with no person at the Signals
-	if (started !== undefined && (await tracker.standing(id)).signals.includes('human')) {
+	if (started !== undefined && standing.signals.includes('human')) {
 		await signals.off('human');
 	}
 	await markFeature(deps, feature.id, note);
@@ -1314,12 +1334,21 @@ async function postComment(
 
 // The new comment that tells a person they are needed. It is a comment, not an edit, so it notifies them, and it stands on its own: the headline, the cause, the Next step and where the Logbook is, the Feature's.
 // With a Nightjar App acting for an owner (`Tracker.owner`, passed as `owner`), it opens with an @mention of them, as GitHub notifies a person of another login's mention and never of their own act (docs/adr/0051).
-const askText = (feature: ItemId, ask: Ask, session: string | null, owner?: string): string =>
-	waitingCommentText({
-		...ask,
-		...(owner === undefined ? {} : { mention: owner }),
-		logbook: { feature, session }
-	});
+const askText = (
+	feature: ItemId,
+	ask: Ask,
+	session: string | null,
+	cause: Cause,
+	owner?: string
+): string =>
+	waitingCommentText(
+		{
+			...ask,
+			...(owner === undefined ? {} : { mention: owner }),
+			logbook: { feature, session }
+		},
+		cause
+	);
 
 // The comment that asks, posted on `to`, the Feature or the Ticket it goes on.
 function postAsk(
@@ -1328,10 +1357,11 @@ function postAsk(
 		readonly to: ItemId;
 		readonly feature: ItemId;
 		readonly ask: Ask;
+		readonly cause: Cause;
 		readonly session: string | null;
 	}
 ): Promise<string | undefined> {
-	return postComment(tracker, o.to, askText(o.feature, o.ask, o.session, tracker.owner));
+	return postComment(tracker, o.to, askText(o.feature, o.ask, o.session, o.cause, tracker.owner));
 }
 
 // What a Feature that needs a person is told, its Cause, and the Tickets and Session its Status note shows.
@@ -1340,15 +1370,21 @@ interface Asking {
 	readonly cause: Cause;
 	readonly tickets: readonly NoteTicket[];
 	readonly session: string | null;
+	// what a Lone issue lacks against the Ticket contract, which its note lists under the Cause
+	readonly faults?: readonly string[];
 }
 
 // The Status note of a Feature that needs a person: Waiting on you, with the same sentence and Next step as the comment that asked, and its Cause.
-const waitingNote = ({ ask, cause, tickets, session }: Asking): NoteWrite => ({
+const waitingNote = ({ ask, cause, tickets, session, faults }: Asking): NoteWrite => ({
 	state: 'waiting',
 	sentence: ask.sentence,
 	cause,
+	...(faults === undefined ? {} : { faults }),
 	tickets,
-	pull: ask.pull === undefined ? null : { url: ask.pull.url },
+	pull:
+		ask.pull === undefined
+			? null
+			: { url: ask.pull.url, ...(ask.pull.yourMove === true ? { yourMove: true } : {}) },
 	next: ask.next.length > 0 ? ask.next : null,
 	session
 });
@@ -1362,7 +1398,7 @@ export const handedEnd = (
 ): FeatureEnd => ({
 	signal,
 	note: waitingNote(o),
-	comment: askText(feature, o.ask, o.session, tracker.owner)
+	comment: askText(feature, o.ask, o.session, o.cause, tracker.owner)
 });
 
 // A Feature that needs a person, with no run on it: a new comment that notifies them, and its Status note saying Waiting on you.
@@ -1372,8 +1408,8 @@ export async function askAPerson(
 	o: Asking,
 	note?: Note
 ): Promise<void> {
-	const { ask, session } = o;
-	await postAsk(deps.tracker, { to: feature.id, feature: feature.id, ask, session });
+	const { ask, cause, session } = o;
+	await postAsk(deps.tracker, { to: feature.id, feature: feature.id, ask, cause, session });
 	await writeStatusNote(deps, feature, waitingNote(o), note);
 }
 
@@ -1841,7 +1877,7 @@ function withWorkflow(show: ShowBuilding, chosen: Chosen): ShowBuilding {
 	if (chosen.kind !== 'workflow') return show;
 	const workflow = {
 		name: chosen.name,
-		steps: chosen.workflow.steps.map((s) => ({ name: s.name, point: s.point }))
+		steps: chosen.workflow.steps.map(shownStep)
 	};
 	return (at) => ({ ...show(at), workflow });
 }
@@ -1895,6 +1931,8 @@ class FeatureRun {
 	private readonly handBackLinks = new Map<ItemId, string>();
 	// the Cause of each Ticket handed back this run, which the Feature's Cause comes from when it ends with Tickets waiting
 	private readonly ticketCauses = new Map<ItemId, Cause>();
+	// the Tickets handed back this run for failing the Ticket contract, with each one's faults, which the Feature's comment names; a Lone issue's is held for the run's end, which posts its one comment
+	private readonly contractFaults = new Map<ItemId, readonly string[]>();
 	// what a Feedback round that was thrown away asked of a person, whose comment is posted; the Status note at the end of the run says it
 	private feedbackAsk: Ask | null = null;
 	// where in the build the run is, which a fault that escapes it names
@@ -2112,6 +2150,9 @@ class FeatureRun {
 	private async runPreflight(): Promise<Step | PreflightStop> {
 		const on = this.setup.preflight;
 		if (on?.enabled !== true || this.built.size > 0) return NEXT;
+		// the Ticket contract is checked first, as it costs no Session: when every Ticket the run would start fails it, the loop hands each back, and no Preflight Session is paid for a Feature nothing of which is built
+		const toStart = startable(this.tickets, this.built);
+		if (toStart.length > 0 && toStart.every((t) => ticketFaults(t.body).length > 0)) return NEXT;
 		// a `buildable` this machine's ledger holds for the branch is not asked for twice, so a Go after a pause at the day's limit goes on to the Tickets
 		if (preflightRemembered(this.deps.spend.entries(), this.setup.repo, this.tree.at.branch)) {
 			return NEXT;
@@ -2263,6 +2304,7 @@ class FeatureRun {
 					to: this.feature.id,
 					feature: this.feature.id,
 					ask: this.feedbackAsk,
+					cause,
 					session: this.session
 				});
 				return NEXT;
@@ -2358,6 +2400,18 @@ class FeatureRun {
 					...(report.ticket === null ? {} : { ticket: report.ticket }),
 					...(session === undefined ? {} : { session })
 				}),
+			roundEnded: ({ step, ticket, round, rounds, holds, left, session }) =>
+				this.note({
+					kind: 'stepRound',
+					workflow: workflow.name,
+					step: step.name,
+					round,
+					rounds,
+					holds,
+					left: [...left],
+					...(ticket === null ? {} : { ticket }),
+					session
+				}),
 			building: (ticket, session, rounds, attempt, step) =>
 				this.building(ticket, 'step', session, rounds, attempt, step),
 			dailyPause: () => this.dailyPause(),
@@ -2382,6 +2436,14 @@ class FeatureRun {
 	private async trusted(id: ItemId): Promise<Comment[]> {
 		const comments = await this.deps.tracker.comments(id);
 		return comments.filter((c) => c.trusted && !isStatusNote(c.body));
+	}
+
+	// What the Sessions logged since the `from`th cost line spent on one kind of work.
+	private spentSince(from: number, work: Work): number {
+		return this.costs
+			.slice(from)
+			.filter((c) => c.work === work)
+			.reduce((n, c) => n + c.usd, 0);
 	}
 
 	// A Take's Sessions say which Take they ran in, as "built, take 2 of 3".
@@ -2432,6 +2494,7 @@ class FeatureRun {
 			to: ticket.id,
 			feature: this.feature.id,
 			ask: { ...rest, cause: `${ask.cause}${kept}`, ...(quoted ? { output } : {}), next },
+			cause,
 			session
 		});
 		if (link !== undefined) this.handBackLinks.set(ticket.id, link);
@@ -2442,6 +2505,16 @@ class FeatureRun {
 		this.tickets[i] = {
 			...ticket,
 			signals: [...ticket.signals.filter((s) => s !== 'ready'), signal]
+		};
+	}
+
+	// A Lone issue that fails the Ticket contract: it is its own Feature, so the run's end hands it back in one comment that lists each fault, and its Status note says the same (`finish`). It gets no comment as a Ticket, and none asks for the ready Signal, which a Lone issue does not need. Here it only stops being built, and is counted as waiting on a person.
+	private holdLone(ticket: Ticket): void {
+		this.ticketCauses.set(ticket.id, 'contract');
+		const i = this.tickets.indexOf(ticket);
+		this.tickets[i] = {
+			...ticket,
+			signals: [...ticket.signals.filter((s) => s !== 'ready'), 'needsInfo']
 		};
 	}
 
@@ -2567,6 +2640,11 @@ class FeatureRun {
 		takes: TakesPlan | null
 	): Promise<Step> {
 		if (faults.length > 0) {
+			this.contractFaults.set(ticket.id, faults);
+			if (ticket.id === this.feature.id) {
+				this.holdLone(ticket);
+				return NEXT;
+			}
 			await this.handBack(
 				ticket,
 				before,
@@ -2574,9 +2652,9 @@ class FeatureRun {
 					sentence: 'Nightjar did not start this Ticket: it does not meet the Ticket contract.',
 					cause: faults.map((f) => `- ${f}`).join('\n')
 				},
-				'retry',
-				// Nightjar cannot build the Ticket as it stands
-				'outOfReach',
+				'contract',
+				// the Ticket's body is what to fix
+				'contract',
 				`it fails the Ticket contract: ${faults.join(' ')}`,
 				null
 			);
@@ -3674,13 +3752,28 @@ class FeatureRun {
 				await this.letGo(this.pausedEnd(paused.why, this.pausedUntil(paused)));
 				return { kind: 'paused', ...paused };
 			}
-			const next = featureAfterRunStep(this.setup.signals, {
-				waiting: left,
-				red: false
-			});
+			// a Lone issue that fails the Ticket contract is its own Feature: the one comment names its faults, and its Next step is an edit of its body
+			const loneFaults = this.feature.lone === true ? this.contractFaults.get(id) : undefined;
+			const next =
+				loneFaults === undefined
+					? featureAfterRunStep(this.setup.signals, {
+							waiting: left,
+							red: false,
+							contract: [...this.contractFaults.keys()]
+						})
+					: loneContractStep(this.setup.signals);
 			const why =
-				last.kind === 'repeated' ? `Tickets keep failing: ${last.why}` : 'it built nothing';
-			const cause = last.kind === 'repeated' ? REPEATED_CAUSE : this.ticketsCause(left);
+				last.kind === 'repeated'
+					? `Tickets keep failing: ${last.why}`
+					: loneFaults === undefined
+						? 'it built nothing'
+						: `it fails the Ticket contract: ${loneFaults.join(' ')}`;
+			const cause: Cause =
+				last.kind === 'repeated'
+					? REPEATED_CAUSE
+					: loneFaults === undefined
+						? this.ticketsCause(left)
+						: 'contract';
 			const outside = this.blockedOf(left);
 			const blocking = this.blockingRecord(left, {
 				red: false,
@@ -3697,15 +3790,22 @@ class FeatureRun {
 			});
 			this.note({ kind: 'handed', to: 'needsInfo', why, cause, ...blocking });
 			const waitsOn = last.kind === 'repeated' ? null : blockingHeadline(outside, hash);
-			const nothing: Ask = {
-				sentence:
-					last.kind === 'repeated'
-						? 'Nightjar stopped building this Feature and built nothing.'
-						: `Nightjar built nothing for this Feature.${waitsOn === null ? '' : ` ${waitsOn}`}`,
-				cause: `${repeated}${waitingList(left, hash, this.blocked)}`,
-				next
-			};
-			await this.letGo(this.askEnd('needsInfo', nothing, cause));
+			const nothing: Ask =
+				loneFaults === undefined
+					? {
+							sentence:
+								last.kind === 'repeated'
+									? 'Nightjar stopped building this Feature and built nothing.'
+									: `Nightjar built nothing for this Feature.${waitsOn === null ? '' : ` ${waitsOn}`}`,
+							cause: `${repeated}${waitingList(left, hash, this.blocked, this.contractFaults)}`,
+							next
+						}
+					: {
+							sentence: 'Nightjar built nothing: this issue does not meet the Ticket contract.',
+							cause: loneFaults.map((f) => `- ${f}`).join('\n'),
+							next
+						};
+			await this.letGo(this.askEnd('needsInfo', nothing, cause, loneFaults));
 			return { kind: 'nothing', waiting: left };
 		}
 
@@ -3742,7 +3842,7 @@ class FeatureRun {
 			this.settled = await this.readSettled();
 		}
 		if (cutRound !== null) {
-			const rounds = await this.reviewRounds(null, done, cutRound);
+			const rounds = await this.reviewRounds({ review: null, usd: 0 }, done, cutRound);
 			review = rounds.review;
 			open = rounds.open;
 			declined = rounds.declined;
@@ -3755,7 +3855,9 @@ class FeatureRun {
 		} else if (this.setup.review?.enabled !== false) {
 			// only this first Review gets the Evidence: a Review round may change the code after it
 			const evidence = captured === null ? null : reviewEvidence(captured, this.tree.at.folder);
+			const reviewed = this.costs.length;
 			const got = await this.review(done, [], evidence ?? undefined);
+			const usd = this.spentSince(reviewed, 'review');
 			// a Review stopped with Ctrl-C does not end the run on its own: it is past its last Ticket, and the draft still goes up
 			this.noteStopIfAborted();
 			if (got !== null && 'paused' in got) {
@@ -3765,7 +3867,7 @@ class FeatureRun {
 					this.pause(paused);
 				}
 			} else if (left.length === 0 && red === null && paused === null) {
-				const rounds = await this.reviewRounds(got, done);
+				const rounds = await this.reviewRounds({ review: got, usd }, done);
 				review = rounds.review;
 				open = rounds.open;
 				declined = rounds.declined;
@@ -3778,7 +3880,7 @@ class FeatureRun {
 				}
 			} else {
 				review = got;
-				reviewSessions = [{ kind: 'review', review: got }];
+				reviewSessions = [{ kind: 'review', review: got, usd }];
 			}
 		}
 		this.place = { kind: 'pull' };
@@ -3831,17 +3933,24 @@ class FeatureRun {
 				: null;
 		// one sentence, naming Tickets by the Tracker's reference, so the comment and the Status note read identically; the pull request body says it in the past tense, and leaves out what the Tickets wait on, which is the Feature's state and goes stale
 		const stops = !paused && (left.length > 0 || red !== null || repeated !== '');
+		// a Lone issue that fails the Ticket contract, on a branch that holds commits already (a person's, or an earlier run's), is handed back as with nothing ahead: its faults, and an edit of its body as the Next step
+		const loneFaults =
+			this.feature.lone === true && red === null && last.kind !== 'repeated'
+				? this.contractFaults.get(id)
+				: undefined;
 		const stoppedIn = (tense: Tense) =>
-			stoppedSentence(
-				{
-					left,
-					red,
-					repeated: last.kind === 'repeated' ? last.why : null,
-					name: (n) => tracker.reference(n).text,
-					lone: this.feature.lone === true
-				},
-				tense
-			);
+			loneFaults !== undefined
+				? `${tense === 'now' ? 'Stopped' : 'it stopped'}: this issue does not meet the Ticket contract.`
+				: stoppedSentence(
+						{
+							left,
+							red,
+							repeated: last.kind === 'repeated' ? last.why : null,
+							name: (n) => tracker.reference(n).text,
+							lone: this.feature.lone === true
+						},
+						tense
+					);
 		const stopped = stops ? `${stoppedIn('now')}${waitsOn === null ? '' : ` ${waitsOn}`}` : null;
 		// what the pushed branch changes that no Ticket asked for, found by this code and never by a Session (docs/adr/0050); it runs whether the Review or Publish is on or off
 		const tripped = await this.tripwires(done);
@@ -3865,16 +3974,65 @@ class FeatureRun {
 			this.feature.body,
 			...done.map((t) => t.body)
 		]);
+		// what the build leaves to a person, which the Your move box lists: the last Review's issues still open, its criteria it could not verify, and how the Feature is handed back, by what the run's end leaves on it
+		const lastReview =
+			reviewSessions === 'off' ? undefined : reviewSessions.findLast((s) => s.kind === 'review');
+		const openIssues = reviewSessions === 'off' ? [] : stillOpen(reviewSessions, this.settled);
+		const personal = openIssues.filter((i) => i.fix === 'person');
+		const unverified =
+			lastReview?.kind === 'review'
+				? (lastReview.review?.criteria ?? []).filter((c) => c.status === 'unverified')
+				: [];
+		// an agent's issue an unverified criterion made is asked once, by the criterion's own line
+		const unfixed = openIssues.filter(
+			(i) => i.fix !== 'person' && !unverified.some((c) => isUnverifiedIssue(i, c))
+		).length;
+		const handBack: HandBack = stops
+			? 'needsInfo'
+			: handsTripwire || handsReview
+				? 'human'
+				: noteName !== null
+					? 'note'
+					: paused !== null
+						? 'paused'
+						: this.feedbackAsk !== null
+							? 'needsInfo'
+							: 'none';
+		const leftToAPerson: LeftToAPerson = {
+			feature: tracker.reference(id).text,
+			signals: this.setup.signals,
+			handBack,
+			tripwires: tripped,
+			issues: personal.map((issue) => ({ issue })),
+			// an agent's issue is a person's only once no Review round is left to fix it
+			unfixed: handsReview ? unfixed : 0,
+			unverified,
+			red:
+				red === null
+					? null
+					: {
+							ticket: tracker.reference(red.ticket).text,
+							commit: red.commit,
+							broken: red.broken === true
+						},
+			onBase: onBase.reduce((n, b) => n + b.tests.length, 0),
+			waiting: left.map((w) => tracker.reference(w.id).text),
+			note: noteName,
+			paused: paused?.why ?? null
+		};
+		// the box the body opens with; while there is one, a hand-back's comment and Status note point to it in one line
+		const move = yourMove(leftToAPerson);
 		const body = pullBody({
 			assumptions,
 			unasked,
 			tripwires: tripped,
 			ended: endedLine(head, this.endedClause(handedIn('then'), paused?.why ?? null)),
+			head,
+			move,
 			tracker,
 			feature: this.feature,
 			check: this.setup.check,
 			complete,
-			whole,
 			done,
 			left,
 			blocked: this.blocked,
@@ -3884,6 +4042,7 @@ class FeatureRun {
 			reviewSessions,
 			declined,
 			settled: this.settled,
+			issuesLeft: issuesLeft(leftToAPerson),
 			spent: this.costs.reduce((n, c) => n + c.usd, 0),
 			costs: this.costs,
 			titleOf: (id) => this.tickets.find((t) => t.id === id)?.title,
@@ -3910,13 +4069,27 @@ class FeatureRun {
 			linked.map((n) => tracker.reference(n))
 		);
 		await this.replyToFeedback(pull);
+		// where a person replies to each issue of the posted Review, read once for the body's Your move and the hand-back
+		let places: readonly (ReplyPlace | undefined)[] | undefined;
 		if (review !== 'off' && review) {
 			const posted = await postReview(codeHost, pull, review);
-			// the body was written before the review was posted, so it links the review now
+			// the body was written before the review was posted, so it links the review now, and Your move each person's issue to its thread
 			if (posted !== null && reviewSessions !== 'off') {
 				const plain = reviewSection(reviewSessions, declined, undefined, this.settled);
 				const section = reviewSection(reviewSessions, declined, posted.url, this.settled);
-				const linkedBody = standing.replace(plain, () => section);
+				let linkedBody = standing.replace(plain, () => section);
+				if (personal.length > 0) places = await this.replyPlacesOf(pull, review);
+				const plainMove = move;
+				const linkedMove = yourMove({
+					...leftToAPerson,
+					posted: posted.url,
+					issues: personal.map((issue) => {
+						const url = places?.[review.issues.indexOf(issue)]?.url;
+						return url === undefined ? { issue } : { issue, url };
+					})
+				});
+				if (plainMove !== null && linkedMove !== null)
+					linkedBody = linkedBody.replace(plainMove, () => linkedMove);
 				if (linkedBody !== standing) await codeHost.editBody(pull, linkedBody);
 			}
 		}
@@ -3939,17 +4112,23 @@ class FeatureRun {
 		if (stopped !== null) {
 			const waits = `${String(left.length)} Ticket${left.length === 1 ? '' : 's'} wait`;
 			const branch = this.tree.at.branch;
-			const next = featureAfterRunStep(this.setup.signals, {
-				waiting: left,
-				red: red !== null,
-				broken: red?.broken === true,
-				check: { command: this.setup.check, branch }
-			});
+			const next =
+				loneFaults === undefined
+					? featureAfterRunStep(this.setup.signals, {
+							waiting: left,
+							red: red !== null,
+							broken: red?.broken === true,
+							contract: [...this.contractFaults.keys()],
+							check: { command: this.setup.check, branch }
+						})
+					: loneContractStep(this.setup.signals);
 			const why = red
 				? `the check ${red.broken === true ? 'could not run' : 'fails'} after ${hash(red.ticket)}`
 				: last.kind === 'repeated'
 					? `Tickets keep failing: ${last.why}`
-					: waits;
+					: loneFaults === undefined
+						? waits
+						: `it fails the Ticket contract: ${loneFaults.join(' ')}`;
 			// a check that could not run at all is the machine's; one that ran and stayed red is the code's
 			const cause: Cause = red
 				? red.broken === true
@@ -3987,21 +4166,31 @@ class FeatureRun {
 						});
 			// with a red check, a list of waiting Tickets only when there are some; a stop on waiting Tickets is the list
 			const waitingPart =
-				red === null || left.length > 0 ? waitingList(left, hash, this.blocked) : '';
+				loneFaults !== undefined
+					? loneFaults.map((f) => `- ${f}`).join('\n')
+					: red === null || left.length > 0
+						? waitingList(left, hash, this.blocked, this.contractFaults)
+						: '';
 			ask = {
 				signal: 'needsInfo',
 				cause,
+				...(loneFaults === undefined ? {} : { faults: loneFaults }),
 				ask: {
 					sentence: stopped,
 					cause: [repeated.trim(), failed, waitingPart].filter((p) => p !== '').join('\n\n'),
-					// the pull request body holds the check's output, or the list of waiting Tickets
+					// the pull request body holds the check's output, or the list of waiting Tickets, and its Your move box what to do about them; a Ticket or a Lone issue that fails the Ticket contract is fixed by an edit of its body, whose faults only the comment lists, so it keeps them
 					pull: {
 						url: pull.url,
 						section: red
 							? red.broken === true
 								? 'The check could not run'
 								: 'The check fails'
-							: 'Waiting'
+							: 'Waiting',
+						...(move === null ||
+						loneFaults !== undefined ||
+						left.some((w) => this.contractFaults.has(w.id))
+							? {}
+							: { yourMove: true })
 					},
 					next
 				}
@@ -4012,10 +4201,10 @@ class FeatureRun {
 			ask = {
 				signal: 'human',
 				cause: 'review',
-				ask: await this.handReview(pull, open, review, head)
+				ask: await this.handReview(pull, open, review, head, places)
 			};
 		} else if (noteName !== null) {
-			ask = { signal: 'human', cause: 'note', ask: this.handNote(pull, noteName) };
+			ask = { signal: 'human', cause: 'note', ask: this.handNote(pull, noteName, move !== null) };
 		}
 		await this.letGo(this.pullEnd(pull, ask, paused, pausedUntil));
 		return {
@@ -4054,7 +4243,7 @@ class FeatureRun {
 				session: this.session
 			},
 			...(this.deps.tracker.statusNote === undefined
-				? { comment: withNext('The Nightjar run was stopped by a person.', next) }
+				? { comment: withNext('The Nightjar run was stopped by a person.', next, 'the-go') }
 				: {})
 		});
 		return { kind: 'stopped' };
@@ -4067,7 +4256,7 @@ class FeatureRun {
 		paused: Pause | null,
 		pausedUntil: string | undefined
 	): FeatureEnd {
-		if (ask !== null) return this.askEnd(ask.signal, ask.ask, ask.cause);
+		if (ask !== null) return this.askEnd(ask.signal, ask.ask, ask.cause, ask.faults);
 		// a pause still puts the Go back
 		if (this.feedbackAsk !== null) {
 			return {
@@ -4091,21 +4280,27 @@ class FeatureRun {
 	}
 
 	// The Status note of a Feature this run hands to a person, its sentence with why the Preflight gave no answer, and its Cause.
-	private waitingNote(ask: Ask, cause: Cause): NoteWrite {
+	private waitingNote(ask: Ask, cause: Cause, faults?: readonly string[]): NoteWrite {
 		return waitingNote({
 			ask: { ...ask, sentence: this.said(ask.sentence) },
 			cause,
 			tickets: this.listed(),
-			session: this.session
+			session: this.session,
+			...(faults === undefined ? {} : { faults })
 		});
 	}
 
-	// The run hands its Feature to a person: the Status note with its Cause, `signal`, and the comment that asks.
-	private askEnd(signal: 'needsInfo' | 'human', ask: Ask, cause: Cause): FeatureEnd {
+	// The run hands its Feature to a person: the Status note with its Cause, `signal`, and the comment that asks. `faults`, of a Lone issue that fails the Ticket contract, the note lists under its Cause as the comment does.
+	private askEnd(
+		signal: 'needsInfo' | 'human',
+		ask: Ask,
+		cause: Cause,
+		faults?: readonly string[]
+	): FeatureEnd {
 		return {
 			signal,
-			note: this.waitingNote(ask, cause),
-			comment: askText(this.feature.id, ask, this.session, this.deps.tracker.owner)
+			note: this.waitingNote(ask, cause, faults),
+			comment: askText(this.feature.id, ask, this.session, cause, this.deps.tracker.owner)
 		};
 	}
 
@@ -4348,7 +4543,8 @@ class FeatureRun {
 	// On a complete Feature, while the Review has issues a Session should fix: a Review round on those, then the Review again, up to review.fixRounds in the build. A round that fails ends them, the Review before it the last; one a person stops ends the run. `open` says why a person must look: a round that failed, rounds that ran out on changes, or issues only a person can settle. With review.fixRounds 0 the Review is advisory, and hands nothing to a person.
 	// `cut` is a Review round the usage limit cut off in a run before: the rounds go on from it, its Session resumed, with the issues and declines it had.
 	private async reviewRounds(
-		first: Review | null,
+		// the Review before the rounds, and what it cost
+		first: { readonly review: Review | null; readonly usd: number },
 		done: readonly Ticket[],
 		cut?: Cut
 	): Promise<{
@@ -4367,9 +4563,10 @@ class FeatureRun {
 		let declined: readonly Declined[] = from?.declined ?? [];
 		// a cut round's Review ran in the run before, so this run's list starts with the round
 		let review: Review | null =
-			from === undefined ? first : { verdict: 'changes', summary: '', issues: from.issues };
+			from === undefined ? first.review : { verdict: 'changes', summary: '', issues: from.issues };
 		let ran = 0;
-		const sessions: ReviewSession[] = from === undefined ? [{ kind: 'review', review }] : [];
+		const sessions: ReviewSession[] =
+			from === undefined ? [{ kind: 'review', review, usd: first.usd }] : [];
 		let resumed: CutState | undefined = cut === undefined ? undefined : cutState(cut);
 		// a round is given only the issues a Session should fix; a person's go to the pull request
 		for (
@@ -4431,10 +4628,7 @@ class FeatureRun {
 				return { review, sessions, paused: null, stopped: true, open: null, declined };
 			}
 			// what the round and its fix rounds cost
-			const usd = this.costs
-				.slice(before)
-				.filter((c) => c.work === 'reviewRound')
-				.reduce((n, c) => n + c.usd, 0);
+			const usd = this.spentSince(before, 'reviewRound');
 			sessions.push(
 				end.kind === 'fixed'
 					? { kind: 'round', round, outcome: 'fixed', text: end.summary, usd }
@@ -4452,12 +4646,13 @@ class FeatureRun {
 			}
 			ran = round;
 			declined = [...declined, ...end.declined];
+			const reviewed = this.costs.length;
 			const again = await this.review(done, declined);
 			if (again !== null && 'paused' in again) {
 				return { review, sessions, paused: again.paused, stopped: false, open: null, declined };
 			}
 			review = again;
-			sessions.push({ kind: 'review', review });
+			sessions.push({ kind: 'review', review, usd: this.spentSince(reviewed, 'review') });
 		}
 		const open = rounds === 0 ? null : leftOpen(review, ran);
 		return { review, sessions, paused: null, stopped: false, open, declined };
@@ -4493,7 +4688,9 @@ class FeatureRun {
 		pull: Pull,
 		open: ReviewLeftOpen,
 		review: Review,
-		head: string
+		head: string,
+		// where to reply to each issue, when the build already read it back for the body
+		read?: readonly (ReplyPlace | undefined)[]
 	): Promise<Ask> {
 		const id = this.feature.id;
 		const next = reviewStep(this.setup.signals);
@@ -4503,7 +4700,7 @@ class FeatureRun {
 				: open.kind === 'person'
 					? 'its Review left issues for a person to settle'
 					: 'its Review still asks for changes';
-		const places = await this.replyPlacesOf(pull, review);
+		const places = read ?? (await this.replyPlacesOf(pull, review));
 		// what the page says of the Review's Open issues: they stand as the build leaves them, the rounds it used and what the Review and its rounds cost
 		const recorded: HandedReview = {
 			open: review.issues.map((issue, i) => openIssueOf(issue, places[i])),
@@ -4534,8 +4731,8 @@ class FeatureRun {
 		return {
 			sentence: reviewSentence(open),
 			cause: reviewOpenCause(open, review),
-			// the pull request body holds the issues the Review found
-			pull: { url: pull.url, section: 'Review' },
+			// the pull request body holds the issues the Review found, and its Your move box what to do about them
+			pull: { url: pull.url, yourMove: true },
 			next
 		};
 	}
@@ -4570,13 +4767,14 @@ class FeatureRun {
 		return {
 			sentence: tripwireSentence(found.length),
 			cause: found.map(tripwireLine).join('\n'),
-			pull: { url: pull.url, section: 'Tripwires' },
+			// the pull request body lists each Tripwire, and its Your move box what to do about them
+			pull: { url: pull.url, yourMove: true },
 			next
 		};
 	}
 
-	// A note is findings for a person, never a change to merge unread: the Feature is handed to them to read it, with needs a person at the run's end.
-	private handNote(pull: Pull, workflow: string): Ask {
+	// A note is findings for a person, never a change to merge unread: the Feature is handed to them to read it, with needs a person at the run's end. `moves`: the body opens with a Your move box, which the comment and the Status note point to in one line.
+	private handNote(pull: Pull, workflow: string, moves: boolean): Ask {
 		const id = this.feature.id;
 		const next = noteStep(pull.url);
 		const why = 'its note is for a person to read';
@@ -4586,7 +4784,7 @@ class FeatureRun {
 		return {
 			sentence: noteSentence(workflow),
 			cause: `The note is under \`${NOTES_FOLDER}/\` in ${pull.url}. It holds findings, not code.`,
-			pull: { url: pull.url },
+			pull: { url: pull.url, ...(moves ? { yourMove: true } : {}) },
 			next
 		};
 	}
@@ -4669,7 +4867,8 @@ class FeatureRun {
 		const bot = botPullOf(this.feature.body);
 		if (bot === null) return;
 		const text = withFooter(
-			`Nightjar opened ${made.url} with a fix for the red checks here. It holds this pull request's commits too. Merge it, then close this one.`
+			`Nightjar opened ${made.url} with a fix for the red checks here. It holds this pull request's commits too. Merge it, then close this one.`,
+			'pull-request'
 		);
 		try {
 			await this.deps.codeHost.comment(bot, text);
@@ -5608,11 +5807,16 @@ interface HandOverAsk {
 	readonly next: NextStep;
 	// the clause the body's first line says it in, in the past tense; the sentence with "Nightjar" as "it" when left out
 	readonly ended?: string;
+	// what the pass leaves to a person, which the body's Your move box lists
+	readonly left: PassLeft;
+	// the detail holds what the body does not, such as the side branch a Conflict fix kept its try on, so the comment keeps it with the numbered Next step rather than pointing to Your move alone
+	readonly detailOnlyHere?: true;
 }
 
-// The Feature is a person's now: the body as given, which carries the pass's mark so it leaves the pull request alone once the Signal comes off, under a first line that says in the past tense why the pass ended, at its commit, and no Conflicts notice; then the pass lets go of the Feature with the Status note saying Waiting on you, needs a person on it, and a comment saying why and naming the pull request.
+// The Feature is a person's now: the body as given, which carries the pass's mark so it leaves the pull request alone once the Signal comes off, under a first line that says in the past tense why the pass ended, at its commit, then its Your move box said anew with what the pass left and how to hand back needs a person, and no Conflicts notice; then the pass lets go of the Feature with the Status note saying Waiting on you, needs a person on it, and a comment of the headline and a link to the pull request, whose Your move says what to do (or, with `detailOnlyHere`, the comment saying why with its numbered Next step).
 async function handOver(
 	deps: Deps,
+	setup: Pick<Setup, 'signals'>,
 	of: HandingOver,
 	pull: Pull,
 	ask: HandOverAsk,
@@ -5626,13 +5830,24 @@ async function handOver(
 	const tickets = await deps.tracker.tickets(feature.id);
 	await deps.codeHost.editBody(
 		pull,
-		withEndedLine(withoutConflictsNotice(body), endedLine(of.head, ask.ended ?? asClause(sentence)))
+		withYourMove(
+			withEndedLine(
+				withoutConflictsNotice(body),
+				endedLine(of.head, ask.ended ?? asClause(sentence))
+			),
+			ask.left,
+			{ feature: deps.tracker.reference(feature.id).text, signals: setup.signals }
+		)
 	);
 	const asking: Asking = {
 		ask: {
 			sentence,
 			cause: detail,
-			pull: section === undefined ? { url: pull.url } : { url: pull.url, section },
+			pull: {
+				url: pull.url,
+				...(section === undefined ? {} : { section }),
+				...(ask.detailOnlyHere === true ? {} : { yourMove: true })
+			},
 			next
 		},
 		cause,
@@ -5656,6 +5871,7 @@ function handOverPullChecks(
 	const failing = draft.checks.failed.map(failingLine);
 	return handOver(
 		deps,
+		setup,
 		of,
 		draft.pull,
 		{
@@ -5664,7 +5880,8 @@ function handOverPullChecks(
 			sentence: `Nightjar could not make the Pull checks of its pull request green: ${why}.`,
 			detail: `Failing Pull checks:\n\n${failing.join('\n')}`,
 			section: 'Pull checks',
-			next: pullChecksStep(setup.signals)
+			next: pullChecksStep(setup.signals),
+			left: { kind: 'pullChecks' }
 		},
 		markHandedOver(body)
 	);
@@ -5696,6 +5913,7 @@ function handOverConflicts(
 	].join(' ');
 	return handOver(
 		deps,
+		setup,
 		of,
 		pull,
 		{
@@ -5704,7 +5922,9 @@ function handOverConflicts(
 			sentence: `Nightjar could not resolve the conflicts of its pull request with ${code(of.base)}: ${why}.`,
 			detail,
 			...(hasConflictFixes(body) ? { section: 'Conflicts' } : {}),
-			next: conflictsStep(setup.signals, of.base)
+			next: conflictsStep(setup.signals, of.base),
+			left: { kind: 'conflicts', base: of.base, section: hasConflictFixes(body) },
+			detailOnlyHere: true
 		},
 		markConflictsHandedOver(body)
 	);
@@ -5767,6 +5987,7 @@ async function holdOnTripwires(
 	noteTripwires(of.note, found);
 	await handOver(
 		deps,
+		setup,
 		of,
 		pull,
 		{
@@ -5776,7 +5997,8 @@ async function holdOnTripwires(
 			ended: tripwireSentence(found.length, 'then'),
 			detail: found.map(tripwireLine).join('\n'),
 			section: 'Tripwires',
-			next: tripwireStep(setup.signals)
+			next: tripwireStep(setup.signals),
+			left: { kind: 'tripwires', tripwires: found }
 		},
 		withTripwires(body, found)
 	);
@@ -6788,23 +7010,31 @@ function whatFailed(o: {
 }
 
 // `name` is how the place the list goes names a Ticket: #N on the Tracker, its reference on the Code host. `blocked`, what the Blocking Features reader found, names the Blocking Feature of a Ticket that waits outside the Feature; with none found for it, the line says only that its blocker is outside.
+// `contract`, the faults of each Ticket this run handed back for failing the Ticket contract, are listed under its line, so the comment alone names what to fix.
 function waitingList(
 	left: readonly Waiting[],
 	name: (id: ItemId) => string,
-	blocked: readonly BlockedTicket[]
+	blocked: readonly BlockedTicket[],
+	contract: ReadonlyMap<ItemId, readonly string[]> = new Map()
 ): string {
 	if (left.length === 0) return 'No Ticket is waiting.';
+	const faultsOf = (w: Waiting) => {
+		const faults = contract.get(w.id);
+		return faults === undefined
+			? ''
+			: `, it fails the Ticket contract:\n${faults.map((f) => `  - ${f}`).join('\n')}`;
+	};
 	const outside = (w: Waiting) =>
 		blockingLine(
 			blocked.find((b) => b.ticket.id === w.id && b.blocker === w.blocker),
 			name
 		);
 	const line = (w: Waiting) =>
-		`- ${name(w.id)} ${w.title}: ${w.why}${w.blocker === undefined ? '' : ` ${name(w.blocker)}`}${w.outside ? outside(w) : ''}`;
+		`- ${name(w.id)} ${w.title}: ${w.why}${w.blocker === undefined ? '' : ` ${name(w.blocker)}`}${w.outside ? outside(w) : ''}${faultsOf(w)}`;
 	return `Waiting:\n\n${left.map(line).join('\n')}`;
 }
 
-// The Assumptions section: one sentence, then each Ticket that named any, in the order built, with its Assumptions as `- ` lines; null when no Ticket named one.
+// The Assumptions section, `## Check these choices`: one sentence, then each Ticket that named any, in the order built, with its Assumptions as `- ` lines; null when no Ticket named one.
 function assumptionsSection(
 	assumptions: readonly TicketAssumptions[],
 	ref: (id: ItemId) => string,
@@ -6817,7 +7047,7 @@ function assumptionsSection(
 		const head = title === undefined ? ref(t.ticket) : `${ref(t.ticket)} ${title}`;
 		return `${head}\n\n${t.assumptions.map((a) => `- ${a}`).join('\n')}`;
 	});
-	return `## Assumptions\n\nChoices the Sessions made where a Ticket left the answer open, and built on rather than asking. Check that each is the one you want.\n\n${each.join('\n\n')}`;
+	return `## Check these choices\n\nWhere a Ticket left the answer open, the Sessions chose. Check that each is the one you want.\n\n${each.join('\n\n')}`;
 }
 
 function pullBody(p: {
@@ -6829,13 +7059,15 @@ function pullBody(p: {
 	tripwires: readonly Tripwire[];
 	// the line the body opens with: why the build ended, at the commit it ended on, never the Feature's state (docs/adr/0049)
 	ended: string;
+	// the commit the build ended at, which the summary's Check row names
+	head: string;
+	// the Your move box that follows the ended line, null when the build left nothing to a person
+	move: string | null;
 	tracker: Tracker;
 	feature: Feature;
 	check: string;
 	// every Ticket built, the check green and no Base failure left: the publish mark's complete
 	complete: boolean;
-	// every Ticket built and the check green, Base failures aside
-	whole: boolean;
 	// the Base failures the checks passed on, by base commit; while any remain the Feature is not complete
 	onBase: readonly BaseFailures[];
 	// in the order they were built, which is the order of the branch's commits
@@ -6853,6 +7085,8 @@ function pullBody(p: {
 	declined: readonly Declined[];
 	// the person's issues a person settled by picking a Choice, with the commit that acted on each
 	settled: readonly Settled[];
+	// how many of the Review's issues the Your move box hands a person, which the summary's Review row counts
+	issuesLeft: number;
 	spent: number;
 	costs: readonly Cost[];
 	titleOf: (id: ItemId) => string | undefined;
@@ -6873,18 +7107,33 @@ function pullBody(p: {
 	note: string | null;
 }): string {
 	const ref = (id: ItemId) => p.tracker.reference(id).text;
+	// the ended line, then what is left to a person, then the summary, whose title and Built row say what the build made
 	const parts = [
 		p.ended,
-		`Nightjar built ${p.whole ? 'all of' : 'part of'} ${ref(p.feature.id)} ${p.feature.title}.`,
-		`## Built\n\n${p.done.map((t) => `- ${ref(t.id)} ${t.title}`).join('\n')}`
+		...(p.move === null ? [] : [p.move]),
+		summary({
+			feature: ref(p.feature.id),
+			title: p.feature.title,
+			built: p.done.map((t) => ref(t.id)),
+			waiting: p.left.length,
+			head: p.head,
+			red:
+				p.red === null
+					? null
+					: { ticket: ref(p.red.ticket), commit: p.red.commit, broken: p.red.broken === true },
+			onBase: p.onBase.reduce((n, b) => n + b.tests.length, 0),
+			reviews: p.reviewSessions,
+			issuesLeft: p.issuesLeft,
+			spent: p.spent
+		})
 	];
+	const assumed = assumptionsSection(p.assumptions, ref, p.titleOf);
+	if (assumed !== null) parts.push(assumed);
 	if (p.note !== null) {
 		parts.push(
 			`## A note, not code\n\nThe Workflow \`${p.note}\` writes findings, not code: this pull request holds a note under \`${NOTES_FOLDER}/\`. Read it, then close the Feature or follow up on what it recommends. It is not meant to be merged unread.`
 		);
 	}
-	const assumed = assumptionsSection(p.assumptions, ref, p.titleOf);
-	if (assumed !== null) parts.push(assumed);
 	const flagged = unaskedSection(p.unasked);
 	if (flagged !== null) parts.push(flagged);
 	const at =
@@ -6912,7 +7161,7 @@ function pullBody(p: {
 		);
 	}
 	if (p.onBase.length > 0) parts.push(redOnBaseSection(p.check, p.onBase));
-	if (p.left.length > 0) parts.push(`## ${waitingList(p.left, ref, p.blocked)}`);
+	if (p.left.length > 0) parts.push(`## ${linkTerms(waitingList(p.left, ref, p.blocked))}`);
 	if (p.paused)
 		parts.push(
 			`## Paused\n\nThe run paused because ${p.paused}. It goes on from here when the Feature gets the Go again.`
@@ -6941,7 +7190,7 @@ function pullBody(p: {
 		p.reviewSessions === 'off' ? undefined : p.reviewSessions.findLast((r) => r.kind === 'review');
 	const approved = last?.kind === 'review' && last.review?.verdict === 'approve';
 	parts.push(publishMark({ complete: p.complete, approved, tripwire: p.tripwires.length > 0 }));
-	return `${parts.join('\n\n')}${FOOTER}`;
+	return `${parts.join('\n\n')}${footer('pull-request')}`;
 }
 
 // The draft's list of Base failures (docs/adr/0029): why it is not complete though every Ticket is built.
@@ -6983,19 +7232,7 @@ function stepLines(costs: readonly Cost[]): string[] {
 	});
 }
 
-// Each model's dollars and tokens over the run's Sessions, and what the Sessions that named none cost; null when none did.
-function modelLines(costs: readonly Cost[]): string | null {
-	const models = byModel(costs);
-	if (models.length === 0) return null;
-	const line = (m: ModelUsage) => `- ${m.model}: ${dollars(m.costUsd)}; tokens: ${tokensText(m)}`;
-	const lines = models.map(line);
-	const bare = costs.filter((c) => c.models === undefined);
-	if (bare.length > 0)
-		lines.push(`- models not recorded: ${dollars(bare.reduce((n, c) => n + c.usd, 0))}`);
-	return `### By model\n\n${lines.join('\n')}`;
-}
-
-// The total, then what each Ticket cost by kind of work, each Step after all Tickets with its rounds, the Feedback round, the review and its rounds, and then each model; a kind with no Session is left out.
+// The cost fold: a hidden line that sections added later go before, then under `<details>` titled with the total (which the summary's Cost row also shows) what each Ticket cost by kind of work, each Step after all Tickets with its rounds, the Feedback round, the review and its rounds; a kind with no Session is left out. Tokens and models stay in the Logbook and on the page; with no Session at all there is nothing to fold.
 function costSection(
 	spent: number,
 	costs: readonly Cost[],
@@ -7030,9 +7267,8 @@ function costSection(
 	if (has(null, 'verify')) lines.push(`- Verifier: ${dollars(sum(null, 'verify'))}`);
 	if (has(null, 'review')) lines.push(`- Review: ${dollars(sum(null, 'review'))}`);
 	if (has(null, 'reviewRound')) lines.push(`- Review rounds: ${dollars(sum(null, 'reviewRound'))}`);
-	const head = `## Cost\n\nEstimated cost of this run: ${dollars(spent)}.`;
-	const models = modelLines(costs);
-	return [head, lines.join('\n'), models ?? ''].filter((part) => part !== '').join('\n\n');
+	if (lines.length === 0) return COST_MARK;
+	return `${COST_MARK}\n<details>\n<summary>Cost: ${dollars(spent)}</summary>\n\n${lines.join('\n')}\n\n</details>`;
 }
 
 // Why the Feature needs a person after its Review rounds: one failed and was thrown away, or the rounds ran out with the Review still saying changes.
@@ -7120,7 +7356,8 @@ export function secretFoundAsk(
 export function branchMovedComment(n: SignalNames, branch: string, side: string): string {
 	return withNext(
 		`Nightjar could not push to \`${branch}\`: the branch moved on the Code host while Nightjar worked, so a person has pushed to it. Nightjar set its own work aside on the local branch \`${side}\`, put \`${branch}\` back at the Code host's head, and will not push to it again on its own.`,
-		pushRejectedStep(n, side)
+		pushRejectedStep(n, side),
+		'the-go'
 	);
 }
 
