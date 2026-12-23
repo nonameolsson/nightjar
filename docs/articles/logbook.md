@@ -104,7 +104,7 @@ A failed tool call names its **Failure class**, so you can see what to fix:
 
 | Class | What happened | What to change |
 | --- | --- | --- |
-| refused by the sandbox | it reached for a port, the network or a path outside the worktree | your guidance: Sessions have no network or port ([Serve the app](workflows.md#serve-the-app-and-reach-localhost)) |
+| refused by the sandbox | it reached for a port, the network or a path outside the worktree | your guidance: Sessions have no network or port ([Serve the app](running-app.md#serve-the-app-and-reach-localhost)) |
 | not allowed | the command is not in [`allowedCommands`](reference/factory-json.md#allowedcommands), or uses a pipe, `;` or `&&` | [`allowedCommands`](reference/factory-json.md#allowedcommands) |
 | edit missed | an Edit's old text was not in the file, or matched twice | usually nothing: the agent retries |
 | not found | a path that does not exist | your guidance, if it names a stale path |

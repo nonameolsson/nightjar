@@ -546,6 +546,30 @@ const CHECKS: readonly Check[] = [
 		}
 	},
 	{
+		name: "the showcase page's night pauses and plays on, and with reduced motion shows the morning with no button",
+		run: async (site) => {
+			const page = await newPage(site, { viewport: { width: 1280, height: 900 } });
+			await page.goto(site.root(''));
+			const button = page.locator('#again');
+			assert.equal(await button.textContent(), 'Pause the night');
+			await button.click();
+			assert.equal(await button.textContent(), 'Play on');
+			const held = await page.locator('#hour').textContent();
+			await page.waitForTimeout(2000);
+			assert.equal(await page.locator('#hour').textContent(), held);
+			await button.click();
+			await until(
+				async () => (await page.locator('#hour').textContent()) !== held,
+				'the night to go on'
+			);
+
+			const still = await newPage(site, { reducedMotion: 'reduce' });
+			await still.goto(site.root(''));
+			assert.equal(await still.locator('header').getAttribute('data-phase'), 'morning');
+			assert.equal(await still.locator('#again').isVisible(), false);
+		}
+	},
+	{
 		name: "the showcase page's demo plays when it is in view, pauses, jumps to a step, and holds still with reduced motion",
 		run: async (site) => {
 			const page = await newPage(site, { viewport: { width: 1280, height: 900 } });

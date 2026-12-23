@@ -11,6 +11,14 @@
 		"watch-the-builds",
 		"write-work"
 	],
+	"alertmanager": [
+		"choose-the-alerts-a-repo-takes",
+		"investigate-alertmanager-alerts",
+		"set-it-up",
+		"what-intake-makes",
+		"when-an-alert-resolves-and-returns",
+		"when-it-cannot-read-alertmanager"
+	],
 	"another-tracker": ["another-tracker-or-code-host"],
 	"azure-devops": [
 		"before-you-start",
@@ -72,12 +80,15 @@
 		"branchprefix-name-nightjars-branches",
 		"check-is-the-work-good",
 		"configure-factoryjson",
+		"decide-what-happens-to-a-draft",
+		"decide-when-work-is-good",
 		"every-key",
 		"factoryjson",
 		"issuestatus-show-the-standing-on-the-issue",
 		"limits-how-much-a-ticket-may-spend",
 		"mark-the-nightjar-mark",
 		"model-and-effort-how-hard-the-agent-works",
+		"name-labels-and-branches",
 		"nightjar-the-version-the-file-needs",
 		"on-azure-devops",
 		"ports-reserve-ports-for-a-run",
@@ -87,6 +98,8 @@
 		"quickcheck-a-fast-check-first",
 		"review",
 		"rules-and-plugins-more-for-the-agent",
+		"say-where-the-work-lives",
+		"set-up-the-agent",
 		"setup-install-what-the-build-needs",
 		"signals-rename-the-labels",
 		"slow-ci-or-a-slow-dev-server",
@@ -101,6 +114,12 @@
 		"name-the-module",
 		"test-the-module",
 		"write-the-module"
+	],
+	"dependency-bots": [
+		"fix-red-dependency-bumps",
+		"set-it-up",
+		"what-happens-to-a-red-pull-request",
+		"when-no-feature-is-made"
 	],
 	"diagnose": [
 		"diagnose-a-stuck-feature-nightjar-diagnose",
@@ -416,6 +435,13 @@
 		"what-it-lost-or-reworked-and-what-to-change-first",
 		"where-the-money-went-and-flow",
 		"where-the-numbers-come-from"
+	],
+	"migrate": [
+		"make-the-version-bump-first",
+		"move-to-a-new-library-or-version",
+		"what-the-build-does",
+		"when-you-dont-need-migrate",
+		"write-the-feature"
 	],
 	"nightjar-app": [
 		"how-the-push-signs-in",
@@ -740,6 +766,20 @@
 		"when-nightjar-needs-you",
 		"when-the-base-has-moved-on"
 	],
+	"running-app": [
+		"screenshots-as-evidence-capture",
+		"serve-the-app-and-reach-localhost",
+		"set-up-design-review",
+		"show-the-running-app-to-a-build",
+		"use-a-design-skill",
+		"when-a-screenshot-is-missing"
+	],
+	"sentry": [
+		"choose-which-errors-reach-nightjar",
+		"fix-errors-from-sentry",
+		"set-it-up",
+		"when-no-feature-is-made"
+	],
 	"settings": ["every-key", "your-own-settings"],
 	"shape-the-build": [
 		"a-workflow-at-work",
@@ -751,6 +791,22 @@
 		"takes-build-a-hard-ticket-more-than-once",
 		"what-it-unlocks",
 		"where-next"
+	],
+	"shipped-workflows": [
+		"accessibility-the-code-not-the-rendered-page",
+		"add-it-to-your-repo",
+		"bug-prove-it-then-fix-it",
+		"code-review-fixes-before-the-review",
+		"deps-and-the-network",
+		"exploration-answer-a-question-change-no-code",
+		"jobs-that-arent-a-workflow",
+		"performance-a-reading-not-a-measurement",
+		"pick-one",
+		"put-several-in-one-workflow",
+		"qa-build-test-first-then-cover-every-acceptance-criterion",
+		"ready-made-workflows",
+		"refactor-change-the-structure-prove-nothing-else-changed",
+		"what-each-one-cant-see"
 	],
 	"signals": [
 		"agent-working",
@@ -777,17 +833,22 @@
 	],
 	"sources": [
 		"a-standing-go",
+		"a-webhook",
 		"alertmanager-alerts",
 		"choose-the-alerts-a-repo-takes",
+		"limit-what-a-source-makes",
 		"make-features-from-sources",
 		"public-https",
 		"red-dependency-bot-pull-requests",
 		"run-the-sources-nightjar-intake",
 		"schedules",
 		"sentry",
+		"set-one-up",
 		"shipped-templates",
 		"what-intake-makes",
-		"when-an-alert-resolves-and-returns"
+		"when-an-alert-resolves-and-returns",
+		"when-no-feature-is-made",
+		"write-a-template"
 	],
 	"spending-and-waiting": [
 		"a-passing-fault-a-session-tries-again",
@@ -866,11 +927,20 @@
 		"a-features-base-branch",
 		"a-features-repo",
 		"a-features-workflow",
+		"a-lone-issue",
 		"a-ticket",
+		"blocking-links",
+		"check-a-feature-on-the-tracker",
+		"check-it-then-make-it",
+		"handing-work-back",
+		"lines-on-a-feature",
+		"optional-lines",
 		"signals-through-a-build",
+		"takes",
 		"the-feature-file",
 		"the-skill",
-		"the-ticket-contract"
+		"the-ticket-contract",
+		"when-a-ticket-breaks-the-contract"
 	],
 	"troubleshooting": [
 		"a-feature-isnt-being-built",
@@ -1008,15 +1078,19 @@
 		"migrate-beside-weekly-deps-and-botpulls",
 		"migrate-move-the-code-to-a-new-library-version-or-api",
 		"more-recipes-a-bot-for-each-feature",
+		"pass-findings-to-the-next-step",
 		"performance-a-reading-not-a-measurement",
 		"put-several-in-one-workflow",
 		"qa-build-test-first-then-cover-every-acceptance-criterion",
 		"refactor-change-the-structure-prove-nothing-else-changed",
+		"run-a-step-until-it-is-done",
+		"say-why-a-step-changed-nothing",
 		"screenshots-as-evidence-capture",
 		"serve-the-app-and-reach-localhost",
 		"slice-a-migration-into-tickets",
 		"the-idea",
 		"use-a-shipped-workflow",
+		"what-happens-when-a-step-runs",
 		"workflows",
 		"write-your-own"
 	],
