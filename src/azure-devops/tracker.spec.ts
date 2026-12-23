@@ -155,6 +155,25 @@ describe('AzureBoardsTracker', () => {
 		expect(listed.map((f) => f.id)).toEqual([String(mine)]);
 	});
 
+	it('names no Feature for an item with the Go whose parent is of another type, so a run never moves the Go to an Epic', async () => {
+		const { ado, tracker } = setUp();
+		ado.join('cat@contoso.com', { contributor: true });
+		const epic = ado.workItem({ type: 'Epic', title: 'Above' });
+		const story = ado.workItem({ type: 'Bug', title: 'A bug under an Epic', assignedTo: ANN });
+		ado.addChild(epic, story);
+		ado.tag(story, DEFAULT_SIGNAL_NAMES.go, 'cat@contoso.com');
+
+		const [carrier, ...rest] = await tracker.carryingGo();
+		expect(rest).toEqual([]);
+		expect(carrier).toMatchObject({ id: String(story), kind: 'ticket' });
+		expect(carrier).not.toHaveProperty('feature');
+		const { items, moves } = await notBuildingOf({ tracker, person: ANN }, [], new Map());
+		expect(moves).toEqual([]);
+		expect(items.map((i) => i.why)).toEqual([
+			`the Go is on Ticket #${String(story)}; take it off and give it to a Feature (a run does not move it: the Tracker names no Feature of it that this run reaches)`
+		]);
+	});
+
 	describe('goGivenBy', () => {
 		const ticket = (ado: FakeAzureDevOps) => ado.workItem({ type: 'Task', title: 'A Ticket' });
 

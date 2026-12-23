@@ -1,16 +1,17 @@
 // `nightjar ui`'s own read of the Tracker (docs/adr/0009): the Queue, Waiting on you and the Shelf, read-only, so all are known while Nightjar is off; and one Feature for its detail panel.
-import { makeAdapters, personOf, type Seams } from './adapters.js';
+import { makeAdapters, personOf, reachOf, type Seams } from './adapters.js';
 import { blockerWaits, blockingFeatures } from './blocking-features.js';
 import type { BlockedTicket } from './blocking-words.js';
 import { featureOfBody } from './build.js';
 import type { Remote } from './case-file-remote.js';
+import { handBackWhy } from './claim.js';
 import { nightjarPulls, type CodeHost, type OpenPull } from './code-host.js';
 import { loadConfig } from './config.js';
 import { checkTickets, type TicketChecks } from './feature-faults.js';
 import type { Env } from './git.js';
-import { notBuildingOf, type NotBuildingList } from './not-building.js';
+import { notBuildingOf, skipsOf, type NotBuildingList } from './not-building.js';
 import { buildOrder, NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
-import { inProject, repoOf, repoOfItem, sameRepo } from './repo-line.js';
+import { inProject, repoOf, repoOfItem, sameRepo, type RepoReach } from './repo-line.js';
 import { why } from './say.js';
 import { readStatusNote, waitingOfNote, type NoteState } from './status-note.js';
 import type { FeaturePull, HandBack, Queued, TicketCounts, WaitingItem } from './status-shape.js';
@@ -129,6 +130,10 @@ export interface PageTracker<T = ReadingTracker> {
 	readonly codeHostOf?: (repo: string) => PullReader | undefined;
 	// the Tracker and the Code host whole, which a Feature's Case file reads (src/case-file.ts) through calls the narrower views above leave out; it only reads. Left out, the Case file says the page holds neither.
 	readonly hosts?: { readonly tracker: Tracker; readonly codeHost: CodeHost };
+	// the names of the Workflows factory.json defines, which the Ticket contract check holds a Feature's Workflow line against. With `hosts`, the read checks each Feature of the Queue as a run's claim does, for Not building; without either, none is checked.
+	readonly workflows?: readonly string[];
+	// the repos a run in this checkout builds in, by which it skips a Feature for its `**Repo:**` line; left out where the Code host names no repo, and then none is skipped
+	readonly reach?: RepoReach;
 }
 
 // What one read of the Tracker gave.
@@ -151,9 +156,12 @@ export interface Upcoming {
 	readonly blocking?: ReadonlyMap<ItemId, readonly ItemId[]>;
 	// whether the Tracker shows each Feature the read asked about as closed (as completed or as not planned): true closed, false open. A Feature the Tracker could not say is left out, so the page can tell "open" from "cannot tell". Absent when none was asked about, and in a hand-made read.
 	readonly closed?: ReadonlyMap<ItemId, boolean>;
-	// the open items that carry the Go and that a run will not build, as `nightjar doctor` lists them under Not building (src/not-building.ts); Today's Your move shows them. The page knows no `**Repo:**` reach, so a Feature a run skips for its repo line is only in doctor's. Absent when there are none, when the Tracker could not be asked, and in a hand-made read.
-	readonly notBuilding?: NotBuildingList;
+	// the open items that carry the Go and that a run will not build, as `nightjar doctor` lists them under Not building (src/not-building.ts), which Today's Your move shows; or why they could not be read. Absent when the Tracker listed them and there are none, and in a hand-made read.
+	readonly notBuilding?: NotBuildingRead;
 }
+
+// The Not building list as the page has it, or `unread`, why the read of it failed, so the page never shows a list it could not read as an empty one.
+export type NotBuildingRead = NotBuildingList | { readonly unread: string };
 
 // A Feature as the Tracker shows it to the page, when a run took it and left it: its title with the Signals and the Status note `strandedOf` judges.
 export interface Taken extends TrackerView {
@@ -303,17 +311,22 @@ async function closedOf(
 	return found;
 }
 
-// The items that carry the Go and that a run will not build, as `doctor` lists them; null when there are none. A nicety, like the counts: a fault in the read leaves it out (null), never the lists unread.
+// The items that carry the Go and that a run will not build, as `doctor` lists them; null when there are none and the Tracker could list them all. A Go that a run moves to its Feature asks nothing of the person, so it is left out. A fault in the read is given as `unread`, and never leaves the other lists unread.
+// Each Feature of the Queue has its Tickets read whole, one Feature after another: the claim's check needs their bodies and Signals, which `readMany` does not give. On GitHub a read that finds nothing changed costs no rate limit (src/github/conditional.ts).
 async function notBuildingRead(
-	tracker: ReadingTracker,
-	person: string,
+	{ tracker, person, hosts, workflows, reach }: PageTracker,
 	listed: readonly Feature[]
-): Promise<NotBuildingList | null> {
+): Promise<NotBuildingRead | null> {
+	const handBack =
+		hosts === undefined || workflows === undefined
+			? undefined
+			: (feature: Feature) => handBackWhy({ ...hosts, workflows }, feature);
 	try {
-		const list = await notBuildingOf({ tracker, person }, listed, new Map());
-		return list.items.length === 0 ? null : list;
-	} catch {
-		return null;
+		const skips = skipsOf({ reach: reach === undefined ? undefined : () => reach }, listed);
+		const { items, cannotSee } = await notBuildingOf({ tracker, person, handBack }, listed, skips);
+		return items.length === 0 && !cannotSee ? null : { items, cannotSee };
+	} catch (fault) {
+		return { unread: why(fault) };
 	}
 }
 
@@ -332,7 +345,7 @@ export async function readUpcoming(
 		pullsOf(page.codeHost)
 	]);
 	const found = (waitingOn ?? []).map(waitingItem);
-	const notBuilding = await notBuildingRead(tracker, person, features);
+	const notBuilding = await notBuildingRead(page, features);
 	const notes = await notesOf(tracker, found);
 	const waiting = found.map((w): WaitingItem => {
 		const note = notes.get(w.id);
@@ -637,6 +650,7 @@ export async function openPageTracker(
 	};
 	// each repo's Code host, made once and shared by the Sweep grids and the Fleet's pull requests; none where the Code host names no Home repo to match a repo against
 	const codeHostOf = repoName === null ? undefined : sweepCodeHosts(repoName, own, sibling);
+	const reach = reachOf(adapters);
 	return {
 		tracker,
 		codeHost: shared,
@@ -645,6 +659,7 @@ export async function openPageTracker(
 		maker,
 		person,
 		workflows: Object.keys(config.workflows ?? {}),
+		...(reach === null ? {} : { reach }),
 		...(codeHostOf === undefined ? {} : { codeHostOf }),
 		// a Sweep is read only where the Tracker reads Sweeps and the Code host names the Home repo, so a repo can be matched against it
 		...(typeof sweeper === 'string' || repoName === null || codeHostOf === undefined

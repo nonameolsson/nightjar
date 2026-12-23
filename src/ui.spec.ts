@@ -51,6 +51,7 @@ import {
 	readUpcoming,
 	TRACKER_EVERY_MS,
 	type ReadingTracker,
+	type NotBuildingRead,
 	type TrackerLists,
 	type Upcoming
 } from './ui-tracker.js';
@@ -2034,6 +2035,40 @@ describe('nightjar ui board', () => {
 		expect(yours).toContain('#40 Audit &#60;trail&#62;');
 		expect(yours).toContain('the Go is on Ticket #41; put it on its Feature, #40');
 		expect(yours).toContain('This Tracker cannot list the items that carry the Go');
+		expect(yours).not.toContain('Nothing needs you');
+	});
+
+	// Your move over a Tracker read that lists nothing else, with this for Not building
+	const yoursWith = (notBuilding: NotBuildingRead) => {
+		const tracker: TrackerLists = {
+			last: {
+				queue: [],
+				waiting: [],
+				trackerCannotList: false,
+				shelf: { features: [], total: 0 },
+				person: 'ann',
+				at: at.toISOString(),
+				notBuilding
+			},
+			fault: null
+		};
+		const factory = readFactory(root, { alive: () => true, now: () => at });
+		const page = renderPanels(root, factory, NO_LINKS, tracker);
+		return page.split('data-band="yours"')[1]?.split('data-band="')[0] ?? '';
+	};
+
+	it('says in Your move that the Tracker cannot list the items with the Go, though none is named', () => {
+		const yours = yoursWith({ items: [], cannotSee: true });
+		expect(yours).toContain('Not building</h3>');
+		expect(yours).toContain('This Tracker cannot list the items that carry the Go');
+		expect(yours).not.toContain('Nothing needs you');
+	});
+
+	it('says in Your move why the items with the Go could not be read, and never that nothing needs you', () => {
+		const yours = yoursWith({ unread: 'the Tracker <refused>' });
+		expect(yours).toContain(
+			'Could not read which items with the Go will not build: the Tracker &#60;refused&#62;'
+		);
 		expect(yours).not.toContain('Nothing needs you');
 	});
 

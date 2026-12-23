@@ -1,9 +1,9 @@
 // `nightjar doctor`: runs every check, says how to fix each that fails, and lists what it would build.
-import type { Adapters } from './adapters.js';
+import { reachOf, type Adapters } from './adapters.js';
+import { handBackWhy } from './claim.js';
 import { CONFIG_FILE } from './config.js';
 import { checkMachine, type CheckOptions, type Line, type Ready } from './checks.js';
 import { conflictsPass, dryRun, publishPass } from './queue.js';
-import { oneRepo, type RepoReach } from './repo-line.js';
 import { say, why } from './say.js';
 
 const MARKS = { ok: 'ok  ', fail: 'FAIL', skip: 'skip', warn: 'warn' } as const;
@@ -23,26 +23,20 @@ export const failures = (lines: readonly Line[]) => lines.filter((l) => l.status
 // What it would build, answer feedback on, resolve conflicts on and publish, over the Adapters the checks made ready.
 export async function dryRunReady(ready: Pick<Ready, 'adapters' | 'assignee' | 'config'>) {
 	const { adapters, assignee, config } = ready;
-	const own = adapters.repoName;
-	// the repos the run would build in, read as the run reads them (docs/adr/0022)
-	const reach = (): RepoReach =>
-		own === null || adapters.sibling === undefined
-			? oneRepo(own ?? '')
-			: {
-					own,
-					others: true,
-					...(adapters.ownerReach === undefined ? {} : { owner: true })
-				};
+	const { tracker, codeHost } = adapters;
+	const reach = reachOf(adapters);
+	const workflows = Object.keys(config.workflows ?? {});
 	const publish = publishPass(config.publish, adapters.codeHost, config.conflicts);
 	// the pass's own fix never runs in a dry run; only its drafts are listed
 	const conflicts = conflictsPass(config.conflicts, adapters.codeHost, () =>
 		Promise.reject(new Error('a dry run resolves nothing'))
 	);
 	await dryRun({
-		tracker: adapters.tracker,
-		codeHost: adapters.codeHost,
+		tracker,
+		codeHost,
 		person: assignee,
-		...(own === null ? {} : { reach }),
+		...(reach === null ? {} : { reach: () => reach }),
+		handBack: (feature) => handBackWhy({ tracker, codeHost, workflows }, feature),
 		say,
 		...(conflicts === null ? {} : { conflicts }),
 		...(publish === null ? {} : { publish })

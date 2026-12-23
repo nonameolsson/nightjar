@@ -53,9 +53,10 @@ import {
 	NOT_BUILDING,
 	notBuildingLine,
 	notBuildingOf,
-	skipsOf
+	skipsOf,
+	type NotBuildingDeps
 } from './not-building.js';
-import { moveGos, ticketGosOf } from './go-move.js';
+import { moveGos, moveLine, ticketGosOf } from './go-move.js';
 import { lookForMerges, mergesMemory, type MergesPass } from './merges.js';
 import { markPublished, readyToPublish } from './publish.js';
 import { noChecksWaitMs, publishOn, type Config } from './config.js';
@@ -1924,10 +1925,12 @@ export async function buildNamed(
 // What doctor says of a Tracker that cannot find Explorations.
 export const EXPLORE_NOT_SUPPORTED = 'explore: not supported';
 
-// doctor and init: the issues it would explore, then the Features with the Go it would build, then those it would answer feedback on with no Go, when the Code host can list Nightjar's open pull requests. A Tracker without `explorations` is said to have no explore support.
+// doctor and init: the issues it would explore, the Gos on Tickets it would move, then the Features with the Go it would build, then those it would answer feedback on with no Go, when the Code host can list Nightjar's open pull requests. A Tracker without `explorations` is said to have no explore support.
 export async function dryRun(
 	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'reach'> & {
 		readonly codeHost?: CodeHost;
+		// why a run would hand a Feature back as it takes it, so it is listed under Not building and not as one it would build; left out, none is checked
+		readonly handBack?: NotBuildingDeps['handBack'];
 		// when factory.json sets `publish`: the drafts it would publish are listed too
 		readonly publish?: PublishPass;
 		// when factory.json sets `conflicts`: the drafts the Conflict fix pass would take are listed too, ahead of those it would publish
@@ -1939,8 +1942,8 @@ export async function dryRun(
 	const exploring = explorable === undefined ? [] : await explorable(deps.person);
 	const listed = await deps.tracker.assignedFeatures(deps.person);
 	const skips = skipsOf(deps, listed);
-	const features = listed.filter((f) => !skips.has(f.id));
 	const notBuilding = await notBuildingOf(deps, listed, skips);
+	const features = listed.filter((f) => !notBuilding.items.some((i) => i.id === f.id));
 	const reach = deps.reach?.();
 	// a Feature of another repo of the run says which
 	const where = (body: string) => {
@@ -1956,7 +1959,8 @@ export async function dryRun(
 	const publishing = deps.publish === undefined ? [] : await publishable(deps, deps.publish);
 	if (
 		exploring.length === 0 &&
-		features.length === 0 &&
+		notBuilding.moves.length === 0 &&
+		listed.length === 0 &&
 		asked.length === 0 &&
 		resolving.length === 0 &&
 		publishing.length === 0
@@ -1965,6 +1969,8 @@ export async function dryRun(
 	}
 	// --watch takes these before the Features
 	for (const e of exploring) deps.say(`would explore ${idMark(e.id)} ${e.title}`);
+	// a run moves these before it takes any Feature
+	for (const m of notBuilding.moves) deps.say(moveLine(m));
 	for (const f of features) {
 		deps.say(
 			`would build ${idMark(f.id)} ${f.title}${f.lone === true ? ' (a lone issue)' : ''}${where(f.body)}`

@@ -174,7 +174,7 @@ export interface GoCarrier {
 	readonly body: string;
 	// a Feature (it has Tickets), a Ticket of a Feature, or a lone issue
 	readonly kind: 'feature' | 'ticket' | 'lone';
-	// for a Ticket, the Feature that owns it
+	// for a Ticket, the Feature that owns it; left out when its parent is no Feature, or one this Tracker does not reach. A run moves the Ticket's Go to it, so never name another item.
 	readonly feature?: ItemId;
 	// the logins it is assigned to; empty for none
 	readonly assignees: readonly string[];

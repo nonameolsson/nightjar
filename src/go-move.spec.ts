@@ -158,6 +158,19 @@ describe('a Go on a Ticket', () => {
 			expect(bare.signalsOf('40')).toEqual([]);
 		});
 
+		it('is not moved when the Tracker names no Feature for the Ticket, whoever gave it', async () => {
+			const w = world();
+			w.tracker.giveGo('41', 'cat');
+			// as a Tracker lists a Ticket whose parent is an Epic, or an issue of a repo it does not reach
+			const carriers = async () =>
+				(await w.tracker.carryingGo()).map(({ feature: _none, ...c }) => c);
+			w.tracker.carryingGo = carriers;
+			await queue(w.deps, true);
+			expect(w.built).toEqual([]);
+			expect(w.tracker.signalsOf('41')).toEqual(['ready', 'go']);
+			expect(w.tracker.signalsOf('40')).toEqual([]);
+		});
+
 		it('is not moved by a Tracker that cannot say who gave the Go', async () => {
 			const w = world();
 			w.tracker.giveGo('41', 'cat');
@@ -175,11 +188,8 @@ describe('a Go on a Ticket', () => {
 			w.tracker.giveGo('41', 'cat');
 			const before = structuredClone([...w.tracker.items.values()]);
 			await dryRun(w.deps);
-			expect(w.lines).toEqual([
-				'no Feature with the Go is assigned to ann',
-				'Not building',
-				'  #41 The Ticket: would move the Go from Ticket #41 to its Feature, #40'
-			]);
+			// the person has nothing to do about it, so it is not under Not building
+			expect(w.lines).toEqual(['would move the Go from Ticket #41 to its Feature, #40']);
 			expect([...w.tracker.items.values()]).toEqual(before);
 			expect(w.built).toEqual([]);
 			expect(w.logbook.all()).toEqual([]);
@@ -190,9 +200,8 @@ describe('a Go on a Ticket', () => {
 			w.tracker.giveGo('41', 'cat');
 			await dryRun(w.deps);
 			expect(w.lines).toEqual([
-				'would build #40 The Feature',
-				'Not building',
-				'  #41 The Ticket: would take the Go off Ticket #41: its Feature, #40, carries it already'
+				'would take the Go off Ticket #41: its Feature, #40, carries it already',
+				'would build #40 The Feature'
 			]);
 		});
 
@@ -201,10 +210,20 @@ describe('a Go on a Ticket', () => {
 			w.tracker.giveGo('41', 'cat');
 			await dryRun(w.deps);
 			expect(w.lines).toEqual([
-				'no Feature with the Go is assigned to ann',
+				'would move the Go from Ticket #41 to its Feature, #40',
 				'Not building',
-				'  #40 The Feature: will carry the Go once the Go moves to it from Ticket #41, but is assigned to nobody; assign it to yourself',
-				'  #41 The Ticket: would move the Go from Ticket #41 to its Feature, #40'
+				'  #40 The Feature: will carry the Go once it moves here from Ticket #41, but is assigned to nobody; assign it to yourself'
+			]);
+		});
+
+		it('lists the Feature the Go would move to when a run would hand it back', async () => {
+			const w = world();
+			w.tracker.giveGo('41', 'cat');
+			await dryRun({ ...w.deps, handBack: () => Promise.resolve('#41: It has no criteria.') });
+			expect(w.lines).toEqual([
+				'would move the Go from Ticket #41 to its Feature, #40',
+				'Not building',
+				'  #40 The Feature: will carry the Go once it moves here from Ticket #41, but would be handed back: #41: It has no criteria.'
 			]);
 		});
 

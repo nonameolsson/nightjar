@@ -71,6 +71,9 @@ const GITHUB = {
 	allowedCommands: ['make check']
 };
 
+// what the Ticket contract asks of a body
+const CRITERIA = '## Acceptance criteria\n\n- [ ] It works';
+
 async function doctor(
 	over: { without?: Tool[]; env?: Record<string, string>; argv?: string[] } = {}
 ) {
@@ -127,7 +130,7 @@ describe('nightjar doctor', () => {
 			labels: ['factory-go'],
 			assignees: ['ann']
 		});
-		github.other('o/other').issue(lone('Over there', 'Some words.'));
+		github.other('o/other').issue(lone('Over there', CRITERIA));
 		const far = github.issue(lone('Far away', '**Repo:** p/elsewhere'));
 		expect(await start()).toBe(0);
 		expect(out.filter((l) => l.startsWith('nightjar:'))).toEqual([
@@ -1754,7 +1757,7 @@ describe('nightjar doctor where the run reaches the other repos of its project',
 			title: 'No line',
 			assignees: ['ann'],
 			signals: ['go'],
-			body: 'Words.'
+			body: CRITERIA
 		});
 		const adapters = fromPartial<Adapters>({
 			tracker,
@@ -1781,7 +1784,7 @@ describe('nightjar doctor where the run reaches the other repos of its project',
 			title: 'Elsewhere',
 			assignees: ['ann'],
 			signals: ['go'],
-			body: '**Repo:** other-app'
+			body: `**Repo:** other-app\n\n${CRITERIA}`
 		});
 		await dryRunReady(ready);
 		expect(out).toEqual([
@@ -1789,6 +1792,60 @@ describe('nightjar doctor where the run reaches the other repos of its project',
 			'nightjar: Not building',
 			'nightjar:   #20 No line: would be skipped: it has no `**Repo:**` line, and this run builds in more than one repo, so it does not guess which'
 		]);
+	});
+});
+
+describe('nightjar doctor and a Feature a run would hand back as it takes it', () => {
+	const list = async (tracker: Adapters['tracker']) => {
+		m = machine();
+		m.writeConfig(GITHUB);
+		await dryRunReady({
+			adapters: fromPartial<Adapters>({ tracker, codeHost: new FakeCodeHost() }),
+			assignee: 'ann',
+			config: loadConfig(m.root)
+		});
+		return out;
+	};
+
+	it('lists one whose only Ticket has no ready Signal under Not building, and not as one it would build', async () => {
+		const tracker = new FakeTracker('ann')
+			.add({ id: '40', title: 'Audit', assignees: ['ann'], signals: ['go'], children: ['43'] })
+			.add({ id: '43', title: 'Model' })
+			.add({ id: '50', title: 'Export', assignees: ['ann'], signals: ['go'], children: ['51'] })
+			.add({ id: '51', title: 'Button', signals: ['ready'] });
+		const before = structuredClone([...tracker.items.values()]);
+		expect(await list(tracker)).toEqual([
+			'nightjar: would build #50 Export',
+			'nightjar: Not building',
+			'nightjar:   #40 Audit: would be handed back: #43: It does not carry the ready Signal, so a build skips it; give it the Signal or close it.'
+		]);
+		expect([...tracker.items.values()]).toEqual(before);
+	});
+
+	it('lists one whose every Ticket waits on another Feature, naming the Ticket and what it waits on', async () => {
+		const tracker = new FakeTracker('ann')
+			.add({ id: '10', title: 'First', assignees: ['ann'], children: ['12'] })
+			.add({ id: '12', title: 'Base', signals: ['ready'] })
+			.add({ id: '40', title: 'Audit', assignees: ['ann'], signals: ['go'], children: ['44'] })
+			.add({ id: '44', title: 'Model', signals: ['ready'], blockedBy: ['12'] });
+		const lines = await list(tracker);
+		expect(lines.slice(0, 1)).toEqual(['nightjar: Not building']);
+		expect(lines).toHaveLength(2);
+		expect(lines[1]).toMatch(/^nightjar: {3}#40 Audit: would be handed back: #44: .*#12/);
+	});
+
+	it('still would build one with a Ticket that is not ready beside one that is, whatever the first one’s body lacks', async () => {
+		const tracker = new FakeTracker('ann')
+			.add({
+				id: '40',
+				title: 'Audit',
+				assignees: ['ann'],
+				signals: ['go'],
+				children: ['43', '44']
+			})
+			.add({ id: '43', title: 'By hand', signals: ['human'], body: 'No criteria.' })
+			.add({ id: '44', title: 'Model', signals: ['ready'] });
+		expect(await list(tracker)).toEqual(['nightjar: would build #40 Audit']);
 	});
 });
 
@@ -1834,7 +1891,7 @@ describe('nightjar doctor and Explorations', () => {
 	it('says explore: not supported for a Tracker without explorations, and still lists the Features', async () => {
 		const tracker = new FakeTracker('ann');
 		tracker.add({ id: '1', title: 'One', assignees: ['ann'], signals: ['go'], children: ['2'] });
-		tracker.add({ id: '2', title: 'Ticket' });
+		tracker.add({ id: '2', title: 'Ticket', signals: ['ready'] });
 		const { explorations: _gone, ...older } = tracker;
 		await dryRunReady(ready(older));
 		expect(out).toEqual(['nightjar: would build #1 One', 'nightjar: explore: not supported']);

@@ -389,7 +389,7 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 		return name === null ? [] : [name];
 	}
 
-	// The open work items of the project that carry the Go, of any type and whoever they are assigned to, oldest first: a Feature (of `featureType`) or a Ticket (of another type, with a parent). An item of another type with no parent is neither, and is left out.
+	// The open work items of the project that carry the Go, of any type and whoever they are assigned to, oldest first: a Feature (of `featureType`) or a Ticket (of another type, with a parent, named as its Feature only when it is of `featureType`). An item of another type with no parent is neither, and is left out.
 	async carryingGo(): Promise<GoCarrier[]> {
 		const query =
 			'SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project' +
@@ -408,9 +408,18 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 			found.workItems.map((w) => w.id),
 			true
 		);
+		const open = items
+			.filter((i) => i.fields[CLOSED_DATE] === undefined && this.signalsOf(i).includes('go'))
+			.sort((a, b) => a.id - b.id);
+		const isFeature = (i: Item) =>
+			same(text(i.fields['System.WorkItemType']), this.settings.featureType);
+		// a parent of another type, such as the Epic over a story, is no Feature
+		const parents = new Set(open.filter((i) => !isFeature(i)).flatMap((i) => linked(i, PARENT)));
+		const features = new Set(
+			(await this.items([...parents], true)).filter(isFeature).map((i) => i.id)
+		);
 		const carriers: GoCarrier[] = [];
-		for (const item of items.sort((a, b) => a.id - b.id)) {
-			if (item.fields[CLOSED_DATE] !== undefined || !this.signalsOf(item).includes('go')) continue;
+		for (const item of open) {
 			const base = {
 				id: String(item.id),
 				title: text(item.fields['System.Title']),
@@ -418,10 +427,14 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 				assignees: await this.assigneesOf(item)
 			};
 			const [parent] = linked(item, PARENT);
-			if (same(text(item.fields['System.WorkItemType']), this.settings.featureType)) {
+			if (isFeature(item)) {
 				carriers.push({ ...base, kind: 'feature' });
 			} else if (parent !== undefined) {
-				carriers.push({ ...base, kind: 'ticket', feature: String(parent) });
+				carriers.push({
+					...base,
+					kind: 'ticket',
+					...(features.has(parent) ? { feature: String(parent) } : {})
+				});
 			}
 		}
 		return carriers;

@@ -91,7 +91,7 @@ The mark Nightjar puts on a Feature once a build first takes it, and on each dra
 _Avoid_: Hallmark, factory label, managed label, Signal (for this mark)
 
 **Go**:
-The Signal by which a person tells Nightjar to build a Feature assigned to them. Its own mark, never shared with a triage role. Nightjar gives it in two places only: a Source with `"go": true` gives it to each Feature it makes, in the name of the trusted owner whose commit put that Source in `factory.json` (docs/adr/0003); and a build that stopped on a passing fault puts back the Go a person gave, as a Pause does, for a Retry (docs/adr/0038-a-passing-fault-puts-the-go-back-on.md).
+The Signal by which a person tells Nightjar to build a Feature assigned to them. Its own mark, never shared with a triage role. Nightjar gives it in three places only: a Source with `"go": true` gives it to each Feature it makes, in the name of the trusted owner whose commit put that Source in `factory.json` (docs/adr/0003); a build that stopped on a passing fault puts back the Go a person gave, as a Pause does, for a Retry (docs/adr/0038-a-passing-fault-puts-the-go-back-on.md); and a run that finds the Go a trusted person gave a Ticket moves it to the Ticket's Feature, as a Ticket is never built alone.
 _Avoid_: ready-for-agent (on a Feature), start, trigger
 
 **Explore**:

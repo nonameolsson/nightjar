@@ -14253,6 +14253,17 @@ describe('a Ticket that fails the Ticket contract', () => {
 			expect(handedCauses(world)).not.toContain('contract');
 		});
 
+		it('builds the other Tickets when one a person builds has no acceptance criteria, as it skips that one', async () => {
+			const world = makeWorld();
+			bodyless(world, '3');
+			without(world, '3', 'ready');
+			await world.tracker.addSignal('3', 'human');
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2']);
+			expect(handedCauses(world)).not.toContain('contract');
+		});
+
 		it('hands it back when no Ticket can be built for want of the ready Signal', async () => {
 			const world = makeWorld();
 			without(world, '2', 'ready');

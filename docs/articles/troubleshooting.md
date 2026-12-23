@@ -44,10 +44,11 @@ Run [`nightjar init --dry-run`](reference/cli.md#nightjar-init) to print the cur
 Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) first. Under `Not building` it names each open item that carries the Go and that a run will not build, with the reason and the fix. [`nightjar ui`](reference/cli.md#nightjar-ui) shows the same items under Not building in Today's Your move, each linked to its item on the Tracker.
 
 ```text
+would move the Go from Ticket #41 to its Feature, #40
 Not building
   #6 Dashboards: carries the Go but is assigned to @bob; a run of theirs builds it
   #30 Audit trail: carries the Go but is assigned to nobody; assign it to yourself
-  #41 Export button: would move the Go from Ticket #41 to its Feature, #40
+  #42 Saved filters: would be handed back: #43: It does not carry the ready Signal, so a build skips it; give it the Signal or close it.
   #52 Reports: the Go is on Ticket #52; put it on its Feature, #50 (a run does not move it: @eve, who gave the Go, is not trusted)
 ```
 
@@ -55,11 +56,13 @@ Not building
 | --- | --- |
 | `carries the Go but is assigned to nobody` | Assign the Feature to yourself. |
 | `carries the Go but is assigned to @someone` | Nothing: a run of theirs builds it. To build it here, assign it to yourself. |
-| `would move the Go from Ticket #41 to its Feature, #40` | Nothing: a run does it, and builds the Feature if it is yours ([A Go on a Ticket](the-go.md#a-go-on-a-ticket)). |
+| `would move the Go from Ticket #41 to its Feature, #40` | Nothing: a run does it, and builds the Feature if it is yours ([A Go on a Ticket](the-go.md#a-go-on-a-ticket)). The line stands above the list, and Today leaves it out. |
 | `the Go is on Ticket #52 ... a run does not move it` | Take the Go off the Ticket and put it on its Feature yourself. The reason says why a run will not: the person who gave it is not trusted, or the Tracker cannot say who they are. |
+| `take it off and give it to a Feature` | The item's parent is not a Feature this run reaches, such as an Epic or an issue in another repo. Take the Go off, and give it to the Feature you mean. |
+| `would be handed back` | Fix each fault it names. A run would take the Feature and hand it back at once: a Ticket fails the [Ticket contract](../ticket-contract.md), or every open Ticket [waits on another Feature](#a-feature-that-waits-on-another-feature). |
 | `would be skipped` | Read the reason: it names the repo the Feature's `**Repo:**` line points at, or the line it lacks. |
 
-`doctor` can only list items it can ask the Tracker for. A Tracker module without the `carryingGo` read ([Another Tracker or Code host](another-tracker.md)) gets one line saying it cannot list the items that carry the Go and are not assigned to you. A module without the `goGivenBy` read cannot say who gave a Go on a Ticket, so a run moves none of them.
+`doctor` can only list items it can ask the Tracker for. A Tracker module without the `carryingGo` read ([Another Tracker or Code host](another-tracker.md)) gets one line saying it cannot list the items that carry the Go and are not assigned to you. Today says the same. When the page could not read the list, Today says why. A module without the `goGivenBy` read cannot say who gave a Go on a Ticket, so a run moves none of them.
 
 If the Feature is not on that list, check, on the Tracker:
 
@@ -79,7 +82,7 @@ Nightjar checks a Feature against the [Ticket contract](../ticket-contract.md) a
 1. Fix each fault in the list.
 2. Take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go.
 
-To check before you give the Go, run [`nightjar doctor 42`](reference/cli.md#nightjar-doctor). It words each fault the same way. It also lists two things that a run handles by itself: a Ticket that waits on another Feature, and a Ticket with no [`ready-for-agent`](reference/signals.md#ready-for-agent) while other Tickets can be built.
+To check before you give the Go, run [`nightjar doctor 42`](reference/cli.md#nightjar-doctor). It words each fault the same way. It also lists two things that a run handles by itself: a Ticket that waits on another Feature, and a Ticket with no [`ready-for-agent`](reference/signals.md#ready-for-agent) while other Tickets can be built. The run skips such a Ticket whatever its body lacks.
 
 ## A Feature that waits on another Feature
 

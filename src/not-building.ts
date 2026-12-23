@@ -1,5 +1,5 @@
 // Not building: each open item that carries the Go and that a run will not build, with the reason and the fix in one line. `nightjar doctor` prints the list and Today's Your move shows it, both from `notBuildingOf`, so a person who comes back to nothing built is told why before they ask.
-import { moveLine, ticketGosOf, type GoReader } from './go-move.js';
+import { ticketGosOf, type GoMove, type GoReader } from './go-move.js';
 import { manyRepos, skipWhy, type RepoReach } from './repo-line.js';
 import type { Feature, ItemId, Tracker } from './tracker.js';
 import { idMark } from './view-text.js';
@@ -20,6 +20,19 @@ export interface NotBuildingList {
 	readonly items: readonly NotBuilding[];
 	// true when the Tracker has no `carryingGo`, so an item that is not assigned to the person is not listed
 	readonly cannotSee: boolean;
+}
+
+// What `notBuildingOf` reads: the list, and beside it the Gos on Tickets that a run moves to their Features by itself, which ask nothing of the person.
+export interface GoPlan extends NotBuildingList {
+	readonly moves: readonly GoMove[];
+}
+
+// What `notBuildingOf` reads with.
+export interface NotBuildingDeps {
+	readonly tracker: Pick<Tracker, 'carryingGo'> & GoReader;
+	readonly person: string;
+	// why a run would hand a Feature back as it takes it, null when it would build it (`handBackWhy` in src/claim.ts); left out, no Feature is checked
+	readonly handBack?: ((feature: Feature) => Promise<string | null>) | undefined;
 }
 
 // The item and its reason as one line: `#40 Title: reason`.
@@ -50,78 +63,62 @@ const samePerson = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 const byId = (a: NotBuilding, b: NotBuilding) => a.id.localeCompare(b.id, 'en', { numeric: true });
 
-// The open items that carry the Go and that a run of `person` will not build. `listed` are the Features assigned to `person` with the Go (`assignedFeatures`), and `skips` why the run skips some of them (`skipsOf`); the rest are read with the Tracker's `carryingGo`, whoever they are assigned to. A Tracker without it lists only the skips, and says so (`cannotSee`).
+// Whose an item is, with the fix, when it is not `person`'s; null when it is theirs.
+function notTheirs(assignees: readonly string[], person: string): string | null {
+	if (assignees.length === 0) return 'is assigned to nobody; assign it to yourself';
+	if (assignees.some((a) => samePerson(a, person))) return null;
+	return `is assigned to ${assignees.map((a) => `@${a}`).join(', ')}; a run of theirs builds it`;
+}
+
+// The open items that carry the Go and that a run of `person` will not build, and the Gos on Tickets it would move. `listed` are the Features assigned to `person` with the Go (`assignedFeatures`), `skips` why the run skips some of them (`skipsOf`), and `deps.handBack` why it would hand one of the others back as it takes it; the rest are read with the Tracker's `carryingGo`, whoever they are assigned to. A Tracker without it lists only the person's own, and says so (`cannotSee`).
 export async function notBuildingOf(
-	deps: { readonly tracker: Pick<Tracker, 'carryingGo'> & GoReader; readonly person: string },
+	deps: NotBuildingDeps,
 	listed: readonly Feature[],
 	skips: ReadonlyMap<ItemId, string>
-): Promise<NotBuildingList> {
-	const items: NotBuilding[] = listed.flatMap((f) => {
-		const reason = skips.get(f.id);
-		return reason === undefined
-			? []
-			: [{ id: f.id, title: f.title, why: `would be skipped: ${reason}` }];
-	});
+): Promise<GoPlan> {
+	const items: NotBuilding[] = [];
+	const add = (item: { readonly id: ItemId; readonly title: string }, why: string) =>
+		items.push({ id: item.id, title: item.title, why });
+	for (const f of listed) {
+		const skipped = skips.get(f.id);
+		if (skipped !== undefined) {
+			add(f, `would be skipped: ${skipped}`);
+			continue;
+		}
+		const back = (await deps.handBack?.(f)) ?? null;
+		if (back !== null) add(f, `would be handed back: ${back}`);
+	}
 	const { carryingGo } = deps.tracker;
-	if (carryingGo === undefined) return { items: items.sort(byId), cannotSee: true };
-	const building = new Set(listed.map((f) => f.id));
+	if (carryingGo === undefined) return { items: items.sort(byId), cannotSee: true, moves: [] };
+	const own = new Set(listed.map((f) => f.id));
 	const carriers = await carryingGo.call(deps.tracker);
-	const gos = await ticketGosOf(deps.tracker, carriers);
-	const moves = new Map(gos.moves.map((m) => [m.ticket.id, m]));
-	const left = new Map(gos.left.map((l) => [l.ticket.id, l]));
+	const { moves, left } = await ticketGosOf(deps.tracker, carriers);
+	for (const { ticket, feature, why } of left) {
+		const fix =
+			feature === undefined
+				? 'take it off and give it to a Feature'
+				: `put it on its Feature, ${idMark(feature)}`;
+		add(
+			ticket,
+			`the Go is on Ticket ${idMark(ticket.id)}; ${fix} (a run does not move it: ${why})`
+		);
+	}
 	for (const c of carriers) {
-		const { id, title } = c;
-		if (c.kind === 'ticket') {
-			const move = moves.get(id);
-			const owner = c.feature === undefined ? 'its Feature' : `its Feature, ${idMark(c.feature)}`;
-			const unmoved = left.get(id);
-			items.push({
-				id,
-				title,
-				why:
-					move !== undefined
-						? moveLine(move)
-						: `the Go is on Ticket ${idMark(id)}; put it on ${owner}${unmoved === undefined ? '' : ` (a run does not move it: ${unmoved.why})`}`
-			});
-		} else if (c.assignees.length === 0) {
-			items.push({
-				id,
-				title,
-				why: 'carries the Go but is assigned to nobody; assign it to yourself'
-			});
-		} else if (!c.assignees.some((a) => samePerson(a, deps.person))) {
-			items.push({
-				id,
-				title,
-				why: `carries the Go but is assigned to ${c.assignees.map((a) => `@${a}`).join(', ')}; a run of theirs builds it`
-			});
-		} else if (!building.has(id)) {
-			// the person's own, which their run lists unless it has nothing to build
-			items.push({
-				id,
-				title,
-				why: 'carries the Go but has no Tickets, so there is nothing to build; give it Tickets'
-			});
-		}
+		if (c.kind === 'ticket') continue;
+		const whose = notTheirs(c.assignees, deps.person);
+		if (whose !== null) add(c, `carries the Go but ${whose}`);
+		// the person's own, which their run lists unless it has nothing to build
+		else if (!own.has(c.id))
+			add(c, 'carries the Go but has no Tickets, so there is nothing to build; give it Tickets');
 	}
-	// a Feature that carries no Go yet but is about to, which a run of the person builds only when it is theirs
-	for (const m of gos.moves) {
+	// a Feature that carries no Go yet but is about to, which a run of the person builds only when it is theirs and passes the claim
+	for (const m of moves) {
 		if (m.already || m.assignees === null || items.some((i) => i.id === m.feature.id)) continue;
-		const { id, title } = m.feature;
-		const from = `once the Go moves to it from Ticket ${idMark(m.ticket.id)}`;
-		if (m.assignees.length === 0) {
-			items.push({
-				id,
-				title,
-				why: `will carry the Go ${from}, but is assigned to nobody; assign it to yourself`
-			});
-		} else if (!m.assignees.some((a) => samePerson(a, deps.person))) {
-			items.push({
-				id,
-				title,
-				why: `will carry the Go ${from}, but is assigned to ${m.assignees.map((a) => `@${a}`).join(', ')}; a run of theirs builds it`
-			});
-		}
+		const once = `will carry the Go once it moves here from Ticket ${idMark(m.ticket.id)}, but`;
+		const whose = notTheirs(m.assignees, deps.person);
+		const back = whose === null ? ((await deps.handBack?.(m.feature)) ?? null) : null;
+		if (whose !== null) add(m.feature, `${once} ${whose}`);
+		else if (back !== null) add(m.feature, `${once} would be handed back: ${back}`);
 	}
-	return { items: items.sort(byId), cannotSee: false };
+	return { items: items.sort(byId), cannotSee: false, moves };
 }

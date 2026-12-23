@@ -155,7 +155,7 @@ A run checks the contract as soon as it takes a Feature with the Go. This is bef
 The run checks what [`nightjar doctor FEATURE`](articles/reference/cli.md#nightjar-doctor) checks, with two exceptions that a build handles by itself:
 
 - A Ticket blocked by a Ticket of another Feature waits for that Feature.
-- A Ticket without the ready Signal is skipped while another Ticket can be built.
+- A Ticket without the ready Signal is skipped while another Ticket can be built, so its body is not checked either.
 
 [`nightjar doctor FEATURE`](articles/reference/cli.md#nightjar-doctor) checks a Feature's open Tickets against that contract, and also what sits across the Feature's Tickets. Each is a fault, and any fault makes it exit 1:
 

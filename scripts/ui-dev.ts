@@ -1174,7 +1174,10 @@ file.happened({
 
 // The Tracker the page reads, in memory: the Queue and Waiting on you come from it in every scenario, `off` too.
 const tracker = new FakeTracker('ann');
-const ticket = (id: string, open = true) => tracker.add({ id, title: `Ticket ${id}`, open });
+const ticket = (id: string, open = true) =>
+	tracker.add({ id, title: `Ticket ${id}`, open, signals: ['ready'] });
+// what the Ticket contract asks of a lone issue's body
+const CRITERIA = '### Acceptance criteria\n\n- [ ] it works';
 for (const id of ['276', '277', '279']) ticket(id, id !== '276');
 // #278 waits for #279 and for #999 of another Feature, so #275's panel lists it last; its body carries markup the panel strips
 tracker.add({
@@ -1444,7 +1447,7 @@ if (scenario === 'blocked') {
 		blocking: ['471', '480']
 	});
 }
-// `not-building`: Your move names each item that carries the Go and that a run will not build, as `nightjar doctor` lists them under Not building: a Feature assigned to nobody (#610), one assigned to bob (#620), the Go on a Ticket (#630) of ann's Feature #631, which a trusted person gave and a run would move, and the Go on a Ticket (#640) of ann's Feature #641, which eve, who is not trusted, gave and a run leaves.
+// `not-building`: Your move names each item that carries the Go and that a run will not build, as `nightjar doctor` lists them under Not building: a Feature assigned to nobody (#610), one assigned to bob (#620), the Go on a Ticket (#640) of ann's Feature #641, which eve, who is not trusted, gave and a run leaves, and ann's Feature #650, which a run would hand back, as its Ticket #651 has no ready Signal. The Go on Ticket #630 of ann's Feature #631, which a trusted person gave, is not named: a run moves it by itself.
 if (scenario === 'not-building') {
 	ticket('611');
 	ticket('621');
@@ -1465,7 +1468,15 @@ if (scenario === 'not-building') {
 		})
 		.add({ id: '631', title: 'Export to PDF', assignees: ['ann'], children: ['630'] })
 		.add({ id: '640', title: 'Add the share link', signals: ['go', 'ready'] })
-		.add({ id: '641', title: 'Share a view', assignees: ['ann'], children: ['640'] });
+		.add({ id: '641', title: 'Share a view', assignees: ['ann'], children: ['640'] })
+		.add({ id: '651', title: 'Pick a date range' })
+		.add({
+			id: '650',
+			title: 'Filter by date',
+			assignees: ['ann'],
+			signals: ['go'],
+			children: ['651']
+		});
 	// ann, who is trusted, gave #630 the Go, so a run moves it to #631; eve, who is not, gave #640 the Go, which stays
 	tracker.giveGo('630', 'ann').giveGo('640', 'eve');
 }
@@ -1849,21 +1860,21 @@ if (scenario === 'many-repos' || scenario === 'sweep') {
 			title: 'Rate limit the web client',
 			assignees: ['ann'],
 			signals: ['go'],
-			body: repoLine(web)
+			body: `${repoLine(web)}\n\n${CRITERIA}`
 		})
 		.add({
 			id: '506',
 			title: 'Rate limit the mobile client',
 			assignees: ['ann'],
 			signals: ['go'],
-			body: repoLine('mobile')
+			body: `${repoLine('mobile')}\n\n${CRITERIA}`
 		})
 		.add({
 			id: '507',
 			title: 'Retire the legacy login',
 			assignees: ['ann'],
 			signals: ['go'],
-			body: repoLine(gone)
+			body: `${repoLine(gone)}\n\n${CRITERIA}`
 		});
 	repos.push(
 		{ name: home, root },

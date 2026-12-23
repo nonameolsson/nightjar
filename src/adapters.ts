@@ -43,6 +43,7 @@ import {
 import { requiresSignedCommits } from './github/signed-commits.js';
 import { sweepRepoFaults } from './github/sweep-repos.js';
 import { GitHubTracker } from './github/tracker.js';
+import { oneRepo, type RepoReach } from './repo-line.js';
 import type { SignalNames } from './signals.js';
 import { branchPrefixesOf } from './worktree.js';
 import {
@@ -128,6 +129,16 @@ export async function personOf(
 	if (adapters.app !== undefined && sameName(me, await adapters.app.tokens.login()))
 		throw new ConfigError(noAssigneeText(me, env));
 	return me;
+}
+
+// The repos a run in this checkout builds in (docs/adr/0022), as `nightjar doctor` and `nightjar ui` read them to tell which Features it skips; null when the Code host names no repo.
+export function reachOf(
+	adapters: Pick<Adapters, 'repoName' | 'sibling' | 'ownerReach'>
+): RepoReach | null {
+	const own = adapters.repoName;
+	if (own === null) return null;
+	if (adapters.sibling === undefined) return oneRepo(own);
+	return { own, others: true, ...(adapters.ownerReach === undefined ? {} : { owner: true }) };
 }
 
 // The checks a Sweep must pass before any of its Features is made.

@@ -80,6 +80,48 @@ describe('notBuildingOf', () => {
 		expect(items[0]?.why).toBe(`would be skipped: ${skips.get('5') ?? ''}`);
 	});
 
+	it('names a Feature of the person’s that a run would hand back as it takes it, and asks of none that it skips', async () => {
+		const t = world();
+		const listed = await t.assignedFeatures('ann');
+		const asked: string[] = [];
+		const handBack = (f: { readonly id: string }) => {
+			asked.push(f.id);
+			return Promise.resolve(f.id === '8' ? 'It has no criteria.' : null);
+		};
+		const deps = { tracker: t, person: 'ann', handBack };
+		const { items } = await notBuildingOf(deps, listed, new Map([['2', 'it names another repo']]));
+		expect(asked).toEqual(['8']);
+		expect(reasons(items)).toContainEqual(['8', 'would be handed back: It has no criteria.']);
+		expect(reasons(items)).toContainEqual(['2', 'would be skipped: it names another repo']);
+	});
+
+	it('gives a Go that a run moves by itself beside the list, not in it', async () => {
+		const t = world().trust('cat').giveGo('4', 'cat');
+		const listed = await t.assignedFeatures('ann');
+		const got = await notBuildingOf({ tracker: t, person: 'ann' }, listed, new Map());
+		expect(got.items.map((i) => i.id)).toEqual(['6', '7']);
+		expect(got.moves).toMatchObject([{ ticket: { id: '4' }, feature: { id: '2' }, already: true }]);
+	});
+
+	it('says to take the Go off a Ticket whose parent is no Feature the run reaches', async () => {
+		const carrier: GoCarrier = {
+			id: '9',
+			title: 'Story',
+			body: '',
+			kind: 'ticket',
+			assignees: ['ann']
+		};
+		const tracker: Pick<Tracker, 'carryingGo'> = { carryingGo: () => Promise.resolve([carrier]) };
+		const { items, moves } = await notBuildingOf({ tracker, person: 'ann' }, [], new Map());
+		expect(moves).toEqual([]);
+		expect(reasons(items)).toEqual([
+			[
+				'9',
+				'the Go is on Ticket #9; take it off and give it to a Feature (a run does not move it: the Tracker names no Feature of it that this run reaches)'
+			]
+		]);
+	});
+
 	it('says an item of the person’s that the Tracker lists but no run takes has no Tickets', async () => {
 		const carrier: GoCarrier = {
 			id: '9',

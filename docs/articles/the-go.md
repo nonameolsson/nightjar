@@ -22,15 +22,15 @@ On GitHub a Feature is an issue and its Tickets are sub-issues, built in their B
 
 ## The Go is on and nothing is built
 
-Run [`nightjar doctor`](reference/cli.md#nightjar-doctor). Under `Not building` it names each open item that carries the Go but that a run will not build. That is a Feature assigned to nobody or to someone else, the Go on a Ticket instead of its Feature, or a Feature skipped for its `**Repo:**` line. Each line says why and what to change. [`nightjar ui`](reference/cli.md#nightjar-ui) shows the same items in Today's Your move. [Troubleshooting](troubleshooting.md#a-feature-isnt-being-built) has the rest of the checklist.
+Run [`nightjar doctor`](reference/cli.md#nightjar-doctor). Under `Not building` it names each open item that carries the Go but that a run will not build. That is a Feature assigned to nobody or to someone else, one a run would skip for its `**Repo:**` line, or one it would hand back at once. It is also a Go on a Ticket that a run does not move. Each line says why and what to change. [`nightjar ui`](reference/cli.md#nightjar-ui) shows the same items in Today's Your move. [Troubleshooting](troubleshooting.md#a-feature-isnt-being-built) has the rest of the checklist.
 
 ## A Go on a Ticket
 
 A Ticket is built by its Feature, never alone, so the Go belongs on the Feature. When you give the Go to a Ticket by mistake, the run moves it. It puts the Go on the Ticket's Feature, takes it off the Ticket, and comments on both what it did, with a link to this page. The Feature is then built on that same tick when it is assigned to you; otherwise [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists it under `Not building` with the fix. A Feature that already carries the Go is not given it again: the Ticket's is only taken off, with a comment on the Ticket.
 
-This works under [`--watch`](reference/cli.md#nightjar-build) and [`--once`](reference/cli.md#nightjar-build), and only for a Go that a **trusted person** gave. Trusted is what it is for [Trusted comments](learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent): [`trusted`](reference/factory-json.md#trusted) in `factory.json` when it is set, else write access on GitHub or the Contributors group on Azure DevOps. The run asks the Tracker who last put the Go on the Ticket. A Go from anyone else, or one whose giver the Tracker cannot name, stays where it is, builds nothing, and is listed by `doctor` with the reason.
+This works under [`--watch`](reference/cli.md#nightjar-build) and [`--once`](reference/cli.md#nightjar-build), and only for a Go that a **trusted person** gave. Trusted is what it is for [Trusted comments](learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent): [`trusted`](reference/factory-json.md#trusted) in `factory.json` when it is set, else write access on GitHub or the Contributors group on Azure DevOps. The run asks the Tracker who last put the Go on the Ticket. A Go from anyone else, or one whose giver the Tracker cannot name, stays where it is, builds nothing, and is listed by `doctor` with the reason. So does a Go on an item whose parent is not a Feature the run reaches: a story under an Epic, say, or a sub-issue of an issue in another repo.
 
-[`nightjar doctor`](reference/cli.md#nightjar-doctor) says `would move the Go from Ticket #41 to its Feature, #40` and writes nothing. The Feature's Logbook records each move.
+[`nightjar doctor`](reference/cli.md#nightjar-doctor) says `would move the Go from Ticket #41 to its Feature, #40` and writes nothing. That line stands outside `Not building`, as you have nothing to do. The Feature's Logbook records each move.
 
 ## A lone issue
 

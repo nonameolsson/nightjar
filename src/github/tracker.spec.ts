@@ -1097,6 +1097,40 @@ describe('GitHubTracker across the repos of its owner', () => {
 		expect(t.reference('2').text).toBe('#2');
 	});
 
+	// a Ticket of o/r with the Go for each parent: an issue of o/r, of o/other and of p/x, each its repo's second issue or later, so its number alone names another issue of o/r
+	const parented = (of: ReturnType<typeof owned>) => {
+		const { github, other, elsewhere } = of;
+		const parents = [github, other, elsewhere].map((repo) => {
+			repo.issue({ ...go('Unrelated'), labels: [] });
+			return { repo, id: repo.issue({ ...go('Parent'), labels: [] }) };
+		});
+		for (const { repo, id } of parents) {
+			const ticket = github.issue({ ...go('A Ticket'), labels: ['factory-go'] });
+			repo.addSubIssue(id, ticket, github);
+		}
+	};
+
+	it('names the Feature of a Ticket with the Go in another repo of the owner, and none in a repo of another owner', async () => {
+		const world = owned();
+		parented(world);
+		expect((await world.t.carryingGo()).map((c) => [c.kind, c.feature])).toEqual([
+			['ticket', '2'],
+			['ticket', 'o/other#2'],
+			['ticket', undefined]
+		]);
+	});
+
+	it('names no Feature in another repo with reach "repo", where its number alone is an unrelated issue', async () => {
+		const world = owned();
+		parented(world);
+		const t = new GitHubTracker('o/r', world.github.gh, DEFAULT_SIGNAL_NAMES);
+		expect((await t.carryingGo()).map((c) => [c.kind, c.feature])).toEqual([
+			['ticket', '2'],
+			['ticket', undefined],
+			['ticket', undefined]
+		]);
+	});
+
 	it('trusts a comment by write access to the repo the issue lives in', async () => {
 		const { github, other, t } = owned();
 		const id = other.issue(go('Other one'));

@@ -104,7 +104,6 @@ import {
 	type LimitReading,
 	type PauseWork
 } from './limit.js';
-import { repoOf, reposOf, sweepNeverBuilt } from './repo-line.js';
 import type { Env } from './git.js';
 import { stopSentence, type FixStop } from './fix-stop.js';
 import { noteFor, type Logbook, type Note, type OwedWrite } from './logbook.js';
@@ -167,8 +166,8 @@ import {
 	type LeftToAPerson,
 	type PassLeft
 } from './pull-opening.js';
-import { blockingFeatures, everyTicketWaits } from './blocking-features.js';
-import { claimFaults } from './feature-faults.js';
+import { blockingFeatures } from './blocking-features.js';
+import { claimStop, unbuildableWhy } from './claim.js';
 import {
 	blockingHeadline,
 	blockingIds,
@@ -955,13 +954,14 @@ async function startFeature(
 	const show = withWorkflow(timed, chosen);
 	// a botPulls Source's Feature is built on the bot's branch, so the new versions are in it
 	const base = baseOf(feature.body);
+	const baseBranch = base !== null && 'branch' in base ? base.branch : setup.baseBranch;
 	note({
 		kind: 'buildStarted',
 		by: started === undefined ? 'go' : 'feedback',
 		...(started === undefined ? {} : { asked: started.asked }),
 		branch,
 		// the branch its own is cut from, which the Fleet shows beside the Build
-		base: base !== null && 'branch' in base ? base.branch : setup.baseBranch,
+		base: baseBranch,
 		workflow: chosen.kind === 'workflow' ? chosen.name : null,
 		...(chosen.kind === 'workflow' ? { steps: chosen.workflow.steps.map(shownStep) } : {}),
 		// the Review's round limit as this run saw it, so its Logbook map says "of M" for this run and not for today's factory.json
@@ -1011,34 +1011,30 @@ async function startFeature(
 			setup.refused === undefined ? `its Workflow cannot be used: ${chosen.why}` : setup.refused
 		);
 	}
-	if (base !== null && 'fault' in base) return unbuildable(base.fault);
-	// the repo a Feature names is read as the Base line is: a line that names none is a fault the person reads
-	const repo = repoOf(feature.body);
-	if (repo !== null && 'fault' in repo) return unbuildable(repo.fault);
-	// a Sweep holds the spec for many repos and is never built (docs/adr/0023); its Features are
-	if (reposOf(feature.body) !== null) return unbuildable(sweepNeverBuilt(id));
+	const cannot = unbuildableWhy(feature);
+	if (cannot !== null) return unbuildable(cannot);
 	// what its Tickets wait on outside it, read before any worktree, setup, Preflight or Session: a Feature none of whose Tickets can be built yet is handed back now. That is a notice, not a hold: the Go is off, and the run does not take it again by itself (docs/adr/0007). A Feedback round's build answers its pull request whatever its Tickets wait on.
 	const blocked = await blockingFeatures(tickets, tracker, deps.codeHost);
-	if (started === undefined && everyTicketWaits(tickets, blocked)) {
-		return blockedStop(deps, { feature, note, tickets }, blocked, setup.signals);
-	}
-	// the Ticket contract, as `nightjar doctor FEATURE` checks it, read before any worktree, setup, Preflight or Session, so nothing is spent on a Session bound to stop. A Feedback round's build has no Go: it hands back each Ticket that fails as it reaches it
+	// the Ticket contract, as `nightjar doctor FEATURE` checks it, is held here too, so nothing is spent on a Session bound to stop. A Feedback round's build has no Go: it hands back each Ticket that fails as it reaches it
 	if (started === undefined) {
-		const faults = claimFaults(
+		const stop = claimStop(
 			feature,
 			tickets,
 			Object.keys(setup.workflows ?? {}),
 			(n) => tracker.reference(n).text
 		);
-		if (faults.length > 0) {
-			return contractStop(deps, { feature, note, tickets }, faults, setup.signals);
+		if (stop?.kind === 'waits') {
+			return blockedStop(deps, { feature, note, tickets }, blocked, setup.signals);
+		}
+		if (stop?.kind === 'contract') {
+			return contractStop(deps, { feature, note, tickets }, stop.faults, setup.signals);
 		}
 	}
 	const tree = await deps.openWorktree(
 		setup.root,
 		setup.worktrees,
 		branch,
-		base?.branch ?? setup.baseBranch,
+		baseBranch,
 		setup.env,
 		(line) => deps.say(`${hash(id)}: ${line}`)
 	);
@@ -1264,7 +1260,7 @@ async function blockedStop(
 	return { kind: 'nothing', waiting: left };
 }
 
-// A Feature that fails the Ticket contract as the run takes it (`claimFaults`), handed back with needs info and nothing spent: its comment and Status note open with the faults, and the Logbook records them. Its Tickets keep their Signals.
+// A Feature that fails the Ticket contract as the run takes it (`claimStop` in src/claim.ts), handed back with needs info and nothing spent: its comment and Status note open with the faults, and the Logbook records them. Its Tickets keep their Signals.
 async function contractStop(
 	deps: Deps,
 	of: { readonly feature: Feature; readonly note: Note; readonly tickets: readonly Ticket[] },

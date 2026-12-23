@@ -1,14 +1,13 @@
 // A Go on a Ticket (docs/articles/the-go.md): a Ticket is built by its Feature, never alone, so the Go a trusted person gave a Ticket means its Feature. This module reads those Gos and says which a run moves to the Feature and which it leaves, and makes the move: the Go on the Feature, off the Ticket, a comment on each, and a note in the Feature's Logbook. `nightjar doctor` and Today's Your move read the same plan, and write nothing.
-import { footer } from './footer.js';
+import { DOCS_SITE, footer } from './footer.js';
 import { noteFor, type Logbook } from './logbook.js';
 import { why } from './say.js';
 import { RateLimit } from './rate-limit.js';
-import type { GoCarrier, ItemId, Tracker } from './tracker.js';
+import type { Feature, GoCarrier, ItemId, Tracker } from './tracker.js';
 import { idMark } from './view-text.js';
 
 // Where the Article that says it is, which each comment links.
-export const GO_ON_A_TICKET_URL =
-	'https://github.com/nonameolsson/nightjar/blob/main/docs/articles/the-go.md#a-go-on-a-ticket';
+export const GO_ON_A_TICKET_URL = `${DOCS_SITE}/the-go/#a-go-on-a-ticket`;
 
 // An item as the plan names it.
 interface Named {
@@ -19,7 +18,7 @@ interface Named {
 // A Go a trusted person gave a Ticket, which a run moves to the Ticket's Feature.
 export interface GoMove {
 	readonly ticket: Named;
-	readonly feature: Named;
+	readonly feature: Feature;
 	// the trusted login that gave it
 	readonly by: string;
 	// whether the Feature carries the Go already, so only the Ticket's is taken off
@@ -31,7 +30,7 @@ export interface GoMove {
 // A Go on a Ticket that a run leaves where it is, and why.
 export interface GoLeft {
 	readonly ticket: Named;
-	// the Feature that owns the Ticket, when the Tracker names it
+	// the Feature that owns the Ticket, when the Tracker names one it reaches
 	readonly feature?: ItemId;
 	// what follows "a run does not move it: "
 	readonly why: string;
@@ -71,7 +70,7 @@ export async function ticketGosOf(
 		if (c.kind !== 'ticket') continue;
 		const ticket = { id: c.id, title: c.title };
 		if (c.feature === undefined) {
-			left.push({ ticket, why: 'the Tracker names no Feature that owns the Ticket' });
+			left.push({ ticket, why: 'the Tracker names no Feature of it that this run reaches' });
 			continue;
 		}
 		const given = await giverOf(tracker, c.id);
@@ -83,7 +82,7 @@ export async function ticketGosOf(
 		if (owner !== undefined) {
 			moves.push({
 				ticket,
-				feature: { id: owner.id, title: owner.title },
+				feature: { id: owner.id, title: owner.title, body: owner.body },
 				by: given.by,
 				already: true,
 				assignees: owner.assignees
@@ -99,10 +98,10 @@ export async function ticketGosOf(
 			});
 			continue;
 		}
-		const title = (await tracker.feature?.(c.feature))?.title ?? '';
+		const feature = await tracker.feature?.(c.feature);
 		moves.push({
 			ticket,
-			feature: { id: c.feature, title },
+			feature: feature ?? { id: c.feature, title: '', body: '' },
 			by: given.by,
 			already: false,
 			assignees: standing?.assignees ?? null
@@ -111,7 +110,7 @@ export async function ticketGosOf(
 	return { moves, left };
 }
 
-// What `doctor` and the page say of a move a run would make.
+// What `doctor` says of a move a run would make.
 export const moveLine = (move: GoMove): string =>
 	move.already
 		? `would take the Go off Ticket ${idMark(move.ticket.id)}: its Feature, ${idMark(move.feature.id)}, carries it already`

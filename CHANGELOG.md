@@ -2,11 +2,11 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
-## 2026-12-23 — Improved — A Feature that fails the Ticket contract costs nothing
+## 2026-12-23 — Added — Not building: why a Feature with the Go is not built
 
-A Feature that fails the Ticket contract now comes back as soon as a run takes it, before anything is spent.
+Run `nightjar doctor` or open Today in `nightjar ui`, and see why an item with the Go is not being built.
 
-Nightjar checks the Feature before it makes a worktree, runs setup or starts a Session. It hands a failing one back with `needs-info`, and its comment and Status note list each fault, one line each. Fix them, then give the Feature the Go again. A Lone issue is checked the same way, and `nightjar doctor` with the Feature's number lets you check before you give the Go.
+Both list each open item that carries the Go and that a run will not build under Not building, with the reason and the fix: it is assigned to nobody or to someone else, a run would skip it for its `**Repo:**` line, or a run would hand it back. A Go that a trusted person gives a Ticket now moves to its Feature by itself, with a comment that says so, and the Feature builds on that tick. A Feature that fails the Ticket contract comes back as soon as a run takes it, with each fault in its comment, before setup or any Session, so it costs nothing. A Tracker module without the new optional `carryingGo` and `goGivenBy` reads still loads, and `doctor` says what it cannot tell you.
 
 Feature: #855.
 
@@ -15,16 +15,6 @@ Feature: #855.
 A Session is told the length limits of its answer before it writes it, so fewer builds are lost at the last step.
 
 Before, a Session met a limit only when Claude Code refused its answer. After a few refusals it ended with `error_max_structured_output_retries`, and the Ticket was handed back with its work set aside. Every Session's prompt now ends with the limits.
-
-## 2026-12-19 — Added — Not building: why a Feature with the Go is not built
-
-Run `nightjar doctor` or open Today in `nightjar ui`, and see why an item with the Go is not being built.
-
-`nightjar doctor` lists each open item that carries the Go and that a run will not build under `Not building`, with the reason and the fix, and Your move on Today shows the same items, each linked to its item on the Tracker. It names a Feature assigned to nobody or to someone else, the Go put on a Ticket instead of its Feature, and a Feature skipped for its `**Repo:**` line. A Tracker module without the new optional `carryingGo` read still loads, and `doctor` says it cannot list the items that are not assigned to you.
-
-A Go that a trusted person gives a Ticket now moves to its Feature by itself, with a comment on each, and the Feature builds on that tick; `doctor` says which move it would make and writes nothing. A Go from anyone else stays where it is and is listed with the reason, and a Tracker module needs the new optional `goGivenBy` read to say who gave it.
-
-Feature: #855.
 
 ## 2026-12-19 — Improved — A draft pull request that opens with what you do next
 

@@ -14,6 +14,7 @@ import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { makeFeature } from './create.js';
 import { readFeatureFile } from './feature-file.js';
 import { FakeTracker } from './fakes/tracker.js';
+import { oneRepo } from './repo-line.js';
 import { SHELF_MAX } from './tracker.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { readFactory, unendedRuns } from './status-reader.js';
@@ -109,7 +110,63 @@ describe('readUpcoming', () => {
 		expect('notBuilding' in clean).toBe(false);
 	});
 
-	it('leaves the list out, and the lists whole, when the read of the items with the Go fails', async () => {
+	it('names a Feature the run skips for its Repo line, and one it would hand back as it takes it, as doctor does', async () => {
+		const tracker = new FakeTracker('ann', () => at)
+			.add({
+				id: '1',
+				title: 'Elsewhere',
+				body: '**Repo:** o/other',
+				assignees: ['ann'],
+				signals: ['go']
+			})
+			.add({ id: '2', title: 'Audit', assignees: ['ann'], signals: ['go'], children: ['3'] })
+			.add({ id: '3', title: 'Not ready' })
+			.add({ id: '4', title: 'Export', assignees: ['ann'], signals: ['go'], children: ['5'] })
+			.add({ id: '5', title: 'Ready', signals: ['ready'] });
+		const page = {
+			tracker,
+			person: 'ann',
+			hosts: { tracker, codeHost: new FakeCodeHost() },
+			workflows: [],
+			reach: oneRepo('o/app')
+		};
+		const got = await readUpcoming(page, () => at);
+		expect(got.notBuilding).toEqual({
+			cannotSee: false,
+			items: [
+				{
+					id: '1',
+					title: 'Elsewhere',
+					why: 'would be skipped: its `**Repo:**` line names `o/other`, and this run builds in `o/app`'
+				},
+				{
+					id: '2',
+					title: 'Audit',
+					why: 'would be handed back: #3: It does not carry the ready Signal, so a build skips it; give it the Signal or close it.'
+				}
+			]
+		});
+	});
+
+	it('leaves out a Go that a run moves to its Feature by itself', async () => {
+		const tracker = fakeTracker().trust('cat');
+		tracker.giveGo('3', 'cat');
+		const got = await readUpcoming({ tracker, person: 'ann' }, () => at);
+		expect('notBuilding' in got).toBe(false);
+	});
+
+	it('says so when the Tracker cannot list the items with the Go, though it names none', async () => {
+		const { carryingGo: _gone, ...older } = fakeTracker();
+		const fake = fakeTracker();
+		const tracker: ReadingTracker = {
+			...older,
+			assignedFeatures: (person) => fake.assignedFeatures(person)
+		};
+		const got = await readUpcoming({ tracker, person: 'ann' }, () => at);
+		expect(got.notBuilding).toEqual({ items: [], cannotSee: true });
+	});
+
+	it('says why the items with the Go could not be read, and keeps the lists whole, when that read fails', async () => {
 		const tracker = fakeTracker();
 		const refusing: ReadingTracker = {
 			assignedFeatures: (person) => tracker.assignedFeatures(person),
@@ -120,7 +177,7 @@ describe('readUpcoming', () => {
 			me: () => tracker.me()
 		};
 		const got = await readUpcoming({ tracker: refusing, person: 'ann' }, () => at);
-		expect('notBuilding' in got).toBe(false);
+		expect(got.notBuilding).toEqual({ unread: 'the Tracker refused' });
 		expect(got.queue.map((q) => q.id)).toEqual(['1']);
 	});
 

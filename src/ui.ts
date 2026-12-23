@@ -198,10 +198,11 @@ import {
 } from './ui-fleet-actions.js';
 import { why } from './say.js';
 import { watchSweeps, type SweepRead, type SweepsKnown } from './ui-sweeps.js';
-import { NOT_BUILDING, type NotBuilding, type NotBuildingList } from './not-building.js';
+import { NOT_BUILDING, type NotBuilding } from './not-building.js';
 import {
 	watchTracker,
 	type FeatureDetail,
+	type NotBuildingRead,
 	type Taken,
 	type SignalWriter,
 	type TrackerLists,
@@ -422,8 +423,8 @@ type Lists =
 			readonly taken: ReadonlyMap<string, Taken> | undefined;
 			// the Blocking Features each Feature waits on, by its id, as the Tracker read found them; undefined with no Tracker read
 			readonly blocking: ReadonlyMap<string, readonly string[]> | undefined;
-			// the items that carry the Go and that a run will not build, as the Tracker read found them; absent with no Tracker read
-			readonly notBuilding?: NotBuildingList | undefined;
+			// the items that carry the Go and that a run will not build, as the Tracker read found them, or why it could not; absent with no Tracker read, and when there are none
+			readonly notBuilding?: NotBuildingRead | undefined;
 	  }
 	// what the page says in their place
 	| { readonly known: false; readonly empty: Html };
@@ -3197,14 +3198,25 @@ function notBuildingRow(item: NotBuilding, links: Links): Html {
 	return html`<article class="yrow" data-cause="unknown" data-not-building="${escape(item.id)}"><i class="cico" aria-hidden="true"></i><p class="who">${who}</p><p class="move" title="${escape(item.why)}">${escape(item.why)}</p></article>`;
 }
 
-// Today's Not building group, in Your move: the same items `nightjar doctor` lists under that heading, which carry the Go and which a run will not build, each with its reason and fix. Empty when there are none; a Tracker that cannot list the ones not assigned to the person says so under the rows.
-function notBuildingGroup(list: NotBuildingList | undefined, links: Links): Html {
-	if (list === undefined || list.items.length === 0) return html``;
-	const rows = list.items.map((item) => notBuildingRow(item, links));
-	const unseen = list.cannotSee
+// Today's Not building group, in Your move: the same items `nightjar doctor` lists under that heading, which carry the Go and which a run will not build, each with its reason and fix. Empty when there are none. A Tracker that cannot list the ones not assigned to the person says so under the rows, or alone with no row, and a read that failed says why: neither shows as an empty list.
+function notBuildingGroup(read: NotBuildingRead | undefined, links: Links): Html {
+	if (read === undefined) return html``;
+	const group = (tally: Html, body: Html) =>
+		html`<div class="cfam" data-family="decide" role="group" aria-labelledby="family-not-building"><h3 id="family-not-building"><i class="fico" aria-hidden="true"></i>${escape(NOT_BUILDING)}${tally}</h3>${body}</div>`;
+	if ('unread' in read)
+		return group(
+			html``,
+			html`<p class="meta">Could not read which items with the Go will not build: ${escape(read.unread)}</p>`
+		);
+	const rows = read.items.map((item) => notBuildingRow(item, links));
+	const unseen = read.cannotSee
 		? html`<p class="meta">This Tracker cannot list the items that carry the Go and are not assigned to you, so none of those is named here.</p>`
 		: html``;
-	return html`<div class="cfam" data-family="decide" role="group" aria-labelledby="family-not-building"><h3 id="family-not-building"><i class="fico" aria-hidden="true"></i>${escape(NOT_BUILDING)} <i class="tally">${rows.length}</i></h3><div class="rows">${joinHtml(rows)}</div>${unseen}</div>`;
+	if (rows.length === 0) return read.cannotSee ? group(html``, unseen) : html``;
+	return group(
+		html` <i class="tally">${rows.length}</i>`,
+		html`<div class="rows">${joinHtml(rows)}</div>${unseen}`
+	);
 }
 
 // A Feature's card in Done carries when it finished, which the page script holds against the window

@@ -331,7 +331,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		);
 	}
 
-	// The open issues of the Tracker's own repo that carry the Go, whoever they are assigned to, oldest first: a Feature (it has sub-issues), a Ticket (it has a parent) or a lone issue. A pull request is none, and an issue GitHub gave no sub-issue summary for cannot be placed, so it is left out.
+	// The open issues of the Tracker's own repo that carry the Go, whoever they are assigned to, oldest first: a Feature (it has sub-issues), a Ticket (it has a parent, named as its Feature only when it is in a repo the Tracker reaches) or a lone issue. A pull request is none, and an issue GitHub gave no sub-issue summary for cannot be placed, so it is left out.
 	async carryingGo(): Promise<GoCarrier[]> {
 		const query = new URLSearchParams({
 			state: 'open',
@@ -356,11 +356,15 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 			};
 			if ((i.sub_issues_summary?.total ?? 0) > 0) found.push({ ...base, kind: 'feature' });
 			else if (i.parent_issue_url) {
-				const parent = this.idOf(
-					repoOfApiUrl(i.parent_issue_url) ?? this.repo,
-					numberOf(i.parent_issue_url)
-				);
-				found.push({ ...base, kind: 'ticket', feature: parent });
+				const repo = repoOfApiUrl(i.parent_issue_url) ?? this.repo;
+				// `idOf` of an issue in a repo this Tracker does not reach is its number alone, which names another issue here
+				const reached =
+					this.reachOwner === null ? same(repo, this.repo) : same(ownerOf(repo), this.reachOwner);
+				found.push({
+					...base,
+					kind: 'ticket',
+					...(reached ? { feature: this.idOf(repo, numberOf(i.parent_issue_url)) } : {})
+				});
 			} else if (isLone(i)) found.push({ ...base, kind: 'lone' });
 		}
 		return found;

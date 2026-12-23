@@ -142,7 +142,7 @@ export function checkTickets(
 	return { tickets: checked, feature: across.feature };
 }
 
-// The faults a run hands a Feature back for as it takes it: those of `checkTickets`, but for what the build handles in its own way, which is a Ticket blocked by another Feature, and a Ticket without the ready Signal while another can be built.
+// The faults a run hands a Feature back for as it takes it: those of `checkTickets`, but for what the build handles in its own way, which is a Ticket blocked by another Feature, and a Ticket without the ready Signal while another can be built. The build skips that Ticket, so nothing of it is checked, its body neither: the others are built, and its own faults are said once it is ready.
 // One line per fault, opened by the `ref` of what has it; a Lone issue is its own one Ticket, so its lines name none. None when the Feature passes.
 export function claimFaults(
 	feature: Feature,
@@ -150,13 +150,15 @@ export function claimFaults(
 	workflows: readonly string[],
 	ref: (id: ItemId) => string
 ): string[] {
-	const own = new Set(tickets.map((t) => t.id));
 	const othersBuild = startable(tickets, new Set()).length > 0;
-	// the Tickets as the check reads them here, without what the build handles
-	const checked = tickets.map((t) => ({
+	const taken = othersBuild
+		? tickets.filter((t) => !t.open || t.signals.includes('ready'))
+		: tickets;
+	const own = new Set(taken.map((t) => t.id));
+	// the Tickets as the check reads them here, without what the build handles: a wait on a Ticket it skips, or on one of another Feature, is no fault
+	const checked = taken.map((t) => ({
 		...t,
-		blockedBy: t.blockedBy.filter((b) => own.has(b.id)),
-		signals: othersBuild ? [...t.signals, 'ready' as const] : t.signals
+		blockedBy: t.blockedBy.filter((b) => own.has(b.id))
 	}));
 	const checks = checkTickets(feature, checked, workflows, ref);
 	const named = (id: ItemId, fault: string) =>
