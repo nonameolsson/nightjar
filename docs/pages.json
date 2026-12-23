@@ -104,7 +104,10 @@
 	],
 	"diagnose": [
 		"diagnose-a-stuck-feature-nightjar-diagnose",
-		"repair-an-older-ledger-nightjar-repair-ledger"
+		"find-out-why-it-stopped",
+		"is-it-safe-to-paste",
+		"repair-an-older-ledger-nightjar-repair-ledger",
+		"what-the-case-file-holds"
 	],
 	"explore": [
 		"find-a-bugs-cause-nightjar-explore",
@@ -714,6 +717,8 @@
 	"retro": [
 		"corrections",
 		"learn-from-failures-nightjar-retro",
+		"run-one-and-build-what-it-proposes",
+		"see-whether-the-last-one-helped",
 		"what-it-costs",
 		"what-it-reads",
 		"what-it-writes"
@@ -798,7 +803,12 @@
 	"survey": [
 		"find-code-that-is-hard-to-change-nightjar-survey",
 		"make-this-the-feature",
-		"the-survey-tab"
+		"run-one-and-pick-a-refactor",
+		"say-which-files-are-source-and-tests",
+		"the-survey-tab",
+		"what-it-costs",
+		"what-it-looks-for",
+		"what-it-writes"
 	],
 	"talk-back": [
 		"a-conflict-fix-nightjar-merges-your-base-in",
