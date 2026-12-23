@@ -10,6 +10,7 @@
 		"survey.ts",
 		"page.ts",
 		"feature.ts",
-		"glance.ts"
+		"glance.ts",
+		"scrollers.ts"
 	]
 }

@@ -1,0 +1,20 @@
+/* A forced palette (Windows' high contrast mode) paints every background in Canvas, so a mark drawn as a filled shape or a masked icon would go blank: each takes the system's text colour and keeps its shape, which tells its state with its words. A half-filled mark is a gradient, which the palette drops, so it opts out and is drawn in the system's own two colours. Last but for motion, so it outranks each mark's hue. */
+@media (forced-colors: active) {
+	/* the icons and the marks that are one flat shape */
+	.mark::before, .side a::before, .side a::after, .view-head > i::before, .bico::before, .fico::before, .cico, a.act::before, a.act::after, a.ext::before, a.ext::after, .bmark::before, .bmark::after, .prk:is(.draft, .published, .merged), .held-mark, .ask-mark, .over-mark, .queue .sm, .delta .arrow, .rework-key, .first h3::before, .columns li i, .columns li i::before, .mover .mv, .tab::before, .gm, .overview h2::before, .band .label::before, .tmark, .egg, .lostbar i, .meter i { background-color: CanvasText !important; }
+	/* those whose shape is an edge stay hollow */
+	.mat[data-state="shelf"] .tab::before, tr:is([data-group="shelf"], [data-state="shelf"]) .gm, .overview section#shelf > h2::before, .egg.notStarted { background-color: Canvas !important; border-color: CanvasText; }
+	.mat[data-state="building"] .tab::before, tr:is([data-group="building"], [data-state="building"]) .gm, .overview section#current > h2::before, .egg.building { background: conic-gradient(CanvasText 0 50%, Canvas 0) !important; border-color: CanvasText; forced-color-adjust: none; }
+	.tmark[data-trouble="costly"] { background: linear-gradient(90deg, CanvasText 0 80%, Canvas 80%) !important; border-color: CanvasText; forced-color-adjust: none; }
+	/* a Step's piece of the bar keeps its pattern: whole, striped, broken, half, dashed */
+	.seg { --built: CanvasText; --fault: CanvasText; --ask: CanvasText; --blue: CanvasText; --pending: CanvasText; forced-color-adjust: none; }
+	/* what is drawn on a filled mark is cut out of it */
+	.egg::after { border-color: Canvas; }
+	.egg.need::before, .egg.need::after { background-color: Canvas; }
+	/* an edge that is only room, not a line */
+	.table tbody tr.group:not([data-lead="true"]) th { border-top-color: Canvas !important; }
+	/* what is chosen: the entry the person is at, and a pressed button */
+	.side a[aria-current="page"], :is(.windows, .wf-views, .chips, .filters) button[aria-pressed="true"], button.stat[aria-pressed="true"], .wf-nav a[aria-current="page"], .tx-list a[aria-current="true"] { background: Highlight !important; color: HighlightText !important; forced-color-adjust: none; }
+	:is(.side a[aria-current="page"], :is(.windows, .wf-views, .chips, .filters) button[aria-pressed="true"], button.stat[aria-pressed="true"], .wf-nav a[aria-current="page"], .tx-list a[aria-current="true"]) * { color: HighlightText; }
+	.side a[aria-current="page"]::before, .side a[aria-current="page"] :is(.held-mark, .bmark::before), button[aria-pressed="true"] :is(.held-mark, .bmark::before) { background-color: HighlightText !important; }
+}

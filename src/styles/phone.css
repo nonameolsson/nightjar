@@ -10,7 +10,6 @@
 	.prose { padding-top: var(--space-5); }
 	.prose h1 { font-size: var(--text-2xl); }
 	#top header > .state + .read { margin-left: 0; }
-	.fleet tr.fline td.col-title small:not(.why, .fmove) { display: none; }
 	/* a Workflows row on a phone: each fact a line, its name in Muted before it */
 	.wf-row .wf-sum { gap: var(--space-1); grid-template-columns: minmax(0, 1fr); }
 	.wf-row .wf-sum > div { display: grid; gap: var(--space-2); grid-template-columns: 7.5rem minmax(0, 1fr); }
@@ -61,55 +60,6 @@
 	.table td.progress .cell:empty { display: none; }
 	.table td.progress { display: flex; flex-direction: column; gap: var(--space-1); }
 	.table td.progress:not(:has(.cell:not(:empty))):not(:has(.ra)) { display: none; }
-	/* the Fleet stacks each line as a block, not a table that scrolls sideways: the latest Build's state with when it ended and its cost, then the id and title, then the run of marks and the Standing, then the actions; the column heads go, as each line says what it holds */
-	.fleet .scroll table { min-width: 0; }
-	.fleet .scroll > table, .fleet .scroll > table > tbody, .fleet tr.fbuilds > td, .fleet table.builds, .fleet table.builds > tbody { display: block; }
-	.fleet .scroll > table > thead, .fleet table.builds > thead { display: none; }
-	.fleet .scroll > table > tbody > tr:not([hidden]) > td, .fleet table.builds > tbody > tr > td { border: 0; max-width: none; min-width: 0; padding: 0; width: auto; }
-	.fleet :is(.scroll > table > tbody > tr, table.builds > tbody > tr) > td:empty { display: none; }
-	.fleet .scroll > table > tbody > tr:not([hidden]) { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: var(--space-0_5) var(--space-2); height: auto; padding: var(--space-1_5) var(--space-2); }
-	/* the id and the title share one line on a baseline; what is under the title (why it ended, its Steps) takes a line of its own from the line's left edge */
-	.fleet tr.fline:not([hidden]) { grid-template-areas: "state state time cost" "id title title title" "steps steps steps steps" "sub sub sub sub" "run run stand stand" "act act act act"; grid-template-columns: auto minmax(0, 1fr) auto auto; }
-	.fleet tr.fline > td:nth-child(1) { grid-area: state; }
-	.fleet tr.fline > td:nth-child(2) { align-self: baseline; grid-area: id; }
-	.fleet tr.fline > td.col-title, .fleet tr.fline > td.col-title > .cell { display: contents; }
-	.fleet tr.fline > td.col-title > .cell > .clip { align-self: baseline; grid-area: title; }
-	.fleet tr.fline > td.col-title > .cell > :not(.clip, .whys) { grid-area: steps; max-width: none; }
-	.fleet tr.fline > td.col-title > .cell > .whys { display: block; grid-area: sub; padding-top: var(--space-0_5); }
-	.fleet .scroll > table > tbody > tr.fwhy { display: none; }
-	.fleet tr.fline > td.col-run { grid-area: run; }
-	.fleet tr.fline > td:nth-child(5) { grid-area: stand; justify-self: end; }
-	.fleet tr.fline > td.col-time { grid-area: time; }
-	.fleet tr.fline > td.cost { grid-area: cost; }
-	.fleet tr.fline > td.col-act { background: none; box-shadow: none; grid-area: act; position: static; }
-	/* a stacked line's actions pack from its left edge in the slots' order, no gap kept for a button that is not there; the one its Cause's move names takes the row's spare width */
-	.fleet tr.fline > td.col-act .cell { display: flex; flex-wrap: wrap; gap: var(--space-1_5) var(--space-2); }
-	.fleet tr.fline > td.col-act button.fact { flex: 0 0 auto; min-width: 6rem; width: auto; }
-	.fleet tr.fline > td.col-act button.fact[data-suggested] { flex: 1 1 auto; }
-	/* what a press said follows its line as a block of its own, on the line's wash, the line's rule beneath it */
-	.fleet .scroll > table > tbody > tr.fres:not([hidden]) { display: block; padding: 0 var(--space-2) var(--space-2); }
-	.fleet .scroll > table > tbody > tr.fline:has(+ tr.fres:not([hidden]), + tr.fwhy + tr.fres:not([hidden])) { border-bottom: 0; }
-	.fleet .buildrun { margin-left: calc(-1 * var(--space-1)); }
-	.fleet .scroll > table > tbody > tr.fbuilds:not([hidden]) { display: block; padding: 0; }
-	.fleet tr.fbuilds > td { padding: 0 0 var(--space-1_5) var(--space-4); }
-	.fleet table.builds > tbody > tr:not([hidden]) { align-items: center; border-top: 1px solid var(--line); display: grid; gap: var(--space-0_5) var(--space-2); grid-template-areas: "kind kind started started" "state base time cost" "out out out out" "links links links links"; grid-template-columns: minmax(0, 1fr) auto auto auto; height: auto; padding: var(--space-1_5) var(--space-2) var(--space-1_5) 0; }
-	.fleet table.builds > tbody > tr > td:nth-child(1) { grid-area: kind; }
-	.fleet table.builds > tbody > tr > td:nth-child(2) { grid-area: state; }
-	.fleet table.builds > tbody > tr > td:nth-child(3) { grid-area: base; }
-	.fleet table.builds > tbody > tr > td:nth-child(4) { grid-area: started; justify-self: end; }
-	.fleet table.builds > tbody > tr > td:nth-child(5) { grid-area: time; }
-	.fleet table.builds > tbody > tr > td:nth-child(6) { grid-area: cost; }
-	.fleet table.builds > tbody > tr > td.col-outcome { grid-area: out; }
-	.fleet table.builds > tbody > tr > td.col-links { grid-area: links; }
-	.fleet table.builds > tbody > tr > td.col-links .cell, .sweepgrid tr > td.col-links .cell { justify-content: flex-start; }
-	.sweepgrid tbody tr:not([hidden]) { grid-template-areas: "title title title title" "repo repo repo repo" "state draft checks release" "links links links links"; grid-template-columns: auto auto auto minmax(0, 1fr); }
-	.sweepgrid tbody td.col-repo { grid-area: repo; }
-	.sweepgrid tbody td.col-title { grid-area: title; }
-	.sweepgrid tbody td.col-bstate { grid-area: state; }
-	.sweepgrid tbody td.col-draft { grid-area: draft; }
-	.sweepgrid tbody td.col-checks { grid-area: checks; }
-	.sweepgrid tbody td.col-release { grid-area: release; }
-	.sweepgrid tbody td.col-links { grid-area: links; }
 	/* the Overview's Pull request and Merged rows: where the facts and the pull request do not fit beside the title they start the next line together, from the left, not hanging at the right */
 	.overview :is(#pull, #merged) li > .end { flex-wrap: wrap; margin-left: 0; row-gap: var(--space-1); white-space: normal; }
 	.overview :is(#pull, #merged) li > button.open { flex: 1 1 auto; }

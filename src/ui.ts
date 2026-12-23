@@ -300,6 +300,7 @@ import { sessionContext, sessionResults, type CheckResult } from './session-cont
 import { contextHtml, resultsHtml, verdictHtml } from './ui-session-context.js';
 import { compareWith, triesOf } from './session-compare.js';
 import { pageStreams } from './ui-streams.js';
+import { sendText, streamTo } from './ui-gzip.js';
 import { viewPatch, viewPatched } from './view-patch.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
@@ -318,6 +319,7 @@ import {
 	browserScript,
 	joinScripts,
 	MORPH_SCRIPT,
+	SCROLLERS_SCRIPT,
 	serverValues,
 	type Script
 } from './browser-script.js';
@@ -4236,6 +4238,7 @@ ${scriptElement(FEATURE_SCRIPT)}
 ${scriptElement(GLANCE_SCRIPT)}
 ${scriptElement(MORPH_SCRIPT)}
 ${scriptElement(WHATS_NEW_SCRIPT)}
+${scriptElement(SCROLLERS_SCRIPT)}
 </body>
 </html>
 `;
@@ -5327,7 +5330,8 @@ export function handbookPage(
 				...docsSearch.SEARCH_FUNCTIONS
 			}),
 			HANDBOOK_SCRIPT,
-			TERM_SCRIPT
+			TERM_SCRIPT,
+			SCROLLERS_SCRIPT
 		]
 	});
 	return { status: got.status, page };
@@ -5769,6 +5773,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		return repo === undefined ? [] : buildActions(where.feature, where.build, repo, repos, goes);
 	};
 	const streamSession = (
+		req: IncomingMessage,
 		res: ServerResponse,
 		id: string,
 		at = o.root,
@@ -5804,14 +5809,30 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			previous = JSON.stringify({ head: update.head, view, done: update.done });
 			return previous;
 		};
-		listen(res, `/sessions/${id}#${String(followers++)}`, render, { over: () => done, json: true });
-	};
-	const htmlHead = (res: ServerResponse, status: number, live: boolean) =>
-		res.writeHead(status, {
-			'content-type': 'text/html; charset=utf-8',
-			'cache-control': 'no-store',
-			'content-security-policy': html`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src 'self' data:; font-src 'self'; manifest-src 'self'`
+		listen(streamTo(req, res), `/sessions/${id}#${String(followers++)}`, render, {
+			over: () => done,
+			json: true
 		});
+	};
+	const sendPage = (
+		req: IncomingMessage,
+		res: ServerResponse,
+		status: number,
+		live: boolean,
+		page: string
+	) => {
+		sendText(
+			req,
+			res,
+			status,
+			{
+				'content-type': 'text/html; charset=utf-8',
+				'cache-control': 'no-store',
+				'content-security-policy': html`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src 'self' data:; font-src 'self'; manifest-src 'self'`
+			},
+			page
+		);
+	};
 	// the app's manifest and icons, drawn once
 	const icons = new Map<string, Buffer>();
 	const icon = (path: string) => {
@@ -6059,7 +6080,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			});
 			res.end(req.method === 'HEAD' ? undefined : file?.body);
 		} else if (req.url === '/events') {
-			listen(res, '/', panelsNow);
+			listen(streamTo(req, res), '/', panelsNow);
 		} else if (o.feature !== undefined && pathOf(req.url) === FEATURE_PATH) {
 			// read from the Tracker as the panel opens; the read gives no Signal and writes nothing
 			const links = linksFor(o.root, origin);
@@ -6087,11 +6108,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			});
 		} else if (pathOf(req.url) === '/') {
 			// the page with a query is the page: `/?repo=<name>#fleet` is the sidebar's link to one repo's Fleet, which the page's script reads
-			htmlHead(res, 200, true);
-			if (req.method === 'HEAD') res.end();
+			if (req.method === 'HEAD') sendPage(req, res, 200, true, '');
 			else {
 				const { panels, counts } = drawNow();
-				res.end(PAGE(panels, linksFor(o.root, origin), counts));
+				sendPage(req, res, 200, true, PAGE(panels, linksFor(o.root, origin), counts));
 			}
 		} else if (
 			pathOf(req.url) === HANDBOOK_PATH ||
@@ -6105,20 +6125,17 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				url.searchParams.get('from'),
 				linksFor(o.root, origin)
 			);
-			htmlHead(res, status, false);
-			res.end(req.method === 'HEAD' ? undefined : page);
+			sendPage(req, res, status, false, page);
 		} else if (pathOf(req.url) === WORKFLOWS_PATH) {
-			htmlHead(res, 200, false);
 			// the page reads each Step's prompt file, which takes a turn
 			void workflowsPage(o.root, linksFor(o.root, origin), sideNow()).then(
-				(page) => res.end(req.method === 'HEAD' ? undefined : page),
+				(page) => {
+					sendPage(req, res, 200, false, page);
+				},
 				() => res.destroy()
 			);
 		} else if (pathOf(req.url) === CHANGELOG_PATH) {
-			htmlHead(res, 200, false);
-			res.end(
-				req.method === 'HEAD' ? undefined : changelogPage(linksFor(o.root, origin), sideNow())
-			);
+			sendPage(req, res, 200, false, changelogPage(linksFor(o.root, origin), sideNow()));
 		} else if (pathOf(req.url).startsWith(html`${TEMPLATES_PATH}/`)) {
 			// one segment after the templates' path, decoded, which names a shipped template
 			let name: string | null;
@@ -6133,8 +6150,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			}
 			void templatePage(o.root, name, linksFor(o.root, origin), sideNow()).then(
 				({ status, page }) => {
-					htmlHead(res, status, false);
-					res.end(req.method === 'HEAD' ? undefined : page);
+					sendPage(req, res, status, false, page);
 				},
 				() => res.destroy()
 			);
@@ -6152,8 +6168,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			}
 			void workflowPage(o.root, anchor, linksFor(o.root, origin), sideNow()).then(
 				({ status, page }) => {
-					htmlHead(res, status, false);
-					res.end(req.method === 'HEAD' ? undefined : page);
+					sendPage(req, res, status, false, page);
 				},
 				() => res.destroy()
 			);
@@ -6201,11 +6216,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				);
 			} else if (repo !== null && at !== null) {
 				if (events !== undefined) {
-					listen(res, `/features/${id}?repo=${repo}&from=${from ?? ''}`, () =>
+					listen(streamTo(req, res), `/features/${id}?repo=${repo}&from=${from ?? ''}`, () =>
 						otherLogbookNow(id, at, from)
 					);
 				} else {
-					htmlHead(res, 200, true);
 					const page = logbookPage(
 						readLogbook(at, id),
 						factoryAt(at),
@@ -6221,12 +6235,13 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						new Map(),
 						reviewFixRounds(at)
 					);
-					res.end(req.method === 'HEAD' ? undefined : page);
+					sendPage(req, res, 200, true, page);
 				}
 			} else if (events !== undefined) {
-				listen(res, `/features/${id}?from=${from ?? ''}`, () => logbookNow(id, from));
+				listen(streamTo(req, res), `/features/${id}?from=${from ?? ''}`, () =>
+					logbookNow(id, from)
+				);
 			} else {
-				htmlHead(res, 200, true);
 				const links = fromView(linksFor(o.root, origin), from);
 				const page = logbookPage(
 					readLogbook(o.root, id),
@@ -6243,7 +6258,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					sentReplies(o.root, id),
 					reviewFixRounds(o.root)
 				);
-				res.end(req.method === 'HEAD' ? undefined : page);
+				sendPage(req, res, 200, true, page);
 			}
 		} else if (req.url?.startsWith('/sessions/')) {
 			// `<id>`, `<id>/events` or `<id>/lines/<passage-n|call-n>`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a Transcript
@@ -6295,7 +6310,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			}
 			if (events !== undefined) {
 				if (followed === null) res.writeHead(404).end();
-				else streamSession(res, id, at, from);
+				else streamSession(req, res, id, at, from);
 				return;
 			}
 			const links = fromView(linksAt(at), from);
@@ -6317,8 +6332,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				}
 				const other = followSession(at, ok.other, null, pidIsAlive);
 				if (other === null) {
-					htmlHead(res, 404, false);
-					res.end(req.method === 'HEAD' ? undefined : noSessionPage(ok.other, links, counts));
+					sendPage(req, res, 404, false, noSessionPage(ok.other, links, counts));
 					return;
 				}
 				compared = {
@@ -6362,8 +6376,13 @@ export function startUi(o: UiOptions): Promise<Ui> {
 							);
 			}
 			// a Session's own page asks for each line's detail as it is selected, so it may fetch from this server, as a live page's events and a press of its actions do
-			htmlHead(res, followed === null ? 404 : 200, followed !== null && compared === null);
-			res.end(req.method === 'HEAD' ? undefined : page);
+			sendPage(
+				req,
+				res,
+				followed === null ? 404 : 200,
+				followed !== null && compared === null,
+				page
+			);
 		} else {
 			res.writeHead(404).end();
 		}
