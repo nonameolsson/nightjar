@@ -734,12 +734,12 @@
 						<picture>
 							<source
 								media="(max-width: 640px)"
-								srcset="pictures/today-phone.jpg"
+								srcset="images/today-phone.jpg"
 								width="780"
 								height="796"
 							/>
 							<img
-								src="pictures/today.jpg"
+								src="images/today.jpg"
 								width="2040"
 								height="1120"
 								loading="lazy"
@@ -1008,7 +1008,7 @@
 					<footer>
 						<span class="mark">Nightjar</span>
 						<a href="https://github.com/nonameolsson/nightjar">GitHub</a>
-						<a href="https://nonameolsson.github.io/nightjar/">Documentation</a>
+						<a href="https://nonameolsson.github.io/nightjar/docs/">Documentation</a>
 						<a href="https://github.com/nonameolsson/nightjar/blob/main/LICENSE">MIT licence</a>
 					</footer>
 				</div>
@@ -1016,6 +1016,9 @@
 		</main>
 
 		<script>
+			// The docs were at this address first: an anchor this page lacks is one of theirs.
+			if (location.hash !== '' && !document.getElementById(location.hash.slice(1)))
+				location.replace(`docs/${location.hash}`);
 			{
 				for (const button of document.querySelectorAll('[data-copy]')) {
 					button.addEventListener('click', async () => {

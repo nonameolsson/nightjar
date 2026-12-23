@@ -530,7 +530,7 @@ describe("an Exploration's comment", () => {
 			'**Next step**\n\n1. Read the write-up above',
 			'add `factory-go`',
 			'add `factory-explore` again (keep it assigned to you)',
-			'_Built by [Nightjar](https://nonameolsson.github.io/nightjar/explore/)._'
+			'_Built by [Nightjar](https://nonameolsson.github.io/nightjar/docs/explore/)._'
 		].map((part) => text.indexOf(part));
 		expect(order.every((at) => at >= 0)).toBe(true);
 		expect([...order].sort((a, b) => a - b)).toEqual(order);

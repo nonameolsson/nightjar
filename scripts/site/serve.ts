@@ -11,6 +11,8 @@ const TYPES: Readonly<Record<string, string>> = {
 	'.js': 'text/javascript; charset=utf-8',
 	'.json': 'application/json; charset=utf-8',
 	'.png': 'image/png',
+	'.jpg': 'image/jpeg',
+	'.woff2': 'font/woff2',
 	'.svg': 'image/svg+xml',
 	'.css': 'text/css; charset=utf-8'
 };

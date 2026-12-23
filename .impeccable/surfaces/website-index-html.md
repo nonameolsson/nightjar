@@ -11,7 +11,7 @@ Scope: `website/`, one static page that shows Nightjar to people who have never 
 
 Constraints: every claim comes from the README and the Articles. The demo night, the pull request and the picture are sample data, and the page says so. It has its own visual world, apart from `DESIGN.md`, which is the `nightjar ui` page's. The brand stays a wordmark set in type.
 
-Open: where it is served from beside the docs site.
+Served at the root of the site, with the docs under `docs/` (ADR 0060).
 
 ## Direction contract
 
