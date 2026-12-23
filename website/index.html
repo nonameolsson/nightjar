@@ -20,8 +20,8 @@
 			<div class="in">
 				<a class="mark" href="#top">Nightjar</a>
 				<nav aria-label="Page">
-					<a href="#stops">The shift</a>
-					<a href="#arrival">The piece</a>
+					<a href="#stops">The night</a>
+					<a href="#arrival">The morning</a>
 					<a href="#rules">Care label</a>
 					<a class="keep" href="https://github.com/nonameolsson/nightjar">GitHub</a>
 				</nav>
@@ -31,9 +31,9 @@
 				<h1>The night shift for your backlog</h1>
 				<div>
 					<p class="lead">
-						Write the work as an issue. When you leave for the day, give it the Go. Nightjar has
-						Claude Code build it on your own machine, runs your tests on every piece, and has a
-						draft pull request ready by morning.
+						Write the work up as an issue and give it the Go when you leave for the day. Nightjar
+						has Claude Code build it on your own machine and runs your tests on every piece. By
+						morning there’s a draft pull request waiting for you.
 					</p>
 					<div class="cmd">
 						<code id="c0">npm i -g @nonameolsson/nightjar</code>
@@ -569,7 +569,7 @@
 					<div class="in">
 						<p>
 							<b id="hour">07:30</b
-							><span id="stage">A draft pull request, ready for your review.</span>
+							><span id="stage">A draft pull request is ready for your review.</span>
 						</p>
 						<button type="button" id="again" class="again">Play the night again</button>
 					</div>
@@ -579,24 +579,24 @@
 
 		<main>
 			<section class="in why">
-				<h2>You were never meant to stand on the factory floor all evening</h2>
+				<h2>You shouldn’t have to babysit a coding agent all evening</h2>
 				<div>
 					<p>
-						A coding agent can do the small, well-understood work in your backlog. But it stops to
-						ask, it loses the thread, and it calls out “done” with the tests red. So you stand
-						beside it, and it runs only as long as you do.
+						A coding agent can handle the small, well-understood jobs in your backlog, but somebody
+						has to stay with it. It stops to ask questions, loses the thread, or tells you it’s done
+						while the tests are red. When you go home, it stops too.
 					</p>
 					<p>
-						<strong>Nightjar starts from your order.</strong> You say what you want and what counts
-						as done. It holds the agent to that until your own tests agree, or until there is
-						something only you can answer.
+						With Nightjar you write down what you want and what counts as done, and then you can
+						leave. It keeps the agent at it until your own tests pass, or until it hits a question
+						only you can answer.
 					</p>
 				</div>
 			</section>
 
 			<section class="route" id="stops">
 				<div class="in">
-					<h2>From the Go to the finished piece</h2>
+					<h2>What happens overnight</h2>
 					<div class="line">
 						<div class="track" aria-hidden="true"><i></i></div>
 						<ol>
@@ -605,8 +605,8 @@
 								<div>
 									<h3>You give the Go</h3>
 									<p>
-										Assign the issue to yourself and add one label. Nothing else ever starts a
-										build, so the rest of your issues are safe.
+										Assign the issue to yourself and add one label. Nothing else starts a build, so
+										Nightjar leaves the rest of your issues alone.
 									</p>
 								</div>
 								<p class="proof">
@@ -616,10 +616,10 @@
 							<li>
 								<time>18:12</time>
 								<div>
-									<h3>It works in a room of its own</h3>
+									<h3>The agent works in a sandbox</h3>
 									<p>
-										Nightjar makes a copy of your repo and shuts the agent in a sandbox with no
-										network. It can’t push, install or touch your checkout.
+										Nightjar makes a copy of your repo and runs the agent there, with no network. It
+										can’t push, install anything or touch your checkout.
 									</p>
 								</div>
 								<ul class="proof">
@@ -632,9 +632,9 @@
 								<div>
 									<h3>Your tests decide</h3>
 									<p>
-										After each Ticket, Nightjar runs your repo’s own check. Red goes back to be
-										fixed, with the failures attached. Green becomes one commit, and the next Ticket
-										starts.
+										Nightjar runs your repo’s own check after each Ticket. If it fails, the agent
+										gets the failures back to fix. Once it passes, the work becomes one commit and
+										the next Ticket starts.
 									</p>
 								</div>
 								<ul class="proof">
@@ -645,10 +645,11 @@
 							<li>
 								<time>19:40</time>
 								<div>
-									<h3>Two inspectors hold it to the light</h3>
+									<h3>Two fresh agents review it</h3>
 									<p>
-										They didn’t write the code. One reads the change against your coding rules, the
-										other against what you asked for. What can be fixed is fixed before you see it.
+										Neither of them wrote the code. One reads the change against your coding rules,
+										the other against what you asked for. Whatever they find that an agent can fix
+										gets fixed before you see it.
 									</p>
 								</div>
 								<ul class="proof">
@@ -661,10 +662,10 @@
 							<li>
 								<time>23:05</time>
 								<div>
-									<h3>One question doesn’t stop the line</h3>
+									<h3>Questions wait for you on the issue</h3>
 									<p>
-										If the next Feature has a question, it asks in a comment on the issue and waits
-										for you. The rest of your queue keeps moving.
+										If the next Feature needs an answer from you, Nightjar asks in a comment and
+										gets on with the rest of the queue.
 									</p>
 								</div>
 								<p class="proof">
@@ -674,10 +675,10 @@
 							<li class="you">
 								<time>07:30</time>
 								<div>
-									<h3>You sign for it</h3>
+									<h3>You review the draft</h3>
 									<p>
-										A draft pull request, one commit per Ticket, tests passed. Nightjar stops here
-										on purpose: the merge is yours.
+										You get a draft pull request with one commit per Ticket and your tests passing.
+										Nightjar never merges it, so that part is up to you.
 									</p>
 								</div>
 							</li>
@@ -688,7 +689,7 @@
 
 			<section class="arrival" id="arrival">
 				<div class="in">
-					<h2>The finished piece</h2>
+					<h2>What you find in the morning</h2>
 					<div class="two">
 						<article class="pr" aria-label="An example draft pull request">
 							<h3>Sign-in page fixes <span>#51, draft</span></h3>
@@ -717,16 +718,16 @@
 						</article>
 						<div class="notes">
 							<p>
-								<b>Decisions first.</b> It opens with what only you can settle. Reply “a” and
-								Nightjar carries it out.
+								<b>Your decisions come first.</b> The pull request opens with whatever only you can
+								settle. Reply “a” and Nightjar carries it out.
 							</p>
 							<p>
-								<b>Guesses in the open.</b> Every gap the agent filled by itself is listed, so you
-								know where to look twice.
+								<b>It tells you what it guessed.</b> If the Ticket left something out and the agent
+								filled it in, it’s on the list, so you know what to double-check.
 							</p>
 							<p>
-								<b>Returns welcome.</b> Request changes as you would from a colleague, and a new
-								commit answers you.
+								<b>You can send it back.</b> Request changes as you would from a colleague, and
+								Nightjar answers with a new commit.
 							</p>
 						</div>
 					</div>
@@ -747,9 +748,9 @@
 							/>
 						</picture>
 						<figcaption>
-							<b>The foreman’s desk.</b> <code>nightjar ui</code> shows what needs you, what is
-							building and what got done. When something stopped, it names the cause and your next
-							move. Sample data, like the pull request above.
+							<code>nightjar ui</code> shows what’s waiting for you, what’s building and what got
+							done. If something stopped, it tells you why and what to do next. This is sample data,
+							and so is the pull request above.
 						</figcaption>
 					</figure>
 				</div>
@@ -765,7 +766,7 @@
 							</svg>
 							<div>
 								<h3>Do not merge</h3>
-								<p>It never does. The last word on your code is yours.</p>
+								<p>Nightjar never does. You decide what goes in.</p>
 							</div>
 						</li>
 						<li>
@@ -774,7 +775,7 @@
 							</svg>
 							<div>
 								<h3>Start by hand only</h3>
-								<p>No Go from you, no work.</p>
+								<p>It doesn’t build anything until you give the Go.</p>
 							</div>
 						</li>
 						<li>
@@ -794,7 +795,7 @@
 							</svg>
 							<div>
 								<h3>Do not overspend</h3>
-								<p>Every Ticket has a cost limit, and you set one for the day.</p>
+								<p>Every Ticket has a cost limit, and you set another for the day.</p>
 							</div>
 						</li>
 						<li>
@@ -803,7 +804,7 @@
 							</svg>
 							<div>
 								<h3>Rest when used up</h3>
-								<p>When your Claude plan runs out it pauses, and goes on after the reset.</p>
+								<p>If your Claude plan runs out, it pauses and carries on after the reset.</p>
 							</div>
 						</li>
 						<li>
@@ -812,19 +813,19 @@
 							</svg>
 							<div>
 								<h3>Made at home</h3>
-								<p>Your machine, your logins, your Claude plan.</p>
+								<p>It runs on your machine, with your logins and your Claude plan.</p>
 							</div>
 						</li>
 					</ul>
 					<p class="made">
-						Nightjar. 100% open source. One size fits most repos: GitHub or Azure DevOps.
+						Nightjar is 100% open source. One size fits most repos, on GitHub or Azure DevOps.
 					</p>
 				</div>
 			</section>
 
 			<section class="more">
 				<div class="in">
-					<h2>Also made here</h2>
+					<h2>What else it can do</h2>
 					<ul>
 						<li>
 							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
@@ -852,7 +853,9 @@
 								</g>
 							</svg>
 							<h3>Find a bug’s cause</h3>
-							<p>It posts what it found on the issue, and builds nothing.</p>
+							<p>
+								It looks into the issue and posts what it found there, without building anything.
+							</p>
 						</li>
 						<li>
 							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
@@ -874,7 +877,10 @@
 								/>
 							</svg>
 							<h3>Add your own steps</h3>
-							<p>Such as a security scan. Fifteen Workflows come ready.</p>
+							<p>
+								Add a security scan, say, or start from one of the fifteen Workflows that come with
+								it.
+							</p>
 						</li>
 						<li>
 							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
@@ -918,7 +924,7 @@
 								/>
 							</svg>
 							<h3>Keep drafts mergeable</h3>
-							<p>It can mend red CI and conflicts until you step in.</p>
+							<p>It can fix red CI and merge conflicts on its drafts until you step in.</p>
 						</li>
 						<li>
 							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
@@ -937,8 +943,8 @@
 									<path d="M14 68h18v18H14zM51 68h18v18H51zM88 68h18v18H88z" fill="#ffd766" />
 								</g>
 							</svg>
-							<h3>Run many factories</h3>
-							<p>Many repos from one machine, several Features side by side.</p>
+							<h3>Build in many repos</h3>
+							<p>One machine can look after many repos and build several Features side by side.</p>
 						</li>
 						<li>
 							<svg class="tile" viewBox="0 0 320 170" aria-hidden="true">
@@ -959,7 +965,7 @@
 								<circle cx="240" cy="108" r="5" fill="#fff" />
 							</svg>
 							<h3>Ask from Claude Code</h3>
-							<p>Why did a build stop? Get the answer in the conversation.</p>
+							<p>Ask why a build stopped and get the answer right there in the conversation.</p>
 						</li>
 					</ul>
 				</div>
@@ -967,7 +973,7 @@
 
 			<section class="board" id="start">
 				<div class="in">
-					<h2>Open your own factory tonight</h2>
+					<h2>Try it tonight</h2>
 					<div class="plant">
 						<div class="roof" aria-hidden="true"></div>
 						<div class="ticket">
@@ -996,11 +1002,12 @@
 							</ol>
 							<div class="stub">
 								<p>
-									<b>Ten minutes to the first piece.</b> Setup suggests a small, safe Feature to
-									try: a line in your README.
+									<b>Setup and your first build take about ten minutes.</b> Nightjar suggests a
+									small, safe Feature to try, a line in your README.
 								</p>
 								<p>
-									macOS, Linux or WSL2. Node 24. GitHub or Azure DevOps. Claude Code, signed in.
+									You need Node 24 on macOS, Linux or WSL2, a repo on GitHub or Azure DevOps, and
+									Claude Code signed in.
 								</p>
 							</div>
 						</div>
@@ -1047,17 +1054,35 @@
 						'18:12',
 						'Claude Code builds, one Ticket at a time.'
 					],
-					[1500, 'night', ['done', 'work', 'off'], '18:31', 'Your tests pass. That is one commit.'],
+					[
+						1500,
+						'night',
+						['done', 'work', 'off'],
+						'18:31',
+						'Your tests pass, so that’s one commit.'
+					],
 					[1600, 'night', ['done', 'red', 'off'], '18:49', 'Your tests are red.'],
-					[1400, 'night', ['done', 'work', 'off'], '18:50', 'So it goes back to be fixed.'],
-					[1500, 'night', ['done', 'done', 'work'], '19:01', 'Green. On to the last Ticket.'],
-					[1800, 'night', ['done', 'done', 'done'], '19:40', 'Two fresh readers look it all over.'],
+					[1400, 'night', ['done', 'work', 'off'], '18:50', 'The agent gets it back to fix.'],
+					[
+						1500,
+						'night',
+						['done', 'done', 'work'],
+						'19:01',
+						'Green now, so on to the last Ticket.'
+					],
+					[
+						1800,
+						'night',
+						['done', 'done', 'done'],
+						'19:40',
+						'Two fresh agents review the whole change.'
+					],
 					[
 						0,
 						'morning',
 						['done', 'done', 'done'],
 						'07:30',
-						'A draft pull request, ready for your review.'
+						'A draft pull request is ready for your review.'
 					]
 				];
 				let timer = 0;
