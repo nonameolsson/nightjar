@@ -34,6 +34,14 @@ Before, a background tab the browser froze, or a stalled connection, made the pa
 
 Feature: #1374.
 
+## 2026-12-18 — Fixed — A Go on a merged branch that cannot catch up is handed back
+
+A Go on a Feature whose pull request merged is now handed back, not built, when its branch cannot take the base in.
+
+Nightjar starts no Session and spends nothing. It takes the Go off, puts `needs-info` on the Feature, and comments with the Cause Out of reach. The comment links the merged pull request and offers three next steps: close the Feature, write a new Feature for what is left, or delete the Feature's branch and worktree and give the Go again to build from the base. A branch that takes the base in cleanly builds as before, however far behind it is; so does one that took the base in on an earlier Go, was rebuilt from the base, or whose pull request was merged with a merge commit or into another branch, and a later Base merge clash goes to a Conflict fix. The Logbook records the catch-up result.
+
+Feature: #1351.
+
 ## 2026-12-18 — Improved — Faster replies from the Feature page
 
 Version: 0.10.9

@@ -169,7 +169,18 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 				line:
 					entry.end === 'merged'
 						? `Base merge: took in ${entry.base}, which the branch was behind`
-						: `Base merge undone: merging ${entry.base} would conflict, so the build went on from the branch as it stood`
+						: entry.handedBack === true
+							? `Base merge undone: merging ${entry.base} would conflict, and the branch's merged pull request is not taken in, so the Go was handed back`
+							: `Base merge undone: merging ${entry.base} would conflict, so the build went on from the branch as it stood`
+			};
+		case 'catchUp':
+			return {
+				line:
+					entry.end === 'merged'
+						? `Catch-up: took in ${entry.base}, which holds the branch's merged pull request`
+						: entry.end === 'conflicts'
+							? `Catch-up clashed: the branch's merged pull request is in ${entry.base}, and what the branch did since conflicts with it`
+							: `Catch-up: nothing to take in from ${entry.base} for the branch's merged pull request`
 			};
 		case 'setup': {
 			if (entry.again !== 'check') {
