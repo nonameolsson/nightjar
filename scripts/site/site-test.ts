@@ -551,9 +551,10 @@ const CHECKS: readonly Check[] = [
 			const page = await newPage(site, { viewport: { width: 1280, height: 900 } });
 			await page.goto(site.root(''));
 			const button = page.locator('#again');
-			assert.equal(await button.textContent(), 'Pause the night');
+			// by its whole name, as a screen reader says it: only its first word is drawn
+			await page.getByRole('button', { name: 'Pause the night', exact: true }).waitFor();
 			await button.click();
-			assert.equal(await button.textContent(), 'Play on');
+			await page.getByRole('button', { name: 'Play the night', exact: true }).waitFor();
 			const held = await page.locator('#hour').textContent();
 			await page.waitForTimeout(2000);
 			assert.equal(await page.locator('#hour').textContent(), held);
