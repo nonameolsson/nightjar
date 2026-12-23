@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Nightjar docs prototype</title>
+		<meta
+			name="claude:search"
+			content="A clickable prototype of the Nightjar documentation, drawn like the project's public page: a nightjar on a blue factory roof, pink, oxblood and butter yellow. Browse every article from the start page or the sidebar, search with Ctrl K, and read guides, reference pages and the changelog."
+		/>
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<link rel="stylesheet" href="style.css" />
+	</head>
+	<body>
+		<a class="skip" href="#main">Skip to the text</a>
+		<header class="top" id="top" data-sky="evening">
+			<div class="bar">
+				<a class="mark" href="#docs">Nightjar</a>
+				<button type="button" class="menu" id="menu" aria-expanded="false" aria-controls="side">
+					Contents
+				</button>
+				<nav aria-label="Site">
+					<a class="wide" href="https://nonameolsson.github.io/nightjar/">About</a>
+					<a class="wide" href="#docs-changelog">Changelog</a>
+					<a class="wide" href="https://github.com/nonameolsson/nightjar">GitHub</a>
+					<button type="button" class="search-open find" hidden>
+						<svg viewBox="0 0 24 24" aria-hidden="true">
+							<circle cx="10.5" cy="10.5" r="6.5" />
+							<path d="M15.5 15.5 21 21" />
+						</svg>
+						<span>Search</span> <kbd></kbd>
+					</button>
+				</nav>
+			</div>
+		</header>
+
+		<main id="main" tabindex="-1">
+			<div id="home" hidden>
+				<section class="hero sky" data-sky="evening">
+					<div class="in pitch">
+						<h1>The Nightjar guide</h1>
+						<div>
+							<p class="lead"><!-- intro --></p>
+							<button type="button" class="search-open ask" hidden>
+								<span>Search for a command, key or question</span><b>Search</b>
+							</button>
+						</div>
+					</div>
+					<svg
+						class="scene"
+						viewBox="0 0 1440 352"
+						role="img"
+						aria-label="A nightjar resting on the roof of a factory."
+					>
+						<circle class="disc" cx="1050" cy="190" r="185" />
+						<path d="M700 330V112H750V330Z" fill="#1a2799" />
+						<path d="M692 100H758V122H692Z" fill="#2233c4" />
+						<path
+							d="M0 360V278L80 320V215L280 320V215L480 320V215L680 320H800V200L1440 320V360Z"
+							fill="#2233c4"
+						/>
+						<path
+							d="M98 246L238 320H98ZM298 246L438 320H298ZM498 246L638 320H498Z"
+							fill="#1a2799"
+						/>
+						<path d="M800 200L1440 320V334L800 214Z" fill="#1a2799" />
+						<path
+							d="M1016 246l-10-22M1036 250l-8-24"
+							stroke="#3f0a1f"
+							stroke-width="8"
+							stroke-linecap="round"
+						/>
+						<!-- bird -->
+					</svg>
+				</section>
+				<section class="front" id="g-get-started"></section>
+				<section class="route" id="g-learn"></section>
+				<section class="in signs" id="signs"></section>
+				<section class="help" id="g-help"></section>
+			</div>
+
+			<div id="page" hidden>
+				<div class="head sky" id="head">
+					<div class="in">
+						<div class="words">
+							<p class="crumb">
+								<a href="#docs">Docs</a> <span aria-hidden="true">/</span>
+								<a id="group" href="#docs"></a>
+							</p>
+							<h1 id="title" tabindex="-1"></h1>
+							<p class="lead" id="lead"></p>
+						</div>
+					</div>
+					<svg class="perch" viewBox="790 0 650 334" aria-hidden="true">
+						<circle class="disc" cx="1050" cy="190" r="185" />
+						<path class="wall" d="M800 340V200L1440 320V340Z" />
+						<path class="eave" d="M800 200L1440 320V334L800 214Z" />
+						<path
+							d="M1016 246l-10-22M1036 250l-8-24"
+							stroke="#3f0a1f"
+							stroke-width="8"
+							stroke-linecap="round"
+						/>
+						<g id="perched"></g>
+					</svg>
+				</div>
+				<div class="in cols">
+					<aside class="side" id="side"><nav id="nav" aria-label="Documentation"></nav></aside>
+					<article class="article" id="article"></article>
+					<nav class="toc" id="toc" aria-label="On this page"></nav>
+				</div>
+			</div>
+		</main>
+
+		<footer class="board">
+			<div class="in">
+				<a class="mark" href="#docs">Nightjar</a>
+				<a href="https://nonameolsson.github.io/nightjar/">About Nightjar</a>
+				<a href="#docs-changelog">Changelog</a>
+				<a href="https://github.com/nonameolsson/nightjar">GitHub</a>
+			</div>
+		</footer>
+		<div hidden><!-- definitions --></div>
+		<script src="content.js"></script>
+		<script src="app.js"></script>
+		<script src="search.js"></script>
+		<script src="terms.js"></script>
+	</body>
+</html>
