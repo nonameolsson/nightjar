@@ -14,7 +14,7 @@ Reference for the commands `CLAUDE.md` points here for: the docs site, the `nigh
 
 ## The showcase page
 
-`website/` is one static page that shows Nightjar to people who have not met it: `index.html` with its script and its drawings (inline SVG), `style.css`, its fonts and two pictures of `nightjar ui` (`images/`). It has no build step; open `website/index.html` in a browser. `npm run site` puts it at the site's root, with the docs under `docs/` (ADR 0060), and each push to `main` deploys both. An entry of `website/` may not share its name with a docs page's folder: the build fails one that does. Its look is its own, not `DESIGN.md`'s: read `.impeccable/surfaces/website-index-html.md` before you change it.
+`website/` is one static page that shows Nightjar to people who have not met it: `index.html` with its script and its drawings (inline SVG), `style.css` and its fonts. It has no build step; open `website/index.html` in a browser. `npm run site` puts it at the site's root, with the docs under `docs/` (ADR 0060), and each push to `main` deploys both. An entry of `website/` may not share its name with a docs page's folder: the build fails one that does. Its look is its own, not `DESIGN.md`'s: read `.impeccable/surfaces/website-index-html.md` before you change it.
 
 ## The `nightjar ui` dev page
 

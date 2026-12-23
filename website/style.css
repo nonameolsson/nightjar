@@ -484,11 +484,36 @@ dt {
 figure {
 	margin-top: 72px;
 }
-figure img {
-	display: block;
-	width: 100%;
-	height: auto;
+.overview {
+	background: #fff;
 	border-radius: 12px;
+	padding: clamp(24px, 3.2vw, 42px);
+}
+.overview h3 {
+	font-size: 1.5rem;
+}
+.overview ul + h3 {
+	margin-top: 36px;
+}
+.overview ul {
+	margin-top: 12px;
+}
+.overview li {
+	display: grid;
+	grid-template-columns: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 7fr);
+	gap: 2px 24px;
+	padding: 13px 0;
+	border-top: 1px solid #f3d5db;
+}
+.ask,
+.count {
+	font-weight: 700;
+	color: var(--pen);
+}
+@media (max-width: 640px) {
+	.overview li {
+		grid-template-columns: minmax(0, 1fr);
+	}
 }
 figcaption {
 	margin-top: 18px;

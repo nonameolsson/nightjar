@@ -9,14 +9,14 @@ related_targets: ["website/style.css"]
 
 Scope: `website/`, one static page that shows Nightjar to people who have never heard of it. Mode: Persuade. Visitor: a developer with a backlog who has sat and watched a coding agent. Job: in one minute they know what Nightjar is, why it exists and how to install it, without the docs. Build path: code-led.
 
-Voice: a developer telling another what it does, in whole sentences, with the factory left to the pictures. Nightjar's own terms (`GLOSSARY.md`: the Go, Feature, Ticket, Workflow) stay off the page: say label as ready, issue, task and setup, as a reader has never used Nightjar. Constraints: every claim comes from the README and the Articles. The demo night, the pull request and the picture are sample data, and the page says so. It has its own visual world, apart from `DESIGN.md`, which is the `nightjar ui` page's. The brand stays a wordmark set in type.
+Voice: a developer telling another what it does, in whole sentences, with the factory left to the pictures. Nightjar's own terms (`GLOSSARY.md`: the Go, Feature, Ticket, Workflow) stay off the page: say label as ready, issue, task and setup, as a reader has never used Nightjar. Constraints: every claim comes from the README and the Articles. The demo night, the pull request and the panel of `nightjar ui` are sample data, and the page says so. It has its own visual world, apart from `DESIGN.md`, which is the `nightjar ui` page's. The brand stays a wordmark set in type.
 
 Served at the root of the site, with the docs under `docs/` (ADR 0060).
 
 ## Direction contract
 
 THESIS: A nightjar sits on the factory roof and keeps the night shift: the bird is awake so you need not be. Refuses the dark terminal hero.
-OWN-WORLD: Flat, crisp SVG drawn in the page itself: no outlines round shapes, no textures, no image files but the two pictures of `nightjar ui`. Pink is the evening, oxblood the night, butter yellow the morning and every lit window; the factory and the buttons are blue. Red is only a failed or refused thing. Schibsted Grotesk, heavy, for everything read; Fragment Mono for commands alone.
+OWN-WORLD: Flat, crisp SVG drawn in the page itself: no outlines round shapes, no textures, no image files: `nightjar ui` is a simplified HTML panel, as a screenshot would show Nightjar's own terms. Pink is the evening, oxblood the night, butter yellow the morning and every lit window; the factory and the buttons are blue. Red is only a failed or refused thing. Schibsted Grotesk, heavy, for everything read; Fragment Mono for commands alone.
 STORY: You shouldn’t have to babysit a coding agent all evening; Nightjar works the night by your rules; a draft pull request waits, and the merge is yours. They copy the install command.
 FIRST VIEWPORT: The headline at the left, the pitch and the install command at the right, and under them a blue factory the width of the page with a large nightjar on its roof. One night plays from 18:10 to 07:30: the sky darkens, one window lights per Ticket, #44 turns red and is fixed, and a draft comes out of the hatch. Play the night again replays it. Reduced motion shows the morning.
 FORM: The layout of the night train prototype in the door hanger's colors. The owner turned down the train and then a woven, pixelated bird: no weaving or pixel pictures. seed: none.

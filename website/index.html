@@ -609,9 +609,7 @@
 										Nightjar leaves the rest of your issues alone.
 									</p>
 								</div>
-								<p class="proof">
-									<b>#42 Sign-in page fixes</b><span class="tag">factory-go</span>
-								</p>
+								<p class="proof"><b>#42 Sign-in page fixes</b><span class="tag">ready</span></p>
 							</li>
 							<li>
 								<time>18:12</time>
@@ -732,25 +730,35 @@
 						</div>
 					</div>
 					<figure>
-						<picture>
-							<source
-								media="(max-width: 640px)"
-								srcset="images/today-phone.jpg"
-								width="780"
-								height="796"
-							/>
-							<img
-								src="images/today.jpg"
-								width="2040"
-								height="1120"
-								loading="lazy"
-								alt="The Today view of nightjar ui: three pieces of work need the person, one is building its second of three tasks."
-							/>
-						</picture>
+						<div class="overview">
+							<h3>Waiting for you</h3>
+							<ul>
+								<li>
+									<b>Single sign-on</b><span class="ask">Question</span
+									><span>The review left one point for you to settle.</span>
+								</li>
+								<li>
+									<b>Slack alerts</b><span class="red">Merge conflict</span
+									><span>Resolve the conflict, then start it again.</span>
+								</li>
+								<li>
+									<b>Audit log</b><span class="red">Setup failed</span
+									><span>Fix the setup on your machine, then start it again.</span>
+								</li>
+							</ul>
+							<h3>Building now</h3>
+							<ul>
+								<li>
+									<b>Custom views</b><span class="count">Task 2 of 3</span
+									><span>Running for 20 minutes. Two more issues are in line.</span>
+								</li>
+							</ul>
+						</div>
 						<figcaption>
-							<code>nightjar ui</code> shows what’s waiting for you, what’s building and what got
-							done. If something stopped, it tells you why and what to do next. This is sample data,
-							and so is the pull request above.
+							Run <code>nightjar ui</code> for a page that shows what’s waiting for you, what’s
+							building and what got done. If something stopped, it tells you why and what to do
+							next. This is a simplified drawing of it with sample data, and the pull request above
+							is a sample too.
 						</figcaption>
 					</figure>
 				</div>
