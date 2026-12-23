@@ -531,7 +531,7 @@ function sentence(rest: readonly Inline[]): readonly Inline[] {
 // The start page, drawn from the index: its opening text over the factory, then each group. Get started is the factory's lit front, Learn a line read in order, Help the morning; every other group is a sign with its list. A group is found by its heading's anchor, so a renamed one becomes a sign and none is lost.
 function startPage(
 	entry: Entry,
-	_layout: Layout,
+	layout: Layout,
 	_updated: string | null,
 	resolve: Resolve,
 	dictionary: Dictionary | null,
@@ -554,6 +554,8 @@ function startPage(
 	});
 	const place = (at: string, draw: (g: (typeof groups)[number]) => Html) =>
 		groups.filter((g) => g.anchor === at).map(draw);
+	// the first page of Help, for a reader whose build stopped
+	const help = layout.groups.find((g) => g.anchor === 'help')?.items[0];
 	const signs = groups.filter((g) => !['get-started', 'learn', 'help'].includes(g.anchor));
 	return shell({
 		title: plain(article.title),
@@ -561,12 +563,14 @@ function startPage(
 		folder,
 		sky: 'evening',
 		terms,
+		contents: nav(layout, folder),
 		main: html`<section class="hero sky">
 <div class="in pitch">
 <h1 id="${escape(anchor)}">${inlineHtml(article.title, render)}</h1>
 <div>
 <div class="lead">${blocksHtml(body.slice(0, first), render)}</div>
 <button type="button" class="search-open ask" hidden><span>Search for a command, key or question</span><b>Search</b></button>
+${help === undefined ? '' : html`<p class="stuck">Something stopped? <a href="${pageHref(folder, help.folder)}">${escape(help.title)}</a></p>`}
 </div>
 </div>
 ${factory('', 'evening')}
@@ -645,7 +649,7 @@ interface Shell {
 	readonly sky: Sky;
 	// whether the page links a term, so it loads terms.js
 	readonly terms: boolean;
-	// the list of pages the Contents button opens, on a page with a sidebar
+	// the list of pages the Contents button opens on a narrow screen; none on the 404 page
 	readonly contents?: Html;
 	// what the page's `<main>` holds
 	readonly main: Html;

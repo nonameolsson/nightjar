@@ -317,6 +317,25 @@ describe('the start page', () => {
 		expect(page).not.toContain('class="help"');
 	});
 
+	it('holds the Contents list of a narrow screen, every group folded', () => {
+		expect(page).toContain('<details class="contents"><summary>Contents</summary>');
+		expect(page).toContain('<details><summary>Get started</summary>');
+		expect(page).toContain('<li><a href="run/">Run it</a></li>');
+	});
+
+	it('sends a reader whose build stopped to the first page of Help, where the index has one', () => {
+		expect(page).not.toContain('Something stopped?');
+		const helped = buildSite(
+			repo({
+				...docs('# Run it\n\n## The page\n'),
+				'docs/articles/README.md': index.replace('## Brand new', '## Help')
+			})
+		);
+		expect(pageAt(helped, 'index.html')).toContain(
+			'<p class="stuck">Something stopped? <a href="ticket-contract/">The Ticket contract</a></p>'
+		);
+	});
+
 	it("says each Article's situation as a sentence under its link, and nothing where the index gives none", () => {
 		expect(page).toContain('<h3><a href="install/">Install</a></h3><p>You are new</p>');
 		expect(page).toContain('<p>You want <code>rules</code></p>');

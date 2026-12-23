@@ -338,6 +338,67 @@ const CHECKS: readonly Check[] = [
 		}
 	},
 	{
+		name: 'at 390px wide Tab stays out of the page the open Contents list covers, on the start page too, until the list closes or the window is wide',
+		run: async (site) => {
+			const page = await newPage(site, { viewport: { width: 390, height: 844 } });
+			for (const path of ['', 'install/']) {
+				await page.setViewportSize({ width: 390, height: 844 });
+				await page.goto(site.url(path));
+				const contents = page.locator('details.contents');
+				await contents.locator(':scope > summary').click();
+				await page.locator('main[inert]').waitFor({ state: 'attached' });
+				for (let k = 0; k < 40; k++) {
+					await page.keyboard.press('Tab');
+					assert.equal(
+						await page.evaluate("document.activeElement.closest('main, .board, .skip') === null"),
+						true,
+						`/${path}: Tab ${String(k + 1)} left the list for the page under it`
+					);
+				}
+				await page.setViewportSize({ width: 1280, height: 844 });
+				await page.locator('main:not([inert])').waitFor({ state: 'attached' });
+				await page.setViewportSize({ width: 390, height: 844 });
+				await page.locator('main[inert]').waitFor({ state: 'attached' });
+				await page.keyboard.press('Escape');
+				await page.locator('main:not([inert])').waitFor({ state: 'attached' });
+			}
+		}
+	},
+	{
+		name: 'the bar holds its words whole at 390px with text at twice its size',
+		run: async (site) => {
+			const page = await newPage(site, { viewport: { width: 390, height: 844 } });
+			await page.goto(site.url('install/'));
+			await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+			const cut = await page.evaluate(`(() => {
+				const top = document.querySelector('.top').getBoundingClientRect();
+				return [...document.querySelectorAll('.bar .mark, .contents > summary, .bar .find')]
+					.filter((e) => {
+						const r = e.getBoundingClientRect();
+						return r.top < top.top || r.bottom > top.bottom || r.right > innerWidth || r.height > 90;
+					})
+					.map((e) => e.textContent.trim());
+			})()`);
+			assert.deepEqual(cut, []);
+		}
+	},
+	{
+		name: 'only code and tables that scroll are tab stops, and each such table has its heading for a name',
+		run: async (site) => {
+			const page = await newPage(site, { viewport: { width: 390, height: 844 } });
+			for (const a of site.articles) {
+				await page.goto(site.url(`${a.folder}/`));
+				await until(
+					async () =>
+						(await page.evaluate(
+							"[...document.querySelectorAll('.code pre, .scroll')].every((e) => (e.scrollWidth > e.clientWidth) === e.hasAttribute('tabindex') && (!e.matches('[role=region]') || e.getAttribute('aria-label').length > 'Table: '.length))"
+						)) === true,
+					`${a.file}: its boxes to be tab stops only where they scroll`
+				);
+			}
+		}
+	},
+	{
 		name: "a term's definition shows on pointing, focus and a first tap, as a sheet on a phone, Escape hides it, and a term shown once is quieter",
 		run: async (site) => {
 			const page = await newPage(site);
@@ -413,6 +474,7 @@ const CHECKS: readonly Check[] = [
 			const box = page.locator('.code.file').first();
 			await box.locator('.copy').click();
 			await until(async () => (await box.locator('.copy').textContent()) === 'Copied', 'Copied');
+			assert.equal(await page.locator('[role="status"]').textContent(), 'Copied');
 			assert.equal(
 				await page.evaluate('navigator.clipboard.readText()'),
 				await box.locator('code').textContent()

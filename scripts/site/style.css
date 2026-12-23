@@ -26,7 +26,10 @@
 	--rule: light-dark(#f3d5db, #55182f);
 	--panel: light-dark(#fff, #3a0c1e);
 	--gut: clamp(20px, 4vw, 56px);
-	--bar: 68px;
+	/* in rem, so it grows with the reader's text */
+	--bar: 4.25rem;
+	/* the focus ring, drawn on what is around a control: each colored surface sets its own */
+	--ring: var(--ink);
 }
 /* the sky: which part of the night a page belongs to; the body of each page names its own */
 [data-sky='evening'] {
@@ -79,7 +82,7 @@ body {
 	color: var(--butter);
 }
 :focus-visible {
-	outline: 3px solid currentColor;
+	outline: 3px solid var(--ring);
 	outline-offset: 3px;
 	border-radius: 4px;
 }
@@ -171,6 +174,11 @@ button:hover {
 	background: var(--sky);
 	color: var(--on);
 }
+.sky,
+.top,
+.skip {
+	--ring: var(--on);
+}
 .top {
 	position: sticky;
 	top: 0;
@@ -180,10 +188,16 @@ button:hover {
 	max-width: 1368px;
 	margin: 0 auto;
 	padding-inline: var(--gut);
-	height: var(--bar);
+	min-height: var(--bar);
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 20px;
+	gap: 0 20px;
+	overflow-wrap: normal;
+}
+.bar > *,
+.find svg {
+	flex: none;
 }
 .mark {
 	font-weight: 900;
@@ -254,8 +268,14 @@ kbd {
 	color: var(--sky);
 }
 .contents > .nav {
-	position: fixed;
-	inset: var(--bar) 0 0;
+	--ring: var(--ink);
+	position: absolute;
+	top: 100%;
+	left: 0;
+	right: 0;
+	/* the rest of the window, however tall the bar is */
+	height: calc(100vh - 100%);
+	height: calc(100dvh - 100%);
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	padding: 20px calc(var(--gut) - 12px) 60px;
@@ -319,8 +339,19 @@ kbd {
 	fill: var(--moon);
 }
 
+/* the way out for a reader whose build stopped, on the first screen */
+.stuck {
+	margin-top: 8px;
+	font-weight: 600;
+}
+.stuck a {
+	display: inline-block;
+	padding-block: 9px;
+}
+
 /* Get started is the factory's front: each page is a lit pane */
 .front {
+	--ring: #fff;
 	background: var(--pen);
 	color: #fff;
 	padding-block: 40px clamp(56px, 7vw, 96px);
@@ -338,6 +369,7 @@ kbd {
 	margin-top: 28px;
 }
 .front li {
+	--ring: var(--ox);
 	position: relative;
 	background: var(--butter);
 	color: var(--ox);
@@ -371,6 +403,7 @@ kbd {
 
 /* Learn is read in order, so it is the showcase page's line through the night */
 .route {
+	--ring: #ffdfe5;
 	background: var(--ox);
 	color: #ffdfe5;
 	padding-block: clamp(64px, 8vw, 112px);
@@ -487,13 +520,14 @@ kbd {
 	line-height: 1.45;
 	font-size: 1rem;
 }
-.sign,
+.help,
 .front,
 .route,
-.help {
+.sign {
 	scroll-margin-top: var(--bar);
 }
 .help {
+	--ring: light-dark(#3f0a1f, #ffe7a3);
 	background: light-dark(#ffd766, #5b3a10);
 	color: light-dark(#3f0a1f, #ffe7a3);
 	padding-block: clamp(56px, 7vw, 96px);
@@ -634,6 +668,7 @@ kbd {
 }
 /* the page you are on is the lit window */
 .nav li a[aria-current] {
+	--ring: var(--ox);
 	background: var(--butter);
 	color: var(--ox);
 	font-weight: 700;
@@ -910,7 +945,8 @@ th:last-child {
 .term {
 	color: inherit;
 	text-decoration: underline dotted 2px;
-	text-decoration-color: var(--pink);
+	/* from the words' own color, so it shows on every surface */
+	text-decoration-color: color-mix(in srgb, currentColor 65%, transparent);
 	text-underline-offset: 0.22em;
 }
 .lead .term {
@@ -1060,6 +1096,7 @@ li[id^='term-']:target {
 }
 
 .board {
+	--ring: #fff;
 	background: var(--pen);
 	color: #fff;
 	padding-block: 26px;
@@ -1170,6 +1207,28 @@ li[id^='term-']:target {
 	background: none;
 }
 
+/* what the page's script says to a screen reader alone */
+.said {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+	/* a background alone is not drawn here, so the result Enter opens would not show */
+	.search-dialog li[aria-selected='true'] {
+		forced-color-adjust: none;
+		background: Highlight;
+		color: HighlightText;
+	}
+	.search-dialog li[aria-selected='true'] small {
+		color: HighlightText;
+	}
+}
+
 @media (max-width: 1180px) {
 	.cols {
 		grid-template-columns: 236px minmax(0, 1fr);
@@ -1249,7 +1308,7 @@ li[id^='term-']:target {
 		display: none;
 	}
 	.bar {
-		gap: 14px;
+		column-gap: 14px;
 	}
 	.front ul,
 	.help ul {
@@ -1285,6 +1344,12 @@ li[id^='term-']:target {
 	.pager .next {
 		grid-column: 1;
 		grid-row: 1;
+	}
+}
+/* text set large on a small screen: the bar takes two rows, so it stays at the top of the page and leaves the window to the text */
+@media (max-width: 19em) {
+	.top {
+		position: relative;
 	}
 }
 @media (prefers-reduced-motion: reduce) {

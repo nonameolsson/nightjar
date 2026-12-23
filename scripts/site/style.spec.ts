@@ -56,6 +56,32 @@ describe('the site stylesheet', () => {
 		}
 	);
 
+	it('draws the focus ring from what is around a control, at 3:1 or more', () => {
+		expect(rule(':focus-visible')).toContain('outline: 3px solid var(--ring);');
+		expect(rule(':root')).toContain('--ring: var(--ink);');
+		expect(STYLE).toContain('.sky,\n.top,\n.skip {\n\t--ring: var(--on);');
+		const back = (selector: string): readonly [Rgba, Rgba] => {
+			const value = /background: ([^;]+);/.exec(rule(selector))?.[1] ?? 'missing';
+			const token = /^var\(--(.+)\)$/.exec(value)?.[1];
+			if (token !== undefined) return both(':root', token);
+			const [light = value, dark = value] =
+				/^light-dark\((.+), (.+)\)$/.exec(value)?.slice(1) ?? [];
+			return [hex(light), hex(dark)];
+		};
+		for (const at of [0, 1] as const) {
+			for (const surface of ['paper', 'tint', 'panel'])
+				expect(
+					ratio(both(':root', 'ink')[at], both(':root', surface)[at]),
+					surface
+				).toBeGreaterThanOrEqual(3);
+			for (const selector of ['.front', '.route', '.help', '.board'])
+				expect(
+					ratio(both(selector, 'ring')[at], back(selector)[at]),
+					selector
+				).toBeGreaterThanOrEqual(3);
+		}
+	});
+
 	it("draws the Changelog's kind tags in white that passes AA", () => {
 		expect(rule('.kind')).toContain('color: #fff');
 		const pen = both(':root', 'pen')[0];
