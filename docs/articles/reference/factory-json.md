@@ -1040,7 +1040,7 @@ Type: `string`
 
 For alertmanager: Alertmanager's base URL, the address its /api/v2 hangs off, such as https://grafana.example.com/api/alertmanager/abc123 through Grafana's proxy, where abc123 is the uid of Grafana's Alertmanager data source. An alertmanager Source needs it.
 
-More in [Make Features from Sources](../sources.md).
+More in [Investigate Alertmanager alerts](../alertmanager.md).
 
 ### `sources.<name>.tokenEnv`
 
@@ -1048,7 +1048,7 @@ Type: `string`
 
 For alertmanager: the environment variable that holds the read-only token, sent as a bearer token; the token is never in factory.json. An alertmanager Source needs it.
 
-More in [Make Features from Sources](../sources.md).
+More in [Investigate Alertmanager alerts](../alertmanager.md).
 
 ### `sources.<name>.receiver`
 
@@ -1056,7 +1056,7 @@ Type: `string`
 
 For alertmanager: a pattern the receiver Alertmanager routes an alert group to must match, such as critical. An alertmanager Source needs it, matchers, or both.
 
-More in [Make Features from Sources](../sources.md).
+More in [Choose the alerts a repo takes](../alertmanager.md#choose-the-alerts-a-repo-takes), in Investigate Alertmanager alerts.
 
 ### `sources.<name>.matchers`
 
@@ -1064,7 +1064,7 @@ Type: `array of string`
 
 For alertmanager: Alertmanager label matchers an alert group must match, such as ["namespace=\"shop\"", "severity=~\"critical|warning\""]. An alertmanager Source needs them, a receiver, or both.
 
-More in [Make Features from Sources](../sources.md).
+More in [Choose the alerts a repo takes](../alertmanager.md#choose-the-alerts-a-repo-takes), in Investigate Alertmanager alerts.
 
 ### `sources.<name>.branchPrefixes`
 
@@ -1072,7 +1072,7 @@ Type: `array of string`
 
 For botPulls: the branches a dependency bot opens its pull requests from, such as ["dependabot/", "renovate/"]. A botPulls Source needs them.
 
-More in [Make Features from Sources](../sources.md).
+More in [Fix red dependency bumps](../dependency-bots.md).
 
 ### `sources.<name>.template`
 
@@ -1082,7 +1082,7 @@ Required.
 
 A Feature file as a path from the repo's root, or the name of a template Nightjar ships, such as sentry or weekly-deps
 
-More in [Make Features from Sources](../sources.md).
+More in [Write a template](../sources.md#write-a-template), in Make Features from Sources.
 
 ### `sources.<name>.key`
 
@@ -1090,7 +1090,7 @@ Type: `string`
 
 A path into the payload, such as data.event.issue_id, that says when two events are the same; while a Feature with the same key is open, no new one is made
 
-More in [Make Features from Sources](../sources.md).
+More in [A webhook](../sources.md#a-webhook), in Make Features from Sources.
 
 ### `sources.<name>.secretEnv`
 
@@ -1098,7 +1098,7 @@ Type: `string`
 
 The environment variable that holds the webhook secret; the secret is never in factory.json
 
-More in [Make Features from Sources](../sources.md).
+More in [A webhook](../sources.md#a-webhook), in Make Features from Sources.
 
 ### `sources.<name>.maxPerDay`
 
@@ -1108,7 +1108,7 @@ Allowed: at least 1, at most 9007199254740991.
 
 The most Features the Source makes in a day; 3 when left out
 
-More in [Make Features from Sources](../sources.md).
+More in [Limit what a Source makes](../sources.md#limit-what-a-source-makes), in Make Features from Sources.
 
 ### `sources.<name>.go`
 
@@ -1116,7 +1116,7 @@ Type: `boolean`
 
 true gives each Feature the Go, assigned to the owner. Left out, the Go stays with a person. Needs an owner.
 
-More in [Make Features from Sources](../sources.md).
+More in [A standing Go](../sources.md#a-standing-go), in Make Features from Sources.
 
 ### `sources.<name>.owner`
 
@@ -1124,7 +1124,7 @@ Type: `string`
 
 The login a Feature with the Go is assigned to; the Tracker must trust them (on Azure DevOps, a sign-in name such as ann@contoso.com)
 
-More in [Make Features from Sources](../sources.md).
+More in [A standing Go](../sources.md#a-standing-go), in Make Features from Sources.
 
 ## `defaultWorkflow`
 
