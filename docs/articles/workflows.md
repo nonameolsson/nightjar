@@ -129,7 +129,7 @@ Set `takes` to build each Ticket several times and keep the best green one ([Tak
 }
 ```
 
-To build one of its Tickets once, write `**Takes:** 1` in that Ticket. Every rule of Takes is in [the Ticket contract](../ticket-contract.md#a-ticket).
+To build one of its Tickets once, write `**Takes:** 1` in that Ticket. Every rule of Takes is in [the Ticket contract](../ticket-contract.md#takes).
 
 ## Helpers: a Session's own help
 

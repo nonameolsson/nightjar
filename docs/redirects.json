@@ -104,5 +104,10 @@
 			"on-azure-devops": "articles/configure.md#azure-devops",
 			"slow-ci-or-a-slow-dev-server": "articles/configure.md#publish-take-ready-drafts-out-of-draft"
 		}
+	},
+	"ticket-contract": {
+		"anchors": {
+			"a-features-workflow": "ticket-contract.md#lines-on-a-feature"
+		}
 	}
 }

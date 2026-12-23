@@ -88,7 +88,7 @@ A number builds that many Takes on the Ticket's model. A list of models, such as
 
 The winner becomes the Ticket's commit. Each other Take stays on a side branch of its own, and the draft's Takes section lists them all, with each model and why the winner won.
 
-Each Take may spend as much as the Ticket's whole cap ([The caps on a Ticket](spending-and-waiting.md#the-caps-on-a-ticket-what-one-ticket-may-spend)). So three Takes can cost three times one build. Save them for the Tickets that need them. How many Takes a Ticket may have, and every rule of the pick, are in [the Ticket contract](../../ticket-contract.md#a-ticket).
+Each Take may spend as much as the Ticket's whole cap ([The caps on a Ticket](spending-and-waiting.md#the-caps-on-a-ticket-what-one-ticket-may-spend)). So three Takes can cost three times one build. Save them for the Tickets that need them. How many Takes a Ticket may have, and every rule of the pick, are in [the Ticket contract](../../ticket-contract.md#takes).
 
 ## Model and Effort: where a Session's model comes from
 
