@@ -11,6 +11,14 @@
 		"watch-the-builds",
 		"write-work"
 	],
+	"alertmanager": [
+		"choose-the-alerts-a-repo-takes",
+		"investigate-alertmanager-alerts",
+		"set-it-up",
+		"what-intake-makes",
+		"when-an-alert-resolves-and-returns",
+		"when-it-cannot-read-alertmanager"
+	],
 	"another-tracker": ["another-tracker-or-code-host"],
 	"azure-devops": [
 		"before-you-start",
@@ -101,6 +109,12 @@
 		"name-the-module",
 		"test-the-module",
 		"write-the-module"
+	],
+	"dependency-bots": [
+		"fix-red-dependency-bumps",
+		"set-it-up",
+		"what-happens-to-a-red-pull-request",
+		"when-no-feature-is-made"
 	],
 	"diagnose": [
 		"diagnose-a-stuck-feature-nightjar-diagnose",
@@ -738,6 +752,12 @@
 		"when-nightjar-needs-you",
 		"when-the-base-has-moved-on"
 	],
+	"sentry": [
+		"choose-which-errors-reach-nightjar",
+		"fix-errors-from-sentry",
+		"set-it-up",
+		"when-no-feature-is-made"
+	],
 	"settings": ["every-key", "your-own-settings"],
 	"shape-the-build": [
 		"a-workflow-at-work",
@@ -775,17 +795,22 @@
 	],
 	"sources": [
 		"a-standing-go",
+		"a-webhook",
 		"alertmanager-alerts",
 		"choose-the-alerts-a-repo-takes",
+		"limit-what-a-source-makes",
 		"make-features-from-sources",
 		"public-https",
 		"red-dependency-bot-pull-requests",
 		"run-the-sources-nightjar-intake",
 		"schedules",
 		"sentry",
+		"set-one-up",
 		"shipped-templates",
 		"what-intake-makes",
-		"when-an-alert-resolves-and-returns"
+		"when-an-alert-resolves-and-returns",
+		"when-no-feature-is-made",
+		"write-a-template"
 	],
 	"spending-and-waiting": [
 		"a-passing-fault-a-session-tries-again",

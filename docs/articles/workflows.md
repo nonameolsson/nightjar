@@ -132,7 +132,7 @@ Rewrite the date helpers on date-fns. Their signatures stay the same.
 
 ### `migrate` beside `weekly-deps` and `botPulls`
 
-A dependency bot bumps versions; `migrate` changes the code to the new API. A [`botPulls` Source](sources.md#red-dependency-bot-pull-requests) fixes a bot's bump that goes red, when a small fix will do. The [`weekly-deps` template](sources.md#shipped-templates) moves code off deprecated APIs ahead of the next bump. When a bump needs more, write a `migrate` Feature on the bot's branch.
+A dependency bot bumps versions; `migrate` changes the code to the new API. A [`botPulls` Source](dependency-bots.md) fixes a bot's bump that goes red, when a small fix will do. The [`weekly-deps` template](sources.md#shipped-templates) moves code off deprecated APIs ahead of the next bump. When a bump needs more, write a `migrate` Feature on the bot's branch.
 
 ### `exploration`: answer a question, change no code
 
@@ -209,7 +209,7 @@ Pair it with checks that have the network, which Nightjar runs outside the sandb
 
 - Put a vulnerability check that must hold, such as `npm audit --audit-level=high`, in the [`check` command](#a-scan-that-must-pass-doesnt-go-in-a-step).
 - Put a licence allow-list checker there too.
-- Let a dependency bot do scheduled updates, with a [`botPulls` Source](sources.md#red-dependency-bot-pull-requests) for its red pull requests.
+- Let a dependency bot do scheduled updates, with a [`botPulls` Source](dependency-bots.md) for its red pull requests.
 
 ### `code-review` fixes before the Review
 
@@ -257,7 +257,7 @@ Some bots work on the whole repo, not one Feature. Nightjar does those jobs else
 
 | The bot | In Nightjar |
 | --- | --- |
-| Dependency updates on a schedule | A dependency bot (Dependabot, Renovate), with a [`botPulls` Source](sources.md#red-dependency-bot-pull-requests) for its red pull requests |
+| Dependency updates on a schedule | A dependency bot (Dependabot, Renovate), with a [`botPulls` Source](dependency-bots.md) for its red pull requests |
 | Moving off deprecated APIs on a schedule | A `schedule` Source with the [`weekly-deps` template](sources.md#shipped-templates) |
 | A vulnerability audit | A scanner in the [`check` command](#a-scan-that-must-pass-doesnt-go-in-a-step), with the [`deps`](#deps-and-the-network) recipe |
 | Turning alerts into issues | A `sentry` or `webhook` [Source](sources.md) |

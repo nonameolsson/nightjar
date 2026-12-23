@@ -64,5 +64,16 @@
 		"anchors": {
 			"on-azure-devops": "articles/azure-devops.md"
 		}
+	},
+	"sources": {
+		"anchors": {
+			"run-the-sources-nightjar-intake": "articles/sources.md#set-one-up",
+			"sentry": "articles/sentry.md",
+			"red-dependency-bot-pull-requests": "articles/dependency-bots.md",
+			"alertmanager-alerts": "articles/alertmanager.md",
+			"what-intake-makes": "articles/alertmanager.md#what-intake-makes",
+			"when-an-alert-resolves-and-returns": "articles/alertmanager.md#when-an-alert-resolves-and-returns",
+			"choose-the-alerts-a-repo-takes": "articles/alertmanager.md#choose-the-alerts-a-repo-takes"
+		}
 	}
 }

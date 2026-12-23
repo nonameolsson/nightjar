@@ -29,6 +29,9 @@ Nightjar builds your repo's Features while nobody is at the keyboard, and opens 
 
 - [Write a Feature](write-a-feature.md): you are writing real work for Nightjar
 - [Make Features from Sources](sources.md): you want alerts, webhooks or a schedule to make Features
+- [Fix errors from Sentry](sentry.md): you want a Feature for each error Sentry alerts on
+- [Fix red dependency bumps](dependency-bots.md): Dependabot's or Renovate's pull requests go red
+- [Investigate Alertmanager alerts](alertmanager.md): you want the cause of a Prometheus alert looked into
 - [One Feature, many repos](many-repos.md): you build in several repos, or name which repo a Feature builds in
 - [Onboard a repo](onboard.md): your repo has issues from before Nightjar
 - [Join a repo that uses Nightjar](joining.md): someone else already set it up
