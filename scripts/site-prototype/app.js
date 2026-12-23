@@ -113,10 +113,25 @@
 		// a long reference lists its sections only
 		if (marks.length > 40) marks = marks.filter((h) => h.tagName === 'H2');
 		if (marks.length < 2) marks = [];
-		$('toc').innerHTML =
-			marks.length === 0
-				? ''
-				: `<p>On this page</p><div class="rail"><i aria-hidden="true"></i><ul>${marks.map((h) => `<li class="${h.tagName.toLowerCase()}"><a href="#docs-${folder}--${h.id}">${h.getAttribute('aria-label') ?? h.textContent}</a></li>`).join('')}</ul></div>`;
+		$('toc').replaceChildren();
+		if (marks.length > 0) {
+			// built as nodes: a heading's words may hold <name>, which is text
+			$('toc').innerHTML =
+				'<p>On this page</p><div class="rail"><i aria-hidden="true"></i><ul></ul></div>';
+			$('toc')
+				.querySelector('ul')
+				.append(
+					...marks.map((h) => {
+						const li = document.createElement('li');
+						const a = document.createElement('a');
+						li.className = h.tagName.toLowerCase();
+						a.href = `#docs-${folder}--${h.id}`;
+						a.textContent = h.getAttribute('aria-label') ?? h.textContent;
+						li.append(a);
+						return li;
+					})
+				);
+		}
 		pace();
 	};
 	let at = -1;
@@ -156,7 +171,7 @@
 	const show = (first) => {
 		if (location.hash === '#main') return;
 		const [, folder = '', anchor = ''] = /^#docs-(.+?)(?:--(.*))?$/.exec(location.hash) ?? [];
-		const page = PAGES[folder];
+		const page = Object.hasOwn(PAGES, folder) ? PAGES[folder] : undefined;
 		const fresh = shown !== folder;
 		shown = folder;
 		if (page === undefined) {
