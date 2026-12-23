@@ -859,6 +859,7 @@
 		"the-ticket-contract"
 	],
 	"troubleshooting": [
+		"a-feature-came-back-before-anything-was-built",
 		"a-feature-isnt-being-built",
 		"a-feature-stopped-because-github-or-the-network-was-unreachable",
 		"a-feature-that-waits-on-another-feature",

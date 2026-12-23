@@ -110,7 +110,7 @@ import { stopSentence, type FixStop } from './fix-stop.js';
 import { noteFor, type Logbook, type Note, type OwedWrite } from './logbook.js';
 import type { Owed } from './owed.js';
 import { DEFAULT_DAILY_USD } from './person-config.js';
-import { buildOrder, nextTicket, progress, startable, waiting, type Waiting } from './plan.js';
+import { buildOrder, nextTicket, progress, waiting, type Waiting } from './plan.js';
 import {
 	type ConflictFix,
 	hasConflictFixes,
@@ -168,6 +168,7 @@ import {
 	type PassLeft
 } from './pull-opening.js';
 import { blockingFeatures, everyTicketWaits } from './blocking-features.js';
+import { claimFaults } from './feature-faults.js';
 import {
 	blockingHeadline,
 	blockingIds,
@@ -181,6 +182,7 @@ import {
 	conflictsStep,
 	draftStep,
 	featureAfterRunStep,
+	featureContractStep,
 	featureStopStep,
 	feedbackStep,
 	loneContractStep,
@@ -1020,6 +1022,18 @@ async function startFeature(
 	if (started === undefined && everyTicketWaits(tickets, blocked)) {
 		return blockedStop(deps, { feature, note, tickets }, blocked, setup.signals);
 	}
+	// the Ticket contract, as `nightjar doctor FEATURE` checks it, read before any worktree, setup, Preflight or Session, so nothing is spent on a Session bound to stop. A Feedback round's build has no Go: it hands back each Ticket that fails as it reaches it
+	if (started === undefined) {
+		const faults = claimFaults(
+			feature,
+			tickets,
+			Object.keys(setup.workflows ?? {}),
+			(n) => tracker.reference(n).text
+		);
+		if (faults.length > 0) {
+			return contractStop(deps, { feature, note, tickets }, faults, setup.signals);
+		}
+	}
 	const tree = await deps.openWorktree(
 		setup.root,
 		setup.worktrees,
@@ -1250,6 +1264,37 @@ async function blockedStop(
 	return { kind: 'nothing', waiting: left };
 }
 
+// A Feature that fails the Ticket contract as the run takes it (`claimFaults`), handed back with needs info and nothing spent: its comment and Status note open with the faults, and the Logbook records them. Its Tickets keep their Signals.
+async function contractStop(
+	deps: Deps,
+	of: { readonly feature: Feature; readonly note: Note; readonly tickets: readonly Ticket[] },
+	faults: readonly string[],
+	names: SignalNames
+): Promise<FeatureOutcome> {
+	const { feature, note, tickets } = of;
+	const id = feature.id;
+	const lone = feature.lone === true;
+	const built = new Set<ItemId>();
+	const next = lone ? loneContractStep(names) : featureContractStep(names);
+	const why = `it fails the Ticket contract: ${faults.join(' ')}`;
+	const cause: Cause = 'contract';
+	deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next, cause });
+	note({ kind: 'handed', to: 'needsInfo', why, cause });
+	const asking: Asking = {
+		ask: {
+			sentence: `Nightjar built nothing: this ${lone ? 'issue' : 'Feature'} does not meet the Ticket contract.`,
+			cause: faults.map((f) => `- ${f}`).join('\n'),
+			next
+		},
+		cause,
+		faults,
+		tickets: noteTickets(feature, tickets, built),
+		session: null
+	};
+	await letGo(deps, feature, handedEnd(deps.tracker, id, 'needsInfo', asking), note);
+	return { kind: 'nothing', waiting: waiting(tickets, built) };
+}
+
 // What a comment that needs a person says, before it names the Logbook.
 type Ask = Omit<WaitingComment, 'logbook'>;
 
@@ -1301,7 +1346,7 @@ interface Asking {
 	readonly cause: Cause;
 	readonly tickets: readonly NoteTicket[];
 	readonly session: string | null;
-	// what a Lone issue lacks against the Ticket contract, which its note lists under the Cause
+	// what a Lone issue, or a Feature as a run takes it, lacks against the Ticket contract, which its note lists under the Cause
 	readonly faults?: readonly string[];
 }
 
@@ -2081,9 +2126,6 @@ class FeatureRun {
 	private async runPreflight(): Promise<Step | PreflightStop> {
 		const on = this.setup.preflight;
 		if (on?.enabled !== true || this.built.size > 0) return NEXT;
-		// the Ticket contract is checked first, as it costs no Session: when every Ticket the run would start fails it, the loop hands each back, and no Preflight Session is paid for a Feature nothing of which is built
-		const toStart = startable(this.tickets, this.built);
-		if (toStart.length > 0 && toStart.every((t) => ticketFaults(t.body).length > 0)) return NEXT;
 		// a `buildable` this machine's ledger holds for the branch is not asked for twice, so a Go after a pause at the day's limit goes on to the Tickets
 		if (preflightRemembered(this.deps.spend.entries(), this.setup.repo, this.tree.at.branch)) {
 			return NEXT;

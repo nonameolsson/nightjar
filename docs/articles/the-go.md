@@ -64,12 +64,12 @@ When an earlier Ticket already built what a later one asks, the later Ticket's S
 
 ### A Ticket whose body fails the contract
 
-A Ticket that fails the [Ticket contract](../ticket-contract.md), such as one with no "Acceptance criteria" heading, starts no Session. It is handed back with the Cause **Ticket to fix**, because nobody asked a question: the fix is an edit of the Ticket's body.
+When a run takes a Feature with the Go, it first checks it against the [Ticket contract](../ticket-contract.md). A Ticket with no "Acceptance criteria" heading fails it. The whole Feature is handed back before any worktree, setup or Session, with the Cause **Ticket to fix**, because nobody asked a question. The comment and the Status note list each fault, one line each, as [`nightjar doctor 42`](reference/cli.md#nightjar-doctor) words them.
 
-- **A Ticket of a Feature** gets its own comment, which lists each fault. The Feature's comment names the Ticket and its faults too, and its Next step says to fix the Ticket's body, then put the ready Signal back and give the Go again.
-- **A Lone issue** gets one comment, not two, and its Status note lists the same faults. Its Next step is to edit the issue's body, then remove [`needs-info`](reference/signals.md#needs-info) and add the Go. A Lone issue needs no ready Signal.
+- **A Feature with Tickets** gets one comment, and each line names its Ticket. The Tickets keep their Signals. Fix each fault, then remove [`needs-info`](reference/signals.md#needs-info) from the Feature and give it the Go.
+- **A Lone issue** is checked on its own body. Edit the body, then remove [`needs-info`](reference/signals.md#needs-info) and add the Go. A Lone issue needs no ready Signal.
 
-When the check runs is in [Before the Preflight](preflight.md#before-the-preflight).
+A build that a [request for changes](pull-request.md#ask-for-changes) starts has no Go. It hands back each failing Ticket as it reaches it, with a comment on the Ticket that lists its faults.
 
 ## The Cause of a hand-back
 

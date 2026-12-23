@@ -2,6 +2,14 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-23 — Improved — A Feature that fails the Ticket contract costs nothing
+
+A Feature that fails the Ticket contract now comes back as soon as a run takes it, before anything is spent.
+
+Nightjar checks the Feature before it makes a worktree, runs setup or starts a Session. It hands a failing one back with `needs-info`, and its comment and Status note list each fault, one line each. Fix them, then give the Feature the Go again. A Lone issue is checked the same way, and `nightjar doctor` with the Feature's number lets you check before you give the Go.
+
+Feature: #855.
+
 ## 2026-12-23 — Fixed — A Session knows how long its answer may be
 
 A Session is told the length limits of its answer before it writes it, so fewer builds are lost at the last step.

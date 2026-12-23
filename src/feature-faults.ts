@@ -1,5 +1,6 @@
-// What is wrong across a Feature's Tickets rather than in one Ticket's body (docs/ticket-contract.md): checked by `nightjar doctor FEATURE` and shown in the `nightjar ui` detail panel (`readFeature` in src/ui-tracker.ts), never before a Session.
+// What is wrong across a Feature's Tickets rather than in one Ticket's body (docs/ticket-contract.md): checked by `nightjar doctor FEATURE`, shown in the `nightjar ui` detail panel (`readFeature` in src/ui-tracker.ts), and checked by a run as it takes a Feature (src/build.ts).
 import { blockingFault, type BlockedTicket } from './blocking-words.js';
+import { startable } from './plan.js';
 import { ticketFaults } from './ticket-contract.js';
 import type { Feature, ItemId, Ticket } from './tracker.js';
 import { workflowLine } from './workflow.js';
@@ -139,6 +140,31 @@ export function checkTickets(
 		]);
 	}
 	return { tickets: checked, feature: across.feature };
+}
+
+// The faults a run hands a Feature back for as it takes it: those of `checkTickets`, but for what the build handles in its own way, which is a Ticket blocked by another Feature, and a Ticket without the ready Signal while another can be built.
+// One line per fault, opened by the `ref` of what has it; a Lone issue is its own one Ticket, so its lines name none. None when the Feature passes.
+export function claimFaults(
+	feature: Feature,
+	tickets: readonly Ticket[],
+	workflows: readonly string[],
+	ref: (id: ItemId) => string
+): string[] {
+	const own = new Set(tickets.map((t) => t.id));
+	const othersBuild = startable(tickets, new Set()).length > 0;
+	// the Tickets as the check reads them here, without what the build handles
+	const checked = tickets.map((t) => ({
+		...t,
+		blockedBy: t.blockedBy.filter((b) => own.has(b.id)),
+		signals: othersBuild ? [...t.signals, 'ready' as const] : t.signals
+	}));
+	const checks = checkTickets(feature, checked, workflows, ref);
+	const named = (id: ItemId, fault: string) =>
+		feature.lone === true ? fault : `${ref(id)}: ${fault}`;
+	return [
+		...[...checks.tickets].flatMap(([id, faults]) => faults.map((f) => named(id, f))),
+		...checks.feature.map((f) => named(feature.id, f))
+	];
 }
 
 // How many of the checked Tickets meet the Ticket contract (`meet`), of how many (`of`).

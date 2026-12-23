@@ -72,6 +72,15 @@ If the Feature is not on that list, check, on the Tracker:
 
 [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists what it would build, and [`nightjar doctor 42`](reference/cli.md#nightjar-doctor) says what a Feature's Tickets lack.
 
+## A Feature came back before anything was built
+
+Nightjar checks a Feature against the [Ticket contract](../ticket-contract.md) as soon as it takes it. It does this before it makes a worktree, runs setup or the Preflight, or starts a Session, so a failing Feature costs nothing. The Feature comes back with [`needs-info`](reference/signals.md#needs-info) and the Cause **Ticket to fix**. Its comment and Status note list each fault, one line each, with the Ticket or Feature that has it. A [Lone issue](learn/features-and-tickets.md#a-lone-issue-for-a-small-job) is checked the same way.
+
+1. Fix each fault in the list.
+2. Take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go.
+
+To check before you give the Go, run [`nightjar doctor 42`](reference/cli.md#nightjar-doctor). It words each fault the same way. It also lists two things that a run handles by itself: a Ticket that waits on another Feature, and a Ticket with no [`ready-for-agent`](reference/signals.md#ready-for-agent) while other Tickets can be built.
+
 ## A Feature that waits on another Feature
 
 A Ticket blocked by an open Ticket of another Feature waits for that Feature, its **Blocking Feature**, to merge its pull request, which closes the Ticket. A Ticket blocked by a Feature itself waits for that Feature to close.
@@ -96,7 +105,6 @@ Only the first level is read: what the Blocking Feature itself waits on, open it
 
 Read Nightjar's comment on it: it ends with a **Next step**. Common reasons:
 
-- **No acceptance criteria.** Add an `Acceptance criteria` checklist to the Ticket.
 - **The agent had a question.** Answer it in a comment.
 - **The check stayed red.** Read the pull request: it shows the failing tests.
 
