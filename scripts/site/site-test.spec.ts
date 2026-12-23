@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readArticle, readIndex } from '../../src/handbook/reader.js';
-import { articlePages, blockTexts, local, lonelyHeading, squash } from './site-test.js';
+import { articlePages, blockTexts, indexTexts, local, lonelyHeading, squash } from './site-test.js';
 
 describe('articlePages', () => {
 	it("gives each Article of the index its page's folder, in the index's order", () => {
@@ -82,6 +82,23 @@ describe('lonelyHeading', () => {
 		] as const;
 		expect(lonelyHeading(entries)?.url).toBe('run/#the-go');
 		expect(lonelyHeading(entries.slice(0, 2))).toBeUndefined();
+	});
+});
+
+describe('indexTexts', () => {
+	it('gives the opening text, then each group with its lines as the start page says them', () => {
+		const index = readIndex(
+			'docs/articles/README.md',
+			'# Docs\n\nHello.\n\n## Get started\n\n- [Install](install.md): you are new\n- [Run it](run.md)\n'
+		);
+		expect(indexTexts(index)).toEqual([
+			'Docs',
+			'Hello.',
+			'Get started',
+			'Install',
+			'You are new',
+			'Run it'
+		]);
 	});
 });
 

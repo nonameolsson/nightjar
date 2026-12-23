@@ -63,6 +63,22 @@ export function blockTexts(blocks: readonly Block[]): string[] {
 		.filter((t) => t.trim() !== '');
 }
 
+// Every piece of text the start page shows of the index: its opening text, then each group's name and lines, a line's words after its link starting a sentence.
+export function indexTexts(index: Index): string[] {
+	const first = index.article.blocks.findIndex((b) => b.kind === 'heading');
+	return [
+		plain(index.article.title),
+		...blockTexts(index.article.blocks.slice(0, first)),
+		...index.groups.flatMap((g) => [
+			g.name,
+			...g.articles.flatMap((a) => {
+				const when = plain(a.when);
+				return [plain(a.title), when.charAt(0).toUpperCase() + when.slice(1)];
+			})
+		])
+	].filter((t) => t !== '');
+}
+
 // Text as compared: every run of white space one space, as the browser lays it out.
 export const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
@@ -160,17 +176,36 @@ async function searchTo(
 
 const CHECKS: readonly Check[] = [
 	{
-		name: 'the sidebar opens every Article in the index',
+		name: 'the start page and the sidebar each open every Article in the index',
 		run: async (site) => {
 			const page = await newPage(site);
+			await page.goto(site.url('changelog/'));
 			for (const a of site.articles) {
-				await page.goto(site.url(''));
-				await page.locator('.sidebar').getByRole('link', { name: a.title, exact: true }).click();
+				// from the page before, unfolding its group as a reader does
+				const group = page.locator('.sidebar details').filter({
+					has: page.getByRole('link', { name: a.title, exact: true, includeHidden: true })
+				});
+				if ((await group.getAttribute('open')) === null) await group.locator('summary').click();
+				await group.getByRole('link', { name: a.title, exact: true }).click();
 				await page.waitForURL(site.url(`${a.folder}/`));
 				const current = await page.locator('.sidebar a[aria-current="page"]').textContent();
 				assert.equal(current?.trim(), a.title, `${a.file}: the sidebar marks another page`);
-				const title = await page.locator('main.article h1').textContent();
+				assert.equal(
+					await page.locator('.sidebar a[aria-current="page"]').isVisible(),
+					true,
+					`${a.file}: its group is folded`
+				);
+				const title = await page.locator('main h1').textContent();
 				assert.ok(title !== null && title.trim() !== '', `${a.file}: the page has no title`);
+			}
+			await page.goto(site.url(''));
+			for (const a of site.articles) {
+				const link = page.locator('main h3').getByRole('link', { name: a.title, exact: true });
+				assert.equal(
+					await link.getAttribute('href'),
+					`${a.folder}/`,
+					`${a.file}: on the start page`
+				);
 			}
 		}
 	},
@@ -186,20 +221,23 @@ const CHECKS: readonly Check[] = [
 		}
 	},
 	{
-		name: 'the Changelog opens from the sidebar, ⌘K finds an entry by its name, and the entry is at its anchor',
+		name: 'the Changelog opens from the bar and the sidebar, ⌘K finds an entry by its name, and the entry is at its anchor',
 		run: async (site) => {
 			const page = await newPage(site);
 			await page.goto(site.url(''));
+			await page.locator('.top').getByRole('link', { name: 'Changelog', exact: true }).click();
+			await page.waitForURL(site.url('changelog/'));
+			await page.goto(site.url('install/'));
 			await page.locator('.sidebar').getByRole('link', { name: 'Changelog', exact: true }).click();
 			await page.waitForURL(site.url('changelog/'));
-			assert.equal((await page.locator('main.article h1').textContent())?.trim(), 'Changelog');
+			assert.equal((await page.locator('main h1').textContent())?.trim(), 'Changelog');
 			const entries = SearchEntries.parse(
 				JSON.parse(readFileSync(join(OUT, DOCS, 'search.json'), 'utf8'))
 			);
 			const first = entries.find((e) => e.kind === 'heading' && e.article === 'Changelog');
 			if (first === undefined) {
 				// no entry yet: the page says so
-				assert.match((await page.locator('main.article').textContent()) ?? '', /Nothing is listed/);
+				assert.match((await page.locator('main').textContent()) ?? '', /Nothing is listed/);
 				return;
 			}
 			await searchTo(site, entries, first);
@@ -219,13 +257,13 @@ const CHECKS: readonly Check[] = [
 			const off = await newPage(site, { javaScriptEnabled: false });
 			await off.goto(site.url(''));
 			assert.equal(
-				await off.locator('.sidebar .search-open').isVisible(),
+				await off.locator('.top .search-open').isVisible(),
 				false,
 				'the Search button shows with JavaScript off'
 			);
 			const page = await newPage(site);
 			await page.goto(site.url(''));
-			const button = page.locator('.sidebar .search-open');
+			const button = page.locator('.top .search-open');
 			await button.waitFor({ state: 'visible' });
 			await button.click();
 			const dialog = page.locator('dialog.search-dialog');
@@ -246,7 +284,7 @@ const CHECKS: readonly Check[] = [
 				// a string, as scripts/ is typed without the DOM
 				async () =>
 					(await page.evaluate(
-						"document.activeElement !== null && document.activeElement.matches('.sidebar .search-open')"
+						"document.activeElement !== null && document.activeElement.matches('.top .search-open')"
 					)) === true,
 				'focus to return to the Search button'
 			);
@@ -257,9 +295,9 @@ const CHECKS: readonly Check[] = [
 		run: async (site) => {
 			const page = await newPage(site);
 			let clicked = false;
-			for (const a of [site.home, ...site.articles]) {
-				await page.goto(site.url(a.folder === '' ? '' : `${a.folder}/`));
-				const headings = page.locator('main.article :is(h2, h3)[id]');
+			for (const a of site.articles) {
+				await page.goto(site.url(`${a.folder}/`));
+				const headings = page.locator('.article :is(h2, h3)[id]');
 				const count = await headings.count();
 				for (let k = 0; k < count; k++) {
 					const heading = headings.nth(k);
@@ -280,7 +318,7 @@ const CHECKS: readonly Check[] = [
 		}
 	},
 	{
-		name: 'at 390px wide the Contents button opens the list',
+		name: 'at 390px wide the Contents button opens the list, and Escape closes it',
 		run: async (site) => {
 			const page = await newPage(site, { viewport: { width: 390, height: 844 } });
 			const [first, second] = site.articles;
@@ -288,8 +326,11 @@ const CHECKS: readonly Check[] = [
 			await page.goto(site.url(`${first.folder}/`));
 			assert.equal(await page.locator('.sidebar').isVisible(), false, 'the sidebar shows');
 			const contents = page.locator('details.contents');
-			await contents.locator('summary').click();
+			await contents.locator(':scope > summary').click();
 			assert.notEqual(await contents.getAttribute('open'), null, 'Contents did not open');
+			await page.keyboard.press('Escape');
+			assert.equal(await contents.getAttribute('open'), null, 'Escape left Contents open');
+			await contents.locator(':scope > summary').click();
 			const link = contents.getByRole('link', { name: second.title, exact: true });
 			await link.waitFor({ state: 'visible' });
 			await link.click();
@@ -297,11 +338,72 @@ const CHECKS: readonly Check[] = [
 		}
 	},
 	{
+		name: 'at 390px wide Tab stays out of the page the open Contents list covers, on the start page too, until the list closes or the window is wide',
+		run: async (site) => {
+			const page = await newPage(site, { viewport: { width: 390, height: 844 } });
+			for (const path of ['', 'install/']) {
+				await page.setViewportSize({ width: 390, height: 844 });
+				await page.goto(site.url(path));
+				const contents = page.locator('details.contents');
+				await contents.locator(':scope > summary').click();
+				await page.locator('main[inert]').waitFor({ state: 'attached' });
+				for (let k = 0; k < 40; k++) {
+					await page.keyboard.press('Tab');
+					assert.equal(
+						await page.evaluate("document.activeElement.closest('main, .board, .skip') === null"),
+						true,
+						`/${path}: Tab ${String(k + 1)} left the list for the page under it`
+					);
+				}
+				await page.setViewportSize({ width: 1280, height: 844 });
+				await page.locator('main:not([inert])').waitFor({ state: 'attached' });
+				await page.setViewportSize({ width: 390, height: 844 });
+				await page.locator('main[inert]').waitFor({ state: 'attached' });
+				await page.keyboard.press('Escape');
+				await page.locator('main:not([inert])').waitFor({ state: 'attached' });
+			}
+		}
+	},
+	{
+		name: 'the bar holds its words whole at 390px with text at twice its size',
+		run: async (site) => {
+			const page = await newPage(site, { viewport: { width: 390, height: 844 } });
+			await page.goto(site.url('install/'));
+			await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+			const cut = await page.evaluate(`(() => {
+				const top = document.querySelector('.top').getBoundingClientRect();
+				return [...document.querySelectorAll('.bar .mark, .contents > summary, .bar .find')]
+					.filter((e) => {
+						const r = e.getBoundingClientRect();
+						return r.top < top.top || r.bottom > top.bottom || r.right > innerWidth || r.height > 90;
+					})
+					.map((e) => e.textContent.trim());
+			})()`);
+			assert.deepEqual(cut, []);
+		}
+	},
+	{
+		name: 'only code and tables that scroll are tab stops, and each such table has its heading for a name',
+		run: async (site) => {
+			const page = await newPage(site, { viewport: { width: 390, height: 844 } });
+			for (const a of site.articles) {
+				await page.goto(site.url(`${a.folder}/`));
+				await until(
+					async () =>
+						(await page.evaluate(
+							"[...document.querySelectorAll('.code pre, .scroll')].every((e) => (e.scrollWidth > e.clientWidth) === e.hasAttribute('tabindex') && (!e.matches('[role=region]') || e.getAttribute('aria-label').length > 'Table: '.length))"
+						)) === true,
+					`${a.file}: its boxes to be tab stops only where they scroll`
+				);
+			}
+		}
+	},
+	{
 		name: "a term's definition shows on pointing, focus and a first tap, as a sheet on a phone, Escape hides it, and a term shown once is quieter",
 		run: async (site) => {
 			const page = await newPage(site);
 			await page.goto(site.url(''));
-			const term = page.locator('main.article a.term').first();
+			const term = page.locator('main a.term').first();
 			const tip = page.locator('.term-tip');
 			const id = (await term.getAttribute('aria-describedby')) ?? '';
 			const definition = squash((await page.locator(`[id="${id}"]`).textContent()) ?? '');
@@ -328,9 +430,9 @@ const CHECKS: readonly Check[] = [
 			// back on the page, a term this browser has shown is quieter, so the new ones stand out
 			await page.goBack();
 			await page.waitForURL(site.url(''));
-			await page.locator('main.article a.term.read').first().waitFor();
+			await page.locator('main a.term.read').first().waitFor();
 			assert.equal(
-				await page.locator('main.article a.term').first().getAttribute('class'),
+				await page.locator('main a.term').first().getAttribute('class'),
 				'term read',
 				'the term shown before is not quieter'
 			);
@@ -341,7 +443,7 @@ const CHECKS: readonly Check[] = [
 				viewport: { width: 390, height: 844 }
 			});
 			await touch.goto(site.url(''));
-			const tapped = touch.locator('main.article a.term').first();
+			const tapped = touch.locator('main a.term').first();
 			await tapped.tap();
 			const sheet = touch.locator('.term-tip');
 			await sheet.waitFor({ state: 'visible' });
@@ -357,8 +459,41 @@ const CHECKS: readonly Check[] = [
 			const off = await newPage(site, { javaScriptEnabled: false });
 			await off.goto(site.url(''));
 			assert.equal(await off.locator('.term-defs').isVisible(), false, 'the definitions show');
-			await off.locator('main.article a.term').first().click();
+			await off.locator('main a.term').first().click();
 			await off.waitForURL(new URL(href, site.url('')).href);
+		}
+	},
+	{
+		name: 'the Copy button copies a block of code, and shows only once the script runs',
+		run: async (site) => {
+			const off = await newPage(site, { javaScriptEnabled: false });
+			await off.goto(site.url('install/'));
+			assert.equal(await off.locator('.copy').first().isVisible(), false);
+			const page = await newPage(site, { permissions: ['clipboard-read', 'clipboard-write'] });
+			await page.goto(site.url('install/'));
+			const box = page.locator('.code.file').first();
+			await box.locator('.copy').click();
+			await until(async () => (await box.locator('.copy').textContent()) === 'Copied', 'Copied');
+			assert.equal(await page.locator('[role="status"]').textContent(), 'Copied');
+			assert.equal(
+				await page.evaluate('navigator.clipboard.readText()'),
+				await box.locator('code').textContent()
+			);
+		}
+	},
+	{
+		name: 'no page of the docs scrolls sideways, on a phone or a desktop',
+		run: async (site) => {
+			const wide: string[] = [];
+			for (const width of [390, 768, 1280]) {
+				const page = await newPage(site, { viewport: { width, height: 800 } });
+				for (const path of ['', ...site.articles.map((a) => `${a.folder}/`), 'changelog/']) {
+					await page.goto(site.url(path));
+					if ((await page.evaluate('document.documentElement.scrollWidth <= innerWidth')) !== true)
+						wide.push(`/${path} at ${String(width)}px`);
+				}
+			}
+			assert.deepEqual(wide, []);
 		}
 	},
 	{
@@ -411,6 +546,57 @@ const CHECKS: readonly Check[] = [
 		}
 	},
 	{
+		name: "the showcase page's night pauses and plays on, and with reduced motion shows the morning with no button",
+		run: async (site) => {
+			const page = await newPage(site, { viewport: { width: 1280, height: 900 } });
+			await page.goto(site.root(''));
+			const button = page.locator('#again');
+			assert.equal(await button.textContent(), 'Pause the night');
+			await button.click();
+			assert.equal(await button.textContent(), 'Play on');
+			const held = await page.locator('#hour').textContent();
+			await page.waitForTimeout(2000);
+			assert.equal(await page.locator('#hour').textContent(), held);
+			await button.click();
+			await until(
+				async () => (await page.locator('#hour').textContent()) !== held,
+				'the night to go on'
+			);
+
+			const still = await newPage(site, { reducedMotion: 'reduce' });
+			await still.goto(site.root(''));
+			assert.equal(await still.locator('header').getAttribute('data-phase'), 'morning');
+			assert.equal(await still.locator('#again').isVisible(), false);
+		}
+	},
+	{
+		name: "the showcase page's demo plays when it is in view, pauses, jumps to a step, and holds still with reduced motion",
+		run: async (site) => {
+			const page = await newPage(site, { viewport: { width: 1280, height: 900 } });
+			await page.goto(site.root(''));
+			const demo = page.locator('#demo');
+			const toggle = page.locator('#demo-play');
+			assert.equal(await toggle.textContent(), 'Play');
+			await page.locator('#demo-stage').scrollIntoViewIfNeeded();
+			await until(async () => (await toggle.textContent()) === 'Pause', 'the demo to play');
+			await toggle.click();
+			assert.equal(await toggle.textContent(), 'Play');
+			await page.locator('#demo-reel li button').last().click();
+			await page.getByText('Merged by you').waitFor({ state: 'visible' });
+			await until(async () => (await toggle.textContent()) === 'Play again', 'the demo to end');
+			assert.equal(await demo.getAttribute('data-phase'), 'morning');
+
+			const still = await newPage(site, { reducedMotion: 'reduce' });
+			await still.goto(site.root(''));
+			await still.locator('#demo-stage').scrollIntoViewIfNeeded();
+			await still.waitForTimeout(300);
+			assert.equal(await still.locator('#demo-play').textContent(), 'Play');
+			await still.locator('#demo-reel li button').nth(1).click();
+			await still.locator('#demo-stage .tag').first().waitFor({ state: 'visible' });
+			assert.equal(await still.locator('#demo-play').textContent(), 'Play');
+		}
+	},
+	{
 		name: "a docs page's address from before the docs moved lands on it, anchor kept, and with JavaScript off too",
 		run: async (site) => {
 			const page = await newPage(site);
@@ -436,9 +622,14 @@ const CHECKS: readonly Check[] = [
 		name: "with JavaScript off an Article's full text is there",
 		run: async (site) => {
 			const page = await newPage(site, { javaScriptEnabled: false });
-			for (const a of [site.home, ...site.articles]) {
-				await page.goto(site.url(a.folder === '' ? '' : `${a.folder}/`));
-				const shown = squash((await page.locator('main.article').textContent()) ?? '');
+			// the start page draws each line of the index as a heading and a sentence
+			await page.goto(site.url(''));
+			const start = squash((await page.locator('main').textContent()) ?? '');
+			for (const text of indexTexts(readIndex(INDEX, readFileSync(INDEX, 'utf8'))))
+				assert.ok(start.includes(squash(text)), `${INDEX}: "${squash(text)}" is missing`);
+			for (const a of site.articles) {
+				await page.goto(site.url(`${a.folder}/`));
+				const shown = squash((await page.locator('main').textContent()) ?? '');
 				const article = readArticle(a.file, readFileSync(a.file, 'utf8'));
 				for (const text of [plain(article.title), ...blockTexts(article.blocks)])
 					assert.ok(
@@ -479,12 +670,12 @@ const CHECKS: readonly Check[] = [
 				found.push(...shortfalls(samples).map((s) => `${scheme} search: ${s}`));
 				// a term's definition, shown
 				await page.goto(site.url(''));
-				await page.locator('main.article a.term').first().focus();
+				await page.locator('main a.term').first().focus();
 				await page.locator('.term-tip').waitFor({ state: 'visible' });
 				const shown = Samples.parse(await page.evaluate(SAMPLE));
 				found.push(...shortfalls(shown).map((s) => `${scheme} term: ${s}`));
 				// a definition the dictionary's page was opened at
-				const words = await page.locator('main.article a.term').first().getAttribute('href');
+				const words = await page.locator('main a.term').first().getAttribute('href');
 				await page.goto(new URL(words ?? '', site.url('')).href);
 				const target = Samples.parse(await page.evaluate(SAMPLE));
 				found.push(...shortfalls(target).map((s) => `${scheme} definition: ${s}`));

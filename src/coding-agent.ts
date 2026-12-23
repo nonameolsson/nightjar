@@ -1,5 +1,6 @@
 // Starts a Session for one piece of work and says how it ended; what the Coding agent is told and allowed lives here.
 import { join, relative } from 'node:path';
+import { withAnswerLimits } from './answer-limits.js';
 import { gitShow, loadReviewRules, type BaseReader, type ReviewFiles } from './base-rules.js';
 import { ConfigError } from './config.js';
 import type { Env } from './git.js';
@@ -628,7 +629,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		const cut =
 			work.cut === undefined ? {} : { prompt: CUT_PROMPT, sessionId: work.cut, resume: work.cut };
 		const id = work.cut ?? over.sessionId;
-		return {
+		const told = {
 			cwd: work.at.folder,
 			schema: BUILD_SCHEMA,
 			tools: BUILD_TOOLS,
@@ -646,6 +647,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			...over,
 			...cut
 		};
+		return { ...told, prompt: withAnswerLimits(told.prompt, told.schema) };
 	};
 
 	// Starts one Session and says what its end means; `read` is null for an answer in a shape not known.
