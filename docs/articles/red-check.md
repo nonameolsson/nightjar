@@ -1,36 +1,68 @@
 # When the check is red
 
-What Nightjar does when your repo's check fails, whether the worktree's dependencies or tests the Feature did not touch are to blame, and how a red base reaches you once.
+What Nightjar does when your repo's check fails, and what you do when the base branch is red.
 
-The first red check of a run goes through one more step before any fix round. When the repo has a [`setup`](configure.md#setup-install-what-the-build-needs) command, Nightjar runs it again in the Feature's worktree, outside the sandbox, and then runs the check again. It does this because a check that fails on dependencies that are missing or half installed (an install the network cut short, say) fails the same way whatever the Feature's code holds, and no fix round can mend it: a Session has no network to reinstall with. Nightjar matches no error text. The rerun tells the two apart:
+A red check is not always the Feature's fault. Before Nightjar spends a fix round, it asks three things, in this order:
 
-- **The check is green.** The worktree was at fault. No fix round runs, and the Ticket counts as built. The Logbook records a `setup` decision that says setup ran again because the check was red, and that the check then passed.
-- **The check is still red.** The code is at fault, and the fix rounds go on as below, with the Cause **Check failed** if they do not mend it.
-- **Setup fails on the rerun.** The Feature stops before any fix round with the Cause **Machine problem** and the end of what setup printed. See [The check fails on missing dependencies](troubleshooting.md#the-check-fails-on-missing-dependencies).
+1. **Are the dependencies broken?** It runs `setup` again, then the check.
+2. **Is the test flaky?** It runs the check once more on the same commit.
+3. **Was it red before the Feature?** It runs the check on the base commit.
 
-It runs once per run, so a later red check goes straight to what follows. A repo with no `setup` command gets no rerun, and neither does a check that could not run at all (the shell could not find the command). The rerun's time counts toward the run, and it costs no Session.
+Only what is left goes to the fix rounds, up to [the limit](limits.md#every-limit-its-default-and-its-key). Why it asks, and what each answer means, is in [Is the check telling the truth?](learn/trusting-the-check.md).
 
-Before a red check's first fix round, Nightjar tells a flaky test or an already red base from the Feature's own failure: why, and what each answer means, is in [Is the check telling the truth?](learn/trusting-the-check.md#a-flake-re-run-red-once-green-again).
+## Setup runs again
 
-Nightjar asks this before the first fix round of a piece of work (see [Limits](limits.md)). It reads the failing tests from the check's output (the [`gate`](reference/factory-json.md#gate)'s failing-test pattern, Vitest's by default), so a check that names no failing test goes straight to the fix rounds.
+An install that the network cut short makes the check fail, whatever the code holds. A Session has no network, so it cannot reinstall. So on a run's first red check, Nightjar runs your [`setup`](configure.md#setup-install-what-the-build-needs) command and the check again.
 
-- **The Flake re-run.** It runs when no failing test is in a file the Feature's branch changed. A green re-run makes the Logbook record a `flaky` decision, and the draft lists the tests under "The check had a flake". A test whose name gives no file counts as in the change, so it gets no re-run.
-- **The Base run.** The base commit is the branch's merge-base with the remote base branch. The check runs there in a base worktree of its own beside the Feature worktrees (`~/.nightjar/worktrees/<repo>-<hash>/.base`), outside the sandbox. That worktree is checked out detached at the base commit, reset and cleaned between Base runs, and runs `setup` only when it is new or a file setup installs from changed. The Base run gets no re-run of its own: a test the base fails once is the base's ([ADR 0029](../adr/0029-a-check-red-only-on-the-base-passes-and-the-base-is-run-to-tell.md)).
-  - The fix rounds on the Feature's own failing tests are told the base passes them, and are given the Base failures as already red. Whether a round left "the same failure" is judged on the Feature's own failing tests alone.
-  - A Base run that cannot answer (its `setup` fails, its check cannot run, or it names no failing test) leaves the fix rounds as they would be without it.
+- **The check is green:** the dependencies were at fault. The build goes on, with no fix round spent.
+- **The check is still red:** Nightjar goes on to the next question.
+- **Setup fails:** the Feature stops with the Cause **Machine problem**. See [The check fails on missing dependencies](troubleshooting.md#the-check-fails-on-missing-dependencies).
 
-A later Ticket or Feature on the same base commit reuses the Base run's answer, one that answers nothing included, and one that arrives while it runs waits for it. The answers are kept per run in `.factory/base-runs.json` and dropped when the run ends, so a later run, on a machine that may have changed, judges afresh. Each Base run a piece of work is judged by is a `baseRun` decision in its Logbook: the base commit, the base's failing tests or why it had no answer, each test's verdict, and whether the answer was shared.
+A repo with no `setup` command skips this.
 
-A Feature that ends its build with Base failures gets a publish mark that says `complete=no`, so [`publish`](reference/factory-json.md#publish) never takes it out of draft. It still references the Feature, so merging it by hand closes the Feature.
+## The Flake re-run
+
+Nightjar runs the check once more when no failing test is in a file the Feature changed. If it is green now, the draft lists the tests under "The check had a flake".
+
+Nightjar finds the failing tests in the check's output, with [`gate.failingTest`](reference/factory-json.md#gatefailingtest). The default reads Vitest's output. When the output names no failing test, Nightjar skips this question and the next, and starts the fix rounds. So set the pattern if your check runs another test runner.
+
+## The Base run
+
+If the check is still red outside the Feature's files, Nightjar runs it on the commit the branch started from.
+
+- **A test the base fails too** is a Base failure. When only those are left, the check counts as passed.
+- **A test the base passes** is the Feature's to fix. The fix rounds are told which other tests were already red.
+
+A Feature with Base failures stays a draft: [`publish`](reference/factory-json.md#publish) never takes it out. You can still merge it, and that closes the Feature.
+
+<details>
+<summary>How the Base run works</summary>
+
+- It runs outside the sandbox, in a worktree of its own: `~/.nightjar/worktrees/<repo>-<hash>/.base`. It runs `setup` there when the worktree is new or a file setup installs from changed.
+- Every Ticket and Feature on the same base commit shares one answer. The answers are in `.factory/base-runs.json`, and go when the run ends.
+- When the Base run gives no answer, such as when its `setup` fails, the fix rounds go on without it.
+- The Logbook has a `baseRun` decision for each one.
+
+Why it was built this way: [ADR 0029](../adr/0029-a-check-red-only-on-the-base-passes-and-the-base-is-run-to-tell.md).
+
+</details>
 
 ## The report Feature
 
-A red base reaches you once per repo, as one report Feature on your Tracker: what it says and when it closes is in [The report Feature](learn/trusting-the-check.md#the-report-feature-a-red-base-told-once).
+When the base branch is red, Nightjar makes one Feature about it on your Tracker, and keeps it up to date. What it says is in [The report Feature](learn/trusting-the-check.md#the-report-feature-a-red-base-told-once).
 
-Each Base run the store records is watched by `src/base-report.ts`. It makes the report Feature through the Tracker's `createFeature`, and its body starts with the hidden marker `<!-- nightjar:base-red -->`. A second hidden line, `<!-- nightjar:source=base-red key=<repo> -->`, is what the Tracker's marker search finds it by, as it finds a [Source](sources.md)'s Features. So a run finds the report again, on this or any later run, and never makes a second one for the repo. It is written outside the sandbox, as a build's other Tracker calls are, and never from the end of a build.
+**To have Nightjar fix the base,** assign the report Feature to yourself and give it the Go. It is built like any Feature of one Ticket.
 
-- **A red Base run** on a commit of the base branch opens the report, or rewrites the one already open when the base commit or the tests changed. On a Code host that cannot read a commit's checks (the optional `commitChecks`, which GitHub has and Azure Repos does not), or when that read fails, it says only that the base is red here, and claims nothing about them.
-- **A green Base run** on the head of the base branch closes it through the Tracker's optional `closeFeature`, unless it carries the Go: then it is your Feature, and Nightjar only rewrites its body to say the base is green. On a Tracker without `closeFeature`, or one that refuses, it rewrites the body to say the base is green and leaves it open for you to close.
-- **A Base run that could not answer** changes nothing.
+**To fix it yourself,** mend the base branch. Nightjar closes the report after a Base run on the head of the branch is green. A report that carries the Go stays open, as it is your Feature then.
 
-Give the report Feature the Go (and assign it to yourself) to have Nightjar fix the base: it is built like any Feature of one Ticket. A Tracker without `createFeature` and `featuresFrom` gets no report, only a line in the run's output; one without `rewriteFeature` keeps the text the report was made with. Do not name a Source `base-red`: its Features would be taken for the report.
+Do not name a [Source](sources.md) `base-red`: Nightjar would take its Features for the report.
+
+With a [Tracker module of your own](another-tracker.md), what you get depends on what it can do:
+
+| The module lacks | What happens |
+| --- | --- |
+| `createFeature` or `featuresFrom` | no report, only a line in the run's output |
+| `rewriteFeature` | the report keeps its first text |
+| `closeFeature` | the report says the base is green, and you close it |
+
+Next: [Proof](proof.md)

@@ -359,9 +359,14 @@
 	"joining": ["good-to-know", "join-a-repo-that-uses-nightjar", "steps"],
 	"limits": [
 		"a-session-that-fails-for-a-passing-reason",
+		"a-ticket",
 		"every-limit-its-default-and-its-key",
 		"limits",
+		"other-sessions",
+		"the-day-and-tries-after-a-fault",
+		"the-review-and-the-draft",
 		"what-no-setting-changes",
+		"when-one-build-waits",
 		"when-the-run-pauses"
 	],
 	"logbook": [
@@ -676,7 +681,14 @@
 		"what-it-answers",
 		"what-it-does"
 	],
-	"proof": ["proof-a-tickets-tests-run-on-the-base"],
+	"proof": [
+		"a-runner-other-than-vitest",
+		"proof-a-tickets-tests-run-on-the-base",
+		"turn-it-on",
+		"what-youll-see",
+		"when-a-test-is-not-proven",
+		"when-there-is-no-proof-run"
+	],
 	"pull-request": [
 		"a-secret-the-code-host-refuses",
 		"ask-for-changes",
@@ -689,7 +701,13 @@
 		"without-a-go",
 		"your-move"
 	],
-	"red-check": ["the-report-feature", "when-the-check-is-red"],
+	"red-check": [
+		"setup-runs-again",
+		"the-base-run",
+		"the-flake-re-run",
+		"the-report-feature",
+		"when-the-check-is-red"
+	],
 	"retro": [
 		"corrections",
 		"learn-from-failures-nightjar-retro",
