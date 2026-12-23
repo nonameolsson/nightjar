@@ -723,7 +723,7 @@ export function readIndex(file: string, source: string): Index {
 }
 
 // An index item's words after its link, the colon and space that lead them left off.
-function whenOf(rest: readonly Inline[]): readonly Inline[] {
+export function whenOf(rest: readonly Inline[]): readonly Inline[] {
 	const [first, ...others] = rest;
 	if (first?.kind !== 'text') return rest;
 	const text = first.text.replace(/^:\s*/, '');

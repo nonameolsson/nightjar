@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { escape, html } from '../html.js';
 import { readArticle } from './reader.js';
-import { blocksHtml, inlineHtml, type Render } from './render.js';
+import { blocksHtml, codeHtml, inlineHtml, type Render } from './render.js';
 
 const render = (over: Partial<Render> = {}): Render => ({
 	resolve: (href) => `/to/${href}`,
@@ -47,6 +47,19 @@ describe('an Article as HTML', () => {
 	it('leaves a picture of the page to the page', () => {
 		const md = '![The Board](https://nonameolsson.github.io/nightjar/pictures/board.png)';
 		expect(blocksHtml(article(md).blocks, render())).toBe('<p>picture board</p>');
+	});
+
+	it('leaves a block of code and what holds a table to a page that says how it shows them', () => {
+		const r = render({
+			code: (b) => html`<div class="code">${codeHtml(b)}</div>`,
+			table: (table) => html`<div class="scroll">${table}</div>`
+		});
+		expect(blocksHtml(article('```bash\nnightjar ui\n```').blocks, r)).toBe(
+			'<div class="code"><code class="language-bash">nightjar ui</code></div>'
+		);
+		expect(blocksHtml(article('| a |\n|---|\n| 1 |').blocks, r)).toBe(
+			'<div class="scroll"><table><thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table></div>'
+		);
 	});
 
 	it('draws a closed details block with its summary escaped and its blocks inside', () => {
