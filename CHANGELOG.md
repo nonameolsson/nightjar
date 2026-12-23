@@ -2,6 +2,12 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-23 — Fixed — A Session knows how long its answer may be
+
+A Session is told the length limits of its answer before it writes it, so fewer builds are lost at the last step.
+
+Before, a Session met a limit only when Claude Code refused its answer. After a few refusals it ended with `error_max_structured_output_retries`, and the Ticket was handed back with its work set aside. Every Session's prompt now ends with the limits.
+
 ## 2026-12-19 — Added — Not building: why a Feature with the Go is not built
 
 Run `nightjar doctor` or open Today in `nightjar ui`, and see why an item with the Go is not being built.

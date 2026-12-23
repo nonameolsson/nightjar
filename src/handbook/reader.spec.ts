@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ArticleError, links, markdownAnchors, readArticle, readIndex, slug } from './reader.js';
+import {
+	ArticleError,
+	links,
+	markdownAnchors,
+	readArticle,
+	readIndex,
+	slug,
+	whenOf
+} from './reader.js';
 
 const text = (t: string) => ({ kind: 'text', text: t });
 
@@ -363,5 +371,17 @@ describe('readIndex', () => {
 		expect(() => readIndex('README.md', '# G\n\n## Help\n')).toThrow(
 			/^README\.md:3: the group Help lists no Article/
 		);
+	});
+});
+
+describe('whenOf', () => {
+	it("leaves off the colon that leads an index item's words, and gives nothing for a colon alone", () => {
+		const code = { kind: 'code', text: 'ui' } as const;
+		expect(whenOf([{ kind: 'text', text: ': you want ' }, code])).toEqual([
+			{ kind: 'text', text: 'you want ' },
+			code
+		]);
+		expect(whenOf([{ kind: 'text', text: ': ' }, code])).toEqual([code]);
+		expect(whenOf([])).toEqual([]);
 	});
 });
