@@ -306,6 +306,57 @@ nav a:hover {
 	font-size: 1.18rem;
 }
 
+/* what you would type to an agent all night, each prompt struck out by what Nightjar does instead */
+.unsaid {
+	background: var(--pen);
+	color: #fff;
+	padding-block: clamp(80px, 10vw, 140px);
+}
+.unsaid ul {
+	display: grid;
+	gap: clamp(56px, 6.5vw, 92px);
+	margin-block: clamp(56px, 7vw, 100px);
+}
+.unsaid li {
+	display: grid;
+	grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+	gap: 20px clamp(36px, 6vw, 96px);
+}
+.unsaid li p {
+	font-size: 1.18rem;
+}
+.unsaid .prompt {
+	grid-column: 1 / -1;
+	max-width: none;
+	color: var(--pink);
+	font-weight: 900;
+	font-size: clamp(2.5rem, 6.4vw, 5.6rem);
+	line-height: 1.04;
+	letter-spacing: -0.035em;
+	word-spacing: 0.06em;
+	text-wrap: balance;
+}
+.unsaid h3 {
+	text-wrap: balance;
+}
+.unsaid s {
+	text-decoration: line-through 0.09em var(--butter);
+}
+@media (prefers-reduced-motion: no-preference) {
+	@supports (animation-timeline: view()) {
+		.unsaid s {
+			animation: strike linear both;
+			animation-timeline: view();
+			animation-range: cover 22% cover 42%;
+		}
+	}
+}
+@keyframes strike {
+	from {
+		text-decoration-color: transparent;
+	}
+}
+
 /* the night: one line, and the nightjar's eye keeps pace with the reader */
 .route {
 	background: var(--ox);
@@ -666,7 +717,8 @@ footer a {
 @media (max-width: 960px) {
 	.pitch,
 	.why,
-	.two {
+	.two,
+	.unsaid li {
 		grid-template-columns: minmax(0, 1fr);
 	}
 	.pitch {
