@@ -21,7 +21,7 @@ A Workflow can add:
 - its own **model and effort**, so its Features build on a stronger model;
 - **Takes**, so each of its Tickets is built more than once.
 
-It adds to the build, and changes none of it. The Tickets, the check, the Review and the draft all still run. No Workflow can loosen [the sandbox](one-build.md#the-sandbox-what-the-agent-can-reach) either: a Session still cannot commit or push, and reaches no network. The one exception is [`localNetwork`](../reference/factory-json.md#workflowsnamelocalnetwork), which lets a Workflow's Steps reach your app on localhost and nothing else ([Serve the app and reach localhost](../workflows.md#serve-the-app-and-reach-localhost)).
+It adds to the build, and changes none of it. The Tickets, the check, the Review and the draft all still run. No Workflow can loosen [the sandbox](one-build.md#the-sandbox-what-the-agent-can-reach) either: a Session still cannot commit or push, and reaches no network. The one exception is [`localNetwork`](../reference/factory-json.md#workflowsnamelocalnetwork), which lets a Workflow's Steps reach your app on localhost and nothing else ([Serve the app and reach localhost](../running-app.md#serve-the-app-and-reach-localhost)).
 
 A Feature with no `**Workflow:**` line builds on [`defaultWorkflow`](../reference/factory-json.md#defaultworkflow), when you set one. Otherwise it builds as usual. A line that names no Workflow stops the Feature before it builds: it gets [`needs-info`](../reference/signals.md#needs-info), with a comment that lists the Workflows you have.
 
@@ -88,7 +88,7 @@ A number builds that many Takes on the Ticket's model. A list of models, such as
 
 The winner becomes the Ticket's commit. Each other Take stays on a side branch of its own, and the draft's Takes section lists them all, with each model and why the winner won.
 
-Each Take may spend as much as the Ticket's whole cap ([The caps on a Ticket](spending-and-waiting.md#the-caps-on-a-ticket-what-one-ticket-may-spend)). So three Takes can cost three times one build. Save them for the Tickets that need them. How many Takes a Ticket may have, and every rule of the pick, are in [the Ticket contract](../../ticket-contract.md#a-ticket).
+Each Take may spend as much as the Ticket's whole cap ([The caps on a Ticket](spending-and-waiting.md#the-caps-on-a-ticket-what-one-ticket-may-spend)). So three Takes can cost three times one build. Save them for the Tickets that need them. How many Takes a Ticket may have, and every rule of the pick, are in [the Ticket contract](../../ticket-contract.md#takes).
 
 ## Model and Effort: where a Session's model comes from
 

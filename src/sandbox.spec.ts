@@ -1,4 +1,5 @@
 // Whether a machine can sandbox, over a machine of stand-ins for bwrap and socat.
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { machine, type Machine } from './fakes/machine.js';
 import { sandboxFinding, type Os } from './sandbox.js';
@@ -32,6 +33,13 @@ describe('sandboxFinding', () => {
 		expect(found.name).toBe('bubblewrap and socat');
 		expect(found.fault).toBeNull();
 		expect(found.caution).toContain('may not reach it');
+	});
+
+	it('names an Article that explains localNetwork when a Step may not reach serve', async () => {
+		m = machine();
+		const found = await sandboxFinding(linux(''), m.env, m.root);
+		const article = /docs\/articles\/[a-z-]+\.md/.exec(found.caution ?? '')?.[0] ?? '';
+		expect(readFileSync(article, 'utf8')).toContain('`localNetwork`');
 	});
 
 	it('refuses WSL1, whose kernel says Microsoft with a capital M', async () => {

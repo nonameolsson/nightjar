@@ -1,10 +1,10 @@
 # Configure `factory.json`
 
-Change how Nightjar builds your repo. There are two files: `factory.json`, which belongs to the repo and is committed, and [your own settings](settings.md), which stay on your machine. This page is about the first.
+Change how Nightjar builds your repo. `factory.json` belongs to the repo and is committed. Your daily limit and other personal choices are in [your own settings](settings.md).
 
 ## `factory.json`
 
-[`nightjar init`](reference/cli.md#nightjar-init) writes it at the root of the repo; you can also write it by hand. The smallest one names a Tracker, a Code host, the check command and the commands the agent may run:
+[`nightjar init`](reference/cli.md#nightjar-init) writes the file at the root of the repo. The smallest one names a Tracker, a Code host, the check command and the commands the agent may run:
 
 ```json
 {
@@ -16,19 +16,71 @@ Change how Nightjar builds your repo. There are two files: `factory.json`, which
 }
 ```
 
-The [`$schema`](reference/factory-json.md#schema) line gives you completion and errors in your editor. Nightjar refuses to start on a missing file or a wrong field, and names each wrong field. After any change, run [`nightjar doctor`](reference/cli.md#nightjar-doctor).
+The [`$schema`](reference/factory-json.md#schema) line gives you completion and errors in your editor. After any change, run [`nightjar doctor`](reference/cli.md#nightjar-doctor). It names each wrong field.
 
-The keys you are most likely to touch:
+## Every key
+
+This page covers the keys you are likely to change. Every key, with its type and default, is in the Reference: [`factory.json` keys](reference/factory-json.md).
+
+Two keys have pages of their own: [`workflows`](workflows.md) add work to a build, and [`sources`](sources.md) make Features for you.
+
+## Decide when work is good
 
 ### `check`: is the work good?
 
-The command Nightjar runs after every Ticket to judge the agent's work: why, and what a red one starts, is in [One build, start to finish](learn/one-build.md#the-check-done-means-green). Set it to what your CI runs, such as `npm test`, `make check` or `pytest`.
+Set it to what your CI runs, such as `npm test`, `make check` or `pytest`. Nightjar runs it after every Ticket, and [a green check means done](learn/one-build.md#the-check-done-means-green).
 
-When the check runs on one Ticket's work (its build, its fix rounds, and a Step after it), Nightjar sets `NIGHTJAR_TICKET_CHECK=1` in its environment. It sets it too on a Step after all Tickets that comes before the Workflow's Step named `changelog`. The check of any other Step after all Tickets, of a Review or Feedback round, and of your CI runs without it. Your check can read it to wait on a rule only the whole Feature can meet, such as an entry a Step after all Tickets writes.
+Some rules only the whole Feature can meet, such as "the changelog has an entry". When Nightjar checks a single Ticket's work, it sets `NIGHTJAR_TICKET_CHECK=1`, so your check can skip such a rule until later.
+
+### `quickCheck`: a fast check first
+
+Name a fast command, such as `npm run typecheck && npm run lint`, to run before the `check`. When it fails, a [Quick round](learn/one-build.md#fix-rounds-and-quick-rounds) mends it before the slow check starts.
+
+If the output of a red `check` is hard to read, tune what the agent is told about it with [`gate`](reference/factory-json.md#gate). It can name the failing tests, drop noisy lines and point at the log of each stage.
+
+### `tests`: do the new tests prove anything?
+
+List your test files and how to run some of them. Nightjar then runs each Ticket's new tests without the change, to show that they fail ([A Proof run](learn/trusting-the-check.md#a-proof-run-does-the-new-test-fail-without-the-change)).
+
+```json
+"tests": [
+  { "files": ["src/**/*.spec.ts"], "run": "npx vitest run {files}" },
+  { "files": ["e2e/**/*.test.ts"], "run": "npx playwright test {files}", "support": ["e2e/fixtures/**"] }
+]
+```
+
+`{files}` gets the files to run. `support` lists helpers the tests need beside them. The full rules are in [Proof](proof.md).
+
+### `verifier`: test each acceptance criterion
+
+Set `enabled: true` to have a Session that never saw the build test its result. It writes a spec for each acceptance criterion a test can show, and Nightjar runs them. `usd` (default 2) and `minutes` (default 15) cap it.
+
+It needs `tests`, and is off by default. What the draft shows is in [Verifier](verifier.md).
+
+### `review`
+
+The [Review](learn/the-review.md) reads the Feature's whole change before the draft opens. It is on by default. The keys you may want to change:
+
+- `model`: give it a stronger model than the Tickets build on, such as `opus` over `sonnet`. A different model finds different issues.
+- `standards`: your coding standards file. Left out, it is `CODING_STANDARDS.md`.
+- `fixRounds`: how many Review rounds a build gets. With `0`, the Review only advises.
+- `usd` (default 3) and `minutes` (default 10) cap the review's Sessions. It has two, so a Review can cost up to twice `usd`.
+
+### `tripwires`: guard more of your files
+
+Add the files that matter in your repo. A change to one that no Ticket asked for then holds the Feature for you ([A Tripwire](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it)).
+
+```json
+"tripwires": ["migrations/**", "infra/**"]
+```
+
+They add to Nightjar's own list. A Ticket or Feature that names a file may change it.
+
+## Set up the agent
 
 ### `allowedCommands`: what the agent may run
 
-The commands the Coding agent may run in its sandbox, to test its own work: what the sandbox denies whatever you list is in [One build, start to finish](learn/one-build.md#the-sandbox-what-the-agent-can-reach).
+List the commands the agent may run to test its own work, in [the sandbox](learn/one-build.md#the-sandbox-what-the-agent-can-reach):
 
 ```json
 "allowedCommands": ["npm test", "npm test *", "npm run lint"]
@@ -39,268 +91,151 @@ The commands the Coding agent may run in its sandbox, to test its own work: what
 
 ### `setup`: install what the build needs
 
-The install command Nightjar runs for the agent, outside the sandbox, in each new worktree: why the agent can't install is in [One build, start to finish](learn/one-build.md#the-sandbox-what-the-agent-can-reach).
+Name your install command. The agent has no network, so Nightjar runs it in each new worktree, outside the sandbox.
 
 ```json
 "setup": "npm ci"
 ```
 
-It runs again before a later run when `node_modules` (or what it left) is gone, or a lockfile, `.nvmrc` or `mise.toml` changed, and once more when a run's first check is red, before any fix round ([When the check is red](red-check.md)). If it fails, the Feature stops with a comment saying why.
+It runs again when a lockfile changes, when `node_modules` is gone, and once when a run's first check is red. If it fails, the Feature stops with a comment saying why.
 
-### `tests`: do the new tests prove anything?
+### `ports`: reserve ports for a run
 
-List your test files and how to run some of them, and Nightjar runs each Ticket's new and changed tests on the base commit to show they fail without the change: why, and what each verdict means, is in [A Proof run](learn/trusting-the-check.md#a-proof-run-does-the-new-test-fail-without-the-change).
-
-```json
-"tests": [
-  { "files": ["src/**/*.spec.ts"], "run": "npx vitest run {files}" },
-  { "files": ["e2e/**/*.test.ts"], "run": "npx playwright test {files}", "support": ["e2e/fixtures/**"] }
-]
-```
-
-- `{files}` gets the files to run. A `run` without it is refused.
-- `support` lists helpers the tests need beside them, copied onto the base with them.
-
-The full rules are in [Proof](proof.md).
-
-### `tripwires`: guard more of your files
-
-Add the globs of files that matter in your repo, and a change to one that no Ticket asked for holds the Feature for you: why, in [A Tripwire](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it).
+Reserve ports when your tests or your app listen on one, so two runs never share it:
 
 ```json
-"tripwires": ["migrations/**", "infra/**"]
+"ports": { "count": 2, "env": ["APP_PORT", "DB_PORT"] }
 ```
 
-- They add to Nightjar's own list; they never remove from it.
-- A Ticket or the Feature that names a file lifts its Tripwire.
-- A glob outside the repo, or an empty list, is refused.
+`env` names the variables that carry the ports, in order. A Workflow's [`serve`](running-app.md) reads its port from them, and gets 60 seconds to answer. Raise that with [`serveReadySeconds`](reference/factory-json.md#servereadyseconds).
 
 ### `model` and `effort`: how hard the agent works
 
-The defaults for every Session:
+Set the defaults for every Session:
 
 ```json
 "model": "sonnet",
 "effort": "high"
 ```
 
-A Workflow's and a Ticket's own win over these: where each Session's model comes from is in [Model and Effort](learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from). For a one-off, [`nightjar --watch --model opus`](reference/cli.md#nightjar-build) overrides them all, the Review's included.
+A Workflow's and a Ticket's own win over these ([Model and Effort](learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from)). For one run, [`nightjar --watch --model opus`](reference/cli.md#nightjar-build) overrides them all, the Review's included.
 
 ### `limits`: how much a Ticket may spend
 
-A Ticket's build may spend $15 and run 60 minutes, and a red check gets 3 fix rounds. A Ticket that stops on "the money cap" is too big, or your check is costly to fix. Split the Ticket, or raise the cap:
+If a Ticket stops on "the money cap", split it, or raise the cap:
 
 ```json
 "limits": { "ticketUsd": 25, "fixRounds": 4 }
 ```
 
-| Key | What it caps |
-| --- | --- |
-| `ticketUsd` (default 15) | One Ticket's build with its fix and Quick rounds. Also each Review round, Feedback round, and Step with no `budgetUsd`. Each Take has its own. |
-| `ticketMinutes` (default 60) | The time of the same. |
-| `fixRounds` | Fix rounds a red check gets (0 to 10, default 3). |
-| `questionRounds` | Times a Ticket may come back with questions before it goes to a person (0 to 10, default 2). |
-| `quickRounds` | Quick rounds before the check runs anyway (0 to 10, default 2). |
-| `feedbackRounds` | Feedback rounds that requests for changes may start on one pull request (0 to 50, default 5). |
+- `ticketUsd` (default 15) caps the cost of one Ticket's build, with its fix rounds.
+- `ticketMinutes` (default 60) caps its time.
+- `fixRounds` is how many fix rounds a red check gets (0 to 10, default 3).
 
-Your own `dailyUsd` still caps the day, and no repo can change it. Every limit: [Limits](limits.md).
+Your own `dailyUsd` still caps the day, and no repo can change it. Every limit is in [Limits](limits.md).
 
-### `branchPrefix`: name Nightjar's branches
+### `rules` and `plugins`: more for the agent
 
-Each Feature is built on a branch starting with `factory/`. To match your branch rules:
+Write your conventions in `CLAUDE.md` or `AGENTS.md`, which the agent reads anyway. `rules` names one more text file to add to its prompt.
 
-```json
-"branchPrefix": "nightjar/"
-```
+`plugins` lists plugin folders with skills and [Helpers](learn/shape-the-build.md#helpers-help-inside-one-session). A Session ignores the repo's `.claude/skills`. To use those, set `"plugins": [".claude"]`.
 
-New Features use it. Open drafts on `factory/` branches carry on there. With many repos, each repo's prefix must match the Home repo's ([ADR 0037](../adr/0037-a-repo-names-its-branch-prefix.md)).
+### `preflight`: check before the first Ticket
 
-### Slow CI or a slow dev server
+Set `enabled: true` to have a Session check that the Feature can be built, before its first Ticket spends anything ([Preflight](preflight.md)).
 
-- Publish counts a draft with no Pull checks as green 10 minutes after it opened. If your CI registers its checks later, write `"publish": { "enabled": true, "noChecksMinutes": 20 }` instead of `"publish": true`.
-- A Workflow's `serve` command gets 60 seconds to answer on its port. Raise it with `"serveReadySeconds": 180`.
+## Name labels and branches
 
 ### `signals`: rename the labels
 
-If your repo already uses other label names, map them:
+Map the labels your repo already uses:
 
 ```json
 "signals": { "go": "build-it", "ready": "agent-ready" }
 ```
 
-Leave out the ones you keep. The defaults are [`factory-go`](reference/signals.md#factory-go), [`ready-for-agent`](reference/signals.md#ready-for-agent), [`agent-working`](reference/signals.md#agent-working), [`needs-info`](reference/signals.md#needs-info), [`ready-for-human`](reference/signals.md#ready-for-human) and [`factory-explore`](reference/signals.md#factory-explore). Names match in any case. `needs-triage` and `wontfix` are refused: Nightjar never reads or sets them.
+Leave out the ones you keep. The defaults are [`factory-go`](reference/signals.md#factory-go), [`ready-for-agent`](reference/signals.md#ready-for-agent), [`agent-working`](reference/signals.md#agent-working), [`needs-info`](reference/signals.md#needs-info), [`ready-for-human`](reference/signals.md#ready-for-human) and [`factory-explore`](reference/signals.md#factory-explore).
 
 ### `mark`: the Nightjar mark
 
-Nightjar puts one more label on each Feature it builds and each draft it opens, so you can filter for its work: `nightjar` unless you rename it.
+Filter for Nightjar's work by its mark, a label on each Feature it builds and each draft it opens. It is `nightjar` unless you rename it:
 
 ```json
 "mark": "built-by-nightjar"
 ```
 
-- It goes on a Feature each time a build takes it, and on the draft each time a build opens or updates it. Older Features and drafts get it on their next build.
-- It goes only on Nightjar's own drafts, never on a Ticket or a Sweep.
-- Nightjar never reads it and never takes it off. Adding or removing it by hand changes nothing.
-
-A Signal's name, `needs-triage` and `wontfix` are refused. A refused write is recorded in the Feature's [Logbook](logbook.md), and the build goes on. On Azure DevOps the mark is a tag on the work item and a label on the pull request.
+Nightjar never reads the mark, so adding or removing it by hand changes nothing. On Azure DevOps it is a tag on the work item and a label on the pull request.
 
 ### `issueStatus`: show the Standing on the issue
 
-With [`issueStatus`](reference/factory-json.md#issuestatus) on, Nightjar writes each Feature's Standing to the issue's own status, Todo, In progress or In review, so a board laid out by status shows where Nightjar is ([which status each Standing writes](learn/watching.md#standing-where-each-feature-stands)).
+Turn it on to see where Nightjar is on a GitHub board laid out by status. Nightjar writes Todo, In progress or In review to the issue ([which Standing writes which](learn/watching.md#standing-where-each-feature-stands)).
 
 ```json
 "issueStatus": true
 ```
 
-- Nightjar writes only when the Standing changes, so a card you drag stays put until Nightjar's next step.
-- It never reads the status back. The Signals still decide everything.
-- It never writes Done, Not planned or Duplicate, as those close the issue.
-- A refused write is recorded in the [Logbook](logbook.md), and the build goes on.
+It needs GitHub's issue statuses turned on for the repo, a public preview, and [`nightjar doctor`](reference/cli.md#nightjar-doctor) checks them. Nightjar never reads the status back, and never writes one that closes the issue.
 
-It needs GitHub's issue statuses turned on for the repo (a public preview), with Todo, In progress and In review. [`nightjar doctor`](reference/cli.md#nightjar-doctor) checks them. A [Tracker module](another-tracker.md) can do the same with `mirrorStanding`; Azure DevOps writes nothing. Off by default ([ADR 0043](../adr/0043-a-repo-may-mirror-the-standing-to-a-status.md)).
+Azure DevOps has no such status. A [Tracker module](another-tracker.md) can write one of its own.
 
-### On Azure DevOps
+### `branchPrefix`: name Nightjar's branches
 
-The Tracker and Code host name your organization and project:
+Each Feature is built on a branch that starts with `factory/`. Change that to match your branch rules:
 
 ```json
-"tracker": { "type": "azure-devops", "organization": "acme", "project": "Widgets", "featureType": "Feature" },
-"codeHost": { "type": "azure-devops", "organization": "acme", "project": "Widgets", "repo": "widgets" }
+"branchPrefix": "nightjar/"
 ```
 
-`init` fills these in from your `origin`. Whole files are in [Azure DevOps](#azure-devops).
+New Features use it, and open drafts keep their branch. When Features span [many repos](many-repos.md), give every repo the same prefix.
 
-## Every key
-
-A full `factory.json`:
-
-```json
-{
-	"$schema": "https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json",
-	"tracker": { "type": "github", "repo": "acme/widgets" },
-	"codeHost": { "type": "github", "repo": "acme/widgets" },
-	"check": "make check",
-	"allowedCommands": ["make check", "make test", "make lint *"],
-	"signals": {
-		"go": "factory-go",
-		"ready": "ready-for-agent",
-		"working": "agent-working",
-		"needsInfo": "needs-info",
-		"human": "ready-for-human",
-		"explore": "factory-explore"
-	},
-	"trusted": ["alice", "bob"],
-	"setup": "make install",
-	"ports": { "count": 5, "env": ["APP_PORT", "DB_PORT"] },
-	"rules": "docs/factory-rules.md",
-	"model": "sonnet",
-	"effort": "high",
-	"review": { "enabled": true, "model": "opus", "effort": "high" }
-}
-```
-
-Only [`tracker`](reference/factory-json.md#tracker), [`codeHost`](reference/factory-json.md#codehost), [`check`](reference/factory-json.md#check) and [`allowedCommands`](reference/factory-json.md#allowedcommands) are required. Each key's type and default: [`factory.json` keys](reference/factory-json.md).
-
-| Key | What it does |
-| --- | --- |
-| [`tracker`](reference/factory-json.md#tracker), [`codeHost`](reference/factory-json.md#codehost) | Where the Features are and where the code goes: [below](#tracker-and-codehost). |
-| [`check`](reference/factory-json.md#check), [`allowedCommands`](reference/factory-json.md#allowedcommands), [`setup`](reference/factory-json.md#setup), [`tests`](reference/factory-json.md#tests), [`tripwires`](reference/factory-json.md#tripwires) | [Above](#check-is-the-work-good). |
-| [`quickCheck`](reference/factory-json.md#quickcheck), [`gate`](reference/factory-json.md#gate) | A fast first check, and what the report on a red check holds: [below](#quickcheck-a-fast-check-first). |
-| [`signals`](reference/factory-json.md#signals), [`mark`](reference/factory-json.md#mark), [`issueStatus`](reference/factory-json.md#issuestatus), [`branchPrefix`](reference/factory-json.md#branchprefix) | [Above](#signals-rename-the-labels). |
-| [`trusted`](reference/factory-json.md#trusted) | Whose comments reach the agent, and whose Go on a Ticket starts its Feature: [below](#trusted-whose-comments-and-go-count). |
-| [`ports`](reference/factory-json.md#ports), [`serveReadySeconds`](reference/factory-json.md#servereadyseconds) | Ports reserved per run, and how long `serve` may take: [below](#ports-reserve-ports-for-a-run). |
-| [`rules`](reference/factory-json.md#rules), [`plugins`](reference/factory-json.md#plugins) | Extra guidance and skills for the agent: [below](#rules-and-plugins-more-for-the-agent). |
-| [`model`](reference/factory-json.md#model), [`effort`](reference/factory-json.md#effort), [`limits`](reference/factory-json.md#limits) | [Above](#model-and-effort-how-hard-the-agent-works). |
-| [`review`](reference/factory-json.md#review) | The Review of the whole diff: [below](#review). |
-| [`preflight`](reference/factory-json.md#preflight) | Asks whether a Feature can be built, before its first Ticket: [below](#preflight-check-before-the-first-ticket). |
-| [`verifier`](reference/factory-json.md#verifier) | Tests each acceptance criterion with a spec Nightjar runs: [below](#verifier-test-each-acceptance-criterion). |
-| [`pullChecks`](reference/factory-json.md#pullchecks) | Fixes the red CI on Nightjar's own drafts: [below](#pullchecks-fix-red-ci-on-the-drafts). |
-| [`publish`](reference/factory-json.md#publish) | Takes a ready draft out of draft: [below](#publish-take-ready-drafts-out-of-draft). |
-| [`explore`](reference/factory-json.md#explore) | Caps an Exploration: [Find a bug's cause](explore.md). |
-| [`survey`](reference/factory-json.md#survey) | Which files [`nightjar survey`](reference/cli.md#nightjar-survey) counts as source and tests: [Find code that is hard to change](survey.md). |
-| [`workflows`](reference/factory-json.md#workflows), [`defaultWorkflow`](reference/factory-json.md#defaultworkflow) | Work added to the build: [Workflows](workflows.md). |
-| [`sources`](reference/factory-json.md#sources) | What makes Features for you: [Make Features from Sources](sources.md). |
-| [`nightjar`](reference/factory-json.md#nightjar) | The lowest Nightjar version the file needs: [below](#nightjar-the-version-the-file-needs). |
-
-The JSON Schema is `schema/factory.schema.json` in the package, published at the [`$schema`](reference/factory-json.md#schema) URL.
-
-### `tracker` and `codeHost`
-
-- `{ "type": "github" }`: Features are issues and their Tickets sub-issues. The branch is pushed to `origin` and a draft opened. `repo` (`owner/name`) is read from `origin` when left out.
-- `{ "type": "azure-devops" }` as the Tracker needs `organization`, `project` and `featureType`, the work item type that plays the Feature. Its child work items are its Tickets. `ticketType` is the type [`nightjar create`](reference/cli.md#nightjar-create) makes Tickets as.
-- `{ "type": "azure-devops" }` as the Code host needs `organization`, `project` and `repo`.
-- `{ "type": "module", "path": "./my-tracker.js" }`, with optional `options`, is your own: [Another Tracker or Code host](another-tracker.md).
-
-On GitHub, [`codeHost.trustedChecks`](reference/factory-json.md#codehosttrustedchecks) lists the GitHub Apps (`["lint-bot"]`) whose failed checks count as feedback. GitHub Actions always counts.
-
-### `quickCheck`: a fast check first
-
-A fast, static command, such as `npm run typecheck && npm run lint`, run before the `check`: when it fails, a Quick round mends it ([One build, start to finish](learn/one-build.md#fix-rounds-and-quick-rounds)). After 2 Quick rounds ([`limits.quickRounds`](reference/factory-json.md#limitsquickrounds)) the `check` runs anyway. Quick rounds count toward the Ticket's money, not its fix rounds. [`nightjar init`](reference/cli.md#nightjar-init) offers your `typecheck` and `lint` scripts.
-
-`gate` shapes what a fix round is told about a red check. By default it gets every failing test from Vitest-style `FAIL` lines, with its error, and about 30,000 characters of output, cut from the middle. The whole output is in `.factory/check/output.log` in the worktree.
-
-- `failingTest`: a regular expression whose first group names a failing test.
-- `ignore`: lines to drop, such as notes about slow tests.
-- `loadFailure`: a pattern for a file that failed to load, which [Proof](proof.md) does not count as proof.
-- `stages`: for a check split into stages. `red` names a red stage, and `log` is where its whole log is (`.cache/{stage}.log`).
-
-### `trusted`: whose comments and Go count
-
-The logins Nightjar trusts. Their comments reach the agent, as Trusted comments: the reason is in [Signals and the Go](learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent). A Go they put on a Ticket moves to its Feature, which then builds ([A Go on a Ticket](the-go.md#a-go-on-a-ticket)). On Azure DevOps they are sign-in names such as `ann@contoso.com`, in any case. Setting it replaces the default: on GitHub, anyone with write access; on Azure DevOps, the project's Contributors group.
-
-### `ports`: reserve ports for a run
-
-Reserves `count` (1 to 100) ports per run, so two runs never share one. `env` names the variables that carry them, in order. A Workflow's or an Exploration's `serve` reads its port from them. [`serveReadySeconds`](reference/factory-json.md#servereadyseconds) (default 60) is how long `serve` may take to answer.
-
-### `rules` and `plugins`: more for the agent
-
-`rules` is a text file added to the agent's prompt. Conventions usually live in `CLAUDE.md` or `AGENTS.md` instead.
-
-`plugins` lists plugin folders every building Session loads, after Nightjar's own. They may hold skills and [Helpers](learn/shape-the-build.md#helpers-help-inside-one-session). A Session ignores the repo's `.claude/skills`, so a skill a Step names must come from a plugin: `[".claude"]` loads those. The Preflight, Verifier, Review, Retro and Survey load none.
-
-### `preflight`: check before the first Ticket
-
-With `enabled: true`, every build runs a [Preflight](preflight.md) before its first Ticket: a read-only Session that says whether the Feature can build in the sandbox. Its caps, `model` and `effort` are the keys of [`preflight`](reference/factory-json.md#preflight).
-
-### `verifier`: test each acceptance criterion
-
-With `enabled: true` and `tests`, one read-only Session that never saw the build writes a spec for each acceptance criterion a test can show, before the Review, and Nightjar runs them. `usd` (default 2) and `minutes` (default 15) cap it; `model` and `effort` are its own. Off by default, and a Workflow can't change it. What each result means and what the draft shows: [Verifier](verifier.md).
+## Decide what happens to a draft
 
 ### `pullChecks`: fix red CI on the drafts
 
-With `enabled: true`, [`--watch`](reference/cli.md#nightjar-build) runs a [Pull-check fix](learn/talk-back.md#a-pull-check-fix-nightjar-mends-its-own-red-draft) on each of Nightjar's own drafts whose Pull checks failed, until a person engages with it.
+Set `enabled: true` to have [`--watch`](reference/cli.md#nightjar-build) fix failed CI on Nightjar's own drafts, until a person steps in ([A Pull-check fix](learn/talk-back.md#a-pull-check-fix-nightjar-mends-its-own-red-draft)).
 
-- `fixRounds` (1 to 10, default 2) is how many rounds one pull request gets.
-- `fixUsd` (default 5) and `fixMinutes` (default 30) cap each round.
-
-If the rounds give up, the Feature gets [`ready-for-human`](reference/signals.md#ready-for-human) with a comment naming the failing checks. Each round is listed in the pull request body.
+It tries twice for each pull request, unless you set `fixRounds`. If that is not enough, the Feature gets [`ready-for-human`](reference/signals.md#ready-for-human) with a comment naming the failing checks.
 
 ### `publish`: take ready drafts out of draft
 
-With `true`, [`--watch`](reference/cli.md#nightjar-build) [Publishes](learn/talk-back.md#publish-out-of-draft) a draft, taking it out of draft, once:
+Set it to `true` to have [`--watch`](reference/cli.md#nightjar-build) take a draft out of draft when all of this holds:
 
 - every Ticket is built and the check is green;
 - the last Review approved, and no [Tripwire](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it) holds;
-- the Pull checks on its head finished green, or none came within 10 minutes;
+- its CI is green;
 - no person has reviewed, commented on, pushed to or closed it.
 
-It needs the Review on. Under [`--once`](reference/cli.md#nightjar-build) drafts stay drafts. Off by default.
+It needs the Review on, and is off by default.
+
+**If your CI is slow to start**, give it time. A draft with no checks counts as green 10 minutes after it opened. To wait longer, write `"publish": { "enabled": true, "noChecksMinutes": 20 }`.
+
+### `trusted`: whose comments and Go count
+
+List the logins Nightjar trusts. The agent may read their comments ([why only some do](learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent)).
+
+```json
+"trusted": ["alice", "bob"]
+```
+
+A Go they put on a Ticket [moves to its Feature](the-go.md#a-go-on-a-ticket), which then builds.
+
+The list replaces the default. That is anyone with write access on GitHub, or the project's Contributors group on Azure DevOps. There, use sign-in names such as `ann@contoso.com`.
+
+## Say where the work lives
+
+### `tracker` and `codeHost`
+
+The Tracker holds the Features, and the Code host gets the pull requests. Each has a `type`:
+
+- **`github`**: Features are issues, and Tickets are their sub-issues. Nightjar reads the repo from `origin` unless you name it in `repo`.
+- **`azure-devops`**: see [Azure DevOps](#azure-devops).
+- **`module`**: your own, at the `path` you give ([Another Tracker or Code host](another-tracker.md)).
+
+On GitHub, failed checks from GitHub Actions count as feedback. List other GitHub Apps in [`codeHost.trustedChecks`](reference/factory-json.md#codehosttrustedchecks), such as `["lint-bot"]`, to count theirs too.
 
 ### `nightjar`: the version the file needs
 
-The lowest Nightjar version the file needs, as `X.Y.Z` (`"0.9.3"`). An older Nightjar stops with one line naming both versions. [`nightjar init`](reference/cli.md#nightjar-init) writes its own version; raise it when you use a key a newer release added.
-
-### `review`
-
-The [Review](learn/the-review.md) reads the Feature's whole change on two axes, Standards and Spec, before the draft opens, and these keys tune it.
-
-| Key | What it does |
-| --- | --- |
-| `enabled` | `false` turns it off. On by default. |
-| `model`, `effort` | The Review's own. Give it a stronger model than the Tickets build on, such as `opus` over `sonnet`, as a different model finds different issues. |
-| `standards` | The coding standards file; `CODING_STANDARDS.md` when the base branch has one. Without any rules file, Standards is skipped. |
-| `fixRounds` | Review rounds a build gets (0 to 5, default 3). `0` makes the Review advisory. |
-| `usd`, `minutes` | `usd` (default 3) and `minutes` (default 10) cap the review's Sessions, each axis on its own, so a Review costs up to twice `usd`. They cap the Retro's and the judge of Takes too. |
+Raise it when you use a key that a newer release added, such as `"nightjar": "0.9.3"`. An older Nightjar then stops with one line naming both versions.
 
 ## Azure DevOps
 
@@ -343,12 +278,12 @@ Fully on Azure DevOps, with the code on Azure Repos:
 }
 ```
 
-[Feedback rounds](pull-request.md#ask-for-changes) work on Azure Repos too. There, feedback is:
+`featureType` is the work item type that plays the Feature. Its child work items are its Tickets.
 
-- a comment a person typed in a pull request thread, not a system thread such as a push or a policy result;
-- a reviewer's vote of **Waiting for author** or **Rejected**. Only Waiting for author starts a round under [`--watch`](reference/cli.md#nightjar-build) with no Go;
-- a failed status on the head push. [`codeHost.trustedChecks`](reference/factory-json.md#codehosttrustedchecks) lists the names whose statuses count; the default is `Azure Pipelines`.
+[Feedback rounds](pull-request.md#ask-for-changes) work on Azure Repos too. Feedback there is:
 
-Nightjar answers a comment in its own thread, and a vote or a status in a new comment that quotes it.
+- a comment a person typed in a pull request thread;
+- a vote of **Waiting for author** or **Rejected**. Only Waiting for author starts a round by itself, under [`--watch`](reference/cli.md#nightjar-build);
+- a failed status from Azure Pipelines. To count others, list them all in [`codeHost.trustedChecks`](reference/factory-json.md#codehosttrustedchecks), Azure Pipelines too.
 
 Next: [Your own settings](settings.md)

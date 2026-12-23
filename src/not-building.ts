@@ -103,11 +103,13 @@ export async function notBuildingOf(
 	}
 	if (carryingGo === undefined) return { items: items.sort(byId), cannotSee: true, moves: [] };
 	const own = new Set(listed.map((f) => f.id));
-	for (const { ticket, feature, why } of left) {
+	for (const { ticket, feature, closed, why } of left) {
 		const fix =
 			feature === undefined
 				? 'take it off and give it to a Feature'
-				: `put it on its Feature, ${idMark(feature)}`;
+				: closed === true
+					? `reopen its Feature, ${idMark(feature)}, or take the Go off`
+					: `put it on its Feature, ${idMark(feature)}`;
 		add(
 			ticket,
 			`the Go is on Ticket ${idMark(ticket.id)}; ${fix} (a run does not move it: ${why})`

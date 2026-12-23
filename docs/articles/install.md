@@ -78,7 +78,7 @@ A cloud session at claude.ai/code has no `bubblewrap` or `socat`, so Nightjar re
 
 [`nightjar doctor`](reference/cli.md#nightjar-doctor) then passes its `sandbox` line.
 
-To work on Nightjar itself, run this repo's [`scripts/cloud-setup.sh`](../../scripts/cloud-setup.sh) instead. It also installs Node 24 and the checkout's dependencies:
+To work on Nightjar itself, run this repo's [`scripts/cloud-setup.sh`](../../scripts/cloud-setup.sh) instead. It also installs Node 24, the checkout's dependencies and the `laws-of-ux` plugin for Claude Code:
 
 ```bash
 if [ -d nightjar ]; then bash nightjar/scripts/cloud-setup.sh; fi

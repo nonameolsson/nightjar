@@ -391,7 +391,7 @@ Nightjar decides when to publish; `publish` only does it. It reads whether the F
 
 Ids are strings, spelled as your Tracker spells them (`42`, `PROJ-123`); Nightjar reads no meaning into them. It names a branch after the Feature id, with any character a git branch name cannot hold turned into a dash.
 
-To serve a `botPulls` Source (red dependency-bot pull requests; see [Red dependency-bot pull requests](articles/sources.md#red-dependency-bot-pull-requests)), give the Code host one more optional method. Without it, [`nightjar intake`](articles/reference/cli.md#nightjar-intake) refuses to start that Source and [`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) says why.
+To serve a `botPulls` Source (red dependency-bot pull requests; see [Red dependency-bot pull requests](articles/dependency-bots.md)), give the Code host one more optional method. Without it, [`nightjar intake`](articles/reference/cli.md#nightjar-intake) refuses to start that Source and [`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) says why.
 
 ```js
 		// The open pull requests, draft or not, of this repo's own branches that start with any of
@@ -417,12 +417,13 @@ Nightjar commits under the person's own git identity, so an author's name cannot
 
 `pullState` also feeds the Board: with `openPulls`, it is how [`nightjar ui`](articles/reference/cli.md#nightjar-ui) knows a pull request merged, so its Feature stands in Merged for 7 days. Add `mergedAt`, an ISO time, to the answer of a merged pull request to date the merge; without it the page dates a merge by the read that found it. Without `openPulls` or `pullState` the Board knows a pull request only from a Logbook, shows it in Pull request with its state unknown, and says Merged is not available from this Code host.
 
-When a person squash-merges a draft and gives the Feature the Go again, the next build goes on from the same branch. Give the Code host one more optional method, and the build first takes in the base that holds the merged pull request, so the new draft holds only the new work (ADR 0017). Without it the build goes on from the old commits.
+When a person squash-merges a draft and gives the Feature the Go again, the next build goes on from the same branch. Give the Code host one more optional method, and the build first takes in the base that holds the merged pull request, so the new draft holds only the new work (ADR 0017). When the branch cannot take that base in, the Go is handed back before any Session, and the comment links the merged pull request from `url` and dates it from `mergedAt` (see [The Go](articles/the-go.md#a-go-on-a-feature-whose-pull-request-merged)). Without the method the build goes on from the old commits.
 
 ```js
 		// The merged pull requests whose head is `branch`, newest first:
-		// [{ head, mergeCommit }], the commit the branch was at when it merged and the commit
-		// the merge made on the base. A pull request closed without merging is left out.
+		// [{ head, mergeCommit, url?, mergedAt? }], the commit the branch was at when it merged,
+		// the commit the merge made on the base, and optionally its web address and merge time
+		// (ISO). A pull request closed without merging is left out.
 		mergedPulls: todo('mergedPulls'),
 ```
 

@@ -32,6 +32,8 @@ export interface GoLeft {
 	readonly ticket: Named;
 	// the Feature that owns the Ticket, when the Tracker names one it reaches
 	readonly feature?: ItemId;
+	// whether that Feature is closed, so a Go put on it would build nothing
+	readonly closed?: boolean;
 	// what follows "a run does not move it: "
 	readonly why: string;
 }
@@ -67,9 +69,14 @@ async function ticketGoOf(
 	carriers: readonly GoCarrier[]
 ): Promise<GoMove | GoLeft> {
 	const ticket = { id: carrier.id, title: carrier.title };
+	const owner = carriers.find((o) => o.id === id);
+	// read before who gave the Go: whoever did, the way on is not to put it on a closed Feature. A carrier is open
+	const standing = owner === undefined ? await tracker.standing?.(id) : undefined;
+	if (standing?.closed === true) {
+		return { ticket, feature: id, closed: true, why: `its Feature, ${idMark(id)}, is closed` };
+	}
 	const given = await giverOf(tracker, carrier.id);
 	if ('why' in given) return { ticket, feature: id, why: given.why };
-	const owner = carriers.find((o) => o.id === id);
 	if (owner !== undefined) {
 		return {
 			ticket,
@@ -78,10 +85,6 @@ async function ticketGoOf(
 			already: true,
 			assignees: owner.assignees
 		};
-	}
-	const standing = await tracker.standing?.(id);
-	if (standing?.closed === true) {
-		return { ticket, feature: id, why: `its Feature, ${idMark(id)}, is closed` };
 	}
 	const feature = await tracker.feature?.(id);
 	return {
@@ -146,7 +149,7 @@ export interface MoveDeps {
 	readonly now: () => Date;
 }
 
-// Moves one Go: the Go on the Feature first, then off the Ticket, so a fault between the two leaves the Go on both and the next tick finishes it (docs/adr/0062); then a comment on each (on the Ticket alone when the Feature carried the Go), which a fault never undoes, and the Logbook note. A fault in either Signal write is thrown, a Rate limit too; a fault in a comment or the Logbook is said.
+// Moves one Go: the Go on the Feature first, then off the Ticket, so a fault between the two leaves the Go on both and the next tick finishes it (docs/adr/0064); then a comment on each (on the Ticket alone when the Feature carried the Go), which a fault never undoes, and the Logbook note. A fault in either Signal write is thrown, a Rate limit too; a fault in a comment or the Logbook is said.
 export async function moveGo(deps: MoveDeps, move: GoMove): Promise<void> {
 	const { tracker, say } = deps;
 	if (!move.already) await tracker.addSignal(move.feature.id, 'go');

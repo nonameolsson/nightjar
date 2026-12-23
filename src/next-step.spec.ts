@@ -108,6 +108,15 @@ describe('next steps', () => {
 		expect(got).toContain('on this Feature, remove `needs-info` and add `factory-go`');
 	});
 
+	it('gives a Go handed back over a merged branch three steps: close it, write a new Feature, or build from the base', () => {
+		const got = next.mergedClashStep(names);
+		expect(got).toHaveLength(3);
+		expect(got[0]).toBe('Close this Feature if the merged pull request holds what it asked for.');
+		expect(got[1]).toBe('Or write a new Feature for what is left.');
+		expect(got[2]).toContain("delete this Feature's branch (on the remote, and its worktree)");
+		expect(got[2]).toContain('on this Feature, remove `needs-info` and add `factory-go`');
+	});
+
 	it('sends a person from a Feature whose Tickets all wait to each Blocking Feature first, then to the Go', () => {
 		const got = next.blockedStep(names, [
 			'Give #10 the Go.',

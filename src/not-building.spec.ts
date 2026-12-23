@@ -40,6 +40,25 @@ describe('notBuildingOf', () => {
 		expect(listed.map((f) => f.id)).toEqual(['2', '8']);
 	});
 
+	it('says to reopen a Ticket’s closed Feature or take the Go off, whether or not the giver is trusted', async () => {
+		const t = new FakeTracker('ann');
+		t.add({ id: '41', title: 'The Ticket', signals: ['go'] }).add({
+			id: '40',
+			title: 'Done',
+			assignees: ['ann'],
+			children: ['41']
+		});
+		t.close('40');
+		const { items, moves } = await notBuildingOf({ tracker: t, person: 'ann' }, []);
+		expect(moves).toEqual([]);
+		expect(reasons(items)).toEqual([
+			[
+				'41',
+				'the Go is on Ticket #41; reopen its Feature, #40, or take the Go off (a run does not move it: its Feature, #40, is closed)'
+			]
+		]);
+	});
+
 	it('names every assignee of an item that is not the person’s, and takes the person’s name without regard to case', async () => {
 		const t = new FakeTracker('ann');
 		t.add({ id: '1', title: 'Shared', assignees: ['bob', 'cy'], signals: ['go'] }).add({

@@ -94,6 +94,13 @@ export const featureStopStep = (n: SignalNames): NextStep => [
 	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again.`
 ];
 
+// A Go on a Feature whose pull request merged was handed back, as its branch holds work the base has and cannot take the base in: close the Feature when the merged pull request is what it asked for, write a new Feature for what is left, or build from the base anyway by deleting the branch and its worktree and giving the Go again.
+export const mergedClashStep = (n: SignalNames): NextStep => [
+	'Close this Feature if the merged pull request holds what it asked for.',
+	'Or write a new Feature for what is left.',
+	`Or to build it from the base, delete this Feature's branch (on the remote, and its worktree), then ${featureGo(n)}`
+];
+
 // Every open Ticket waits on a Blocking Feature, so nothing was built: the person sees to each one, in `steps` (src/blocking-words.ts words them), then gives this Feature the Go again; Nightjar does not take it again by itself (docs/adr/0007).
 export const blockedStep = (n: SignalNames, steps: readonly string[]): NextStep => [
 	...steps,

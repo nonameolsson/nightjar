@@ -30,7 +30,7 @@ A Ticket is built by its Feature, never alone, so the Go belongs on the Feature.
 
 This works under [`--watch`](reference/cli.md#nightjar-build) and [`--once`](reference/cli.md#nightjar-build), and only for a Go that a **trusted person** gave. Trusted is what it is for [Trusted comments](learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent): [`trusted`](reference/factory-json.md#trusted) in `factory.json` when it is set, else write access on GitHub or the Contributors group on Azure DevOps. When one run builds in [every repo of an owner](many-repos.md#one-run-for-every-repo-of-an-owner-github), it is write access to the Home repo. The run asks the Tracker who last put the Go on the Ticket. A Go from anyone else, or one whose giver the Tracker cannot name, stays where it is, builds nothing, and is listed by `doctor` with the reason. So does a Go on an item with no Feature the run reaches. That is a story under an Epic, a Bug with no parent, or a sub-issue of an issue in a repo the run does not read.
 
-[`nightjar doctor`](reference/cli.md#nightjar-doctor) says `would move the Go from Ticket #41 to its Feature, #40` and writes nothing. That line stands outside `Not building`, as you have nothing to do. The Feature's Logbook records each move. When the Tracker refuses a write of the move, the run says so and builds the Feature only once a later look has finished the move, so it is not built twice. Why: [ADR 0062](../adr/0062-a-trusted-persons-go-on-a-ticket-moves-to-its-feature.md).
+[`nightjar doctor`](reference/cli.md#nightjar-doctor) says `would move the Go from Ticket #41 to its Feature, #40` and writes nothing. That line stands outside `Not building`, as you have nothing to do. The Feature's Logbook records each move. When the Tracker refuses a write of the move, the run says so and builds the Feature only once a later look has finished the move, so it is not built twice. Why: [ADR 0064](../adr/0064-a-trusted-persons-go-on-a-ticket-moves-to-its-feature.md).
 
 ## A lone issue
 
@@ -89,5 +89,23 @@ The next run of [`--once`](reference/cli.md#nightjar-build), or the next [`--wat
 It adds no Signal, and never reopens or closes the Feature: the pull request's `Closes #N` closes it. It counts only a pull request whose body carries Nightjar's `nightjar-feature` marker, and only for the Feature the marker names, when that Feature is assigned to you. A Feature you close without merging is not Merged.
 
 It writes each merge once: a later poll or run leaves a Feature whose note already says Merged for that pull request alone, and leaves a Feature whose note a run wrote after the merge to what that run said. Each look reads the Code host's merged pull requests since the last look in one request, not one per Feature, and `.factory/merges.json` keeps when it last looked, so the next run starts there; with nothing kept it looks 7 days back. A Code host module without `mergedNightjarPulls`, or a Tracker without a Status note, skips the part it cannot do ([Another Tracker or Code host](another-tracker.md)). Why: [ADR 0048](../adr/0048-a-merged-pull-request-ends-the-features-wait.md).
+
+## A Go on a Feature whose pull request merged
+
+Give the Go ([`factory-go`](reference/signals.md#factory-go)) on a Feature whose pull request you merged and Nightjar first takes the base that holds the merge into the Feature's branch. What happens next depends on whether the branch takes the base in:
+
+- **It takes the base in cleanly, however far behind it is.** The Tickets the merge left out are built on the new base, and the next draft holds only that new work.
+- **It clashes** while its merged work is not taken in. The pull request was squashed or rebased into the base, and what the branch did since clashes with it. The branch holds work the base already has, so a build would repeat it on old code, and a Conflict fix cannot help. Nightjar builds nothing: it starts no Session and spends nothing. It takes the Go ([`factory-go`](reference/signals.md#factory-go)) and [`agent-working`](reference/signals.md#agent-working) off, puts [`needs-info`](reference/signals.md#needs-info) on the Feature and comments with the Cause Out of reach (see [The Cause of a hand-back](#the-cause-of-a-hand-back)). The comment links the merged pull request, gives its date, and offers three next steps. Close the Feature if the merged pull request holds what it asked for. Write a new Feature for what is left. Or delete the Feature's branch (on the remote) and its worktree, then give the Go again, so the build starts from the base. [`nightjar logbook 42`](reference/cli.md#nightjar-logbook) shows the catch-up that clashed and the hand-back.
+
+A branch with nothing outstanding is never handed back, and builds as before:
+
+- it took the base in on an earlier Go;
+- you rebuilt it from the base;
+- its pull request was merged with a merge commit;
+- its pull request merged into a branch other than the base.
+
+A Base merge that clashes later goes to a Conflict fix ([`conflicts.enabled`](reference/factory-json.md#conflictsenabled)).
+
+Staleness here means a clash, not a count of commits behind. There is no flag to build anyway: deleting the branch is how you say it. Why: [ADR 0062](../adr/0062-a-go-on-a-merged-branch-that-clashes-with-its-base-is-handed-back.md).
 
 Next: [Run it](run.md)
