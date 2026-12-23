@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { FeatureOutcome } from './build.js';
 import { memoryLogbook } from './fakes/logbook.js';
 import { FakeTracker } from './fakes/tracker.js';
-import { FOOTER } from './footer.js';
+import { footer } from './footer.js';
 import { GO_ON_A_TICKET_URL } from './go-move.js';
 import { dryRun, queue, type QueueDeps } from './queue.js';
 
@@ -68,10 +68,10 @@ describe('a Go on a Ticket', () => {
 			expect(w.built).toEqual([{ id: '40', go: true }]);
 			expect(w.tracker.signalsOf('41')).toEqual(['ready']);
 			expect(w.tracker.said('40')).toEqual([
-				`Nightjar moved the Go here from Ticket #41, as a Ticket is built by its Feature and never alone ([The Go](${GO_ON_A_TICKET_URL})).${FOOTER}`
+				`Nightjar moved the Go here from Ticket #41, as a Ticket is built by its Feature and never alone ([The Go](${GO_ON_A_TICKET_URL})).${footer('the-go')}`
 			]);
 			expect(w.tracker.said('41')).toEqual([
-				`Nightjar moved the Go from this Ticket to its Feature, #40, as a Ticket is built by its Feature and never alone ([The Go](${GO_ON_A_TICKET_URL})).${FOOTER}`
+				`Nightjar moved the Go from this Ticket to its Feature, #40, as a Ticket is built by its Feature and never alone ([The Go](${GO_ON_A_TICKET_URL})).${footer('the-go')}`
 			]);
 		});
 
@@ -114,7 +114,7 @@ describe('a Go on a Ticket', () => {
 			expect(w.built).toEqual([{ id: '40', go: true }]);
 			expect(w.tracker.signalsOf('41')).toEqual(['ready']);
 			expect(w.tracker.said('41')).toEqual([
-				`Nightjar took the Go off this Ticket, as its Feature, #40, carries it already and a Ticket is built by its Feature, never alone ([The Go](${GO_ON_A_TICKET_URL})).${FOOTER}`
+				`Nightjar took the Go off this Ticket, as its Feature, #40, carries it already and a Ticket is built by its Feature, never alone ([The Go](${GO_ON_A_TICKET_URL})).${footer('the-go')}`
 			]);
 			expect(w.tracker.said('40')).toEqual([]);
 			expect(w.logbook.read('40')).toMatchObject([{ kind: 'goMoved', from: '41', already: true }]);

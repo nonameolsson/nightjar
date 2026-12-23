@@ -1,5 +1,5 @@
 // Where the idea behind each `factory.json` key is explained, so its Reference entry links there (`site.md`, "every entry links to Learn").
-// There are no Learn pages yet: each key points at the Article section that explains it today. When Learn lands, point these at it.
+// A home says how to set the key. The idea behind it, where Learn teaches it, is in KEY_IDEAS.
 // A key with no home of its own takes its nearest parent's: `limits.ticketUsd` takes `limits`'s. Every top-level key needs one (`key-homes.spec.ts`).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -54,6 +54,29 @@ export const KEY_HOMES: Readonly<Record<string, string>> = {
 	publish: 'configure.md#publish-take-ready-drafts-out-of-draft'
 };
 
+// The Learn section that teaches the idea behind a top-level key, which its entry links to after its home. A key no Learn section teaches has none, and a nested key leaves it to its parent.
+export const KEY_IDEAS: Readonly<Record<string, string>> = {
+	tracker: 'learn/features-and-tickets.md#where-the-work-lives-the-tracker-and-the-code-host',
+	codeHost: 'learn/features-and-tickets.md#where-the-work-lives-the-tracker-and-the-code-host',
+	check: 'learn/one-build.md#the-check-done-means-green',
+	quickCheck: 'learn/one-build.md#fix-rounds-and-quick-rounds',
+	tests: 'learn/trusting-the-check.md#a-proof-run-does-the-new-test-fail-without-the-change',
+	tripwires: 'learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it',
+	allowedCommands: 'learn/one-build.md#the-sandbox-what-the-agent-can-reach',
+	setup: 'learn/one-build.md#the-sandbox-what-the-agent-can-reach',
+	model: 'learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from',
+	effort: 'learn/shape-the-build.md#model-and-effort-where-a-sessions-model-comes-from',
+	review: 'learn/the-review.md',
+	limits: 'learn/spending-and-waiting.md#the-caps-on-a-ticket-what-one-ticket-may-spend',
+	signals: 'learn/signals-and-the-go.md#signals-marks-on-your-tracker',
+	issueStatus: 'learn/watching.md#standing-where-each-feature-stands',
+	workflows: 'learn/shape-the-build.md#a-workflow-your-own-work-picked-per-feature',
+	defaultWorkflow: 'learn/shape-the-build.md#a-workflow-your-own-work-picked-per-feature',
+	trusted: 'learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent',
+	pullChecks: 'learn/talk-back.md#a-pull-check-fix-nightjar-mends-its-own-red-draft',
+	publish: 'learn/talk-back.md#publish-out-of-draft'
+};
+
 // The parent of a key's path: `limits.ticketUsd` to `limits`, `tests[]` to `tests`; '' for a top-level key.
 const parentOf = (path: string): string => {
 	const parent = path.replace(/(?:\[\]|\.[^.]+)$/, '');
@@ -86,14 +109,14 @@ export function headingsOf(text: string): { level: number; anchor: string; text:
 	});
 }
 
-// The line a key's Reference entry ends with: a link to its home, from the reference folder, with the page's title after a section, as a section's heading alone ("The idea") may not say where it is. Throws when the page or the heading is not there, naming both.
-export function homeLine(home: string, articles = 'docs/articles'): string {
+// The line a key's Reference entry ends with: a link to its home, from the reference folder, with the page's title after a section, as a section's heading alone ("The idea") may not say where it is. `lead` is the words before the link. Throws when the page or the heading is not there, naming both.
+export function homeLine(home: string, articles = 'docs/articles', lead = 'More in'): string {
 	const [file = '', anchor = ''] = home.split('#');
 	const headings = headingsOf(readFileSync(join(articles, file), 'utf8'));
 	const page = headings.find((h) => h.level === 1);
 	if (page === undefined) throw new Error(`key-homes: ${file} has no title`);
-	if (anchor === '') return `More in [${page.text}](../${home}).`;
+	if (anchor === '') return `${lead} [${page.text}](../${home}).`;
 	const section = headings.find((h) => h.anchor === anchor);
 	if (section === undefined) throw new Error(`key-homes: ${file} has no heading #${anchor}`);
-	return `More in [${section.text}](../${home}), in ${page.text}.`;
+	return `${lead} [${section.text}](../${home}), in ${page.text}${/[.?!]$/.test(page.text) ? '' : '.'}`;
 }

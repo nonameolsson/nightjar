@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Feedback } from '../code-host.js';
 import { newRequest } from '../feedback-round.js';
-import { FOOTER } from '../footer.js';
+import { FOOTER } from '../fakes/footer.js';
 import { AzureDevOpsApi, AzureDevOpsFailure } from './api.js';
 import { AzureReposCodeHost, type AzureGitRunner, type AzureReposSettings } from './code-host.js';
 import { FakeAzureDevOps } from './fake-azure-devops.js';

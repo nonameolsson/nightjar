@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { termLink, withoutTermLinks } from './footer.js';
 import { fileLoginPauses } from './login-pause.js';
 import { pauseWords } from './limit.js';
 import {
@@ -24,7 +25,7 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { memoryLogbook } from './fakes/logbook.js';
 import { FakeTracker, type NewItem } from './fakes/tracker.js';
 import { BuildFault, SetupFailure } from './fault.js';
-import { FOOTER } from './footer.js';
+import { FOOTER } from './fakes/footer.js';
 import { fileLogbook, noteFor, type Decision, type Logbook, type Place } from './logbook.js';
 import { mergesPass, type MergesPass } from './merges.js';
 import { faultStep, nextStepText, pausedStep, strandedStep } from './next-step.js';
@@ -237,8 +238,10 @@ describe('queue --once', () => {
 		expect(comment).toContain(
 			'**Waiting on you**: Nightjar stopped on a fault in the Review: the disk is full.'
 		);
-		expect(comment).toContain('fix what it names before giving the Go again');
-		expect(comment).toContain('session session-4');
+		// the comment's first use of the Go links to the Words page
+		expect(comment).toContain(`fix what it names before giving ${termLink('Go', 'the Go')} again`);
+		expect(comment).toContain('Logbook: nightjar ui → #2');
+		expect(comment).not.toContain('session session-4');
 		expect(w.tracker.said('2')).toHaveLength(1);
 	});
 
@@ -331,7 +334,7 @@ describe('a build stopped on a passing fault (docs/adr/0038)', () => {
 		expect(comments[0]?.startsWith(headline)).toBe(true);
 		expect(comments[0]).toContain('**Cause**: Passing fault');
 		expect(comments[0]).toContain(`tries it again by itself at ${untilText(until)}`);
-		expect(comments[0]).toContain('session session-4');
+		expect(comments[0]).not.toContain('session session-4');
 		// nothing was handed back, so Your move has nothing new
 		expect(r.w.happened).toEqual([]);
 		expect(r.retries()).toMatchObject([{ attempt: 1, of: 3, until }]);
@@ -3477,7 +3480,9 @@ describe('--once with picks on every person’s issue', () => {
 		const limit = () => w.tracker.said('30').filter((c) => c.includes('5 automatic Feedback'));
 		expect(await run([{ id: 'comment:7', at: late }], commits, true)).toEqual([]);
 		expect(limit()).toHaveLength(1);
-		expect(limit()[0]).toContain('Nightjar did not act on the Choices bea picked');
+		expect(withoutTermLinks(limit()[0] ?? '')).toContain(
+			'Nightjar did not act on the Choices bea picked'
+		);
 
 		await queue(w.deps, true);
 		expect(limit()).toHaveLength(1);
@@ -4664,7 +4669,8 @@ describe('the Stranded Features', () => {
 			"Nothing it left on `factory/10-dropped` since that branch's last push was pushed"
 		);
 		expect(comment).toContain(nextStepText(strandedStep(DEFAULT_SIGNAL_NAMES)));
-		expect(comment).toContain('Logbook: nightjar ui → #10 · session s-1');
+		expect(comment).toContain('Logbook: nightjar ui → #10 (on the machine that ran it)');
+		expect(comment).not.toContain('session s-1');
 		expect(w.tracker.note('10')).toContain(HEADLINE);
 		expect(w.tracker.note('10')).toContain('**Cause**: Stranded');
 		expect(w.happened).toContainEqual(

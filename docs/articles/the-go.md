@@ -22,7 +22,7 @@ On GitHub a Feature is an issue and its Tickets are sub-issues, built in their B
 
 ## The Go is on and nothing is built
 
-Run [`nightjar doctor`](reference/cli.md#nightjar-doctor). Under `Not building` it names each open item that carries the Go and that a run will not build: a Feature assigned to nobody or to someone else, the Go on a Ticket instead of its Feature, and a Feature skipped for its `**Repo:**` line. Each line says why and what to change. [`nightjar ui`](reference/cli.md#nightjar-ui) shows the same items in Today's Your move. [Troubleshooting](troubleshooting.md#a-feature-isnt-being-built) has the rest of the checklist.
+Run [`nightjar doctor`](reference/cli.md#nightjar-doctor). Under `Not building` it names each open item that carries the Go but that a run will not build. That is a Feature assigned to nobody or to someone else, the Go on a Ticket instead of its Feature, or a Feature skipped for its `**Repo:**` line. Each line says why and what to change. [`nightjar ui`](reference/cli.md#nightjar-ui) shows the same items in Today's Your move. [Troubleshooting](troubleshooting.md#a-feature-isnt-being-built) has the rest of the checklist.
 
 ## A Go on a Ticket
 

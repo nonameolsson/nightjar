@@ -81,7 +81,7 @@ A Ticket never says everything. Where it leaves a choice open, the Session picks
 
 A choice the Session should not make alone is a question instead, and the Ticket comes back to you.
 
-Nightjar keeps the Assumptions in the Ticket's commit message, and lists them in the draft pull request, by Ticket. Read them first. They are where the agent guessed, so they are where it may have guessed wrong.
+Nightjar keeps the Assumptions in the Ticket's commit message, and lists them in the draft pull request under **Check these choices**, by Ticket. Read them right after [Your move](../pull-request.md#your-move). They are where the agent guessed, so they are where it may have guessed wrong.
 
 ## The draft pull request
 

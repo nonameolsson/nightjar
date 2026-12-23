@@ -41,5 +41,28 @@
 		"anchors": {
 			"running": "articles/ui.md#building"
 		}
+	},
+	"init": {
+		"anchors": {
+			"before-it-asks-anything": "articles/init.md",
+			"the-tour": "articles/init.md#what-it-asks",
+			"the-summary": "articles/init.md#what-it-asks",
+			"the-questions": "articles/init.md#what-it-asks",
+			"the-first-feature-and-its-build": "articles/init.md#the-first-feature",
+			"the-recap": "articles/init.md#the-first-feature",
+			"without-a-terminal-or-as-a-script": "articles/init.md#as-a-script"
+		}
+	},
+	"install": {
+		"anchors": {
+			"in-claude-code": "articles/claude-code.md",
+			"what-init-adds-to-your-repo": "articles/init.md#what-it-writes",
+			"what-youll-see": "articles/install.md#steps"
+		}
+	},
+	"first-feature": {
+		"anchors": {
+			"on-azure-devops": "articles/azure-devops.md"
+		}
 	}
 }

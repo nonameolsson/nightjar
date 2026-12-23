@@ -384,27 +384,6 @@ interface Point {
 	readonly broken?: Broken;
 }
 
-// The Logbook pointers in the Feature's comments other than its Status note, one line each.
-const logbookLines = (e: Ending): string[] =>
-	(e.said[FEATURE] ?? []).flatMap((body) =>
-		body.split('\n').filter((line) => line.startsWith('Logbook: '))
-	);
-
-// Found broken where a run dies in a Review that leaves a person's issue on a line: the Review and its thread are posted once, but the ask loses its Session.
-const ASK_LOSES_SESSION: Broken = {
-	what: "the Feature's ask for a person loses its Logbook pointer to a Session: the run after the one that died builds no Ticket, so it starts no Session the ask can name, where an unbroken run's ask names the last Ticket's Session",
-	shows: (end, unbroken) => {
-		// the Review is posted once, with its one Review thread, as an unbroken run posts it
-		expect(unbroken.threads).toBe(1);
-		expect(end.threads).toBe(1);
-		expect(end.reviews).toBe(unbroken.reviews);
-		expect(logbookLines(unbroken)).toEqual([
-			'Logbook: nightjar ui → #1 · session session-2 (on the machine that ran it)'
-		]);
-		expect(logbookLines(end)).toEqual(['Logbook: nightjar ui → #1 (on the machine that ran it)']);
-	}
-};
-
 // The draft got a second code review, on the commits the first one reviewed, where an unbroken fix posts none.
 const reviewedTwice = (end: Ending, unbroken: Ending): void => {
 	expect(unbroken.verdicts).toEqual(['approve']);
@@ -501,14 +480,12 @@ const POINTS: readonly Point[] = [
 	{
 		at: "during the Review's Spec axis, on a Review that leaves a person's issue on a line",
 		issue: PERSON_ISSUE,
-		die: (w) => w.agent.dies.at('review spec'),
-		broken: ASK_LOSES_SESSION
+		die: (w) => w.agent.dies.at('review spec')
 	},
 	{
 		at: "while the Review that leaves a person's issue on a line is posted",
 		issue: PERSON_ISSUE,
-		die: (w) => w.host.dies.at('postReview'),
-		broken: ASK_LOSES_SESSION
+		die: (w) => w.host.dies.at('postReview')
 	},
 	{ at: "after the Tickets' commits, before the push", die: (w) => w.host.dies.at('push') },
 	{ at: 'after the push, before the draft opens', die: (w) => w.host.dies.at('createDraft') },

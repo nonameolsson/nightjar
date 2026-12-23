@@ -20,8 +20,8 @@ Each item has one Reference entry, whose anchor is its name. An entry says what 
 Each way has its own quick start, first in the index:
 
 - The CLI on GitHub (`first-feature.md`).
-- The CLI on Azure DevOps.
-- Nightjar from Claude Code: the plugin, the skills, `nightjar mcp`.
+- The CLI on Azure DevOps (`azure-devops.md`).
+- Nightjar from Claude Code: the plugin, the skills, `nightjar mcp` (`claude-code.md`).
 - A custom Adapter module (`docs/custom-adapters.md`).
 - A client that reads a run through `/run`, or checks Tickets through `/tickets`.
 
@@ -57,8 +57,9 @@ Each runs in `npm run check` and fails the build:
 2. **Coverage**: every surface item has a Reference entry, and every entry names a surface item (`scripts/site/reference.spec.ts`).
 3. **Values**: every number the code defines reads the same on the page (`scripts/guide-values.spec.ts`).
 4. **Examples**: every `json` block of `factory.json` passes the schema (`scripts/docs-examples.spec.ts`), and every `js` block of an Article that imports the package type-checks against its types (`scripts/docs-code.spec.ts`).
-5. **Cross-links**: every inline mention of a surface item in an Article links to its entry (`scripts/docs-links.spec.ts`, for commands, flags, keys, Signals and the views of `nightjar ui`), and every entry links to Learn. Until there is a Learn page, a `factory.json` key's entry links to the Article section that explains it, from the hand-kept map in `scripts/site/key-homes.ts` (`key-homes.spec.ts` fails a top-level key with no home, or a home whose heading is gone); point the map at Learn when it lands. Commands, Signals and views have no such link yet.
+5. **Cross-links**: every inline mention of a surface item in an Article links to its entry (`scripts/docs-links.spec.ts`, for commands, flags, keys, Signals and the views of `nightjar ui`), and every entry links to Learn. A `factory.json` key's entry links to the Article section that says how to set it and, for a top-level key whose idea Learn teaches, to that Learn section too. Both come from hand-kept maps in `scripts/site/key-homes.ts` (`key-homes.spec.ts` fails a top-level key with no home, or a link whose heading is gone). Commands, Signals and views have no such link yet.
 6. **URLs**: a page or heading anchor that leaves the site gets an entry in `docs/redirects.json`, sending it to where its facts went (`scripts/site/redirects.ts`). They stay for good. `docs/pages.json` lists every page and anchor the site has had, and the build fails one that leaves without an entry (`scripts/site/pages.ts`); `npm run pages` adds the new ones.
+7. **Length**: no page gains a sentence over 35 words (`scripts/long-sentences.spec.ts`). `docs/long-sentences.json` counts the ones each page still has, and `npm run sentences` lowers the counts after a rewrite.
 
 What no check judges (the reading order, the problem each Learn section opens with, the prose) is the audit's to judge.
 

@@ -9,7 +9,7 @@ import { CASE_FILE_SECTIONS, gatherCaseFile, renderCaseFile, SECTION_BYTES } fro
 import type { CodeHost } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
-import { FOOTER } from './footer.js';
+import { FOOTER } from './fakes/footer.js';
 import { failed, ok } from './github/fake-gh.js';
 import { FakeGitHub } from './github/fake-github.js';
 import type { GhRunner } from './github/api.js';
@@ -523,7 +523,9 @@ describe('nightjar diagnose FEATURE, with the Tracker and the Code host', () => 
 		// a hand-back, found by the signature Nightjar ends it with, holds its Next step
 		expect(comments).toContain('> **Waiting on you**: Nightjar built nothing for this Feature.');
 		expect(comments).toContain('> 1. Answer the comment on #3.');
-		expect(comments).toContain('> _Built by Nightjar._');
+		expect(comments).toContain(
+			'> _Built by [Nightjar](https://nonameolsson.github.io/nightjar/docs/pull-request/)._'
+		);
 		// a person's comment is not Nightjar's: it is counted, not shown
 		expect(tracker).not.toContain('Why is this stuck?');
 		expect(tracker).toContain('1 comment by people is not shown');

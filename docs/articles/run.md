@@ -38,7 +38,7 @@ Give a Feature the Go, have Nightjar build it, and follow along.
 
    ![The detail panel of a building Feature in nightjar ui, over the Board](https://nonameolsson.github.io/nightjar/pictures/drawer.png)
 
-4. **Review the draft pull request** when it opens. Read its **Assumptions** first: that is where the agent guessed. What else is in it: [The draft pull request](pull-request.md).
+4. **Review the draft pull request** when it opens. Read its **Your move** box first, when it has one: that is what the build left for you. Then read **Check these choices**: that is where the agent guessed. What else is in it: [The draft pull request](pull-request.md).
 
 ## What Nightjar does
 

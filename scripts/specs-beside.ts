@@ -8,7 +8,6 @@ export const GRANDFATHERED = new Set([
 	'src/azure-devops/trust.ts',
 	'src/check-output.ts',
 	'src/feature-faults.ts',
-	'src/footer.ts',
 	'src/github/api.ts',
 	'src/github/trust.ts',
 	'src/log-tail.ts',

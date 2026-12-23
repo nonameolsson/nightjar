@@ -1,4 +1,5 @@
 import { revisitFix, type FaultPlace } from './fault.js';
+import { termLink } from './footer.js';
 import { needsAPerson, NOT_MARKED_READY, type Waiting } from './plan.js';
 import type { SignalNames } from './signals.js';
 
@@ -14,6 +15,20 @@ const KEEP = '(keep it assigned to you)';
 
 // A Next step that hands a Feature or Ticket back to Nightjar puts the person's task first and ends with this step: the Signal changes come last.
 export const HAND_BACK = 'Then hand it back:';
+
+// The step of a note's Next step that settles the Feature: a note is never handed back to Nightjar, so this is its last word to the person.
+const NOTE_SETTLES =
+	'Close this Feature if the note settles it, or follow up: write a Feature for what the note recommends.';
+
+// A Next step as one line, for a Feature whose pull request holds what the person does (its Your move box, at the top of the body): the pointer to the pull request, then the step that hands the Feature back, which the Signal changes live in, or for a note the step that settles it. Null when the Next step does neither, so it has no one line that says it all and stays as its numbered lines.
+export function pullStepLine(url: string, next: NextStep): string | null {
+	const pointer = `Your move is at the top of the pull request ${url}: do what it lists.`;
+	const back = next.findLast((l) => l.startsWith(HAND_BACK));
+	if (back !== undefined) return `${pointer} ${back} (${termLink('Go', 'the Go')})`;
+	if (next.includes(NOTE_SETTLES))
+		return `${pointer} Then close this Feature if the note settles it, or follow up: write a Feature for what the note recommends.`;
+	return null;
+}
 
 // A handed-back Ticket leaves its Feature carrying needs-info, which only a person takes off.
 const giveGo = (n: SignalNames) =>
@@ -185,7 +200,7 @@ export const draftStep = (url: string): NextStep => [
 // A Feature whose Workflow has `output: "note"` ends with the note in a draft pull request, for a person to read and act on.
 export const noteStep = (url: string): NextStep => [
 	`Read the note in ${url}.`,
-	'Close this Feature if the note settles it, or follow up: write a Feature for what the note recommends.',
+	NOTE_SETTLES,
 	'Merge the pull request to keep the note, or close it.'
 ];
 

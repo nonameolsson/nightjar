@@ -1,5 +1,5 @@
 // A Go on a Ticket (docs/articles/the-go.md): a Ticket is built by its Feature, never alone, so the Go a trusted person gave a Ticket means its Feature. This module reads those Gos and says which a run moves to the Feature and which it leaves, and makes the move: the Go on the Feature, off the Ticket, a comment on each, and a note in the Feature's Logbook. `nightjar doctor` and Today's Your move read the same plan, and write nothing.
-import { FOOTER } from './footer.js';
+import { footer } from './footer.js';
 import { noteFor, type Logbook } from './logbook.js';
 import { why } from './say.js';
 import { RateLimit } from './rate-limit.js';
@@ -119,13 +119,13 @@ export const moveLine = (move: GoMove): string =>
 
 // The comment on the Feature the Go moved to.
 const featureComment = (move: GoMove): string =>
-	`Nightjar moved the Go here from Ticket ${idMark(move.ticket.id)}, as a Ticket is built by its Feature and never alone ([The Go](${GO_ON_A_TICKET_URL})).${FOOTER}`;
+	`Nightjar moved the Go here from Ticket ${idMark(move.ticket.id)}, as a Ticket is built by its Feature and never alone ([The Go](${GO_ON_A_TICKET_URL})).${footer('the-go')}`;
 
 // The comment on the Ticket the Go came off.
 const ticketComment = (move: GoMove): string =>
 	move.already
-		? `Nightjar took the Go off this Ticket, as its Feature, ${idMark(move.feature.id)}, carries it already and a Ticket is built by its Feature, never alone ([The Go](${GO_ON_A_TICKET_URL})).${FOOTER}`
-		: `Nightjar moved the Go from this Ticket to its Feature, ${idMark(move.feature.id)}, as a Ticket is built by its Feature and never alone ([The Go](${GO_ON_A_TICKET_URL})).${FOOTER}`;
+		? `Nightjar took the Go off this Ticket, as its Feature, ${idMark(move.feature.id)}, carries it already and a Ticket is built by its Feature, never alone ([The Go](${GO_ON_A_TICKET_URL})).${footer('the-go')}`
+		: `Nightjar moved the Go from this Ticket to its Feature, ${idMark(move.feature.id)}, as a Ticket is built by its Feature and never alone ([The Go](${GO_ON_A_TICKET_URL})).${footer('the-go')}`;
 
 export interface MoveDeps {
 	readonly tracker: Pick<Tracker, 'addSignal' | 'removeSignal' | 'comment'>;

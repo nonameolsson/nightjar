@@ -1,4 +1,4 @@
-// The docs site (`npm run site`): the index, docs/articles/README.md, and every Article it lists, each read by the reader (src/handbook/reader.ts) and written as one static page in site-dist/; and the Changelog's page, from CHANGELOG.md (src/changelog.ts), grouped by release, each entry a result of the search. A link to another Article becomes a link to its page; a link to any other file of the repo, to that file on GitHub's main. A link to a file that does not exist, or to a heading the file does not have, fails the build with its file and line. A `nightjar ui` picture (scripts/site/pictures.ts) becomes a `<picture>` of this deploy's light and dark files, at relative paths. A term "Words you'll meet" defines links to its definition the first time a section uses it, with the definition beside it (src/handbook/terms.ts, ADR 0053).
+// The docs of the site (`npm run site`, scripts/site/home.ts, puts them under docs/, beside the showcase page): the index, docs/articles/README.md, and every Article it lists, each read by the reader (src/handbook/reader.ts) and written as one static page in site-dist/docs/; and the Changelog's page, from CHANGELOG.md (src/changelog.ts), grouped by release, each entry a result of the search. A link to another Article becomes a link to its page; a link to any other file of the repo, to that file on GitHub's main. A link to a file that does not exist, or to a heading the file does not have, fails the build with its file and line. A `nightjar ui` picture (scripts/site/pictures.ts) becomes a `<picture>` of this deploy's light and dark files, at relative paths. A term "Words you'll meet" defines links to its definition the first time a section uses it, with the definition beside it (src/handbook/terms.ts, ADR 0053).
 import {
 	existsSync,
 	mkdirSync,
@@ -68,7 +68,7 @@ export const OUT = 'site-dist';
 const GITHUB = 'https://github.com/nonameolsson/nightjar';
 
 export interface Page {
-	// where it goes under site-dist/, such as `configure/index.html`
+	// where it goes under the folder it is written to, such as `configure/index.html`
 	readonly path: string;
 	readonly html: string;
 }
@@ -318,8 +318,9 @@ function resolver(
 	return (href, line) => {
 		if (dictionary !== null && href.startsWith(TERM_HREF))
 			return `${dictionary.folder === folder ? '' : pagePath(folder, dictionary.folder)}#${href.slice(TERM_HREF.length)}`;
-		// a `nightjar ui` picture is served from this deploy (the reader checked its name)
-		if (href.startsWith(PICTURES_URL)) return `${home}pictures/${href.slice(PICTURES_URL.length)}`;
+		// a `nightjar ui` picture is served from this deploy, beside the docs (the reader checked its name)
+		if (href.startsWith(PICTURES_URL))
+			return `${home}../pictures/${href.slice(PICTURES_URL.length)}`;
 		if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return href;
 		const fail = (why: string) => new ArticleError(file, line, why);
 		const hash = href.indexOf('#');
@@ -411,7 +412,7 @@ function onThisPage(article: Article): Html {
 		: html`<nav class="toc" aria-label="On this page"><p>On this page</p><ul>${items}</ul></nav>`;
 }
 
-const SITE = '/nightjar/';
+const DOCS_HOME = '/nightjar/docs/';
 
 // A page: the sidebar, the Article, and its foot. Every page carries its stylesheet, and loads nothing from another origin.
 function page(
@@ -637,7 +638,7 @@ ${styleElement(SITE_STYLE)}
 <body>
 <main class="lost">
 <h1>Page not found</h1>
-<p>This page is not in the docs. <a href="${SITE}">Go to the Nightjar docs</a>.</p>
+<p>This page is not on the site. <a href="${DOCS_HOME}">Go to the Nightjar docs</a>.</p>
 </main>
 </body>
 </html>
@@ -695,25 +696,26 @@ export function writeSite(out: string, pages: readonly Page[]): void {
 	}
 }
 
-if (import.meta.filename === process.argv[1]) {
+// Runs a command of the site, printing a fault of an Article as its file, line and reason.
+export async function command(run: () => void | Promise<void>): Promise<void> {
 	try {
-		if (process.argv.includes('--pages')) {
-			buildSite('.', gitDate('.'), 'write');
-			// as prettier would write it, so the pre-commit hook takes the file as it is
-			const options = (await resolveConfig(PAGES)) ?? {};
-			writeFileSync(
-				PAGES,
-				await format(readFileSync(PAGES, 'utf8'), { ...options, filepath: PAGES })
-			);
-			console.log(`pages: ${PAGES} holds every page and anchor the site builds`);
-		} else {
-			const pages = buildSite('.');
-			writeSite(OUT, pages);
-			console.log(`site: ${String(pages.length)} pages in ${OUT}/`);
-		}
+		await run();
 	} catch (error) {
 		if (!(error instanceof ArticleError)) throw error;
 		console.error(`site: ${error.message}`);
 		process.exit(1);
 	}
 }
+
+// `npm run pages`
+if (import.meta.filename === process.argv[1])
+	await command(async () => {
+		buildSite('.', gitDate('.'), 'write');
+		// as prettier would write it, so the pre-commit hook takes the file as it is
+		const options = (await resolveConfig(PAGES)) ?? {};
+		writeFileSync(
+			PAGES,
+			await format(readFileSync(PAGES, 'utf8'), { ...options, filepath: PAGES })
+		);
+		console.log(`pages: ${PAGES} holds every page and anchor the site builds`);
+	});

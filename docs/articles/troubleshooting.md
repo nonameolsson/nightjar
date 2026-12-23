@@ -29,6 +29,16 @@ nightjar doctor 42
 | A field in `factory.json` is wrong          | The message names it. Fix it and run `doctor` again.                    |
 | It says `no connection to api.github.com, trying again` | Nothing yet: the machine can't reach GitHub for now. Nightjar tries again for about 2 minutes, then stops. Check the connection and start it again. |
 
+## The Nightjar section in your agent file is out of date
+
+`doctor` warns on its `agent file` line, but `init` will not update the section. `init` rewrites only a section it can tell you never edited, so it leaves these for you:
+
+- you edited the section;
+- its begin marker has no release and hash, as an early release wrote it;
+- its end marker, `<!-- nightjar:end -->`, is gone.
+
+Run [`nightjar init --dry-run`](reference/cli.md#nightjar-init) to print the current section. Replace the old one with it, both marker lines included. Later releases can then update it for you, as long as you don't edit it.
+
 ## A Feature isn't being built
 
 Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) first. Under `Not building` it names each open item that carries the Go and that a run will not build, with the reason and the fix. [`nightjar ui`](reference/cli.md#nightjar-ui) shows the same items under Not building in Today's Your move, each linked to its item on the Tracker.
@@ -112,9 +122,9 @@ A lower limit makes each poll take longer, not less fresh. Each running call hol
 
 ## The check stayed red after a Ticket
 
-The Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment that opens **The check still fails after Ticket #N**, then says why Nightjar stopped its fix rounds: it ran all of them, a round left the same failure as before, or the money cap was reached. Under **What failed** it names the check command, the branch and the failing tests, and quotes the end of the output; the pull request holds more.
+The Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment that opens **The check still fails after Ticket #N**, then says why Nightjar stopped its fix rounds: it ran all of them, a round left the same failure as before, or the money cap was reached. When Nightjar opened a draft pull request, the comment links it and says no more: the draft's [Your move](pull-request.md#your-move) and its **The check fails** section name the commit and quote the end of the output. With no draft, the comment's **What failed** names the check command, the branch and the failing tests, and quotes the end of the output.
 
-Do what its **Next step** says: run the check on that branch yourself, fix what fails, and push the fix to the branch. Then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar takes in your push and goes on from there.
+Run the check on that branch yourself, fix what fails, and push the fix to the branch. Then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar takes in your push and goes on from there.
 
 ## The check fails on missing dependencies
 
