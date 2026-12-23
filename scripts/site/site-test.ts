@@ -546,6 +546,33 @@ const CHECKS: readonly Check[] = [
 		}
 	},
 	{
+		name: "the showcase page's demo plays when it is in view, pauses, jumps to a step, and holds still with reduced motion",
+		run: async (site) => {
+			const page = await newPage(site, { viewport: { width: 1280, height: 900 } });
+			await page.goto(site.root(''));
+			const demo = page.locator('#demo');
+			const toggle = page.locator('#demo-play');
+			assert.equal(await toggle.textContent(), 'Play');
+			await page.locator('#demo-stage').scrollIntoViewIfNeeded();
+			await until(async () => (await toggle.textContent()) === 'Pause', 'the demo to play');
+			await toggle.click();
+			assert.equal(await toggle.textContent(), 'Play');
+			await page.locator('#demo-reel li button').last().click();
+			await page.getByText('Merged by you').waitFor({ state: 'visible' });
+			await until(async () => (await toggle.textContent()) === 'Play again', 'the demo to end');
+			assert.equal(await demo.getAttribute('data-phase'), 'morning');
+
+			const still = await newPage(site, { reducedMotion: 'reduce' });
+			await still.goto(site.root(''));
+			await still.locator('#demo-stage').scrollIntoViewIfNeeded();
+			await still.waitForTimeout(300);
+			assert.equal(await still.locator('#demo-play').textContent(), 'Play');
+			await still.locator('#demo-reel li button').nth(1).click();
+			await still.locator('#demo-stage .tag').first().waitFor({ state: 'visible' });
+			assert.equal(await still.locator('#demo-play').textContent(), 'Play');
+		}
+	},
+	{
 		name: "a docs page's address from before the docs moved lands on it, anchor kept, and with JavaScript off too",
 		run: async (site) => {
 			const page = await newPage(site);

@@ -20,6 +20,7 @@
 			<div class="in">
 				<a class="mark" href="#top">Nightjar</a>
 				<nav aria-label="Page">
+					<a href="#demo">See it work</a>
 					<a href="#stops">The night</a>
 					<a href="#arrival">The morning</a>
 					<a href="#rules">Care label</a>
@@ -69,7 +70,7 @@
 						stroke-width="8"
 						stroke-linecap="round"
 					/>
-					<g transform="translate(832 44) rotate(7) scale(.84)">
+					<g id="bird" transform="translate(832 44) rotate(7) scale(.84)">
 						<defs>
 							<clipPath id="nb">
 								<path
@@ -594,6 +595,250 @@
 				</div>
 			</section>
 
+			<section class="demo" id="demo" data-phase="morning">
+				<div class="in">
+					<div class="tell">
+						<h2>Hand over three issues and go home</h2>
+						<div class="now">
+							<b id="demo-hour">08:20</b>
+							<ol id="demo-said">
+								<li>
+									<h3>You say what’s wrong</h3>
+									<p>
+										Describe it in Claude Code, and it writes the issue with you: small tasks, and
+										when each one counts as done.
+									</p>
+								</li>
+								<li>
+									<h3>You label what’s ready</h3>
+									<p>
+										Assign the issues to yourself and add <code>factory-go</code>, to as many as you
+										like. Nothing else gets built.
+									</p>
+								</li>
+								<li>
+									<h3>Nightjar works through them</h3>
+									<p>
+										Your tests run after every task, and the agent fixes what fails. When an issue
+										needs an answer from you, it asks and starts on the next one.
+									</p>
+								</li>
+								<li>
+									<h3>You catch up in a minute</h3>
+									<p>
+										Two drafts are ready and one question is waiting. Answer it and label the issue
+										again, and it goes on where it stopped.
+									</p>
+								</li>
+								<li>
+									<h3>You review and merge</h3>
+									<p>
+										The draft opens with what only you can decide. Answer it as you would a
+										colleague. Nightjar never merges, so you do.
+									</p>
+								</li>
+							</ol>
+						</div>
+					</div>
+
+					<div
+						class="stage"
+						id="demo-stage"
+						role="img"
+						aria-label="The screens behind these five steps, with sample data: Claude Code writes an issue with three tasks, three issues get the factory-go label, a terminal runs nightjar --watch through the night, a list shows two drafts and one question in the morning, and a draft pull request is answered and merged."
+					>
+						<i class="moon"></i>
+						<svg class="perch" viewBox="826 40 520 222">
+							<path
+								d="M1016 238v26M1036 242v22"
+								stroke="#3f0a1f"
+								stroke-width="8"
+								stroke-linecap="round"
+							/>
+							<use href="#bird" />
+						</svg>
+						<div class="screen chat" data-from="0" data-to="6">
+							<p class="bar">Claude Code</p>
+							<div class="page">
+								<div class="talk">
+									<p class="mine">
+										<code>/nightjar:feature</code> People lose their email when signing in fails,
+										and can’t tell what went wrong.
+									</p>
+									<div data-from="1">
+										<p>I’d split it into three tasks:</p>
+										<ul class="tasks">
+											<li>
+												<b>Keep the email after an error</b
+												><span>Done when the email is still filled in.</span>
+											</li>
+											<li data-from="2">
+												<b>Say which field is wrong</b
+												><span>Done when the message sits under that field.</span>
+											</li>
+											<li data-from="3">
+												<b>Add a show password button</b
+												><span>Done when one click shows it and the next hides it.</span>
+											</li>
+										</ul>
+									</div>
+									<p class="mine" data-from="4">Looks good, create it.</p>
+									<p data-from="5">
+										Created <b>#42 Sign-in page fixes</b> with three tasks. Label it when you want
+										it built.
+									</p>
+								</div>
+							</div>
+						</div>
+
+						<div class="screen issues" data-from="6" data-to="10">
+							<p class="bar">github.com/you/app/issues</p>
+							<div class="page">
+								<p class="name">Assigned to you</p>
+								<ul class="tasks">
+									<li data-spot="i42">
+										<b>#42 Sign-in page fixes</b><span>3 tasks</span
+										><i class="tag" data-from="7">factory-go</i>
+									</li>
+									<li data-spot="i46">
+										<b>#46 CSV export</b><span>2 tasks</span
+										><i class="tag" data-from="8">factory-go</i>
+									</li>
+									<li data-spot="i49">
+										<b>#49 Faster search</b><span>1 task</span
+										><i class="tag" data-from="9">factory-go</i>
+									</li>
+									<li><b>#38 New billing page</b><span>Not ready yet</span></li>
+								</ul>
+							</div>
+						</div>
+
+						<div class="screen shell" data-from="10" data-to="19">
+							<p class="bar">~/app</p>
+							<div class="term">
+								<p class="typed">$ <span>nightjar --watch</span></p>
+								<div data-from="11">
+									<p class="row"><b id="demo-issue"></b><span id="demo-spent"></span></p>
+									<p id="demo-doing"></p>
+									<p id="demo-last"></p>
+								</div>
+							</div>
+							<ul class="lights" data-from="11">
+								<li data-light="0"><b>#42</b><span></span></li>
+								<li data-light="1"><b>#46</b><span></span></li>
+								<li data-light="2"><b>#49</b><span></span></li>
+							</ul>
+						</div>
+
+						<div class="screen issues" data-from="19" data-to="22">
+							<p class="bar">nightjar ui</p>
+							<div class="page">
+								<p class="name">Waiting for you</p>
+								<ul class="tasks">
+									<li>
+										<b>#42 Sign-in page fixes</b><span>3 of 3 tasks, tests passed</span
+										><i class="ready">Draft #51</i>
+									</li>
+									<li>
+										<b>#49 Faster search</b><span>1 of 1 task, tests passed</span
+										><i class="ready">Draft #52</i>
+									</li>
+									<li>
+										<b>#46 CSV export</b
+										><span
+											>Should the export use ISO dates, or the ones in the user’s settings?</span
+										><i class="swap"
+											><i class="ready" data-from="19" data-to="21">Question</i
+											><i class="ready" data-from="21">Building</i></i
+										>
+									</li>
+								</ul>
+								<div class="talk">
+									<p class="mine" data-from="20">
+										<b>you, on issue #46</b> ISO dates. <i class="tag">factory-go</i>
+									</p>
+									<p data-from="21"><b>Nightjar</b> Building again, with your answer.</p>
+								</div>
+							</div>
+						</div>
+
+						<div class="screen pull" data-from="22">
+							<p class="bar">github.com/you/app/pull/51</p>
+							<div class="page">
+								<div>
+									<p class="name">Sign-in page fixes <span>#51</span></p>
+									<div class="move">
+										<p><strong>Your decision</strong></p>
+										<p>Should the email be remembered on a shared computer?</p>
+										<p><b>A</b> Only when “Remember me” is ticked. <strong>Recommended</strong></p>
+										<p><b>B</b> Always.</p>
+									</div>
+									<div class="talk" data-spot="reply">
+										<p class="mine" data-from="23"><b>you</b> a</p>
+										<p data-from="24">
+											<b>Nightjar</b> Answered in <code>9c2e41b</code>: A, only when “Remember me”
+											is ticked.
+										</p>
+									</div>
+								</div>
+								<div>
+									<dl>
+										<div>
+											<dt>Tasks</dt>
+											<dd>3 of 3 built</dd>
+										</div>
+										<div>
+											<dt>Tests</dt>
+											<dd class="green">Passed</dd>
+										</div>
+										<div>
+											<dt>Review</dt>
+											<dd>2 fixed, 1 left to you</dd>
+										</div>
+									</dl>
+									<p class="swap act" data-spot="merge">
+										<span data-from="22" data-to="25">Draft</span
+										><span class="go" data-from="25" data-to="26">Merge pull request</span
+										><span class="in-main" data-from="26">Merged by you</span>
+									</p>
+								</div>
+							</div>
+						</div>
+						<svg class="hand" id="demo-hand" viewBox="0 0 24 24">
+							<path
+								d="M4 2v17l4.6-4.2 3 6.7 3.2-1.4-3-6.6H18Z"
+								fill="#3f0a1f"
+								stroke="#fff"
+								stroke-width="1.6"
+								stroke-linejoin="round"
+							/>
+						</svg>
+					</div>
+
+					<div class="reel" id="demo-reel" hidden>
+						<button type="button" id="demo-play">Play</button>
+						<ol>
+							<li>
+								<button type="button"><time>17:40</time> <span>Write</span></button>
+							</li>
+							<li>
+								<button type="button"><time>18:10</time> <span>Label</span></button>
+							</li>
+							<li>
+								<button type="button"><time>18:12</time> <span>Leave</span></button>
+							</li>
+							<li>
+								<button type="button"><time>07:30</time> <span>Reply</span></button>
+							</li>
+							<li>
+								<button type="button"><time>08:00</time> <span>Merge</span></button>
+							</li>
+						</ol>
+					</div>
+					<p class="sample">These are simplified screens with sample data.</p>
+				</div>
+			</section>
+
 			<section class="route" id="stops">
 				<div class="in">
 					<h2>What happens overnight</h2>
@@ -658,7 +903,7 @@
 								</ul>
 							</li>
 							<li>
-								<time>23:05</time>
+								<time>21:05</time>
 								<div>
 									<h3>Questions wait for you on the issue</h3>
 									<p>
@@ -1104,6 +1349,242 @@
 				};
 				document.getElementById('again').addEventListener('click', play);
 				play();
+			}
+			// The demo: one made-up evening, from an idea to the merge. What it shows follows from the part alone, so a reader can jump to any step.
+			{
+				const demo = document.getElementById('demo');
+				const stage = document.getElementById('demo-stage');
+				const hand = document.getElementById('demo-hand');
+				const toggle = document.getElementById('demo-play');
+				const said = [...document.getElementById('demo-said').children];
+				const steps = [...document.querySelectorAll('#demo-reel li button')];
+				const timed = [...stage.querySelectorAll('[data-from]')];
+				const lights = [...stage.querySelectorAll('[data-light]')];
+				const LIGHT = {
+					off: 'waiting',
+					work: 'building',
+					red: 'tests failed',
+					read: 'in review',
+					ask: 'asks you',
+					done: 'draft ready'
+				};
+				// Each part: how long it shows, its step, the clock, and what changes in it. `shell` is the terminal: the issue, the time and cost, the line of the task, the newest line, and each issue's light.
+				const SIGN_IN = '#42 Sign-in page fixes';
+				const EXPORT = '#46 CSV export';
+				const SEARCH = '#49 Faster search';
+				const PARTS = [
+					{ ms: 2100, step: 0, hour: '17:40' },
+					{ ms: 1100, step: 0, hour: '17:42' },
+					{ ms: 900, step: 0, hour: '17:42' },
+					{ ms: 2000, step: 0, hour: '17:42' },
+					{ ms: 1100, step: 0, hour: '17:48' },
+					{ ms: 1800, step: 0, hour: '17:49' },
+					{ ms: 1200, step: 1, hour: '18:10', at: 'i42' },
+					{ ms: 800, step: 1, hour: '18:10', at: 'i42' },
+					{ ms: 900, step: 1, hour: '18:10', at: 'i46' },
+					{ ms: 2000, step: 1, hour: '18:11', at: 'i49' },
+					{ ms: 1800, step: 2, hour: '18:12' },
+					{
+						ms: 1700,
+						step: 2,
+						hour: '18:14',
+						shell: [SIGN_IN, '2m $0.42', '#43 (1/3) build', '▸ run npm test', 'work', 'off', 'off']
+					},
+					{
+						ms: 2500,
+						step: 2,
+						hour: '18:49',
+						shell: [
+							SIGN_IN,
+							'37m $2.10',
+							'#44 (2/3) build',
+							'#44: the check fails, fix round 1',
+							'red',
+							'off',
+							'off'
+						]
+					},
+					{
+						ms: 1400,
+						step: 2,
+						hour: '18:52',
+						shell: [
+							SIGN_IN,
+							'40m $2.18',
+							'#44 (2/3) fix, round 1/3',
+							'▸ Edit src/sign-in.ts',
+							'work',
+							'off',
+							'off'
+						]
+					},
+					{
+						ms: 2000,
+						step: 2,
+						hour: '19:40',
+						shell: [
+							SIGN_IN,
+							'1h 28m $3.60',
+							'3/3 built, review',
+							'▸ Read src/sign-in.ts',
+							'read',
+							'off',
+							'off'
+						]
+					},
+					{
+						ms: 1800,
+						step: 2,
+						hour: '20:16',
+						shell: [
+							EXPORT,
+							'18m $0.90',
+							'#47 (1/2) build',
+							'▸ Read src/export.ts',
+							'done',
+							'work',
+							'off'
+						]
+					},
+					{
+						ms: 2600,
+						step: 2,
+						hour: '21:05',
+						shell: [
+							EXPORT,
+							'1h 7m $3.20',
+							'#48 (2/2) build',
+							'▸ ISO dates, or the user’s settings?',
+							'done',
+							'ask',
+							'off'
+						]
+					},
+					{
+						ms: 1600,
+						step: 2,
+						hour: '21:20',
+						shell: [SEARCH, '14m $0.80', '#49 (1/1) build', '▸ run npm test', 'done', 'ask', 'work']
+					},
+					{
+						ms: 2200,
+						step: 2,
+						hour: '22:20',
+						shell: [
+							SEARCH,
+							'1h 14m $4.30',
+							'1/1 built, review',
+							'#49: draft pull request #52',
+							'done',
+							'ask',
+							'done'
+						]
+					},
+					{ ms: 3000, step: 3, hour: '07:30' },
+					{ ms: 1700, step: 3, hour: '07:32' },
+					{ ms: 2300, step: 3, hour: '07:33' },
+					{ ms: 3400, step: 4, hour: '08:00' },
+					{ ms: 1500, step: 4, hour: '08:04', at: 'reply' },
+					{ ms: 2400, step: 4, hour: '08:16' },
+					{ ms: 1300, step: 4, hour: '08:20', at: 'merge' },
+					{ ms: 0, step: 4, hour: '08:20', at: 'merge' }
+				];
+				const LAST = PARTS.length - 1;
+				const NIGHTFALL = 11;
+				const MORNING = 19;
+				const still = matchMedia('(prefers-reduced-motion: reduce)');
+				let part = 0;
+				let playing = false;
+				let seen = false;
+				let timer = 0;
+
+				const point = () => {
+					const spot = PARTS[part].at && stage.querySelector(`[data-spot="${PARTS[part].at}"]`);
+					hand.classList.toggle('on', Boolean(spot));
+					if (!spot) return;
+					const from = stage.getBoundingClientRect();
+					const to = spot.getBoundingClientRect();
+					const x =
+						to.left -
+						from.left +
+						(spot.matches('li') ? to.width - 48 : Math.min(to.width * 0.5, 90));
+					const y = to.top - from.top + to.height * 0.55;
+					hand.style.transform = `translate(${x}px, ${y}px)`;
+				};
+				const draw = () => {
+					const { step, hour, shell } = PARTS[part];
+					demo.dataset.phase = part < NIGHTFALL ? 'evening' : part < MORNING ? 'night' : 'morning';
+					document.getElementById('demo-hour').textContent = hour;
+					for (const el of timed)
+						el.classList.toggle(
+							'on',
+							part >= Number(el.dataset.from) && part < Number(el.dataset.to ?? Infinity)
+						);
+					said.forEach((li, i) => li.classList.toggle('on', i === step));
+					steps.forEach((b, i) => {
+						if (i === step) b.setAttribute('aria-current', 'step');
+						else b.removeAttribute('aria-current');
+						b.classList.toggle('past', i < step);
+					});
+					if (shell) {
+						const [issue, spent, doing, last, ...states] = shell;
+						document.getElementById('demo-issue').textContent = issue;
+						document.getElementById('demo-spent').textContent = spent;
+						document.getElementById('demo-doing').textContent = doing;
+						document.getElementById('demo-last').textContent = last;
+						lights.forEach((li, i) => {
+							li.dataset.light = states[i];
+							li.lastElementChild.textContent = LIGHT[states[i]];
+						});
+					}
+					point();
+					toggle.textContent = playing ? 'Pause' : part === LAST ? 'Play again' : 'Play';
+				};
+				// Moves on after the part's time, while it plays and is in view.
+				const run = () => {
+					clearTimeout(timer);
+					if (part === LAST) playing = false;
+					draw();
+					if (playing && seen)
+						timer = setTimeout(() => {
+							part += 1;
+							run();
+						}, PARTS[part].ms);
+				};
+				toggle.addEventListener('click', () => {
+					if (!playing && part === LAST) part = 0;
+					playing = !playing;
+					run();
+				});
+				steps.forEach((b, i) =>
+					b.addEventListener('click', () => {
+						// with reduced motion a step shows how it ends, and waits
+						playing = !still.matches;
+						part = still.matches
+							? PARTS.findLastIndex((p) => p.step === i)
+							: PARTS.findIndex((p) => p.step === i);
+						run();
+					})
+				);
+				let begun = false;
+				new IntersectionObserver(
+					([entry]) => {
+						seen = entry.isIntersecting;
+						if (seen && !begun) {
+							begun = true;
+							playing = !still.matches;
+						}
+						run();
+					},
+					{ threshold: 0.45 }
+				).observe(stage);
+				new ResizeObserver(point).observe(stage);
+				// a screen that is still sliding in moves the spot under the pointer
+				stage.addEventListener('transitionend', point);
+				demo.classList.add('live');
+				document.getElementById('demo-reel').hidden = false;
+				if (still.matches) part = PARTS.findLastIndex((p) => p.step === 0);
+				draw();
 			}
 		</script>
 	</body>
