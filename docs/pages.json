@@ -104,7 +104,10 @@
 	],
 	"diagnose": [
 		"diagnose-a-stuck-feature-nightjar-diagnose",
-		"repair-an-older-ledger-nightjar-repair-ledger"
+		"find-out-why-it-stopped",
+		"is-it-safe-to-paste",
+		"repair-an-older-ledger-nightjar-repair-ledger",
+		"what-the-case-file-holds"
 	],
 	"explore": [
 		"find-a-bugs-cause-nightjar-explore",
@@ -299,6 +302,7 @@
 		"your-first-feature"
 	],
 	"fleet": [
+		"get-a-stopped-feature-going-again",
 		"keys",
 		"on-a-sessions-page",
 		"stop-give-the-go-take-over",
@@ -307,6 +311,7 @@
 		"what-a-line-shows",
 		"what-each-build-state-leads-to",
 		"what-the-page-says-about-a-press",
+		"when-a-feature-leaves-the-fleet",
 		"why-a-build-ended-and-what-to-do"
 	],
 	"github-project": ["see-your-features-in-a-github-project"],
@@ -359,9 +364,14 @@
 	"joining": ["good-to-know", "join-a-repo-that-uses-nightjar", "steps"],
 	"limits": [
 		"a-session-that-fails-for-a-passing-reason",
+		"a-ticket",
 		"every-limit-its-default-and-its-key",
 		"limits",
+		"other-sessions",
+		"the-day-and-tries-after-a-fault",
+		"the-review-and-the-draft",
 		"what-no-setting-changes",
+		"when-one-build-waits",
 		"when-the-run-pauses"
 	],
 	"logbook": [
@@ -401,6 +411,7 @@
 	"measures": [
 		"lost-or-reworked",
 		"measures",
+		"read-the-tab-in-a-minute",
 		"the-six-figures",
 		"what-it-lost-or-reworked-and-what-to-change-first",
 		"where-the-money-went-and-flow",
@@ -678,7 +689,14 @@
 		"what-it-answers",
 		"what-it-does"
 	],
-	"proof": ["proof-a-tickets-tests-run-on-the-base"],
+	"proof": [
+		"a-runner-other-than-vitest",
+		"proof-a-tickets-tests-run-on-the-base",
+		"turn-it-on",
+		"what-youll-see",
+		"when-a-test-is-not-proven",
+		"when-there-is-no-proof-run"
+	],
 	"pull-request": [
 		"a-secret-the-code-host-refuses",
 		"ask-for-changes",
@@ -691,10 +709,18 @@
 		"without-a-go",
 		"your-move"
 	],
-	"red-check": ["the-report-feature", "when-the-check-is-red"],
+	"red-check": [
+		"setup-runs-again",
+		"the-base-run",
+		"the-flake-re-run",
+		"the-report-feature",
+		"when-the-check-is-red"
+	],
 	"retro": [
 		"corrections",
 		"learn-from-failures-nightjar-retro",
+		"run-one-and-build-what-it-proposes",
+		"see-whether-the-last-one-helped",
 		"what-it-costs",
 		"what-it-reads",
 		"what-it-writes"
@@ -779,7 +805,12 @@
 	"survey": [
 		"find-code-that-is-hard-to-change-nightjar-survey",
 		"make-this-the-feature",
-		"the-survey-tab"
+		"run-one-and-pick-a-refactor",
+		"say-which-files-are-source-and-tests",
+		"the-survey-tab",
+		"what-it-costs",
+		"what-it-looks-for",
+		"what-it-writes"
 	],
 	"talk-back": [
 		"a-conflict-fix-nightjar-merges-your-base-in",
