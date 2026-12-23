@@ -65,6 +65,14 @@ body:has(#panels[data-view="today"]) .view-head[data-place="today"], body:has(#p
 .look button::before { content: none; }
 .look button:hover { color: var(--ink); }
 .theme button:focus-visible { outline-offset: 0; }
+/* forced colors drop every fill, and with them the pressed button and the drawn icons: both take the system's own colours */
+@media (forced-colors: active) {
+	.theme button { forced-color-adjust: none; color: ButtonText; }
+	.theme button::before, .theme button:hover::before { color: ButtonText; }
+	.theme button[aria-pressed="true"] { background: Highlight; color: HighlightText; }
+	.theme button[aria-pressed="true"]::before { color: HighlightText; }
+	.theme button:focus-visible { outline-color: ButtonText; }
+}
 /* the Repos: a long list scrolls inside its own section, which gives up height before the views and Workflows do, so both stay in reach with twenty repos; a repo's name is what follows the last slash, the project it shares with the rest left to its title; the select is for the compact bar */
 .side-repos { flex: 0 1 auto; min-height: 58px; overflow-y: auto; scrollbar-width: thin; }
 .side-repos a:focus-visible { outline-offset: -2px; }

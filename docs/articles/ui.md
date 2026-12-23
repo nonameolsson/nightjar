@@ -14,7 +14,7 @@ To reach it through a private network proxy such as `tailscale serve`, add [`--a
 
 The views are down a sidebar at the left. At its foot are two switches, and each browser keeps its own choices:
 
-- **The look**: **Quiet** (the default) is plain greys. **Dusk** has the colours, the typefaces and the nightjar of the docs site.
+- **The look**: **Quiet** (the default) is plain greys. **Dusk** has the colours, the typefaces and the nightjar of the docs site. In a wide, tall window the bird sits at the foot of the sidebar: it is awake while Nightjar builds and asleep while it does not.
 - **The theme**: **System** (the default) follows your machine, **Light** and **Dark** hold one. Both looks have a light and a dark version.
 
 ## What the page shows

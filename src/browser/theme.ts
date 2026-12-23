@@ -58,6 +58,14 @@
 			root.dispatchEvent(new Event('nightjar-theme'));
 		}
 	});
+	// another tab of the page changed a choice: this one follows it (a null key is the whole store cleared)
+	if (typeof addEventListener === 'function')
+		addEventListener('storage', (e) => {
+			if (e.key !== null && !switches.some((s) => s.key === e.key)) return;
+			for (const s of switches) apply(s, read(s));
+			paintBar();
+			root.dispatchEvent(new Event('nightjar-theme'));
+		});
 	// a live swap that redraws the sidebar brings the switches again as the server draws them
 	if (typeof MutationObserver === 'function')
 		new MutationObserver(() => {

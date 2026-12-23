@@ -782,7 +782,8 @@ describe('the page stylesheet', () => {
 		);
 
 	it('gives the Dusk look every colour token Quiet has, light and dark, and the same dark ones under a held theme', () => {
-		const names = (line: string) => Object.keys(hexes(line)).filter((k) => k !== 'moon');
+		const names = (line: string) =>
+			Object.keys(hexes(line)).filter((k) => !['moon', 'side-ask'].includes(k));
 		const quiet = names(STYLE.split('\n').find((l) => l.startsWith(':root {')) ?? '');
 		expect(quiet.length).toBeGreaterThan(10);
 		expect(names(dusk(DUSK_LIGHT))).toEqual(quiet);
@@ -819,13 +820,53 @@ describe('the page stylesheet', () => {
 				for (const ground of ['canvas', 'side-hover']) least(t, ink, ground, 4.5);
 			for (const code of ['code-keyword', 'code-string', 'code-number', 'code-comment'])
 				for (const ground of ['bg', 'surface-2']) least(t, code, ground, 4.5);
-			for (const mark of ['blue', 'purple', 'gray', 'nav-orange']) least(t, mark, 'bg', 3);
-			for (const mark of ['ask', 'fault', 'nav-orange']) least(t, mark, 'canvas', 3);
+			for (const mark of ['blue', 'purple', 'gray', 'nav-orange', 'pending'])
+				for (const ground of ['bg', 'surface-2']) least(t, mark, ground, 3);
+			for (const mark of ['side-ask', 'fault', 'nav-orange']) least(t, mark, 'canvas', 3);
 			for (const text of ['on-lit', 'lit-muted', 'lit-accent']) least(t, text, 'lit', 4.5);
 			for (const mark of ['lit-ask', 'lit-fault']) least(t, mark, 'lit', 3);
 			for (const text of ['on-pen', 'on-pen-soft'])
 				for (const ground of ['pen', 'pen-down']) least(t, text, ground, 4.5);
 		}
+	});
+
+	it('draws the Dusk look’s focus ring in the ink of what is around a control, never the lit window’s, so it shows beside every one', () => {
+		const rules = STYLE.split('\n').filter((l) => l.includes('[data-look="dusk"]'));
+		const ring = rules.filter((l) => l.includes(':focus-visible'));
+		expect(ring).toHaveLength(1);
+		expect(ring[0]).toContain('{ outline-color: var(--ring); }');
+		// the page's ink, which the test above holds to 4.5:1 on Paper, the surfaces and the Canvas; white on the factory's wall, held on both blues; and on butter only where a repo's entry draws the ring inside itself
+		const set = rules.flatMap((l) => {
+			const value = /--ring: ([^;]+);/.exec(l)?.[1];
+			return value === undefined ? [] : [[l.trim().split(' {')[0], value]];
+		});
+		expect(set).toEqual([
+			[':root[data-look="dusk"]', 'var(--ink)'],
+			['[data-look="dusk"] .side-repos a[aria-current="page"]', 'var(--on-lit)'],
+			['[data-look="dusk"] .side-foot:not(.hb-foot)', 'var(--on-pen)']
+		]);
+	});
+
+	it('draws the nightjar awake only while the run builds, and leaves the roof out where it would take an entry’s room', () => {
+		expect(STYLE).toContain('.side-foot:has([data-building]) { --bird: url("/look/bird.svg"); }');
+		expect(STYLE.match(/--bird: url/g)).toHaveLength(2);
+		for (const query of [
+			'(max-height: 859px)',
+			'(pointer: coarse) and (max-height: 899px)',
+			'(pointer: coarse) and (max-height: 1119px)',
+			'(forced-colors: active)'
+		])
+			expect(STYLE, query).toMatch(
+				new RegExp(
+					`@media ${query.replace(/[()]/g, '\\$&')} \\{\\n\\t\\[data-look="dusk"\\] \\.side[^\\n]*::before \\{ content: none; \\}`
+				)
+			);
+	});
+
+	it('marks a switch’s pressed button in forced colors, which drop its fill', () => {
+		expect(STYLE).toContain(
+			'.theme button[aria-pressed="true"] { background: Highlight; color: HighlightText; }'
+		);
 	});
 
 	it('holds the same colours as DESIGN.md, which is derived from it', () => {

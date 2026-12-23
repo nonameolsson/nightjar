@@ -1,18 +1,18 @@
-/* the Dusk look (ADR 0062): the showcase page's and the docs site's world on the same page. Pink is the evening sky, oxblood the night, blue the factory and what you press, butter yellow the lit window you are at. It changes colours, typefaces and weights, and what the sidebar's foot draws; sizes, spacing and every mark's shape stay Quiet's. A browser asks for its files (src/ui-look.ts) only while it is on */
+/* the Dusk look (ADR 0062): the showcase page's and the docs site's world on the same page. Pink is the evening sky, oxblood the night, blue the factory and what you press, butter yellow the lit window: where you are and what waits on you. It changes colours, typefaces and weights, and what the sidebar's foot draws; sizes, spacing and every mark's shape stay Quiet's. A browser asks for its files (src/ui-look.ts) only while it is on */
 @font-face { font-display: swap; font-family: 'Schibsted Grotesk'; font-weight: 400 900; src: url("/look/schibsted-grotesk-latin.woff2") format("woff2"); }
 @font-face { font-display: swap; font-family: 'Fragment Mono'; src: url("/look/fragment-mono-400-latin.woff2") format("woff2"); }
-:root[data-look="dusk"] { color-scheme: light; --canvas: #f6a8b8; --bg: #fffafa; --surface-2: #fdeff2; --surface-3: #fbdfe5; --side-hover: #f299ab; --side-on: #ffd766; --nav-orange: #3f0a1f; --nav-blue: #3f0a1f; --nav-teal: #3f0a1f; --nav-purple: #3f0a1f; --nav-green: #3f0a1f; --nav-rose: #3f0a1f; --nav-brown: #3f0a1f; --ink: #3f0a1f; --muted: #6e2c43; --line: #f3d5db; --line-strong: #e0aebb; --accent: #2233c4; --on-accent: #ffffff; --built: #11663f; --fault: #b3122f; --ask: #8a5a00; --pending: #b98d99; --blue: #1f6fb0; --blue-ink: #1a5a92; --purple: #8038a8; --gray: #8a6470; --on-fill: #ffffff; --code-keyword: #3f0a1f; --code-string: #642a40; --code-number: #642a40; --code-comment: #6e2c43; --scrim: rgba(63, 10, 31, 0.28); --shadow-pop: 0 0 0 1px rgba(63, 10, 31, 0.08), 0 4px 8px rgba(63, 10, 31, 0.08), 0 16px 40px rgba(63, 10, 31, 0.2); --shadow-card: 0 1px 2px rgba(63, 10, 31, 0.08); --shadow-panel: 0 0 0 transparent; --moon: #ffd766; --bird: url("/look/bird-asleep.svg"); }
+:root[data-look="dusk"] { color-scheme: light; --canvas: #f6a8b8; --bg: #fffafa; --surface-2: #f7f2f4; --surface-3: #efe4e9; --side-hover: #f299ab; --side-on: #ffd766; --nav-orange: #3f0a1f; --nav-blue: #3f0a1f; --nav-teal: #3f0a1f; --nav-purple: #3f0a1f; --nav-green: #3f0a1f; --nav-rose: #3f0a1f; --nav-brown: #3f0a1f; --ink: #3f0a1f; --muted: #6e2c43; --line: #f3d5db; --line-strong: #e0aebb; --accent: #2233c4; --on-accent: #ffffff; --built: #11663f; --fault: #b3122f; --ask: #8a5a00; --pending: #a97b88; --blue: #1f6fb0; --blue-ink: #1a5a92; --purple: #8038a8; --gray: #8a6470; --on-fill: #ffffff; --code-keyword: #3f0a1f; --code-string: #642a40; --code-number: #642a40; --code-comment: #6e2c43; --scrim: rgba(63, 10, 31, 0.28); --shadow-pop: 0 0 0 1px rgba(63, 10, 31, 0.08), 0 4px 8px rgba(63, 10, 31, 0.08), 0 16px 40px rgba(63, 10, 31, 0.2); --shadow-card: 0 1px 2px rgba(63, 10, 31, 0.08); --shadow-panel: 0 0 0 transparent; --moon: #ffd766; --side-ask: #6f4700; }
 @media (prefers-color-scheme: dark) {
-:root[data-look="dusk"]:not([data-theme="light"]) { color-scheme: dark; --canvas: #3f0a1f; --bg: #20050f; --surface-2: #2e0917; --surface-3: #4a1228; --side-hover: #55182f; --side-on: #ffd766; --nav-orange: #f6a8b8; --nav-blue: #f6a8b8; --nav-teal: #f6a8b8; --nav-purple: #f6a8b8; --nav-green: #f6a8b8; --nav-rose: #f6a8b8; --nav-brown: #f6a8b8; --ink: #ffe3e8; --muted: #e3a5b3; --line: #4a1529; --line-strong: #6e2942; --accent: #a9b4ff; --on-accent: #20050f; --built: #5fd39a; --fault: #ff8593; --ask: #f5b83d; --pending: #7d4a5a; --blue: #6fb3f2; --blue-ink: #8cc4f7; --purple: #c79bf2; --gray: #b08a95; --on-fill: #20050f; --code-keyword: #ffe3e8; --code-string: #f0bfca; --code-number: #f0bfca; --code-comment: #e3a5b3; --scrim: rgba(16, 2, 8, 0.6); --shadow-pop: 0 0 0 1px rgba(255, 227, 232, 0.1), 0 4px 8px rgba(0, 0, 0, 0.3), 0 16px 40px rgba(0, 0, 0, 0.5); --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3); --shadow-panel: 0 0 0 transparent; --moon: #ffe9ed; --bird: url("/look/bird.svg"); }
+:root[data-look="dusk"]:not([data-theme="light"]) { color-scheme: dark; --canvas: #3f0a1f; --bg: #20050f; --surface-2: #2e0917; --surface-3: #4a1228; --side-hover: #55182f; --side-on: #ffd766; --nav-orange: #f6a8b8; --nav-blue: #f6a8b8; --nav-teal: #f6a8b8; --nav-purple: #f6a8b8; --nav-green: #f6a8b8; --nav-rose: #f6a8b8; --nav-brown: #f6a8b8; --ink: #ffe3e8; --muted: #e3a5b3; --line: #4a1529; --line-strong: #6e2942; --accent: #a9b4ff; --on-accent: #20050f; --built: #5fd39a; --fault: #ff8593; --ask: #f5b83d; --pending: #91596a; --blue: #6fb3f2; --blue-ink: #8cc4f7; --purple: #c79bf2; --gray: #b08a95; --on-fill: #20050f; --code-keyword: #ffe3e8; --code-string: #f0bfca; --code-number: #f0bfca; --code-comment: #e3a5b3; --scrim: rgba(16, 2, 8, 0.6); --shadow-pop: 0 0 0 1px rgba(255, 227, 232, 0.1), 0 4px 8px rgba(0, 0, 0, 0.3), 0 16px 40px rgba(0, 0, 0, 0.5); --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3); --shadow-panel: 0 0 0 transparent; --moon: #ffe9ed; --side-ask: #f5b83d; }
 }
 /* a held dark theme: the same tokens as above, which a spec holds equal; a held light one is the first block's */
-:root[data-look="dusk"][data-theme="dark"] { color-scheme: dark; --canvas: #3f0a1f; --bg: #20050f; --surface-2: #2e0917; --surface-3: #4a1228; --side-hover: #55182f; --side-on: #ffd766; --nav-orange: #f6a8b8; --nav-blue: #f6a8b8; --nav-teal: #f6a8b8; --nav-purple: #f6a8b8; --nav-green: #f6a8b8; --nav-rose: #f6a8b8; --nav-brown: #f6a8b8; --ink: #ffe3e8; --muted: #e3a5b3; --line: #4a1529; --line-strong: #6e2942; --accent: #a9b4ff; --on-accent: #20050f; --built: #5fd39a; --fault: #ff8593; --ask: #f5b83d; --pending: #7d4a5a; --blue: #6fb3f2; --blue-ink: #8cc4f7; --purple: #c79bf2; --gray: #b08a95; --on-fill: #20050f; --code-keyword: #ffe3e8; --code-string: #f0bfca; --code-number: #f0bfca; --code-comment: #e3a5b3; --scrim: rgba(16, 2, 8, 0.6); --shadow-pop: 0 0 0 1px rgba(255, 227, 232, 0.1), 0 4px 8px rgba(0, 0, 0, 0.3), 0 16px 40px rgba(0, 0, 0, 0.5); --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3); --shadow-panel: 0 0 0 transparent; --moon: #ffe9ed; --bird: url("/look/bird.svg"); }
-/* what both schemes share: the faces, the lit window, the factory, and its roof with the moon behind it */
-:root[data-look="dusk"] { --sans: 'Schibsted Grotesk', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; --mono: 'Fragment Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --lit: #ffd766; --on-lit: #3f0a1f; --lit-muted: #6e2c43; --lit-ask: #8a5a00; --lit-fault: #b3122f; --lit-accent: #2233c4; --pen: #2233c4; --pen-down: #1a2799; --on-pen: #ffffff; --on-pen-soft: #d5daff; --roof: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='790 0 650 352'%3E%3Cpath d='M790 352V198L1440 320V352Z' fill='%232233c4'/%3E%3Cpath d='M790 198L1440 320V336L790 214Z' fill='%231a2799'/%3E%3Cpath d='M1016 246l-10-22M1036 250l-8-24' stroke='%233f0a1f' stroke-width='8' stroke-linecap='round'/%3E%3C/svg%3E"); }
+:root[data-look="dusk"][data-theme="dark"] { color-scheme: dark; --canvas: #3f0a1f; --bg: #20050f; --surface-2: #2e0917; --surface-3: #4a1228; --side-hover: #55182f; --side-on: #ffd766; --nav-orange: #f6a8b8; --nav-blue: #f6a8b8; --nav-teal: #f6a8b8; --nav-purple: #f6a8b8; --nav-green: #f6a8b8; --nav-rose: #f6a8b8; --nav-brown: #f6a8b8; --ink: #ffe3e8; --muted: #e3a5b3; --line: #4a1529; --line-strong: #6e2942; --accent: #a9b4ff; --on-accent: #20050f; --built: #5fd39a; --fault: #ff8593; --ask: #f5b83d; --pending: #91596a; --blue: #6fb3f2; --blue-ink: #8cc4f7; --purple: #c79bf2; --gray: #b08a95; --on-fill: #20050f; --code-keyword: #ffe3e8; --code-string: #f0bfca; --code-number: #f0bfca; --code-comment: #e3a5b3; --scrim: rgba(16, 2, 8, 0.6); --shadow-pop: 0 0 0 1px rgba(255, 227, 232, 0.1), 0 4px 8px rgba(0, 0, 0, 0.3), 0 16px 40px rgba(0, 0, 0, 0.5); --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3); --shadow-panel: 0 0 0 transparent; --moon: #ffe9ed; --side-ask: #f5b83d; }
+/* what both schemes share: the faces, the lit window, the factory, its roof with the bird asleep on it, and the focus ring, which takes the page's ink here and so keeps it inside a lit window */
+:root[data-look="dusk"] { --sans: 'Schibsted Grotesk', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; --mono: 'Fragment Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --lit: #ffd766; --on-lit: #3f0a1f; --lit-muted: #6e2c43; --lit-ask: #7a4f00; --lit-fault: #b3122f; --lit-accent: #2233c4; --ring: var(--ink); --bird: url("/look/bird-asleep.svg"); --pen: #2233c4; --pen-down: #1a2799; --on-pen: #ffffff; --on-pen-soft: #d5daff; --roof: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='790 0 650 352'%3E%3Cpath d='M790 352V198L1440 320V352Z' fill='%232233c4'/%3E%3Cpath d='M790 198L1440 320V336L790 214Z' fill='%231a2799'/%3E%3Cpath d='M1016 246l-10-22M1036 250l-8-24' stroke='%233f0a1f' stroke-width='8' stroke-linecap='round'/%3E%3C/svg%3E"); }
 
-/* this face's tabular figures widen its stops, commas and colons too, which reads as gaps in a sentence: figures keep one width only where they stand in a column or tick */
-[data-look="dusk"] body { font-feature-settings: normal; }
-[data-look="dusk"] :is(.clock, .col-time, td.cost, .days td, .lb-cost td, .tx-n) { font-feature-settings: 'tnum' 1; }
+/* this face's tabular figures widen its stops, commas and colons too, which puts holes in an amount ("$0 . 80") and in a sentence: they stay off, whatever a rule for Quiet asks, but for a clock that ticks and a line's number */
+[data-look="dusk"] body { font-feature-settings: 'tnum' 0; }
+[data-look="dusk"] :is(time[data-since], .tx-n) { font-feature-settings: 'tnum' 1; }
 
 /* the face is drawn heavy where it names a thing, as on the site */
 [data-look="dusk"] .mark { font-weight: 900; letter-spacing: -0.03em; }
@@ -26,24 +26,47 @@
 /* Workflows takes the one hue every place has here, as its accent would be the only coloured icon */
 [data-look="dusk"] :is(.side .side-pages a, [data-place="workflows"]) { --nav: var(--ink); }
 
-/* the lit window: the entry you are at, the open view's icon and the result the keyboard is on. What stands on it takes the hues that read on butter, in both schemes */
-[data-look="dusk"] :is(.side a[aria-current="page"], .view-head > i, .hb-search li[aria-selected="true"], .hb-toc[open] > summary) { --accent: var(--lit-accent); --ask: var(--lit-ask); --fault: var(--lit-fault); --ink: var(--on-lit); --muted: var(--lit-muted); --nav: var(--on-lit); background: var(--lit); color: var(--ink); }
+/* the lit window: the entry you are at, the head of Your move while it holds a row, and the result the keyboard is on. What stands on it takes the hues that read on butter, in both schemes */
+[data-look="dusk"] :is(.side a[aria-current="page"], .band[data-band="yours"]:has(.yrow) > .tab > :is(.bico, .tally), .hb-search li[aria-selected="true"], .hb-toc[open] > summary) { --accent: var(--lit-accent); --ask: var(--lit-ask); --fault: var(--lit-fault); --h: var(--lit-ask); --ink: var(--on-lit); --muted: var(--lit-muted); --nav: var(--on-lit); background: var(--lit); color: var(--ink); }
 [data-look="dusk"] .side a[aria-current="page"] { font-weight: 700; }
 
-/* so is the choice a switch holds */
-[data-look="dusk"] .theme button[aria-pressed="true"] { --bg: var(--lit); --ink: var(--on-lit); }
+/* so is the choice a switch holds; a filter's pressed chip is no switch and keeps its own fill */
+[data-look="dusk"] :is(.theme, .windows, .wf-views) button[aria-pressed="true"] { --bg: var(--lit); --ink: var(--on-lit); --line: var(--lit-muted); --muted: var(--lit-muted); --surface-3: var(--lit); }
+
+/* amber on the evening's pink takes a darker step than on Paper */
+[data-look="dusk"] .side { --ask: var(--side-ask); }
 
 /* what you press is the factory's blue: Give the Go and Send, the page's filled buttons */
 [data-look="dusk"] :is(a.act[aria-label^="Give the Go"], .lb-sendall button.fact:not(:disabled), .sactions button.fact.go:not([data-armed="true"], .lb-after *)) { --accent: var(--pen); --on-accent: var(--on-pen); font-weight: 700; }
 
-/* the ring takes the text's colour, as on the site, so it shows on pink, butter and blue alike */
-[data-look="dusk"] :is(a, button, select, input, summary, [tabindex]):focus-visible { outline-color: var(--ink); }
+/* the ring stands on what is around the control, not on the control, so it takes the page's ink and never the lit window's; it is white on the factory's wall, and a repo's entry draws it inside itself */
+[data-look="dusk"] :is(a, button, select, input, summary, [tabindex]):focus-visible { outline-color: var(--ring); }
+[data-look="dusk"] .side-repos a[aria-current="page"] { --ring: var(--on-lit); }
 
-/* the sidebar's foot is the factory: the way out and the switches on its wall, the nightjar on its roof, asleep in the evening and awake at night. Where the window is too short for the roof, the wall stands alone */
+/* the top bar of a narrower window stands on the factory's roofline */
+@media (max-width: 1099px) {
+	[data-look="dusk"] .side { border-bottom: 3px solid var(--pen); }
+}
+
+/* the sidebar's foot is the factory: the way out and the switches on its wall, and the nightjar on its roof, awake while Nightjar builds and asleep while it does not (the run's slot in the foot, src/ui.ts) */
 @media (min-width: 1100px) {
-	[data-look="dusk"] .side-foot:not(.hb-foot) { --ink: var(--on-pen); --muted: var(--on-pen-soft); --nav: var(--on-pen); --side-hover: var(--pen-down); --surface-3: var(--pen-down); background: var(--pen); color: var(--ink); margin: auto calc(-1 * var(--space-2_5)) calc(-1 * var(--space-2_5)); padding: var(--space-2) var(--space-2_5) var(--space-2_5); }
+	[data-look="dusk"] .side-foot:not(.hb-foot) { --ink: var(--on-pen); --muted: var(--on-pen-soft); --nav: var(--on-pen); --ring: var(--on-pen); --side-hover: var(--pen-down); --surface-3: var(--pen-down); background: var(--pen); color: var(--ink); margin: auto calc(-1 * var(--space-2_5)) calc(-1 * var(--space-2_5)); padding: var(--space-2) var(--space-2_5) var(--space-2_5); }
 	[data-look="dusk"] .side-foot:not(.hb-foot) .away { --nav: var(--on-pen); }
+	[data-look="dusk"] .side-foot:has([data-building]) { --bird: url("/look/bird.svg"); }
 }
 @media (min-width: 1100px) and (min-height: 700px) {
 	[data-look="dusk"] .side-foot:not(.hb-foot)::before { aspect-ratio: 650 / 352; background: var(--bird) center / 100% 100% no-repeat, var(--roof) center / 100% 100% no-repeat, radial-gradient(circle 66px at 40% 54%, var(--moon) 65.5px, transparent 66px), var(--canvas); content: ""; flex: none; margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2_5)) 0; }
+}
+/* the roof never takes an entry's room: the wall stands alone where the window is too short for both, which comes sooner with a Repos list and with the taller entries of a coarse pointer; and in forced colors, which keep a picture's colours and drop the page's */
+@media (max-height: 859px) {
+	[data-look="dusk"] .side:has(.side-repos) .side-foot:not(.hb-foot)::before { content: none; }
+}
+@media (pointer: coarse) and (max-height: 899px) {
+	[data-look="dusk"] .side .side-foot:not(.hb-foot)::before { content: none; }
+}
+@media (pointer: coarse) and (max-height: 1119px) {
+	[data-look="dusk"] .side:has(.side-repos) .side-foot:not(.hb-foot)::before { content: none; }
+}
+@media (forced-colors: active) {
+	[data-look="dusk"] .side .side-foot:not(.hb-foot)::before { content: none; }
 }

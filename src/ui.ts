@@ -3935,7 +3935,7 @@ function drawPanels(
 		html`
 `
 	);
-	const counts = sideCountsOf(all, lists, repos, fleet);
+	const counts = sideCountsOf(view, all, lists, repos, fleet);
 	const panels = joinHtml(
 		[
 			header(lastRepo(ledgerPath(root)) ?? basename(root), view, tracker, code),
@@ -3983,7 +3983,8 @@ function sideCountsNow(
 	fleet: FleetOptions
 ): SideCounts {
 	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
-	return sideCountsOf(all, lists, fleetRepos(root, view, all, links, tracker, fleet), fleet);
+	const repos = fleetRepos(root, view, all, links, tracker, fleet);
+	return sideCountsOf(view, all, lists, repos, fleet);
 }
 
 // Where a page stands in the sidebar: the page itself (`views`), whose script marks the view in view; a Workflow page or its 404 (`workflows`); the Changelog (`changelog`); or a page of one Feature or Session (`none`), which marks no entry
@@ -3999,6 +4000,8 @@ const NEW_MARK = html`<span class="side-new" data-new hidden><span aria-hidden="
 export interface SideCounts {
 	readonly moves: number;
 	readonly look: number;
+	// whether the run builds now, for the bird on the Dusk look's roof (src/styles/dusk.css); the run header says it in words
+	readonly building?: boolean;
 	// the run's repos, in the order the Repos section lists them (`sideRepos`); left out, the run has the one repo and the sidebar no Repos section
 	readonly repos?: readonly SideRepo[];
 }
@@ -4037,6 +4040,7 @@ function sideRepos(repos: readonly FleetRepo[], input: Parameters<typeof toLookA
 }
 
 function sideCountsOf(
+	view: FactoryView,
 	all: Features,
 	lists: Lists,
 	repos: readonly FleetRepo[],
@@ -4046,6 +4050,7 @@ function sideCountsOf(
 	return {
 		moves: yourMoveCount(all, lists) ?? 0,
 		look: toLookAtOf(input),
+		building: runState(view) === 'watching',
 		repos: sideRepos(repos, input)
 	};
 }
@@ -4103,10 +4108,15 @@ function repoSlot(repo: SideRepo): Html {
 	return html`<span data-count="${escape(repoKey(repo.name))}" data-look="${repo.look}">${body}</span>`;
 }
 
+// The run's slot in the sidebar's foot: no count and nothing to see or hear, a mark the Dusk look's bird is awake by
+const runSlot = (counts: SideCounts): Html =>
+	html`<span data-count="run" hidden>${counts.building === true ? html`<i data-building></i>` : html``}</span>`;
+
 // The slots of every count, as one part of an event beside the top and the main; each slot is found on the page by its key, so a count joins by getting a slot here and on its entry
 const sideCountsPart = (counts: SideCounts): Html =>
 	joinHtml([
 		...SIDE_SLOT_KEYS.map((key) => countSlot(key, counts)),
+		runSlot(counts),
 		// a run with one repo has no Repos section, so no slot for it either
 		...((counts.repos ?? []).length > 1 ? (counts.repos ?? []) : []).map(repoSlot)
 	]);
@@ -4174,7 +4184,7 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 		away(links.issues, html`Tracker`, `Open the Features and Tickets on ${onTracker(links)}`),
 		away(links.pulls, html`Pull requests`, 'Open the pull requests on the Code host')
 	]);
-	const foot = html`<div class="side-foot">${out === '' ? html`` : html`<ul aria-label="Elsewhere">${out}</ul>`}${SWITCHES}</div>`;
+	const foot = html`<div class="side-foot">${out === '' ? html`` : html`<ul aria-label="Elsewhere">${out}</ul>`}${SWITCHES}${runSlot(counts)}</div>`;
 	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p>${repos.pick}<div class="side-in"><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li><li><a href="${CHANGELOG_PATH}" data-running="${escape(RUNNING)}"${place === 'changelog' ? ' aria-current="page"' : ''}>Changelog${NEW_MARK}</a></li></ul>${foot}</div></nav>`;
 }
 

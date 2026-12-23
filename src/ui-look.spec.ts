@@ -74,6 +74,23 @@ describe('the look and theme switches', () => {
 		expect(page.window.localStorage.getItem('nightjar-look')).toBeNull();
 	});
 
+	it('follows a choice another tab of the page made, and leaves any other key alone', () => {
+		const page = open();
+		const tell = (key: string | null) =>
+			page.window.dispatchEvent(
+				new page.window.StorageEvent('storage', key === null ? {} : { key })
+			);
+		page.window.localStorage.setItem('nightjar-look', 'dusk');
+		tell('nightjar-read');
+		expect(page.held()).toEqual([null, null]);
+		tell('nightjar-look');
+		expect(page.held()).toEqual(['dusk', null]);
+		expect(page.pressed()).toEqual(['dusk', 'system']);
+		page.window.localStorage.clear();
+		tell(null);
+		expect(page.held()).toEqual([null, null]);
+	});
+
 	it('opens in the look the browser kept, and in Quiet for a look it does not know', () => {
 		const page = open({ 'nightjar-look': 'dusk', 'nightjar-theme': 'dark' });
 		expect(page.held()).toEqual(['dusk', 'dark']);
