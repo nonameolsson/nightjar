@@ -147,7 +147,7 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 - **In the browser:** `src/browser/` is the page's scripts. `src/browser-script.ts` puts them in the page, and `src/browser/morph.ts` swaps in new content so focus and scroll stay.
 - **What it sends:** `src/ui-streams.ts` sends a live page its updates, and `src/ui-gzip.ts` packs pages and updates for a browser that takes gzip.
 - **Styles:** `src/styles/`, inlined as one stylesheet by `src/ui-style.ts`. See [DESIGN.md](../DESIGN.md) and ADR 0052.
-- **The Dusk looks:** `src/styles/dusk.css` holds Dusk, and Dusk 2 too; `src/styles/dusk2.css` adds Dusk 2's sizes, spacing and shapes. `src/ui-look.ts` serves their typefaces and bird under `/look/`. See ADR 0063 and ADR 0067.
+- **The Dusk looks:** `src/styles/dusk.css` holds Dusk, and Dusk 2 too; `src/styles/dusk2.css` adds Dusk 2's sizes, spacing and shapes. `src/ui-look.ts` serves their typefaces and bird under `/look/`. See ADR 0063 and ADR 0068.
 
 ## The docs
 

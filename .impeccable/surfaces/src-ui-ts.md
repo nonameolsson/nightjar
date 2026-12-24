@@ -21,7 +21,7 @@ Which brief a `--target` reaches (the choice for #1044): Today, the Board, the T
 | Session | src-ui-transcript-ts.md | src/ui-transcript.ts |
 | Survey | src-ui-survey-ts.md | src/ui-survey.ts |
 
-Constraints (the one place; the other briefs refer here): single self-contained page, no network or CDN (CSP is default-src 'none'; the Dusk looks' typefaces and bird come from the page's own `/look/`, ADR 0063), live updates over server-sent events, GLOSSARY terms, WCAG AA, keyboard operable. The page palette is DESIGN.md's. A change is looked at in all three looks, Quiet, Dusk and Dusk 2 (ADR 0067), light and dark.
+Constraints (the one place; the other briefs refer here): single self-contained page, no network or CDN (CSP is default-src 'none'; the Dusk looks' typefaces and bird come from the page's own `/look/`, ADR 0063), live updates over server-sent events, GLOSSARY terms, WCAG AA, keyboard operable. The page palette is DESIGN.md's. A change is looked at in all three looks, Quiet, Dusk and Dusk 2 (ADR 0068), light and dark.
 
 ## Direction contract
 

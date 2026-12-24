@@ -8,7 +8,7 @@ Give `nightjar ui` the docs site's type, spacing, headings, buttons and tables, 
 
 Press **Dusk 2** at the foot of the sidebar. It starts from Dusk, with larger text, more room and a big heading on every page, so less fits on a screen than in the other looks. It has a light and a dark version, and Quiet stays the default.
 
-Decision: `docs/adr/0067-dusk-2-is-a-look-that-takes-the-sites-sizes-too.md`.
+Decision: `docs/adr/0068-dusk-2-is-a-look-that-takes-the-sites-sizes-too.md`.
 
 ## 2026-12-23 — Fixed — nightjar ui in narrow windows and high contrast
 
