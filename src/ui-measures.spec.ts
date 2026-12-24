@@ -407,7 +407,7 @@ describe('the Measures tab as renderPanels draws it', () => {
 			html.slice(week).split('</section>\n')[1]?.startsWith('<section id="measures-line">')
 		).toBe(true);
 		expect(html.indexOf('<section id="measures-line">')).toBeLessThan(
-			html.indexOf('<section id="waiting">')
+			html.indexOf('<section id="waiting"')
 		);
 	});
 

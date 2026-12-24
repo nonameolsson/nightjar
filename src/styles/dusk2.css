@@ -94,8 +94,9 @@
 }
 
 /* what you press: the site's buttons. A filled one is the factory's blue, any other is edged in 2px and fills on hover */
-[data-look="dusk2"] :is(a.act, button.act, button.fact, button.close, button.copy, .prose .hb-find) { border-width: 2px; border-radius: 6px; box-shadow: none; font-size: var(--text-sm); font-weight: 700; min-height: var(--press); padding-inline: var(--space-2_5); }
-[data-look="dusk2"] :is(a.act, button.act, button.fact, button.close):not(.plain) { height: 34px; }
+[data-look="dusk2"] :is(a.act, button.act, button.fact, button.close, button.fstep, button.copy, .prose .hb-find) { border-width: 2px; border-radius: 6px; box-shadow: none; font-size: var(--text-sm); font-weight: 700; min-height: var(--press); padding-inline: var(--space-2_5); }
+[data-look="dusk2"] :is(a.act, button.act, button.fact, button.close, button.fstep):not(.plain, .move *) { height: 34px; }
+[data-look="dusk2"] button.fstep { padding: 0; width: 34px; }
 [data-look="dusk2"] :is(:is(a, button).act.go[data-alone], button:is(.act, .fact, .fbatch):is(.go, [data-smake])[data-armed="true"]):hover { background: var(--pen-down); border-color: var(--pen-down); }
 
 /* counts and kinds are the site's tags: a pill, its figure bold */
@@ -168,7 +169,7 @@
 [data-look="dusk2"] .overview h2 { color: var(--ink); font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.015em; }
 /* wherever Quiet washes a line or a box in Waiting on you's amber, the window is half lit: butter, not brown */
 [data-look="dusk2"] .fleet tbody tr:is([data-sstate="handedBack"], [data-sstate]:has(.tmark), :is(.fline, .fwhy, .fres)[data-look]:not([data-lstate="failed"])) { --pw: var(--lit-field); --wash: 34%; --wash-strong: 50%; }
-[data-look="dusk2"] :is(.held, .measures .first, .lb-standing.lb-is-handed) { background: var(--half-lit); border-color: transparent; }
+[data-look="dusk2"] :is(.held, .measures .first, .lb-standing.lb-is-handed, .move.asks) { background: var(--half-lit); border-color: transparent; }
 [data-look="dusk2"] :is(.cfam[data-family="decide"] :is(.fico, .tally)) { background: var(--half-lit); }
 [data-look="dusk2"] .wm-svg g[class].lb-is-handed > a > .wm-box { fill: var(--half-lit); }
 /* what stands on the lit pane itself, not on a card in it, takes the hues that read there */

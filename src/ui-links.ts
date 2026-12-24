@@ -27,6 +27,8 @@ export interface Links {
 	readonly from?: View;
 	// whether the page can give the Feature the Go where it is drawn (`goOffers`, src/ui-fleet-actions.ts); left out on a page that writes nothing to the Tracker, whose Give the Go is a link there
 	readonly canGo?: (id: string) => boolean;
+	// the page takes a person's call on a Tripwire where the Feature is drawn, Keep this change or Undo it (docs/adr/0066); left out on a page that writes nothing
+	readonly canCall?: boolean;
 }
 
 export const NO_LINKS: Links = {

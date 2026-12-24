@@ -95,6 +95,8 @@ describe('page links', () => {
 
 	it('says nothing of giving the Go in place: only a page that holds a writer of the Tracker adds it', () => {
 		expect(NO_LINKS.canGo).toBeUndefined();
+		// nor does it take a call on a Tripwire
+		expect(NO_LINKS.canCall).toBeUndefined();
 		expect(linksFor('/nonexistent-nightjar-root', null).canGo).toBeUndefined();
 	});
 
