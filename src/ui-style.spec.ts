@@ -1318,6 +1318,13 @@ describe('the Settings page', () => {
 	});
 });
 
+describe('the Save bar of the Settings page', () => {
+	it('leaves the window’s foot in a short window, so it never covers the field being typed in', () => {
+		expect(STYLE).toMatch(/^\.set-save \{[^}]*position: sticky/m);
+		expect(STYLE).toMatch(/@media \(max-height: 480px\) \{\s*\.set-save \{ position: static; \}/);
+	});
+});
+
 describe('the marks of a failure the Session recovered from', () => {
 	it('draws the recovered mark and the Failure class in the muted ink, with no fault hue', () => {
 		const rules = (name: string) =>
