@@ -545,8 +545,12 @@ export type FeatureOutcome =
 	| { readonly kind: 'nothing'; readonly waiting: Waiting[] }
 	// the run stopped for a reason of the machine or the plan, not of the Feature; it goes on later. A Rate limit's pause wrote nothing, and `owed` is what its Status note lists once the run writes it.
 	| ({ readonly kind: 'paused'; readonly owed?: PausedNote } & Pause)
-	// `freed`: a person stopped this one Build from the Fleet, not the whole run, so its Slot takes the next Feature
-	| { readonly kind: 'stopped'; readonly freed?: true }
+	// `freed`: a person stopped this one Build from the Fleet, not the whole run, so its Slot takes the next Feature. `by`: they had merged its pull request, or closed the Feature, before the stop, so it waits on no one
+	| {
+			readonly kind: 'stopped';
+			readonly freed?: true;
+			readonly by?: EndedByPerson['kind'];
+	  }
 	// a person pushed to the branch first: the work waits on the local branch `side`, and the Feature is theirs
 	| { readonly kind: 'diverged'; readonly side: string };
 
@@ -4653,8 +4657,25 @@ class FeatureRun {
 		if (this.aborted) this.noteStop();
 	}
 
-	// A stop notifies no one: the Status note says Stopped, with how to run the Feature again. A Tracker without a Status note hears it in a comment, as before it kept one.
+	// What a person did before they stopped the run. A look that fails is said and never thrown, so a stop still ends as one.
+	private async endedBeforeStop(): Promise<EndedByPerson | null> {
+		try {
+			return await this.endedByPerson();
+		} catch (fault) {
+			this.deps.say(
+				`${hash(this.feature.id)}: could not read whether its pull request merged before the stop: ${why(fault)}`
+			);
+			return null;
+		}
+	}
+
+	// A stop notifies no one: the Status note says Stopped, with how to run the Feature again. A Tracker without a Status note hears it in a comment, as before it kept one. A pull request that merged, or a Feature closed, before the stop is the run's end instead: no new Go is asked for.
 	private async stopped(): Promise<FeatureOutcome> {
+		const ended = await this.endedBeforeStop();
+		if (ended !== null) {
+			await this.endForPerson(ended, null);
+			return { kind: 'stopped', by: ended.kind };
+		}
 		this.noteStop();
 		const next = stoppedStep(this.setup.signals);
 		await this.letGo({

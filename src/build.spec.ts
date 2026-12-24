@@ -1312,6 +1312,58 @@ describe('a Feature a person merged or closed while the run built it', () => {
 		}
 	);
 
+	// what `person` does while the run's Session of `kind` runs, just before they stop the run
+	function stopAfter(world: World, kind: Work['kind'], person: () => void) {
+		world.settle = (req) => {
+			if (req.kind !== kind) return undefined;
+			person();
+			return { kind: 'aborted', sessionId: 'session-x', costUsd: 1 };
+		};
+	}
+
+	it.each(['feedback', 'reviewRound'] as const)(
+		'says Merged, and asks for no new Go, when a person merges and then stops the run in its %s Session',
+		async (kind) => {
+			const world = makeWorld();
+			const on = await asked(world);
+			world.reviewAgent = (req) => reviewed(req, 'changes');
+			stopAfter(world, kind, () => on.github.merge(on.pull.id));
+
+			expect(await on.run()).toEqual({ kind: 'stopped', by: 'merged' });
+
+			expect(await on.host.openPull(BRANCH)).toBeNull();
+			expect(on.pushes).toHaveLength(1);
+			expect(world.tracker.note('1')).toContain('-->\n**Merged**: ');
+			expect(world.tracker.note('1')).toContain(on.pull.url);
+			expect(world.tracker.said('1')).toHaveLength(on.said);
+			expect(signals(world)).toEqual([]);
+			expect(latestBuild(world)).toMatchObject({ state: 'stopped', reason: STOPPED_BY.merged });
+		}
+	);
+
+	it('says the Feature was closed when a person closes it and then stops the run', async () => {
+		const world = makeWorld();
+		const on = overGitHub(world);
+		stopAfter(world, 'build', () => world.tracker.close('1'));
+
+		expect(await on.run()).toEqual({ kind: 'stopped', by: 'closed' });
+
+		expect(world.tracker.note('1')).toMatch(/-->\n\*\*Stopped\*\*: .*Feature was closed/);
+		expect(signals(world)).toEqual([]);
+	});
+
+	it('still ends as a stop when the Code host cannot say whether the pull request merged', async () => {
+		const world = makeWorld();
+		const on = await asked(world);
+		stopAfter(world, 'feedback', () => {
+			on.host.mergedPulls = () => Promise.reject(new Error('the Code host is down'));
+		});
+
+		expect(await on.run()).toEqual({ kind: 'stopped' });
+
+		expect(world.tracker.note('1')).toContain('-->\n**Stopped**: by a person.');
+	});
+
 	it('asks nothing of a person when a Feedback round is thrown away after the pull request merged', async () => {
 		const world = makeWorld();
 		const on = await asked(world);

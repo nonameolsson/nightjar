@@ -403,7 +403,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		file: z.string(),
 		commit: z.string().optional()
 	}),
-	// a person stopped the Build, from the Fleet (docs/adr/0021) or with Ctrl-C (docs/adr/0030): its Session ended, the Tickets committed before it stayed on the branch, and the Feature waits on them with needs a person. With `by`, no one pressed Stop: a person merged the Feature's pull request, or closed the Feature, while the Build ran, so it opened no draft and waits on no one
+	// a person stopped the Build, from the Fleet (docs/adr/0021) or with Ctrl-C (docs/adr/0030): its Session ended, the Tickets committed before it stayed on the branch, and the Feature waits on them with needs a person. With `by`, a person merged the Feature's pull request, or closed the Feature, while the Build ran, whether or not they stopped it after, so it opened no draft and waits on no one
 	z.object({ kind: z.literal('stopped'), by: z.enum(['merged', 'closed']).optional() }),
 	// a fault stopped the build: where, as the comment says it (and as `where`, structure), its message, whether it looks like one that goes away by itself, its Cause, and its stack trace, which stays here and never goes to the Tracker
 	z.object({

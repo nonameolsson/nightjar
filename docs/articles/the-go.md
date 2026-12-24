@@ -125,6 +125,8 @@ You may merge while a run still builds the Feature, as during a Feedback round. 
 
 Close the Feature during a run, before it has a pull request, and no draft opens either. The note says **Stopped**. If you close only the pull request, the run opens a new draft and sends no reply to the closed one.
 
+The same holds when you merge or close and then stop the run yourself: it asks for no new Go.
+
 A run that ends because you merged or closed shows as a **Stopped** Build, with that as its reason ([The Fleet](fleet.md#what-each-build-state-leads-to)).
 
 ## A Go on a Feature whose pull request merged
