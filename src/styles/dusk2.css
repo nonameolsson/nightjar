@@ -5,7 +5,7 @@
 }
 :root[data-look="dusk2"][data-theme="dark"] { --surface-2: #3a0c1e; --surface-3: #55182f; --pending: #a06a7a; --lit-field: #5b3a10; --on-field: #ffe7a3; --field-muted: #e8c98a; --field-ask: #ffd766; --field-fault: #ffb3bb; --field-accent: #c3cbff; --field-line: #8a6227; --sky-ask: #f5b83d; --sky-fault: #ff8593; --sky-built: #5fd39a; --sky-accent: #a9b4ff; --rule: #ffe3e8; }
 /* the same steps as Quiet's, each set to the site's: its text is read at 15 to 17px, its heads run to 52px, and its groups stand 24 to 56px apart */
-:root[data-look="dusk2"] { --space-0_5: 3px; --space-1: 5px; --space-1_5: 7px; --space-2: 10px; --space-2_5: 12px; --space-3: 14px; --space-3_5: 18px; --space-4: 20px; --space-5: 24px; --space-6: 32px; --space-8: 40px; --space-10: 56px; --text-2xs: 13px; --text-xs: 14px; --text-sm: 14.5px; --text-base: 15px; --text-md: 16px; --text-lg: 17px; --text-xl: 20px; --text-2xl: 30px; --text-3xl: 52px; --head: 44px; --half-lit: color-mix(in oklab, var(--lit-field) 45%, var(--bg)); }
+:root[data-look="dusk2"] { --space-0_5: 3px; --space-1: 5px; --space-1_5: 7px; --space-2: 10px; --space-2_5: 12px; --space-3: 14px; --space-3_5: 18px; --space-4: 20px; --space-5: 24px; --space-6: 32px; --space-8: 40px; --space-10: 56px; --text-2xs: 13px; --text-xs: 14px; --text-sm: 14.5px; --text-base: 15px; --text-md: 16px; --text-lg: 17px; --text-xl: 20px; --text-2xl: 30px; --text-3xl: 52px; --press: 32px; --head: 44px; --wordmark: 24px; --tip: #3f0a1f; --on-tip: #ffe3e8; --half-lit: color-mix(in oklab, var(--lit-field) 45%, var(--bg)); }
 [data-look="dusk2"] body { line-height: 1.5; }
 [data-look="dusk2"] ::selection { background: var(--rule); color: var(--lit); }
 @media (prefers-color-scheme: dark) {
@@ -26,7 +26,7 @@
 	[data-look="dusk2"] :is(#scroll, .side + #scroll) { border: 0; border-radius: 0; margin: 0; }
 	[data-look="dusk2"] .pagebar { min-height: 68px; }
 	/* the wordmark stands alone, as in the site's bar */
-	[data-look="dusk2"] .mark { font-size: 1.5rem; height: 48px; }
+	[data-look="dusk2"] .mark { font-size: var(--wordmark); height: 48px; }
 	[data-look="dusk2"] .mark::before { content: none; }
 }
 /* in a narrower window the bar and the head are the sky together, over the factory's roofline */
@@ -92,7 +92,7 @@
 }
 
 /* what you press: the site's buttons. A filled one is the factory's blue, any other is edged in 2px and fills on hover */
-[data-look="dusk2"] :is(a.act, button.act, button.fact, button.close, button.copy, .prose .hb-find) { border-width: 2px; border-radius: 6px; box-shadow: none; font-size: var(--text-sm); font-weight: 700; min-height: 32px; padding-inline: var(--space-2_5); }
+[data-look="dusk2"] :is(a.act, button.act, button.fact, button.close, button.copy, .prose .hb-find) { border-width: 2px; border-radius: 6px; box-shadow: none; font-size: var(--text-sm); font-weight: 700; min-height: var(--press); padding-inline: var(--space-2_5); }
 [data-look="dusk2"] :is(a.act, button.act, button.fact, button.close):not(.plain) { height: 34px; }
 [data-look="dusk2"] a.act[aria-label^="Give the Go"]:hover { background: var(--pen-down); border-color: var(--pen-down); }
 
@@ -100,12 +100,13 @@
 [data-look="dusk2"] :is(.tally, .gn, .side-new, .cl-kind, .cl-new, .wf-pill) { border-radius: 99px; font-weight: 700; line-height: 1.5; padding-inline: var(--space-2); }
 
 /* a filter is a pill, and the chosen one is filled in Ink, as an open control is in the docs' bar */
-[data-look="dusk2"] :is(.chips button:not(.fclear), button.stat, .fleet .fleetfilters > summary) { border-radius: 99px; border-width: 2px; font-weight: 600; min-height: 32px; padding-inline: var(--space-2_5); }
+[data-look="dusk2"] :is(.chips button:not(.fclear), button.stat, .fleet .fleetfilters > summary) { border-radius: 99px; border-width: 2px; font-weight: 600; min-height: var(--press); padding-inline: var(--space-2_5); }
 [data-look="dusk2"] :is(.chips button:not(.fclear)[data-on="true"], button.stat[aria-pressed="true"]) { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 700; }
 [data-look="dusk2"] button.stat[aria-pressed="true"] b { color: inherit; }
 /* a finger's reach: the 44px every look gives it */
 @media (pointer: coarse) {
-	[data-look="dusk2"] :is(a.act, button.act, button.fact, button.close, button.copy, .prose .hb-find, .chips button, button.stat, .how-open, .fleet .fleetfilters > summary) { min-height: 44px; }
+	:root[data-look="dusk2"] { --press: 44px; }
+	[data-look="dusk2"] :is(.chips button, .how-open) { min-height: 44px; }
 	[data-look="dusk2"] .how-open { min-width: 44px; }
 	[data-look="dusk2"] .side :is(a[data-view], .side-pages a, a.away) { min-height: 44px; }
 }
@@ -165,7 +166,7 @@
 [data-look="dusk2"] pre { border: 0; border-radius: 10px; padding: var(--space-3) var(--space-3_5); }
 [data-look="dusk2"] #feature h2 { font-size: var(--text-2xl); }
 [data-look="dusk2"] #feature h3 { color: var(--ink); font-size: var(--text-lg); font-weight: 800; }
-[data-look="dusk2"] .term-tip { background: #3f0a1f; box-shadow: var(--shadow-pop); color: #ffe3e8; }
+[data-look="dusk2"] .term-tip { background: var(--tip); box-shadow: var(--shadow-pop); color: var(--on-tip); }
 
 /* Search is the docs': its field the lit window */
 [data-look="dusk2"] .hb-search { border: 0; }
@@ -179,7 +180,7 @@
 [data-look="dusk2"] .hb-group { color: var(--ink); font-size: var(--text-md); font-weight: 800; }
 /* a map is drawn to measure around 12 and 13px words, so its words keep them */
 [data-look="dusk2"] .wm-svg { --text-xs: 12px; --text-sm: 12.5px; --text-base: 13px; }
-[data-look="dusk2"] .prose h2 { border-top: 0; font-size: 2rem; line-height: 1.1; margin-top: var(--space-10); padding-top: 0; }
-[data-look="dusk2"] .prose h3 { font-size: 1.32rem; font-weight: 800; line-height: 1.22; margin-top: var(--space-8); }
+[data-look="dusk2"] .prose h2 { border-top: 0; font-size: var(--text-2xl); line-height: 1.1; margin-top: var(--space-10); padding-top: 0; }
+[data-look="dusk2"] .prose h3 { font-size: var(--text-xl); font-weight: 800; line-height: 1.22; margin-top: var(--space-8); }
 [data-look="dusk2"] .prose code { background: var(--surface-2); border: 0; }
 [data-look="dusk2"] .prose pre { border-radius: 10px; font-size: var(--text-base); padding: var(--space-3) var(--space-3_5); }

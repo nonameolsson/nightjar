@@ -923,6 +923,13 @@ describe('the page stylesheet', () => {
 		expect(DUSK2.match(/--ring: [^;]+;/g)).toEqual(['--ring: var(--on-field);']);
 	});
 
+	it('gives a finger the 44px target in Dusk 2, whose buttons and chips are taller than Quiet’s to a mouse', () => {
+		expect(DUSK2).toMatch(/--press: 32px;/);
+		expect(DUSK2).toMatch(
+			/@media \(pointer: coarse\) \{\n\t:root\[data-look="dusk2"\] \{ --press: 44px; \}/
+		);
+	});
+
 	it('draws the nightjar awake only while the run builds, and leaves the roof out where it would take an entry’s room', () => {
 		expect(STYLE).toContain('.side-foot:has([data-building]) { --bird: url("/look/bird.svg"); }');
 		expect(STYLE.match(/--bird: url/g)).toHaveLength(2);
