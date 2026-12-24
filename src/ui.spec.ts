@@ -27,6 +27,7 @@ import { FakeTracker } from './fakes/tracker.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { StatusFile, type Building } from './status.js';
 import { statusNoteText } from './status-note.js';
+import { noteStepsOf } from './step-ticks.js';
 import { readFactory } from './status-reader.js';
 import {
 	changelogPage,
@@ -9391,6 +9392,88 @@ describe('nightjar ui Workflow template page', () => {
 		expect(page).toContain('<title>nightjar: No such template</title>');
 		expect(page).toContain('<a class="open" href="/workflows#templates">See every template</a>');
 		expect(page).toContain('<li><a href="/workflows" aria-current="page">Workflows</a></li>');
+	});
+});
+
+// a pick posted from the page ticks its step in the Feature's Status note (docs/adr/0064)
+describe('the Feature page’s write to the Status note', () => {
+	it('ticks the Review step once the pick is posted', async () => {
+		const book = fileLogbook(root);
+		const when = at.toISOString();
+		book.write({
+			at: when,
+			feature: '8',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/8',
+			base: 'main',
+			workflow: null
+		});
+		book.write({
+			at: when,
+			feature: '8',
+			kind: 'pullOpened',
+			url: 'https://github.com/o/app/pull/31',
+			created: true
+		});
+		const choices = [{ letter: 'A', label: 'Keep it', consequence: 'Same.', recommended: true }];
+		const steps = [{ cause: 'review' as const, issues: [0] }, { cause: 'check' as const }];
+		const open = [
+			{
+				axis: 'spec' as const,
+				text: 'Pick.',
+				path: 'README.md',
+				fix: 'person' as const,
+				question: 'comment:1'
+			}
+		];
+		book.write({
+			at: when,
+			feature: '8',
+			kind: 'handed',
+			to: 'human',
+			why: 'its Review left issues',
+			steps,
+			open
+		});
+		const mine = new FakeTracker('ann');
+		mine.add({ id: '8', title: 'Feature 8' });
+		await mine.statusNote(
+			'8',
+			statusNoteText({
+				state: 'waiting',
+				sentence: 'Its Review left 1 issue.',
+				steps: noteStepsOf(steps, { feature: '8', pull: 'https://github.com/o/app/pull/31' }),
+				tickets: [],
+				pull: null,
+				next: null,
+				earlier: [],
+				logbook: { feature: '8', session: null }
+			})
+		);
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => alive,
+			env: {},
+			notes: () => Promise.resolve(mine),
+			replies: () =>
+				Promise.resolve({
+					questions: () => Promise.resolve([{ id: 'comment:1', problem: 'Pick.', choices }]),
+					answer: () => Promise.resolve()
+				})
+		});
+		const answer = await fetch(
+			`http://127.0.0.1:${String(ui.port)}/features/8/reply?question=comment%3A1`,
+			{
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: '{"letter":"A"}'
+			}
+		);
+		expect(answer.status).toBe(200);
+		await vi.waitFor(() => expect((mine.note('8') ?? '').match(/[☐☑]/g)).toEqual(['☑', '☐']));
 	});
 });
 

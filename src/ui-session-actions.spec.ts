@@ -816,7 +816,7 @@ describe('the Feature page’s Send reply', () => {
 	});
 });
 
-// a person's call on a Tripwire, Keep this change or Undo it, made on the Feature's page and recorded in its Logbook as theirs (docs/adr/0063)
+// a person's call on a Tripwire, Keep this change or Undo it, made on the Feature's page and recorded in its Logbook as theirs (docs/adr/0064)
 describe('the Feature page’s Keep this change and Undo it', () => {
 	// Feature 8 was handed back for a Tripwire on package.json, at content blob-1
 	const handedForTripwire = () => {

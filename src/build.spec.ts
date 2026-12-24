@@ -97,6 +97,7 @@ import {
 } from './next-step.js';
 import { pauseWords } from './limit.js';
 import { readStatusNote, STATE_WORDS, statusNoteText, untilText } from './status-note.js';
+import { tickSteps } from './step-ticks.js';
 import {
 	QUESTIONS_MARK,
 	SKIPPED_TEXT,
@@ -17495,7 +17496,7 @@ describe('the opening of the draft pull request body', () => {
 		// the full sections stay further down
 		expect(body).toContain('## Tripwires');
 		expect(body).toContain('### Still open');
-		// the Review's question comes before the Tripwire, so it is the hand-back's Cause (docs/adr/0063)
+		// the Review's question comes before the Tripwire, so it is the hand-back's Cause (docs/adr/0064)
 		expect(handedCauses(world)).toEqual(['review']);
 	});
 
@@ -17852,11 +17853,11 @@ describe('a Tripwire', () => {
 		expect(event?.open).toMatchObject([{ text: problem, fix: 'person', choices }]);
 		expect(note).toMatchObject({ to: 'human', cause: 'review', steps });
 		expect(handedCauses(world)).toEqual(['review']);
-		// the first step gives the one Signal, the Status note's Cause and the comment's headline
+		// the first step gives the one Signal, the Status note's Cause and the sentence the note reads back with
 		expect(world.tracker.signalsOf('1')).toContain('human');
 		expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
 		expect(world.tracker.note('1')).toContain('**Cause**: Review not satisfied');
-		expect(world.tracker.said('1').join('\n')).toContain(
+		expect(readStatusNote(world.tracker.note('1') ?? '', '').current?.sentence).toBe(
 			'Its Review left 1 issue for a person to settle.'
 		);
 		expect(bodyOf(world).split('\n')[0]).toContain(
@@ -17865,6 +17866,99 @@ describe('a Tripwire', () => {
 		// the draft still lists the Tripwire and is marked as holding one, so Publish leaves it
 		expect(bodyOf(world)).toContain('## Tripwires');
 		expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: true });
+	});
+
+	describe('on #1328, a question and then a Tripwire, the Status note', () => {
+		const choices = [
+			{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true },
+			{ letter: 'B', label: 'Delete it', consequence: 'The spec goes.', recommended: false }
+		];
+		const problem = 'Keep, loosen or delete scripts/quick.spec.ts?';
+
+		async function handedBack() {
+			const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+			world.reviewAgent = (req) =>
+				reviewed(req, 'changes', [{ file: 'README.md', problem, fix: 'person', choices }]);
+			await buildFeature(deps(world), setup(world), '1');
+			const pull = world.host.pulls[0];
+			if (pull === undefined) throw new Error('no draft was opened');
+			const tick = () =>
+				tickSteps({
+					tracker: world.tracker,
+					feature: '1',
+					entries: world.logbook.read('1') ?? [],
+					picked: async () =>
+						new Set(
+							(await world.host.questions(pull)).flatMap((q) =>
+								q.pick === undefined ? [] : [q.id]
+							)
+						)
+				});
+			const headline = () => withoutTermLinks(world.tracker.note('1')?.split('\n')[1] ?? '');
+			const steps = () =>
+				(world.tracker.note('1') ?? '').split('\n').filter((l) => /^\d+\. [☐☑]/.test(l));
+			return { world, pull, tick, headline, steps };
+		}
+
+		it('lists the two steps in order, each with its why, its page link and its Tracker link', async () => {
+			const { world, pull, headline, steps } = await handedBack();
+
+			expect(headline()).toBe('**Waiting on you**: 2 steps, then the Go');
+			const [question, tripwire, ...more] = steps();
+			expect(more).toEqual([]);
+			const page = '[Act on it on the page](http://127.0.0.1:4545/features/1)';
+			expect(question).toContain(
+				`1. ☐ **Pick a Choice**: The Review left 1 issue that only you can settle. ${page}`
+			);
+			expect(question).toMatch(/\[Decision 1\]\(\S+\)/);
+			expect(tripwire).toContain(
+				`2. ☐ **Keep or undo \`package.json\`**: The branch changes a guarded file that no Ticket named. ${page}`
+			);
+			expect(tripwire).toContain(`[Change to \`package.json\`](${pull.url}`);
+			// the list is the Next step, with how to hand it back, and the labels show the one Signal
+			expect(world.tracker.note('1')).toContain('**Next step**\n\n1. ☐');
+			expect(world.tracker.note('1')).toContain('Then hand it back:');
+			expect(world.tracker.note('1')).not.toContain('Your move is at the top');
+			expect(world.tracker.signalsOf('1')).toContain('human');
+			expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+			// the pull request's Your move box stays the record it was
+			expect(bodyOf(world)).toContain('**Your move**');
+			expect(bodyOf(world)).not.toContain('☐');
+		});
+
+		it('posts one comment for the hand-back, which says how many steps wait and points at the Status note', async () => {
+			const { world } = await handedBack();
+
+			expect(world.tracker.said('1')).toHaveLength(1);
+			const comment = withoutTermLinks(world.tracker.said('1')[0] ?? '');
+			expect(comment.split('\n')[0]).toBe('**Waiting on you**: 2 steps, then the Go');
+			expect(comment).toContain('The Status note on this Feature lists the steps in order');
+		});
+
+		it('ticks the question once the pick is read back, and says Ready for the Go once the Tripwire is called on too, with no new comment', async () => {
+			const { world, pull, tick, headline, steps } = await handedBack();
+			expect(await tick()).toBe(false);
+
+			world.host.give(pull, { kind: 'comment', author: 'ann', body: '1A', trusted: true });
+			expect(await tick()).toBe(true);
+			expect(headline()).toBe('**Waiting on you**: 1 step, then the Go');
+			expect(steps().map((l) => l.slice(0, 4))).toEqual(['1. ☑', '2. ☐']);
+
+			world.logbook.write({
+				kind: 'tripwireCall',
+				feature: '1',
+				file: 'package.json',
+				content: null,
+				call: 'keep',
+				by: 'ann',
+				at: '2026-12-18T00:00:00Z'
+			});
+			expect(await tick()).toBe(true);
+			expect(headline()).toBe('**Waiting on you**: Ready for the Go');
+			expect(steps().map((l) => l.slice(0, 4))).toEqual(['1. ☑', '2. ☑']);
+			expect(await tick()).toBe(false);
+			expect(world.tracker.said('1')).toHaveLength(1);
+		});
 	});
 
 	describe("with the repo's own globs in factory.json's tripwires", () => {
@@ -18000,7 +18094,7 @@ describe('a Tripwire a person was shown', () => {
 	});
 });
 
-// a person pressed Keep this change or Undo it on the Tripwire's step on the Feature page, then gave the Go (docs/adr/0063)
+// a person pressed Keep this change or Undo it on the Tripwire's step on the Feature page, then gave the Go (docs/adr/0064)
 describe('a Tripwire a person kept or undid on the Feature page', () => {
 	const PACKAGE = '{"scripts":{"check":"true"}}\n';
 	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';

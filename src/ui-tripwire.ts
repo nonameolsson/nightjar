@@ -1,4 +1,4 @@
-// The Feature page's write to the Logbook (docs/adr/0063): a person's call on a Tripwire of the Feature's latest hand-back, Keep this change or Undo it, recorded as theirs with the file's content id the hand-back recorded. The call is checked against the hand-back's steps as they stand now, so a press on a page drawn before the next build asks nothing of a file that is gone. The build reads it back (`calledOnBranch`, src/tripwires.ts).
+// The Feature page's write to the Logbook (docs/adr/0064): a person's call on a Tripwire of the Feature's latest hand-back, Keep this change or Undo it, recorded as theirs with the file's content id the hand-back recorded. The call is checked against the hand-back's steps as they stand now, so a press on a page drawn before the next build asks nothing of a file that is gone. The build reads it back (`calledOnBranch`, src/tripwires.ts).
 import { userInfo } from 'node:os';
 import type { LatestBuild } from './builds.js';
 import type { LogbookEntry } from './logbook.js';

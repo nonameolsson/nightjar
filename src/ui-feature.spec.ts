@@ -20,6 +20,7 @@ import {
 	stepName,
 	stepsLineHtml
 } from './ui-feature.js';
+import { noteStepsOf } from './step-ticks.js';
 import { partsOf, standingLine } from './ui-logbook-map.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import type { SentReply } from './ui-reply.js';
@@ -779,6 +780,14 @@ describe("a hand-back's steps", () => {
 		expect(stepName(files('a', 'b'))).toBe('Keep or undo `a` and `b`');
 		expect(stepName(files('a', 'b', 'c'))).toBe('Keep or undo 3 guarded files');
 		expect(stepName({ cause: 'check' })).toBe('Make the check pass');
+	});
+
+	it('names a step on a card as the Status note names it', () => {
+		for (const step of noteStepsOf(steps, { feature: '4', pull: 'x', open: [question] })) {
+			expect(stepsLineHtml(steps, [question])).toContain(
+				step.title.replace(/`([^`]*)`/, '<code>$1</code>')
+			);
+		}
 	});
 
 	it('draws the steps as one numbered line, the question first, and nothing for one step', () => {

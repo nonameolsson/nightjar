@@ -77,6 +77,8 @@ Questions come first, because your pick can change the branch, and with it what 
 
 [`nightjar ui`](reference/cli.md#nightjar-ui) lists the steps, numbered, on the Feature's card and at the top of its page, with Give the Go last ([A Feature with more than one step](ui.md#a-feature-with-more-than-one-step)).
 
+On your Tracker, the Status note lists the same steps and ticks each one as you do it ([When it asks you more than one thing](learn/one-build.md#when-it-asks-you-more-than-one-thing)).
+
 `status.json` keeps the steps on the `needs-info` event, and the Logbook on its `handed` entry. A client reads them as a Build's [`handBackSteps`](reference/package-run.md#repobuild), each a [`HandBackStep`](reference/package-run.md#handbackstep). A hand-back from before steps were recorded reads as one step of its Cause.
 
 ## When you merge the pull request

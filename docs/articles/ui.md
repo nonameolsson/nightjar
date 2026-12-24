@@ -29,7 +29,7 @@ The **?** button at the top of every view opens **How this works**, which explai
 
 A Ticket that waits on a Ticket of another Feature says so in a muted line, such as `Waits on #472, a Ticket of Feature #471 · draft open · #520` ([A Feature that waits on another Feature](troubleshooting.md#a-feature-that-waits-on-another-feature)).
 
-Tracker text shows as Markdown with its HTML stripped, so a body can't run anything on the page. The page writes to the Tracker only when you press a button that says so, such as Give the Go, Take over or **Make this the Feature**. It never assigns a Feature or changes a state (ADR 0002).
+Tracker text shows as Markdown with its HTML stripped, so a body can't run anything on the page. The page writes to the Tracker only when you press a button that says so, such as Give the Go, Take over or **Make this the Feature**. The one other write ticks a step in the Status note, after you send a pick or press Keep or Undo. It never assigns a Feature or changes a state (ADR 0002).
 
 ## Today
 
@@ -221,6 +221,8 @@ When a build leaves you more than one move, or a Tripwire, the Feature's page op
 - Any other step says what its Cause asks.
 
 **Then the Go** comes last. While a question is open, Give the Go is greyed out and says why, such as "Pick a Choice first". Once you send your picks, that step shows a tick and the Go is yours to give.
+
+A pick you send, and a Keep or Undo, also tick that step in the Feature's Status note on your Tracker ([When it asks you more than one thing](learn/one-build.md#when-it-asks-you-more-than-one-thing)).
 
 The Logbook and each Session's page are in [The Logbook](logbook.md).
 

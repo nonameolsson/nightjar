@@ -264,10 +264,12 @@ import {
 	statusNoteText,
 	waitingCommentText,
 	type NoteState,
+	type NoteStep,
 	type NoteTicket,
 	type StatusNote,
 	type WaitingComment
 } from './status-note.js';
+import { noteStepsOf } from './step-ticks.js';
 import {
 	isStatusNote,
 	statusNoteOf,
@@ -797,6 +799,8 @@ interface HandsTo {
 	readonly cause: Cause;
 	// what a Lone issue lacks against the Ticket contract, which its Status note lists under the Cause
 	readonly faults?: readonly string[];
+	// the Hand-back steps its Status note lists, when the hand-back asks more than one
+	readonly steps?: readonly NoteStep[];
 }
 
 // One move a run's end hands a person, as the Hand-back step it records (GLOSSARY.md), with what it comes from: the stop on a red check or waiting Tickets, the branch's Tripwires, the Review left open, or the Workflow's note. `cause` is the step's, by which `rankSteps` orders the moves.
@@ -1162,7 +1166,7 @@ async function startFeature(
 	return run.build();
 }
 
-// A person pressed Undo it on a Tripwire on the Feature page (docs/adr/0063): before setup, the Preflight or any Ticket, the build puts each file they asked to undo back as its base has it, as one commit of its own, and the Logbook says the undo landed, which settles the call. The push after the build's Tickets takes the commit to the draft.
+// A person pressed Undo it on a Tripwire on the Feature page (docs/adr/0064): before setup, the Preflight or any Ticket, the build puts each file they asked to undo back as its base has it, as one commit of its own, and the Logbook says the undo landed, which settles the call. The push after the build's Tickets takes the commit to the draft.
 async function undoTripwires(
 	deps: Pick<Deps, 'logbook' | 'say'>,
 	tree: Pick<Worktree, 'at' | 'undoFiles'>,
@@ -1425,14 +1429,17 @@ interface Asking {
 	readonly session: string | null;
 	// what a Lone issue lacks against the Ticket contract, which its note lists under the Cause
 	readonly faults?: readonly string[];
+	// the Hand-back steps its note lists, when there is more than one
+	readonly steps?: readonly NoteStep[];
 }
 
 // The Status note of a Feature that needs a person: Waiting on you, with the same sentence and Next step as the comment that asked, and its Cause.
-const waitingNote = ({ ask, cause, tickets, session, faults }: Asking): NoteWrite => ({
+const waitingNote = ({ ask, cause, tickets, session, faults, steps }: Asking): NoteWrite => ({
 	state: 'waiting',
 	sentence: ask.sentence,
 	cause,
 	...(faults === undefined ? {} : { faults }),
+	...(steps === undefined ? {} : { steps }),
 	tickets,
 	pull:
 		ask.pull === undefined
@@ -4261,7 +4268,7 @@ class FeatureRun {
 		}
 		if (first !== undefined && hand !== null) {
 			// what the Review left is recorded whenever the Review is one of the steps, so the page has its Choices whichever step comes first
-			const reviewed =
+			const reviewed: HandedReview =
 				handsReview && open !== null && review !== null && review !== 'off'
 					? await this.reviewRecord(pull, open, review, head, places)
 					: {};
@@ -4280,7 +4287,22 @@ class FeatureRun {
 				steps
 			});
 			this.note({ kind: 'handed', to: signal, why, cause, ...reviewed, ...blocking, steps });
-			ask = { signal, cause, ...(faults === undefined ? {} : { faults }), ask: hand.ask };
+			// more than one move, and the Status note lists them with a box each, which is ticked as they are done
+			const listed =
+				steps.length > 1
+					? noteStepsOf(steps, {
+							feature: id,
+							pull: pull.url,
+							...(reviewed.open === undefined ? {} : { open: reviewed.open })
+						})
+					: undefined;
+			ask = {
+				signal,
+				cause,
+				...(faults === undefined ? {} : { faults }),
+				...(listed === undefined ? {} : { steps: listed }),
+				ask: hand.ask
+			};
 		}
 		await this.letGo(this.pullEnd(pull, ask, paused, pausedUntil));
 		return {
@@ -4332,7 +4354,7 @@ class FeatureRun {
 		paused: Pause | null,
 		pausedUntil: string | undefined
 	): FeatureEnd {
-		if (ask !== null) return this.askEnd(ask.signal, ask.ask, ask.cause, ask.faults);
+		if (ask !== null) return this.askEnd(ask.signal, ask.ask, ask.cause, ask.faults, ask.steps);
 		// a pause still puts the Go back
 		if (this.feedbackAsk !== null) {
 			return {
@@ -4356,27 +4378,35 @@ class FeatureRun {
 	}
 
 	// The Status note of a Feature this run hands to a person, its sentence with why the Preflight gave no answer, and its Cause.
-	private waitingNote(ask: Ask, cause: Cause, faults?: readonly string[]): NoteWrite {
+	private waitingNote(
+		ask: Ask,
+		cause: Cause,
+		faults?: readonly string[],
+		steps?: readonly NoteStep[]
+	): NoteWrite {
 		return waitingNote({
 			ask: { ...ask, sentence: this.said(ask.sentence) },
 			cause,
 			tickets: this.listed(),
 			session: this.session,
-			...(faults === undefined ? {} : { faults })
+			...(faults === undefined ? {} : { faults }),
+			...(steps === undefined ? {} : { steps })
 		});
 	}
 
-	// The run hands its Feature to a person: the Status note with its Cause, `signal`, and the comment that asks. `faults`, of a Lone issue that fails the Ticket contract, the note lists under its Cause as the comment does.
+	// The run hands its Feature to a person: the Status note with its Cause, `signal`, and the comment that asks. `faults`, of a Lone issue that fails the Ticket contract, the note lists under its Cause as the comment does. `steps`, of a hand-back that asks more than one move, the note lists, and the one comment says how many there are.
 	private askEnd(
 		signal: 'needsInfo' | 'human',
 		ask: Ask,
 		cause: Cause,
-		faults?: readonly string[]
+		faults?: readonly string[],
+		steps?: readonly NoteStep[]
 	): FeatureEnd {
+		const asked = steps === undefined ? ask : { ...ask, steps: steps.length };
 		return {
 			signal,
-			note: this.waitingNote(ask, cause, faults),
-			comment: askText(this.feature.id, ask, this.session, cause, this.deps.tracker.owner)
+			note: this.waitingNote(ask, cause, faults, steps),
+			comment: askText(this.feature.id, asked, this.session, cause, this.deps.tracker.owner)
 		};
 	}
 

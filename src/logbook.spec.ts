@@ -121,6 +121,35 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		]);
 	});
 
+	it('gives back the steps an owed Status note lists', () => {
+		const logbook = make();
+		const note = noteFor(logbook, '1', () => new Date(2026, 9, 30, 9, 3));
+		const steps = [
+			{
+				cause: 'tripwire' as const,
+				title: 'Keep or undo `package.json`',
+				why: 'The branch changes a guarded file that no Ticket named.',
+				act: 'http://127.0.0.1:4545/features/1',
+				read: [{ text: 'Read it on the pull request', url: 'https://example.test/pull/1' }]
+			}
+		];
+		note({
+			kind: 'owed',
+			what: 'note',
+			why: 'the Tracker is down',
+			note: {
+				state: 'waiting',
+				sentence: 'Nightjar needs you.',
+				tickets: [],
+				pull: null,
+				next: null,
+				session: null,
+				steps
+			}
+		});
+		expect(logbook.read('1')).toMatchObject([{ kind: 'owed', what: 'note', note: { steps } }]);
+	});
+
 	it('gives back the Ticket contract faults an owed Status note lists', () => {
 		const logbook = make();
 		const note = noteFor(logbook, '1', () => new Date(2026, 9, 30, 9, 3));

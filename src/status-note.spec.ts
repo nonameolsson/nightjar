@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { endsWithFooter, footer, termLink } from './footer.js';
+import { endsWithFooter, footer, termLink, withoutTermLinks } from './footer.js';
 import {
 	EXCERPT_LINES,
 	STATE_WORDS,
@@ -15,12 +15,14 @@ import {
 	resolvedSentence,
 	statusNoteText,
 	strandedSentence,
+	tickedNote,
 	ticketsOfNote,
 	withEarlier,
 	untilText,
 	waitingCommentText as commentFor,
 	waitingOfNote,
 	type NoteState,
+	type NoteStep,
 	type StatusNote,
 	type WaitingComment
 } from './status-note.js';
@@ -840,6 +842,140 @@ describe('reading a Status note back', () => {
 			expect(readResolved({ at, sentence: againSentence(1, 'x') })).toBeNull();
 			expect(readAgain({ at, sentence: resolvedSentence('x') })).toBeNull();
 		});
+	});
+});
+
+// #1328: a Review's question and a Tripwire on package.json
+const STEPS: readonly NoteStep[] = [
+	{
+		cause: 'review',
+		title: 'Pick a Choice',
+		why: 'The Review left 1 issue that only you can settle.',
+		act: 'http://127.0.0.1:4545/features/1328',
+		read: [{ text: 'Review thread', url: 'https://github.com/o/app/pull/1333#discussion_r1' }]
+	},
+	{
+		cause: 'tripwire',
+		title: 'Keep or undo `package.json`',
+		why: 'The branch changes a guarded file that no Ticket named.',
+		act: 'http://127.0.0.1:4545/features/1328',
+		read: [
+			{ text: 'Change to `package.json`', url: 'https://github.com/o/app/pull/1333/files#diff-1' }
+		]
+	}
+];
+
+describe('a note with a step list', () => {
+	const at = '2026-12-18T00:00:00Z';
+	const HANDED: Partial<StatusNote> = {
+		state: 'waiting',
+		sentence: 'Its Review left 1 issue for a person to settle.',
+		cause: 'review',
+		pull: { url: 'https://github.com/o/app/pull/1333', yourMove: true },
+		next: ['Read the issues.', 'Then hand it back: on this Feature, add `factory-go`.'],
+		at
+	};
+	const listed = () => text({ ...HANDED, steps: STEPS });
+	const headlineOf = (body: string) => withoutTermLinks(body.split('\n')[1] ?? '');
+	const stepLines = (body: string) => body.split('\n').filter((l) => /^\d+\. [☐☑]/.test(l));
+
+	it('opens with how many steps wait, then lists each in order with its box, why, page link and Tracker link', () => {
+		const body = listed();
+		expect(headlineOf(body)).toBe('**Waiting on you**: 2 steps, then the Go');
+		expect(stepLines(body)).toEqual([
+			'1. ☐ **Pick a Choice**: The Review left 1 issue that only you can settle. [Act on it on the page](http://127.0.0.1:4545/features/1328) · [Review thread](https://github.com/o/app/pull/1333#discussion_r1) <!-- nightjar:step review -->',
+			'2. ☐ **Keep or undo `package.json`**: The branch changes a guarded file that no Ticket named. [Act on it on the page](http://127.0.0.1:4545/features/1328) · [Change to `package.json`](https://github.com/o/app/pull/1333/files#diff-1) <!-- nightjar:step tripwire -->'
+		]);
+		// no GitHub task-list checkbox
+		expect(body).not.toMatch(/\[[ x]\]/);
+	});
+
+	it('has the list as its Next step, then the step that hands the Feature back, and no line that points at the pull request', () => {
+		const body = listed();
+		expect(body).toContain('**Next step**\n\n1. ☐');
+		expect(body).toContain('Then hand it back: on this Feature, add `factory-go`.');
+		expect(body).not.toContain('Your move is at the top of the pull request');
+		expect(body).not.toContain('Read the issues.');
+	});
+
+	it('ticks a step that is done and counts what is left, and says Ready for the Go once none is', () => {
+		const first = tickedNote(listed(), new Set(['review']));
+		expect(headlineOf(first)).toBe('**Waiting on you**: 1 step, then the Go');
+		expect(stepLines(first).map((l) => l.slice(0, 4))).toEqual(['1. ☑', '2. ☐']);
+
+		const both = tickedNote(first, new Set(['review', 'tripwire']));
+		expect(headlineOf(both)).toBe('**Waiting on you**: Ready for the Go');
+		expect(stepLines(both).map((l) => l.slice(0, 4))).toEqual(['1. ☑', '2. ☑']);
+		// only the boxes and the headline change
+		const same = (b: string) =>
+			b
+				.split('\n')
+				.filter((_, i) => i !== 1)
+				.join('\n');
+		expect(same(both).replaceAll('☑', '☐')).toBe(same(listed()));
+	});
+
+	it('is left as it is when nothing new is done, or when it waits on nobody', () => {
+		const once = tickedNote(listed(), new Set(['tripwire']));
+		expect(tickedNote(once, new Set(['tripwire']))).toBe(once);
+		expect(tickedNote(listed(), new Set(['check']))).toBe(listed());
+		const building = text({ state: 'building', steps: STEPS });
+		expect(tickedNote(building, new Set(['review']))).toBe(building);
+	});
+
+	it('reads back to the same state as a note from before the list, ticked or not', () => {
+		const old = text(HANDED);
+		for (const body of [listed(), tickedNote(listed(), new Set(['review', 'tripwire']))]) {
+			expect(readStatusNote(body, at)).toEqual(readStatusNote(old, at));
+			expect(readStatusNote(body.replaceAll('\n', '\r\n'), at)).toEqual(readStatusNote(old, at));
+		}
+	});
+
+	it('gives a view the reason, the steps still open and how to hand it back, with no box or link', () => {
+		expect(waitingOfNote(tickedNote(listed(), new Set(['review'])), at)).toEqual({
+			why: 'Its Review left 1 issue for a person to settle.',
+			next: [
+				'Keep or undo `package.json`: The branch changes a guarded file that no Ticket named.',
+				'Then hand it back: on this Feature, add `factory-go`.'
+			],
+			cause: 'review'
+		});
+	});
+
+	it('is not written for one step, whose note stays as it was', () => {
+		expect(text({ ...HANDED, steps: STEPS.slice(0, 1) })).toBe(text(HANDED));
+	});
+
+	it('is pointed at by the one comment, which says how many steps wait', () => {
+		const comment = commentFor(
+			{
+				sentence: 'Its Review left 1 issue for a person to settle.',
+				cause: 'The long account.',
+				next: ['Read the issues.'],
+				pull: { url: 'https://github.com/o/app/pull/1333', yourMove: true },
+				logbook: { feature: '1328', session: null },
+				steps: 2
+			},
+			'review'
+		);
+		expect(withoutTermLinks(comment.split('\n')[0] ?? '')).toBe(
+			'**Waiting on you**: 2 steps, then the Go'
+		);
+		expect(comment).toContain('The Status note on this Feature lists the steps in order');
+		expect(comment).toContain('The pull request: https://github.com/o/app/pull/1333');
+		expect(comment).not.toContain('The long account.');
+		expect(comment).not.toContain('**Next step**');
+		expect(endsWithFooter(comment)).toBe(true);
+	});
+
+	it('leaves the comment of one step as it was', () => {
+		const one: WaitingComment = {
+			sentence: 'The Review still asks for changes.',
+			cause: 'It left one issue.',
+			next: ['Fix it.'],
+			logbook: { feature: '12', session: null }
+		};
+		expect(commentFor({ ...one, steps: 1 }, 'review')).toBe(commentFor(one, 'review'));
 	});
 });
 

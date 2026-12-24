@@ -467,7 +467,8 @@
 		"the-draft-pull-request",
 		"the-sandbox-what-the-agent-can-reach",
 		"the-status-note-where-it-stands",
-		"what-it-unlocks"
+		"what-it-unlocks",
+		"when-it-asks-you-more-than-one-thing"
 	],
 	"package": [
 		"account",

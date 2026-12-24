@@ -30,6 +30,7 @@ import {
 	type SessionView
 } from './logbook-reader.js';
 import { fileLogbook, type LogbookEntry } from './logbook.js';
+import { tickSteps, UI_PORT, type Ticking } from './step-ticks.js';
 import {
 	axisOutcome,
 	axisText,
@@ -340,7 +341,8 @@ import {
 	type Script
 } from './browser-script.js';
 
-export const UI_PORT = 4545;
+// declared beside the Status note's links to the page (src/step-ticks.ts), which name it
+export { UI_PORT };
 const HOST = '127.0.0.1';
 
 // What lets the browser install the page as an app (`ui-app.ts`), and the colour of that window's bar in each scheme
@@ -394,6 +396,8 @@ export interface UiOptions {
 	readonly signals?: () => Promise<SignalWriter>;
 	// what a person's pick on one of their Open issues is posted with, as their reply on the pull request (docs/adr/0054), else why the Code host cannot; left out, the banner only links where to reply and the page posts nothing
 	readonly replies?: () => Promise<ReplyPoster | string>;
+	// what the page ticks a Hand-back step in the Feature's Status note with, once a person's pick or Keep or Undo is recorded (docs/adr/0064); left out, the page leaves the note to `--watch`
+	readonly notes?: () => Promise<Ticking['tracker']>;
 	// what the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets with, as `nightjar create` does, with no Signal; else why the Tracker cannot make one, which each card says in place of its button. Opened as the page starts and when the person presses it; left out, the tab draws no button and the page makes no Feature
 	readonly features?: () => Promise<FeatureMaker | string>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
@@ -2208,7 +2212,7 @@ interface ActsAt {
 	readonly open?: HandBack['open'];
 }
 
-// The acts of a hand-back of several steps: each step's acts (cause.ts) in the steps' order, each once, and Give the Go last, as the move that comes after them all (docs/adr/0063)
+// The acts of a hand-back of several steps: each step's acts (cause.ts) in the steps' order, each once, and Give the Go last, as the move that comes after them all (docs/adr/0064)
 const stepActs = (steps: readonly HandBackStep[]): CauseAct[] => [
 	...new Set(steps.flatMap((s) => causeWords(s.cause).acts).filter((a) => a !== 'go')),
 	'go'
@@ -4365,7 +4369,7 @@ const LOGBOOK_SCRIPT = joinScripts(
 // a Feature page that posts a person's pick on their Open issues (docs/adr/0054)
 const REPLY_SCRIPT = browserScript('reply');
 
-// a Feature page that posts a person's call on a Tripwire, Keep this change or Undo it (docs/adr/0063)
+// a Feature page that posts a person's call on a Tripwire, Keep this change or Undo it (docs/adr/0064)
 const TRIPWIRE_SCRIPT = browserScript('tripwire');
 
 // The Session page's own script: it follows a running Session, each event bringing the head again, which `swapIn` morphs in, and the whole Transcript view (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
@@ -5096,7 +5100,7 @@ export function logbookMain(
 	canReply = false,
 	// the replies the page posted on the Feature's Open issues, by question (`.factory/replies.json`), so the form says what it sent
 	sent: ReadonlyMap<string, SentReply> = new Map(),
-	// the page writes a person's call on a Tripwire, Keep this change or Undo it, to the Feature's Logbook (docs/adr/0063): a Tripwire's step offers both
+	// the page writes a person's call on a Tripwire, Keep this change or Undo it, to the Feature's Logbook (docs/adr/0064): a Tripwire's step offers both
 	canCall = false,
 	// the Review rounds factory.json gives a build (`reviewFixRounds`): the map's limit where the Logbook records none
 	fixRounds?: number
@@ -6013,6 +6017,21 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		}
 	};
 
+	// The steps the page now knows are done, ticked in the Feature's Status note (src/step-ticks.ts). The pick or call is recorded whether or not this lands, so a note it cannot write is left for `--watch` to tick.
+	const tickNote = (id: string) => {
+		void o
+			.notes?.()
+			.then((tracker) =>
+				tickSteps({
+					tracker,
+					feature: id,
+					entries: fileLogbook(o.root).read(id) ?? [],
+					picked: () => Promise.resolve(new Set(sentReplies(o.root, id).keys()))
+				})
+			)
+			.catch(() => {});
+	};
+
 	// The Feature page's write to the Code host (docs/adr/0054), `POST /features/<id>/reply?question=<id>` with `{ letter, note }`: the person's pick on one of their Open issues, posted as their reply on the Feature's draft pull request (src/ui-reply.ts). A request that shows another site is refused before anything is read or written; a run under `--watch` is woken, so a Feedback round that the pick completes starts now.
 	// the picks a press of Send posts together check their questions against one read of the Code host (src/ui-reply.ts)
 	const askedOnce = sharedQuestions(QUESTIONS_FRESH_MS, () => clockNow().getTime());
@@ -6080,6 +6099,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 							} catch {
 								// the run finds the reply on its next poll all the same
 							}
+							tickNote(id);
 						}
 						say(answer);
 					},
@@ -6088,7 +6108,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		});
 	};
 
-	// The Feature page's write to the Logbook (docs/adr/0063), `POST /features/<id>/tripwire` with `{ file, call }`: the person's Keep this change or Undo it on a Tripwire of the Feature's latest hand-back, recorded in its Logbook as theirs (src/ui-tripwire.ts), which the next build reads. A request that shows another site is refused before anything is read or written, as the Fleet's writes are (docs/adr/0021, docs/adr/0031).
+	// The Feature page's write to the Logbook (docs/adr/0064), `POST /features/<id>/tripwire` with `{ file, call }`: the person's Keep this change or Undo it on a Tripwire of the Feature's latest hand-back, recorded in its Logbook as theirs (src/ui-tripwire.ts), which the next build reads. A request that shows another site is refused before anything is read or written, as the Fleet's writes are (docs/adr/0021, docs/adr/0031).
 	const answerTripwire = (req: IncomingMessage, res: ServerResponse, port: number) => {
 		const say = ({ status, body }: { status: number; body: object }) => {
 			res.writeHead(status, {
@@ -6134,6 +6154,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				say({ status: 500, body: { ok: false, why: why(fault) } });
 				return;
 			}
+			tickNote(id);
 			say({ status: 200, body: { ok: true, said: CALL_DONE[input.call] } });
 		});
 	};

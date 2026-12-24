@@ -1,7 +1,8 @@
-// The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009). It also holds the words of a hand-back's Hand-back steps, which a waiting card and the Feature page list, numbered, with Give the Go last (docs/adr/0063).
+// The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009). It also holds the words of a hand-back's Hand-back steps, which a waiting card and the Feature page list, numbered, with Give the Go last (docs/adr/0064).
 import { blockingStateWords, type BlockedTicket, type BlockingState } from './blocking-words.js';
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
-import type { Cause, HandBackStep } from './cause.js';
+import type { HandBackStep } from './cause.js';
+import { personsOf, stepFiles, stepName } from './step-words.js';
 import { tallyChecks, type TicketChecks } from './feature-faults.js';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import type { OpenIssue } from './status-shape.js';
@@ -14,6 +15,10 @@ import type { ItemId, Ticket } from './tracker.js';
 import { EXTERNAL, idHtml, safeUrl, type Links } from './ui-links.js';
 import type { FeatureDetail } from './ui-tracker.js';
 import { idText } from './view-text.js';
+
+// a step's words are shared with the Status note (src/step-words.ts)
+export { stepFiles, stepName };
+export { stepIssues } from './step-words.js';
 
 // The panel's address on the page; the id rides in `?id=`.
 export const FEATURE_PATH = '/feature';
@@ -178,60 +183,7 @@ export function featureFault(id: ItemId, fault: unknown, links: Links, logbook =
 	);
 }
 
-// Each Cause's step, in a few words in the imperative, where what the step points at does not change them. A Record, so a Cause added without a name does not compile.
-const STEP_NAMES: Readonly<Record<Cause, string>> = {
-	question: 'Answer the question',
-	outOfReach: 'Change the Feature, or build it yourself',
-	contract: "Fix the Ticket's body",
-	review: 'Settle the Review',
-	check: 'Make the check pass',
-	pullChecks: 'Fix the Pull checks',
-	conflict: 'Resolve the conflict',
-	changes: 'Answer the changes asked for',
-	note: 'Read the note',
-	machine: 'Fix the machine',
-	passing: 'Wait for the service',
-	stranded: 'See what the run left',
-	tripwire: 'Keep or undo the guarded change',
-	secretFound: 'Remove the secret',
-	unknown: 'Read the reason'
-};
-
-// The Open issues a Review step asks a person to settle: those it names by their place in the hand-back's list, else every one.
-export function stepIssues(step: HandBackStep, open: readonly OpenIssue[]): OpenIssue[] {
-	if (step.issues === undefined) return [...open];
-	return step.issues.flatMap((i) => {
-		const issue = open[i];
-		return issue === undefined ? [] : [issue];
-	});
-}
-
-const hasPicks = (issue: OpenIssue) => (issue.choices?.length ?? 0) > 0;
-const personsOf = (step: HandBackStep, open: readonly OpenIssue[]) =>
-	stepIssues(step, open).filter((i) => i.fix === 'person');
-
-// Each file a Tripwire step points at, once, in the order it names them.
-export const stepFiles = (step: HandBackStep): string[] => [
-	...new Set((step.tripwires ?? []).map((t) => t.file))
-];
-
-// One step's name, a file it points at as a `code span`: "Pick a Choice" for a Review that left a person Choices, "Keep or undo `package.json`" for a Tripwire, else its Cause's own words.
-export function stepName(step: HandBackStep, open: readonly OpenIssue[] = []): string {
-	if (step.cause === 'review') {
-		const person = personsOf(step, open);
-		if (person.some(hasPicks)) return 'Pick a Choice';
-		if (person.length > 0) return 'Settle your Open issues';
-	}
-	if (step.cause === 'tripwire') {
-		const files = stepFiles(step).map((f) => `\`${f}\``);
-		if (files.length === 1) return `Keep or undo ${files[0] ?? ''}`;
-		if (files.length === 2) return `Keep or undo ${files[0] ?? ''} and ${files[1] ?? ''}`;
-		if (files.length > 2) return `Keep or undo ${String(files.length)} guarded files`;
-	}
-	return STEP_NAMES[step.cause];
-}
-
-// Whether a step holds Give the Go until it is settled: a question only the person can answer (their Open issues of a Review, the Preflight's questions), as a Go before the answer builds without it and a pick can change the branch (docs/adr/0063). A Review step is settled once every one of the person's issues has a reply the page sent (`sent`, by question); a Review that left the person none asks the Go itself. Any other step's own move ends with the Go, so it does not hold it.
+// Whether a step holds Give the Go until it is settled: a question only the person can answer (their Open issues of a Review, the Preflight's questions), as a Go before the answer builds without it and a pick can change the branch (docs/adr/0064). A Review step is settled once every one of the person's issues has a reply the page sent (`sent`, by question); a Review that left the person none asks the Go itself. Any other step's own move ends with the Go, so it does not hold it.
 export function holdsTheGo(
 	step: HandBackStep,
 	open: readonly OpenIssue[],

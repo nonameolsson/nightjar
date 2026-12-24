@@ -68,6 +68,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 ## What a person reads on the Tracker and the pull request
 
 - `src/status-note.ts` words the one Status note, edited in place, and the comments that call for a person. ADR 0012.
+- `src/step-ticks.ts` writes the note's step list and ticks it, for the build, `--watch` and the page. `src/step-words.ts` names each step, on the page and in the note. ADR 0064.
 - `src/next-step.ts` words what to do next, in the repo's own Signal names. `src/blocking-words.ts` does it for a wait on another Feature.
 - `src/pull-opening.ts` writes the Your move box and the summary, after the line from `src/ended-line.ts`. The body records the build, and never says the Feature's present state. ADR 0049.
 - `src/review-section.ts`, `src/conflicts-section.ts` and `src/pull-checks-section.ts` are its sections. `src/references-block.ts` holds the Ticket references.
@@ -138,7 +139,7 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 
 - `src/ui.ts` is the server and the views, on 127.0.0.1. It draws on the server, and pushes each change as an event. `src/ui-command.ts` starts it.
 - **Reads:** `.factory/`, the Tracker (`src/ui-tracker.ts`, ADR 0009) and the Code host (`src/ui-pulls.ts`, ADR 0014). A failed read keeps the last answer and says how old it is.
-- **Writes:** only the Fleet's actions (`src/ui-fleet-actions.ts`, ADR 0021), a reply to an Open issue (`src/ui-reply.ts`, ADR 0054), a Survey's Feature (`src/ui-survey-make.ts`, ADR 0044) and a Keep or Undo on a Tripwire, written to the Logbook (`src/ui-tripwire.ts`, ADR 0063). Each refuses a request from another site.
+- **Writes:** only the Fleet's actions (`src/ui-fleet-actions.ts`, ADR 0021), a reply to an Open issue (`src/ui-reply.ts`, ADR 0054), a Survey's Feature (`src/ui-survey-make.ts`, ADR 0044) and a Keep or Undo on a Tripwire, written to the Logbook (`src/ui-tripwire.ts`, ADR 0064). A reply or a Keep or Undo also ticks its step in the Status note (`src/step-ticks.ts`). Each refuses a request from another site.
 - **Views:** `src/ui-views.ts` is the one list of them. The larger ones have a module each: `src/ui-fleet.ts`, `src/ui-measures-tab.ts`, `src/ui-survey.ts`, `src/ui-workflows.ts`, `src/ui-handbook.ts` and `src/ui-changelog.ts`.
 - **A Feature's Logbook page** is `src/ui-logbook-map.ts` and the `src/ui-logbook-*.ts` files. `src/ui-map.ts` is the drawing it shares with the Workflows page.
 - **A Session's page** is `src/ui-transcript.ts` and the `src/ui-session-*.ts` files, over the `src/session-*.ts` readers.

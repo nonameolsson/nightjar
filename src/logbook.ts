@@ -60,7 +60,20 @@ const OwedNote = z.object({
 	next: z.array(z.string()).readonly().nullable(),
 	session: z.string().nullable(),
 	cause: CauseField,
-	faults: z.array(z.string()).readonly().optional()
+	faults: z.array(z.string()).readonly().optional(),
+	// the Hand-back steps the note lists (`NoteStep`)
+	steps: z
+		.array(
+			z.object({
+				cause: z.enum(CAUSES),
+				title: z.string(),
+				why: z.string(),
+				act: z.string(),
+				read: z.array(z.object({ text: z.string(), url: z.string() })).readonly()
+			})
+		)
+		.readonly()
+		.optional()
 });
 
 // Where a fault happened, as structure: a `FaultPlace` (src/fault.ts) as is, so a reader never has to take it from the fault's sentence.
@@ -367,7 +380,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		line: z.number().optional(),
 		pattern: z.string().optional()
 	}),
-	// a person's call on a Tripwire, made on the Feature page of `nightjar ui` (docs/adr/0063): `keep` the change to `file`, whose content id was `content` (null for a file the branch deleted), which lifts its Tripwire while the file has that content, or `undo` it, which the next build does as a commit of its own; `by` is who made the call, and the entry's `at` when
+	// a person's call on a Tripwire, made on the Feature page of `nightjar ui` (docs/adr/0064): `keep` the change to `file`, whose content id was `content` (null for a file the branch deleted), which lifts its Tripwire while the file has that content, or `undo` it, which the next build does as a commit of its own; `by` is who made the call, and the entry's `at` when
 	z.object({
 		kind: z.literal('tripwireCall'),
 		file: z.string(),

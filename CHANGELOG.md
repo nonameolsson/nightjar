@@ -74,7 +74,9 @@ See every move a hand-back asks of you, and keep or undo a Tripwire's change fro
 
 When a build leaves you more than one thing to do, such as a Review question and a Tripwire, `nightjar ui` lists them as numbered steps on the Feature's card and at the top of its page, with Give the Go last. The Go is held while a question is open, and says why. On a Tripwire's step, press Keep this change to record your call and lift the Tripwire, or Undo it to have the next build put the file back.
 
-Feature: #1342. Decision: `docs/adr/0063-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md`.
+The Feature's Status note on your Tracker lists the same steps, each with a link to act on it and a link to read it. Nightjar ticks each one as it learns you did it, and you get one comment for the whole hand-back.
+
+Feature: #1342. Decision: `docs/adr/0064-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md`.
 
 ## 2026-12-18 — Improved — nightjar ui reads GitHub in a few calls
 
