@@ -797,13 +797,25 @@ describe("a hand-back's steps", () => {
 		expect(stepsLineHtml([{ cause: 'tripwire' }], [question])).toBe('');
 	});
 
-	it('holds the Go while a question is open, says why, and lets it go once every pick is sent', () => {
+	it('holds the Go while a question or a Tripwire is open, says why, and lets it go once each is done', () => {
+		const answered = new Set(picked.keys());
 		expect(goWaitsFor(steps, [question])).toBe('Pick a Choice first');
-		expect(goWaitsFor(steps, [question], picked)).toBe(null);
+		expect(goWaitsFor(steps, [question], { picked: answered })).toBe(
+			'Keep or undo package.json first'
+		);
+		expect(
+			goWaitsFor(steps, [question], { picked: answered, called: new Set(['package.json']) })
+		).toBe(null);
 		// a hand-back of one step keeps its Go as it always had it
 		expect(goWaitsFor([{ cause: 'review' }], [question])).toBe(null);
-		// a step whose own move ends with the Go does not hold it
-		expect(goWaitsFor([{ cause: 'tripwire' }, { cause: 'note' }], [])).toBe(null);
+		// a step only a build can settle does not hold it
+		expect(goWaitsFor([{ cause: 'check' }, { cause: 'note' }], [])).toBe(null);
+		// nor does an issue with no question to pick on, which nothing could show as settled
+		expect(
+			goWaitsFor([{ cause: 'review' }, { cause: 'note' }], [{ text: 'Say why', fix: 'person' }])
+		).toBe(null);
+		// nor a step the page cannot learn of or take a call on
+		expect(goWaitsFor(steps, [question], { picked: null, called: null })).toBe(null);
 	});
 
 	describe('on the Feature page', () => {
@@ -898,6 +910,29 @@ describe("a hand-back's steps", () => {
 			expect(page).toContain('data-key="lb-hstep-2" open>');
 			expect(page).toContain('data-act="giveGo"');
 			expect(page).not.toContain('go-held');
+		});
+
+		it('counts a pick read back from the pull request as sent, and holds the Go until the Tripwire has its call', () => {
+			const drawn = (calls: readonly string[]) =>
+				standingLine(parts, latest(steps), null, '', '', '', handed, {
+					button,
+					post: '/features/4/reply',
+					picked: new Set(['q1']),
+					tripwire: '/features/4/tripwire',
+					calls: new Map(
+						calls.map((f) => [f, { call: 'keep', by: 'ann', at: '2026-01-01T11:00:00.000Z' }])
+					)
+				});
+			const before = drawn([]);
+			expect(before).toContain('<li data-step="done" data-cause="review">');
+			expect(before).toContain('<span class="lb-st" data-st>Picked on the pull request</span>');
+			expect(before).toContain(
+				'<button type="button" class="act go-held" disabled>Give the Go</button> <small class="go-why">Keep or undo package.json first</small>'
+			);
+			const after = drawn(['package.json']);
+			expect(after).toContain('<strong class="lb-task">Ready for the Go</strong>');
+			expect(after).toContain('data-act="giveGo"');
+			expect(after).not.toContain('go-held');
 		});
 
 		it('looks as it did before with one step', () => {

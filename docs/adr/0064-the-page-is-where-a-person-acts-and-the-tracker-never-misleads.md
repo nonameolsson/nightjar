@@ -8,9 +8,10 @@ So the page is where a person acts, and the Tracker never misleads:
 
 - **A hand-back records every move, not one Cause.** It records an ordered list of Hand-back steps, each with its Cause and what it points at: the Review's issues, the Tripwire's file and content id, the Ticket the check went red after, the Workflow's note. The `needs-info` event in `status.json` and the Logbook's `handed` entry carry it, and `@nonameolsson/nightjar/run` reads it.
 - **The order is fixed, in `src/cause.ts` (`STEP_RANK`).** Questions come first (a Review's Choices, the Preflight's questions), as a pick can change the branch and with it what a Tripwire is about. Then the holds for safety (a Tripwire, a secret found). Then everything else to read or fix.
-- **The first step is the Feature's Cause.** It decides the family on Today and the one Signal on the Tracker. Your move counts Features, not steps.
+- **The first step is the Feature's Cause.** It decides the family on Today and the one Signal on the Tracker. Your move counts Features, not steps. A Review's questions come first, but their Signal stays needs a person, not needs info, as every Review hand-back's always has.
 - **Old hand-backs read as one step of their Cause.** Nothing is migrated.
 - **Some moves may exist only on the page.** Keep or undo a Tripwire, and a Go held back while a step is open, are the page's. The Tracker keeps telling the truth: its labels are right, and the Status note lists every step and links to the page. A Go put on the Tracker while a step is open is handed straight back, with a comment naming the open steps, since a label cannot be disabled.
+- **Questions and Tripwires hold the Go.** A question waits for a pick, made on the page or read back from the Code host. A Tripwire waits for Keep or Undo on each file. A step only a build can settle (a red check, a note) holds nothing, as holding it would leave no way to run that build. The page holds no Go it could not free: none for another repo's Feature, where it takes and reads neither.
 
 This supersedes the parts of ADR 0003 and ADR 0009 that keep every action in the Tracker. The Go is still a person's (ADR 0003): the page gives it in their name, as the Fleet's Give the Go does (ADR 0021). The rest of both stands.
 

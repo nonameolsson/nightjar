@@ -19,6 +19,7 @@ import { escape } from './html.js';
 import { fileSpend, record } from './ledger.js';
 import { readLogbook, readSession } from './logbook-reader.js';
 import { fileLogbook, type Decision, type Place } from './logbook.js';
+import { recordSent } from './ui-reply.js';
 import { copyCommand } from './session-copy.js';
 import type { SessionWhere } from './session-where.js';
 import { folderFor, worktreesFor } from './worktree.js';
@@ -2014,7 +2015,14 @@ describe('nightjar ui board', () => {
 				why: 'its Review left issues for a person to settle',
 				next: ['Settle it.'],
 				cause: 'review',
-				open: [{ text: 'Keep, loosen or delete the quick spec', fix: 'person', choices }],
+				open: [
+					{
+						text: 'Keep, loosen or delete the quick spec',
+						fix: 'person',
+						choices,
+						question: 'comment:1'
+					}
+				],
 				steps: [
 					{ cause: 'review', issues: [0] },
 					{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] }
@@ -2093,6 +2101,36 @@ describe('nightjar ui board', () => {
 				expect(shown).toContain(held);
 				expect(shown.indexOf('>Pick a Choice</a>')).toBeLessThan(shown.indexOf(held));
 				expect(shown).not.toContain('aria-label="Give the Go to #4');
+			}
+		});
+
+		it('holds the Go for the Tripwire once the pick is sent, and frees it once its file has Keep or Undo', () => {
+			recordSent(root, '4', 'comment:1', {
+				said: 'A',
+				letter: 'A',
+				note: '',
+				at: at.toISOString()
+			});
+			expect(rowOf(drawn(), '4')).toContain(
+				'<small class="go-why">Keep or undo package.json first</small>'
+			);
+			fileLogbook(root).write({
+				at: at.toISOString(),
+				feature: '4',
+				kind: 'tripwireCall',
+				file: 'package.json',
+				content: 'abc',
+				call: 'keep',
+				by: 'ann'
+			});
+			const page = drawn();
+			for (const shown of [
+				rowOf(page, '4'),
+				cardOf(page, 'Exports'),
+				tableRowOf(page, 'Exports')
+			]) {
+				expect(shown).not.toContain('go-held');
+				expect(shown).toContain('aria-label="Give the Go to #4 on GitHub"');
 			}
 		});
 

@@ -74,7 +74,7 @@ A build can leave you [more than one move](the-go.md#when-a-build-leaves-you-mor
 
 - **Its family** is the first step's. The Feature is one row, and Your move counts it once.
 - **Pick a Choice** comes first whenever one step is a Review question.
-- **Give the Go** comes last. While a question is still open it is greyed out, with why beside it: "Pick a Choice first". On the card it stays that way until the next build. On the [Feature's page](#a-features-page-its-steps) it frees up once you send your picks.
+- **Give the Go** comes last. While a question or a Tripwire is still open it is greyed out, with why beside it: "Pick a Choice first". It frees up once you do those steps on the [Feature's page](#a-features-page-its-steps), or pick on the pull request.
 
 A Feature with one step looks as it always has.
 
@@ -220,7 +220,14 @@ When a build leaves you more than one move, or a Tripwire, the Feature's page op
 - **Keep or undo** opens each guarded file the Tripwire names, with a link to its change on the pull request, and two buttons. **Keep this change** marks the step done. **Undo it** has the next build revert the file first, and the step shows **Undo on the next build** ([Tripwires](pull-request.md#tripwires)).
 - Any other step says what its Cause asks.
 
-**Then the Go** comes last. While a question is open, Give the Go is greyed out and says why, such as "Pick a Choice first". Once you send your picks, that step shows a tick and the Go is yours to give. A Tripwire step does not grey the button out, but [a Go while it is open](the-go.md#a-go-while-a-step-is-still-open) starts no build, so press Keep or Undo first.
+**Then the Go** comes last. Give the Go is greyed out, and says why, until:
+
+- Each of your questions with Choices has a pick. A pick you make on the pull request counts too, once the page has read it, within about a minute.
+- Each guarded file of a Tripwire has your **Keep this change** or **Undo it**.
+
+Steps that only a build can settle, such as a red check, leave the button free.
+
+For a Feature of another repo, the page takes and reads neither, so the button is never greyed out. There, [a Go while a step is still open](the-go.md#a-go-while-a-step-is-still-open) starts no build.
 
 A pick you send, and a Keep or Undo, also tick that step in the Feature's Status note on your Tracker ([When it asks you more than one thing](learn/one-build.md#when-it-asks-you-more-than-one-thing)).
 

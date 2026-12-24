@@ -42,10 +42,11 @@ import type { SentReply } from './ui-reply.js';
 import {
 	goWaitsFor,
 	heldGoHtml,
-	holdsTheGo,
+	personsOf,
 	stepFiles,
 	stepIssues,
-	stepName
+	stepName,
+	type Settled
 } from './ui-feature.js';
 import { fileDiffHref } from './ui-links.js';
 import type { TripwireCall } from './tripwires.js';
@@ -1240,10 +1241,16 @@ export function standingLine(
 	return html`<div class="lb-standing lb-has-open lb-is-${mark}"><h2 class="lb-head">${head}</h2>${factsLine(handed?.rounds, handed?.reviewUsd, latest.pullUrl)}${issuesHtml(open, latest.pullUrl, go)}${open.length === 0 ? '' : staleLine(handed?.head, draft)}${moveHtml(open, latest.pullUrl, go, draft, handed?.feedback)}</div>`;
 }
 
-// The replies the page sent, where it posts them; a page that posts none knows of none
-const sentOf = (go: GoAction) => (go.post === undefined ? undefined : go.sent);
+// The questions the page knows a person picked on: the replies it sent, and the picks read back from the Code host
+const pickedOf = (go: GoAction) => new Set([...(go.sent?.keys() ?? []), ...(go.picked ?? [])]);
 
-// Where the page knows a step stands: `done`, a Review step whose every person's issue has a reply the page sent, or a Tripwire step whose every file the person kept; `asked`, a Tripwire step whose every file has the person's call and one of them is to undo, which the next build does before anything else; else `todo`, as the page cannot tell any other step done until the next build.
+// What holds or frees the Go here: a page that neither posts a pick nor reads one back holds none for a Review, and one that takes no call holds none for a Tripwire
+const settledOf = (go: GoAction): Settled => ({
+	picked: go.post === undefined && go.picked === undefined ? null : pickedOf(go),
+	called: go.tripwire === undefined ? null : new Set(go.calls?.keys())
+});
+
+// Where the page knows a step stands: `done`, a Review step whose every person's issue has a pick, sent from the page or read back from the Code host, or a Tripwire step whose every file the person kept; `asked`, a Tripwire step whose every file has the person's call and one of them is to undo, which the next build does before anything else; else `todo`, as the page cannot tell any other step done until the next build.
 export function stepState(
 	step: HandBackStep,
 	open: readonly OpenIssue[],
@@ -1255,8 +1262,12 @@ export function stepState(
 		return calls.every((c) => c === 'keep') ? 'done' : 'asked';
 	}
 	if (step.cause !== 'review') return 'todo';
-	const person = stepIssues(step, open).filter((i) => i.fix === 'person');
-	return person.length > 0 && !holdsTheGo(step, open, sentOf(go)) ? 'done' : 'todo';
+	const person = personsOf(step, open);
+	const picked = pickedOf(go);
+	return person.length > 0 &&
+		person.every((i) => i.question !== undefined && picked.has(i.question))
+		? 'done'
+		: 'todo';
 }
 
 // How a step stands, in the words its row says it
@@ -1356,7 +1367,7 @@ function goAfterSteps(
 ): Html {
 	const { button = '', result = '', on = false, tracker } = go;
 	const label = 'Give the Go';
-	const waits = goWaitsFor(steps, open, sentOf(go));
+	const waits = goWaitsFor(steps, open, settledOf(go));
 	const item = (name: Html, line: string) =>
 		html`<li><span class="lb-step">${name}</span><span class="lb-line">${escape(line)}</span></li>`;
 	const step =
@@ -1676,6 +1687,8 @@ export interface GoAction {
 	readonly post?: string;
 	// the replies the page posted on the Open issues, by question (`.factory/replies.json`): each one's form says it was sent
 	readonly sent?: ReadonlyMap<string, SentReply>;
+	// the questions the Code host shows a pick on, as the page's last read of the pull request has them; left out, the page reads none
+	readonly picked?: ReadonlySet<string>;
 	// the Feature on the Tracker, where a page that cannot write to it says to give the Go
 	readonly tracker?: { readonly url: string; readonly name: string };
 	// where the page posts a person's call on a Tripwire, Keep this change or Undo it (`/features/<id>/tripwire`, docs/adr/0064); left out, the page posts none, and a Tripwire's step says how to lift it on the branch
@@ -1730,8 +1743,15 @@ function yoursHtml(
 	const { post } = go;
 	const formed = (i: OpenIssue): i is OpenIssue & { readonly question: string } =>
 		post !== undefined && postable(i);
+	// picked on the Code host rather than here
+	const readBack = (i: OpenIssue) =>
+		i.question !== undefined && go.picked?.has(i.question) === true;
 	const stateOf = (i: OpenIssue) =>
-		formed(i) && go.sent?.has(i.question) === true ? 'sent' : hasChoices(i) ? 'todo' : 'words';
+		(formed(i) && go.sent?.has(i.question) === true) || readBack(i)
+			? 'sent'
+			: hasChoices(i)
+				? 'todo'
+				: 'words';
 	const first =
 		person.find((i) => stateOf(i) === 'todo') ?? person.find((i) => stateOf(i) === 'words');
 	const row = (issue: OpenIssue, n: number) => {
@@ -1744,7 +1764,9 @@ function yoursHtml(
 		const axis = issue.axis === undefined ? '' : html`<b>${escape(AXIS_NAMES[issue.axis])}</b> `;
 		const standing =
 			state === 'sent'
-				? `Sent: ${sent?.said ?? ''}`
+				? sent === undefined
+					? 'Picked on the pull request'
+					: `Sent: ${sent.said}`
 				: state === 'words'
 					? 'Reply in its thread'
 					: formed(issue)

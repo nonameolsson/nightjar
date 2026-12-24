@@ -6,7 +6,6 @@ import { personsOf, stepFiles, stepName } from './step-words.js';
 import { tallyChecks, type TicketChecks } from './feature-faults.js';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import type { OpenIssue } from './status-shape.js';
-import type { SentReply } from './ui-reply.js';
 import { inline, markdown } from './markdown.js';
 import { why } from './say.js';
 import type { Signal } from './signals.js';
@@ -17,7 +16,7 @@ import type { FeatureDetail } from './ui-tracker.js';
 import { idText } from './view-text.js';
 
 // a step's words are shared with the Status note (src/step-words.ts)
-export { stepFiles, stepName };
+export { personsOf, stepFiles, stepName };
 export { stepIssues } from './step-words.js';
 
 // The panel's address on the page; the id rides in `?id=`.
@@ -183,29 +182,39 @@ export function featureFault(id: ItemId, fault: unknown, links: Links, logbook =
 	);
 }
 
-// Whether a step holds Give the Go until it is settled: a question only the person can answer (their Open issues of a Review, the Preflight's questions), as a Go before the answer builds without it and a pick can change the branch (docs/adr/0064). A Review step is settled once every one of the person's issues has a reply the page sent (`sent`, by question); a Review that left the person none asks the Go itself. Any other step's own move ends with the Go, so it does not hold it.
+// What the page knows a person has done on a hand-back's steps. Each is null where the page cannot learn it, or cannot take it, so it holds no Go that nothing on it could free.
+export interface Settled {
+	// the ids of the questions a person has picked a Choice on: sent from the page, or read back from the Code host
+	readonly picked?: ReadonlySet<string> | null;
+	// the files a person has pressed Keep this change or Undo it on
+	readonly called?: ReadonlySet<string> | null;
+}
+
+// Whether a step holds Give the Go until it is settled (docs/adr/0064): a question only the person can answer (the Preflight's questions, their Open issues of a Review that have Choices), and a Tripwire until each of its files has Keep or Undo. A Review's issue with no question to pick on can't be seen settled, so it holds nothing, as on the Tracker (`settledSteps`, src/step-ticks.ts). Any other step only a build can settle, so it does not hold it either.
 export function holdsTheGo(
 	step: HandBackStep,
 	open: readonly OpenIssue[],
-	sent?: ReadonlyMap<string, SentReply>
+	{ picked = new Set(), called = new Set() }: Settled = {}
 ): boolean {
 	if (step.cause === 'question') return true;
-	if (step.cause !== 'review') return false;
-	const person = personsOf(step, open);
-	return (
-		person.length > 0 &&
-		!person.every((i) => i.question !== undefined && sent?.has(i.question) === true)
-	);
+	if (step.cause === 'review')
+		return (
+			picked !== null &&
+			personsOf(step, open).some((i) => i.question !== undefined && !picked.has(i.question))
+		);
+	if (step.cause === 'tripwire')
+		return called !== null && stepFiles(step).some((file) => !called.has(file));
+	return false;
 }
 
 // Why Give the Go waits, in the words a held Go says beside it ("Pick a Choice first"): the first step that holds it. Null where none does, and for a hand-back of one step, whose Go stands as it always has.
 export function goWaitsFor(
 	steps: readonly HandBackStep[],
 	open: readonly OpenIssue[],
-	sent?: ReadonlyMap<string, SentReply>
+	settled?: Settled
 ): string | null {
 	if (steps.length < 2) return null;
-	const first = steps.find((s) => holdsTheGo(s, open, sent));
+	const first = steps.find((s) => holdsTheGo(s, open, settled));
 	return first === undefined ? null : `${stepName(first, open).replace(/`/g, '')} first`;
 }
 

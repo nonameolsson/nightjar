@@ -157,6 +157,7 @@ import {
 	type MakeAnswer
 } from './ui-survey-make.js';
 import {
+	pickedOnCodeHost,
 	pullFacts,
 	pullsView,
 	watchPulls,
@@ -175,7 +176,8 @@ import {
 	featureAnswer,
 	goWaitsFor,
 	heldGoHtml,
-	stepsLineHtml
+	stepsLineHtml,
+	type Settled
 } from './ui-feature.js';
 import { PAGE_STYLESHEET } from './stylesheet.js';
 import { pageStepLine } from './next-step.js';
@@ -1256,6 +1258,8 @@ interface WaitingCard extends FeatureCard {
 	readonly handBack?: HandBack;
 	// the failed run, while status.json's recent events hold it
 	readonly done?: Completed;
+	// what the person has done on a hand-back of several steps (`withSettled`)
+	readonly settled?: Settled;
 }
 // The words on a Feature whose last build failed
 const LAST_FAILED = 'last build failed';
@@ -2210,6 +2214,8 @@ interface ActsAt {
 	readonly opens: boolean;
 	// the Open issues the hand-back left: where one of the person's has Choices, a Review's card links to the Feature page, which lists them and takes the pick
 	readonly open?: HandBack['open'];
+	// what the person has done on the hand-back's steps, which frees Give the Go (`withSettled`)
+	readonly settled?: Settled;
 }
 
 // The acts of a hand-back of several steps: each step's acts (cause.ts) in the steps' order, each once, and Give the Go last, as the move that comes after them all (docs/adr/0064)
@@ -2236,8 +2242,8 @@ function causeActions(
 			: cause === 'unknown' && u !== null
 				? ['feature', 'answer']
 				: causeWords(cause).acts;
-	// why the Go waits, where an open step holds it; the card cannot tell a reply sent from the page, so a Review step holds it until the next build
-	const waits = blocked ? null : goWaitsFor(steps, at.open ?? []);
+	// why the Go waits, where an open step holds it, by what the person has done since the hand-back (`at.settled`)
+	const waits = blocked ? null : goWaitsFor(steps, at.open ?? [], at.settled);
 	const target = u?.target ?? card.id;
 	const href = target === '' ? null : links.issue(target);
 	const one = (act: CauseAct): Html => {
@@ -2280,7 +2286,11 @@ function waitingAction(
 	links: Links,
 	at: ActsAt = { opens: true, ...(card.pull === undefined ? {} : { pull: card.pull.url }) }
 ): Html {
-	at = { ...at, ...(card.handBack?.open === undefined ? {} : { open: card.handBack.open }) };
+	at = {
+		...at,
+		...(card.handBack?.open === undefined ? {} : { open: card.handBack.open }),
+		...(card.settled === undefined ? {} : { settled: card.settled })
+	};
 	const cause = cardCause(card);
 	const blocked = blockedSentence(card) !== null;
 	return causeActions(card, cause, u, blocked, links, at, cardSteps(card));
@@ -3253,7 +3263,8 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 			{
 				opens: false,
 				pull: c.url,
-				...(back?.handBack?.open === undefined ? {} : { open: back.handBack.open })
+				...(back?.handBack?.open === undefined ? {} : { open: back.handBack.open }),
+				...(back?.settled === undefined ? {} : { settled: back.settled })
 			},
 			steps
 		);
@@ -3964,7 +3975,25 @@ function placedFeatures(
 		publishes: publishes(root),
 		totals: featureTotals(root)
 	});
-	return { lists, all };
+	return { lists, all: withSettled(root, code, all) };
+}
+
+// Each waiting Feature of several steps with what the person has done on them, so its card frees or holds Give the Go as its page does: the picks the page sent or the Code host shows, and the files with a Keep or Undo in its Logbook
+function withSettled(root: string, code: PullsView | undefined, all: Features): Features {
+	const mark = (card: WaitingCard): WaitingCard => {
+		if (cardSteps(card).length < 2) return card;
+		const picked = new Set([
+			...sentReplies(root, card.id).keys(),
+			...pickedOnCodeHost(code, card.id)
+		]);
+		const called = new Set(callsOf(fileLogbook(root).read(card.id) ?? []).keys());
+		return { ...card, settled: { picked, called } };
+	};
+	return {
+		...all,
+		waiting: all.waiting.map(mark),
+		pull: all.pull.map((p) => (p.back === undefined ? p : { ...p, back: mark(p.back) }))
+	};
 }
 
 // The repos the Fleet lists, with their Builds, and the Features that carry the Go, as `renderPanels` reads them with the same arguments: what a press of Give the Go or Take over is checked against when it is posted
@@ -5188,6 +5217,8 @@ export function logbookMain(
 			? { tripwire: `/features/${encodeURIComponent(book.feature)}/tripwire` }
 			: {})
 	};
+	// the picks the Code host shows on its pull request; a page that reads no pull request says nothing of them
+	const picks = code?.cache == null ? {} : { picked: new Set(read?.picked) };
 	const merged =
 		doing === null && settled?.state === 'merged' && pullUrl != null
 			? { url: pullUrl, at: settled.at }
@@ -5211,9 +5242,10 @@ export function logbookMain(
 					view.latest?.get(book.feature)?.handed ?? null,
 					actions === undefined
 						? // a page that cannot write to the Tracker points to the Feature there, where the Go is given
-							{ ...trackerOf(book.feature, links), ...calls }
+							{ ...trackerOf(book.feature, links), ...calls, ...picks }
 						: {
 								...calls,
+								...picks,
 								button:
 									actions.includes('giveGo') && !goOn
 										? sessionActionsHtml(
@@ -5226,7 +5258,9 @@ export function logbookMain(
 													?.handed?.open?.some(
 														(i) =>
 															i.fix === 'person' &&
-															(i.question === undefined || !sent.has(i.question))
+															(i.question === undefined ||
+																(!sent.has(i.question) &&
+																	read?.picked?.includes(i.question) !== true))
 													) === true
 													? GO_BEFORE_REPLY
 													: undefined
@@ -6026,7 +6060,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					tracker,
 					feature: id,
 					entries: fileLogbook(o.root).read(id) ?? [],
-					picked: () => Promise.resolve(new Set(sentReplies(o.root, id).keys()))
+					picked: () =>
+						Promise.resolve(
+							new Set([...sentReplies(o.root, id).keys(), ...pickedOnCodeHost(pullsNow(), id)])
+						)
 				})
 			)
 			.catch(() => {});
