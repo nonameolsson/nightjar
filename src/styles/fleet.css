@@ -82,6 +82,7 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .fleet .fpick { align-items: center; display: inline-flex; gap: var(--space-1_5); }
 .fleet .fpick select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font: inherit; font-size: var(--text-sm); max-width: 16rem; min-height: 24px; padding: var(--space-0_5) var(--space-1_5); }
 .fleet .fpick select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fleet .shelf, .sweepgrid { container: shelf / inline-size; }
 .fleet .shelf { margin: 0 0 var(--space-5); }
 .fleet .shelf[hidden] { display: none; }
 .fleet .shelf h3 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: var(--text-lg); font-weight: 600; gap: var(--space-1) var(--space-2_5); margin: var(--space-4) 0 var(--space-1_5); }
@@ -218,7 +219,7 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet thead th { padding-block: var(--space-0_5); }
 .fleet tbody tr { height: 32px; }
 /* each repo's table gives its columns the same widths, so the shelves line up under one another and the title takes what is left */
-/* the columns keep the widths their heads set, and the Feature column takes what is left, so from a 1280px window no column slides under the sticky Actions: the title clips (its tooltip holds it), and When puts "running" over the time */
+/* the columns keep the widths their heads set, and the Feature column takes what is left, at least 14ch of title: a shelf under 980px, which cannot give it that, stacks its lines (fleet-stack.css). The title clips (its tooltip holds it), and When puts "running" over the time */
 .fleet .shelf > .scroll > table { table-layout: fixed; }
 .fleet tr.fline td.col-time { white-space: normal; }
 .fleet tr.fline td.col-time time { white-space: nowrap; }
@@ -227,7 +228,13 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet .shelf > .scroll > table > thead th:nth-child(3) { width: 100%; }
 .fleet .shelf > .scroll > table > thead th:nth-child(4) { min-width: 6.5rem; width: 6.5rem; }
 .fleet .shelf > .scroll > table > thead th:nth-child(5) { min-width: 9rem; width: 12rem; }
-.fleet .shelf > .scroll > table > thead th:nth-child(6) { min-width: 6.5rem; width: 6.5rem; }
+@container shelf (width < 1080px) {
+	.fleet .shelf > .scroll > table > thead th:nth-child(5) { width: 9.5rem; }
+}
+.fleet .shelf > .scroll > table > thead th:nth-child(6) { min-width: 5.5rem; width: 6.5rem; }
+@container shelf (width < 1080px) {
+	.fleet .shelf > .scroll > table > thead th:nth-child(6) { width: 5.5rem; }
+}
 .fleet .shelf > .scroll > table > thead th:nth-child(7) { min-width: 4rem; width: 4rem; }
 /* the Actions hold Give the Go and Take over on one line at most, so every shelf gives them that width and the shelves line up whichever buttons each holds */
 .fleet .shelf > .scroll > table > thead th.col-act { min-width: 13.5rem; width: 13.5rem; }

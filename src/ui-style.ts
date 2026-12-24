@@ -34,6 +34,8 @@ export const SHEETS = [
 	'wide', // wide windows and the Board's columns
 	'touch', // a coarse pointer and a short window
 	'phone', // a phone, at 760px and below
+	'fleet-stack', // the Fleet's lines stacked, where a shelf is too narrow for its columns
+	'forced-colors', // a forced palette: marks and what is chosen, in the system's colours
 	'dusk', // the Dusk look: its tokens, its typefaces and what it draws its own way
 	'reduced-motion' // last, so it outranks every rule that moves
 ] as const;

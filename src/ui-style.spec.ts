@@ -743,10 +743,10 @@ describe('the page stylesheet', () => {
 		expect(compact).toMatch(/\.side-in \{[^}]*overflow-x: auto;[^}]*position: relative;/);
 	});
 
-	it('stacks a Fleet line on a phone with its id and title on one line and why it ended before its buttons', () => {
-		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+	it('stacks a Fleet line on a narrow shelf, a phone among them, with its id and title on one line and why it ended before its buttons', () => {
+		const phone = STYLE.split('@container shelf (max-width: ')[1]?.split('\n}')[0] ?? '';
 		expect(phone).toContain(
-			'grid-template-areas: "state state time cost" "id title title title" "steps steps steps steps" "sub sub sub sub" "run run stand stand" "act act act act";'
+			'grid-template-areas: "state state time cost" "id title title title" "steps steps steps steps" "sub sub sub sub" "run run run run" "stand stand stand stand" "act act act act";'
 		);
 		expect(phone).toContain('.fleet .scroll > table > tbody > tr.fwhy { display: none; }');
 		expect(STYLE).toMatch(/^\.fleet tr\.fline td\.col-title \.whys \{ display: none; \}/m);
@@ -1137,6 +1137,26 @@ describe('the page stylesheet', () => {
 		};
 		expect(listed('spacing')).toEqual(space);
 		expect(listed('type-scale')).toEqual(scale('text'));
+	});
+
+	it('stacks a Fleet line where its shelf, not the window, is too narrow for the columns, and gives a Survey card no more than its column', () => {
+		expect(STYLE).toContain('.fleet .shelf, .sweepgrid { container: shelf / inline-size; }');
+		// the fixed columns beside the title, at their narrow widths, in rem: with the title's 14ch and its cell's padding they fit a shelf from the width where the lines stop stacking
+		const stacks = Number(/@container shelf \(max-width: (\d+)px\)/.exec(STYLE)?.[1]);
+		const fixed = 9.5 + 4.25 + 6.5 + 9.5 + 5.5 + 4 + 13.5;
+		expect(stacks + 1 - fixed * 16).toBeGreaterThanOrEqual(130);
+		expect(STYLE).toMatch(/^\.survey \.scards \{[^}]*grid-template-columns: minmax\(0, 1fr\);/m);
+	});
+
+	it('draws marks and what is chosen in the system’s colours in a forced palette, and scrolls a focused line clear of the Follow bar', () => {
+		const forced = STYLE.slice(STYLE.indexOf('/* A forced palette'));
+		expect(forced).toMatch(/\.bmark::before[^{]*\{ background-color: CanvasText !important; \}/);
+		expect(forced).toMatch(
+			/\.side a\[aria-current="page"\][^{]*\{ background: Highlight !important;/
+		);
+		expect(STYLE).toMatch(
+			/^#scroll:has\(\.tx-follow:not\(\[hidden\]\)\)[^{]*\{ scroll-padding-bottom:/m
+		);
 	});
 
 	it('is the CSS files in src/styles/, each named once in SHEETS, in the cascade’s order, each a whole number of rules', () => {
