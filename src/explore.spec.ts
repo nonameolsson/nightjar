@@ -15,7 +15,6 @@ import {
 } from './explore.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
-import { localMidnightAfter } from './limit.js';
 import { explorePrompt, type ExploreAnswer } from './prompt.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import type { Entry } from './spend.js';
@@ -455,11 +454,13 @@ describe('nightjar explore', () => {
 	);
 
 	it('pauses on the daily limit until the next local midnight, and names the limit, so --watch goes on once a raised one leaves room (docs/adr/0067)', async () => {
+		// noon on the machine's own clock, so the next midnight is the 2nd's in any time zone
+		const noon = new Date(2026, 11, 1, 12);
 		// spent past the limit, and up to less than a Session's dollar from it
 		for (const costUsd of [5, 4.5]) {
-			const { spend, deps } = exploring(ready(), explored(), { dailyUsd: 5 });
+			const { spend, deps } = exploring(ready(), explored(), { dailyUsd: 5, now: () => noon });
 			spend.record({
-				at: NOW.toISOString(),
+				at: noon.toISOString(),
 				repo: 'o/app',
 				feature: '1',
 				ticket: null,
@@ -471,7 +472,7 @@ describe('nightjar explore', () => {
 			});
 			expect(await exploreIssue(deps, '42')).toMatchObject({
 				code: 1,
-				resetsAt: localMidnightAfter(NOW),
+				resetsAt: new Date(2026, 11, 2).getTime() / 1000,
 				limit: { limit: 'daily', usd: 5 }
 			});
 		}

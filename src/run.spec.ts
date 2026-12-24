@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { statusFile } from './fakes/status.js';
 import {
 	causeWords,
 	readRun,
@@ -526,11 +527,9 @@ describe('readRun', () => {
 	});
 
 	it('reads why the person’s settings do not load while a run goes on, and none once the run has stopped', () => {
-		const root = fixture('format-1-with-slots');
-		const path = join(root, '.factory', 'status.json');
-		const written = z.looseObject({}).parse(JSON.parse(readFileSync(path, 'utf8')));
+		const root = fixture('never');
 		const settingsFault = 'config.json: dailyUsd: a dollar amount above 0';
-		writeFileSync(path, JSON.stringify({ ...written, settingsFault }));
+		statusFile(root, { settingsFault });
 		const read = supported(readRun(root, { alive: live, now }));
 		expect(read.settingsFault).toBe(settingsFault);
 		expect(runBanners(read, now(), 'UTC')).toMatchObject([{ kind: 'warning', settings: true }]);

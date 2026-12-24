@@ -1,4 +1,5 @@
 // The Settings page of `nightjar ui` (/settings): Your settings, a field for every key of the person's config.json, marked as the default or set by them; a save of them and its Undo, in the browser and on the server; Repo settings, the keys factory.json sets with the schema's descriptions; each part's own fault; and the sidebar's Settings entry.
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -642,7 +643,8 @@ describe('what the run going says beside Your settings', () => {
 		expect(notes(page())).toEqual({});
 		run({ flags: { parallel: 3 } }, 'off');
 		expect(notes(page())).toEqual({});
-		run({ flags: { parallel: 3 }, pid: 2 ** 22 });
+		// a pid that has just exited, so no machine has it alive
+		run({ flags: { parallel: 3 }, pid: spawnSync(process.execPath, ['-e', '']).pid });
 		expect(notes(page())).toEqual({});
 	});
 

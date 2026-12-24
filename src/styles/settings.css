@@ -2,7 +2,8 @@
 /* the page keeps a measure, as Today's column does, and its own lines of prose a shorter one. Under the page's title, a part's head is a step smaller and a group's of Your settings a step smaller again, with more room above it than below */
 .set-part { margin-top: var(--space-8); max-width: 60rem; }
 .set-part > h2 { font-size: var(--text-lg); font-weight: 600; margin: 0; }
-.set-lead, .set-part .wm-line { max-width: 75ch; }
+/* the path of config.json is one long word, which breaks rather than widen a phone's page */
+.set-lead, .set-part .wm-line { max-width: 75ch; overflow-wrap: anywhere; }
 .set-group { margin-top: var(--space-6); }
 .set-group > h3 { font-size: var(--text-base); font-weight: 600; margin: 0; }
 .set-group > .wm-line { margin: var(--space-0_5) 0 0; }

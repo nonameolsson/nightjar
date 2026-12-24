@@ -11,7 +11,7 @@ Change a limit in the repo's [`factory.json`](configure.md#every-key):
 "review": { "usd": 5 }
 ```
 
-The spend per day is yours, not the repo's. It is in [your config.json](settings.md), and no repo can raise it. A running [`--watch`](reference/cli.md#nightjar-build) picks up a change of it by itself, as it does your Usage reserve, Slots and pace. Your `assignee`, `profile` and `app` need a restart ([When a change counts](settings.md#when-a-change-counts)). What a cap and the Daily limit do is in [What it may spend, and when it waits](learn/spending-and-waiting.md).
+The spend per day is yours, not the repo's. It is in [your config.json](settings.md), and no repo can raise it. A running [`--watch`](reference/cli.md#nightjar-build) picks up a change of it by itself; [When a change counts](settings.md#when-a-change-counts) says which of your settings need a restart. What a cap and the Daily limit do is in [What it may spend, and when it waits](learn/spending-and-waiting.md).
 
 ### A Ticket
 
