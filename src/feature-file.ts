@@ -2,6 +2,7 @@
 import {
 	emptySettings,
 	hasAcceptanceCriteria,
+	inCode,
 	isTakes,
 	TAKES_RULE,
 	takesOf
@@ -24,7 +25,6 @@ export interface FeaturePlan {
 const TITLE = /^#\s+(.*\S)\s*$/;
 const TICKET = /^##\s+Ticket\s+(\S+?):\s*(.*?)\s*$/i;
 const BLOCKED_BY = /^(?:\*\*)?Blocked by:(?:\*\*)?(.*)$/i;
-const FENCE = /^\s*(```|~~~)/;
 
 const tidy = (lines: readonly string[]) => lines.join('\n').trim();
 
@@ -38,12 +38,9 @@ interface Section {
 
 // The index of the line where the first Ticket begins, outside a code fence; the number of lines when there is none.
 export function firstTicketLine(lines: readonly string[]): number {
-	let fenced = false;
-	for (const [i, line] of lines.entries()) {
-		if (FENCE.test(line)) fenced = !fenced;
-		if (!fenced && TICKET.test(line)) return i;
-	}
-	return lines.length;
+	const code = inCode(lines);
+	const at = lines.findIndex((line, i) => code[i] !== true && TICKET.test(line));
+	return at === -1 ? lines.length : at;
 }
 
 // The Feature and its Tickets, or a FeatureFileError that names every fault with its line.
@@ -59,11 +56,10 @@ export function readFeatureFile(text: string): FeaturePlan {
 	}
 	const featureLines: string[] = [];
 	const sections: Section[] = [];
-	let fenced = false;
+	const code = inCode(lines);
 	lines.forEach((line, i) => {
 		if (i <= first) return;
-		if (FENCE.test(line)) fenced = !fenced;
-		const heading = fenced ? null : TICKET.exec(line);
+		const heading = code[i] === true ? null : TICKET.exec(line);
 		if (heading) {
 			sections.push({ number: heading[1] ?? '', title: heading[2] ?? '', line: i + 1, lines: [] });
 		} else (sections.at(-1)?.lines ?? featureLines).push(line);

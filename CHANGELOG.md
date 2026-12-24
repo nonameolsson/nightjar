@@ -8,6 +8,14 @@ See on each row of Your move why the build stopped, with a button for what to do
 
 A row with something to fix leads with its pull request, or with See why, and Give the Go comes after. When several rows ask the same of you, it is said once above them. Only machine problems can be given the Go all at once. The header on Today says what is building now and takes you there. A Go you give shows its place in line, and a double-click no longer gives one.
 
+## 2026-12-24 — Fixed — Code blocks that show a fence in a Ticket
+
+Show one kind of code fence inside another in a Feature or a Ticket, and Nightjar still finds the headings and criteria after it.
+
+Before, a block in backticks that held a line of tildes, or the other way round, was read as if it never ended. Nightjar then said the Ticket had no acceptance criteria, or missed the Tickets below it. A schedule Source whose cron time is a word such as `toString` now gets the usual message about its five fields, in place of a crash.
+
+Feature: #1456.
+
 ## 2026-12-24 — Added — The properties Workflow
 
 Have a build find what must hold for every input your code can get, and try to break it with property tests.

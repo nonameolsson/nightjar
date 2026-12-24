@@ -36,8 +36,7 @@ The Causes fall into five **families**, by the kind of move they ask of you. Rea
 
 The moves only you can make come first. [`nightjar ui`](../reference/cli.md#nightjar-ui) groups what waits on you by family, in this order ([Your move](../ui.md#your-move)).
 
-<details>
-<summary>Every Cause, and its move</summary>
+## Every Cause, and its move
 
 | Cause | Family | Nightjar records it when | Your move |
 | --- | --- | --- | --- |
@@ -56,8 +55,6 @@ The moves only you can make come first. [`nightjar ui`](../reference/cli.md#nigh
 | [Tripwire](trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it) | Held for safety | the branch changes what judges it, and no Ticket asked | Read the Tripwires on the pull request. Undo a change you do not want, or name its file in the Feature, then give the Go again. |
 | Secret found | Held for safety | [the Code host refused a push](../pull-request.md#a-secret-the-code-host-refuses) that holds a secret | Remove the secret from the branch's history, then give the Go again. |
 | Cause unknown | Cause unknown | nothing recorded one: a hand-back from before Causes, or a fault Nightjar cannot place | Read the reason and the Next step, then do what they ask. |
-
-</details>
 
 ## Four stops on one Feature
 
