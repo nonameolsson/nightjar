@@ -2,6 +2,14 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-24 — Added — Change your settings in nightjar ui
+
+See your settings and the repo's in `nightjar ui`, change your own, and have a running `nightjar build --watch` pick them up.
+
+Open **Settings** in the sidebar. Change a field, read what will change and press **Save**, or press **Undo** to put the old values back. A new limit or pace counts with no restart, whether you save it on the page or edit `config.json` by hand, and it can end a Pause on your Daily limit or Usage reserve. `assignee`, `profile` and `app` still need a restart. On your phone you can change limits and pace, and nothing else.
+
+Feature: #1410. Decision: `docs/adr/0067-the-page-edits-settings-and-a-running-nightjar-picks-up-the-persons-own.md`.
+
 ## 2026-12-23 — Fixed — nightjar ui in narrow windows and high contrast
 
 Read the Fleet in a small window and the Survey on a phone, with no title drawn over a mark and no card cut off.
