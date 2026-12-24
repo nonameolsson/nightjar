@@ -15,7 +15,7 @@ Such a run has no Home repo. It builds the person's Features in every repo of th
 - **A Feature stays within its owner.** A `**Repo:**` line may name another repo of the owner the Feature lives under. One that names another owner's repo hands the Feature back with the reason, even when both owners are listed: the people trusted in one are not those trusted in the other.
 - **The person's checkouts are left alone.** Every repo is fetched into `~/.nightjar/repos/`, and its `factory.json` is read from the default branch, never from a checkout with edits of its own. The run's own files (its status, its log, when it last looked for merges) go under `~/.nightjar/`.
 - **An issue has its full name.** Nightjar always writes `owner/name#N`. A person may type `N` alone inside a checkout of a listed owner's repo, where it is that repo's issue. Anywhere else a bare number is refused, with the full form.
-- **Commands work from any folder.** `build`, `explore`, `sweep`, `ui`, `mcp`, `logbook`, `diagnose`, `doctor` and `preflight` need no checkout. `create`, `survey`, `retro`, `intake` and `repair-ledger` work on one repo: the one `--repo owner/name` names, else the checkout's. Either way they work on Nightjar's own clone of it, where its runs are recorded. `init` still needs a checkout, as it writes files the person commits.
+- **Commands work from any folder.** `build`, `explore`, `sweep`, `ui`, `mcp`, `logbook`, `diagnose`, `doctor` and `preflight` need no checkout. `create`, `survey`, `retro`, `intake` and `repair-ledger` work on one repo: the one `--repo owner/name` names, else the checkout's. Either way they work on Nightjar's own clone of it, where its runs are recorded, and print which copy they read. `init` still needs a checkout, as it writes files the person commits.
 - **The page treats repos as equals.** `nightjar ui` shows the whole run, and lists first the repos with the most that needs the person.
 - **One login, one day's limit.** `profile`, `dailyUsd` and the Pause are the run's, across every owner, as they are across repos (ADR 0022, ADR 0019).
 
@@ -27,6 +27,7 @@ This amends ADR 0022 and ADR 0026, whose Home repo and agreement check now hold 
 - **The Signal names and `trusted` list in the person's `config.json`.** Rejected: they would no longer be committed or reviewed, and two people on one team could differ.
 - **Every repo where the person is assigned an issue.** Rejected: anyone could assign them an issue and so run code on their machine.
 - **A `profile` and a `dailyUsd` per owner.** Rejected for now: a Pause and the day's limit would each have to be kept per owner, and nobody has needed owners billed apart.
+- **The one-repo commands read the code from the person's checkout, and the history from the clone.** Rejected: `survey` and `intake` would see work not merged yet, but one command would mix two versions of a repo, and its answer would depend on the folder it is run in.
 - **Azure DevOps as well.** Rejected for now: its work items belong to a project, not to a repo, so no repo speaks for a Feature that names none. It keeps its Home repo, and one run does not mix the two.
 
 ## Consequences
