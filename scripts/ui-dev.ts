@@ -2471,9 +2471,22 @@ const page = () =>
 	});
 // a stand-in's wait, as long as a call to the Code host takes
 const slowly = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+// Settings (/settings) reads a mock config.json, never the developer's own
+mkdirSync(join(root, 'nightjar'), { recursive: true });
+writeFileSync(
+	join(root, 'nightjar', 'config.json'),
+	JSON.stringify({
+		app: { id: 123456, keyFile: '/home/ann/.config/nightjar/app.pem' },
+		dailyUsd: 25,
+		parallel: 2,
+		usageReserve: 20
+	})
+);
+
 const ui = await startUi({
 	root,
 	now: clock,
+	env: { ...process.env, XDG_CONFIG_HOME: root },
 	// a one-shot read takes any free port, beside a dev server on its own
 	port: get === undefined ? Number(process.env.PORT ?? UI_PORT) : 0,
 	// the Code host, read-only, as `nightjar ui` opens it from factory.json's codeHost

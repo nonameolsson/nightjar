@@ -78,14 +78,21 @@ const detailPages = async () => {
 };
 
 describe('the sidebar of nightjar ui', () => {
-	it('holds the mark, the views, Workflows and the Changelog, then the Tracker and Pull requests, in one nav landmark', async () => {
+	it('holds the mark, the views, Workflows, the Changelog and Settings, then the Tracker and Pull requests, in one nav landmark', async () => {
 		const page = await get('/');
 		expect(page.match(/<nav\b/g)).toHaveLength(1);
 		const nav = sideOf(page);
 		expect(nav).toMatch(
 			/^<nav class="side" aria-label="Views and pages"><p class="mark">nightjar<\/p>/
 		);
-		expect(entries(nav)).toEqual([...VIEWS, 'Workflows', 'Changelog', 'Tracker', 'Pull requests']);
+		expect(entries(nav)).toEqual([
+			...VIEWS,
+			'Workflows',
+			'Changelog',
+			'Settings',
+			'Tracker',
+			'Pull requests'
+		]);
 	});
 
 	it('marks Today current on the page, each view linking to its own hash', async () => {
@@ -137,7 +144,7 @@ describe('the sidebar of nightjar ui', () => {
 		);
 		expect(nav).toMatch(/<a class="away" [^>]*target="_blank"[^>]*>Pull requests<span class="sr">/);
 		const bare = sideOf(noSessionPage('s-1', NO_LINKS));
-		expect(entries(bare)).toEqual([...VIEWS, 'Workflows', 'Changelog']);
+		expect(entries(bare)).toEqual([...VIEWS, 'Workflows', 'Changelog', 'Settings']);
 		expect(bare).not.toContain('Elsewhere');
 	});
 

@@ -30,37 +30,83 @@ const AppSchema = z.strictObject({
 		.refine(isAbsolute, "the absolute path of the App's private key file")
 });
 
+// Each key's description is its one line on the Settings page of `nightjar ui`; its `meta` comes last, so the key's own schema carries it.
 const PersonConfigSchema = z.strictObject({
-	app: AppSchema.optional(),
-	dailyUsd: z.number().positive('a dollar amount above 0').optional(),
+	app: AppSchema.optional().meta({
+		description:
+			'The Nightjar App Nightjar acts on GitHub through: its ID and the absolute path of its private key file. Change it with `nightjar app`.'
+	}),
+	dailyUsd: z.number().positive('a dollar amount above 0').optional().meta({
+		description:
+			'The Daily limit: the estimated spend in dollars per local day at which a run pauses. It counts per repo.'
+	}),
 	pollSeconds: z
 		.number()
 		.min(MIN_POLL_SECONDS, `at least ${String(MIN_POLL_SECONDS)} seconds`)
-		.optional(),
+		.optional()
+		.meta({
+			description: `How often, in seconds, \`--watch\` looks again when idle; at least ${String(MIN_POLL_SECONDS)}.`
+		}),
 	parallel: z
 		.number()
 		.int(`a whole number from 1 to ${String(MAX_PARALLEL)}`)
 		.min(1, `a whole number from 1 to ${String(MAX_PARALLEL)}`)
 		.max(MAX_PARALLEL, `a whole number from 1 to ${String(MAX_PARALLEL)}`)
-		.optional(),
-	stuckMinutes: z.number().positive('a number of minutes above 0').optional(),
+		.optional()
+		.meta({
+			description: `How many Slots a run holds: the Features built at once, 1 to ${String(MAX_PARALLEL)}.`
+		}),
+	stuckMinutes: z.number().positive('a number of minutes above 0').optional().meta({
+		description:
+			'The minutes a Building Build may write nothing before the Fleet shows it as Stuck.'
+	}),
 	costlyShare: z
 		.number()
 		.gt(0, 'a share of the cap above 0 and at most 1, such as 0.8')
 		.max(1, 'a share of the cap above 0 and at most 1, such as 0.8')
-		.optional(),
-	assignee: z.string().regex(/\S/, 'a login on the Tracker').optional(),
-	profile: z.string().regex(/\S/, 'a Claude profile: a name, a path, or default').optional(),
+		.optional()
+		.meta({
+			description:
+				'The share of its cap running work may pass before the Fleet shows its Build as Costly, above 0 up to 1.'
+		}),
+	assignee: z.string().regex(/\S/, 'a login on the Tracker').optional().meta({
+		description: 'The login on the Tracker whose Features a run builds.'
+	}),
+	profile: z.string().regex(/\S/, 'a Claude profile: a name, a path, or default').optional().meta({
+		description: 'The Claude login the Sessions use: a name, a path, or `default`.'
+	}),
 	usageReserve: z
 		.number()
 		.int(`a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
 		.min(0, `a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
 		.max(MAX_USAGE_RESERVE, `a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
-		.optional(),
-	useOverage: z.boolean('true or false').optional(),
-	pauseMinutes: z.number().positive('a number of minutes above 0').optional(),
-	backoffSeconds: z.number().positive('a number of seconds above 0').optional()
+		.optional()
+		.meta({
+			description:
+				'The Usage reserve: the percent of each usage limit window Nightjar leaves for your own use of Claude.'
+		}),
+	useOverage: z.boolean('true or false').optional().meta({
+		description: 'Whether Nightjar may spend past your plan into paid overage, which is billed.'
+	}),
+	pauseMinutes: z.number().positive('a number of minutes above 0').optional().meta({
+		description:
+			'How long, in minutes, `--watch` waits after a Pause that gave no reset time before it looks again.'
+	}),
+	backoffSeconds: z.number().positive('a number of seconds above 0').optional().meta({
+		description:
+			'How long, in seconds, the first Rate limit with no reset time pauses a run; each later one doubles it.'
+	})
 });
+
+// A key config.json may set.
+export type PersonKey = keyof z.infer<typeof PersonConfigSchema>;
+
+// Every key config.json may set, in the schema's order, each with the schema's one line on it.
+export const PERSON_KEYS: readonly { readonly key: PersonKey; readonly description: string }[] =
+	PersonConfigSchema.keyof().options.map((key) => ({
+		key,
+		description: PersonConfigSchema.shape[key].description ?? ''
+	}));
 
 export interface PersonConfig {
 	// the Nightjar App Nightjar acts on GitHub through, as config.json names it; NIGHTJAR_APP_ID and NIGHTJAR_APP_KEY_FILE win over it (appSetting)
@@ -158,20 +204,14 @@ export function appSetting(env: Env): AppSetting | null {
 export const slotsFor = (flag: number | undefined, person: PersonConfig): number =>
 	flag ?? person.parallel;
 
-// The person's settings, the defaults where the file is missing or silent, or a ConfigError naming each wrong field.
-export function loadPersonConfig(env: Env): PersonConfig {
+// The keys the person's file sets and no other, none where it is missing, or a ConfigError naming each wrong field.
+export function readPersonConfig(env: Env): z.infer<typeof PersonConfigSchema> {
 	const path = personConfigPath(env);
 	let text: string;
 	try {
 		text = readFileSync(path, 'utf8');
 	} catch {
-		return {
-			dailyUsd: DEFAULT_DAILY_USD,
-			pollSeconds: DEFAULT_POLL_SECONDS,
-			parallel: DEFAULT_PARALLEL,
-			stuckMinutes: DEFAULT_STUCK_MINUTES,
-			costlyShare: DEFAULT_COSTLY_SHARE
-		};
+		return {};
 	}
 	let value: unknown;
 	try {
@@ -185,6 +225,11 @@ export function loadPersonConfig(env: Env): PersonConfig {
 			parsed.error.issues.map((i) => `${path}: ${where(i.path)}${i.message}`).join('\n')
 		);
 	}
+	return parsed.data;
+}
+
+// The person's settings, the defaults where the file is missing or silent, or a ConfigError naming each wrong field.
+export function loadPersonConfig(env: Env): PersonConfig {
 	const {
 		app,
 		dailyUsd = DEFAULT_DAILY_USD,
@@ -198,7 +243,7 @@ export function loadPersonConfig(env: Env): PersonConfig {
 		useOverage,
 		pauseMinutes,
 		backoffSeconds
-	} = parsed.data;
+	} = readPersonConfig(env);
 	return {
 		dailyUsd,
 		pollSeconds,

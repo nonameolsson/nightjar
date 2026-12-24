@@ -328,6 +328,7 @@ import { viewPatch, viewPatched } from './view-patch.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
 import { CHANGELOG_PATH, changelogMain, shippedChangelog } from './ui-changelog.js';
+import { SETTINGS_PATH, settingsMain } from './ui-settings.js';
 import { lookAnswer } from './ui-look.js';
 import { packageVersion, VERSION_FUNCTIONS } from './version.js';
 import * as docsSearch from './handbook/search.js';
@@ -4177,8 +4178,8 @@ function sideCountsNow(
 	return sideCountsOf(view, all, lists, repos, fleet);
 }
 
-// Where a page stands in the sidebar: the page itself (`views`), whose script marks the view in view; a Workflow page or its 404 (`workflows`); the Changelog (`changelog`); or a page of one Feature or Session (`none`), which marks no entry
-type Place = 'views' | 'workflows' | 'changelog' | 'none';
+// Where a page stands in the sidebar: the page itself (`views`), whose script marks the view in view; a Workflow page or its 404 (`workflows`); the Changelog (`changelog`); Settings (`settings`); or a page of one Feature or Session (`none`), which marks no entry
+type Place = 'views' | 'workflows' | 'changelog' | 'settings' | 'none';
 
 // The Nightjar that runs, which the sidebar's Changelog link carries for What's new (src/browser/whats-new.ts)
 const RUNNING = packageVersion();
@@ -4375,7 +4376,7 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 		away(links.pulls, html`Pull requests`, 'Open the pull requests on the Code host')
 	]);
 	const foot = html`<div class="side-foot">${out === '' ? html`` : html`<ul aria-label="Elsewhere">${out}</ul>`}${SWITCHES}${runSlot(counts)}</div>`;
-	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p>${repos.pick}<div class="side-in"><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li><li><a href="${CHANGELOG_PATH}" data-running="${escape(RUNNING)}"${place === 'changelog' ? ' aria-current="page"' : ''}>Changelog${NEW_MARK}</a></li></ul>${foot}</div></nav>`;
+	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p>${repos.pick}<div class="side-in"><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li><li><a href="${CHANGELOG_PATH}" data-running="${escape(RUNNING)}"${place === 'changelog' ? ' aria-current="page"' : ''}>Changelog${NEW_MARK}</a></li><li><a href="${SETTINGS_PATH}"${place === 'settings' ? ' aria-current="page"' : ''}>Settings</a></li></ul>${foot}</div></nav>`;
 }
 
 // Each view's name in the run header, its icon on a wash of its hue, as the sidebar's current entry is; the page shows the open view's (src/ui-style.ts). The sidebar already says which view is current, so a screen reader hears it there
@@ -5567,6 +5568,20 @@ export function changelogPage(
 	);
 }
 
+// `/settings`: Your settings and Repo settings, each file read again on every request; no live state, so no event stream. `env` says where the person's file is and whether it names the App.
+export function settingsPage(
+	root: string,
+	env: Env,
+	links: Links = NO_LINKS,
+	counts: SideCounts = NO_SIDE_COUNTS
+): string {
+	return shell('nightjar: Settings', html`Settings`, settingsMain(root, env), links, {
+		place: 'settings',
+		counts,
+		help: { place: 'settings', from: SETTINGS_PATH }
+	});
+}
+
 // `/workflows/<anchor>`: one Workflow, what it adds to the build loop and its map, read again on every request; 404 when factory.json has no Workflow at the anchor
 export async function workflowPage(
 	root: string,
@@ -6412,6 +6427,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			);
 		} else if (pathOf(req.url) === CHANGELOG_PATH) {
 			sendPage(req, res, 200, false, changelogPage(linksFor(o.root, origin), sideNow()));
+		} else if (pathOf(req.url) === SETTINGS_PATH) {
+			const page = settingsPage(o.root, o.env ?? process.env, linksFor(o.root, origin), sideNow());
+			sendPage(req, res, 200, false, page);
 		} else if (pathOf(req.url).startsWith(html`${TEMPLATES_PATH}/`)) {
 			// one segment after the templates' path, decoded, which names a shipped template
 			let name: string | null;

@@ -1188,6 +1188,17 @@ describe('the page stylesheet', () => {
 	});
 });
 
+describe('the Settings page', () => {
+	it('gives Settings an icon and a hue of its own, and stacks a setting’s key over its value on a phone', () => {
+		expect(STYLE).toContain(
+			':is(.side .side-pages a[href="/settings"], [data-place="settings"]) { --ico: var(--ico-settings); --nav: var(--nav-blue); }'
+		);
+		expect(STYLE).toContain('--ico-settings: url(');
+		expect(STYLE).toMatch(/^\.set-row \{[^}]*grid-template-columns: minmax\(0, 12rem\)/m);
+		expect(STYLE).toContain('\t.set-row { grid-template-columns: minmax(0, 1fr); }');
+	});
+});
+
 describe('the marks of a failure the Session recovered from', () => {
 	it('draws the recovered mark and the Failure class in the muted ink, with no fault hue', () => {
 		const rules = (name: string) =>

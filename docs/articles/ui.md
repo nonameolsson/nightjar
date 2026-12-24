@@ -21,7 +21,7 @@ The views are down a sidebar at the left. At its foot are two switches, and each
 
 What is building, what it cost and the Transcripts come from `.factory/`. The Queue, Waiting on you and the Shelf come from your Tracker, read when the page opens and once a minute. So the page works while Nightjar is off.
 
-The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows** and **Changelog**. Each has its own icon and colour, which it keeps wherever the page names it. In Dusk the icons share one colour. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features to look at, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
+The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows**, **Changelog** and **Settings**. Each has its own icon and colour, which it keeps wherever the page names it. In Dusk the icons share one colour. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features to look at, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
 
 The **?** button at the top of every view opens **How this works**, which explains that view and links to [the Handbook](#the-handbook).
 
@@ -207,6 +207,20 @@ Entries are grouped by release: **Unreleased** first, then each version, newest 
 **New** marks what changed since you last looked. After you upgrade, the sidebar's Changelog link shows **New** until you open the page. There, each entry of a release newer than the one you last saw is marked **New**. An Unreleased entry is never marked.
 
 Each browser keeps its own place, so another browser or a cleared one starts fresh. The first time a browser opens any page, it marks nothing.
+
+## Settings
+
+The **Settings** page (`/settings`) shows what Nightjar runs with here. It reads both files on every request, and only shows them: to change a setting, edit its file.
+
+**Your settings** lists every key of [your own settings](settings.md), with its value and one line on what it does. Each is marked **default** or **set by you**.
+
+- The Daily limit counts per repo.
+- `app` shows the App's ID and the path of its private key file, never the key. [`nightjar app`](reference/cli.md#nightjar-app) changes it.
+- When `NIGHTJAR_APP_ID` and `NIGHTJAR_APP_KEY_FILE` are set for [`nightjar ui`](reference/cli.md#nightjar-ui), the page says they win.
+
+**Repo settings** lists the keys your [`factory.json`](configure.md) sets, with their values. Each Workflow links to [the Workflows page](#the-workflows-page).
+
+When a file does not load, its part of the page says why, and the other part still shows.
 
 ## A Feature's page: Copy Case file
 

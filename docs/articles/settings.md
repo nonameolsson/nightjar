@@ -11,6 +11,8 @@ What is yours rather than the repo's, such as how much Nightjar may spend a day 
 
 Nightjar refuses to start when the file is not JSON or a key is wrong or unknown, and names each one. `doctor` lists what it read.
 
+To see each value, and whether you or the default set it, open [the Settings page of `nightjar ui`](ui.md#settings).
+
 ## Every key
 
 | Key | Default | What it does |

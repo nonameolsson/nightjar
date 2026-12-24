@@ -4,7 +4,14 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BACKOFF_MS, backoffMsOf, PAUSE_MS, pauseMsOf } from './queue.js';
 import { ConfigError } from './config.js';
-import { appSetting, loadPersonConfig, personConfigPath, slotsFor } from './person-config.js';
+import {
+	appSetting,
+	loadPersonConfig,
+	PERSON_KEYS,
+	personConfigPath,
+	readPersonConfig,
+	slotsFor
+} from './person-config.js';
 
 let dir: string;
 beforeEach(() => {
@@ -23,6 +30,26 @@ describe('personConfigPath', () => {
 			'/xdg/nightjar/config.json'
 		);
 		expect(personConfigPath({ HOME: '/home/ann' })).toBe('/home/ann/.config/nightjar/config.json');
+	});
+});
+
+describe('readPersonConfig', () => {
+	it('gives only the keys the file sets, none where there is no file, and names a wrong one', () => {
+		expect(readPersonConfig({ HOME: dir })).toEqual({});
+		write(join(dir, '.config'), { dailyUsd: 60, useOverage: false });
+		expect(readPersonConfig({ HOME: dir })).toEqual({ dailyUsd: 60, useOverage: false });
+		write(join(dir, '.config'), { dailyUsd: -1 });
+		expect(() => readPersonConfig({ HOME: dir })).toThrow(ConfigError);
+		expect(() => readPersonConfig({ HOME: dir })).toThrow(/dailyUsd: a dollar amount above 0/);
+	});
+});
+
+describe('PERSON_KEYS', () => {
+	it('lists each key once, each with a description, the Daily limit’s saying it counts per repo', () => {
+		const keys = PERSON_KEYS.map((k) => k.key);
+		expect(new Set(keys).size).toBe(keys.length);
+		for (const { key, description } of PERSON_KEYS) expect(description, key).toMatch(/\S/);
+		expect(PERSON_KEYS.find((k) => k.key === 'dailyUsd')?.description).toContain('per repo');
 	});
 });
 
