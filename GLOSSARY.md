@@ -377,11 +377,11 @@ Said of a failed **Tool call** when the **Session** worked past it, as a later c
 _Avoid_: fixed, resolved, retried, harmless
 
 **Home repo**:
-The repo a run is started in, whose `factory.json` gives the run its **Tracker**, its person, its **Signal** names and its trusted logins. A run builds in another repo only where that repo's own `factory.json` agrees on these (ADR 0022). A run whose person lists owners in their own settings has none (ADR 0062).
+The repo a run is started in, whose `factory.json` gives the run its **Tracker**, its person, its **Signal** names and its trusted logins. A run builds in another repo only where that repo's own `factory.json` agrees on these (ADR 0022). A run whose person lists owners in their own settings has none (ADR 0065).
 _Avoid_: main repo, root repo, primary repo
 
 **Reach**:
-The repos one run may build in: its **Home repo**, the others of that repo's Azure DevOps project or GitHub owner, or every repo of the GitHub owners a person lists in their own settings (ADR 0062).
+The repos one run may build in: its **Home repo**, the others of that repo's Azure DevOps project or GitHub owner, or every repo of the GitHub owners a person lists in their own settings (ADR 0065).
 _Avoid_: scope, coverage, allowlist
 
 **Build**:
