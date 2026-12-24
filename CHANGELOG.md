@@ -2,13 +2,13 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
-## 2026-12-24 — Added — Change your settings in nightjar ui
+## 2026-12-24 — Fixed — What a Workflow's Step leaves for you
 
-See your settings and the repo's in `nightjar ui`, change your own, and have a running `nightjar build --watch` pick them up.
+See in the draft pull request what each Step of a Workflow left for you to decide.
 
-Open **Settings** in the sidebar, change a field, read what will change and press **Save**, or press **Undo** to put the old values back. A new limit or pace counts with no restart, whether you save it on the page or edit `config.json` by hand, and it can end a Pause on your Daily limit or Usage reserve. Turning on `useOverage` ends a Pause on paid overage. `assignee`, `profile` and `app` still need a restart. On your phone you can change limits and pace, and nothing else.
+Before, a Step that finished with only such items left was listed as done, and the items were dropped. Now the draft lists them under the Step, and its Your move box counts them in one line. They do not hold the draft back.
 
-Feature: #1410. Decision: `docs/adr/0067-the-page-edits-settings-and-a-running-nightjar-picks-up-the-persons-own.md`.
+Feature: #1456.
 
 ## 2026-12-24 — Fixed — Code blocks that show a fence in a Ticket
 
@@ -17,6 +17,14 @@ Show one kind of code fence inside another in a Feature or a Ticket, and Nightja
 Before, a block in backticks that held a line of tildes, or the other way round, was read as if it never ended. Nightjar then said the Ticket had no acceptance criteria, or missed the Tickets below it. A schedule Source whose cron time is a word such as `toString` now gets the usual message about its five fields, in place of a crash.
 
 Feature: #1456.
+
+## 2026-12-24 — Added — Change your settings in nightjar ui
+
+See your settings and the repo's in `nightjar ui`, change your own, and have a running `nightjar build --watch` pick them up.
+
+Open **Settings** in the sidebar, change a field, read what will change and press **Save**, or press **Undo** to put the old values back. A new limit or pace counts with no restart, whether you save it on the page or edit `config.json` by hand, and it can end a Pause on your Daily limit or Usage reserve. Turning on `useOverage` ends a Pause on paid overage. `assignee`, `profile` and `app` still need a restart. On your phone you can change limits and pace, and nothing else.
+
+Feature: #1410. Decision: `docs/adr/0067-the-page-edits-settings-and-a-running-nightjar-picks-up-the-persons-own.md`.
 
 ## 2026-12-24 — Added — The properties Workflow
 

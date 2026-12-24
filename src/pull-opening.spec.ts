@@ -23,6 +23,7 @@ const NOTHING: LeftToAPerson = {
 	issues: [],
 	unfixed: 0,
 	unverified: [],
+	steps: null,
 	red: null,
 	onBase: 0,
 	waiting: [],
@@ -99,6 +100,18 @@ describe('Your move', () => {
 			})
 		);
 		expect(line).toBe("> - Settle the Review's issue on `a.ts` in [Review](#review).");
+	});
+
+	it('counts what the Workflow’s Steps left in one line, linked to its section', () => {
+		const line = (workflow: string, left: number) =>
+			linesOf(yourMove({ ...NOTHING, steps: { workflow, left } }));
+		const words = `the ${termLink('Workflow')}'s ${termLink('Step', 'Steps')} left for you`;
+		expect(line('release', 1)).toEqual([
+			`> - Look at 1 item ${words} ([Workflow \`release\`](#workflow-release)).`
+		]);
+		expect(line('ui_polish', 3)).toEqual([
+			`> - Look at 3 items ${words} ([Workflow \`ui_polish\`](#workflow-ui_polish)).`
+		]);
 	});
 
 	it('names what stopped the build: a red check, one that could not run, Base failures, waiting Tickets, a note and a pause, each with its section', () => {

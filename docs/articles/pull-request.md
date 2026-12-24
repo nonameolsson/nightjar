@@ -22,9 +22,10 @@ Read **Your move** first, when there is one: it is what the build left for you t
 3. **The summary**: the Feature's title, then a table. **Built** names the Tickets built, **Check** says whether the check passed and at which commit, **Review** counts the Reviews, the Review rounds, the criteria met and the issues left to a person, and **Cost** gives the run's estimated cost.
 4. **Check these choices**: where each Ticket's Session guessed, listed by Ticket, in build order ([Assumptions](learn/one-build.md#assumptions-where-the-agent-guessed)).
 5. **Tests no Ticket asked to change**: each existing test the branch edits or deletes that no Ticket or the Feature names. It refuses nothing: check that each one still tests what it did. A new test is not listed.
-6. **The Review**, when it is on. The last Review comes first, with its summary and its acceptance criteria: each one not met or not verified in view, and the met ones folded under **Criteria met**. Then **Still open** lists what it left, and **Settled** lists the issues you picked a Choice on. The rest is folded under **Review history**: each earlier Review and each Review round on one line, with its cost, and each issue the rounds declined once, with why.
-7. **[Tripwires](#tripwires)**, when there are any.
-8. **Cost**, folded: what each Ticket, Step, Review and Review round cost. The total is in the summary's **Cost** row. The models and tokens are in the Logbook and on [`nightjar ui`](reference/cli.md#nightjar-ui), not in the body.
+6. **The Workflow**, when the Feature ran one: how each Step ended, and [what it left for you](workflows.md#see-what-a-step-left-for-you).
+7. **The Review**, when it is on. The last Review comes first, with its summary and its acceptance criteria: each one not met or not verified in view, and the met ones folded under **Criteria met**. Then **Still open** lists what it left, and **Settled** lists the issues you picked a Choice on. The rest is folded under **Review history**: each earlier Review and each Review round on one line, with its cost, and each issue the rounds declined once, with why.
+8. **[Tripwires](#tripwires)**, when there are any.
+9. **Cost**, folded: what each Ticket, Step, Review and Review round cost. The total is in the summary's **Cost** row. The models and tokens are in the Logbook and on [`nightjar ui`](reference/cli.md#nightjar-ui), not in the body.
 
 When the check fails or could not run, a section says so and names the commit. A Conflict fix adds its record under **Conflicts**.
 
@@ -40,6 +41,7 @@ The box lists, one line each:
 - each Review issue left for a person, with the Choice the Review recommends and a link to its thread (see [Pick a Choice](#pick-a-choice));
 - the Review's other issues, when its rounds ran out;
 - each acceptance criterion the Review could not verify;
+- how many items a Workflow's Steps left for you, with a link to the list;
 - a check that failed or could not run;
 - tests that fail on the base too;
 - Tickets left waiting;
