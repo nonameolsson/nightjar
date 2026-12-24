@@ -2,6 +2,14 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-24 — Fixed — Merging while a run is still going
+
+Merge a Feature's pull request while a run still builds it, and the run opens no second draft and asks you nothing.
+
+The run pushes nothing, posts no reply, and writes **Merged** on the Status note. Anything it committed stays on the Feature's local branch, and the note says so. If you close the Feature during a run, before it has a pull request, no draft opens either and the note says **Stopped**. If you close only the pull request, the run opens a new draft and sends no reply to the closed one.
+
+Feature: #1356.
+
 ## 2026-12-23 — Fixed — nightjar ui in narrow windows and high contrast
 
 Read the Fleet in a small window and the Survey on a phone, with no title drawn over a mark and no card cut off.
