@@ -23,9 +23,25 @@ export function liftReserve(
 	const room = reserve === undefined || (held.fill !== null && held.fill < 100 - reserve);
 	if (!room) return;
 	try {
-		o.login.lift(now);
+		o.login.lift(now, 'reserve');
 	} catch (error) {
 		o.say(`could not end the Claude login's pause on your Usage reserve: ${why(error)}`);
+	}
+}
+
+// Takes away the login's Pause on paid overage once the person's `useOverage` allows the spending, so a run goes on before the window resets. One whose paid overage is itself used up stays, as the setting cannot go past it.
+export function liftOverage(
+	useOverage: boolean | undefined,
+	o: Pick<ReserveOptions, 'login' | 'now' | 'say'>
+): void {
+	if (useOverage !== true) return;
+	const now = o.now();
+	const held = o.login.read(now);
+	if (held?.limit !== 'overage' || held.overageUsedUp === true) return;
+	try {
+		o.login.lift(now, 'overage');
+	} catch (error) {
+		o.say(`could not end the Claude login's pause on paid overage: ${why(error)}`);
 	}
 }
 

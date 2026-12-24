@@ -165,15 +165,16 @@ export function watchSettings(
 	return () => clearInterval(timer);
 }
 
-// Whether the settings in force leave room to go on past a Pause on `limit` before its reset. The Daily limit's does once a Session may start under it again; the Usage reserve's once the login no longer holds it, which `lift` (`liftReserve`) settles first: a Session refused before the reserve changed stores the old Pause again when its build ends. One on Claude's own usage limit, or on paid overage, is not the person's setting to end.
+// Whether the settings in force leave room to go on past a Pause on `limit` before its reset. The Daily limit's does once a Session may start under it again; the Usage reserve's once the login no longer holds it; paid overage's once `useOverage` allows the spending and the login no longer holds it. `lift` (`liftReserve`, `liftOverage`) settles the login's first: a Session refused before the setting changed stores the old Pause again when its build ends. One on Claude's own usage limit, or on paid overage that is itself used up, is not the person's setting to end.
 export function leavesRoom(
-	{ limit }: Pick<LimitFacts, 'limit'>,
+	{ limit, overageUsedUp }: Pick<LimitFacts, 'limit' | 'overageUsedUp'>,
 	o: {
 		readonly now: Date;
 		readonly dailyUsd: number;
+		readonly useOverage?: boolean;
 		readonly spend: Pick<Spend, 'today' | 'dayOver' | 'allowance'>;
 		readonly login: Pick<LoginPauses, 'read'>;
-		// takes away the login's Pause on the reserve where the reserve in force leaves the window room
+		// takes away the login's Pause on the reserve or on paid overage where the settings in force let the run go on past it
 		readonly lift: () => void;
 	}
 ): boolean {
@@ -186,8 +187,11 @@ export function leavesRoom(
 		case 'reserve':
 			o.lift();
 			return o.login.read(o.now)?.limit !== 'reserve';
-		case 'usage':
 		case 'overage':
+			if (o.useOverage !== true || overageUsedUp === true) return false;
+			o.lift();
+			return o.login.read(o.now)?.limit !== 'overage';
+		case 'usage':
 			return false;
 	}
 }

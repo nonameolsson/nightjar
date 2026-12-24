@@ -74,7 +74,7 @@ import { RunStatus } from './run-status.js';
 import { spendOver } from './spend.js';
 import { leavesRoom, liveSettings, watchSettings } from './live-settings.js';
 import { rereadPersonConfig } from './person-config.js';
-import { liftReserve, reservedSession } from './reserve.js';
+import { liftOverage, liftReserve, reservedSession } from './reserve.js';
 import { heldSession, runSession, sessionExists, type Session } from './session.js';
 import { LOGBOOK_USAGE, runLogbookCommand } from './logbook-command.js';
 import { DIAGNOSE_USAGE, runDiagnoseCommand } from './diagnose-command.js';
@@ -483,9 +483,13 @@ async function runBuild(
 	host.stopRun?.addEventListener('abort', () => stop.abort(), { once: true });
 	// the Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`)
 	const login = fileLoginPauses(loginPausePath(ready.env));
-	// a Pause an earlier run stored for a larger Usage reserve does not hold this one
-	const lift = () =>
-		liftReserve(settings.inForce().usageReserve, { login, now: clock, say: runSay });
+	// a Pause an earlier run stored for a larger Usage reserve, or on paid overage this one may spend, does not hold this one
+	const lift = () => {
+		const { usageReserve, useOverage } = settings.inForce();
+		const store = { login, now: clock, say: runSay };
+		liftReserve(usageReserve, store);
+		liftOverage(useOverage, store);
+	};
 	lift();
 	// before the queue listens, so status.json and the login's Pause follow a change by the time the queue acts on it
 	settings.onChange(() => {
@@ -849,6 +853,7 @@ async function runBuild(
 			leavesRoom(limit, {
 				now: clock(),
 				dailyUsd: settings.inForce().dailyUsd,
+				useOverage: settings.inForce().useOverage === true,
 				spend,
 				login,
 				lift
