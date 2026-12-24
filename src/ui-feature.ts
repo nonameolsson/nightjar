@@ -190,13 +190,12 @@ export interface Settled {
 	readonly called?: ReadonlySet<string> | null;
 }
 
-// Whether a step holds Give the Go until it is settled (docs/adr/0064): a question only the person can answer (the Preflight's questions, their Open issues of a Review that have Choices), and a Tripwire until each of its files has Keep or Undo. A Review's issue with no question to pick on can't be seen settled, so it holds nothing, as on the Tracker (`settledSteps`, src/step-ticks.ts). Any other step only a build can settle, so it does not hold it either.
+// Whether a step holds Give the Go until it is settled (docs/adr/0064): the person's Open issues of a Review that have Choices, until each has a pick, and a Tripwire until each of its files has Keep or Undo. A Review's issue with no question to pick on can't be seen settled, and a Ticket's question is answered on the Tracker, where the page can't see it done, so neither holds anything, as on the Tracker (`settledSteps`, src/step-ticks.ts). Any other step only a build can settle, so it does not hold it either.
 export function holdsTheGo(
 	step: HandBackStep,
 	open: readonly OpenIssue[],
 	{ picked = new Set(), called = new Set() }: Settled = {}
 ): boolean {
-	if (step.cause === 'question') return true;
 	if (step.cause === 'review')
 		return (
 			picked !== null &&

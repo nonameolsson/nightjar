@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { HTMLElement, Window } from 'happy-dom';
+import { describe, expect, it, vi } from 'vitest';
+import { browserScript } from './browser-script.js';
 import type { LatestBuild } from './builds.js';
 import { caller, TRIPWIRE_PATH, tripwireCallEntry, tripwireCallInput } from './ui-tripwire.js';
 
-// a hand-back of the Review's question first, then a Tripwire on package.json at blob-1 (#1328's facts)
+// a hand-back of the Review's question first, then a Tripwire on package.json at blob-1
 const handed: Pick<LatestBuild, 'state' | 'handBackSteps'> = {
 	state: 'handedBack',
 	handBackSteps: [
@@ -82,5 +84,162 @@ describe('the Logbook entry of a call', () => {
 		expect(caller({ USER: 'ann' })).toBe('ann');
 		expect(caller({ USERNAME: 'bo' })).toBe('bo');
 		expect(caller({})).toMatch(/\S/);
+	});
+});
+
+// src/browser/tripwire.ts, run in a stand-in window over a Tripwire step's two buttons and its line
+describe('a press of Keep this change or Undo it in the browser', () => {
+	interface Sent {
+		readonly url: string;
+		readonly method: string;
+		readonly headers: Readonly<Record<string, string>>;
+		readonly body: string;
+	}
+	interface Answer {
+		readonly ok: boolean;
+		readonly status: number;
+		readonly json: () => Promise<unknown>;
+	}
+	const answers = (status: number, body: unknown): Answer => ({
+		ok: status < 400,
+		status,
+		json: () => Promise.resolve(body)
+	});
+	const STEP = ['keep', 'undo']
+		.map(
+			(call) =>
+				`<button type="button" data-tripwire-call="${call}" data-file="package.json" data-post="/features/8/tripwire">${call}</button>`
+		)
+		.join('');
+
+	// the page with the step drawn, where each post waits until `answer` or `fail` ends it
+	function page() {
+		const window = new Window({
+			url: 'http://127.0.0.1/',
+			settings: { enableJavaScriptEvaluation: true }
+		});
+		const doc = window.document;
+		const draw = () =>
+			`<div id="step">${STEP}<p role="status" data-call-said></p></div><button type="button" id="other">Other</button>`;
+		doc.body.innerHTML = `<main id="panels">${draw()}</main>`;
+		const sent: Sent[] = [];
+		let ends: { answer: (a: Answer) => void; fail: (e: Error) => void } | null = null;
+		const fetch = (url: string, init: Omit<Sent, 'url'>) => {
+			sent.push({ url, method: init.method, headers: init.headers, body: init.body });
+			return new Promise<Answer>((answer, fail) => {
+				ends = { answer, fail };
+			});
+		};
+		Object.assign(window, { fetch });
+		window.eval(browserScript('tripwire').source);
+		const find = (selector: string): HTMLElement => {
+			const found = doc.querySelector(selector);
+			if (found instanceof HTMLElement) return found;
+			throw new Error(`no ${selector}`);
+		};
+		const press = (call: 'keep' | 'undo') => {
+			find(`[data-tripwire-call="${call}"]`).click();
+		};
+		const disabled = () =>
+			[...doc.querySelectorAll('[data-tripwire-call]')].map((b) => b.hasAttribute('disabled'));
+		const said = () => {
+			const line = find('[data-call-said]');
+			return { text: line.textContent, ok: line.getAttribute('data-ok') };
+		};
+		const redraw = () => {
+			const panels = find('#panels');
+			panels.innerHTML = draw();
+			panels.dispatchEvent(new window.Event('head-drawn'));
+		};
+		return {
+			window,
+			sent,
+			find,
+			press,
+			disabled,
+			said,
+			redraw,
+			answer: (a: Answer) => ends?.answer(a),
+			fail: () => ends?.fail(new Error('offline'))
+		};
+	}
+
+	it('posts the file and the call as JSON, holds both buttons while it saves, then says what the call did', async () => {
+		const p = page();
+		p.press('keep');
+
+		expect(p.sent).toEqual([
+			{
+				url: '/features/8/tripwire',
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: '{"file":"package.json","call":"keep"}'
+			}
+		]);
+		expect(p.disabled()).toEqual([true, true]);
+		expect(p.said()).toEqual({ text: 'Saving…', ok: 'true' });
+		// a redraw while it saves keeps the new buttons held, and a second press posts nothing
+		p.redraw();
+		expect(p.disabled()).toEqual([true, true]);
+		p.press('undo');
+		expect(p.sent).toHaveLength(1);
+
+		p.answer(answers(200, { ok: true, said: 'Kept.' }));
+		await vi.waitFor(() => {
+			expect(p.said()).toEqual({ text: 'package.json: Kept.', ok: 'true' });
+		});
+		await vi.waitFor(() => {
+			expect(p.disabled()).toEqual([false, false]);
+		});
+		// the push that follows draws the step afresh, and the line is put back
+		p.redraw();
+		expect(p.said()).toEqual({ text: 'package.json: Kept.', ok: 'true' });
+		p.window.close();
+	});
+
+	it('says why the call was not saved, in the server’s words or by its status, and lets the person press again', async () => {
+		const p = page();
+		p.press('undo');
+		p.answer(answers(409, { ok: false, why: 'open the page again' }));
+		await vi.waitFor(() => {
+			expect(p.said()).toEqual({
+				text: 'Could not save the call on package.json: open the page again',
+				ok: 'false'
+			});
+		});
+		await vi.waitFor(() => {
+			expect(p.disabled()).toEqual([false, false]);
+		});
+
+		p.press('undo');
+		expect(p.sent).toHaveLength(2);
+		p.answer({ ok: false, status: 502, json: () => Promise.reject(new Error('no JSON')) });
+		await vi.waitFor(() => {
+			expect(p.said().text).toBe('Could not save the call on package.json: the page answered 502');
+		});
+		p.window.close();
+	});
+
+	it('says the page did not answer when it cannot be reached', async () => {
+		const p = page();
+		p.press('keep');
+		p.fail();
+		await vi.waitFor(() => {
+			expect(p.said()).toEqual({
+				text: 'Could not save the call on package.json: the page did not answer. Is `nightjar ui` still running?',
+				ok: 'false'
+			});
+		});
+		await vi.waitFor(() => {
+			expect(p.disabled()).toEqual([false, false]);
+		});
+		p.window.close();
+	});
+
+	it('leaves a press on anything else alone', () => {
+		const p = page();
+		p.find('#other').click();
+		expect(p.sent).toEqual([]);
+		p.window.close();
 	});
 });

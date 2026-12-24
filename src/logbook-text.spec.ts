@@ -444,6 +444,11 @@ describe('decisionText', () => {
 				{ kind: 'tripwireUndone', file: 'package.json' },
 				'Undo of package.json asked for: it already stood as its base'
 			],
+			// a Go given while steps were open: the Signal by the repo's own name for it, then each open step
+			[
+				{ kind: 'goRefused', steps: ['Pick a Choice', 'Keep or undo `package.json`'] },
+				'Go handed back with `ready-for-human`, and no build started: still open: Pick a Choice, Keep or undo `package.json`'
+			],
 			[
 				{ kind: 'pullOpened', url: 'https://example.test/pull/1', created: false },
 				'Draft pull request updated: https://example.test/pull/1'

@@ -242,6 +242,8 @@ interface HandBackStep {
 	readonly ticket?: string;
 	// a `note` step's: the Workflow whose note is to read
 	readonly workflow?: string;
+	// a `question` step's: the Blocking Features to see to first, where waiting on them is all that stopped the Tickets
+	readonly blocking?: readonly string[];
 }
 ```
 

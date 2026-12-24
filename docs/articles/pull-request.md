@@ -67,7 +67,7 @@ What you see:
 - The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human) with the Cause **Tripwire**.
 - The Logbook records a `tripwire` entry for each.
 
-A Pull-check fix or Conflict fix that adds one hands the Feature back the same way. When a build stops for another reason, such as a red check, the draft still lists the Tripwires, but they fire again at the next Go.
+A Pull-check fix or Conflict fix that adds one hands the Feature back the same way. When a build also leaves you something else, such as a red check or a Review question, the Tripwire is [one step of several](the-go.md#when-a-build-leaves-you-more-than-one-move), and the first step gives the Cause.
 
 **To lift one**, pick one of these:
 
@@ -75,6 +75,8 @@ A Pull-check fix or Conflict fix that adds one hands the Feature back the same w
 - Name the file in the Feature or a Ticket before the build.
 - Undo the change on the branch yourself, then give the Go again.
 - Read it and give the Go again as it is. A file with the same content does not fire twice. A file that changed since does. This works when the Tripwire is all the build asks of you: with [more than one step](the-go.md#when-a-build-leaves-you-more-than-one-move), [a Go while the step is open](the-go.md#a-go-while-a-step-is-still-open) starts no build.
+
+A Feedback round that starts [without a Go](#without-a-go) lifts no Tripwire. One you have not kept or undone comes back when the round ends.
 
 **Keep this change** records your call in the Logbook as a `tripwireCall` entry, with the file, its content and who you are. The step is done. The next build raises no Tripwire for that file while it stays as it is. A later change to it raises the Tripwire again.
 

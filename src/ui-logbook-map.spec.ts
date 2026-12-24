@@ -1710,6 +1710,50 @@ describe('the run card', () => {
 			]).toEqual([['package.json', { call: 'undo', by: 'ann', at }]]);
 			expect(callsOf([entry('keep'), startedEntry]).size).toBe(0);
 		});
+
+		it('ends a Keep when a later fix hands the Feature back again, and leaves an Undo to the next build', () => {
+			const at = '2026-01-02T09:00:00.000Z';
+			const entry = (call: 'keep' | 'undo', file: string): LogbookEntry => ({
+				kind: 'tripwireCall',
+				file,
+				content: 'blob-1',
+				call,
+				by: 'ann',
+				at,
+				feature: '1'
+			});
+			const again: LogbookEntry = {
+				kind: 'handed',
+				to: 'human',
+				why: 'its branch trips 1 Tripwire',
+				cause: 'tripwire',
+				at,
+				feature: '1'
+			};
+			expect([
+				...callsOf([entry('keep', 'package.json'), entry('undo', 'factory.json'), again]).keys()
+			]).toEqual(['factory.json']);
+			// a Ticket's own hand-back is about no guarded file
+			expect(callsOf([entry('keep', 'package.json'), { ...again, ticket: '2' }]).size).toBe(1);
+		});
+
+		it('says why a step on Blocking Features waits, as it asks no question', () => {
+			const line = standingLine(
+				parts,
+				{
+					...latest('handedBack', 'its branch trips 1 Tripwire'),
+					handBackSteps: [
+						{ cause: 'question', blocking: ['471'] },
+						{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'blob-1' }] }
+					]
+				},
+				null
+			);
+			expect(line).toContain('<span class="lb-q">See to Feature #471 first</span>');
+			expect(line).toContain(
+				'<p class="lb-reply">Tickets here wait until another Feature merges.</p>'
+			);
+		});
 	});
 
 	describe('a Feature whose pull request merged', () => {

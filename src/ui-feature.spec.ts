@@ -739,7 +739,7 @@ describe('the panel script', () => {
 	});
 });
 
-// #1328's facts: a Review left a person one question with Choices, and the branch changed `package.json`, which no Ticket named
+// a Review left a person one question with Choices, and the branch changed `package.json`, which no Ticket named
 const choices = [
 	{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true },
 	{ letter: 'B', label: 'Delete it', consequence: 'The spec goes.', recommended: false }
@@ -810,6 +810,8 @@ describe("a hand-back's steps", () => {
 		expect(goWaitsFor([{ cause: 'review' }], [question])).toBe(null);
 		// a step only a build can settle does not hold it
 		expect(goWaitsFor([{ cause: 'check' }, { cause: 'note' }], [])).toBe(null);
+		// nor does a Ticket's question, which the person answers on the Tracker, where the page can't see it done
+		expect(goWaitsFor([{ cause: 'question' }, { cause: 'note' }], [])).toBe(null);
 		// nor does an issue with no question to pick on, which nothing could show as settled
 		expect(
 			goWaitsFor([{ cause: 'review' }, { cause: 'note' }], [{ text: 'Say why', fix: 'person' }])

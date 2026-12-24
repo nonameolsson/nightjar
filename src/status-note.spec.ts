@@ -845,7 +845,7 @@ describe('reading a Status note back', () => {
 	});
 });
 
-// #1328: a Review's question and a Tripwire on package.json
+// a Review's question and a Tripwire on package.json
 const STEPS: readonly NoteStep[] = [
 	{
 		cause: 'review',

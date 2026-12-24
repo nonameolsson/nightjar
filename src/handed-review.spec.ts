@@ -194,7 +194,8 @@ describe('the steps a hand-back recorded', () => {
 		{ cause: 'review', issues: [0] },
 		{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: null }] },
 		{ cause: 'check', ticket: '2' },
-		{ cause: 'note', workflow: 'exploration' }
+		{ cause: 'note', workflow: 'exploration' },
+		{ cause: 'question', blocking: ['471'] }
 	];
 
 	it('reads each step with its Cause and what it points at, in order', () => {

@@ -211,6 +211,8 @@ export interface HandBackStep {
 	readonly ticket?: string;
 	// a `note` step's: the Workflow whose note is to read
 	readonly workflow?: string;
+	// a `question` step's: the Blocking Features to see to first, where waiting on them is all that stopped the Tickets
+	readonly blocking?: readonly string[];
 }
 
 // What a hand-back records of every move it asks, in order (GLOSSARY.md: Hand-back step). The hand-back at the end of a build records it; older files, and the hand-backs that record none (a Ticket's, the Preflight's), lack it, and a reader takes such a hand-back as one step of its Cause (`stepsOf`, src/cause.ts).

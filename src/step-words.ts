@@ -1,5 +1,6 @@
-// The words of a Hand-back step (GLOSSARY.md), which the page and the Status note both say: its name, why it asks, and what it points at (docs/adr/0064). It loads no other module at run time, so the build may say them.
+// The words of a Hand-back step (GLOSSARY.md), which the page and the Status note both say: its name, why it asks, and what it points at (docs/adr/0064). It loads no module of the page at run time, so the build may say them.
 import type { Cause, HandBackStep, OpenIssue } from './status-shape.js';
+import { idMark } from './view-text.js';
 
 // Each Cause's step, in a few words in the imperative, where what the step points at does not change them. A Record, so a Cause added without a name does not compile.
 const STEP_NAMES: Readonly<Record<Cause, string>> = {
@@ -51,7 +52,16 @@ export function stepName(step: HandBackStep, open: readonly OpenIssue[] = []): s
 		if (files.length === 2) return `Keep or undo ${files[0] ?? ''} and ${files[1] ?? ''}`;
 		if (files.length > 2) return `Keep or undo ${String(files.length)} guarded files`;
 	}
+	if (step.blocking !== undefined && step.blocking.length > 0)
+		return `See to ${featuresNamed(step.blocking)} first`;
 	return STEP_NAMES[step.cause];
+}
+
+// Blocking Features by their ids: "Feature #471", "Features #471 and acme/api#12". A step's name counts more than two.
+function featuresNamed(ids: readonly string[]): string {
+	const [one = '', two] = ids.map(idMark);
+	if (ids.length > 2) return `${String(ids.length)} other Features`;
+	return two === undefined ? `Feature ${one}` : `Features ${one} and ${two}`;
 }
 
 // Why each Cause asks its step, in one sentence, where what the step points at does not change it. A Record, so a Cause added without one does not compile.
@@ -88,6 +98,8 @@ export function stepWhy(step: HandBackStep, open: readonly OpenIssue[] = []): st
 		if (step.cause === 'check') return `The repo's check is red after #${step.ticket}.`;
 		if (step.cause === 'machine') return `The repo's check could not run after #${step.ticket}.`;
 	}
+	if (step.blocking !== undefined && step.blocking.length > 0)
+		return `Tickets here wait until ${step.blocking.length === 1 ? 'another Feature merges' : 'other Features merge'}.`;
 	if (step.cause === 'note' && step.workflow !== undefined)
 		return `The Workflow \`${step.workflow}\` wrote a note for you to read.`;
 	return STEP_WHYS[step.cause];

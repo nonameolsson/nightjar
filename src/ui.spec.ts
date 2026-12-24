@@ -27,6 +27,7 @@ import { featureAfterRunStep, ticketStep } from './next-step.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { StatusFile, type Building } from './status.js';
+import type { HandBack } from './status-shape.js';
 import { statusNoteText } from './status-note.js';
 import { noteStepsOf } from './step-ticks.js';
 import { readFactory } from './status-reader.js';
@@ -1995,7 +1996,7 @@ describe('nightjar ui board', () => {
 		expect(drawerOf('5')).not.toContain('Another Feature');
 	});
 
-	describe("a hand-back's steps on its card (#1328's facts)", () => {
+	describe("a hand-back's steps on its card", () => {
 		const choices = [
 			{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true }
 		];
@@ -2005,7 +2006,7 @@ describe('nightjar ui board', () => {
 			issue: (id: string) => `https://github.com/o/app/issues/${id}`
 		};
 		// #4 was handed back with a Review question and a Tripwire on `package.json`; #5 with a Tripwire alone, as a hand-back of one step
-		const drawn = () => {
+		const drawn = (over: Pick<HandBack, 'cause' | 'open' | 'steps'> = {}) => {
 			const file = status();
 			file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
 			file.happened({
@@ -2026,7 +2027,8 @@ describe('nightjar ui board', () => {
 				steps: [
 					{ cause: 'review', issues: [0] },
 					{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] }
-				]
+				],
+				...over
 			});
 			file.happened({
 				kind: 'needs-info',
@@ -2132,6 +2134,30 @@ describe('nightjar ui board', () => {
 				expect(shown).not.toContain('go-held');
 				expect(shown).toContain('aria-label="Give the Go to #4 on GitHub"');
 			}
+		});
+
+		it('offers no Answer for a step that waits on Blocking Features, as it asks no question', () => {
+			const tripwire = {
+				cause: 'tripwire' as const,
+				tripwires: [{ file: 'package.json', content: 'abc' }]
+			};
+			const waits = cardOf(
+				drawn({
+					cause: 'question',
+					open: [],
+					steps: [{ cause: 'question', blocking: ['471'] }, tripwire]
+				}),
+				'Exports'
+			);
+			expect(waits).toContain('See to Feature #471 first');
+			expect(waits).toContain('<small class="go-why">Keep or undo package.json first</small>');
+			expect(waits).not.toContain('>Answer</a>');
+			// a Ticket's own question is answered on the Tracker
+			const asks = cardOf(
+				drawn({ cause: 'question', open: [], steps: [{ cause: 'question' }, tripwire] }),
+				'Exports'
+			);
+			expect(asks).toContain('>Answer</a>');
 		});
 
 		it('keeps the card in its first step’s family, and counts the Feature once in Your move', () => {

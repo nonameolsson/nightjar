@@ -111,7 +111,7 @@ interface Piece {
 	readonly start: number;
 	// the entry that opened it: a `buildStarted`, a fix round's own entry, or the fault of a fix round that wrote none; null for the Slot's work the Logbook has not recorded yet
 	readonly opener: LogbookEntry | null;
-	// a build's or Feedback round's entries from its opening to the next piece's; a fix round's entries from its Session's start to its own entry, and the fault its push ended on
+	// a build's or Feedback round's entries from its opening to the next piece's; a fix round's entries from its Session's start to its own entry, and the fault its push ended on or the hand-back for the Tripwires it left
 	readonly entries: LogbookEntry[];
 	// how long a fix round's Session ran, where the ledger says
 	readonly durationMs?: number;
@@ -171,7 +171,7 @@ function faultOfPush(last: Piece | undefined, kind: FixKind, e: FaultEntry): boo
 	return fix.session === undefined || e.session === undefined || fix.session === e.session;
 }
 
-// A Feature's pieces of work, in the order its Logbook shows them. A build or a Feedback round opens at its `buildStarted` (its kind from `by`) and takes every entry up to the next piece's opening, a Feedback round's entry inside it too. A fix round is its own entry, or the fault of one that wrote none; the entries its round wrote before it (what it threw away, a Stop) come over from the piece before.
+// A Feature's pieces of work, in the order its Logbook shows them. A build or a Feedback round opens at its `buildStarted` (its kind from `by`) and takes every entry up to the next piece's opening, a Feedback round's entry inside it too. A fix round is its own entry, or the fault of one that wrote none; the entries its round wrote before it (what it threw away, a Stop) come over from the piece before, and the hand-back for the Tripwires a round's push left is the round's too.
 function piecesOf(entries: readonly LogbookEntry[], lines: readonly Spent[]): Piece[] {
 	const pieces: Piece[] = [];
 	// the build or Feedback round that collects entries until the next piece begins
@@ -230,6 +230,12 @@ function piecesOf(entries: readonly LogbookEntry[], lines: readonly Spent[]): Pi
 				last.entries.push(e);
 			// a fix round that faulted in its Session writes no entry of its own
 			else fixRound(faultFix, e);
+		} else if (open === null && e.kind === 'handed' && e.cause === 'tripwire') {
+			// a fix that pushed and then handed the Feature over for the Tripwires its push left: the hand-back is how the round ended, and its steps are what the page takes a Keep or Undo on
+			const last = pieces.at(-1);
+			const fix = last?.opener;
+			if ((fix?.kind === 'pullFix' || fix?.kind === 'conflictFix') && fix.end === 'pushed')
+				last?.entries.push(e);
 		} else if (open !== null) {
 			if (e.kind === 'pullOpened') {
 				pullUrl = e.url;

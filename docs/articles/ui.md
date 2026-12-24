@@ -74,7 +74,7 @@ A build can leave you [more than one move](the-go.md#when-a-build-leaves-you-mor
 
 - **Its family** is the first step's. The Feature is one row, and Your move counts it once.
 - **Pick a Choice** comes first whenever one step is a Review question.
-- **Give the Go** comes last. While a question or a Tripwire is still open it is greyed out, with why beside it: "Pick a Choice first". It frees up once you do those steps on the [Feature's page](#a-features-page-its-steps), or pick on the pull request.
+- **Give the Go** comes last. While a Review question or a Tripwire is still open it is greyed out, with why beside it: "Pick a Choice first". It frees up once you do those steps on the [Feature's page](#a-features-page-its-steps), or pick on the pull request.
 
 A Feature with one step looks as it always has.
 
@@ -225,7 +225,7 @@ When a build leaves you more than one move, or a Tripwire, the Feature's page op
 - Each of your questions with Choices has a pick. A pick you make on the pull request counts too, once the page has read it, within about a minute.
 - Each guarded file of a Tripwire has your **Keep this change** or **Undo it**.
 
-Steps that only a build can settle, such as a red check, leave the button free.
+Steps that only a build can settle, such as a red check, leave the button free. So does a Ticket's question, which you answer on your Tracker.
 
 For a Feature of another repo, the page takes and reads neither, so the button is never greyed out. There, [a Go while a step is still open](the-go.md#a-go-while-a-step-is-still-open) starts no build.
 

@@ -2218,9 +2218,14 @@ interface ActsAt {
 	readonly settled?: Settled;
 }
 
-// The acts of a hand-back of several steps: each step's acts (cause.ts) in the steps' order, each once, and Give the Go last, as the move that comes after them all (docs/adr/0064)
+// The acts of a hand-back of several steps: each step's acts (cause.ts) in the steps' order, each once, and Give the Go last, as the move that comes after them all (docs/adr/0064). A step that waits on Blocking Features has no question to answer, so it gives none.
 const stepActs = (steps: readonly HandBackStep[]): CauseAct[] => [
-	...new Set(steps.flatMap((s) => causeWords(s.cause).acts).filter((a) => a !== 'go')),
+	...new Set(
+		steps
+			.filter((s) => s.blocking === undefined)
+			.flatMap((s) => causeWords(s.cause).acts)
+			.filter((a) => a !== 'go')
+	),
 	'go'
 ];
 

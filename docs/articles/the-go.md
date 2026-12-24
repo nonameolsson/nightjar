@@ -67,9 +67,9 @@ A client says a Cause in the same words with [`causeWords(cause)`](reference/pac
 
 ### When a build leaves you more than one move
 
-A build can end with more than one thing for you to do, such as a Tripwire and a Review question. It then records each one as a **step**, with its own Cause, in a fixed order:
+A build can end with more than one thing for you to do, such as a Tripwire and a Review question, or a red check and a Tripwire. It then records each one as a **step**, with its own Cause, in a fixed order:
 
-1. Questions: the Review's Choices, the Preflight's questions.
+1. Questions: the Review's Choices, then what the waiting Tickets ask or wait on.
 2. Holds for safety: a Tripwire, a secret found.
 3. Everything else to read or fix.
 
@@ -78,6 +78,8 @@ Questions come first, because your pick can change the branch, and with it what 
 [`nightjar ui`](reference/cli.md#nightjar-ui) lists the steps, numbered, on the Feature's card and at the top of its page, with Give the Go last ([A Feature with more than one step](ui.md#a-feature-with-more-than-one-step)).
 
 On your Tracker, the Status note lists the same steps and ticks each one as you do it ([When it asks you more than one thing](learn/one-build.md#when-it-asks-you-more-than-one-thing)).
+
+Under [`--watch`](reference/cli.md#nightjar-build), your last pick can start a Feedback round [without a Go](pull-request.md#without-a-go), while a Tripwire is still open. The round lifts no Tripwire: it hands the Feature back for it again when it ends.
 
 ### A Go while a step is still open
 

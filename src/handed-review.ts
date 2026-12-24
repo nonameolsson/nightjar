@@ -137,7 +137,8 @@ const StepSchema = z.object({
 		.optional()
 		.catch(undefined),
 	ticket: z.string().optional().catch(undefined),
-	workflow: z.string().optional().catch(undefined)
+	workflow: z.string().optional().catch(undefined),
+	blocking: z.array(z.string()).readonly().optional().catch(undefined)
 });
 
 // What a hand-back records of its steps (`HandedSteps`, src/status-shape.ts), read the same way: a step that does not read is left out, and a list left with none reads as absent, so the hand-back reads as one step of its Cause (`stepsOf`, src/cause.ts).

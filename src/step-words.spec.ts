@@ -32,6 +32,17 @@ describe("a Hand-back step's words", () => {
 		expect(stepWhy(step)).toBe('The branch changes a guarded file that no Ticket named.');
 	});
 
+	it('names the Blocking Features to see to, and asks no question of them', () => {
+		const on = (...blocking: string[]) => ({ cause: 'question', blocking }) as const;
+		expect(stepName(on('471'))).toBe('See to Feature #471 first');
+		expect(stepName(on('471', 'acme/api#12'))).toBe('See to Features #471 and acme/api#12 first');
+		expect(stepName(on('1', '2', '3'))).toBe('See to 3 other Features first');
+		expect(stepWhy(on('471'))).toBe('Tickets here wait until another Feature merges.');
+		expect(stepWhy(on('1', '2'))).toBe('Tickets here wait until other Features merge.');
+		// a Ticket's own question names none
+		expect(stepName({ cause: 'question' })).toBe('Answer the question');
+	});
+
 	it('names the Ticket a red check came after, and the Workflow of a note', () => {
 		expect(stepWhy({ cause: 'check', ticket: '2' })).toBe("The repo's check is red after #2.");
 		expect(stepWhy({ cause: 'note', workflow: 'exploration' })).toBe(

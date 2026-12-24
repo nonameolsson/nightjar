@@ -164,7 +164,7 @@ import {
 } from './evidence.js';
 import type { Failure } from './session.js';
 import { openIssueOf, replyPlaces, type ReplyPlace } from './handed-review.js';
-import type { HandBackStep, HandedBlocked, HandedReview, SteppedTripwire } from './status-shape.js';
+import type { HandBackStep, HandedReview, SteppedTripwire } from './status-shape.js';
 import { NOTES_FOLDER } from './settings.js';
 import {
 	issuesLeft,
@@ -815,14 +815,11 @@ interface Move {
 
 const move = (from: Move['from'], step: HandBackStep): Move => ({ cause: step.cause, from, step });
 
-// What the first move of a run's end hands a person by: its Signal, why in the Logbook's words, the comment that asks, and the Blocking Features a stop on waiting Tickets records.
+// What the first move of a run's end hands a person by: its Signal, why in the Logbook's words, and the comment that asks.
 interface Hand {
 	readonly signal: 'needsInfo' | 'human';
 	readonly why: string;
 	readonly ask: Ask;
-	readonly blocking?: HandedBlocked;
-	// what a Lone issue lacks against the Ticket contract, as `HandsTo` carries it
-	readonly faults?: readonly string[];
 }
 
 // The Tripwires a step points at: each file once with its content id, in the order the draft lists them.
@@ -4033,6 +4030,8 @@ class FeatureRun {
 			} else {
 				review = got;
 				reviewSessions = [{ kind: 'review', review: got, usd }];
+				// a stop on a red check or waiting Tickets runs no Review round, but a person's issues are theirs to settle whatever stopped the build; an advisory Review (review.fixRounds 0) hands over nothing
+				if (paused === null && this.setup.review?.fixRounds !== 0) open = personsLeft(got);
 			}
 		}
 		this.place = { kind: 'pull' };
@@ -4106,15 +4105,20 @@ class FeatureRun {
 		const stopped = stops ? `${stoppedIn('now')}${waitsOn === null ? '' : ` ${waitsOn}`}` : null;
 		// what the pushed branch changes that no Ticket asked for, found by this code and never by a Session (docs/adr/0050); it runs whether the Review or Publish is on or off
 		const tripped = await this.tripwires(done);
-		// a paused run gets the Go back and checks again at its next push, so only a run that lets the Feature go hands it back for them; a stop on a red check or waiting Tickets keeps its own Cause, so its Tripwires are not shown to a person and fire again at the next Go
-		const handsTripwire = tripped.length > 0 && paused === null && !stops;
+		// a paused run gets the Go back and checks again at its next push, so only a run that lets the Feature go hands it back for them, whatever else stopped it
+		const handsTripwire = tripped.length > 0 && paused === null;
+		// a stop records Blocking Features only when waiting on them is all that stopped it
+		const blocking = stops
+			? this.blockingRecord(left, { red: red !== null, repeated: last.kind === 'repeated' })
+			: {};
 		// every move the run hands a person, one Hand-back step each, in the fixed order of `STEP_RANK`: the first one's Cause is the hand-back's, and gives its Signal, sentence and comment
 		const moves = rankSteps([
 			...(stops
 				? [
 						move('stop', {
 							cause: this.stopCause(red, last.kind === 'repeated', left),
-							...(red === null || red.ticket === '' ? {} : { ticket: red.ticket })
+							...(red === null || red.ticket === '' ? {} : { ticket: red.ticket }),
+							...blocking
 						})
 					]
 				: []),
@@ -4158,25 +4162,27 @@ class FeatureRun {
 		const unfixed = openIssues.filter(
 			(i) => i.fix !== 'person' && !unverified.some((c) => isUnverifiedIssue(i, c))
 		).length;
-		const handBack: HandBack = stops
-			? 'needsInfo'
-			: handsTripwire || handsReview
-				? 'human'
-				: noteName !== null
-					? 'note'
-					: paused !== null
-						? 'paused'
-						: this.feedbackAsk !== null
-							? 'needsInfo'
-							: 'none';
+		// the first move gives the Signal the hand-back leaves on
+		const handBack: HandBack =
+			firstMove === 'stop'
+				? 'needsInfo'
+				: firstMove === 'tripwire' || firstMove === 'review'
+					? 'human'
+					: noteName !== null
+						? 'note'
+						: paused !== null
+							? 'paused'
+							: this.feedbackAsk !== null
+								? 'needsInfo'
+								: 'none';
 		const leftToAPerson: LeftToAPerson = {
 			feature: tracker.reference(id).text,
 			signals: this.setup.signals,
 			handBack,
 			tripwires: tripped,
 			issues: personal.map((issue) => ({ issue })),
-			// an agent's issue is a person's only once no Review round is left to fix it
-			unfixed: handsReview ? unfixed : 0,
+			// an agent's issue is a person's only once no Review round is left to fix it; a stopped build ran none
+			unfixed: handsReview && !stops ? unfixed : 0,
 			unverified,
 			red:
 				red === null
@@ -4302,11 +4308,6 @@ class FeatureRun {
 					: loneFaults === undefined
 						? waits
 						: `it fails the Ticket contract: ${loneFaults.join(' ')}`;
-			// a stop records Blocking Features only when waiting on them is all that stopped it
-			const blocking = this.blockingRecord(left, {
-				red: red !== null,
-				repeated: last.kind === 'repeated'
-			});
 			const failed =
 				red === null
 					? ''
@@ -4329,8 +4330,6 @@ class FeatureRun {
 			hand = {
 				signal: 'needsInfo',
 				why,
-				blocking,
-				...(loneFaults === undefined ? {} : { faults: loneFaults }),
 				ask: {
 					sentence: stopped,
 					cause: [repeated.trim(), failed, waitingPart].filter((p) => p !== '').join('\n\n'),
@@ -4365,8 +4364,12 @@ class FeatureRun {
 					? await this.reviewRecord(pull, open, review, head, places)
 					: {};
 			const { cause } = first;
-			const { why, signal, blocking, faults } = hand;
+			const { why, signal } = hand;
 			const steps = moves.map((m) => m.step);
+			// the hand-back is for its Blocking Features only when they are all it asks about, as the page then offers the Go alone; beside another move, the stop's own step names them
+			const waits = steps.length === 1 ? blocking : {};
+			// what a Lone issue lacks, which the Status note lists whichever move comes first
+			const faults = stops ? loneFaults : undefined;
 			this.deps.status.happened({
 				kind: 'needs-info',
 				feature: id,
@@ -4375,10 +4378,10 @@ class FeatureRun {
 				next: hand.ask.next,
 				cause,
 				...reviewed,
-				...blocking,
+				...waits,
 				steps
 			});
-			this.note({ kind: 'handed', to: signal, why, cause, ...reviewed, ...blocking, steps });
+			this.note({ kind: 'handed', to: signal, why, cause, ...reviewed, ...waits, steps });
 			// more than one move, and the Status note lists them with a box each, which is ticked as they are done
 			const listed =
 				steps.length > 1
@@ -5995,6 +5998,8 @@ interface HandingOver {
 interface HandOverAsk {
 	readonly why: string;
 	readonly cause: Cause;
+	// the Hand-back steps it records, where a step points at something the page acts on (a Tripwire's files); left out, it reads as one step of its Cause
+	readonly steps?: HandBackStep[];
 	readonly sentence: string;
 	readonly detail: string;
 	readonly section?: string;
@@ -6019,8 +6024,17 @@ async function handOver(
 ): Promise<void> {
 	const { feature, note } = of;
 	const { why, cause, sentence, detail, section, next } = ask;
-	deps.status.happened({ kind: 'needs-info', feature: feature.id, ticket: null, why, next, cause });
-	note({ kind: 'handed', to: 'human', why, cause });
+	const steps = ask.steps === undefined ? {} : { steps: ask.steps };
+	deps.status.happened({
+		kind: 'needs-info',
+		feature: feature.id,
+		ticket: null,
+		why,
+		next,
+		cause,
+		...steps
+	});
+	note({ kind: 'handed', to: 'human', why, cause, ...steps });
 	const tickets = await deps.tracker.tickets(feature.id);
 	await deps.codeHost.editBody(
 		pull,
@@ -6189,6 +6203,7 @@ async function holdOnTripwires(
 		{
 			why: `its branch trips ${plural(found.length, 'Tripwire')}`,
 			cause: 'tripwire',
+			steps: [{ cause: 'tripwire', tripwires: steppedTripwires(found) }],
 			sentence: tripwireSentence(found.length),
 			ended: tripwireSentence(found.length, 'then'),
 			detail: found.map(tripwireLine).join('\n'),
@@ -7486,6 +7501,12 @@ function leftOpen(review: Review | null, ran: number): ReviewLeftOpen | null {
 	return agentIssues(review.issues).length > 0
 		? { kind: 'exhausted', rounds: ran }
 		: { kind: 'person', rounds: ran, issues: review.issues.length };
+}
+
+// What a Review of a branch that no round is to run on leaves a person: only the issues that are a person's to settle, as a Session's wait for the build that goes on.
+function personsLeft(review: Review | null): ReviewLeftOpen | null {
+	const issues = review?.issues.filter((i) => i.fix === 'person').length ?? 0;
+	return issues === 0 ? null : { kind: 'person', rounds: 0, issues };
 }
 
 // What the last Review left open, in a line or two: the pull request's Review section holds the issues.

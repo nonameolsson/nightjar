@@ -48,6 +48,7 @@ import {
 	stepName,
 	type Settled
 } from './ui-feature.js';
+import { stepWhy } from './step-words.js';
 import { fileDiffHref } from './ui-links.js';
 import type { TripwireCall } from './tripwires.js';
 
@@ -1331,7 +1332,9 @@ function stepBody(
 				: html`<p class="lb-reply">Keep the change if you want it: its Tripwire stays lifted while the file stays as it is. Undo it, and the next build puts the file back as the base has it, as a commit of its own, before anything else. Naming the file in the Feature or a Ticket lifts it too.</p><p class="lb-said" role="status" data-call-said></p>`;
 		return html`<p class="lb-note">The branch changes ${files.length === 1 ? 'a guarded file' : 'guarded files'} that neither the Feature nor any of its Tickets names.</p>${list}${how}`;
 	}
-	return html`<p class="lb-reply">${withCode(causeWords(step.cause).move)}</p>`;
+	// a wait on Blocking Features has no question to answer, so it says why it waits
+	const said = step.blocking === undefined ? causeWords(step.cause).move : stepWhy(step, open);
+	return html`<p class="lb-reply">${withCode(said)}</p>`;
 }
 
 // A guarded file's call, under its link: what the person called on it, by whom, and Keep this change and Undo it where the page posts calls, the one they pressed marked pressed. Either can be pressed again to change the call, as the latest one holds.
@@ -1349,12 +1352,14 @@ function callHtml(file: string, go: GoAction): Html {
 	return html`<div class="lb-calls" role="group" aria-label="${escape(`Your call on ${file}`)}">${button('keep', 'Keep this change')} ${button('undo', 'Undo it')}</div>${said}`;
 }
 
-// The latest call a person made on each file of the hand-back the page shows, from the Feature's Logbook entries (oldest first): those after its last `buildStarted`, as a call made before the build that handed it back was settled by that build.
+// The latest call a person made on each file of the hand-back the page shows, from the Feature's Logbook entries (oldest first): those after its last `buildStarted`, as a call made before the build that handed it back was settled by that build. A fix after the draft that hands the Feature back again starts no build: the file it names has changed since a Keep, so that Keep is over, while an Undo still waits for the next build.
 export function callsOf(entries: readonly LogbookEntry[]): ReadonlyMap<string, CallMade> {
 	const calls = new Map<string, CallMade>();
 	for (const e of entries) {
 		if (e.kind === 'buildStarted') calls.clear();
-		else if (e.kind === 'tripwireCall') calls.set(e.file, { call: e.call, by: e.by, at: e.at });
+		else if (e.kind === 'handed' && e.ticket === undefined) {
+			for (const [file, made] of calls) if (made.call === 'keep') calls.delete(file);
+		} else if (e.kind === 'tripwireCall') calls.set(e.file, { call: e.call, by: e.by, at: e.at });
 	}
 	return calls;
 }

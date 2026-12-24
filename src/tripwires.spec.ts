@@ -157,10 +157,10 @@ describe('what lifts a Tripwire', () => {
 
 describe('the Tripwires a person was shown, read from the Logbook', () => {
 	const AT = { at: '2026-01-01T00:00:00Z', feature: '1' };
-	const started = (branch: string): LogbookEntry => ({
+	const started = (branch: string, by: 'go' | 'feedback' = 'go'): LogbookEntry => ({
 		...AT,
 		kind: 'buildStarted',
-		by: 'go',
+		by,
 		branch,
 		workflow: null
 	});
@@ -185,6 +185,23 @@ describe('the Tripwires a person was shown, read from the Logbook', () => {
 			{ file: 'package.json', content: 'id-1' },
 			{ file: 'factory.json', content: 'id-2' },
 			{ file: 'package.json', content: 'id-3' }
+		]);
+	});
+
+	it('leaves out what was shown since the last Go once a Build starts with no Go, as nobody took it, and keeps what a Go took', () => {
+		const book = [
+			started('b'),
+			tripped('factory.json', 'id-1'),
+			started('b'),
+			tripped('package.json', 'id-2'),
+			started('b', 'feedback')
+		];
+		const accepted = { file: 'factory.json', content: 'id-1' };
+		expect(shownOnBranch(book, 'b')).toEqual([accepted]);
+		// that Build shows it again, and the Go after it takes it
+		expect(shownOnBranch([...book, tripped('package.json', 'id-2'), started('b')], 'b')).toEqual([
+			accepted,
+			{ file: 'package.json', content: 'id-2' }
 		]);
 	});
 

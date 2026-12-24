@@ -98,6 +98,8 @@ import {
 import { pauseWords } from './limit.js';
 import { readStatusNote, STATE_WORDS, statusNoteText, untilText } from './status-note.js';
 import { tickSteps } from './step-ticks.js';
+import { foldBuilds } from './builds.js';
+import { tripwireCallEntry } from './ui-tripwire.js';
 import {
 	QUESTIONS_MARK,
 	SKIPPED_TEXT,
@@ -17788,28 +17790,107 @@ describe('a Tripwire', () => {
 		expect(handedCauses(world)).toEqual(['tripwire']);
 	});
 
-	it('leaves a stop on a red check its own Cause, and still lists the Tripwire and holds Publish', async () => {
-		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
-		world.checkOk = false;
-		await buildFeature(deps(world), setup(world), '1');
-		expect(handedCauses(world)).toEqual(['check']);
-		expect(bodyOf(world)).toContain('## Tripwires');
-		expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: true });
-	});
-
-	// the person was asked about the check, not the Tripwire, so the next Go must show it again
-	it('records no Tripwire as shown in the Logbook when a red check stops the build', async () => {
-		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
-		world.checkOk = false;
-		await buildFeature(deps(world), setup(world), '1');
-		expect(handedCauses(world)).toEqual(['check']);
-		expect(tripwireEntries(world)).toEqual([]);
-	});
-
 	// the hand-back's steps, from the event in status.json and the Logbook's `handed` note
 	const stepsOf = (world: World) => ({
 		event: world.happened.flatMap((e) => (e.kind === 'needs-info' ? [e] : [])).at(-1),
 		note: (world.logbook.read('1') ?? []).flatMap((e) => (e.kind === 'handed' ? [e] : [])).at(-1)
+	});
+
+	describe('beside a stop', () => {
+		const PACKAGE = { 'package.json': '{"scripts":{"check":"true"}}\n' };
+		const choices = [
+			{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true },
+			{ letter: 'B', label: 'Delete it', consequence: 'The spec goes.', recommended: false }
+		];
+		const asks = (world: World) => {
+			world.reviewAgent = (req) =>
+				reviewed(req, 'changes', [
+					{ file: 'src/marks.ts', problem: 'It escapes twice.', fix: 'agent' },
+					{ file: 'README.md', problem: 'Keep the spec?', fix: 'person', choices }
+				]);
+		};
+
+		it('comes before a red check, as a step of its own, shown to the person and holding Publish', async () => {
+			const world = touching(PACKAGE);
+			world.checkOk = false;
+			await buildFeature(deps(world), setup(world), '1');
+
+			const steps = [
+				{ cause: 'tripwire', tripwires: [{ file: 'package.json' }] },
+				{ cause: 'check', ticket: '2' }
+			];
+			const { event, note } = stepsOf(world);
+			expect(event).toMatchObject({ cause: 'tripwire', steps });
+			expect(note).toMatchObject({ to: 'human', cause: 'tripwire', steps });
+			expect(world.tracker.signalsOf('1')).toContain('human');
+			expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+			expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
+				'**Waiting on you**: 2 steps, then the Go'
+			);
+			expect(tripwireEntries(world)).toMatchObject([{ file: 'package.json' }]);
+			expect(bodyOf(world)).toContain('## Tripwires');
+			expect(bodyOf(world)).toContain('remove `ready-for-human`');
+			expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: true });
+		});
+
+		it("asks a person's Choices of the Review first, then the Tripwire, then the red check", async () => {
+			const world = touching(PACKAGE);
+			world.checkOk = false;
+			asks(world);
+			await buildFeature(deps(world), setup(world), '1');
+
+			const { event, note } = stepsOf(world);
+			const steps = [
+				{ cause: 'review', issues: [1] },
+				{ cause: 'tripwire', tripwires: [{ file: 'package.json' }] },
+				{ cause: 'check', ticket: '2' }
+			];
+			expect(event).toMatchObject({ cause: 'review', steps });
+			// what the Review left is recorded, so the page has the Choices to pick from
+			expect(event?.open?.[1]).toMatchObject({ text: 'Keep the spec?', fix: 'person', choices });
+			expect(note).toMatchObject({ to: 'human', cause: 'review', steps });
+			// no Review round ran, so the agent's issue is not said to be left after them
+			expect(bodyOf(world)).not.toContain('The Review still asked for');
+		});
+
+		it('leaves the check as the one step when the Review left only issues a Session fixes, or is advisory', async () => {
+			const world = touching({});
+			world.checkOk = false;
+			world.reviewAgent = (req) =>
+				reviewed(req, 'changes', [
+					{ file: 'src/marks.ts', problem: 'It escapes twice.', fix: 'agent' }
+				]);
+			await buildFeature(deps(world), setup(world), '1');
+			expect(stepsOf(world).event).toMatchObject({ steps: [{ cause: 'check', ticket: '2' }] });
+
+			const advisory = touching({});
+			advisory.checkOk = false;
+			asks(advisory);
+			await buildFeature(
+				deps(advisory),
+				setup(advisory, { review: { enabled: true, fixRounds: 0 } }),
+				'1'
+			);
+			expect(stepsOf(advisory).event?.steps).toHaveLength(1);
+		});
+
+		it('comes after the Blocking Features its waiting Tickets wait on, which their own step names', async () => {
+			const world = touching(PACKAGE);
+			world.tracker.add({ id: '10', title: 'Another Feature' });
+			world.tracker.add({ id: '3', title: 'Wait', signals: ['ready'], blockedBy: ['10'] });
+			await buildFeature(deps(world), setup(world), '1');
+
+			const { event, note } = stepsOf(world);
+			const steps = [
+				{ cause: 'question', blocking: ['10'] },
+				{ cause: 'tripwire', tripwires: [{ file: 'package.json' }] }
+			];
+			expect(event).toMatchObject({ cause: 'question', steps });
+			expect(note).toMatchObject({ to: 'needsInfo', cause: 'question', steps });
+			// the hand-back is not for its Blocking Features alone, which the page would offer only the Go for
+			expect(event).not.toHaveProperty('blocking');
+			expect(world.tracker.note('1')).toContain('See to Feature #10 first');
+		});
 	});
 
 	it('records one step, the Tripwire with its file and content id, when it is all the build hands back', async () => {
@@ -17830,7 +17911,7 @@ describe('a Tripwire', () => {
 		expect(world.tracker.signalsOf('1')).toContain('human');
 	});
 
-	// #1328: the build ended with a Tripwire and a Review that left a person's issue with Choices; the question comes first, as a pick can change the branch
+	// the build ended with a Tripwire and a Review that left a person's issue with Choices; the question comes first, as a pick can change the branch
 	it("records two steps, the Review's question first and then the Tripwire, when the Review leaves a person's issue with Choices", async () => {
 		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
 		const choices = [
@@ -17868,7 +17949,7 @@ describe('a Tripwire', () => {
 		expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: true });
 	});
 
-	describe('on #1328, a question and then a Tripwire, the Status note', () => {
+	describe('on a question and then a Tripwire, the Status note', () => {
 		const choices = [
 			{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true },
 			{ letter: 'B', label: 'Delete it', consequence: 'The spec goes.', recommended: false }
@@ -17958,6 +18039,43 @@ describe('a Tripwire', () => {
 			expect(steps().map((l) => l.slice(0, 4))).toEqual(['1. ☑', '2. ☑']);
 			expect(await tick()).toBe(false);
 			expect(world.tracker.said('1')).toHaveLength(1);
+		});
+
+		it('hands the Tripwire back again when the pick starts a Feedback round with no Go, as nobody kept or undid it', async () => {
+			const { world, pull, headline } = await handedBack();
+			world.host.give(pull, { kind: 'comment', author: 'ann', body: '1A', trusted: true });
+			world.reviewAgent = (req) => reviewed(req, 'approve');
+
+			await buildFeature(deps(world), setup(world), '1', { asked: 'pick-1' });
+
+			expect(loggedOf(world, 'buildStarted').map((e) => e.by)).toEqual(['go', 'feedback']);
+			expect(handedCauses(world)).toEqual(['review', 'tripwire']);
+			expect(loggedOf(world, 'handed').at(-1)).toMatchObject({
+				steps: [{ cause: 'tripwire', tripwires: [{ file: 'package.json' }] }]
+			});
+			expect(world.tracker.signalsOf('1')).toContain('human');
+			expect(headline()).toContain('1 Tripwire holds it for a person');
+			expect(publishMarkOf(bodyOf(world))).toMatchObject({ tripwire: true });
+		});
+
+		it('raises no Tripwire in that round once the person kept the change', async () => {
+			const { world, pull } = await handedBack();
+			world.host.give(pull, { kind: 'comment', author: 'ann', body: '1A', trusted: true });
+			world.reviewAgent = (req) => reviewed(req, 'approve');
+			const [shown] = loggedOf(world, 'tripwire');
+			world.logbook.write({
+				kind: 'tripwireCall',
+				feature: '1',
+				file: 'package.json',
+				content: shown?.content ?? null,
+				call: 'keep',
+				by: 'ann',
+				at: '2026-12-18T00:00:00Z'
+			});
+
+			await buildFeature(deps(world), setup(world), '1', { asked: 'pick-1' });
+
+			expect(handedCauses(world)).toEqual(['review']);
 		});
 
 		describe('when a person gives the Go', () => {
@@ -18391,6 +18509,19 @@ describe('a Tripwire in a round after the first draft', () => {
 		expect(entries).toMatchObject([
 			{ file: FILE, tripped: 'pattern', line: 1, pattern: 'eslint-disable' }
 		]);
+		// the hand-back names the file with its content, so the page can take Keep this change or Undo it on it, whichever round it was
+		const [shown] = loggedOf(world, 'tripwire');
+		const steps = [{ cause: 'tripwire', tripwires: [{ file: FILE, content: shown?.content }] }];
+		expect(loggedOf(world, 'handed').at(-1)).toMatchObject({ cause: 'tripwire', steps });
+		expect(world.happened.findLast((e) => e.kind === 'needs-info')).toMatchObject({ steps });
+		const latest = foldBuilds({
+			entries: world.logbook.read('1') ?? [],
+			lines: [],
+			alive: null
+		}).at(-1);
+		expect(
+			tripwireCallEntry('1', latest, { file: FILE, call: 'undo' }, 'ann', '2026-12-18T00:00:00Z')
+		).toMatchObject({ entry: { file: FILE, content: shown?.content, call: 'undo' } });
 	};
 
 	// nothing the round did is held: no section, a mark that does not hold, no hand-back
