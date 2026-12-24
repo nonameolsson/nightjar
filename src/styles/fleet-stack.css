@@ -1,0 +1,64 @@
+/* a shelf narrower than 980px has no room for a title beside the Fleet's other columns, so its lines stack, on a phone and in a small window alike: it is the shelf that is asked, not the window, as the sidebar takes its share of some */
+@container shelf (max-width: 979px) {
+	.fleet tr.fline td.col-title small:not(.why, .fmove) { display: none; }
+	/* the Fleet stacks each line as a block, not a table that scrolls sideways: the latest Build's state with when it ended and its cost, then the id and title, then the run of marks, then the Standing, each on a line of its own so neither squeezes the other, then the actions; the column heads go, as each line says what it holds */
+	.fleet .scroll table { min-width: 0; }
+	.fleet .scroll > table, .fleet .scroll > table > tbody, .fleet tr.fbuilds > td, .fleet table.builds, .fleet table.builds > tbody { display: block; }
+	.fleet .scroll > table > thead, .fleet table.builds > thead { display: none; }
+	.fleet .scroll > table > tbody > tr:not([hidden]) > td, .fleet table.builds > tbody > tr > td { border: 0; max-width: none; min-width: 0; padding: 0; width: auto; }
+	.fleet :is(.scroll > table > tbody > tr, table.builds > tbody > tr) > td:empty { display: none; }
+	.fleet .scroll > table > tbody > tr:not([hidden]) { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: var(--space-0_5) var(--space-2); height: auto; padding: var(--space-1_5) var(--space-2); }
+	/* the id and the title share one line on a baseline; what is under the title (why it ended, its Steps) takes a line of its own from the line's left edge */
+	.fleet tr.fline:not([hidden]) { grid-template-areas: "state state time cost" "id title title title" "steps steps steps steps" "sub sub sub sub" "run run run run" "stand stand stand stand" "act act act act"; grid-template-columns: auto minmax(0, 1fr) auto auto; }
+	.fleet tr.fline > td:nth-child(1) { grid-area: state; }
+	.fleet tr.fline > td:nth-child(2) { align-self: baseline; grid-area: id; }
+	.fleet tr.fline > td.col-title, .fleet tr.fline > td.col-title > .cell { display: contents; }
+	.fleet tr.fline > td.col-title > .cell > .clip { align-self: baseline; grid-area: title; }
+	.fleet tr.fline > td.col-title > .cell > :not(.clip, .whys) { grid-area: steps; max-width: none; }
+	.fleet tr.fline > td.col-title > .cell > .whys { display: block; grid-area: sub; padding-top: var(--space-0_5); }
+	.fleet .scroll > table > tbody > tr.fwhy { display: none; }
+	.fleet tr.fline > td.col-run { grid-area: run; }
+	.fleet tr.fline > td:nth-child(5) { grid-area: stand; }
+	.fleet tr.fline > td.col-time { grid-area: time; }
+	.fleet tr.fline > td.cost { grid-area: cost; }
+	.fleet tr.fline > td.col-act { background: none; box-shadow: none; grid-area: act; position: static; }
+	/* a stacked line's actions pack from its left edge in the slots' order, no gap kept for a button that is not there; the one its Cause's move names takes the row's spare width */
+	.fleet tr.fline > td.col-act .cell { display: flex; flex-wrap: wrap; gap: var(--space-1_5) var(--space-2); }
+	.fleet tr.fline > td.col-act button.fact { flex: 0 0 auto; min-width: 6rem; width: auto; }
+	.fleet tr.fline > td.col-act button.fact[data-suggested] { flex: 1 1 auto; }
+	/* what a press said follows its line as a block of its own, on the line's wash, the line's rule beneath it */
+	.fleet .scroll > table > tbody > tr.fres:not([hidden]) { display: block; padding: 0 var(--space-2) var(--space-2); }
+	.fleet .scroll > table > tbody > tr.fline:has(+ tr.fres:not([hidden]), + tr.fwhy + tr.fres:not([hidden])) { border-bottom: 0; }
+	.fleet .buildrun { margin-left: calc(-1 * var(--space-1)); }
+	.fleet .scroll > table > tbody > tr.fbuilds:not([hidden]) { display: block; padding: 0; }
+	.fleet tr.fbuilds > td { padding: 0 0 var(--space-1_5) var(--space-4); }
+	.fleet table.builds > tbody > tr:not([hidden]) { align-items: center; border-top: 1px solid var(--line); display: grid; gap: var(--space-0_5) var(--space-2); grid-template-areas: "kind kind started started" "state base time cost" "out out out out" "links links links links"; grid-template-columns: minmax(0, 1fr) auto auto auto; height: auto; padding: var(--space-1_5) var(--space-2) var(--space-1_5) 0; }
+	.fleet table.builds > tbody > tr > td:nth-child(1) { grid-area: kind; }
+	.fleet table.builds > tbody > tr > td:nth-child(2) { grid-area: state; }
+	.fleet table.builds > tbody > tr > td:nth-child(3) { grid-area: base; }
+	.fleet table.builds > tbody > tr > td:nth-child(4) { grid-area: started; justify-self: end; }
+	.fleet table.builds > tbody > tr > td:nth-child(5) { grid-area: time; }
+	.fleet table.builds > tbody > tr > td:nth-child(6) { grid-area: cost; }
+	.fleet table.builds > tbody > tr > td.col-outcome { grid-area: out; }
+	.fleet table.builds > tbody > tr > td.col-links { grid-area: links; }
+	.fleet table.builds > tbody > tr > td.col-links .cell, .sweepgrid tr > td.col-links .cell { justify-content: flex-start; }
+	.sweepgrid tbody tr:not([hidden]) { grid-template-areas: "title title title title" "repo repo repo repo" "state draft checks release" "links links links links"; grid-template-columns: auto auto auto minmax(0, 1fr); }
+	.sweepgrid tbody td.col-repo { grid-area: repo; }
+	.sweepgrid tbody td.col-title { grid-area: title; }
+	.sweepgrid tbody td.col-bstate { grid-area: state; }
+	.sweepgrid tbody td.col-draft { grid-area: draft; }
+	.sweepgrid tbody td.col-checks { grid-area: checks; }
+	.sweepgrid tbody td.col-release { grid-area: release; }
+	.sweepgrid tbody td.col-links { grid-area: links; }
+}
+/* a stacked line with a tablet's width takes three rows: what it is, why under its title with the run of marks before it, and its Standing with what to press at the end, under its time and cost, so the buttons keep the table's size and side */
+@container shelf (600px <= width < 980px) {
+	.fleet tr.fline:not([hidden]) { grid-template-areas: "state id title time cost" "run run sub sub sub" ". . stand act act" ". . steps steps steps"; grid-template-columns: 11.5rem 4.25rem minmax(0, 1fr) 8rem 4.5rem; }
+	.fleet tr.fline > td.col-run { align-self: start; }
+	/* the run of marks starts under the state's own mark, past the open button */
+	.fleet tr.fline .buildrun { margin-left: var(--space-5); }
+	.fleet tr.fline > td:is(.col-time, .cost) { text-align: right; }
+	.fleet tr.fline > td.col-act .cell { flex-wrap: nowrap; justify-content: flex-end; }
+	.fleet tr.fline > td.col-act button.fact[data-suggested] { flex: 0 0 auto; }
+	.sweepgrid tbody tr:not([hidden]) { grid-template-areas: "title title title title links" "repo state draft checks release"; grid-template-columns: minmax(0, 1fr) 8rem 6.5rem 9rem 7rem; }
+}

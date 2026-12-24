@@ -176,7 +176,7 @@ function scatterHtml(s: SurveyFile): Html {
 		html`; `
 	);
 	const says = html`<p class="sr" id="survey-plot-says">Each of the ${plural(files.length, 'measured file')} as a dot: its lines across, on a log scale from ${powerText(lo)} to ${powerText(hi)}, and its commits in the last ${plural(s.days, 'day')} up, from 0 to ${most}. Dashed lines mark the medians, ${medianText(midLines)} lines and ${medianText(midCommits)} commits. Of the files no candidate names, the ${plural(hollow, 'file')} no test names are hollow.${s.candidates.length === 0 ? html`` : html` The candidates' files are numbered by rank: ${named}.`} The tables under the candidates list the same files.</p>`;
-	return html`<section class="splot">${head}<figure class="plot"><div class="swide">${svg}</div><figcaption>${says}</figcaption></figure></section>`;
+	return html`<section class="splot">${head}<figure class="plot"><div class="swide" data-scrolls="The scatter of measured files">${svg}</div><figcaption>${says}</figcaption></figure></section>`;
 }
 
 // The pair a file changed with most, of the pairs the measures hold, with how many commits and the share of its own commits that changed the other too; null when it is in none.
@@ -290,7 +290,7 @@ function cardHtml(
 			? html`<p class="sadr">Keeps every decision; names no ADR.</p>`
 			: html`<p class="sadr"><span>ADR</span> ${escape(c.adr)}</p>`;
 	const rows = joinHtml(c.files.map((f) => fileRow(f, s, measureOf)));
-	const files = html`<div class="swide"><table><caption class="sr">The files of candidate ${rank}</caption><thead><tr><th scope="col">File</th><th scope="col" class="n">Lines</th><th scope="col" class="n">Commits</th><th scope="col">Named by a test</th><th scope="col">Changes most with</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+	const files = html`<div class="swide" data-scrolls="The files of candidate ${rank}"><table><caption class="sr">The files of candidate ${rank}</caption><thead><tr><th scope="col">File</th><th scope="col" class="n">Lines</th><th scope="col" class="n">Commits</th><th scope="col">Named by a test</th><th scope="col">Changes most with</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 	const key = html`${escape(name)}-${rank}-tickets`;
 	const titles = ticketTitles(c);
 	return html`<li class="scard" id="${cardId(rank)}" tabindex="-1"><div class="schead"><span class="srank"><span class="sr">Rank </span>${rank}</span><h4>${escape(c.title)}</h4><span class="skind">${escape(c.kind)}</span></div><p class="swhy">${escape(c.why)}</p>${adr}${files}${ticketsHtml(titles, key)}${makeHtml(name, rank, s, Array.isArray(titles), making)}</li>`;
@@ -325,7 +325,7 @@ function tableHtml(
 		return html`<div class="stable">${head}<p class="empty">${empty}</p></div>`;
 	const more =
 		total > rows.length ? html`<p class="meta">and ${total - rows.length} more</p>` : html``;
-	return html`<div class="stable">${head}<div class="swide"><table><thead><tr>${joinHtml(cols)}</tr></thead><tbody>${joinHtml(rows)}</tbody></table></div>${more}</div>`;
+	return html`<div class="stable">${head}<div class="swide" data-scrolls="${title}"><table><thead><tr>${joinHtml(cols)}</tr></thead><tbody>${joinHtml(rows)}</tbody></table></div>${more}</div>`;
 }
 
 const col = (name: string, n = false) =>

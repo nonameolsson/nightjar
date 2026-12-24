@@ -1455,6 +1455,8 @@ describe('nightjar ui Workflows page: the Workflow templates Nightjar ships', ()
 		expect(got.text).toContain(
 			'<li><a href="/workflows" data-place="workflows">Workflows</a></li><li><a href="/workflows#templates">Templates</a></li><li><span aria-current="page">qa</span></li>'
 		);
+		// its pasted entry scrolls sideways, so the page has the script that lets the keyboard reach it
+		expect(got.text).toContain('function fitScrollers(');
 		for (const path of ['/workflows/templates/nope', '/workflows/templates/qa.json']) {
 			const missing = await get(path);
 			expect(missing.status, path).toBe(404);

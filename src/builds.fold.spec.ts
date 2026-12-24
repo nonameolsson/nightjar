@@ -330,6 +330,41 @@ const rows: readonly Row[] = [
 			}
 		]
 	},
+	...(['pullFix', 'conflictFix'] as const).map((kind): Row => ({
+		name: `a ${kind} that pushed and left a Tripwire is Handed back, with the step that names its file`,
+		entries: [
+			started(0),
+			opened(20),
+			entry(
+				60,
+				kind === 'pullFix'
+					? { kind, round: 1, rounds: 2, failing: [], end: 'pushed' }
+					: { kind, round: 1, rounds: 2, conflicting: ['a.ts'], end: 'pushed' },
+				{ session: 'fix1' }
+			),
+			entry(60, { kind: 'tripwire', file: 'package.json', content: 'blob-1', tripped: 'path' }),
+			entry(60, {
+				kind: 'handed',
+				to: 'human',
+				why: 'its branch trips 1 Tripwire',
+				cause: 'tripwire',
+				steps: [{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'blob-1' }] }]
+			})
+		],
+		builds: [
+			draft,
+			{
+				kind: kind === 'pullFix' ? 'pullCheckFix' : 'conflictFix',
+				state: 'handedBack',
+				reason: 'its branch trips 1 Tripwire',
+				cause: 'tripwire',
+				handBackSteps: [
+					{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'blob-1' }] }
+				],
+				pullUrl: PULL
+			}
+		]
+	})),
 	{
 		name: 'a Pull-check fix that gave up is Handed back, with why in one line',
 		...pullFix('gaveUp', 'it\ncould not\nfix it'),

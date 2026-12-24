@@ -787,6 +787,8 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 	applyHelp();
 	applyFolds();
 	tick();
+	// a box of the Survey's that scrolls sideways keeps its tab stop (src/browser/scrollers.ts)
+	if (typeof fitScrollers === 'function') fitScrollers();
 	// the glance script, when the page has it, marks what this event moved
 	if (typeof glanceAfter === 'function') glanceAfter(before);
 };

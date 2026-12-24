@@ -136,6 +136,11 @@ describe('the Survey tab', () => {
 		expect(says).toContain('the 2 files no test names are hollow');
 		expect(says).toContain('1 on src/invoice.ts, src/tax.ts; 2 on src/pdf.ts, src/tax.ts');
 		expect(tab).toContain('aria-describedby="survey-plot-says"');
+		// each box that can scroll sideways carries the name it takes as a region while it does (src/browser/scrollers.ts)
+		const boxes = tab.match(/<div class="swide"[^>]*>/g) ?? [];
+		expect(boxes).toContain('<div class="swide" data-scrolls="The scatter of measured files">');
+		expect(boxes).toContain('<div class="swide" data-scrolls="The files of candidate 1">');
+		expect(boxes.filter((box) => !box.includes('data-scrolls="'))).toEqual([]);
 		// no key under the scatter: How this works opens the Survey Article, which says what each mark is
 		expect(tab).not.toContain('class="skey"');
 		expect(tab).toContain('<figcaption><p class="sr" id="survey-plot-says">');

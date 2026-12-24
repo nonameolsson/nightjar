@@ -1,0 +1,3 @@
+{"at":"2026-11-30T10:00:00.000Z","feature":"21","kind":"buildStarted","by":"go","branch":"factory/21-exports","base":"main","workflow":null}
+{"at":"2026-11-30T10:40:00.000Z","feature":"21","kind":"pullOpened","url":"https://github.com/o/app/pull/31","created":true}
+{"at":"2026-11-30T10:41:00.000Z","feature":"21","kind":"handed","to":"human","why":"its Review left issues for a person to settle","cause":"review","open":[{"axis":"spec","text":"Keep or delete the quick spec","fix":"person","question":"comment:1"}],"steps":[{"cause":"review","issues":[0]},{"cause":"tripwire","tripwires":[{"file":"package.json","content":"abc123"}]}]}

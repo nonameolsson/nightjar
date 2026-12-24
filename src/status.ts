@@ -6,7 +6,9 @@ import {
 	handedBlockedOf,
 	handedBlockedShape,
 	handedReviewOf,
-	handedReviewShape
+	handedReviewShape,
+	handedStepsOf,
+	handedStepsShape
 } from './handed-review.js';
 import { needsAPerson } from './plan.js';
 import { overageStands, readingStands, type LimitReading, type LimitWarning } from './limit.js';
@@ -184,7 +186,8 @@ const EventSchema = z.discriminatedUnion('kind', [
 		why: z.string(),
 		next,
 		...handedReviewShape,
-		...handedBlockedShape
+		...handedBlockedShape,
+		...handedStepsShape
 	}),
 	z.looseObject({
 		kind: z.literal('failed'),
@@ -213,6 +216,7 @@ const HandBackSchema = z.looseObject({
 	next,
 	...handedReviewShape,
 	...handedBlockedShape,
+	...handedStepsShape,
 	at: z.string()
 });
 const Counts = optional(z.looseObject({ total: z.number(), closed: z.number() }).nullable());
@@ -417,6 +421,7 @@ export class StatusFile implements StatusReport {
 				...(event.next === undefined ? {} : { next: event.next }),
 				...(event.kind === 'needs-info' ? handedReviewOf(event) : {}),
 				...(event.kind === 'needs-info' ? handedBlockedOf(event) : {}),
+				...(event.kind === 'needs-info' ? handedStepsOf(event) : {}),
 				...(event.cause === undefined ? {} : { cause: event.cause }),
 				at
 			};
