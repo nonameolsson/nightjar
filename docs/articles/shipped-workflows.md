@@ -20,7 +20,7 @@ These build the Tickets as usual, then run Steps on the whole Feature's diff bef
 | --- | --- | --- |
 | [`docs`](../../templates/workflows/docs.json) | Finds the docs the diff made wrong, and fixes them. | 3 rounds, $5 |
 | [`tests`](../../templates/workflows/tests.json) | Writes tests for changed behaviour that none covers. | 3 rounds, $5 |
-| [`properties`](../../templates/workflows/properties.json) | Tests the rules the code must always keep against many made-up inputs, and fixes what breaks them. [It needs a library](#properties-rules-that-must-always-hold). | 3 rounds, $5 |
+| [`properties`](../../templates/workflows/properties.json) | Tests what must hold for every input against many made-up ones, and fixes what the Feature broke. [It needs a library](#properties-what-must-hold-for-every-input). | 3 rounds, $5 |
 | [`simplify`](../../templates/workflows/simplify.json) | Makes the diff's code simpler, with the same behaviour. | $5 |
 | [`performance`](../../templates/workflows/performance.json) | Fixes code that gets slower as data grows. [It reads, and does not measure](#performance-a-reading-not-a-measurement). | 2 rounds, $5 |
 | [`accessibility`](../../templates/workflows/accessibility.json) | Fixes WCAG 2.2 faults in the UI code. [It does not open the page](#accessibility-the-code-not-the-rendered-page). | 2 rounds, $5 |
@@ -88,17 +88,19 @@ Each Ticket's Session writes a test for each acceptance criterion and sees it fa
 
 After the last Ticket, the `cover-criteria` Step adds a test for any criterion that still has none. A criterion the code does not meet goes on the list for you. Copy it from [`qa.json`](../../templates/workflows/qa.json).
 
-## `properties`: rules that must always hold
+## `properties`: what must hold for every input
 
-An ordinary test checks one example. A property test states a rule, such as "a file that is written reads back the same", and a library makes up many inputs to find one that breaks it.
+An ordinary test checks one example. A **property test** checks a **Property**: something that must hold for every input the code can get, such as "a file that is written reads back the same". A library makes up many inputs to find one that breaks it.
 
 After the last Ticket, the `properties` Step:
 
-1. lists the rules the changed code must always keep, or says there are none;
+1. lists the Properties the changed code must keep, or says there are none;
 2. writes a property test for each, and runs it;
-3. fixes the code where a rule breaks, and keeps the input that broke it as an ordinary test.
+3. fixes the code where the Feature broke one, and keeps the input that showed it as an ordinary test.
 
-The property tests stay in the branch, so your [`check`](configure.md#check-is-the-work-good) runs them from then on, for later Features too. A rule it can't settle goes on the list for you.
+The property tests stay in the branch, so your [`check`](configure.md#check-is-the-work-good) runs them from then on, for later Features too.
+
+A fault that was there before the Feature is never fixed here, so the draft holds only what you asked for. The Step lists it for you, with the input that shows it, beside any case it can't settle.
 
 **Your repo needs a property testing library first**, on the branch the Feature starts from, since a Session has no network to install one. Any will do, such as fast-check for JavaScript and TypeScript, Hypothesis for Python or proptest for Rust. Without one the Step changes nothing and names one that fits.
 

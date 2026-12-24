@@ -264,6 +264,14 @@ _Avoid_: weak test, useless test
 A test file the **Proof run** could not judge, because its command failed on the base with no failing test named in the file. It is never counted as proof.
 _Avoid_: skipped, errored
 
+**Property**:
+Something that must hold for every input a piece of code can get, such as "what is written reads back the same".
+_Avoid_: rule (the repo's rules are its conventions), invariant, law
+
+**Property test**:
+A test that tries to break a **Property** with many made-up inputs. It stays in the repo, and the **Check** runs it with the same inputs every time.
+_Avoid_: fuzz test, random test, formal verification
+
 **Pull checks**:
 The checks the Code host runs on a draft pull request's head commit, in its own environment, apart from the repo's check. They can fail where the repo's check passed.
 _Avoid_: CI, pipeline, status, build

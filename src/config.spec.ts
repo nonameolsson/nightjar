@@ -1551,6 +1551,7 @@ describe('workflows', () => {
 		expect(JSON.stringify(properties)).not.toMatch(/fast-check|hypothesis|proptest|quickcheck/i);
 		expect(step?.prompt).toMatch(/When the repo has none, change nothing/);
 		expect(step?.prompt).toMatch(/smallest input that broke it as an ordinary test/);
+		expect(step?.prompt).toMatch(/older than the Feature[^\n]*Never fix it here/);
 		expect(step?.prompt).toMatch(/random seed/);
 		expect(step?.until).toMatch(/person must decide/);
 		expect(step?.maxRounds).toBe(3);

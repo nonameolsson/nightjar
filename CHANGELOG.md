@@ -4,9 +4,9 @@ What each release of Nightjar added, improved and fixed. Each entry is one Featu
 
 ## 2026-12-24 — Added — The properties Workflow
 
-Have a build look for the rules your code must always keep, and try to break them with property tests.
+Have a build find what must hold for every input your code can get, and try to break it with property tests.
 
-Copy `properties` from the Workflows page of `nightjar ui`, and name it in a Feature. After the last Ticket, its Step tests each rule against many made-up inputs, fixes the code where one breaks, and leaves the tests in the branch for your check to run. Your repo needs a property testing library of its own first; without one the Step changes nothing and names one that fits.
+Copy `properties` from the Workflows page of `nightjar ui`, and name it in a Feature. After the last Ticket, its Step tests each one against many made-up inputs, fixes what the Feature broke, and leaves the tests in the branch for your check to run. It never fixes an older fault. Your repo needs a property testing library of its own first; without one the Step changes nothing and names one that fits.
 
 ## 2026-12-23 — Fixed — nightjar ui in narrow windows and high contrast
 
