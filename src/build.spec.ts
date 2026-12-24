@@ -82,6 +82,9 @@ import { endsWithFooter, footer, termLink, withoutTermLinks } from './footer.js'
 import { memoryLogbook, type MemoryLogbook } from './fakes/logbook.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
+import { GitHubCodeHost } from './github/code-host.js';
+import { ok } from './github/fake-gh.js';
+import { FakeGitHub } from './github/fake-github.js';
 import type { Tracker } from './tracker.js';
 import { memoryWorktrees, type MemoryWorktrees } from './fakes/worktree.js';
 import {
@@ -1221,6 +1224,146 @@ describe('setup again on the first red check', () => {
 		await buildFeature(deps(world), WITH_SETUP(world), '1');
 		expect(world.setups).toHaveLength(1);
 	});
+});
+
+// A person merged the Feature's pull request, or closed it or the Feature, while a Session of the run was still going.
+describe('a Feature a person merged or closed while the run built it', () => {
+	const BRANCH = 'factory/1-one-escape';
+
+	// the world's runs with the fake GitHub as their Code host
+	function overGitHub(world: World) {
+		const github = new FakeGitHub('o/r', 'ann');
+		// so what ann says on the pull request is trusted
+		github.grant('ann', 'write');
+		const pushes: (readonly string[])[] = [];
+		const host = new GitHubCodeHost('o/r', github.gh, (args) => {
+			if (args[0] === 'push') pushes.push(args);
+			return Promise.resolve(ok(''));
+		});
+		const d = { ...deps(world), codeHost: host };
+		return {
+			github,
+			host,
+			pushes,
+			run: (over: Partial<Setup> = {}) => buildFeature(d, setup(world, over), '1')
+		};
+	}
+
+	// Feature 1 in a draft pull request with a line comment to answer, and the Go given again
+	async function asked(world: World) {
+		const on = overGitHub(world);
+		await on.run();
+		const pull = await on.host.openPull(BRANCH);
+		if (pull === null) throw new Error('no draft was opened');
+		const comment = on.github.lineComment(pull.id, {
+			login: 'ann',
+			body: 'Name it escapeHtml.',
+			path: 'src/marks.ts',
+			line: 3
+		});
+		await world.tracker.addSignal('1', 'go');
+		return { ...on, pull, comment, said: world.tracker.said('1').length };
+	}
+
+	// what `person` does once, while the run's Session of `kind` runs
+	function during(world: World, kind: Work['kind'], person: () => void) {
+		let done = false;
+		world.settle = (req) => {
+			if (req.kind === kind && !done) {
+				done = true;
+				person();
+			}
+			return undefined;
+		};
+	}
+
+	const signals = (world: World) => world.tracker.items.get('1')?.signals ?? [];
+
+	it.each(['feedback', 'review'] as const)(
+		'opens no draft, pushes nothing, replies to nothing and says Merged when the pull request merges during its %s Session',
+		async (kind) => {
+			const world = makeWorld();
+			const on = await asked(world);
+			during(world, kind, () => {
+				on.github.merge(on.pull.id);
+				world.tracker.close('1');
+			});
+
+			await on.run();
+
+			expect(await on.host.openPull(BRANCH)).toBeNull();
+			expect(await on.host.mergedPulls(BRANCH)).toHaveLength(1);
+			expect(on.pushes).toHaveLength(1);
+			expect(on.github.thread(on.comment)).toEqual([]);
+			expect(world.tracker.note('1')).toContain('-->\n**Merged**: ');
+			expect(world.tracker.note('1')).toContain(on.pull.url);
+			expect(world.tracker.said('1')).toHaveLength(on.said);
+			expect(signals(world)).toEqual([]);
+		}
+	);
+
+	it('asks nothing of a person when a Feedback round is thrown away after the pull request merged', async () => {
+		const world = makeWorld();
+		const on = await asked(world);
+		world.feedbackWrites = false;
+		during(world, 'feedback', () => on.github.merge(on.pull.id));
+
+		await on.run();
+
+		expect(world.tracker.note('1')).toContain('-->\n**Merged**: ');
+		expect(world.tracker.said('1')).toHaveLength(on.said);
+		expect(signals(world)).toEqual([]);
+	});
+
+	it('opens no draft for the Ticket it was building when a draft with the earlier Tickets merges', async () => {
+		const world = makeWorld();
+		const on = overGitHub(world);
+		world.acts['3'] = 'ask';
+		await on.run();
+		const pull = await on.host.openPull(BRANCH);
+		if (pull === null) throw new Error('no draft was opened');
+		world.acts['3'] = 'build';
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+		during(world, 'build', () => on.github.merge(pull.id));
+
+		await on.run();
+
+		expect(await on.host.openPull(BRANCH)).toBeNull();
+		expect(on.pushes).toHaveLength(1);
+		expect(world.tracker.note('1')).toContain('-->\n**Merged**: ');
+		expect(world.tracker.note('1')).toContain(`stays on the local branch \`${BRANCH}\``);
+	});
+
+	it('replies to nothing when the pull request the feedback is on was closed, and opens its new draft', async () => {
+		const world = makeWorld();
+		const on = await asked(world);
+		during(world, 'feedback', () => on.github.close(on.pull.id));
+
+		expect(await on.run()).toMatchObject({ kind: 'pull' });
+
+		const next = await on.host.openPull(BRANCH);
+		expect(next?.id).not.toBe(on.pull.id);
+		expect(on.github.thread(on.comment)).toEqual([]);
+		expect(on.github.said(next?.id ?? 0).join('\n')).not.toContain('Answered in');
+	});
+
+	it.each(['build', 'review'] as const)(
+		'opens no draft when the Feature is closed during its %s Session',
+		async (kind) => {
+			const world = makeWorld();
+			const on = overGitHub(world);
+			during(world, kind, () => world.tracker.close('1'));
+
+			await on.run();
+
+			expect(await on.host.openPull(BRANCH)).toBeNull();
+			expect(on.pushes).toEqual([]);
+			expect(world.tracker.note('1')).toMatch(/-->\n\*\*Stopped\*\*: .*Feature was closed/);
+			expect(world.tracker.said('1')).toEqual([]);
+			expect(signals(world)).toEqual([]);
+		}
+	);
 });
 
 // A person squash-merged the Feature's draft while a Ticket was still to build: the next build goes on from the same branch.
