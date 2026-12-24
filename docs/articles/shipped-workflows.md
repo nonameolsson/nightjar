@@ -20,6 +20,7 @@ These build the Tickets as usual, then run Steps on the whole Feature's diff bef
 | --- | --- | --- |
 | [`docs`](../../templates/workflows/docs.json) | Finds the docs the diff made wrong, and fixes them. | 3 rounds, $5 |
 | [`tests`](../../templates/workflows/tests.json) | Writes tests for changed behaviour that none covers. | 3 rounds, $5 |
+| [`properties`](../../templates/workflows/properties.json) | Tests the rules the code must always keep against many made-up inputs, and fixes what breaks them. [It needs a library](#properties-rules-that-must-always-hold). | 3 rounds, $5 |
 | [`simplify`](../../templates/workflows/simplify.json) | Makes the diff's code simpler, with the same behaviour. | $5 |
 | [`performance`](../../templates/workflows/performance.json) | Fixes code that gets slower as data grows. [It reads, and does not measure](#performance-a-reading-not-a-measurement). | 2 rounds, $5 |
 | [`accessibility`](../../templates/workflows/accessibility.json) | Fixes WCAG 2.2 faults in the UI code. [It does not open the page](#accessibility-the-code-not-the-rendered-page). | 2 rounds, $5 |
@@ -49,7 +50,7 @@ The prompts are yours once copied. Change them to fit your repo.
 
 A Feature picks one Workflow. To run several on every Feature, copy their Steps into one Workflow's `steps`, and make it your [`defaultWorkflow`](reference/factory-json.md#defaultworkflow).
 
-Steps run in the order you list them. This order works: `tests`, `simplify`, `performance`, `accessibility`, `design-review`, `security`, `deps`, `code-review`, `docs`, and `changelog` last.
+Steps run in the order you list them. This order works: `tests`, `properties`, `simplify`, `performance`, `accessibility`, `design-review`, `security`, `deps`, `code-review`, `docs`, and `changelog` last.
 
 Every Step costs money on every Feature, so take only the ones you need. Don't make `refactor` your default: it tells every Ticket to change no behaviour.
 
@@ -86,6 +87,24 @@ Each Ticket writes a note under `docs/research/` with the findings, their source
 Each Ticket's Session writes a test for each acceptance criterion and sees it fail, before it writes the code.
 
 After the last Ticket, the `cover-criteria` Step adds a test for any criterion that still has none. A criterion the code does not meet goes on the list for you. Copy it from [`qa.json`](../../templates/workflows/qa.json).
+
+## `properties`: rules that must always hold
+
+An ordinary test checks one example. A property test states a rule, such as "a file that is written reads back the same", and a library makes up many inputs to find one that breaks it.
+
+After the last Ticket, the `properties` Step:
+
+1. lists the rules the changed code must always keep, or says there are none;
+2. writes a property test for each, and runs it;
+3. fixes the code where a rule breaks, and keeps the input that broke it as an ordinary test.
+
+The property tests stay in the branch, so your [`check`](configure.md#check-is-the-work-good) runs them from then on, for later Features too. A rule it can't settle goes on the list for you.
+
+**Your repo needs a property testing library first**, on the branch the Feature starts from, since a Session has no network to install one. Any will do, such as fast-check for JavaScript and TypeScript, Hypothesis for Python or proptest for Rust. Without one the Step changes nothing and names one that fits.
+
+Set a fixed random seed for the runs in your check. Many libraries pick a new one each time, so a check could go red on a Feature that did nothing wrong.
+
+Pick it for code that reads, writes, converts or orders data. It finds little in code that only draws a screen or calls another service.
 
 ## What each one can't see
 

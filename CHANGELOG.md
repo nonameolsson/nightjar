@@ -2,6 +2,12 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-24 — Added — The properties Workflow
+
+Have a build look for the rules your code must always keep, and try to break them with property tests.
+
+Copy `properties` from the Workflows page of `nightjar ui`, and name it in a Feature. After the last Ticket, its Step tests each rule against many made-up inputs, fixes the code where one breaks, and leaves the tests in the branch for your check to run. Your repo needs a property testing library of its own first; without one the Step changes nothing and names one that fits.
+
 ## 2026-12-23 — Added — Not building: why a Feature with the Go is not built
 
 Run `nightjar doctor` or open Today in `nightjar ui`, and see why an item with the Go is not being built.
