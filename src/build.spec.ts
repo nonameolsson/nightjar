@@ -93,9 +93,11 @@ import {
 	noteStep,
 	pausedStep,
 	pullStepLine,
+	fleetStoppedStep,
 	stoppedStep,
 	ticketStep
 } from './next-step.js';
+import { FLEET_STOP } from './stop-request.js';
 import { pauseWords } from './limit.js';
 import { readStatusNote, STATE_WORDS, statusNoteText, untilText } from './status-note.js';
 import { tickSteps } from './step-ticks.js';
@@ -15975,6 +15977,302 @@ describe('a run lets go of a Feature, working last', () => {
 				build
 			);
 			expect(world.tracker.note('1')).toContain('(try 2 of 3)');
+		});
+	});
+
+	// docs/adr/0021 and docs/adr/0024: the run aborts the Slot's own controller with FLEET_STOP, and the work's signal is that one's or the whole run's, whichever stops first
+	describe('a stop of the work in a Slot', () => {
+		const PULL_FIX = 'a Pull-check fix';
+		const CONFLICT_FIX = 'a Conflict fix';
+
+		// the signal a Slot's work runs under, and the two ways it is stopped
+		const slot = () => {
+			const run = new AbortController();
+			const own = new AbortController();
+			return {
+				signal: AbortSignal.any([run.signal, own.signal]),
+				fleet: () => own.abort(FLEET_STOP),
+				ctrlC: () => run.abort()
+			};
+		};
+		type Slot = ReturnType<typeof slot>;
+		const aborted: Ending = { kind: 'aborted', sessionId: 'session-x', costUsd: 1 };
+
+		// `world`'s Tracker, its writes on Feature 1 kept in order from now on; it refuses `refuse` with `fault` while `on`
+		const refusing = (
+			world: World,
+			refuse?: string,
+			fault = () => new Error(`the Tracker refused ${refuse ?? ''}`)
+		) => {
+			const { writes, tracker } = watched(world);
+			const gate = { on: false };
+			const made = (id: string, write: string, make: () => Promise<void>) =>
+				gate.on && id === '1' && write === refuse ? Promise.reject(fault()) : make();
+			return {
+				writes,
+				gate,
+				tracker: {
+					...tracker,
+					addSignal: (id, s) => made(id, `+${s}`, () => tracker.addSignal(id, s)),
+					removeSignal: (id, s) => made(id, `-${s}`, () => tracker.removeSignal(id, s))
+				} satisfies Tracker
+			};
+		};
+
+		// Feature 1 built until its first `kind` Session, in which `stop` stops it and the Tracker begins to refuse
+		const stoppedBuild = async (
+			world: World,
+			stop: (s: Slot) => void,
+			o: { to?: ReturnType<typeof refusing>; kind?: Work['kind'] } = {}
+		) => {
+			const s = slot();
+			const to = o.to ?? refusing(world);
+			const said: string[] = [];
+			world.settle = (req) => {
+				if (req.kind !== (o.kind ?? 'build')) return undefined;
+				stop(s);
+				to.gate.on = true;
+				return aborted;
+			};
+			const got = await buildFeature(
+				{ ...deps(world), tracker: to.tracker, say: (line) => said.push(line) },
+				setup(world, { signal: s.signal }),
+				'1'
+			);
+			world.settle = () => undefined;
+			return { got, said, writes: to.writes, to };
+		};
+
+		// one pass of the Queue over `tracker`, and the Features it built
+		const tick = async (world: World, tracker: Tracker) => {
+			const built: string[] = [];
+			await queue(
+				{
+					tracker,
+					logbook: world.logbook,
+					person: 'ann',
+					build: ({ id }) => {
+						built.push(id);
+						return Promise.resolve({ kind: 'nothing', waiting: [] });
+					},
+					status: deps(world).status,
+					now: deps(world).now,
+					say: () => undefined,
+					sleep: () => Promise.resolve(),
+					signals: DEFAULT_SIGNAL_NAMES
+				},
+				true
+			);
+			return built;
+		};
+
+		const owed = (world: World) => owedOf(world.logbook.read('1') ?? []);
+
+		it('ends a Build stopped from the Fleet on needs a person, the Go off, and takes working off last', async () => {
+			const world = makeWorld();
+			const { got, writes } = await stoppedBuild(world, (s) => s.fleet());
+
+			expect(got).toEqual({ kind: 'stopped' });
+			expect(lastWrites(writes, 4)).toEqual(['note', '+human', '-go', '-working']);
+			expect(world.tracker.signalsOf('1')).toEqual(['human']);
+			expect(world.tracker.said('1')).toEqual([]);
+			expect(loggedOf(world, 'stopped')).toHaveLength(1);
+		});
+
+		it('says in the Status note to remove needs a person and add the Go', async () => {
+			const world = makeWorld();
+			await stoppedBuild(world, (s) => s.fleet());
+
+			const note = world.tracker.note('1');
+			expect(note).toContain('**Stopped**: by a person.');
+			expect(note).toContain(nextStepText(fleetStoppedStep(DEFAULT_SIGNAL_NAMES)));
+			expect(note).toContain('remove `ready-for-human` and add `factory-go`');
+		});
+
+		it('ends a Build stopped with Ctrl-C on no Signal, the Go as it was, with the same Next step as before', async () => {
+			const world = makeWorld();
+			const { got, writes } = await stoppedBuild(world, (s) => {
+				s.ctrlC();
+				// a Stop pressed once the whole run is stopping changes nothing
+				s.fleet();
+			});
+
+			expect(got).toEqual({ kind: 'stopped' });
+			expect(lastWrites(writes, 2)).toEqual(['note', '-working']);
+			expect(world.tracker.signalsOf('1')).toEqual([]);
+			expect(world.tracker.note('1')).toContain(nextStepText(stoppedStep(DEFAULT_SIGNAL_NAMES)));
+
+			// a Go given while it built stays on
+			const given = makeWorld();
+			await stoppedBuild(given, (s) => {
+				void given.tracker.addSignal('1', 'go');
+				s.ctrlC();
+			});
+			expect(given.tracker.signalsOf('1')).toEqual(['go']);
+		});
+
+		it.each(['+human', '-go'])(
+			'owes %s when the Tracker refuses it, and the next tick makes it with no build in between',
+			async (refuse) => {
+				const world = makeWorld();
+				const to = refusing(world, refuse);
+				const { said } = await stoppedBuild(
+					world,
+					(s) => {
+						// the Go given again while it built, which a Stop takes off
+						void world.tracker.addSignal('1', 'go');
+						s.fleet();
+					},
+					{ to }
+				);
+				const why = `the Tracker refused ${refuse}`;
+				expect(said).toContain(`#1: owes its Signal: ${why}`);
+				expect(loggedOf(world, 'owed')).toMatchObject([{ what: 'signal', signal: 'human', why }]);
+				expect(world.tracker.signalsOf('1')).toContain('working');
+
+				// refused once more: still owed, and a Go still on starts nothing
+				await world.tracker.addSignal('1', 'go');
+				to.gate.on = refuse === '-go';
+				if (to.gate.on) {
+					expect(await tick(world, to.tracker)).toEqual([]);
+					expect(world.tracker.signalsOf('1')).toContain('working');
+					expect(loggedOf(world, 'paid')).toEqual([]);
+				}
+
+				to.gate.on = false;
+				expect(await tick(world, to.tracker)).toEqual([]);
+				expect(lastWrites(to.writes, 3)).toEqual(['+human', '-go', '-working']);
+				expect(world.tracker.signalsOf('1')).toEqual(['human']);
+				expect(loggedOf(world, 'paid')).toMatchObject([{ what: 'signal' }]);
+				expect(owed(world)).toBeNull();
+			}
+		);
+
+		it('owes what a Rate limit refuses after a Stop from the Fleet, as the end of a pause would give the Go back', async () => {
+			const world = makeWorld();
+			const to = refusing(world, '+human', () => new RateLimit('the API rate limit'));
+			const { got } = await stoppedBuild(world, (s) => s.fleet(), { to });
+
+			expect(got).toEqual({ kind: 'stopped' });
+			expect(owed(world)).toMatchObject({ whats: ['signal'], signal: 'human' });
+			expect(world.tracker.signalsOf('1')).toEqual(['working']);
+		});
+
+		it('still ends on needs a person when the Tracker will not take working off the stopped Ticket', async () => {
+			const world = makeWorld();
+			const inner = refusing(world);
+			const tracker: Tracker = {
+				...inner.tracker,
+				removeSignal: (id, s) =>
+					inner.gate.on && id === '2'
+						? Promise.reject(new RateLimit('the API rate limit'))
+						: inner.tracker.removeSignal(id, s)
+			};
+			const { got, said } = await stoppedBuild(world, (s) => s.fleet(), {
+				to: { ...inner, tracker }
+			});
+
+			expect(got).toEqual({ kind: 'stopped' });
+			expect(world.tracker.signalsOf('1')).toEqual(['human']);
+			expect(said).toContain('#2: could not take the working Signal off: the API rate limit');
+		});
+
+		it('keeps working on a Lone issue until needs a person is on it', async () => {
+			const world = makeWorld();
+			const feature = world.tracker.items.get('1');
+			if (feature === undefined) throw new Error('no Feature 1');
+			const body = '### Acceptance criteria\n\n- [ ] it works\n';
+			world.tracker.items.set('1', { ...feature, children: [], body });
+			for (const id of ['2', '3']) world.tracker.items.delete(id);
+			const { got, writes } = await stoppedBuild(world, (s) => s.fleet());
+
+			expect(got).toEqual({ kind: 'stopped' });
+			expect(lastWrites(writes, 4)).toEqual(['note', '+human', '-go', '-working']);
+			expect(writes.filter((w) => w === '-working')).toHaveLength(1);
+		});
+
+		it('ends a Build stopped from the Fleet in its Review as one stopped in a Ticket, with no draft', async () => {
+			const world = makeWorld();
+			const { got } = await stoppedBuild(world, (s) => s.fleet(), { kind: 'review' });
+
+			expect(got).toEqual({ kind: 'stopped' });
+			expect(world.tracker.signalsOf('1')).toEqual(['human']);
+			expect(world.host.pulls).toEqual([]);
+			expect(loggedOf(world, 'stopped')).toHaveLength(1);
+		});
+
+		// a draft of Feature 1's that a revisit pass takes, and the pass's fix, stopped in its Session
+		const stoppedFix = async (
+			world: World,
+			name: string,
+			stop: (s: Slot) => void,
+			refuse?: string
+		) => {
+			await buildFeature(deps(world), setup(world), '1');
+			const pull = world.host.pulls[0];
+			if (pull === undefined) throw new Error('no draft was opened');
+			const failed = [{ check: 'CI / test', job: 'test', step: 'Run tests', logTail: 'red' }];
+			if (name === PULL_FIX) world.host.setChecks(pull, { pending: false, failed });
+			else {
+				world.trees.moveBase('main', 'ticket-2.txt', 'from the base\n');
+				world.host.setConflict(pull, 'yes');
+			}
+			const [draft] = await world.host.nightjarDrafts();
+			if (draft === undefined) throw new Error('the Code host lists no draft');
+			const s = slot();
+			const to = refusing(world, refuse);
+			const said: string[] = [];
+			world.settle = (req) => {
+				if (req.kind !== 'fix' && req.kind !== 'conflicts') return undefined;
+				stop(s);
+				to.gate.on = true;
+				return aborted;
+			};
+			const note = world.tracker.note('1');
+			const fix = name === PULL_FIX ? fixPullChecks : fixConflicts;
+			const got = await fix(
+				{ ...deps(world), tracker: to.tracker, say: (line) => said.push(line) },
+				setup(world, { signal: s.signal }),
+				{ draft, feature: '1' }
+			);
+			world.settle = () => undefined;
+			// the Status note is as it was, whichever stop it was
+			expect(world.tracker.note('1')).toBe(note);
+			return { got, said, to };
+		};
+
+		describe.each([PULL_FIX, CONFLICT_FIX])('in %s', (name) => {
+			it('ends on needs a person after a Stop from the Fleet, working off last', async () => {
+				const world = makeWorld();
+				const { got, to } = await stoppedFix(world, name, (s) => s.fleet());
+
+				expect(got).toEqual({ kind: 'stopped' });
+				expect(to.writes).toEqual(['+working', '+human', '-go', '-working']);
+				expect(world.tracker.signalsOf('1')).toEqual(['human']);
+			});
+
+			it('owes needs a person when the Tracker refuses it, and the next tick makes it', async () => {
+				const world = makeWorld();
+				const { said, to } = await stoppedFix(world, name, (s) => s.fleet(), '+human');
+
+				expect(said).toContain('#1: owes its Signal: the Tracker refused +human');
+				expect(world.tracker.signalsOf('1')).toEqual(['working']);
+				expect(owed(world)).toMatchObject({ whats: ['signal'], signal: 'human' });
+
+				to.gate.on = false;
+				await tick(world, to.tracker);
+				expect(world.tracker.signalsOf('1')).toEqual(['human']);
+				expect(loggedOf(world, 'paid')).toMatchObject([{ what: 'signal' }]);
+			});
+
+			it('takes working off and no more after Ctrl-C', async () => {
+				const world = makeWorld();
+				const { got, to } = await stoppedFix(world, name, (s) => s.ctrlC());
+
+				expect(got).toEqual({ kind: 'stopped' });
+				expect(to.writes).toEqual(['+working', '-working']);
+				expect(world.tracker.signalsOf('1')).toEqual([]);
+			});
 		});
 	});
 });

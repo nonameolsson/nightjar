@@ -684,6 +684,8 @@ describe('a Stop from the Fleet', () => {
 		expect(book).toContainEqual(
 			expect.objectContaining({ kind: 'signal', signal: 'human', on: true })
 		);
+		// the run's stop told the Build it came from the Fleet, so its Status note says to take needs a person off
+		expect(commented()).toContain('remove `ready-for-human` and add `factory-go`');
 
 		// the freed Slot took the next Feature, which built into its draft
 		expect(ado.tagsOf(next)).not.toContain('factory-go');

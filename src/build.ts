@@ -194,6 +194,7 @@ import {
 	goRefusedStep,
 	mergedClashStep,
 	feedbackStep,
+	fleetStoppedStep,
 	loneContractStep,
 	mergedStep,
 	nextStepText,
@@ -274,6 +275,7 @@ import {
 } from './status-note.js';
 import { handedSteps, noteStepsOf, pageOf, settledSteps, tickSteps } from './step-ticks.js';
 import { stepName, stepWhy } from './step-words.js';
+import { stoppedFromFleet } from './stop-request.js';
 import {
 	isStatusNote,
 	statusNoteOf,
@@ -2183,9 +2185,14 @@ class FeatureRun {
 		return this.setup.signal?.aborted === true;
 	}
 
+	// Whether a person stopped this one Build from the Fleet, not the whole run.
+	private get fleetStopped() {
+		return stoppedFromFleet(this.setup.signal);
+	}
+
 	// The run ends on its Feature: the end written, working off last, each Signal in the Logbook.
-	private letGo(end: FeatureEnd): Promise<LetGoFailure[]> {
-		return letGo(this.deps, this.feature, end, this.note);
+	private letGo(end: FeatureEnd, o?: LetGoOptions): Promise<LetGoFailure[]> {
+		return letGo(this.deps, this.feature, end, this.note, o);
 	}
 
 	// Where the run is and what its Status note lists, for a fault that escapes it.
@@ -2857,7 +2864,18 @@ class FeatureRun {
 		} finally {
 			this.take = null;
 			// nothing is written while a Rate limit holds: the next build's claim takes working off the Ticket
-			if (faults.length === 0 && !limited) await this.signals.off('working', ticket.id);
+			if (faults.length === 0 && !limited) await this.ticketOff(ticket.id);
+		}
+	}
+
+	// The working Signal off a Ticket whose build ended. After a Stop from the Fleet a refusal here is said and no more, as a fault or a pause would give the Go back to a Feature the person stopped: the next build's claim takes it off. A Lone issue's working is the Feature's own, so a Stop leaves it for `letGo` to take off last.
+	private async ticketOff(ticket: ItemId): Promise<void> {
+		if (!this.fleetStopped) return this.signals.off('working', ticket);
+		if (ticket === this.feature.id) return;
+		try {
+			await this.signals.off('working', ticket);
+		} catch (fault) {
+			this.deps.say(`${hash(ticket)}: could not take the working Signal off: ${why(fault)}`);
 		}
 	}
 
@@ -4086,7 +4104,7 @@ class FeatureRun {
 			const reviewed = this.costs.length;
 			const got = await this.review(done, [], evidence ?? undefined);
 			const usd = this.spentSince(reviewed, 'review');
-			// a Review stopped with Ctrl-C does not end the run on its own: it is past its last Ticket, and the draft still goes up
+			// a Review stopped with Ctrl-C does not end the run on its own: it is past its last Ticket, and the draft still goes up. One stopped from the Fleet ends it below.
 			this.noteStopIfAborted();
 			if (got !== null && 'paused' in got) {
 				// the pull request's Paused section says why, so it gets no Review section
@@ -4113,6 +4131,8 @@ class FeatureRun {
 				if (paused === null && this.setup.review?.fixRounds !== 0) open = personsLeft(got);
 			}
 		}
+		// a Stop from the Fleet that came since, as in a Review, leaves the Feature waiting on the person as one in a Ticket does, with nothing pushed: the next Go reviews the branch again
+		if (this.fleetStopped) return this.stopped();
 		this.place = { kind: 'pull' };
 		const carries = this.answered === null ? 'build' : 'feedbackRound';
 		const of = { feature: id, note: this.note };
@@ -4514,24 +4534,28 @@ class FeatureRun {
 		if (this.aborted) this.noteStop();
 	}
 
-	// A stop notifies no one: the Status note says Stopped, with how to run the Feature again. A Tracker without a Status note hears it in a comment, as before it kept one.
+	// A stop notifies no one: the Status note says Stopped, with how to run the Feature again. A Tracker without a Status note hears it in a comment, as before it kept one. A Stop from the Fleet ends on needs a person, so the Feature waits on them (docs/adr/0021), and owes even a write a Rate limit refuses, as the end of a pause would give the Go back. Ctrl-C ends on no Signal.
 	private async stopped(): Promise<FeatureOutcome> {
 		this.noteStop();
-		const next = stoppedStep(this.setup.signals);
-		await this.letGo({
-			signal: null,
-			note: {
-				state: 'stopped',
-				sentence: this.said('by a person.'),
-				tickets: this.listed(),
-				pull: this.pullUrl === null ? null : { url: this.pullUrl },
-				next,
-				session: this.session
+		const fleet = this.fleetStopped;
+		const next = (fleet ? fleetStoppedStep : stoppedStep)(this.setup.signals);
+		await this.letGo(
+			{
+				signal: fleet ? 'human' : null,
+				note: {
+					state: 'stopped',
+					sentence: this.said('by a person.'),
+					tickets: this.listed(),
+					pull: this.pullUrl === null ? null : { url: this.pullUrl },
+					next,
+					session: this.session
+				},
+				...(this.deps.tracker.statusNote === undefined
+					? { comment: withNext('The Nightjar run was stopped by a person.', next, 'the-go') }
+					: {})
 			},
-			...(this.deps.tracker.statusNote === undefined
-				? { comment: withNext('The Nightjar run was stopped by a person.', next, 'the-go') }
-				: {})
-		});
+			{ owesRateLimit: fleet }
+		);
 		return { kind: 'stopped' };
 	}
 
@@ -5999,11 +6023,26 @@ async function fixRedDraft(
 	}
 	if (got.kind === 'diverged')
 		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals, got.secret);
-	await letGo(deps, feature, await revisitLetGo(deps, setup, feature, tree, got), note);
+	await letGoOfRevisit(deps, setup, { feature, tree, note }, got);
 	return got;
 }
 
-// What a revisit pass's fix ends its Feature on when no hand-back did: needs a person and the comment saying so when a person pushed to the branch first, else working off alone; the Status note stays as it was. A push the Code host refused for a secret is the one that writes the Status note too, with its Cause.
+// Lets go of the Feature of a revisit pass's fix that no hand-back let go of. One a Stop from the Fleet ended waits on the person: it ends on needs a person, the Status note as it was, and owes even a write a Rate limit refuses, as the end of a pause takes working off and no more.
+async function letGoOfRevisit(
+	deps: Deps,
+	setup: Pick<Setup, 'signals' | 'signal'>,
+	of: { readonly feature: Feature; readonly tree: Worktree; readonly note: Note },
+	got: RoundEnd<RevisitOutcome<object, object>>
+): Promise<void> {
+	const { feature, tree, note } = of;
+	if (got.kind === 'stopped' && stoppedFromFleet(setup.signal)) {
+		await letGo(deps, feature, { signal: 'human', note: null }, note, { owesRateLimit: true });
+		return;
+	}
+	await letGo(deps, feature, await revisitLetGo(deps, setup, feature, tree, got), note);
+}
+
+// What a revisit pass's fix ends its Feature on when neither a hand-back nor a Stop from the Fleet did: needs a person and the comment saying so when a person pushed to the branch first, else working off alone; the Status note stays as it was. A push the Code host refused for a secret is the one that writes the Status note too, with its Cause.
 async function revisitLetGo(
 	deps: Pick<Deps, 'tracker'>,
 	setup: Pick<Setup, 'signals'>,
@@ -6492,7 +6531,7 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 					...dailyPaused({ why: halt.why, ...pauseFacts(halt) }, deps, setup)
 				};
 			}
-			// the Logbook records a stop as structure, whoever asked for it (docs/adr/0030)
+			// the Logbook records a stop as structure, whoever asked for it (docs/adr/0030); the pass lets go of the Feature once, after the round's own entry (`letGoOfRevisit`)
 			note({ kind: 'stopped' });
 			return { kind: 'stopped' as const };
 		},
@@ -6783,7 +6822,7 @@ async function resolveConflicting(
 	}
 	if (got.kind === 'diverged')
 		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals, got.secret);
-	await letGo(deps, feature, await revisitLetGo(deps, setup, feature, tree, got), note);
+	await letGoOfRevisit(deps, setup, { feature, tree, note }, got);
 	return got;
 }
 
