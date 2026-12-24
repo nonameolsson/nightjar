@@ -44,15 +44,15 @@ Why it was built this way: [ADR 0008](../../adr/0008-one-run-holds-several-slots
 
 ## A Pause: the run waits, and loses nothing
 
-A **Pause** is the whole run waiting until a limit it reached resets. No Slot takes new work, and the Sessions already running finish. Every Feature keeps its Go, and every Ticket keeps ready.
+A **Pause** is the whole run waiting until a limit it reached resets, or until you change a limit of your own so that it leaves room. No Slot takes new work, and the Sessions already running finish. Every Feature keeps its Go, and every Ticket keeps ready.
 
 A Pause is not a failure, and nothing comes back to you. The terminal, and the banner at the top of Today in [`nightjar ui`](../reference/cli.md#nightjar-ui), say which limit it is, whose, and when the run goes on. At that time, [`--watch`](../reference/cli.md#nightjar-build) goes on by itself.
 
 A run pauses on:
 
-- your Daily limit, until midnight;
+- your Daily limit, until midnight or until you raise it ([above](#the-daily-limit-what-one-day-may-spend));
 - your Claude plan's Usage limit, until its window resets ([below](#the-usage-limit-what-your-claude-plan-allows));
-- your Usage reserve, until its window resets ([below](#the-usage-reserve-room-you-keep-for-yourself));
+- your Usage reserve, until its window resets or until you lower it ([below](#the-usage-reserve-room-you-keep-for-yourself));
 - spending past your plan into paid overage, unless `useOverage` in [your own settings](../settings.md#every-key) allows it.
 
 A Claude login that failed, or a key that would bill per token, needs you before any Session can go on: see [When the run pauses](../limits.md#when-the-run-pauses).
@@ -85,7 +85,7 @@ Why it was built this way: [ADR 0019](../../adr/0019-a-pause-is-the-limit-owners
 
 A run that spends your whole window overnight leaves you none in the morning. A **Usage reserve** is the part of each window you keep for your own use of Claude. Set `usageReserve` in [your own settings](../settings.md#every-key), as a percent. Nightjar keeps none unless you set one.
 
-Once a window is full up to your reserve, the run pauses until that window resets. It starts no Session to look sooner, as a look would spend what you keep. The Pause says it is your reserve, such as `Your weekly usage is at 80%, you keep 20%`, and when the run goes on.
+Once a window is full up to your reserve, the run pauses until that window resets, or until you [lower the reserve](../settings.md#when-a-change-counts). It starts no Session to look sooner, as a look would spend what you keep. The Pause says it is your reserve, such as `Your weekly usage is at 80%, you keep 20%`, and when the run goes on.
 
 <details>
 <summary>How Nightjar reads the window</summary>

@@ -223,12 +223,12 @@ The **Settings** page (`/settings`) shows what Nightjar runs with here, and lets
 
 If you leave the page with a change you have not saved, your browser asks first.
 
-A running [`--watch`](reference/cli.md#nightjar-build) picks up your limits and pace by itself, and the Fleet follows a save at once. The App, the assignee and the Claude login count once you start the run again ([When a change counts](settings.md#when-a-change-counts)).
+Whether a run picks up a save by itself or needs a restart depends on the key: see [When a change counts](settings.md#when-a-change-counts).
 
 While a run goes, the page notes beside a setting why the run uses another value than your file:
 
 - **This run was started with [`--parallel 3`](reference/cli.md#nightjar-build), which wins over this setting until the run ends.** The page says the same of [`--poll`](reference/cli.md#nightjar-build) and `--profile`.
-- **Counts after a restart of this run.** You changed the App, the assignee or the Claude login since the run started. A [`--once`](reference/cli.md#nightjar-build) run, or a run of one Feature, picks up no change, so its limits get this note too.
+- **Counts after a restart of this run.** You changed the setting since the run started, and [that run does not pick it up](settings.md#when-a-change-counts).
 
 With no run, the page notes neither.
 
@@ -237,7 +237,6 @@ When your file does not load, the page shows what is wrong in place of the field
 - When a value is not allowed, nothing is saved, and the reason shows under its field.
 - When the file changed after the page was drawn, such as by hand, Save and Undo leave it as it is. Press **Reload**, then make your change again.
 - Through the name you gave [`--allow-host`](reference/cli.md#nightjar-ui), only limits and pace have fields ([What your phone can change](phone.md#what-your-phone-can-change)).
-- The Daily limit counts per repo.
 - `app` is read-only. It shows the App's ID and the path of its private key file, never the key. [`nightjar app`](reference/cli.md#nightjar-app) changes it.
 - When `NIGHTJAR_APP_ID` and `NIGHTJAR_APP_KEY_FILE` are set for [`nightjar ui`](reference/cli.md#nightjar-ui), the page says they win.
 
