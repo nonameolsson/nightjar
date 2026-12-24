@@ -422,6 +422,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 						? `Tripwire shown: ${entry.file} changed, ${entry.guard === undefined ? 'why it is guarded was not recorded' : GUARD_WORDS[entry.guard]}`
 						: `Tripwire shown: ${entry.file}${entry.line === undefined ? ' (line not recorded)' : `:${String(entry.line)}`} adds ${entry.pattern ?? 'a pattern that was not recorded'}`
 			};
+		case 'goRefused':
+			return {
+				line: `Go handed back with \`${signals.human}\`, and no build started: still open: ${entry.steps.join(', ')}`
+			};
 		case 'tripwireCall':
 			return {
 				line:

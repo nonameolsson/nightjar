@@ -74,7 +74,7 @@ A Pull-check fix or Conflict fix that adds one hands the Feature back the same w
 - On the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui), open the Tripwire's step and press **Keep this change** or **Undo it** for each file ([A Feature's page: its steps](ui.md#a-features-page-its-steps)). Then give the Go.
 - Name the file in the Feature or a Ticket before the build.
 - Undo the change on the branch yourself, then give the Go again.
-- Read it and give the Go again as it is. A file with the same content does not fire twice. A file that changed since does.
+- Read it and give the Go again as it is. A file with the same content does not fire twice. A file that changed since does. This works when the Tripwire is all the build asks of you: with [more than one step](the-go.md#when-a-build-leaves-you-more-than-one-move), [a Go while the step is open](the-go.md#a-go-while-a-step-is-still-open) starts no build.
 
 **Keep this change** records your call in the Logbook as a `tripwireCall` entry, with the file, its content and who you are. The step is done. The next build raises no Tripwire for that file while it stays as it is. A later change to it raises the Tripwire again.
 

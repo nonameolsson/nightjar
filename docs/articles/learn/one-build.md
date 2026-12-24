@@ -168,6 +168,8 @@ The page ticks as you press. [`--watch`](../reference/cli.md#nightjar-build) tic
 
 Any other step stays open until the next Build, and so does a Review issue with no Choices. The boxes are Nightjar's to tick, so you cannot click them.
 
+A Go given while a step is still open starts no build ([A Go while a step is still open](../the-go.md#a-go-while-a-step-is-still-open)). Nightjar then also ticks a step whose file you changed on the branch, or named in the Feature or a Ticket.
+
 You still get one comment for the whole hand-back. It says how many steps wait, and points at the note.
 
 The page links use port 4545. If your page runs on another port, change it in the address.

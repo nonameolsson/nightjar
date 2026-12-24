@@ -90,6 +90,14 @@ describe('next steps', () => {
 		expect(got).toContain('Review rounds again');
 	});
 
+	it('tells a person whose Go was handed back to do the open steps, then give it again', () => {
+		const got = text(next.goRefusedStep(renamed));
+		expect(got).toContain('1. Do each open step.');
+		expect(got).toContain(
+			'2. Then hand it back: remove `ready-for-human` and add `run-it` on this Feature'
+		);
+	});
+
 	it('tells a person to fix what a failed Ticket names, then hand it back', () => {
 		const got = ticketStep(names, 'retry');
 		expect(got).toContain('Read the reason above');

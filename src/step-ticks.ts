@@ -3,6 +3,7 @@ import type { Cause } from './cause.js';
 import type { LogbookEntry } from './logbook.js';
 import { tickedNote, type NoteStep } from './status-note.js';
 import type { HandBackStep, OpenIssue } from './status-shape.js';
+import type { ChangedFile } from './tripwires.js';
 import { personsOf, stepFiles, stepIssues, stepName, stepWhy } from './step-words.js';
 import { statusNoteOf, type ItemId, type Tracker } from './tracker.js';
 import { fileDiffHref } from './ui-links.js';
@@ -10,7 +11,7 @@ import { fileDiffHref } from './ui-links.js';
 // The port `nightjar ui` serves on unless `--port` names another, which the note's links to the page use
 export const UI_PORT = 4545;
 
-const pageOf = (feature: ItemId) =>
+export const pageOf = (feature: ItemId) =>
 	`http://127.0.0.1:${String(UI_PORT)}/features/${encodeURIComponent(feature)}`;
 
 const onPull = (url: string) => ({ text: 'Read it on the pull request', url });
@@ -56,19 +57,84 @@ export const noteStepsOf = (
 		read: readLinks(step, o.open ?? [], o.pull)
 	}));
 
-// The last hand-back a Feature's Logbook holds that asks more than one step, and the files a person has called on since its build started (`callsOf`, src/ui-logbook-map.ts, on the same rule); null for none.
-function handedSteps(entries: readonly LogbookEntry[]) {
-	let handed: { steps: readonly HandBackStep[]; open: readonly OpenIssue[] } | null = null;
+interface Handed {
+	readonly steps: readonly HandBackStep[];
+	readonly open: readonly OpenIssue[];
+	// the commit the hand-back left the branch at, when it recorded what its Review left
+	readonly head?: string;
+}
+
+// A Feature's last hand-back, when it asks more than one step, and the files a person has called on since its build started (`callsOf`, src/ui-logbook-map.ts, on the same rule); null for none.
+export function handedSteps(entries: readonly LogbookEntry[]) {
+	let handed: Handed | null = null;
 	const called = new Set<string>();
 	for (const e of entries) {
 		if (e.kind === 'buildStarted') {
 			handed = null;
 			called.clear();
-		} else if (e.kind === 'handed' && e.steps !== undefined && e.steps.length > 1) {
-			handed = { steps: e.steps, open: e.open ?? [] };
+		} else if (e.kind === 'handed' && e.ticket === undefined) {
+			handed =
+				e.steps === undefined || e.steps.length < 2
+					? null
+					: {
+							steps: e.steps,
+							open: e.open ?? [],
+							...(e.head === undefined ? {} : { head: e.head })
+						};
 		} else if (e.kind === 'tripwireCall') called.add(e.file);
 	}
 	return handed === null ? null : { ...handed, called };
+}
+
+// The branch as it stands now, against what a hand-back left on it
+export interface BranchNow {
+	// each file the branch changes against its base, with its content id (`Worktree.branchChanges`)
+	readonly changed: readonly ChangedFile[];
+	// the files changed since the commit the hand-back left; none where it recorded no commit
+	readonly since: ReadonlySet<string>;
+}
+
+export interface Settling {
+	// as `Ticking.picked`
+	readonly picked: () => Promise<ReadonlySet<string>>;
+	// whether the Feature or one of its Tickets names the file, which lifts its Tripwire
+	readonly named: (file: string) => boolean;
+	// asked only when the calls, the picks and the names leave a step open
+	readonly branch: () => Promise<BranchNow>;
+}
+
+// Which steps of a hand-back still wait on a person, and which a person has done, before the build a Go asks for (docs/adr/0064). Only a step Nightjar can see done waits: a Review's person's issues that have Choices, each done by a pick or by a change of its file, and a Tripwire's files, each done by Keep or Undo, by a change of the file, or by naming it. Any other step is for the build to tell, so it is in neither list.
+export async function settledSteps(
+	handed: NonNullable<ReturnType<typeof handedSteps>>,
+	o: Settling
+): Promise<{ readonly waiting: HandBackStep[]; readonly done: Set<Cause> }> {
+	const waiting: HandBackStep[] = [];
+	const done = new Set<Cause>();
+	let read: Promise<BranchNow> | undefined;
+	const branch = () => (read ??= o.branch());
+	for (const step of handed.steps) {
+		let left: boolean;
+		if (step.cause === 'review') {
+			const pickable = personsOf(step, handed.open).filter((i) => i.question !== undefined);
+			if (pickable.length === 0) continue;
+			const picked = await o.picked();
+			const unpicked = pickable.filter((i) => !picked.has(i.question ?? ''));
+			const since = unpicked.length === 0 ? undefined : (await branch()).since;
+			left = unpicked.some((i) => i.path === undefined || since?.has(i.path) !== true);
+		} else if (step.cause === 'tripwire') {
+			const uncalled = (step.tripwires ?? []).filter(
+				(t) => !handed.called.has(t.file) && !o.named(t.file)
+			);
+			const changed = uncalled.length === 0 ? [] : (await branch()).changed;
+			// a file the branch no longer changes stands as its base has it, so it changed too
+			left = uncalled.some((t) =>
+				changed.some((c) => c.file === t.file && c.content === t.content)
+			);
+		} else continue;
+		if (left) waiting.push(step);
+		else done.add(step.cause);
+	}
+	return { waiting, done };
 }
 
 // each Feature's ticks in turn, as each is a read and then a write of the same note: the picks a press of Send posts together would else each write over the others
@@ -81,13 +147,15 @@ export interface Ticking {
 	readonly entries: readonly LogbookEntry[];
 	// the ids of the questions a person has picked a Choice on, as the Code host or the page knows them; asked only when a Review step waits
 	readonly picked: () => Promise<ReadonlySet<string>>;
+	// the steps the caller has learned are done some other way, such as by a change of their file (`settledSteps`)
+	readonly learned?: ReadonlySet<Cause>;
 }
 
 async function tick(t: Ticking): Promise<boolean> {
 	const { tracker, feature } = t;
 	const handed = handedSteps(t.entries);
 	if (handed === null || tracker.statusNote === undefined) return false;
-	const done = new Set<Cause>();
+	const done = new Set<Cause>(t.learned);
 	for (const step of handed.steps) {
 		if (step.cause === 'tripwire') {
 			const files = stepFiles(step);

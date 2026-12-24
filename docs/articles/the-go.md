@@ -79,6 +79,17 @@ Questions come first, because your pick can change the branch, and with it what 
 
 On your Tracker, the Status note lists the same steps and ticks each one as you do it ([When it asks you more than one thing](learn/one-build.md#when-it-asks-you-more-than-one-thing)).
 
+### A Go while a step is still open
+
+Give the Go while a step is still open and Nightjar starts no build. It takes the Go ([`factory-go`](reference/signals.md#factory-go)) off, puts [`ready-for-human`](reference/signals.md#ready-for-human) back on the Feature, and posts a comment that names the open steps and links to the Feature's page. No Session runs, so it costs nothing. The Status note ticks the steps you did, and [`nightjar logbook 42`](reference/cli.md#nightjar-logbook) shows the refusal.
+
+Two kinds of step hold the Go:
+
+- **A Review step**, until each of your issues that has Choices has a pick, or its file has changed on the branch.
+- **A Tripwire step**, until each file has your Keep or Undo, has changed on the branch, or is named in the Feature or a Ticket.
+
+Do the steps, then give the Go again. Any other step holds nothing, as only a build can tell whether you fixed it. A hand-back with one step takes the Go as it always has. So does a Feature with no open pull request, such as one you merged.
+
 `status.json` keeps the steps on the `needs-info` event, and the Logbook on its `handed` entry. A client reads them as a Build's [`handBackSteps`](reference/package-run.md#repobuild), each a [`HandBackStep`](reference/package-run.md#handbackstep). A hand-back from before steps were recorded reads as one step of its Cause.
 
 ## When you merge the pull request

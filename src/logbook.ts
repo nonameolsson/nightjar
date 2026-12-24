@@ -370,6 +370,8 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		...handedBlockedShape,
 		...handedStepsShape
 	}),
+	// a Go given while steps of the last hand-back still waited, which started no build (docs/adr/0064): `steps` names each open one, in their order. No `buildStarted` goes with it, so the hand-back stays the Feature's last.
+	z.object({ kind: z.literal('goRefused'), steps: z.array(z.string()).readonly() }),
 	// a Tripwire (docs/adr/0050) the build found on the branch it pushed, and showed a person as it handed the Feature back: its file, the file's content id at that commit (git's blob id; null for a file the branch deleted), whether a guarded path or an added line `tripped` it, and why the path is guarded or which pattern the added line, `line`, holds
 	z.object({
 		kind: z.literal('tripwire'),

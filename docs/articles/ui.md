@@ -220,7 +220,7 @@ When a build leaves you more than one move, or a Tripwire, the Feature's page op
 - **Keep or undo** opens each guarded file the Tripwire names, with a link to its change on the pull request, and two buttons. **Keep this change** marks the step done. **Undo it** has the next build revert the file first, and the step shows **Undo on the next build** ([Tripwires](pull-request.md#tripwires)).
 - Any other step says what its Cause asks.
 
-**Then the Go** comes last. While a question is open, Give the Go is greyed out and says why, such as "Pick a Choice first". Once you send your picks, that step shows a tick and the Go is yours to give.
+**Then the Go** comes last. While a question is open, Give the Go is greyed out and says why, such as "Pick a Choice first". Once you send your picks, that step shows a tick and the Go is yours to give. A Tripwire step does not grey the button out, but [a Go while it is open](the-go.md#a-go-while-a-step-is-still-open) starts no build, so press Keep or Undo first.
 
 A pick you send, and a Keep or Undo, also tick that step in the Feature's Status note on your Tracker ([When it asks you more than one thing](learn/one-build.md#when-it-asks-you-more-than-one-thing)).
 

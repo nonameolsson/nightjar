@@ -41,7 +41,7 @@ import {
 } from './fault.js';
 import { outputEndOf, pullChecksGate, testFile, untimed } from './gate.js';
 import { checkEnv } from './ticket-check.js';
-import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
+import { namesFile, unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
 import {
 	calledOnBranch,
 	shownOnBranch,
@@ -190,6 +190,7 @@ import {
 	draftStep,
 	featureAfterRunStep,
 	featureStopStep,
+	goRefusedStep,
 	mergedClashStep,
 	feedbackStep,
 	loneContractStep,
@@ -255,6 +256,7 @@ import type { Doing, PauseDetail, StatusReport, TicketProgress } from './status.
 import { dollars, idMark } from './view-text.js';
 import {
 	buildingSentence,
+	goRefusedCommentText,
 	feedbackAnsweredSentence,
 	mergedSentence,
 	NOT_BUILT,
@@ -269,7 +271,8 @@ import {
 	type StatusNote,
 	type WaitingComment
 } from './status-note.js';
-import { noteStepsOf } from './step-ticks.js';
+import { handedSteps, noteStepsOf, pageOf, settledSteps, tickSteps } from './step-ticks.js';
+import { stepName, stepWhy } from './step-words.js';
 import {
 	isStatusNote,
 	statusNoteOf,
@@ -990,6 +993,11 @@ async function startFeature(
 	const { tracker } = deps;
 	const { id } = feature;
 	const branch = featureBranch(deps.logbook, feature, setup.branchPrefix);
+	// a Go on a hand-back with a step still open is handed straight back, before anything is claimed or written that would start a build
+	if (started === undefined) {
+		const refused = await refuseGo(deps, setup, feature, branch, note);
+		if (refused !== null) return refused;
+	}
 	deps.say(`${hash(id)} ${feature.title}: building on ${branch}`);
 	beginRun(tracker, id);
 	// the Feature's start, before anything else reads the clock
@@ -1164,6 +1172,90 @@ async function startFeature(
 	);
 	where.now = () => run.whereabouts();
 	return run.build();
+}
+
+// A Go on a Feature whose last hand-back still has a step a person has not done (`settledSteps`, docs/adr/0064) starts no build: the Logbook records it, the Status note ticks what is done, and the Feature gets needs a person back, the Go off, with a comment that names the open steps and links the page. No Session runs, so nothing is spent. Null when the Go may build: no such step, or no open pull request left for the steps to be about, as once a person merged it.
+async function refuseGo(
+	deps: Deps,
+	setup: Setup,
+	feature: Feature,
+	branch: string,
+	note: Note
+): Promise<FeatureOutcome | null> {
+	const { tracker, codeHost } = deps;
+	const { id } = feature;
+	const entries = deps.logbook.read(id) ?? [];
+	const handed = handedSteps(entries);
+	if (handed === null) return null;
+	const pull = await codeHost.openPull(branch);
+	if (pull === null) return null;
+	const tickets = await tracker.tickets(id);
+	let picks: Promise<ReadonlySet<string>> | undefined;
+	const picked = () =>
+		(picks ??= (async () =>
+			new Set(
+				((await codeHost.questions?.(pull)) ?? []).flatMap((q) =>
+					q.pick === undefined ? [] : [q.id]
+				)
+			))());
+	const texts = [feature.body, ...tickets.map((t) => t.body)];
+	const base = baseOf(feature.body);
+	// opened only when the calls and picks leave a step open, and then it says what a person pushed since
+	let tree: Worktree | undefined;
+	const open = async () =>
+		(tree ??= await deps.openWorktree(
+			setup.root,
+			setup.worktrees,
+			branch,
+			base !== null && 'branch' in base ? base.branch : setup.baseBranch,
+			setup.env,
+			(line) => deps.say(`${hash(id)}: ${line}`)
+		));
+	const { waiting: left, done } = await settledSteps(handed, {
+		picked,
+		named: (file) => texts.some((text) => namesFile(text, file)),
+		branch: async () => {
+			const at = await open();
+			const { changed } = await at.branchChanges();
+			const since = handed.head === undefined ? [] : await at.filesSince(handed.head);
+			return { changed, since: new Set(since) };
+		}
+	});
+	if (left.length === 0) return null;
+	const names = left.map((step) => stepName(step, handed.open));
+	deps.say(`${hash(id)}: Go handed back, nothing built: still open: ${names.join(', ')}`);
+	note({ kind: 'goRefused', steps: names });
+	// the note is what a person reads of the steps, so it ticks what they did; a Tracker that refuses the edit does not stop the hand-back
+	try {
+		await tickSteps({ tracker, feature: id, entries, picked, learned: done });
+	} catch (fault) {
+		if (fault instanceof RateLimit) throw fault;
+		deps.say(`${hash(id)}: could not tick the Status note: ${why(fault)}`);
+	}
+	await mirrorStanding(deps, id, 'waiting', note);
+	// a Review's question and a Tripwire, the only steps that wait, both hand back with needs a person
+	await letGo(
+		deps,
+		feature,
+		{
+			signal: 'human',
+			note: null,
+			comment: goRefusedCommentText({
+				...(tracker.owner === undefined ? {} : { mention: tracker.owner }),
+				steps: left.map((step, i) => ({
+					title: names[i] ?? '',
+					why: stepWhy(step, handed.open)
+				})),
+				page: pageOf(id),
+				pull: pull.url,
+				next: goRefusedStep(setup.signals),
+				logbook: { feature: id, session: null }
+			})
+		},
+		note
+	);
+	const built = (await tree?.built()) ?? new Set<ItemId>();
+	return { kind: 'nothing', waiting: waiting(tickets, built) };
 }
 
 // A person pressed Undo it on a Tripwire on the Feature page (docs/adr/0064): before setup, the Preflight or any Ticket, the build puts each file they asked to undo back as its base has it, as one commit of its own, and the Logbook says the undo landed, which settles the call. The push after the build's Tickets takes the commit to the draft.

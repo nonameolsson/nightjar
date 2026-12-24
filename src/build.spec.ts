@@ -17959,6 +17959,148 @@ describe('a Tripwire', () => {
 			expect(await tick()).toBe(false);
 			expect(world.tracker.said('1')).toHaveLength(1);
 		});
+
+		describe('when a person gives the Go', () => {
+			async function handedBackThen() {
+				const at = await handedBack();
+				const folder = at.world.asked.at(-1)?.at.folder ?? '';
+				const go = async () => {
+					await at.world.tracker.addSignal('1', 'go');
+					return buildFeature(deps(at.world), setup(at.world), '1');
+				};
+				const pick = () =>
+					at.world.host.give(at.pull, {
+						kind: 'comment',
+						author: 'ann',
+						body: '1A',
+						trusted: true
+					});
+				const call = (call: 'keep' | 'undo') => {
+					const [shown] = loggedOf(at.world, 'tripwire');
+					at.world.logbook.write({
+						kind: 'tripwireCall',
+						feature: '1',
+						file: 'package.json',
+						content: shown?.content ?? null,
+						call,
+						by: 'ann',
+						at: '2026-12-18T00:00:00Z'
+					});
+				};
+				const builds = () => loggedOf(at.world, 'buildStarted').length;
+				const spent = () => ({
+					sessions: at.world.asked.length,
+					checks: at.world.checks.length,
+					setups: at.world.setups.length,
+					ledger: ledger(at.world).length
+				});
+				const lastComment = () => withoutTermLinks(at.world.tracker.said('1').at(-1) ?? '');
+				return { ...at, folder, go, pick, call, builds, spent, lastComment };
+			}
+
+			it('starts no build before the pick: the Go comes off, the first open step gives its Signal, and one comment names both open steps and links to the page', async () => {
+				const { world, go, builds, lastComment } = await handedBackThen();
+				await world.tracker.removeSignal('1', 'human');
+
+				expect(await go()).toMatchObject({ kind: 'nothing' });
+
+				expect(builds()).toBe(1);
+				// the first open step is the Review's question, whose Signal is needs a person
+				expect(world.tracker.signalsOf('1')).toEqual(['human']);
+				expect(world.tracker.said('1')).toHaveLength(2);
+				const comment = lastComment();
+				expect(comment.split('\n')[0]).toBe(
+					'**Waiting on you**: Nightjar did not start a build, as 2 steps are still open.'
+				);
+				expect(comment).toContain(
+					'1. **Pick a Choice**: The Review left 1 issue that only you can settle.\n2. **Keep or undo `package.json`**: The branch changes a guarded file that no Ticket named.'
+				);
+				expect(comment).toContain('](http://127.0.0.1:4545/features/1)');
+				expect(comment).toContain('Then hand it back:');
+			});
+
+			it('spends nothing on it and records it in the Logbook', async () => {
+				const { world, go, spent, steps } = await handedBackThen();
+				const before = spent();
+				const events = world.happened.length;
+
+				await go();
+
+				expect(spent()).toEqual(before);
+				expect(world.happened).toHaveLength(events);
+				expect(loggedOf(world, 'goRefused')).toMatchObject([
+					{ feature: '1', steps: ['Pick a Choice', 'Keep or undo `package.json`'] }
+				]);
+				expect(loggedOf(world, 'handed')).toHaveLength(1);
+				expect(steps().map((l) => l.slice(0, 4))).toEqual(['1. ☐', '2. ☐']);
+			});
+
+			it('names only the step still open, and ticks the one done in the Status note', async () => {
+				const { go, pick, builds, steps, lastComment } = await handedBackThen();
+				pick();
+
+				await go();
+
+				expect(builds()).toBe(1);
+				expect(lastComment()).toContain('as 1 step is still open');
+				expect(lastComment()).toContain('1. **Keep or undo `package.json`**');
+				expect(lastComment()).not.toContain('Pick a Choice');
+				expect(steps().map((l) => l.slice(0, 4))).toEqual(['1. ☑', '2. ☐']);
+			});
+
+			it.each(['keep', 'undo'] as const)(
+				'starts a build on the same Go once the pick is read back and the Tripwire has a %s',
+				async (answer) => {
+					const { world, go, pick, call, builds } = await handedBackThen();
+					await go();
+					expect(builds()).toBe(1);
+					pick();
+					call(answer);
+
+					await go();
+
+					expect(builds()).toBe(2);
+					expect(loggedOf(world, 'goRefused')).toHaveLength(1);
+				}
+			);
+
+			it("starts a build once a person changed each open step's file on the branch", async () => {
+				const { world, folder, go, builds } = await handedBackThen();
+				world.trees.commitAsPerson(folder, 'Say it another way', 'README.md');
+				world.trees.commitAsPerson(folder, 'Put the check back', 'package.json');
+
+				await go();
+
+				expect(builds()).toBe(2);
+				expect(loggedOf(world, 'goRefused')).toEqual([]);
+			});
+
+			it('counts the Tripwire as done once a Ticket names its file', async () => {
+				const { world, go, pick, builds } = await handedBackThen();
+				pick();
+				world.tracker.add({
+					id: '3',
+					title: 'Use it in marks',
+					signals: ['ready'],
+					blockedBy: ['2'],
+					body: 'Add a `check` script to package.json.\n\n### Acceptance criteria\n\n- [ ] it works'
+				});
+
+				await go();
+
+				expect(builds()).toBe(2);
+			});
+
+			it('builds as before once a person merged the pull request, as its steps are about nothing open', async () => {
+				const { world, pull, go, builds } = await handedBackThen();
+				world.host.merge(pull, '2026-12-18T00:00:00Z');
+
+				await go();
+
+				expect(builds()).toBe(2);
+				expect(loggedOf(world, 'goRefused')).toEqual([]);
+			});
+		});
 	});
 
 	describe("with the repo's own globs in factory.json's tripwires", () => {

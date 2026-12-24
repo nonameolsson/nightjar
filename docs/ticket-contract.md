@@ -113,6 +113,7 @@ The names below are the defaults. You give the Go, and Nightjar sets the rest.
 | [`nightjar create`](articles/reference/cli.md#nightjar-create) makes them | none | [`ready-for-agent`](articles/reference/signals.md#ready-for-agent) on |
 | You assign the Feature to yourself and give the Go | [`factory-go`](articles/reference/signals.md#factory-go) on | |
 | Nightjar takes it | [`agent-working`](articles/reference/signals.md#agent-working) on, [`factory-go`](articles/reference/signals.md#factory-go) off | |
+| You give the Go while [a step is still open](articles/the-go.md#a-go-while-a-step-is-still-open) | [`ready-for-human`](articles/reference/signals.md#ready-for-human) on, [`factory-go`](articles/reference/signals.md#factory-go) off, and nothing is built | |
 | A Ticket is being built | | [`agent-working`](articles/reference/signals.md#agent-working) on |
 | A Ticket is built | | [`agent-working`](articles/reference/signals.md#agent-working) off |
 | A Ticket is handed back | | [`needs-info`](articles/reference/signals.md#needs-info) on, [`ready-for-agent`](articles/reference/signals.md#ready-for-agent) and [`agent-working`](articles/reference/signals.md#agent-working) off |

@@ -245,6 +245,29 @@ export function waitingCommentText(c: WaitingComment, cause: Cause): string {
 	return `${linkTerms(parts.join('\n\n'))}${signature}`;
 }
 
+// The comment on a Go given while steps of the last hand-back still waited (docs/adr/0064): no build started, so it names each open step, links the page that acts on them and the pull request, and says how to give the Go again.
+export function goRefusedCommentText(c: {
+	readonly mention?: string;
+	// the open steps, in their order
+	readonly steps: readonly { readonly title: string; readonly why: string }[];
+	readonly page: string;
+	readonly pull: string;
+	readonly next: NextStep;
+	readonly logbook: LogbookPointer;
+}): string {
+	const mention = c.mention === undefined ? '' : `@${c.mention} `;
+	const count = c.steps.length === 1 ? '1 step is' : `${String(c.steps.length)} steps are`;
+	const parts = [
+		`${mention}${headline('waiting', `Nightjar did not start a build, as ${count} still open.`)}`,
+		c.steps.map((s, i) => `${String(i + 1)}. **${s.title}**: ${s.why}`).join('\n'),
+		`[Act on ${c.steps.length === 1 ? 'it' : 'them'} on the page](${c.page}), which opens \`nightjar ui\` on the machine that ran Nightjar. No Session ran and nothing was spent.`,
+		`The pull request: ${c.pull}`,
+		nextStepText(c.next),
+		logbookLine(c.logbook)
+	];
+	return `${linkTerms(parts.join('\n\n'))}${footer('the-go')}`;
+}
+
 // The comment on a build a passing fault stopped, which the run tries again by itself (docs/adr/0038). It stands on its own, as a waiting comment does: Paused until the next try, the Cause, the pull request when there is one, the Next step and where the Logbook is.
 export function retryCommentText(c: {
 	readonly sentence: string;
