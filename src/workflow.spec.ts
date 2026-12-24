@@ -10,6 +10,7 @@ import type { Ticket } from './tracker.js';
 import {
 	beforeChangelog,
 	chooseWorkflow,
+	leftBySteps,
 	onWorkflow,
 	openWorkflow,
 	skillsNamed,
@@ -242,6 +243,8 @@ describe('the Steps of a Workflow', () => {
 			left: readonly string[];
 			session: string;
 		}[];
+		// how the Steps of earlier runs ended, as the Logbook holds them
+		verdicts: ReturnType<NonNullable<StepsRun['ended']>>;
 		readonly shown: {
 			ticket: string | null;
 			session: string;
@@ -280,6 +283,7 @@ describe('the Steps of a Workflow', () => {
 			logged: [],
 			said: [],
 			ended: [],
+			verdicts: [],
 			shown: [],
 			commits: [],
 			reverts: [],
@@ -359,6 +363,7 @@ describe('the Steps of a Workflow', () => {
 			},
 			log: (entry) => b.logged.push(entry),
 			verdict: () => undefined,
+			ended: () => b.verdicts,
 			roundEnded: ({ step, round, rounds, holds, left, session }) =>
 				b.ended.push({ step: step.name, round, rounds, holds, left, session }),
 			building: (t, session, rounds, _attempt, step) =>
@@ -672,6 +677,42 @@ describe('the Steps of a Workflow', () => {
 			},
 			{ step: 'tidy', round: 2, rounds: 3, holds: true, left: [], session: 'session-1' }
 		]);
+	});
+
+	it('lists what a done Step left for a person, whether or not it has an until, each item on one line', async () => {
+		const b = bench();
+		b.agent = (req) =>
+			stepDone(req, {
+				left:
+					req.step.name === 'tidy' ? ['Keep the\n  old key?', 'Is b.ts used?'] : ['Pick a tone.']
+			});
+		const steps = await open(b, { steps: [tidy(3), critique, polish] });
+		await steps.runAt('afterAllTickets', null);
+		expect(steps.section([], ref)).toBe(
+			'## Workflow `w`\n\n- `tidy`: done. Left for you:\n  - Keep the old key?\n  - Is b.ts used?\n- `critique`: done. Left for you:\n  - Pick a tone.\n- `polish`: done. Left for you:\n  - Pick a tone.'
+		);
+		expect(leftBySteps(steps.reports([]))).toBe(4);
+	});
+
+	it('still lists what a Step left in an earlier run, which this run does not run again', async () => {
+		const b = bench();
+		b.done = ['w/tidy', 'w/critique', 'w/polish'];
+		const at = {
+			kind: 'stepVerdict',
+			at: '2026-01-01T00:00:00Z',
+			workflow: 'w',
+			feature: '1'
+		} as const;
+		b.verdicts = [
+			{ ...at, step: 'tidy', verdict: 'unmet', rounds: 2, left: ['a.ts: unused import'] },
+			{ ...at, step: 'critique', verdict: 'done', rounds: 1, left: ['Pick a tone.'] }
+		];
+		const steps = await open(b, { steps: [tidy(2), critique, polish] });
+		await steps.runAt('afterAllTickets', null);
+		expect(b.asked).toEqual([]);
+		expect(steps.section([], ref)).toBe(
+			'## Workflow `w`\n\n- `tidy`: its condition (no lint warnings remain) did not hold after 2 rounds. Left:\n  - a.ts: unused import\n- `critique`: done. Left for you:\n  - Pick a tone.\n- `polish`: done'
+		);
 	});
 
 	it('stops a Step when its condition holds, before maxRounds', async () => {

@@ -164,6 +164,7 @@ import {
 import type { Failure } from './session.js';
 import { openIssueOf, replyPlaces, type ReplyPlace } from './handed-review.js';
 import type { HandBackStep, HandedReview, SteppedTripwire } from './status-shape.js';
+import { lastVerdicts } from './step-standing.js';
 import { NOTES_FOLDER } from './settings.js';
 import {
 	issuesLeft,
@@ -310,6 +311,7 @@ import {
 	type FixEnd,
 	type FixWork,
 	type Halt,
+	leftBySteps,
 	shownStep,
 	type StepRound,
 	type WorkflowConfig,
@@ -2616,6 +2618,7 @@ class FeatureRun {
 			log: (entry, of) => {
 				this.log(entry, workOf(entry.step), of);
 			},
+			ended: () => lastVerdicts(deps.logbook.read(this.feature.id) ?? [], workflow.name),
 			verdict: (report, session) =>
 				this.note({
 					kind: 'stepVerdict',
@@ -4266,6 +4269,7 @@ class FeatureRun {
 							: feedbackHand !== null
 								? 'needsInfo'
 								: 'none';
+		const leftSteps = leftBySteps(this.steps?.reports(ids) ?? []);
 		const leftToAPerson: LeftToAPerson = {
 			feature: tracker.reference(id).text,
 			signals: this.setup.signals,
@@ -4275,6 +4279,10 @@ class FeatureRun {
 			// an agent's issue is a person's only once no Review round is left to fix it; a stopped build ran none
 			unfixed: handsReview && !stops ? unfixed : 0,
 			unverified,
+			steps:
+				leftSteps === 0 || this.steps === null
+					? null
+					: { workflow: this.steps.name, left: leftSteps },
 			red:
 				red === null
 					? null
