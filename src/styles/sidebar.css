@@ -34,6 +34,9 @@ html { --ico-today: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000
 .view-head::after { color: var(--line-strong); content: "/"; content: "/" / ""; font-weight: 400; margin: 0 var(--space-0_5) 0 var(--space-1); }
 body:has(#panels[data-view="today"]) .view-head[data-place="today"], body:has(#panels[data-view="board"]) .view-head[data-place="board"], body:has(#panels[data-view="table"]) .view-head[data-place="table"], body:has(#panels[data-view="overview"]) .view-head[data-place="overview"], body:has(#panels[data-view="fleet"]) .view-head[data-place="fleet"], body:has(#panels[data-view="measures"]) .view-head[data-place="measures"], body:has(#panels[data-view="survey"]) .view-head[data-place="survey"] { display: inline-flex; }
 .side-in { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+/* below 1100px the entries open from the bar's More as a popover (compact.css); a wide window has them in place, so the popover's own box is undone */
+.side-in[popover] { background: none; border: 0; color: inherit; height: auto; inset: auto; margin: 0; overflow: visible; padding: 0; position: static; width: auto; }
+.side ul.side-quick, .side-menu { display: none; }
 .side-h { color: var(--muted); font-size: var(--text-xs); font-weight: 500; margin: 18px var(--space-2) var(--space-1); }
 .side ul { display: flex; flex-direction: column; gap: var(--space-0_5); margin: 0; }
 .side a { align-items: center; border-radius: 6px; color: var(--ink); display: flex; gap: var(--space-2_5); min-height: 24px; height: 30px; padding: 0 var(--space-2); text-decoration: none; transition: background-color 120ms ease-out; white-space: nowrap; }

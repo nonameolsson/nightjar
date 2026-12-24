@@ -15,6 +15,8 @@ export type FeatureMaker = Tracker & FeatureWriter;
 // What the card's button says, and what the card says of a press that did not make the Feature
 export const MAKE_WORDS = {
 	button: 'Make this the Feature',
+	again: 'Press again to make it on the Tracker, Escape to leave it',
+	made: 'Made the Feature',
 	making: 'Making the Feature',
 	failed: 'Could not make the Feature'
 } as const;

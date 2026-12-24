@@ -291,7 +291,7 @@ describe('what each Standing adds to its card', () => {
 		expect(alone).toContain('Lone issue');
 		expect(alone).toMatch(/updated <time datetime="[^"]+">/);
 		expect(alone).toContain(
-			'<a class="act ext" href="https://github.com/o/app/issues/10" target="_blank" rel="noreferrer noopener" aria-label="Give the Go to #10 on GitHub">Give the Go</a>'
+			'<a class="act ext go" href="https://github.com/o/app/issues/10" target="_blank" rel="noreferrer noopener" aria-label="Give the Go on GitHub: #10" data-place="tracker">Give the Go on GitHub</a>'
 		);
 		expect(cardOf(html, 'shelf', 'Has parts')).toContain('Has Tickets');
 		// the page gives no Go itself: a Tracker with no page for the Feature leaves no link

@@ -17,7 +17,7 @@ td.col-title { max-width: 0; min-width: 11rem; width: 28%; }
 td.col-outcome { color: var(--muted); max-width: 0; min-width: 12rem; width: 30%; }
 td.progress { max-width: 0; min-width: 15rem; width: 24%; }
 td.progress p { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-td.col-outcome a.act { flex: none; }
+td.col-outcome :is(a.act, .goact) { flex: none; }
 tr { --h: var(--blue); }
 tr:is([data-state="waiting"], [data-group="waiting"]) { --h: var(--ask); }
 tr:is([data-state="queue"], [data-group="queue"]) { --h: var(--purple); }
@@ -47,7 +47,7 @@ td.progress p { color: var(--muted); font-size: var(--text-xs); margin: 0; order
 .table td.col-outcome .causelabel { color: var(--ink); font-weight: 500; }
 .table tr.group .also { color: var(--ink); font-weight: 500; }
 /* Answer or Give the Go, the one thing a row asks of the person, is the only control a row shows at rest, 24px tall */
-.table td.col-outcome a.act { height: 24px; padding: 0 var(--space-2); }
+.table td.col-outcome .act { height: 24px; padding: 0 var(--space-2); }
 /* a row's mark stands in for its Standing only while a column's sort mixes the Standings and their heads hide */
 .table td.col-title .gm { display: none; }
 .table:has(th button[data-sort][data-on="true"]) td.col-title .gm { display: inline-block; }
@@ -77,3 +77,9 @@ th button[data-on="true"] { color: var(--ink); }
 th button[data-on="true"]::after { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; display: inline-block; height: 0.4em; margin-left: 0.6em; transform: rotate(45deg) translateY(-0.2em); width: 0.4em; }
 th button[data-dir="asc"]::after { transform: rotate(-135deg) translate(-0.1em, -0.1em); }
 tr[hidden] { display: none; }
+/* where the row is short of room the Build's word goes first, its mark staying with the word for a screen reader, and a title still too long ends in an ellipsis, never mid-letter */
+.table td.col-title button.open { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (761px <= width < 1100px) {
+	.table td.col-title .lastbuild a.lb { font-size: 0; }
+	.table td.col-title .lastbuild .bmark { margin-right: 0; }
+}

@@ -18,7 +18,7 @@
 /* A Shelf row's clock holds its date and the Go, a Waiting on you row's its actions, and a Pull request row's its Open pull request and the run's time and cost: the two 12px apart, the second wrapping under the first where the row is narrow */
 .mat:is([data-state="shelf"], [data-state="waiting"], [data-state="pull"]) .clock, .band .entry.pull .clock { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); text-align: left; }
 .mat:is([data-state="shelf"], [data-state="waiting"], [data-state="pull"]) .clock a.act, .band .entry.pull .clock a.act { margin-left: 0; }
-.entry.pull .clock > span { white-space: nowrap; }
+.entry.pull .clock > span, .mat .clock > span:not(.goact) { white-space: nowrap; }
 /* a Merged card's link and when it merged sit 12px apart, as a Pull request card's do */
 .now p.merged-pr { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
 /* Waiting on you holds still and stands out by weight: with a Feature in it, its Mat takes a strong wash and a 2px edge of its hue all round, as a Logbook's part in flight does; the padding gives back the extra pixel */

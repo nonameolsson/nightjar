@@ -905,7 +905,7 @@ describe('the page over what it read of the Tracker', () => {
 		const codeHost = await hostWith({ '4': ['4'] });
 		const last = await readUpcoming({ tracker: fakeTracker(), person: 'ann', codeHost }, () => at);
 		const waiting = mat(panels({ last, fault: null }), 'waiting');
-		expect(waiting).toContain('1 of 1 Ticket built now');
+		expect(waiting).toContain('1 of 1 Ticket built');
 		expect(waiting).toContain('pull request #100</a>');
 	});
 
@@ -1464,7 +1464,7 @@ describe('the page over what it read of the Tracker', () => {
 				const digest = card(html, 'waiting', 'Digest');
 				expect(digest).toContain('<p class="cause">Last recorded: stopped by a person</p>');
 				const go =
-					'<a class="act ext" href="https://github.com/o/app/issues/10" target="_blank" rel="noreferrer noopener" aria-label="Give the Go to #10 on GitHub">Give the Go</a>';
+					'<a class="act ext go" href="https://github.com/o/app/issues/10" target="_blank" rel="noreferrer noopener" aria-label="Give the Go on GitHub: #10" data-place="tracker">Give the Go on GitHub</a>';
 				expect(digest).toContain(go);
 				expect(digest).not.toContain('>Answer</a>');
 				const drawer =

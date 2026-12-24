@@ -515,7 +515,7 @@ describe('a Next step as a page words it', () => {
 		expect(next.pageStepLine(back, { shown: true })).toBe(back);
 	});
 
-	it('keeps a line that is true on the page too, and any line it does not know, as it is', () => {
+	it('keeps a line that is true on the page too, and a line it does not know but for what that line calls above', () => {
 		const kept = [
 			// the card lists a Ticket's reason and the waiting Tickets above the Next step
 			next.ticketStep(names, 'retry')[0] ?? '',
@@ -524,5 +524,12 @@ describe('a Next step as a page words it', () => {
 			'A line an older Nightjar wrote.'
 		];
 		for (const line of kept) expect(next.pageStepLine(line, { shown: true })).toBe(line);
+		// the page shows no issues over the step, so an older line's "above" says where they are
+		expect(
+			next.pageStepLine('Read the issues above and fix them on the branch.', { shown: true })
+		).toBe("Read the issues in Nightjar's comment on the Tracker and fix them on the branch.");
+		expect(next.pageStepLine(kept[0] ?? '', { shown: false })).toContain(
+			"Read the reason in Nightjar's comment on the Tracker"
+		);
 	});
 });

@@ -413,5 +413,7 @@ export function pageStepLine(line: string, o: { readonly shown: boolean }): stri
 	for (const [pattern, said] of BLOCKING_ON_PAGE) {
 		if (pattern.test(line)) return line.replace(pattern, said);
 	}
-	return line;
+	// a line an older or newer Nightjar worded for its comment: what it calls "above" is over it there, never on the page, but for the reason, which the page shows over the step
+	if (o.shown && line.startsWith('Read the reason above')) return line;
+	return line.replace(/^(Read|Answer|Fix) (the [\w -]+?|why) above\b/, `$1 $2 ${IN_COMMENT}`);
 }

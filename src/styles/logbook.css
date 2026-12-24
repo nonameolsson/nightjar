@@ -52,10 +52,10 @@
 .lb-answer:not(:has(input[name="pick"]:checked)) .lb-note-field { display: none; }
 /* a reply sent with no note keeps its note hidden while its pick stands; picking another Choice brings it back for the new reply */
 .lb-answer[data-sent="true"]:has(input[data-was]:checked):has(textarea:placeholder-shown) .lb-note-field { display: none; }
-.lb-answer[data-sent="true"] .lb-picks label:not(:has(input:checked)) { opacity: 0.55; }
+.lb-answer[data-sent="true"] .lb-picks label:not(:has(input:checked)), .lb-answer[data-sent="true"] .lb-picks label:not(:has(input:checked)) * { color: var(--muted); }
 .lb-via { color: var(--muted); font-size: var(--text-xs); margin: 0; }
 /* the person's Open issues as a checklist on Paper: one line each, its number in a ring (a check in the Built hue once sent, a dashed ring for one answered on the Code host), its question, and where it stands at the right; the open one shows its Choices under its line, on a faint Accent wash */
-.lb-list { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; list-style: none; margin: var(--space-2) 0 0; contain: inline-size; overflow: hidden; padding: 0; }
+.lb-list { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; list-style: none; margin: var(--space-2) 0 0; min-width: 0; overflow: hidden; overflow-wrap: anywhere; padding: 0; }
 .lb-list > li + li { border-top: 1px solid var(--line); }
 .lb-list summary { align-items: center; cursor: pointer; display: flex; gap: var(--space-2_5); list-style: none; min-height: 44px; padding: var(--space-2) var(--space-3); }
 .lb-list summary::-webkit-details-marker { display: none; }

@@ -229,6 +229,14 @@ function classLinks(group: readonly Failed[]): Html {
 	return joinHtml(links, html`, `);
 }
 
+// The same count in a few words, for the strip that stays in sight while the Transcript scrolls: "9 Tool calls failed, 4 not recovered"; empty where none failed.
+export function failuresShort(found: SessionPassages): string {
+	const failed = found.calls.filter((c) => c.failed && c.failure !== undefined);
+	if (failed.length === 0) return '';
+	const open = failed.filter((c) => c.failure?.recovered === null).length;
+	return `${callsText(failed.length)} failed, ${open === 0 ? 'all recovered' : `${String(open)} not recovered`}`;
+}
+
 // The line above the Transcript that counts the Session's failed Tool calls by class, recovered and not apart: "6 Tool calls failed, 5 recovered: 3 refused by the sandbox, 1 not allowed, 1 edit missed. 1 not recovered: check red." Each class links to its first Tool call in its group. Nothing where no Tool call failed; "all recovered" where the Session worked past every one. It is worked out from the Transcript as it stands, so a running Session's line follows it.
 export function failuresLine(found: SessionPassages): Html {
 	const failed: Failed[] = found.calls.flatMap((c) =>
@@ -250,7 +258,7 @@ export function failuresLine(found: SessionPassages): Html {
 		mended.length > 0 && open.length > 0
 			? html` <span class="tx-unrecovered">${open.length} not recovered</span>: ${classLinks(open)}.`
 			: '';
-	return html`<p class="tx-failures" aria-label="Failed Tool calls">${first}${rest}</p>`;
+	return html`<p class="tx-failures" aria-label="Failed Tool calls" data-short="${escape(failuresShort(found))}">${first}${rest}</p>`;
 }
 
 // The bar above the timeline: a jump to the first failure the Session did not recover from and to the first Tool call of the earliest loop, or a line that says the Session has none (and, for failures, whether none happened or all were recovered), then each loop with its Tool calls. A loop is marked whether or not its failures were recovered.

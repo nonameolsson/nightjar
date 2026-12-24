@@ -1204,7 +1204,7 @@ export function standingLine(
 		const url = latest.pullUrl;
 		said =
 			url !== null && /^https:\/\//.test(url)
-				? html`Draft pull request opened <a class="ext" href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(url.replace(/^https:\/\//, ''))}</a>`
+				? html`<a class="act ext" href="${escape(url)}" target="_blank" rel="noopener noreferrer" data-place="pull">Open pull request<span class="sr"> (opens in a new tab)</span></a>`
 				: html`Draft pull request opened`;
 	}
 	// a Build handed back carries the Answer its Board card gives, so the fix is on the Logbook too
