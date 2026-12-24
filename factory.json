@@ -13,6 +13,7 @@
 		"npm run check",
 		"npm test",
 		"npm test -- *",
+		"npm run properties",
 		"npm run format",
 		"npm run typecheck",
 		"npm run lint",
@@ -58,6 +59,15 @@
 				"changed": ["src/ui*.ts", "scripts/ui-dev*.ts"]
 			},
 			"steps": [
+				{
+					"name": "properties",
+					"description": "Lists what must hold for every input the changed code can get, tests each against many made-up inputs, and fixes the code where the Feature broke one.",
+					"point": "afterAllTickets",
+					"prompt": "Find the Properties the code this Feature's diff added or changed must keep, and try to break each one. A Property is something that must hold for every input the code can get, such as \"what is written reads back the same\". A property test tries to break it: a library makes up many inputs to find one for which it does not hold.\n\n1. Read the list in the notes folder, if an earlier round left one. When it is missing, as on the first round or a later run on another machine, work from the Feature's diff alone: read the diff, the code it touches and its tests.\n2. Find the property testing library the repo already has: in its dependencies, in its tests, or in its language's own test tools. Read how the repo uses it, and any note in the repo's docs on it. There is no network, so install nothing. When the repo has none, change nothing, write no loop of random inputs in its place, and name in your final answer a library that fits and the Properties you would test with it.\n3. List, in one Markdown file in the notes folder, each Property worth a test, as file:line and the Property in one sentence, worst first: one whose break loses or corrupts data, or that a user meets, before a rare edge. Look for: what is written reads back the same; doing it twice is the same as doing it once; the order of the input does not matter, or is kept; an output always stays within a bound or a form; nothing is lost, added or doubled; any input gets an answer or a named error, never a crash; a sequence of actions never reaches a state that must not be. Leave out one the type checker already holds, and one a few example tests cover whole. When there is none, write an empty list with a line saying so, and change nothing else.\n4. For each Property, write a property test in the repo's own test setup, beside the tests that are already there, in their style. Test through the code's public interface. State the Property, and never compute the expected value the way the code does. Generate the inputs the code can really get, odd ones too (empty, very long, repeated, special characters, the ends of a range), and do not narrow them to make a test pass. When the library's check is asynchronous, wait for it, or a Property that does not hold can pass.\n5. Run each property test with many inputs. Then break the code it covers on purpose, see the test fail, and put the code back: a test that passes either way proves nothing, so change it until it fails.\n6. When a Property does not hold, find out why before you change anything:\n   - The Property is wrong: the Tickets, the docs or the tests that were there say the code should do what it does. Correct the property test.\n   - This Feature's change broke it, and the Tickets, the docs or the tests that were there show the code is wrong. Keep the smallest input that broke it as an ordinary test of its own, fix the code, and run the property test again, as one fault can hide another.\n   - The fault is older than the Feature: the code did the same before its diff. Never fix it here, however small, as nobody asked this Feature for it.\n   - You cannot tell which it is.\n   In the last two cases leave the code as it is, leave out the property test that fails so the check stays green, and keep the item on the list as one a person must decide, with the input that breaks the Property and what happens.\n7. Keep the property tests in the change. Leave each one quick, and make a run in the repo's check repeatable: follow the repo's own way of setting the random seed, and set a fixed one where it has none.\n8. Take a Property off the list once its test is in and passes. In your final answer, say which Properties the tests now hold, each fault you fixed with the input that showed it, and each item left for a person with its input.",
+					"until": "the list in the notes folder is empty, or only items a person must decide remain",
+					"maxRounds": 3,
+					"budgetUsd": 5
+				},
 				{
 					"name": "changelog",
 					"description": "Reads the Feature's diff and Tickets and adds its entry at the top of CHANGELOG.md, following docs/agents/changelog.md.",
