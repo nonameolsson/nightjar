@@ -45,7 +45,8 @@ A Step cannot stop a Feature. If it fails, its changes are thrown away, the late
 <details>
 <summary>A Step that runs until it is done</summary>
 
-- A Step can carry a condition in plain words, such as "the critique's list is empty". Nightjar runs it again, in the same Session, until the condition holds or its rounds run out. What is left goes in the draft.
+- A Step can carry a condition in plain words, such as "the critique's list is empty". Nightjar runs it again, in the same Session, until the condition holds or its rounds run out.
+- What a Step leaves for you to decide goes in the draft ([See what a Step left for you](../workflows.md#see-what-a-step-left-for-you)).
 - Steps share one notes folder, never committed. It is how one Step, such as a critique, hands its findings to the next, such as a fix.
 - A Step costs money like a Ticket, and counts toward the Daily limit.
 

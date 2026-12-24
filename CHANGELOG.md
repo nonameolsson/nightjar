@@ -2,6 +2,14 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-24 — Fixed — What a Workflow's Step leaves for you
+
+See in the draft pull request what each Step of a Workflow left for you to decide.
+
+Before, a Step that finished with only such items left was listed as done, and the items were dropped. Now the draft lists them under the Step, and its Your move box counts them in one line. They do not hold the draft back.
+
+Feature: #1456.
+
 ## 2026-12-24 — Fixed — Code blocks that show a fence in a Ticket
 
 Show one kind of code fence inside another in a Feature or a Ticket, and Nightjar still finds the headings and criteria after it.

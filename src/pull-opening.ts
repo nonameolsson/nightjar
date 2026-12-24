@@ -22,11 +22,11 @@ const either = (items: readonly string[], word: 'and' | 'or') =>
 		: `${items.slice(0, -1).join(', ')} ${word} ${items.at(-1) ?? ''}`;
 const shortCommit = (commit: string) => commit.slice(0, 7);
 
-// A section of the body by its heading, as GitHub anchors a heading: lower case, its punctuation dropped, a space a dash.
+// A section of the body by its heading, as GitHub anchors a heading: lower case, its punctuation but `_` dropped, a space a dash.
 const section = (heading: string) =>
 	`[${heading}](#${heading
 		.toLowerCase()
-		.replaceAll(/[^\p{L}\p{N}\s-]/gu, '')
+		.replaceAll(/[^\p{L}\p{N}\s_-]/gu, '')
 		.replaceAll(' ', '-')})`;
 
 // The most waiting Tickets a line names; more are counted.
@@ -56,6 +56,8 @@ export interface LeftToAPerson {
 	readonly posted?: string;
 	// the last Review's criteria it could not verify
 	readonly unverified: readonly ReviewCriterion[];
+	// how many items the Workflow's Steps left, which its section lists; null when they left none
+	readonly steps: { readonly workflow: string; readonly left: number } | null;
 	// the check that stopped the build, after the Ticket named, at the commit it ran on
 	readonly red: {
 		readonly ticket: string;
@@ -130,7 +132,7 @@ function handBackLine(o: LeftToAPerson, once: Once): string {
 	}
 }
 
-// The lines of the box, one for each thing the build left to a person, in the order a person acts on them: what holds the draft, the Review's calls, then what stopped the build.
+// The lines of the box, one for each thing the build left to a person, in the order a person acts on them: what holds the draft, the Review's calls, what the Workflow's Steps left, then what stopped the build.
 export function yourMoveLines(o: LeftToAPerson, once: Once = linker()): string[] {
 	const review = o.posted === undefined ? section('Review') : `[the posted review](${o.posted})`;
 	const lines = [
@@ -146,6 +148,10 @@ export function yourMoveLines(o: LeftToAPerson, once: Once = linker()): string[]
 				`Check by hand that #${String(c.ticket)} meets “${clause(c.criterion)}”: the Review could not verify it (${section('Review')}).`
 		)
 	];
+	if (o.steps !== null)
+		lines.push(
+			`Look at ${plural(o.steps.left, 'item')} the ${once('Workflow')}'s ${once('Step', 'Steps')} left for you (${section(`Workflow ${code(o.steps.workflow)}`)}).`
+		);
 	if (o.red !== null) {
 		const at = `after ${o.red.ticket}, at ${code(shortCommit(o.red.commit))}`;
 		lines.push(
@@ -241,6 +247,7 @@ export function withYourMove(
 		issues: [],
 		unfixed: 0,
 		unverified: [],
+		steps: null,
 		red: null,
 		onBase: 0,
 		waiting: [],

@@ -53,7 +53,11 @@ Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) after you change a Wor
 
 ### Run a Step until it is done
 
-Give the Step an `until`, a condition in plain words. Nightjar runs it again, in the same Session, until the condition holds or it reaches `maxRounds` (3 by default). What is left goes in the pull request body.
+Give the Step an `until`, a condition in plain words. Nightjar runs it again, in the same Session, until the condition holds or it reaches `maxRounds` (3 by default).
+
+### See what a Step left for you
+
+A Step may finish with something only you can decide, such as a bug older than the Feature. It names each one in its answer, and the draft lists them under the Step. A Step that ran out of rounds lists what is still to do there too. The draft's [Your move](pull-request.md#your-move) box counts them in one line. They hold nothing back: the Feature stays complete, and [Publish](learn/talk-back.md#publish-out-of-draft) goes on as before.
 
 ### Pass findings to the next Step
 
