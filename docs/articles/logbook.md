@@ -68,11 +68,22 @@ On a phone (a window under 760 px wide) the map gives way to a list. Each part o
 Run it from anywhere in the repo. It reads `.factory/` only, so it needs no login.
 
 ```bash
-nightjar logbook 42                              # Feature 42's Logbook
-nightjar logbook 42 --follow                     # ...and each new line, until the build ends
-nightjar logbook --session SESSION_ID            # one Session: what the agent said, a line per tool call
-nightjar logbook --session SESSION_ID --full     # ...with each tool call's result
+nightjar logbook 42
 ```
+
+This prints Feature 42's Logbook. To print each new line too, until the build ends:
+
+```bash
+nightjar logbook 42 --follow
+```
+
+To read one Session, with what the agent said and a line per tool call, name its id:
+
+```bash
+nightjar logbook --session SESSION_ID
+```
+
+Add [`--full`](reference/cli.md#nightjar-logbook) for each tool call's result.
 
 [`--follow`](reference/cli.md#nightjar-logbook) only reads: it never steers a Session. The command's flags and exit codes are in [its Reference entry](reference/cli.md#nightjar-logbook).
 

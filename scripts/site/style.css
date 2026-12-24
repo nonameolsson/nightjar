@@ -367,7 +367,7 @@ kbd {
 .front ul {
 	list-style: none;
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 10px;
 	margin-top: 28px;
 }
@@ -391,6 +391,15 @@ kbd {
 	letter-spacing: -0.02em;
 	margin-bottom: 8px;
 	text-wrap: balance;
+}
+/* the first two are the way in; the panes after them are other ways to do the same */
+.front li:nth-child(n + 3) {
+	min-height: 0;
+	padding-block: 16px 18px;
+}
+.front li:nth-child(n + 3) h3 {
+	font-size: 1.1875rem;
+	margin-bottom: 4px;
 }
 .front h3 a {
 	text-decoration: none;
@@ -1276,9 +1285,6 @@ li[id^='term-']:target {
 	}
 }
 @media (max-width: 960px) {
-	.front ul {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
 	.pitch,
 	.route .in,
 	.sign {

@@ -93,7 +93,7 @@ INVESTIGATE
   nightjar retro [--create]
       Read the Sessions of the last 30 days that failed or were handed
       back, and propose changes to this repo's guidance as a Feature file
-      in .factory/plans/ (at most $3 and 10 minutes).
+      in .factory/plans/ (at most $5 and 15 minutes).
       --create      make it on the Tracker, with no Signal
   nightjar survey [PATH] [--create]
       Measure this repo from git and rank up to five refactors of code that
@@ -166,7 +166,7 @@ export const PREFLIGHT_USAGE = `usage: nightjar preflight FEATURE [--model M] [-
 
 export const RETRO_USAGE = `usage: nightjar retro [--create] [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
 
-  retro     read the Sessions of the last 30 days that failed or were handed back, and have one read-only Session (at most $3 and 10 minutes) propose changes to this repo's guidance as a Feature file in .factory/plans/
+  retro     read the Sessions of the last 30 days that failed or were handed back, and have one read-only Session (at most $5 and 15 minutes) propose changes to this repo's guidance as a Feature file in .factory/plans/
   --create  make it on the Tracker, with no Signal`;
 
 export const SURVEY_USAGE = `usage: nightjar survey [PATH] [--create] [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]

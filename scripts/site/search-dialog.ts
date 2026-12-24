@@ -148,7 +148,7 @@ const DIALOG = `
 			li.setAttribute('role', 'option');
 			li.setAttribute('data-at', String(i));
 			li.append(drawn(entry.text, hit.marks, entry.code || []));
-			var said = entry.kind === 'heading' ? entry.article : entry.when ? 'When ' + entry.when : '';
+			var said = entry.kind === 'heading' ? entry.article : entry.when ? entry.when.charAt(0).toUpperCase() + entry.when.slice(1) : '';
 			if (said || hit.term) {
 				var where = document.createElement('small');
 				if (said) where.append(drawn(said, marksOf(said, searched), []));

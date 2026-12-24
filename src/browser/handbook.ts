@@ -367,7 +367,7 @@
 					? entry.article
 					: entry.when === undefined
 						? ''
-						: `When ${entry.when}`;
+						: entry.when.charAt(0).toUpperCase() + entry.when.slice(1);
 			if (where !== '' || hit.term !== undefined) {
 				const small = document.createElement('small');
 				if (where !== '') small.append(drawn(where, marksOf(where, searched), []));

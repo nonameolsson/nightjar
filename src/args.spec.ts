@@ -3,11 +3,13 @@ import {
 	apiKeyProblem,
 	parseArgs,
 	platformProblem,
+	RETRO_USAGE,
 	SURVEY_USAGE,
 	USAGE,
 	usageFor
 } from './args.js';
 import { repoFromRemote, siblingRemote } from './github/api.js';
+import { RETRO_MINUTES, RETRO_USD } from './retro.js';
 
 describe('parseArgs', () => {
 	it('reads each mode and the flags', () => {
@@ -137,6 +139,12 @@ describe('parseArgs', () => {
 		}
 		expect(SURVEY_USAGE).toContain('--create  make the top one on the Tracker, with no Signal');
 		expect(USAGE).toContain('--create      make the top one on the Tracker, with no Signal');
+	});
+
+	it('says what a Retro may spend, as src/retro.ts caps it', () => {
+		const caps = `at most $${String(RETRO_USD)} and ${String(RETRO_MINUTES)} minutes)`;
+		expect(RETRO_USAGE).toContain(caps);
+		expect(USAGE).toContain(`in .factory/plans/ (${caps}.`);
 	});
 
 	it('says under START that nightjar app makes a Nightjar App and saves it to config.json', () => {

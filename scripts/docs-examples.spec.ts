@@ -94,4 +94,20 @@ describe('fileFaults', () => {
 			'a.md:3: a code block with no language; name one (bash, json, js, markdown, text)'
 		]);
 	});
+
+	it('fails a comment in a bash block, which an interactive zsh runs as arguments', () => {
+		expect(
+			fileFaults(
+				'a.md',
+				page('```bash\nnightjar retro   # writes a file\nnightjar retro --create\n```')
+			)
+		).toEqual(['a.md:4: a comment in a command someone copies; say it in the text instead']);
+		expect(fileFaults('a.md', page("```bash\nnightjar doctor '#42'\n```"))).toEqual([]);
+	});
+
+	it('fails a usage line in a bash block', () => {
+		expect(fileFaults('a.md', page('```bash\nnightjar ui [--port PORT]\n```'))).toEqual([
+			'a.md:4: a usage line, not a command; show one that runs, and link the flags'
+		]);
+	});
 });
