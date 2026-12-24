@@ -151,7 +151,7 @@ Each look at GitHub then takes longer. The calls are counted by files in `~/.nig
 
 ## Nothing is happening, and the terminal says it paused
 
-**The daily limit, or your Claude plan's limit, was reached.** Nightjar [pauses](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) and carries on by itself. To let it spend more each day, raise `dailyUsd` in [your own settings](settings.md).
+**The daily limit, or your Claude plan's limit, was reached.** Nightjar [pauses](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) and carries on by itself. To let it spend more each day, raise `dailyUsd` in [your own settings](settings.md). A running [`--watch`](reference/cli.md#nightjar-build) [picks the change up](settings.md#when-a-change-counts) and goes on.
 
 **The Claude Code login failed to authenticate.** It expired or was signed out, and a [`--watch`](reference/cli.md#nightjar-build) run stops on it. Your labels are as they were. Run `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login](unattended.md#keep-the-login).
 

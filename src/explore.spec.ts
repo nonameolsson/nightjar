@@ -453,19 +453,46 @@ describe('nightjar explore', () => {
 		}
 	);
 
+	it('pauses on the daily limit until the next local midnight, and names the limit, so --watch goes on once a raised one leaves room (docs/adr/0067)', async () => {
+		// noon on the machine's own clock, so the next midnight is the 2nd's in any time zone
+		const noon = new Date(2026, 11, 1, 12);
+		// spent past the limit, and up to less than a Session's dollar from it
+		for (const costUsd of [5, 4.5]) {
+			const { spend, deps } = exploring(ready(), explored(), { dailyUsd: 5, now: () => noon });
+			spend.record({
+				at: noon.toISOString(),
+				repo: 'o/app',
+				feature: '1',
+				ticket: null,
+				branch: '',
+				step: 'explore',
+				session: 's-before',
+				costUsd,
+				outcome: 'cause found'
+			});
+			expect(await exploreIssue(deps, '42')).toMatchObject({
+				code: 1,
+				resetsAt: new Date(2026, 11, 2).getTime() / 1000,
+				limit: { limit: 'daily', usd: 5 }
+			});
+		}
+	});
+
 	it("after a Session that meets the plan's usage limit, pauses: no comment, the explore Signal stays, and the working Signal comes off", async () => {
 		const tracker = ready();
 		const { spend, errors, scratches, deps } = exploring(tracker, {
 			kind: 'paused',
 			why: "the plan's usage limit was reached",
 			resetsAt: 1_800_000_000,
+			limit: { limit: 'usage', window: 'fiveHour', fill: 100 },
 			sessionId: 's-explore',
 			costUsd: 0
 		});
 		expect(await exploreIssue(deps, '42')).toEqual({
 			code: 1,
 			paused: "the plan's usage limit was reached",
-			resetsAt: 1_800_000_000
+			resetsAt: 1_800_000_000,
+			limit: { limit: 'usage', window: 'fiveHour', fill: 100 }
 		});
 		expect(tracker.said('42')).toEqual([]);
 		expect(tracker.signalsOf('42')).toEqual(['explore']);

@@ -80,7 +80,7 @@
 }
 
 /* its entries stand taller, so the roof gives way in a taller window than Dusk's does */
-@media (max-height: 779px) {
+@media (max-height: 819px) {
 	[data-look="dusk2"] .side .side-foot:not(.hb-foot)::before { content: none; }
 }
 @media (max-height: 999px) {

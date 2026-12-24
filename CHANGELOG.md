@@ -18,6 +18,14 @@ Before, a block in backticks that held a line of tildes, or the other way round,
 
 Feature: #1456.
 
+## 2026-12-24 — Added — Change your settings in nightjar ui
+
+See your settings and the repo's in `nightjar ui`, change your own, and have a running `nightjar build --watch` pick them up.
+
+Open **Settings** in the sidebar, change a field, read what will change and press **Save**, or press **Undo** to put the old values back. A new limit or pace counts with no restart, whether you save it on the page or edit `config.json` by hand, and it can end a Pause on your Daily limit or Usage reserve. Turning on `useOverage` ends a Pause on paid overage. `assignee`, `profile` and `app` still need a restart. On your phone you can change limits and pace, and nothing else.
+
+Feature: #1410. Decision: `docs/adr/0067-the-page-edits-settings-and-a-running-nightjar-picks-up-the-persons-own.md`.
+
 ## 2026-12-24 — Added — The properties Workflow
 
 Have a build find what must hold for every input your code can get, and try to break it with property tests.

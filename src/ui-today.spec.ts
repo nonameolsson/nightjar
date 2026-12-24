@@ -944,6 +944,57 @@ describe('Today', () => {
 			expect(today).not.toContain('Past your plan');
 		});
 
+		it('names the fault of settings that do not load, with the way to them, for as long as it lasts', async () => {
+			const file = status();
+			const settingsFault =
+				'/home/ann/.config/nightjar/config.json: dailyUsd: a dollar amount above 0';
+			file.doing({ kind: 'idle', nextPollAt: hoursAgo(-0.05) });
+			file.settingsRead({ dailyUsd: 8, settingsFault });
+			const html = await page();
+			expect(notices(html)).toEqual(['warning']);
+			const today = todayOf(html);
+			expect(today).toContain('<b>Settings not loaded.</b>');
+			expect(today).toContain(escape(settingsFault));
+			expect(today).toContain('<a href="/settings">Open Settings</a>');
+			file.settingsRead({ dailyUsd: 8 });
+			expect(notices(await page())).toEqual([]);
+		});
+
+		const pausedOn = (limit: 'daily' | 'usage' | 'reserve') =>
+			status().doing({
+				kind: 'paused',
+				why: 'said when it paused',
+				until: usage.reset,
+				limit,
+				window: limit === 'daily' ? null : 'weekly',
+				fill: null,
+				reset: usage.reset,
+				work: null
+			});
+		const bannerOf = (html: string) =>
+			/<section class="notice" data-notice="pause".*?<\/section>/s.exec(todayOf(html))?.[0] ?? '';
+
+		it('links the banner of a Pause on the Daily limit to that setting’s field', async () => {
+			pausedOn('daily');
+			expect(bannerOf(await page())).toContain(
+				'<a href="/settings#set-dailyUsd">Change the Daily limit</a>'
+			);
+		});
+
+		it('links the banner of a Pause on the Usage reserve to that setting’s field', async () => {
+			pausedOn('reserve');
+			expect(bannerOf(await page())).toContain(
+				'<a href="/settings#set-usageReserve">Change the Usage reserve</a>'
+			);
+		});
+
+		it('gives a Pause on Claude’s own usage limit no link', async () => {
+			pausedOn('usage');
+			const banner = bannerOf(await page());
+			expect(banner).toContain('Paused.');
+			expect(banner).not.toContain('<a ');
+		});
+
 		it('puts the Pause before the warning when both stand', async () => {
 			const file = pause();
 			file.limitRead({

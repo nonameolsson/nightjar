@@ -25,6 +25,7 @@ export const SHEETS = [
 	'session', // a Session's page: its head, its log and its Transcript, and Compare
 	'book', // a Logbook's entries
 	'workflows', // the Workflows pages and the Workflow map
+	'settings', // the Settings page's form and its two lists
 	'logbook', // a Feature's Logbook page
 	'board', // the Board
 	'today', // Today, and the run's notice

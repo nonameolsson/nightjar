@@ -93,17 +93,18 @@ export function heldSession(
 	run: Session,
 	spend: Pick<Spend, 'hold' | 'freed' | 'dayOver'>,
 	now: () => Date,
-	dailyUsd: number
+	// the Daily limit now: a running Nightjar picks up a change, which a Session that waits is held to (docs/adr/0067)
+	dailyUsd: () => number
 ): Session {
 	return async (req) => {
 		// a Session that has to wait gives up once the day is over or the run stops, before and after each wait
 		const givesUp = (why: string): SessionResult | null => {
-			const over = spend.dayOver(now(), dailyUsd);
+			const over = spend.dayOver(now(), dailyUsd());
 			if (over === null && req.signal?.aborted !== true) return null;
 			return { kind: 'day-over', why: over ?? why, sessionId: req.resume ?? req.sessionId };
 		};
 		for (;;) {
-			const hold = spend.hold(req.budgetUsd, now(), dailyUsd);
+			const hold = spend.hold(req.budgetUsd, now(), dailyUsd());
 			if (typeof hold !== 'string') {
 				try {
 					const got = await run(req);
