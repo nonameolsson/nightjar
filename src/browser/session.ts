@@ -159,6 +159,13 @@
 			if (!got) return;
 			if (got.head !== shown) {
 				swapIn(head, got.head);
+				// the strip over the Transcript says how the Session stands, in the head's own short words
+				const stands = document.querySelector<HTMLElement>('[data-bar-said]');
+				const short = head.querySelector<HTMLElement>('[data-short]')?.dataset.short ?? '';
+				if (stands && stands.textContent !== short) {
+					stands.textContent = short;
+					stands.hidden = short === '';
+				}
 				shown = got.head;
 				tick();
 				// the header's actions are drawn anew: their script shows again a press waiting for its second

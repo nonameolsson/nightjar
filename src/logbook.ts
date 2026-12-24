@@ -377,7 +377,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		...handedBlockedShape,
 		...handedStepsShape
 	}),
-	// a Go given while steps of the last hand-back still waited, which started no build (docs/adr/0065): `steps` names each open one, in their order. No `buildStarted` goes with it, so the hand-back stays the Feature's last.
+	// a Go given while steps of the last hand-back still waited, which started no build (docs/adr/0066): `steps` names each open one, in their order. No `buildStarted` goes with it, so the hand-back stays the Feature's last.
 	z.object({ kind: z.literal('goRefused'), steps: z.array(z.string()).readonly() }),
 	// a Tripwire (docs/adr/0050) the build found on the branch it pushed, and showed a person as it handed the Feature back: its file, the file's content id at that commit (git's blob id; null for a file the branch deleted), whether a guarded path or an added line `tripped` it, and why the path is guarded or which pattern the added line, `line`, holds
 	z.object({
@@ -389,7 +389,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		line: z.number().optional(),
 		pattern: z.string().optional()
 	}),
-	// a person's call on a Tripwire, made on the Feature page of `nightjar ui` (docs/adr/0065): `keep` the change to `file`, whose content id was `content` (null for a file the branch deleted), which lifts its Tripwire while the file has that content, or `undo` it, which the next build does as a commit of its own; `by` is who made the call, and the entry's `at` when
+	// a person's call on a Tripwire, made on the Feature page of `nightjar ui` (docs/adr/0066): `keep` the change to `file`, whose content id was `content` (null for a file the branch deleted), which lifts its Tripwire while the file has that content, or `undo` it, which the next build does as a commit of its own; `by` is who made the call, and the entry's `at` when
 	z.object({
 		kind: z.literal('tripwireCall'),
 		file: z.string(),

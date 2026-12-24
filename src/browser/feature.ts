@@ -13,6 +13,17 @@ declare var refreshDrawer: (() => void) | undefined;
 	let opener: string | null | undefined = null;
 	// the markup last copied into the top, so an event that changed nothing for this Feature leaves it alone
 	let copied: string | null = null;
+	// The open drawer is an entry of its own in the browser's history, on the same address, so Back closes it, a reload opens it again and Forward returns to it: the Feature it shows is kept in the entry's state
+	const drawerAt = (state: unknown): string | null => {
+		const id: unknown =
+			typeof state === 'object' && state !== null ? Reflect.get(state, 'drawer') : null;
+		return typeof id === 'string' ? id : null;
+	};
+	const remember = (id: string) => {
+		if (drawerAt(history.state) === id) return;
+		if (dialog.open) history.replaceState({ drawer: id }, '');
+		else history.pushState({ drawer: id }, '');
+	};
 	const drawerOf = (id: string | undefined) =>
 		Array.from(document.querySelectorAll<HTMLElement>('[data-drawer]')).find(
 			(n) => n.dataset.drawer === id
@@ -40,6 +51,8 @@ declare var refreshDrawer: (() => void) | undefined;
 		const was = focused ? controls().findIndex((c) => c === focused) : -1;
 		swapIn(top, html);
 		stamp(top);
+		// a press on Give the Go stands as it does on the views under the drawer
+		if (typeof applyGo === 'function') applyGo();
 		const back = was >= 0 && !top.contains(focused) ? controls()[was] : null;
 		if (back) back.focus();
 		if (typeof tick === 'function') tick();
@@ -76,6 +89,7 @@ declare var refreshDrawer: (() => void) | undefined;
 		// only a Feature the page reads from the Tracker has a spec and Tickets to fetch
 		const reads = button.dataset.read !== undefined;
 		swapIn(content, reads ? '<p class="empty">loading from the Tracker</p>' : '');
+		remember(id);
 		if (!dialog.open) dialog.showModal();
 		if (!reads) return;
 		// the id beside the title links to the Feature on the Tracker
@@ -130,5 +144,23 @@ declare var refreshDrawer: (() => void) | undefined;
 			);
 		if (back) back.focus();
 		opener = null;
+		// closed on the page, not by Back: its entry goes too, so the next Back is not spent on it
+		if (drawerAt(history.state) !== null) history.back();
 	});
+	// opens the drawer an entry of the history holds: a title the view shows, else the Feature's on another view; one the page no longer draws leaves the page as it is
+	const reopen = (id: string) => {
+		const titles = Array.from(
+			document.querySelectorAll<HTMLElement>('button[data-feature]')
+		).filter((b) => b.dataset.feature === id);
+		const title = titles.find((b) => b.offsetParent !== null) ?? titles[0];
+		if (title) void openFeature(title);
+		else history.replaceState(null, '');
+	};
+	addEventListener('popstate', (e) => {
+		const id = drawerAt(e.state);
+		if (id !== null) reopen(id);
+		else if (dialog.open) dialog.close();
+	});
+	const kept = drawerAt(history.state);
+	if (kept !== null) reopen(kept);
 })();

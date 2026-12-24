@@ -10,6 +10,18 @@ The run makes a refused change the next time it looks for work, and no Build tak
 
 Feature: #1457.
 
+## 2026-12-24 — Improved — Give the Go from every view of nightjar ui
+
+Press Give the Go on Today, the Board, the Table or in a Feature's drawer, and Nightjar takes it from there.
+
+It asks for a second press, as on the Fleet, and no longer sends you to GitHub. When one machine problem stopped several Features, one button in Your move gives them all the Go. **j**, **k**, **o** and **g** work on these views too, the browser's Back closes the drawer, and **More** holds the views a narrow window has no room for. **Make this the Feature** on the Survey now asks before it makes anything. See [Give the Go from any view](docs/articles/ui.md#give-the-go-from-any-view).
+
+## 2026-12-24 — Fixed — Empty space in the Review box, and counts that disagree
+
+See a handed-back Review with no blank half page in it, and one your move count that adds up.
+
+The header's your move now counts what is under Not building, and its mix says so. The advice in Your move wraps instead of being cut. A live update that arrives while the page loads is no longer lost, and a wrong address leads you back to the page.
+
 ## 2026-12-23 — Fixed — nightjar ui in narrow windows and high contrast
 
 Read the Fleet in a small window and the Survey on a phone, with no title drawn over a mark and no card cut off.
@@ -110,7 +122,7 @@ When a build leaves you more than one thing to do, such as a Review question and
 
 The Feature's Status note on your Tracker lists the same steps, each with a link to act on it and a link to read it. Nightjar ticks each one as it learns you did it, and you get one comment for the whole hand-back.
 
-Feature: #1342. Decision: `docs/adr/0065-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md`.
+Feature: #1342. Decision: `docs/adr/0066-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md`.
 
 ## 2026-12-18 — Improved — nightjar ui reads GitHub in a few calls
 

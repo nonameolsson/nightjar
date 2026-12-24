@@ -59,7 +59,7 @@ export function nameLines(name: string): string[] {
 	return kept;
 }
 
-// How wide each character is, in thousandths of an em: Helvetica's widths, a little wider than most system sans faces, so a line measured by them errs toward room. A character not listed counts as an M's width.
+// How wide each character is, in thousandths of an em: Helvetica's widths, which `textWidth` widens to the widest face the page draws in, so a line measured by them errs toward room. A character not listed counts as an M's width.
 const each = (chars: string, width: number) =>
 	Object.fromEntries(Array.from(chars, (c) => [c, width]));
 const EM_WIDTHS: Readonly<Record<string, number>> = {
@@ -89,11 +89,15 @@ const EM_WIDTHS: Readonly<Record<string, number>> = {
 	'>': 584
 };
 
+// How much wider than Helvetica the widest face the page draws in runs: Inter, which some systems name as their system sans, and a little less Dusk's Schibsted Grotesk
+const WIDEST = 1.08;
+const WIDEST_BOLD = 1.1;
+
 // How wide a line of text draws at `px`, its weight 600 when `bold`, in the map's units.
 export function textWidth(text: string, px: number, bold = false): number {
 	let em = 0;
 	for (const c of text) em += EM_WIDTHS[c] ?? 833;
-	return (em / 1000) * px * (bold ? 1.06 : 1);
+	return (em / 1000) * px * (bold ? WIDEST_BOLD : WIDEST);
 }
 
 // A line cut to fit `width`, ending in an ellipsis where it was cut.

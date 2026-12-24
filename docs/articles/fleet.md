@@ -73,6 +73,8 @@ Beside the counts, the strip shows how many Features failed in the last 24 hours
 - **o** opens or closes the line you are on.
 - **g**, **t** and **s** move to its Give the Go, Take over or Stop. Press the same key again to press the button.
 
+Today, the Board and the Table have [keys too](ui.md#keys).
+
 ## Stop, Give the Go, Take over
 
 Each button acts on the Feature's latest Build, and asks for a second press. Press Escape or click elsewhere to call it off. Give the Go and Take over write to your Tracker, in your name.

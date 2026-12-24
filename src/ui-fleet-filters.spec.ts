@@ -343,7 +343,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 		onclick?: (e: unknown) => void;
 		onchange?: (e: unknown) => void;
 	} = { dataset: {} };
-	const code = html.split('<script>')[1]?.split('</script>')[0] ?? '';
+	const code = html.split('<script>')[2]?.split('</script>')[0] ?? '';
 	const load = (): void => {
 		runInStandIn(code, {
 			matchMedia: () => ({ matches: false, addEventListener: () => {} }),
