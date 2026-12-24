@@ -624,6 +624,44 @@ const CHECKS: readonly Check[] = [
 		}
 	},
 	{
+		name: "the showcase page's demo keeps its rows apart and its controls still, and plays a step tapped on a phone",
+		run: async (site) => {
+			const wide = await newPage(site, { viewport: { width: 1280, height: 900 } });
+			await wide.goto(site.root(''));
+			await wide.locator('#demo-stage').scrollIntoViewIfNeeded();
+			await wide.getByText('Looks good, create it.').waitFor({ state: 'visible' });
+			await wide.waitForTimeout(500);
+			assert.deepEqual(
+				await wide.evaluate(
+					`[...document.querySelectorAll('.chat .tasks li')].map((li) => getComputedStyle(li).transform)`
+				),
+				['none', 'none', 'none'],
+				'a task that shows is still held out of its place'
+			);
+
+			for (const viewport of [
+				{ width: 390, height: 844 },
+				{ width: 844, height: 330 }
+			]) {
+				const at = `${String(viewport.width)}x${String(viewport.height)}`;
+				const phone = await newPage(site, { viewport, hasTouch: true, isMobile: true });
+				await phone.goto(site.root(''));
+				// the controls at the foot of the window, with the screen they play under it
+				await phone.evaluate(
+					`document.getElementById('demo-reel').scrollIntoView({ block: 'end', behavior: 'instant' })`
+				);
+				await phone.locator('#demo-reel li button').nth(2).tap();
+				const height = `document.querySelector('.tell').offsetHeight`;
+				const before = await phone.evaluate(height);
+				await until(
+					async () => (await phone.locator('#demo-hour').textContent()) === '18:14',
+					`the tapped step to play at ${at}`
+				);
+				assert.equal(await phone.evaluate(height), before, `the controls moved at ${at}`);
+			}
+		}
+	},
+	{
 		name: "a docs page's address from before the docs moved lands on it, anchor kept, and with JavaScript off too",
 		run: async (site) => {
 			const page = await newPage(site);
