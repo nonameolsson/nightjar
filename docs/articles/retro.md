@@ -3,9 +3,10 @@
 Why do Sessions keep failing the same way? A **Retro** reads what went wrong in the last 30 days and proposes changes to your repo's guidance, so later Sessions fail less. The changes go in `CLAUDE.md`, `CODING_STANDARDS.md`, a skill, a lint rule, a check or [`factory.json`](configure.md).
 
 ```bash
-nightjar retro            # writes .factory/plans/retro-<date>.md for you to read
-nightjar retro --create   # also makes that Feature on the Tracker, with no Signal
+nightjar retro
 ```
+
+It writes `.factory/plans/retro-<date>.md` for you to read. With [`--create`](reference/cli.md#nightjar-retro) it also makes that Feature on the Tracker, with no Signal.
 
 ## Run one and build what it proposes
 

@@ -24,6 +24,12 @@ Press **Dusk** at the foot of the sidebar, and **Quiet** to go back. It has a li
 
 Decision: `docs/adr/0063-nightjar-ui-has-a-second-look-dusk.md`.
 
+## 2026-12-23 — Fixed — Commands in the docs that run as you copy them
+
+Copy a command from the docs and it runs as it stands, and `nightjar --help` states what a Retro may really spend.
+
+Some commands carried a comment or an optional part, which zsh on a Mac refused. The help text said a Retro may spend at most $3 and 10 minutes. Its cap is $5 and 15 minutes, as before. The Install page now says how to update and remove Nightjar, and gives the command for the sandbox's two packages on Linux. The docs' index opens on Install and Your first Feature, and each line says what its page holds.
+
 ## 2026-12-23 — Improved — A docs site that shows the way on
 
 Read the docs on a phone with the text near the top, and let the Next button take you where the page says.
