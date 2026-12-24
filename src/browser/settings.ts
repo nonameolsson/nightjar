@@ -223,3 +223,7 @@ for (const kind of ['input', 'change'])
 		setShow();
 	});
 setShow();
+// a link to one setting (`/settings#set-dailyUsd`, as a Pause's banner gives) opens the page with the keyboard in its field
+setFields()
+	.find((field) => `#${field.id}` === location.hash)
+	?.focus();

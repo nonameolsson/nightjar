@@ -156,6 +156,17 @@ function pauseText(pause: RunPause, now: Date, zone: string | undefined): string
 	return `${said} The run goes on at ${localTime(until, now, zone)} (${fromNow(until.getTime() - now.getTime())}).`;
 }
 
+// A banner as the page draws it: a Pause on a limit the person sets carries that setting's key, so the page links to it. A client is not given it (`runBanners`).
+export interface PageBanner extends RunBanner {
+	readonly setting?: 'dailyUsd' | 'usageReserve';
+}
+
+// Claude's own usage limit is not the person's to set, and a Pause on overage is not one on either of these
+const settingOf = ({ limit }: RunPause): Pick<PageBanner, 'setting'> => {
+	if (limit === 'daily') return { setting: 'dailyUsd' };
+	return limit === 'reserve' ? { setting: 'usageReserve' } : {};
+};
+
 // What a run says first, Pause before warnings: its Pause, if it is paused, then the Claude login's Pause when it holds one the run's own does not say (a run waiting on it says it as its own), then the person's settings that do not load, then the latest reading of each window that is nearly full and has not reset. Nothing while nothing is paused and no warning stands. `now` dates "from now" and "read … ago"; `zone` is an IANA time zone, the machine's by default.
 export function runBanners(
 	read: {
@@ -171,18 +182,26 @@ export function runBanners(
 	now: Date,
 	zone?: string
 ): readonly RunBanner[] {
-	const banners: RunBanner[] = [];
+	return pageBanners(read, now, zone).map(({ setting: _setting, ...banner }) => banner);
+}
+
+function pageBanners(
+	read: Parameters<typeof runBanners>[0],
+	now: Date,
+	zone: string | undefined
+): readonly PageBanner[] {
+	const banners: PageBanner[] = [];
 	const own = read.run.state === 'paused' ? read.run.pause : null;
 	// the windows a Pause already says, so a warning of the same window is not said again
 	const said = new Set<string>();
 	if (own !== null) {
-		banners.push({ kind: 'pause', text: pauseText(own, now, zone) });
+		banners.push({ kind: 'pause', text: pauseText(own, now, zone), ...settingOf(own) });
 		if (own.window !== null) said.add(own.window);
 	}
 	const login = read.loginPause ?? null;
 	const lapsed = login !== null && login.until !== null && Date.parse(login.until) <= now.getTime();
 	if (login !== null && !lapsed && own?.limit !== login.limit) {
-		banners.push({ kind: 'pause', text: pauseText(login, now, zone) });
+		banners.push({ kind: 'pause', text: pauseText(login, now, zone), ...settingOf(login) });
 		if (login.window !== null) said.add(login.window);
 	}
 	const fault = read.settingsFault ?? null;
@@ -201,8 +220,8 @@ export function runBanners(
 }
 
 // The banners of a page's own view of `.factory/`, through the same projection `readRun` gives a client, so the page shows what a client shows.
-export const bannersOf = (view: FactoryView, now: Date, zone?: string): readonly RunBanner[] =>
-	runBanners(
+export const bannersOf = (view: FactoryView, now: Date, zone?: string): readonly PageBanner[] =>
+	pageBanners(
 		{
 			run: lifeOf(view),
 			warnings: warningsOf(view.status?.warnings),

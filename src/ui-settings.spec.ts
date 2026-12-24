@@ -8,12 +8,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { configJsonSchema } from './config.js';
 import { ownLogin } from './fakes/login.js';
+import { fileSpend, ledgerPath } from './ledger.js';
 import { loadPersonConfig, PERSON_KEYS, personConfigMark } from './person-config.js';
+import { StatusFile, statusPath } from './status.js';
 import { settingsPage, startUi, workflowsPage, type Ui } from './ui.js';
 import {
 	PERSON_SETTINGS_PATH,
 	SETTINGS_PATH,
 	SETTINGS_SCRIPT,
+	settingPath,
 	settingsAnswer,
 	settingText
 } from './ui-settings.js';
@@ -363,9 +366,12 @@ describe('Your settings through the --allow-host name', () => {
 
 // src/browser/settings.ts over the page's own markup, its posts answered by the server's own answer
 describe('the form in the browser', () => {
-	function open(answer: (body: unknown) => ReturnType<typeof post> = (body) => post(body)) {
+	function open(
+		answer: (body: unknown) => ReturnType<typeof post> = (body) => post(body),
+		path: string = SETTINGS_PATH
+	) {
 		const window = new Window({
-			url: `http://127.0.0.1:${String(PORT)}${SETTINGS_PATH}`,
+			url: `http://127.0.0.1:${String(PORT)}${path}`,
 			settings: { enableJavaScriptEvaluation: true }
 		});
 		windows.push(window);
@@ -509,6 +515,19 @@ describe('the form in the browser', () => {
 		expect(p.field('dailyUsd').value).toBe('80');
 	});
 
+	it.each(['dailyUsd', 'usageReserve'] as const)(
+		'opens with the keyboard in the field a link to %s names',
+		(key) => {
+			const p = open(undefined, settingPath(key));
+			expect(p.doc.activeElement.id).toBe(`set-${key}`);
+		}
+	);
+
+	it('takes no focus where the address names no setting', () => {
+		expect(open().doc.activeElement.id).toBe('');
+		expect(open(undefined, `${SETTINGS_PATH}#repo-settings`).doc.activeElement.id).toBe('');
+	});
+
 	it('says the page did not answer, and lets the person press again', async () => {
 		const p = open(() => {
 			throw new Error('offline');
@@ -521,6 +540,107 @@ describe('the form in the browser', () => {
 		p.save();
 		expect(p.said()).toBe('Nothing to save: no setting has changed.');
 		expect(p.sent).toHaveLength(1);
+	});
+});
+
+describe('what the run going says beside Your settings', () => {
+	// a run that has written its status.json, as this process, so it lives
+	function run(
+		o: Partial<ConstructorParameters<typeof StatusFile>[0]> = {},
+		doing: 'idle' | 'off' = 'idle'
+	) {
+		const at = new Date();
+		new StatusFile({
+			path: statusPath(root),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => at,
+			pid: process.pid,
+			dailyUsd: 60,
+			slots: 1,
+			watching: true,
+			startedWith: {},
+			...o
+		}).doing(doing === 'off' ? { kind: 'off' } : { kind: 'idle', nextPollAt: at.toISOString() });
+	}
+	const noteOf = (doc: Doc, key: string) =>
+		rowOf(doc, key)?.querySelector(`#set-${key}-run`)?.textContent ?? null;
+	const notes = (doc: Doc) =>
+		Object.fromEntries(
+			KEYS.flatMap((key) => {
+				const note = noteOf(doc, key);
+				return note === null ? [] : [[key, note]];
+			})
+		);
+	const RESTART = 'Counts after a restart of this run.';
+
+	it('says beside Slots that the run was started with --parallel 3, and ties it to the field', () => {
+		run({ flags: { parallel: 3 }, slots: 3 });
+		const doc = page();
+		expect(notes(doc)).toEqual({ parallel: 'This run was started with --parallel 3.' });
+		expect(fieldOf(doc, 'parallel')?.getAttribute('aria-describedby')).toBe(
+			'set-parallel-by set-parallel-run set-parallel-about'
+		);
+		// the file gives the same, so the two do not differ
+		writeMine(JSON.stringify({ parallel: 3 }));
+		expect(notes(page())).toEqual({});
+	});
+
+	it('says nothing with no run: none yet, one that is off, and one whose process is gone', () => {
+		expect(notes(page())).toEqual({});
+		run({ flags: { parallel: 3 } }, 'off');
+		expect(notes(page())).toEqual({});
+		run({ flags: { parallel: 3 }, pid: 2 ** 22 });
+		expect(notes(page())).toEqual({});
+	});
+
+	it('says --poll and --profile beside their settings', () => {
+		run({ flags: { poll: 45, profile: 'work' } });
+		expect(notes(page())).toEqual({
+			pollSeconds: 'This run was started with --poll 45.',
+			profile: 'This run was started with --profile work.'
+		});
+	});
+
+	it('marks a profile, assignee or app changed since the run started as counting after a restart', () => {
+		const app = { id: 1, keyFile: '/home/ann/app.pem' };
+		const startedWith = { profile: 'default', assignee: 'ann', app };
+		writeMine(JSON.stringify(startedWith));
+		run({ startedWith });
+		expect(notes(page())).toEqual({});
+		writeMine(JSON.stringify({ profile: 'work', app: { ...app, id: 2 } }));
+		expect(notes(page())).toEqual({ profile: RESTART, assignee: RESTART, app: RESTART });
+		// the other keys are --watch's to pick up
+		writeMine(JSON.stringify({ ...startedWith, dailyUsd: 80, parallel: 2, useOverage: true }));
+		expect(notes(page())).toEqual({});
+		// through the --allow-host name too, where they have no field
+		writeMine(JSON.stringify({ ...startedWith, assignee: 'zed' }));
+		expect(notes(documentOf(settingsPage(root, env(), undefined, undefined, true)))).toEqual({
+			assignee: RESTART
+		});
+	});
+
+	it('marks every changed setting a run outside --watch goes by, which picks up none', () => {
+		run({ watching: false, usageReserve: 20 });
+		writeMine(JSON.stringify({ dailyUsd: 80, parallel: 2, useOverage: true, usageReserve: 20 }));
+		expect(notes(page())).toEqual({ dailyUsd: RESTART, parallel: RESTART, useOverage: RESTART });
+	});
+
+	it('says nothing from a status.json of a run that did not write what it started with', () => {
+		writeMine(JSON.stringify({ assignee: 'ann', dailyUsd: 80 }));
+		run({ startedWith: undefined, watching: false });
+		expect(notes(page())).toEqual({});
+	});
+
+	it('says it in the rows a save draws again', () => {
+		run({ startedWith: { assignee: 'ann' } });
+		const { body } = settingsAnswer({
+			env: env(),
+			headers: HERE,
+			port: PORT,
+			root,
+			raw: JSON.stringify({ held: held(), changes: { assignee: 'zed' } })
+		});
+		expect(notes(documentOf(`<dl>${body.rows ?? ''}</dl>`))).toEqual({ assignee: RESTART });
 	});
 });
 

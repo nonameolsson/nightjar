@@ -102,7 +102,7 @@ import {
 	type PullMark
 } from './ui-pull-facts.js';
 import { copyCommandForSession } from './session-copy.js';
-import { bannersOf, type RunBanner } from './run-banner.js';
+import { bannersOf, type PageBanner, type RunBanner } from './run-banner.js';
 import { NO_WEEK } from './last-week.js';
 import {
 	pidAlive,
@@ -334,6 +334,8 @@ import {
 	SETTINGS_PATH,
 	SETTINGS_SCRIPT,
 	settingsAnswer,
+	settingLink,
+	settingPath,
 	settingsMain,
 	throughAllowHost
 } from './ui-settings.js';
@@ -626,7 +628,7 @@ function heldHtml(held: Held | null): Html {
 			? html`<b>Nightjar is off, so nothing is built until you start it.</b> ${start}`
 			: held === 'stopped'
 				? html`<b>Nightjar stopped, so nothing is built until you start it again.</b> ${start}`
-				: html`<b>Paused on your Daily limit, so no new build starts before tomorrow.</b> To spend more today, raise the Daily limit in <a href="${SETTINGS_PATH}">Settings</a>; the run then goes on by itself.`;
+				: html`<b>Paused on your Daily limit, so no new build starts before tomorrow.</b> To spend more today, raise the Daily limit in <a href="${settingPath('dailyUsd')}">Settings</a>; the run then goes on by itself.`;
 	return html`<p class="held"><i class="held-mark" aria-hidden="true"></i><span>${said}</span></p>`;
 }
 
@@ -3483,12 +3485,13 @@ const noticeName = (
 };
 
 // What the run says before anything else, as the core says it (`runBanners`): a Pause, and the warning of settings that do not load, of a window that is nearly full or of spending past the plan, quieter. The page works out nothing of them. None while nothing is paused and no warning stands.
-function todayBanners(banners: readonly RunBanner[]): Html {
+function todayBanners(banners: readonly PageBanner[]): Html {
 	return joinHtml(
 		banners.map((b) => {
 			const name = noticeName(b);
-			// where the person puts the file right, and sees every other setting
-			const fix = b.settings === true ? html` <a href="${SETTINGS_PATH}">Settings</a>` : html``;
+			// where the person puts the file right and sees every other setting, or changes the limit a Pause is on
+			let fix = b.setting === undefined ? html`` : html` ${settingLink(b.setting)}`;
+			if (b.settings === true) fix = html` <a href="${SETTINGS_PATH}">Settings</a>`;
 			return html`<section class="notice" data-notice="${b.kind}" aria-label="${name}"><i class="notice-bar"></i><p><b>${name}.</b> ${escape(b.text)}${fix}</p></section>`;
 		})
 	);
@@ -3500,7 +3503,7 @@ function today(
 	all: Features,
 	lists: Lists,
 	links: Links,
-	banners: readonly RunBanner[]
+	banners: readonly PageBanner[]
 ): Html {
 	return html`<div class="today">${todayBanners(banners)}${todayYours(all, lists, links)}${todayRunning(view, all, lists, links)}${todayDone(all, links)}</div>`;
 }
@@ -5581,15 +5584,17 @@ export function changelogPage(
 	);
 }
 
-// `/settings`: Your settings, as a form, and Repo settings, each file read again on every request; no live state, so no event stream. `env` says where the person's file is and whether it names the App, and `away` that the page was opened through the `--allow-host` name.
+// `/settings`: Your settings, as a form, and Repo settings, each file read again on every request, as is what a run going says of them; no live state, so no event stream. `env` says where the person's file is and whether it names the App, `away` that the page was opened through the `--allow-host` name, and `alive` whether the run that wrote status.json still lives.
 export function settingsPage(
 	root: string,
 	env: Env,
 	links: Links = NO_LINKS,
 	counts: SideCounts = NO_SIDE_COUNTS,
-	away = false
+	away = false,
+	alive?: (pid: number) => boolean
 ): string {
-	return shell('nightjar: Settings', html`Settings`, settingsMain(root, env, away), links, {
+	const main = settingsMain(root, env, away, alive);
+	return shell('nightjar: Settings', html`Settings`, main, links, {
 		place: 'settings',
 		counts,
 		scripts: [SETTINGS_SCRIPT],
@@ -6356,7 +6361,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				headers: req.headers,
 				port,
 				allowHost: o.allowHost,
-				raw: size > SETTINGS_MOST ? null : Buffer.concat(chunks).toString('utf8')
+				raw: size > SETTINGS_MOST ? null : Buffer.concat(chunks).toString('utf8'),
+				root: o.root,
+				alive: o.alive
 			});
 			res.writeHead(status, {
 				'content-type': 'application/json; charset=utf-8',
@@ -6476,7 +6483,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				o.env ?? process.env,
 				linksFor(o.root, origin),
 				sideNow(),
-				throughAllowHost(req.headers, port)
+				throughAllowHost(req.headers, port),
+				o.alive
 			);
 			// its form posts to this server, so its policy lets it connect here
 			sendPage(req, res, 200, true, page);

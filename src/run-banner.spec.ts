@@ -98,6 +98,24 @@ describe('bannersOf, the page’s read of a run', () => {
 		expect(bannersOf(view(), at, 'UTC')).toEqual([]);
 	});
 
+	it('names the setting of a Pause on the Daily limit or on the Usage reserve, which a client is not given', () => {
+		const file = status();
+		for (const [limit, setting] of [
+			['daily', 'dailyUsd'],
+			['reserve', 'usageReserve'],
+			['usage', undefined],
+			['overage', undefined]
+		] as const) {
+			file.doing({ kind: 'paused', why: 'x', until: usage.reset, ...usage, limit });
+			expect(bannersOf(view(), at, 'UTC')[0]?.setting, limit).toBe(setting);
+			const run = { state: 'paused', wroteAt: at.toISOString() } as const;
+			const pause = { why: 'x', until: usage.reset, ...usage, limit };
+			expect(runBanners({ run: { ...run, pause }, warnings: [] }, at, 'UTC')[0]).not.toHaveProperty(
+				'setting'
+			);
+		}
+	});
+
 	it('says nothing with no status.json at all', () => {
 		expect(bannersOf(view(), at, 'UTC')).toEqual([]);
 	});

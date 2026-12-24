@@ -10,6 +10,7 @@ import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { machine, type Machine } from './fakes/machine.js';
 import { runNightjar, type Host } from './main.js';
 import { readRepos, readRun } from './run.js';
+import { readStatus, statusPath } from './status.js';
 import { requestStop } from './stop-request.js';
 
 // A spec turns this on to leave no block of ports free, as a machine whose every block another run holds would. Otherwise every port reads as free, so no spec binds a real one.
@@ -715,6 +716,12 @@ describe('Your settings, changed while a run goes', () => {
 		write(json({ parallel: 2, dailyUsd: 70 }));
 		await until(() => expect(read().spend.dailyUsd).toBe(70));
 		expect(read().slots).toBe(3);
+		// status.json says what the run was started with, for the Settings page to say beside Slots
+		const written = readStatus(statusPath(m.root));
+		expect(written?.flags).toEqual({ parallel: 3 });
+		expect(written?.startedWith).toBeDefined();
+		// and that it is a --watch run, which picks up a changed limit, so the page does not say one waits for a restart
+		expect(written?.watching).toBe(true);
 		await stop();
 	});
 

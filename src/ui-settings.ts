@@ -1,4 +1,4 @@
-// The Settings page of `nightjar ui` (`/settings`, docs/adr/0067): Your settings, a form over every key of the person's config.json, and Repo settings, the keys the checkout's factory.json sets. Both files are read on every request, and each part says why it cannot be drawn without taking the other with it. A save writes the person's config.json and nothing else, judged by its schema alone; the App's private key file is never read.
+// The Settings page of `nightjar ui` (`/settings`, docs/adr/0067): Your settings, a form over every key of the person's config.json, with what the run going says where it goes by another value, and Repo settings, the keys the checkout's factory.json sets. Both files are read on every request, and each part says why it cannot be drawn without taking the other with it. A save writes the person's config.json and nothing else, judged by its schema alone; the App's private key file is never read.
 import { readFileSync } from 'node:fs';
 import type { IncomingHttpHeaders } from 'node:http';
 import { join } from 'node:path';
@@ -25,6 +25,8 @@ import {
 } from './person-config.js';
 import { BACKOFF_MS, PAUSE_MS } from './queue.js';
 import { why } from './say.js';
+import { pidAlive } from './status-reader.js';
+import { readStatus, statusPath, type Status } from './status.js';
 import { fromAnotherSite } from './ui-fleet-actions.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
 
@@ -89,6 +91,63 @@ export const SETTINGS_SCRIPT = joinScripts(
 	serverValues({ settingText }),
 	browserScript('settings')
 );
+
+// The id of a key's field, which a link to the setting names
+const fieldId = (key: PersonKey) => `set-${key}` as const;
+
+// The address of one setting on the page, which opens it with the keyboard in the setting's field
+export const settingPath = (key: PersonKey) => `${SETTINGS_PATH}#${fieldId(key)}` as const;
+
+// A link to one setting, by the name the page gives it
+export const settingLink = (key: PersonKey): Html =>
+	html`<a href="${settingPath(key)}">Change the ${escape(NAMES[key].label)}</a>`;
+
+// The status of the run going in this repo, null with no run going
+function goingRun(root: string, alive: (pid: number) => boolean = pidAlive): Status | null {
+	const status = readStatus(statusPath(root));
+	return status !== null && status.doing.kind !== 'off' && alive(status.pid) ? status : null;
+}
+
+type SetByPerson = ReturnType<typeof readPersonConfig>;
+
+// Whether the run goes by another value than the file's until it is started again: a setting it takes only at start, and, outside --watch, every one status.json says it goes by. A file from before Nightjar wrote what a run started with says nothing.
+function waitsForRestart(key: PersonKey, set: SetByPerson, run: Status): boolean {
+	const started = run.startedWith;
+	if (started === undefined) return false;
+	if (key === 'profile') return started.profile !== set.profile;
+	if (key === 'assignee') return started.assignee !== set.assignee;
+	if (key === 'app')
+		return started.app?.id !== set.app?.id || started.app?.keyFile !== set.app?.keyFile;
+	// --watch picks up the rest by itself
+	if (run.watching === true) return false;
+	if (key === 'dailyUsd') return run.dailyUsd !== (set.dailyUsd ?? DEFAULT_DAILY_USD);
+	if (key === 'usageReserve') return run.usageReserve !== set.usageReserve;
+	if (key === 'useOverage') return (run.useOverage === true) !== (set.useOverage === true);
+	if (key === 'parallel')
+		return run.slots !== undefined && run.slots !== (set.parallel ?? DEFAULT_PARALLEL);
+	return false;
+}
+
+// Why the value the run goes by is not the file's, said beside the setting: the flag it was started with, which wins over the file, or that the file's counts after a restart. null where the two agree, and with no run going.
+function runNote(key: PersonKey, set: SetByPerson, run: Status | null): Html | null {
+	if (run === null) return null;
+	const { parallel, poll, profile } = run.flags ?? {};
+	type Flag = '--parallel' | '--poll' | '--profile';
+	type Value = number | string | undefined;
+	const flags: Partial<Record<PersonKey, readonly [Flag, Value, Value]>> = {
+		parallel: ['--parallel', parallel, set.parallel ?? DEFAULT_PARALLEL],
+		pollSeconds: ['--poll', poll, set.pollSeconds ?? DEFAULT_POLL_SECONDS],
+		profile: ['--profile', profile, set.profile]
+	};
+	const [flag, given, filed] = flags[key] ?? [];
+	let why: Html;
+	if (flag !== undefined && given !== undefined) {
+		if (given === filed) return null;
+		why = html`This run was started with <code>${flag} ${escape(String(given))}</code>.`;
+	} else if (waitsForRestart(key, set, run)) why = html`Counts after a restart of this run.`;
+	else return null;
+	return html`<p class="set-note" id="${fieldId(key)}-run">${why}</p>`;
+}
 
 // A description as a schema writes it: its `backticked` words as code, and a `**Line:**` of a Feature or Ticket in bold. A glob's `**` is neither.
 function said(text: string): Html {
@@ -158,14 +217,16 @@ function appFromEnv(env: Env): Html {
 const hasField = ({ key, kind }: (typeof PERSON_KEYS)[number], away: boolean): boolean =>
 	kind !== 'other' && (!away || LIMITS_AND_PACE.has(key));
 
-// A key's field, holding what the file sets and empty where the file is silent. What the script needs to say a change stands on it: the value the file holds, the default in words, and a switch's default.
+// A key's field, holding what the file sets and empty where the file is silent. What the script needs to say a change stands on it: the value the file holds, the default in words, and a switch's default. `noted` is a field with the run's note beside it, which describes it too.
 function field(
 	{ key, kind }: (typeof PERSON_KEYS)[number],
-	was: string | number | boolean | undefined
+	was: string | number | boolean | undefined,
+	noted: boolean
 ): Html {
 	const { label, unit } = NAMES[key];
 	const base = DEFAULTS[key];
-	const facts = html`id="set-${key}" name="${key}" data-kind="${kind}" data-label="${escape(label)}" data-unit="${escape(unit)}" data-fallback="${escape(defaultText(key))}" data-was="${escape(JSON.stringify(was ?? null))}" aria-describedby="set-${key}-by set-${key}-about"`;
+	const run = noted ? html` ${fieldId(key)}-run` : html``;
+	const facts = html`id="${fieldId(key)}" name="${key}" data-kind="${kind}" data-label="${escape(label)}" data-unit="${escape(unit)}" data-fallback="${escape(defaultText(key))}" data-was="${escape(JSON.stringify(was ?? null))}" aria-describedby="set-${key}-by${run} set-${key}-about"`;
 	if (kind === 'boolean') {
 		const on = was ?? base === true;
 		return html`<span class="set-field"><input type="checkbox" role="switch" ${facts} data-base="${base === true ? 'true' : 'false'}"${on === true ? ' checked' : ''}></span>`;
@@ -180,8 +241,8 @@ function field(
 	return html`<span class="set-field">${before}<input type="text" inputmode="decimal" ${facts} ${typed}${hint}>${after}</span>`;
 }
 
-// Each key of the person's file, with a field where the page may change it and its value in words where it may not, or a ConfigError
-function yourRows(env: Env, away: boolean): Html[] {
+// Each key of the person's file, with a field where the page may change it and its value in words where it may not, and what the run going says of it, or a ConfigError
+function yourRows(env: Env, away: boolean, run: Status | null): Html[] {
 	const set = readPersonConfig(env);
 	return PERSON_KEYS.map((known) => {
 		const { key, description } = known;
@@ -189,11 +250,12 @@ function yourRows(env: Env, away: boolean): Html[] {
 		const mine = was !== undefined;
 		const { label, unit } = NAMES[key];
 		const origin = html`<span class="set-by" id="set-${key}-by"><span class="set-origin" data-origin="${mine ? 'set' : 'default'}">${mine ? 'set by you' : 'default'}</span> <span class="set-default">${mine ? 'default ' : ''}${escape(defaultText(key))}</span></span>`;
+		const note = runNote(key, set, run);
 		if (hasField(known, away) && typeof was !== 'object') {
 			return yourRow(
 				key,
 				html`<label for="set-${key}">${escape(label)}</label> <code>${key}</code>`,
-				html`${field(known, was)} ${origin}`,
+				html`${field(known, was, note !== null)} ${origin}${note ?? html``}`,
 				html`<p class="set-wrong" id="set-${key}-wrong" hidden></p>`,
 				said(description)
 			);
@@ -205,7 +267,7 @@ function yourRows(env: Env, away: boolean): Html[] {
 		return yourRow(
 			key,
 			html`${escape(label)} <code>${key}</code>`,
-			html`${shown}${origin}${locked}${key === 'app' ? appFromEnv(env) : html``}`,
+			html`${shown}${origin}${locked}${key === 'app' ? appFromEnv(env) : html``}${note ?? html``}`,
 			html``,
 			said(description)
 		);
@@ -213,16 +275,16 @@ function yourRows(env: Env, away: boolean): Html[] {
 }
 
 // The form over Your settings: its rows, then what Save would change, Save, what the last press did, and Undo. It carries the mark of the file it was drawn from, taken before the file is read, so a file that changes between the two only refuses the save.
-function yourForm(env: Env, away: boolean): Html {
+function yourForm(env: Env, away: boolean, run: Status | null): Html {
 	const held = personConfigMark(env);
-	const rows = joinHtml(yourRows(env, away));
+	const rows = joinHtml(yourRows(env, away, run));
 	return html`<form class="set-form" method="post" action="${PERSON_SETTINGS_PATH}" data-held="${escape(held)}"><dl class="set-list" data-set-rows>${rows}</dl><div class="set-save"><div id="set-changes"><p data-set-none>Nothing changed yet.</p><ul data-set-changes aria-label="What Save changes" hidden></ul></div><button type="submit" class="fact" data-set-save aria-describedby="set-changes" disabled>Save</button><p class="set-said" role="status" data-set-said></p><button type="button" class="fact" data-set-undo hidden>Undo</button></div></form>`;
 }
 
-function yourSettings(env: Env, away: boolean): Html {
+function yourSettings(env: Env, away: boolean, run: Status | null): Html {
 	let body: Html;
 	try {
-		body = yourForm(env, away);
+		body = yourForm(env, away, run);
 	} catch (caught) {
 		body = fault(
 			html`Nightjar cannot show your settings: the file does not load. A running Nightjar goes on with the last settings that did, and a new run does not start until the file is put right.`,
@@ -269,6 +331,9 @@ export function settingsAnswer(o: {
 	readonly port: number;
 	readonly allowHost?: string | undefined;
 	readonly raw: string | null;
+	// the repo whose run the redrawn rows speak of; left out, they speak of none
+	readonly root?: string;
+	readonly alive?: ((pid: number) => boolean) | undefined;
 }): SettingsAnswer {
 	const no = (status: number, reason: string, faults?: Readonly<Record<string, string>>) => ({
 		status,
@@ -312,7 +377,9 @@ export function settingsAnswer(o: {
 				ok: true,
 				held: saved.held,
 				undo: saved.undo,
-				rows: joinHtml(yourRows(o.env, away))
+				rows: joinHtml(
+					yourRows(o.env, away, o.root === undefined ? null : goingRun(o.root, o.alive))
+				)
 			}
 		};
 	} catch (caught) {
@@ -365,7 +432,12 @@ function repoSettings(root: string): Html {
 	return html`<section class="set-part" aria-labelledby="repo-settings"><h2 id="repo-settings">Repo settings</h2><p class="wm-line">The repo's own, shared by everyone who works in it, from <code>factory.json</code> in this checkout. A key it leaves out keeps its default.</p>${body}</section>`;
 }
 
-/** The Settings page's content: Your settings, then Repo settings, each read on this request. `away` is a page opened through the `--allow-host` name, whose form changes limits and pace only. */
-export function settingsMain(root: string, env: Env, away = false): Html {
-	return html`<header><h1>Settings</h1></header><p class="wm-line">Change your own settings here. To change a Repo setting, edit <code>factory.json</code> and commit it.</p>${yourSettings(env, away)}${repoSettings(root)}`;
+/** The Settings page's content: Your settings, then Repo settings, each read on this request. `away` is a page opened through the `--allow-host` name, whose form changes limits and pace only; `alive` says whether the run that wrote status.json still lives. */
+export function settingsMain(
+	root: string,
+	env: Env,
+	away = false,
+	alive?: (pid: number) => boolean
+): Html {
+	return html`<header><h1>Settings</h1></header><p class="wm-line">Change your own settings here. To change a Repo setting, edit <code>factory.json</code> and commit it.</p>${yourSettings(env, away, goingRun(root, alive))}${repoSettings(root)}`;
 }

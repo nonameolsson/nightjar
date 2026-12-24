@@ -89,7 +89,15 @@ import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
 import { readTrackerAccount } from './tracker-account.js';
-import { readStatus, StatusFile, statusPath, type Named, type SettingsInForce } from './status.js';
+import {
+	readStatus,
+	StatusFile,
+	statusPath,
+	type Named,
+	type RunFlags,
+	type SettingsInForce,
+	type StartSettings
+} from './status.js';
 import { pidAlive } from './status-reader.js';
 import { watchStops } from './stop-request.js';
 import type { ItemId } from './tracker.js';
@@ -423,6 +431,18 @@ async function runBuild(
 			...(settingsFault === null ? {} : { settingsFault })
 		};
 	};
+	// what the run was started with, which status.json keeps so the Settings page can say where a run differs from the person's file (docs/adr/0067)
+	const flags: RunFlags = {
+		...(args.parallel === undefined ? {} : { parallel: args.parallel }),
+		...(args.poll === undefined ? {} : { poll: args.poll }),
+		...(args.profile === undefined ? {} : { profile: args.profile })
+	};
+	const { profile, assignee, app } = ready.person;
+	const startedWith: StartSettings = {
+		...(profile === undefined ? {} : { profile }),
+		...(assignee === undefined ? {} : { assignee }),
+		...(app === undefined ? {} : { app })
+	};
 	// each repo's status.json says its own spend and builds, and the run's state
 	const status = new RunStatus(
 		root,
@@ -433,6 +453,9 @@ async function runBuild(
 				now: clock,
 				pid: process.pid,
 				...shownSettings(),
+				watching,
+				...(Object.keys(flags).length === 0 ? {} : { flags }),
+				startedWith,
 				...(trackerAccount === undefined ? {} : { trackerAccount }),
 				login: loginPausePath(env, ready.person.profile)
 			})

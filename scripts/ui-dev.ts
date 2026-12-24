@@ -1093,7 +1093,9 @@ const file = new StatusFile({
 	// a pid that is alive, except in `stopped`
 	pid: scenario === 'stopped' ? 2 ** 22 : process.pid,
 	dailyUsd: 8,
-	watching: scenario === 'idle'
+	watching: scenario === 'idle',
+	// the default scenario's run was started with a flag over the mock config.json's `parallel`, so Settings says so beside Slots
+	...(scenario === 'building' ? { flags: { parallel: 3 } } : {})
 });
 
 file.happened({

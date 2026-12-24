@@ -22,7 +22,9 @@ import type {
 	Named,
 	PauseState,
 	Queued,
+	RunFlags,
 	RunState,
+	StartSettings,
 	Status,
 	TrackerAccount,
 	WaitingItem,
@@ -32,7 +34,9 @@ import type {
 export type {
 	Building,
 	Doing,
+	RunFlags,
 	RunState,
+	StartSettings,
 	Event,
 	HandBack,
 	Happened,
@@ -250,6 +254,20 @@ const StatusSchema: z.ZodType<Status> = z.looseObject({
 	spendingOverage: optional(Warning),
 	slots: optional(z.number()),
 	settingsFault: optional(z.string()),
+	flags: optional(
+		z.looseObject({
+			parallel: optional(z.number()),
+			poll: optional(z.number()),
+			profile: optional(z.string())
+		})
+	),
+	startedWith: optional(
+		z.looseObject({
+			profile: optional(z.string()),
+			assignee: optional(z.string()),
+			app: optional(z.looseObject({ id: z.number(), keyFile: z.string() }))
+		})
+	),
 	doing: z.union([
 		z.looseObject({ kind: z.literal('idle'), nextPollAt: z.string() }),
 		BuildingSchema,
@@ -334,6 +352,9 @@ export class StatusFile implements StatusReport {
 			readonly login?: string;
 			// under --watch
 			readonly watching?: boolean;
+			// what the run was started with, written on every rewrite: the flags that win over Your settings, and the settings it takes only at start
+			readonly flags?: RunFlags;
+			readonly startedWith?: StartSettings;
 		} & SettingsInForce
 	) {
 		this.settings = o;
@@ -504,6 +525,8 @@ export class StatusFile implements StatusReport {
 			...(this.overage === null ? {} : { spendingOverage: this.overage }),
 			...(settings.slots === undefined ? {} : { slots: settings.slots }),
 			...(settings.settingsFault === undefined ? {} : { settingsFault: settings.settingsFault }),
+			...(this.o.flags === undefined ? {} : { flags: this.o.flags }),
+			...(this.o.startedWith === undefined ? {} : { startedWith: this.o.startedWith }),
 			...(this.o.trackerAccount === undefined ? {} : { trackerAccount: this.o.trackerAccount }),
 			doing,
 			run,

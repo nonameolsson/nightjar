@@ -35,6 +35,8 @@ Tracker text shows as Markdown with its HTML stripped, so a body can't run anyth
 
 Today ([`/#today`](reference/cli.md#today), the page that opens) is what needs you now, what builds, and what got done today.
 
+When the run is paused, a banner at the top says why. The banner of a Pause on the Daily limit or on the Usage reserve links to that setting on [the Settings page](#settings). The page opens with the keyboard in its field. A Pause on Claude's own usage limit has no link, as no setting of yours ends it.
+
 ### Your move
 
 **Your move** lists the Features waiting on you, grouped by the family of their [Cause](learn/the-cause.md#five-families-what-kind-of-move). It also lists each pull request that asks more of you than a review, or whose latest Build failed. Each family is a heading with its icon, colour and count:
@@ -220,6 +222,13 @@ The **Settings** page (`/settings`) shows what Nightjar runs with here, and lets
 4. Press **Undo** to put back the values from before that save. The page offers it until you save again or leave the page.
 
 A running [`--watch`](reference/cli.md#nightjar-build) picks up your limits and pace by itself, and the Fleet follows a save at once. The App, the assignee and the Claude login count once you start the run again ([When a change counts](settings.md#when-a-change-counts)).
+
+While a run goes, the page notes beside a setting why the run uses another value than your file:
+
+- **This run was started with [`--parallel 3`](reference/cli.md#nightjar-build).** A flag wins over your file for as long as the run lasts. The page says the same of [`--poll`](reference/cli.md#nightjar-build) and `--profile`.
+- **Counts after a restart of this run.** You changed the App, the assignee or the Claude login since the run started. A [`--once`](reference/cli.md#nightjar-build) run, or a run of one Feature, picks up no change, so its limits get this note too.
+
+With no run, the page notes neither.
 
 When your file does not load, the page shows what is wrong in place of the fields. While a run goes on with the last settings that loaded, the top of Today says "Settings not loaded" too.
 

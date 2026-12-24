@@ -156,6 +156,33 @@ describe('StatusFile', () => {
 		expect(readStatus(path)).not.toHaveProperty('settingsFault');
 	});
 
+	it('writes the flags the run was started with and what it took only then, and keeps both on every rewrite', () => {
+		const path = join(dir, 'status.json');
+		const flags = { parallel: 3, poll: 45, profile: 'work' };
+		const startedWith = { assignee: 'ann', app: { id: 1, keyFile: '/home/ann/app.pem' } };
+		const status = new StatusFile({
+			path,
+			spend,
+			now: () => at,
+			pid: 42,
+			dailyUsd: 60,
+			flags,
+			startedWith
+		});
+		status.settingsRead({ dailyUsd: 80 });
+		status.doing({ kind: 'off' });
+		expect(readStatus(path)).toMatchObject({ flags, startedWith });
+	});
+
+	it('reads a file without the flags and what a run started with as before', () => {
+		const path = join(dir, 'status.json');
+		file(path).doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		const written = readStatus(path);
+		expect(written).toMatchObject({ pid: 42, dailyUsd: 60, run: 'idle' });
+		expect(written).not.toHaveProperty('flags');
+		expect(written).not.toHaveProperty('startedWith');
+	});
+
 	it('is no longer paused once a Pause ended before its time: building while a build runs, else looking for work', () => {
 		const path = join(dir, 'status.json');
 		const status = file(path);
