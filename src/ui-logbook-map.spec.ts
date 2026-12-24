@@ -1221,6 +1221,24 @@ describe('the Review as one part with its rounds', () => {
 		});
 	});
 
+	it('says a merge or a close ended the Review, and leaves it with no one', () => {
+		const said = (by?: 'merged' | 'closed') => {
+			const [review] = reviews(
+				book(
+					started(),
+					...built(),
+					pass([], [issue('Pick a cache size.', 'person')]),
+					decision({ kind: 'stopped', ...(by === undefined ? {} : { by }) })
+				)
+			);
+			if (review === undefined) throw new Error('a Review part');
+			return [review.state, reviewSaid(review)];
+		};
+		expect(said('merged')).toEqual(['neutral', 'ended by the merge']);
+		expect(said('closed')).toEqual(['neutral', 'ended: Feature closed']);
+		expect(said()).toEqual(['handed', 'Handed back: your move. Stopped by a person.']);
+	});
+
 	it('settles a Review handed back and its draft once the pull request merged', () => {
 		const settle = issue('Pick a cache size.', 'person');
 		const handedBack = (open: boolean) =>

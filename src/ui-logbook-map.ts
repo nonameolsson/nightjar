@@ -871,6 +871,8 @@ export function reviewSaid(part: Part): string {
 					return 'paused';
 				case 'fault':
 					return 'stopped by a fault';
+				// the part took its words from the entry that ended it, as "ended by the merge"
+				case 'ended':
 				case 'unknown':
 					return saidText(part);
 			}
