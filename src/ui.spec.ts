@@ -2266,7 +2266,7 @@ describe('nightjar ui board', () => {
 			const page = drawn();
 			const row = rowOf(page, '5');
 			expect(row).toContain(
-				'<b class="clabel">Tripwire</b> <span class="cwhy">its branch trips 1 Tripwire</span> <span class="cmove">Read its Tripwires: '
+				'<b class="clabel">Tripwire</b> <span class="cwhy">It changes <code>package.json</code>, which a Tripwire guards.</span> <span class="cmove">Read its Tripwires: '
 			);
 			for (const shown of [row, cardOf(page, 'Imports'), tableRowOf(page, 'Imports')]) {
 				expect(shown).not.toContain('hsteps');
