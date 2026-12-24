@@ -426,6 +426,8 @@ Nightjar commits under the person's own git identity, so an author's name cannot
 
 When a person squash-merges a draft and gives the Feature the Go again, the next build goes on from the same branch. Give the Code host one more optional method, and the build first takes in the base that holds the merged pull request, so the new draft holds only the new work (ADR 0017). When the branch cannot take that base in, the Go is handed back before any Session, and the comment links the merged pull request from `url` and dates it from `mergedAt` (see [The Go](articles/the-go.md#a-go-on-a-feature-whose-pull-request-merged)). Without the method the build goes on from the old commits.
 
+A run also reads this method to see that a person merged the pull request while it built, and then opens no second draft ([When you merge the pull request](articles/the-go.md#when-you-merge-the-pull-request)). Without it the run asks `pullState` about the pull request that was open when it began. With neither method the run cannot see the merge.
+
 ```js
 		// The merged pull requests whose head is `branch`, newest first:
 		// [{ head, mergeCommit, url?, mergedAt? }], the commit the branch was at when it merged,

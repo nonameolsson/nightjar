@@ -1108,6 +1108,9 @@ async function startFeature(
 	let undone = false;
 	// what had merged before this build, so a merge it finds at its end is one a person made while it ran
 	const mergedBefore = (await deps.codeHost.mergedPulls?.(tree.at.branch)) ?? [];
+	// a Code host that lists no merged pull requests is asked at the end about the one open now
+	const openBefore =
+		deps.codeHost.mergedPulls === undefined ? await deps.codeHost.openPull(tree.at.branch) : null;
 	// a worktree that keeps a Session the usage limit cut off stays as it stands until that Session goes on
 	if ((await tree.cutNote()) === null) {
 		const caught = await catchUpMerged(deps, tree, id, note, mergedBefore[0]);
@@ -1172,6 +1175,7 @@ async function startFeature(
 	const workflow = chosen.kind === 'workflow' ? chosen : null;
 	const atStart: AtStart = {
 		merged: new Set(mergedBefore.map((m) => m.mergeCommit)),
+		pull: openBefore,
 		closed: standing.closed === true,
 		head: await tree.head()
 	};
@@ -2098,16 +2102,18 @@ function buildingOf(feature: Feature, now: () => Date): ShowBuilding {
 	});
 }
 
-// What held when a build began, which its end is read against: the merge commits of the branch's merged pull requests, whether the Feature was closed, and the branch's head.
+// What held when a build began, which its end is read against: the merge commits of the branch's merged pull requests, its open pull request (read only on a Code host without `mergedPulls`), whether the Feature was closed, and the branch's head.
 interface AtStart {
 	readonly merged: ReadonlySet<string>;
+	readonly pull: Pull | null;
 	readonly closed: boolean;
 	readonly head: string;
 }
 
 // What a person did while the build ran that leaves no draft for it to open: its pull request merged, or the Feature closed with no pull request open.
 type EndedByPerson =
-	{ readonly kind: 'merged'; readonly pull: MergedPull } | { readonly kind: 'closed' };
+	| { readonly kind: 'merged'; readonly pull: Pick<MergedPull, 'url' | 'mergedAt'> }
+	| { readonly kind: 'closed' };
 
 class FeatureRun {
 	private readonly costs: Cost[] = [];
@@ -2170,6 +2176,8 @@ class FeatureRun {
 	private readonly signals: FeatureSignals;
 	// the Ticket a pause cut off, whose work was set aside; none when the pause came between Tickets or in a round that is no Ticket's
 	private cutOff: ItemId | null = null;
+	// what a person did that ends the run with no draft, once a look found it: it stays the run's end, so no more Tickets are built
+	private ended: EndedByPerson | null = null;
 	// the Session a run before kept when the usage limit cut it off, which this build resumes in place of the Session it would start for that piece of work; null once taken, thrown away, or when there was none
 	private held: Cut | null = null;
 	// the Session the usage limit cut off in this run, kept for the next build, and its Ticket when it was a Ticket's
@@ -2245,7 +2253,10 @@ class FeatureRun {
 		this.featureComments = await this.trusted(this.feature.id);
 		if (this.workflow !== null) this.steps = await this.openSteps(this.workflow);
 		const first = await this.runPreflight();
-		if (first.kind === 'preflight') return this.stopForPreflight(first.answer);
+		if (first.kind === 'preflight') {
+			const ended = await this.endedByPerson();
+			return ended === null ? this.stopForPreflight(first.answer) : this.endForPerson(ended, null);
+		}
 		let last: Step = first;
 		// a Session a run before kept takes the build straight to its piece of work: what came before it in that run is done or was tried
 		const held = await this.takeHeld();
@@ -2271,6 +2282,7 @@ class FeatureRun {
 			last = await this.buildTicket(ticket);
 			// a Ticket the pause cut off has had its work set aside by now, unless the usage limit cut its Session off and it was kept
 			if (last.kind === 'paused' && this.kept?.ticket !== ticket.id) this.cutOff = ticket.id;
+			if (this.ended !== null) return this.finish(last);
 			if (last.kind === 'next') last = this.repeated(ticket, last);
 		}
 		// the Steps of "all Tickets" run on a Feature whose Tickets are all built
@@ -2629,16 +2641,33 @@ class FeatureRun {
 
 	// Read from the Code host and the Tracker as they stand now, as a person may act at any time while a Session runs. A pull request that merged before this build began is not this build's end. Null when the run goes on to its draft.
 	private async endedByPerson(): Promise<EndedByPerson | null> {
+		this.ended ??= await this.readEnded();
+		return this.ended;
+	}
+
+	private async readEnded(): Promise<EndedByPerson | null> {
 		const { codeHost, tracker } = this.deps;
 		const { branch } = this.tree.at;
-		const merged = (await codeHost.mergedPulls?.(branch))?.find(
-			(m) => !this.atStart.merged.has(m.mergeCommit)
-		);
-		if (merged !== undefined) return { kind: 'merged', pull: merged };
+		const merged = await this.mergedSince();
+		if (merged !== null) return { kind: 'merged', pull: merged };
 		if (this.atStart.closed || (await tracker.standing(this.feature.id)).closed !== true) {
 			return null;
 		}
 		return (await codeHost.openPull(branch)) === null ? { kind: 'closed' } : null;
+	}
+
+	// The branch's pull request that merged since this build began. A Code host without `mergedPulls`, as Azure Repos, is asked for the state of the one that was open then.
+	private async mergedSince(): Promise<Pick<MergedPull, 'url' | 'mergedAt'> | null> {
+		const { codeHost } = this.deps;
+		if (codeHost.mergedPulls !== undefined) {
+			const merged = await codeHost.mergedPulls(this.tree.at.branch);
+			return merged.find((m) => !this.atStart.merged.has(m.mergeCommit)) ?? null;
+		}
+		const { pull } = this.atStart;
+		if (pull === null) return null;
+		const state = await codeHost.pullState?.(pull);
+		if (state?.merged !== true) return null;
+		return { url: pull.url, ...(state.mergedAt === undefined ? {} : { mergedAt: state.mergedAt }) };
 	}
 
 	// The end of a build whose pull request a person merged, or whose Feature they closed: nothing is pushed, no draft opens, no reply or comment is posted, and the Status note says which happened.
@@ -2773,7 +2802,7 @@ class FeatureRun {
 		this.ledger.write(entry);
 	}
 
-	// Hands a Ticket to a person: no code kept on the branch, the reason on the Ticket in a comment that stands on its own. `session` is the Session that ended the Ticket, when one ran; `ask.output` is quoted only while no pull request holds the Feature's output. Its Cause is remembered, for the Feature's own when the run ends with Tickets waiting.
+	// Hands a Ticket to a person: no code kept on the branch, the reason on the Ticket in a comment that stands on its own. `session` is the Session that ended the Ticket, when one ran; `ask.output` is quoted only while no pull request holds the Feature's output. Its Cause is remembered, for the Feature's own when the run ends with Tickets waiting. Once the pull request merged or the Feature closed, nobody is left to ask: the attempt is kept the same way, the Ticket keeps its Signals, and the run ends there (`endForPerson`).
 	private async handBack(
 		ticket: Ticket,
 		before: string,
@@ -2783,6 +2812,11 @@ class FeatureRun {
 		why: string,
 		session: string | null
 	) {
+		if ((await this.endedByPerson()) !== null) {
+			await this.throwAway(before, ticket.id, why);
+			await this.mirrorTicket(ticket.id, 'queue');
+			return;
+		}
 		const signal = kind === 'human' ? 'human' : 'needsInfo';
 		const next = ticketStep(this.setup.signals, kind);
 		this.ticketCauses.set(ticket.id, cause);
