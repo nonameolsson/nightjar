@@ -376,6 +376,14 @@ _Avoid_: error type, failure kind, failure reason, cause
 Said of a failed **Tool call** when the **Session** worked past it, as a later call of the same kind succeeded. A failure that was not Recovered is the one that mattered.
 _Avoid_: fixed, resolved, retried, harmless
 
+**Your settings**:
+What one person chose for their own runs on their own machine, such as the **Daily limit**, the **Usage reserve** and how many **Slots** a run holds. No repo can set them.
+_Avoid_: config, configuration, preferences, user settings, machine settings
+
+**Repo settings**:
+What a repo chose for every run that builds in it, such as its **Check**, its **Workflows** and its model. They are committed with the repo and shared by everyone who works in it.
+_Avoid_: config, configuration, project settings, factory settings
+
 **Home repo**:
 The repo a run is started in, whose `factory.json` gives the run its **Tracker**, its person, its **Signal** names and its trusted logins. A run builds in another repo only where that repo's own `factory.json` agrees on these (ADR 0022). A run whose person lists owners in their own settings has none (ADR 0065).
 _Avoid_: main repo, root repo, primary repo
