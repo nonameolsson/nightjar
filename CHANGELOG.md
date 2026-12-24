@@ -2,6 +2,12 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-23 — Fixed — nightjar ui in narrow windows and high contrast
+
+Read the Fleet in a small window and the Survey on a phone, with no title drawn over a mark and no card cut off.
+
+A Fleet line stacks when there is no room for its columns, as it already did on a phone. In Windows' high contrast mode the icons, the state marks and the chosen button now show. On a running Session's page, a line you reach with Tab stops above the Follow bar, and Tab reaches code and tables that scroll sideways. Pages and live updates are compressed, so they load faster on your phone.
+
 ## 2026-12-23 — Added — Not building: why a Feature with the Go is not built
 
 Run `nightjar doctor` or open Today in `nightjar ui`, and see why an item with the Go is not being built.

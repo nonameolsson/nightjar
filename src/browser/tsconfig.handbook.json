@@ -3,5 +3,5 @@
 	"extends": "./tsconfig.json",
 	"compilerOptions": { "noEmit": true, "noCheck": false },
 	"include": [],
-	"files": ["shell.ts", "handbook-values.d.ts", "handbook.ts", "term-popover.ts"]
+	"files": ["shell.ts", "scrollers.ts", "handbook-values.d.ts", "handbook.ts", "term-popover.ts"]
 }

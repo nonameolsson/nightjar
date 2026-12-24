@@ -166,6 +166,8 @@ header span.stuck:empty { display: none; }
 .tx-fail::after { transform: rotate(-45deg); }
 .tx-follow { align-items: center; background: var(--bg); border-top: 1px solid var(--line); bottom: 0; display: flex; gap: var(--space-2); margin: var(--space-3) 0 0; padding: var(--space-1_5) 0; position: sticky; z-index: 1; }
 .tx-follow[hidden] { display: none; }
+/* a line the keyboard reaches scrolls clear of the bar, whichever of the two scrolls the page */
+#scroll:has(.tx-follow:not([hidden])), html:has(.tx-follow:not([hidden])) { scroll-padding-bottom: 72px; }
 .tx-follow button { background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); cursor: pointer; font: inherit; font-size: var(--text-xs); min-height: 24px; padding: 1px var(--space-2_5); }
 .tx-follow button:hover { background: var(--surface-2); }
 .tx-follow button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
