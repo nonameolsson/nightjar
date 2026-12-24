@@ -4333,10 +4333,11 @@ function repoSection(repos: readonly SideRepo[]): { list: Html; pick: Html } {
 	};
 }
 
-// The two switches at the sidebar's foot, kept in the browser (src/browser/theme.ts), each choice a pressed button: the look, Quiet (DESIGN.md's own) or Dusk (the docs site's), in words; and the theme, System (the machine's scheme), Light or Dark, each an icon with its word for a screen reader and its title
+// The two switches at the sidebar's foot, kept in the browser (src/browser/theme.ts), each choice a pressed button: the look, Quiet (DESIGN.md's own), Dusk (the docs site's colours and typefaces) or Dusk 2 (its sizes, spacing and shapes too), in words; and the theme, System (the machine's scheme), Light or Dark, each an icon with its word for a screen reader and its title
 const LOOKS = [
 	['quiet', 'Quiet'],
-	['dusk', 'Dusk']
+	['dusk', 'Dusk'],
+	['dusk2', 'Dusk 2']
 ] as const;
 const THEMES = [
 	['system', 'System'],

@@ -41,6 +41,38 @@ function rowDisplayFaults(css: string): string[] {
 	return faults;
 }
 
+// Two sRGB hexes mixed in Oklab as CSS `color-mix` does, `share` of the first.
+function mixOklab(a = '#000000', b = '#000000', share = 0.5): string {
+	const lab = (hex: string): number[] => {
+		const [r = 0, g = 0, bl = 0] = [1, 3, 5].map((i) => {
+			const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+			return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+		});
+		const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * bl);
+		const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * bl);
+		const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * bl);
+		return [
+			0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+			1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+			0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+		];
+	};
+	const from = lab(b);
+	const [L = 0, A = 0, B = 0] = lab(a).map((v, i) => v * share + (from[i] ?? 0) * (1 - share));
+	const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+	const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+	const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+	return `#${[
+		4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+		-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+		-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s
+	]
+		.map((c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055))
+		.map((c) => Math.round(Math.min(1, Math.max(0, c)) * 255))
+		.map((c) => c.toString(16).padStart(2, '0'))
+		.join('')}`;
+}
+
 // Every style rule of the stylesheet, however many lines it takes, with those inside @media, @supports, @layer and @container; other at-rule blocks (@font-face, @keyframes) hold no selector a row can match.
 function styleRules(css: string): { selectorList: string; body: string }[] {
 	const rules: { selectorList: string; body: string }[] = [];
@@ -773,13 +805,34 @@ describe('the page stylesheet', () => {
 	// the Dusk look's tokens in a scheme: its light block, its dark one under the machine's scheme, or the one a held dark theme takes
 	const dusk = (selector: string) =>
 		STYLE.split('\n').find((l) => l.startsWith(`${selector} { color-scheme: `)) ?? 'missing';
-	const DUSK_LIGHT = ':root[data-look="dusk"]';
-	const DUSK_DARK = ':root[data-look="dusk"]:not([data-theme="light"])';
-	const DUSK_HELD = ':root[data-look="dusk"][data-theme="dark"]';
+	const DUSK_LIGHT = ':root[data-look^="dusk"]';
+	const DUSK_DARK = ':root[data-look^="dusk"]:not([data-theme="light"])';
+	const DUSK_HELD = ':root[data-look^="dusk"][data-theme="dark"]';
 	const hexes = (line: string): Record<string, string> =>
 		Object.fromEntries(
 			[...line.matchAll(/--([\w-]+): (#[0-9a-f]{6});/g)].map(([, k = '', v = '']) => [k, v])
 		);
+
+	// Dusk 2's own tokens, laid over Dusk's: dusk2.css's lines that open with the selector
+	const DUSK2 = readFileSync(new URL('./styles/dusk2.css', import.meta.url), 'utf8');
+	const dusk2 = (selector: string) =>
+		DUSK2.split('\n').find((l) => l.startsWith(`${selector} { --surface-2: `)) ?? 'missing';
+	const DUSK2_LIGHT = ':root[data-look="dusk2"]';
+	const DUSK2_DARK = ':root[data-look="dusk2"]:not([data-theme="light"])';
+	const DUSK2_HELD = ':root[data-look="dusk2"][data-theme="dark"]';
+	const rgba = (hex = '#000000'): Rgba => [
+		parseInt(hex.slice(1, 3), 16),
+		parseInt(hex.slice(3, 5), 16),
+		parseInt(hex.slice(5, 7), 16),
+		1
+	];
+	const least = (t: Record<string, string>, ink: string, ground: string, want: number) => {
+		expect(t[ink], ink).toBeDefined();
+		expect(t[ground], ground).toBeDefined();
+		expect(ratio(rgba(t[ink]), rgba(t[ground])), `${ink} on ${ground}`).toBeGreaterThanOrEqual(
+			want
+		);
+	};
 
 	it('gives the Dusk look every colour token Quiet has, light and dark, and the same dark ones under a held theme', () => {
 		const names = (line: string) =>
@@ -796,22 +849,9 @@ describe('the page stylesheet', () => {
 	});
 
 	it('meets WCAG AA contrast in the Dusk look, on the page, the sidebar, the lit window and the factory', () => {
-		const rgba = (hex = '#000000'): Rgba => [
-			parseInt(hex.slice(1, 3), 16),
-			parseInt(hex.slice(3, 5), 16),
-			parseInt(hex.slice(5, 7), 16),
-			1
-		];
 		const shared = hexes(
-			STYLE.split('\n').find((l) => l.startsWith(':root[data-look="dusk"] { --sans:')) ?? ''
+			STYLE.split('\n').find((l) => l.startsWith(':root[data-look^="dusk"] { --sans:')) ?? ''
 		);
-		const least = (t: Record<string, string>, ink: string, ground: string, want: number) => {
-			expect(t[ink], ink).toBeDefined();
-			expect(t[ground], ground).toBeDefined();
-			expect(ratio(rgba(t[ink]), rgba(t[ground])), `${ink} on ${ground}`).toBeGreaterThanOrEqual(
-				want
-			);
-		};
 		for (const line of [dusk(DUSK_LIGHT), dusk(DUSK_DARK)]) {
 			const t = { ...hexes(line), ...shared };
 			for (const ink of ['ink', 'muted', 'accent', 'ask', 'blue-ink', 'built', 'fault'])
@@ -830,8 +870,41 @@ describe('the page stylesheet', () => {
 		}
 	});
 
+	it('gives Dusk 2 the same tokens in light and dark, the same dark ones under a held theme, and WCAG AA on Paper, the sky and the lit field', () => {
+		expect(Object.keys(hexes(dusk2(DUSK2_LIGHT))).length).toBeGreaterThan(10);
+		expect(Object.keys(hexes(dusk2(DUSK2_DARK)))).toEqual(Object.keys(hexes(dusk2(DUSK2_LIGHT))));
+		expect(DUSK2).toContain(`@media (prefers-color-scheme: dark) {\n${DUSK2_DARK} {`);
+		expect(dusk2(DUSK2_HELD).slice(DUSK2_HELD.length)).toBe(
+			dusk2(DUSK2_DARK).slice(DUSK2_DARK.length)
+		);
+		// the half-lit wash: --lit-field at the share the stylesheet gives it, over Paper, in Oklab
+		const share = Number(
+			/--half-lit: color-mix\(in oklab, var\(--lit-field\) (\d+)%, var\(--bg\)\)/.exec(DUSK2)?.[1]
+		);
+		expect(share).toBeGreaterThan(0);
+		for (const [base, own] of [
+			[DUSK_LIGHT, DUSK2_LIGHT],
+			[DUSK_DARK, DUSK2_DARK]
+		] as const) {
+			const t = { ...hexes(dusk(base)), ...hexes(dusk2(own)) };
+			t['half-lit'] = mixOklab(t['lit-field'], t.bg, share / 100);
+			for (const ink of ['ink', 'muted', 'accent', 'ask', 'blue-ink', 'built', 'fault'])
+				for (const ground of ['bg', 'surface-2', 'surface-3']) least(t, ink, ground, 4.5);
+			for (const code of ['code-keyword', 'code-string', 'code-number', 'code-comment'])
+				for (const ground of ['bg', 'surface-2']) least(t, code, ground, 4.5);
+			for (const mark of ['blue', 'purple', 'gray', 'pending'])
+				for (const ground of ['bg', 'surface-2']) least(t, mark, ground, 3);
+			for (const ink of ['ink', 'muted', 'sky-ask', 'sky-fault', 'sky-built', 'sky-accent'])
+				least(t, ink, 'canvas', 4.5);
+			for (const ink of ['on-field', 'field-muted', 'field-ask', 'field-fault', 'field-accent'])
+				least(t, ink, 'lit-field', 4.5);
+			for (const ink of ['ink', 'muted', 'accent', 'fault']) least(t, ink, 'half-lit', 4.5);
+			least(t, 'ask', 'half-lit', 3);
+		}
+	});
+
 	it('draws the Dusk look’s focus ring in the ink of what is around a control, never the lit window’s, so it shows beside every one', () => {
-		const rules = STYLE.split('\n').filter((l) => l.includes('[data-look="dusk"]'));
+		const rules = STYLE.split('\n').filter((l) => l.includes('[data-look^="dusk"]'));
 		const ring = rules.filter((l) => l.includes(':focus-visible'));
 		expect(ring).toHaveLength(1);
 		expect(ring[0]).toContain('{ outline-color: var(--ring); }');
@@ -841,24 +914,31 @@ describe('the page stylesheet', () => {
 			return value === undefined ? [] : [[l.trim().split(' {')[0], value]];
 		});
 		expect(set).toEqual([
-			[':root[data-look="dusk"]', 'var(--ink)'],
-			['[data-look="dusk"] .side-repos a[aria-current="page"]', 'var(--on-lit)'],
-			['[data-look="dusk"] .side-foot:not(.hb-foot)', 'var(--on-pen)']
+			[':root[data-look^="dusk"]', 'var(--ink)'],
+			['[data-look^="dusk"] .side-repos a[aria-current="page"]', 'var(--on-lit)'],
+			['[data-look^="dusk"] .side-foot:not(.hb-foot)', 'var(--on-pen)']
 		]);
+		// Dusk 2 draws the same ring thicker, and in the lit field's own ink on the lit field
+		expect(DUSK2).toMatch(/:focus-visible \{ outline-width: 3px; \}/);
+		expect(DUSK2.match(/--ring: [^;]+;/g)).toEqual(['--ring: var(--on-field);']);
 	});
 
 	it('draws the nightjar awake only while the run builds, and leaves the roof out where it would take an entry’s room', () => {
 		expect(STYLE).toContain('.side-foot:has([data-building]) { --bird: url("/look/bird.svg"); }');
 		expect(STYLE.match(/--bird: url/g)).toHaveLength(2);
-		for (const query of [
-			'(max-height: 859px)',
-			'(pointer: coarse) and (max-height: 899px)',
-			'(pointer: coarse) and (max-height: 1119px)',
-			'(forced-colors: active)'
-		])
-			expect(STYLE, query).toMatch(
+		for (const [look, query] of [
+			['^="dusk"', '(max-height: 899px)'],
+			['^="dusk"', '(pointer: coarse) and (max-height: 949px)'],
+			['^="dusk"', '(pointer: coarse) and (max-height: 1169px)'],
+			['^="dusk"', '(forced-colors: active)'],
+			['="dusk2"', '(max-height: 779px)'],
+			['="dusk2"', '(max-height: 999px)'],
+			['="dusk2"', '(pointer: coarse) and (max-height: 999px)'],
+			['="dusk2"', '(pointer: coarse) and (max-height: 1239px)']
+		] as const)
+			expect(STYLE, `${look} ${query}`).toMatch(
 				new RegExp(
-					`@media ${query.replace(/[()]/g, '\\$&')} \\{\\n\\t\\[data-look="dusk"\\] \\.side[^\\n]*::before \\{ content: none; \\}`
+					`@media ${query.replace(/[()]/g, '\\$&')} \\{\\n\\t\\[data-look${look.replace('^', '\\^')}\\] \\.side[^\\n]*::before \\{ content: none; \\}`
 				)
 			);
 	});
@@ -885,7 +965,7 @@ describe('the page stylesheet', () => {
 		const front =
 			readFileSync(new URL('../DESIGN.md', import.meta.url), 'utf8').split('\n---')[0] ?? '';
 		const colors = (
-			scheme: 'light' | 'dark' | 'dusk-light' | 'dusk-dark'
+			scheme: 'light' | 'dark' | 'dusk-light' | 'dusk-dark' | 'dusk2-light' | 'dusk2-dark'
 		): Record<string, string> => {
 			const block = front.split(`\n  ${scheme}:\n`)[1]?.split(/\n(?! {4})/)[0] ?? '';
 			return Object.fromEntries(
@@ -896,6 +976,9 @@ describe('the page stylesheet', () => {
 		expect(colors('dark')).toEqual(tokens('dark'));
 		expect(colors('dusk-light')).toEqual(colorsOf(dusk(DUSK_LIGHT)));
 		expect(colors('dusk-dark')).toEqual(colorsOf(dusk(DUSK_DARK)));
+		// Dusk 2's hold only what it sets over Dusk's
+		expect(colors('dusk2-light')).toEqual(colorsOf(dusk2(DUSK2_LIGHT)));
+		expect(colors('dusk2-dark')).toEqual(colorsOf(dusk2(DUSK2_DARK)));
 		expect(Object.keys(tokens('light')).length).toBeGreaterThan(10);
 	});
 
@@ -1081,25 +1164,31 @@ describe('the page stylesheet', () => {
 	});
 
 	it('spaces by the --space steps and sizes type by the --text steps, which DESIGN.md lists (ADR 0052)', () => {
-		const scale = (name: string): Record<string, string> =>
+		// Dusk 2 sets the same steps to sizes of its own on one line, so each scale is read from its own sheets
+		const quiet = STYLE.replace(DUSK2, '');
+		const own = DUSK2.split('\n').find((l) => l.startsWith(`${DUSK2_LIGHT} { --space-`)) ?? '';
+		const scale = (name: string, css = quiet): Record<string, string> =>
 			Object.fromEntries(
-				[...STYLE.matchAll(new RegExp(`--${name}-([\\w-]+): (\\d*\\.?\\d+px);`, 'g'))].map(
+				[...css.matchAll(new RegExp(`--${name}-([\\w-]+): (\\d*\\.?\\d+px);`, 'g'))].map(
 					([, k = '', v = '']) => [k, v]
 				)
 			);
 		// the stylesheet's declarations, its comments left out
-		const declarations = (props: string): string[] =>
+		const declarations = (props: string, css = STYLE): string[] =>
 			[
-				...STYLE.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(
-					new RegExp(`(?:^|[\\s;{])(?:${props})\\s*:\\s*([^;}]*)`, 'g')
-				)
+				...css
+					.replace(/\/\*[\s\S]*?\*\//g, '')
+					.matchAll(new RegExp(`(?:^|[\\s;{])(?:${props})\\s*:\\s*([^;}]*)`, 'g'))
 			].map(([, value = '']) => value);
 		const space = scale('space');
 		expect(Object.keys(space).length).toBeGreaterThan(8);
 		// a padding, margin or gap in pixels is a step, unless it is a Hairline or a nudge of 3px that sets a mark on a line
-		const literals = declarations('(?:padding|margin|gap|row-gap|column-gap)(?:-[a-z-]+)?')
-			.flatMap((value) => value.match(/-?\d*\.?\d+px/g) ?? [])
-			.filter((px) => !['1px', '3px', '-3px'].includes(px));
+		const literalsIn = (css: string) =>
+			declarations('(?:padding|margin|gap|row-gap|column-gap)(?:-[a-z-]+)?', css)
+				.flatMap((value) => value.match(/-?\d*\.?\d+px/g) ?? [])
+				.filter((px) => !['1px', '3px', '-3px'].includes(px));
+		const literals = literalsIn(quiet);
+		expect(literalsIn(DUSK2)).toEqual([]);
 		const onScale = Object.values(space);
 		expect(literals.filter((px) => onScale.includes(px.replace('-', '')))).toEqual([]);
 		// the values off the scale the page held when the scale came in: each count may only fall, so lower it when a rule moves onto a step
@@ -1137,6 +1226,10 @@ describe('the page stylesheet', () => {
 		};
 		expect(listed('spacing')).toEqual(space);
 		expect(listed('type-scale')).toEqual(scale('text'));
+		expect(Object.keys(scale('space', own))).toEqual(Object.keys(space));
+		expect(Object.keys(scale('text', own)).sort()).toEqual(Object.keys(scale('text')).sort());
+		expect(listed('spacing-dusk2')).toEqual(scale('space', own));
+		expect(listed('type-scale-dusk2')).toEqual(scale('text', own));
 	});
 
 	it('stacks a Fleet line where its shelf, not the window, is too narrow for the columns, and gives a Survey card no more than its column', () => {

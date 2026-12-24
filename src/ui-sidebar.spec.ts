@@ -151,15 +151,16 @@ describe('the sidebar of nightjar ui', () => {
 
 	it('holds no button but the look and theme switches, and no fold, so only the window’s width changes its shape', async () => {
 		const nav = sideOf(await get('/'));
-		// the two switches' buttons are the only ones: Quiet and Dusk, then System, Light and Dark, the first of each pressed until the browser says otherwise
+		// the two switches' buttons are the only ones: Quiet, Dusk and Dusk 2, then System, Light and Dark, the first of each pressed until the browser says otherwise
 		expect(
 			[...nav.matchAll(/<button\b[^>]*>/g)].map(
 				([b]) => /data-(?:look|theme)-set="(\w+)"/.exec(b)?.[1]
 			)
-		).toEqual(['quiet', 'dusk', 'system', 'light', 'dark']);
+		).toEqual(['quiet', 'dusk', 'dusk2', 'system', 'light', 'dark']);
 		expect(nav).toContain('<div class="theme look" role="group" aria-label="Look">');
 		expect(nav).toContain('data-look-set="quiet" aria-pressed="true">Quiet</button>');
 		expect(nav).toContain('data-look-set="dusk" aria-pressed="false">Dusk</button>');
+		expect(nav).toContain('data-look-set="dusk2" aria-pressed="false">Dusk 2</button>');
 		expect(nav).toContain('<div class="theme" role="group" aria-label="Theme">');
 		expect(nav).toContain('data-theme-set="system" aria-pressed="true"');
 		expect(nav).not.toContain('aria-expanded');
