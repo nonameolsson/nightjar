@@ -1112,13 +1112,17 @@ describe('the Fleet puts problems first', () => {
 			const file = slots();
 			live(file, '58', { began: 100, logged: 169 });
 			live(file, '59', { began: 100, logged: 140 });
-			await open({ limits: { stuckMs: 30 * 60_000, costlyShare: 0.8 } });
+			let stuckMs = 30 * 60_000;
+			await open({ limits: () => ({ stuckMs, costlyShare: 0.8 }) });
 			const page = await get();
 			expect(troubles(page, '58')).toBeNull();
 			expect(troubles(page, '59')).toBe('stuck');
 			expect(rowOf(page, '59', 1)).toContain(
 				'title="No Logbook entry or Transcript line for 30m 00s or more"'
 			);
+			// a time changed while the page is up holds for the next drawing
+			stuckMs = 10 * 60_000;
+			expect(troubles(await get(), '58')).toBe('stuck');
 		});
 
 		it('marks no Build that is not in a Slot', async () => {
@@ -1153,7 +1157,7 @@ describe('the Fleet puts problems first', () => {
 			const file = slots();
 			live(file, '64', { began: 170, logged: 178, spent: 8 });
 			live(file, '65', { began: 170, logged: 178, spent: 5 });
-			await open({ limits: { stuckMs: 10 * 60_000, costlyShare: 0.5 } });
+			await open({ limits: () => ({ stuckMs: 10 * 60_000, costlyShare: 0.5 }) });
 			const page = await get();
 			expect(troubles(page, '64')).toBe('costly');
 			expect(troubles(page, '65')).toBeNull();

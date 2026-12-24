@@ -1,14 +1,6 @@
 // `nightjar app`: makes a Nightjar App (docs/adr/0051) from GitHub's App manifest flow. A one-page flow on 127.0.0.1 posts the manifest to GitHub; GitHub sends the person back with a code, which is traded for the App's key. The key goes to a file only the person can read, under their Nightjar config folder, and the App to their config.json; never to factory.json.
 import { randomBytes } from 'node:crypto';
-import {
-	chmodSync,
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	writeFileSync
-} from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fetchRequest } from './azure-devops/api.js';
@@ -28,7 +20,9 @@ import {
 	APP_ID_VARIABLE,
 	APP_KEY_VARIABLE,
 	loadPersonConfig,
-	personConfigPath
+	personConfigObject,
+	personConfigPath,
+	writePersonConfig
 } from './person-config.js';
 import { say, why } from './say.js';
 import { withTokens } from './stylesheet.js';
@@ -155,27 +149,13 @@ export const PAGE_HEADERS: Readonly<Record<string, string>> = {
 
 const randomState = () => randomBytes(16).toString('hex');
 
-// The person's config.json as an object, {} when there is none; a file that is no JSON object is a ConfigError.
-function configObject(path: string): Record<string, unknown> {
-	if (!existsSync(path)) return {};
-	let value: unknown;
-	try {
-		value = JSON.parse(readFileSync(path, 'utf8'));
-	} catch (fault) {
-		throw new ConfigError(`${path} is not JSON: ${why(fault)}`);
-	}
-	if (typeof value !== 'object' || value === null || Array.isArray(value))
-		throw new ConfigError(`${path} is not a JSON object`);
-	return { ...value };
-}
-
 // Saves the App: its key to a file only the person can read, beside config.json, then `app` in config.json, keeping its other keys. A fault before config.json is written leaves no key behind. Also gives config.json's `assignee`, which a run with an App needs.
 export function saveApp(
 	env: Env,
 	app: MadeApp
 ): { keyFile: string; configPath: string; assignee: string | undefined } {
 	const configPath = personConfigPath(env);
-	const config = configObject(configPath);
+	const config = personConfigObject(configPath);
 	const assignee = typeof config['assignee'] === 'string' ? config['assignee'] : undefined;
 	const dir = dirname(configPath);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -184,10 +164,7 @@ export function saveApp(
 	// a file that was there keeps its old mode through writeFileSync
 	chmodSync(keyFile, 0o600);
 	try {
-		const next = { ...config, app: { id: app.id, keyFile } };
-		const written = `${configPath}.${String(process.pid)}.tmp`;
-		writeFileSync(written, `${JSON.stringify(next, null, '\t')}\n`);
-		renameSync(written, configPath);
+		writePersonConfig(configPath, { ...config, app: { id: app.id, keyFile } });
 	} catch (fault) {
 		rmSync(keyFile, { force: true });
 		throw fault;

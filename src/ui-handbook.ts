@@ -44,7 +44,13 @@ export const HOW_VIEWS = [
 	'survey'
 ] as const;
 export type HowPlace =
-	(typeof HOW_VIEWS)[number] | 'workflows' | 'changelog' | 'logbook' | 'session' | 'compare';
+	| (typeof HOW_VIEWS)[number]
+	| 'workflows'
+	| 'changelog'
+	| 'settings'
+	| 'logbook'
+	| 'session'
+	| 'compare';
 
 interface HowAt {
 	// the Article and its heading that says what the place is for; '' for the whole Article
@@ -64,6 +70,7 @@ export const HOW_AT: Readonly<Record<HowPlace, HowAt>> = {
 	survey: { slug: 'survey', anchor: 'the-survey-tab', said: 'the Survey tab' },
 	workflows: { slug: 'workflows', anchor: '', said: 'the Workflows page' },
 	changelog: { slug: 'ui', anchor: 'changelog', said: 'the Changelog' },
+	settings: { slug: 'ui', anchor: 'settings', said: 'Settings' },
 	logbook: { slug: 'logbook', anchor: '', said: 'the Logbook' },
 	session: { slug: 'logbook', anchor: 'a-sessions-page', said: "a Session's page" },
 	compare: { slug: 'logbook', anchor: 'compare-two-tries', said: 'comparing two tries' }
@@ -87,6 +94,7 @@ function backPlace(from: string): string {
 	if (named !== undefined) return HOW_AT[named].said.replace(/^the /, '');
 	if (from.startsWith('/workflows')) return 'Workflows';
 	if (/^\/changelog(?:[?#]|$)/.test(from)) return 'the Changelog';
+	if (/^\/settings(?:[?#]|$)/.test(from)) return 'Settings';
 	const feature = /^\/features\/(\d+)/.exec(from)?.[1];
 	if (feature !== undefined) return `Feature #${feature}`;
 	if (from.startsWith('/features/')) return 'the Logbook';
@@ -166,7 +174,7 @@ export const howButton = (place: HowPlace, view = false): Html =>
 export const articleName = (title: string): string =>
 	/^the /i.test(title) ? `the ${title.slice(4)} Article` : `the ${title} Article`;
 
-// A place with an icon and a hue of its own: a view, the Workflows page or the Changelog
+// A place with an icon and a hue of its own: a view, the Workflows page, the Changelog or Settings
 const placed = (place: HowPlace): boolean =>
 	place !== 'logbook' && place !== 'session' && place !== 'compare';
 

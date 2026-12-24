@@ -14,6 +14,15 @@
 	.wf-row .wf-sum { gap: var(--space-1); grid-template-columns: minmax(0, 1fr); }
 	.wf-row .wf-sum > div { display: grid; gap: var(--space-2); grid-template-columns: 7.5rem minmax(0, 1fr); }
 	.wf-row .wf-sum dt { margin: 1px 0 0; }
+	/* a setting on a phone: its key on a line of its own, over its value */
+	.set-row { grid-template-columns: minmax(0, 1fr); }
+	/* the Save bar's buttons go under its words, and a field the keyboard reaches scrolls clear of the taller bar */
+	.set-save { grid-template-columns: minmax(0, 1fr); }
+	/* more than three changes fold behind their count, and a bar whose words are one short line keeps its buttons beside them */
+	.set-save [data-set-more]:not([hidden]) { display: inline-block; }
+	.set-save [data-set-more][aria-expanded="false"]:not([hidden]) + ul { display: none; }
+	.set-save:not(:has(.set-said:not(:empty))):is(:has([data-set-none]:not([hidden])), :has([data-set-more][aria-expanded="false"]:not([hidden]))) { grid-template-columns: minmax(0, 1fr) auto; }
+	.set-field input { scroll-margin-block-end: calc(30vh + 6rem); }
 	body { --gut: 12px; }
 	.yrow { grid-template-areas: "ico who" ". move" ". act"; grid-template-columns: 22px minmax(0, 1fr); padding: var(--space-2_5) 0; row-gap: var(--space-1); }
 	.yrow .cico { align-self: center; }

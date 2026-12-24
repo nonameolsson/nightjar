@@ -9,6 +9,14 @@
 	.side a, .chips button { padding-inline: var(--space-3_5); }
 	.trail a { line-height: 44px; }
 	.side-pick { min-height: 44px; }
+	/* a setting's field is 44px tall, its words 16px so a phone does not zoom in on it, and its switch's reach goes past its pill */
+	.set-field input[type="text"] { font-size: var(--text-xl); height: 44px; }
+	.set-field:has(input[role="switch"]) { min-height: 44px; position: relative; }
+	.set-field input[role="switch"]::after { content: ""; inset: 0 auto 0 0; position: absolute; width: 44px; }
+	.set-words { min-height: 44px; }
+	.set-value > a { align-items: center; display: inline-flex; min-height: 44px; }
+	/* a notice's link is its one action, so it is a 44px target too */
+	.notice a { align-items: center; display: inline-flex; min-height: 44px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.define > summary::after { inset-block: -14px; }
 	/* the Fleet's strip switches are 44px chips; a line's open button, its marks, its id and the notice's buttons are 44px tall to a finger (a line grows to hold them) */

@@ -974,7 +974,12 @@ describe('heldSession', () => {
 		const spend = memorySpend();
 		spent(spend, 45);
 		const { run, ends } = slow(spend);
-		const session = heldSession(run, spend, () => morning, 60);
+		const session = heldSession(
+			run,
+			spend,
+			() => morning,
+			() => 60
+		);
 		// two Slots start a $10 Session at once, at $45 of $60: the first fits, the second waits rather than pause the run
 		const first = session({ ...req, sessionId: 's-1' });
 		const second = session(req);
@@ -1001,7 +1006,12 @@ describe('heldSession', () => {
 					resolve({ kind: 'done', costUsd, output: {}, sessionId: r.sessionId })
 				);
 			});
-		const session = heldSession(run, spend, () => morning, 60);
+		const session = heldSession(
+			run,
+			spend,
+			() => morning,
+			() => 60
+		);
 		// $35 of $60: two $10 Sessions fit, the third waits
 		const a = session({ ...req, sessionId: 's-a' });
 		const b = session({ ...req, sessionId: 's-b' });
@@ -1040,7 +1050,12 @@ describe('heldSession', () => {
 		const spend = memorySpend();
 		spent(spend, 45);
 		const { run, ends } = slow(spend);
-		const session = heldSession(run, spend, () => morning, 60);
+		const session = heldSession(
+			run,
+			spend,
+			() => morning,
+			() => 60
+		);
 		const first = session({ ...req, sessionId: 's-1' });
 		const second = session(req);
 		await settled();
@@ -1053,7 +1068,12 @@ describe('heldSession', () => {
 		const fresh = memorySpend();
 		spent(fresh, 45);
 		const other = slow(fresh);
-		const held = heldSession(other.run, fresh, () => morning, 60);
+		const held = heldSession(
+			other.run,
+			fresh,
+			() => morning,
+			() => 60
+		);
 		void held({ ...req, sessionId: 's-1' });
 		const stop = new AbortController();
 		const waiting = held({ ...req, signal: stop.signal });
@@ -1062,5 +1082,27 @@ describe('heldSession', () => {
 		expect(await waiting).toMatchObject({ kind: 'day-over' });
 		expect(other.ends).toHaveLength(1);
 		other.ends[0]?.(1);
+	});
+
+	it('holds a Session that waits to the Daily limit as it is when it looks again, and lets the one that runs finish (docs/adr/0067)', async () => {
+		const spend = memorySpend();
+		spent(spend, 45);
+		const { run, ends } = slow(spend);
+		let dailyUsd = 60;
+		const session = heldSession(
+			run,
+			spend,
+			() => morning,
+			() => dailyUsd
+		);
+		const first = session({ ...req, sessionId: 's-1' });
+		const second = session(req);
+		await settled();
+		// lowered below what is spent already
+		dailyUsd = 40;
+		ends[0]?.(2);
+		expect(await first).toMatchObject({ kind: 'done' });
+		expect(await second).toMatchObject({ kind: 'day-over', sessionId: 's-2' });
+		expect(ends).toHaveLength(1);
 	});
 });

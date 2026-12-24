@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { statusFile } from './fakes/status.js';
 import {
 	causeWords,
 	readRun,
@@ -103,7 +104,8 @@ describe('readRun', () => {
 			loginPause: null,
 			usageReserve: null,
 			useOverage: false,
-			spendingOverage: null
+			spendingOverage: null,
+			settingsFault: null
 		});
 	});
 
@@ -138,7 +140,8 @@ describe('readRun', () => {
 			loginPause: null,
 			usageReserve: null,
 			useOverage: false,
-			spendingOverage: null
+			spendingOverage: null,
+			settingsFault: null
 		});
 	});
 
@@ -158,7 +161,8 @@ describe('readRun', () => {
 			loginPause: null,
 			usageReserve: null,
 			useOverage: false,
-			spendingOverage: null
+			spendingOverage: null,
+			settingsFault: null
 		});
 	});
 
@@ -520,6 +524,16 @@ describe('readRun', () => {
 			expect(read.useOverage).toBe(false);
 			expect(read.spendingOverage).toBeNull();
 		});
+	});
+
+	it('reads why the person’s settings do not load while a run goes on, and none once the run has stopped', () => {
+		const root = fixture('never');
+		const settingsFault = 'config.json: dailyUsd: a dollar amount above 0';
+		statusFile(root, { settingsFault });
+		const read = supported(readRun(root, { alive: live, now }));
+		expect(read.settingsFault).toBe(settingsFault);
+		expect(runBanners(read, now(), 'UTC')).toMatchObject([{ kind: 'warning', settings: true }]);
+		expect(supported(readRun(root, { alive: dead, now })).settingsFault).toBeNull();
 	});
 
 	describe('what a run says first, as banners', () => {

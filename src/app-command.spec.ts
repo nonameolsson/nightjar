@@ -1,11 +1,14 @@
 // `nightjar app` over a faked GitHub behind the `request` seam: the manifest page, the callback, and what it writes to the person's config folder.
 import {
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	statSync,
+	symlinkSync,
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -251,6 +254,27 @@ describe('saveApp', () => {
 			pem: PEM
 		});
 		expect(readConfig()).toEqual({ assignee: 'ann', app: { id: 123456, keyFile: keyPath() } });
+		expect(readdirSync(folder()).sort()).toEqual(['app-123456.pem', 'config.json']);
+	});
+
+	it('writes config.json as a save from the page does: a link stays a link, and the file it names keeps its mode', () => {
+		mkdirSync(folder(), { recursive: true });
+		const real = join(dir, 'dotfiles.json');
+		writeFileSync(real, JSON.stringify({ assignee: 'ann' }), { mode: 0o600 });
+		symlinkSync(real, configPath());
+		saveApp(env, {
+			id: 123456,
+			slug: 'nightjar-ann',
+			name: 'nightjar-ann',
+			owner: 'ann',
+			pem: PEM
+		});
+		expect(lstatSync(configPath()).isSymbolicLink()).toBe(true);
+		expect(JSON.parse(readFileSync(real, 'utf8'))).toEqual({
+			assignee: 'ann',
+			app: { id: 123456, keyFile: keyPath() }
+		});
+		expect(statSync(real).mode & 0o777).toBe(0o600);
 	});
 
 	it('makes a key file that was there readable only by the person', () => {
