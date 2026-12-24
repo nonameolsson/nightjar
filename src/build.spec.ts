@@ -103,6 +103,7 @@ import { pauseWords } from './limit.js';
 import { readStatusNote, STATE_WORDS, statusNoteText, untilText } from './status-note.js';
 import { tickSteps } from './step-ticks.js';
 import { foldBuilds } from './builds.js';
+import { STOPPED_BY } from './standing.js';
 import { tripwireCallEntry } from './ui-tripwire.js';
 import {
 	QUESTIONS_MARK,
@@ -1279,6 +1280,10 @@ describe('a Feature a person merged or closed while the run built it', () => {
 
 	const signals = (world: World) => world.tracker.items.get('1')?.signals ?? [];
 
+	// how the Fleet reads the latest Build's end (docs/adr/0030)
+	const latestBuild = (world: World) =>
+		foldBuilds({ entries: world.logbook.read('1') ?? [], lines: [], alive: null }).at(-1);
+
 	it.each(['feedback', 'review'] as const)(
 		'opens no draft, pushes nothing, replies to nothing and says Merged when the pull request merges during its %s Session',
 		async (kind) => {
@@ -1299,6 +1304,11 @@ describe('a Feature a person merged or closed while the run built it', () => {
 			expect(world.tracker.note('1')).toContain(on.pull.url);
 			expect(world.tracker.said('1')).toHaveLength(on.said);
 			expect(signals(world)).toEqual([]);
+			expect(latestBuild(world)).toMatchObject({
+				state: 'stopped',
+				reason: STOPPED_BY.merged,
+				unended: false
+			});
 		}
 	);
 
@@ -1362,6 +1372,11 @@ describe('a Feature a person merged or closed while the run built it', () => {
 			expect(world.tracker.note('1')).toMatch(/-->\n\*\*Stopped\*\*: .*Feature was closed/);
 			expect(world.tracker.said('1')).toEqual([]);
 			expect(signals(world)).toEqual([]);
+			expect(latestBuild(world)).toMatchObject({
+				state: 'stopped',
+				reason: STOPPED_BY.closed,
+				unended: false
+			});
 		}
 	);
 

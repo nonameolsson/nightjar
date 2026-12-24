@@ -4,6 +4,7 @@ import type { ReviewAxisRun, ReviewPass } from './logbook-reader.js';
 import type { LogbookEntry, OwedWrite } from './logbook.js';
 import { AXIS_NAMES, problemText, SKIPPED_TEXT, type IssueFixer } from './prompt.js';
 import type { SignalNames } from './signals.js';
+import { STOPPED_BY } from './standing.js';
 import { STATE_WORDS, untilText } from './status-note.js';
 import { takeModelText, takeOutcomeText, takesFrom, wonText } from './takes.js';
 import { GUARD_WORDS } from './tripwires.js';
@@ -448,6 +449,11 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 						: `Reverted ${entry.file} to its base, as asked, in ${entry.commit}`
 			};
 		case 'stopped':
+			if (entry.by !== undefined) {
+				return {
+					line: `Ended with no draft opened and nothing pushed: ${STOPPED_BY[entry.by]}`
+				};
+			}
 			return {
 				line: `Stopped by a person from the Fleet: the Tickets committed before it stay on the branch, and it waits on them with \`${signals.human}\``
 			};

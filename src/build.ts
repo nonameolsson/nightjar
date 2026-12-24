@@ -2707,6 +2707,8 @@ class FeatureRun {
 		this.deps.say(
 			`${hash(id)}: ${merged === null ? 'the Feature was closed' : 'its pull request merged'} during the run: no draft opened, nothing pushed`
 		);
+		// the Build's end as structure (docs/adr/0030), with a pause too: no work of this Feature waits for the limit to lift
+		this.note({ kind: 'stopped', by: ended.kind });
 		await this.letGo({
 			signal: null,
 			note: {

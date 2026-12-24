@@ -125,6 +125,8 @@ You may merge while a run still builds the Feature, as during a Feedback round. 
 
 Close the Feature during a run, before it has a pull request, and no draft opens either. The note says **Stopped**. If you close only the pull request, the run opens a new draft and sends no reply to the closed one.
 
+A run that ends because you merged or closed shows as a **Stopped** Build, with that as its reason ([The Fleet](fleet.md#what-each-build-state-leads-to)).
+
 ## A Go on a Feature whose pull request merged
 
 Give the Go ([`factory-go`](reference/signals.md#factory-go)) on a Feature whose pull request you merged and Nightjar first takes the base that holds the merge into the Feature's branch. What happens next depends on whether the branch takes the base in:
