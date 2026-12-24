@@ -3356,7 +3356,7 @@ function rowWhy(back: WaitingCard | undefined, failed?: string | null): string {
 function rowMove(cause: Cause, pull: boolean): string {
 	if (!pull) {
 		if (cause === 'review') return 'Settle what the Review left open, then give the Go again.';
-		if (cause === 'note') return 'Read the note it left; it holds findings, not code.';
+		if (cause === 'note') return 'Read the note it left.';
 		if (cause === 'tripwire')
 			return 'Read its Tripwires: undo a change you do not want, or name its file in the Feature, then give the Go again.';
 	}
