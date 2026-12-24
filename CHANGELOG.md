@@ -8,6 +8,14 @@ See on each row of Your move why the build stopped, with a button for what to do
 
 A row with something to fix leads with its pull request, or with See why, and Give the Go comes after. When several rows ask the same of you, it is said once above them. Only machine problems can be given the Go all at once. In a wide window the list takes more room, so long titles stay short. The header on Today says what is building now and takes you there. When two limits pause Nightjar, the page gives one time it goes on.
 
+## 2026-12-24 — Added — The properties Workflow
+
+Have a build find what must hold for every input your code can get, and try to break it with property tests.
+
+Copy `properties` from the Workflows page of `nightjar ui`, and name it in a Feature. After the last Ticket, its Step tests each one against many made-up inputs, fixes what the Feature broke, and leaves the tests in the branch for your check to run. It never fixes an older fault. Your repo needs a property testing library of its own first; without one the Step changes nothing and names one that fits.
+
+Feature: #1456.
+
 ## 2026-12-24 — Added — Dusk 2, a third look for nightjar ui
 
 Give `nightjar ui` the docs site's type, spacing, headings, buttons and tables, not only its colours.
