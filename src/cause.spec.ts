@@ -76,7 +76,7 @@ describe('the Causes', () => {
 	it('words a Ticket that fails the Ticket contract as Ticket to fix, in the Answer or decide family, with Open on the Tracker as its act', () => {
 		expect(causeWords('contract')).toEqual({
 			label: 'Ticket to fix',
-			move: "Fix what the comment names in the Ticket's body, then give the Go again.",
+			move: 'Fix what the comment names, then give the Go again.',
 			acts: ['tracker']
 		});
 		expect(CAUSE_FAMILIES.find((f) => f.family === 'decide')?.causes).toContain('contract');

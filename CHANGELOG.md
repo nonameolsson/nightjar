@@ -2,6 +2,14 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-23 — Added — Not building: why a Feature with the Go is not built
+
+Run `nightjar doctor` or open Today in `nightjar ui`, and see why an item with the Go is not being built.
+
+Both list each open item that carries the Go and that a run will not build under Not building, with the reason and the fix: it is assigned to nobody or to someone else, a run would skip it for its `**Repo:**` line, or a run would hand it back. A Go that a trusted person gives a Ticket now moves to its Feature by itself, with a comment that says so, and the Feature builds on that tick. A Feature that fails the Ticket contract comes back as soon as a run takes it, with each fault in its comment, before setup or any Session, so it costs nothing. A Tracker module without the new optional `carryingGo` and `goGivenBy` reads still loads, and `doctor` says what it cannot tell you.
+
+Feature: #855.
+
 ## 2026-12-23 — Fixed — The drawer says the same move as Today
 
 A Feature whose pull request has a conflict no longer tells you to merge it when you open its drawer.
@@ -76,7 +84,7 @@ When a build leaves you more than one thing to do, such as a Review question and
 
 The Feature's Status note on your Tracker lists the same steps, each with a link to act on it and a link to read it. Nightjar ticks each one as it learns you did it, and you get one comment for the whole hand-back.
 
-Feature: #1342. Decision: `docs/adr/0064-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md`.
+Feature: #1342. Decision: `docs/adr/0065-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md`.
 
 ## 2026-12-18 — Improved — nightjar ui reads GitHub in a few calls
 

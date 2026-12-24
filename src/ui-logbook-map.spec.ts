@@ -1639,7 +1639,7 @@ describe('the run card', () => {
 		expect(line.indexOf('Then the Go')).toBeGreaterThan(line.indexOf('Read the note'));
 	});
 
-	// Keep this change and Undo it on a Tripwire's step (docs/adr/0064)
+	// Keep this change and Undo it on a Tripwire's step (docs/adr/0065)
 	describe("a Tripwire's step", () => {
 		const parts = partsOf(whole(), null);
 		const POST = '/features/1/tripwire';
@@ -2471,5 +2471,17 @@ describe('the run card', () => {
 		expect(row).toContain('<td>none</td><td></td><td></td>');
 		// a part with Sessions keeps every figure
 		expect(card).toContain('<dt>Cost</dt>');
+	});
+
+	it('puts the move of a Go from a Ticket in the Start part, as the Source’s standing Go is', () => {
+		const parts = partsOf(
+			book(
+				decision({ kind: 'goMoved', from: '41', by: 'cat' }),
+				decision({ kind: 'ticketStarted', ticket: '1' })
+			),
+			null
+		);
+		expect(parts[0]?.name).toBe(parts.find((p) => p.items.length > 0 && p.kind === 'start')?.name);
+		expect(parts.some((p) => p.kind === 'start' && p.items.length === 1)).toBe(true);
 	});
 });

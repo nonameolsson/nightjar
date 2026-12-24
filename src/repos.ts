@@ -9,7 +9,7 @@ import { firstLine, run, type Env } from './git.js';
 import { SIGNALS } from './signals.js';
 import { BRANCH_PREFIX } from './worktree.js';
 import { ledgerPath, readEntries, record } from './ledger.js';
-import { inProject, namesRepo, otherRepo, repoOf, type RepoReach } from './repo-line.js';
+import { awayRepo, inProject, namesRepo, type RepoReach } from './repo-line.js';
 import { cloneFolder, recordedRepos, recordRepo } from './repo-record.js';
 import { why } from './say.js';
 import type { SpendStore } from './spend.js';
@@ -141,14 +141,8 @@ export class RunRepos {
 
 	// The work of the repo a Feature with this body builds in: the Home repo's, or another repo's, fetched afresh. With `livesIn`, the repo the Feature lives in, a Feature with no `**Repo:**` line builds there (docs/adr/0026). A repo the Code host does not have, or whose factory.json is missing, cannot be read or disagrees with the Home repo's gives the Home repo's work with the reason as its refusal. A fault in git is thrown.
 	async forFeature(body: string, livesIn: string | null = null): Promise<RepoWork> {
-		const reach = this.reach();
-		if (repoOf(body) === null && livesIn !== null && reach.owner === true) {
-			const full = inProject(livesIn, reach.own);
-			return full === null || namesRepo(full, reach.own) ? this.home : this.open(full, true);
-		}
-		const other = otherRepo(body, reach);
-		if (other === null) return this.home;
-		return this.open(other, true);
+		const away = awayRepo(body, livesIn, this.reach());
+		return away === null ? this.home : this.open(away, true);
 	}
 
 	// The repos the run builds in that it can read now, the Home repo first: each other repo of the Home repo's project that is recorded and fetched already, as last fetched; one that cannot be built is left out.

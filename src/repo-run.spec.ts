@@ -98,7 +98,8 @@ describe('a run in one repo and a Feature’s Repo line', () => {
 	it('would skip a Feature that names a repo of another project, and says why', async () => {
 		world(`**Repo:** ${ELSEWHERE}`);
 		expect(await run(['doctor'])).toBe(0);
-		expect(out).toContain(`nightjar: would skip #1 One escape: ${elsewhere}`);
+		expect(out).toContain('nightjar: Not building');
+		expect(out).toContain(`nightjar:   #1 One escape: would be skipped: ${elsewhere}`);
 		expect(out.join('\n')).not.toContain('would build');
 		expect(writes()).toEqual([]);
 	});

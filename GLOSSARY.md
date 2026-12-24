@@ -91,7 +91,7 @@ The mark on each **Feature** a build has taken and each draft pull request Night
 _Avoid_: Hallmark, factory label, managed label, Signal (for this mark)
 
 **Go**:
-The **Signal** by which a person tells Nightjar to build a **Feature** assigned to them. Nightjar gives it itself in two cases only: a **Source** that a trusted owner allowed to (ADR 0003), and a **Retry** that puts back the Go a person gave (ADR 0038).
+The **Signal** by which a person tells Nightjar to build a **Feature** assigned to them. Nightjar gives it itself in three cases only: a **Source** that a trusted owner allowed to (ADR 0003), a **Retry** that puts back the Go a person gave (ADR 0038), and a run that moves the Go a trusted person gave a **Ticket** to its Feature (ADR 0064).
 _Avoid_: ready-for-agent (on a Feature), start, trigger
 
 **Explore**:
@@ -123,7 +123,7 @@ A **Feature** whose latest **Build** on this machine was taken and never let go,
 _Avoid_: orphaned, lost, zombie, stale
 
 **Cause**:
-Why Nightjar handed a **Feature** or **Ticket** to a person: one of a fixed list, each with a label and a one-sentence move. The build records it where it hands back, and nothing reads it from the reason's text afterwards. `src/cause.ts` holds the list, its words and its families. A hand-back that asks several moves goes by the Cause of its first **Hand-back step** (ADR 0064).
+Why Nightjar handed a **Feature** or **Ticket** to a person: one of a fixed list, each with a label and a one-sentence move. The build records it where it hands back, and nothing reads it from the reason's text afterwards. `src/cause.ts` holds the list, its words and its families. A hand-back that asks several moves goes by the Cause of its first **Hand-back step** (ADR 0065).
 _Avoid_: reason (the recorded text), category, kind
 
 **Hand-back step**:

@@ -3249,17 +3249,73 @@ describe('a lone issue', () => {
 		expect(w.lines).toEqual([
 			'would build #2 Older',
 			'would build #4 Later',
-			'would build #20 Fix a typo (a lone issue)'
+			'would build #20 Fix a typo (a lone issue)',
+			'Not building',
+			'  #3 Ticket 3: the Go is on Ticket #3; put it on its Feature, #2 (a run does not move it: the Tracker keeps no record of who gave the Go)',
+			'  #6 Not mine: carries the Go but is assigned to @bob; a run of theirs builds it'
 		]);
 	});
 });
+
+// every dryRun of the default world also names #6, which carries the Go and is bob's
+const NOT_MINE = [
+	'Not building',
+	'  #6 Not mine: carries the Go but is assigned to @bob; a run of theirs builds it'
+];
 
 describe('dryRun', () => {
 	it('lists what it would build, and builds nothing', async () => {
 		const w = world();
 		await dryRun(w.deps);
-		expect(w.lines).toEqual(['would build #2 Older', 'would build #4 Later']);
+		expect(w.lines).toEqual(['would build #2 Older', 'would build #4 Later', ...NOT_MINE]);
 		expect(w.built).toEqual([]);
+	});
+
+	describe('Not building', () => {
+		it('names a Feature with the Go that is assigned to nobody, and one assigned to someone else, each with its fix', async () => {
+			const w = world();
+			w.tracker
+				.add({ id: '31', title: 'Child of 30' })
+				.add({ id: '30', title: 'Nobody’s', signals: ['go'], children: ['31'] });
+			await dryRun(w.deps);
+			expect(w.lines).toEqual([
+				'would build #2 Older',
+				'would build #4 Later',
+				'Not building',
+				'  #6 Not mine: carries the Go but is assigned to @bob; a run of theirs builds it',
+				'  #30 Nobody’s: carries the Go but is assigned to nobody; assign it to yourself'
+			]);
+			expect(w.built).toEqual([]);
+		});
+
+		it('names the Go on a Ticket, with the Feature to put it on', async () => {
+			const w = world();
+			w.tracker.add({ id: '40', title: 'Ticket 40', assignees: ['ann'], signals: ['go'] });
+			w.tracker.add({ id: '41', title: 'Feature 41', assignees: ['ann'], children: ['40'] });
+			await dryRun(w.deps);
+			expect(w.lines).toContain(
+				'  #40 Ticket 40: the Go is on Ticket #40; put it on its Feature, #41 (a run does not move it: the Tracker keeps no record of who gave the Go)'
+			);
+		});
+
+		it('says what it cannot see when the Tracker cannot list the items carrying the Go', async () => {
+			const w = world();
+			const { carryingGo: _gone, ...older } = w.tracker;
+			await dryRun({ ...w.deps, tracker: older });
+			expect(w.lines).toEqual([
+				'would build #2 Older',
+				'would build #4 Later',
+				'Not building',
+				'  this Tracker cannot list the items that carry the Go and are not assigned to ann, so none of those is named here'
+			]);
+		});
+
+		it('says nothing when every item with the Go is built', async () => {
+			const w = world();
+			w.tracker.items.delete('6');
+			await dryRun(w.deps);
+			expect(w.lines).toEqual(['would build #2 Older', 'would build #4 Later']);
+		});
 	});
 
 	describe('with Explorations', () => {
@@ -3296,7 +3352,8 @@ describe('dryRun', () => {
 				'would explore #11 Flaky test',
 				'would explore #10 Slow page',
 				'would build #2 Older',
-				'would build #4 Later'
+				'would build #4 Later',
+				...NOT_MINE
 			]);
 		});
 
@@ -3305,7 +3362,7 @@ describe('dryRun', () => {
 			await w.tracker.removeSignal('2', 'go');
 			await w.tracker.removeSignal('4', 'go');
 			await dryRun(w.deps);
-			expect(w.lines).toEqual(['no Feature with the Go is assigned to ann']);
+			expect(w.lines).toEqual(['no Feature with the Go is assigned to ann', ...NOT_MINE]);
 			w.lines.length = 0;
 			waiting(w);
 			await dryRun(w.deps);
@@ -3321,6 +3378,7 @@ describe('dryRun', () => {
 			expect(w.lines).toEqual([
 				'would build #2 Older',
 				'would build #4 Later',
+				...NOT_MINE,
 				'explore: not supported'
 			]);
 		});
@@ -3504,7 +3562,8 @@ describe('dryRun with Publish', () => {
 		expect(w.lines).toEqual([
 			'would build #2 Older',
 			'would build #4 Later',
-			`would publish #20 Done 20, on ${ready.url}`
+			`would publish #20 Done 20, on ${ready.url}`,
+			...NOT_MINE
 		]);
 		expect(p.published).toEqual([]);
 		expect(p.draftOf(ready)).toBe(true);
@@ -3521,7 +3580,7 @@ describe('dryRun with Publish', () => {
 			...w.deps,
 			...(w.deps.publish === undefined ? {} : { publish: w.deps.publish })
 		});
-		expect(w.lines).toEqual([`would publish #20 Done 20, on ${ready.url}`]);
+		expect(w.lines).toEqual([`would publish #20 Done 20, on ${ready.url}`, ...NOT_MINE]);
 	});
 
 	it('lists nothing to publish when the pass is off', async () => {
@@ -3561,7 +3620,8 @@ describe('dryRun with the Conflict fix', () => {
 			'would build #2 Older',
 			'would build #4 Later',
 			`would resolve conflicts on #20 Done 20, on ${conflicting.url}`,
-			`would publish #22 Done 22, on ${ready.url}`
+			`would publish #22 Done 22, on ${ready.url}`,
+			...NOT_MINE
 		]);
 		expect(c.resolved).toEqual([]);
 	});
@@ -3573,12 +3633,14 @@ describe('dryRun with the Conflict fix', () => {
 		const c = withConflicts(w);
 		c.done('20');
 		await dry(w);
-		expect(w.lines).toHaveLength(1);
-		expect(w.lines[0]).not.toContain('would');
+		expect(w.lines).toEqual(['no Feature with the Go is assigned to ann', ...NOT_MINE]);
 		w.lines.length = 0;
 		const conflicting = await c.conflicting('20');
 		await dry(w);
-		expect(w.lines).toEqual([`would resolve conflicts on #20 Done 20, on ${conflicting.url}`]);
+		expect(w.lines).toEqual([
+			`would resolve conflicts on #20 Done 20, on ${conflicting.url}`,
+			...NOT_MINE
+		]);
 	});
 
 	it('lists a draft whose Feature carries only a stray ready as it would one with no Signal', async () => {
@@ -3589,7 +3651,10 @@ describe('dryRun with the Conflict fix', () => {
 		c.done('20', { signals: ['ready'] });
 		const conflicting = await c.conflicting('20');
 		await dry(w);
-		expect(w.lines).toEqual([`would resolve conflicts on #20 Done 20, on ${conflicting.url}`]);
+		expect(w.lines).toEqual([
+			`would resolve conflicts on #20 Done 20, on ${conflicting.url}`,
+			...NOT_MINE
+		]);
 	});
 
 	it('leaves out a draft whose body carries the Conflict fix give-up mark', async () => {
@@ -3604,7 +3669,10 @@ describe('dryRun with the Conflict fix', () => {
 		await c.host.editBody(given, markConflictsHandedOver(body));
 		const conflicting = await c.conflicting('22');
 		await dry(w);
-		expect(w.lines).toEqual([`would resolve conflicts on #22 Done 22, on ${conflicting.url}`]);
+		expect(w.lines).toEqual([
+			`would resolve conflicts on #22 Done 22, on ${conflicting.url}`,
+			...NOT_MINE
+		]);
 	});
 
 	it('leaves out a draft that does not conflict, or whose state is unknown, and one a person engaged', async () => {

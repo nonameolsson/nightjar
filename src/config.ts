@@ -1040,7 +1040,7 @@ export const ConfigSchema = z
 		}),
 		trusted: z.array(z.string().regex(/\S/, 'a trusted login is empty')).optional().meta({
 			description:
-				"The logins whose comments reach the agent (on Azure DevOps, sign-in names such as ann@contoso.com). When set, it replaces the Tracker default (GitHub: write access; Azure DevOps: the project's Contributors group); leave it out to keep the default."
+				"The logins whose comments reach the agent, and whose Go on a Ticket a run moves to its Feature and builds (on Azure DevOps, sign-in names such as ann@contoso.com). When set, it replaces the Tracker default (GitHub: write access; Azure DevOps: the project's Contributors group); leave it out to keep the default."
 		}),
 		// worktree setup and reserved ports (N5)
 		branchPrefix: z

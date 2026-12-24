@@ -459,6 +459,17 @@ describe('statusNoteText', () => {
 		).toBe(text({ state: 'waiting', sentence: 'Nightjar built nothing.', cause: 'contract' }));
 	});
 
+	it('lists a Feature’s Ticket contract faults, one line each, with the Ticket that has each', () => {
+		const faults = ['#3: It has no checklist.', '#4: Its line has no value.'];
+		const note = text({
+			state: 'waiting',
+			sentence: 'Nightjar built nothing.',
+			cause: 'contract',
+			faults
+		});
+		expect(note).toContain('\n- #3: It has no checklist.\n- #4: Its line has no value.');
+	});
+
 	it('opens with the hidden marker, then the state word and the sentence', () => {
 		const note = text({});
 		expect(note.split('\n').slice(0, 2)).toEqual([

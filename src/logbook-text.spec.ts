@@ -544,6 +544,14 @@ describe('decisionText', () => {
 				'The Source sentry gave the standing Go and assigned it to someone'
 			],
 			[
+				{ kind: 'goMoved', from: '41', by: 'cat' },
+				'Moved the Go cat gave Ticket #41 to this Feature, which a run builds'
+			],
+			[
+				{ kind: 'goMoved', from: '41', by: 'cat', already: true },
+				'Took the Go cat gave Ticket #41 off it: this Feature already carried the Go'
+			],
+			[
 				{ kind: 'handed', to: 'human', why: 'needs a login' },
 				'Handed back with `ready-for-human`: needs a login'
 			],

@@ -385,6 +385,13 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			};
 		case 'skipped':
 			return { line: `Skipped${why(entry.why)}` };
+		case 'goMoved':
+			return {
+				line:
+					entry.already === true
+						? `Took the Go ${entry.by} gave Ticket #${entry.from} off it: this Feature already carried the Go`
+						: `Moved the Go ${entry.by} gave Ticket #${entry.from} to this Feature, which a run builds`
+			};
 		case 'handed': {
 			const open = entry.open ?? [];
 			// a hand-back recorded without Open issues keeps its one line

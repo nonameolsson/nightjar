@@ -42,7 +42,7 @@ export interface LogbookPointer {
 	readonly session: string | null;
 }
 
-// One Hand-back step as a Status note lists it (docs/adr/0064)
+// One Hand-back step as a Status note lists it (docs/adr/0065)
 export interface NoteStep {
 	// a hand-back has one step of each Cause, so it tells the steps apart when one is ticked
 	readonly cause: Cause;
@@ -66,7 +66,7 @@ export interface StatusNote {
 	readonly sentence: string;
 	// why the Feature waits on a person (cause.ts), on a Waiting on you note, or why the run tries it again, on a Paused note after a passing fault (docs/adr/0038); left out on any other, and on one written before Causes were
 	readonly cause?: Cause;
-	// what a Lone issue lacks against the Ticket contract, each fault as `ticketFaults` words it, listed under the Cause; left out of any other note
+	// what a Lone issue, or a Feature as a run takes it, lacks against the Ticket contract, one fault a line, listed under the Cause; left out of any other note
 	readonly faults?: readonly string[];
 	// a Lone issue is its own Ticket, so it lists none
 	readonly tickets: readonly NoteTicket[];
@@ -245,7 +245,7 @@ export function waitingCommentText(c: WaitingComment, cause: Cause): string {
 	return `${linkTerms(parts.join('\n\n'))}${signature}`;
 }
 
-// The comment on a Go given while steps of the last hand-back still waited (docs/adr/0064): no build started, so it names each open step, links the page that acts on them and the pull request, and says how to give the Go again.
+// The comment on a Go given while steps of the last hand-back still waited (docs/adr/0065): no build started, so it names each open step, links the page that acts on them and the pull request, and says how to give the Go again.
 export function goRefusedCommentText(c: {
 	readonly mention?: string;
 	// the open steps, in their order

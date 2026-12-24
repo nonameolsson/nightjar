@@ -1,6 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+	awayRepo,
 	inProject,
 	manyRepos,
 	namesRepo,
@@ -215,6 +216,34 @@ describe('when a run that reaches its project’s repos skips a Feature', () => 
 		expect(skipWhy('No line.', reach, true)).toBe(
 			'it has no `**Repo:**` line, and this run builds in more than one repo, so it does not guess which'
 		);
+	});
+});
+
+describe('the repo other than the Home repo a Feature builds in', () => {
+	const owner: RepoReach = { own: 'o/r', others: true, owner: true };
+	const project: RepoReach = { own: 'contoso/Fabrikam/app', others: true };
+
+	it('is the one its line names, wherever the Feature lives', () => {
+		expect(awayRepo('**Repo:** other', null, owner)).toBe('o/other');
+		expect(awayRepo('**Repo:** other', 'o/lives-here', owner)).toBe('o/other');
+		expect(awayRepo('**Repo:** other', null, project)).toBe('contoso/Fabrikam/other');
+	});
+
+	it('is the one it lives in when it has no line and the run reaches the owner’s repos', () => {
+		expect(awayRepo('No line.', 'o/lives-here', owner)).toBe('o/lives-here');
+		expect(awayRepo('No line.', 'o/lives-here', project)).toBeNull();
+	});
+
+	it('is none for a Feature that builds in the Home repo', () => {
+		expect(awayRepo('No line.', null, owner)).toBeNull();
+		expect(awayRepo('No line.', 'O/R', owner)).toBeNull();
+		expect(awayRepo('**Repo:** o/r', 'o/lives-here', owner)).toBeNull();
+	});
+
+	it('is none for a repo the run does not reach, and for a line that names no repo', () => {
+		expect(awayRepo('**Repo:** o/other', null, oneRepo('o/r'))).toBeNull();
+		expect(awayRepo('No line.', 'p/elsewhere', owner)).toBeNull();
+		expect(awayRepo('**Repo:**', 'o/lives-here', owner)).toBeNull();
 	});
 });
 

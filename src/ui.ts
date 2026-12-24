@@ -218,9 +218,11 @@ import {
 } from './ui-fleet-actions.js';
 import { why } from './say.js';
 import { watchSweeps, type SweepRead, type SweepsKnown } from './ui-sweeps.js';
+import { NOT_BUILDING, type NotBuilding } from './not-building.js';
 import {
 	watchTracker,
 	type FeatureDetail,
+	type NotBuildingRead,
 	type Taken,
 	type SignalWriter,
 	type TrackerLists,
@@ -398,7 +400,7 @@ export interface UiOptions {
 	readonly signals?: () => Promise<SignalWriter>;
 	// what a person's pick on one of their Open issues is posted with, as their reply on the pull request (docs/adr/0054), else why the Code host cannot; left out, the banner only links where to reply and the page posts nothing
 	readonly replies?: () => Promise<ReplyPoster | string>;
-	// what the page ticks a Hand-back step in the Feature's Status note with, once a person's pick or Keep or Undo is recorded (docs/adr/0064); left out, the page leaves the note to `--watch`
+	// what the page ticks a Hand-back step in the Feature's Status note with, once a person's pick or Keep or Undo is recorded (docs/adr/0065); left out, the page leaves the note to `--watch`
 	readonly notes?: () => Promise<Ticking['tracker']>;
 	// what the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets with, as `nightjar create` does, with no Signal; else why the Tracker cannot make one, which each card says in place of its button. Opened as the page starts and when the person presses it; left out, the tab draws no button and the page makes no Feature
 	readonly features?: () => Promise<FeatureMaker | string>;
@@ -446,6 +448,8 @@ type Lists =
 			readonly taken: ReadonlyMap<string, Taken> | undefined;
 			// the Blocking Features each Feature waits on, by its id, as the Tracker read found them; undefined with no Tracker read
 			readonly blocking: ReadonlyMap<string, readonly string[]> | undefined;
+			// the items that carry the Go and that a run will not build, as the Tracker read found them, or why it could not; absent with no Tracker read, and when there are none
+			readonly notBuilding?: NotBuildingRead | undefined;
 	  }
 	// what the page says in their place
 	| { readonly known: false; readonly empty: Html };
@@ -473,7 +477,8 @@ function listsOf(view: FactoryView, tracker: TrackerLists | undefined, opens: bo
 			at: last.at,
 			opens,
 			taken: last.taken,
-			blocking: last.blocking
+			blocking: last.blocking,
+			notBuilding: last.notBuilding
 		};
 	}
 	if (on) {
@@ -2221,7 +2226,7 @@ interface ActsAt {
 	readonly settled?: Settled;
 }
 
-// The acts of a hand-back of several steps: each step's acts (cause.ts) in the steps' order, each once, and Give the Go last, as the move that comes after them all (docs/adr/0064). A step that waits on Blocking Features has no question to answer, so it gives none.
+// The acts of a hand-back of several steps: each step's acts (cause.ts) in the steps' order, each once, and Give the Go last, as the move that comes after them all (docs/adr/0065). A step that waits on Blocking Features has no question to answer, so it gives none.
 const stepActs = (steps: readonly HandBackStep[]): CauseAct[] => [
 	...new Set(
 		steps
@@ -3289,12 +3294,46 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 			return held.length === 0 ? [] : [causeFamily(family, name, held)];
 		})
 	);
+	const notBuilding = lists.known ? notBuildingGroup(lists.notBuilding, links) : html``;
 	let note: Html | '' = '';
 	if (!lists.known) note = lists.empty;
 	else if (!all.waitingRead) note = html`<p class="empty">not read yet</p>`;
-	else if (groups === '') note = html`<p class="empty">Nothing needs you.</p>`;
+	else if (groups === '' && notBuilding === '')
+		note = html`<p class="empty">Nothing needs you.</p>`;
 	const count = yourMoveCount(all, lists) ?? null;
-	return html`<section class="band" data-band="yours" aria-labelledby="band-yours">${bandHead(html`yours`, html`Your move`, count)}<div class="causes">${note}${groups}</div></section>`;
+	return html`<section class="band" data-band="yours" aria-labelledby="band-yours">${bandHead(html`yours`, html`Your move`, count)}<div class="causes">${note}${groups}${notBuilding}</div></section>`;
+}
+
+// One item that carries the Go and that a run will not build: its id and title (linked to the item on the Tracker where the page can), then the reason and the fix, as `nightjar doctor` says them.
+function notBuildingRow(item: NotBuilding, links: Links): Html {
+	const href = links.issue(item.id);
+	const named = html`${escape(idText(item.id))} ${escape(item.title)}`;
+	const who =
+		href === null
+			? named
+			: html`<a href="${escape(href)}" ${EXTERNAL} aria-label="${escape(`${idText(item.id)} on ${onTracker(links)}`)}">${named}</a>`;
+	return html`<article class="yrow" data-cause="unknown" data-not-building="${escape(item.id)}"><i class="cico" aria-hidden="true"></i><p class="who">${who}</p><p class="move" title="${escape(item.why)}">${escape(item.why)}</p></article>`;
+}
+
+// Today's Not building group, in Your move: the same items `nightjar doctor` lists under that heading, which carry the Go and which a run will not build, each with its reason and fix. Empty when there are none. A Tracker that cannot list the ones not assigned to the person says so under the rows, or alone with no row, and a read that failed says why: neither shows as an empty list.
+function notBuildingGroup(read: NotBuildingRead | undefined, links: Links): Html {
+	if (read === undefined) return html``;
+	const group = (tally: Html, body: Html) =>
+		html`<div class="cfam" data-family="decide" role="group" aria-labelledby="family-not-building"><h3 id="family-not-building"><i class="fico" aria-hidden="true"></i>${escape(NOT_BUILDING)}${tally}</h3>${body}</div>`;
+	if ('unread' in read)
+		return group(
+			html``,
+			html`<p class="meta">Could not read which items with the Go will not build: ${escape(read.unread)}</p>`
+		);
+	const rows = read.items.map((item) => notBuildingRow(item, links));
+	const unseen = read.cannotSee
+		? html`<p class="meta">This Tracker cannot list the items that carry the Go and are not assigned to you, so none of those is named here.</p>`
+		: html``;
+	if (rows.length === 0) return read.cannotSee ? group(html``, unseen) : html``;
+	return group(
+		html` <i class="tally">${rows.length}</i>`,
+		html`<div class="rows">${joinHtml(rows)}</div>${unseen}`
+	);
 }
 
 // A Feature's card in Done carries when it finished, which the page script holds against the window
@@ -3990,7 +4029,7 @@ function placedFeatures(
 	return { lists, all: withSettled(root, homeNameOf(root, fleet), code, all) };
 }
 
-// Each waiting Feature of several steps with what the person has done on them, so its card frees or holds Give the Go as its page does: the picks the page sent or the Code host shows, and the files with a Keep or Undo in its Logbook. A Feature that builds or lives in another repo has neither here, and its page takes neither, so its card holds no Go (docs/adr/0064).
+// Each waiting Feature of several steps with what the person has done on them, so its card frees or holds Give the Go as its page does: the picks the page sent or the Code host shows, and the files with a Keep or Undo in its Logbook. A Feature that builds or lives in another repo has neither here, and its page takes neither, so its card holds no Go (docs/adr/0065).
 function withSettled(
 	root: string,
 	home: string,
@@ -4418,7 +4457,7 @@ const LOGBOOK_SCRIPT = joinScripts(
 // a Feature page that posts a person's pick on their Open issues (docs/adr/0054)
 const REPLY_SCRIPT = browserScript('reply');
 
-// a Feature page that posts a person's call on a Tripwire, Keep this change or Undo it (docs/adr/0064)
+// a Feature page that posts a person's call on a Tripwire, Keep this change or Undo it (docs/adr/0065)
 const TRIPWIRE_SCRIPT = browserScript('tripwire');
 
 // The Session page's own script: it follows a running Session, each event bringing the head again, which `swapIn` morphs in, and the whole Transcript view (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
@@ -5149,7 +5188,7 @@ export function logbookMain(
 	canReply = false,
 	// the replies the page posted on the Feature's Open issues, by question (`.factory/replies.json`), so the form says what it sent
 	sent: ReadonlyMap<string, SentReply> = new Map(),
-	// the page writes a person's call on a Tripwire, Keep this change or Undo it, to the Feature's Logbook (docs/adr/0064): a Tripwire's step offers both
+	// the page writes a person's call on a Tripwire, Keep this change or Undo it, to the Feature's Logbook (docs/adr/0065): a Tripwire's step offers both
 	canCall = false,
 	// the Review rounds factory.json gives a build (`reviewFixRounds`): the map's limit where the Logbook records none
 	fixRounds?: number
@@ -6165,7 +6204,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		});
 	};
 
-	// The Feature page's write to the Logbook (docs/adr/0064), `POST /features/<id>/tripwire` with `{ file, call }`: the person's Keep this change or Undo it on a Tripwire of the Feature's latest hand-back, recorded in its Logbook as theirs (src/ui-tripwire.ts), which the next build reads. A request that shows another site is refused before anything is read or written, as the Fleet's writes are (docs/adr/0021, docs/adr/0031).
+	// The Feature page's write to the Logbook (docs/adr/0065), `POST /features/<id>/tripwire` with `{ file, call }`: the person's Keep this change or Undo it on a Tripwire of the Feature's latest hand-back, recorded in its Logbook as theirs (src/ui-tripwire.ts), which the next build reads. A request that shows another site is refused before anything is read or written, as the Fleet's writes are (docs/adr/0021, docs/adr/0031).
 	const answerTripwire = (req: IncomingMessage, res: ServerResponse, port: number) => {
 		const say = ({ status, body }: { status: number; body: object }) => {
 			res.writeHead(status, {

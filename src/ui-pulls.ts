@@ -1,4 +1,4 @@
-// What `nightjar ui` reads of the Code host for the Pull request and Merged Standings (docs/adr/0014): Nightjar's own open pull requests, read-only, whether a pull request that left that list merged, and the picks on the questions a hand-back holds the Go for (docs/adr/0064). The answers are kept in .factory/pulls.json, so a merged pull request is asked about once and the page still knows it after a restart.
+// What `nightjar ui` reads of the Code host for the Pull request and Merged Standings (docs/adr/0014): Nightjar's own open pull requests, read-only, whether a pull request that left that list merged, and the picks on the questions a hand-back holds the Go for (docs/adr/0065). The answers are kept in .factory/pulls.json, so a merged pull request is asked about once and the page still knows it after a restart.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
