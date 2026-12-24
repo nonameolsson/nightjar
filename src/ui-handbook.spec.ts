@@ -72,6 +72,7 @@ describe('How this works', () => {
 			...HOW_VIEWS,
 			'workflows',
 			'changelog',
+			'settings',
 			'logbook',
 			'session',
 			'compare'

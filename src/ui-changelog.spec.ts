@@ -186,15 +186,18 @@ describe('the Changelog in the sidebar', () => {
 	it('is listed after Workflows on every page, marked current on /changelog alone', async () => {
 		expect(pages(documentOf(changelogPage(NO_LINKS, undefined, SAMPLE)))).toEqual([
 			['/workflows', null],
-			[CHANGELOG_PATH, 'page']
+			[CHANGELOG_PATH, 'page'],
+			['/settings', null]
 		]);
 		expect(pages(documentOf(noSessionPage('s-1')))).toEqual([
 			['/workflows', null],
-			[CHANGELOG_PATH, null]
+			[CHANGELOG_PATH, null],
+			['/settings', null]
 		]);
 		expect(pages(documentOf(await workflowsPage(repo())))).toEqual([
 			['/workflows', 'page'],
-			[CHANGELOG_PATH, null]
+			[CHANGELOG_PATH, null],
+			['/settings', null]
 		]);
 	});
 

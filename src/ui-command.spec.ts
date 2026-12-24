@@ -11,6 +11,7 @@ import { FakeGitHub } from './github/fake-github.js';
 import { fileLogbook } from './logbook.js';
 import { runNightjar } from './main.js';
 import { statusFile } from './fakes/status.js';
+import { personConfigMark } from './person-config.js';
 import { statusNoteText } from './status-note.js';
 import { noteStepsOf } from './step-ticks.js';
 import { writeSurveyFile } from './survey-file.js';
@@ -338,9 +339,9 @@ describe('nightjar ui', () => {
 		});
 		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
 		expect(out.join('\n')).toContain('also answers https://box.tail1.ts.net');
-		// whoever the proxy lets through can write what the page writes: the Go, and a reply on a pull request in the person's name
+		// whoever the proxy lets through can write what the page writes: the Go, a reply on a pull request in the person's name, and their limits
 		expect(out.join('\n')).toContain(
-			'anyone it lets through can give the Go and reply on your pull requests as you'
+			'anyone it lets through can give the Go, reply on your pull requests as you and change your limits'
 		);
 		const port = servedPort();
 		const get = (hostHeader: string) =>
@@ -403,6 +404,65 @@ describe('nightjar ui', () => {
 		expect(said).toContain(`${file}: stuckMinutes: `);
 		expect(said).toContain(`${file}: costlyShare: `);
 		expect(servedPort()).toBeNaN();
+	});
+
+	it('shows a Build as Stuck by a stuckMinutes saved on the Settings page, with no restart, and keeps the last good one when the file breaks', async () => {
+		mkdirSync(join(dir, '.factory'));
+		const now = new Date('2026-10-30T08:00:00.000Z');
+		const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+		statusFile(dir, {
+			at: ago(0),
+			pid: process.pid,
+			spentTodayUsd: 0,
+			dailyUsd: 8,
+			doing: {
+				kind: 'building',
+				feature: '8',
+				title: 'Saved filters',
+				ticket: '9',
+				step: 'build',
+				round: null,
+				rounds: null,
+				session: null,
+				startedAt: ago(30),
+				featureStartedAt: ago(30)
+			}
+		});
+		fileLogbook(dir).write({
+			at: ago(30),
+			feature: '8',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/8',
+			base: 'main',
+			workflow: null
+		});
+		const env = { PATH: process.env.PATH, HOME: dir, XDG_CONFIG_HOME: dir };
+		const file = join(dir, 'nightjar', 'config.json');
+		mkdirSync(join(dir, 'nightjar'));
+		writeFileSync(file, '{ "stuckMinutes": 600 }');
+		const stop = new AbortController();
+		const done = runNightjar(['ui', '--port', '0'], {
+			...host(dir),
+			env,
+			now: () => now,
+			stop: stop.signal
+		});
+		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
+		const url = `http://127.0.0.1:${String(servedPort())}`;
+		const stuck = async () =>
+			(await (await fetch(`${url}/`)).text()).includes('<i class="tmark" data-trouble="stuck"');
+		expect(await stuck()).toBe(false);
+		const saved = await fetch(`${url}/settings/person`, {
+			method: 'POST',
+			body: JSON.stringify({ held: personConfigMark(env), changes: { stuckMinutes: 5 } })
+		});
+		expect(saved.status).toBe(200);
+		expect(await stuck()).toBe(true);
+		writeFileSync(file, '{ "stuckMinutes": ');
+		expect(await stuck()).toBe(true);
+		stop.abort();
+		expect(await done).toBe(0);
 	});
 
 	it('refuses outside a git checkout', async () => {

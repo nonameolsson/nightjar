@@ -1,6 +1,13 @@
 // One run's status across the repos it builds in (docs/adr/0022): each repo's .factory/status.json shows the work in that repo, and each shows the run's own state, so the exported reader reads every repo by its root.
 import type { LimitReading } from './limit.js';
-import type { Doing, Happened, Queued, StatusReport, WaitingOnYou } from './status.js';
+import type {
+	Doing,
+	Happened,
+	Queued,
+	SettingsInForce,
+	StatusReport,
+	WaitingOnYou
+} from './status.js';
 import type { ItemId } from './tracker.js';
 
 type RunDoing = Exclude<Doing, { readonly kind: 'building' }>;
@@ -9,6 +16,7 @@ type RunDoing = Exclude<Doing, { readonly kind: 'building' }>;
 type RepoStatus = StatusReport & {
 	readonly limitRead?: (reading: LimitReading) => void;
 	readonly overageRead?: (reading: LimitReading) => void;
+	readonly settingsRead?: (settings: SettingsInForce) => void;
 };
 
 export class RunStatus implements StatusReport {
@@ -72,6 +80,16 @@ export class RunStatus implements StatusReport {
 
 	readonly overageRead = (reading: LimitReading) => {
 		for (const file of this.files.values()) file.overageRead?.(reading);
+	};
+
+	// the run goes by one person's settings in every repo; a repo's status opened later is opened with those in force then
+	readonly settingsRead = (settings: SettingsInForce) => {
+		for (const file of this.files.values()) file.settingsRead?.(settings);
+	};
+
+	readonly unpaused = () => {
+		this.last = null;
+		for (const file of this.files.values()) file.unpaused?.();
 	};
 
 	// the Queue and Waiting on you are the run's, read from its one Tracker, so the Home repo's status holds them

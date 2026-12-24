@@ -8,7 +8,11 @@ See your Fleet, and give the Go, from your phone.
 
 - Nightjar and your phone are both signed in to the same Tailscale network (a **tailnet**).
 - HTTPS is turned on for your tailnet (Tailscale admin console, DNS page).
-- The page has **no sign-in**. Anyone Tailscale lets through can read the Fleet, **give the Go**, which starts builds that spend money, and **reply** to Open issues on your pull requests as you. Keep it to your own devices.
+- The page has **no sign-in**. Keep it to your own devices. Anyone Tailscale lets through can:
+  - read the Fleet
+  - **give the Go**, which starts builds that spend money
+  - **reply** to Open issues on your pull requests as you
+  - **change your limits**, such as how much a run may spend a day
 
 ## Steps
 
@@ -35,6 +39,17 @@ See your Fleet, and give the Go, from your phone.
    Use the port [`nightjar ui`](reference/cli.md#nightjar-ui) printed if you gave `--port`.
 
 4. **Open `https://my-mac.tail1234.ts.net` on your phone.**
+
+## What your phone can change
+
+Open **Settings** to change your own limits and pace. Change a field, read what will change, and press **Save** ([Settings](ui.md#settings)). These keys have fields on your phone:
+
+- `dailyUsd`, the Daily limit, and `usageReserve`, the Usage reserve
+- `parallel`, how many Features are built at once
+- `pollSeconds`, `pauseMinutes` and `backoffSeconds`, how long a run waits
+- `stuckMinutes` and `costlyShare`, when the Fleet shows a Build as Stuck or Costly
+
+Your other settings are read-only there. They decide who Nightjar acts as and what is billed past your plan, so change them on the machine Nightjar runs on. [Every key](settings.md#every-key) says what each one does.
 
 ## Keep it private
 

@@ -1,6 +1,6 @@
 // One run building in two repos (docs/adr/0022), through runNightjar over a fake Azure DevOps and the machine of stand-ins. Each repo is a bare git repo the machine's git reaches at its Azure Repos address.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -10,6 +10,7 @@ import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { machine, type Machine } from './fakes/machine.js';
 import { runNightjar, type Host } from './main.js';
 import { readRepos, readRun } from './run.js';
+import { readStatus, statusPath } from './status.js';
 import { requestStop } from './stop-request.js';
 
 // A spec turns this on to leave no block of ports free, as a machine whose every block another run holds would. Otherwise every port reads as free, so no spec binds a real one.
@@ -612,6 +613,199 @@ describe('the ports of each repo', () => {
 			`nightjar: no free, unclaimed block of ports to reserve; stop another run or lower ports.count in the factory.json of the repo #${String(next)} builds in.`
 		);
 		expect(draftsOn('other-app')).toHaveLength(1);
+	});
+});
+
+// Your settings, changed in the person's file while a --watch run goes (docs/adr/0067): the run, and status.json as a client reads it.
+describe('Your settings, changed while a run goes', () => {
+	const write = (text: string) =>
+		writeFileSync(join(home(), '.config', 'nightjar', 'config.json'), text);
+	const read = () => {
+		const got = readRun(m.root);
+		if (!got.supported) throw new Error('a format the reader does not know');
+		return got;
+	};
+	const until = (check: () => void) => vi.waitFor(check, { timeout: 50_000, interval: 50 });
+	// every wait of the run lasts until the spec, or a changed setting, ends it
+	const watch = (...flags: string[]) => {
+		const stopRun = new AbortController();
+		const ended = run(['--watch', ...flags], {
+			now: () => NOON,
+			bootedAt: 0,
+			stopRun: stopRun.signal,
+			sleep: (_ms, signal) =>
+				new Promise<void>((done) => {
+					if (signal?.aborted === true) done();
+					signal?.addEventListener('abort', () => done(), { once: true });
+				})
+		});
+		return async () => {
+			stopRun.abort();
+			await ended;
+		};
+	};
+	const spentToday = (costUsd: number) => {
+		mkdirSync(join(m.root, '.factory'), { recursive: true });
+		writeFileSync(
+			join(m.root, '.factory', 'runs.jsonl'),
+			`${JSON.stringify({ at: NOON.toISOString(), repo: HOME_REPO, feature: '9', ticket: '10', branch: 'factory/9-x', step: 'build', session: 's', costUsd, outcome: 'built' })}\n`
+		);
+	};
+
+	it('keeps the last good ones while the file is broken, then goes on past its Pause on the Daily limit once a raised one leaves room', async () => {
+		world(undefined, { dailyUsd: 5, assignee: ANN });
+		spentToday(5);
+		feature('One escape', 'Some words about it.');
+		const stop = watch();
+		await until(() => expect(read().run).toMatchObject({ pause: { limit: 'daily' } }));
+		expect(sessions()).toEqual([]);
+
+		write('{ "dailyUsd": -1 }');
+		await until(() => expect(read().settingsFault).toContain('dailyUsd: a dollar amount above 0'));
+		expect(read().spend.dailyUsd).toBe(5);
+		expect(read().run.state).toBe('paused');
+		const said = () => out.filter((l) => l.includes('your settings do not load'));
+		expect(said()).toHaveLength(1);
+		expect(said()[0]).toContain('dailyUsd: a dollar amount above 0');
+
+		write(json({ dailyUsd: 100, usageReserve: 10, parallel: 2, assignee: 'zed@contoso.com' }));
+		await until(() => expect(draftsOn('fabrikam-app')).toHaveLength(1));
+		expect(read()).toMatchObject({
+			settingsFault: null,
+			spend: { dailyUsd: 100 },
+			usageReserve: 10,
+			slots: 2
+		});
+		await stop();
+		// the Feature built is Ann's: the changed assignee waits for a restart, and is said once
+		expect(out.filter((l) => l.includes('assignee changed in your settings'))).toHaveLength(1);
+		expect(err).toEqual([]);
+	});
+
+	it('lets the work in progress finish under a Daily limit lowered below what is spent, then pauses', async () => {
+		// the check outlasts the run's next look at the file
+		world(undefined, {}, { check: 'sleep 3' });
+		const id = ado.workItem({
+			type: 'Product Backlog Item',
+			title: 'Two halves',
+			description: 'Some words about it.',
+			assignedTo: ANN,
+			tags: ['factory-go']
+		});
+		for (const title of ['First half', 'Second half'])
+			ado.addChild(
+				id,
+				ado.workItem({ type: 'Task', title, description: CRITERIA, tags: ['ready-for-agent'] })
+			);
+		const stop = watch();
+		await until(() => expect(sessions().length).toBeGreaterThan(0));
+		write(json({ dailyUsd: 0.1 }));
+		await until(() => expect(read().run).toMatchObject({ pause: { limit: 'daily', usd: 0.1 } }));
+		const subjects = git(m.root, 'log', '--format=%s', `factory/${String(id)}-two-halves`).stdout;
+		expect(subjects).toContain('First half');
+		expect(subjects).not.toContain('Second half');
+		// the Go goes back on, so the run takes the Feature again once there is room
+		await until(() => expect(ado.tagsOf(id)).toContain('factory-go'));
+		await stop();
+	});
+
+	it('keeps the Slots --parallel gave, whatever the file says', async () => {
+		world(undefined, { parallel: 1 });
+		const stop = watch('--parallel', '3');
+		await until(() => expect(read().slots).toBe(3));
+		write(json({ parallel: 2, dailyUsd: 70 }));
+		await until(() => expect(read().spend.dailyUsd).toBe(70));
+		expect(read().slots).toBe(3);
+		// status.json says what the run was started with, for the Settings page to say beside Slots
+		const written = readStatus(statusPath(m.root));
+		expect(written?.flags).toEqual({ parallel: 3 });
+		expect(written?.startedWith).toBeDefined();
+		// and that it is a --watch run, which picks up a changed limit, so the page does not say one waits for a restart
+		expect(written?.watching).toBe(true);
+		await stop();
+	});
+
+	it('ends a Pause on the Usage reserve once a lowered one leaves the window room', async () => {
+		world(undefined, { usageReserve: 20 });
+		const reset = new Date(NOON.getTime() + 3_600_000).toISOString();
+		const file = join(home(), '.claude', 'nightjar-pause.json');
+		mkdirSync(join(file, '..'), { recursive: true });
+		writeFileSync(
+			file,
+			json({ limit: 'reserve', window: 'weekly', fill: 85, reserve: 20, reset, until: reset })
+		);
+		feature('One escape', 'Some words about it.');
+		const stop = watch();
+		await until(() => expect(read().run).toMatchObject({ pause: { limit: 'reserve' } }));
+		write(json({ usageReserve: 10 }));
+		await until(() => expect(draftsOn('fabrikam-app')).toHaveLength(1));
+		expect(read().usageReserve).toBe(10);
+		expect(existsSync(file)).toBe(false);
+		await stop();
+	});
+
+	// every build Session says it moves the login into paid overage, so only one that may spend it gets to its end
+	const intoOverage = () => {
+		env.FAKE_CLAUDE_OVERAGE = String(NOON.getTime() / 1000 + 3600);
+		feature('One escape', 'Some words about it.');
+		return join(home(), '.claude', 'nightjar-pause.json');
+	};
+
+	it('ends a Pause on paid overage once useOverage is on, and the Session then spends past the plan', async () => {
+		world();
+		const file = intoOverage();
+		const stop = watch();
+		await until(() => expect(read().run).toMatchObject({ pause: { limit: 'overage' } }));
+		// the Build says it paused first, and the login's Pause is stored once it ended
+		await until(() => expect(existsSync(file)).toBe(true));
+		expect(draftsOn('fabrikam-app')).toEqual([]);
+		write(json({ useOverage: true }));
+		await until(() => expect(draftsOn('fabrikam-app')).toHaveLength(1));
+		expect(read().useOverage).toBe(true);
+		expect(readStatus(statusPath(m.root))?.spendingOverage).toMatchObject({ window: 'fiveHour' });
+		expect(existsSync(file)).toBe(false);
+		await stop();
+	});
+
+	it('goes on past paid overage that a Session started before useOverage was on ran into after it', async () => {
+		world();
+		const file = intoOverage();
+		const hold = join(m.base, 'hold.txt');
+		writeFileSync(hold, '');
+		env.FAKE_CLAUDE_HOLD = hold;
+		const stop = watch();
+		await until(() => expect(sessions()).toHaveLength(1));
+		write(json({ useOverage: true }));
+		await until(() => expect(read().useOverage).toBe(true));
+		// the Session holds to what it started with, so its end stores the login's Pause after the setting changed
+		rmSync(hold);
+		await until(() => expect(draftsOn('fabrikam-app')).toHaveLength(1));
+		expect(out.join('\n')).toContain('your settings leave room again, so the run goes on');
+		expect(existsSync(file)).toBe(false);
+		await stop();
+	});
+
+	it('keeps a Session that waited for another Slot’s cap off paid overage, once useOverage was turned off while it waited', async () => {
+		// a build Session's cap is $15, so the day has room for one at a time
+		const limits = { parallel: 2, dailyUsd: 20 };
+		world(undefined, { ...limits, useOverage: true });
+		intoOverage();
+		feature('Two escapes', 'Some words about it.');
+		const hold = join(m.base, 'hold.txt');
+		writeFileSync(hold, '');
+		env.FAKE_CLAUDE_HOLD = hold;
+		const stop = watch();
+		// both Builds are set up: one runs its Session, the other waits for that one's cap
+		await until(() => expect(lines(join(home(), 'setups.txt'))).toHaveLength(2));
+		await until(() => expect(sessions()).toHaveLength(1));
+		write(json({ ...limits, useOverage: false }));
+		await until(() => expect(read().useOverage).toBe(false));
+		expect(sessions()).toHaveLength(1);
+		rmSync(hold);
+		// the one that ran spends past the plan as it started; the one that waited ends at the overage
+		await until(() => expect(read().run).toMatchObject({ pause: { limit: 'overage' } }));
+		await until(() => expect(draftsOn('fabrikam-app')).toHaveLength(1));
+		await stop();
 	});
 });
 

@@ -3680,7 +3680,7 @@ describe('nightjar ui page, more', () => {
 		const head = page.split('<header>')[1]?.split('<section id="cards">')[0] ?? '';
 		expect(head).toContain('<span class="state" data-yours>paused</span>');
 		expect(head).toContain(
-			'<b>Paused on your Daily limit, so no new build starts before tomorrow.</b> To spend more today, raise <code>dailyUsd</code> in <code>~/.config/nightjar/config.json</code>, then stop Nightjar and start it again.'
+			'<b>Paused on your Daily limit, so no new build starts before tomorrow.</b> To spend more today, raise the Daily limit in <a href="/settings#set-dailyUsd">Settings</a>; the run then goes on by itself.'
 		);
 		// the time it looks again is not when it goes on, so neither the header nor Running names it
 		expect(head).not.toContain('until <time');

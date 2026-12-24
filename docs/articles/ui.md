@@ -10,7 +10,7 @@ nightjar ui
 
 The page opens at `http://127.0.0.1:4545`. It listens on 127.0.0.1 only, and answers only requests for that address or `localhost`.
 
-To reach it through a private network proxy such as `tailscale serve`, add [`--allow-host NAME`](reference/cli.md#nightjar-ui) with one lowercase DNS name. The page has no sign-in, so anyone the proxy lets through can give the Go. Keep the name on a network only your own devices join ([Open the page on your phone](phone.md), ADR 0031).
+To reach it through a private network proxy such as `tailscale serve`, add [`--allow-host NAME`](reference/cli.md#nightjar-ui) with one lowercase DNS name. The page has no sign-in, so anyone the proxy lets through can give the Go and change your limits. Keep the name on a network only your own devices join ([Open the page on your phone](phone.md), ADR 0031).
 
 The views are down a sidebar at the left. At its foot are two switches, and each browser keeps its own choices:
 
@@ -21,7 +21,7 @@ The views are down a sidebar at the left. At its foot are two switches, and each
 
 What is building, what it cost and the Transcripts come from `.factory/`. The Queue, Waiting on you and the Shelf come from your Tracker, read when the page opens and once a minute. So the page works while Nightjar is off.
 
-The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows** and **Changelog**. Each has its own icon and colour, which it keeps wherever the page names it. In Dusk and Dusk 2 the icons share one colour. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features to look at, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
+The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows**, **Changelog** and **Settings**. Each has its own icon and colour, which it keeps wherever the page names it. In Dusk and Dusk 2 the icons share one colour. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features to look at, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
 
 The **?** button at the top of every view opens **How this works**, which explains that view and links to [the Handbook](#the-handbook).
 
@@ -31,7 +31,7 @@ The **?** button at the top of every view opens **How this works**, which explai
 
 A Ticket that waits on a Ticket of another Feature says so in a muted line, such as `Waits on #472, a Ticket of Feature #471 · draft open · #520` ([A Feature that waits on another Feature](troubleshooting.md#a-feature-that-waits-on-another-feature)).
 
-Tracker text shows as Markdown with its HTML stripped, so a body can't run anything on the page. The page writes to the Tracker only when you press a button that says so, such as Give the Go, Take over or **Make this the Feature**. The one other write ticks a step in the Status note, after you send a pick or press Keep or Undo. It never assigns a Feature or changes a state (ADR 0002).
+Tracker text shows as Markdown with its HTML stripped, so a body can't run anything on the page. The page writes to the Tracker only when you press a button that says so, such as Give the Go, Take over or **Make this the Feature**. The one other write ticks a step in the Status note, after you send a pick or press Keep or Undo. It never assigns a Feature or changes a state (ADR 0002). On your machine, **Save** on [the Settings page](#settings) writes your own `config.json`.
 
 ### Give the Go from any view
 
@@ -59,6 +59,8 @@ On Today, the Board and the Table:
 ## Today
 
 Today ([`/#today`](reference/cli.md#today), the page that opens) is what needs you now, what builds, and what got done today.
+
+When the run is paused, a banner at the top says why. The banner of a Pause on the Daily limit or on the Usage reserve links to that setting on [the Settings page](#settings). The page opens with the keyboard in its field. A Pause on Claude's own usage limit has no link, as no setting of yours ends it.
 
 ### Your move
 
@@ -232,6 +234,40 @@ Entries are grouped by release: **Unreleased** first, then each version, newest 
 **New** marks what changed since you last looked. After you upgrade, the sidebar's Changelog link shows **New** until you open the page. There, each entry of a release newer than the one you last saw is marked **New**. An Unreleased entry is never marked.
 
 Each browser keeps its own place, so another browser or a cleared one starts fresh. The first time a browser opens any page, it marks nothing.
+
+## Settings
+
+The **Settings** page (`/settings`) shows what Nightjar runs with here, and lets you change your own settings. It reads both files on every request.
+
+**Your settings** lists every key of [your own settings](settings.md), with its value, its default and one line on what it does. Each is marked **default** or **set by you**. They stand in four groups: **Limits**, **Pace**, **Fleet** and **Who Nightjar acts as**. To change them:
+
+1. Change the fields you want. Clear a field to go back to its default. Nothing is saved while you type.
+2. Read the list of changes beside **Save**, such as "Daily limit $60 → $80". On a phone, more than three changes show as their count: press it to read them.
+3. Press **Save**. The page says what it saved.
+4. Press **Undo** to put back the values from before that save. The page offers it until you save again or leave the page.
+
+If you leave the page with a change you have not saved, your browser asks first.
+
+Whether a run picks up a save by itself or needs a restart depends on the key: see [When a change counts](settings.md#when-a-change-counts).
+
+While a run goes, the page notes beside a setting why the run uses another value than your file:
+
+- **This run was started with [`--parallel 3`](reference/cli.md#nightjar-build), which wins over this setting until the run ends.** The page says the same of [`--poll`](reference/cli.md#nightjar-build) and `--profile`.
+- **Counts after a restart of this run.** You changed the setting since the run started, and [that run does not pick it up](settings.md#when-a-change-counts).
+
+With no run, the page notes neither.
+
+When your file does not load, the page shows what is wrong in place of the fields. While a run goes on with the last settings that loaded, the top of Today says "Settings not loaded" too.
+
+- When a value is not allowed, nothing is saved, and what the setting needs shows under its field. A decimal comma counts as a point, so `0,8` is 0.8.
+- When the file changed after the page was drawn, such as by hand, Save and Undo leave it as it is. Press **Reload**, then make your change again.
+- Through the name you gave [`--allow-host`](reference/cli.md#nightjar-ui), only limits and pace have fields ([What your phone can change](phone.md#what-your-phone-can-change)).
+- `app` is read-only. It shows the App's ID and the path of its private key file, never the key. [`nightjar app`](reference/cli.md#nightjar-app) changes it.
+- When `NIGHTJAR_APP_ID` and `NIGHTJAR_APP_KEY_FILE` are set for [`nightjar ui`](reference/cli.md#nightjar-ui), the page says they win.
+
+**Repo settings** lists the keys your [`factory.json`](configure.md) sets, with their values. The page does not change them: edit the file and commit it. Beside the Workflows' names, **See the Workflows** opens [the Workflows page](#the-workflows-page).
+
+When a file does not load, its part of the page says why, and the other part still shows.
 
 ## A Feature's page: Copy Case file
 

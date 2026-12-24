@@ -79,6 +79,43 @@ describe('bannersOf, the page’s read of a run', () => {
 		expect(bannersOf(view(false), at, 'UTC')).toEqual([]);
 	});
 
+	it('says settings that do not load as a warning of its own, after the Pause, until they load again or the run ends', () => {
+		const file = status();
+		file.doing({ kind: 'paused', why: 'x', until: usage.reset, ...usage });
+		file.settingsRead({ dailyUsd: 8, settingsFault: 'config.json is not JSON' });
+		expect(bannersOf(view(), at, 'UTC').slice(1)).toEqual([
+			{
+				kind: 'warning',
+				settings: true,
+				text: 'Your settings do not load, so this run goes on with the last ones that did. config.json is not JSON.'
+			}
+		]);
+		expect(bannersOf(view(false), at, 'UTC')).toEqual([]);
+		file.settingsRead({ dailyUsd: 8 });
+		expect(bannersOf(view(), at, 'UTC')).toHaveLength(1);
+		file.settingsRead({ dailyUsd: 8, settingsFault: 'config.json is not JSON' });
+		file.doing({ kind: 'off' });
+		expect(bannersOf(view(), at, 'UTC')).toEqual([]);
+	});
+
+	it('names the setting of a Pause on the Daily limit or on the Usage reserve, which a client is not given', () => {
+		const file = status();
+		for (const [limit, setting] of [
+			['daily', 'dailyUsd'],
+			['reserve', 'usageReserve'],
+			['usage', undefined],
+			['overage', undefined]
+		] as const) {
+			file.doing({ kind: 'paused', why: 'x', until: usage.reset, ...usage, limit });
+			expect(bannersOf(view(), at, 'UTC')[0]?.setting, limit).toBe(setting);
+			const run = { state: 'paused', wroteAt: at.toISOString() } as const;
+			const pause = { why: 'x', until: usage.reset, ...usage, limit };
+			expect(runBanners({ run: { ...run, pause }, warnings: [] }, at, 'UTC')[0]).not.toHaveProperty(
+				'setting'
+			);
+		}
+	});
+
 	it('says nothing with no status.json at all', () => {
 		expect(bannersOf(view(), at, 'UTC')).toEqual([]);
 	});
