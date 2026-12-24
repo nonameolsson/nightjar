@@ -876,7 +876,7 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		]);
 	});
 
-	// Undo it on a Tripwire's step on the Feature page (docs/adr/0065)
+	// Undo it on a Tripwire's step on the Feature page (docs/adr/0066)
 	it("undoes the branch's change to the files a person asked, as one commit of its own, each back as the base has it", async () => {
 		const world = make();
 		world.moveBase('undo-base', 'a.json', '{}\n');

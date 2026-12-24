@@ -4,25 +4,36 @@
 	#top, .pagebar, #scroll, .side + #scroll { border: 0; border-radius: 0; box-shadow: none; grid-row: auto; margin: 0; }
 	#top, .pagebar { border-bottom: 1px solid var(--line); }
 	.side { align-items: center; border-bottom: 1px solid var(--line); flex-direction: row; gap: var(--space-4); min-height: 44px; overflow: visible; padding: var(--space-1_5) var(--gut); }
-	.side :is(a[data-view], .side-pages a, a.away, .side-repos a)::before { content: none; }
-	.side-switches { flex-wrap: nowrap; padding: 0; }
+	.side-quick a::before { content: none; }
 	.mark { flex: none; padding: 0; }
-	/* one row that scrolls sideways where it does not fit, never a second line; its padding keeps the focus ring inside the scroll, and it holds what is placed in it (a link's words for a screen reader), so nothing in it widens the page */
-	.side-in { align-items: center; flex-direction: row; gap: var(--space-0_5); margin: -3px 0; min-width: 0; overflow-x: auto; padding: 3px var(--space-0_5); position: relative; scrollbar-width: thin; }
-	.side-in .side-h { display: none; }
-	.side ul, .side-foot { align-items: center; display: flex; flex-direction: row; }
-	/* the repos are one select in the row, so a bare name is never taken for a view and Workflows and the links elsewhere stay in the row's reach */
-	.side-repos { display: none; }
-	.side-pick { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); display: block; flex: none; font: inherit; font-size: var(--text-sm); height: 28px; max-width: 12rem; padding: 0 var(--space-1_5); }
-	.side-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+	/* the main views stay in the bar, as many as the window holds, and More, pinned at the bar's end, opens every entry the wide window's sidebar has, the switches among them, as a sheet under it */
+	.side ul.side-quick { display: flex; flex: 0 1 auto; flex-direction: row; gap: var(--space-0_5); min-width: 0; }
 	.side a { flex: none; }
-	.side-pages { margin-left: auto; }
-	.side .side-pages { margin-top: 0; }
-	.side-foot { flex-direction: row; gap: var(--space-2); margin-top: 0; padding-top: 0; }
-	/* a row that runs on past an edge fades there, so the cut-off entry reads as more to scroll to: a mask, not a shadow or a hue */
-	.side-in.side-more { mask-image: linear-gradient(to right, var(--ink) calc(100% - 32px), transparent); }
-	.side-in.side-less { mask-image: linear-gradient(to left, var(--ink) calc(100% - 32px), transparent); }
-	.side-in.side-less.side-more { mask-image: linear-gradient(to right, transparent, var(--ink) 32px, var(--ink) calc(100% - 32px), transparent); }
+	.side-menu { align-items: center; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); cursor: pointer; display: inline-flex; flex: none; font: inherit; font-weight: 500; gap: var(--space-1_5); height: 30px; margin-left: auto; padding: 0 var(--space-2_5); }
+	.side-menu::before { background: currentColor; content: ""; height: 14px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M2.5 4h11M2.5 8h11M2.5 12h11'/%3E%3C/svg%3E") center / contain no-repeat; width: 14px; }
+	.side-menu:hover, .side:has(.side-in:popover-open) .side-menu { background: var(--side-on); }
+	.side-menu:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+	.side-in[popover]:not(:popover-open) { display: none; }
+	.side-in[popover]:popover-open { background: var(--canvas); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-pop); inset: 52px var(--gut) auto auto; max-height: calc(100dvh - 64px); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2_5); position: fixed; width: min(300px, calc(100vw - 2 * var(--gut))); }
+	.side-in[popover] .side-foot { margin-top: var(--space-4); }
+	/* the repos are one select in the bar too, so a repo is one press away */
+	.side-pick { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); display: block; flex: 0 1 auto; font: inherit; font-size: var(--text-sm); height: 28px; max-width: 12rem; min-width: 0; padding: 0 var(--space-1_5); }
+	.side-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+}
+/* the bar keeps the views it has room for, the first ones first, and a narrow one leaves the repos to More; More marks itself while the view in view is one it left out */
+@media (max-width: 900px) {
+	.side-pick { display: none; }
+	.side-quick li:nth-child(n + 6) { display: none; }
+	.side:has(.side-quick li:nth-child(n + 6) [aria-current="page"]) .side-menu { border-color: var(--ink); font-weight: 600; }
+}
+@media (max-width: 620px) {
+	.side-quick li:nth-child(n + 4) { display: none; }
+	.side:has(.side-quick li:nth-child(n + 4) [aria-current="page"]) .side-menu { border-color: var(--ink); font-weight: 600; }
+}
+/* a phone's bar holds two */
+@media (max-width: 420px) {
+	.side-quick li:nth-child(n + 3) { display: none; }
+	.side:has(.side-quick li:nth-child(n + 3) [aria-current="page"]) .side-menu { border-color: var(--ink); font-weight: 600; }
 }
 /* the Handbook's sidebar in the top bar: the head's links join its row, then Search and the Contents, a button naming the open Article that opens them as a sheet under it */
 @media (max-width: 1099px) {
@@ -30,7 +41,8 @@
 	.hb-side { overflow: visible; position: relative; }
 	.hb-head { display: contents; }
 	/* where the bar runs short the Contents button's Article name gives way first, then the row of links, which scrolls */
-	.hb-head .side-in { flex: 0 1 auto; }
+	/* the Handbook's own row of links scrolls sideways, never a second line */
+	.hb-head .side-in { align-items: center; flex: 0 1 auto; flex-direction: row; gap: var(--space-0_5); margin: -3px 0; min-width: 0; overflow-x: auto; padding: 3px var(--space-0_5); position: relative; scrollbar-width: thin; }
 	.hb-search-open { flex: none; margin-left: auto; }
 	.hb-toc { display: block; flex: 0 1000 auto; margin: 0; min-width: 0; overflow: visible; padding: 0; }
 	.hb-toc > summary { align-items: center; background: var(--bg); border: 1px solid var(--line-control); border-radius: 6px; cursor: pointer; display: flex; font-weight: 500; gap: var(--space-2); height: 30px; list-style: none; max-width: 22rem; min-width: 0; overflow: hidden; padding: 0 var(--space-2_5) 0 var(--space-2); user-select: none; white-space: nowrap; }

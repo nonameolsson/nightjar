@@ -365,9 +365,7 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.run dd[data-end="done"]::before { background: var(--built); }');
 		expect(STYLE).toMatch(/^\.run dd\[data-end="failed"\]::before \{[^}]*var\(--fault\)/m);
 		expect(STYLE).toMatch(/^\.run \.refused dt \{ background: var\(--ask-bg\);/m);
-		expect(STYLE).toMatch(
-			/^\.sactions button\.fact\.go:not\(\[data-armed="true"\]\) \{ background: var\(--accent\);/m
-		);
+		expect(STYLE).toMatch(/^\.sactions button\.fact\.go \{ background: var\(--accent\);/m);
 		expect(STYLE).toMatch(
 			/^\.tx-results-list > li:is\(\[data-result="check"\], \[data-result="quick"\]\) > h3::before \{/m
 		);
@@ -409,7 +407,9 @@ describe('the page stylesheet', () => {
 			'.mat:is([data-state="shelf"], [data-state="waiting"], [data-state="pull"]) .clock, .band .entry.pull .clock { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3);'
 		);
 		// the time and cost stay together when they wrap under the link
-		expect(STYLE).toContain('.entry.pull .clock > span { white-space: nowrap; }');
+		expect(STYLE).toContain(
+			'.entry.pull .clock > span, .mat .clock > span:not(.goact) { white-space: nowrap; }'
+		);
 		expect(STYLE).toContain(
 			'.now p.merged-pr { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }'
 		);
@@ -600,9 +600,9 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.measures \{[^}]*max-width: 76rem;/m);
 		const measures = STYLE.slice(STYLE.indexOf('.measures {'), STYLE.indexOf('.entry > .who {'));
 		expect(measures).not.toContain('60rem');
-		// about 70 characters a line
-		expect(measures).toMatch(/\.measures \.lede \{[^}]*max-width: 70ch;/);
-		expect(measures).toMatch(/\.lost \.fix \{[^}]*max-width: 70ch;/);
+		// about 75 characters a line: a ch is the width of a 0, wider than Inter's average letter
+		expect(measures).toMatch(/\.measures \.lede \{[^}]*max-width: 58ch;/);
+		expect(measures).toMatch(/\.lost \.fix \{[^}]*max-width: 58ch;/);
 	});
 
 	it('caps a Lost row’s name, and ends its items’ dollars where its amount ends', () => {
@@ -768,11 +768,13 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.chips button\.fclear:hover \{ background: none;/m);
 	});
 
-	it('draws the opens-elsewhere arrow only on a link that opens elsewhere, and keeps the compact bar’s words for a screen reader inside its row', () => {
+	it('draws the opens-elsewhere arrow only on a link that opens elsewhere, and opens the compact bar’s entries as a sheet no taller than the window', () => {
 		expect(STYLE).toMatch(/^a\.act\.ext::after, /m);
 		expect(STYLE).not.toMatch(/^a\.act::after/m);
 		const compact = STYLE.split('@media (max-width: 1099px) {')[1]?.split('\n}')[0] ?? '';
-		expect(compact).toMatch(/\.side-in \{[^}]*overflow-x: auto;[^}]*position: relative;/);
+		expect(compact).toMatch(
+			/\.side-in\[popover\]:popover-open \{[^}]*overflow-y: auto;[^}]*position: fixed;/
+		);
 	});
 
 	it('stacks a Fleet line on a narrow shelf, a phone among them, with its id and title on one line and why it ended before its buttons', () => {

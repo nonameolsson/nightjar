@@ -37,7 +37,7 @@
 [data-look^="dusk"] .side { --ask: var(--side-ask); }
 
 /* what you press is the factory's blue: Give the Go and Send, the page's filled buttons */
-[data-look^="dusk"] :is(a.act[aria-label^="Give the Go"], .lb-sendall button.fact:not(:disabled), .sactions button.fact.go:not([data-armed="true"], .lb-after *)) { --accent: var(--pen); --on-accent: var(--on-pen); font-weight: 700; }
+[data-look^="dusk"] :is(:is(a, button).act.go[data-alone], button:is(.act, .fact, .fbatch):is(.go, [data-smake])[data-armed="true"], .lb-sendall button.fact:not(:disabled), .sactions button.fact.go:not(.lb-after *)) { --accent: var(--pen); --on-accent: var(--on-pen); font-weight: 700; }
 
 /* the ring stands on what is around the control, not on the control, so it takes the page's ink and never the lit window's; it is white on the factory's wall, and a repo's entry draws it inside itself */
 [data-look^="dusk"] :is(a, button, select, input, summary, [tabindex]):focus-visible { outline-color: var(--ring); }

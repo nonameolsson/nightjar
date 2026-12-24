@@ -822,7 +822,7 @@ const manyReview = {
 const reviewing =
 	scenario === 'review-handed' || scenario === 'review-many' || scenario === 'steps';
 const handedNow = scenario === 'review-many' ? manyReview : handedReview;
-// in `steps` the hand-back asks two moves (docs/adr/0065): the person's question first, then a Tripwire on `package.json`, which no Ticket named
+// in `steps` the hand-back asks two moves (docs/adr/0066): the person's question first, then a Tripwire on `package.json`, which no Ticket named
 const handBackSteps: HandBackStep[] = [
 	{ cause: 'review', issues: [1] },
 	{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'a1b2c3d' }] }
@@ -2483,8 +2483,10 @@ const ui = await startUi({
 	// a Feature's Case file reads the same fake Tracker and Code host
 	remote: remoteFrom(page),
 	repos: () => repos,
-	// the Fleet's scenarios write their Signals to the fake Tracker, so their lines offer Stop, Give the Go and Take over and a press changes what the page shows
+	// the scenarios that ask for the Go write their Signals to the fake Tracker, so their lines offer Stop, Give the Go and Take over and a press changes what the page shows
 	...(scenario === 'fleet' ||
+	scenario === 'causes' ||
+	scenario === 'blocked' ||
 	scenario === 'many-repos' ||
 	scenario === 'sweep' ||
 	scenario === 'github-sweep'

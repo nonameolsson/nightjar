@@ -1,4 +1,4 @@
-// The Status note's step list, kept live (docs/adr/0065): what each Hand-back step of a hand-back says there, which steps Nightjar has since learned are done (a pick read back, a Keep or Undo recorded), and the note edited in place to tick them, which notifies no one. The build writes the list; the page and `--watch` tick it.
+// The Status note's step list, kept live (docs/adr/0066): what each Hand-back step of a hand-back says there, which steps Nightjar has since learned are done (a pick read back, a Keep or Undo recorded), and the note edited in place to tick them, which notifies no one. The build writes the list; the page and `--watch` tick it.
 import type { Cause } from './cause.js';
 import type { LogbookEntry } from './logbook.js';
 import { tickedNote, type NoteStep } from './status-note.js';
@@ -103,7 +103,7 @@ export interface Settling {
 	readonly branch: () => Promise<BranchNow>;
 }
 
-// Which steps of a hand-back still wait on a person, and which a person has done, before the build a Go asks for (docs/adr/0065). Only a step Nightjar can see done waits: a Review's person's issues that have Choices, each done by a pick or by a change of its file, and a Tripwire's files, each done by Keep or Undo, by a change of the file, or by naming it. Any other step is for the build to tell, so it is in neither list; nor is a Review whose issues with Choices are all done while one with none is left, as Nightjar cannot see that one settled.
+// Which steps of a hand-back still wait on a person, and which a person has done, before the build a Go asks for (docs/adr/0066). Only a step Nightjar can see done waits: a Review's person's issues that have Choices, each done by a pick or by a change of its file, and a Tripwire's files, each done by Keep or Undo, by a change of the file, or by naming it. Any other step is for the build to tell, so it is in neither list; nor is a Review whose issues with Choices are all done while one with none is left, as Nightjar cannot see that one settled.
 export async function settledSteps(
 	handed: NonNullable<ReturnType<typeof handedSteps>>,
 	o: Settling

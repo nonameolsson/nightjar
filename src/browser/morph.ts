@@ -1,4 +1,4 @@
-// Idiomorph, which the page inlines in a script of its own (`MORPH_SCRIPT` in src/ui.ts); a live event only calls it, so it may come after the scripts that do.
+// Idiomorph, which the page inlines in a script of its own (`MORPH_SCRIPT` in src/ui.ts); it is the first script on the page, as a live event can arrive while the ones after it still load.
 declare const Idiomorph: {
 	morph: (into: Element, html: string, config: { morphStyle: 'innerHTML' }) => unknown;
 };

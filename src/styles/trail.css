@@ -1,5 +1,9 @@
 /* a short trail on one line of Muted entries, the page itself last in Ink: each part but the last a link, a chevron between them that a screen reader does not read */
 .trail { min-width: 0; }
+/* how a running Session stands, beside its trail, as its page opens at the Transcript's end */
+.bar-said { color: var(--fault); flex: none; font-size: var(--text-xs); font-weight: 500; margin: 0 0 0 auto; }
+.bar-said:not([hidden]) + .how-open { margin-left: 0; }
+.bar-said[hidden] { display: none; }
 .trail ol { align-items: center; display: flex; gap: 0 var(--space-1_5); margin: 0; }
 /* the trail keeps to one line: its second part (the Feature and its title, or a Workflow's name) gives way with an ellipsis, the short parts around it never do */
 .trail li { align-items: center; color: var(--muted); display: inline-flex; flex: none; gap: var(--space-1_5); min-width: 0; }

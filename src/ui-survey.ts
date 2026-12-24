@@ -176,7 +176,7 @@ function scatterHtml(s: SurveyFile): Html {
 		html`; `
 	);
 	const says = html`<p class="sr" id="survey-plot-says">Each of the ${plural(files.length, 'measured file')} as a dot: its lines across, on a log scale from ${powerText(lo)} to ${powerText(hi)}, and its commits in the last ${plural(s.days, 'day')} up, from 0 to ${most}. Dashed lines mark the medians, ${medianText(midLines)} lines and ${medianText(midCommits)} commits. Of the files no candidate names, the ${plural(hollow, 'file')} no test names are hollow.${s.candidates.length === 0 ? html`` : html` The candidates' files are numbered by rank: ${named}.`} The tables under the candidates list the same files.</p>`;
-	return html`<section class="splot">${head}<figure class="plot"><div class="swide" data-scrolls="The scatter of measured files">${svg}</div><figcaption>${says}</figcaption></figure></section>`;
+	return html`<section class="splot">${head}<figure class="plot"><div class="swide" data-scrolls="The scatter of measured files">${svg}</div><figcaption class="skey"><span aria-hidden="true"><i class="sdot"></i> a test names the file <i class="sdot hollow"></i> no test does <i class="srank">1</i> a candidate's file, by its rank</span>${says}</figcaption></figure></section>`;
 }
 
 // The pair a file changed with most, of the pairs the measures hold, with how many commits and the share of its own commits that changed the other too; null when it is in none.
@@ -254,21 +254,22 @@ function makeHtml(
 	name: string,
 	rank: number,
 	s: SurveyFile,
-	readable: boolean,
+	// how many Tickets its Feature file holds; null where the file cannot be read
+	tickets: number | null,
 	making: SurveyMaking
 ): Html {
 	const made = madeOf(s, rank);
 	if (made !== undefined) {
 		const go = escape(making.links.signals.go);
-		return html`<div class="smake"><p class="smade">Made the Feature ${idHtml(made.feature, making.links)} on <time datetime="${escape(made.at)}">${when(made.at)}</time>. It carries no Signal: give it the Go (<code>${go}</code>) to build it.</p></div>`;
+		return html`<div class="smake"><p class="smade" data-smade="${escape(candidateKey(name, rank))}" tabindex="-1">Made the Feature ${idHtml(made.feature, making.links)} on <time datetime="${escape(made.at)}">${when(made.at)}</time>. It carries no Signal: give it the Go (<code>${go}</code>) to build it.</p></div>`;
 	}
-	if (!readable) return html``;
+	if (tickets === null) return html``;
 	if (making.can !== true)
 		return html`<div class="smake"><p class="meta">The page cannot make this the Feature: ${escape(making.can)}.</p></div>`;
 	const key = escape(candidateKey(name, rank));
 	const busy = making.presses.making.has(candidateKey(name, rank));
 	const failed = making.presses.failed.get(candidateKey(name, rank));
-	const button = html`<button type="button" class="fact" data-smake="${rank}" data-survey="${escape(name)}" data-smkey="${key}"${busy ? html` disabled` : html``} title="Make this candidate's Feature and its Tickets on the Tracker, with no Signal">${escape(busy ? MAKE_WORDS.making : MAKE_WORDS.button)}</button>`;
+	const button = html`<button type="button" class="fact" data-smake="${rank}" data-survey="${escape(name)}" data-smkey="${key}" data-smask="Make 1 Feature and ${plural(tickets, 'Ticket')}?"${busy ? html` aria-disabled="true"` : html``} title="Make this candidate's Feature and its Tickets on the Tracker, with no Signal">${escape(busy ? MAKE_WORDS.making : MAKE_WORDS.button)}</button>`;
 	const result =
 		failed === undefined
 			? html`<p class="fresult" data-smresult="${key}" role="status" hidden></p>`
@@ -293,7 +294,7 @@ function cardHtml(
 	const files = html`<div class="swide" data-scrolls="The files of candidate ${rank}"><table><caption class="sr">The files of candidate ${rank}</caption><thead><tr><th scope="col">File</th><th scope="col" class="n">Lines</th><th scope="col" class="n">Commits</th><th scope="col">Named by a test</th><th scope="col">Changes most with</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 	const key = html`${escape(name)}-${rank}-tickets`;
 	const titles = ticketTitles(c);
-	return html`<li class="scard" id="${cardId(rank)}" tabindex="-1"><div class="schead"><span class="srank"><span class="sr">Rank </span>${rank}</span><h4>${escape(c.title)}</h4><span class="skind">${escape(c.kind)}</span></div><p class="swhy">${escape(c.why)}</p>${adr}${files}${ticketsHtml(titles, key)}${makeHtml(name, rank, s, Array.isArray(titles), making)}</li>`;
+	return html`<li class="scard" id="${cardId(rank)}" tabindex="-1"><div class="schead"><span class="srank"><span class="sr">Rank </span>${rank}</span><h4>${escape(c.title)}</h4><span class="skind">${escape(c.kind)}</span></div><p class="swhy">${escape(c.why)}</p>${adr}${files}${ticketsHtml(titles, key)}${makeHtml(name, rank, s, Array.isArray(titles) ? titles.length : null, making)}</li>`;
 }
 
 function cardsHtml(

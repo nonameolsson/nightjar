@@ -19,3 +19,4 @@ So each candidate's card has **Make this the Feature**, which makes that candida
 
 - The page holds a Tracker that makes Features (the Adapters' `writer`); a Tracker module without `createFeature`, `createTicket` and `block` gets no button, and each card says why.
 - A Feature made from the page is a Feature like any other: it builds only once a person assigns it and gives it the Go.
+- **The button asks first.** Making a Feature writes several items the person must close by hand to undo, so the first press says what it makes ("Make 1 Feature and 3 Tickets?") and the second makes it, as Give the Go does. Escape, a click elsewhere or leaving the button calls it off.

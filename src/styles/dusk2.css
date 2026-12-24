@@ -61,6 +61,8 @@
 [data-look="dusk2"] #cards { align-items: baseline; padding-bottom: var(--space-1); }
 [data-look="dusk2"] #cards .stat b { font-size: var(--text-xl); font-weight: 800; letter-spacing: -0.02em; }
 [data-look="dusk2"] .how-open { background: none; border: 2px solid var(--ink); color: var(--ink); font-weight: 700; height: 36px; width: 36px; }
+/* level with the page's name, which is taller here */
+[data-look="dusk2"] #top header > .how-open { top: var(--space-5); }
 [data-look="dusk2"] .how-open:hover { background: var(--ink); color: var(--canvas); }
 [data-look="dusk2"] .trail { font-size: var(--text-base); font-weight: 600; }
 [data-look="dusk2"] .trail [aria-current="page"] { font-weight: 700; }
@@ -94,7 +96,7 @@
 /* what you press: the site's buttons. A filled one is the factory's blue, any other is edged in 2px and fills on hover */
 [data-look="dusk2"] :is(a.act, button.act, button.fact, button.close, button.copy, .prose .hb-find) { border-width: 2px; border-radius: 6px; box-shadow: none; font-size: var(--text-sm); font-weight: 700; min-height: var(--press); padding-inline: var(--space-2_5); }
 [data-look="dusk2"] :is(a.act, button.act, button.fact, button.close):not(.plain) { height: 34px; }
-[data-look="dusk2"] a.act[aria-label^="Give the Go"]:hover { background: var(--pen-down); border-color: var(--pen-down); }
+[data-look="dusk2"] :is(:is(a, button).act.go[data-alone], button:is(.act, .fact, .fbatch):is(.go, [data-smake])[data-armed="true"]):hover { background: var(--pen-down); border-color: var(--pen-down); }
 
 /* counts and kinds are the site's tags: a pill, its figure bold */
 [data-look="dusk2"] :is(.tally, .gn, .side-new, .cl-kind, .cl-new, .wf-pill) { border-radius: 99px; font-weight: 700; line-height: 1.5; padding-inline: var(--space-2); }
@@ -129,9 +131,10 @@
 [data-look="dusk2"] .fleet .shelf > .scroll > table > thead th.col-act { min-width: 14.5rem; width: 14.5rem; }
 [data-look="dusk2"] .fleet td.col-act .cell { grid-template-columns: 6.5rem 6.5rem; }
 [data-look="dusk2"] .fleet td.col-act button.fact { padding-inline: var(--space-1); }
-@media (min-width: 761px) and (max-width: 1099px) {
-	[data-look="dusk2"] .table td.col-title { width: 30%; }
-	[data-look="dusk2"] .table td.progress { width: 20%; }
+@media (min-width: 761px) and (max-width: 1239px) {
+	[data-look="dusk2"] .table td.col-title { width: 26%; }
+	[data-look="dusk2"] .table td.col-outcome { width: 34%; }
+	[data-look="dusk2"] .table td.progress { min-width: 0; width: 18%; }
 }
 [data-look="dusk2"] .gn { font-size: var(--text-xs); }
 [data-look="dusk2"] .gh { font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.015em; }
@@ -142,6 +145,16 @@
 [data-look="dusk2"] .cfam h3 { border-bottom: 3px solid var(--rule); font-size: var(--text-lg); }
 [data-look="dusk2"] .yrow { min-height: 52px; }
 [data-look="dusk2"] .yrow .clabel { font-weight: 700; }
+/* the words and buttons are wider here: where they would squeeze the advice between them, the buttons take the line under it */
+@media (min-width: 1240px) {
+	[data-look="dusk2"] .yrow:has(.go-wait) { align-items: start; grid-template-areas: "ico who move" ". . act"; grid-template-columns: 22px minmax(9rem, 17rem) minmax(0, 1fr); padding-block: var(--space-2); }
+	[data-look="dusk2"] .yrow:has(.go-wait) .act .act:not(.go, .go-held):first-child { margin-left: calc(-1 * var(--space-1_5)); }
+}
+@media (min-width: 761px) and (max-width: 1239px) {
+	[data-look="dusk2"] .yrow { align-items: start; grid-template-areas: "ico who move" ". . act"; grid-template-columns: 22px minmax(9rem, 14rem) minmax(0, 1fr); padding-block: var(--space-2); }
+	[data-look="dusk2"] .yrow .act { flex-wrap: wrap; }
+	[data-look="dusk2"] .yrow .act .act:not(.go, .go-held):first-child { margin-left: calc(-1 * var(--space-1_5)); }
+}
 
 /* the Board: each Mat a flat pane of the site's tint with white cards on it, and Waiting on you the lit one */
 [data-look="dusk2"] .mat { background: var(--surface-2); border: 0; border-radius: 10px; padding: var(--space-2); }

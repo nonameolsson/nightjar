@@ -9,7 +9,7 @@ import { offlineWords } from './offline.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
 import { firstOpenIssueLine } from './review-choices.js';
 import { sameRepo } from './repo-line.js';
-import { NOT_ON_BOARD, reasonText, type Placed } from './ui-reasons.js';
+import { NOT_ON_BOARD, REASON_MORE, reasonText, type Placed } from './ui-reasons.js';
 import type { Standing } from './standing.js';
 import type { ChecksWord, DraftWord, SweepRead, SweepRow, SweepsKnown } from './ui-sweeps.js';
 import {
@@ -519,7 +519,7 @@ function batchButton(cause: Cause, kin: Kin): Html | undefined {
 	if (all.length < 2) return undefined;
 	const words = `Give the Go to the ${String(all.length)} Features with this Cause`;
 	const named = all.map((k) => k.named).join('; ');
-	return html`<button type="button" class="fbatch" data-fbatch="${cause}" data-ftargets="${escape(all.map((k) => k.feature).join(' '))}" data-fnamed="${escape(named)}" title="${escape(named)}">${escape(words)}</button>`;
+	return html`<button type="button" class="fbatch go" data-fbatch="${cause}" data-ftargets="${escape(all.map((k) => k.feature).join(' '))}" data-fnamed="${escape(named)}" title="${escape(named)}">${escape(words)}</button>`;
 }
 
 // The move of a Build whose Cause nothing recorded, or one recorded as unknown: the Fleet holds no Next step to read, so it points at the Logbook, which the title opens
@@ -674,6 +674,7 @@ function featureLines(
 		if (url !== null) pulls.add(url);
 		return buildRow(l, sameAs, standing, input, { latest: i === 0, pull });
 	});
+	const more = said === null ? undefined : REASON_MORE[said.because];
 	const head = joinHtml(
 		BUILD_COLUMNS.map(
 			([cls, n]) => html`<th${cls === '' ? html`` : html` class="${cls}"`}>${n}</th>`
@@ -694,7 +695,7 @@ function featureLines(
 		html`</tr>`,
 		whys.length === 0 ? html`` : whyRow(s, whys, width),
 		context === null ? html`` : resultRow(s, width),
-		html`<tr class="fbuilds" data-fbuilds="${escape(s.key)}" id="${id}" hidden><td colspan="${width}"><table class="builds" aria-label="The Builds of ${escape(idText(b.feature))}, newest first"><thead><tr>${head}</tr></thead><tbody>${joinHtml(rows)}</tbody></table></td></tr>`
+		html`<tr class="fbuilds" data-fbuilds="${escape(s.key)}" id="${id}" hidden><td colspan="${width}">${more === undefined ? '' : html`<p class="meta">${escape(more)}</p>`}<table class="builds" aria-label="The Builds of ${escape(idText(b.feature))}, newest first"><thead><tr>${head}</tr></thead><tbody>${joinHtml(rows)}</tbody></table></td></tr>`
 	]);
 }
 
