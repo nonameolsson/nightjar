@@ -193,6 +193,14 @@ describe('every card says who moves next', () => {
 		expect(STYLE).not.toMatch(/\.mat[^{]*\.mover[^{]*\{[^}]*position: absolute/);
 	});
 
+	it("keeps the held Give the Go's dashed edge on a Today row, where every other act is plain", () => {
+		expect(STYLE).toMatch(/\.act\.go-held, [^{]*\{[^}]*border-style: dashed/);
+		const plain = STYLE.split('\n').filter((l) => l.trim().startsWith('.yrow .act .act:not('));
+		// the rule, its hover and its phone twin
+		expect(plain).toHaveLength(3);
+		for (const rule of plain) expect(rule.split('{')[0]).toContain(', .go-held)');
+	});
+
 	it('draws the two marks in different shapes, not by hue alone', () => {
 		expect(STYLE).toMatch(/\.mover\.you \.mv \{[^}]*border-radius: 50%/);
 		expect(STYLE).toMatch(/\.mover\.nightjar \.mv \{[^}]*clip-path: polygon/);

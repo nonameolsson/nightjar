@@ -29,12 +29,12 @@ export interface ShownTripwire {
 	readonly content: string | null;
 }
 
-// The Tripwires a person was shown on `branch`, from a Feature's Logbook entries (oldest first): each `tripwire` entry written while a Build of that branch ran. A Build opens with `buildStarted`, which names its branch, and a later round of the draft (a Pull-check or Conflict fix) writes none of its own, so an entry belongs to the branch the last `buildStarted` before it names. A Build on another branch, such as one before factory.json's `branchPrefix` changed, shows nothing. A Go given after a Tripwire was shown takes its file as it is; a Build a pick or a request for changes started with no Go (`by` feedback) says nothing of the Tripwires still open, so what was shown since the last Go is dropped and trips again.
+// The Tripwires a person was shown on `branch`, from a Feature's Logbook entries (oldest first): each `tripwire` entry written while a Build of that branch ran. A Build opens with `buildStarted`, which names its branch, and a later round of the draft (a Pull-check or Conflict fix) writes none of its own, so an entry belongs to the branch the last `buildStarted` before it names. A Build on another branch, such as one before factory.json's `branchPrefix` changed, shows nothing. A Go given after a Tripwire was shown takes its file as it is; a Build a pick or a request for changes started with no Go (`by` feedback) says nothing of the Tripwires still open, so what was shown since the last Go is dropped and trips again. A person who called Undo it on a file took none of its changes, so all that was shown of it before is dropped too: the same content written again trips again.
 export function shownOnBranch(
 	entries: readonly LogbookEntry[],
 	branch: string
 ): readonly ShownTripwire[] {
-	const accepted: ShownTripwire[] = [];
+	let accepted: ShownTripwire[] = [];
 	let sinceGo: ShownTripwire[] = [];
 	let on: string | null = null;
 	for (const e of entries) {
@@ -42,8 +42,12 @@ export function shownOnBranch(
 			on = e.branch;
 			if (e.by === 'go') accepted.push(...sinceGo);
 			sinceGo = [];
-		} else if (e.kind === 'tripwire' && on === branch)
-			sinceGo.push({ file: e.file, content: e.content });
+		} else if (on !== branch) continue;
+		else if (e.kind === 'tripwire') sinceGo.push({ file: e.file, content: e.content });
+		else if (e.kind === 'tripwireCall' && e.call === 'undo') {
+			accepted = accepted.filter((s) => s.file !== e.file);
+			sinceGo = sinceGo.filter((s) => s.file !== e.file);
+		}
 	}
 	return [...accepted, ...sinceGo];
 }

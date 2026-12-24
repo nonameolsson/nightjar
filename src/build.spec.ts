@@ -5750,6 +5750,35 @@ describe('a Workflow whose output is a note', () => {
 		expect(askedOf(world, 'fix').map((f) => f.of)).toEqual([{ kind: 'build', output: 'note' }]);
 	});
 
+	it('asks for the feedback a thrown-away round left before the note, with needs info', async () => {
+		const world = makeWorld();
+		own(world);
+		await buildFeature(deps(world), exploring(world), '9');
+		const pull = world.host.pulls[0];
+		if (pull === undefined) throw new Error('no draft was opened');
+		world.host.give(pull, { kind: 'comment', author: 'ann', body: 'Why so?', trusted: true });
+		world.feedbackAgent = (req) => ({
+			kind: 'blocked',
+			blocker: 'the reviewers disagree',
+			sessionId: req.sessionId,
+			costUsd: 1
+		});
+
+		await buildFeature(deps(world), exploring(world), '9');
+
+		const handed = (world.logbook.read('9') ?? []).findLast((e) => e.kind === 'handed');
+		expect(handed).toMatchObject({
+			to: 'needsInfo',
+			cause: 'changes',
+			steps: [{ cause: 'changes' }, { cause: 'note', workflow: 'exploration' }]
+		});
+		expect(world.tracker.signalsOf('9')).toContain('needsInfo');
+		expect(world.host.pulls[0]?.body.split('\n')[0]).toContain(
+			'it could not answer the feedback on its pull request'
+		);
+		expect(world.host.pulls[0]?.body).toContain('remove `needs-info`');
+	});
+
 	it('hands back a Ticket whose Session writes no note as one that changed no file', async () => {
 		const world = makeWorld();
 		own(world);
@@ -18457,6 +18486,20 @@ describe('a Tripwire a person kept or undid on the Feature page', () => {
 		expect(bodyOf(world)).not.toContain('## Tripwires');
 	});
 
+	it('raises the Tripwire again when a Session of that build writes the undone content back', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const { again, content } = await handedBack(world);
+		call(world, 'undo', content);
+		feedbackWrites(world, PACKAGE);
+
+		await again();
+
+		expect(loggedOf(world, 'tripwireUndone')).toHaveLength(1);
+		expect(handedCauses(world)).toEqual(['tripwire', 'tripwire']);
+		expect(loggedOf(world, 'tripwire').map((e) => e.content)).toEqual([content, content]);
+		expect(bodyOf(world)).toContain('- `package.json`: a file the check reads');
+	});
+
 	it('undoes the file once: the build after the undo landed makes no second commit', async () => {
 		const world = touching({ 'package.json': PACKAGE });
 		const { again, content } = await handedBack(world);
@@ -18565,6 +18608,35 @@ describe('a Tripwire in a round after the first draft', () => {
 			await again();
 			expect(world.asked.map((r) => r.kind)).toContain('feedback');
 			free(world);
+		});
+
+		it('asks for the feedback a thrown-away round left as a step after the Tripwire', async () => {
+			const world = touching({});
+			const again = await opened(world);
+			world.feedbackAgent = (req) => ({
+				kind: 'blocked',
+				blocker: 'the reviewers disagree',
+				sessionId: req.sessionId,
+				costUsd: 1
+			});
+			// a Ticket added since, which the same build builds after the round, and whose Session trips the wire
+			world.tracker.add({ id: '4', title: 'Add a note', signals: ['ready'], blockedBy: ['3'] });
+			const feature = world.tracker.items.get('1');
+			if (feature === undefined) throw new Error('no Feature');
+			world.tracker.items.set('1', { ...feature, children: [...feature.children, '4'] });
+			quieting(world, 'build');
+
+			await again();
+
+			const steps = [{ cause: 'tripwire', tripwires: [{ file: FILE }] }, { cause: 'changes' }];
+			expect(handedCauses(world)).toEqual(['changes', 'tripwire']);
+			expect(loggedOf(world, 'handed').at(-1)).toMatchObject({ to: 'human', steps });
+			expect(world.happened.findLast((e) => e.kind === 'needs-info')).toMatchObject({ steps });
+			const note = withoutTermLinks(world.tracker.note('1') ?? '');
+			expect(note).toContain('**Waiting on you**: 2 steps, then the Go');
+			expect(note).toContain('2. ☐ **Answer the changes asked for**');
+			expect(world.tracker.signalsOf('1')).toContain('human');
+			expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
 		});
 	});
 

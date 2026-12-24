@@ -45,6 +45,13 @@ describe("a Hand-back step's words", () => {
 
 	it('names the Ticket a red check came after, and the Workflow of a note', () => {
 		expect(stepWhy({ cause: 'check', ticket: '2' })).toBe("The repo's check is red after #2.");
+		// a Ticket of another repo already names it, so it takes no second `#`
+		expect(stepWhy({ cause: 'check', ticket: 'acme/api#12' })).toBe(
+			"The repo's check is red after acme/api#12."
+		);
+		expect(stepWhy({ cause: 'machine', ticket: 'acme/api#12' })).toBe(
+			"The repo's check could not run after acme/api#12."
+		);
 		expect(stepWhy({ cause: 'note', workflow: 'exploration' })).toBe(
 			'The Workflow `exploration` wrote a note for you to read.'
 		);

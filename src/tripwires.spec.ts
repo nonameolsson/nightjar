@@ -205,6 +205,33 @@ describe('the Tripwires a person was shown, read from the Logbook', () => {
 		]);
 	});
 
+	it('leaves out all it showed of a file the person asked to undo, and keeps the other files', () => {
+		const undo: LogbookEntry = {
+			...AT,
+			kind: 'tripwireCall',
+			file: 'package.json',
+			content: 'id-2',
+			call: 'undo',
+			by: 'ann'
+		};
+		const book = [
+			started('b'),
+			tripped('package.json', 'id-1'),
+			started('b'),
+			tripped('package.json', 'id-2'),
+			tripped('factory.json', 'id-3'),
+			undo,
+			started('b')
+		];
+		const other = { file: 'factory.json', content: 'id-3' };
+		expect(shownOnBranch(book, 'b')).toEqual([other]);
+		// shown again after the undo, it is the person's to take again
+		expect(shownOnBranch([...book, tripped('package.json', 'id-2'), started('b')], 'b')).toEqual([
+			other,
+			{ file: 'package.json', content: 'id-2' }
+		]);
+	});
+
 	it('leaves out what a Build on another branch showed', () => {
 		const entries = [
 			started('factory/1-old'),

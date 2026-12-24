@@ -95,8 +95,9 @@ export function stepWhy(step: HandBackStep, open: readonly OpenIssue[] = []): st
 		if (files > 1) return `The branch changes ${String(files)} guarded files that no Ticket named.`;
 	}
 	if (step.ticket !== undefined) {
-		if (step.cause === 'check') return `The repo's check is red after #${step.ticket}.`;
-		if (step.cause === 'machine') return `The repo's check could not run after #${step.ticket}.`;
+		const ticket = idMark(step.ticket);
+		if (step.cause === 'check') return `The repo's check is red after ${ticket}.`;
+		if (step.cause === 'machine') return `The repo's check could not run after ${ticket}.`;
 	}
 	if (step.blocking !== undefined && step.blocking.length > 0)
 		return `Tickets here wait until ${step.blocking.length === 1 ? 'another Feature merges' : 'other Features merge'}.`;

@@ -3,7 +3,7 @@ import { FakeTracker } from './fakes/tracker.js';
 import type { Decision, LogbookEntry } from './logbook.js';
 import { statusNoteText } from './status-note.js';
 import type { HandBackStep, OpenIssue } from './status-shape.js';
-import { noteStepsOf, tickSteps } from './step-ticks.js';
+import { handedSteps, noteStepsOf, settledSteps, tickSteps } from './step-ticks.js';
 
 const PULL = 'https://github.com/o/app/pull/9';
 const OPEN: readonly OpenIssue[] = [
@@ -103,6 +103,31 @@ describe("a hand-back's steps as its Status note lists them", () => {
 
 		expect(await tick([HANDED, call('package.json'), call('factory.json')])).toBe(true);
 		expect(boxes()).toEqual(['☑', '☑']);
+	});
+
+	it('neither holds the Go for a Review nor calls it done while an issue with no Choices is left', async () => {
+		const settled = (open: readonly OpenIssue[], picked: readonly string[]) => {
+			const handed = handedSteps([
+				entry({ kind: 'handed', to: 'human', why: 'w', steps: [...STEPS], open: [...open] })
+			]);
+			if (handed === null) throw new Error('no steps');
+			return settledSteps(handed, {
+				picked: () => Promise.resolve(new Set(picked)),
+				named: () => true,
+				branch: () => Promise.resolve({ changed: [], since: new Set<string>() })
+			});
+		};
+		const [first, second] = OPEN;
+		if (first === undefined || second === undefined) throw new Error('no issues');
+		const { question: _none, ...plain } = second;
+
+		// the Tripwire is done, as a Ticket names its files
+		expect(await settled([first, plain], ['q1'])).toEqual({
+			waiting: [],
+			done: new Set(['tripwire'])
+		});
+		expect((await settled([first, plain], [])).waiting).toEqual([STEPS[0]]);
+		expect((await settled(OPEN, ['q1', 'q2'])).done).toEqual(new Set(['review', 'tripwire']));
 	});
 
 	it('loses no tick when two are made at once', async () => {

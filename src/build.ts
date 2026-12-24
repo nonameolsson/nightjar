@@ -806,10 +806,10 @@ interface HandsTo {
 	readonly steps?: readonly NoteStep[];
 }
 
-// One move a run's end hands a person, as the Hand-back step it records (GLOSSARY.md), with what it comes from: the stop on a red check or waiting Tickets, the branch's Tripwires, the Review left open, or the Workflow's note. `cause` is the step's, by which `rankSteps` orders the moves.
+// One move a run's end hands a person, as the Hand-back step it records (GLOSSARY.md), with what it comes from: the stop on a red check or waiting Tickets, the branch's Tripwires, the Review left open, the Feedback round thrown away, or the Workflow's note. `cause` is the step's, by which `rankSteps` orders the moves.
 interface Move {
 	readonly cause: Cause;
-	readonly from: 'stop' | 'tripwire' | 'review' | 'note';
+	readonly from: 'stop' | 'tripwire' | 'review' | 'feedback' | 'note';
 	readonly step: HandBackStep;
 }
 
@@ -2082,8 +2082,8 @@ class FeatureRun {
 	private readonly ticketCauses = new Map<ItemId, Cause>();
 	// the Tickets handed back this run for failing the Ticket contract, with each one's faults, which the Feature's comment names; a Lone issue's is held for the run's end, which posts its one comment
 	private readonly contractFaults = new Map<ItemId, readonly string[]>();
-	// what a Feedback round that was thrown away asked of a person, whose comment is posted; the Status note at the end of the run says it
-	private feedbackAsk: Ask | null = null;
+	// what a Feedback round that was thrown away asked of a person, whose comment is posted; the Status note at the end of the run says it, as one of the hand-back's steps when the run leaves another move
+	private feedbackHand: Hand | null = null;
 	// where in the build the run is, which a fault that escapes it names
 	private place: FaultPlace = SETUP;
 	// whether the Logbook says a person stopped this Build yet
@@ -2448,11 +2448,12 @@ class FeatureRun {
 				});
 				this.note({ kind: 'handed', to: 'needsInfo', why, cause });
 				// the comment notifies now; needs info and the Status note come as the run lets go (`pullEnd`), so a run that dies before then still shows working
-				this.feedbackAsk = { ...thrownAwayAsk(end), next };
+				const ask: Ask = { ...thrownAwayAsk(end), next };
+				this.feedbackHand = { signal: 'needsInfo', why, ask };
 				await postAsk(deps.tracker, {
 					to: this.feature.id,
 					feature: this.feature.id,
-					ask: this.feedbackAsk,
+					ask,
 					cause,
 					session: this.session
 				});
@@ -4111,8 +4112,8 @@ class FeatureRun {
 		const blocking = stops
 			? this.blockingRecord(left, { red: red !== null, repeated: last.kind === 'repeated' })
 			: {};
-		// every move the run hands a person, one Hand-back step each, in the fixed order of `STEP_RANK`: the first one's Cause is the hand-back's, and gives its Signal, sentence and comment
-		const moves = rankSteps([
+		// what the run's end hands a person, one Hand-back step each
+		const atEnd: readonly Move[] = [
 			...(stops
 				? [
 						move('stop', {
@@ -4129,7 +4130,15 @@ class FeatureRun {
 				? [move('review', { cause: 'review', issues: settledBy(review) })]
 				: []),
 			...(noteName === null ? [] : [move('note', { cause: 'note', workflow: noteName })])
-		]);
+		];
+		// a Feedback round thrown away earlier in the run handed the Feature back as it ended, so on its own it asks nothing new here (`pullEnd`); beside another move it is a step too, as its request still stands
+		const { feedbackHand } = this;
+		// every move, in the fixed order of `STEP_RANK`: the first one's Cause is the hand-back's, and gives its Signal, sentence and comment
+		const moves = rankSteps(
+			atEnd.length === 0 || feedbackHand === null
+				? atEnd
+				: [...atEnd, move('feedback', { cause: 'changes' })]
+		);
 		const firstMove = moves[0]?.from ?? null;
 		const handedIn = (tense: Tense) =>
 			firstMove === 'stop'
@@ -4138,9 +4147,13 @@ class FeatureRun {
 					? tripwireSentence(tripped.length, tense)
 					: firstMove === 'review' && open !== null
 						? reviewSentence(open, tense)
-						: firstMove === 'note' && noteName !== null
-							? noteSentence(noteName, tense)
-							: null;
+						: firstMove === 'feedback' && feedbackHand !== null
+							? tense === 'now'
+								? feedbackHand.ask.sentence
+								: asClause(feedbackHand.ask.sentence)
+							: firstMove === 'note' && noteName !== null
+								? noteSentence(noteName, tense)
+								: null;
 		// the branch was pushed, so its head is the draft's
 		const head = await this.tree.head();
 		// read from the branch's Ticket commits, so a Ticket an earlier run built is listed too
@@ -4164,7 +4177,7 @@ class FeatureRun {
 		).length;
 		// the first move gives the Signal the hand-back leaves on
 		const handBack: HandBack =
-			firstMove === 'stop'
+			firstMove === 'stop' || firstMove === 'feedback'
 				? 'needsInfo'
 				: firstMove === 'tripwire' || firstMove === 'review'
 					? 'human'
@@ -4172,7 +4185,7 @@ class FeatureRun {
 						? 'note'
 						: paused !== null
 							? 'paused'
-							: this.feedbackAsk !== null
+							: feedbackHand !== null
 								? 'needsInfo'
 								: 'none';
 		const leftToAPerson: LeftToAPerson = {
@@ -4354,6 +4367,8 @@ class FeatureRun {
 			hand = this.handTripwire(pull, tripped);
 		} else if (first?.from === 'review' && open !== null && review !== null && review !== 'off') {
 			hand = this.handReview(pull, open, review);
+		} else if (first?.from === 'feedback') {
+			hand = feedbackHand;
 		} else if (first?.from === 'note' && noteName !== null) {
 			hand = this.handNote(pull, noteName, box !== null);
 		}
@@ -4451,10 +4466,10 @@ class FeatureRun {
 	): FeatureEnd {
 		if (ask !== null) return this.askEnd(ask.signal, ask.ask, ask.cause, ask.faults, ask.steps);
 		// a pause still puts the Go back
-		if (this.feedbackAsk !== null) {
+		if (this.feedbackHand !== null) {
 			return {
-				signal: paused === null ? 'needsInfo' : 'go',
-				note: this.waitingNote(this.feedbackAsk, 'changes')
+				signal: paused === null ? this.feedbackHand.signal : 'go',
+				note: this.waitingNote(this.feedbackHand.ask, 'changes')
 			};
 		}
 		// the note reads Paused, now with its pull request
@@ -4554,7 +4569,7 @@ class FeatureRun {
 		paused: string | null
 	): string {
 		if (handedFor !== null) return this.said(handedFor);
-		if (this.feedbackAsk !== null) return this.said(asClause(this.feedbackAsk.sentence));
+		if (this.feedbackHand !== null) return this.said(asClause(this.feedbackHand.ask.sentence));
 		if (paused !== null) return this.said(`it paused because ${clause(paused)}.`);
 		return this.said(this.builtSentence('then'));
 	}

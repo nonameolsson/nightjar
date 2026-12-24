@@ -103,7 +103,7 @@ export interface Settling {
 	readonly branch: () => Promise<BranchNow>;
 }
 
-// Which steps of a hand-back still wait on a person, and which a person has done, before the build a Go asks for (docs/adr/0064). Only a step Nightjar can see done waits: a Review's person's issues that have Choices, each done by a pick or by a change of its file, and a Tripwire's files, each done by Keep or Undo, by a change of the file, or by naming it. Any other step is for the build to tell, so it is in neither list.
+// Which steps of a hand-back still wait on a person, and which a person has done, before the build a Go asks for (docs/adr/0064). Only a step Nightjar can see done waits: a Review's person's issues that have Choices, each done by a pick or by a change of its file, and a Tripwire's files, each done by Keep or Undo, by a change of the file, or by naming it. Any other step is for the build to tell, so it is in neither list; nor is a Review whose issues with Choices are all done while one with none is left, as Nightjar cannot see that one settled.
 export async function settledSteps(
 	handed: NonNullable<ReturnType<typeof handedSteps>>,
 	o: Settling
@@ -115,12 +115,14 @@ export async function settledSteps(
 	for (const step of handed.steps) {
 		let left: boolean;
 		if (step.cause === 'review') {
-			const pickable = personsOf(step, handed.open).filter((i) => i.question !== undefined);
+			const persons = personsOf(step, handed.open);
+			const pickable = persons.filter((i) => i.question !== undefined);
 			if (pickable.length === 0) continue;
 			const picked = await o.picked();
 			const unpicked = pickable.filter((i) => !picked.has(i.question ?? ''));
 			const since = unpicked.length === 0 ? undefined : (await branch()).since;
 			left = unpicked.some((i) => i.path === undefined || since?.has(i.path) !== true);
+			if (!left && pickable.length < persons.length) continue;
 		} else if (step.cause === 'tripwire') {
 			const uncalled = (step.tripwires ?? []).filter(
 				(t) => !handed.called.has(t.file) && !o.named(t.file)
