@@ -76,13 +76,28 @@ describe('readUpcoming', () => {
 				assignees: ['ann'],
 				signals: ['go']
 			})
-			.add({ id: '9', title: 'Home', assignees: ['ann'], signals: ['go'] });
+			.add({ id: '9', title: 'Home', assignees: ['ann'], signals: ['go'] })
+			// and those that wait on the person, whose cards hold the Go only in the Home repo
+			.add({ id: 'o/other#10', title: 'Audit', assignees: ['ann'], signals: ['human'] })
+			.add({
+				id: '11',
+				title: 'Imports',
+				body: '**Repo:** o/third',
+				assignees: ['ann'],
+				signals: ['human']
+			})
+			.add({ id: '12', title: 'Exports', assignees: ['ann'], signals: ['human'] });
 		const got = await readUpcoming({ tracker, person: 'ann' }, () => at);
 		const repos = new Map(got.queue.map((q) => [q.id, q.repo]));
 		expect(repos.get('o/other#7')).toBe('o/other');
 		expect(repos.get('o/other#8')).toBe('o/third');
 		expect(repos.get('9')).toBeUndefined();
 		expect(repos.size).toBe(3);
+		const waiting = new Map(got.waiting.map((w) => [w.id, w.repo]));
+		expect(waiting.get('o/other#10')).toBe('o/other');
+		expect(waiting.get('11')).toBe('o/third');
+		expect(waiting.get('12')).toBeUndefined();
+		expect(waiting.size).toBe(3);
 	});
 
 	it('reads the Queue and Waiting on you, with Ticket counts, and writes nothing', async () => {

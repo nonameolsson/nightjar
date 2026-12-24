@@ -158,12 +158,20 @@ export interface TrackerLists {
 	readonly fault: ReadFault | null;
 }
 
+// The repo a Feature builds in: its `**Repo:**` line's, else the repo it lives in, where the Tracker reads many (docs/adr/0026); nothing for one that names neither, which builds in the Home repo.
+function repoNamed(f: Feature): { readonly repo?: string } {
+	const named = repoOf(f.body);
+	const repo = named !== null && 'repo' in named ? named.repo : repoOfItem(f.id);
+	return repo === null ? {} : { repo };
+}
+
 // A Feature that waits on the person, in the words the run writes to status.json.
 const waitingItem = (f: WaitingFeature): WaitingItem => ({
 	kind: 'feature',
 	id: f.id,
 	title: f.title,
-	why: f.signal === 'needsInfo' ? NEEDS_INFO : NEEDS_A_PERSON
+	why: f.signal === 'needsInfo' ? NEEDS_INFO : NEEDS_A_PERSON,
+	...repoNamed(f)
 });
 
 const samePerson = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -307,12 +315,7 @@ export async function readUpcoming(
 		const note = notes.get(w.id);
 		return note === undefined ? w : { ...w, note };
 	});
-	const queue = features.map((f): Queued => {
-		const named = repoOf(f.body);
-		// the repo a Feature builds in: its `**Repo:**` line's, else the repo it lives in, where the Tracker reads many (docs/adr/0026)
-		const repo = named !== null && 'repo' in named ? named.repo : repoOfItem(f.id);
-		return { id: f.id, title: f.title, ...(repo === null ? {} : { repo }) };
-	});
+	const queue = features.map((f): Queued => ({ id: f.id, title: f.title, ...repoNamed(f) }));
 	// the Queue and Waiting on you hold a Feature the Tracker shows with the Go or a hand-back, which no run left Stranded
 	const listed = new Set([...queue, ...waiting].map((f) => f.id));
 	// the Features a card marks "Waits on Feature #N" can stand on: the Shelf's with Tickets or alone, and those with an open pull request, which stand in Pull request

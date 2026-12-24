@@ -10,7 +10,7 @@ import { watchFactory } from './factory-watch.js';
 import type { Env } from './git.js';
 import { lastRepo, ledgerPath, readEntries } from './ledger.js';
 import { localDay, onNoFeature, sessionEndOf, type Entry } from './spend.js';
-import { inProject, namesRepo, repoOfItem } from './repo-line.js';
+import { inProject, namesRepo, repoOfItem, sameRepo } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
 import { DEFAULT_REVIEW_FIX_ROUNDS, loadConfig, publishOn } from './config.js';
 import {
@@ -1258,6 +1258,8 @@ interface WaitingCard extends FeatureCard {
 	readonly handBack?: HandBack;
 	// the failed run, while status.json's recent events hold it
 	readonly done?: Completed;
+	// the repo it builds in, as the Tracker's read says it; absent for one that names none, which builds in the Home repo
+	readonly repo?: string;
 	// what the person has done on a hand-back of several steps (`withSettled`)
 	readonly settled?: Settled;
 }
@@ -1717,6 +1719,7 @@ function features(
 				id: i.id,
 				title: i.title,
 				why: i.why,
+				...(i.repo === undefined ? {} : { repo: i.repo }),
 				...(handBack === undefined ? {} : { handBack }),
 				...(stopped === undefined ? {} : { stoppedStages: stopped }),
 				waitingTickets: [],
@@ -3836,6 +3839,10 @@ function endedInEvery(root: string, repos: readonly RecordedRepo[]): ItemId[] {
 	return [...ended];
 }
 
+// The Home repo's name: as the runs recorded it, else as its ledger names it, else its folder's
+const homeNameOf = (root: string, fleet: FleetOptions): string =>
+	fleet.repos.find((r) => r.root === root)?.name ?? lastRepo(ledgerPath(root)) ?? basename(root);
+
 // The repos the Fleet lists (docs/adr/0022): the Home repo, whose `view` and `all` are the page's own, each other repo the person's runs have built in, read through its own .factory/ and the Tracker the Home repo reads, and each repo that only a Queued Feature names, which the run has not fetched yet. A Feature of the Queue goes to the repo its `**Repo:**` line names, else to the Home repo. A repo whose folder is gone, or whose .factory/ cannot be read, lists the Queued Builds the Tracker names and says why it lists no more.
 function fleetRepos(
 	root: string,
@@ -3851,8 +3858,7 @@ function fleetRepos(
 		...(c.title === undefined ? {} : { title: c.title }),
 		repo: named.get(c.id)
 	}));
-	const homeName =
-		fleet.repos.find((r) => r.root === root)?.name ?? lastRepo(ledgerPath(root)) ?? basename(root);
+	const homeName = homeNameOf(root, fleet);
 	const others = new Map(fleet.repos.filter((r) => r.root !== root).map((r) => [r.root, r.name]));
 	const known = [
 		{ name: homeName, root, home: true },
@@ -3973,20 +3979,29 @@ function placedFeatures(
 	view: FactoryView,
 	tracker: TrackerLists | undefined,
 	opens: boolean,
-	code: PullsView | undefined
+	code: PullsView | undefined,
+	fleet: FleetOptions
 ) {
 	const lists = listsOf(view, tracker, opens);
 	const all = features(view, lists, code, {
 		publishes: publishes(root),
 		totals: featureTotals(root)
 	});
-	return { lists, all: withSettled(root, code, all) };
+	return { lists, all: withSettled(root, homeNameOf(root, fleet), code, all) };
 }
 
-// Each waiting Feature of several steps with what the person has done on them, so its card frees or holds Give the Go as its page does: the picks the page sent or the Code host shows, and the files with a Keep or Undo in its Logbook
-function withSettled(root: string, code: PullsView | undefined, all: Features): Features {
+// Each waiting Feature of several steps with what the person has done on them, so its card frees or holds Give the Go as its page does: the picks the page sent or the Code host shows, and the files with a Keep or Undo in its Logbook. A Feature that builds or lives in another repo has neither here, and its page takes neither, so its card holds no Go (docs/adr/0064).
+function withSettled(
+	root: string,
+	home: string,
+	code: PullsView | undefined,
+	all: Features
+): Features {
+	const elsewhere = (card: WaitingCard) =>
+		[card.repo, repoOfItem(card.id)].some((r) => r != null && !sameRepo(r, home));
 	const mark = (card: WaitingCard): WaitingCard => {
 		if (cardSteps(card).length < 2) return card;
+		if (elsewhere(card)) return { ...card, settled: { picked: null, called: null } };
 		const picked = new Set([
 			...sentReplies(root, card.id).keys(),
 			...pickedOnCodeHost(code, card.id)
@@ -4011,7 +4026,7 @@ function fleetNow(
 	code: PullsView | undefined,
 	fleet: FleetOptions
 ): { repos: FleetRepo[]; goes: Set<string> } {
-	const { all } = placedFeatures(root, view, tracker, opens, code);
+	const { all } = placedFeatures(root, view, tracker, opens, code, fleet);
 	return {
 		repos: fleetRepos(root, view, all, links, tracker, fleet),
 		goes: new Set((all.queue ?? []).map((c) => c.id))
@@ -4045,7 +4060,7 @@ function drawPanels(
 	fleet: FleetOptions,
 	survey: Omit<SurveyMaking, 'links'> = NO_MAKING
 ): { panels: Html; counts: SideCounts } {
-	const { lists, all: placed } = placedFeatures(root, view, tracker, opens, code);
+	const { lists, all: placed } = placedFeatures(root, view, tracker, opens, code, fleet);
 	// the Fleet's Queued Builds are the Features the Queue holds as the page knows it: none while a stopped run's file is all it has, as the Board's Queue is
 	const repos = fleetRepos(root, view, placed, links, tracker, fleet);
 	// the Home repo's Builds are read once for the drawing, and every card names its Feature's latest one
@@ -4116,7 +4131,7 @@ function sideCountsNow(
 	code: PullsView | undefined,
 	fleet: FleetOptions
 ): SideCounts {
-	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
+	const { lists, all } = placedFeatures(root, view, tracker, opens, code, fleet);
 	const repos = fleetRepos(root, view, all, links, tracker, fleet);
 	return sideCountsOf(view, all, lists, repos, fleet);
 }

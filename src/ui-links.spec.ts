@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { endedInHtml, fileDiffHref, linksFor, NO_LINKS } from './ui-links.js';
-import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -134,9 +133,8 @@ describe('endedInHtml', () => {
 
 describe('fileDiffHref', () => {
 	it("links a file's change on a GitHub pull request by the SHA-256 of its path, and on Azure DevOps by the path", () => {
-		const sha = createHash('sha256').update('package.json').digest('hex');
 		expect(fileDiffHref('https://github.com/o/app/pull/9', 'package.json')).toBe(
-			`https://github.com/o/app/pull/9/files#diff-${sha}`
+			'https://github.com/o/app/pull/9/files#diff-7ae45ad102eab3b6d7e7896acd08c427a9b25b346470d7bc6507b6481575d519'
 		);
 		expect(fileDiffHref('https://dev.azure.com/o/p/_git/app/pullrequest/12', 'src/a b.ts')).toBe(
 			'https://dev.azure.com/o/p/_git/app/pullrequest/12?_a=files&path=%2Fsrc%2Fa%20b.ts'

@@ -7,7 +7,6 @@ import { Idiomorph, STAND_IN_DOM } from './fakes/browser.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
-import { createHash } from 'node:crypto';
 import type { LatestBuild } from './builds.js';
 import type { HandBackStep } from './cause.js';
 import { html } from './html.js';
@@ -890,8 +889,9 @@ describe("a hand-back's steps", () => {
 			expect(tripwire).toContain(
 				'<span class="lb-q">Keep or undo <code>package.json</code></span><span class="lb-st">Tripwire</span>'
 			);
-			const diff = `https://github.com/o/app/pull/9/files#diff-${createHash('sha256').update('package.json').digest('hex')}`;
-			expect(tripwire).toContain(`<a class="ext" href="${diff}"`);
+			expect(tripwire).toContain(
+				'<a class="ext" href="https://github.com/o/app/pull/9/files#diff-7ae45ad102eab3b6d7e7896acd08c427a9b25b346470d7bc6507b6481575d519"'
+			);
 			// the Go comes after the steps, drawn and held, with why in words; its own button is not offered
 			const move = page.split('<h3 class="lb-label" id="lb-move">Then the Go</h3>')[1] ?? '';
 			expect(page.indexOf('Then the Go')).toBeGreaterThan(page.indexOf('data-cause="tripwire"'));

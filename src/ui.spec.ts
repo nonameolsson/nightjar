@@ -2006,12 +2006,16 @@ describe('nightjar ui board', () => {
 			issue: (id: string) => `https://github.com/o/app/issues/${id}`
 		};
 		// #4 was handed back with a Review question and a Tripwire on `package.json`; #5 with a Tripwire alone, as a hand-back of one step
-		const drawn = (over: Pick<HandBack, 'cause' | 'open' | 'steps'> = {}) => {
+		// The second argument gives the first another id, or the repo the Tracker's read says it builds in
+		const drawn = (
+			over: Pick<HandBack, 'cause' | 'open' | 'steps'> = {},
+			{ id = '4', repo }: { readonly id?: string; readonly repo?: string } = {}
+		) => {
 			const file = status();
 			file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
 			file.happened({
 				kind: 'needs-info',
-				feature: '4',
+				feature: id,
 				ticket: null,
 				why: 'its Review left issues for a person to settle',
 				next: ['Settle it.'],
@@ -2043,7 +2047,13 @@ describe('nightjar ui board', () => {
 				last: {
 					queue: [],
 					waiting: [
-						{ kind: 'feature', id: '4', title: 'Exports', why: 'needs a person' },
+						{
+							kind: 'feature',
+							id,
+							title: 'Exports',
+							why: 'needs a person',
+							...(repo === undefined ? {} : { repo })
+						},
 						{ kind: 'feature', id: '5', title: 'Imports', why: 'needs a person' }
 					],
 					trackerCannotList: false,
@@ -2057,7 +2067,11 @@ describe('nightjar ui board', () => {
 				root,
 				readFactory(root, { alive: () => true, now: () => at }),
 				links,
-				tracker
+				tracker,
+				false,
+				undefined,
+				undefined,
+				{ repos: [{ name: 'o/app', root }], now: at }
 			);
 		};
 		const line =
@@ -2134,6 +2148,30 @@ describe('nightjar ui board', () => {
 				expect(shown).not.toContain('go-held');
 				expect(shown).toContain('aria-label="Give the Go to #4 on GitHub"');
 			}
+		});
+
+		it('holds no Go for a Feature of another repo, whose picks and calls the page neither takes nor reads', () => {
+			for (const away of [
+				// its `**Repo:**` line names another repo
+				{ id: '4', repo: 'o/other' },
+				// it lives in another repo, and builds there or in the Home repo
+				{ id: 'o/other#4', repo: 'o/other' },
+				{ id: 'o/other#4', repo: 'o/app' }
+			]) {
+				const page = drawn({}, away);
+				for (const shown of [
+					rowOf(page, away.id),
+					cardOf(page, 'Exports'),
+					tableRowOf(page, 'Exports')
+				]) {
+					// its steps are still listed
+					expect(shown).toContain(line);
+					expect(shown).not.toContain('go-held');
+					expect(shown).toContain('aria-label="Give the Go to ');
+				}
+			}
+			// one whose line names the Home repo is the Home repo's
+			expect(rowOf(drawn({}, { repo: 'o/app' }), '4')).toContain(held);
 		});
 
 		it('offers no Answer for a step that waits on Blocking Features, as it asks no question', () => {
