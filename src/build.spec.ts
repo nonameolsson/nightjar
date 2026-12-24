@@ -87,6 +87,7 @@ import { memoryWorktrees, type MemoryWorktrees } from './fakes/worktree.js';
 import {
 	faultStep,
 	featureAfterRunStep,
+	featureContractStep,
 	loneContractStep,
 	nextStepText,
 	noteStep,
@@ -2290,6 +2291,8 @@ describe('the Preflight', () => {
 					await world.tracker.removeSignal('1', signal);
 				}
 				await world.tracker.addSignal('1', 'go');
+				// a Ticket handed back gets its ready Signal again, as its Next step says: with none to build, the run would hand the Feature back first
+				await world.tracker.addSignal('2', 'ready');
 				await buildFeature(deps(world), on(world), '1');
 				const [first, second] = askedOf(world, 'preflight');
 				expect(askedOf(world, 'preflight')).toHaveLength(2);
@@ -3439,7 +3442,7 @@ describe('buildFeature', () => {
 		const item = world.tracker.items.get('2');
 		if (item) world.tracker.items.set('2', { ...item, body: 'Just do it.' });
 		world.asked.length = 0;
-		await buildFeature(deps(world), setup(world), '1');
+		await buildFeature(deps(world), setup(world), '1', { asked: 'review-7' });
 
 		expect(askedOf(world, 'build').map((r) => r.ticket.id)).not.toContain('2');
 		expect(world.tracker.signalsOf('2')).toEqual(['needsInfo']);
@@ -3453,7 +3456,7 @@ describe('buildFeature', () => {
 		if (item) world.tracker.items.set('2', { ...item, body: '**Model:**\nJust do it.' });
 		expect(world.tracker.signalsOf('2')).toContain('ready');
 		world.asked.length = 0;
-		await buildFeature(deps(world), setup(world), '1');
+		await buildFeature(deps(world), setup(world), '1', { asked: 'review-7' });
 
 		expect(world.tracker.signalsOf('2')).not.toContain('ready');
 		const said = world.tracker.said('2').join('\n');
@@ -7299,7 +7302,8 @@ describe('a comment that stands on its own when a person is needed', () => {
 			const world = makeWorld();
 			const item = world.tracker.items.get('2');
 			if (item) world.tracker.items.set('2', { ...item, body: 'Just do it.' });
-			await buildFeature(deps(world), setup(world), '1');
+			// a Feedback round's build hands each Ticket back as it reaches it: a claim with the Go hands the Feature back first
+			await buildFeature(deps(world), setup(world), '1', { asked: 'review-7' });
 			const [comment = ''] = waitingOn(world, '2');
 			expect(comment).toMatch(/^\*\*Waiting on you\*\*: Nightjar did not start this Ticket: /);
 			expect(comment).toContain('Acceptance criteria');
@@ -14245,6 +14249,8 @@ describe('a Ticket that fails the Ticket contract', () => {
 	};
 	const FAULT = 'It has no "Acceptance criteria" heading with a checklist under it';
 	const preflightOn = (world: World) => setup(world, { preflight: { enabled: true } });
+	// a Feedback round's build, which has no Go and hands each Ticket back as it reaches it
+	const askedFor = { asked: 'review-7' };
 	// a lone issue: no sub-issues, so its body is its own Ticket
 	const lone = (world: World, body = 'Just do it.') => {
 		world.tracker.add({
@@ -14259,7 +14265,7 @@ describe('a Ticket that fails the Ticket contract', () => {
 	it('is handed back with the Cause contract, labelled Ticket to fix, in the event, the Logbook and the Status note', async () => {
 		const world = makeWorld();
 		bodyless(world, '2');
-		await buildFeature(deps(world), setup(world), '1');
+		await buildFeature(deps(world), setup(world), '1', askedFor);
 
 		expect(world.happened).toContainEqual(
 			expect.objectContaining({ kind: 'needs-info', ticket: '2', cause: 'contract' })
@@ -14277,7 +14283,7 @@ describe('a Ticket that fails the Ticket contract', () => {
 	it('gives a Ticket of a Feature its own hand-back, and names the Ticket and its fault in the Feature’s comment, which tells the person to fix the Ticket’s body', async () => {
 		const world = makeWorld();
 		bodyless(world, '2');
-		await buildFeature(deps(world), setup(world), '1');
+		await buildFeature(deps(world), setup(world), '1', askedFor);
 
 		const [own = ''] = waitingOn(world, '2');
 		expect(own).toContain('Nightjar did not start this Ticket');
@@ -14362,7 +14368,7 @@ describe('a Ticket that fails the Ticket contract', () => {
 			const world = makeWorld();
 			lone(world);
 			world.trees.commitAsPerson(join(base, 'worktrees', '9-fix-the-typo'), 'Mine', 'mine.txt');
-			const got = await buildFeature(deps(world), setup(world), '9');
+			const got = await buildFeature(deps(world), setup(world), '9', askedFor);
 
 			expect(got).toMatchObject({ kind: 'pull' });
 			const step = nextStepText(loneContractStep(DEFAULT_SIGNAL_NAMES));
@@ -14405,34 +14411,128 @@ describe('a Ticket that fails the Ticket contract', () => {
 		});
 	});
 
-	describe('before the Preflight', () => {
-		it('hands a Feature back with no Preflight Session when every Ticket the run would start fails', async () => {
+	describe('as a run takes the Feature with the Go', () => {
+		const logged = (world: World, id = '1') =>
+			(world.logbook.read(id) ?? []).flatMap((e) => (e.kind === 'handed' ? [e] : []));
+		const without = (world: World, id: string, signal: Signal) => {
+			const item = world.tracker.items.get(id);
+			if (item) {
+				const signals = item.signals.filter((s) => s !== signal);
+				world.tracker.items.set(id, { ...item, signals });
+			}
+		};
+		// setup and the worktree it would run in, neither of which a hand-back at claim reaches
+		const watched = (world: World) => {
+			const reached: string[] = [];
+			const inner = deps(world);
+			const watching: Deps = {
+				...inner,
+				openWorktree: (...args) => {
+					reached.push('worktree');
+					return inner.openWorktree(...args);
+				}
+			};
+			return { reached, deps: watching };
+		};
+
+		it('hands it back before any worktree, setup or Session when a Ticket has no acceptance criteria, naming the Ticket and the missing section', async () => {
+			const world = makeWorld();
+			bodyless(world, '3');
+			const seen = watched(world);
+			const got = await buildFeature(
+				seen.deps,
+				setup(world, { preflight: { enabled: true }, setupCommand: 'npm ci' }),
+				'1'
+			);
+
+			expect(got).toMatchObject({ kind: 'nothing' });
+			expect(seen.reached).toEqual([]);
+			expect(world.asked).toEqual([]);
+			expect(ledger(world)).toEqual([]);
+			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+			const comments = world.tracker.said('1');
+			expect(comments).toHaveLength(1);
+			const [comment = ''] = comments;
+			expect(comment).toMatch(/^\*\*Waiting on you\*\*: Nightjar built nothing: this Feature/);
+			expect(comment).toContain(`- #3: ${FAULT}`);
+			expect(comment).not.toContain('#2:');
+			expect(comment).toContain(nextStepText(featureContractStep(DEFAULT_SIGNAL_NAMES)));
+			const note = world.tracker.note('1') ?? '';
+			expect(note).toContain('**Cause**: Ticket to fix');
+			expect(note).toContain(`- #3: ${FAULT}`);
+			// the Tickets keep their Signals, so the Go on the Feature is the one to give again
+			expect(world.tracker.signalsOf('3')).toEqual(['ready']);
+			expect(world.tracker.said('3')).toEqual([]);
+			expect(logged(world)).toEqual([
+				expect.objectContaining({ to: 'needsInfo', cause: 'contract' })
+			]);
+			expect(logged(world)[0]?.why).toContain(`#3: ${FAULT}`);
+		});
+
+		it('lists each fault of each Ticket on a line of its own', async () => {
 			const world = makeWorld();
 			bodyless(world, '2');
 			bodyless(world, '3');
+			await buildFeature(deps(world), setup(world), '1');
+
+			const [comment = ''] = world.tracker.said('1');
+			expect(comment).toMatch(new RegExp(`\\n- #\\d: ${FAULT}[^\\n]*\\n- #\\d: ${FAULT}`));
+		});
+
+		it('builds a Feature whose Tickets pass', async () => {
+			const world = makeWorld();
 			const got = await buildFeature(deps(world), preflightOn(world), '1');
 
-			expect(got).toMatchObject({ kind: 'nothing' });
-			expect(askedOf(world, 'preflight')).toEqual([]);
-			expect(world.asked).toEqual([]);
-			expect(ledger(world).filter((e) => e.step === 'preflight')).toEqual([]);
-			expect(handedCauses(world)).toContain('contract');
+			expect(got).toMatchObject({ kind: 'pull' });
+			expect(askedOf(world, 'preflight')).toHaveLength(1);
+			expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2', '3']);
+			expect(logged(world)).toEqual([]);
 		});
 
-		it('runs the Preflight as before when one Ticket meets the contract', async () => {
+		it('builds the other Tickets when one lacks the ready Signal', async () => {
 			const world = makeWorld();
-			// #3 waits for #2, so #2 is the one Ticket the run would start, and it meets the contract
-			bodyless(world, '3');
-			await buildFeature(deps(world), preflightOn(world), '1');
+			without(world, '3', 'ready');
+			await buildFeature(deps(world), setup(world), '1');
 
-			expect(askedOf(world, 'preflight')).toHaveLength(1);
 			expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2']);
+			expect(handedCauses(world)).not.toContain('contract');
 		});
 
-		it('runs the Preflight as before when every Ticket meets the contract', async () => {
+		it('builds the other Tickets when one a person builds has no acceptance criteria, as it skips that one', async () => {
 			const world = makeWorld();
+			bodyless(world, '3');
+			without(world, '3', 'ready');
+			await world.tracker.addSignal('3', 'human');
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2']);
+			expect(handedCauses(world)).not.toContain('contract');
+		});
+
+		it('hands it back when no Ticket can be built for want of the ready Signal', async () => {
+			const world = makeWorld();
+			without(world, '2', 'ready');
+			without(world, '3', 'ready');
 			await buildFeature(deps(world), preflightOn(world), '1');
-			expect(askedOf(world, 'preflight')).toHaveLength(1);
+
+			expect(world.asked).toEqual([]);
+			const [comment = ''] = world.tracker.said('1');
+			expect(comment).toContain('- #2: It does not carry the ready Signal');
+			expect(comment).toContain('- #3: It does not carry the ready Signal');
+		});
+
+		it('hands a lone issue back the same way, before any worktree or Session', async () => {
+			const world = makeWorld();
+			lone(world);
+			const seen = watched(world);
+			const got = await buildFeature(seen.deps, setup(world, { setupCommand: 'npm ci' }), '9');
+
+			expect(got).toMatchObject({ kind: 'nothing' });
+			expect(seen.reached).toEqual([]);
+			expect(world.asked).toEqual([]);
+			const [comment = ''] = world.tracker.said('9');
+			expect(comment).toContain(`- ${FAULT}`);
+			expect(logged(world, '9')[0]?.why).toContain(FAULT);
 		});
 	});
 });
@@ -16502,8 +16602,7 @@ describe('a Session the usage limit cut off is resumed after the reset', () => {
 	it('throws the work away when the Ticket it was cut on is no longer the next to build', async () => {
 		const world = makeWorld();
 		await cutInBuild(world);
-		const ticket = world.tracker.items.get('2');
-		if (ticket) world.tracker.items.set('2', { ...ticket, signals: [] });
+		world.tracker.close('2');
 		await buildFeature(runOf(world, 'b'), setup(world), '1');
 
 		expect(askedOf(world, 'build').filter((r) => r.cut !== undefined)).toEqual([]);

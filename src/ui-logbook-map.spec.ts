@@ -2317,4 +2317,16 @@ describe('the run card', () => {
 		// a part with Sessions keeps every figure
 		expect(card).toContain('<dt>Cost</dt>');
 	});
+
+	it('puts the move of a Go from a Ticket in the Start part, as the Source’s standing Go is', () => {
+		const parts = partsOf(
+			book(
+				decision({ kind: 'goMoved', from: '41', by: 'cat' }),
+				decision({ kind: 'ticketStarted', ticket: '1' })
+			),
+			null
+		);
+		expect(parts[0]?.name).toBe(parts.find((p) => p.items.length > 0 && p.kind === 'start')?.name);
+		expect(parts.some((p) => p.kind === 'start' && p.items.length === 1)).toBe(true);
+	});
 });

@@ -172,6 +172,7 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		note({ kind: 'standingGo', source: 'alerts', owner: 'bob' });
 		note({ kind: 'happenedAgain', source: 'alerts', times: 2 });
 		note({ kind: 'resolved', source: 'alerts' });
+		note({ kind: 'goMoved', from: '41', by: 'cat', already: true });
 		note({
 			kind: 'feedbackRound',
 			end: 'answered',
@@ -195,10 +196,12 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 			'standingGo',
 			'happenedAgain',
 			'resolved',
+			'goMoved',
 			'feedbackRound',
 			'pullFix'
 		]);
-		expect(entries?.[4]).toMatchObject({ left: [{ id: 'review:2' }], session: 'session-4' });
+		expect(entries?.[4]).toMatchObject({ kind: 'goMoved', from: '41', by: 'cat', already: true });
+		expect(entries?.[5]).toMatchObject({ left: [{ id: 'review:2' }], session: 'session-4' });
 	});
 
 	it('gives back the round of a Step that goes round, and the limits its build named, as written', () => {

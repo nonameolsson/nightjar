@@ -159,8 +159,25 @@ export interface Tracker {
 	mirrorStanding?(id: ItemId, standing: MirroredStanding): Promise<void>;
 	// optional, so a Tracker module written before it still loads: the Feature that owns the item, read now: the item itself when it is a Feature (GitHub: it has sub-issues; Azure DevOps: it is of the Feature's type), else its parent (GitHub: the sub-issue parent; Azure DevOps: the `Hierarchy-Reverse` link); null for an item with neither, such as a lone issue or a Ticket with no parent. The Blocking Features reader (src/blocking-features.ts) asks it of each open blocker outside a Feature; left out, a wait on another Feature names only the blocking item.
 	featureOf?(id: ItemId): Promise<Feature | null>;
-	// optional, so a Tracker module written before it still loads: many items read now in as few calls as the Tracker can (GitHub: one GraphQL query for each 50, and one more for the Tickets' blockers), each with what `feature` and `standing` give and, as `ask` says, what `comments` gives, its Tickets in outline, and the id of the Feature `featureOf` gives. `nightjar ui` reads its lists' Features, and the blockers of their Tickets, with it each minute, so its calls do not grow with them. An item the Tracker cannot read is left out. Left out, the page reads each item alone.
+	// optional, so a Tracker module written before it still loads: many items read now in as few calls as the Tracker can (GitHub: one GraphQL query for each 50, and one more for the Tickets' blockers), each with what `feature` and `standing` give and, as `ask` says, what `comments` gives, its Tickets in outline, and the id of the Feature `featureOf` gives. `nightjar ui` reads its lists' Features, and the blockers of their Tickets, with it each minute, so those calls do not grow with them; the page's Not building list still reads the Tickets of each Feature of the Queue with `tickets`, as it needs their bodies and Signals. An item the Tracker cannot read is left out. Left out, the page reads each item alone.
 	readMany?(ids: readonly ItemId[], ask: ManyAsk): Promise<Map<ItemId, ManyRead>>;
+	// optional, so a Tracker module written before it still loads: the open items that carry the Go, whoever they are assigned to, oldest first, each with its kind and assignees. `assignedFeatures` lists only the Features assigned to one person, so a Go on a Ticket, on an unassigned Feature or on another person's never shows there; `doctor` and the page's Your move name each such item as not building with this. Left out, they say they cannot see those.
+	carryingGo?(): Promise<GoCarrier[]>;
+	// optional, so a Tracker module written before it still loads: the login that last put the Go on the item `id`, or null when the Tracker keeps no record of who did. A run moves the Go that a trusted person put on a Ticket to its Feature (`trusts` says who is trusted); with a Tracker that lacks this read, or that answers null, it moves none, and `doctor` says it cannot tell who gave the Go.
+	goGivenBy?(id: ItemId): Promise<string | null>;
+}
+
+// An open item that carries the Go, as `carryingGo` lists it.
+export interface GoCarrier {
+	readonly id: ItemId;
+	readonly title: string;
+	readonly body: string;
+	// a Feature (it has Tickets; a Sweep counts as one here, told by its `**Repos:**` line), a Ticket of a Feature, or a lone issue
+	readonly kind: 'feature' | 'ticket' | 'lone';
+	// for a Ticket, the Feature that owns it; left out when it has no parent, or its parent is no Feature, or one this Tracker does not reach. A run moves the Ticket's Go to it, so never name another item.
+	readonly feature?: ItemId;
+	// the logins it is assigned to; empty for none
+	readonly assignees: readonly string[];
 }
 
 // What `readMany` reads of each item beyond its Feature and its Standing.
