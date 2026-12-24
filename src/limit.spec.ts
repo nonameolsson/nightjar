@@ -48,6 +48,14 @@ describe('pauseWords', () => {
 		expect(pauseWords(late, NOW, 'Europe/Stockholm')).toContain('It resets at Tue 1 Dec 00:30');
 	});
 
+	it('promises no build before tomorrow where the Daily limit is reached too, unless the reset is later still', () => {
+		expect(pauseWords(pause(), NOW, 'UTC', true)).toContain(
+			'It resets at 14:50 (in 2 h 55 min), but your Daily limit is reached too, so no new build starts before tomorrow.'
+		);
+		const weekly = pause({ window: 'weekly', reset: '2026-12-03T09:00:00.000Z' });
+		expect(pauseWords(weekly, NOW, 'UTC', true)).toBe(pauseWords(weekly, NOW, 'UTC'));
+	});
+
 	it('says what it does not know: the window, the reset', () => {
 		const words = pauseWords(pause({ window: null, fill: null, reset: null }), NOW);
 		expect(words).toContain(

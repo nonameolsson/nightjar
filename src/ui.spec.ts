@@ -165,8 +165,12 @@ describe('nightjar ui page', () => {
 
 	it.each([
 		[7.99, false, '$7.99 of $8.00'],
-		[8, true, '$8.00</b>, at the Daily limit of $8.00'],
-		[20.2, true, '$20.20</b>, over the Daily limit of $8.00']
+		[8, true, '$8.00</b>, <i class="over-mark" aria-hidden="true"></i>at the Daily limit of $8.00'],
+		[
+			20.2,
+			true,
+			'$20.20</b>, <i class="over-mark" aria-hidden="true"></i>over the Daily limit of $8.00'
+		]
 	])(
 		'marks the spend stat in amber, with a shape and a word, once spend reaches the limit (%s)',
 		async (spent, limit, text) => {
@@ -1998,7 +2002,7 @@ describe('nightjar ui board', () => {
 		expect(rowOf('Webhooks')).toContain(`<p class="move">${one}</p>`);
 		// other needs info says its Cause's label, then its Cause's move after it, so it reads without a tooltip
 		expect(rowOf('Imports')).toContain(
-			'<b class="clabel">Question to answer</b> <span class="cmove">Answer the questions on the Tracker, then give the Go again.</span>'
+			'<span class="cmove">Answer the questions on the Tracker, then give the Go again.</span>'
 		);
 		// and leads its drawer with that move
 		expect(drawerOf('5')).toContain('<p class="dline">Answer the questions on the Tracker.</p>');
@@ -2242,7 +2246,14 @@ describe('nightjar ui board', () => {
 				tripwires: [{ file: 'package.json', content: 'abc' }]
 			};
 			const lone = drawn({ cause: 'tripwire', open: [], steps: [tripwire] }, {}, true);
-			expect(today(lone)).toContain('data-cgoall="tripwire" data-ctargets="4 5"');
+			// a Tripwire is each Feature's own to read, so no press gives the Go to all of them
+			expect(today(lone)).not.toContain('data-cgoall');
+			const machine = drawn(
+				{ cause: 'machine', open: [], steps: [{ cause: 'machine' }] },
+				{},
+				true
+			);
+			expect(rowOf(machine, '4')).toContain('data-cgo="4"');
 			const several = drawn(
 				{ cause: 'tripwire', open: [], steps: [tripwire, { cause: 'note' }] },
 				{},
@@ -2256,7 +2267,7 @@ describe('nightjar ui board', () => {
 			const page = drawn();
 			const row = rowOf(page, '5');
 			expect(row).toContain(
-				'<b class="clabel">Tripwire</b> <span class="cmove">Read the Tripwires on the pull request'
+				'<b class="clabel">Tripwire</b> <span class="cwhy">It changes <code>package.json</code>, which a Tripwire guards.</span> <span class="cmove">Read its Tripwires: '
 			);
 			for (const shown of [row, cardOf(page, 'Imports'), tableRowOf(page, 'Imports')]) {
 				expect(shown).not.toContain('hsteps');
@@ -2305,7 +2316,7 @@ describe('nightjar ui board', () => {
 		expect(yours).toContain('Not building <i class="tally">2</i>');
 		expect(yours).toContain('href="https://github.com/o/app/issues/40"');
 		// a title is text, never markup
-		expect(yours).toContain('#40 Audit &#60;trail&#62;');
+		expect(yours).toContain('#40</a></b> Audit &#60;trail&#62;');
 		expect(yours).toContain('the Go is on Ticket #41; put it on its Feature, #40');
 		expect(yours).toContain('This Tracker cannot list the items that carry the Go');
 		expect(yours).not.toContain('Nothing needs you');

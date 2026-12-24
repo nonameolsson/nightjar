@@ -58,6 +58,23 @@ describe('bannersOf, the page’s read of a run', () => {
 		]);
 	});
 
+	it('says the Pause with the Daily limit in mind once today’s spend has reached it, and not before', () => {
+		const paused = (spentToday: number) => {
+			const file = new StatusFile({
+				path: join(root, '.factory', 'status.json'),
+				spend: { ...fileSpend(ledgerPath(root)), today: () => spentToday },
+				now: () => at,
+				pid: 42,
+				dailyUsd: 8
+			});
+			file.doing({ kind: 'paused', why: 'said when it paused', until: usage.reset, ...usage });
+			return bannersOf(view(), at, 'UTC')[0]?.text;
+		};
+		expect(paused(8)).toBe(pauseWords(usage, at, 'UTC', true));
+		expect(paused(8)).toContain('no new build starts before tomorrow');
+		expect(paused(7.99)).toBe(pauseWords(usage, at, 'UTC'));
+	});
+
 	it('counts "from now" from the clock it is given, not from when the run paused', () => {
 		status().doing({ kind: 'paused', why: 'x', until: usage.reset, ...usage });
 		const [soon] = bannersOf(view(), new Date('2026-11-10T11:00:00.000Z'), 'UTC');

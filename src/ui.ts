@@ -102,7 +102,7 @@ import {
 	type PullMark
 } from './ui-pull-facts.js';
 import { copyCommandForSession } from './session-copy.js';
-import { bannersOf, type PageBanner, type RunBanner } from './run-banner.js';
+import { bannersOf, loginPauseOfView, type PageBanner, type RunBanner } from './run-banner.js';
 import { NO_WEEK } from './last-week.js';
 import {
 	pidAlive,
@@ -177,6 +177,7 @@ import {
 	foldHtml,
 	goWaitsFor,
 	heldGoHtml,
+	stepFiles,
 	stepsLineHtml,
 	type Settled
 } from './ui-feature.js';
@@ -637,10 +638,22 @@ function heldBy(view: FactoryView): Held | null {
 	const state = runState(view);
 	if (state === 'off' || state === 'stopped') return state;
 	const status = view.status;
-	return state === 'paused' && status !== null && status.spentTodayUsd >= status.dailyUsd
+	return state === 'paused' &&
+		status !== null &&
+		status.spentTodayUsd >= status.dailyUsd &&
+		!pausedPastToday(view, status.at)
 		? 'dailyLimit'
 		: null;
 }
+
+// Whether a Pause on another limit than the Daily one, the run's own or the Claude login's, outlasts the day of `at`: its notice then says when the run goes on, and "before tomorrow" beside it would name an earlier time that is not true
+const pausedPastToday = (view: FactoryView, at: string): boolean =>
+	[pauseOf(view), loginPauseOfView(view)].some((pause) => {
+		if (pause === null || pause.limit === 'daily' || pause.limit == null) return false;
+		const until = new Date(pause.until ?? '');
+		const day = new Date(at);
+		return until > day && until.toDateString() !== day.toDateString();
+	});
 
 // How to start a run that is off or stopped
 const startIt = () => html`In this repo, run ${copyable('nightjar --watch')}`;
@@ -676,15 +689,18 @@ function yourMoveCount(all: Features, lists: Lists): number | undefined {
 	return (lists.known && all.waitingRead) || count > 0 ? count : undefined;
 }
 
+// The anchor of Today's Building band, which the run header links to
+const BUILDING_BAND = 'today-building';
+
 function cards(view: FactoryView, all: Features, lists: Lists): Html {
 	const status = view.status;
-	// at or past the daily limit (the run's own rule, `dayOver`), the stat takes the amber of Waiting on you with a mark of its own shape, and says "over" or "at" the Daily limit; the pause itself is the header's to say
+	// at or past the daily limit (the run's own rule, `dayOver`), the stat takes the amber of Waiting on you with a mark of its own shape before the words, never before the money, where a plus reads as a sum (Laws of UX: Law of Prägnanz), and says "over" or "at" the Daily limit; the pause itself is the header's to say
 	const limit = status !== null && status.spentTodayUsd >= status.dailyUsd;
 	const spent =
 		status === null
 			? html`no spend recorded`
 			: limit
-				? html`<i class="over-mark" aria-hidden="true"></i><b>${escape(dollars(status.spentTodayUsd))}</b>, ${status.spentTodayUsd > status.dailyUsd ? 'over' : 'at'} the Daily limit of ${escape(dollars(status.dailyUsd))}`
+				? html`<b>${escape(dollars(status.spentTodayUsd))}</b>, <i class="over-mark" aria-hidden="true"></i>${status.spentTodayUsd > status.dailyUsd ? 'over' : 'at'} the Daily limit of ${escape(dollars(status.dailyUsd))}`
 				: html`${escape(dollars(status.spentTodayUsd))} of ${escape(dollars(status.dailyUsd))}`;
 	const moves = yourMoveCount(all, lists);
 	// where it differs from the Waiting on you Mat's count, what the count is made of, in words, a title and the line a screen reader reads
@@ -702,9 +718,12 @@ function cards(view: FactoryView, all: Features, lists: Lists): Html {
 			: null;
 	const move =
 		made === null
-			? html`<div class="stat"><span>your move</span> <b data-moves="${moves ?? 0}">${moves === undefined ? '-' : moves}</b></div>`
-			: html`<div class="stat" title="${escape(`Your move ${String(moves ?? 0)}: ${made}`)}"><span>your move</span> <b data-moves="${moves ?? 0}">${moves ?? 0}</b> <span class="mix" data-mix><span aria-hidden="true">·</span><span class="sr">, made of</span> ${escape(made)}</span></div>`;
-	return html`<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>Tickets built today</span> <b>${view.builtToday}</b></div>${move}</section>`;
+			? html`<div class="stat moves"><span>your move</span> <b data-moves="${moves ?? 0}">${moves === undefined ? '-' : moves}</b></div>`
+			: html`<div class="stat moves" title="${escape(`Your move ${String(moves ?? 0)}: ${made}`)}"><span>your move</span> <b data-moves="${moves ?? 0}">${moves ?? 0}</b> <span class="mix" data-mix><span aria-hidden="true">·</span><span class="sr">, made of</span> ${escape(made)}</span></div>`;
+	// on Today, where the sidebar and the first band say that count already, what builds now stands in its place (src/styles/header.css), linked to its band, which a long Your move pushes below the window
+	const building = running(view) ? all.building.length : 0;
+	const now = html`<div class="stat building-now"><a class="open" href="#${BUILDING_BAND}" data-to="${BUILDING_BAND}">building now</a> <b>${building}</b></div>`;
+	return html`<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>Tickets built today</span> <b>${view.builtToday}</b></div>${move}${now}</section>`;
 }
 
 // What the Table can be filtered to, in the Build words (Draft opened, Failed, Handed back); the page script reads the keys from here. A key is the name of the Build state it filters to, and a row is held to its own Last Build (`data-lstate`) so the filter and the word beside the row agree.
@@ -984,6 +1003,12 @@ const pullLinkHtml = (url: string, text: Html = html`draft pull request`, plain 
 	safeUrl(url)
 		? html`<a class="act ext${plain ? ' plain' : ''}" href="${escape(url)}" ${EXTERNAL} data-place="pull">${text}</a>`
 		: escape(url);
+
+// A pull request by its number, the last of its url; "open it" where the url ends in none
+const pullNumberHtml = (url: string): Html => {
+	const n = /\/(\d+)\/?$/.exec(url)?.[1];
+	return n === undefined ? html`open it` : html`<span class="sr">pull request </span>#${escape(n)}`;
+};
 
 // What a Pull request card says it is asked: a person who asked for changes waits for the Go
 const CHANGES_REQUESTED = 'changes requested: give the Go';
@@ -2288,14 +2313,22 @@ const causeLabelHtml = (card: WaitingCard): Html =>
 // A Cause whose one step left is the Go: nothing to fix, answer or read first. Only there is Give the Go filled (DESIGN.md, The One Filled Button Rule), so the buttons that say "just press this" stand out from those a fix comes before.
 const goAlone = (cause: Cause | null) => cause === 'passing';
 
+// What the armed button asks for a Cause held for safety, so the second press answers for the hold itself (Laws of UX: Mental Model); every other Cause asks the plain "Give the Go?"
+const GO_ASKS: Partial<Record<Cause, string>> = {
+	tripwire: 'Tripwires read? Give the Go',
+	secretFound: 'Secret removed? Give the Go'
+};
+
 // Give the Go, one look and one behaviour wherever a Feature is drawn: a button that asks on the first press and gives the Go on the second (src/browser/go.ts), as the Fleet's does, with its result beneath it. Where the page cannot give it (it writes nothing to the Tracker, or the Feature may not take it now) it is a link to the Feature on the Tracker that says where it leads; none for a Tracker the page cannot link to.
 function giveTheGo(card: FeatureCard, links: Links, cause: Cause | null = null): Html {
 	if (card.id === '') return html``;
 	const id = idText(card.id);
 	const alone = goAlone(cause) ? ' data-alone' : '';
+	const asks = cause === null ? undefined : GO_ASKS[cause];
+	const ask = asks === undefined ? html`` : html` data-cask="${escape(asks)}"`;
 	if (links.canGo?.(card.id) === true) {
 		const named = card.title === undefined || card.title === '' ? id : `${id}, ${card.title}`;
-		return html`<span class="goact"><button type="button" class="act go"${alone} data-cgo="${escape(card.id)}" data-cnamed="${escape(named)}" title="${escape(ACTION_WORDS.giveGo.hint)}" aria-label="${escape(`${ACTION_WORDS.giveGo.button} to ${named}`)}">${escape(ACTION_WORDS.giveGo.button)}</button><span class="fresult" data-cgosaid="${escape(card.id)}" hidden></span></span>`;
+		return html`<span class="goact"><button type="button" class="act go"${alone} data-cgo="${escape(card.id)}" data-cnamed="${escape(named)}"${ask} title="${escape(ACTION_WORDS.giveGo.hint)}" aria-label="${escape(`${ACTION_WORDS.giveGo.button} to ${named}`)}">${escape(ACTION_WORDS.giveGo.button)}</button><span class="fresult" data-cgosaid="${escape(card.id)}" hidden></span></span>`;
 	}
 	const href = links.issue(card.id);
 	if (href === null) return html``;
@@ -2315,7 +2348,22 @@ interface ActsAt {
 	readonly quietPull?: true;
 	// what the person has done on the hand-back's steps, which frees Give the Go (`withSettled`)
 	readonly settled?: Settled;
+	// a row of Today's Your move: where no other act leads and the Go is not the whole move, it leads with See why, which opens the drawer, so what to do first has a control and the Go never stands alone before a fix
+	readonly leads?: true;
+	// Give the Go added where the Cause's move ends with it and its acts leave it out (`endsWithGo`): on Today, whose rows say that move whole, as the drawer's last step does. The Board and the Table keep the one act.
+	readonly goToo?: true;
 }
+
+// Whether a Cause's move ends with "then give the Go again" though its acts name no Go: a question or a Ticket to fix, settled on the Tracker, and a Review with no pull request to settle it on. The page can't see a question answered, so it holds no Go for one (docs/adr/0066).
+const endsWithGo = (cause: Cause, pull: boolean) =>
+	cause === 'question' || cause === 'contract' || (cause === 'review' && !pull);
+
+// What the button that opens the drawer is called, by what the drawer shows for the Cause
+const LEAD_WORDS: Partial<Record<Cause, string>> = {
+	review: 'See the Review',
+	note: 'Read the note',
+	tripwire: 'See the Tripwires'
+};
 
 // The acts of a hand-back of several steps: each step's acts (cause.ts) in the steps' order, each once, and Give the Go last, as the move that comes after them all (docs/adr/0066). A step that waits on Blocking Features has no question to answer, so it gives none.
 const stepActs = (steps: readonly HandBackStep[]): CauseAct[] => [
@@ -2355,7 +2403,9 @@ function causeActions(
 			? stepActs(steps)
 			: cause === 'unknown' && u !== null
 				? ['feature', 'answer']
-				: causeWords(cause).acts;
+				: at.goToo === true && endsWithGo(cause, at.pull !== undefined)
+					? [...causeWords(cause).acts, 'go']
+					: causeWords(cause).acts;
 	const ordered: readonly CauseAct[] = [
 		...acts.filter((act) => act !== 'go'),
 		...(at.alwaysPull === true && !acts.includes('pull') ? (['pull'] as const) : []),
@@ -2364,6 +2414,10 @@ function causeActions(
 	// why the Go waits, where an open step holds it, by what the person has done since the hand-back (`at.settled`)
 	const waits = blocked ? null : goWaitsFor(steps, at.open ?? [], at.settled);
 	const target = u?.target ?? card.id;
+	const openFeature = (words: Html, label: Html = html``) =>
+		card.id === ''
+			? html``
+			: html`<button type="button" class="act" data-feature="${escape(card.id)}"${card.opens === true ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature"${label}>${words}</button>`;
 	const one = (act: CauseAct): Html => {
 		switch (act) {
 			case 'answer':
@@ -2379,9 +2433,7 @@ function causeActions(
 					? giveTheGo(card, links, blocked || steps.length > 1 ? null : cause)
 					: heldGoHtml(waits);
 			case 'feature':
-				return !at.opens || card.id === ''
-					? html``
-					: html`<button type="button" class="act" data-feature="${escape(card.id)}"${card.opens === true ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature">Open the Feature</button>`;
+				return at.opens ? openFeature(html`Open the Feature`) : html``;
 		}
 	};
 	// a Review that left the person Choices to pick from, as any of its steps: the Feature page shows them and where to reply, so the card leads there, before its pull request
@@ -2392,7 +2444,15 @@ function causeActions(
 		(at.open ?? []).some((i) => i.fix === 'person' && (i.choices?.length ?? 0) > 0)
 			? html`<a class="act" href="${featureHref(card.id, undefined, links.from)}">Pick a Choice</a>`
 			: html``;
-	const given = joinHtml([picks, ...ordered.map(one)]);
+	const first = joinHtml([picks, ...ordered.filter((act) => act !== 'go').map(one)]);
+	const lead =
+		at.leads === true && !blocked && !goAlone(cause) && first === ''
+			? openFeature(
+					html`${escape(LEAD_WORDS[cause] ?? 'See why')}`,
+					html` aria-label="${escape(LEAD_WORDS[cause] === undefined ? `See why ${idText(card.id)} waits on you` : `${LEAD_WORDS[cause]} of ${idText(card.id)}`)}"`
+				)
+			: first;
+	const given = joinHtml([lead, ...ordered.filter((act) => act === 'go').map(one)]);
 	// a move made where the page has no link (a Review with no draft yet) still opens the drawer, which holds what the page knows
 	return given === '' && !acts.includes('feature') ? one('feature') : given;
 }
@@ -2493,13 +2553,15 @@ function nest(
 	under: Html | '' = '',
 	lead: Html | '' = '',
 	steps: Html | '' = '',
-	quiet = false
+	quiet = false,
+	// a Merged row's Build said "Draft opened", which the merge has since overtaken, so it says none (Laws of UX: Occam's Razor)
+	merged = false
 ): Html {
 	const below = under === '' ? html`` : html`<div class="under">${under}</div>`;
 	// a quiet row (Pull request) leaves its Steps bar to the drawer and says who moves next only when it is not the person, the Mat's usual mover
 	const bar = quiet ? html`` : stepsBar(card, true);
 	const mover = quiet && card.answer?.next === 'you' ? html`` : moverHtml(card);
-	return html`<article${lead} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id, links)}</div><div class="eggcell">${eggs}${bar}${steps}</div><div class="now">${mover}${now}${lastBuildHtml(card, links)}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
+	return html`<article${lead} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id, links)}</div><div class="eggcell">${eggs}${bar}${steps}</div><div class="now">${mover}${now}${merged ? html`` : lastBuildHtml(card, links)}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
 }
 
 function buildingCard(card: BuildingCard, links: Links): Html {
@@ -2844,7 +2906,10 @@ function askedMove(card: WaitingCard | PullCard, links: Links, halt: Halt): Move
 	const waitsOn = goComesBack(card, handed);
 	const again = links.canGo?.(card.id) === true ? null : handBackLine(handed);
 	const go = goStep({
-		act: waits === null ? giveTheGo(card, links, pressAlone ? cause : null) : heldGoHtml(waits),
+		act:
+			waits === null
+				? giveTheGo(card, links, blocked === null && asked.length === 1 ? cause : null)
+				: heldGoHtml(waits),
 		held: waits !== null,
 		// with no button to press, the recorded words say which Signals to change
 		line:
@@ -3142,9 +3207,9 @@ function pullAskHtml(cause: Cause): Html {
 // A Feature whose pull request is open, as a Board row and a Done row: its title, then one line of the worst fact and how long ago it opened, then its one action. A Feature handed back with it open leads with its Cause, and Answer comes first. Its runs, time and cost, Tickets and Steps bar are in the drawer.
 function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = '', done = false): Html {
 	const back = card.back;
-	// in Done, its link stands where a Merged row's does, on its state's line, in the same words
+	// in Done, its link stands where a Merged row's does, on its state's line, by its number, as the state's word is "Pull request" already
 	const inline = done
-		? html`<p class="merged-pr">${pullLinkHtml(card.url, html`pull request`)}</p>`
+		? html`<p class="merged-pr">${pullLinkHtml(card.url, pullNumberHtml(card.url))}</p>`
 		: html``;
 	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${inline}${pullStatusHtml(card)}`;
 	// its link stands before the Go, which is last on every row
@@ -3196,7 +3261,10 @@ function mergedCard(card: MergedCard, links: Links, lead: Html | '' = ''): Html 
 		clock,
 		'',
 		'',
-		lead
+		lead,
+		'',
+		false,
+		true
 	);
 }
 
@@ -3506,7 +3574,7 @@ function pullCause(card: PullCard): Cause {
 	return 'unknown';
 }
 
-// One Feature in Your move: its Cause's icon in its family's hue, its id and title (the title opens the drawer, which holds the whole reason, the Cause's move and the Next step), its Cause's label, and the card's own action. The Cause's move is not said on the row: thirteen rows would repeat "give the Go again" and "on the pull request" beside the buttons that say it, so its sentence is the label's tooltip and the drawer's lead.
+// One Feature in Your move: its Cause's icon in its family's hue, its id and title (the title opens the drawer, which holds the whole reason, the Cause's move and the Next step), its Cause's label, what its build recorded of why, the Cause's move, and the card's own action. Where two or more rows share a move it is said once over them (`sharedMove`), so each row says only what is its own (Laws of UX: Cognitive Load).
 // `move` is a sentence of the Feature's own, said on the row in place of its label: a Feature handed back for its Blocking Features is no question to answer, and one whose Cause nothing recorded says its recorded reason. A Cause unknown row says no label, as its family's head is that label.
 function yourRow(
 	card: FeatureCard,
@@ -3515,7 +3583,13 @@ function yourRow(
 	links: Links,
 	move: string | null = null,
 	// its hand-back's steps as a numbered line, which stands after its Cause's label in place of that Cause's move; nothing for one step
-	steps: Html = html``
+	steps: Html = html``,
+	// what its build recorded of why it stopped, its first line; its Cause's move; and whether that move is said once over the rows that share it
+	said: { readonly why: string; readonly move: string; readonly shared: boolean } = {
+		why: '',
+		move: causeWords(cause).move,
+		shared: false
+	}
 ): Html {
 	const id = card.id === '' ? html`` : html` data-id="${escape(card.id)}"`;
 	const act = action === '' ? html`` : html`<div class="act">${action}</div>`;
@@ -3532,7 +3606,7 @@ function yourRow(
 					: html`<p class="move">${facts}</p>`
 				: steps !== ''
 					? html`<p class="move"><b class="clabel">${escape(causeWords(cause).label)}</b> ${steps}${facts}</p>`
-					: html`<p class="move" title="${escape(causeWords(cause).move)}"><b class="clabel">${escape(causeWords(cause).label)}</b> <span class="cmove">${escape(causeWords(cause).move)}</span>${facts}</p>`;
+					: html`<p class="move" title="${escape(said.move)}">${said.shared && said.why !== '' ? html`` : html`<b class="clabel">${escape(causeWords(cause).label)}</b>`}${said.why === '' ? html`` : html` <span class="cwhy">${withCode(said.why)}</span>`}${said.shared ? html`` : html` <span class="cmove">${escape(said.move)}</span>`}${facts}</p>`;
 	// Done's line names a pull request in Your move by its id and links here
 	const anchor = card.id === '' ? html`` : html` id="${yourRowId(card.id)}" tabindex="-1"`;
 	// its latest Build's mark and word after the title, as every Feature card shows it; nothing for one with no Build
@@ -3549,10 +3623,57 @@ function unknownMove(card: WaitingCard | undefined, links: Links): string | null
 	return line.length > CAUSE_MAX ? `${line.slice(0, CAUSE_MAX - 1).trimEnd()}…` : line;
 }
 
-// Give the Go to every Feature a Cause holds, where two or more offer it in place: one button on the family's head that names the Cause and how many, asks on the first press and gives them one after another on the second (src/browser/go.ts), as the Fleet's reason row does.
+// The longest reason a Your move row says; the drawer holds the whole
+const ROW_WHY_MAX = 110;
+
+// What a Your move row says of its own: how many Open issues its Review left, else the first line of the reason its build recorded, cut; empty where nothing recorded one
+function rowWhy(back: WaitingCard | undefined, failed?: string | null): string {
+	const open = back?.handBack?.open ?? [];
+	if (open.length > 0) return openIssuesSummary(open);
+	const first = (back?.handBack?.why ?? failed ?? '').trim().split('\n')[0]?.trim() ?? '';
+	const cause = back === undefined ? 'unknown' : cardCause(back);
+	// a hold for safety names what it holds and is never cut: the files of its Tripwires, or where the secret is
+	if (back !== undefined && cause === 'tripwire') {
+		const files = [...new Set((back.handBack?.steps ?? []).flatMap((s) => stepFiles(s)))];
+		return files.length === 0
+			? first
+			: `It changes ${files.map((f) => `\`${f}\``).join(', ')}, which a Tripwire guards.`;
+	}
+	if (cause === 'secretFound') return first.replace(/^Nightjar could not push `[^`]*`: t/, 'T');
+	// the Preflight's lead says the Cause's label again
+	const line = first
+		.replace(/^Preflight: (?:questions|out of reach)\. /, '')
+		.replace('leaves these open', 'leaves questions open');
+	if (line.length <= ROW_WHY_MAX) return line;
+	// cut after a whole word, and never inside a name set as code
+	const cut = line.slice(0, ROW_WHY_MAX - 1).replace(/\s+\S*$/, '');
+	const whole = cut.split('`').length % 2 === 1 ? cut : cut.slice(0, cut.lastIndexOf('`'));
+	return `${whole.trimEnd()}…`;
+}
+
+// A Cause's move on a Your move row: a Cause settled on the pull request says so only where the Feature has one, as a row must not send a person to a page that is not there
+function rowMove(cause: Cause, pull: boolean): string {
+	if (!pull) {
+		if (cause === 'review') return 'Settle what the Review left open, then give the Go again.';
+		if (cause === 'note') return 'Read the note it left.';
+		if (cause === 'tripwire')
+			return 'Read its Tripwires: undo a change you do not want, or name its file in the Feature, then give the Go again.';
+	}
+	return causeWords(cause).move;
+}
+
+// The move that two or more rows of a Cause share, said once over them
+const sharedMove = (cause: Cause, move: string): Html =>
+	html`<p class="cshared"><span><b>${escape(causeWords(cause).label)}</b> ${escape(move)}</span></p>`;
+
+// The Causes one fix clears for every Feature they hold: the machine's. A red check, a Tripwire or a secret is each Feature's own to fix, so one press for all of them would start builds nobody has fixed anything for (Laws of UX: Mental Model).
+const oneFix = (cause: Cause) =>
+	CAUSE_FAMILIES.some((f) => f.family === 'machine' && f.causes.includes(cause));
+
+// Give the Go to every Feature a Cause of the machine's holds, where two or more offer it in place: one button on the family's head that names the Cause and how many, asks on the first press and gives them one after another on the second (src/browser/go.ts), as the Fleet's reason row does.
 function goToAll(cause: Cause, cards: readonly FeatureCard[], links: Links): Html {
 	const able = cards.filter((c) => c.id !== '' && links.canGo?.(c.id) === true);
-	if (able.length < 2 || !causeWords(cause).acts.includes('go')) return html``;
+	if (able.length < 2 || !oneFix(cause)) return html``;
 	const named = able
 		.map((c) => (c.title === undefined ? idText(c.id) : `${idText(c.id)}, ${c.title}`))
 		.join('; ');
@@ -3573,9 +3694,18 @@ const causeFamily = (
 
 // Today's first band: each Feature in Waiting on you and each pull request that asks the person for more than a review, one row each, grouped by Cause family (CAUSE_FAMILIES), each family's rows in the order of its Causes. Only this band carries Waiting on you's amber.
 function todayYours(all: Features, lists: Lists, links: Links): Html {
-	const rows = new Map<Cause, Html[]>();
+	// each Cause's rows, drawn once it is known whether they share a move, and the move of each that says its Cause's
+	const rows = new Map<Cause, ((shared: boolean) => Html)[]>();
+	const moves = new Map<Cause, string[]>();
 	const held = new Map<Cause, FeatureCard[]>();
-	const add = (cause: Cause, card: WaitingCard | PullCard, row: Html, steps: number) => {
+	const add = (
+		cause: Cause,
+		card: WaitingCard | PullCard,
+		row: (shared: boolean) => Html,
+		steps: number,
+		move: string | null
+	) => {
+		if (move !== null) moves.set(cause, [...(moves.get(cause) ?? []), move]);
 		rows.set(cause, [...(rows.get(cause) ?? []), row]);
 		// one that waits for its Blocking Features, or whose hand-back asks more than one step, has another move first, so no press for its Cause gives it the Go
 		const back = card.state === 'pull' ? card.back : card;
@@ -3591,15 +3721,24 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 		// no Open the Feature: the row's title opens the drawer
 		const action = waitingAction(c, unblock(c, links), links, {
 			opens: false,
+			leads: true,
+			goToo: true,
 			...(c.pull === undefined ? {} : { pull: c.pull.url })
 		});
 		const move = moveOf(cause, c);
+		const said = rowMove(cause, c.pull !== undefined);
 		// the row stays in its first step's family, one row however many steps it has
 		add(
 			cause,
 			c,
-			yourRow(c, cause, action, links, move, cardStepsHtml(c, 'span')),
-			cardSteps(c).length
+			(shared) =>
+				yourRow(c, cause, action, links, move, cardStepsHtml(c, 'span'), {
+					why: rowWhy(c),
+					move: said,
+					shared
+				}),
+			cardSteps(c).length,
+			move === null && cause !== 'unknown' && cardSteps(c).length === 1 ? said : null
 		);
 	}
 	for (const c of all.pull.filter(asksOfYou)) {
@@ -3627,11 +3766,29 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 		);
 		const move = moveOf(cause, back);
 		const line = stepsLineHtml(steps, back?.handBack?.open ?? [], 'span');
-		add(cause, c, yourRow(c, cause, action, links, move, line), steps.length);
+		const said = rowMove(cause, true);
+		add(
+			cause,
+			c,
+			(shared) =>
+				yourRow(c, cause, action, links, move, line, {
+					why: rowWhy(back, c.failed?.why),
+					move: said,
+					shared
+				}),
+			steps.length,
+			move === null && cause !== 'unknown' && steps.length === 1 ? said : null
+		);
 	}
 	const groups = joinHtml(
 		CAUSE_FAMILIES.flatMap(({ family, name, causes }) => {
-			const drawn = causes.flatMap((cause) => rows.get(cause) ?? []);
+			const drawn = causes.flatMap((cause) => {
+				const [move, ...others] = moves.get(cause) ?? [];
+				const shared =
+					move !== undefined && others.length > 0 && others.every((other) => other === move);
+				const own = (rows.get(cause) ?? []).map((row) => row(shared));
+				return shared ? [html`${sharedMove(cause, move)}${own[0] ?? ''}`, ...own.slice(1)] : own;
+			});
 			const acts = joinHtml(causes.map((cause) => goToAll(cause, held.get(cause) ?? [], links)));
 			return drawn.length === 0 ? [] : [causeFamily(family, name, drawn, acts)];
 		})
@@ -3646,22 +3803,22 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 	return html`<section class="band" data-band="yours" aria-labelledby="band-yours" data-list="Your move">${bandHead(html`yours`, html`Your move`, count)}<div class="causes">${note}${groups}${notBuilding}</div></section>`;
 }
 
-// One item that carries the Go and that a run will not build: its id and title (linked to the item on the Tracker where the page can), then the reason and the fix, as `nightjar doctor` says them.
+// One item that carries the Go and that a run will not build: its id and title, then the reason and the fix, as `nightjar doctor` says them.
 function notBuildingRow(item: NotBuilding, links: Links): Html {
 	const href = links.issue(item.id);
-	const named = html`${escape(idText(item.id))} ${escape(item.title)}`;
-	const who =
+	const who = html`<b>${idHtml(item.id, links)}</b> ${escape(item.title)}`;
+	const act =
 		href === null
-			? named
-			: html`<a href="${escape(href)}" ${EXTERNAL} aria-label="${escape(`${idText(item.id)} on ${onTracker(links)}`)}">${named}</a>`;
-	return html`<article class="yrow" data-cause="unknown" data-not-building="${escape(item.id)}"><i class="cico" aria-hidden="true"></i><p class="who">${who}</p><p class="move" title="${escape(item.why)}">${escape(item.why)}</p></article>`;
+			? html``
+			: html`<div class="act"><a class="act ext" href="${escape(href)}" ${EXTERNAL} aria-label="${escape(`Open ${idText(item.id)} on ${onTracker(links)}`)}" data-place="tracker">Open on ${escape(onTracker(links))}</a></div>`;
+	return html`<article class="yrow" data-not-building="${escape(item.id)}"><i class="cico" aria-hidden="true"></i><p class="who">${who}</p><p class="move" title="${escape(item.why)}">${escape(item.why)}</p>${act}</article>`;
 }
 
 // Today's Not building group, in Your move: the same items `nightjar doctor` lists under that heading, which carry the Go and which a run will not build, each with its reason and fix. Empty when there are none. A Tracker that cannot list the ones not assigned to the person says so under the rows, or alone with no row, and a read that failed says why: neither shows as an empty list.
 function notBuildingGroup(read: NotBuildingRead | undefined, links: Links): Html {
 	if (read === undefined) return html``;
 	const group = (tally: Html, body: Html) =>
-		html`<div class="cfam" data-family="decide" role="group" aria-labelledby="family-not-building"><h3 id="family-not-building"><i class="fico" aria-hidden="true"></i>${escape(NOT_BUILDING)}${tally}</h3>${body}</div>`;
+		html`<div class="cfam" data-family="unbuilt" role="group" aria-labelledby="family-not-building"><h3 id="family-not-building"><i class="fico" aria-hidden="true"></i>${escape(NOT_BUILDING)}${tally}</h3>${body}</div>`;
 	if ('unread' in read)
 		return group(
 			html``,
@@ -3789,7 +3946,7 @@ function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Lin
 	const on = running(view);
 	const cards = joinHtml(all.building.map((b) => buildingCard(b, links)));
 	return joinHtml([
-		html`<section class="band" data-band="running" aria-labelledby="band-running" data-list="Building">`,
+		html`<section class="band" data-band="running" aria-labelledby="band-running" id="${BUILDING_BAND}" tabindex="-1" data-list="Building">`,
 		// no pill at zero: Building's sentence says nothing builds
 		bandHead(
 			html`running`,

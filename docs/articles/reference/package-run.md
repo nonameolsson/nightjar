@@ -35,7 +35,7 @@ function overageWords(reading: LimitWarning, now: Date, zone?: string): string
 A Pause in words: which limit, whose, when the run goes on, and the work it kept. The terminal, the Status note, the Logbook and the page all say a Pause with this one function, from the same data, so they never differ. `now` dates "from now"; `zone` is an IANA time zone, the machine's by default. The text ends with a full stop.
 
 ```ts
-function pauseWords(pause: PauseData, now: Date, zone?: string): string
+function pauseWords(pause: PauseData, now: Date, zone?: string, daySpent = false): string
 ```
 
 ### `readRepos`
@@ -77,6 +77,8 @@ function runBanners(
 		readonly loginPause?: RunPause | null;
 		// the run's latest reading of spending past the plan into paid overage, which `useOverage` allows; said while it stands
 		readonly spendingOverage?: LimitWarning | null;
+		// true where today's spend is at the Daily limit, so a Pause on another limit that resets today does not say the run goes on then
+		readonly daySpent?: boolean;
 		// why the person's config.json does not load, while the run goes on with the last settings that did
 		readonly settingsFault?: string | null;
 	},

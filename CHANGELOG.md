@@ -60,6 +60,12 @@ See a handed-back Review with no blank half page in it, and one your move count 
 
 The header's your move now counts what is under Not building, and its mix says so. The advice in Your move wraps instead of being cut. A live update that arrives while the page loads is no longer lost, and a wrong address leads you back to the page.
 
+## 2026-12-24 — Improved — Today says why each Feature waits
+
+See on each row of Your move why the build stopped, with a button for what to do first.
+
+A row with something to fix leads with its pull request, or with See why, and Give the Go comes after. When several rows ask the same of you, it is said once above them. Only machine problems can be given the Go all at once. The header on Today says what is building now and takes you there. A Go you give shows its place in line, and a double-click no longer gives one.
+
 ## 2026-12-23 — Fixed — nightjar ui in narrow windows and high contrast
 
 Read the Fleet in a small window and the Survey on a phone, with no title drawn over a mark and no card cut off.

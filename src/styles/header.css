@@ -29,6 +29,11 @@ dialog.case-file-copy div { align-items: center; display: flex; gap: var(--space
 .held-mark { background: var(--ask); border-radius: 1px; flex: none; height: 8px; margin: 0 1px; transform: rotate(45deg) translateY(-1px); width: 8px; }
 #cards, #measures-line .stats, .fleetstrip .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: var(--text-xs); gap: var(--space-1) var(--space-5); margin: 0; padding: var(--space-0_5) 0 var(--space-2_5); }
 .stat b { color: var(--ink); font-weight: 500; }
+/* Today says its Your move count in the sidebar and on its first band, so its header says what builds now instead, which every other view leaves out */
+.building-now, body:has(#panels[data-view="today"]) #cards .moves { display: none; }
+body:has(#panels[data-view="today"]) .building-now { display: block; }
+#cards { align-items: baseline; }
+.building-now a.open { margin-block: calc(-1 * var(--space-1)); }
 /* the Overview's Measures line sets its link to the tab on the stats' baseline, not centred in its 24px reach */
 #measures-line .stats { align-items: baseline; }
 .empty, small, .meta { color: var(--muted); }

@@ -1,11 +1,22 @@
 // Give the Go in place, on Today, the Board, the Table and in the drawer over them (`giveTheGo` in src/ui.ts; docs/adr/0021): the first press asks, the second posts it to the page's own server, as on the Fleet, and the result shows beside the button. The Fleet's script comes first and holds the post, the words and the live region (`fleetPost`, `fleetSay`). A Feature is drawn on several views and in the drawer at once, so a press is kept by its Feature and shown on every button of it.
 // the button pressed once and waiting for its second press: `one <id>`, or `all <Cause>` for the Features one Cause holds; the ask stays until the second press, Escape, a click elsewhere or focus leaving it, never on a clock
 let goArmed: string | null = null;
+// when that press was made, by its event's clock
+let goArmedAt = 0;
+// how soon after the first press a click by pointer is the same double-click, and gives nothing
+const GO_SETTLE_MS = 500;
 type GoSaid = { ok: boolean; text: string; working: boolean };
 // what each press said, by the same key, kept across a live swap and forgotten once the page draws no button for it
 const goSaid = new Map<string, GoSaid>();
 // where focus goes when a press's row leaves the view: the Feature after it
 let goNext: { left: string; feature: string | undefined } | null = null;
+
+// the Features just given the Go from Today's rows, each with the line that stands in its row's place for a moment, so the row does not vanish under the pointer without a word
+const goGiven = new Map<
+	string,
+	{ named: string; height: number; before?: string; after?: string }
+>();
+const GO_GIVEN_MS = 6000;
 
 const GO_BUTTONS = 'button[data-cgo], button[data-cgoall]';
 const goKey = (b: HTMLElement) =>
@@ -15,7 +26,8 @@ const goTargets = (b: HTMLElement) => (b.dataset.ctargets ?? '').split(' ').filt
 function goWords(b: HTMLElement, armed: boolean, said: GoSaid | undefined): string {
 	if (said?.working === true) return said.text;
 	if (said?.ok === true) return FLEET_DONE.giveGo ?? '';
-	if (b.dataset.cgo !== undefined) return (armed ? FLEET_ASK.giveGo : FLEET_BUTTON.giveGo) ?? '';
+	if (b.dataset.cgo !== undefined)
+		return (armed ? (b.dataset.cask ?? FLEET_ASK.giveGo) : FLEET_BUTTON.giveGo) ?? '';
 	const n = goTargets(b).length;
 	return armed ? 'Give the Go to ' + String(n) + ' Features?' : (b.dataset.cwords ?? '');
 }
@@ -54,7 +66,56 @@ function applyGo(): void {
 	for (const key of [...goSaid.keys()])
 		if (!drawn.has(key) && goSaid.get(key)?.working !== true) goSaid.delete(key);
 	if (goArmed !== null && !drawn.has(goArmed)) goArmed = null;
+	drawGiven();
 	moveGoFocus(drawn);
+}
+// remembers the Today row of a Feature given the Go, and the rows of its family beside it, for the line that takes its place
+function keepGiven(target: string, named: string): void {
+	const row = todayRow(target);
+	if (!row) return;
+	const beside = (at: Element | null) => (at instanceof HTMLElement ? at.dataset.id : undefined);
+	const before = beside(row.previousElementSibling);
+	const after = beside(row.nextElementSibling);
+	goGiven.set(target, {
+		named,
+		height: row.offsetHeight,
+		...(before === undefined ? {} : { before }),
+		...(after === undefined ? {} : { after })
+	});
+	setTimeout(() => {
+		goGiven.delete(target);
+		drawGiven();
+	}, GO_GIVEN_MS);
+}
+const todayRow = (id: string) =>
+	Array.from(document.querySelectorAll<HTMLElement>('.yrow[data-id]')).find(
+		(r) => r.dataset.id === id
+	);
+// "Go given to #521, API tokens. 3rd in line." in the place of each row that left, as tall as the row was; at the head of Your move where its family left with it
+function drawGiven(): void {
+	for (const old of document.querySelectorAll('.go-given')) old.remove();
+	for (const [id, { named, height, before, after }] of goGiven) {
+		if (todayRow(id)) continue;
+		const line = document.createElement('p');
+		line.className = 'go-given';
+		line.style.minHeight = String(height) + 'px';
+		// its place, as the Board's Queue says it
+		const place = Array.from(document.querySelectorAll<HTMLElement>('[data-id]'))
+			.filter((c) => c.dataset.id === id)
+			.map((c) => /\d+(?:st|nd|rd|th) in line/.exec(c.textContent)?.[0])
+			.find((p) => p !== undefined);
+		line.textContent =
+			String(FLEET_DONE.giveGo) +
+			' to ' +
+			named +
+			'.' +
+			(place === undefined ? '' : ' ' + place + '.');
+		const next = after === undefined ? undefined : todayRow(after);
+		const last = before === undefined ? undefined : todayRow(before);
+		if (next) next.before(line);
+		else if (last) last.after(line);
+		else document.querySelector('.band[data-band="yours"] .tab')?.after(line);
+	}
 }
 // a press that went through takes its row away with the next live event: focus then goes to the title of the row after it, never to the top of the page
 function moveGoFocus(drawn: ReadonlySet<string>): void {
@@ -98,8 +159,10 @@ async function giveGo(b: HTMLElement): Promise<void> {
 		applyGo();
 		const r = await fleetPost('giveGo', target);
 		const name = names[i] ?? target;
-		if (r.ok) given.push(name);
-		else failed.push(one === undefined ? name + ': ' + r.text : r.text);
+		if (r.ok) {
+			given.push(name);
+			keepGiven(target, name);
+		} else failed.push(one === undefined ? name + ': ' + r.text : r.text);
 	}
 	const fault = failed.join('. ');
 	goSaid.set(key, { ok: failed.length === 0, text: fault, working: false });
@@ -111,10 +174,13 @@ async function giveGo(b: HTMLElement): Promise<void> {
 	);
 }
 // a click anywhere: on Give the Go it asks or gives it, and anywhere else it calls off a press waiting for its second
-function goClick(t: Element | null): void {
+function goClick(t: Element | null, e: MouseEvent): void {
 	const b = t ? t.closest<HTMLElement>(GO_BUTTONS) : null;
 	const key = b ? goKey(b) : null;
 	const confirmed = goArmed !== null && goArmed === key;
+	// a double-click is one press: its second click leaves the button asking. The keyboard's click has no count (`detail` 0), so its second press always stands.
+	if (confirmed && (e.detail > 1 || (e.detail > 0 && e.timeStamp - goArmedAt < GO_SETTLE_MS)))
+		return;
 	disarmGo();
 	if (!b || key === null) return;
 	const said = goSaid.get(key);
@@ -125,10 +191,17 @@ function goClick(t: Element | null): void {
 	}
 	goSaid.delete(key);
 	goArmed = key;
+	goArmedAt = e.timeStamp;
 	applyGo();
 }
 if (typeof document.addEventListener === 'function') {
-	document.addEventListener('click', (e) => goClick(e.target instanceof Element ? e.target : null));
+	document.addEventListener('click', (e) =>
+		goClick(e.target instanceof Element ? e.target : null, e)
+	);
+	// a held Enter presses over and over: only its first press counts
+	document.addEventListener('keydown', (e) => {
+		if (e.repeat && e.target instanceof Element && e.target.closest(GO_BUTTONS)) e.preventDefault();
+	});
 	// heard on the way down, so Escape calls off the ask and leaves the drawer open
 	document.addEventListener(
 		'keydown',

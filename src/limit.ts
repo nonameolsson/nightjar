@@ -295,8 +295,8 @@ export function localTime(at: Date, now: Date, zone?: string): string {
 	return localStamp(at, zone);
 }
 
-// What a Pause says of when the run goes on.
-function whenWords(reset: string | null, now: Date, zone?: string): string {
+// What a Pause says of when the run goes on. `daySpent`: the day's spend is at its Daily limit too, so a reset later today frees nothing before tomorrow, and the words say so.
+function whenWords(reset: string | null, now: Date, zone?: string, daySpent = false): string {
 	const at = reset === null ? null : new Date(reset);
 	if (at === null || Number.isNaN(at.getTime())) {
 		return 'The limit did not say when it resets, so Nightjar looks again later.';
@@ -304,7 +304,11 @@ function whenWords(reset: string | null, now: Date, zone?: string): string {
 	const away = at.getTime() - now.getTime();
 	if (away <= 0)
 		return `It reset at ${localTime(at, now, zone)}; the run goes on at its next look.`;
-	return `It resets at ${localTime(at, now, zone)} (${fromNow(away)}), and the run goes on then.`;
+	const resets = `It resets at ${localTime(at, now, zone)} (${fromNow(away)})`;
+	const day = zoned({ year: 'numeric', month: 'numeric', day: 'numeric' }, zone);
+	return daySpent && day.format(at) === day.format(now)
+		? `${resets}, but your Daily limit is reached too, so no new build starts before tomorrow.`
+		: `${resets}, and the run goes on then.`;
 }
 
 // What became of the work in flight, in a sentence.
@@ -360,12 +364,12 @@ const limitWords = ({
 };
 
 // A Pause in words: which limit, whose, when the run goes on, and the work it kept. The terminal, the Status note, the Logbook and the page all say a Pause with this one function, from the same data, so they never differ. `now` dates "from now"; `zone` is an IANA time zone, the machine's by default. The text ends with a full stop.
-export function pauseWords(pause: PauseData, now: Date, zone?: string): string {
+export function pauseWords(pause: PauseData, now: Date, zone?: string, daySpent = false): string {
 	// a Pause on the reserve with no reset waits its window out, and says so, rather than looking again
 	const when =
 		pause.limit === 'reserve' && pause.window !== null && pause.reset === null
 			? `Claude did not say when the window resets, so Nightjar waits out its full length, ${WINDOW_LENGTH[pause.window]}, and starts no Session to look sooner.`
-			: whenWords(pause.reset, now, zone);
+			: whenWords(pause.reset, now, zone, daySpent && pause.limit !== 'daily');
 	const parts = [limitWords(pause), when];
 	if (pause.work !== null) parts.push(workWords(pause.work));
 	return parts.join(' ');
