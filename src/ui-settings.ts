@@ -224,12 +224,15 @@ function yourSettings(env: Env, away: boolean): Html {
 	try {
 		body = yourForm(env, away);
 	} catch (caught) {
-		body = fault(html`Nightjar cannot show your settings: the file does not load.`, caught);
+		body = fault(
+			html`Nightjar cannot show your settings: the file does not load. A running Nightjar goes on with the last settings that did, and a new run does not start until the file is put right.`,
+			caught
+		);
 	}
 	const locked = away
 		? html`<p class="wm-line">You opened this page through the <code>--allow-host</code> name, where only limits and pace can be changed. The other settings decide who Nightjar acts as and what is billed past your plan, so they are read-only here: change them on the machine Nightjar runs on.</p>`
 		: html``;
-	return html`<section class="set-part" aria-labelledby="your-settings"><h2 id="your-settings">Your settings</h2><p class="wm-line">Yours alone, for every repo, from <code>${escape(personConfigPath(env))}</code>. No repo can set them. Clear a field to go back to its default. The Fleet follows a save at once; a run reads the file as it starts.</p>${locked}${body}</section>`;
+	return html`<section class="set-part" aria-labelledby="your-settings"><h2 id="your-settings">Your settings</h2><p class="wm-line">Yours alone, for every repo, from <code>${escape(personConfigPath(env))}</code>. No repo can set them. Clear a field to go back to its default. A running Nightjar picks up a changed limit or pace by itself. The App, the assignee and the Claude login count once you start it again.</p>${locked}${body}</section>`;
 }
 
 const Save = z.strictObject({

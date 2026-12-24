@@ -103,7 +103,8 @@ describe('readRun', () => {
 			loginPause: null,
 			usageReserve: null,
 			useOverage: false,
-			spendingOverage: null
+			spendingOverage: null,
+			settingsFault: null
 		});
 	});
 
@@ -138,7 +139,8 @@ describe('readRun', () => {
 			loginPause: null,
 			usageReserve: null,
 			useOverage: false,
-			spendingOverage: null
+			spendingOverage: null,
+			settingsFault: null
 		});
 	});
 
@@ -158,7 +160,8 @@ describe('readRun', () => {
 			loginPause: null,
 			usageReserve: null,
 			useOverage: false,
-			spendingOverage: null
+			spendingOverage: null,
+			settingsFault: null
 		});
 	});
 
@@ -520,6 +523,18 @@ describe('readRun', () => {
 			expect(read.useOverage).toBe(false);
 			expect(read.spendingOverage).toBeNull();
 		});
+	});
+
+	it('reads why the person’s settings do not load while a run goes on, and none once the run has stopped', () => {
+		const root = fixture('format-1-with-slots');
+		const path = join(root, '.factory', 'status.json');
+		const written = z.looseObject({}).parse(JSON.parse(readFileSync(path, 'utf8')));
+		const settingsFault = 'config.json: dailyUsd: a dollar amount above 0';
+		writeFileSync(path, JSON.stringify({ ...written, settingsFault }));
+		const read = supported(readRun(root, { alive: live, now }));
+		expect(read.settingsFault).toBe(settingsFault);
+		expect(runBanners(read, now(), 'UTC')).toMatchObject([{ kind: 'warning', settings: true }]);
+		expect(supported(readRun(root, { alive: dead, now })).settingsFault).toBeNull();
 	});
 
 	describe('what a run says first, as banners', () => {

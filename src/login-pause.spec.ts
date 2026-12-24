@@ -92,6 +92,30 @@ describe('the file store', () => {
 		expect(store.read(now)).toEqual(pause(600));
 	});
 
+	it("keeps the fuller reading of a Pause on the reserve, and lets Claude's own limit on the same reset take its place, never the other way", () => {
+		const store = fileLoginPauses(join(folder(), 'nightjar-pause.json'));
+		const reserve = (fill: number): LoginPause => ({ ...pause(300), limit: 'reserve', fill });
+		store.write(reserve(80), now);
+		store.write(reserve(90), now);
+		store.write(reserve(85), now);
+		expect(store.read(now)).toEqual(reserve(90));
+		store.write(pause(300), now);
+		expect(store.read(now)).toEqual(pause(300));
+		store.write(reserve(95), now);
+		expect(store.read(now)).toEqual(pause(300));
+	});
+
+	it("lifts a Pause on the reserve, and leaves one on Claude's own limit", () => {
+		const store = fileLoginPauses(join(folder(), 'nightjar-pause.json'));
+		store.lift(now);
+		store.write({ ...pause(300), limit: 'reserve', fill: 80 }, now);
+		store.lift(now);
+		expect(store.read(now)).toBeNull();
+		store.write(pause(300), now);
+		store.lift(now);
+		expect(store.read(now)).toEqual(pause(300));
+	});
+
 	it('forgets the file once its Pause has passed, and not before', () => {
 		const file = join(folder(), 'nightjar-pause.json');
 		const store = fileLoginPauses(file);

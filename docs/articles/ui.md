@@ -219,7 +219,9 @@ The **Settings** page (`/settings`) shows what Nightjar runs with here, and lets
 3. Press **Save**. The page says what it saved.
 4. Press **Undo** to put back the values from before that save. The page offers it until you save again or leave the page.
 
-The Fleet follows a save at once. A run reads your settings as it starts, so start a running one again for it to take the change.
+A running [`--watch`](reference/cli.md#nightjar-build) picks up your limits and pace by itself, and the Fleet follows a save at once. The App, the assignee and the Claude login count once you start the run again ([When a change counts](settings.md#when-a-change-counts)).
+
+When your file does not load, the page shows what is wrong in place of the fields. While a run goes on with the last settings that loaded, the top of Today says "Settings not loaded" too.
 
 - When a value is not allowed, nothing is saved, and the reason shows under its field.
 - When the file changed after the page was drawn, such as by hand, Save and Undo leave it as it is. Reload the page, then make your change again.

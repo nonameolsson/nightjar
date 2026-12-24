@@ -253,6 +253,11 @@ export function readPersonConfig(env: Env): z.infer<typeof PersonConfigSchema> {
 	} catch {
 		return {};
 	}
+	return parsePersonConfig(path, text);
+}
+
+// The keys `text`, what the file at `path` holds, sets; or a ConfigError naming each wrong field.
+function parsePersonConfig(path: string, text: string): z.infer<typeof PersonConfigSchema> {
 	let value: unknown;
 	try {
 		value = JSON.parse(text);
@@ -359,21 +364,34 @@ export function savePersonConfig(env: Env, held: string, changes: PersonChanges)
 }
 
 // The person's settings, the defaults where the file is missing or silent, or a ConfigError naming each wrong field.
-export function loadPersonConfig(env: Env): PersonConfig {
-	const {
-		app,
-		dailyUsd = DEFAULT_DAILY_USD,
-		pollSeconds = DEFAULT_POLL_SECONDS,
-		parallel = DEFAULT_PARALLEL,
-		stuckMinutes = DEFAULT_STUCK_MINUTES,
-		costlyShare = DEFAULT_COSTLY_SHARE,
-		assignee,
-		profile,
-		usageReserve,
-		useOverage,
-		pauseMinutes,
-		backoffSeconds
-	} = readPersonConfig(env);
+export const loadPersonConfig = (env: Env): PersonConfig => withDefaults(readPersonConfig(env));
+
+// loadPersonConfig for a run that is going (docs/adr/0067): null where there is no file, so a run can tell one that is gone from one that sets nothing, and a ConfigError for a file that is there and cannot be read.
+export function rereadPersonConfig(env: Env): PersonConfig | null {
+	const path = personConfigPath(env);
+	let text: string | null;
+	try {
+		text = configText(path);
+	} catch (fault) {
+		throw new ConfigError(`${path} cannot be read: ${why(fault)}`);
+	}
+	return text === null ? null : withDefaults(parsePersonConfig(path, text));
+}
+
+function withDefaults({
+	app,
+	dailyUsd = DEFAULT_DAILY_USD,
+	pollSeconds = DEFAULT_POLL_SECONDS,
+	parallel = DEFAULT_PARALLEL,
+	stuckMinutes = DEFAULT_STUCK_MINUTES,
+	costlyShare = DEFAULT_COSTLY_SHARE,
+	assignee,
+	profile,
+	usageReserve,
+	useOverage,
+	pauseMinutes,
+	backoffSeconds
+}: z.infer<typeof PersonConfigSchema>): PersonConfig {
 	return {
 		dailyUsd,
 		pollSeconds,
@@ -389,3 +407,6 @@ export function loadPersonConfig(env: Env): PersonConfig {
 		...(useOverage === undefined ? {} : { useOverage })
 	};
 }
+
+// The settings of a person whose file is missing or sets nothing.
+export const PERSON_DEFAULTS: PersonConfig = withDefaults({});

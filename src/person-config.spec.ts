@@ -18,10 +18,12 @@ import { ConfigError } from './config.js';
 import {
 	appSetting,
 	loadPersonConfig,
+	PERSON_DEFAULTS,
 	PERSON_KEYS,
 	personConfigMark,
 	personConfigPath,
 	readPersonConfig,
+	rereadPersonConfig,
 	savePersonConfig,
 	slotsFor,
 	writePersonConfig
@@ -55,6 +57,28 @@ describe('readPersonConfig', () => {
 		write(join(dir, '.config'), { dailyUsd: -1 });
 		expect(() => readPersonConfig({ HOME: dir })).toThrow(ConfigError);
 		expect(() => readPersonConfig({ HOME: dir })).toThrow(/dailyUsd: a dollar amount above 0/);
+	});
+});
+
+describe('rereadPersonConfig', () => {
+	const path = () => join(dir, '.config', 'nightjar', 'config.json');
+
+	it('gives what loadPersonConfig gives, and null where there is no file, so a run can tell one that is gone', () => {
+		expect(rereadPersonConfig({ HOME: dir })).toBeNull();
+		write(join(dir, '.config'), {});
+		expect(rereadPersonConfig({ HOME: dir })).toEqual(PERSON_DEFAULTS);
+		write(join(dir, '.config'), { dailyUsd: 80, assignee: 'zed' });
+		expect(rereadPersonConfig({ HOME: dir })).toEqual(loadPersonConfig({ HOME: dir }));
+	});
+
+	it('names what is wrong with a file that does not load, one that cannot be read included', () => {
+		write(join(dir, '.config'), { dailyUsd: -1 });
+		expect(() => rereadPersonConfig({ HOME: dir })).toThrow(/dailyUsd: a dollar amount above 0/);
+		writeFileSync(path(), '{ nope');
+		expect(() => rereadPersonConfig({ HOME: dir })).toThrow(/config\.json is not JSON/);
+		rmSync(path());
+		mkdirSync(path());
+		expect(() => rereadPersonConfig({ HOME: dir })).toThrow(/config\.json cannot be read/);
 	});
 });
 

@@ -563,6 +563,19 @@ describe('a file that does not load', () => {
 		expect(yours?.querySelector('pre')?.textContent).toContain('dailyUsd: a dollar amount above 0');
 		expect(keysOf(doc, 'your-settings')).toEqual([]);
 		expect(keysOf(doc, 'repo-settings')).toContain('check');
+		// what a run does meanwhile, and nothing of it once the file loads
+		const meanwhile = 'A running Nightjar goes on with the last settings that did';
+		expect(yours?.querySelector('[role="alert"]')?.textContent).toContain(meanwhile);
+		writeMine(JSON.stringify({ dailyUsd: 80 }));
+		expect(part(page(), 'your-settings')?.querySelector('[role="alert"]')).toBeNull();
+	});
+
+	it('says which settings a running Nightjar picks up, and which count after a restart', () => {
+		const line = part(page(), 'your-settings')?.querySelector('.wm-line')?.textContent;
+		expect(line).toContain('A running Nightjar picks up a changed limit or pace by itself');
+		expect(line).toContain(
+			'The App, the assignee and the Claude login count once you start it again'
+		);
 	});
 
 	it('shows factory.json’s ConfigError in Repo settings, and still draws Your settings', () => {

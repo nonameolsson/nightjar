@@ -785,7 +785,7 @@
 		"set-it-up",
 		"when-no-feature-is-made"
 	],
-	"settings": ["change-a-setting", "every-key", "your-own-settings"],
+	"settings": ["change-a-setting", "every-key", "when-a-change-counts", "your-own-settings"],
 	"shape-the-build": [
 		"a-workflow-at-work",
 		"a-workflow-your-own-work-picked-per-feature",

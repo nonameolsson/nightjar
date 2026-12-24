@@ -27,7 +27,7 @@ A Ticket that reaches a cap stops, and comes back to you with the Cause [Out of 
 
 Your **Daily limit** is what Nightjar may spend in one day, in one repo. It is yours, not the repo's: set `dailyUsd` in [your own settings](../settings.md#every-key). No `factory.json` can raise it.
 
-Nightjar starts a Session only when the day's spend, plus that Session's cap, fits under the limit. So a day keeps to it. Once the day is full, the run pauses until midnight, and [`--watch`](../reference/cli.md#nightjar-build) goes on then.
+Nightjar starts a Session only when the day's spend, plus that Session's cap, fits under the limit. So a day keeps to it. Once the day is full, the run pauses until midnight, and [`--watch`](../reference/cli.md#nightjar-build) goes on then. To go on sooner, raise the limit: a running [`--watch`](../reference/cli.md#nightjar-build) [picks it up](../settings.md#when-a-change-counts) and ends the Pause.
 
 Your spend is your own. Your run spends on your Claude plan, against your Daily limit. A teammate who builds in the same repo spends on theirs.
 
@@ -93,7 +93,7 @@ Once a window is full up to your reserve, the run pauses until that window reset
 - Nightjar reads how full a window is from its own Sessions' limit events. So the reading is as old as the last Session.
 - One reserve holds for every window, the short one and the weekly one alike.
 - When Claude gave no reset time, the run waits out the window's full length.
-- The Pause is stored for your Claude login, so every run on it sees it. It holds until its window resets, even if you change the setting.
+- The Pause is stored for your Claude login, so every run on it sees it. It holds until its window resets, or until you lower the reserve enough to leave the window room.
 
 </details>
 

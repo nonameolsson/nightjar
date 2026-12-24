@@ -626,7 +626,7 @@ function heldHtml(held: Held | null): Html {
 			? html`<b>Nightjar is off, so nothing is built until you start it.</b> ${start}`
 			: held === 'stopped'
 				? html`<b>Nightjar stopped, so nothing is built until you start it again.</b> ${start}`
-				: html`<b>Paused on your Daily limit, so no new build starts before tomorrow.</b> To spend more today, raise <code>dailyUsd</code> in <code>~/.config/nightjar/config.json</code>, then stop Nightjar and start it again.`;
+				: html`<b>Paused on your Daily limit, so no new build starts before tomorrow.</b> To spend more today, raise the Daily limit in <a href="${SETTINGS_PATH}">Settings</a>; the run then goes on by itself.`;
 	return html`<p class="held"><i class="held-mark" aria-hidden="true"></i><span>${said}</span></p>`;
 }
 
@@ -3473,18 +3473,23 @@ function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Lin
 	]);
 }
 
-// The heading of a notice: a Pause, the run already spending past its plan, or a window nearly full.
-const noticeName = (b: RunBanner): 'Paused' | 'Past your plan' | 'Nearly at a limit' => {
+// The heading of a notice: a Pause, settings that do not load, the run already spending past its plan, or a window nearly full.
+const noticeName = (
+	b: RunBanner
+): 'Paused' | 'Settings not loaded' | 'Past your plan' | 'Nearly at a limit' => {
 	if (b.kind === 'pause') return 'Paused';
+	if (b.settings === true) return 'Settings not loaded';
 	return b.overage === true ? 'Past your plan' : 'Nearly at a limit';
 };
 
-// What the run says before anything else, as the core says it (`runBanners`): a Pause, and the warning of a window that is nearly full or of spending past the plan, quieter. The page works out nothing of them. None while nothing is paused and no warning stands.
+// What the run says before anything else, as the core says it (`runBanners`): a Pause, and the warning of settings that do not load, of a window that is nearly full or of spending past the plan, quieter. The page works out nothing of them. None while nothing is paused and no warning stands.
 function todayBanners(banners: readonly RunBanner[]): Html {
 	return joinHtml(
 		banners.map((b) => {
 			const name = noticeName(b);
-			return html`<section class="notice" data-notice="${b.kind}" aria-label="${name}"><i class="notice-bar"></i><p><b>${name}.</b> ${escape(b.text)}</p></section>`;
+			// where the person puts the file right, and sees every other setting
+			const fix = b.settings === true ? html` <a href="${SETTINGS_PATH}">Settings</a>` : html``;
+			return html`<section class="notice" data-notice="${b.kind}" aria-label="${name}"><i class="notice-bar"></i><p><b>${name}.</b> ${escape(b.text)}${fix}</p></section>`;
 		})
 	);
 }

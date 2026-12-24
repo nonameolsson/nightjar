@@ -812,6 +812,22 @@ describe('Today', () => {
 			expect(today).not.toContain('Past your plan');
 		});
 
+		it('names the fault of settings that do not load, with the way to them, for as long as it lasts', async () => {
+			const file = status();
+			const settingsFault =
+				'/home/ann/.config/nightjar/config.json: dailyUsd: a dollar amount above 0';
+			file.doing({ kind: 'idle', nextPollAt: hoursAgo(-0.05) });
+			file.settingsRead({ dailyUsd: 8, settingsFault });
+			const html = await page();
+			expect(notices(html)).toEqual(['warning']);
+			const today = todayOf(html);
+			expect(today).toContain('<b>Settings not loaded.</b>');
+			expect(today).toContain(escape(settingsFault));
+			expect(today).toContain('<a href="/settings">Settings</a>');
+			file.settingsRead({ dailyUsd: 8 });
+			expect(notices(await page())).toEqual([]);
+		});
+
 		it('puts the Pause before the warning when both stand', async () => {
 			const file = pause();
 			file.limitRead({

@@ -291,6 +291,7 @@ export interface Status {
 	readonly at: string;
 	readonly pid: number;
 	readonly spentTodayUsd: number;
+	// the Daily limit, Usage reserve, paid overage and Slots here are those in force now: a --watch run picks up a change of Your settings (docs/adr/0067)
 	readonly dailyUsd: number;
 	// the person's Usage reserve in percent, written when one is kept; older files and runs with none lack it
 	readonly usageReserve?: number;
@@ -300,6 +301,8 @@ export interface Status {
 	readonly spendingOverage?: LimitWarning;
 	// the run's number of Slots; older files lack it
 	readonly slots?: number;
+	// why the person's config.json does not load, while it does not and the run goes on with the last settings that did; absent once it loads, and in older files
+	readonly settingsFault?: string;
 	// the oldest build when any Slot is busy, so a reader of an older file still reads a newer one; else the run's own state
 	readonly doing: Doing;
 	// the run's state; older files lack it

@@ -93,7 +93,9 @@ The rules: [Ask for changes](pull-request.md#ask-for-changes).
 
 Press Ctrl-C once to stop the run. The running Session ends and its Ticket's work is thrown away. Press it again to quit at once. On macOS, Nightjar keeps the machine awake while it runs.
 
-To change a run's setup, such as [`--parallel N`](reference/cli.md#nightjar-build), stop it and start it again. Nothing already built is lost:
+You need no restart to change your limits or pace: a running [`--watch`](reference/cli.md#nightjar-build) picks up `dailyUsd`, `usageReserve`, `useOverage`, `parallel`, `pollSeconds`, `pauseMinutes` and `backoffSeconds` by itself ([When a change counts](settings.md#when-a-change-counts)).
+
+To change `assignee`, `profile` or `app`, or a flag such as [`--parallel N`](reference/cli.md#nightjar-build), stop the run and start it again. Nothing already built is lost:
 
 - Built Tickets stay as commits on the Feature's branch.
 - The Ticket being built starts again, so its Session counts toward your daily limit twice. Stop just after a commit to lose nothing.

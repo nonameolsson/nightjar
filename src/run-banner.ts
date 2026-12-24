@@ -14,7 +14,7 @@ import {
 } from './limit.js';
 import { loginPauseData } from './login-pause.js';
 import type { FactoryView } from './status-reader.js';
-import { pauseOf } from './view-text.js';
+import { pauseOf, running } from './view-text.js';
 
 // Why the run is paused. `why` is the Pause in Nightjar's words as the run said them when it paused, and `until` is when the run tries again, null when that is not known. The rest is the Pause as data, null where the run did not say (a Pause that is no limit's, or a file from before Nightjar wrote it): which limit, its window and fill, the limit's own reset (an ISO time) and the work it cut off. With a `limit`, `pauseWords` says it again from this data, with "from now" counted from the client's own clock.
 export interface RunPause {
@@ -112,9 +112,19 @@ export function warningsOf(value: unknown): readonly LimitWarning[] {
 export const spendingOverageOf = (value: unknown): LimitWarning | null =>
 	warningsOf([value])[0] ?? null;
 
-// One thing a run says first: a Pause (the run holds still) or a warning (a window is nearly full, or the run spends past the plan, and it goes on).
+// The fault a file holds of the person's settings, as written; null for none, or for anything that is no text.
+export const settingsFaultOf = (value: unknown): string | null =>
+	typeof value === 'string' && value !== '' ? value : null;
+
+// What a run says while the person's config.json does not load: what it does meanwhile, and the fault.
+export const settingsFaultWords = (fault: string): string =>
+	`Your settings do not load, so this run goes on with the last ones that did. ${/[.!?]$/.test(fault) ? fault : `${fault}.`}`;
+
+// One thing a run says first: a Pause (the run holds still) or a warning (a window is nearly full, the run spends past the plan, or the person's settings do not load, and it goes on).
 export interface RunBanner {
 	readonly kind: 'pause' | 'warning';
+	// true on the warning that the person's config.json does not load, so the run goes on with the last settings that did; left out of any other
+	readonly settings?: true;
 	// true on the warning that the run already spends past the plan into paid overage, which `useOverage` allows; left out of a window nearly full and of a Pause, so a client can head it apart
 	readonly overage?: true;
 	// in Nightjar's words, ending in a full stop; the times are in the client's local time
@@ -146,7 +156,7 @@ function pauseText(pause: RunPause, now: Date, zone: string | undefined): string
 	return `${said} The run goes on at ${localTime(until, now, zone)} (${fromNow(until.getTime() - now.getTime())}).`;
 }
 
-// What a run says first, Pause before warnings: its Pause, if it is paused, then the Claude login's Pause when it holds one the run's own does not say (a run waiting on it says it as its own), then the latest reading of each window that is nearly full and has not reset. Nothing while nothing is paused and no warning stands. `now` dates "from now" and "read … ago"; `zone` is an IANA time zone, the machine's by default.
+// What a run says first, Pause before warnings: its Pause, if it is paused, then the Claude login's Pause when it holds one the run's own does not say (a run waiting on it says it as its own), then the person's settings that do not load, then the latest reading of each window that is nearly full and has not reset. Nothing while nothing is paused and no warning stands. `now` dates "from now" and "read … ago"; `zone` is an IANA time zone, the machine's by default.
 export function runBanners(
 	read: {
 		readonly run: RunLife;
@@ -155,6 +165,8 @@ export function runBanners(
 		readonly loginPause?: RunPause | null;
 		// the run's latest reading of spending past the plan into paid overage, which `useOverage` allows; said while it stands
 		readonly spendingOverage?: LimitWarning | null;
+		// why the person's config.json does not load, while the run goes on with the last settings that did
+		readonly settingsFault?: string | null;
 	},
 	now: Date,
 	zone?: string
@@ -173,6 +185,9 @@ export function runBanners(
 		banners.push({ kind: 'pause', text: pauseText(login, now, zone) });
 		if (login.window !== null) said.add(login.window);
 	}
+	const fault = read.settingsFault ?? null;
+	if (fault !== null)
+		banners.push({ kind: 'warning', settings: true, text: settingsFaultWords(fault) });
 	const over = read.spendingOverage ?? null;
 	if (over !== null && overageStands(over, now))
 		banners.push({ kind: 'warning', overage: true, text: overageWords(over, now, zone) });
@@ -192,7 +207,9 @@ export const bannersOf = (view: FactoryView, now: Date, zone?: string): readonly
 			run: lifeOf(view),
 			warnings: warningsOf(view.status?.warnings),
 			loginPause: loginPauseOfView(view),
-			spendingOverage: view.stopped ? null : spendingOverageOf(view.status?.spendingOverage)
+			spendingOverage: view.stopped ? null : spendingOverageOf(view.status?.spendingOverage),
+			// a run that ended goes on with no settings
+			settingsFault: running(view) ? settingsFaultOf(view.status?.settingsFault) : null
 		},
 		now,
 		zone

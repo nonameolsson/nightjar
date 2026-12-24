@@ -97,18 +97,27 @@ export const readLoginPause = readFile;
 // A login's store, which a run reads before it starts work and writes when a Session reached the limit.
 export interface LoginPauses {
 	readonly read: (now: Date) => LoginPause | null;
-	// stores a Pause; one that ends sooner than the stored one that still holds is left out, so the longest stands
+	// stores a Pause; one that ends sooner than the stored one that still holds is left out, so the longest stands. Of two that end together, one that says more than a Pause on the reserve does takes its place (`outranks`).
 	readonly write: (pause: LoginPause, now: Date) => void;
 	// takes the file away once its Pause has passed
 	readonly forget: (now: Date) => void;
+	// takes the file away while it holds a Pause on the reserve, for a person whose new Usage reserve leaves the window room
+	readonly lift: (now: Date) => void;
 }
+
+// Whether `pause` takes the place of a `held` Pause that ends at the same time: only one on the reserve gives way, to Claude's own limit or paid overage, which no Usage reserve can end, and to a fuller reading of the window, which a lowered reserve is then judged by.
+const outranks = (pause: LoginPause, held: LoginPause): boolean =>
+	held.limit === 'reserve' &&
+	(pause.limit !== 'reserve' ||
+		(pause.window === held.window && (pause.fill ?? 0) > (held.fill ?? 0)));
 
 export function fileLoginPauses(path: string): LoginPauses {
 	return {
 		read: (now) => readFile(path, now),
 		write: (pause, now) => {
 			const held = readFile(path, now);
-			if (held !== null && Date.parse(held.until) >= Date.parse(pause.until)) return;
+			const longer = held === null ? 1 : Date.parse(pause.until) - Date.parse(held.until);
+			if (held !== null && (longer < 0 || (longer === 0 && !outranks(pause, held)))) return;
 			mkdirSync(dirname(path), { recursive: true });
 			const temp = `${path}.${String(process.pid)}.tmp`;
 			writeFileSync(temp, `${JSON.stringify(pause, null, '\t')}\n`);
@@ -116,6 +125,9 @@ export function fileLoginPauses(path: string): LoginPauses {
 		},
 		forget: (now) => {
 			if (readFile(path, now) === null) rmSync(path, { force: true });
+		},
+		lift: (now) => {
+			if (readFile(path, now)?.limit === 'reserve') rmSync(path, { force: true });
 		}
 	};
 }

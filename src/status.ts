@@ -91,6 +91,21 @@ export interface StatusReport {
 	readonly codeMoved: (newer: string) => void;
 	// the Queue and Waiting on you, which the loop refreshes between Features and on each idle poll
 	readonly refreshed: (queue: Queued[], waitingOnYou: WaitingOnYou) => void;
+	// the run's pause ended before its time, as the person's settings leave room again; builds may still run
+	readonly unpaused?: () => void;
+}
+
+// The person's settings a run goes by, as status.json shows them (docs/adr/0067).
+export interface SettingsInForce {
+	readonly dailyUsd: number;
+	// the person's Usage reserve in percent, from `usageReserve`; left out when none is kept
+	readonly usageReserve?: number;
+	// whether the person's `useOverage` lets the run spend past the plan; left out when it does not
+	readonly useOverage?: boolean;
+	// the run's number of Slots, from `parallel`
+	readonly slots?: number;
+	// why the person's file does not load, while the run goes on with the last settings that did; left out while it loads
+	readonly settingsFault?: string;
 }
 
 // The format of .factory/ a run writes (docs/adr/0015). It rises only on a breaking change, never when a field is added. 2: the exported reader's view holds the repo's Builds (src/builds.ts), so a client that knows only format 1 reads this file as unsupported rather than as a view without them.
@@ -234,6 +249,7 @@ const StatusSchema: z.ZodType<Status> = z.looseObject({
 	useOverage: optional(z.boolean()),
 	spendingOverage: optional(Warning),
 	slots: optional(z.number()),
+	settingsFault: optional(z.string()),
 	doing: z.union([
 		z.looseObject({ kind: z.literal('idle'), nextPollAt: z.string() }),
 		BuildingSchema,
@@ -303,6 +319,8 @@ export class StatusFile implements StatusReport {
 	private recent: Event[];
 	private handedBack: HandBack[];
 	private refresh: { queue: Queued[]; waitingOnYou: WaitingOnYou; at: string } | null = null;
+	// the person's settings the run goes by now
+	private settings: SettingsInForce;
 
 	constructor(
 		private readonly o: {
@@ -310,21 +328,15 @@ export class StatusFile implements StatusReport {
 			readonly spend: Spend;
 			readonly now: () => Date;
 			readonly pid: number;
-			readonly dailyUsd: number;
-			// the person's Usage reserve in percent, from `usageReserve`; left out when none is kept
-			readonly usageReserve?: number;
-			// whether the person's `useOverage` lets the run spend past the plan; left out when it does not
-			readonly useOverage?: boolean;
-			// the run's number of Slots, from `parallel`
-			readonly slots?: number;
 			// the Tracker account the run is signed in as, written on every rewrite; left out when it could not be read
 			readonly trackerAccount?: TrackerAccount;
 			// the Claude login (its config folder) the run's Sessions use; readings of another login are not kept
 			readonly login?: string;
 			// under --watch
 			readonly watching?: boolean;
-		}
+		} & SettingsInForce
 	) {
+		this.settings = o;
 		const last = readStatus(o.path);
 		// the events go on from the last run's, so a reader that saw them does not toast them again
 		this.recent = last?.recent ?? [];
@@ -335,7 +347,7 @@ export class StatusFile implements StatusReport {
 		this.warnings = (last?.warnings ?? []).filter(ours);
 		const lastOverage = last?.spendingOverage ?? null;
 		this.overage =
-			this.o.useOverage === true && lastOverage !== null && ours(lastOverage) ? lastOverage : null;
+			o.useOverage === true && lastOverage !== null && ours(lastOverage) ? lastOverage : null;
 	}
 
 	private loginTag(): { login: string } | Record<string, never> {
@@ -436,6 +448,21 @@ export class StatusFile implements StatusReport {
 		this.write();
 	};
 
+	// The run goes by other settings from now on, or the person's file stopped loading or loads again.
+	readonly settingsRead = (settings: SettingsInForce) => {
+		this.settings = settings;
+		// a run that may not spend past the plan says no more that it does
+		if (settings.useOverage !== true) this.overage = null;
+		this.write();
+	};
+
+	readonly unpaused = () => {
+		this.paused = null;
+		// with every Slot empty the run looks for work at once
+		this.rest = { kind: 'idle', nextPollAt: this.o.now().toISOString() };
+		this.write();
+	};
+
 	readonly refreshed = (queue: Queued[], waitingOnYou: WaitingOnYou) => {
 		this.refresh = { queue, waitingOnYou, at: this.o.now().toISOString() };
 		this.write();
@@ -451,6 +478,7 @@ export class StatusFile implements StatusReport {
 	}
 
 	private write() {
+		const { settings } = this;
 		const now = this.o.now();
 		// a pause whose time has passed no longer holds the run, even if a build still runs
 		const until = this.paused?.until ?? null;
@@ -470,11 +498,12 @@ export class StatusFile implements StatusReport {
 			at: now.toISOString(),
 			pid: this.o.pid,
 			spentTodayUsd: this.o.spend.today(now),
-			dailyUsd: this.o.dailyUsd,
-			...(this.o.usageReserve === undefined ? {} : { usageReserve: this.o.usageReserve }),
-			...(this.o.useOverage === true ? { useOverage: true } : {}),
+			dailyUsd: settings.dailyUsd,
+			...(settings.usageReserve === undefined ? {} : { usageReserve: settings.usageReserve }),
+			...(settings.useOverage === true ? { useOverage: true } : {}),
 			...(this.overage === null ? {} : { spendingOverage: this.overage }),
-			...(this.o.slots === undefined ? {} : { slots: this.o.slots }),
+			...(settings.slots === undefined ? {} : { slots: settings.slots }),
+			...(settings.settingsFault === undefined ? {} : { settingsFault: settings.settingsFault }),
 			...(this.o.trackerAccount === undefined ? {} : { trackerAccount: this.o.trackerAccount }),
 			doing,
 			run,

@@ -15,6 +15,7 @@ import {
 } from './explore.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
+import { localMidnightAfter } from './limit.js';
 import { explorePrompt, type ExploreAnswer } from './prompt.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import type { Entry } from './spend.js';
@@ -453,19 +454,44 @@ describe('nightjar explore', () => {
 		}
 	);
 
+	it('pauses on the daily limit until the next local midnight, and names the limit, so --watch goes on once a raised one leaves room (docs/adr/0067)', async () => {
+		// spent past the limit, and up to less than a Session's dollar from it
+		for (const costUsd of [5, 4.5]) {
+			const { spend, deps } = exploring(ready(), explored(), { dailyUsd: 5 });
+			spend.record({
+				at: NOW.toISOString(),
+				repo: 'o/app',
+				feature: '1',
+				ticket: null,
+				branch: '',
+				step: 'explore',
+				session: 's-before',
+				costUsd,
+				outcome: 'cause found'
+			});
+			expect(await exploreIssue(deps, '42')).toMatchObject({
+				code: 1,
+				resetsAt: localMidnightAfter(NOW),
+				limit: { limit: 'daily', usd: 5 }
+			});
+		}
+	});
+
 	it("after a Session that meets the plan's usage limit, pauses: no comment, the explore Signal stays, and the working Signal comes off", async () => {
 		const tracker = ready();
 		const { spend, errors, scratches, deps } = exploring(tracker, {
 			kind: 'paused',
 			why: "the plan's usage limit was reached",
 			resetsAt: 1_800_000_000,
+			limit: { limit: 'usage', window: 'fiveHour', fill: 100 },
 			sessionId: 's-explore',
 			costUsd: 0
 		});
 		expect(await exploreIssue(deps, '42')).toEqual({
 			code: 1,
 			paused: "the plan's usage limit was reached",
-			resetsAt: 1_800_000_000
+			resetsAt: 1_800_000_000,
+			limit: { limit: 'usage', window: 'fiveHour', fill: 100 }
 		});
 		expect(tracker.said('42')).toEqual([]);
 		expect(tracker.signalsOf('42')).toEqual(['explore']);

@@ -45,6 +45,31 @@ describe('a run’s status across its repos', () => {
 		expect(told.get('/other')).toEqual(['idle', 'moved abc', 'off']);
 	});
 
+	it('tells every repo the settings in force and a Pause that ended early, and a repo opened later does not start paused', () => {
+		const told = new Map<string, string[]>();
+		const status = new RunStatus('/home', (root) => {
+			const calls: string[] = [];
+			told.set(root, calls);
+			return {
+				doing: (d) => calls.push(d.kind),
+				finished: () => undefined,
+				happened: () => undefined,
+				codeMoved: () => undefined,
+				refreshed: () => undefined,
+				settingsRead: (s) => calls.push(`daily ${String(s.dailyUsd)}`),
+				unpaused: () => calls.push('unpaused')
+			};
+		});
+		status.place('1', '/other');
+		status.doing({ kind: 'paused', why: 'the day is over', until: null });
+		status.settingsRead({ dailyUsd: 80 });
+		status.unpaused();
+		for (const root of ['/home', '/other'])
+			expect(told.get(root)).toEqual(['paused', 'daily 80', 'unpaused']);
+		status.place('2', '/third');
+		expect(told.get('/third')).toEqual([]);
+	});
+
 	it('keeps the Queue and Waiting on you in the Home repo’s status, and an event with no Feature too', () => {
 		const { status, told } = world();
 		status.place('1', '/other');
