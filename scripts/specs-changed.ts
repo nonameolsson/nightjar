@@ -20,6 +20,17 @@ const tryGit = (cwd: string, args: readonly string[]): string | null => {
 	}
 };
 
+// Whether `path` was there at `base`; an untracked file has no diff to read.
+const tracked = (cwd: string, base: string, path: string) =>
+	tryGit(cwd, ['cat-file', '-e', `${base}:${path}`]) !== null;
+
+// Whether every line of `path` that changed since `base` is blank or a `//` comment, which no spec can hold.
+const onlyComments = (cwd: string, base: string, path: string) =>
+	git(cwd, ['diff', '--no-renames', '--no-ext-diff', '--no-color', '-U0', base, '--', path])
+		.split('\n')
+		.filter((line) => /^[+-]/.test(line) && !/^(\+\+\+|---) /.test(line))
+		.every((line) => /^[+-]\s*(\/\/.*)?$/.test(line));
+
 // The base is the merge base of HEAD with origin/main, or with the branch SPECS_BASE names; the diff runs from it to the working tree, so a change not yet committed counts.
 export function specsChanged(cwd: string, against = 'origin/main'): Verdict {
 	const pass = (message: string): Verdict => ({ ok: true, message: `specs check: ${message}` });
@@ -47,6 +58,7 @@ export function specsChanged(cwd: string, against = 'origin/main'): Verdict {
 		.filter((path) => existsSync(join(cwd, path)))
 		.filter((path) => hasBehaviour(readFileSync(join(cwd, path), 'utf8')))
 		.filter((path) => !touched.has(specOf(path)))
+		.filter((path) => !tracked(cwd, base, path) || !onlyComments(cwd, base, path))
 		.sort();
 	if (missing.length === 0) {
 		return pass('every module this branch changes has its spec changed beside it.');
