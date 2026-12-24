@@ -76,7 +76,7 @@ The Next step uses the Signal names your repo set, so you can follow it word for
 
 You answer in a comment on the Ticket, and Nightjar hands that comment to the agent that builds it. But then anyone who can comment on your issue could tell the agent what to write in your repo. On a public repo, that is anyone.
 
-So only a **Trusted comment** reaches the agent: a comment whose author Nightjar trusts. Every other comment is left out. By default Nightjar trusts the people who can already change your code ([who that is on each Tracker](../configure.md#trusted-whose-comments-reach-the-agent)). To trust a list of people instead, set `factory.json`'s [`trusted`](../reference/factory-json.md#trusted).
+So only a **Trusted comment** reaches the agent: a comment whose author Nightjar trusts. Every other comment is left out. By default Nightjar trusts the people who can already change your code ([who that is on each Tracker](../configure.md#trusted-whose-comments-and-go-count)). To trust a list of people instead, set `factory.json`'s [`trusted`](../reference/factory-json.md#trusted).
 
 ## One Feature, start to finish
 

@@ -2,6 +2,14 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-23 — Added — Not building: why a Feature with the Go is not built
+
+Run `nightjar doctor` or open Today in `nightjar ui`, and see why an item with the Go is not being built.
+
+Both list each open item that carries the Go and that a run will not build under Not building, with the reason and the fix: it is assigned to nobody or to someone else, a run would skip it for its `**Repo:**` line, or a run would hand it back. A Go that a trusted person gives a Ticket now moves to its Feature by itself, with a comment that says so, and the Feature builds on that tick. A Feature that fails the Ticket contract comes back as soon as a run takes it, with each fault in its comment, before setup or any Session, so it costs nothing. A Tracker module without the new optional `carryingGo` and `goGivenBy` reads still loads, and `doctor` says what it cannot tell you.
+
+Feature: #855.
+
 ## 2026-12-23 — Fixed — The drawer says the same move as Today
 
 A Feature whose pull request has a conflict no longer tells you to merge it when you open its drawer.

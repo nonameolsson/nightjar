@@ -60,6 +60,13 @@
 			"what-youll-see": "articles/install.md#steps"
 		}
 	},
+	"configure": {
+		"anchors": {
+			"trusted-whose-comments-reach-the-agent": "articles/configure.md#trusted-whose-comments-and-go-count",
+			"on-azure-devops": "articles/configure.md#azure-devops",
+			"slow-ci-or-a-slow-dev-server": "articles/configure.md#publish-take-ready-drafts-out-of-draft"
+		}
+	},
 	"first-feature": {
 		"anchors": {
 			"on-azure-devops": "articles/azure-devops.md"
@@ -97,12 +104,6 @@
 			"bots-that-start-work-not-finish-it": "articles/shipped-workflows.md#jobs-that-arent-a-workflow",
 			"serve-the-app-and-reach-localhost": "articles/running-app.md#serve-the-app-and-reach-localhost",
 			"screenshots-as-evidence-capture": "articles/running-app.md#screenshots-as-evidence-capture"
-		}
-	},
-	"configure": {
-		"anchors": {
-			"on-azure-devops": "articles/configure.md#azure-devops",
-			"slow-ci-or-a-slow-dev-server": "articles/configure.md#publish-take-ready-drafts-out-of-draft"
 		}
 	},
 	"ticket-contract": {

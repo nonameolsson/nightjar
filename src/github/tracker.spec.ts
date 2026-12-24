@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fromAny } from '@total-typescript/shoehorn';
 import { FOOTER } from '../fakes/footer.js';
+import { moveGos, ticketGosOf } from '../go-move.js';
+import { notBuildingOf } from '../not-building.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from '../signals.js';
 import { STATUS_MARKER, type MirroredStanding } from '../tracker.js';
 import { GitHubFailure, type GhRunner } from './api.js';
@@ -1097,6 +1099,75 @@ describe('GitHubTracker across the repos of its owner', () => {
 		expect(t.reference('2').text).toBe('#2');
 	});
 
+	// a Ticket of o/r with the Go for each parent: an issue of o/r, of o/other and of p/x, each its repo's second issue or later, so its number alone names another issue of o/r
+	const parented = (of: ReturnType<typeof owned>) => {
+		const { github, other, elsewhere } = of;
+		const parents = [github, other, elsewhere].map((repo) => {
+			repo.issue({ ...go('Unrelated'), labels: [] });
+			return { repo, id: repo.issue({ ...go('Parent'), labels: [] }) };
+		});
+		for (const { repo, id } of parents) {
+			const ticket = github.issue({ ...go('A Ticket'), labels: ['factory-go'] });
+			repo.addSubIssue(id, ticket, github);
+		}
+	};
+
+	it('names the Feature of a Ticket with the Go in another repo of the owner, and none in a repo of another owner', async () => {
+		const world = owned();
+		parented(world);
+		expect((await world.t.carryingGo()).map((c) => [c.kind, c.feature])).toEqual([
+			['ticket', '2'],
+			['ticket', 'o/other#2'],
+			['ticket', undefined]
+		]);
+	});
+
+	it("lists the items with the Go of every repo of the owner, whoever they are assigned to, and none of another owner's", async () => {
+		const { github, other, elsewhere, t } = owned();
+		github.grant('ann', 'write');
+		github.issue({ ...go('Home one'), assignees: ['bob'] });
+		other.issue({ ...go('Nobody’s'), assignees: [] });
+		elsewhere.issue({ ...go('Not ours'), assignees: [] });
+		const feature = other.issue({ ...go('The Feature'), labels: [] });
+		const ticket = other.issue({ ...go('Its Ticket'), labels: [], assignees: [] });
+		other.addSubIssue(feature, ticket);
+		other.labeled(ticket, 'factory-go', 'ann');
+		const { items, moves } = await notBuildingOf({ tracker: t, person: 'ann' }, []);
+		expect(items.map((i) => [i.id, i.why])).toEqual([
+			['1', 'carries the Go but is assigned to @bob; a run of theirs builds it'],
+			['o/other#1', 'carries the Go but is assigned to nobody; assign it to yourself']
+		]);
+		expect(moves).toMatchObject([
+			{ ticket: { id: 'o/other#3' }, feature: { id: 'o/other#2' }, by: 'ann', already: false }
+		]);
+	});
+
+	it('moves a Go on a Ticket of another repo to its Feature there, given by a person who may write to the Home repo', async () => {
+		const { github, other, t } = owned();
+		github.grant('ann', 'write');
+		const feature = other.issue({ ...go('The Feature'), labels: [] });
+		const ticket = other.issue({ ...go('Its Ticket'), labels: ['ready-for-agent'] });
+		other.addSubIssue(feature, ticket);
+		other.labeled(ticket, 'factory-go', 'ann');
+		const deps = { tracker: t, say: () => undefined, now: () => new Date(2026, 9, 30, 9) };
+		const gos = await ticketGosOf(t, await t.carryingGo());
+		await moveGos(deps, gos, new Set(), new Set(), new Set());
+		expect(other.labelsOf(feature)).toEqual(['factory-go']);
+		expect(other.labelsOf(ticket)).toEqual(['ready-for-agent']);
+		expect((await t.assignedFeatures('ann')).map((f) => f.id)).toEqual(['o/other#1']);
+	});
+
+	it('names no Feature in another repo with reach "repo", where its number alone is an unrelated issue', async () => {
+		const world = owned();
+		parented(world);
+		const t = new GitHubTracker('o/r', world.github.gh, DEFAULT_SIGNAL_NAMES);
+		expect((await t.carryingGo()).map((c) => [c.kind, c.feature])).toEqual([
+			['ticket', '2'],
+			['ticket', undefined],
+			['ticket', undefined]
+		]);
+	});
+
 	it('trusts a comment by write access to the repo the issue lives in', async () => {
 		const { github, other, t } = owned();
 		const id = other.issue(go('Other one'));
@@ -1278,5 +1349,57 @@ describe('GitHubTracker readMany', () => {
 		expect(many.get(String(feature))?.tickets).toEqual([
 			{ id: 'o/other#1', title: 'Away', open: true, blockedBy: [] }
 		]);
+	});
+});
+
+describe('GitHubTracker goGivenBy', () => {
+	const open = (labels: string[] = []) => ({
+		title: 'A Ticket',
+		body: null,
+		state: 'open' as const,
+		labels,
+		assignees: []
+	});
+
+	it('names the login that last put the Go label on the issue, from the issue’s events', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const n = github.issue(open());
+		github.labeled(n, 'ready-for-agent', 'bea');
+		github.labeled(n, 'factory-go', 'cat');
+		const t = tracker(github.gh);
+		expect(await t.goGivenBy(String(n))).toBe('cat');
+		// a person puts it on again after it came off: the latest counts
+		await t.removeSignal(String(n), 'go');
+		github.labeled(n, 'factory-go', 'dan');
+		expect(await t.goGivenBy(String(n))).toBe('dan');
+	});
+
+	it('names the signed-in login for a Go the run itself put on', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const n = github.issue(open());
+		const t = tracker(github.gh);
+		await t.addSignal(String(n), 'go');
+		expect(await t.goGivenBy(String(n))).toBe('ann');
+	});
+
+	it('answers null for a Go no event names, such as a label the issue was opened with', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const n = github.issue(open(['factory-go']));
+		expect(await tracker(github.gh).goGivenBy(String(n))).toBeNull();
+	});
+
+	it('reads the Go by the name factory.json gives it, in any case', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const n = github.issue(open());
+		github.labeled(n, 'Ship-It', 'cat');
+		expect(await tracker(github.gh, MINE).goGivenBy(String(n))).toBe('cat');
+	});
+
+	it('makes no write', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const n = github.issue(open());
+		github.labeled(n, 'factory-go', 'cat');
+		await tracker(github.gh).goGivenBy(String(n));
+		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
 	});
 });

@@ -27,7 +27,7 @@ const WORDS: Readonly<Record<Cause, CauseWords>> = {
 	},
 	contract: {
 		label: 'Ticket to fix',
-		move: "Fix what the comment names in the Ticket's body, then give the Go again.",
+		move: 'Fix what the comment names, then give the Go again.',
 		acts: ['tracker']
 	},
 	review: {

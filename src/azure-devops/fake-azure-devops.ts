@@ -459,6 +459,46 @@ export class FakeAzureDevOps {
 		return tagList(this.get(id).fields['System.Tags']);
 	}
 
+	// The updates that changed each work item's tags after it was made, oldest first, each with who made it: what its updates list shows. Tags a work item was made with are in no update here.
+	private readonly tagUpdates = new Map<
+		number,
+		{ readonly by: string; readonly oldValue: string; readonly newValue: string }[]
+	>();
+
+	private noteTags(id: number, by: string, before: readonly string[], after: readonly string[]) {
+		const list = this.tagUpdates.get(id) ?? [];
+		list.push({ by, oldValue: before.join('; '), newValue: after.join('; ') });
+		this.tagUpdates.set(id, list);
+	}
+
+	// A person, `by`, puts `tag` on work item `id`, as its updates list shows.
+	tag(id: number, tag: string, by: string): void {
+		const item = this.get(id);
+		const before = tagList(item.fields['System.Tags']);
+		if (before.some((t) => t.toLowerCase() === tag.toLowerCase())) return;
+		const after = [...before, tag];
+		this.who(by);
+		this.items.set(id, {
+			...item,
+			rev: item.rev + 1,
+			fields: { ...item.fields, 'System.Tags': after.join('; ') }
+		});
+		this.touch(id);
+		this.noteTags(id, by, before, after);
+	}
+
+	// The updates of a work item that changed its tags, as Azure DevOps lists them.
+	private renderUpdates(id: number): AzureDevOpsReply {
+		const value = (this.tagUpdates.get(id) ?? []).map((u, i) => ({
+			id: i + 2,
+			workItemId: id,
+			rev: i + 2,
+			revisedBy: this.identity(u.by),
+			fields: { 'System.Tags': { oldValue: u.oldValue, newValue: u.newValue } }
+		}));
+		return json(200, { count: value.length, value });
+	}
+
 	// Makes a Git repo in the project, on Azure Repos.
 	repository(name: string): void {
 		const id = guid(5000 + this.repositories.size + 1);
@@ -786,6 +826,15 @@ export class FakeAzureDevOps {
 				throw fault('a work item is patched with application/json-patch+json');
 			}
 			return this.patch(Number(one[1]), body);
+		}
+		const updates = new RegExp(`^${project}/_apis/wit/workitems/(\\d+)/updates$`, 'i').exec(path);
+		if (call.method === 'GET' && updates) {
+			this.query(url, { 'api-version': API }, ['$top', '$skip']);
+			const id = Number(updates[1]);
+			if (!this.items.has(id)) {
+				return refusal(404, `TF401232: Work item ${String(id)} does not exist.`);
+			}
+			return this.renderUpdates(id);
 		}
 		const typeStates = new RegExp(`^${project}/_apis/wit/workitemtypes/([^/]+)/states$`, 'i').exec(
 			path
@@ -1728,6 +1777,7 @@ export class FakeAzureDevOps {
 		const fields = { ...item.fields };
 		let description: string | undefined;
 		let markdown = false;
+		let retagged: readonly string[] | null = null;
 		for (const item of itemsOf(body)) {
 			const op = fieldsOf(item);
 			const dependency = op.op === 'add' && op.path === '/relations/-' ? relation(op.value) : null;
@@ -1746,6 +1796,7 @@ export class FakeAzureDevOps {
 				}
 				if (tags.length === 0) delete fields['System.Tags'];
 				else fields['System.Tags'] = tags.join('; ');
+				retagged = tags;
 			} else if (
 				(op.op === 'add' || op.op === 'replace') &&
 				op.path === '/fields/System.AssignedTo' &&
@@ -1805,6 +1856,9 @@ export class FakeAzureDevOps {
 			...(description === undefined ? {} : { markdown })
 		});
 		this.touch(id);
+		// the signed-in person's write is an update of theirs
+		if (retagged !== null)
+			this.noteTags(id, this.person, tagList(item.fields['System.Tags']), retagged);
 		return json(200, this.render(this.get(id), undefined, false));
 	}
 

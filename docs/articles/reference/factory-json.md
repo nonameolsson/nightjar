@@ -1136,9 +1136,9 @@ More in [The idea](../workflows.md#the-idea), in Workflows. The idea behind it: 
 
 Type: `array of string`
 
-The logins whose comments reach the agent (on Azure DevOps, sign-in names such as ann@contoso.com). When set, it replaces the Tracker default (GitHub: write access; Azure DevOps: the project's Contributors group); leave it out to keep the default.
+The logins whose comments reach the agent, and whose Go on a Ticket a run moves to its Feature and builds (on Azure DevOps, sign-in names such as ann@contoso.com). When set, it replaces the Tracker default (GitHub: write access; Azure DevOps: the project's Contributors group); leave it out to keep the default.
 
-More in [`trusted`: whose comments reach the agent](../configure.md#trusted-whose-comments-reach-the-agent), in Configure `factory.json`. The idea behind it: [Trusted comments: whose answer reaches the agent](../learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent), in Signals and the Go.
+More in [`trusted`: whose comments and Go count](../configure.md#trusted-whose-comments-and-go-count), in Configure `factory.json`. The idea behind it: [Trusted comments: whose answer reaches the agent](../learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent), in Signals and the Go.
 
 ## `branchPrefix`
 

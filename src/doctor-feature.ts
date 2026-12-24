@@ -1,12 +1,12 @@
 // `nightjar doctor FEATURE`: each open Ticket of a Feature against the Ticket contract, and the Feature's Tickets against each other, with no machine check and nothing written to the Tracker.
-import { makeAdapters } from './adapters.js';
+import { makeAdapters, reachOf } from './adapters.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
 import { blockingFeatures } from './blocking-features.js';
 import type { CodeHost } from './code-host.js';
 import { ConfigError, loadConfig } from './config.js';
 import type { GhRunner } from './github/api.js';
 import { run, type Env } from './git.js';
-import { oneRepo, otherRepo, repoOf, skipWhy, type RepoReach } from './repo-line.js';
+import { otherRepo, repoOf, skipWhy, type RepoReach } from './repo-line.js';
 import { checkTickets } from './feature-faults.js';
 import { say, why } from './say.js';
 import type { ItemId, Tracker } from './tracker.js';
@@ -96,17 +96,7 @@ export async function runFeatureDoctor(o: FeatureDoctorOptions): Promise<number>
 		});
 		tracker = adapters.tracker;
 		host = adapters.codeHost;
-		const own = adapters.repoName;
-		reach =
-			own === null
-				? null
-				: adapters.sibling === undefined
-					? oneRepo(own)
-					: {
-							own,
-							others: true,
-							...(adapters.ownerReach === undefined ? {} : { owner: true })
-						};
+		reach = reachOf(adapters);
 	} catch (fault) {
 		if (fault instanceof ConfigError) return refuse(fault.message);
 		return refuse(why(fault));

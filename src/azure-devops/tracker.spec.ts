@@ -1,6 +1,8 @@
 // What the Azure Boards Tracker does beyond the contract, over a fake Azure DevOps.
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { ticketGosOf } from '../go-move.js';
+import { notBuildingOf } from '../not-building.js';
 import { DEFAULT_SIGNAL_NAMES } from '../signals.js';
 import { defined } from '../fakes/defined.js';
 import { AzureDevOpsApi, AzureDevOpsFailure } from './api.js';
@@ -104,6 +106,167 @@ describe('AzureBoardsTracker', () => {
 		for (const call of ado.asked) {
 			expect(`${call.url} ${JSON.stringify(call.body)}`).not.toMatch(/state/i);
 		}
+	});
+
+	it('lists every open item that carries the Go, whoever it is assigned to, and names each a run of ann will not build', async () => {
+		const { ado, tracker } = setUp();
+		const go = [DEFAULT_SIGNAL_NAMES.go];
+		const feature = (title: string, assignedTo?: string) =>
+			ado.workItem({
+				type: 'Product Backlog Item',
+				title,
+				tags: go,
+				...(assignedTo === undefined ? {} : { assignedTo })
+			});
+		const mine = feature('Mine', ANN);
+		const nobody = feature('Nobody’s');
+		const theirs = feature('Bob’s', 'bob@contoso.com');
+		for (const f of [mine, nobody, theirs]) {
+			ado.addChild(f, ado.workItem({ type: 'Task', title: `Ticket of ${String(f)}` }));
+		}
+		// the Go on a Ticket of a Feature of ann's, and on a Feature that is closed
+		const ticket = ado.workItem({ type: 'Task', title: 'Ticket with the Go', tags: go });
+		const owner = ado.workItem({ type: 'Product Backlog Item', title: 'Owner', assignedTo: ANN });
+		ado.addChild(owner, ticket);
+		ado.workItem({ type: 'Product Backlog Item', title: 'Closed', tags: go, closed: true });
+
+		const carriers = await tracker.carryingGo();
+		expect(carriers.map((c) => [c.id, c.kind, c.assignees])).toEqual([
+			[String(mine), 'feature', [ANN]],
+			[String(nobody), 'feature', []],
+			[String(theirs), 'feature', ['bob@contoso.com']],
+			[String(ticket), 'ticket', []]
+		]);
+		expect(carriers.find((c) => c.kind === 'ticket')?.feature).toBe(String(owner));
+
+		const listed = await tracker.assignedFeatures(ANN);
+		const { items, cannotSee } = await notBuildingOf({ tracker, person: ANN }, listed);
+		expect(cannotSee).toBe(false);
+		expect(items.map((i) => [i.id, i.why])).toEqual([
+			[String(nobody), 'carries the Go but is assigned to nobody; assign it to yourself'],
+			[
+				String(theirs),
+				'carries the Go but is assigned to @bob@contoso.com; a run of theirs builds it'
+			],
+			[
+				String(ticket),
+				`the Go is on Ticket #${String(ticket)}; put it on its Feature, #${String(owner)} (a run does not move it: the Tracker keeps no record of who gave the Go)`
+			]
+		]);
+		expect(listed.map((f) => f.id)).toEqual([String(mine)]);
+	});
+
+	it('names no Feature for an item with the Go whose parent is of another type, so a run never moves the Go to an Epic', async () => {
+		const { ado, tracker } = setUp();
+		ado.join('cat@contoso.com', { contributor: true });
+		const epic = ado.workItem({ type: 'Epic', title: 'Above' });
+		const story = ado.workItem({ type: 'Bug', title: 'A bug under an Epic', assignedTo: ANN });
+		ado.addChild(epic, story);
+		ado.tag(story, DEFAULT_SIGNAL_NAMES.go, 'cat@contoso.com');
+
+		const [carrier, ...rest] = await tracker.carryingGo();
+		expect(rest).toEqual([]);
+		expect(carrier).toMatchObject({ id: String(story), kind: 'ticket' });
+		expect(carrier).not.toHaveProperty('feature');
+		const { items, moves } = await notBuildingOf({ tracker, person: ANN }, []);
+		expect(moves).toEqual([]);
+		expect(items.map((i) => i.why)).toEqual([
+			`the Go is on Ticket #${String(story)}; take it off and give it to a Feature (a run does not move it: the Tracker names no Feature of it that this run reaches)`
+		]);
+	});
+
+	it('names a Sweep that carries the Go as a Sweep, not as a Ticket', async () => {
+		const { ado, tracker } = setUp();
+		const sweep = ado.workItem({
+			type: 'Feature',
+			title: 'Use the logger',
+			description: '**Repos:** app, api',
+			assignedTo: ANN,
+			tags: [DEFAULT_SIGNAL_NAMES.go]
+		});
+		const carriers = await tracker.carryingGo();
+		expect(carriers.map((c) => c.kind)).toEqual(['feature']);
+		// a run has no Go on a Ticket to move or to speak of
+		expect(await ticketGosOf(tracker, carriers)).toEqual({ moves: [], left: [] });
+		const { items } = await notBuildingOf({ tracker, person: ANN }, []);
+		const id = String(sweep);
+		expect(items.map((i) => i.why)).toEqual([
+			`carries the Go, but #${id} is a Sweep, as its \`**Repos:**\` line says, and a Sweep is never built. Run \`nightjar sweep ${id}\` to make its Features, and build those.`
+		]);
+	});
+
+	it('lists an item of another type with no parent that carries the Go, as nothing builds it', async () => {
+		const { ado, tracker } = setUp();
+		const bug = ado.workItem({
+			type: 'Bug',
+			title: 'A bug on its own',
+			assignedTo: ANN,
+			tags: [DEFAULT_SIGNAL_NAMES.go]
+		});
+		expect(await tracker.assignedFeatures(ANN)).toEqual([]);
+		const { items, moves } = await notBuildingOf({ tracker, person: ANN }, []);
+		expect(moves).toEqual([]);
+		expect(items).toEqual([
+			{
+				id: String(bug),
+				title: 'A bug on its own',
+				why: `the Go is on Ticket #${String(bug)}; take it off and give it to a Feature (a run does not move it: the Tracker names no Feature of it that this run reaches)`
+			}
+		]);
+	});
+
+	describe('goGivenBy', () => {
+		const ticket = (ado: FakeAzureDevOps) => ado.workItem({ type: 'Task', title: 'A Ticket' });
+
+		it('names the person who last added the Go tag, by their sign-in name, from the work item’s updates', async () => {
+			const { ado, tracker } = setUp();
+			const item = ticket(ado);
+			ado.tag(item, 'ready-for-agent', 'bea@contoso.com');
+			ado.tag(item, DEFAULT_SIGNAL_NAMES.go, 'cat@contoso.com');
+			expect(await tracker.goGivenBy(String(item))).toBe('cat@contoso.com');
+			// a person puts it on again after it came off: the latest counts
+			await tracker.removeSignal(String(item), 'go');
+			ado.tag(item, DEFAULT_SIGNAL_NAMES.go, 'dan@contoso.com');
+			expect(await tracker.goGivenBy(String(item))).toBe('dan@contoso.com');
+		});
+
+		it('names the signed-in person, by the name `me` gives, for a Go the run itself put on', async () => {
+			const { ado, tracker } = setUp();
+			const item = ticket(ado);
+			await tracker.addSignal(String(item), 'go');
+			expect(await tracker.goGivenBy(String(item))).toBe(ANN);
+		});
+
+		it('answers null for a tag the work item was made with, which no update shows added', async () => {
+			const { ado, tracker } = setUp();
+			const item = ado.workItem({
+				type: 'Task',
+				title: 'Made with it',
+				tags: [DEFAULT_SIGNAL_NAMES.go]
+			});
+			expect(await tracker.goGivenBy(String(item))).toBeNull();
+		});
+
+		it('says whether the person is trusted: a Contributor is, anyone else is not', async () => {
+			const { ado, tracker } = setUp();
+			ado.join('cat@contoso.com', { contributor: true });
+			ado.join('eve@contoso.com', { contributor: false });
+			const item = ticket(ado);
+			ado.tag(item, DEFAULT_SIGNAL_NAMES.go, 'cat@contoso.com');
+			expect(await tracker.trusts((await tracker.goGivenBy(String(item))) ?? '')).toBe(true);
+			const other = ticket(ado);
+			ado.tag(other, DEFAULT_SIGNAL_NAMES.go, 'eve@contoso.com');
+			expect(await tracker.trusts((await tracker.goGivenBy(String(other))) ?? '')).toBe(false);
+		});
+
+		it('makes no write', async () => {
+			const { ado, tracker } = setUp();
+			const item = ticket(ado);
+			ado.tag(item, DEFAULT_SIGNAL_NAMES.go, 'cat@contoso.com');
+			const before = ado.asked.length;
+			await tracker.goGivenBy(String(item));
+			expect(ado.asked.slice(before).every((c) => c.method === 'GET')).toBe(true);
+		});
 	});
 
 	it('names the Feature that owns a work item by its Hierarchy-Reverse link, itself for one of featureType, none for neither', async () => {

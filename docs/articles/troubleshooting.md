@@ -8,7 +8,7 @@ Something stopped, or nothing started. Start here.
 nightjar doctor
 ```
 
-It checks your machine, your sign-ins and `factory.json`, and lists the Features it would build, without building anything. Every line is `ok`, `FAIL` (with how to fix it), `warn` or `skip`. Fix the `FAIL` lines from the top. A `warn` line stops nothing: it tells you about a setting you may want to change.
+It checks your machine, your sign-ins and `factory.json`, and lists the Features it would build, and under `Not building` each item that carries the Go and that a run will not build, without building anything. Every line is `ok`, `FAIL` (with how to fix it), `warn` or `skip`. Fix the `FAIL` lines from the top. A `warn` line stops nothing: it tells you about a setting you may want to change.
 
 One `warn` is about secrets, which Nightjar leaves to the Code host's push protection ([A secret the Code host refuses](pull-request.md#a-secret-the-code-host-refuses)). `doctor` warns `push protection: push protection is off on <repo>` when a GitHub repo has it off; turn on "Push protection" under Secret Protection in the repo's Settings, Advanced Security. It says nothing when the setting is on, and nothing when it cannot tell: on Azure Repos, or on GitHub with a token that may not read the repo's security settings.
 
@@ -41,16 +41,54 @@ Run [`nightjar init --dry-run`](reference/cli.md#nightjar-init) to print the cur
 
 ## A Feature isn't being built
 
-Check, on the Tracker:
+Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) first. Under `Not building` it names each open item that carries the Go and that a run will not build, with the reason and the fix. [`nightjar ui`](reference/cli.md#nightjar-ui) shows the same items under Not building in Today's Your move, each linked to its item on the Tracker.
+
+```text
+would move the Go from Ticket #41 to its Feature, #40
+Not building
+  #6 Dashboards: carries the Go but is assigned to @bob; a run of theirs builds it
+  #30 Audit trail: carries the Go but is assigned to nobody; assign it to yourself
+  #42 Saved filters: would be handed back: #43: It does not carry the ready Signal, so a build skips it; give it the Signal or close it.
+  #52 Reports: the Go is on Ticket #52; put it on its Feature, #50 (a run does not move it: @eve, who gave the Go, is not trusted)
+```
+
+| `doctor` says | Do this |
+| --- | --- |
+| `carries the Go but is assigned to nobody` | Assign the Feature to yourself. |
+| `carries the Go but is assigned to @someone` | Nothing: a run of theirs builds it. To build it here, assign it to yourself. |
+| `would move the Go from Ticket #41 to its Feature, #40` | Nothing: a run does it, and builds the Feature if it is yours ([A Go on a Ticket](the-go.md#a-go-on-a-ticket)). The line stands above the list, and Today leaves it out. |
+| `the Go is on Ticket #52 ... a run does not move it` | Take the Go off the Ticket and put it on its Feature yourself. The reason says why a run will not: the person who gave it is not trusted, or the Tracker cannot say who they are. When the reason is `could not read who gave the Go, or its Feature`, the Tracker refused the read, and the run asks again on its next look. |
+| `reopen its Feature, #40, or take the Go off` | The Ticket's Feature is closed, so no run builds it. Reopen it when the Ticket still has to be built, else take the Go off. |
+| `take it off and give it to a Feature` | The item has no Feature this run reaches. It has no parent, as a Bug on its own on Azure DevOps Boards, or its parent is an Epic or an issue in a repo the run does not read. Take the Go off, and give it to the Feature you mean. |
+| `is a Sweep` | Take the Go off. A [Sweep](many-repos.md#one-change-for-many-repos-a-sweep) is never built: run [`nightjar sweep`](reference/cli.md#nightjar-sweep) to make its Features, and give those the Go. |
+| `would be handed back` | Fix each fault it names. A run would take the Feature and hand it back at once: a Ticket fails the [Ticket contract](../ticket-contract.md), or every open Ticket [waits on another Feature](#a-feature-that-waits-on-another-feature). |
+| `would be skipped` | Read the reason: it names the repo the Feature's `**Repo:**` line points at, or the line it lacks. |
+
+`doctor` can only list items it can ask the Tracker for. A Tracker module without the `carryingGo` read ([Another Tracker or Code host](another-tracker.md)) gets one line saying it cannot list the items that carry the Go and are not assigned to you. Today says the same. When the page could not read the list, Today says why. A module without the `goGivenBy` read cannot say who gave a Go on a Ticket, so a run moves none of them.
+
+On GitHub, the list covers the Home repo. With [`tracker.reach`](reference/factory-json.md#trackerreach) set to `"owner"`, it covers every repo of the owner that your `gh` login can see. An item in a repo it cannot see is not named.
+
+For a Feature that builds in another repo, neither `doctor` nor Today checks the `**Workflow:**` line, as that repo's own `factory.json` names its Workflows. A run does, and hands the Feature back when the name is wrong.
+
+If the Feature is not on that list, check, on the Tracker:
 
 - Is the Feature **assigned to you**?
-- Does the **Feature** (not a Ticket) carry the Go, [`factory-go`](reference/signals.md#factory-go)?
+- Does the **Feature** carry the Go, [`factory-go`](reference/signals.md#factory-go)? A Go that a trusted person put on a Ticket moves to its Feature by itself ([A Go on a Ticket](the-go.md#a-go-on-a-ticket)); one from anyone else stays on the Ticket.
 - Does each Ticket carry [`ready-for-agent`](reference/signals.md#ready-for-agent)?
 - Is a Ticket blocked by something outside the Feature that is still open? It waits until that is closed. [`nightjar doctor 42`](reference/cli.md#nightjar-doctor) names the Feature it waits on, that Feature's pull request, where it stands, and what to do next. See [A Feature that waits on another Feature](#a-feature-that-waits-on-another-feature).
 - Does its `**Repo:**` line name another repo? Only a run in that repo, or one that builds in many, builds it ([One Feature, many repos](many-repos.md)). On Azure Repos, while a run holds a Feature for another repo, it skips Features with no line.
 - Did you stop a run earlier? Nightjar takes the Go off when it starts a Feature: put it back.
 
 [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists what it would build, and [`nightjar doctor 42`](reference/cli.md#nightjar-doctor) says what a Feature's Tickets lack.
+
+## A Feature came back before anything was built
+
+The Feature has [`needs-info`](reference/signals.md#needs-info) and the Cause **Ticket to fix**. It failed the Ticket contract when the run took it: see [A Ticket whose body fails the contract](the-go.md#a-ticket-whose-body-fails-the-contract).
+
+1. Fix each fault that Nightjar's comment lists.
+2. Take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go.
+
+To find the faults before you give the Go, run [`nightjar doctor 42`](reference/cli.md#nightjar-doctor).
 
 ## A Feature that waits on another Feature
 
@@ -76,7 +114,6 @@ Only the first level is read: what the Blocking Feature itself waits on, open it
 
 Read Nightjar's comment on it: it ends with a **Next step**. Common reasons:
 
-- **No acceptance criteria.** Add an `Acceptance criteria` checklist to the Ticket.
 - **The agent had a question.** Answer it in a comment.
 - **The check stayed red.** Read the pull request: it shows the failing tests.
 

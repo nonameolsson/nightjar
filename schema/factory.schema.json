@@ -914,7 +914,7 @@
 			"pattern": "\\S"
 		},
 		"trusted": {
-			"description": "The logins whose comments reach the agent (on Azure DevOps, sign-in names such as ann@contoso.com). When set, it replaces the Tracker default (GitHub: write access; Azure DevOps: the project's Contributors group); leave it out to keep the default.",
+			"description": "The logins whose comments reach the agent, and whose Go on a Ticket a run moves to its Feature and builds (on Azure DevOps, sign-in names such as ann@contoso.com). When set, it replaces the Tracker default (GitHub: write access; Azure DevOps: the project's Contributors group); leave it out to keep the default.",
 			"type": "array",
 			"items": {
 				"type": "string",

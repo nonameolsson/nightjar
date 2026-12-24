@@ -114,6 +114,10 @@
 .yrow .who b { display: inline; font-size: var(--text-xs); margin: 0 var(--space-1_5) 0 0; }
 /* the row's move is a sentence, not the drawer's move box that shares its class: in Ink, as it is what the person came for; a lone row's Cause label leads it, in Ink semibold */
 .yrow .move { background: none; border: 0; border-radius: 0; color: var(--ink); font-size: var(--text-base); grid-area: move; margin: 0; overflow: hidden; padding: 0; text-overflow: ellipsis; white-space: nowrap; }
+/* a Not building row has no drawer to read the rest in, so its reason and fix wrap and nothing of it is a target but its link */
+.yrow[data-not-building] { cursor: default; }
+.yrow[data-not-building]:hover { background: none; }
+.yrow[data-not-building] .move { white-space: normal; }
 .yrow .act { align-items: center; display: flex; gap: var(--space-1_5); grid-area: act; }
 .yrow .clabel { color: color-mix(in oklab, var(--h) 62%, var(--ink)); font-weight: 500; margin-right: var(--space-1); }
 /* the Cause's move after its label, in Muted, so what to do is read without a tooltip; cut with an ellipsis, the whole sentence in the line's tooltip */

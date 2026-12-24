@@ -43,7 +43,7 @@ The moves only you can make come first. [`nightjar ui`](../reference/cli.md#nigh
 | --- | --- | --- | --- |
 | Question to answer | Answer or decide | a Session, or the [Preflight](../preflight.md), asked a question | Answer the questions on the Tracker, then give the Go again. |
 | Out of reach | Answer or decide | Nightjar cannot build the Feature or a Ticket as it stands, or a Session reached its cap ([Limits](../limits.md)) | Change the Feature or its Tickets so Nightjar can build them, or build it yourself. |
-| Ticket to fix | Answer or decide | a Ticket's body fails the [Ticket contract](../../ticket-contract.md) | Fix what the comment names in the Ticket's body, then give the Go again. |
+| Ticket to fix | Answer or decide | a Feature or a Ticket fails the [Ticket contract](../../ticket-contract.md) | Fix what the comment names, then give the Go again. |
 | Review not satisfied | Answer or decide | the [Review](the-review.md) left issues it could not settle | Settle what the Review left open on the pull request, or merge it as it stands. |
 | Changes requested | Answer or decide | Nightjar did not answer [a request for changes](../pull-request.md#ask-for-changes) | Answer the request for changes on the pull request, or give the Go to have Nightjar try again. |
 | Note to read | Answer or decide | a [Workflow](shape-the-build.md) wrote a note in place of code | Read the note on the pull request. It holds findings, not code. |

@@ -122,7 +122,7 @@ With `"go": true` and an `owner`, each Feature a Source makes gets the Go at onc
 
 **This spends money with nobody asked.** What bounds it is the Source's `maxPerDay`, the [limits](limits.md) of each Ticket and the owner's own `dailyUsd`. Read a few of the Source's Features before you turn it on.
 
-The owner must be [trusted](configure.md#trusted-whose-comments-reach-the-agent). If assigning a Feature fails, it waits for a person to give the Go.
+The owner must be [trusted](configure.md#trusted-whose-comments-and-go-count). If assigning a Feature fails, it waits for a person to give the Go.
 
 ## Public HTTPS
 

@@ -317,6 +317,8 @@ export class FakeGitHub {
 	private protection: PushProtection = 'unknown';
 	// the repo's issue statuses; null for a repo that has none, which answers `planning-statuses` with a 404
 	private planning: readonly PlanningStatus[] | null = DEFAULT_STATUSES;
+	// the labels put on each issue after it was opened, in order, each with the login that put it on: what GitHub's events show. A label an issue was opened with has no event.
+	private readonly labelEvents = new Map<number, { label: string; login: string }[]>();
 	// every call gh was asked, in order
 	readonly calls: GhCall[] = [];
 	// the Nightjar App's bot a call carrying an installation token writes as; null, such a call writes as the person
@@ -344,6 +346,14 @@ export class FakeGitHub {
 		this.issues.set(number, { ...issue, number, subIssues: [], blockedBy: [] });
 		this.updated.set(number, this.createdAt(number));
 		return number;
+	}
+
+	// A person, `login`, puts `label` on issue `number`, as GitHub's events show.
+	labeled(number: number, label: string, login: string): void {
+		const issue = this.get(number);
+		if (!issue.labels.includes(label))
+			this.change(number, (i) => ({ labels: [...i.labels, label] }));
+		this.labelEvents.set(number, [...(this.labelEvents.get(number) ?? []), { label, login }]);
 	}
 
 	// a time later than every issue's making and every change before, one minute on from the last
@@ -975,6 +985,14 @@ export class FakeGitHub {
 			const listed = page(this.comments.get(issue.number) ?? [], call.query);
 			return ok(listed.map((c) => this.renderComment(c, issue.number)));
 		}
+		if (method === 'GET' && rest === '/events') {
+			const events = (this.labelEvents.get(issue.number) ?? []).map((e) => ({
+				event: 'labeled',
+				actor: { login: e.login },
+				label: { name: e.label }
+			}));
+			return ok(page(events, call.query));
+		}
 		if (method === 'POST' && rest === '/comments') {
 			return ok(
 				this.renderComment(
@@ -1576,6 +1594,10 @@ export class FakeGitHub {
 		const added = (Array.isArray(asked) ? asked : []).filter((l) => !issue.labels.includes(l));
 		const labels = [...issue.labels, ...added];
 		this.change(issue.number, () => ({ labels }));
+		this.labelEvents.set(issue.number, [
+			...(this.labelEvents.get(issue.number) ?? []),
+			...added.map((label) => ({ label, login: this.author(call) }))
+		]);
 		return ok(labels.map((name) => ({ name })));
 	}
 

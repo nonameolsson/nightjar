@@ -91,7 +91,7 @@ The mark on each **Feature** a build has taken and each draft pull request Night
 _Avoid_: Hallmark, factory label, managed label, Signal (for this mark)
 
 **Go**:
-The **Signal** by which a person tells Nightjar to build a **Feature** assigned to them. Nightjar gives it itself in two cases only: a **Source** that a trusted owner allowed to (ADR 0003), and a **Retry** that puts back the Go a person gave (ADR 0038).
+The **Signal** by which a person tells Nightjar to build a **Feature** assigned to them. Nightjar gives it itself in three cases only: a **Source** that a trusted owner allowed to (ADR 0003), a **Retry** that puts back the Go a person gave (ADR 0038), and a run that moves the Go a trusted person gave a **Ticket** to its Feature (ADR 0064).
 _Avoid_: ready-for-agent (on a Feature), start, trigger
 
 **Explore**:

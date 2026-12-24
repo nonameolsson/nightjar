@@ -299,4 +299,21 @@ describe('everyTicketWaits', () => {
 		const none = await tracker.tickets('1');
 		expect(everyTicketWaits(none, [])).toBe(false);
 	});
+
+	it('says the same of the waits blockerWaits picks from the Tickets alone, as the claim asks, even where a blocker cannot be read', async () => {
+		const { tracker, host } = world();
+		const refusing = {
+			standing: tracker.standing,
+			featureOf: () => Promise.reject(new Error('the Tracker refused'))
+		};
+		const both = async () => {
+			const tickets = await tracker.tickets('1');
+			const reader = await blockingFeatures(tickets, refusing, host);
+			return [everyTicketWaits(tickets, blockerWaits(tickets)), everyTicketWaits(tickets, reader)];
+		};
+		// #3 can still be built, until it waits for #2, which waits on Feature #10
+		expect(await both()).toEqual([false, false]);
+		await tracker.block('3', '2');
+		expect(await both()).toEqual([true, true]);
+	});
 });
