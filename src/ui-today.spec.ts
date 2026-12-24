@@ -823,7 +823,7 @@ describe('Today', () => {
 			const today = todayOf(html);
 			expect(today).toContain('<b>Settings not loaded.</b>');
 			expect(today).toContain(escape(settingsFault));
-			expect(today).toContain('<a href="/settings">Settings</a>');
+			expect(today).toContain('<a href="/settings">Open Settings</a>');
 			file.settingsRead({ dailyUsd: 8 });
 			expect(notices(await page())).toEqual([]);
 		});

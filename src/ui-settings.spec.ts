@@ -39,6 +39,22 @@ const KEYS = [
 	'backoffSeconds'
 ];
 
+// the order the page draws them in, group by group
+const DRAWN = [
+	'dailyUsd',
+	'usageReserve',
+	'useOverage',
+	'parallel',
+	'pollSeconds',
+	'pauseMinutes',
+	'backoffSeconds',
+	'stuckMinutes',
+	'costlyShare',
+	'assignee',
+	'profile',
+	'app'
+];
+
 // placeholder repo names only, as scripts/leak-check.ts asks
 const FACTORY = {
 	$schema: 'https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json',
@@ -117,7 +133,7 @@ describe('Your settings', () => {
 		writeMine(JSON.stringify({ dailyUsd: 25, useOverage: false }));
 		const doc = page();
 		expect(PERSON_KEYS.map((k) => k.key)).toEqual(KEYS);
-		expect(keysOf(doc, 'your-settings')).toEqual(KEYS);
+		expect(keysOf(doc, 'your-settings')).toEqual(DRAWN);
 		for (const key of KEYS) {
 			expect(rowOf(doc, key)?.querySelector('.set-about')?.textContent, key).toMatch(/\S/);
 			expect(originOf(doc, key), key).toBe(
@@ -164,9 +180,22 @@ describe('Your settings', () => {
 				expect(doc.getElementById(id), `${key} ${id}`).not.toBeNull();
 		}
 		expect(fieldOf(doc, 'assignee')?.value).toBe('ann');
-		// a key the file does not set has an empty field, and its default beside it
+		// a key the file does not set has an empty field with its default in it, said once
 		expect(fieldOf(doc, 'stuckMinutes')?.value).toBe('');
-		expect(valueOf(doc, 'stuckMinutes')).toMatch(/minutes\s+default\s+10 minutes/);
+		expect(fieldOf(doc, 'stuckMinutes')?.placeholder).toBe('10');
+		expect(valueOf(doc, 'stuckMinutes')).toMatch(/minutes\s+default\s*$/);
+		// a default in words has no number to stand in the field, so it is said beside it
+		expect(valueOf(doc, 'usageReserve')).toContain('default none kept');
+	});
+
+	it('draws them in four groups, by what a person comes to change', () => {
+		const groups = [...(part(page(), 'your-settings')?.querySelectorAll('.set-group') ?? [])];
+		expect(groups.map((g) => g.querySelector('h3')?.textContent)).toEqual([
+			'Limits',
+			'Pace',
+			'Fleet',
+			'Who Nightjar acts as'
+		]);
 	});
 
 	it('says a value with its unit', () => {
@@ -181,11 +210,11 @@ describe('Your settings', () => {
 	it('shows the defaults, with no fault, where there is no config.json', () => {
 		const doc = page();
 		expect(doc.querySelector('[role="alert"]')).toBeNull();
-		expect(keysOf(doc, 'your-settings')).toEqual(KEYS);
+		expect(keysOf(doc, 'your-settings')).toEqual(DRAWN);
 		expect(KEYS.map((k) => originOf(doc, k))).toEqual(KEYS.map(() => 'default'));
-		expect(valueOf(doc, 'dailyUsd')).toContain('60');
-		expect(valueOf(doc, 'pauseMinutes')).toContain('30');
-		expect(valueOf(doc, 'backoffSeconds')).toContain('60');
+		expect(fieldOf(doc, 'dailyUsd')?.placeholder).toBe('60');
+		expect(fieldOf(doc, 'pauseMinutes')?.placeholder).toBe('30');
+		expect(fieldOf(doc, 'backoffSeconds')?.placeholder).toBe('60');
 		expect(valueOf(doc, 'useOverage')).toContain('off');
 		expect(fieldOf(doc, 'useOverage')?.checked).toBe(false);
 	});
@@ -236,7 +265,7 @@ describe('a save of Your settings', () => {
 		expect(mine()).toEqual({ app, dailyUsd: 80, assignee: 'ann' });
 		expect(loadPersonConfig(env())).toMatchObject({ dailyUsd: 80, parallel: 1, app });
 		// the rows come back as the file now holds them
-		const doc = documentOf(`<dl>${body.rows ?? ''}</dl>`);
+		const doc = documentOf(`<div>${body.rows ?? ''}</div>`);
 		expect(fieldOf(doc, 'dailyUsd')?.value).toBe('80');
 		expect(originOf(doc, 'parallel')).toBe('default');
 	});
@@ -331,7 +360,7 @@ describe('Your settings through the --allow-host name', () => {
 	it('has a field for limits and pace alone, shows the other keys with their values, and says why', () => {
 		writeMine(JSON.stringify({ assignee: 'ann', useOverage: true }));
 		const doc = documentOf(settingsPage(root, env(), undefined, undefined, true));
-		expect(keysOf(doc, 'your-settings')).toEqual(KEYS);
+		expect(keysOf(doc, 'your-settings')).toEqual(DRAWN);
 		expect(KEYS.filter((key) => fieldOf(doc, key) !== null)).toEqual(LIMITS);
 		expect(valueOf(doc, 'assignee')).toMatch(/ann.*read-only here/);
 		expect(valueOf(doc, 'useOverage')).toMatch(/^on .*read-only here/);
@@ -351,7 +380,7 @@ describe('Your settings through the --allow-host name', () => {
 		const { status, body } = post({ held: held(), changes: { dailyUsd: 80 } }, AWAY);
 		expect(status).toBe(200);
 		expect(mine()).toEqual({ dailyUsd: 80 });
-		expect(fieldOf(documentOf(`<dl>${body.rows ?? ''}</dl>`), 'useOverage')).toBeNull();
+		expect(fieldOf(documentOf(`<div>${body.rows ?? ''}</div>`), 'useOverage')).toBeNull();
 	});
 
 	it('knows a post through a proxy that puts this machine’s own address in Host', () => {
@@ -401,6 +430,7 @@ describe('the form in the browser', () => {
 			throw new Error(`no field ${key}`);
 		};
 		return {
+			window,
 			doc,
 			sent,
 			find,
@@ -434,10 +464,10 @@ describe('the form in the browser', () => {
 		p.flip('useOverage');
 		expect(p.changes()).toEqual([
 			'Daily limit $60 → $80',
+			'Paid overage off → on',
 			'Look for work every 120 seconds → 120 seconds (set by you)',
 			'Stuck after 10 minutes → 1 minute',
-			'Assignee ann → the person signed in to the Tracker (default)',
-			'Paid overage off → on'
+			'Assignee ann → the person signed in to the Tracker (default)'
 		]);
 		expect(p.find('[data-set-save]').getAttribute('aria-disabled')).toBe('false');
 		// a value put back as it was is no change
@@ -465,10 +495,12 @@ describe('the form in the browser', () => {
 			}
 		]);
 		expect(p.said()).toBe(
-			'Saved: Daily limit $60 → $80; Slots 2 at once → 1 at once (default); Usage reserve none kept → 20%.'
+			'Saved: Daily limit $60 → $80; Usage reserve none kept → 20%; Slots 2 at once → 1 at once (default).'
 		);
 		expect(mine()).toEqual({ dailyUsd: 80, usageReserve: 20 });
 		expect(p.changes()).toEqual([]);
+		// what it saved is the last word, with nothing beside it to say otherwise
+		expect(p.find('[data-set-none]').hidden).toBe(true);
 		// the field the person was in keeps the keyboard
 		expect(p.doc.activeElement.id).toBe('set-usageReserve');
 
@@ -500,6 +532,7 @@ describe('the form in the browser', () => {
 		expect(field.value).toBe('20');
 		expect(p.doc.activeElement.id).toBe('set-dailyUsd');
 		p.type('parallel', '3');
+		expect(p.said()).toBe('');
 		expect(wrong.hidden).toBe(true);
 		expect(field.hasAttribute('aria-invalid')).toBe(false);
 		expect(field.getAttribute('aria-describedby')).toBe('set-parallel-by set-parallel-about');
@@ -509,10 +542,29 @@ describe('the form in the browser', () => {
 		const p = open();
 		p.type('dailyUsd', '80');
 		writeMine('{ "dailyUsd": 25 }');
+		expect(p.find('[data-set-reload]').hidden).toBe(true);
 		p.save();
 		await vi.waitFor(() => expect(p.said()).toMatch(/^Nothing was saved: .*Reload the page/));
 		expect(mine()).toEqual({ dailyUsd: 25 });
 		expect(p.field('dailyUsd').value).toBe('80');
+		expect(p.find('[data-set-reload]').hidden).toBe(false);
+		// the next edit takes the old words away, and the button that stood by them
+		p.type('dailyUsd', '90');
+		expect(p.find('[data-set-reload]').hidden).toBe(true);
+	});
+
+	it('has the browser ask before it drops a change that is not saved', () => {
+		const p = open();
+		const leave = () => {
+			const event = new p.window.Event('beforeunload', { cancelable: true });
+			p.window.dispatchEvent(event);
+			return event.defaultPrevented;
+		};
+		expect(leave()).toBe(false);
+		p.type('dailyUsd', '80');
+		expect(leave()).toBe(true);
+		p.type('dailyUsd', '');
+		expect(leave()).toBe(false);
 	});
 
 	it.each(['dailyUsd', 'usageReserve'] as const)(
@@ -572,11 +624,12 @@ describe('what the run going says beside Your settings', () => {
 			})
 		);
 	const RESTART = 'Counts after a restart of this run.';
+	const WINS = ', which wins over this setting until the run ends.';
 
 	it('says beside Slots that the run was started with --parallel 3, and ties it to the field', () => {
 		run({ flags: { parallel: 3 }, slots: 3 });
 		const doc = page();
-		expect(notes(doc)).toEqual({ parallel: 'This run was started with --parallel 3.' });
+		expect(notes(doc)).toEqual({ parallel: `This run was started with --parallel 3${WINS}` });
 		expect(fieldOf(doc, 'parallel')?.getAttribute('aria-describedby')).toBe(
 			'set-parallel-by set-parallel-run set-parallel-about'
 		);
@@ -596,8 +649,8 @@ describe('what the run going says beside Your settings', () => {
 	it('says --poll and --profile beside their settings', () => {
 		run({ flags: { poll: 45, profile: 'work' } });
 		expect(notes(page())).toEqual({
-			pollSeconds: 'This run was started with --poll 45.',
-			profile: 'This run was started with --profile work.'
+			pollSeconds: `This run was started with --poll 45${WINS}`,
+			profile: `This run was started with --profile work${WINS}`
 		});
 	});
 
@@ -640,7 +693,7 @@ describe('what the run going says beside Your settings', () => {
 			root,
 			raw: JSON.stringify({ held: held(), changes: { assignee: 'zed' } })
 		});
-		expect(notes(documentOf(`<dl>${body.rows ?? ''}</dl>`))).toEqual({ assignee: RESTART });
+		expect(notes(documentOf(`<div>${body.rows ?? ''}</div>`))).toEqual({ assignee: RESTART });
 	});
 });
 
@@ -691,10 +744,13 @@ describe('a file that does not load', () => {
 	});
 
 	it('says which settings a running Nightjar picks up, and which count after a restart', () => {
-		const line = part(page(), 'your-settings')?.querySelector('.wm-line')?.textContent;
-		expect(line).toContain('A running Nightjar picks up a changed limit or pace by itself');
-		expect(line).toContain(
-			'The App, the assignee and the Claude login count once you start it again'
+		// each said by the group it is about
+		const about = [...(part(page(), 'your-settings')?.querySelectorAll('.set-group') ?? [])].map(
+			(g) => g.querySelector('.wm-line')?.textContent ?? ''
+		);
+		expect(about[0]).toContain('A running Nightjar picks up a changed limit or pace by itself');
+		expect(about[3]).toContain(
+			'The App, the assignee and the Claude login count once you start Nightjar again'
 		);
 	});
 
@@ -704,7 +760,7 @@ describe('a file that does not load', () => {
 		const repo = part(doc, 'repo-settings');
 		expect(repo?.querySelector('pre')?.textContent).toContain('factory.json is not JSON');
 		expect(keysOf(doc, 'repo-settings')).toEqual([]);
-		expect(keysOf(doc, 'your-settings')).toEqual(KEYS);
+		expect(keysOf(doc, 'your-settings')).toEqual(DRAWN);
 	});
 });
 

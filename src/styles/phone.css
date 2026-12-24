@@ -16,6 +16,9 @@
 	.wf-row .wf-sum dt { margin: 1px 0 0; }
 	/* a setting on a phone: its key on a line of its own, over its value */
 	.set-row { grid-template-columns: minmax(0, 1fr); }
+	/* the Save bar's buttons go under its words, and a field the keyboard reaches scrolls clear of the taller bar */
+	.set-save { grid-template-columns: minmax(0, 1fr); }
+	.set-field input { scroll-margin-block-end: calc(30vh + 6rem); }
 	body { --gut: 12px; }
 	.yrow { grid-template-areas: "ico who" ". move" ". act"; grid-template-columns: 22px minmax(0, 1fr); padding: var(--space-2_5) 0; row-gap: var(--space-1); }
 	.yrow .cico { align-self: center; }

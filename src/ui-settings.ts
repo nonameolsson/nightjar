@@ -143,7 +143,7 @@ function runNote(key: PersonKey, set: SetByPerson, run: Status | null): Html | n
 	let why: Html;
 	if (flag !== undefined && given !== undefined) {
 		if (given === filed) return null;
-		why = html`This run was started with <code>${flag} ${escape(String(given))}</code>.`;
+		why = html`This run was started with <code>${flag} ${escape(String(given))}</code>, which wins over this setting until the run ends.`;
 	} else if (waitsForRestart(key, set, run)) why = html`Counts after a restart of this run.`;
 	else return null;
 	return html`<p class="set-note" id="${fieldId(key)}-run">${why}</p>`;
@@ -241,17 +241,42 @@ function field(
 	return html`<span class="set-field">${before}<input type="text" inputmode="decimal" ${facts} ${typed}${hint}>${after}</span>`;
 }
 
-// Each key of the person's file, with a field where the page may change it and its value in words where it may not, and what the run going says of it, or a ConfigError
-function yourRows(env: Env, away: boolean, run: Status | null): Html[] {
+// Your settings in the groups the page draws them in, by what a person comes to change. A key no group names is drawn in the last.
+const GROUPS: readonly {
+	readonly name: string;
+	readonly about?: string;
+	readonly keys: readonly PersonKey[];
+}[] = [
+	{
+		name: 'Limits',
+		about: 'A running Nightjar picks up a changed limit or pace by itself.',
+		keys: ['dailyUsd', 'usageReserve', 'useOverage']
+	},
+	{ name: 'Pace', keys: ['parallel', 'pollSeconds', 'pauseMinutes', 'backoffSeconds'] },
+	{ name: 'Fleet', keys: ['stuckMinutes', 'costlyShare'] },
+	{
+		name: 'Who Nightjar acts as',
+		about: 'The App, the assignee and the Claude login count once you start Nightjar again.',
+		keys: ['assignee', 'profile', 'app']
+	}
+];
+
+// Each key of the person's file in its group, with a field where the page may change it and its value in words where it may not, and what the run going says of it, or a ConfigError
+function yourGroups(env: Env, away: boolean, run: Status | null): Html {
 	const set = readPersonConfig(env);
-	return PERSON_KEYS.map((known) => {
-		const { key, description } = known;
+	const drawn = (known: (typeof PERSON_KEYS)[number]): Html => {
+		const { key, kind, description } = known;
 		const was = set[key];
 		const mine = was !== undefined;
 		const { label, unit } = NAMES[key];
-		const origin = html`<span class="set-by" id="set-${key}-by"><span class="set-origin" data-origin="${mine ? 'set' : 'default'}">${mine ? 'set by you' : 'default'}</span> <span class="set-default">${mine ? 'default ' : ''}${escape(defaultText(key))}</span></span>`;
+		const editable = hasField(known, away) && typeof was !== 'object';
+		// an empty number field shows its default as the placeholder, so the word beside it is enough
+		const hinted = editable && kind === 'number' && typeof DEFAULTS[key] === 'number';
+		let aside = hinted ? '' : defaultText(key);
+		if (mine) aside = `default ${defaultText(key)}`;
+		const origin = html`<span class="set-by" id="set-${key}-by"><span class="set-origin" data-origin="${mine ? 'set' : 'default'}">${mine ? 'set by you' : 'default'}</span> <span class="set-default">${escape(aside)}</span></span>`;
 		const note = runNote(key, set, run);
-		if (hasField(known, away) && typeof was !== 'object') {
+		if (editable) {
 			return yourRow(
 				key,
 				html`<label for="set-${key}">${escape(label)}</label> <code>${key}</code>`,
@@ -271,14 +296,23 @@ function yourRows(env: Env, away: boolean, run: Status | null): Html[] {
 			html``,
 			said(description)
 		);
-	});
+	};
+	const named = new Set(GROUPS.flatMap((group) => group.keys));
+	return joinHtml(
+		GROUPS.map(({ name, about, keys }, i) => {
+			const known = keys.flatMap((key) => PERSON_KEYS.filter((k) => k.key === key));
+			if (i === GROUPS.length - 1) known.push(...PERSON_KEYS.filter((k) => !named.has(k.key)));
+			const line = about === undefined ? html`` : html`<p class="wm-line">${escape(about)}</p>`;
+			return html`<div class="set-group"><h3>${escape(name)}</h3>${line}<dl class="set-list">${joinHtml(known.map(drawn))}</dl></div>`;
+		})
+	);
 }
 
 // The form over Your settings: its rows, then what Save would change, Save, what the last press did, and Undo. It carries the mark of the file it was drawn from, taken before the file is read, so a file that changes between the two only refuses the save.
 function yourForm(env: Env, away: boolean, run: Status | null): Html {
 	const held = personConfigMark(env);
-	const rows = joinHtml(yourRows(env, away, run));
-	return html`<form class="set-form" method="post" action="${PERSON_SETTINGS_PATH}" data-held="${escape(held)}"><dl class="set-list" data-set-rows>${rows}</dl><div class="set-save"><div id="set-changes"><p data-set-none>Nothing changed yet.</p><ul data-set-changes aria-label="What Save changes" hidden></ul></div><button type="submit" class="fact" data-set-save aria-describedby="set-changes" disabled>Save</button><p class="set-said" role="status" data-set-said></p><button type="button" class="fact" data-set-undo hidden>Undo</button></div></form>`;
+	const rows = yourGroups(env, away, run);
+	return html`<form class="set-form" method="post" action="${PERSON_SETTINGS_PATH}" data-held="${escape(held)}"><div data-set-rows>${rows}</div><div class="set-save"><div class="set-words"><div id="set-changes"><p data-set-none>No unsaved changes.</p><ul data-set-changes aria-label="What Save changes" hidden></ul></div><p class="set-said" role="status" data-set-said></p><button type="button" class="fact" data-set-reload hidden>Reload</button></div><div class="set-acts"><button type="button" class="fact" data-set-undo hidden>Undo</button><button type="submit" class="fact" data-set-save aria-describedby="set-changes" disabled>Save</button></div></div></form>`;
 }
 
 function yourSettings(env: Env, away: boolean, run: Status | null): Html {
@@ -294,7 +328,7 @@ function yourSettings(env: Env, away: boolean, run: Status | null): Html {
 	const locked = away
 		? html`<p class="wm-line">You opened this page through the <code>--allow-host</code> name, where only limits and pace can be changed. The other settings decide who Nightjar acts as and what is billed past your plan, so they are read-only here: change them on the machine Nightjar runs on.</p>`
 		: html``;
-	return html`<section class="set-part" aria-labelledby="your-settings"><h2 id="your-settings">Your settings</h2><p class="wm-line">Yours alone, for every repo, from <code>${escape(personConfigPath(env))}</code>. No repo can set them. Clear a field to go back to its default. A running Nightjar picks up a changed limit or pace by itself. The App, the assignee and the Claude login count once you start it again.</p>${locked}${body}</section>`;
+	return html`<section class="set-part" aria-labelledby="your-settings"><h2 id="your-settings">Your settings</h2><p class="wm-line">Yours alone, for every repo, from <code>${escape(personConfigPath(env))}</code>; no repo can set them. Clear a field to go back to its default.</p>${locked}${body}</section>`;
 }
 
 const Save = z.strictObject({
@@ -377,9 +411,7 @@ export function settingsAnswer(o: {
 				ok: true,
 				held: saved.held,
 				undo: saved.undo,
-				rows: joinHtml(
-					yourRows(o.env, away, o.root === undefined ? null : goingRun(o.root, o.alive))
-				)
+				rows: yourGroups(o.env, away, o.root === undefined ? null : goingRun(o.root, o.alive))
 			}
 		};
 	} catch (caught) {
@@ -439,5 +471,5 @@ export function settingsMain(
 	away = false,
 	alive?: (pid: number) => boolean
 ): Html {
-	return html`<header><h1>Settings</h1></header><p class="wm-line">Change your own settings here. To change a Repo setting, edit <code>factory.json</code> and commit it.</p>${yourSettings(env, away, goingRun(root, alive))}${repoSettings(root)}`;
+	return html`<header><h1>Settings</h1></header><p class="wm-line set-lead">To change a <a href="#repo-settings">Repo setting</a>, edit <code>factory.json</code> and commit it.</p>${yourSettings(env, away, goingRun(root, alive))}${repoSettings(root)}`;
 }

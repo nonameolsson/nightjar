@@ -3491,7 +3491,7 @@ function todayBanners(banners: readonly PageBanner[]): Html {
 			const name = noticeName(b);
 			// where the person puts the file right and sees every other setting, or changes the limit a Pause is on
 			let fix = b.setting === undefined ? html`` : html` ${settingLink(b.setting)}`;
-			if (b.settings === true) fix = html` <a href="${SETTINGS_PATH}">Settings</a>`;
+			if (b.settings === true) fix = html` <a href="${SETTINGS_PATH}">Open Settings</a>`;
 			return html`<section class="notice" data-notice="${b.kind}" aria-label="${name}"><i class="notice-bar"></i><p><b>${name}.</b> ${escape(b.text)}${fix}</p></section>`;
 		})
 	);

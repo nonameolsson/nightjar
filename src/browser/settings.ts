@@ -52,11 +52,38 @@ function setChanges(): SettingChange[] {
 	});
 }
 
+// A tab stop on the Save bar's words while they are too tall for it and scroll, so the keyboard reaches their end
+function setFit(): void {
+	const words = setFind('.set-words');
+	if (words === null) return;
+	if (words.scrollHeight > words.clientHeight) {
+		words.tabIndex = 0;
+		words.setAttribute('role', 'group');
+		words.setAttribute('aria-label', 'Changes and result');
+	} else for (const name of ['tabindex', 'role', 'aria-label']) words.removeAttribute(name);
+}
+
+// "No unsaved changes." stands only while there is neither a change to list nor a word on the last press
+function setIdle(): void {
+	const none = setFind('[data-set-none]');
+	const list = setFind('[data-set-changes]');
+	const said = setFind('[data-set-said]')?.textContent ?? '';
+	if (none && list) none.hidden = !list.hidden || said !== '';
+	setFit();
+}
+
+// What the last press did, '' for nothing; it takes Reload away, which only a file changed since brings back
 function setTell(text: string, ok: boolean): void {
 	const said = setFind('[data-set-said]');
 	if (said === null) return;
 	said.textContent = text;
 	said.dataset.ok = String(ok);
+	const reload = setFind('button[data-set-reload]');
+	if (reload) reload.hidden = true;
+	setIdle();
+	// the newest words are the last, so a bar that scrolls shows them
+	const words = setFind('.set-words');
+	if (words && text !== '') words.scrollTop = words.scrollHeight;
 }
 
 // the list of what Save would change, and whether there is anything to press Save or Undo for
@@ -66,13 +93,14 @@ function setShow(): void {
 	list?.replaceChildren(
 		...changes.map(({ label, from, to }) => {
 			const line = document.createElement('li');
-			line.textContent = `${label} ${from} → ${to}`;
+			const name = document.createElement('b');
+			name.textContent = label;
+			line.append(name, ` ${from} → ${to}`);
 			return line;
 		})
 	);
 	if (list) list.hidden = changes.length === 0;
-	const none = setFind('[data-set-none]');
-	if (none) none.hidden = changes.length > 0;
+	setIdle();
 	const save = document.querySelector<HTMLButtonElement>('button[data-set-save]');
 	if (save) {
 		// drawn disabled for a browser that runs no script; from here it keeps the keyboard's focus, and says it is off instead
@@ -168,6 +196,10 @@ async function setPost(
 				`${failed}: ${typeof why === 'string' ? why : `the page answered ${String(res.status)}`}`,
 				false
 			);
+			// the file moved under the page, and only a reload shows what it holds now
+			const reload = setFind('button[data-set-reload]');
+			if (reload) reload.hidden = res.status !== 409;
+			setFit();
 		}
 	} catch {
 		setTell(`${failed}: the page did not answer. Is \`nightjar ui\` still running?`, false);
@@ -212,18 +244,26 @@ document.addEventListener('submit', (e) => {
 	void setSave();
 });
 document.addEventListener('click', (e) => {
-	const undo = e.target instanceof Element ? e.target.closest('button[data-set-undo]') : null;
-	if (undo !== null) void setPutBack();
+	const target = e.target instanceof Element ? e.target : null;
+	if (target?.closest('button[data-set-undo]')) void setPutBack();
+	if (target?.closest('button[data-set-reload]')) location.reload();
 });
 for (const kind of ['input', 'change'])
 	document.addEventListener(kind, (e) => {
 		const field = e.target instanceof HTMLInputElement ? e.target : null;
 		if (field?.dataset.was === undefined) return;
 		if (field.hasAttribute('aria-invalid')) setWrong(field, '');
+		// an edit makes the last press's words old; `change` also fires as the keyboard leaves a field, so it clears nothing
+		if (e.type === 'input' && !setBusy) setTell('', true);
 		setShow();
 	});
+// the browser asks before it drops a change that is not saved
+window.addEventListener('beforeunload', (e) => {
+	if (setChanges().length > 0) e.preventDefault();
+});
+window.addEventListener('resize', setFit);
 setShow();
-// a link to one setting (`/settings#set-dailyUsd`, as a Pause's banner gives) opens the page with the keyboard in its field
-setFields()
-	.find((field) => `#${field.id}` === location.hash)
-	?.focus();
+// a link to one setting (`/settings#set-dailyUsd`, as a Pause's banner gives) opens the page with the keyboard in its field, what it holds selected, so typing replaces it
+const setLinked = setFields().find((field) => `#${field.id}` === location.hash);
+setLinked?.focus();
+if (setLinked?.type === 'text') setLinked.select();
