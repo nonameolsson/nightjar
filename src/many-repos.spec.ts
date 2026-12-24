@@ -1,6 +1,6 @@
 // One run building in two repos (docs/adr/0022), through runNightjar over a fake Azure DevOps and the machine of stand-ins. Each repo is a bare git repo the machine's git reaches at its Azure Repos address.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -740,6 +740,47 @@ describe('Your settings, changed while a run goes', () => {
 		write(json({ usageReserve: 10 }));
 		await until(() => expect(draftsOn('fabrikam-app')).toHaveLength(1));
 		expect(read().usageReserve).toBe(10);
+		expect(existsSync(file)).toBe(false);
+		await stop();
+	});
+
+	// every build Session says it moves the login into paid overage, so only one that may spend it gets to its end
+	const intoOverage = () => {
+		env.FAKE_CLAUDE_OVERAGE = String(NOON.getTime() / 1000 + 3600);
+		feature('One escape', 'Some words about it.');
+		return join(home(), '.claude', 'nightjar-pause.json');
+	};
+
+	it('ends a Pause on paid overage once useOverage is on, and the Session then spends past the plan', async () => {
+		world();
+		const file = intoOverage();
+		const stop = watch();
+		await until(() => expect(read().run).toMatchObject({ pause: { limit: 'overage' } }));
+		// the Build says it paused first, and the login's Pause is stored once it ended
+		await until(() => expect(existsSync(file)).toBe(true));
+		expect(draftsOn('fabrikam-app')).toEqual([]);
+		write(json({ useOverage: true }));
+		await until(() => expect(draftsOn('fabrikam-app')).toHaveLength(1));
+		expect(read().useOverage).toBe(true);
+		expect(readStatus(statusPath(m.root))?.spendingOverage).toMatchObject({ window: 'fiveHour' });
+		expect(existsSync(file)).toBe(false);
+		await stop();
+	});
+
+	it('goes on past paid overage that a Session started before useOverage was on ran into after it', async () => {
+		world();
+		const file = intoOverage();
+		const hold = join(m.base, 'hold.txt');
+		writeFileSync(hold, '');
+		env.FAKE_CLAUDE_HOLD = hold;
+		const stop = watch();
+		await until(() => expect(sessions()).toHaveLength(1));
+		write(json({ useOverage: true }));
+		await until(() => expect(read().useOverage).toBe(true));
+		// the Session holds to what it started with, so its end stores the login's Pause after the setting changed
+		rmSync(hold);
+		await until(() => expect(draftsOn('fabrikam-app')).toHaveLength(1));
+		expect(out.join('\n')).toContain('your settings leave room again, so the run goes on');
 		expect(existsSync(file)).toBe(false);
 		await stop();
 	});
