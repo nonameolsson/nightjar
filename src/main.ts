@@ -497,26 +497,25 @@ async function runBuild(
 		status.settingsRead(shownSettings());
 	});
 	// A Session's cap counts as spent against dailyUsd from its start until it ends, so the Sessions in the other Slots, in any repo, cannot together pass the day's limit; one that does not fit beside them waits until one of them ends.
+	// Whether a Session may spend past the plan is settled as it starts, after any wait for room, and holds until it ends.
 	const spending: Session = heldSession(
-		(req) => runSession(req),
+		(req) =>
+			runSession(
+				settings.inForce().useOverage === true
+					? { ...req, useOverage: true, onOverage: status.overageRead }
+					: req
+			),
 		spend,
 		clock,
 		() => settings.inForce().dailyUsd
 	);
 	// With a Usage reserve, a window as full as 100 minus the reserve pauses the login until it resets, and no Session starts meanwhile.
-	const reserving = reservedSession(spending, {
+	const session = reservedSession(spending, {
 		reserve: () => settings.inForce().usageReserve,
 		login,
 		now: clock,
 		say: runSay
 	});
-	// Whether a Session may spend past the plan is settled as it starts, and holds until it ends.
-	const session: Session = (req) =>
-		reserving(
-			settings.inForce().useOverage === true
-				? { ...req, useOverage: true, onOverage: status.overageRead }
-				: req
-		);
 	// each repo's Base runs, held by the run for its whole life and shared by its Slots; dropped when it ends (docs/adr/0029)
 	const bases: BaseRuns[] = [];
 	// each repo's report Feature (docs/adr/0029), told of every Base run its store records

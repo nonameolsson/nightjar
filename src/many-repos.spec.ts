@@ -784,6 +784,29 @@ describe('Your settings, changed while a run goes', () => {
 		expect(existsSync(file)).toBe(false);
 		await stop();
 	});
+
+	it('keeps a Session that waited for another Slot’s cap off paid overage, once useOverage was turned off while it waited', async () => {
+		// a build Session's cap is $15, so the day has room for one at a time
+		const limits = { parallel: 2, dailyUsd: 20 };
+		world(undefined, { ...limits, useOverage: true });
+		intoOverage();
+		feature('Two escapes', 'Some words about it.');
+		const hold = join(m.base, 'hold.txt');
+		writeFileSync(hold, '');
+		env.FAKE_CLAUDE_HOLD = hold;
+		const stop = watch();
+		// both Builds are set up: one runs its Session, the other waits for that one's cap
+		await until(() => expect(lines(join(home(), 'setups.txt'))).toHaveLength(2));
+		await until(() => expect(sessions()).toHaveLength(1));
+		write(json({ ...limits, useOverage: false }));
+		await until(() => expect(read().useOverage).toBe(false));
+		expect(sessions()).toHaveLength(1);
+		rmSync(hold);
+		// the one that ran spends past the plan as it started; the one that waited ends at the overage
+		await until(() => expect(read().run).toMatchObject({ pause: { limit: 'overage' } }));
+		await until(() => expect(draftsOn('fabrikam-app')).toHaveLength(1));
+		await stop();
+	});
 });
 
 // The run's half of a Stop from the Fleet (docs/adr/0021): the page's request, as `requestStop` writes it, reaching the run while its Slot builds.
