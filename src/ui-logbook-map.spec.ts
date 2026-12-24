@@ -7,6 +7,7 @@ import type { Building } from './status.js';
 import type { HandedReview, OpenIssue } from './status-shape.js';
 import { escape, html, joinHtml } from './html.js';
 import {
+	callHtml,
 	aboutCard,
 	callsOf,
 	mergedLine,
@@ -2483,5 +2484,22 @@ describe('the run card', () => {
 		);
 		expect(parts[0]?.name).toBe(parts.find((p) => p.items.length > 0 && p.kind === 'start')?.name);
 		expect(parts.some((p) => p.kind === 'start' && p.items.length === 1)).toBe(true);
+	});
+});
+
+describe('a call on a Tripwire', () => {
+	it('offers Keep and Undo where the page takes one, the one made pressed, and says who made it', () => {
+		const calls = new Map([
+			['package.json', { call: 'undo', by: 'ann', at: '2026-11-10T09:00:00.000Z' }] as const
+		]);
+		const taken = callHtml('package.json', { tripwire: '/features/8/tripwire', calls });
+		expect(taken).toContain('data-post="/features/8/tripwire" aria-pressed="false"');
+		expect(taken).toMatch(/data-tripwire-call="undo"[^>]*aria-pressed="true"/);
+		expect(taken).toContain('Undo asked by ann');
+		// a page that posts none still says the call
+		const read = callHtml('package.json', { calls });
+		expect(read).toContain('Undo asked by ann');
+		expect(read).not.toContain('<button');
+		expect(callHtml('package.json', {})).toBe('');
 	});
 });

@@ -11,6 +11,7 @@
 		"rows.ts",
 		"go.ts",
 		"page.ts",
+		"tripwire.ts",
 		"feature.ts",
 		"glance.ts",
 		"scrollers.ts"

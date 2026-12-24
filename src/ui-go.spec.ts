@@ -34,7 +34,12 @@ function stage(answer: (feature: string) => { status: number; why?: string }, vi
 		HTMLElement: window.HTMLElement,
 		Element: window.Element,
 		addEventListener: window.addEventListener.bind(window),
-		setTimeout: (then: () => void) => timers.push(then),
+		// the live region's own short wait passes at once; every other one waits for `pass`
+		setTimeout: (then: () => void, ms: number) => {
+			if (ms !== 50) return timers.push(then);
+			then();
+			return 0;
+		},
 		clearTimeout: () => undefined,
 		localStorage: { getItem: () => null, setItem: () => undefined },
 		encodeURIComponent,
@@ -148,6 +153,24 @@ describe('Give the Go in place', () => {
 		expect(s.count('.go-given')).toBe(1);
 		s.pass();
 		expect(s.count('.go-given')).toBe(0);
+	});
+
+	it('says that the Go was given in the open drawer, as what is outside a modal is not read out', async () => {
+		const s = stage(taken);
+		await s.click('[data-cgo="1"]');
+		await s.click('[data-cgo="1"]');
+		expect(s.find('#live').textContent).toBe('Go given to #1, Audit log');
+		const inside = stage(taken);
+		inside
+			.find('body')
+			.insertAdjacentHTML(
+				'beforeend',
+				'<dialog id="feature" open><p id="feature-said" role="status"></p></dialog>'
+			);
+		await inside.click('[data-cgo="2"]');
+		await inside.click('[data-cgo="2"]');
+		expect(inside.find('#feature-said').textContent).toBe('Go given to #2, Exports');
+		expect(inside.find('#live').textContent).toBe('');
 	});
 
 	it('calls the ask off on Escape, on a click elsewhere, and on a press of another', async () => {

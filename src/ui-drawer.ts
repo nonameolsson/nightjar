@@ -1,0 +1,356 @@
+// The parts of a Feature's drawer in `nightjar ui` that hold no card of the page's: the box that says whose move it is, as a short version of the Feature page's own (numbered steps, Give the Go last), the Open issues under it, the joined line of stages, and the facts of the build. src/ui.ts picks what each holds from the Feature's card.
+import { causeWords, type Cause, type HandBackStep } from './cause.js';
+import { escape, html, joinHtml, withCode, type Html } from './html.js';
+import { inline } from './markdown.js';
+import { HAND_BACK, pageStepLine } from './next-step.js';
+import { AXIS_NAMES } from './prompt.js';
+import type { HandBack, OpenIssue } from './status-shape.js';
+import { stepIssues, stepName, stepWhy, personsOf, stepFiles } from './step-words.js';
+import { EXTERNAL, fileDiffHref, safeUrl } from './ui-links.js';
+import { callHtml, CHECK_SVG, stepState, type GoAction } from './ui-logbook-map.js';
+import { factChip } from './ui-pull-facts.js';
+
+// One step of the box: its name, what stands beside the name (a chip, how it stands), what is under it in Muted, and the buttons that act on it
+export interface DrawerStep {
+	readonly name: Html;
+	readonly beside?: Html;
+	readonly body?: Html;
+	readonly acts?: Html;
+	readonly state?: 'todo' | 'asked' | 'done';
+}
+
+// The box: whose move it is, in a headline; a line of facts; the steps, numbered; and the links elsewhere at its foot. `asks` draws it on Waiting on you's amber, for a Feature Today counts in Your move, so it stands apart from Nightjar's move and from a move nothing waits on.
+export interface MoveBox {
+	readonly who: 'you' | 'nightjar' | null;
+	readonly asks?: boolean;
+	readonly headline: string;
+	readonly facts?: readonly Html[];
+	readonly body?: Html;
+	readonly steps?: readonly DrawerStep[];
+	readonly foot?: readonly Html[];
+}
+
+const line = (inner: Html): Html => html`<p class="dline">${inner}</p>`;
+
+function stepHtml(step: DrawerStep, n: number): Html {
+	const { state = 'todo', beside = html``, body = html``, acts = html`` } = step;
+	const said =
+		state === 'done'
+			? html` <small class="dsaid">Done</small>`
+			: state === 'asked'
+				? html` <small class="dsaid">Undo on the next build</small>`
+				: html``;
+	const ring = html`<span class="dn" aria-hidden="true"><span>${n}</span>${CHECK_SVG}</span>`;
+	const row = acts === '' ? html`` : html`<div class="dacts">${acts}</div>`;
+	return html`<li data-step="${state}">${ring}<div class="dstep"><p class="dname">${step.name}${beside}${said}</p>${body}${row}</div></li>`;
+}
+
+export function moveBoxHtml(box: MoveBox): Html {
+	const { who, asks = false, facts = [], body = html``, steps = [], foot = [] } = box;
+	const head =
+		who === null
+			? html`<h3 class="mover done">${escape(box.headline)}</h3>`
+			: html`<h3 class="mover ${who}"><i class="mv" aria-hidden="true"></i><span>${escape(box.headline)}</span></h3>`;
+	const line = facts.length === 0 ? html`` : html`<p class="dfacts">${joinHtml(facts)}</p>`;
+	const list =
+		steps.length === 0
+			? html``
+			: html`<ol class="dsteps" aria-label="Your move, in order">${joinHtml(steps.map((s, i) => stepHtml(s, i + 1)))}</ol>`;
+	const links = foot.filter((f) => f !== '');
+	const end = links.length === 0 ? html`` : html`<div class="dfoot">${joinHtml(links)}</div>`;
+	return html`<div class="move${asks ? ' asks' : ''}">${head}${line}${body}${list}${end}</div>`;
+}
+
+// "Your move: 2 steps, then the Go", counting what is still to do; the Go alone where nothing comes before it
+export function moveHeadline(steps: readonly DrawerStep[], go: boolean): string {
+	const left = steps.filter((s) => (s.state ?? 'todo') === 'todo').length;
+	const then = go ? ', then the Go' : '';
+	if (left > 0) return `Your move: ${left === 1 ? '1 step' : `${String(left)} steps`}${then}`;
+	return go ? 'Your move: give the Go' : 'Your move';
+}
+
+// A sentence whose end sends the person to the Go, which the box gives as its last step
+export const withoutGo = (text: string): string =>
+	text.replace(/,? then give the Go again\.$/, '.');
+
+// The recorded Next step's lines that the box does not say itself: the pointer at the pull request's own box goes, and so does the step that only gives the Go
+export function nextLines(back: HandBack | undefined, shown: boolean): string[] {
+	return (back?.next ?? [])
+		.filter(
+			(l) =>
+				!l.startsWith(HAND_BACK) &&
+				!l.startsWith('Your move is at the top of the pull request') &&
+				!/^then give the go again\.$/i.test(l)
+		)
+		.map((l) => withoutGo(pageStepLine(l, { shown })));
+}
+
+// How the recorded Next step says to hand the Feature back by its Signals, for a page with no button to do it; null where it says nothing of it
+export function handBackLine(back: HandBack | undefined): string | null {
+	const said = (back?.next ?? []).find((l) => l.includes(HAND_BACK));
+	return said === undefined ? null : said.slice(said.indexOf(HAND_BACK));
+}
+
+// The longest line of a recorded reason a step says whole
+const REASON_MAX = 160;
+
+// Why the build stopped, as it recorded it: the first line, and the whole, often a raw log, folded under it when that line does not hold it all
+export function reasonHtml(why: string, id: string, lead = ''): Html {
+	const raw = why.trim();
+	if (raw === '') return html``;
+	const head = raw.split('\n')[0]?.trim() ?? '';
+	const cut = head.length > REASON_MAX ? `${head.slice(0, REASON_MAX - 1).trimEnd()}…` : head;
+	const whole =
+		cut === raw
+			? html``
+			: html`<details class="raw" data-key="drawer-why-${escape(id)}"><summary>Full reason</summary><p>${escape(raw)}</p></details>`;
+	return html`<p class="cause">${escape(lead)}${withCode(cut)}</p>${whole}`;
+}
+
+// What a step's words are made from, besides the step: the hand-back's Open issues, its pull request, and what the person did since
+export interface StepAt {
+	readonly open: readonly OpenIssue[];
+	readonly pull?: string;
+	readonly go: GoAction;
+	// where the Feature page takes a pick on its Choices
+	readonly page: Html;
+}
+
+const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
+
+// A Review's step: the person's Choices to pick on the Feature page, their issues to settle, or, where a Session can fix every one, how many there are; null where the hand-back recorded none, so its step says its Cause's move
+function reviewStep(step: HandBackStep, at: StepAt): DrawerStep | null {
+	const issues = stepIssues(step, at.open);
+	if (issues.length === 0) return null;
+	const person = personsOf(step, at.open);
+	const state = stepState(step, at.open, at.go);
+	if (person.length === 0)
+		return {
+			name: escape(`Settle ${plural(issues.length, 'Open issue', 'Open issues')}`),
+			body: line(
+				html`Fix ${issues.length === 1 ? 'it' : 'them'} on the branch, or leave ${issues.length === 1 ? 'it' : 'them'} to the next build.`
+			),
+			state
+		};
+	const picks = person.some((i) => (i.choices?.length ?? 0) > 0);
+	const [first] = person;
+	return {
+		name: withCode(stepName(step, at.open)),
+		body: line(
+			person.length === 1 && first !== undefined
+				? issueText(first.text)
+				: html`${escape(stepWhy(step, at.open))}${picks ? '' : ' Reply in each Review thread.'}`
+		),
+		acts: picks ? html`<a class="act" href="${at.page}">Pick a Choice</a>` : html``,
+		state
+	};
+}
+
+// A Tripwire's step: each guarded file with its change, and Keep this change and Undo it where the page takes the call
+function tripwireStep(step: HandBackStep, at: StepAt): DrawerStep | null {
+	const files = stepFiles(step);
+	if (files.length === 0) return null;
+	const many = files.length > 1;
+	const file = (f: string) => {
+		const href = at.pull === undefined ? null : fileDiffHref(at.pull, f);
+		const change =
+			href === null
+				? html``
+				: html` <a class="ext" href="${escape(href)}" ${EXTERNAL} data-place="pull">See the change${many ? html` to <code>${escape(f)}</code>` : html`<span class="sr"> to ${escape(f)}</span>`}</a>`;
+		return html`<div class="dfile">${line(html`${many ? html`<code>${escape(f)}</code>` : 'The branch changes a guarded file that neither the Feature nor any of its Tickets names.'}${change}`)}${callHtml(f, at.go)}</div>`;
+	};
+	const post = at.go.tripwire;
+	const end =
+		post === undefined
+			? line(
+					html`Undo the change on the branch if you do not want it, or name the file in the Feature, which lifts its Tripwire.`
+				)
+			: html`<p class="lb-said" role="status" data-call-said="${escape(post)}"></p>`;
+	return {
+		name: withCode(stepName(step, at.open)),
+		body: joinHtml([
+			many
+				? line(
+						html`The branch changes guarded files that neither the Feature nor any of its Tickets names.`
+					)
+				: html``,
+			...files.map(file),
+			end
+		]),
+		state: stepState(step, at.open, at.go)
+	};
+}
+
+// One Hand-back step in the words the row behind the drawer says it. `said` is what the page knows of this step alone (the recorded reason, the Next step's own lines), which takes the place of its Cause's move; a step that points at Open issues or guarded files says those.
+export function causeStep(
+	step: HandBackStep,
+	at: StepAt,
+	said: { readonly name?: string; readonly reason?: Html; readonly lines?: readonly string[] } = {},
+	acts: Html = html``
+): DrawerStep {
+	const own =
+		step.cause === 'review'
+			? reviewStep(step, at)
+			: step.cause === 'tripwire'
+				? tripwireStep(step, at)
+				: null;
+	if (own !== null) return own;
+	const lines =
+		said.lines === undefined || said.lines.length === 0
+			? [
+					// a Feature with no Open issue recorded still has its Review to settle; whether to merge is said nowhere near a conflict
+					withoutGo(causeWords(step.cause).move).replace(', or merge it as it stands', '')
+				]
+			: said.lines;
+	return {
+		name: said.name === undefined ? withCode(stepName(step, at.open)) : escape(said.name),
+		...(step.cause === 'conflict' ? { beside: html` ${factChip('conflict')}` } : {}),
+		body: joinHtml([said.reason ?? html``, ...lines.map((l) => line(inline(l)))]),
+		acts
+	};
+}
+
+// The draft conflicts with its base while the hand-back asks something else: a step of its own, so nobody tries to merge it first
+export const conflictStep = (pull: string | undefined, branch: string | undefined): DrawerStep => ({
+	name: html`Merge the base branch in`,
+	beside: html` ${factChip('conflict')}`,
+	body: line(
+		html`The pull request conflicts with its base, so it cannot merge as it is. ${branch === undefined ? html`Merge the base into its branch and settle the conflict.` : html`Merge the base into <code>${escape(branch)}</code> and settle the conflict.`}`
+	),
+	acts: conflictAct(pull)
+});
+
+// Where a conflict is settled: GitHub's own page for it, else the pull request, which lists the files; nothing with no pull request known
+export function conflictAct(pull: string | undefined): Html {
+	if (pull === undefined || !safeUrl(pull)) return html``;
+	const github = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+$/.test(pull);
+	const [href, words] = github
+		? [`${pull}/conflicts`, 'Resolve on GitHub']
+		: [pull, 'See the conflict'];
+	return html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} data-place="pull">${escape(words)}</a>`;
+}
+
+// Give the Go, last: held with why while a step before it is open (`held`), else what a new build does with it
+export function goStep(o: {
+	readonly act: Html;
+	readonly held: boolean;
+	readonly line: string;
+	readonly before?: Html;
+	// what else stands between the Go and a build, as that Nightjar is off
+	readonly after?: Html;
+}): DrawerStep {
+	return {
+		name: html`Give the Go`,
+		body: joinHtml([
+			o.before ?? html``,
+			line(o.held ? html`The Go comes after the steps above.` : inline(o.line)),
+			o.held ? html`` : (o.after ?? html``)
+		]),
+		acts: o.act
+	};
+}
+
+// A Review's words as one line of a list: file names set as code, a link as its words, as the whole line opens the issue
+const issueText = (text: string): Html =>
+	withCode(text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '$1'));
+
+// How many Open issues there are, by who clears them where that differs, else by the axis that raised them: "1 yours, 1 a Session can fix", "6 from Standards"
+export function issuesSummary(open: readonly OpenIssue[]): string {
+	const person = open.filter((i) => i.fix === 'person').length;
+	const agent = open.length - person;
+	if (person > 0)
+		return [
+			`${String(person)} yours`,
+			...(agent > 0 ? [`${String(agent)} a Session can fix`] : [])
+		].join(', ');
+	const axes = [...new Set(open.flatMap((i) => (i.axis === undefined ? [] : [i.axis])))];
+	if (axes.length === 0 || open.some((i) => i.axis === undefined))
+		return `${String(agent)} a Session can fix`;
+	return axes
+		.map((a) => `${String(open.filter((i) => i.axis === a).length)} from ${AXIS_NAMES[a]}`)
+		.join(', ');
+}
+
+// The Open issues under the box, the person's first, each a line that opens to the whole of it and where to act on it. What every issue shares (who clears it, its axis) is said once, in the head, and on a line only where they differ.
+export function drawerIssues(
+	id: string,
+	open: readonly OpenIssue[],
+	pull: string | undefined
+): Html {
+	if (open.length === 0) return html``;
+	const sorted = [
+		...open.filter((i) => i.fix === 'person'),
+		...open.filter((i) => i.fix === 'agent')
+	];
+	const mixed = new Set(open.map((i) => i.fix)).size > 1;
+	const axes = new Set(open.map((i) => i.axis)).size > 1;
+	const row = (issue: OpenIssue, n: number) => {
+		const place =
+			issue.path === undefined
+				? []
+				: [
+						html`<code>${escape(issue.line === undefined ? issue.path : `${issue.path}:${String(issue.line)}`)}</code>`
+					];
+		const where = [
+			...(mixed ? [html`${issue.fix === 'person' ? 'Yours' : 'A Session can fix'}`] : []),
+			...(issue.axis === undefined || (!axes && issue.fix === 'agent' && !mixed)
+				? []
+				: [escape(AXIS_NAMES[issue.axis])]),
+			...place
+		];
+		const reply =
+			issue.fix === 'person' && issue.replyUrl !== undefined && safeUrl(issue.replyUrl)
+				? html`<a class="ext" href="${escape(issue.replyUrl)}" ${EXTERNAL} data-place="pull">Open its Review thread</a>`
+				: html``;
+		const diff =
+			issue.path === undefined || pull === undefined ? null : fileDiffHref(pull, issue.path);
+		const file =
+			diff === null
+				? html``
+				: html`<a class="ext" href="${escape(diff)}" ${EXTERNAL} data-place="pull">See the file in the pull request</a>`;
+		const links = [reply, file].filter((l) => l !== '');
+		const more = links.length === 0 ? html`` : html`<p class="dimore">${joinHtml(links)}</p>`;
+		return html`<li><details data-key="drawer-issue-${escape(id)}-${n}"><summary><span class="ditext">${where.length === 0 ? html`` : html`<span class="diwhere">${joinHtml(where, html` · `)}</span>`}<span class="dione">${issueText(issue.text)}</span></span></summary>${more}</details></li>`;
+	};
+	return html`<section class="dissues"><h3>Open issues <small>${escape(issuesSummary(open))}</small></h3><ul>${joinHtml(sorted.map((i, n) => row(i, n + 1)))}</ul></section>`;
+}
+
+// The stages a Feature moves through on its way to a merge. Waiting on you is none of them: a person's turn comes up in any stage, so the current one says it.
+const STAGES = ['shelf', 'queue', 'building', 'pull', 'merged'] as const;
+export type TrackStage = (typeof STAGES)[number];
+
+// "Where it is": the stages as one joined line, the current one marked. The ones passed and the ones ahead differ in form (a checked disc, a dashed ring) as well as in hue; a screen reader hears each one's place. A merged Feature's current step is Merged's own bare check in Ink (`here merged`), not the accent diamond, as its Mat's tab is.
+export function trackHtml(
+	stage: TrackStage,
+	waitsOnYou: boolean,
+	words: Readonly<Record<TrackStage, string>>
+): Html {
+	const here = STAGES.indexOf(stage);
+	const item = (s: TrackStage, i: number) => {
+		const place = i < here ? 'passed' : i === here ? 'here' : 'ahead';
+		const said = place === 'here' ? 'where it is now' : place;
+		const cls = place === 'here' && s === 'merged' ? 'here merged' : place;
+		const you =
+			place === 'here' && waitsOnYou
+				? html`<small class="tyou"><span class="sr">, </span>waiting on you</small>`
+				: html``;
+		return html`<li class="${cls}"${place === 'here' ? ' aria-current="step"' : ''}><i class="tm"></i>${escape(words[s])}<span class="sr">: ${said}</span>${you}</li>`;
+	};
+	return html`<section class="where"><h3>Where it is</h3><ol class="track" aria-label="Where it is">${joinHtml(STAGES.map(item))}</ol></section>`;
+}
+
+// "The build": what the box leaves out, each fact under its name; `after` holds the Steps bar and the cost's split. Nothing where the page knows none of it.
+export function buildFacts(
+	facts: ReadonlyArray<readonly [string, Html]>,
+	after: Html = html``
+): Html {
+	if (facts.length === 0 && after === '') return html``;
+	const list =
+		facts.length === 0
+			? html``
+			: html`<dl class="dbuild">${joinHtml(facts.map(([name, value]) => html`<div><dt>${escape(name)}</dt><dd>${value}</dd></div>`))}</dl>`;
+	return html`<section class="buildfacts"><h3>The build</h3>${list}${after}</section>`;
+}
+
+// The Causes whose step is done without a new build, so the box offers no Go after it: a note's findings are for the person to read, and red Pull checks run again on a push
+export const endsWithoutGo = (cause: Cause): boolean => cause === 'note' || cause === 'pullChecks';
