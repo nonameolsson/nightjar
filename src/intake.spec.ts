@@ -1235,8 +1235,10 @@ describe('nightjar intake', () => {
 		async function started(): Promise<number> {
 			const stop = new AbortController();
 			const done = runNightjar(['intake', '--port', '0'], host(stop.signal));
-			await vi.waitFor(() =>
-				expect(out.join('\n') + err.join('\n')).toMatch(/intake on |nightjar:/)
+			// loading the command and its Sources can take past a second on a busy machine
+			await vi.waitFor(
+				() => expect(out.join('\n') + err.join('\n')).toMatch(/intake on |nightjar:/),
+				{ timeout: 5000 }
 			);
 			stop.abort();
 			return await done;

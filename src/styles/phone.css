@@ -19,7 +19,7 @@
 	.yrow .cico { align-self: center; }
 	.yrow .who { white-space: normal; }
 	.yrow .move { white-space: normal; }
-	.yrow .act .act:not([aria-label^="Give the Go"]) { padding: 0 var(--space-3) 0 0; }
+	.yrow .act .act:not([aria-label^="Give the Go"], .go-held) { padding: 0 var(--space-3) 0 0; }
 	.yrow .act { flex-wrap: wrap; justify-content: flex-start; }
 	.band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { grid-template-areas: "who" "now" "clock"; grid-template-columns: minmax(0, 1fr); }
 	.band[data-band="running"] .entry, .band[data-band="running"] .entry:has(> .under) { grid-template-areas: "who" "now" "eggs" "clock"; }

@@ -54,6 +54,7 @@ import { RateLimit } from './rate-limit.js';
 import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
 import type { Doing, Happened, Queued, WaitingOnYou } from './status.js';
 import { statusNoteText, untilText } from './status-note.js';
+import { noteStepsOf } from './step-ticks.js';
 import { STATUS_MARKER } from './tracker.js';
 import { branchFor, GitFailure } from './worktree.js';
 
@@ -3410,7 +3411,8 @@ describe('--once with picks on every person’s issue', () => {
 		picks: readonly ({ id: string; at: string } | null)[],
 		commits: OpenPull['commits'] = [],
 		human = false,
-		ownersNote?: string
+		ownersNote?: string,
+		handed?: { readonly logbook: Logbook; readonly note: string }
 	) {
 		w = ownersNote === undefined ? world() : world({ app: true });
 		await w.tracker.removeSignal('2', 'go');
@@ -3421,6 +3423,10 @@ describe('--once with picks on every person’s issue', () => {
 			w.tracker.say('30', { author: 'ann', body: ownersNote, trusted: true });
 		// a Review that leaves a person's issue gives the Feature needs a person
 		if (human) await w.tracker.addSignal('30', 'human');
+		if (handed !== undefined) {
+			await w.tracker.statusNote('30', handed.note);
+			w.deps = { ...w.deps, logbook: handed.logbook };
+		}
 		const asked: { id: string; asked: string }[] = [];
 		const open: OpenPull = {
 			pull: { id: 30, url: 'https://example.test/o/app/pull/30' },
@@ -3454,6 +3460,49 @@ describe('--once with picks on every person’s issue', () => {
 
 	const early = '2026-10-30T08:00:00Z';
 	const late = '2026-10-30T09:00:00Z';
+
+	it('ticks the Review step in the Status note once it reads the picks back', async () => {
+		const steps = [
+			{ cause: 'review' as const, issues: [0] },
+			{ cause: 'tripwire' as const, tripwires: [{ file: 'package.json', content: 'a' }] }
+		];
+		const open = [
+			{
+				axis: 'spec' as const,
+				text: 'Which?',
+				path: 'README.md',
+				fix: 'person' as const,
+				question: 'comment:0'
+			}
+		];
+		const logbook = memoryLogbook();
+		logbook.write({
+			kind: 'handed',
+			feature: '30',
+			at: early,
+			to: 'human',
+			why: 'its Review left issues',
+			steps,
+			open
+		});
+		const note = statusNoteText({
+			state: 'waiting',
+			sentence: 'Its Review left 1 issue for a person to settle.',
+			steps: noteStepsOf(steps, { feature: '30', pull: 'https://example.test/o/app/pull/30' }),
+			tickets: [],
+			pull: null,
+			next: null,
+			earlier: [],
+			logbook: { feature: '30', session: null }
+		});
+		const asked = await run([{ id: 'comment:7', at: late }], [], true, undefined, {
+			logbook,
+			note
+		});
+
+		expect(asked).toHaveLength(1);
+		expect((w.tracker.note('30') ?? '').match(/[☐☑]/g)).toEqual(['☑', '☐']);
+	});
 
 	it('starts a round once every question has a pick, naming the last pick', async () => {
 		const asked = await run([

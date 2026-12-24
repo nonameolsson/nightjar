@@ -259,6 +259,15 @@ export function catchUpCommitMessage(base: string, merged: MergedPull): string {
 	return `Merge ${base}, which holds this branch's merged pull request\n\nWhat the branch did after ${merged.head.slice(0, 9)} stays on top of the base.\n\n${MERGED_TRAILER}: ${merged.mergeCommit}`;
 }
 
+// Names each file a commit put back as its base, as a person's Undo it on a Tripwire asked; one trailer for each file.
+export const UNDO_TRAILER = 'Factory-Undo';
+
+// The commit that undoes the branch's change to `files`, as a person asked on the Feature page.
+export function undoCommitMessage(files: readonly string[]): string {
+	const named = files.length === 1 ? `\`${files[0] ?? ''}\`` : `${String(files.length)} files`;
+	return `Undo the change to ${named}\n\nA person asked on the Feature page of \`nightjar ui\` to undo it: the ${files.length === 1 ? 'file is' : 'files are'} back as the base has ${files.length === 1 ? 'it' : 'them'}.\n\n${files.map((f) => `${UNDO_TRAILER}: ${f}`).join('\n')}`;
+}
+
 // What a Base merge came to: the base was taken in, the branch already held it, or the merge would have conflicted and was undone, the branch left as it stood.
 export type BaseMerge = 'merged' | 'none' | 'conflicts';
 
@@ -470,6 +479,8 @@ export interface Worktree {
 	filesSince(before: string): Promise<string[]>;
 	// What the branch's commits change against its base, as the Tripwire check reads it: each file, sorted, with the id of its content at the head (null for one deleted), and each line the diff adds.
 	branchChanges(): Promise<BranchChanges>;
+	// One commit that puts each of `files` back as its base has it (`baseCommit`), deleting one the base lacks, as a person's Undo it on a Tripwire asks (docs/adr/0065); its short id, or null when every file already stood as its base.
+	undoFiles(files: readonly string[]): Promise<string | null>;
 }
 
 export interface BranchChanges {
@@ -1240,6 +1251,55 @@ export class GitWorktree implements Worktree {
 			FILE_LIST
 		);
 		return { changed: rawDiffFiles(raw), added: addedLinesOf(diff) };
+	}
+
+	// Each path is taken literally, so a name with `*` or `:` is one file; only those files are staged, so nothing else in the folder rides along.
+	async undoFiles(files: readonly string[]): Promise<string | null> {
+		if (files.length === 0) return null;
+		const base = await this.baseCommit();
+		for (const file of files) {
+			const onBase = await run(
+				'git',
+				['cat-file', '-e', `${base}:${file}`],
+				this.at.folder,
+				this.env
+			);
+			await this.git(
+				onBase.ok
+					? ['--literal-pathspecs', 'checkout', base, '--', file]
+					: ['--literal-pathspecs', 'rm', '-q', '--ignore-unmatch', '--', file]
+			);
+		}
+		const staged = (
+			await this.git(
+				[
+					'-c',
+					'core.quotePath=false',
+					'--literal-pathspecs',
+					'diff',
+					'--cached',
+					'--name-only',
+					'-z',
+					'--',
+					...files
+				],
+				FILE_LIST
+			)
+		)
+			.split('\0')
+			.filter((f) => f !== '');
+		if (staged.length === 0) return null;
+		await this.git([
+			'--literal-pathspecs',
+			'commit',
+			'-q',
+			'--no-verify',
+			'-m',
+			undoCommitMessage(files),
+			'--',
+			...staged
+		]);
+		return (await this.git(['rev-parse', '--short', 'HEAD'])).trim();
 	}
 }
 

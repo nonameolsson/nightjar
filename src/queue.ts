@@ -78,6 +78,7 @@ import {
 	type NoteState
 } from './status-note.js';
 import { pidAlive } from './status-reader.js';
+import { tickSteps } from './step-ticks.js';
 import { strandedOf, unendedBuildOf, type UnendedBuild } from './stranded.js';
 import { BRANCH_PREFIX, builtOn, isFeatureBranch } from './worktree.js';
 import {
@@ -1247,6 +1248,46 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 	}
 }
 
+// The same read, asked of the Code host once for each pull request.
+function readOnce(questions: QuestionsOf | undefined): QuestionsOf | undefined {
+	if (questions === undefined) return undefined;
+	const reads = new Map<OpenPull, Promise<ChoiceQuestion[]>>();
+	return (open) => {
+		const read = reads.get(open) ?? questions(open);
+		reads.set(open, read);
+		return read;
+	};
+}
+
+// Ticks in each Feature's Status note the Hand-back steps done since the build wrote it (src/step-ticks.ts): a pick a person made on the Code host, and a Keep or Undo the Logbook holds. A Feature a Slot is building is left alone, as its build writes the note afresh. A fault is said, and the Queue goes on.
+async function tickPicked(
+	deps: Pick<QueueDeps, 'tracker' | 'logbook' | 'say'>,
+	pulls: readonly OpenPull[],
+	questions: QuestionsOf | undefined,
+	busy: ReadonlySet<ItemId>
+): Promise<void> {
+	const { logbook, tracker } = deps;
+	if (logbook === undefined) return;
+	for (const open of pulls) {
+		const id = featureOfBody(open.body);
+		if (id === undefined || busy.has(id)) continue;
+		try {
+			await tickSteps({
+				tracker,
+				feature: id,
+				entries: logbook.read(id) ?? [],
+				picked: async () =>
+					new Set(
+						((await questions?.(open)) ?? []).flatMap((q) => (q.pick === undefined ? [] : [q.id]))
+					)
+			});
+		} catch (fault) {
+			if (fault instanceof RateLimit) throw fault;
+			deps.say(`could not tick the Status note of ${idMark(id)}: ${why(fault)}`);
+		}
+	}
+}
+
 // The Feature whose Feedback round a trusted request for changes starts next, or null when none waits. A pull request is taken once per request in a run, so a round that lands no commit is not started again and again.
 async function findAsked(
 	deps: QueueDeps,
@@ -1256,7 +1297,11 @@ async function findAsked(
 ): Promise<AskedFeature | null> {
 	let found: AskedFeature[];
 	try {
-		found = await askedFeatures(deps, await pass.pulls());
+		const pulls = await pass.pulls();
+		// the ticks and the look for a round read each pull request's Choices once between them
+		const questions = readOnce(pass.questions);
+		await tickPicked(deps, pulls, questions, busy);
+		found = await askedFeatures(deps, pulls, questions);
 	} catch (fault) {
 		if (fault instanceof RateLimit) throw fault;
 		deps.say(`could not read Nightjar's open pull requests: ${why(fault)}`);

@@ -876,6 +876,31 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		]);
 	});
 
+	// Undo it on a Tripwire's step on the Feature page (docs/adr/0065)
+	it("undoes the branch's change to the files a person asked, as one commit of its own, each back as the base has it", async () => {
+		const world = make();
+		world.moveBase('undo-base', 'a.json', '{}\n');
+		const branch = `factory/${String((n += 1))}-undo`;
+		const tree = await world.open('/unused', world.worktrees, branch, 'undo-base', {});
+		world.write(tree, 'a.json', '{"a":1}\n');
+		world.write(tree, 'b.json', '{}\n');
+		world.write(tree, 'c.ts', 'kept\n');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		// a file left in the folder is no part of the undo
+		world.write(tree, 'd.txt', 'not mine\n');
+
+		expect(await tree.undoFiles(['a.json', 'b.json'])).toMatch(/\S/);
+
+		expect(world.subjects(tree)).toEqual(['Undo the change to 2 files', 'Share it (#2)']);
+		expect(world.message(tree)).toContain('Factory-Undo: a.json\nFactory-Undo: b.json');
+		expect((await tree.branchChanges()).changed.map((c) => c.file)).toEqual(['c.ts']);
+		expect(await tree.read('a.json')).toBe('{}\n');
+		expect(world.left(tree)).toEqual(['d.txt']);
+		// nothing is left to undo
+		expect(await tree.undoFiles(['a.json', 'b.json'])).toBeNull();
+		expect(world.subjects(tree)).toHaveLength(2);
+	});
+
 	it('commits a Pull-check fix as a new commit with its round, and counts the fixes on the branch', async () => {
 		const { world, tree } = await fresh();
 		world.write(tree, 'a.txt');
