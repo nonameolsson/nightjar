@@ -11,7 +11,15 @@ What is yours rather than the repo's, such as how much Nightjar may spend a day 
 
 Nightjar refuses to start when the file is not JSON or a key is wrong or unknown, and names each one. `doctor` lists what it read.
 
-To see each value, and whether you or the default set it, open [the Settings page of `nightjar ui`](ui.md#settings).
+## Change a setting
+
+- **From the page:** open [the Settings page of `nightjar ui`](ui.md#settings). It shows each value and whether you or the default set it. Change a field, read what will change, and press **Save**. **Undo** puts the old values back. Clear a field to go back to its default.
+- **By hand:** edit `config.json`. The page never overwrites an edit made after it was drawn.
+- **From your phone:** only limits and pace can be changed ([What your phone can change](phone.md#what-your-phone-can-change)).
+
+A run reads the file as it starts, so start a running one again for it to take the change. The Fleet takes a changed `stuckMinutes` or `costlyShare` at once.
+
+`app` has no field on the page: [`nightjar app`](reference/cli.md#nightjar-app) writes it.
 
 ## Every key
 

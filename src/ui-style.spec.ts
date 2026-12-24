@@ -1197,6 +1197,23 @@ describe('the Settings page', () => {
 		expect(STYLE).toMatch(/^\.set-row \{[^}]*grid-template-columns: minmax\(0, 12rem\)/m);
 		expect(STYLE).toContain('\t.set-row { grid-template-columns: minmax(0, 1fr); }');
 	});
+
+	it('gives a field an edge that shows, a finger’s reach and a switch the system draws in a forced palette', () => {
+		// the edge every control takes, at least 3:1 on the page in both schemes
+		for (const kind of ['type="text"', 'role="switch"'])
+			expect(STYLE).toMatch(
+				new RegExp(
+					`^\\.set-field input\\[${kind}\\] \\{[^}]*border: 1px solid var\\(--line-control\\)`,
+					'm'
+				)
+			);
+		expect(STYLE).toContain(
+			'\t.set-field input[type="text"] { font-size: var(--text-xl); height: 44px; }'
+		);
+		expect(STYLE.slice(STYLE.indexOf('/* A forced palette'))).toMatch(
+			/\.set-field input\[role="switch"\] \{ appearance: auto;/
+		);
+	});
 });
 
 describe('the marks of a failure the Session recovered from', () => {

@@ -1,4 +1,4 @@
-/* the Settings page (src/ui-settings.ts): Your settings, then Repo settings, each a flat list of its keys split by Hairlines, with no box round it: the key, then its value, where the value comes from in Muted, and one line on what the key does. A long value wraps, so nothing scrolls sideways */
+/* the Settings page (src/ui-settings.ts): Your settings, then Repo settings, each a flat list of its keys split by Hairlines, with no box round it: the key, then its value or the field that holds it, where the value comes from in Muted, and one line on what the key does. A long value wraps, so nothing scrolls sideways */
 .set-part { margin-top: var(--space-8); }
 .set-part > h2 { font-size: var(--text-xl); font-weight: 600; margin: 0; }
 .set-list { margin: var(--space-3) 0 0; }
@@ -6,9 +6,40 @@
 .set-row:last-child { border-bottom: 1px solid var(--line); }
 .set-row :is(dt, dd) { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .set-row dt { font-weight: 600; }
-.set-value { display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-3); }
+/* one of Your settings is named in words, with its key in the file under them */
+.set-form dt code { color: var(--muted); display: block; font-size: var(--text-xs); font-weight: 400; }
+.set-value { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-3); }
 .set-value > :is(pre, .set-note) { flex-basis: 100%; margin: 0; }
 .set-value pre, .set-fault { white-space: pre-wrap; }
 .set-origin { color: var(--muted); font-size: var(--text-xs); }
 .set-origin[data-origin="set"] { color: var(--ink); font-weight: 600; }
+.set-default, .set-locked { color: var(--muted); font-size: var(--text-xs); }
+.set-default { margin-left: var(--space-1); }
 .set-about { color: var(--muted); font-size: var(--text-sm); margin: var(--space-1) 0 0; max-width: 75ch; }
+/* a field, its unit beside it; one the keyboard reaches scrolls clear of the Save bar */
+.set-field { align-items: center; display: inline-flex; gap: var(--space-1_5); max-width: 100%; }
+.set-field > span { color: var(--muted); }
+.set-field input { scroll-margin-block: 6rem; }
+.set-field input[type="text"] { background: var(--bg); border: 1px solid var(--line-control); border-radius: 6px; box-sizing: border-box; color: var(--ink); font: inherit; height: 28px; min-width: 0; padding: 0 var(--space-2); width: 18rem; }
+.set-field input[inputmode="decimal"] { width: 6rem; }
+.set-field input::placeholder { color: var(--muted); opacity: 1; }
+.set-field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.set-field input[aria-invalid="true"] { border-color: var(--fault); }
+/* a switch: a pill whose knob stands at its right, on the accent, when it is on */
+.set-field input[role="switch"] { appearance: none; background: var(--bg); border: 1px solid var(--line-control); border-radius: 9999px; cursor: pointer; flex: none; height: 20px; margin: 0; padding: 3px; width: 36px; }
+.set-field input[role="switch"]::before { background: var(--line-control); border-radius: 50%; content: ""; display: block; height: 12px; width: 12px; }
+.set-field input[role="switch"]:checked { background: var(--accent); border-color: var(--accent); }
+.set-field input[role="switch"]:checked::before { background: var(--on-accent); margin-left: auto; }
+/* the schema's words on a value it refused, under its field */
+.set-wrong { color: var(--fault); font-size: var(--text-sm); font-weight: 500; margin: var(--space-1) 0 0; }
+/* what Save would change, Save, what the last press did and Undo: it holds to the foot of the window while the form is in view, so the change and its button are never a scroll apart */
+.set-save { align-items: center; background: var(--bg); border-bottom: 1px solid var(--line); bottom: 0; display: flex; flex-wrap: wrap; gap: var(--space-1_5) var(--space-3); padding: var(--space-2_5) 0; position: sticky; z-index: 4; }
+.set-save p { margin: 0; }
+.set-save [data-set-none] { color: var(--muted); font-size: var(--text-sm); }
+.set-save ul { display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-4); margin: 0; overflow-wrap: anywhere; }
+.set-save ul[hidden] { display: none; }
+.set-save button[aria-disabled="true"] { color: var(--muted); cursor: default; }
+.set-save button[data-set-save][aria-disabled="false"] { border-color: var(--ink); font-weight: 600; }
+.set-said { font-size: var(--text-sm); min-width: 0; overflow-wrap: anywhere; }
+.set-said:empty { display: none; }
+.set-said[data-ok="false"] { color: var(--fault); font-weight: 500; }

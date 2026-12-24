@@ -1,7 +1,17 @@
 // ~/.config/nightjar/config.json: one person's own settings, which no repo's factory.json may set.
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	realpathSync,
+	renameSync,
+	rmSync,
+	statSync,
+	writeFileSync
+} from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { ConfigError, where } from './config.js';
 import type { Env } from './git.js';
@@ -36,19 +46,23 @@ const PersonConfigSchema = z.strictObject({
 		description:
 			'The Nightjar App Nightjar acts on GitHub through: its ID and the absolute path of its private key file. Change it with `nightjar app`.'
 	}),
-	dailyUsd: z.number().positive('a dollar amount above 0').optional().meta({
-		description:
-			'The Daily limit: the estimated spend in dollars per local day at which a run pauses. It counts per repo.'
-	}),
+	dailyUsd: z
+		.number('a dollar amount above 0')
+		.positive('a dollar amount above 0')
+		.optional()
+		.meta({
+			description:
+				'The Daily limit: the estimated spend in dollars per local day at which a run pauses. It counts per repo.'
+		}),
 	pollSeconds: z
-		.number()
+		.number(`at least ${String(MIN_POLL_SECONDS)} seconds`)
 		.min(MIN_POLL_SECONDS, `at least ${String(MIN_POLL_SECONDS)} seconds`)
 		.optional()
 		.meta({
 			description: `How often, in seconds, \`--watch\` looks again when idle; at least ${String(MIN_POLL_SECONDS)}.`
 		}),
 	parallel: z
-		.number()
+		.number(`a whole number from 1 to ${String(MAX_PARALLEL)}`)
 		.int(`a whole number from 1 to ${String(MAX_PARALLEL)}`)
 		.min(1, `a whole number from 1 to ${String(MAX_PARALLEL)}`)
 		.max(MAX_PARALLEL, `a whole number from 1 to ${String(MAX_PARALLEL)}`)
@@ -56,12 +70,16 @@ const PersonConfigSchema = z.strictObject({
 		.meta({
 			description: `How many Slots a run holds: the Features built at once, 1 to ${String(MAX_PARALLEL)}.`
 		}),
-	stuckMinutes: z.number().positive('a number of minutes above 0').optional().meta({
-		description:
-			'The minutes a Building Build may write nothing before the Fleet shows it as Stuck.'
-	}),
+	stuckMinutes: z
+		.number('a number of minutes above 0')
+		.positive('a number of minutes above 0')
+		.optional()
+		.meta({
+			description:
+				'The minutes a Building Build may write nothing before the Fleet shows it as Stuck.'
+		}),
 	costlyShare: z
-		.number()
+		.number('a share of the cap above 0 and at most 1, such as 0.8')
 		.gt(0, 'a share of the cap above 0 and at most 1, such as 0.8')
 		.max(1, 'a share of the cap above 0 and at most 1, such as 0.8')
 		.optional()
@@ -76,7 +94,7 @@ const PersonConfigSchema = z.strictObject({
 		description: 'The Claude login the Sessions use: a name, a path, or `default`.'
 	}),
 	usageReserve: z
-		.number()
+		.number(`a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
 		.int(`a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
 		.min(0, `a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
 		.max(MAX_USAGE_RESERVE, `a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
@@ -88,25 +106,47 @@ const PersonConfigSchema = z.strictObject({
 	useOverage: z.boolean('true or false').optional().meta({
 		description: 'Whether Nightjar may spend past your plan into paid overage, which is billed.'
 	}),
-	pauseMinutes: z.number().positive('a number of minutes above 0').optional().meta({
-		description:
-			'How long, in minutes, `--watch` waits after a Pause that gave no reset time before it looks again.'
-	}),
-	backoffSeconds: z.number().positive('a number of seconds above 0').optional().meta({
-		description:
-			'How long, in seconds, the first Rate limit with no reset time pauses a run; each later one doubles it.'
-	})
+	pauseMinutes: z
+		.number('a number of minutes above 0')
+		.positive('a number of minutes above 0')
+		.optional()
+		.meta({
+			description:
+				'How long, in minutes, `--watch` waits after a Pause that gave no reset time before it looks again.'
+		}),
+	backoffSeconds: z
+		.number('a number of seconds above 0')
+		.positive('a number of seconds above 0')
+		.optional()
+		.meta({
+			description:
+				'How long, in seconds, the first Rate limit with no reset time pauses a run; each later one doubles it.'
+		})
 });
 
 // A key config.json may set.
 export type PersonKey = keyof z.infer<typeof PersonConfigSchema>;
 
-// Every key config.json may set, in the schema's order, each with the schema's one line on it.
-export const PERSON_KEYS: readonly { readonly key: PersonKey; readonly description: string }[] =
-	PersonConfigSchema.keyof().options.map((key) => ({
-		key,
-		description: PersonConfigSchema.shape[key].description ?? ''
-	}));
+// The one value a key takes, where a field of a form can hold it; `other` is one no field can, such as `app`'s two parts.
+export type PersonKind = 'number' | 'boolean' | 'string' | 'other';
+
+function kindOf(key: PersonKey): PersonKind {
+	const inner = PersonConfigSchema.shape[key].unwrap();
+	if (inner instanceof z.ZodNumber) return 'number';
+	if (inner instanceof z.ZodBoolean) return 'boolean';
+	return inner instanceof z.ZodString ? 'string' : 'other';
+}
+
+// Every key config.json may set, in the schema's order, each with the schema's one line on it and the kind of value it takes.
+export const PERSON_KEYS: readonly {
+	readonly key: PersonKey;
+	readonly description: string;
+	readonly kind: PersonKind;
+}[] = PersonConfigSchema.keyof().options.map((key) => ({
+	key,
+	description: PersonConfigSchema.shape[key].description ?? '',
+	kind: kindOf(key)
+}));
 
 export interface PersonConfig {
 	// the Nightjar App Nightjar acts on GitHub through, as config.json names it; NIGHTJAR_APP_ID and NIGHTJAR_APP_KEY_FILE win over it (appSetting)
@@ -226,6 +266,96 @@ export function readPersonConfig(env: Env): z.infer<typeof PersonConfigSchema> {
 		);
 	}
 	return parsed.data;
+}
+
+// What the file at `path` holds, null where there is none; a file that is there and cannot be read throws, so a write never takes it for a missing one.
+const configText = (path: string): string | null =>
+	existsSync(path) ? readFileSync(path, 'utf8') : null;
+
+function objectIn(path: string, text: string | null): Record<string, unknown> {
+	if (text === null) return {};
+	let value: unknown;
+	try {
+		value = JSON.parse(text);
+	} catch (fault) {
+		throw new ConfigError(`${path} is not JSON: ${why(fault)}`);
+	}
+	if (typeof value !== 'object' || value === null || Array.isArray(value))
+		throw new ConfigError(`${path} is not a JSON object`);
+	return { ...value };
+}
+
+// The person's config.json as an object, its values not checked, {} when there is none; a file that is no JSON object is a ConfigError.
+export const personConfigObject = (path: string): Record<string, unknown> =>
+	objectIn(path, configText(path));
+
+// Writes the person's config.json whole or not at all, making its folder where there is none. The new text is written beside the file and renamed over it, so a run never reads half of one. A link (as a dotfiles repo makes) stays a link: the file it names is written, and a file keeps its mode.
+export function writePersonConfig(path: string, config: Readonly<Record<string, unknown>>): void {
+	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+	const at = existsSync(path) ? realpathSync(path) : path;
+	const written = `${at}.${String(process.pid)}.tmp`;
+	try {
+		writeFileSync(
+			written,
+			`${JSON.stringify(config, null, '\t')}\n`,
+			existsSync(at) ? { mode: statSync(at).mode } : {}
+		);
+		renameSync(written, at);
+	} catch (fault) {
+		rmSync(written, { force: true });
+		throw fault;
+	}
+}
+
+const markOf = (text: string | null): string =>
+	text === null ? 'none' : createHash('sha256').update(text).digest('hex');
+
+// A mark of what the person's file holds now, which a save gives back to show it was made from that file and no later one.
+export const personConfigMark = (env: Env): string => markOf(configText(personConfigPath(env)));
+
+// The values a save gives, by key; null takes the key out of the file, so its default applies.
+export type PersonChanges = Readonly<Partial<Record<PersonKey, string | number | boolean | null>>>;
+
+export type PersonSave =
+	// written: the file's new mark, and the values that put back what the changed keys held before
+	| {
+			readonly kind: 'saved';
+			readonly held: string;
+			readonly undo: Readonly<Record<string, unknown>>;
+	  }
+	// the file is no longer the one the save was made from
+	| { readonly kind: 'moved' }
+	// the schema's words for each changed key it refuses
+	| { readonly kind: 'refused'; readonly faults: Readonly<Record<string, string>> };
+
+// Saves `changes` to the person's config.json, its other keys as they are, when the file is still the one `held` marks and the whole of it would load; anything else writes nothing. A fault in a key the save does not change, or a file that is no JSON object, is a ConfigError.
+export function savePersonConfig(env: Env, held: string, changes: PersonChanges): PersonSave {
+	const path = personConfigPath(env);
+	const text = configText(path);
+	if (markOf(text) !== held) return { kind: 'moved' };
+	const before = objectIn(path, text);
+	const given = new Map<string, unknown>(Object.entries(changes));
+	const next = Object.fromEntries(
+		Object.entries({ ...before, ...changes }).filter(([key]) => given.get(key) !== null)
+	);
+	const parsed = PersonConfigSchema.safeParse(next);
+	if (!parsed.success) {
+		const faults: Record<string, string> = {};
+		const elsewhere: string[] = [];
+		for (const issue of parsed.error.issues) {
+			const key = String(issue.path[0]);
+			if (given.has(key)) faults[key] ??= issue.message;
+			else elsewhere.push(`${path}: ${where(issue.path)}${issue.message}`);
+		}
+		if (elsewhere.length > 0) throw new ConfigError(elsewhere.join('\n'));
+		return { kind: 'refused', faults };
+	}
+	writePersonConfig(path, next);
+	return {
+		kind: 'saved',
+		held: personConfigMark(env),
+		undo: Object.fromEntries([...given.keys()].map((key) => [key, before[key] ?? null]))
+	};
 }
 
 // The person's settings, the defaults where the file is missing or silent, or a ConfigError naming each wrong field.

@@ -10,7 +10,7 @@ nightjar ui
 
 The page opens at `http://127.0.0.1:4545`. It listens on 127.0.0.1 only, and answers only requests for that address or `localhost`.
 
-To reach it through a private network proxy such as `tailscale serve`, add [`--allow-host NAME`](reference/cli.md#nightjar-ui) with one lowercase DNS name. The page has no sign-in, so anyone the proxy lets through can give the Go. Keep the name on a network only your own devices join ([Open the page on your phone](phone.md), ADR 0031).
+To reach it through a private network proxy such as `tailscale serve`, add [`--allow-host NAME`](reference/cli.md#nightjar-ui) with one lowercase DNS name. The page has no sign-in, so anyone the proxy lets through can give the Go and change your limits. Keep the name on a network only your own devices join ([Open the page on your phone](phone.md), ADR 0031).
 
 The views are down a sidebar at the left. At its foot are two switches, and each browser keeps its own choices:
 
@@ -29,7 +29,7 @@ The **?** button at the top of every view opens **How this works**, which explai
 
 A Ticket that waits on a Ticket of another Feature says so in a muted line, such as `Waits on #472, a Ticket of Feature #471 · draft open · #520` ([A Feature that waits on another Feature](troubleshooting.md#a-feature-that-waits-on-another-feature)).
 
-Tracker text shows as Markdown with its HTML stripped, so a body can't run anything on the page. The page writes to the Tracker only when you press a button that says so, such as Give the Go, Take over or **Make this the Feature**. The one other write ticks a step in the Status note, after you send a pick or press Keep or Undo. It never assigns a Feature or changes a state (ADR 0002).
+Tracker text shows as Markdown with its HTML stripped, so a body can't run anything on the page. The page writes to the Tracker only when you press a button that says so, such as Give the Go, Take over or **Make this the Feature**. The one other write ticks a step in the Status note, after you send a pick or press Keep or Undo. It never assigns a Feature or changes a state (ADR 0002). On your machine, **Save** on [the Settings page](#settings) writes your own `config.json`.
 
 ## Today
 
@@ -210,15 +210,25 @@ Each browser keeps its own place, so another browser or a cleared one starts fre
 
 ## Settings
 
-The **Settings** page (`/settings`) shows what Nightjar runs with here. It reads both files on every request, and only shows them: to change a setting, edit its file.
+The **Settings** page (`/settings`) shows what Nightjar runs with here, and lets you change your own settings. It reads both files on every request.
 
-**Your settings** lists every key of [your own settings](settings.md), with its value and one line on what it does. Each is marked **default** or **set by you**.
+**Your settings** lists every key of [your own settings](settings.md), with its value, its default and one line on what it does. Each is marked **default** or **set by you**. To change them:
 
+1. Change the fields you want. Clear a field to go back to its default. Nothing is saved while you type.
+2. Read the list of changes beside **Save**, such as "Daily limit $60 → $80".
+3. Press **Save**. The page says what it saved.
+4. Press **Undo** to put back the values from before that save. The page offers it until you save again or leave the page.
+
+The Fleet follows a save at once. A run reads your settings as it starts, so start a running one again for it to take the change.
+
+- When a value is not allowed, nothing is saved, and the reason shows under its field.
+- When the file changed after the page was drawn, such as by hand, Save and Undo leave it as it is. Reload the page, then make your change again.
+- Through the name you gave [`--allow-host`](reference/cli.md#nightjar-ui), only limits and pace have fields ([What your phone can change](phone.md#what-your-phone-can-change)).
 - The Daily limit counts per repo.
-- `app` shows the App's ID and the path of its private key file, never the key. [`nightjar app`](reference/cli.md#nightjar-app) changes it.
+- `app` is read-only. It shows the App's ID and the path of its private key file, never the key. [`nightjar app`](reference/cli.md#nightjar-app) changes it.
 - When `NIGHTJAR_APP_ID` and `NIGHTJAR_APP_KEY_FILE` are set for [`nightjar ui`](reference/cli.md#nightjar-ui), the page says they win.
 
-**Repo settings** lists the keys your [`factory.json`](configure.md) sets, with their values. Each Workflow links to [the Workflows page](#the-workflows-page).
+**Repo settings** lists the keys your [`factory.json`](configure.md) sets, with their values. The page does not change them: edit the file and commit it. Each Workflow links to [the Workflows page](#the-workflows-page).
 
 When a file does not load, its part of the page says why, and the other part still shows.
 

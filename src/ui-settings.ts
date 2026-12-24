@@ -1,26 +1,94 @@
-// The Settings page of `nightjar ui` (`/settings`, docs/adr/0067): Your settings, every key of the person's config.json with its value and whether they set it, and Repo settings, the keys the checkout's factory.json sets. Both files are read on every request, and each part says why it cannot be drawn without taking the other with it. It writes nothing, and never reads the App's private key file.
+// The Settings page of `nightjar ui` (`/settings`, docs/adr/0067): Your settings, a form over every key of the person's config.json, and Repo settings, the keys the checkout's factory.json sets. Both files are read on every request, and each part says why it cannot be drawn without taking the other with it. A save writes the person's config.json and nothing else, judged by its schema alone; the App's private key file is never read.
 import { readFileSync } from 'node:fs';
+import type { IncomingHttpHeaders } from 'node:http';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { CONFIG_FILE, configJsonSchema, loadConfig } from './config.js';
+import { browserScript, joinScripts, serverValues } from './browser-script.js';
+import { CONFIG_FILE, ConfigError, configJsonSchema, loadConfig } from './config.js';
 import type { Env } from './git.js';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import {
 	APP_ID_VARIABLE,
 	APP_KEY_VARIABLE,
 	appSetting,
-	loadPersonConfig,
+	DEFAULT_COSTLY_SHARE,
+	DEFAULT_DAILY_USD,
+	DEFAULT_PARALLEL,
+	DEFAULT_POLL_SECONDS,
+	DEFAULT_STUCK_MINUTES,
 	PERSON_KEYS,
+	personConfigMark,
 	personConfigPath,
 	readPersonConfig,
+	savePersonConfig,
 	type PersonKey
 } from './person-config.js';
 import { BACKOFF_MS, PAUSE_MS } from './queue.js';
 import { why } from './say.js';
+import { fromAnotherSite } from './ui-fleet-actions.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
 
 // The page's address on the server.
 export const SETTINGS_PATH = '/settings';
+
+// Where a save of Your settings is posted
+export const PERSON_SETTINGS_PATH = '/settings/person';
+
+// The most a save's body may hold: every key with a long value
+export const SETTINGS_MOST = 16_384;
+
+// The keys a person may change through the `--allow-host` name: limits and pace, and nothing that says who Nightjar acts as or what is billed past the plan. A key added to config.json is read-only there until it is put here.
+const LIMITS_AND_PACE: ReadonlySet<PersonKey> = new Set<PersonKey>([
+	'dailyUsd',
+	'usageReserve',
+	'parallel',
+	'pollSeconds',
+	'pauseMinutes',
+	'backoffSeconds',
+	'stuckMinutes',
+	'costlyShare'
+]);
+
+// Whether a request reached the page through the `--allow-host` name rather than on this machine. A proxy may put this machine's own address in Host, so what it adds, and the page the request came from, count too.
+export function throughAllowHost(headers: IncomingHttpHeaders, port: number): boolean {
+	const here = [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`];
+	return (
+		!here.includes(headers.host ?? '') ||
+		(headers.origin !== undefined && !here.some((h) => headers.origin === `http://${h}`)) ||
+		['x-forwarded-for', 'x-forwarded-host', 'forwarded'].some((h) => headers[h] !== undefined)
+	);
+}
+
+// What the page calls each key, and the unit of its value
+const NAMES: Readonly<Record<PersonKey, { readonly label: string; readonly unit: string }>> = {
+	app: { label: 'Nightjar App', unit: '' },
+	dailyUsd: { label: 'Daily limit', unit: '$' },
+	pollSeconds: { label: 'Look for work every', unit: 'seconds' },
+	parallel: { label: 'Slots', unit: 'at once' },
+	stuckMinutes: { label: 'Stuck after', unit: 'minutes' },
+	costlyShare: { label: 'Costly past', unit: 'of its cap' },
+	assignee: { label: 'Assignee', unit: '' },
+	profile: { label: 'Claude login', unit: '' },
+	usageReserve: { label: 'Usage reserve', unit: '%' },
+	useOverage: { label: 'Paid overage', unit: '' },
+	pauseMinutes: { label: 'Pause with no reset time', unit: 'minutes' },
+	backoffSeconds: { label: 'First Rate limit wait', unit: 'seconds' }
+};
+
+// A value as the page says it, with its unit: `$60`, `20%`, `10 minutes`, `on`. The browser runs it too, so it uses nothing from outside itself.
+export function settingText(value: string | number | boolean, unit: string): string {
+	if (typeof value === 'boolean') return value ? 'on' : 'off';
+	if (typeof value === 'string' || unit === '') return String(value);
+	if (unit === '$') return `$${String(value)}`;
+	if (unit === '%') return `${String(value)}%`;
+	return `${String(value)} ${value === 1 ? unit.replace(/s$/, '') : unit}`;
+}
+
+// The Settings page's own script: the list of what Save would change, Save and Undo (src/browser/settings.ts).
+export const SETTINGS_SCRIPT = joinScripts(
+	serverValues({ settingText }),
+	browserScript('settings')
+);
 
 // A description as a schema writes it: its `backticked` words as code, and a `**Line:**` of a Feature or Ticket in bold. A glob's `**` is neither.
 function said(text: string): Html {
@@ -38,16 +106,36 @@ const text = (value: string): Html => html`<code>${escape(value)}</code>`;
 const row = (key: string, value: Html, description: string): Html =>
 	html`<div class="set-row" data-key="${escape(key)}"><dt><code>${escape(key)}</code></dt><dd><div class="set-value">${value}</div><p class="set-about">${said(description)}</p></dd></div>`;
 
+// One of Your settings, by its name and key; the ids are what its field is described by. `wrong` is where the field's fault is said, none for a key with no field.
+const yourRow = (key: PersonKey, name: Html, value: Html, wrong: Html, about: Html): Html =>
+	html`<div class="set-row" data-key="${key}"><dt>${name}</dt><dd><div class="set-value">${value}</div>${wrong}<p class="set-about" id="set-${key}-about">${about}</p></dd></div>`;
+
 const fault = (lead: Html, caught: unknown): Html =>
 	html`<p class="wm-fault" role="alert">${lead}</p><pre class="set-fault">${escape(why(caught))}</pre>`;
 
-// What holds where the file is silent on a key that has no value of its own to show
-const UNSET: Partial<Record<PersonKey, string>> = {
-	app: 'none: Nightjar acts through your gh login',
-	assignee: 'the person signed in to the Tracker',
-	profile: "the terminal's own Claude login",
-	usageReserve: 'none kept'
+// What holds where the file is silent on a key: the value a run takes, or words where there is none to show
+const DEFAULTS: Readonly<
+	Record<PersonKey, number | boolean | { readonly words: string } | undefined>
+> = {
+	app: { words: 'none: Nightjar acts through your gh login' },
+	dailyUsd: DEFAULT_DAILY_USD,
+	pollSeconds: DEFAULT_POLL_SECONDS,
+	parallel: DEFAULT_PARALLEL,
+	stuckMinutes: DEFAULT_STUCK_MINUTES,
+	costlyShare: DEFAULT_COSTLY_SHARE,
+	assignee: { words: 'the person signed in to the Tracker' },
+	profile: { words: "the terminal's own Claude login" },
+	usageReserve: { words: 'none kept' },
+	useOverage: false,
+	pauseMinutes: PAUSE_MS / 60_000,
+	backoffSeconds: BACKOFF_MS / 1000
 };
+
+function defaultText(key: PersonKey): string {
+	const value = DEFAULTS[key];
+	if (value === undefined) return 'not set';
+	return typeof value === 'object' ? value.words : settingText(value, NAMES[key].unit);
+}
 
 const appValue = (app: { readonly id: number; readonly keyFile: string }): Html =>
 	html`<span>ID ${text(String(app.id))}</span> <span>key file ${text(app.keyFile)}</span>`;
@@ -66,37 +154,169 @@ function appFromEnv(env: Env): Html {
 	}
 }
 
-// Each key of the person's file with the value a run takes from it, or a ConfigError
-function yourRows(env: Env): Html[] {
+// Whether the page has a field for the key: one whose value a field can hold, and through the `--allow-host` name one of the limits and pace
+const hasField = ({ key, kind }: (typeof PERSON_KEYS)[number], away: boolean): boolean =>
+	kind !== 'other' && (!away || LIMITS_AND_PACE.has(key));
+
+// A key's field, holding what the file sets and empty where the file is silent. What the script needs to say a change stands on it: the value the file holds, the default in words, and a switch's default.
+function field(
+	{ key, kind }: (typeof PERSON_KEYS)[number],
+	was: string | number | boolean | undefined
+): Html {
+	const { label, unit } = NAMES[key];
+	const base = DEFAULTS[key];
+	const facts = html`id="set-${key}" name="${key}" data-kind="${kind}" data-label="${escape(label)}" data-unit="${escape(unit)}" data-fallback="${escape(defaultText(key))}" data-was="${escape(JSON.stringify(was ?? null))}" aria-describedby="set-${key}-by set-${key}-about"`;
+	if (kind === 'boolean') {
+		const on = was ?? base === true;
+		return html`<span class="set-field"><input type="checkbox" role="switch" ${facts} data-base="${base === true ? 'true' : 'false'}"${on === true ? ' checked' : ''}></span>`;
+	}
+	const typed = html`value="${escape(String(was ?? ''))}" autocomplete="off" autocapitalize="none" spellcheck="false"`;
+	if (kind === 'string')
+		return html`<span class="set-field"><input type="text" ${facts} ${typed}></span>`;
+	// text, not type="number": a browser gives a number field's half-typed value as empty, which would read as cleared
+	const hint = typeof base === 'number' ? html` placeholder="${base}"` : html``;
+	const [before, after] =
+		unit === '$' ? [html`<span>$</span>`, html``] : [html``, html`<span>${escape(unit)}</span>`];
+	return html`<span class="set-field">${before}<input type="text" inputmode="decimal" ${facts} ${typed}${hint}>${after}</span>`;
+}
+
+// Each key of the person's file, with a field where the page may change it and its value in words where it may not, or a ConfigError
+function yourRows(env: Env, away: boolean): Html[] {
 	const set = readPersonConfig(env);
-	const values: Partial<Record<PersonKey, unknown>> = {
-		useOverage: false,
-		pauseMinutes: PAUSE_MS / 60_000,
-		backoffSeconds: BACKOFF_MS / 1000,
-		...loadPersonConfig(env)
-	};
-	return PERSON_KEYS.map(({ key, description }) => {
-		const value = values[key];
-		let shown: Html;
-		if (value === undefined)
-			shown = html`<span class="wf-none">${escape(UNSET[key] ?? 'not set')}</span>`;
-		else if (key === 'app' && set.app !== undefined) shown = appValue(set.app);
-		else shown = typeof value === 'string' ? text(value) : code(value);
-		const mine = set[key] !== undefined;
-		const origin = html`<span class="set-origin" data-origin="${mine ? 'set' : 'default'}">${mine ? 'set by you' : 'default'}</span>`;
-		const beside = key === 'app' ? appFromEnv(env) : html``;
-		return row(key, html`${shown} ${origin}${beside}`, description);
+	return PERSON_KEYS.map((known) => {
+		const { key, description } = known;
+		const was = set[key];
+		const mine = was !== undefined;
+		const { label, unit } = NAMES[key];
+		const origin = html`<span class="set-by" id="set-${key}-by"><span class="set-origin" data-origin="${mine ? 'set' : 'default'}">${mine ? 'set by you' : 'default'}</span> <span class="set-default">${mine ? 'default ' : ''}${escape(defaultText(key))}</span></span>`;
+		if (hasField(known, away) && typeof was !== 'object') {
+			return yourRow(
+				key,
+				html`<label for="set-${key}">${escape(label)}</label> <code>${key}</code>`,
+				html`${field(known, was)} ${origin}`,
+				html`<p class="set-wrong" id="set-${key}-wrong" hidden></p>`,
+				said(description)
+			);
+		}
+		let shown = html``;
+		if (typeof was === 'object') shown = html`${appValue(was)} `;
+		else if (was !== undefined) shown = html`${text(settingText(was, unit))} `;
+		const locked = away ? html` <span class="set-locked">read-only here</span>` : html``;
+		return yourRow(
+			key,
+			html`${escape(label)} <code>${key}</code>`,
+			html`${shown}${origin}${locked}${key === 'app' ? appFromEnv(env) : html``}`,
+			html``,
+			said(description)
+		);
 	});
 }
 
-function yourSettings(env: Env): Html {
+// The form over Your settings: its rows, then what Save would change, Save, what the last press did, and Undo. It carries the mark of the file it was drawn from, taken before the file is read, so a file that changes between the two only refuses the save.
+function yourForm(env: Env, away: boolean): Html {
+	const held = personConfigMark(env);
+	const rows = joinHtml(yourRows(env, away));
+	return html`<form class="set-form" method="post" action="${PERSON_SETTINGS_PATH}" data-held="${escape(held)}"><dl class="set-list" data-set-rows>${rows}</dl><div class="set-save"><div id="set-changes"><p data-set-none>Nothing changed yet.</p><ul data-set-changes aria-label="What Save changes" hidden></ul></div><button type="submit" class="fact" data-set-save aria-describedby="set-changes" disabled>Save</button><p class="set-said" role="status" data-set-said></p><button type="button" class="fact" data-set-undo hidden>Undo</button></div></form>`;
+}
+
+function yourSettings(env: Env, away: boolean): Html {
 	let body: Html;
 	try {
-		body = html`<dl class="set-list">${joinHtml(yourRows(env))}</dl>`;
+		body = yourForm(env, away);
 	} catch (caught) {
 		body = fault(html`Nightjar cannot show your settings: the file does not load.`, caught);
 	}
-	return html`<section class="set-part" aria-labelledby="your-settings"><h2 id="your-settings">Your settings</h2><p class="wm-line">Yours alone, for every repo, from <code>${escape(personConfigPath(env))}</code>. No repo can set them.</p>${body}</section>`;
+	const locked = away
+		? html`<p class="wm-line">You opened this page through the <code>--allow-host</code> name, where only limits and pace can be changed. The other settings decide who Nightjar acts as and what is billed past your plan, so they are read-only here: change them on the machine Nightjar runs on.</p>`
+		: html``;
+	return html`<section class="set-part" aria-labelledby="your-settings"><h2 id="your-settings">Your settings</h2><p class="wm-line">Yours alone, for every repo, from <code>${escape(personConfigPath(env))}</code>. No repo can set them. Clear a field to go back to its default. The Fleet follows a save at once; a run reads the file as it starts.</p>${locked}${body}</section>`;
+}
+
+const Save = z.strictObject({
+	held: z.string(),
+	changes: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
+});
+
+function saveIn(raw: string): z.infer<typeof Save> | null {
+	try {
+		return Save.safeParse(JSON.parse(raw)).data ?? null;
+	} catch {
+		return null;
+	}
+}
+
+export interface SettingsAnswer {
+	readonly status: number;
+	readonly body: {
+		readonly ok: boolean;
+		readonly why?: string;
+		// the schema's words for each key it refused
+		readonly faults?: Readonly<Record<string, string>>;
+		// once saved: the file's new mark, what to post to undo the save, and the rows drawn again
+		readonly held?: string;
+		readonly undo?: Readonly<Record<string, unknown>>;
+		readonly rows?: string;
+	};
+}
+
+// The answer to `POST /settings/person` with `{ held, changes }`: the changed keys saved to the person's config.json, null for one to take out. An Undo is the same post with the values from before the save. It is refused, and writes nothing, when it comes from another site (403), changes a key the page may not change there (403), was made from a file changed since (409), or gives a value the schema refuses (422). `raw` is null for a body over `SETTINGS_MOST`.
+export function settingsAnswer(o: {
+	readonly env: Env;
+	readonly headers: IncomingHttpHeaders;
+	readonly port: number;
+	readonly allowHost?: string | undefined;
+	readonly raw: string | null;
+}): SettingsAnswer {
+	const no = (status: number, reason: string, faults?: Readonly<Record<string, string>>) => ({
+		status,
+		body: { ok: false, why: reason, ...(faults === undefined ? {} : { faults }) }
+	});
+	if (fromAnotherSite(o.headers, o.port, o.allowHost))
+		return no(403, 'the request came from another site');
+	const input = o.raw === null ? null : saveIn(o.raw);
+	if (input === null || Object.keys(input.changes).length === 0)
+		return no(400, 'not a change to your settings');
+	const away = throughAllowHost(o.headers, o.port);
+	const barred = Object.keys(input.changes).filter(
+		(key) => !PERSON_KEYS.some((known) => known.key === key && hasField(known, away))
+	);
+	if (barred.length > 0)
+		return no(
+			403,
+			away
+				? `${barred.join(', ')} cannot be changed through the --allow-host name, only limits and pace: change it on the machine Nightjar runs on`
+				: `${barred.join(', ')} cannot be changed from the page`
+		);
+	const file = personConfigPath(o.env);
+	try {
+		const saved = savePersonConfig(o.env, input.held, input.changes);
+		if (saved.kind === 'moved')
+			return no(
+				409,
+				`${file} changed after this page was drawn. Reload the page to see what it holds now, then make your change again`
+			);
+		if (saved.kind === 'refused') {
+			const n = Object.keys(saved.faults).length;
+			return no(
+				422,
+				n === 1 ? 'one setting needs another value' : `${String(n)} settings need another value`,
+				saved.faults
+			);
+		}
+		return {
+			status: 200,
+			body: {
+				ok: true,
+				held: saved.held,
+				undo: saved.undo,
+				rows: joinHtml(yourRows(o.env, away))
+			}
+		};
+	} catch (caught) {
+		return caught instanceof ConfigError
+			? no(409, `the file has a fault to put right by hand first: ${caught.message}`)
+			: no(500, `${file} could not be written: ${why(caught)}`);
+	}
 }
 
 const SchemaDescriptions = z.looseObject({
@@ -142,7 +362,7 @@ function repoSettings(root: string): Html {
 	return html`<section class="set-part" aria-labelledby="repo-settings"><h2 id="repo-settings">Repo settings</h2><p class="wm-line">The repo's own, shared by everyone who works in it, from <code>factory.json</code> in this checkout. A key it leaves out keeps its default.</p>${body}</section>`;
 }
 
-/** The Settings page's content: Your settings, then Repo settings, each read on this request. */
-export function settingsMain(root: string, env: Env): Html {
-	return html`<header><h1>Settings</h1></header><p class="wm-line">This page shows the settings. To change one, edit its file.</p>${yourSettings(env)}${repoSettings(root)}`;
+/** The Settings page's content: Your settings, then Repo settings, each read on this request. `away` is a page opened through the `--allow-host` name, whose form changes limits and pace only. */
+export function settingsMain(root: string, env: Env, away = false): Html {
+	return html`<header><h1>Settings</h1></header><p class="wm-line">Change your own settings here. To change a Repo setting, edit <code>factory.json</code> and commit it.</p>${yourSettings(env, away)}${repoSettings(root)}`;
 }

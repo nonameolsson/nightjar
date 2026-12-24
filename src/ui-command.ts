@@ -1,12 +1,13 @@
 // `nightjar ui`: the argument, the repo root, the Tracker the page reads, and keeping the page up until it is told to stop.
 import { homedir } from 'node:os';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
-import { loadPersonConfig } from './person-config.js';
+import { loadPersonConfig, type PersonConfig } from './person-config.js';
 import { recordedRepos } from './repo-record.js';
 import type { GhRunner } from './github/api.js';
 import { run, type Env } from './git.js';
 import { say, why } from './say.js';
 import { startUi, UI_PORT } from './ui.js';
+import type { FleetLimits } from './ui-fleet.js';
 import { sweepsFrom } from './ui-sweeps.js';
 import { detailFrom, listsFrom, openOnce, openPageTracker, remoteFrom } from './ui-tracker.js';
 
@@ -61,6 +62,12 @@ function onSignals(): AbortSignal {
 	return stop.signal;
 }
 
+// The person's own limits for the Fleet's Stuck and Costly
+const limitsOf = (person: PersonConfig): FleetLimits => ({
+	stuckMs: person.stuckMinutes * 60_000,
+	costlyShare: person.costlyShare
+});
+
 export async function runUiCommand(argv: readonly string[], host: UiHost): Promise<number> {
 	const args = parseArgs(argv);
 	if (typeof args === 'string') {
@@ -83,12 +90,19 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 	const page = openOnce(() => openPageTracker(root, env, seams));
 	try {
 		// the person's own limits for Stuck and Costly; a wrong value is a fault they can read, not a silent default
-		const person = loadPersonConfig(host.env);
+		let limits = limitsOf(loadPersonConfig(host.env));
 		const ui = await startUi({
 			root,
 			port,
 			...(allowHost === undefined ? {} : { allowHost }),
-			limits: { stuckMs: person.stuckMinutes * 60_000, costlyShare: person.costlyShare },
+			limits: () => {
+				try {
+					limits = limitsOf(loadPersonConfig(host.env));
+				} catch {
+					// a file that breaks while the page is up leaves the last good limits in force; the Settings page says what is wrong with it
+				}
+				return limits;
+			},
 			// the lists are read only; its writes are a Signal the person presses on the Fleet (docs/adr/0021), which never assigns, comments or moves a Tracker state, and the boxes it ticks in a Status note (`notes`)
 			tracker: listsFrom(page),
 			// a pick or a Keep or Undo ticks its step in the Feature's Status note, an edit that notifies no one (docs/adr/0066)
@@ -135,7 +149,7 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 		say(`http://127.0.0.1:${String(ui.port)}  (Ctrl-C to stop)`);
 		if (allowHost !== undefined)
 			say(
-				`also answers https://${allowHost}, as a proxy forwards it; anyone it lets through can give the Go and reply on your pull requests as you`
+				`also answers https://${allowHost}, as a proxy forwards it; anyone it lets through can give the Go, reply on your pull requests as you and change your limits`
 			);
 		const stop = host.stop ?? onSignals();
 		await new Promise<void>((done) => {

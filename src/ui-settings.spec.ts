@@ -1,15 +1,22 @@
-// The Settings page of `nightjar ui` (/settings): Your settings, every key of the person's config.json marked as the default or set by them; Repo settings, the keys factory.json sets with the schema's descriptions; each part's own fault; and the sidebar's Settings entry.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+// The Settings page of `nightjar ui` (/settings): Your settings, a field for every key of the person's config.json, marked as the default or set by them; a save of them and its Undo, in the browser and on the server; Repo settings, the keys factory.json sets with the schema's descriptions; each part's own fault; and the sidebar's Settings entry.
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import type { IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Window } from 'happy-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { HTMLElement, HTMLInputElement, Window } from 'happy-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { configJsonSchema } from './config.js';
 import { ownLogin } from './fakes/login.js';
-import { PERSON_KEYS } from './person-config.js';
+import { loadPersonConfig, PERSON_KEYS, personConfigMark } from './person-config.js';
 import { settingsPage, startUi, workflowsPage, type Ui } from './ui.js';
-import { SETTINGS_PATH } from './ui-settings.js';
+import {
+	PERSON_SETTINGS_PATH,
+	SETTINGS_PATH,
+	SETTINGS_SCRIPT,
+	settingsAnswer,
+	settingText
+} from './ui-settings.js';
 
 // the machine's own Claude login and its Pause never reach a page
 ownLogin();
@@ -54,10 +61,12 @@ afterEach(async () => {
 });
 
 const writeFactory = (text: string) => writeFileSync(join(root, 'factory.json'), text);
+const myFile = () => join(home, 'nightjar', 'config.json');
 const writeMine = (text: string) => {
 	mkdirSync(join(home, 'nightjar'), { recursive: true });
-	writeFileSync(join(home, 'nightjar', 'config.json'), text);
+	writeFileSync(myFile(), text);
 };
+const mine = (): unknown => JSON.parse(readFileSync(myFile(), 'utf8'));
 const env = (more: Record<string, string> = {}) => ({
 	HOME: home,
 	XDG_CONFIG_HOME: home,
@@ -83,6 +92,22 @@ const originOf = (doc: Doc, key: string) =>
 	rowOf(doc, key)?.querySelector('.set-origin')?.textContent;
 const valueOf = (doc: Doc, key: string) =>
 	rowOf(doc, key)?.querySelector('.set-value')?.textContent ?? '';
+const fieldOf = (doc: Doc, key: string) => rowOf(doc, key)?.querySelector('input') ?? null;
+
+const PORT = 4545;
+const NAME = 'box.tail1.ts.net';
+// a press on this machine, and one through the --allow-host name
+const HERE = { host: `127.0.0.1:${String(PORT)}`, origin: `http://127.0.0.1:${String(PORT)}` };
+const AWAY = { host: NAME, origin: `https://${NAME}` };
+const held = () => personConfigMark(env());
+const post = (body: unknown, headers: IncomingHttpHeaders = HERE) =>
+	settingsAnswer({
+		env: env(),
+		headers: { 'sec-fetch-site': 'same-origin', ...headers },
+		port: PORT,
+		allowHost: NAME,
+		raw: JSON.stringify(body)
+	});
 
 describe('Your settings', () => {
 	it('lists every key of the schema, each with a description, marked as the default or set by the person', () => {
@@ -96,8 +121,58 @@ describe('Your settings', () => {
 				key === 'dailyUsd' || key === 'useOverage' ? 'set by you' : 'default'
 			);
 		}
-		expect(valueOf(doc, 'dailyUsd')).toContain('25');
+		expect(fieldOf(doc, 'dailyUsd')?.value).toBe('25');
+		expect(valueOf(doc, 'dailyUsd')).toContain('default $60');
 		expect(rowOf(doc, 'dailyUsd')?.querySelector('.set-about')?.textContent).toContain('per repo');
+	});
+
+	it('gives each key a field as its type asks, with its name, unit and default, and app none', () => {
+		writeMine(JSON.stringify({ assignee: 'ann' }));
+		const doc = page();
+		const kinds = Object.fromEntries(
+			KEYS.map((key) => {
+				const field = fieldOf(doc, key);
+				return [
+					key,
+					field?.getAttribute('role') ?? field?.getAttribute('inputmode') ?? field?.type
+				];
+			})
+		);
+		expect(kinds).toEqual({
+			app: undefined,
+			dailyUsd: 'decimal',
+			pollSeconds: 'decimal',
+			parallel: 'decimal',
+			stuckMinutes: 'decimal',
+			costlyShare: 'decimal',
+			assignee: 'text',
+			profile: 'text',
+			usageReserve: 'decimal',
+			useOverage: 'switch',
+			pauseMinutes: 'decimal',
+			backoffSeconds: 'decimal'
+		});
+		for (const key of KEYS.filter((k) => k !== 'app')) {
+			const field = fieldOf(doc, key);
+			const label = rowOf(doc, key)?.querySelector('label');
+			expect(label?.textContent, key).toMatch(/\S/);
+			expect(label?.getAttribute('for'), key).toBe(field?.id);
+			for (const id of (field?.getAttribute('aria-describedby') ?? '').split(' '))
+				expect(doc.getElementById(id), `${key} ${id}`).not.toBeNull();
+		}
+		expect(fieldOf(doc, 'assignee')?.value).toBe('ann');
+		// a key the file does not set has an empty field, and its default beside it
+		expect(fieldOf(doc, 'stuckMinutes')?.value).toBe('');
+		expect(valueOf(doc, 'stuckMinutes')).toMatch(/minutes\s+default\s+10 minutes/);
+	});
+
+	it('says a value with its unit', () => {
+		expect(settingText(60, '$')).toBe('$60');
+		expect(settingText(20, '%')).toBe('20%');
+		expect(settingText(1, 'minutes')).toBe('1 minute');
+		expect(settingText(0.8, 'of its cap')).toBe('0.8 of its cap');
+		expect(settingText(true, '')).toBe('on');
+		expect(settingText('ann', '')).toBe('ann');
 	});
 
 	it('shows the defaults, with no fault, where there is no config.json', () => {
@@ -108,7 +183,8 @@ describe('Your settings', () => {
 		expect(valueOf(doc, 'dailyUsd')).toContain('60');
 		expect(valueOf(doc, 'pauseMinutes')).toContain('30');
 		expect(valueOf(doc, 'backoffSeconds')).toContain('60');
-		expect(valueOf(doc, 'useOverage')).toContain('false');
+		expect(valueOf(doc, 'useOverage')).toContain('off');
+		expect(fieldOf(doc, 'useOverage')?.checked).toBe(false);
 	});
 
 	it('shows the App’s ID and key file path, never the key, and names nightjar app', () => {
@@ -144,6 +220,307 @@ describe('Your settings', () => {
 	it('says which of the two variables is missing when only one is set', () => {
 		const note = page({ NIGHTJAR_APP_ID: '987' }).querySelector('.set-note');
 		expect(note?.textContent).toContain('NIGHTJAR_APP_KEY_FILE is not');
+	});
+});
+
+describe('a save of Your settings', () => {
+	const app = { id: 123456, keyFile: '/home/ann/app.pem' };
+
+	it('writes a changed value loadPersonConfig reads back, takes a cleared key out, and leaves the rest and app as they are', () => {
+		writeMine(JSON.stringify({ app, dailyUsd: 60, parallel: 2, assignee: 'ann' }));
+		const { status, body } = post({ held: held(), changes: { dailyUsd: 80, parallel: null } });
+		expect(status).toBe(200);
+		expect(mine()).toEqual({ app, dailyUsd: 80, assignee: 'ann' });
+		expect(loadPersonConfig(env())).toMatchObject({ dailyUsd: 80, parallel: 1, app });
+		// the rows come back as the file now holds them
+		const doc = documentOf(`<dl>${body.rows ?? ''}</dl>`);
+		expect(fieldOf(doc, 'dailyUsd')?.value).toBe('80');
+		expect(originOf(doc, 'parallel')).toBe('default');
+	});
+
+	it('makes config.json and its folder where there is none', () => {
+		expect(existsSync(join(home, 'nightjar'))).toBe(false);
+		expect(post({ held: held(), changes: { usageReserve: 20 } }).status).toBe(200);
+		expect(mine()).toEqual({ usageReserve: 20 });
+	});
+
+	it('is undone by posting back what it answers, a key that was not set included', () => {
+		writeMine(JSON.stringify({ app, dailyUsd: 60 }));
+		const { body } = post({ held: held(), changes: { dailyUsd: 80, assignee: 'zed' } });
+		expect(mine()).toEqual({ app, dailyUsd: 80, assignee: 'zed' });
+		expect(post({ held: body.held, changes: body.undo }).status).toBe(200);
+		expect(mine()).toEqual({ app, dailyUsd: 60 });
+	});
+
+	it('leaves a file changed since the page was drawn as it is, and says what to do; an Undo is held to the same', () => {
+		writeMine(JSON.stringify({ dailyUsd: 60 }));
+		const drawn = held();
+		const saved = post({ held: drawn, changes: { dailyUsd: 80 } });
+		writeMine('{ "dailyUsd": 80, "parallel": 4 }');
+		for (const again of [
+			{ held: drawn, changes: { dailyUsd: 90 } },
+			{ held: saved.body.held, changes: saved.body.undo }
+		]) {
+			const { status, body } = post(again);
+			expect(status).toBe(409);
+			expect(body.why).toContain('Reload the page');
+			expect(readFileSync(myFile(), 'utf8')).toBe('{ "dailyUsd": 80, "parallel": 4 }');
+		}
+	});
+
+	it('writes nothing for a value the schema refuses, and answers with its words by key', () => {
+		writeMine(JSON.stringify({ dailyUsd: 60 }));
+		const { status, body } = post({
+			held: held(),
+			changes: { dailyUsd: -1, pollSeconds: 5, assignee: 'zed' }
+		});
+		expect(status).toBe(422);
+		expect(body.faults).toEqual({
+			dailyUsd: 'a dollar amount above 0',
+			pollSeconds: 'at least 30 seconds'
+		});
+		expect(mine()).toEqual({ dailyUsd: 60 });
+	});
+
+	it('refuses a post from another site, and writes nothing', () => {
+		for (const headers of [
+			{ 'sec-fetch-site': 'cross-site' },
+			{ origin: 'https://evil.example' },
+			{ host: NAME, origin: 'https://evil.example' }
+		])
+			expect(
+				post({ held: held(), changes: { dailyUsd: 80 } }, { ...HERE, ...headers }).status
+			).toBe(403);
+		expect(existsSync(myFile())).toBe(false);
+	});
+
+	it('refuses a body that is no save, and app and an unknown key', () => {
+		for (const body of ['no', { held: held() }, { held: held(), changes: {} }])
+			expect(post(body).status).toBe(400);
+		for (const changes of [{ app: null }, { asignee: 'zed' }])
+			expect(post({ held: held(), changes }).status).toBe(403);
+		const over = settingsAnswer({ env: env(), headers: HERE, port: PORT, raw: null });
+		expect(over.status).toBe(400);
+		expect(existsSync(myFile())).toBe(false);
+	});
+
+	it('leaves a file with a fault of its own for the person to put right', () => {
+		writeMine('{ "asignee": "zed" }');
+		const { status, body } = post({ held: held(), changes: { dailyUsd: 80 } });
+		expect(status).toBe(409);
+		expect(body.why).toContain('Unrecognized key: "asignee"');
+		expect(mine()).toEqual({ asignee: 'zed' });
+	});
+});
+
+describe('Your settings through the --allow-host name', () => {
+	const LIMITS = [
+		'dailyUsd',
+		'pollSeconds',
+		'parallel',
+		'stuckMinutes',
+		'costlyShare',
+		'usageReserve',
+		'pauseMinutes',
+		'backoffSeconds'
+	];
+
+	it('has a field for limits and pace alone, shows the other keys with their values, and says why', () => {
+		writeMine(JSON.stringify({ assignee: 'ann', useOverage: true }));
+		const doc = documentOf(settingsPage(root, env(), undefined, undefined, true));
+		expect(keysOf(doc, 'your-settings')).toEqual(KEYS);
+		expect(KEYS.filter((key) => fieldOf(doc, key) !== null)).toEqual(LIMITS);
+		expect(valueOf(doc, 'assignee')).toMatch(/ann.*read-only here/);
+		expect(valueOf(doc, 'useOverage')).toMatch(/^on .*read-only here/);
+		expect(part(doc, 'your-settings')?.textContent).toContain(
+			'only limits and pace can be changed'
+		);
+		expect(part(page(), 'your-settings')?.textContent).not.toContain('read-only here');
+	});
+
+	it('saves a limit, and refuses any other key with 403, writing nothing, one no list names yet included', () => {
+		for (const key of ['app', 'assignee', 'profile', 'useOverage', 'owners']) {
+			const { status, body } = post({ held: held(), changes: { dailyUsd: 80, [key]: null } }, AWAY);
+			expect(status, key).toBe(403);
+			expect(body.why).toContain(`${key} cannot be changed through the --allow-host name`);
+		}
+		expect(existsSync(myFile())).toBe(false);
+		const { status, body } = post({ held: held(), changes: { dailyUsd: 80 } }, AWAY);
+		expect(status).toBe(200);
+		expect(mine()).toEqual({ dailyUsd: 80 });
+		expect(fieldOf(documentOf(`<dl>${body.rows ?? ''}</dl>`), 'useOverage')).toBeNull();
+	});
+
+	it('knows a post through a proxy that puts this machine’s own address in Host', () => {
+		for (const headers of [
+			{ host: HERE.host, origin: AWAY.origin },
+			{ ...HERE, 'x-forwarded-for': '100.64.0.7' }
+		])
+			expect(post({ held: held(), changes: { useOverage: true } }, headers).status).toBe(403);
+		expect(existsSync(myFile())).toBe(false);
+	});
+});
+
+// src/browser/settings.ts over the page's own markup, its posts answered by the server's own answer
+describe('the form in the browser', () => {
+	function open(answer: (body: unknown) => ReturnType<typeof post> = (body) => post(body)) {
+		const window = new Window({
+			url: `http://127.0.0.1:${String(PORT)}${SETTINGS_PATH}`,
+			settings: { enableJavaScriptEvaluation: true }
+		});
+		windows.push(window);
+		const doc = window.document;
+		doc.body.innerHTML = page().querySelector('main')?.innerHTML ?? '';
+		const sent: { url: string; body: unknown }[] = [];
+		const fetch = (url: string, init: { body: string }) => {
+			const body: unknown = JSON.parse(init.body);
+			sent.push({ url, body });
+			const got = answer(body);
+			return Promise.resolve({
+				ok: got.status < 400,
+				status: got.status,
+				json: () => Promise.resolve(JSON.parse(JSON.stringify(got.body)))
+			});
+		};
+		Object.assign(window, { fetch });
+		window.eval(SETTINGS_SCRIPT.source);
+		const find = (selector: string): HTMLElement => {
+			const found = doc.querySelector(selector);
+			if (found instanceof HTMLElement) return found;
+			throw new Error(`no ${selector}`);
+		};
+		const field = (key: string): HTMLInputElement => {
+			const found = find(`#set-${key}`);
+			if (found instanceof HTMLInputElement) return found;
+			throw new Error(`no field ${key}`);
+		};
+		return {
+			doc,
+			sent,
+			find,
+			field,
+			type: (key: string, value: string) => {
+				field(key).focus();
+				field(key).value = value;
+				field(key).dispatchEvent(new window.Event('input', { bubbles: true }));
+			},
+			flip: (key: string) => {
+				field(key).checked = !field(key).checked;
+				field(key).dispatchEvent(new window.Event('change', { bubbles: true }));
+			},
+			changes: () => [...doc.querySelectorAll('[data-set-changes] li')].map((li) => li.textContent),
+			save: () => find('[data-set-save]').click(),
+			undo: () => find('[data-set-undo]').click(),
+			said: () => find('[data-set-said]').textContent
+		};
+	}
+
+	it('lists each change, old and new, before Save is pressed, and posts nothing till then', () => {
+		writeMine(JSON.stringify({ dailyUsd: 60, assignee: 'ann' }));
+		const p = open();
+		expect(p.changes()).toEqual([]);
+		expect(p.find('[data-set-none]').hidden).toBe(false);
+		expect(p.find('[data-set-save]').getAttribute('aria-disabled')).toBe('true');
+		p.type('dailyUsd', '80');
+		p.type('assignee', ' ');
+		p.type('stuckMinutes', '1');
+		p.type('pollSeconds', '120');
+		p.flip('useOverage');
+		expect(p.changes()).toEqual([
+			'Daily limit $60 → $80',
+			'Look for work every 120 seconds → 120 seconds (set by you)',
+			'Stuck after 10 minutes → 1 minute',
+			'Assignee ann → the person signed in to the Tracker (default)',
+			'Paid overage off → on'
+		]);
+		expect(p.find('[data-set-save]').getAttribute('aria-disabled')).toBe('false');
+		// a value put back as it was is no change
+		p.type('dailyUsd', '60');
+		p.flip('useOverage');
+		expect(p.changes()).toHaveLength(3);
+		expect(p.sent).toEqual([]);
+		expect(mine()).toEqual({ dailyUsd: 60, assignee: 'ann' });
+	});
+
+	it('saves on the press, says what it saved, and Undo puts back the values from before, one not set included', async () => {
+		writeMine(JSON.stringify({ dailyUsd: 60, parallel: 2 }));
+		const before = held();
+		const p = open();
+		expect(p.find('[data-set-undo]').hidden).toBe(true);
+		p.type('dailyUsd', '80');
+		p.type('parallel', '');
+		p.type('usageReserve', '20');
+		p.save();
+		await vi.waitFor(() => expect(p.said()).toMatch(/^Saved: /));
+		expect(p.sent).toEqual([
+			{
+				url: `http://127.0.0.1:${String(PORT)}${PERSON_SETTINGS_PATH}`,
+				body: { held: before, changes: { dailyUsd: 80, parallel: null, usageReserve: 20 } }
+			}
+		]);
+		expect(p.said()).toBe(
+			'Saved: Daily limit $60 → $80; Slots 2 at once → 1 at once (default); Usage reserve none kept → 20%.'
+		);
+		expect(mine()).toEqual({ dailyUsd: 80, usageReserve: 20 });
+		expect(p.changes()).toEqual([]);
+		// the field the person was in keeps the keyboard
+		expect(p.doc.activeElement.id).toBe('set-usageReserve');
+
+		// what is typed after the save is not lost to the Undo
+		p.type('stuckMinutes', '5');
+		p.undo();
+		await vi.waitFor(() => expect(p.said()).toMatch(/^Put back: Daily limit \$80 → \$60; /));
+		expect(mine()).toEqual({ dailyUsd: 60, parallel: 2 });
+		expect(p.field('usageReserve').value).toBe('');
+		expect(p.changes()).toEqual(['Stuck after 10 minutes → 5 minutes']);
+		expect(p.find('[data-set-undo]').hidden).toBe(true);
+	});
+
+	it('says the schema’s words beside the field it refused, tied to it, till the value is changed', async () => {
+		const p = open();
+		p.type('parallel', '20');
+		p.type('dailyUsd', 'lots');
+		expect(p.changes()).toContain('Daily limit $60 → lots');
+		p.save();
+		await vi.waitFor(() => expect(p.said()).toMatch(/^Nothing was saved: 2 settings/));
+		expect(existsSync(myFile())).toBe(false);
+		const field = p.field('parallel');
+		const wrong = p.find('#set-parallel-wrong');
+		expect(wrong.hidden).toBe(false);
+		expect(wrong.textContent).toBe('a whole number from 1 to 8');
+		expect(field.getAttribute('aria-invalid')).toBe('true');
+		expect(field.getAttribute('aria-describedby')?.split(' ')).toContain('set-parallel-wrong');
+		// what was typed stays, and the keyboard is at the first field to put right
+		expect(field.value).toBe('20');
+		expect(p.doc.activeElement.id).toBe('set-dailyUsd');
+		p.type('parallel', '3');
+		expect(wrong.hidden).toBe(true);
+		expect(field.hasAttribute('aria-invalid')).toBe(false);
+		expect(field.getAttribute('aria-describedby')).toBe('set-parallel-by set-parallel-about');
+	});
+
+	it('says what to do when the file changed since the page was drawn, and keeps what was typed', async () => {
+		const p = open();
+		p.type('dailyUsd', '80');
+		writeMine('{ "dailyUsd": 25 }');
+		p.save();
+		await vi.waitFor(() => expect(p.said()).toMatch(/^Nothing was saved: .*Reload the page/));
+		expect(mine()).toEqual({ dailyUsd: 25 });
+		expect(p.field('dailyUsd').value).toBe('80');
+	});
+
+	it('says the page did not answer, and lets the person press again', async () => {
+		const p = open(() => {
+			throw new Error('offline');
+		});
+		p.type('dailyUsd', '80');
+		p.save();
+		await vi.waitFor(() => expect(p.said()).toContain('the page did not answer'));
+		expect(p.find('[data-set-save]').getAttribute('aria-disabled')).toBe('false');
+		p.type('dailyUsd', '');
+		p.save();
+		expect(p.said()).toBe('Nothing to save: no setting has changed.');
+		expect(p.sent).toHaveLength(1);
 	});
 });
 
@@ -237,6 +614,8 @@ describe('GET /settings', () => {
 		const get = async () => {
 			const got = await fetch(`http://127.0.0.1:${String(ui?.port)}${SETTINGS_PATH}`);
 			expect(got.status).toBe(200);
+			// the form may post to this server alone
+			expect(got.headers.get('content-security-policy')).toContain("connect-src 'self';");
 			return documentOf(await got.text());
 		};
 		expect(originOf(await get(), 'parallel')).toBe('default');
@@ -245,5 +624,20 @@ describe('GET /settings', () => {
 		const doc = await get();
 		expect(originOf(doc, 'parallel')).toBe('set by you');
 		expect(valueOf(doc, 'check')).toBe('make check');
+	});
+
+	it('saves a post to /settings/person, and refuses one from another site and one too long', async () => {
+		ui = await startUi({ root, port: 0, env: { ...process.env, ...env() } });
+		const send = (changes: object, headers: Record<string, string> = {}) =>
+			fetch(`http://127.0.0.1:${String(ui?.port)}${PERSON_SETTINGS_PATH}`, {
+				method: 'POST',
+				headers,
+				body: JSON.stringify({ held: held(), changes })
+			});
+		expect((await send({ dailyUsd: 80 }, { origin: 'https://evil.example' })).status).toBe(403);
+		expect((await send({ assignee: 'a'.repeat(20_000) })).status).toBe(400);
+		expect(existsSync(myFile())).toBe(false);
+		expect((await send({ dailyUsd: 80 })).status).toBe(200);
+		expect(mine()).toEqual({ dailyUsd: 80 });
 	});
 });

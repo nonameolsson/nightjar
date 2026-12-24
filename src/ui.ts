@@ -1,4 +1,4 @@
-// `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Give the Go and Take over put a Signal on a Feature when the person presses them (docs/adr/0021).
+// `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It writes only when the person presses a button that says so, such as the Fleet's Give the Go (docs/adr/0021) or Save on the Settings page (docs/adr/0067); docs/architecture.md lists each write.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
@@ -328,7 +328,15 @@ import { viewPatch, viewPatched } from './view-patch.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
 import { CHANGELOG_PATH, changelogMain, shippedChangelog } from './ui-changelog.js';
-import { SETTINGS_PATH, settingsMain } from './ui-settings.js';
+import {
+	PERSON_SETTINGS_PATH,
+	SETTINGS_MOST,
+	SETTINGS_PATH,
+	SETTINGS_SCRIPT,
+	settingsAnswer,
+	settingsMain,
+	throughAllowHost
+} from './ui-settings.js';
 import { lookAnswer } from './ui-look.js';
 import { packageVersion, VERSION_FUNCTIONS } from './version.js';
 import * as docsSearch from './handbook/search.js';
@@ -397,8 +405,8 @@ export interface UiOptions {
 	readonly every?: (ms: number, read: () => void) => () => void;
 	// the repos the person's runs build in (~/.nightjar/repos.json), read again for each drawing, so a repo a run fetched shows at once; the Fleet lists the Builds of each beside the Home repo's `root`. Left out, the Fleet lists `root` alone.
 	readonly repos?: () => readonly RecordedRepo[];
-	// the person's own limits for the Fleet's Stuck and Costly (their config's `stuckMinutes` and `costlyShare`); left out, 10 minutes and 80%
-	readonly limits?: FleetLimits;
+	// the person's own limits for the Fleet's Stuck and Costly (their config's `stuckMinutes` and `costlyShare`), read again for each drawing, so a save on the Settings page shows at once; left out, 10 minutes and 80%
+	readonly limits?: () => FleetLimits;
 	// what Give the Go and Take over put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
 	readonly signals?: () => Promise<SignalWriter>;
 	// what a person's pick on one of their Open issues is posted with, as their reply on the pull request (docs/adr/0054), else why the Code host cannot; left out, the banner only links where to reply and the page posts nothing
@@ -5568,16 +5576,18 @@ export function changelogPage(
 	);
 }
 
-// `/settings`: Your settings and Repo settings, each file read again on every request; no live state, so no event stream. `env` says where the person's file is and whether it names the App.
+// `/settings`: Your settings, as a form, and Repo settings, each file read again on every request; no live state, so no event stream. `env` says where the person's file is and whether it names the App, and `away` that the page was opened through the `--allow-host` name.
 export function settingsPage(
 	root: string,
 	env: Env,
 	links: Links = NO_LINKS,
-	counts: SideCounts = NO_SIDE_COUNTS
+	counts: SideCounts = NO_SIDE_COUNTS,
+	away = false
 ): string {
-	return shell('nightjar: Settings', html`Settings`, settingsMain(root, env), links, {
+	return shell('nightjar: Settings', html`Settings`, settingsMain(root, env, away), links, {
 		place: 'settings',
 		counts,
+		scripts: [SETTINGS_SCRIPT],
 		help: { place: 'settings', from: SETTINGS_PATH }
 	});
 }
@@ -5812,7 +5822,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		linksOf,
 		...(otherPulls === undefined ? {} : { pullsOf: otherPulls }),
 		...(o.alive === undefined ? {} : { alive: o.alive }),
-		...(o.limits === undefined ? {} : { limits: o.limits })
+		...(o.limits === undefined ? {} : { limits: o.limits() })
 	});
 	// Make this the Feature on the Survey tab: the presses in flight and the last failure of each candidate, and whether the Tracker makes a Feature, learnt as it is opened (as the page starts, and at each press). Until it is known, or where it cannot be opened, the button is drawn, and a press says what went wrong.
 	const presses = noPresses();
@@ -5971,7 +5981,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			home: at === o.root,
 			wroteAt: slot === null ? null : transcriptWrote(at, followed.session.id),
 			readAt: (o.now?.() ?? new Date()).toISOString(),
-			...(o.limits === undefined ? {} : { stuckMs: o.limits.stuckMs })
+			...(o.limits === undefined ? {} : { stuckMs: o.limits().stuckMs })
 		});
 		// the draft's facts, as the Code host's last read of the Home repo has them, as its Logbook page reads them
 		const read =
@@ -6327,6 +6337,32 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		);
 	};
 
+	// The Settings page's write (docs/adr/0067), `POST /settings/person` with `{ held, changes }`: the person's Save or Undo of Your settings, written to their config.json (`settingsAnswer` in src/ui-settings.ts, which refuses another site, a key the page may not change there and a file changed since). The Fleet's Stuck and Costly follow at once.
+	const answerSettings = (req: IncomingMessage, res: ServerResponse, port: number) => {
+		const chunks: Buffer[] = [];
+		let size = 0;
+		req.on('data', (chunk: Buffer) => {
+			size += chunk.length;
+			if (size <= SETTINGS_MOST) chunks.push(chunk);
+		});
+		req.on('end', () => {
+			const { status, body } = settingsAnswer({
+				env: o.env ?? process.env,
+				headers: req.headers,
+				port,
+				allowHost: o.allowHost,
+				raw: size > SETTINGS_MOST ? null : Buffer.concat(chunks).toString('utf8')
+			});
+			res.writeHead(status, {
+				'content-type': 'application/json; charset=utf-8',
+				'cache-control': 'no-store',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(JSON.stringify(body));
+			if (status === 200) refresh();
+		});
+	};
+
 	const server = createServer((req, res) => {
 		const where = server.address();
 		// a server that listens on no port answers nothing
@@ -6346,6 +6382,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			answerTripwire(req, res, port);
 		} else if (req.method === 'POST' && pathOf(req.url) === SURVEY_MAKE_PATH) {
 			answerMake(req, res, port);
+		} else if (req.method === 'POST' && pathOf(req.url) === PERSON_SETTINGS_PATH) {
+			answerSettings(req, res, port);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
 			res.writeHead(405, { allow: 'GET, HEAD' }).end();
 		} else if (pathOf(req.url) === MANIFEST_PATH) {
@@ -6428,8 +6466,15 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		} else if (pathOf(req.url) === CHANGELOG_PATH) {
 			sendPage(req, res, 200, false, changelogPage(linksFor(o.root, origin), sideNow()));
 		} else if (pathOf(req.url) === SETTINGS_PATH) {
-			const page = settingsPage(o.root, o.env ?? process.env, linksFor(o.root, origin), sideNow());
-			sendPage(req, res, 200, false, page);
+			const page = settingsPage(
+				o.root,
+				o.env ?? process.env,
+				linksFor(o.root, origin),
+				sideNow(),
+				throughAllowHost(req.headers, port)
+			);
+			// its form posts to this server, so its policy lets it connect here
+			sendPage(req, res, 200, true, page);
 		} else if (pathOf(req.url).startsWith(html`${TEMPLATES_PATH}/`)) {
 			// one segment after the templates' path, decoded, which names a shipped template
 			let name: string | null;
