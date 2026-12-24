@@ -89,6 +89,8 @@ The stopped Feature gets [`ready-for-human`](reference/signals.md#ready-for-huma
 
 If your Tracker refuses the change, the run tries again the next time it looks for work. Until then the Feature keeps [`agent-working`](reference/signals.md#agent-working), and no Build takes it.
 
+The run tries again only for a Feature that builds in the [Home repo](many-repos.md#one-run-many-repos-azure-repos), the repo you started it in. For one that builds in another repo, take [`agent-working`](reference/signals.md#agent-working) off yourself, then go on as above.
+
 The button with the dark border is the one the Cause suggests.
 
 ### What the page says about a press

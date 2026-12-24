@@ -16177,18 +16177,39 @@ describe('a run lets go of a Feature, working last', () => {
 			expect(said).toContain('#2: could not take the working Signal off: the API rate limit');
 		});
 
-		it('keeps working on a Lone issue until needs a person is on it', async () => {
-			const world = makeWorld();
-			const feature = world.tracker.items.get('1');
-			if (feature === undefined) throw new Error('no Feature 1');
-			const body = '### Acceptance criteria\n\n- [ ] it works\n';
-			world.tracker.items.set('1', { ...feature, children: [], body });
-			for (const id of ['2', '3']) world.tracker.items.delete(id);
-			const { got, writes } = await stoppedBuild(world, (s) => s.fleet());
+		describe.each(['build', 'review'] as const)('of a Lone issue in its %s Session', (kind) => {
+			// Feature 1 as its own Ticket
+			const loneWorld = () => {
+				const world = makeWorld();
+				const feature = world.tracker.items.get('1');
+				if (feature === undefined) throw new Error('no Feature 1');
+				const body = '### Acceptance criteria\n\n- [ ] it works\n';
+				world.tracker.items.set('1', { ...feature, children: [], body });
+				for (const id of ['2', '3']) world.tracker.items.delete(id);
+				return world;
+			};
 
-			expect(got).toEqual({ kind: 'stopped' });
-			expect(lastWrites(writes, 4)).toEqual(['note', '+human', '-go', '-working']);
-			expect(writes.filter((w) => w === '-working')).toHaveLength(1);
+			it('keeps working on until needs a person is on it', async () => {
+				const world = loneWorld();
+				const { got, writes } = await stoppedBuild(world, (s) => s.fleet(), { kind });
+
+				expect(got).toEqual({ kind: 'stopped' });
+				expect(lastWrites(writes, 4)).toEqual(['note', '+human', '-go', '-working']);
+				expect(writes.filter((w) => w === '-working')).toHaveLength(1);
+			});
+
+			it('keeps working on while needs a person is owed', async () => {
+				const world = loneWorld();
+				const to = refusing(world, '+human');
+				await stoppedBuild(world, (s) => s.fleet(), { to, kind });
+
+				expect(owed(world)).toMatchObject({ whats: ['signal'], signal: 'human' });
+				expect(world.tracker.signalsOf('1')).toEqual(['working']);
+
+				to.gate.on = false;
+				expect(await tick(world, to.tracker)).toEqual([]);
+				expect(world.tracker.signalsOf('1')).toEqual(['human']);
+			});
 		});
 
 		it('ends a Build stopped from the Fleet in its Review as one stopped in a Ticket, with no draft', async () => {

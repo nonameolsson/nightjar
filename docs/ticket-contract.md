@@ -132,7 +132,8 @@ The names below are the defaults. You give the Go, and Nightjar sets the rest.
 | The run reaches a daily or usage limit | [`factory-go`](articles/reference/signals.md#factory-go) back on, [`agent-working`](articles/reference/signals.md#agent-working) off | [`agent-working`](articles/reference/signals.md#agent-working) off |
 | A passing fault stops the build, such as a network error | [`factory-go`](articles/reference/signals.md#factory-go) back on, [`agent-working`](articles/reference/signals.md#agent-working) off. After the third in a row, [`needs-info`](articles/reference/signals.md#needs-info) instead | |
 | Setup fails, or another fault stops the run | [`needs-info`](articles/reference/signals.md#needs-info) on, [`agent-working`](articles/reference/signals.md#agent-working) off | |
-| You stop the run | [`agent-working`](articles/reference/signals.md#agent-working) off | [`agent-working`](articles/reference/signals.md#agent-working) off |
+| You stop the run with Ctrl-C | [`agent-working`](articles/reference/signals.md#agent-working) off | [`agent-working`](articles/reference/signals.md#agent-working) off |
+| You press [**Stop** in the Fleet](articles/fleet.md#stop-give-the-go-take-over) | [`ready-for-human`](articles/reference/signals.md#ready-for-human) on, [`factory-go`](articles/reference/signals.md#factory-go) and [`agent-working`](articles/reference/signals.md#agent-working) off | [`agent-working`](articles/reference/signals.md#agent-working) off |
 | You merge the draft | all of them off | closed |
 
 A built Ticket keeps [`ready-for-agent`](articles/reference/signals.md#ready-for-agent), and stays open until the draft merges. One whose work was already on the branch counts as built, with an empty commit.

@@ -6,7 +6,7 @@ What each release of Nightjar added, improved and fixed. Each entry is one Featu
 
 Press **Stop** in the Fleet, and the Feature waits for you, even when your Tracker refuses a change at first.
 
-The run makes a refused change the next time it looks for work, and no Build takes the Feature until then. The Status note's Next step now says to remove `ready-for-human` and add the Go. A Stop during the Review no longer opens a draft.
+The run makes a refused change the next time it looks for work, and no Build takes the Feature until then. This holds for a Feature that builds in the repo you started the run in; for one in another repo, take `agent-working` off yourself. The Status note's Next step now says to remove `ready-for-human` and add the Go. A Stop during the Review no longer opens a draft.
 
 Feature: #1457.
 

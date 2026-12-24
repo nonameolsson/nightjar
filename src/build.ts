@@ -2868,10 +2868,10 @@ class FeatureRun {
 		}
 	}
 
-	// The working Signal off a Ticket whose build ended. After a Stop from the Fleet a refusal here is said and no more, as a fault or a pause would give the Go back to a Feature the person stopped: the next build's claim takes it off. A Lone issue's working is the Feature's own, so a Stop leaves it for `letGo` to take off last.
+	// The working Signal off a Ticket whose build ended. A Lone issue's working is the Feature's own, which `letGo` alone takes off, last: the Review and the Steps still run on it. After a Stop from the Fleet a refusal here is said and no more, as a fault or a pause would give the Go back to a Feature the person stopped: the next build's claim takes it off.
 	private async ticketOff(ticket: ItemId): Promise<void> {
-		if (!this.fleetStopped) return this.signals.off('working', ticket);
 		if (ticket === this.feature.id) return;
+		if (!this.fleetStopped) return this.signals.off('working', ticket);
 		try {
 			await this.signals.off('working', ticket);
 		} catch (fault) {
