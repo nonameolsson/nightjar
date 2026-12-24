@@ -81,6 +81,9 @@
 .cfam[data-family="machine"] { --h: var(--blue); }
 .cfam[data-family="held"] { --h: var(--purple); }
 .cfam[data-family="unknown"] { --h: var(--gray); }
+/* Not building waits on the person as Answer or decide does, so it shares the amber, with an icon of its own on its head and rows: a skip mark, as a run passes it by */
+.cfam[data-family="unbuilt"] { --h: var(--ask); }
+.cfam[data-family="unbuilt"] :is(.fico, .cico) { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 3.5v9L10 8ZM12.5 3.5v9'/%3E%3C/svg%3E"); }
 /* each family's head icon and each Cause's icon: a 16px line drawing on the sidebar's 1.5 stroke, a mask in its family's hue, so no glyph stands in for an icon and the markup stays the row's words */
 .cfam[data-family="decide"] .fico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 2.5h7a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7.5L4.5 14v-2.5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2Z'/%3E%3C/svg%3E"); }
 .cfam[data-family="code"] .fico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5'/%3E%3C/svg%3E"); }
@@ -117,7 +120,7 @@
 .yrow .who b { display: inline; font-size: var(--text-xs); margin: 0 var(--space-1_5) 0 0; }
 /* the row's move is a sentence, not the drawer's move box that shares its class: in Ink, as it is what the person came for; a lone row's Cause label leads it, in Ink semibold */
 .yrow .move { background: none; border: 0; border-radius: 0; color: var(--ink); font-size: var(--text-base); grid-area: move; line-height: 1.4; margin: 0; overflow-wrap: anywhere; padding: 0; text-wrap: pretty; }
-/* a Not building row has no drawer to read the rest in, so its reason and fix wrap and nothing of it is a target but its link */
+/* a Not building row has no drawer to read the rest in, so its reason and fix wrap and nothing of it is a target but its links */
 .yrow[data-not-building] { cursor: default; }
 .yrow[data-not-building]:hover { background: none; }
 /* the Build word stands off the title, so it never reads as its last word */
@@ -126,6 +129,12 @@
 .yrow .clabel { color: color-mix(in oklab, var(--h) 62%, var(--ink)); font-weight: 500; margin-right: var(--space-1); }
 /* the Cause's move after its label, in Muted, so what to do is read without a tooltip; cut with an ellipsis, the whole sentence in the line's tooltip */
 .yrow .move .cmove { color: var(--muted); font-size: var(--text-sm); }
+/* what its own build recorded comes first, in Ink; the Cause's move then takes a line of its own */
+.yrow .move .cwhy + .cmove { display: block; }
+/* a move two or more rows share, said once over them, on the rows' own columns so it starts where their ids do */
+.cshared { color: var(--muted); column-gap: var(--space-4); display: grid; font-size: var(--text-sm); grid-template-columns: 22px minmax(0, 1fr); margin: 0; padding: var(--space-2) var(--space-1_5) var(--space-1); text-wrap: pretty; }
+.cshared > span { grid-column: 2; }
+.cshared b { color: color-mix(in oklab, var(--h) 62%, var(--ink)); font-weight: 500; margin-right: var(--space-1); }
 /* a hand-back of several steps says them, numbered, in place of its Cause's move */
 .yrow .act .act { margin-left: 0; }
 /* Give the Go keeps its button here, given or held on its dashed edge (.go-held); every other act is plain */
@@ -150,3 +159,8 @@
 .sm { display: inline-block; flex: none; height: 10px; width: 10px; }
 .sm[data-state="queue"] { background: var(--purple); border-radius: 2px; }
 .band > .more { padding: var(--space-2) var(--space-0_5) 0; }
+/* a wide window gives the list room, most of it to the titles, so a long one takes two lines and not five beside empty space */
+@media (min-width: 1500px) {
+	.today { max-width: 84rem; }
+	.yrow { grid-template-columns: 22px minmax(9rem, 28rem) minmax(0, 1fr) auto; }
+}

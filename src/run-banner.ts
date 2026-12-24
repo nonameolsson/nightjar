@@ -122,7 +122,12 @@ export interface RunBanner {
 }
 
 // A Pause in words. One on a limit is `pauseWords`, said again from its data so "from now" counts from `now`. One that is no limit's, or a file from before Nightjar wrote the data, is the words the run gave, with when it goes on.
-function pauseText(pause: RunPause, now: Date, zone: string | undefined): string {
+function pauseText(
+	pause: RunPause,
+	now: Date,
+	zone: string | undefined,
+	daySpent: boolean
+): string {
 	if (pause.limit !== null)
 		return pauseWords(
 			{
@@ -136,7 +141,8 @@ function pauseText(pause: RunPause, now: Date, zone: string | undefined): string
 				...(pause.overageUsedUp === true ? { overageUsedUp: true } : {})
 			},
 			now,
-			zone
+			zone,
+			daySpent
 		);
 	const why = pause.why === '' ? 'The run is paused' : pause.why;
 	const said = /[.!?]$/.test(why) ? why : `${why}.`;
@@ -155,22 +161,25 @@ export function runBanners(
 		readonly loginPause?: RunPause | null;
 		// the run's latest reading of spending past the plan into paid overage, which `useOverage` allows; said while it stands
 		readonly spendingOverage?: LimitWarning | null;
+		// true where today's spend is at the Daily limit, so a Pause on another limit that resets today does not say the run goes on then
+		readonly daySpent?: boolean;
 	},
 	now: Date,
 	zone?: string
 ): readonly RunBanner[] {
 	const banners: RunBanner[] = [];
+	const daySpent = read.daySpent === true;
 	const own = read.run.state === 'paused' ? read.run.pause : null;
 	// the windows a Pause already says, so a warning of the same window is not said again
 	const said = new Set<string>();
 	if (own !== null) {
-		banners.push({ kind: 'pause', text: pauseText(own, now, zone) });
+		banners.push({ kind: 'pause', text: pauseText(own, now, zone, daySpent) });
 		if (own.window !== null) said.add(own.window);
 	}
 	const login = read.loginPause ?? null;
 	const lapsed = login !== null && login.until !== null && Date.parse(login.until) <= now.getTime();
 	if (login !== null && !lapsed && own?.limit !== login.limit) {
-		banners.push({ kind: 'pause', text: pauseText(login, now, zone) });
+		banners.push({ kind: 'pause', text: pauseText(login, now, zone, daySpent) });
 		if (login.window !== null) said.add(login.window);
 	}
 	const over = read.spendingOverage ?? null;
@@ -192,7 +201,8 @@ export const bannersOf = (view: FactoryView, now: Date, zone?: string): readonly
 			run: lifeOf(view),
 			warnings: warningsOf(view.status?.warnings),
 			loginPause: loginPauseOfView(view),
-			spendingOverage: view.stopped ? null : spendingOverageOf(view.status?.spendingOverage)
+			spendingOverage: view.stopped ? null : spendingOverageOf(view.status?.spendingOverage),
+			daySpent: view.status !== null && view.status.spentTodayUsd >= view.status.dailyUsd
 		},
 		now,
 		zone

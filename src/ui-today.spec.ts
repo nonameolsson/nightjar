@@ -207,6 +207,14 @@ describe('Today', () => {
 		);
 	});
 
+	it('links from the run header to Building, with how many build now, for Today to show in place of the count', async () => {
+		const html = await page();
+		expect(html.split('<!--main-->')[0]).toContain(
+			'<div class="stat building-now"><a class="open" href="#today-building" data-to="today-building">building now</a> <b>0</b></div>'
+		);
+		expect(html).toContain('id="today-building" tabindex="-1"');
+	});
+
 	it('shows on a Your move row its Feature’s Last Build after its title, linked to that Build in its Logbook', async () => {
 		// #4, which carries needs info, was handed back by its one Build
 		fileLogbook(root).write({
@@ -308,6 +316,14 @@ describe('Today', () => {
 				{ family: 'unknown', heading: ['Cause unknown', '1'], causes: ['unknown'] }
 			]);
 			expect(yours.match(/<b class="clabel">Question to answer<\/b>/g)).toHaveLength(2);
+			// the move the two share is said once, over them, and each row says its own reason
+			expect(
+				yours.match(/Answer the questions on the Tracker, then give the Go again\.<\/span>/g)
+			).toHaveLength(1);
+			expect(yours).toContain(
+				'<p class="cshared"><span><b>Question to answer</b> Answer the questions on the Tracker, then give the Go again.</span></p>'
+			);
+			expect(yours.match(/<span class="cwhy">asks<\/span><\/p>/g)).toHaveLength(2);
 		});
 
 		it('shows the rows of each Cause present together, with its label and count, in the order of the families and unknown last', async () => {
@@ -368,7 +384,7 @@ describe('Today', () => {
 			expect(row).toContain('<button type="button" class="open" data-feature="4"');
 			expect(row).toContain('>Audit log</button>');
 			expect(row).toContain(
-				'<p class="move" title="Answer the questions on the Tracker, then give the Go again."><b class="clabel">Question to answer</b> <span class="cmove">Answer the questions on the Tracker, then give the Go again.</span></p>'
+				'<p class="move" title="Answer the questions on the Tracker, then give the Go again."><b class="clabel">Question to answer</b> <span class="cwhy">the Preflight has questions</span> <span class="cmove">Answer the questions on the Tracker, then give the Go again.</span></p>'
 			);
 			expect(row).toContain(
 				'<div class="act"><a class="act ext" href="https://github.com/o/app/issues/4"'
@@ -491,9 +507,10 @@ describe('Today', () => {
 				].map((m) => m[1]);
 			expect(actsOf('21')).toEqual(['Answer']);
 			expect(actsOf('22')).toEqual(['Open on GitHub']);
-			// no draft to open: the Go alone
-			expect(actsOf('23')).toEqual(['Give the Go on GitHub']);
-			expect(actsOf('24')).toEqual(['Give the Go on GitHub']);
+			// no draft to open: the reason first, then the Go, as something is to be fixed before it
+			expect(actsOf('23')).toEqual(['See why', 'Give the Go on GitHub']);
+			expect(actsOf('24')).toEqual(['See why', 'Give the Go on GitHub']);
+			// a Passing fault leaves nothing to fix: the Go alone
 			expect(actsOf('25')).toEqual(['Give the Go on GitHub']);
 			// a Ticket that fails the contract is fixed on the Tracker, in its body, under the label Ticket to fix
 			expect(actsOf('27')).toEqual(['Open on GitHub']);
@@ -513,6 +530,38 @@ describe('Today', () => {
 			const unknown = html.split('<div data-drawer="26">')[1]?.split('<div data-drawer=')[0] ?? '';
 			expect(unknown).toContain('>Answer</a>');
 			expect(unknown).not.toContain('Open the Feature');
+		});
+
+		it('names no pull request on a row that has none, and still gives it a first control', async () => {
+			const t = new FakeTracker('ann', () => at);
+			const causes = { '31': 'review', '32': 'note', '33': 'tripwire' } as const;
+			const s = status();
+			for (const [id, cause] of Object.entries(causes)) {
+				t.add({ id, title: `Feature ${id}`, assignees: ['ann'], signals: ['human'] });
+				s.happened({ kind: 'needs-info', feature: id, ticket: null, why: 'stopped', cause });
+			}
+			const yours = bandOf(await page(new FakeCodeHost(), t, Object.keys(causes), GITHUB), 'yours');
+			for (const id of Object.keys(causes)) {
+				const row =
+					yours.split(`<article class="yrow" data-id="${id}" `)[1]?.split('</article>')[0] ?? '';
+				expect(row, id).not.toContain('pull request');
+				expect(row, id).toContain(`aria-label="See why #${id} waits on you">See why</button>`);
+			}
+		});
+
+		it('cuts a long recorded reason after a whole word, and never inside a name set as code', async () => {
+			const t = new FakeTracker('ann', () => at);
+			t.add({ id: '34', title: 'Keys', assignees: ['ann'], signals: ['human'] });
+			const why = `the push was refused, as the Code host found a secret on this branch in the file \`src/${'long'.repeat(20)}.ts\``;
+			status().happened({
+				kind: 'needs-info',
+				feature: '34',
+				ticket: null,
+				why,
+				cause: 'secretFound'
+			});
+			const yours = bandOf(await page(new FakeCodeHost(), t, ['34'], GITHUB), 'yours');
+			expect(yours).toContain('found a secret on this branch in the file…</span>');
 		});
 
 		it('says a Cause unknown row’s recorded reason in place of a move that points at the drawer', async () => {
@@ -568,8 +617,12 @@ describe('Today', () => {
 			const html = await page(new FakeCodeHost(), t, [], GITHUB);
 			const yours = bandOf(html, 'yours');
 			expect(yours).toContain('Not building <i class="tally">2</i>');
-			expect(yours).toContain('<article class="yrow" data-cause="unknown" data-not-building="9">');
-			expect(yours).toContain('href="https://github.com/o/app/issues/9"');
+			expect(yours).toContain('<article class="yrow" data-not-building="9">');
+			// a family and an action of its own, so it does not read as Answer or decide
+			expect(yours).toContain('<div class="cfam" data-family="unbuilt"');
+			expect(yours).toMatch(
+				/<a class="act ext" href="https:\/\/github\.com\/o\/app\/issues\/9"[^>]*>Open on GitHub<\/a>/
+			);
 			expect(yours).toContain('carries the Go but is assigned to nobody; assign it to yourself');
 			expect(yours).toContain('carries the Go but is assigned to @bob; a run of theirs builds it');
 			// #12 is the person's own and builds, so it is not listed
@@ -752,6 +805,34 @@ describe('Today', () => {
 			expect(words).toContain('(in 3 h)');
 			expect(words).toContain('its work is kept');
 			expect(today).toContain(escape(words));
+		});
+
+		it('gives one time to go on when the Daily limit is reached too: the later of the two', async () => {
+			const spend = () => {
+				const file = new StatusFile({
+					path: join(root, '.factory', 'status.json'),
+					spend: { ...fileSpend(ledgerPath(root)), today: () => 9 },
+					now: () => at,
+					pid: 42,
+					dailyUsd: 8
+				});
+				return file;
+			};
+			// a reset later today frees nothing before tomorrow
+			pause(spend());
+			const today = await page();
+			expect(today).toContain('so no new build starts before tomorrow.</b>');
+			expect(todayOf(today)).toContain(
+				'but your Daily limit is reached too, so no new build starts before tomorrow.'
+			);
+			expect(todayOf(today)).not.toContain('the run goes on then');
+			// one two days on outlasts it, so the header does not promise tomorrow
+			const reset = new Date(at.getTime() + 48 * 60 * 60_000).toISOString();
+			const weekly = { ...usage, window: 'weekly', reset } as const;
+			spend().doing({ kind: 'paused', why: pauseWords(weekly, at), until: reset, ...weekly });
+			const later = await page();
+			expect(later).not.toContain('before tomorrow');
+			expect(todayOf(later)).toContain('the run goes on then');
 		});
 
 		it('says it once on Today: Running does not repeat the Pause line', async () => {
