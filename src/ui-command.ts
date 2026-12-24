@@ -25,6 +25,8 @@ export interface UiHost {
 	readonly request?: AzureDevOpsRequest;
 	// runs every `gh` call; a spec passes a fake GitHub
 	readonly gh?: GhRunner;
+	// the page's clock, which judges a Build Stuck; the machine's unless a spec passes its own
+	readonly now?: () => Date;
 }
 
 // A lowercase DNS name with a dot, whose last label is not all digits: no scheme, port, path, wildcard or IP address, and not `localhost`.
@@ -95,6 +97,7 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 			root,
 			port,
 			...(allowHost === undefined ? {} : { allowHost }),
+			...(host.now === undefined ? {} : { now: host.now }),
 			limits: () => {
 				try {
 					limits = limitsOf(loadPersonConfig(host.env));

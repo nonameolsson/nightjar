@@ -408,7 +408,8 @@ describe('nightjar ui', () => {
 
 	it('shows a Build as Stuck by a stuckMinutes saved on the Settings page, with no restart, and keeps the last good one when the file breaks', async () => {
 		mkdirSync(join(dir, '.factory'));
-		const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+		const now = new Date('2026-10-30T08:00:00.000Z');
+		const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
 		statusFile(dir, {
 			at: ago(0),
 			pid: process.pid,
@@ -441,7 +442,12 @@ describe('nightjar ui', () => {
 		mkdirSync(join(dir, 'nightjar'));
 		writeFileSync(file, '{ "stuckMinutes": 600 }');
 		const stop = new AbortController();
-		const done = runNightjar(['ui', '--port', '0'], { ...host(dir), env, stop: stop.signal });
+		const done = runNightjar(['ui', '--port', '0'], {
+			...host(dir),
+			env,
+			now: () => now,
+			stop: stop.signal
+		});
 		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
 		const url = `http://127.0.0.1:${String(servedPort())}`;
 		const stuck = async () =>

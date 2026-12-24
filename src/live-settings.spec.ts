@@ -1,9 +1,13 @@
 // Your settings as a run that is going holds them (docs/adr/0067): what it takes up, what waits for a restart, the flags over both, and a file that does not load.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memorySpend } from './fakes/spend.js';
-import type { LoginPause } from './login-pause.js';
+import { fileLoginPauses, type LoginPause } from './login-pause.js';
 import { leavesRoom, liveSettings, SETTINGS_LOOK_MS, watchSettings } from './live-settings.js';
 import { PERSON_DEFAULTS, type PersonConfig, type PersonKey } from './person-config.js';
+import { liftReserve } from './reserve.js';
 
 // The settings of a run that started with `start`, over a file a spec writes and breaks.
 function world(
@@ -208,7 +212,7 @@ describe('leavesRoom', () => {
 		limit: 'daily' | 'usage' | 'reserve' | 'overage',
 		dailyUsd = 60,
 		held: LoginPause['limit'] | null = null
-	) => leavesRoom({ limit }, { now, dailyUsd, spend, login: holding(held) });
+	) => leavesRoom({ limit }, { now, dailyUsd, spend, login: holding(held), lift: () => undefined });
 
 	it('has room past the Daily limit once a Session may start under it: at least a dollar over what is spent', () => {
 		expect([40, 60, 60.5, 61, 80].map((dailyUsd) => room('daily', dailyUsd))).toEqual([
@@ -223,6 +227,35 @@ describe('leavesRoom', () => {
 	it('has room past the Usage reserve once the login no longer holds a Pause on it', () => {
 		expect(room('reserve', 60, 'reserve')).toBe(false);
 		expect(room('reserve', 60, null)).toBe(true);
+	});
+
+	it('has room past a Pause on the old reserve that a build refused before the change stored again as it ended', () => {
+		const folder = mkdtempSync(join(tmpdir(), 'nightjar-live-settings-'));
+		try {
+			const login = fileLoginPauses(join(folder, 'nightjar-pause.json'));
+			const until = new Date(now.getTime() + 60 * 60_000).toISOString();
+			const old = {
+				limit: 'reserve',
+				window: 'weekly',
+				fill: 85,
+				reserve: 20,
+				reset: until,
+				until,
+				at: now.toISOString()
+			} as const;
+			const roomUnder = (reserve: number) => {
+				const lift = () => liftReserve(reserve, { login, now: () => now, say: () => undefined });
+				// the reserve changed, and then the build that was refused under the old one ended
+				lift();
+				login.write(old, now);
+				return leavesRoom({ limit: 'reserve' }, { now, dailyUsd: 60, spend, login, lift });
+			};
+			expect(roomUnder(15)).toBe(false);
+			expect(roomUnder(10)).toBe(true);
+			expect(login.read(now)).toBeNull();
+		} finally {
+			rmSync(folder, { recursive: true, force: true });
+		}
 	});
 
 	it("never ends a Pause on Claude's own usage limit or on paid overage", () => {

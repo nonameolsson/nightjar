@@ -72,7 +72,7 @@ A Session that reached its cap, or that you stopped, is not tried again. Each Tr
 
 ## When the run pauses
 
-Some faults would stop every Session, so the whole run [pauses](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) and every Feature keeps its Go. A usage limit or your Daily limit resets by itself. A Pause on your Daily limit or your Usage reserve also ends as soon as you change the setting to leave room. These two need you:
+Some faults would stop every Session, so the whole run [pauses](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) and every Feature keeps its Go. A usage limit or your Daily limit resets by itself. To go on sooner after a limit of your own, see [When a change counts](settings.md#when-a-change-counts). These two need you:
 
 - **Your Claude login failed.** It expired, you signed out, or the API refused your token. Sign in with `claude auth login`. For a [`--profile`](reference/cli.md#nightjar-build), run `CLAUDE_CONFIG_DIR=<its folder> claude auth login`. To keep it from happening overnight, see [Keep the login](unattended.md#keep-the-login).
 - **`ANTHROPIC_API_KEY` is set.** It would bill per token. Unset it, or pass `--use-api-key` to pay that way on purpose.

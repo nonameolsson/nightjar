@@ -850,7 +850,8 @@ async function runBuild(
 				now: clock(),
 				dailyUsd: settings.inForce().dailyUsd,
 				spend,
-				login
+				login,
+				lift
 			})
 	};
 	const queueDeps: QueueDeps = {

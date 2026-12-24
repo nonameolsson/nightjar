@@ -602,7 +602,7 @@ describe('what the run going says beside Your settings', () => {
 		o: Partial<ConstructorParameters<typeof StatusFile>[0]> = {},
 		doing: 'idle' | 'off' = 'idle'
 	) {
-		const at = new Date();
+		const at = new Date('2026-10-30T08:00:00.000Z');
 		new StatusFile({
 			path: statusPath(root),
 			spend: fileSpend(ledgerPath(root)),
