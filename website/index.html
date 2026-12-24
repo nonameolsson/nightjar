@@ -1618,11 +1618,16 @@
 							run();
 						}, PARTS[part].ms);
 				};
-				// What a person asks for plays where they can see it. The controls are above the screen on a phone and under it on a wide window, so both fit once the controls are at that edge.
+				// In view: close to half of the screen, or as much of it as fills half of a short window.
+				const enough = () => Math.min(stage.offsetHeight * 0.45, innerHeight / 2);
+				// What a person asks for plays where they can see it. On a wide window the controls are under the screen. On a phone they are above it, and so are the words, which stay in the window when there is room for them.
 				const show = () => {
 					if (seen) return;
-					const above = reel.getBoundingClientRect().top < stage.getBoundingClientRect().top;
-					reel.scrollIntoView({ block: above ? 'start' : 'end' });
+					const top = (el) => el.getBoundingClientRect().top;
+					const now = demo.querySelector('.now');
+					if (top(reel) > top(stage)) reel.scrollIntoView({ block: 'end' });
+					else if (innerHeight - (top(stage) - top(now)) > enough() + 16) now.scrollIntoView();
+					else reel.scrollIntoView();
 				};
 				toggle.addEventListener('click', () => {
 					if (!playing && part === LAST) part = 0;
@@ -1642,13 +1647,11 @@
 					})
 				);
 				let begun = false;
-				// In view: close to half of the screen, or as much of it as fills half of a short window.
 				new IntersectionObserver(
 					(entries) => {
 						const { height } = entries.at(-1).intersectionRect;
-						const enough = height >= Math.min(stage.offsetHeight * 0.45, innerHeight / 2);
-						if (enough === seen) return;
-						seen = enough;
+						if (height >= enough() === seen) return;
+						seen = !seen;
 						if (seen && !begun) {
 							begun = true;
 							playing = !still.matches;

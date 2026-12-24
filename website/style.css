@@ -459,6 +459,7 @@ nav a:hover {
 	font-size: clamp(2.2rem, 3.9vw, 3.4rem);
 }
 .now {
+	scroll-margin-top: 8px;
 	margin-top: clamp(24px, 3vw, 44px);
 }
 .now > b {
@@ -793,16 +794,13 @@ nav a:hover {
 .sample {
 	grid-column: 1 / -1;
 }
-/* forced colors draw the bars in one color and the button with no box */
+/* forced colors draw the bars in one color and the button with no box, so a step to come is dotted */
 @media (forced-colors: active) {
 	#demo-play {
 		border: 2px solid ButtonText;
 	}
-	.reel li button {
-		border-top-color: GrayText;
-	}
-	.reel li button:is(.past, :hover) {
-		border-top-color: CanvasText;
+	.reel li button:not(.past, [aria-current]) {
+		border-top-style: dotted;
 	}
 	.reel li button[aria-current] {
 		border-top-color: Highlight;
