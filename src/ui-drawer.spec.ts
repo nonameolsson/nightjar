@@ -428,9 +428,15 @@ describe('the drawer’s stylesheet', () => {
 			expect(rule(s), s).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
 	});
 
+	it('keeps the mark of where the Feature is in a forced palette, which drops its fill', () => {
+		const forced =
+			/@media \(forced-colors: active\) \{\n\t\/\* the icons[^]*?\n\}/.exec(STYLE)?.[0] ?? '';
+		expect(forced).toMatch(/\.track \.here \.tm[^{]*\{ background-color: CanvasText/);
+	});
+
 	it('keeps the drawer’s controls at 24px, and 44px where the pointer is coarse', () => {
 		const coarse = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
-		for (const s of ['button.close', 'a.open', 'a.act', '.cost summary']) {
+		for (const s of ['button.close', 'a.open', 'a.act', '.cost summary', '.dimore a']) {
 			const base = new RegExp(`${s.replace('.', '\\.')}[^{]*\\{[^}]*min-height: 24px`);
 			expect(STYLE, s).toMatch(base);
 			expect(coarse, s).toContain(s);
