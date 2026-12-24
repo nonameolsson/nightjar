@@ -1639,7 +1639,7 @@ describe('the run card', () => {
 		expect(line.indexOf('Then the Go')).toBeGreaterThan(line.indexOf('Read the note'));
 	});
 
-	// Keep this change and Undo it on a Tripwire's step (docs/adr/0065)
+	// Keep this change and Undo it on a Tripwire's step (docs/adr/0066)
 	describe("a Tripwire's step", () => {
 		const parts = partsOf(whole(), null);
 		const POST = '/features/1/tripwire';

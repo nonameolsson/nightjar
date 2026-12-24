@@ -1,4 +1,4 @@
-// The words of a Hand-back step (GLOSSARY.md), which the page and the Status note both say: its name, why it asks, and what it points at (docs/adr/0065). It loads no module of the page at run time, so the build may say them.
+// The words of a Hand-back step (GLOSSARY.md), which the page and the Status note both say: its name, why it asks, and what it points at (docs/adr/0066). It loads no module of the page at run time, so the build may say them.
 import type { Cause, HandBackStep, OpenIssue } from './status-shape.js';
 import { idMark } from './view-text.js';
 
