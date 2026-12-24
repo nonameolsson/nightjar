@@ -10,6 +10,14 @@ Copy `properties` from the Workflows page of `nightjar ui`, and name it in a Fea
 
 Feature: #1456.
 
+## 2026-12-24 — Added — Dusk 2, a third look for nightjar ui
+
+Give `nightjar ui` the docs site's type, spacing, headings, buttons and tables, not only its colours.
+
+Press **Dusk 2** at the foot of the sidebar. It starts from Dusk, with larger text, more room and a big heading on every page, so less fits on a screen than in the other looks. It has a light and a dark version, and Quiet stays the default.
+
+Decision: `docs/adr/0068-dusk-2-is-a-look-that-takes-the-sites-sizes-too.md`.
+
 ## 2026-12-24 — Improved — Give the Go from every view of nightjar ui
 
 Press Give the Go on Today, the Board, the Table or in a Feature's drawer, and Nightjar takes it from there.
