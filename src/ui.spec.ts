@@ -3881,9 +3881,12 @@ describe('nightjar ui audit fixes', () => {
 
 	it('keeps every font size on the 11.5px to 16px ramp and its two display sizes, 20px and 32px', async () => {
 		const { style } = await css();
-		// the ramp is the --text steps on :root, and every font size names one of them
+		// the ramp is Quiet's --text steps on :root, which Dusk 2 sets to sizes of its own (src/ui-style.spec.ts holds those), and every font size names one of them
+		const root = style.split('\n').filter((l) => l.startsWith(':root {'));
 		const ramp = Object.fromEntries(
-			[...style.matchAll(/--text-([\w-]+): (\d*\.?\d+)px;/g)].map(([, k = '', v = '']) => [k, v])
+			[...root.join('\n').matchAll(/--text-([\w-]+): (\d*\.?\d+)px;/g)].map(
+				([, k = '', v = '']) => [k, v]
+			)
 		);
 		expect(Object.values(ramp)).toEqual([
 			'11.5',

@@ -164,15 +164,16 @@ describe('the sidebar of nightjar ui', () => {
 			'<button type="button" class="side-menu" popovertarget="side-in">More</button><div class="side-in" id="side-in" popover>'
 		);
 		expect(STYLE).toContain('.side ul.side-quick, .side-menu { display: none; }');
-		// the two switches' buttons are the only others: Quiet and Dusk, then System, Light and Dark, the first of each pressed until the browser says otherwise
+		// the two switches' buttons are the only others: Quiet, Dusk and Dusk 2, then System, Light and Dark, the first of each pressed until the browser says otherwise
 		expect(
 			[...nav.matchAll(/<button\b[^>]*data-[^>]*>/g)].map(
 				([b]) => /data-(?:look|theme)-set="(\w+)"/.exec(b)?.[1]
 			)
-		).toEqual(['quiet', 'dusk', 'system', 'light', 'dark']);
+		).toEqual(['quiet', 'dusk', 'dusk2', 'system', 'light', 'dark']);
 		expect(nav).toContain('<div class="theme look" role="group" aria-label="Look">');
 		expect(nav).toContain('data-look-set="quiet" aria-pressed="true">Quiet</button>');
 		expect(nav).toContain('data-look-set="dusk" aria-pressed="false">Dusk</button>');
+		expect(nav).toContain('data-look-set="dusk2" aria-pressed="false">Dusk 2</button>');
 		expect(nav).toContain('<div class="theme" role="group" aria-label="Theme">');
 		expect(nav).toContain('data-theme-set="system" aria-pressed="true"');
 		expect(nav).not.toContain('aria-expanded');
