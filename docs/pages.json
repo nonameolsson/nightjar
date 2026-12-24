@@ -895,6 +895,7 @@
 	],
 	"the-cause": [
 		"already-done-a-ticket-an-earlier-one-built",
+		"every-cause-and-its-move",
 		"five-families-what-kind-of-move",
 		"four-stops-on-one-feature",
 		"stranded-a-run-that-ended-without-a-word",
@@ -958,6 +959,7 @@
 		"a-feature-stopped-because-github-or-the-network-was-unreachable",
 		"a-feature-that-waits-on-another-feature",
 		"a-ticket-came-back-with-needs-info",
+		"doctor-warns-that-push-protection-is-off",
 		"first-run-doctor",
 		"my-comments-are-ignored",
 		"nightjar-wont-start",
@@ -969,8 +971,10 @@
 		"the-check-stayed-red-after-a-ticket",
 		"the-connection-drops-while-nightjar-runs",
 		"the-costs-look-about-twice-what-they-should",
+		"the-feature-is-not-on-the-list",
 		"the-nightjar-section-in-your-agent-file-is-out-of-date",
-		"troubleshooting"
+		"troubleshooting",
+		"what-doctor-cannot-see"
 	],
 	"trusting-the-check": [
 		"a-base-run-was-it-red-before",

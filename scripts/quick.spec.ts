@@ -1,4 +1,4 @@
-// `npm run quick`, the quick check a Nightjar Session's fix round runs in the sandbox, runs the docs specs after typecheck and lint, so a Session that changes an Article finds a heading `docs/pages.json` lacks, an unlinked mention and a sentence too long itself.
+// `npm run quick`, the quick check a Nightjar Session's fix round runs in the sandbox, runs the checks that take seconds, so a Session finds these faults itself: a module changed without its spec, a stylesheet changed without DESIGN.md, a heading `docs/pages.json` lacks, an unlinked mention and a sentence too long.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -14,12 +14,15 @@ const scripts = z
 	.parse(JSON.parse(readFileSync('package.json', 'utf8'))).scripts;
 const quick = scripts.quick ?? '';
 const steps = quick.split(' && ');
+const checkSteps = (scripts.check ?? '').split(' && ');
 
 describe('npm run quick', () => {
-	it('runs typecheck, then lint, then the docs specs, each step stopping the rest when it fails', () => {
+	it('runs typecheck, lint, the specs and design checks, then the docs specs, each step stopping the rest when it fails', () => {
 		expect(steps).toEqual([
 			'npm run typecheck',
 			'npm run lint',
+			'npm run specs:check',
+			'npm run design:check',
 			`vitest run ${DOCS_SPECS.join(' ')}`
 		]);
 	});
@@ -27,5 +30,11 @@ describe('npm run quick', () => {
 	it('runs only the docs specs, not the whole suite, so it stays quick and opens no port', () => {
 		const vitest = steps.at(-1)?.split(' ').slice(2) ?? [];
 		expect(vitest).toEqual(DOCS_SPECS);
+	});
+
+	// specs:check takes under a second and ran after the whole suite, so each red cost a full check
+	it('comes first in the check, which runs none of its steps a second time', () => {
+		expect(checkSteps[0]).toBe('npm run quick');
+		expect(checkSteps.filter((step) => steps.includes(step))).toEqual([]);
 	});
 });
