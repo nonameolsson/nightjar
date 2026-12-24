@@ -3,7 +3,7 @@ import { causeArticle, causeOf, causeWords, type Cause } from './cause.js';
 import { footer, footerStart, linkTerms, withoutTermLinks } from './footer.js';
 import { plain } from './gate.js';
 import { localStamp } from './limit.js';
-import { nextStepText, pullStepLine, type NextStep } from './next-step.js';
+import { HAND_BACK, nextStepText, pullStepLine, type NextStep } from './next-step.js';
 import type { TicketProgress } from './status-shape.js';
 import { STATUS_MARKER, type ItemId } from './tracker.js';
 
@@ -42,6 +42,20 @@ export interface LogbookPointer {
 	readonly session: string | null;
 }
 
+// One Hand-back step as a Status note lists it (docs/adr/0066)
+export interface NoteStep {
+	// a hand-back has one step of each Cause, so it tells the steps apart when one is ticked
+	readonly cause: Cause;
+	// its name, such as "Pick a Choice"
+	readonly title: string;
+	// one sentence on why it asks
+	readonly why: string;
+	// where the page acts on it
+	readonly act: string;
+	// where the Tracker or the Code host shows it
+	readonly read: readonly { readonly text: string; readonly url: string }[];
+}
+
 // Everything a Status note says, in the order it says it.
 export interface StatusNote {
 	// left out on a note no run has written, such as the one a Source's "happened again" makes: no Signal is on the Feature, so no state word may say one is
@@ -60,6 +74,8 @@ export interface StatusNote {
 	readonly pull: { readonly url: string; readonly yourMove?: boolean } | null;
 	// null when there is nothing for a person to do
 	readonly next: NextStep | null;
+	// the Hand-back steps of a Waiting on you note that asks more than one: the note then opens with how many are left and lists each with a box, and its Next step is that list, with the step of `next` that hands the Feature back after it. One step, or none, leaves the note as it is
+	readonly steps?: readonly NoteStep[];
 	// oldest first
 	readonly earlier: readonly EarlierRun[];
 	readonly logbook: LogbookPointer;
@@ -184,14 +200,31 @@ export interface WaitingComment {
 	readonly pull?: { readonly url: string; readonly section?: string; readonly yourMove?: boolean };
 	readonly next: NextStep;
 	readonly logbook: LogbookPointer;
+	// how many Hand-back steps wait. More than one, and the comment says how many and points at the Status note, which lists them; one, or left out, and it says what it always has
+	readonly steps?: number;
 }
+
+// How many steps a hand-back still asks, as its Status note's headline and its comment say it
+const stepsSentence = (left: number): string =>
+	left === 0 ? 'Ready for the Go' : `${String(left)} step${left === 1 ? '' : 's'}, then the Go`;
 
 // `cause`: why the Feature waits, whose Article (cause.ts) the footer links.
 export function waitingCommentText(c: WaitingComment, cause: Cause): string {
 	const signature = footer(causeArticle(cause));
 	const mention = c.mention === undefined ? '' : `@${c.mention} `;
-	const top = `${c.mark === undefined ? '' : `${c.mark}\n`}${mention}${headline('waiting', c.sentence)}`;
+	const many = c.steps !== undefined && c.steps > 1;
+	const sentence = many ? stepsSentence(c.steps ?? 0) : c.sentence;
+	const top = `${c.mark === undefined ? '' : `${c.mark}\n`}${mention}${headline('waiting', sentence)}`;
 	// the first use of each term in the comment links to the Words page; a quoted output and the hidden mark are left alone
+	if (many) {
+		const parts = [
+			top,
+			'The Status note on this Feature lists the steps in order, and ticks each one as you do it.',
+			...(c.pull === undefined ? [] : [`The pull request: ${c.pull.url}`]),
+			logbookLine(c.logbook)
+		];
+		return `${linkTerms(parts.join('\n\n'))}${signature}`;
+	}
 	if (c.pull?.yourMove === true) {
 		return `${linkTerms([top, `The pull request: ${c.pull.url}`, logbookLine(c.logbook)].join('\n\n'))}${signature}`;
 	}
@@ -210,6 +243,29 @@ export function waitingCommentText(c: WaitingComment, cause: Cause): string {
 	if (c.next.length > 0) parts.push(nextStepText(c.next));
 	parts.push(logbookLine(c.logbook));
 	return `${linkTerms(parts.join('\n\n'))}${signature}`;
+}
+
+// The comment on a Go given while steps of the last hand-back still waited (docs/adr/0066): no build started, so it names each open step, links the page that acts on them and the pull request, and says how to give the Go again.
+export function goRefusedCommentText(c: {
+	readonly mention?: string;
+	// the open steps, in their order
+	readonly steps: readonly { readonly title: string; readonly why: string }[];
+	readonly page: string;
+	readonly pull: string;
+	readonly next: NextStep;
+	readonly logbook: LogbookPointer;
+}): string {
+	const mention = c.mention === undefined ? '' : `@${c.mention} `;
+	const count = c.steps.length === 1 ? '1 step is' : `${String(c.steps.length)} steps are`;
+	const parts = [
+		`${mention}${headline('waiting', `Nightjar did not start a build, as ${count} still open.`)}`,
+		c.steps.map((s, i) => `${String(i + 1)}. **${s.title}**: ${s.why}`).join('\n'),
+		`[Act on ${c.steps.length === 1 ? 'it' : 'them'} on the page](${c.page}), which opens \`nightjar ui\` on the machine that ran Nightjar. No Session ran and nothing was spent.`,
+		`The pull request: ${c.pull}`,
+		nextStepText(c.next),
+		logbookLine(c.logbook)
+	];
+	return `${linkTerms(parts.join('\n\n'))}${footer('the-go')}`;
 }
 
 // The comment on a build a passing fault stopped, which the run tries again by itself (docs/adr/0038). It stands on its own, as a waiting comment does: Paused until the next try, the Cause, the pull request when there is one, the Next step and where the Logbook is.
@@ -240,6 +296,51 @@ const causeLine = (cause: Cause) => `${CAUSE_PREFIX}${cause} -->`;
 // The line a Waiting on you note names its Cause in, under its headline.
 export const causeText = (cause: Cause): string => `**Cause**: ${causeWords(cause).label}`;
 
+// the hidden line of a note with a step list that keeps the sentence its headline counts the steps in place of, so it reads back as a note without the list does
+const WHY_PREFIX = '<!-- nightjar:why ';
+const whyLine = (sentence: string) =>
+	`${WHY_PREFIX}${sentence.replace(/\s*\n\s*/g, ' ').replaceAll('-->', '→')} -->`;
+
+// A step's line: its number, its box, its name and why, its links, and a hidden mark that names its Cause. The boxes are Nightjar's to write, so they are no GitHub task-list checkboxes.
+const OPEN_BOX = '☐';
+const DONE_BOX = '☑';
+const STEP_LINE = /^\d+\. (☐|☑) \*\*(.*?)\*\*: (.*?) \[.*<!-- nightjar:step (\w+) -->$/;
+
+const stepLine = (s: NoteStep, i: number): string => {
+	const links = [
+		`[Act on it on the page](${s.act})`,
+		...s.read.map((r) => `[${r.text}](${r.url})`)
+	].join(' · ');
+	return `${String(i + 1)}. ${OPEN_BOX} **${s.title}**: ${s.why} ${links} <!-- nightjar:step ${s.cause} -->`;
+};
+
+// The Next step of a note with a step list: the list, then the step of `next` that hands the Feature back, which gives the Go.
+function stepsSection(steps: readonly NoteStep[], next: NextStep | null): string {
+	const back = next?.findLast((l) => l.startsWith(HAND_BACK));
+	const after = `The page links open \`nightjar ui\` on the machine that ran Nightjar.${back === undefined ? '' : ` ${back}`}`;
+	return `**Next step**\n\n${steps.map(stepLine).join('\n')}\n\n${after}`;
+}
+
+// A Status note with each of `done`'s steps ticked and its headline counting what is left, "Ready for the Go" once none is; the note as it is when it is not Waiting on you, or holds no open step of `done`.
+export function tickedNote(body: string, done: ReadonlySet<Cause>): string {
+	const text = body.replaceAll('\r\n', '\n');
+	if (readStatusNote(text, '').current?.state !== 'waiting') return body;
+	let left = 0;
+	const lines = text.split('\n').map((line) => {
+		const [, box, , , cause] = STEP_LINE.exec(line) ?? [];
+		if (box !== OPEN_BOX) return line;
+		if (!done.has(causeOf(cause))) {
+			left += 1;
+			return line;
+		}
+		return line.replace(OPEN_BOX, DONE_BOX);
+	});
+	if (lines.join('\n') === text) return body;
+	const top = lines.findIndex((l) => l.startsWith('**'));
+	lines[top] = linkTerms(headline('waiting', stepsSentence(left)));
+	return lines.join('\n');
+}
+
 // The value of a hidden line that opens with `prefix`, or undefined when the note has none.
 const hidden = (lines: readonly string[], prefix: string): string | undefined =>
 	lines.find((l) => l.startsWith(prefix))?.slice(prefix.length, -' -->'.length);
@@ -254,11 +355,12 @@ const earlierSection = (earlier: readonly EarlierRun[]) =>
 export function statusNoteText(note: StatusNote, zone?: string): string {
 	const written = note.at === undefined ? '' : `\n${atLine(note.at)}`;
 	const named = note.cause === undefined ? '' : `\n${causeLine(note.cause)}`;
+	const steps = note.state === 'waiting' && (note.steps?.length ?? 0) > 1 ? note.steps : undefined;
+	const kept = steps === undefined ? '' : `\n${whyLine(note.sentence)}`;
+	const sentence = steps === undefined ? note.sentence : stepsSentence(steps.length);
 	const top =
-		note.state === undefined
-			? note.sentence
-			: headline(note.state, note.sentence, note.until, zone);
-	const lead = [`${STATUS_MARKER}\n${top}${written}${named}`];
+		note.state === undefined ? sentence : headline(note.state, sentence, note.until, zone);
+	const lead = [`${STATUS_MARKER}\n${top}${written}${named}${kept}`];
 	if (note.cause !== undefined) lead.push(causeText(note.cause));
 	if (note.faults !== undefined && note.faults.length > 0) {
 		lead.push(note.faults.map((f) => `- ${f}`).join('\n'));
@@ -269,7 +371,9 @@ export function statusNoteText(note: StatusNote, zone?: string): string {
 		parts.push(`**Tickets**\n\n${note.tickets.map(ticketLine).join('\n')}`);
 	}
 	if (note.pull !== null) parts.push(`**Pull request**: ${note.pull.url}`);
-	if (note.next !== null && note.next.length > 0) {
+	if (steps !== undefined) {
+		parts.push(stepsSection(steps, note.next));
+	} else if (note.next !== null && note.next.length > 0) {
 		// a Waiting on you note whose pull request holds what the person does points there in one line
 		const one =
 			note.state === 'waiting' && note.pull?.yourMove === true
@@ -321,7 +425,8 @@ export function readStatusNote(body: string, fallbackAt: string): NoteRead {
 	const match = HEADLINE.exec(lines.find((l) => l.startsWith('**')) ?? '');
 	const state = stateOf(match?.[1] ?? '');
 	if (match !== null && state !== undefined) {
-		current = { at: at ?? fallbackAt, state, sentence: withoutTermLinks(match[2] ?? '') };
+		const said = hidden(lines, WHY_PREFIX) ?? match[2] ?? '';
+		current = { at: at ?? fallbackAt, state, sentence: withoutTermLinks(said) };
 	}
 	const earlier: EarlierRun[] = [];
 	for (const line of EARLIER_SECTION.exec(text)?.[0].split('\n').slice(2) ?? []) {
@@ -372,7 +477,14 @@ export const mergedSentence = (mergedAt: string): string =>
 // a Next step is numbered lines, or, on a note whose pull request holds what the person does, one line with no number
 const NEXT_STEP = /\*\*Next step\*\*\n\n((?:\d+\. [^\n]*(?:\n|$))+|[^\n]+)/;
 
-// What a Status note in the Waiting on you state says to the person: its headline's sentence as the reason, its Next step's lines as the Next step, and its Cause, unknown on a note written before Causes were or naming one this code does not know. Null for a note in any other state, or one whose headline cannot be read.
+// A Next step line as a view says it: a step of a list as its name and why, without its box and links; none for a step done.
+const saidLine = (line: string): string[] => {
+	const [, box, title, why] = STEP_LINE.exec(line) ?? [];
+	if (box === undefined) return [line.replace(/^\d+\. /, '')];
+	return box === DONE_BOX ? [] : [`${title ?? ''}: ${why ?? ''}`];
+};
+
+// What a Status note in the Waiting on you state says to the person: its headline's sentence as the reason, its Next step's lines as the Next step (of a step list, the steps still open, then the step that hands the Feature back), and its Cause, unknown on a note written before Causes were or naming one this code does not know. Null for a note in any other state, or one whose headline cannot be read.
 export function waitingOfNote(
 	body: string,
 	at: string
@@ -380,11 +492,15 @@ export function waitingOfNote(
 	const { current } = readStatusNote(body, at);
 	if (current?.state !== 'waiting') return null;
 	const text = body.replaceAll('\r\n', '\n');
-	const lines = NEXT_STEP.exec(text)?.[1] ?? '';
-	const next = lines
-		.split('\n')
-		.filter((l) => l !== '')
-		.map((l) => l.replace(/^\d+\. /, ''));
+	const found = NEXT_STEP.exec(text);
+	const lines = (found?.[1] ?? '').split('\n').filter((l) => l !== '');
+	const next = lines.flatMap(saidLine);
+	// after a step list comes the step that hands the Feature back
+	if (lines.some((l) => STEP_LINE.test(l))) {
+		const rest = text.slice((found?.index ?? 0) + (found?.[0].length ?? 0));
+		const after = rest.split('\n\n').find((p) => p.includes(HAND_BACK));
+		if (after !== undefined) next.push(after.slice(after.indexOf(HAND_BACK)).trim());
+	}
 	return { why: current.sentence, next, cause: causeOf(hidden(text.split('\n'), CAUSE_PREFIX)) };
 }
 

@@ -25,11 +25,36 @@ The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Over
 
 The **?** button at the top of every view opens **How this works**, which explains that view and links to [the Handbook](#the-handbook).
 
-**A Feature's drawer.** Click a Feature's title on Waiting on you, the Queue or the Shelf to open its drawer, read from the Tracker. It shows the spec, then the Tickets in Build order, each with its Signals, what blocks it and its acceptance criteria. Escape closes it.
+**A Feature's drawer.** Click a Feature's title on Waiting on you, the Queue or the Shelf to open its drawer, read from the Tracker. It shows the spec, then the Tickets in Build order, each with its Signals, what blocks it and its acceptance criteria. Escape or the browser's Back closes it.
+
+**On a narrow window** the sidebar is a bar at the top. It keeps the first views; **More** opens the rest, the repos and the two switches.
 
 A Ticket that waits on a Ticket of another Feature says so in a muted line, such as `Waits on #472, a Ticket of Feature #471 · draft open · #520` ([A Feature that waits on another Feature](troubleshooting.md#a-feature-that-waits-on-another-feature)).
 
-Tracker text shows as Markdown with its HTML stripped, so a body can't run anything on the page. The page writes to the Tracker only when you press a button that says so, such as Give the Go, Take over or **Make this the Feature**. It never assigns a Feature or changes a state (ADR 0002).
+Tracker text shows as Markdown with its HTML stripped, so a body can't run anything on the page. The page writes to the Tracker only when you press a button that says so, such as Give the Go, Take over or **Make this the Feature**. The one other write ticks a step in the Status note, after you send a pick or press Keep or Undo. It never assigns a Feature or changes a state (ADR 0002).
+
+### Give the Go from any view
+
+**Give the Go** starts a build. Today, the Board, the Table, the drawer and [the Fleet](fleet.md#stop-give-the-go-take-over) all have it.
+
+1. Press **Give the Go**. The button asks **Give the Go?**
+2. Press it again. Nightjar puts [`factory-go`](reference/signals.md#factory-go) on the Feature, in your name.
+
+Press Escape or click elsewhere to call it off. If your Tracker refuses, its reason shows beside the button.
+
+When two or more Features in Your move stopped for the same machine Cause, the group's heading has one button for them all, such as **Give the Go to all 2: Machine problem**. Fix the cause once, then press it. It leaves out a Feature that also asks another move of you.
+
+When the page cannot write to your Tracker, the button is a link that says where it leads, such as **Give the Go on GitHub**.
+
+### Keys
+
+On Today, the Board and the Table:
+
+- **j** and **k** move to the next and the previous Feature.
+- **o** opens its drawer.
+- **g** is its Give the Go. Press it again to confirm.
+
+**?** opens How this works on every view. The Fleet has [keys of its own](fleet.md#keys).
 
 ## Today
 
@@ -57,18 +82,28 @@ Each row's buttons, at its right end:
 | Out of reach, Ticket to fix | Open on the Tracker (as Open on GitHub) |
 | Review not satisfied, Pull checks red, Note to read | Open pull request |
 | Changes requested | Open pull request, Give the Go |
-| Check failed, Merge conflict | Give the Go, then Open pull request when there is one |
+| Check failed, Merge conflict | Open pull request when there is one, Give the Go |
 | Machine problem, Passing fault | Give the Go |
 | Stranded | Give the Go |
 | Tripwire | Open pull request, Give the Go |
 | Secret found | Give the Go |
 | Cause unknown | Answer, where [`needs-info`](reference/signals.md#needs-info) or [`ready-for-human`](reference/signals.md#ready-for-human) asks you |
 
-Last comes **Not building**: each open item that carries the Go and that a run will not build, with the reason and the fix, as [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists them. These rows differ from the others: the title links to the item on the Tracker, no drawer opens, there are no buttons, and the band's count leaves them out. When your Tracker cannot list the items that are not assigned to you, or the page could not read the list, the group says so. [A Feature isn't being built](troubleshooting.md#a-feature-isnt-being-built) says what to do about each reason.
+Last comes **Not building**: each open item that carries the Go and that a run will not build, with the reason and the fix, as [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists them. These rows differ from the others: the title links to the item on the Tracker, no drawer opens, and there are no buttons. When your Tracker cannot list the items that are not assigned to you, or the page could not read the list, the group says so. [A Feature isn't being built](troubleshooting.md#a-feature-isnt-being-built) says what to do about each reason.
 
 A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason. Where the Status note on the Tracker names no Cause, the row takes the one the Logbook recorded, so Today and the Fleet name the same Cause.
 
 A pull request that asks more of you than a review takes its Cause from the Code host: Merge conflict, else Pull checks red, else Changes requested. So does one handed back with no Cause recorded. A Feature handed back while its pull request is open keeps its hand-back's Cause, and sits in that Cause's family here, though the Board shows it in Pull request ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)).
+
+### A Feature with more than one step
+
+A build can leave you [more than one move](the-go.md#when-a-build-leaves-you-more-than-one-move). The Feature's row then lists them, numbered, after the first step's Cause: "Review not satisfied 1 Pick a Choice · 2 Keep or undo `package.json`". The same line shows on the Board and the Table.
+
+- **Its family** is the first step's. The Feature is one row, and Your move counts it once.
+- **Pick a Choice** comes first whenever one step is a Review question.
+- **Give the Go** comes last. While a Review question or a Tripwire is still open it is greyed out, with why beside it: "Pick a Choice first". It frees up once you do those steps on the [Feature's page](#a-features-page-its-steps), or pick on the pull request.
+
+A Feature with one step looks as it always has.
 
 ### Building
 
@@ -80,7 +115,7 @@ A pull request that asks more of you than a review takes its Cause from the Code
 
 ### The run's header
 
-The header over every view says whether Nightjar is watching, when the Tracker and Code host were last read, and today's spend, Features built and **your move**, the one count of what waits on you. Where it differs from the Waiting on you Mat, it says what it is made of: "your move 3 · 2 waiting, 1 pull request" counts two Features in Waiting on you and one pull request that asks more of you than a review. Spend past the daily limit is marked.
+The header over every view says whether Nightjar is watching, when the Tracker and Code host were last read, and today's spend, Tickets built and **your move**, the one count of what waits on you. Where it differs from the Waiting on you Mat, it says what it is made of: "your move 4 · 2 waiting, 1 pull request, 1 not building" counts two Features in Waiting on you, one pull request that asks more of you than a review, and one item under Not building. Spend past the daily limit is marked.
 
 ## The Board
 
@@ -110,7 +145,7 @@ A Queue card, and a Stranded Feature's Waiting on you card, can have an open pul
 
 ### A Waiting on you card
 
-A Waiting on you card leads with its Cause, what it stopped on and the Next step, then the one button that makes the move: Answer for a question, Give the Go for a problem on the machine. Click the Feature's title to open the drawer. **what to do** opens the steps on the Tracker, in your repo's Signal names.
+A Waiting on you card leads with its Cause, what it stopped on and the Next step, then the one button that makes the move: Answer for a question, Give the Go for a problem on the machine. A card with more than one step lists them under its Cause, with Give the Go last ([A Feature with more than one step](#a-feature-with-more-than-one-step)). Click the Feature's title to open the drawer. **what to do** opens the steps on the Tracker, in your repo's Signal names.
 
 ### A Pull request row
 
@@ -125,7 +160,7 @@ The Table ([`/#table`](reference/cli.md#table)) lists every Feature as one row, 
 - **Folding.** Click a head to fold its rows; the page remembers.
 - **Sorting.** Sort by a column to mix the Standings. Each row then shows its Standing's mark.
 - **Filtering.** Pick Standings, an Outcome, or both; the page remembers. The Outcomes are the Build words: **Draft opened**, **Failed** and **Handed back** each keep the rows whose [Last Build](#last-build) says that word, whatever Standing they are in. When nothing matches, **Clear filters** shows every row again. On a phone the filters fold behind one **Filters** button, which says how many are on.
-- **Outcome.** A Feature that waits on you names its Cause, such as Machine problem, as Today does. So does a Feature in Pull request that waits on you, handed back or with a conflict, red Pull checks or changes requested: its row leads with Waiting on you's diamond, its Cause and its move, with Answer or Give the Go, as on the Board. Waiting on you's head counts them ("+2 waiting on you, in Pull request"), so the Table adds up to the header's your move.
+- **Outcome.** A Feature that waits on you names its Cause, such as Machine problem, as Today does, and its numbered steps where it has more than one. So does a Feature in Pull request that waits on you, handed back or with a conflict, red Pull checks or changes requested: its row leads with Waiting on you's diamond, its Cause and its move, with Answer or Give the Go, as on the Board. Waiting on you's head counts them ("+2 waiting on you, in Pull request"), so the Table adds up to the header's your move.
 - **Progress.** A row counts its Tickets built ("2 of 4 Tickets"; point at it for the whole sentence). A row that is building names the stage in flight instead, such as "Tickets now". An estimated time starts with `~`.
 - **Quiet rows.** A row repeats nothing its head says. Who moves next shows only when it is unusual for that Standing.
 - **Controls.** At rest a row shows only Answer or Give the Go. Its pull request and Logbook links appear when you point at the row.
@@ -160,7 +195,7 @@ The Fleet ([`/#fleet`](reference/cli.md#fleet)) finds a stuck or failing Build a
 
 ## Survey
 
-The **Survey** tab ([`/#survey`](reference/cli.md#survey)) shows the newest [`nightjar survey`](reference/cli.md#nightjar-survey): where the code is large, busy and untested, and each ranked candidate on a card. **Make this the Feature** creates it on the Tracker, with no Signal ([The Survey tab](survey.md#the-survey-tab)).
+The **Survey** tab ([`/#survey`](reference/cli.md#survey)) shows the newest [`nightjar survey`](reference/cli.md#nightjar-survey): where the code is large, busy and untested, and each ranked candidate on a card. **Make this the Feature**, pressed twice, creates it on the Tracker, with no Signal ([The Survey tab](survey.md#the-survey-tab)).
 
 ## The Workflows page
 
@@ -203,6 +238,25 @@ Each browser keeps its own place, so another browser or a cleared one starts fre
 A Feature's page (`/features/42`) has a **Copy Case file** button, which puts the Feature's [Case file](diagnose.md), everything Nightjar knows of a stuck Feature as one Markdown document, on the clipboard.
 
 The page reads the Tracker and Code host first. If the browser refuses the copy, the page shows the Case file selected, to copy with Ctrl+C (Cmd+C on a Mac). The Case file is also served at `/features/42/case-file.md`. A Feature with nothing recorded on this machine has no button.
+
+## A Feature's page: its steps
+
+When a build leaves you more than one move, or a Tripwire, the Feature's page opens with them. Its heading counts what is left, such as "Waiting on you: 2 steps, then the Go". Under it, the steps are numbered in the order to do them. Click one to open it where you act on it:
+
+- **Pick a Choice** opens the Review's questions, each with its Choices and **Send**.
+- **Keep or undo** opens each guarded file the Tripwire names, with a link to its change on the pull request, and two buttons. **Keep this change** marks the step done. **Undo it** has the next build revert the file first, and the step shows **Undo on the next build** ([Tripwires](pull-request.md#tripwires)).
+- Any other step says what its Cause asks.
+
+**Then the Go** comes last. Give the Go is greyed out, and says why, until:
+
+- Each of your questions with Choices has a pick. A pick you make on the pull request counts too, once the page has read it, within about a minute.
+- Each guarded file of a Tripwire has your **Keep this change** or **Undo it**.
+
+Steps that only a build can settle, such as a red check, leave the button free. So does a Ticket's question, which you answer on your Tracker.
+
+For a Feature of another repo, the page takes and reads neither, so the button is never greyed out. There, [a Go while a step is still open](the-go.md#a-go-while-a-step-is-still-open) starts no build.
+
+A pick you send, and a Keep or Undo, also tick that step in the Feature's Status note on your Tracker ([When it asks you more than one thing](learn/one-build.md#when-it-asks-you-more-than-one-thing)).
 
 The Logbook and each Session's page are in [The Logbook](logbook.md).
 

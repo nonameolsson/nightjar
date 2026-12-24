@@ -148,7 +148,7 @@ describe('the drawer of each Feature', () => {
 		const you = 'Your move';
 		const nightjar = "Nightjar's move";
 		const cases = [
-			['1', 'Shelf', you, 'Nothing builds until the Go is given on the Tracker.'],
+			['1', 'Shelf', you, 'Nothing builds until you give it the Go.'],
 			['3', 'Queue', nightjar, 'Nightjar builds it when a Slot is free: 1st in the Queue.'],
 			['4', 'Building', nightjar, 'Nightjar is building it now.'],
 			[
@@ -166,7 +166,8 @@ describe('the drawer of each Feature', () => {
 			expect(drawer, id).toContain(`<p>${action}</p>`);
 		}
 		// the action links are the card's own
-		const go = 'aria-label="Give the Go to #1 on GitHub">Give the Go</a>';
+		const go =
+			'aria-label="Give the Go on GitHub: #1" data-place="tracker">Give the Go on GitHub</a>';
 		expect(drawerOf(html, '1')).toContain(go);
 		expect(drawerOf(html, '2')).toContain('>Answer</a>');
 		expect(drawerOf(html, '5')).toContain('>Open pull request</a>');

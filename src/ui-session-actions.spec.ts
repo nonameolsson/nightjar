@@ -816,6 +816,96 @@ describe('the Feature page’s Send reply', () => {
 	});
 });
 
+// a person's call on a Tripwire, Keep this change or Undo it, made on the Feature's page and recorded in its Logbook as theirs (docs/adr/0066)
+describe('the Feature page’s Keep this change and Undo it', () => {
+	// Feature 8 was handed back for a Tripwire on package.json, at content blob-1
+	const handedForTripwire = () => {
+		world();
+		started('8', 0);
+		session('s-8', '8', 4);
+		log('8', 4, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/31', created: true });
+		log('8', 5, {
+			kind: 'handed',
+			to: 'human',
+			why: '1 Tripwire holds it for a person',
+			cause: 'tripwire',
+			steps: [{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'blob-1' }] }]
+		});
+		const mine = tracker();
+		mine.add({ id: '8', title: 'Feature 8', assignees: ['ann'], signals: ['needsInfo', 'human'] });
+		return mine;
+	};
+	const press = (body: string, headers: Record<string, string> = {}) =>
+		send('POST', '/features/8/tripwire', { 'content-type': 'application/json', ...headers }, body);
+	const calls = () => (fileLogbook(root).read('8') ?? []).filter((e) => e.kind === 'tripwireCall');
+	const stepOf = (page: string) =>
+		(page.split('<ol class="lb-list lb-hsteps"')[1] ?? '').split('</ol>')[0] ?? '';
+
+	it('offers both on the Tripwire’s step, and Keep this change records the call as the person’s and marks the step done', async () => {
+		await open(handedForTripwire());
+		const page = await get('/features/8');
+		const step = stepOf(page);
+		expect(step).toContain('data-step="todo" data-cause="tripwire"');
+		expect(step).toContain(
+			'<button type="button" class="fact" data-tripwire-call="keep" data-file="package.json" data-post="/features/8/tripwire" aria-pressed="false" aria-label="Keep this change: package.json">Keep this change</button>'
+		);
+		expect(step).toContain('data-tripwire-call="undo"');
+		expect(step).toContain('>Undo it</button>');
+		expect(page).toContain('function callPost');
+
+		const answer = await press('{"file":"package.json","call":"keep"}');
+		expect(answer.status).toBe(200);
+		expect(JSON.parse(answer.body)).toMatchObject({ ok: true });
+		expect(calls()).toMatchObject([
+			{
+				kind: 'tripwireCall',
+				file: 'package.json',
+				content: 'blob-1',
+				call: 'keep',
+				at: at.toISOString(),
+				feature: '8'
+			}
+		]);
+		// the call is the person's: the page names who the machine says runs it
+		const [made] = calls();
+		expect(made?.kind === 'tripwireCall' ? made.by : '').toMatch(/\S/);
+		await vi.waitFor(async () => {
+			const after = stepOf(await get('/features/8'));
+			expect(after).toContain('data-step="done" data-cause="tripwire"');
+			expect(after).toContain('aria-pressed="true" aria-label="Keep this change: package.json"');
+			expect(after).toContain('Kept by ');
+		});
+		expect(await get('/features/8')).toContain('Ready for the Go');
+	});
+
+	it('records Undo it, and the step waits for the next build to land the undo', async () => {
+		await open(handedForTripwire());
+		expect((await press('{"file":"package.json","call":"undo"}')).status).toBe(200);
+		expect(calls()).toMatchObject([{ file: 'package.json', content: 'blob-1', call: 'undo' }]);
+		await vi.waitFor(async () => {
+			const after = stepOf(await get('/features/8'));
+			expect(after).toContain('data-step="asked" data-cause="tripwire"');
+			expect(after).toContain('Undo on the next build');
+		});
+	});
+
+	it('refuses a call from another site, as the Fleet’s writes are, or on a file the hand-back holds no Tripwire on, and writes nothing', async () => {
+		await open(handedForTripwire());
+		const keep = '{"file":"package.json","call":"keep"}';
+		const refused = await press(keep, { origin: 'https://evil.example' });
+		expect(refused.status).toBe(403);
+		expect(JSON.parse(refused.body)).toEqual({
+			ok: false,
+			why: 'the request came from another site'
+		});
+		expect((await press(keep, { 'sec-fetch-site': 'cross-site' })).status).toBe(403);
+		expect((await press('{"file":"factory.json","call":"keep"}')).status).toBe(409);
+		expect((await press('{"file":"package.json","call":"delete"}')).status).toBe(400);
+		expect((await press('not json')).status).toBe(400);
+		expect(calls()).toEqual([]);
+	});
+});
+
 // the Session page's Give the Go on a Build handed back for its Review says what it starts, in its title
 describe('the Session page’s Give the Go on a Review hand-back', () => {
 	const starts =

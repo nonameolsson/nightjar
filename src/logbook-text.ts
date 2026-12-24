@@ -409,7 +409,8 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 							})
 							.join('; ')}`;
 			return {
-				line: `Handed back with \`${signals[entry.to]}\`${why(entry.why)}${left}`
+				// the Open issues start a sentence of their own, so a reason that ends in a full stop gives it up
+				line: `Handed back with \`${signals[entry.to]}\`${why(left === '' ? entry.why : entry.why.replace(/\.+\s*$/, ''))}${left}`
 			};
 		}
 		case 'owed':
@@ -428,6 +429,24 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 					entry.tripped === 'path'
 						? `Tripwire shown: ${entry.file} changed, ${entry.guard === undefined ? 'why it is guarded was not recorded' : GUARD_WORDS[entry.guard]}`
 						: `Tripwire shown: ${entry.file}${entry.line === undefined ? ' (line not recorded)' : `:${String(entry.line)}`} adds ${entry.pattern ?? 'a pattern that was not recorded'}`
+			};
+		case 'goRefused':
+			return {
+				line: `Go handed back with \`${signals.human}\`, and no build started: still open: ${entry.steps.join(', ')}`
+			};
+		case 'tripwireCall':
+			return {
+				line:
+					entry.call === 'keep'
+						? `${entry.by} kept the change to ${entry.file}: its Tripwire is lifted while the file stays as it is`
+						: `${entry.by} asked to undo the change to ${entry.file}: the next build reverts it to its base`
+			};
+		case 'tripwireUndone':
+			return {
+				line:
+					entry.commit === undefined
+						? `Undo of ${entry.file} asked for: it already stood as its base`
+						: `Reverted ${entry.file} to its base, as asked, in ${entry.commit}`
 			};
 		case 'stopped':
 			return {

@@ -470,7 +470,8 @@
 		"the-draft-pull-request",
 		"the-sandbox-what-the-agent-can-reach",
 		"the-status-note-where-it-stands",
-		"what-it-unlocks"
+		"what-it-unlocks",
+		"when-it-asks-you-more-than-one-thing"
 	],
 	"package": [
 		"account",
@@ -642,6 +643,7 @@
 		"completedbuild",
 		"constants",
 		"functions",
+		"handbackstep",
 		"handedreview",
 		"limitwarning",
 		"nonameolssonnightjarrun",
@@ -673,6 +675,7 @@
 		"runwatch",
 		"signalnames",
 		"slotkind",
+		"steppedtripwire",
 		"trackeraccount",
 		"types",
 		"unsupportedrun",
@@ -902,6 +905,7 @@
 	"the-go": [
 		"a-go-on-a-feature-whose-pull-request-merged",
 		"a-go-on-a-ticket",
+		"a-go-while-a-step-is-still-open",
 		"a-lone-issue",
 		"a-standing-go-from-a-source",
 		"a-ticket-the-branch-already-did",
@@ -911,6 +915,7 @@
 		"the-cause-of-a-hand-back",
 		"the-go",
 		"the-go-is-on-and-nothing-is-built",
+		"when-a-build-leaves-you-more-than-one-move",
 		"when-you-merge-the-pull-request",
 		"while-it-works-and-when-it-hands-back"
 	],
@@ -981,13 +986,17 @@
 	],
 	"ui": [
 		"a-card-with-an-open-pull-request-outside-pull-request",
+		"a-feature-with-more-than-one-step",
 		"a-features-page-copy-case-file",
+		"a-features-page-its-steps",
 		"a-pull-request-row",
 		"a-waiting-on-you-card",
 		"building",
 		"changelog",
 		"done-today",
+		"give-the-go-from-any-view",
 		"its-marks",
+		"keys",
 		"last-build",
 		"measures",
 		"nightjar-ui",

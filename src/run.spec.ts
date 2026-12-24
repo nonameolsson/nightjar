@@ -211,6 +211,23 @@ describe('readRun', () => {
 		]);
 	});
 
+	it('gives every step a handed back Build asks, in order, one step of its Cause where the hand-back recorded none, and none for a Build that was not handed back', () => {
+		const read = supported(readRun(fixture('handed-back-steps'), { alive: live, now }));
+		expect(read.builds.map((b) => [b.feature.id, b.state, b.handBackSteps])).toEqual([
+			[
+				'21',
+				'handedBack',
+				[
+					{ cause: 'review', issues: [0] },
+					{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc123' }] }
+				]
+			],
+			['22', 'handedBack', [{ cause: 'tripwire' }]]
+		]);
+		const drafted = supported(readRun(fixture('format-2-with-builds'), { alive: live, now }));
+		expect(drafted.builds[0]).not.toHaveProperty('handBackSteps');
+	});
+
 	it('reads a Build a Pause ended as paused, with why, never as stopped', () => {
 		const read = supported(readRun(fixture('paused-build'), { alive: live, now }));
 		expect(read.format).toBe(2);

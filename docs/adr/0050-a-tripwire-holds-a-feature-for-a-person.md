@@ -6,7 +6,7 @@ So a **Tripwire** is a change that no Ticket asked for to a guarded file or patt
 
 - **What it does.** It refuses nothing: the Review still runs and the draft still opens, so the person reads the Review and the Tripwires together. The Feature gets needs a person with the Cause *tripwire*, and Publish is withheld while one holds.
 - **When.** Over the branch's whole diff with its base, before every push Nightjar makes: a build, a Feedback round, a Review round, a Pull-check fix, a Conflict fix. It runs whether the Review or Publish is on or off.
-- **What lifts it.** A Ticket or the Feature naming the file, before the build. After a hand-back, a file whose content is the same as when the person was shown it does not fire again; the Logbook records each Tripwire shown.
+- **What lifts it.** A Ticket or the Feature naming the file, before the build. After a hand-back, a file whose content is the same as when the person was shown it does not fire again on their next Go; the Logbook records each Tripwire shown. A Feedback round that starts with no Go lifts none (ADR 0066).
 - **Tests.** An edit or delete of an existing test stays a flag, as #463 had it: a Ticket can rightly change a test, and the Proof run and the Spec axis judge what the tests show.
 
 A secret is a separate case. A push cannot be taken back, so it is refused before it lands, and Nightjar leaves that to the Code host's own push protection rather than a scan of its own. Nightjar recognises the refusal, keeps the work on a side branch, and hands the Feature back with the Cause *secret found* and the file and line the Code host names; `nightjar doctor` warns when the repo has push protection off.

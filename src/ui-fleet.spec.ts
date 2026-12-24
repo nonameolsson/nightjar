@@ -828,7 +828,7 @@ describe('the Fleet', () => {
 		});
 		const page = await get();
 		expect(standingText(lineOf(page, '16'))).toBe(
-			'Not on the Board · the Tracker lists it nowhere (closed, not yours, or a Signal the Shelf skips)'
+			'Not on the Board · the Tracker does not list it'
 		);
 		// the Go puts a Queued Build after the Failed one, and a Queued Build in the Queue says nothing the state does not
 		expect(lineOf(page, '14')).toContain('data-lstate="queued"');
@@ -1505,8 +1505,12 @@ describe('the Fleet’s lines, as drawn', () => {
 			standing: null,
 			because: 'unlisted'
 		});
+		// what that can mean opens with its Builds, so the line itself stays short
+		expect(page).toMatch(
+			/<tr class="fbuilds"[^>]*><td [^>]*><p class="meta">[^<]*closed[^<]*<\/p><table/
+		);
 		expect(lineIn(page, '1')).toContain(
-			'<td class="col-state"><span class="sword">Not on the Board</span> <small class="sreason">· the Tracker lists it nowhere (closed, not yours, or a Signal the Shelf skips)</small></td>'
+			'<td class="col-state"><span class="sword">Not on the Board</span> <small class="sreason">· the Tracker does not list it</small></td>'
 		);
 	});
 
@@ -1590,7 +1594,7 @@ describe('the Fleet’s lines, as drawn', () => {
 		const why = (f: string) => page.split(`data-fwhy="o/app ${f}"`)[1]?.split('</tr>')[0] ?? '';
 		for (const f of ['1', '2'])
 			expect(why(f)).toContain(
-				'<button type="button" class="fbatch" data-fbatch="machine" data-ftargets="1 2" data-fnamed="#1, Feature 1; #2, Feature 2" title="#1, Feature 1; #2, Feature 2">Give the Go to the 2 Features with this Cause</button>'
+				'<button type="button" class="fbatch go" data-fbatch="machine" data-ftargets="1 2" data-fnamed="#1, Feature 1; #2, Feature 2" title="#1, Feature 1; #2, Feature 2">Give the Go to the 2 Features with this Cause</button>'
 			);
 		expect(why('3')).not.toContain('fbatch');
 	});

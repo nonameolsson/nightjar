@@ -123,8 +123,12 @@ A **Feature** whose latest **Build** on this machine was taken and never let go,
 _Avoid_: orphaned, lost, zombie, stale
 
 **Cause**:
-Why Nightjar handed a **Feature** or **Ticket** to a person: one of a fixed list, each with a label and a one-sentence move. The build records it where it hands back, and nothing reads it from the reason's text afterwards. `src/cause.ts` holds the list, its words and its families.
+Why Nightjar handed a **Feature** or **Ticket** to a person: one of a fixed list, each with a label and a one-sentence move. The build records it where it hands back, and nothing reads it from the reason's text afterwards. `src/cause.ts` holds the list, its words and its families. A hand-back that asks several moves goes by the Cause of its first **Hand-back step** (ADR 0066).
 _Avoid_: reason (the recorded text), category, kind
+
+**Hand-back step**:
+One move a **Hand back** asks of a person, with its **Cause** and what it points at, such as a **Review**'s issues or a **Tripwire**'s file. The steps are recorded in a fixed order: questions first, then holds for safety, then the rest.
+_Avoid_: Step (a Workflow's), task, action, todo
 
 ### Limits
 
@@ -383,6 +387,14 @@ _Avoid_: error type, failure kind, failure reason, cause
 **Recovered**:
 Said of a failed **Tool call** when the **Session** worked past it, as a later call of the same kind succeeded. A failure that was not Recovered is the one that mattered.
 _Avoid_: fixed, resolved, retried, harmless
+
+**Your settings**:
+What one person chose for their own runs on their own machine, such as the **Daily limit**, the **Usage reserve** and how many **Slots** a run holds. No repo can set them.
+_Avoid_: config, configuration, preferences, user settings, machine settings
+
+**Repo settings**:
+What a repo chose for every run that builds in it, such as its **Check**, its **Workflows** and its model. They are committed with the repo and shared by everyone who works in it.
+_Avoid_: config, configuration, project settings, factory settings
 
 **Home repo**:
 The repo a run is started in, whose `factory.json` gives the run its **Tracker**, its person, its **Signal** names and its trusted logins. A run builds in another repo only where that repo's own `factory.json` agrees on these (ADR 0022). A run whose person lists owners in their own settings has none (ADR 0065).

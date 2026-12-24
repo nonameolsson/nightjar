@@ -193,6 +193,14 @@ describe('every card says who moves next', () => {
 		expect(STYLE).not.toMatch(/\.mat[^{]*\.mover[^{]*\{[^}]*position: absolute/);
 	});
 
+	it("keeps the held Give the Go's dashed edge on a Today row, where every other act is plain", () => {
+		expect(STYLE).toMatch(/\.act\.go-held, [^{]*\{[^}]*border-style: dashed/);
+		const plain = STYLE.split('\n').filter((l) => l.trim().startsWith('.yrow .act .act:not('));
+		// the rule, its hover and its phone twin
+		expect(plain).toHaveLength(3);
+		for (const rule of plain) expect(rule.split('{')[0]).toContain(', .go-held)');
+	});
+
 	it('draws the two marks in different shapes, not by hue alone', () => {
 		expect(STYLE).toMatch(/\.mover\.you \.mv \{[^}]*border-radius: 50%/);
 		expect(STYLE).toMatch(/\.mover\.nightjar \.mv \{[^}]*clip-path: polygon/);
@@ -291,7 +299,7 @@ describe('what each Standing adds to its card', () => {
 		expect(alone).toContain('Lone issue');
 		expect(alone).toMatch(/updated <time datetime="[^"]+">/);
 		expect(alone).toContain(
-			'<a class="act ext" href="https://github.com/o/app/issues/10" target="_blank" rel="noreferrer noopener" aria-label="Give the Go to #10 on GitHub">Give the Go</a>'
+			'<a class="act ext go" href="https://github.com/o/app/issues/10" target="_blank" rel="noreferrer noopener" aria-label="Give the Go on GitHub: #10" data-place="tracker">Give the Go on GitHub</a>'
 		);
 		expect(cardOf(html, 'shelf', 'Has parts')).toContain('Has Tickets');
 		// the page gives no Go itself: a Tracker with no page for the Feature leaves no link

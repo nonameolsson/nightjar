@@ -5,6 +5,8 @@ import {
 	handedBlockedShape,
 	handedReviewOf,
 	handedReviewShape,
+	handedStepsOf,
+	handedStepsShape,
 	openIssueOf,
 	replyPlaces
 } from './handed-review.js';
@@ -183,5 +185,38 @@ describe('the Blocking Features a hand-back records', () => {
 	it('keeps the ids when there are some, and nothing when there are none', () => {
 		expect(handedBlockedOf({ blocking: ['471'] })).toEqual({ blocking: ['471'] });
 		expect(handedBlockedOf({})).toEqual({});
+	});
+});
+
+describe('the steps a hand-back recorded', () => {
+	const Stepped = z.object(handedStepsShape);
+	const steps = [
+		{ cause: 'review', issues: [0] },
+		{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: null }] },
+		{ cause: 'check', ticket: '2' },
+		{ cause: 'note', workflow: 'exploration' },
+		{ cause: 'question', blocking: ['471'] }
+	];
+
+	it('reads each step with its Cause and what it points at, in order', () => {
+		expect(Stepped.parse({ steps })).toEqual({ steps });
+	});
+
+	it('reads an unknown Cause as unknown, drops a bad field or a step that is none, and reads a list left empty or spoiled as absent', () => {
+		expect(
+			Stepped.parse({
+				steps: [{ cause: 'somethingNewer', ticket: 3 }, 'no step', { cause: 'review' }]
+			})
+		).toEqual({ steps: [{ cause: 'unknown' }, { cause: 'review' }] });
+		expect(Stepped.parse({ steps: ['no step'] }).steps).toBeUndefined();
+		expect(Stepped.parse({ steps: 'review' }).steps).toBeUndefined();
+		expect(Stepped.parse({})).toEqual({});
+	});
+
+	it('keeps the steps when there are some, and nothing when there are none', () => {
+		expect(handedStepsOf({ steps: [{ cause: 'tripwire' }] })).toEqual({
+			steps: [{ cause: 'tripwire' }]
+		});
+		expect(handedStepsOf({})).toEqual({});
 	});
 });

@@ -70,7 +70,7 @@ describe('why a Feature stands where it does, in words', () => {
 
 	it('says why a Feature is on no Mat when the Tracker lists it nowhere, or is not read', () => {
 		expect(reasonText({ standing: null, because: 'unlisted' })).toBe(
-			'the Tracker lists it nowhere (closed, not yours, or a Signal the Shelf skips)'
+			'the Tracker does not list it'
 		);
 		expect(reasonText({ standing: null, because: 'unknown' })).toBe('the Tracker is not read yet');
 	});

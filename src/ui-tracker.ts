@@ -65,10 +65,10 @@ export type FeatureReader = Pick<Tracker, 'feature' | 'tickets' | 'reference'>;
 // The one write the page makes of the Tracker (docs/adr/0021): a Signal put on or taken off a Feature, in the name of the person signed in, when they press Retry or Hand back on the Fleet. It assigns no one, comments nothing and moves no Tracker state (docs/adr/0002).
 export type SignalWriter = Pick<Tracker, 'addSignal' | 'removeSignal'>;
 
-// The Code host as the page holds it, read-only: Nightjar's open pull requests, read to count the Tickets their branches built and to stand a Feature in Pull request; which of them are drafts, and how their Pull checks stand; and whether a pull request merged, for Merged and the Measures.
+// The Code host as the page holds it, read-only: Nightjar's open pull requests, read to count the Tickets their branches built and to stand a Feature in Pull request; which of them are drafts, and how their Pull checks stand; whether a pull request merged, for Merged and the Measures; and the picks on the Home repo's Reviews, which free the Go (docs/adr/0066).
 export type PullReader = Pick<
 	CodeHost,
-	'openPulls' | 'pullState' | 'nightjarDrafts' | 'branchPrefixes'
+	'openPulls' | 'pullState' | 'nightjarDrafts' | 'branchPrefixes' | 'questions'
 >;
 
 // The Code host of a repo a Sweep's Feature builds in, read-only: what the Sweep grid shows of its pull request (docs/adr/0023).
@@ -182,12 +182,20 @@ export interface TrackerLists {
 	readonly fault: ReadFault | null;
 }
 
+// The repo a Feature builds in: its `**Repo:**` line's, else the repo it lives in, where the Tracker reads many (docs/adr/0026); nothing for one that names neither, which builds in the Home repo.
+function repoNamed(f: Feature): { readonly repo?: string } {
+	const named = repoOf(f.body);
+	const repo = named !== null && 'repo' in named ? named.repo : repoOfItem(f.id);
+	return repo === null ? {} : { repo };
+}
+
 // A Feature that waits on the person, in the words the run writes to status.json.
 const waitingItem = (f: WaitingFeature): WaitingItem => ({
 	kind: 'feature',
 	id: f.id,
 	title: f.title,
-	why: f.signal === 'needsInfo' ? NEEDS_INFO : NEEDS_A_PERSON
+	why: f.signal === 'needsInfo' ? NEEDS_INFO : NEEDS_A_PERSON,
+	...repoNamed(f)
 });
 
 const samePerson = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -353,12 +361,7 @@ export async function readUpcoming(
 		const note = notes.get(w.id);
 		return note === undefined ? w : { ...w, note };
 	});
-	const queue = features.map((f): Queued => {
-		const named = repoOf(f.body);
-		// the repo a Feature builds in: its `**Repo:**` line's, else the repo it lives in, where the Tracker reads many (docs/adr/0026)
-		const repo = named !== null && 'repo' in named ? named.repo : repoOfItem(f.id);
-		return { id: f.id, title: f.title, ...(repo === null ? {} : { repo }) };
-	});
+	const queue = features.map((f): Queued => ({ id: f.id, title: f.title, ...repoNamed(f) }));
 	// the Queue and Waiting on you hold a Feature the Tracker shows with the Go or a hand-back, which no run left Stranded
 	const listed = new Set([...queue, ...waiting].map((f) => f.id));
 	// the Features a card marks "Waits on Feature #N" can stand on: the Shelf's with Tickets or alone, and those with an open pull request, which stand in Pull request
@@ -655,7 +658,11 @@ export async function openPageTracker(
 	const reach = reachOf(adapters);
 	return {
 		tracker,
-		codeHost: shared,
+		// the Home repo's alone reads the picks, as it alone has its factory.json's trusted list read (`sweepCodeHosts`)
+		codeHost: {
+			...shared,
+			...(codeHost.questions === undefined ? {} : { questions: codeHost.questions.bind(codeHost) })
+		},
 		hosts: { tracker, codeHost },
 		writer: tracker,
 		maker,

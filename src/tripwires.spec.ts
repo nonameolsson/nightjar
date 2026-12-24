@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LogbookEntry } from './logbook.js';
 import {
+	calledOnBranch,
 	shownOnBranch,
 	tripwires,
 	tripwiresSection,
@@ -156,10 +157,10 @@ describe('what lifts a Tripwire', () => {
 
 describe('the Tripwires a person was shown, read from the Logbook', () => {
 	const AT = { at: '2026-01-01T00:00:00Z', feature: '1' };
-	const started = (branch: string): LogbookEntry => ({
+	const started = (branch: string, by: 'go' | 'feedback' = 'go'): LogbookEntry => ({
 		...AT,
 		kind: 'buildStarted',
-		by: 'go',
+		by,
 		branch,
 		workflow: null
 	});
@@ -187,6 +188,50 @@ describe('the Tripwires a person was shown, read from the Logbook', () => {
 		]);
 	});
 
+	it('leaves out what was shown since the last Go once a Build starts with no Go, as nobody took it, and keeps what a Go took', () => {
+		const book = [
+			started('b'),
+			tripped('factory.json', 'id-1'),
+			started('b'),
+			tripped('package.json', 'id-2'),
+			started('b', 'feedback')
+		];
+		const accepted = { file: 'factory.json', content: 'id-1' };
+		expect(shownOnBranch(book, 'b')).toEqual([accepted]);
+		// that Build shows it again, and the Go after it takes it
+		expect(shownOnBranch([...book, tripped('package.json', 'id-2'), started('b')], 'b')).toEqual([
+			accepted,
+			{ file: 'package.json', content: 'id-2' }
+		]);
+	});
+
+	it('leaves out all it showed of a file the person asked to undo, and keeps the other files', () => {
+		const undo: LogbookEntry = {
+			...AT,
+			kind: 'tripwireCall',
+			file: 'package.json',
+			content: 'id-2',
+			call: 'undo',
+			by: 'ann'
+		};
+		const book = [
+			started('b'),
+			tripped('package.json', 'id-1'),
+			started('b'),
+			tripped('package.json', 'id-2'),
+			tripped('factory.json', 'id-3'),
+			undo,
+			started('b')
+		];
+		const other = { file: 'factory.json', content: 'id-3' };
+		expect(shownOnBranch(book, 'b')).toEqual([other]);
+		// shown again after the undo, it is the person's to take again
+		expect(shownOnBranch([...book, tripped('package.json', 'id-2'), started('b')], 'b')).toEqual([
+			other,
+			{ file: 'package.json', content: 'id-2' }
+		]);
+	});
+
 	it('leaves out what a Build on another branch showed', () => {
 		const entries = [
 			started('factory/1-old'),
@@ -205,6 +250,99 @@ describe('the Tripwires a person was shown, read from the Logbook', () => {
 		]);
 		expect(shownOnBranch([tripped('package.json', 'id-1')], 'b')).toEqual([]);
 		expect(shownOnBranch([], 'b')).toEqual([]);
+	});
+});
+
+// Keep this change and Undo it on the Feature page (docs/adr/0066)
+describe("a person's call on a Tripwire, read from the Logbook", () => {
+	const AT = { at: '2026-01-01T00:00:00Z', feature: '1' };
+	const started = (branch: string): LogbookEntry => ({
+		...AT,
+		kind: 'buildStarted',
+		by: 'go',
+		branch,
+		workflow: null
+	});
+	const called = (file: string, call: 'keep' | 'undo', content: string | null): LogbookEntry => ({
+		...AT,
+		kind: 'tripwireCall',
+		file,
+		content,
+		call,
+		by: 'ann'
+	});
+	const undone = (file: string): LogbookEntry => ({
+		...AT,
+		kind: 'tripwireUndone',
+		file,
+		commit: 'abc1234'
+	});
+
+	it('lifts a kept file on the next build while it has the content it had when kept, with no Tripwire shown before', () => {
+		const book = [started('b'), called('package.json', 'keep', 'id-package.json')];
+		const { kept } = calledOnBranch(book, 'b');
+		expect(kept).toEqual([{ file: 'package.json', content: 'id-package.json' }]);
+		expect(
+			tripwires(branch(['package.json', 'factory.json'], [], { kept })).map((t) => t.file)
+		).toEqual(['factory.json']);
+	});
+
+	it('raises the Tripwire again once the kept file changes', () => {
+		const { kept } = calledOnBranch(
+			[started('b'), called('package.json', 'keep', 'an older id')],
+			'b'
+		);
+		expect(tripwires(branch(['package.json'], [], { kept }))).toEqual([
+			{ kind: 'path', file: 'package.json', content: 'id-package.json', guard: 'check' }
+		]);
+	});
+
+	it('owes an undo until a build writes that it landed, and then owes none', () => {
+		const asked = [
+			started('b'),
+			called('package.json', 'undo', 'id-1'),
+			called('a.ts', 'undo', 'id-2')
+		];
+		expect(calledOnBranch(asked, 'b')).toEqual({ kept: [], undo: ['package.json', 'a.ts'] });
+		const landed = [...asked, started('b'), undone('package.json')];
+		expect(calledOnBranch(landed, 'b')).toEqual({ kept: [], undo: ['a.ts'] });
+	});
+
+	it("takes each file's latest call: an undo after a keep keeps nothing, a keep after an undo owes no undo", () => {
+		expect(
+			calledOnBranch(
+				[
+					started('b'),
+					called('package.json', 'keep', 'id-1'),
+					called('package.json', 'undo', 'id-1')
+				],
+				'b'
+			)
+		).toEqual({ kept: [], undo: ['package.json'] });
+		expect(
+			calledOnBranch(
+				[
+					started('b'),
+					called('package.json', 'undo', 'id-1'),
+					called('package.json', 'keep', 'id-1')
+				],
+				'b'
+			)
+		).toEqual({ kept: [{ file: 'package.json', content: 'id-1' }], undo: [] });
+	});
+
+	it('leaves out the calls made on another branch, and reads none from a Logbook with no Build', () => {
+		const book = [
+			started('factory/1-old'),
+			called('package.json', 'keep', 'id-1'),
+			called('factory.json', 'undo', 'id-2'),
+			started('factory/1-a')
+		];
+		expect(calledOnBranch(book, 'factory/1-a')).toEqual({ kept: [], undo: [] });
+		expect(calledOnBranch([called('package.json', 'undo', 'id-1')], 'b')).toEqual({
+			kept: [],
+			undo: []
+		});
 	});
 });
 

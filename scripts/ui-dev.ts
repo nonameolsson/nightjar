@@ -37,7 +37,7 @@ import {
 	tripwireStep
 } from '../src/next-step.js';
 import { DEFAULT_SIGNAL_NAMES } from '../src/signals.js';
-import type { Cause } from '../src/cause.js';
+import type { Cause, HandBackStep } from '../src/cause.js';
 import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
 import { FakeGitHub } from '../src/github/fake-github.js';
@@ -58,6 +58,7 @@ const SCENARIOS = [
 	'review-ran-out',
 	'review-fix-failed',
 	'step-rounds',
+	'steps',
 	'fleet',
 	'many-repos',
 	'sweep',
@@ -818,14 +819,22 @@ const manyReview = {
 		}
 	]
 } as const;
-const reviewing = scenario === 'review-handed' || scenario === 'review-many';
+const reviewing =
+	scenario === 'review-handed' || scenario === 'review-many' || scenario === 'steps';
 const handedNow = scenario === 'review-many' ? manyReview : handedReview;
+// in `steps` the hand-back asks two moves (docs/adr/0066): the person's question first, then a Tripwire on `package.json`, which no Ticket named
+const handBackSteps: HandBackStep[] = [
+	{ cause: 'review', issues: [1] },
+	{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'a1b2c3d' }] }
+];
+const stepped = scenario === 'steps' ? { steps: handBackSteps } : {};
 entry('264', 44, {
 	kind: 'handed',
 	to: 'human',
 	why: 'Its Review still asks for changes.',
 	cause: 'review',
-	...(reviewing ? handedNow : {})
+	...(reviewing ? handedNow : {}),
+	...stepped
 });
 
 // #280's Logbook: a person stopped its build, so the Fleet has a Build of each state
@@ -1135,7 +1144,8 @@ if (reviewing) {
 		feature: '264',
 		ticket: null,
 		why: 'Its Review still asks for changes.',
-		...handedNow
+		...handedNow,
+		...(scenario === 'steps' ? { cause: 'review' as const, ...stepped } : {})
 	});
 }
 // the Feature of `review-approved`, `review-ran-out` and `review-fix-failed`: its draft opened, and, where the Review handed it back, what the build recorded
@@ -2473,8 +2483,10 @@ const ui = await startUi({
 	// a Feature's Case file reads the same fake Tracker and Code host
 	remote: remoteFrom(page),
 	repos: () => repos,
-	// the Fleet's scenarios write their Signals to the fake Tracker, so their lines offer Stop, Give the Go and Take over and a press changes what the page shows
+	// the scenarios that ask for the Go write their Signals to the fake Tracker, so their lines offer Stop, Give the Go and Take over and a press changes what the page shows
 	...(scenario === 'fleet' ||
+	scenario === 'causes' ||
+	scenario === 'blocked' ||
 	scenario === 'many-repos' ||
 	scenario === 'sweep' ||
 	scenario === 'github-sweep'

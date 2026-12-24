@@ -1,19 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import type { LatestBuild } from './builds.js';
 import type { LoggedSession, LogbookItem, LogbookView, ReviewAxisRun } from './logbook-reader.js';
-import type { Decision, Place } from './logbook.js';
+import type { Decision, LogbookEntry, Place } from './logbook.js';
 import type { ReviewAxis } from './prompt.js';
 import type { Building } from './status.js';
 import type { HandedReview, OpenIssue } from './status-shape.js';
 import { escape, html, joinHtml } from './html.js';
 import {
 	aboutCard,
+	callsOf,
 	mergedLine,
 	partsOf,
 	reviewSaid,
 	runCard,
 	standingLine,
-	withMerge
+	withMerge,
+	type GoAction
 } from './ui-logbook-map.js';
 import { reviewOf, stepsOf } from './ui-logbook-review.js';
 import { fixSaid, fixWord, takenLine } from './ui-logbook-review-map.js';
@@ -1557,7 +1559,7 @@ describe('the run card', () => {
 	it('says where the build stands: building now, or how its latest Build ended', () => {
 		const parts = partsOf(whole(), null);
 		const line = standingLine(parts, latest('draftOpened'), null);
-		expect(line).toContain('<strong>Draft opened</strong> <span>Draft pull request opened');
+		expect(line).toContain('<strong>Draft opened</strong> <span><a class="act ext" ');
 		expect(line).toContain('href="https://example.test/pull/9"');
 		expect(standingLine(parts, latest('draftOpened'), html`Ticket 2 of 3`)).toContain(
 			'<strong>Building now</strong> <span>Ticket 2 of 3'
@@ -1599,6 +1601,159 @@ describe('the run card', () => {
 		expect(standingLine(parts, latest('handedBack'), html`Ticket 1`, '', answer)).not.toContain(
 			'Answer'
 		);
+	});
+
+	it('lists the steps of a hand-back that asks more than one move, each by its Cause, and leaves the Go free where no question holds it', () => {
+		const parts = partsOf(whole(), null);
+		const line = standingLine(
+			parts,
+			{
+				...latest('handedBack', 'its branch trips 1 Tripwire'),
+				handBackSteps: [
+					{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: null }] },
+					{ cause: 'note', workflow: 'audit' }
+				]
+			},
+			null,
+			'',
+			'',
+			'',
+			null,
+			{ tracker: { url: 'https://example.test/issues/9', name: 'GitHub' } }
+		);
+		expect(line).toContain('<strong class="lb-task">Waiting on you: 2 steps, then the Go</strong>');
+		expect(line).toContain('<span class="lb-q">Keep or undo <code>package.json</code></span>');
+		// a pull request whose address names no file: its link goes to the pull request
+		expect(line).toContain(
+			'<a class="ext" href="https://example.test/pull/9" target="_blank" rel="noopener noreferrer" data-place="pull">See the change to <code>package.json</code>'
+		);
+		// a step the page has no place for says its Cause's move
+		expect(line).toContain(
+			'<span class="lb-q">Read the note</span><span class="lb-st">Note to read</span></summary><div class="lb-row"><p class="lb-reply">Read the note on the pull request; it holds findings, not code.</p>'
+		);
+		// neither step is a question, so the Go is offered, here on the Tracker
+		expect(line).not.toContain('go-held');
+		expect(line).toContain(
+			'>Give the Go on GitHub<span class="sr"> (opens in a new tab)</span></a>'
+		);
+		expect(line.indexOf('Then the Go')).toBeGreaterThan(line.indexOf('Read the note'));
+	});
+
+	// Keep this change and Undo it on a Tripwire's step (docs/adr/0066)
+	describe("a Tripwire's step", () => {
+		const parts = partsOf(whole(), null);
+		const POST = '/features/1/tripwire';
+		const tripped = {
+			...latest('handedBack', 'its branch trips 1 Tripwire'),
+			handBackSteps: [
+				{ cause: 'tripwire' as const, tripwires: [{ file: 'package.json', content: 'blob-1' }] }
+			]
+		};
+		const lineWith = (go: GoAction) => standingLine(parts, tripped, null, '', '', '', null, go);
+		const called = (call: 'keep' | 'undo') =>
+			new Map([['package.json', { call, by: 'ann', at: '2026-01-02T09:00:00.000Z' }]]);
+
+		it('lists a lone Tripwire as a step, with Keep this change and Undo it where the page posts calls', () => {
+			const line = lineWith({ tripwire: POST });
+			expect(line).toContain(
+				'<strong class="lb-task">Waiting on you: 1 step, then the Go</strong>'
+			);
+			expect(line).toContain('data-step="todo" data-cause="tripwire"');
+			expect(line).toContain(
+				'<button type="button" class="fact" data-tripwire-call="keep" data-file="package.json" data-post="/features/1/tripwire" aria-pressed="false" aria-label="Keep this change: package.json">Keep this change</button> <button type="button" class="fact" data-tripwire-call="undo" data-file="package.json" data-post="/features/1/tripwire" aria-pressed="false" aria-label="Undo it: package.json">Undo it</button>'
+			);
+			expect(line).toContain('data-call-said');
+			// a page that posts no calls says how to lift it on the branch, and draws no button
+			const words = lineWith({});
+			expect(words).not.toContain('data-tripwire-call');
+			expect(words).toContain('Undo the change on the branch if you do not want it');
+		});
+
+		it('marks the step done once the person kept the change, and says who kept it', () => {
+			const line = lineWith({ tripwire: POST, calls: called('keep') });
+			expect(line).toContain('data-step="done" data-cause="tripwire"');
+			expect(line).toContain('<span class="lb-st">Done</span>');
+			expect(line).toContain('aria-pressed="true" aria-label="Keep this change: package.json"');
+			expect(line).toContain('Kept by ann');
+			expect(line).toContain('<strong class="lb-task">Ready for the Go</strong>');
+		});
+
+		it('leaves the step to the next build once the person asked to undo it', () => {
+			const line = lineWith({ tripwire: POST, calls: called('undo') });
+			expect(line).toContain('data-step="asked" data-cause="tripwire"');
+			expect(line).toContain('<span class="lb-st">Undo on the next build</span>');
+			expect(line).toContain('Undo asked by ann');
+			expect(line).toContain('<strong class="lb-task">Ready for the Go</strong>');
+		});
+
+		it('takes the calls made since the last Build started, the latest of each file', () => {
+			const at = '2026-01-02T09:00:00.000Z';
+			const entry = (call: 'keep' | 'undo', file = 'package.json'): LogbookEntry => ({
+				kind: 'tripwireCall',
+				file,
+				content: 'blob-1',
+				call,
+				by: 'ann',
+				at,
+				feature: '1'
+			});
+			const startedEntry: LogbookEntry = {
+				kind: 'buildStarted',
+				by: 'go',
+				branch: 'factory/1-a',
+				workflow: null,
+				at,
+				feature: '1'
+			};
+			expect([
+				...callsOf([entry('undo', 'factory.json'), startedEntry, entry('keep'), entry('undo')])
+			]).toEqual([['package.json', { call: 'undo', by: 'ann', at }]]);
+			expect(callsOf([entry('keep'), startedEntry]).size).toBe(0);
+		});
+
+		it('ends a Keep when a later fix hands the Feature back again, and leaves an Undo to the next build', () => {
+			const at = '2026-01-02T09:00:00.000Z';
+			const entry = (call: 'keep' | 'undo', file: string): LogbookEntry => ({
+				kind: 'tripwireCall',
+				file,
+				content: 'blob-1',
+				call,
+				by: 'ann',
+				at,
+				feature: '1'
+			});
+			const again: LogbookEntry = {
+				kind: 'handed',
+				to: 'human',
+				why: 'its branch trips 1 Tripwire',
+				cause: 'tripwire',
+				at,
+				feature: '1'
+			};
+			expect([
+				...callsOf([entry('keep', 'package.json'), entry('undo', 'factory.json'), again]).keys()
+			]).toEqual(['factory.json']);
+			// a Ticket's own hand-back is about no guarded file
+			expect(callsOf([entry('keep', 'package.json'), { ...again, ticket: '2' }]).size).toBe(1);
+		});
+
+		it('says why a step on Blocking Features waits, as it asks no question', () => {
+			const line = standingLine(
+				parts,
+				{
+					...latest('handedBack', 'its branch trips 1 Tripwire'),
+					handBackSteps: [
+						{ cause: 'question', blocking: ['471'] },
+						{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'blob-1' }] }
+					]
+				},
+				null
+			);
+			expect(line).toContain('<span class="lb-q">See to Feature #471 first</span>');
+			expect(line).toContain(
+				'<p class="lb-reply">Tickets here wait until another Feature merges.</p>'
+			);
+		});
 	});
 
 	describe('a Feature whose pull request merged', () => {

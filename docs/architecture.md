@@ -69,6 +69,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 ## What a person reads on the Tracker and the pull request
 
 - `src/status-note.ts` words the one Status note, edited in place, and the comments that call for a person. ADR 0012.
+- `src/step-ticks.ts` writes the note's step list and ticks it, for the build, `--watch` and the page, and says which steps still hold a Go, which `src/build.ts` then hands back. `src/step-words.ts` names each step, on the page and in the note. ADR 0066.
 - `src/next-step.ts` words what to do next, in the repo's own Signal names. `src/blocking-words.ts` does it for a wait on another Feature.
 - `src/pull-opening.ts` writes the Your move box and the summary, after the line from `src/ended-line.ts`. The body records the build, and never says the Feature's present state. ADR 0049.
 - `src/review-section.ts`, `src/conflicts-section.ts` and `src/pull-checks-section.ts` are its sections. `src/references-block.ts` holds the Ticket references.
@@ -138,12 +139,12 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 ## `nightjar ui`
 
 - `src/ui.ts` is the server and the views, on 127.0.0.1. It draws on the server, and pushes each change as an event. `src/ui-command.ts` starts it.
-- **Reads:** `.factory/`, the Tracker (`src/ui-tracker.ts`, ADR 0009) and the Code host (`src/ui-pulls.ts`, ADR 0014). A failed read keeps the last answer and says how old it is.
-- **Writes:** only the Fleet's actions (`src/ui-fleet-actions.ts`, ADR 0021), a reply to an Open issue (`src/ui-reply.ts`, ADR 0054) and a Survey's Feature (`src/ui-survey-make.ts`, ADR 0044). Each refuses a request from another site.
+- **Reads:** `.factory/`, the Tracker (`src/ui-tracker.ts`, ADR 0009) and the Code host (`src/ui-pulls.ts`, ADR 0014), with the picks that free a held Go (ADR 0066). A failed read keeps the last answer and says how old it is.
+- **Writes:** only the Fleet's actions (`src/ui-fleet-actions.ts`, ADR 0021), a reply to an Open issue (`src/ui-reply.ts`, ADR 0054), a Survey's Feature (`src/ui-survey-make.ts`, ADR 0044) and a Keep or Undo on a Tripwire, written to the Logbook (`src/ui-tripwire.ts`, ADR 0066). A reply or a Keep or Undo also ticks its step in the Status note (`src/step-ticks.ts`). Each refuses a request from another site.
 - **Views:** `src/ui-views.ts` is the one list of them. The larger ones have a module each: `src/ui-fleet.ts`, `src/ui-measures-tab.ts`, `src/ui-survey.ts`, `src/ui-workflows.ts`, `src/ui-handbook.ts` and `src/ui-changelog.ts`.
 - **A Feature's Logbook page** is `src/ui-logbook-map.ts` and the `src/ui-logbook-*.ts` files. `src/ui-map.ts` is the drawing it shares with the Workflows page.
 - **A Session's page** is `src/ui-transcript.ts` and the `src/ui-session-*.ts` files, over the `src/session-*.ts` readers.
-- **In the browser:** `src/browser/` is the page's scripts. `src/browser-script.ts` puts them in the page, and `src/browser/morph.ts` swaps in new content so focus and scroll stay.
+- **In the browser:** `src/browser/` is the page's scripts. `src/browser-script.ts` puts them in the page, and `src/browser/morph.ts` swaps in new content so focus and scroll stay. `src/browser/go.ts` is Give the Go on Today, the Board, the Table and the drawer, `src/browser/rows.ts` their keys.
 - **What it sends:** `src/ui-streams.ts` sends a live page its updates, and `src/ui-gzip.ts` packs pages and updates for a browser that takes gzip.
 - **Styles:** `src/styles/`, inlined as one stylesheet by `src/ui-style.ts`. See [DESIGN.md](../DESIGN.md) and ADR 0052.
 - **The Dusk look:** `src/styles/dusk.css`; `src/ui-look.ts` serves its typefaces and its bird under `/look/`. See ADR 0063.

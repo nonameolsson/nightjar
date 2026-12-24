@@ -77,6 +77,37 @@ Every hand-back names its Cause, why the work waits on you and what your move is
 
 A client says a Cause in the same words with [`causeWords(cause)`](reference/package-run.md#causewords) from `@nonameolsson/nightjar/run`: its `label`, its `move`, and its `acts`, where the move is made (`answer`, `tracker`, `pull`, `go`, `feature`), the main one first. The module also exports [`CAUSES`](reference/package-run.md#causes), [`causeOf`](reference/package-run.md#causeof) and the [`CauseAct`](reference/package-run.md#causeact) type.
 
+### When a build leaves you more than one move
+
+A build can end with more than one thing for you to do, such as a Tripwire and a Review question, or a red check and a Tripwire. It then records each one as a **step**, with its own Cause, in a fixed order:
+
+1. Questions: the Review's Choices, then what the waiting Tickets ask or wait on.
+2. Holds for safety: a Tripwire, a secret found.
+3. Everything else to read or fix.
+
+Questions come first, because your pick can change the branch, and with it what a Tripwire is about. The first step's Cause is the Feature's Cause: it picks the Signal and the family on Today.
+
+[`nightjar ui`](reference/cli.md#nightjar-ui) lists the steps, numbered, on the Feature's card and at the top of its page, with Give the Go last ([A Feature with more than one step](ui.md#a-feature-with-more-than-one-step)).
+
+On your Tracker, the Status note lists the same steps and ticks each one as you do it ([When it asks you more than one thing](learn/one-build.md#when-it-asks-you-more-than-one-thing)).
+
+Under [`--watch`](reference/cli.md#nightjar-build), your last pick can start a Feedback round [without a Go](pull-request.md#without-a-go), while a Tripwire is still open. The round lifts no Tripwire: it hands the Feature back for it again when it ends.
+
+### A Go while a step is still open
+
+Give the Go while a step is still open and Nightjar starts no build. It takes the Go ([`factory-go`](reference/signals.md#factory-go)) off, puts [`ready-for-human`](reference/signals.md#ready-for-human) back on the Feature, and posts a comment that names the open steps and links to the Feature's page. No Session runs, so it costs nothing. The Status note ticks the steps you did, and [`nightjar logbook 42`](reference/cli.md#nightjar-logbook) shows the refusal.
+
+Two kinds of step hold the Go:
+
+- **A Review step**, until each of your issues that has Choices has a pick, or its file has changed on the branch.
+- **A Tripwire step**, until each file has your Keep or Undo, has changed on the branch, or is named in the Feature or a Ticket.
+
+[`nightjar ui`](reference/cli.md#nightjar-ui) greys out its own Give the Go for the same two kinds ([A Feature's page: its steps](ui.md#a-features-page-its-steps)). It cannot see a file you changed or named, so press Keep or Undo there.
+
+Do the steps, then give the Go again. Any other step holds nothing, as only a build can tell whether you fixed it. A hand-back with one step takes the Go as it always has. So does a Feature with no open pull request, such as one you merged.
+
+`status.json` keeps the steps on the `needs-info` event, and the Logbook on its `handed` entry. A client reads them as a Build's [`handBackSteps`](reference/package-run.md#repobuild), each a [`HandBackStep`](reference/package-run.md#handbackstep). A hand-back from before steps were recorded reads as one step of its Cause.
+
 ## When you merge the pull request
 
 Once you merge a Feature's pull request, the next run marks the Feature [Merged](learn/talk-back.md#merged-the-wait-is-over), so you need not hand it back.

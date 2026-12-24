@@ -52,10 +52,10 @@
 .lb-answer:not(:has(input[name="pick"]:checked)) .lb-note-field { display: none; }
 /* a reply sent with no note keeps its note hidden while its pick stands; picking another Choice brings it back for the new reply */
 .lb-answer[data-sent="true"]:has(input[data-was]:checked):has(textarea:placeholder-shown) .lb-note-field { display: none; }
-.lb-answer[data-sent="true"] .lb-picks label:not(:has(input:checked)) { opacity: 0.55; }
+.lb-answer[data-sent="true"] .lb-picks label:not(:has(input:checked)), .lb-answer[data-sent="true"] .lb-picks label:not(:has(input:checked)) * { color: var(--muted); }
 .lb-via { color: var(--muted); font-size: var(--text-xs); margin: 0; }
 /* the person's Open issues as a checklist on Paper: one line each, its number in a ring (a check in the Built hue once sent, a dashed ring for one answered on the Code host), its question, and where it stands at the right; the open one shows its Choices under its line, on a faint Accent wash */
-.lb-list { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; list-style: none; margin: var(--space-2) 0 0; contain: inline-size; overflow: hidden; padding: 0; }
+.lb-list { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; list-style: none; margin: var(--space-2) 0 0; min-width: 0; overflow: hidden; overflow-wrap: anywhere; padding: 0; }
 .lb-list > li + li { border-top: 1px solid var(--line); }
 .lb-list summary { align-items: center; cursor: pointer; display: flex; gap: var(--space-2_5); list-style: none; min-height: 44px; padding: var(--space-2) var(--space-3); }
 .lb-list summary::-webkit-details-marker { display: none; }
@@ -85,6 +85,21 @@
 .lb-row { display: flex; flex-direction: column; gap: var(--space-2); padding: 0 var(--space-4) var(--space-4) calc(var(--space-3) + 1.5rem + var(--space-2_5)); }
 .lb-row > code { color: var(--muted); font-size: var(--text-xs); width: fit-content; }
 .lb-row .lb-answer, .lb-row .lb-reply { margin: 0; }
+/* a hand-back of several steps (docs/adr/0066): each step a row of the checklist, a step the page knows done turning its number into the Built check; a Review's own issues, nested in its step, keep body weight until opened; each file a Tripwire step guards is a link to its change */
+.lb-hsteps > li[data-step="done"] > details > summary .lb-ix { background: var(--built); border-color: var(--built); color: var(--on-fill); }
+.lb-hsteps > li[data-step="done"] > details > summary .lb-ix > span { display: none; }
+.lb-hsteps > li[data-step="done"] > details > summary .lb-ix svg { display: block; }
+.lb-hsteps > li[data-step="done"] > details > summary .lb-st { color: var(--built); font-weight: 600; }
+.lb-hsteps .lb-list details:not([open]) .lb-q { font-weight: 400; white-space: nowrap; }
+.lb-hsteps .lb-issues > .lb-label { margin-top: 0; }
+.lb-files { list-style: none; margin: 0; padding: 0; }
+.lb-files li + li { margin-top: var(--space-2_5); }
+/* a guarded file's call (docs/adr/0066): Keep this change and Undo it, outlined, the one pressed holding the accent's edge; a step whose undo waits for the next build keeps its number, its ring dashed and its standing in the accent */
+.lb-calls { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1_5); }
+.lb-calls button.fact[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); font-weight: 600; }
+.lb-files .lb-note { margin-top: var(--space-1); }
+.lb-hsteps > li[data-step="asked"] > details > summary .lb-ix { border-style: dashed; }
+.lb-hsteps > li[data-step="asked"] > details > summary .lb-st { color: var(--accent); font-weight: 600; }
 /* the one Send: outlined while no pick waits, filled once one does, with what it sent beside it */
 .lb-sendall { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2_5); margin-top: var(--space-3); }
 .lb-sendall button.fact { border-color: color-mix(in oklab, var(--accent) 75%, var(--line)); color: var(--accent); font-weight: 600; }

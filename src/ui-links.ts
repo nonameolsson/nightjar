@@ -1,4 +1,5 @@
 // Where the page sends a click: a Feature or Ticket on the Tracker, the pull requests on the Code host.
+import { createHash } from 'node:crypto';
 import { loadConfig } from './config.js';
 import { endedInText, type EndedIn } from './ended-in.js';
 import { repoFromRemote } from './github/api.js';
@@ -24,6 +25,8 @@ export interface Links {
 	readonly signals: SignalNames;
 	// the view these links are drawn in, which a link to a Logbook or a Session names (`inView`); left out, a link names none and the page it opens starts its trail at the Board
 	readonly from?: View;
+	// whether the page can give the Feature the Go where it is drawn (`goOffers`, src/ui-fleet-actions.ts); left out on a page that writes nothing to the Tracker, whose Give the Go is a link there
+	readonly canGo?: (id: string) => boolean;
 }
 
 export const NO_LINKS: Links = {
@@ -65,6 +68,17 @@ export function endedInHtml(e: EndedIn, from?: View): Html {
 	const call = e.call.kind === 'call' ? html`#call-${e.call.n}` : html``;
 	const at = e.call.kind === 'call' ? html` at Tool call ${e.call.n}` : html``;
 	return html`<a class="endat" href="${sessionHref(e.session, from)}${call}" title="Open Session ${escape(e.session)}${at}">${escape(endedInText(e))}</a>`;
+}
+
+// One file's change on a pull request, where the Code host's address of it says how to reach a file: GitHub's Files tab at the file (its anchor the SHA-256 of the path), Azure DevOps's Files tab with the path; else the pull request itself. Null for an address that is no web page.
+export function fileDiffHref(pullUrl: string, file: string): string | null {
+	if (!/^https:\/\//.test(pullUrl)) return null;
+	const url = pullUrl.replace(/\/+$/, '');
+	if (/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+$/.test(url))
+		return `${url}/files#diff-${createHash('sha256').update(file).digest('hex')}`;
+	if (/\/pullrequest\/\d+$/.test(url))
+		return `${url}?_a=files&path=${encodeURIComponent(`/${file}`)}`;
+	return url;
 }
 
 // The same links, for the page of one view: the Logbook and Session links they draw name that view

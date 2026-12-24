@@ -235,6 +235,12 @@ export const reviewStep = (n: SignalNames): NextStep => [
 	`${HAND_BACK} to have Nightjar build the Feature on its branch again, remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. A new build gets its Review rounds again.`
 ];
 
+// A Go given while a step of the last hand-back was still open started no build: the person does the steps, then gives it again (docs/adr/0066).
+export const goRefusedStep = (n: SignalNames): NextStep => [
+	'Do each open step.',
+	`${HAND_BACK} remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. Nightjar goes on from the branch.`
+];
+
 // A Feature a Tripwire holds (docs/adr/0050): its draft is open with the Review in it, and Nightjar will not Publish it while one holds.
 export const tripwireStep = (n: SignalNames): NextStep => [
 	'Read the Tripwires section of the pull request: each is a guarded file the branch changes, or a line it adds that skips a test or quiets a check, that no Ticket asked for.',
@@ -413,5 +419,7 @@ export function pageStepLine(line: string, o: { readonly shown: boolean }): stri
 	for (const [pattern, said] of BLOCKING_ON_PAGE) {
 		if (pattern.test(line)) return line.replace(pattern, said);
 	}
-	return line;
+	// a line an older or newer Nightjar worded for its comment: what it calls "above" is over it there, never on the page, but for the reason, which the page shows over the step
+	if (o.shown && line.startsWith('Read the reason above')) return line;
+	return line.replace(/^(Read|Answer|Fix) (the [\w -]+?|why) above\b/, `$1 $2 ${IN_COMMENT}`);
 }

@@ -10,6 +10,18 @@ Copy `properties` from the Workflows page of `nightjar ui`, and name it in a Fea
 
 Feature: #1456.
 
+## 2026-12-24 — Improved — Give the Go from every view of nightjar ui
+
+Press Give the Go on Today, the Board, the Table or in a Feature's drawer, and Nightjar takes it from there.
+
+It asks for a second press, as on the Fleet, and no longer sends you to GitHub. When one machine problem stopped several Features, one button in Your move gives them all the Go. **j**, **k**, **o** and **g** work on these views too, the browser's Back closes the drawer, and **More** holds the views a narrow window has no room for. **Make this the Feature** on the Survey now asks before it makes anything. See [Give the Go from any view](docs/articles/ui.md#give-the-go-from-any-view).
+
+## 2026-12-24 — Fixed — Empty space in the Review box, and counts that disagree
+
+See a handed-back Review with no blank half page in it, and one your move count that adds up.
+
+The header's your move now counts what is under Not building, and its mix says so. The advice in Your move wraps instead of being cut. A live update that arrives while the page loads is no longer lost, and a wrong address leads you back to the page.
+
 ## 2026-12-23 — Fixed — nightjar ui in narrow windows and high contrast
 
 Read the Fleet in a small window and the Survey on a phone, with no title drawn over a mark and no card cut off.
@@ -101,6 +113,16 @@ A Lone issue or a Feature no longer shows `ready-for-agent` beside `ready-for-hu
 The ready Signal belongs to a Ticket, but triage often puts it on a Lone issue, where it stayed for good. Now the build takes it off the Lone issue or the Feature when it takes the Go. Tickets keep their own until they are built or handed back.
 
 Feature: #1354.
+
+## 2026-12-18 — Improved — Every move a hand-back asks of you
+
+See every move a hand-back asks of you, and keep or undo a Tripwire's change from the page.
+
+When a build leaves you more than one thing to do, such as a Review question and a Tripwire, `nightjar ui` lists them as numbered steps on the Feature's card and at the top of its page, with Give the Go last. The Go is held, and says why, until each question has a pick, on the page or the pull request, and each Tripwire has your call. On a Tripwire's step, press Keep this change to record your call and lift the Tripwire, or Undo it to have the next build put the file back.
+
+The Feature's Status note on your Tracker lists the same steps, each with a link to act on it and a link to read it. Nightjar ticks each one as it learns you did it, and you get one comment for the whole hand-back.
+
+Feature: #1342. Decision: `docs/adr/0066-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md`.
 
 ## 2026-12-18 — Improved — nightjar ui reads GitHub in a few calls
 

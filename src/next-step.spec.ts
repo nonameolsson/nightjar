@@ -90,6 +90,14 @@ describe('next steps', () => {
 		expect(got).toContain('Review rounds again');
 	});
 
+	it('tells a person whose Go was handed back to do the open steps, then give it again', () => {
+		const got = text(next.goRefusedStep(renamed));
+		expect(got).toContain('1. Do each open step.');
+		expect(got).toContain(
+			'2. Then hand it back: remove `ready-for-human` and add `run-it` on this Feature'
+		);
+	});
+
 	it('tells a person to fix what a failed Ticket names, then hand it back', () => {
 		const got = ticketStep(names, 'retry');
 		expect(got).toContain('Read the reason above');
@@ -515,7 +523,7 @@ describe('a Next step as a page words it', () => {
 		expect(next.pageStepLine(back, { shown: true })).toBe(back);
 	});
 
-	it('keeps a line that is true on the page too, and any line it does not know, as it is', () => {
+	it('keeps a line that is true on the page too, and a line it does not know but for what that line calls above', () => {
 		const kept = [
 			// the card lists a Ticket's reason and the waiting Tickets above the Next step
 			next.ticketStep(names, 'retry')[0] ?? '',
@@ -524,5 +532,12 @@ describe('a Next step as a page words it', () => {
 			'A line an older Nightjar wrote.'
 		];
 		for (const line of kept) expect(next.pageStepLine(line, { shown: true })).toBe(line);
+		// the page shows no issues over the step, so an older line's "above" says where they are
+		expect(
+			next.pageStepLine('Read the issues above and fix them on the branch.', { shown: true })
+		).toBe("Read the issues in Nightjar's comment on the Tracker and fix them on the branch.");
+		expect(next.pageStepLine(kept[0] ?? '', { shown: false })).toContain(
+			"Read the reason in Nightjar's comment on the Tracker"
+		);
 	});
 });

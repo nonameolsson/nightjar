@@ -870,21 +870,21 @@ describe('failuresLine', () => {
 			text('Done.')
 		]);
 		expect(page).toBe(
-			`<p class="tx-failures" aria-label="Failed Tool calls">3 Tool calls failed, 2 recovered: ${to(1, '1 refused by the sandbox')}, ${to(3, '1 edit missed')}. <span class="tx-unrecovered">1 not recovered</span>: ${to(5, 'command failed')}.</p>`
+			`<p class="tx-failures" aria-label="Failed Tool calls" data-short="3 Tool calls failed, 1 not recovered">3 Tool calls failed, 2 recovered: ${to(1, '1 refused by the sandbox')}, ${to(3, '1 edit missed')}. <span class="tx-unrecovered">1 not recovered</span>: ${to(5, 'command failed')}.</p>`
 		);
 	});
 
 	it('names the first Tool call of a class in its group, and leaves the count out where a group holds one class', () => {
 		const page = line([text('Working'), ...red('a'), ...red('b', 'npm run lint'), text('Done.')]);
 		expect(page).toBe(
-			`<p class="tx-failures" aria-label="Failed Tool calls">2 Tool calls failed, none recovered: ${to(1, 'command failed')}.</p>`
+			`<p class="tx-failures" aria-label="Failed Tool calls" data-short="2 Tool calls failed, 2 not recovered">2 Tool calls failed, none recovered: ${to(1, 'command failed')}.</p>`
 		);
 	});
 
 	it('says all recovered where the Session worked past every failure', () => {
 		const page = line([text('Working'), ...edit('a', missed, true), ...edit('b'), text('Done.')]);
 		expect(page).toBe(
-			`<p class="tx-failures" aria-label="Failed Tool calls">1 Tool call failed, all recovered: ${to(1, 'edit missed')}.</p>`
+			`<p class="tx-failures" aria-label="Failed Tool calls" data-short="1 Tool call failed, all recovered">1 Tool call failed, all recovered: ${to(1, 'edit missed')}.</p>`
 		);
 		expect(page).not.toContain('not recovered');
 	});

@@ -19,7 +19,7 @@ import { why } from './say.js';
 import type { SignalNames } from './signals.js';
 import { pidAlive, readFactory, type BuildView, type FactoryView } from './status-reader.js';
 import { readStatus, statusPath, type Building } from './status.js';
-import type { HandedReview } from './status-shape.js';
+import type { HandBackStep, HandedReview } from './status-shape.js';
 import { buildViews, running } from './view-text.js';
 
 export type { SignalNames } from './signals.js';
@@ -41,6 +41,8 @@ export type { LimitWarning, PauseData, PauseLimit, PauseWindow, PauseWork } from
 export type { RecordedRepo } from './repo-record.js';
 // What a build records when its Review still asks for changes (GLOSSARY.md: Open issue): each Open issue, the Review rounds used of the limit, and the draft's head commit and what the Review cost, on a Build's `handed`.
 export type { HandedReview, OpenIssue, ReviewRounds } from './status-shape.js';
+// Every move a hand-back asks of a person, in order (GLOSSARY.md: Hand-back step): each with its Cause and what it points at, on a Build's `handBackSteps`.
+export type { HandBackStep, SteppedTripwire } from './status-shape.js';
 // The choices a person has when a Review still asks for changes, each with its label and the one line that says what it starts, in the order to list them for the Open issues (a Session's to fix, or a person's to settle).
 export { reviewChoices } from './review-choices.js';
 export type { ReviewChoice, ReviewChoiceId } from './review-choices.js';
@@ -177,6 +179,8 @@ export interface RepoBuild {
 	readonly reason: string | null;
 	// set on a Build handed back because its Review still asks for changes, where its hand-back recorded what the Review left: the Open issues, the Review rounds used of the limit, the draft's head commit and what the Review and its rounds cost. Absent on any other Build, and on a hand-back from before Nightjar recorded it.
 	readonly handed?: HandedReview;
+	// set on a Build its hand-back or fault gave a Cause: every move it asks of a person, in order, the first one's Cause the Build's (GLOSSARY.md: Hand-back step). A hand-back from before Nightjar recorded steps reads as one step of its Cause.
+	readonly handBackSteps?: readonly HandBackStep[];
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
 }
@@ -381,6 +385,7 @@ function buildsOf(root: string, view: FactoryView, configuration: RunConfigurati
 			lastStep: b.lastStep,
 			reason: b.reason,
 			...(b.handed === undefined ? {} : { handed: b.handed }),
+			...(b.handBackSteps === undefined ? {} : { handBackSteps: b.handBackSteps }),
 			pullUrl: b.pullUrl
 		}));
 	} catch {

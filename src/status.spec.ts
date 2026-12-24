@@ -2,6 +2,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { stepsOf } from './cause.js';
 import { memorySpend } from './fakes/spend.js';
 import { readStatus, StatusFile, type Doing, type TicketProgress } from './status.js';
 
@@ -321,6 +322,35 @@ describe('StatusFile', () => {
 		expect(read?.recent[0]).toMatchObject({ blocking: ['10'] });
 		expect(read?.handedBack?.[0]).toMatchObject({ feature: '1', blocking: ['10'] });
 		expect(read?.handedBack?.[1]?.blocking).toBeUndefined();
+	});
+
+	it('keeps the steps a hand-back recorded, in the event and the hand-back, and reads one written before steps were as one step of its Cause', () => {
+		const path = join(dir, 'status.json');
+		const status = file(path);
+		const steps = [
+			{ cause: 'review' as const, issues: [0] },
+			{ cause: 'tripwire' as const, tripwires: [{ file: 'package.json', content: 'abc123' }] }
+		];
+		status.happened({
+			kind: 'needs-info',
+			feature: '1',
+			ticket: null,
+			why: 'its Review left issues for a person to settle',
+			cause: 'review',
+			steps
+		});
+		status.happened({
+			kind: 'needs-info',
+			feature: '2',
+			ticket: null,
+			why: 'a Tripwire',
+			cause: 'tripwire'
+		});
+		const read = readStatus(path);
+		const [event, older] = read?.recent ?? [];
+		expect(event?.kind === 'needs-info' ? stepsOf(event) : []).toEqual(steps);
+		expect(older?.kind === 'needs-info' ? stepsOf(older) : []).toEqual([{ cause: 'tripwire' }]);
+		expect(read?.handedBack?.map(stepsOf)).toEqual([steps, [{ cause: 'tripwire' }]]);
 	});
 
 	it('reads a recorded Open issue that is not one as absent, and keeps the rest', () => {
