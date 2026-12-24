@@ -14,14 +14,14 @@ To reach it through a private network proxy such as `tailscale serve`, add [`--a
 
 The views are down a sidebar at the left. At its foot are two switches, and each browser keeps its own choices:
 
-- **The look**: **Quiet** (the default) is plain greys. **Dusk** has the colours, the typefaces and the nightjar of the docs site. In a wide, tall window the bird sits at the foot of the sidebar: it is awake while Nightjar builds and asleep while it does not.
-- **The theme**: **System** (the default) follows your machine, **Light** and **Dark** hold one. Both looks have a light and a dark version.
+- **The look**: **Quiet** (the default) is plain greys. **Dusk** has the colours, the typefaces and the nightjar of the docs site. **Dusk 2** is Dusk with the site's larger type, wider spacing, big headings, buttons and tables too, so less fits on a screen. In Dusk and Dusk 2, in a wide, tall window, the bird sits at the foot of the sidebar: it is awake while Nightjar builds and asleep while it does not.
+- **The theme**: **System** (the default) follows your machine, **Light** and **Dark** hold one. Every look has a light and a dark version.
 
 ## What the page shows
 
 What is building, what it cost and the Transcripts come from `.factory/`. The Queue, Waiting on you and the Shelf come from your Tracker, read when the page opens and once a minute. So the page works while Nightjar is off.
 
-The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows** and **Changelog**. Each has its own icon and colour, which it keeps wherever the page names it. In Dusk the icons share one colour. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features to look at, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
+The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows** and **Changelog**. Each has its own icon and colour, which it keeps wherever the page names it. In Dusk and Dusk 2 the icons share one colour. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features to look at, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
 
 The **?** button at the top of every view opens **How this works**, which explains that view and links to [the Handbook](#the-handbook).
 

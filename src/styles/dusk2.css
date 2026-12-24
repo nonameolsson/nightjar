@@ -1,0 +1,199 @@
+/* the Dusk 2 look (ADR 0068): Dusk, and on it the site's sizes, spacing and shapes. Every rule of dusk.css holds here too (it is written for both); this file adds what the showcase page and the docs do beyond colour: a head that is the sky with the page's name set large and heavy, Paper that runs to the window's edges, a bigger text, more air, tables ruled in Ink, filled tags and bold buttons. It adds no markup, and every mark keeps its shape and its hue */
+:root[data-look="dusk2"] { --surface-2: #fdebef; --surface-3: #f9dbe2; --pending: #a07080; --lit-field: #ffd766; --on-field: #3f0a1f; --field-muted: #6e2c43; --field-ask: #7a4f00; --field-fault: #8c0a22; --field-accent: #2233c4; --field-line: #d3a94e; --sky-ask: #5e3c00; --sky-fault: #8c0a22; --sky-built: #0b4a2d; --sky-accent: #2233c4; --rule: #3f0a1f; }
+@media (prefers-color-scheme: dark) {
+:root[data-look="dusk2"]:not([data-theme="light"]) { --surface-2: #3a0c1e; --surface-3: #55182f; --pending: #a06a7a; --lit-field: #5b3a10; --on-field: #ffe7a3; --field-muted: #e8c98a; --field-ask: #ffd766; --field-fault: #ffb3bb; --field-accent: #c3cbff; --field-line: #8a6227; --sky-ask: #f5b83d; --sky-fault: #ff8593; --sky-built: #5fd39a; --sky-accent: #a9b4ff; --rule: #ffe3e8; }
+}
+:root[data-look="dusk2"][data-theme="dark"] { --surface-2: #3a0c1e; --surface-3: #55182f; --pending: #a06a7a; --lit-field: #5b3a10; --on-field: #ffe7a3; --field-muted: #e8c98a; --field-ask: #ffd766; --field-fault: #ffb3bb; --field-accent: #c3cbff; --field-line: #8a6227; --sky-ask: #f5b83d; --sky-fault: #ff8593; --sky-built: #5fd39a; --sky-accent: #a9b4ff; --rule: #ffe3e8; }
+/* the same steps as Quiet's, each set to the site's: its text is read at 15 to 17px, its heads run to 52px, and its groups stand 24 to 56px apart */
+:root[data-look="dusk2"] { --space-0_5: 3px; --space-1: 5px; --space-1_5: 7px; --space-2: 10px; --space-2_5: 12px; --space-3: 14px; --space-3_5: 18px; --space-4: 20px; --space-5: 24px; --space-6: 32px; --space-8: 40px; --space-10: 56px; --text-2xs: 13px; --text-xs: 14px; --text-sm: 14.5px; --text-base: 15px; --text-md: 16px; --text-lg: 17px; --text-xl: 20px; --text-2xl: 30px; --text-3xl: 52px; --press: 32px; --head: 44px; --wordmark: 24px; --tip: #3f0a1f; --on-tip: #ffe3e8; --half-lit: color-mix(in oklab, var(--lit-field) 45%, var(--bg)); }
+[data-look="dusk2"] body { line-height: 1.5; }
+[data-look="dusk2"] ::selection { background: var(--rule); color: var(--lit); }
+@media (prefers-color-scheme: dark) {
+	[data-look="dusk2"]:not([data-theme="light"]) ::selection { background: var(--lit); color: var(--on-lit); }
+}
+[data-look="dusk2"][data-theme="dark"] ::selection { background: var(--lit); color: var(--on-lit); }
+[data-look="dusk2"] :is(a, button, select, input, summary, [tabindex]):focus-visible { outline-width: 3px; }
+
+/* the type: heads at the site's weight, tight and set apart by size */
+[data-look="dusk2"] :is(h1, .view-head, .band .tab h2, #feature h2, .prose h2) { font-weight: 900; letter-spacing: -0.03em; line-height: 1.1; text-wrap: balance; }
+[data-look="dusk2"] :is(h2, h3, .how-title) { font-weight: 800; letter-spacing: -0.015em; }
+[data-look="dusk2"] a { text-underline-offset: 0.2em; }
+
+/* the frame: the sidebar and the page's head are one sky, and Paper runs from under them to the window's edges, square as the site's sections are */
+@media (min-width: 1100px) {
+	[data-look="dusk2"] body { --gut: 40px; grid-template-columns: 264px minmax(0, 1fr); }
+	[data-look="dusk2"] :is(#top, .pagebar) { border: 0; border-radius: 0; margin: 0; }
+	[data-look="dusk2"] :is(#scroll, .side + #scroll) { border: 0; border-radius: 0; margin: 0; }
+	[data-look="dusk2"] .pagebar { min-height: 68px; }
+	/* the wordmark stands alone, as in the site's bar */
+	[data-look="dusk2"] .mark { font-size: var(--wordmark); height: 48px; }
+	[data-look="dusk2"] .mark::before { content: none; }
+}
+/* in a narrower window the bar and the head are the sky together, over the factory's roofline */
+@media (max-width: 1099px) {
+	[data-look="dusk2"] .side:not(.hb-side) { border-bottom: 0; }
+	[data-look="dusk2"] :is(#top, .pagebar) { border-bottom: 3px solid var(--pen); }
+	[data-look="dusk2"] .pagebar:has(~ #scroll :is(.prose, header h1)) { border-bottom: 0; }
+}
+[data-look="dusk2"] :is(#top, .pagebar) { background: var(--canvas); }
+/* on the sky the hues take a darker step in the evening, so they read on pink as they do on Paper */
+[data-look="dusk2"] :is(#top, .pagebar, #scroll header:has(h1)) { --accent: var(--sky-accent); --ask: var(--sky-ask); --built: var(--sky-built); --fault: var(--sky-fault); }
+
+/* the head: the open view's name as an Article's title, then the repo and how the run stands */
+[data-look="dusk2"] #top header { padding-block: var(--space-4) var(--space-1); row-gap: var(--space-1_5); }
+[data-look="dusk2"] #top { padding-bottom: var(--space-3); }
+/* the title of a page of its own stands on the sky too, which runs to both edges of Paper and ends under it */
+[data-look="dusk2"] :is(#scroll header:has(h1), .prose h1) { background: var(--canvas); box-shadow: 0 0 0 100vmax var(--canvas); clip-path: inset(-100vmax -100vmax 0); }
+/* where the page scrolls as one, the bars stay over that sky */
+[data-look="dusk2"] :is(.side:not(.hb-side), .pagebar) { position: relative; z-index: 1; }
+[data-look="dusk2"] .pagebar ~ #scroll #panels { padding-top: var(--space-2); }
+[data-look="dusk2"] .pagebar ~ #scroll .prose { padding-top: 0; }
+[data-look="dusk2"] header h1 > span { letter-spacing: normal; }
+[data-look="dusk2"] .wf-nav a[aria-current="page"] { background: var(--lit); color: var(--on-lit); font-weight: 700; }
+[data-look="dusk2"] #scroll header:has(h1) { margin-bottom: var(--space-5); padding-bottom: var(--space-5); }
+[data-look="dusk2"] #scroll header h1 { font-size: var(--head); }
+[data-look="dusk2"] .view-head { font-size: var(--head); line-height: 1; }
+[data-look="dusk2"] .view-head > i, [data-look="dusk2"] .view-head::after { content: none; display: none; }
+[data-look="dusk2"] #top h1 { font-size: var(--text-xl); font-weight: 800; letter-spacing: -0.015em; margin-left: var(--space-2); }
+[data-look="dusk2"] #top header > .read { font-size: var(--text-xs); }
+[data-look="dusk2"] header .state { background: var(--pen); border-radius: 99px; color: var(--on-pen); font-weight: 700; line-height: 1.5; padding: 1px var(--space-2_5); }
+[data-look="dusk2"] header .state[data-yours] { background: var(--lit); color: var(--on-lit); outline: 0; }
+[data-look="dusk2"] #cards { align-items: baseline; padding-bottom: var(--space-1); }
+[data-look="dusk2"] #cards .stat b { font-size: var(--text-xl); font-weight: 800; letter-spacing: -0.02em; }
+[data-look="dusk2"] .how-open { background: none; border: 2px solid var(--ink); color: var(--ink); font-weight: 700; height: 36px; width: 36px; }
+/* level with the page's name, which is taller here */
+[data-look="dusk2"] #top header > .how-open { top: var(--space-5); }
+[data-look="dusk2"] .how-open:hover { background: var(--ink); color: var(--canvas); }
+[data-look="dusk2"] .trail { font-size: var(--text-base); font-weight: 600; }
+[data-look="dusk2"] .trail [aria-current="page"] { font-weight: 700; }
+
+/* the sidebar is the docs' list of pages: taller entries, the open one lit */
+[data-look="dusk2"] .side a { border-radius: 4px; }
+@media (min-width: 1100px) {
+	[data-look="dusk2"] .side { padding-inline: var(--space-3); }
+	[data-look="dusk2"] .side :is(a[data-view], .side-pages a, a.away) { font-size: var(--text-md); height: 36px; }
+	[data-look="dusk2"] .side .side-h { font-size: var(--text-md); font-weight: 800; color: var(--ink); }
+	[data-look="dusk2"] .side-foot:not(.hb-foot) { margin-inline: calc(-1 * var(--space-3)); padding-inline: var(--space-3); }
+}
+@media (min-width: 1100px) and (min-height: 700px) {
+	[data-look="dusk2"] .side-foot:not(.hb-foot)::before { margin-inline: calc(-1 * var(--space-3)); }
+}
+
+/* its entries stand taller, so the roof gives way in a taller window than Dusk's does */
+@media (max-height: 779px) {
+	[data-look="dusk2"] .side .side-foot:not(.hb-foot)::before { content: none; }
+}
+@media (max-height: 999px) {
+	[data-look="dusk2"] .side:has(.side-repos) .side-foot:not(.hb-foot)::before { content: none; }
+}
+@media (pointer: coarse) and (max-height: 999px) {
+	[data-look="dusk2"] .side .side-foot:not(.hb-foot)::before { content: none; }
+}
+@media (pointer: coarse) and (max-height: 1239px) {
+	[data-look="dusk2"] .side:has(.side-repos) .side-foot:not(.hb-foot)::before { content: none; }
+}
+
+/* what you press: the site's buttons. A filled one is the factory's blue, any other is edged in 2px and fills on hover */
+[data-look="dusk2"] :is(a.act, button.act, button.fact, button.close, button.copy, .prose .hb-find) { border-width: 2px; border-radius: 6px; box-shadow: none; font-size: var(--text-sm); font-weight: 700; min-height: var(--press); padding-inline: var(--space-2_5); }
+[data-look="dusk2"] :is(a.act, button.act, button.fact, button.close):not(.plain) { height: 34px; }
+[data-look="dusk2"] :is(:is(a, button).act.go[data-alone], button:is(.act, .fact, .fbatch):is(.go, [data-smake])[data-armed="true"]):hover { background: var(--pen-down); border-color: var(--pen-down); }
+
+/* counts and kinds are the site's tags: a pill, its figure bold */
+[data-look="dusk2"] :is(.tally, .gn, .side-new, .cl-kind, .cl-new, .wf-pill) { border-radius: 99px; font-weight: 700; line-height: 1.5; padding-inline: var(--space-2); }
+
+/* a filter is a pill, and the chosen one is filled in Ink, as an open control is in the docs' bar */
+[data-look="dusk2"] :is(.chips button:not(.fclear), button.stat, .fleet .fleetfilters > summary) { border-radius: 99px; border-width: 2px; font-weight: 600; min-height: var(--press); padding-inline: var(--space-2_5); }
+[data-look="dusk2"] :is(.chips button:not(.fclear)[data-on="true"], button.stat[aria-pressed="true"]) { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 700; }
+[data-look="dusk2"] button.stat[aria-pressed="true"] b { color: inherit; }
+/* a finger's reach: the 44px every look gives it */
+@media (pointer: coarse) {
+	:root[data-look="dusk2"] { --press: 44px; }
+	[data-look="dusk2"] :is(.chips button, .how-open) { min-height: 44px; }
+	[data-look="dusk2"] .how-open { min-width: 44px; }
+	[data-look="dusk2"] .side :is(a[data-view], .side-pages a, a.away) { min-height: 44px; }
+}
+
+/* a table is the docs' table: heads in Ink over a 3px rule, and rows with room */
+[data-look="dusk2"] :is(thead th, .prose thead th) { border-bottom: 3px solid var(--rule); color: var(--ink); font-weight: 800; }
+[data-look="dusk2"] thead th button { color: var(--ink); font-weight: 800; }
+@media (max-width: 760px) {
+	/* the Table's heads are a row of sort buttons on a phone, so the rule is the row's */
+	[data-look="dusk2"] .table thead th { border: 0; }
+	[data-look="dusk2"] .table thead tr { border-bottom: 3px solid var(--rule); }
+}
+[data-look="dusk2"] .table tbody tr { height: 44px; }
+[data-look="dusk2"] .table tbody tr.group { background: var(--surface-2); }
+[data-look="dusk2"] .table tbody tr.group th { border-bottom: 0; padding-block: var(--space-1_5); }
+[data-look="dusk2"] .table tbody tr.group[data-group="waiting"] { background: var(--lit-field); }
+[data-look="dusk2"] .table .filters { margin-bottom: var(--space-3); row-gap: var(--space-1_5); }
+/* the Fleet's words run wider here, so its state and its buttons get the room the title gives up */
+[data-look="dusk2"] .fleet .shelf > .scroll > table > thead th:nth-child(1) { min-width: 10.5rem; width: 10.5rem; }
+[data-look="dusk2"] .fleet .shelf > .scroll > table > thead th.col-act { min-width: 14.5rem; width: 14.5rem; }
+[data-look="dusk2"] .fleet td.col-act .cell { grid-template-columns: 6.5rem 6.5rem; }
+[data-look="dusk2"] .fleet td.col-act button.fact { padding-inline: var(--space-1); }
+@media (min-width: 761px) and (max-width: 1239px) {
+	[data-look="dusk2"] .table td.col-title { width: 26%; }
+	[data-look="dusk2"] .table td.col-outcome { width: 34%; }
+	[data-look="dusk2"] .table td.progress { min-width: 0; width: 18%; }
+}
+[data-look="dusk2"] .gn { font-size: var(--text-xs); }
+[data-look="dusk2"] .gh { font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.015em; }
+
+/* Today: its three heads are an Article's, and each family's name rules its rows as a table's head does */
+[data-look="dusk2"] .band .tab h2 { font-size: var(--text-2xl); letter-spacing: -0.03em; }
+[data-look="dusk2"] .band .bico { border-radius: 6px; height: 36px; width: 36px; }
+[data-look="dusk2"] .cfam h3 { border-bottom: 3px solid var(--rule); font-size: var(--text-lg); }
+[data-look="dusk2"] .yrow { min-height: 52px; }
+[data-look="dusk2"] .yrow .clabel { font-weight: 700; }
+/* the words and buttons are wider here: where they would squeeze the advice between them, the buttons take the line under it */
+@media (min-width: 1240px) {
+	[data-look="dusk2"] .yrow:has(.go-wait) { align-items: start; grid-template-areas: "ico who move" ". . act"; grid-template-columns: 22px minmax(9rem, 17rem) minmax(0, 1fr); padding-block: var(--space-2); }
+	[data-look="dusk2"] .yrow:has(.go-wait) .act .act:not(.go, .go-held):first-child { margin-left: calc(-1 * var(--space-1_5)); }
+}
+@media (min-width: 761px) and (max-width: 1239px) {
+	[data-look="dusk2"] .yrow { align-items: start; grid-template-areas: "ico who move" ". . act"; grid-template-columns: 22px minmax(9rem, 14rem) minmax(0, 1fr); padding-block: var(--space-2); }
+	[data-look="dusk2"] .yrow .act { flex-wrap: wrap; }
+	[data-look="dusk2"] .yrow .act .act:not(.go, .go-held):first-child { margin-left: calc(-1 * var(--space-1_5)); }
+}
+
+/* the Board: each Mat a flat pane of the site's tint with white cards on it, and Waiting on you the lit one */
+[data-look="dusk2"] .mat { background: var(--surface-2); border: 0; border-radius: 10px; padding: var(--space-2); }
+[data-look="dusk2"] .mat .tab h2 { font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.015em; }
+[data-look="dusk2"] .mat[data-state] .entry { border-color: transparent; border-radius: 6px; box-shadow: none; }
+[data-look="dusk2"] .mat[data-state] .entry:hover { border-color: var(--line-strong); }
+[data-look="dusk2"] .mat[data-state="waiting"]:has(.entry) { background: var(--lit-field); }
+[data-look="dusk2"] .overview section:is(#current, #shelf, #queue, #waiting, #pull, #merged) { background: var(--surface-2); border: 0; border-radius: 10px; box-shadow: none; padding: var(--space-3) var(--space-4); }
+[data-look="dusk2"] .overview section:is(#current, #shelf, #queue, #waiting, #pull, #merged) > h2 { font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.015em; }
+[data-look="dusk2"] .overview section#waiting:has(li) { background: var(--lit-field); }
+[data-look="dusk2"] .overview h2 { color: var(--ink); font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.015em; }
+/* wherever Quiet washes a line or a box in Waiting on you's amber, the window is half lit: butter, not brown */
+[data-look="dusk2"] .fleet tbody tr:is([data-sstate="handedBack"], [data-sstate]:has(.tmark), :is(.fline, .fwhy, .fres)[data-look]:not([data-lstate="failed"])) { --pw: var(--lit-field); --wash: 34%; --wash-strong: 50%; }
+[data-look="dusk2"] :is(.held, .measures .first, .lb-standing.lb-is-handed) { background: var(--half-lit); border-color: transparent; }
+[data-look="dusk2"] :is(.cfam[data-family="decide"] :is(.fico, .tally)) { background: var(--half-lit); }
+[data-look="dusk2"] .wm-svg g[class].lb-is-handed > a > .wm-box { fill: var(--half-lit); }
+/* what stands on the lit pane itself, not on a card in it, takes the hues that read there */
+[data-look="dusk2"] :is(.table tbody tr.group[data-group="waiting"], .mat[data-state="waiting"]:has(.entry) > .tab, .mat[data-state="waiting"]:has(.entry) .lines > :not(.entry), .overview section#waiting:has(li)) { --accent: var(--field-accent); --ask: var(--field-ask); --bg: var(--lit-field); --fault: var(--field-fault); --h: var(--field-ask); --ink: var(--on-field); --line: var(--field-line); --muted: var(--field-muted); --ring: var(--on-field); color: var(--ink); }
+
+/* boxes of words, code and what lies over the page: flat, at the site's radii */
+[data-look="dusk2"] :is(.held, .notice, .move) { border-radius: 8px; }
+[data-look="dusk2"] pre { border: 0; border-radius: 10px; padding: var(--space-3) var(--space-3_5); }
+[data-look="dusk2"] #feature h2 { font-size: var(--text-2xl); }
+[data-look="dusk2"] #feature h3 { color: var(--ink); font-size: var(--text-lg); font-weight: 800; }
+[data-look="dusk2"] .term-tip { background: var(--tip); box-shadow: var(--shadow-pop); color: var(--on-tip); }
+
+/* Search is the docs': its field the lit window */
+[data-look="dusk2"] .hb-search { border: 0; }
+[data-look="dusk2"] .hb-search-head { --accent: var(--lit-accent); --ink: var(--on-lit); --muted: var(--lit-muted); background: var(--lit); border: 0; border-radius: 12px 12px 0 0; }
+[data-look="dusk2"] .hb-search input { font-weight: 600; height: 60px; }
+
+/* an Article reads as it does on the docs site */
+[data-look="dusk2"] .prose { font-size: var(--text-lg); line-height: 1.6; }
+[data-look="dusk2"] .prose h1 { font-size: var(--text-3xl); line-height: 1.02; margin-bottom: var(--space-6); padding-bottom: var(--space-6); }
+[data-look="dusk2"] .prose :is(h1, h2, h3) code { background: none; letter-spacing: -0.05em; padding: 0; }
+[data-look="dusk2"] .hb-group { color: var(--ink); font-size: var(--text-md); font-weight: 800; }
+/* a map is drawn to measure around 12 and 13px words, so its words keep them */
+[data-look="dusk2"] .wm-svg { --text-xs: 12px; --text-sm: 12.5px; --text-base: 13px; }
+[data-look="dusk2"] .prose h2 { border-top: 0; font-size: var(--text-2xl); line-height: 1.1; margin-top: var(--space-10); padding-top: 0; }
+[data-look="dusk2"] .prose h3 { font-size: var(--text-xl); font-weight: 800; line-height: 1.22; margin-top: var(--space-8); }
+[data-look="dusk2"] .prose code { background: var(--surface-2); border: 0; }
+[data-look="dusk2"] .prose pre { border-radius: 10px; font-size: var(--text-base); padding: var(--space-3) var(--space-3_5); }
