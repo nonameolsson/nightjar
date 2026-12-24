@@ -108,6 +108,15 @@ describe('next steps', () => {
 		expect(got).toContain('on this Feature, remove `needs-info` and add `factory-go`');
 	});
 
+	it('gives a Go handed back over a merged branch three steps: close it, write a new Feature, or build from the base', () => {
+		const got = next.mergedClashStep(names);
+		expect(got).toHaveLength(3);
+		expect(got[0]).toBe('Close this Feature if the merged pull request holds what it asked for.');
+		expect(got[1]).toBe('Or write a new Feature for what is left.');
+		expect(got[2]).toContain("delete this Feature's branch (on the remote, and its worktree)");
+		expect(got[2]).toContain('on this Feature, remove `needs-info` and add `factory-go`');
+	});
+
 	it('sends a person from a Feature whose Tickets all wait to each Blocking Feature first, then to the Go', () => {
 		const got = next.blockedStep(names, [
 			'Give #10 the Go.',
@@ -162,6 +171,16 @@ describe('next steps', () => {
 			expect(got).not.toContain(said);
 		}
 		expect(text(next.loneContractStep(renamed))).toContain('remove `stuck` and add `run-it`');
+	});
+
+	it('tells a person to fix each fault of a Feature that fails the contract as it is taken, then give the Go, with no Signal to change on a Ticket', () => {
+		const got = text(next.featureContractStep(names));
+		expect(got).toContain('1. Fix each fault above on the Ticket or Feature it names.');
+		expect(got).toContain(
+			'2. Then hand it back: on this Feature, remove `needs-info` and add `factory-go`'
+		);
+		expect(got).not.toContain('ready-for-agent');
+		expect(text(next.featureContractStep(renamed))).toContain('remove `stuck` and add `run-it`');
 	});
 
 	it('tells a person to fix a Ticket whose body fails the contract, then hand it back', () => {

@@ -5,8 +5,10 @@ Sometimes you want an answer before you spend: can this Feature's [Tickets](lear
 Run it once you have written a Feature and its Tickets. It finds a library the Tickets need that is not in the lockfile, a command `allowedCommands` does not allow, or a decision the Tickets leave open.
 
 ```bash
-nightjar preflight 42     # buildable, questions, or out of reach with the reason
+nightjar preflight 42
 ```
+
+It answers buildable, questions, or out of reach with the reason.
 
 ## What it does
 
@@ -24,6 +26,6 @@ The build then runs the Preflight after `setup` and before its first Ticket, onl
 
 ## Before the Preflight
 
-A build checks each Ticket against the [Ticket contract](../ticket-contract.md) before it runs the Preflight, and the check costs no Session. When every Ticket the run would start fails it, the build skips the Preflight and hands each Ticket back with the Cause Ticket to fix ([the Go](the-go.md#a-ticket-whose-body-fails-the-contract)). When at least one Ticket meets the contract, the Preflight runs as before. [`nightjar preflight`](reference/cli.md#nightjar-preflight) runs the Preflight alone and does not check the contract.
+A build checks the Feature against the [Ticket contract](../ticket-contract.md) before it runs the Preflight, so a Feature that fails it gets no Preflight ([A Ticket whose body fails the contract](the-go.md#a-ticket-whose-body-fails-the-contract)). [`nightjar preflight`](reference/cli.md#nightjar-preflight) runs the Preflight alone and does not check the contract.
 
 Next: [Learn from failures](retro.md)

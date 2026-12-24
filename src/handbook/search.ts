@@ -36,7 +36,7 @@ export interface SearchResult {
 	readonly whole: number;
 	// how many entries matched in all
 	readonly total: number;
-	// the words searched for, where they are not the words typed: a question's own words ("why", "did", "my") dropped
+	// the words searched for, where they are not the words typed: a question's own words ("why", "did", "my") dropped, or a word put in the Articles' own
 	readonly searched?: string;
 	// the words searched for that no entry holds, where some hold the others
 	readonly missing?: readonly string[];
@@ -207,7 +207,27 @@ export function helpFirst(question: boolean, list: readonly SearchEntry[]): Sear
 		: [...list];
 }
 
-// What a dialog shows for `typed`, at most `limit` hits. The words a question carries ("why", "did", "my") are dropped where something else is typed. First come the entries that hold every word and some in their own words, then those that hold every word only through their Article, situation or terms; where all of those are fewer than six, the entries whose own words hold some of the words come between the two, most first, and those that hold some only that way follow; within each, after a question, an Article of the Help group first. A word of five letters or more that nothing holds is put right where one letter would find it.
+// The Articles' own words for a word readers bring from elsewhere, or none; and a dotted key's parts, as `limits.dailyUsd` is no key but both its words are.
+export function otherWords(word: string): string | undefined {
+	const known = new Map([
+		['bitbucket', 'another tracker'],
+		['delete', 'remove'],
+		['docker', 'sandbox'],
+		['gitlab', 'another tracker'],
+		['jira', 'another tracker'],
+		['linear', 'another tracker'],
+		['monorepo', 'many repos'],
+		['timeout', 'minutes'],
+		['uninstall', 'remove'],
+		['upgrade', 'update'],
+		['windows', 'install']
+	]);
+	return (
+		known.get(word) ?? (/^[^.]+(\.[^.]+)+$/.test(word) ? word.split('.').join(' ') : undefined)
+	);
+}
+
+// What a dialog shows for `typed`, at most `limit` hits. The words a question carries ("why", "did", "my") are dropped where something else is typed. First come the entries that hold every word and some in their own words, then those that hold every word only through their Article, situation or terms; where all of those are fewer than six, the entries whose own words hold some of the words come between the two, most first, and those that hold some only that way follow; within each, after a question, an Article of the Help group first. A word that nothing holds is searched for in the Articles' own words, where there are some (`otherWords`). A word of five letters or more that nothing holds is put right where one letter would find it.
 export function searchFor(
 	entries: readonly SearchEntry[],
 	typed: string,
@@ -281,9 +301,15 @@ export function searchFor(
 			)
 		);
 	}
+	// a word nothing holds that the Articles say another way: search for that instead, and say so
+	const lost = asked.filter((_, i) => (lists[i] ?? []).length === 0);
+	const said = asked.map((w) => (lost.includes(w) ? (otherWords(w) ?? w) : w)).join(' ');
+	if (said !== shown) {
+		const got = searchFor(entries, said, limit);
+		if (got.total > 0) return { ...got, searched: got.searched ?? said };
+	}
 	// each word nothing holds, put right where one letter finds a word the Articles hold
 	let suggest: string | undefined;
-	const lost = asked.filter((_, i) => (lists[i] ?? []).length === 0);
 	if (lost.some((w) => w.length >= 5)) {
 		const seen = new Map<string, number>();
 		for (const e of entries)
@@ -360,6 +386,7 @@ export const SEARCH_FUNCTIONS = {
 	oneOff,
 	ownHolds,
 	helpFirst,
+	otherWords,
 	searchFor,
 	segmentsOf
 };

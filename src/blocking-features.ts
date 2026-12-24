@@ -43,10 +43,10 @@ async function standingOf(
 	return { pull, state: signals.some((s) => GIVEN.has(s)) ? 'queued' : 'no-go' };
 }
 
-// Whether no Ticket of `tickets`, the whole of one Feature's, can be built until a Blocking Feature moves: there is an open Ticket, and every open one waits on `blocked`, what the reader found of them, itself or through an open Ticket of the Feature that does.
+// Whether no Ticket of `tickets`, the whole of one Feature's, can be built until a Blocking Feature moves: there is an open Ticket, and every open one waits on `blocked`, their waits as `blockerWaits` or the reader gives them, itself or through an open Ticket of the Feature that does.
 export function everyTicketWaits(
 	tickets: readonly Ticket[],
-	blocked: readonly BlockedTicket[]
+	blocked: readonly { readonly ticket: Pick<Ticket, 'id'> }[]
 ): boolean {
 	const open = tickets.filter((t) => t.open);
 	const held = new Set(blocked.map((b) => b.ticket.id));

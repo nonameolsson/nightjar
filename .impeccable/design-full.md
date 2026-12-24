@@ -502,5 +502,5 @@ The side's first card, "What it adds to the loop", lists the Steps (each a link 
 - **Don't** give a Mat, a row or a box a shadow, or a card a wide one: depth is a 1px soft shadow at most, and only the drawer is lifted.
 - **Don't** rely on colour alone for state.
 - **Don't** draw a Build's state as a filled shape or in a Standing's silhouette: Build marks are line glyphs (only Queued's dots and Stopped's short bar are small solid forms) and Standing marks are filled shapes (Shelf's hollow ring and Building's half-filled ring are the two that show their edge), so a Fleet line's two states never read as one. Don't give a Standing the "you" disc: Merged is a check.
-- **Don't** add a stored preference beyond a Mat's fold and the theme: the theme switch is the one control the sidebar holds. The sidebar has no collapse button; only the window's width changes its shape.
+- **Don't** add a stored preference beyond a Mat's fold, the theme and the look: the look and theme switches are the only controls the sidebar holds. The sidebar has no collapse button; only the window's width changes its shape.
 - **Don't** add a hue outside the set of the five states plus the Indigo accent (focus, selection, the caret).

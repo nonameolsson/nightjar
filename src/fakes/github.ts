@@ -13,7 +13,7 @@ export function oneEscape(): FakeGitHub {
 	});
 	const ticket = github.issue({
 		title: 'Share the escape',
-		body: '',
+		body: '## Acceptance criteria\n\n- [ ] It works',
 		state: 'open',
 		labels: ['ready-for-agent'],
 		assignees: ['ann']

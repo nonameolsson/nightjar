@@ -411,6 +411,24 @@ describe('Today', () => {
 			]);
 			expect(yours).toContain('>Open pull request</a>');
 			expect(yours).not.toContain('data-id="14"');
+			// each one's drawer says the row's move, with its action, and never to merge what cannot merge yet
+			for (const [id, move, go] of [
+				['11', 'Resolve the conflict on the branch, then give the Go again.', true],
+				['12', 'Fix the failing Pull checks on the pull request.', false],
+				[
+					'13',
+					'Answer the request for changes on the pull request, or give the Go to have Nightjar try again.',
+					true
+				]
+			] as const) {
+				const drawer =
+					html.split(`<div data-drawer="${id}">`)[1]?.split('<div data-drawer=')[0] ?? '';
+				expect(yours, id).toContain(move);
+				expect(drawer, id).toContain(`<p>${move}</p>`);
+				expect(drawer, id).not.toContain('then merge it');
+				expect(drawer.includes(`aria-label="Give the Go to #${id} on GitHub"`), id).toBe(go);
+				expect(drawer, id).toContain('>Open pull request</a>');
+			}
 		});
 
 		it('keeps a Feature handed back with an open pull request in Your move, in its hand-back Cause’s group, with the pull request as its action, and its drawer says the hand-back’s move', async () => {
@@ -537,6 +555,33 @@ describe('Today', () => {
 			expect(yours).toContain('<p class="empty">Nothing needs you.</p>');
 			expect(yours).not.toContain('class="cgroup"');
 			expect(yours).toContain('<h2 id="band-yours">Your move</h2><i class="tally">0</i>');
+		});
+
+		it('names, under Not building, each item with the Go that a run will not build, as doctor does, each linked to its item on the Tracker', async () => {
+			const t = new FakeTracker('ann', () => at);
+			t.add({ id: '10', title: 'Child of 9' })
+				.add({ id: '9', title: 'Export', signals: ['go'], children: ['10'] })
+				.add({ id: '11', title: 'Dashboards', assignees: ['bob'], signals: ['go'] })
+				.add({ id: '12', title: 'Mine', assignees: ['ann'], signals: ['go'] });
+			const html = await page(new FakeCodeHost(), t, [], GITHUB);
+			const yours = bandOf(html, 'yours');
+			expect(yours).toContain('Not building <i class="tally">2</i>');
+			expect(yours).toContain('<article class="yrow" data-cause="unknown" data-not-building="9">');
+			expect(yours).toContain('href="https://github.com/o/app/issues/9"');
+			expect(yours).toContain('carries the Go but is assigned to nobody; assign it to yourself');
+			expect(yours).toContain('carries the Go but is assigned to @bob; a run of theirs builds it');
+			// #12 is the person's own and builds, so it is not listed
+			expect(yours).not.toContain('data-not-building="12"');
+			expect(yours).not.toContain('Nothing needs you');
+			// the count is of Features that wait on the person, which these are not
+			expect(yours).toContain('<h2 id="band-yours">Your move</h2><i class="tally">0</i>');
+		});
+
+		it('says nothing of Not building when every item with the Go builds', async () => {
+			const t = new FakeTracker('ann', () => at);
+			t.add({ id: '12', title: 'Mine', assignees: ['ann'], signals: ['go'] });
+			const yours = bandOf(await page(new FakeCodeHost(), t, [], GITHUB), 'yours');
+			expect(yours).not.toContain('Not building');
 		});
 
 		it('keeps the band in its amber while it holds a row', () => {

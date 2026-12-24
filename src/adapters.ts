@@ -43,6 +43,7 @@ import {
 import { requiresSignedCommits } from './github/signed-commits.js';
 import { sweepRepoFaults } from './github/sweep-repos.js';
 import { GitHubTracker } from './github/tracker.js';
+import { oneRepo, type RepoReach } from './repo-line.js';
 import type { SignalNames } from './signals.js';
 import { branchPrefixesOf } from './worktree.js';
 import {
@@ -130,6 +131,16 @@ export async function personOf(
 	return me;
 }
 
+// The repos a run in this checkout builds in (docs/adr/0022), as `nightjar doctor` and `nightjar ui` read them to tell which Features it skips; null when the Code host names no repo.
+export function reachOf(
+	adapters: Pick<Adapters, 'repoName' | 'sibling' | 'ownerReach'>
+): RepoReach | null {
+	const own = adapters.repoName;
+	if (own === null) return null;
+	if (adapters.sibling === undefined) return oneRepo(own);
+	return { own, others: true, ...(adapters.ownerReach === undefined ? {} : { owner: true }) };
+}
+
 // The checks a Sweep must pass before any of its Features is made.
 export interface SweepChecks {
 	// one line for each listed repo that cannot have its Feature yet, naming it and why; empty when every one can
@@ -180,6 +191,8 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 	const explorations = tracker.explorations?.bind(tracker);
 	const addMark = tracker.addMark?.bind(tracker);
 	const mirrorStanding = tracker.mirrorStanding?.bind(tracker);
+	const carryingGo = tracker.carryingGo?.bind(tracker);
+	const goGivenBy = tracker.goGivenBy?.bind(tracker);
 	return {
 		me: () => tracker.me(),
 		assignedFeatures: (person) => tracker.assignedFeatures(person),
@@ -206,6 +219,8 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 		...(explorations === undefined ? {} : { explorations }),
 		...(addMark === undefined ? {} : { addMark }),
 		...(mirrorStanding === undefined ? {} : { mirrorStanding }),
+		...(carryingGo === undefined ? {} : { carryingGo }),
+		...(goGivenBy === undefined ? {} : { goGivenBy }),
 		...(tracker.loneIssues === undefined ? {} : { loneIssues: tracker.loneIssues }),
 		...(tracker.owner === undefined ? {} : { owner: tracker.owner })
 	};

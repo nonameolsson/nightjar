@@ -37,11 +37,16 @@ To make a Ticket wait for another, link them on the Tracker: **blocked by** on G
 
 ### When a Ticket breaks the contract
 
-Nightjar checks each Ticket before it starts, and that costs nothing. A Ticket is handed back with [`needs-info`](articles/reference/signals.md#needs-info) and a comment that lists each fault when it has:
+Nightjar checks a Feature as soon as it takes it, and that costs nothing. The Feature is handed back with [`needs-info`](articles/reference/signals.md#needs-info) and a comment that lists each fault when a Ticket has:
 
 - no acceptance criteria;
 - a `**Model:**` or `**Effort:**` line with no value;
 - a `**Takes:**` line in neither of its two forms.
+
+The rest of what [`nightjar doctor 42`](articles/reference/cli.md#nightjar-doctor) finds hands it back too, with two exceptions:
+
+- A Ticket blocked by a Ticket of another Feature waits for that Feature.
+- A Ticket without the ready Signal is skipped while another Ticket can be built.
 
 Nightjar never edits the issue. How to hand it back is in [A Ticket whose body fails the contract](articles/the-go.md#a-ticket-whose-body-fails-the-contract).
 
@@ -112,7 +117,9 @@ The names below are the defaults. You give the Go, and Nightjar sets the rest.
 | --- | --- | --- |
 | [`nightjar create`](articles/reference/cli.md#nightjar-create) makes them | none | [`ready-for-agent`](articles/reference/signals.md#ready-for-agent) on |
 | You assign the Feature to yourself and give the Go | [`factory-go`](articles/reference/signals.md#factory-go) on | |
+| A trusted person gave a Ticket the Go, and a run [moves it](articles/the-go.md#a-go-on-a-ticket) | [`factory-go`](articles/reference/signals.md#factory-go) on | [`factory-go`](articles/reference/signals.md#factory-go) off |
 | Nightjar takes it | [`agent-working`](articles/reference/signals.md#agent-working) on, [`factory-go`](articles/reference/signals.md#factory-go) off | |
+| The Feature breaks the contract as Nightjar takes it | [`needs-info`](articles/reference/signals.md#needs-info) on, [`agent-working`](articles/reference/signals.md#agent-working) off | |
 | A Ticket is being built | | [`agent-working`](articles/reference/signals.md#agent-working) on |
 | A Ticket is built | | [`agent-working`](articles/reference/signals.md#agent-working) off |
 | A Ticket is handed back | | [`needs-info`](articles/reference/signals.md#needs-info) on, [`ready-for-agent`](articles/reference/signals.md#ready-for-agent) and [`agent-working`](articles/reference/signals.md#agent-working) off |

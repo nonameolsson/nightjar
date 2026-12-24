@@ -1,6 +1,7 @@
 // The docs pages' drawings, flat SVG in the showcase page's world (website/index.html, ADR 0061): the nightjar on the factory roof. The bird is a file of its own, bird.svg beside this one, so a page does not carry its hundred shapes; the site ships it awake and asleep, and each drawing places it where the showcase page's roof has it.
 import { readFileSync } from 'node:fs';
 import { escape, html, type Html } from '../../src/html.js';
+import { hidePart } from '../../src/ui-look.js';
 
 // The part of the night a page belongs to, which gives it its sky: you write in the evening, Nightjar builds at night, you look in the morning, and the reference is the factory itself.
 export type Sky = 'evening' | 'night' | 'morning' | 'factory';
@@ -30,11 +31,9 @@ export const BIRD_ASLEEP = 'bird-asleep.svg';
 // bird.svg holds the eye and the closed lid; each file the site ships hides one of them.
 export function birdFiles(): { readonly path: string; readonly html: string }[] {
 	const drawn = readFileSync(new URL('./bird.svg', import.meta.url), 'utf8');
-	const without = (part: 'eye' | 'lid') =>
-		drawn.replace(`class="${part}"`, `class="${part}" display="none"`);
 	return [
-		{ path: BIRD, html: without('lid') },
-		{ path: BIRD_ASLEEP, html: without('eye') }
+		{ path: BIRD, html: hidePart(drawn, 'lid') },
+		{ path: BIRD_ASLEEP, html: hidePart(drawn, 'eye') }
 	];
 }
 

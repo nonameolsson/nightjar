@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright';
 import { z } from 'zod';
-import { ARTICLES, INDEX, OUT } from './build.js';
+import { ARTICLES, closesWithNext, INDEX, OUT } from './build.js';
 import { SAMPLE, Samples, shortfalls } from './contrast.js';
 import {
 	plain,
@@ -272,7 +272,12 @@ const CHECKS: readonly Check[] = [
 			await page.keyboard.type(typed);
 			const note = dialog.locator('p.note').first();
 			await note.waitFor({ state: 'visible' });
-			assert.equal(await note.textContent(), `Nothing matches “${typed}”.`);
+			// it says Loading… until search.json is there
+			await until(
+				async () => (await note.textContent()) === `Nothing matches “${typed}”.`,
+				'search to say nothing matches'
+			);
+			await dialog.getByRole('link', { name: 'Troubleshooting', exact: true }).waitFor();
 			assert.equal(await dialog.locator('li[role="option"]').count(), 0);
 			// the first Escape clears the field and keeps the dialog open; the next closes it
 			await page.keyboard.press('Escape');
@@ -288,6 +293,27 @@ const CHECKS: readonly Check[] = [
 					)) === true,
 				'focus to return to the Search button'
 			);
+		}
+	},
+	{
+		name: 'at 390px wide search closes with its Close button',
+		run: async (site) => {
+			const page = await newPage(site, { viewport: { width: 390, height: 844 } });
+			await page.goto(site.url('install/'));
+			await page.locator('.top .search-open').click();
+			const dialog = page.locator('dialog.search-dialog');
+			await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+			await dialog.waitFor({ state: 'hidden' });
+		}
+	},
+	{
+		name: 'a long list of headings shows the entries of the section being read alone',
+		run: async (site) => {
+			const page = await newPage(site, { viewport: { width: 1280, height: 800 } });
+			await page.goto(site.url('factory-json/#limits'));
+			const entry = (name: string) => page.locator('.toc').getByRole('link', { name, exact: true });
+			await entry('limits.ticketUsd').waitFor({ state: 'visible' });
+			assert.equal(await entry('review.usd').isVisible(), false, 'another section is unfolded');
 		}
 	},
 	{
@@ -551,9 +577,10 @@ const CHECKS: readonly Check[] = [
 			const page = await newPage(site, { viewport: { width: 1280, height: 900 } });
 			await page.goto(site.root(''));
 			const button = page.locator('#again');
-			assert.equal(await button.textContent(), 'Pause the night');
+			// by its whole name, as a screen reader says it: only its first word is drawn
+			await page.getByRole('button', { name: 'Pause the night', exact: true }).waitFor();
 			await button.click();
-			assert.equal(await button.textContent(), 'Play on');
+			await page.getByRole('button', { name: 'Play the night', exact: true }).waitFor();
 			const held = await page.locator('#hour').textContent();
 			await page.waitForTimeout(2000);
 			assert.equal(await page.locator('#hour').textContent(), held);
@@ -631,7 +658,9 @@ const CHECKS: readonly Check[] = [
 				await page.goto(site.url(`${a.folder}/`));
 				const shown = squash((await page.locator('main').textContent()) ?? '');
 				const article = readArticle(a.file, readFileSync(a.file, 'utf8'));
-				for (const text of [plain(article.title), ...blockTexts(article.blocks)])
+				// a closing `Next:` line is the button at the page's foot
+				const blocks = closesWithNext(article) ? article.blocks.slice(0, -1) : article.blocks;
+				for (const text of [plain(article.title), ...blockTexts(blocks)])
 					assert.ok(
 						shown.includes(squash(text)),
 						`${a.file}: "${squash(text).slice(0, 80)}" is missing`

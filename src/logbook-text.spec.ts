@@ -31,12 +31,28 @@ describe('decisionText', () => {
 			],
 			[{ kind: 'setup', command: 'npm ci', ok: false }, 'Setup `npm ci` failed'],
 			[
+				{ kind: 'catchUp', end: 'merged', base: 'origin/main' },
+				"Catch-up: took in origin/main, which holds the branch's merged pull request"
+			],
+			[
+				{ kind: 'catchUp', end: 'conflicts', base: 'origin/main' },
+				"Catch-up clashed: the branch's merged pull request is in origin/main, and what the branch did since conflicts with it"
+			],
+			[
+				{ kind: 'catchUp', end: 'none', base: 'origin/main' },
+				"Catch-up: nothing to take in from origin/main for the branch's merged pull request"
+			],
+			[
 				{ kind: 'baseMerge', end: 'merged', base: 'origin/main' },
 				'Base merge: took in origin/main, which the branch was behind'
 			],
 			[
 				{ kind: 'baseMerge', end: 'undone', base: 'origin/main' },
 				'Base merge undone: merging origin/main would conflict, so the build went on from the branch as it stood'
+			],
+			[
+				{ kind: 'baseMerge', end: 'undone', base: 'origin/main', handedBack: true },
+				"Base merge undone: merging origin/main would conflict, and the branch's merged pull request is not taken in, so the Go was handed back"
 			],
 			[
 				{ kind: 'setup', command: 'npm ci', ok: true, again: 'check', checkAfter: 'green' },
@@ -504,6 +520,14 @@ describe('decisionText', () => {
 			[
 				{ kind: 'standingGo', source: 'sentry', owner: 'someone' },
 				'The Source sentry gave the standing Go and assigned it to someone'
+			],
+			[
+				{ kind: 'goMoved', from: '41', by: 'cat' },
+				'Moved the Go cat gave Ticket #41 to this Feature, which a run builds'
+			],
+			[
+				{ kind: 'goMoved', from: '41', by: 'cat', already: true },
+				'Took the Go cat gave Ticket #41 off it: this Feature already carried the Go'
 			],
 			[
 				{ kind: 'handed', to: 'human', why: 'needs a login' },

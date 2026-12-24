@@ -24,6 +24,7 @@
 	--link: light-dark(#2233c4, #ffd766);
 	--tint: light-dark(#fdebef, #3a0c1e);
 	--rule: light-dark(#f3d5db, #55182f);
+	--edge: light-dark(rgb(63 10 31 / 0.24), rgb(0 0 0 / 0.6));
 	--panel: light-dark(#fff, #3a0c1e);
 	--gut: clamp(20px, 4vw, 56px);
 	/* in rem, so it grows with the reader's text */
@@ -227,6 +228,8 @@ button:hover {
 	background: var(--panel);
 	color: var(--ink);
 	padding: 0 14px;
+	/* in dark its fill is near the bar's own */
+	box-shadow: inset 0 0 0 2px light-dark(transparent, var(--on));
 }
 .find:hover {
 	background: var(--tint);
@@ -364,7 +367,7 @@ kbd {
 .front ul {
 	list-style: none;
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 10px;
 	margin-top: 28px;
 }
@@ -388,6 +391,15 @@ kbd {
 	letter-spacing: -0.02em;
 	margin-bottom: 8px;
 	text-wrap: balance;
+}
+/* the first two are the way in; the panes after them are other ways to do the same */
+.front li:nth-child(n + 3) {
+	min-height: 0;
+	padding-block: 16px 18px;
+}
+.front li:nth-child(n + 3) h3 {
+	font-size: 1.1875rem;
+	margin-bottom: 4px;
 }
 .front h3 a {
 	text-decoration: none;
@@ -716,6 +728,10 @@ kbd {
 .toc .sub a {
 	padding-left: 34px;
 }
+/* a long list: a section's entries show while it is read */
+.toc.long .sub:not([data-open]) {
+	display: none;
+}
 .toc a:hover {
 	color: var(--ink);
 	text-decoration: underline;
@@ -900,6 +916,9 @@ kbd {
 	padding-right: 6px;
 	min-height: 52px;
 }
+.code.one.file pre {
+	border-radius: 10px 0 0 10px;
+}
 .code.one pre {
 	flex: 1;
 	padding-block: 12px;
@@ -907,6 +926,19 @@ kbd {
 .code.one button {
 	position: static;
 	flex: none;
+}
+/* a shadow at an edge says there is more past it: the two covers scroll with the content and hide it at the end */
+.scroll,
+.code pre {
+	--over: var(--paper);
+	background:
+		linear-gradient(to right, var(--over) 50%, transparent) 0 0 / 40px 100% no-repeat local,
+		linear-gradient(to left, var(--over) 50%, transparent) 100% 0 / 40px 100% no-repeat local,
+		linear-gradient(to right, var(--edge), transparent) 0 0 / 16px 100% no-repeat scroll,
+		linear-gradient(to left, var(--edge), transparent) 100% 0 / 16px 100% no-repeat scroll;
+}
+.code pre {
+	--over: var(--tint);
 }
 .scroll {
 	overflow-x: auto;
@@ -1129,9 +1161,18 @@ li[id^='term-']:target {
 .search-dialog::backdrop {
 	background: rgb(63 10 31 / 0.72);
 }
+.search-head {
+	display: flex;
+	background: var(--butter);
+}
+.search-close {
+	display: none;
+	flex: none;
+	align-self: center;
+	margin-right: 10px;
+}
 .search-dialog input {
-	display: block;
-	width: 100%;
+	flex: 1;
 	padding: 20px 22px;
 	font: inherit;
 	font-size: 1.2rem;
@@ -1152,6 +1193,9 @@ li[id^='term-']:target {
 	max-height: 56vh;
 	overflow-y: auto;
 	padding: 8px;
+}
+.search-dialog ul:empty {
+	display: none;
 }
 .search-dialog ul ul {
 	max-height: none;
@@ -1189,7 +1233,7 @@ li[id^='term-']:target {
 	text-underline-offset: 0.2em;
 }
 .search-dialog .note {
-	padding: 12px 22px 4px;
+	padding: 12px 22px;
 	color: var(--soft);
 	font-weight: 400;
 }
@@ -1241,9 +1285,6 @@ li[id^='term-']:target {
 	}
 }
 @media (max-width: 960px) {
-	.front ul {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
 	.pitch,
 	.route .in,
 	.sign {
@@ -1296,13 +1337,30 @@ li[id^='term-']:target {
 		min-height: 0;
 	}
 	.words {
-		padding-block: 16px 170px;
+		padding-block: 14px 72px;
 	}
-	.perch {
-		width: 290px;
+	.head .perch {
+		width: 132px;
+	}
+}
+@media (max-width: 640px), (hover: none) {
+	.search-close {
+		display: block;
 	}
 }
 @media (max-width: 640px) {
+	/* three columns fit a phone */
+	th,
+	td {
+		min-width: 6em;
+		padding-right: 14px;
+	}
+	/* a command is read whole */
+	.code.one pre {
+		white-space: pre-wrap;
+		background: none;
+		overflow-wrap: anywhere;
+	}
 	kbd,
 	.find span {
 		display: none;

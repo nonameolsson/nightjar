@@ -198,9 +198,11 @@ import {
 } from './ui-fleet-actions.js';
 import { why } from './say.js';
 import { watchSweeps, type SweepRead, type SweepsKnown } from './ui-sweeps.js';
+import { NOT_BUILDING, type NotBuilding } from './not-building.js';
 import {
 	watchTracker,
 	type FeatureDetail,
+	type NotBuildingRead,
 	type Taken,
 	type SignalWriter,
 	type TrackerLists,
@@ -304,6 +306,7 @@ import { viewPatch, viewPatched } from './view-patch.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
 import { CHANGELOG_PATH, changelogMain, shippedChangelog } from './ui-changelog.js';
+import { lookAnswer } from './ui-look.js';
 import { packageVersion, VERSION_FUNCTIONS } from './version.js';
 import * as docsSearch from './handbook/search.js';
 import {
@@ -325,7 +328,7 @@ export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
 
 // What lets the browser install the page as an app (`ui-app.ts`), and the colour of that window's bar in each scheme
-// The theme switch's script runs here, in the head, so a held theme is set before the body is drawn (src/browser/theme.ts)
+// The switches' script runs here, in the head, so a held theme or look is set before the body is drawn (src/browser/theme.ts)
 const THEME_SCRIPT = browserScript('theme');
 const APP_HEAD = joinHtml([
 	html`<link rel="manifest" href="${MANIFEST_PATH}">`,
@@ -421,6 +424,8 @@ type Lists =
 			readonly taken: ReadonlyMap<string, Taken> | undefined;
 			// the Blocking Features each Feature waits on, by its id, as the Tracker read found them; undefined with no Tracker read
 			readonly blocking: ReadonlyMap<string, readonly string[]> | undefined;
+			// the items that carry the Go and that a run will not build, as the Tracker read found them, or why it could not; absent with no Tracker read, and when there are none
+			readonly notBuilding?: NotBuildingRead | undefined;
 	  }
 	// what the page says in their place
 	| { readonly known: false; readonly empty: Html };
@@ -448,7 +453,8 @@ function listsOf(view: FactoryView, tracker: TrackerLists | undefined, opens: bo
 			at: last.at,
 			opens,
 			taken: last.taken,
-			blocking: last.blocking
+			blocking: last.blocking,
+			notBuilding: last.notBuilding
 		};
 	}
 	if (on) {
@@ -2501,7 +2507,15 @@ function moveAction(card: Card, links: Links): Html {
 			}
 			if (a.next === 'nightjar')
 				return html`<p>Nightjar still has work on it: its Pull checks, a request for changes or a Publish.</p>${link}${facts}`;
-			if (p.open?.changes === true) return html`<p>${CHANGES_REQUESTED}</p>${link}${facts}`;
+			// one Today counts in Your move with no hand-back says its Cause's move and gives its action, as its row does: a review comes after the conflict, the red Pull checks or the failed Build
+			if (asksOfYou(p)) {
+				const cause = pullCause(p);
+				const move =
+					cause === 'unknown'
+						? 'Look into why the last build failed, then give the Go again.'
+						: causeWords(cause).move;
+				return html`<p>${escape(move)}</p>${causeActions(p, cause, null, false, links, { opens: false })}${link}${facts}`;
+			}
 			return html`<p>Review the pull request, then merge it.</p>${link}${facts}`;
 		}
 		case 'merged':
@@ -3172,12 +3186,46 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 			return held.length === 0 ? [] : [causeFamily(family, name, held)];
 		})
 	);
+	const notBuilding = lists.known ? notBuildingGroup(lists.notBuilding, links) : html``;
 	let note: Html | '' = '';
 	if (!lists.known) note = lists.empty;
 	else if (!all.waitingRead) note = html`<p class="empty">not read yet</p>`;
-	else if (groups === '') note = html`<p class="empty">Nothing needs you.</p>`;
+	else if (groups === '' && notBuilding === '')
+		note = html`<p class="empty">Nothing needs you.</p>`;
 	const count = yourMoveCount(all, lists) ?? null;
-	return html`<section class="band" data-band="yours" aria-labelledby="band-yours">${bandHead(html`yours`, html`Your move`, count)}<div class="causes">${note}${groups}</div></section>`;
+	return html`<section class="band" data-band="yours" aria-labelledby="band-yours">${bandHead(html`yours`, html`Your move`, count)}<div class="causes">${note}${groups}${notBuilding}</div></section>`;
+}
+
+// One item that carries the Go and that a run will not build: its id and title (linked to the item on the Tracker where the page can), then the reason and the fix, as `nightjar doctor` says them.
+function notBuildingRow(item: NotBuilding, links: Links): Html {
+	const href = links.issue(item.id);
+	const named = html`${escape(idText(item.id))} ${escape(item.title)}`;
+	const who =
+		href === null
+			? named
+			: html`<a href="${escape(href)}" ${EXTERNAL} aria-label="${escape(`${idText(item.id)} on ${onTracker(links)}`)}">${named}</a>`;
+	return html`<article class="yrow" data-cause="unknown" data-not-building="${escape(item.id)}"><i class="cico" aria-hidden="true"></i><p class="who">${who}</p><p class="move" title="${escape(item.why)}">${escape(item.why)}</p></article>`;
+}
+
+// Today's Not building group, in Your move: the same items `nightjar doctor` lists under that heading, which carry the Go and which a run will not build, each with its reason and fix. Empty when there are none. A Tracker that cannot list the ones not assigned to the person says so under the rows, or alone with no row, and a read that failed says why: neither shows as an empty list.
+function notBuildingGroup(read: NotBuildingRead | undefined, links: Links): Html {
+	if (read === undefined) return html``;
+	const group = (tally: Html, body: Html) =>
+		html`<div class="cfam" data-family="decide" role="group" aria-labelledby="family-not-building"><h3 id="family-not-building"><i class="fico" aria-hidden="true"></i>${escape(NOT_BUILDING)}${tally}</h3>${body}</div>`;
+	if ('unread' in read)
+		return group(
+			html``,
+			html`<p class="meta">Could not read which items with the Go will not build: ${escape(read.unread)}</p>`
+		);
+	const rows = read.items.map((item) => notBuildingRow(item, links));
+	const unseen = read.cannotSee
+		? html`<p class="meta">This Tracker cannot list the items that carry the Go and are not assigned to you, so none of those is named here.</p>`
+		: html``;
+	if (rows.length === 0) return read.cannotSee ? group(html``, unseen) : html``;
+	return group(
+		html` <i class="tally">${rows.length}</i>`,
+		html`<div class="rows">${joinHtml(rows)}</div>${unseen}`
+	);
 }
 
 // A Feature's card in Done carries when it finished, which the page script holds against the window
@@ -3934,7 +3982,7 @@ function drawPanels(
 		html`
 `
 	);
-	const counts = sideCountsOf(all, lists, repos, fleet);
+	const counts = sideCountsOf(view, all, lists, repos, fleet);
 	const panels = joinHtml(
 		[
 			header(lastRepo(ledgerPath(root)) ?? basename(root), view, tracker, code),
@@ -3982,7 +4030,8 @@ function sideCountsNow(
 	fleet: FleetOptions
 ): SideCounts {
 	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
-	return sideCountsOf(all, lists, fleetRepos(root, view, all, links, tracker, fleet), fleet);
+	const repos = fleetRepos(root, view, all, links, tracker, fleet);
+	return sideCountsOf(view, all, lists, repos, fleet);
 }
 
 // Where a page stands in the sidebar: the page itself (`views`), whose script marks the view in view; a Workflow page or its 404 (`workflows`); the Changelog (`changelog`); or a page of one Feature or Session (`none`), which marks no entry
@@ -3998,6 +4047,8 @@ const NEW_MARK = html`<span class="side-new" data-new hidden><span aria-hidden="
 export interface SideCounts {
 	readonly moves: number;
 	readonly look: number;
+	// whether the run builds now, for the bird on the Dusk look's roof (src/styles/dusk.css); the run header says it in words
+	readonly building?: boolean;
 	// the run's repos, in the order the Repos section lists them (`sideRepos`); left out, the run has the one repo and the sidebar no Repos section
 	readonly repos?: readonly SideRepo[];
 }
@@ -4036,6 +4087,7 @@ function sideRepos(repos: readonly FleetRepo[], input: Parameters<typeof toLookA
 }
 
 function sideCountsOf(
+	view: FactoryView,
 	all: Features,
 	lists: Lists,
 	repos: readonly FleetRepo[],
@@ -4045,6 +4097,7 @@ function sideCountsOf(
 	return {
 		moves: yourMoveCount(all, lists) ?? 0,
 		look: toLookAtOf(input),
+		building: runState(view) === 'watching',
 		repos: sideRepos(repos, input)
 	};
 }
@@ -4102,10 +4155,15 @@ function repoSlot(repo: SideRepo): Html {
 	return html`<span data-count="${escape(repoKey(repo.name))}" data-look="${repo.look}">${body}</span>`;
 }
 
+// The run's slot in the sidebar's foot: no count and nothing to see or hear, a mark the Dusk look's bird is awake by
+const runSlot = (counts: SideCounts): Html =>
+	html`<span data-count="run" hidden>${counts.building === true ? html`<i data-building></i>` : html``}</span>`;
+
 // The slots of every count, as one part of an event beside the top and the main; each slot is found on the page by its key, so a count joins by getting a slot here and on its entry
 const sideCountsPart = (counts: SideCounts): Html =>
 	joinHtml([
 		...SIDE_SLOT_KEYS.map((key) => countSlot(key, counts)),
+		runSlot(counts),
 		// a run with one repo has no Repos section, so no slot for it either
 		...((counts.repos ?? []).length > 1 ? (counts.repos ?? []) : []).map(repoSlot)
 	]);
@@ -4132,20 +4190,32 @@ function repoSection(repos: readonly SideRepo[]): { list: Html; pick: Html } {
 	};
 }
 
-// The theme switch at the sidebar's foot: System (the machine's scheme), Light or Dark, kept in the browser (src/browser/theme.ts); each a pressed button with its words for a screen reader and its title
+// The two switches at the sidebar's foot, kept in the browser (src/browser/theme.ts), each choice a pressed button: the look, Quiet (DESIGN.md's own) or Dusk (the docs site's), in words; and the theme, System (the machine's scheme), Light or Dark, each an icon with its word for a screen reader and its title
+const LOOKS = [
+	['quiet', 'Quiet'],
+	['dusk', 'Dusk']
+] as const;
 const THEMES = [
 	['system', 'System'],
 	['light', 'Light'],
 	['dark', 'Dark']
 ] as const;
+const pressed = (first: boolean) => (first ? 'true' : 'false');
+const LOOK_SWITCH = html`<div class="theme look" role="group" aria-label="Look">${joinHtml(
+	LOOKS.map(
+		([key, word]) =>
+			html`<button type="button" data-look-set="${key}" aria-pressed="${pressed(key === 'quiet')}">${word}</button>`
+	)
+)}</div>`;
 const THEME_SWITCH = html`<div class="theme" role="group" aria-label="Theme">${joinHtml(
 	THEMES.map(
 		([key, word]) =>
-			html`<button type="button" data-theme-set="${key}" aria-pressed="${key === 'system' ? 'true' : 'false'}" title="${word} theme"><span class="sr">${word}</span></button>`
+			html`<button type="button" data-theme-set="${key}" aria-pressed="${pressed(key === 'system')}" title="${word} theme"><span class="sr">${word}</span></button>`
 	)
 )}</div>`;
+const SWITCHES = html`<div class="side-switches">${LOOK_SWITCH}${THEME_SWITCH}</div>`;
 
-// The one navigation of every page, down its left side (a top bar on a narrower window): the mark, the views, the pages, and at its foot the Tracker and the Code host, which open elsewhere, and the theme switch. From a page of its own, a view links to the page with its hash. A view with a count carries its slot.
+// The one navigation of every page, down its left side (a top bar on a narrower window): the mark, the views, the pages, and at its foot the Tracker and the Code host, which open elsewhere, and the look and theme switches. From a page of its own, a view links to the page with its hash. A view with a count carries its slot.
 function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 	const here = place === 'views';
 	const repos = repoSection(counts.repos ?? []);
@@ -4161,7 +4231,7 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 		away(links.issues, html`Tracker`, `Open the Features and Tickets on ${onTracker(links)}`),
 		away(links.pulls, html`Pull requests`, 'Open the pull requests on the Code host')
 	]);
-	const foot = html`<div class="side-foot">${out === '' ? html`` : html`<ul aria-label="Elsewhere">${out}</ul>`}${THEME_SWITCH}</div>`;
+	const foot = html`<div class="side-foot">${out === '' ? html`` : html`<ul aria-label="Elsewhere">${out}</ul>`}${SWITCHES}${runSlot(counts)}</div>`;
 	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p>${repos.pick}<div class="side-in"><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li><li><a href="${CHANGELOG_PATH}" data-running="${escape(RUNNING)}"${place === 'changelog' ? ' aria-current="page"' : ''}>Changelog${NEW_MARK}</a></li></ul>${foot}</div></nav>`;
 }
 
@@ -5285,7 +5355,7 @@ export function handbookPage(
 	from: string | null,
 	links: Links = NO_LINKS
 ): { status: number; page: string } {
-	const got = handbookContent(shippedHandbook(), slug, from ?? '/', THEME_SWITCH);
+	const got = handbookContent(shippedHandbook(), slug, from ?? '/', SWITCHES);
 	// the content is named for what it holds, the Article, so it is not a second landmark called Handbook beside the sidebar
 	const page = shell(got.title, html`Article`, got.main, links, {
 		side: got.side,
@@ -5779,7 +5849,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		res.writeHead(status, {
 			'content-type': 'text/html; charset=utf-8',
 			'cache-control': 'no-store',
-			'content-security-policy': html`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src data:; manifest-src 'self'`
+			'content-security-policy': html`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src 'self' data:; font-src 'self'; manifest-src 'self'`
 		});
 	// the app's manifest and icons, drawn once
 	const icons = new Map<string, Buffer>();
@@ -6019,6 +6089,14 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				'x-content-type-options': 'nosniff'
 			});
 			res.end(req.method === 'HEAD' ? undefined : icon(pathOf(req.url)));
+		} else if (lookAnswer(pathOf(req.url)) !== null) {
+			const file = lookAnswer(pathOf(req.url));
+			res.writeHead(200, {
+				'content-type': file?.type,
+				'cache-control': 'max-age=86400',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(req.method === 'HEAD' ? undefined : file?.body);
 		} else if (req.url === '/events') {
 			listen(res, '/', panelsNow);
 		} else if (o.feature !== undefined && pathOf(req.url) === FEATURE_PATH) {

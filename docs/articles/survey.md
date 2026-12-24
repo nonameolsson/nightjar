@@ -3,10 +3,13 @@
 Which code has grown hard to change? A **Survey** ranks up to five refactors of your repo, each as a [Feature](learn/features-and-tickets.md) file you can build. It changes no code.
 
 ```bash
-nightjar survey            # writes the top one to .factory/plans/survey-<date>.md for you to read
-nightjar survey src/ui     # looks at that folder (or file) only
-nightjar survey --create   # also makes the top one on the Tracker, with no Signal
+nightjar survey
 ```
+
+It writes the top one to `.factory/plans/survey-<date>.md` for you to read. Two things change what it does:
+
+- **A path**, as in [`nightjar survey src/ui`](reference/cli.md#nightjar-survey), looks at that folder or file only.
+- **[`--create`](reference/cli.md#nightjar-survey)** also makes the top one on the Tracker, with no Signal.
 
 ## Run one and pick a refactor
 
@@ -72,4 +75,4 @@ The button makes the Feature and its Tickets on your Tracker, as [`nightjar crea
 - **It names a fault in `factory.json`.** Nothing was made. Fix the file and press again.
 - **There is no button.** Your [Tracker module](../custom-adapters.md) cannot make Features, and the card says so.
 
-Next: [Limits](limits.md)
+Next: [Find a bug's cause](explore.md)

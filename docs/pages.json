@@ -106,6 +106,7 @@
 		"tests-do-the-new-tests-prove-anything",
 		"tracker-and-codehost",
 		"tripwires-guard-more-of-your-files",
+		"trusted-whose-comments-and-go-count",
 		"trusted-whose-comments-reach-the-agent",
 		"verifier-test-each-acceptance-criterion"
 	],
@@ -374,7 +375,9 @@
 		"in-a-claude-code-cloud-session",
 		"in-claude-code",
 		"install",
+		"remove-nightjar",
 		"steps",
+		"update-nightjar",
 		"what-init-adds-to-your-repo",
 		"what-you-need",
 		"what-youll-see",
@@ -896,6 +899,8 @@
 		"why-a-build-stopped-the-cause"
 	],
 	"the-go": [
+		"a-go-on-a-feature-whose-pull-request-merged",
+		"a-go-on-a-ticket",
 		"a-lone-issue",
 		"a-standing-go-from-a-source",
 		"a-ticket-the-branch-already-did",
@@ -904,6 +909,7 @@
 		"on-github",
 		"the-cause-of-a-hand-back",
 		"the-go",
+		"the-go-is-on-and-nothing-is-built",
 		"when-you-merge-the-pull-request",
 		"while-it-works-and-when-it-hands-back"
 	],
@@ -940,6 +946,7 @@
 		"when-a-ticket-breaks-the-contract"
 	],
 	"troubleshooting": [
+		"a-feature-came-back-before-anything-was-built",
 		"a-feature-isnt-being-built",
 		"a-feature-stopped-because-github-or-the-network-was-unreachable",
 		"a-feature-that-waits-on-another-feature",

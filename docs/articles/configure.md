@@ -209,13 +209,15 @@ It needs the Review on, and is off by default.
 
 **If your CI is slow to start**, give it time. A draft with no checks counts as green 10 minutes after it opened. To wait longer, write `"publish": { "enabled": true, "noChecksMinutes": 20 }`.
 
-### `trusted`: whose comments reach the agent
+### `trusted`: whose comments and Go count
 
-List the logins whose comments the agent may read ([why only some do](learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent)):
+List the logins Nightjar trusts. The agent may read their comments ([why only some do](learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent)).
 
 ```json
 "trusted": ["alice", "bob"]
 ```
+
+A Go they put on a Ticket [moves to its Feature](the-go.md#a-go-on-a-ticket), which then builds.
 
 The list replaces the default. That is anyone with write access on GitHub, or the project's Contributors group on Azure DevOps. There, use sign-in names such as `ann@contoso.com`.
 

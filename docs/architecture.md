@@ -22,8 +22,8 @@ Words are in [GLOSSARY.md](../GLOSSARY.md), and decisions in [docs/adr/](adr/).
 
 `src/queue.ts` picks a Feature, and `buildFeature` in `src/build.ts` takes it from the Go to a draft pull request:
 
-1. **Claim.** A Feature whose every open Ticket waits on another Feature is handed back before anything runs (`src/blocking-features.ts`, ADR 0007).
-2. **Worktree and `setup`** (`src/worktree.ts`). A branch behind its base takes the base in first. ADR 0034, ADR 0017.
+1. **Claim** (`src/claim.ts`). A Feature that cannot be built, fails the Ticket contract, or whose every open Ticket waits on another Feature is handed back before anything runs. ADR 0007.
+2. **Worktree and `setup`** (`src/worktree.ts`). A branch behind its base takes the base in first. ADR 0034, ADR 0017. A merged branch that cannot take it in is handed back. ADR 0062.
 3. **Preflight** (`src/preflight.ts`), when it is on and no Ticket is built.
 4. **Each Ticket, in Build order** (`src/plan.ts`): its body held to `src/ticket-contract.ts`, a Session, Quick rounds, the check (`src/check.ts`, `src/gate.ts`) and its fix rounds, the Proof run (`src/proof.ts`), then one commit. Takes (`src/takes.ts`) repeat this and keep one. ADR 0027.
 5. **The Workflow's Steps** (`src/workflow.ts`), after each Ticket or after them all, with `serve` up (`src/serve.ts`).
@@ -41,6 +41,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 - `src/queue.ts` is `--once`, `--watch` and `nightjar <id>`. It fills the run's Slots, one piece of work in each, and a Feature in one Slot at most. ADR 0008.
 - The revisit pass (ADR 0004) is the part of `src/queue.ts` that goes back to Nightjar's own drafts under `--watch`: Conflict fixes first (ADR 0011), then Pull-check fixes, then Publish (`src/publish.ts`, ADR 0006). Each leaves a draft alone once a person engages. A pass that gives up writes a hidden mark in the body, which keeps it off that draft.
 - `fixPullChecks` and `fixConflicts` in `src/build.ts` do that work, on one `revisitRound`. They are entries beside the build loop, not inside it.
+- `src/go-move.ts` moves the Go a trusted person gave a Ticket to its Feature. ADR 0064. `src/not-building.ts` lists what carries the Go and will not be built, for `nightjar doctor` and Today alike.
 - `src/merges.ts` ends a Feature's wait when its pull request merges. ADR 0048.
 - `src/run-lock.ts` keeps one building run per person on the machine. Commands that build nothing never take it. ADR 0022.
 - `src/repos.ts` holds each repo a run builds in, with that repo's own `factory.json`. `src/repo-line.ts` reads which repo a Feature names, and `src/repo-record.ts` lists the repos for the Fleet. ADR 0022, ADR 0026.
@@ -144,6 +145,7 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 - **A Session's page** is `src/ui-transcript.ts` and the `src/ui-session-*.ts` files, over the `src/session-*.ts` readers.
 - **In the browser:** `src/browser/` is the page's scripts. `src/browser-script.ts` puts them in the page, and `src/browser/morph.ts` swaps in new content so focus and scroll stay.
 - **Styles:** `src/styles/`, inlined as one stylesheet by `src/ui-style.ts`. See [DESIGN.md](../DESIGN.md) and ADR 0052.
+- **The Dusk look:** `src/styles/dusk.css`; `src/ui-look.ts` serves its typefaces and its bird under `/look/`. See ADR 0063.
 
 ## The docs
 

@@ -2,6 +2,40 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-23 — Added — Not building: why a Feature with the Go is not built
+
+Run `nightjar doctor` or open Today in `nightjar ui`, and see why an item with the Go is not being built.
+
+Both list each open item that carries the Go and that a run will not build under Not building, with the reason and the fix: it is assigned to nobody or to someone else, a run would skip it for its `**Repo:**` line, or a run would hand it back. A Go that a trusted person gives a Ticket now moves to its Feature by itself, with a comment that says so, and the Feature builds on that tick. A Feature that fails the Ticket contract comes back as soon as a run takes it, with each fault in its comment, before setup or any Session, so it costs nothing. A Tracker module without the new optional `carryingGo` and `goGivenBy` reads still loads, and `doctor` says what it cannot tell you.
+
+Feature: #855.
+
+## 2026-12-23 — Fixed — The drawer says the same move as Today
+
+A Feature whose pull request has a conflict no longer tells you to merge it when you open its drawer.
+
+The drawer now gives the move and the buttons its row in Your move gives: resolve the conflict, fix the red Pull checks or answer the request for changes, then give the Go. Before, it said to review the pull request and merge it, above the mark that said it could not merge.
+
+## 2026-12-23 — Added — Dusk, a second look for nightjar ui
+
+Give `nightjar ui` the colours, typefaces and nightjar of the docs site.
+
+Press **Dusk** at the foot of the sidebar, and **Quiet** to go back. It has a light and a dark version, so it works with System, Light and Dark. Each browser keeps its own choice, and Quiet stays the default. In a wide, tall window the bird is awake while Nightjar builds and asleep while it does not.
+
+Decision: `docs/adr/0063-nightjar-ui-has-a-second-look-dusk.md`.
+
+## 2026-12-23 — Fixed — Commands in the docs that run as you copy them
+
+Copy a command from the docs and it runs as it stands, and `nightjar --help` states what a Retro may really spend.
+
+Some commands carried a comment or an optional part, which zsh on a Mac refused. The help text said a Retro may spend at most $3 and 10 minutes. Its cap is $5 and 15 minutes, as before. The Install page now says how to update and remove Nightjar, and gives the command for the sandbox's two packages on Linux. The docs' index opens on Install and Your first Feature, and each line says what its page holds.
+
+## 2026-12-23 — Improved — A docs site that shows the way on
+
+Read the docs on a phone with the text near the top, and let the Next button take you where the page says.
+
+Tables and commands now fit a phone's width, or show a shadow where there is more to scroll to. Search understands more words, such as "upgrade" or "jira", in `nightjar ui`'s Handbook too. On the site it closes with a button on a phone, and points somewhere when nothing matches. A Learn page says how far along Learn it is, and a long reference page lists the entries of the section you are reading.
+
 ## 2026-12-23 — Fixed — A Session knows how long its answer may be
 
 A Session is told the length limits of its answer before it writes it, so fewer builds are lost at the last step.
@@ -25,6 +59,14 @@ Leave `nightjar ui` running for hours with a browser tab that has stopped readin
 Before, a background tab the browser froze, or a stalled connection, made the page's server keep every update it could not send, until it ran out of memory and crashed. Now it holds at most one update for such a tab. When the tab reads again, it gets the latest drawing at once. This covers the Board, a Feature's Logbook and a running Session's page. A Session's page still gets its last update and closes when the Session ends.
 
 Feature: #1374.
+
+## 2026-12-18 — Fixed — A Go on a merged branch that cannot catch up is handed back
+
+A Go on a Feature whose pull request merged is now handed back, not built, when its branch cannot take the base in.
+
+Nightjar starts no Session and spends nothing. It takes the Go off, puts `needs-info` on the Feature, and comments with the Cause Out of reach. The comment links the merged pull request and offers three next steps: close the Feature, write a new Feature for what is left, or delete the Feature's branch and worktree and give the Go again to build from the base. A branch that takes the base in cleanly builds as before, however far behind it is; so does one that took the base in on an earlier Go, was rebuilt from the base, or whose pull request was merged with a merge commit or into another branch, and a later Base merge clash goes to a Conflict fix. The Logbook records the catch-up result.
+
+Feature: #1351.
 
 ## 2026-12-18 — Improved — Faster replies from the Feature page
 

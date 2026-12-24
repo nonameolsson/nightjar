@@ -175,7 +175,7 @@ describe('the counts of the sidebar, as an event draws them', () => {
 		expect(headerMoves(panels)).toBe('0');
 		expect(stripNeed(panels)).toBe('0');
 		expect(partOf(panels).trim()).toBe(
-			'<span data-count="today"></span><span data-count="fleet"></span>'
+			'<span data-count="today"></span><span data-count="fleet"></span><span data-count="run" hidden></span>'
 		);
 	});
 
@@ -231,6 +231,16 @@ describe('the counts of the sidebar, on a page of its own', () => {
 			expect(slotOf(side, 'today')?.seen, name).toBe('3');
 			expect(slotOf(side, 'fleet')?.seen, name).toBe('2');
 		}
+	});
+
+	it('mark in the foot whether the run builds, with nothing to see or hear', () => {
+		const slot = (counts: SideCounts) =>
+			/<span data-count="run" hidden>(.*?)<\/span>/.exec(
+				nav(noSessionPage('s-404', links(), counts))
+			)?.[1];
+		expect(slot({ ...COUNTS, building: true })).toBe('<i data-building></i>');
+		expect(slot({ ...COUNTS, building: false })).toBe('');
+		expect(slot(COUNTS)).toBe('');
 	});
 
 	it('show no count on a page that was given none', () => {
@@ -345,7 +355,7 @@ describe('nightjar ui serving the counts of the sidebar', () => {
 		// an event with the counts gone again empties the slots
 		const quiet = drawn.replace(
 			partOf(drawn),
-			'<span data-count="today"></span><span data-count="fleet"></span>'
+			'<span data-count="today"></span><span data-count="fleet"></span><span data-count="run" hidden></span>'
 		);
 		message?.({ data: JSON.stringify(quiet) });
 		expect(today?.querySelector('[data-count="today"]')?.innerHTML).toBe('');

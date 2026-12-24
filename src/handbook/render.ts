@@ -17,6 +17,8 @@ export interface Render {
 	readonly linkAttrs?: (href: string) => Html;
 	// what a list item adds to its tag, such as the id the site gives a term's definition; nothing unless given
 	readonly itemAttrs?: (item: ListItem) => Html;
+	// code in a line of text as this page shows it, such as with places it may break; as written unless given
+	readonly inlineCode?: (text: string) => Html;
 	// a block of code as this page shows it, such as in a box with a Copy button; a plain `<pre>` unless given
 	readonly code?: (b: CodeBlock) => Html;
 	// what holds a table, such as a box that scrolls sideways; nothing unless given
@@ -30,7 +32,7 @@ export function inlineHtml(items: readonly Inline[], r: Render): Html {
 				case 'text':
 					return escape(i.text);
 				case 'code':
-					return html`<code>${escape(i.text)}</code>`;
+					return html`<code>${r.inlineCode?.(i.text) ?? escape(i.text)}</code>`;
 				case 'strong':
 					return html`<strong>${inlineHtml(i.children, r)}</strong>`;
 				case 'emphasis':

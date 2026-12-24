@@ -62,9 +62,10 @@ Replace the print calls with the logger.
 ```
 
 ```bash
-nightjar sweep 40          # makes one Feature per repo, with no Signal: read them first
-nightjar sweep 40 --go     # also assigns each Feature to you and gives it the Go
+nightjar sweep 40
 ```
+
+This makes one Feature per repo, with no Signal, so you can read them first. With [`--go`](reference/cli.md#nightjar-sweep) it also assigns each Feature to you and gives it the Go.
 
 - Each Feature gets a copy of the Sweep's spec and its open Tickets, and from then on is an ordinary Feature.
 - Run it again after you add a repo to the line, and it makes only that repo's Feature. A repo you take off the line keeps its Feature.

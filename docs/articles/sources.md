@@ -51,8 +51,10 @@ A `webhook` Source takes messages signed by the [Standard Webhooks](https://www.
 1. Set the variable `secretEnv` names to the sender's secret, and start intake:
 
    ```bash
-   ALERTS_HOOK_SECRET=whsec_... nightjar intake            # http://127.0.0.1:4546
+   ALERTS_HOOK_SECRET=whsec_... nightjar intake
    ```
+
+   It listens on `http://127.0.0.1:4546`.
 
 2. Point the sender at `POST /sources/alerts`, the Source's name. A sender on the internet needs [a public HTTPS address](#public-https).
 
@@ -120,7 +122,7 @@ With `"go": true` and an `owner`, each Feature a Source makes gets the Go at onc
 
 **This spends money with nobody asked.** What bounds it is the Source's `maxPerDay`, the [limits](limits.md) of each Ticket and the owner's own `dailyUsd`. Read a few of the Source's Features before you turn it on.
 
-The owner must be [trusted](configure.md#trusted-whose-comments-reach-the-agent). If assigning a Feature fails, it waits for a person to give the Go.
+The owner must be [trusted](configure.md#trusted-whose-comments-and-go-count). If assigning a Feature fails, it waits for a person to give the Go.
 
 ## Public HTTPS
 
@@ -134,4 +136,4 @@ Use [`--host`](reference/cli.md#nightjar-intake) only when the proxy runs on ano
 
 Look in `.factory/intake.log`. Each event has a line with its Source, the answer and the Feature. When intake refuses to start, run [`nightjar doctor`](reference/cli.md#nightjar-doctor): it names the Source and what is wrong with it.
 
-Next: [The Ticket contract](../ticket-contract.md)
+Next: [Fix errors from Sentry](sentry.md)

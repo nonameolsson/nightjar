@@ -105,6 +105,15 @@ export function otherRepo(body: string, reach: RepoReach): string | null {
 	return reach.others ? inProject(named.repo, reach.own) : null;
 }
 
+// The full name of the repo other than the Home repo that a Feature builds in, or null when it builds in the Home repo: the one its body names, else, on GitHub with `tracker.reach` "owner" (docs/adr/0026), the one it lives in (`livesIn`, null where its id names none).
+export function awayRepo(body: string, livesIn: string | null, reach: RepoReach): string | null {
+	if (repoOf(body) !== null || livesIn === null || reach.owner !== true) {
+		return otherRepo(body, reach);
+	}
+	const full = inProject(livesIn, reach.own);
+	return full === null || namesRepo(full, reach.own) ? null : full;
+}
+
 // Whether the run builds in more than one repo (docs/adr/0022): it reaches others, and one of `bodies`, the Features it holds now, names a repo other than the Home repo that it reaches. What ~/.nightjar/ records does not count: nothing removes a repo from it, so it would skip Features with no line for good.
 export function manyRepos(reach: RepoReach, bodies: readonly string[]): boolean {
 	return reach.others && bodies.some((b) => otherRepo(b, reach) !== null);

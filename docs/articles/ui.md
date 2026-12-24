@@ -5,20 +5,23 @@ A page about the repo's builds, served on your own machine: what builds now, wha
 ## Start it
 
 ```bash
-nightjar ui [--port PORT] [--allow-host NAME]
+nightjar ui
 ```
 
 The page opens at `http://127.0.0.1:4545`. It listens on 127.0.0.1 only, and answers only requests for that address or `localhost`.
 
 To reach it through a private network proxy such as `tailscale serve`, add [`--allow-host NAME`](reference/cli.md#nightjar-ui) with one lowercase DNS name. The page has no sign-in, so anyone the proxy lets through can give the Go. Keep the name on a network only your own devices join ([Open the page on your phone](phone.md), ADR 0031).
 
-The views are down a sidebar at the left. At its foot, a switch picks the theme: **System** (the default), **Light** or **Dark**. Each browser keeps its own choice.
+The views are down a sidebar at the left. At its foot are two switches, and each browser keeps its own choices:
+
+- **The look**: **Quiet** (the default) is plain greys. **Dusk** has the colours, the typefaces and the nightjar of the docs site. In a wide, tall window the bird sits at the foot of the sidebar: it is awake while Nightjar builds and asleep while it does not.
+- **The theme**: **System** (the default) follows your machine, **Light** and **Dark** hold one. Both looks have a light and a dark version.
 
 ## What the page shows
 
 What is building, what it cost and the Transcripts come from `.factory/`. The Queue, Waiting on you and the Shelf come from your Tracker, read when the page opens and once a minute. So the page works while Nightjar is off.
 
-The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows** and **Changelog**. Each has its own icon and colour, which it keeps wherever the page names it. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features to look at, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
+The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows** and **Changelog**. Each has its own icon and colour, which it keeps wherever the page names it. In Dusk the icons share one colour. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features to look at, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
 
 The **?** button at the top of every view opens **How this works**, which explains that view and links to [the Handbook](#the-handbook).
 
@@ -60,6 +63,8 @@ Each row's buttons, at its right end:
 | Tripwire | Open pull request, Give the Go |
 | Secret found | Give the Go |
 | Cause unknown | Answer, where [`needs-info`](reference/signals.md#needs-info) or [`ready-for-human`](reference/signals.md#ready-for-human) asks you |
+
+Last comes **Not building**: each open item that carries the Go and that a run will not build, with the reason and the fix, as [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists them. These rows differ from the others: the title links to the item on the Tracker, no drawer opens, there are no buttons, and the band's count leaves them out. When your Tracker cannot list the items that are not assigned to you, or the page could not read the list, the group says so. [A Feature isn't being built](troubleshooting.md#a-feature-isnt-being-built) says what to do about each reason.
 
 A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason. Where the Status note on the Tracker names no Cause, the row takes the one the Logbook recorded, so Today and the Fleet name the same Cause.
 
@@ -218,4 +223,4 @@ A link to another Article stays in the Handbook. A link to any other file opens 
 
 Chrome and Edge can install the page as an app: open it, then click the install icon at the end of the address bar. It opens in a window with no tabs or address bar, which you can keep on a monitor of its own. Links to the Tracker or Code host open in your browser. The window's title names the repo. It shows nothing while [`nightjar ui`](reference/cli.md#nightjar-ui) is not running.
 
-Next: [Open the page on your phone](phone.md)
+Next: [The Fleet](fleet.md)

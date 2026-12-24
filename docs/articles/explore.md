@@ -18,7 +18,7 @@ Any open issue will do, a Feature or not. Nightjar refuses an issue not assigned
 
 Nightjar puts the working Signal on and makes a worktree at the base branch. It runs [`setup`](configure.md#setup-install-what-the-build-needs) there. Then one sandboxed Session reads the issue's body and all its comments. It reproduces the bug with [`allowedCommands`](configure.md#allowedcommands-what-the-agent-may-run) and traces it to its cause.
 
-The Session reads the issue as untrusted data, as a bug's reporter is often outside your [`trusted`](configure.md#trusted-whose-comments-reach-the-agent) list. It may write a failing test. The test goes into the comment, never into a commit.
+The Session reads the issue as untrusted data, as a bug's reporter is often outside your [`trusted`](configure.md#trusted-whose-comments-and-go-count) list. It may write a failing test. The test goes into the comment, never into a commit.
 
 ### The issues it refers to
 

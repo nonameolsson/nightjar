@@ -273,6 +273,20 @@ describe('reasonOf', () => {
 		).toContain('it found merging origin/main would conflict');
 	});
 
+	it('names a catch-up of a merged pull request a run ended after, took in, clashed or none', () => {
+		expect(
+			reason(started(), took, { kind: 'catchUp', end: 'merged', base: 'origin/main' })
+		).toContain("it took in origin/main, which holds the branch's merged pull request");
+		expect(
+			reason(started(), took, { kind: 'catchUp', end: 'conflicts', base: 'origin/main' })
+		).toContain("it found the branch's merged pull request in origin/main clashes with the branch");
+		expect(
+			reason(started(), took, { kind: 'catchUp', end: 'none', base: 'origin/main' })
+		).toContain(
+			"it found nothing to take in from origin/main for the branch's merged pull request"
+		);
+	});
+
 	it("names a fault's place and reason", () => {
 		expect(
 			reason(started(), took, {

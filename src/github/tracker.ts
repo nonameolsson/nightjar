@@ -17,6 +17,7 @@ import type {
 	Comment,
 	Feature,
 	FeatureWriter,
+	GoCarrier,
 	ItemId,
 	ItemText,
 	ManyAsk,
@@ -73,6 +74,13 @@ const CommentSchema = z.looseObject({
 	user: z.looseObject({ login: z.string() }).nullable(),
 	created_at: z.string(),
 	author_association: z.string().optional()
+});
+
+// One event of an issue's history: for a `labeled` one, who put which label on. The actor is null once their account is gone.
+const EventSchema = z.looseObject({
+	event: z.string(),
+	actor: z.looseObject({ login: z.string() }).nullish(),
+	label: z.looseObject({ name: z.string() }).nullish()
 });
 
 const CreatedIssueSchema = IssueSchema.extend({ created_at: z.string() });
@@ -323,6 +331,66 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		);
 	}
 
+	// The open issues that carry the Go, whoever they are assigned to, oldest first, of the Tracker's own repo, or with `reach` "owner" of every repo of the owner: a Feature (it has sub-issues), a Ticket (it has a parent, named as its Feature only when it is in a repo the Tracker reaches) or a lone issue. A pull request is none, and an issue GitHub gave no sub-issue summary for cannot be placed, so it is left out.
+	async carryingGo(): Promise<GoCarrier[]> {
+		const params = { labels: this.names.go, sort: 'created', direction: 'asc' };
+		const what = 'list the issues that carry the Go';
+		const raw =
+			this.reachOwner === null
+				? await this.api.parse(
+						what,
+						[
+							`repos/${this.repo}/issues?${new URLSearchParams({ state: 'open', ...params, per_page: '100' }).toString()}`
+						],
+						z.array(IssueSchema)
+					)
+				: await this.ofOwner(
+						`${what} across ${this.reachOwner}`,
+						{ filter: 'all', ...params },
+						z.array(IssueSchema)
+					);
+		const found: GoCarrier[] = [];
+		for (const i of raw) {
+			if (i.pull_request !== undefined) continue;
+			const base = {
+				id: this.idOfRaw(i, this.repo),
+				title: i.title,
+				body: i.body ?? '',
+				assignees: (i.assignees ?? []).map((a) => a.login)
+			};
+			if ((i.sub_issues_summary?.total ?? 0) > 0) found.push({ ...base, kind: 'feature' });
+			else if (i.parent_issue_url) {
+				const repo = repoOfApiUrl(i.parent_issue_url) ?? this.repo;
+				// `idOf` of an issue in a repo this Tracker does not reach is its number alone, which names another issue here
+				const reached =
+					this.reachOwner === null ? same(repo, this.repo) : same(ownerOf(repo), this.reachOwner);
+				found.push({
+					...base,
+					kind: 'ticket',
+					...(reached ? { feature: this.idOf(repo, numberOf(i.parent_issue_url)) } : {})
+				});
+			} else if (isLone(i)) found.push({ ...base, kind: 'lone' });
+		}
+		return found;
+	}
+
+	// The login that last put the Go label on the issue, from the issue's events, oldest first; null when no event says, such as a label put on before GitHub kept the event, or by an account since deleted.
+	async goGivenBy(id: ItemId): Promise<string | null> {
+		const at = this.at(id);
+		const events = await this.api.everyPage(
+			`list the events of ${at.ref}`,
+			`${at.path}/events`,
+			z.array(EventSchema),
+			(page) => page
+		);
+		// label names are case-insensitive on GitHub
+		const go = this.names.go.toLowerCase();
+		const given = events.findLast(
+			(e) => e.event === 'labeled' && e.label?.name.toLowerCase() === go
+		);
+		return given?.actor?.login ?? null;
+	}
+
 	// the issues whose body holds the Source's marker, open or closed, oldest first
 	async featuresFrom(source: string): Promise<SourcedFeature[]> {
 		const q = `repo:${this.repo} is:issue in:body "${markerSearch(source)}"`;
@@ -368,27 +436,37 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		return found;
 	}
 
-	// The open issues of every repo of the owner assigned to the signed-in login, as GitHub's one list across repos gives them (`GET /issues`), kept to the owner and to those `person` is an assignee of.
-	private async acrossOwner<T extends RawIssue>(
-		person: string,
+	// The open issues of every repo of the owner, as GitHub's one list across repos gives them (`GET /issues`), kept to the owner. `params` holds its `filter`: `assigned` for those of the signed-in login, `all` for every one it can see, whoever it is assigned to.
+	private async ofOwner<T extends RawIssue>(
+		what: string,
 		params: Record<string, string>,
 		schema: z.ZodType<T[]>
 	): Promise<T[]> {
-		const query = new URLSearchParams({ filter: 'assigned', state: 'open', ...params });
+		const query = new URLSearchParams({ state: 'open', ...params });
 		const raw = await this.api.everyPage(
-			`list the issues assigned to ${person} across ${this.reachOwner ?? this.repo}`,
+			what,
 			`issues?${query.toString()}`,
 			schema,
 			(page) => page
 		);
 		return raw.filter((i) => {
 			const repo = i.repository_url === undefined ? null : repoOfApiUrl(i.repository_url);
-			return (
-				repo !== null &&
-				same(ownerOf(repo), this.reachOwner ?? '') &&
-				(i.assignees ?? []).some((a) => same(a.login, person))
-			);
+			return repo !== null && same(ownerOf(repo), this.reachOwner ?? '');
 		});
+	}
+
+	// The open issues of every repo of the owner that are assigned to the signed-in login and that `person` is an assignee of.
+	private async acrossOwner<T extends RawIssue>(
+		person: string,
+		params: Record<string, string>,
+		schema: z.ZodType<T[]>
+	): Promise<T[]> {
+		const raw = await this.ofOwner(
+			`list the issues assigned to ${person} across ${this.reachOwner ?? this.repo}`,
+			{ filter: 'assigned', ...params },
+			schema
+		);
+		return raw.filter((i) => (i.assignees ?? []).some((a) => same(a.login, person)));
 	}
 
 	// the open Features assigned to `person` that carry the label, oldest first

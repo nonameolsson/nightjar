@@ -114,10 +114,17 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		again: z.literal('check').optional(),
 		checkAfter: z.enum(['green', 'red']).optional()
 	}),
-	// the Base merge a build run makes before its first Ticket (docs/adr/0034): `base`, the ref it merged in, was taken into the branch as one commit (`merged`), or the merge would have conflicted and was undone, the branch left as it stood (`undone`). A run whose branch holds the base writes none.
+	// the Base merge a build run makes before its first Ticket (docs/adr/0034): `base`, the ref it merged in, was taken into the branch as one commit (`merged`), or the merge would have conflicted and was undone, the branch left as it stood (`undone`). `handedBack` marks an undone merge on a branch whose pull request merged and whose merged work is not taken in: the Go was handed back, and the build did not go on (docs/adr/0062); left out otherwise. A run whose branch holds the base writes none.
 	z.object({
 		kind: z.literal('baseMerge'),
 		end: z.enum(['merged', 'undone']),
+		base: z.string(),
+		handedBack: z.literal(true).optional()
+	}),
+	// the catch-up a build run makes for a branch whose pull request a person merged: the base `base` that holds the merge was taken into the branch (`merged`), the branch's later work clashed with it and the branch was left as it stood (`conflicts`), or there was nothing to take in (`none`). A branch with no merged pull request writes none.
+	z.object({
+		kind: z.literal('catchUp'),
+		end: z.enum(['merged', 'conflicts', 'none']),
 		base: z.string()
 	}),
 	z.object({ kind: z.literal('ticketStarted') }),
@@ -340,6 +347,13 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('standingGo'), source: z.string(), owner: z.string() }),
 	// a run left the Feature alone: its `**Repo:**` line names another repo than the run builds in; its Signals and Tracker stay as they were
 	z.object({ kind: z.literal('skipped'), why: z.string() }),
+	// a run took the Go that `by`, a trusted person, gave the Ticket `from` off it, and put it on this Feature, which it builds; `already` when the Feature carried the Go, so the Ticket's was only taken off
+	z.object({
+		kind: z.literal('goMoved'),
+		from: z.string(),
+		by: z.string(),
+		already: z.boolean().optional()
+	}),
 	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person, and its Cause. A Feature handed back for its Review also records what the Review left (`HandedReview`, src/status-shape.ts), and one with Tickets that wait on Blocking Features their ids (`HandedBlocked`); older entries lack them.
 	z.object({
 		kind: z.literal('handed'),

@@ -37,4 +37,4 @@ While the Feature of a Sentry issue is open, a new alert for that issue makes no
 - **Sentry gets a 401.** The client secret in `SENTRY_HOOK_SECRET` is not the integration's.
 - **Sentry gets a 200, and there is no Feature.** One is open for the issue, or the Source reached its daily limit. Sentry's other webhooks also get a 200 and make nothing: only an alert rule's do.
 
-Next: [Make Features from Sources](sources.md)
+Next: [Run unattended](unattended.md)
