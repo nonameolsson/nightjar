@@ -10,7 +10,7 @@ import { watchFactory } from './factory-watch.js';
 import type { Env } from './git.js';
 import { lastRepo, ledgerPath, readEntries } from './ledger.js';
 import { localDay, onNoFeature, sessionEndOf, type Entry } from './spend.js';
-import { inProject, namesRepo, repoOfItem } from './repo-line.js';
+import { inProject, namesRepo, repoOfItem, sameRepo } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
 import { DEFAULT_REVIEW_FIX_ROUNDS, loadConfig, publishOn } from './config.js';
 import {
@@ -30,6 +30,7 @@ import {
 	type SessionView
 } from './logbook-reader.js';
 import { fileLogbook, type LogbookEntry } from './logbook.js';
+import { tickSteps, UI_PORT, type Ticking } from './step-ticks.js';
 import {
 	axisOutcome,
 	axisText,
@@ -125,7 +126,8 @@ import {
 	causeWords,
 	type Cause,
 	type CauseAct,
-	type CauseFamily
+	type CauseFamily,
+	type HandBackStep
 } from './cause.js';
 import { offlineWords } from './offline.js';
 import type { Retrying } from './passing-retry.js';
@@ -155,6 +157,7 @@ import {
 	type MakeAnswer
 } from './ui-survey-make.js';
 import {
+	pickedOnCodeHost,
 	pullFacts,
 	pullsView,
 	watchPulls,
@@ -166,7 +169,16 @@ import {
 	type PullsWatch
 } from './ui-pulls.js';
 import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
-import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
+import {
+	FEATURE_DIALOG,
+	FEATURE_PATH,
+	FEATURE_SCRIPT,
+	featureAnswer,
+	goWaitsFor,
+	heldGoHtml,
+	stepsLineHtml,
+	type Settled
+} from './ui-feature.js';
 import { PAGE_STYLESHEET } from './stylesheet.js';
 import { pageStepLine } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
@@ -183,6 +195,14 @@ import {
 	type ReplyPoster,
 	type SentReply
 } from './ui-reply.js';
+import {
+	CALL_DONE,
+	CALL_MOST,
+	caller,
+	TRIPWIRE_PATH,
+	tripwireCallEntry,
+	tripwireCallInput
+} from './ui-tripwire.js';
 import {
 	actionOf,
 	buildActions,
@@ -250,6 +270,7 @@ import type { Asks, Placed } from './ui-reasons.js';
 import { STATE_WORDS, untilText } from './status-note.js';
 import {
 	aboutCard,
+	callsOf,
 	partsOf,
 	runCard,
 	stateIcon,
@@ -302,6 +323,7 @@ import { sessionContext, sessionResults, type CheckResult } from './session-cont
 import { contextHtml, resultsHtml, verdictHtml } from './ui-session-context.js';
 import { compareWith, triesOf } from './session-compare.js';
 import { pageStreams } from './ui-streams.js';
+import { sendText, streamTo } from './ui-gzip.js';
 import { viewPatch, viewPatched } from './view-patch.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
@@ -320,11 +342,13 @@ import {
 	browserScript,
 	joinScripts,
 	MORPH_SCRIPT,
+	SCROLLERS_SCRIPT,
 	serverValues,
 	type Script
 } from './browser-script.js';
 
-export const UI_PORT = 4545;
+// declared beside the Status note's links to the page (src/step-ticks.ts), which name it
+export { UI_PORT };
 const HOST = '127.0.0.1';
 
 // What lets the browser install the page as an app (`ui-app.ts`), and the colour of that window's bar in each scheme
@@ -378,6 +402,8 @@ export interface UiOptions {
 	readonly signals?: () => Promise<SignalWriter>;
 	// what a person's pick on one of their Open issues is posted with, as their reply on the pull request (docs/adr/0054), else why the Code host cannot; left out, the banner only links where to reply and the page posts nothing
 	readonly replies?: () => Promise<ReplyPoster | string>;
+	// what the page ticks a Hand-back step in the Feature's Status note with, once a person's pick or Keep or Undo is recorded (docs/adr/0065); left out, the page leaves the note to `--watch`
+	readonly notes?: () => Promise<Ticking['tracker']>;
 	// what the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets with, as `nightjar create` does, with no Signal; else why the Tracker cannot make one, which each card says in place of its button. Opened as the page starts and when the person presses it; left out, the tab draws no button and the page makes no Feature
 	readonly features?: () => Promise<FeatureMaker | string>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
@@ -997,11 +1023,26 @@ function withLoggedCause(
 			? b.cause
 			: undefined;
 	if (b === undefined || cause === undefined) return back;
+	// the Hand-back steps the Logbook's latest Build recorded, which a hand-back that records none takes where they lead with its Cause
+	const steps = (taken: Cause) =>
+		b.handBackSteps !== undefined &&
+		b.handBackSteps.length > 1 &&
+		b.handBackSteps[0]?.cause === taken
+			? { steps: b.handBackSteps }
+			: {};
 	if (back === undefined)
 		return b.reason === null
 			? undefined
-			: { feature, ticket: null, why: b.reason, cause, at: b.endedAt ?? b.startedAt ?? '' };
-	return (back.cause ?? 'unknown') === 'unknown' ? { ...back, cause } : back;
+			: {
+					feature,
+					ticket: null,
+					why: b.reason,
+					cause,
+					...steps(cause),
+					at: b.endedAt ?? b.startedAt ?? ''
+				};
+	const taken = (back.cause ?? 'unknown') === 'unknown' ? { ...back, cause } : back;
+	return taken.steps === undefined ? { ...taken, ...steps(taken.cause ?? cause) } : taken;
 }
 
 function lastHandBack(
@@ -1224,6 +1265,10 @@ interface WaitingCard extends FeatureCard {
 	readonly handBack?: HandBack;
 	// the failed run, while status.json's recent events hold it
 	readonly done?: Completed;
+	// the repo it builds in, as the Tracker's read says it; absent for one that names none, which builds in the Home repo
+	readonly repo?: string;
+	// what the person has done on a hand-back of several steps (`withSettled`)
+	readonly settled?: Settled;
 }
 // The words on a Feature whose last build failed
 const LAST_FAILED = 'last build failed';
@@ -1655,13 +1700,19 @@ function features(
 			if (i.kind !== 'feature') continue;
 			// the Status note on the Tracker first, then what this run wrote to status.json
 			const recorded = backOf(i.id);
-			// the Tracker's note lacks the Open issues a run recorded in status.json
+			// the Tracker's note lacks the Open issues and the Hand-back steps a run recorded in status.json
 			const noted =
 				i.note === undefined
 					? recorded
-					: i.note.open === undefined && recorded?.open !== undefined
-						? { ...i.note, open: recorded.open }
-						: i.note;
+					: {
+							...i.note,
+							...(i.note.open === undefined && recorded?.open !== undefined
+								? { open: recorded.open }
+								: {}),
+							...(i.note.steps === undefined && recorded?.steps !== undefined
+								? { steps: recorded.steps }
+								: {})
+						};
 			// a note from before Nightjar recorded a Cause, or none, takes the one the Logbook's latest Build recorded, so Today names the Cause the Fleet does
 			const cause = noted?.cause ?? recorded?.cause;
 			const handBack = withLoggedCause(
@@ -1675,6 +1726,7 @@ function features(
 				id: i.id,
 				title: i.title,
 				why: i.why,
+				...(i.repo === undefined ? {} : { repo: i.repo }),
 				...(handBack === undefined ? {} : { handBack }),
 				...(stopped === undefined ? {} : { stoppedStages: stopped }),
 				waitingTickets: [],
@@ -2151,9 +2203,20 @@ function cardCause(card: WaitingCard): Cause {
 	return card.handBack?.cause ?? (card.answer?.stranded === undefined ? 'unknown' : 'stranded');
 }
 
-// The headline of a waiting Feature's card: its Cause's label, above what it stopped on
+// Every move a waiting Feature's hand-back asks, in order (GLOSSARY.md: Hand-back step): the steps it recorded, where they lead with the Cause its card shows; else one step of that Cause, as a hand-back from before steps were recorded reads.
+function cardSteps(card: WaitingCard): readonly HandBackStep[] {
+	const cause = cardCause(card);
+	const steps = card.handBack?.steps ?? [];
+	return steps.length > 1 && steps[0]?.cause === cause ? steps : [{ cause }];
+}
+
+// A waiting Feature's steps as its card's numbered line, after its Cause's label; nothing for one step
+const cardStepsHtml = (card: WaitingCard, tag: 'p' | 'span' = 'p'): Html =>
+	stepsLineHtml(cardSteps(card), card.handBack?.open ?? [], tag);
+
+// The headline of a waiting Feature's card: its Cause's label, above what it stopped on, then its Hand-back steps where it has more than one
 const causeLabelHtml = (card: WaitingCard): Html =>
-	html`<p class="causelabel">${escape(causeWords(cardCause(card)).label)}</p>`;
+	html`<p class="causelabel">${escape(causeWords(cardCause(card)).label)}</p>${cardStepsHtml(card)}`;
 
 // Where a row's actions may lead: `pull`, the url of the Feature's pull request, which a row that links it already leaves out; `opens`, false where no drawer opens from a button (the drawer itself, the Table, a Logbook page)
 interface ActsAt {
@@ -2161,7 +2224,20 @@ interface ActsAt {
 	readonly opens: boolean;
 	// the Open issues the hand-back left: where one of the person's has Choices, a Review's card links to the Feature page, which lists them and takes the pick
 	readonly open?: HandBack['open'];
+	// what the person has done on the hand-back's steps, which frees Give the Go (`withSettled`)
+	readonly settled?: Settled;
 }
+
+// The acts of a hand-back of several steps: each step's acts (cause.ts) in the steps' order, each once, and Give the Go last, as the move that comes after them all (docs/adr/0065). A step that waits on Blocking Features has no question to answer, so it gives none.
+const stepActs = (steps: readonly HandBackStep[]): CauseAct[] => [
+	...new Set(
+		steps
+			.filter((s) => s.blocking === undefined)
+			.flatMap((s) => causeWords(s.cause).acts)
+			.filter((a) => a !== 'go')
+	),
+	'go'
+];
 
 // The actions a Feature that waits on the person gives, in the order of its Cause's acts (cause.ts), so the button is where its move is made: Answer for a question, the Feature on the Tracker for Out of reach, its pull request for a move made there, Give the Go for one the machine's next run makes, its drawer where the page must show more first. A Feature handed back for its Blocking Features has no question to answer: Give the Go, once they merge. One whose Cause nothing recorded keeps Answer where a Signal asks the person. An act with nowhere to lead (no pull request, a Tracker the page cannot link, no drawer) is left out.
 function causeActions(
@@ -2170,13 +2246,19 @@ function causeActions(
 	u: Unblock | null,
 	blocked: boolean,
 	links: Links,
-	at: ActsAt
+	at: ActsAt,
+	// every move its hand-back asks, the first of Cause `cause`: with more than one, the card gives each step's acts in their order and Give the Go last, held while a step before it is open
+	steps: readonly HandBackStep[] = [{ cause }]
 ): Html {
 	const acts: readonly CauseAct[] = blocked
 		? ['go']
-		: cause === 'unknown' && u !== null
-			? ['feature', 'answer']
-			: causeWords(cause).acts;
+		: steps.length > 1
+			? stepActs(steps)
+			: cause === 'unknown' && u !== null
+				? ['feature', 'answer']
+				: causeWords(cause).acts;
+	// why the Go waits, where an open step holds it, by what the person has done since the hand-back (`at.settled`)
+	const waits = blocked ? null : goWaitsFor(steps, at.open ?? [], at.settled);
 	const target = u?.target ?? card.id;
 	const href = target === '' ? null : links.issue(target);
 	const one = (act: CauseAct): Html => {
@@ -2192,16 +2274,16 @@ function causeActions(
 			case 'pull':
 				return at.pull === undefined ? html`` : pullLinkHtml(at.pull, html`Open pull request`);
 			case 'go':
-				return giveTheGo(card, links);
+				return waits === null ? giveTheGo(card, links) : heldGoHtml(waits);
 			case 'feature':
 				return !at.opens || card.id === ''
 					? html``
 					: html`<button type="button" class="act" data-feature="${escape(card.id)}"${card.opens === true ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature">Open the Feature</button>`;
 		}
 	};
-	// a Review that left the person Choices to pick from: the Feature page shows them and where to reply, so the card leads there, before its pull request
+	// a Review that left the person Choices to pick from, as any of its steps: the Feature page shows them and where to reply, so the card leads there, before its pull request
 	const picks =
-		cause === 'review' &&
+		steps.some((s) => s.cause === 'review') &&
 		!blocked &&
 		card.id !== '' &&
 		(at.open ?? []).some((i) => i.fix === 'person' && (i.choices?.length ?? 0) > 0)
@@ -2219,8 +2301,14 @@ function waitingAction(
 	links: Links,
 	at: ActsAt = { opens: true, ...(card.pull === undefined ? {} : { pull: card.pull.url }) }
 ): Html {
-	at = { ...at, ...(card.handBack?.open === undefined ? {} : { open: card.handBack.open }) };
-	return causeActions(card, cardCause(card), u, blockedSentence(card) !== null, links, at);
+	at = {
+		...at,
+		...(card.handBack?.open === undefined ? {} : { open: card.handBack.open }),
+		...(card.settled === undefined ? {} : { settled: card.settled })
+	};
+	const cause = cardCause(card);
+	const blocked = blockedSentence(card) !== null;
+	return causeActions(card, cause, u, blocked, links, at, cardSteps(card));
 }
 
 // A Feature that waits on a person. It leads, under its title, with its Cause's label as its headline, then what it stopped on, then the person's one move (its Next step's first line, else one plain sentence of it), then its action; the plain sentence of what happened and the later steps are in the drawer. A Stranded Feature's label says its move.
@@ -2703,7 +2791,11 @@ function pullBackHtml(back: WaitingCard): Html {
 			: raw.length > CAUSE_MAX
 				? `${raw.slice(0, CAUSE_MAX - 1).trimEnd()}…`
 				: raw;
-	return joinHtml([label, line === '' ? html`` : html`<p class="cause">${escape(line)}</p>`]);
+	return joinHtml([
+		label,
+		cardStepsHtml(back),
+		line === '' ? html`` : html`<p class="cause">${escape(line)}</p>`
+	]);
 }
 
 // Why a pull request with no hand-back asks the person for more than a review, on its Pull request row: its Cause's label beside Waiting on you's diamond, then its move in Muted, as a hand-back's row says its why
@@ -3110,7 +3202,9 @@ function yourRow(
 	cause: Cause,
 	action: Html,
 	links: Links,
-	move: string | null = null
+	move: string | null = null,
+	// its hand-back's steps as a numbered line, which stands after its Cause's label in place of that Cause's move; nothing for one step
+	steps: Html = html``
 ): Html {
 	const id = card.id === '' ? html`` : html` data-id="${escape(card.id)}"`;
 	const act = action === '' ? html`` : html`<div class="act">${action}</div>`;
@@ -3125,7 +3219,9 @@ function yourRow(
 				? facts === ''
 					? html``
 					: html`<p class="move">${facts}</p>`
-				: html`<p class="move" title="${escape(causeWords(cause).move)}"><b class="clabel">${escape(causeWords(cause).label)}</b> <span class="cmove">${escape(causeWords(cause).move)}</span>${facts}</p>`;
+				: steps !== ''
+					? html`<p class="move"><b class="clabel">${escape(causeWords(cause).label)}</b> ${steps}${facts}</p>`
+					: html`<p class="move" title="${escape(causeWords(cause).move)}"><b class="clabel">${escape(causeWords(cause).label)}</b> <span class="cmove">${escape(causeWords(cause).move)}</span>${facts}</p>`;
 	// Done's line names a pull request in Your move by its id and links here
 	const anchor = card.id === '' ? html`` : html` id="${yourRowId(card.id)}" tabindex="-1"`;
 	// its latest Build's mark and word after the title, as every Feature card shows it; nothing for one with no Build
@@ -3162,23 +3258,37 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 			...(c.pull === undefined ? {} : { pull: c.pull.url })
 		});
 		const move = moveOf(cause, c);
-		add(cause, yourRow(c, cause, action, links, move));
+		// the row stays in its first step's family, one row however many steps it has
+		add(cause, yourRow(c, cause, action, links, move, cardStepsHtml(c, 'span')));
 	}
 	for (const c of all.pull.filter(asksOfYou)) {
 		const cause = pullCause(c);
 		const back = c.back;
 		const u = back === undefined ? null : unblock(back, links);
 		const blocked = back !== undefined && blockedSentence(back) !== null;
+		// a hand-back's steps, where they lead with the row's Cause
+		const steps = back === undefined || cardCause(back) !== cause ? [{ cause }] : cardSteps(back);
 		// its pull request is linked on every row, after the acts of a Cause whose move is made elsewhere
-		const acts = causeActions(c, cause, u, blocked, links, {
-			opens: false,
-			pull: c.url,
-			...(back?.handBack?.open === undefined ? {} : { open: back.handBack.open })
-		});
-		const linked = !blocked && causeWords(cause).acts.includes('pull');
+		const acts = causeActions(
+			c,
+			cause,
+			u,
+			blocked,
+			links,
+			{
+				opens: false,
+				pull: c.url,
+				...(back?.handBack?.open === undefined ? {} : { open: back.handBack.open }),
+				...(back?.settled === undefined ? {} : { settled: back.settled })
+			},
+			steps
+		);
+		const linked =
+			!blocked && (steps.length > 1 ? stepActs(steps) : causeWords(cause).acts).includes('pull');
 		const action = linked ? acts : joinHtml([acts, pullLinkHtml(c.url, html`Open pull request`)]);
 		const move = moveOf(cause, back);
-		add(cause, yourRow(c, cause, action, links, move));
+		const line = stepsLineHtml(steps, back?.handBack?.open ?? [], 'span');
+		add(cause, yourRow(c, cause, action, links, move, line));
 	}
 	const groups = joinHtml(
 		CAUSE_FAMILIES.flatMap(({ family, name, causes }) => {
@@ -3530,12 +3640,14 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			...notesOf(card, false, cause !== undefined)
 		].join(', ');
 		const pulled = pullOutcome(card, said);
+		// a hand-back of several steps lists them, numbered, after what it says
+		const steps = cardStepsHtml(card, 'span');
 		rows.push({
 			card,
 			state: 'waiting',
 			...ranFor(card.done),
 			outcome: pulled.outcome,
-			outcomeText: html`${escape(said)}${pulled.marks}${earlierHtml(card)}`,
+			outcomeText: html`${escape(said)}${steps === '' ? html`` : html` ${steps}`}${pulled.marks}${earlierHtml(card)}`,
 			action: waitingAction(card, unblock(card, links), links, { opens: false }),
 			progress: card.progress,
 			yours: true
@@ -3605,9 +3717,10 @@ function table(all: Features, lists: Lists, links: Links): Html {
 				: open.length > 0
 					? openIssuesSummary(open)
 					: ((back.handBack?.why ?? '').trim().split('\n')[0]?.trim() ?? '');
+		const steps = back === undefined ? html`` : cardStepsHtml(back, 'span');
 		return {
 			said: [words.label, why].filter((x) => x !== '').join(': '),
-			html: html`<i class="ask-mark" aria-hidden="true"></i><b class="causelabel">${escape(words.label)}</b> ${escape(why)}`,
+			html: html`<i class="ask-mark" aria-hidden="true"></i><b class="causelabel">${escape(words.label)}</b> ${steps === '' ? html`` : html`${steps} `}${escape(why)}`,
 			action:
 				back === undefined
 					? causeActions(card, cause, null, false, at, { opens: false })
@@ -3767,6 +3880,10 @@ function endedInEvery(root: string, repos: readonly RecordedRepo[]): ItemId[] {
 	return [...ended];
 }
 
+// The Home repo's name: as the runs recorded it, else as its ledger names it, else its folder's
+const homeNameOf = (root: string, fleet: FleetOptions): string =>
+	fleet.repos.find((r) => r.root === root)?.name ?? lastRepo(ledgerPath(root)) ?? basename(root);
+
 // The repos the Fleet lists (docs/adr/0022): the Home repo, whose `view` and `all` are the page's own, each other repo the person's runs have built in, read through its own .factory/ and the Tracker the Home repo reads, and each repo that only a Queued Feature names, which the run has not fetched yet. A Feature of the Queue goes to the repo its `**Repo:**` line names, else to the Home repo. A repo whose folder is gone, or whose .factory/ cannot be read, lists the Queued Builds the Tracker names and says why it lists no more.
 function fleetRepos(
 	root: string,
@@ -3782,8 +3899,7 @@ function fleetRepos(
 		...(c.title === undefined ? {} : { title: c.title }),
 		repo: named.get(c.id)
 	}));
-	const homeName =
-		fleet.repos.find((r) => r.root === root)?.name ?? lastRepo(ledgerPath(root)) ?? basename(root);
+	const homeName = homeNameOf(root, fleet);
 	const others = new Map(fleet.repos.filter((r) => r.root !== root).map((r) => [r.root, r.name]));
 	const known = [
 		{ name: homeName, root, home: true },
@@ -3904,14 +4020,41 @@ function placedFeatures(
 	view: FactoryView,
 	tracker: TrackerLists | undefined,
 	opens: boolean,
-	code: PullsView | undefined
+	code: PullsView | undefined,
+	fleet: FleetOptions
 ) {
 	const lists = listsOf(view, tracker, opens);
 	const all = features(view, lists, code, {
 		publishes: publishes(root),
 		totals: featureTotals(root)
 	});
-	return { lists, all };
+	return { lists, all: withSettled(root, homeNameOf(root, fleet), code, all) };
+}
+
+// Each waiting Feature of several steps with what the person has done on them, so its card frees or holds Give the Go as its page does: the picks the page sent or the Code host shows, and the files with a Keep or Undo in its Logbook. A Feature that builds or lives in another repo has neither here, and its page takes neither, so its card holds no Go (docs/adr/0065).
+function withSettled(
+	root: string,
+	home: string,
+	code: PullsView | undefined,
+	all: Features
+): Features {
+	const elsewhere = (card: WaitingCard) =>
+		[card.repo, repoOfItem(card.id)].some((r) => r != null && !sameRepo(r, home));
+	const mark = (card: WaitingCard): WaitingCard => {
+		if (cardSteps(card).length < 2) return card;
+		if (elsewhere(card)) return { ...card, settled: { picked: null, called: null } };
+		const picked = new Set([
+			...sentReplies(root, card.id).keys(),
+			...pickedOnCodeHost(code, card.id)
+		]);
+		const called = new Set(callsOf(fileLogbook(root).read(card.id) ?? []).keys());
+		return { ...card, settled: { picked, called } };
+	};
+	return {
+		...all,
+		waiting: all.waiting.map(mark),
+		pull: all.pull.map((p) => (p.back === undefined ? p : { ...p, back: mark(p.back) }))
+	};
 }
 
 // The repos the Fleet lists, with their Builds, and the Features that carry the Go, as `renderPanels` reads them with the same arguments: what a press of Give the Go or Take over is checked against when it is posted
@@ -3924,7 +4067,7 @@ function fleetNow(
 	code: PullsView | undefined,
 	fleet: FleetOptions
 ): { repos: FleetRepo[]; goes: Set<string> } {
-	const { all } = placedFeatures(root, view, tracker, opens, code);
+	const { all } = placedFeatures(root, view, tracker, opens, code, fleet);
 	return {
 		repos: fleetRepos(root, view, all, links, tracker, fleet),
 		goes: new Set((all.queue ?? []).map((c) => c.id))
@@ -3958,7 +4101,7 @@ function drawPanels(
 	fleet: FleetOptions,
 	survey: Omit<SurveyMaking, 'links'> = NO_MAKING
 ): { panels: Html; counts: SideCounts } {
-	const { lists, all: placed } = placedFeatures(root, view, tracker, opens, code);
+	const { lists, all: placed } = placedFeatures(root, view, tracker, opens, code, fleet);
 	// the Fleet's Queued Builds are the Features the Queue holds as the page knows it: none while a stopped run's file is all it has, as the Board's Queue is
 	const repos = fleetRepos(root, view, placed, links, tracker, fleet);
 	// the Home repo's Builds are read once for the drawing, and every card names its Feature's latest one
@@ -4029,7 +4172,7 @@ function sideCountsNow(
 	code: PullsView | undefined,
 	fleet: FleetOptions
 ): SideCounts {
-	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
+	const { lists, all } = placedFeatures(root, view, tracker, opens, code, fleet);
 	const repos = fleetRepos(root, view, all, links, tracker, fleet);
 	return sideCountsOf(view, all, lists, repos, fleet);
 }
@@ -4275,6 +4418,7 @@ ${scriptElement(FEATURE_SCRIPT)}
 ${scriptElement(GLANCE_SCRIPT)}
 ${scriptElement(MORPH_SCRIPT)}
 ${scriptElement(WHATS_NEW_SCRIPT)}
+${scriptElement(SCROLLERS_SCRIPT)}
 </body>
 </html>
 `;
@@ -4315,6 +4459,9 @@ const LOGBOOK_SCRIPT = joinScripts(
 
 // a Feature page that posts a person's pick on their Open issues (docs/adr/0054)
 const REPLY_SCRIPT = browserScript('reply');
+
+// a Feature page that posts a person's call on a Tripwire, Keep this change or Undo it (docs/adr/0065)
+const TRIPWIRE_SCRIPT = browserScript('tripwire');
 
 // The Session page's own script: it follows a running Session, each event bringing the head again, which `swapIn` morphs in, and the whole Transcript view (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
 const SESSION_SCRIPT = joinScripts(
@@ -5044,6 +5191,8 @@ export function logbookMain(
 	canReply = false,
 	// the replies the page posted on the Feature's Open issues, by question (`.factory/replies.json`), so the form says what it sent
 	sent: ReadonlyMap<string, SentReply> = new Map(),
+	// the page writes a person's call on a Tripwire, Keep this change or Undo it, to the Feature's Logbook (docs/adr/0065): a Tripwire's step offers both
+	canCall = false,
 	// the Review rounds factory.json gives a build (`reviewFixRounds`): the map's limit where the Logbook records none
 	fixRounds?: number
 ): Html {
@@ -5123,6 +5272,15 @@ export function logbookMain(
 				};
 	// the Code host says the pull request merged: the Board stands the Feature in Merged, and the page leads with it, whatever the last build left
 	const settled = pullUrl == null ? undefined : code?.cache?.settled[pullUrl];
+	// the person's calls on the Tripwires of the hand-back the banner shows, and where the page posts one
+	const calls = {
+		calls: callsOf(book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []))),
+		...(canCall && actions !== undefined
+			? { tripwire: `/features/${encodeURIComponent(book.feature)}/tripwire` }
+			: {})
+	};
+	// the picks the Code host shows on its pull request; a page that reads no pull request says nothing of them
+	const picks = code?.cache == null ? {} : { picked: new Set(read?.picked) };
 	const merged =
 		doing === null && settled?.state === 'merged' && pullUrl != null
 			? { url: pullUrl, at: settled.at }
@@ -5146,8 +5304,10 @@ export function logbookMain(
 					view.latest?.get(book.feature)?.handed ?? null,
 					actions === undefined
 						? // a page that cannot write to the Tracker points to the Feature there, where the Go is given
-							trackerOf(book.feature, links)
+							{ ...trackerOf(book.feature, links), ...calls, ...picks }
 						: {
+								...calls,
+								...picks,
 								button:
 									actions.includes('giveGo') && !goOn
 										? sessionActionsHtml(
@@ -5160,7 +5320,9 @@ export function logbookMain(
 													?.handed?.open?.some(
 														(i) =>
 															i.fix === 'person' &&
-															(i.question === undefined || !sent.has(i.question))
+															(i.question === undefined ||
+																(!sent.has(i.question) &&
+																	read?.picked?.includes(i.question) !== true))
 													) === true
 													? GO_BEFORE_REPLY
 													: undefined
@@ -5287,6 +5449,8 @@ export function logbookPage(
 	canReply = false,
 	// the replies it posted there (`logbookMain`)
 	sent: ReadonlyMap<string, SentReply> = new Map(),
+	// the page writes a person's call on a Tripwire (`logbookMain`)
+	canCall = false,
 	// the Review rounds factory.json gives a build (`logbookMain`)
 	fixRounds?: number
 ): Html {
@@ -5310,6 +5474,7 @@ export function logbookPage(
 			goOn,
 			canReply,
 			sent,
+			canCall,
 			fixRounds
 		),
 		links,
@@ -5332,7 +5497,8 @@ export function logbookPage(
 							MAP_SCRIPT,
 							MORPH_SCRIPT,
 							SESSION_ACTIONS_SCRIPT,
-							...(canReply ? [REPLY_SCRIPT] : [])
+							...(canReply ? [REPLY_SCRIPT] : []),
+							...(canCall ? [TRIPWIRE_SCRIPT] : [])
 						]
 					})
 		}
@@ -5366,7 +5532,8 @@ export function handbookPage(
 				...docsSearch.SEARCH_FUNCTIONS
 			}),
 			HANDBOOK_SCRIPT,
-			TERM_SCRIPT
+			TERM_SCRIPT,
+			SCROLLERS_SCRIPT
 		]
 	});
 	return { status: got.status, page };
@@ -5713,6 +5880,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			featureGo(feature),
 			canPost,
 			sentReplies(o.root, feature),
+			true,
 			reviewFixRounds(o.root)
 		);
 	// a Feature's Logbook in another repo the run builds in, read from that repo's root
@@ -5728,6 +5896,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			featureGo(feature),
 			false,
 			new Map(),
+			false,
 			reviewFixRounds(at)
 		);
 	// A Feature's Case file as `nightjar diagnose` prints it (src/case-file.ts renders both), read from `.factory/` and git and from the Tracker and Code host the page holds; null when nothing is recorded for the Feature. A Tracker or Code host that cannot be reached is no reason to lose the rest: the Case file says "could not read" in its place. `at` is another repo the run builds in, whose Tracker and Code host the page does not hold.
@@ -5808,6 +5977,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		return repo === undefined ? [] : buildActions(where.feature, where.build, repo, repos, goes);
 	};
 	const streamSession = (
+		req: IncomingMessage,
 		res: ServerResponse,
 		id: string,
 		at = o.root,
@@ -5843,14 +6013,30 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			previous = JSON.stringify({ head: update.head, view, done: update.done });
 			return previous;
 		};
-		listen(res, `/sessions/${id}#${String(followers++)}`, render, { over: () => done, json: true });
-	};
-	const htmlHead = (res: ServerResponse, status: number, live: boolean) =>
-		res.writeHead(status, {
-			'content-type': 'text/html; charset=utf-8',
-			'cache-control': 'no-store',
-			'content-security-policy': html`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src 'self' data:; font-src 'self'; manifest-src 'self'`
+		listen(streamTo(req, res), `/sessions/${id}#${String(followers++)}`, render, {
+			over: () => done,
+			json: true
 		});
+	};
+	const sendPage = (
+		req: IncomingMessage,
+		res: ServerResponse,
+		status: number,
+		live: boolean,
+		page: string
+	) => {
+		sendText(
+			req,
+			res,
+			status,
+			{
+				'content-type': 'text/html; charset=utf-8',
+				'cache-control': 'no-store',
+				'content-security-policy': html`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src 'self' data:; font-src 'self'; manifest-src 'self'`
+			},
+			page
+		);
+	};
 	// the app's manifest and icons, drawn once
 	const icons = new Map<string, Buffer>();
 	const icon = (path: string) => {
@@ -5945,6 +6131,24 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		}
 	};
 
+	// The steps the page now knows are done, ticked in the Feature's Status note (src/step-ticks.ts). The pick or call is recorded whether or not this lands, so a note it cannot write is left for `--watch` to tick.
+	const tickNote = (id: string) => {
+		void o
+			.notes?.()
+			.then((tracker) =>
+				tickSteps({
+					tracker,
+					feature: id,
+					entries: fileLogbook(o.root).read(id) ?? [],
+					picked: () =>
+						Promise.resolve(
+							new Set([...sentReplies(o.root, id).keys(), ...pickedOnCodeHost(pullsNow(), id)])
+						)
+				})
+			)
+			.catch(() => {});
+	};
+
 	// The Feature page's write to the Code host (docs/adr/0054), `POST /features/<id>/reply?question=<id>` with `{ letter, note }`: the person's pick on one of their Open issues, posted as their reply on the Feature's draft pull request (src/ui-reply.ts). A request that shows another site is refused before anything is read or written; a run under `--watch` is woken, so a Feedback round that the pick completes starts now.
 	// the picks a press of Send posts together check their questions against one read of the Code host (src/ui-reply.ts)
 	const askedOnce = sharedQuestions(QUESTIONS_FRESH_MS, () => clockNow().getTime());
@@ -6012,11 +6216,63 @@ export function startUi(o: UiOptions): Promise<Ui> {
 							} catch {
 								// the run finds the reply on its next poll all the same
 							}
+							tickNote(id);
 						}
 						say(answer);
 					},
 					(fault: unknown) => say({ status: 502, body: { ok: false, why: why(fault) } })
 				);
+		});
+	};
+
+	// The Feature page's write to the Logbook (docs/adr/0065), `POST /features/<id>/tripwire` with `{ file, call }`: the person's Keep this change or Undo it on a Tripwire of the Feature's latest hand-back, recorded in its Logbook as theirs (src/ui-tripwire.ts), which the next build reads. A request that shows another site is refused before anything is read or written, as the Fleet's writes are (docs/adr/0021, docs/adr/0031).
+	const answerTripwire = (req: IncomingMessage, res: ServerResponse, port: number) => {
+		const say = ({ status, body }: { status: number; body: object }) => {
+			res.writeHead(status, {
+				'content-type': 'application/json; charset=utf-8',
+				'cache-control': 'no-store',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(JSON.stringify(body));
+		};
+		if (fromAnotherSite(req.headers, port, o.allowHost)) {
+			req.resume();
+			say({ status: 403, body: { ok: false, why: 'the request came from another site' } });
+			return;
+		}
+		const id = featureId(TRIPWIRE_PATH.exec(pathOf(req.url))?.[1] ?? '');
+		const chunks: Buffer[] = [];
+		let size = 0;
+		req.on('data', (chunk: Buffer) => {
+			size += chunk.length;
+			if (size <= CALL_MOST) chunks.push(chunk);
+		});
+		req.on('end', () => {
+			const input =
+				size > CALL_MOST ? null : tripwireCallInput(Buffer.concat(chunks).toString('utf8'));
+			if (id === null || input === null) {
+				say({ status: 400, body: { ok: false, why: 'not a call on a Tripwire' } });
+				return;
+			}
+			const made = tripwireCallEntry(
+				id,
+				factoryNow().latest?.get(id),
+				input,
+				caller(),
+				clockNow().toISOString()
+			);
+			if (!('entry' in made)) {
+				say(made);
+				return;
+			}
+			try {
+				fileLogbook(o.root).write(made.entry);
+			} catch (fault) {
+				say({ status: 500, body: { ok: false, why: why(fault) } });
+				return;
+			}
+			tickNote(id);
+			say({ status: 200, body: { ok: true, said: CALL_DONE[input.call] } });
 		});
 	};
 
@@ -6071,6 +6327,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			answerAction(req, res, action, port);
 		} else if (req.method === 'POST' && REPLY_PATH.test(pathOf(req.url))) {
 			answerReply(req, res, port);
+		} else if (req.method === 'POST' && TRIPWIRE_PATH.test(pathOf(req.url))) {
+			answerTripwire(req, res, port);
 		} else if (req.method === 'POST' && pathOf(req.url) === SURVEY_MAKE_PATH) {
 			answerMake(req, res, port);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -6098,7 +6356,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			});
 			res.end(req.method === 'HEAD' ? undefined : file?.body);
 		} else if (req.url === '/events') {
-			listen(res, '/', panelsNow);
+			listen(streamTo(req, res), '/', panelsNow);
 		} else if (o.feature !== undefined && pathOf(req.url) === FEATURE_PATH) {
 			// read from the Tracker as the panel opens; the read gives no Signal and writes nothing
 			const links = linksFor(o.root, origin);
@@ -6126,11 +6384,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			});
 		} else if (pathOf(req.url) === '/') {
 			// the page with a query is the page: `/?repo=<name>#fleet` is the sidebar's link to one repo's Fleet, which the page's script reads
-			htmlHead(res, 200, true);
-			if (req.method === 'HEAD') res.end();
+			if (req.method === 'HEAD') sendPage(req, res, 200, true, '');
 			else {
 				const { panels, counts } = drawNow();
-				res.end(PAGE(panels, linksFor(o.root, origin), counts));
+				sendPage(req, res, 200, true, PAGE(panels, linksFor(o.root, origin), counts));
 			}
 		} else if (
 			pathOf(req.url) === HANDBOOK_PATH ||
@@ -6144,20 +6401,17 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				url.searchParams.get('from'),
 				linksFor(o.root, origin)
 			);
-			htmlHead(res, status, false);
-			res.end(req.method === 'HEAD' ? undefined : page);
+			sendPage(req, res, status, false, page);
 		} else if (pathOf(req.url) === WORKFLOWS_PATH) {
-			htmlHead(res, 200, false);
 			// the page reads each Step's prompt file, which takes a turn
 			void workflowsPage(o.root, linksFor(o.root, origin), sideNow()).then(
-				(page) => res.end(req.method === 'HEAD' ? undefined : page),
+				(page) => {
+					sendPage(req, res, 200, false, page);
+				},
 				() => res.destroy()
 			);
 		} else if (pathOf(req.url) === CHANGELOG_PATH) {
-			htmlHead(res, 200, false);
-			res.end(
-				req.method === 'HEAD' ? undefined : changelogPage(linksFor(o.root, origin), sideNow())
-			);
+			sendPage(req, res, 200, false, changelogPage(linksFor(o.root, origin), sideNow()));
 		} else if (pathOf(req.url).startsWith(html`${TEMPLATES_PATH}/`)) {
 			// one segment after the templates' path, decoded, which names a shipped template
 			let name: string | null;
@@ -6172,8 +6426,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			}
 			void templatePage(o.root, name, linksFor(o.root, origin), sideNow()).then(
 				({ status, page }) => {
-					htmlHead(res, status, false);
-					res.end(req.method === 'HEAD' ? undefined : page);
+					sendPage(req, res, status, false, page);
 				},
 				() => res.destroy()
 			);
@@ -6191,8 +6444,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			}
 			void workflowPage(o.root, anchor, linksFor(o.root, origin), sideNow()).then(
 				({ status, page }) => {
-					htmlHead(res, status, false);
-					res.end(req.method === 'HEAD' ? undefined : page);
+					sendPage(req, res, status, false, page);
 				},
 				() => res.destroy()
 			);
@@ -6240,11 +6492,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				);
 			} else if (repo !== null && at !== null) {
 				if (events !== undefined) {
-					listen(res, `/features/${id}?repo=${repo}&from=${from ?? ''}`, () =>
+					listen(streamTo(req, res), `/features/${id}?repo=${repo}&from=${from ?? ''}`, () =>
 						otherLogbookNow(id, at, from)
 					);
 				} else {
-					htmlHead(res, 200, true);
 					const page = logbookPage(
 						readLogbook(at, id),
 						factoryAt(at),
@@ -6258,14 +6509,16 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						featureGo(id),
 						false,
 						new Map(),
+						false,
 						reviewFixRounds(at)
 					);
-					res.end(req.method === 'HEAD' ? undefined : page);
+					sendPage(req, res, 200, true, page);
 				}
 			} else if (events !== undefined) {
-				listen(res, `/features/${id}?from=${from ?? ''}`, () => logbookNow(id, from));
+				listen(streamTo(req, res), `/features/${id}?from=${from ?? ''}`, () =>
+					logbookNow(id, from)
+				);
 			} else {
-				htmlHead(res, 200, true);
 				const links = fromView(linksFor(o.root, origin), from);
 				const page = logbookPage(
 					readLogbook(o.root, id),
@@ -6280,9 +6533,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					featureGo(id),
 					canPost,
 					sentReplies(o.root, id),
+					true,
 					reviewFixRounds(o.root)
 				);
-				res.end(req.method === 'HEAD' ? undefined : page);
+				sendPage(req, res, 200, true, page);
 			}
 		} else if (req.url?.startsWith('/sessions/')) {
 			// `<id>`, `<id>/events` or `<id>/lines/<passage-n|call-n>`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a Transcript
@@ -6334,7 +6588,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			}
 			if (events !== undefined) {
 				if (followed === null) res.writeHead(404).end();
-				else streamSession(res, id, at, from);
+				else streamSession(req, res, id, at, from);
 				return;
 			}
 			const links = fromView(linksAt(at), from);
@@ -6356,8 +6610,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				}
 				const other = followSession(at, ok.other, null, pidIsAlive);
 				if (other === null) {
-					htmlHead(res, 404, false);
-					res.end(req.method === 'HEAD' ? undefined : noSessionPage(ok.other, links, counts));
+					sendPage(req, res, 404, false, noSessionPage(ok.other, links, counts));
 					return;
 				}
 				compared = {
@@ -6401,8 +6654,13 @@ export function startUi(o: UiOptions): Promise<Ui> {
 							);
 			}
 			// a Session's own page asks for each line's detail as it is selected, so it may fetch from this server, as a live page's events and a press of its actions do
-			htmlHead(res, followed === null ? 404 : 200, followed !== null && compared === null);
-			res.end(req.method === 'HEAD' ? undefined : page);
+			sendPage(
+				req,
+				res,
+				followed === null ? 404 : 200,
+				followed !== null && compared === null,
+				page
+			);
 		} else {
 			res.writeHead(404).end();
 		}

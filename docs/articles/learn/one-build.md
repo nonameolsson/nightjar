@@ -139,6 +139,41 @@ When the draft opens, the note gains the pull request's link, and a Next step: r
 
 When Nightjar needs you, the headline says **Waiting on you**, with why and the Next step. But an edit sends no notification. So Nightjar also posts a new comment that says the same, and that one reaches you.
 
+### When it asks you more than one thing
+
+A Build can leave you more than one [step](../the-go.md#when-a-build-leaves-you-more-than-one-move), such as a Review question and a Tripwire. The note then holds the live list:
+
+```text
+**Waiting on you**: 2 steps, then the Go
+
+**Next step**
+
+1. ☐ Pick a Choice: The Review left 1 issue that only you can settle. Act on it on the page · Decision 1
+2. ☐ Keep or undo `package.json`: The branch changes a guarded file that no Ticket named. Act on it on the page · Change to `package.json`
+```
+
+Each step says why it waits, and has two links:
+
+- **Act on it on the page** opens the Feature's page in [`nightjar ui`](../reference/cli.md#nightjar-ui).
+- The other shows the same thing on your Tracker or pull request: the Review thread, the Decision comment, or the file's change.
+
+Under the list, the note says how to give the Go.
+
+Nightjar ticks a step (☑) once it learns that you did it:
+
+- A Review step, once each of your issues has a pick.
+- A Tripwire step, once each file has your Keep or Undo.
+
+The page ticks as you press. [`--watch`](../reference/cli.md#nightjar-build) ticks a pick you made on the pull request. Once every step is ticked, the headline says **Ready for the Go**.
+
+Any other step stays open until the next Build, and so does a Review issue with no Choices. The boxes are Nightjar's to tick, so you cannot click them.
+
+A Go given while a step is still open starts no build ([A Go while a step is still open](../the-go.md#a-go-while-a-step-is-still-open)). Nightjar then also ticks a step whose file you changed on the branch, or named in the Feature or a Ticket.
+
+You still get one comment for the whole hand-back. It says how many steps wait, and points at the note.
+
+The page links use port 4545. If your page runs on another port, change it in the address.
+
 ## What it unlocks
 
 You can leave a Build alone. The agent cannot reach past its copy of your repo. Nothing is committed that your own check did not pass. And everything it guessed is written down for you to read.

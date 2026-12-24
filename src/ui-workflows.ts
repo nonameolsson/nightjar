@@ -11,6 +11,7 @@ import {
 	promptFileOf,
 	type Config
 } from './config.js';
+import { SCROLLERS_SCRIPT } from './browser-script.js';
 import { escape, html, joinHtml, scriptElement, type Html } from './html.js';
 import { why } from './say.js';
 import { factChip, factMark, factShapes, type PullMark } from './ui-pull-facts.js';
@@ -1299,7 +1300,8 @@ export async function templateMain(
 			html`<div class="wf-side">${ownCard(map)}${peopleCard(map)}</div>`,
 			html`</div>`,
 			entryCard(t, got.config),
-			scriptElement(MAP_SCRIPT)
+			scriptElement(MAP_SCRIPT),
+			scriptElement(SCROLLERS_SCRIPT)
 		])
 	};
 }

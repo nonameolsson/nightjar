@@ -88,13 +88,26 @@ export function exampleFaults(page: string, block: CodeBlock): string[] {
 	return parsed.error.issues.map((issue) => `${at}: factory.json: ${faultText(issue, file)}`);
 }
 
-// What is wrong with every code block of one Markdown file: a block with no language, and each `json` block's faults.
+// What stops a `bash` block's commands running as the Copy button copies them: a comment, which an interactive zsh passes on as arguments, and a usage line's optional part, such as `[--port PORT]`.
+export function commandFaults(page: string, block: CodeBlock): string[] {
+	return block.text.split('\n').flatMap((line, k) => {
+		const at = `${page}:${String(block.line + 1 + k)}`;
+		if (/(?:^|\s)#\s/.test(line))
+			return [`${at}: a comment in a command someone copies; say it in the text instead`];
+		return line.includes('[--')
+			? [`${at}: a usage line, not a command; show one that runs, and link the flags`]
+			: [];
+	});
+}
+
+// What is wrong with every code block of one Markdown file: a block with no language, and each `json` and `bash` block's faults.
 export function fileFaults(file: string, source: string = readFileSync(file, 'utf8')): string[] {
 	return codeBlocks(source).flatMap((block) => {
 		if (block.lang === '')
 			return [
 				`${file}:${String(block.line)}: a code block with no language; name one (bash, json, js, markdown, text)`
 			];
+		if (block.lang === 'bash') return commandFaults(file, block);
 		return block.lang === 'json' ? exampleFaults(file, block) : [];
 	});
 }

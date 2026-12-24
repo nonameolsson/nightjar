@@ -1,4 +1,4 @@
-// What `nightjar ui` reads of the Code host for the Pull request and Merged Standings (docs/adr/0014): Nightjar's own open pull requests, read-only, and whether a pull request that left that list merged. The answers are kept in .factory/pulls.json, so a merged pull request is asked about once and the page still knows it after a restart.
+// What `nightjar ui` reads of the Code host for the Pull request and Merged Standings (docs/adr/0014): Nightjar's own open pull requests, read-only, whether a pull request that left that list merged, and the picks on the questions a hand-back holds the Go for (docs/adr/0065). The answers are kept in .factory/pulls.json, so a merged pull request is asked about once and the page still knows it after a restart.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
@@ -10,12 +10,14 @@ import { pullOfUrl } from './measures-cache.js';
 import { markPublishable, publishedByNightjar, publishMarkOf } from './publish.js';
 import { why } from './say.js';
 import { MERGED_DAYS, draftOf, draftsOf, type History, type PullFact } from './standing.js';
+import { handedSteps } from './step-ticks.js';
+import { personsOf } from './step-words.js';
 import { TRACKER_EVERY_MS } from './ui-tracker.js';
 
-// The Code host as the page holds it for this: reads only. `nightjarDrafts` says which open pull requests are drafts and how their Pull checks stand; `pullState` says whether one that left the open list merged.
+// The Code host as the page holds it for this: reads only. `nightjarDrafts` says which open pull requests are drafts and how their Pull checks stand; `pullState` says whether one that left the open list merged; `questions` which of the person's issues have a pick.
 export type CodeHostReader = Pick<
 	CodeHost,
-	'openPulls' | 'pullState' | 'nightjarDrafts' | 'branchPrefixes'
+	'openPulls' | 'pullState' | 'nightjarDrafts' | 'branchPrefixes' | 'questions'
 >;
 
 export const pullsPath = (root: string) => join(root, '.factory', 'pulls.json');
@@ -39,7 +41,9 @@ const OpenSchema = z.object({
 	// a trusted request for changes since the branch's last Feedback round
 	changes: z.literal(true).optional(),
 	// a draft Publish could take out of draft: its body says the Feature was complete and the last Review approved, no person has engaged, and neither its Pull checks nor a conflict stand in the way. Whether a watching run publishes is the repo's `publish` setting.
-	publish: z.literal(true).optional()
+	publish: z.literal(true).optional(),
+	// of the questions its Feature's hand-back waits on, those the Code host shows a pick on
+	picked: z.array(z.string()).optional()
 });
 
 const CacheSchema = z.object({
@@ -136,7 +140,26 @@ export function loggedPulls(root: string): Map<string, string> {
 	return found;
 }
 
-// What one read of the Code host gives: the open list and, for each pull request that left it, whether it merged, asked once. Throws when the open list cannot be read, so the caller keeps the last. A pull request the Code host fails on stays unsettled and is asked again at the next read; its fault comes back in `fault`.
+// The questions each Feature's last hand-back waits on a pick of, by Feature: those of its Review step where it asks several moves (`handedSteps`), which the page holds Give the Go for.
+export function loggedAsks(root: string): Map<string, string[]> {
+	const found = new Map<string, string[]>();
+	for (const [feature, entries] of everyLogbook(root)) {
+		const handed = handedSteps(entries);
+		if (handed === null) continue;
+		const ids = handed.steps
+			.filter((s) => s.cause === 'review')
+			.flatMap((s) => personsOf(s, handed.open))
+			.flatMap((i) => (i.question === undefined ? [] : [i.question]));
+		if (ids.length > 0) found.set(feature, ids);
+	}
+	return found;
+}
+
+// The questions of `feature` the last read found a pick on
+export const pickedOnCodeHost = (view: PullsView | undefined, feature: string): string[] =>
+	view?.cache?.open.flatMap((p) => (p.feature === feature ? (p.picked ?? []) : [])) ?? [];
+
+// What one read of the Code host gives: the open list, the picks on the questions of `asks` and, for each pull request that left the list, whether it merged, asked once. Throws when the open list cannot be read, so the caller keeps the last. A pull request the Code host fails on stays unsettled and is asked again at the next read; its fault comes back in `fault`.
 export async function readCodeHost(o: {
 	readonly codeHost: CodeHostReader;
 	readonly before: PullsCache | null;
@@ -145,8 +168,10 @@ export async function readCodeHost(o: {
 	// the Features on the person's Tracker lists now, whose pull requests are the person's
 	readonly onLists: ReadonlySet<string>;
 	readonly now: Date;
+	// the questions each Feature's hand-back waits on (`loggedAsks`); left out, the page asks of none
+	readonly asks?: ReadonlyMap<string, readonly string[]>;
 }): Promise<{ cache: PullsCache; fault?: string }> {
-	const { codeHost, before, logged, onLists, now } = o;
+	const { codeHost, before, logged, onLists, now, asks } = o;
 	if (codeHost.openPulls === undefined)
 		throw new Error('this Code host does not list pull requests');
 	const pulls = await nightjarPulls({
@@ -180,6 +205,22 @@ export async function readCodeHost(o: {
 	}
 	const unsettled: { url: string; feature?: string; title?: string; mine?: true }[] = [];
 	let fault: string | undefined;
+	// a pick found is kept, so a pull request is asked only while a question has none
+	for (const [at, p] of open.entries()) {
+		const ids = p.feature === undefined ? undefined : asks?.get(p.feature);
+		if (ids === undefined) continue;
+		const picked = new Set(before?.open.find((was) => was.url === p.url)?.picked);
+		if (codeHost.questions !== undefined && ids.some((id) => !picked.has(id))) {
+			try {
+				for (const q of await codeHost.questions({ id: p.id, url: p.url }))
+					if (q.pick !== undefined) picked.add(q.id);
+			} catch (failure) {
+				fault ??= `${p.url}: ${why(failure)}`;
+			}
+		}
+		const found = ids.filter((id) => picked.has(id));
+		if (found.length > 0) open[at] = { ...p, picked: found };
+	}
 	for (const [url, { feature, title, mine }] of candidates) {
 		if (openUrls.has(url) || settled[url] !== undefined) continue;
 		const own = {
@@ -375,7 +416,8 @@ export function watchPulls(o: PullsWatchOptions): PullsWatch {
 				before,
 				logged: loggedPulls(o.root),
 				onLists: o.onLists?.() ?? new Set(),
-				now: at
+				now: at,
+				...(codeHost.questions === undefined ? {} : { asks: loggedAsks(o.root) })
 			});
 			writePulls(
 				path,

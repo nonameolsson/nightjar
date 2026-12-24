@@ -12,7 +12,8 @@ import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
 import { stepStandings, stepsEndedIn } from './step-standing.js';
 import type { FactoryView } from './status-reader.js';
-import type { Cause, HandedReview } from './status-shape.js';
+import { stepsOf } from './cause.js';
+import type { Cause, HandBackStep, HandedReview } from './status-shape.js';
 import { featureStart, type Building } from './status.js';
 import type { ItemId } from './tracker.js';
 import { buildViews, running, titlesOf } from './view-text.js';
@@ -52,6 +53,8 @@ export interface Build {
 	readonly handed?: HandedReview;
 	// why it was handed to a person (GLOSSARY.md: Cause), where the entry that ended it recorded one; `stranded` for a Build whose run ended without an outcome
 	readonly cause?: Cause;
+	// set wherever `cause` is: every move its hand-back asks of a person, in order, the first of Cause `cause` (`FoldedBuild.handBackSteps`)
+	readonly handBackSteps?: readonly HandBackStep[];
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
 	// set on a Failed or Handed back Build whose entries name a Session, one no entry ended included: the Session it ended in and the kind of work it was (`FoldedBuild.endSession`), whose Transcript says where it went wrong (`readEndedIn`, src/logbook-reader.ts); the Fleet reads that on drawing, not here
@@ -93,6 +96,8 @@ interface End {
 	readonly entry?: LogbookEntry;
 	// the Cause the entry that ended it recorded, where it recorded one
 	readonly cause?: Cause;
+	// the Hand-back steps a `handed` entry recorded, where it recorded them
+	readonly steps?: readonly HandBackStep[];
 }
 
 type FixKind = 'pullCheckFix' | 'conflictFix';
@@ -106,7 +111,7 @@ interface Piece {
 	readonly start: number;
 	// the entry that opened it: a `buildStarted`, a fix round's own entry, or the fault of a fix round that wrote none; null for the Slot's work the Logbook has not recorded yet
 	readonly opener: LogbookEntry | null;
-	// a build's or Feedback round's entries from its opening to the next piece's; a fix round's entries from its Session's start to its own entry, and the fault its push ended on
+	// a build's or Feedback round's entries from its opening to the next piece's; a fix round's entries from its Session's start to its own entry, and the fault its push ended on or the hand-back for the Tripwires it left
 	readonly entries: LogbookEntry[];
 	// how long a fix round's Session ran, where the ledger says
 	readonly durationMs?: number;
@@ -166,7 +171,7 @@ function faultOfPush(last: Piece | undefined, kind: FixKind, e: FaultEntry): boo
 	return fix.session === undefined || e.session === undefined || fix.session === e.session;
 }
 
-// A Feature's pieces of work, in the order its Logbook shows them. A build or a Feedback round opens at its `buildStarted` (its kind from `by`) and takes every entry up to the next piece's opening, a Feedback round's entry inside it too. A fix round is its own entry, or the fault of one that wrote none; the entries its round wrote before it (what it threw away, a Stop) come over from the piece before.
+// A Feature's pieces of work, in the order its Logbook shows them. A build or a Feedback round opens at its `buildStarted` (its kind from `by`) and takes every entry up to the next piece's opening, a Feedback round's entry inside it too. A fix round is its own entry, or the fault of one that wrote none; the entries its round wrote before it (what it threw away, a Stop) come over from the piece before, and the hand-back for the Tripwires a round's push left is the round's too.
 function piecesOf(entries: readonly LogbookEntry[], lines: readonly Spent[]): Piece[] {
 	const pieces: Piece[] = [];
 	// the build or Feedback round that collects entries until the next piece begins
@@ -225,6 +230,12 @@ function piecesOf(entries: readonly LogbookEntry[], lines: readonly Spent[]): Pi
 				last.entries.push(e);
 			// a fix round that faulted in its Session writes no entry of its own
 			else fixRound(faultFix, e);
+		} else if (open === null && e.kind === 'handed' && e.cause === 'tripwire') {
+			// a fix that pushed and then handed the Feature over for the Tripwires its push left: the hand-back is how the round ended, and its steps are what the page takes a Keep or Undo on
+			const last = pieces.at(-1);
+			const fix = last?.opener;
+			if ((fix?.kind === 'pullFix' || fix?.kind === 'conflictFix') && fix.end === 'pushed')
+				last?.entries.push(e);
 		} else if (open !== null) {
 			if (e.kind === 'pullOpened') {
 				pullUrl = e.url;
@@ -280,7 +291,8 @@ function lastingEnd(e: LogbookEntry): End | null {
 				reason: oneLine(e.why),
 				entry: e,
 				...(Object.keys(handed).length === 0 ? {} : { handed }),
-				...(e.cause === undefined ? {} : { cause: e.cause })
+				...(e.cause === undefined ? {} : { cause: e.cause }),
+				...(e.steps === undefined ? {} : { steps: e.steps })
 			};
 		}
 		case 'paused':
@@ -444,6 +456,8 @@ export interface FoldedBuild {
 	readonly handed?: HandedReview;
 	// why it was handed to a person (GLOSSARY.md: Cause), as the entry that ended it recorded it: `stranded` for a Build whose run ended without an outcome; absent where nothing recorded one
 	readonly cause?: Cause;
+	// set wherever `cause` is: every move its hand-back asks of a person, in order (GLOSSARY.md: Hand-back step), the first of Cause `cause`; one step of `cause` where the entry recorded no steps
+	readonly handBackSteps?: readonly HandBackStep[];
 	readonly base: string | null;
 	readonly branch: string | null;
 	readonly pullUrl: string | null;
@@ -514,6 +528,7 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 		let handed: HandedReview | undefined;
 		let endEntry: LogbookEntry | undefined;
 		let cause: Cause | undefined;
+		let steps: readonly HandBackStep[] | undefined;
 		if (live) {
 			// no duration while it runs: a client counts from `startedAt`, and a view that changed with the clock would never settle
 			state = 'building';
@@ -528,6 +543,7 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 				handed = ended.handed;
 				endEntry = ended.entry;
 				cause = ended.cause;
+				steps = ended.steps;
 			} else if (stranded?.kind === 'stranded') {
 				state = 'handedBack';
 				reason = oneLine(stranded.why);
@@ -560,7 +576,7 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 			reason,
 			...(passing ? { passingFault: true as const } : {}),
 			...(handed === undefined ? {} : { handed }),
-			...(cause === undefined ? {} : { cause }),
+			...(cause === undefined ? {} : { cause, handBackSteps: stepsOf({ cause, steps }) }),
 			base: piece.base,
 			branch: piece.branch,
 			pullUrl: piece.pullUrl,
@@ -584,7 +600,16 @@ export const aliveOf = (slot: Building): NonNullable<FeatureRecord['alive']> => 
 // How a Feature's latest Build stands, which is all a view keeps of the fold.
 export type LatestBuild = Pick<
 	FoldedBuild,
-	'kind' | 'state' | 'startedAt' | 'endedAt' | 'reason' | 'pullUrl' | 'unended' | 'handed' | 'cause'
+	| 'kind'
+	| 'state'
+	| 'startedAt'
+	| 'endedAt'
+	| 'reason'
+	| 'pullUrl'
+	| 'unended'
+	| 'handed'
+	| 'cause'
+	| 'handBackSteps'
 >;
 
 // Every Feature's Builds by the fold, for the surfaces that read how Builds ended across the repo: `books` and `spent` are every Feature's Logbook entries and ledger lines; `holding` is the work a live process holds each Feature for. A Feature with no Build is left out.
@@ -616,6 +641,7 @@ export function latestBuilds(
 		const last = folded.at(-1);
 		if (last === undefined) continue;
 		const { kind, state, startedAt, endedAt, reason, pullUrl, unended, handed, cause } = last;
+		const { handBackSteps } = last;
 		latest.set(feature, {
 			kind,
 			state,
@@ -625,7 +651,8 @@ export function latestBuilds(
 			pullUrl,
 			unended,
 			...(handed === undefined ? {} : { handed }),
-			...(cause === undefined ? {} : { cause })
+			...(cause === undefined ? {} : { cause }),
+			...(handBackSteps === undefined ? {} : { handBackSteps })
 		});
 	}
 	return latest;
@@ -690,6 +717,7 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 				...(b.passingFault ? { passingFault: true as const } : {}),
 				...(b.handed === undefined ? {} : { handed: b.handed }),
 				...(b.cause === undefined ? {} : { cause: b.cause }),
+				...(b.handBackSteps === undefined ? {} : { handBackSteps: b.handBackSteps }),
 				pullUrl: b.pullUrl,
 				...(b.endSession === undefined ? {} : { endSession: b.endSession }),
 				lastActivityAt: live ? lastActivity(root, slot.build, entries) : null,

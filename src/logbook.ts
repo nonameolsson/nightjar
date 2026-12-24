@@ -4,14 +4,14 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { CAUSES } from './cause.js';
 import { STOP_CAUSES } from './fix-stop.js';
-import { handedBlockedShape, handedReviewShape } from './handed-review.js';
+import { handedBlockedShape, handedReviewShape, handedStepsShape } from './handed-review.js';
 import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
 import { PROOF_VERDICTS } from './proof.js';
 import { SIGNALS } from './signals.js';
 import type { NoteState } from './status-note.js';
 import { PICK_RULES, TAKE_OUTCOMES } from './takes.js';
 import type { ItemId } from './tracker.js';
-import { GUARDS } from './tripwires.js';
+import { GUARDS, TRIPWIRE_CALLS } from './tripwires.js';
 
 // `fix` is left out of the entries logged before issues said who fixes them, and `axis` of those logged before the Review had axes
 const Issue = z.object({
@@ -60,7 +60,20 @@ const OwedNote = z.object({
 	next: z.array(z.string()).readonly().nullable(),
 	session: z.string().nullable(),
 	cause: CauseField,
-	faults: z.array(z.string()).readonly().optional()
+	faults: z.array(z.string()).readonly().optional(),
+	// the Hand-back steps the note lists (`NoteStep`)
+	steps: z
+		.array(
+			z.object({
+				cause: z.enum(CAUSES),
+				title: z.string(),
+				why: z.string(),
+				act: z.string(),
+				read: z.array(z.object({ text: z.string(), url: z.string() })).readonly()
+			})
+		)
+		.readonly()
+		.optional()
 });
 
 // Where a fault happened, as structure: a `FaultPlace` (src/fault.ts) as is, so a reader never has to take it from the fault's sentence.
@@ -354,15 +367,18 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		by: z.string(),
 		already: z.boolean().optional()
 	}),
-	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person, and its Cause. A Feature handed back for its Review also records what the Review left (`HandedReview`, src/status-shape.ts), and one with Tickets that wait on Blocking Features their ids (`HandedBlocked`); older entries lack them.
+	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person, and its Cause. A Feature handed back for its Review also records what the Review left (`HandedReview`, src/status-shape.ts), one with Tickets that wait on Blocking Features their ids (`HandedBlocked`), and one a build's end handed back every move it asks, in order, the first of them its Cause (`HandedSteps`); older entries lack them, and an entry without steps reads as one step of its Cause (`stepsOf`, src/cause.ts).
 	z.object({
 		kind: z.literal('handed'),
 		to: z.enum(['needsInfo', 'human']),
 		why: z.string(),
 		cause: CauseField,
 		...handedReviewShape,
-		...handedBlockedShape
+		...handedBlockedShape,
+		...handedStepsShape
 	}),
+	// a Go given while steps of the last hand-back still waited, which started no build (docs/adr/0065): `steps` names each open one, in their order. No `buildStarted` goes with it, so the hand-back stays the Feature's last.
+	z.object({ kind: z.literal('goRefused'), steps: z.array(z.string()).readonly() }),
 	// a Tripwire (docs/adr/0050) the build found on the branch it pushed, and showed a person as it handed the Feature back: its file, the file's content id at that commit (git's blob id; null for a file the branch deleted), whether a guarded path or an added line `tripped` it, and why the path is guarded or which pattern the added line, `line`, holds
 	z.object({
 		kind: z.literal('tripwire'),
@@ -372,6 +388,20 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		guard: z.enum(GUARDS).optional(),
 		line: z.number().optional(),
 		pattern: z.string().optional()
+	}),
+	// a person's call on a Tripwire, made on the Feature page of `nightjar ui` (docs/adr/0065): `keep` the change to `file`, whose content id was `content` (null for a file the branch deleted), which lifts its Tripwire while the file has that content, or `undo` it, which the next build does as a commit of its own; `by` is who made the call, and the entry's `at` when
+	z.object({
+		kind: z.literal('tripwireCall'),
+		file: z.string(),
+		content: z.string().nullable(),
+		call: z.enum(TRIPWIRE_CALLS),
+		by: z.string()
+	}),
+	// the build reverted `file` to its base on the branch, as a person's call to undo it asked, before anything else it did: `commit` is the short id of the commit that did it, left out where the file already stood as its base
+	z.object({
+		kind: z.literal('tripwireUndone'),
+		file: z.string(),
+		commit: z.string().optional()
 	}),
 	// a person stopped the Build, from the Fleet (docs/adr/0021) or with Ctrl-C (docs/adr/0030): its Session ended, the Tickets committed before it stayed on the branch, and the Feature waits on them with needs a person
 	z.object({ kind: z.literal('stopped') }),

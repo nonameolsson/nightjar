@@ -2,6 +2,12 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-23 — Fixed — nightjar ui in narrow windows and high contrast
+
+Read the Fleet in a small window and the Survey on a phone, with no title drawn over a mark and no card cut off.
+
+A Fleet line stacks when there is no room for its columns, as it already did on a phone. In Windows' high contrast mode the icons, the state marks and the chosen button now show. On a running Session's page, a line you reach with Tab stops above the Follow bar, and Tab reaches code and tables that scroll sideways. Pages and live updates are compressed, so they load faster on your phone.
+
 ## 2026-12-23 — Added — Not building: why a Feature with the Go is not built
 
 Run `nightjar doctor` or open Today in `nightjar ui`, and see why an item with the Go is not being built.
@@ -23,6 +29,12 @@ Give `nightjar ui` the colours, typefaces and nightjar of the docs site.
 Press **Dusk** at the foot of the sidebar, and **Quiet** to go back. It has a light and a dark version, so it works with System, Light and Dark. Each browser keeps its own choice, and Quiet stays the default. In a wide, tall window the bird is awake while Nightjar builds and asleep while it does not.
 
 Decision: `docs/adr/0063-nightjar-ui-has-a-second-look-dusk.md`.
+
+## 2026-12-23 — Fixed — Commands in the docs that run as you copy them
+
+Copy a command from the docs and it runs as it stands, and `nightjar --help` states what a Retro may really spend.
+
+Some commands carried a comment or an optional part, which zsh on a Mac refused. The help text said a Retro may spend at most $3 and 10 minutes. Its cap is $5 and 15 minutes, as before. The Install page now says how to update and remove Nightjar, and gives the command for the sandbox's two packages on Linux. The docs' index opens on Install and Your first Feature, and each line says what its page holds.
 
 ## 2026-12-23 — Improved — A docs site that shows the way on
 
@@ -81,6 +93,16 @@ A Lone issue or a Feature no longer shows `ready-for-agent` beside `ready-for-hu
 The ready Signal belongs to a Ticket, but triage often puts it on a Lone issue, where it stayed for good. Now the build takes it off the Lone issue or the Feature when it takes the Go. Tickets keep their own until they are built or handed back.
 
 Feature: #1354.
+
+## 2026-12-18 — Improved — Every move a hand-back asks of you
+
+See every move a hand-back asks of you, and keep or undo a Tripwire's change from the page.
+
+When a build leaves you more than one thing to do, such as a Review question and a Tripwire, `nightjar ui` lists them as numbered steps on the Feature's card and at the top of its page, with Give the Go last. The Go is held, and says why, until each question has a pick, on the page or the pull request, and each Tripwire has your call. On a Tripwire's step, press Keep this change to record your call and lift the Tripwire, or Undo it to have the next build put the file back.
+
+The Feature's Status note on your Tracker lists the same steps, each with a link to act on it and a link to read it. Nightjar ticks each one as it learns you did it, and you get one comment for the whole hand-back.
+
+Feature: #1342. Decision: `docs/adr/0065-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md`.
 
 ## 2026-12-18 — Improved — nightjar ui reads GitHub in a few calls
 

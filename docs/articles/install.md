@@ -7,7 +7,19 @@ Get your machine ready and install Nightjar once. It takes a few minutes.
 - macOS, Linux or WSL2, with Node 24 and git.
 - `gh` (GitHub) or `az` (Azure DevOps), signed in.
 - `claude` (Claude Code), signed in.
-- On Linux and WSL2, `bubblewrap` and `socat`.
+- On Linux and WSL2, `bubblewrap` and `socat`, which the sandbox needs.
+
+On Debian or Ubuntu, install the two with:
+
+```bash
+sudo apt-get install bubblewrap socat
+```
+
+On Fedora:
+
+```bash
+sudo dnf install bubblewrap socat
+```
 
 The details are in the README's [Platforms and requirements](../../README.md#platforms-and-requirements).
 
@@ -62,6 +74,42 @@ npm ci
 npm pack
 npm i -g ./nonameolsson-nightjar-*.tgz
 ```
+
+## Update Nightjar
+
+Update it the way you installed it:
+
+| Your install | To update |
+| --- | --- |
+| Global | `npm i -g @nonameolsson/nightjar@latest` |
+| `npx` | `npx @nonameolsson/nightjar@latest`, once |
+| Dev dependency | `npm i -D @nonameolsson/nightjar@latest` in the repo, then commit the lockfile |
+| From a clone | `git pull`, then pack and install it again |
+
+Then restart what is running. A [`--watch`](reference/cli.md#nightjar-build) run or an open [`nightjar ui`](reference/cli.md#nightjar-ui) keeps the version it started with. Stopping a run loses nothing already built ([Stop and restart a run](run.md#stop-and-restart-a-run)).
+
+Last, run [`nightjar doctor`](reference/cli.md#nightjar-doctor) in the repo. It says when [the Nightjar section in your agent file](init.md#update-the-section) is older than your install. What each release changed is in the [Changelog](../../CHANGELOG.md).
+
+## Remove Nightjar
+
+Stop any run first. To take Nightjar off your machine:
+
+```bash
+npm rm -g @nonameolsson/nightjar
+```
+
+Then delete what it kept, if you want nothing left:
+
+- **`~/.nightjar/`** holds its worktrees and the clones it made of other repos. Copy out any [set-aside folder](factory-folder.md) you still need.
+- **`~/.config/nightjar/`** holds [your own settings](settings.md) and the private key of a [Nightjar App](nightjar-app.md). Uninstall the App on GitHub too.
+
+To take it out of a repo, delete these:
+
+- `factory.json` and the `.factory/` folder, with its line in `.gitignore`. That folder is the only record of what your builds did and cost.
+- The Nightjar section in your agent file, between [its two marker comments](init.md#the-agent-file).
+- The dev dependency, with `npm rm @nonameolsson/nightjar`, if you pinned it.
+
+Then run `git worktree prune`, so git forgets the worktrees you deleted. The Features, the drafts and the labels stay on your Tracker and Code host until you remove them there.
 
 ## In a Claude Code cloud session
 

@@ -19,6 +19,7 @@ import { escape } from './html.js';
 import { fileSpend, record } from './ledger.js';
 import { readLogbook, readSession } from './logbook-reader.js';
 import { fileLogbook, type Decision, type Place } from './logbook.js';
+import { recordSent } from './ui-reply.js';
 import { copyCommand } from './session-copy.js';
 import type { SessionWhere } from './session-where.js';
 import { folderFor, worktreesFor } from './worktree.js';
@@ -26,7 +27,9 @@ import { featureAfterRunStep, ticketStep } from './next-step.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { StatusFile, type Building } from './status.js';
+import type { HandBack } from './status-shape.js';
 import { statusNoteText } from './status-note.js';
+import { noteStepsOf } from './step-ticks.js';
 import { readFactory } from './status-reader.js';
 import {
 	changelogPage,
@@ -1509,8 +1512,14 @@ describe('nightjar ui reads the Tracker', () => {
 
 // The next server-sent event of a stream, as the panels it carries.
 async function nextPanels(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<string> {
-	const { value } = await reader.read();
-	const text = new TextDecoder().decode(value);
+	// an update comes in as many reads as the gzip was cut into
+	const decoder = new TextDecoder();
+	let text = '';
+	while (!text.endsWith('\n\n')) {
+		const { value, done } = await reader.read();
+		if (done) break;
+		text += decoder.decode(value, { stream: true });
+	}
 	expect(text).toMatch(/^data: /);
 	return z.string().parse(JSON.parse(text.slice('data: '.length)));
 }
@@ -1992,6 +2001,240 @@ describe('nightjar ui board', () => {
 		);
 		expect(cardOf('Imports')).not.toContain('Another Feature');
 		expect(drawerOf('5')).not.toContain('Another Feature');
+	});
+
+	describe("a hand-back's steps on its card", () => {
+		const choices = [
+			{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true }
+		];
+		const links = {
+			...NO_LINKS,
+			tracker: 'GitHub',
+			issue: (id: string) => `https://github.com/o/app/issues/${id}`
+		};
+		// #4 was handed back with a Review question and a Tripwire on `package.json`; #5 with a Tripwire alone, as a hand-back of one step
+		// The second argument gives the first another id, or the repo the Tracker's read says it builds in
+		const drawn = (
+			over: Pick<HandBack, 'cause' | 'open' | 'steps'> = {},
+			{ id = '4', repo }: { readonly id?: string; readonly repo?: string } = {}
+		) => {
+			const file = status();
+			file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+			file.happened({
+				kind: 'needs-info',
+				feature: id,
+				ticket: null,
+				why: 'its Review left issues for a person to settle',
+				next: ['Settle it.'],
+				cause: 'review',
+				open: [
+					{
+						text: 'Keep, loosen or delete the quick spec',
+						fix: 'person',
+						choices,
+						question: 'comment:1'
+					}
+				],
+				steps: [
+					{ cause: 'review', issues: [0] },
+					{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] }
+				],
+				...over
+			});
+			file.happened({
+				kind: 'needs-info',
+				feature: '5',
+				ticket: null,
+				why: 'its branch trips 1 Tripwire',
+				next: ['Read the Tripwires.'],
+				cause: 'tripwire',
+				steps: [{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] }]
+			});
+			const tracker: TrackerLists = {
+				last: {
+					queue: [],
+					waiting: [
+						{
+							kind: 'feature',
+							id,
+							title: 'Exports',
+							why: 'needs a person',
+							...(repo === undefined ? {} : { repo })
+						},
+						{ kind: 'feature', id: '5', title: 'Imports', why: 'needs a person' }
+					],
+					trackerCannotList: false,
+					shelf: { features: [], total: 0 },
+					person: 'ann',
+					at: at.toISOString()
+				},
+				fault: null
+			};
+			return renderPanels(
+				root,
+				readFactory(root, { alive: () => true, now: () => at }),
+				links,
+				tracker,
+				false,
+				undefined,
+				undefined,
+				{ repos: [{ name: 'o/app', root }], now: at }
+			);
+		};
+		const line =
+			'<span class="hstep"><b class="hn">1</b> Pick a Choice</span><span class="hsep" aria-hidden="true"> · </span><span class="hstep"><b class="hn">2</b> Keep or undo <code>package.json</code></span>';
+		const held =
+			'<span class="go-wait"><button type="button" class="act go-held" disabled>Give the Go</button> <small class="go-why">Pick a Choice first</small></span>';
+		const today = (page: string) =>
+			page.split('<div class="today">')[1]?.split('<div class="board">')[0] ?? '';
+		const rowOf = (page: string, id: string) =>
+			today(page)
+				.split('<article class="yrow"')
+				.slice(1)
+				.find((a) => a.includes(`data-id="${id}"`)) ?? '';
+		const cardOf = (page: string, title: string) =>
+			(atTable(page)[0] ?? '')
+				.split('<article')
+				.slice(1)
+				.find((a) => a.includes(title)) ?? '';
+		const tableRowOf = (page: string, title: string) =>
+			(atTable(page)[1] ?? '')
+				.split('<tr ')
+				.find((r) => r.includes(title))
+				?.split('</tr>')[0] ?? '';
+
+		it('shows both steps, the question first, on Today, the Board and the Table, with the Go held and its reason', () => {
+			const page = drawn();
+			// Today: the steps after the first step's Cause label, in place of its move
+			const row = rowOf(page, '4');
+			expect(row).toContain(
+				`<b class="clabel">Review not satisfied</b> <span class="hsteps">${line}</span>`
+			);
+			// the Board: under its Cause label
+			const card = cardOf(page, 'Exports');
+			expect(card).toContain(
+				`<p class="causelabel">Review not satisfied</p><p class="hsteps">${line}</p>`
+			);
+			// the Table: in its Outcome
+			const tableRow = tableRowOf(page, 'Exports');
+			expect(tableRow).toContain(`<span class="hsteps">${line}</span>`);
+			for (const shown of [row, card, tableRow]) {
+				// Pick a Choice leads, the Go comes last, drawn and held with why in words, never hidden
+				expect(shown).toContain('>Pick a Choice</a>');
+				expect(shown).toContain(held);
+				expect(shown.indexOf('>Pick a Choice</a>')).toBeLessThan(shown.indexOf(held));
+				expect(shown).not.toContain('aria-label="Give the Go to #4');
+			}
+		});
+
+		it('holds the Go for the Tripwire once the pick is sent, and frees it once its file has Keep or Undo', () => {
+			recordSent(root, '4', 'comment:1', {
+				said: 'A',
+				letter: 'A',
+				note: '',
+				at: at.toISOString()
+			});
+			expect(rowOf(drawn(), '4')).toContain(
+				'<small class="go-why">Keep or undo package.json first</small>'
+			);
+			fileLogbook(root).write({
+				at: at.toISOString(),
+				feature: '4',
+				kind: 'tripwireCall',
+				file: 'package.json',
+				content: 'abc',
+				call: 'keep',
+				by: 'ann'
+			});
+			const page = drawn();
+			for (const shown of [
+				rowOf(page, '4'),
+				cardOf(page, 'Exports'),
+				tableRowOf(page, 'Exports')
+			]) {
+				expect(shown).not.toContain('go-held');
+				expect(shown).toContain('aria-label="Give the Go to #4 on GitHub"');
+			}
+		});
+
+		it('holds no Go for a Feature of another repo, whose picks and calls the page neither takes nor reads', () => {
+			for (const away of [
+				// its `**Repo:**` line names another repo
+				{ id: '4', repo: 'o/other' },
+				// it lives in another repo, and builds there or in the Home repo
+				{ id: 'o/other#4', repo: 'o/other' },
+				{ id: 'o/other#4', repo: 'o/app' }
+			]) {
+				const page = drawn({}, away);
+				for (const shown of [
+					rowOf(page, away.id),
+					cardOf(page, 'Exports'),
+					tableRowOf(page, 'Exports')
+				]) {
+					// its steps are still listed
+					expect(shown).toContain(line);
+					expect(shown).not.toContain('go-held');
+					expect(shown).toContain('aria-label="Give the Go to ');
+				}
+			}
+			// one whose line names the Home repo is the Home repo's
+			expect(rowOf(drawn({}, { repo: 'o/app' }), '4')).toContain(held);
+		});
+
+		it('offers no Answer for a step that waits on Blocking Features, as it asks no question', () => {
+			const tripwire = {
+				cause: 'tripwire' as const,
+				tripwires: [{ file: 'package.json', content: 'abc' }]
+			};
+			const waits = cardOf(
+				drawn({
+					cause: 'question',
+					open: [],
+					steps: [{ cause: 'question', blocking: ['471'] }, tripwire]
+				}),
+				'Exports'
+			);
+			expect(waits).toContain('See to Feature #471 first');
+			expect(waits).toContain('<small class="go-why">Keep or undo package.json first</small>');
+			expect(waits).not.toContain('>Answer</a>');
+			// a Ticket's own question is answered on the Tracker
+			const asks = cardOf(
+				drawn({ cause: 'question', open: [], steps: [{ cause: 'question' }, tripwire] }),
+				'Exports'
+			);
+			expect(asks).toContain('>Answer</a>');
+		});
+
+		it('keeps the card in its first step’s family, and counts the Feature once in Your move', () => {
+			const page = drawn();
+			const decide =
+				today(page)
+					.split('<div class="cfam" data-family="decide"')[1]
+					?.split('<div class="cfam"')[0] ?? '';
+			expect(decide).toContain('data-id="4"');
+			const heldFamily =
+				today(page)
+					.split('<div class="cfam" data-family="held"')[1]
+					?.split('<div class="cfam"')[0] ?? '';
+			expect(heldFamily).not.toContain('data-id="4"');
+			// #4 and #5, one each, however many steps #4 has
+			expect(today(page).split('data-id="4"')).toHaveLength(2);
+			expect(page).toContain('<b data-moves="2">2</b>');
+		});
+
+		it('looks as it did before for a hand-back of one step', () => {
+			const page = drawn();
+			const row = rowOf(page, '5');
+			expect(row).toContain(
+				'<b class="clabel">Tripwire</b> <span class="cmove">Read the Tripwires on the pull request'
+			);
+			for (const shown of [row, cardOf(page, 'Imports'), tableRowOf(page, 'Imports')]) {
+				expect(shown).not.toContain('hsteps');
+				expect(shown).not.toContain('go-held');
+				expect(shown).not.toContain('Pick a Choice');
+				expect(shown).toContain('aria-label="Give the Go to #5 on GitHub"');
+			}
+		});
 	});
 
 	it('shows, in Your move, the items the Tracker read says carry the Go and will not build, each linked, and says what a Tracker cannot list', () => {
@@ -9336,6 +9579,88 @@ describe('nightjar ui Workflow template page', () => {
 		expect(page).toContain('<title>nightjar: No such template</title>');
 		expect(page).toContain('<a class="open" href="/workflows#templates">See every template</a>');
 		expect(page).toContain('<li><a href="/workflows" aria-current="page">Workflows</a></li>');
+	});
+});
+
+// a pick posted from the page ticks its step in the Feature's Status note (docs/adr/0065)
+describe('the Feature page’s write to the Status note', () => {
+	it('ticks the Review step once the pick is posted', async () => {
+		const book = fileLogbook(root);
+		const when = at.toISOString();
+		book.write({
+			at: when,
+			feature: '8',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/8',
+			base: 'main',
+			workflow: null
+		});
+		book.write({
+			at: when,
+			feature: '8',
+			kind: 'pullOpened',
+			url: 'https://github.com/o/app/pull/31',
+			created: true
+		});
+		const choices = [{ letter: 'A', label: 'Keep it', consequence: 'Same.', recommended: true }];
+		const steps = [{ cause: 'review' as const, issues: [0] }, { cause: 'check' as const }];
+		const open = [
+			{
+				axis: 'spec' as const,
+				text: 'Pick.',
+				path: 'README.md',
+				fix: 'person' as const,
+				question: 'comment:1'
+			}
+		];
+		book.write({
+			at: when,
+			feature: '8',
+			kind: 'handed',
+			to: 'human',
+			why: 'its Review left issues',
+			steps,
+			open
+		});
+		const mine = new FakeTracker('ann');
+		mine.add({ id: '8', title: 'Feature 8' });
+		await mine.statusNote(
+			'8',
+			statusNoteText({
+				state: 'waiting',
+				sentence: 'Its Review left 1 issue.',
+				steps: noteStepsOf(steps, { feature: '8', pull: 'https://github.com/o/app/pull/31' }),
+				tickets: [],
+				pull: null,
+				next: null,
+				earlier: [],
+				logbook: { feature: '8', session: null }
+			})
+		);
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => alive,
+			env: {},
+			notes: () => Promise.resolve(mine),
+			replies: () =>
+				Promise.resolve({
+					questions: () => Promise.resolve([{ id: 'comment:1', problem: 'Pick.', choices }]),
+					answer: () => Promise.resolve()
+				})
+		});
+		const answer = await fetch(
+			`http://127.0.0.1:${String(ui.port)}/features/8/reply?question=comment%3A1`,
+			{
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: '{"letter":"A"}'
+			}
+		);
+		expect(answer.status).toBe(200);
+		await vi.waitFor(() => expect((mine.note('8') ?? '').match(/[☐☑]/g)).toEqual(['☑', '☐']));
 	});
 });
 

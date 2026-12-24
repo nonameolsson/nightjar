@@ -8,8 +8,11 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { USAGE } from './args.js';
 import { FakeGitHub } from './github/fake-github.js';
+import { fileLogbook } from './logbook.js';
 import { runNightjar } from './main.js';
 import { statusFile } from './fakes/status.js';
+import { statusNoteText } from './status-note.js';
+import { noteStepsOf } from './step-ticks.js';
 import { writeSurveyFile } from './survey-file.js';
 
 let dir: string;
@@ -186,6 +189,84 @@ describe('nightjar ui', () => {
 				),
 			{ timeout: 10_000 }
 		);
+		stop.abort();
+		expect(await done).toBe(0);
+	});
+
+	it("ticks the step in the Feature's Status note on factory.json's Tracker when the person presses Keep this change, posting no comment", async () => {
+		writeFileSync(
+			join(dir, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+		const github = new FakeGitHub('o/app', 'ann');
+		const feature = github.issue({
+			title: 'Saved filters',
+			body: '',
+			state: 'open',
+			labels: ['ready-for-human'],
+			assignees: ['ann']
+		});
+		const steps = [
+			{ cause: 'check' as const },
+			{ cause: 'tripwire' as const, tripwires: [{ file: 'package.json', content: 'a' }] }
+		];
+		const id = String(feature);
+		github.say(
+			feature,
+			'ann',
+			statusNoteText({
+				state: 'waiting',
+				sentence: 'The check fails.',
+				steps: noteStepsOf(steps, { feature: id, pull: 'https://github.com/o/app/pull/9' }),
+				tickets: [],
+				pull: null,
+				next: null,
+				earlier: [],
+				logbook: { feature: id, session: null }
+			})
+		);
+		const book = fileLogbook(dir);
+		const at = '2026-10-30T08:00:00.000Z';
+		book.write({
+			at,
+			feature: id,
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/1',
+			base: 'main',
+			workflow: null
+		});
+		book.write({
+			at,
+			feature: id,
+			kind: 'handed',
+			to: 'human',
+			why: 'the check fails',
+			cause: 'check',
+			steps
+		});
+		const stop = new AbortController();
+		const done = runNightjar(['ui', '--port', '0'], {
+			...host(dir),
+			env: { PATH: process.env.PATH, XDG_CONFIG_HOME: dir },
+			gh: github.gh,
+			stop: stop.signal
+		});
+		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
+		const answer = await fetch(`http://127.0.0.1:${String(servedPort())}/features/${id}/tripwire`, {
+			method: 'POST',
+			body: '{"file":"package.json","call":"keep"}'
+		});
+		expect(answer.status).toBe(200);
+		await vi.waitFor(() => expect(github.writes().length).toBeGreaterThan(0), { timeout: 10_000 });
+		// one edit of the note Nightjar wrote, which notifies no one
+		expect(github.writes()).toMatchObject([{ method: 'PATCH' }]);
+		expect(String(github.writes()[0]?.fields.body)).toContain('2. ☑ **Keep or undo');
 		stop.abort();
 		expect(await done).toBe(0);
 	});

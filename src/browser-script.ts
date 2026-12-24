@@ -83,3 +83,6 @@ export const MORPH_SCRIPT = script(
 		'utf8'
 	).trim()
 );
+
+// A tab stop on each box of code or table that scrolls sideways (src/browser/scrollers.ts), for the pages that hold one: the views' page, an Article and a Workflow template.
+export const SCROLLERS_SCRIPT = browserScript('scrollers');

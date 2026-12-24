@@ -260,8 +260,14 @@ describe('nightjar ui serving the counts of the sidebar', () => {
 
 	// the next server-sent event of a stream, as the panels it carries
 	async function nextPanels(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<string> {
-		const { value } = await reader.read();
-		const text = new TextDecoder().decode(value);
+		// an update comes in as many reads as the gzip was cut into
+		const decoder = new TextDecoder();
+		let text = '';
+		while (!text.endsWith('\n\n')) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			text += decoder.decode(value, { stream: true });
+		}
 		expect(text).toMatch(/^data: /);
 		const panels: unknown = JSON.parse(text.slice('data: '.length));
 		if (typeof panels !== 'string') throw new Error('an event carries its panels as text');

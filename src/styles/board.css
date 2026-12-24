@@ -59,6 +59,8 @@
 .mat .under > :is(.causelabel, .cause) { display: inline; }
 .mat .under > .causelabel { margin-right: var(--space-1_5); }
 .mat .under > .nexts { margin: var(--space-0_5) 0 0; }
+/* its Hand-back steps take a line of their own under its Cause, in Ink, as they are the person's move */
+.mat .under > p.hsteps { color: var(--ink); }
 /* a Pull request row is two lines: its title, then draft or published, the one worst fact and how long ago it opened, set apart by space alone, so no separator is left at a line's start or end; its one action under them. Its runs, time and cost, Tickets and Steps bar are in the drawer */
 .facts.status { gap: var(--space-0_5) var(--space-3); }
 .facts.status .unsure { color: var(--muted); }

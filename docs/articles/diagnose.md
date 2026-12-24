@@ -3,10 +3,10 @@
 A Feature has stopped, and the reason is spread over its Tickets, its pull request, its Logbook and a transcript. [`nightjar diagnose`](reference/cli.md#nightjar-diagnose) puts all of it in one **Case file**, a Markdown document to paste into a conversation with Claude Code.
 
 ```bash
-nightjar diagnose 42                 # print the Case file of Feature 42
-nightjar diagnose 42 --out case.md   # write it to case.md, and print the file's path
-nightjar diagnose 42 --offline       # make no Tracker or Code host call
+nightjar diagnose 42
 ```
+
+This prints the Case file of Feature 42. To write it to a file and print the file's path, add [`--out case.md`](reference/cli.md#nightjar-diagnose).
 
 ## Find out why it stopped
 

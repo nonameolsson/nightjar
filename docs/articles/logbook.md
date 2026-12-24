@@ -68,11 +68,22 @@ On a phone (a window under 760 px wide) the map gives way to a list. Each part o
 Run it from anywhere in the repo. It reads `.factory/` only, so it needs no login.
 
 ```bash
-nightjar logbook 42                              # Feature 42's Logbook
-nightjar logbook 42 --follow                     # ...and each new line, until the build ends
-nightjar logbook --session SESSION_ID            # one Session: what the agent said, a line per tool call
-nightjar logbook --session SESSION_ID --full     # ...with each tool call's result
+nightjar logbook 42
 ```
+
+This prints Feature 42's Logbook. To print each new line too, until the build ends:
+
+```bash
+nightjar logbook 42 --follow
+```
+
+To read one Session, with what the agent said and a line per tool call, name its id:
+
+```bash
+nightjar logbook --session SESSION_ID
+```
+
+Add [`--full`](reference/cli.md#nightjar-logbook) for each tool call's result.
 
 [`--follow`](reference/cli.md#nightjar-logbook) only reads: it never steers a Session. The command's flags and exit codes are in [its Reference entry](reference/cli.md#nightjar-logbook).
 
@@ -131,6 +142,8 @@ When the Review still asks for changes after its Review rounds, the Logbook says
 3. **Give the Go.** A Session fixes what it can, then the Review runs again. With a [`--watch`](reference/cli.md#nightjar-build) run on, a round starts by itself once every issue of yours has a pick.
 
 The issues a Session can fix are folded under yours. **Fix it by hand** and **Accept** are under "Other ways to finish it".
+
+When the build left you more than one move, such as a Review question and a Tripwire, the page lists them as numbered steps, with the Go last ([A Feature's page: its steps](ui.md#a-features-page-its-steps)).
 
 Once the pull request merges, the Logbook leads with **Merged**, and the earlier hand-back is history under it.
 

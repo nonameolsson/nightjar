@@ -77,13 +77,28 @@ describe('readUpcoming', () => {
 				assignees: ['ann'],
 				signals: ['go']
 			})
-			.add({ id: '9', title: 'Home', assignees: ['ann'], signals: ['go'] });
+			.add({ id: '9', title: 'Home', assignees: ['ann'], signals: ['go'] })
+			// and those that wait on the person, whose cards hold the Go only in the Home repo
+			.add({ id: 'o/other#10', title: 'Audit', assignees: ['ann'], signals: ['human'] })
+			.add({
+				id: '11',
+				title: 'Imports',
+				body: '**Repo:** o/third',
+				assignees: ['ann'],
+				signals: ['human']
+			})
+			.add({ id: '12', title: 'Exports', assignees: ['ann'], signals: ['human'] });
 		const got = await readUpcoming({ tracker, person: 'ann' }, () => at);
 		const repos = new Map(got.queue.map((q) => [q.id, q.repo]));
 		expect(repos.get('o/other#7')).toBe('o/other');
 		expect(repos.get('o/other#8')).toBe('o/third');
 		expect(repos.get('9')).toBeUndefined();
 		expect(repos.size).toBe(3);
+		const waiting = new Map(got.waiting.map((w) => [w.id, w.repo]));
+		expect(waiting.get('o/other#10')).toBe('o/other');
+		expect(waiting.get('11')).toBe('o/third');
+		expect(waiting.get('12')).toBeUndefined();
+		expect(waiting.size).toBe(3);
 	});
 
 	it('reads the items that carry the Go and that a run will not build, as doctor lists them, and none when every one builds', async () => {
@@ -714,6 +729,32 @@ describe('openPageTracker', () => {
 		expect(
 			github.calls.slice(from).filter((c) => c.method === 'GET' && c.path === 'repos/o/app/pulls')
 		).toHaveLength(1);
+	});
+
+	it("gives a Code host that reads the picks on the Home repo's Reviews, as a pick made there frees the Go", async () => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+		const github = new FakeGitHub('o/app', 'ann');
+		const { codeHost, hosts } = await openPageTracker(
+			root,
+			{ XDG_CONFIG_HOME: root },
+			{ gh: github.gh }
+		);
+		const pull = await hosts?.codeHost.createDraft({
+			title: 'T',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'b'
+		});
+		if (pull === undefined) throw new Error('no Code host');
+		expect(await codeHost?.questions?.(pull)).toEqual([]);
 	});
 
 	describe('with a Nightjar App', () => {

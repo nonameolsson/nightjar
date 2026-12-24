@@ -1,8 +1,11 @@
-// The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009).
+// The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009). It also holds the words of a hand-back's Hand-back steps, which a waiting card and the Feature page list, numbered, with Give the Go last (docs/adr/0065).
 import { blockingStateWords, type BlockedTicket, type BlockingState } from './blocking-words.js';
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
+import type { HandBackStep } from './cause.js';
+import { personsOf, stepFiles, stepName } from './step-words.js';
 import { tallyChecks, type TicketChecks } from './feature-faults.js';
-import { escape, html, joinHtml, type Html } from './html.js';
+import { escape, html, joinHtml, withCode, type Html } from './html.js';
+import type { OpenIssue } from './status-shape.js';
 import { inline, markdown } from './markdown.js';
 import { why } from './say.js';
 import type { Signal } from './signals.js';
@@ -11,6 +14,10 @@ import type { ItemId, Ticket } from './tracker.js';
 import { EXTERNAL, idHtml, safeUrl, type Links } from './ui-links.js';
 import type { FeatureDetail } from './ui-tracker.js';
 import { idText } from './view-text.js';
+
+// a step's words are shared with the Status note (src/step-words.ts)
+export { personsOf, stepFiles, stepName };
+export { stepIssues } from './step-words.js';
 
 // The panel's address on the page; the id rides in `?id=`.
 export const FEATURE_PATH = '/feature';
@@ -173,6 +180,62 @@ export function featureFault(id: ItemId, fault: unknown, links: Links, logbook =
 		onTracker(id, links) +
 		logbook
 	);
+}
+
+// What the page knows a person has done on a hand-back's steps. Each is null where the page cannot learn it, or cannot take it, so it holds no Go that nothing on it could free.
+export interface Settled {
+	// the ids of the questions a person has picked a Choice on: sent from the page, or read back from the Code host
+	readonly picked?: ReadonlySet<string> | null;
+	// the files a person has pressed Keep this change or Undo it on
+	readonly called?: ReadonlySet<string> | null;
+}
+
+// Whether a step holds Give the Go until it is settled (docs/adr/0065): the person's Open issues of a Review that have Choices, until each has a pick, and a Tripwire until each of its files has Keep or Undo. A Review's issue with no question to pick on can't be seen settled, and a Ticket's question is answered on the Tracker, where the page can't see it done, so neither holds anything, as on the Tracker (`settledSteps`, src/step-ticks.ts). Any other step only a build can settle, so it does not hold it either.
+export function holdsTheGo(
+	step: HandBackStep,
+	open: readonly OpenIssue[],
+	{ picked = new Set(), called = new Set() }: Settled = {}
+): boolean {
+	if (step.cause === 'review')
+		return (
+			picked !== null &&
+			personsOf(step, open).some((i) => i.question !== undefined && !picked.has(i.question))
+		);
+	if (step.cause === 'tripwire')
+		return called !== null && stepFiles(step).some((file) => !called.has(file));
+	return false;
+}
+
+// Why Give the Go waits, in the words a held Go says beside it ("Pick a Choice first"): the first step that holds it. Null where none does, and for a hand-back of one step, whose Go stands as it always has.
+export function goWaitsFor(
+	steps: readonly HandBackStep[],
+	open: readonly OpenIssue[],
+	settled?: Settled
+): string | null {
+	if (steps.length < 2) return null;
+	const first = steps.find((s) => holdsTheGo(s, open, settled));
+	return first === undefined ? null : `${stepName(first, open).replace(/`/g, '')} first`;
+}
+
+// Give the Go held by an open step: drawn, never hidden, never pressed, with why it waits beside it in words.
+export const heldGoHtml = (reason: string): Html =>
+	html`<span class="go-wait"><button type="button" class="act go-held" disabled>Give the Go</button> <small class="go-why">${escape(reason)}</small></span>`;
+
+// A hand-back's steps as a card's numbered line, "1 Pick a Choice · 2 Keep or undo `package.json`", after its first step's Cause label; nothing for a hand-back of one step, whose card says it as it always has. `tag` is `span` inside a line of its own (Today's row, the Table's Outcome).
+export function stepsLineHtml(
+	steps: readonly HandBackStep[],
+	open: readonly OpenIssue[] = [],
+	tag: 'p' | 'span' = 'p'
+): Html {
+	if (steps.length < 2) return html``;
+	const items = steps.map(
+		(s, i) =>
+			html`<span class="hstep"><b class="hn">${i + 1}</b> ${withCode(stepName(s, open))}</span>`
+	);
+	const line = joinHtml(items, html`<span class="hsep" aria-hidden="true"> · </span>`);
+	return tag === 'p'
+		? html`<p class="hsteps">${line}</p>`
+		: html`<span class="hsteps">${line}</span>`;
 }
 
 // The panel's frame on the page, outside the panels each event replaces, so an event never closes it.
