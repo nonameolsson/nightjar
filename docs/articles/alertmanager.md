@@ -68,4 +68,4 @@ While the Feature is open, its Status note says where the alert stands: "Resolve
 
 While intake runs, it writes `read failed` to `.factory/intake.log` and tries again at the next due time.
 
-Next: [Make Features from Sources](sources.md)
+Next: [Run unattended](unattended.md)

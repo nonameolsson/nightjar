@@ -237,6 +237,28 @@ To let [`--watch`](articles/reference/cli.md#nightjar-build) run Explorations an
 		explorations: todo('explorations'),
 ```
 
+To let [`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) and Today's Your move in [`nightjar ui`](articles/reference/cli.md#nightjar-ui) say why an item that carries the Go is not built, give the Tracker one more optional method. `assignedFeatures` lists only the Features assigned to one person, so a Go on a Ticket, or on a Feature assigned to nobody or to someone else, never shows there. A Tracker without this method still loads: `doctor` and Today say they cannot list the items that carry the Go and are not assigned to the person, and name only what they can see.
+
+```js
+		// the open items that carry the Go, whoever they are assigned to, oldest first, as
+		// [{ id, title, body, kind, feature?, assignees }]: `kind` is 'feature' (it has Tickets, or is
+		// of the type that plays the Feature, or is a Sweep), 'ticket' (it belongs to a Feature, whose id is
+		// `feature`) or 'lone' (an issue with no Tickets and no parent, if your Tracker has them);
+		// a run moves a Ticket's Go to `feature`, so leave it out when the parent is no Feature,
+		// or is one your Tracker does not reach, or there is no parent;
+		// `assignees` are the logins it is assigned to, empty for none. A pull request is no item;
+		// give any other item nothing builds as a 'ticket' with no `feature`, so `doctor` names it.
+		carryingGo: todo('carryingGo'),
+```
+
+A Go on a Ticket means its Feature, and a run moves it there when a trusted person gave it ([A Go on a Ticket](articles/the-go.md#a-go-on-a-ticket)). To say who that was, give the Tracker one more optional method, next to `trusts`, which says whether that person is trusted. A Tracker without it still loads, and a run moves no Go from a Ticket: `doctor` names each one with the reason.
+
+```js
+		// the login that last put the Go on the item `id`, as a string, by the name `trusts` takes;
+		// null when your Tracker keeps no record of who did (an item made with the Go on, say)
+		goGivenBy: todo('goGivenBy'),
+```
+
 To let [`nightjar doctor FEATURE`](articles/reference/cli.md#nightjar-doctor), and a build's comment, Status note and draft pull request, name the **Blocking Feature** of a Ticket that waits on another Feature (that Feature, its pull request and where it stands, rather than only the blocking item), give the Tracker one more optional method. A Tracker without it builds as before, bar one thing: a Feature whose every open Ticket waits outside it is still handed back before any Session. `doctor` and the build then name only the blocking item.
 
 ```js

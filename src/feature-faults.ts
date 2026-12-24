@@ -1,5 +1,6 @@
-// What is wrong across a Feature's Tickets rather than in one Ticket's body (docs/ticket-contract.md): checked by `nightjar doctor FEATURE` and shown in the `nightjar ui` detail panel (`readFeature` in src/ui-tracker.ts), never before a Session.
+// What is wrong across a Feature's Tickets rather than in one Ticket's body (docs/ticket-contract.md): checked by `nightjar doctor FEATURE`, shown in the `nightjar ui` detail panel (`readFeature` in src/ui-tracker.ts), and checked by a run as it takes a Feature (src/build.ts).
 import { blockingFault, type BlockedTicket } from './blocking-words.js';
+import { startable } from './plan.js';
 import { ticketFaults } from './ticket-contract.js';
 import type { Feature, ItemId, Ticket } from './tracker.js';
 import { workflowLine } from './workflow.js';
@@ -139,6 +140,35 @@ export function checkTickets(
 		]);
 	}
 	return { tickets: checked, feature: across.feature };
+}
+
+// The faults a run hands a Feature back for as it takes it: those of `checkTickets`, but for what the build handles in its own way, which is a Ticket blocked by another Feature, and a Ticket without the ready Signal while another can be built. The build skips that Ticket, so nothing of it is checked, its body neither: the others are built, and its own faults are said once it is ready.
+// One line per fault, opened by the `ref` of what has it; a Lone issue is its own one Ticket, so its lines name none. None when the Feature passes. With `workflows` null, as for a Feature of another repo read ahead of the run, its Workflow line is not checked.
+export function claimFaults(
+	feature: Feature,
+	tickets: readonly Ticket[],
+	workflows: readonly string[] | null,
+	ref: (id: ItemId) => string
+): string[] {
+	const othersBuild = startable(tickets, new Set()).length > 0;
+	const taken = othersBuild
+		? tickets.filter((t) => !t.open || t.signals.includes('ready'))
+		: tickets;
+	const own = new Set(taken.map((t) => t.id));
+	// the Tickets as the check reads them here, without what the build handles: a wait on a Ticket it skips, or on one of another Feature, is no fault
+	const checked = taken.map((t) => ({
+		...t,
+		blockedBy: t.blockedBy.filter((b) => own.has(b.id))
+	}));
+	// names not known are taken to hold the one the Feature asks for
+	const known = workflows ?? [workflowLine(feature.body) ?? ''];
+	const checks = checkTickets(feature, checked, known, ref);
+	const named = (id: ItemId, fault: string) =>
+		feature.lone === true ? fault : `${ref(id)}: ${fault}`;
+	return [
+		...[...checks.tickets].flatMap(([id, faults]) => faults.map((f) => named(id, f))),
+		...checks.feature.map((f) => named(feature.id, f))
+	];
 }
 
 // How many of the checked Tickets meet the Ticket contract (`meet`), of how many (`of`).

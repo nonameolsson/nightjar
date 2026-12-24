@@ -14,6 +14,7 @@ import type {
 	Comment,
 	Feature,
 	FeatureWriter,
+	GoCarrier,
 	ItemId,
 	ItemText,
 	ReferencedItem,
@@ -79,6 +80,25 @@ type Item = z.infer<typeof ItemSchema>;
 const ItemsSchema = z.looseObject({ value: z.array(ItemSchema.nullable()) });
 
 const WiqlSchema = z.looseObject({ workItems: z.array(z.looseObject({ id: z.int() })) });
+
+// The updates of a work item: who made each, and, for one that changed the tags, the tags before and after.
+const UpdatesSchema = z.looseObject({
+	value: z.array(
+		z.looseObject({
+			revisedBy: IdentityRefSchema.nullish(),
+			fields: z
+				.looseObject({
+					'System.Tags': z
+						.looseObject({ oldValue: z.string().nullish(), newValue: z.string().nullish() })
+						.optional()
+				})
+				.nullish()
+		})
+	)
+});
+
+// How many updates one read asks for.
+const UPDATES_PAGE = 200;
 
 // A level of the backlog: a higher rank is a higher level (Task 0, then the requirement level, the Feature level, the Epic level).
 const BacklogLevelSchema = z.looseObject({
@@ -357,8 +377,8 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 		return this.toFeature(await this.item(workItem(id)));
 	}
 
-	async standing(id: ItemId): Promise<Standing> {
-		const item = await this.item(workItem(id));
+	// The name the item is assigned to, the signed-in person's as `me` gives it; empty for none.
+	private async assigneesOf(item: Item): Promise<string[]> {
 		const assigned = IdentityRefSchema.safeParse(item.fields['System.AssignedTo']);
 		const me = await this.trust.me();
 		const name = !assigned.success
@@ -366,8 +386,94 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 			: assigned.data.id === me.id
 				? me.name
 				: (assigned.data.uniqueName ?? assigned.data.displayName ?? null);
+		return name === null ? [] : [name];
+	}
+
+	// The open work items of the project that carry the Go, of any type and whoever they are assigned to, oldest first: a Feature (of `featureType`) or a Ticket (of any other type), whose parent is named as its Feature only when it is of `featureType`. An item of another type with no parent is a Ticket with no Feature: nothing builds it, so it must be named and not left out. A Sweep (docs/adr/0023), an item above the Features with a `**Repos:**` line, is given as a Feature, as GitHub gives one: it holds Tickets and is none itself.
+	async carryingGo(): Promise<GoCarrier[]> {
+		const query =
+			'SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project' +
+			` AND [System.Tags] CONTAINS ${quoted(this.names.go)}` +
+			' ORDER BY [System.Id]';
+		const found = await this.api.parse(
+			`find the work items that carry ${this.names.go}`,
+			{
+				method: 'POST',
+				url: this.api.at(`${this.project}/_apis/wit/wiql?${API}`),
+				body: { query }
+			},
+			WiqlSchema
+		);
+		const items = await this.items(
+			found.workItems.map((w) => w.id),
+			true
+		);
+		const open = items
+			.filter((i) => i.fields[CLOSED_DATE] === undefined && this.signalsOf(i).includes('go'))
+			.sort((a, b) => a.id - b.id);
+		const isFeature = (i: Item) =>
+			same(text(i.fields['System.WorkItemType']), this.settings.featureType);
+		// a parent of another type, such as the Epic over a story, is no Feature
+		const parents = new Set(open.filter((i) => !isFeature(i)).flatMap((i) => linked(i, PARENT)));
+		const features = new Set(
+			(await this.items([...parents], true)).filter(isFeature).map((i) => i.id)
+		);
+		const carriers: GoCarrier[] = [];
+		for (const item of open) {
+			const base = {
+				id: String(item.id),
+				title: text(item.fields['System.Title']),
+				body: this.body(item),
+				assignees: await this.assigneesOf(item)
+			};
+			const owner = linked(item, PARENT).find((p) => features.has(p));
+			if (isFeature(item) || (owner === undefined && reposOf(base.body) !== null)) {
+				carriers.push({ ...base, kind: 'feature' });
+			} else {
+				carriers.push({
+					...base,
+					kind: 'ticket',
+					...(owner === undefined ? {} : { feature: String(owner) })
+				});
+			}
+		}
+		return carriers;
+	}
+
+	// The sign-in name of whoever last added the Go tag, from the work item's updates, by the name `me` gives for the signed-in person; null when no update shows the tag added.
+	async goGivenBy(id: ItemId): Promise<string | null> {
+		const n = String(workItem(id));
+		const go = this.names.go.toLowerCase();
+		const has = (tags: string | null | undefined) =>
+			(tags ?? '').split(';').some((t) => t.trim().toLowerCase() === go);
+		let given: z.infer<typeof UpdatesSchema>['value'][number] | undefined;
+		for (let skip = 0; ; skip += UPDATES_PAGE) {
+			const got = await this.api.parse(
+				`read the updates of work item ${n}`,
+				{
+					method: 'GET',
+					url: this.api.at(
+						`${this.project}/_apis/wit/workItems/${n}/updates?$top=${String(UPDATES_PAGE)}&$skip=${String(skip)}&${API}`
+					)
+				},
+				UpdatesSchema
+			);
+			given =
+				got.value.findLast((u) => {
+					const tags = u.fields?.['System.Tags'];
+					return tags !== undefined && has(tags.newValue) && !has(tags.oldValue);
+				}) ?? given;
+			if (got.value.length < UPDATES_PAGE) break;
+		}
+		if (given === undefined) return null;
+		const { name } = await this.trust.person(given.revisedBy);
+		return name === '' ? null : name;
+	}
+
+	async standing(id: ItemId): Promise<Standing> {
+		const item = await this.item(workItem(id));
 		return {
-			assignees: name === null ? [] : [name],
+			assignees: await this.assigneesOf(item),
 			signals: this.signalsOf(item),
 			...(item.fields[CLOSED_DATE] === undefined ? {} : { closed: true as const })
 		};

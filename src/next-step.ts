@@ -83,6 +83,12 @@ export const loneContractStep = (n: SignalNames): NextStep => [
 	`${HAND_BACK} ${featureGo(n)} Nightjar builds the issue from the branch.`
 ];
 
+// A Feature whose Tickets fail the Ticket contract as a run takes it: each fault names what to fix, and the Tickets keep their Signals, so the Go on the Feature is the one Signal to give.
+export const featureContractStep = (n: SignalNames): NextStep => [
+	'Fix each fault above on the Ticket or Feature it names.',
+	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature from the branch.`
+];
+
 export const featureStopStep = (n: SignalNames): NextStep => [
 	FIX_THE_CAUSE,
 	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again.`

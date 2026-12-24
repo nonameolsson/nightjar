@@ -52,7 +52,7 @@ export interface StatusNote {
 	readonly sentence: string;
 	// why the Feature waits on a person (cause.ts), on a Waiting on you note, or why the run tries it again, on a Paused note after a passing fault (docs/adr/0038); left out on any other, and on one written before Causes were
 	readonly cause?: Cause;
-	// what a Lone issue lacks against the Ticket contract, each fault as `ticketFaults` words it, listed under the Cause; left out of any other note
+	// what a Lone issue, or a Feature as a run takes it, lacks against the Ticket contract, one fault a line, listed under the Cause; left out of any other note
 	readonly faults?: readonly string[];
 	// a Lone issue is its own Ticket, so it lists none
 	readonly tickets: readonly NoteTicket[];

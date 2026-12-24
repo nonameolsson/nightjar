@@ -142,4 +142,4 @@ A Feature handed back because it waits on another Feature is in [Troubleshooting
 
 When a Feature is stuck, its Case file holds the Logbook and everything else Nightjar knows of it: see [Diagnose a stuck Feature](diagnose.md).
 
-Next: [Check a Feature before the Go](preflight.md)
+Next: [Open the page on your phone](phone.md)

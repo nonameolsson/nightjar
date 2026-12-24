@@ -48,6 +48,15 @@ import { nextTryOf, passingNext, type PassingNext } from './passing-retry.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { noteFor, type Logbook, type LogbookEntry, type Note } from './logbook.js';
 import { owedOf } from './owed.js';
+import {
+	cannotSeeLine,
+	NOT_BUILDING,
+	notBuildingLine,
+	notBuildingOf,
+	skipsOf,
+	type NotBuildingDeps
+} from './not-building.js';
+import { moveGos, moveLine, ticketGosOf } from './go-move.js';
 import { lookForMerges, mergesMemory, type MergesPass } from './merges.js';
 import { markPublished, readyToPublish } from './publish.js';
 import { noChecksWaitMs, publishOn, type Config } from './config.js';
@@ -591,22 +600,6 @@ export async function buildOne(
 		await stoppedOnFault(deps, feature, fault, startedAt);
 		return null;
 	}
-}
-
-// Why the run skips each of `features`, by its id, as `deps.reach` says; none for a Feature it keeps. The Features it holds now are `features` and `building`, the bodies of those in a Slot, which a claim took out of the Queue: one that names another repo keeps Features with no line waiting until its build ends.
-function skipsOf(
-	deps: Pick<QueueDeps, 'reach'>,
-	features: readonly { readonly id: ItemId; readonly body: string }[],
-	building: readonly string[] = []
-): Map<ItemId, string> {
-	const reach = deps.reach?.() ?? null;
-	const many = reach !== null && manyRepos(reach, [...features.map((f) => f.body), ...building]);
-	const skips = new Map<ItemId, string>();
-	for (const f of features) {
-		const reason = skipWhy(f.body, reach, many);
-		if (reason !== null) skips.set(f.id, reason);
-	}
-	return skips;
 }
 
 // The Features the run builds: those whose `**Repo:**` line names a repo it builds in, and those with no line where it builds in one repo. Each one skipped is said, and written to its Logbook, once for each time it is added to `told`; it keeps its Go and its Signals, and nothing is pushed or commented. A line that names no repo is no skip: the build hands that Feature back with the fault.
@@ -1454,6 +1447,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 		return true;
 	};
+	// the Features that wait for a Go on a Ticket of theirs to finish its move (`moveGos`), as the last tick that read the Gos left them
+	const goHeld = new Set<ItemId>();
 	// the Features whose Standing this run wrote as Queue, when `issueStatus` is on, so a poll does not write it again
 	const queuedMirrored = new Set<ItemId>();
 	// the Queue last read, less the Features in a Slot
@@ -1510,8 +1505,9 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			await mirrorQueued(deps, f.id, noteOf(deps, f.id));
 			queuedMirrored.add(f.id);
 		}
-		// a Feature waiting for its next try after a passing fault keeps its place in the Queue, and is not taken before then
-		const next = exploring === null ? features.find((f) => !waitsForTry(f)) : undefined;
+		// a Feature waiting for its next try after a passing fault, or for a Ticket's Go to finish its move, keeps its place in the Queue, and is not taken before then
+		const next =
+			exploring === null ? features.find((f) => !goHeld.has(f.id) && !waitsForTry(f)) : undefined;
 		// the Feature about to build is current, so it is not in the Queue; nothing refreshes it mid-build
 		queued = (exploring === null ? features.filter((f) => f !== next) : features).map(named);
 		await waiting.read(queued);
@@ -1697,6 +1693,21 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 	};
 
+	// the Gos on Tickets this run said it leaves, so a tick does not say them again
+	const goLeftTold = new Set<string>();
+	// Moves each Go a trusted person gave a Ticket to its Feature, before any Slot takes work, so the Feature is built on this same tick (a Tracker without `carryingGo` has none to find). A Rate limit pauses --watch, which looks again once the pause ends; --once says it and goes on, as does any other fault.
+	const goTick = async () => {
+		const carryingGo = deps.tracker.carryingGo?.bind(deps.tracker);
+		if (carryingGo === undefined) return;
+		try {
+			const gos = await ticketGosOf(deps.tracker, await carryingGo());
+			await moveGos(deps, gos, new Set(running.keys()), goLeftTold, goHeld);
+		} catch (error) {
+			if (error instanceof RateLimit && !once) pauseAll(rateLimitPause(error));
+			else deps.say(`could not move a Go from a Ticket to its Feature: ${why(error)}`);
+		}
+	};
+
 	// whether the Stranded Features are still to be taken in: once, before any Slot takes work
 	let strandedLeft = true;
 	// Takes in the Stranded Features. A Rate limit pauses --watch, which takes them in once the pause ends; --once says it and goes on, as does a fault of any other kind.
@@ -1843,6 +1854,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		await strandedTick();
 		await payTick();
 		await mergesTick();
+		// not awaited at all while a pause holds the run or it is stopping, so those paths take as many turns as before
+		if (run.pausing === null && run.fault === null && stop?.aborted !== true) await goTick();
 		// this poll reads the Tracker afresh, so a wake that came before it is spent; one taken during it still ends the next sleep
 		deps.wake?.clear();
 		await fill();
@@ -1915,10 +1928,12 @@ export async function buildNamed(
 // What doctor says of a Tracker that cannot find Explorations.
 export const EXPLORE_NOT_SUPPORTED = 'explore: not supported';
 
-// doctor and init: the issues it would explore, then the Features with the Go it would build, then those it would answer feedback on with no Go, when the Code host can list Nightjar's open pull requests. A Tracker without `explorations` is said to have no explore support.
+// doctor and init: the issues it would explore, the Gos on Tickets it would move, then the Features with the Go it would build, then those it would answer feedback on with no Go, when the Code host can list Nightjar's open pull requests. A Tracker without `explorations` is said to have no explore support.
 export async function dryRun(
 	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'reach'> & {
 		readonly codeHost?: CodeHost;
+		// why a run would hand a Feature back as it takes it, so it is listed under Not building and not as one it would build; left out, none is checked
+		readonly handBack?: NotBuildingDeps['handBack'];
 		// when factory.json sets `publish`: the drafts it would publish are listed too
 		readonly publish?: PublishPass;
 		// when factory.json sets `conflicts`: the drafts the Conflict fix pass would take are listed too, ahead of those it would publish
@@ -1929,8 +1944,8 @@ export async function dryRun(
 	const explorable = deps.tracker.explorations?.bind(deps.tracker);
 	const exploring = explorable === undefined ? [] : await explorable(deps.person);
 	const listed = await deps.tracker.assignedFeatures(deps.person);
-	const skips = skipsOf(deps, listed);
-	const features = listed.filter((f) => !skips.has(f.id));
+	const notBuilding = await notBuildingOf(deps, listed);
+	const features = listed.filter((f) => !notBuilding.items.some((i) => i.id === f.id));
 	const reach = deps.reach?.();
 	// a Feature of another repo of the run says which
 	const where = (body: string) => {
@@ -1946,7 +1961,8 @@ export async function dryRun(
 	const publishing = deps.publish === undefined ? [] : await publishable(deps, deps.publish);
 	if (
 		exploring.length === 0 &&
-		features.length === 0 &&
+		notBuilding.moves.length === 0 &&
+		listed.length === 0 &&
 		asked.length === 0 &&
 		resolving.length === 0 &&
 		publishing.length === 0
@@ -1955,14 +1971,12 @@ export async function dryRun(
 	}
 	// --watch takes these before the Features
 	for (const e of exploring) deps.say(`would explore ${idMark(e.id)} ${e.title}`);
+	// a run moves these before it takes any Feature
+	for (const m of notBuilding.moves) deps.say(moveLine(m));
 	for (const f of features) {
 		deps.say(
 			`would build ${idMark(f.id)} ${f.title}${f.lone === true ? ' (a lone issue)' : ''}${where(f.body)}`
 		);
-	}
-	for (const f of listed) {
-		const reason = skips.get(f.id);
-		if (reason !== undefined) deps.say(`would skip ${idMark(f.id)} ${f.title}: ${reason}`);
 	}
 	for (const a of asked) {
 		const { id, title } = a.feature;
@@ -1981,6 +1995,11 @@ export async function dryRun(
 		deps.say(
 			`would publish ${idMark(feature)}${title === '' ? '' : ` ${title}`}, on ${draft.pull.url}`
 		);
+	}
+	if (notBuilding.items.length > 0 || notBuilding.cannotSee) {
+		deps.say(NOT_BUILDING);
+		for (const item of notBuilding.items) deps.say(`  ${notBuildingLine(item)}`);
+		if (notBuilding.cannotSee) deps.say(`  ${cannotSeeLine(deps.person)}`);
 	}
 	if (explorable === undefined) deps.say(EXPLORE_NOT_SUPPORTED);
 }

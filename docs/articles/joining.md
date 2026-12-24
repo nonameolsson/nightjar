@@ -39,4 +39,4 @@ Someone on your team already set up Nightjar, so `factory.json` is committed. He
 
 More detail: [Onboard a repo](onboard.md).
 
-Next: [Troubleshooting](troubleshooting.md)
+Next: [The Go](the-go.md)

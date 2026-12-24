@@ -125,6 +125,7 @@ When a Feature is stuck, [`nightjar diagnose 42`](reference/cli.md#nightjar-diag
 
 ## Next
 
+- [The draft pull request](pull-request.md): read what it built, and ask for changes.
 - [Run unattended](unattended.md): keep [`--watch`](reference/cli.md#nightjar-build) going overnight.
 - [Proof](proof.md): show each Ticket's new tests fail without the change.
 - [`nightjar ui`](ui.md): the page in full.

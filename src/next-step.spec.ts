@@ -173,6 +173,16 @@ describe('next steps', () => {
 		expect(text(next.loneContractStep(renamed))).toContain('remove `stuck` and add `run-it`');
 	});
 
+	it('tells a person to fix each fault of a Feature that fails the contract as it is taken, then give the Go, with no Signal to change on a Ticket', () => {
+		const got = text(next.featureContractStep(names));
+		expect(got).toContain('1. Fix each fault above on the Ticket or Feature it names.');
+		expect(got).toContain(
+			'2. Then hand it back: on this Feature, remove `needs-info` and add `factory-go`'
+		);
+		expect(got).not.toContain('ready-for-agent');
+		expect(text(next.featureContractStep(renamed))).toContain('remove `stuck` and add `run-it`');
+	});
+
 	it('tells a person to fix a Ticket whose body fails the contract, then hand it back', () => {
 		const got = ticketStep(names, 'contract');
 		expect(got).toContain("1. Edit this Ticket's body to fix each fault above.");

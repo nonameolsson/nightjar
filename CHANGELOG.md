@@ -8,6 +8,14 @@ Read the Fleet in a small window and the Survey on a phone, with no title drawn 
 
 A Fleet line stacks when there is no room for its columns, as it already did on a phone. In Windows' high contrast mode the icons, the state marks and the chosen button now show. On a running Session's page, a line you reach with Tab stops above the Follow bar, and Tab reaches code and tables that scroll sideways. Pages and live updates are compressed, so they load faster on your phone.
 
+## 2026-12-23 — Added — Not building: why a Feature with the Go is not built
+
+Run `nightjar doctor` or open Today in `nightjar ui`, and see why an item with the Go is not being built.
+
+Both list each open item that carries the Go and that a run will not build under Not building, with the reason and the fix: it is assigned to nobody or to someone else, a run would skip it for its `**Repo:**` line, or a run would hand it back. A Go that a trusted person gives a Ticket now moves to its Feature by itself, with a comment that says so, and the Feature builds on that tick. A Feature that fails the Ticket contract comes back as soon as a run takes it, with each fault in its comment, before setup or any Session, so it costs nothing. A Tracker module without the new optional `carryingGo` and `goGivenBy` reads still loads, and `doctor` says what it cannot tell you.
+
+Feature: #855.
+
 ## 2026-12-23 — Fixed — The drawer says the same move as Today
 
 A Feature whose pull request has a conflict no longer tells you to merge it when you open its drawer.
@@ -21,6 +29,12 @@ Give `nightjar ui` the colours, typefaces and nightjar of the docs site.
 Press **Dusk** at the foot of the sidebar, and **Quiet** to go back. It has a light and a dark version, so it works with System, Light and Dark. Each browser keeps its own choice, and Quiet stays the default. In a wide, tall window the bird is awake while Nightjar builds and asleep while it does not.
 
 Decision: `docs/adr/0063-nightjar-ui-has-a-second-look-dusk.md`.
+
+## 2026-12-23 — Improved — A docs site that shows the way on
+
+Read the docs on a phone with the text near the top, and let the Next button take you where the page says.
+
+Tables and commands now fit a phone's width, or show a shadow where there is more to scroll to. Search understands more words, such as "upgrade" or "jira", in `nightjar ui`'s Handbook too. On the site it closes with a button on a phone, and points somewhere when nothing matches. A Learn page says how far along Learn it is, and a long reference page lists the entries of the section you are reading.
 
 ## 2026-12-23 — Fixed — A Session knows how long its answer may be
 

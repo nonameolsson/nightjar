@@ -166,6 +166,16 @@ describe('searchFor', () => {
 		expect(oneOff('build', 'build')).toBe(false);
 	});
 
+	it("searches for the Articles' own words where nothing holds the ones typed, and says so", () => {
+		const got = searchFor([...DOCS, entry('heading', 'Update Nightjar', 'Install')], 'Upgrade', 30);
+		expect(got.searched).toBe('update');
+		expect(got.hits.map((h) => h.entry.text)).toEqual(['Update Nightjar']);
+		// a dotted key that is no key is found by its parts
+		expect(searchFor(DOCS, 'feature.file', 30).searched).toBe('feature file');
+		// where they find nothing either, it says nothing matches what was typed
+		expect(searchFor(DOCS, 'upgrade', 30)).toEqual({ hits: [], whole: 0, total: 0 });
+	});
+
 	it('shows the entries that hold some of the words where none holds all, and names the word none holds', () => {
 		const got = searchFor(DOCS, 'build zebra', 30);
 		expect(got.whole).toBe(0);
