@@ -6,10 +6,18 @@ a.ext:hover { text-decoration: underline; }
 /* an action is a link out, or a button that opens the drawer (Open the Feature): one look for both */
 a.act, button.act { align-items: center; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow-card); color: var(--ink); cursor: pointer; display: inline-flex; font-family: inherit; font-size: var(--text-sm); font-weight: 500; gap: var(--space-1_5); min-height: 24px; height: 28px; padding: 0 var(--space-2_5); text-decoration: none; transition: background-color 120ms ease-out; white-space: nowrap; }
 a.act:hover, button.act:hover { background: var(--surface-2); text-decoration: none; }
-/* Give the Go, the one action that starts work, is the page's one filled button, in the accent */
-a.act[aria-label^="Give the Go"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-a.act[aria-label^="Give the Go"]:hover { background: color-mix(in oklab, var(--accent) 88%, var(--ink)); }
-a.act.ext[aria-label^="Give the Go"]::after { color: inherit; }
+/* Give the Go, one look on every view: outlined in the accent, and filled only where it is the one step left (`data-alone`), so a filled button always means "just press this"; asking for its second press it is filled and ringed, never the fault red a Stop asks in */
+:is(a, button).act.go, button.fact.go { border-color: color-mix(in oklab, var(--accent) 55%, var(--line)); color: var(--accent); }
+:is(a, button).act.go:hover, button.fact.go:hover { background: color-mix(in oklab, var(--accent) 8%, var(--bg)); }
+:is(a, button).act.go[data-alone], button:is(.act, .fact, .fbatch):is(.go, [data-smake])[data-armed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+:is(a, button).act.go[data-alone]:hover, button:is(.act, .fact, .fbatch):is(.go, [data-smake])[data-armed="true"]:hover { background: color-mix(in oklab, var(--accent) 88%, var(--ink)); }
+button:is(.act, .fact, .fbatch):is(.go, [data-smake])[data-armed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px color-mix(in oklab, var(--accent) 45%, var(--bg)); font-weight: 600; }
+button.act.go[aria-disabled="true"] { background: var(--surface-2); border-color: var(--line-strong); color: var(--muted); cursor: progress; }
+a.act.ext.go::after { color: inherit; }
+/* the button with what a press that failed said under it */
+.goact { align-items: flex-start; display: inline-flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.goact .fresult { max-width: 18rem; overflow-wrap: anywhere; }
+.goact .fresult[hidden] { display: none; }
 a.act.ext::after, .side a.away::after { background: currentColor; color: var(--muted); content: ""; height: 12px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M6 3H3v10h10v-3M9 2h5v5M14 2 7 9'/%3E%3C/svg%3E") center / contain no-repeat; width: 12px; }
 .clock a.act { margin-left: auto; }
 button.why { align-items: center; flex-wrap: wrap; background: none; border: 0; color: inherit; cursor: pointer; display: inline-flex; font: inherit; padding: var(--space-0_5) 0; text-align: left; }

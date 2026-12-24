@@ -10,6 +10,34 @@ Open **Settings** in the sidebar, change a field, read what will change and pres
 
 Feature: #1410. Decision: `docs/adr/0067-the-page-edits-settings-and-a-running-nightjar-picks-up-the-persons-own.md`.
 
+## 2026-12-24 — Added — The properties Workflow
+
+Have a build find what must hold for every input your code can get, and try to break it with property tests.
+
+Copy `properties` from the Workflows page of `nightjar ui`, and name it in a Feature. After the last Ticket, its Step tests each one against many made-up inputs, fixes what the Feature broke, and leaves the tests in the branch for your check to run. It never fixes an older fault. Your repo needs a property testing library of its own first; without one the Step changes nothing and names one that fits.
+
+Feature: #1456.
+
+## 2026-12-24 — Added — Dusk 2, a third look for nightjar ui
+
+Give `nightjar ui` the docs site's type, spacing, headings, buttons and tables, not only its colours.
+
+Press **Dusk 2** at the foot of the sidebar. It starts from Dusk, with larger text, more room and a big heading on every page, so less fits on a screen than in the other looks. It has a light and a dark version, and Quiet stays the default.
+
+Decision: `docs/adr/0068-dusk-2-is-a-look-that-takes-the-sites-sizes-too.md`.
+
+## 2026-12-24 — Improved — Give the Go from every view of nightjar ui
+
+Press Give the Go on Today, the Board, the Table or in a Feature's drawer, and Nightjar takes it from there.
+
+It asks for a second press, as on the Fleet, and no longer sends you to GitHub. When one machine problem stopped several Features, one button in Your move gives them all the Go. **j**, **k**, **o** and **g** work on these views too, the browser's Back closes the drawer, and **More** holds the views a narrow window has no room for. **Make this the Feature** on the Survey now asks before it makes anything. See [Give the Go from any view](docs/articles/ui.md#give-the-go-from-any-view).
+
+## 2026-12-24 — Fixed — Empty space in the Review box, and counts that disagree
+
+See a handed-back Review with no blank half page in it, and one your move count that adds up.
+
+The header's your move now counts what is under Not building, and its mix says so. The advice in Your move wraps instead of being cut. A live update that arrives while the page loads is no longer lost, and a wrong address leads you back to the page.
+
 ## 2026-12-23 — Fixed — nightjar ui in narrow windows and high contrast
 
 Read the Fleet in a small window and the Survey on a phone, with no title drawn over a mark and no card cut off.

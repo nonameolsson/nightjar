@@ -49,7 +49,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run pictures -- --out site-dist/pictures
       # the light and dark shots of each picture (fleet.png and fleet-dark.png among them), kept so a reviewer can look at a UI change from the pull request's checks
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pictures
           path: site-dist/pictures

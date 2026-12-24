@@ -426,7 +426,7 @@ describe('Today', () => {
 				expect(yours, id).toContain(move);
 				expect(drawer, id).toContain(`<p>${move}</p>`);
 				expect(drawer, id).not.toContain('then merge it');
-				expect(drawer.includes(`aria-label="Give the Go to #${id} on GitHub"`), id).toBe(go);
+				expect(drawer.includes(`aria-label="Give the Go on GitHub: #${id}"`), id).toBe(go);
 				expect(drawer, id).toContain('>Open pull request</a>');
 			}
 		});
@@ -492,9 +492,9 @@ describe('Today', () => {
 			expect(actsOf('21')).toEqual(['Answer']);
 			expect(actsOf('22')).toEqual(['Open on GitHub']);
 			// no draft to open: the Go alone
-			expect(actsOf('23')).toEqual(['Give the Go']);
-			expect(actsOf('24')).toEqual(['Give the Go']);
-			expect(actsOf('25')).toEqual(['Give the Go']);
+			expect(actsOf('23')).toEqual(['Give the Go on GitHub']);
+			expect(actsOf('24')).toEqual(['Give the Go on GitHub']);
+			expect(actsOf('25')).toEqual(['Give the Go on GitHub']);
 			// a Ticket that fails the contract is fixed on the Tracker, in its body, under the label Ticket to fix
 			expect(actsOf('27')).toEqual(['Open on GitHub']);
 			expect(yours).toMatch(
@@ -508,7 +508,7 @@ describe('Today', () => {
 			expect(drawer).toContain(
 				'<p>Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox), then give the Go again.</p>'
 			);
-			expect(drawer).toContain('>Give the Go</a>');
+			expect(drawer).toContain('>Give the Go on GitHub</a>');
 			expect(drawer).not.toContain('>Answer</a>');
 			const unknown = html.split('<div data-drawer="26">')[1]?.split('<div data-drawer=')[0] ?? '';
 			expect(unknown).toContain('>Answer</a>');
@@ -543,8 +543,10 @@ describe('Today', () => {
 			expect(groupsOf(yours).map((g) => [g.cause, g.ids])).toEqual([['conflict', ['28']]]);
 			// a Merge conflict's move ends with the Go, and its pull request is linked
 			const row = yours.split('<article class="yrow" data-id="28" ')[1] ?? '';
-			expect(row.indexOf('>Give the Go</a>')).toBeGreaterThan(-1);
-			expect(row.indexOf('>Give the Go</a>')).toBeLessThan(row.indexOf('>Open pull request</a>'));
+			expect(row.indexOf('>Open pull request</a>')).toBeGreaterThan(-1);
+			expect(row.indexOf('>Open pull request</a>')).toBeLessThan(
+				row.indexOf('>Give the Go on GitHub</a>')
+			);
 		});
 
 		it('keeps the band’s “Nothing needs you” state and its count when no row is left', async () => {
@@ -573,8 +575,8 @@ describe('Today', () => {
 			// #12 is the person's own and builds, so it is not listed
 			expect(yours).not.toContain('data-not-building="12"');
 			expect(yours).not.toContain('Nothing needs you');
-			// the count is of Features that wait on the person, which these are not
-			expect(yours).toContain('<h2 id="band-yours">Your move</h2><i class="tally">0</i>');
+			// each waits on the person too, so the band's count is the sum of the groups under it
+			expect(yours).toContain('<h2 id="band-yours">Your move</h2><i class="tally">2</i>');
 		});
 
 		it('says nothing of Not building when every item with the Go builds', async () => {
@@ -991,7 +993,7 @@ describe("Today's window, in the browser", () => {
 			querySelectorAll: (sel: string) =>
 				sel === '[data-at]'
 					? cards
-					: sel === '[data-since]'
+					: sel === 'span[data-since]'
 						? since
 						: sel === '[data-yours-sep]'
 							? seps

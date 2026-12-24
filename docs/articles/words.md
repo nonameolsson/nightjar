@@ -88,6 +88,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 - **report Feature**: the one Feature per repo that tells you the base is red, made by Nightjar with no Go and rewritten as the failures change. See [Is the check telling the truth?](learn/trusting-the-check.md#the-report-feature-a-red-base-told-once).
 - **Proof run**: a Ticket's new tests, run on the code before the change, to show they fail without it. See [Is the check telling the truth?](learn/trusting-the-check.md#a-proof-run-does-the-new-test-fail-without-the-change).
 - **Verifier**: a Session that never saw the build and writes a spec for each acceptance criterion, which Nightjar runs on the base and on the branch and then throws away. See [Verifier](verifier.md).
+- **property test**: a test that takes something that must hold for every input your code can get, and tries to break it with many made-up ones. See [Ready-made Workflows](shipped-workflows.md#properties-what-must-hold-for-every-input).
 - **Tripwire**: a change no Ticket asked for to a file that judges your branch, such as your test config, CI or lint rules. Nightjar's own code spots it, and the Feature waits for you. See [Is the check telling the truth?](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it).
 
 ## Shape the build: Workflows

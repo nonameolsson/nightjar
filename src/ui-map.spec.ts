@@ -39,6 +39,11 @@ describe('the drawing a map is made of', () => {
 		expect(wrapLines('', 12, 200, 2)).toEqual(['']);
 	});
 
+	it('measures a line at least as wide as Inter draws it, the widest of the page’s faces', () => {
+		expect(textWidth('a', 1000)).toBeCloseTo(556 * 1.08);
+		expect(textWidth('a', 1000, true)).toBeCloseTo(556 * 1.1);
+	});
+
 	it('keeps a name to two lines, the second ending in an ellipsis when it runs on', () => {
 		const lines = nameLines('Read every screen of the app against the design system');
 		expect(lines).toHaveLength(2);

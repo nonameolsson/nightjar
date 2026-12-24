@@ -141,9 +141,10 @@ describe('the Survey tab', () => {
 		expect(boxes).toContain('<div class="swide" data-scrolls="The scatter of measured files">');
 		expect(boxes).toContain('<div class="swide" data-scrolls="The files of candidate 1">');
 		expect(boxes.filter((box) => !box.includes('data-scrolls="'))).toEqual([]);
-		// no key under the scatter: How this works opens the Survey Article, which says what each mark is
-		expect(tab).not.toContain('class="skey"');
-		expect(tab).toContain('<figcaption><p class="sr" id="survey-plot-says">');
+		// the key under the scatter names each mark; the text alternative says them to a screen reader
+		expect(tab).toMatch(
+			/<figcaption class="skey"><span aria-hidden="true">[^]*a test names the file[^]*no test does[^]*by its rank<\/span><p class="sr" id="survey-plot-says">/
+		);
 	});
 
 	it('draws a file no test names hollow, and numbers each candidate’s files by its rank, each a link to its card', () => {
@@ -268,7 +269,7 @@ describe('Make this the Feature on a card', () => {
 	it('draws the button on each card, naming the Survey and the candidate’s rank, never a file', () => {
 		const drawn = tab(making());
 		expect(drawn).toContain(
-			`<button type="button" class="fact" data-smake="2" data-survey="${NAME}" data-smkey="${NAME}#2" title="Make this candidate's Feature and its Tickets on the Tracker, with no Signal">Make this the Feature</button><p class="fresult" data-smresult="${NAME}#2" role="status" hidden></p>`
+			`<button type="button" class="fact" data-smake="2" data-survey="${NAME}" data-smkey="${NAME}#2" data-smask="Make 1 Feature and 1 Ticket?" title="Make this candidate's Feature and its Tickets on the Tracker, with no Signal">Make this the Feature</button><p class="fresult" data-smresult="${NAME}#2" role="status" hidden></p>`
 		);
 		expect(count(drawn, 'data-smake=')).toBe(2);
 		// under the card's Tickets
@@ -282,7 +283,7 @@ describe('Make this the Feature on a card', () => {
 		expect(count(drawn, 'data-smake=')).toBe(1);
 		expect(drawn).not.toContain('data-smake="2"');
 		expect(drawn).toContain(
-			'<p class="smade">Made the Feature <a class="ext" href="https://github.com/o/app/issues/12" target="_blank" rel="noreferrer noopener" title="Open #12 on GitHub">#12</a> on '
+			`<p class="smade" data-smade="${NAME}#2" tabindex="-1">Made the Feature <a class="ext" href="https://github.com/o/app/issues/12" target="_blank" rel="noreferrer noopener" title="Open #12 on GitHub">#12</a> on `
 		);
 		expect(drawn).toContain('It carries no Signal: give it the Go (<code>factory-go</code>)');
 	});
@@ -316,7 +317,7 @@ describe('Make this the Feature on a card', () => {
 		const presses = noPresses();
 		presses.making.add(`${NAME}#1`);
 		expect(cardOf(tab(making({ presses })), 1)).toMatch(
-			/data-smake="1"[^>]* disabled [^>]*>Making the Feature<\/button>/
+			/data-smake="1"[^>]* aria-disabled="true" [^>]*>Making the Feature<\/button>/
 		);
 	});
 
@@ -447,7 +448,7 @@ describe('Make this the Feature as the page takes it', () => {
 		const drawn = await page();
 		// linked to the Tracker factory.json names
 		expect(drawn).toContain(
-			'<p class="smade">Made the Feature <a class="ext" href="https://github.com/o/app/issues/1" '
+			`<p class="smade" data-smade="${NAME}#1" tabindex="-1">Made the Feature <a class="ext" href="https://github.com/o/app/issues/1" `
 		);
 		expect(madeNow()).toEqual([{ rank: 1, feature: '1', at: at.toISOString() }]);
 		expect(drawn).not.toContain('data-smake="1"');

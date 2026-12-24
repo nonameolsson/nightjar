@@ -1,4 +1,4 @@
-// The theme and the look: System follows the machine's scheme, Light or Dark holds one, kept in the browser as `nightjar-theme`; Quiet is the page's own look and Dusk the docs site's, kept as `nightjar-look`. It runs in the head, before the body is drawn, so a held theme or look never flashes the other; the switches in the sidebar's foot set them and mark which is pressed.
+// The theme and the look: System follows the machine's scheme, Light or Dark holds one, kept in the browser as `nightjar-theme`; Quiet is the page's own look, Dusk the docs site's colours and Dusk 2 its sizes and shapes too, kept as `nightjar-look`. It runs in the head, before the body is drawn, so a held theme or look never flashes the other; the switches in the sidebar's foot set them and mark which is pressed.
 (() => {
 	// a page stand-in (the specs') may have no root or no listeners: the theme is then left to the scheme
 	const root: HTMLElement | undefined = document.documentElement;
@@ -11,7 +11,12 @@
 			set: 'data-theme-set',
 			choices: ['system', 'light', 'dark']
 		},
-		{ key: 'nightjar-look', attr: 'data-look', set: 'data-look-set', choices: ['quiet', 'dusk'] }
+		{
+			key: 'nightjar-look',
+			attr: 'data-look',
+			set: 'data-look-set',
+			choices: ['quiet', 'dusk', 'dusk2']
+		}
 	] as const;
 	type Switch = (typeof switches)[number];
 	const read = (s: Switch): string => {

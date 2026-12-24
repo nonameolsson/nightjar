@@ -15,7 +15,7 @@ It writes the top one to `.factory/plans/survey-<date>.md` for you to read. Two 
 
 1. Run [`nightjar survey`](reference/cli.md#nightjar-survey) in the repo.
 2. Open the **Survey** tab of [`nightjar ui`](reference/cli.md#nightjar-ui) ([`/#survey`](reference/cli.md#survey)). It shows every candidate, with why it ranks there.
-3. Press **Make this the Feature** on the one you want.
+3. Press **Make this the Feature** on the one you want, then press it again to confirm.
 4. Assign the Feature to you and [give it the Go](the-go.md). Nothing builds before that.
 
 To hold the build to a refactor and nothing else, copy the [`refactor`](shipped-workflows.md#refactor-change-the-structure-prove-nothing-else-changed) Workflow into `factory.json`. Then add `**Workflow:** refactor` to the Feature's body.
@@ -63,13 +63,13 @@ A Survey is one session of at most $3 and 10 minutes, the Review's limits. It co
 
 The tab shows the newest Survey. Older ones stay as files in `.factory/plans/`.
 
-- **The chart** places each measured file by its lines and its commits. Files to the top right are both large and busy. A hollow one has no test named after it. A number is a candidate, and links to its card.
+- **The chart** places each measured file by its lines and its commits. Files to the top right are both large and busy. A hollow one has no test named after it. A number is a candidate, and links to its card. A key under the chart says the same.
 - **A card** for each candidate says why it ranks there, and lists its files and Tickets.
 - **The tables** list the large and busy files, the pairs that change together, and the files no test names.
 
 ### Make this the Feature
 
-The button makes the Feature and its Tickets on your Tracker, as [`nightjar create`](reference/cli.md#nightjar-create) does. The card then links to the Feature. It works for any candidate, where [`--create`](reference/cli.md#nightjar-survey) makes only the top one.
+The button first says what it makes, such as **Make 1 Feature and 3 Tickets?** Press it again, and it makes them on your Tracker, as [`nightjar create`](reference/cli.md#nightjar-create) does. Escape calls it off. The card then links to the Feature. It works for any candidate, where [`--create`](reference/cli.md#nightjar-survey) makes only the top one.
 
 - **It failed part way.** The card says what was made before it stopped. Close what you do not want on the Tracker, then press again.
 - **It names a fault in `factory.json`.** Nothing was made. Fix the file and press again.

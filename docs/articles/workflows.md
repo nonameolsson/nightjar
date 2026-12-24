@@ -16,7 +16,7 @@ To see what a Workflow adds, open the [Workflows page](ui.md#the-workflows-page)
 
 ## Use a shipped Workflow
 
-Nightjar ships fifteen, from `bug` to `design-review`. [Ready-made Workflows](shipped-workflows.md) says which to pick.
+Nightjar ships sixteen, from `bug` to `design-review`. [Ready-made Workflows](shipped-workflows.md) says which to pick.
 
 1. Copy the Workflow's entry into `factory.json`'s [`workflows`](reference/factory-json.md#workflows). The Workflows page of [`nightjar ui`](reference/cli.md#nightjar-ui) has a **Copy JSON** button for each.
 2. Name it in a Feature.

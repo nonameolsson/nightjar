@@ -10,7 +10,9 @@
 .how-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .how-open[data-how] { display: none; }
 body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#panels[data-view="board"]) .how-open[data-how="board"], body:has(#panels[data-view="table"]) .how-open[data-how="table"], body:has(#panels[data-view="overview"]) .how-open[data-how="overview"], body:has(#panels[data-view="fleet"]) .how-open[data-how="fleet"], body:has(#panels[data-view="measures"]) .how-open[data-how="measures"], body:has(#panels[data-view="survey"]) .how-open[data-how="survey"] { display: inline-flex; }
-#top header:not(:has(> .state + .read)) > .how-open { margin-left: auto; }
+/* pinned to the header's first line, so a long fault beside it wraps under itself and never pushes the button to another place */
+#top header { padding-right: var(--space-10); position: relative; }
+#top header > .how-open { position: absolute; right: 0; top: 10px; }
 .pagebar > .how-open { margin-left: auto; }
 .pagebar-do + .how-open { margin-left: 0; }
 .how { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); color: var(--ink); inset: 56px 16px auto auto; margin: 0; max-height: calc(100dvh - 72px); overflow: auto; padding: var(--space-4) 18px; position: fixed; width: min(360px, calc(100vw - 32px)); }

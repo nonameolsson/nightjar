@@ -1,8 +1,9 @@
 @media (pointer: coarse) {
-	th button, .side a, .side .hb-sections a, .hb-more button, .hb-search-open, .hb-search-close, .hb-toc > summary, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, button.fact, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .lb-more > summary, .lb-reply a.ext, .lb-answer .lb-picks label, .lb-sendall button, .lb-steps a.lb-to, .lb-facts a, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary, button.why { min-height: 44px; }
+	th button, .side a, .side .hb-sections a, .hb-more button, .hb-search-open, .hb-search-close, .hb-toc > summary, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, .table td.col-outcome .act, button.fact, .side-menu, button.how-open, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .lb-more > summary, .lb-reply a.ext, .lb-answer .lb-picks label, .lb-sendall button, .lb-steps a.lb-to, .lb-facts a, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary, button.why { min-height: 44px; }
 	/* a touch screen has no keys to name */
 	.hb-search-open kbd, .hb-search-keys { display: none; }
 	.hb-search-foot:has(.hb-count:empty) { display: none; }
+	button.how-open { min-width: 44px; }
 	.theme button { min-height: 44px; min-width: 44px; }
 	.hb-search-close { min-width: 44px; }
 	.side a, .chips button { padding-inline: var(--space-3_5); }
@@ -26,6 +27,9 @@
 	.lost .items a.open { position: relative; }
 	.lost .items a.open::after { content: ""; inset-block: 0; left: 50%; min-width: 44px; position: absolute; transform: translateX(-50%); width: 100%; }
 	.tab { min-height: 44px; }
+	/* a row's issue number and its Last Build are short words in a line: each reaches 44px each way to a finger, and the line stays as it is. In a list of short lines the lines stand further apart, so two never share a reach */
+	:is(.who, .yrow, .table td, .building) a.ext:not(.act), .lastbuild a.lb { position: relative; }
+	:is(.who, .yrow, .table td, .building) a.ext:not(.act)::after, .lastbuild a.lb::after { content: ""; height: 44px; left: 50%; min-width: 44px; position: absolute; top: 50%; transform: translate(-50%, -50%); width: 100%; }
 	dialog.case-file-copy a { align-items: center; display: inline-flex; min-height: 44px; }
 	dialog.case-file-copy div { gap: var(--space-4); }
 }
@@ -40,10 +44,8 @@
 @media (max-height: 480px), (max-width: 400px) {
 	body { height: auto; overflow: visible; }
 	#scroll { overflow: visible; }
-	/* the navigation scrolls away with the content, as tall as its entries and no taller */
-	.side { align-self: start; }
-	/* but the Handbook's bar stays, as it holds the Contents and Search */
-	.hb-side { position: sticky; top: 0; z-index: 10; }
+	/* the page scrolls whole, but its bar stays: the main views, More and the Handbook's Contents and Search are always a press away */
+	.side { align-self: start; position: sticky; top: 0; z-index: 10; }
 	/* so a heading reached by a link or a section stops clear of it (with the heading's own margin) */
 	html { scroll-padding-top: 52px; }
 }

@@ -57,7 +57,7 @@
 .measures h3 small { font-weight: 400; }
 .measures h4 { color: var(--muted); font-size: var(--text-base); font-weight: 500; margin: var(--space-3) 0 var(--space-1_5); }
 .measures h4 small { font-weight: 400; }
-.measures .lede { color: var(--muted); font-size: var(--text-base); line-height: 1.5; margin: 0 0 var(--space-2_5); max-width: 70ch; text-wrap: pretty; }
+.measures .lede { color: var(--muted); font-size: var(--text-base); line-height: 1.5; margin: 0 0 var(--space-2_5); max-width: 58ch; text-wrap: pretty; }
 /* the lede's one sentence, then how each Session is counted, folded on the same line as a figure's definition is */
 .measures .lede > p, .measures .lede > .define { display: inline; margin: 0; }
 .lost { border-top: 1px solid var(--line); }
@@ -85,7 +85,7 @@
 /* the key in the heading of the bars by kind of work: a short Fault Red bar, then its words */
 .rework-key { background: var(--fault); border-radius: 2px; display: inline-block; height: 8px; margin-right: var(--space-1_5); vertical-align: 0; width: 14px; }
 .lost .body { padding: 0 var(--space-2) var(--space-3) 28px; }
-.lost .fix { font-size: var(--text-lg); line-height: 1.5; margin: var(--space-0_5) 0 var(--space-2); max-width: 70ch; text-wrap: pretty; }
+.lost .fix { font-size: var(--text-lg); line-height: 1.5; margin: var(--space-0_5) 0 var(--space-2); max-width: 58ch; text-wrap: pretty; }
 .lost .fix code { white-space: nowrap; }
 /* the commands to copy into allowedCommands, which may run long, wrap where they must */
 .measures .fix code.paste { overflow-wrap: anywhere; white-space: normal; }
@@ -192,7 +192,7 @@
 .measures .first li > b { font-weight: 600; margin-left: var(--space-1); white-space: nowrap; }
 .measures .first li > b small { color: var(--ink); font-weight: 400; }
 /* the Code host could not be read: in Ink over the figures it leaves stale, led by Waiting on you's amber diamond, as a fault the person acts on */
-.mwin .fault { align-items: baseline; display: flex; font-size: var(--text-lg); gap: var(--space-2); margin: 0 0 var(--space-3); max-width: 75ch; text-wrap: pretty; }
+.mwin .fault { align-items: baseline; display: flex; font-size: var(--text-lg); gap: var(--space-2); margin: 0 0 var(--space-3); max-width: 62ch; text-wrap: pretty; }
 .mwin .fault::before { background: var(--ask); border-radius: 1px; content: ""; flex: none; height: 8px; margin-inline: var(--space-0_5); transform: rotate(45deg); width: 8px; }
 .mwin .fault code { white-space: nowrap; }
 /* Lost or reworked's heading, with Open all at its right, a text button whose words follow the rows */
@@ -210,11 +210,11 @@
 @keyframes grow-across { from { transform: scaleX(0); } }
 @keyframes grow-up { from { transform: scaleY(0); } }
 .measures .meta b { color: var(--ink); font-weight: 500; }
-.measures .firstrun { line-height: 1.5; max-width: 70ch; text-wrap: pretty; }
+.measures .firstrun { line-height: 1.5; max-width: 58ch; text-wrap: pretty; }
 /* a lower number is not always the Retro's doing, so the change is shown in Ink and Muted alone, with no colour */
 .measures .retros { border-top: 1px solid var(--line); margin-top: 36px; }
 .measures .retros > h3 { margin-top: var(--space-3); }
-.retros > .meta { font-size: var(--text-base); margin: 0 0 var(--space-1); max-width: 70ch; text-wrap: pretty; }
+.retros > .meta { font-size: var(--text-base); margin: 0 0 var(--space-1); max-width: 58ch; text-wrap: pretty; }
 .measures .retros h4 { align-items: baseline; color: var(--ink); display: flex; flex-wrap: wrap; font-size: var(--text-lg); gap: var(--space-0_5) var(--space-2); margin: 18px 0 var(--space-1); }
 .retros h4 small { color: var(--muted); font-size: var(--text-base); font-weight: 400; }
 .retros table { font-size: var(--text-base); width: auto; }
@@ -229,7 +229,7 @@
 .retros td b { font-weight: 600; }
 .retros td.change { text-align: left; }
 .retros thead th:last-child { text-align: left; }
-.retros .unlinked { color: var(--muted); font-size: var(--text-base); margin: 18px 0 0; max-width: 75ch; }
+.retros .unlinked { color: var(--muted); font-size: var(--text-base); margin: 18px 0 0; max-width: 62ch; }
 .retros .unlinked p { margin: 0; text-wrap: pretty; }
 .retros .unlinked ul { list-style: none; margin: var(--space-1) 0; padding: 0; }
 .retros .unlinked li { align-items: baseline; display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-2); padding-block: var(--space-0_5); }

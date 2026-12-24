@@ -1389,6 +1389,7 @@ describe('nightjar doctor over Workflows', () => {
 		const recipes = Object.fromEntries(
 			[
 				'tests',
+				'properties',
 				'simplify',
 				'performance',
 				'accessibility',
@@ -1409,6 +1410,7 @@ describe('nightjar doctor over Workflows', () => {
 		m.writeConfig({ ...GITHUB, workflows: recipes });
 		expect(await start()).toBe(0);
 		expect(out).toContain('  ok    Workflow tests: 2 Steps');
+		expect(out).toContain('  ok    Workflow properties: 1 Step');
 		expect(out).toContain('  ok    Workflow performance: 2 Steps');
 		expect(out).toContain('  ok    Workflow accessibility: 2 Steps');
 		expect(out).toContain('  ok    Workflow security: 2 Steps');
@@ -1418,7 +1420,7 @@ describe('nightjar doctor over Workflows', () => {
 		expect(out).toContain('  ok    Workflow migrate: 2 Steps');
 		expect(out).toContain('  ok    Workflow refactor: 1 Step');
 		expect(err.join('\n')).not.toMatch(
-			/Workflow (tests|simplify|performance|accessibility|security|qa|deps|code-review|changelog|migrate|refactor)/
+			/Workflow (tests|properties|simplify|performance|accessibility|security|qa|deps|code-review|changelog|migrate|refactor)/
 		);
 		expect(m.calls('claude')).not.toMatch(/^-p /m);
 	});
