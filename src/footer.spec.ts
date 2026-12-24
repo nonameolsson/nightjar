@@ -44,6 +44,7 @@ const body = yourMove({
 	issues: [],
 	unfixed: 0,
 	unverified: [],
+	steps: null,
 	red: null,
 	onBase: 0,
 	waiting: [],

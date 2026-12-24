@@ -2,14 +2,20 @@
 import { describe, expect, it } from 'vitest';
 import type { Decision, LogbookEntry, Place } from './logbook.js';
 import type { Building } from './status.js';
-import { stepStandings, stepsEndedIn, workflowRanIn } from './step-standing.js';
+import {
+	lastVerdicts,
+	stepStandings,
+	stepsEndedIn,
+	workflowRanIn,
+	type StepVerdict
+} from './step-standing.js';
 
 const verdict = (
 	step: string,
 	v: 'done' | 'unmet' | 'undone',
 	ticket?: string,
 	workflow = 'w'
-): LogbookEntry => ({
+): StepVerdict => ({
 	at: '2026-10-30T09:00:00.000Z',
 	feature: '9',
 	kind: 'stepVerdict',
@@ -62,6 +68,11 @@ describe('how the Steps of a build in flight stand', () => {
 			{ step: 'lint', ticket: '2', verdict: 'done' },
 			{ step: 'docs', ticket: null, verdict: 'done' }
 		]);
+	});
+
+	it('gives the last verdict whole, with what the Step left', () => {
+		const last = { ...verdict('docs', 'done'), left: ['Keep the old key?'] };
+		expect(lastVerdicts([verdict('docs', 'unmet'), last], 'w')).toEqual([last]);
 	});
 
 	it('lists the Steps as a build runs them, those after each Ticket first, each with how it stands', () => {
