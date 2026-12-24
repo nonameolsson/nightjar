@@ -1507,6 +1507,7 @@ describe('workflows', () => {
 
 	it.each([
 		['tests', ['gaps', 'cover']],
+		['properties', ['properties']],
 		['simplify', ['simplify']],
 		['performance', ['profile', 'speed-up']],
 		['accessibility', ['a11y-audit', 'a11y-fix']],
@@ -1540,6 +1541,22 @@ describe('workflows', () => {
 			}
 		}
 	);
+
+	it('names no library in the properties recipe, keeps its tests repeatable, and changes nothing in a repo with no library', () => {
+		const properties: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/properties.json', import.meta.url), 'utf8')
+		);
+		write({ ...VALID, workflows: { properties } });
+		const [step] = loadConfig(root).workflows?.properties?.steps ?? [];
+		expect(JSON.stringify(properties)).not.toMatch(/fast-check|hypothesis|proptest|quickcheck/i);
+		expect(step?.prompt).toMatch(/When the repo has none, change nothing/);
+		expect(step?.prompt).toMatch(/smallest input that broke it as an ordinary test/);
+		expect(step?.prompt).toMatch(/older than the Feature[^\n]*Never fix it here/);
+		expect(step?.prompt).toMatch(/random seed/);
+		expect(step?.until).toMatch(/person must decide/);
+		expect(step?.maxRounds).toBe(3);
+		expect(step?.budgetUsd).toBe(5);
+	});
 
 	it('describes every recipe Nightjar ships in one line, and sets a model on the Workflow only where it is the point of it', () => {
 		const dir = new URL('../templates/workflows/', import.meta.url);
