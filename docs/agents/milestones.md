@@ -14,7 +14,8 @@ Go down this list and take the first that fits:
 4. **3 · Rough issue to Feature**: spec quality before the Go, Refinement and routing.
 5. **4 · Merge with less of you** and **5 · The factory improves itself**: later phases. A new feature goes here only when it clearly fits.
 6. **Ongoing · nightjar ui polish**: a fix to a view or a design follow-up. **Ongoing · Codebase health**: deepening a module.
-7. **Parked**: an idea that isn't planned yet, or a new feature that doesn't make Nightjar more stable now.
+7. **Later · Team and sharing**: a new feature for people who use Nightjar together, such as seeing each other's work, or sharing settings, skills or run state. It isn't planned yet: revisit it once **1 · Runs you can leave alone** is done.
+8. **Parked**: an idea that isn't planned yet, or a new feature that doesn't make Nightjar more stable now.
 
 When you're unsure between a feature phase and Parked, choose Parked. Tell the person which milestone you chose and why, in one line.
 
