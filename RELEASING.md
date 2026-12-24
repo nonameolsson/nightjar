@@ -31,7 +31,7 @@ From a green `main`:
 
 A change to what `@nonameolsson/nightjar/run` exports is named in the notes of the release that ships it (ADR 0015); while the package is 0.x it is a minor release. Add each line below to the generated notes, then delete it here in the release's own pull request:
 
-- `/run`: a Build's `state` can now be `paused`, a Build that a Pause ended (the daily limit or a Rate limit), which used to read as `stopped`; `stopped` now means only that a person stopped it. A Build whose run ended without recording how it ended reads as `failed` ("the run that took it ended without an outcome"), no longer `stopped`. `format` stays 2 (ADR 0030).
+- `/run`: a Build's `state` can now be `paused`, a Build that a Pause ended (the daily limit or a Rate limit), which used to read as `stopped`; `stopped` now means only that a person stopped it, or merged its pull request or closed its Feature while it ran. A Build whose run ended without recording how it ended reads as `failed` ("the run that took it ended without an outcome"), no longer `stopped`. `format` stays 2 (ADR 0030).
 
 Nobody runs `npm version` or `npm publish` by hand, and `package.json` on `main` only changes through that bump commit. If `main` is branch-protected, the last step pushes with the `RELEASE_DEPLOY_KEY` secret, a write deploy key on the ruleset's bypass list (`github-actions[bot]` cannot be added to it). Without that, the step fails (the package is already published by then; bump the version in a pull request).
 

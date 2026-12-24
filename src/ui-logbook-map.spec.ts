@@ -14,6 +14,7 @@ import {
 	reviewSaid,
 	runCard,
 	standingLine,
+	standingOf,
 	withMerge,
 	type GoAction
 } from './ui-logbook-map.js';
@@ -278,6 +279,14 @@ describe('the parts of a build on its Logbook page', () => {
 			['Ticket #1', 'failed', 'stopped by a fault', 2],
 			['Ticket #2', 'neutral', 'started', 1]
 		]);
+	});
+
+	it('leaves a part with a person when one stopped the Build, and with no one when a merge or a close ended it', () => {
+		const stopped = (by?: 'merged' | 'closed') =>
+			standingOf({ at: at(), feature: '9', kind: 'stopped', ...(by === undefined ? {} : { by }) });
+		expect(stopped()).toEqual({ state: 'handed', said: 'stopped by a person' });
+		expect(stopped('merged')).toEqual({ state: 'neutral', said: 'ended by the merge' });
+		expect(stopped('closed')).toEqual({ state: 'neutral', said: 'ended: Feature closed' });
 	});
 
 	it('keeps a Feedback round answered, and says what the Review after it found when the Build is handed back', () => {
