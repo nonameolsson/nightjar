@@ -940,7 +940,7 @@ describe('the page stylesheet', () => {
 			['^="dusk"', '(pointer: coarse) and (max-height: 949px)'],
 			['^="dusk"', '(pointer: coarse) and (max-height: 1169px)'],
 			['^="dusk"', '(forced-colors: active)'],
-			['="dusk2"', '(max-height: 779px)'],
+			['="dusk2"', '(max-height: 819px)'],
 			['="dusk2"', '(max-height: 999px)'],
 			['="dusk2"', '(pointer: coarse) and (max-height: 999px)'],
 			['="dusk2"', '(pointer: coarse) and (max-height: 1239px)']
@@ -1315,6 +1315,13 @@ describe('the Settings page', () => {
 		expect(STYLE.slice(STYLE.indexOf('/* A forced palette'))).toMatch(
 			/\.set-field input\[role="switch"\] \{ appearance: auto;/
 		);
+	});
+});
+
+describe('the Save bar of the Settings page', () => {
+	it('leaves the window’s foot in a short window, so it never covers the field being typed in', () => {
+		expect(STYLE).toMatch(/^\.set-save \{[^}]*position: sticky/m);
+		expect(STYLE).toMatch(/@media \(max-height: 480px\) \{\s*\.set-save \{ position: static; \}/);
 	});
 });
 

@@ -8,6 +8,9 @@ interface SettingChange {
 	readonly value: SettingValue;
 }
 
+// the most changes a phone's Save bar lists without folding them
+const SET_SHOWN = 3;
+
 let setBusy = false;
 // what puts back the last save, and its changes the other way round
 let setUndo: { values: object; lines: string[] } | null = null;
@@ -24,6 +27,10 @@ function setWas(field: HTMLInputElement): SettingValue {
 		: null;
 }
 
+// A typed number with its decimal comma as a point, as many languages write it and some phones' keypads only offer it. `1,000` stays as it is, for the schema to refuse: it may as well say a thousand.
+const setPoint = (text: string): string =>
+	/^[1-9]\d{0,2},\d{3}$/.test(text) ? text : text.replace(/^(\d*),(\d+)$/, '$1.$2');
+
 // The value a save would give the field's key; null takes the key out of the file. A number that does not read as one goes as it was typed, for the schema to refuse.
 function setNow(field: HTMLInputElement): SettingValue {
 	const was = setWas(field);
@@ -34,7 +41,7 @@ function setNow(field: HTMLInputElement): SettingValue {
 	if (field.value === field.defaultValue) return was;
 	const text = field.value.trim();
 	if (text === '') return null;
-	const n = Number(text);
+	const n = Number(setPoint(text));
 	return field.dataset.kind === 'number' && Number.isFinite(n) ? n : text;
 }
 
@@ -100,6 +107,13 @@ function setShow(): void {
 		})
 	);
 	if (list) list.hidden = changes.length === 0;
+	// a long list folds behind its count where the window is narrow (src/styles/phone.css); a short one is always shown
+	const more = setFind('button[data-set-more]');
+	if (more) {
+		more.hidden = changes.length <= SET_SHOWN;
+		more.textContent = `${String(changes.length)} changes`;
+		if (more.hidden) more.setAttribute('aria-expanded', 'false');
+	}
 	setIdle();
 	const save = document.querySelector<HTMLButtonElement>('button[data-set-save]');
 	if (save) {
@@ -189,7 +203,7 @@ async function setPost(
 		} else {
 			const faults = new Map(setEntries(body.get('faults')));
 			const wrong = setFields().filter((f) => faults.has(f.name));
-			for (const field of wrong) setWrong(field, String(faults.get(field.name)));
+			for (const field of wrong) setWrong(field, `Needs ${String(faults.get(field.name))}.`);
 			wrong[0]?.focus();
 			const why = body.get('why');
 			setTell(
@@ -245,6 +259,11 @@ document.addEventListener('submit', (e) => {
 });
 document.addEventListener('click', (e) => {
 	const target = e.target instanceof Element ? e.target : null;
+	const more = target?.closest('button[data-set-more]');
+	if (more) {
+		more.setAttribute('aria-expanded', String(more.getAttribute('aria-expanded') !== 'true'));
+		setFit();
+	}
 	if (target?.closest('button[data-set-undo]')) void setPutBack();
 	if (target?.closest('button[data-set-reload]')) location.reload();
 });

@@ -242,7 +242,7 @@ The **Settings** page (`/settings`) shows what Nightjar runs with here, and lets
 **Your settings** lists every key of [your own settings](settings.md), with its value, its default and one line on what it does. Each is marked **default** or **set by you**. They stand in four groups: **Limits**, **Pace**, **Fleet** and **Who Nightjar acts as**. To change them:
 
 1. Change the fields you want. Clear a field to go back to its default. Nothing is saved while you type.
-2. Read the list of changes beside **Save**, such as "Daily limit $60 → $80".
+2. Read the list of changes beside **Save**, such as "Daily limit $60 → $80". On a phone, more than three changes show as their count: press it to read them.
 3. Press **Save**. The page says what it saved.
 4. Press **Undo** to put back the values from before that save. The page offers it until you save again or leave the page.
 
@@ -259,13 +259,13 @@ With no run, the page notes neither.
 
 When your file does not load, the page shows what is wrong in place of the fields. While a run goes on with the last settings that loaded, the top of Today says "Settings not loaded" too.
 
-- When a value is not allowed, nothing is saved, and the reason shows under its field.
+- When a value is not allowed, nothing is saved, and what the setting needs shows under its field. A decimal comma counts as a point, so `0,8` is 0.8.
 - When the file changed after the page was drawn, such as by hand, Save and Undo leave it as it is. Press **Reload**, then make your change again.
 - Through the name you gave [`--allow-host`](reference/cli.md#nightjar-ui), only limits and pace have fields ([What your phone can change](phone.md#what-your-phone-can-change)).
 - `app` is read-only. It shows the App's ID and the path of its private key file, never the key. [`nightjar app`](reference/cli.md#nightjar-app) changes it.
 - When `NIGHTJAR_APP_ID` and `NIGHTJAR_APP_KEY_FILE` are set for [`nightjar ui`](reference/cli.md#nightjar-ui), the page says they win.
 
-**Repo settings** lists the keys your [`factory.json`](configure.md) sets, with their values. The page does not change them: edit the file and commit it. Each Workflow links to [the Workflows page](#the-workflows-page).
+**Repo settings** lists the keys your [`factory.json`](configure.md) sets, with their values. The page does not change them: edit the file and commit it. Beside the Workflows' names, **See the Workflows** opens [the Workflows page](#the-workflows-page).
 
 When a file does not load, its part of the page says why, and the other part still shows.
 

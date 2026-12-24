@@ -273,8 +273,10 @@ function yourGroups(env: Env, away: boolean, run: Status | null): Html {
 		// an empty number field shows its default as the placeholder, so the word beside it is enough
 		const hinted = editable && kind === 'number' && typeof DEFAULTS[key] === 'number';
 		let aside = hinted ? '' : defaultText(key);
-		if (mine) aside = `default ${defaultText(key)}`;
-		const origin = html`<span class="set-by" id="set-${key}-by"><span class="set-origin" data-origin="${mine ? 'set' : 'default'}">${mine ? 'set by you' : 'default'}</span> <span class="set-default">${escape(aside)}</span></span>`;
+		if (mine) aside = `default: ${defaultText(key)}`;
+		let by: 'default' | 'default:' | 'set by you' = aside === '' ? 'default' : 'default:';
+		if (mine) by = 'set by you';
+		const origin = html`<span class="set-by" id="set-${key}-by"><span class="set-origin" data-origin="${mine ? 'set' : 'default'}">${by}</span> <span class="set-default">${escape(aside)}</span></span>`;
 		const note = runNote(key, set, run);
 		if (editable) {
 			return yourRow(
@@ -312,7 +314,7 @@ function yourGroups(env: Env, away: boolean, run: Status | null): Html {
 function yourForm(env: Env, away: boolean, run: Status | null): Html {
 	const held = personConfigMark(env);
 	const rows = yourGroups(env, away, run);
-	return html`<form class="set-form" method="post" action="${PERSON_SETTINGS_PATH}" data-held="${escape(held)}"><div data-set-rows>${rows}</div><div class="set-save"><div class="set-words"><div id="set-changes"><p data-set-none>No unsaved changes.</p><ul data-set-changes aria-label="What Save changes" hidden></ul></div><p class="set-said" role="status" data-set-said></p><button type="button" class="fact" data-set-reload hidden>Reload</button></div><div class="set-acts"><button type="button" class="fact" data-set-undo hidden>Undo</button><button type="submit" class="fact" data-set-save aria-describedby="set-changes" disabled>Save</button></div></div></form>`;
+	return html`<form class="set-form" method="post" action="${PERSON_SETTINGS_PATH}" data-held="${escape(held)}"><div data-set-rows>${rows}</div><div class="set-save"><div class="set-words"><div id="set-changes"><p data-set-none>No unsaved changes.</p><button type="button" class="fact" data-set-more aria-expanded="false" aria-controls="set-list" hidden></button><ul id="set-list" data-set-changes aria-label="What Save changes" hidden></ul></div><p class="set-said" role="status" data-set-said></p><button type="button" class="fact" data-set-reload hidden>Reload</button></div><div class="set-acts"><button type="button" class="fact" data-set-undo hidden>Undo</button><button type="submit" class="fact" data-set-save aria-describedby="set-changes" disabled>Save</button></div></div></form>`;
 }
 
 function yourSettings(env: Env, away: boolean, run: Status | null): Html {
@@ -398,12 +400,11 @@ export function settingsAnswer(o: {
 				`${file} changed after this page was drawn. Reload the page to see what it holds now, then make your change again`
 			);
 		if (saved.kind === 'refused') {
-			const n = Object.keys(saved.faults).length;
-			return no(
-				422,
-				n === 1 ? 'one setting needs another value' : `${String(n)} settings need another value`,
-				saved.faults
+			const names = PERSON_KEYS.filter(({ key }) => key in saved.faults).map(
+				({ key }) => NAMES[key].label
 			);
+			const which = new Intl.ListFormat('en-GB').format(names);
+			return no(422, `give ${which} another value`, saved.faults);
 		}
 		return {
 			status: 200,
@@ -425,13 +426,13 @@ const SchemaDescriptions = z.looseObject({
 	properties: z.record(z.string(), z.looseObject({ description: z.string().optional() }))
 });
 
-// A value of factory.json as the page shows it: a Workflow by its name, linking to the Workflows page; an object or a list of them as its JSON
+// A value of factory.json as the page shows it: the Workflows by name, then one link to their page; an object or a list of them as its JSON
 function repoValue(key: string, value: unknown): Html {
 	if (key === 'workflows' && typeof value === 'object' && value !== null) {
-		const names = Object.keys(value).map(
-			(name) => html`<a href="${WORKFLOWS_PATH}">${escape(name)}</a>`
-		);
-		return names.length === 0 ? code(value) : joinHtml(names, html`, `);
+		const names = Object.keys(value).map(text);
+		return names.length === 0
+			? code(value)
+			: html`<span>${joinHtml(names, html`, `)}</span> <a href="${WORKFLOWS_PATH}">See the Workflows</a>`;
 	}
 	if (typeof value === 'string') return text(value);
 	if (typeof value !== 'object' || value === null) return code(value);

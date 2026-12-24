@@ -14,6 +14,7 @@
 	.set-field:has(input[role="switch"]) { min-height: 44px; position: relative; }
 	.set-field input[role="switch"]::after { content: ""; inset: 0 auto 0 0; position: absolute; width: 44px; }
 	.set-words { min-height: 44px; }
+	.set-value > a { align-items: center; display: inline-flex; min-height: 44px; }
 	/* a notice's link is its one action, so it is a 44px target too */
 	.notice a { align-items: center; display: inline-flex; min-height: 44px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }

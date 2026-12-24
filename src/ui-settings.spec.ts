@@ -137,12 +137,12 @@ describe('Your settings', () => {
 		expect(keysOf(doc, 'your-settings')).toEqual(DRAWN);
 		for (const key of KEYS) {
 			expect(rowOf(doc, key)?.querySelector('.set-about')?.textContent, key).toMatch(/\S/);
-			expect(originOf(doc, key), key).toBe(
-				key === 'dailyUsd' || key === 'useOverage' ? 'set by you' : 'default'
+			expect(originOf(doc, key), key).toMatch(
+				key === 'dailyUsd' || key === 'useOverage' ? /^set by you$/ : /^default:?$/
 			);
 		}
 		expect(fieldOf(doc, 'dailyUsd')?.value).toBe('25');
-		expect(valueOf(doc, 'dailyUsd')).toContain('default $60');
+		expect(valueOf(doc, 'dailyUsd')).toContain('default: $60');
 		expect(rowOf(doc, 'dailyUsd')?.querySelector('.set-about')?.textContent).toContain('per repo');
 	});
 
@@ -186,7 +186,7 @@ describe('Your settings', () => {
 		expect(fieldOf(doc, 'stuckMinutes')?.placeholder).toBe('10');
 		expect(valueOf(doc, 'stuckMinutes')).toMatch(/minutes\s+default\s*$/);
 		// a default in words has no number to stand in the field, so it is said beside it
-		expect(valueOf(doc, 'usageReserve')).toContain('default none kept');
+		expect(valueOf(doc, 'usageReserve')).toMatch(/default:\s+none kept/);
 	});
 
 	it('draws them in four groups, by what a person comes to change', () => {
@@ -212,7 +212,7 @@ describe('Your settings', () => {
 		const doc = page();
 		expect(doc.querySelector('[role="alert"]')).toBeNull();
 		expect(keysOf(doc, 'your-settings')).toEqual(DRAWN);
-		expect(KEYS.map((k) => originOf(doc, k))).toEqual(KEYS.map(() => 'default'));
+		for (const k of KEYS) expect(originOf(doc, k), k).toMatch(/^default:?$/);
 		expect(fieldOf(doc, 'dailyUsd')?.placeholder).toBe('60');
 		expect(fieldOf(doc, 'pauseMinutes')?.placeholder).toBe('30');
 		expect(fieldOf(doc, 'backoffSeconds')?.placeholder).toBe('60');
@@ -521,12 +521,14 @@ describe('the form in the browser', () => {
 		p.type('dailyUsd', 'lots');
 		expect(p.changes()).toContain('Daily limit $60 → lots');
 		p.save();
-		await vi.waitFor(() => expect(p.said()).toMatch(/^Nothing was saved: 2 settings/));
+		await vi.waitFor(() =>
+			expect(p.said()).toBe('Nothing was saved: give Daily limit and Slots another value')
+		);
 		expect(existsSync(myFile())).toBe(false);
 		const field = p.field('parallel');
 		const wrong = p.find('#set-parallel-wrong');
 		expect(wrong.hidden).toBe(false);
-		expect(wrong.textContent).toBe('a whole number from 1 to 8');
+		expect(wrong.textContent).toBe('Needs a whole number from 1 to 8.');
 		expect(field.getAttribute('aria-invalid')).toBe('true');
 		expect(field.getAttribute('aria-describedby')?.split(' ')).toContain('set-parallel-wrong');
 		// what was typed stays, and the keyboard is at the first field to put right
@@ -537,6 +539,44 @@ describe('the form in the browser', () => {
 		expect(wrong.hidden).toBe(true);
 		expect(field.hasAttribute('aria-invalid')).toBe(false);
 		expect(field.getAttribute('aria-describedby')).toBe('set-parallel-by set-parallel-about');
+	});
+
+	it('takes a decimal comma for a point, but not one that may group thousands', async () => {
+		const p = open();
+		p.type('costlyShare', '0,9');
+		p.type('dailyUsd', '12,5');
+		expect(p.changes()).toEqual([
+			'Daily limit $60 → $12.5',
+			'Costly past 0.8 of its cap → 0.9 of its cap'
+		]);
+		p.save();
+		await vi.waitFor(() => expect(p.said()).toMatch(/^Saved: /));
+		expect(mine()).toEqual({ dailyUsd: 12.5, costlyShare: 0.9 });
+		p.type('dailyUsd', '1,000');
+		p.save();
+		await vi.waitFor(() =>
+			expect(p.said()).toBe('Nothing was saved: give Daily limit another value')
+		);
+		expect(mine()).toEqual({ dailyUsd: 12.5, costlyShare: 0.9 });
+	});
+
+	it('counts more than three changes on a button that opens their list', () => {
+		const p = open();
+		const more = p.find('[data-set-more]');
+		p.type('dailyUsd', '80');
+		p.type('parallel', '2');
+		p.type('pollSeconds', '60');
+		expect(more.hidden).toBe(true);
+		p.type('stuckMinutes', '5');
+		expect(more.hidden).toBe(false);
+		expect(more.textContent).toBe('4 changes');
+		expect(more.getAttribute('aria-expanded')).toBe('false');
+		more.click();
+		expect(more.getAttribute('aria-expanded')).toBe('true');
+		// it folds again once the list is short
+		p.type('stuckMinutes', '');
+		expect(more.hidden).toBe(true);
+		expect(more.getAttribute('aria-expanded')).toBe('false');
 	});
 
 	it('says what to do when the file changed since the page was drawn, and keeps what was typed', async () => {
@@ -725,7 +765,9 @@ describe('Repo settings', () => {
 		expect(valueOf(doc, 'tracker')).toContain('"repo": "o/app"');
 		const link = rowOf(doc, 'workflows')?.querySelector('a');
 		expect(link?.getAttribute('href')).toBe('/workflows');
-		expect(link?.textContent).toBe('design');
+		expect(link?.textContent).toBe('See the Workflows');
+		expect(rowOf(doc, 'workflows')?.querySelectorAll('a')).toHaveLength(1);
+		expect(valueOf(doc, 'workflows')).toContain('design');
 	});
 });
 
