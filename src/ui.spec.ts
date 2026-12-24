@@ -909,7 +909,7 @@ describe('nightjar ui reads the Tracker', () => {
 				html.split('<div data-drawer="4">')[1]?.split('<section class="where">')[0] ?? '';
 			expect(drawer).toContain('<p class="cause">The Review still asks for changes.</p>');
 			expect(drawer).toContain(
-				'<ol><li>Read the issues in Nightjar&#39;s comment on the Tracker and fix the ones that are right on the branch.</li><li>Then hand it back: add <code>go</code>.</li></ol>'
+				'<p class="dline">Read the issues in Nightjar&#39;s comment on the Tracker and fix the ones that are right on the branch.</p>'
 			);
 			expect(card).not.toContain('no reason recorded');
 			// read-only: the page wrote nothing to the Tracker
@@ -1342,7 +1342,7 @@ describe('nightjar ui reads the Tracker', () => {
 			expect(html).toContain('<dialog id="feature"');
 			const panel = await get('/feature?id=1');
 			expect(panel.status).toBe(200);
-			expect(panel.text).toContain('Tickets in Build order');
+			expect(panel.text).toContain('class="fold tickets"');
 			expect(panel.text).toContain('Model');
 			expect(panel.text).toContain('<details class="criteria">');
 			// the Ticket contract check, as `nightjar doctor` runs it
@@ -1436,8 +1436,8 @@ describe('nightjar ui reads the Tracker', () => {
 				const got = await panel();
 				expect(got.status).toBe(200);
 				const html = got.text;
-				expect(html.indexOf('class="build"')).toBeLessThan(
-					html.indexOf('<section class="logbook">')
+				expect(html.indexOf('class="fold tickets"')).toBeLessThan(
+					html.indexOf('class="fold logbook"')
 				);
 				expect(html).toContain('<p class="meta">3 Sessions, $3.00</p>');
 				const where = (s: string) => {
@@ -1492,7 +1492,7 @@ describe('nightjar ui reads the Tracker', () => {
 				const got = await panel('404');
 				expect(got.status).toBe(502);
 				expect(got.text).toContain('could not read #404 from the Tracker');
-				expect(got.text).toContain('<section class="logbook">');
+				expect(got.text).toContain('class="fold logbook"');
 				expect(got.text).toContain('Open the build Session');
 			});
 
@@ -1500,7 +1500,7 @@ describe('nightjar ui reads the Tracker', () => {
 				seed();
 				const got = await panel('4');
 				expect(got.text).toContain(
-					'<section class="logbook"><h3>Logbook</h3><p class="empty">Nightjar has recorded nothing for this Feature on this machine.</p></section>'
+					'<p class="empty">Nightjar has recorded nothing for this Feature on this machine.</p>'
 				);
 				expect(got.text).not.toContain('class="book"');
 			});
@@ -1771,7 +1771,7 @@ describe('nightjar ui board', () => {
 			expect(table.split('<tr ').filter((r) => r.includes(title))).toHaveLength(1);
 		expect(table.split('<tr ').find((r) => r.includes('Library'))).toContain('2 earlier runs');
 		const done =
-			(overview.split('<section id="pull">')[1] ?? '').split('<div class="fleet">')[0] ?? '';
+			(overview.split('<section id="pull"')[1] ?? '').split('<div class="fleet">')[0] ?? '';
 		expect(done).toContain('Retries');
 		expect(done).not.toContain('Library');
 		// its pull request at the row's end
@@ -1897,15 +1897,15 @@ describe('nightjar ui board', () => {
 		expect(under('Broke')).toMatch(
 			/^<p class="causelabel">Cause unknown<\/p><p class="cause">check red<\/p><details class="raw" data-key="why-5"><summary>Full reason<\/summary><p>check red\n FAIL src\/a\.spec\.ts\n Tests 1 failed<\/p><\/details><p class="plain">Look into why the last build failed, then give the Go again\.<\/p>/
 		);
-		// the drawer keeps all the card leaves out: its Cause's move leading, the whole reason and every step under it
+		// the drawer keeps all the card leaves out: each step by its number, the whole reason under the first, the Go last
 		const drawer =
 			page.split('<div data-drawer="3">')[1]?.split('<section class="where">')[0] ?? '';
 		expect(drawer).toContain(
-			'<p>Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox), then give the Go again.</p><p class="cause">git commit failed: error: 1Password: agent returned an error</p>'
+			'<p class="dname">Fix the machine</p><p class="cause">git commit failed: error: 1Password: agent returned an error</p>'
 		);
 		expect(drawer).not.toContain('could not go on');
-		expect(drawer).toContain(
-			'<p class="first"><span>Next step</span></p><ol><li>Fix the cause it stopped on.</li><li>Then hand it back: add <code>go</code>.</li></ol>'
+		expect(drawer).toMatch(
+			/<p class="dline">Fix the cause it stopped on\.<\/p>.*<p class="dname">Give the Go<\/p><p class="dline">Then hand it back: add <code>go<\/code>\.<\/p>/
 		);
 		// the help box holds the how; the drawer said what happened
 		const help = cardOf('Webhooks').split('<div class="help"')[1]?.split('</div>')[0] ?? '';
@@ -1987,9 +1987,12 @@ describe('nightjar ui board', () => {
 			'Other Features have to merge first: see to Features #471, #480 and #481, then give the Go again.';
 		expect(cardOf('Webhooks')).toContain(`<p class="cause">${one}</p>`);
 		expect(cardOf('Webhooks')).not.toContain('its Tickets wait on');
-		expect(drawerOf('3')).toContain(`<p>${one}</p>`);
+		// in the drawer the Go is a step of its own, after this one
+		expect(drawerOf('3')).toContain('Another Feature has to merge first: see to Feature #471.</p>');
 		expect(cardOf('Exports')).toContain(`<p class="cause">${several}</p>`);
-		expect(drawerOf('4')).toContain(`<p>${several}</p>`);
+		expect(drawerOf('4')).toContain(
+			'Other Features have to merge first: see to Features #471, #480 and #481.</p>'
+		);
 		// the Next step's line says what each id is, as the card shows it on its own
 		expect(cardOf('Webhooks')).toContain(
 			'<span>Next step</span> Merge pull request #520, then give the Go again.'
@@ -2002,9 +2005,7 @@ describe('nightjar ui board', () => {
 			'<span class="cmove">Answer the questions on the Tracker, then give the Go again.</span>'
 		);
 		// and leads its drawer with that move
-		expect(drawerOf('5')).toContain(
-			'<p>Answer the questions on the Tracker, then give the Go again.</p>'
-		);
+		expect(drawerOf('5')).toContain('<p class="dline">Answer the questions on the Tracker.</p>');
 		expect(cardOf('Imports')).not.toContain('Another Feature');
 		expect(drawerOf('5')).not.toContain('Another Feature');
 	});
@@ -2423,7 +2424,7 @@ describe('nightjar ui board', () => {
 		for (const state of ['waiting', 'building', 'queue'])
 			expect(page).toMatch(
 				new RegExp(
-					`data-state="${state}" data-folded="false"><div class="tab"><h2>[^<]*</h2><button`
+					`data-state="${state}" data-folded="false"[^>]*><div class="tab"><h2>[^<]*</h2><button`
 				)
 			);
 	});
@@ -2490,7 +2491,7 @@ describe('nightjar ui board', () => {
 		expect(board.match(/class="took"/g)).toHaveLength(1);
 		const drawer = page.split('<div data-drawer="31">')[1]?.split('<div data-drawer=')[0] ?? '';
 		expect(drawer).toMatch(
-			/<p class="meta">last run <time class="took">14m 00s<\/time> \$\d+\.\d\d<\/p>/
+			/<dt>Last run<\/dt><dd><time class="took">14m 00s<\/time><\/dd><\/div><div><dt>Cost<\/dt><dd>\$\d+\.\d\d<\/dd>/
 		);
 	});
 
@@ -3644,8 +3645,8 @@ describe('nightjar ui last seven days', () => {
 
 	it('names the window of the Overview’s Merged count beside it, as the week’s heading names its own', () => {
 		const overview = panels().split('<div class="overview">')[1] ?? '';
-		const merged = overview.split('<section id="merged">')[1]?.split('</section>')[0] ?? '';
-		expect(merged).toMatch(/^<h2>Merged[^]*? <small>last 7 days<\/small><\/h2>/);
+		const merged = overview.split('<section id="merged"')[1]?.split('</section>')[0] ?? '';
+		expect(merged).toMatch(/<h2>Merged[^]*? <small>last 7 days<\/small><\/h2>/);
 	});
 
 	it('draws the week in a hand-made view that has none as zeros', () => {
@@ -3800,7 +3801,7 @@ describe('nightjar ui page, more', () => {
 			await open();
 			const page = (await get('/')).text;
 			expect(page).toContain(
-				'<div class="scroll" tabindex="0" role="region" aria-label="Feature table">'
+				'<div class="scroll" tabindex="0" role="region" aria-label="Feature table"'
 			);
 			// a chip is a toggle and says it is pressed; a view is a link and says it is the current page
 			expect(page).toContain("'aria-pressed'");
@@ -4006,8 +4007,8 @@ describe('nightjar ui audit fixes', () => {
 		expect(board).toContain(
 			'class="fold" data-mat="merged" aria-expanded="false" aria-controls="mat-merged"'
 		);
-		expect(board).toContain('<section class="mat" data-state="merged" data-folded="true">');
-		expect(board).toContain('<section class="mat" data-state="queue" data-folded="false">');
+		expect(board).toContain('<section class="mat" data-state="merged" data-folded="true"');
+		expect(board).toContain('<section class="mat" data-state="queue" data-folded="false"');
 		for (const state of ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'])
 			expect(board).toContain(`<div class="lines" id="mat-${state}">`);
 		const { style: sheet } = await css();
@@ -4746,7 +4747,7 @@ describe('nightjar ui guidance and links', () => {
 		expect(top).not.toContain('id="yours"');
 		// the Overview's Standings in the stacked Board's order, what needs the person first
 		const overview = page.split('<div class="overview">')[1] ?? '';
-		const place = (id: string) => overview.indexOf(`<section id="${id}">`);
+		const place = (id: string) => overview.indexOf(`<section id="${id}"`);
 		const order = ['waiting', 'current', 'pull', 'queue', 'shelf', 'merged'].map(place);
 		expect(order.every((n) => n >= 0)).toBe(true);
 		expect([...order].sort((x, y) => x - y)).toEqual(order);
@@ -7324,7 +7325,7 @@ describe('nightjar ui Logbook page', () => {
 	it("draws the Feature detail panel's section from the same items, with no summary, and each Transcript opening in a tab of its own", () => {
 		seed();
 		const section = logbookSection(readLogbook(root, '261'));
-		expect(section.startsWith('<section class="logbook"><h3>Logbook</h3>')).toBe(true);
+		expect(section).toMatch(/^<details class="fold logbook"[^>]*><summary><h3>Logbook<\/h3>/);
 		expect(section).toContain('<p class="meta">3 Sessions, $3.00</p>');
 		// while the Feature builds, its count says a Session is running, as the Logbook page's does
 		expect(logbookSection(readLogbook(root, '261'), NO_LINKS, true)).toContain(
@@ -7359,8 +7360,8 @@ describe('nightjar ui Logbook page', () => {
 
 	it("says plainly in the panel's section when a Feature has no Sessions", () => {
 		const section = logbookSection(readLogbook(root, '275'));
-		expect(section).toBe(
-			'<section class="logbook"><h3>Logbook</h3><p class="empty">Nightjar has recorded nothing for this Feature on this machine.</p></section>'
+		expect(section).toContain(
+			'<p class="empty">Nightjar has recorded nothing for this Feature on this machine.</p>'
 		);
 	});
 
@@ -8498,8 +8499,8 @@ describe('nightjar ui cost by stage and model', () => {
 
 		expect(boardCardOf(page, '7')).not.toContain('<details class="cost"');
 		const card = cardOf(page, '7');
-		expect(card).toContain('<details class="cost" data-key="card:7:');
-		expect(card).toContain('<summary data-fold="card:7:');
+		expect(card).toContain('<details class="cost" data-key="drawer:7:');
+		expect(card).toContain('<summary data-fold="drawer:7:');
 		expect(card).toContain('>Cost by part of the build and by model</summary>');
 		expect(card).not.toMatch(/<details[^>]* open/);
 		expect(card).toContain('<dt>Tickets</dt><dd>$4.00 <small>2 Sessions</small></dd>');
@@ -8575,7 +8576,7 @@ describe('nightjar ui cost by stage and model', () => {
 		expect(page).toContain('\t.split dl div { grid-template-columns: 1fr; }');
 		const script = page.split('<script>')[2]?.split('</script>')[0] ?? '';
 		const summary = { dataset: { fold: 'card:7:x' }, focus: vi.fn(), getAttribute: () => null };
-		const opened = { dataset: { key: 'card:7:x' }, open: true };
+		const opened = { dataset: { key: 'card:7:x' }, open: true, closest: () => null };
 		const fresh = { dataset: { key: 'card:7:x' }, open: false };
 		const other = { dataset: { key: 'row:7:x' }, open: false };
 		let swapped = false;
@@ -8687,7 +8688,6 @@ describe('nightjar ui Steps bar', () => {
 			'</ol>'
 		].join('');
 		expect(boardCardOf(page, '7')).not.toContain('stepsbar');
-		expect(cardOf(page, '7')).toContain(`<div class="eggcell">`);
 		expect(cardOf(page, '7')).toContain(bar);
 		expect(rowOf(page, '7')).toMatch(/<td class="progress">.*<ol class="stepsbar"/);
 		expect(rowOf(page, '7')).toContain(bar);
@@ -9351,12 +9351,10 @@ describe('the Last Build line of a Feature’s card', () => {
 		expect(row).toContain(
 			'<span class="lastbuild"><span class="sr">Last Build: </span><a class="lb" href="/features/7?from=table#build-1" title="Open the Logbook at the 1st Build"><i class="bmark" data-bstate="handedBack" aria-hidden="true"></i>Handed back</a></span>'
 		);
-		const overview = html.split('<section id="waiting">')[1]?.split('</section>')[0] ?? '';
+		const overview = html.split('<section id="waiting"')[1]?.split('</section>')[0] ?? '';
 		expect(overview).toContain('href="/features/7?from=overview#build-1"');
 		expect(overview).toContain('Handed back</a></span>');
-		expect(html.split('<section id="shelf">')[1]?.split('</section>')[0]).not.toContain(
-			'lastbuild'
-		);
+		expect(html.split('<section id="shelf"')[1]?.split('</section>')[0]).not.toContain('lastbuild');
 	});
 
 	it('says it on the Overview’s Building section, after the busy Slot’s Feature', () => {

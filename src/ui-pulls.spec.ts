@@ -234,11 +234,11 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(published).not.toContain('draft pull request');
 		// a row says only the worst fact, a conflict before red Pull checks; the drawer says them all
 		const failing = cardOf(html, 'pull', 'Import');
-		// a row says only the worst fact, a conflict before red Pull checks; the drawer says each by its mark, what stands in the way first
+		// a row says only the worst fact, a conflict before red Pull checks; the drawer says each by its mark, the conflict beside the step that clears it
 		expect(failing).toMatch(/<span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span>/);
 		expect(failing).not.toContain('Pull checks red');
 		expect(drawerOf(html, '3')).toMatch(
-			/<span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span><span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span>/
+			/<span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span>[^]*<p class="dname">Resolve the conflict <span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span>/
 		);
 		const running = cardOf(html, 'pull', 'Search');
 		expect(running).toMatch(
@@ -312,7 +312,7 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		const html = page(await look(host), lists);
 		const section =
 			(html.split('<div class="overview">')[1] ?? '')
-				.split('<section id="pull">')[1]
+				.split('<section id="pull"')[1]
 				?.split('</section>')[0] ?? '';
 		expect(section.indexOf('Import')).toBeLessThan(section.indexOf('Export'));
 		const head = /<h2>[^]*?<\/h2>/.exec(section)?.[0] ?? '';
@@ -419,7 +419,7 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(ten).toContain('its Review left 1 issue for a person to settle');
 		expect(ten).toContain('>Open pull request</a>');
 		// the drawer says it is the person's move
-		expect(drawerOf(html, '10')).toContain('<p class="mover you"');
+		expect(drawerOf(html, '10')).toContain('<h3 class="mover you"');
 		expect(cardOf(html, 'pull', 'Nine')).toContain('</i>Cause unknown</p>');
 		// Waiting on you's head says the two stand in Pull request, so its count never reads as nothing waiting
 		expect(mat(html, 'waiting')).toContain('+2 waiting on you, in Pull request</p>');
@@ -530,7 +530,7 @@ describe('a Pull request row, two lines', () => {
 		expect(ten).toContain('<p class="cause">2 Open issues (Standards, Spec)</p>');
 		expect(ten).not.toContain('it asserts a call count');
 		const drawer = drawerOf(html, '10');
-		expect(drawer).toContain('<ul class="open-issues">');
+		expect(drawer).toContain('<section class="dissues"');
 		expect(drawer).toContain('it asserts a call count');
 		expect(drawer).toContain('The note stays true after a merge');
 	});
@@ -593,7 +593,7 @@ describe('Merged and a pull request closed unmerged, from asking the Code host o
 		const [table = '', overview = ''] = rest.split('<div class="overview">');
 		expect(table).toMatch(/<tr data-state="merged"[^>]*data-id="12"/);
 		expect(table).not.toContain('data-id="11"');
-		const [, after = ''] = overview.split('<section id="merged">');
+		const [, after = ''] = overview.split('<section id="merged"');
 		// its count names its window, as every figure on the Overview does
 		expect(after.split('</section>')[0]).toContain(
 			'<h2>Merged <i class="tally">2</i> <small>last 7 days</small></h2>'

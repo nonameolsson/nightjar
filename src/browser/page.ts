@@ -740,9 +740,10 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 			.querySelectorAll(sel)
 			.forEach((n, i) => kept.push([sel, i, n.scrollTop, n.scrollLeft]));
 	}
-	// the folds the person opened, by key, open again after the swap
+	// the folds the person opened, by key, open again after the swap; the drawer's hidden copies are no choice of theirs, so a fold closed in the open drawer stays closed
 	const foldOf = (d: HTMLElement) => (d.dataset && d.dataset.key) || null;
 	const opened = Array.from(document.querySelectorAll<HTMLElement>('details[open][data-key]'))
+		.filter((d) => !d.closest('.drawers'))
 		.map(foldOf)
 		.filter(Boolean);
 	const before = typeof glanceBefore === 'function' ? glanceBefore() : null;

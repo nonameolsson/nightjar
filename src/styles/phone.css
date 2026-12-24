@@ -43,6 +43,14 @@
 	.side { gap: var(--space-3); }
 	.side a { padding-inline: var(--space-2); }
 	.side-pages { margin-left: 0; }
+	/* the drawer: less air at its sides, a finger's reach for its buttons, the build's facts two by two, and the bar's list by its place alone */
+	#feature { --pad: var(--space-4); }
+	#feature :is(.fstep, button.close, .move :is(a.act, button.act, button.fact)) { min-height: 44px; }
+	#feature .fstep { min-width: 44px; }
+	.move { padding: var(--space-3); }
+	.dbuild { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.fp-steps { flex: 0 1 auto; }
+	#feature[data-scrolled="true"] .fp-at { display: none; }
 	#panels { padding: var(--space-3) var(--space-3) var(--space-10); }
 	.scroll table { min-width: 36rem; }
 	/* the Table stacks each row as a block: the id before the title, then its Outcome with time and cost at the end, then its Progress and its links, each a line across the phone; the column heads stay as a row of sort buttons */

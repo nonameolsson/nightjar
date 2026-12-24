@@ -25,7 +25,15 @@ The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Over
 
 The **?** button at the top of every view opens **How this works**, which explains that view and links to [the Handbook](#the-handbook).
 
-**A Feature's drawer.** Click a Feature's title on Waiting on you, the Queue or the Shelf to open its drawer, read from the Tracker. It shows the spec, then the Tickets in Build order, each with its Signals, what blocks it and its acceptance criteria. Escape or the browser's Back closes it.
+**A Feature's drawer.** Click a Feature's title in any list to open its drawer. From top to bottom it shows:
+
+- **Your move**: each step in order, with Give the Go last. You can press Keep, Undo and Give the Go right there. When Nightjar is off, it says so and how to start it.
+- **Open issues**: what the Review left, yours first. Click one to read all of it.
+- **Where it is** and **The build**: how far the Feature has come, and what its last run took and cost.
+- **Tickets that would not build**, when there are any: up to three, each with what it lacks.
+- **Spec**, **Tickets** and **Logbook**, folded. The Tickets are in Build order, each with its Signals, what blocks it and its acceptance criteria.
+
+The arrows at its top go to the previous and the next Feature of the list you came from, and so do **k** and **j**. Escape or the browser's Back closes it.
 
 **On a narrow window** the sidebar is a bar at the top. It keeps the first views; **More** opens the rest, the repos and the two switches.
 
@@ -51,7 +59,7 @@ When the page cannot write to your Tracker, the button is a link that says where
 On Today, the Board and the Table:
 
 - **j** and **k** move to the next and the previous Feature.
-- **o** opens its drawer.
+- **o** opens its drawer. **j** and **k** then move the open drawer through the same list.
 - **g** is its Give the Go. Press it again to confirm.
 
 **?** opens How this works on every view. The Fleet has [keys of its own](fleet.md#keys).
@@ -98,7 +106,7 @@ After you give the Go, a line stands in the row's place for a few seconds. It na
 
 Last comes **Not building**: each open item that carries the Go and that a run will not build, with the reason and the fix, as [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists them. These rows open no drawer. Their one button opens the item on the Tracker. When your Tracker cannot list the items that are not assigned to you, or the page could not read the list, the group says so. [A Feature isn't being built](troubleshooting.md#a-feature-isnt-being-built) says what to do about each reason.
 
-A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason. Where the Status note on the Tracker names no Cause, the row takes the one the Logbook recorded, so Today and the Fleet name the same Cause.
+A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. The drawer says what a Go would do before they merge. A Cause unknown row shows the first line of its reason. Where the Status note on the Tracker names no Cause, the row takes the one the Logbook recorded, so Today and the Fleet name the same Cause.
 
 A pull request that asks more of you than a review takes its Cause from the Code host: Merge conflict, else Pull checks red, else Changes requested. So does one handed back with no Cause recorded. A Feature handed back while its pull request is open keeps its hand-back's Cause, and sits in that Cause's family here, though the Board shows it in Pull request ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)).
 
@@ -110,7 +118,7 @@ A build can leave you [more than one move](the-go.md#when-a-build-leaves-you-mor
 - **Pick a Choice** comes first whenever one step is a Review question.
 - **Give the Go** comes last. While a Review question or a Tripwire is still open it is greyed out, with why beside it: "Pick a Choice first". It frees up once you do those steps on the [Feature's page](#a-features-page-its-steps), or pick on the pull request.
 
-A Feature with one step looks as it always has.
+A Feature with one step has no numbered line. If that step is a Review question, Give the Go still waits for your pick in the drawer and on the Feature's page.
 
 ### Building
 

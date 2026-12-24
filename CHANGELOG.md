@@ -2,6 +2,12 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-24 — Improved — A Feature's side panel leads with your move
+
+Open a Feature in `nightjar ui` and see every step it asks of you, numbered, with the buttons beside them and Give the Go last.
+
+Keep, Undo and Give the Go work in the panel, and a merge conflict is a step of its own, with a link to where you settle it. Give the Go waits until you have answered the Review's questions. The panel also says when Nightjar is off, and names the Tickets that would not build. The arrows at the top, or **j** and **k**, take you through the list you came from without closing it. See [the views of nightjar ui](docs/articles/ui.md).
+
 ## 2026-12-24 — Fixed — What a Workflow's Step leaves for you
 
 See in the draft pull request what each Step of a Workflow left for you to decide.

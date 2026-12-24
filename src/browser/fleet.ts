@@ -292,7 +292,11 @@ function showFleetResults() {
 }
 // says a sentence to a screen reader through the page's one live region, cleared first so the same words are read again
 function fleetSay(text: string) {
-	const region = document.getElementById ? document.getElementById('live') : null;
+	if (!document.getElementById) return;
+	// an open drawer is modal, so what is outside it is not read out: the drawer's own status says it then
+	const drawer = document.getElementById('feature');
+	const inside = drawer?.hasAttribute('open') === true && document.getElementById('feature-said');
+	const region = inside || document.getElementById('live');
 	if (!region) return;
 	region.textContent = '';
 	setTimeout(() => {
