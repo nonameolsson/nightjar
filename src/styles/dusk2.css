@@ -151,15 +151,8 @@
 [data-look="dusk2"] .yrow { min-height: 52px; }
 [data-look="dusk2"] :is(.yrow .clabel, .cshared b) { font-weight: 700; }
 /* the words and buttons are wider here: where they would squeeze the advice between them, the buttons take the line under it */
-@media (min-width: 1240px) {
-	[data-look="dusk2"] .yrow:has(.go-wait) { align-items: start; grid-template-areas: "ico who move" ". . act"; grid-template-columns: 22px minmax(9rem, 17rem) minmax(0, 1fr); padding-block: var(--space-2); }
-	[data-look="dusk2"] .yrow:has(.go-wait) .act .act:not(.go, .go-held):first-child { margin-left: calc(-1 * var(--space-1_5)); }
-}
 @media (min-width: 1240px) and (max-width: 1499px) {
 	[data-look="dusk2"] .yrow:not(:has(.go-wait)) { grid-template-columns: 22px minmax(9rem, 14rem) minmax(0, 1fr) auto; }
-}
-@media (min-width: 1500px) {
-	[data-look="dusk2"] .yrow:has(.go-wait) { grid-template-columns: 22px minmax(9rem, 28rem) minmax(0, 1fr); }
 }
 @media (min-width: 761px) and (max-width: 1239px) {
 	[data-look="dusk2"] .yrow { align-items: start; grid-template-areas: "ico who move" ". . act"; grid-template-columns: 22px minmax(9rem, 14rem) minmax(0, 1fr); padding-block: var(--space-2); }

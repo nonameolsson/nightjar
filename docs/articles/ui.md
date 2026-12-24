@@ -40,7 +40,7 @@ Tracker text shows as Markdown with its HTML stripped, so a body can't run anyth
 1. Press **Give the Go**. The button asks **Give the Go?** For a Tripwire or a found secret it asks about that first, as in **Secret removed? Give the Go**.
 2. Press it again. A double-click counts as one press. Nightjar puts [`factory-go`](reference/signals.md#factory-go) on the Feature, in your name.
 
-Press Escape or click elsewhere to call it off. If your Tracker refuses, its reason shows beside the button.
+Press Escape or click elsewhere to call it off. If your Tracker refuses, its reason shows under the row, or beside the button.
 
 When two or more Features in Your move stopped for the same machine Cause, the group's heading has one button for them all, such as **Give the Go to all 2: Machine problem**. Fix the cause once, then press it. It leaves out a Feature that also asks another move of you.
 

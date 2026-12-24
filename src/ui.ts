@@ -3353,7 +3353,12 @@ function yourRow(
 	const anchor = card.id === '' ? html`` : html` id="${yourRowId(card.id)}" tabindex="-1"`;
 	// its latest Build's mark and word after the title, as every Feature card shows it; nothing for one with no Build
 	const last = card.lastBuild === undefined ? html`` : html` ${lastBuildHtml(card, links, 'span')}`;
-	return html`<article class="yrow"${id} data-cause="${cause}"${anchor}><i class="cico" aria-hidden="true"></i><p class="who">${feature(card, links)}${last}</p>${line}${act}</article>`;
+	// a fault of its Give the Go, under the row rather than in the button's column, which it would widen over the words (src/browser/go.ts fills it)
+	const fault =
+		card.id !== '' && links.canGo?.(card.id) === true
+			? html`<p class="fresult" data-cgosaid="${escape(card.id)}" hidden></p>`
+			: html``;
+	return html`<article class="yrow"${id} data-cause="${cause}"${anchor}><i class="cico" aria-hidden="true"></i><p class="who">${feature(card, links)}${last}</p>${line}${act}${fault}</article>`;
 }
 
 // What a Your move row says of a Feature whose Cause nothing recorded, in place of a move that points at the drawer: the first line of its recorded reason, else its Next step's first line, else the plain sentence its Waiting card says; null where it has no hand-back, as a pull request the Code host told too little of

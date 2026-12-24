@@ -1214,7 +1214,7 @@ describe('the Fleet’s page script on a press', () => {
 			await s.press();
 			expect(s.out.textContent).toBe(`Could not give the Go: ${unansweredWhy(status)}`);
 			expect(s.out.textContent).not.toContain(String(status));
-			expect(s.out.textContent).toMatch(/press again/);
+			expect(s.out.textContent).toMatch(/press again\.$/);
 		}
 	});
 });

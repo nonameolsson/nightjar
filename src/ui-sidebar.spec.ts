@@ -196,14 +196,31 @@ describe('the sidebar of nightjar ui', () => {
 		// as many as fit, the first ones first: never a row cut at its edge
 		for (const [width, first] of [
 			[900, 6],
-			[620, 4],
-			[420, 3]
+			[679, 4],
+			[479, 3],
+			[399, 2]
 		] as const)
 			expect(STYLE).toMatch(
 				new RegExp(
 					`@media \\(max-width: ${String(width)}px\\) \\{[^@]*\\.side-quick li:nth-child\\(n \\+ ${String(first)}\\) \\{ display: none; \\}`
 				)
 			);
+		// Dusk 2's words are wider, so its bar gives each view up sooner
+		for (const [width, first] of [
+			[1039, 6],
+			[819, 4],
+			[549, 3],
+			[459, 2]
+		] as const)
+			expect(STYLE).toMatch(
+				new RegExp(
+					`@media \\(max-width: ${String(width)}px\\) \\{[^@]*\\[data-look="dusk2"\\] \\.side-quick li:nth-child\\(n \\+ ${String(first)}\\) \\{ display: none; \\}`
+				)
+			);
+		// and on the narrowest phones its mark drops its word for Today
+		expect(STYLE).toMatch(
+			/@media \(max-width: 359px\) \{\s*\[data-look="dusk2"\] \.side:has\(\.side-quick\) \.mark \{ font-size: 0; gap: 0; \}/
+		);
 		expect(bar).not.toContain('flex-wrap: wrap');
 		const flow = STYLE.split('@media (max-height: 480px), (max-width: 400px) {')[1]?.split(
 			'\n}'
