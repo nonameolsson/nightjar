@@ -2382,8 +2382,8 @@ class FeatureRun {
 		return cut;
 	}
 
-	// A held Session this build will not resume: what it left goes onto an attempt branch, which the Logbook names with why, and the piece of work runs again from its start.
-	private async dropHeld(why: string, name?: string): Promise<void> {
+	// A held Session this build will not resume: what it left goes onto an attempt branch, which the Logbook names with why, and the piece of work runs again from its start if the build goes on. Answers the attempt branch, or null when the Session left nothing.
+	private async dropHeld(why: string, name?: string): Promise<string | null> {
 		const cut = this.held;
 		this.held = null;
 		const attempt = name ?? cut?.ticket ?? cut?.work ?? 'cut';
@@ -2401,6 +2401,7 @@ class FeatureRun {
 		}
 		this.deps.say(`${hash(this.feature.id)}: ${said}`);
 		await this.tree.writeCutNote(null);
+		return side;
 	}
 
 	// Keeps a Session the usage limit cut off: the work it left stays in the worktree as it is, and the note beside it tells the next build to resume it.
@@ -2675,9 +2676,16 @@ class FeatureRun {
 		const { tracker } = this.deps;
 		const id = this.feature.id;
 		const { branch } = this.tree.at;
-		// no kept Session goes on toward a draft that will not open
-		await this.tree.writeCutNote(null);
 		const merged = ended.kind === 'merged' ? ended.pull : null;
+		// no kept Session goes on toward a draft that will not open, so what it left is set aside before its note goes: the next open of the worktree cleans one with no note
+		const cut = await this.tree.cutNote();
+		let cutSide: string | null = null;
+		if (cut !== null) {
+			this.held = readCut(cut);
+			cutSide = await this.dropHeld(
+				merged === null ? 'its Feature was closed' : "its Feature's pull request merged"
+			);
+		}
 		if (merged !== null) {
 			const { signals } = await tracker.standing(id);
 			for (const signal of ['needsInfo', 'human'] as const) {
@@ -2688,6 +2696,10 @@ class FeatureRun {
 			(await this.tree.head()) === this.atStart.head
 				? ''
 				: ` What this run committed was not pushed; it stays on the local branch \`${branch}\`.`;
+		const setAside =
+			cutSide === null
+				? ''
+				: ` The unfinished work of the Session the usage limit cut off is on the local branch \`${cutSide}\`.`;
 		const sentence =
 			merged === null
 				? 'Nightjar opened no draft pull request: the Feature was closed while it was building.'
@@ -2699,14 +2711,17 @@ class FeatureRun {
 			signal: null,
 			note: {
 				state: merged === null ? 'stopped' : 'merged',
-				sentence: `${sentence}${unpushed}`,
+				sentence: `${sentence}${unpushed}${setAside}`,
 				tickets: this.listed(),
 				pull: merged?.url === undefined ? null : { url: merged.url },
 				next: merged === null ? closedStep(this.setup.signals) : mergedStep(),
 				session: this.session
 			}
 		});
-		return paused === null ? { kind: 'nothing', waiting: [] } : { kind: 'paused', ...paused };
+		if (paused === null) return { kind: 'nothing', waiting: [] };
+		// the limit still pauses the run, but no work of this Feature waits for it to end
+		const { work: _, ...pause } = paused;
+		return { kind: 'paused', ...spoken(pause, this.deps.now(), this.deps.zone) };
 	}
 
 	private openSteps(workflow: { readonly name: string; readonly workflow: WorkflowConfig }) {

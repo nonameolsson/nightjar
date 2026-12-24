@@ -16995,6 +16995,58 @@ describe('a Session the usage limit cut off is resumed after the reset', () => {
 		]);
 		expect(world.trees.messages(tree())[0]).toContain(`Factory-Feedback: ${id}`);
 	});
+
+	it('sets the cut-off work aside on an attempt branch when the pull request merged meanwhile', async () => {
+		const world = makeWorld();
+		const d = runOf(world, 'a');
+		await buildFeature(d, setup(world), '1');
+		const pull = world.host.pulls[0];
+		if (pull === undefined) throw new Error('no draft was opened');
+		world.host.give(pull, {
+			kind: 'comment',
+			author: 'ann',
+			body: 'Name it escapeHtml.',
+			trusted: true
+		});
+		world.settle = (req) => {
+			if (req.kind !== 'feedback') return undefined;
+			write(world, req.at.folder, 'feedback-fix.txt');
+			world.host.merge(pull, '2026-10-30T10:00:00Z');
+			return usageCut(req.sessionId);
+		};
+		const got = await buildFeature(d, setup(world), '1');
+
+		const side = attemptBranch('factory/1-one-escape', 'feedback');
+		expect(world.trees.sides.get(side)).toEqual(['feedback-fix.txt']);
+		expect(left(world)).toEqual([]);
+		const session = askedOf(world, 'feedback')[0]?.sessionId;
+		expect(loggedOf(world, 'thrownAway')).toMatchObject([{ branch: side, session }]);
+		expect(world.tracker.note('1')).toContain('-->\n**Merged**: ');
+		expect(world.tracker.note('1')).toContain(`is on the local branch \`${side}\``);
+		// the limit still pauses the run, with no work it says is kept
+		expect(got.kind).toBe('paused');
+		expect(got).not.toHaveProperty('work');
+		const why: unknown = expect.not.stringContaining('was in flight');
+		expect(got).toMatchObject({ why });
+	});
+
+	it("sets a Ticket's cut-off work aside when the Feature was closed meanwhile", async () => {
+		const world = makeWorld();
+		world.settle = (req) => {
+			if (req.kind !== 'build') return undefined;
+			write(world, req.at.folder, 'ticket-2.txt');
+			world.tracker.close('1');
+			return usageCut(req.sessionId);
+		};
+		await buildFeature(runOf(world, 'a'), setup(world), '1');
+
+		const side = attemptBranch('factory/1-one-escape', '2');
+		expect(world.trees.sides.get(side)).toEqual(['ticket-2.txt']);
+		expect(left(world)).toEqual([]);
+		expect(loggedOf(world, 'thrownAway')).toMatchObject([{ branch: side, ticket: '2' }]);
+		expect(world.tracker.note('1')).toContain('-->\n**Stopped**: ');
+		expect(world.tracker.note('1')).toContain(`is on the local branch \`${side}\``);
+	});
 });
 
 describe('a Rate limit under --watch', () => {
