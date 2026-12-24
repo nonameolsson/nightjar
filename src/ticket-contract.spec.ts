@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	acceptanceCriteria,
 	criteriaOf,
+	inCode,
 	takesOf,
 	takesPlan,
 	ticketFaults,
@@ -55,6 +56,25 @@ describe('criteriaOf', () => {
 	it('gives none for a body without the heading, or an item only in a code block', () => {
 		expect(criteriaOf('Do it.')).toEqual([]);
 		expect(criteriaOf('### Acceptance criteria\n\n```\n- [ ] in code\n```')).toEqual([]);
+	});
+});
+
+describe('inCode', () => {
+	it.each([
+		['a block that shows the other kind of fence', ['```', '~~~', '```', 'after']],
+		['a block that shows a shorter fence', ['````', '```', '````', 'after']],
+		['a block that shows a fence with a language', ['```', '```sh', '```', 'after']],
+		['a block a longer fence closes', ['```', 'code', '`````', 'after']]
+	])('ends %s at its own fence', (_what, lines) => {
+		expect(inCode(lines)).toEqual([true, true, true, false]);
+	});
+
+	it('opens no block at code within a line', () => {
+		expect(inCode(['```npm test``` runs it', 'after'])).toEqual([false, false]);
+	});
+
+	it('runs a block nobody closes to the end', () => {
+		expect(inCode(['before', '~~~', 'code', '```'])).toEqual([false, true, true, true]);
 	});
 });
 
