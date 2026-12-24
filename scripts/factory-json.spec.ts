@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { installsCheck, type CheckOptions } from '../src/checks.js';
 import { loadConfig } from '../src/config.js';
+import { shippedTemplates } from '../src/workflow-templates.js';
 
 const PACKAGE = join(import.meta.dirname, '..');
 const TSX = join(PACKAGE, 'node_modules', '.bin', 'tsx');
@@ -46,8 +47,8 @@ describe("this repo's factory.json", () => {
 		const config = loadConfig('.');
 		const release = config.workflows?.release;
 		const review = config.workflows?.['design-review'];
-		expect(release?.steps.map((step) => step.name)).toEqual(['changelog']);
-		const step = release?.steps[0];
+		expect(release?.steps.map((step) => step.name)).toEqual(['properties', 'changelog']);
+		const step = release?.steps.at(-1);
 		expect(step).toMatchObject({
 			name: 'changelog',
 			point: 'afterAllTickets',
@@ -59,6 +60,12 @@ describe("this repo's factory.json", () => {
 		expect(step?.prompt).toContain('docs/agents/changelog.md');
 		expect(step?.prompt).toContain('Change no file but CHANGELOG.md.');
 		expect(step?.prompt).toContain('change nothing and say why');
+	});
+
+	it('hunts for broken Properties in the default Workflow with the Step Nightjar ships, as it ships it', () => {
+		const shipped = shippedTemplates().find((template) => template.name === 'properties');
+		expect(shipped).toBeDefined();
+		expect(loadConfig('.').workflows?.release?.steps[0]).toEqual(shipped?.workflow.steps[0]);
 	});
 
 	it('captures only routes that `npm run ui:dev` serves as HTML in its default scenario', () => {

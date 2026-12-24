@@ -60,19 +60,21 @@ export default defineConfig(
 		rules: { 'no-restricted-syntax': ['error', GH] }
 	},
 	{
-		// src/fakes/ and src/contract/ are packed into dist for an Adapter's own suite, which installs none of our devDependencies; src/fakes/login.ts, a vitest helper only specs import, is left out of the build
+		// src/fakes/ and src/contract/ are packed into dist for an Adapter's own suite, which installs none of our devDependencies; src/fakes/login.ts and src/fakes/property.ts, helpers only specs import, are left out of the build
 		files: ['src/fakes/**/*.ts', 'src/contract/**/*.ts'],
-		ignores: ['src/**/*.spec.ts', 'src/fakes/login.ts'],
+		ignores: ['src/**/*.spec.ts', 'src/fakes/login.ts', 'src/fakes/property.ts'],
 		rules: {
 			'@typescript-eslint/no-restricted-imports': [
 				'error',
 				{
-					paths: ['vitest', 'happy-dom', '@total-typescript/shoehorn'].map((name) => ({
-						name,
-						allowTypeImports: true,
-						message:
-							'src/fakes/ and src/contract/ are packed into dist, where devDependencies are not installed.'
-					}))
+					paths: ['vitest', 'happy-dom', 'fast-check', '@total-typescript/shoehorn'].map(
+						(name) => ({
+							name,
+							allowTypeImports: true,
+							message:
+								'src/fakes/ and src/contract/ are packed into dist, where devDependencies are not installed.'
+						})
+					)
 				}
 			]
 		}
