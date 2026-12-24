@@ -126,9 +126,11 @@
 .yrow .clabel { color: color-mix(in oklab, var(--h) 62%, var(--ink)); font-weight: 500; margin-right: var(--space-1); }
 /* the Cause's move after its label, in Muted, so what to do is read without a tooltip; cut with an ellipsis, the whole sentence in the line's tooltip */
 .yrow .move .cmove { color: var(--muted); font-size: var(--text-sm); }
+/* a hand-back of several steps says them, numbered, in place of its Cause's move */
 .yrow .act .act { margin-left: 0; }
-.yrow .act .act:not(.go) { background: none; border: 0; box-shadow: none; color: var(--muted); font-size: var(--text-base); height: 28px; padding: 0 var(--space-1_5); }
-.yrow .act .act:not(.go):hover { background: var(--surface-3); color: var(--ink); }
+/* Give the Go keeps its button here, given or held on its dashed edge (.go-held); every other act is plain */
+.yrow .act .act:not(.go, .go-held) { background: none; border: 0; box-shadow: none; color: var(--muted); font-size: var(--text-base); height: 28px; padding: 0 var(--space-1_5); }
+.yrow .act .act:not(.go, .go-held):hover { background: var(--surface-3); color: var(--ink); }
 .yrow.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
 /* what the run says before anything else: a Pause on Paper Wash with a Hairline and Ink words, a warning quieter still, on Paper in Muted. Neither takes a hue (a Pause notifies no one, so it is not Waiting on you's amber) and neither is any HUD framing: the Pause is told by two bars, the warning by a short bar, so shape and words say it, not colour */
 .notice { align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; display: flex; font-size: var(--text-base); gap: var(--space-2); padding: var(--space-2) var(--space-3); }

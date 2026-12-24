@@ -67,13 +67,22 @@ What you see:
 - The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human) with the Cause **Tripwire**.
 - The Logbook records a `tripwire` entry for each.
 
-A Pull-check fix or Conflict fix that adds one hands the Feature back the same way. When a build stops for another reason, such as a red check, the draft still lists the Tripwires, but they fire again at the next Go.
+A Pull-check fix or Conflict fix that adds one hands the Feature back the same way. When a build also leaves you something else, such as a red check or a Review question, the Tripwire is [one step of several](the-go.md#when-a-build-leaves-you-more-than-one-move), and the first step gives the Cause.
 
 **To lift one**, pick one of these:
 
+- On the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui), open the Tripwire's step and press **Keep this change** or **Undo it** for each file ([A Feature's page: its steps](ui.md#a-features-page-its-steps)). Then give the Go.
 - Name the file in the Feature or a Ticket before the build.
-- Undo the change on the branch, then give the Go again.
-- Read it and give the Go again as it is. A file with the same content does not fire twice. A file that changed since does.
+- Undo the change on the branch yourself, then give the Go again.
+- Read it and give the Go again as it is. A file with the same content does not fire twice. A file that changed since does. This works when the Tripwire is all the build asks of you: with [more than one step](the-go.md#when-a-build-leaves-you-more-than-one-move), [a Go while the step is open](the-go.md#a-go-while-a-step-is-still-open) starts no build.
+
+A Feedback round that starts [without a Go](#without-a-go) lifts no Tripwire. One you have not kept or undone comes back when the round ends.
+
+**Keep this change** records your call in the Logbook as a `tripwireCall` entry, with the file, its content and who you are. The step is done. The next build raises no Tripwire for that file while it stays as it is. A later change to it raises the Tripwire again.
+
+**Undo it** records your call too. The next build first puts the file back as the branch's base has it, as a commit of its own (`Undo the change to …`), before setup or any Ticket. A file the base lacks is deleted. When no Ticket is left to build, Nightjar runs the check on that commit, and a red check hands the Feature back. The step is done once that commit lands, and the Logbook records a `tripwireUndone` entry. Until then the page shows it as **Undo on the next build**. If a later Session writes the same change again, the Tripwire comes back.
+
+You can press the other button to change your call before the next build. The latest one holds. Both are writes from the page, refused from another site as the Fleet's are.
 
 An edit to an existing test is never a Tripwire. It is listed under **Tests no Ticket asked to change**.
 
@@ -97,7 +106,7 @@ Only trusted people's feedback reaches the agent: the [`trusted`](configure.md#e
 
 The round's commit has a `Factory-Feedback:` trailer naming what it answered. You resolve the threads.
 
-When Nightjar throws a round away, it keeps the work on the `-attempt-feedback` side branch, gives the Feature [`needs-info`](reference/signals.md#needs-info) and comments on what it left unanswered. The body's Feedback section lists the rounds, their cost and what is still unanswered.
+When Nightjar throws a round away, it keeps the work on the `-attempt-feedback` side branch, gives the Feature [`needs-info`](reference/signals.md#needs-info) and comments on what it left unanswered. The body's Feedback section lists the rounds, their cost and what is still unanswered. When the build also leaves you something else, such as a Tripwire, the unanswered request is [one step of several](the-go.md#when-a-build-leaves-you-more-than-one-move), and the first step gives the Signal.
 
 A Code host module without `feedback` and `reply` skips Feedback rounds.
 

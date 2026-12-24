@@ -91,6 +91,7 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		`, and Nightjar runs them. \`usd\` (default ${String(DEFAULT_VERIFIER.usd)}) and \`minutes\` (default ${String(DEFAULT_VERIFIER.minutes)}) cap it`
 	],
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
+	['learn/one-build.md', 'UI_PORT', `The page links use port ${String(UI_PORT)}.`],
 	['nightjar-app.md', 'APP_PORT', `serves a page on \`http://127.0.0.1:${String(APP_PORT)}\``],
 	[
 		'nightjar-app.md',

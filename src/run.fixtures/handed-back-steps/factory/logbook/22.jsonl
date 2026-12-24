@@ -1,0 +1,2 @@
+{"at":"2026-11-30T11:00:00.000Z","feature":"22","kind":"buildStarted","by":"go","branch":"factory/22-imports","base":"main","workflow":null}
+{"at":"2026-11-30T11:30:00.000Z","feature":"22","kind":"handed","to":"human","why":"its branch trips 1 Tripwire","cause":"tripwire"}

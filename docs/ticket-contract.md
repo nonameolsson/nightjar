@@ -119,13 +119,14 @@ The names below are the defaults. You give the Go, and Nightjar sets the rest.
 | You assign the Feature to yourself and give the Go | [`factory-go`](articles/reference/signals.md#factory-go) on | |
 | A trusted person gave a Ticket the Go, and a run [moves it](articles/the-go.md#a-go-on-a-ticket) | [`factory-go`](articles/reference/signals.md#factory-go) on | [`factory-go`](articles/reference/signals.md#factory-go) off |
 | Nightjar takes it | [`agent-working`](articles/reference/signals.md#agent-working) on, [`factory-go`](articles/reference/signals.md#factory-go) off | |
+| You give the Go while [a step is still open](articles/the-go.md#a-go-while-a-step-is-still-open) | [`ready-for-human`](articles/reference/signals.md#ready-for-human) on, [`factory-go`](articles/reference/signals.md#factory-go) off, and nothing is built | |
 | The Feature breaks the contract as Nightjar takes it | [`needs-info`](articles/reference/signals.md#needs-info) on, [`agent-working`](articles/reference/signals.md#agent-working) off | |
 | A Ticket is being built | | [`agent-working`](articles/reference/signals.md#agent-working) on |
 | A Ticket is built | | [`agent-working`](articles/reference/signals.md#agent-working) off |
 | A Ticket is handed back | | [`needs-info`](articles/reference/signals.md#needs-info) on, [`ready-for-agent`](articles/reference/signals.md#ready-for-agent) and [`agent-working`](articles/reference/signals.md#agent-working) off |
 | A Ticket has used up its question rounds | | [`ready-for-human`](articles/reference/signals.md#ready-for-human) on, [`ready-for-agent`](articles/reference/signals.md#ready-for-agent) and [`agent-working`](articles/reference/signals.md#agent-working) off |
 | The run ends, and the draft is ready to review | [`agent-working`](articles/reference/signals.md#agent-working) off | |
-| The run ends with a Ticket waiting or a red check | [`needs-info`](articles/reference/signals.md#needs-info) on, [`agent-working`](articles/reference/signals.md#agent-working) off | |
+| The run ends with a Ticket waiting or a red check | [`needs-info`](articles/reference/signals.md#needs-info) on, [`agent-working`](articles/reference/signals.md#agent-working) off. When [another step comes first](articles/the-go.md#when-a-build-leaves-you-more-than-one-move), such as a Review question, [`ready-for-human`](articles/reference/signals.md#ready-for-human) instead | |
 | The only failing tests also fail on the base | [`agent-working`](articles/reference/signals.md#agent-working) off, and the draft says "Red on the base too" | |
 | The Review still asks for changes after its last round, or a round fails | [`ready-for-human`](articles/reference/signals.md#ready-for-human) on, [`agent-working`](articles/reference/signals.md#agent-working) off | |
 | The run reaches a daily or usage limit | [`factory-go`](articles/reference/signals.md#factory-go) back on, [`agent-working`](articles/reference/signals.md#agent-working) off | [`agent-working`](articles/reference/signals.md#agent-working) off |

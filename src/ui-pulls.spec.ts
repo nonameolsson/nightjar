@@ -784,6 +784,67 @@ describe('reading the Code host', () => {
 		expect(listed).toBe(4);
 	});
 
+	it("reads a pick made on the pull request for a hand-back's question, until it has one, and frees the card's Go", async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '17');
+		const open = [
+			{
+				text: 'Keep or delete the spec',
+				fix: 'person' as const,
+				choices: [{ letter: 'A', label: 'Keep it', consequence: '.', recommended: true }],
+				question: 'comment:1'
+			}
+		];
+		const steps = [{ cause: 'review' as const, issues: [0] }, { cause: 'note' as const }];
+		const handed = { why: 'its Review left an issue', cause: 'review' as const, open, steps };
+		const book = fileLogbook(root);
+		book.write({ at: ago(1), feature: '17', kind: 'handed', to: 'human', ...handed });
+		new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => at,
+			pid: 42,
+			dailyUsd: 8,
+			watching: false
+		}).happened({ kind: 'needs-info', feature: '17', ticket: null, ...handed });
+		const lists = await read(
+			new FakeTracker('ann', () => at).add({
+				id: '17',
+				title: 'Seventeen',
+				assignees: ['ann'],
+				signals: ['human']
+			})
+		);
+		let asked = 0;
+		let picked = false;
+		const watching: CodeHostReader = {
+			...reader(host),
+			questions: () => {
+				asked += 1;
+				const pick = { id: 'comment:2', author: 'ann', body: 'A', at: ago(0), trusted: true };
+				return Promise.resolve([
+					{
+						id: 'comment:1',
+						problem: 'Keep or delete the spec',
+						choices: [],
+						...(picked ? { pick: { ...pick, kind: 'comment' as const } } : {})
+					}
+				]);
+			}
+		};
+		const before = page(await look(watching), lists);
+		expect(before).toContain('<small class="go-why">Pick a Choice first</small>');
+		picked = true;
+		const after = page(await look(watching), lists);
+		expect(readPulls(pullsPath(root))?.open).toMatchObject([
+			{ url: pull.url, picked: ['comment:1'] }
+		]);
+		expect(after).not.toContain('go-held');
+		// a pick found is kept, and the pull request is not asked again
+		await look(watching);
+		expect(asked).toBe(2);
+	});
+
 	it('keeps the last answers over a failed read, and marks their age', async () => {
 		const host = new FakeCodeHost();
 		await drafted(host, '17', true);

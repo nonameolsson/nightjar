@@ -123,8 +123,12 @@ A **Feature** whose latest **Build** on this machine was taken and never let go,
 _Avoid_: orphaned, lost, zombie, stale
 
 **Cause**:
-Why Nightjar handed a **Feature** or **Ticket** to a person: one of a fixed list, each with a label and a one-sentence move. The build records it where it hands back, and nothing reads it from the reason's text afterwards. `src/cause.ts` holds the list, its words and its families.
+Why Nightjar handed a **Feature** or **Ticket** to a person: one of a fixed list, each with a label and a one-sentence move. The build records it where it hands back, and nothing reads it from the reason's text afterwards. `src/cause.ts` holds the list, its words and its families. A hand-back that asks several moves goes by the Cause of its first **Hand-back step** (ADR 0065).
 _Avoid_: reason (the recorded text), category, kind
+
+**Hand-back step**:
+One move a **Hand back** asks of a person, with its **Cause** and what it points at, such as a **Review**'s issues or a **Tripwire**'s file. The steps are recorded in a fixed order: questions first, then holds for safety, then the rest.
+_Avoid_: Step (a Workflow's), task, action, todo
 
 ### Limits
 
