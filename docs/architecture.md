@@ -144,10 +144,10 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 - **Views:** `src/ui-views.ts` is the one list of them. The larger ones have a module each: `src/ui-fleet.ts`, `src/ui-measures-tab.ts`, `src/ui-survey.ts`, `src/ui-workflows.ts`, `src/ui-handbook.ts`, `src/ui-changelog.ts` and `src/ui-settings.ts`.
 - **A Feature's Logbook page** is `src/ui-logbook-map.ts` and the `src/ui-logbook-*.ts` files. `src/ui-map.ts` is the drawing it shares with the Workflows page.
 - **A Session's page** is `src/ui-transcript.ts` and the `src/ui-session-*.ts` files, over the `src/session-*.ts` readers.
-- **In the browser:** `src/browser/` is the page's scripts. `src/browser-script.ts` puts them in the page, and `src/browser/morph.ts` swaps in new content so focus and scroll stay.
+- **In the browser:** `src/browser/` is the page's scripts. `src/browser-script.ts` puts them in the page, and `src/browser/morph.ts` swaps in new content so focus and scroll stay. `src/browser/go.ts` is Give the Go on Today, the Board, the Table and the drawer, `src/browser/rows.ts` their keys.
 - **What it sends:** `src/ui-streams.ts` sends a live page its updates, and `src/ui-gzip.ts` packs pages and updates for a browser that takes gzip.
 - **Styles:** `src/styles/`, inlined as one stylesheet by `src/ui-style.ts`. See [DESIGN.md](../DESIGN.md) and ADR 0052.
-- **The Dusk look:** `src/styles/dusk.css`; `src/ui-look.ts` serves its typefaces and its bird under `/look/`. See ADR 0063.
+- **The Dusk looks:** `src/styles/dusk.css` holds Dusk, and Dusk 2 too; `src/styles/dusk2.css` adds Dusk 2's sizes, spacing and shapes. `src/ui-look.ts` serves their typefaces and bird under `/look/`. See ADR 0063 and ADR 0068.
 
 ## The docs
 

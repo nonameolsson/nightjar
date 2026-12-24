@@ -186,7 +186,7 @@ function applyToday() {
 		cards += 1;
 	}
 	const count = opened + merged + yours;
-	for (const n of band.querySelectorAll('[data-since]')) n.textContent = words;
+	for (const n of band.querySelectorAll('span[data-since]')) n.textContent = words;
 	// the count is of the cards the band shows
 	const tally = band.querySelector('[data-done-count]');
 	if (tally) tally.textContent = String(cards);

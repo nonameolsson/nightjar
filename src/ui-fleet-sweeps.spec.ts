@@ -565,7 +565,7 @@ function sandbox(html: string) {
 	const panels: { dataset: Record<string, string>; onchange?: (e: unknown) => void } = {
 		dataset: {}
 	};
-	const code = html.split('<script>')[1]?.split('</script>')[0] ?? '';
+	const code = html.split('<script>')[2]?.split('</script>')[0] ?? '';
 	const rows = () => body.list.filter((n) => 'fline' in n.dataset);
 	return {
 		shown,

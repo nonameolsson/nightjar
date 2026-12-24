@@ -26,6 +26,8 @@ declare const ACTION_PATH: string;
 declare const SURVEY_MAKE_PATH: string;
 declare const SURVEY_WORDS: {
 	readonly button: string;
+	readonly again: string;
+	readonly made: string;
 	readonly making: string;
 	readonly failed: string;
 };

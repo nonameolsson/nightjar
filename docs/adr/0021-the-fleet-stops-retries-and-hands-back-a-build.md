@@ -26,3 +26,12 @@ Give the Go and Take over are offered only on a Feature's latest Build, as they 
 ## Settled Features leave the Fleet
 
 The Fleet lists only the Features still in play. A Feature whose latest Build opened its draft, or whose draft merged, is settled: the Fleet has nothing to stop or start on it, and its line made the Fleet a history rather than the place to find what needs you. It is on the Board, the Table and Measures, and its Builds on its Logbook page. Take over on a Draft opened Build stays where it was decided: the Session page's header offers it on the same terms, and the write checks it against the same rule.
+
+## Give the Go stands on every view
+
+Give the Go was a button on the Fleet and a link to the Tracker everywhere else, so one name did two things. The person learned on the Fleet that it gives the Go, then pressed it on Today and got a tab on GitHub. Now Today, the Board, the Table and the drawer give the Go in place, by the same write and the same second press.
+
+- **Which Features.** Those a person would label on the Tracker: on the Shelf, in Waiting on you, or in Pull request, without the Go and not being built. This is wider than the Fleet's rule, which looks at the latest Build, as a Shelf Feature has none. The server checks a press against either rule.
+- **A Cause at once.** Your move offers one press for all the Features that one machine Cause stopped, as the Fleet's reason row does. A Feature whose own Tickets wait on another Feature is left out.
+- **Where the page cannot write**, the link stays and says where it leads: Give the Go on GitHub.
+- **`nightjar mcp` keeps the Fleet's rule.** A conversation gives the Go again to a Feature that stopped; it does not start one from the Shelf.

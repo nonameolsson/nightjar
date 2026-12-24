@@ -6,6 +6,7 @@ import { FakeTracker } from './fakes/tracker.js';
 import { readNewestSurvey, surveyFile, writeSurveyFile, type SurveyFile } from './survey-file.js';
 import {
 	candidateKey,
+	MAKE_WORDS,
 	makeCandidate,
 	noPresses,
 	type FeatureMaker,
@@ -85,6 +86,13 @@ const surveyNow = (): SurveyFile => {
 	if (read.kind !== 'survey') throw new Error(`no Survey: ${read.kind}`);
 	return read.survey;
 };
+
+describe('MAKE_WORDS', () => {
+	it('says how to make the Feature after the first press and how to leave it, and that a press made it', () => {
+		expect(MAKE_WORDS.again).toBe('Press again to make it on the Tracker, Escape to leave it');
+		expect(MAKE_WORDS.made).toBe('Made the Feature');
+	});
+});
 
 describe('makeCandidate', () => {
 	it('makes the candidate’s Feature and its Tickets with no Signal on the Feature, and records which Feature it made', async () => {

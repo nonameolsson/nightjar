@@ -8,6 +8,7 @@ import { SURVEY_SCRIPT } from './ui-survey.js';
 
 const SURVEY = 'survey-2026-12-09';
 const KEY = `${SURVEY}#2`;
+const ASK = 'Make 1 Feature and 2 Tickets?';
 
 interface Reply {
 	ok: boolean;
@@ -23,20 +24,29 @@ const made: Reply = { ok: true, status: 200, json: () => Promise.resolve({ ok: t
 
 // a card as the server draws it: its button and its result line
 interface Card {
-	button: { dataset: Record<string, string>; disabled: boolean; textContent: string };
+	button: {
+		dataset: Record<string, string>;
+		attrs: Map<string, string>;
+		setAttribute: (name: string, to: string) => void;
+		textContent: string;
+	};
 	out: { hidden: boolean; textContent: string; dataset: Record<string, string> };
 }
 
 // a card's button and result line, and the page's script run over them; the Survey script reads two helpers of the Fleet's (`fleetWhy`, `unansweredWhy`), so the page's scripts run in the order the page runs them
 function stage(answer: () => Promise<unknown>) {
-	const card = (): Card => ({
-		button: {
-			dataset: { smake: '2', survey: SURVEY, smkey: KEY },
-			disabled: false,
-			textContent: MAKE_WORDS.button
-		},
-		out: { hidden: true, textContent: '', dataset: { smresult: KEY } }
-	});
+	const card = (): Card => {
+		const attrs = new Map<string, string>();
+		return {
+			button: {
+				dataset: { smake: '2', survey: SURVEY, smkey: KEY, smask: ASK },
+				attrs,
+				setAttribute: (name, to) => attrs.set(name, to),
+				textContent: MAKE_WORDS.button
+			},
+			out: { hidden: true, textContent: '', dataset: { smresult: KEY } }
+		};
+	};
 	let drawn = card();
 	const posted: string[] = [];
 	const context = createContext({
@@ -58,13 +68,19 @@ function stage(answer: () => Promise<unknown>) {
 		await new Promise((done) => setImmediate(done));
 		await new Promise((done) => setImmediate(done));
 	};
-	const press = async () => {
+	// one click on the button
+	const click = async () => {
 		context['pressed'] = {
 			closest: (sel: string) => (sel === 'button[data-smake]' ? drawn.button : null)
 		};
 		const taken: unknown = runInContext('surveyClick(pressed)', context);
 		await settle();
 		return taken;
+	};
+	// the two presses that make a Feature: the first asks, the second makes it
+	const press = async () => {
+		await click();
+		return click();
 	};
 	// the page draws the card again, as a push morphs it in: a new button and result line, as the server draws them
 	const swap = () => {
@@ -73,6 +89,7 @@ function stage(answer: () => Promise<unknown>) {
 	};
 	return {
 		posted,
+		click,
 		press,
 		swap,
 		settle,
@@ -82,12 +99,28 @@ function stage(answer: () => Promise<unknown>) {
 	};
 }
 
+const busy = (s: ReturnType<typeof stage>) => s.button().attrs.get('aria-disabled') === 'true';
+
 describe('the Survey tab’s page script on a press', () => {
+	it('asks on the first press, saying what it makes, and posts only on the second', async () => {
+		const s = stage(() => Promise.resolve(made));
+		await s.click();
+		expect(s.posted).toEqual([]);
+		expect(s.button().textContent).toBe(ASK);
+		expect(s.button().dataset['armed']).toBe('true');
+		expect(s.button().attrs.get('aria-label')).toBe(`${ASK} ${MAKE_WORDS.again}`);
+		// a press anywhere else calls the ask off
+		runInContext('surveyClick(null)', s.context);
+		expect(s.button().textContent).toBe(MAKE_WORDS.button);
+		await s.click();
+		expect(s.posted).toEqual([]);
+	});
+
 	it('posts the Survey and the rank to the page, never a file, and leaves the card to the push that follows', async () => {
 		const s = stage(() => Promise.resolve(made));
 		expect(await s.press()).toBe(true);
 		expect(s.posted).toEqual([`POST ${SURVEY_MAKE_PATH}?survey=${SURVEY}&rank=2`]);
-		expect(s.button().disabled).toBe(false);
+		expect(busy(s)).toBe(false);
 		expect(s.button().textContent).toBe(MAKE_WORDS.button);
 		// nothing refused: the result line stays hidden, and the server draws the Feature made
 		expect(s.out().hidden).toBe(true);
@@ -100,7 +133,7 @@ describe('the Survey tab’s page script on a press', () => {
 		expect(s.posted).toEqual([`POST ${SURVEY_MAKE_PATH}?survey=survey%201%26x&rank=2`]);
 	});
 
-	it('disables the button and says it is making while the press is in flight, and a second press posts nothing', async () => {
+	it('holds the button, focus and all, and says it is making while the press is in flight, and a second press posts nothing', async () => {
 		const gate: { open: (reply: unknown) => void } = { open: () => undefined };
 		const s = stage(
 			() =>
@@ -109,18 +142,18 @@ describe('the Survey tab’s page script on a press', () => {
 				})
 		);
 		await s.press();
-		expect(s.button().disabled).toBe(true);
+		expect(busy(s)).toBe(true);
 		expect(s.button().textContent).toBe(MAKE_WORDS.making);
 		// a second press, as a double click sends it
 		await s.press();
 		expect(s.posted).toHaveLength(1);
 		// a push draws the card again meanwhile: the new button is held too
 		s.swap();
-		expect(s.button().disabled).toBe(true);
+		expect(busy(s)).toBe(true);
 		expect(s.button().textContent).toBe(MAKE_WORDS.making);
 		gate.open(made);
 		await s.settle();
-		expect(s.button().disabled).toBe(false);
+		expect(busy(s)).toBe(false);
 		expect(s.button().textContent).toBe(MAKE_WORDS.button);
 	});
 
@@ -130,7 +163,7 @@ describe('the Survey tab’s page script on a press', () => {
 		expect(s.out().hidden).toBe(false);
 		expect(s.out().textContent).toBe(`${MAKE_WORDS.failed}: 403 Forbidden: no write access`);
 		expect(s.out().dataset['ok']).toBe('false');
-		expect(s.button().disabled).toBe(false);
+		expect(busy(s)).toBe(false);
 		expect(s.button().textContent).toBe(MAKE_WORDS.button);
 	});
 
@@ -150,7 +183,7 @@ describe('the Survey tab’s page script on a press', () => {
 		await s.press();
 		expect(s.out().textContent).toBe(`${MAKE_WORDS.failed}: ${unansweredWhy(0)}`);
 		expect(s.out().dataset['ok']).toBe('false');
-		expect(s.button().disabled).toBe(false);
+		expect(busy(s)).toBe(false);
 	});
 
 	it('keeps what a refusal said across a live swap, which draws the card with no words', async () => {

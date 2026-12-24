@@ -30,17 +30,17 @@ function swapCounts(markup: string) {
 					(Number(next.dataset.look) > 0 ? ' (' + String(next.dataset.look) + ' to look at)' : '');
 	}
 }
-// whether the top bar's row runs on past its left or right edge, which fades it on that side (a mask, as the Workflow map's region has)
-function sideEdge() {
-	const row = document.querySelector('.side-in');
-	if (!row) return;
-	row.classList.toggle('side-less', row.scrollLeft > 1);
-	row.classList.toggle('side-more', row.scrollWidth - 1 > row.scrollLeft + row.clientWidth);
+// whether the Board's Mats run on past the right or left edge, which fades them on that side, so a Mat out of view shows as more to scroll to; read again on a scroll, a resize, a view shown and a live swap
+function boardEdge() {
+	for (const row of document.querySelectorAll('.mats')) {
+		if (!row.classList) continue;
+		row.classList.toggle('less', row.scrollLeft > 1);
+		row.classList.toggle('more', row.scrollWidth - 1 > row.scrollLeft + row.clientWidth);
+	}
 }
 if (document.addEventListener) {
-	document.addEventListener('scroll', sideEdge, true);
-	window.addEventListener('resize', sideEdge);
-	sideEdge();
+	document.addEventListener('scroll', boardEdge, true);
+	window.addEventListener('resize', boardEdge);
 }
 // a choice in the sidebar's repo select opens that repo's Fleet, as its link does; "All repos" opens it with no repo
 if (document.addEventListener)
@@ -371,7 +371,7 @@ function applyWindow() {
 	const w = panels.dataset.window || DEFAULT_WINDOW;
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-window]'))
 		attr(b, 'aria-pressed', String(b.dataset.window === w));
-	for (const a of document.querySelectorAll<HTMLElement>('#views [data-view]'))
+	for (const a of document.querySelectorAll<HTMLElement>('.side [data-view]'))
 		if (a.dataset && a.dataset.view === 'measures')
 			attr(a, 'href', w === DEFAULT_WINDOW ? '#measures' : '#measures/' + w);
 }
@@ -613,43 +613,22 @@ function follow(route: Route) {
 	panels.dataset.window = route.window;
 	applyWindow();
 }
-// The compact bar's row scrolls sideways, so the view's own entry is brought inside it, clear of the fade at its edges, rather than left cut off at the right
-function revealSide(link: HTMLElement) {
-	const row = link.closest ? link.closest<HTMLElement>('.side-in') : null;
-	if (!row || row.scrollWidth <= row.clientWidth || !link.getBoundingClientRect) return;
-	const at = link.getBoundingClientRect();
-	const box = row.getBoundingClientRect();
-	// the fade's width, as the style draws it
-	const fade = 32;
-	if (at.right > box.right - fade) {
-		let by = at.right - box.right + fade;
-		// an entry the scroll would leave cut at the left edge (Today's count alone, which reads as a count of the view beside it) goes out of sight whole, where the view's own entry stays clear of the fade
-		const entries: Iterable<HTMLElement> =
-			'querySelectorAll' in row ? row.querySelectorAll<HTMLElement>('a, select') : [];
-		for (const entry of entries) {
-			const r = entry.getBoundingClientRect();
-			if (r.right - by <= box.left || r.left - by >= box.left + fade) continue;
-			const more = r.right - by - box.left;
-			if (at.left - by - more >= box.left + fade) by += more;
-			break;
-		}
-		row.scrollLeft += by;
-	} else if (at.left < box.left + fade) row.scrollLeft -= box.left + fade - at.left;
-	sideEdge();
-}
 function show(view: string) {
 	panels.dataset.view = view;
-	for (const b of document.querySelectorAll<HTMLElement>('#views [data-view]')) {
+	for (const b of document.querySelectorAll<HTMLElement>('.side [data-view]')) {
 		if (!b.dataset) continue;
 		b.dataset.on = String(b.dataset.view === view);
 		if (b.dataset.on === 'true') {
 			attr(b, 'aria-current', 'page');
-			revealSide(b);
 			// the scrolling region is named for the view it holds, as its link in the sidebar names it
 			const name = nameOf(b);
 			if (name !== '') attr(scroller, 'aria-label', name);
 		} else if (b.removeAttribute) b.removeAttribute('aria-current');
 	}
+	boardEdge();
+	// a view picked in the narrow bar's More closes it
+	const more = document.getElementById ? document.getElementById('side-in') : null;
+	if (more && more.matches && more.matches(':popover-open')) more.hidePopover();
 }
 // a view the page itself moves to, as a count on the Overview moves to the Table: its URL too, so Back returns
 function showView(view: string) {
@@ -722,6 +701,8 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 			'ffilter',
 			'fbatch',
 			'smake',
+			'cgo',
+			'cgoall',
 			'help',
 			'copy',
 			'feature',
@@ -781,8 +762,10 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 	applyTable();
 	applyFleet();
 	applySurvey();
+	applyGo();
 	applyWindow();
 	applyOpenAll();
+	boardEdge();
 	announce();
 	applyHelp();
 	applyFolds();

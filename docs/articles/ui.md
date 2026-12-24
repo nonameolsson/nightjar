@@ -14,22 +14,47 @@ To reach it through a private network proxy such as `tailscale serve`, add [`--a
 
 The views are down a sidebar at the left. At its foot are two switches, and each browser keeps its own choices:
 
-- **The look**: **Quiet** (the default) is plain greys. **Dusk** has the colours, the typefaces and the nightjar of the docs site. In a wide, tall window the bird sits at the foot of the sidebar: it is awake while Nightjar builds and asleep while it does not.
-- **The theme**: **System** (the default) follows your machine, **Light** and **Dark** hold one. Both looks have a light and a dark version.
+- **The look**: **Quiet** (the default) is plain greys. **Dusk** has the colours, the typefaces and the nightjar of the docs site. **Dusk 2** is Dusk with the site's larger type, wider spacing, big headings, buttons and tables too, so less fits on a screen. In Dusk and Dusk 2, in a wide, tall window, the bird sits at the foot of the sidebar: it is awake while Nightjar builds and asleep while it does not.
+- **The theme**: **System** (the default) follows your machine, **Light** and **Dark** hold one. Every look has a light and a dark version.
 
 ## What the page shows
 
 What is building, what it cost and the Transcripts come from `.factory/`. The Queue, Waiting on you and the Shelf come from your Tracker, read when the page opens and once a minute. So the page works while Nightjar is off.
 
-The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows**, **Changelog** and **Settings**. Each has its own icon and colour, which it keeps wherever the page names it. In Dusk the icons share one colour. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features to look at, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
+The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows**, **Changelog** and **Settings**. Each has its own icon and colour, which it keeps wherever the page names it. In Dusk and Dusk 2 the icons share one colour. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features to look at, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
 
 The **?** button at the top of every view opens **How this works**, which explains that view and links to [the Handbook](#the-handbook).
 
-**A Feature's drawer.** Click a Feature's title on Waiting on you, the Queue or the Shelf to open its drawer, read from the Tracker. It shows the spec, then the Tickets in Build order, each with its Signals, what blocks it and its acceptance criteria. Escape closes it.
+**A Feature's drawer.** Click a Feature's title on Waiting on you, the Queue or the Shelf to open its drawer, read from the Tracker. It shows the spec, then the Tickets in Build order, each with its Signals, what blocks it and its acceptance criteria. Escape or the browser's Back closes it.
+
+**On a narrow window** the sidebar is a bar at the top. It keeps the first views; **More** opens the rest, the repos and the two switches.
 
 A Ticket that waits on a Ticket of another Feature says so in a muted line, such as `Waits on #472, a Ticket of Feature #471 · draft open · #520` ([A Feature that waits on another Feature](troubleshooting.md#a-feature-that-waits-on-another-feature)).
 
 Tracker text shows as Markdown with its HTML stripped, so a body can't run anything on the page. The page writes to the Tracker only when you press a button that says so, such as Give the Go, Take over or **Make this the Feature**. The one other write ticks a step in the Status note, after you send a pick or press Keep or Undo. It never assigns a Feature or changes a state (ADR 0002). On your machine, **Save** on [the Settings page](#settings) writes your own `config.json`.
+
+### Give the Go from any view
+
+**Give the Go** starts a build. Today, the Board, the Table, the drawer and [the Fleet](fleet.md#stop-give-the-go-take-over) all have it.
+
+1. Press **Give the Go**. The button asks **Give the Go?**
+2. Press it again. Nightjar puts [`factory-go`](reference/signals.md#factory-go) on the Feature, in your name.
+
+Press Escape or click elsewhere to call it off. If your Tracker refuses, its reason shows beside the button.
+
+When two or more Features in Your move stopped for the same machine Cause, the group's heading has one button for them all, such as **Give the Go to all 2: Machine problem**. Fix the cause once, then press it. It leaves out a Feature that also asks another move of you.
+
+When the page cannot write to your Tracker, the button is a link that says where it leads, such as **Give the Go on GitHub**.
+
+### Keys
+
+On Today, the Board and the Table:
+
+- **j** and **k** move to the next and the previous Feature.
+- **o** opens its drawer.
+- **g** is its Give the Go. Press it again to confirm.
+
+**?** opens How this works on every view. The Fleet has [keys of its own](fleet.md#keys).
 
 ## Today
 
@@ -59,14 +84,14 @@ Each row's buttons, at its right end:
 | Out of reach, Ticket to fix | Open on the Tracker (as Open on GitHub) |
 | Review not satisfied, Pull checks red, Note to read | Open pull request |
 | Changes requested | Open pull request, Give the Go |
-| Check failed, Merge conflict | Give the Go, then Open pull request when there is one |
+| Check failed, Merge conflict | Open pull request when there is one, Give the Go |
 | Machine problem, Passing fault | Give the Go |
 | Stranded | Give the Go |
 | Tripwire | Open pull request, Give the Go |
 | Secret found | Give the Go |
 | Cause unknown | Answer, where [`needs-info`](reference/signals.md#needs-info) or [`ready-for-human`](reference/signals.md#ready-for-human) asks you |
 
-Last comes **Not building**: each open item that carries the Go and that a run will not build, with the reason and the fix, as [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists them. These rows differ from the others: the title links to the item on the Tracker, no drawer opens, there are no buttons, and the band's count leaves them out. When your Tracker cannot list the items that are not assigned to you, or the page could not read the list, the group says so. [A Feature isn't being built](troubleshooting.md#a-feature-isnt-being-built) says what to do about each reason.
+Last comes **Not building**: each open item that carries the Go and that a run will not build, with the reason and the fix, as [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists them. These rows differ from the others: the title links to the item on the Tracker, no drawer opens, and there are no buttons. When your Tracker cannot list the items that are not assigned to you, or the page could not read the list, the group says so. [A Feature isn't being built](troubleshooting.md#a-feature-isnt-being-built) says what to do about each reason.
 
 A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason. Where the Status note on the Tracker names no Cause, the row takes the one the Logbook recorded, so Today and the Fleet name the same Cause.
 
@@ -92,7 +117,7 @@ A Feature with one step looks as it always has.
 
 ### The run's header
 
-The header over every view says whether Nightjar is watching, when the Tracker and Code host were last read, and today's spend, Features built and **your move**, the one count of what waits on you. Where it differs from the Waiting on you Mat, it says what it is made of: "your move 3 · 2 waiting, 1 pull request" counts two Features in Waiting on you and one pull request that asks more of you than a review. Spend past the daily limit is marked.
+The header over every view says whether Nightjar is watching, when the Tracker and Code host were last read, and today's spend, Tickets built and **your move**, the one count of what waits on you. Where it differs from the Waiting on you Mat, it says what it is made of: "your move 4 · 2 waiting, 1 pull request, 1 not building" counts two Features in Waiting on you, one pull request that asks more of you than a review, and one item under Not building. Spend past the daily limit is marked.
 
 ## The Board
 
@@ -172,7 +197,7 @@ The Fleet ([`/#fleet`](reference/cli.md#fleet)) finds a stuck or failing Build a
 
 ## Survey
 
-The **Survey** tab ([`/#survey`](reference/cli.md#survey)) shows the newest [`nightjar survey`](reference/cli.md#nightjar-survey): where the code is large, busy and untested, and each ranked candidate on a card. **Make this the Feature** creates it on the Tracker, with no Signal ([The Survey tab](survey.md#the-survey-tab)).
+The **Survey** tab ([`/#survey`](reference/cli.md#survey)) shows the newest [`nightjar survey`](reference/cli.md#nightjar-survey): where the code is large, busy and untested, and each ranked candidate on a card. **Make this the Feature**, pressed twice, creates it on the Tracker, with no Signal ([The Survey tab](survey.md#the-survey-tab)).
 
 ## The Workflows page
 
