@@ -8,6 +8,8 @@ Have a build find what must hold for every input your code can get, and try to b
 
 Copy `properties` from the Workflows page of `nightjar ui`, and name it in a Feature. After the last Ticket, its Step tests each one against many made-up inputs, fixes what the Feature broke, and leaves the tests in the branch for your check to run. It never fixes an older fault. Your repo needs a property testing library of its own first; without one the Step changes nothing and names one that fits.
 
+Feature: #1456.
+
 ## 2026-12-23 — Fixed — nightjar ui in narrow windows and high contrast
 
 Read the Fleet in a small window and the Survey on a phone, with no title drawn over a mark and no card cut off.
