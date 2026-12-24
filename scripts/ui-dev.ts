@@ -822,7 +822,7 @@ const manyReview = {
 const reviewing =
 	scenario === 'review-handed' || scenario === 'review-many' || scenario === 'steps';
 const handedNow = scenario === 'review-many' ? manyReview : handedReview;
-// in `steps` the hand-back asks two moves (docs/adr/0066): the person's question first, then a Tripwire on `package.json`, which no Ticket named
+// in `steps` the hand-back asks two moves (docs/adr/0065): the person's question first, then a Tripwire on `package.json`, which no Ticket named
 const handBackSteps: HandBackStep[] = [
 	{ cause: 'review', issues: [1] },
 	{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'a1b2c3d' }] }

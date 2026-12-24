@@ -9582,7 +9582,7 @@ describe('nightjar ui Workflow template page', () => {
 	});
 });
 
-// a pick posted from the page ticks its step in the Feature's Status note (docs/adr/0066)
+// a pick posted from the page ticks its step in the Feature's Status note (docs/adr/0065)
 describe('the Feature page’s write to the Status note', () => {
 	it('ticks the Review step once the pick is posted', async () => {
 		const book = fileLogbook(root);

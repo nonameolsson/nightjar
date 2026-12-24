@@ -52,7 +52,7 @@ export function shownOnBranch(
 	return [...accepted, ...sinceGo];
 }
 
-// A person's call on a Tripwire, from the Feature page of `nightjar ui` (docs/adr/0066): keep the change, or undo it, which the next build does as a commit of its own.
+// A person's call on a Tripwire, from the Feature page of `nightjar ui` (docs/adr/0065): keep the change, or undo it, which the next build does as a commit of its own.
 export const TRIPWIRE_CALLS = ['keep', 'undo'] as const;
 export type TripwireCall = (typeof TRIPWIRE_CALLS)[number];
 

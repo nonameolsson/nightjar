@@ -172,7 +172,7 @@ export const causeOf = (value: unknown): Cause => (isCause(value) ? value : 'unk
 // The kind of move a Hand-back step asks (GLOSSARY.md): a question only the person can answer, a hold for safety, or anything else to read or fix.
 export type StepKind = 'question' | 'hold' | 'other';
 
-// Every Cause in the order a hand-back lists its steps (docs/adr/0066-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md): questions first, as a pick can change the branch and with it what a Tripwire is about; then the holds for safety; then the rest, a person's own moves before the machine's, and unknown last.
+// Every Cause in the order a hand-back lists its steps (docs/adr/0065-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md): questions first, as a pick can change the branch and with it what a Tripwire is about; then the holds for safety; then the rest, a person's own moves before the machine's, and unknown last.
 export const STEP_RANK = [
 	'review',
 	'question',

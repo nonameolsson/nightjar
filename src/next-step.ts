@@ -235,7 +235,7 @@ export const reviewStep = (n: SignalNames): NextStep => [
 	`${HAND_BACK} to have Nightjar build the Feature on its branch again, remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. A new build gets its Review rounds again.`
 ];
 
-// A Go given while a step of the last hand-back was still open started no build: the person does the steps, then gives it again (docs/adr/0066).
+// A Go given while a step of the last hand-back was still open started no build: the person does the steps, then gives it again (docs/adr/0065).
 export const goRefusedStep = (n: SignalNames): NextStep => [
 	'Do each open step.',
 	`${HAND_BACK} remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. Nightjar goes on from the branch.`

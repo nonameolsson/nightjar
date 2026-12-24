@@ -1,4 +1,4 @@
-// The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009). It also holds the words of a hand-back's Hand-back steps, which a waiting card and the Feature page list, numbered, with Give the Go last (docs/adr/0066).
+// The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009). It also holds the words of a hand-back's Hand-back steps, which a waiting card and the Feature page list, numbered, with Give the Go last (docs/adr/0065).
 import { blockingStateWords, type BlockedTicket, type BlockingState } from './blocking-words.js';
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import type { HandBackStep } from './cause.js';
@@ -190,7 +190,7 @@ export interface Settled {
 	readonly called?: ReadonlySet<string> | null;
 }
 
-// Whether a step holds Give the Go until it is settled (docs/adr/0066): the person's Open issues of a Review that have Choices, until each has a pick, and a Tripwire until each of its files has Keep or Undo. A Review's issue with no question to pick on can't be seen settled, and a Ticket's question is answered on the Tracker, where the page can't see it done, so neither holds anything, as on the Tracker (`settledSteps`, src/step-ticks.ts). Any other step only a build can settle, so it does not hold it either.
+// Whether a step holds Give the Go until it is settled (docs/adr/0065): the person's Open issues of a Review that have Choices, until each has a pick, and a Tripwire until each of its files has Keep or Undo. A Review's issue with no question to pick on can't be seen settled, and a Ticket's question is answered on the Tracker, where the page can't see it done, so neither holds anything, as on the Tracker (`settledSteps`, src/step-ticks.ts). Any other step only a build can settle, so it does not hold it either.
 export function holdsTheGo(
 	step: HandBackStep,
 	open: readonly OpenIssue[],

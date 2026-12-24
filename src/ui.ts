@@ -402,7 +402,7 @@ export interface UiOptions {
 	readonly signals?: () => Promise<SignalWriter>;
 	// what a person's pick on one of their Open issues is posted with, as their reply on the pull request (docs/adr/0054), else why the Code host cannot; left out, the banner only links where to reply and the page posts nothing
 	readonly replies?: () => Promise<ReplyPoster | string>;
-	// what the page ticks a Hand-back step in the Feature's Status note with, once a person's pick or Keep or Undo is recorded (docs/adr/0066); left out, the page leaves the note to `--watch`
+	// what the page ticks a Hand-back step in the Feature's Status note with, once a person's pick or Keep or Undo is recorded (docs/adr/0065); left out, the page leaves the note to `--watch`
 	readonly notes?: () => Promise<Ticking['tracker']>;
 	// what the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets with, as `nightjar create` does, with no Signal; else why the Tracker cannot make one, which each card says in place of its button. Opened as the page starts and when the person presses it; left out, the tab draws no button and the page makes no Feature
 	readonly features?: () => Promise<FeatureMaker | string>;
@@ -2228,7 +2228,7 @@ interface ActsAt {
 	readonly settled?: Settled;
 }
 
-// The acts of a hand-back of several steps: each step's acts (cause.ts) in the steps' order, each once, and Give the Go last, as the move that comes after them all (docs/adr/0066). A step that waits on Blocking Features has no question to answer, so it gives none.
+// The acts of a hand-back of several steps: each step's acts (cause.ts) in the steps' order, each once, and Give the Go last, as the move that comes after them all (docs/adr/0065). A step that waits on Blocking Features has no question to answer, so it gives none.
 const stepActs = (steps: readonly HandBackStep[]): CauseAct[] => [
 	...new Set(
 		steps
@@ -4031,7 +4031,7 @@ function placedFeatures(
 	return { lists, all: withSettled(root, homeNameOf(root, fleet), code, all) };
 }
 
-// Each waiting Feature of several steps with what the person has done on them, so its card frees or holds Give the Go as its page does: the picks the page sent or the Code host shows, and the files with a Keep or Undo in its Logbook. A Feature that builds or lives in another repo has neither here, and its page takes neither, so its card holds no Go (docs/adr/0066).
+// Each waiting Feature of several steps with what the person has done on them, so its card frees or holds Give the Go as its page does: the picks the page sent or the Code host shows, and the files with a Keep or Undo in its Logbook. A Feature that builds or lives in another repo has neither here, and its page takes neither, so its card holds no Go (docs/adr/0065).
 function withSettled(
 	root: string,
 	home: string,
@@ -4460,7 +4460,7 @@ const LOGBOOK_SCRIPT = joinScripts(
 // a Feature page that posts a person's pick on their Open issues (docs/adr/0054)
 const REPLY_SCRIPT = browserScript('reply');
 
-// a Feature page that posts a person's call on a Tripwire, Keep this change or Undo it (docs/adr/0066)
+// a Feature page that posts a person's call on a Tripwire, Keep this change or Undo it (docs/adr/0065)
 const TRIPWIRE_SCRIPT = browserScript('tripwire');
 
 // The Session page's own script: it follows a running Session, each event bringing the head again, which `swapIn` morphs in, and the whole Transcript view (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
@@ -5191,7 +5191,7 @@ export function logbookMain(
 	canReply = false,
 	// the replies the page posted on the Feature's Open issues, by question (`.factory/replies.json`), so the form says what it sent
 	sent: ReadonlyMap<string, SentReply> = new Map(),
-	// the page writes a person's call on a Tripwire, Keep this change or Undo it, to the Feature's Logbook (docs/adr/0066): a Tripwire's step offers both
+	// the page writes a person's call on a Tripwire, Keep this change or Undo it, to the Feature's Logbook (docs/adr/0065): a Tripwire's step offers both
 	canCall = false,
 	// the Review rounds factory.json gives a build (`reviewFixRounds`): the map's limit where the Logbook records none
 	fixRounds?: number
@@ -6225,7 +6225,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		});
 	};
 
-	// The Feature page's write to the Logbook (docs/adr/0066), `POST /features/<id>/tripwire` with `{ file, call }`: the person's Keep this change or Undo it on a Tripwire of the Feature's latest hand-back, recorded in its Logbook as theirs (src/ui-tripwire.ts), which the next build reads. A request that shows another site is refused before anything is read or written, as the Fleet's writes are (docs/adr/0021, docs/adr/0031).
+	// The Feature page's write to the Logbook (docs/adr/0065), `POST /features/<id>/tripwire` with `{ file, call }`: the person's Keep this change or Undo it on a Tripwire of the Feature's latest hand-back, recorded in its Logbook as theirs (src/ui-tripwire.ts), which the next build reads. A request that shows another site is refused before anything is read or written, as the Fleet's writes are (docs/adr/0021, docs/adr/0031).
 	const answerTripwire = (req: IncomingMessage, res: ServerResponse, port: number) => {
 		const say = ({ status, body }: { status: number; body: object }) => {
 			res.writeHead(status, {

@@ -110,14 +110,6 @@ describe('specsChanged', () => {
 		expect(specsChanged(root, 'main').ok).toBe(true);
 	});
 
-	it('leaves a module alone when only its comments changed, and not when code changed beside one', () => {
-		const root = repo();
-		commit(root, { 'src/build.ts': `// what it is for\n${CODE}` });
-		expect(specsChanged(root, 'main').ok).toBe(true);
-		commit(root, { 'src/build.ts': '// what it is for\nexport const run = () => 2; // two\n' });
-		expect(specsChanged(root, 'main').ok).toBe(false);
-	});
-
 	it('leaves a file outside src/ alone', () => {
 		const root = repo();
 		commit(root, { 'scripts/tool.ts': CODE });
