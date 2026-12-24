@@ -6,7 +6,7 @@ What each release of Nightjar added, improved and fixed. Each entry is one Featu
 
 See on each row of Your move why the build stopped, with a button for what to do first.
 
-A row with something to fix leads with its pull request, or with See why, and Give the Go comes after. When several rows ask the same of you, it is said once above them. Only machine problems can be given the Go all at once. In a wide window the list takes more room, so long titles stay short. The header on Today says what is building now and takes you there. When two limits pause Nightjar, the page gives one time it goes on.
+A row with something to fix leads with its pull request, or with See why, and Give the Go comes after. When several rows ask the same of you, it is said once above them. Only machine problems can be given the Go all at once. The header on Today says what is building now and takes you there. When two limits pause Nightjar, the page gives one time it goes on.
 
 ## 2026-12-24 — Added — The properties Workflow
 
