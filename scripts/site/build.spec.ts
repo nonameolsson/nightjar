@@ -225,6 +225,41 @@ describe('the layout', () => {
 		expect(pageAt(pages, 'install/index.html')).not.toContain('class="prev"');
 	});
 
+	it('sends the Next button where the Article says, and leaves out the line that says it', () => {
+		const next = (end: string) => {
+			const html = pageAt(
+				buildSite(repo(docs(`# Run it\n\n## The page\n\nText.\n\n${end}\n`))),
+				'run/index.html'
+			);
+			return { html, to: /class="next" href="([^"]*)"/.exec(html)?.[1] };
+		};
+		const line = next('Next: [Install](install.md#node).');
+		expect(line.to).toBe('../install/');
+		expect(line.html).not.toContain('Next: ');
+		const more = next('Next: [Install](install.md). Stuck? Ask.');
+		expect(more.to).toBe('../install/');
+		expect(more.html).toContain('Stuck? Ask.');
+		expect(next('## Next\n\n- Set up: [Install](install.md)\n- Else').to).toBe('../install/');
+		// no page of the site: the index's order decides, and the line stays
+		const out = next('Next: [the README](../../README.md)');
+		expect(out.to).toBe('../ticket-contract/');
+		expect(out.html).toContain('Next: ');
+	});
+
+	it('says how far along Learn a page is, and lets a dotted name break after its dots', () => {
+		const files = docs('# Run it\n\n## The page\n\nSet `limits.usd` in `a file.md`.\n');
+		const run = pageAt(
+			buildSite(
+				repo({ ...files, 'docs/articles/README.md': INDEX.replace('Get started', 'Learn') })
+			),
+			'run/index.html'
+		);
+		expect(run).toContain('Learn</a>, 2 of 2</p>');
+		expect(page).not.toContain(' of 2</p>');
+		expect(run).toContain('<code>limits.<wbr>usd</code>');
+		expect(run).toContain('<code>a file.md</code>');
+	});
+
 	it('gives each ## and ### its GitHub anchor and a link button that names it', () => {
 		expect(page).toContain(
 			'<h2 id="the-page" aria-label="The page">The page<a class="anchor" href="#the-page" aria-label="Link to The page">#</a></h2>'

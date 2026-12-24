@@ -8,6 +8,7 @@ const DIALOG = `
 	var entries = null;
 	var failed = false;
 	var dialog = null;
+	var shut = null;
 	var field = null;
 	var list = null;
 	var lead = null;
@@ -37,6 +38,15 @@ const DIALOG = `
 		field.setAttribute('aria-expanded', 'false');
 		field.setAttribute('aria-controls', 'search-results');
 		field.autocomplete = 'off';
+		// a phone has no Escape, and the field's own cross only clears it: shown on a narrow or a touch screen
+		shut = document.createElement('button');
+		shut.type = 'button';
+		shut.className = 'search-close';
+		shut.textContent = 'Close';
+		shut.addEventListener('click', function () { dialog.close(); });
+		var head = document.createElement('div');
+		head.className = 'search-head';
+		head.append(field, shut);
 		list = document.createElement('ul');
 		list.id = 'search-results';
 		list.setAttribute('role', 'listbox');
@@ -48,7 +58,7 @@ const DIALOG = `
 		tail = document.createElement('p');
 		tail.className = 'note';
 		tail.hidden = true;
-		dialog.append(field, lead, list, tail);
+		dialog.append(head, lead, list, tail);
 		document.body.append(dialog);
 		field.addEventListener('input', render);
 		field.addEventListener('keydown', function (e) {
@@ -106,7 +116,13 @@ const DIALOG = `
 			say(['Search is not available.']);
 			return;
 		}
-		var got = entries === null ? { hits: [], whole: 0, total: 0 } : searchFor(entries, typed, 30);
+		if (entries === null) {
+			shown = [];
+			field.setAttribute('aria-expanded', 'false');
+			say(typed.trim() === '' ? [] : ['Loading\u2026']);
+			return;
+		}
+		var got = searchFor(entries, typed, 30);
 		var searched = got.searched || typed;
 		shown = got.hits.map(function (hit) { return hit.entry; });
 		field.setAttribute('aria-expanded', shown.length > 0 ? 'true' : 'false');
@@ -116,7 +132,10 @@ const DIALOG = `
 		} else if (got.searched) says.push('Searching for \u201c' + got.searched + '\u201d.');
 		if (got.suggest) says.push(says.length > 0 ? ' Did you mean ' : 'Did you mean ', offer(got.suggest), '?');
 		say(says);
-		if (got.total === 0) return;
+		if (got.total === 0) {
+			if (typed.trim() !== '') wayOn();
+			return;
+		}
 		var split = got.whole < got.hits.length;
 		var into = list;
 		got.hits.forEach(function (hit, i) {
@@ -148,6 +167,18 @@ const DIALOG = `
 			tail.hidden = false;
 		}
 		mark();
+	}
+
+	// where to look when nothing matches
+	function wayOn() {
+		var link = function (path, words) {
+			var a = document.createElement('a');
+			a.href = new URL(path, base).href;
+			a.textContent = words;
+			return a;
+		};
+		tail.append('Try ', link('troubleshooting/', 'Troubleshooting'), ', ', link('factory-json/', 'every factory.json key'), ' or ', link('cli/', 'every command'), '.');
+		tail.hidden = false;
 	}
 
 	// a group of results under a label: shown, or read alone

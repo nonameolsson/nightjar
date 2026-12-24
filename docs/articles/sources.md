@@ -134,4 +134,4 @@ Use [`--host`](reference/cli.md#nightjar-intake) only when the proxy runs on ano
 
 Look in `.factory/intake.log`. Each event has a line with its Source, the answer and the Feature. When intake refuses to start, run [`nightjar doctor`](reference/cli.md#nightjar-doctor): it names the Source and what is wrong with it.
 
-Next: [The Ticket contract](../ticket-contract.md)
+Next: [Fix errors from Sentry](sentry.md)

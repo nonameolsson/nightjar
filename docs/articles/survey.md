@@ -72,4 +72,4 @@ The button makes the Feature and its Tickets on your Tracker, as [`nightjar crea
 - **It names a fault in `factory.json`.** Nothing was made. Fix the file and press again.
 - **There is no button.** Your [Tracker module](../custom-adapters.md) cannot make Features, and the card says so.
 
-Next: [Limits](limits.md)
+Next: [Find a bug's cause](explore.md)

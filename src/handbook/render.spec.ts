@@ -36,6 +36,13 @@ describe('an Article as HTML', () => {
 		);
 	});
 
+	it('writes the code in a line of text as the page says, and a fenced block as it stands', () => {
+		const r = render({ inlineCode: (text) => html`${escape(text.toUpperCase())}` });
+		expect(blocksHtml(article('Set `a<b`.\n\n```bash\nnightjar ui\n```').blocks, r)).toBe(
+			'<p>Set <code>A&#60;B</code>.</p>\n<pre><code class="language-bash">nightjar ui</code></pre>'
+		);
+	});
+
 	it('adds what the page adds to a list item', () => {
 		const list = article('- one\n- [ ] two').blocks;
 		const r = render({ itemAttrs: (item) => html`id="at-${item.line}"` });
