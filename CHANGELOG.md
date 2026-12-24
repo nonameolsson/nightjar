@@ -8,6 +8,30 @@ Open a Feature in `nightjar ui` and see every step it asks of you, numbered, wit
 
 Keep, Undo and Give the Go work in the panel, and a merge conflict is a step of its own, with a link to where you settle it. Give the Go waits until you have answered the Review's questions. The panel also says when Nightjar is off, and names the Tickets that would not build. The Open issues come next, yours first, one line each until you open them. The arrows at the top, or **j** and **k**, take you through the list you came from without closing the panel. The spec, the Tickets and the Logbook are folded, and a fold stays as you left it. See [the views of nightjar ui](docs/articles/ui.md).
 
+## 2026-12-24 — Fixed — What a Workflow's Step leaves for you
+
+See in the draft pull request what each Step of a Workflow left for you to decide.
+
+Before, a Step that finished with only such items left was listed as done, and the items were dropped. Now the draft lists them under the Step, and its Your move box counts them in one line. They do not hold the draft back.
+
+Feature: #1456.
+
+## 2026-12-24 — Fixed — Code blocks that show a fence in a Ticket
+
+Show one kind of code fence inside another in a Feature or a Ticket, and Nightjar still finds the headings and criteria after it.
+
+Before, a block in backticks that held a line of tildes, or the other way round, was read as if it never ended. Nightjar then said the Ticket had no acceptance criteria, or missed the Tickets below it. A schedule Source whose cron time is a word such as `toString` now gets the usual message about its five fields, in place of a crash.
+
+Feature: #1456.
+
+## 2026-12-24 — Added — Change your settings in nightjar ui
+
+See your settings and the repo's in `nightjar ui`, change your own, and have a running `nightjar build --watch` pick them up.
+
+Open **Settings** in the sidebar, change a field, read what will change and press **Save**, or press **Undo** to put the old values back. A new limit or pace counts with no restart, whether you save it on the page or edit `config.json` by hand, and it can end a Pause on your Daily limit or Usage reserve. Turning on `useOverage` ends a Pause on paid overage. `assignee`, `profile` and `app` still need a restart. On your phone you can change limits and pace, and nothing else.
+
+Feature: #1410. Decision: `docs/adr/0067-the-page-edits-settings-and-a-running-nightjar-picks-up-the-persons-own.md`.
+
 ## 2026-12-24 — Added — The properties Workflow
 
 Have a build find what must hold for every input your code can get, and try to break it with property tests.

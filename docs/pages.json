@@ -710,7 +710,8 @@
 		"if-the-page-does-not-open",
 		"keep-it-private",
 		"open-the-page-on-your-phone",
-		"steps"
+		"steps",
+		"what-your-phone-can-change"
 	],
 	"preflight": [
 		"before-the-preflight",
@@ -784,7 +785,7 @@
 		"set-it-up",
 		"when-no-feature-is-made"
 	],
-	"settings": ["every-key", "your-own-settings"],
+	"settings": ["change-a-setting", "every-key", "when-a-change-counts", "your-own-settings"],
 	"shape-the-build": [
 		"a-workflow-at-work",
 		"a-workflow-your-own-work-picked-per-feature",
@@ -1005,6 +1006,7 @@
 		"measures",
 		"nightjar-ui",
 		"running",
+		"settings",
 		"start-it",
 		"survey",
 		"templates",
@@ -1102,6 +1104,7 @@
 		"run-a-step-until-it-is-done",
 		"say-why-a-step-changed-nothing",
 		"screenshots-as-evidence-capture",
+		"see-what-a-step-left-for-you",
 		"serve-the-app-and-reach-localhost",
 		"slice-a-migration-into-tickets",
 		"the-idea",

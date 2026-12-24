@@ -10,6 +10,7 @@ import { DEFAULT_EXPLORE, serveReadyMs } from './config.js';
 import { footer } from './footer.js';
 import type { Env } from './git.js';
 import { fileSpend, ledgerPath } from './ledger.js';
+import { DAILY_LIMIT, localMidnightAfter, type LimitFacts } from './limit.js';
 import { exploreFailedStep, exploredStep, nextStepText, type NextStep } from './next-step.js';
 import { leasePorts } from './ports.js';
 import { fenced, type EarlierWriteUp, type ExploreAnswer } from './prompt.js';
@@ -197,11 +198,13 @@ async function referencedBy(d: ExploreDeps, id: ItemId): Promise<ReferencedItem[
 	}
 }
 
-// How an Exploration ended: the exit code `nightjar explore <id>` gives, and, when the day's limit left no room or its Session met the plan's usage limit, why (with the time the limit resets, in seconds, when the plan gave one); `--watch` waits out that pause and explores the issue then, where a code of 1 or 2 alone leaves it alone.
+// How an Exploration ended: the exit code `nightjar explore <id>` gives, and, when the day's limit left no room or its Session met the plan's usage limit, why (with the time the limit resets, in seconds, the next local midnight for the day's limit, and the plan's when it gave one); `--watch` waits out that pause and explores the issue then, where a code of 1 or 2 alone leaves it alone.
 export interface ExploreEnd {
 	readonly code: number;
 	readonly paused?: string;
 	readonly resetsAt?: number;
+	// the limit a pause is on, by which `--watch` tells whether the person's changed settings end it
+	readonly limit?: LimitFacts;
 }
 
 // 0 when the write-up is posted, 1 when the day's limit leaves no room, the Session paused on the plan's usage limit (no comment, the explore Signal stays) or the Exploration gave no answer, 2 when the issue may not be explored. A fault of the Tracker after the claim is thrown, and leaves the working Signal on, as a build's does.
@@ -217,16 +220,21 @@ export async function exploreIssue(d: ExploreDeps, id: ItemId): Promise<ExploreE
 		return { code: 2 };
 	}
 	const start = d.now();
+	// what a pause on the daily limit carries, as a build's does
+	const untilTomorrow = {
+		resetsAt: localMidnightAfter(start),
+		limit: { ...DAILY_LIMIT, usd: d.dailyUsd }
+	};
 	const over = d.spend.dayOver(start, d.dailyUsd);
 	if (over !== null) {
 		d.error(`no Exploration: ${over}`);
-		return { code: 1, paused: over };
+		return { code: 1, paused: over, ...untilTomorrow };
 	}
 	const left = d.spend.allowance(d.dailyUsd, d.spend.today(start));
 	if (!left.enough) {
 		const little = `$${left.usd.toFixed(2)} is left of the daily limit of $${d.dailyUsd.toFixed(2)}, too little for a Session`;
 		d.error(`no Exploration: ${little}`);
-		return { code: 1, paused: little };
+		return { code: 1, paused: little, ...untilTomorrow };
 	}
 	const budgetUsd = Math.min(d.usd, left.usd);
 	const issue = await d.tracker.feature(id);
@@ -242,7 +250,11 @@ export async function exploreIssue(d: ExploreDeps, id: ItemId): Promise<ExploreE
 	let scratch: Scratch | null = null;
 	let served: Served | null = null;
 	// the plan's usage limit stopped the Session: a pause, not an answer, so the issue keeps the explore Signal
-	let paused: { readonly why: string; readonly resetsAt?: number } | null = null;
+	let paused: {
+		readonly why: string;
+		readonly resetsAt?: number;
+		readonly limit?: LimitFacts;
+	} | null = null;
 	try {
 		scratch = await d.openScratch(id);
 		const prepared = await prepare(d, id, scratch);
@@ -284,7 +296,8 @@ export async function exploreIssue(d: ExploreDeps, id: ItemId): Promise<ExploreE
 			if (got.kind === 'paused') {
 				paused = {
 					why: got.why,
-					...(got.resetsAt === undefined ? {} : { resetsAt: got.resetsAt })
+					...(got.resetsAt === undefined ? {} : { resetsAt: got.resetsAt }),
+					...(got.limit === undefined ? {} : { limit: got.limit })
 				};
 			}
 		}
@@ -303,7 +316,8 @@ export async function exploreIssue(d: ExploreDeps, id: ItemId): Promise<ExploreE
 		return {
 			code: 1,
 			paused: paused.why,
-			...(paused.resetsAt === undefined ? {} : { resetsAt: paused.resetsAt })
+			...(paused.resetsAt === undefined ? {} : { resetsAt: paused.resetsAt }),
+			...(paused.limit === undefined ? {} : { limit: paused.limit })
 		};
 	}
 	const body =

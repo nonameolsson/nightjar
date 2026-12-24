@@ -1,4 +1,4 @@
-// `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Give the Go and Take over put a Signal on a Feature when the person presses them (docs/adr/0021).
+// `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It writes only when the person presses a button that says so, such as the Fleet's Give the Go (docs/adr/0021) or Save on the Settings page (docs/adr/0067); docs/architecture.md lists each write.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
@@ -102,7 +102,7 @@ import {
 	type PullMark
 } from './ui-pull-facts.js';
 import { copyCommandForSession } from './session-copy.js';
-import { bannersOf, type RunBanner } from './run-banner.js';
+import { bannersOf, type PageBanner, type RunBanner } from './run-banner.js';
 import { NO_WEEK } from './last-week.js';
 import {
 	pidAlive,
@@ -351,6 +351,17 @@ import { viewPatch, viewPatched } from './view-patch.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
 import { CHANGELOG_PATH, changelogMain, shippedChangelog } from './ui-changelog.js';
+import {
+	PERSON_SETTINGS_PATH,
+	SETTINGS_MOST,
+	SETTINGS_PATH,
+	SETTINGS_SCRIPT,
+	settingsAnswer,
+	settingLink,
+	settingPath,
+	settingsMain,
+	throughAllowHost
+} from './ui-settings.js';
 import { lookAnswer } from './ui-look.js';
 import { packageVersion, VERSION_FUNCTIONS } from './version.js';
 import * as docsSearch from './handbook/search.js';
@@ -419,8 +430,8 @@ export interface UiOptions {
 	readonly every?: (ms: number, read: () => void) => () => void;
 	// the repos the person's runs build in (~/.nightjar/repos.json), read again for each drawing, so a repo a run fetched shows at once; the Fleet lists the Builds of each beside the Home repo's `root`. Left out, the Fleet lists `root` alone.
 	readonly repos?: () => readonly RecordedRepo[];
-	// the person's own limits for the Fleet's Stuck and Costly (their config's `stuckMinutes` and `costlyShare`); left out, 10 minutes and 80%
-	readonly limits?: FleetLimits;
+	// the person's own limits for the Fleet's Stuck and Costly (their config's `stuckMinutes` and `costlyShare`), read again for each drawing, so a save on the Settings page shows at once; left out, 10 minutes and 80%
+	readonly limits?: () => FleetLimits;
 	// what Give the Go and Take over put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
 	readonly signals?: () => Promise<SignalWriter>;
 	// what a person's pick on one of their Open issues is posted with, as their reply on the pull request (docs/adr/0054), else why the Code host cannot; left out, the banner only links where to reply and the page posts nothing
@@ -648,7 +659,7 @@ function heldHtml(held: Held | null): Html {
 			? html`<b>Nightjar is off, so nothing is built until you start it.</b> ${start}`
 			: held === 'stopped'
 				? html`<b>Nightjar stopped, so nothing is built until you start it again.</b> ${start}`
-				: html`<b>Paused on your Daily limit, so no new build starts before tomorrow.</b> To spend more today, raise <code>dailyUsd</code> in <code>~/.config/nightjar/config.json</code>, then stop Nightjar and start it again.`;
+				: html`<b>Paused on your Daily limit, so no new build starts before tomorrow.</b> To spend more today, raise the Daily limit in <a href="${settingPath('dailyUsd')}">Settings</a>; the run then goes on by itself.`;
 	return html`<p class="held"><i class="held-mark" aria-hidden="true"></i><span>${said}</span></p>`;
 }
 
@@ -3793,18 +3804,24 @@ function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Lin
 	]);
 }
 
-// The heading of a notice: a Pause, the run already spending past its plan, or a window nearly full.
-const noticeName = (b: RunBanner): 'Paused' | 'Past your plan' | 'Nearly at a limit' => {
+// The heading of a notice: a Pause, settings that do not load, the run already spending past its plan, or a window nearly full.
+const noticeName = (
+	b: RunBanner
+): 'Paused' | 'Settings not loaded' | 'Past your plan' | 'Nearly at a limit' => {
 	if (b.kind === 'pause') return 'Paused';
+	if (b.settings === true) return 'Settings not loaded';
 	return b.overage === true ? 'Past your plan' : 'Nearly at a limit';
 };
 
-// What the run says before anything else, as the core says it (`runBanners`): a Pause, and the warning of a window that is nearly full or of spending past the plan, quieter. The page works out nothing of them. None while nothing is paused and no warning stands.
-function todayBanners(banners: readonly RunBanner[]): Html {
+// What the run says before anything else, as the core says it (`runBanners`): a Pause, and the warning of settings that do not load, of a window that is nearly full or of spending past the plan, quieter. The page works out nothing of them. None while nothing is paused and no warning stands.
+function todayBanners(banners: readonly PageBanner[]): Html {
 	return joinHtml(
 		banners.map((b) => {
 			const name = noticeName(b);
-			return html`<section class="notice" data-notice="${b.kind}" aria-label="${name}"><i class="notice-bar"></i><p><b>${name}.</b> ${escape(b.text)}</p></section>`;
+			// where the person puts the file right and sees every other setting, or changes the limit a Pause is on
+			let fix = b.setting === undefined ? html`` : html` ${settingLink(b.setting)}`;
+			if (b.settings === true) fix = html` <a href="${SETTINGS_PATH}">Open Settings</a>`;
+			return html`<section class="notice" data-notice="${b.kind}" aria-label="${name}"><i class="notice-bar"></i><p><b>${name}.</b> ${escape(b.text)}${fix}</p></section>`;
 		})
 	);
 }
@@ -3815,7 +3832,7 @@ function today(
 	all: Features,
 	lists: Lists,
 	links: Links,
-	banners: readonly RunBanner[]
+	banners: readonly PageBanner[]
 ): Html {
 	return html`<div class="today">${todayBanners(banners)}${todayYours(all, lists, links)}${todayRunning(view, all, lists, links)}${todayDone(all, links)}</div>`;
 }
@@ -4510,8 +4527,8 @@ function sideCountsNow(
 	return sideCountsOf(view, all, lists, repos, fleet);
 }
 
-// Where a page stands in the sidebar: the page itself (`views`), whose script marks the view in view; a Workflow page or its 404 (`workflows`); the Changelog (`changelog`); or a page of one Feature or Session (`none`), which marks no entry
-type Place = 'views' | 'workflows' | 'changelog' | 'none';
+// Where a page stands in the sidebar: the page itself (`views`), whose script marks the view in view; a Workflow page or its 404 (`workflows`); the Changelog (`changelog`); Settings (`settings`); or a page of one Feature or Session (`none`), which marks no entry
+type Place = 'views' | 'workflows' | 'changelog' | 'settings' | 'none';
 
 // The Nightjar that runs, which the sidebar's Changelog link carries for What's new (src/browser/whats-new.ts)
 const RUNNING = packageVersion();
@@ -4708,7 +4725,7 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 		away(links.pulls, html`Pull requests`, 'Open the pull requests on the Code host')
 	]);
 	const foot = html`<div class="side-foot">${out === '' ? html`` : html`<ul aria-label="Elsewhere">${out}</ul>`}${SWITCHES}${runSlot(counts)}</div>`;
-	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p><ul class="side-quick" aria-label="Main views">${joinHtml(views)}</ul>${repos.pick}<button type="button" class="side-menu" popovertarget="side-in">More</button><div class="side-in" id="side-in" popover><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li><li><a href="${CHANGELOG_PATH}" data-running="${escape(RUNNING)}"${place === 'changelog' ? ' aria-current="page"' : ''}>Changelog${NEW_MARK}</a></li></ul>${foot}</div></nav>`;
+	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p><ul class="side-quick" aria-label="Main views">${joinHtml(views)}</ul>${repos.pick}<button type="button" class="side-menu" popovertarget="side-in">More</button><div class="side-in" id="side-in" popover><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li><li><a href="${CHANGELOG_PATH}" data-running="${escape(RUNNING)}"${place === 'changelog' ? ' aria-current="page"' : ''}>Changelog${NEW_MARK}</a></li><li><a href="${SETTINGS_PATH}"${place === 'settings' ? ' aria-current="page"' : ''}>Settings</a></li></ul>${foot}</div></nav>`;
 }
 
 // Each view's name in the run header, its icon on a wash of its hue, as the sidebar's current entry is; the page shows the open view's (src/ui-style.ts). The sidebar already says which view is current, so a screen reader hears it there
@@ -5931,6 +5948,24 @@ export function changelogPage(
 	);
 }
 
+// `/settings`: Your settings, as a form, and Repo settings, each file read again on every request, as is what a run going says of them; no live state, so no event stream. `env` says where the person's file is and whether it names the App, `away` that the page was opened through the `--allow-host` name, and `alive` whether the run that wrote status.json still lives.
+export function settingsPage(
+	root: string,
+	env: Env,
+	links: Links = NO_LINKS,
+	counts: SideCounts = NO_SIDE_COUNTS,
+	away = false,
+	alive?: (pid: number) => boolean
+): string {
+	const main = settingsMain(root, env, away, alive);
+	return shell('nightjar: Settings', html`Settings`, main, links, {
+		place: 'settings',
+		counts,
+		scripts: [SETTINGS_SCRIPT],
+		help: { place: 'settings', from: SETTINGS_PATH }
+	});
+}
+
 // `/workflows/<anchor>`: one Workflow, what it adds to the build loop and its map, read again on every request; 404 when factory.json has no Workflow at the anchor
 export async function workflowPage(
 	root: string,
@@ -6161,7 +6196,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		linksOf,
 		...(otherPulls === undefined ? {} : { pullsOf: otherPulls }),
 		...(o.alive === undefined ? {} : { alive: o.alive }),
-		...(o.limits === undefined ? {} : { limits: o.limits })
+		...(o.limits === undefined ? {} : { limits: o.limits() })
 	});
 	// Make this the Feature on the Survey tab: the presses in flight and the last failure of each candidate, and whether the Tracker makes a Feature, learnt as it is opened (as the page starts, and at each press). Until it is known, or where it cannot be opened, the button is drawn, and a press says what went wrong.
 	const presses = noPresses();
@@ -6320,7 +6355,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			home: at === o.root,
 			wroteAt: slot === null ? null : transcriptWrote(at, followed.session.id),
 			readAt: (o.now?.() ?? new Date()).toISOString(),
-			...(o.limits === undefined ? {} : { stuckMs: o.limits.stuckMs })
+			...(o.limits === undefined ? {} : { stuckMs: o.limits().stuckMs })
 		});
 		// the draft's facts, as the Code host's last read of the Home repo has them, as its Logbook page reads them
 		const read =
@@ -6693,6 +6728,34 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		);
 	};
 
+	// The Settings page's write (docs/adr/0067), `POST /settings/person` with `{ held, changes }`: the person's Save or Undo of Your settings, written to their config.json (`settingsAnswer` in src/ui-settings.ts, which refuses another site, a key the page may not change there and a file changed since). The Fleet's Stuck and Costly follow at once.
+	const answerSettings = (req: IncomingMessage, res: ServerResponse, port: number) => {
+		const chunks: Buffer[] = [];
+		let size = 0;
+		req.on('data', (chunk: Buffer) => {
+			size += chunk.length;
+			if (size <= SETTINGS_MOST) chunks.push(chunk);
+		});
+		req.on('end', () => {
+			const { status, body } = settingsAnswer({
+				env: o.env ?? process.env,
+				headers: req.headers,
+				port,
+				allowHost: o.allowHost,
+				raw: size > SETTINGS_MOST ? null : Buffer.concat(chunks).toString('utf8'),
+				root: o.root,
+				alive: o.alive
+			});
+			res.writeHead(status, {
+				'content-type': 'application/json; charset=utf-8',
+				'cache-control': 'no-store',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(JSON.stringify(body));
+			if (status === 200) refresh();
+		});
+	};
+
 	const server = createServer((req, res) => {
 		const where = server.address();
 		// a server that listens on no port answers nothing
@@ -6712,6 +6775,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			answerTripwire(req, res, port);
 		} else if (req.method === 'POST' && pathOf(req.url) === SURVEY_MAKE_PATH) {
 			answerMake(req, res, port);
+		} else if (req.method === 'POST' && pathOf(req.url) === PERSON_SETTINGS_PATH) {
+			answerSettings(req, res, port);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
 			res.writeHead(405, { allow: 'GET, HEAD' }).end();
 		} else if (pathOf(req.url) === MANIFEST_PATH) {
@@ -6799,6 +6864,17 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			);
 		} else if (pathOf(req.url) === CHANGELOG_PATH) {
 			sendPage(req, res, 200, false, changelogPage(linksFor(o.root, origin), sideNow()));
+		} else if (pathOf(req.url) === SETTINGS_PATH) {
+			const page = settingsPage(
+				o.root,
+				o.env ?? process.env,
+				linksFor(o.root, origin),
+				sideNow(),
+				throughAllowHost(req.headers, port),
+				o.alive
+			);
+			// its form posts to this server, so its policy lets it connect here
+			sendPage(req, res, 200, true, page);
 		} else if (pathOf(req.url).startsWith(html`${TEMPLATES_PATH}/`)) {
 			// one segment after the templates' path, decoded, which names a shipped template
 			let name: string | null;

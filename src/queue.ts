@@ -41,7 +41,7 @@ import {
 	SetupFailure
 } from './fault.js';
 import { footer, withoutTermLinks } from './footer.js';
-import { noResetWaitMs, pauseWords } from './limit.js';
+import { noResetWaitMs, pauseWords, type LimitFacts } from './limit.js';
 import { loginPauseData, loginPauseOf, type LoginPause, type LoginPauses } from './login-pause.js';
 import { faultStep, feedbackLimitStep, retryStep, strandedStep } from './next-step.js';
 import { nextTryOf, passingNext, type PassingNext } from './passing-retry.js';
@@ -152,10 +152,22 @@ export function wakeSource(): Wake & { readonly fire: () => void } {
 	};
 }
 
+// The person's settings as --watch follows them while it runs (docs/adr/0067). The values themselves are read through `QueueDeps` each time they are used.
+export interface FollowedSettings {
+	// reads the file again; called before each look for work
+	readonly reread: () => void;
+	// registers a listener for a change of a value in force, and returns the call that removes it
+	readonly onChange: (listener: () => void) => () => void;
+	// whether the values in force leave room to go on past a Pause on this limit before its reset
+	readonly leavesRoom: (limit: LimitFacts) => boolean;
+}
+
 export interface QueueDeps {
 	readonly tracker: Tracker;
 	// left out, the Queue polls only on its own clock
 	readonly wake?: Wake;
+	// --watch only: a change ends the sleep for the next poll, and a Pause it leaves room past; left out, the settings stay those the run started with
+	readonly settings?: FollowedSettings;
 	// whose Features to build
 	readonly person: string;
 	// the repos the run builds in, as a Feature's `**Repo:**` line names them, read afresh on each look: a Feature whose line names another repo is skipped, and so is one with no line where the run builds in more than one. Left out when the Code host names no repo, which skips none.
@@ -843,13 +855,22 @@ interface Backoff {
 	ms: number;
 }
 
-// Waits out one pause: until the limit's reset time when it gave one still ahead, else PAUSE_MS. A Rate limit that gave no reset time, or one already past, backs off instead, for `backoff.ms`. A Rate limit's pause says so, as no build said it. Answers when the pause ends, as an ISO date.
+// Waits out one pause: until the limit's reset time when it gave one still ahead, else PAUSE_MS. A Rate limit that gave no reset time, or one already past, backs off instead, for `backoff.ms`. A Rate limit's pause says so, as no build said it. `early` ends it before its time, as the person's settings leave room again. Answers when the pause ends, as an ISO date.
 async function waitOutPause(
 	deps: Pick<QueueDeps, 'now' | 'status' | 'say' | 'sleep' | 'signal' | 'pauseMs'>,
 	paused: Pause,
 	backoff: Backoff,
-	waitMs?: number
+	waitMs?: number,
+	early?: AbortSignal
 ): Promise<string> {
+	const over = () => early?.aborted === true && deps.signal?.aborted !== true;
+	const goOn = (): string => {
+		deps.say('your settings leave room again, so the run goes on');
+		deps.status.unpaused?.();
+		return deps.now().toISOString();
+	};
+	// a sleep never sees a signal that ended before it began
+	if (over()) return goOn();
 	const { why: reason, resetsAt, rateLimit } = paused;
 	const now = deps.now().getTime();
 	const reset = resetsAt === undefined ? 0 : resetsAt * 1000 - now;
@@ -868,7 +889,9 @@ async function waitOutPause(
 		...pauseDetail(paused)
 	});
 	if (rateLimit === true) deps.say(`paused until ${clock(until)}: ${reason}`);
-	await deps.sleep(ms, deps.signal);
+	const ends = [deps.signal, early].filter((s) => s !== undefined);
+	await deps.sleep(ms, early === undefined ? deps.signal : AbortSignal.any(ends));
+	if (over()) return goOn();
 	return until.toISOString();
 }
 
@@ -1426,8 +1449,10 @@ const revisitEnd = (got: PullFixOutcome | ConflictFixOutcome): Ended =>
 // Up to `slots` pieces of work at once, one per Slot and a Feature in one Slot at most. A free Slot takes, in order, the oldest conflicting draft (--watch only), the oldest red draft, the oldest Exploration (--watch only), the oldest Feature assigned to the person with the Go, then a Feedback round; it looks on each tick and whenever another Slot frees up. --once takes up to `slots` and returns when they end; 130 once stopped.
 export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	const stop = deps.signal;
-	const slots = Math.max(1, deps.slots ?? 1);
-	const pollMs = deps.pollMs ?? POLL_MS;
+	const { settings } = deps;
+	// read each time they are used, as --watch picks up a change of the person's settings
+	const slots = () => Math.max(1, deps.slots ?? 1);
+	const pollMs = () => deps.pollMs ?? POLL_MS;
 	const waiting = waitingOnYou(deps);
 	let told: string | null = null;
 	// once per version; Nightjar never restarts itself
@@ -1441,29 +1466,60 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		deps.status.happened({ kind: 'stale', commit: newer });
 		deps.status.codeMoved(newer);
 	};
-	// a signal that ends with `signal`, `also` or a wake, and the call that stops listening; any number of wakes end one sleep, and so cause one poll. Only a sleep for the next poll holds one: a pause does not, so a wake never shortens it. A wake taken between polls ends the next sleep at once, as the poll before may have read the Tracker before the Go: the signal is then already aborted, and the caller skips the sleep.
+	// a signal that ends with `signal`, `also`, a wake or a change of the settings, and the call that stops listening; any number of wakes end one sleep, and so cause one poll. Only a sleep for the next poll holds one: a pause does not, so a wake never shortens it. A wake taken between polls ends the next sleep at once, as the poll before may have read the Tracker before the Go: the signal is then already aborted, and the caller skips the sleep.
 	const wakeable = (signal: AbortSignal | undefined, also?: AbortSignal) => {
 		const woken = new AbortController();
-		const off = deps.wake?.on(() => woken.abort()) ?? (() => undefined);
+		const offWake = deps.wake?.on(() => woken.abort());
+		const offSettings = settings?.onChange(() => woken.abort());
 		const all = [signal, also, woken.signal].filter((s) => s !== undefined);
-		return { signal: AbortSignal.any(all), off };
+		return {
+			signal: AbortSignal.any(all),
+			off: () => {
+				offWake?.();
+				offSettings?.();
+			}
+		};
 	};
 	// only with every Slot empty, so the newer-code check never runs beside a build
 	const idle = async () => {
 		await warnIfStale();
-		const nextPollAt = new Date(deps.now().getTime() + pollMs).toISOString();
+		const ms = pollMs();
+		const nextPollAt = new Date(deps.now().getTime() + ms).toISOString();
 		deps.status.doing({ kind: 'idle', nextPollAt });
 		const woken = wakeable(stop);
 		try {
-			if (!woken.signal.aborted) await deps.sleep(pollMs, woken.signal);
+			if (!woken.signal.aborted) await deps.sleep(ms, woken.signal);
 		} finally {
 			woken.off();
 		}
 	};
 	// how long the next Rate limit with no reset time pauses for, doubling on each such pause this run
-	const backoff = { ms: deps.backoffMs ?? BACKOFF_MS };
-	// Every Slot waits out one pause together, as `waitOutPause` has it: until the limit's reset time when it gave one still ahead (the daily limit's is the next local midnight), else PAUSE_MS. A Pause the login's store gave waits until the store forgets it (`waitMs`), which is the reset or a look later.
-	const pause = (paused: Pause, waitMs?: number) => waitOutPause(deps, paused, backoff, waitMs);
+	let firstBackoff = deps.backoffMs ?? BACKOFF_MS;
+	const backoff = { ms: firstBackoff };
+	// Every Slot waits out one pause together, as `waitOutPause` has it: until the limit's reset time when it gave one still ahead (the daily limit's is the next local midnight), else PAUSE_MS. A Pause the login's store gave waits until the store forgets it (`waitMs`), which is the reset or a look later. One on a limit of the person's own ends before that, once their settings leave room past it.
+	const pause = async (paused: Pause, waitMs?: number): Promise<string> => {
+		// a changed backoffSeconds starts the doubling anew
+		const first = deps.backoffMs ?? BACKOFF_MS;
+		if (first !== firstBackoff) {
+			firstBackoff = first;
+			backoff.ms = first;
+		}
+		const { limit } = paused;
+		if (settings === undefined || limit === undefined)
+			return waitOutPause(deps, paused, backoff, waitMs);
+		const early = new AbortController();
+		const look = () => {
+			if (settings.leavesRoom(limit)) early.abort();
+		};
+		const off = settings.onChange(look);
+		try {
+			// the settings may have changed since the work that paused read them
+			look();
+			return await waitOutPause(deps, paused, backoff, waitMs, early.signal);
+		} finally {
+			off();
+		}
+	};
 	// the drafts the revisit passes took this run, at their head commit then; a draft a Conflict fix took is not fixed for its Pull checks at that same commit
 	const tried = new Set<string>();
 	// the pull requests a request for changes started a round on this run, by that request
@@ -1582,7 +1638,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 							: {
 									paused: {
 										why: end.paused,
-										...(end.resetsAt === undefined ? {} : { resetsAt: end.resetsAt })
+										...(end.resetsAt === undefined ? {} : { resetsAt: end.resetsAt }),
+										...(end.limit === undefined ? {} : { limit: end.limit })
 									}
 								})
 					};
@@ -1772,7 +1829,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 
 	const start = (work: Work, lease: PortLease | null) => {
 		taken += 1;
-		const say = slots > 1 ? slotSay(work.feature, deps.say) : deps.say;
+		const say = slots() > 1 ? slotSay(work.feature, deps.say) : deps.say;
 		if (lease !== null) say(`ports ${lease.ports}`);
 		if (work.body !== undefined) building.set(work.feature, work.body);
 		// the block goes back once the work has ended, so the next work can claim it
@@ -1847,12 +1904,12 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	};
 
 	const mayTake = () =>
-		running.size < slots &&
+		running.size < slots() &&
 		stop?.aborted !== true &&
 		run.fault === null &&
 		run.ends === null &&
 		run.pausing === null &&
-		(!once || (takesMore && taken < slots));
+		(!once || (takesMore && taken < slots()));
 
 	// Free Slots take work until none waits. A Tracker fault ends --once, and --watch says it and looks again on the next tick.
 	const fill = async () => {
@@ -1896,6 +1953,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	};
 
 	for (;;) {
+		// the person's settings come before any work is taken under them
+		settings?.reread();
 		await strandedTick();
 		await payTick();
 		await mergesTick();
@@ -1918,7 +1977,14 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		if (!once && mayTake()) {
 			const woken = wakeable(stop, tick.signal);
 			off = woken.off;
-			waits.push(woken.signal.aborted ? Promise.resolve() : deps.sleep(pollMs, woken.signal));
+			waits.push(woken.signal.aborted ? Promise.resolve() : deps.sleep(pollMs(), woken.signal));
+		} else if (settings !== undefined && run.pausing === null) {
+			// every Slot is busy, so nothing else looks again before one frees up: a raised `parallel` does
+			waits.push(
+				new Promise((changed) => {
+					off = settings.onChange(changed);
+				})
+			);
 		}
 		await Promise.race(waits);
 		tick.abort();

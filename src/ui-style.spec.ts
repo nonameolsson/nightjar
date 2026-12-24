@@ -940,7 +940,7 @@ describe('the page stylesheet', () => {
 			['^="dusk"', '(pointer: coarse) and (max-height: 949px)'],
 			['^="dusk"', '(pointer: coarse) and (max-height: 1169px)'],
 			['^="dusk"', '(forced-colors: active)'],
-			['="dusk2"', '(max-height: 779px)'],
+			['="dusk2"', '(max-height: 819px)'],
 			['="dusk2"', '(max-height: 999px)'],
 			['="dusk2"', '(pointer: coarse) and (max-height: 999px)'],
 			['="dusk2"', '(pointer: coarse) and (max-height: 1239px)']
@@ -1287,6 +1287,41 @@ describe('the page stylesheet', () => {
 		).toEqual(['.tx-gone', '#old']);
 		// a selector of the page whose class, id or attribute nothing draws styles nothing: take it out with its rule
 		expect(undrawnSelectors(STYLE, drawingCode())).toEqual([]);
+	});
+});
+
+describe('the Settings page', () => {
+	it('gives Settings an icon and a hue of its own, and stacks a setting’s key over its value on a phone', () => {
+		expect(STYLE).toContain(
+			':is(.side .side-pages a[href="/settings"], [data-place="settings"]) { --ico: var(--ico-settings); --nav: var(--nav-blue); }'
+		);
+		expect(STYLE).toContain('--ico-settings: url(');
+		expect(STYLE).toMatch(/^\.set-row \{[^}]*grid-template-columns: minmax\(0, 12rem\)/m);
+		expect(STYLE).toContain('\t.set-row { grid-template-columns: minmax(0, 1fr); }');
+	});
+
+	it('gives a field an edge that shows, a finger’s reach and a switch the system draws in a forced palette', () => {
+		// the edge every control takes, at least 3:1 on the page in both schemes
+		for (const kind of ['type="text"', 'role="switch"'])
+			expect(STYLE).toMatch(
+				new RegExp(
+					`^\\.set-field input\\[${kind}\\] \\{[^}]*border: 1px solid var\\(--line-control\\)`,
+					'm'
+				)
+			);
+		expect(STYLE).toContain(
+			'\t.set-field input[type="text"] { font-size: var(--text-xl); height: 44px; }'
+		);
+		expect(STYLE.slice(STYLE.indexOf('/* A forced palette'))).toMatch(
+			/\.set-field input\[role="switch"\] \{ appearance: auto;/
+		);
+	});
+});
+
+describe('the Save bar of the Settings page', () => {
+	it('leaves the window’s foot in a short window, so it never covers the field being typed in', () => {
+		expect(STYLE).toMatch(/^\.set-save \{[^}]*position: sticky/m);
+		expect(STYLE).toMatch(/@media \(max-height: 480px\) \{\s*\.set-save \{ position: static; \}/);
 	});
 });
 

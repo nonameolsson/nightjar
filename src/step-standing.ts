@@ -12,16 +12,25 @@ export interface StepEnded {
 	readonly verdict: 'done' | 'unmet' | 'undone';
 }
 
+// How a Step ended, as the Logbook holds it
+export type StepVerdict = Extract<LogbookEntry, { kind: 'stepVerdict' }>;
+
 // The last verdict of each of a Workflow's Steps on each Ticket, from the Feature's Logbook. Every run of the Feature counts, as a Step done in a run before stays done on the branch and is not run again.
-export function stepsEndedIn(entries: readonly LogbookEntry[], workflow: string): StepEnded[] {
-	const last = new Map<string, StepEnded>();
+export function lastVerdicts(entries: readonly LogbookEntry[], workflow: string): StepVerdict[] {
+	const last = new Map<string, StepVerdict>();
 	for (const e of entries) {
 		if (e.kind !== 'stepVerdict' || e.workflow !== workflow) continue;
-		const ticket = e.ticket ?? null;
-		last.set(`${e.step} ${ticket ?? ''}`, { step: e.step, ticket, verdict: e.verdict });
+		last.set(`${e.step} ${e.ticket ?? ''}`, e);
 	}
 	return [...last.values()];
 }
+
+export const stepsEndedIn = (entries: readonly LogbookEntry[], workflow: string): StepEnded[] =>
+	lastVerdicts(entries, workflow).map((e) => ({
+		step: e.step,
+		ticket: e.ticket ?? null,
+		verdict: e.verdict
+	}));
 
 // How one Step of a build in flight stands: running now, done, ended not done, or not run yet, with its words for a screen reader and a tooltip
 export interface StepStands {

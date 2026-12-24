@@ -4,12 +4,45 @@ import type { Session, SessionResult } from './session.js';
 import { why } from './say.js';
 
 export interface ReserveOptions {
-	// the person's `usageReserve`, 0 to 99
-	readonly reserve: number;
+	// the person's `usageReserve` now, 0 to 99, undefined when none is kept: a running Nightjar picks up a change (docs/adr/0067)
+	readonly reserve: () => number | undefined;
 	// the Claude login's Pause, which every run on the login reads
 	readonly login: LoginPauses;
 	readonly now: () => Date;
 	readonly say: (line: string) => void;
+}
+
+// Takes away the login's Pause on the reserve when the window has room under `reserve`, the Usage reserve now (undefined: none is kept), so a run goes on before the window resets. A Pause on Claude's own usage limit or on paid overage stays, and so does one that did not say how full its window was, unless no reserve is kept. A store that cannot be changed is said, and the Pause holds.
+export function liftReserve(
+	reserve: number | undefined,
+	o: Pick<ReserveOptions, 'login' | 'now' | 'say'>
+): void {
+	const now = o.now();
+	const held = o.login.read(now);
+	if (held?.limit !== 'reserve') return;
+	const room = reserve === undefined || (held.fill !== null && held.fill < 100 - reserve);
+	if (!room) return;
+	try {
+		o.login.lift(now, 'reserve');
+	} catch (error) {
+		o.say(`could not end the Claude login's pause on your Usage reserve: ${why(error)}`);
+	}
+}
+
+// Takes away the login's Pause on paid overage once the person's `useOverage` allows the spending, so a run goes on before the window resets. One whose paid overage is itself used up stays, as the setting cannot go past it.
+export function liftOverage(
+	useOverage: boolean | undefined,
+	o: Pick<ReserveOptions, 'login' | 'now' | 'say'>
+): void {
+	if (useOverage !== true) return;
+	const now = o.now();
+	const held = o.login.read(now);
+	if (held?.limit !== 'overage' || held.overageUsedUp === true) return;
+	try {
+		o.login.lift(now, 'overage');
+	} catch (error) {
+		o.say(`could not end the Claude login's pause on paid overage: ${why(error)}`);
+	}
 }
 
 // A Session that stores the Pause the Usage reserve asks for as its limit events come in, and that never starts while a Pause on the reserve holds: it settles as the limit reached at once, so the work in flight keeps what it has and no Session is started only to look at the window again. A Session that is running when the reserve is reached finishes.
@@ -33,7 +66,8 @@ export function reservedSession(run: Session, o: ReserveOptions): Session {
 			onReading: (reading) => {
 				req.onReading?.(reading);
 				const now = o.now();
-				const stored = reservePauseOf(reading, o.reserve, now);
+				const reserve = o.reserve();
+				const stored = reserve === undefined ? null : reservePauseOf(reading, reserve, now);
 				if (stored === null) return;
 				try {
 					o.login.write(stored, now);

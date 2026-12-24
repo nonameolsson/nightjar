@@ -9,6 +9,7 @@ import type { LimitWarning } from './limit.js';
 import {
 	lifeOf,
 	loginPauseOfView,
+	settingsFaultOf,
 	spendingOverageOf,
 	warningsOf,
 	type RunLife,
@@ -212,6 +213,8 @@ export interface RunView {
 	readonly useOverage: boolean;
 	// the run's latest reading of a limit event that said it spends past the plan, until the window it moved past resets; null when it does not spend past the plan, and in a file from before Nightjar wrote it. `overageWords` says it, and `runBanners` carries it as a warning.
 	readonly spendingOverage: LimitWarning | null;
+	// why the person's `config.json` does not load, in one line, while a run goes on with the last settings that did; null once it loads, with no run going, and in a file from before Nightjar wrote it. `runBanners` carries it as a warning.
+	readonly settingsFault: string | null;
 }
 
 // A .factory/ written in a format this reader does not know, by a newer Nightjar.
@@ -405,6 +408,7 @@ function project(
 		useOverage: status?.useOverage === true,
 		// a run that has stopped spends nothing
 		spendingOverage: view.stopped ? null : spendingOverageOf(status?.spendingOverage),
+		settingsFault: running(view) ? settingsFaultOf(status?.settingsFault) : null,
 		slots: typeof status?.slots === 'number' ? status.slots : null,
 		busySlots: running(view) ? buildViews(view).map(slotOf) : [],
 		spend: {

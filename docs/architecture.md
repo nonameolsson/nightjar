@@ -106,7 +106,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 ## Config
 
 - `src/config.ts` is `factory.json`. `schema/factory.schema.json` is generated from it.
-- `src/person-config.ts` is the person's own `config.json`. A key that spends or limits a person's money belongs there, where no repo can set it.
+- `src/person-config.ts` is the person's own `config.json`. A key that spends or limits a person's money belongs there, where no repo can set it. `src/live-settings.ts` is those settings as a `--watch` run holds them: it rereads the file, takes up the limits and the pace, and keeps the last good values while the file does not load. ADR 0067.
 - `src/workflow-templates.ts` reads the shipped Workflows from `templates/workflows/`.
 
 ## Where things are kept
@@ -140,8 +140,8 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 
 - `src/ui.ts` is the server and the views, on 127.0.0.1. It draws on the server, and pushes each change as an event. `src/ui-command.ts` starts it.
 - **Reads:** `.factory/`, the Tracker (`src/ui-tracker.ts`, ADR 0009) and the Code host (`src/ui-pulls.ts`, ADR 0014), with the picks that free a held Go (ADR 0066). A failed read keeps the last answer and says how old it is.
-- **Writes:** only the Fleet's actions (`src/ui-fleet-actions.ts`, ADR 0021), a reply to an Open issue (`src/ui-reply.ts`, ADR 0054), a Survey's Feature (`src/ui-survey-make.ts`, ADR 0044) and a Keep or Undo on a Tripwire, written to the Logbook (`src/ui-tripwire.ts`, ADR 0066). A reply or a Keep or Undo also ticks its step in the Status note (`src/step-ticks.ts`). Each refuses a request from another site.
-- **Views:** `src/ui-views.ts` is the one list of them. The larger ones have a module each: `src/ui-fleet.ts`, `src/ui-measures-tab.ts`, `src/ui-survey.ts`, `src/ui-workflows.ts`, `src/ui-handbook.ts` and `src/ui-changelog.ts`.
+- **Writes:** only the Fleet's actions (`src/ui-fleet-actions.ts`, ADR 0021), a reply to an Open issue (`src/ui-reply.ts`, ADR 0054), a Survey's Feature (`src/ui-survey-make.ts`, ADR 0044), a Keep or Undo on a Tripwire, written to the Logbook (`src/ui-tripwire.ts`, ADR 0066), and the person's own `config.json` (`src/ui-settings.ts` over `savePersonConfig` in `src/person-config.ts`, ADR 0067). A reply or a Keep or Undo also ticks its step in the Status note (`src/step-ticks.ts`). Each refuses a request from another site.
+- **Views:** `src/ui-views.ts` is the one list of them. The larger ones have a module each: `src/ui-fleet.ts`, `src/ui-measures-tab.ts`, `src/ui-survey.ts`, `src/ui-workflows.ts`, `src/ui-handbook.ts`, `src/ui-changelog.ts` and `src/ui-settings.ts`.
 - **A Feature's drawer** is `src/ui-drawer.ts` (whose move it is, its steps, its Open issues and its stage, from the card) over `src/ui-feature.ts` (the spec and Tickets, from the Tracker). `src/browser/feature.ts` opens it and steps it through a list.
 - **A Feature's Logbook page** is `src/ui-logbook-map.ts` and the `src/ui-logbook-*.ts` files. `src/ui-map.ts` is the drawing it shares with the Workflows page.
 - **A Session's page** is `src/ui-transcript.ts` and the `src/ui-session-*.ts` files, over the `src/session-*.ts` readers.

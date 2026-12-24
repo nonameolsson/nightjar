@@ -18,6 +18,8 @@ Change how Nightjar builds your repo. `factory.json` belongs to the repo and is 
 
 The [`$schema`](reference/factory-json.md#schema) line gives you completion and errors in your editor. After any change, run [`nightjar doctor`](reference/cli.md#nightjar-doctor). It names each wrong field.
 
+To see the keys your file sets, with what each does, open [the Settings page of `nightjar ui`](ui.md#settings).
+
 ## Every key
 
 This page covers the keys you are likely to change. Every key, with its type and default, is in the Reference: [`factory.json` keys](reference/factory-json.md).
