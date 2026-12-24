@@ -97,19 +97,28 @@ export const readLoginPause = readFile;
 // A login's store, which a run reads before it starts work and writes when a Session reached the limit.
 export interface LoginPauses {
 	readonly read: (now: Date) => LoginPause | null;
-	// stores a Pause; one that ends sooner than the stored one that still holds is left out, so the longest stands. Of two that end together, one that says more than a Pause on the reserve does takes its place (`outranks`).
+	// stores a Pause; one that ends sooner than the stored one that still holds is left out, so the longest stands. Of two that end together, one that a setting of the person's can end gives way to one it cannot (`outranks`).
 	readonly write: (pause: LoginPause, now: Date) => void;
 	// takes the file away once its Pause has passed
 	readonly forget: (now: Date) => void;
-	// takes the file away while it holds a Pause on the reserve, for a person whose new Usage reserve leaves the window room
-	readonly lift: (now: Date) => void;
+	// takes the file away while it holds a Pause on `limit`, for a person whose new setting lets the run go on past it
+	readonly lift: (now: Date, limit: 'reserve' | 'overage') => void;
 }
 
-// Whether `pause` takes the place of a `held` Pause that ends at the same time: only one on the reserve gives way, to Claude's own limit or paid overage, which no Usage reserve can end, and to a fuller reading of the window, which a lowered reserve is then judged by.
-const outranks = (pause: LoginPause, held: LoginPause): boolean =>
-	held.limit === 'reserve' &&
-	(pause.limit !== 'reserve' ||
-		(pause.window === held.window && (pause.fill ?? 0) > (held.fill ?? 0)));
+// Whether `pause` takes the place of a `held` Pause that ends at the same time. One on the reserve gives way to Claude's own limit or paid overage, which no Usage reserve can end, and to a fuller reading of the window, which a lowered reserve is then judged by. One on overage that `useOverage` can end gives way to one it cannot: Claude's own limit, or paid overage itself used up.
+const outranks = (pause: LoginPause, held: LoginPause): boolean => {
+	if (held.limit === 'reserve') {
+		return (
+			pause.limit !== 'reserve' ||
+			(pause.window === held.window && (pause.fill ?? 0) > (held.fill ?? 0))
+		);
+	}
+	return (
+		held.limit === 'overage' &&
+		held.overageUsedUp !== true &&
+		(pause.limit === 'usage' || pause.overageUsedUp === true)
+	);
+};
 
 export function fileLoginPauses(path: string): LoginPauses {
 	return {
@@ -126,8 +135,8 @@ export function fileLoginPauses(path: string): LoginPauses {
 		forget: (now) => {
 			if (readFile(path, now) === null) rmSync(path, { force: true });
 		},
-		lift: (now) => {
-			if (readFile(path, now)?.limit === 'reserve') rmSync(path, { force: true });
+		lift: (now, limit) => {
+			if (readFile(path, now)?.limit === limit) rmSync(path, { force: true });
 		}
 	};
 }

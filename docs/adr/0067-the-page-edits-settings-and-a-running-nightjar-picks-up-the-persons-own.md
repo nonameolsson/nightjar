@@ -23,3 +23,4 @@ So `nightjar ui` has a Settings page for both, and a running Nightjar rereads th
 - This widens ADR 0021 and ADR 0054: the page also writes the person's `config.json`, and pushes a branch and opens a pull request on the Code host.
 - A settings pull request's branch stays outside the repo's `branchPrefix`, so no pass over Nightjar's drafts takes it as a Feature's.
 - The Daily limit's Pause must end when the limit is raised, not only at midnight.
+- A Pause on paid overage ends when `useOverage` is turned on, as its words ask the person to do, and the run then spends billed overage. One whose paid overage is itself used up waits for the reset.

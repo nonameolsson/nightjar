@@ -53,7 +53,7 @@ A run pauses on:
 - your Daily limit, until midnight or until you raise it ([above](#the-daily-limit-what-one-day-may-spend));
 - your Claude plan's Usage limit, until its window resets ([below](#the-usage-limit-what-your-claude-plan-allows));
 - your Usage reserve, until its window resets or until you lower it ([below](#the-usage-reserve-room-you-keep-for-yourself));
-- spending past your plan into paid overage, unless `useOverage` in [your own settings](../settings.md#every-key) allows it.
+- spending past your plan into paid overage, until its window resets or until you allow it with `useOverage` in [your own settings](../settings.md#every-key).
 
 A Claude login that failed, or a key that would bill per token, needs you before any Session can go on: see [When the run pauses](../limits.md#when-the-run-pauses).
 

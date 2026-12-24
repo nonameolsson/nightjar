@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LimitReading } from './limit.js';
 import { fileLoginPauses, type LoginPause, type LoginPauses } from './login-pause.js';
-import { liftReserve, reservedSession } from './reserve.js';
+import { liftOverage, liftReserve, reservedSession } from './reserve.js';
 import type { Session, SessionRequest, SessionResult } from './session.js';
 
 const folders: string[] = [];
@@ -261,5 +261,52 @@ describe('liftReserve', () => {
 		expect(lines).toEqual([
 			"could not end the Claude login's pause on your Usage reserve: disk full"
 		]);
+	});
+});
+
+describe('liftOverage', () => {
+	const at = { now: () => start, say: () => undefined };
+	const held = (limit: LoginPause['limit'], overageUsedUp?: boolean) => {
+		const login = store();
+		const until = later(60).toISOString();
+		login.write(
+			{
+				limit,
+				window: 'fiveHour',
+				fill: 100,
+				...(overageUsedUp === true ? { overageUsedUp } : {}),
+				reset: until,
+				until,
+				at: start.toISOString()
+			},
+			start
+		);
+		return login;
+	};
+
+	it('ends a Pause on paid overage once useOverage is true, and not before', () => {
+		const login = held('overage');
+		for (const useOverage of [undefined, false]) liftOverage(useOverage, { login, ...at });
+		expect(login.read(start)?.limit).toBe('overage');
+		liftOverage(true, { login, ...at });
+		expect(login.read(start)).toBeNull();
+	});
+
+	it("leaves a Pause on overage that is itself used up, on Claude's own limit or on the reserve", () => {
+		for (const [limit, usedUp] of [['overage', true], ['usage'], ['reserve']] as const) {
+			const login = held(limit, usedUp);
+			liftOverage(true, { login, ...at });
+			expect(login.read(start)?.limit).toBe(limit);
+		}
+	});
+
+	it('says a store that cannot be changed, and the Pause holds', () => {
+		const login = held('overage');
+		const lines: string[] = [];
+		const lift = () => {
+			throw new Error('disk full');
+		};
+		liftOverage(true, { login: { ...login, lift }, now: at.now, say: (l) => lines.push(l) });
+		expect(lines).toEqual(["could not end the Claude login's pause on paid overage: disk full"]);
 	});
 });

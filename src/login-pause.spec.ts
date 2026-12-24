@@ -105,14 +105,31 @@ describe('the file store', () => {
 		expect(store.read(now)).toEqual(pause(300));
 	});
 
-	it("lifts a Pause on the reserve, and leaves one on Claude's own limit", () => {
+	it('lets a Pause on overage that useOverage can end give way, on the same reset, to one it cannot', () => {
+		const overage: LoginPause = { ...pause(300), limit: 'overage' };
+		for (const stays of [pause(300), { ...overage, overageUsedUp: true }]) {
+			const store = fileLoginPauses(join(folder(), 'nightjar-pause.json'));
+			store.write(overage, now);
+			store.write(stays, now);
+			expect(store.read(now)).toEqual(stays);
+			store.write(overage, now);
+			expect(store.read(now)).toEqual(stays);
+		}
+	});
+
+	it("lifts a Pause on the limit it is asked to, and leaves one on Claude's own limit", () => {
 		const store = fileLoginPauses(join(folder(), 'nightjar-pause.json'));
-		store.lift(now);
-		store.write({ ...pause(300), limit: 'reserve', fill: 80 }, now);
-		store.lift(now);
-		expect(store.read(now)).toBeNull();
+		for (const limit of ['reserve', 'overage'] as const) {
+			store.lift(now, limit);
+			store.write({ ...pause(300), limit }, now);
+			store.lift(now, limit === 'reserve' ? 'overage' : 'reserve');
+			expect(store.read(now)?.limit).toBe(limit);
+			store.lift(now, limit);
+			expect(store.read(now)).toBeNull();
+		}
 		store.write(pause(300), now);
-		store.lift(now);
+		store.lift(now, 'reserve');
+		store.lift(now, 'overage');
 		expect(store.read(now)).toEqual(pause(300));
 	});
 

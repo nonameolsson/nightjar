@@ -57,7 +57,8 @@ echo '{"accessToken":"fake-azure-devops"}'`;
 // A headless session prints its init line with the skills of FAKE_CLAUDE_SKILLS (comma separated).
 // A session Nightjar starts for a Ticket (it has a session id) writes built.txt, port.txt and login.txt in its
 // folder and answers built, at a cost of $0.50, or with FAKE_CLAUDE_QUESTIONS asks one question and builds nothing, or with FAKE_CLAUDE_LIMIT (an epoch second)
-// prints a rejected rate_limit_event of the five-hour window that resets then and ends with no result; the review session approves. A Feedback round's session (its schema
+// prints a rejected rate_limit_event of the five-hour window that resets then and ends with no result, or with FAKE_CLAUDE_OVERAGE (an epoch second)
+// prints an allowed one that moves the login into paid overage until then and goes on, once the file FAKE_CLAUDE_HOLD names, if any, is gone; the review session approves. A Feedback round's session (its schema
 // asks for a feedbackId) writes answered.txt and answers the first feedback id its prompt names, as do its fix rounds.
 // A Survey's session (its schema asks for candidates) writes nothing and ranks one candidate on README.md, with a Feature file of one Ticket, or with FAKE_CLAUDE_RETRO_NOTHING
 // proposes nothing. A Retro's session (its schema asks for a featureFile) writes nothing and answers with a Feature file of one Ticket, its ref F1 labelled navigation
@@ -117,6 +118,10 @@ case "$*" in
             if [ -n "$FAKE_CLAUDE_LIMIT" ]; then
               echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"rejected\",\"rateLimitType\":\"five_hour\",\"utilization\":1,\"resetsAt\":$FAKE_CLAUDE_LIMIT}}"
               exit 0
+            fi
+            if [ -n "$FAKE_CLAUDE_OVERAGE" ]; then
+              while [ -n "$FAKE_CLAUDE_HOLD" ] && [ -e "$FAKE_CLAUDE_HOLD" ]; do :; done
+              echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"isUsingOverage\":true,\"rateLimitType\":\"five_hour\",\"utilization\":1,\"resetsAt\":$FAKE_CLAUDE_OVERAGE}}"
             fi
             if [ -n "$FAKE_CLAUDE_QUESTIONS" ]; then
               echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"total_cost_usd\":0.5,\"structured_output\":{\"outcome\":\"questions\",\"summary\":\"\",\"questions\":[{\"question\":\"Which README?\",\"recommendation\":\"README.md\"}]}}"

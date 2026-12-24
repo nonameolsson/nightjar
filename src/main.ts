@@ -74,7 +74,7 @@ import { RunStatus } from './run-status.js';
 import { spendOver } from './spend.js';
 import { leavesRoom, liveSettings, watchSettings } from './live-settings.js';
 import { rereadPersonConfig } from './person-config.js';
-import { liftReserve, reservedSession } from './reserve.js';
+import { liftOverage, liftReserve, reservedSession } from './reserve.js';
 import { heldSession, runSession, sessionExists, type Session } from './session.js';
 import { LOGBOOK_USAGE, runLogbookCommand } from './logbook-command.js';
 import { DIAGNOSE_USAGE, runDiagnoseCommand } from './diagnose-command.js';
@@ -483,9 +483,13 @@ async function runBuild(
 	host.stopRun?.addEventListener('abort', () => stop.abort(), { once: true });
 	// the Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`)
 	const login = fileLoginPauses(loginPausePath(ready.env));
-	// a Pause an earlier run stored for a larger Usage reserve does not hold this one
-	const lift = () =>
-		liftReserve(settings.inForce().usageReserve, { login, now: clock, say: runSay });
+	// a Pause an earlier run stored for a larger Usage reserve, or on paid overage this one may spend, does not hold this one
+	const lift = () => {
+		const { usageReserve, useOverage } = settings.inForce();
+		const store = { login, now: clock, say: runSay };
+		liftReserve(usageReserve, store);
+		liftOverage(useOverage, store);
+	};
 	lift();
 	// before the queue listens, so status.json and the login's Pause follow a change by the time the queue acts on it
 	settings.onChange(() => {
@@ -493,26 +497,25 @@ async function runBuild(
 		status.settingsRead(shownSettings());
 	});
 	// A Session's cap counts as spent against dailyUsd from its start until it ends, so the Sessions in the other Slots, in any repo, cannot together pass the day's limit; one that does not fit beside them waits until one of them ends.
+	// Whether a Session may spend past the plan is settled as it starts, after any wait for room, and holds until it ends.
 	const spending: Session = heldSession(
-		(req) => runSession(req),
+		(req) =>
+			runSession(
+				settings.inForce().useOverage === true
+					? { ...req, useOverage: true, onOverage: status.overageRead }
+					: req
+			),
 		spend,
 		clock,
 		() => settings.inForce().dailyUsd
 	);
 	// With a Usage reserve, a window as full as 100 minus the reserve pauses the login until it resets, and no Session starts meanwhile.
-	const reserving = reservedSession(spending, {
+	const session = reservedSession(spending, {
 		reserve: () => settings.inForce().usageReserve,
 		login,
 		now: clock,
 		say: runSay
 	});
-	// Whether a Session may spend past the plan is settled as it starts, and holds until it ends.
-	const session: Session = (req) =>
-		reserving(
-			settings.inForce().useOverage === true
-				? { ...req, useOverage: true, onOverage: status.overageRead }
-				: req
-		);
 	// each repo's Base runs, held by the run for its whole life and shared by its Slots; dropped when it ends (docs/adr/0029)
 	const bases: BaseRuns[] = [];
 	// each repo's report Feature (docs/adr/0029), told of every Base run its store records
@@ -849,6 +852,7 @@ async function runBuild(
 			leavesRoom(limit, {
 				now: clock(),
 				dailyUsd: settings.inForce().dailyUsd,
+				useOverage: settings.inForce().useOverage === true,
 				spend,
 				login,
 				lift

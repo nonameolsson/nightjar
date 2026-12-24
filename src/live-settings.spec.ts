@@ -258,8 +258,30 @@ describe('leavesRoom', () => {
 		}
 	});
 
-	it("never ends a Pause on Claude's own usage limit or on paid overage", () => {
+	it('has room past a Pause on paid overage once useOverage is on and the login no longer holds it, unless the overage is used up', () => {
+		const overage = (
+			useOverage: boolean,
+			held: LoginPause['limit'] | null = null,
+			overageUsedUp?: boolean
+		) =>
+			leavesRoom(
+				{ limit: 'overage', ...(overageUsedUp === true ? { overageUsedUp } : {}) },
+				{
+					now,
+					dailyUsd: 60,
+					useOverage,
+					spend,
+					login: holding(held),
+					lift: () => undefined
+				}
+			);
+		expect(overage(false)).toBe(false);
+		expect(overage(true)).toBe(true);
+		expect(overage(true, 'overage')).toBe(false);
+		expect(overage(true, null, true)).toBe(false);
+	});
+
+	it("never ends a Pause on Claude's own usage limit", () => {
 		expect(room('usage', 1000)).toBe(false);
-		expect(room('overage', 1000)).toBe(false);
 	});
 });
