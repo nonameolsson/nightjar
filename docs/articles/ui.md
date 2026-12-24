@@ -25,7 +25,14 @@ The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Over
 
 The **?** button at the top of every view opens **How this works**, which explains that view and links to [the Handbook](#the-handbook).
 
-**A Feature's drawer.** Click a Feature's title on Waiting on you, the Queue or the Shelf to open its drawer, read from the Tracker. It shows the spec, then the Tickets in Build order, each with its Signals, what blocks it and its acceptance criteria. Escape or the browser's Back closes it.
+**A Feature's drawer.** Click a Feature's title in any list to open its drawer. From top to bottom it shows:
+
+- **Your move**: each step in order, with Give the Go last. You can press Keep, Undo and Give the Go right there.
+- **Open issues**: what the Review left, yours first. Click one to read all of it.
+- **Where it is** and **The build**: how far the Feature has come, and what its last run took and cost.
+- **Spec**, **Tickets** and **Logbook**, folded. The Tickets are in Build order, each with its Signals, what blocks it and its acceptance criteria.
+
+The arrows at its top go to the previous and the next Feature of the list you came from, and so do **k** and **j**. Escape or the browser's Back closes it.
 
 **On a narrow window** the sidebar is a bar at the top. It keeps the first views; **More** opens the rest, the repos and the two switches.
 
@@ -51,7 +58,7 @@ When the page cannot write to your Tracker, the button is a link that says where
 On Today, the Board and the Table:
 
 - **j** and **k** move to the next and the previous Feature.
-- **o** opens its drawer.
+- **o** opens its drawer. **j** and **k** then move the open drawer through the same list.
 - **g** is its Give the Go. Press it again to confirm.
 
 **?** opens How this works on every view. The Fleet has [keys of its own](fleet.md#keys).

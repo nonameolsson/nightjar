@@ -1339,7 +1339,7 @@ function stepBody(
 }
 
 // A guarded file's call, under its link: what the person called on it, by whom, and Keep this change and Undo it where the page posts calls, the one they pressed marked pressed. Either can be pressed again to change the call, as the latest one holds.
-function callHtml(file: string, go: GoAction): Html {
+export function callHtml(file: string, go: GoAction): Html {
 	const made = go.calls?.get(file);
 	const said =
 		made === undefined
@@ -1792,7 +1792,7 @@ function yoursHtml(
 }
 
 // A check, drawn: the mark of an issue whose reply is sent
-const CHECK_SVG = html`<svg viewBox="0 0 12 12" width="12" height="12" focusable="false"><path d="M2.5 6.2 5 8.6l4.5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+export const CHECK_SVG = html`<svg viewBox="0 0 12 12" width="12" height="12" focusable="false"><path d="M2.5 6.2 5 8.6l4.5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 // A person's issue's Choices, each its letter, its label, "recommended" on the one the Review advises and what follows from it; nothing where the issue has none.
 function choicesOf(choices: readonly OpenChoice[] | undefined): Html | '' {

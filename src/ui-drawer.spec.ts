@@ -14,6 +14,8 @@ import { StatusFile } from './status.js';
 import { renderPanels } from './ui.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type PullsKnown } from './ui-pulls.js';
+import { drawerIssues, issuesSummary, moveHeadline, trackHtml } from './ui-drawer.js';
+import { html } from './html.js';
 import { STYLE } from './ui-style.js';
 import { readUpcoming, type TrackerLists } from './ui-tracker.js';
 
@@ -109,15 +111,17 @@ const GREEN = { pending: false, failed: [] };
 
 // the Standing the track marks as where the Feature is
 const here = (drawer: string) =>
-	/<li class="here(?: merged)?" aria-current="step"><i class="tm"><\/i>([^<]*)<span/.exec(
-		drawer
-	)?.[1];
+	/<li class="here(?: merged)?" aria-current="step"><i class="tm"><\/i>([^<]*)</.exec(drawer)?.[1];
 
 // the words of the Standings the track marks as passed, and as ahead, in order
 const marked = (drawer: string, place: 'passed' | 'ahead') => {
 	const mark = new RegExp(`<li class="${place}"><i class="tm"></i>([^<]*)<span`, 'g');
 	return [...drawer.matchAll(mark)].map((m) => m[1]);
 };
+
+// whose move the box's heading says it is, with what is left to do after it
+const mover = (drawer: string) =>
+	/<h3 class="mover[^"]*"[^>]*><i[^>]*><\/i><span>(?:<span[^>]*>)?([^<:]*)/.exec(drawer)?.[1];
 
 describe('the drawer of each Feature', () => {
 	it('says whose move it is and what the action is, and marks where the Feature is, in every Standing', async () => {
@@ -146,24 +150,19 @@ describe('the drawer of each Feature', () => {
 		});
 		const html = page(await read(t), await look(host, ['5', '9']));
 		const you = 'Your move';
-		const nightjar = "Nightjar's move";
+		const nightjar = 'Nightjar&#39;s move';
 		const cases = [
 			['1', 'Shelf', you, 'Nothing builds until you give it the Go.'],
 			['3', 'Queue', nightjar, 'Nightjar builds it when a Slot is free: 1st in the Queue.'],
 			['4', 'Building', nightjar, 'Nightjar is building it now.'],
-			[
-				'2',
-				'Waiting on you',
-				you,
-				'Nightjar could not go on without an answer: answer what it asked, then give the Go again.'
-			],
+			['2', 'Shelf', you, 'Nightjar could not go on without an answer: answer what it asked.'],
 			['5', 'Pull request', you, 'Review the pull request, then merge it.']
 		] as const;
 		for (const [id, standing, who, action] of cases) {
 			const drawer = drawerOf(html, id);
 			expect(here(drawer), id).toBe(standing);
-			expect(drawer, id).toContain(`</i>${who}</p>`);
-			expect(drawer, id).toContain(`<p>${action}</p>`);
+			expect(mover(drawer), id).toBe(who);
+			expect(drawer, id).toContain(action);
 		}
 		// the action links are the card's own
 		const go =
@@ -177,22 +176,23 @@ describe('the drawer of each Feature', () => {
 		// its current step is Merged's bare check, not the accent diamond every other Standing's current step wears
 		expect(merged).toContain('<li class="here merged" aria-current="step">');
 		for (const [id] of cases) expect(drawerOf(html, id), id).not.toContain('class="here merged"');
-		expect(merged).toContain('<p class="mover done">Nothing left to do</p>');
+		expect(merged).toContain('Nothing left to do</h3>');
 		expect(merged).not.toContain('Your move');
 		expect(merged).not.toContain("Nightjar's move");
 	});
 
-	it('draws the track of the six Standings in the order a Feature moves, the ones passed and the ones ahead told apart', async () => {
+	it('draws the track of the five stages in the order a Feature moves, the ones passed and the ones ahead told apart, and says beside the current one that it waits on the person', async () => {
 		const t = tracker();
 		mine(t, '2', 'Asked', 'needsInfo');
 		const drawer = drawerOf(page(await read(t)), '2');
 		expect(drawer).toContain('<ol class="track" aria-label="Where it is">');
-		expect(here(drawer)).toBe('Waiting on you');
-		expect(marked(drawer, 'passed')).toEqual(['Shelf', 'Queue', 'Building']);
-		expect(marked(drawer, 'ahead')).toEqual(['Pull request', 'Merged']);
+		expect(here(drawer)).toBe('Shelf');
+		// Waiting on you is no stage of its own: it is said of the stage the Feature stopped at
+		expect(drawer).toContain('waiting on you</small>');
+		expect(marked(drawer, 'passed')).toEqual([]);
+		expect(marked(drawer, 'ahead')).toEqual(['Queue', 'Building', 'Pull request', 'Merged']);
 		// a screen reader hears each one's place
 		expect(drawer).toContain('<span class="sr">: where it is now</span>');
-		expect(drawer).toContain('<span class="sr">: passed</span>');
 		expect(drawer).toContain('<span class="sr">: ahead</span>');
 	});
 
@@ -205,7 +205,7 @@ describe('the drawer of each Feature', () => {
 		statusFile(true).doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		const html = page(await read(t), await look(host, ['5']));
 		const drawer = drawerOf(html, '5');
-		expect(drawer).toContain(`</i>Nightjar's move</p>`);
+		expect(mover(drawer)).toBe('Nightjar&#39;s move');
 		expect(drawer).toContain('Nightjar still has work on it');
 		expect(html).toContain('class="mover nightjar"');
 	});
@@ -260,10 +260,9 @@ describe('the drawer of each Feature', () => {
 			expect(board(quiet)).toContain(button(id, ''));
 		}
 		expect(quiet).not.toContain('data-read');
-		// without a read of the Tracker the drawer links to the Logbook, which the fetched panel holds otherwise
-		const book = '<a class="open" href="/features/1">Open its Logbook</a>';
-		expect(drawerOf(quiet, '1')).toContain(book);
-		expect(drawerOf(reads, '1')).not.toContain('Open its Logbook');
+		// its Logbook is a click away with or without a read of the Tracker
+		for (const html of [quiet, reads])
+			expect(drawerOf(html, '1')).toMatch(/href="\/features\/1"[^>]*>Open the Feature page<\/a>/);
 	});
 
 	it('keeps one drawer per Feature, titled with its id and title', async () => {
@@ -273,6 +272,134 @@ describe('the drawer of each Feature', () => {
 		expect(drawer).toContain('<h2 class="dt">');
 		expect(drawer).toContain('Shelved &#60;b&#62;</h2>');
 		expect(page(await read(t)).split('<div data-drawer="1">')).toHaveLength(2);
+	});
+});
+
+describe('the steps of the box', () => {
+	const choices = [
+		{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true }
+	];
+	const review = {
+		text: 'keep `quick.spec.ts`, or loosen it?',
+		fix: 'person',
+		axis: 'spec',
+		path: 'src/quick.spec.ts',
+		choices,
+		question: 'comment:1'
+	} as const;
+	// #5's draft was handed back over a Review question and a Tripwire, and conflicts with its base; the page takes calls and gives the Go where `writes`
+	const handed = async (writes: boolean) => {
+		const host = new FakeCodeHost();
+		host.setConflict(await drafted(host, '5'), 'yes');
+		statusFile().happened({
+			kind: 'needs-info',
+			feature: '5',
+			ticket: null,
+			why: 'its Review left issues for a person to settle',
+			next: ['Settle the issue on the pull request.'],
+			cause: 'review',
+			open: [
+				{
+					text: 'the token is logged',
+					fix: 'agent',
+					axis: 'standards',
+					path: 'src/a.ts',
+					line: 41
+				},
+				review
+			],
+			steps: [
+				{ cause: 'review', issues: [0, 1] },
+				{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] }
+			]
+		});
+		const t = tracker();
+		mine(t, '5', 'Handed', 'needsInfo');
+		const known = await look(host, ['5']);
+		const view = readFactory(root, { now: () => at, alive: () => true });
+		return drawerOf(
+			renderPanels(
+				root,
+				view,
+				writes ? { ...links, canCall: true } : links,
+				await read(t),
+				true,
+				undefined,
+				pullsView(root, known, at)
+			),
+			'5'
+		);
+	};
+	const names = (drawer: string) =>
+		[...drawer.matchAll(/<p class="dname">(.*?)<\/p>/g)].map((m) =>
+			(m[1] ?? '').replace(/<[^>]*>/g, '').trim()
+		);
+
+	it('numbers every step in the order the row says them, the conflict among them and the Go last, and never says to merge', async () => {
+		const drawer = await handed(true);
+		expect(names(drawer)).toEqual([
+			'Pick a Choice',
+			'Keep or undo package.json',
+			'Merge the base branch in conflict',
+			'Give the Go'
+		]);
+		expect(drawer).toContain('Your move: 3 steps, then the Go');
+		expect(drawer).toContain('The Go comes after the steps above.');
+		expect(drawer).not.toContain('then merge it');
+		expect(drawer).not.toContain('merge it as it stands');
+	});
+
+	it('gives Keep and Undo in place where the page takes the call, and says how to lift the Tripwire elsewhere', async () => {
+		const takes = await handed(true);
+		expect(takes).toContain('data-tripwire-call="keep" data-file="package.json"');
+		expect(takes).toContain('data-call-said="/features/5/tripwire"');
+		const reads = await handed(false);
+		expect(reads).not.toContain('data-tripwire-call');
+		expect(reads).toContain('name the file in the Feature, which lifts its Tripwire');
+	});
+
+	it('lists the Open issues under the box, the person’s first, with code set as code', async () => {
+		const drawer = await handed(true);
+		expect(drawer.indexOf('class="dsteps"')).toBeLessThan(drawer.indexOf('class="dissues"'));
+		const issues = drawer.split('class="dissues"')[1]?.split('</section>')[0] ?? '';
+		expect(issues).toContain('<small>1 yours, 1 a Session can fix</small>');
+		expect(issues.indexOf('quick.spec.ts')).toBeLessThan(issues.indexOf('the token is logged'));
+		expect(issues).toContain('keep <code>quick.spec.ts</code>, or loosen it?');
+		expect(issues).toContain('<code>src/a.ts:41</code>');
+		expect(issues).not.toContain('`');
+	});
+
+	it('counts in the headline only what is left to do', () => {
+		const todo = { name: html`one` };
+		const done = { name: html`two`, state: 'done' } as const;
+		expect(moveHeadline([todo, done], true)).toBe('Your move: 1 step, then the Go');
+		expect(moveHeadline([todo, todo], false)).toBe('Your move: 2 steps');
+		expect(moveHeadline([done], true)).toBe('Your move: give the Go');
+	});
+
+	it('says once, in the head, what every Open issue shares', () => {
+		const agent = (axis: 'spec' | 'standards') => ({ text: 'x', fix: 'agent', axis }) as const;
+		expect(issuesSummary([agent('standards'), agent('standards')])).toBe('2 from Standards');
+		expect(issuesSummary([agent('standards'), agent('spec')])).toBe(
+			'1 from Standards, 1 from Spec'
+		);
+		expect(drawerIssues('5', [agent('standards')], undefined)).not.toContain('class="diwhere"');
+		expect(drawerIssues('5', [], undefined)).toBe('');
+	});
+
+	it('marks the pull request a person is to act on as where the Feature is, not as passed', () => {
+		const words = {
+			shelf: 'Shelf',
+			queue: 'Queue',
+			building: 'Building',
+			pull: 'Pull request',
+			merged: 'Merged'
+		};
+		const track = trackHtml('pull', true, words);
+		expect(here(track)).toBe('Pull request');
+		expect(marked(track, 'passed')).toEqual(['Shelf', 'Queue', 'Building']);
+		expect(track).toContain('waiting on you');
+		expect(trackHtml('pull', false, words)).not.toContain('waiting on you');
 	});
 });
 

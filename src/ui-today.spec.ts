@@ -412,19 +412,30 @@ describe('Today', () => {
 			expect(yours).toContain('>Open pull request</a>');
 			expect(yours).not.toContain('data-id="14"');
 			// each one's drawer says the row's move, with its action, and never to merge what cannot merge yet
-			for (const [id, move, go] of [
-				['11', 'Resolve the conflict on the branch, then give the Go again.', true],
-				['12', 'Fix the failing Pull checks on the pull request.', false],
+			for (const [id, move, said, go] of [
+				[
+					'11',
+					'Resolve the conflict on the branch, then give the Go again.',
+					'Resolve the conflict on the branch',
+					true
+				],
+				[
+					'12',
+					'Fix the failing Pull checks on the pull request.',
+					'Fix the failing Pull checks on the pull request',
+					false
+				],
 				[
 					'13',
 					'Answer the request for changes on the pull request, or give the Go to have Nightjar try again.',
+					'Answer the request for changes on the pull request',
 					true
 				]
 			] as const) {
 				const drawer =
 					html.split(`<div data-drawer="${id}">`)[1]?.split('<div data-drawer=')[0] ?? '';
 				expect(yours, id).toContain(move);
-				expect(drawer, id).toContain(`<p>${move}</p>`);
+				expect(drawer, id).toContain(said);
 				expect(drawer, id).not.toContain('then merge it');
 				expect(drawer.includes(`aria-label="Give the Go on GitHub: #${id}"`), id).toBe(go);
 				expect(drawer, id).toContain('>Open pull request</a>');
@@ -506,13 +517,13 @@ describe('Today', () => {
 			// the drawer leads with the Cause's move and gives the same action, but no button to open itself
 			const drawer = html.split('<div data-drawer="24">')[1]?.split('<div data-drawer=')[0] ?? '';
 			expect(drawer).toContain(
-				'<p>Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox), then give the Go again.</p>'
+				'Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox).'
 			);
 			expect(drawer).toContain('>Give the Go on GitHub</a>');
 			expect(drawer).not.toContain('>Answer</a>');
 			const unknown = html.split('<div data-drawer="26">')[1]?.split('<div data-drawer=')[0] ?? '';
 			expect(unknown).toContain('>Answer</a>');
-			expect(unknown).not.toContain('Open the Feature');
+			expect(unknown).not.toContain('>Open the Feature<');
 		});
 
 		it('says a Cause unknown row’s recorded reason in place of a move that points at the drawer', async () => {

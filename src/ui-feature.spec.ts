@@ -17,7 +17,8 @@ import {
 	featurePanel,
 	goWaitsFor,
 	stepName,
-	stepsLineHtml
+	stepsLineHtml,
+	FEATURE_DIALOG
 } from './ui-feature.js';
 import { noteStepsOf } from './step-ticks.js';
 import { partsOf, standingLine } from './ui-logbook-map.js';
@@ -66,9 +67,12 @@ const fakeTracker = () =>
 		.add({ id: '7', title: 'Fix the typo', assignees: ['ann'], body: criteria('gone') });
 
 // the parts of a panel: its spec, then each Ticket's item in the order shown
-const spec = (html: string) => html.split('<section class="spec">')[1]?.split('</section>')[0];
+const spec = (html: string) =>
+	html.split('<details class="fold spec"')[1]?.split('<details class="fold tickets"')[0];
 const items = (html: string) =>
-	(html.split('<section class="build">')[1] ?? '').split(/<li class="(?=open|closed)/).slice(1);
+	(html.split('<details class="fold tickets"')[1] ?? '')
+		.split(/<li class="(?=open|closed)/)
+		.slice(1);
 
 describe('the Feature detail panel', () => {
 	it('lists the Tickets in Build order, each open or closed, with its Signals and what blocks it', async () => {
@@ -98,7 +102,7 @@ describe('the Feature detail panel', () => {
 
 	it('shows the spec as Markdown first, and a title as text', async () => {
 		const html = featurePanel(await readFeature(fakeTracker(), '1', []), links);
-		expect(html.indexOf('<section class="spec">')).toBeLessThan(html.indexOf('class="build"'));
+		expect(html.indexOf('class="fold spec"')).toBeLessThan(html.indexOf('class="fold tickets"'));
 		expect(spec(html)).toContain('<h4>Problem</h4>');
 		expect(spec(html)).toContain('<strong>every day</strong>');
 		expect(spec(html)).toContain('<ul><li>one</li><li>two</li></ul>');
@@ -157,7 +161,7 @@ describe('the Feature detail panel', () => {
 			expect(plain(exportTicket ?? '')).toContain('It is blocked by #99, which is open');
 			// 1 of the 3 open Tickets holds
 			expect(html).toContain('1 of 3 open Tickets meet the Ticket contract');
-			expect(html.indexOf('1 of 3')).toBeLessThan(html.indexOf('class="build"'));
+			expect(html.indexOf('1 of 3')).toBeLessThan(html.indexOf('class="fold tickets"'));
 		});
 
 		it('names a Model or Effort line with no value, and what is wrong with the Feature as a whole', async () => {
@@ -184,7 +188,7 @@ describe('the Feature detail panel', () => {
 			expect(two).toContain('would build');
 			expect(html).toContain('1 of 2 open Tickets meet the Ticket contract');
 			// the Feature's own faults are in the header, before the Tickets
-			const header = html.split('class="build"')[0] ?? '';
+			const header = html.split('class="fold tickets"')[0] ?? '';
 			expect(plain(header)).toContain('The Tickets #2, #3 block each other in a loop');
 			expect(plain(header)).toContain(
 				'Its Workflow: line names review, which factory.json does not have'
@@ -211,7 +215,7 @@ describe('the Feature detail panel', () => {
 			const html = featurePanel(await readFeature(tracker, '1', []), links);
 			expect(failing).toBeGreaterThan(0);
 			const byId = new Map(
-				(html.split('<section class="build">')[1] ?? '')
+				(html.split('<details class="fold tickets"')[1] ?? '')
 					.split(/<li class="(?=open|closed)/)
 					.slice(1)
 					.map((item) => [/<b><a[^>]*>#(\d+)/.exec(item)?.[1] ?? '', plain(item)] as const)
@@ -456,7 +460,13 @@ describe('the Feature detail panel', () => {
 		);
 		const logbook = (id: string) => `<section class="logbook">Logbook of ${id}</section>`;
 		const ok = await featureAnswer(new URLSearchParams('id=1'), read, links, logbook);
-		expect(ok.body.endsWith('<section class="logbook">Logbook of 1</section>')).toBe(true);
+		// after the Tickets, with the way to the Tracker alone under it
+		expect(ok.body.indexOf('Logbook of 1')).toBeGreaterThan(
+			ok.body.indexOf('class="fold tickets"')
+		);
+		expect(ok.body.split('Logbook of 1</section>')[1]).toMatch(
+			/^<p[^>]*><a class="act ext"[^]*<\/p>$/
+		);
 		const missing = await featureAnswer(new URLSearchParams('id=404'), read, links, logbook);
 		expect(missing.status).toBe(502);
 		expect(missing.body.endsWith('<section class="logbook">Logbook of 404</section>')).toBe(true);
@@ -471,7 +481,7 @@ describe('the Feature detail panel', () => {
 		const read = detailFrom(() => Promise.resolve({ tracker, person: 'ann', workflows: [] }));
 		const ok = await featureAnswer(new URLSearchParams('id=1'), read, links);
 		expect(ok.status).toBe(200);
-		expect(ok.body).toContain('Tickets in Build order');
+		expect(ok.body).toMatch(/<h3>Tickets<\/h3> <small>4, in Build order<\/small>/);
 		const missing = await featureAnswer(new URLSearchParams('id=404'), read, links);
 		expect(missing.status).toBe(502);
 		expect(missing.body).toContain(
@@ -505,7 +515,12 @@ describe('the panel script', () => {
 			(on[`${name}:${type}`] ??= []).push(f);
 		};
 		const content = { innerHTML: '', textContent: '', appendChild: vi.fn() };
-		const top = { innerHTML: '', contains: () => false };
+		const top = {
+			innerHTML: '',
+			contains: () => false,
+			querySelector: () => null,
+			querySelectorAll: () => []
+		};
 		const held = drawers.map(([id, innerHTML]) => ({ dataset: { drawer: id }, innerHTML }));
 		const link = { getAttribute: () => 'https://github.com/o/app/issues/1' };
 		const row = { querySelector: () => link };
@@ -516,6 +531,7 @@ describe('the panel script', () => {
 			closest: (sel: string) => (sel.includes('data-feature') ? title : row)
 		};
 		const dialog = {
+			dataset: {},
 			open: false,
 			showModal: vi.fn(() => {
 				dialog.open = true;
@@ -525,7 +541,8 @@ describe('the panel script', () => {
 				for (const f of on['dialog:close'] ?? []) f({});
 			},
 			addEventListener: listen('dialog'),
-			querySelector: () => ({ addEventListener: listen('close-button') })
+			querySelector: (sel: string) =>
+				sel === '[data-close]' ? { addEventListener: listen('close-button') } : null
 		};
 		const fetch = vi.fn(() => Promise.resolve({ text: answer }));
 		const byId: Record<string, unknown> = {
@@ -763,10 +780,90 @@ describe('the panel script', () => {
 		await vi.waitFor(() => expect(body?.textContent).toContain('Saved views'));
 		element(doc.querySelector('[data-close]')).click();
 		open('2');
-		expect(body?.textContent).toBe('loading from the Tracker');
+		// the sections stand at once, under their names, while the Tracker answers
+		expect(body?.textContent).toBe('SpecTicketsloading from the Tracker');
 		await vi.waitFor(() => expect(body?.textContent).toContain('Exports'));
 		expect(body?.textContent).not.toContain('Saved views');
 		window.close();
+	});
+
+	it('steps through the list it was opened from: focus stays on the button, j and k do the same, and only the Feature rested on is read', async () => {
+		vi.useFakeTimers();
+		const window = new Window({
+			url: 'http://127.0.0.1/',
+			settings: { enableJavaScriptEvaluation: true }
+		});
+		const doc = window.document;
+		const title = (id: string) =>
+			`<button type="button" class="open" data-feature="${id}" data-read>F${id}</button>`;
+		const held = ['1', '2', '3', '9']
+			.map((id) => `<div data-drawer="${id}"><h2>#${id} F${id}</h2></div>`)
+			.join('');
+		// #2 is named once more on #3's card, as a Feature it waits on, which is no place in the list
+		doc.body.innerHTML = `<main id="panels"><section data-list="Your move">${title('1')}${title('2')}<p class="waits">${title('2')}</p>${title('3')}</section><section data-list="Done">${title('9')}</section><div class="drawers" hidden>${held}</div></main>${FEATURE_DIALOG}`;
+		// happy-dom lays nothing out, so each title says it shows
+		for (const n of doc.querySelectorAll('[data-list], button.open'))
+			Object.defineProperty(n, 'offsetParent', { value: doc.body });
+		const fetch = vi.fn((url: string) =>
+			Promise.resolve({ ok: true, text: () => Promise.resolve(`<p>read ${url.slice(-1)}</p>`) })
+		);
+		const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
+		Object.assign(window, {
+			Idiomorph: morph,
+			FEATURE_PATH: '/feature',
+			fetch,
+			setTimeout: globalThis.setTimeout
+		});
+		window.eval(`${browserScript('morph').source};${browserScript('feature').source}`);
+		const by = (id: string) => element(doc.getElementById(id));
+		const press = (key: string) =>
+			by('feature').dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true }));
+
+		element(doc.querySelector('button.open')).click();
+		expect(by('feature-at').textContent).toBe('1 of 3 in Your move');
+		expect(by('feature-name').textContent).toBe('#1 F1');
+		expect(by('feature-previous').getAttribute('aria-disabled')).toBe('true');
+		expect(fetch).toHaveBeenCalledTimes(1);
+
+		by('feature-next').focus();
+		by('feature-next').click();
+		expect(by('feature-at').textContent).toBe('2 of 3 in Your move');
+		expect(doc.activeElement.id).toBe('feature-next');
+		press('j');
+		expect(by('feature-said').textContent).toBe('#3 F3, 3 of 3 in Your move');
+		expect(by('feature-next').getAttribute('aria-disabled')).toBe('true');
+		// at the end of the list a further step stays where it is
+		press('j');
+		expect(by('feature-at').textContent).toBe('3 of 3 in Your move');
+		expect(fetch).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(fetch.mock.lastCall?.[0]).toBe('/feature?id=3');
+		press('k');
+		expect(by('feature-at').textContent).toBe('2 of 3 in Your move');
+		window.close();
+		vi.useRealTimers();
+	});
+
+	it('is named by the Feature in its bar, and puts the focus on Close as it opens', () => {
+		expect(FEATURE_DIALOG).toMatch(/data-close[^>]* autofocus/);
+		expect(FEATURE_DIALOG).toMatch(/<dialog id="feature"[^>]*aria-labelledby="feature-name"/);
+	});
+
+	it('leaves out what the contract check found once the Feature was built, unless it found a fault', async () => {
+		const tracker = new FakeTracker('ann').add({
+			id: '7',
+			title: 'Fix the typo',
+			assignees: ['ann'],
+			body: criteria('gone')
+		});
+		const detail = await readFeature(tracker, '7', []);
+		expect(featurePanel(detail, links, '', false)).toContain('would build');
+		const built = featurePanel(detail, links, '', true);
+		expect(built).not.toContain('would build');
+		expect(built).not.toContain('Ticket contract');
+		const faulty = await readFeature(fakeTracker(), '1', []);
+		expect(featurePanel(faulty, links, '', true)).toContain('would not build');
 	});
 
 	it('says so in the panel, with a link to the Feature on the Tracker, when nightjar ui cannot be reached', async () => {

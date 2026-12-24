@@ -164,6 +164,20 @@ describe('a press of Keep this change or Undo it in the browser', () => {
 		};
 	}
 
+	it("says what a call did beside its own Feature's step alone, where the page holds several", async () => {
+		const p = page();
+		const line = (post: string) => `<p role="status" data-call-said="${post}"></p>`;
+		p.find('#other').outerHTML = line('/features/8/tripwire') + line('/features/9/tripwire');
+		p.press('keep');
+		p.answer(answers(200, { ok: true, said: 'Kept.' }));
+		const text = (id: string) => p.find(`[data-call-said="/features/${id}/tripwire"]`).textContent;
+		await vi.waitFor(() => {
+			expect(text('8')).toBe('package.json: Kept.');
+		});
+		expect(text('9')).toBe('');
+		p.window.close();
+	});
+
 	it('posts the file and the call as JSON, holds both buttons while it saves, then says what the call did', async () => {
 		const p = page();
 		p.press('keep');
