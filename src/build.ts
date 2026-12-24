@@ -1093,6 +1093,8 @@ async function startFeature(
 		setup.env,
 		(line) => deps.say(`${hash(id)}: ${line}`)
 	);
+	// whether the build put a guarded file back, as a commit no check has seen yet
+	let undone = false;
 	// a worktree that keeps a Session the usage limit cut off stays as it stands until that Session goes on
 	if ((await tree.cutNote()) === null) {
 		const caught = await catchUpMerged(deps, tree, id, note);
@@ -1100,7 +1102,7 @@ async function startFeature(
 		if (started === undefined && caught?.end === 'conflicts') {
 			return mergedClashStop(mergedClash(tree.at.base, 'catch-up'), caught.pull, tree.at.base);
 		}
-		await undoTripwires(deps, tree, id, note);
+		undone = await undoTripwires(deps, tree, id, note);
 		// a build that a request for changes starts, with no Go, is a revisit pass: it merges no base (docs/adr/0034)
 		if (started === undefined) {
 			// only a branch whose merged work is still not taken in is handed back for a clashing Base merge: one caught up earlier, or rebuilt from the base, keeps its Conflict fix
@@ -1165,6 +1167,7 @@ async function startFeature(
 		workflow,
 		show,
 		blocked,
+		undone,
 		started
 	);
 	where.now = () => run.whereabouts();
@@ -1255,21 +1258,22 @@ async function refuseGo(
 	return { kind: 'nothing', waiting: waiting(tickets, built) };
 }
 
-// A person pressed Undo it on a Tripwire on the Feature page (docs/adr/0064): before setup, the Preflight or any Ticket, the build puts each file they asked to undo back as its base has it, as one commit of its own, and the Logbook says the undo landed, which settles the call. The push after the build's Tickets takes the commit to the draft.
+// A person pressed Undo it on a Tripwire on the Feature page (docs/adr/0064): before setup, the Preflight or any Ticket, the build puts each file they asked to undo back as its base has it, as one commit of its own, and the Logbook says the undo landed, which settles the call. The push after the build's Tickets takes the commit to the draft. Returns whether it made a commit, which the build checks when no Ticket is left to do so.
 async function undoTripwires(
 	deps: Pick<Deps, 'logbook' | 'say'>,
 	tree: Pick<Worktree, 'at' | 'undoFiles'>,
 	feature: ItemId,
 	note: Note
-): Promise<void> {
+): Promise<boolean> {
 	const { undo } = calledOnBranch(deps.logbook.read(feature) ?? [], tree.at.branch);
-	if (undo.length === 0) return;
+	if (undo.length === 0) return false;
 	const commit = await tree.undoFiles(undo);
 	deps.say(
 		`${hash(feature)}: ${commit === null ? 'nothing to undo in' : `undid the change to`} ${undo.join(', ')}${commit === null ? ', which already stood as the base has it' : `, as asked on the Feature page (${commit})`}`
 	);
 	for (const file of undo)
 		note({ kind: 'tripwireUndone', file, ...(commit === null ? {} : { commit }) });
+	return commit !== null;
 }
 
 // A person merged the branch's pull request, and the Feature still has Tickets to build: the base that holds the merge is taken in first, so the next draft holds only the new work and merging the base later clashes with nothing the branch already holds.
@@ -2121,6 +2125,8 @@ class FeatureRun {
 		private readonly show: ShowBuilding,
 		// what the Feature's Tickets wait on outside it, which the Status note, the comment and the draft name
 		private readonly blocked: readonly BlockedTicket[],
+		// whether this build put a guarded file back before its Tickets
+		private readonly undone: boolean,
 		private readonly started?: Asked
 	) {
 		this.startedAt = deps.now();
@@ -2190,6 +2196,7 @@ class FeatureRun {
 				await this.dropHeld('its Step did not run again');
 			}
 		}
+		if (last.kind === 'next' && !this.aborted) last = await this.checkUndo();
 		const later = at === 'allSteps' || at === 'feedback' || at === 'reviewRound';
 		while (!later && last.kind === 'next' && !this.aborted) {
 			const paused = this.dailyPause();
@@ -2220,6 +2227,39 @@ class FeatureRun {
 			}
 		}
 		return this.finish(last);
+	}
+
+	// The check on a guarded file put back (`undoTripwires`) when no Ticket is left to build: a Ticket's own check covers the undo, and with none the draft would say the check passed on a branch it never ran on. No Session wrote the undo, so a red check has none to resume for a fix round: the run ends on it and hands the Feature to a person. Tests the base fails too pass it, as they do a Ticket's check (docs/adr/0029).
+	private async checkUndo(): Promise<Step> {
+		if (!this.undone || this.built.size === 0) return NEXT;
+		if (nextTicket(this.tickets, this.built) !== null) return NEXT;
+		const { deps, setup, tree } = this;
+		deps.say(`${hash(this.feature.id)}: running the check on the undone change`);
+		// a Step after all Tickets may still have the Changelog entry to write, as in a Ticket's check
+		const env = checkEnv(envOf(setup), this.steps !== null);
+		const check = await deps.runCheck(setup.check, tree.at.folder, env);
+		if (this.aborted) return { kind: 'aborted' };
+		if (check.ok) return NEXT;
+		if (named(check)) {
+			const base = await tree.baseCommit();
+			const { run } = await deps.baseRuns.of(base, () => checkBase(deps, setup, base));
+			if (setup.signal?.aborted === true) return { kind: 'aborted' };
+			const { red, own } = byBase(check.failing ?? [], run);
+			if (own.length === 0) {
+				this.baseRed.set(base, new Set([...(this.baseRed.get(base) ?? []), ...red]));
+				return NEXT;
+			}
+		}
+		return {
+			kind: 'red',
+			tail: check.excerpt ?? check.tail,
+			rounds: 0,
+			...(check.broken === true ? { broken: true } : {}),
+			...(check.failing === undefined || check.failing.length === 0
+				? {}
+				: { failing: check.failing }),
+			commit: await tree.head()
+		};
 	}
 
 	// The Session a run before kept when the usage limit cut it off, held for this build to resume. One this build cannot resume is thrown away first, onto an attempt branch, so its work never joins another's: its note cannot be read, the Coding agent no longer has the Session on this machine, or its piece of work is not where the build goes next.

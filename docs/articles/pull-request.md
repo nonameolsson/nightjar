@@ -80,7 +80,7 @@ A Feedback round that starts [without a Go](#without-a-go) lifts no Tripwire. On
 
 **Keep this change** records your call in the Logbook as a `tripwireCall` entry, with the file, its content and who you are. The step is done. The next build raises no Tripwire for that file while it stays as it is. A later change to it raises the Tripwire again.
 
-**Undo it** records your call too. The next build first puts the file back as the branch's base has it, as a commit of its own (`Undo the change to …`), before setup or any Ticket. A file the base lacks is deleted. The step is done once that commit lands, and the Logbook records a `tripwireUndone` entry. Until then the page shows it as **Undo on the next build**. If a later Session writes the same change again, the Tripwire comes back.
+**Undo it** records your call too. The next build first puts the file back as the branch's base has it, as a commit of its own (`Undo the change to …`), before setup or any Ticket. A file the base lacks is deleted. When no Ticket is left to build, Nightjar runs the check on that commit, and a red check hands the Feature back. The step is done once that commit lands, and the Logbook records a `tripwireUndone` entry. Until then the page shows it as **Undo on the next build**. If a later Session writes the same change again, the Tripwire comes back.
 
 You can press the other button to change your call before the next build. The latest one holds. Both are writes from the page, refused from another site as the Fleet's are.
 

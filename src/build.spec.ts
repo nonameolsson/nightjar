@@ -18500,6 +18500,45 @@ describe('a Tripwire a person kept or undid on the Feature page', () => {
 		expect(bodyOf(world)).toContain('- `package.json`: a file the check reads');
 	});
 
+	it('runs the check on the undo when every Ticket is already built', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const { again, content } = await handedBack(world);
+		call(world, 'undo', content);
+		const before = world.checks.length;
+
+		await again();
+
+		expect(world.checks).toHaveLength(before + 1);
+		expect(handedCauses(world)).toEqual(['tripwire']);
+	});
+
+	it('hands the Feature back when the check fails on the undo, and never says it passed', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const { again, content } = await handedBack(world);
+		call(world, 'undo', content);
+		world.checkOk = false;
+
+		await again();
+
+		expect(handedCauses(world)).toEqual(['tripwire', 'check']);
+		expect(bodyOf(world)).toContain('## The check fails');
+		expect(bodyOf(world)).not.toContain('and the check passed');
+	});
+
+	it('passes the undo when the check fails only on tests the base fails too', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const { again, content } = await handedBack(world);
+		call(world, 'undo', content);
+		world.checkOk = false;
+		world.checkOutput = ' FAIL  src/base.spec.ts > is red on the base\n';
+		world.baseOutput = world.checkOutput;
+
+		await again();
+
+		expect(world.baseChecks).toHaveLength(1);
+		expect(handedCauses(world)).toEqual(['tripwire']);
+	});
+
 	it('undoes the file once: the build after the undo landed makes no second commit', async () => {
 		const world = touching({ 'package.json': PACKAGE });
 		const { again, content } = await handedBack(world);
