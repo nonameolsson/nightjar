@@ -120,7 +120,9 @@ describe('a cron time that is wrong', () => {
 		'*/x * * * *': /the step in "\*\/x"/,
 		'1//2 * * * *': /two steps/,
 		'1,,2 * * * *': /empty place/,
-		'0 0 30 2 *': /never comes due/
+		'0 0 30 2 *': /never comes due/,
+		// every object has one, so a name looked up on a plain object finds it
+		toString: /1 fields; a cron time has five/
 	};
 
 	for (const [expression, why] of Object.entries(refused)) {
