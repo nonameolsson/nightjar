@@ -3,7 +3,7 @@
 const HEADING = /^(#{1,6})\s/;
 const CRITERIA = /^(#{1,6})\s+Acceptance criteria\s*$/i;
 const CHECKBOX = /^\s*[-*]\s+\[[ xX]\]\s+\S/;
-const FENCE = /^\s*(```|~~~)/;
+const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 // the lines the build reads a Ticket's model and effort from (ticketLine), and its Takes
 const SETTING = /^(?:\*\*)?(Model|Effort|Takes):(?:\*\*)?(.*)$/i;
 const TAKES = /^(?:\*\*)?Takes:(?:\*\*)?(.*)$/i;
@@ -102,14 +102,29 @@ export function ticketSettings(body: string): { model?: string; effort?: string 
 	};
 }
 
+// Whether each line is part of a fenced code block, its fences too, as Markdown reads it: only the mark that opened a block closes it, at least as long and with nothing after it, so a block may show the other kind of fence. A block nobody closes runs to the end.
+export function inCode(lines: readonly string[]): boolean[] {
+	let open: string | null = null;
+	return lines.map((line) => {
+		const [, mark = '', after = ''] = FENCE.exec(line) ?? [];
+		if (open !== null) {
+			if (mark.startsWith(open) && after.trim() === '') open = null;
+			return true;
+		}
+		// backticks after backticks are code within a line, not a fence
+		if (mark === '' || (mark.startsWith('`') && after.includes('`'))) return false;
+		open = mark;
+		return true;
+	});
+}
+
 // Whether the lines hold an "Acceptance criteria" heading with a checklist item under it,
 // before the next heading of its level or above. A code block holds neither.
 export function hasAcceptanceCriteria(lines: readonly string[]): boolean {
-	let fenced = false;
+	const code = inCode(lines);
 	let under: number | null = null;
-	for (const line of lines) {
-		if (FENCE.test(line)) fenced = !fenced;
-		if (fenced) continue;
+	for (const [i, line] of lines.entries()) {
+		if (code[i] === true) continue;
 		const criteria = CRITERIA.exec(line);
 		if (criteria) {
 			under = criteria[1]?.length ?? 1;
@@ -124,13 +139,13 @@ export function hasAcceptanceCriteria(lines: readonly string[]): boolean {
 
 // What a body says under its "Acceptance criteria" heading, up to the next heading of its level or above, as Markdown; null when it has no such heading. A code block holds no heading.
 export function acceptanceCriteria(body: string): string | null {
-	let fenced = false;
+	const lines = body.replace(/\r\n/g, '\n').split('\n');
+	const code = inCode(lines);
 	let under: number | null = null;
 	const found: string[] = [];
-	for (const line of body.replace(/\r\n/g, '\n').split('\n')) {
-		if (FENCE.test(line)) fenced = !fenced;
-		const criteria = fenced ? null : CRITERIA.exec(line);
-		const heading = fenced ? null : HEADING.exec(line);
+	for (const [i, line] of lines.entries()) {
+		const criteria = code[i] === true ? null : CRITERIA.exec(line);
+		const heading = code[i] === true ? null : HEADING.exec(line);
 		if (under === null) {
 			if (criteria) under = criteria[1]?.length ?? 1;
 		} else if (heading && (heading[1]?.length ?? 1) <= under) break;
@@ -143,10 +158,10 @@ export function acceptanceCriteria(body: string): string | null {
 export function criteriaOf(body: string): string[] {
 	const text = acceptanceCriteria(body);
 	if (text === null) return [];
-	let fenced = false;
-	return text.split('\n').flatMap((line) => {
-		if (FENCE.test(line)) fenced = !fenced;
-		if (fenced || !CHECKBOX.test(line)) return [];
+	const lines = text.split('\n');
+	const code = inCode(lines);
+	return lines.flatMap((line, i) => {
+		if (code[i] === true || !CHECKBOX.test(line)) return [];
 		return [line.replace(/^\s*[-*]\s+\[[ xX]\]\s+/, '').trim()];
 	});
 }

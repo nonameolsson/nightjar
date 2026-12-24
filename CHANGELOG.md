@@ -10,6 +10,14 @@ Open **Settings** in the sidebar, change a field, read what will change and pres
 
 Feature: #1410. Decision: `docs/adr/0067-the-page-edits-settings-and-a-running-nightjar-picks-up-the-persons-own.md`.
 
+## 2026-12-24 — Fixed — Code blocks that show a fence in a Ticket
+
+Show one kind of code fence inside another in a Feature or a Ticket, and Nightjar still finds the headings and criteria after it.
+
+Before, a block in backticks that held a line of tildes, or the other way round, was read as if it never ended. Nightjar then said the Ticket had no acceptance criteria, or missed the Tickets below it. A schedule Source whose cron time is a word such as `toString` now gets the usual message about its five fields, in place of a crash.
+
+Feature: #1456.
+
 ## 2026-12-24 — Added — The properties Workflow
 
 Have a build find what must hold for every input your code can get, and try to break it with property tests.
