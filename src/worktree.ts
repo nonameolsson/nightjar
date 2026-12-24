@@ -479,7 +479,7 @@ export interface Worktree {
 	filesSince(before: string): Promise<string[]>;
 	// What the branch's commits change against its base, as the Tripwire check reads it: each file, sorted, with the id of its content at the head (null for one deleted), and each line the diff adds.
 	branchChanges(): Promise<BranchChanges>;
-	// One commit that puts each of `files` back as its base has it (`baseCommit`), deleting one the base lacks, as a person's Undo it on a Tripwire asks (docs/adr/0065); its short id, or null when every file already stood as its base.
+	// One commit that puts each of `files` back as its base has it (`baseCommit`), deleting one the base lacks, as a person's Undo it on a Tripwire asks (docs/adr/0066); its short id, or null when every file already stood as its base.
 	undoFiles(files: readonly string[]): Promise<string | null>;
 }
 

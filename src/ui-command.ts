@@ -91,7 +91,7 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 			limits: { stuckMs: person.stuckMinutes * 60_000, costlyShare: person.costlyShare },
 			// the lists are read only; its writes are a Signal the person presses on the Fleet (docs/adr/0021), which never assigns, comments or moves a Tracker state, and the boxes it ticks in a Status note (`notes`)
 			tracker: listsFrom(page),
-			// a pick or a Keep or Undo ticks its step in the Feature's Status note, an edit that notifies no one (docs/adr/0065)
+			// a pick or a Keep or Undo ticks its step in the Feature's Status note, an edit that notifies no one (docs/adr/0066)
 			notes: async () => {
 				const tracker = (await page()).hosts?.tracker;
 				if (tracker === undefined) throw new Error('the page holds no Tracker');
