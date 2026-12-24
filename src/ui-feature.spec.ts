@@ -541,8 +541,30 @@ describe('the panel script', () => {
 			for (const f of timers.splice(0)) f();
 		};
 		// one context for the three scripts, with the DOM's classes the drawer's checks name
+		// the browser's history, one entry on: `entries` is what each holds, `at` the one shown
+		const entries: unknown[] = [null];
+		let at = 0;
+		const go = (by: number) => {
+			at += by;
+			for (const f of on['window:popstate'] ?? []) f({ state: entries[at] });
+		};
+		const history = {
+			get state() {
+				return entries[at];
+			},
+			pushState: (state: unknown) => {
+				at += 1;
+				entries.splice(at, entries.length, state);
+			},
+			replaceState: (state: unknown) => {
+				entries[at] = state;
+			},
+			back: () => go(-1)
+		};
 		const context: Record<string, unknown> = {
 			...STAND_IN_DOM,
+			history,
+			addEventListener: listen('window'),
 			document: {
 				getElementById: (id: string) => byId[id],
 				querySelectorAll: (sel: string) => (sel === '[data-drawer]' ? held : [title]),
@@ -565,8 +587,24 @@ describe('the panel script', () => {
 		const refresh = () => {
 			runInNewContext('refreshDrawer()', context);
 		};
-		return { fire, title, dialog, content, fetch, top, held, refresh, later };
+		return { fire, title, dialog, content, fetch, top, held, refresh, later, history, entries, go };
 	};
+
+	it('keeps the open drawer as an entry of the history: Back closes it, Forward opens it again, and closing it steps back', () => {
+		const p = page(() => Promise.resolve('<h2>Saved views</h2>'));
+		p.fire('panels', 'click', { target: p.title });
+		expect(p.entries).toEqual([null, { drawer: '1' }]);
+		p.go(-1);
+		expect(p.dialog.open).toBe(false);
+		expect(p.history.state).toBe(null);
+		p.go(1);
+		expect(p.dialog.open).toBe(true);
+		expect(p.entries).toHaveLength(2);
+		// closed on the page: the entry it added is left, so the next Back leaves the page's own way
+		p.dialog.close();
+		expect(p.history.state).toBe(null);
+		expect(p.dialog.open).toBe(false);
+	});
 
 	it('opens the panel from a Feature title, reads it through the GET route, and closes it back to the title', async () => {
 		const p = page(() => Promise.resolve('<h2 id="feature-title">Saved views</h2>'));

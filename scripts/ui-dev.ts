@@ -2483,8 +2483,10 @@ const ui = await startUi({
 	// a Feature's Case file reads the same fake Tracker and Code host
 	remote: remoteFrom(page),
 	repos: () => repos,
-	// the Fleet's scenarios write their Signals to the fake Tracker, so their lines offer Stop, Give the Go and Take over and a press changes what the page shows
+	// the scenarios that ask for the Go write their Signals to the fake Tracker, so their lines offer Stop, Give the Go and Take over and a press changes what the page shows
 	...(scenario === 'fleet' ||
+	scenario === 'causes' ||
+	scenario === 'blocked' ||
 	scenario === 'many-repos' ||
 	scenario === 'sweep' ||
 	scenario === 'github-sweep'

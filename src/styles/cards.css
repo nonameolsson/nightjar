@@ -110,7 +110,8 @@ td .lastbuild { flex: none; }
 .now .facts .ask { color: var(--ask); font-weight: 500; }
 /* a fact of an open pull request: its own mark, so a conflict, red Pull checks and changes asked for read apart from green ones at a glance; those that stand in the way sit on their hue's wash, in Ink, with the mark in the hue */
 .pf { align-items: center; display: inline-flex; gap: var(--space-1); vertical-align: middle; white-space: nowrap; }
-.pf.ask { color: var(--ask); }
+/* 62% toward Ink, the mix the count pills use, so the words keep AA on their own wash */
+.pf.ask { color: color-mix(in oklab, var(--ask) 62%, var(--ink)); }
 .fm { flex: none; }
 .fm-fill { fill: currentColor; }
 .fm-ring { fill: none; stroke: currentColor; stroke-width: 1.5; }

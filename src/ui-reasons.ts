@@ -54,9 +54,15 @@ export const REASON_WORDS = {
 	noSignal: () => 'it has no Signal yet',
 	closedPull: () => 'its pull request closed without merging',
 	mergedLongAgo: (s) => mergedOn(s.at),
-	unlisted: () => 'the Tracker lists it nowhere (closed, not yours, or a Signal the Shelf skips)',
+	unlisted: () => 'the Tracker does not list it',
 	unknown: () => 'the Tracker is not read yet'
 } as const satisfies Readonly<Record<StandingReason | OffBoardReason, (s: Said) => string>>;
+
+// What may lie behind a reason the page cannot settle, longer than a line's cell has room for: the line's opened Builds say it
+export const REASON_MORE: Partial<Record<StandingReason | OffBoardReason, string>> = {
+	unlisted:
+		'The Tracker does not list this Feature: it is closed, assigned to someone else, or carries a Signal the Shelf skips.'
+};
 
 // The phrase for where a Feature is: its reason in words, with the Signal it carries and the day its pull request merged where the reason names them
 export function reasonText(p: Placed): string {

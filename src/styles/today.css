@@ -70,6 +70,9 @@
 .cfam h3 { align-items: center; border-bottom: 1px solid var(--line); color: var(--ink); display: flex; font-size: var(--text-base); font-weight: 600; gap: var(--space-4); margin: 0; padding: 0 var(--space-1_5) var(--space-2); }
 .fico { align-items: center; background: color-mix(in oklab, var(--h) 14%, var(--bg)); border-radius: 6px; display: inline-flex; flex: none; height: 22px; justify-content: center; width: 22px; }
 .fico::before { background: color-mix(in oklab, var(--h) 82%, var(--ink)); content: ""; height: 14px; mask: var(--ico) center / 14px 14px no-repeat; width: 14px; }
+/* a head with a button for every row of one Cause: the button at its right, over the rows' own */
+.cfhead { align-items: center; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: var(--space-1_5) var(--space-3); padding: 0 var(--space-1_5) var(--space-1_5) 0; }
+.cfhead h3 { border: 0; flex: 1; padding-bottom: 0; white-space: nowrap; }
 .cfam h3 .tally { margin-left: calc(-1 * var(--space-2)); }
 .cico { background: var(--h); height: 16px; justify-self: center; mask: var(--ico) center / 16px 16px no-repeat; width: 16px; }
 /* Your move's families: each a hue of the state set, so a family is found by its colour as well as its icon and name: what only the person can decide in Waiting on you's amber, code to fix in Fault red, the machine in blue, what was held for safety in purple, what nothing recorded in grey */
@@ -104,30 +107,30 @@
 .band[data-band="done"] .bico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='m5.5 8.25 1.75 1.75 3.25-3.5'/%3E%3C/svg%3E"); }
 .band[data-band="running"] .bico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='5.5'/%3E%3Cpath d='M8 2.5a5.5 5.5 0 0 1 0 11Z' fill='black'/%3E%3C/svg%3E"); }
 .cfam .rows { display: grid; }
-.yrow { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: var(--space-0_5) var(--space-4); grid-template-areas: "ico who move act"; grid-template-columns: 22px auto minmax(0, 1fr) auto; min-height: 40px; padding: var(--space-1_5); }
+.yrow { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: var(--space-0_5) var(--space-4); grid-template-areas: "ico who move act"; grid-template-columns: 22px minmax(9rem, 17rem) minmax(0, 1fr) auto; min-height: 40px; padding: var(--space-1_5); }
 .yrow .cico { grid-area: ico; }
 /* the whole row opens the drawer (src/browser/feature.ts), so the whole row is the target its hover fill shows */
 .yrow { cursor: pointer; }
 .yrow:hover { background: var(--surface-2); }
 .yrow p { margin: 0; }
-.yrow .who { grid-area: who; white-space: nowrap; }
+.yrow .who { grid-area: who; overflow-wrap: anywhere; }
 .yrow .who b { display: inline; font-size: var(--text-xs); margin: 0 var(--space-1_5) 0 0; }
 /* the row's move is a sentence, not the drawer's move box that shares its class: in Ink, as it is what the person came for; a lone row's Cause label leads it, in Ink semibold */
-.yrow .move { background: none; border: 0; border-radius: 0; color: var(--ink); font-size: var(--text-base); grid-area: move; margin: 0; overflow: hidden; padding: 0; text-overflow: ellipsis; white-space: nowrap; }
+.yrow .move { background: none; border: 0; border-radius: 0; color: var(--ink); font-size: var(--text-base); grid-area: move; line-height: 1.4; margin: 0; overflow-wrap: anywhere; padding: 0; text-wrap: pretty; }
 /* a Not building row has no drawer to read the rest in, so its reason and fix wrap and nothing of it is a target but its link */
 .yrow[data-not-building] { cursor: default; }
 .yrow[data-not-building]:hover { background: none; }
-.yrow[data-not-building] .move { white-space: normal; }
+/* the Build word stands off the title, so it never reads as its last word */
+.yrow .who .lastbuild { margin-left: var(--space-2); }
 .yrow .act { align-items: center; display: flex; gap: var(--space-1_5); grid-area: act; }
 .yrow .clabel { color: color-mix(in oklab, var(--h) 62%, var(--ink)); font-weight: 500; margin-right: var(--space-1); }
 /* the Cause's move after its label, in Muted, so what to do is read without a tooltip; cut with an ellipsis, the whole sentence in the line's tooltip */
-.yrow .move .cmove { color: var(--muted); font-size: var(--text-sm); margin-left: var(--space-1_5); }
+.yrow .move .cmove { color: var(--muted); font-size: var(--text-sm); }
 /* a hand-back of several steps says them, numbered, in place of its Cause's move */
-.yrow .move .hsteps { margin-left: var(--space-1_5); }
 .yrow .act .act { margin-left: 0; }
 /* Give the Go keeps its button here, given or held on its dashed edge (.go-held); every other act is plain */
-.yrow .act .act:not([aria-label^="Give the Go"], .go-held) { background: none; border: 0; box-shadow: none; color: var(--muted); font-size: var(--text-base); height: 28px; padding: 0 var(--space-1_5); }
-.yrow .act .act:not([aria-label^="Give the Go"], .go-held):hover { background: var(--surface-3); color: var(--ink); }
+.yrow .act .act:not(.go, .go-held) { background: none; border: 0; box-shadow: none; color: var(--muted); font-size: var(--text-base); height: 28px; padding: 0 var(--space-1_5); }
+.yrow .act .act:not(.go, .go-held):hover { background: var(--surface-3); color: var(--ink); }
 .yrow.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
 /* what the run says before anything else: a Pause on Paper Wash with a Hairline and Ink words, a warning quieter still, on Paper in Muted. Neither takes a hue (a Pause notifies no one, so it is not Waiting on you's amber) and neither is any HUD framing: the Pause is told by two bars, the warning by a short bar, so shape and words say it, not colour */
 .notice { align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; display: flex; font-size: var(--text-base); gap: var(--space-2); padding: var(--space-2) var(--space-3); }
