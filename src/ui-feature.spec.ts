@@ -162,6 +162,16 @@ describe('the Feature detail panel', () => {
 			// 1 of the 3 open Tickets holds
 			expect(html).toContain('1 of 3 open Tickets meet the Ticket contract');
 			expect(html.indexOf('1 of 3')).toBeLessThan(html.indexOf('class="fold tickets"'));
+			// the two at fault are named over the folds, each with what it lacks, and the one that holds is not
+			const over = plain(html.split('<details class="fold spec"')[0] ?? '');
+			expect(over).toContain('It has no "Acceptance criteria" heading');
+			expect(over).toContain('It does not carry the ready Signal');
+			expect(
+				html
+					.split('class="atfault"')[1]
+					?.split('<details')[0]
+					?.match(/<li><p><b>/g)
+			).toHaveLength(2);
 		});
 
 		it('names a Model or Effort line with no value, and what is wrong with the Feature as a whole', async () => {
@@ -940,8 +950,11 @@ describe("a hand-back's steps", () => {
 		expect(
 			goWaitsFor(steps, [question], { picked: answered, called: new Set(['package.json']) })
 		).toBe(null);
-		// a hand-back of one step keeps its Go as it always had it
-		expect(goWaitsFor([{ cause: 'review' }], [question])).toBe(null);
+		// a lone question holds it too, until it has its pick
+		expect(goWaitsFor([{ cause: 'review' }], [question])).toBe('Pick a Choice first');
+		expect(goWaitsFor([{ cause: 'review' }], [question], { picked: answered })).toBe(null);
+		// a lone Tripwire does not: the Go is one of the ways to lift it
+		expect(goWaitsFor(steps.slice(1), [question])).toBe(null);
 		// a step only a build can settle does not hold it
 		expect(goWaitsFor([{ cause: 'check' }, { cause: 'note' }], [])).toBe(null);
 		// nor does a Ticket's question, which the person answers on the Tracker, where the page can't see it done

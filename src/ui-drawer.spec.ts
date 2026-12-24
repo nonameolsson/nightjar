@@ -14,7 +14,7 @@ import { StatusFile } from './status.js';
 import { renderPanels } from './ui.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type PullsKnown } from './ui-pulls.js';
-import { drawerIssues, issuesSummary, moveHeadline, trackHtml } from './ui-drawer.js';
+import { conflictStep, drawerIssues, issuesSummary, moveHeadline, trackHtml } from './ui-drawer.js';
 import { html } from './html.js';
 import { STYLE } from './ui-style.js';
 import { readUpcoming, type TrackerLists } from './ui-tracker.js';
@@ -210,6 +210,31 @@ describe('the drawer of each Feature', () => {
 		expect(html).toContain('class="mover nightjar"');
 	});
 
+	it('says that Nightjar is off or stopped, and how to start it, where it would else promise a build', async () => {
+		const t = tracker();
+		mine(t, '1', 'Shelved');
+		mine(t, '3', 'Queued', 'go');
+		const lists = await read(t);
+		// no status file: nothing runs
+		const off = page(lists);
+		const queued = drawerOf(off, '3');
+		expect(queued).toContain('Your move: start Nightjar');
+		expect(queued).toContain('Nightjar is off, so it builds this only once you start it.');
+		expect(queued).toContain('It is 1st in the Queue.');
+		expect(queued).toContain('data-copy="nightjar --watch"');
+		expect(queued).not.toContain('when a Slot is free');
+		expect(drawerOf(off, '1')).toContain('Nightjar is off, so the build starts once you start it.');
+		// a run whose process is gone
+		statusFile(true).doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		const stopped = renderPanels(
+			root,
+			readFactory(root, { now: () => at, alive: () => false }),
+			links,
+			lists
+		);
+		expect(drawerOf(stopped, '3')).toContain('Nightjar stopped, so it builds this only once');
+	});
+
 	it('holds the build in flight in the drawer of the Feature a Slot holds, and in no other', async () => {
 		statusFile().doing({
 			kind: 'building',
@@ -356,6 +381,49 @@ describe('the steps of the box', () => {
 		const reads = await handed(false);
 		expect(reads).not.toContain('data-tripwire-call');
 		expect(reads).toContain('name the file in the Feature, which lifts its Tripwire');
+	});
+
+	it('names the branch of a conflict, and leads to where it is settled', async () => {
+		expect(await handed(true)).toContain('Merge the base into <code>factory/5-x</code>');
+		const github = conflictStep('https://github.com/o/app/pull/7', undefined);
+		expect(github.acts).toContain('href="https://github.com/o/app/pull/7/conflicts"');
+		expect(github.acts).toContain('>Resolve on GitHub</a>');
+		const azure = 'https://dev.azure.com/o/app/_git/app/pullrequest/7';
+		expect(conflictStep(azure, undefined).acts).toContain(`href="${azure}"`);
+		expect(conflictStep(undefined, undefined).acts).toBe('');
+	});
+
+	it('says what a Go does while the Feature still waits on others, and offers it all the same', async () => {
+		statusFile().happened({
+			kind: 'needs-info',
+			feature: '5',
+			ticket: null,
+			why: 'its Tickets wait on other Features: #7, #8',
+			next: ['Give #7 the Go.'],
+			cause: 'question',
+			blocking: ['7', '8']
+		});
+		const t = tracker();
+		mine(t, '5', 'Waits', 'needsInfo');
+		const lists = await read(t);
+		const waitingOn = (ids: readonly string[]) =>
+			drawerOf(
+				page({
+					...lists,
+					last: lists.last === null ? null : { ...lists.last, blocking: new Map([['5', ids]]) }
+				}),
+				'5'
+			);
+		const both = waitingOn(['7', '8']);
+		expect(both).toContain(
+			'Give it once one of Features #7 and #8 has merged: until then, Nightjar hands the Feature straight back.'
+		);
+		expect(both).toContain('Give the Go on GitHub</a>');
+		// one merged, so some of its Tickets may build
+		expect(waitingOn(['8'])).toContain(
+			'Tickets of it wait on Feature #8: a new build leaves those'
+		);
+		expect(waitingOn([])).toContain('Once it merges, a new build takes the Feature on.');
 	});
 
 	it('lists the Open issues under the box, the person’s first, with code set as code', async () => {

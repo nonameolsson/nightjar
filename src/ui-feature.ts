@@ -116,8 +116,32 @@ function verdictHtml(ticket: Ticket, checks: TicketChecks, built: boolean): Html
 	return html`<p class="verdict bad">would not build</p>${faultsHtml(faults)}`;
 }
 
-// How many open Tickets meet the contract, and what is wrong with the Feature as a whole; of a Feature that was built, only where something is wrong
-function contractHtml(checks: TicketChecks, built: boolean): Html {
+// The most Tickets the contract's line names; the Tickets fold holds them all
+const AT_FAULT_MAX = 3;
+
+// The open Tickets that fail the contract, each with what it lacks, so the person sees which one to fix with every fold closed
+function atFaultHtml(tickets: readonly Ticket[], checks: TicketChecks, links: Links): Html {
+	const failing = tickets.filter((t) => (checks.tickets.get(t.id) ?? []).length > 0);
+	if (failing.length === 0) return html``;
+	const items = failing
+		.slice(0, AT_FAULT_MAX)
+		.map(
+			(t) =>
+				html`<li><p><b>${idHtml(t.id, links)}</b> ${escape(t.title)}</p>${faultsHtml(checks.tickets.get(t.id) ?? [])}</li>`
+		);
+	const left = failing.length - AT_FAULT_MAX;
+	const more =
+		left > 0 ? html`<li><p class="meta">and ${left} more, under Tickets</p></li>` : html``;
+	return html`<ul class="atfault">${joinHtml(items)}${more}</ul>`;
+}
+
+// How many open Tickets meet the contract, which ones do not, and what is wrong with the Feature as a whole; of a Feature that was built, only where something is wrong
+function contractHtml(
+	tickets: readonly Ticket[],
+	checks: TicketChecks,
+	built: boolean,
+	links: Links
+): Html {
 	const { meet, of } = tallyChecks(checks);
 	const whole = checks.feature.length === 0 ? html`` : faultsHtml(checks.feature);
 	if (of === 0 && whole === '') return html``;
@@ -127,7 +151,7 @@ function contractHtml(checks: TicketChecks, built: boolean): Html {
 			: html`${meet} of ${of} open ${of === 1 ? 'Ticket meets' : 'Tickets meet'} the Ticket contract`;
 	const good = meet === of && whole === '';
 	if (good && built) return html``;
-	return html`<p class="contract ${good ? 'ok' : 'bad'}">${text}</p>${whole}`;
+	return html`<p class="contract ${good ? 'ok' : 'bad'}">${text}</p>${whole}${atFaultHtml(tickets, checks, links)}`;
 }
 
 function ticketHtml(
@@ -176,7 +200,7 @@ export function featurePanel(
 	return (
 		title(feature.id, feature.title, links) +
 		(lone ? '<p class="sub">Lone issue: its body is both the spec and its one Ticket</p>' : '') +
-		contractHtml(checks, built) +
+		contractHtml(tickets, checks, built, links) +
 		foldHtml('Spec', '', spec) +
 		foldHtml(
 			'Tickets',
@@ -224,14 +248,16 @@ export function holdsTheGo(
 	return false;
 }
 
-// Why Give the Go waits, in the words a held Go says beside it ("Pick a Choice first"): the first step that holds it. Null where none does, and for a hand-back of one step, whose Go stands as it always has.
+// Why Give the Go waits, in the words a held Go says beside it ("Pick a Choice first"): the first step that holds it. Null where none does. A lone Tripwire holds nothing: a Go is one of the ways to lift it (docs/adr/0050), and with no step beside it the person who gives it has seen its file.
 export function goWaitsFor(
 	steps: readonly HandBackStep[],
 	open: readonly OpenIssue[],
 	settled?: Settled
 ): string | null {
-	if (steps.length < 2) return null;
-	const first = steps.find((s) => holdsTheGo(s, open, settled));
+	const lone = steps.length < 2;
+	const first = steps.find(
+		(s) => !(lone && s.cause === 'tripwire') && holdsTheGo(s, open, settled)
+	);
 	return first === undefined ? null : `${stepName(first, open).replace(/`/g, '')} first`;
 }
 

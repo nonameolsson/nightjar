@@ -183,7 +183,8 @@ import {
 import {
 	buildFacts,
 	causeStep,
-	CONFLICT_STEP,
+	conflictAct,
+	conflictStep,
 	drawerIssues,
 	endsWithoutGo,
 	goStep,
@@ -630,10 +631,18 @@ function heldBy(view: FactoryView): Held | null {
 		: null;
 }
 
+// How to start a run that is off or stopped
+const startIt = () => html`In this repo, run ${copyable('nightjar --watch')}`;
+
+// Why no new build starts now: held until the person acts, or a Pause that ends by itself; null while a run takes the Queue
+type Halt = Held | 'paused' | null;
+const haltOf = (view: FactoryView): Halt =>
+	heldBy(view) ?? (runState(view) === 'paused' ? 'paused' : null);
+
 // The run header's line for a run held until the person acts, in Waiting on you's amber and diamond, with what they do to start it again; nothing for a run that goes on by itself
 function heldHtml(held: Held | null): Html {
 	if (held === null) return html``;
-	const start = html`In this repo, run ${copyable('nightjar --watch')}`;
+	const start = startIt();
 	const said =
 		held === 'off'
 			? html`<b>Nightjar is off, so nothing is built until you start it.</b> ${start}`
@@ -1347,6 +1356,8 @@ interface PullLines {
 	readonly draft?: boolean;
 	readonly checks?: OpenFact['checks'];
 	readonly conflict?: boolean;
+	// its head branch, where it conflicts
+	readonly branch?: string;
 	// a trusted reviewer asked for changes and nothing is answering them: the person gives the Go
 	readonly changes?: boolean;
 }
@@ -1950,6 +1961,7 @@ function features(
 							...(read.draft === undefined ? {} : { draft: read.draft }),
 							...(read.checks === undefined ? {} : { checks: read.checks }),
 							...(read.conflict === true ? { conflict: true } : {}),
+							...(read.branch === undefined ? {} : { branch: read.branch }),
 							...(read.changes === true && !answering ? { changes: true } : {})
 						}
 					})
@@ -2622,22 +2634,46 @@ function detail(card: BuildingCard, links: Links): Html {
 }
 
 // The one move of a Feature that waits on nobody's answer, as the drawer's box says it: what happens next, and its action where the person has one
-function plainMove(card: Card, links: Links): Pick<MoveBox, 'headline' | 'body' | 'steps'> {
+function plainMove(
+	card: Card,
+	links: Links,
+	halt: Halt
+): Pick<MoveBox, 'headline' | 'body' | 'steps'> & { readonly who?: 'you' } {
 	const said = (text: string) => html`<p>${escape(text)}</p>`;
 	const nightjar = "Nightjar's move";
 	switch (card.answer?.standing) {
 		case 'shelf':
 			return {
 				headline: 'Your move',
-				body: html`${said('Nothing builds until you give it the Go.')}<div class="dacts">${giveTheGo(card, links)}</div>`
+				body: html`${said('Nothing builds until you give it the Go.')}${notRunning(halt)}<div class="dacts">${giveTheGo(card, links)}</div>`
 			};
 		case 'queue': {
+			const place = card.state === 'queue' ? card.place : undefined;
+			const queued = place === undefined ? '' : ` It is ${ordinal(place)} in the Queue.`;
+			// the drawer covers the run header's line, so a run that takes nothing from the Queue is said here too
+			if (halt === 'off' || halt === 'stopped')
+				return {
+					who: 'you',
+					headline: 'Your move: start Nightjar',
+					body: html`${said(`${halt === 'off' ? 'Nightjar is off, so it builds this only once you start it.' : 'Nightjar stopped, so it builds this only once you start it again.'}${queued}`)}<p>${startIt()}</p>`
+				};
+			if (halt === 'dailyLimit')
+				return {
+					headline: nightjar,
+					body: said(
+						`Nightjar is paused on your Daily limit, so no new build starts before tomorrow.${queued}`
+					)
+				};
 			if (card.answer.paused !== undefined)
 				return {
 					headline: nightjar,
 					body: said('Waits for the pause to end, then Nightjar builds it.')
 				};
-			const place = card.state === 'queue' ? card.place : undefined;
+			if (halt === 'paused')
+				return {
+					headline: nightjar,
+					body: said(`Nightjar is paused, and builds it once the pause ends.${queued}`)
+				};
 			return {
 				headline: nightjar,
 				body: said(
@@ -2660,6 +2696,12 @@ function plainMove(card: Card, links: Links): Pick<MoveBox, 'headline' | 'body' 
 				: { headline: 'Your move', body: said('Review the pull request, then merge it.') };
 	}
 }
+
+// Beside a Go that nothing would take now: that the run is off or stopped, and how to start it
+const notRunning = (halt: Halt): Html =>
+	halt === 'off' || halt === 'stopped'
+		? html`<p class="dline">Nightjar ${halt === 'off' ? 'is off' : 'stopped'}, so the build starts once you start it. ${startIt()}</p>`
+		: html``;
 
 // The facts on the line under the box's headline: its Cause's label, its pull request with what the Code host says of it, and how many Review rounds it had. A conflict is left out where a step says it (`conflicts`).
 function moveFacts(
@@ -2712,7 +2754,7 @@ const unrecordedName = (u: Unblock | null): string =>
 			: 'Do what only a person can';
 
 // The box of a Feature that waits on the person, on a hand-back (`back`) or for what the Code host says of its pull request: each Hand-back step in the order and the words of its row, a conflict where no step says it, then Give the Go, last. It is a short version of the box at the top of the Feature page, which it links to.
-function askedMove(card: WaitingCard | PullCard, links: Links): MoveBox {
+function askedMove(card: WaitingCard | PullCard, links: Links, halt: Halt): MoveBox {
 	const back = card.state === 'pull' ? card.back : card;
 	const pull = card.state === 'pull' ? card.url : card.pull?.url;
 	const handed = back?.handBack;
@@ -2759,6 +2801,7 @@ function askedMove(card: WaitingCard | PullCard, links: Links): MoveBox {
 					acts
 						.filter((a) => a === 'answer' || a === 'tracker')
 						.map((a) => trackerAct(a, u?.target ?? card.id, links))
+						.concat(step.cause === 'conflict' ? [conflictAct(pull)] : [])
 				);
 	};
 	const pressAlone = goAlone(cause) && asked.length === 1;
@@ -2780,10 +2823,14 @@ function askedMove(card: WaitingCard | PullCard, links: Links): MoveBox {
 			);
 	const read = card.state === 'pull' ? card.open : card.pullState?.open;
 	const conflicts = read?.conflict === true;
-	const extra = conflicts && !asked.some((s) => s.cause === 'conflict') ? [CONFLICT_STEP] : [];
+	const extra =
+		conflicts && !asked.some((s) => s.cause === 'conflict')
+			? [conflictStep(pull, read.branch)]
+			: [];
 	const before = [...steps, ...extra];
 	const gives = extra.length > 0 || !asked.every((s) => endsWithoutGo(s.cause));
 	const waits = blocked === null ? goWaitsFor(asked, open, back?.settled) : null;
+	const waitsOn = goComesBack(card, handed);
 	const again = links.canGo?.(card.id) === true ? null : handBackLine(handed);
 	const go = goStep({
 		act: waits === null ? giveTheGo(card, links, pressAlone ? cause : null) : heldGoHtml(waits),
@@ -2793,12 +2840,15 @@ function askedMove(card: WaitingCard | PullCard, links: Links): MoveBox {
 			again ??
 			(pressAlone
 				? (lines[0] ?? causeWords(cause).move)
-				: blocked !== null
-					? 'Once it merges, a new build takes the Feature on.'
-					: pull === undefined
-						? 'A new build takes the Feature on.'
-						: 'A new build works on the same branch and gets its Review rounds again.'),
-		...(pressAlone ? { before: reason } : {})
+				: waitsOn !== null
+					? waitsOn
+					: blocked !== null
+						? 'Once it merges, a new build takes the Feature on.'
+						: pull === undefined
+							? 'A new build takes the Feature on.'
+							: 'A new build works on the same branch and gets its Review rounds again.'),
+		...(pressAlone ? { before: reason } : {}),
+		after: notRunning(halt)
 	});
 	return {
 		who: 'you',
@@ -2815,14 +2865,26 @@ function askedMove(card: WaitingCard | PullCard, links: Links): MoveBox {
 	};
 }
 
+// What a Go does while the Feature still waits on Blocking Features, as the last read of the Tracker found them: it is offered, as a Blocking Feature is a notice and no hold (docs/adr/0007), but the step says what comes of it. A hand-back that recorded them stopped before any Session, so a Go is handed back again until one merges; of any other, the page knows only that some of its Tickets wait. Null once it waits on none.
+function goComesBack(card: WaitingCard | PullCard, handed: HandBack | undefined): string | null {
+	const ids = (card.waits ?? []).map((w) => w.id);
+	if (ids.length === 0) return null;
+	const names = `${ids.length === 1 ? 'Feature' : 'Features'} ${allOf(ids)}`;
+	const recorded = handed?.blocking ?? [];
+	const all = recorded.length > 0 && recorded.every((id) => ids.includes(id));
+	return all && card.state === 'waiting'
+		? `Give it once ${ids.length === 1 ? names : `one of ${names}`} has merged: until then, Nightjar hands the Feature straight back.`
+		: `Tickets of it wait on ${names}: a new build leaves those until ${ids.length === 1 ? 'it has' : 'they have'} merged.`;
+}
+
 const LOOK_INTO = 'Look into why the last build failed, then give the Go again.';
 
 // The drawer's box saying whose move it is and what the move is. Only a Feature Today counts in Your move has its steps and Waiting on you's amber.
-function moveHtml(card: Card, links: Links): Html {
+function moveHtml(card: Card, links: Links, halt: Halt): Html {
 	const asked =
 		(card.state === 'waiting' && card.answer?.standing === 'waiting') ||
 		(card.state === 'pull' && asksOfYou(card))
-			? askedMove(card, links)
+			? askedMove(card, links, halt)
 			: null;
 	const pull =
 		card.state === 'pull' || card.state === 'merged' ? card.url : (card.pull?.url ?? undefined);
@@ -2836,7 +2898,7 @@ function moveHtml(card: Card, links: Links): Html {
 	if (asked !== null) return moveBoxHtml({ ...asked, foot });
 	return moveBoxHtml({
 		who: card.answer?.next ?? null,
-		...plainMove(card, links),
+		...plainMove(card, links, halt),
 		facts: card.state === 'pull' ? moveFacts(card, null, card.url, false) : [],
 		foot
 	});
@@ -2894,7 +2956,7 @@ function buildSection(card: Card): Html {
 }
 
 // What the drawer shows of one Feature, from what the page already holds: its title, whose move it is, its Open issues, where it is, and what is known of its build, the one in flight when a Slot holds it. A Feature the page reads from the Tracker (`data-read`) has its spec, Tickets and Logbook added when the drawer opens; the Feature page the box links to has the Logbook of any other.
-function drawerHtml(card: Card, links: Links): Html {
+function drawerHtml(card: Card, links: Links, halt: Halt): Html {
 	const a = card.answer;
 	if (card.id === '' || a === undefined) return html``;
 	const title = html`<h2 class="dt"><b>${idHtml(card.id, links)}</b> ${card.title === undefined ? html`` : escape(card.title)}</h2>`;
@@ -2906,11 +2968,11 @@ function drawerHtml(card: Card, links: Links): Html {
 	const pull = card.state === 'pull' ? card.url : card.pull?.url;
 	const issues = drawerIssues(card.id, back?.handBack?.open ?? [], pull);
 	const waits = a.standing === 'waiting' || (card.state === 'pull' && asksOfYou(card));
-	return html`<div data-drawer="${escape(card.id)}">${title}${moveHtml(card, links)}${issues}${trackHtml(stageOf(card, a.standing), waits, STANDING_WORDS)}${build}</div>`;
+	return html`<div data-drawer="${escape(card.id)}">${title}${moveHtml(card, links, halt)}${issues}${trackHtml(stageOf(card, a.standing), waits, STANDING_WORDS)}${build}</div>`;
 }
 
 // The drawer's content for every Feature on the Board, kept out of sight in the page. Each event brings it again, so the build in flight stays live; the page's script copies the one a title opens into the drawer.
-function drawers(all: Features, links: Links): Html {
+function drawers(all: Features, links: Links, halt: Halt): Html {
 	const cards: Card[] = [
 		...all.building,
 		...all.waiting,
@@ -2924,7 +2986,7 @@ function drawers(all: Features, links: Links): Html {
 	for (const card of cards) {
 		if (seen.has(card.id)) continue;
 		seen.add(card.id);
-		out.push(drawerHtml(card, links));
+		out.push(drawerHtml(card, links, halt));
 	}
 	return html`<div class="drawers" hidden>${joinHtml(out)}</div>`;
 }
@@ -3243,17 +3305,21 @@ function unblock(card: WaitingCard, links: Links): Unblock | null {
 
 const onTracker = (links: Links) => links.tracker ?? 'the Tracker';
 
+// Ids as a sentence lists them: "#471", "#471 and #480"
+function allOf(ids: readonly string[]): string {
+	const names = ids.map(idText);
+	const last = names.at(-1) ?? '';
+	return names.length < 2 ? last : `${names.slice(0, -1).join(', ')} and ${last}`;
+}
+
 // The sentence of a Feature handed back with needs info because Tickets of it wait on Blocking Features, which names each one its build recorded: "Another Feature has to merge first: see to Feature #471, then give the Go again."; null for any other waiting Feature, which needs info alone does not tell from
 function blockedSentence(card: WaitingCard): string | null {
 	const ids = card.handBack?.blocking ?? [];
 	const first = card.waitingTickets[0];
 	if (ids.length === 0 || card.answer?.stranded !== undefined) return null;
 	if ((first?.why ?? card.why) !== NEEDS_INFO) return null;
-	const names = ids.map(idText);
-	const last = names.at(-1) ?? '';
-	const one = names.length === 1;
-	const list = one ? last : `${names.slice(0, -1).join(', ')} and ${last}`;
-	return `${one ? 'Another Feature has' : 'Other Features have'} to merge first: see to ${one ? 'Feature' : 'Features'} ${list}, then give the Go again.`;
+	const one = ids.length === 1;
+	return `${one ? 'Another Feature has' : 'Other Features have'} to merge first: see to ${one ? 'Feature' : 'Features'} ${allOf(ids)}, then give the Go again.`;
 }
 
 // What happened to a waiting Feature and the person's move, in one plain sentence: a Waiting card leads with it and the drawer's move box says the same, above its Next step. Only what the page already knows: a Blocking Feature, its recorded Cause's move, the kind of help a Signal asks for, else the failed build
@@ -4294,7 +4360,7 @@ function placedFeatures(
 	return { lists, all: withSettled(root, homeNameOf(root, fleet), code, all) };
 }
 
-// Each waiting Feature of several steps with what the person has done on them, so its card frees or holds Give the Go as its page does: the picks the page sent or the Code host shows, and the files with a Keep or Undo in its Logbook. A Feature that builds or lives in another repo has neither here, and its page takes neither, so its card holds no Go (docs/adr/0066).
+// Each waiting Feature whose steps a person settles on the page, with what the person has done on them, so its card frees or holds Give the Go as its page does: the picks the page sent or the Code host shows, and the files with a Keep or Undo in its Logbook. A Feature that builds or lives in another repo has neither here, and its page takes neither, so its card holds no Go (docs/adr/0066).
 function withSettled(
 	root: string,
 	home: string,
@@ -4304,7 +4370,7 @@ function withSettled(
 	const elsewhere = (card: WaitingCard) =>
 		[card.repo, repoOfItem(card.id)].some((r) => r != null && !sameRepo(r, home));
 	const mark = (card: WaitingCard): WaitingCard => {
-		// a lone step holds no Go, but its drawer says a pick or a call that is made
+		// a lone Review holds the Go until each Choice has its pick, and a lone Tripwire's drawer says a call that is made
 		const steps = cardSteps(card);
 		if (steps.length < 2 && !steps.some((s) => s.cause === 'review' || s.cause === 'tripwire'))
 			return card;
@@ -4422,7 +4488,7 @@ function drawPanels(
 			// the newest Survey, read again on each drawing, so one written while the page is open shows at the next
 			surveyTab(readNewestSurvey(root), { ...survey, links }),
 			// the drawer's content for every Feature, after the views, so it takes no room from the columns
-			drawers(all, links)
+			drawers(all, links, haltOf(view))
 		],
 		html`\n`
 	);

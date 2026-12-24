@@ -6,7 +6,7 @@ What each release of Nightjar added, improved and fixed. Each entry is one Featu
 
 Open a Feature in `nightjar ui` and see every step it asks of you, numbered, with the buttons beside them and Give the Go last.
 
-Keep, Undo and Give the Go work in the panel, and a merge conflict is a step of its own. The Open issues come next, yours first, one line each until you open them. The arrows at the top, or **j** and **k**, take you through the list you came from without closing the panel. The spec, the Tickets and the Logbook are folded, and a fold stays as you left it. See [the views of nightjar ui](docs/articles/ui.md).
+Keep, Undo and Give the Go work in the panel, and a merge conflict is a step of its own, with a link to where you settle it. Give the Go waits until you have answered the Review's questions. The panel also says when Nightjar is off, and names the Tickets that would not build. The Open issues come next, yours first, one line each until you open them. The arrows at the top, or **j** and **k**, take you through the list you came from without closing the panel. The spec, the Tickets and the Logbook are folded, and a fold stays as you left it. See [the views of nightjar ui](docs/articles/ui.md).
 
 ## 2026-12-24 — Added — The properties Workflow
 

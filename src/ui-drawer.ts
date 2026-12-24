@@ -211,11 +211,24 @@ export function causeStep(
 }
 
 // The draft conflicts with its base while the hand-back asks something else: a step of its own, so nobody tries to merge it first
-export const CONFLICT_STEP: DrawerStep = {
+export const conflictStep = (pull: string | undefined, branch: string | undefined): DrawerStep => ({
 	name: html`Merge the base branch in`,
 	beside: html` ${factChip('conflict')}`,
-	body: line(html`The pull request conflicts with its base, so it cannot merge as it is.`)
-};
+	body: line(
+		html`The pull request conflicts with its base, so it cannot merge as it is. ${branch === undefined ? html`Merge the base into its branch and settle the conflict.` : html`Merge the base into <code>${escape(branch)}</code> and settle the conflict.`}`
+	),
+	acts: conflictAct(pull)
+});
+
+// Where a conflict is settled: GitHub's own page for it, else the pull request, which lists the files; nothing with no pull request known
+export function conflictAct(pull: string | undefined): Html {
+	if (pull === undefined || !safeUrl(pull)) return html``;
+	const github = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+$/.test(pull);
+	const [href, words] = github
+		? [`${pull}/conflicts`, 'Resolve on GitHub']
+		: [pull, 'See the conflict'];
+	return html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} data-place="pull">${escape(words)}</a>`;
+}
 
 // Give the Go, last: held with why while a step before it is open (`held`), else what a new build does with it
 export function goStep(o: {
@@ -223,12 +236,15 @@ export function goStep(o: {
 	readonly held: boolean;
 	readonly line: string;
 	readonly before?: Html;
+	// what else stands between the Go and a build, as that Nightjar is off
+	readonly after?: Html;
 }): DrawerStep {
 	return {
 		name: html`Give the Go`,
 		body: joinHtml([
 			o.before ?? html``,
-			line(o.held ? html`The Go comes after the steps above.` : inline(o.line))
+			line(o.held ? html`The Go comes after the steps above.` : inline(o.line)),
+			o.held ? html`` : (o.after ?? html``)
 		]),
 		acts: o.act
 	};

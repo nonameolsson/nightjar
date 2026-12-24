@@ -1601,12 +1601,16 @@ function moveHtml(
 			)
 		);
 	else {
+		// a Go before each Choice has its pick builds without the person's answer (docs/adr/0066), so it is held here as in the drawer
+		const waits = goWaitsFor([{ cause: 'review' }], open, settledOf(go));
 		const name =
-			button !== ''
-				? button
-				: tracker !== undefined && /^https:\/\//.test(tracker.url)
-					? html`<a class="ext lb-to" href="${escape(tracker.url)}" target="_blank" rel="noopener noreferrer" data-place="tracker">${escape(`${label} on ${tracker.name}`)}<span class="sr"> (opens in a new tab)</span></a>`
-					: html`<strong>${escape(label)}</strong>`;
+			waits !== null
+				? heldGoHtml(waits)
+				: button !== ''
+					? button
+					: tracker !== undefined && /^https:\/\//.test(tracker.url)
+						? html`<a class="ext lb-to" href="${escape(tracker.url)}" target="_blank" rel="noopener noreferrer" data-place="tracker">${escape(`${label} on ${tracker.name}`)}<span class="sr"> (opens in a new tab)</span></a>`
+						: html`<strong>${escape(label)}</strong>`;
 		const line = reviewChoices(open).find((c) => c.id === 'giveGo')?.line ?? '';
 		// at the limit a `--watch` run would start a round from the picks but for it, so the Go's line says why it is needed
 		const limited =

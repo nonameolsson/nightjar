@@ -174,6 +174,10 @@ li[data-step="done"] .dsaid { color: var(--built); }
 #feature .contract.ok, #feature .verdict.ok { color: var(--built); }
 #feature .contract.bad, #feature .verdict.bad { color: var(--fault); }
 #feature .verdict { font-size: var(--text-xs); }
+/* the Tickets that fail the contract, named under its line, so no fold hides which one to fix */
+#feature .atfault { font-size: var(--text-sm); list-style: none; margin: 0 0 var(--space-3); padding: 0; }
+#feature .atfault p { margin: 0; }
+#feature .atfault li b { color: var(--muted); font-weight: 400; margin-right: var(--space-1_5); }
 #feature ul.faults { color: var(--fault); font-size: var(--text-sm); list-style: disc; margin: var(--space-0_5) 0 var(--space-1); padding-left: 1.4em; }
 .criteria summary { color: var(--muted); cursor: pointer; font-size: var(--text-xs); min-height: 24px; padding: var(--space-0_5) 0; }
 .criteria summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
