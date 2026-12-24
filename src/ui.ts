@@ -176,6 +176,8 @@ import {
 	featureAnswer,
 	goWaitsFor,
 	heldGoHtml,
+	openStepFor,
+	stepFiles,
 	stepsLineHtml,
 	type Settled
 } from './ui-feature.js';
@@ -2270,14 +2272,22 @@ const causeLabelHtml = (card: WaitingCard): Html =>
 // A Cause whose one step left is the Go: nothing to fix, answer or read first. Only there is Give the Go filled (DESIGN.md, The One Filled Button Rule), so the buttons that say "just press this" stand out from those a fix comes before.
 const goAlone = (cause: Cause | null) => cause === 'passing';
 
+// What the armed button asks for a Cause held for safety, so the second press answers for the hold itself (Laws of UX: Mental Model); every other Cause asks the plain "Give the Go?"
+const GO_ASKS: Partial<Record<Cause, string>> = {
+	tripwire: 'Tripwires read? Give the Go',
+	secretFound: 'Secret removed? Give the Go'
+};
+
 // Give the Go, one look and one behaviour wherever a Feature is drawn: a button that asks on the first press and gives the Go on the second (src/browser/go.ts), as the Fleet's does, with its result beneath it. Where the page cannot give it (it writes nothing to the Tracker, or the Feature may not take it now) it is a link to the Feature on the Tracker that says where it leads; none for a Tracker the page cannot link to.
 function giveTheGo(card: FeatureCard, links: Links, cause: Cause | null = null): Html {
 	if (card.id === '') return html``;
 	const id = idText(card.id);
 	const alone = goAlone(cause) ? ' data-alone' : '';
+	const asks = cause === null ? undefined : GO_ASKS[cause];
+	const ask = asks === undefined ? html`` : html` data-cask="${escape(asks)}"`;
 	if (links.canGo?.(card.id) === true) {
 		const named = card.title === undefined || card.title === '' ? id : `${id}, ${card.title}`;
-		return html`<span class="goact"><button type="button" class="act go"${alone} data-cgo="${escape(card.id)}" data-cnamed="${escape(named)}" title="${escape(ACTION_WORDS.giveGo.hint)}" aria-label="${escape(`${ACTION_WORDS.giveGo.button} to ${named}`)}">${escape(ACTION_WORDS.giveGo.button)}</button><span class="fresult" data-cgosaid="${escape(card.id)}" hidden></span></span>`;
+		return html`<span class="goact"><button type="button" class="act go"${alone} data-cgo="${escape(card.id)}" data-cnamed="${escape(named)}"${ask} title="${escape(ACTION_WORDS.giveGo.hint)}" aria-label="${escape(`${ACTION_WORDS.giveGo.button} to ${named}`)}">${escape(ACTION_WORDS.giveGo.button)}</button><span class="fresult" data-cgosaid="${escape(card.id)}" hidden></span></span>`;
 	}
 	const href = links.issue(card.id);
 	if (href === null) return html``;
@@ -2299,7 +2309,20 @@ interface ActsAt {
 	readonly settled?: Settled;
 	// a row of Today's Your move: where no other act leads and the Go is not the whole move, it leads with See why, which opens the drawer, so what to do first has a control and the Go never stands alone before a fix
 	readonly leads?: true;
+	// Give the Go added where the Cause's move ends with it and its acts leave it out (`endsWithGo`): on Today and in the drawer, which say that move whole. The Board and the Table keep the one act.
+	readonly goToo?: true;
 }
+
+// Whether a Cause's move ends with "then give the Go again" though its acts name no Go: a question or a Ticket to fix, settled on the Tracker, and a Review with no pull request to settle it on. The page can't see a question answered, so it holds no Go for one (docs/adr/0066).
+const endsWithGo = (cause: Cause, pull: boolean) =>
+	cause === 'question' || cause === 'contract' || (cause === 'review' && !pull);
+
+// What the button that opens the drawer is called, by what the drawer shows for the Cause
+const LEAD_WORDS: Partial<Record<Cause, string>> = {
+	review: 'See the Review',
+	note: 'Read the note',
+	tripwire: 'See the Tripwires'
+};
 
 // The acts of a hand-back of several steps: each step's acts (cause.ts) in the steps' order, each once, and Give the Go last, as the move that comes after them all (docs/adr/0066). A step that waits on Blocking Features has no question to answer, so it gives none.
 const stepActs = (steps: readonly HandBackStep[]): CauseAct[] => [
@@ -2329,14 +2352,18 @@ function causeActions(
 			? stepActs(steps)
 			: cause === 'unknown' && u !== null
 				? ['feature', 'answer']
-				: causeWords(cause).acts;
+				: at.goToo === true && endsWithGo(cause, at.pull !== undefined)
+					? [...causeWords(cause).acts, 'go']
+					: causeWords(cause).acts;
 	const ordered: readonly CauseAct[] = [
 		...acts.filter((act) => act !== 'go'),
 		...(at.alwaysPull === true && !acts.includes('pull') ? (['pull'] as const) : []),
 		...acts.filter((act) => act === 'go')
 	];
 	// why the Go waits, where an open step holds it, by what the person has done since the hand-back (`at.settled`)
-	const waits = blocked ? null : goWaitsFor(steps, at.open ?? [], at.settled);
+	const waits = blocked
+		? null
+		: (cause === 'review' ? openStepFor : goWaitsFor)(steps, at.open ?? [], at.settled);
 	const target = u?.target ?? card.id;
 	const href = target === '' ? null : links.issue(target);
 	const openFeature = (words: Html, label: Html = html``) =>
@@ -2378,8 +2405,8 @@ function causeActions(
 	const lead =
 		at.leads === true && !blocked && !goAlone(cause) && first === ''
 			? openFeature(
-					html`See why`,
-					html` aria-label="${escape(`See why ${idText(card.id)} waits on you`)}"`
+					html`${escape(LEAD_WORDS[cause] ?? 'See why')}`,
+					html` aria-label="${escape(LEAD_WORDS[cause] === undefined ? `See why ${idText(card.id)} waits on you` : `${LEAD_WORDS[cause]} of ${idText(card.id)}`)}"`
 				)
 			: first;
 	const given = joinHtml([lead, ...ordered.filter((act) => act === 'go').map(one)]);
@@ -2674,6 +2701,7 @@ function moveAction(card: Card, links: Links): Html {
 			const label = a.stranded === undefined ? html`` : html`<p>${escape(STRANDED)}</p>`;
 			const at = {
 				opens: false,
+				goToo: true as const,
 				...(waiting.pull === undefined ? {} : { pull: waiting.pull.url })
 			};
 			return html`${label}<p>${escape(remedyText(waiting, u))}</p>${waitingMore(waiting)}${waitingAction(waiting, u, links, at)}`;
@@ -3320,7 +3348,7 @@ function yourRow(
 					: html`<p class="move">${facts}</p>`
 				: steps !== ''
 					? html`<p class="move"><b class="clabel">${escape(causeWords(cause).label)}</b> ${steps}${facts}</p>`
-					: html`<p class="move" title="${escape(said.move)}"><b class="clabel">${escape(causeWords(cause).label)}</b>${said.why === '' ? html`` : html` <span class="cwhy">${withCode(said.why)}</span>`}${said.shared ? html`` : html` <span class="cmove">${escape(said.move)}</span>`}${facts}</p>`;
+					: html`<p class="move" title="${escape(said.move)}">${said.shared && said.why !== '' ? html`` : html`<b class="clabel">${escape(causeWords(cause).label)}</b>`}${said.why === '' ? html`` : html` <span class="cwhy">${withCode(said.why)}</span>`}${said.shared ? html`` : html` <span class="cmove">${escape(said.move)}</span>`}${facts}</p>`;
 	// Done's line names a pull request in Your move by its id and links here
 	const anchor = card.id === '' ? html`` : html` id="${yourRowId(card.id)}" tabindex="-1"`;
 	// its latest Build's mark and word after the title, as every Feature card shows it; nothing for one with no Build
@@ -3344,7 +3372,20 @@ const ROW_WHY_MAX = 110;
 function rowWhy(back: WaitingCard | undefined, failed?: string | null): string {
 	const open = back?.handBack?.open ?? [];
 	if (open.length > 0) return openIssuesSummary(open);
-	const line = (back?.handBack?.why ?? failed ?? '').trim().split('\n')[0]?.trim() ?? '';
+	const first = (back?.handBack?.why ?? failed ?? '').trim().split('\n')[0]?.trim() ?? '';
+	const cause = back === undefined ? 'unknown' : cardCause(back);
+	// a hold for safety names what it holds and is never cut: the files of its Tripwires, or where the secret is
+	if (back !== undefined && cause === 'tripwire') {
+		const files = [...new Set((back.handBack?.steps ?? []).flatMap((s) => stepFiles(s)))];
+		return files.length === 0
+			? first
+			: `It changes ${files.map((f) => `\`${f}\``).join(', ')}, which a Tripwire guards.`;
+	}
+	if (cause === 'secretFound') return first.replace(/^Nightjar could not push `[^`]*`: t/, 'T');
+	// the Preflight's lead says the Cause's label again
+	const line = first
+		.replace(/^Preflight: (?:questions|out of reach)\. /, '')
+		.replace('leaves these open', 'leaves questions open');
 	if (line.length <= ROW_WHY_MAX) return line;
 	// cut after a whole word, and never inside a name set as code
 	const cut = line.slice(0, ROW_WHY_MAX - 1).replace(/\s+\S*$/, '');
@@ -3423,6 +3464,7 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 		const action = waitingAction(c, unblock(c, links), links, {
 			opens: false,
 			leads: true,
+			goToo: true,
 			...(c.pull === undefined ? {} : { pull: c.pull.url })
 		});
 		const move = moveOf(cause, c);

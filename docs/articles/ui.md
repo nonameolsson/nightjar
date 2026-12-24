@@ -37,8 +37,8 @@ Tracker text shows as Markdown with its HTML stripped, so a body can't run anyth
 
 **Give the Go** starts a build. Today, the Board, the Table, the drawer and [the Fleet](fleet.md#stop-give-the-go-take-over) all have it.
 
-1. Press **Give the Go**. The button asks **Give the Go?**
-2. Press it again. Nightjar puts [`factory-go`](reference/signals.md#factory-go) on the Feature, in your name.
+1. Press **Give the Go**. The button asks **Give the Go?** For a Tripwire or a found secret it asks about that first, as in **Secret removed? Give the Go**.
+2. Press it again. A double-click counts as one press. Nightjar puts [`factory-go`](reference/signals.md#factory-go) on the Feature, in your name.
 
 Press Escape or click elsewhere to call it off. If your Tracker refuses, its reason shows beside the button.
 
@@ -78,16 +78,21 @@ Each row's buttons, at its right end:
 
 | Cause | Buttons |
 |---|---|
-| Question to answer | Answer, on the Tracker |
-| Out of reach, Ticket to fix | Open on the Tracker (as Open on GitHub) |
-| Review not satisfied, Pull checks red, Note to read | Open pull request, or See why when there is none |
+| Question to answer | Answer, on the Tracker, then Give the Go |
+| Out of reach | Open on the Tracker (as Open on GitHub) |
+| Ticket to fix | Open on the Tracker, then Give the Go |
+| Review not satisfied | Open pull request, or See the Review, then Give the Go when there is none |
+| Pull checks red | Open pull request |
+| Note to read | Open pull request, or Read the note when there is none |
 | Changes requested | Open pull request, Give the Go |
 | Check failed, Merge conflict, Tripwire | Open pull request, or See why when there is none, then Give the Go |
 | Machine problem, Stranded, Secret found | See why, Give the Go |
 | Passing fault | Give the Go |
 | Cause unknown | Answer, where [`needs-info`](reference/signals.md#needs-info) or [`ready-for-human`](reference/signals.md#ready-for-human) asks you |
 
-**See why** opens the drawer. It comes before Give the Go wherever there is something to fix first.
+**See why** opens the drawer. It comes before Give the Go wherever there is something to fix first. A Review, a note and a Tripwire name it for what it shows: See the Review, Read the note, See the Tripwires.
+
+After you give the Go, a line stands in the row's place for a few seconds. It names the Feature and its place in the Queue.
 
 Last comes **Not building**: each open item that carries the Go and that a run will not build, with the reason and the fix, as [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists them. These rows open no drawer. Their one button opens the item on the Tracker. When your Tracker cannot list the items that are not assigned to you, or the page could not read the list, the group says so. [A Feature isn't being built](troubleshooting.md#a-feature-isnt-being-built) says what to do about each reason.
 

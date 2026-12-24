@@ -315,8 +315,8 @@ describe('Today', () => {
 				{ family: 'held', heading: ['Held for safety', '1'], causes: ['secretFound'] },
 				{ family: 'unknown', heading: ['Cause unknown', '1'], causes: ['unknown'] }
 			]);
-			expect(yours.match(/<b class="clabel">Question to answer<\/b>/g)).toHaveLength(2);
-			// the move the two share is said once, over them, and each row says its own reason
+			// the label and the move the two share are said once, over them, and each row says its own reason
+			expect(yours).not.toContain('<b class="clabel">Question to answer</b>');
 			expect(
 				yours.match(/Answer the questions on the Tracker, then give the Go again\.<\/span>/g)
 			).toHaveLength(1);
@@ -505,7 +505,8 @@ describe('Today', () => {
 						yours.split(`<article class="yrow" data-id="${id}" `)[1]?.split('</article>')[0] ?? ''
 					).matchAll(/<(?:a|button)[^>]* class="act[^"]*"[^>]*>([^<]+)<\/(?:a|button)>/g)
 				].map((m) => m[1]);
-			expect(actsOf('21')).toEqual(['Answer']);
+			// the row says to give the Go after the answer, so it gives both
+			expect(actsOf('21')).toEqual(['Answer', 'Give the Go on GitHub']);
 			expect(actsOf('22')).toEqual(['Open on GitHub']);
 			// no draft to open: the reason first, then the Go, as something is to be fixed before it
 			expect(actsOf('23')).toEqual(['See why', 'Give the Go on GitHub']);
@@ -513,7 +514,7 @@ describe('Today', () => {
 			// a Passing fault leaves nothing to fix: the Go alone
 			expect(actsOf('25')).toEqual(['Give the Go on GitHub']);
 			// a Ticket that fails the contract is fixed on the Tracker, in its body, under the label Ticket to fix
-			expect(actsOf('27')).toEqual(['Open on GitHub']);
+			expect(actsOf('27')).toEqual(['Open on GitHub', 'Give the Go on GitHub']);
 			expect(yours).toMatch(
 				/<article class="yrow" data-id="27" data-cause="contract"[^>]*>[^]*?<b class="clabel">Ticket to fix<\/b>/
 			);
@@ -545,23 +546,71 @@ describe('Today', () => {
 				const row =
 					yours.split(`<article class="yrow" data-id="${id}" `)[1]?.split('</article>')[0] ?? '';
 				expect(row, id).not.toContain('pull request');
-				expect(row, id).toContain(`aria-label="See why #${id} waits on you">See why</button>`);
 			}
+			const lead = (id: string, words: string) =>
+				expect(yours, id).toContain(`aria-label="${words} of #${id}">${words}</button>`);
+			// the button says what the drawer shows
+			lead('31', 'See the Review');
+			lead('32', 'Read the note');
+			lead('33', 'See the Tripwires');
+			const review = yours.split('<article class="yrow" data-id="31" ')[1]?.split('</article>')[0];
+			expect(review).toContain('Give the Go on GitHub');
 		});
 
 		it('cuts a long recorded reason after a whole word, and never inside a name set as code', async () => {
 			const t = new FakeTracker('ann', () => at);
 			t.add({ id: '34', title: 'Keys', assignees: ['ann'], signals: ['human'] });
-			const why = `the push was refused, as the Code host found a secret on this branch in the file \`src/${'long'.repeat(20)}.ts\``;
+			const why = `the check failed on this branch, as the build could not read what it needs from the file \`src/${'long'.repeat(20)}.ts\``;
 			status().happened({
 				kind: 'needs-info',
 				feature: '34',
 				ticket: null,
 				why,
-				cause: 'secretFound'
+				cause: 'check'
 			});
 			const yours = bandOf(await page(new FakeCodeHost(), t, ['34'], GITHUB), 'yours');
-			expect(yours).toContain('found a secret on this branch in the file…</span>');
+			expect(yours).toContain('what it needs from the file…</span>');
+		});
+
+		it('names the file or the place a hold for safety is about, uncut, and leaves out a Preflight’s repeated lead', async () => {
+			const t = new FakeTracker('ann', () => at);
+			const s = status();
+			const place = `src/${'deep/'.repeat(20)}client.ts:12`;
+			const back = [
+				{
+					feature: '35',
+					cause: 'secretFound',
+					why: `Nightjar could not push \`factory/35-keys\`: the Code host's push protection found a secret in \`${place}\`.`
+				},
+				{
+					feature: '36',
+					cause: 'tripwire',
+					why: '1 Tripwire holds it for a person',
+					steps: [{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] }]
+				},
+				{
+					feature: '37',
+					cause: 'question',
+					why: 'Preflight: questions. Nightjar built nothing, as the Feature leaves these open.'
+				}
+			] as const;
+			for (const b of back) {
+				t.add({
+					id: b.feature,
+					title: `Feature ${b.feature}`,
+					assignees: ['ann'],
+					signals: ['human']
+				});
+				s.happened({ kind: 'needs-info', ticket: null, ...b });
+			}
+			const ids = back.map((b) => b.feature);
+			const yours = bandOf(await page(new FakeCodeHost(), t, ids, GITHUB), 'yours');
+			expect(yours).toContain(`found a secret in <code>${place}</code>.</span>`);
+			expect(yours).not.toContain('factory/35-keys');
+			expect(yours).toContain('It changes <code>package.json</code>, which a Tripwire guards.');
+			expect(yours).toContain(
+				'<span class="cwhy">Nightjar built nothing, as the Feature leaves questions open.</span>'
+			);
 		});
 
 		it('says a Cause unknown row’s recorded reason in place of a move that points at the drawer', async () => {

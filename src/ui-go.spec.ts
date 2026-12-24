@@ -28,12 +28,13 @@ function stage(answer: (feature: string) => { status: number; why?: string }, vi
 		get: () => document.body
 	});
 	const posted: string[] = [];
+	const timers: (() => void)[] = [];
 	const context = {
 		document,
 		HTMLElement: window.HTMLElement,
 		Element: window.Element,
 		addEventListener: window.addEventListener.bind(window),
-		setTimeout: () => 0,
+		setTimeout: (then: () => void) => timers.push(then),
 		clearTimeout: () => undefined,
 		localStorage: { getItem: () => null, setItem: () => undefined },
 		encodeURIComponent,
@@ -64,6 +65,11 @@ function stage(answer: (feature: string) => { status: number; why?: string }, vi
 	};
 	return {
 		posted,
+		// a click by pointer, the `detail`th of its run
+		press: async (sel: string, detail: number) => {
+			find(sel).dispatchEvent(new window.MouseEvent('click', { detail, bubbles: true }));
+			for (let i = 0; i < 6; i++) await new Promise((done) => setImmediate(done));
+		},
 		find,
 		click: async (sel: string) => {
 			find(sel).click();
@@ -73,6 +79,11 @@ function stage(answer: (feature: string) => { status: number; why?: string }, vi
 			document.activeElement.dispatchEvent(
 				new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
 			);
+		},
+		count: (sel: string) => document.querySelectorAll(sel).length,
+		// every wait the page set runs out
+		pass: () => {
+			for (const then of timers.splice(0)) then();
 		},
 		focused: () => document.activeElement.textContent,
 		// a live event draws the view again without the rows named
@@ -99,6 +110,44 @@ describe('Give the Go in place', () => {
 		await s.click('[data-cgo="1"]');
 		await s.click('[data-cgo="1"]');
 		expect(s.posted).toHaveLength(1);
+	});
+
+	it('takes a double-click for one press, which leaves the button asking', async () => {
+		const s = stage(taken);
+		await s.press('[data-cgo="1"]', 1);
+		await s.press('[data-cgo="1"]', 2);
+		expect(s.posted).toEqual([]);
+		expect(s.find('[data-cgo="1"]').textContent).toBe(ASK);
+		// two quick taps a browser counts apart are one press too, on the button for several as well
+		await s.press('[data-cgoall]', 1);
+		await s.press('[data-cgoall]', 1);
+		expect(s.posted).toEqual([]);
+		// a press after the pause gives it
+		await new Promise((done) => setTimeout(done, 550));
+		await s.press('[data-cgoall]', 1);
+		expect(s.posted).toHaveLength(2);
+	});
+
+	it('asks in the Cause’s own words where the button carries them', async () => {
+		const s = stage(taken);
+		s.find('[data-cgo="1"]').dataset.cask = 'Secret removed? Give the Go';
+		await s.click('[data-cgo="1"]');
+		expect(s.find('[data-cgo="1"]').textContent).toBe('Secret removed? Give the Go');
+	});
+
+	it('keeps the place of a row given the Go with a line that says so, and lets it go after a moment', async () => {
+		const s = stage(taken);
+		await s.click('[data-cgo="2"]');
+		await s.click('[data-cgo="2"]');
+		s.swap(['2']);
+		const line = s.find('.go-given');
+		expect(line.textContent).toBe(`${ACTION_WORDS.giveGo.done} to #2, Exports.`);
+		expect(line.nextElementSibling.getAttribute('data-id')).toBe('3');
+		// a further live event draws it once
+		s.swap([]);
+		expect(s.count('.go-given')).toBe(1);
+		s.pass();
+		expect(s.count('.go-given')).toBe(0);
 	});
 
 	it('calls the ask off on Escape, on a click elsewhere, and on a press of another', async () => {

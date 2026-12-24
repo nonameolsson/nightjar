@@ -110,6 +110,8 @@
 .band[data-band="done"] .bico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='m5.5 8.25 1.75 1.75 3.25-3.5'/%3E%3C/svg%3E"); }
 .band[data-band="running"] .bico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='5.5'/%3E%3Cpath d='M8 2.5a5.5 5.5 0 0 1 0 11Z' fill='black'/%3E%3C/svg%3E"); }
 .cfam .rows { display: grid; }
+/* a row just given the Go: a line as tall as the row was stands in its place for a moment, so nothing moves under the pointer */
+.go-given { align-items: center; border-bottom: 1px solid var(--line); color: var(--built); display: flex; font-size: var(--text-base); font-weight: 500; margin: 0; padding: var(--space-1_5) var(--space-1_5) var(--space-1_5) calc(var(--space-10) + var(--space-1)); }
 .yrow { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: var(--space-0_5) var(--space-4); grid-template-areas: "ico who move act"; grid-template-columns: 22px minmax(9rem, 17rem) minmax(0, 1fr) auto; min-height: 40px; padding: var(--space-1_5); }
 .yrow .cico { grid-area: ico; }
 /* the whole row opens the drawer (src/browser/feature.ts), so the whole row is the target its hover fill shows */

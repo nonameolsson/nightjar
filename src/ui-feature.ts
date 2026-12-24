@@ -212,7 +212,15 @@ export function goWaitsFor(
 	open: readonly OpenIssue[],
 	settled?: Settled
 ): string | null {
-	if (steps.length < 2) return null;
+	return steps.length < 2 ? null : openStepFor(steps, open, settled);
+}
+
+// The same for a hand-back of one step too: what a Go that a Review's row adds waits for.
+export function openStepFor(
+	steps: readonly HandBackStep[],
+	open: readonly OpenIssue[],
+	settled?: Settled
+): string | null {
 	const first = steps.find((s) => holdsTheGo(s, open, settled));
 	return first === undefined ? null : `${stepName(first, open).replace(/`/g, '')} first`;
 }
