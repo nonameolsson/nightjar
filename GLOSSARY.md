@@ -473,9 +473,9 @@ The box a page's **?** button opens: what that page is for, read from the **Arti
 _Avoid_: help, tooltip, Key, legend
 
 **Changelog**:
-`CHANGELOG.md`, shipped with Nightjar: what each release added, improved and fixed, as one **Changelog entry** per **Feature**, newest first (ADR 0057).
+`CHANGELOG.md` and the entry files in `changelog/`, shipped with Nightjar: what each release added, improved and fixed, as one **Changelog entry** per **Feature**, newest first (ADR 0057, ADR 0071).
 _Avoid_: release notes, history, news, what's new
 
 **Changelog entry**:
-One **Feature**'s section of the **Changelog**, written in the Feature's own pull request. It is Unreleased until a release ships it, and never edited after that. `docs/agents/changelog.md` is the rule for writing one.
+One **Feature**'s section of the **Changelog**, written in the Feature's own pull request. In the Nightjar repo it is a file of its own until a release moves it into `CHANGELOG.md`. It is Unreleased until a release ships it, and never edited after that. `docs/agents/changelog.md` is the rule for writing one.
 _Avoid_: changelog item, note, release note, change

@@ -1477,6 +1477,14 @@ const ENDED_WORDS = {
 	Record<Exclude<BuildState, 'queued' | 'building' | 'draftOpened'>, string>
 >;
 
+// The standing line of a Feature handed back for a merge conflict its pull request, `url`, no longer has: it says that in place of the hand-back, with no move to make on the conflict
+export const conflictGoneLine = (url: string): Html => {
+	const link = /^https:\/\//.test(url)
+		? html` <a class="act ext" href="${escape(url)}" target="_blank" rel="noopener noreferrer" data-place="pull">Open pull request<span class="sr"> (opens in a new tab)</span></a>`
+		: '';
+	return html`<p class="lb-standing lb-is-done">${stateIcon('done')}<strong>No conflict now</strong> <span>Its pull request no longer conflicts with its base branch.</span>${link}</p>`;
+};
+
 // The standing line of a Feature whose pull request merged: the merge leads, as the Board says it, and how the last build ended is history under it, with no choice left to make. A hand-back for its Review keeps its Open issues in a fold.
 export function mergedLine(
 	merged: MergedPull,

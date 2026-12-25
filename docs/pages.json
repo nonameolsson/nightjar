@@ -923,6 +923,7 @@
 		"pull-checks-your-ci-on-the-draft",
 		"talk-back-on-the-draft",
 		"until-you-step-in",
+		"what-a-fixs-check-passed-on",
 		"what-it-unlocks"
 	],
 	"the-cause": [
@@ -1054,6 +1055,7 @@
 		"today",
 		"try-the-factory",
 		"what-the-page-shows",
+		"when-a-merge-conflict-is-gone",
 		"your-move"
 	],
 	"unattended": ["a-pause-on-the-usage-limit", "keep-the-login", "run-unattended"],

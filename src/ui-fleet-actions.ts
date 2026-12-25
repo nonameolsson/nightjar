@@ -99,6 +99,8 @@ export interface RowContext {
 	readonly latest: boolean;
 	// the Feature's pull request merged
 	readonly merged: boolean;
+	// the Build asked for a merge conflict to be resolved, which the Code host now says is gone: no Go is asked for it
+	readonly conflictGone?: boolean;
 }
 
 // The actions offered on a Build's row. Give the Go only where the Feature has no Go and is not building, so it never starts a second Build beside one that runs or waits. Neither Give the Go nor Take over is offered on an earlier Build of a Feature, nor on a merged Feature, where they would act on work that is finished.
@@ -112,6 +114,7 @@ export function offeredActions(
 	if (!row.latest || row.merged) return actions;
 	if (
 		OFFERED.giveGo.includes(build.state) &&
+		row.conflictGone !== true &&
 		!context.goes.has(build.feature) &&
 		!context.building.has(build.feature)
 	)
@@ -159,6 +162,8 @@ export interface ActionRepo {
 	readonly builds: readonly Build[];
 	// where a Feature stands; null where it is on no Mat, or the page cannot place it
 	readonly standingOf: (feature: ItemId) => { readonly standing: string | null };
+	// whether a Build asked for a merge conflict the Code host now says is gone; left out, none did
+	readonly conflictGone?: (build: Build) => boolean;
 }
 
 // Whether the Fleet offers the action on the Feature now, as it draws its lines: `repos` are the repos the Fleet lists, `goes` the Features that carry the Go. Only the latest Build of a Feature in a repo offers an action, and a merged Feature none. The press names only a Feature, so any of its lines offering the action allows it. A Feature with no Build offers none, but Give the Go where it waits on the person (in Waiting on you, or in Pull request) with no Go: the Fleet's notice offers it to undo a Take over that took a Queued line, and with it the Feature's only Build, off the Fleet.
@@ -233,7 +238,8 @@ export const inSlots = (actions: readonly FleetAction[]): FleetAction[] =>
 const lineActions = (build: Build, repo: ActionRepo, context: ActionContext) =>
 	offeredActions(build, context, {
 		latest: true,
-		merged: repo.standingOf(build.feature).standing === 'merged'
+		merged: repo.standingOf(build.feature).standing === 'merged',
+		conflictGone: repo.conflictGone?.(build) === true
 	});
 
 // The actions the Fleet offers on the `nth` Build of a Feature in `repo`, one of the `repos` it lists, as the Session page's header offers them: its line's actions where that Build is the Feature's latest in the repo, and none on an earlier Build, nor on a Feature the repo has no such Build of. In the line's order (`inSlots`).

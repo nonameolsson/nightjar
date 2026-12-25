@@ -2,6 +2,14 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-25 — Fixed — A fix's draft says what its check passed on
+
+See in the pull request body when a Pull-check fix or Conflict fix passed its check only on flaky or already failing tests.
+
+Before, such a fix was pushed with no word about them, and the body could still say the Feature was complete. Now it lists them as a build does. Tests that also fail on your base branch mark the pull request not complete, so Nightjar leaves a draft as a draft. See [What a fix's check passed on](docs/articles/learn/talk-back.md#what-a-fixs-check-passed-on).
+
+Feature: #1463.
+
 ## 2026-12-25 — Improved — Today says what to do first, and lets you take a Go back
 
 Version: 0.10.10

@@ -104,6 +104,8 @@ export interface FleetRepo {
 	readonly pullFactsOf?: (feature: string) => readonly PullMark[];
 	// whether a Feature's open pull request asks of the person more than a review, as Today's Your move counts it; left out, a Feature in Pull request needs the person when its latest Build Failed or was Handed back
 	readonly pullAsksOf?: (feature: string) => boolean;
+	// whether a Build asked for a merge conflict the Code host now says is gone: its Feature leaves the Fleet as one whose draft opened does, and no Go is asked for it; left out, none did
+	readonly conflictGone?: (build: Build) => boolean;
 }
 
 // The person's two limits (their own config, beside `parallel`): how long a Building Build may write nothing before it is Stuck, and what share of its cap its running work may pass before it is Costly.
@@ -321,8 +323,10 @@ function shelve(lines: readonly Line[]): Shelved[] {
 }
 
 // Whether a Feature is still in play on the Fleet: its latest Build did not open its draft, its draft has not merged, and its issue is not closed on the Tracker. A Feature whose latest Build ended on a person (Failed, Handed back or Stopped) is settled once the Tracker shows its issue closed; one that is queued, building or paused stays, so the person can still Stop it. A settled Feature has nothing left for the Fleet to stop or start, so the Fleet leaves it to the Board, the Table and Measures.
-const inPlay = ({ feature, state }: Build, repo: FleetRepo): boolean => {
+const inPlay = (build: Build, repo: FleetRepo): boolean => {
+	const { feature, state } = build;
 	if (state === 'draftOpened' || repo.standingOf(feature).standing === 'merged') return false;
+	if (repo.conflictGone?.(build) === true) return false;
 	return !(WAITS_ON_YOU.includes(state) && repo.closedOf?.(feature) === true);
 };
 

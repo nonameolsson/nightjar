@@ -145,6 +145,59 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(html).toContain('<span class="state" data-yours>off</span>');
 	});
 
+	it('keeps whether a draft conflicts, or merges, and nothing while the Code host cannot say', async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '1');
+		for (const [said, kept] of [
+			['yes', true],
+			['no', false],
+			['unknown', undefined]
+		] as const) {
+			host.setConflict(pull, said);
+			await look(host);
+			expect(readPulls(pullsPath(root))?.open[0]?.conflict, said).toBe(kept);
+		}
+	});
+
+	it('keeps the same of a pull request the person marked ready, and asks nothing of another person’s', async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '1');
+		const theirs = await drafted(host, '40');
+		host.markReady(pull);
+		host.markReady(theirs);
+		const kept = () => readPulls(pullsPath(root))?.open.find((p) => p.url === pull.url);
+		host.setConflict(pull, 'yes');
+		await look(host);
+		expect(kept()).toMatchObject({ draft: false, conflict: true, branch: 'factory/1-x' });
+		host.setConflict(pull, 'no');
+		await look(host);
+		expect(kept()?.conflict).toBe(false);
+		host.setConflict(pull, 'unknown');
+		await look(host);
+		expect(kept()?.conflict).toBeUndefined();
+		expect(host.conflictReads.get(theirs.id)).toBeUndefined();
+	});
+
+	it('leaves the conflict of a pull request marked ready unknown where the read of it fails, or the Code host has none, and keeps the rest', async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '1');
+		host.markReady(pull);
+		host.setConflict(pull, 'no');
+		await look({
+			openPulls: host.openPulls,
+			nightjarDrafts: host.nightjarDrafts,
+			conflicts: () => Promise.reject(new Error('HTTP 502'))
+		});
+		const failed = readPulls(pullsPath(root));
+		expect(failed?.open).toMatchObject([{ url: pull.url, draft: false }]);
+		expect(failed?.open[0]?.conflict).toBeUndefined();
+		expect(failed?.fault?.why).toBe(`${pull.url}: HTTP 502`);
+		await look({ openPulls: host.openPulls, nightjarDrafts: host.nightjarDrafts });
+		const without = readPulls(pullsPath(root));
+		expect(without?.open[0]?.conflict).toBeUndefined();
+		expect(without?.fault).toBeUndefined();
+	});
+
 	it('takes the oldest open pull request of a Feature that has two, whatever order the Code host lists them in', async () => {
 		const host = new FakeCodeHost();
 		const older = await drafted(host, '1');

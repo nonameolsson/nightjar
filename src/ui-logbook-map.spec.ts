@@ -10,6 +10,7 @@ import {
 	callHtml,
 	aboutCard,
 	callsOf,
+	conflictGoneLine,
 	mergedLine,
 	partsOf,
 	reviewSaid,
@@ -2538,6 +2539,16 @@ describe('the checklist of the person’s Open issues, as another page draws it'
 		expect(drawn).toContain('Keep 1 MB');
 		expect(drawn).toContain(`href="${issue.replyUrl}"`);
 		expect(drawn).not.toMatch(/<form|data-send-all/);
+	});
+});
+
+describe('the standing line of a Feature whose merge conflict is gone', () => {
+	it('says so with its pull request, and asks for nothing', () => {
+		const line = String(conflictGoneLine('https://example.test/pull/9'));
+		expect(line).toContain('Its pull request no longer conflicts with its base branch.');
+		expect(line).toContain('href="https://example.test/pull/9"');
+		expect(line).not.toContain('Give the Go');
+		expect(String(conflictGoneLine('javascript:alert(1)'))).not.toContain('href');
 	});
 });
 
