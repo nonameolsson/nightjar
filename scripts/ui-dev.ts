@@ -822,7 +822,7 @@ const manyReview = {
 const reviewing =
 	scenario === 'review-handed' || scenario === 'review-many' || scenario === 'steps';
 const handedNow = scenario === 'review-many' ? manyReview : handedReview;
-// in `steps` the hand-back asks two moves (docs/adr/0065): the person's question first, then a Tripwire on `package.json`, which no Ticket named
+// in `steps` the hand-back asks two moves (docs/adr/0066): the person's question first, then a Tripwire on `package.json`, which no Ticket named
 const handBackSteps: HandBackStep[] = [
 	{ cause: 'review', issues: [1] },
 	{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'a1b2c3d' }] }
@@ -1093,7 +1093,9 @@ const file = new StatusFile({
 	// a pid that is alive, except in `stopped`
 	pid: scenario === 'stopped' ? 2 ** 22 : process.pid,
 	dailyUsd: 8,
-	watching: scenario === 'idle'
+	watching: scenario === 'idle',
+	// the default scenario's run was started with a flag over the mock config.json's `parallel`, so Settings says so beside Slots
+	...(scenario === 'building' ? { flags: { parallel: 3 } } : {})
 });
 
 file.happened({
@@ -2471,9 +2473,22 @@ const page = () =>
 	});
 // a stand-in's wait, as long as a call to the Code host takes
 const slowly = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+// Settings (/settings) reads a mock config.json, never the developer's own
+mkdirSync(join(root, 'nightjar'), { recursive: true });
+writeFileSync(
+	join(root, 'nightjar', 'config.json'),
+	JSON.stringify({
+		app: { id: 123456, keyFile: '/home/ann/.config/nightjar/app.pem' },
+		dailyUsd: 25,
+		parallel: 2,
+		usageReserve: 20
+	})
+);
+
 const ui = await startUi({
 	root,
 	now: clock,
+	env: { ...process.env, XDG_CONFIG_HOME: root },
 	// a one-shot read takes any free port, beside a dev server on its own
 	port: get === undefined ? Number(process.env.PORT ?? UI_PORT) : 0,
 	// the Code host, read-only, as `nightjar ui` opens it from factory.json's codeHost
@@ -2483,8 +2498,10 @@ const ui = await startUi({
 	// a Feature's Case file reads the same fake Tracker and Code host
 	remote: remoteFrom(page),
 	repos: () => repos,
-	// the Fleet's scenarios write their Signals to the fake Tracker, so their lines offer Stop, Give the Go and Take over and a press changes what the page shows
+	// the scenarios that ask for the Go write their Signals to the fake Tracker, so their lines offer Stop, Give the Go and Take over and a press changes what the page shows
 	...(scenario === 'fleet' ||
+	scenario === 'causes' ||
+	scenario === 'blocked' ||
 	scenario === 'many-repos' ||
 	scenario === 'sweep' ||
 	scenario === 'github-sweep'

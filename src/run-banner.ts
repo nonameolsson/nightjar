@@ -14,7 +14,7 @@ import {
 } from './limit.js';
 import { loginPauseData } from './login-pause.js';
 import type { FactoryView } from './status-reader.js';
-import { pauseOf } from './view-text.js';
+import { pauseOf, running } from './view-text.js';
 
 // Why the run is paused. `why` is the Pause in Nightjar's words as the run said them when it paused, and `until` is when the run tries again, null when that is not known. The rest is the Pause as data, null where the run did not say (a Pause that is no limit's, or a file from before Nightjar wrote it): which limit, its window and fill, the limit's own reset (an ISO time) and the work it cut off. With a `limit`, `pauseWords` says it again from this data, with "from now" counted from the client's own clock.
 export interface RunPause {
@@ -112,9 +112,19 @@ export function warningsOf(value: unknown): readonly LimitWarning[] {
 export const spendingOverageOf = (value: unknown): LimitWarning | null =>
 	warningsOf([value])[0] ?? null;
 
-// One thing a run says first: a Pause (the run holds still) or a warning (a window is nearly full, or the run spends past the plan, and it goes on).
+// The fault a file holds of the person's settings, as written; null for none, or for anything that is no text.
+export const settingsFaultOf = (value: unknown): string | null =>
+	typeof value === 'string' && value !== '' ? value : null;
+
+// What a run says while the person's config.json does not load: what it does meanwhile, and the fault.
+export const settingsFaultWords = (fault: string): string =>
+	`Your settings do not load, so this run goes on with the last ones that did. ${/[.!?]$/.test(fault) ? fault : `${fault}.`}`;
+
+// One thing a run says first: a Pause (the run holds still) or a warning (a window is nearly full, the run spends past the plan, or the person's settings do not load, and it goes on).
 export interface RunBanner {
 	readonly kind: 'pause' | 'warning';
+	// true on the warning that the person's config.json does not load, so the run goes on with the last settings that did; left out of any other
+	readonly settings?: true;
 	// true on the warning that the run already spends past the plan into paid overage, which `useOverage` allows; left out of a window nearly full and of a Pause, so a client can head it apart
 	readonly overage?: true;
 	// in Nightjar's words, ending in a full stop; the times are in the client's local time
@@ -122,7 +132,12 @@ export interface RunBanner {
 }
 
 // A Pause in words. One on a limit is `pauseWords`, said again from its data so "from now" counts from `now`. One that is no limit's, or a file from before Nightjar wrote the data, is the words the run gave, with when it goes on.
-function pauseText(pause: RunPause, now: Date, zone: string | undefined): string {
+function pauseText(
+	pause: RunPause,
+	now: Date,
+	zone: string | undefined,
+	daySpent: boolean
+): string {
 	if (pause.limit !== null)
 		return pauseWords(
 			{
@@ -136,7 +151,8 @@ function pauseText(pause: RunPause, now: Date, zone: string | undefined): string
 				...(pause.overageUsedUp === true ? { overageUsedUp: true } : {})
 			},
 			now,
-			zone
+			zone,
+			daySpent
 		);
 	const why = pause.why === '' ? 'The run is paused' : pause.why;
 	const said = /[.!?]$/.test(why) ? why : `${why}.`;
@@ -146,7 +162,18 @@ function pauseText(pause: RunPause, now: Date, zone: string | undefined): string
 	return `${said} The run goes on at ${localTime(until, now, zone)} (${fromNow(until.getTime() - now.getTime())}).`;
 }
 
-// What a run says first, Pause before warnings: its Pause, if it is paused, then the Claude login's Pause when it holds one the run's own does not say (a run waiting on it says it as its own), then the latest reading of each window that is nearly full and has not reset. Nothing while nothing is paused and no warning stands. `now` dates "from now" and "read … ago"; `zone` is an IANA time zone, the machine's by default.
+// A banner as the page draws it: a Pause on a limit the person sets carries that setting's key, so the page links to it. A client is not given it (`runBanners`).
+export interface PageBanner extends RunBanner {
+	readonly setting?: 'dailyUsd' | 'usageReserve';
+}
+
+// Claude's own usage limit is not the person's to set, and a Pause on overage is not one on either of these
+const settingOf = ({ limit }: RunPause): Pick<PageBanner, 'setting'> => {
+	if (limit === 'daily') return { setting: 'dailyUsd' };
+	return limit === 'reserve' ? { setting: 'usageReserve' } : {};
+};
+
+// What a run says first, Pause before warnings: its Pause, if it is paused, then the Claude login's Pause when it holds one the run's own does not say (a run waiting on it says it as its own), then the person's settings that do not load, then the latest reading of each window that is nearly full and has not reset. Nothing while nothing is paused and no warning stands. `now` dates "from now" and "read … ago"; `zone` is an IANA time zone, the machine's by default.
 export function runBanners(
 	read: {
 		readonly run: RunLife;
@@ -155,24 +182,44 @@ export function runBanners(
 		readonly loginPause?: RunPause | null;
 		// the run's latest reading of spending past the plan into paid overage, which `useOverage` allows; said while it stands
 		readonly spendingOverage?: LimitWarning | null;
+		// true where today's spend is at the Daily limit, so a Pause on another limit that resets today does not say the run goes on then
+		readonly daySpent?: boolean;
+		// why the person's config.json does not load, while the run goes on with the last settings that did
+		readonly settingsFault?: string | null;
 	},
 	now: Date,
 	zone?: string
 ): readonly RunBanner[] {
-	const banners: RunBanner[] = [];
+	return pageBanners(read, now, zone).map(({ setting: _setting, ...banner }) => banner);
+}
+
+function pageBanners(
+	read: Parameters<typeof runBanners>[0],
+	now: Date,
+	zone: string | undefined
+): readonly PageBanner[] {
+	const banners: PageBanner[] = [];
+	const daySpent = read.daySpent === true;
 	const own = read.run.state === 'paused' ? read.run.pause : null;
 	// the windows a Pause already says, so a warning of the same window is not said again
 	const said = new Set<string>();
 	if (own !== null) {
-		banners.push({ kind: 'pause', text: pauseText(own, now, zone) });
+		banners.push({ kind: 'pause', text: pauseText(own, now, zone, daySpent), ...settingOf(own) });
 		if (own.window !== null) said.add(own.window);
 	}
 	const login = read.loginPause ?? null;
 	const lapsed = login !== null && login.until !== null && Date.parse(login.until) <= now.getTime();
 	if (login !== null && !lapsed && own?.limit !== login.limit) {
-		banners.push({ kind: 'pause', text: pauseText(login, now, zone) });
+		banners.push({
+			kind: 'pause',
+			text: pauseText(login, now, zone, daySpent),
+			...settingOf(login)
+		});
 		if (login.window !== null) said.add(login.window);
 	}
+	const fault = read.settingsFault ?? null;
+	if (fault !== null)
+		banners.push({ kind: 'warning', settings: true, text: settingsFaultWords(fault) });
 	const over = read.spendingOverage ?? null;
 	if (over !== null && overageStands(over, now))
 		banners.push({ kind: 'warning', overage: true, text: overageWords(over, now, zone) });
@@ -186,13 +233,16 @@ export function runBanners(
 }
 
 // The banners of a page's own view of `.factory/`, through the same projection `readRun` gives a client, so the page shows what a client shows.
-export const bannersOf = (view: FactoryView, now: Date, zone?: string): readonly RunBanner[] =>
-	runBanners(
+export const bannersOf = (view: FactoryView, now: Date, zone?: string): readonly PageBanner[] =>
+	pageBanners(
 		{
 			run: lifeOf(view),
 			warnings: warningsOf(view.status?.warnings),
 			loginPause: loginPauseOfView(view),
-			spendingOverage: view.stopped ? null : spendingOverageOf(view.status?.spendingOverage)
+			spendingOverage: view.stopped ? null : spendingOverageOf(view.status?.spendingOverage),
+			daySpent: view.status !== null && view.status.spentTodayUsd >= view.status.dailyUsd,
+			// a run that ended goes on with no settings
+			settingsFault: running(view) ? settingsFaultOf(view.status?.settingsFault) : null
 		},
 		now,
 		zone

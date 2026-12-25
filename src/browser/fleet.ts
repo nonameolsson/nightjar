@@ -292,7 +292,11 @@ function showFleetResults() {
 }
 // says a sentence to a screen reader through the page's one live region, cleared first so the same words are read again
 function fleetSay(text: string) {
-	const region = document.getElementById ? document.getElementById('live') : null;
+	if (!document.getElementById) return;
+	// an open drawer is modal, so what is outside it is not read out: the drawer's own status says it then
+	const drawer = document.getElementById('feature');
+	const inside = drawer?.hasAttribute('open') === true && document.getElementById('feature-said');
+	const region = inside || document.getElementById('live');
 	if (!region) return;
 	region.textContent = '';
 	setTimeout(() => {
@@ -442,19 +446,20 @@ async function fleetWhy(res: Response): Promise<string> {
 }
 // posts one action on one Feature to the page's own server, and says how it went
 async function fleetPost(action: string, target: string): Promise<{ ok: boolean; text: string }> {
+	const failed = action === 'takeBack' ? TAKE_BACK.failed : String(FLEET_FAILED[action]);
 	try {
 		const res = await fetch(ACTION_PATH + action + '?feature=' + encodeURIComponent(target), {
 			method: 'POST'
 		});
 		const said = await fleetWhy(res);
 		return res.ok
-			? { ok: true, text: String(FLEET_DONE[action]) }
+			? { ok: true, text: action === 'takeBack' ? TAKE_BACK.done : String(FLEET_DONE[action]) }
 			: {
 					ok: false,
-					text: String(FLEET_FAILED[action]) + ': ' + (said || unansweredWhy(res.status))
+					text: failed + ': ' + (said || unansweredWhy(res.status))
 				};
 	} catch {
-		return { ok: false, text: String(FLEET_FAILED[action]) + ': ' + unansweredWhy(0) };
+		return { ok: false, text: failed + ': ' + unansweredWhy(0) };
 	}
 }
 // marks a line's buttons as waiting on a press's answer, which keeps focus on them, as a disabled button would drop it

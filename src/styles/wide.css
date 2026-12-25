@@ -1,6 +1,10 @@
 @container board (min-width: 1080px) {
 	/* the row scrolls sideways when its open Mats, each at least 15rem, do not fit: a Mat keeps a width its rows can be read in rather than squeezing as more open */
 	.mats { align-items: flex-start; flex-direction: row; gap: var(--space-3); overflow-x: auto; overscroll-behavior-x: contain; padding: var(--space-0_5) var(--space-0_5) var(--space-2); margin: calc(-1 * var(--space-0_5)) calc(-1 * var(--space-0_5)) 0; }
+	/* a Mat out of view past an edge fades there, so the cut one reads as more to scroll to */
+	.mats.more { mask-image: linear-gradient(to right, var(--ink) calc(100% - 56px), transparent); }
+	.mats.less { mask-image: linear-gradient(to left, var(--ink) calc(100% - 56px), transparent); }
+	.mats.less.more { mask-image: linear-gradient(to right, transparent, var(--ink) 56px, var(--ink) calc(100% - 56px), transparent); }
 	/* a Mat grows to share the row, but stops at a reading width (about 70 characters of a row's words), as a kanban column does: with one or two Mats open on a wide screen they stand at the left at that width and the rest of the panel stays empty, rather than a row's lines running 1300px across */
 	.mat { flex: 1 1 0; margin-bottom: 0; max-width: 32rem; min-width: 15rem; }
 	.mat[data-state] { order: 0; }

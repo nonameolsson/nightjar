@@ -1,4 +1,4 @@
-// The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009). It also holds the words of a hand-back's Hand-back steps, which a waiting card and the Feature page list, numbered, with Give the Go last (docs/adr/0065).
+// The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009). It also holds the words of a hand-back's Hand-back steps, which a waiting card and the Feature page list, numbered, with Give the Go last (docs/adr/0066).
 import { blockingStateWords, type BlockedTicket, type BlockingState } from './blocking-words.js';
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import type { HandBackStep } from './cause.js';
@@ -12,6 +12,7 @@ import type { Signal } from './signals.js';
 import { acceptanceCriteria } from './ticket-contract.js';
 import type { ItemId, Ticket } from './tracker.js';
 import { EXTERNAL, idHtml, safeUrl, type Links } from './ui-links.js';
+import type { CallMade } from './ui-logbook-map.js';
 import type { FeatureDetail } from './ui-tracker.js';
 import { idText } from './view-text.js';
 
@@ -107,16 +108,40 @@ function criteriaHtml(body: string): Html {
 const faultsHtml = (faults: readonly string[]) =>
 	html`<ul class="faults">${joinHtml(faults.map((f) => html`<li>${inline(f)}</li>`))}</ul>`;
 
-// Whether an open Ticket meets the Ticket contract, or what it lacks; a closed Ticket is not checked, as `nightjar doctor` skips it
-function verdictHtml(ticket: Ticket, checks: TicketChecks): Html {
+// Whether an open Ticket meets the Ticket contract, or what it lacks; a closed Ticket is not checked, as `nightjar doctor` skips it. Of a Feature that was built (`built`), only what is wrong: that it would build is no news.
+function verdictHtml(ticket: Ticket, checks: TicketChecks, built: boolean): Html {
 	const faults = checks.tickets.get(ticket.id);
 	if (faults === undefined) return html``;
-	if (faults.length === 0) return html`<p class="verdict ok">would build</p>`;
+	if (faults.length === 0) return built ? html`` : html`<p class="verdict ok">would build</p>`;
 	return html`<p class="verdict bad">would not build</p>${faultsHtml(faults)}`;
 }
 
-// How many open Tickets meet the contract, and what is wrong with the Feature as a whole
-function contractHtml(checks: TicketChecks): Html {
+// The most Tickets the contract's line names; the Tickets fold holds them all
+const AT_FAULT_MAX = 3;
+
+// The open Tickets that fail the contract, each with what it lacks, so the person sees which one to fix with every fold closed
+function atFaultHtml(tickets: readonly Ticket[], checks: TicketChecks, links: Links): Html {
+	const failing = tickets.filter((t) => (checks.tickets.get(t.id) ?? []).length > 0);
+	if (failing.length === 0) return html``;
+	const items = failing
+		.slice(0, AT_FAULT_MAX)
+		.map(
+			(t) =>
+				html`<li><p><b>${idHtml(t.id, links)}</b> ${escape(t.title)}</p>${faultsHtml(checks.tickets.get(t.id) ?? [])}</li>`
+		);
+	const left = failing.length - AT_FAULT_MAX;
+	const more =
+		left > 0 ? html`<li><p class="meta">and ${left} more, under Tickets</p></li>` : html``;
+	return html`<ul class="atfault">${joinHtml(items)}${more}</ul>`;
+}
+
+// How many open Tickets meet the contract, which ones do not, and what is wrong with the Feature as a whole; of a Feature that was built, only where something is wrong
+function contractHtml(
+	tickets: readonly Ticket[],
+	checks: TicketChecks,
+	built: boolean,
+	links: Links
+): Html {
 	const { meet, of } = tallyChecks(checks);
 	const whole = checks.feature.length === 0 ? html`` : faultsHtml(checks.feature);
 	if (of === 0 && whole === '') return html``;
@@ -125,7 +150,8 @@ function contractHtml(checks: TicketChecks): Html {
 			? html`no open Ticket to check against the Ticket contract`
 			: html`${meet} of ${of} open ${of === 1 ? 'Ticket meets' : 'Tickets meet'} the Ticket contract`;
 	const good = meet === of && whole === '';
-	return html`<p class="contract ${good ? 'ok' : 'bad'}">${text}</p>${whole}`;
+	if (good && built) return html``;
+	return html`<p class="contract ${good ? 'ok' : 'bad'}">${text}</p>${whole}${atFaultHtml(tickets, checks, links)}`;
 }
 
 function ticketHtml(
@@ -133,13 +159,14 @@ function ticketHtml(
 	own: ReadonlySet<ItemId>,
 	checks: TicketChecks,
 	links: Links,
-	blocking: readonly BlockedTicket[]
+	blocking: readonly BlockedTicket[],
+	built: boolean
 ): Html {
 	const state = ticket.open ? 'open' : 'closed';
 	const waits = readWaits(ticket, blocking);
 	return joinHtml([
 		html`<li class="${state}"><i class="egg ${ticket.open ? 'notStarted' : 'built'}"></i><p class="tk"><b>${idHtml(ticket.id, links)}</b> ${escape(ticket.title)} <small class="st">${state}</small></p>`,
-		verdictHtml(ticket, checks),
+		verdictHtml(ticket, checks, built),
 		signalsHtml(ticket.signals, links),
 		blockersHtml(ticket, own, links, waits),
 		joinHtml([...waits.values()].filter(known).map((b) => waitHtml(b, links))),
@@ -148,8 +175,17 @@ function ticketHtml(
 	]);
 }
 
-// The panel for a Feature read well: its spec, then its Tickets in Build order, then its Logbook (`logbook`, the section's markup, which the page reads from .factory/ and never from the Tracker).
-export function featurePanel(detail: FeatureDetail, links: Links, logbook = ''): string {
+// A section of the panel folded under its heading, with what it holds beside it. Each starts closed, so the person's move, over it, is what a drawer opens on; the key is how a live event finds it again.
+export const foldHtml = (name: string, count: string, body: Html, cls = name.toLowerCase()): Html =>
+	html`<details class="fold ${escape(cls)}" data-key="fold-${escape(cls)}"><summary><h3>${escape(name)}</h3>${count === '' ? html`` : html` <small>${escape(count)}</small>`}</summary>${body}</details>`;
+
+// The panel for a Feature read well: its spec, then its Tickets in Build order, then its Logbook (`logbook`, the section's markup, which the page reads from .factory/ and never from the Tracker), each a fold. `built`: a build of it is recorded, so the Ticket contract is said only where a Ticket fails it.
+export function featurePanel(
+	detail: FeatureDetail,
+	links: Links,
+	logbook = '',
+	built = false
+): string {
 	const { feature, tickets, checks, blocking } = detail;
 	const lone = feature.lone === true;
 	const own = new Set(tickets.map((t) => t.id));
@@ -160,15 +196,19 @@ export function featurePanel(detail: FeatureDetail, links: Links, logbook = ''):
 	const list =
 		tickets.length === 0
 			? html`<p class="empty">no Tickets yet</p>`
-			: html`<ol class="steps">${joinHtml(tickets.map((t) => ticketHtml(t, own, checks, links, blocking)))}</ol>`;
+			: html`<ol class="steps">${joinHtml(tickets.map((t) => ticketHtml(t, own, checks, links, blocking, built)))}</ol>`;
 	return (
 		title(feature.id, feature.title, links) +
 		(lone ? '<p class="sub">Lone issue: its body is both the spec and its one Ticket</p>' : '') +
-		contractHtml(checks) +
-		onTracker(feature.id, links) +
-		html`<section class="spec"><h3>Spec</h3>${spec}</section>` +
-		html`<section class="build"><h3>Tickets in Build order</h3>${list}</section>` +
-		logbook
+		contractHtml(tickets, checks, built, links) +
+		foldHtml('Spec', '', spec) +
+		foldHtml(
+			'Tickets',
+			tickets.length > 1 ? `${String(tickets.length)}, in Build order` : String(tickets.length),
+			list
+		) +
+		logbook +
+		onTracker(feature.id, links)
 	);
 }
 
@@ -188,9 +228,11 @@ export interface Settled {
 	readonly picked?: ReadonlySet<string> | null;
 	// the files a person has pressed Keep this change or Undo it on
 	readonly called?: ReadonlySet<string> | null;
+	// those calls, as the drawer says them beside each file
+	readonly calls?: ReadonlyMap<string, CallMade>;
 }
 
-// Whether a step holds Give the Go until it is settled (docs/adr/0065): the person's Open issues of a Review that have Choices, until each has a pick, and a Tripwire until each of its files has Keep or Undo. A Review's issue with no question to pick on can't be seen settled, and a Ticket's question is answered on the Tracker, where the page can't see it done, so neither holds anything, as on the Tracker (`settledSteps`, src/step-ticks.ts). Any other step only a build can settle, so it does not hold it either.
+// Whether a step holds Give the Go until it is settled (docs/adr/0066): the person's Open issues of a Review that have Choices, until each has a pick, and a Tripwire until each of its files has Keep or Undo. A Review's issue with no question to pick on can't be seen settled, and a Ticket's question is answered on the Tracker, where the page can't see it done, so neither holds anything, as on the Tracker (`settledSteps`, src/step-ticks.ts). Any other step only a build can settle, so it does not hold it either.
 export function holdsTheGo(
 	step: HandBackStep,
 	open: readonly OpenIssue[],
@@ -206,14 +248,16 @@ export function holdsTheGo(
 	return false;
 }
 
-// Why Give the Go waits, in the words a held Go says beside it ("Pick a Choice first"): the first step that holds it. Null where none does, and for a hand-back of one step, whose Go stands as it always has.
+// Why Give the Go waits, in the words a held Go says beside it ("Pick a Choice first"): the first step that holds it. Null where none does. A lone Tripwire holds nothing: a Go is one of the ways to lift it (docs/adr/0050), and with no step beside it the person who gives it has seen its file.
 export function goWaitsFor(
 	steps: readonly HandBackStep[],
 	open: readonly OpenIssue[],
 	settled?: Settled
 ): string | null {
-	if (steps.length < 2) return null;
-	const first = steps.find((s) => holdsTheGo(s, open, settled));
+	const lone = steps.length < 2;
+	const first = steps.find(
+		(s) => !(lone && s.cause === 'tripwire') && holdsTheGo(s, open, settled)
+	);
 	return first === undefined ? null : `${stepName(first, open).replace(/`/g, '')} first`;
 }
 
@@ -238,11 +282,18 @@ export function stepsLineHtml(
 		: html`<span class="hsteps">${line}</span>`;
 }
 
-// The panel's frame on the page, outside the panels each event replaces, so an event never closes it.
-export const FEATURE_DIALOG =
-	'<dialog id="feature" aria-label="Feature" aria-labelledby="feature-title"><div class="fp"><div class="fp-bar"><p class="dk">Feature</p><button type="button" class="close" data-close>Close</button></div><div id="feature-top"></div><div id="feature-body"></div></div></dialog>';
+const stepButton = (id: string, name: string, path: string): Html =>
+	html`<button type="button" class="fstep" id="${escape(id)}" aria-label="${escape(name)}"><svg aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="${escape(path)}"/></svg></button>`;
 
-// The drawer's script. The drawer slides over the columns from the right, and a Feature's title opens it. At its top it holds what the page already knows of the Feature (whose move it is, where it is, the build in flight), copied from the page's own markup and drawn again with each event. Below it, for a title that carries `data-read`, it holds the Feature's spec and Tickets, read from the Tracker as it opens. Close, Escape or a click beside it closes it, and focus goes back to the title.
+// The panel's frame on the page, outside the panels each event replaces, so an event never closes it. Its bar stays at the top as the panel scrolls: the previous and the next Feature of the list the drawer was opened from and where in it this one is, the Feature's name once its heading has scrolled under the bar, and Close, which takes the focus as the drawer opens. `feature-said` tells a screen reader what a step or a read of the Tracker brought.
+export const FEATURE_DIALOG: Html = joinHtml([
+	html`<dialog id="feature" aria-label="Feature" aria-labelledby="feature-name"><div class="fp"><div class="fp-bar">`,
+	html`<span class="fp-steps" id="feature-steps" hidden>${stepButton('feature-previous', 'Previous Feature', 'M2 8l4-4 4 4')}${stepButton('feature-next', 'Next Feature', 'M2 4l4 4 4-4')}<span class="fp-at" id="feature-at"></span></span>`,
+	html`<span class="fp-name" id="feature-name"></span><button type="button" class="close" data-close autofocus>Close</button></div>`,
+	html`<p class="sr" id="feature-said" role="status"></p><div id="feature-top"></div><div id="feature-body"></div></div></dialog>`
+]);
+
+// The drawer's script. The drawer slides over the columns from the right, and a Feature's title opens it. At its top it holds what the page already knows of the Feature (whose move it is, where it is, the build in flight), copied from the page's own markup and drawn again with each event. Below it, for a title that carries `data-read`, it holds the Feature's spec and Tickets, read from the Tracker as it opens. Close, Escape or a click beside it closes it, and focus goes back to the title. Its Previous and Next buttons, and j and k, go through the list the title is in; a Feature is read from the Tracker only once the person rests on it.
 // It sets the panel to the server's markup, which holds Tracker text only with its HTML stripped, or to text of its own. Wrapped in a function, so its names never meet the page's other scripts'.
 export const FEATURE_SCRIPT = joinScripts(serverValues({ FEATURE_PATH }), browserScript('feature'));
 
@@ -252,14 +303,16 @@ export async function featureAnswer(
 	read: (id: ItemId) => Promise<FeatureDetail>,
 	links: Links,
 	// the Feature's Logbook section, read from .factory/ as the panel opens; left out, the panel has none
-	logbook: (id: ItemId) => string = () => ''
+	logbook: (id: ItemId) => string = () => '',
+	// whether a build of the Feature is recorded
+	built: (id: ItemId) => boolean = () => false
 ): Promise<Answer> {
 	const id = search.get('id') ?? '';
 	if (id === '' || id.length > ID_MAX) {
 		return { status: 400, body: '<p class="fault" role="alert">no Feature named</p>' };
 	}
 	try {
-		return { status: 200, body: featurePanel(await read(id), links, logbook(id)) };
+		return { status: 200, body: featurePanel(await read(id), links, logbook(id), built(id)) };
 	} catch (fault) {
 		return { status: 502, body: featureFault(id, fault, links, logbook(id)) };
 	}

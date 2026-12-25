@@ -70,6 +70,9 @@
 .cfam h3 { align-items: center; border-bottom: 1px solid var(--line); color: var(--ink); display: flex; font-size: var(--text-base); font-weight: 600; gap: var(--space-4); margin: 0; padding: 0 var(--space-1_5) var(--space-2); }
 .fico { align-items: center; background: color-mix(in oklab, var(--h) 14%, var(--bg)); border-radius: 6px; display: inline-flex; flex: none; height: 22px; justify-content: center; width: 22px; }
 .fico::before { background: color-mix(in oklab, var(--h) 82%, var(--ink)); content: ""; height: 14px; mask: var(--ico) center / 14px 14px no-repeat; width: 14px; }
+/* a head with a button for every row of one Cause: the button at its right, over the rows' own */
+.cfhead { align-items: center; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: var(--space-1_5) var(--space-3); padding: 0 var(--space-1_5) var(--space-1_5) 0; }
+.cfhead h3 { border: 0; flex: 1; padding-bottom: 0; white-space: nowrap; }
 .cfam h3 .tally { margin-left: calc(-1 * var(--space-2)); }
 .cico { background: var(--h); height: 16px; justify-self: center; mask: var(--ico) center / 16px 16px no-repeat; width: 16px; }
 /* Your move's families: each a hue of the state set, so a family is found by its colour as well as its icon and name: what only the person can decide in Waiting on you's amber, code to fix in Fault red, the machine in blue, what was held for safety in purple, what nothing recorded in grey */
@@ -78,6 +81,9 @@
 .cfam[data-family="machine"] { --h: var(--blue); }
 .cfam[data-family="held"] { --h: var(--purple); }
 .cfam[data-family="unknown"] { --h: var(--gray); }
+/* Not building waits on the person as Answer or decide does, so it shares the amber, with an icon of its own on its head and rows: a skip mark, as a run passes it by */
+.cfam[data-family="unbuilt"] { --h: var(--ask); }
+.cfam[data-family="unbuilt"] :is(.fico, .cico) { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 3.5v9L10 8ZM12.5 3.5v9'/%3E%3C/svg%3E"); }
 /* each family's head icon and each Cause's icon: a 16px line drawing on the sidebar's 1.5 stroke, a mask in its family's hue, so no glyph stands in for an icon and the markup stays the row's words */
 .cfam[data-family="decide"] .fico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 2.5h7a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7.5L4.5 14v-2.5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2Z'/%3E%3C/svg%3E"); }
 .cfam[data-family="code"] .fico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5'/%3E%3C/svg%3E"); }
@@ -104,36 +110,48 @@
 .band[data-band="done"] .bico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='m5.5 8.25 1.75 1.75 3.25-3.5'/%3E%3C/svg%3E"); }
 .band[data-band="running"] .bico { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='5.5'/%3E%3Cpath d='M8 2.5a5.5 5.5 0 0 1 0 11Z' fill='black'/%3E%3C/svg%3E"); }
 .cfam .rows { display: grid; }
-.yrow { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: var(--space-0_5) var(--space-4); grid-template-areas: "ico who move act"; grid-template-columns: 22px auto minmax(0, 1fr) auto; min-height: 40px; padding: var(--space-1_5); }
+.go-given[hidden], .go-given .act[hidden] { display: none; }
+/* a row just given the Go: a line as tall as the row was stands in its place while the pointer or focus is near, so nothing moves under either, with Take it back at its end */
+.go-given { align-items: center; gap: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); color: var(--built); display: flex; font-size: var(--text-base); font-weight: 500; margin: 0; padding: var(--space-1_5) var(--space-1_5) var(--space-1_5) calc(var(--space-10) + var(--space-1)); }
+.yrow { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: var(--space-0_5) var(--space-4); grid-template-areas: "ico who move act"; min-height: 40px; padding: var(--space-1_5); }
 .yrow .cico { grid-area: ico; }
 /* the whole row opens the drawer (src/browser/feature.ts), so the whole row is the target its hover fill shows */
 .yrow { cursor: pointer; }
 .yrow:hover { background: var(--surface-2); }
 .yrow p { margin: 0; }
-.yrow .who { grid-area: who; white-space: nowrap; }
+.yrow .who { grid-area: who; overflow-wrap: anywhere; }
 .yrow .who b { display: inline; font-size: var(--text-xs); margin: 0 var(--space-1_5) 0 0; }
 /* the row's move is a sentence, not the drawer's move box that shares its class: in Ink, as it is what the person came for; a lone row's Cause label leads it, in Ink semibold */
-.yrow .move { background: none; border: 0; border-radius: 0; color: var(--ink); font-size: var(--text-base); grid-area: move; margin: 0; overflow: hidden; padding: 0; text-overflow: ellipsis; white-space: nowrap; }
-/* a Not building row has no drawer to read the rest in, so its reason and fix wrap and nothing of it is a target but its link */
+.yrow .move { background: none; border: 0; border-radius: 0; color: var(--ink); font-size: var(--text-base); display: block; grid-area: move; line-height: 1.4; margin: 0; overflow-wrap: anywhere; padding: 0; text-wrap: pretty; }
+/* a Not building row has no drawer to read the rest in, so its reason and fix wrap and nothing of it is a target but its links */
 .yrow[data-not-building] { cursor: default; }
 .yrow[data-not-building]:hover { background: none; }
-.yrow[data-not-building] .move { white-space: normal; }
+/* the Build word stands off the title, so it never reads as its last word */
+.yrow .who .lastbuild { margin-left: var(--space-2); }
 .yrow .act { align-items: center; display: flex; gap: var(--space-1_5); grid-area: act; }
 .yrow .clabel { color: color-mix(in oklab, var(--h) 62%, var(--ink)); font-weight: 500; margin-right: var(--space-1); }
-/* the Cause's move after its label, in Muted, so what to do is read without a tooltip; cut with an ellipsis, the whole sentence in the line's tooltip */
-.yrow .move .cmove { color: var(--muted); font-size: var(--text-sm); margin-left: var(--space-1_5); }
+/* what to do follows the label, in Ink; what its own build recorded of why takes the line under it, in Muted */
+.yrow .move .cmove { color: var(--muted); font-size: var(--text-sm); }
+.yrow .move .cdo + .cwhy { color: var(--muted); display: block; font-size: var(--text-sm); }
+/* a move two or more rows share, said once over them, on the rows' own columns so it starts where their ids do */
+.cshared { color: var(--muted); column-gap: var(--space-4); display: grid; font-size: var(--text-sm); grid-template-columns: 22px minmax(0, 1fr); margin: 0; padding: var(--space-2) var(--space-1_5) var(--space-1); text-wrap: pretty; }
+.cshared > span { grid-column: 2; }
+.cshared b { color: color-mix(in oklab, var(--h) 62%, var(--ink)); font-weight: 500; margin-right: var(--space-1); }
 /* a hand-back of several steps says them, numbered, in place of its Cause's move */
-.yrow .move .hsteps { margin-left: var(--space-1_5); }
 .yrow .act .act { margin-left: 0; }
-/* Give the Go keeps its button here, given or held on its dashed edge (.go-held); every other act is plain */
-.yrow .act .act:not([aria-label^="Give the Go"], .go-held) { background: none; border: 0; box-shadow: none; color: var(--muted); font-size: var(--text-base); height: 28px; padding: 0 var(--space-1_5); }
-.yrow .act .act:not([aria-label^="Give the Go"], .go-held):hover { background: var(--surface-3); color: var(--ink); }
+/* the outline goes to what the person does first; Give the Go after it is plain, in the accent, until it is the only move (filled), asks for its second press, or is held on its dashed edge (.go-held) */
+.yrow .act > .act:not(.go, .go-held):not(:first-child) { background: none; border-color: transparent; box-shadow: none; }
+.yrow .act > :not(:first-child) .act.go:not([data-armed="true"]), .yrow .act > a.act.go:not(:first-child) { background: none; border-color: transparent; box-shadow: none; }
+.yrow .act > :not(:first-child) .act.go:not([data-armed="true"]):hover, .yrow .act > a.act.go:not(:first-child):hover { background: color-mix(in oklab, var(--accent) 8%, var(--bg)); }
+/* what a press that failed said, on a line of its own under the row, so the row keeps its columns and the button its place */
+.yrow .goact .fresult { display: none; }
+.yrow > .fresult { grid-column: 2 / -1; max-width: none; }
 .yrow.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
 /* what the run says before anything else: a Pause on Paper Wash with a Hairline and Ink words, a warning quieter still, on Paper in Muted. Neither takes a hue (a Pause notifies no one, so it is not Waiting on you's amber) and neither is any HUD framing: the Pause is told by two bars, the warning by a short bar, so shape and words say it, not colour */
-.notice { align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; display: flex; font-size: var(--text-base); gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+.notice { max-width: 100%; width: fit-content; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; display: flex; font-size: var(--text-base); gap: var(--space-2); padding: var(--space-2) var(--space-3); }
 .notice[data-notice="pause"] { background: var(--surface-2); color: var(--ink); }
 .notice[data-notice="warning"] { color: var(--muted); font-size: var(--text-sm); }
-.notice p { margin: 0; text-wrap: pretty; }
+.notice p { margin: 0; max-width: 75ch; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .notice b { font-weight: 600; }
 .notice-bar { flex: none; margin-top: var(--space-1); }
 .notice[data-notice="pause"] .notice-bar { border-inline: 2px solid var(--ink); height: 9px; margin-inline: 3px; width: 7px; }
@@ -147,3 +165,26 @@
 .sm { display: inline-block; flex: none; height: 10px; width: 10px; }
 .sm[data-state="queue"] { background: var(--purple); border-radius: 2px; }
 .band > .more { padding: var(--space-2) var(--space-0_5) 0; }
+/* the rows share their columns down all of Your move, so the titles take the width of the longest one and no more, up to --who, and the words get the rest */
+@media (min-width: 761px) {
+	.causes { --who: 17rem; column-gap: var(--space-4); grid-template-columns: 22px fit-content(var(--who)) minmax(0, 1fr) auto; }
+	.causes > *, .cfam > *, .cfam .rows > * { grid-column: 1 / -1; }
+	.cfam, .cfam .rows, .yrow { column-gap: var(--space-4); display: grid; grid-template-columns: subgrid; }
+	.yrow:has(.go-wait) { align-items: start; grid-template-areas: "ico who move move" ". . act act"; padding-block: var(--space-2); }
+	.yrow .act { flex-wrap: wrap; justify-content: flex-end; }
+	.yrow:has(.go-wait) .act { justify-content: flex-start; }
+}
+/* where two actions would squeeze the words between them, or a held Go says why it waits, the actions take the line under the words, so a row never loses its words */
+@media (min-width: 761px) and (max-width: 1279px) {
+	.causes { --who: 14rem; }
+	.yrow:has(> .act > :nth-child(2)) { align-items: start; grid-template-areas: "ico who move move" ". . act act"; padding-block: var(--space-2); }
+	.yrow:has(> .act > :nth-child(2)) .act { justify-content: flex-start; }
+}
+/* a wide window gives the list room, most of it to the titles, so a long one takes two lines and not five beside empty space */
+@media (min-width: 1500px) {
+	.today { max-width: 84rem; }
+	.causes { --who: 28rem; }
+}
+/* past its first five rows a family folds, with a button that says how many more */
+.cfam:not([data-open="true"]) .rows[data-long] > .yrow:nth-of-type(n + 6) { display: none; }
+.cfam .rowsmore { justify-self: start; margin: var(--space-2) var(--space-1_5) 0; }

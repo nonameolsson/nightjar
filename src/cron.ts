@@ -27,10 +27,10 @@ const FIELDS: readonly [Field, Field, Field, Field, Field] = [
 	{ name: 'day of week', min: 0, max: 7 }
 ];
 
-const NAMED: Readonly<Record<string, string>> = {
-	'@daily': '0 0 * * *',
-	'@weekly': '0 0 * * 0'
-};
+const NAMED: ReadonlyMap<string, string> = new Map([
+	['@daily', '0 0 * * *'],
+	['@weekly', '0 0 * * 0']
+]);
 
 function number(text: string, field: Field): number {
 	if (!/^\d+$/.test(text)) throw new CronError(`${field.name}: "${text}" is not a number`);
@@ -79,7 +79,7 @@ function values(text: string, field: Field): Set<number> {
 
 // The cron time of an expression, or a CronError that says what is wrong with it.
 export function parseCron(expression: string): Cron {
-	const text = NAMED[expression.trim()] ?? expression.trim();
+	const text = NAMED.get(expression.trim()) ?? expression.trim();
 	if (text.startsWith('@')) {
 		throw new CronError(`${text} is not known; use @daily or @weekly, or five fields`);
 	}

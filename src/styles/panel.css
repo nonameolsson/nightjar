@@ -10,7 +10,9 @@
 .how-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .how-open[data-how] { display: none; }
 body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#panels[data-view="board"]) .how-open[data-how="board"], body:has(#panels[data-view="table"]) .how-open[data-how="table"], body:has(#panels[data-view="overview"]) .how-open[data-how="overview"], body:has(#panels[data-view="fleet"]) .how-open[data-how="fleet"], body:has(#panels[data-view="measures"]) .how-open[data-how="measures"], body:has(#panels[data-view="survey"]) .how-open[data-how="survey"] { display: inline-flex; }
-#top header:not(:has(> .state + .read)) > .how-open { margin-left: auto; }
+/* pinned to the header's first line, so a long fault beside it wraps under itself and never pushes the button to another place */
+#top header { padding-right: var(--space-10); position: relative; }
+#top header > .how-open { position: absolute; right: 0; top: 10px; }
 .pagebar > .how-open { margin-left: auto; }
 .pagebar-do + .how-open { margin-left: 0; }
 .how { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); color: var(--ink); inset: 56px 16px auto auto; margin: 0; max-height: calc(100dvh - 72px); overflow: auto; padding: var(--space-4) 18px; position: fixed; width: min(360px, calc(100vw - 32px)); }
@@ -22,4 +24,10 @@ body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#pane
 .how-links a { border-radius: 6px; color: var(--ink); display: block; font-size: var(--text-base); margin: 0 calc(-1 * var(--space-2)); padding: 5px var(--space-2); text-decoration: none; }
 .how-links a:hover { background: var(--surface-2); }
 .how-links a:focus-visible, .how-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* the keys of the view, under the links */
+.how-keys { border-top: 1px solid var(--line); display: grid; font-size: var(--text-sm); gap: var(--space-1); margin: 0 0 var(--space-3); padding: var(--space-2_5) 0 0; }
+.how-keys > div { align-items: baseline; display: grid; gap: var(--space-2); grid-template-columns: 3.5rem minmax(0, 1fr); }
+.how-keys dt { display: flex; gap: var(--space-1); }
+.how-keys dd { color: var(--muted); margin: 0; }
+.how-keys kbd { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; font: var(--text-xs) var(--mono); padding: 0 var(--space-1_5); }
 .how-more { color: var(--accent); font-size: var(--text-base); font-weight: 500; text-underline-offset: 3px; }

@@ -1,10 +1,33 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BACKOFF_MS, backoffMsOf, PAUSE_MS, pauseMsOf } from './queue.js';
 import { ConfigError } from './config.js';
-import { appSetting, loadPersonConfig, personConfigPath, slotsFor } from './person-config.js';
+import {
+	appSetting,
+	loadPersonConfig,
+	PERSON_DEFAULTS,
+	PERSON_KEYS,
+	personConfigMark,
+	personConfigPath,
+	readPersonConfig,
+	rereadPersonConfig,
+	savePersonConfig,
+	slotsFor,
+	writePersonConfig
+} from './person-config.js';
 
 let dir: string;
 beforeEach(() => {
@@ -23,6 +46,141 @@ describe('personConfigPath', () => {
 			'/xdg/nightjar/config.json'
 		);
 		expect(personConfigPath({ HOME: '/home/ann' })).toBe('/home/ann/.config/nightjar/config.json');
+	});
+});
+
+describe('readPersonConfig', () => {
+	it('gives only the keys the file sets, none where there is no file, and names a wrong one', () => {
+		expect(readPersonConfig({ HOME: dir })).toEqual({});
+		write(join(dir, '.config'), { dailyUsd: 60, useOverage: false });
+		expect(readPersonConfig({ HOME: dir })).toEqual({ dailyUsd: 60, useOverage: false });
+		write(join(dir, '.config'), { dailyUsd: -1 });
+		expect(() => readPersonConfig({ HOME: dir })).toThrow(ConfigError);
+		expect(() => readPersonConfig({ HOME: dir })).toThrow(/dailyUsd: a dollar amount above 0/);
+	});
+});
+
+describe('rereadPersonConfig', () => {
+	const path = () => join(dir, '.config', 'nightjar', 'config.json');
+
+	it('gives what loadPersonConfig gives, and null where there is no file, so a run can tell one that is gone', () => {
+		expect(rereadPersonConfig({ HOME: dir })).toBeNull();
+		write(join(dir, '.config'), {});
+		expect(rereadPersonConfig({ HOME: dir })).toEqual(PERSON_DEFAULTS);
+		write(join(dir, '.config'), { dailyUsd: 80, assignee: 'zed' });
+		expect(rereadPersonConfig({ HOME: dir })).toEqual(loadPersonConfig({ HOME: dir }));
+	});
+
+	it('names what is wrong with a file that does not load, one that cannot be read included', () => {
+		write(join(dir, '.config'), { dailyUsd: -1 });
+		expect(() => rereadPersonConfig({ HOME: dir })).toThrow(/dailyUsd: a dollar amount above 0/);
+		writeFileSync(path(), '{ nope');
+		expect(() => rereadPersonConfig({ HOME: dir })).toThrow(/config\.json is not JSON/);
+		rmSync(path());
+		mkdirSync(path());
+		expect(() => rereadPersonConfig({ HOME: dir })).toThrow(/config\.json cannot be read/);
+	});
+});
+
+describe('PERSON_KEYS', () => {
+	it('lists each key once, each with a description, the Daily limit’s saying it counts per repo', () => {
+		const keys = PERSON_KEYS.map((k) => k.key);
+		expect(new Set(keys).size).toBe(keys.length);
+		for (const { key, description } of PERSON_KEYS) expect(description, key).toMatch(/\S/);
+		expect(PERSON_KEYS.find((k) => k.key === 'dailyUsd')?.description).toContain('per repo');
+	});
+
+	it('says the kind of value each key takes, and that no one field holds the App', () => {
+		const kinds = Object.fromEntries(PERSON_KEYS.map((k) => [k.key, k.kind]));
+		expect(kinds).toMatchObject({
+			app: 'other',
+			dailyUsd: 'number',
+			parallel: 'number',
+			costlyShare: 'number',
+			assignee: 'string',
+			profile: 'string',
+			useOverage: 'boolean'
+		});
+	});
+});
+
+describe('savePersonConfig', () => {
+	const env = () => ({ HOME: dir });
+	const file = () => personConfigPath(env());
+	const inFile = (): unknown => JSON.parse(readFileSync(file(), 'utf8'));
+
+	it('writes the changed keys, takes out the ones given as null, and keeps every other key', () => {
+		const app = { id: 1234, keyFile: '/keys/app.pem' };
+		write(join(dir, '.config'), { app, assignee: 'ann', dailyUsd: 60, parallel: 2 });
+		const saved = savePersonConfig(env(), personConfigMark(env()), {
+			dailyUsd: 80,
+			parallel: null
+		});
+		expect(inFile()).toEqual({ app, assignee: 'ann', dailyUsd: 80 });
+		expect(loadPersonConfig(env()).dailyUsd).toBe(80);
+		expect(saved).toEqual({
+			kind: 'saved',
+			held: personConfigMark(env()),
+			undo: { dailyUsd: 60, parallel: 2 }
+		});
+	});
+
+	it('makes the file and its folder where there is none, with nothing left beside it', () => {
+		const held = personConfigMark(env());
+		expect(savePersonConfig(env(), held, { pollSeconds: 45 })).toMatchObject({
+			kind: 'saved',
+			undo: { pollSeconds: null }
+		});
+		expect(inFile()).toEqual({ pollSeconds: 45 });
+		expect(readdirSync(join(dir, '.config', 'nightjar'))).toEqual(['config.json']);
+	});
+
+	it('leaves a file changed since it was marked as it is, one made or removed since included', () => {
+		const none = personConfigMark(env());
+		write(join(dir, '.config'), { dailyUsd: 25 });
+		expect(savePersonConfig(env(), none, { dailyUsd: 80 })).toEqual({ kind: 'moved' });
+		expect(inFile()).toEqual({ dailyUsd: 25 });
+		const held = personConfigMark(env());
+		rmSync(file());
+		expect(savePersonConfig(env(), held, { dailyUsd: 80 })).toEqual({ kind: 'moved' });
+		expect(existsSync(file())).toBe(false);
+	});
+
+	it('writes nothing for a value the schema refuses, and gives its words for each key', () => {
+		write(join(dir, '.config'), { dailyUsd: 25 });
+		const before = readFileSync(file(), 'utf8');
+		expect(
+			savePersonConfig(env(), personConfigMark(env()), {
+				dailyUsd: 'lots',
+				parallel: 12.5,
+				stuckMinutes: 5
+			})
+		).toEqual({
+			kind: 'refused',
+			faults: { dailyUsd: 'a dollar amount above 0', parallel: 'a whole number from 1 to 8' }
+		});
+		expect(readFileSync(file(), 'utf8')).toBe(before);
+	});
+
+	it('writes nothing over a file that has a fault of its own, and names it', () => {
+		write(join(dir, '.config'), { asignee: 'zed' });
+		expect(() => savePersonConfig(env(), personConfigMark(env()), { dailyUsd: 80 })).toThrow(
+			/config\.json: Unrecognized key: "asignee"/
+		);
+		expect(inFile()).toEqual({ asignee: 'zed' });
+	});
+});
+
+describe('writePersonConfig', () => {
+	it('writes the file a link names and keeps the link, and keeps the file’s mode', () => {
+		const real = join(dir, 'dotfiles.json');
+		writeFileSync(real, '{}', { mode: 0o600 });
+		const link = join(dir, 'config.json');
+		symlinkSync(real, link);
+		writePersonConfig(link, { dailyUsd: 5 });
+		expect(lstatSync(link).isSymbolicLink()).toBe(true);
+		expect(JSON.parse(readFileSync(real, 'utf8'))).toEqual({ dailyUsd: 5 });
+		expect(statSync(real).mode & 0o777).toBe(0o600);
 	});
 });
 

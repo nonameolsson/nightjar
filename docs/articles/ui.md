@@ -10,30 +10,67 @@ nightjar ui
 
 The page opens at `http://127.0.0.1:4545`. It listens on 127.0.0.1 only, and answers only requests for that address or `localhost`.
 
-To reach it through a private network proxy such as `tailscale serve`, add [`--allow-host NAME`](reference/cli.md#nightjar-ui) with one lowercase DNS name. The page has no sign-in, so anyone the proxy lets through can give the Go. Keep the name on a network only your own devices join ([Open the page on your phone](phone.md), ADR 0031).
+To reach it through a private network proxy such as `tailscale serve`, add [`--allow-host NAME`](reference/cli.md#nightjar-ui) with one lowercase DNS name. The page has no sign-in, so anyone the proxy lets through can give the Go and change your limits. Keep the name on a network only your own devices join ([Open the page on your phone](phone.md), ADR 0031).
 
 The views are down a sidebar at the left. At its foot are two switches, and each browser keeps its own choices:
 
-- **The look**: **Quiet** (the default) is plain greys. **Dusk** has the colours, the typefaces and the nightjar of the docs site. In a wide, tall window the bird sits at the foot of the sidebar: it is awake while Nightjar builds and asleep while it does not.
-- **The theme**: **System** (the default) follows your machine, **Light** and **Dark** hold one. Both looks have a light and a dark version.
+- **The look**: **Quiet** (the default) is plain greys. **Dusk** has the colours, the typefaces and the nightjar of the docs site. **Dusk 2** is Dusk with the site's larger type, wider spacing, big headings, buttons and tables too, so less fits on a screen. In Dusk and Dusk 2, in a wide, tall window, the bird sits at the foot of the sidebar: it is awake while Nightjar builds and asleep while it does not.
+- **The theme**: **System** (the default) follows your machine, **Light** and **Dark** hold one. Every look has a light and a dark version.
 
 ## What the page shows
 
 What is building, what it cost and the Transcripts come from `.factory/`. The Queue, Waiting on you and the Shelf come from your Tracker, read when the page opens and once a minute. So the page works while Nightjar is off.
 
-The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows** and **Changelog**. Each has its own icon and colour, which it keeps wherever the page names it. In Dusk the icons share one colour. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features to look at, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
+The sidebar lists the views: **Today**, the **Board**, the **Table**, the **Overview**, the **Fleet**, **Measures**, the **Survey**, then the pages **Workflows**, **Changelog** and **Settings**. Each has its own icon and colour, which it keeps wherever the page names it. In Dusk and Dusk 2 the icons share one colour. Today's entry counts Your move beside Waiting on you's amber diamond; the Fleet's counts the Features to look at, as a plain number. The colours only help you find your way; a Feature's state is told by its marks and their words.
 
 The **?** button at the top of every view opens **How this works**, which explains that view and links to [the Handbook](#the-handbook).
 
-**A Feature's drawer.** Click a Feature's title on Waiting on you, the Queue or the Shelf to open its drawer, read from the Tracker. It shows the spec, then the Tickets in Build order, each with its Signals, what blocks it and its acceptance criteria. Escape closes it.
+**A Feature's drawer.** Click a Feature's title in any list to open its drawer. From top to bottom it shows:
+
+- **Your move**: each step in order, with Give the Go last. You can press Keep, Undo and Give the Go right there. When Nightjar is off, it says so and how to start it.
+- **Open issues**: what the Review left, yours first. Click one to read all of it.
+- **Where it is** and **The build**: how far the Feature has come, and what its last run took and cost.
+- **Tickets that would not build**, when there are any: up to three, each with what it lacks.
+- **Spec**, **Tickets** and **Logbook**, folded. The Tickets are in Build order, each with its Signals, what blocks it and its acceptance criteria.
+
+The arrows at its top go to the previous and the next Feature of the list you came from, and so do **k** and **j**. Escape or the browser's Back closes it.
+
+**On a narrow window** the sidebar is a bar at the top. It keeps the first views; **More** opens the rest, the repos and the two switches.
 
 A Ticket that waits on a Ticket of another Feature says so in a muted line, such as `Waits on #472, a Ticket of Feature #471 · draft open · #520` ([A Feature that waits on another Feature](troubleshooting.md#a-feature-that-waits-on-another-feature)).
 
-Tracker text shows as Markdown with its HTML stripped, so a body can't run anything on the page. The page writes to the Tracker only when you press a button that says so, such as Give the Go, Take over or **Make this the Feature**. The one other write ticks a step in the Status note, after you send a pick or press Keep or Undo. It never assigns a Feature or changes a state (ADR 0002).
+Tracker text shows as Markdown with its HTML stripped, so a body can't run anything on the page. The page writes to the Tracker only when you press a button that says so, such as Give the Go, Take over or **Make this the Feature**. The one other write ticks a step in the Status note, after you send a pick or press Keep or Undo. It never assigns a Feature or changes a state (ADR 0002). On your machine, **Save** on [the Settings page](#settings) writes your own `config.json`.
+
+### Give the Go from any view
+
+**Give the Go** starts a build. Today, the Board, the Table, the drawer and [the Fleet](fleet.md#stop-give-the-go-take-over) all have it.
+
+1. Press **Give the Go**. The button asks **Give the Go?** For a Tripwire or a found secret it asks about that first, as in **Secret removed? Give the Go**.
+2. Press it again. A double-click counts as one press. Nightjar puts [`factory-go`](reference/signals.md#factory-go) on the Feature, in your name.
+
+Gave it too soon? Press **Take it back**, on the line that stands in the row's place on Today or in the Feature's drawer. It is there while the Feature waits in the Queue, for a Go you gave from this page. The Feature then waits on you again, as it did before. Once a build has started, end it with [Stop](fleet.md#stop-give-the-go-take-over).
+
+Press Escape or click elsewhere to call it off. If your Tracker refuses, its reason shows under the row, or beside the button.
+
+When two or more Features in Your move stopped for the same machine Cause, the group's heading has one button for them all, such as **Give the Go to all 2: Machine problem**. Fix the cause once, then press it. It leaves out a Feature that also asks another move of you.
+
+When the page cannot write to your Tracker, the button is a link that says where it leads, such as **Give the Go on GitHub**.
+
+### Keys
+
+On Today, the Board and the Table:
+
+- **j** and **k** move to the next and the previous Feature.
+- **o** opens its drawer. **j** and **k** then move the open drawer through the same list.
+- **g** is its Give the Go. Press it again to confirm.
+
+**?** opens How this works on every view, which lists these keys on Today, the Board and the Table. The Fleet has [keys of its own](fleet.md#keys).
 
 ## Today
 
 Today ([`/#today`](reference/cli.md#today), the page that opens) is what needs you now, what builds, and what got done today.
+
+When the run is paused, one notice at the top says why. When your Daily limit is reached, that comes first, as it holds until tomorrow, and any other limit follows it. The banner of a Pause on the Daily limit or on the Usage reserve links to that setting on [the Settings page](#settings). The page opens with the keyboard in its field. A Pause on Claude's own usage limit has no link, as no setting of yours ends it.
 
 ### Your move
 
@@ -41,32 +78,39 @@ Today ([`/#today`](reference/cli.md#today), the page that opens) is what needs y
 
 | Family | Colour | Causes |
 |---|---|---|
+| Held for safety | purple | Tripwire, Secret found |
 | Answer or decide | amber | Question to answer, Out of reach, Ticket to fix, Review not satisfied, Changes requested, Note to read |
 | Fix the code | red | Check failed, Pull checks red, Merge conflict |
 | Fix the machine | blue | Machine problem, Passing fault, Stranded |
-| Held for safety | purple | Tripwire, Secret found |
 | Cause unknown | grey | a hand-back with no Cause recorded |
 
-Each row shows the Cause's icon, the Feature, the Cause's name and, after it, one sentence of what to do. Click anywhere on the row to open the drawer, with the whole reason and the Next step.
+Each row shows the Cause's icon, the Feature, the Cause's name, what to do and why the build stopped. A row that needs no Go says what happens instead. When several rows of one Cause ask the same of you, what to do stands once, above them. A family of seven rows or more shows its first five, with a button for the rest. Click anywhere on the row to open the drawer, with the whole reason and the Next step. There, **What this means** opens the Handbook at the Cause.
 
 Each row's buttons, at its right end:
 
 | Cause | Buttons |
 |---|---|
-| Question to answer | Answer, on the Tracker |
-| Out of reach, Ticket to fix | Open on the Tracker (as Open on GitHub) |
-| Review not satisfied, Pull checks red, Note to read | Open pull request |
+| Question to answer | Answer, on the Tracker, then Give the Go |
+| Out of reach | Open on the Tracker (as Open on GitHub), then Give the Go |
+| Ticket to fix | Open on the Tracker, then Give the Go |
+| Review not satisfied | Open pull request, or See the Review, then Give the Go when there is none |
+| Pull checks red | Open pull request |
+| Note to read | Open pull request, or Read the note when there is none |
 | Changes requested | Open pull request, Give the Go |
-| Check failed, Merge conflict | Give the Go, then Open pull request when there is one |
-| Machine problem, Passing fault | Give the Go |
-| Stranded | Give the Go |
-| Tripwire | Open pull request, Give the Go |
-| Secret found | Give the Go |
+| Check failed, Merge conflict, Tripwire | Open pull request, or See why when there is none, then Give the Go |
+| Machine problem, Stranded, Secret found | See why, Give the Go |
+| Passing fault | Give the Go |
 | Cause unknown | Answer, where [`needs-info`](reference/signals.md#needs-info) or [`ready-for-human`](reference/signals.md#ready-for-human) asks you |
 
-Last comes **Not building**: each open item that carries the Go and that a run will not build, with the reason and the fix, as [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists them. These rows differ from the others: the title links to the item on the Tracker, no drawer opens, there are no buttons, and the band's count leaves them out. When your Tracker cannot list the items that are not assigned to you, or the page could not read the list, the group says so. [A Feature isn't being built](troubleshooting.md#a-feature-isnt-being-built) says what to do about each reason.
+The outlined button is what to do first. Give the Go stands plain after it, and is filled where it is all that is left to do.
 
-A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. A Cause unknown row shows the first line of its reason. Where the Status note on the Tracker names no Cause, the row takes the one the Logbook recorded, so Today and the Fleet name the same Cause.
+**See why** opens the drawer. It comes before Give the Go wherever there is something to fix first. A Review, a note and a Tripwire name it for what it shows: See the Review, Read the note, See the Tripwires.
+
+After you give the Go, a line stands in the row's place, with **Take it back**. It names the Feature and its place in the Queue. It goes once your pointer and the keyboard have left Your move.
+
+Last comes **Not building**: each open item that carries the Go and that a run will not build, with the reason and the fix, as [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists them. These rows open no drawer. Their one button opens the item on the Tracker. When your Tracker cannot list the items that are not assigned to you, or the page could not read the list, the group says so. [A Feature isn't being built](troubleshooting.md#a-feature-isnt-being-built) says what to do about each reason.
+
+A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. The drawer says what a Go would do before they merge. A Cause unknown row shows the first line of its reason. Where the Status note on the Tracker names no Cause, the row takes the one the Logbook recorded, so Today and the Fleet name the same Cause.
 
 A pull request that asks more of you than a review takes its Cause from the Code host: Merge conflict, else Pull checks red, else Changes requested. So does one handed back with no Cause recorded. A Feature handed back while its pull request is open keeps its hand-back's Cause, and sits in that Cause's family here, though the Board shows it in Pull request ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)).
 
@@ -78,7 +122,7 @@ A build can leave you [more than one move](the-go.md#when-a-build-leaves-you-mor
 - **Pick a Choice** comes first whenever one step is a Review question.
 - **Give the Go** comes last. While a Review question or a Tripwire is still open it is greyed out, with why beside it: "Pick a Choice first". It frees up once you do those steps on the [Feature's page](#a-features-page-its-steps), or pick on the pull request.
 
-A Feature with one step looks as it always has.
+A Feature with one step has no numbered line. If that step is a Review question, Give the Go still waits for your pick in the drawer and on the Feature's page.
 
 ### Building
 
@@ -90,7 +134,9 @@ A Feature with one step looks as it always has.
 
 ### The run's header
 
-The header over every view says whether Nightjar is watching, when the Tracker and Code host were last read, and today's spend, Features built and **your move**, the one count of what waits on you. Where it differs from the Waiting on you Mat, it says what it is made of: "your move 3 · 2 waiting, 1 pull request" counts two Features in Waiting on you and one pull request that asks more of you than a review. Spend past the daily limit is marked.
+The header over every view names the view and the repo. It says whether Nightjar is watching and in how many minutes it next looks for work. At its right it says when the Tracker and the Code host were last read. If a read failed, it says since when; click that to read why. Under them stand today's spend, Tickets built and **your move**, the one count of what waits on you. Where it differs from the Waiting on you Mat, it says what it is made of: "your move 4 · 2 waiting, 1 pull request, 1 not building" counts two Features in Waiting on you, one pull request that asks more of you than a review, and one item under Not building. Spend past the daily limit is marked.
+
+On Today, the header leaves out **your move**, as the sidebar and the first list count it. It says how many Features are **building now** instead: click it to go to Building. **done today** does the same for Done today.
 
 ## The Board
 
@@ -100,7 +146,7 @@ The Merged Mat holds the last 7 days, and starts folded. Each Mat shows its coun
 
 ### Last Build
 
-A card of a Feature that has a Build shows a line, **Last Build**, with its latest Build's mark and state, such as `Last Build ↩ Handed back`. Click it to open the Logbook at that Build. A Feature with no Build, as most of the Shelf, shows no line. Today's cards, the Overview's rows and the Table's rows show the same mark and state, the Table's after the title. How a Build differs from a Standing: [What a line shows](fleet.md#what-a-line-shows). Each Build state's mark, and the Standings it leads to: [What each Build state leads to](fleet.md#what-each-build-state-leads-to).
+A card of a Feature that has a Build shows a line, **Last Build**, with its latest Build's mark and state, such as `Last Build ↩ Handed back`. Click it to open the Logbook at that Build. A Feature with no Build, as most of the Shelf, shows no line. A merged Feature shows none either. Today's cards, the Overview's rows and the Table's rows show the same mark and state, the Table's after the title. How a Build differs from a Standing: [What a line shows](fleet.md#what-a-line-shows). Each Build state's mark, and the Standings it leads to: [What each Build state leads to](fleet.md#what-each-build-state-leads-to).
 
 The Table's Outcome filter reads the same Last Build word as its rows do: **Draft opened**, **Failed** or **Handed back** shows the rows whose Last Build says so, whatever Mat they stand in.
 
@@ -170,7 +216,7 @@ The Fleet ([`/#fleet`](reference/cli.md#fleet)) finds a stuck or failing Build a
 
 ## Survey
 
-The **Survey** tab ([`/#survey`](reference/cli.md#survey)) shows the newest [`nightjar survey`](reference/cli.md#nightjar-survey): where the code is large, busy and untested, and each ranked candidate on a card. **Make this the Feature** creates it on the Tracker, with no Signal ([The Survey tab](survey.md#the-survey-tab)).
+The **Survey** tab ([`/#survey`](reference/cli.md#survey)) shows the newest [`nightjar survey`](reference/cli.md#nightjar-survey): where the code is large, busy and untested, and each ranked candidate on a card. **Make this the Feature**, pressed twice, creates it on the Tracker, with no Signal ([The Survey tab](survey.md#the-survey-tab)).
 
 ## The Workflows page
 
@@ -207,6 +253,40 @@ Entries are grouped by release: **Unreleased** first, then each version, newest 
 **New** marks what changed since you last looked. After you upgrade, the sidebar's Changelog link shows **New** until you open the page. There, each entry of a release newer than the one you last saw is marked **New**. An Unreleased entry is never marked.
 
 Each browser keeps its own place, so another browser or a cleared one starts fresh. The first time a browser opens any page, it marks nothing.
+
+## Settings
+
+The **Settings** page (`/settings`) shows what Nightjar runs with here, and lets you change your own settings. It reads both files on every request.
+
+**Your settings** lists every key of [your own settings](settings.md), with its value, its default and one line on what it does. Each is marked **default** or **set by you**. They stand in four groups: **Limits**, **Pace**, **Fleet** and **Who Nightjar acts as**. To change them:
+
+1. Change the fields you want. Clear a field to go back to its default. Nothing is saved while you type.
+2. Read the list of changes beside **Save**, such as "Daily limit $60 → $80". On a phone, more than three changes show as their count: press it to read them.
+3. Press **Save**. The page says what it saved.
+4. Press **Undo** to put back the values from before that save. The page offers it until you save again or leave the page.
+
+If you leave the page with a change you have not saved, your browser asks first.
+
+Whether a run picks up a save by itself or needs a restart depends on the key: see [When a change counts](settings.md#when-a-change-counts).
+
+While a run goes, the page notes beside a setting why the run uses another value than your file:
+
+- **This run was started with [`--parallel 3`](reference/cli.md#nightjar-build), which wins over this setting until the run ends.** The page says the same of [`--poll`](reference/cli.md#nightjar-build) and `--profile`.
+- **Counts after a restart of this run.** You changed the setting since the run started, and [that run does not pick it up](settings.md#when-a-change-counts).
+
+With no run, the page notes neither.
+
+When your file does not load, the page shows what is wrong in place of the fields. While a run goes on with the last settings that loaded, the top of Today says "Settings not loaded" too.
+
+- When a value is not allowed, nothing is saved, and what the setting needs shows under its field. A decimal comma counts as a point, so `0,8` is 0.8.
+- When the file changed after the page was drawn, such as by hand, Save and Undo leave it as it is. Press **Reload**, then make your change again.
+- Through the name you gave [`--allow-host`](reference/cli.md#nightjar-ui), only limits and pace have fields ([What your phone can change](phone.md#what-your-phone-can-change)).
+- `app` is read-only. It shows the App's ID and the path of its private key file, never the key. [`nightjar app`](reference/cli.md#nightjar-app) changes it.
+- When `NIGHTJAR_APP_ID` and `NIGHTJAR_APP_KEY_FILE` are set for [`nightjar ui`](reference/cli.md#nightjar-ui), the page says they win.
+
+**Repo settings** lists the keys your [`factory.json`](configure.md) sets, with their values. The page does not change them: edit the file and commit it. Beside the Workflows' names, **See the Workflows** opens [the Workflows page](#the-workflows-page).
+
+When a file does not load, its part of the page says why, and the other part still shows.
 
 ## A Feature's page: Copy Case file
 

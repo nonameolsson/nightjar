@@ -78,20 +78,29 @@ const detailPages = async () => {
 };
 
 describe('the sidebar of nightjar ui', () => {
-	it('holds the mark, the views, Workflows and the Changelog, then the Tracker and Pull requests, in one nav landmark', async () => {
+	it('holds the mark, the views, Workflows, the Changelog and Settings, then the Tracker and Pull requests, in one nav landmark', async () => {
 		const page = await get('/');
 		expect(page.match(/<nav\b/g)).toHaveLength(1);
 		const nav = sideOf(page);
 		expect(nav).toMatch(
 			/^<nav class="side" aria-label="Views and pages"><p class="mark">nightjar<\/p>/
 		);
-		expect(entries(nav)).toEqual([...VIEWS, 'Workflows', 'Changelog', 'Tracker', 'Pull requests']);
+		expect(entries(nav)).toEqual([
+			...VIEWS,
+			...VIEWS,
+			'Workflows',
+			'Changelog',
+			'Settings',
+			'Tracker',
+			'Pull requests'
+		]);
 	});
 
 	it('marks Today current on the page, each view linking to its own hash', async () => {
 		const nav = sideOf(await get('/'));
-		expect(current(nav)).toEqual(['Today']);
-		expect(hrefs(nav).slice(0, VIEWS.length)).toEqual(HASHES);
+		// once in the compact bar and once in the list, one of the two shown at any width
+		expect(current(nav)).toEqual(['Today', 'Today']);
+		expect(hrefs(nav).slice(0, 2 * VIEWS.length)).toEqual([...HASHES, ...HASHES]);
 	});
 
 	it('draws the same sidebar on every page of its own, but for the entry it marks', async () => {
@@ -137,7 +146,7 @@ describe('the sidebar of nightjar ui', () => {
 		);
 		expect(nav).toMatch(/<a class="away" [^>]*target="_blank"[^>]*>Pull requests<span class="sr">/);
 		const bare = sideOf(noSessionPage('s-1', NO_LINKS));
-		expect(entries(bare)).toEqual([...VIEWS, 'Workflows', 'Changelog']);
+		expect(entries(bare)).toEqual([...VIEWS, ...VIEWS, 'Workflows', 'Changelog', 'Settings']);
 		expect(bare).not.toContain('Elsewhere');
 	});
 
@@ -149,24 +158,33 @@ describe('the sidebar of nightjar ui', () => {
 		}
 	});
 
-	it('holds no button but the look and theme switches, and no fold, so only the window’s width changes its shape', async () => {
+	it('holds no button but the compact bar’s More and the look and theme switches, and no fold, so only the window’s width changes its shape', async () => {
 		const nav = sideOf(await get('/'));
-		// the two switches' buttons are the only ones: Quiet and Dusk, then System, Light and Dark, the first of each pressed until the browser says otherwise
+		// More opens the list as a sheet below 1100px, and is not drawn on a wide window
+		expect(nav).toContain(
+			'<button type="button" class="side-menu" popovertarget="side-in">More</button><div class="side-in" id="side-in" popover>'
+		);
+		expect(STYLE).toContain('.side ul.side-quick, .side-menu { display: none; }');
+		// the two switches' buttons are the only others: Quiet, Dusk and Dusk 2, then System, Light and Dark, the first of each pressed until the browser says otherwise
 		expect(
-			[...nav.matchAll(/<button\b[^>]*>/g)].map(
+			[...nav.matchAll(/<button\b[^>]*data-[^>]*>/g)].map(
 				([b]) => /data-(?:look|theme)-set="(\w+)"/.exec(b)?.[1]
 			)
-		).toEqual(['quiet', 'dusk', 'system', 'light', 'dark']);
+		).toEqual(['quiet', 'dusk', 'dusk2', 'system', 'light', 'dark']);
 		expect(nav).toContain('<div class="theme look" role="group" aria-label="Look">');
 		expect(nav).toContain('data-look-set="quiet" aria-pressed="true">Quiet</button>');
 		expect(nav).toContain('data-look-set="dusk" aria-pressed="false">Dusk</button>');
+		expect(nav).toContain('data-look-set="dusk2" aria-pressed="false">Dusk 2</button>');
 		expect(nav).toContain('<div class="theme" role="group" aria-label="Theme">');
 		expect(nav).toContain('data-theme-set="system" aria-pressed="true"');
 		expect(nav).not.toContain('aria-expanded');
-		expect(STYLE).not.toMatch(/\.side[^{]*\{[^}]*box-shadow: (?!none)/);
+		// the sidebar itself is flat; only More's sheet, which lies over the page, has a shadow
+		expect(STYLE).not.toMatch(
+			/\.side(?!-in\[popover\]:popover-open)[^{]*\{[^}]*box-shadow: (?!none)/
+		);
 	});
 
-	it('is a 232px column on the Canvas beside the content panel, a top bar below 1100px, a row that scrolls sideways, and scrolls with the content when short or narrow', () => {
+	it('is a 232px column on the Canvas beside the content panel, a top bar below 1100px that keeps the views it has room for, and stays in sight when the page scrolls whole', () => {
 		expect(STYLE).toMatch(/^body \{[^}]*grid-template-columns: 232px minmax\(0, 1fr\);/m);
 		expect(STYLE).toMatch(/^\.side \{ background: var\(--canvas\);/m);
 		// the content is one panel inset on the Canvas, its head and its scroll its two parts
@@ -175,13 +193,41 @@ describe('the sidebar of nightjar ui', () => {
 		const bar = STYLE.split('@media (max-width: 1099px) {')[1]?.split('\n}')[0] ?? '';
 		expect(bar).toContain('grid-template-columns: minmax(0, 1fr);');
 		expect(bar).toMatch(/\.side \{[^}]*flex-direction: row;/);
-		expect(bar).toMatch(/\.side-in \{[^}]*overflow-x: auto;/);
+		expect(bar).toMatch(/\.side ul\.side-quick \{[^}]*flex-direction: row;/);
+		// as many as fit, the first ones first: never a row cut at its edge
+		for (const [width, first] of [
+			[900, 6],
+			[679, 4],
+			[479, 3],
+			[399, 2]
+		] as const)
+			expect(STYLE).toMatch(
+				new RegExp(
+					`@media \\(max-width: ${String(width)}px\\) \\{[^@]*\\.side-quick li:nth-child\\(n \\+ ${String(first)}\\) \\{ display: none; \\}`
+				)
+			);
+		// Dusk 2's words are wider, so its bar gives each view up sooner
+		for (const [width, first] of [
+			[1039, 6],
+			[819, 4],
+			[549, 3],
+			[459, 2]
+		] as const)
+			expect(STYLE).toMatch(
+				new RegExp(
+					`@media \\(max-width: ${String(width)}px\\) \\{[^@]*\\[data-look="dusk2"\\] \\.side-quick li:nth-child\\(n \\+ ${String(first)}\\) \\{ display: none; \\}`
+				)
+			);
+		// and on the narrowest phones its mark drops its word for Today
+		expect(STYLE).toMatch(
+			/@media \(max-width: 359px\) \{\s*\[data-look="dusk2"\] \.side:has\(\.side-quick\) \.mark \{ font-size: 0; gap: 0; \}/
+		);
 		expect(bar).not.toContain('flex-wrap: wrap');
 		const flow = STYLE.split('@media (max-height: 480px), (max-width: 400px) {')[1]?.split(
 			'\n}'
 		)[0];
 		expect(flow).toContain('body { height: auto; overflow: visible; }');
-		expect(flow).toContain('.side { align-self: start; }');
+		expect(flow).toContain('.side { align-self: start; position: sticky; top: 0; z-index: 10; }');
 		// the current entry on the sidebar's grey, or on a wash of its own place's hue where it has one, its words in Ink
 		expect(STYLE).toContain(
 			'.side a[aria-current="page"] { background: var(--side-on); color: var(--ink); font-weight: 500; }'
@@ -200,11 +246,14 @@ describe('the places of nightjar ui', () => {
 		const page = await get('/');
 		const heads = [
 			...page.matchAll(
-				/<span class="view-head" data-place="(\w+)" aria-hidden="true"><i><\/i>([^<]*)<\/span>/g
+				/<span class="view-head" data-place="(\w+)"><i aria-hidden="true"><\/i>([^<]*)<\/span>/g
 			)
 		];
 		expect(heads.map((m) => m[1])).toEqual(PLACES.slice(0, VIEWS.length));
 		expect(heads.map((m) => m[2])).toEqual(VIEWS);
+		// they are the page's one h1, with the repo beside it
+		expect(page.match(/<h1>/g)).toHaveLength(1);
+		expect(page).toMatch(/<header><h1><span class="view-head".*?<\/h1> <span class="repo">/);
 		expect(STYLE).toMatch(/^\.view-head \{[^}]*display: none;/m);
 		expect(STYLE).toContain('body:has(#panels[data-view="fleet"]) .view-head[data-place="fleet"]');
 	});

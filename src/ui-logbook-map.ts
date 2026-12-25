@@ -1226,10 +1226,10 @@ export function standingLine(
 		const url = latest.pullUrl;
 		said =
 			url !== null && /^https:\/\//.test(url)
-				? html`Draft pull request opened <a class="ext" href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(url.replace(/^https:\/\//, ''))}</a>`
+				? html`<a class="act ext" href="${escape(url)}" target="_blank" rel="noopener noreferrer" data-place="pull">Open pull request<span class="sr"> (opens in a new tab)</span></a>`
 				: html`Draft pull request opened`;
 	}
-	// a hand-back that asks more than one move lists them all, numbered, with the Go after them, and so does a lone Tripwire, whose step holds Keep this change and Undo it (docs/adr/0065)
+	// a hand-back that asks more than one move lists them all, numbered, with the Go after them, and so does a lone Tripwire, whose step holds Keep this change and Undo it (docs/adr/0066)
 	const steps = state === 'handedBack' ? (latest.handBackSteps ?? []) : [];
 	const loneTripwire =
 		steps.length === 1 && steps[0] !== undefined && stepFiles(steps[0]).length > 0;
@@ -1284,7 +1284,7 @@ export function stepState(
 // How a step stands, in the words its row says it
 const STEP_STANDING = { done: 'Done', asked: 'Undo on the next build' } as const;
 
-// The banner of a hand-back that asks more than one move, or a lone Tripwire (docs/adr/0065): its headline counts the steps still to do ("Waiting on you: 2 steps, then the Go"), then one Muted line of facts, then the steps, numbered in the order they are done, each opening where it is acted on, the first still to do opened; then Give the Go, last, held with its reason while a step before it is open.
+// The banner of a hand-back that asks more than one move, or a lone Tripwire (docs/adr/0066): its headline counts the steps still to do ("Waiting on you: 2 steps, then the Go"), then one Muted line of facts, then the steps, numbered in the order they are done, each opening where it is acted on, the first still to do opened; then Give the Go, last, held with its reason while a step before it is open.
 function stepsBanner(
 	steps: readonly HandBackStep[],
 	pullUrl: string | null,
@@ -1348,7 +1348,7 @@ function stepBody(
 }
 
 // A guarded file's call, under its link: what the person called on it, by whom, and Keep this change and Undo it where the page posts calls, the one they pressed marked pressed. Either can be pressed again to change the call, as the latest one holds.
-function callHtml(file: string, go: GoAction): Html {
+export function callHtml(file: string, go: GoAction): Html {
 	const made = go.calls?.get(file);
 	const said =
 		made === undefined
@@ -1610,12 +1610,16 @@ function moveHtml(
 			)
 		);
 	else {
+		// a Go before each Choice has its pick builds without the person's answer (docs/adr/0066), so it is held here as in the drawer
+		const waits = goWaitsFor([{ cause: 'review' }], open, settledOf(go));
 		const name =
-			button !== ''
-				? button
-				: tracker !== undefined && /^https:\/\//.test(tracker.url)
-					? html`<a class="ext lb-to" href="${escape(tracker.url)}" target="_blank" rel="noopener noreferrer" data-place="tracker">${escape(`${label} on ${tracker.name}`)}<span class="sr"> (opens in a new tab)</span></a>`
-					: html`<strong>${escape(label)}</strong>`;
+			waits !== null
+				? heldGoHtml(waits)
+				: button !== ''
+					? button
+					: tracker !== undefined && /^https:\/\//.test(tracker.url)
+						? html`<a class="ext lb-to" href="${escape(tracker.url)}" target="_blank" rel="noopener noreferrer" data-place="tracker">${escape(`${label} on ${tracker.name}`)}<span class="sr"> (opens in a new tab)</span></a>`
+						: html`<strong>${escape(label)}</strong>`;
 		const line = reviewChoices(open).find((c) => c.id === 'giveGo')?.line ?? '';
 		// at the limit a `--watch` run would start a round from the picks but for it, so the Go's line says why it is needed
 		const limited =
@@ -1706,7 +1710,7 @@ export interface GoAction {
 	readonly picked?: ReadonlySet<string>;
 	// the Feature on the Tracker, where a page that cannot write to it says to give the Go
 	readonly tracker?: { readonly url: string; readonly name: string };
-	// where the page posts a person's call on a Tripwire, Keep this change or Undo it (`/features/<id>/tripwire`, docs/adr/0065); left out, the page posts none, and a Tripwire's step says how to lift it on the branch
+	// where the page posts a person's call on a Tripwire, Keep this change or Undo it (`/features/<id>/tripwire`, docs/adr/0066); left out, the page posts none, and a Tripwire's step says how to lift it on the branch
 	readonly tripwire?: string;
 	// the calls the person made on the Tripwires of the hand-back the page shows, the latest of each file (`callsOf`): a kept file's step is done, and one to undo waits for the next build
 	readonly calls?: ReadonlyMap<string, CallMade>;
@@ -1801,7 +1805,7 @@ function yoursHtml(
 }
 
 // A check, drawn: the mark of an issue whose reply is sent
-const CHECK_SVG = html`<svg viewBox="0 0 12 12" width="12" height="12" focusable="false"><path d="M2.5 6.2 5 8.6l4.5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+export const CHECK_SVG = html`<svg viewBox="0 0 12 12" width="12" height="12" focusable="false"><path d="M2.5 6.2 5 8.6l4.5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 // A person's issue's Choices, each its letter, its label, "recommended" on the one the Review advises and what follows from it; nothing where the issue has none.
 function choicesOf(choices: readonly OpenChoice[] | undefined): Html | '' {

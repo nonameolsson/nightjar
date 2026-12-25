@@ -6542,6 +6542,22 @@ describe('Workflows', () => {
 		expect(ledger(world).map((e) => e.step)).toEqual(['build', 'build', 'step', 'step', 'review']);
 	});
 
+	it('says in the draft what its done Steps left for a person, and holds nothing back for it', async () => {
+		const world = makeWorld();
+		world.stepAgent = (req) =>
+			stepDone(req, { left: req.step.name === 'polish' ? ['Keep the old key?'] : [] });
+		await buildFeature(deps(world), withFlow(world), '1');
+		expect(body(world)).toContain(
+			'- `critique`: done\n- `polish`: done. Left for you:\n  - Keep the old key?'
+		);
+		const [box = ''] = body(world).split('\n## ');
+		expect(box).toContain('**Your move**');
+		expect(box).toContain('([Workflow `design-review`](#workflow-design-review)).');
+		expect(body(world)).toContain('complete=yes');
+		expect(world.tracker.signalsOf('1')).not.toContain('human');
+		expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+	});
+
 	it('throws a Step away that fails on the worktree, and still runs the next one', async () => {
 		const world = makeWorld();
 		world.stepAgent = (req) => {
@@ -18012,7 +18028,7 @@ describe('the opening of the draft pull request body', () => {
 		// the full sections stay further down
 		expect(body).toContain('## Tripwires');
 		expect(body).toContain('### Still open');
-		// the Review's question comes before the Tripwire, so it is the hand-back's Cause (docs/adr/0065)
+		// the Review's question comes before the Tripwire, so it is the hand-back's Cause (docs/adr/0066)
 		expect(handedCauses(world)).toEqual(['review']);
 	});
 
@@ -18868,7 +18884,7 @@ describe('a Tripwire a person was shown', () => {
 	});
 });
 
-// a person pressed Keep this change or Undo it on the Tripwire's step on the Feature page, then gave the Go (docs/adr/0065)
+// a person pressed Keep this change or Undo it on the Tripwire's step on the Feature page, then gave the Go (docs/adr/0066)
 describe('a Tripwire a person kept or undid on the Feature page', () => {
 	const PACKAGE = '{"scripts":{"check":"true"}}\n';
 	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';

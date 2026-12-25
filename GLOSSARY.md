@@ -123,7 +123,7 @@ A **Feature** whose latest **Build** on this machine was taken and never let go,
 _Avoid_: orphaned, lost, zombie, stale
 
 **Cause**:
-Why Nightjar handed a **Feature** or **Ticket** to a person: one of a fixed list, each with a label and a one-sentence move. The build records it where it hands back, and nothing reads it from the reason's text afterwards. `src/cause.ts` holds the list, its words and its families. A hand-back that asks several moves goes by the Cause of its first **Hand-back step** (ADR 0065).
+Why Nightjar handed a **Feature** or **Ticket** to a person: one of a fixed list, each with a label and a one-sentence move. The build records it where it hands back, and nothing reads it from the reason's text afterwards. `src/cause.ts` holds the list, its words and its families. A hand-back that asks several moves goes by the Cause of its first **Hand-back step** (ADR 0066).
 _Avoid_: reason (the recorded text), category, kind
 
 **Hand-back step**:
@@ -153,7 +153,7 @@ How many requests the **Tracker** or the **Code host** takes from one person's l
 _Avoid_: quota, throttling, API limit, usage limit (that is the Claude login's)
 
 **Pause**:
-The whole run taking no new work until a limit resets or a login works again. **Sessions** already running finish, and a **Feature** keeps its **Go**. It is neither a failure nor a **Hand back** (ADR 0019).
+The whole run taking no new work until a limit resets, a login works again, or the person changes their **Daily limit** or **Usage reserve** so that it leaves room, or turns on `useOverage` (ADR 0067). **Sessions** already running finish, and a **Feature** keeps its **Go**. It is neither a failure nor a **Hand back** (ADR 0019).
 _Avoid_: stop, stopped, blocked, waiting, throttled
 
 **Retry**:
@@ -268,6 +268,14 @@ _Avoid_: weak test, useless test
 A test file the **Proof run** could not judge, because its command failed on the base with no failing test named in the file. It is never counted as proof.
 _Avoid_: skipped, errored
 
+**Property**:
+Something that must hold for every input a piece of code can get, such as "what is written reads back the same".
+_Avoid_: rule (the repo's rules are its conventions), invariant, law
+
+**Property test**:
+A test that tries to break a **Property** with many made-up inputs. It stays in the repo, and the **Check** runs it with the same inputs every time.
+_Avoid_: fuzz test, random test, formal verification
+
 **Pull checks**:
 The checks the Code host runs on a draft pull request's head commit, in its own environment, apart from the repo's check. They can fail where the repo's check passed.
 _Avoid_: CI, pipeline, status, build
@@ -379,6 +387,14 @@ _Avoid_: error type, failure kind, failure reason, cause
 **Recovered**:
 Said of a failed **Tool call** when the **Session** worked past it, as a later call of the same kind succeeded. A failure that was not Recovered is the one that mattered.
 _Avoid_: fixed, resolved, retried, harmless
+
+**Your settings**:
+What one person chose for their own runs on their own machine, such as the **Daily limit**, the **Usage reserve** and how many **Slots** a run holds. No repo can set them.
+_Avoid_: config, configuration, preferences, user settings, machine settings
+
+**Repo settings**:
+What a repo chose for every run that builds in it, such as its **Check**, its **Workflows** and its model. They are committed with the repo and shared by everyone who works in it.
+_Avoid_: config, configuration, project settings, factory settings
 
 **Home repo**:
 The repo a run is started in, whose `factory.json` gives the run its **Tracker**, its person, its **Signal** names and its trusted logins. A run builds in another repo only where that repo's own `factory.json` agrees on these (ADR 0022). A run whose person lists owners in their own settings has none (ADR 0065).

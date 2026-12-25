@@ -193,12 +193,15 @@ describe('every card says who moves next', () => {
 		expect(STYLE).not.toMatch(/\.mat[^{]*\.mover[^{]*\{[^}]*position: absolute/);
 	});
 
-	it("keeps the held Give the Go's dashed edge on a Today row, where every other act is plain", () => {
+	it("keeps the held Give the Go's dashed edge on a Today row, where every act after the first is plain", () => {
 		expect(STYLE).toMatch(/\.act\.go-held, [^{]*\{[^}]*border-style: dashed/);
-		const plain = STYLE.split('\n').filter((l) => l.trim().startsWith('.yrow .act .act:not('));
-		// the rule, its hover and its phone twin
-		expect(plain).toHaveLength(3);
-		for (const rule of plain) expect(rule.split('{')[0]).toContain(', .go-held)');
+		const plain = STYLE.split('\n').filter((l) => l.trim().startsWith('.yrow .act > .act:not('));
+		expect(plain).toHaveLength(1);
+		expect(plain[0]).toContain('.yrow .act > .act:not(.go, .go-held):not(:first-child) {');
+		// Give the Go after another act takes no outline either, until it asks for its second press
+		expect(STYLE).toContain(
+			'.yrow .act > :not(:first-child) .act.go:not([data-armed="true"]), .yrow .act > a.act.go:not(:first-child) { background: none; border-color: transparent;'
+		);
 	});
 
 	it('draws the two marks in different shapes, not by hue alone', () => {
@@ -299,7 +302,7 @@ describe('what each Standing adds to its card', () => {
 		expect(alone).toContain('Lone issue');
 		expect(alone).toMatch(/updated <time datetime="[^"]+">/);
 		expect(alone).toContain(
-			'<a class="act ext" href="https://github.com/o/app/issues/10" target="_blank" rel="noreferrer noopener" aria-label="Give the Go to #10 on GitHub">Give the Go</a>'
+			'<a class="act ext go" href="https://github.com/o/app/issues/10" target="_blank" rel="noreferrer noopener" aria-label="Give the Go on GitHub: #10" data-place="tracker">Give the Go on GitHub</a>'
 		);
 		expect(cardOf(html, 'shelf', 'Has parts')).toContain('Has Tickets');
 		// the page gives no Go itself: a Tracker with no page for the Feature leaves no link
@@ -434,7 +437,7 @@ describe('what each Standing adds to its card', () => {
 		t.add({ id: '24', title: 'Landed', assignees: ['ann'], open: false });
 		const card = cardOf(page(await read(t), await look(host, ['24'])), 'merged', '#24<');
 		expect(card).toContain(`merged <time datetime="${ago(2)}">`);
-		expect(card).toContain(`<time class="in" data-since="${ago(2)}"></time> ago`);
+		expect(card).toContain(`, <time data-since="${ago(2)}" data-ago></time></small>`);
 		expect(card).toContain(`<time class="took">${elapsed(180_000)}</time> $3.50`);
 	});
 

@@ -234,11 +234,11 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(published).not.toContain('draft pull request');
 		// a row says only the worst fact, a conflict before red Pull checks; the drawer says them all
 		const failing = cardOf(html, 'pull', 'Import');
-		// a row says only the worst fact, a conflict before red Pull checks; the drawer says each by its mark, what stands in the way first
+		// a row says only the worst fact, a conflict before red Pull checks; the drawer says each by its mark, the conflict beside the step that clears it
 		expect(failing).toMatch(/<span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span>/);
 		expect(failing).not.toContain('Pull checks red');
 		expect(drawerOf(html, '3')).toMatch(
-			/<span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span><span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span>/
+			/<span class="pf chk red"><svg class="fm"[^]*?<\/svg>Pull checks red<\/span>[^]*<p class="dname">Resolve the conflict <span class="pf cf"><svg class="fm"[^]*?<\/svg>conflict<\/span>/
 		);
 		const running = cardOf(html, 'pull', 'Search');
 		expect(running).toMatch(
@@ -312,7 +312,7 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		const html = page(await look(host), lists);
 		const section =
 			(html.split('<div class="overview">')[1] ?? '')
-				.split('<section id="pull">')[1]
+				.split('<section id="pull"')[1]
 				?.split('</section>')[0] ?? '';
 		expect(section.indexOf('Import')).toBeLessThan(section.indexOf('Export'));
 		const head = /<h2>[^]*?<\/h2>/.exec(section)?.[0] ?? '';
@@ -419,7 +419,7 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(ten).toContain('its Review left 1 issue for a person to settle');
 		expect(ten).toContain('>Open pull request</a>');
 		// the drawer says it is the person's move
-		expect(drawerOf(html, '10')).toContain('<p class="mover you"');
+		expect(drawerOf(html, '10')).toContain('<h3 class="mover you"');
 		expect(cardOf(html, 'pull', 'Nine')).toContain('</i>Cause unknown</p>');
 		// Waiting on you's head says the two stand in Pull request, so its count never reads as nothing waiting
 		expect(mat(html, 'waiting')).toContain('+2 waiting on you, in Pull request</p>');
@@ -530,7 +530,7 @@ describe('a Pull request row, two lines', () => {
 		expect(ten).toContain('<p class="cause">2 Open issues (Standards, Spec)</p>');
 		expect(ten).not.toContain('it asserts a call count');
 		const drawer = drawerOf(html, '10');
-		expect(drawer).toContain('<ul class="open-issues">');
+		expect(drawer).toContain('<section class="dissues"');
 		expect(drawer).toContain('it asserts a call count');
 		expect(drawer).toContain('The note stays true after a merge');
 	});
@@ -593,7 +593,7 @@ describe('Merged and a pull request closed unmerged, from asking the Code host o
 		const [table = '', overview = ''] = rest.split('<div class="overview">');
 		expect(table).toMatch(/<tr data-state="merged"[^>]*data-id="12"/);
 		expect(table).not.toContain('data-id="11"');
-		const [, after = ''] = overview.split('<section id="merged">');
+		const [, after = ''] = overview.split('<section id="merged"');
 		// its count names its window, as every figure on the Overview does
 		expect(after.split('</section>')[0]).toContain(
 			'<h2>Merged <i class="tally">2</i> <small>last 7 days</small></h2>'
@@ -858,15 +858,16 @@ describe('reading the Code host', () => {
 		const html = page(await look(broken, later), lists);
 		// the Feature stays where the last read put it
 		expect(cardOf(html, 'pull', 'Seventeen')).not.toBe('');
-		expect(html).toContain(`Code host read <time datetime="${at.toISOString()}">`);
+		expect(html).toContain(
+			`Could not read the Code host since <time datetime="${at.toISOString()}">`
+		);
 		expect(html).toContain('class="read stale"');
-		expect(html).toContain('could not read it at');
-		expect(html).toContain('rate limited');
+		expect(html).toContain('<p>rate limited</p></details>');
 		// the next read that goes well clears it
 		expect(page(await look(host, later), lists)).not.toContain('rate limited');
 	});
 
-	it('says a lost connection in a few words, and keeps the whole fault for a hover', async () => {
+	it('says a read that failed in one sentence, which opens to a lost connection in a few words', async () => {
 		const host = new FakeCodeHost();
 		await drafted(host, '17', true);
 		const lists = await read(tracker({ '17': 'Seventeen' }));
@@ -878,13 +879,13 @@ describe('reading the Code host', () => {
 			openPulls: () => Promise.reject(new Error(lost))
 		};
 		const html = page(await look(broken, new Date(at.getTime() + 60_000)), lists);
-		const stale = /<span class="read stale"[^>]*>.*?<\/span>/.exec(html)?.[0] ?? '';
-		expect(stale).toMatch(
-			/: gh could not list draft pull requests: no connection to api\.github\.com<\/span>$/
-		);
+		const stale =
+			/<details class="read stale" data-key="read-code">.*?<\/details>/.exec(html)?.[0] ?? '';
+		expect(stale).toContain('<summary>Could not read the Code host since <time');
 		expect(stale).toContain(
-			'title="gh could not list draft pull requests: Get &#34;https://api.github.com/repos/o/app/pulls&#34;'
+			'</summary><p>gh could not list draft pull requests: no connection to api.github.com</p>'
 		);
+		expect(html).not.toContain('api.github.com/repos');
 	});
 
 	it('says so when the first read fails, and that Merged is not read yet', async () => {
@@ -895,7 +896,7 @@ describe('reading the Code host', () => {
 			openPulls: () => Promise.reject(new Error('rate limited'))
 		};
 		const html = page(await look(broken), await read(tracker({ '18': 'Eighteen' })));
-		expect(html).toContain('could not read the Code host: rate limited');
+		expect(html).toContain('<summary>Could not read the Code host</summary><p>rate limited</p>');
 		expect(mat(html, 'merged')).toContain('not read yet');
 		// the Logbook's draft stands in Pull request, its state unknown
 		expect(cardOf(html, 'pull', 'Eighteen')).toContain('state unknown');

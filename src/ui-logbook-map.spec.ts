@@ -7,6 +7,7 @@ import type { Building } from './status.js';
 import type { HandedReview, OpenIssue } from './status-shape.js';
 import { escape, html, joinHtml } from './html.js';
 import {
+	callHtml,
 	aboutCard,
 	callsOf,
 	mergedLine,
@@ -1586,7 +1587,7 @@ describe('the run card', () => {
 	it('says where the build stands: building now, or how its latest Build ended', () => {
 		const parts = partsOf(whole(), null);
 		const line = standingLine(parts, latest('draftOpened'), null);
-		expect(line).toContain('<strong>Draft opened</strong> <span>Draft pull request opened');
+		expect(line).toContain('<strong>Draft opened</strong> <span><a class="act ext" ');
 		expect(line).toContain('href="https://example.test/pull/9"');
 		expect(standingLine(parts, latest('draftOpened'), html`Ticket 2 of 3`)).toContain(
 			'<strong>Building now</strong> <span>Ticket 2 of 3'
@@ -1666,7 +1667,7 @@ describe('the run card', () => {
 		expect(line.indexOf('Then the Go')).toBeGreaterThan(line.indexOf('Read the note'));
 	});
 
-	// Keep this change and Undo it on a Tripwire's step (docs/adr/0065)
+	// Keep this change and Undo it on a Tripwire's step (docs/adr/0066)
 	describe("a Tripwire's step", () => {
 		const parts = partsOf(whole(), null);
 		const POST = '/features/1/tripwire';
@@ -2510,5 +2511,22 @@ describe('the run card', () => {
 		);
 		expect(parts[0]?.name).toBe(parts.find((p) => p.items.length > 0 && p.kind === 'start')?.name);
 		expect(parts.some((p) => p.kind === 'start' && p.items.length === 1)).toBe(true);
+	});
+});
+
+describe('a call on a Tripwire', () => {
+	it('offers Keep and Undo where the page takes one, the one made pressed, and says who made it', () => {
+		const calls = new Map([
+			['package.json', { call: 'undo', by: 'ann', at: '2026-11-10T09:00:00.000Z' }] as const
+		]);
+		const taken = callHtml('package.json', { tripwire: '/features/8/tripwire', calls });
+		expect(taken).toContain('data-post="/features/8/tripwire" aria-pressed="false"');
+		expect(taken).toMatch(/data-tripwire-call="undo"[^>]*aria-pressed="true"/);
+		expect(taken).toContain('Undo asked by ann');
+		// a page that posts none still says the call
+		const read = callHtml('package.json', { calls });
+		expect(read).toContain('Undo asked by ann');
+		expect(read).not.toContain('<button');
+		expect(callHtml('package.json', {})).toBe('');
 	});
 });

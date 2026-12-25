@@ -15,6 +15,7 @@ import type { Standing, StandingReason } from './standing.js';
 import type { Placed } from './ui-reasons.js';
 import {
 	DEFAULT_FLEET_LIMITS,
+	FLEET_SCRIPT,
 	fleetPanel,
 	toLookAtByRepo,
 	toLookAtOf,
@@ -23,6 +24,7 @@ import {
 	type FleetInput,
 	type FleetRepo
 } from './ui-fleet.js';
+import { TAKE_BACK_WORDS } from './ui-fleet-actions.js';
 import type { SweepRead } from './ui-sweeps.js';
 import { StatusFile, type Building } from './status.js';
 import { startUi, type Ui } from './ui.js';
@@ -828,7 +830,7 @@ describe('the Fleet', () => {
 		});
 		const page = await get();
 		expect(standingText(lineOf(page, '16'))).toBe(
-			'Not on the Board · the Tracker lists it nowhere (closed, not yours, or a Signal the Shelf skips)'
+			'Not on the Board · the Tracker does not list it'
 		);
 		// the Go puts a Queued Build after the Failed one, and a Queued Build in the Queue says nothing the state does not
 		expect(lineOf(page, '14')).toContain('data-lstate="queued"');
@@ -1112,13 +1114,17 @@ describe('the Fleet puts problems first', () => {
 			const file = slots();
 			live(file, '58', { began: 100, logged: 169 });
 			live(file, '59', { began: 100, logged: 140 });
-			await open({ limits: { stuckMs: 30 * 60_000, costlyShare: 0.8 } });
+			let stuckMs = 30 * 60_000;
+			await open({ limits: () => ({ stuckMs, costlyShare: 0.8 }) });
 			const page = await get();
 			expect(troubles(page, '58')).toBeNull();
 			expect(troubles(page, '59')).toBe('stuck');
 			expect(rowOf(page, '59', 1)).toContain(
 				'title="No Logbook entry or Transcript line for 30m 00s or more"'
 			);
+			// a time changed while the page is up holds for the next drawing
+			stuckMs = 10 * 60_000;
+			expect(troubles(await get(), '58')).toBe('stuck');
 		});
 
 		it('marks no Build that is not in a Slot', async () => {
@@ -1153,7 +1159,7 @@ describe('the Fleet puts problems first', () => {
 			const file = slots();
 			live(file, '64', { began: 170, logged: 178, spent: 8 });
 			live(file, '65', { began: 170, logged: 178, spent: 5 });
-			await open({ limits: { stuckMs: 10 * 60_000, costlyShare: 0.5 } });
+			await open({ limits: () => ({ stuckMs: 10 * 60_000, costlyShare: 0.5 }) });
 			const page = await get();
 			expect(troubles(page, '64')).toBe('costly');
 			expect(troubles(page, '65')).toBeNull();
@@ -1505,8 +1511,12 @@ describe('the Fleet’s lines, as drawn', () => {
 			standing: null,
 			because: 'unlisted'
 		});
+		// what that can mean opens with its Builds, so the line itself stays short
+		expect(page).toMatch(
+			/<tr class="fbuilds"[^>]*><td [^>]*><p class="meta">[^<]*closed[^<]*<\/p><table/
+		);
 		expect(lineIn(page, '1')).toContain(
-			'<td class="col-state"><span class="sword">Not on the Board</span> <small class="sreason">· the Tracker lists it nowhere (closed, not yours, or a Signal the Shelf skips)</small></td>'
+			'<td class="col-state"><span class="sword">Not on the Board</span> <small class="sreason">· the Tracker does not list it</small></td>'
 		);
 	});
 
@@ -1590,7 +1600,7 @@ describe('the Fleet’s lines, as drawn', () => {
 		const why = (f: string) => page.split(`data-fwhy="o/app ${f}"`)[1]?.split('</tr>')[0] ?? '';
 		for (const f of ['1', '2'])
 			expect(why(f)).toContain(
-				'<button type="button" class="fbatch" data-fbatch="machine" data-ftargets="1 2" data-fnamed="#1, Feature 1; #2, Feature 2" title="#1, Feature 1; #2, Feature 2">Give the Go to the 2 Features with this Cause</button>'
+				'<button type="button" class="fbatch go" data-fbatch="machine" data-ftargets="1 2" data-fnamed="#1, Feature 1; #2, Feature 2" title="#1, Feature 1; #2, Feature 2">Give the Go to the 2 Features with this Cause</button>'
 			);
 		expect(why('3')).not.toContain('fbatch');
 	});
@@ -1851,5 +1861,11 @@ describe('the Fleet over the Tracker, for a Feature closed on it', () => {
 		await vi.waitFor(async () => {
 			expect(lineOf(await get(), '20')).not.toBe('');
 		});
+	});
+});
+
+describe('the words of the Fleet’s script', () => {
+	it('hold those of Take it back, which it posts for the Go given from Today and the drawer', () => {
+		expect(FLEET_SCRIPT.source).toContain(`const TAKE_BACK = ${JSON.stringify(TAKE_BACK_WORDS)};`);
 	});
 });

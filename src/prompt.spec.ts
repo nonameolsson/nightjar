@@ -1233,6 +1233,18 @@ describe('the Tickets a Review round and a Step are given', () => {
 	});
 
 	describe('stepPrompt', () => {
+		it('asks for what a person must decide in the answer, as the notes folder does not reach them', () => {
+			const until = stepPrompt({
+				...stepShared,
+				step: { name: 'tidy', prompt: 'Tidy.', until: 'the list is empty' }
+			});
+			for (const prompt of [stepPrompt(stepShared), until])
+				expect(prompt).toContain('Nightjar lists each item of "left" in the pull request');
+			expect(until).toContain(
+				'When it holds, list there only what a person must decide or look at:\n\nthe list is empty'
+			);
+		});
+
 		it('holds the built Tickets as written, in the order given, for an afterAllTickets Step', () => {
 			const prompt = stepPrompt({ ...stepShared, tickets: [first, second] });
 			expect(prompt).toContain(heading);

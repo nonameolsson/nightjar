@@ -946,7 +946,7 @@ describe('the page over what it read of the Tracker', () => {
 		const codeHost = await hostWith({ '4': ['4'] });
 		const last = await readUpcoming({ tracker: fakeTracker(), person: 'ann', codeHost }, () => at);
 		const waiting = mat(panels({ last, fault: null }), 'waiting');
-		expect(waiting).toContain('1 of 1 Ticket built now');
+		expect(waiting).toContain('1 of 1 Ticket built');
 		expect(waiting).toContain('pull request #100</a>');
 	});
 
@@ -1071,7 +1071,7 @@ describe('the page over what it read of the Tracker', () => {
 			expect(table).toContain('<button type="button" data-chip="shelf">Shelf</button>');
 			expect(table).toMatch(/<tr data-state="shelf"[^>]*data-title="Old idea"/);
 			expect(table).toMatch(/<tr data-state="shelf"[^>]*data-title="Reports &#60;b&#62;"/);
-			const [, after = ''] = overview.split('<section id="shelf">');
+			const [, after = ''] = overview.split('<section id="shelf"');
 			const [section = ''] = after.split('</section>');
 			expect(section).toContain('<h2>Shelf <i class="tally">2</i></h2>');
 			expect(section).toContain('Old idea');
@@ -1187,7 +1187,9 @@ describe('the page over what it read of the Tracker', () => {
 		expect(mat(html, 'queue')).toContain('Saved filters');
 		const header = html.split('<header>')[1]?.split('</header>')[0] ?? '';
 		expect(header).toContain('class="read stale"');
-		expect(header).toContain(`<time data-since="${at.toISOString()}"></time> ago`);
+		expect(header).toContain(
+			`Could not read the Tracker since <time datetime="${at.toISOString()}">`
+		);
 		expect(header).toContain('gh: Bad Gateway (HTTP 502)');
 	});
 
@@ -1505,12 +1507,14 @@ describe('the page over what it read of the Tracker', () => {
 				const digest = card(html, 'waiting', 'Digest');
 				expect(digest).toContain('<p class="cause">Last recorded: stopped by a person</p>');
 				const go =
-					'<a class="act ext" href="https://github.com/o/app/issues/10" target="_blank" rel="noreferrer noopener" aria-label="Give the Go to #10 on GitHub">Give the Go</a>';
+					'<a class="act ext go" href="https://github.com/o/app/issues/10" target="_blank" rel="noreferrer noopener" aria-label="Give the Go on GitHub: #10" data-place="tracker">Give the Go on GitHub</a>';
 				expect(digest).toContain(go);
 				expect(digest).not.toContain('>Answer</a>');
 				const drawer =
 					html.split('<div data-drawer="10">')[1]?.split('<section class="where">')[0] ?? '';
-				expect(drawer).toContain(SENTENCE);
+				// its Go is a button there, so it says only what the button does not
+				expect(drawer).toContain('Stranded</b>');
+				expect(drawer).toContain('The next run repairs it by itself.');
 				expect(drawer).toContain('Last recorded: stopped by a person');
 				expect(drawer).toContain(go);
 			});
@@ -1737,7 +1741,7 @@ describe('the page over what it read of the Tracker', () => {
 			for (const s of ['waiting', 'pull', 'queue', 'shelf']) {
 				const n = String(cards(html, s).length);
 				expect(mat(html, s)).toContain(`<i class="tally">${n}</i>`);
-				const head = `<section id="${s}"><h2>${WORDS[s] ?? s} <i class="tally">${n}</i>`;
+				const head = `<section id="${s}" data-list="${WORDS[s] ?? s}"><h2>${WORDS[s] ?? s} <i class="tally">${n}</i>`;
 				expect(overview).toContain(head);
 			}
 		});

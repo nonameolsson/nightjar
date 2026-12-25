@@ -164,6 +164,7 @@ import {
 import type { Failure } from './session.js';
 import { openIssueOf, replyPlaces, type ReplyPlace } from './handed-review.js';
 import type { HandBackStep, HandedReview, SteppedTripwire } from './status-shape.js';
+import { lastVerdicts } from './step-standing.js';
 import { NOTES_FOLDER } from './settings.js';
 import {
 	issuesLeft,
@@ -311,6 +312,7 @@ import {
 	type FixEnd,
 	type FixWork,
 	type Halt,
+	leftBySteps,
 	shownStep,
 	type StepRound,
 	type WorkflowConfig,
@@ -1201,7 +1203,7 @@ async function startFeature(
 	return run.build();
 }
 
-// A Go on a Feature whose last hand-back still has a step a person has not done (`settledSteps`, docs/adr/0065) starts no build: the Logbook records it, the Status note ticks what is done, and the Feature gets needs a person back, the Go off, with a comment that names the open steps and links the page. No Session runs, so nothing is spent. Null when the Go may build: no such step, or no open pull request left for the steps to be about, as once a person merged it.
+// A Go on a Feature whose last hand-back still has a step a person has not done (`settledSteps`, docs/adr/0066) starts no build: the Logbook records it, the Status note ticks what is done, and the Feature gets needs a person back, the Go off, with a comment that names the open steps and links the page. No Session runs, so nothing is spent. Null when the Go may build: no such step, or no open pull request left for the steps to be about, as once a person merged it.
 async function refuseGo(
 	deps: Deps,
 	setup: Setup,
@@ -1285,7 +1287,7 @@ async function refuseGo(
 	return { kind: 'nothing', waiting: waiting(tickets, built) };
 }
 
-// A person pressed Undo it on a Tripwire on the Feature page (docs/adr/0065): before setup, the Preflight or any Ticket, the build puts each file they asked to undo back as its base has it, as one commit of its own, and the Logbook says the undo landed, which settles the call. The push after the build's Tickets takes the commit to the draft. Returns whether it made a commit, which the build checks when no Ticket is left to do so.
+// A person pressed Undo it on a Tripwire on the Feature page (docs/adr/0066): before setup, the Preflight or any Ticket, the build puts each file they asked to undo back as its base has it, as one commit of its own, and the Logbook says the undo landed, which settles the call. The push after the build's Tickets takes the commit to the draft. Returns whether it made a commit, which the build checks when no Ticket is left to do so.
 async function undoTripwires(
 	deps: Pick<Deps, 'logbook' | 'say'>,
 	tree: Pick<Worktree, 'at' | 'undoFiles'>,
@@ -2748,6 +2750,7 @@ class FeatureRun {
 			log: (entry, of) => {
 				this.log(entry, workOf(entry.step), of);
 			},
+			ended: () => lastVerdicts(deps.logbook.read(this.feature.id) ?? [], workflow.name),
 			verdict: (report, session) =>
 				this.note({
 					kind: 'stepVerdict',
@@ -4409,6 +4412,7 @@ class FeatureRun {
 							: feedbackHand !== null
 								? 'needsInfo'
 								: 'none';
+		const leftSteps = leftBySteps(this.steps?.reports(ids) ?? []);
 		const leftToAPerson: LeftToAPerson = {
 			feature: tracker.reference(id).text,
 			signals: this.setup.signals,
@@ -4418,6 +4422,10 @@ class FeatureRun {
 			// an agent's issue is a person's only once no Review round is left to fix it; a stopped build ran none
 			unfixed: handsReview && !stops ? unfixed : 0,
 			unverified,
+			steps:
+				leftSteps === 0 || this.steps === null
+					? null
+					: { workflow: this.steps.name, left: leftSteps },
 			red:
 				red === null
 					? null

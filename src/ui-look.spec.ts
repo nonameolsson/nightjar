@@ -30,7 +30,7 @@ describe('the files of the Dusk look', () => {
 
 describe('the look and theme switches', () => {
 	const BUTTONS =
-		'<button data-look-set="quiet" aria-pressed="true">Quiet</button><button data-look-set="dusk" aria-pressed="false">Dusk</button><button data-theme-set="system" aria-pressed="true"></button><button data-theme-set="dark" aria-pressed="false"></button>';
+		'<button data-look-set="quiet" aria-pressed="true">Quiet</button><button data-look-set="dusk" aria-pressed="false">Dusk</button><button data-look-set="dusk2" aria-pressed="false">Dusk 2</button><button data-theme-set="system" aria-pressed="true"></button><button data-theme-set="dark" aria-pressed="false"></button>';
 	// a page whose head runs the script, with what the browser kept before it opened
 	function open(kept: Readonly<Record<string, string>> = {}) {
 		const window = new Window({
@@ -72,6 +72,15 @@ describe('the look and theme switches', () => {
 		page.press('[data-look-set="quiet"]');
 		expect(page.held()).toEqual([null, 'dark']);
 		expect(page.window.localStorage.getItem('nightjar-look')).toBeNull();
+	});
+
+	it('holds Dusk 2 as a look of its own, and keeps it for the next page', () => {
+		const page = open();
+		page.press('[data-look-set="dusk2"]');
+		expect(page.held()).toEqual(['dusk2', null]);
+		expect(page.pressed()).toEqual(['dusk2', 'system']);
+		expect(page.window.localStorage.getItem('nightjar-look')).toBe('dusk2');
+		expect(open({ 'nightjar-look': 'dusk2' }).held()).toEqual(['dusk2', null]);
 	});
 
 	it('follows a choice another tab of the page made, and leaves any other key alone', () => {

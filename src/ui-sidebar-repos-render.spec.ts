@@ -205,13 +205,13 @@ describe('the Repos section on a page of its own', () => {
 		]);
 	});
 
-	it('scrolls the list on its own, ahead of Views and Pages, and is a select below 1100px', () => {
+	it('scrolls the list on its own, ahead of Views and Pages, and is a select below 1100px, the list itself under More', () => {
 		const page = noSessionPage('s-1', NO_LINKS, counts([]));
 		expect(page).toMatch(/\.side-repos \{[^}]*overflow-y: auto;/);
 		expect(page).toMatch(/\.side-in \{[^}]*min-height: 0;/);
 		expect(page).toMatch(/\.side-pick \{ display: none; \}/);
 		const phone = page.slice(page.indexOf('@media (max-width: 1099px)'));
-		expect(phone).toMatch(/\.side-repos \{ display: none; \}/);
+		expect(phone).toMatch(/\.side-in\[popover\]:not\(:popover-open\) \{ display: none; \}/);
 		expect(phone).toMatch(/\.side-pick \{[^}]*display: block;/);
 	});
 

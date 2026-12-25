@@ -118,6 +118,23 @@ const _everyCauseListed: [Exclude<Cause, (typeof CAUSES)[number]>] extends [neve
 // A Cause's label and move.
 export const causeWords = (cause: Cause): CauseWords => WORDS[cause];
 
+// A Cause's move as the page says it, on a Your move row and in the side panel alike, so the two never differ: a Cause settled on the pull request says so only where the Feature has one (`pull`), and a move that ends without Give the Go says what happens instead.
+export function causeMove(cause: Cause, pull: boolean): string {
+	if (!pull) {
+		if (cause === 'review') return 'Settle what the Review left open, then give the Go again.';
+		if (cause === 'note') return 'Read the note it left.';
+		if (cause === 'tripwire')
+			return 'Read its Tripwires: undo a change you do not want, or name its file in the Feature, then give the Go again.';
+	}
+	if (cause === 'outOfReach')
+		return 'Change the Feature or its Tickets so Nightjar can build them, then give the Go again, or build it yourself.';
+	if (cause === 'review')
+		return `${WORDS.review.move} Requesting changes there starts a new round, so it needs no Go.`;
+	if (cause === 'pullChecks')
+		return `${WORDS.pullChecks.move} A push there runs them again, so it needs no Go.`;
+	return WORDS[cause].move;
+}
+
 // The Article of docs/articles/ (a file's name without `.md`) that explains a comment about a Cause, which the comment's footer links: the Go for what a person answers or decides, the pull request for what it holds, the red check, and Troubleshooting for the machine's.
 export const causeArticle = (cause: Cause): string => {
 	switch (cause) {
@@ -146,12 +163,13 @@ export const causeArticle = (cause: Cause): string => {
 // A Cause family: the Causes whose moves are of one kind, so Today's Your move can group a long list into a few heads a person reads at a glance. Each family names the move its Causes share; each Cause keeps its own label on its row.
 export type CauseFamily = 'decide' | 'code' | 'machine' | 'held' | 'unknown';
 
-// Each family's name and its Causes, in the order Your move lists them: what only the person can decide, then code to fix, then the machine, then what was held for safety, then what nothing recorded. Every Cause is in exactly one, which a spec holds.
+// Each family's name and its Causes, in the order Your move lists them: what was held for safety, as a secret or a guarded change cannot wait behind a network fault; then what only the person can decide, then code to fix, then the machine, then what nothing recorded. Every Cause is in exactly one, which a spec holds.
 export const CAUSE_FAMILIES: readonly {
 	readonly family: CauseFamily;
 	readonly name: string;
 	readonly causes: readonly Cause[];
 }[] = [
+	{ family: 'held', name: 'Held for safety', causes: ['tripwire', 'secretFound'] },
 	{
 		family: 'decide',
 		name: 'Answer or decide',
@@ -159,7 +177,6 @@ export const CAUSE_FAMILIES: readonly {
 	},
 	{ family: 'code', name: 'Fix the code', causes: ['check', 'pullChecks', 'conflict'] },
 	{ family: 'machine', name: 'Fix the machine', causes: ['machine', 'passing', 'stranded'] },
-	{ family: 'held', name: 'Held for safety', causes: ['tripwire', 'secretFound'] },
 	{ family: 'unknown', name: 'Cause unknown', causes: ['unknown'] }
 ];
 
@@ -172,7 +189,7 @@ export const causeOf = (value: unknown): Cause => (isCause(value) ? value : 'unk
 // The kind of move a Hand-back step asks (GLOSSARY.md): a question only the person can answer, a hold for safety, or anything else to read or fix.
 export type StepKind = 'question' | 'hold' | 'other';
 
-// Every Cause in the order a hand-back lists its steps (docs/adr/0065-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md): questions first, as a pick can change the branch and with it what a Tripwire is about; then the holds for safety; then the rest, a person's own moves before the machine's, and unknown last.
+// Every Cause in the order a hand-back lists its steps (docs/adr/0066-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md): questions first, as a pick can change the branch and with it what a Tripwire is about; then the holds for safety; then the rest, a person's own moves before the machine's, and unknown last.
 export const STEP_RANK = [
 	'review',
 	'question',

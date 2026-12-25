@@ -35,7 +35,7 @@ function overageWords(reading: LimitWarning, now: Date, zone?: string): string
 A Pause in words: which limit, whose, when the run goes on, and the work it kept. The terminal, the Status note, the Logbook and the page all say a Pause with this one function, from the same data, so they never differ. `now` dates "from now"; `zone` is an IANA time zone, the machine's by default. The text ends with a full stop.
 
 ```ts
-function pauseWords(pause: PauseData, now: Date, zone?: string): string
+function pauseWords(pause: PauseData, now: Date, zone?: string, daySpent = false): string
 ```
 
 ### `readRepos`
@@ -66,7 +66,7 @@ function reviewChoices(
 
 ### `runBanners`
 
-What a run says first, Pause before warnings: its Pause, if it is paused, then the Claude login's Pause when it holds one the run's own does not say (a run waiting on it says it as its own), then the latest reading of each window that is nearly full and has not reset. Nothing while nothing is paused and no warning stands. `now` dates "from now" and "read … ago"; `zone` is an IANA time zone, the machine's by default.
+What a run says first, Pause before warnings: its Pause, if it is paused, then the Claude login's Pause when it holds one the run's own does not say (a run waiting on it says it as its own), then the person's settings that do not load, then the latest reading of each window that is nearly full and has not reset. Nothing while nothing is paused and no warning stands. `now` dates "from now" and "read … ago"; `zone` is an IANA time zone, the machine's by default.
 
 ```ts
 function runBanners(
@@ -77,6 +77,10 @@ function runBanners(
 		readonly loginPause?: RunPause | null;
 		// the run's latest reading of spending past the plan into paid overage, which `useOverage` allows; said while it stands
 		readonly spendingOverage?: LimitWarning | null;
+		// true where today's spend is at the Daily limit, so a Pause on another limit that resets today does not say the run goes on then
+		readonly daySpent?: boolean;
+		// why the person's config.json does not load, while the run goes on with the last settings that did
+		readonly settingsFault?: string | null;
 	},
 	now: Date,
 	zone?: string
@@ -427,11 +431,13 @@ interface ReviewRounds {
 
 ### `RunBanner`
 
-One thing a run says first: a Pause (the run holds still) or a warning (a window is nearly full, or the run spends past the plan, and it goes on).
+One thing a run says first: a Pause (the run holds still) or a warning (a window is nearly full, the run spends past the plan, or the person's settings do not load, and it goes on).
 
 ```ts
 interface RunBanner {
 	readonly kind: 'pause' | 'warning';
+	// true on the warning that the person's config.json does not load, so the run goes on with the last settings that did; left out of any other
+	readonly settings?: true;
 	// true on the warning that the run already spends past the plan into paid overage, which `useOverage` allows; left out of a window nearly full and of a Pause, so a client can head it apart
 	readonly overage?: true;
 	// in Nightjar's words, ending in a full stop; the times are in the client's local time
@@ -577,6 +583,8 @@ interface RunView {
 	readonly useOverage: boolean;
 	// the run's latest reading of a limit event that said it spends past the plan, until the window it moved past resets; null when it does not spend past the plan, and in a file from before Nightjar wrote it. `overageWords` says it, and `runBanners` carries it as a warning.
 	readonly spendingOverage: LimitWarning | null;
+	// why the person's `config.json` does not load, in one line, while a run goes on with the last settings that did; null once it loads, with no run going, and in a file from before Nightjar wrote it. `runBanners` carries it as a warning.
+	readonly settingsFault: string | null;
 }
 ```
 

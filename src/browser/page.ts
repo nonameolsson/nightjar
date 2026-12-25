@@ -30,17 +30,17 @@ function swapCounts(markup: string) {
 					(Number(next.dataset.look) > 0 ? ' (' + String(next.dataset.look) + ' to look at)' : '');
 	}
 }
-// whether the top bar's row runs on past its left or right edge, which fades it on that side (a mask, as the Workflow map's region has)
-function sideEdge() {
-	const row = document.querySelector('.side-in');
-	if (!row) return;
-	row.classList.toggle('side-less', row.scrollLeft > 1);
-	row.classList.toggle('side-more', row.scrollWidth - 1 > row.scrollLeft + row.clientWidth);
+// whether the Board's Mats run on past the right or left edge, which fades them on that side, so a Mat out of view shows as more to scroll to; read again on a scroll, a resize, a view shown and a live swap
+function boardEdge() {
+	for (const row of document.querySelectorAll('.mats')) {
+		if (!row.classList) continue;
+		row.classList.toggle('less', row.scrollLeft > 1);
+		row.classList.toggle('more', row.scrollWidth - 1 > row.scrollLeft + row.clientWidth);
+	}
 }
 if (document.addEventListener) {
-	document.addEventListener('scroll', sideEdge, true);
-	window.addEventListener('resize', sideEdge);
-	sideEdge();
+	document.addEventListener('scroll', boardEdge, true);
+	window.addEventListener('resize', boardEdge);
 }
 // a choice in the sidebar's repo select opens that repo's Fleet, as its link does; "All repos" opens it with no repo
 if (document.addEventListener)
@@ -371,7 +371,7 @@ function applyWindow() {
 	const w = panels.dataset.window || DEFAULT_WINDOW;
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-window]'))
 		attr(b, 'aria-pressed', String(b.dataset.window === w));
-	for (const a of document.querySelectorAll<HTMLElement>('#views [data-view]'))
+	for (const a of document.querySelectorAll<HTMLElement>('.side [data-view]'))
 		if (a.dataset && a.dataset.view === 'measures')
 			attr(a, 'href', w === DEFAULT_WINDOW ? '#measures' : '#measures/' + w);
 }
@@ -440,6 +440,26 @@ if (typeof addEventListener === 'function')
 		if (e.preventDefault) e.preventDefault();
 		pickWindow(w);
 	});
+// a link to a section of the view on show (`data-to`): brought into view and focused, the URL left on its view; whether the click was one
+function jumpTo(t: Element | null, e: MouseEvent): boolean {
+	const to = t && t.closest<HTMLElement>('a[data-to]');
+	if (!to) return false;
+	const id = to.dataset.to;
+	const section = id && document.getElementById ? document.getElementById(id) : null;
+	if (!section) return true;
+	if (e.preventDefault) e.preventDefault();
+	// a row of Your move that stands behind its family's Show more
+	showRow(section);
+	bringIntoView(section);
+	if (section.focus) section.focus({ preventScroll: true });
+	return true;
+}
+// the run header stands outside the panels: its building now is such a link, to Today's Building
+if (typeof document.addEventListener === 'function')
+	document.addEventListener('click', (e) => {
+		const t = e.target instanceof Element ? e.target : null;
+		if (t && t.closest('#cards')) jumpTo(t, e);
+	});
 panels.onclick = (e: MouseEvent) => {
 	const t = e.target instanceof Element ? e.target : null;
 	if (fleetClick(t)) return;
@@ -473,16 +493,7 @@ panels.onclick = (e: MouseEvent) => {
 		return;
 	}
 	// a link to another section of the same view, such as Lost or reworked's to the Retros: brought into view and focused, the URL left on its view
-	const to = t && t.closest<HTMLElement>('a[data-to]');
-	if (to) {
-		const id = to.dataset.to;
-		const section = id && document.getElementById ? document.getElementById(id) : null;
-		if (!section) return;
-		if (e.preventDefault) e.preventDefault();
-		bringIntoView(section);
-		if (section.focus) section.focus({ preventScroll: true });
-		return;
-	}
+	if (jumpTo(t, e)) return;
 	// the way back from a row Change first opened: to the link that named it, the URL left as it is
 	const back = t && t.closest<HTMLElement>('a[data-back]');
 	if (back) {
@@ -613,43 +624,22 @@ function follow(route: Route) {
 	panels.dataset.window = route.window;
 	applyWindow();
 }
-// The compact bar's row scrolls sideways, so the view's own entry is brought inside it, clear of the fade at its edges, rather than left cut off at the right
-function revealSide(link: HTMLElement) {
-	const row = link.closest ? link.closest<HTMLElement>('.side-in') : null;
-	if (!row || row.scrollWidth <= row.clientWidth || !link.getBoundingClientRect) return;
-	const at = link.getBoundingClientRect();
-	const box = row.getBoundingClientRect();
-	// the fade's width, as the style draws it
-	const fade = 32;
-	if (at.right > box.right - fade) {
-		let by = at.right - box.right + fade;
-		// an entry the scroll would leave cut at the left edge (Today's count alone, which reads as a count of the view beside it) goes out of sight whole, where the view's own entry stays clear of the fade
-		const entries: Iterable<HTMLElement> =
-			'querySelectorAll' in row ? row.querySelectorAll<HTMLElement>('a, select') : [];
-		for (const entry of entries) {
-			const r = entry.getBoundingClientRect();
-			if (r.right - by <= box.left || r.left - by >= box.left + fade) continue;
-			const more = r.right - by - box.left;
-			if (at.left - by - more >= box.left + fade) by += more;
-			break;
-		}
-		row.scrollLeft += by;
-	} else if (at.left < box.left + fade) row.scrollLeft -= box.left + fade - at.left;
-	sideEdge();
-}
 function show(view: string) {
 	panels.dataset.view = view;
-	for (const b of document.querySelectorAll<HTMLElement>('#views [data-view]')) {
+	for (const b of document.querySelectorAll<HTMLElement>('.side [data-view]')) {
 		if (!b.dataset) continue;
 		b.dataset.on = String(b.dataset.view === view);
 		if (b.dataset.on === 'true') {
 			attr(b, 'aria-current', 'page');
-			revealSide(b);
 			// the scrolling region is named for the view it holds, as its link in the sidebar names it
 			const name = nameOf(b);
 			if (name !== '') attr(scroller, 'aria-label', name);
 		} else if (b.removeAttribute) b.removeAttribute('aria-current');
 	}
+	boardEdge();
+	// a view picked in the narrow bar's More closes it
+	const more = document.getElementById ? document.getElementById('side-in') : null;
+	if (more && more.matches && more.matches(':popover-open')) more.hidePopover();
 }
 // a view the page itself moves to, as a count on the Overview moves to the Table: its URL too, so Back returns
 function showView(view: string) {
@@ -699,7 +689,15 @@ function tick() {
 	}
 	for (const t of document.querySelectorAll<HTMLElement>('time[data-until]')) {
 		const until = t.dataset.until;
-		if (until !== undefined) t.textContent = countdown(Date.parse(until) - now);
+		if (until === undefined) continue;
+		const left = Date.parse(until) - now;
+		// in whole minutes where nothing hangs on the second, so the header does not count beside the person's work
+		t.textContent =
+			t.dataset.whole === undefined
+				? countdown(left)
+				: left > 60000
+					? String(Math.ceil(left / 60000)) + ' min'
+					: 'under a minute';
 	}
 }
 new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
@@ -722,6 +720,8 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 			'ffilter',
 			'fbatch',
 			'smake',
+			'cgo',
+			'cgoall',
 			'help',
 			'copy',
 			'feature',
@@ -750,9 +750,10 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 			.querySelectorAll(sel)
 			.forEach((n, i) => kept.push([sel, i, n.scrollTop, n.scrollLeft]));
 	}
-	// the folds the person opened, by key, open again after the swap
+	// the folds the person opened, by key, open again after the swap; the drawer's hidden copies are no choice of theirs, so a fold closed in the open drawer stays closed
 	const foldOf = (d: HTMLElement) => (d.dataset && d.dataset.key) || null;
 	const opened = Array.from(document.querySelectorAll<HTMLElement>('details[open][data-key]'))
+		.filter((d) => !d.closest('.drawers'))
 		.map(foldOf)
 		.filter(Boolean);
 	const before = typeof glanceBefore === 'function' ? glanceBefore() : null;
@@ -781,8 +782,10 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 	applyTable();
 	applyFleet();
 	applySurvey();
+	applyGo();
 	applyWindow();
 	applyOpenAll();
+	boardEdge();
 	announce();
 	applyHelp();
 	applyFolds();

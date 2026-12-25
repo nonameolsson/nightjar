@@ -20,6 +20,7 @@ import { runSession } from './session-runner.js';
 import { readTemplate } from './template.js';
 import type { Allowance, LogEntry } from './spend.js';
 import type { Serve, Served } from './serve.js';
+import type { StepVerdict } from './step-standing.js';
 import type { Feature, ItemId, Ticket } from './tracker.js';
 import type { Worktree } from './worktree.js';
 
@@ -166,8 +167,13 @@ export interface StepReport {
 	readonly state: 'done' | 'unmet' | 'undone';
 	readonly why?: string;
 	readonly rounds?: number;
+	// what the Step left: what a person must decide when it is done, and what is still to do too when it is unmet
 	readonly left: readonly string[];
 }
+
+// The items the Steps left, as the pull request's Your move box counts them.
+export const leftBySteps = (reports: readonly StepReport[]): number =>
+	reports.reduce((n, r) => n + r.left.length, 0);
 
 // The line of the pull request's Workflow section that names the model and effort the Workflow gave its Sessions, or null when it set neither.
 function gaveLine(gave: ModelEffort): string | null {
@@ -190,10 +196,11 @@ export function workflowSection(
 	if (reports.length === 0 && settings === null) return null;
 	const lines = reports.map((r) => {
 		const where = `\`${r.step.name}\`${r.ticket === null ? '' : ` (after ${ref(r.ticket)})`}`;
-		if (r.state === 'done') return `- ${where}: done`;
+		// an item on one line, as a line break in it would end the list
+		const left = r.left.map((l) => `\n  - ${l.replaceAll(/\s+/g, ' ').trim()}`).join('');
+		if (r.state === 'done') return `- ${where}: done${left && `. Left for you:${left}`}`;
 		if (r.state === 'undone')
 			return `- ${where}: **not done**, ${r.why ?? 'it did not finish'}; its changes were thrown away`;
-		const left = r.left.map((l) => `\n  - ${l}`).join('');
 		return `- ${where}: its condition (${r.step.until ?? ''}) did not hold after ${String(r.rounds ?? 0)} round${r.rounds === 1 ? '' : 's'}. Left:${left || ' (it listed nothing)'}`;
 	});
 	const parts = [
@@ -306,6 +313,8 @@ export interface StepsRun {
 	readonly log: (entry: StepLog, of: StepRound) => void;
 	// how a Step ended, with the Session that ran it when one did, for the Feature's Logbook
 	readonly verdict: (report: StepReport, session?: string) => void;
+	// how the Workflow's Steps last ended on the Feature, this run's and those before it, so the pull request a later run writes still lists what a Step it does not run again left; left out, none is known
+	readonly ended?: () => readonly StepVerdict[];
 	// how a round of a Step with an `until` ended, for the Feature's Logbook: its number, the most rounds the Step may run, whether its condition holds and what is left; left out, none is logged
 	readonly roundEnded?: (ended: {
 		readonly step: StepConfig;
@@ -426,10 +435,19 @@ export class WorkflowRun {
 		const pairs = this.workflow.steps.flatMap((step): [StepConfig, ItemId | null][] =>
 			step.point === 'afterEachTicket' ? built.map((id) => [step, id]) : [[step, null]]
 		);
+		const ended = this.run.ended?.() ?? [];
 		for (const [step, ticket] of pairs) {
 			if (seen(step, ticket)) continue;
 			if (this.done.has(stepKey(this.name, step.name, ticket))) {
-				reports.push({ step, ticket, state: 'done', left: [] });
+				const last = ended.find((e) => e.step === step.name && (e.ticket ?? null) === ticket);
+				// a Step on the branch was kept, so its verdict is done or unmet
+				reports.push({
+					step,
+					ticket,
+					state: last?.verdict === 'unmet' ? 'unmet' : 'done',
+					...(last?.rounds === undefined ? {} : { rounds: last.rounds }),
+					left: last?.left ?? []
+				});
 			} else if (step.point === 'afterAllTickets') {
 				const why = 'it did not run, as the Feature is not complete';
 				reports.push({ step, ticket, state: 'undone', why, left: [] });
@@ -676,7 +694,7 @@ export class WorkflowRun {
 			ticket: after,
 			state: holds ? 'done' : 'unmet',
 			rounds: ran,
-			left: holds ? [] : left
+			left
 		};
 		this.kept.push(report);
 		run.verdict(report, sessionId);

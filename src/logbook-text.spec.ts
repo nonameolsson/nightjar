@@ -616,6 +616,24 @@ describe('decisionText', () => {
 	});
 });
 
+describe('decisionText of a hand-back with Open issues', () => {
+	it('starts the Open issues after one full stop, whether or not the reason ends in its own', () => {
+		for (const why of ['The Review still asks for changes', 'The Review still asks for changes.']) {
+			const entry: LogbookEntry = {
+				at: '2026-12-24T08:00:00.000Z',
+				feature: '7',
+				kind: 'handed',
+				to: 'human',
+				why,
+				open: [{ text: 'Name the limit', fix: 'person' }]
+			};
+			expect(decisionText(entry, DEFAULT_SIGNAL_NAMES).line).toContain(
+				'The Review still asks for changes. 1 Open issue: Name the limit'
+			);
+		}
+	});
+});
+
 describe('decisionText of a write the run owes', () => {
 	it('says the Tracker refused it and the run owes it, then that the run made it', () => {
 		expect(said({ kind: 'owed', what: 'signal', why: 'the Tracker is down' }).line).toBe(

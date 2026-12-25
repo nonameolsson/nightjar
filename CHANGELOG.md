@@ -2,6 +2,12 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-25 — Improved — Today says what to do first, and lets you take a Go back
+
+Read what to do before why on every row of Today, and take back a Go you gave too soon.
+
+**Take it back** stands on the line that replaces the row, and in the side panel, while the Feature waits in the Queue. What is held for safety comes first, the outlined button is the first step, and a row that needs no Go says what happens instead. A Pause is said once, a failed read is one short sentence you can open, and the header links to Done today. See [Today](docs/articles/ui.md#today).
+
 ## 2026-12-24 — Fixed — Merging while a run is still going
 
 Merge a Feature's pull request while a run still builds it, and the run opens no second draft and asks you nothing.
@@ -9,6 +15,76 @@ Merge a Feature's pull request while a run still builds it, and the run opens no
 The run pushes nothing, posts no reply, and writes **Merged** on the Status note. Anything it committed stays on the Feature's local branch, and the note says so. If you close the Feature during a run, before it has a pull request, no draft opens either and the note says **Stopped**. If you close only the pull request, the run opens a new draft and sends no reply to the closed one.
 
 Feature: #1356.
+
+## 2026-12-24 — Improved — A Feature's side panel leads with your move
+
+Open a Feature in `nightjar ui` and see every step it asks of you, numbered, with the buttons beside them and Give the Go last.
+
+Keep, Undo and Give the Go work in the panel, and a merge conflict is a step of its own, with a link to where you settle it. Give the Go waits until you have answered the Review's questions. The panel also says when Nightjar is off, and names the Tickets that would not build. The arrows at the top, or **j** and **k**, take you through the list you came from without closing it. See [the views of nightjar ui](docs/articles/ui.md).
+
+## 2026-12-24 — Fixed — What a Workflow's Step leaves for you
+
+See in the draft pull request what each Step of a Workflow left for you to decide.
+
+Before, a Step that finished with only such items left was listed as done, and the items were dropped. Now the draft lists them under the Step, and its Your move box counts them in one line. They do not hold the draft back.
+
+Feature: #1456.
+
+## 2026-12-24 — Fixed — Code blocks that show a fence in a Ticket
+
+Show one kind of code fence inside another in a Feature or a Ticket, and Nightjar still finds the headings and criteria after it.
+
+Before, a block in backticks that held a line of tildes, or the other way round, was read as if it never ended. Nightjar then said the Ticket had no acceptance criteria, or missed the Tickets below it. A schedule Source whose cron time is a word such as `toString` now gets the usual message about its five fields, in place of a crash.
+
+Feature: #1456.
+
+## 2026-12-24 — Added — Change your settings in nightjar ui
+
+See your settings and the repo's in `nightjar ui`, change your own, and have a running `nightjar build --watch` pick them up.
+
+Open **Settings** in the sidebar, change a field, read what will change and press **Save**, or press **Undo** to put the old values back. A new limit or pace counts with no restart, whether you save it on the page or edit `config.json` by hand, and it can end a Pause on your Daily limit or Usage reserve. Turning on `useOverage` ends a Pause on paid overage. `assignee`, `profile` and `app` still need a restart. On your phone you can change limits and pace, and nothing else.
+
+Feature: #1410. Decision: `docs/adr/0067-the-page-edits-settings-and-a-running-nightjar-picks-up-the-persons-own.md`.
+
+## 2026-12-24 — Added — The properties Workflow
+
+Have a build find what must hold for every input your code can get, and try to break it with property tests.
+
+Copy `properties` from the Workflows page of `nightjar ui`, and name it in a Feature. After the last Ticket, its Step tests each one against many made-up inputs, fixes what the Feature broke, and leaves the tests in the branch for your check to run. It never fixes an older fault. Your repo needs a property testing library of its own first; without one the Step changes nothing and names one that fits.
+
+Feature: #1456.
+
+## 2026-12-24 — Added — Dusk 2, a third look for nightjar ui
+
+Give `nightjar ui` the docs site's type, spacing, headings, buttons and tables, not only its colours.
+
+Press **Dusk 2** at the foot of the sidebar. It starts from Dusk, with larger text, more room and a big heading on every page, so less fits on a screen than in the other looks. It has a light and a dark version, and Quiet stays the default.
+
+Decision: `docs/adr/0068-dusk-2-is-a-look-that-takes-the-sites-sizes-too.md`.
+
+## 2026-12-24 — Improved — Give the Go from every view of nightjar ui
+
+Press Give the Go on Today, the Board, the Table or in a Feature's drawer, and Nightjar takes it from there.
+
+It asks for a second press, as on the Fleet, and no longer sends you to GitHub. When one machine problem stopped several Features, one button in Your move gives them all the Go. **j**, **k**, **o** and **g** work on these views too, the browser's Back closes the drawer, and **More** holds the views a narrow window has no room for. **Make this the Feature** on the Survey now asks before it makes anything. See [Give the Go from any view](docs/articles/ui.md#give-the-go-from-any-view).
+
+## 2026-12-24 — Fixed — Empty space in the Review box, and counts that disagree
+
+See a handed-back Review with no blank half page in it, and one your move count that adds up.
+
+The header's your move now counts what is under Not building, and its mix says so. The advice in Your move wraps instead of being cut. A live update that arrives while the page loads is no longer lost, and a wrong address leads you back to the page.
+
+## 2026-12-24 — Fixed — Your move and the top bar in narrow windows
+
+Read what each row of Your move asks in any window, and press Today on a phone without opening More.
+
+In a window under 1280px wide, a row's buttons now go under its words where the two do not fit side by side. Before, some rows lost their words. When a Go you give is refused, the reason shows on a line of its own under the row. The bar at the top now shows only the views it has room for, and More has the rest.
+
+## 2026-12-24 — Improved — Today says why each Feature waits
+
+See on each row of Your move why the build stopped, with a button for what to do first.
+
+A row with something to fix leads with its pull request, or with See why, and Give the Go comes after. When several rows ask the same of you, it is said once above them. Only machine problems can be given the Go all at once. The header on Today says what is building now and takes you there. A Go you give shows its place in line, and a double-click no longer gives one.
 
 ## 2026-12-23 — Fixed — nightjar ui in narrow windows and high contrast
 
@@ -110,7 +186,7 @@ When a build leaves you more than one thing to do, such as a Review question and
 
 The Feature's Status note on your Tracker lists the same steps, each with a link to act on it and a link to read it. Nightjar ticks each one as it learns you did it, and you get one comment for the whole hand-back.
 
-Feature: #1342. Decision: `docs/adr/0065-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md`.
+Feature: #1342. Decision: `docs/adr/0066-the-page-is-where-a-person-acts-and-the-tracker-never-misleads.md`.
 
 ## 2026-12-18 — Improved — nightjar ui reads GitHub in a few calls
 

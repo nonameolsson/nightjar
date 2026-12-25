@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LimitReading } from './limit.js';
 import { fileLoginPauses, type LoginPause, type LoginPauses } from './login-pause.js';
-import { reservedSession } from './reserve.js';
+import { liftOverage, liftReserve, reservedSession } from './reserve.js';
 import type { Session, SessionRequest, SessionResult } from './session.js';
 
 const folders: string[] = [];
@@ -65,11 +65,11 @@ const weekly = (fill: number, resetsAt: number | null = WEEK_RESET): LimitReadin
 function reserved(
 	run: Session,
 	login: LoginPauses,
-	reserve = 20,
+	reserve: number | undefined = 20,
 	say: (line: string) => void = () => undefined
 ) {
 	clock.at = start;
-	return reservedSession(run, { reserve, login, now: () => clock.at, say });
+	return reservedSession(run, { reserve: () => reserve, login, now: () => clock.at, say });
 }
 
 describe('reservedSession', () => {
@@ -83,13 +83,13 @@ describe('reservedSession', () => {
 
 	it("stores a Pause on the reserve until the window's reset once a reading reaches 100 minus the reserve, and the Session that read it finishes", async () => {
 		const login = store();
-		// the Pause stands from the first reading that reached it; a later one for the same reset leaves it
-		const { run } = reading([weekly(50), weekly(80), weekly(81)]);
+		// the Pause stands from the first reading that reached it, and holds the fullest one, which a lowered reserve is judged by
+		const { run } = reading([weekly(50), weekly(80), weekly(82), weekly(81)]);
 		expect(await reserved(run, login)(request())).toEqual(DONE);
 		expect(login.read(start)).toEqual<LoginPause>({
 			limit: 'reserve',
 			window: 'weekly',
-			fill: 80,
+			fill: 82,
 			reserve: 20,
 			reset: new Date(WEEK_RESET * 1000).toISOString(),
 			until: new Date(WEEK_RESET * 1000).toISOString(),
@@ -182,12 +182,131 @@ describe('reservedSession', () => {
 			write: () => {
 				throw new Error('disk full');
 			},
-			forget: () => undefined
+			forget: () => undefined,
+			lift: () => undefined
 		};
 		const { run } = reading([weekly(95)]);
 		expect(await reserved(run, broken, 20, (l) => lines.push(l))(request())).toEqual(DONE);
 		expect(lines).toEqual([
 			"could not store the pause for the Claude login's other runs: disk full"
 		]);
+	});
+
+	it('judges each reading by the reserve as it is then: none kept stores nothing, one set while the Session runs counts from its next reading', async () => {
+		const login = store();
+		let reserve: number | undefined;
+		const run: Session = (req) => {
+			req.onReading?.(weekly(90));
+			expect(login.read(start)).toBeNull();
+			reserve = 20;
+			req.onReading?.(weekly(91));
+			return Promise.resolve(DONE);
+		};
+		const session = reservedSession(run, {
+			reserve: () => reserve,
+			login,
+			now: () => start,
+			say: () => undefined
+		});
+		expect(await session(request())).toEqual(DONE);
+		expect(login.read(start)).toMatchObject({ limit: 'reserve', fill: 91, reserve: 20 });
+	});
+});
+
+describe('liftReserve', () => {
+	const at = { now: () => start, say: () => undefined };
+	const held = async () => {
+		const login = store();
+		await reserved(reading([weekly(85)]).run, login)(request());
+		return login;
+	};
+
+	it('ends the Pause once the window has room under the new reserve, or none is kept, and a Session starts again', async () => {
+		for (const reserve of [14, 0, undefined]) {
+			const login = await held();
+			liftReserve(reserve, { login, ...at });
+			expect(login.read(start), String(reserve)).toBeNull();
+			const { run, seen } = reading([]);
+			await reserved(run, login, reserve)(request());
+			expect(seen.started).toBe(1);
+		}
+	});
+
+	it('leaves the Pause while the window is still as full as the new reserve allows', async () => {
+		const login = await held();
+		for (const reserve of [15, 20, 50]) liftReserve(reserve, { login, ...at });
+		expect(login.read(start)).toMatchObject({ limit: 'reserve', fill: 85 });
+	});
+
+	it("leaves a Pause on Claude's own usage limit or on paid overage, whatever the reserve", () => {
+		for (const limit of ['usage', 'overage'] as const) {
+			const login = store();
+			const until = later(60).toISOString();
+			login.write(
+				{ limit, window: 'fiveHour', fill: 100, reset: until, until, at: start.toISOString() },
+				start
+			);
+			liftReserve(undefined, { login, ...at });
+			expect(login.read(start)?.limit).toBe(limit);
+		}
+	});
+
+	it('says a store that cannot be changed, and the Pause holds', async () => {
+		const login = await held();
+		const lines: string[] = [];
+		const lift = () => {
+			throw new Error('disk full');
+		};
+		liftReserve(0, { login: { ...login, lift }, now: at.now, say: (l) => lines.push(l) });
+		expect(lines).toEqual([
+			"could not end the Claude login's pause on your Usage reserve: disk full"
+		]);
+	});
+});
+
+describe('liftOverage', () => {
+	const at = { now: () => start, say: () => undefined };
+	const held = (limit: LoginPause['limit'], overageUsedUp?: boolean) => {
+		const login = store();
+		const until = later(60).toISOString();
+		login.write(
+			{
+				limit,
+				window: 'fiveHour',
+				fill: 100,
+				...(overageUsedUp === true ? { overageUsedUp } : {}),
+				reset: until,
+				until,
+				at: start.toISOString()
+			},
+			start
+		);
+		return login;
+	};
+
+	it('ends a Pause on paid overage once useOverage is true, and not before', () => {
+		const login = held('overage');
+		for (const useOverage of [undefined, false]) liftOverage(useOverage, { login, ...at });
+		expect(login.read(start)?.limit).toBe('overage');
+		liftOverage(true, { login, ...at });
+		expect(login.read(start)).toBeNull();
+	});
+
+	it("leaves a Pause on overage that is itself used up, on Claude's own limit or on the reserve", () => {
+		for (const [limit, usedUp] of [['overage', true], ['usage'], ['reserve']] as const) {
+			const login = held(limit, usedUp);
+			liftOverage(true, { login, ...at });
+			expect(login.read(start)?.limit).toBe(limit);
+		}
+	});
+
+	it('says a store that cannot be changed, and the Pause holds', () => {
+		const login = held('overage');
+		const lines: string[] = [];
+		const lift = () => {
+			throw new Error('disk full');
+		};
+		liftOverage(true, { login: { ...login, lift }, now: at.now, say: (l) => lines.push(l) });
+		expect(lines).toEqual(["could not end the Claude login's pause on paid overage: disk full"]);
 	});
 });

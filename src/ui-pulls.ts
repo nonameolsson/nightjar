@@ -1,4 +1,4 @@
-// What `nightjar ui` reads of the Code host for the Pull request and Merged Standings (docs/adr/0014): Nightjar's own open pull requests, read-only, whether a pull request that left that list merged, and the picks on the questions a hand-back holds the Go for (docs/adr/0065). The answers are kept in .factory/pulls.json, so a merged pull request is asked about once and the page still knows it after a restart.
+// What `nightjar ui` reads of the Code host for the Pull request and Merged Standings (docs/adr/0014): Nightjar's own open pull requests, read-only, whether a pull request that left that list merged, and the picks on the questions a hand-back holds the Go for (docs/adr/0066). The answers are kept in .factory/pulls.json, so a merged pull request is asked about once and the page still knows it after a restart.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
@@ -36,6 +36,8 @@ const OpenSchema = z.object({
 	openedAt: z.string().optional(),
 	checks: z.enum(['green', 'red', 'running']).optional(),
 	conflict: z.literal(true).optional(),
+	// its head branch, kept where it conflicts, as the drawer names the branch to merge the base into
+	branch: z.string().optional(),
 	// the commit its head branch points at: the Feature page's banner compares it with the one the hand-back recorded
 	head: z.string().optional(),
 	// a trusted request for changes since the branch's last Feedback round
@@ -123,7 +125,7 @@ function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): Op
 		...(drafts === undefined ? {} : { draft: d !== undefined && !publishedByNightjar(d.body) }),
 		...(d?.openedAt === undefined ? {} : { openedAt: d.openedAt }),
 		...(checks === undefined ? {} : { checks }),
-		...(d?.conflicts === 'yes' ? { conflict: true as const } : {}),
+		...(d?.conflicts === 'yes' ? { conflict: true as const, branch: p.branch } : {}),
 		...(d === undefined || d.headCommit === '' ? {} : { head: d.headCommit }),
 		...(newRequest(p) === null ? {} : { changes: true as const }),
 		...(publish ? { publish: true as const } : {})

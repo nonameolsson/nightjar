@@ -410,7 +410,8 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 							})
 							.join('; ')}`;
 			return {
-				line: `Handed back with \`${signals[entry.to]}\`${why(entry.why)}${left}`
+				// the Open issues start a sentence of their own, so a reason that ends in a full stop gives it up
+				line: `Handed back with \`${signals[entry.to]}\`${why(left === '' ? entry.why : entry.why.replace(/\.+\s*$/, ''))}${left}`
 			};
 		}
 		case 'owed':

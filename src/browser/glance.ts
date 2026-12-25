@@ -1,6 +1,6 @@
 // The tab says how many things are the person's move (the run header's count, as Today's Your move counts them), in its title and as an amber dot on its icon, drawn in the page's own tokens.
 const repoName = () => {
-	const h = document.querySelector('#top h1');
+	const h = document.querySelector('#top .repo');
 	return h ? h.textContent.trim() : '';
 };
 const statesNow = () =>
@@ -186,10 +186,15 @@ function applyToday() {
 		cards += 1;
 	}
 	const count = opened + merged + yours;
-	for (const n of band.querySelectorAll('[data-since]')) n.textContent = words;
+	// the band's own words, and the run header's link to it
+	for (const n of band.querySelectorAll('span[data-since]')) n.textContent = words;
+	for (const n of document.querySelectorAll('#cards span[data-since]')) n.textContent = words;
 	// the count is of the cards the band shows
 	const tally = band.querySelector('[data-done-count]');
 	if (tally) tally.textContent = String(cards);
+	// the run header's link to the band says the same count
+	const total = document.querySelector('[data-done-total]');
+	if (total) total.textContent = String(cards);
 	const said = band.querySelector('[data-done-said]');
 	if (said) said.textContent = doneText(opened, merged);
 	const inYours = band.querySelector<HTMLElement>('[data-done-yours]');

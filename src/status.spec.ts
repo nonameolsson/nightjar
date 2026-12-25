@@ -126,6 +126,73 @@ describe('StatusFile', () => {
 		expect(written).not.toHaveProperty('spendingOverage');
 	});
 
+	it('writes the settings in force from the moment they change, and the fault of a file that does not load until it loads again (docs/adr/0067)', () => {
+		const path = join(dir, 'status.json');
+		const status = new StatusFile({
+			path,
+			spend,
+			now: () => at,
+			pid: 42,
+			dailyUsd: 60,
+			usageReserve: 20,
+			useOverage: true,
+			slots: 1
+		});
+		status.overageRead({ window: 'fiveHour', fill: 100, resetsAt: at.getTime() / 1000 + 3600 });
+		status.settingsRead({ dailyUsd: 80, usageReserve: 10, slots: 2 });
+		const changed = readStatus(path);
+		expect(changed).toMatchObject({ dailyUsd: 80, usageReserve: 10, slots: 2 });
+		// a run that may no longer spend past the plan does not say that it does
+		expect(changed).not.toHaveProperty('useOverage');
+		expect(changed).not.toHaveProperty('spendingOverage');
+		expect(changed).not.toHaveProperty('settingsFault');
+		status.settingsRead({ dailyUsd: 80, slots: 2, settingsFault: 'config.json is not JSON' });
+		status.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		expect(readStatus(path)).toMatchObject({
+			dailyUsd: 80,
+			settingsFault: 'config.json is not JSON'
+		});
+		status.settingsRead({ dailyUsd: 80, slots: 2 });
+		expect(readStatus(path)).not.toHaveProperty('settingsFault');
+	});
+
+	it('writes the flags the run was started with and what it took only then, and keeps both on every rewrite', () => {
+		const path = join(dir, 'status.json');
+		const flags = { parallel: 3, poll: 45, profile: 'work' };
+		const startedWith = { assignee: 'ann', app: { id: 1, keyFile: '/home/ann/app.pem' } };
+		const status = new StatusFile({
+			path,
+			spend,
+			now: () => at,
+			pid: 42,
+			dailyUsd: 60,
+			flags,
+			startedWith
+		});
+		status.settingsRead({ dailyUsd: 80 });
+		status.doing({ kind: 'off' });
+		expect(readStatus(path)).toMatchObject({ flags, startedWith });
+	});
+
+	it('reads a file without the flags and what a run started with as before', () => {
+		const path = join(dir, 'status.json');
+		file(path).doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		const written = readStatus(path);
+		expect(written).toMatchObject({ pid: 42, dailyUsd: 60, run: 'idle' });
+		expect(written).not.toHaveProperty('flags');
+		expect(written).not.toHaveProperty('startedWith');
+	});
+
+	it('is no longer paused once a Pause ended before its time: building while a build runs, else looking for work', () => {
+		const path = join(dir, 'status.json');
+		const status = file(path);
+		const until = new Date(at.getTime() + 3_600_000).toISOString();
+		status.doing({ kind: 'paused', why: 'the day is over', until });
+		status.unpaused();
+		expect(readStatus(path)).toMatchObject({ run: 'idle', doing: { kind: 'idle' } });
+		expect(readStatus(path)).not.toHaveProperty('pause');
+	});
+
 	it('writes an id of null as null, so a client can compare by name', () => {
 		const path = join(dir, 'status.json');
 		const trackerAccount = { name: 'ann@contoso.com', id: null };
