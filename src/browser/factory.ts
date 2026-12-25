@@ -1,4 +1,4 @@
-// The factory's own script. Its stream draws the page at the address the person is on, so a press, a key and the search each move the address and listen there; an event changes only what changed, and leaves the open Feature, the search, the focus and the scroll as they were. A Go that settles a Feature moves it on to the next one, with a line that says what was done (src/browser/factory-acts.ts takes the press).
+// The factory's own script. Its stream draws the page at the address the person is on, so a press, a key and the search each move the address and listen there; an event changes only what changed, and leaves the open Feature, the search, the focus and the scroll as they were. A phone shows the list and the open Feature each on a screen of its own, and its Back leads from one to the other. A Go that settles a Feature moves it on to the next one, with a line that says what was done (src/browser/factory-acts.ts takes the press).
 (() => {
 	const factory = document.getElementById('factory');
 	const events = factory?.dataset.events;
@@ -35,6 +35,33 @@
 		}
 	};
 
+	const phone = matchMedia('(max-width: 760px)');
+	// What this entry of the browser's history is to a phone, which shows the list and the open Feature each on a screen of its own: `list`, the wall and the list, whose address names no Feature; `over`, a Feature with that list one step back; null, a Feature with none. It is kept in the entry, so a reload and a turn of the phone find it again. A wider window shows both, and only keeps it.
+	type Seat = 'list' | 'over' | null;
+	const opensOne = (query: string) => {
+		const asked = new URLSearchParams(query);
+		return asked.has('feature') || asked.has('after');
+	};
+	const seatOf = (): Seat => {
+		const kept: unknown = history.state;
+		if (kept === 'list' || kept === 'over') return kept;
+		return phone.matches && !opensOne(location.search) ? 'list' : null;
+	};
+	let seat = seatOf();
+	const listAlone = () => phone.matches && seat === 'list';
+	// the same list with this Feature open, or none, in the order the server writes an address
+	const withFeature = (query: string, feature?: string) => {
+		const from = new URLSearchParams(query);
+		const to = new URLSearchParams();
+		for (const key of ['group', 'feature', 'find']) {
+			const value = key === 'feature' ? feature : from.get(key);
+			if (value) to.set(key, value);
+		}
+		const words = to.toString();
+		return words === '' ? '' : `?${words}`;
+	};
+	const shownAs = (query: string) => (listAlone() ? withFeature(query) : query);
+
 	// the address the page listens at, and its stream
 	let at = drawnAt();
 	let stream: EventSource | null = null;
@@ -47,9 +74,22 @@
 	let stepping: ReturnType<typeof setTimeout> | undefined;
 
 	const setAddress = (query: string, push = false) => {
-		const url = location.pathname + query + (push ? '' : location.hash);
-		if (push) history.pushState(null, '', url);
-		else history.replaceState(null, '', url);
+		const url = location.pathname + shownAs(query) + (push ? '' : location.hash);
+		if (push) history.pushState(seat, '', url);
+		else history.replaceState(seat, '', url);
+	};
+	// the entry's address, and what it is to a phone, made to say where the page is
+	const rename = () => {
+		if (location.search !== shownAs(at) || history.state !== seat) setAddress(at);
+	};
+	// a Feature a phone shows with no list under it, as it was opened at its own address or in a wider window, gets one, so the phone's Back leads there
+	const seatOver = () => {
+		if (!phone.matches || seat !== null) return;
+		seat = 'list';
+		if (!opensOne(at)) return;
+		setAddress(at);
+		seat = 'over';
+		setAddress(at, true);
 	};
 	const listen = (query: string) => {
 		at = query;
@@ -63,8 +103,8 @@
 	// an address that left something open to the page (which Feature opens first) is made to name it, so an event, a reload and Back all keep it
 	const pin = () => {
 		const drawn = drawnAt();
-		if (location.search !== drawn) setAddress(drawn);
 		if (stream === null || drawn !== at) listen(drawn);
+		rename();
 	};
 
 	// The line over the open Feature: what the person just did, or that the open Feature left Your move by itself. It goes once the person opens another Feature, or does another thing.
@@ -146,7 +186,7 @@
 		arriving = true;
 		reveals = 'open';
 		const to = `?${query.toString()}`;
-		setAddress(to, true);
+		goTo(to);
 		listen(to);
 	};
 	const BEFORE: Readonly<Record<string, string>> = {
@@ -172,9 +212,9 @@
 				told = false;
 				if (action === 'takeBack') settled.delete(target);
 				if (settles) settled.add(target);
-				// a person already on their way to another Feature goes there, and is told as it opens
+				// a person already on their way to another Feature goes there, and is told as it opens; one back on a phone's list stays there
 				if (moved || stepping !== undefined) return;
-				if (settles && pane()?.dataset.open === target) openNext(order);
+				if (settles && pane()?.dataset.open === target && !listAlone()) openNext(order);
 				else tellDid(did);
 			};
 		}
@@ -262,14 +302,41 @@
 		return next.innerHTML;
 	};
 
-	const phone = matchMedia('(max-width: 760px)');
 	// brings what a press opened into sight where the wall fills the screen; a phone has it alone, so focus goes there too
 	const reveal = (what: 'open' | 'list') => {
 		const el = document.getElementById(what);
-		if (el === null) return;
+		if (el === null || (what === 'open' && listAlone())) return;
 		if (!phone.matches && el.getBoundingClientRect().top <= innerHeight - 240) return;
-		el.scrollIntoView({ block: 'start' });
+		// a phone's screen starts at its top, with the bar and the way back in sight
+		if (phone.matches && what === 'open') scrollTo(0, 0);
+		else el.scrollIntoView({ block: 'start' });
 		if (phone.matches) el.focus({ preventScroll: true });
+	};
+
+	// where a phone's list was scrolled to as a Feature opened over it, and the window or row that was pressed
+	let listTop = 0;
+	let pressed = { id: '', feature: '' };
+	// Which of its two screens a phone shows (factory.css). A Feature starts at its top; the list comes back where it was, with focus on what opened the Feature, or on the row of the one a Go went on to. `still`: the window changed and the person went nowhere, so nothing scrolls and focus stays.
+	const showScreen = (still = false) => {
+		const screen = seat === 'list' ? 'list' : 'open';
+		const before = factory.dataset.screen;
+		if (screen === before) return;
+		const moves = phone.matches && before !== undefined && !still;
+		if (moves && screen === 'open') listTop = scrollY;
+		factory.dataset.screen = screen;
+		if (!moves) return;
+		if (screen === 'open') {
+			reveal('open');
+			void readOpen();
+			return;
+		}
+		const open = pane()?.dataset.open ?? '';
+		const back =
+			(pressed.feature === open ? document.getElementById(pressed.id) : null) ??
+			document.getElementById(`row-${open}`);
+		scrollTo(0, listTop);
+		(back ?? document.getElementById('list'))?.focus({ preventScroll: true });
+		back?.scrollIntoView({ block: 'nearest' });
 	};
 
 	// counts the reads, so the answer for a Feature since left is dropped
@@ -286,8 +353,9 @@
 		p.textContent = text;
 		return p.outerHTML;
 	};
-	// Reads the open Feature's spec and Tickets from the Tracker into its slot, once for each time it opens. Its Tickets show at once.
+	// Reads the open Feature's spec and Tickets from the Tracker into its slot, once for each time it opens, and on a phone only once it is on the screen. Its Tickets show at once.
 	const readOpen = async () => {
+		if (listAlone()) return;
 		const slot = slotOf(factory);
 		const id = slot?.dataset.read;
 		if (!slot || id === undefined || slot.innerHTML !== '') return;
@@ -328,9 +396,11 @@
 		// a field of an Open issue is found by the issue it answers, as the steps before it may have changed
 		const answering = was?.closest('form[data-reply]') != null;
 		if (!arriving && !(answering && replyRefocus())) focusBack(was, place, group, same);
+		// a phone on its list hears of what the person did, not of a Feature that is not on the screen
+		const away = listAlone();
 		const news = [
-			...(did !== null && !told ? [didWords(did)] : []),
-			...(open !== null && !same ? [open.dataset.says ?? ''] : [])
+			...(did !== null && !told && !(away && did.action === 'left') ? [didWords(did)] : []),
+			...(open !== null && !same && !away ? [open.dataset.says ?? ''] : [])
 		];
 		if (news.length > 0) say(news.join(' '));
 		told = true;
@@ -340,6 +410,7 @@
 		}
 		const finds = document.getElementById('list-name')?.textContent;
 		if (on !== null && on === search() && finds !== found) say(finds ?? '');
+		showScreen();
 		if (reveals !== null) reveal(reveals);
 		reveals = null;
 		if (arriving) document.getElementById('open-name')?.focus({ preventScroll: true });
@@ -356,26 +427,94 @@
 		finding = undefined;
 		stepping = undefined;
 	};
+	// Puts a Feature at its address. A phone holds one Feature over its list, whichever led there, so its Back leads to the list and not through every Feature a Go went on from; a wider window has an entry for each.
+	const goTo = (query: string) => {
+		if (phone.matches) {
+			setAddress(query);
+			return;
+		}
+		if (seat === 'over') seat = null;
+		if (query !== location.search) setAddress(query, true);
+	};
+	// a person at work in the open Feature of a wider window means to have it open, so a phone turned back shows it, not its list
+	const atWork = (e: Event) => {
+		if (phone.matches || seat !== 'list') return;
+		if (!(e.target instanceof Element) || e.target.closest('#open') === null) return;
+		seat = null;
+		rename();
+		showScreen();
+	};
+	for (const kind of ['focusin', 'click']) factory.addEventListener(kind, atWork);
+	// a press that asks for a tab or a window of its own is the browser's
+	const plain = (e: MouseEvent) =>
+		e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+	const pressOn = (e: MouseEvent, selector: string) =>
+		e.target instanceof Element && plain(e) ? e.target.closest<HTMLAnchorElement>(selector) : null;
 	factory.addEventListener('click', (e) => {
-		const link =
-			e.target instanceof Element ? e.target.closest<HTMLAnchorElement>('a[data-go]') : null;
-		// a press that asks for a tab or a window of its own is the browser's
-		if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+		const link = pressOn(e, 'a[data-go]');
+		if (!link) return;
 		e.preventDefault();
 		settle();
 		moved = true;
 		stepped = false;
-		reveals = link.matches('.fy-win, .fy-row, .fy-open a') ? 'open' : 'list';
-		if (link.search !== location.search) setAddress(link.search, true);
+		const opens = link.matches('.fy-win, .fy-row, .fy-open a');
+		reveals = opens ? 'open' : 'list';
+		if (opens && seat === 'list') {
+			const feature = new URLSearchParams(link.search).get('feature') ?? '';
+			pressed = { id: link.id, feature };
+			seat = 'over';
+			setAddress(link.search, true);
+		} else if (opens) goTo(link.search);
+		else if (shownAs(link.search) !== location.search) setAddress(link.search, true);
 		listen(link.search);
 	});
+	// the way back on a phone is its own Back, so the two never disagree
+	factory.addEventListener('click', (e) => {
+		if (!phone.matches || pressOn(e, '.fy-tolist') === null) return;
+		e.preventDefault();
+		if (seat === 'over') {
+			history.back();
+			return;
+		}
+		seat = 'list';
+		rename();
+		showScreen();
+	});
 	addEventListener('popstate', () => {
+		seat = seatOf();
+		const list = listAlone();
+		// a phone's list names no Feature, so the one that was open stays drawn for the way forward and for a turned phone
+		const to = list ? withFeature(location.search, pane()?.dataset.open) : location.search;
+		const same = list ? withFeature(at) === withFeature(to) : to === at;
+		if (list) {
+			settle();
+			reveals = null;
+		}
+		if (list || same) showScreen();
 		// a link within the page (the skip link) moves the address too, and asks for no other drawing
-		if (location.search === at) return;
+		if (same) {
+			rename();
+			return;
+		}
 		settle();
 		moved = true;
 		stepped = false;
-		listen(location.search);
+		if (phone.matches && !list) reveals = 'open';
+		listen(to);
+	});
+	// A turned phone or a resized window changes only which of the two is in sight: nothing is drawn again, so the open Feature, a pick and the focus stay
+	phone.addEventListener('change', () => {
+		// the Menu's pages stand in the bar of a wider window
+		const pages = document.getElementById('fy-pages');
+		if (!phone.matches && pages?.matches(':popover-open')) pages.hidePopover();
+		seatOver();
+		rename();
+		showScreen(true);
+		const open = pane();
+		const on = document.activeElement;
+		if (seat !== 'list' && open !== null)
+			(on !== null && open.contains(on) ? on : open).scrollIntoView({ block: 'nearest' });
+		void readOpen();
 	});
 
 	factory.addEventListener('submit', (e) => e.preventDefault());
@@ -410,8 +549,11 @@
 		if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
 		const on = e.target instanceof Element ? e.target : null;
 		if (on?.closest('input, textarea, select, [contenteditable]')) return;
-		// inside the open Feature the arrows scroll it, as they do in any box that scrolls
-		if (e.key.startsWith('Arrow') && on?.closest('#open, #fy-pages')) return;
+		// a phone's Menu lies over the list, so no key steps through it from there
+		if (phone.matches && on?.closest('.fy-menu, #fy-pages')) return;
+		// inside the open Feature the arrows scroll it, as they do in any box that scrolls; on a phone it is the whole page
+		const reads = phone.matches && seat !== 'list';
+		if (e.key.startsWith('Arrow') && (reads || on?.closest('#open, #fy-pages'))) return;
 		const rows = Array.from(factory.querySelectorAll<HTMLAnchorElement>('a.fy-row'));
 		if (rows.length === 0) return;
 		e.preventDefault();
@@ -426,6 +568,8 @@
 			stepping = undefined;
 			arriving = false;
 			stepped = true;
+			if (!phone.matches && seat === 'list') seat = null;
+			if (phone.matches) reveals = 'open';
 			setAddress(row.search);
 			listen(row.search);
 		}, STEP_MS);
@@ -433,6 +577,8 @@
 
 	tickTimes();
 	setInterval(tickTimes, 1000);
+	seatOver();
+	showScreen();
 	pin();
 	void readOpen();
 })();

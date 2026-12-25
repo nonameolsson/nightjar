@@ -339,7 +339,7 @@ export function factoryMain(shown: FactoryShown): Html {
 	const body =
 		wall.none || place === null
 			? html`<p class="fy-none">No Feature yet. Assign one to yourself on the Tracker, and it gets a window here.</p>`
-			: html`<div class="fy-groups">${joinHtml(wall.groups.map((g) => groupHtml(g, place, off)))}</div><p class="fy-hint" aria-hidden="true">Point at a window to read its title.</p>`;
+			: html`<div class="fy-groups">${joinHtml(wall.groups.map((g) => groupHtml(g, place, off)))}</div><p class="fy-hint" aria-hidden="true"><span class="fy-point">Point at a window to read its title.</span><span class="fy-press">Press a window to open its Feature.</span></p>`;
 	// with no Feature at all there is nothing to list, but an address that names one is still answered
 	const work =
 		place === null || (wall.none && place.feature === null)

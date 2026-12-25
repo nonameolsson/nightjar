@@ -40,7 +40,18 @@ See your Fleet, and give the Go, from your phone.
 
 4. **Open `https://my-mac.tail1234.ts.net` on your phone.**
 
-[The factory](ui.md#try-the-factory), a new page to try, works on your phone too. Add `/factory` to the address, and find the other pages behind **Menu**. The open Feature is under the list, and **Back to the list** takes you up again. You can pick a Choice, and keep or undo a guarded change, right there. After you give the Go, the next Feature that waits on you opens.
+## Try the factory on your phone
+
+Answer everything that waits on you from one page. [The factory](ui.md#try-the-factory) is a new page of [`nightjar ui`](reference/cli.md#nightjar-ui) to try, beside [Today](reference/cli.md#today).
+
+1. Add `/factory` to the address. The wall and the list of what waits on you come first.
+2. Press a window or a title. Its Feature opens on a screen of its own.
+3. Do its steps there: pick a Choice, keep or undo a guarded change, and give the Go. The next Feature that waits on you opens on the same screen.
+4. Press **Back to the list**, or use your phone's own Back. You return to the same place in the list.
+
+**Menu**, at the top, holds the other pages. **Today's page**, beside it, takes you back to the page you had.
+
+You can turn your phone while you answer. The Feature stays open, and so does a pick you have not sent.
 
 ## What your phone can change
 

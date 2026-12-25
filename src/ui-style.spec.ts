@@ -1013,8 +1013,66 @@ describe('the page stylesheet', () => {
 		const own = STYLE.slice(STYLE.indexOf('body.factory {'));
 		const phone = own.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
 		expect(phone).toMatch(/\.fy-work \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
-		expect(phone).toContain('.fy-menu { display: inline-flex; }');
+		expect(phone).toMatch(/\.fy-menu \{ display: inline-flex;/);
 		expect(phone).toContain('.fy-pages[popover]:not(:popover-open) { display: none; }');
+		// the Menu stands on the bar's first line at every width, so its pages never open over it, and they scroll in a short window
+		expect(phone).toMatch(/\.fy-bar \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto auto;/);
+		expect(phone).toContain('.fy-bar > .fy-repo { grid-column: 1 / -1; grid-row: 2; }');
+		expect(phone).toMatch(
+			/\.fy-pages\[popover\]:popover-open \{[^}]*max-height: calc\(100dvh - 76px\);[^}]*overflow-y: auto;/
+		);
+		// the list and the open Feature are a screen each once the script says which
+		expect(phone).toMatch(
+			/main\[data-screen="open"\] > :is\(\.fy-head, \.fy-wall\), [^{]*main\[data-screen="open"\] \.fy-side, [^{]*main\[data-screen="list"\] \.fy-open \{ display: none; \}/
+		);
+	});
+
+	it('gives every control of the factory 44px to a finger', () => {
+		const own = STYLE.slice(STYLE.indexOf('body.factory {'));
+		const finger = own.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		// what the bar, the wall and the links are measured by
+		expect(STYLE).toContain(':root[data-look="dusk2"] { --press: 44px; }');
+		for (const selector of [
+			'.fy-bar a',
+			'.fy-menu',
+			'.fy-group h2 > a',
+			'.fy-more',
+			'.fy-links a',
+			'.fy-rest a'
+		])
+			expect(
+				own.split('\n').find((l) => l.startsWith(`${selector} {`)),
+				selector
+			).toContain('min-height: var(--press);');
+		expect(own).toMatch(/^\.fy-tolist \{[^}]*min-height: 44px;/m);
+		expect(own).toMatch(/^\.fy-win \{[^}]*min-width: 44px;/m);
+		expect(own).toMatch(/^\.fy-pane \{[^}]*height: 44px;[^}]*width: 44px;/m);
+		expect(finger).toMatch(/^\t\.fy-row, [^{]*\.fy-find > input \{ min-height: 44px; \}/m);
+		// a short link in a line of the open Feature, and not one in a spec's prose
+		expect(finger).toMatch(
+			/\.fy-open :is\(\.dfacts, \.dline, \.fy-did, \.more\) a:any-link:not\(\.act\), \.fy-read a:any-link:not\(\.act, \.endat, \.md a\) \{[^}]*min-height: 44px; min-width: 44px;/
+		);
+	});
+
+	it('moves nothing on the factory by itself, and keeps what it marks in a forced palette', () => {
+		const own = STYLE.slice(
+			STYLE.indexOf('body.factory {'),
+			STYLE.indexOf('@media (prefers-reduced-motion: reduce)')
+		);
+		expect(own).not.toMatch(/transition|animation|(?<!over)scroll-behavior|@keyframes/);
+		const script = readFileSync(new URL('./browser/factory.ts', import.meta.url), 'utf8');
+		expect(script).not.toMatch(/smooth|animate\(|startViewTransition/);
+		const forced = own.split('@media (forced-colors: active) {')[1] ?? '';
+		// a window keeps its edge and its shape, the open one its ring, and Your move's the highlight
+		for (const rule of [
+			'.fy-pane { background: Canvas; border-color: CanvasText; }',
+			'.fy-mark, .fy-fill { background: CanvasText; }',
+			'.fy-win[aria-current] > .fy-pane { outline-color: CanvasText; }',
+			'.fy-row[aria-current] { outline: 2px solid CanvasText;',
+			'.fy-win[data-window="yours"] > .fy-pane { background: Highlight;',
+			'.lb-calls button.fact[aria-pressed="true"] { background: Highlight; color: HighlightText;'
+		])
+			expect(forced).toContain(rule);
 	});
 
 	it('marks a switch’s pressed button in forced colors, which drop its fill', () => {

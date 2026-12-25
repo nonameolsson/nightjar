@@ -210,7 +210,7 @@ Those you have already are marked **added**. A template that serves the app, suc
 
 ## Try the factory
 
-The factory is a new page to try. It shows every Feature at once, and may one day replace the views above. Today's page stays as it is, so you can go back at any time.
+The factory is a new page of [`nightjar ui`](reference/cli.md#nightjar-ui) to try. It shows every Feature at once, and may one day replace the views above. Today's page stays as it is, so you can go back at any time.
 
 1. Press **Try the factory** at the foot of the sidebar, or open `/factory`.
 2. Read the line at the top: how many Features need you, and whether Nightjar builds.
@@ -251,6 +251,8 @@ Point at a window, or reach it with the Tab key, to read its title and state.
 When a Feature you have open stops waiting on you by itself, it stays open, and the line says where it stands now.
 
 The address names the group and the open Feature, so you can bookmark them, and Back works.
+
+**On a phone**, or in a narrow window, the open Feature has a screen of its own, and the other pages are behind **Menu**. See [Try the factory on your phone](phone.md#try-the-factory-on-your-phone).
 
 The page changes by itself as Features move, and keeps your Feature open, so you can leave it on. When your Tracker cannot be read, it keeps the last answer and says how old it is.
 

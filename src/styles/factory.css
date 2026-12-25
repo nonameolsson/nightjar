@@ -124,19 +124,39 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 .fy-read > p:last-child { margin-top: var(--space-3); }
 
 @media (max-width: 760px) {
-	.fy-menu { display: inline-flex; }
+	/* the bar's first line is the name, the way back to today's page and the Menu, which so stands in one place whatever the repo's name, on a line of its own under them */
+	.fy-bar { column-gap: var(--space-2); display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+	.fy-bar > .fy-repo { grid-column: 1 / -1; grid-row: 2; }
+	.fy-menu { display: inline-flex; margin-left: 0; }
+	.fy-bar:has(> .fy-pages:popover-open) > .fy-menu { background: var(--ink); color: var(--canvas); }
 	.fy-pages[popover]:not(:popover-open) { display: none; }
-	.fy-pages[popover]:popover-open { background: var(--bg); border: 2px solid var(--line-strong); border-radius: 8px; inset: 64px var(--gut) auto auto; padding: var(--space-2) var(--space-4); position: fixed; }
+	.fy-pages[popover]:popover-open { background: var(--bg); border: 2px solid var(--line-strong); border-radius: 8px; inset: 64px var(--gut) auto auto; max-height: calc(100dvh - 76px); min-width: 12rem; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2) 0; position: fixed; }
 	.fy-pages > ul { flex-direction: column; }
+	.fy-pages a { display: flex; padding-inline: var(--space-4); }
+	.fy-pages a:focus-visible { outline-offset: -3px; }
 	.fy-head h1 { font-size: var(--text-2xl); }
+	/* why a read failed opens in its place, as a box beside its line would reach past a narrow window's edge */
+	.fy-reads .stale > p { box-shadow: none; max-width: 100%; position: static; width: auto; }
+	.fy-open .stepsbar { flex-wrap: wrap; }
 	.fy-groups { column-gap: var(--space-6); }
 	.fy-work { gap: var(--space-8) 0; grid-template-columns: minmax(0, 1fr); }
 	.fy-open { max-height: none; overflow-y: visible; padding-inline: 0; position: static; }
 	.fy-tolist { display: inline-flex; }
+	/* the list and the open Feature are a screen each, which the page's script names (src/browser/factory.ts); without it the Feature stands under the list */
+	.factory > main[data-screen="open"] > :is(.fy-head, .fy-wall), .factory > main[data-screen="open"] .fy-side, .factory > main[data-screen="list"] .fy-open { display: none; }
+}
+/* a finger has no window to point at, so the wall's foot says what a press does */
+.fy-hint > .fy-press { display: none; }
+@media (hover: none) {
+	.fy-hint > .fy-point { display: none; }
+	.fy-hint > .fy-press { display: inline; }
 }
 @media (pointer: coarse) {
 	.fy-row, .fy-links a, .fy-rest a, .fy-open :is(.move, .fy-acts, .fy-did) :is(a.act, button.act, button.fact), .fy-find > input { min-height: 44px; }
 	.fy-reads summary { min-height: 44px; }
+	/* a short link in a line of the open Feature (its pull request, a Ticket's number, the change itself) takes a finger's height too; one in the words of a spec keeps its line */
+	.fy-open :is(.dfacts, .dline, .fy-did, .more) a:any-link:not(.act), .fy-read a:any-link:not(.act, .endat, .md a) { align-items: center; display: inline-flex; margin-block: 0; min-height: 44px; min-width: 44px; padding-block: 0; }
+	.fy-read .endat:any-link { line-height: 44px; }
 	/* 16px here, so a phone does not zoom in on a note */
 	.fy-open .lb-note-field textarea { font-size: var(--text-md); min-height: 44px; }
 }
@@ -152,4 +172,6 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 	.fy-win[data-window="yours"] .fy-mark { background: HighlightText; }
 	.fy-win[data-window="building"] .fy-mark { background: none; }
 	.fy-win:is([data-window="shelf"], [data-window="merged"]) .fy-mark { border-color: CanvasText; }
+	/* the call that was made, whose edge the palette drops */
+	.fy-open .lb-calls button.fact[aria-pressed="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
 }

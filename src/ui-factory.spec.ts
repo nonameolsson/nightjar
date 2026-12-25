@@ -201,6 +201,13 @@ describe('the factory', () => {
 			['Fleet', '/#fleet'],
 			['Handbook', '/handbook']
 		]);
+		// a phone has them behind one Menu button: a popover, which the browser opens by keyboard, closes with Escape and gives the focus back from
+		const pages = doc.getElementById('fy-pages');
+		expect(pages?.getAttribute('popover')).toBe('');
+		const menu = doc.querySelector('button.fy-menu');
+		expect([menu?.textContent, menu?.getAttribute('popovertarget')]).toEqual(['Menu', 'fy-pages']);
+		// the button comes right before its pages, so Tab goes from one into the other
+		expect(menu?.nextElementSibling).toBe(pages);
 		// the skip link comes first and goes to the content
 		expect(doc.querySelector('body > :first-child')?.getAttribute('href')).toBe('#factory');
 	});
@@ -975,9 +982,11 @@ describe('the script of the factory', () => {
 		query = '',
 		answer: (path: string) => { status: number; why?: string; said?: string } = () => ({
 			status: 200
-		})
+		}),
+		width = 1024
 	) {
 		const window = new Window({
+			width,
 			url: `http://127.0.0.1/factory${query}`,
 			settings: {
 				enableJavaScriptEvaluation: true,
@@ -1022,6 +1031,8 @@ describe('the script of the factory', () => {
 		const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
 		Object.assign(window, { EventSource, Idiomorph: morph, fetch });
 		window.document.write(draw(query).page());
+		// happy-dom takes every query for one that did not match until the first resize, so a phone's is said once here
+		window.dispatchEvent(new window.Event('resize'));
 		const element = (id: string) => {
 			const el = window.document.getElementById(id);
 			if (!(el instanceof window.HTMLElement)) throw new Error(`the page has no ${id}`);
@@ -1074,6 +1085,12 @@ describe('the script of the factory', () => {
 			},
 			focused: () => window.document.activeElement.id,
 			opened: () => window.document.getElementById('open')?.getAttribute('data-open'),
+			// which of a phone's two screens is shown: `list` or `open` (src/styles/factory.css)
+			screen: () => element('factory').dataset.screen,
+			// turns the phone, or resizes the window
+			resize: (to: number) => {
+				window.happyDOM.setViewport({ width: to });
+			},
 			close: () => window.happyDOM.close()
 		};
 	}
@@ -1086,14 +1103,16 @@ describe('the script of the factory', () => {
 		// the page open on #1, handed back with these steps, answered by the server as `answer` says
 		const settling = async (
 			steps: readonly HandBackStep[],
-			answer?: (path: string) => { status: number; why?: string; said?: string }
+			answer?: (path: string) => { status: number; why?: string; said?: string },
+			width?: number
 		) => {
 			handedBack(steps);
 			const lists = await read(tracker());
 			const page = open(
 				(query) => factory(lists, undefined, query, true, undefined, TAKES),
 				'?group=yours&feature=1',
-				answer
+				answer,
+				width
 			);
 			const one = (selector: string) => {
 				const el = page.doc.querySelector(selector);
@@ -1230,6 +1249,56 @@ describe('the script of the factory', () => {
 			expect(page.one('[data-tripwire-call="keep"]').getAttribute('aria-pressed')).toBe('true');
 			expect(page.doc.querySelector('.go-held')).toBeNull();
 			expect(page.opened()).toBe('1');
+			await page.close();
+		});
+
+		it.each([
+			['a phone turned on its side and back', 390, 844],
+			['a window made narrow and wide again', 1440, 390]
+		])('keeps the open Feature, a half-made pick and the focus through %s', async (_what, a, b) => {
+			const page = await settling([REVIEW], undefined, a);
+			page.pick(2, 'A');
+			const area = page.note(2);
+			area.focus();
+			area.value = 'because';
+			area.dispatchEvent(new page.window.Event('input', { bubbles: true }));
+			for (const width of [b, a, b]) {
+				page.resize(width);
+				page.event();
+				expect(page.opened(), String(width)).toBe('1');
+				expect(page.screen()).toBe('open');
+				expect(page.address()).toBe('?group=yours&feature=1');
+				expect(page.isPicked(2, 'A')).toBe(true);
+				expect(page.note(2)).toBe(area);
+				expect(area.value).toBe('because');
+				expect(page.doc.activeElement).toBe(area);
+			}
+			await page.close();
+		});
+
+		it('takes a Choice and a Tripwire’s call on a phone, and stays on the Feature', async () => {
+			const page = await settling(
+				[REVIEW, GUARDED],
+				(path) => {
+					if (path.includes('tripwire')) calls('keep');
+					else picked('comment:1', 'B');
+					return { status: 200, said: path.includes('tripwire') ? 'Kept.' : 'B' };
+				},
+				390
+			);
+			page.pick(1, 'B');
+			page.click('[data-send-all]');
+			await vi.waitFor(() => {
+				expect(page.told()).toEqual(['Sent B.', 'true']);
+			});
+			page.event();
+			page.click('[data-tripwire-call="keep"]');
+			await vi.waitFor(() => {
+				expect(page.one('[data-call-said]').textContent).toBe('package.json: Kept.');
+			});
+			page.event();
+			expect(page.posts).toEqual([REPLY, '/features/1/tripwire']);
+			expect([page.screen(), page.opened()]).toEqual(['open', '1']);
 			await page.close();
 		});
 
@@ -1438,6 +1507,129 @@ describe('the script of the factory', () => {
 		await page.close();
 	});
 
+	describe('on a phone', () => {
+		const onPhone = async (query = '') => open(await drawn(), query, undefined, 390);
+		// the scroll of the page, which the simulated DOM keeps but never moves by itself
+		const scrolled = (page: ReturnType<typeof open>) => page.window.scrollY;
+
+		it('shows the wall and the list first, and reads no Feature from the Tracker until one is opened', async () => {
+			const page = await onPhone();
+			expect(page.screen()).toBe('list');
+			// its address names the list alone, so a bookmark of it opens the list
+			expect(page.address()).toBe('?group=yours');
+			page.event();
+			expect(page.address()).toBe('?group=yours');
+			expect(page.reads).toEqual([]);
+			page.press('row-1');
+			expect(page.screen()).toBe('open');
+			await vi.waitFor(() => {
+				expect(page.reads).toEqual(['/feature?id=1']);
+			});
+			await page.close();
+		});
+
+		it.each([
+			['the way back on the page', (page: ReturnType<typeof open>) => page.click('.fy-tolist')],
+			[
+				'the phone’s own Back',
+				(page: ReturnType<typeof open>) => {
+					page.window.history.back();
+				}
+			]
+		])(
+			'opens a Feature on a screen of its own, and %s leads to the same place in the list',
+			async (_what, back) => {
+				const page = await onPhone('?group=shelf&find=i');
+				page.window.scrollTo(0, 420);
+				page.press('row-6');
+				expect([page.screen(), page.opened()]).toEqual(['open', '6']);
+				expect(page.address()).toBe('?group=shelf&feature=6&find=i');
+				expect(page.focused()).toBe('open');
+				// it starts at its top
+				expect(scrolled(page)).toBe(0);
+				page.window.scrollTo(0, 90);
+				back(page);
+				expect(page.screen()).toBe('list');
+				expect(page.address()).toBe('?group=shelf&find=i');
+				expect(scrolled(page)).toBe(420);
+				expect(page.focused()).toBe('row-6');
+				expect(page.element('find')).toMatchObject({ value: 'i' });
+				// nothing was drawn again, and the way forward opens it once more
+				expect(page.streams()).toEqual(['/factory/events?group=shelf&feature=6&find=i']);
+				page.window.history.forward();
+				expect([page.screen(), page.opened()]).toEqual(['open', '6']);
+				await page.close();
+			}
+		);
+
+		it('goes back to the window that was pressed, and to a group from its Feature', async () => {
+			const page = await onPhone();
+			page.press('win-5');
+			expect([page.screen(), page.opened()]).toEqual(['open', '5']);
+			page.window.history.back();
+			page.event();
+			expect(page.focused()).toBe('win-5');
+			expect(page.address()).toBe('?group=yours');
+			// a group's name lists it, and is a step of its own for Back
+			page.press('name-shelf');
+			expect([page.screen(), page.address()]).toEqual(['list', '?group=shelf']);
+			page.press('row-6');
+			page.window.history.back();
+			expect([page.screen(), page.address()]).toEqual(['list', '?group=shelf']);
+			page.window.history.back();
+			page.event();
+			expect(page.element('list-name').textContent).toBe('Your move: 2 Features');
+			await page.close();
+		});
+
+		it('opens the Feature an address names, with the list one Back away', async () => {
+			const page = await onPhone('?feature=4');
+			expect([page.screen(), page.opened()]).toEqual(['open', '4']);
+			expect(page.address()).toBe('?group=queue&feature=4');
+			page.click('.fy-tolist');
+			expect([page.screen(), page.address()]).toEqual(['list', '?group=queue']);
+			expect(page.focused()).toBe('row-4');
+			await page.close();
+		});
+
+		it('comes back to its list when it was turned there and back, and shows a Feature the person worked in', async () => {
+			const page = await onPhone();
+			page.resize(844);
+			// a wide window shows both, and names the Feature that is open in it
+			expect(page.address()).toBe('?group=yours&feature=1');
+			page.resize(390);
+			expect([page.screen(), page.address()]).toEqual(['list', '?group=yours']);
+			page.resize(844);
+			page.element('open-name').focus();
+			page.resize(390);
+			expect([page.screen(), page.address()]).toEqual(['open', '?group=yours&feature=1']);
+			page.window.history.back();
+			expect(page.screen()).toBe('list');
+			await page.close();
+		});
+
+		it('leaves the arrows to the scroll on a Feature’s screen, and the list’s keys alone in the Menu', async () => {
+			const page = await onPhone();
+			const menu = page.doc.querySelector('.fy-menu');
+			if (!(menu instanceof page.window.HTMLElement)) throw new Error('no Menu');
+			menu.focus();
+			for (const key of ['j', 'ArrowDown']) expect(page.key(key), key).toBe(true);
+			expect(page.doc.activeElement).toBe(menu);
+			page.press('row-1');
+			expect(page.key('ArrowDown')).toBe(true);
+			// j steps to the next Feature on the same screen
+			page.key('j');
+			await vi.waitFor(() => {
+				expect(page.address()).toBe('?group=yours&feature=2');
+			});
+			page.event();
+			expect([page.screen(), page.opened(), page.focused()]).toEqual(['open', '2', 'open']);
+			page.window.history.back();
+			expect([page.screen(), page.focused()]).toEqual(['list', 'row-2']);
+			await page.close();
+		});
+	});
+
 	describe('on a press', () => {
 		const GO = '#open [data-cgo]';
 		const LATE = 'it is not in the Queue any more';
@@ -1447,7 +1639,8 @@ describe('the script of the factory', () => {
 			query = '',
 			answer: (path: string) => { status: number; why?: string; said?: string } = () => ({
 				status: 200
-			})
+			}),
+			width?: number
 		) {
 			const t = new FakeTracker('ann', () => at);
 			for (const id of ids)
@@ -1464,7 +1657,8 @@ describe('the script of the factory', () => {
 					if (said.status === 200 && path.includes('giveGo')) given.add(id);
 					if (said.status === 200 && path.includes('takeBack')) given.delete(id);
 					return said;
-				}
+				},
+				width
 			);
 			const settled = () =>
 				vi.waitFor(() => {
@@ -1579,6 +1773,48 @@ describe('the script of the factory', () => {
 			expect(page.doc.getElementById('open-name')?.textContent).toBe('Nothing waits on you');
 			expect(wordsOf(page.doc.querySelector('h1'))).toBe('Nothing needs you');
 			expect(page.line()).toBe('Go given to #2, Ask 2.');
+			await page.close();
+		});
+
+		it('goes on to the next Feature on the same screen of a phone, takes the Go back there, and Back leads to the list', async () => {
+			const page = await pressing(['1', '2', '3'], '', undefined, 390);
+			page.press('row-1');
+			await page.go('1');
+			expect([page.screen(), page.opened(), page.focused()]).toEqual(['open', '2', 'open-name']);
+			expect(page.line()).toBe('Go given to #1, Ask 1.');
+			await page.land();
+			page.click('#fy-did [data-ctake]');
+			await vi.waitFor(() => {
+				expect(page.line()).toBe('Go taken back from #1, Ask 1.');
+			});
+			expect(page.posts.at(-1)).toBe('/fleet/takeBack?feature=1');
+			expect(page.screen()).toBe('open');
+			// one Back, not one for every Feature on the way
+			page.window.history.back();
+			expect([page.screen(), page.address()]).toEqual(['list', '?group=yours']);
+			expect(page.focused()).toBe('row-2');
+			await page.close();
+		});
+
+		it('says on a phone that nothing else waits, after the last Go', async () => {
+			const page = await pressing(['1'], '?feature=1', undefined, 390);
+			await page.go('1');
+			expect(page.screen()).toBe('open');
+			expect(page.element('open-name').textContent).toBe('Nothing else waits on you');
+			await page.close();
+		});
+
+		it('leaves a person who went back to the list there when their Go lands', async () => {
+			const page = await pressing(['1', '2'], '', undefined, 390);
+			page.press('row-1');
+			page.click(GO);
+			page.click(GO);
+			page.window.history.back();
+			await vi.waitFor(() => {
+				expect(page.said()).toBe('Go given to #1, Ask 1.');
+			});
+			page.event();
+			expect([page.screen(), page.address()]).toEqual(['list', '?group=yours']);
 			await page.close();
 		});
 
