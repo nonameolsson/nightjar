@@ -6,7 +6,8 @@ import {
 	publishedByNightjar,
 	publishMark,
 	publishMarkOf,
-	readyToPublish
+	readyToPublish,
+	withIncompleteMark
 } from './publish.js';
 
 describe('the publish mark in a pull request body', () => {
@@ -43,6 +44,26 @@ describe('the publish mark in a pull request body', () => {
 	it('still reads once later sections are added after it', () => {
 		const body = `Built.\n\n${publishMark({ complete: true, approved: false, tripwire: false })}\n\n## Pull checks\n\nRound 1 pushed.\n\n<!-- nightjar-pull-checks: handed to a person -->`;
 		expect(publishMarkOf(body)).toEqual({ complete: true, approved: false, tripwire: false });
+	});
+});
+
+describe('a mark set to not complete', () => {
+	it('changes complete alone, and keeps approved and tripwire as they were', () => {
+		for (const approved of [true, false]) {
+			for (const tripwire of [true, false]) {
+				const body = `Built.\n\n${publishMark({ complete: true, approved, tripwire })}\n\nMore.`;
+				expect(withIncompleteMark(body)).toBe(
+					`Built.\n\n${publishMark({ complete: false, approved, tripwire })}\n\nMore.`
+				);
+			}
+		}
+	});
+
+	it('keeps a two-field mark at two fields, and leaves a body with no mark as it was', () => {
+		expect(withIncompleteMark('<!-- nightjar-publish: complete=yes approved=yes -->')).toBe(
+			'<!-- nightjar-publish: complete=no approved=yes -->'
+		);
+		expect(withIncompleteMark('Built.')).toBe('Built.');
 	});
 });
 

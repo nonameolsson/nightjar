@@ -69,6 +69,15 @@ Why it was built this way: [ADR 0011](../../adr/0011-nightjar-merges-the-base-in
 
 </details>
 
+## What a fix's check passed on
+
+A pushed Pull-check fix or Conflict fix adds to the draft's body what its check passed on, as a build does:
+
+- **The check had a flake** lists the tests that were red once and green when the check ran again on the same commit.
+- **Red on the base too** lists the tests that also fail on your base branch's commit.
+
+Tests red on the base also mark the pull request not complete, so [`publish`](../reference/factory-json.md#publish) leaves a draft as a draft. A pull request Nightjar already Published stays out of draft.
+
 ## Until you step in
 
 A Pull-check fix and a Conflict fix stop for good once a person engages with the draft: reviews it, comments on it, or pushes to it. From then on, the code under review is yours, and Nightjar does not move it under you.

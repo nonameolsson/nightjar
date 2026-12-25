@@ -54,6 +54,13 @@ import {
 import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
 import type { BaseTurns } from './base-turns.js';
 import {
+	flakeSection,
+	redOnBaseSection,
+	withPassedOn,
+	type FlakyTests,
+	type PassedOn
+} from './check-sections.js';
+import {
 	keptTests,
 	proofCounts,
 	proofReport,
@@ -2128,8 +2135,7 @@ class FeatureRun {
 	// the test each Ticket's Session said shows its bug, for the pull request
 	private readonly tests = new Map<ItemId, string>();
 	// the failing tests a check showed that its re-run on the same commit did not, which the pull request's check section lists
-	private readonly flaky: { readonly ticket: ItemId | null; readonly tests: readonly string[] }[] =
-		[];
+	private readonly flaky: FlakyTests[] = [];
 	// the Base failures its checks passed on this run, by base commit (docs/adr/0029)
 	private readonly baseRed = new Map<string, Set<string>>();
 	// whether the run reran setup for its first red check, which it does once
@@ -6002,7 +6008,8 @@ type RevisitOutcome<Pushed extends object, GaveUp extends object> =
 			readonly round: number;
 			readonly summary: string;
 			readonly usd: number;
-	  } & Pushed)
+	  } & PassedOn &
+			Pushed)
 	// nothing pushed: the work, if any, is kept on an attempt branch, and the Feature is handed to a person
 	| ({
 			readonly kind: 'gaveUp';
@@ -6170,7 +6177,11 @@ async function fixRedDraft(
 		return got;
 	}
 	if (got.kind === 'fixed') {
-		const pushed = ran({ outcome: 'pushed', summary: got.summary, usd: got.usd });
+		const pushed = withPassedOn(
+			ran({ outcome: 'pushed', summary: got.summary, usd: got.usd }),
+			setup.check,
+			got
+		);
 		// the push may have added what no Ticket asked for: a Tripwire holds the Feature for a person, here as in a build (docs/adr/0050)
 		const { found, built } = await revisitTripwires(deps, setup, feature, tree);
 		if (found.length === 0) {
@@ -6751,9 +6762,10 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 			if (deps.now().getTime() >= deadline) return `it ran past its ${String(minutes)} minutes`;
 			return `\`${setup.check}\` still fails after the fix rounds`;
 		},
-		// The green fix, committed, pushed: on the Code host, set aside because a person pushed first, or failed on a fault.
-		push: async (summary: string, usd: number) => {
+		// The green fix, committed, pushed: on the Code host, set aside because a person pushed first, or failed on a fault. A pushed one says what its check passed on, for the body.
+		push: async (summary: string, fixed: FixEnd) => {
 			const of = { feature: feature.id, note };
+			const { spent: usd, flaky, base } = fixed;
 			let pushed: PushEnd;
 			try {
 				pushed = await pushBranch(deps, tree, of, pass.carries);
@@ -6777,7 +6789,11 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 				return { kind: 'faulted' as const, pull, round, fault, title: feature.title, usd };
 			}
 			deps.say(`${hash(feature.id)}: ${name} pushed to ${pull.url}`);
-			return { kind: 'fixed' as const, pull, round, summary, usd };
+			const passed: PassedOn = {
+				...(flaky === undefined ? {} : { flaky }),
+				...(base === undefined ? {} : { base })
+			};
+			return { kind: 'fixed' as const, pull, round, summary, usd, ...passed };
 		}
 	};
 }
@@ -6868,7 +6884,7 @@ async function pullFixRound(
 	if (!(await tree.commitPullFix(round, summary, r.session()))) {
 		return r.gaveUp('the Session changed no file', fixed.spent);
 	}
-	return r.push(summary, fixed.spent);
+	return r.push(summary, fixed);
 }
 
 // One the Conflict fix pass takes: the Code host says it conflicts with its base.
@@ -6969,7 +6985,11 @@ async function resolveConflicting(
 		return got;
 	}
 	if (got.kind === 'fixed') {
-		const fixed = ran({ outcome: 'fixed', summary: got.summary, files: got.files, usd: got.usd });
+		const fixed = withPassedOn(
+			ran({ outcome: 'fixed', summary: got.summary, files: got.files, usd: got.usd }),
+			setup.check,
+			got
+		);
 		// the merge and the resolution may have added what no Ticket asked for: a Tripwire holds the Feature for a person, here as in a build (docs/adr/0050)
 		const { found, built } = await revisitTripwires(deps, setup, feature, tree);
 		if (found.length === 0) {
@@ -7139,7 +7159,7 @@ async function resolveMerge(
 	if (!(await tree.commitConflictFix(round, all, r.session()))) {
 		return gaveUp('no merge was left to commit', fixed.spent);
 	}
-	const pushed = await r.push(all, fixed.spent);
+	const pushed = await r.push(all, fixed);
 	return pushed.kind === 'fixed' ? { ...pushed, files } : pushed;
 }
 
@@ -7589,7 +7609,7 @@ function pullBody(p: {
 	// `commit` is the one the check ran on, named so the section stays true once the branch moves
 	red: { ticket: ItemId; tail: string; commit: string; stop?: FixStop; broken?: true } | null;
 	// the tests a check showed red that its re-run did not, by the Ticket whose check it was; none for a check that never flaked
-	flaky: readonly { readonly ticket: ItemId | null; readonly tests: readonly string[] }[];
+	flaky: readonly FlakyTests[];
 	// the Reviews and Review rounds of the build in order, or 'off' when the Review is switched off or paused
 	reviewSessions: readonly ReviewSession[] | 'off';
 	// the issues the Review rounds declined, with their reasons
@@ -7662,15 +7682,7 @@ function pullBody(p: {
 			`## The check fails\n\n${at}, \`${p.check}\` ${still}\n\n\`\`\`\n${p.red.tail}\n\`\`\``
 		);
 	}
-	if (p.flaky.length > 0) {
-		const lines = p.flaky.flatMap((f) => {
-			const after = f.ticket === null ? '' : `after ${ref(f.ticket)}, `;
-			return [`- ${after}${plural(f.tests.length, 'test')}:`, ...f.tests.map((t) => `  - ${t}`)];
-		});
-		parts.push(
-			`## The check had a flake\n\n\`${p.check}\` was red on failing tests in files this Feature did not change, and green when it ran again on the same commit, so no fix round was spent on them:\n\n${lines.join('\n')}`
-		);
-	}
+	if (p.flaky.length > 0) parts.push(flakeSection(p.check, p.flaky, ref));
 	if (p.onBase.length > 0) parts.push(redOnBaseSection(p.check, p.onBase));
 	if (p.left.length > 0) parts.push(`## ${linkTerms(waitingList(p.left, ref, p.blocked))}`);
 	if (p.paused)
@@ -7702,15 +7714,6 @@ function pullBody(p: {
 	const approved = last?.kind === 'review' && last.review?.verdict === 'approve';
 	parts.push(publishMark({ complete: p.complete, approved, tripwire: p.tripwires.length > 0 }));
 	return `${parts.join('\n\n')}${footer('pull-request')}`;
-}
-
-// The draft's list of Base failures (docs/adr/0029): why it is not complete though every Ticket is built.
-function redOnBaseSection(check: string, onBase: readonly BaseFailures[]): string {
-	const lists = onBase.map(
-		(b) =>
-			`On the base commit \`${b.commit}\`, ${plural(b.tests.length, 'test')}:\n\n${b.tests.map((t) => `- ${t}`).join('\n')}`
-	);
-	return `## Red on the base too\n\n\`${check}\` fails these tests on the base commit this branch holds as well as on the branch, so no fix round was spent on them. The draft is not complete while they fail: it waits for a base that runs green.\n\n${lists.join('\n\n')}`;
 }
 
 const MARKER = /<!-- nightjar-feature: (\S+) -->/;
