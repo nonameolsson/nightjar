@@ -5363,7 +5363,7 @@ class FeatureRun {
 }
 
 // What the fix rounds work with: the run's seams and worktree, and how the run shows and logs a round.
-interface FixContext {
+export interface FixContext {
 	readonly deps: Deps;
 	readonly setup: Setup;
 	readonly tree: Worktree;
@@ -5621,7 +5621,7 @@ const named = (check: CheckResult): boolean =>
 const NOT_RUN: CheckResult = { ok: false, tail: 'the check did not run' };
 
 // Fix rounds while the check fails, each in the session that built the work; `cap` is the most the whole piece of work may cost. After every Session the check follows (the work's own, and each fix round) factory.json's quickCheck runs first, a red one starting a Quick round in that Session and skipping the check that time; at most limits.quickRounds Quick rounds run on the whole piece of work, and none counts as a fix round. A `check` already run on the work is taken as it is; left out, the quick command and the check run first.
-async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
+export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	const { deps, setup, tree } = ctx;
 	const { limits, check: command } = setup;
 	const allowance = allowanceOf(deps);
@@ -5866,7 +5866,11 @@ interface QuickEnd {
 }
 
 // Quick rounds while factory.json's quickCheck fails, each in the Session that did the work, before the check runs: the work as a whole gets at most limits.quickRounds, of which `had` have run (after earlier Sessions of it), each started only while the work's `cap` allows, and none counted as a fix round. With no quickCheck, none: the check runs as it always did.
-async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Promise<QuickEnd> {
+export async function quickUntilGreen(
+	ctx: FixContext,
+	o: QuickWork,
+	had: number
+): Promise<QuickEnd> {
 	const { deps, setup, tree } = ctx;
 	const command = setup.quickCheck;
 	const allowance = allowanceOf(deps);
