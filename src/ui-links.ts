@@ -99,6 +99,9 @@ export const idHtml = (id: string, links: Links = NO_LINKS): Html => {
 		: html`<a class="ext" href="${escape(href)}" ${EXTERNAL} title="Open ${text} on ${escape(links.tracker ?? 'the Tracker')}">${text}</a>`;
 };
 
+// What stands beside an id while the page has not read its Feature's title: words, never the id again
+export const UNTITLED = 'title not read yet';
+
 const part = (text: string) => text.split('/').map(encodeURIComponent).join('/');
 const azure = (organization: string, project: string) =>
 	`https://dev.azure.com/${part(organization)}/${part(project)}`;

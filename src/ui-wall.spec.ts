@@ -35,7 +35,7 @@ const features = (some: Partial<WallFeatures>): WallFeatures => ({
 	...(some.shelf === undefined ? {} : { shelfTotal: some.shelf.length }),
 	...some
 });
-const READ = { known: true, notBuilding: [] };
+const READ = { known: true, notBuilding: [], gap: null };
 const wall = (some: Partial<WallFeatures>, lists = READ) => wallOf(features(some), lists);
 const group = (w: Wall, key: WallGroupKey) => {
 	const found = w.groups.find((g) => g.key === key);
@@ -70,7 +70,7 @@ const FULL = features({
 	merged: [{ id: '8', title: 'Filters' }]
 });
 const WITH_GO = {
-	known: true,
+	...READ,
 	notBuilding: [{ id: '6', title: 'Exports', why: 'would be skipped: it names o/other' }]
 };
 
@@ -98,7 +98,7 @@ describe('the wall', () => {
 		expect(ids(w, 'pull')).toEqual(['3']);
 		expect(ids(w, 'queue')).toEqual(['5']);
 		// one that waits and that no run will build is one Feature, so one window and one of the count
-		const twice = { known: true, notBuilding: [{ id: '1', title: 'Search', why: 'nobody' }] };
+		const twice = { ...READ, notBuilding: [{ id: '1', title: 'Search', why: 'nobody' }] };
 		expect(wallOf(FULL, twice).moves).toBe(2);
 		expect(ids(wallOf(FULL, twice), 'yours').sort()).toEqual(['1', '4']);
 	});
@@ -200,12 +200,18 @@ describe('the wall', () => {
 		expect(wall({ merged: 'unavailable' }).none).toBe(true);
 		expect(wall({ merged: 'unread' }).none).toBe(false);
 		expect(wall({ shelf: many(1) })).toMatchObject({ none: false, moves: 0 });
+		// an item with the Go may be missing from Your move, so the wall is not known to be empty
+		expect(wallOf(NONE, { ...READ, gap: 'Could not read them' })).toMatchObject({
+			none: false,
+			moves: 0,
+			gap: 'Could not read them'
+		});
 	});
 
 	it('knows no count for a list that is not read, and says whether it will be', () => {
 		const w = wallOf(
 			{ ...NONE, waitingRead: false, queue: undefined, shelf: undefined, merged: 'unread' },
-			{ known: false, notBuilding: [] }
+			{ ...READ, known: false }
 		);
 		expect(w.moves).toBeUndefined();
 		expect(w.none).toBe(false);

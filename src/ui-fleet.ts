@@ -26,7 +26,15 @@ import {
 	type FleetAction,
 	type RowContext
 } from './ui-fleet-actions.js';
-import { EXTERNAL, endedInHtml, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
+import {
+	EXTERNAL,
+	endedInHtml,
+	featureHref,
+	idHtml,
+	safeUrl,
+	UNTITLED,
+	type Links
+} from './ui-links.js';
 import { stateIcon } from './ui-logbook-map.js';
 import { factChip, factMark, marksOf, type PullMark } from './ui-pull-facts.js';
 import { dollars, elapsed, idText, ordinal, took } from './view-text.js';
@@ -133,9 +141,6 @@ function knownTitle(feature: string, recorded: string | null, input: FleetInput)
 // The name a Feature goes by where a word must stand for it (a tooltip, a screen reader's label): its title, else its id, so a Feature never reads as a word that is not its name
 const titleOf = (feature: string, recorded: string | null, input: FleetInput): string =>
 	knownTitle(feature, recorded, input) ?? idText(feature);
-
-// What a line shows where the title goes when the page has none yet: words in Muted, not the id again, which its own cell already shows
-const UNTITLED = 'title not read yet';
 
 // A Feature's title as a line shows it, a link to its Logbook where it has one: its title, or "title not read yet" in Muted
 function nameHtml(

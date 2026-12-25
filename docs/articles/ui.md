@@ -254,7 +254,7 @@ The address names the group and the open Feature, so you can bookmark them, and 
 
 **On a phone**, or in a narrow window, the open Feature has a screen of its own, and the other pages are behind **Menu**. See [Try the factory on your phone](phone.md#try-the-factory-on-your-phone).
 
-The page changes by itself as Features move, and keeps your Feature open, so you can leave it on. When your Tracker cannot be read, it keeps the last answer and says how old it is.
+The page changes by itself as Features move, and keeps your Feature open, so you can leave it on. When your Tracker cannot be read, it keeps the last answer and says how old it is. When it cannot tell which items with the Go will not build, the list says so under Your move.
 
 The factory always has the colours of Dusk 2, and follows the theme you chose.
 

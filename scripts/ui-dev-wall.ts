@@ -14,7 +14,10 @@ const YOURS: readonly (readonly [string, Cause])[] = [
 	['Export API', 'secretFound'],
 	['Team invites', 'question'],
 	['Usage alerts', 'outOfReach'],
-	['Audit log retention, with a title long enough that the foot of the wall cuts it', 'contract'],
+	[
+		'Audit log retention, with a title long enough that a phone cuts it under its window',
+		'contract'
+	],
 	['Login page', 'review'],
 	['Webhook signatures', 'check'],
 	['Invoice PDFs', 'machine']

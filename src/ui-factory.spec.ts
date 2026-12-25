@@ -368,7 +368,7 @@ describe('the factory', () => {
 					shelfCannotList: false,
 					merged: []
 				},
-				{ known: true, notBuilding: [] }
+				{ known: true, notBuilding: [], gap: null }
 			),
 			ask: { group: null, feature: null, find: null, after: [] },
 			opened: () => undefined,
@@ -568,6 +568,63 @@ describe('the list of the factory', () => {
 		expect(doc.querySelector('.fy-empty')?.textContent).toBe(
 			'Nothing needs you. Nothing is building, and no pull request is ready to read.'
 		);
+		expect(wordsOf(doc.getElementById('open'))).toContain('You can close this page.');
+	});
+
+	it.each([
+		[
+			{ unread: 'the Tracker <refused>' },
+			'Could not read which items with the Go will not build: the Tracker <refused>'
+		],
+		[
+			{ items: [], cannotSee: true, moves: [] },
+			'This Tracker cannot list the items that carry the Go and are not assigned to you, so none of those is named here.'
+		]
+	])(
+		'never says that nothing waits where the items no run will build are not all known: %j',
+		async (notBuilding, gap) => {
+			const shelved = { id: '5', title: 'Exports', assignees: ['ann'] };
+			const pageOf = async (t: FakeTracker, query = '') => {
+				const { last } = await read(t);
+				if (last === null) throw new Error('the Tracker gave no answer');
+				const lists = { last: { ...last, notBuilding }, fault: null };
+				return documentOf(factory(lists, undefined, query).page());
+			};
+			// with no Feature at all as with one on the Shelf
+			for (const t of [
+				new FakeTracker('ann', () => at),
+				new FakeTracker('ann', () => at).add(shelved)
+			]) {
+				const doc = await pageOf(t);
+				expect(doc.querySelector('h1')?.textContent).toBe('Nothing is known to need you');
+				expect([...doc.querySelectorAll('.fy-empty')].map(wordsOf)).toEqual([
+					'Nothing is known to need you. Nothing is building, and no pull request is ready to read.',
+					gap
+				]);
+				expect(openOf(doc).heading).toBe('Nothing is known to wait on you');
+				const pane = wordsOf(doc.getElementById('open'));
+				expect(pane).toContain(gap);
+				expect(pane).not.toContain('You can close this page');
+				expect(doc.querySelector('.fy-none')).toBeNull();
+			}
+			// under the rows of a Your move that holds some, and in no other group's list
+			const some = await pageOf(tracker());
+			expect(some.querySelector('h1')?.textContent).toBe('2 Features need you');
+			expect(wordsOf(some.querySelector('.fy-list > :last-child'))).toBe(gap);
+			expect(
+				wordsOf((await pageOf(tracker(), 'group=shelf')).getElementById('list'))
+			).not.toContain(gap);
+		}
+	);
+
+	it('says that a title is not read yet, and never that the Feature has none', async () => {
+		building('7', '', []);
+		const doc = documentOf(factory(await read(tracker()), undefined, 'feature=7').page());
+		expect(doc.querySelector('#win-7 .fy-cap')?.textContent).toBe(
+			'#7 (title not read yet). Building, no Ticket planned yet'
+		);
+		expect(listOf(doc)[0]?.rows).toEqual(['title not read yet #7 Building, no Ticket planned yet']);
+		expect(openOf(doc).heading).toBe('title not read yet');
 	});
 });
 

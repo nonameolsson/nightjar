@@ -65,6 +65,7 @@ import {
 	queryOf,
 	safeUrl,
 	sessionHref,
+	UNTITLED,
 	type Links
 } from './ui-links.js';
 import {
@@ -704,8 +705,23 @@ const notBuildingOf = (lists: Lists): readonly NotBuilding[] =>
 		? lists.notBuilding.items
 		: [];
 
+// What that list leaves out, in words: all of it, where the read failed, or the items a Tracker cannot list; null where it is whole. Today and the factory both say it, so neither shows such a list as an empty one.
+function notBuildingGap(lists: Lists): string | null {
+	const read = lists.known ? lists.notBuilding : undefined;
+	if (read === undefined) return null;
+	if ('unread' in read)
+		return `Could not read which items with the Go will not build: ${read.unread}`;
+	return read.cannotSee
+		? 'This Tracker cannot list the items that carry the Go and are not assigned to you, so none of those is named here.'
+		: null;
+}
+
 // What the wall and Your move read of the lists
-const askedOf = (lists: Lists) => ({ known: lists.known, notBuilding: notBuildingOf(lists) });
+const askedOf = (lists: Lists) => ({
+	known: lists.known,
+	notBuilding: notBuildingOf(lists),
+	gap: notBuildingGap(lists)
+});
 
 // What is the person's move (src/ui-wall.ts), one count for the run header, the tab's title, Today's first band and the factory. Not known (a hyphen) while the page has read nothing of what waits and holds none of it.
 const yourMoveCount = (all: Features, lists: Lists): number | undefined =>
@@ -2221,8 +2237,6 @@ function withWaits(
 	};
 }
 
-const UNTITLED = '<span class="untitled">title not read yet</span>';
-
 // A Feature's title, then in Muted the repo it lives in when that is not the Tracker's own (an id `owner/name#N`, docs/adr/0026): cut with an ellipsis, whole in its `title`. A Feature of the Home repo, whose id is its number, has none.
 function titleHtml(card: FeatureCard): Html {
 	const repo = repoOfItem(card.id);
@@ -2239,7 +2253,8 @@ function titleButton(card: FeatureCard): Html {
 	if (id === '' || (!reads && card.answer === undefined))
 		return title === undefined ? html`` : escape(title);
 	// the id already heads the card, so a Feature whose title the page has not read says so rather than repeat it
-	const text = title === undefined ? UNTITLED : escape(title);
+	const text =
+		title === undefined ? html`<span class="untitled">${UNTITLED}</span>` : escape(title);
 	const shows = reads ? 'its spec and Tickets' : 'where it is';
 	return html`<button type="button" class="open" data-feature="${escape(id)}"${reads ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature" title="Show ${escape(idText(id))}: ${shows}">${text}</button>`;
 }
@@ -3962,14 +3977,14 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 			return drawn.length === 0 ? [] : [causeFamily(family, name, drawn, acts)];
 		})
 	);
-	const notBuilding = lists.known ? notBuildingGroup(lists.notBuilding, links) : html``;
+	const yours = yourMoveOf(all, askedOf(lists));
+	const notBuilding = notBuildingGroup(yours.unbuilt, notBuildingGap(lists), links);
 	let note: Html | '' = '';
 	if (!lists.known) note = lists.empty;
 	else if (!all.waitingRead) note = html`<p class="empty">not read yet</p>`;
 	else if (groups === '' && notBuilding === '')
 		note = html`<p class="empty">Nothing needs you.</p>`;
-	const count = yourMoveCount(all, lists) ?? null;
-	return html`<section class="band" data-band="yours" aria-labelledby="band-yours" data-list="Your move">${bandHead(html`yours`, html`Your move`, count)}<div class="causes">${note}${groups}${notBuilding}</div></section>`;
+	return html`<section class="band" data-band="yours" aria-labelledby="band-yours" data-list="Your move">${bandHead(html`yours`, html`Your move`, yours.count ?? null)}<div class="causes">${note}${groups}${notBuilding}</div></section>`;
 }
 
 // One item that carries the Go and that a run will not build: its id and title, then the reason and the fix, as `nightjar doctor` says them.
@@ -3983,25 +3998,16 @@ function notBuildingRow(item: NotBuilding, links: Links): Html {
 	return html`<article class="yrow" data-not-building="${escape(item.id)}"><i class="cico" aria-hidden="true"></i><p class="who">${who}</p><p class="move" title="${escape(item.why)}">${escape(item.why)}</p>${act}</article>`;
 }
 
-// Today's Not building group, in Your move: the same items `nightjar doctor` lists under that heading, which carry the Go and which a run will not build, each with its reason and fix. Empty when there are none. A Tracker that cannot list the ones not assigned to the person says so under the rows, or alone with no row, and a read that failed says why: neither shows as an empty list.
-function notBuildingGroup(read: NotBuildingRead | undefined, links: Links): Html {
-	if (read === undefined) return html``;
-	const group = (tally: Html, body: Html) =>
-		html`<div class="cfam" data-family="unbuilt" role="group" aria-labelledby="family-not-building"><h3 id="family-not-building"><i class="fico" aria-hidden="true"></i>${escape(NOT_BUILDING)}${tally}</h3>${body}</div>`;
-	if ('unread' in read)
-		return group(
-			html``,
-			html`<p class="meta">Could not read which items with the Go will not build: ${escape(read.unread)}</p>`
-		);
-	const rows = read.items.map((item) => notBuildingRow(item, links));
-	const unseen = read.cannotSee
-		? html`<p class="meta">This Tracker cannot list the items that carry the Go and are not assigned to you, so none of those is named here.</p>`
-		: html``;
-	if (rows.length === 0) return read.cannotSee ? group(html``, unseen) : html``;
-	return group(
-		html` <i class="tally">${rows.length}</i>`,
-		html`<div class="rows">${joinHtml(rows)}</div>${unseen}`
-	);
+// Today's Not building group, in Your move: the same items `nightjar doctor` lists under that heading, which carry the Go and which a run will not build, each with its reason and fix. `items` are those the band has no other row for (`yourMoveOf`), so its count is the sum of its groups'. What the list leaves out (`gap`) is said under the rows, or alone with no row. Empty when there is neither.
+function notBuildingGroup(items: readonly NotBuilding[], gap: string | null, links: Links): Html {
+	if (items.length === 0 && gap === null) return html``;
+	const tally = items.length === 0 ? html`` : html` <i class="tally">${items.length}</i>`;
+	const rows =
+		items.length === 0
+			? html``
+			: html`<div class="rows">${joinHtml(items.map((item) => notBuildingRow(item, links)))}</div>`;
+	const left = gap === null ? html`` : html`<p class="meta">${escape(gap)}</p>`;
+	return html`<div class="cfam" data-family="unbuilt" role="group" aria-labelledby="family-not-building"><h3 id="family-not-building"><i class="fico" aria-hidden="true"></i>${escape(NOT_BUILDING)}${tally}</h3>${rows}${left}</div>`;
 }
 
 // A Feature's card in Done carries when it finished, which the page script holds against the window

@@ -106,7 +106,8 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 /* the open Feature's row: a filled field in an ink edge, never by its fill alone */
 .fy-row[aria-current], .fy-row[aria-current]:hover { background: var(--surface-3); box-shadow: inset 0 0 0 2px var(--ink); }
 .fy-of, .fy-why { color: var(--muted); display: block; font-size: var(--text-sm); }
-.fy-row[aria-current] :is(.fy-of, .fy-why) { color: var(--ink); }
+.factory .untitled { color: var(--muted); font-weight: 400; }
+.fy-row[aria-current] :is(.fy-of, .fy-why, .untitled) { color: var(--ink); }
 .fy-state::before, .fy-in::before { content: "· "; content: "· " / ""; }
 
 /* the open Feature: what it asks, whose it is and its own pages, then the drawer's parts */
@@ -139,7 +140,8 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 .fy-open .lb-calls button.fact:not([aria-pressed="true"], [data-armed]), .fy-acts button.fact:not([data-armed], [aria-disabled="true"]) { border-color: var(--ink); }
 .fy-acts button.fact[aria-disabled="true"] { color: var(--muted); cursor: progress; }
 .fy-open .goact .fresult { max-width: 40rem; }
-/* with nothing left in Your move: what goes on meanwhile */
+/* with nothing left in Your move: what it may lack, and what goes on meanwhile */
+.fy-lacks { padding-bottom: var(--space-2); }
 .fy-rest { padding-top: var(--space-4); }
 .fy-rest > ul { list-style: none; margin: 0; padding: 0; }
 .fy-rest a { align-items: center; display: inline-flex; font-weight: 600; min-height: var(--press); }
