@@ -294,6 +294,17 @@ describe('everyLogbook', () => {
 		expect(books.get('1')).toEqual([started, red]);
 	});
 
+	it('does not parse a Logbook again while its file is unchanged, and does once it grows', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		logbook.write(started);
+		const first = everyLogbook(root).get('1')?.[0];
+		// the same object, so the line was not parsed again
+		expect(everyLogbook(root).get('1')?.[0]).toBe(first);
+		logbook.write(red);
+		expect(everyLogbook(root).get('1')).toEqual([started, red]);
+	});
+
 	it('gives none where there is no Logbook folder', () => {
 		expect(everyLogbook(join(dir, 'none')).size).toBe(0);
 	});

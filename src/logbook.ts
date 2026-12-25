@@ -1,5 +1,5 @@
 // The Logbook (GLOSSARY.md): each decision Nightjar made on a Feature between its Sessions, one append-only file per Feature under .factory/logbook/. The Sessions themselves stay in the ledger; `logbook-reader.ts` joins the two.
-import { appendFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { CAUSES } from './cause.js';
@@ -549,6 +549,25 @@ export function fileLogbook(root: string): Logbook {
 	};
 }
 
+// the last parse of each Logbook file, so `nightjar ui` does not parse every file again on each poll
+const parsed = new Map<
+	string,
+	{ readonly mtimeMs: number; readonly size: number; readonly entries: readonly LogbookEntry[] }
+>();
+
+function unchangedOrParsed(path: string): readonly LogbookEntry[] {
+	try {
+		const { mtimeMs, size } = statSync(path);
+		const known = parsed.get(path);
+		if (known?.mtimeMs === mtimeMs && known.size === size) return known.entries;
+		const entries = parseLogbook(readFileSync(path, 'utf8'));
+		parsed.set(path, { mtimeMs, size, entries });
+		return entries;
+	} catch {
+		return [];
+	}
+}
+
 // Every Logbook file under .factory/logbook/, by Feature: its entries, oldest first. A file whose name does not decode is skipped.
 export function everyLogbook(root: string): Map<ItemId, readonly LogbookEntry[]> {
 	const books = new Map<ItemId, readonly LogbookEntry[]>();
@@ -558,7 +577,6 @@ export function everyLogbook(root: string): Map<ItemId, readonly LogbookEntry[]>
 	} catch {
 		files = [];
 	}
-	const book = fileLogbook(root);
 	for (const name of files) {
 		if (!name.endsWith('.jsonl')) continue;
 		let feature: string;
@@ -567,7 +585,7 @@ export function everyLogbook(root: string): Map<ItemId, readonly LogbookEntry[]>
 		} catch {
 			continue;
 		}
-		books.set(feature, book.read(feature) ?? []);
+		books.set(feature, unchangedOrParsed(logbookPath(root, feature)));
 	}
 	return books;
 }
