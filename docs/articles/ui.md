@@ -214,8 +214,9 @@ The factory is a new page to try. It shows every Feature at once, and may one da
 
 1. Press **Try the factory** at the foot of the sidebar, or open `/factory`.
 2. Read the line at the top: how many Features need you, and whether Nightjar builds.
-3. Find a butter yellow window. It waits on you.
-4. Press the window to open that Feature's Logbook page, where you answer.
+3. Read the open Feature under the wall. It is the first one that waits on you, and its heading says what it asks.
+4. Press a step's link to act on it. The factory only shows a Feature, so the link opens the page that takes your answer.
+5. Press another window or title to open that Feature.
 
 **Today's page**, in the top bar, takes you back.
 
@@ -225,9 +226,23 @@ The factory is a new page to try. It shows every Feature at once, and may one da
 - **Building**: the window fills as Tickets are built, and says how many, such as `1/3`.
 - **Pull request**, **Queue**, **Shelf** and **Merged** hold the rest. Each shows at most 12 windows, then **and 5 more**.
 
-Point at a window, or reach it with the Tab key, to read its title and state. Press a group's name, or **and 5 more**, to list its Features by title under the wall.
+Point at a window, or reach it with the Tab key, to read its title and state.
 
-The wall changes by itself as Features move, so you can leave it open. When your Tracker cannot be read, it keeps the last answer and says how old it is.
+**The list.** Under the wall, at the left, is one group:
+
+- It starts with Your move, in the same order as [Today](#today). Press a group's name on the wall, or **and 5 more**, to list that group instead.
+- Type in **Find a Feature** to find a title or a number in every group at once.
+- Press `j` or the down arrow for the next Feature, and `k` or the up arrow for the one before.
+
+**The open Feature.** At the right is one Feature, in the same words as on today's page:
+
+- One that waits on you shows what it asks, then why it stopped and the steps in their order.
+- Any other shows where it is, its Tickets and what it has cost.
+- Each links to its Logbook, its issue and its pull request, where it has them.
+
+The address names the group and the open Feature, so you can bookmark them, and Back works.
+
+The page changes by itself as Features move, and keeps your Feature open, so you can leave it on. When your Tracker cannot be read, it keeps the last answer and says how old it is.
 
 The factory always has the colours of Dusk 2, and follows the theme you chose.
 

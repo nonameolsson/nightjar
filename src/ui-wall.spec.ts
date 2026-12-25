@@ -2,8 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import { CAUSE_FAMILIES, type Cause } from './cause.js';
 import {
+	askQuery,
 	asksOfYou,
 	cardCause,
+	factoryAsk,
+	findIn,
+	listOf,
+	placeOf,
 	pullCause,
 	wallGroupOf,
 	wallOf,
@@ -221,6 +226,109 @@ describe('the wall', () => {
 		expect(wallGroupOf('shelf')).toBe('shelf');
 		expect(wallGroupOf('waiting')).toBeNull();
 		expect(wallGroupOf(null)).toBeNull();
+	});
+});
+
+// the parts of a list, each as its name and its Features' ids
+const parts = (list: ReturnType<typeof listOf>) =>
+	list.map((p) => [p.name, p.rows.map((r) => r.id)]);
+const ask = (query: string) => factoryAsk(new URLSearchParams(query));
+
+describe('the list', () => {
+	it('groups Your move in Today’s Cause families and order, what no run will build last', () => {
+		const waiting = (['unknown', 'machine', 'check', 'note', 'question', 'tripwire'] as const).map(
+			(cause) => ({ id: cause, ...waitsFor(cause) })
+		);
+		const w = wallOf(features({ waiting }), WITH_GO);
+		expect(parts(listOf(w, 'yours'))).toEqual([
+			['Held for safety', ['tripwire']],
+			['Answer or decide', ['question', 'note']],
+			['Fix the code', ['check']],
+			['Fix the machine', ['machine']],
+			['Cause unknown', ['unknown']],
+			['Not building', ['6']]
+		]);
+		expect(listOf(w, 'yours')[1]?.rows[0]?.cause).toBe('Question to answer');
+	});
+
+	it('shows every other group as one part, all its Features in it', () => {
+		const w = wall({ waiting: many(1), shelf: many(13, 100) });
+		expect(listOf(w, 'shelf').map((p) => [p.name, p.rows.length])).toEqual([[null, 13]]);
+		expect(listOf(w, 'queue')).toEqual([]);
+	});
+
+	it('names what is building and which pull requests are ready to read, with nothing in Your move', () => {
+		const pull = [
+			{ id: '3', open: { draft: true }, answer: { next: 'you' } },
+			{ id: '4', open: { draft: true }, answer: { next: 'nightjar' } }
+		] as const;
+		const building = [{ id: '2', progress: null }];
+		expect(parts(listOf(wall({ building, pull }), 'yours'))).toEqual([
+			['Building now', ['2']],
+			['Pull requests ready to read', ['3']]
+		]);
+		expect(listOf(wall({}), 'yours')).toEqual([]);
+		// not known is not nothing
+		const unread = wallOf({ ...features({ building }), waitingRead: false }, READ);
+		expect(listOf(unread, 'yours')).toEqual([]);
+	});
+
+	it('finds a Feature by title or number in every group, and by its whole id', () => {
+		const w = wall({
+			waiting: [{ id: '51', title: 'Faster search' }],
+			shelf: [
+				{ id: '518', title: 'Search again' },
+				{ id: 'o/other#51', title: 'Notes of 518' }
+			]
+		});
+		expect(parts(findIn(w, ' SEARCH '))).toEqual([
+			['Your move', ['51']],
+			['Shelf', ['518']]
+		]);
+		expect(parts(findIn(w, '#51'))).toEqual([
+			['Your move', ['51']],
+			['Shelf', ['518', 'o/other#51']]
+		]);
+		expect(parts(findIn(w, '518'))).toEqual([['Shelf', ['518', 'o/other#51']]]);
+		expect(parts(findIn(w, 'o/other#51'))).toEqual([['Shelf', ['o/other#51']]]);
+		expect(findIn(w, 'nothing')).toEqual([]);
+	});
+
+	it('names the repo of a Feature outside the one the page started in, and of no other', () => {
+		const shelf = [{ id: '12' }, { id: 'o/other#12' }];
+		const w = wallOf(features({ shelf }), READ, (id) => (id === '12' ? undefined : 'o/other'));
+		expect(group(w, 'shelf').windows.map((x) => x.repo)).toEqual([undefined, 'o/other']);
+	});
+});
+
+describe('the place an address opens', () => {
+	const at = (w: Wall, query: string) => {
+		const place = placeOf(w, ask(query));
+		return [place?.group.key, place?.feature, place?.window?.id];
+	};
+
+	it('is Your move with its first Feature, where it names nothing', () => {
+		expect(at(wallOf(FULL, WITH_GO), '')).toEqual(['yours', '1', '1']);
+		expect(at(wall({}), '')).toEqual(['yours', null, undefined]);
+	});
+
+	it('is the group and the Feature it names, whichever group holds the Feature', () => {
+		const w = wallOf(FULL, WITH_GO);
+		expect(at(w, 'group=shelf')).toEqual(['shelf', '7', '7']);
+		expect(at(w, 'feature=5')).toEqual(['queue', '5', '5']);
+		expect(at(w, 'group=shelf&feature=5')).toEqual(['shelf', '5', '5']);
+		expect(at(w, 'group=nowhere')).toEqual(['yours', '1', '1']);
+	});
+
+	it('keeps an id it does not know, beside a list', () => {
+		expect(at(wallOf(FULL, WITH_GO), 'feature=999')).toEqual(['yours', '999', undefined]);
+	});
+
+	it('reads back the address it writes, whatever is in it', () => {
+		const wanted = { group: 'pull', feature: 'o/other#12', find: 'a & b "c"' } as const;
+		expect(ask(askQuery(wanted))).toEqual(wanted);
+		expect(askQuery({ group: null, feature: null, find: null })).toBe('');
+		expect(ask(`find=${'x'.repeat(201)}`).find).toBeNull();
 	});
 });
 

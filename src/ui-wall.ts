@@ -114,6 +114,13 @@ export interface WallWindow {
 	readonly why?: string;
 	// the Tickets built, on a building Feature whose Tickets are planned
 	readonly built?: Built;
+	// on a Feature in Your move: its Cause's label, and the name of the Cause family Today lists it under
+	readonly cause?: string;
+	readonly family?: string;
+	// on a pull request: nothing is left but the person's review and merge
+	readonly ready?: true;
+	// the repo it lives or builds in, where that is not the one the page started in
+	readonly repo?: string;
 }
 
 export interface WallGroup {
@@ -172,29 +179,48 @@ const queueWords = (place: number | undefined, retry: boolean) => {
 	return place === undefined ? GROUP_NAMES.queue : `${GROUP_NAMES.queue}, number ${String(place)}`;
 };
 
-const windowOf = (card: Placed, state: string, more: Omit<Partial<WallWindow>, 'state'> = {}) => ({
-	id: card.id,
-	title: card.title === undefined || card.title === '' ? null : card.title,
-	state,
-	...more
-});
+const familyOf = (cause: Cause) => CAUSE_FAMILIES.find((f) => f.causes.includes(cause))?.name;
 
-// The wall of the Features the page holds. `notBuilding` are the items with the Go that a run will not build, each a window in Your move, as Today counts each a row there.
+// The wall of the Features the page holds. `notBuilding` are the items with the Go that a run will not build, each a window in Your move, as Today counts each a row there. `repoOf` names the repo of a Feature outside the one the page started in; undefined for one in it.
 export function wallOf(
 	all: WallFeatures,
-	lists: { readonly known: boolean; readonly notBuilding: readonly NotBuilding[] }
+	lists: { readonly known: boolean; readonly notBuilding: readonly NotBuilding[] },
+	repoOf: (id: string) => string | undefined = () => undefined
 ): Wall {
+	const windowOf = (
+		card: Placed,
+		state: string,
+		more: Omit<Partial<WallWindow>, 'state'> = {}
+	): WallWindow => {
+		const repo = repoOf(card.id);
+		return {
+			id: card.id,
+			title: card.title === undefined || card.title === '' ? null : card.title,
+			state,
+			...(repo === undefined ? {} : { repo }),
+			...more
+		};
+	};
 	const yours = yourMoveOf(all, lists);
 	const asked = [
 		...yours.waiting.map((card) => ({ card, cause: cardCause(card) })),
 		...yours.pulls.map((card) => ({ card, cause: pullCause(card) }))
 	].sort((a, b) => CAUSE_ORDER.indexOf(a.cause) - CAUSE_ORDER.indexOf(b.cause));
 	const moves: WallWindow[] = [
-		...asked.map(({ card, cause }) =>
-			windowOf(card, `${GROUP_NAMES.yours}: ${causeWords(cause).label}`)
-		),
+		...asked.map(({ card, cause }) => {
+			const { label } = causeWords(cause);
+			const family = familyOf(cause);
+			return windowOf(card, `${GROUP_NAMES.yours}: ${label}`, {
+				cause: label,
+				...(family === undefined ? {} : { family })
+			});
+		}),
 		...yours.unbuilt.map((item) =>
-			windowOf(item, `${GROUP_NAMES.yours}: ${NOT_BUILDING}`, { why: item.why })
+			windowOf(item, `${GROUP_NAMES.yours}: ${NOT_BUILDING}`, {
+				why: item.why,
+				cause: NOT_BUILDING,
+				family: NOT_BUILDING
+			})
 		)
 	];
 	const taken = new Set(moves.map((w) => w.id));
@@ -239,7 +265,9 @@ export function wallOf(
 		),
 		group(
 			'pull',
-			rest(all.pull).map((c) => windowOf(c, pullWords(c.open)))
+			rest(all.pull).map((c) =>
+				windowOf(c, pullWords(c.open), c.answer?.next === 'you' ? { ready: true } : {})
+			)
 		),
 		group(
 			'queue',
@@ -263,4 +291,93 @@ export function wallOf(
 		moves: yours.count,
 		none: groups.every((g) => (g.count ?? 0) === 0 && g.missing !== 'unread')
 	};
+}
+
+// What an address of the factory asks for: the group to list, the Feature to open and the words to find, each null where it names none
+export interface FactoryAsk {
+	readonly group: WallGroupKey | null;
+	readonly feature: string | null;
+	readonly find: string | null;
+}
+
+// Longer than any Tracker's id, and than any title a person types to find it
+const ASK_MAX = 200;
+const wordsIn = (raw: string | null): string | null => {
+	const words = (raw ?? '').trim();
+	return words === '' || words.length > ASK_MAX ? null : words;
+};
+export const factoryAsk = (search: URLSearchParams): FactoryAsk => ({
+	group: wallGroupOf(search.get('group')),
+	feature: wordsIn(search.get('feature')),
+	find: wordsIn(search.get('find'))
+});
+
+// The query that asks for it, which `factoryAsk` reads back
+export function askQuery(ask: Partial<FactoryAsk>): string {
+	const query = new URLSearchParams();
+	for (const key of ['group', 'feature', 'find'] as const) {
+		const value = ask[key];
+		if (value != null) query.set(key, value);
+	}
+	return query.size === 0 ? '' : `?${query.toString()}`;
+}
+
+// Where the page stands: the group it lists and the Feature it opens, null for none
+export interface FactoryPlace {
+	readonly group: WallGroup;
+	readonly feature: string | null;
+	// the open Feature's window; undefined for an id the page does not know
+	readonly window: WallWindow | undefined;
+	readonly find: string | null;
+}
+
+// The place an address asks for. With no group named it is the open Feature's own, else Your move; with no Feature named, the group's first is open.
+export function placeOf(wall: Wall, ask: FactoryAsk): FactoryPlace | null {
+	const holds = (id: string) => (g: WallGroup) => g.windows.some((w) => w.id === id);
+	const own = ask.feature === null ? undefined : wall.groups.find(holds(ask.feature));
+	const group =
+		ask.group === null ? (own ?? wall.groups[0]) : wall.groups.find((g) => g.key === ask.group);
+	if (group === undefined) return null;
+	const feature = ask.feature ?? group.windows.find((w) => w.id !== '')?.id ?? null;
+	const window =
+		feature === null
+			? undefined
+			: wall.groups.flatMap((g) => g.windows).find((w) => w.id === feature);
+	return { group, feature, window, find: ask.find };
+}
+
+// Some Features of the list under one name, which a group that stands alone leaves out
+export interface ListPart {
+	readonly name: string | null;
+	readonly rows: readonly WallWindow[];
+}
+
+const partsOf = (parts: readonly ListPart[]) => parts.filter((p) => p.rows.length > 0);
+
+// The Features of a group as the list shows them: Your move in Today's Cause families, each other group as one part. With nothing in Your move it names what is building and which pull requests wait for a review.
+export function listOf(wall: Wall, key: WallGroupKey): readonly ListPart[] {
+	const windowsOf = (of: WallGroupKey) => wall.groups.find((g) => g.key === of)?.windows ?? [];
+	const windows = windowsOf(key);
+	if (key !== 'yours') return partsOf([{ name: null, rows: windows }]);
+	if (wall.moves === 0)
+		return partsOf([
+			{ name: 'Building now', rows: windowsOf('building') },
+			{ name: 'Pull requests ready to read', rows: windowsOf('pull').filter((w) => w.ready) }
+		]);
+	return [...new Set(windows.map((w) => w.family))].map((family) => ({
+		name: family ?? null,
+		rows: windows.filter((w) => w.family === family)
+	}));
+}
+
+// The Features of every group whose title holds the words, or whose number starts with them (`518`, `#518`, `o/other#12`), by group in the wall's order
+export function findIn(wall: Wall, words: string): readonly ListPart[] {
+	const wanted = words.trim().toLowerCase();
+	const number = /^#?(\d+)$/.exec(wanted)?.[1];
+	const found = (w: WallWindow) =>
+		(w.title ?? '').toLowerCase().includes(wanted) ||
+		(number === undefined
+			? w.id.toLowerCase().includes(wanted)
+			: (/\d+$/.exec(w.id)?.[0] ?? '').startsWith(number));
+	return partsOf(wall.groups.map((g) => ({ name: g.name, rows: g.windows.filter(found) })));
 }

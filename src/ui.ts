@@ -184,6 +184,7 @@ import {
 	type Settled
 } from './ui-feature.js';
 import {
+	askedFirst,
 	buildFacts,
 	causeStep,
 	conflictAct,
@@ -202,8 +203,23 @@ import {
 	type TrackStage,
 	type StepAt
 } from './ui-drawer.js';
-import { asksOfYou, cardCause, pullCause, wallGroupOf, wallOf, yourMoveOf } from './ui-wall.js';
-import { FACTORY_EVENTS, FACTORY_PATH, factoryMain, factoryPage } from './ui-factory.js';
+import {
+	askQuery,
+	asksOfYou,
+	cardCause,
+	factoryAsk,
+	pullCause,
+	wallOf,
+	yourMoveOf,
+	type FactoryAsk
+} from './ui-wall.js';
+import {
+	FACTORY_EVENTS,
+	FACTORY_PATH,
+	factoryMain,
+	factoryPage,
+	type OpenFeature
+} from './ui-factory.js';
 import { clock, pullsRead, trackerRead } from './ui-reads.js';
 import { PAGE_STYLESHEET } from './stylesheet.js';
 import { pageStepLine } from './next-step.js';
@@ -2314,6 +2330,8 @@ function giveTheGo(card: FeatureCard, links: Links, cause: Cause | null = null):
 	const ask = asks === undefined ? html`` : html` data-cask="${escape(asks)}"`;
 	if (links.canGo?.(card.id) === true) {
 		const named = card.title === undefined || card.title === '' ? id : `${id}, ${card.title}`;
+		if (links.takenAt !== undefined)
+			return html`<a class="act go"${alone} href="${links.takenAt('go', card.id)}" aria-label="${escape(`${ACTION_WORDS.giveGo.button} to ${named}, on today’s page`)}">${escape(ACTION_WORDS.giveGo.button)}</a>`;
 		return html`<span class="goact"><button type="button" class="act go"${alone} data-cgo="${escape(card.id)}" data-cnamed="${escape(named)}"${ask} title="${escape(ACTION_WORDS.giveGo.hint)}" aria-label="${escape(`${ACTION_WORDS.giveGo.button} to ${named}`)}">${escape(ACTION_WORDS.giveGo.button)}</button><span class="fresult" data-cgosaid="${escape(card.id)}" hidden></span></span>`;
 	}
 	const href = links.issue(card.id);
@@ -2808,7 +2826,9 @@ const actsOn = (card: FeatureCard, settled: Settled | undefined, links: Links): 
 	...(settled?.picked == null ? {} : { picked: settled.picked }),
 	...(settled?.calls === undefined ? {} : { calls: settled.calls }),
 	...(links.canCall === true && settled?.called != null
-		? { tripwire: `/features/${encodeURIComponent(card.id)}/tripwire` }
+		? links.takenAt === undefined
+			? { tripwire: `/features/${encodeURIComponent(card.id)}/tripwire` }
+			: { callAt: links.takenAt('call', card.id) }
 		: {})
 });
 
@@ -2951,14 +2971,16 @@ function goComesBack(card: WaitingCard | PullCard, handed: HandBack | undefined)
 const LOOK_INTO = 'Look into why the last build failed, then give the Go again.';
 
 // Take it back: one press, as giving the Go again undoes it, with what a press that failed said beneath it (src/browser/go.ts)
-const takeBackHtml = (card: FeatureCard): Html => {
+const takeBackHtml = (card: FeatureCard, links: Links): Html => {
 	const id = idText(card.id);
 	const named = card.title === undefined || card.title === '' ? id : `${id}, ${card.title}`;
+	if (links.takenAt !== undefined)
+		return html`<a class="act" href="${links.takenAt('takeBack', card.id)}" aria-label="${escape(`${TAKE_BACK_WORDS.button}: the Go of ${named}, on today’s page`)}">${TAKE_BACK_WORDS.button}</a>`;
 	return html`<span class="goact"><button type="button" class="act" data-ctake="${escape(card.id)}" data-cnamed="${escape(named)}" aria-label="${escape(`Take the Go back from ${named}`)}">${TAKE_BACK_WORDS.button}</button><span class="fresult" data-ctakesaid="${escape(card.id)}" hidden></span></span>`;
 };
 
 // The drawer's box saying whose move it is and what the move is. Only a Feature Today counts in Your move has its steps and Waiting on you's amber.
-function moveHtml(card: Card, links: Links, halt: Halt): Html {
+function moveBox(card: Card, links: Links, halt: Halt): MoveBox {
 	const asked =
 		(card.state === 'waiting' && card.answer?.standing === 'waiting') ||
 		(card.state === 'pull' && asksOfYou(card))
@@ -2973,18 +2995,18 @@ function moveHtml(card: Card, links: Links, halt: Halt): Html {
 			: html`<a class="act" href="${featureHref(card.id, undefined, links.from)}">Open the Feature page</a>`,
 		pull === undefined || !safeUrl(pull) ? html`` : pullLinkHtml(pull, html`Open pull request`)
 	];
-	if (asked !== null) return moveBoxHtml({ ...asked, foot });
+	if (asked !== null) return { ...asked, foot };
 	const plain = plainMove(card, links, halt);
-	return moveBoxHtml({
+	return {
 		who: card.answer?.next ?? null,
 		...plain,
 		// a Go given from this page can be taken back until a run takes the Feature
 		...(card.state === 'queue' && links.canTakeBack?.(card.id) === true
-			? { body: html`${plain.body ?? ''}<div class="dacts">${takeBackHtml(card)}</div>` }
+			? { body: html`${plain.body ?? ''}<div class="dacts">${takeBackHtml(card, links)}</div>` }
 			: {}),
 		facts: card.state === 'pull' ? moveFacts(card, null, card.url, false, links.from) : [],
 		foot
-	});
+	};
 }
 
 // The stage a Feature is in, for "Where it is". One that waits on the person stands where its build left it: at its pull request where it has one, in Building where a build ran, else still on the Shelf.
@@ -2998,8 +3020,8 @@ function stageOf(card: Card, standing: Standing): TrackStage {
 	return built ? 'building' : 'shelf';
 }
 
-// What the drawer says of the build under where it is, all a row leaves out: when its pull request opened or merged, the last run's time and cost, its Tickets, its runs, the Steps bar and the cost's split
-function buildSection(card: Card): Html {
+// What the drawer says of the build under where it is, all a row leaves out: when its pull request opened or merged, the last run's time and cost, its Tickets, its runs, the Steps bar and the cost's split. `whole`: its Tickets and its cost are said for every Feature, in words where the page knows none, as the factory says them.
+function buildSection(card: Card, whole = false): Html {
 	const run =
 		card.state === 'pull' || card.state === 'waiting'
 			? (card.done ?? card.earlier?.done)
@@ -3026,6 +3048,19 @@ function buildSection(card: Card): Html {
 				: html`<span title="${escape(progressText(progress))}">${progress.built} of ${progress.total} built</span>`
 		]);
 	}
+	if (whole) {
+		const says = (name: string) => facts.some(([n]) => n === name);
+		const ran = card.lastBuild !== undefined || card.state === 'pull' || card.state === 'merged';
+		if (!says('Tickets'))
+			facts.push([
+				'Tickets',
+				card.progress === null
+					? html`count not known`
+					: html`${card.progress.built} of ${card.progress.total} built`
+			]);
+		if (!says('Cost'))
+			facts.push(['Cost', html`${ran ? 'not recorded' : 'nothing, no build yet'}`]);
+	}
 	const runs =
 		card.state !== 'pull' || card.runs === undefined || card.runs < 2
 			? html``
@@ -3043,27 +3078,55 @@ function drawerHtml(card: Card, links: Links, halt: Halt): Html {
 	const a = card.answer;
 	if (card.id === '' || a === undefined) return html``;
 	const title = html`<h2 class="dt"><b>${idHtml(card.id, links)}</b> ${card.title === undefined ? html`` : escape(card.title)}</h2>`;
+	return html`<div data-drawer="${escape(card.id)}">${title}${moveBoxHtml(moveBox(card, links, halt))}${underTheMove(card, a.standing, links)}</div>`;
+}
+
+// What stands under the box of whose move it is, in the drawer and on the factory alike: the Open issues, where the Feature is, and its build
+function underTheMove(card: Card, standing: Standing, links: Links, whole = false): Html {
 	const build =
-		a.standing === 'building' && card.state === 'building'
+		standing === 'building' && card.state === 'building'
 			? detail(card, links)
-			: buildSection(card);
+			: buildSection(card, whole);
 	const back = card.state === 'pull' ? card.back : card.state === 'waiting' ? card : undefined;
 	const pull = card.state === 'pull' ? card.url : card.pull?.url;
 	const issues = drawerIssues(card.id, back?.handBack?.open ?? [], pull);
-	const waits = a.standing === 'waiting' || (card.state === 'pull' && asksOfYou(card));
-	return html`<div data-drawer="${escape(card.id)}">${title}${moveHtml(card, links, halt)}${issues}${trackHtml(stageOf(card, a.standing), waits, STANDING_WORDS)}${build}</div>`;
+	const waits = standing === 'waiting' || (card.state === 'pull' && asksOfYou(card));
+	return html`${issues}${trackHtml(stageOf(card, standing), waits, STANDING_WORDS)}${build}`;
 }
+
+// One Feature as the factory opens it, from the drawer's own parts, so it reads the same in both: what is asked first, whose move it is, and what stands under it. Its links stand at the head there, so the box has no foot. Undefined for a Feature the page has no card or no Standing for.
+function openedFeature(
+	all: Features,
+	links: Links,
+	halt: Halt,
+	id: string
+): OpenFeature | undefined {
+	const card = cardsOf(all).find((c) => c.id === id);
+	const standing = card?.answer?.standing;
+	if (card === undefined || standing === undefined) return undefined;
+	const box = moveBox(card, links, halt);
+	const pull = card.state === 'pull' || card.state === 'merged' ? card.url : card.pull?.url;
+	return {
+		asked: askedFirst(box),
+		body: html`${moveBoxHtml({ ...box, foot: [] })}${underTheMove(card, standing, links, true)}`,
+		pull,
+		reads: card.opens === true
+	};
+}
+
+// Every card of the page, a Feature's first the one that stands for it
+const cardsOf = (all: Features): readonly Card[] => [
+	...all.building,
+	...all.waiting,
+	...all.pull,
+	...(typeof all.merged === 'string' ? [] : all.merged),
+	...(all.queue ?? []),
+	...(all.shelf ?? [])
+];
 
 // The drawer's content for every Feature on the Board, kept out of sight in the page. Each event brings it again, so the build in flight stays live; the page's script copies the one a title opens into the drawer.
 function drawers(all: Features, links: Links, halt: Halt): Html {
-	const cards: Card[] = [
-		...all.building,
-		...all.waiting,
-		...all.pull,
-		...(typeof all.merged === 'string' ? [] : all.merged),
-		...(all.queue ?? []),
-		...(all.shelf ?? [])
-	];
+	const cards = cardsOf(all);
 	const seen = new Set<string>();
 	const out: Html[] = [];
 	for (const card of cards) {
@@ -4578,19 +4641,79 @@ function fleetNow(
 	};
 }
 
-// The factory (src/ui-factory.ts), drawn from the reads the panels are drawn from: its whole page, and its <main> alone, which its event stream sends. `group` is what its address asks to list under the wall.
+// What every drawing of the page starts from: the Features, each marked with its latest Build, the Fleet's repos, the Features that carry the Go, and the links with what the page may press on each
+function drawnFrom(
+	root: string,
+	view: FactoryView,
+	given: Links,
+	tracker: TrackerLists | undefined,
+	opens: boolean,
+	code: PullsView | undefined,
+	fleet: FleetOptions
+) {
+	const { lists, all: placed } = placedFeatures(root, view, tracker, opens, code, fleet);
+	// the Fleet's Queued Builds are the Features the Queue holds as the page knows it: none while a stopped run's file is all it has, as the Board's Queue is
+	const repos = fleetRepos(root, view, placed, given, tracker, fleet);
+	// the Home repo's Builds are read once for the drawing, and every card names its Feature's latest one
+	const all = withLastBuilds(placed, lastBuildsOf(repos.find((r) => r.home)?.builds ?? []));
+	// the Features with the Go are those the Queue holds, as the page knows it
+	const goes = new Set((all.queue ?? []).map((c) => c.id));
+	const links: Links =
+		fleet.actions === true
+			? {
+					...given,
+					canGo: goOffers(repos, goes),
+					canCall: true,
+					canTakeBack: (id: string) => goes.has(id) && fleet.given?.has(id) === true
+				}
+			: given;
+	return { lists, all, repos, goes, links };
+}
+
+// The repo a Feature lives or builds in, where that is not the Home repo: its `**Repo:**` line's, as the Tracker's last read has it, else its id's
+function repoElsewhere(
+	home: string,
+	last: Upcoming | null | undefined
+): (id: string) => string | undefined {
+	const named = new Map(
+		[...(last?.queue ?? []), ...(last?.waiting ?? [])].map((f) => [f.id, f.repo])
+	);
+	return (id) => {
+		const repo = named.get(id) ?? repoOfItem(id);
+		return repo === null || sameRepo(repo, home) ? undefined : repo;
+	};
+}
+
+// The factory (src/ui-factory.ts), drawn from the reads the panels are drawn from: its whole page, and its <main> alone, which its event stream sends. `ask` is what its address asks to list, open and find. `opens`: the page reads a Feature's spec and Tickets from the Tracker.
 export function drawFactory(
 	root: string,
 	view: FactoryView,
+	given: Links,
 	tracker: TrackerLists | undefined,
+	opens: boolean,
 	code: PullsView | undefined,
 	fleet: FleetOptions,
-	group: string | null
+	ask: FactoryAsk
 ): { readonly page: () => string; readonly main: () => string } {
-	const { lists, all } = placedFeatures(root, view, tracker, false, code, fleet);
+	const { lists, all, links } = drawnFrom(root, view, given, tracker, opens, code, fleet);
+	const home = homeNameOf(root, fleet);
+	const shelved = new Set((all.shelf ?? []).map((c) => c.id));
+	// the factory shows a Feature for reading: the Feature page takes a call on a Tripwire, and today's page the Go, on the Feature's row in Your move or its card on the Board
+	const reading: Links = {
+		...links,
+		takenAt: (press, id) =>
+			press === 'call'
+				? featureHref(id)
+				: press === 'takeBack' || shelved.has(id)
+					? html`/#board`
+					: escape(`/#${encodeURIComponent(yourRowId(id))}`)
+	};
+	const halt = haltOf(view);
 	const shown = {
-		wall: wallOf(all, askedOf(lists)),
-		open: wallGroupOf(group),
+		wall: wallOf(all, askedOf(lists), repoElsewhere(home, tracker?.last)),
+		ask,
+		opened: (id: string) => openedFeature(all, reading, halt, id),
+		links: reading,
 		run: runState(view),
 		building: all.building.length,
 		tracker,
@@ -4598,7 +4721,7 @@ export function drawFactory(
 		now: fleet.now
 	};
 	return {
-		page: () => factoryPage(homeNameOf(root, fleet), APP_HEAD, shown),
+		page: () => factoryPage(home, APP_HEAD, shown),
 		main: () => factoryMain(shown)
 	};
 }
@@ -4630,22 +4753,15 @@ function drawPanels(
 	fleet: FleetOptions,
 	survey: Omit<SurveyMaking, 'links'> = NO_MAKING
 ): { panels: Html; counts: SideCounts } {
-	const { lists, all: placed } = placedFeatures(root, view, tracker, opens, code, fleet);
-	// the Fleet's Queued Builds are the Features the Queue holds as the page knows it: none while a stopped run's file is all it has, as the Board's Queue is
-	const repos = fleetRepos(root, view, placed, given, tracker, fleet);
-	// the Home repo's Builds are read once for the drawing, and every card names its Feature's latest one
-	const all = withLastBuilds(placed, lastBuildsOf(repos.find((r) => r.home)?.builds ?? []));
-	// the Features with the Go are those the Queue holds, as the page knows it
-	const goes = new Set((all.queue ?? []).map((c) => c.id));
-	const links =
-		fleet.actions === true
-			? {
-					...given,
-					canGo: goOffers(repos, goes),
-					canCall: true,
-					canTakeBack: (id: string) => goes.has(id) && fleet.given?.has(id) === true
-				}
-			: given;
+	const { lists, all, repos, goes, links } = drawnFrom(
+		root,
+		view,
+		given,
+		tracker,
+		opens,
+		code,
+		fleet
+	);
 	// each view's links to a Logbook or a Session name that view, so the page they open leads back to it
 	const overviewLinks = inView(links, 'overview');
 	const overview = joinHtml(
@@ -6444,8 +6560,17 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	const featureGo = (feature: string): boolean =>
 		o.signals !== undefined && fleetRead().goes.has(feature);
 	const panelsNow = () => drawNow().panels;
-	const drawFactoryNow = (group: string | null) =>
-		drawFactory(o.root, factoryNow(), tracker?.lists(), pullsNow(), fleetOptions(), group);
+	const drawFactoryNow = (ask: FactoryAsk) =>
+		drawFactory(
+			o.root,
+			factoryNow(),
+			linksFor(o.root, origin),
+			tracker?.lists(),
+			o.feature !== undefined,
+			pullsNow(),
+			fleetOptions(),
+			ask
+		);
 	// what the sidebar of a page that draws no panels counts, as of its request, from the reads the panels are drawn from
 	const sideNow = (): SideCounts =>
 		sideCountsNow(
@@ -7052,13 +7177,13 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		} else if (req.url === '/events') {
 			listen(streamTo(req, res), '/', panelsNow);
 		} else if (pathOf(req.url) === FACTORY_EVENTS) {
-			const group = wallGroupOf(searchOf(req.url).get('group'));
-			listen(streamTo(req, res), `${FACTORY_PATH}?group=${group ?? ''}`, () =>
-				drawFactoryNow(group).main()
+			const ask = factoryAsk(searchOf(req.url));
+			listen(streamTo(req, res), `${FACTORY_PATH}${askQuery(ask)}`, () =>
+				drawFactoryNow(ask).main()
 			);
 		} else if (pathOf(req.url) === FACTORY_PATH) {
 			const page =
-				req.method === 'HEAD' ? '' : drawFactoryNow(searchOf(req.url).get('group')).page();
+				req.method === 'HEAD' ? '' : drawFactoryNow(factoryAsk(searchOf(req.url))).page();
 			sendPage(req, res, 200, true, page);
 		} else if (o.feature !== undefined && pathOf(req.url) === FEATURE_PATH) {
 			// read from the Tracker as the panel opens; the read gives no Signal and writes nothing

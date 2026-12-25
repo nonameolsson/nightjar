@@ -2529,4 +2529,15 @@ describe('a call on a Tripwire', () => {
 		expect(read).not.toContain('<button');
 		expect(callHtml('package.json', {})).toBe('');
 	});
+
+	it('links Keep and Undo to the page that takes the call, with the call made said under them, where the page only reads', () => {
+		const calls = new Map([
+			['package.json', { call: 'keep', by: 'ann', at: '2026-11-10T09:00:00.000Z' }] as const
+		]);
+		const reads = callHtml('package.json', { callAt: html`/features/8`, calls });
+		expect(reads.match(/<a class="act" href="\/features\/8"/g)).toHaveLength(2);
+		expect(reads).toContain('aria-label="Undo it: package.json, on the Feature page"');
+		expect(reads).toContain('Kept by ann');
+		expect(reads).not.toContain('<button');
+	});
 });

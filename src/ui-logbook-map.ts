@@ -1356,6 +1356,12 @@ export function callHtml(file: string, go: GoAction): Html {
 			: made.call === 'keep'
 				? html`<p class="lb-note">Kept by ${escape(made.by)}: no Tripwire for it while the file stays as it is.</p>`
 				: html`<p class="lb-note">Undo asked by ${escape(made.by)}: the next build puts it back as the base has it.</p>`;
+	const { callAt } = go;
+	if (callAt !== undefined) {
+		const link = (words: string) =>
+			html`<a class="act" href="${callAt}" aria-label="${escape(`${words}: ${file}, on the Feature page`)}">${escape(words)}</a>`;
+		return html`<div class="lb-calls" role="group" aria-label="${escape(`Your call on ${file}`)}">${link('Keep this change')} ${link('Undo it')}</div>${said}`;
+	}
 	if (go.tripwire === undefined) return said;
 	const button = (call: TripwireCall, words: string) =>
 		html`<button type="button" class="fact" data-tripwire-call="${call}" data-file="${escape(file)}" data-post="${escape(go.tripwire ?? '')}" aria-pressed="${made?.call === call ? 'true' : 'false'}" aria-label="${escape(`${words}: ${file}`)}">${escape(words)}</button>`;
@@ -1712,6 +1718,8 @@ export interface GoAction {
 	readonly tracker?: { readonly url: string; readonly name: string };
 	// where the page posts a person's call on a Tripwire, Keep this change or Undo it (`/features/<id>/tripwire`, docs/adr/0066); left out, the page posts none, and a Tripwire's step says how to lift it on the branch
 	readonly tripwire?: string;
+	// the page that takes the call, on one that only reads the Feature: Keep this change and Undo it are links there
+	readonly callAt?: Html;
 	// the calls the person made on the Tripwires of the hand-back the page shows, the latest of each file (`callsOf`): a kept file's step is done, and one to undo waits for the next build
 	readonly calls?: ReadonlyMap<string, CallMade>;
 }

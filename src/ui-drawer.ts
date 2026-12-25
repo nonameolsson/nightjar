@@ -61,6 +61,12 @@ export function moveBoxHtml(box: MoveBox): Html {
 	return html`<div class="move${asks ? ' asks' : ''}">${head}${line}${body}${list}${end}</div>`;
 }
 
+// What the box asks first: the first step still to do; null for one that asks nothing of the person
+export const askedFirst = (box: MoveBox): Html | null =>
+	box.asks !== true
+		? null
+		: ((box.steps ?? []).find((s) => (s.state ?? 'todo') === 'todo')?.name ?? escape(box.headline));
+
 // "Your move: 2 steps, then the Go", counting what is still to do; the Go alone where nothing comes before it
 export function moveHeadline(steps: readonly DrawerStep[], go: boolean): string {
 	const left = steps.filter((s) => (s.state ?? 'todo') === 'todo').length;
@@ -159,13 +165,15 @@ function tripwireStep(step: HandBackStep, at: StepAt): DrawerStep | null {
 				: html` <a class="ext" href="${escape(href)}" ${EXTERNAL} data-place="pull">See the change${many ? html` to <code>${escape(f)}</code>` : html`<span class="sr"> to ${escape(f)}</span>`}</a>`;
 		return html`<div class="dfile">${line(html`${many ? html`<code>${escape(f)}</code>` : 'The branch changes a guarded file that neither the Feature nor any of its Tickets names.'}${change}`)}${callHtml(f, at.go)}</div>`;
 	};
-	const post = at.go.tripwire;
+	const { tripwire: post, callAt } = at.go;
 	const end =
-		post === undefined
-			? line(
-					html`Undo the change on the branch if you do not want it, or name the file in the Feature, which lifts its Tripwire.`
-				)
-			: html`<p class="lb-said" role="status" data-call-said="${escape(post)}"></p>`;
+		post !== undefined
+			? html`<p class="lb-said" role="status" data-call-said="${escape(post)}"></p>`
+			: callAt !== undefined
+				? html``
+				: line(
+						html`Undo the change on the branch if you do not want it, or name the file in the Feature, which lifts its Tripwire.`
+					);
 	return {
 		name: withCode(stepName(step, at.open)),
 		body: joinHtml([

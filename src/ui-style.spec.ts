@@ -977,7 +977,10 @@ describe('the page stylesheet', () => {
 			const t = { ...hexes(dusk(base)), ...shared, ...hexes(dusk2(own)) };
 			for (const ink of ['ink', 'muted', 'sky-ask']) least(t, ink, 'canvas', 4.5);
 			for (const ink of ['on-pen', 'on-pen-soft']) least(t, ink, 'pen', 4.5);
-			for (const ink of ['ink', 'muted']) least(t, ink, 'bg', 4.5);
+			// a row of the list on Paper, under the pointer, and open, where its muted words take the ink
+			for (const ink of ['ink', 'muted'])
+				for (const ground of ['bg', 'surface-2']) least(t, ink, ground, 4.5);
+			least(t, 'ink', 'surface-3', 4.5);
 			// what tells a window apart: butter on the wall, its diamond on butter, a pane's edge, and the fill of a building one against its empty part
 			for (const [mark, ground] of [
 				['lit', 'pen'],
@@ -991,7 +994,7 @@ describe('the page stylesheet', () => {
 	});
 
 	it('lets nothing on the factory scroll sideways: its bar, wall, groups and windows wrap, a group is no wider than the page, and a title is cut', () => {
-		for (const selector of ['.fy-bar', '.fy-groups', '.fy-windows', '.fy-reads', '.fy-list-head'])
+		for (const selector of ['.fy-bar', '.fy-groups', '.fy-windows', '.fy-reads', '.fy-links'])
 			expect(STYLE, selector).toMatch(
 				new RegExp(`^\\${selector} \\{[^}]*display: flex; flex-wrap: wrap;`, 'm')
 			);
@@ -999,10 +1002,17 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(
 			/^\.fy-win:is\(:hover, :focus-visible\) > \.fy-cap \{[^}]*text-overflow: ellipsis;/m
 		);
-		expect(STYLE).toMatch(/^\.fy-rows > li \{[^}]*overflow-wrap: anywhere;/m);
-		// a phone has the pages behind one Menu button
+		for (const selector of ['.fy-row', '.fy-open'])
+			expect(STYLE, selector).toMatch(
+				new RegExp(`^\\${selector} \\{[^}]*overflow-wrap: anywhere;`, 'm')
+			);
+		expect(STYLE).toMatch(
+			/^\.fy-work \{[^}]*grid-template-columns: minmax\(17rem, 24rem\) minmax\(0, 1fr\);/m
+		);
+		// a phone has the list over the open Feature, and the pages behind one Menu button
 		const own = STYLE.slice(STYLE.indexOf('body.factory {'));
 		const phone = own.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		expect(phone).toMatch(/\.fy-work \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
 		expect(phone).toContain('.fy-menu { display: inline-flex; }');
 		expect(phone).toContain('.fy-pages[popover]:not(:popover-open) { display: none; }');
 	});

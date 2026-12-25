@@ -184,7 +184,7 @@
 [data-look="dusk2"] :is(.held, .notice, .move) { border-radius: 8px; }
 [data-look="dusk2"] pre { border: 0; border-radius: 10px; padding: var(--space-3) var(--space-3_5); }
 [data-look="dusk2"] #feature h2 { font-size: var(--text-2xl); }
-[data-look="dusk2"] #feature h3 { color: var(--ink); font-size: var(--text-lg); font-weight: 800; }
+[data-look="dusk2"] :is(#feature, .fy-open) h3 { color: var(--ink); font-size: var(--text-lg); font-weight: 800; }
 [data-look="dusk2"] .term-tip { background: var(--tip); box-shadow: var(--shadow-pop); color: var(--on-tip); }
 
 /* Search is the docs': its field the lit window */

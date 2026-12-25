@@ -15,8 +15,8 @@ Constraints: the shared Constraints in src/ui.ts's brief (src-ui-ts.md), save on
 
 THESIS: The whole factory at a glance: one window to a Feature, and the lit ones are yours.
 OWN-WORLD: Dusk 2: the sky, the blue wall, butter windows and the nightjar on the roof. Butter is Your move's alone.
-STORY: The person reads the headline, sees the butter windows, and presses one.
-FIRST VIEWPORT: The top bar (whose factory, Today's page, the other pages), the headline with the run's words and the bird, then the wall: Your move, Building, Pull request, Queue, Shelf, Merged, each a name, a count and its windows. Pressing a group's name lists its Features on Paper under the wall.
-FORM: One wall, then one list.
+STORY: The person reads the headline, sees the butter windows, and reads the first one that waits, open under them with what it asks as its heading.
+FIRST VIEWPORT: The top bar (whose factory, Today's page, the other pages), the headline with the run's words and the bird, then the wall: Your move, Building, Pull request, Queue, Shelf, Merged, each a name, a count and its windows. On Paper under the wall, one list at the left (the search, then Your move by Cause family) and the open Feature at the right. Pressing a group's name lists that group and leaves the open Feature open.
+FORM: One wall, then one list beside one Feature.
 SIGNATURE: A building Feature's window that fills from its sill as its Tickets are built.
 FINISH: DESIGN.md's section on the factory changes with the shipped CSS.

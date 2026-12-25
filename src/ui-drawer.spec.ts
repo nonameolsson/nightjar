@@ -15,6 +15,7 @@ import { renderPanels } from './ui.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type PullsKnown } from './ui-pulls.js';
 import {
+	askedFirst,
 	causeStep,
 	conflictStep,
 	drawerIssues,
@@ -399,6 +400,36 @@ describe('the steps of the box', () => {
 		const reads = await handed(false);
 		expect(reads).not.toContain('data-tripwire-call');
 		expect(reads).toContain('name the file in the Feature, which lifts its Tripwire');
+	});
+
+	it('links Keep and Undo to the page that takes the call, on a page that only reads the Feature', () => {
+		const step = {
+			cause: 'tripwire',
+			tripwires: [{ file: 'package.json', content: 'abc' }]
+		} as const;
+		const reads = causeStep(step, {
+			open: [],
+			go: { callAt: html`/features/5` },
+			page: html`/features/5`
+		}).body;
+		expect(
+			[...(reads ?? '').matchAll(/<a class="act" href="([^"]*)"[^>]*>([^<]*)</g)].map((m) =>
+				m.slice(1)
+			)
+		).toEqual([
+			['/features/5', 'Keep this change'],
+			['/features/5', 'Undo it']
+		]);
+		expect(reads).not.toContain('<button');
+		expect(reads).not.toContain('which lifts its Tripwire');
+	});
+
+	it('asks first for the first step still to do, else for its headline, and for nothing where the move is not the person’s', () => {
+		const box = { who: 'you', headline: 'Your move: 2 steps', facts: [], foot: [] } as const;
+		const steps = [{ name: html`one`, state: 'done' }, { name: html`<code>two</code>` }] as const;
+		expect(askedFirst({ ...box, asks: true, steps })).toBe('<code>two</code>');
+		expect(askedFirst({ ...box, asks: true })).toBe('Your move: 2 steps');
+		expect(askedFirst({ ...box, steps })).toBeNull();
 	});
 
 	it('names the branch of a conflict, and leads to where it is settled', async () => {
