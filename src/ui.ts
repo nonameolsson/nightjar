@@ -14,6 +14,7 @@ import { inProject, namesRepo, repoOfItem, sameRepo } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
 import { DEFAULT_REVIEW_FIX_ROUNDS, loadConfig, publishOn } from './config.js';
 import {
+	buildsIn,
 	checkCommands,
 	featureTotals,
 	isSessionId,
@@ -74,7 +75,14 @@ import {
 	workflowTrail
 } from './ui-trail.js';
 import { FIRST_VIEW, VIEWS, viewOf, type View } from './ui-views.js';
-import { buildOpenings, queuedOnly, readBuilds, type Build, type BuildState } from './builds.js';
+import {
+	aliveOf,
+	buildOpenings,
+	queuedOnly,
+	readBuilds,
+	type Build,
+	type BuildState
+} from './builds.js';
 import type { EndedIn } from './ended-in.js';
 import { capsOf } from './session-cap.js';
 import {
@@ -299,6 +307,7 @@ import type { Asks, Placed } from './ui-reasons.js';
 import { STATE_WORDS, untilText } from './status-note.js';
 import {
 	aboutCard,
+	buildsCard,
 	callsOf,
 	partsOf,
 	runCard,
@@ -311,6 +320,7 @@ import {
 	type GoAction,
 	type EntriesHtml
 } from './ui-logbook-map.js';
+import { tabsHtml, TABS_SCRIPT } from './ui-logbook-tabs.js';
 import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
 import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
 import { MAP_SCRIPT, progressRing } from './ui-map.js';
@@ -5067,7 +5077,7 @@ function shell(
 	{
 		events = null,
 		// a live Logbook page takes its content with these; a page with no events runs only the ones it names
-		scripts = events === null ? [] : [MORPH_SCRIPT, LOGBOOK_SCRIPT, MAP_SCRIPT],
+		scripts = events === null ? [] : [MORPH_SCRIPT, LOGBOOK_SCRIPT, MAP_SCRIPT, TABS_SCRIPT],
 		place = 'none',
 		actions = '',
 		trail = '',
@@ -5742,7 +5752,8 @@ function logbookDecision(
 			html`<pre>${escape(said.more.text)}</pre>`
 		);
 	}
-	const anchor = build === undefined ? html`` : html` id="${buildAnchor(build)}"`;
+	// a link to a Build brings the focus here, from the Details tab's list of Builds too
+	const anchor = build === undefined ? html`` : html` id="${buildAnchor(build)}" tabindex="-1"`;
 	const failed = partStandingOf(entry)?.state === 'failed' ? ' failed' : '';
 	const where =
 		ended === undefined
@@ -5757,8 +5768,6 @@ function liveBuild(view: FactoryView, feature: string): Building | null {
 	if (doing?.kind !== 'building' || doing.feature !== feature || !running(view)) return null;
 	return doing;
 }
-
-const entriesText = (count: number) => (count === 1 ? html`1 entry` : html`${count} entries`);
 
 // The build of the Feature in flight, at the end of its Logbook, as the ledger has no line for its Session yet
 function buildingNow(view: FactoryView, feature: string, from?: View): Html {
@@ -5793,7 +5802,7 @@ export function logbookMain(
 	// a merged Feature is on none of the Tracker's lists: its pull request names it, as the Board does
 	const title = featureTitles(view, tracker?.last ?? null, code).get(book.feature);
 	const sessions = sessionsOfItems(book.items);
-	// a Session's summary shows in its part under the map and in the whole list, read once
+	// a Session's summary shows in its part on the Map tab and in the Entries tab, read once
 	const summaries = new Map<LoggedSession, SessionView['lines']>();
 	const summary = (session: LoggedSession) => {
 		const had = summaries.get(session) ?? summaryOf(session);
@@ -5806,7 +5815,7 @@ export function logbookMain(
 			(entry, i) => [entry, i + 1]
 		)
 	);
-	// only the whole list holds the anchors, as a part's entries show the same decisions again
+	// only the Entries tab holds the anchors, as a part's entries show the same decisions again
 	const itemHtml = (item: LogbookView['items'][number], key: string, anchored = false) => {
 		if (item.kind === 'session')
 			return logbookSession(item.session, key, links, summary(item.session));
@@ -5822,7 +5831,7 @@ export function logbookMain(
 	const items = joinHtml(book.items.map((item, i) => itemHtml(item, html`i${i}`, true)));
 	const doing = liveBuild(view, book.feature);
 	const live = buildingNow(view, book.feature, links.from);
-	let note: Html | '' = '';
+	let note = html``;
 	if (book.items.length === 0 && live === '') {
 		// with no title either, the page has never heard of the Feature: a wrong number, more often than one yet to be built
 		note =
@@ -5832,7 +5841,7 @@ export function logbookMain(
 	} else if (book.items.length > 0 && !book.recorded) {
 		note = html`<p class="empty note">Builds before the Logbook did not record Nightjar's decisions, so this shows the Feature's Sessions only.</p>`;
 	}
-	// a gap in the history is never silent: shown up top, not in the folded list
+	// a gap in the history is never silent: shown up top, not in the list
 	const lost =
 		book.unreadable !== undefined && book.unreadable > 0
 			? html`<p class="empty note">${book.unreadable} Logbook ${book.unreadable === 1 ? 'line' : 'lines'} unreadable</p>`
@@ -5936,42 +5945,51 @@ export function logbookMain(
 							},
 					draftRead
 				);
+	const about = aboutCard(
+		book,
+		stampHtml,
+		doing !== null,
+		stepsNow(book, doing, stepsEndedOf(view, book.feature)),
+		joinHtml(
+			pullBits(
+				read === undefined
+					? undefined
+					: {
+							...(read.checks === undefined ? {} : { checks: read.checks }),
+							...(read.conflict === true ? { conflict: true } : {}),
+							...(read.changes === true ? { changes: true } : {})
+						},
+				true
+			).map((b) => b.html),
+			html` `
+		)
+	);
+	const builds = buildsCard(buildsIn(book, doing === null ? null : aliveOf(doing)));
 	return joinHtml([
 		head,
+		// over the tabs, so a gap shows whichever is open
 		lost,
+		note,
 		standing,
-		html`<div class="wf-body lb-body"><div class="wf-main">`,
-		runCard(withMerge(parts, merged), entries, links.from),
-		// the whole Logbook, folded: the open part's entries are under the map already
-		html`<section class="wf-card lb-all" aria-labelledby="all"><details data-key="all">`,
-		html`<summary><h2 id="all">Every entry</h2> <small>${entriesText(book.items.length)}</small></summary>`,
-		html`${note}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`,
-		html`</details></section></div>`,
-		html`<div class="wf-side">${aboutCard(
-			book,
-			stampHtml,
-			doing !== null,
-			sideSteps(book, doing, stepsEndedOf(view, book.feature)),
-			joinHtml(
-				pullBits(
-					read === undefined
-						? undefined
-						: {
-								...(read.checks === undefined ? {} : { checks: read.checks }),
-								...(read.conflict === true ? { conflict: true } : {}),
-								...(read.changes === true ? { changes: true } : {})
-							},
-					true
-				).map((b) => b.html),
-				html` `
-			)
-		)}</div>`,
-		html`</div>`
+		tabsHtml([
+			{
+				name: 'map',
+				label: 'Map',
+				body: runCard(withMerge(parts, merged), entries, links.from)
+			},
+			{
+				name: 'entries',
+				label: 'Entries',
+				count: book.items.length,
+				body: html`<ol class="book" aria-label="Logbook">${list}</ol>`
+			},
+			{ name: 'details', label: 'Details', body: html`${builds}${about}` }
+		])
 	]);
 }
 
-// The Logbook side card's Steps: while the Feature builds, how each of its Workflow's Steps stands now; once it is over, how each stood when its last build ended
-function sideSteps(book: LogbookView, doing: Building | null, ended: readonly StepEnded[]): Html {
+// The Steps the Logbook's Details tab lists: while the Feature builds, how each of its Workflow's Steps stands now; once it is over, how each stood when its last build ended
+function stepsNow(book: LogbookView, doing: Building | null, ended: readonly StepEnded[]): Html {
 	if (doing !== null)
 		return workflowList(doing.workflow, (s) => stepStands(s, doing, ended), false);
 	const ran = workflowRanIn(book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : [])));
@@ -6101,6 +6119,7 @@ export function logbookPage(
 							MORPH_SCRIPT,
 							LOGBOOK_SCRIPT,
 							MAP_SCRIPT,
+							TABS_SCRIPT,
 							SESSION_ACTIONS_SCRIPT,
 							...(canReply ? [REPLY_SCRIPT] : []),
 							...(canCall ? [TRIPWIRE_SCRIPT] : [])

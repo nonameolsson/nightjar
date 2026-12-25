@@ -412,8 +412,8 @@ describe('the script that opens a round', () => {
 		const { window, doc, control, key, shown } = open();
 		const round = control('review-round-1');
 		round.focus();
-		// the page opens on the last part, the draft pull request
-		expect(shown()).toEqual(['part-4']);
+		// the page opens with no part chosen
+		expect(shown()).toEqual([]);
 		key(round, 'Enter');
 		expect(shown()).toEqual(['review-round-1']);
 		expect(round.getAttribute('aria-expanded')).toBe('true');

@@ -5,7 +5,7 @@
 @keyframes pulse { from { outline: 2px solid var(--h); outline-offset: 0; } to { outline: 2px solid transparent; outline-offset: 6px; } }
 button, a.act, a.book-link, .wf-nav a, .side a, .entry, .mat button.fold { transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out, text-decoration-color 120ms ease-out; }
 .wm-box { transition: fill 150ms ease-out, stroke 150ms ease-out; }
-button.fold::before, .next summary::before, .raw > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1); }
+button.fold::before, .next summary::before, .raw > summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1); }
 /* The drawer slides in from the right edge and back out to it, faster out than in; the page script empties it only once it is gone (src/browser/feature.ts) */
 #feature { opacity: 0; transform: translateX(24px); transition: opacity 120ms ease-in, transform 160ms cubic-bezier(0.4, 0, 1, 1), overlay 160ms allow-discrete, display 160ms allow-discrete; }
 #feature[open] { opacity: 1; transform: none; transition: opacity 120ms ease-out, transform 260ms cubic-bezier(0.16, 1, 0.3, 1), overlay 260ms allow-discrete, display 260ms allow-discrete; }
@@ -25,6 +25,6 @@ button.fold::before, .next summary::before, .raw > summary::before, .lb-all summ
 @keyframes shuttle { to { background-position: 100% 0; } }
 @supports (interpolate-size: allow-keywords) {
 	:root { interpolate-size: allow-keywords; }
-	:is(.next, .raw, .lb-all details, .lost, .lost .rest, .days)::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size 200ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms ease-in, content-visibility 200ms allow-discrete; }
-	:is(.next, .raw, .lb-all details, .lost, .lost .rest, .days)[open]::details-content { block-size: auto; opacity: 1; transition: block-size 240ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms 40ms ease-out, content-visibility 240ms allow-discrete; }
+	:is(.next, .raw, .lost, .lost .rest, .days)::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size 200ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms ease-in, content-visibility 200ms allow-discrete; }
+	:is(.next, .raw, .lost, .lost .rest, .days)[open]::details-content { block-size: auto; opacity: 1; transition: block-size 240ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms 40ms ease-out, content-visibility 240ms allow-discrete; }
 }

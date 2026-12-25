@@ -1,6 +1,6 @@
-// The run view of a Feature's Logbook page: the parts of its build left to right as a map (its start, each Ticket, the Steps, the Review and its rounds, the draft pull request and the fixes after it), each with how it stands, its Sessions and what they cost; a table of the same; the open part's entries under the map; and a side with what the build is and what it cost. The Logbook's own list of every entry stays under it.
+// The run view of a Feature's Logbook page: the parts of its build left to right as a map (its start, each Ticket, the Steps, the Review and its rounds, the draft pull request and the fixes after it), each with how it stands, its Sessions and what they cost; a table of the same; and the entries of the part a person picks, under the map. Beside it on the page's Details tab: the Feature's Builds, and what the Feature is and what it cost. The page's tabs are src/ui-logbook-tabs.ts.
 import { resumes } from './build-cost.js';
-import type { BuildState, LatestBuild } from './builds.js';
+import type { BuildKind, BuildState, FoldedBuild, LatestBuild } from './builds.js';
 import { causeWords, type HandBackStep } from './cause.js';
 import {
 	sessionsOfItems,
@@ -24,7 +24,7 @@ import { slug } from './handbook/reader.js';
 import { GO_AFTER_REPLY, handedForReview, reviewChoices } from './review-choices.js';
 import type { Building } from './status.js';
 import type { HandedReview, OpenChoice, OpenIssue, ReviewRounds } from './status-shape.js';
-import { BUILD_STATE_WORDS, stampHtml } from './ui-fleet.js';
+import { BUILD_STATE_WORDS, buildAnchor, stampHtml } from './ui-fleet.js';
 import {
 	arrowSvg,
 	fitLine,
@@ -35,7 +35,7 @@ import {
 	viewSwitchHead,
 	wrapLines
 } from './ui-map.js';
-import { dollars, elapsed, KIND_TEXT } from './view-text.js';
+import { dollars, elapsed, KIND_TEXT, ordinal } from './view-text.js';
 import { factChip } from './ui-pull-facts.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
 import type { SentReply } from './ui-reply.js';
@@ -1083,7 +1083,7 @@ function tableHtml(parts: readonly Part[]): Html {
 // What the page draws a part's entries with: the Logbook's own lines, keyed apart from the full list so a fold keeps its own state.
 export type EntriesHtml = (items: Part['items'], key: string) => Html;
 
-function partPanel(part: Part, at: number, open: boolean, entries: EntriesHtml): Html {
+function partPanel(part: Part, at: number, entries: EntriesHtml): Html {
 	const sessions = sessionsIn(part);
 	const field = (label: Html, value: Html) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`;
 	const rounds = roundsText(part);
@@ -1098,7 +1098,7 @@ function partPanel(part: Part, at: number, open: boolean, entries: EntriesHtml):
 					? html`<p class="empty">The Logbook has nothing for this part yet: its Session is running.</p>`
 					: html`<ol class="book" aria-label="Entries of ${escape(part.name)}">${entries(part.items, html`m${at}`)}</ol>`;
 	return joinHtml([
-		html`<section class="wf-box" id="${partId(at)}" aria-label="${escape(part.name)}"${open ? '' : ' hidden'}>`,
+		html`<section class="wf-box" id="${partId(at)}" aria-label="${escape(part.name)}" hidden>`,
 		html`<h3>${escape(part.name)}</h3>`,
 		html`<p class="wf-box-who">${stateIcon(part.state)}${escape(partSaid(part))}</p>`,
 		html`<dl class="wf-facts">`,
@@ -1118,14 +1118,6 @@ function partPanel(part: Part, at: number, open: boolean, entries: EntriesHtml):
 		html`</section>`
 	]);
 }
-
-// The part a page opens on: the one building now, else the last failure that ended the build, else the last.
-const openAt = (parts: readonly Part[]) => {
-	const live = parts.findIndex((p) => p.state === 'live');
-	if (live >= 0) return live;
-	const ended = parts.findLastIndex((p) => p.state === 'failed' && !p.past);
-	return ended >= 0 ? ended : parts.length - 1;
-};
 
 // How the map names itself to a reader of a screen: by the part in flight, where one is.
 function mapLabel(parts: readonly Part[]): Html {
@@ -1163,17 +1155,16 @@ function reviewPanelsOf(parts: readonly Part[], from?: View): Html {
 	);
 }
 
-// The run card: the map of the build's parts, the same as a list for a phone, the table of the same, and the open part's entries. `from` is the view the page is in, which the links to a Session keep.
+// The run card: the map of the build's parts, the same as a list for a phone, the table of the same, and each part's entries, every one hidden until a person picks its part (src/browser/map.ts). `from` is the view the page is in, which the links to a Session keep.
 export function runCard(parts: readonly Part[], entries: EntriesHtml, from?: View): Html {
 	if (parts.length === 0) return html``;
-	const open = openAt(parts);
 	return joinHtml([
-		html`<section class="wf-card wf-loop" aria-labelledby="run" data-view="map" data-first="${partId(open)}">`,
+		html`<section class="wf-card wf-loop" aria-labelledby="run" data-view="map">`,
 		viewSwitchHead(html`run`, html`The build`, html`the build`),
 		mapRegion(mapSvg(parts), mapLabel(parts)),
 		stackHtml(parts),
 		tableHtml(parts),
-		html`<div class="wf-boxes">${joinHtml(parts.map((p, i) => partPanel(p, i, i === open, entries)))}${reviewPanelsOf(parts, from)}</div>`,
+		html`<div class="wf-boxes"><p class="lb-pick">Pick a part to read its entries.</p>${joinHtml(parts.map((p, i) => partPanel(p, i, entries)))}${reviewPanelsOf(parts, from)}</div>`,
 		html`</section>`
 	]);
 }
@@ -1868,7 +1859,33 @@ const staleLine = (recorded: string | undefined, draft: DraftRead | null): Html 
 		? html`<p class="lb-note">The branch changed after this Review, so some of these Open issues may be fixed already: the next build's Review says which.</p>`
 		: html``;
 
-// The side card: what the build is (how it started, its branch, the Workflow of its last build, its pull request) and what its Sessions cost, by kind. While the Feature builds (`building`), its running Session has no ledger line yet, so the total is of the Sessions done so far and the running one's cost waits for its end, as the page's heading says.
+// What started each kind of Build, as the Details tab's list says it: what the person or the pull request did, where the Fleet names the kind of work (`KIND_WORDS`)
+const STARTED_BY = {
+	build: 'the Go',
+	pullCheckFix: 'red Pull checks',
+	conflictFix: 'a conflict with the base branch',
+	feedbackRound: 'a request for changes'
+} as const satisfies Readonly<Record<BuildKind, string>>;
+
+// Each Build of the Feature, in the order they began: its place, which links to its entries, what started it, how it ended with its reason, and its cost. `builds` are the one fold's (`buildsIn`), so a Build ends here as it does on the Fleet. Nothing where no Build is known, as in a Logbook from before Builds were recorded.
+export function buildsCard(builds: readonly FoldedBuild[]): Html {
+	if (builds.length === 0) return html``;
+	const row = (b: FoldedBuild, i: number) => {
+		const place = `${ordinal(i + 1)} Build`;
+		// the work in flight has no entry to go to before the Logbook records it
+		const name =
+			b.opener === null
+				? html`<span class="lb-nth">${escape(place)}</span>`
+				: html`<a class="lb-nth" href="#${buildAnchor(i + 1)}">${escape(place)}</a>`;
+		const mark = b.state === 'building' ? 'live' : ENDED_MARK[b.state];
+		const why = b.reason === null ? '' : html`: ${withCode(b.reason)}`;
+		const cost = `${dollars(b.costUsd)}${b.state === 'building' ? ' so far' : ''}`;
+		return html`<li>${name} <span>Started by ${STARTED_BY[b.kind]}</span> <span class="lb-end">${stateIcon(mark)}<span>${escape(BUILD_STATE_WORDS[b.state])}${why}</span></span> <span class="lb-usd">${escape(cost)}</span></li>`;
+	};
+	return html`<section class="wf-card" aria-labelledby="builds"><h2 id="builds">Builds</h2><ol class="lb-builds">${joinHtml(builds.map(row))}</ol></section>`;
+}
+
+// What the Feature is, under its Builds: how it started, its branch, the Workflow of its last build, its pull request, and what its Sessions cost, by kind. While the Feature builds (`building`), its running Session has no ledger line yet, so the total is of the Sessions done so far and the running one's cost waits for its end, as the page's heading says.
 export function aboutCard(
 	book: LogbookView,
 	stamp: (at: string) => Html,
@@ -1930,7 +1947,7 @@ export function aboutCard(
 		? '<p class="wm-line">1 Session running: its cost is known when it ends.</p>'
 		: '';
 	return joinHtml([
-		html`<section class="wf-card" aria-labelledby="about"><h2 id="about">This build</h2>`,
+		html`<section class="wf-card" aria-labelledby="about"><h2 id="about">This Feature</h2>`,
 		facts.length === 0 ? html`` : html`<dl class="wf-sum">${joinHtml(facts)}</dl>`,
 		steps === '' ? html`` : html`<h3>Steps</h3>${steps}`,
 		html`<h3>Cost</h3>`,

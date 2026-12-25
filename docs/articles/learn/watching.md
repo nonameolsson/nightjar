@@ -89,7 +89,7 @@ A Feature's **Logbook** is every Session Nightjar spent on it, and each decision
 nightjar logbook 42
 ```
 
-[`nightjar logbook`](../reference/cli.md#nightjar-logbook) prints Feature 42's Logbook in the terminal. In [`nightjar ui`](../reference/cli.md#nightjar-ui), click a Feature's card to read the same at `/features/42`, with a map of the build's parts.
+[`nightjar logbook`](../reference/cli.md#nightjar-logbook) prints Feature 42's Logbook in the terminal. In [`nightjar ui`](../reference/cli.md#nightjar-ui), click a Feature's card to read the same at `/features/42`. It opens on a map of the build's parts, with every entry on the **Entries** tab.
 
 The Logbook stays on your machine. Nothing in it is posted to the pull request or the Tracker. Every step to read it is in [The Logbook](../logbook.md).
 

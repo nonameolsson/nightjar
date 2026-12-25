@@ -61,7 +61,7 @@ A clean merge is one commit, `Merge origin/main into the branch`, with a `Factor
 - **It runs with or without a draft**, and whether or not you engaged with it. No `factory.json` key turns it off, and it is never a rebase.
 - **It does not run** in a worktree that keeps a Session the usage limit cut off, or in a Feedback round, Pull-check fix or Conflict fix that no Go started.
 
-The Logbook records each Base merge, merged or undone, and [`nightjar ui`](reference/cli.md#nightjar-ui) shows it under the part where the build starts. The draft's body does not mention it.
+The Logbook records each Base merge, merged or undone, and [`nightjar ui`](reference/cli.md#nightjar-ui) shows it on the Logbook's **Map** tab, in the part where the build starts. The draft's body does not mention it.
 
 ## Before it builds
 

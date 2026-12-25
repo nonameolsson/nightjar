@@ -2,7 +2,7 @@
 version: 1
 slug: "src-ui-logbook-map-ts"
 primary_target: "src/ui-logbook-map.ts"
-related_targets: ["src/ui-feature.ts", "src/ui-trail.ts"]
+related_targets: ["src/ui-logbook-tabs.ts", "src/ui-feature.ts", "src/ui-trail.ts"]
 ---
 
 # Surface brief: a Feature's Logbook
@@ -15,8 +15,8 @@ Constraints: the shared Constraints in src/ui.ts's brief (src-ui-ts.md).
 
 THESIS: No boxes but the Standing's banner and the map's washed boxes; the build is a map you read left to right, its entries Hairline-split beneath.
 OWN-WORLD: DESIGN.md as it stands: a Logbook box washed by how it stands, 32px table rows, one Hairline, Muted lines for counts.
-STORY: The person sees the Standing in the banner, reads the map to find the part that went wrong or is in flight, opens it for its entries, and keeps This build's facts beside them.
-FIRST VIEWPORT: Under the heading, its Sessions and cost and the banner; The build (the map out to the gutter, or its table with 32px rows that stacks a part a block at 760px and below); the open part's name and state on one line and its Sessions, cost, time and rounds on a Muted line; its entries, then Every entry folded, each split by a Hairline. This build is a column beside them from 1100px, set off by a Hairline, its facts a label and a value a line (the pull request's facts as chips on a wrapping line under its link, worst first, as the Table draws them); the banner's conflict line leads with the conflict chip, and under them below that. Its rules are scoped to `.lb-body`, so the Workflows pages, which share the map, `.wf-card` and the Map/Table switch, keep theirs.
-FORM: Banner, then map or table, then entries; a column of facts at wide widths.
+STORY: The person sees the Standing in the banner, reads the map to find the part that went wrong or is in flight, and opens it for its entries. The full record and the Feature's facts are each one tab away.
+FIRST VIEWPORT: Under the heading, its Sessions and cost, any note on lines that could not be read, and the banner, whose conflict line leads with the conflict chip; then the row of tabs (src/ui-logbook-tabs.ts), Map open. Map: The build (the map out to the gutters, or its table with 32px rows that stacks a part a block at 760px and below), with no part open until one is picked; then the open part's name and state on one line, its Sessions, cost, time and rounds on a Muted line, and its entries, each split by a Hairline. Entries: every entry, unfolded, its number on the tab. Details: the Builds, a line each; then This Feature, a label and a value a line (the pull request's facts as chips on a wrapping line under its link, worst first, as the Table draws them), its Steps and its cost by kind of Session. Its rules are scoped to `.lb-body`, so the Workflows pages, which share the map, `.wf-card` and the Map/Table switch, keep theirs.
+FORM: Banner, then one row of tabs over one panel, in one column at every width.
 SIGNATURE: The map's solid, still ring round the part in flight, and each part's state mark in its own shape.
 FINISH: DESIGN.md is regenerated from the shipped CSS when it changes.

@@ -11,10 +11,10 @@ function mapEdge() {
 		region.scrollWidth - 1 > region.scrollLeft + region.clientWidth
 	);
 }
-// scrolls the map sideways so the open box shows clear of the edges' fades, in the middle of the region, unless it shows already
+// scrolls the map sideways so the open box, or with none open the ring of the part in flight, shows clear of the edges' fades, in the middle of the region, unless it shows already
 function mapReveal() {
 	const region = document.querySelector('.wf-map');
-	const box = region ? region.querySelector('a.wm-on') : null;
+	const box = region?.querySelector('a.wm-on') ?? region?.querySelector('.wm-run');
 	if (!region || !box) return;
 	const b = box.getBoundingClientRect();
 	const r = region.getBoundingClientRect();
@@ -62,12 +62,12 @@ function mapShow(view: string) {
 	for (const x of loop.querySelectorAll<HTMLElement>('button[data-show]'))
 		x.setAttribute('aria-pressed', String(x.dataset.show === view));
 }
-// after a live page's content comes again: the view and the open box the person chose, and the map's sideways scroll where it was
+// after a live page's content comes again: the view and the open box the person chose, and the map's sideways scroll where it was. A Workflow's page names the box it opens on (`data-first`); a Logbook names none, so no part is open until a person picks one
 function mapRestore(x?: number) {
 	if (mapView) mapShow(mapView);
 	const loop = mapLoop();
 	const kept = typeof x === 'number';
-	if (!mapSelect(mapChosen, !kept) && loop) mapSelect(loop.dataset.first, !kept);
+	if (!mapSelect(mapChosen, !kept) && !mapSelect(loop?.dataset.first, !kept) && !kept) mapReveal();
 	const region = document.querySelector('.wf-map');
 	if (region && kept) region.scrollLeft = x;
 	mapEdge();
@@ -102,7 +102,8 @@ document.addEventListener('keydown', (e) => {
 		t instanceof HTMLElement && t.matches('input, textarea, select, [contenteditable]');
 	if (e.key === 'Escape' && !e.defaultPrevented && !typing) {
 		const open = document.querySelector<HTMLElement>('[data-open][aria-expanded="true"]');
-		if (open) mapOpen(open);
+		// not one in a tab that is closed, which the person does not see
+		if (open && !open.closest('[hidden]')) mapOpen(open);
 	}
 });
 document.addEventListener('click', (e) => {

@@ -640,18 +640,20 @@ describe('the page stylesheet', () => {
 	});
 
 	it('draws the Logbook page without boxes, its rules held to .lb-body so the Workflows pages keep theirs', () => {
-		// the cards lose their border, and This build sits beside the build across a Hairline where the page is wide
+		// the cards lose their border, and on Details one follows another under a Hairline
 		expect(STYLE).toContain('.lb-body .wf-card { border: 0; border-radius: 0; padding: 0; }');
 		expect(STYLE).toMatch(
-			/@media \(min-width: 1100px\) \{\n\t\.lb-body \{[^}]*\}\n\t\.lb-body > \.wf-side \{[^}]*border-left: 1px solid var\(--line\);/
+			/^\.lb-body \.wf-card \+ \.wf-card \{ border-top: 1px solid var\(--line\);/m
 		);
+		// nothing is left of the side card
+		expect(STYLE).not.toMatch(/\.lb-body[^{]*\.wf-side/);
 		// the open part's facts are one Muted line, and its panel lays out only while shown, so `hidden` still hides it
 		expect(STYLE).toMatch(/^\.lb-body \.wf-facts \{[^}]*color: var\(--muted\); display: flex;/m);
 		expect(STYLE).toContain('.lb-body .wf-box:not([hidden]) {');
 		expect(STYLE).not.toMatch(/^\.lb-body \.wf-box \{[^}]*display:/m);
 		// every rule of the page's names .lb-body, never a bare .wf- class the Workflows pages share
 		const rules =
-			STYLE.split('/* The Logbook page has no boxes')[1]?.split('.lb-all .book {')[0] ?? '';
+			STYLE.split('/* The Logbook page has no boxes')[1]?.split('\n.wf-box .book {')[0] ?? '';
 		const selectors = rules
 			.split('\n')
 			.map((line) => line.trim())
@@ -664,6 +666,30 @@ describe('the page stylesheet', () => {
 		expect(phone).toContain(
 			'.lb-body .lb-table :is(table, tbody) { display: block; min-width: 0; }'
 		);
+	});
+
+	it('marks the open tab of a Logbook by its underline and weight, not by a hue alone, and makes each tab and a Build’s line fit a phone', () => {
+		const line = (start: string) => STYLE.split('\n').find((l) => l.startsWith(start)) ?? '';
+		const open = line('.lb-body .lb-tabs [role="tab"][aria-selected="true"] {');
+		expect(open).toContain('border-bottom-color: var(--accent);');
+		expect(open).toContain('font-weight: 600;');
+		// every tab keeps the edge's room, so opening one moves nothing under it
+		expect(line('.lb-body .lb-tabs [role="tab"] {')).toContain(
+			'border-bottom: 2px solid transparent;'
+		);
+		// forced colours draw a transparent edge, so there every other tab takes the page's own colour
+		const forced = STYLE.split('@media (forced-colors: active) {').join('\n');
+		expect(forced).toContain('.lb-body .lb-tabs [role="tab"] { border-bottom-color: Canvas; }');
+		// a phone: 44px tall, and a Build's line wraps rather than run off the side
+		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		expect(phone).toContain(
+			'.lb-body .lb-tabs [role="tab"], .lb-body .wf-views button { min-height: 44px; }'
+		);
+		expect(phone).toMatch(/\.lb-body \.lb-builds a\.lb-nth \{[^}]*min-height: 44px;/);
+		expect(phone).toMatch(/\.lb-body \.lb-builds > li \{[^}]*flex-wrap: wrap;/);
+		// and a touch screen of any width
+		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(touch).toMatch(/\.lb-body \.lb-tabs \[role="tab"\],[^{]*\{ min-height: 44px; \}/);
 	});
 
 	it('lines up every figure’s value and change across the headline, though a name wraps to two lines', () => {

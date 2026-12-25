@@ -1,7 +1,7 @@
 // The one reader of a Feature's Logbook, for the page and the CLI: its decisions from .factory/logbook/, joined with its Sessions from the ledger, each with its Transcript's path.
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { foldBuilds } from './builds.js';
+import { foldBuilds, type FeatureRecord, type FoldedBuild } from './builds.js';
 import { logsPath } from './coding-agent.js';
 import { loadConfig } from './config.js';
 import { endCallOf, type EndCall, type EndedIn } from './ended-in.js';
@@ -82,7 +82,13 @@ export interface LogbookView {
 	readonly unreadable?: number;
 	// where each Build of the Feature that Failed or was Handed back ended, by the Logbook entry that ended it (src/ended-in.ts): worked out on reading, never written to the Logbook. Absent when no Build did.
 	readonly ends?: ReadonlyMap<LogbookEntry, EndedIn>;
+	// the decisions and the ledger lines as they were read, which the fold of Builds takes (`buildsIn`); absent when nothing was recorded
+	readonly record?: Omit<FeatureRecord, 'alive'>;
 }
+
+// The Feature's Builds as the one fold gives them (docs/adr/0030), in the order they began, so a Build's place here is its number on the Fleet. `alive` is the work a live process holds the Feature for, which makes the last one Building; null when none does.
+export const buildsIn = (book: LogbookView, alive: FeatureRecord['alive']): FoldedBuild[] =>
+	foldBuilds({ entries: [], lines: [], ...book.record, alive });
 
 export { everyLogbook };
 
@@ -314,12 +320,9 @@ export function readLogbook(root: string, feature: ItemId): LogbookView {
 	const read = readLogbookCounted(root, feature);
 	const ledger = readEntries(ledgerPath(root)).filter((e) => e.feature === feature);
 	const sessions = ledger.map((e) => sessionOf(root, e));
+	const record = { entries: read?.entries ?? [], lines: spentFrom(ledger) };
 	// the Builds by the fold the Fleet uses, so a Build ends here as it does there; one no entry ended is no end to explain
-	const folded = foldBuilds({
-		entries: read?.entries ?? [],
-		lines: spentFrom(ledger),
-		alive: null
-	}).filter((b) => !b.unended);
+	const folded = foldBuilds({ ...record, alive: null }).filter((b) => !b.unended);
 	const ends = new Map<LogbookEntry, EndedIn>();
 	// the check commands are read once, and only for a Feature with an end to explain
 	const check = folded.some((b) => b.endSession !== undefined) ? checkCommands(root) : [];
@@ -331,7 +334,8 @@ export function readLogbook(root: string, feature: ItemId): LogbookView {
 		recorded: read !== null,
 		items: groupReviews(merge(read?.entries ?? [], sessions)),
 		...(read !== null && read.unreadable > 0 ? { unreadable: read.unreadable } : {}),
-		...(ends.size === 0 ? {} : { ends })
+		...(ends.size === 0 ? {} : { ends }),
+		...(record.entries.length === 0 && record.lines.length === 0 ? {} : { record })
 	};
 }
 

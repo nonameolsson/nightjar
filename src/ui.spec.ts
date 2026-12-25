@@ -7288,26 +7288,36 @@ describe('nightjar ui Logbook page', () => {
 		expect(fix).not.toContain('<dt>Refused</dt>');
 	});
 
-	it('opens on where the build stands and the map of its parts, beside what it cost, above the whole Logbook', () => {
+	it('holds the map of the build, every entry and the details as tabs, under the heading and where it stands', () => {
 		seed();
 		const page = drawn();
 		const order = [
+			'<h1>#261</h1>',
 			'<p class="lb-standing lb-is-',
+			'<div class="lb-tabs" role="tablist" aria-label="The Logbook">',
+			'<div class="lb-panel" role="tabpanel" id="lb-map" aria-labelledby="lb-map-tab" tabindex="0">',
 			'<section class="wf-card wf-loop" aria-labelledby="run" data-view="map"',
 			'<svg class="wm-svg" role="group" aria-label="The parts of the build"',
-			'<h2 id="all">Every entry</h2>',
-			'<ol class="book" aria-label="Logbook">',
-			'<div class="wf-side"><section class="wf-card" aria-labelledby="about">'
+			'<div class="lb-panel" role="tabpanel" id="lb-entries" aria-labelledby="lb-entries-tab" tabindex="0" hidden><ol class="book" aria-label="Logbook">',
+			'<div class="lb-panel" role="tabpanel" id="lb-details" aria-labelledby="lb-details-tab" tabindex="0" hidden>',
+			'<h2 id="builds">Builds</h2>',
+			'<h2 id="about">This Feature</h2>'
 		].map((p) => {
 			expect(page.indexOf(p), p).toBeGreaterThan(-1);
 			return page.indexOf(p);
 		});
 		expect(order).toEqual([...order].sort((a, b) => a - b));
 		expect(page).toContain('<strong>Draft opened</strong> <span><a class="act ext" ');
-		// the whole Logbook is folded, as the open part's entries are under the map already; the fold keeps its state across a live swap by its key
-		expect(page).toContain(
-			'<details data-key="all"><summary><h2 id="all">Every entry</h2> <small>9 entries</small></summary>'
-		);
+		// each tab by its name, the entries with their number; the side card and the fold of the entries are gone
+		const tabs = [...page.matchAll(/<button type="button" role="tab"[^>]*>(.*?)<\/button>/g)];
+		expect(tabs.map((m) => m[1])).toEqual(['Map', 'Entries <small>9</small>', 'Details']);
+		expect(page).not.toContain('class="wf-side"');
+		expect(page).not.toContain('Every entry');
+		// no part of the map is open until a person picks one
+		const boxes = [...page.matchAll(/<section class="wf-box[^>]*>/g)].map((m) => m[0]);
+		expect(boxes.length).toBeGreaterThan(3);
+		expect(boxes.filter((box) => !box.endsWith(' hidden>'))).toEqual([]);
+		expect(page).toContain('Pick a part to read its entries.');
 		// each part's link is titled with its name; an issue line inside the Review has a title of its own
 		const titles = [...page.matchAll(/data-box="[^"]*"><title>([^<]*)<\/title>/g)].map((m) => m[1]);
 		expect(titles).toEqual(['Start', 'Ticket #266', 'Review', 'Draft pull request']);
@@ -7326,6 +7336,35 @@ describe('nightjar ui Logbook page', () => {
 			)
 		).toBe(true);
 		expect(scripts.some((c) => c.includes('function mapRestore(x)'))).toBe(true);
+		expect(scripts.some((c) => c.includes('function tabRestore()'))).toBe(true);
+	});
+
+	it('lists every Build in Details, with what started it, how it ended and its cost, then all the page knows of the Feature', () => {
+		seed();
+		note(11, { kind: 'handed', to: 'human', why: 'its Review still asks for changes' });
+		note(20, { kind: 'buildStarted', by: 'go', branch: 'factory/261-logbook', workflow: null });
+		note(20, { kind: 'ticketStarted', ticket: '267' });
+		ran(24, { ticket: '267', session: 'sess-4', costUsd: 2 });
+		note(25, { kind: 'fault', place: 'commit', why: 'the check stayed red', passing: false });
+		const page = drawn();
+		const details = page.slice(page.indexOf('id="lb-details"'));
+		const builds = details.slice(0, details.indexOf('<h2 id="about">'));
+		const lines = [...builds.matchAll(/<li>(.*?)<\/li>/g)].map((m) =>
+			(m[1] ?? '').replace(/<[^>]*>/g, '')
+		);
+		expect(lines).toEqual([
+			'1st Build Started by the Go Handed back: its Review still asks for changes $3.00',
+			'2nd Build Started by the Go Failed: the check stayed red $2.00'
+		]);
+		// each goes to the entry that opened it, on the Entries tab, which can take the focus
+		for (const n of ['1', '2']) {
+			expect(builds).toContain(`<a class="lb-nth" href="#build-${n}">`);
+			expect(page).toContain(`id="build-${n}" tabindex="-1"`);
+		}
+		const about = details.slice(details.indexOf('<h2 id="about">'));
+		for (const held of ['Started', 'Branch', 'factory/261-logbook', 'https://example.test/pull/9'])
+			expect(about).toContain(held);
+		expect(about).toMatch(/<th scope="row">Total, [^<]*<\/th><td>\$5\.00<\/td>/);
 	});
 
 	it("draws the Feature detail panel's section from the same items, with no summary, and each Transcript opening in a tab of its own", () => {
@@ -7568,7 +7607,7 @@ describe('nightjar ui Logbook page', () => {
 		const banner = () => {
 			const page = drawn();
 			const from = page.search(/<(div|p) class="lb-standing/);
-			return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body lb-body">'));
+			return from < 0 ? '' : page.slice(from, page.indexOf('<div class="lb-body">'));
 		};
 
 		it('lists the Open issues the hand-back recorded, and the Review rounds used, in the banner', () => {
@@ -7660,7 +7699,7 @@ describe('nightjar ui Logbook page', () => {
 			const merged = () => {
 				const shown = page();
 				const from = shown.search(/<(div|p) class="lb-standing/);
-				return shown.slice(from, shown.indexOf('<div class="wf-body lb-body">'));
+				return shown.slice(from, shown.indexOf('<div class="lb-body">'));
 			};
 
 			it('leads with Merged, says the hand-back as history, and offers no choice', () => {
@@ -7755,7 +7794,7 @@ describe('nightjar ui Logbook page', () => {
 					code
 				);
 				const from = page.search(/<(div|p) class="lb-standing/);
-				return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body lb-body">'));
+				return from < 0 ? '' : page.slice(from, page.indexOf('<div class="lb-body">'));
 			};
 			const recorded = {
 				open: [{ axis: 'spec' as const, text: 'It escapes twice.', fix: 'agent' as const }],
@@ -7772,7 +7811,7 @@ describe('nightjar ui Logbook page', () => {
 				expect(shown).toContain(stale);
 			});
 
-			it("marks the conflict in the banner and under This build's pull request link", async () => {
+			it("marks the conflict in the banner and under the pull request's link in Details", async () => {
 				seed();
 				const code = await hostRead('abc1234', true);
 				handed(recorded);
@@ -7787,8 +7826,8 @@ describe('nightjar ui Logbook page', () => {
 					undefined,
 					code
 				);
-				const side = page.slice(page.indexOf('<div class="wf-side">'));
-				expect(side).toMatch(/<\/a><span class="pfs"><span class="pf cf">/);
+				const details = page.slice(page.indexOf('id="lb-details"'));
+				expect(details).toMatch(/<\/a><span class="pfs"><span class="pf cf">/);
 			});
 
 			it('says neither when the Code host reads no conflict and the recorded head', async () => {
@@ -7810,6 +7849,23 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain(
 			`<p class="empty note">Builds before the Logbook did not record Nightjar's decisions, so this shows the Feature's Sessions only.</p>`
 		);
+		// over the tabs, so it shows whichever is open, as the note of unreadable lines does
+		expect(page.indexOf('did not record')).toBeLessThan(page.indexOf('<div class="lb-tabs"'));
+		seed();
+		appendFileSync(join(root, '.factory', 'logbook', '261.jsonl'), 'not json\n');
+		const gap = drawn();
+		expect(gap.indexOf('1 Logbook line unreadable')).toBeGreaterThan(-1);
+		expect(gap.indexOf('1 Logbook line unreadable')).toBeLessThan(
+			gap.indexOf('<div class="lb-tabs"')
+		);
+	});
+
+	it('shows the note alone, and no empty tabs, for a Feature with nothing recorded', () => {
+		const page = drawn('275');
+		const main = page.slice(page.indexOf('<main'), page.indexOf('</main>'));
+		expect(main).toContain('Nightjar knows no Feature #275');
+		expect(main).not.toContain('role="tab');
+		expect(main).not.toContain('lb-body');
 	});
 
 	it('answers a page that is not there with a page that leads back, for a browser, and with a bare 404 for a script', async () => {
@@ -7858,8 +7914,8 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain('<title>nightjar: Logbook &#60;page&#62;, Logbook of #261</title>');
 		// the count under the heading says a Session is running, and the cost is so far, as the live part does
 		expect(page).toContain('<p class="meta">3 Sessions done, 1 running, $3.00 so far</p>');
-		// and "This build" totals the Sessions done so far, not the build
-		const about = page.split('<h2 id="about">This build</h2>')[1] ?? '';
+		// and Details totals the Sessions done so far, not the Feature
+		const about = page.split('<h2 id="about">This Feature</h2>')[1] ?? '';
 		expect(about).toMatch(
 			/<th scope="row">Total so far, [^<]* in Sessions done<\/th><td>\$3\.00<\/td>/
 		);

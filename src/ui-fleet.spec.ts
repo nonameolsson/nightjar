@@ -949,8 +949,8 @@ describe('the Fleet', () => {
 		world();
 		await open();
 		const book = await get('/features/1');
-		expect(book).toMatch(/<li class="decision buildStarted" id="build-1">/);
-		expect(book).toMatch(/<li class="decision pullFix" id="build-2">/);
+		expect(book).toMatch(/<li class="decision buildStarted" id="build-1" tabindex="-1">/);
+		expect(book).toMatch(/<li class="decision pullFix" id="build-2" tabindex="-1">/);
 		expect(book).not.toContain('id="build-3"');
 		// a decision that opens none has no anchor
 		expect(book).not.toMatch(/<li class="decision pullOpened" id=/);

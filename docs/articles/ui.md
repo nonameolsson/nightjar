@@ -146,7 +146,7 @@ The Merged Mat holds the last 7 days, and starts folded. Each Mat shows its coun
 
 ### Last Build
 
-A card of a Feature that has a Build shows a line, **Last Build**, with its latest Build's mark and state, such as `Last Build ↩ Handed back`. Click it to open the Logbook at that Build. A Feature with no Build, as most of the Shelf, shows no line. A merged Feature shows none either. Today's cards, the Overview's rows and the Table's rows show the same mark and state, the Table's after the title. How a Build differs from a Standing: [What a line shows](fleet.md#what-a-line-shows). Each Build state's mark, and the Standings it leads to: [What each Build state leads to](fleet.md#what-each-build-state-leads-to).
+A card of a Feature that has a Build shows a line, **Last Build**, with its latest Build's mark and state, such as `Last Build ↩ Handed back`. Click it to open the Logbook's **Entries** tab at that Build. A Feature with no Build, as most of the Shelf, shows no line. A merged Feature shows none either. Today's cards, the Overview's rows and the Table's rows show the same mark and state, the Table's after the title. How a Build differs from a Standing: [What a line shows](fleet.md#what-a-line-shows). Each Build state's mark, and the Standings it leads to: [What each Build state leads to](fleet.md#what-each-build-state-leads-to).
 
 The Table's Outcome filter reads the same Last Build word as its rows do: **Draft opened**, **Failed** or **Handed back** shows the rows whose Last Build says so, whatever Mat they stand in.
 

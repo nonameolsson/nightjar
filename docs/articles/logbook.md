@@ -8,7 +8,15 @@ Open a Feature's [Logbook](learn/watching.md#the-logbook-what-nightjar-did) to s
 
 In [`nightjar ui`](reference/cli.md#nightjar-ui), click a Feature's card on Today, the Board or the Table, or a Build on the [Fleet](fleet.md). The Logbook is at `/features/<id>`.
 
-The top says where the build stands. Under it, a map shows the build's parts, such as each Ticket and the Review. Click a part to read its entries. A loop over a part means it went round again inside one Session. Here the draft conflicts with its base branch, and a Conflict fix is running:
+The top says where the build stands, and it stays there whichever tab you open. Under it are three tabs:
+
+- **Map** opens first. It draws the build's parts, such as each Ticket and the Review. Click a part to read its entries: none is open until you pick one. A loop over a part means it went round again inside one Session.
+- **Entries** holds every entry of the Logbook, in order. Its label says how many there are.
+- **Details** lists each Build of the Feature: what started it, how it ended and what it cost. Click a Build to go to its first entry. Below the list are the branch, the [Workflow](workflows.md) and its Steps, the pull request, and the cost by kind of Session.
+
+The address names the open tab, such as `#entries`, so a reload or a link you send opens the same one. A link to a Build, a part or a round opens the tab that holds it. With the keyboard, Tab to the row, then use the arrow keys, Home and End.
+
+Here the draft conflicts with its base branch, and a Conflict fix is running:
 
 ![The Logbook of a Feature in nightjar ui while a Conflict fix runs on its pull request](https://nonameolsson.github.io/nightjar/pictures/conflict-fix.png)
 
@@ -61,7 +69,7 @@ Each round and each fix on the map is a button. Click it, or Tab to it and press
 
 The round you opened is tinted with the accent colour. The solid ring stays on the part in flight, so the two never read as one. Focus stays on the round, and a screen reader hears it as expanded. Press Esc to close it, or click it again. The address changes to `#review-round-2` (or `#review-fix-1`), so you can send the link, and the page opens that round on load. A Feature built again has a Review for each run: its links read `#review-2-round-1` from the second run on.
 
-On a phone (a window under 760 px wide) the map gives way to a list. Each part of the build is a heading with its mark and how it stands. Under the Review, each round is a row with its Standards and Spec words, each fix is a line, and each round still to run is dashed. Only the round or fix in flight is ringed. Tap a row to open the same entries.
+On a phone (a window under 760 px wide) the map gives way to a list on the same tab. Each part of the build is a heading with its mark and how it stands. Under the Review, each round is a row with its Standards and Spec words, each fix is a line, and each round still to run is dashed. Only the round or fix in flight is ringed. Tap a row to open the same entries.
 
 ## On a terminal: `nightjar logbook`
 
@@ -87,7 +95,7 @@ Add [`--full`](reference/cli.md#nightjar-logbook) for each tool call's result.
 
 [`--follow`](reference/cli.md#nightjar-logbook) only reads: it never steers a Session. The command's flags and exit codes are in [its Reference entry](reference/cli.md#nightjar-logbook).
 
-When a Ticket starts, the entry names its number and its title, both here and under **Every entry** on the page:
+When a Ticket starts, the entry names its number and its title, both here and on the page's **Entries** tab:
 
 ```text
 Ticket #43: Ticket started: Retry a failed payment

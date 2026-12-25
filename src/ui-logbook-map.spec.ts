@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { LatestBuild } from './builds.js';
+import type { FoldedBuild, LatestBuild } from './builds.js';
 import type { LoggedSession, LogbookItem, LogbookView, ReviewAxisRun } from './logbook-reader.js';
 import type { Decision, LogbookEntry, Place } from './logbook.js';
 import type { ReviewAxis } from './prompt.js';
@@ -9,6 +9,7 @@ import { escape, html, joinHtml } from './html.js';
 import {
 	callHtml,
 	aboutCard,
+	buildsCard,
 	callsOf,
 	mergedLine,
 	partsOf,
@@ -1296,7 +1297,7 @@ describe('the run card', () => {
 	const entries = (items: readonly { at: number }[], key: string) =>
 		joinHtml(items.map((i) => html`<li data-key="${escape(key)}-${i.at}"></li>`));
 
-	it('draws a box per part left to right, a loop over a Step that went round, the built Tickets folded with their rounds, a row per part in the table, and opens the last part', () => {
+	it('draws a box per part left to right, a loop over a Step that went round, the built Tickets folded with their rounds, a row per part in the table, and opens no part', () => {
 		const parts = partsOf(whole(), null);
 		const card = runCard(parts, entries);
 		const titles = [...card.matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]);
@@ -1316,11 +1317,13 @@ describe('the run card', () => {
 		expect([...card.matchAll(/<td><a href="#(part-\d+)"/g)].map((m) => m[1])).toEqual(
 			parts.map((_, i) => `part-${String(i + 1)}`)
 		);
-		// one detail shows, the last part's, with its entries keyed apart from the whole list
-		expect(card.match(/<section class="wf-box" id="part-\d+" aria-label="[^"]+">/g)).toEqual([
-			'<section class="wf-box" id="part-6" aria-label="Draft pull request">'
-		]);
-		expect(card).toContain('data-first="part-6"');
+		// a detail for each part, none of them open until a person picks one, and a line that says to
+		expect(
+			card.match(/<section class="wf-box" id="part-\d+" aria-label="[^"]+" hidden>/g)
+		).toHaveLength(parts.length);
+		expect(card).not.toMatch(/<section class="wf-box"[^>]*aria-label="[^"]+">/);
+		expect(card).toContain('<p class="lb-pick">Pick a part to read its entries.</p>');
+		// its entries keyed apart from the whole list
 		expect(card).toContain('<li data-key="m1-2"></li>');
 		expect(runCard([], entries)).toBe('');
 	});
@@ -1344,7 +1347,7 @@ describe('the run card', () => {
 		expect(stopped).toContain('<tr class="lb-is-failed"><td><a href="#part-1"');
 	});
 
-	it('quiets a failure the build got past, keeps a failure that ended it loud, and opens on the one that ended it', () => {
+	it('quiets a failure the build got past, and keeps a failure that ended it loud', () => {
 		// Start's setup failed, then the Ticket was built and the pull request opened
 		const recovered = book(
 			decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow: null }),
@@ -1363,7 +1366,6 @@ describe('the run card', () => {
 		const card = runCard(parts, entries);
 		expect(card).toContain('<g class="lb-is-failed lb-past"><a href="#part-1"');
 		expect(card).toContain('<tr class="lb-is-failed lb-past"><td><a href="#part-1"');
-		expect(card).toContain('data-first="part-3"');
 		// a part done before the failure does not get the build past it: Ticket #1 was thrown away after Ticket #2 was built, and nothing moved on
 		const ended = book(
 			decision({ kind: 'ticketStarted', ticket: '2' }),
@@ -1381,7 +1383,6 @@ describe('the run card', () => {
 		const endedCard = runCard(endedParts, entries);
 		expect(endedCard).toContain('<g class="lb-is-failed"><a href="#part-2"');
 		expect(endedCard).toContain('<tr class="lb-is-failed"><td><a href="#part-2"');
-		expect(endedCard).toContain('data-first="part-2"');
 	});
 
 	it('puts a catch-up and a Base merge in the Start part, which they neither fail nor start a part of their own', () => {
@@ -2410,6 +2411,32 @@ describe('the run card', () => {
 				'It escapes twice.'
 			);
 		});
+	});
+
+	it('lists the Builds by their place, each with what started it, how it ended by a mark and in words, and its cost', () => {
+		const opener = fromPartial<LogbookEntry>({ kind: 'buildStarted' });
+		const built = (over: Partial<FoldedBuild>) =>
+			fromPartial<FoldedBuild>({ kind: 'build', opener, reason: null, costUsd: 1, ...over });
+		const card = buildsCard([
+			built({ state: 'handedBack', reason: 'its `check` <failed>', costUsd: 3.5 }),
+			built({ state: 'draftOpened' }),
+			built({ kind: 'pullCheckFix', state: 'stopped' }),
+			built({ kind: 'conflictFix', state: 'paused' }),
+			built({ kind: 'feedbackRound', state: 'building', opener: null, costUsd: 0.25 })
+		]);
+		const lines = [...card.matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1] ?? '');
+		expect(lines.map((l) => l.replace(/<[^>]*>/g, ''))).toEqual([
+			'1st Build Started by the Go Handed back: its check &#60;failed&#62; $3.50',
+			'2nd Build Started by the Go Draft opened $1.00',
+			'3rd Build Started by red Pull checks Stopped $1.00',
+			'4th Build Started by a conflict with the base branch Paused $1.00',
+			'5th Build Started by a request for changes Building $0.25 so far'
+		]);
+		// each state has its mark beside its words, and a Build the Logbook recorded links to its entries
+		for (const l of lines) expect(l).toContain('<span class="lb-end"><svg class="wf-mark"');
+		expect(lines[0]).toContain('<a class="lb-nth" href="#build-1">1st Build</a>');
+		expect(lines[4]).toContain('<span class="lb-nth">5th Build</span>');
+		expect(buildsCard([])).toBe('');
 	});
 
 	it('says what the build is and what its Sessions cost, by kind', () => {

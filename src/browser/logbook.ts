@@ -36,7 +36,8 @@ function lbFxKeys(map: Element): Map<Element, string> {
 }
 function lbFxSnap(): LbFxSnap | null {
 	const map = panels.querySelector('.wm-svg');
-	if (!map) return null;
+	// a map in a tab that is closed plays nothing, now or as it opens
+	if (!map || map.closest('[hidden]')) return null;
 	return {
 		marks: new Set(lbFxKeys(map).values()),
 		here: map.querySelector('.wm-run')?.getBoundingClientRect() ?? null
@@ -143,6 +144,8 @@ if (events !== undefined)
 		);
 		const was = document.activeElement;
 		const href = was && was.tagName === 'A' ? was.getAttribute('href') : null;
+		const tabOf = (a: Element) => a.closest('[role="tabpanel"]')?.id;
+		const tab = was && href !== null ? tabOf(was) : undefined;
 		const fold =
 			was && was.tagName === 'SUMMARY' && was.parentNode instanceof HTMLElement
 				? was.parentNode.dataset.key
@@ -150,16 +153,21 @@ if (events !== undefined)
 		const mapX = panels.querySelector('.wf-map')?.scrollLeft;
 		const fxWas = lbFxSnap();
 		swapIn(panels, drawn);
+		// first of all, so nothing below reads or moves what a closed tab holds
+		if (typeof tabRestore === 'function') tabRestore();
 		lbFxPlay(fxWas);
 		if (typeof mapRestore === 'function') mapRestore(mapX);
 		for (const d of panels.querySelectorAll<HTMLDetailsElement>('details[data-key]'))
 			if (opened.includes(d.dataset.key)) d.open = true;
 		// the banner is drawn again, its folds as the person left them: the page's actions script (src/browser/session-actions.ts) puts back a press waiting for its second and what the last one said, and its reply script (src/browser/reply.ts) what the person picked and typed, and may open the next issue to answer
 		if (typeof CustomEvent === 'function') panels.dispatchEvent(new CustomEvent('head-drawn'));
+		// the link they were on most often still has the focus; one drawn anew is found by its address, in the tab it was in, as another tab may link the same place
 		const back = href
-			? Array.from(panels.querySelectorAll<HTMLElement>('a[href]')).find(
-					(a) => a.getAttribute('href') === href
-				)
+			? document.activeElement === was && was?.getAttribute('href') === href
+				? null
+				: Array.from(panels.querySelectorAll<HTMLElement>('a[href]')).find(
+						(a) => a.getAttribute('href') === href && tabOf(a) === tab
+					)
 			: fold
 				? Array.from(panels.querySelectorAll<HTMLElement>('details[data-key]'))
 						.find((d) => d.dataset.key === fold)
