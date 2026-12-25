@@ -78,7 +78,7 @@ import type {
 import { codingAgent, type CodingAgent } from './coding-agent.js';
 import type { Session, SessionRequest } from './session.js';
 import type { Env } from './git.js';
-import { CHECK_OUTPUT, QUICK_OUTPUT } from './check.js';
+import { CHECK_OUTPUT } from './check.js';
 import { onTicket, TICKET_CHECK } from './ticket-check.js';
 import type { Choice, CodeHost, Feedback, Pull } from './code-host.js';
 import type { FakeLineThread } from './fakes/code-host.js';
@@ -3385,40 +3385,6 @@ describe('buildFeature', () => {
 		]);
 	});
 
-	it('counts a difference in timings alone as the same failure', async () => {
-		const world = makeWorld();
-		world.checkOk = false;
-		// no test or stage is named, so the end of the output is the fingerprint, and the time is not part of it
-		world.checkOutput = (run) =>
-			`build failed\nfinished in ${String(run * 3)}.4s at 10:0${String(run)}`;
-		await buildFeature(deps(world), setup(world), '1');
-
-		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1]);
-		expect(stops(world)).toMatchObject([{ cause: 'same failure', rounds: 1 }]);
-	});
-
-	it('goes on with a round after one that changed the failure, until the same failure comes twice', async () => {
-		const world = makeWorld();
-		world.checkOk = false;
-		// a fails before round 1, b after it, b again after round 2
-		world.checkOutput = (run) => failingTest(run === 1 ? 'a' : 'b', `${String(run)}.0s`);
-		await buildFeature(deps(world), setup(world), '1');
-
-		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1, 2]);
-		expect(world.checks).toHaveLength(3);
-		expect(stops(world)).toMatchObject([{ cause: 'same failure', rounds: 2, limit: 3, spent: 5 }]);
-	});
-
-	it('goes on through every round while each leaves another tail, and then the round count ends them', async () => {
-		const world = makeWorld();
-		world.checkOk = false;
-		world.checkOutput = (run) => `build failed\nerror number ${String(run)} in the build`;
-		await buildFeature(deps(world), setup(world), '1');
-
-		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1, 2, 3]);
-		expect(stops(world)).toMatchObject([{ cause: 'round count', rounds: 3, limit: 3 }]);
-	});
-
 	// The check as a spec scripts it: the world's red result, but green on each run `green` says yes to (the first run is 1); `seen` is how many Sessions had been asked when each check ran.
 	const checking = (world: World, green: (run: number) => boolean) => {
 		const inner = deps(world);
@@ -3503,71 +3469,6 @@ describe('buildFeature', () => {
 		// the round counts, and the stop names why the rounds ended
 		expect(stops(world)).toMatchObject([{ cause: 'same failure', rounds: 1, limit: 3 }]);
 		expect(world.host.pulls[0]?.body).not.toContain('The check had a flake');
-	});
-
-	it('names only the tests outside the change when the re-run is red on some inside it too, and runs no re-run when one is inside from the first', async () => {
-		const inside = makeWorld();
-		inside.checkOk = false;
-		inside.checkOutput = [failingTest('a'), failingTest('other', '1.0s', OTHER)].join('\n');
-		await buildFeature(deps(inside), setup(inside), '1');
-
-		// ticket-2.txt is the file the Session wrote: a test in it may be the Feature's own
-		expect(askedOf(inside, 'fix').map((f) => [f.round, f.outside])).toEqual([[1, undefined]]);
-		expect(inside.checks).toHaveLength(2);
-		expect(flakes(inside)).toEqual([]);
-
-		// a re-run that went red on a test in the Feature's change lists only the others
-		const again = makeWorld();
-		again.checkOk = false;
-		again.checkOutput = (run) =>
-			run === 1
-				? failingTest('other', '1.0s', OTHER)
-				: [failingTest('a'), failingTest('other', '1.0s', OTHER)].join('\n');
-		await buildFeature(deps(again), setup(again), '1');
-		expect(askedOf(again, 'fix')[0]?.outside).toEqual([OTHER_TEST]);
-	});
-
-	it('runs no re-run when the check names no failing test, or names one whose file it does not give', async () => {
-		const none = makeWorld();
-		none.checkOk = false;
-		none.checkOutput = (run) => `build failed\nerror number ${String(run)} in the build`;
-		await buildFeature(deps(none), setup(none), '1');
-		expect(fixRoundsOf(none)).toEqual([1, 2, 3]);
-		expect(none.checks).toHaveLength(4);
-
-		const nameless = makeWorld();
-		nameless.checkOk = false;
-		nameless.checkOutput = (run) => ` FAIL  works > ${String(run)}\nAssertionError: no`;
-		await buildFeature(deps(nameless), setup(nameless), '1');
-		expect(fixRoundsOf(nameless)).toEqual([1, 2, 3]);
-		expect(nameless.checks).toHaveLength(4);
-		expect(askedOf(nameless, 'fix').map((f) => f.outside)).toEqual([
-			undefined,
-			undefined,
-			undefined
-		]);
-		expect(flakes(nameless)).toEqual([]);
-	});
-
-	it('runs no re-run on a check that could not run', async () => {
-		const world = makeWorld();
-		world.checkBroken = true;
-		await buildFeature(deps(world), setup(world), '1');
-		expect(world.checks).toHaveLength(1);
-		expect(flakes(world)).toEqual([]);
-	});
-
-	it('runs the re-run once for the work, not before each round', async () => {
-		const world = makeWorld();
-		world.checkOk = false;
-		// another test fails after each round, always outside the change
-		world.checkOutput = (run) => failingTest(`t${String(run)}`, '1.0s', OTHER);
-		await buildFeature(deps(world), setup(world), '1');
-
-		// check 1, its re-run, then one check per round; the re-run's report is round 1's
-		expect(fixRoundsOf(world)).toEqual([1, 2, 3]);
-		expect(world.checks).toHaveLength(5);
-		expect(askedOf(world, 'fix')[0]?.tail).toContain('t2 > works');
 	});
 
 	it('reads the branch’s changed files over real git, a Session’s new file counting as the Feature’s change', async () => {
@@ -3730,19 +3631,6 @@ describe('buildFeature', () => {
 			expect(round?.outside).toBeUndefined();
 			expect(world.baseChecks).toHaveLength(1);
 			expect(stops(world)).toMatchObject([{ cause: 'same failure', rounds: 1, ticket: '3' }]);
-		});
-
-		it('runs no Base run on a check that names no failing test, or one in the Feature’s change', async () => {
-			const none = makeWorld();
-			red(none, 'build failed\nno test named');
-			await buildFeature(deps(none), setup(none), '1');
-			expect(none.baseChecks).toEqual([]);
-
-			const inside = makeWorld();
-			red(inside, failingTest('a'));
-			await buildFeature(deps(inside), setup(inside), '1');
-			expect(inside.baseChecks).toEqual([]);
-			expect(baseRunsOf(inside)).toEqual([]);
 		});
 
 		it.each([
@@ -4817,49 +4705,6 @@ describe('buildFeature', () => {
 				expect(proofsOf(world)[0]?.files).toContainEqual({ file: E2E, verdict: 'not proven' });
 			});
 		});
-	});
-
-	it('writes no stop when the fix rounds end on a green check, or on a check that could not run', async () => {
-		const mended = makeWorld();
-		mended.checkOk = false;
-		mended.fixAgent = (req) => {
-			mended.checkOk = true;
-			return { kind: 'fixed', summary: 'fixed', sessionId: req.resume, costUsd: 1 };
-		};
-		await buildFeature(deps(mended), setup(mended), '1');
-		expect(stops(mended)).toEqual([]);
-
-		const broken = makeWorld();
-		broken.checkBroken = true;
-		await buildFeature(deps(broken), setup(broken), '1');
-		expect(stops(broken)).toEqual([]);
-	});
-
-	it('names no file for the check reader when the report holds the whole of a short red output', async () => {
-		const world = makeWorld();
-		world.checkOk = false;
-		world.checkOutput = ' FAIL  src/a.spec.ts > a > adds\nAssertionError: expected 3 to be 4';
-		await buildFeature(deps(world), setup(world), '1');
-
-		const [first] = askedOf(world, 'fix');
-		expect(first).toBeDefined();
-		expect(first).not.toHaveProperty('whole');
-	});
-
-	it('names no file for the check reader when the report cut the output and the whole of it was not saved', async () => {
-		const world = makeWorld();
-		world.checkOk = false;
-		world.outputUnsaved = true;
-		world.checkOutput = [
-			...Array.from({ length: 3000 }, (_, i) => `  build line ${String(i + 1)} ${'x'.repeat(40)}`),
-			' FAIL  src/a.spec.ts > a > adds',
-			'AssertionError: expected 3 to be 4'
-		].join('\n');
-		await buildFeature(deps(world), setup(world), '1');
-
-		const [first] = askedOf(world, 'fix');
-		expect(first?.tail).toMatch(/lines cut from the middle/);
-		expect(first).not.toHaveProperty('whole');
 	});
 
 	it("gives a fix round the check's head, tail and error blocks, and the draft a short excerpt naming the files", async () => {
@@ -16349,58 +16194,6 @@ describe('Quick rounds', () => {
 		expect(world.trees.subjects(tree())).toEqual([]);
 	});
 
-	describe('hands a Quick round the quick log for the check reader', () => {
-		const quickRounds = (world: World) =>
-			askedOf(world, 'fix').filter((r) => r.quick !== undefined);
-		const fixed = (world: World) => {
-			world.fixAgent = (req) => ({
-				kind: 'fixed',
-				summary: 'fixed',
-				sessionId: req.resume,
-				costUsd: 1
-			});
-		};
-
-		it('when its report cut the output', async () => {
-			const world = makeWorld();
-			world.quickOk = [false];
-			world.quickOutput = Array.from(
-				{ length: 3000 },
-				(_, i) => `error line ${String(i)} ${'x'.repeat(40)}`
-			).join('\n');
-			fixed(world);
-			await buildFeature(ran(world).deps, quickSetup(world), '1');
-
-			expect(quickRounds(world)[0]?.whole).toBe(QUICK_OUTPUT);
-		});
-
-		it('not when its report cut the output and the whole of it was not saved', async () => {
-			const world = makeWorld();
-			world.quickOk = [false];
-			world.outputUnsaved = true;
-			world.quickOutput = Array.from(
-				{ length: 3000 },
-				(_, i) => `error line ${String(i)} ${'x'.repeat(40)}`
-			).join('\n');
-			fixed(world);
-			await buildFeature(ran(world).deps, quickSetup(world), '1');
-
-			expect(quickRounds(world)[0]?.tail).toMatch(/lines cut from the middle/);
-			expect(quickRounds(world)[0]).not.toHaveProperty('whole');
-		});
-
-		it('not when its report holds the whole output', async () => {
-			const world = makeWorld();
-			world.quickOk = [false];
-			world.quickOutput = 'error line 1';
-			fixed(world);
-			await buildFeature(ran(world).deps, quickSetup(world), '1');
-
-			expect(quickRounds(world)).toHaveLength(1);
-			expect(quickRounds(world)[0]).not.toHaveProperty('whole');
-		});
-	});
-
 	const stops = (world: World) => world.logbook.all().filter((e) => e.kind === 'fixStopped');
 
 	describe('after every other Session the check follows', () => {
@@ -16436,34 +16229,6 @@ describe('Quick rounds', () => {
 			]);
 			expect(stops(world)).toEqual([]);
 			expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
-		});
-
-		it('holds a piece of work to 2 Quick rounds in all, one after its build and one after a fix round counting together', async () => {
-			const world = makeWorld();
-			world.checkOk = false;
-			// red after the build, green, red after fix round 1 and still red after its Quick round
-			world.quickOk = [false, true, false, false];
-			const run = ran(world);
-			await buildFeature(run.deps, quickSetup(world), '1');
-
-			expect(quickRounds(world).map((f) => f.round)).toEqual([1, 2]);
-			expect(fixRounds(world).map((f) => f.round)).toEqual([1, 2, 3]);
-			expect(run.order).toEqual([
-				...['quick', 'quick', 'check'],
-				...['quick', 'quick', 'check'],
-				...['quick', 'check', 'quick', 'check']
-			]);
-			// the quick command that stayed red leads the report of the fix round the check after it began
-			const [first, second, third] = fixRounds(world).map((f) => f.tail);
-			expect(first).toBe('lint: 1 problem (run 1)');
-			expect(second).toMatch(/^## The quick command, `npm run typecheck`, still fails/);
-			expect(second).toContain('error TS2322 (quick run 4)');
-			expect(second).toContain('lint: 1 problem (run 2)');
-			expect(third).toBe('lint: 1 problem (run 3)');
-			expect(world.logbook.all().filter((e) => e.kind === 'quickRed')).toMatchObject([
-				{ round: 1, rounds: 2 },
-				{ round: 2, rounds: 2 }
-			]);
 		});
 
 		it('runs the quick command after a Step round, and a red one starts a Quick round in the Step’s Session', async () => {
