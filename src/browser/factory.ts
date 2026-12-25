@@ -262,10 +262,60 @@
 			target: id,
 			before: '',
 			named: now?.dataset.name ?? id,
-			after: ` no longer waits on you.${state === undefined ? '' : ` It stands in ${state}.`}`
+			after: ` no longer waits on you.${state === undefined ? '' : ` ${itIs(state)}`}`
 		};
 		told = false;
 	};
+	// where it stands, as a sentence, from the words its window says (src/ui-wall.ts)
+	const itIs = (state: string) => {
+		const more = (name: string) => state.slice(name.length);
+		if (state === 'Merged') return 'It merged.';
+		if (state.startsWith('Shelf')) return 'It is on the Shelf, with no Go yet.';
+		if (state.startsWith('Queue')) return `It is in the Queue${more('Queue')}.`;
+		if (state.startsWith('Building')) return `It is building${more('Building')}.`;
+		if (state.startsWith('Pull request')) return 'Its pull request waits to be read.';
+		return `It stands in ${state}.`;
+	};
+
+	// The tab says how many Features need the person, in its title and as a dot on its icon, as today's page's does
+	let iconWas = '';
+	const applyTab = () => {
+		const waiting = Number(document.getElementById('work')?.dataset.moves) || 0;
+		const repo = document.querySelector('.fy-repo')?.textContent ?? '';
+		document.title = tabTitle(waiting, repo);
+		const token = (name: string) =>
+			getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+		const href = tabIcon(token('--ink'), token('--bg'), token('--ask'), waiting > 0);
+		if (href === iconWas) return;
+		iconWas = href;
+		let icon = document.getElementById('icon');
+		if (!(icon instanceof HTMLLinkElement)) {
+			icon = document.createElement('link');
+			icon.id = 'icon';
+			icon.setAttribute('rel', 'icon');
+			document.head.append(icon);
+		}
+		icon.setAttribute('href', href);
+	};
+	matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTab);
+	document.documentElement.addEventListener('nightjar-theme', applyTab);
+
+	// Where the title of the window under the pointer or the keyboard stands: under it, inside the wall's gutters. It is kept on <main>, which no event draws again.
+	const caption = (e: Event) => {
+		const win = e.target instanceof Element ? e.target.closest('.fy-win') : null;
+		const cap = win?.querySelector<HTMLElement>('.fy-cap');
+		const wall = win?.closest<HTMLElement>('.fy-wall');
+		if (!win || !cap || !wall) return;
+		const outer = wall.getBoundingClientRect();
+		const box = win.getBoundingClientRect();
+		const gut = parseFloat(getComputedStyle(wall).paddingLeft) || 0;
+		const left = Math.min(box.left - outer.left, outer.width - gut - cap.offsetWidth);
+		factory.style.setProperty('--cap-left', `${String(Math.max(gut, left))}px`);
+		factory.style.setProperty('--cap-top', `${String(box.bottom - outer.top + 4)}px`);
+		factory.style.setProperty('--cap-bottom', 'auto');
+	};
+	factory.addEventListener('pointerover', caption);
+	factory.addEventListener('focusin', caption);
 
 	// what the page holds that the server does not know: the words in the field, the folds the person opened, the picks and words not yet sent, what a press said, the line of what was just done, and the spec and Tickets read for the open Feature
 	const withKept = (markup: string): string => {
@@ -389,6 +439,7 @@
 		swapIn(factory, withKept(markup));
 		moved = false;
 		tickTimes();
+		applyTab();
 		acts.show();
 		for (const id of settled) if (!waits(id)) settled.delete(id);
 		const open = pane();
@@ -406,7 +457,9 @@
 		told = true;
 		if (open !== null && !same) {
 			reading++;
-			open.scrollTop = 0;
+			// a person down in the last Feature starts the next one at its top; a phone's screen is `reveal`'s
+			if (!phone.matches && open.getBoundingClientRect().top < 0)
+				open.scrollIntoView({ block: 'start' });
 		}
 		const finds = document.getElementById('list-name')?.textContent;
 		if (on !== null && on === search() && finds !== found) say(finds ?? '');
@@ -417,11 +470,19 @@
 		arriving = false;
 		void readOpen();
 		pin();
+		if (opensFirst && drawnFind() === (search()?.value.trim() ?? '')) {
+			opensFirst = false;
+			factory.querySelector<HTMLAnchorElement>('a.fy-row')?.click();
+		}
 	};
+	// Enter in the search opens the first Feature found, once the list on the page is the one for the words in the field
+	let opensFirst = false;
+	const drawnFind = () => new URLSearchParams(drawnAt()).get('find') ?? '';
 
 	// the person goes somewhere themselves: no search or step of before moves the page after it
 	const settle = () => {
 		arriving = false;
+		opensFirst = false;
 		clearTimeout(finding);
 		clearTimeout(stepping);
 		finding = undefined;
@@ -517,20 +578,44 @@
 		void readOpen();
 	});
 
-	factory.addEventListener('submit', (e) => e.preventDefault());
+	// a phone's way past the wall, which leaves no entry in its history
+	factory.addEventListener('click', (e) => {
+		const list = pressOn(e, '.fy-jump') === null ? null : document.getElementById('list');
+		if (list === null) return;
+		e.preventDefault();
+		list.scrollIntoView({ block: 'start' });
+		list.focus({ preventScroll: true });
+	});
+
+	const findNow = (field: HTMLInputElement) => {
+		finding = undefined;
+		const query = new URLSearchParams(at);
+		if (field.value.trim() === '') query.delete('find');
+		else query.set('find', field.value.trim());
+		const next = `?${query.toString()}`;
+		setAddress(next);
+		listen(next);
+	};
+	factory.addEventListener('submit', (e) => {
+		e.preventDefault();
+		const field = search();
+		if (field === null || field.value.trim() === '') return;
+		if (drawnFind() === field.value.trim()) {
+			factory.querySelector<HTMLAnchorElement>('a.fy-row')?.click();
+			return;
+		}
+		clearTimeout(finding);
+		opensFirst = true;
+		findNow(field);
+	});
 	const FIND_MS = 150;
 	factory.addEventListener('input', (e) => {
 		const field = search();
 		if (field === null || e.target !== field) return;
+		opensFirst = false;
 		clearTimeout(finding);
 		finding = setTimeout(() => {
-			finding = undefined;
-			const query = new URLSearchParams(at);
-			if (field.value.trim() === '') query.delete('find');
-			else query.set('find', field.value.trim());
-			const next = `?${query.toString()}`;
-			setAddress(next);
-			listen(next);
+			findNow(field);
 		}, FIND_MS);
 	});
 
@@ -551,7 +636,7 @@
 		if (on?.closest('input, textarea, select, [contenteditable]')) return;
 		// a phone's Menu lies over the list, so no key steps through it from there
 		if (phone.matches && on?.closest('.fy-menu, #fy-pages')) return;
-		// inside the open Feature the arrows scroll it, as they do in any box that scrolls; on a phone it is the whole page
+		// inside the open Feature the arrows scroll the page, to read it; on a phone's Feature they do so from anywhere
 		const reads = phone.matches && seat !== 'list';
 		if (e.key.startsWith('Arrow') && (reads || on?.closest('#open, #fy-pages'))) return;
 		const rows = Array.from(factory.querySelectorAll<HTMLAnchorElement>('a.fy-row'));
@@ -576,6 +661,7 @@
 	});
 
 	tickTimes();
+	applyTab();
 	setInterval(tickTimes, 1000);
 	seatOver();
 	showScreen();

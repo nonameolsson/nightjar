@@ -1,11 +1,13 @@
 // The factory, a page of `nightjar ui` beside today's (docs/adr/0071): every Feature as one window on the wall, what waits on the person in butter, and under it the list of one group beside the open Feature. It draws the wall, the list and the place src/ui-wall.ts worked out, and the open Feature from the drawer's parts, which src/ui.ts hands it with its reads. It wears Dusk 2 whichever look today's page has.
 import { browserScript, joinScripts, MORPH_SCRIPT, serverValues } from './browser-script.js';
-import { HANDBOOK_PATH } from './handbook/handbook.js';
+import { HANDBOOK_PATH, handbookHref } from './handbook/handbook.js';
 import { escape, html, joinHtml, scriptElement, styleElement, type Html } from './html.js';
 import { PAGE_STYLESHEET } from './stylesheet.js';
 import { CHANGELOG_PATH } from './ui-changelog.js';
 import { FEATURE_PATH } from './ui-feature.js';
 import { FLEET_POST_SCRIPT } from './ui-fleet.js';
+import { tabIcon, tabTitle } from './ui-glance.js';
+import { withFrom } from './ui-handbook.js';
 import { EXTERNAL, featureHref, safeUrl, type Links } from './ui-links.js';
 import { pullsRead, trackerRead } from './ui-reads.js';
 import type { PullsView } from './ui-pulls.js';
@@ -32,6 +34,9 @@ import { ago, elapsed, idText, two, type RunState } from './view-text.js';
 export const FACTORY_PATH = '/factory';
 // the page's own event stream, which carries what stands in its <main>
 export const FACTORY_EVENTS = '/factory/events';
+
+// the Handbook's words on this page, its way back leading here
+const HOW_HREF = withFrom(handbookHref('ui', 'try-the-factory'), FACTORY_PATH);
 
 // What the open Feature shows, drawn from the drawer's own parts (`openedFeature` in src/ui.ts)
 export interface OpenFeature {
@@ -125,7 +130,12 @@ function windowHtml(w: WallWindow, key: WallGroupKey, open: string | null): Html
 		w.built === undefined
 			? html``
 			: html`<span class="fy-built" aria-hidden="true">${w.built.built}/${w.built.total}</span>`;
-	const body = html`<span class="fy-pane" aria-hidden="true">${fill}<i class="fy-mark"></i></span><span class="fy-no" aria-hidden="true">${escape(w.id === '' ? '?' : numberOf(w.id))}</span>${figure}<span class="fy-cap">${escape(`${namedOf(w)}. ${w.state}${w.repo === undefined ? '' : `, in ${w.repo}`}`)}</span>`;
+	// another repo's short name, as `#12` of two repos reads the same number
+	const short =
+		w.repo === undefined
+			? html``
+			: html`<span class="fy-short" aria-hidden="true">${escape(w.repo.slice(w.repo.lastIndexOf('/') + 1))}</span>`;
+	const body = html`<span class="fy-pane" aria-hidden="true">${fill}<i class="fy-mark"></i></span><span class="fy-no" aria-hidden="true">${escape(w.id === '' ? '?' : numberOf(w.id))}</span>${short}${figure}<span class="fy-cap">${escape(`${namedOf(w)}. ${w.state}${w.repo === undefined ? '' : `, in ${w.repo}`}`)}</span>`;
 	return w.id === ''
 		? html`<li><span class="fy-win" data-window="${key}">${body}</span></li>`
 		: html`<li><a class="fy-win" data-window="${key}" id="win-${escape(w.id)}" data-go href="${placeHref({ group: key, feature: w.id })}"${current(w.id === open)}>${body}</a></li>`;
@@ -168,7 +178,7 @@ function partHtml(part: ListPart, i: number, place: FactoryPlace): Html {
 	const rows = html`<ul class="fy-rows">${joinHtml(part.rows.map((w) => rowHtml(w, place)))}</ul>`;
 	return part.name === null
 		? rows
-		: html`<div class="fy-part" role="group" aria-labelledby="part-${i}"><h3 id="part-${i}">${escape(part.name)}</h3>${rows}</div>`;
+		: html`<div class="fy-part" role="group" aria-labelledby="part-${i}"><h3 id="part-${i}" data-count="${part.rows.length}">${escape(part.name)}</h3>${rows}</div>`;
 }
 
 // What the list says where it has no row, or over the rows that stand in for them
@@ -184,7 +194,7 @@ function emptyWords(wall: Wall, place: FactoryPlace, parts: readonly ListPart[],
 }
 
 // The left of the page: the search, and the Features of the listed group, or those the search found in every group
-function sideHtml(wall: Wall, place: FactoryPlace, off: boolean): Html {
+function sideHtml(wall: Wall, place: FactoryPlace, off: boolean, links: Links): Html {
 	const { group, find, feature } = place;
 	const parts = find === null ? listOf(wall, group.key) : findIn(wall, find);
 	const found = parts.reduce((n, p) => n + p.rows.length, 0);
@@ -198,14 +208,20 @@ function sideHtml(wall: Wall, place: FactoryPlace, off: boolean): Html {
 	const leftOut = find === null ? (group.count ?? 0) - group.windows.length : 0;
 	const kept = (key: string, value: string) =>
 		html`<input type="hidden" name="${escape(key)}" value="${escape(value)}">`;
-	return html`<div class="fy-side"><form class="fy-find" role="search" action="${FACTORY_PATH}"><label for="find">Find a Feature</label><input type="search" id="find" name="find" value="${escape(find ?? '')}" placeholder="Title or number" autocomplete="off" spellcheck="false">${kept('group', group.key)}${feature === null ? html`` : kept('feature', feature)}</form><section class="fy-list" id="list" tabindex="-1" aria-labelledby="list-name" data-group="${group.key}"><h2 id="list-name">${escape(name)}</h2>${words === null ? html`` : html`<p class="fy-empty">${escape(words)}</p>`}${joinHtml(parts.map((p, i) => partHtml(p, i, place)))}${leftOut > 0 ? html`<p class="fy-empty">and ${leftOut} more on the Tracker</p>` : html``}</section></div>`;
+	const more = `and ${String(leftOut)} more on the Tracker`;
+	const rest =
+		leftOut <= 0
+			? html``
+			: html`<p class="fy-empty">${links.issues === null ? escape(more) : html`<a href="${escape(links.issues)}" ${EXTERNAL}>${escape(more)}</a>`}</p>`;
+	return html`<div class="fy-side"><form class="fy-find" role="search" action="${FACTORY_PATH}"><label for="find">Find a Feature</label><input type="search" id="find" name="find" value="${escape(find ?? '')}" placeholder="Title or number" autocomplete="off" spellcheck="false">${kept('group', group.key)}${feature === null ? html`` : kept('feature', feature)}</form><p class="fy-keys"><kbd>j</kbd> and <kbd>k</kbd> step through the list.</p><section class="fy-list" id="list" tabindex="-1" aria-labelledby="list-name" data-group="${group.key}"><h2 id="list-name">${escape(name)}</h2>${words === null ? html`` : html`<p class="fy-empty">${escape(words)}</p>`}${joinHtml(parts.map((p, i) => partHtml(p, i, place)))}${rest}</section></div>`;
 }
 
 // The open Feature's own pages: its Logbook, its issue on the Tracker and its pull request, each where it has one
 function linksHtml(id: string, links: Links, pull: string | undefined): Html {
 	const issue = links.issue(id);
 	const out = [
-		html`<li><a href="${featureHref(id)}">Logbook</a></li>`,
+		// the Logbook's trail leads back here
+		html`<li><a href="${featureHref(id)}?from=factory">Logbook</a></li>`,
 		...(issue === null
 			? []
 			: [
@@ -228,8 +244,8 @@ const paneHtml = (
 ): Html =>
 	html`<section class="fy-open" id="open" tabindex="-1" aria-labelledby="open-name" data-open="${escape(id ?? '')}" data-says="${escape(said)}"${marks}><a class="fy-tolist" href="#list">Back to the list</a><div class="fy-did" id="fy-did" hidden></div><h2 id="open-name" tabindex="-1">${heading}</h2>${body}</section>`;
 
-// With nothing left in Your move: that it is so, what is building and which pull requests are ready to read. `rest`: a Feature just settled is still in Your move, as the Tracker was last read.
-function doneHtml(wall: Wall, rest: boolean): Html {
+// With nothing left in Your move: that it is so, what is building and which pull requests are ready to read. `rest`: a Feature just settled is still in Your move, as the Tracker was last read. `listed`: the list beside it names the same things.
+function doneHtml(wall: Wall, rest: boolean, listed: boolean): Html {
 	const words = rest ? 'Nothing else waits on you' : 'Nothing waits on you';
 	const parts = meanwhile(wall);
 	const link = (w: WallWindow) =>
@@ -239,12 +255,12 @@ function doneHtml(wall: Wall, rest: boolean): Html {
 	const body =
 		parts.length === 0
 			? html`<p>Nothing is building, and no pull request is ready to read. You can close this page.</p>`
-			: joinHtml(
+			: html`${listed ? html`<p class="fy-atlist">The list names what goes on meanwhile.</p>` : html``}${joinHtml(
 					parts.map(
 						(p) =>
-							html`<div class="fy-rest"><h3>${escape(p.name ?? '')}</h3><ul>${joinHtml(p.rows.map((w) => html`<li>${link(w)}</li>`))}</ul></div>`
+							html`<div class="fy-rest${listed ? ' fy-twice' : ''}"><h3>${escape(p.name ?? '')}</h3><ul>${joinHtml(p.rows.map((w) => html`<li>${link(w)}</li>`))}</ul></div>`
 					)
-				);
+				)}`;
 	return paneHtml(null, escape(words), `${words}.`, body);
 }
 
@@ -254,7 +270,7 @@ function openHtml(shown: FactoryShown, place: FactoryPlace): Html {
 	const { wall } = shown;
 	if (feature === null) {
 		if (place.group.key === 'yours' && wall.moves !== undefined)
-			return doneHtml(wall, wall.moves > 0);
+			return doneHtml(wall, wall.moves > 0, wall.moves === 0 && place.find === null);
 		return paneHtml(
 			null,
 			html`No Feature is open`,
@@ -339,17 +355,19 @@ export function factoryMain(shown: FactoryShown): Html {
 	const body =
 		wall.none || place === null
 			? html`<p class="fy-none">No Feature yet. Assign one to yourself on the Tracker, and it gets a window here.</p>`
-			: html`<div class="fy-groups">${joinHtml(wall.groups.map((g) => groupHtml(g, place, off)))}</div><p class="fy-hint" aria-hidden="true"><span class="fy-point">Point at a window to read its title.</span><span class="fy-press">Press a window to open its Feature.</span></p>`;
+			: html`<div class="fy-groups">${joinHtml(wall.groups.map((g) => groupHtml(g, place, off)))}</div><p class="fy-hint" aria-hidden="true">Press a window to open its Feature.</p>`;
 	// with no Feature at all there is nothing to list, but an address that names one is still answered
-	const work =
-		place === null || (wall.none && place.feature === null)
-			? html``
-			: html`${sideHtml(wall, place, off)}${openHtml(shown, place)}`;
-	return html`<div class="fy-head"><div><h1>${escape(headline(wall.moves))}</h1><p class="fy-run">${escape(runWords(run, building))}</p>${age}<div class="fy-reads">${trackerRead(tracker)}${pullsRead(shown.code)}</div></div><i class="fy-bird"${run === 'watching' ? ' data-awake' : ''} aria-hidden="true"></i></div><section class="fy-wall" aria-label="The wall">${body}</section><div class="fy-work" id="work" data-at="${addressOf(place, ask)}" data-back="${escape(backOf(shown))}">${work}</div>`;
+	const listed = place !== null && !(wall.none && place.feature === null);
+	const work = listed
+		? html`${sideHtml(wall, place, off, shown.links)}${openHtml(shown, place)}`
+		: html``;
+	const jump = listed ? html`<a class="fy-jump" href="#list">Go to the list</a>` : html``;
+	const how = html`<a class="fy-how" href="${escape(HOW_HREF)}">How this works</a>`;
+	return html`<div class="fy-head"><div><h1>${escape(headline(wall.moves))}</h1><p class="fy-run">${escape(runWords(run, building))}</p>${age}<div class="fy-reads">${trackerRead(tracker)}${pullsRead(shown.code)}</div>${how}${jump}</div><i class="fy-bird"${run === 'watching' ? ' data-awake' : ''} aria-hidden="true"></i></div><section class="fy-wall" aria-label="The wall">${body}</section><div class="fy-work" id="work" data-moves="${wall.moves ?? 0}" data-at="${addressOf(place, ask)}" data-back="${escape(backOf(shown))}">${work}</div>`;
 }
 
 const FACTORY_SCRIPT = joinScripts(
-	serverValues({ two, ago, elapsed, FEATURE_PATH }),
+	serverValues({ two, ago, elapsed, FEATURE_PATH, tabTitle, tabIcon }),
 	browserScript('morph'),
 	// the copy button beside a command a step names
 	browserScript('shell'),
@@ -374,7 +392,9 @@ ${styleElement(PAGE_STYLESHEET)}
 </head>
 <body class="factory">
 <a class="skip" href="#factory">Skip to content</a>
-<header class="fy-bar"><p class="fy-name">nightjar</p><span class="fy-repo">${escape(repo)}</span><a class="fy-back" href="/">Today’s page</a><button type="button" class="fy-menu" popovertarget="fy-pages">Menu</button><nav class="fy-pages" id="fy-pages" aria-label="Pages" popover><ul>${PAGES}</ul></nav></header>
+<a class="skip" href="#list">Skip to the list</a>
+<a class="skip" href="#open">Skip to the open Feature</a>
+<header class="fy-bar"><p class="fy-name">nightjar <span>factory</span></p><span class="fy-repo">${escape(repo)}</span><a class="fy-back" href="/">Today’s page</a><button type="button" class="fy-menu" popovertarget="fy-pages">Menu</button><nav class="fy-pages" id="fy-pages" aria-label="Pages" popover><ul>${PAGES}</ul></nav></header>
 <main id="factory" tabindex="-1" data-events="${FACTORY_EVENTS}">${factoryMain(shown)}</main>
 <p class="sr" id="fy-said" role="status"></p>
 ${scriptElement(MORPH_SCRIPT)}

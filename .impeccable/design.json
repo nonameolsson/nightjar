@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 2,
-	"generatedAt": "2026-12-24T17:30:32Z",
+	"generatedAt": "2026-12-25T12:00:00Z",
 	"title": "Design System: Nightjar UI",
 	"extensions": {
 		"colorMeta": {
@@ -2702,8 +2702,18 @@
 			},
 			{
 				"name": "dusk-roof",
-				"value": "(min-width: 1100px) and (min-height: 700px)",
-				"purpose": "Dusk and Dusk 2: the factory's roof and the nightjar stand on the sidebar's foot. The least height is 780px in Dusk 2, 900px with a Repos list (1000px in Dusk 2), and more for a coarse pointer; below it the wall stands alone."
+				"value": "(min-width: 1100px) and (min-height: 740px)",
+				"purpose": "Dusk and Dusk 2: the factory's roof and the nightjar stand on the sidebar's foot. The least height is 870px in Dusk 2, 940px with a Repos list (1050px in Dusk 2), and more for a coarse pointer; below it the wall stands alone."
+			},
+			{
+				"name": "factory-two-screens",
+				"value": "760px",
+				"purpose": "The factory page: at it and below, the wall and the list are one screen and the open Feature another, the pages stand behind one Menu button, and Go to the list leads past the wall."
+			},
+			{
+				"name": "factory-stages",
+				"value": "360px",
+				"purpose": "The factory page: at it and below, the five stages of Where it is stand one under another."
 			},
 			{
 				"name": "fleet-shelf",
@@ -2939,6 +2949,14 @@
 			"description": "One of Your settings on the Settings page: its name over its key, a field with its unit, where the value comes from and one Muted line; under the rows, the Save bar, the changes at its left and Undo and Save at its right, under a Hairline Strong edge.",
 			"html": "<div class=\"ds-set\"><div class=\"ds-row\"><div><b>Daily limit</b><code>dailyUsd</code></div><div><span>$</span><input aria-label=\"Daily limit\" value=\"80\"><em>set by you</em><small>default $60</small><p>The estimated spend per local day in a repo at which a run pauses.</p></div></div><div class=\"ds-save\"><span><b>Daily limit</b> $60 → $80</span><button>Save</button></div></div>",
 			"css": ".ds-set{color:var(--ink);font:13px/1.4 var(--sans);width:640px}.ds-row{border-top:1px solid var(--line);display:grid;gap:24px;grid-template-columns:12rem 1fr;padding:10px 0}.ds-row code{color:var(--muted);display:block;font-size:12px}.ds-row input{background:var(--bg);border:1px solid var(--line-control);border-radius:6px;color:var(--ink);font:inherit;height:28px;margin:0 6px;padding:0 8px;width:6rem}.ds-row input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-row em{font-size:12px;font-style:normal;font-weight:600;margin-left:6px}.ds-row small{color:var(--muted);font-size:12px;margin-left:4px}.ds-row p{color:var(--muted);font-size:12.5px;margin:4px 0 0}.ds-save{align-items:center;border-top:1px solid var(--line-strong);display:flex;justify-content:space-between;padding:10px 0}.ds-save button{background:var(--bg);border:1px solid var(--ink);border-radius:6px;color:var(--ink);font:600 12.5px var(--sans);height:28px;padding:0 10px}.ds-save button:hover{background:var(--surface-2)}.ds-save button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
+		},
+		{
+			"name": "Factory Window",
+			"kind": "custom",
+			"refersTo": "status-mark",
+			"description": "One Feature on the factory's wall (/factory, Dusk 2 only): a pane over its number, one link. Butter with a diamond is Your move's alone; Building is wider, with glazing bars, filled from its sill by the share of its Tickets built. 44px, and 28px for the quiet groups under a fine pointer. Pointed at or focused, its title and state stand under it.",
+			"html": "<div class=\"ds-wall\"><a href=\"#\" class=\"ds-win ds-yours\" aria-label=\"Your move\"><span><i></i></span>518</a><a href=\"#\" class=\"ds-win ds-bld\" aria-label=\"Building, 1 of 3 Tickets built\"><span><b></b></span>272<small>1/3</small></a><a href=\"#\" class=\"ds-win ds-shelf\" aria-label=\"Shelf\"><span><i></i></span>530</a></div>",
+			"css": ".ds-wall{background:var(--pen);color:var(--on-pen);display:flex;font:11.5px/1.3 var(--sans);gap:6px;padding:16px}.ds-win{color:inherit;display:grid;justify-items:center;min-width:44px;row-gap:3px;text-decoration:none}.ds-win>span{align-items:center;background:var(--pen-down);border:2px solid var(--on-pen-soft);border-radius:4px;box-sizing:border-box;display:flex;height:44px;justify-content:center;overflow:hidden;position:relative;width:44px}.ds-win:hover>span{border-color:var(--on-pen);filter:brightness(1.2)}.ds-win:focus-visible{outline:2px solid var(--on-pen);outline-offset:2px}.ds-win i{background:var(--on-pen);height:14px;width:14px}.ds-yours>span{background:var(--lit);border-color:var(--lit)}.ds-yours i{background:var(--on-lit);transform:rotate(45deg)}.ds-bld>span{background:linear-gradient(var(--on-pen-soft) 0 0) center/2px 100% no-repeat,linear-gradient(var(--on-pen-soft) 0 0) center/100% 2px no-repeat,var(--pen-down);width:64px}.ds-bld b{background:linear-gradient(var(--pen) 0 0) center/2px 100% no-repeat,var(--on-pen-soft);bottom:0;height:33%;left:0;position:absolute;right:0}.ds-shelf>span{border-style:dashed}.ds-shelf i{background:none;border:2px solid var(--on-pen);border-radius:50%}"
 		}
 	],
 	"narrative": {
@@ -2957,6 +2975,36 @@
 				"name": "The Hue-Plus-Shape Rule",
 				"body": "State colour never travels alone.",
 				"section": "colors"
+			},
+			{
+				"name": "The Butter Rule",
+				"body": "On the factory's wall a window is butter exactly when its Feature is in Your move, and nothing else on that page is butter.",
+				"section": "components"
+			},
+			{
+				"name": "The Open Mark Rule",
+				"body": "On the factory page what is open is marked on its window and on its row, never by a fill alone.",
+				"section": "components"
+			},
+			{
+				"name": "The Window Rule",
+				"body": "A window's state is told by a shape as well as its group's name; a fine pointer has the quiet groups' panes at 28px, and every other pane is 44px.",
+				"section": "components"
+			},
+			{
+				"name": "The Settled Here Rule",
+				"body": "On the factory page a step is settled in the open Feature's box, never by a link to another page, and Give the Go is filled once every step before it is settled.",
+				"section": "components"
+			},
+			{
+				"name": "The Next One Opens Rule",
+				"body": "A Go on a Feature in Your move opens the next one, with a line that says what was done; the page moves on for the person's own press alone.",
+				"section": "components"
+			},
+			{
+				"name": "The Two Screens Rule",
+				"body": "At 760px and below the factory's wall and list are one screen and the open Feature another, with no motion between them.",
+				"section": "components"
 			},
 			{
 				"name": "The Panel Rule",

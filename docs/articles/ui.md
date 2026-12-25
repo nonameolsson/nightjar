@@ -212,11 +212,11 @@ Those you have already are marked **added**. A template that serves the app, suc
 
 The factory is a new page of [`nightjar ui`](reference/cli.md#nightjar-ui) to try. It shows every Feature at once, and may one day replace the views above. Today's page stays as it is, so you can go back at any time.
 
-1. Press **Try the factory** at the foot of the sidebar, or open `/factory`.
+1. Press **Try the factory** at the foot of the sidebar, or open `/factory`. **How this works**, at the top of the factory, brings you back to this section.
 2. Read the line at the top: how many Features need you, and whether Nightjar builds.
 3. Read the open Feature under the wall. It is the first one that waits on you, and its heading says what it asks.
 4. Do its steps in order, right there. Pick a Choice for each Open issue and press **Send**, and press **Keep this change** or **Undo it** under each guarded change.
-5. Press **Give the Go**, and press it again to confirm. It is greyed out until each question and each guarded change has your answer. The next Feature that waits on you opens.
+5. Press **Give the Go**, and press it again to confirm. It is greyed out until you have picked each Choice. With several steps, it also waits until you kept or undid each guarded change. The next Feature that waits on you opens.
 6. Press another window or title to open that Feature instead.
 
 **Today's page**, in the top bar, takes you back.
@@ -227,12 +227,12 @@ The factory is a new page of [`nightjar ui`](reference/cli.md#nightjar-ui) to tr
 - **Building**: the window fills as Tickets are built, and says how many, such as `1/3`.
 - **Pull request**, **Queue**, **Shelf** and **Merged** hold the rest. Each shows at most 12 windows, then **and 5 more**.
 
-Point at a window, or reach it with the Tab key, to read its title and state.
+Point at a window, or reach it with the Tab key, to read its title and state under it. A window of another repo has the repo's name under its number.
 
 **The list.** Under the wall, at the left, is one group:
 
 - It starts with Your move, in the same order as [Today](#today). Press a group's name on the wall, or **and 5 more**, to list that group instead.
-- Type in **Find a Feature** to find a title or a number in every group at once.
+- Type in **Find a Feature** to find a title or a number in every group at once. Press Enter to open the first one found.
 - Press `j` or the down arrow for the next Feature, and `k` or the up arrow for the one before.
 
 **The open Feature.** At the right is one Feature, in the same words as on today's page:

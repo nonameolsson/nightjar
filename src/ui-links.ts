@@ -25,6 +25,8 @@ export interface Links {
 	readonly signals: SignalNames;
 	// the view these links are drawn in, which a link to a Logbook or a Session names (`inView`); left out, a link names none and the page it opens starts its trail at the Board
 	readonly from?: View;
+	// where a Logbook page's trail starts, for a page that is no view; it stands for `from`
+	readonly back?: { readonly text: string; readonly href: string };
 	// whether the page can give the Feature the Go where it is drawn (`goOffers`, src/ui-fleet-actions.ts); left out on a page that writes nothing to the Tracker, whose Give the Go is a link there
 	readonly canGo?: (id: string) => boolean;
 	// whether the page can take back the Go it gave the Feature: it gave it since it started, and the Feature still waits in the Queue; left out where it writes nothing

@@ -102,6 +102,11 @@ describe('page links', () => {
 		expect(linksFor('/nonexistent-nightjar-root', null).canGo).toBeUndefined();
 	});
 
+	it('names no start of a trail of its own: a Logbook’s starts at a view unless a page that is none adds one', () => {
+		expect(NO_LINKS.back).toBeUndefined();
+		expect(linksFor('/nonexistent-nightjar-root', null).back).toBeUndefined();
+	});
+
 	it('carries the Signal names the repo configured', () => {
 		const links = inRepo({
 			tracker: { type: 'github', repo: 'o/app' },

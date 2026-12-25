@@ -2333,10 +2333,16 @@ const GO_ASKS: Partial<Record<Cause, string>> = {
 };
 
 // Give the Go, one look and one behaviour wherever a Feature is drawn: a button that asks on the first press and gives the Go on the second (src/browser/go.ts), as the Fleet's does, with its result beneath it. Where the page cannot give it (it writes nothing to the Tracker, or the Feature may not take it now) it is a link to the Feature on the Tracker that says where it leads; none for a Tracker the page cannot link to.
-function giveTheGo(card: FeatureCard, links: Links, cause: Cause | null = null): Html {
+function giveTheGo(
+	card: FeatureCard,
+	links: Links,
+	cause: Cause | null = null,
+	// whether giving it is all that is left to do, so the button is filled
+	lone = goAlone(cause)
+): Html {
 	if (card.id === '') return html``;
 	const id = idText(card.id);
-	const alone = goAlone(cause) ? ' data-alone' : '';
+	const alone = lone ? ' data-alone' : '';
 	const asks = cause === null ? undefined : GO_ASKS[cause];
 	const ask = asks === undefined ? html`` : html` data-cask="${escape(asks)}"`;
 	if (links.canGo?.(card.id) === true) {
@@ -2799,7 +2805,9 @@ function moveFacts(
 	pull: string | undefined,
 	conflicts: boolean,
 	from: View | undefined,
-	back?: HandBack
+	back?: HandBack,
+	// the page's own address, where the Handbook's way back leads to it and not to a view
+	here?: string
 ): Html[] {
 	const read = card.state === 'pull' ? card : card.pullState;
 	const bits =
@@ -2820,7 +2828,7 @@ function moveFacts(
 		...(cause === null
 			? []
 			: [
-					html`<span><b class="clabel">${escape(causeWords(cause).label)}</b> <a class="cmeans" href="${escape(causeHelp(cause, `/#${from ?? 'today'}`))}">What this means<span class="sr">: ${escape(causeWords(cause).label)}</span></a></span>`
+					html`<span><b class="clabel">${escape(causeWords(cause).label)}</b> <a class="cmeans" href="${escape(causeHelp(cause, here ?? `/#${from ?? 'today'}`))}">What this means<span class="sr">: ${escape(causeWords(cause).label)}</span></a></span>`
 				]),
 		...link,
 		...bits,
@@ -2965,6 +2973,9 @@ function askedMove(
 			? [conflictStep(pull, read.branch)]
 			: [];
 	const before = [...steps, ...extra];
+	// in the factory the steps are settled where they stand, so once each is, the Go is all that is left
+	const allSettled =
+		here !== undefined && before.length > 0 && before.every((s) => (s.state ?? 'todo') !== 'todo');
 	const gives = extra.length > 0 || !asked.every((s) => endsWithoutGo(s.cause));
 	const waits = blocked === null ? goWaitsFor(asked, open, back?.settled) : null;
 	const waitsOn = goComesBack(card, handed);
@@ -2973,7 +2984,12 @@ function askedMove(
 	const go = goStep({
 		act:
 			waits === null
-				? giveTheGo(card, links, blocked === null && asked.length === 1 ? cause : null)
+				? giveTheGo(
+						card,
+						links,
+						blocked === null && asked.length === 1 ? cause : null,
+						allSettled || (blocked === null && asked.length === 1 && goAlone(cause))
+					)
 				: heldGoHtml(waits),
 		held: waits !== null,
 		// with no button to press, the recorded words say which Signals to change
@@ -3007,7 +3023,8 @@ function askedMove(
 			pull,
 			extra.length > 0 || cause === 'conflict',
 			links.from,
-			handed
+			handed,
+			here === undefined ? undefined : `${FACTORY_PATH}?feature=${encodeURIComponent(card.id)}`
 		),
 		steps: gives ? [...before, go] : before,
 		...(here === undefined
@@ -6273,7 +6290,8 @@ export function logbookPage(
 				book.feature,
 				titlesOf(view, tracker?.last ?? null).get(book.feature),
 				links.from,
-				repo
+				repo,
+				links.back
 			),
 			counts,
 			...(actions === undefined
@@ -7413,6 +7431,18 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			const at = repo === null ? null : otherRoot(repo);
 			// `?from=<view>`: the view the link was in, where the page's trail starts; none, or one the page does not have, starts it at the Board
 			const from = viewOf(searchOf(req.url).get('from'));
+			// `?from=factory`: the factory is no view, so its crumb is handed to the trail
+			const fromFactory = searchOf(req.url).get('from') === 'factory';
+			const trailOf = (links: Links): Links =>
+				fromFactory && id !== null
+					? {
+							...links,
+							back: {
+								text: 'Factory',
+								href: `${FACTORY_PATH}?feature=${encodeURIComponent(id)}`
+							}
+						}
+					: links;
 			if (more.length > 0 || (events !== undefined && events !== 'events' && !wantsCaseFile)) {
 				sendNothing(req, res);
 			} else if (id === null) {
@@ -7451,7 +7481,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					const page = logbookPage(
 						readLogbook(at, id),
 						factoryAt(at),
-						fromView(linksOf(at), from),
+						trailOf(fromView(linksOf(at), from)),
 						undefined,
 						tracker?.lists(),
 						repo,
@@ -7471,7 +7501,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					logbookNow(id, from)
 				);
 			} else {
-				const links = fromView(linksFor(o.root, origin), from);
+				const links = trailOf(fromView(linksFor(o.root, origin), from));
 				const page = logbookPage(
 					readLogbook(o.root, id),
 					factoryNow(),

@@ -725,12 +725,12 @@ describe('the open Feature of the factory', () => {
 		const lists = await read(tracker());
 		const of = (query: string) => openOf(documentOf(factory(lists, code, query).page())).links;
 		expect(of('feature=5')).toEqual([
-			['Logbook', '/features/5'],
+			['Logbook', '/features/5?from=factory'],
 			['Issue on GitHub', 'https://github.com/o/app/issues/5']
 		]);
 		for (const id of ['2', '3'])
 			expect(of(`feature=${id}`)).toEqual([
-				['Logbook', `/features/${id}`],
+				['Logbook', `/features/${id}?from=factory`],
 				['Issue on GitHub', `https://github.com/o/app/issues/${id}`],
 				['Pull request', expect.stringMatching(/^https:\/\//)]
 			]);
@@ -1248,7 +1248,10 @@ describe('the script of the factory', () => {
 			expect(page.doc.activeElement.getAttribute('data-tripwire-call')).toBe('keep');
 			expect(page.one('[data-tripwire-call="keep"]').getAttribute('aria-pressed')).toBe('true');
 			expect(page.doc.querySelector('.go-held')).toBeNull();
-			expect(page.opened()).toBe('1');
+			// every step before it is settled, so the Go is all that is left and is filled
+			expect(page.one('[data-cgo]').hasAttribute('data-alone')).toBe(true);
+			expect(page.one('.cmeans').getAttribute('href')).toContain('from=%2Ffactory%3Ffeature%3D1');
+			expect(page.doc.title).toMatch(/^\(\d+\) nightjar/);
 			await page.close();
 		});
 
@@ -1685,6 +1688,22 @@ describe('the script of the factory', () => {
 			};
 		}
 
+		it('opens the first Feature found on Enter in the search, and says the count in the tab', async () => {
+			const page = await pressing(['1', '2']);
+			expect(page.doc.title).toMatch(/^\(2\) nightjar · /);
+			const field = page.doc.getElementById('find');
+			if (!(field instanceof page.window.HTMLInputElement)) throw new Error('no search');
+			field.value = 'Ask 2';
+			field.dispatchEvent(new page.window.Event('input', { bubbles: true }));
+			field.form?.dispatchEvent(
+				new page.window.Event('submit', { bubbles: true, cancelable: true })
+			);
+			page.event();
+			page.event();
+			expect(page.address()).toContain('feature=2');
+			expect(wordsOf(page.doc.querySelector('.fy-at'))).toContain('#2');
+		});
+
 		it('gives the Go on two presses, and asks in between', async () => {
 			const page = await pressing(['1', '2']);
 			page.click(GO, 1);
@@ -1900,7 +1919,7 @@ describe('the script of the factory', () => {
 			await page.land();
 			expect(page.opened()).toBe('2');
 			expect(page.address()).toBe('?group=yours&feature=2');
-			const words = 'Ask 2 #2 no longer waits on you. It stands in Queue, number 1.';
+			const words = 'Ask 2 #2 no longer waits on you. It is in the Queue, number 1.';
 			expect(page.line()).toBe(words);
 			expect(page.said()).toBe(words);
 			expect(wordsOf(page.doc.querySelector('.fy-at'))).toBe('#2 Queue, number 1');

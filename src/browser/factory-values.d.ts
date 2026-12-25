@@ -2,6 +2,9 @@
 declare function ago(ms: number): string;
 declare function elapsed(ms: number): string;
 declare const FEATURE_PATH: string;
+// the tab's title and icon, as today's page sets them (src/ui-glance.ts)
+declare function tabTitle(waiting: number, repo: string): string;
+declare function tabIcon(ink: string, paper: string, ask: string, waiting: boolean): string;
 // the words of a press and where it posts (FLEET_POST_SCRIPT in src/ui-fleet.ts)
 declare const TAKE_BACK: Readonly<{ button: string; done: string; failed: string }>;
 declare const FLEET_DONE: Readonly<Record<string, string | undefined>>;
