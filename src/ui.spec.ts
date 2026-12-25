@@ -1209,15 +1209,16 @@ describe('nightjar ui reads the Tracker', () => {
 		expect(mat(got.text, 'waiting')).toContain('Audit log');
 		const header = got.text.split('<header>')[1]?.split('</header>')[0] ?? '';
 		expect(header).toContain('class="read stale"');
-		expect(header).toContain(`<time data-since="${at.toISOString()}"></time> ago`);
-		expect(header).toContain('could not read it at');
+		expect(header).toContain(
+			`Could not read the Tracker since <time datetime="${at.toISOString()}">`
+		);
 		// the next read that goes well clears the mark
 		down = false;
 		minutes[0]?.read();
 		await vi.waitFor(async () => expect(await page()).not.toContain('Bad Gateway'));
 	});
 
-	it('says a lost connection in a few words in the header, and keeps the whole fault for a hover', async () => {
+	it('says a read that failed in one sentence in the header, which opens to a lost connection in a few words', async () => {
 		const lost =
 			'gh could not list the assigned issues: Get "https://api.github.com/repos/o/app/issues": dial tcp 4.225.11.201:443: connect: network is unreachable';
 		let down = false;
@@ -1227,12 +1228,11 @@ describe('nightjar ui reads the Tracker', () => {
 		minutes[0]?.read();
 		await vi.waitFor(async () => expect(await page()).toContain('no connection to api.github.com'));
 		const header = (await page()).split('<header>')[1]?.split('</header>')[0] ?? '';
-		const stale = /<span class="read stale"[^>]*>.*?<\/span>/.exec(header)?.[0] ?? '';
-		expect(stale).toMatch(
-			/: gh could not list the assigned issues: no connection to api\.github\.com<\/span>$/
-		);
+		const stale =
+			/<details class="read stale" data-key="read-tracker">.*?<\/details>/.exec(header)?.[0] ?? '';
+		expect(stale).toContain('<summary>Could not read the Tracker since <time');
 		expect(stale).toContain(
-			'title="gh could not list the assigned issues: Get &#34;https://api.github.com'
+			'</summary><p>gh could not list the assigned issues: no connection to api.github.com</p>'
 		);
 	});
 
@@ -2002,7 +2002,7 @@ describe('nightjar ui board', () => {
 		expect(rowOf('Webhooks')).toContain(`<p class="move">${one}</p>`);
 		// other needs info says its Cause's label, then its Cause's move after it, so it reads without a tooltip
 		expect(rowOf('Imports')).toContain(
-			'<span class="cmove">Answer the questions on the Tracker, then give the Go again.</span>'
+			'<span class="cdo">Answer the questions on the Tracker, then give the Go again.</span>'
 		);
 		// and leads its drawer with that move
 		expect(drawerOf('5')).toContain('<p class="dline">Answer the questions on the Tracker.</p>');
@@ -2271,7 +2271,10 @@ describe('nightjar ui board', () => {
 			const page = drawn();
 			const row = rowOf(page, '5');
 			expect(row).toContain(
-				'<b class="clabel">Tripwire</b> <span class="cwhy">It changes <code>package.json</code>, which a Tripwire guards.</span> <span class="cmove">Read its Tripwires: '
+				'<b class="clabel">Tripwire</b> <span class="cdo">Read its Tripwires: '
+			);
+			expect(row).toContain(
+				'<span class="cwhy">It changes <code>package.json</code>, which a Tripwire guards.</span>'
 			);
 			for (const shown of [row, cardOf(page, 'Imports'), tableRowOf(page, 'Imports')]) {
 				expect(shown).not.toContain('hsteps');
@@ -2503,9 +2506,11 @@ describe('nightjar ui board', () => {
 			"img-src 'self' data:; font-src 'self';"
 		);
 		expect(page).toContain('<span>Tickets</span><span>Standing</span>');
-		// the one ? on the page is the button that opens How this works
+		// the one ? on the page is the button that opens How this works, and the key named in it
 		expect(
-			page.replace(/<button type="button" class="how-open"[^>]*>\?<\/button>/g, '')
+			page
+				.replace(/<button type="button" class="how-open"[^>]*>\?<\/button>/g, '')
+				.replaceAll('<kbd>?</kbd>', '')
 		).not.toContain('>?<');
 	});
 
@@ -3700,10 +3705,10 @@ describe('nightjar ui page, more', () => {
 		);
 		// the time it looks again is not when it goes on, so neither the header nor Running names it
 		expect(head).not.toContain('until <time');
-		// Running does not repeat the Pause: the notice at the top of Today says it
+		// neither Running nor a notice on Today repeats the Pause, and the line keeps the run's own words
 		expect(page).not.toContain('<p class="said">Paused');
-		expect(page).toContain('<section class="notice" data-notice="pause" aria-label="Paused">');
-		expect(page).toContain('the day is over $8.00');
+		expect(page).not.toContain('<section class="notice" data-notice="pause"');
+		expect(head).toContain('the run then goes on by itself. the day is over $8.00.');
 	});
 
 	describe('review fixes', () => {
@@ -4270,6 +4275,7 @@ describe('nightjar ui audit fixes', () => {
 		};
 		const retros = {
 			focused: false,
+			closest: () => null,
 			focus: () => (retros.focused = true),
 			getBoundingClientRect: () => ({ top: 700 })
 		};

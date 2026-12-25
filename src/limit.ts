@@ -375,6 +375,20 @@ export function pauseWords(pause: PauseData, now: Date, zone?: string, daySpent 
 	return parts.join(' ');
 }
 
+// A Pause on another limit beside the Daily one that holds the run, in one sentence: that it is reached too, and when it resets. The Daily limit is said first, as it holds the longest.
+export function alsoWords(pause: PauseData, now: Date, zone?: string): string {
+	const at = pause.reset === null ? null : new Date(pause.reset);
+	const name =
+		pause.limit === 'reserve'
+			? 'Your Usage reserve'
+			: pause.window === null
+				? "Claude's usage limit"
+				: NAMES[pause.window];
+	return at === null || Number.isNaN(at.getTime())
+		? `${name} is reached too.`
+		: `${name} is reached too, until ${localTime(at, now, zone)}.`;
+}
+
 // A warning in words: how full the window is, when it resets, and how old the reading is.
 export function warningWords(warning: LimitWarning, now: Date, zone?: string): string {
 	const name = warning.window === null ? "Claude's usage limit" : NAMES[warning.window];

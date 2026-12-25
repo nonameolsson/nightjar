@@ -1187,7 +1187,9 @@ describe('the page over what it read of the Tracker', () => {
 		expect(mat(html, 'queue')).toContain('Saved filters');
 		const header = html.split('<header>')[1]?.split('</header>')[0] ?? '';
 		expect(header).toContain('class="read stale"');
-		expect(header).toContain(`<time data-since="${at.toISOString()}"></time> ago`);
+		expect(header).toContain(
+			`Could not read the Tracker since <time datetime="${at.toISOString()}">`
+		);
 		expect(header).toContain('gh: Bad Gateway (HTTP 502)');
 	});
 

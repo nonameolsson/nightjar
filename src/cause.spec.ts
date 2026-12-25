@@ -4,6 +4,7 @@ import {
 	CAUSES,
 	STEP_RANK,
 	causeArticle,
+	causeMove,
 	causeOf,
 	causeWords,
 	rankSteps,
@@ -22,6 +23,22 @@ describe('the Article of a Cause', () => {
 		expect(causeArticle('check')).toBe('red-check');
 		expect(causeArticle('machine')).toBe('troubleshooting');
 		expect(causeArticle('question')).toBe('the-go');
+	});
+});
+
+describe('a Cause’s move on the page', () => {
+	it('names the pull request only where there is one, and says what happens where no Go is due', () => {
+		expect(causeMove('review', false)).not.toContain('pull request');
+		expect(causeMove('note', false)).not.toContain('pull request');
+		expect(causeMove('tripwire', false)).not.toContain('pull request');
+		expect(causeMove('review', true)).toMatch(/needs no Go\.$/);
+		expect(causeMove('pullChecks', true)).toMatch(/needs no Go\.$/);
+		expect(causeMove('outOfReach', false)).toContain('give the Go again');
+		expect(causeMove('check', true)).toBe(causeWords('check').move);
+	});
+
+	it('lists what is held for safety first in Your move', () => {
+		expect(CAUSE_FAMILIES[0]?.family).toBe('held');
 	});
 });
 

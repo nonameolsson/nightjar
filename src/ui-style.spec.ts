@@ -1095,17 +1095,19 @@ describe('the page stylesheet', () => {
 			);
 	});
 
-	it("shows a Your move row's actions at rest, says its Cause's move in Muted, and makes the whole row the target", () => {
+	it("shows a Your move row's actions at rest, says why it stopped in Muted, and makes the whole row the target", () => {
 		// no button is found only by pointing at its row
 		expect(STYLE).not.toContain('.yrow .act { opacity: 0;');
-		expect(STYLE).toContain('.yrow .move .cmove { color: var(--muted);');
+		expect(STYLE).toContain('.yrow .move .cdo + .cwhy { color: var(--muted);');
+		// a class the drawer's move box shares lays a row's words out as one sentence, not one line each
+		expect(STYLE).toMatch(/^\.yrow \.move \{[^}]*display: block;/m);
 		expect(STYLE).toContain('.yrow { cursor: pointer; }');
 		// on a phone the icon and title take a line, then the Cause, then its actions under it
 		expect(STYLE).toContain('.yrow { grid-template-areas: "ico who" ". move" ". act";');
 	});
 
 	it('puts the actions of a Your move row under its words where they would squeeze them out, and a fault under the row', () => {
-		const under = 'grid-template-areas: "ico who move" ". . act";';
+		const under = 'grid-template-areas: "ico who move move" ". . act act";';
 		const at = (query: string) =>
 			STYLE.split(`@media ${query} {`)
 				.slice(1)
@@ -1126,6 +1128,16 @@ describe('the page stylesheet', () => {
 		// the fault spans the row, and the one in the button's column stays out of it
 		expect(STYLE).toContain('.yrow .goact .fresult { display: none; }');
 		expect(STYLE).toContain('.yrow > .fresult { grid-column: 2 / -1; max-width: none; }');
+	});
+
+	it('sizes the titles of Your move to the longest one, keeps five rows of a long family, and scrolls inside its own box', () => {
+		expect(STYLE).toContain('fit-content(var(--who))');
+		expect(STYLE).toContain('grid-template-columns: subgrid;');
+		expect(STYLE).toContain(
+			'.cfam:not([data-open="true"]) .rows[data-long] > .yrow:nth-of-type(n + 6) { display: none; }'
+		);
+		expect(STYLE).toMatch(/^#scroll \{[^}]*position: relative;/m);
+		expect(STYLE).toMatch(/^\.notice p \{[^}]*max-width: 75ch;/m);
 	});
 
 	it("shows only the open view's ? button, and draws no Key or legend any more", () => {
@@ -1498,7 +1510,6 @@ describe('a rule that styles a span', () => {
 
 // Each rule that once ended in a bare `span` descendant, as it was and as it is now
 const MOVED: readonly (readonly [string, string])[] = [
-	['header span', 'header > span'],
 	['.scale span', '.scale > span'],
 	['.scale span[data-place="above"]', '.scale > span[data-place="above"]'],
 	['.scale span[data-place="below"]', '.scale > span[data-place="below"]'],
@@ -1659,7 +1670,6 @@ describe('a rule moved from a bare `span` descendant to `>`', () => {
 		expect(apart).toEqual([]);
 		// each rule that styles a span on a page as drawn here reaches one, so none passes for want of markup; the rest style a span only a script marks (`aria-expanded="true"`) or only some data draws
 		for (const is of [
-			'header > span',
 			'.scale > span',
 			'.ticks > span',
 			'.ticks > span[data-end]',

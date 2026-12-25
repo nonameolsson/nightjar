@@ -15,6 +15,7 @@ import type { Standing, StandingReason } from './standing.js';
 import type { Placed } from './ui-reasons.js';
 import {
 	DEFAULT_FLEET_LIMITS,
+	FLEET_SCRIPT,
 	fleetPanel,
 	toLookAtByRepo,
 	toLookAtOf,
@@ -23,6 +24,7 @@ import {
 	type FleetInput,
 	type FleetRepo
 } from './ui-fleet.js';
+import { TAKE_BACK_WORDS } from './ui-fleet-actions.js';
 import type { SweepRead } from './ui-sweeps.js';
 import { StatusFile, type Building } from './status.js';
 import { startUi, type Ui } from './ui.js';
@@ -1859,5 +1861,11 @@ describe('the Fleet over the Tracker, for a Feature closed on it', () => {
 		await vi.waitFor(async () => {
 			expect(lineOf(await get(), '20')).not.toBe('');
 		});
+	});
+});
+
+describe('the words of the Fleet’s script', () => {
+	it('hold those of Take it back, which it posts for the Go given from Today and the drawer', () => {
+		expect(FLEET_SCRIPT.source).toContain(`const TAKE_BACK = ${JSON.stringify(TAKE_BACK_WORDS)};`);
 	});
 });

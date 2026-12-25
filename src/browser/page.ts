@@ -448,6 +448,8 @@ function jumpTo(t: Element | null, e: MouseEvent): boolean {
 	const section = id && document.getElementById ? document.getElementById(id) : null;
 	if (!section) return true;
 	if (e.preventDefault) e.preventDefault();
+	// a row of Your move that stands behind its family's Show more
+	showRow(section);
 	bringIntoView(section);
 	if (section.focus) section.focus({ preventScroll: true });
 	return true;
@@ -687,7 +689,15 @@ function tick() {
 	}
 	for (const t of document.querySelectorAll<HTMLElement>('time[data-until]')) {
 		const until = t.dataset.until;
-		if (until !== undefined) t.textContent = countdown(Date.parse(until) - now);
+		if (until === undefined) continue;
+		const left = Date.parse(until) - now;
+		// in whole minutes where nothing hangs on the second, so the header does not count beside the person's work
+		t.textContent =
+			t.dataset.whole === undefined
+				? countdown(left)
+				: left > 60000
+					? String(Math.ceil(left / 60000)) + ' min'
+					: 'under a minute';
 	}
 }
 new EventSource('/events').onmessage = (e: MessageEvent<string>) => {

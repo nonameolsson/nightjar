@@ -2,6 +2,12 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-25 — Improved — Today says what to do first, and lets you take a Go back
+
+Read what to do before why on every row of Today, and take back a Go you gave too soon.
+
+**Take it back** stands on the line that replaces the row, and in the side panel, while the Feature waits in the Queue. What is held for safety comes first, the outlined button is the first step, and a row that needs no Go says what happens instead. A Pause is said once, a failed read is one short sentence you can open, and the header links to Done today. See [Today](docs/articles/ui.md#today).
+
 ## 2026-12-24 — Improved — A Feature's side panel leads with your move
 
 Open a Feature in `nightjar ui` and see every step it asks of you, numbered, with the buttons beside them and Give the Go last.

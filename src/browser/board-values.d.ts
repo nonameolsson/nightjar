@@ -13,6 +13,7 @@ declare const STARTS_FOLDED: string;
 // the Fleet's (src/ui-fleet.ts)
 declare const FLEET_STATES: readonly string[];
 declare const FLEET_RANGES: Readonly<Record<string, number>>;
+declare const TAKE_BACK: Readonly<{ button: string; done: string; failed: string }>;
 declare const FLEET_DONE: Readonly<Record<string, string>>;
 declare const FLEET_FAILED: Readonly<Record<string, string>>;
 declare const FLEET_BUTTON: Readonly<Record<string, string>>;

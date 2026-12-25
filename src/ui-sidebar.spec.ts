@@ -246,11 +246,14 @@ describe('the places of nightjar ui', () => {
 		const page = await get('/');
 		const heads = [
 			...page.matchAll(
-				/<span class="view-head" data-place="(\w+)" aria-hidden="true"><i><\/i>([^<]*)<\/span>/g
+				/<span class="view-head" data-place="(\w+)"><i aria-hidden="true"><\/i>([^<]*)<\/span>/g
 			)
 		];
 		expect(heads.map((m) => m[1])).toEqual(PLACES.slice(0, VIEWS.length));
 		expect(heads.map((m) => m[2])).toEqual(VIEWS);
+		// they are the page's one h1, with the repo beside it
+		expect(page.match(/<h1>/g)).toHaveLength(1);
+		expect(page).toMatch(/<header><h1><span class="view-head".*?<\/h1> <span class="repo">/);
 		expect(STYLE).toMatch(/^\.view-head \{[^}]*display: none;/m);
 		expect(STYLE).toContain('body:has(#panels[data-view="fleet"]) .view-head[data-place="fleet"]');
 	});
