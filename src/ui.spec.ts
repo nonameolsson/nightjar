@@ -7295,7 +7295,7 @@ describe('nightjar ui Logbook page', () => {
 		const page = drawn();
 		const order = [
 			'<h1>#261</h1>',
-			'<section class="lb-standing lb-is-done" aria-labelledby="lb-status"',
+			'<section class="lb-standing lb-is-neutral" aria-labelledby="lb-status"',
 			'<div class="lb-tabs" role="tablist" aria-label="The Logbook">',
 			'<div class="lb-panel" role="tabpanel" id="lb-summary" aria-labelledby="lb-summary-tab" tabindex="0"><p class="lb-figures">',
 			'<ol class="lb-story" aria-label="What happened">',
@@ -7312,7 +7312,8 @@ describe('nightjar ui Logbook page', () => {
 		});
 		expect(order).toEqual([...order].sort((a, b) => a - b));
 		expect(boxOf(page).text).toBe(
-			'Draft pull request ready Its Ticket is built, but 1 problem is left on the Review. Review pull request #9 (opens in a new tab) Nothing else waits on you.'
+			// this page reads no Code host, so it cannot call the draft ready
+			'Draft pull request opened Its Ticket is built, but 1 problem is left on the Review. Open pull request #9 (opens in a new tab) The pull request&#39;s state is not read yet.'
 		);
 		// each tab by its name, the entries with their number; the side card and the fold of the entries are gone
 		const tabs = [...page.matchAll(/<button type="button" role="tab"[^>]*>(.*?)<\/button>/g)];
@@ -7800,7 +7801,7 @@ describe('nightjar ui Logbook page', () => {
 					}
 				}
 			};
-			const page = () =>
+			const page = (read = code) =>
 				logbookPage(
 					readLogbook(root, '261'),
 					readFactory(root, { alive: () => alive }),
@@ -7809,8 +7810,28 @@ describe('nightjar ui Logbook page', () => {
 					undefined,
 					undefined,
 					['giveGo'],
-					code
+					read
 				);
+
+			it('says it closed, with nothing to review, where the Code host says it did not merge', () => {
+				seed();
+				const url = 'https://example.test/pull/9';
+				const shown = page({
+					...code,
+					cache: {
+						readAt: at.toISOString(),
+						open: [],
+						unsettled: [],
+						settled: { [url]: { feature: '261', state: 'closed', at: mergedAt } }
+					}
+				});
+				const { box, text: said } = boxOf(shown);
+				expect(said).toBe(
+					'Pull request closed Its pull request closed without merging. Nothing waits on you. Give the Go again if you want it built again.'
+				);
+				expect(box).not.toMatch(/<(?:button|a) /);
+				expect(summaryOf(shown).rows.at(-1)).toContain('Closed without merging');
+			});
 
 			it('leads with Merged and asks nothing, with no To settle tab for what the hand-back left', () => {
 				seed();

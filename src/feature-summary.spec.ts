@@ -366,6 +366,16 @@ describe('what counts as a problem', () => {
 		}
 	);
 
+	it('has the box and the pull request’s row agree that it closed without merging', () => {
+		const s = summary({
+			entries: logged([go, ...smooth('1'), approved, opened()]),
+			page: { pull: { closed: true } }
+		});
+		expect(s.status?.headline).toBe('Pull request closed');
+		expect(story(s).at(-1)).toBe('Pull request #240 [Closed without merging]');
+		expect(problems(s)).toEqual({ left: 0, solved: 0 });
+	});
+
 	it('counts a passing fault another try got past as solved', () => {
 		const s = summary({
 			entries: logged([go, ...smooth('1', '2'), opened()]),

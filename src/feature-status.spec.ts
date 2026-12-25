@@ -112,7 +112,7 @@ describe('how a Feature stands', () => {
 		const draft = logged(go, ...built('1'), ...built('2'), approved, opened);
 
 		it('is a draft to review, with the pull request as the move', () => {
-			expect(read(draft)).toEqual({
+			expect(read(draft, { pull: {} })).toEqual({
 				headline: 'Draft pull request ready',
 				why: 'Both Tickets are built, and the Review approved it.',
 				move: 'pull: Review pull request #240',
@@ -120,6 +120,33 @@ describe('how a Feature stands', () => {
 				toSettle: 0
 			});
 			expect(read(draft, { pull: { published: true } }).headline).toBe('Pull request ready');
+		});
+
+		it('says its state is not read yet, and never that it is ready, where the page has not read it', () => {
+			expect(read(draft)).toEqual({
+				headline: 'Draft pull request opened',
+				why: 'Both Tickets are built, and the Review approved it.',
+				move: 'pull: Open pull request #240',
+				after: "The pull request's state is not read yet.",
+				toSettle: 0
+			});
+			expect(statusOf(draft)?.mark).toBe('neutral');
+			expect(read(draft, { go: 'on' }).after).toBe(
+				"The Go is on: the next run builds it again. The pull request's state is not read yet."
+			);
+		});
+
+		it('says it closed without merging, with nothing to review', () => {
+			expect(read(draft, { pull: { closed: true } })).toEqual({
+				headline: 'Pull request closed',
+				why: 'Its pull request closed without merging.',
+				move: null,
+				after: 'Nothing waits on you. Give the Go again if you want it built again.',
+				toSettle: 0
+			});
+			expect(read(draft, { go: 'on', pull: { closed: true } }).after).toBe(
+				'The Go is on: the next run builds it again. Nothing waits on you.'
+			);
 		});
 
 		it.each([

@@ -14,6 +14,8 @@ In [`nightjar ui`](reference/cli.md#nightjar-ui), click a Feature's card on Toda
 
 The box on top says how the Feature stands, why, and what your next move is. It has one button at most, for that move, and says what comes after it. When nothing waits on you, it says so. The box stays there whichever tab you open.
 
+The box calls a draft ready only once the page has read the pull request from the Code host. Until then it says the state is not read yet. A pull request closed without merging says so, and there is nothing to review.
+
 Under it are the tabs:
 
 - **Summary** opens first. It tells [the whole story of the Feature](#what-the-summary-says), across every Build.

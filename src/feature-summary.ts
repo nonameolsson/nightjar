@@ -1344,7 +1344,12 @@ const STOP_SAID = {
 // How a part stands now, by what is still open on it and how it last ended
 function standingOf(
 	part: Part,
-	o: { readonly last: FoldedBuild | undefined; readonly merged: boolean; readonly draft: boolean }
+	o: {
+		readonly last: FoldedBuild | undefined;
+		readonly merged: boolean;
+		readonly closed: boolean;
+		readonly draft: boolean;
+	}
 ): { readonly state: RowState; readonly said: string } {
 	const open = part.items.filter((i) => leftOf(i) > 0);
 	const stop = open.map((i) => i.kind).find((k): k is keyof typeof STOP_SAID => k in STOP_SAID);
@@ -1388,6 +1393,7 @@ function standingOf(
 				: { state: 'neutral', said: 'Did not finish' };
 		case 'pull':
 			if (o.merged) return { state: 'done', said: 'Merged' };
+			if (o.closed) return { state: 'neutral', said: 'Closed without merging' };
 			if (!o.draft)
 				return stop === undefined ? { state: 'neutral', said: 'No draft yet' } : STOP_SAID[stop];
 			if (open.length === 0) return { state: 'done', said: 'Draft opened' };
@@ -1559,6 +1565,8 @@ export function featureSummary(input: SummaryInput): FeatureSummary {
 	if (!merged && last !== undefined && last.state !== 'building') telling.pullNow(input.page?.pull);
 	const { parts, pullUrl, current, reached } = telling;
 	const draft = pullUrl !== null;
+	// a build in flight opens it again, or another in its place
+	const closed = last?.state !== 'building' && input.page?.pull?.closed === true;
 	const live = last?.state === 'building' ? input.live : undefined;
 	const unreadable = (input.unreadable ?? 0) > 0;
 	// the Sessions that ran before the Logbook recorded anything, which it can say nothing of
@@ -1613,7 +1621,7 @@ export function featureSummary(input: SummaryInput): FeatureSummary {
 	}
 
 	const standing = (part: Part): Pick<StoryRow, 'state' | 'said' | 'since'> => {
-		const stands = standingOf(part, { last, merged, draft });
+		const stands = standingOf(part, { last, merged, closed, draft });
 		const built = part.kind === 'ticket' && (part.built || part.listed === true);
 		if (live !== undefined && part.key === working && !built)
 			return {

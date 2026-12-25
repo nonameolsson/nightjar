@@ -55,9 +55,11 @@ export interface PageKnows {
 	readonly asks?: boolean | undefined;
 	// what the person did on the last hand-back's steps
 	readonly settled?: Settled | undefined;
-	// the open pull request, as the Code host was last read
+	// the pull request, as the Code host was last read; left out while the page has not read its state
 	readonly pull?:
 		| {
+				// it closed without merging
+				readonly closed?: boolean | undefined;
 				readonly published?: boolean | undefined;
 				readonly conflict?: boolean | undefined;
 				readonly red?: boolean | undefined;
@@ -211,9 +213,25 @@ function yetLeft(rows: StatusInput['rows'], left: number): string {
 	return `, but 1 problem is left on ${named}`;
 }
 
+// What follows where the page has not read the pull request's state, in the words its cards have
+const NOT_READ = "The pull request's state is not read yet.";
+
 function drafted(o: StatusInput): Omit<FeatureStatus, 'toSettle' | 'settled'> {
 	const { figures, page, pullUrl } = o;
+	if (page.pull?.closed === true)
+		return {
+			mark: 'neutral',
+			headline: 'Pull request closed',
+			why: 'Its pull request closed without merging.',
+			move: null,
+			after:
+				page.go === 'on'
+					? `${ON} ${NOTHING}`
+					: `${NOTHING} Give the Go again if you want it built again.`
+		};
+	const unread = page.pull === undefined;
 	const trouble = pullTrouble(page.pull);
+	const ready = trouble === null && !unread;
 	const kind = page.pull?.published === true ? 'Pull request' : 'Draft pull request';
 	const tickets =
 		figures.of === null
@@ -242,20 +260,23 @@ function drafted(o: StatusInput): Omit<FeatureStatus, 'toSettle' | 'settled'> {
 					: 'Settle that before you merge it.'
 				: figures.left > 1
 					? 'The Summary says where.'
-					: 'Nothing else waits on you.';
+					: unread
+						? ''
+						: 'Nothing else waits on you.';
 	return {
-		mark: trouble === null ? 'done' : 'neutral',
-		headline: `${kind} ${trouble === null ? 'ready' : 'open'}`,
+		mark: ready ? 'done' : 'neutral',
+		// unread, only that a draft was opened is known
+		headline: `${kind} ${ready ? 'ready' : unread ? 'opened' : 'open'}`,
 		why: trouble?.why ?? built,
 		...(trouble === null ? {} : { fact: trouble.fact }),
 		move: linkable(pullUrl)
 			? {
 					kind: 'pull',
-					words: pullWords(trouble === null ? 'Review' : 'Open', pullUrl),
+					words: pullWords(ready ? 'Review' : 'Open', pullUrl),
 					url: pullUrl
 				}
 			: null,
-		after
+		after: unread ? `${after} ${NOT_READ}`.trim() : after
 	};
 }
 

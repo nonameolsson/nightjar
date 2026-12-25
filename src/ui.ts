@@ -5979,7 +5979,10 @@ export function logbookMain(
 			settled: settledOf(go),
 			pull:
 				read === undefined
-					? undefined
+					? // one no read has answered for stays undefined, and the box says so
+						settled?.state === 'closed'
+						? { closed: true }
+						: undefined
 					: {
 							published: read.draft === false,
 							conflict: read.conflict,
