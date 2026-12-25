@@ -685,7 +685,11 @@ entry('264', 66, {
 });
 entry('264', 66, { kind: 'setup', command: 'npm ci', ok: false });
 entry('264', 66, { kind: 'setup', command: 'npm ci', ok: true });
-entry('264', 65, { kind: 'ticketStarted', ticket: '1' });
+entry('264', 65, {
+	kind: 'ticketStarted',
+	title: 'Sign in through the company <IdP>',
+	ticket: '1'
+});
 entry('264', 60, { kind: 'ticketBuilt', commit: 'e21a5c4', ticket: '1' });
 entry('264', 57, {
 	kind: 'review',

@@ -197,7 +197,7 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			};
 		}
 		case 'ticketStarted':
-			return { line: 'Ticket started' };
+			return { line: `Ticket started${why(entry.title)}` };
 		case 'ticketBuilt':
 			return {
 				line: `Ticket built in commit ${entry.commit}${entry.alreadyDone === true ? ', already done on the branch' : ''}`

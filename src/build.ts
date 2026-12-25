@@ -2838,7 +2838,7 @@ class FeatureRun {
 	// The Ticket carries the working Signal from just before its build Session starts until it ends any way: built, handed back, paused or stopped.
 	private async buildTicket(ticket: Ticket): Promise<Step> {
 		this.place = { kind: 'ticket', ticket: ticket.id };
-		this.note({ kind: 'ticketStarted', ticket: ticket.id });
+		this.note({ kind: 'ticketStarted', ticket: ticket.id, title: ticket.title });
 		const before = await this.tree.head();
 		const faults = ticketFaults(ticket.body);
 		const takes = faults.length === 0 ? takesOfTicket(ticket, this.workflow?.workflow) : null;

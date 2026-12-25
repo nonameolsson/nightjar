@@ -130,6 +130,18 @@ describe('nightjar logbook FEATURE', () => {
 		]);
 	});
 
+	it("names a Ticket's title with its number where the start recorded one", async () => {
+		decided(0, { kind: 'ticketStarted', ticket: '2', title: 'Retry a `failed` payment' });
+		decided(1, { kind: 'ticketStarted', ticket: '3' });
+
+		expect(await runNightjar(['logbook', '1'], host(dir))).toBe(0);
+
+		expect(untimed(out.join('\n')).split('\n').slice(1)).toEqual([
+			'<time>  Ticket #2: Ticket started: Retry a `failed` payment',
+			'<time>  Ticket #3: Ticket started'
+		]);
+	});
+
 	it("prints a Review of two axes as one Review with a line for each axis: its outcome and cost, its issues and its Sessions' Transcripts", async () => {
 		const axis = (minute: number, which: 'standards' | 'spec', over: Partial<Entry>) =>
 			record(

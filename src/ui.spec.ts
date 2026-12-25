@@ -7371,6 +7371,16 @@ describe('nightjar ui Logbook page', () => {
 		);
 	});
 
+	it("names a Ticket's title with its number in the entries, as text, and an entry without one as before", () => {
+		note(1, { kind: 'ticketStarted', ticket: '266', title: 'Escape <b> & `code` in "names"' });
+		note(2, { kind: 'ticketStarted', ticket: '267' });
+		const page = drawn();
+		expect(page).toContain(
+			'Ticket #266: Ticket started: Escape &#60;b&#62; &#38; `code` in &#34;names&#34;</p>'
+		);
+		expect(page).toContain('Ticket #267: Ticket started</p>');
+	});
+
 	it("folds a red check's gate report, and the Review's issues, under the line that says what happened", () => {
 		seed();
 		const page = drawn();

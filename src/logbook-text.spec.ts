@@ -67,6 +67,10 @@ describe('decisionText', () => {
 				'Setup `npm ci` failed again because the check was red'
 			],
 			[{ kind: 'ticketStarted' }, 'Ticket started'],
+			[
+				{ kind: 'ticketStarted', title: 'Retry a failed payment' },
+				'Ticket started: Retry a failed payment'
+			],
 			[{ kind: 'ticketBuilt', commit: 'abc1234' }, 'Ticket built in commit abc1234'],
 			[
 				{ kind: 'ticketBuilt', commit: 'abc1234', alreadyDone: true },

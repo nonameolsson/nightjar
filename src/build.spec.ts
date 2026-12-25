@@ -2383,6 +2383,9 @@ describe('buildFeature', () => {
 		expect(world.host.pulls).toHaveLength(1);
 		expect(world.host.pulls[0]).toMatchObject({ head: 'factory/9-fix-the-typo', draft: true });
 		expect(refs(world)).toEqual(['#9']);
+		expect(world.logbook.all().filter((e) => e.kind === 'ticketStarted')).toMatchObject([
+			{ ticket: '9', title: 'Fix the typo' }
+		]);
 		expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['9']);
 		expect(world.tracker.signalsOf('9')).not.toContain('go');
 		expect(world.tracker.signalsOf('9')).not.toContain('working');
@@ -13868,6 +13871,10 @@ describe('the Logbook the build loop writes', () => {
 		expect(new Set(all.map((e) => e.feature))).toEqual(new Set(['1']));
 		expect(new Set(all.map((e) => e.at))).toEqual(new Set([at9]));
 		expect(entries(world, 'buildStarted')).toMatchObject([{ by: 'go', branch, workflow: null }]);
+		expect(entries(world, 'ticketStarted').map((e) => e.title)).toEqual([
+			'Share the function',
+			'Use it in marks'
+		]);
 		expect(entries(world, 'ticketBuilt').map((e) => e.commit)).toEqual(['1', '2']);
 		expect(entries(world, 'review')).toMatchObject([
 			{ verdict: 'approve', summary: 'Reads well.', issues: [] }

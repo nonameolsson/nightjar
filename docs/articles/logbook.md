@@ -87,6 +87,14 @@ Add [`--full`](reference/cli.md#nightjar-logbook) for each tool call's result.
 
 [`--follow`](reference/cli.md#nightjar-logbook) only reads: it never steers a Session. The command's flags and exit codes are in [its Reference entry](reference/cli.md#nightjar-logbook).
 
+When a Ticket starts, the entry names its number and its title, both here and under **Every entry** on the page:
+
+```text
+Ticket #43: Ticket started: Retry a failed payment
+```
+
+A Logbook written before Nightjar recorded titles shows `Ticket #43: Ticket started`.
+
 ## Where a Build ended
 
 A Build that Failed or was Handed back names the Session that ended it, and the tool call where it went wrong:

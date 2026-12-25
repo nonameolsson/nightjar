@@ -140,7 +140,8 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		end: z.enum(['merged', 'conflicts', 'none']),
 		base: z.string()
 	}),
-	z.object({ kind: z.literal('ticketStarted') }),
+	// a Ticket's build began; `title` is the Ticket's as the Tracker gave it then, left out of entries logged before titles were
+	z.object({ kind: z.literal('ticketStarted'), title: z.string().optional() }),
 	// the Ticket's one commit on the branch; `alreadyDone` when that commit has no change in it, because the branch already did the Ticket's work and the check was green on it
 	z.object({
 		kind: z.literal('ticketBuilt'),

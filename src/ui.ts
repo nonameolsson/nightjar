@@ -5723,7 +5723,8 @@ function logbookDecision(
 	ended?: EndedIn
 ): Html {
 	const said = decisionText(entry, links.signals);
-	let line = withCode(said.line);
+	// a Ticket's title is a person's text, so a backtick in it stays a backtick
+	let line = entry.kind === 'ticketStarted' ? escape(said.line) : withCode(said.line);
 	// the draft's address as a link, where the line names it
 	const at = entry.kind === 'pullOpened' && safeUrl(entry.url) ? said.line.indexOf(entry.url) : -1;
 	if (entry.kind === 'pullOpened' && at !== -1) {
