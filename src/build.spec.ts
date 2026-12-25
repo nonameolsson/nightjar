@@ -34,6 +34,22 @@ import {
 	writeMergedNote
 } from './build.js';
 import {
+	ALREADY_EVIDENCE,
+	answerAll,
+	askedOf,
+	baseTree,
+	deps,
+	reviewed,
+	setup,
+	stepDone,
+	untracked,
+	worldOf,
+	write,
+	type Ending,
+	type Work,
+	type World
+} from './fakes/build-world.js';
+import {
 	buildOne,
 	conflictsPass,
 	dryRun,
@@ -46,47 +62,33 @@ import {
 import { BuildFault, faultCause } from './fault.js';
 import { RateLimit } from './rate-limit.js';
 import type {
-	BuildOutcome,
 	BuildRequest,
-	ConflictsOutcome,
-	ConflictsRequest,
 	Ended,
 	FeedbackOutcome,
 	FeedbackRequest,
 	FixOutcome,
 	FixRequest,
-	JudgeOutcome,
-	JudgeRequest,
 	PreflightOutcome,
 	PreflightRequest,
 	ReviewOutcome,
 	ReviewRequest,
 	ReviewRoundOutcome,
-	ReviewRoundRequest,
-	StepOutcome,
-	StepRequest,
-	VerifierOutcome,
-	VerifierRequest
+	ReviewRoundRequest
 } from './coding-agent.js';
 import { codingAgent, type CodingAgent } from './coding-agent.js';
 import type { Session, SessionRequest } from './session.js';
 import type { Env } from './git.js';
-import { CHECK_OUTPUT, QUICK_OUTPUT } from './check.js';
-import { gateReport } from './gate.js';
+import { CHECK_OUTPUT } from './check.js';
 import { onTicket, TICKET_CHECK } from './ticket-check.js';
 import type { Choice, CodeHost, Feedback, Pull } from './code-host.js';
-import { FakeCodeHost, type FakeLineThread } from './fakes/code-host.js';
-import { fakeCapture, type FakeCapture } from './fakes/capture.js';
+import type { FakeLineThread } from './fakes/code-host.js';
 import { FOOTER } from './fakes/footer.js';
 import { endsWithFooter, footer, termLink, withoutTermLinks } from './footer.js';
-import { memoryLogbook, type MemoryLogbook } from './fakes/logbook.js';
-import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { ok } from './github/fake-gh.js';
 import { FakeGitHub } from './github/fake-github.js';
 import type { Tracker } from './tracker.js';
-import { memoryWorktrees, type MemoryWorktrees } from './fakes/worktree.js';
 import {
 	faultStep,
 	featureAfterRunStep,
@@ -110,31 +112,23 @@ import { tripwireCallEntry } from './ui-tripwire.js';
 import {
 	QUESTIONS_MARK,
 	SKIPPED_TEXT,
-	type Page,
 	type PreflightAnswer,
 	type Review,
 	type ReviewIssue,
 	type Settled
 } from './prompt.js';
 import { markPublishable, markPublished, publishMarkOf, publishedByNightjar } from './publish.js';
-import type { Entry, ModelUsage, Spend } from './spend.js';
+import type { Entry, ModelUsage } from './spend.js';
 import type { WorkflowConfig } from './workflow.js';
-import type { Served } from './serve.js';
-import type { Doing, Happened } from './status.js';
 import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
 import {
 	attemptBranch,
-	BASE_WORKTREE,
 	branchFor,
-	openBaseWorktree,
-	openWorktree,
 	takeBranch,
 	testsShownOf,
 	ticketAssumptionsOf,
 	type OpenWorktree
 } from './worktree.js';
-import { baseRuns, type BaseRuns } from './base-run.js';
-import { baseTurns, type BaseTurns } from './base-turns.js';
 import { BASE_RED_MARKER, reportBaseRuns } from './base-report.js';
 import { noteFor, type LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
@@ -143,161 +137,6 @@ import { baseLine, botPullMarker } from './base-line.js';
 
 // What the pull request says of each axis when only Spec ran, as the base branch of these worlds has no rules file.
 const SPEC_ONLY = (summary: string) => `**Standards**: ${SKIPPED_TEXT}\n\n**Spec**: ${summary}`;
-
-// What the scripted agent does with each Ticket's build, by the Ticket's id.
-// 'flaky' ends on a Passing fault `flaky` times, leaving a file, and then builds; 'down' does so every time; 'empty' says it built but writes no file
-type Act =
-	| 'build'
-	| 'ask'
-	| 'fail'
-	| 'flaky'
-	| 'down'
-	| 'lasting'
-	| 'lasting-other'
-	| 'empty'
-	// says the branch already does what the Ticket asks, with its evidence, and writes no file
-	| 'already'
-	// fails for a lasting reason whose message holds the output the agent printed
-	| 'noisy';
-
-// What the scripted agent gives as evidence when it says the branch already does what a Ticket asks.
-const ALREADY_EVIDENCE = 'src/escape.ts:3 exports escapeHtml, and src/escape.spec.ts holds it';
-
-// One piece of work the build loop asked the Coding agent for.
-type Work =
-	| BuildRequest
-	| FixRequest
-	| StepRequest
-	| FeedbackRequest
-	| ConflictsRequest
-	| ReviewRequest
-	| ReviewRoundRequest
-	| JudgeRequest
-	| PreflightRequest
-	| VerifierRequest;
-
-// How any kind of work can end besides its answer.
-type Ending = Ended & { readonly sessionId: string; readonly costUsd: number };
-
-interface World {
-	// whether its worktrees are real git; if not they are in memory, in `trees`
-	readonly git: boolean;
-	readonly trees: MemoryWorktrees;
-	readonly root: string;
-	// where its worktrees are made
-	readonly worktrees: string;
-	readonly env: Record<string, string | undefined>;
-	readonly tracker: FakeTracker;
-	readonly host: FakeCodeHost;
-	// what the loop records, in place of .factory/runs.jsonl
-	readonly spend: Spend;
-	// what the loop writes, in place of .factory/logbook/
-	readonly logbook: MemoryLogbook;
-	readonly asked: Work[];
-	// each check command run, with the folder it ran in
-	readonly checks: { readonly command: string; readonly cwd: string }[];
-	// the environment each check ran with
-	readonly checkEnvs: Env[];
-	readonly setups: { readonly command: string; readonly cwd: string; readonly env: Env }[];
-	// each quick command run, with its folder and environment
-	readonly quicks: { readonly command: string; readonly cwd: string; readonly env: Env }[];
-	// how each run of the quick command ends, the first run first; a run past the list is green
-	quickOk: (boolean | 'broken')[];
-	// the output a red quick command gives, read as a gate report that names the quick log; a short stand-in when unset
-	quickOutput?: string;
-	// each serve command started, and how many have been stopped
-	readonly serves: {
-		readonly command: string;
-		readonly cwd: string;
-		readonly port: number | null;
-	}[];
-	stopped: number;
-	serveOk: boolean;
-	// the screenshots the build asked for, and how the stand-in browser answers
-	readonly capture: FakeCapture;
-	// what the scripted agent does in a Workflow Step; the default builds nothing and holds
-	stepAgent: (req: StepRequest) => StepOutcome;
-	// what the scripted agent does in a fix round; the default says it fixed it
-	fixAgent: (req: FixRequest) => FixOutcome;
-	// what the scripted agent does in a Feedback round; the default changes a file and answers every piece
-	feedbackAgent: (req: FeedbackRequest) => FeedbackOutcome;
-	// whether a Feedback round leaves a changed file; the default does
-	feedbackWrites: boolean;
-	// what the scripted agent answers in a Conflict fix, after it wrote each conflicting file; the default says it resolved them
-	conflictsAgent: (req: ConflictsRequest) => ConflictsOutcome;
-	// what the scripted agent's Spec axis of the Review says; the default approves
-	reviewAgent: (req: ReviewRequest) => ReviewOutcome;
-	// what its Standards axis says; null, the default, is a base branch with no rules file, so the axis is skipped and starts no Session
-	standardsAgent: ((req: ReviewRequest) => ReviewOutcome) | null;
-	// what the scripted agent does in a Review round; the default changes a file and says it fixed the issues
-	reviewRoundAgent: (req: ReviewRoundRequest) => ReviewRoundOutcome;
-	// whether a Review round leaves a changed file; the default does
-	reviewRoundWrites: boolean;
-	// what the scripted judge of a Ticket's green Takes answers; the default names the last of them, at a cost of $0.50
-	judgeAgent: (req: JudgeRequest) => JudgeOutcome;
-	// what the scripted agent's Preflight answers; the default says buildable, at a cost of $0.40
-	preflightAgent: (req: PreflightRequest) => PreflightOutcome;
-	// whether the Preflight leaves a changed file; the default does not
-	preflightWrites: boolean;
-	// what the scripted Verifier answers: the specs it wrote and the criteria it skipped; the default writes none, at a cost of $0.30
-	verifyAgent: (req: VerifierRequest) => VerifierOutcome;
-	// the folders the Verifier's specs were staged in, each with its files
-	readonly staged: { readonly folder: string; readonly files: readonly string[] }[];
-	acts: Record<string, Act>;
-	// how many Passing faults a 'flaky' Ticket has before it builds
-	flaky: number;
-	// the waits the loop asked for between tries
-	readonly waits: number[];
-	// the tries each Ticket's build has had
-	readonly tries: Record<string, number>;
-	// the test the scripted agent says shows a Ticket's bug, by Ticket
-	tests: Record<string, string>;
-	// the pages the scripted agent says show a Ticket's work, by Ticket
-	pages: Record<string, Page[]>;
-	// the Assumptions the scripted agent names when it builds a Ticket, by Ticket
-	assumed: Record<string, string[]>;
-	// the test files, each with the criterion it shows, that the scripted agent names when it builds a Ticket and is asked to (`tests` of the request), by Ticket
-	shows: Record<string, { file: string; criterion: string }[]>;
-	// an end to give a piece of work in place of the scripted agent's answer
-	settle: (req: Work) => Ending | undefined;
-	// what every Session reports of the models it ran on, when set
-	models: readonly ModelUsage[] | undefined;
-	checkOk: boolean;
-	// what a red check prints, read by the real gate report with no gate set, or by the run's number (1 for the first check); unset, a red check reports one lint line
-	checkOutput: string | ((run: number) => string) | undefined;
-	// a red check and a red quick command whose whole output could not be saved to a file, so their results name none
-	outputUnsaved: boolean;
-	// a failing check that never ran, as a missing command makes
-	checkBroken: boolean;
-	// the run's Base runs, which two builds on one world share as two Slots do
-	readonly baseRuns: BaseRuns;
-	// the base worktree's turns, which the Base runs and the Proof runs share
-	readonly baseTurns: BaseTurns;
-	// the files a Ticket's build Session writes besides its own, by Ticket
-	writes: Record<string, string[]>;
-	// what a Proof run's command prints on the base, read as a red check's is; null, the default, is green
-	proofOutput: (command: string) => string | null;
-	// each Proof run's command on the base, with the files the base worktree held besides its commit as it ran
-	readonly proofRuns: {
-		readonly command: string;
-		readonly env: Record<string, string | undefined>;
-		readonly held: readonly string[];
-	}[];
-	// each check run in the base worktree, by its folder; never in `checks`
-	readonly baseChecks: string[];
-	// what the check prints on the base, read as a red check's is; unset, the base is green
-	baseOutput: string | undefined;
-	// the check on the base could not run
-	baseBroken: boolean;
-	// how setup ends in the base worktree
-	baseSetupOk: boolean;
-	setupOk: boolean;
-	// the Sessions this machine has not got, as a Session made on another machine is
-	readonly goneSessions: Set<string>;
-	// what the loop told .factory/status.json, in order
-	readonly doing: Doing[];
-	readonly happened: Happened[];
-}
 
 let base: string;
 let template: string | undefined;
@@ -343,48 +182,8 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(base, { recursive: true, force: true }));
 
-const stepDone = (
-	req: StepRequest,
-	over: Partial<Extract<StepOutcome, { kind: 'done' }>> = {}
-): StepOutcome => ({
-	kind: 'done',
-	summary: 'did it',
-	left: [],
-	untilHolds: true,
-	sessionId: req.sessionId,
-	costUsd: 1,
-	...over
-});
-
-// A Feedback round's answer that answers every piece it was given, at a cost of $2.
-const answerAll = (req: FeedbackRequest): FeedbackOutcome => ({
-	kind: 'answered',
-	summary: 'Answered the review.',
-	items: req.feedback.map((f) => ({ id: f.id, answered: true, note: `Changed it for ${f.id}.` })),
-	sessionId: req.sessionId,
-	costUsd: 2
-});
-
-// The Review's answer, at a cost of $0.50: an approve finds no issue, changes one nit unless `issues` says otherwise. Nightjar decides the verdict from the issues, whatever the answer's `verdict` says.
-const reviewed = (
-	req: ReviewRequest,
-	verdict: 'approve' | 'changes',
-	issues: Review['issues'] = verdict === 'approve'
-		? []
-		: [{ file: 'a.ts', line: 2, problem: 'nit', fix: 'agent' }]
-): ReviewOutcome => ({
-	kind: 'reviewed',
-	review: {
-		verdict,
-		summary: verdict === 'approve' ? 'Reads well.' : 'One bug.',
-		issues
-	},
-	sessionId: req.sessionId,
-	costUsd: 0.5
-});
-
 // A world whose worktrees are in memory: no git, so no folder either.
-const makeWorld = (): World => worldOf({ git: false, root: join(base, 'app'), env: {} });
+const makeWorld = (): World => worldOf({ git: false, root: join(base, 'app'), env: {}, dir: base });
 
 // A world over real git, for the specs about commits, discards and cleanup. A second one in a test needs a folder of its own: git's object files are read-only, so they cannot be copied over the first's.
 function makeGitWorld(dir = base): World {
@@ -403,408 +202,12 @@ function makeGitWorld(dir = base): World {
 	return worldOf({ git: true, root, env, dir });
 }
 
-function worldOf(o: {
-	git: boolean;
-	root: string;
-	env: Record<string, string | undefined>;
-	dir?: string;
-}): World {
-	const { root, env } = o;
-	const dir = o.dir ?? base;
-	const tracker = new FakeTracker('ann', () => new Date(2026, 9, 30, 8));
-	// these specs read the words of the Status note and the comments; the links to the Words page those add are `linkTerms`', which its own specs and 'links the first use of each term' below read from the comments as posted
-	const { note, said } = tracker;
-	tracker.note = (id) => {
-		const text = note(id);
-		return text === undefined ? text : withoutTermLinks(text);
-	};
-	tracker.said = (id) => said(id).map(withoutTermLinks);
-	// the Feature lists 3 first, but 3 waits for 2
-	tracker.add({
-		id: '1',
-		title: 'One escape',
-		assignees: ['ann'],
-		signals: ['go'],
-		children: ['3', '2']
-	});
-	tracker.add({ id: '2', title: 'Share the function', signals: ['ready'] });
-	tracker.add({ id: '3', title: 'Use it in marks', signals: ['ready'], blockedBy: ['2'] });
-	const host = new FakeCodeHost();
-	// the branch here fetches what the Code host holds
-	const trees = memoryWorktrees((branch) => host.branchMessages(branch));
-	const turns = baseTurns();
-	// a push brings the branch's commits to the Code host, oldest first
-	host.commitsAt = (folder) => [...trees.messages(folder)].reverse();
-	return {
-		git: o.git,
-		trees,
-		root,
-		worktrees: join(dir, 'worktrees'),
-		env,
-		tracker,
-		host,
-		spend: memorySpend(),
-		logbook: memoryLogbook(),
-		asked: [],
-		checks: [],
-		checkEnvs: [],
-		setups: [],
-		quicks: [],
-		quickOk: [],
-		serves: [],
-		stopped: 0,
-		serveOk: true,
-		capture: fakeCapture(),
-		stepAgent: (req) => stepDone(req),
-		fixAgent: (req) => ({ kind: 'fixed', summary: 'fixed', sessionId: req.resume, costUsd: 1 }),
-		feedbackAgent: (req) => answerAll(req),
-		conflictsAgent: (req) => ({
-			kind: 'resolved',
-			summary: 'Kept both sides.',
-			files: req.files,
-			sessionId: req.sessionId,
-			costUsd: 2
-		}),
-		reviewAgent: (req) => reviewed(req, 'approve'),
-		standardsAgent: null,
-		reviewRoundAgent: (req) => ({
-			kind: 'fixed',
-			summary: 'Fixed what the Review found.',
-			declined: [],
-			sessionId: req.sessionId,
-			costUsd: 2
-		}),
-		reviewRoundWrites: true,
-		feedbackWrites: true,
-		judgeAgent: (req) => ({
-			kind: 'picked',
-			winner: req.takes.at(-1)?.k ?? 0,
-			reason: 'It does all the Ticket asks.',
-			sessionId: req.sessionId,
-			costUsd: 0.5
-		}),
-		preflightAgent: (req) => ({
-			kind: 'answered',
-			answer: { answer: 'buildable' },
-			sessionId: req.sessionId,
-			costUsd: 0.4
-		}),
-		preflightWrites: false,
-		verifyAgent: (req) => ({
-			kind: 'answered',
-			answer: { specs: [], skipped: [] },
-			sessionId: req.sessionId,
-			costUsd: 0.3
-		}),
-		staged: [],
-		acts: {},
-		flaky: 1,
-		waits: [],
-		tries: {},
-		tests: {},
-		pages: {},
-		assumed: {},
-		shows: {},
-		settle: () => undefined,
-		models: undefined,
-		checkOk: true,
-		checkOutput: undefined,
-		outputUnsaved: false,
-		checkBroken: false,
-		baseRuns: baseRuns(undefined, turns),
-		baseTurns: turns,
-		writes: {},
-		proofOutput: () => null,
-		proofRuns: [],
-		baseChecks: [],
-		baseOutput: undefined,
-		baseBroken: false,
-		baseSetupOk: true,
-		setupOk: true,
-		goneSessions: new Set(),
-		doing: [],
-		happened: []
-	};
-}
-
-const askedOf = <K extends Work['kind']>(world: World, kind: K) =>
-	world.asked.filter((r): r is Extract<Work, { kind: K }> => r.kind === kind);
-
-function deps(world: World): Deps {
-	let id = 0;
-	const answer = <T>(req: Work, got: () => T): Promise<T | Ending> => {
-		world.asked.push(req);
-		const outcome = world.settle(req) ?? got();
-		return Promise.resolve(
-			world.models === undefined ? outcome : { ...outcome, models: world.models }
-		);
-	};
-	return {
-		tracker: world.tracker,
-		codeHost: world.host,
-		codingAgent: {
-			build: (req) =>
-				answer(req, (): BuildOutcome => {
-					const n = req.ticket.id;
-					const act = world.acts[n] ?? 'build';
-					// a note's Session may write only its note
-					const file = req.output === 'note' ? `docs/research/${n}.md` : `ticket-${n}.txt`;
-					if (act !== 'empty' && act !== 'already') write(world, req.at.folder, file);
-					for (const more of world.writes[n] ?? []) write(world, req.at.folder, more);
-					const { sessionId } = req;
-					if (act === 'ask') {
-						const questions = [{ question: 'Which file?', recommendation: 'marks.ts' }];
-						return { kind: 'questions', questions, sessionId, costUsd: 2 };
-					}
-					if (act === 'flaky' || act === 'down') {
-						const tried = (world.tries[n] = (world.tries[n] ?? 0) + 1);
-						if (act === 'down' || tried <= world.flaky) {
-							write(world, req.at.folder, 'half-done.txt');
-							return {
-								kind: 'failed',
-								why: `claude exited with code 1 and no result: overloaded, try ${String(tried)}`,
-								failure: 'passing',
-								sessionId,
-								costUsd: 1
-							};
-						}
-					}
-					if (act === 'noisy') {
-						return {
-							kind: 'failed',
-							why: 'claude exited with code 2\ntrace line 1\ntrace line 2',
-							failure: 'lasting',
-							sessionId,
-							costUsd: 1
-						};
-					}
-					if (act === 'lasting' || act === 'lasting-other') {
-						return {
-							kind: 'failed',
-							why: act === 'lasting' ? 'the login is rejected' : 'the disk is full',
-							failure: 'lasting',
-							sessionId,
-							costUsd: 1
-						};
-					}
-					if (act === 'fail') {
-						return {
-							kind: 'failed',
-							why: 'it reached its budget',
-							failure: 'budget',
-							sessionId,
-							costUsd: 15.2
-						};
-					}
-					const test = world.tests[n];
-					const pages = world.pages[n];
-					const assumptions = world.assumed[n];
-					const shows = req.tests === true ? world.shows[n] : undefined;
-					return {
-						kind: 'built',
-						summary: `Built #${n}`,
-						...(test === undefined ? {} : { test }),
-						...(pages === undefined ? {} : { pages }),
-						...(assumptions === undefined ? {} : { assumptions }),
-						...(shows === undefined ? {} : { tests: shows }),
-						...(act === 'already' ? { alreadyDone: ALREADY_EVIDENCE } : {}),
-						sessionId,
-						costUsd: 3
-					};
-				}),
-			fix: (req) => answer(req, () => world.fixAgent(req)),
-			step: (req) => answer(req, () => world.stepAgent(req)),
-			feedback: (req) =>
-				answer(req, () => {
-					if (world.feedbackWrites) write(world, req.at.folder, `feedback-${req.sessionId}.txt`);
-					return world.feedbackAgent(req);
-				}),
-			// the Session writes each conflicting file, as one that resolves it does
-			conflicts: (req) =>
-				answer(req, () => {
-					for (const file of req.files) write(world, req.at.folder, file);
-					return world.conflictsAgent(req);
-				}),
-			review: (req) => {
-				const agent = req.axis === 'standards' ? world.standardsAgent : world.reviewAgent;
-				// as the Coding agent does on a base branch with no rules file: no Session, nothing asked
-				if (agent === null) {
-					return Promise.resolve({ kind: 'skipped', sessionId: req.sessionId, costUsd: 0 });
-				}
-				return answer(req, () => agent(req));
-			},
-			reviewRound: (req) =>
-				answer(req, () => {
-					if (world.reviewRoundWrites) write(world, req.at.folder, `review-${req.sessionId}.txt`);
-					return world.reviewRoundAgent(req);
-				}),
-			judge: (req) => answer(req, () => world.judgeAgent(req)),
-			preflight: (req) =>
-				answer(req, () => {
-					if (world.preflightWrites) write(world, req.at.folder, 'preflight.txt');
-					return world.preflightAgent(req);
-				}),
-			verify: (req) => answer(req, () => world.verifyAgent(req))
-		},
-		// the Verifier's specs are staged in a folder the in-memory worktrees can copy from
-		stage: (files) => {
-			const folder = `${world.worktrees}/.stage-${String(world.staged.length + 1)}`;
-			for (const [file, text] of files) world.trees.write(folder, file, text);
-			world.staged.push({ folder, files: [...files.keys()] });
-			return Promise.resolve({ folder, remove: () => Promise.resolve() });
-		},
-		// whether the Feature's worktree holds a file, read from the adapter the world runs over
-		holds: (folder, file) =>
-			Promise.resolve(world.git ? existsSync(join(folder, file)) : world.trees.has(folder, file)),
-		// a Proof run's command, on the base; a green one keeps its output, as the real one does
-		runProof: (command, cwd, env) => {
-			const held = world.git ? untracked(world, cwd) : world.trees.left(cwd);
-			world.proofRuns.push({ command, env, held: [...held].sort() });
-			const output = world.proofOutput(command);
-			if (output === null) {
-				return Promise.resolve({ ok: true, tail: `The output:\n${command}: all passed` });
-			}
-			const red = gateReport(output, {}, () => null);
-			return Promise.resolve({ ok: false, tail: red.report, failing: red.failing });
-		},
-		runCheck: (command, cwd, env) => {
-			// the check knows the tree it runs in: the base worktree answers as the base does
-			if (cwd === baseTree(world)) {
-				world.baseChecks.push(cwd);
-				if (world.baseBroken) {
-					return Promise.resolve({ ok: false, tail: 'sh: tsc: command not found', broken: true });
-				}
-				if (world.baseOutput === undefined) return Promise.resolve({ ok: true, tail: '' });
-				const red = gateReport(world.baseOutput, {}, () => null, CHECK_OUTPUT);
-				return Promise.resolve({
-					ok: false,
-					tail: red.report,
-					fingerprint: red.fingerprint,
-					failing: red.failing
-				});
-			}
-			world.checks.push({ command, cwd });
-			world.checkEnvs.push(env);
-			if (world.checkBroken) {
-				return Promise.resolve({ ok: false, tail: 'sh: tsc: command not found', broken: true });
-			}
-			if (!world.checkOk && world.checkOutput !== undefined) {
-				const output =
-					typeof world.checkOutput === 'function'
-						? world.checkOutput(world.checks.length)
-						: world.checkOutput;
-				const red = gateReport(output, {}, () => null, CHECK_OUTPUT);
-				return Promise.resolve({
-					ok: false,
-					tail: red.report,
-					excerpt: red.excerpt,
-					fingerprint: red.fingerprint,
-					failing: red.failing,
-					...(world.outputUnsaved ? {} : { saved: CHECK_OUTPUT }),
-					...(red.cut ? { cut: true as const } : {})
-				});
-			}
-			const tail = `lint: 1 problem (run ${String(world.checks.length)})`;
-			return Promise.resolve({ ok: world.checkOk, tail });
-		},
-		runQuick: (command, cwd, env) => {
-			world.quicks.push({ command, cwd, env });
-			const ok = world.quickOk[world.quicks.length - 1] ?? true;
-			if (ok === 'broken') {
-				return Promise.resolve({ ok: false, tail: 'sh: tsc: command not found', broken: true });
-			}
-			if (!ok && world.quickOutput !== undefined) {
-				const red = gateReport(world.quickOutput, {}, () => null, QUICK_OUTPUT);
-				return Promise.resolve({
-					ok: false,
-					tail: red.report,
-					...(world.outputUnsaved ? {} : { saved: QUICK_OUTPUT }),
-					...(red.cut ? { cut: true as const } : {})
-				});
-			}
-			const tail = `src/a.ts(1,1): error TS2322 (quick run ${String(world.quicks.length)})`;
-			return Promise.resolve(ok ? { ok: true, tail: '' } : { ok: false, tail });
-		},
-		runSetup: (command, cwd, env) => {
-			world.setups.push({ command, cwd, env });
-			const ok = cwd === baseTree(world) ? world.baseSetupOk : world.setupOk;
-			return Promise.resolve({ ok, tail: 'deps: registry unreachable' });
-		},
-		capture: world.capture.capture,
-		serve: (command, cwd, _env, port): Promise<Served> => {
-			world.serves.push({ command, cwd, port });
-			if (!world.serveOk) return Promise.resolve({ ok: false, tail: 'port already in use' });
-			return Promise.resolve({
-				ok: true,
-				stop: () => {
-					world.stopped += 1;
-					return Promise.resolve();
-				}
-			});
-		},
-		spend: world.spend,
-		logbook: world.logbook,
-		openWorktree: world.git ? openWorktree : world.trees.open,
-		openBaseWorktree: world.git ? openBaseWorktree : world.trees.openBase,
-		baseRuns: world.baseRuns,
-		baseTurns: world.baseTurns,
-		sleep: (ms) => {
-			world.waits.push(ms);
-			return Promise.resolve();
-		},
-		now: () => new Date(2026, 9, 30, 9),
-		newId: () => `session-${String((id += 1))}`,
-		sessionExists: (sid) => !world.goneSessions.has(sid),
-		say: () => undefined,
-		status: {
-			doing: (d) => world.doing.push(d),
-			finished: () => undefined,
-			happened: (h) => world.happened.push(h),
-			codeMoved: () => undefined,
-			refreshed: () => undefined
-		}
-	};
-}
-
-const setup = (world: World, over: Partial<Setup> = {}): Setup => ({
-	root: world.root,
-	repo: 'o/r',
-	worktrees: world.worktrees,
-	baseBranch: 'main',
-	check: 'make check',
-	allowedCommands: ['make test', 'make lint *'],
-	allowApiKey: false,
-	env: world.env,
-	limits: LIMITS,
-	signals: DEFAULT_SIGNAL_NAMES,
-	...over
-});
-
 const git = (world: World, cwd: string, ...args: string[]) =>
 	execFileSync('git', ['-C', cwd, ...args], { env: world.env, encoding: 'utf8' }).trim();
 
 const tree = () => join(base, 'worktrees', '1-one-escape');
 
-// the base worktree, where a Base run checks the base commit
-const baseTree = (world: World) => join(world.worktrees, BASE_WORKTREE);
-
-// What a scripted Session does in the worktree, and what a spec reads of it, over either adapter.
-function write(world: World, folder: string, file: string): void {
-	if (world.git) {
-		mkdirSync(join(folder, file, '..'), { recursive: true });
-		writeFileSync(join(folder, file), 'work\n');
-	} else world.trees.write(folder, file);
-}
-
-// The files a real worktree holds that its commit does not, as git lists them.
-function untracked(world: World, folder: string): string[] {
-	const out = execFileSync('git', ['-C', folder, 'ls-files', '--others', '--exclude-standard'], {
-		env: world.env,
-		encoding: 'utf8'
-	});
-	return out.split('\n').filter(Boolean);
-}
-
+// What a spec reads of the worktree, over either adapter.
 function has(world: World, file: string): boolean {
 	return world.git ? existsSync(join(tree(), file)) : world.trees.has(tree(), file);
 }
@@ -3982,40 +3385,6 @@ describe('buildFeature', () => {
 		]);
 	});
 
-	it('counts a difference in timings alone as the same failure', async () => {
-		const world = makeWorld();
-		world.checkOk = false;
-		// no test or stage is named, so the end of the output is the fingerprint, and the time is not part of it
-		world.checkOutput = (run) =>
-			`build failed\nfinished in ${String(run * 3)}.4s at 10:0${String(run)}`;
-		await buildFeature(deps(world), setup(world), '1');
-
-		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1]);
-		expect(stops(world)).toMatchObject([{ cause: 'same failure', rounds: 1 }]);
-	});
-
-	it('goes on with a round after one that changed the failure, until the same failure comes twice', async () => {
-		const world = makeWorld();
-		world.checkOk = false;
-		// a fails before round 1, b after it, b again after round 2
-		world.checkOutput = (run) => failingTest(run === 1 ? 'a' : 'b', `${String(run)}.0s`);
-		await buildFeature(deps(world), setup(world), '1');
-
-		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1, 2]);
-		expect(world.checks).toHaveLength(3);
-		expect(stops(world)).toMatchObject([{ cause: 'same failure', rounds: 2, limit: 3, spent: 5 }]);
-	});
-
-	it('goes on through every round while each leaves another tail, and then the round count ends them', async () => {
-		const world = makeWorld();
-		world.checkOk = false;
-		world.checkOutput = (run) => `build failed\nerror number ${String(run)} in the build`;
-		await buildFeature(deps(world), setup(world), '1');
-
-		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1, 2, 3]);
-		expect(stops(world)).toMatchObject([{ cause: 'round count', rounds: 3, limit: 3 }]);
-	});
-
 	// The check as a spec scripts it: the world's red result, but green on each run `green` says yes to (the first run is 1); `seen` is how many Sessions had been asked when each check ran.
 	const checking = (world: World, green: (run: number) => boolean) => {
 		const inner = deps(world);
@@ -4100,71 +3469,6 @@ describe('buildFeature', () => {
 		// the round counts, and the stop names why the rounds ended
 		expect(stops(world)).toMatchObject([{ cause: 'same failure', rounds: 1, limit: 3 }]);
 		expect(world.host.pulls[0]?.body).not.toContain('The check had a flake');
-	});
-
-	it('names only the tests outside the change when the re-run is red on some inside it too, and runs no re-run when one is inside from the first', async () => {
-		const inside = makeWorld();
-		inside.checkOk = false;
-		inside.checkOutput = [failingTest('a'), failingTest('other', '1.0s', OTHER)].join('\n');
-		await buildFeature(deps(inside), setup(inside), '1');
-
-		// ticket-2.txt is the file the Session wrote: a test in it may be the Feature's own
-		expect(askedOf(inside, 'fix').map((f) => [f.round, f.outside])).toEqual([[1, undefined]]);
-		expect(inside.checks).toHaveLength(2);
-		expect(flakes(inside)).toEqual([]);
-
-		// a re-run that went red on a test in the Feature's change lists only the others
-		const again = makeWorld();
-		again.checkOk = false;
-		again.checkOutput = (run) =>
-			run === 1
-				? failingTest('other', '1.0s', OTHER)
-				: [failingTest('a'), failingTest('other', '1.0s', OTHER)].join('\n');
-		await buildFeature(deps(again), setup(again), '1');
-		expect(askedOf(again, 'fix')[0]?.outside).toEqual([OTHER_TEST]);
-	});
-
-	it('runs no re-run when the check names no failing test, or names one whose file it does not give', async () => {
-		const none = makeWorld();
-		none.checkOk = false;
-		none.checkOutput = (run) => `build failed\nerror number ${String(run)} in the build`;
-		await buildFeature(deps(none), setup(none), '1');
-		expect(fixRoundsOf(none)).toEqual([1, 2, 3]);
-		expect(none.checks).toHaveLength(4);
-
-		const nameless = makeWorld();
-		nameless.checkOk = false;
-		nameless.checkOutput = (run) => ` FAIL  works > ${String(run)}\nAssertionError: no`;
-		await buildFeature(deps(nameless), setup(nameless), '1');
-		expect(fixRoundsOf(nameless)).toEqual([1, 2, 3]);
-		expect(nameless.checks).toHaveLength(4);
-		expect(askedOf(nameless, 'fix').map((f) => f.outside)).toEqual([
-			undefined,
-			undefined,
-			undefined
-		]);
-		expect(flakes(nameless)).toEqual([]);
-	});
-
-	it('runs no re-run on a check that could not run', async () => {
-		const world = makeWorld();
-		world.checkBroken = true;
-		await buildFeature(deps(world), setup(world), '1');
-		expect(world.checks).toHaveLength(1);
-		expect(flakes(world)).toEqual([]);
-	});
-
-	it('runs the re-run once for the work, not before each round', async () => {
-		const world = makeWorld();
-		world.checkOk = false;
-		// another test fails after each round, always outside the change
-		world.checkOutput = (run) => failingTest(`t${String(run)}`, '1.0s', OTHER);
-		await buildFeature(deps(world), setup(world), '1');
-
-		// check 1, its re-run, then one check per round; the re-run's report is round 1's
-		expect(fixRoundsOf(world)).toEqual([1, 2, 3]);
-		expect(world.checks).toHaveLength(5);
-		expect(askedOf(world, 'fix')[0]?.tail).toContain('t2 > works');
 	});
 
 	it('reads the branch’s changed files over real git, a Session’s new file counting as the Feature’s change', async () => {
@@ -4327,19 +3631,6 @@ describe('buildFeature', () => {
 			expect(round?.outside).toBeUndefined();
 			expect(world.baseChecks).toHaveLength(1);
 			expect(stops(world)).toMatchObject([{ cause: 'same failure', rounds: 1, ticket: '3' }]);
-		});
-
-		it('runs no Base run on a check that names no failing test, or one in the Feature’s change', async () => {
-			const none = makeWorld();
-			red(none, 'build failed\nno test named');
-			await buildFeature(deps(none), setup(none), '1');
-			expect(none.baseChecks).toEqual([]);
-
-			const inside = makeWorld();
-			red(inside, failingTest('a'));
-			await buildFeature(deps(inside), setup(inside), '1');
-			expect(inside.baseChecks).toEqual([]);
-			expect(baseRunsOf(inside)).toEqual([]);
 		});
 
 		it.each([
@@ -5414,49 +4705,6 @@ describe('buildFeature', () => {
 				expect(proofsOf(world)[0]?.files).toContainEqual({ file: E2E, verdict: 'not proven' });
 			});
 		});
-	});
-
-	it('writes no stop when the fix rounds end on a green check, or on a check that could not run', async () => {
-		const mended = makeWorld();
-		mended.checkOk = false;
-		mended.fixAgent = (req) => {
-			mended.checkOk = true;
-			return { kind: 'fixed', summary: 'fixed', sessionId: req.resume, costUsd: 1 };
-		};
-		await buildFeature(deps(mended), setup(mended), '1');
-		expect(stops(mended)).toEqual([]);
-
-		const broken = makeWorld();
-		broken.checkBroken = true;
-		await buildFeature(deps(broken), setup(broken), '1');
-		expect(stops(broken)).toEqual([]);
-	});
-
-	it('names no file for the check reader when the report holds the whole of a short red output', async () => {
-		const world = makeWorld();
-		world.checkOk = false;
-		world.checkOutput = ' FAIL  src/a.spec.ts > a > adds\nAssertionError: expected 3 to be 4';
-		await buildFeature(deps(world), setup(world), '1');
-
-		const [first] = askedOf(world, 'fix');
-		expect(first).toBeDefined();
-		expect(first).not.toHaveProperty('whole');
-	});
-
-	it('names no file for the check reader when the report cut the output and the whole of it was not saved', async () => {
-		const world = makeWorld();
-		world.checkOk = false;
-		world.outputUnsaved = true;
-		world.checkOutput = [
-			...Array.from({ length: 3000 }, (_, i) => `  build line ${String(i + 1)} ${'x'.repeat(40)}`),
-			' FAIL  src/a.spec.ts > a > adds',
-			'AssertionError: expected 3 to be 4'
-		].join('\n');
-		await buildFeature(deps(world), setup(world), '1');
-
-		const [first] = askedOf(world, 'fix');
-		expect(first?.tail).toMatch(/lines cut from the middle/);
-		expect(first).not.toHaveProperty('whole');
 	});
 
 	it("gives a fix round the check's head, tail and error blocks, and the draft a short excerpt naming the files", async () => {
@@ -16946,58 +16194,6 @@ describe('Quick rounds', () => {
 		expect(world.trees.subjects(tree())).toEqual([]);
 	});
 
-	describe('hands a Quick round the quick log for the check reader', () => {
-		const quickRounds = (world: World) =>
-			askedOf(world, 'fix').filter((r) => r.quick !== undefined);
-		const fixed = (world: World) => {
-			world.fixAgent = (req) => ({
-				kind: 'fixed',
-				summary: 'fixed',
-				sessionId: req.resume,
-				costUsd: 1
-			});
-		};
-
-		it('when its report cut the output', async () => {
-			const world = makeWorld();
-			world.quickOk = [false];
-			world.quickOutput = Array.from(
-				{ length: 3000 },
-				(_, i) => `error line ${String(i)} ${'x'.repeat(40)}`
-			).join('\n');
-			fixed(world);
-			await buildFeature(ran(world).deps, quickSetup(world), '1');
-
-			expect(quickRounds(world)[0]?.whole).toBe(QUICK_OUTPUT);
-		});
-
-		it('not when its report cut the output and the whole of it was not saved', async () => {
-			const world = makeWorld();
-			world.quickOk = [false];
-			world.outputUnsaved = true;
-			world.quickOutput = Array.from(
-				{ length: 3000 },
-				(_, i) => `error line ${String(i)} ${'x'.repeat(40)}`
-			).join('\n');
-			fixed(world);
-			await buildFeature(ran(world).deps, quickSetup(world), '1');
-
-			expect(quickRounds(world)[0]?.tail).toMatch(/lines cut from the middle/);
-			expect(quickRounds(world)[0]).not.toHaveProperty('whole');
-		});
-
-		it('not when its report holds the whole output', async () => {
-			const world = makeWorld();
-			world.quickOk = [false];
-			world.quickOutput = 'error line 1';
-			fixed(world);
-			await buildFeature(ran(world).deps, quickSetup(world), '1');
-
-			expect(quickRounds(world)).toHaveLength(1);
-			expect(quickRounds(world)[0]).not.toHaveProperty('whole');
-		});
-	});
-
 	const stops = (world: World) => world.logbook.all().filter((e) => e.kind === 'fixStopped');
 
 	describe('after every other Session the check follows', () => {
@@ -17033,34 +16229,6 @@ describe('Quick rounds', () => {
 			]);
 			expect(stops(world)).toEqual([]);
 			expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
-		});
-
-		it('holds a piece of work to 2 Quick rounds in all, one after its build and one after a fix round counting together', async () => {
-			const world = makeWorld();
-			world.checkOk = false;
-			// red after the build, green, red after fix round 1 and still red after its Quick round
-			world.quickOk = [false, true, false, false];
-			const run = ran(world);
-			await buildFeature(run.deps, quickSetup(world), '1');
-
-			expect(quickRounds(world).map((f) => f.round)).toEqual([1, 2]);
-			expect(fixRounds(world).map((f) => f.round)).toEqual([1, 2, 3]);
-			expect(run.order).toEqual([
-				...['quick', 'quick', 'check'],
-				...['quick', 'quick', 'check'],
-				...['quick', 'check', 'quick', 'check']
-			]);
-			// the quick command that stayed red leads the report of the fix round the check after it began
-			const [first, second, third] = fixRounds(world).map((f) => f.tail);
-			expect(first).toBe('lint: 1 problem (run 1)');
-			expect(second).toMatch(/^## The quick command, `npm run typecheck`, still fails/);
-			expect(second).toContain('error TS2322 (quick run 4)');
-			expect(second).toContain('lint: 1 problem (run 2)');
-			expect(third).toBe('lint: 1 problem (run 3)');
-			expect(world.logbook.all().filter((e) => e.kind === 'quickRed')).toMatchObject([
-				{ round: 1, rounds: 2 },
-				{ round: 2, rounds: 2 }
-			]);
 		});
 
 		it('runs the quick command after a Step round, and a red one starts a Quick round in the Step’s Session', async () => {
@@ -19357,6 +18525,20 @@ describe('a Tripwire a person kept or undid on the Feature page', () => {
 
 		expect(world.baseChecks).toHaveLength(1);
 		expect(handedCauses(world)).toEqual(['tripwire']);
+	});
+
+	it('hands the Feature back when the undo fails a test the base passes, beside one it fails', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const { again, content } = await handedBack(world);
+		call(world, 'undo', content);
+		world.checkOk = false;
+		world.baseOutput = ' FAIL  src/base.spec.ts > is red on the base\n';
+		world.checkOutput = `${world.baseOutput} FAIL  src/own.spec.ts > is the Feature's\n`;
+
+		await again();
+
+		expect(world.baseChecks).toHaveLength(1);
+		expect(handedCauses(world)).toEqual(['tripwire', 'check']);
 	});
 
 	it('undoes the file once: the build after the undo landed makes no second commit', async () => {
