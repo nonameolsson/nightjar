@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+	allEntries,
 	byRelease,
+	readChangelogSources,
 	entryAnchor,
 	excuseIn,
 	linkIssues,
@@ -73,8 +74,8 @@ describe('readChangelog', () => {
 		expect(read(TOP)).toEqual([]);
 	});
 
-	it('reads the real CHANGELOG.md with no fault', () => {
-		expect(() => readChangelog('CHANGELOG.md', readFileSync('CHANGELOG.md', 'utf8'))).not.toThrow();
+	it('reads the real CHANGELOG.md and entry files with no fault', () => {
+		expect(() => allEntries(readChangelogSources('.'))).not.toThrow();
 	});
 
 	describe('fails, with the file and line,', () => {
@@ -280,7 +281,9 @@ describe('byRelease', () => {
 		lead: [],
 		rest: [],
 		pointer: null,
-		line: 1
+		file: 'CHANGELOG.md',
+		line: 1,
+		markdown: ''
 	});
 	const groups = (entries: ChangelogEntry[]) =>
 		byRelease(entries).map((g) => [g.version, g.entries.map((e) => e.name)]);

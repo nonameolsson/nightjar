@@ -177,6 +177,7 @@ describe('nightjar ui', () => {
 		});
 		await listening();
 		const url = `http://127.0.0.1:${String(servedPort())}`;
+		// the first drawing of the page reads the repo, which has taken more than 10 s in a full run of the check
 		await vi.waitFor(
 			async () => expect(await (await fetch(`${url}/`)).text()).toContain('data-smake="1"'),
 			BUSY

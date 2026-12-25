@@ -6233,16 +6233,16 @@ export async function workflowsPage(
 	});
 }
 
-// `/changelog`: the CHANGELOG.md shipped with this Nightjar, grouped by release, read again on every request; no live state, so no event stream. `text` stands in for the file, null for one the install lacks.
+// `/changelog`: the Changelog shipped with this Nightjar, grouped by release, read again on every request; no live state, so no event stream. `changelog` stands in for its files (a text is CHANGELOG.md alone), null for an install that lacks it.
 export function changelogPage(
 	links: Links = NO_LINKS,
 	counts: SideCounts = NO_SIDE_COUNTS,
-	text: string | null = shippedChangelog()
+	changelog: Parameters<typeof changelogMain>[0] = shippedChangelog()
 ): string {
 	return shell(
 		'nightjar: Changelog',
 		html`Changelog`,
-		changelogMain(text, RUNNING, shippedHandbook()),
+		changelogMain(changelog, RUNNING, shippedHandbook()),
 		links,
 		{ place: 'changelog', counts, help: { place: 'changelog', from: CHANGELOG_PATH } }
 	);

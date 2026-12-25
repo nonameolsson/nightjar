@@ -2,14 +2,6 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
-## 2026-12-25 — Fixed — A merge conflict that is gone no longer asks for you
-
-See in `nightjar ui` a merge conflict only while there is one for you to resolve.
-
-Once your Code host says a pull request no longer conflicts, the page stops asking you to resolve it or to give the Go for it. Anything else the Feature asks of you stays. A draft that conflicts again after its last Conflict fix is now handed back saying just that, not that Nightjar could not resolve it. See [when a merge conflict is gone](docs/articles/ui.md#when-a-merge-conflict-is-gone).
-
-Feature: #1481.
-
 ## 2026-12-25 — Improved — Today says what to do first, and lets you take a Go back
 
 Version: 0.10.10
