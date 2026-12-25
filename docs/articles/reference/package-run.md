@@ -139,7 +139,7 @@ type BuildOutcome =
 
 ### `BuildState`
 
-Where a Build is: waiting for a Slot, in one, or how it ended (GLOSSARY.md: Build). Handed back means it ended with needs info or needs a person, or a person pushed to its branch first; Draft opened, that it ended with a draft pull request pushed or updated; Stopped, that a person stopped it and nothing else; Paused, that a Pause ended it. Whether the draft merged is the Feature's Standing, never the Build's.
+Where a Build is: waiting for a Slot, in one, or how it ended (GLOSSARY.md: Build). Handed back means it ended with needs info or needs a person, or a person pushed to its branch first; Draft opened, that it ended with a draft pull request pushed or updated; Stopped, that a person stopped it, or merged its pull request or closed its Feature while it ran; Paused, that a Pause ended it. Whether the draft merged is the Feature's Standing, never the Build's.
 
 ```ts
 type BuildState =

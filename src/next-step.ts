@@ -277,6 +277,12 @@ export const mergedStep = (): NextStep => [
 	'Nothing left to do: the pull request is merged, and Nightjar leaves this Feature alone.'
 ];
 
+// A Feature a person closed while a run built it, so it got no draft: nothing is left to do, unless they want the work after all.
+export const closedStep = (n: SignalNames): NextStep => [
+	'Nothing to do if you closed this Feature on purpose: Nightjar leaves it alone.',
+	`To have it built after all, reopen it, then add ${tag(n.go)} to it ${KEEP}. Nightjar goes on from the branch.`
+];
+
 // A run that paused for a reason of the machine or the plan: the Go stays on the Feature, so the person has nothing to do. `retries` when the run tries the Feature again on its own, at the time the Status note gives.
 export const pausedStep = (retries: boolean): NextStep => [
 	retries

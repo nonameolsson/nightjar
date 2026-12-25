@@ -660,8 +660,8 @@ async function runBuild(
 		own.abort();
 		return true;
 	};
-	// One Slot's work on a Feature in `work`'s repo, under a stop of its own. Work a Stop ended leaves the Feature waiting on the person: needs a person on, and the Go and working off, so it neither builds again nor falls back to the Shelf; its Logbook records the Stop (the build loop writes that entry, as it does for Ctrl-C). The Tickets it committed stay on the branch, and the Session's uncommitted work is thrown away, as on any stop.
-	const inSlot = async <O extends { readonly kind: string }>(
+	// One Slot's work on a Feature in `work`'s repo, under a stop of its own. Work a Stop ended leaves the Feature waiting on the person: needs a person on, and the Go and working off, so it neither builds again nor falls back to the Shelf; its Logbook records the Stop (the build loop writes that entry, as it does for Ctrl-C). The Tickets it committed stay on the branch, and the Session's uncommitted work is thrown away, as on any stop. A Feature whose pull request merged, or that was closed, before the Stop (`by`) waits on no one, and its build already let go of it.
+	const inSlot = async <O extends { readonly kind: string; readonly by?: string }>(
 		feature: ItemId,
 		work: RepoWork,
 		run: (signal: AbortSignal) => Promise<O>
@@ -672,6 +672,7 @@ async function runBuild(
 			slotStops.delete(feature)
 		);
 		if (!own.signal.aborted || stop.signal.aborted || got.kind !== 'stopped') return got;
+		if (got.by !== undefined) return got;
 		const note = noteFor(work.deps.logbook, feature, clock);
 		const tracker = adapters.tracker;
 		try {

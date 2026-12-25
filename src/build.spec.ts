@@ -82,6 +82,9 @@ import { endsWithFooter, footer, termLink, withoutTermLinks } from './footer.js'
 import { memoryLogbook, type MemoryLogbook } from './fakes/logbook.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
+import { GitHubCodeHost } from './github/code-host.js';
+import { ok } from './github/fake-gh.js';
+import { FakeGitHub } from './github/fake-github.js';
 import type { Tracker } from './tracker.js';
 import { memoryWorktrees, type MemoryWorktrees } from './fakes/worktree.js';
 import {
@@ -100,6 +103,7 @@ import { pauseWords } from './limit.js';
 import { readStatusNote, STATE_WORDS, statusNoteText, untilText } from './status-note.js';
 import { tickSteps } from './step-ticks.js';
 import { foldBuilds } from './builds.js';
+import { STOPPED_BY } from './standing.js';
 import { tripwireCallEntry } from './ui-tripwire.js';
 import {
 	QUESTIONS_MARK,
@@ -1220,6 +1224,336 @@ describe('setup again on the first red check', () => {
 		const world = makeWorld();
 		await buildFeature(deps(world), WITH_SETUP(world), '1');
 		expect(world.setups).toHaveLength(1);
+	});
+});
+
+// A person merged the Feature's pull request, or closed it or the Feature, while a Session of the run was still going.
+describe('a Feature a person merged or closed while the run built it', () => {
+	const BRANCH = 'factory/1-one-escape';
+
+	// the world's runs with the fake GitHub as their Code host
+	function overGitHub(world: World) {
+		const github = new FakeGitHub('o/r', 'ann');
+		// so what ann says on the pull request is trusted
+		github.grant('ann', 'write');
+		const pushes: (readonly string[])[] = [];
+		const host = new GitHubCodeHost('o/r', github.gh, (args) => {
+			if (args[0] === 'push') pushes.push(args);
+			return Promise.resolve(ok(''));
+		});
+		const d = { ...deps(world), codeHost: host };
+		return {
+			github,
+			host,
+			pushes,
+			run: (over: Partial<Setup> = {}) => buildFeature(d, setup(world, over), '1')
+		};
+	}
+
+	// Feature 1 in a draft pull request with a line comment to answer, and the Go given again
+	async function asked(world: World) {
+		const on = overGitHub(world);
+		await on.run();
+		const pull = await on.host.openPull(BRANCH);
+		if (pull === null) throw new Error('no draft was opened');
+		const comment = on.github.lineComment(pull.id, {
+			login: 'ann',
+			body: 'Name it escapeHtml.',
+			path: 'src/marks.ts',
+			line: 3
+		});
+		await world.tracker.addSignal('1', 'go');
+		return { ...on, pull, comment, said: world.tracker.said('1').length };
+	}
+
+	// what `person` does once, while the run's Session of `kind` runs
+	function during(world: World, kind: Work['kind'], person: () => void) {
+		let done = false;
+		world.settle = (req) => {
+			if (req.kind === kind && !done) {
+				done = true;
+				person();
+			}
+			return undefined;
+		};
+	}
+
+	const signals = (world: World) => world.tracker.items.get('1')?.signals ?? [];
+
+	// how the Fleet reads the latest Build's end (docs/adr/0030)
+	const latestBuild = (world: World) =>
+		foldBuilds({ entries: world.logbook.read('1') ?? [], lines: [], alive: null }).at(-1);
+
+	it.each(['feedback', 'review'] as const)(
+		'opens no draft, pushes nothing, replies to nothing and says Merged when the pull request merges during its %s Session',
+		async (kind) => {
+			const world = makeWorld();
+			const on = await asked(world);
+			during(world, kind, () => {
+				on.github.merge(on.pull.id);
+				world.tracker.close('1');
+			});
+
+			await on.run();
+
+			expect(await on.host.openPull(BRANCH)).toBeNull();
+			expect(await on.host.mergedPulls(BRANCH)).toHaveLength(1);
+			expect(on.pushes).toHaveLength(1);
+			expect(on.github.thread(on.comment)).toEqual([]);
+			expect(world.tracker.note('1')).toContain('-->\n**Merged**: ');
+			expect(world.tracker.note('1')).toContain(on.pull.url);
+			expect(world.tracker.said('1')).toHaveLength(on.said);
+			expect(signals(world)).toEqual([]);
+			expect(latestBuild(world)).toMatchObject({
+				state: 'stopped',
+				reason: STOPPED_BY.merged,
+				unended: false
+			});
+		}
+	);
+
+	// what `person` does while the run's Session of `kind` runs, just before they stop the run
+	function stopAfter(world: World, kind: Work['kind'], person: () => void) {
+		world.settle = (req) => {
+			if (req.kind !== kind) return undefined;
+			person();
+			return { kind: 'aborted', sessionId: 'session-x', costUsd: 1 };
+		};
+	}
+
+	it.each(['feedback', 'reviewRound'] as const)(
+		'says Merged, and asks for no new Go, when a person merges and then stops the run in its %s Session',
+		async (kind) => {
+			const world = makeWorld();
+			const on = await asked(world);
+			world.reviewAgent = (req) => reviewed(req, 'changes');
+			stopAfter(world, kind, () => on.github.merge(on.pull.id));
+
+			expect(await on.run()).toEqual({ kind: 'stopped', by: 'merged' });
+
+			expect(await on.host.openPull(BRANCH)).toBeNull();
+			expect(on.pushes).toHaveLength(1);
+			expect(world.tracker.note('1')).toContain('-->\n**Merged**: ');
+			expect(world.tracker.note('1')).toContain(on.pull.url);
+			expect(world.tracker.said('1')).toHaveLength(on.said);
+			expect(signals(world)).toEqual([]);
+			expect(latestBuild(world)).toMatchObject({ state: 'stopped', reason: STOPPED_BY.merged });
+		}
+	);
+
+	it('says the Feature was closed when a person closes it and then stops the run', async () => {
+		const world = makeWorld();
+		const on = overGitHub(world);
+		stopAfter(world, 'build', () => world.tracker.close('1'));
+
+		expect(await on.run()).toEqual({ kind: 'stopped', by: 'closed' });
+
+		expect(world.tracker.note('1')).toMatch(/-->\n\*\*Stopped\*\*: .*Feature was closed/);
+		expect(signals(world)).toEqual([]);
+	});
+
+	it('still ends as a stop when the Code host cannot say whether the pull request merged', async () => {
+		const world = makeWorld();
+		const on = await asked(world);
+		stopAfter(world, 'feedback', () => {
+			on.host.mergedPulls = () => Promise.reject(new Error('the Code host is down'));
+		});
+
+		expect(await on.run()).toEqual({ kind: 'stopped' });
+
+		expect(world.tracker.note('1')).toContain('-->\n**Stopped**: by a person.');
+	});
+
+	it('asks nothing of a person when a Feedback round is thrown away after the pull request merged', async () => {
+		const world = makeWorld();
+		const on = await asked(world);
+		world.feedbackWrites = false;
+		during(world, 'feedback', () => on.github.merge(on.pull.id));
+
+		await on.run();
+
+		expect(world.tracker.note('1')).toContain('-->\n**Merged**: ');
+		expect(world.tracker.said('1')).toHaveLength(on.said);
+		expect(signals(world)).toEqual([]);
+	});
+
+	it('opens no draft for the Ticket it was building when a draft with the earlier Tickets merges', async () => {
+		const world = makeWorld();
+		const on = overGitHub(world);
+		world.acts['3'] = 'ask';
+		await on.run();
+		const pull = await on.host.openPull(BRANCH);
+		if (pull === null) throw new Error('no draft was opened');
+		world.acts['3'] = 'build';
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+		during(world, 'build', () => on.github.merge(pull.id));
+
+		await on.run();
+
+		expect(await on.host.openPull(BRANCH)).toBeNull();
+		expect(on.pushes).toHaveLength(1);
+		expect(world.tracker.note('1')).toContain('-->\n**Merged**: ');
+		expect(world.tracker.note('1')).toContain(`stays on the local branch \`${BRANCH}\``);
+	});
+
+	it('replies to nothing when the pull request the feedback is on was closed, and opens its new draft', async () => {
+		const world = makeWorld();
+		const on = await asked(world);
+		during(world, 'feedback', () => on.github.close(on.pull.id));
+
+		expect(await on.run()).toMatchObject({ kind: 'pull' });
+
+		const next = await on.host.openPull(BRANCH);
+		expect(next?.id).not.toBe(on.pull.id);
+		expect(on.github.thread(on.comment)).toEqual([]);
+		expect(on.github.said(next?.id ?? 0).join('\n')).not.toContain('Answered in');
+	});
+
+	it.each(['build', 'review'] as const)(
+		'opens no draft when the Feature is closed during its %s Session',
+		async (kind) => {
+			const world = makeWorld();
+			const on = overGitHub(world);
+			during(world, kind, () => world.tracker.close('1'));
+
+			await on.run();
+
+			expect(await on.host.openPull(BRANCH)).toBeNull();
+			expect(on.pushes).toEqual([]);
+			expect(world.tracker.note('1')).toMatch(/-->\n\*\*Stopped\*\*: .*Feature was closed/);
+			expect(world.tracker.said('1')).toEqual([]);
+			expect(signals(world)).toEqual([]);
+			expect(latestBuild(world)).toMatchObject({
+				state: 'stopped',
+				reason: STOPPED_BY.closed,
+				unended: false
+			});
+		}
+	);
+
+	it('hands back no Ticket whose Session ends with questions after the pull request merged, and builds no more', async () => {
+		const world = makeWorld();
+		world.tracker.add({ id: '4', title: 'Use it in links', signals: ['ready'] });
+		const feature = world.tracker.items.get('1');
+		if (feature) world.tracker.items.set('1', { ...feature, children: ['3', '2', '4'] });
+		const on = overGitHub(world);
+		world.acts['3'] = 'ask';
+		world.acts['4'] = 'ask';
+		await on.run();
+		const pull = await on.host.openPull(BRANCH);
+		if (pull === null) throw new Error('no draft was opened');
+		for (const id of ['3', '4']) {
+			await world.tracker.removeSignal(id, 'needsInfo');
+			await world.tracker.addSignal(id, 'ready');
+		}
+		await world.tracker.addSignal('1', 'go');
+		const said = ['1', '3', '4'].map((id) => world.tracker.said(id));
+		const handed = handedCauses(world).length;
+		const builds = askedOf(world, 'build').length;
+		during(world, 'build', () => on.github.merge(pull.id));
+
+		await on.run();
+
+		expect(askedOf(world, 'build')).toHaveLength(builds + 1);
+		expect(['1', '3', '4'].map((id) => world.tracker.said(id))).toEqual(said);
+		expect(handedCauses(world)).toHaveLength(handed);
+		expect(world.tracker.signalsOf('3')).toEqual(['ready']);
+		expect(world.tracker.signalsOf('4')).toEqual(['ready']);
+		expect(signals(world)).toEqual([]);
+		expect(world.tracker.note('1')).toContain('-->\n**Merged**: ');
+		// the attempt is off the branch, on its own
+		expect(left(world)).toEqual([]);
+		expect(on.pushes).toHaveLength(1);
+	});
+
+	it.each(['ask', 'fail', 'empty'] as const)(
+		'asks nothing on a Lone issue closed during its Session, which ends with %s',
+		async (act) => {
+			const world = makeWorld();
+			world.tracker.add({
+				id: '9',
+				title: 'Fix the typo',
+				body: 'Fix it.\n\n### Acceptance criteria\n\n- [ ] typo gone',
+				assignees: ['ann'],
+				signals: ['go']
+			});
+			world.acts['9'] = act;
+			during(world, 'build', () => world.tracker.close('9'));
+
+			await buildFeature(deps(world), setup(world), '9');
+
+			expect(world.tracker.said('9')).toEqual([]);
+			expect(world.tracker.items.get('9')?.signals).toEqual([]);
+			expect(world.tracker.note('9')).toMatch(/-->\n\*\*Stopped\*\*: .*Feature was closed/);
+			expect(world.host.pulls).toEqual([]);
+		}
+	);
+
+	it('asks none of the Preflight’s questions on a Feature closed while it ran', async () => {
+		const world = makeWorld();
+		world.preflightAgent = (req) => ({
+			kind: 'answered',
+			answer: { answer: 'questions', questions: ['Which one?'] },
+			sessionId: req.sessionId,
+			costUsd: 0.4
+		});
+		during(world, 'preflight', () => world.tracker.close('1'));
+
+		await buildFeature(deps(world), setup(world, { preflight: { enabled: true } }), '1');
+
+		expect(world.tracker.said('1')).toEqual([]);
+		expect(signals(world)).toEqual([]);
+		expect(world.tracker.note('1')).toMatch(/-->\n\*\*Stopped\*\*: .*Feature was closed/);
+	});
+
+	describe('on a Code host with no mergedPulls, as Azure Repos', () => {
+		// Feature 1 in a draft pull request with a comment to answer, and the Go given again
+		async function askedThere(world: World) {
+			Reflect.deleteProperty(world.host, 'mergedPulls');
+			await buildFeature(deps(world), setup(world), '1');
+			const [pull] = world.host.pulls;
+			if (pull === undefined) throw new Error('no draft was opened');
+			world.host.give(pull, {
+				kind: 'comment',
+				author: 'ann',
+				body: 'Name it escapeHtml.',
+				trusted: true
+			});
+			await world.tracker.addSignal('1', 'go');
+			return pull;
+		}
+
+		it.each([true, false])(
+			'says Merged and opens no second draft when the pull request merges (the Feature closed with it: %s)',
+			async (closes) => {
+				const world = makeWorld();
+				const pull = await askedThere(world);
+				const pushes = world.host.pushes.length;
+				during(world, 'feedback', () => {
+					world.host.merge(pull, '2026-10-30T10:00:00Z');
+					if (closes) world.tracker.close('1');
+				});
+
+				await buildFeature(deps(world), setup(world), '1');
+
+				expect(world.host.pulls).toHaveLength(1);
+				expect(world.host.pushes).toHaveLength(pushes);
+				expect(world.tracker.note('1')).toContain('-->\n**Merged**: ');
+				expect(world.tracker.note('1')).toContain(pull.url);
+				expect(signals(world)).toEqual([]);
+			}
+		);
+
+		it('opens a new draft when the pull request was only closed', async () => {
+			const world = makeWorld();
+			const pull = await askedThere(world);
+			during(world, 'feedback', () => world.host.close(pull));
+
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(world.host.pulls.map((p) => p.open)).toEqual([false, true]);
+		});
 	});
 });
 
@@ -16743,6 +17077,58 @@ describe('a Session the usage limit cut off is resumed after the reset', () => {
 			{ sessionId: round?.sessionId, cut: round?.sessionId }
 		]);
 		expect(world.trees.messages(tree())[0]).toContain(`Factory-Feedback: ${id}`);
+	});
+
+	it('sets the cut-off work aside on an attempt branch when the pull request merged meanwhile', async () => {
+		const world = makeWorld();
+		const d = runOf(world, 'a');
+		await buildFeature(d, setup(world), '1');
+		const pull = world.host.pulls[0];
+		if (pull === undefined) throw new Error('no draft was opened');
+		world.host.give(pull, {
+			kind: 'comment',
+			author: 'ann',
+			body: 'Name it escapeHtml.',
+			trusted: true
+		});
+		world.settle = (req) => {
+			if (req.kind !== 'feedback') return undefined;
+			write(world, req.at.folder, 'feedback-fix.txt');
+			world.host.merge(pull, '2026-10-30T10:00:00Z');
+			return usageCut(req.sessionId);
+		};
+		const got = await buildFeature(d, setup(world), '1');
+
+		const side = attemptBranch('factory/1-one-escape', 'feedback');
+		expect(world.trees.sides.get(side)).toEqual(['feedback-fix.txt']);
+		expect(left(world)).toEqual([]);
+		const session = askedOf(world, 'feedback')[0]?.sessionId;
+		expect(loggedOf(world, 'thrownAway')).toMatchObject([{ branch: side, session }]);
+		expect(world.tracker.note('1')).toContain('-->\n**Merged**: ');
+		expect(world.tracker.note('1')).toContain(`is on the local branch \`${side}\``);
+		// the limit still pauses the run, with no work it says is kept
+		expect(got.kind).toBe('paused');
+		expect(got).not.toHaveProperty('work');
+		const why: unknown = expect.not.stringContaining('was in flight');
+		expect(got).toMatchObject({ why });
+	});
+
+	it("sets a Ticket's cut-off work aside when the Feature was closed meanwhile", async () => {
+		const world = makeWorld();
+		world.settle = (req) => {
+			if (req.kind !== 'build') return undefined;
+			write(world, req.at.folder, 'ticket-2.txt');
+			world.tracker.close('1');
+			return usageCut(req.sessionId);
+		};
+		await buildFeature(runOf(world, 'a'), setup(world), '1');
+
+		const side = attemptBranch('factory/1-one-escape', '2');
+		expect(world.trees.sides.get(side)).toEqual(['ticket-2.txt']);
+		expect(left(world)).toEqual([]);
+		expect(loggedOf(world, 'thrownAway')).toMatchObject([{ branch: side, ticket: '2' }]);
+		expect(world.tracker.note('1')).toContain('-->\n**Stopped**: ');
+		expect(world.tracker.note('1')).toContain(`is on the local branch \`${side}\``);
 	});
 });
 

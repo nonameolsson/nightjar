@@ -883,4 +883,36 @@ describe('a Stop from the Fleet', () => {
 		expect(ado.tagsOf(next)).not.toContain('factory-go');
 		expect(draftsOn('fabrikam-app')).toHaveLength(1);
 	});
+
+	it('leaves a Feature the person closed without needs a person, as nothing waits on them', async () => {
+		world(undefined, {}, { check: STOPPING_CHECK });
+		const id = ado.workItem({
+			type: 'Product Backlog Item',
+			title: 'Closed one',
+			description: 'Some words about it.',
+			assignedTo: ANN,
+			tags: ['factory-go']
+		});
+		for (const title of ['First half', 'Second half'])
+			ado.addChild(
+				id,
+				ado.workItem({ type: 'Task', title, description: CRITERIA, tags: ['ready-for-agent'] })
+			);
+
+		const running = run(['--once']);
+		await vi.waitFor(
+			() => {
+				expect(existsSync(join(home(), 'building.txt'))).toBe(true);
+			},
+			{ timeout: 50_000, interval: 50 }
+		);
+		ado.close(id);
+		expect(await requestStop(m.root, String(id))).toBe('stopping');
+		expect(await running).toBe(0);
+		expect(err).toEqual([]);
+
+		expect(ado.tagsOf(id)).not.toContain('ready-for-human');
+		expect(ado.tagsOf(id)).not.toContain('agent-working');
+		expect(draftsOn('fabrikam-app')).toEqual([]);
+	});
 });

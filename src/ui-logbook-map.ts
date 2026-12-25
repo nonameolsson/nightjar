@@ -328,6 +328,13 @@ export function standingOf(e: LogbookEntry): { state: PartState; said: string } 
 		case 'handed':
 			return { state: 'handed', said: 'with a person' };
 		case 'stopped':
+			// a merge or a close leaves nothing with a person
+			if (e.by !== undefined) {
+				return {
+					state: 'neutral',
+					said: e.by === 'merged' ? 'ended by the merge' : 'ended: Feature closed'
+				};
+			}
 			return { state: 'handed', said: 'stopped by a person' };
 		case 'fault':
 			return { state: 'failed', said: 'stopped by a fault' };
@@ -864,6 +871,8 @@ export function reviewSaid(part: Part): string {
 					return 'paused';
 				case 'fault':
 					return 'stopped by a fault';
+				// the part took its words from the entry that ended it, as "ended by the merge"
+				case 'ended':
 				case 'unknown':
 					return saidText(part);
 			}

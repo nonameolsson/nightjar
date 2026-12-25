@@ -491,12 +491,16 @@ describe('the Logbook file', () => {
 		expect(logbook.read('1')).toEqual([...faults, old]);
 	});
 
-	it('reads the `stopped` entry, which carries no field of its own', () => {
+	it('reads the `stopped` entry, with `by` only where a merge or a close ended the Build', () => {
 		const root = join(dir, 'app');
-		const stopped: LogbookEntry = { at: at(13), feature: '1', kind: 'stopped' };
+		const stopped: LogbookEntry[] = [
+			{ at: at(13), feature: '1', kind: 'stopped' },
+			{ at: at(14), feature: '1', kind: 'stopped', by: 'merged' },
+			{ at: at(15), feature: '1', kind: 'stopped', by: 'closed' }
+		];
 		const logbook = fileLogbook(root);
-		logbook.write(stopped);
-		expect(logbook.read('1')).toEqual([stopped]);
+		for (const entry of stopped) logbook.write(entry);
+		expect(logbook.read('1')).toEqual(stopped);
 	});
 
 	it("reads a Review's entry tagged with its axis, and one written before the Review had axes", () => {

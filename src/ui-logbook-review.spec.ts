@@ -108,6 +108,29 @@ describe('reviewOf', () => {
 		});
 	});
 
+	it.each(['merged', 'closed'] as const)(
+		'hands nothing back when the run ended because a person %s it, whatever the Review had found',
+		(by) => {
+			const endOf = (items: LogbookItem[], stopped: Decision & Place) =>
+				reviewOf([...items, decision(stopped)], { handed: null, live: null, recorded: 1 }).end;
+			const asks = () => pass([issue('Twice.')], []);
+			const fixed = () => decision({ kind: 'reviewRound', round: 1, end: 'fixed', declined: [] });
+			const failed = () =>
+				decision({ kind: 'reviewRound', round: 1, end: 'thrownAway', why: 'red', declined: [] });
+			const ended = { kind: 'unsettled', why: 'ended' };
+			expect(endOf([asks()], { kind: 'stopped', by })).toEqual(ended);
+			expect(endOf([asks(), fixed(), asks()], { kind: 'stopped', by })).toEqual(ended);
+			expect(endOf([asks(), failed()], { kind: 'stopped', by })).toEqual(ended);
+			expect(endOf([pass([], [issue('Pick.', 'person')])], { kind: 'stopped', by })).toEqual(ended);
+			expect(endOf([pass([], [])], { kind: 'stopped', by })).toEqual({ kind: 'approved' });
+			// a person's own Stop still hands it back
+			expect(endOf([asks()], { kind: 'stopped' })).toMatchObject({
+				kind: 'handedBack',
+				why: 'stopped'
+			});
+		}
+	);
+
 	it('is in flight while a round reads, its axes reading with no verdict', () => {
 		const live = fromPartial<Building>({ kind: 'building', ticket: null, step: 'review' });
 		const model = reviewOf([], { handed: null, live });

@@ -8,6 +8,14 @@ Read what to do before why on every row of Today, and take back a Go you gave to
 
 **Take it back** stands on the line that replaces the row, and in the side panel, while the Feature waits in the Queue. What is held for safety comes first, the outlined button is the first step, and a row that needs no Go says what happens instead. A Pause is said once, a failed read is one short sentence you can open, and the header links to Done today. See [Today](docs/articles/ui.md#today).
 
+## 2026-12-24 — Fixed — Merging while a run is still going
+
+Merge a Feature's pull request while a run still builds it, and the run opens no second draft and asks you nothing.
+
+The run pushes nothing, posts no reply, and writes **Merged** on the Status note. Anything it committed stays on the Feature's local branch, and the note says so. If you close the Feature during a run, before it has a pull request, no draft opens either and the note says **Stopped**. If you close only the pull request, the run opens a new draft and sends no reply to the closed one.
+
+Feature: #1356.
+
 ## 2026-12-24 — Improved — A Feature's side panel leads with your move
 
 Open a Feature in `nightjar ui` and see every step it asks of you, numbered, with the buttons beside them and Give the Go last.

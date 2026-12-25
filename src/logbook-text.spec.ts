@@ -67,6 +67,14 @@ describe('decisionText', () => {
 				'Setup `npm ci` failed again because the check was red'
 			],
 			[{ kind: 'ticketStarted' }, 'Ticket started'],
+			[
+				{ kind: 'stopped', by: 'merged' },
+				'Ended with no draft opened and nothing pushed: a person merged its pull request while it ran'
+			],
+			[
+				{ kind: 'stopped', by: 'closed' },
+				'Ended with no draft opened and nothing pushed: a person closed the Feature while it ran'
+			],
 			[{ kind: 'ticketBuilt', commit: 'abc1234' }, 'Ticket built in commit abc1234'],
 			[
 				{ kind: 'ticketBuilt', commit: 'abc1234', alreadyDone: true },

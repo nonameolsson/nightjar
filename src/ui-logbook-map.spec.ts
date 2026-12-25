@@ -15,6 +15,7 @@ import {
 	reviewSaid,
 	runCard,
 	standingLine,
+	standingOf,
 	withMerge,
 	type GoAction
 } from './ui-logbook-map.js';
@@ -279,6 +280,14 @@ describe('the parts of a build on its Logbook page', () => {
 			['Ticket #1', 'failed', 'stopped by a fault', 2],
 			['Ticket #2', 'neutral', 'started', 1]
 		]);
+	});
+
+	it('leaves a part with a person when one stopped the Build, and with no one when a merge or a close ended it', () => {
+		const stopped = (by?: 'merged' | 'closed') =>
+			standingOf({ at: at(), feature: '9', kind: 'stopped', ...(by === undefined ? {} : { by }) });
+		expect(stopped()).toEqual({ state: 'handed', said: 'stopped by a person' });
+		expect(stopped('merged')).toEqual({ state: 'neutral', said: 'ended by the merge' });
+		expect(stopped('closed')).toEqual({ state: 'neutral', said: 'ended: Feature closed' });
 	});
 
 	it('keeps a Feedback round answered, and says what the Review after it found when the Build is handed back', () => {
@@ -1211,6 +1220,24 @@ describe('the Review as one part with its rounds', () => {
 			said: 'opened: your move',
 			also: '1 issue Still open'
 		});
+	});
+
+	it('says a merge or a close ended the Review, and leaves it with no one', () => {
+		const said = (by?: 'merged' | 'closed') => {
+			const [review] = reviews(
+				book(
+					started(),
+					...built(),
+					pass([], [issue('Pick a cache size.', 'person')]),
+					decision({ kind: 'stopped', ...(by === undefined ? {} : { by }) })
+				)
+			);
+			if (review === undefined) throw new Error('a Review part');
+			return [review.state, reviewSaid(review)];
+		};
+		expect(said('merged')).toEqual(['neutral', 'ended by the merge']);
+		expect(said('closed')).toEqual(['neutral', 'ended: Feature closed']);
+		expect(said()).toEqual(['handed', 'Handed back: your move. Stopped by a person.']);
 	});
 
 	it('settles a Review handed back and its draft once the pull request merged', () => {

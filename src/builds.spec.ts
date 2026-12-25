@@ -7,6 +7,7 @@ import { buildOpenings, readBuilds, type Build } from './builds.js';
 import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision, type LogbookEntry } from './logbook.js';
 import { readRun } from './run.js';
+import { STOPPED_BY, STOPPED_BY_A_PERSON } from './standing.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile, type Building } from './status.js';
 
@@ -196,6 +197,21 @@ describe('the Builds of a repo', () => {
 			['build', undefined],
 			['conflictFix', true]
 		]);
+	});
+
+	it('reads a Build a merge or a close ended as Stopped, with that as its reason, and not as one left with no outcome', () => {
+		started('1', 0, 'feedback');
+		log('1', 12, { kind: 'stopped', by: 'merged' });
+		started('2', 0);
+		log('2', 12, { kind: 'stopped', by: 'closed' });
+		started('3', 0);
+		log('3', 12, { kind: 'stopped' });
+		expect(of('1')).toMatchObject([
+			{ kind: 'feedbackRound', state: 'stopped', reason: STOPPED_BY.merged }
+		]);
+		expect(of('2')).toMatchObject([{ state: 'stopped', reason: STOPPED_BY.closed }]);
+		expect(of('3')).toMatchObject([{ state: 'stopped', reason: STOPPED_BY_A_PERSON }]);
+		expect(of('1')[0]).not.toHaveProperty('cause');
 	});
 
 	it('reads a build with no end, whose run is gone, as Failed, and does not read it as Building', () => {
