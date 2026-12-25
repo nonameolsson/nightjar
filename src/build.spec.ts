@@ -55,6 +55,7 @@ import {
 	dryRun,
 	feedbackPass,
 	PAUSE_MS,
+	publishPass,
 	pullChecksPass,
 	queue,
 	type QueueDeps
@@ -18825,6 +18826,181 @@ describe('a Tripwire in a round after the first draft', () => {
 			free(world);
 			expect(bodyOf(world)).toContain('## Conflicts');
 		});
+	});
+});
+
+describe('what a revisit pass’s fix passed its check on, in the pull request body', () => {
+	const FIRST = 'src/first.spec.ts';
+	const OTHER = 'src/other.spec.ts';
+	const testIn = (file: string) => `${file} > other > works`;
+	const redOn = (file: string) => [` FAIL  ${testIn(file)}`, 'AssertionError: no'].join('\n');
+	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+	const count = (text: string, part: string) => text.split(part).length - 1;
+
+	// the next check red on a test the Feature never changed, and every check after it green
+	const flakeOnce = (world: World, file: string) => {
+		world.checkOk = false;
+		world.checkOutput = () => {
+			world.checkOk = true;
+			return redOn(file);
+		};
+	};
+	// the check and the base red on the same test
+	const redOnBase = (world: World, file: string) => {
+		world.checkOk = false;
+		world.checkOutput = redOn(file);
+		world.baseOutput = redOn(file);
+	};
+
+	async function builtDraft(world: World) {
+		await buildFeature(deps(world), setup(world), '1');
+		const pull = world.host.pulls[0];
+		if (pull === undefined) throw new Error('no draft was opened');
+		const draft = {
+			pull: { id: pull.id, url: pull.url },
+			branch: pull.head,
+			headCommit: '',
+			body: pull.body,
+			checks: pull.checks,
+			personEngaged: false
+		};
+		return { pull, draft };
+	}
+
+	async function pullCheckFix(world: World) {
+		const { pull, draft } = await builtDraft(world);
+		const failed = [
+			{ check: 'CI / test', job: 'test', step: 'Run npm test', logTail: 'Error: TZ is not set' }
+		];
+		world.host.setChecks(pull, { pending: false, failed });
+		world.fixAgent = (req) => {
+			write(world, req.at.folder, 'ci.txt');
+			return { kind: 'fixed', summary: 'Set TZ.', sessionId: req.resume, costUsd: 1 };
+		};
+		return () =>
+			fixPullChecks(deps(world), setup(world), {
+				feature: '1',
+				draft: { ...draft, checks: { pending: false, failed } }
+			});
+	}
+
+	async function conflictFix(world: World) {
+		const { pull, draft } = await builtDraft(world);
+		world.trees.moveBase('main', 'ticket-2.txt', 'from the base\n');
+		world.host.setConflict(pull, 'yes');
+		return () =>
+			fixConflicts(deps(world), setup(world), {
+				feature: '1',
+				draft: { ...draft, conflicts: 'yes' as const }
+			});
+	}
+
+	describe.each([
+		['a Pull-check fix', pullCheckFix],
+		['a Conflict fix', conflictFix]
+	])('%s', (_name, ready) => {
+		it('lists the flaky tests of a check red, then green on its Flake re-run', async () => {
+			const world = makeWorld();
+			const fix = await ready(world);
+			flakeOnce(world, OTHER);
+
+			expect(await fix()).toMatchObject({ kind: 'fixed', flaky: [testIn(OTHER)] });
+			expect(world.host.pushes).toHaveLength(2);
+			expect(bodyOf(world)).toContain('## The check had a flake\n\n`make check` was red');
+			expect(bodyOf(world)).toContain(`- 1 test:\n  - ${testIn(OTHER)}`);
+			expect(publishMarkOf(bodyOf(world))?.complete).toBe(true);
+		});
+
+		it('lists the Base failures a check passed on, marks the pull request not complete, and puts no Signal on the Feature', async () => {
+			const world = makeWorld();
+			const fix = await ready(world);
+			redOnBase(world, OTHER);
+
+			expect(await fix()).toMatchObject({ kind: 'fixed', base: { tests: [testIn(OTHER)] } });
+			expect(world.host.pushes).toHaveLength(2);
+			expect(bodyOf(world)).toContain('## Red on the base too');
+			expect(bodyOf(world)).toContain(`- ${testIn(OTHER)}`);
+			expect(publishMarkOf(bodyOf(world))).toEqual({
+				complete: false,
+				approved: true,
+				tripwire: false
+			});
+			expect(world.tracker.signalsOf('1')).toEqual([]);
+		});
+
+		it('keeps the Base failures and the not complete mark in the body a Tripwire holds', async () => {
+			const world = makeWorld();
+			const fix = await ready(world);
+			redOnBase(world, OTHER);
+			world.settle = (req) => {
+				world.trees.write(
+					req.at.folder,
+					'src/quiet.ts',
+					'// eslint-disable-next-line no-console\n'
+				);
+				return undefined;
+			};
+
+			expect(await fix()).toMatchObject({ kind: 'fixed', base: { tests: [testIn(OTHER)] } });
+			expect(handedCauses(world)).toEqual(['tripwire']);
+			expect(bodyOf(world)).toContain('## Tripwires');
+			expect(count(bodyOf(world), '## Red on the base too')).toBe(1);
+			expect(bodyOf(world)).toContain(`- ${testIn(OTHER)}`);
+			expect(publishMarkOf(bodyOf(world))).toEqual({
+				complete: false,
+				approved: true,
+				tripwire: true
+			});
+		});
+	});
+
+	it('keeps the flaky tests the build listed, adds the fix’s, and holds the section once', async () => {
+		const world = makeWorld();
+		flakeOnce(world, FIRST);
+		const fix = await pullCheckFix(world);
+		flakeOnce(world, OTHER);
+		await fix();
+
+		expect(count(bodyOf(world), '## The check had a flake')).toBe(1);
+		expect(bodyOf(world)).toContain(
+			`- after #2, 1 test:\n  - ${testIn(FIRST)}\n- 1 test:\n  - ${testIn(OTHER)}`
+		);
+	});
+
+	it.each([
+		['publishes an approved draft after a fix that passed cleanly', false],
+		['leaves an approved draft as a draft after a fix that passed on Base failures', true]
+	])('%s', async (_name, onBase) => {
+		const world = makeWorld();
+		const fix = await pullCheckFix(world);
+		if (onBase) redOnBase(world, OTHER);
+		await fix();
+		const [pull] = world.host.pulls;
+		if (pull === undefined) throw new Error('no draft was opened');
+		world.host.setChecks(pull, { pending: false, failed: [] });
+
+		const pass = publishPass(true, world.host);
+		const stop = new AbortController();
+		const d = deps(world);
+		await queue(
+			{
+				tracker: world.tracker,
+				person: 'ann',
+				build: ({ id }) => buildFeature(d, setup(world), id),
+				status: d.status,
+				now: d.now,
+				say: d.say,
+				sleep: () => {
+					stop.abort();
+					return Promise.resolve();
+				},
+				signal: stop.signal,
+				...(pass === null ? {} : { publish: pass })
+			},
+			false
+		);
+
+		expect(world.host.pulls[0]?.draft).toBe(onBase);
 	});
 });
 

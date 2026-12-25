@@ -69,6 +69,12 @@ Why it was built this way: [ADR 0011](../../adr/0011-nightjar-merges-the-base-in
 
 </details>
 
+## What a fix's check passed on
+
+When Nightjar pushes a Pull-check fix or a Conflict fix, it adds the [flaky tests](../red-check.md#the-flake-re-run) and the [Base failures](../red-check.md#the-base-run) of the fix's check to the pull request body. They join the ones the build listed.
+
+Base failures mark the pull request not complete, as they do after a build. A pull request Nightjar already Published stays out of draft.
+
 ## Until you step in
 
 A Pull-check fix and a Conflict fix stop for good once a person engages with the draft: reviews it, comments on it, or pushes to it. From then on, the code under review is yours, and Nightjar does not move it under you.
