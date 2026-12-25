@@ -1172,7 +1172,7 @@ if (scenario === 'many-builds' || scenario === 'building') {
 	for (const ticket of ['5', '6']) builds(ticket, 2);
 	builds('7', 2, 2);
 	builds('8', 2);
-	ran(id, next(), null, 'step', `s-${id}-polish`, 1.4, 'Polish: round 2');
+	ran(id, next(), null, 'step', `s-${id}-polish`, 1.4, 'design/Polish: round 2');
 	entry(id, minute, {
 		kind: 'stepVerdict',
 		workflow: 'design',

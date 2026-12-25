@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { PICTURES, PICTURES_URL, pictureAt, pictureFiles, type Picture } from './pictures.js';
+import {
+	PICTURES,
+	PICTURES_URL,
+	VIEWPORT,
+	pictureAt,
+	pictureFiles,
+	type Picture
+} from './pictures.js';
 
 describe('pictureAt', () => {
 	const list: Picture[] = [{ name: 'board', scenario: 'building', route: '/#board' }];
@@ -29,6 +36,19 @@ describe('PICTURES', () => {
 		expect(route('summary')).toBe('/features/294');
 		expect(route('review-round')).toBe('/features/272#map');
 		expect(route('conflict-fix')).toBe('/features/272#map');
+	});
+
+	it('shoots the Summary at a desktop’s width and at a phone’s, of the same Feature', () => {
+		const [wide, phone] = ['summary', 'summary-phone'].map((name) =>
+			PICTURES.find((p) => p.name === name)
+		);
+		expect((wide?.viewport ?? VIEWPORT).width).toBe(1280);
+		expect(phone).toEqual({
+			name: 'summary-phone',
+			scenario: wide?.scenario,
+			route: wide?.route,
+			viewport: { width: 390, height: 844 }
+		});
 	});
 });
 

@@ -2677,7 +2677,7 @@ const POINT_SAID = {
 	afterAllTickets: 'after all Tickets'
 } as const;
 
-// The Feature's Workflow in the drawer's Building now, under its Tickets, and on the Logbook page's side card: one line per Step in the order a build runs them (those after each Ticket, then those after all), each led by the card's mark, with when it runs and how it stands in words. Nothing with no Workflow.
+// The Feature's Workflow in the drawer's Building now, under its Tickets, and in the Logbook page's Details tab: one line per Step in the order a build runs them (those after each Ticket, then those after all), each led by the card's mark, with when it runs and how it stands in words. Nothing with no Workflow.
 function workflowList(
 	workflow: WorkflowShown | undefined,
 	stands: (step: WorkflowShown['steps'][number]) => StepStands,

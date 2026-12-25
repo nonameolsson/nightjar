@@ -2,14 +2,6 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
-## 2026-12-25 — Improved — The Logbook page opens with a summary of the Feature
-
-See how a Feature stands, your next move and what happened across every Build when you open its Logbook in `nightjar ui`.
-
-The box on top says how the Feature stands and why, with one button for your next move. The **Summary** tab opens first, with cost and time, the problems left and solved, and a row for each Ticket, the Review and the pull request. What waits for your answer is under **To settle**, while the map, the entries and the Builds have tabs of their own. Ticket titles are recorded from now on, and `nightjar logbook` names them too. See [The Logbook](docs/articles/logbook.md).
-
-Feature: #1475.
-
 ## 2026-12-25 — Improved — Today says what to do first, and lets you take a Go back
 
 Read what to do before why on every row of Today, and take back a Go you gave too soon.

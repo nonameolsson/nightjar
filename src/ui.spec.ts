@@ -9058,7 +9058,7 @@ describe('nightjar ui Steps bar', () => {
 		expect(row).toContain(
 			'Workflow design: lint done on 2 of 2 Tickets, critique done, polish its condition unmet'
 		);
-		// the Logbook page's side card lists them too, under the Workflow it names
+		// the Logbook page's Details tab lists them too, under the Workflow it names
 		const page = logbookPage(
 			readLogbook(root, '272'),
 			readFactory(root, { alive: () => true, now: () => at })

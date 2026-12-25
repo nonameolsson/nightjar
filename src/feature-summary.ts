@@ -5,6 +5,7 @@ import { because, closed, statusOf, type FeatureStatus, type PageKnows } from '.
 import type { Spent } from './ledger.js';
 import type { LogbookEntry } from './logbook.js';
 import { readPick } from './review-threads.js';
+import { sessionEndOf } from './spend.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
 import type { Building, OpenIssue, WorkflowShown } from './status-shape.js';
 import type { ItemId } from './tracker.js';
@@ -147,7 +148,7 @@ interface Part {
 	listed?: true;
 	// when its Ticket last started
 	started?: string;
-	// how the part last ended, where an entry said: a Step's verdict, a Review's outcome
+	// how the part last ended, where an entry said: a Step's verdict, a Review's outcome, a Preflight that passed
 	ended: 'done' | 'unmet' | 'undone' | 'approved' | 'changes' | 'unfinished' | null;
 }
 
@@ -213,8 +214,55 @@ const ON_THE_PULL: readonly Cause[] = ['changes', 'secretFound'];
 // The Causes of a hand-back that asks something with every Ticket built
 const ALL_BUILT: readonly Cause[] = ['review', 'tripwire', 'note', 'changes'];
 
-// A Workflow Step's row says its kind, as every other row does
-const stepRowName = (step: string) => `${step} Step`;
+// A Workflow Step's row says its kind, as every other row does; one no record names says that alone
+const stepRowName = (step: string) => (step === '' ? 'Workflow Step' : `${step} Step`);
+
+const startOf = (b: FoldedBuild | undefined) => {
+	const e = b?.entries.find((x) => x.kind === 'buildStarted');
+	return e?.kind === 'buildStarted' ? e : undefined;
+};
+
+// The Step a Step round's ledger line is of, whose outcome starts with `<workflow>/<step>: ` (src/workflow.ts): one of the Steps the Build recorded, else as the words give it; '' where they do not
+function stepOfLine(line: Spent, b: FoldedBuild): string {
+	const started = startOf(b);
+	const known = started?.steps?.find((s) =>
+		line.outcome.startsWith(`${started.workflow ?? ''}/${s.name}: `)
+	);
+	return known?.name ?? /^[^/:]+\/([^:]+): /.exec(line.outcome)?.[1] ?? '';
+}
+
+// The entries that another one, logged after them, tells whole, so what happened once is one problem: what a Feedback round, a Pull-check fix or a Conflict fix threw away, with the Stop or the hand-back that came with it, is the round's own entry's to say; and what a push set aside, which names no Ticket and no Session, is the hand-back's or the fault's right after it.
+function toldByAnother(entries: readonly LogbookEntry[]): Set<LogbookEntry> {
+	const told = new Set<LogbookEntry>();
+	for (const [i, e] of entries.entries()) {
+		const before = entries[i - 1];
+		if ((e.kind === 'handed' && e.ticket === undefined) || e.kind === 'fault') {
+			const aside =
+				before?.kind === 'thrownAway' &&
+				before.ticket === undefined &&
+				before.session === undefined;
+			if (aside) told.add(before);
+		}
+		const isFix = e.kind === 'pullFix' || e.kind === 'conflictFix';
+		// how the round fell short, where its entry tells that as a problem
+		const end = isFix || (e.kind === 'feedbackRound' && e.end === 'thrownAway') ? e.end : 'pushed';
+		if (end === 'pushed') continue;
+		for (let at = i - 1; at >= 0; at -= 1) {
+			const b = entries[at];
+			const beside =
+				(b?.kind === 'stopped' && end === 'stopped') ||
+				(b?.kind === 'handed' && b.ticket === undefined && end === 'diverged');
+			const lost =
+				b?.kind === 'thrownAway' &&
+				b.ticket === undefined &&
+				(b.session === undefined || e.session === undefined || b.session === e.session);
+			if (b === undefined || !(beside || lost)) break;
+			told.add(b);
+			if (lost) break;
+		}
+	}
+	return told;
+}
 
 const BUILD_NAMED = /\bin the \d+(?:st|nd|rd|th)\b/g;
 
@@ -252,13 +300,22 @@ class Telling {
 	private readonly sessions = new Map<string, string>();
 	// the Review's last approval told
 	private approval: Item | null = null;
-	// the last Build a person's stop is told of
-	private stopTold: number | null | undefined;
+	// the last Build whose Stop or Pause is told
+	private haltTold: number | null | undefined;
+	// when the entry being read was logged, and when the last that named the part the Build works on was
+	private readAt = Number.NEGATIVE_INFINITY;
+	private reachedAt = Number.NEGATIVE_INFINITY;
+	// how each Step last ended after each Ticket, or after them all, and in which Build
+	private readonly stepEnds = new Map<
+		string,
+		{ readonly verdict: 'done' | 'unmet' | 'undone'; readonly nth: number | null }
+	>();
 
 	constructor(private readonly input: SummaryInput) {}
 
 	tell(): void {
 		const { builds, entries } = this.input;
+		const elsewhere = toldByAnother(entries);
 		const owner = new Map<LogbookEntry, number>();
 		for (const [i, b] of builds.entries()) {
 			for (const e of b.entries) owner.set(e, i + 1);
@@ -272,7 +329,8 @@ class Telling {
 				while (closed < nth - 1) this.close(closed++);
 				this.open(nth);
 			}
-			this.read(e);
+			this.readAt = Date.parse(e.at);
+			if (!elsewhere.has(e)) this.read(e);
 		}
 		while (closed < builds.length) this.close(closed++);
 		this.passingFaults();
@@ -282,6 +340,7 @@ class Telling {
 	private open(nth: number): void {
 		this.nth = nth;
 		this.current = null;
+		this.reachedAt = Number.NEGATIVE_INFINITY;
 		this.reached.clear();
 		this.pass = null;
 		this.fixes = 0;
@@ -295,6 +354,9 @@ class Telling {
 			if (s.step === 'review' || s.step === 'reviewRound') put(s.session, 'review');
 			if (s.step === 'pullChecks' || s.step === 'conflicts' || s.step === 'feedback')
 				put(s.session, 'pull');
+			if (s.step === 'preflight') put(s.session, 'preflight');
+			// a Step cut short or faulted logs no entry of its own, so its line alone says which it was
+			if (s.step === 'step') put(s.session, `step:${stepOfLine(s, b)}`);
 		}
 		for (const e of b.entries) {
 			if (e.kind === 'stepVerdict' || e.kind === 'stepRound') put(e.session, `step:${e.step}`);
@@ -327,8 +389,45 @@ class Telling {
 	// The part an entry is about, which the Build then works on
 	private at(key: string): Part {
 		this.current = this.part(key);
+		this.reachedAt = this.readAt;
 		this.reached.add(key);
 		return this.current;
+	}
+
+	// The part a Session worked on: as the Build being read has it, else the last one before, whose Session it goes on with or drops
+	private partOfSession(session: string | undefined): string | undefined {
+		if (session === undefined) return undefined;
+		for (let nth = this.nth ?? 0; nth >= 0; nth -= 1) {
+			const key = this.sessions.get(`${String(nth)} ${session}`);
+			if (key !== undefined) return key;
+		}
+		return undefined;
+	}
+
+	// The part the Build's last Session worked on, where it ended after every entry that names a part: a Step or a Review cut short logs none. Undefined where the entries name the part themselves.
+	lastWorked(): string | undefined {
+		const keyOf = (s: Spent) =>
+			this.partOfSession(s.session) ?? (s.ticket === null ? undefined : `ticket:${s.ticket}`);
+		const lines = this.input.builds[(this.nth ?? 0) - 1]?.lines ?? [];
+		const line = lines.findLast((s) => keyOf(s) !== undefined);
+		if (line === undefined) return undefined;
+		const key = keyOf(line);
+		// an axis of the Review that paused leaves the Review unfinished, though the other logged its verdict after it
+		const halfReviewed =
+			this.current?.key === 'review' &&
+			lines.some((s) => s.step === 'review' && sessionEndOf(s) === 'paused');
+		return line.at > this.reachedAt || (key === 'review' && halfReviewed) ? key : undefined;
+	}
+
+	// The part the Build was in when something cut it short
+	private cutIn(): Part {
+		const key = this.lastWorked();
+		if (key === undefined) return this.current ?? this.at('start');
+		const part = this.at(key);
+		// its Session ended with no verdict of it, so how it ended before is no longer how it stands
+		part.ended = null;
+		if (part.kind === 'step' || part.kind === 'review') this.goesOn();
+		return part;
 	}
 
 	// Whether the part's work was over in the Build being read, so what cut that Build short came after it
@@ -352,14 +451,27 @@ class Telling {
 
 	// The part a check or thrown-away work belongs to: the Step whose Session it names, its Ticket, else the part its Session or the Build worked on
 	private placeOf(e: LogbookEntry): Part {
-		const own =
-			e.session === undefined
-				? undefined
-				: this.sessions.get(`${String(this.nth ?? 0)} ${e.session}`);
+		const own = this.partOfSession(e.session);
 		if (own?.startsWith('step:')) return this.at(own);
 		if (e.ticket !== undefined) return this.at(`ticket:${e.ticket}`);
 		if (own !== undefined) return this.at(own);
 		return this.current ?? this.at('start');
+	}
+
+	// The Step a fault happened in, after `ticket` or after them all: the one its Session worked on where that has not ended, else, as a fault can come before the Session's first line, the next the Build had to run.
+	private stepOfFault(session: string | undefined, ticket: string | null): string {
+		const own = this.partOfSession(session);
+		const endOf = (key: string) => this.stepEnds.get(`${key} ${ticket ?? ''}`);
+		const named = own?.startsWith('step:') === true ? own : undefined;
+		if (named !== undefined && endOf(named)?.nth !== this.nth) return named;
+		const point = ticket === null ? 'afterAllTickets' : 'afterEachTicket';
+		const next = startOf(this.input.builds[(this.nth ?? 0) - 1])?.steps?.find((s) => {
+			const end = endOf(`step:${s.name}`);
+			// a Step the branch holds is not run again; one thrown away in an earlier Build is
+			const over = end !== undefined && (end.verdict !== 'undone' || end.nth === this.nth);
+			return s.point === point && !over;
+		});
+		return next === undefined ? (named ?? 'step:') : `step:${next.name}`;
 	}
 
 	private add(part: Part, kind: Kind, say: Say, n = 1): Item {
@@ -532,10 +644,14 @@ class Telling {
 
 	private preflight(e: Extract<LogbookEntry, { kind: 'preflight' }>): void {
 		if (e.answer === 'buildable') {
-			this.settleAll(this.parts.get('preflight'), () => true, this.now('Passed'));
+			const had = this.parts.get('preflight');
+			this.settleAll(had, () => true, this.now('Passed'));
+			// one a Pause cut short in an earlier Build has a row, though nothing went wrong
+			if (had !== undefined) had.ended = 'done';
 			return;
 		}
 		const part = this.at('preflight');
+		part.ended = null;
 		if (e.answer === null) this.add(part, 'note', this.now('The build went on without it'), 0);
 		else if (e.answer === 'questions') {
 			const asked = e.questions?.length ?? 0;
@@ -623,6 +739,7 @@ class Telling {
 		}
 		part.ended = e.verdict;
 		const on = e.ticket ?? '';
+		this.stepEnds.set(`${part.key} ${on}`, { verdict: e.verdict, nth: this.nth });
 		const stopped = (i: Item) => STOPS.includes(i.kind) || i.stuck === true;
 		if (e.verdict === 'undone') {
 			part.items = part.items.filter((i) => !this.redNow(i));
@@ -803,6 +920,7 @@ class Telling {
 		if (e.end !== 'pushed') {
 			part.items = part.items.filter((i) => !this.redNow(i));
 			this.hit(part, kind, fixStop(FIX_NAME[kind], e, nth));
+			if (e.end === 'stopped' || e.end === 'paused') this.haltTold = nth;
 			return;
 		}
 		this.settleAll(part, (i) => i.kind === 'red');
@@ -857,6 +975,7 @@ class Telling {
 		}
 		const key = (): string | null => {
 			if (e.where?.kind === 'ticket') return `ticket:${e.where.ticket}`;
+			if (e.where?.kind === 'step') return this.stepOfFault(e.session, e.where.ticket);
 			if (where === 'setup') return 'setup';
 			if (where === 'preflight') return 'preflight';
 			if (where === 'review' || where === 'reviewRound') return 'review';
@@ -865,14 +984,19 @@ class Telling {
 		};
 		const own = key();
 		const part = own === null ? this.placeOf(e) : this.at(own);
+		if (part.kind === 'step') {
+			// it ran again, whatever it came to after an earlier Ticket or in an earlier Build
+			part.ended = null;
+			this.goesOn();
+		}
 		this.hit(part, 'fault', this.now('Stopped by a fault', because(e.why)));
 	}
 
 	private stopped(): void {
 		// said once a Build, by its entry or by how the fold ended it
-		if (this.stopToldNow() || this.stopTold === this.nth) return;
-		this.stopTold = this.nth;
-		const part = this.current ?? this.at('start');
+		if (this.stopToldNow() || this.haltTold === this.nth) return;
+		this.haltTold = this.nth;
+		const part = this.cutIn();
 		const say = this.now(
 			this.finished(part) ? 'A person stopped the build after it' : 'A person stopped it'
 		);
@@ -884,11 +1008,7 @@ class Telling {
 
 	// `last` is the last thing the lost run recorded, where the run that took it in says
 	private lost(last?: string): void {
-		const item = this.hit(
-			this.current ?? this.at('start'),
-			'lost',
-			this.now('The run ended here without an outcome')
-		);
+		const item = this.hit(this.cutIn(), 'lost', this.now('The run ended here without an outcome'));
 		const why = because(last);
 		if (item.kind === 'lost' && item.says.length === 1 && why !== '')
 			item.says.push(() => closed(`Last recorded${why}`));
@@ -942,6 +1062,8 @@ class Telling {
 		const told: readonly Cause[] = ['review', 'tripwire', 'note', 'conflict', 'pullChecks'];
 		const rest = steps.find((s) => !told.includes(s.cause));
 		if (rest === undefined || this.stopToldNow()) return;
+		// the Feedback round that was thrown away says why the changes asked for still wait
+		if (rest.cause === 'changes' && pullOpen('feedback')) return;
 		// a Ticket still open from an earlier Build is why the Feature waits
 		if ([...this.parts.values()].some((p) => p.kind === 'ticket' && this.waits(p))) return;
 		const part =
@@ -964,10 +1086,12 @@ class Telling {
 		if (build === undefined) return;
 		if (this.nth !== at + 1) this.open(at + 1);
 		if (build.state === 'building') return;
+		// a Review a Pause or a Stop cut short came to nothing, whatever one of its axes said
+		if (build.state === 'stopped' || build.state === 'paused') this.cutIn();
 		this.reviewed(build);
 		if (build.state === 'stopped') this.stopped();
-		if (build.state === 'paused') {
-			const part = this.current ?? this.at('start');
+		if (build.state === 'paused' && this.haltTold !== this.nth) {
+			const part = this.cutIn();
 			const words = this.finished(part) ? 'Paused after it' : 'Paused';
 			this.add(part, 'note', this.now(words, because(build.reason)), 0);
 		}
@@ -1211,7 +1335,7 @@ function standingOf(
 			};
 		case 'preflight':
 			if (stop !== undefined) return STOP_SAID[stop];
-			return part.items.some((i) => i.kind !== 'note')
+			return part.ended === 'done' || part.items.some((i) => i.kind !== 'note')
 				? { state: 'done', said: 'Settled' }
 				: { state: 'neutral', said: 'Gave no answer' };
 		case 'start':
@@ -1325,11 +1449,10 @@ const inRunOrder = (steps: Steps = []): string[] =>
 
 // The parts a build runs after its Tickets, as far as it recorded them: its Workflow's Steps, the Review where it makes one, and the pull request where no draft is open
 function partsAfterTickets(build: FoldedBuild, steps: readonly string[], draft: boolean): string[] {
-	const started = build.entries.find((e) => e.kind === 'buildStarted');
-	const review = started?.kind === 'buildStarted' && started.reviewFixRounds !== undefined;
+	const started = startOf(build);
 	return [
 		...steps.map((name) => `step:${name}`),
-		...(review ? ['review'] : []),
+		...(started?.reviewFixRounds === undefined ? [] : ['review']),
 		...(!draft && started !== undefined ? ['pull'] : [])
 	];
 }
@@ -1405,7 +1528,8 @@ export function featureSummary(input: SummaryInput): FeatureSummary {
 		}
 		for (const key of partsAfterTickets(last, stepNames, draft)) ahead.add(key);
 		for (const key of ahead) expect(key);
-		const logged = current?.key ?? (last.kind === 'build' ? 'start' : 'pull');
+		const logged =
+			telling.lastWorked() ?? current?.key ?? (last.kind === 'build' ? 'start' : 'pull');
 		working = inFlight(live, parts, logged);
 		// the setup and the Preflight get a row only when they went wrong, so one in flight makes none
 		if (/^(ticket:|step:|review$|pull$)/.test(working)) telling.part(working);
@@ -1422,8 +1546,7 @@ export function featureSummary(input: SummaryInput): FeatureSummary {
 	// a build that opened its draft got to everything, and a gap in the record may hide that a part was reached
 	const short = ending !== null && partial === undefined && last?.state !== 'draftOpened';
 	if (short && last !== undefined) {
-		const started = last.entries.find((e) => e.kind === 'buildStarted');
-		const steps = started?.kind === 'buildStarted' ? inRunOrder(started.steps) : [];
+		const steps = inRunOrder(startOf(last)?.steps);
 		for (const key of partsAfterTickets(last, steps, draft)) expect(key);
 	}
 

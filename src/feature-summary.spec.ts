@@ -133,7 +133,7 @@ const conflictFix: Logged = {
 	conflicting: ['src/bill.ts'],
 	end: 'pushed'
 };
-const pullFix = (end: 'pushed' | 'gaveUp', why?: string): Logged => ({
+const pullFix = (end: 'pushed' | 'gaveUp' | 'diverged', why?: string): Logged => ({
 	kind: 'pullFix',
 	round: 1,
 	rounds: 2,
@@ -428,6 +428,211 @@ describe('what counts as a problem', () => {
 			'The Pull-check fix gave up in the 2nd: the browser is missing.'
 		);
 		expect(problems(gaveUp)).toEqual({ left: 1, solved: 0 });
+	});
+
+	describe('a round that was discarded, which logs what it threw away and then its own end', () => {
+		const ran = [go, ...smooth('1'), approved, opened()];
+		const thrown = (why: string, session?: string): Logged => ({
+			kind: 'thrownAway',
+			branch: 'factory/231-attempt',
+			why,
+			...(session === undefined ? {} : { session })
+		});
+		const why = 'the check stayed red';
+		const noPush: Logged = { ...conflictFix, end: 'gaveUp', why };
+		const byFeedback: Logged = {
+			kind: 'buildStarted',
+			by: 'feedback',
+			branch: 'factory/231',
+			workflow: null
+		};
+		const moved = 'factory/231 moved on the Code host';
+
+		it.each<[string, readonly Logged[], string]>([
+			[
+				'a Feedback round',
+				[
+					byFeedback,
+					thrown(why, 's-r'),
+					{ kind: 'feedbackRound', end: 'thrownAway', why, answered: [], left: [], session: 's-r' },
+					{
+						kind: 'handed',
+						to: 'needsInfo',
+						cause: 'changes',
+						why: `its Feedback round was thrown away: ${why}`
+					},
+					opened(false)
+				],
+				'A Feedback round was thrown away in the 2nd: the check stayed red.'
+			],
+			[
+				'a Pull-check fix',
+				[
+					thrown(why, 's-r'),
+					{ ...pullFix('gaveUp', why), session: 's-r' },
+					{ kind: 'handed', to: 'human', cause: 'pullChecks', why: `Pull-check fix 1: ${why}` }
+				],
+				'The Pull-check fix gave up in the 2nd: the check stayed red.'
+			],
+			[
+				'a Conflict fix',
+				[
+					thrown(why, 's-r'),
+					{ ...noPush, session: 's-r' },
+					{ kind: 'handed', to: 'human', cause: 'conflict', why: `Conflict fix 1: ${why}` }
+				],
+				'The Conflict fix gave up in the 2nd: the check stayed red.'
+			],
+			[
+				'a fix a person stopped',
+				[
+					thrown('stopped by a person', 's-r'),
+					{ kind: 'stopped' },
+					{ ...conflictFix, end: 'stopped', session: 's-r' }
+				],
+				'A person stopped the Conflict fix in the 2nd.'
+			],
+			[
+				'a fix a person’s push beat',
+				[
+					thrown(moved),
+					{ kind: 'handed', to: 'human', cause: 'conflict', why: moved },
+					{ ...pullFix('diverged', 'a person pushed first'), session: 's-r' }
+				],
+				'The Pull-check fix was set aside in the 2nd: a person pushed first.'
+			]
+		])('is one problem, told once: %s', (_name, round, text) => {
+			// the round's Session, which ran from after the draft opened to its first entry
+			const step = round.some((e) => e.kind === 'pullFix')
+				? 'pullChecks'
+				: round.some((e) => e.kind === 'conflictFix')
+					? 'conflicts'
+					: 'feedback';
+			const at = Date.parse(t(ran.length + 1)) - 60_000;
+			const s = summary({
+				entries: logged(ran, round),
+				lines: [line(step, { session: 's-r', at, durationMs: 30_000 })]
+			});
+			expect(problems(s)).toEqual({ left: 1, solved: 0 });
+			expect(story(s).at(-1)).toMatch(/^Pull request #240 \[(Draft opened|Stopped)\] /);
+			expect(
+				story(s)
+					.at(-1)
+					?.replace(/^.*?\] /, '')
+			).toBe(`Draft opened in the 1st Build. ${text}`);
+			expect(s.rows.map((r) => r.kind)).toEqual(['ticket', 'review', 'pull']);
+		});
+
+		it('is one solved problem once a later round pushed', () => {
+			const s = summary({
+				entries: logged(ran, [thrown(why, 's-r'), { ...noPush, session: 's-r' }], [conflictFix])
+			});
+			expect(problems(s)).toEqual({ left: 0, solved: 1 });
+		});
+
+		it('counts work a push set aside once, with the hand-back or the fault that followed', () => {
+			const handed: Logged = { kind: 'handed', to: 'human', cause: 'conflict', why: moved };
+			const fault: Logged = {
+				kind: 'fault',
+				place: 'the pull request',
+				where: { kind: 'pull' },
+				why: 'no route to host',
+				passing: false
+			};
+			for (const end of [handed, fault])
+				expect(
+					problems(summary({ entries: logged([go, ...smooth('1'), approved, thrown(moved), end]) }))
+				).toEqual({ left: 1, solved: 0 });
+		});
+	});
+
+	describe('trouble in a Workflow Step', () => {
+		const steps = [
+			{ name: 'Lint', point: 'afterEachTicket' as const },
+			{ name: 'Critique', point: 'afterAllTickets' as const },
+			{ name: 'Polish', point: 'afterAllTickets' as const }
+		];
+		const started: Logged = { ...go, workflow: 'design-review', steps };
+		const verdict = (step: string, ticket?: string): Logged => ({
+			kind: 'stepVerdict',
+			workflow: 'design-review',
+			step,
+			verdict: 'done',
+			left: [],
+			...(ticket === undefined ? {} : { ticket })
+		});
+		const fault = (ticket: string | null, session?: string): Logged => ({
+			kind: 'fault',
+			place: 'a Step',
+			where: { kind: 'step', workflow: 'design-review', ticket },
+			why: 'no credit',
+			passing: false,
+			...(session === undefined ? {} : { session })
+		});
+
+		it('tells a fault on the Step its Session ran, and leaves the Ticket before it as it was', () => {
+			const s = summary({
+				entries: logged([started, ...smooth('1'), verdict('Lint', '1'), fault(null, 's-p')]),
+				lines: [line('step', { session: 's-p', outcome: 'design-review/Polish: round 1' })]
+			});
+			expect(story(s)).toEqual([
+				'Ticket #1 Title 1 [Built]',
+				'Lint Step [Done]',
+				'Polish Step [Stopped by a fault] No credit.'
+			]);
+			expect(problems(s)).toEqual({ left: 1, solved: 0 });
+		});
+
+		it('tells a fault before the Session’s first line on the Step the Build had come to', () => {
+			const at = (...entries: readonly Logged[]) =>
+				story(summary({ entries: logged([started, ...entries]) })).at(-1);
+			expect(at(...smooth('1'), fault('1', 's-build'))).toBe(
+				'Lint Step [Stopped by a fault] No credit.'
+			);
+			expect(at(...smooth('1'), verdict('Lint', '1'), verdict('Critique'), fault(null))).toBe(
+				'Polish Step [Stopped by a fault] No credit.'
+			);
+			expect(story(summary({ entries: logged([go, ...smooth('1'), fault(null)]) })).at(-1)).toBe(
+				'Workflow Step [Stopped by a fault] No credit.'
+			);
+		});
+
+		it('is one solved problem once a later Build gets the Step done', () => {
+			const s = summary({
+				entries: logged(
+					[started, ...smooth('1'), verdict('Lint', '1'), fault(null)],
+					[started, verdict('Critique'), verdict('Polish'), approved, opened()]
+				)
+			});
+			expect(story(s)[2]).toBe(
+				'Critique Step [Done] Stopped by a fault in the 1st Build: no credit. Done in the 2nd.'
+			);
+			expect(problems(s)).toEqual({ left: 0, solved: 1 });
+		});
+
+		it('tells a running Step’s red check on the Step, not on the Ticket it runs after', () => {
+			const s = summary({
+				entries: logged([
+					started,
+					...smooth('1'),
+					{ ...red('1', 1), session: 's-lint' },
+					{ kind: 'signal', signal: 'working', on: true }
+				]),
+				lines: [
+					line('step', { ticket: '1', session: 's-lint', outcome: 'design-review/Lint: round 1' })
+				],
+				live: doing({
+					step: 'fix',
+					ticket: '1',
+					tickets: tickets(['1', 'built']),
+					workflow: { name: 'design-review', steps }
+				})
+			});
+			expect(story(s).slice(0, 2)).toEqual([
+				'Ticket #1 Title 1 [Built]',
+				'Lint Step [Running now] Red check, not solved yet.'
+			]);
+		});
 	});
 
 	it('leaves a Tripwire that waits for its call, and solves one a person kept', () => {
@@ -863,6 +1068,85 @@ describe('a Feature cut short', () => {
 		);
 		expect(story(s).slice(2)).toEqual(rest);
 		expect(s.status?.headline).toBe('Stranded at Ticket #2');
+	});
+
+	// A Step and a Review log nothing when a Stop or a Pause cuts them short: only their Session's ledger line, written after the last entry, says it was them
+	describe('in a Step or the Review, which log no entry of it', () => {
+		const done = [planned, ...smooth('1')];
+		const polished: Logged = {
+			kind: 'stepVerdict',
+			workflow: 'design-review',
+			step: 'Critique',
+			verdict: 'done',
+			left: []
+		};
+		const cutShort = (before: readonly Logged[], end: Logged, by: Partial<Spent>) =>
+			summary({
+				entries: [...logged(before), { at: t(before.length + 5), feature: '231', ...end }],
+				lines: [line('step', { at: Date.parse(t(before.length + 4)), ...by })]
+			});
+		const paused: Logged = { kind: 'paused', why: 'the day is over $8.00' };
+
+		it('says a Stop ended it at the Step, not after the Ticket before it', () => {
+			const s = cutShort(
+				done,
+				{ kind: 'stopped' },
+				{ outcome: 'design-review/Critique: stopped by a person', end: 'stopped' }
+			);
+			expect(story(s)).toEqual([
+				'Ticket #1 Title 1 [Built]',
+				'Critique Step [Stopped] A person stopped it.',
+				'Review [Not reached]',
+				'Pull request [Not reached]'
+			]);
+			expect(s.status?.headline).toBe('Stopped at the Critique Step');
+		});
+
+		it('says a Pause ended it at the Step', () => {
+			const s = cutShort(done, paused, {
+				outcome: 'design-review/Critique: paused: the day is over $8.00',
+				end: 'paused'
+			});
+			expect(story(s)[1]).toBe('Critique Step [Paused] The day is over $8.00.');
+			expect(s.status?.headline).toBe('Paused at the Critique Step');
+		});
+
+		it('says a Pause ended it at a Step that was done after an earlier Ticket', () => {
+			const after = { ...planned, steps: [{ name: 'Lint', point: 'afterEachTicket' as const }] };
+			const lint: Logged = { ...polished, step: 'Lint', ticket: '1' };
+			const s = cutShort([after, ...smooth('1'), lint, ...smooth('2')], paused, {
+				ticket: '2',
+				outcome: 'design-review/Lint: paused: the day is over $8.00',
+				end: 'paused'
+			});
+			expect(story(s).slice(0, 2)).toEqual([
+				'2 smooth: Ticket #1, Ticket #2',
+				'Lint Step [Paused] The day is over $8.00.'
+			]);
+			expect(s.status?.headline).toBe('Paused at the Lint Step');
+		});
+
+		it('says a Pause ended it at the Review, though one axis had approved', () => {
+			const halves: readonly Logged[][] = [[], [{ ...approved, axis: 'standards' }]];
+			for (const half of halves) {
+				const s = cutShort([...done, polished, ...half], paused, {
+					step: 'review',
+					axis: 'spec',
+					outcome: 'paused: the day is over $8.00',
+					end: 'paused'
+				});
+				expect(story(s).slice(1, 3)).toEqual([
+					'Critique Step [Done]',
+					'Review [Paused] The day is over $8.00.'
+				]);
+				expect(s.status?.headline).toBe('Paused at the Review');
+			}
+		});
+
+		it('still says after the Ticket where no Session of the Step had begun', () => {
+			const s = cutShort(done, paused, { step: 'build', ticket: '1', at: Date.parse(t(2)) });
+			expect(s.status?.headline).toBe('Paused after Ticket #1');
+		});
 	});
 
 	it('says so on the row where only the Tracker knows the run was lost', () => {

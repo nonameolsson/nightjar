@@ -4,6 +4,10 @@ Open a Feature's [Logbook](learn/watching.md#the-logbook-what-nightjar-did) to s
 
 ![The Summary of a Feature built over four Builds in nightjar ui: its figures, then a row for each Ticket with trouble, the Review and the pull request](https://nonameolsson.github.io/nightjar/pictures/summary.png)
 
+On a phone, how each part stands moves under its name:
+
+![The same Summary on a phone, with the status box and the tabs above it](https://nonameolsson.github.io/nightjar/pictures/summary-phone.png)
+
 ## Open it
 
 In [`nightjar ui`](reference/cli.md#nightjar-ui), click a Feature's card on Today, the Board or the Table, or a Build on the [Fleet](fleet.md). The Logbook is at `/features/<id>`.
