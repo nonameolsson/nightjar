@@ -8,6 +8,7 @@ import {
 	factoryAsk,
 	findIn,
 	listOf,
+	opensAfter,
 	placeOf,
 	pullCause,
 	wallGroupOf,
@@ -324,11 +325,47 @@ describe('the place an address opens', () => {
 		expect(at(wallOf(FULL, WITH_GO), 'feature=999')).toEqual(['yours', '999', undefined]);
 	});
 
+	it('passes over the Features just settled, and opens none where no other waits', () => {
+		const w = wallOf(FULL, WITH_GO);
+		expect(at(w, 'group=yours&after=1')).toEqual(['yours', '4', '4']);
+		expect(at(w, 'group=yours&after=1&after=4&after=6')).toEqual(['yours', null, undefined]);
+		// one that is named opens all the same
+		expect(at(w, 'feature=1&after=1')).toEqual(['yours', '1', '1']);
+	});
+
 	it('reads back the address it writes, whatever is in it', () => {
-		const wanted = { group: 'pull', feature: 'o/other#12', find: 'a & b "c"' } as const;
+		const wanted = {
+			group: 'pull',
+			feature: 'o/other#12',
+			find: 'a & b "c"',
+			after: ['1', 'o/other#1']
+		} as const;
 		expect(ask(askQuery(wanted))).toEqual(wanted);
 		expect(askQuery({ group: null, feature: null, find: null })).toBe('');
 		expect(ask(`find=${'x'.repeat(201)}`).find).toBeNull();
+	});
+});
+
+describe('the Feature that opens next', () => {
+	const w = wall({ waiting: many(4), shelf: many(2, 100) });
+
+	it('is the one after in the list, and the first after the last', () => {
+		expect(opensAfter(w, '2')).toEqual(['3', '4', '1']);
+		expect(opensAfter(w, '4')).toEqual(['1', '2', '3']);
+	});
+
+	it('is none after the only one, or with nothing in Your move', () => {
+		expect(opensAfter(wall({ waiting: many(1) }), '1')).toEqual([]);
+		expect(opensAfter(wall({ shelf: many(2) }), '1')).toEqual([]);
+	});
+
+	it('is the first in Your move after one that left the list by itself', () => {
+		expect(opensAfter(w, '9')).toEqual(['1', '2', '3', '4']);
+		expect(opensAfter(w, '100')[0]).toBe('1');
+	});
+
+	it('follows the list’s order: Today’s Cause families, what no run will build last', () => {
+		expect(opensAfter(wallOf(FULL, WITH_GO), '1')).toEqual(['4', '6']);
 	});
 });
 

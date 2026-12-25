@@ -6,6 +6,7 @@
 	"files": [
 		"board-values.d.ts",
 		"morph.ts",
+		"fleet-post.ts",
 		"fleet.ts",
 		"survey.ts",
 		"rows.ts",

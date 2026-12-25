@@ -18,6 +18,7 @@ import {
 	FLEET_ACTIONS,
 	TAKE_BACK_WORDS,
 	inSlots,
+	lineOffers,
 	offeredActions,
 	suggestedAction,
 	unansweredWhy,
@@ -315,14 +316,18 @@ function shelve(lines: readonly Line[]): Shelved[] {
 }
 
 // Whether a Feature is still in play on the Fleet: its latest Build did not open its draft, its draft has not merged, and its issue is not closed on the Tracker. A Feature whose latest Build ended on a person (Failed, Handed back or Stopped) is settled once the Tracker shows its issue closed; one that is queued, building or paused stays, so the person can still Stop it. A settled Feature has nothing left for the Fleet to stop or start, so the Fleet leaves it to the Board, the Table and Measures.
-const inPlay = (s: Shelved): boolean => {
-	const { feature, state } = s.latest.build;
-	if (state === 'draftOpened' || s.repo.standingOf(feature).standing === 'merged') return false;
-	return !(WAITS_ON_YOU.includes(state) && s.repo.closedOf?.(feature) === true);
+const inPlay = ({ feature, state }: Build, repo: FleetRepo): boolean => {
+	if (state === 'draftOpened' || repo.standingOf(feature).standing === 'merged') return false;
+	return !(WAITS_ON_YOU.includes(state) && repo.closedOf?.(feature) === true);
 };
 
 // The Features the Fleet lists, in the problems-first order of their latest Builds
-const shelvedInPlay = (lines: readonly Line[]): Shelved[] => shelve(lines).filter(inPlay);
+const shelvedInPlay = (lines: readonly Line[]): Shelved[] =>
+	shelve(lines).filter((s) => inPlay(s.latest.build, s.repo));
+
+// The actions the Fleet's lines offer on each Feature now, for a page that offers them away from the Fleet (the factory); none on a Feature the Fleet does not list
+export const fleetOffers = (repos: readonly FleetRepo[], goes: ReadonlySet<string>) =>
+	lineOffers(repos, goes, inPlay);
 
 // When a Build ended: it began, then ran its time; none for one still in a Slot or waiting for one
 function endedAt(b: Build): string | null {
@@ -1134,22 +1139,33 @@ export function fleetPanel(input: FleetInput): Html {
 	return html`<div class="fleet"><h2 class="sr">Fleet</h2>${strip(shelved, input)}${sweepGrids(lines, input)}${body}</div>`;
 }
 
+const wordsOf = (part: 'button' | 'ask' | 'again' | 'working' | 'done' | 'failed') =>
+	Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a][part]]));
+
+// What a page that takes these presses has before its own script, today's page and the factory alike: each action's words, and the post (src/browser/fleet-post.ts)
+export const FLEET_POST_SCRIPT = joinScripts(
+	serverValues({
+		FLEET_DONE: wordsOf('done'),
+		TAKE_BACK: TAKE_BACK_WORDS,
+		FLEET_FAILED: wordsOf('failed'),
+		FLEET_BUTTON: wordsOf('button'),
+		FLEET_ASK: wordsOf('ask'),
+		FLEET_AGAIN: wordsOf('again'),
+		FLEET_WORKING: wordsOf('working'),
+		unansweredWhy,
+		ACTION_PATH
+	}),
+	browserScript('fleet-post')
+);
+
 // The page script's half of the filters and the opened histories, which the page's own script includes. The choices live in local storage and are applied again after each live swap; the lines keep the order the server gave them, and a filter only hides them, and a shelf with no line left. A value a menu no longer lists is dropped, so no filter hides every line behind a menu that says "any".
 export const FLEET_SCRIPT = joinScripts(
 	serverValues({
 		// the states the health strip filters by; one an older page's chips stored is dropped, so no filter hides lines that no toggle shows pressed
 		FLEET_STATES: ['building', 'queued'] satisfies BuildState[],
 		FLEET_RANGES: Object.fromEntries(RANGES.map(([k, , ms]) => [k, ms])),
-		FLEET_DONE: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].done])),
-		TAKE_BACK: TAKE_BACK_WORDS,
-		FLEET_FAILED: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].failed])),
-		FLEET_BUTTON: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].button])),
-		FLEET_ASK: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].ask])),
-		FLEET_AGAIN: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].again])),
-		FLEET_WORKING: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].working])),
-		FLEET_ALL: FALL_WORDS,
-		unansweredWhy,
-		ACTION_PATH
+		FLEET_ALL: FALL_WORDS
 	}),
+	FLEET_POST_SCRIPT,
 	browserScript('fleet')
 );

@@ -82,6 +82,7 @@ import {
 	buildAnchor,
 	DEFAULT_FLEET_LIMITS,
 	FLEET_SCRIPT,
+	fleetOffers,
 	fleetPanel,
 	repoProblemWords,
 	stampHtml,
@@ -2330,8 +2331,6 @@ function giveTheGo(card: FeatureCard, links: Links, cause: Cause | null = null):
 	const ask = asks === undefined ? html`` : html` data-cask="${escape(asks)}"`;
 	if (links.canGo?.(card.id) === true) {
 		const named = card.title === undefined || card.title === '' ? id : `${id}, ${card.title}`;
-		if (links.takenAt !== undefined)
-			return html`<a class="act go"${alone} href="${links.takenAt('go', card.id)}" aria-label="${escape(`${ACTION_WORDS.giveGo.button} to ${named}, on today’s page`)}">${escape(ACTION_WORDS.giveGo.button)}</a>`;
 		return html`<span class="goact"><button type="button" class="act go"${alone} data-cgo="${escape(card.id)}" data-cnamed="${escape(named)}"${ask} title="${escape(ACTION_WORDS.giveGo.hint)}" aria-label="${escape(`${ACTION_WORDS.giveGo.button} to ${named}`)}">${escape(ACTION_WORDS.giveGo.button)}</button><span class="fresult" data-cgosaid="${escape(card.id)}" hidden></span></span>`;
 	}
 	const href = links.issue(card.id);
@@ -2826,9 +2825,9 @@ const actsOn = (card: FeatureCard, settled: Settled | undefined, links: Links): 
 	...(settled?.picked == null ? {} : { picked: settled.picked }),
 	...(settled?.calls === undefined ? {} : { calls: settled.calls }),
 	...(links.canCall === true && settled?.called != null
-		? links.takenAt === undefined
+		? links.callAt === undefined
 			? { tripwire: `/features/${encodeURIComponent(card.id)}/tripwire` }
-			: { callAt: links.takenAt('call', card.id) }
+			: { callAt: links.callAt(card.id) }
 		: {})
 });
 
@@ -2970,12 +2969,11 @@ function goComesBack(card: WaitingCard | PullCard, handed: HandBack | undefined)
 
 const LOOK_INTO = 'Look into why the last build failed, then give the Go again.';
 
-// Take it back: one press, as giving the Go again undoes it, with what a press that failed said beneath it (src/browser/go.ts)
-const takeBackHtml = (card: FeatureCard, links: Links): Html => {
+// Take it back: one press, as giving the Go again undoes it, with what a press that failed said beneath it (src/browser/go.ts); offered on a Go given from this page until a run takes the Feature
+const takeBackHtml = (card: Card, links: Links): Html => {
+	if (card.state !== 'queue' || links.canTakeBack?.(card.id) !== true) return html``;
 	const id = idText(card.id);
 	const named = card.title === undefined || card.title === '' ? id : `${id}, ${card.title}`;
-	if (links.takenAt !== undefined)
-		return html`<a class="act" href="${links.takenAt('takeBack', card.id)}" aria-label="${escape(`${TAKE_BACK_WORDS.button}: the Go of ${named}, on today’s page`)}">${TAKE_BACK_WORDS.button}</a>`;
 	return html`<span class="goact"><button type="button" class="act" data-ctake="${escape(card.id)}" data-cnamed="${escape(named)}" aria-label="${escape(`Take the Go back from ${named}`)}">${TAKE_BACK_WORDS.button}</button><span class="fresult" data-ctakesaid="${escape(card.id)}" hidden></span></span>`;
 };
 
@@ -2997,13 +2995,11 @@ function moveBox(card: Card, links: Links, halt: Halt): MoveBox {
 	];
 	if (asked !== null) return { ...asked, foot };
 	const plain = plainMove(card, links, halt);
+	const back = takeBackHtml(card, links);
 	return {
 		who: card.answer?.next ?? null,
 		...plain,
-		// a Go given from this page can be taken back until a run takes the Feature
-		...(card.state === 'queue' && links.canTakeBack?.(card.id) === true
-			? { body: html`${plain.body ?? ''}<div class="dacts">${takeBackHtml(card, links)}</div>` }
-			: {}),
+		...(back === '' ? {} : { body: html`${plain.body ?? ''}<div class="dacts">${back}</div>` }),
 		facts: card.state === 'pull' ? moveFacts(card, null, card.url, false, links.from) : [],
 		foot
 	};
@@ -3094,12 +3090,36 @@ function underTheMove(card: Card, standing: Standing, links: Links, whole = fals
 	return html`${issues}${trackHtml(stageOf(card, standing), waits, STANDING_WORDS)}${build}`;
 }
 
-// One Feature as the factory opens it, from the drawer's own parts, so it reads the same in both: what is asked first, whose move it is, and what stands under it. Its links stand at the head there, so the box has no foot. Undefined for a Feature the page has no card or no Standing for.
+// The Fleet's own actions on a Feature, as the factory draws them under its box: Stop and Take over, as Give the Go is in the box. A page that writes nothing to the Tracker has Take over as a link there, and no Stop, as a Session cannot be stopped from the Tracker (docs/adr/0021).
+function fleetActsHtml(
+	card: FeatureCard,
+	links: Links,
+	offered: readonly FleetAction[],
+	writes: boolean
+): Html {
+	const id = idText(card.id);
+	const named = card.title === undefined || card.title === '' ? id : `${id}, ${card.title}`;
+	const href = links.issue(card.id);
+	const act = (a: FleetAction): Html => {
+		const words = ACTION_WORDS[a];
+		if (a === 'giveGo') return html``;
+		if (writes)
+			return html`<span class="goact"><button type="button" class="fact ${a === 'stop' ? 'stop' : 'take'}" data-faction="${a}" data-ftarget="${escape(card.id)}" data-cnamed="${escape(named)}" title="${escape(words.hint)}" aria-label="${escape(`${words.button} ${named}`)}">${escape(words.button)}</button><span class="fresult" hidden></span></span>`;
+		if (a === 'stop' || href === null) return html``;
+		const on = `on ${onTracker(links)}`;
+		return html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} aria-label="${escape(`${words.button} ${on}: ${id}`)}" data-place="tracker">${escape(`${words.button} ${on}`)}</a>`;
+	};
+	return joinHtml(offered.map(act));
+}
+
+// One Feature as the factory opens it, from the drawer's own parts, so it reads the same in both: what is asked first, whose move it is, and what stands under it. Its links stand at the head there, so the box has no foot. `offers` are the Fleet's actions on it, and `writes` whether the page takes them. Undefined for a Feature the page has no card or no Standing for.
 function openedFeature(
 	all: Features,
 	links: Links,
 	halt: Halt,
-	id: string
+	id: string,
+	offers: (id: string) => readonly FleetAction[],
+	writes: boolean
 ): OpenFeature | undefined {
 	const card = cardsOf(all).find((c) => c.id === id);
 	const standing = card?.answer?.standing;
@@ -3108,7 +3128,10 @@ function openedFeature(
 	const pull = card.state === 'pull' || card.state === 'merged' ? card.url : card.pull?.url;
 	return {
 		asked: askedFirst(box),
-		body: html`${moveBoxHtml({ ...box, foot: [] })}${underTheMove(card, standing, links, true)}`,
+		move: moveBoxHtml({ ...box, foot: [] }),
+		under: underTheMove(card, standing, links, true),
+		takeBack: takeBackHtml(card, links),
+		acts: fleetActsHtml(card, links, offers(id), writes),
 		pull,
 		reads: card.opens === true
 	};
@@ -4695,25 +4718,25 @@ export function drawFactory(
 	fleet: FleetOptions,
 	ask: FactoryAsk
 ): { readonly page: () => string; readonly main: () => string } {
-	const { lists, all, links } = drawnFrom(root, view, given, tracker, opens, code, fleet);
+	const { lists, all, repos, goes, links } = drawnFrom(
+		root,
+		view,
+		given,
+		tracker,
+		opens,
+		code,
+		fleet
+	);
 	const home = homeNameOf(root, fleet);
-	const shelved = new Set((all.shelf ?? []).map((c) => c.id));
-	// the factory shows a Feature for reading: the Feature page takes a call on a Tripwire, and today's page the Go, on the Feature's row in Your move or its card on the Board
-	const reading: Links = {
-		...links,
-		takenAt: (press, id) =>
-			press === 'call'
-				? featureHref(id)
-				: press === 'takeBack' || shelved.has(id)
-					? html`/#board`
-					: escape(`/#${encodeURIComponent(yourRowId(id))}`)
-	};
+	// the Feature page takes a call on a Tripwire
+	const own: Links = { ...links, callAt: (id) => featureHref(id) };
 	const halt = haltOf(view);
+	const offers = fleetOffers(repos, goes);
 	const shown = {
 		wall: wallOf(all, askedOf(lists), repoElsewhere(home, tracker?.last)),
 		ask,
-		opened: (id: string) => openedFeature(all, reading, halt, id),
-		links: reading,
+		opened: (id: string) => openedFeature(all, own, halt, id, offers, fleet.actions === true),
+		links: own,
 		run: runState(view),
 		building: all.building.length,
 		tracker,

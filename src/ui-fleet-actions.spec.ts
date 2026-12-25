@@ -18,6 +18,7 @@ import { startUi, type Ui, type UiOptions } from './ui.js';
 import { FLEET_SCRIPT } from './ui-fleet.js';
 import {
 	fromAnotherSite,
+	lineOffers,
 	NOT_OFFERED,
 	ACTION_WORDS,
 	STOP_ENDED,
@@ -1284,6 +1285,25 @@ describe('what the Fleet offers past a line’s own buttons', () => {
 			)
 		).toBe(false);
 		expect(stillOffered('takeOver', '9', [waiting], new Set())).toBe(false);
+	});
+
+	it('offers a Feature the actions of its listed lines, each once, in the line’s order', () => {
+		const build = (feature: string, state: Build['state'], nth = 1): Build => ({
+			...failed(feature),
+			state,
+			nth
+		});
+		const repo = (...builds: Build[]) => ({ builds, standingOf: () => ({ standing: null }) });
+		const repos = [
+			// only the latest Build of a Feature speaks for it
+			repo(build('1', 'failed'), build('1', 'building', 2), build('2', 'failed')),
+			repo(build('2', 'failed'), build('3', 'queued'))
+		];
+		const offers = lineOffers(repos, new Set(['3']), ({ feature }) => feature !== '3');
+		expect(offers('1')).toEqual(['takeOver', 'stop']);
+		expect(offers('2')).toEqual(['takeOver', 'giveGo']);
+		expect(offers('3')).toEqual([]);
+		expect(offers('9')).toEqual([]);
 	});
 
 	it('suggests the action a Cause’s move names, where the line offers it, and Stop on a Costly Build', () => {

@@ -75,7 +75,7 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 .fy-find > label { font-weight: 600; }
 .fy-find > input { background: var(--bg); border: 2px solid var(--ink); border-radius: 6px; color: var(--ink); font: inherit; font-size: var(--text-md); min-height: 40px; min-width: 0; padding: 0 var(--space-3); width: 100%; }
 .fy-find > input::placeholder { color: var(--muted); opacity: 1; }
-.fy-list:focus, .fy-open:focus { outline: 0; }
+.fy-list:focus, .fy-open:focus, .fy-open > h2:focus { outline: 0; }
 .fy-list > h2 { border-bottom: 3px solid var(--rule); font-size: var(--text-xl); padding-bottom: var(--space-1); }
 .fy-part > h3 { font-size: var(--text-base); font-weight: 800; padding: var(--space-4) 0 var(--space-1); }
 .fy-empty { color: var(--muted); padding: var(--space-2) 0; }
@@ -93,11 +93,23 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 /* the open Feature: what it asks, whose it is and its own pages, then the drawer's parts */
 .fy-open { max-height: 100dvh; max-width: 60rem; min-width: 0; overflow-wrap: anywhere; overflow-y: auto; overscroll-behavior: auto; padding: 0 var(--space-1) var(--space-5); position: sticky; top: 0; }
 .fy-open > h2 { font-size: var(--text-2xl); font-weight: 900; letter-spacing: -0.03em; line-height: 1.15; text-wrap: balance; }
+/* what the person just did, over the Feature that opened next, with the way to take a Go back */
+.fy-did { align-items: center; background: var(--surface-2); border-radius: 6px; display: flex; flex-wrap: wrap; font-weight: 600; gap: var(--space-1) var(--space-3); margin-bottom: var(--space-4); padding: var(--space-2) var(--space-3); }
+.fy-did[hidden] { display: none; }
 .fy-at { color: var(--muted); padding-top: var(--space-1); }
 .fy-at > b { color: var(--ink); font-weight: 700; }
 .fy-links { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
 .fy-links a { align-items: center; display: inline-flex; font-weight: 600; min-height: var(--press); }
 .fy-tolist { align-items: center; display: none; font-weight: 600; min-height: 44px; }
+/* Stop and Take over, under the box and never beside Give the Go in it */
+.fy-acts { align-items: flex-start; display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.fy-acts button.fact { margin-left: 0; }
+.fy-acts button.fact[aria-disabled="true"] { color: var(--muted); cursor: progress; }
+.fy-open .goact .fresult { max-width: 40rem; }
+/* with nothing left in Your move: what goes on meanwhile */
+.fy-rest { padding-top: var(--space-4); }
+.fy-rest > ul { list-style: none; margin: 0; padding: 0; }
+.fy-rest a { align-items: center; display: inline-flex; font-weight: 600; min-height: var(--press); }
 .fy-read { margin-top: var(--space-5); }
 /* the open Feature has its heading already, so the one the read brings goes */
 .fy-read > h2 { display: none; }
@@ -116,7 +128,7 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 	.fy-tolist { display: inline-flex; }
 }
 @media (pointer: coarse) {
-	.fy-row, .fy-links a, .fy-open .move :is(a.act, button.act), .fy-find > input { min-height: 44px; }
+	.fy-row, .fy-links a, .fy-rest a, .fy-open :is(.move, .fy-acts, .fy-did) :is(a.act, button.act, button.fact), .fy-find > input { min-height: 44px; }
 	.fy-reads summary { min-height: 44px; }
 }
 /* a forced palette drops every fill: a window keeps its edge, its shape and its figure, and a window in Your move the system's highlight */

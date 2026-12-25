@@ -293,11 +293,22 @@ export function wallOf(
 	};
 }
 
+// The Features of Your move in the order they open once this one is settled: those after it in the list, then those before it. One that is not in Your move, as it left by itself, is followed by all of them from the first.
+export function opensAfter(wall: Wall, id: string): readonly string[] {
+	const ids = windowsIn(wall, 'yours')
+		.map((w) => w.id)
+		.filter((other) => other !== '');
+	const at = ids.indexOf(id);
+	return at === -1 ? ids : [...ids.slice(at + 1), ...ids.slice(0, at)];
+}
+
 // What an address of the factory asks for: the group to list, the Feature to open and the words to find, each null where it names none
 export interface FactoryAsk {
 	readonly group: WallGroupKey | null;
 	readonly feature: string | null;
 	readonly find: string | null;
+	// the Features just settled, none of which opens by itself: a read of the Tracker from before the Go still has them in Your move
+	readonly after: readonly string[];
 }
 
 // Longer than any Tracker's id, and than any title a person types to find it
@@ -309,7 +320,11 @@ const wordsIn = (raw: string | null): string | null => {
 export const factoryAsk = (search: URLSearchParams): FactoryAsk => ({
 	group: wallGroupOf(search.get('group')),
 	feature: wordsIn(search.get('feature')),
-	find: wordsIn(search.get('find'))
+	find: wordsIn(search.get('find')),
+	after: search
+		.getAll('after')
+		.map(wordsIn)
+		.filter((id) => id !== null)
 });
 
 // The query that asks for it, which `factoryAsk` reads back
@@ -319,6 +334,7 @@ export function askQuery(ask: Partial<FactoryAsk>): string {
 		const value = ask[key];
 		if (value != null) query.set(key, value);
 	}
+	for (const id of ask.after ?? []) query.append('after', id);
 	return query.size === 0 ? '' : `?${query.toString()}`;
 }
 
@@ -331,14 +347,15 @@ export interface FactoryPlace {
 	readonly find: string | null;
 }
 
-// The place an address asks for. With no group named it is the open Feature's own, else Your move; with no Feature named, the group's first is open.
+// The place an address asks for. With no group named it is the open Feature's own, else Your move; with no Feature named, the group's first that was not just settled is open.
 export function placeOf(wall: Wall, ask: FactoryAsk): FactoryPlace | null {
 	const holds = (id: string) => (g: WallGroup) => g.windows.some((w) => w.id === id);
 	const own = ask.feature === null ? undefined : wall.groups.find(holds(ask.feature));
 	const group =
 		ask.group === null ? (own ?? wall.groups[0]) : wall.groups.find((g) => g.key === ask.group);
 	if (group === undefined) return null;
-	const feature = ask.feature ?? group.windows.find((w) => w.id !== '')?.id ?? null;
+	const feature =
+		ask.feature ?? group.windows.find((w) => w.id !== '' && !ask.after.includes(w.id))?.id ?? null;
 	const window =
 		feature === null
 			? undefined
@@ -354,16 +371,21 @@ export interface ListPart {
 
 const partsOf = (parts: readonly ListPart[]) => parts.filter((p) => p.rows.length > 0);
 
-// The Features of a group as the list shows them: Your move in Today's Cause families, each other group as one part. With nothing in Your move it names what is building and which pull requests wait for a review.
+const windowsIn = (wall: Wall, key: WallGroupKey) =>
+	wall.groups.find((g) => g.key === key)?.windows ?? [];
+
+// What goes on with nothing in Your move: the Features that are building, and the pull requests that wait for a review
+export const meanwhile = (wall: Wall): readonly ListPart[] =>
+	partsOf([
+		{ name: 'Building now', rows: windowsIn(wall, 'building') },
+		{ name: 'Pull requests ready to read', rows: windowsIn(wall, 'pull').filter((w) => w.ready) }
+	]);
+
+// The Features of a group as the list shows them: Your move in Today's Cause families, each other group as one part. With nothing in Your move it names what goes on meanwhile.
 export function listOf(wall: Wall, key: WallGroupKey): readonly ListPart[] {
-	const windowsOf = (of: WallGroupKey) => wall.groups.find((g) => g.key === of)?.windows ?? [];
-	const windows = windowsOf(key);
+	const windows = windowsIn(wall, key);
 	if (key !== 'yours') return partsOf([{ name: null, rows: windows }]);
-	if (wall.moves === 0)
-		return partsOf([
-			{ name: 'Building now', rows: windowsOf('building') },
-			{ name: 'Pull requests ready to read', rows: windowsOf('pull').filter((w) => w.ready) }
-		]);
+	if (wall.moves === 0) return meanwhile(wall);
 	return [...new Set(windows.map((w) => w.family))].map((family) => ({
 		name: family ?? null,
 		rows: windows.filter((w) => w.family === family)

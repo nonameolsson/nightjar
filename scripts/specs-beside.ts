@@ -78,7 +78,7 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/step-words.ts':
 		'only the number of ADR 0066 in a comment, when it moved from 0065; scripts/adr.spec.ts holds that a cited ADR exists.',
 	'src/ui-links.ts':
-		'#1509 added only the optional `Links.takenAt` and its `Press` type, which no function here reads; src/ui-factory.spec.ts holds where each press on the factory leads.',
+		'#1509 and #1510 added only the optional `Links.callAt`, which no function here reads; src/ui-factory.spec.ts holds where a call on a Tripwire leads from the factory.',
 	'src/ui-command.ts':
 		'only the number of ADR 0066 in a comment, when it moved from 0065; scripts/adr.spec.ts holds that a cited ADR exists.',
 	'src/ui-feature.ts':

@@ -37,14 +37,14 @@ The arrows at its top go to the previous and the next Feature of the list. Escap
 
 ### Give the Go from any view
 
-**Give the Go** starts a build. Today, the Board, the Table, the drawer and [the Fleet](fleet.md#stop-give-the-go-take-over) all have it.
+**Give the Go** starts a build. Today, the Board, the Table, the drawer, [the Fleet](fleet.md#stop-give-the-go-take-over) and [the factory](#try-the-factory) all have it.
 
 1. Press **Give the Go**. The button asks **Give the Go?** For a Tripwire or a found secret it asks about that first, as in **Secret removed? Give the Go**.
 2. Press it again. Nightjar puts [`factory-go`](reference/signals.md#factory-go) on the Feature, in your name.
 
 Press Escape or click elsewhere to call it off. If your Tracker refuses, its reason shows by the button. When the page cannot write to your Tracker, the button is a link there instead.
 
-**Gave it too soon?** Press **Take it back**, on the line that takes the row's place on Today, or in the drawer. It is there while the Feature waits in the Queue, for a Go you gave from this page. Once a build has started, end it with [Stop](fleet.md#stop-give-the-go-take-over).
+**Gave it too soon?** Press **Take it back**, on the line that takes the row's place on Today, in the drawer or in the factory. It is there while the Feature waits in the Queue, for a Go you gave from this page. Once a build has started, end it with [Stop](fleet.md#stop-give-the-go-take-over).
 
 When several Features stopped for the same machine Cause, fix it once. Then press the one button in their heading, such as **Give the Go to all 2: Machine problem**.
 
@@ -215,8 +215,9 @@ The factory is a new page to try. It shows every Feature at once, and may one da
 1. Press **Try the factory** at the foot of the sidebar, or open `/factory`.
 2. Read the line at the top: how many Features need you, and whether Nightjar builds.
 3. Read the open Feature under the wall. It is the first one that waits on you, and its heading says what it asks.
-4. Press a step's link to act on it. The factory only shows a Feature, so the link opens the page that takes your answer.
-5. Press another window or title to open that Feature.
+4. Do its steps in order. Keep, Undo and Pick a Choice are links to [the Feature's page](#a-features-page-its-steps), which takes your answer.
+5. Press **Give the Go**, and press it again to confirm. The next Feature that waits on you opens.
+6. Press another window or title to open that Feature instead.
 
 **Today's page**, in the top bar, takes you back.
 
@@ -239,6 +240,11 @@ Point at a window, or reach it with the Tab key, to read its title and state.
 - One that waits on you shows what it asks, then why it stopped and the steps in their order.
 - Any other shows where it is, its Tickets and what it has cost.
 - Each links to its Logbook, its issue and its pull request, where it has them.
+- **Stop** and **Take over** are there when [the Fleet](fleet.md#stop-give-the-go-take-over) lists the Feature with them.
+
+**After a Go.** A line over the next Feature says which one got the Go. Press **Take it back** there if you gave it too soon. After the last Feature, the page says that nothing waits on you. It also names what is building and which pull requests are ready to read.
+
+When a Feature you have open stops waiting on you by itself, it stays open, and the line says where it stands now.
 
 The address names the group and the open Feature, so you can bookmark them, and Back works.
 
