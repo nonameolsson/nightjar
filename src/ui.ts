@@ -320,6 +320,8 @@ import {
 	type GoAction,
 	type EntriesHtml
 } from './ui-logbook-map.js';
+import { featureSummary } from './feature-summary.js';
+import { summaryHtml, ticketsKnown } from './ui-logbook-summary.js';
 import { tabsHtml, TABS_SCRIPT } from './ui-logbook-tabs.js';
 import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
 import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
@@ -5964,7 +5966,16 @@ export function logbookMain(
 			html` `
 		)
 	);
-	const builds = buildsCard(buildsIn(book, doing === null ? null : aliveOf(doing)));
+	const folded = buildsIn(book, doing === null ? null : aliveOf(doing));
+	const builds = buildsCard(folded);
+	const { waiting = [], queue = [] } = tracker?.last ?? {};
+	const story = featureSummary({
+		builds: folded,
+		entries: book.record?.entries ?? [],
+		lines: book.record?.lines ?? [],
+		merged: merged !== null,
+		...ticketsKnown(book.feature, title, view, [...waiting, ...queue])
+	});
 	return joinHtml([
 		head,
 		// over the tabs, so a gap shows whichever is open
@@ -5972,6 +5983,7 @@ export function logbookMain(
 		note,
 		standing,
 		tabsHtml([
+			{ name: 'summary', label: 'Summary', body: summaryHtml(story) },
 			{
 				name: 'map',
 				label: 'Map',

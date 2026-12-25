@@ -1,0 +1,96 @@
+// The Summary tab of a Feature's Logbook page: one line of figures, then the story of the work, a row for each part. It draws what the summary module works out (src/feature-summary.ts) and decides nothing, and gathers what the page knows of the Feature's Tickets for it.
+import type {
+	FeatureSummary,
+	Figures,
+	SmoothRow,
+	StoryRow,
+	SummaryInput
+} from './feature-summary.js';
+import { escape, html, joinHtml, withCode, type Html } from './html.js';
+import type { TicketCounts } from './status-shape.js';
+import type { FactoryView } from './status-reader.js';
+import { stateIcon } from './ui-logbook-map.js';
+import { buildViews, dollars, elapsed } from './view-text.js';
+
+const count = (n: number, one: string) => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
+
+// Each figure keeps to itself, so the line wraps between them on a phone
+function figuresOf(f: Figures): string[] {
+	const soFar = f.soFar ? ' so far' : '';
+	const said: string[] = [
+		f.of === null
+			? `${count(f.built, 'Ticket')} built`
+			: `${String(f.built)} of ${count(f.of, 'Ticket')} built`
+	];
+	// a Logbook with no Build in it did not record what went wrong, so it has no problems to count
+	if (f.builds > 0 || f.left + f.solved > 0)
+		said.push(
+			`${count(f.left, 'problem')} left${f.solved === 0 ? '' : `, ${String(f.solved)} solved${soFar}`}`
+		);
+	said.push(
+		`${dollars(f.costUsd)}${f.ms === null ? '' : `, ${elapsed(f.ms)}`} in Sessions${soFar}`
+	);
+	if (f.builds > 0) said.push(count(f.builds, 'Build'));
+	return said;
+}
+
+const nameHtml = (row: StoryRow): Html =>
+	html`<b>${escape(row.name)}</b>${row.title === undefined ? '' : html` ${escape(row.title)}`}`;
+
+function rowHtml(row: StoryRow): Html {
+	const told =
+		row.told.length === 0
+			? ''
+			: html`<p class="lb-told">${joinHtml(
+					row.told.map((t) =>
+						t.left > 0 ? html`<strong>${withCode(t.text)}</strong>` : withCode(t.text)
+					),
+					html` `
+				)}</p>`;
+	return html`<li>${stateIcon(row.state)}<div class="lb-row"><p class="lb-part">${nameHtml(row)} <span class="lb-said">${escape(row.said)}</span></p>${told}</div></li>`;
+}
+
+// The Tickets that went smoothly, on one line that opens to list them; its key keeps it open across a live event
+const smoothHtml = (row: SmoothRow): Html =>
+	html`<li>${stateIcon('done')}<details class="lb-row lb-smooth" data-key="smooth"><summary>${row.tickets.length} Tickets built without problems</summary><ul>${joinHtml(row.tickets.map((t) => html`<li>${nameHtml(t)}</li>`))}</ul></details></li>`;
+
+export function summaryHtml({ figures, rows }: FeatureSummary): Html {
+	const line = html`<p class="lb-figures">${joinHtml(
+		figuresOf(figures).map((f) => html`<span>${escape(f)}</span>`),
+		html` · `
+	)}</p>`;
+	return rows.length === 0
+		? html`${line}<p class="empty">Nothing the Logbook recorded tells of a Ticket, a Step or a Review yet.</p>`
+		: html`${line}<ol class="lb-story" aria-label="What happened">${joinHtml(rows.map((r) => (r.kind === 'smooth' ? smoothHtml(r) : rowHtml(r))))}</ol>`;
+}
+
+interface Counted {
+	readonly id: string;
+	readonly ticketCounts?: TicketCounts | null | undefined;
+}
+
+// What the page knows of a Feature's Tickets, to name the ones the Logbook has no title for and to count them all: from the work in flight, Waiting on you, the Feature's pull request, and the Tracker's lists as last read. A Lone issue is its own Ticket, so it bears the Feature's title.
+export function ticketsKnown(
+	feature: string,
+	title: string | undefined,
+	view: FactoryView,
+	listed: readonly Counted[]
+): Pick<SummaryInput, 'titleOf' | 'tickets'> {
+	const titles = new Map<string, string>();
+	if (title !== undefined) titles.set(feature, title);
+	for (const item of view.status?.waitingOnYou?.items ?? [])
+		if (item.kind === 'ticket') titles.set(item.id, item.title);
+	for (const { build } of buildViews(view))
+		if (build.feature === feature) for (const t of build.tickets ?? []) titles.set(t.id, t.title);
+	const counts = [
+		...listed.flatMap((f) => (f.id === feature && f.ticketCounts ? [f.ticketCounts.total] : [])),
+		...view.completed.flatMap(({ event }) =>
+			event.kind === 'pull' && event.feature === feature && event.tickets !== undefined
+				? [event.tickets.total]
+				: []
+		)
+	];
+	// a Lone issue counts no Tickets under it, and is one itself
+	const most = Math.max(0, ...counts);
+	return { titleOf: (id) => titles.get(id), tickets: most === 0 ? undefined : most };
+}

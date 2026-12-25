@@ -692,6 +692,18 @@ describe('the page stylesheet', () => {
 		expect(touch).toMatch(/\.lb-body \.lb-tabs \[role="tab"\],[^{]*\{ min-height: 44px; \}/);
 	});
 
+	it('fits the Logbook’s Summary to a phone: a long title or reason breaks in its row, the figures wrap between them, and the smooth Tickets’ line is a finger tall', () => {
+		const line = (start: string) => STYLE.split('\n').find((l) => l.startsWith(start)) ?? '';
+		expect(line('.lb-body .lb-row {')).toContain('min-width: 0; overflow-wrap: anywhere;');
+		expect(line('.lb-body .lb-figures > span {')).toContain('white-space: nowrap;');
+		// a problem left is told from one solved by its weight as by its ink
+		expect(line('.lb-body .lb-told strong {')).toContain('color: var(--ink); font-weight: 600;');
+		for (const media of ['(max-width: 760px)', '(pointer: coarse)'])
+			expect(STYLE.split(`@media ${media} {`)[1]?.split('\n}')[0]).toMatch(
+				/\.lb-body \.lb-smooth > summary \{[^}]*min-height: 44px;/
+			);
+	});
+
 	it('lines up every figure’s value and change across the headline, though a name wraps to two lines', () => {
 		expect(STYLE).toMatch(/^\.figure \{[^}]*grid-row: span 4; grid-template-rows: subgrid;/m);
 		expect(STYLE).toMatch(/^\.figure dt \{[^}]*align-self: end;/m);

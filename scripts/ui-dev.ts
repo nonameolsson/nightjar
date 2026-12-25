@@ -57,6 +57,7 @@ const SCENARIOS = [
 	'review-approved',
 	'review-ran-out',
 	'review-fix-failed',
+	'many-builds',
 	'step-rounds',
 	'steps',
 	'fleet',
@@ -1065,6 +1066,156 @@ for (const { feature: id, kind } of reviewedLogbooks) {
 		});
 	}
 }
+// `many-builds`: a Feature of eight Tickets built over four Builds, for the Summary of its Logbook page. Six Tickets go smoothly; #4 is handed back in the 1st Build and built in the 2nd, and #7 takes two fix rounds; the Polish Step's condition is never met; the Review asks the person one question, which a Feedback round answers, and approves; and a Conflict fix ends it. Open /features/294.
+const MANY_BUILDS = { feature: '294', title: 'Team billing', pull: 394 } as const;
+// the default scenario holds its Logbook too, as it does the three above, so a Workflow's capture shows it
+if (scenario === 'many-builds' || scenario === 'building') {
+	const { feature: id } = MANY_BUILDS;
+	const titles: Record<string, string> = {
+		'1': 'Plans and prices',
+		'2': 'Add a card',
+		'3': 'Invoice history',
+		'4': 'Prorate a plan change',
+		'5': 'Tax numbers',
+		'6': 'Seats on the team page',
+		'7': 'Retry a failed payment',
+		'8': 'Cancel at the period’s end'
+	};
+	let minute = 26 * 60;
+	const next = (gap = 6) => (minute -= gap);
+	const begins = (by: 'go' | 'feedback') => {
+		entry(id, next(90), {
+			kind: 'buildStarted',
+			by,
+			branch: `nightjar/${id}`,
+			base: 'main',
+			workflow: 'design',
+			steps: [{ name: 'Polish', point: 'afterAllTickets', rounds: 2 }],
+			reviewFixRounds: 3
+		});
+		if (by === 'go') entry(id, minute, { kind: 'setup', command: 'npm ci', ok: true });
+	};
+	const start = (ticket: string) => {
+		entry(id, next(1), { kind: 'ticketStarted', ticket, title: titles[ticket] ?? '' });
+	};
+	const reds = (ticket: string, build: number, times: number) => {
+		for (let round = 1; round <= times; round += 1) {
+			const session = `s-${id}-${ticket}-${String(build)}`;
+			entry(id, next(1), {
+				kind: 'checkRed',
+				report: 'src/billing/charge.spec.ts > charges once\n  expected 1 charge, got 2',
+				round,
+				rounds: 3,
+				ticket,
+				session
+			});
+			ran(id, next(4), ticket, 'fix', session, 0.8, `round ${String(round)}`);
+		}
+	};
+	const builds = (ticket: string, build: number, fixes = 0) => {
+		start(ticket);
+		ran(id, next(), ticket, 'build', `s-${id}-${ticket}-${String(build)}`, 1.9, 'built');
+		reds(ticket, build, fixes);
+		entry(id, minute, { kind: 'ticketBuilt', commit: `${id}${ticket}b0c1`, ticket });
+	};
+	const reviews = (verdict: 'approve' | 'changes', build: number) => {
+		const session = `s-${id}-review-${String(build)}`;
+		ran(id, next(), null, 'review', session, 0.9, verdict);
+		entry(id, minute, {
+			kind: 'review',
+			verdict,
+			summary: verdict === 'approve' ? 'It does what it should.' : 'One question is yours.',
+			issues:
+				verdict === 'approve'
+					? []
+					: [{ file: 'src/billing/round.ts', problem: whoRounds.text, fix: 'person' }],
+			session
+		});
+	};
+	const whoRounds = {
+		text: 'Who gets the half cent when a prorated price is rounded?',
+		path: 'src/billing/round.ts',
+		fix: 'person',
+		decision: 1,
+		choices: [
+			{
+				letter: 'A',
+				label: 'The customer',
+				consequence: 'Every price is rounded down.',
+				recommended: true
+			},
+			{
+				letter: 'B',
+				label: 'The team',
+				consequence: 'Every price is rounded to the nearest cent.',
+				recommended: false
+			}
+		]
+	} as const;
+	const url = `https://github.com/o/app/pull/${String(MANY_BUILDS.pull)}`;
+
+	begins('go');
+	for (const ticket of ['1', '2', '3']) builds(ticket, 1);
+	start('4');
+	ran(id, next(), '4', 'build', `s-${id}-4-1`, 2.2, 'built');
+	reds('4', 1, 3);
+	entry(id, next(1), {
+		kind: 'handed',
+		to: 'human',
+		ticket: '4',
+		why: 'its check failed after 3 fix rounds.',
+		cause: 'check'
+	});
+
+	begins('go');
+	builds('4', 2);
+	for (const ticket of ['5', '6']) builds(ticket, 2);
+	builds('7', 2, 2);
+	builds('8', 2);
+	ran(id, next(), null, 'step', `s-${id}-polish`, 1.4, 'Polish: round 2');
+	entry(id, minute, {
+		kind: 'stepVerdict',
+		workflow: 'design',
+		step: 'Polish',
+		verdict: 'unmet',
+		why: 'the invoice table still scrolls sideways on a phone.',
+		rounds: 2,
+		left: ['the invoice table at 390px'],
+		session: `s-${id}-polish`
+	});
+	reviews('changes', 2);
+	entry(id, next(1), { kind: 'pullOpened', url, created: true });
+	entry(id, minute, {
+		kind: 'handed',
+		to: 'human',
+		why: 'Its Review asks you one question.',
+		cause: 'review',
+		open: [{ ...whoRounds, choices: [...whoRounds.choices] }]
+	});
+
+	begins('feedback');
+	ran(id, next(), null, 'feedback', `s-${id}-feedback`, 1.2, 'answered 1');
+	entry(id, minute, {
+		kind: 'feedbackRound',
+		end: 'answered',
+		answered: ['1'],
+		feedback: [{ id: '1', author: 'ann', text: '1A' }],
+		left: [],
+		session: `s-${id}-feedback`
+	});
+	reviews('approve', 3);
+	entry(id, next(1), { kind: 'pullOpened', url, created: false });
+
+	ran(id, next(90), null, 'conflicts', `s-${id}-conflicts`, 0.7, 'conflicts 1');
+	entry(id, minute, {
+		kind: 'conflictFix',
+		round: 1,
+		rounds: 2,
+		conflicting: ['src/billing/charge.ts'],
+		end: 'pushed',
+		session: `s-${id}-conflicts`
+	});
+}
 // The drafts the Code host stand-in holds below, as each Feature's Logbook shows it opened: #268 and #266 merged since this morning, #260 two days ago, and #269 is open with a conflict
 const DAY = 24 * 60;
 entry('268', 70, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/301', created: true });
@@ -1514,6 +1665,8 @@ if (reviewed !== null)
 		assignees: ['ann'],
 		...(scenario === 'review-approved' ? {} : { signals: ['human' as const] })
 	});
+if (scenario === 'many-builds')
+	tracker.add({ id: MANY_BUILDS.feature, title: MANY_BUILDS.title, assignees: ['ann'] });
 // the Feature a run is building carries the working Signal. In `stopped` its run is gone and nothing took the Signal off, so the page finds it Stranded and shows it in Waiting on you.
 if (
 	scenario === 'building' ||
@@ -2294,6 +2447,8 @@ for (const p of pastPulls) {
 	);
 }
 if (scenario === 'preflight-stopped') await pull('287', 'Export to CSV', 310, 60);
+if (scenario === 'many-builds')
+	await pull(MANY_BUILDS.feature, MANY_BUILDS.title, MANY_BUILDS.pull, 16 * 60);
 // `blocked`: Feature #471's draft, which the Tickets of #530, #540, #550 and #560 wait on; and #560's own draft, partial as its Ticket #562 waits
 if (scenario === 'blocked') {
 	await pull('471', 'Saved views', 340, 90, { head: branchFor('471', 'Saved views') });

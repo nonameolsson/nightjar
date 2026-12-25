@@ -31,7 +31,9 @@ function tabShow(name: string | null): boolean {
 	tabOpen = name;
 	if (map && shown && name !== 'map') tabMapX = x;
 	if (map && !shown && name === 'map') {
-		if (tabMapX !== undefined) map.scrollLeft = tabMapX;
+		// the first time it opens it shows the part in flight, which nothing could measure while the map was not drawn
+		if (tabMapX === undefined) mapReveal();
+		else map.scrollLeft = tabMapX;
 		mapEdge();
 	}
 	return true;

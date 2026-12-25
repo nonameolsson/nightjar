@@ -211,22 +211,41 @@ describe('the tabs’ script', () => {
 	};
 	const on = (name: string) => ({ selected: name, stop: name, panel: `lb-${name}` });
 
-	it('opens on the Map, with no part of it open', () => {
+	it('opens on the Summary, and on the Map with no part of it open', () => {
 		const page = open();
+		expect(page.open()).toEqual(on('summary'));
+		expect(page.window.location.hash).toBe('');
+		page.tab('map').click();
 		expect(page.open()).toEqual(on('map'));
 		expect(page.parts()).toEqual([]);
-		expect(page.window.location.hash).toBe('');
+	});
+
+	it('brings the part in flight into view the first time the Map opens, as it could not be measured before', () => {
+		note(20, { kind: 'buildStarted', by: 'go', branch: 'factory/9-tabs', workflow: null });
+		const page = open();
+		const map = page.one('.wf-map');
+		// the ring of the part in flight, right of what the region shows
+		const ring = page.doc.createElement('b');
+		ring.className = 'wm-run';
+		map.append(ring);
+		const box = (left: number, width: number) => new page.window.DOMRect(left, 0, width, 10);
+		map.getBoundingClientRect = () => box(0, 400);
+		ring.getBoundingClientRect = () => box(900, 100);
+		Object.defineProperties(map, { scrollWidth: { value: 1200 }, clientWidth: { value: 400 } });
+		page.tab('map').click();
+		expect(map.scrollLeft).toBe(750);
 	});
 
 	it('moves by the arrow keys round the row, and to its ends by Home and End, with the focus and the address', () => {
 		const page = open();
-		page.tab('map').focus();
+		page.tab('summary').focus();
 		const steps = [
+			['ArrowRight', 'map'],
 			['ArrowRight', 'entries'],
 			['ArrowRight', 'details'],
-			['ArrowRight', 'map'],
+			['ArrowRight', 'summary'],
 			['ArrowLeft', 'details'],
-			['Home', 'map'],
+			['Home', 'summary'],
 			['End', 'details'],
 			['ArrowLeft', 'entries']
 		] as const;
@@ -258,6 +277,7 @@ describe('the tabs’ script', () => {
 	});
 
 	it.each([
+		['#summary', 'summary', null],
 		['#map', 'map', null],
 		['#entries', 'entries', null],
 		['#details', 'details', null],
@@ -267,7 +287,7 @@ describe('the tabs’ script', () => {
 		['#review-2-round-2', 'map', 'review-2-round-2'],
 		['#review-2-fix-1', 'map', 'review-2-fix-1'],
 		// an address that names nothing here is left alone
-		['#nowhere', 'map', null]
+		['#nowhere', 'summary', null]
 	])('loads %s on its tab, showing what it names', (hash, name, part) => {
 		const page = open(hash);
 		expect(page.open()).toEqual(on(name));

@@ -11,6 +11,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContext, runInContext, Script } from 'node:vm';
+import { fromPartial } from '@total-typescript/shoehorn';
 import { HTMLElement, Window } from 'happy-dom';
 import { MORPH_SCRIPT } from './browser-script.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7295,7 +7296,9 @@ describe('nightjar ui Logbook page', () => {
 			'<h1>#261</h1>',
 			'<p class="lb-standing lb-is-',
 			'<div class="lb-tabs" role="tablist" aria-label="The Logbook">',
-			'<div class="lb-panel" role="tabpanel" id="lb-map" aria-labelledby="lb-map-tab" tabindex="0">',
+			'<div class="lb-panel" role="tabpanel" id="lb-summary" aria-labelledby="lb-summary-tab" tabindex="0"><p class="lb-figures">',
+			'<ol class="lb-story" aria-label="What happened">',
+			'<div class="lb-panel" role="tabpanel" id="lb-map" aria-labelledby="lb-map-tab" tabindex="0" hidden>',
 			'<section class="wf-card wf-loop" aria-labelledby="run" data-view="map"',
 			'<svg class="wm-svg" role="group" aria-label="The parts of the build"',
 			'<div class="lb-panel" role="tabpanel" id="lb-entries" aria-labelledby="lb-entries-tab" tabindex="0" hidden><ol class="book" aria-label="Logbook">',
@@ -7310,7 +7313,12 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain('<strong>Draft opened</strong> <span><a class="act ext" ');
 		// each tab by its name, the entries with their number; the side card and the fold of the entries are gone
 		const tabs = [...page.matchAll(/<button type="button" role="tab"[^>]*>(.*?)<\/button>/g)];
-		expect(tabs.map((m) => m[1])).toEqual(['Map', 'Entries <small>9</small>', 'Details']);
+		expect(tabs.map((m) => m[1])).toEqual([
+			'Summary',
+			'Map',
+			'Entries <small>9</small>',
+			'Details'
+		]);
 		expect(page).not.toContain('class="wf-side"');
 		expect(page).not.toContain('Every entry');
 		// no part of the map is open until a person picks one
@@ -7337,6 +7345,77 @@ describe('nightjar ui Logbook page', () => {
 		).toBe(true);
 		expect(scripts.some((c) => c.includes('function mapRestore(x)'))).toBe(true);
 		expect(scripts.some((c) => c.includes('function tabRestore()'))).toBe(true);
+	});
+
+	// the Summary tab as a person reads it: its figures, and each row's words
+	const summaryOf = (page: string) => {
+		const panel = page.slice(
+			page.indexOf('id="lb-summary"'),
+			page.indexOf('<div class="lb-panel" role="tabpanel" id="lb-map"')
+		);
+		const text = (s: string) =>
+			s
+				.replace(/<[^>]*>/g, ' ')
+				.replace(/\s+/g, ' ')
+				.trim();
+		return {
+			panel,
+			figures: text(/<p class="lb-figures">(.*?)<\/p>/.exec(panel)?.[1] ?? ''),
+			rows: panel
+				.split('<li><svg')
+				.slice(1)
+				.map((row) => text(`<svg${row}`))
+		};
+	};
+
+	it('opens on a Summary of every Build: its figures, and a row for each part with its state in words', () => {
+		seed();
+		note(11, {
+			kind: 'handed',
+			to: 'human',
+			ticket: '267',
+			why: 'the <b>check</b> stayed red'
+		});
+		note(20, { kind: 'buildStarted', by: 'go', branch: 'factory/261-logbook', workflow: null });
+		note(20, { kind: 'ticketStarted', ticket: '267', title: 'Escape <script>' });
+		ran(24, { ticket: '267', session: 'sess-4', costUsd: 2 });
+		note(25, { kind: 'ticketBuilt', commit: 'abd1234', ticket: '267' });
+		note(27, { kind: 'review', verdict: 'approve', summary: null, issues: [] });
+		note(28, { kind: 'pullOpened', url: 'https://example.test/pull/9', created: false });
+		const { panel, figures, rows } = summaryOf(drawn());
+		expect(figures).toBe(
+			'2 of 2 Tickets built · 0 problems left, 3 solved · $5.00, 8m 20s in Sessions · 2 Builds'
+		);
+		expect(rows).toEqual([
+			'Ticket #266 Built Red check in the 1st Build, solved in 1 fix round.',
+			'Ticket #267 Escape &#60;script&#62; Built Handed back in the 1st Build: the &#60;b&#62;check&#60;/b&#62; stayed red. Built in the 2nd, after your Go.',
+			'Review Approved Left 1 Open issue in the 1st Build. Approved in the 2nd.',
+			'Pull request #9 Draft opened Draft opened in the 1st Build.'
+		]);
+		expect(panel).not.toContain('<script>');
+	});
+
+	it('names the Tickets on the Summary by the Tracker’s titles where the Logbook has none, and sets a problem left apart', () => {
+		note(0, { kind: 'buildStarted', by: 'go', branch: 'factory/261-logbook', workflow: null });
+		// a Lone issue is its own Ticket, and bears the Feature's title
+		note(1, { kind: 'ticketStarted', ticket: '261' });
+		note(2, { kind: 'handed', to: 'human', ticket: '261', why: 'its check stayed red' });
+		const page = logbookPage(
+			readLogbook(root, '261'),
+			readFactory(root, { alive: () => alive }),
+			undefined,
+			undefined,
+			fromPartial({
+				last: { waiting: [{ id: '261', title: 'Fix the <typo>' }], queue: [], shelf: null }
+			})
+		);
+		const { panel, rows } = summaryOf(page);
+		expect(rows).toEqual([
+			'Ticket #261 Fix the &#60;typo&#62; Handed back Handed back: its check stayed red.'
+		]);
+		expect(panel).toContain(
+			'<p class="lb-told"><strong>Handed back: its check stayed red.</strong></p>'
+		);
 	});
 
 	it('lists every Build in Details, with what started it, how it ended and its cost, then all the page knows of the Feature', () => {

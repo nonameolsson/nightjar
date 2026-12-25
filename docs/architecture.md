@@ -129,6 +129,7 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 
 - `src/status-reader.ts` is the one reader of `.factory/` for every live view. `src/factory-watch.ts` is the one watch on it.
 - `src/builds.ts` folds a Feature's Logbook and ledger lines into its Builds. The fold reads no file, and nothing it works out is written back. ADR 0030.
+- `src/feature-summary.ts` works out the summary of a whole Feature from those Builds: its figures, and a row for each part with its problems, left and solved. It reads no file and draws nothing.
 - `src/standing.ts` is the one rule for where a Feature stands. `src/stranded.ts` tells a build whose run died. ADR 0024.
 - `src/logbook-reader.ts` joins the Logbook with its Sessions, and `src/logbook-text.ts` puts an entry into words.
 - `src/passages.ts` reads a Transcript as Passages. `src/failures.ts` classes each failed Tool call.
@@ -143,7 +144,7 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 - **Writes:** only the Fleet's actions (`src/ui-fleet-actions.ts`, ADR 0021), a reply to an Open issue (`src/ui-reply.ts`, ADR 0054), a Survey's Feature (`src/ui-survey-make.ts`, ADR 0044), a Keep or Undo on a Tripwire, written to the Logbook (`src/ui-tripwire.ts`, ADR 0066), and the person's own `config.json` (`src/ui-settings.ts` over `savePersonConfig` in `src/person-config.ts`, ADR 0067). A reply or a Keep or Undo also ticks its step in the Status note (`src/step-ticks.ts`). Each refuses a request from another site.
 - **Views:** `src/ui-views.ts` is the one list of them. The larger ones have a module each: `src/ui-fleet.ts`, `src/ui-measures-tab.ts`, `src/ui-survey.ts`, `src/ui-workflows.ts`, `src/ui-handbook.ts`, `src/ui-changelog.ts` and `src/ui-settings.ts`.
 - **A Feature's drawer** is `src/ui-drawer.ts` (whose move it is, its steps, its Open issues and its stage, from the card) over `src/ui-feature.ts` (the spec and Tickets, from the Tracker). `src/browser/feature.ts` opens it and steps it through a list.
-- **A Feature's Logbook page** is `src/ui-logbook-map.ts` and the `src/ui-logbook-*.ts` files. `src/ui-logbook-tabs.ts` draws its tabs, and `src/browser/tabs.ts` opens the one the address names. `src/ui-map.ts` is the drawing it shares with the Workflows page.
+- **A Feature's Logbook page** is `src/ui-logbook-map.ts` and the `src/ui-logbook-*.ts` files. `src/ui-logbook-tabs.ts` draws its tabs, and `src/browser/tabs.ts` opens the one the address names. `src/ui-logbook-summary.ts` draws the Summary tab. `src/ui-map.ts` is the drawing it shares with the Workflows page.
 - **A Session's page** is `src/ui-transcript.ts` and the `src/ui-session-*.ts` files, over the `src/session-*.ts` readers.
 - **In the browser:** `src/browser/` is the page's scripts. `src/browser-script.ts` puts them in the page, and `src/browser/morph.ts` swaps in new content so focus and scroll stay. `src/browser/go.ts` is Give the Go on Today, the Board, the Table and the drawer, `src/browser/rows.ts` their keys.
 - **What it sends:** `src/ui-streams.ts` sends a live page its updates, and `src/ui-gzip.ts` packs pages and updates for a browser that takes gzip.

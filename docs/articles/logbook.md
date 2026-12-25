@@ -2,23 +2,46 @@
 
 Open a Feature's [Logbook](learn/watching.md#the-logbook-what-nightjar-did) to see why a build stopped, what the check said, or what the Coding agent tried.
 
-![The Logbook of a Feature in nightjar ui, with a Review that asked for changes and the Review round in flight](https://nonameolsson.github.io/nightjar/pictures/review-round.png)
+![The Summary of a Feature built over four Builds in nightjar ui: its figures, then a row for each Ticket with trouble, the Review and the pull request](https://nonameolsson.github.io/nightjar/pictures/summary.png)
 
 ## Open it
 
 In [`nightjar ui`](reference/cli.md#nightjar-ui), click a Feature's card on Today, the Board or the Table, or a Build on the [Fleet](fleet.md). The Logbook is at `/features/<id>`.
 
-The top says where the build stands, and it stays there whichever tab you open. Under it are three tabs:
+The top says where the build stands, and it stays there whichever tab you open. Under it are four tabs:
 
-- **Map** opens first. It draws the build's parts, such as each Ticket and the Review. Click a part to read its entries: none is open until you pick one. A loop over a part means it went round again inside one Session.
+- **Summary** opens first. It tells [the whole story of the Feature](#what-the-summary-says), across every Build.
+- **Map** draws the build's parts, such as each Ticket and the Review. Click a part to read its entries: none is open until you pick one. A loop over a part means it went round again inside one Session.
 - **Entries** holds every entry of the Logbook, in order. Its label says how many there are.
 - **Details** lists each Build of the Feature: what started it, how it ended and what it cost. Click a Build to go to its first entry. Below the list are the branch, the [Workflow](workflows.md) and its Steps, the pull request, and the cost by kind of Session.
 
 The address names the open tab, such as `#entries`, so a reload or a link you send opens the same one. A link to a Build, a part or a round opens the tab that holds it. With the keyboard, Tab to the row, then use the arrow keys, Home and End.
 
+## What the Summary says
+
+The first line holds the figures: the Tickets built, the problems left and solved, what the Sessions cost and how long they ran, and the number of Builds. They count every Build of the Feature. While a build runs, the cost and the solved problems say "so far".
+
+Under it is one row for each part of the work: each Ticket, each [Workflow](workflows.md) Step that ran, the Review, and the pull request. A row says how the part stands now, then what happened on the way. A part that several Builds worked on is still one row.
+
+- **A problem left** is one nothing has settled, such as a Step whose condition was not met, an Open issue, or a Tripwire waiting for your call. It is in bold.
+- **A problem solved** was settled later, in the same Build or in a later one. A red check that a fix round turned green is one, however many rounds it took.
+- **Tickets built without problems** fold into one line when there are two or more. Click it to list them.
+- **The pull request's row** also tells of Pull-check fixes, Conflict fixes and Feedback rounds.
+- **The setup and the Preflight** have a row only when they went wrong.
+
+Some events are no problem and are left out: a flaky test that passed on its re-run, a test that is red on the base branch too, and a Take that was not picked. **Entries** still lists them.
+
+A Feature built before Nightjar recorded its decisions shows less: its rows come from its Sessions alone, and no problem is counted.
+
+## What the map shows
+
+Here the Review asked for changes, and a Review round is running:
+
+![The map of a Feature's build in nightjar ui, with a Review that asked for changes and the Review round in flight](https://nonameolsson.github.io/nightjar/pictures/review-round.png)
+
 Here the draft conflicts with its base branch, and a Conflict fix is running:
 
-![The Logbook of a Feature in nightjar ui while a Conflict fix runs on its pull request](https://nonameolsson.github.io/nightjar/pictures/conflict-fix.png)
+![The map of a Feature's build in nightjar ui while a Conflict fix runs on its pull request](https://nonameolsson.github.io/nightjar/pictures/conflict-fix.png)
 
 Once every Ticket is built, they fold into one stacked box: "3 of 3 built", with a line per Ticket and the fix rounds it took. Click a line to read that Ticket's entries.
 

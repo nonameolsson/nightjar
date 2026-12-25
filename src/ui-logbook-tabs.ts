@@ -4,7 +4,7 @@ import { escape, html, joinHtml, type Html } from './html.js';
 
 export interface LogbookTab {
 	// what the address calls it, `#entries`, and what its ids are made of
-	readonly name: 'map' | 'entries' | 'details';
+	readonly name: 'summary' | 'map' | 'entries' | 'details';
 	readonly label: string;
 	// how many things it holds, said after its label
 	readonly count?: number;

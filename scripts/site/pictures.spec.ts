@@ -24,6 +24,7 @@ describe('the pictures list', () => {
 			'today',
 			'board',
 			'drawer',
+			'summary',
 			'review-round',
 			'conflict-fix',
 			'fleet'
@@ -35,7 +36,7 @@ describe('the pictures list', () => {
 		expect(scenarios).toContain('building');
 		for (const p of PICTURES) {
 			expect(scenarios).toContain(p.scenario);
-			expect(p.route).toMatch(/^\/(#[a-z]+|features\/\d+)$/);
+			expect(p.route).toMatch(/^\/(#[a-z]+|features\/\d+(#[a-z]+)?)$/);
 			expect(p.name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 			expect(p.name.endsWith('-dark')).toBe(false);
 		}
@@ -130,7 +131,13 @@ describe('the pictures list', () => {
 
 	it('groups the pictures by scenario in the list order, so each page starts once', () => {
 		const groups = byScenario();
-		expect([...groups.keys()]).toEqual(['building', 'review-round', 'conflict-fix', 'fleet']);
+		expect([...groups.keys()]).toEqual([
+			'building',
+			'many-builds',
+			'review-round',
+			'conflict-fix',
+			'fleet'
+		]);
 		expect(groups.get('building')?.map((p) => p.name)).toEqual(['today', 'board', 'drawer']);
 	});
 
