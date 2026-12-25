@@ -35,7 +35,8 @@ const OpenSchema = z.object({
 	draft: z.boolean().optional(),
 	openedAt: z.string().optional(),
 	checks: z.enum(['green', 'red', 'running']).optional(),
-	conflict: z.literal(true).optional(),
+	// whether it conflicts with its base; absent when the Code host cannot say
+	conflict: z.boolean().optional(),
 	// its head branch, kept where it conflicts, as the drawer names the branch to merge the base into
 	branch: z.string().optional(),
 	// the commit its head branch points at: the Feature page's banner compares it with the one the hand-back recorded
@@ -125,7 +126,8 @@ function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): Op
 		...(drafts === undefined ? {} : { draft: d !== undefined && !publishedByNightjar(d.body) }),
 		...(d?.openedAt === undefined ? {} : { openedAt: d.openedAt }),
 		...(checks === undefined ? {} : { checks }),
-		...(d?.conflicts === 'yes' ? { conflict: true as const, branch: p.branch } : {}),
+		...(d?.conflicts === 'yes' ? { conflict: true, branch: p.branch } : {}),
+		...(d?.conflicts === 'no' ? { conflict: false } : {}),
 		...(d === undefined || d.headCommit === '' ? {} : { head: d.headCommit }),
 		...(newRequest(p) === null ? {} : { changes: true as const }),
 		...(publish ? { publish: true as const } : {})

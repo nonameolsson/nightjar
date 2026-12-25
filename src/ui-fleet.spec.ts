@@ -1425,7 +1425,11 @@ describe('the Fleet’s lines, as drawn', () => {
 		capUsd: null,
 		...over
 	});
-	const draw = (builds: Build[], standing: Standing | Placed | null = null) =>
+	const draw = (
+		builds: Build[],
+		standing: Standing | Placed | null = null,
+		conflictGone?: (b: Build) => boolean
+	) =>
 		String(
 			fleetPanel({
 				repos: [
@@ -1436,6 +1440,7 @@ describe('the Fleet’s lines, as drawn', () => {
 						problem: null,
 						compare: () => null,
 						builds,
+						...(conflictGone === undefined ? {} : { conflictGone }),
 						spentTodayUsd: 2,
 						standingOf: () =>
 							typeof standing === 'object' && standing !== null ? standing : placedIn(standing)
@@ -1483,6 +1488,14 @@ describe('the Fleet’s lines, as drawn', () => {
 			because: 'openDraft'
 		});
 		expect(opened).not.toContain('data-feature="1"');
+	});
+
+	it('leaves off a Feature whose Build stopped on a merge conflict that is gone, with no Go to give', () => {
+		const builds = [build('1', { state: 'handedBack', cause: 'conflict' })];
+		expect(draw(builds, 'pull')).toContain('data-faction="giveGo" data-ftarget="1"');
+		const gone = draw(builds, 'pull', () => true);
+		expect(gone).not.toContain('data-feature="1"');
+		expect(gone).not.toContain('Merge conflict');
 	});
 
 	it('says why where the Standing does not follow plainly from the latest Build', () => {

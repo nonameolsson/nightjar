@@ -16,7 +16,8 @@ import { overageWords, pauseWords, warningWords } from './run.js';
 import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
-import { renderPanels, startUi, type Ui } from './ui.js';
+import { readLogbook } from './logbook-reader.js';
+import { logbookMain, renderPanels, startUi, type Ui } from './ui.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type CodeHostReader, type PullsKnown } from './ui-pulls.js';
 import { STYLE } from './ui-style.js';
@@ -1273,5 +1274,113 @@ describe("Today's window, in the browser", () => {
 		expect(parts['[data-done-count]'].textContent).toBe('0');
 		expect(parts['[data-done-said]'].textContent).toBe('');
 		expect(parts['[data-done-none]'].hidden).toBe(false);
+	});
+});
+
+describe('a Feature handed back for a merge conflict', () => {
+	// #2 handed back with its draft open, as a Conflict fix that gave up leaves it: the Signal, the hand-back in status.json and the fix in its Logbook
+	async function handedBack(conflict: 'yes' | 'no' | 'unknown', why?: string) {
+		const t = tracker();
+		await t.addSignal('2', 'human');
+		const h = await host();
+		const pull = h.pulls.find((p) => p.head === 'factory/2-x');
+		if (pull === undefined) throw new Error('no draft of #2');
+		h.setConflict(pull, conflict);
+		status().happened({
+			kind: 'needs-info',
+			feature: '2',
+			ticket: null,
+			why: why ?? 'Conflict fix 1 gave up: the Session is blocked',
+			cause: 'conflict'
+		});
+		if (why === undefined)
+			fileLogbook(root).write({
+				at: hoursAgo(1),
+				feature: '2',
+				kind: 'conflictFix',
+				round: 1,
+				rounds: 3,
+				conflicting: ['a.txt'],
+				end: 'gaveUp',
+				why: 'the Session is blocked'
+			});
+		return { t, h, pull };
+	}
+
+	async function drawn(h: FakeCodeHost, t: FakeTracker) {
+		const known = await look(h);
+		const lists = await read(t);
+		const view = readFactory(root, { now: () => at, alive: () => true });
+		const code = pullsView(root, known, at);
+		const html = renderPanels(root, view, NO_LINKS, lists, false, undefined, code, {
+			repos: [],
+			now: at,
+			actions: true
+		});
+		const page = logbookMain(
+			readLogbook(root, '2'),
+			view,
+			NO_LINKS,
+			undefined,
+			lists,
+			['giveGo'],
+			code
+		);
+		// the banner, above the map and the entries, which keep the history as it was
+		return { html, banner: page.split('<div class="wf-body')[0] ?? '' };
+	}
+
+	const rowsOf = (html: string) => groupsOf(bandOf(html, 'yours')).map((g) => [g.cause, g.ids]);
+	const drawerOf = (html: string) =>
+		html.split('<div data-drawer="2">')[1]?.split('<div data-drawer=')[0] ?? '';
+
+	it('leaves Your move and its count once the Code host says its pull request no longer conflicts, and no view asks for the Go', async () => {
+		const { t, h } = await handedBack('no');
+		const { html, banner } = await drawn(h, t);
+		expect(rowsOf(html)).toEqual([['unknown', ['4']]]);
+		expect(html).toMatch(/your move<\/span> <b data-moves="1">1<\/b>/);
+		expect(html).not.toContain('Merge conflict');
+		// not on its row, its drawer, nor on a Fleet line
+		expect(html).not.toContain('data-cgo="2"');
+		expect(html).not.toContain('data-ftarget="2"');
+		expect(drawerOf(html)).toContain('Review the pull request, then merge it.');
+		expect(banner).toContain('Its pull request no longer conflicts with its base branch.');
+		expect(banner).not.toContain('Give the Go');
+	});
+
+	it('stands as recorded while the Code host cannot say whether it conflicts', async () => {
+		const { t, h } = await handedBack('unknown');
+		const { html, banner } = await drawn(h, t);
+		expect(rowsOf(html)).toEqual([
+			['conflict', ['2']],
+			['unknown', ['4']]
+		]);
+		expect(html).toMatch(/your move<\/span> <b data-moves="2">2<\/b>/);
+		expect(html).toContain('data-cgo="2"');
+		expect(html).toContain('data-faction="giveGo" data-ftarget="2"');
+		expect(banner).toContain('Handed back');
+		expect(banner).not.toContain('no longer conflicts');
+	});
+
+	it('still shows what else the pull request asks', async () => {
+		const { t, h, pull } = await handedBack('no');
+		h.setChecks(pull, {
+			pending: false,
+			failed: [{ check: 'CI', job: 'test', step: 'npm test', logTail: '' }]
+		});
+		const { html } = await drawn(h, t);
+		expect(rowsOf(html)).toEqual([
+			['pullChecks', ['2']],
+			['unknown', ['4']]
+		]);
+	});
+
+	it('keeps the hand-back of a branch a person pushed to, as Nightjar’s work still waits on a side branch', async () => {
+		const { t, h } = await handedBack('no', 'factory/2-x moved on the Code host');
+		const { html } = await drawn(h, t);
+		expect(rowsOf(html)).toEqual([
+			['conflict', ['2']],
+			['unknown', ['4']]
+		]);
 	});
 });

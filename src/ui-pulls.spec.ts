@@ -145,6 +145,20 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(html).toContain('<span class="state" data-yours>off</span>');
 	});
 
+	it('keeps whether a draft conflicts, or merges, and nothing while the Code host cannot say', async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '1');
+		for (const [said, kept] of [
+			['yes', true],
+			['no', false],
+			['unknown', undefined]
+		] as const) {
+			host.setConflict(pull, said);
+			await look(host);
+			expect(readPulls(pullsPath(root))?.open[0]?.conflict, said).toBe(kept);
+		}
+	});
+
 	it('takes the oldest open pull request of a Feature that has two, whatever order the Code host lists them in', async () => {
 		const host = new FakeCodeHost();
 		const older = await drafted(host, '1');

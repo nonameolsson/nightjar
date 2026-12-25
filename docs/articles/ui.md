@@ -114,6 +114,16 @@ A Feature waiting for another Feature to merge always offers Give the Go, and it
 
 A pull request that asks more of you than a review takes its Cause from the Code host: Merge conflict, else Pull checks red, else Changes requested. So does one handed back with no Cause recorded. A Feature handed back while its pull request is open keeps its hand-back's Cause, and sits in that Cause's family here, though the Board shows it in Pull request ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)).
 
+### When a merge conflict is gone
+
+Once your Code host says a pull request no longer conflicts, the page stops asking you to resolve the conflict, or to give the Go for it. The Feature leaves **Your move**, unless its pull request or a Ticket asks something else of you, such as red Pull checks. Its Logbook page says that there is no conflict now.
+
+The recorded hand-back stays in three cases:
+
+- Your Code host cannot say yet whether the pull request conflicts.
+- The pull request is one that you marked ready for review, as the page does not read its conflicts.
+- Someone pushed to the branch while Nightjar worked. Nightjar's work then still waits on a side branch.
+
 ### A Feature with more than one step
 
 A build can leave you [more than one move](the-go.md#when-a-build-leaves-you-more-than-one-move). The Feature's row then lists them, numbered, after the first step's Cause: "Review not satisfied 1 Pick a Choice · 2 Keep or undo `package.json`". The same line shows on the Board and the Table.

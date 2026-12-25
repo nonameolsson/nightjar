@@ -74,7 +74,14 @@ import {
 	workflowTrail
 } from './ui-trail.js';
 import { FIRST_VIEW, VIEWS, viewOf, type View } from './ui-views.js';
-import { buildOpenings, queuedOnly, readBuilds, type Build, type BuildState } from './builds.js';
+import {
+	buildOpenings,
+	handedForConflict,
+	queuedOnly,
+	readBuilds,
+	type Build,
+	type BuildState
+} from './builds.js';
 import type { EndedIn } from './ended-in.js';
 import { capsOf } from './session-cap.js';
 import {
@@ -203,7 +210,7 @@ import {
 	type StepAt
 } from './ui-drawer.js';
 import { PAGE_STYLESHEET } from './stylesheet.js';
-import { pageStepLine } from './next-step.js';
+import { pageStepLine, saysBranchMoved } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
 import { requestWake } from './stop-request.js';
 import {
@@ -305,6 +312,7 @@ import {
 	stateIcon,
 	standingLine,
 	mergedLine,
+	conflictGoneLine,
 	withMerge,
 	standingOf as partStandingOf,
 	type DraftRead,
@@ -1678,6 +1686,8 @@ interface Features {
 	readonly standings: ReadonlyMap<string, StandingAnswer>;
 	// where a Feature is and why, as the Fleet says it: its Standing's answer, or why it is on no Mat, with the Signal it carries where it waits on the person
 	readonly placeOf: (id: string) => Placed;
+	// whether a Build asked for a merge conflict the Code host now says its Feature's open pull request has not, which the Fleet asks nothing of the person for
+	readonly conflictGone: (build: Build) => boolean;
 }
 
 // Each Feature's History: how its latest Build ended by the fold, as the Fleet says it, and the draft its Logbook and status.json say it opened. The pull and failed events of status.json count for the end only when they come after the latest Build's own: a fault that stopped a run before its Logbook could say so.
@@ -1964,6 +1974,18 @@ function features(
 			(extras.publishes === true && read.publish === true)
 		);
 	};
+	// whether the Code host says the Feature's open pull request merges with its base: false where it conflicts, and where the page cannot tell
+	const mergesCleanly = (id: string): boolean => readOf(facts.get(id))?.conflict === false;
+	// a merge conflict a hand-back asked for and the Code host now says is gone asks nothing of the person any more; what else the Feature asks, such as a Ticket's question, stays
+	const resolved = new Set<string>();
+	for (const [at, card] of waiting.entries()) {
+		if (!mergesCleanly(card.id) || !handedConflict(card)) continue;
+		if (card.waitingTickets.length === 0) resolved.add(card.id);
+		else {
+			const { handBack: _gone, ...rest } = card;
+			waiting[at] = rest;
+		}
+	}
 	const answers = new Map<string, StandingAnswer>();
 	// why each Feature the rule leaves off the Board is there
 	const offBoard = new Map<string, OffBoard>();
@@ -1989,7 +2011,11 @@ function features(
 			...(strandedHere === undefined ? {} : { stranded: strandedHere })
 		};
 		const answer = standingOf(input);
-		if (answer !== null) answers.set(id, answer);
+		if (answer !== null && resolved.has(id)) {
+			// its Signal is still on, but the pull request asks of the person only what the Code host says of it now
+			const { waitsOnYou: _gone, ...rest } = answer;
+			answers.set(id, rest);
+		} else if (answer !== null) answers.set(id, answer);
 		else {
 			const off = offBoardOf(input);
 			if (off !== null) offBoard.set(id, off);
@@ -2185,7 +2211,8 @@ function features(
 			shelfLeftOut: Math.max(0, total - (shelfCards?.length ?? 0)),
 			shelfCannotList: shelved === null,
 			standings: answers,
-			placeOf
+			placeOf,
+			conflictGone: (build) => mergesCleanly(build.feature) && handedForConflict(build)
 		},
 		lists.known ? lists.blocking : undefined
 	);
@@ -2316,6 +2343,10 @@ function causeHtml(card: WaitingCard): Html {
 			: html`<details class="raw" data-key="why-${escape(card.id)}"><summary>Full reason</summary><p>${escape(raw)}</p></details>`;
 	return html`<p class="cause">${escape(said)}</p>${whole}`;
 }
+
+// Whether a waiting Feature's hand-back asks for its pull request's merge conflict to be resolved; a branch a person pushed to first asks more, as Nightjar's work waits on a side branch
+const handedConflict = (card: WaitingCard): boolean =>
+	cardCause(card) === 'conflict' && !saysBranchMoved(card.handBack?.why ?? '');
 
 // Why a waiting Feature waits, as the build recorded it with its hand-back; a Stranded Feature the page found itself is Stranded; anything else nothing recorded a Cause for, as a hand-back from before Causes were, is unknown. Never read from the reason's text.
 function cardCause(card: WaitingCard): Cause {
@@ -4534,6 +4565,7 @@ function fleetRepos(
 				closedOf: closedFrom(tracker),
 				pullFactsOf: factsIn(all.pull),
 				pullAsksOf: asksIn(all.pull),
+				conflictGone: all.conflictGone,
 				endedIn: endedInAt(k.root)
 			};
 		}
@@ -4565,6 +4597,7 @@ function fleetRepos(
 				closedOf: closedFrom(tracker),
 				pullFactsOf: factsIn(placed.pull),
 				pullAsksOf: asksIn(placed.pull),
+				conflictGone: placed.conflictGone,
 				endedIn: endedInAt(k.root)
 			};
 		} catch {
@@ -5882,6 +5915,10 @@ export function logbookMain(
 		doing === null && settled?.state === 'merged' && pullUrl != null
 			? { url: pullUrl, at: settled.at }
 			: null;
+	const latest = view.latest?.get(book.feature);
+	// the Code host says the pull request no longer has the merge conflict the latest Build was handed back for
+	const conflictGone =
+		doing === null && read?.conflict === false && latest !== undefined && handedForConflict(latest);
 	const standing =
 		merged !== null
 			? mergedLine(
@@ -5889,52 +5926,54 @@ export function logbookMain(
 					view.latest?.get(book.feature) ?? null,
 					view.latest?.get(book.feature)?.handed ?? null
 				)
-			: standingLine(
-					parts,
-					view.latest?.get(book.feature) ?? null,
-					doing === null
-						? null
-						: html`${stepLine(doing)} ${sessionLink(doing.session, undefined, false, links.from)}`,
-					doing === null ? html`` : ticketsRing(doing.tickets ?? []),
-					answerOf(book.feature, view, links, tracker),
-					strandedLine(book.feature, view, tracker),
-					view.latest?.get(book.feature)?.handed ?? null,
-					actions === undefined
-						? // a page that cannot write to the Tracker points to the Feature there, where the Go is given
-							{ ...trackerOf(book.feature, links), ...calls, ...picks }
-						: {
-								...calls,
-								...picks,
-								button:
-									actions.includes('giveGo') && !goOn
-										? sessionActionsHtml(
-												book.feature,
-												['giveGo'],
-												true,
-												// a Go before the person's reply only raises their issue again, so its second press asks whether they replied
-												view.latest
-													?.get(book.feature)
-													?.handed?.open?.some(
-														(i) =>
-															i.fix === 'person' &&
-															(i.question === undefined ||
-																(!sent.has(i.question) &&
-																	read?.picked?.includes(i.question) !== true))
-													) === true
-													? GO_BEFORE_REPLY
-													: undefined
-											)
-										: '',
-								on: goOn,
-								// a `--watch` run, waiting or building, starts a Feedback round by itself once each person's issue has its pick
-								watching: ['idle', 'watching'].includes(runState(view)),
-								...(canReply
-									? { post: `/features/${encodeURIComponent(book.feature)}/reply`, sent }
-									: {}),
-								result: SESSION_ACTION_RESULT
-							},
-					draftRead
-				);
+			: conflictGone
+				? conflictGoneLine(read.url)
+				: standingLine(
+						parts,
+						view.latest?.get(book.feature) ?? null,
+						doing === null
+							? null
+							: html`${stepLine(doing)} ${sessionLink(doing.session, undefined, false, links.from)}`,
+						doing === null ? html`` : ticketsRing(doing.tickets ?? []),
+						answerOf(book.feature, view, links, tracker),
+						strandedLine(book.feature, view, tracker),
+						view.latest?.get(book.feature)?.handed ?? null,
+						actions === undefined
+							? // a page that cannot write to the Tracker points to the Feature there, where the Go is given
+								{ ...trackerOf(book.feature, links), ...calls, ...picks }
+							: {
+									...calls,
+									...picks,
+									button:
+										actions.includes('giveGo') && !goOn
+											? sessionActionsHtml(
+													book.feature,
+													['giveGo'],
+													true,
+													// a Go before the person's reply only raises their issue again, so its second press asks whether they replied
+													view.latest
+														?.get(book.feature)
+														?.handed?.open?.some(
+															(i) =>
+																i.fix === 'person' &&
+																(i.question === undefined ||
+																	(!sent.has(i.question) &&
+																		read?.picked?.includes(i.question) !== true))
+														) === true
+														? GO_BEFORE_REPLY
+														: undefined
+												)
+											: '',
+									on: goOn,
+									// a `--watch` run, waiting or building, starts a Feedback round by itself once each person's issue has its pick
+									watching: ['idle', 'watching'].includes(runState(view)),
+									...(canReply
+										? { post: `/features/${encodeURIComponent(book.feature)}/reply`, sent }
+										: {}),
+									result: SESSION_ACTION_RESULT
+								},
+						draftRead
+					);
 	return joinHtml([
 		head,
 		lost,

@@ -447,6 +447,13 @@ describe('next steps', () => {
 	});
 });
 
+describe('the reason of a hand-back for a branch someone pushed to', () => {
+	it('is known again from its words, and no other reason is taken for it', () => {
+		expect(next.saysBranchMoved(next.branchMovedWhy('factory/4-x'))).toBe(true);
+		expect(next.saysBranchMoved('it has had its 3 Conflict fixes')).toBe(false);
+	});
+});
+
 describe('a Next step as a page words it', () => {
 	// every line a comment points "above" or "here" with, from every step that has one
 	const pointing = [

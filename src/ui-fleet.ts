@@ -95,6 +95,8 @@ export interface FleetRepo {
 	readonly pullFactsOf?: (feature: string) => readonly PullMark[];
 	// whether a Feature's open pull request asks of the person more than a review, as Today's Your move counts it; left out, a Feature in Pull request needs the person when its latest Build Failed or was Handed back
 	readonly pullAsksOf?: (feature: string) => boolean;
+	// whether a Build asked for a merge conflict the Code host now says is gone: its Feature leaves the Fleet as one whose draft opened does, and no Go is asked for it; left out, none did
+	readonly conflictGone?: (build: Build) => boolean;
 }
 
 // The person's two limits (their own config, beside `parallel`): how long a Building Build may write nothing before it is Stuck, and what share of its cap its running work may pass before it is Costly.
@@ -318,6 +320,7 @@ function shelve(lines: readonly Line[]): Shelved[] {
 const inPlay = (s: Shelved): boolean => {
 	const { feature, state } = s.latest.build;
 	if (state === 'draftOpened' || s.repo.standingOf(feature).standing === 'merged') return false;
+	if (s.repo.conflictGone?.(s.latest.build) === true) return false;
 	return !(WAITS_ON_YOU.includes(state) && s.repo.closedOf?.(feature) === true);
 };
 
