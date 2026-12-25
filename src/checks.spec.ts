@@ -1,5 +1,5 @@
 // Single checks, each run in-process on the facts it needs; doctor.spec.ts runs them all on a machine.
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -13,11 +13,13 @@ import {
 	FakeAlertmanager
 } from './fakes/alertmanager.js';
 import { renderAgentSection } from './agent-file.js';
+import { renderSkill } from './skill-copies.js';
 import { runChecks } from './check-runner.js';
 import {
 	APP_CHECKS,
 	CHECKS,
 	agentFileCheck,
+	skillCopiesCheck,
 	apiKeyCheck,
 	codeHostCheck,
 	issueStatusCheck,
@@ -524,7 +526,46 @@ describe('the agent file check', () => {
 		expect(lines).toHaveLength(1);
 		expect(lines[0]).toMatchObject({ name: 'agent file', status: 'warn' });
 		expect(lines[0]?.detail).toContain('written by release 0.0.1');
-		expect(lines[0]?.detail).toContain('run `nightjar init` to bring it up to date');
+		expect(lines[0]?.detail).toContain('run `nightjar upgrade` to bring it up to date');
+	});
+});
+
+describe('the copied skills check', () => {
+	const skill = (name: string) => join(dir, '.claude', 'skills', name, 'SKILL.md');
+	const put = (name: string, text: string) => {
+		mkdirSync(join(dir, '.claude', 'skills', name), { recursive: true });
+		writeFileSync(skill(name), text);
+	};
+	const run = () => runChecks([skillCopiesCheck], options({ cwd: dir }), false, { root: dir });
+
+	it('says no line for a repo with no copied skill, or only current ones', async () => {
+		expect((await run()).lines).toEqual([]);
+		put('nightjar-setup', renderSkill('setup'));
+		expect((await run()).lines).toEqual([]);
+	});
+
+	it('warns of each stale copy, saying whether it was edited, and fails nothing', async () => {
+		put('nightjar-setup', renderSkill('setup', '0.0.1'));
+		put('nightjar-feature', `${renderSkill('feature', '0.0.1')}Mine.\n`);
+		put('nightjar-diagnose', '---\nname: nightjar-diagnose\n---\n');
+		const { lines, failed } = await run();
+		expect(failed).toBeNull();
+		expect(lines.map((l) => [l.name, l.status])).toEqual([
+			['skill nightjar-setup', 'warn'],
+			['skill nightjar-feature', 'warn'],
+			['skill nightjar-diagnose', 'warn']
+		]);
+		const [untouched, edited, unrecorded] = lines.map((l) => l.detail);
+		expect(untouched).toContain('written by release 0.0.1');
+		expect(untouched).toContain('is untouched; run `nightjar upgrade`');
+		expect(edited).toContain('was edited since');
+		expect(edited).toContain('to update it by hand');
+		expect(unrecorded).toContain('records no release or hash');
+		expect(unrecorded).toContain('to update it by hand');
+	});
+
+	it('is one of the checks doctor runs', () => {
+		expect(CHECKS).toContain(skillCopiesCheck);
 	});
 });
 

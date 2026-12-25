@@ -59,6 +59,7 @@
 		"nightjar-survey",
 		"nightjar-sweep",
 		"nightjar-ui",
+		"nightjar-upgrade",
 		"overview",
 		"survey",
 		"table",
@@ -1057,6 +1058,13 @@
 		"your-move"
 	],
 	"unattended": ["a-pause-on-the-usage-limit", "keep-the-login", "run-unattended"],
+	"upgrade": [
+		"update-an-edited-copy-by-hand",
+		"update-your-install",
+		"upgrade-nightjar",
+		"upgrade-your-repo",
+		"what-it-leaves-alone"
+	],
 	"verifier": [
 		"verifier-each-acceptance-criterion-tested-by-a-spec",
 		"what-it-does",

@@ -34,6 +34,7 @@ import { goFault } from './intake.js';
 import { isOffline, offlineWords } from './offline.js';
 import { isLoaded, loadedSkills, type LoadedSkills } from './skills.js';
 import { templateFaults } from './template.js';
+import { skillLines } from './skill-copies.js';
 import { sandboxFinding, type Os, type SandboxFinding } from './sandbox.js';
 import { promptOf, skillsNamed, templateWorkflowFault } from './workflow.js';
 import { defaultBranch, readInside, signing } from './worktree.js';
@@ -763,6 +764,13 @@ export const agentFileCheck = check({
 	}
 });
 
+// Each skill copied into the repo's .claude/skills that an older release wrote gets a line of its own, saying whether it was edited since. A warning at most: no build loads the repo's own skills unless factory.json's plugins say so.
+export const skillCopiesCheck = check({
+	name: 'copied skills',
+	needs: ['root'],
+	run: ({ root }) => ({ lines: skillLines(root).map((line) => ({ ...line, summary: null })) })
+});
+
 // a Workflow's missing skill is an error for that Workflow only, so each says a line of its own
 const workflowsCheck = check({
 	name: 'Workflows',
@@ -991,6 +999,7 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	claudeCheck,
 	signingCheck,
 	agentFileCheck,
+	skillCopiesCheck,
 	workflowsCheck,
 	sourcesCheck
 ];
