@@ -71,12 +71,9 @@ Why it was built this way: [ADR 0011](../../adr/0011-nightjar-merges-the-base-in
 
 ## What a fix's check passed on
 
-A pushed Pull-check fix or Conflict fix adds to the draft's body what its check passed on, as a build does:
+When Nightjar pushes a Pull-check fix or a Conflict fix, it adds the [flaky tests](../red-check.md#the-flake-re-run) and the [Base failures](../red-check.md#the-base-run) of the fix's check to the pull request body. They join the ones the build listed.
 
-- **The check had a flake** lists the tests that were red once and green when the check ran again on the same commit.
-- **Red on the base too** lists the tests that also fail on your base branch's commit.
-
-Tests red on the base also mark the pull request not complete, so [`publish`](../reference/factory-json.md#publish) leaves a draft as a draft. A pull request Nightjar already Published stays out of draft.
+Base failures mark the pull request not complete, as they do after a build. A pull request Nightjar already Published stays out of draft.
 
 ## Until you step in
 

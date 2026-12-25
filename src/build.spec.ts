@@ -19745,6 +19745,31 @@ describe('what a revisit pass’s fix passed its check on, in the pull request b
 			});
 			expect(world.tracker.signalsOf('1')).toEqual([]);
 		});
+
+		it('keeps the Base failures and the not complete mark in the body a Tripwire holds', async () => {
+			const world = makeWorld();
+			const fix = await ready(world);
+			redOnBase(world, OTHER);
+			world.settle = (req) => {
+				world.trees.write(
+					req.at.folder,
+					'src/quiet.ts',
+					'// eslint-disable-next-line no-console\n'
+				);
+				return undefined;
+			};
+
+			expect(await fix()).toMatchObject({ kind: 'fixed', base: { tests: [testIn(OTHER)] } });
+			expect(handedCauses(world)).toEqual(['tripwire']);
+			expect(bodyOf(world)).toContain('## Tripwires');
+			expect(count(bodyOf(world), '## Red on the base too')).toBe(1);
+			expect(bodyOf(world)).toContain(`- ${testIn(OTHER)}`);
+			expect(publishMarkOf(bodyOf(world))).toEqual({
+				complete: false,
+				approved: true,
+				tripwire: true
+			});
+		});
 	});
 
 	it('keeps the flaky tests the build listed, adds the fix’s, and holds the section once', async () => {
