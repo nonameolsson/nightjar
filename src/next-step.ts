@@ -263,7 +263,9 @@ export const feedbackLimitStep = (n: SignalNames): NextStep => [
 // Why a hand-back for a branch a person pushed to says it waits, and whether a recorded reason is that one: the page's only way to tell it from a pull request that conflicts with its base, as both carry the Cause Merge conflict.
 const MOVED = 'moved on the Code host';
 export const branchMovedWhy = (branch: string): string => `${branch} ${MOVED}`;
-export const saysBranchMoved = (why: string): boolean => why.endsWith(` ${MOVED}`);
+// a git branch name holds no space, so a Conflict fix that gave up with words ending the same way is not taken for one
+export const saysBranchMoved = (why: string): boolean =>
+	why.endsWith(` ${MOVED}`) && why.indexOf(' ') === why.length - MOVED.length - 1;
 
 // A push the Code host rejected because a person pushed to the branch: the Feature is theirs, and Nightjar's work waits on a local side branch.
 export const pushRejectedStep = (n: SignalNames, side: string): NextStep => [
