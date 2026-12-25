@@ -62,6 +62,10 @@ _Avoid_: backlog, drafts, upcoming, icebox
 One of a run's places for work on one **Feature** at a time. A Feature holds one, or one for each **Ticket** building at once when its repo builds a **Frontier** side by side.
 _Avoid_: lane, worker, runner, thread
 
+**Turn**:
+One of a run's places for a command that loads the machine: a **Check**, a **Base run**, a **Proof run** or the **Verifier**'s specs. A **Build** waits for one with its **Slot** kept, and gives it back when the command ends (ADR 0069).
+_Avoid_: check slot, lock, permit, queue position
+
 ### Workflows
 
 **Workflow**:
