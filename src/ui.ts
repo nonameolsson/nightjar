@@ -5959,6 +5959,8 @@ export function logbookMain(
 		entries: book.record?.entries ?? [],
 		lines: book.record?.lines ?? [],
 		merged: merged !== null,
+		...(doing === null ? {} : { live: doing }),
+		unreadable: book.unreadable,
 		...ticketsKnown(book.feature, title, view, [...waiting, ...queue]),
 		page: {
 			stranded: card?.answer?.stranded === undefined ? undefined : waitingSaid(card, ': '),

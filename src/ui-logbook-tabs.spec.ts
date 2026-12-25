@@ -12,10 +12,11 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { browserScript, joinScripts, MORPH_SCRIPT, serverValues } from './browser-script.js';
 import { html } from './html.js';
-import { ledgerPath, record } from './ledger.js';
+import { fileSpend, ledgerPath, record } from './ledger.js';
 import { readLogbook } from './logbook-reader.js';
 import { fileLogbook, type Decision, type Place } from './logbook.js';
 import { readFactory } from './status-reader.js';
+import { StatusFile } from './status.js';
 import { TABS_SCRIPT, tabsHtml } from './ui-logbook-tabs.js';
 import { MAP_SCRIPT } from './ui-map.js';
 import type { SentReply } from './ui-reply.js';
@@ -352,6 +353,62 @@ describe('the tabs’ script', () => {
 		expect(page.doc.activeElement).toBe(after.querySelector('summary'));
 		const kept = page.one('form[data-reply] input[name="pick"][value="B"]');
 		expect(kept instanceof HTMLInputElement && kept.checked).toBe(true);
+	});
+
+	it('updates the Summary’s figures and rows in place while a build runs, keeping an open fold and its focus', () => {
+		const status = new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => new Date(at(30)),
+			pid: process.pid,
+			dailyUsd: 8
+		});
+		const doing = (ticket: string) => {
+			status.doing({
+				kind: 'building',
+				feature: '9',
+				ticket,
+				step: 'build',
+				round: null,
+				rounds: null,
+				session: null,
+				startedAt: at(25),
+				tickets: ['2', '3', '4'].map((id) => ({
+					id,
+					title: `Title ${id}`,
+					state: id < ticket ? 'built' : id === ticket ? 'building' : 'waiting'
+				}))
+			});
+		};
+		const smooth = (m: number, ticket: string) => {
+			note(m, { kind: 'ticketStarted', ticket });
+			note(m + 1, { kind: 'ticketBuilt', commit: 'c', ticket });
+		};
+		note(20, { kind: 'buildStarted', by: 'go', branch: 'factory/9-tabs', workflow: null });
+		smooth(21, '2');
+		smooth(23, '3');
+		note(25, { kind: 'ticketStarted', ticket: '4' });
+		doing('4');
+		const page = open();
+		const figures = () => page.one('#lb-summary .lb-figures').textContent;
+		const rows = () => page.doc.querySelector('#lb-summary .lb-story')?.textContent ?? '';
+		// Ticket 1 was built before this Build
+		expect(figures()).toContain('3 of 4 Tickets built');
+		expect(figures()).toContain('so far');
+		expect(rows()).toContain('Title 4 Building now since');
+		const fold = page.one('#lb-summary details[data-key="smooth"]');
+		fold.setAttribute('open', '');
+		const summary = page.one('#lb-summary details[data-key="smooth"] > summary');
+		summary.focus();
+
+		note(26, { kind: 'ticketBuilt', commit: 'd', ticket: '4' });
+		page.live();
+
+		expect(figures()).toContain('4 of 4 Tickets built');
+		const after = page.one('#lb-summary details[data-key="smooth"]');
+		expect(after.textContent).toContain('3 Tickets built without problems');
+		expect(after.hasAttribute('open')).toBe(true);
+		expect(page.doc.activeElement).toBe(after.querySelector('summary'));
 	});
 
 	it('keeps the focus on the tab, the part open on the map and the map’s sideways scroll through a live event', () => {

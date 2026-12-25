@@ -428,6 +428,7 @@
 	],
 	"logbook": [
 		"a-sessions-page",
+		"after-a-stop-a-pause-or-a-lost-run",
 		"compare-two-tries",
 		"context-and-results",
 		"how-a-step-that-goes-round-reads-on-the-map",
@@ -444,7 +445,9 @@
 		"what-the-summary-says",
 		"when-a-build-hands-a-feature-back-and-when-it-merges",
 		"when-the-logbook-is-not-enough",
-		"where-a-build-ended"
+		"when-the-record-has-gaps",
+		"where-a-build-ended",
+		"while-a-build-runs"
 	],
 	"many-repos": [
 		"a-sweep-on-github",

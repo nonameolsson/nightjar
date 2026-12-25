@@ -129,7 +129,7 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 
 - `src/status-reader.ts` is the one reader of `.factory/` for every live view. `src/factory-watch.ts` is the one watch on it.
 - `src/builds.ts` folds a Feature's Logbook and ledger lines into its Builds. The fold reads no file, and nothing it works out is written back. ADR 0030.
-- `src/feature-summary.ts` works out the summary of a whole Feature from those Builds: its figures, and a row for each part with its problems, left and solved. It reads no file and draws nothing. `src/feature-status.ts` is its first part: how the Feature stands, why, and the person's next move. `src/step-state.ts` says which Hand-back steps are still open and hold the Go.
+- `src/feature-summary.ts` works out the summary of a whole Feature from those Builds: its figures, and a row for each part with its problems, left and solved. From the run's status it adds the part a build in flight works in and the parts still to come. It reads no file and draws nothing. `src/feature-status.ts` is its first part: how the Feature stands, why, and the person's next move. `src/step-state.ts` says which Hand-back steps are still open and hold the Go.
 - `src/standing.ts` is the one rule for where a Feature stands. `src/stranded.ts` tells a build whose run died. ADR 0024.
 - `src/logbook-reader.ts` joins the Logbook with its Sessions, and `src/logbook-text.ts` puts an entry into words.
 - `src/passages.ts` reads a Transcript as Passages. `src/failures.ts` classes each failed Tool call.

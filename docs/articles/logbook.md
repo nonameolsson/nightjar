@@ -34,7 +34,27 @@ Under it is one row for each part of the work: each Ticket, each [Workflow](work
 
 Some events are no problem and are left out: a flaky test that passed on its re-run, a test that is red on the base branch too, and a Take that was not picked. **Entries** still lists them.
 
-A Feature built before Nightjar recorded its decisions shows less: its rows come from its Sessions alone, and no problem is counted.
+### While a build runs
+
+The rows and the figures stay in the same places, and change as the build goes on.
+
+- **The part in flight** says so, and since when, such as "Building now since" and a time.
+- **A part the build has not started** says "Not started". These are the Tickets and Steps still to come, the Review and the pull request.
+- **Earlier Builds** stay in the story. A Ticket that was handed back and waits its turn says "Not started", and still tells of the hand-back.
+- **The cost, the time and the solved problems** say "so far". The cost counts only Sessions that have ended, so the running one is not guessed.
+
+### After a stop, a Pause or a lost run
+
+The box names where the last Build ended, such as "Stopped at Ticket #4". The row there says Stopped, Paused or [Stranded](learn/the-cause.md#stranded-a-run-that-ended-without-a-word), and why.
+
+A part the build never got to says "Not reached". Tickets that never started share one row, as only their number is known.
+
+### When the record has gaps
+
+The Summary shows what was recorded and leaves the rest out, so it never shows a zero for something nobody recorded.
+
+- **A Feature built before Nightjar recorded its decisions** shows its rows from its Sessions alone. No problem is counted, and no Ticket is said to be without problems.
+- **With unreadable Logbook lines**, a note above the tabs says how many. The figures say they are counted from the lines that could be read, and no Ticket folds into the line without problems.
 
 ## What the map shows
 

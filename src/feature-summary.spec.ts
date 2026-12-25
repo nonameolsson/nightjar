@@ -11,7 +11,7 @@ import {
 import { defined } from './fakes/defined.js';
 import type { Spent } from './ledger.js';
 import type { Decision, LogbookEntry } from './logbook.js';
-import type { OpenIssue } from './status-shape.js';
+import type { Building, OpenIssue } from './status-shape.js';
 
 const PULL = 'https://github.com/o/app/pull/240';
 
@@ -41,13 +41,28 @@ interface Given {
 	readonly entries: readonly LogbookEntry[];
 	readonly lines?: readonly Spent[];
 	readonly alive?: FeatureRecord['alive'];
+	// the run's status of the build in flight, which holds the Feature as `kind`
+	readonly live?: Building;
+	readonly kind?: NonNullable<FeatureRecord['alive']>['kind'];
+	readonly page?: SummaryInput['page'];
+	// the sentence of a Stranded Feature, as the page knows it
+	readonly stranded?: string;
 }
 
 const summary = (
-	{ entries, lines = [], alive = null }: Given,
-	page: Pick<SummaryInput, 'titleOf' | 'tickets' | 'merged'> = {}
-): FeatureSummary =>
-	featureSummary({ builds: foldBuilds({ entries, lines, alive }), entries, lines, ...page });
+	{ entries, lines = [], alive, live, kind = 'build', page, stranded }: Given,
+	more: Pick<SummaryInput, 'titleOf' | 'tickets' | 'merged' | 'unreadable'> = {}
+): FeatureSummary => {
+	const held = alive ?? (live === undefined ? null : { kind, startedAt: live.startedAt });
+	return featureSummary({
+		builds: foldBuilds({ entries, lines, alive: held }),
+		entries,
+		lines,
+		live,
+		page: stranded === undefined ? page : { ...page, stranded },
+		...more
+	});
+};
 
 // a row as a person reads it: its name, how it stands, and what it tells
 const read = (row: StoryRow | SmoothRow): string =>
@@ -572,7 +587,10 @@ describe('how the last Build ended', () => {
 		const s = summary({
 			entries: logged([go, starts('1', 'Bill'), { kind: 'stopped' }])
 		});
-		expect(story(s)).toEqual(['Ticket #1 Bill [Not built yet] A person stopped it.']);
+		expect(story(s)).toEqual([
+			'Ticket #1 Bill [Stopped] A person stopped it.',
+			'Pull request [Not reached]'
+		]);
 		expect(problems(s)).toEqual({ left: 0, solved: 0 });
 	});
 
@@ -618,9 +636,228 @@ describe('what the Logbook does not say', () => {
 			'Review [Approved]'
 		]);
 		expect(s.figures).toMatchObject({ built: 1, of: null, builds: 0, costUsd: 3 });
+		expect(s.figures.partial).toBe('unrecorded');
+	});
+
+	it('does not call a Ticket smooth where its Sessions ran before the Logbook recorded them', () => {
+		const s = summary({
+			entries: logged([go, ...smooth('1', '2', '3'), opened()]),
+			lines: [line('build', { ticket: '1', at: Date.parse(t(0)) - 60_000 })]
+		});
+		expect(story(s).slice(0, 2)).toEqual([
+			'2 smooth: Ticket #2, Ticket #3',
+			'Ticket #1 Title 1 [Built]'
+		]);
+		expect(s.figures.partial).toBe('unrecorded');
+	});
+
+	it('folds no Ticket as without problems, and claims no count is complete, where lines are unreadable', () => {
+		const s = summary({ entries: logged([go, ...smooth('1', '2'), opened()]) }, { unreadable: 2 });
+		expect(story(s).slice(0, 2)).toEqual([
+			'Ticket #1 Title 1 [Built]',
+			'Ticket #2 Title 2 [Built]'
+		]);
+		expect(s.figures.partial).toBe('unreadable');
+	});
+
+	it('names no part as never reached where lines are unreadable, as one of them may tell of it', () => {
+		const s = summary(
+			{ entries: logged([go, starts('1', 'Bill'), { kind: 'stopped' }]) },
+			{ unreadable: 1, tickets: 3 }
+		);
+		expect(story(s)).toEqual(['Ticket #1 Bill [Stopped] A person stopped it.']);
+	});
+
+	it('gives no cost where the ledger has no line', () => {
+		expect(summary({ entries: logged([go, starts('1')]) }).figures.costUsd).toBeNull();
 	});
 
 	it('gives no row to a Feature with nothing recorded', () => {
 		expect(summary({ entries: [] }).rows).toEqual([]);
+	});
+});
+
+const planned: Logged = {
+	kind: 'buildStarted',
+	by: 'go',
+	branch: 'factory/231',
+	base: 'main',
+	workflow: 'design-review',
+	steps: [{ name: 'Critique', point: 'afterAllTickets' }],
+	reviewFixRounds: 2
+};
+
+const doing = (over: Partial<Building> = {}): Building => ({
+	kind: 'building',
+	feature: '231',
+	ticket: null,
+	step: 'build',
+	round: null,
+	rounds: null,
+	session: null,
+	startedAt: t(50),
+	...over
+});
+
+const tickets = (
+	...of: readonly (readonly [string, 'built' | 'building' | 'waiting'])[]
+): NonNullable<Building['tickets']> =>
+	of.map(([id, state]) => ({ id, state, title: `Title ${id}` }));
+
+describe('while a build runs', () => {
+	const live = doing({
+		ticket: '2',
+		tickets: tickets(['1', 'built'], ['2', 'building'], ['3', 'waiting']),
+		workflow: { name: 'design-review', steps: [{ name: 'Critique', point: 'afterAllTickets' }] }
+	});
+	const s = summary({ entries: logged([planned, ...smooth('1'), starts('2', 'Next')]), live });
+
+	it('marks and names the part in flight, and gives each part not started a row', () => {
+		expect(story(s)).toEqual([
+			'Ticket #1 Title 1 [Built]',
+			'Ticket #2 Next [Building now]',
+			'Ticket #3 Title 3 [Not started]',
+			'Critique [Not started]',
+			'Review [Not started]',
+			'Pull request [Not started]'
+		]);
+		expect(s.rows[1]).toMatchObject({ state: 'live', since: t(3) });
+		expect(s.figures).toMatchObject({ built: 1, of: 3, soFar: true });
+	});
+
+	it('marks a Workflow Step and the Review while they run, since the step began', () => {
+		const run = (over: Partial<Building>) =>
+			summary({
+				entries: logged([planned, ...smooth('1')]),
+				live: doing({ tickets: tickets(['1', 'built']), ...over })
+			}).rows.find((r) => r.kind !== 'smooth' && r.state === 'live');
+		expect(run({ step: 'step', stepName: 'Critique' })).toMatchObject({
+			name: 'Critique',
+			said: 'Running now',
+			since: t(50)
+		});
+		expect(run({ step: 'review' })).toMatchObject({ name: 'Review', said: 'Reviewing now' });
+	});
+
+	it('keeps what earlier Builds did where it builds again after a hand-back', () => {
+		const again = summary({
+			entries: logged(
+				[planned, ...smooth('1'), starts('4', 'Prorate'), red('4', 1), handedTicket('4')],
+				[planned, starts('7', 'Retry')]
+			),
+			lines: [line('build', { ticket: '1', costUsd: 10 })],
+			live: doing({ ticket: '7', tickets: tickets(['4', 'waiting'], ['7', 'building']) })
+		});
+		expect(story(again).slice(0, 3)).toEqual([
+			'Ticket #1 Title 1 [Built]',
+			'Ticket #4 Prorate [Not started] Handed back in the 1st Build: its check failed after 3 fix rounds.',
+			'Ticket #7 Retry [Building now]'
+		]);
+		expect(again.figures).toMatchObject({ builds: 2, costUsd: 10, left: 1, soFar: true });
+	});
+
+	it('says a Review that asked for changes before has not started again', () => {
+		const again = summary({
+			entries: logged(
+				[planned, ...smooth('1'), asked, opened(), handedReview(question)],
+				[planned, starts('2', 'Next')]
+			),
+			live: doing({ ticket: '2', tickets: tickets(['1', 'built'], ['2', 'building']) })
+		});
+		expect(story(again)).toContain('Review [Not started] Asked you 1 question in the 1st Build.');
+	});
+
+	it('names a Conflict fix on the pull request, with the Tickets still there', () => {
+		const fixing = summary({
+			entries: logged([planned, ...smooth('1', '2'), approved, opened()]),
+			alive: { kind: 'conflictFix', startedAt: t(50) },
+			page: {}
+		});
+		expect(fixing.rows[0]).toMatchObject({ kind: 'smooth' });
+		const run = summary({
+			entries: logged([planned, ...smooth('1'), approved, opened()]),
+			live: doing({ step: 'conflicts' }),
+			kind: 'conflictFix'
+		});
+		expect(story(run).at(-1)).toBe(
+			'Pull request #240 [Conflict fix running] Draft opened in the 1st Build.'
+		);
+	});
+
+	it('says a Ticket the status has as built is built, but not that it went without problems', () => {
+		const older = summary({
+			entries: logged([planned, ...smooth('2'), starts('3')]),
+			live: doing({
+				ticket: '3',
+				tickets: tickets(['1', 'built'], ['2', 'built'], ['3', 'building'])
+			})
+		});
+		expect(older.rows.some((r) => r.kind === 'smooth')).toBe(false);
+		expect(story(older)).toContain('Ticket #1 Title 1 [Built]');
+	});
+});
+
+describe('a Feature cut short', () => {
+	const cut = (end: Logged, page: Parameters<typeof summary>[1] = {}) =>
+		summary({ entries: logged([planned, ...smooth('1'), starts('2', 'Next'), end]) }, page);
+	const rest = ['Critique [Not reached]', 'Review [Not reached]', 'Pull request [Not reached]'];
+
+	it('says where a stopped one ended, and what it never reached', () => {
+		const s = cut({ kind: 'stopped' }, { tickets: 3 });
+		expect(story(s)).toEqual([
+			'Ticket #1 Title 1 [Built]',
+			'Ticket #2 Next [Stopped] A person stopped it.',
+			'1 other Ticket [Not reached]',
+			...rest
+		]);
+		expect(s.status?.headline).toBe('Stopped at Ticket #2');
+		expect(s.figures).toMatchObject({ built: 1, of: 3 });
+	});
+
+	it('says where a paused one ended, and why', () => {
+		const s = cut({ kind: 'paused', why: 'the day is over $8.00' });
+		expect(story(s)).toEqual([
+			'Ticket #1 Title 1 [Built]',
+			'Ticket #2 Next [Paused] Paused: the day is over $8.00.',
+			...rest
+		]);
+		expect(s.status?.headline).toBe('Paused at Ticket #2');
+	});
+
+	it('says it ended after a part whose work was over', () => {
+		const s = summary({
+			entries: logged([planned, ...smooth('1'), { kind: 'paused', why: 'the day is over' }])
+		});
+		expect(story(s)[0]).toBe('Ticket #1 Title 1 [Built] Paused after it: the day is over.');
+		expect(s.status?.headline).toBe('Paused after Ticket #1');
+	});
+
+	it('says where a Stranded one ended, and what its run recorded last', () => {
+		const s = cut({ kind: 'stranded', started: t(0), why: 'it ran `npm test`', pushed: false });
+		expect(story(s)[1]).toBe(
+			'Ticket #2 Next [Stranded] The run ended here without an outcome. Last recorded: it ran `npm test`.'
+		);
+		expect(story(s).slice(2)).toEqual(rest);
+		expect(s.status?.headline).toBe('Stranded at Ticket #2');
+	});
+
+	it('says so on the row where only the Tracker knows the run was lost', () => {
+		const s = summary({
+			entries: logged([planned, ...smooth('1'), approved, opened()]),
+			page: {},
+			stranded: 'The run that took it ended without an outcome.'
+		});
+		expect(story(s).at(-1)).toBe(
+			'Pull request #240 [Draft opened] A run took it and ended without an outcome.'
+		);
+		expect(s.status?.headline).toBe('Stranded after the pull request');
+	});
+
+	it('calls nothing never reached where the last Build had opened its draft', () => {
+		const s = summary(
+			{ entries: logged([planned, ...smooth('1'), approved, opened()]), stranded: 'Lost.' },
+			{ tickets: 3 }
+		);
+		expect(s.rows.map((r) => r.kind)).toEqual(['ticket', 'review', 'pull']);
 	});
 });

@@ -1,4 +1,4 @@
-// The summary of a whole Feature, across every Build: how it stands (src/feature-status.ts), its figures and its story, one row for each Ticket, each Workflow Step that ran, the Review and the pull request, with what went wrong on the way and whether it was settled. Worked out on reading from the Builds the one fold gives (docs/adr/0030) and the Logbook entries and ledger lines behind them: it reads no file, draws nothing, and takes how a Build ended from the fold alone. The Logbook page's Summary tab draws it (src/ui-logbook-summary.ts).
+// The summary of a whole Feature, across every Build: how it stands (src/feature-status.ts), its figures and its story, one row for each Ticket, each Workflow Step that ran, the Review and the pull request, with what went wrong on the way and whether it was settled. A build in flight adds the part it works in and the parts it has not started; a stop, a Pause or a lost run, where it ended and the parts it never reached. Worked out on reading from the Builds the one fold gives (docs/adr/0030) and the Logbook entries and ledger lines behind them, and the run's status for a build in flight: it reads no file, draws nothing, and takes how a Build ended from the fold alone. The Logbook page's Summary tab draws it (src/ui-logbook-summary.ts).
 import type { FoldedBuild } from './builds.js';
 import { stepsOf, type Cause } from './cause.js';
 import { because, statusOf, type FeatureStatus, type PageKnows } from './feature-status.js';
@@ -6,7 +6,7 @@ import type { Spent } from './ledger.js';
 import type { LogbookEntry } from './logbook.js';
 import { readPick } from './review-threads.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
-import type { OpenIssue } from './status-shape.js';
+import type { Building, OpenIssue, WorkflowShown } from './status-shape.js';
 import type { ItemId } from './tracker.js';
 import { idText, ordinal } from './view-text.js';
 
@@ -17,8 +17,8 @@ export interface Told {
 	readonly solved: number;
 }
 
-// How a row stands, each the mark of the same name on the Logbook's map: `handed` waits on a person.
-export type RowState = 'done' | 'handed' | 'failed' | 'neutral';
+// How a row stands, each the mark of the same name on the Logbook's map: `handed` waits on a person, `live` is the part in flight.
+export type RowState = 'done' | 'live' | 'handed' | 'failed' | 'neutral';
 
 export interface StoryRow {
 	readonly kind: 'start' | 'preflight' | 'ticket' | 'step' | 'review' | 'pull';
@@ -30,6 +30,8 @@ export interface StoryRow {
 	readonly state: RowState;
 	// how it stands, in a few words
 	readonly said: string;
+	// since when the part in flight has been worked on
+	readonly since?: string;
 	// what happened on the way, oldest first
 	readonly told: readonly Told[];
 }
@@ -47,12 +49,15 @@ export interface Figures {
 	// the problems the rows tell
 	readonly left: number;
 	readonly solved: number;
-	readonly costUsd: number;
+	// what its Sessions that ended cost; null where the ledger has no line
+	readonly costUsd: number | null;
 	// how long its Sessions ran; null where no ledger line says
 	readonly ms: number | null;
 	readonly builds: number;
 	// a Build is going on, so none of these is final
 	readonly soFar: boolean;
+	// the counts may miss some: Logbook lines could not be read, or work was done before the Logbook recorded decisions
+	readonly partial?: 'unreadable' | 'unrecorded';
 }
 
 export interface FeatureSummary {
@@ -77,6 +82,10 @@ export interface SummaryInput {
 	readonly merged?: boolean;
 	// what else the page knows, which the status takes in
 	readonly page?: PageKnows;
+	// the Feature's build in flight, as the run's status has it: the part it works in, and the Tickets and Steps it will run
+	readonly live?: Building | undefined;
+	// how many lines of the Logbook could not be read
+	readonly unreadable?: number | undefined;
 }
 
 // The Build a sentence names, as ` in the 2nd Build`: nothing where the Feature had one Build only, and a row names the word Build once.
@@ -126,6 +135,7 @@ interface Item {
 }
 
 interface Part {
+	readonly key: string;
 	readonly kind: StoryRow['kind'];
 	readonly name: string;
 	readonly id: string;
@@ -133,6 +143,10 @@ interface Part {
 	items: Item[];
 	// a Ticket's commit is on the branch
 	built: boolean;
+	// the run's status says its commit is on the branch, though the Logbook does not: built, and never said to be without problems
+	listed?: true;
+	// when its Ticket last started
+	started?: string;
 	// how the part last ended, where an entry said: a Step's verdict, a Review's outcome
 	ended: 'done' | 'unmet' | 'undone' | 'approved' | 'changes' | 'unfinished' | null;
 }
@@ -202,9 +216,11 @@ const ALL_BUILT: readonly Cause[] = ['review', 'tripwire', 'note', 'changes'];
 // Reads the entries in order and keeps, for each part, what went wrong and what settled it. The Builds' ends are the fold's (`close`).
 class Telling {
 	readonly parts = new Map<string, Part>();
+	// the parts the last Build worked on
+	readonly reached = new Set<string>();
 	private nth: number | null = null;
 	// the part the Build worked on last
-	private current: Part | null = null;
+	current: Part | null = null;
 	private pass: Pass | null = null;
 	// the Review rounds of the Build that landed
 	private fixes = 0;
@@ -247,6 +263,7 @@ class Telling {
 	private open(nth: number): void {
 		this.nth = nth;
 		this.current = null;
+		this.reached.clear();
 		this.pass = null;
 		this.fixes = 0;
 	}
@@ -268,12 +285,12 @@ class Telling {
 		}
 	}
 
-	private part(key: string): Part {
+	part(key: string): Part {
 		const had = this.parts.get(key);
 		if (had !== undefined) return had;
 		const at = key.indexOf(':');
 		const id = at < 0 ? '' : key.slice(at + 1);
-		const base = { id, items: [], built: false, ended: null };
+		const base = { key, id, items: [], built: false, ended: null };
 		let part: Part;
 		if (key.startsWith('ticket:'))
 			part = { ...base, kind: 'ticket', name: `Ticket ${idText(id)}`, items: [] };
@@ -290,7 +307,27 @@ class Telling {
 	// The part an entry is about, which the Build then works on
 	private at(key: string): Part {
 		this.current = this.part(key);
+		this.reached.add(key);
 		return this.current;
+	}
+
+	// Whether the part's work was over in the Build being read, so what cut that Build short came after it
+	finished(part: Part): boolean {
+		switch (part.kind) {
+			case 'ticket':
+				return part.built;
+			case 'step':
+				return part.ended === 'done';
+			case 'review':
+				return part.ended === 'approved';
+			case 'pull': {
+				const build = this.input.builds[(this.nth ?? 0) - 1];
+				return build?.kind === 'build' && build.entries.some((e) => e.kind === 'pullOpened');
+			}
+			case 'start':
+			case 'preflight':
+				return false;
+		}
 	}
 
 	// The part a check or thrown-away work belongs to: the Step whose Session it names, its Ticket, else the part its Session or the Build worked on
@@ -466,7 +503,7 @@ class Telling {
 				this.stopped();
 				return;
 			case 'stranded':
-				this.lost();
+				this.lost(e.why);
 				return;
 			default:
 				return;
@@ -499,6 +536,7 @@ class Telling {
 		const part = this.at(`ticket:${id}`);
 		switch (e.kind) {
 			case 'ticketStarted':
+				part.started = e.at;
 				if (e.title !== undefined && e.title.trim() !== '') part.title = e.title;
 				this.takes.set(id, { from: part.items.length, ended: new Map() });
 				this.goesOn();
@@ -815,19 +853,25 @@ class Telling {
 		if (this.stopToldNow() || this.stopTold === this.nth) return;
 		this.stopTold = this.nth;
 		const part = this.current ?? this.at('start');
-		const say = this.now('A person stopped it');
+		const say = this.now(
+			this.finished(part) ? 'A person stopped the build after it' : 'A person stopped it'
+		);
 		// a red check it cut short goes on in that check's sentences, so what a later Build made of it comes after
 		const red = part.items.find(this.redNow);
 		if (red === undefined) this.add(part, 'note', say, 0);
 		else red.says.push(say);
 	}
 
-	private lost(): void {
-		this.hit(
+	// `last` is the last thing the lost run recorded, where the run that took it in says
+	private lost(last?: string): void {
+		const item = this.hit(
 			this.current ?? this.at('start'),
 			'lost',
 			this.now('The run ended here without an outcome')
 		);
+		const why = because(last);
+		if (item.kind === 'lost' && item.says.length === 1 && why !== '')
+			item.says.push(() => `Last recorded${why}.`);
 	}
 
 	// What stopped this Build is told already
@@ -890,13 +934,11 @@ class Telling {
 		if (build.state === 'building') return;
 		this.reviewed(build);
 		if (build.state === 'stopped') this.stopped();
-		if (build.state === 'paused')
-			this.add(
-				this.current ?? this.at('start'),
-				'note',
-				this.now('Paused', because(build.reason ?? '')),
-				0
-			);
+		if (build.state === 'paused') {
+			const part = this.current ?? this.at('start');
+			const words = this.finished(part) ? 'Paused after it' : 'Paused';
+			this.add(part, 'note', this.now(words, because(build.reason)), 0);
+		}
 		if (build.unended) this.lost();
 		if (build.kind !== 'build' && build.kind !== 'feedbackRound') return;
 		const drafted = build.entries.some((e) => e.kind === 'pullOpened');
@@ -1091,7 +1133,7 @@ function standingOf(
 	const has = (kind: Kind) => open.some((i) => i.kind === kind);
 	switch (part.kind) {
 		case 'ticket':
-			if (part.built)
+			if (part.built || part.listed)
 				return open.length === 0
 					? { state: 'done', said: 'Built' }
 					: { state: 'failed', said: 'Built, its check red' };
@@ -1210,32 +1252,194 @@ const ORDER = [
 	'pull'
 ] as const satisfies readonly StoryRow['kind'][];
 
+// The part the build in flight works in, by its step and Ticket. `before` is the part it last logged, which a Step with no name or a check on no unbuilt Ticket belongs to.
+function inFlight(doing: Building, parts: ReadonlyMap<string, Part>, before: string): string {
+	switch (doing.step) {
+		case 'setup':
+		case 'preflight':
+			return doing.step;
+		case 'review':
+		case 'reviewRound':
+			return 'review';
+		case 'pullChecks':
+		case 'conflicts':
+		case 'feedback':
+			return 'pull';
+		case 'step':
+			return doing.stepName === undefined ? before : `step:${doing.stepName}`;
+		default: {
+			const key = doing.ticket === null ? null : `ticket:${doing.ticket}`;
+			return key === null || parts.get(key)?.built === true ? before : key;
+		}
+	}
+}
+
+const RUNNING: Partial<Record<Building['step'], string>> = {
+	review: 'Reviewing now',
+	reviewRound: 'Review round running',
+	pullChecks: 'Pull-check fix running',
+	conflicts: 'Conflict fix running',
+	feedback: 'Feedback round running'
+};
+
+type Steps = WorkflowShown['steps'];
+
+// A Workflow's Steps by name, in the order a build runs them: those after each Ticket first
+const inRunOrder = (steps: Steps = []): string[] =>
+	[
+		...steps.filter((s) => s.point === 'afterEachTicket'),
+		...steps.filter((s) => s.point === 'afterAllTickets')
+	].map((s) => s.name);
+
+// The parts a build runs after its Tickets, as far as it recorded them: its Workflow's Steps, the Review where it makes one, and the pull request where no draft is open
+function partsAfterTickets(build: FoldedBuild, steps: readonly string[], draft: boolean): string[] {
+	const started = build.entries.find((e) => e.kind === 'buildStarted');
+	const review = started?.kind === 'buildStarted' && started.reviewFixRounds !== undefined;
+	return [
+		...steps.map((name) => `step:${name}`),
+		...(review ? ['review'] : []),
+		...(!draft && started !== undefined ? ['pull'] : [])
+	];
+}
+
+// What cut a Feature's last Build short, where a stop, a Pause or a lost run did
+type Ending = 'stopped' | 'paused' | 'stranded';
+
+function endingOf(input: SummaryInput, last: FoldedBuild | undefined): Ending | null {
+	if (input.merged === true || last === undefined || last.state === 'building') return null;
+	const lost = last.state === 'handedBack' && last.cause === 'stranded';
+	if (input.page?.stranded !== undefined || lost) return 'stranded';
+	return last.state === 'stopped' || last.state === 'paused' ? last.state : null;
+}
+
+const ENDED = {
+	stopped: { state: 'handed', said: 'Stopped' },
+	paused: { state: 'neutral', said: 'Paused' },
+	stranded: { state: 'handed', said: 'Stranded' }
+} as const satisfies Record<Ending, { state: RowState; said: string }>;
+
+// Where a part is, in words that follow how the Feature stands: `at Ticket #2`, `after the Review`; undefined for the build's start, which is no place to name
+function whereOf(part: Part, finished: boolean): string | undefined {
+	const names = {
+		ticket: part.name,
+		step: part.name,
+		review: 'the Review',
+		pull: 'the pull request',
+		preflight: 'the Preflight',
+		start: part.key === 'setup' ? 'the setup' : undefined
+	};
+	const name = names[part.kind];
+	return name === undefined ? undefined : `${finished ? 'after' : 'at'} ${name}`;
+}
+
 /** The summary of one Feature: how it stands and the person's next move, its figures, and its story as rows in the order of the work. */
 export function featureSummary(input: SummaryInput): FeatureSummary {
-	const { builds, lines, titleOf } = input;
+	const { builds, entries, lines, titleOf } = input;
 	const merged = input.merged === true;
 	const telling = new Telling(input);
 	telling.tell();
-	const { parts, pullUrl } = telling;
+	const { parts, pullUrl, current, reached } = telling;
 	const last = builds.at(-1);
+	const draft = pullUrl !== null;
+	const live = last?.state === 'building' ? input.live : undefined;
+	const unreadable = (input.unreadable ?? 0) > 0;
+	// the Sessions that ran before the Logbook recorded anything, which it can say nothing of
+	const from = Date.parse(entries[0]?.at ?? '');
+	const early = lines.filter(
+		(s) => (s.ticket !== null || s.step === 'review') && (entries.length === 0 || s.at < from)
+	);
+	const before = new Set(early.map((s) => s.ticket));
+	const inLedger = new Set<string>(
+		lines.map((s) => (s.ticket === null ? s.step : `ticket:${s.ticket}`))
+	);
+	// a part nothing tells of yet, unless the ledger has a row of its own for it
+	const unreached = new Set<string>();
+	const expect = (key: string) => {
+		if (parts.has(key) || inLedger.has(key)) return;
+		telling.part(key);
+		unreached.add(key);
+	};
+
+	// the parts the build in flight will run, and the one it works in
+	const stepNames = inRunOrder(live?.workflow?.steps);
+	const ahead = new Set<string>();
+	let working: string | undefined;
+	if (live !== undefined && last !== undefined) {
+		for (const t of live.tickets ?? []) {
+			const key = `ticket:${t.id}`;
+			if (t.state !== 'built') ahead.add(key);
+			else if (!parts.has(key) && !inLedger.has(key)) telling.part(key).listed = true;
+		}
+		for (const key of partsAfterTickets(last, stepNames, draft)) ahead.add(key);
+		for (const key of ahead) expect(key);
+		const logged = current?.key ?? (last.kind === 'build' ? 'start' : 'pull');
+		working = inFlight(live, parts, logged);
+		// the setup and the Preflight get a row only when they went wrong, so one in flight makes none
+		if (/^(ticket:|step:|review$|pull$)/.test(working)) telling.part(working);
+	}
+
+	// where a stop, a Pause or a lost run ended it, and what it never got to
+	const ending = endingOf(input, last);
+	const finished = current !== null && telling.finished(current);
+	const partial = unreadable
+		? 'unreadable'
+		: early.length > 0 || (entries.length === 0 && lines.length > 0)
+			? 'unrecorded'
+			: undefined;
+	// a build that opened its draft got to everything, and a gap in the record may hide that a part was reached
+	const short = ending !== null && partial === undefined && last?.state !== 'draftOpened';
+	if (short && last !== undefined) {
+		const started = last.entries.find((e) => e.kind === 'buildStarted');
+		const steps = started?.kind === 'buildStarted' ? inRunOrder(started.steps) : [];
+		for (const key of partsAfterTickets(last, steps, draft)) expect(key);
+	}
+
+	const standing = (part: Part): Pick<StoryRow, 'state' | 'said' | 'since'> => {
+		const stands = standingOf(part, { last, merged, draft });
+		const built = part.kind === 'ticket' && (part.built || part.listed === true);
+		if (live !== undefined && part.key === working && !built)
+			return {
+				state: 'live',
+				said: part.kind === 'ticket' ? 'Building now' : (RUNNING[live.step] ?? 'Running now'),
+				since: part.kind === 'ticket' ? (part.started ?? live.startedAt) : live.startedAt
+			};
+		// what an earlier Build left unfinished, which this one has not got to
+		const waits = ahead.has(part.key) && !reached.has(part.key);
+		if (waits && !built && (unreached.has(part.key) || stands.state !== 'done'))
+			return { state: 'neutral', said: 'Not started' };
+		if (ending === null) return stands;
+		if (unreached.has(part.key)) return { state: 'neutral', said: 'Not reached' };
+		return part === current && !finished ? ENDED[ending] : stands;
+	};
 	const rowOf = (part: Part): StoryRow => {
-		const title = part.title ?? (part.kind === 'ticket' ? titleOf?.(part.id) : undefined);
+		const title =
+			part.title ??
+			(part.kind === 'ticket'
+				? (titleOf?.(part.id) ?? live?.tickets?.find((t) => t.id === part.id)?.title)
+				: undefined);
 		const told = toldOf(part, builds.length, merged);
+		// a run lost with nothing recorded of it says so where the work stood
+		const recorded = part.items.some(
+			(i) => i.nth === builds.length && (i.kind === 'lost' || i.kind === 'handed')
+		);
+		if (ending === 'stranded' && part === current && !recorded)
+			told.push({ text: 'A run took it and ended without an outcome.', left: 0, solved: 0 });
 		return {
 			kind: part.kind,
 			name: part.kind === 'pull' ? pullName(pullUrl) : part.name,
 			...(title === undefined || title === '' ? {} : { title }),
 			...(part.kind === 'pull' && pullUrl !== null ? { url: pullUrl } : {}),
-			...standingOf(part, { last, merged, draft: pullUrl !== null }),
+			...standing(part),
 			told
 		};
 	};
-	// a Ticket is smooth when its commit is on the branch and the Logbook tells no problem of it, which a ledger alone cannot say
+	// a Ticket is smooth when its commit is on the branch and the Logbook tells no problem of it, which neither a ledger alone can say, nor a Logbook with lines nobody can read
 	const smooth: StoryRow[] = [];
 	const told: StoryRow[] = [];
 	for (const part of parts.values()) {
 		const row = rowOf(part);
-		if (part.kind === 'ticket' && part.built && row.told.length === 0) smooth.push(row);
+		const clean = part.built && row.told.length === 0 && !unreadable && !before.has(part.id);
+		if (part.kind === 'ticket' && clean) smooth.push(row);
 		else told.push(row);
 	}
 	const older = ledgerRows(lines, parts, titleOf);
@@ -1244,29 +1448,57 @@ export function featureSummary(input: SummaryInput): FeatureSummary {
 	const singles = smooth.length > 1 ? [...older, ...told] : [...older, ...smooth, ...told];
 	// one smooth Ticket keeps its place among the others
 	const placed = [...parts.values()].map((p) => (p.kind === 'ticket' ? p.name : ''));
-	const place = (r: StoryRow) => (r.kind === 'ticket' ? placed.indexOf(r.name) : 0);
-	const rows = ORDER.flatMap((kind): (StoryRow | SmoothRow)[] => [
-		...(kind === 'ticket' ? folded : []),
-		...singles.filter((r) => r.kind === kind).sort((a, b) => place(a) - place(b))
-	]);
+	const place = (r: StoryRow) => {
+		if (r.kind === 'ticket') return placed.indexOf(r.name);
+		return r.kind === 'step' ? stepNames.indexOf(r.name) : 0;
+	};
 	const all = [...singles, ...smooth.filter(() => smooth.length > 1)];
 	const tickets = all.filter((r) => r.kind === 'ticket');
+	// the Tickets a build cut short never started, which only their number is known of
+	const others = short && last?.kind === 'build' ? (input.tickets ?? 0) - tickets.length : 0;
+	const rest: StoryRow[] =
+		others > 0
+			? [
+					{
+						kind: 'ticket',
+						name: `${String(others)} other Ticket${others === 1 ? '' : 's'}`,
+						state: 'neutral',
+						said: 'Not reached',
+						told: []
+					}
+				]
+			: [];
+	const rows = ORDER.flatMap((kind): (StoryRow | SmoothRow)[] => [
+		...(kind === 'ticket' ? folded : []),
+		...singles.filter((r) => r.kind === kind).sort((a, b) => place(a) - place(b)),
+		...(kind === 'ticket' ? rest : [])
+	]);
 	const sum = (of: (t: Told) => number) =>
 		all.reduce((n, r) => n + r.told.reduce((m, t) => m + of(t), 0), 0);
 	const timed = lines.flatMap((s) => (s.durationMs === undefined ? [] : [s.durationMs]));
 	const figures: Figures = {
 		built: tickets.filter((r) => r.said.startsWith('Built')).length,
 		of:
-			input.tickets !== undefined || sawEveryTicket(builds)
+			input.tickets !== undefined || live?.tickets !== undefined || sawEveryTicket(builds)
 				? Math.max(tickets.length, input.tickets ?? 0)
 				: null,
 		left: sum((t) => t.left),
 		solved: sum((t) => t.solved),
-		costUsd: lines.reduce((n, s) => n + s.costUsd, 0),
+		costUsd: lines.length === 0 ? null : lines.reduce((n, s) => n + s.costUsd, 0),
 		ms: timed.length === 0 ? null : timed.reduce((n, ms) => n + ms, 0),
 		builds: builds.length,
-		soFar: last?.state === 'building'
+		soFar: last?.state === 'building',
+		...(partial === undefined ? {} : { partial })
 	};
-	const status = statusOf({ builds, figures, rows, pullUrl, merged, page: input.page ?? {} });
+	const where = ending === null || current === null ? undefined : whereOf(current, finished);
+	const status = statusOf({
+		builds,
+		figures,
+		rows,
+		pullUrl,
+		merged,
+		page: input.page ?? {},
+		where
+	});
 	return { status, figures, rows };
 }

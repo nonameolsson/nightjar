@@ -70,6 +70,8 @@ export interface StatusInput {
 	readonly pullUrl: string | null;
 	readonly merged: boolean;
 	readonly page: PageKnows;
+	// where a stop, a Pause or a lost run ended the last Build, as `at Ticket #2`; left out where no part of it is known
+	readonly where?: string | undefined;
 }
 
 const REASON = 200;
@@ -416,8 +418,14 @@ function handedBack(last: FoldedBuild, page: PageKnows): Omit<FeatureStatus, 'se
 
 // How the Feature stands; null where nothing is known of a Build of it
 export function statusOf(o: StatusInput): FeatureStatus | null {
-	const { builds, merged, page } = o;
+	const { builds, merged, page, where } = o;
 	const last = builds.at(-1);
+	const at = where === undefined ? '' : ` ${where}`;
+	// a lost run's headline says where it ended, in place of the plain wait
+	const lost = <T extends { readonly headline: string }>(said: T): T =>
+		where !== undefined && said.headline === 'Waiting on you'
+			? { ...said, headline: `Stranded${at}` }
+			: said;
 	if (merged)
 		return {
 			mark: 'done',
@@ -436,7 +444,7 @@ export function statusOf(o: StatusInput): FeatureStatus | null {
 			mark: 'handed',
 			toSettle: 0,
 			settled,
-			...elsewhere(last, { cause: 'stranded' }, page)
+			...lost(elsewhere(last, { cause: 'stranded' }, page))
 		};
 	switch (last.state) {
 		case 'building':
@@ -459,7 +467,7 @@ export function statusOf(o: StatusInput): FeatureStatus | null {
 		case 'stopped':
 			return {
 				mark: 'handed',
-				headline: 'Stopped',
+				headline: `Stopped${at}`,
 				why: 'A person stopped its last Build.',
 				...goNext(page, 'Give the Go when you want it to go on.'),
 				toSettle: 0,
@@ -468,7 +476,7 @@ export function statusOf(o: StatusInput): FeatureStatus | null {
 		case 'paused':
 			return {
 				mark: 'neutral',
-				headline: 'Paused',
+				headline: `Paused${at}`,
 				why: `Its last Build paused${because(last.reason)}.`,
 				...(page.go === 'on'
 					? { move: null, after: `The run goes on with it by itself. ${NOTHING}` }
@@ -476,7 +484,9 @@ export function statusOf(o: StatusInput): FeatureStatus | null {
 				toSettle: 0,
 				settled
 			};
-		case 'handedBack':
-			return { ...handedBack(last, page), settled };
+		case 'handedBack': {
+			const said = handedBack(last, page);
+			return { ...(last.cause === 'stranded' ? lost(said) : said), settled };
+		}
 	}
 }

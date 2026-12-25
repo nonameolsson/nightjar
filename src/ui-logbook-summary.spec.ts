@@ -46,6 +46,16 @@ describe('the figures', () => {
 		expect(line({ of: null, solved: 0, ms: null, builds: 0 })).toBe(
 			'8 Tickets built · $31.20 in Sessions'
 		);
+		expect(line({ built: 0, of: null, solved: 0, costUsd: null, builds: 0 })).toBe('');
+	});
+
+	it('says no zero, and not that they are all, where it may miss some', () => {
+		expect(line({ solved: 0, partial: 'unreadable' })).toBe(
+			'8 of 8 Tickets built · $31.20, 2h 40m in Sessions · 4 Builds · counted from the Logbook lines that could be read'
+		);
+		expect(line({ of: null, partial: 'unrecorded' })).toBe(
+			'8 Tickets built · 4 problems solved · $31.20, 2h 40m in Sessions'
+		);
 	});
 });
 
@@ -70,6 +80,16 @@ describe('the rows', () => {
 		);
 		expect(drawn).toContain(
 			'<p class="lb-part"><b>Ticket #1</b> Use &#60;b&#62; <span class="lb-said">Not built</span></p><p class="lb-told">Red check, solved in 1 fix round. <strong><code>npm ci</code> failed.</strong></p>'
+		);
+	});
+
+	it('says since when the part in flight has been worked on', () => {
+		const drawn = summaryHtml({
+			figures,
+			rows: [row({ state: 'live', said: 'Building now', since: '2026-10-30T09:00:00.000Z' })]
+		});
+		expect(drawn).toContain(
+			'<span class="lb-said">Building now since <time datetime="2026-10-30T09:00:00.000Z">'
 		);
 	});
 

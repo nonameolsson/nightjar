@@ -9,29 +9,37 @@ import type {
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import type { TicketCounts } from './status-shape.js';
 import type { FactoryView } from './status-reader.js';
+import { stampHtml } from './ui-fleet.js';
 import { EXTERNAL, safeUrl } from './ui-links.js';
 import { stateIcon } from './ui-logbook-map.js';
 import { buildViews, dollars, elapsed } from './view-text.js';
 
 const count = (n: number, one: string) => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
 
-// Each figure keeps to itself, so the line wraps between them on a phone
+// The problems left and solved. A Logbook with no Build in it did not record what went wrong, so it has none to count; where the counts may miss some, a zero is not said.
+function problemsOf({ left, solved, builds, soFar, partial }: Figures): string | null {
+	const far = soFar ? ' so far' : '';
+	if (partial !== undefined && left === 0)
+		return solved === 0 ? null : `${count(solved, 'problem')} solved${far}`;
+	if (builds === 0 && left + solved === 0) return null;
+	return `${count(left, 'problem')} left${solved === 0 ? '' : `, ${String(solved)} solved${far}`}`;
+}
+
+// Each figure keeps to itself, so the line wraps between them on a phone. One that nothing recorded is left out, never said as zero.
 function figuresOf(f: Figures): string[] {
 	const soFar = f.soFar ? ' so far' : '';
-	const said: string[] = [
-		f.of === null
-			? `${count(f.built, 'Ticket')} built`
-			: `${String(f.built)} of ${count(f.of, 'Ticket')} built`
-	];
-	// a Logbook with no Build in it did not record what went wrong, so it has no problems to count
-	if (f.builds > 0 || f.left + f.solved > 0)
+	const said: string[] = [];
+	if (f.of !== null) said.push(`${String(f.built)} of ${count(f.of, 'Ticket')} built`);
+	else if (f.built > 0) said.push(`${count(f.built, 'Ticket')} built`);
+	const problems = problemsOf(f);
+	if (problems !== null) said.push(problems);
+	if (f.costUsd !== null)
 		said.push(
-			`${count(f.left, 'problem')} left${f.solved === 0 ? '' : `, ${String(f.solved)} solved${soFar}`}`
+			`${dollars(f.costUsd)}${f.ms === null ? '' : `, ${elapsed(f.ms)}`} in Sessions${soFar}`
 		);
-	said.push(
-		`${dollars(f.costUsd)}${f.ms === null ? '' : `, ${elapsed(f.ms)}`} in Sessions${soFar}`
-	);
-	if (f.builds > 0) said.push(count(f.builds, 'Build'));
+	// the Builds from before the Logbook recorded them are not among these
+	if (f.builds > 0 && f.partial !== 'unrecorded') said.push(count(f.builds, 'Build'));
+	if (f.partial === 'unreadable') said.push('counted from the Logbook lines that could be read');
 	return said;
 }
 
@@ -53,7 +61,8 @@ function rowHtml(row: StoryRow): Html {
 					),
 					html` `
 				)}</p>`;
-	return html`<li>${stateIcon(row.state)}<div class="lb-row"><p class="lb-part">${nameHtml(row)} <span class="lb-said">${escape(row.said)}</span></p>${told}</div></li>`;
+	const since = row.since === undefined ? '' : html` since ${stampHtml(row.since)}`;
+	return html`<li>${stateIcon(row.state)}<div class="lb-row"><p class="lb-part">${nameHtml(row)} <span class="lb-said">${escape(row.said)}${since}</span></p>${told}</div></li>`;
 }
 
 // The Tickets that went smoothly, on one line that opens to list them; its key keeps it open across a live event
@@ -61,10 +70,14 @@ const smoothHtml = (row: SmoothRow): Html =>
 	html`<li>${stateIcon('done')}<details class="lb-row lb-smooth" data-key="smooth"><summary>${row.tickets.length} Tickets built without problems</summary><ul>${joinHtml(row.tickets.map((t) => html`<li>${nameHtml(t)}</li>`))}</ul></details></li>`;
 
 export function summaryHtml({ figures, rows }: Omit<FeatureSummary, 'status'>): Html {
-	const line = html`<p class="lb-figures">${joinHtml(
-		figuresOf(figures).map((f) => html`<span>${escape(f)}</span>`),
-		html` · `
-	)}</p>`;
+	const said = figuresOf(figures);
+	const line =
+		said.length === 0
+			? html``
+			: html`<p class="lb-figures">${joinHtml(
+					said.map((f) => html`<span>${escape(f)}</span>`),
+					html` · `
+				)}</p>`;
 	return rows.length === 0
 		? html`${line}<p class="empty">Nothing the Logbook recorded tells of a Ticket, a Step or a Review yet.</p>`
 		: html`${line}<ol class="lb-story" aria-label="What happened">${joinHtml(rows.map((r) => (r.kind === 'smooth' ? smoothHtml(r) : rowHtml(r))))}</ol>`;
