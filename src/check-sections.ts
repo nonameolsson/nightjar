@@ -43,14 +43,14 @@ export function redOnBaseSection(check: string, onBase: readonly BaseFailures[])
 	return `## Red on the base too\n\n\`${check}\` fails these tests on the base commit this branch holds as well as on the branch, so no fix round was spent on them. The draft is not complete while they fail: it waits for a base that runs green.\n\n${lists.join('\n\n')}`;
 }
 
-// A flake section as written, through the last line of its list.
+// A flake section as written, through the last line of its list. The check command it quotes may be of several lines.
 const FLAKE =
-	/## The check had a flake\n\n`[^\n]*` was red on failing tests [^\n]*\n\n(?:- [^\n]*(?:\n {2}- [^\n]*)*(?:\n(?=- ))?)+/;
+	/## The check had a flake\n\n`[\s\S]*?` was red on failing tests [^\n]*\n\n(?:- [^\n]*(?:\n {2}- [^\n]*)*(?:\n(?=- ))?)+/;
 
 // One base commit's list in the Base failures' section, and the section through the last of them.
 const BASE_LIST = 'On the base commit `[^`\\n]*`, \\d+ tests?:\\n\\n- [^\\n]*(?:\\n- [^\\n]*)*';
 const ON_BASE = new RegExp(
-	`## Red on the base too\\n\\n\`[^\\n]*\\n\\n${BASE_LIST}(?:\\n\\n${BASE_LIST})*`
+	`## Red on the base too\\n\\n\`[\\s\\S]*?\` fails these tests [^\\n]*\\n\\n${BASE_LIST}(?:\\n\\n${BASE_LIST})*`
 );
 
 // The base commits' lists a Base failures' section holds.
@@ -98,7 +98,10 @@ function withOnBase(body: string, check: string, base: BaseFailures): string {
 
 // The body with what a pushed fix's check passed on added to its sections, each made before the Cost section when the body has none yet. Base failures also mark the pull request not complete; a check that passed cleanly leaves the body as it is.
 export function withPassedOn(body: string, check: string, passed: PassedOn): string {
-	const flaky = passed.flaky === undefined ? body : withFlaky(body, check, passed.flaky);
+	if (passed.flaky === undefined && passed.base === undefined) return body;
+	// a body a person saved on the Code host's page has CRLF line ends, which no section is found in
+	const lf = body.replaceAll('\r\n', '\n');
+	const flaky = passed.flaky === undefined ? lf : withFlaky(lf, check, passed.flaky);
 	return passed.base === undefined
 		? flaky
 		: withIncompleteMark(withOnBase(flaky, check, passed.base));

@@ -43,7 +43,8 @@ export function withTripwireMark(body: string, tripwire: boolean): string {
 // The body with its mark's `complete` field set to no, for a pushed fix whose check passed on Base failures; `approved` and `tripwire` stay, and a body with no mark is as it was.
 export function withIncompleteMark(body: string): string {
 	return body.replace(
-		MARK,
+		// a line that is the mark and nothing else: a listed test's name may hold one
+		new RegExp(`^${MARK.source}$`, 'gm'),
 		(_all, _complete: string, approved: string, tripwire: string | undefined) =>
 			`<!-- nightjar-publish: complete=no approved=${approved}${tripwire === undefined ? '' : ` tripwire=${tripwire}`} -->`
 	);
