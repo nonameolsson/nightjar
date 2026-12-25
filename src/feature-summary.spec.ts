@@ -546,6 +546,109 @@ describe('what counts as a problem', () => {
 		});
 	});
 
+	describe('a push a person’s push beat, which takes the branch back to the Code host’s head', () => {
+		const moved = 'factory/231 moved on the Code host';
+		const beaten: readonly Logged[] = [
+			{ kind: 'thrownAway', branch: 'factory/231-attempt-push', why: moved },
+			{ kind: 'handed', to: 'human', cause: 'conflict', why: moved }
+		];
+		const step = { name: 'Critique', point: 'afterAllTickets' as const };
+		const started: Logged = { ...go, workflow: 'design-review', steps: [step] };
+		const critique: Logged = {
+			kind: 'stepVerdict',
+			workflow: 'design-review',
+			step: 'Critique',
+			verdict: 'done',
+			left: []
+		};
+
+		it('says why the Feature was handed back, and no longer calls the work it set aside built', () => {
+			const s = summary({ entries: logged([started, ...smooth('1', '2'), critique, ...beaten]) });
+			expect(story(s)).toEqual([
+				'Ticket #1 Title 1 [Not built yet] Its work was set aside, as the branch had moved.',
+				'Ticket #2 Title 2 [Not built yet] Its work was set aside, as the branch had moved.',
+				'Critique Step [Not finished] Its work was set aside, as the branch had moved.',
+				'Pull request [Handed back] factory/231 moved on the Code host.'
+			]);
+			expect(s.figures).toMatchObject({ built: 0, left: 1, solved: 0 });
+		});
+
+		it('says Building now as the next Build makes a Ticket again', () => {
+			const s = summary({
+				entries: logged([go, ...smooth('1', '2'), ...beaten], [go, starts('1')]),
+				live: doing({ ticket: '1', tickets: tickets(['1', 'building'], ['2', 'waiting']) })
+			});
+			expect(story(s).slice(0, 2)).toEqual([
+				'Ticket #1 Title 1 [Building now] Its work was set aside in the 1st Build, as the branch had moved.',
+				'Ticket #2 Title 2 [Not started again yet] Its work was set aside in the 1st Build, as the branch had moved.'
+			]);
+			expect(s.figures).toMatchObject({ built: 0, of: 2 });
+		});
+
+		it('tells both Builds on one row once it is built again, and folds none as without problems', () => {
+			const s = summary({
+				entries: logged(
+					[started, ...smooth('1', '2'), critique, ...beaten],
+					[started, ...smooth('1', '2'), critique, opened()]
+				)
+			});
+			expect(story(s).slice(0, 3)).toEqual([
+				'Ticket #1 Title 1 [Built] Its work was set aside in the 1st Build, as the branch had moved. Built in the 2nd, after your Go.',
+				'Ticket #2 Title 2 [Built] Its work was set aside in the 1st Build, as the branch had moved. Built in the 2nd, after your Go.',
+				'Critique Step [Done] Its work was set aside in the 1st Build, as the branch had moved. Done in the 2nd.'
+			]);
+			expect(problems(s)).toEqual({ left: 0, solved: 1 });
+		});
+
+		it('leaves a Ticket an earlier push took to the Code host built', () => {
+			const s = summary({
+				entries: logged([go, ...smooth('1'), opened()], [go, ...smooth('2'), ...beaten])
+			});
+			expect(story(s).slice(0, 2)).toEqual([
+				'Ticket #1 Title 1 [Built]',
+				'Ticket #2 Title 2 [Not built yet] Its work was set aside in the 2nd Build, as the branch had moved.'
+			]);
+		});
+
+		it('leaves the Tickets built where the Code host refused the push for a secret, which keeps the branch', () => {
+			const why = 'the Code host refused the push: it found a secret in .env';
+			const s = summary({
+				entries: logged([
+					go,
+					...smooth('1', '2'),
+					{ kind: 'thrownAway', branch: 'factory/231-attempt-secret', why },
+					{ kind: 'handed', to: 'human', cause: 'secretFound', why }
+				])
+			});
+			expect(story(s)[0]).toBe('2 smooth: Ticket #1, Ticket #2');
+			expect(problems(s)).toEqual({ left: 1, solved: 0 });
+		});
+	});
+
+	it('tells a setup that failed as it ran again for a red check once, on the part it stopped', () => {
+		const why = 'the setup command `npm ci` could not run again';
+		const rerun: Logged = { kind: 'setup', command: 'npm ci', ok: false, again: 'check' };
+		const s = summary({
+			entries: logged([
+				go,
+				{ kind: 'setup', command: 'npm ci', ok: true },
+				starts('1', 'Bill'),
+				{ ...rerun, ticket: '1', session: 's-1' },
+				{
+					kind: 'fault',
+					place: 'Ticket 1',
+					where: { kind: 'ticket', ticket: '1' },
+					why,
+					passing: false
+				}
+			])
+		});
+		expect(story(s)).toEqual([
+			'Ticket #1 Bill [Stopped by a fault] The setup command `npm ci` could not run again.'
+		]);
+		expect(problems(s)).toEqual({ left: 1, solved: 0 });
+	});
+
 	describe('trouble in a Workflow Step', () => {
 		const steps = [
 			{ name: 'Lint', point: 'afterEachTicket' as const },

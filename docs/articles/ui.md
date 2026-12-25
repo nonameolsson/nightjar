@@ -296,7 +296,7 @@ The page reads the Tracker and Code host first. If the browser refuses the copy,
 
 ## A Feature's page: its steps
 
-The box on top of a Feature's page says how it stands, why, and what your next move is ([The Logbook](logbook.md#open-it)). When that move is made on this page, its button opens the **To settle** tab. The tab is there only while something is open in it, and its label says how many steps are left before the Go.
+What waits for your answer is in the **To settle** tab of a Feature's page. [The Logbook](logbook.md#open-it) says when the tab is there, and what the box above it tells you.
 
 When a build leaves you more than one move, or a Tripwire, the tab numbers the steps in the order to do them. Click one to open it where you act on it:
 
@@ -308,8 +308,6 @@ When a build leaves you more than one move, or a Tripwire, the tab numbers the s
 
 - Each of your questions with Choices has a pick. A pick you make on the pull request counts too, once the page has read it, within about a minute.
 - Each guarded file of a Tripwire has your **Keep this change** or **Undo it**.
-
-Once nothing is left to settle, the tab goes, and the box's own button is Give the Go.
 
 Steps that only a build can settle, such as a red check, leave the button free. So does a Ticket's question, which you answer on your Tracker.
 

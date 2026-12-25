@@ -150,6 +150,8 @@ interface Part {
 	started?: string;
 	// how the part last ended, where an entry said: a Step's verdict, a Review's outcome, a Preflight that passed
 	ended: 'done' | 'unmet' | 'undone' | 'approved' | 'changes' | 'unfinished' | null;
+	// what tells that its commits were set aside, as a person pushed first, until a build makes them again
+	aside: Item | null;
 }
 
 // One pass of the Review: what each axis said, and the issues
@@ -231,11 +233,17 @@ function stepOfLine(line: Spent, b: FoldedBuild): string {
 	return known?.name ?? /^[^/:]+\/([^:]+): /.exec(line.outcome)?.[1] ?? '';
 }
 
-// The entries that another one, logged after them, tells whole, so what happened once is one problem: what a Feedback round, a Pull-check fix or a Conflict fix threw away, with the Stop or the hand-back that came with it, is the round's own entry's to say; and what a push set aside, which names no Ticket and no Session, is the hand-back's or the fault's right after it.
+// The entries that another one, logged after them, tells whole, so what happened once is one problem: what a Feedback round, a Pull-check fix or a Conflict fix threw away, with the Stop or the hand-back that came with it, is the round's own entry's to say; what a push set aside, which names no Ticket and no Session, is the hand-back's or the fault's right after it; and a setup that failed as it ran again for a red check is the fault's it stopped the build on.
 function toldByAnother(entries: readonly LogbookEntry[]): Set<LogbookEntry> {
 	const told = new Set<LogbookEntry>();
 	for (const [i, e] of entries.entries()) {
 		const before = entries[i - 1];
+		if (e.kind === 'setup' && !e.ok && e.again === 'check') {
+			const next = entries
+				.slice(i + 1)
+				.find((x) => x.kind === 'fault' || x.kind === 'buildStarted');
+			if (next?.kind === 'fault') told.add(e);
+		}
 		if ((e.kind === 'handed' && e.ticket === undefined) || e.kind === 'fault') {
 			const aside =
 				before?.kind === 'thrownAway' &&
@@ -264,6 +272,19 @@ function toldByAnother(entries: readonly LogbookEntry[]): Set<LogbookEntry> {
 	return told;
 }
 
+// The hand-back of a push a person's push beat, which comes right after what it set aside, for the same reason. A push refused for a secret logs the same two, but leaves its commits on the branch.
+function beatenPush(before: LogbookEntry | undefined, e: LogbookEntry) {
+	const beaten =
+		e.kind === 'handed' &&
+		e.ticket === undefined &&
+		e.cause !== 'secretFound' &&
+		before?.kind === 'thrownAway' &&
+		before.ticket === undefined &&
+		before.session === undefined &&
+		before.why === e.why;
+	return beaten ? e : undefined;
+}
+
 const BUILD_NAMED = /\bin the \d+(?:st|nd|rd|th)\b/g;
 
 // A row's one sentence, of one Build, without the state the row says just before it
@@ -277,7 +298,9 @@ function unrepeated(told: Told[], said: string): Told[] {
 	const joint = /^(?:: | (?=in the |after \d))/.exec(after)?.[0];
 	if (joint === undefined) return told;
 	const rest = after.slice(joint.length);
-	return [{ ...only, text: rest.charAt(0).toUpperCase() + rest.slice(1) }];
+	// a branch's name or a path keeps its own case
+	const word = /^[^\s/]+(?=\s|$)/.test(rest);
+	return [{ ...only, text: word ? rest.charAt(0).toUpperCase() + rest.slice(1) : rest }];
 }
 
 // Reads the entries in order and keeps, for each part, what went wrong and what settled it. The Builds' ends are the fold's (`close`).
@@ -310,6 +333,8 @@ class Telling {
 		string,
 		{ readonly verdict: 'done' | 'unmet' | 'undone'; readonly nth: number | null }
 	>();
+	// the Tickets and Steps whose commits no push has taken to the Code host yet, each with its `stepEnds` keys
+	private readonly unpushed = new Map<Part, string[]>();
 
 	constructor(private readonly input: SummaryInput) {}
 
@@ -322,7 +347,7 @@ class Telling {
 			this.sessionsOf(b, i + 1);
 		}
 		let closed = 0;
-		for (const e of entries) {
+		for (const [i, e] of entries.entries()) {
 			const nth = owner.get(e);
 			// an entry no Build holds comes after the one before it, as the hand-back a Pull-check fix that gave up writes
 			if (nth !== undefined && nth !== this.nth) {
@@ -330,7 +355,13 @@ class Telling {
 				this.open(nth);
 			}
 			this.readAt = Date.parse(e.at);
-			if (!elsewhere.has(e)) this.read(e);
+			const beaten = beatenPush(entries[i - 1], e);
+			if (beaten !== undefined) this.setAside();
+			if (elsewhere.has(e)) continue;
+			// its Cause is a conflict's, though the branch need not conflict with its base, so the recorded reason says it
+			if (beaten !== undefined)
+				this.hit(this.at('pull'), 'handed', this.now('Handed back', because(beaten.why)));
+			else this.read(e);
 		}
 		while (closed < builds.length) this.close(closed++);
 		this.passingFaults();
@@ -371,7 +402,7 @@ class Telling {
 		if (had !== undefined) return had;
 		const at = key.indexOf(':');
 		const id = at < 0 ? '' : key.slice(at + 1);
-		const base = { key, id, items: [], built: false, ended: null };
+		const base = { key, id, items: [], built: false, ended: null, aside: null };
 		let part: Part;
 		if (key.startsWith('ticket:'))
 			part = { ...base, kind: 'ticket', name: `Ticket ${idText(id)}`, items: [] };
@@ -538,6 +569,32 @@ class Telling {
 		return (inBuild) => closed(`${words}${inBuild(nth)}${end}`);
 	}
 
+	// A person pushed first, so the branch went back to the Code host's head: the commits no push had taken there are off it, and the next build makes them again. The problem is the hand-back's to tell.
+	private setAside(): void {
+		for (const [part, ends] of this.unpushed) {
+			part.built = false;
+			if (part.ended === 'done') part.ended = null;
+			for (const key of ends) this.stepEnds.delete(key);
+			part.aside = this.add(
+				part,
+				'note',
+				this.now('Its work was set aside', ', as the branch had moved'),
+				0
+			);
+		}
+		this.unpushed.clear();
+	}
+
+	// A part's commits are on the branch, again where they were set aside
+	private committed(part: Part, say: Say, end?: string): void {
+		this.unpushed.set(part, [
+			...(this.unpushed.get(part) ?? []),
+			...(end === undefined ? [] : [end])
+		]);
+		part.aside?.says.push(say);
+		part.aside = null;
+	}
+
 	private read(e: LogbookEntry): void {
 		switch (e.kind) {
 			case 'setup':
@@ -635,6 +692,7 @@ class Telling {
 				this.stopped();
 				return;
 			case 'stranded':
+				if (e.pushed) this.unpushed.clear();
 				this.lost(e.why);
 				return;
 			default:
@@ -702,6 +760,7 @@ class Telling {
 							: this.now('Built', i.nth === nth ? '' : go)
 					);
 				}
+				this.committed(part, this.now('Built', go));
 				return;
 			}
 		}
@@ -747,6 +806,7 @@ class Telling {
 			return;
 		}
 		this.settleAll(part, (i) => i.kind === 'red' && !i.stuck);
+		this.committed(part, this.now(e.verdict === 'done' ? 'Done' : 'It ran'), `${part.key} ${on}`);
 		if (e.verdict === 'done') {
 			this.settleAll(part, (i) => i.on === on || stopped(i), this.now('Done'));
 			return;
@@ -869,6 +929,7 @@ class Telling {
 
 	private pullOpened(url: string, created: boolean): void {
 		const part = this.at('pull');
+		this.unpushed.clear();
 		const again = this.draft !== null && this.draft !== url;
 		this.settleAll(part, (i) => STOPS.includes(i.kind) || i.kind === 'red');
 		if (created || this.draft === null) {
@@ -923,6 +984,7 @@ class Telling {
 			if (e.end === 'stopped' || e.end === 'paused') this.haltTold = nth;
 			return;
 		}
+		this.unpushed.clear();
 		this.settleAll(part, (i) => i.kind === 'red');
 		const open = part.items.find((i) => i.kind === kind && leftOf(i) > 0);
 		if (kind === 'conflict') {

@@ -343,9 +343,8 @@ describe('the tabs’ script', () => {
 		note(20, { kind: 'signal', signal: 'go', on: true });
 		page.live();
 
-		expect(page.tab('entries').textContent).toBe(
-			`Entries ${String(readLogbook(root, '9').items.length)} entries`
-		);
+		// the seed's 10 decisions, its 2 Reviews, each one entry with its Session, and its 2 other Sessions; then the Signal just logged
+		expect(page.tab('entries').textContent).toBe('Entries 15 entries');
 		expect(page.open()).toEqual(on('entries'));
 		expect(page.window.location.hash).toBe('#entries');
 		const after = page.one(`#lb-entries details[data-key="${key}"]`);
