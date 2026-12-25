@@ -84,6 +84,18 @@ describe('--stamp', () => {
 		expect(out.moved).toEqual(['changelog/7.md', 'changelog/9.md']);
 	});
 
+	it('moves an entry whose lead starts with a no-break space as it is written', () => {
+		// text to the reader, but a list once that space is trimmed off
+		const file = '## 2026-12-09 — Fixed — The dash\n\n\u00a0- You see it.\n\nIt works.\n';
+		const { log } = stamp(
+			withFiles(INTRO, { 'changelog/7.md': file }),
+			['2026-12-09-the-dash'],
+			'0.11.0'
+		);
+		expect(log).toContain('\n\n\u00a0- You see it.\n\n');
+		expect(unreleased(only(log))).toEqual([]);
+	});
+
 	it('keeps the order of the entries of one day, ahead of what CHANGELOG.md has of that day', () => {
 		const day = (name: string, version?: string) =>
 			entry('Added', name, '2026-12-01', version === undefined ? {} : { version });

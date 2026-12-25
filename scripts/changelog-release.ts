@@ -24,7 +24,9 @@ export const unreleased = (sources: ChangelogSources): string[] =>
 // `log` with `entry`, which stands in a file of its own, put ahead of the first entry no newer than it, with its Version: line.
 function insert(log: string, entry: ChangelogEntry, version: string): string {
 	const [heading = '', ...rest] = entry.markdown.split('\n');
-	const section = [heading, '', `Version: ${version}`, '', ...rest.join('\n').trim().split('\n')];
+	// only whole blank lines go: trimming the lead would take a no-break space off its start, and a `- ` behind one would read as a list
+	const under = rest.join('\n').replace(/^(?:[^\S\n]*\n)+/, '');
+	const section = [heading, '', `Version: ${version}`, '', ...under.split('\n')];
 	const below = readChangelog(CHANGELOG, log).find((e) => e.date <= entry.date);
 	if (below === undefined) return `${log.trimEnd()}\n\n${section.join('\n')}\n`;
 	const lines = log.split('\n');
