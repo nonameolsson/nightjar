@@ -1,12 +1,20 @@
-// Holds a branch to the Changelog (docs/agents/changelog.md): a branch that changes an Article changes CHANGELOG.md too, or says why in a `Changelog: none, <why>` line of a commit message; and only the release workflow writes a `Version:` line, so a branch adds none and never edits an entry that has one.
-import { existsSync, readFileSync } from 'node:fs';
+// Holds a branch to the Changelog (docs/agents/changelog.md): a branch that changes an Article brings an entry too, or says why in a `Changelog: none, <why>` line of a commit message; a new entry is a file of its own in changelog/, as only the release workflow adds entries to CHANGELOG.md; and only the release workflow writes a `Version:` line, so a branch adds none and never edits an entry that has one.
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { excuses, readChangelog, type ChangelogEntry } from '../src/changelog.js';
+import {
+	allEntries,
+	CHANGELOG_ENTRIES,
+	excuses,
+	isEntryFile,
+	readChangelog,
+	readChangelogSources,
+	readEntryFile,
+	type ChangelogEntry
+} from '../src/changelog.js';
+import { CHANGELOG } from '../src/handbook/handbook.js';
 import { branchSince, git, runAsScript, tryGit, type Verdict } from './branch-base.js';
 import { onTicket } from '../src/ticket-check.js';
 import { isArticle, isReference } from './docs-check.js';
-
-const CHANGELOG = 'CHANGELOG.md';
 
 // `Changelog: none, <why>`: the reason after the comma is what excuses the branch (src/changelog.ts, which the `changelog` Step's commit reads too)
 export { excuses };
@@ -14,63 +22,43 @@ export { excuses };
 // A line that starts like the excuse but gives no reason, to tell the author what is missing.
 const attempts = (line: string) => /^\s*Changelog:\s*none/i.test(line);
 
-// An entry's own text: from its heading to the next entry's, or the end.
-function textsOf(text: string, entries: readonly ChangelogEntry[]): Map<string, string> {
-	const lines = text.split('\n');
-	const texts = new Map<string, string>();
-	entries.forEach((entry, i) => {
-		const next = entries[i + 1];
-		texts.set(
-			entry.anchor,
-			lines
-				.slice(entry.line - 1, next ? next.line - 1 : undefined)
-				.join('\n')
-				.trim()
-		);
-	});
-	return texts;
-}
+const why = (error: unknown) => `  ${error instanceof Error ? error.message : String(error)}`;
 
-interface Read {
-	readonly entries: readonly ChangelogEntry[];
-	readonly texts: ReadonlyMap<string, string>;
-}
-
-const read = (text: string): Read => {
-	const entries = readChangelog(CHANGELOG, text);
-	return { entries, texts: textsOf(text, entries) };
-};
-
-// The Version: faults of a branch: every entry it adds or changes with a Version: line, and every entry that had one at the base and is changed or removed.
-function versionFaults(before: Read, after: Read): string[] {
+// The faults of CHANGELOG.md's entries against the base's: every entry that had a Version: line at the base and is changed or removed, every entry the branch adds or changes with a Version: line, and every entry it adds there at all.
+function logFaults(before: readonly ChangelogEntry[], after: readonly ChangelogEntry[]): string[] {
 	const faults: string[] = [];
 	// an entry that shipped at the base is never edited or removed
 	const shipped = new Set<string>();
-	for (const entry of before.entries) {
+	for (const entry of before) {
 		if (entry.version === null) continue;
-		const now = after.entries.find((e) => e.anchor === entry.anchor);
+		const now = after.find((e) => e.anchor === entry.anchor);
 		if (now === undefined) {
 			faults.push(
 				`  ${CHANGELOG}: the branch removes ${entry.anchor}, which shipped in ${entry.version}`
 			);
-		} else if (before.texts.get(entry.anchor) !== after.texts.get(entry.anchor)) {
+		} else if (entry.markdown !== now.markdown) {
 			faults.push(
 				`  ${CHANGELOG}:${String(now.line)}: the branch changes ${entry.anchor}, which shipped in ${entry.version}`
 			);
 		}
 		shipped.add(entry.anchor);
 	}
-	// and no entry the branch adds or changes holds a Version: line
-	for (const entry of after.entries) {
-		if (entry.version === null || shipped.has(entry.anchor)) continue;
-		faults.push(
-			`  ${CHANGELOG}:${String(entry.line)}: ${entry.anchor} has a Version: line, which only the release workflow writes`
-		);
+	const known = new Set(before.map((e) => e.anchor));
+	for (const entry of after) {
+		// and no entry the branch adds or changes holds a Version: line
+		if (entry.version !== null && !shipped.has(entry.anchor)) faults.push(stamped(entry));
+		if (!known.has(entry.anchor))
+			faults.push(
+				`  ${CHANGELOG}:${String(entry.line)}: the branch adds ${entry.anchor} to ${CHANGELOG}, where only the release workflow adds entries: move it into a file of its own in ${CHANGELOG_ENTRIES}/`
+			);
 	}
 	return faults;
 }
 
-// `ticket` says the check runs on a Ticket's work in a Nightjar build (`TICKET_CHECK`, src/ticket-check.ts): the `changelog` Step writes the Feature's entry only after all Tickets, so the missing-entry fault waits for it, and the Version faults hold at once. CI and a branch built by hand get the whole check.
+const stamped = (entry: ChangelogEntry) =>
+	`  ${entry.file}:${String(entry.line)}: ${entry.anchor} has a Version: line, which only the release workflow writes`;
+
+// `ticket` says the check runs on a Ticket's work in a Nightjar build (`TICKET_CHECK`, src/ticket-check.ts): the `changelog` Step writes the Feature's entry only after all Tickets, so the missing-entry fault waits for it, and the other faults hold at once. CI and a branch built by hand get the whole check.
 export function changelogCheck(
 	cwd: string,
 	against = 'origin/main',
@@ -82,32 +70,58 @@ export function changelogCheck(
 	const { base, changed } = since;
 
 	const faults: string[] = [];
-	const file = join(cwd, CHANGELOG);
-	let after: Read = { entries: [], texts: new Map() };
+	const sources = readChangelogSources(cwd);
+	// null where it does not read, and then nothing is compared with it
+	let after: ChangelogEntry[] | null = [];
 	try {
-		if (existsSync(file)) after = read(readFileSync(file, 'utf8'));
+		if (sources.log !== null) after = readChangelog(CHANGELOG, sources.log);
 	} catch (error) {
-		faults.push(`  ${error instanceof Error ? error.message : String(error)}`);
+		after = null;
+		faults.push(why(error));
 	}
-	let before: Read = { entries: [], texts: new Map() };
+	let before: ChangelogEntry[] | null = [];
 	try {
-		before = read(tryGit(cwd, ['show', `${base}:${CHANGELOG}`]) ?? '');
+		const text = tryGit(cwd, ['show', `${base}:${CHANGELOG}`]);
+		if (text !== null) before = readChangelog(CHANGELOG, text);
 	} catch {
 		// a base whose changelog does not read holds no shipped entry to protect
+		before = null;
 	}
-	faults.push(...versionFaults(before, after));
+	if (before !== null && after !== null) faults.push(...logFaults(before, after));
+
+	let filesRead = true;
+	for (const { file, text } of sources.entries) {
+		try {
+			const entry = readEntryFile(file, text);
+			if (entry.version !== null && changed.includes(file)) faults.push(stamped(entry));
+		} catch (error) {
+			filesRead = false;
+			faults.push(why(error));
+		}
+	}
+	// two entries with one anchor, across the files
+	if (filesRead && after !== null) {
+		try {
+			allEntries(sources);
+		} catch (error) {
+			faults.push(why(error));
+		}
+	}
 
 	const articles = [...new Set(changed.filter((p) => isArticle(p) || isReference(p)))].sort();
 	const lines = git(cwd, ['log', '--format=%B', `${base}..HEAD`]).split('\n');
 	const excuse = lines.find(excuses);
-	const touched = changed.includes(CHANGELOG);
+	// an entry file the branch deletes brings no entry
+	const touched = changed.some(
+		(p) => p === CHANGELOG || (isEntryFile(p) && existsSync(join(cwd, p)))
+	);
 	if (articles.length > 0 && !touched && excuse === undefined && !ticket) {
 		faults.push(
-			`  this branch changes ${articles.length === 1 ? 'an Article' : 'Articles'} and not ${CHANGELOG}:`,
+			`  this branch changes ${articles.length === 1 ? 'an Article' : 'Articles'} and brings no Changelog entry:`,
 			...articles.map((p) => `    ${p}`),
 			'',
 			`  Pay for it in one of two ways:`,
-			`    1. Add an entry to ${CHANGELOG}, as docs/agents/changelog.md says.`,
+			`    1. Add an entry in a file of its own in ${CHANGELOG_ENTRIES}/, as docs/agents/changelog.md says.`,
 			'    2. Or, when no entry is due, give a line of a commit message of the branch `Changelog: none, <why>`, with the reason after the comma.'
 		);
 		const unexplained = lines.filter((l) => attempts(l) && !excuses(l)).map((l) => l.trim());

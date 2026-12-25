@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { allEntries, readChangelogSources } from '../src/changelog.js';
 import { TICKET_CHECK } from '../src/ticket-check.js';
 import { changelogCheck, excuses } from './changelog-check.js';
 
@@ -72,6 +73,7 @@ function repo(): string {
 }
 
 const RUN = { 'docs/articles/run.md': '# Run\n\nThen sweep.\n' };
+const BROOM = { 'changelog/7.md': entry('The broom', '2026-12-10') };
 
 describe('changelogCheck', () => {
 	it('fails a branch that changes an Article and not CHANGELOG.md, naming the Article', () => {
@@ -180,22 +182,108 @@ describe('changelogCheck', () => {
 		expect(changelogCheck(root, 'main').ok).toBe(false);
 	});
 
-	it('passes a branch that changes an Article and CHANGELOG.md', () => {
+	it('passes a branch that changes an Article and adds an entry file', () => {
+		const root = repo();
+		commit(root, { ...RUN, ...BROOM });
+		expect(changelogCheck(root, 'main').ok).toBe(true);
+	});
+
+	it('fails an entry added directly to CHANGELOG.md, saying where it goes', () => {
 		const root = repo();
 		commit(root, {
 			...RUN,
 			'CHANGELOG.md': changelog(entry('The broom', '2026-12-10'), UNRELEASED, SHIPPED)
 		});
+		for (const ticket of [false, true]) {
+			const { ok, message } = changelogCheck(root, 'main', ticket);
+			expect(ok).toBe(false);
+			expect(message).toContain('CHANGELOG.md:5: the branch adds 2026-12-10-the-broom');
+			expect(message).toContain('a file of its own in changelog/');
+		}
+	});
+
+	it('passes a branch that moves an entry from CHANGELOG.md into a file', () => {
+		const root = repo();
+		commit(root, {
+			'CHANGELOG.md': changelog(SHIPPED),
+			'changelog/7.md': UNRELEASED
+		});
 		expect(changelogCheck(root, 'main').ok).toBe(true);
+	});
+
+	it('fails an entry file with a Version: line, on a Ticket too', () => {
+		const root = repo();
+		commit(root, { 'changelog/7.md': entry('The broom', '2026-12-10', '0.11.0') });
+		const { ok, message } = changelogCheck(root, 'main', true);
+		expect(ok).toBe(false);
+		expect(message).toContain('changelog/7.md:1: 2026-12-10-the-broom has a Version: line');
+	});
+
+	it('names an entry file out of form with its line, and blames no entry of CHANGELOG.md', () => {
+		const root = repo();
+		commit(root, { 'changelog/7.md': '## Not an entry\n\nText.\n' });
+		const { ok, message } = changelogCheck(root, 'main');
+		expect(ok).toBe(false);
+		expect(message).toContain("changelog/7.md:1: an entry's heading is");
+		expect(message).not.toContain('CHANGELOG.md');
+	});
+
+	it('fails an entry file that holds more than its one entry', () => {
+		const root = repo();
+		commit(root, {
+			'changelog/7.md': `${entry('The broom', '2026-12-10')}\n${entry('The pan', '2026-12-10')}`
+		});
+		const { ok, message } = changelogCheck(root, 'main');
+		expect(ok).toBe(false);
+		expect(message).toContain('changelog/7.md:7: an entry file holds one entry');
+	});
+
+	it('fails an entry file with the anchor of an entry of CHANGELOG.md', () => {
+		const root = repo();
+		commit(root, { 'changelog/7.md': UNRELEASED });
+		const { ok, message } = changelogCheck(root, 'main');
+		expect(ok).toBe(false);
+		expect(message).toContain('a second entry with the anchor 2026-12-05-the-mop');
+	});
+
+	it('does not count a deleted entry file as an entry', () => {
+		const root = repo();
+		git(root, 'checkout', '-q', 'main');
+		commit(root, BROOM);
+		git(root, 'checkout', '-q', '-b', 'later');
+		git(root, 'rm', '-q', 'changelog/7.md');
+		commit(root, RUN);
+		expect(changelogCheck(root, 'main').ok).toBe(false);
+	});
+
+	it('lets two branches that each add an entry merge with no conflict, each passing the check', () => {
+		const root = repo();
+		git(root, 'checkout', '-q', 'main');
+		for (const [branch, file, name] of [
+			['one', 'changelog/7.md', 'The broom'],
+			['two', 'changelog/8.md', 'The pan']
+		] as const) {
+			git(root, 'checkout', '-q', '-b', branch, 'main');
+			commit(root, { [file]: entry(name, '2026-12-10') });
+			expect(changelogCheck(root, 'main').ok).toBe(true);
+		}
+		git(root, 'checkout', '-q', 'main');
+		git(root, 'merge', '-q', '--no-ff', '-m', 'Merge one', 'one');
+		// a conflict makes git exit 1, which throws here
+		git(root, 'merge', '-q', '--no-ff', '-m', 'Merge two', 'two');
+		expect(allEntries(readChangelogSources(root)).map((e) => e.name)).toEqual([
+			'The pan',
+			'The broom',
+			'The mop',
+			'The sweep'
+		]);
 	});
 
 	it('counts a change not yet committed, as a Session leaves it for the check', () => {
 		const root = repo();
 		write(root, RUN);
 		expect(changelogCheck(root, 'main').ok).toBe(false);
-		write(root, {
-			'CHANGELOG.md': changelog(entry('The broom', '2026-12-10'), UNRELEASED, SHIPPED)
-		});
+		write(root, BROOM);
 		expect(changelogCheck(root, 'main').ok).toBe(true);
 	});
 
@@ -254,11 +342,9 @@ describe('changelogCheck', () => {
 		expect(changelogCheck(root, 'main').ok).toBe(false);
 	});
 
-	it('passes a branch that adds a well-formed entry with no Version: line', () => {
+	it('passes a branch that adds a well-formed entry file with no Version: line', () => {
 		const root = repo();
-		commit(root, {
-			'CHANGELOG.md': changelog(entry('The broom', '2026-12-10'), UNRELEASED, SHIPPED)
-		});
+		commit(root, BROOM);
 		const verdict = changelogCheck(root, 'main');
 		expect(verdict.ok).toBe(true);
 	});
