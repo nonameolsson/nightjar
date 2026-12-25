@@ -229,8 +229,6 @@ interface CompletedBuild {
 
 ### `HandBackStep`
 
-Unreleased.
-
 One Hand-back step (GLOSSARY.md): one move a hand-back asks of a person, with its Cause and what it points at. A hand-back carries its steps in the fixed order of `STEP_RANK` (src/cause.ts), and the first one's Cause is the hand-back's.
 
 ```ts
@@ -630,8 +628,6 @@ type SlotKind =
 ```
 
 ### `SteppedTripwire`
-
-Unreleased.
 
 A Tripwire a Hand-back step points at: its file, and the file's content id (git's blob id) at the head the build pushed, null for a file the branch deleted.
 
