@@ -18762,6 +18762,20 @@ describe('a Tripwire a person kept or undid on the Feature page', () => {
 		expect(handedCauses(world)).toEqual(['tripwire']);
 	});
 
+	it('hands the Feature back when the undo fails a test the base passes, beside one it fails', async () => {
+		const world = touching({ 'package.json': PACKAGE });
+		const { again, content } = await handedBack(world);
+		call(world, 'undo', content);
+		world.checkOk = false;
+		world.baseOutput = ' FAIL  src/base.spec.ts > is red on the base\n';
+		world.checkOutput = `${world.baseOutput} FAIL  src/own.spec.ts > is the Feature's\n`;
+
+		await again();
+
+		expect(world.baseChecks).toHaveLength(1);
+		expect(handedCauses(world)).toEqual(['tripwire', 'check']);
+	});
+
 	it('undoes the file once: the build after the undo landed makes no second commit', async () => {
 		const world = touching({ 'package.json': PACKAGE });
 		const { again, content } = await handedBack(world);

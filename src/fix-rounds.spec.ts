@@ -1,15 +1,9 @@
 // The fix rounds and Quick rounds on one piece of work, over the fake Coding agent and worktree and a scripted check, with no Feature build around them.
 import { describe, expect, it } from 'vitest';
-import {
-	fixUntilGreen,
-	LIMITS,
-	quickUntilGreen,
-	type FixContext,
-	type Limits,
-	type Setup
-} from './build.js';
+import { LIMITS, type Limits, type Setup } from './build.js';
 import type { CheckResult } from './check.js';
 import { askedOf, baseTree, deps, setup, worldOf } from './fakes/build-world.js';
+import { fixUntilGreen, quickUntilGreen, type FixContext } from './fix-rounds.js';
 import type { Note } from './logbook.js';
 import type { FixWork } from './workflow.js';
 
