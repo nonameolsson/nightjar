@@ -105,7 +105,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 
 ## Config
 
-- `src/config.ts` is `factory.json`. `schema/factory.schema.json` is generated from it.
+- `src/config.ts` is `factory.json`. `schema/factory.schema.json` is generated from it. `src/config-edit.ts` changes a `factory.json`'s text one key at a time and leaves the rest as written, or gives the schema's faults. ADR 0067.
 - `src/person-config.ts` is the person's own `config.json`. A key that spends or limits a person's money belongs there, where no repo can set it. `src/live-settings.ts` is those settings as a `--watch` run holds them: it rereads the file, takes up the limits and the pace, and keeps the last good values while the file does not load. ADR 0067.
 - `src/workflow-templates.ts` reads the shipped Workflows from `templates/workflows/`.
 
