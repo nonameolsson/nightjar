@@ -15,7 +15,11 @@ import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
-import { drawFactory, renderPanels, startUi } from './ui.js';
+import type { GuardedChange } from './guarded-change.js';
+import { readLogbook } from './logbook-reader.js';
+import type { HandBackStep, OpenIssue } from './status-shape.js';
+import { recordSent, sentReplies } from './ui-reply.js';
+import { drawFactory, logbookMain, renderPanels, startUi } from './ui.js';
 import { factoryMain } from './ui-factory.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
@@ -94,7 +98,9 @@ const factory = (
 	code?: PullsView,
 	query = '',
 	writes = true,
-	given: ReadonlySet<string> = new Set()
+	given: ReadonlySet<string> = new Set(),
+	// what else the server's page takes: a pick on an Open issue, and the change to a guarded file
+	more: Partial<Parameters<typeof drawFactory>[6]> = {}
 ) =>
 	drawFactory(
 		root,
@@ -103,7 +109,7 @@ const factory = (
 		lists,
 		true,
 		code,
-		{ repos: [], now: at, actions: writes, given },
+		{ repos: [], now: at, actions: writes, given, ...more },
 		factoryAsk(new URLSearchParams(query))
 	);
 
@@ -539,7 +545,9 @@ describe('the open Feature of the factory', () => {
 		return ['.move', '.dissues', '.track'].map((part) => wordsOf(root?.querySelector(part)));
 	};
 
-	it.each(CAUSES.flatMap((cause) => [true, false].map((writes) => [cause, writes] as const)))(
+	// a Review and a Tripwire are settled in the box here, where the drawer sends the person on: "settling a hand-back in the factory" below holds those
+	const ALIKE = CAUSES.filter((cause) => cause !== 'review' && cause !== 'tripwire');
+	it.each(ALIKE.flatMap((cause) => [true, false].map((writes) => [cause, writes] as const)))(
 		'shows a Feature stopped over %s in the drawer’s words and order (the page writes: %s)',
 		async (cause, writes) => {
 			status().happened({
@@ -549,15 +557,7 @@ describe('the open Feature of the factory', () => {
 				why: 'the token is `logged`',
 				next: ['Rotate the token.'],
 				cause,
-				open: [{ text: 'the token is logged', fix: 'person', axis: 'standards', path: 'src/a.ts' }],
-				...(cause === 'review' || cause === 'tripwire'
-					? {
-							steps: [
-								{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] },
-								{ cause: 'review', issues: [0] }
-							]
-						}
-					: {})
+				open: [{ text: 'the token is logged', fix: 'person', axis: 'standards', path: 'src/a.ts' }]
 			});
 			const lists = await read(tracker());
 			const code = await drafts('2');
@@ -582,8 +582,6 @@ describe('the open Feature of the factory', () => {
 			expect(wordsOf(first).startsWith(heading), heading).toBe(true);
 			// the Go is offered, held with why, a link, or left out, as in the drawer
 			expect(goOf(pane)).toEqual(goOf(drawer));
-			// a call on a Tripwire is taken on the Feature page
-			expect(pane?.querySelectorAll('[data-tripwire-call]')).toHaveLength(0);
 		}
 	);
 
@@ -683,26 +681,6 @@ describe('the open Feature of the factory', () => {
 		expect(actsOf(builds)).toEqual([['Take over on GitHub', issue.replace('7', '8')]]);
 	});
 
-	it('links a call on a Tripwire to the Feature page', async () => {
-		const acts = async (query: string) =>
-			[
-				...documentOf(factory(await read(tracker()), undefined, query).page()).querySelectorAll(
-					'#open a.act'
-				)
-			].map((a) => [a.textContent, a.getAttribute('href')]);
-		status().happened({
-			kind: 'needs-info',
-			feature: '1',
-			ticket: null,
-			why: 'it changed package.json',
-			cause: 'tripwire',
-			steps: [{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] }]
-		});
-		const held = await acts('feature=1');
-		expect(held).toContainEqual(['Keep this change', '/features/1']);
-		expect(held).toContainEqual(['Undo it', '/features/1']);
-	});
-
 	it.each([
 		['7', 'Imports', 'Building, 1 of 2 Tickets built', 'Building'],
 		['4', 'Saved filters', 'Queue, number 1', 'Queue'],
@@ -786,13 +764,218 @@ describe('the open Feature of the factory', () => {
 	});
 });
 
+// the Choices of an Open issue, as a Review left them
+const CHOICES = [
+	{ letter: 'A', label: 'Keep 1 MB', consequence: 'Slower.', recommended: true },
+	{ letter: 'B', label: 'Use 8 MB', consequence: 'More memory.', recommended: false }
+];
+const SIZE = {
+	text: 'Pick a cache size.',
+	fix: 'person',
+	choices: CHOICES,
+	question: 'comment:1',
+	replyUrl: 'https://github.com/o/app/pull/1#r1'
+} as const;
+const NAME = { ...SIZE, text: 'Pick a name.', question: 'comment:2' } as const;
+const LEAK = { text: 'the token is logged', fix: 'agent', axis: 'standards' } as const;
+const GUARDED = {
+	cause: 'tripwire',
+	tripwires: [{ file: 'package.json', content: 'a'.repeat(40) }]
+} as const;
+
+// #1 handed back, in its Logbook and on the page alike, with these steps and Open issues
+function handedBack(
+	steps: readonly HandBackStep[],
+	open: readonly OpenIssue[] = [SIZE, NAME, LEAK]
+): void {
+	const why = 'its Review still asks for changes';
+	const handed = { why, cause: steps[0]?.cause, steps: [...steps], open };
+	const log = (minutes: number, decision: Decision) =>
+		fileLogbook(root).write({ at: minutesAgo(minutes), feature: '1', ...decision });
+	log(30, {
+		kind: 'buildStarted',
+		by: 'go',
+		branch: 'factory/1-x',
+		base: 'main',
+		workflow: null
+	});
+	log(5, { kind: 'handed', to: 'human', ...handed });
+	status().happened({ kind: 'needs-info', feature: '1', ticket: null, ...handed });
+}
+const CHANGE: GuardedChange = {
+	kind: 'changed',
+	added: 1,
+	removed: 0,
+	lines: [{ op: 'add', text: '"left-pad": "1.0.0"' }],
+	more: 0
+};
+const TAKES = { replies: true, changes: () => CHANGE };
+const REPLY = '/features/1/reply?question=comment%3A1';
+const calls = (call: 'keep' | 'undo') => {
+	fileLogbook(root).write({
+		at: minutesAgo(1),
+		feature: '1',
+		kind: 'tripwireCall',
+		file: 'package.json',
+		content: 'a'.repeat(40),
+		call,
+		by: 'ann'
+	});
+};
+const picked = (question: string, letter: string) => {
+	recordSent(root, '1', question, { said: letter, letter, note: '', at: at.toISOString() });
+};
+
+describe('settling a hand-back in the factory', () => {
+	const opened = async (more = TAKES, writes = true, code?: PullsView) =>
+		documentOf(
+			factory(await read(tracker()), code, 'feature=1', writes, undefined, more).page()
+		).getElementById('open');
+	type Pane = Awaited<ReturnType<typeof opened>>;
+	const stepsOf = (pane: Pane) =>
+		[...(pane?.querySelectorAll('.dsteps > li') ?? [])].map((li) => [
+			wordsOf(li.querySelector('.dname')),
+			li.getAttribute('data-step')
+		]);
+	const held = (pane: Pane) => wordsOf(pane?.querySelector('.go-wait .go-why'));
+
+	it.each([false, true])(
+		'offers every Choice the Logbook page does, and says the same answer (sent: %s)',
+		async (sent) => {
+			handedBack([{ cause: 'review', issues: [0, 1, 2] }]);
+			if (sent) picked('comment:1', 'B');
+			const lists = await read(tracker());
+			const book = documentOf(
+				logbookMain(
+					readLogbook(root, '1'),
+					seen(),
+					links,
+					undefined,
+					lists,
+					['giveGo'],
+					undefined,
+					false,
+					true,
+					sentReplies(root, '1'),
+					true
+				)
+			);
+			const list = (doc: Pick<Doc, 'querySelector'> | null) =>
+				doc?.querySelector('ol.lb-list')?.outerHTML;
+			const pane = await opened();
+			expect(pane?.querySelectorAll('form[data-reply] input[name="pick"]')).toHaveLength(4);
+			expect(list(pane)).toBe(list(book));
+			expect(wordsOf(pane?.querySelector('.lb-st'))).toBe(sent ? 'Sent: B' : 'To pick');
+		}
+	);
+
+	it('shows the guarded change beside Keep this change and Undo it', async () => {
+		handedBack([GUARDED], []);
+		const asked: unknown[] = [];
+		const changes = (...given: unknown[]) => {
+			asked.push(given);
+			return CHANGE;
+		};
+		const pane = await opened({ replies: true, changes });
+		expect(asked).toEqual([[{ branch: 'factory/1-x', base: 'main' }, GUARDED.tripwires[0]]]);
+		const file = pane?.querySelector('.dfile');
+		expect(file?.querySelector('pre')?.textContent).toBe('+ "left-pad": "1.0.0"');
+		expect(
+			[...(file?.querySelectorAll('button') ?? [])].map((b) => [
+				b.textContent,
+				b.getAttribute('data-post')
+			])
+		).toEqual([
+			['Keep this change', '/features/1/tripwire'],
+			['Undo it', '/features/1/tripwire']
+		]);
+	});
+
+	it.each([
+		['the Tripwire first', [GUARDED, { cause: 'review', issues: [0] }], [1, 0]],
+		['the Review first', [{ cause: 'review', issues: [0] }, GUARDED], [0, 1]]
+	] as const)(
+		'numbers a Tripwire and a Review in their recorded order, %s, with the Go last and held until each is settled',
+		async (_what, steps, order) => {
+			handedBack(steps);
+			const names = ['Pick a Choice', 'Keep or undo package.json'];
+			const [first = '', second = ''] = order.map((i) => names[i]);
+			const before = await opened();
+			expect(stepsOf(before)).toEqual([
+				[first, 'todo'],
+				[second, 'todo'],
+				['Give the Go', 'todo']
+			]);
+			expect(held(before)).toBe(`${first} first`);
+			expect(wordsOf(before?.querySelector('h2'))).toBe(first);
+
+			// one settled: it shows what was answered, and the Go waits for the other
+			if (order[0] === 0) picked('comment:1', 'B');
+			else calls('keep');
+			const between = await opened();
+			expect(stepsOf(between)[0]).toEqual([`${first} Done`, 'done']);
+			expect(wordsOf(between?.querySelector('.dsteps > li'))).toContain(
+				order[0] === 0 ? 'Sent: B' : 'Kept by ann'
+			);
+			expect(held(between)).toBe(`${second} first`);
+
+			if (order[0] === 0) calls('undo');
+			else picked('comment:1', 'B');
+			const after = await opened();
+			expect(after?.querySelector('.go-held')).toBeNull();
+			expect(after?.querySelector('button[data-cgo="1"]')).not.toBeNull();
+			expect(wordsOf(after?.querySelector('h2'))).toBe('Give the Go');
+			expect(wordsOf(after)).toContain(order[0] === 0 ? 'Undo asked by ann' : 'Sent: B');
+		}
+	);
+
+	it('links each step to where the person can answer it, on a page that cannot post', async () => {
+		handedBack([{ cause: 'review', issues: [0] }, GUARDED]);
+		const pane = await opened({ replies: false, changes: () => CHANGE }, false, await drafts('1'));
+		expect(pane?.querySelector('form, [data-send-all], [data-tripwire-call]')).toBeNull();
+		const [review, tripwire] = pane?.querySelectorAll('.dsteps > li') ?? [];
+		const hrefs = (li: typeof review) =>
+			[...(li?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('href'));
+		expect(wordsOf(review)).toContain('Use 8 MB');
+		expect(hrefs(review)).toEqual([SIZE.replyUrl]);
+		expect(hrefs(tripwire)).toContain('https://github.com/o/app/issues/1');
+		// the change is still there to read
+		expect(wordsOf(tripwire)).toContain('left-pad');
+	});
+
+	it('asks nothing of the person for an Open issue only a Session can fix', async () => {
+		handedBack([{ cause: 'review', issues: [0] }], [LEAK]);
+		const pane = await opened();
+		expect(stepsOf(pane)).toEqual([['Give the Go', 'todo']]);
+		expect(wordsOf(pane?.querySelector('.mover'))).toBe('Your move: give the Go');
+		expect(wordsOf(pane?.querySelector('.dsteps'))).toContain(
+			'The Review left 1 Open issue a Session can fix. There is nothing for you to settle in it.'
+		);
+		expect(pane?.querySelector('.go-held, form')).toBeNull();
+		expect(wordsOf(pane?.querySelector('.dissues'))).toBe(
+			'Open issues 1 a Session can fixA Session can fix · Standardsthe token is logged'
+		);
+	});
+
+	it('lists each Open issue once: the person’s in its step, a Session’s under the box', async () => {
+		handedBack([{ cause: 'review', issues: [0, 1, 2] }]);
+		const pane = await opened();
+		expect(pane?.querySelectorAll('.lb-list > li')).toHaveLength(2);
+		const under = wordsOf(pane?.querySelector('.dissues'));
+		expect(under).toContain('A Session can fix · Standardsthe token is logged');
+		expect(under).not.toContain('Pick a cache size.');
+	});
+});
+
 describe('the script of the factory', () => {
 	// The page at an address in a real DOM with its scripts run. `draw` answers its stream as the server does: at once with what the address asks for, and again for each `event`.
 	// `answer` is what the server says to a press, by its path.
 	function open(
 		draw: (query: string) => { page: () => string; main: () => string },
 		query = '',
-		answer: (path: string) => { status: number; why?: string } = () => ({ status: 200 })
+		answer: (path: string) => { status: number; why?: string; said?: string } = () => ({
+			status: 200
+		})
 	) {
 		const window = new Window({
 			url: `http://127.0.0.1/factory${query}`,
@@ -814,14 +997,16 @@ describe('the script of the factory', () => {
 			}
 		}
 		const posts: string[] = [];
-		const fetch = (url: string, init?: { method?: string }) => {
+		const bodies: unknown[] = [];
+		const fetch = (url: string, init?: { method?: string; body?: string }) => {
 			if (init?.method === 'POST') {
 				posts.push(url);
-				const { status, why } = answer(url);
+				bodies.push(init.body === undefined ? undefined : JSON.parse(init.body));
+				const { status, why, said } = answer(url);
 				return Promise.resolve({
 					ok: status === 200,
 					status,
-					json: () => Promise.resolve({ ok: status === 200, why })
+					json: () => Promise.resolve({ ok: status === 200, why, said })
 				});
 			}
 			reads.push(url);
@@ -850,6 +1035,7 @@ describe('the script of the factory', () => {
 			window,
 			reads,
 			posts,
+			bodies,
 			// a click on the first element a selector finds: `detail` 0 is the keyboard's, 1 and up count a pointer's clicks
 			click: (selector: string, detail = 0) => {
 				const el = window.document.querySelector(selector);
@@ -895,6 +1081,171 @@ describe('the script of the factory', () => {
 		const lists = await read(t);
 		return (query: string) => factory(lists, code, query);
 	};
+
+	describe('taking an answer', () => {
+		// the page open on #1, handed back with these steps, answered by the server as `answer` says
+		const settling = async (
+			steps: readonly HandBackStep[],
+			answer?: (path: string) => { status: number; why?: string; said?: string }
+		) => {
+			handedBack(steps);
+			const lists = await read(tracker());
+			const page = open(
+				(query) => factory(lists, undefined, query, true, undefined, TAKES),
+				'?group=yours&feature=1',
+				answer
+			);
+			const one = (selector: string) => {
+				const el = page.doc.querySelector(selector);
+				if (el === null) throw new Error(`the page has no ${selector}`);
+				return el;
+			};
+			const form = (n: number) => `form[data-reply$="comment%3A${String(n)}"]`;
+			return {
+				...page,
+				one,
+				form,
+				pick: (n: number, letter: string) => {
+					page.click(`${form(n)} input[value="${letter}"]`);
+				},
+				isPicked: (n: number, letter: string) => {
+					const radio = one(`${form(n)} input[value="${letter}"]`);
+					return radio instanceof page.window.HTMLInputElement && radio.checked;
+				},
+				note: (n: number) => {
+					const area = one(`${form(n)} textarea`);
+					if (!(area instanceof page.window.HTMLTextAreaElement)) throw new Error('no note');
+					return area;
+				},
+				open: () =>
+					[...page.doc.querySelectorAll('.lb-list details[open]')].map((d) =>
+						d.getAttribute('data-key')
+					),
+				told: () => {
+					const line = one('.lb-sendall [data-said]');
+					return [line.textContent, line.getAttribute('data-ok')];
+				}
+			};
+		};
+		const REVIEW = { cause: 'review', issues: [0, 1, 2] } as const;
+
+		it('sends a pick with its note where the Logbook page does, opens the next issue, and stays on the Feature', async () => {
+			const page = await settling([REVIEW, GUARDED], () => {
+				picked('comment:1', 'B');
+				return { status: 200, said: 'B, it fits' };
+			});
+			page.pick(1, 'B');
+			page.note(1).value = 'it fits';
+			page.note(1).dispatchEvent(new page.window.Event('input', { bubbles: true }));
+			expect(page.one('[data-send-all]').textContent).toBe('Send 1 reply');
+			page.click('[data-send-all]');
+			await vi.waitFor(() => {
+				expect(page.told()).toEqual(['Sent B, it fits.', 'true']);
+			});
+			expect(page.posts).toEqual([REPLY]);
+			expect(page.bodies).toEqual([{ letter: 'B', note: 'it fits' }]);
+			expect(page.open()).toEqual(['lb-yours-2']);
+			// the button keeps the focus, though it has nothing more to send
+			expect(page.doc.activeElement.hasAttribute('data-send-all')).toBe(true);
+			page.event();
+			expect(page.opened()).toBe('1');
+			expect(page.address()).toBe('?group=yours&feature=1');
+			expect(page.told()).toEqual(['Sent B, it fits.', 'true']);
+			expect(wordsOf(page.one('.lb-list > li .lb-st'))).toBe('Sent: B');
+			expect(page.open()).toEqual(['lb-yours-2']);
+			expect(page.doc.activeElement.hasAttribute('data-send-all')).toBe(true);
+			await page.close();
+		});
+
+		it('keeps a half-made pick, half-written words and the focus through an event', async () => {
+			const page = await settling([REVIEW]);
+			page.pick(2, 'A');
+			const summary = page.one('details[data-key="lb-yours-2"]');
+			page.one('details[data-key="lb-yours-1"]').removeAttribute('open');
+			summary.setAttribute('open', '');
+			const area = page.note(2);
+			area.focus();
+			area.value = 'because <b>';
+			area.dispatchEvent(new page.window.Event('input', { bubbles: true }));
+			area.setSelectionRange(3, 3);
+			page.event();
+			expect(page.note(2)).toBe(area);
+			expect(page.doc.activeElement).toBe(area);
+			expect([area.value, area.selectionStart]).toEqual(['because <b>', 3]);
+			expect(page.isPicked(2, 'A')).toBe(true);
+			expect(page.isPicked(1, 'A')).toBe(false);
+			expect(page.open()).toEqual(['lb-yours-2']);
+			expect(page.one('[data-send-all]').textContent).toBe('Send 1 reply');
+			// and through a look at another Feature
+			page.press('row-2');
+			page.press('row-1');
+			expect(page.isPicked(2, 'A')).toBe(true);
+			expect(page.note(2).value).toBe('because <b>');
+			await page.close();
+		});
+
+		it('keeps the focus on the note where the steps before it change', async () => {
+			const page = await settling([GUARDED, REVIEW]);
+			page.pick(1, 'A');
+			page.note(1).focus();
+			calls('undo');
+			page.event();
+			expect(wordsOf(page.one('.dsteps > li'))).toContain('Undo asked by ann');
+			expect(page.doc.activeElement).toBe(page.note(1));
+			await page.close();
+		});
+
+		it('keeps the pick of a refused answer, and says which and why beside it', async () => {
+			const page = await settling([REVIEW], () => ({ status: 502, why: 'GitHub said no' }));
+			page.pick(2, 'B');
+			page.click('[data-send-all]');
+			const told = ['Could not send B on issue 2: GitHub said no', 'false'];
+			await vi.waitFor(() => {
+				expect(page.told()).toEqual(told);
+			});
+			page.event();
+			expect(page.told()).toEqual(told);
+			expect(page.isPicked(2, 'B')).toBe(true);
+			expect(page.one('[data-send-all]').textContent).toBe('Send 1 reply');
+			expect(page.opened()).toBe('1');
+			await page.close();
+		});
+
+		it('keeps or undoes a guarded change, frees the Go, and stays on the Feature', async () => {
+			const page = await settling([GUARDED, { cause: 'review', issues: [2] }], () => {
+				calls('keep');
+				return { status: 200, said: 'Kept.' };
+			});
+			expect(page.doc.querySelector('.go-held')).not.toBeNull();
+			page.click('[data-tripwire-call="keep"]');
+			const said = () => page.one('[data-call-said]').textContent;
+			await vi.waitFor(() => {
+				expect(said()).toBe('package.json: Kept.');
+			});
+			expect(page.posts).toEqual(['/features/1/tripwire']);
+			expect(page.bodies).toEqual([{ file: 'package.json', call: 'keep' }]);
+			page.event();
+			expect(said()).toBe('package.json: Kept.');
+			expect(page.doc.activeElement.getAttribute('data-tripwire-call')).toBe('keep');
+			expect(page.one('[data-tripwire-call="keep"]').getAttribute('aria-pressed')).toBe('true');
+			expect(page.doc.querySelector('.go-held')).toBeNull();
+			expect(page.opened()).toBe('1');
+			await page.close();
+		});
+
+		it('says why a call was refused, beside it', async () => {
+			const page = await settling([GUARDED], () => ({ status: 409, why: 'it has changed' }));
+			page.click('[data-tripwire-call="undo"]');
+			await vi.waitFor(() => {
+				expect(page.one('[data-call-said]').textContent).toBe(
+					'Could not save the call on package.json: it has changed'
+				);
+			});
+			page.event();
+			expect(page.one('[data-call-said]').getAttribute('data-ok')).toBe('false');
+			await page.close();
+		});
+	});
 
 	it('listens at the address of what is open, and makes a bare address name it', async () => {
 		const page = open(await drawn());
@@ -1094,7 +1445,9 @@ describe('the script of the factory', () => {
 		async function pressing(
 			ids: readonly string[],
 			query = '',
-			answer: (path: string) => { status: number; why?: string } = () => ({ status: 200 })
+			answer: (path: string) => { status: number; why?: string; said?: string } = () => ({
+				status: 200
+			})
 		) {
 			const t = new FakeTracker('ann', () => at);
 			for (const id of ids)

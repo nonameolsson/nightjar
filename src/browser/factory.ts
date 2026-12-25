@@ -181,7 +181,9 @@
 	});
 
 	const controls = () =>
-		Array.from(pane()?.querySelectorAll<HTMLElement>('a[href], button, summary') ?? []);
+		Array.from(
+			pane()?.querySelectorAll<HTMLElement>('a[href], button, summary, input, textarea') ?? []
+		);
 	// The focus after a drawing: the same element wherever it went, else the control in its place in the same open Feature. A window gone from the wall leaves it on its group's name, a row gone from the list on the list.
 	const focusBack = (
 		was: Element | null,
@@ -225,7 +227,7 @@
 		told = false;
 	};
 
-	// what the page holds that the server does not know: the words in the field, the folds the person opened, the line of what was just done, and the spec and Tickets read for the open Feature
+	// what the page holds that the server does not know: the words in the field, the folds the person opened, the picks and words not yet sent, what a press said, the line of what was just done, and the spec and Tickets read for the open Feature
 	const withKept = (markup: string): string => {
 		const next = document.createElement('template');
 		next.innerHTML = markup;
@@ -249,6 +251,14 @@
 			.map((d) => d.dataset.key);
 		for (const d of next.content.querySelectorAll<HTMLElement>('details[data-key]'))
 			if (opened.includes(d.dataset.key)) d.setAttribute('open', '');
+		// of the Open issues to answer one is open at a time, so the one the person has open is it, and one they closed stays closed
+		if (same)
+			for (const d of next.content.querySelectorAll<HTMLElement>('details[name][data-key]')) {
+				const now = factory.querySelector(`details[data-key="${d.dataset.key ?? ''}"]`);
+				if (now !== null) d.toggleAttribute('open', now.hasAttribute('open'));
+			}
+		replyHold(next.content);
+		callShow(next.content);
 		return next.innerHTML;
 	};
 
@@ -315,10 +325,12 @@
 		for (const id of settled) if (!waits(id)) settled.delete(id);
 		const open = pane();
 		const same = open?.dataset.open === before;
-		if (!arriving) focusBack(was, place, group, same);
+		// a field of an Open issue is found by the issue it answers, as the steps before it may have changed
+		const answering = was?.closest('form[data-reply]') != null;
+		if (!arriving && !(answering && replyRefocus())) focusBack(was, place, group, same);
 		const news = [
 			...(did !== null && !told ? [didWords(did)] : []),
-			...(open !== null && !same ? [open.dataset.said ?? ''] : [])
+			...(open !== null && !same ? [open.dataset.says ?? ''] : [])
 		];
 		if (news.length > 0) say(news.join(' '));
 		told = true;

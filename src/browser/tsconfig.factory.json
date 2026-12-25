@@ -1,5 +1,5 @@
 {
-	// The factory: its own script with its presses, the post it shares with today's page, the swap it takes an event with and the copy button (`factoryPage` in src/ui-factory.ts).
+	// The factory: its own script with its presses, the post it shares with today's page, the picks and calls it takes as the Feature page does, the swap it takes an event with and the copy button (`factoryPage` in src/ui-factory.ts).
 	"extends": "./tsconfig.json",
 	"compilerOptions": { "noEmit": true, "noCheck": false },
 	"include": [],
@@ -9,6 +9,8 @@
 		"shell.ts",
 		"fleet-post.ts",
 		"factory-acts.ts",
+		"reply.ts",
+		"tripwire.ts",
 		"factory.ts"
 	]
 }

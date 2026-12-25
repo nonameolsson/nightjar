@@ -31,8 +31,6 @@ export interface Links {
 	readonly canTakeBack?: (id: string) => boolean;
 	// the page takes a person's call on a Tripwire where the Feature is drawn, Keep this change or Undo it (docs/adr/0066); left out on a page that writes nothing
 	readonly canCall?: boolean;
-	// a page that takes no call on a Tripwire: where one is taken, so Keep this change and Undo it are drawn as links there, in the buttons' own words; left out where the page takes them itself
-	readonly callAt?: (id: string) => Html;
 }
 
 export const NO_LINKS: Links = {

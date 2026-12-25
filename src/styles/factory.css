@@ -101,6 +101,13 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 .fy-links { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
 .fy-links a { align-items: center; display: inline-flex; font-weight: 600; min-height: var(--press); }
 .fy-tolist { align-items: center; display: none; font-weight: 600; min-height: 44px; }
+/* a step settled where it stands: the Feature page's checklist of Open issues, set in no further than its step, and a guarded change as its lines over Keep and Undo. A long line wraps, so the page never scrolls sideways, and a long change scrolls in its own box */
+.fy-open .lb-row { padding-inline: var(--space-3); }
+.fy-open :is(.lb-list, .gchange) { margin-top: var(--space-1); }
+.fy-open .gchange { display: flex; flex-direction: column; gap: var(--space-1); }
+.fy-open .gchange > .tx-diff { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); font-size: var(--text-xs); line-height: 1.5; margin: 0; max-height: 24rem; max-width: 100%; overflow: auto; overflow-wrap: anywhere; padding: var(--space-1) 0; }
+.fy-open .gchange > .tx-diff:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fy-open .gskip { color: var(--muted); font-family: var(--sans); }
 /* Stop and Take over, under the box and never beside Give the Go in it */
 .fy-acts { align-items: flex-start; display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
 .fy-acts button.fact { margin-left: 0; }
@@ -130,6 +137,8 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 @media (pointer: coarse) {
 	.fy-row, .fy-links a, .fy-rest a, .fy-open :is(.move, .fy-acts, .fy-did) :is(a.act, button.act, button.fact), .fy-find > input { min-height: 44px; }
 	.fy-reads summary { min-height: 44px; }
+	/* 16px here, so a phone does not zoom in on a note */
+	.fy-open .lb-note-field textarea { font-size: var(--text-md); min-height: 44px; }
 }
 /* a forced palette drops every fill: a window keeps its edge, its shape and its figure, and a window in Your move the system's highlight */
 @media (forced-colors: active) {

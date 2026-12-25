@@ -61,6 +61,7 @@ import {
 	inView,
 	linksFor,
 	NO_LINKS,
+	fileDiffHref,
 	queryOf,
 	safeUrl,
 	sessionHref,
@@ -140,6 +141,7 @@ import type {
 	HandBack,
 	OpenIssue,
 	Queued,
+	SteppedTripwire,
 	TicketCounts,
 	TicketProgress,
 	WaitingItem,
@@ -188,6 +190,7 @@ import {
 	askedFirst,
 	buildFacts,
 	causeStep,
+	changeHtml,
 	conflictAct,
 	conflictStep,
 	drawerIssues,
@@ -315,6 +318,8 @@ import {
 	type StandingAnswer,
 	type StandingInput
 } from './standing.js';
+import { personsOf, stepIssues } from './step-words.js';
+import { changeReader, type ChangeReader, type GuardedChange } from './guarded-change.js';
 import type { Asks, Placed } from './ui-reasons.js';
 import { STATE_WORDS, untilText } from './status-note.js';
 import {
@@ -326,6 +331,7 @@ import {
 	standingLine,
 	mergedLine,
 	withMerge,
+	yoursHtml,
 	standingOf as partStandingOf,
 	type DraftRead,
 	type GoAction,
@@ -486,6 +492,10 @@ interface FleetOptions {
 	readonly actions?: boolean;
 	// the Features this page gave the Go, which it can take back while they wait in the Queue
 	readonly given?: ReadonlySet<string>;
+	// whether the Code host takes a person's pick from the factory (docs/adr/0054); left out, each Open issue there links where to reply
+	readonly replies?: boolean;
+	// the change to a file a Tripwire guards, which the factory shows beside Keep and Undo; left out, it links to the change alone
+	readonly changes?: ChangeReader;
 	// the links of another repo the run builds in, from its own factory.json; left out, read with no origin remote
 	readonly linksOf?: (root: string) => Links;
 	// the pull requests of another repo the run builds in, as the last read of its Code host left them; left out, or undefined, its Features read Merged from nothing and stand by their Logbook alone
@@ -2825,11 +2835,22 @@ const actsOn = (card: FeatureCard, settled: Settled | undefined, links: Links): 
 	...(settled?.picked == null ? {} : { picked: settled.picked }),
 	...(settled?.calls === undefined ? {} : { calls: settled.calls }),
 	...(links.canCall === true && settled?.called != null
-		? links.callAt === undefined
-			? { tripwire: `/features/${encodeURIComponent(card.id)}/tripwire` }
-			: { callAt: links.callAt(card.id) }
+		? { tripwire: `/features/${encodeURIComponent(card.id)}/tripwire` }
 		: {})
 });
+
+// What the factory knows of the open Feature beyond the drawer, so its steps are settled where they stand: whether the page posts a pick, the picks it sent, by question, and the change to a guarded file
+interface SettlesHere {
+	readonly posts: boolean;
+	readonly sent: ReadonlyMap<string, SentReply>;
+	readonly change: (tripwire: SteppedTripwire) => GuardedChange | null;
+}
+
+// A Review step whose every Open issue a Session can fix: it asks the person nothing
+const isSessions = (step: HandBackStep, open: readonly OpenIssue[]): boolean =>
+	step.cause === 'review' &&
+	stepIssues(step, open).length > 0 &&
+	personsOf(step, open).length === 0;
 
 // What a step of a Feature with nothing recorded is called: what its Signal asks, as there is no reason to read
 const unrecordedName = (u: Unblock | null): string =>
@@ -2839,8 +2860,13 @@ const unrecordedName = (u: Unblock | null): string =>
 			? 'Answer what it asked'
 			: 'Do what only a person can';
 
-// The box of a Feature that waits on the person, on a hand-back (`back`) or for what the Code host says of its pull request: each Hand-back step in the order and the words of its row, a conflict where no step says it, then Give the Go, last. It is a short version of the box at the top of the Feature page, which it links to.
-function askedMove(card: WaitingCard | PullCard, links: Links, halt: Halt): MoveBox {
+// The box of a Feature that waits on the person, on a hand-back (`back`) or for what the Code host says of its pull request: each Hand-back step in the order and the words of its row, a conflict where no step says it, then Give the Go, last. It is a short version of the box at the top of the Feature page, which it links to. `here` settles each step in the box itself, as the factory does; a Review that left only what a Session can fix is then no step, as it asks nothing, and the Go says what becomes of it.
+function askedMove(
+	card: WaitingCard | PullCard,
+	links: Links,
+	halt: Halt,
+	here?: SettlesHere
+): MoveBox {
 	const back = card.state === 'pull' ? card.back : card;
 	const pull = card.state === 'pull' ? card.url : card.pull?.url;
 	const handed = back?.handBack;
@@ -2855,12 +2881,37 @@ function askedMove(card: WaitingCard | PullCard, links: Links, halt: Halt): Move
 			: back !== undefined && cardCause(back) === cause
 				? cardSteps(back)
 				: [{ cause }];
+	// a Feature of another repo is settled on its pull request and its Tracker, as on its own page
+	const home = back?.settled?.picked != null;
+	const acts: GoAction = {
+		...actsOn(card, back?.settled, links),
+		...(here?.posts === true && home
+			? { post: `/features/${encodeURIComponent(card.id)}/reply`, sent: here.sent }
+			: {})
+	};
 	const at: StepAt = {
 		open,
 		...(pull === undefined ? {} : { pull }),
-		go: actsOn(card, back?.settled, links),
-		page: featureHref(card.id, undefined, links.from)
+		go: acts,
+		page: featureHref(card.id, undefined, links.from),
+		...(here === undefined
+			? {}
+			: {
+					inPlace: {
+						answers: (issues) =>
+							yoursHtml(issues, 'Open issues for you to settle', pull ?? null, acts),
+						change: (tripwire) => {
+							const change = home ? here.change(tripwire) : null;
+							const whole = pull !== undefined && fileDiffHref(pull, tripwire.file) !== null;
+							return change === null ? html`` : changeHtml(tripwire.file, change, whole);
+						},
+						tracker: trackerAct('tracker', card.id, links)
+					}
+				})
 	};
+	const sessions =
+		here === undefined || blocked !== null ? [] : asked.filter((s) => isSessions(s, open));
+	const moves = asked.filter((s) => !sessions.includes(s));
 	const stranded = back?.answer?.stranded !== undefined;
 	const why = handed?.why ?? (card.state === 'pull' ? (card.failed?.why ?? '') : '');
 	// the sentence for Blocking Features says what its reason says, in full words
@@ -2893,11 +2944,11 @@ function askedMove(card: WaitingCard | PullCard, links: Links, halt: Halt): Move
 	const pressAlone = goAlone(cause) && asked.length === 1;
 	const steps = pressAlone
 		? []
-		: asked.map((step, i) =>
+		: moves.map((step) =>
 				causeStep(
 					step,
 					at,
-					i === 0
+					step === asked[0]
 						? {
 								...(step.cause === 'unknown' && reason === '' ? { name: unrecordedName(u) } : {}),
 								reason: html`${reason}${tickets}`,
@@ -2918,6 +2969,7 @@ function askedMove(card: WaitingCard | PullCard, links: Links, halt: Halt): Move
 	const waits = blocked === null ? goWaitsFor(asked, open, back?.settled) : null;
 	const waitsOn = goComesBack(card, handed);
 	const again = links.canGo?.(card.id) === true ? null : handBackLine(handed);
+	const allSessions = new Set(sessions.flatMap((s) => stepIssues(s, open))).size;
 	const go = goStep({
 		act:
 			waits === null
@@ -2936,7 +2988,13 @@ function askedMove(card: WaitingCard | PullCard, links: Links, halt: Halt): Move
 						: pull === undefined
 							? 'A new build takes the Feature on.'
 							: 'A new build works on the same branch and gets its Review rounds again.'),
-		...(pressAlone ? { before: reason } : {}),
+		...(pressAlone
+			? { before: reason }
+			: sessions.length === 0
+				? {}
+				: {
+						before: html`${asked[0] === sessions[0] ? reason : ''}<p class="dline">The Review left ${allSessions === 1 ? '1 Open issue' : `${String(allSessions)} Open issues`} a Session can fix. There is nothing for you to settle in ${allSessions === 1 ? 'it' : 'them'}.</p>`
+					}),
 		after: notRunning(halt)
 	});
 	return {
@@ -2951,7 +3009,10 @@ function askedMove(card: WaitingCard | PullCard, links: Links, halt: Halt): Move
 			links.from,
 			handed
 		),
-		steps: gives ? [...before, go] : before
+		steps: gives ? [...before, go] : before,
+		...(here === undefined
+			? {}
+			: { holds: moves.flatMap((s) => (s.cause === 'review' ? personsOf(s, open) : [])) })
 	};
 }
 
@@ -2978,11 +3039,11 @@ const takeBackHtml = (card: Card, links: Links): Html => {
 };
 
 // The drawer's box saying whose move it is and what the move is. Only a Feature Today counts in Your move has its steps and Waiting on you's amber.
-function moveBox(card: Card, links: Links, halt: Halt): MoveBox {
+function moveBox(card: Card, links: Links, halt: Halt, here?: SettlesHere): MoveBox {
 	const asked =
 		(card.state === 'waiting' && card.answer?.standing === 'waiting') ||
 		(card.state === 'pull' && asksOfYou(card))
-			? askedMove(card, links, halt)
+			? askedMove(card, links, halt, here)
 			: null;
 	const pull =
 		card.state === 'pull' || card.state === 'merged' ? card.url : (card.pull?.url ?? undefined);
@@ -3077,15 +3138,22 @@ function drawerHtml(card: Card, links: Links, halt: Halt): Html {
 	return html`<div data-drawer="${escape(card.id)}">${title}${moveBoxHtml(moveBox(card, links, halt))}${underTheMove(card, a.standing, links)}</div>`;
 }
 
-// What stands under the box of whose move it is, in the drawer and on the factory alike: the Open issues, where the Feature is, and its build
-function underTheMove(card: Card, standing: Standing, links: Links, whole = false): Html {
+// What stands under the box of whose move it is, in the drawer and on the factory alike: the Open issues, where the Feature is, and its build. `whole` is the factory's: it says every fact in words, and `holds` are the issues its box takes the answer to, left out here.
+function underTheMove(
+	card: Card,
+	standing: Standing,
+	links: Links,
+	whole = false,
+	holds: readonly OpenIssue[] = []
+): Html {
 	const build =
 		standing === 'building' && card.state === 'building'
 			? detail(card, links)
 			: buildSection(card, whole);
 	const back = card.state === 'pull' ? card.back : card.state === 'waiting' ? card : undefined;
 	const pull = card.state === 'pull' ? card.url : card.pull?.url;
-	const issues = drawerIssues(card.id, back?.handBack?.open ?? [], pull);
+	const open = (back?.handBack?.open ?? []).filter((i) => !holds.includes(i));
+	const issues = drawerIssues(card.id, open, pull, whole);
 	const waits = standing === 'waiting' || (card.state === 'pull' && asksOfYou(card));
 	return html`${issues}${trackHtml(stageOf(card, standing), waits, STANDING_WORDS)}${build}`;
 }
@@ -3112,24 +3180,25 @@ function fleetActsHtml(
 	return joinHtml(offered.map(act));
 }
 
-// One Feature as the factory opens it, from the drawer's own parts, so it reads the same in both: what is asked first, whose move it is, and what stands under it. Its links stand at the head there, so the box has no foot. `offers` are the Fleet's actions on it, and `writes` whether the page takes them. Undefined for a Feature the page has no card or no Standing for.
+// One Feature as the factory opens it, from the drawer's own parts, so it reads the same in both: what is asked first, whose move it is, and what stands under it. Its links stand at the head there, so the box has no foot. `offers` are the Fleet's actions on it, `writes` whether the page takes them, and `here` what settles its steps in the box. Undefined for a Feature the page has no card or no Standing for.
 function openedFeature(
 	all: Features,
 	links: Links,
 	halt: Halt,
 	id: string,
 	offers: (id: string) => readonly FleetAction[],
-	writes: boolean
+	writes: boolean,
+	here: SettlesHere
 ): OpenFeature | undefined {
 	const card = cardsOf(all).find((c) => c.id === id);
 	const standing = card?.answer?.standing;
 	if (card === undefined || standing === undefined) return undefined;
-	const box = moveBox(card, links, halt);
+	const box = moveBox(card, links, halt, here);
 	const pull = card.state === 'pull' || card.state === 'merged' ? card.url : card.pull?.url;
 	return {
 		asked: askedFirst(box),
 		move: moveBoxHtml({ ...box, foot: [] }),
-		under: underTheMove(card, standing, links, true),
+		under: underTheMove(card, standing, links, true, box.holds),
 		takeBack: takeBackHtml(card, links),
 		acts: fleetActsHtml(card, links, offers(id), writes),
 		pull,
@@ -4728,15 +4797,25 @@ export function drawFactory(
 		fleet
 	);
 	const home = homeNameOf(root, fleet);
-	// the Feature page takes a call on a Tripwire
-	const own: Links = { ...links, callAt: (id) => featureHref(id) };
+	// what settles the steps of the Feature `id` in its box; a guarded file's change is read from the branch its last build worked on
+	const here = (id: string): SettlesHere => ({
+		posts: fleet.replies === true,
+		sent: sentReplies(root, id),
+		change: (tripwire) => {
+			const at = (fileLogbook(root).read(id) ?? []).findLast((e) => e.kind === 'buildStarted');
+			return at?.kind !== 'buildStarted' || at.base === undefined
+				? null
+				: (fleet.changes?.({ branch: at.branch, base: at.base }, tripwire) ?? null);
+		}
+	});
 	const halt = haltOf(view);
 	const offers = fleetOffers(repos, goes);
 	const shown = {
 		wall: wallOf(all, askedOf(lists), repoElsewhere(home, tracker?.last)),
 		ask,
-		opened: (id: string) => openedFeature(all, own, halt, id, offers, fleet.actions === true),
-		links: own,
+		opened: (id: string) =>
+			openedFeature(all, links, halt, id, offers, fleet.actions === true, here(id)),
+		links,
 		run: runState(view),
 		building: all.building.length,
 		tracker,
@@ -6517,7 +6596,20 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	};
 	// the Features this page gave the Go, each with the Signal it waited by, which that Go took off and Take it back puts on again; kept while the page runs, as nothing else says who gave a Go
 	const given = new Map<string, readonly HandedSignal[]>();
+	// whether the Code host takes a person's reply from the page, known once `replies` opens it at the start: until then, and where it cannot, an Open issue links where to reply
+	let canPost = false;
+	void o.replies?.().then(
+		(host) => {
+			canPost = typeof host !== 'string';
+			// a factory opened before it was known draws the Choices to pick
+			if (canPost) refresh();
+		},
+		() => {}
+	);
+	const changes = changeReader(o.root, clockNow);
 	const fleetOptions = (): FleetOptions => ({
+		replies: canPost,
+		changes,
 		repos: o.repos?.() ?? [],
 		...(sweeps === null ? {} : { sweeps: sweeps.known() }),
 		now: clockNow(),
@@ -6571,14 +6663,6 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		if (repo === undefined || latest === undefined) return [];
 		return buildActions(feature, latest.nth, repo, repos, goes).filter((a) => a === 'giveGo');
 	};
-	// whether the Code host takes a person's reply from the page, known once `replies` opens it at the start: until then, and where it cannot, the banner links where to reply
-	let canPost = false;
-	void o.replies?.().then(
-		(host) => {
-			canPost = typeof host !== 'string';
-		},
-		() => {}
-	);
 	// whether the Feature carries the Go, as the Fleet's last read of the Tracker says
 	const featureGo = (feature: string): boolean =>
 		o.signals !== undefined && fleetRead().goes.has(feature);

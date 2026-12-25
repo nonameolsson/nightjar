@@ -226,7 +226,7 @@ const paneHtml = (
 	body: Html,
 	marks: Html = html``
 ): Html =>
-	html`<section class="fy-open" id="open" tabindex="-1" aria-labelledby="open-name" data-open="${escape(id ?? '')}" data-said="${escape(said)}"${marks}><a class="fy-tolist" href="#list">Back to the list</a><div class="fy-did" id="fy-did" hidden></div><h2 id="open-name" tabindex="-1">${heading}</h2>${body}</section>`;
+	html`<section class="fy-open" id="open" tabindex="-1" aria-labelledby="open-name" data-open="${escape(id ?? '')}" data-says="${escape(said)}"${marks}><a class="fy-tolist" href="#list">Back to the list</a><div class="fy-did" id="fy-did" hidden></div><h2 id="open-name" tabindex="-1">${heading}</h2>${body}</section>`;
 
 // With nothing left in Your move: that it is so, what is building and which pull requests are ready to read. `rest`: a Feature just settled is still in Your move, as the Tracker was last read.
 function doneHtml(wall: Wall, rest: boolean): Html {
@@ -355,6 +355,9 @@ const FACTORY_SCRIPT = joinScripts(
 	browserScript('shell'),
 	FLEET_POST_SCRIPT,
 	browserScript('factory-acts'),
+	// a pick on an Open issue and a call on a Tripwire, as the Feature page takes them
+	browserScript('reply'),
+	browserScript('tripwire'),
 	browserScript('factory')
 );
 

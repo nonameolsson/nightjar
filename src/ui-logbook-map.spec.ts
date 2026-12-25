@@ -17,6 +17,7 @@ import {
 	standingLine,
 	standingOf,
 	withMerge,
+	yoursHtml,
 	type GoAction
 } from './ui-logbook-map.js';
 import { reviewOf, stepsOf } from './ui-logbook-review.js';
@@ -2514,6 +2515,32 @@ describe('the run card', () => {
 	});
 });
 
+describe('the checklist of the person’s Open issues, as another page draws it', () => {
+	const issue = {
+		text: 'Pick a cache size.',
+		fix: 'person',
+		choices: [{ letter: 'A', label: 'Keep 1 MB', consequence: 'Slower.', recommended: true }],
+		question: 'comment:1',
+		replyUrl: 'https://github.com/o/app/pull/8#r1'
+	} as const;
+
+	it('posts each pick where the page takes one, and says the one it sent', () => {
+		const at = '2026-11-10T09:00:00.000Z';
+		const sent = new Map([['comment:1', { said: 'A', letter: 'A', note: '', at }]]);
+		const drawn = yoursHtml([issue], 'Yours', null, { post: '/features/8/reply', sent });
+		expect(drawn).toContain('data-reply="/features/8/reply?question=comment%3A1"');
+		expect(drawn).toContain('data-send-all');
+		expect(drawn).toContain('Sent: A');
+	});
+
+	it('gives the Choices to read and the link to answer at, where it takes none', () => {
+		const drawn = yoursHtml([issue], 'Yours', null, {});
+		expect(drawn).toContain('Keep 1 MB');
+		expect(drawn).toContain(`href="${issue.replyUrl}"`);
+		expect(drawn).not.toMatch(/<form|data-send-all/);
+	});
+});
+
 describe('a call on a Tripwire', () => {
 	it('offers Keep and Undo where the page takes one, the one made pressed, and says who made it', () => {
 		const calls = new Map([
@@ -2528,16 +2555,5 @@ describe('a call on a Tripwire', () => {
 		expect(read).toContain('Undo asked by ann');
 		expect(read).not.toContain('<button');
 		expect(callHtml('package.json', {})).toBe('');
-	});
-
-	it('links Keep and Undo to the page that takes the call, with the call made said under them, where the page only reads', () => {
-		const calls = new Map([
-			['package.json', { call: 'keep', by: 'ann', at: '2026-11-10T09:00:00.000Z' }] as const
-		]);
-		const reads = callHtml('package.json', { callAt: html`/features/8`, calls });
-		expect(reads.match(/<a class="act" href="\/features\/8"/g)).toHaveLength(2);
-		expect(reads).toContain('aria-label="Undo it: package.json, on the Feature page"');
-		expect(reads).toContain('Kept by ann');
-		expect(reads).not.toContain('<button');
 	});
 });

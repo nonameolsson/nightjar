@@ -1,18 +1,25 @@
-// The Feature page's replies to the person's Open issues (`yoursHtml` and `answerForm` in src/ui-logbook-map.ts, docs/adr/0054): the person picks a Choice on as many issues as they like, a note on each if they want, and the checklist's one Send button posts every pick not yet sent, each to the page's own server, which posts it as their reply on the pull request; it then says what it sent, or why one was not. A pick is pending while it is not the one sent (`data-was`) or its note changed: its line in the checklist says so, and the button counts them. A push draws the banner again (`head-drawn`): what the person picked and typed but has not sent, what the last send said, and the field they were in are put back, so a redraw never takes a half-made reply away; after a send, the next issue not yet answered opens.
+// The replies to the person's Open issues on the Feature page and the factory (`yoursHtml` and `answerForm` in src/ui-logbook-map.ts, docs/adr/0054): the person picks a Choice on as many issues as they like, a note on each if they want, and the checklist's one Send button posts every pick not yet sent, each to the page's own server, which posts it as their reply on the pull request; it then says what it sent, or why one was not, and opens the next issue not yet answered. A pick is pending while it is not the one sent (`data-was`) or its note changed: its line in the checklist says so, and the button counts them. A push draws the checklist again: what the person picked and typed but has not sent, what the last send said, and the field they were in are put back, so a redraw never takes a half-made reply away. The Feature page does so on `head-drawn`; the factory puts it all in the next drawing before it swaps that in (`replyHold`), and moves from one Feature to another, so what a send says is kept for each Feature.
 // each form's unsent pick and note, by where it posts (`data-reply`)
 const replyDrafts = new Map<string, { letter: string | null; note: string }>();
-// what the last send said, until a redraw draws it again
-let replyTold: { text: string; ok: boolean } | null = null;
+// what the last send of each Feature said, by where its replies post, until it sends again
+const replyTold = new Map<string, { text: string; ok: boolean }>();
 // the form and field the person was in when the push came
 let replyFocus: { form: string; field: string } | null = null;
-// a send went out: the redraw it brings opens the next issue not yet answered
-let replyAdvance = false;
-let replyBusy = false;
+// the Features with a send under way
+const replyBusy = new Set<string>();
 // the picks on their way to the page, by where they post: their lines say so until each lands
 const replySending = new Set<string>();
 
 const replyKey = (form: HTMLFormElement) => form.dataset.reply ?? '';
-const replyForms = () => Array.from(document.querySelectorAll<HTMLFormElement>('form[data-reply]'));
+const replyForms = (root: ParentNode = document) =>
+	Array.from(root.querySelectorAll<HTMLFormElement>('form[data-reply]'));
+// where the replies of the Feature on the page post: a page shows the checklist of one alone
+const replyPlace = (root: ParentNode = document) => {
+	const [form] = replyForms(root);
+	return form === undefined ? '' : (replyKey(form).split('?')[0] ?? '');
+};
+const replyButton = (root: ParentNode = document) =>
+	root.querySelector<HTMLButtonElement>('button[data-send-all]');
 
 // the form's pick and note, and whether they are not what was sent
 function replyPending(form: HTMLFormElement): { letter: string; note: string } | null {
@@ -25,18 +32,24 @@ function replyPending(form: HTMLFormElement): { letter: string; note: string } |
 	return same ? null : { letter: picked.value, note };
 }
 
-function replyTell(text: string, ok: boolean): void {
-	replyTold = { text, ok };
-	const said = document.querySelector<HTMLElement>('[data-said]');
-	if (said === null) return;
-	said.textContent = text;
-	said.dataset.ok = String(ok);
+// what the last send of the Feature on the page said, beside its button
+function replySay(root: ParentNode = document): void {
+	const told = replyTold.get(replyPlace(root));
+	const said = root.querySelector<HTMLElement>('[data-said]');
+	if (told === undefined || said === null) return;
+	if (said.textContent !== told.text) said.textContent = told.text;
+	said.dataset.ok = String(told.ok);
+}
+
+function replyTell(place: string, text: string, ok: boolean): void {
+	replyTold.set(place, { text, ok });
+	replySay();
 }
 
 // the button's count, and each pending line's words
-function replyShow(): void {
-	const pending = replyForms().filter((f) => replyPending(f) !== null);
-	for (const form of replyForms()) {
+function replyShow(root: ParentNode = document): void {
+	const pending = replyForms(root).filter((f) => replyPending(f) !== null);
+	for (const form of replyForms(root)) {
 		const row = form.closest<HTMLElement>('li[data-state]');
 		const st = row?.querySelector<HTMLElement>('[data-st]');
 		const pick = replyPending(form);
@@ -58,11 +71,16 @@ function replyShow(): void {
 					? `Changed to ${pick.letter}, not sent`
 					: `${pick.letter} picked, not sent`;
 	}
-	const button = document.querySelector<HTMLButtonElement>('button[data-send-all]');
+	const button = replyButton(root);
 	if (button === null) return;
 	const n = pending.length;
-	button.disabled = replyBusy || n === 0;
-	button.textContent = replyBusy
+	const busy = replyBusy.has(replyPlace(root));
+	const off = busy || n === 0;
+	// a button disabled under the person's focus would lose it, so while they are on it it only says it is off
+	const live = replyButton();
+	button.disabled = off && (live === null || live !== document.activeElement);
+	button.setAttribute('aria-disabled', String(off));
+	button.textContent = busy
 		? 'Sending…'
 		: n === 0
 			? 'Send replies'
@@ -98,8 +116,9 @@ async function replyPost(
 }
 
 // the line under the list while replies go out: how many there are, and how many have landed
-function replyProgress(total: number, landed: number): void {
+function replyProgress(place: string, total: number, landed: number): void {
 	replyTell(
+		place,
 		total === 1
 			? 'Sending your reply to the pull request…'
 			: `Sending ${String(total)} replies to the pull request… ${String(landed)} of ${String(total)} sent`,
@@ -123,46 +142,81 @@ function replyLanded(key: string, pick: { letter: string; note: string }, said: 
 	if (st) st.dataset.base = `Sent: ${said || pick.letter}`;
 }
 
+// The issue to answer next, opened after a send: the first to pick, else the first to answer in words. The one the person was in closes, so focus left in it goes to the one that opened.
+function replyNext(): void {
+	const next =
+		document.querySelector<HTMLDetailsElement>('li[data-state="todo"] > details') ??
+		document.querySelector<HTMLDetailsElement>('li[data-state="words"] > details');
+	if (next === null || next.open) return;
+	const others = Array.from(next.closest('ol')?.querySelectorAll('details') ?? []);
+	const inside = others.some((d) => d !== next && d.open && d.contains(document.activeElement));
+	for (const d of others) d.open = d === next;
+	if (inside) next.querySelector('summary')?.focus({ preventScroll: true });
+}
+
+// Back to the field the person was in, where a drawing or a send took the focus from it; whether it went there
+function replyRefocus(): boolean {
+	const on = document.activeElement;
+	if (replyFocus === null || (on !== null && on !== document.body && on.isConnected)) return false;
+	const { form: key, field } = replyFocus;
+	const form = replyForms().find((f) => replyKey(f) === key);
+	const back = form?.querySelector<HTMLElement>(field);
+	back?.focus({ preventScroll: true });
+	return back !== null && back !== undefined;
+}
+
 async function replySendAll(): Promise<void> {
+	const place = replyPlace();
 	const pending = replyForms().flatMap((form) => {
 		const pick = replyPending(form);
-		return pick === null ? [] : [{ key: replyKey(form), pick }];
+		const no = form.closest('li[data-state]')?.querySelector('.lb-ix > span')?.textContent ?? '';
+		return pick === null ? [] : [{ key: replyKey(form), pick, no }];
 	});
 	if (pending.length === 0) {
-		replyTell('Pick a Choice on an issue first.', false);
+		replyTell(place, 'Pick a Choice on an issue first.', false);
 		return;
 	}
-	replyBusy = true;
+	const several = replyForms().length > 1;
+	replyBusy.add(place);
 	for (const { key } of pending) replySending.add(key);
 	replyShow();
 	const sent: string[] = [];
 	const failed: string[] = [];
-	replyProgress(pending.length, 0);
+	replyProgress(place, pending.length, 0);
 	// a few at once, each line told as it lands, rather than one after another behind one word
 	const queue = [...pending];
+	let left = pending.length;
 	const worker = async () => {
 		for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-			const { key, pick } = next;
+			const { key, pick, no } = next;
 			const answer = await replyPost(key, pick);
 			replySending.delete(key);
+			left--;
 			if ('said' in answer) {
 				replyDrafts.delete(key);
 				replyLanded(key, pick, answer.said);
 				sent.push(answer.said || pick.letter);
-			} else failed.push(`${pick.letter}: ${answer.why}`);
+			} else
+				failed.push(
+					`${pick.letter}${several && no !== '' ? ` on issue ${no}` : ''}: ${answer.why}`
+				);
 			replyShow();
-			if (replySending.size > 0) replyProgress(pending.length, sent.length);
+			if (left > 0) replyProgress(place, pending.length, sent.length);
 		}
 	};
 	await Promise.all(Array.from({ length: Math.min(REPLY_AT_ONCE, pending.length) }, worker));
-	replyBusy = false;
-	replyAdvance = sent.length > 0;
+	replyBusy.delete(place);
 	const did = sent.length === 0 ? '' : `Sent ${sent.join('; ')}.`;
 	replyTell(
+		place,
 		failed.length === 0 ? did : `${did}${did === '' ? '' : ' '}Could not send ${failed.join('; ')}`,
 		failed.length === 0
 	);
 	replyShow();
+	// the person may have gone on to another Feature meanwhile
+	if (place !== replyPlace()) return;
+	replyRefocus();
+	if (sent.length > 0) replyNext();
 }
 
 // what the person picked and typed in `form`, kept until it is sent
@@ -170,6 +224,21 @@ function replyKeep(form: HTMLFormElement): void {
 	const picked = form.querySelector<HTMLInputElement>('input[name="pick"]:checked');
 	const note = form.querySelector<HTMLTextAreaElement>('textarea[name="note"]')?.value ?? '';
 	replyDrafts.set(replyKey(form), { letter: picked?.value ?? null, note });
+}
+
+// Puts into `next`, a drawing not yet on the page, the picks and the words the person has not sent and what the last send said, as attributes and text: the swap then finds the fields as they are, and leaves the caret where it was.
+function replyHold(next: ParentNode): void {
+	for (const form of replyForms(next)) {
+		const draft = replyDrafts.get(replyKey(form));
+		if (draft === undefined) continue;
+		const radios = Array.from(form.querySelectorAll<HTMLInputElement>('input[name="pick"]'));
+		for (const radio of radios) radio.removeAttribute('checked');
+		radios.find((r) => r.value === draft.letter)?.setAttribute('checked', '');
+		const note = form.querySelector<HTMLTextAreaElement>('textarea[name="note"]');
+		if (note) note.textContent = draft.note;
+	}
+	replyShow(next);
+	replySay(next);
 }
 
 function replyRestore(): void {
@@ -180,31 +249,26 @@ function replyRestore(): void {
 			for (const radio of form.querySelectorAll<HTMLInputElement>('input[name="pick"]'))
 				radio.checked = radio.value === draft.letter;
 			const note = form.querySelector<HTMLTextAreaElement>('textarea[name="note"]');
-			if (note) note.value = draft.note;
+			if (note && note.value !== draft.note) note.value = draft.note;
 		}
 		if (replyFocus?.form === key && !form.contains(document.activeElement))
 			form.querySelector<HTMLElement>(replyFocus.field)?.focus();
 	}
-	if (replyAdvance) {
-		replyAdvance = false;
-		const next =
-			document.querySelector<HTMLDetailsElement>('li[data-state="todo"] > details') ??
-			document.querySelector<HTMLDetailsElement>('li[data-state="words"] > details');
-		if (next) next.open = true;
-	}
-	if (replyTold !== null) replyTell(replyTold.text, replyTold.ok);
+	replySay();
 	replyShow();
 }
 
+const replyIdle = () => !replyBusy.has(replyPlace());
 document.addEventListener('submit', (e) => {
 	const form = e.target instanceof HTMLFormElement ? e.target : null;
 	if (form === null || form.dataset.reply === undefined) return;
 	e.preventDefault();
-	if (!replyBusy) void replySendAll();
+	if (replyIdle()) void replySendAll();
 });
 document.addEventListener('click', (e) => {
 	const button = e.target instanceof Element ? e.target.closest('button[data-send-all]') : null;
-	if (button !== null && !replyBusy) void replySendAll();
+	if (button !== null && button.getAttribute('aria-disabled') !== 'true' && replyIdle())
+		void replySendAll();
 });
 for (const kind of ['input', 'change'])
 	document.addEventListener(kind, (e) => {

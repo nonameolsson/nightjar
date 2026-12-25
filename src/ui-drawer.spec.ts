@@ -17,6 +17,7 @@ import { pullsView, watchPulls, type PullsKnown } from './ui-pulls.js';
 import {
 	askedFirst,
 	causeStep,
+	changeHtml,
 	conflictStep,
 	drawerIssues,
 	issuesSummary,
@@ -402,26 +403,43 @@ describe('the steps of the box', () => {
 		expect(reads).toContain('name the file in the Feature, which lifts its Tripwire');
 	});
 
-	it('links Keep and Undo to the page that takes the call, on a page that only reads the Feature', () => {
-		const step = {
-			cause: 'tripwire',
-			tripwires: [{ file: 'package.json', content: 'abc' }]
+	it('draws the change itself under its sign, what is left out of it, and an empty file in words', () => {
+		const line = (op: 'add' | 'remove' | 'same', text: string) => ({ op, text });
+		const change = {
+			kind: 'changed',
+			added: 1,
+			removed: 1,
+			lines: [
+				{ op: 'skipped', n: 4 },
+				line('remove', 'a <b>'),
+				line('add', 'c'),
+				line('same', 'd')
+			],
+			more: 2
 		} as const;
-		const reads = causeStep(step, {
-			open: [],
-			go: { callAt: html`/features/5` },
-			page: html`/features/5`
-		}).body;
-		expect(
-			[...(reads ?? '').matchAll(/<a class="act" href="([^"]*)"[^>]*>([^<]*)</g)].map((m) =>
-				m.slice(1)
-			)
-		).toEqual([
-			['/features/5', 'Keep this change'],
-			['/features/5', 'Undo it']
+		const drawn = changeHtml('package.json', change, true);
+		expect(drawn).toContain('1 line added, 1 removed');
+		expect([...drawn.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1])).toEqual([
+			'4 lines the same',
+			'- a &#60;b&#62;',
+			'+ c',
+			'  d'
 		]);
-		expect(reads).not.toContain('<button');
-		expect(reads).not.toContain('which lifts its Tripwire');
+		expect(drawn).toContain('aria-label="The change to package.json"');
+		expect(drawn).toContain('and 2 more changed lines, which See the change shows.');
+		expect(changeHtml('package.json', change, false)).toContain('and 2 more changed lines.');
+		const empty = { kind: 'added', added: 0, removed: 0, lines: [], more: 0 } as const;
+		expect(changeHtml('a', empty, true)).toBe(
+			'<div class="gchange"><p class="dline">A new file, empty</p></div>'
+		);
+	});
+
+	it('says that every issue left is a Session’s to fix, on a page whose steps hold the person’s', () => {
+		const open = [{ text: 'a', fix: 'agent', axis: 'standards' }] as const;
+		expect(drawerIssues('1', open, undefined)).toContain('1 from Standards');
+		const named = drawerIssues('1', open, undefined, true);
+		expect(named).toContain('1 a Session can fix');
+		expect(named).toContain('A Session can fix · Standards');
 	});
 
 	it('asks first for the first step still to do, else for its headline, and for nothing where the move is not the person’s', () => {

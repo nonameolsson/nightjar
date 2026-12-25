@@ -1,21 +1,23 @@
-// The calls on a Tripwire of the Feature page and the drawer (`callHtml` in src/ui-logbook-map.ts, docs/adr/0066): a press of Keep this change or Undo it posts `{ file, call }` to the page's own server, which records it in the Feature's Logbook as the person's; the step's line then says what the call did, or why it was not made. The push that follows draws the step again with the call; what the last press said is put back on each redraw (`head-drawn`, and `callShow` from the drawer's script).
+// The calls on a Tripwire of the Feature page and the drawer (`callHtml` in src/ui-logbook-map.ts, docs/adr/0066): a press of Keep this change or Undo it posts `{ file, call }` to the page's own server, which records it in the Feature's Logbook as the person's; the step's line then says what the call did, or why it was not made. The push that follows draws the step again with the call; what the last press said is put back on each redraw (`head-drawn`, and `callShow` from the drawer's script), and on the factory it is put in the next drawing before that is swapped in.
 let callTold: { text: string; ok: boolean; post: string } | null = null;
 let callBusy = false;
 
 // said beside the call's own Feature: the drawer's line names where its calls post, as the page holds more than one Feature's; the Feature page's names none
-function callTell(text: string, ok: boolean, post: string): void {
+function callTell(text: string, ok: boolean, post: string, root: ParentNode = document): void {
 	callTold = { text, ok, post };
-	for (const said of document.querySelectorAll<HTMLElement>('[data-call-said]')) {
+	for (const said of root.querySelectorAll<HTMLElement>('[data-call-said]')) {
 		if (said.dataset.callSaid && said.dataset.callSaid !== post) continue;
-		said.textContent = text;
+		if (said.textContent !== text) said.textContent = text;
 		said.dataset.ok = String(ok);
 	}
 }
 
-function callShow(): void {
-	for (const b of document.querySelectorAll<HTMLButtonElement>('button[data-tripwire-call]'))
-		b.disabled = callBusy;
-	if (callTold !== null) callTell(callTold.text, callTold.ok, callTold.post);
+// the buttons say they are off while a call is saved, and are not disabled, which would take the focus of the one pressed
+function callShow(root: ParentNode = document): void {
+	for (const b of root.querySelectorAll('button[data-tripwire-call]'))
+		if (callBusy) b.setAttribute('aria-disabled', 'true');
+		else b.removeAttribute('aria-disabled');
+	if (callTold !== null) callTell(callTold.text, callTold.ok, callTold.post, root);
 }
 
 // a field of the server's JSON answer, or nothing
@@ -65,5 +67,5 @@ document.addEventListener('click', (e) => {
 });
 {
 	const panels = document.getElementById('panels');
-	if (panels) panels.addEventListener('head-drawn', callShow);
+	if (panels) panels.addEventListener('head-drawn', () => callShow());
 }
