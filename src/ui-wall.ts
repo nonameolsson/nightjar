@@ -345,6 +345,8 @@ export interface FactoryPlace {
 	// the open Feature's window; undefined for an id the page does not know
 	readonly window: WallWindow | undefined;
 	readonly find: string | null;
+	// with none open, the Features just settled that Your move still has. One that has left it is dropped, so it opens again should it come back (Take it back, or another hand-back).
+	readonly after: readonly string[];
 }
 
 // The place an address asks for. With no group named it is the open Feature's own, else Your move; with no Feature named, the group's first that was not just settled is open.
@@ -360,7 +362,9 @@ export function placeOf(wall: Wall, ask: FactoryAsk): FactoryPlace | null {
 		feature === null
 			? undefined
 			: wall.groups.flatMap((g) => g.windows).find((w) => w.id === feature);
-	return { group, feature, window, find: ask.find };
+	const waits = new Set(windowsIn(wall, 'yours').map((w) => w.id));
+	const after = feature === null ? ask.after.filter((id) => waits.has(id)) : [];
+	return { group, feature, window, find: ask.find, after };
 }
 
 // Some Features of the list under one name, which a group that stands alone leaves out

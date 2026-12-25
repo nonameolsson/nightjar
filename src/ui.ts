@@ -272,6 +272,7 @@ import { why } from './say.js';
 import { watchSweeps, type SweepRead, type SweepsKnown } from './ui-sweeps.js';
 import { NOT_BUILDING, type NotBuilding } from './not-building.js';
 import {
+	repoNamed,
 	watchTracker,
 	type FeatureDetail,
 	type NotBuildingRead,
@@ -4784,9 +4785,10 @@ function repoElsewhere(
 	home: string,
 	last: Upcoming | null | undefined
 ): (id: string) => string | undefined {
-	const named = new Map(
-		[...(last?.queue ?? []), ...(last?.waiting ?? [])].map((f) => [f.id, f.repo])
-	);
+	const named = new Map([
+		...(last?.shelf?.features ?? []).map((f) => [f.id, repoNamed(f).repo] as const),
+		...[...(last?.queue ?? []), ...(last?.waiting ?? [])].map((f) => [f.id, f.repo] as const)
+	]);
 	return (id) => {
 		const repo = named.get(id) ?? repoOfItem(id);
 		return repo === null || sameRepo(repo, home) ? undefined : repo;
@@ -4829,7 +4831,8 @@ export function drawFactory(
 	const offers = fleetOffers(repos, goes);
 	const shown = {
 		wall: wallOf(all, askedOf(lists), repoElsewhere(home, tracker?.last)),
-		ask,
+		// a Go taken back settles nothing, whatever an address from before it says
+		ask: { ...ask, after: ask.after.filter((id) => fleet.given?.has(id) === true) },
 		opened: (id: string) =>
 			openedFeature(all, links, halt, id, offers, fleet.actions === true, here(id)),
 		links,

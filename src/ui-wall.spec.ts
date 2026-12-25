@@ -333,6 +333,16 @@ describe('the place an address opens', () => {
 		expect(at(w, 'feature=1&after=1')).toEqual(['yours', '1', '1']);
 	});
 
+	it('forgets a settled Feature once it has left Your move, so one that comes back opens', () => {
+		const after = (w: Wall, query: string) => placeOf(w, ask(query))?.after;
+		const both = wall({ waiting: many(2) });
+		expect(after(both, 'group=yours&after=1&after=2')).toEqual(['1', '2']);
+		expect(after(wall({ waiting: many(1), queue: many(1, 2) }), 'after=1&after=2')).toEqual(['1']);
+		expect(after(wall({ queue: many(2) }), 'after=1&after=2')).toEqual([]);
+		// with a Feature open there is nothing to pass over
+		expect(after(both, 'group=yours&after=1')).toEqual([]);
+	});
+
 	it('reads back the address it writes, whatever is in it', () => {
 		const wanted = {
 			group: 'pull',

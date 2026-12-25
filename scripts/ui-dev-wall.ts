@@ -1,16 +1,5 @@
 // The Features the `wall` scenario of `npm run ui:dev` adds to the eleven every scenario has, so the factory's wall holds 60 (docs/adr/0071): more than 12 on the Shelf and merged, so both are cut, and a building Feature with no Ticket planned yet and with none, some and all of its Tickets built.
 import type { Cause } from '../src/cause.js';
-import type { WallGroupKey } from '../src/ui-wall.js';
-
-// The wall's group of each Feature every scenario has: #262, #264 and #269; #271; #275 and #281; #300 and #302; #260, #266 and #268
-export const EVERY_SCENARIO: Readonly<Record<WallGroupKey, readonly string[]>> = {
-	yours: ['262', '264', '269'],
-	building: [],
-	pull: ['271'],
-	queue: ['275', '281'],
-	shelf: ['300', '302'],
-	merged: ['260', '266', '268']
-};
 
 export interface WallFeature {
 	readonly id: string;

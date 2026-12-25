@@ -320,7 +320,7 @@ function openHtml(shown: FactoryShown, place: FactoryPlace): Html {
 	);
 }
 
-// Where the page stands, as the address that opens it again: the open Feature is always in it, so one that changes group stays open. The Features just settled are in it only while no other is open.
+// Where the page stands, as the address that opens it again: the open Feature is always in it, so one that changes group stays open.
 const addressOf = (place: FactoryPlace | null, ask: FactoryAsk): Html =>
 	escape(
 		askQuery(
@@ -330,7 +330,7 @@ const addressOf = (place: FactoryPlace | null, ask: FactoryAsk): Html =>
 						group: place.group.key,
 						feature: place.feature,
 						find: place.find,
-						after: place.feature === null ? ask.after : []
+						after: place.after
 					}
 		)
 	);
@@ -394,7 +394,7 @@ ${styleElement(PAGE_STYLESHEET)}
 <a class="skip" href="#factory">Skip to content</a>
 <a class="skip" href="#list">Skip to the list</a>
 <a class="skip" href="#open">Skip to the open Feature</a>
-<header class="fy-bar"><p class="fy-name">nightjar <span>factory</span></p><span class="fy-repo">${escape(repo)}</span><a class="fy-back" href="/">Today’s page</a><button type="button" class="fy-menu" popovertarget="fy-pages">Menu</button><nav class="fy-pages" id="fy-pages" aria-label="Pages" popover><ul>${PAGES}</ul></nav></header>
+<header class="fy-bar"><div class="fy-whose"><p class="fy-name">nightjar <span>factory</span></p><span class="fy-repo">${escape(repo)}</span></div><a class="fy-back" href="/">Today’s page</a><button type="button" class="fy-menu" popovertarget="fy-pages">Menu</button><nav class="fy-pages" id="fy-pages" aria-label="Pages" popover><ul>${PAGES}</ul></nav></header>
 <main id="factory" tabindex="-1" data-events="${FACTORY_EVENTS}">${factoryMain(shown)}</main>
 <p class="sr" id="fy-said" role="status"></p>
 ${scriptElement(MORPH_SCRIPT)}

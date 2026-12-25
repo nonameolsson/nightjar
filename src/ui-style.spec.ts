@@ -1017,7 +1017,9 @@ describe('the page stylesheet', () => {
 		expect(phone).toContain('.fy-pages[popover]:not(:popover-open) { display: none; }');
 		// the Menu stands on the bar's first line at every width, so its pages never open over it, and they scroll in a short window
 		expect(phone).toMatch(/\.fy-bar \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto auto;/);
-		expect(phone).toContain('.fy-bar > .fy-repo { grid-column: 1 / -1; grid-row: 2; }');
+		expect(phone).toMatch(/\.fy-bar \{ align-items: start;/);
+		// the bar is seen in the order it is read: nothing in it is placed out of its source order
+		expect(phone).not.toMatch(/grid-row|grid-column|(?<![-\w])order:/);
 		expect(phone).toMatch(
 			/\.fy-pages\[popover\]:popover-open \{[^}]*max-height: calc\(100dvh - 76px\);[^}]*overflow-y: auto;/
 		);

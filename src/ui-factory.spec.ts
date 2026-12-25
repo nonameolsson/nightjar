@@ -17,6 +17,7 @@ import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
 import type { GuardedChange } from './guarded-change.js';
 import { readLogbook } from './logbook-reader.js';
+import { repoLine } from './repo-line.js';
 import type { HandBackStep, OpenIssue } from './status-shape.js';
 import { recordSent, sentReplies } from './ui-reply.js';
 import { drawFactory, logbookMain, renderPanels, startUi } from './ui.js';
@@ -208,6 +209,14 @@ describe('the factory', () => {
 		expect([menu?.textContent, menu?.getAttribute('popovertarget')]).toEqual(['Menu', 'fy-pages']);
 		// the button comes right before its pages, so Tab goes from one into the other
 		expect(menu?.nextElementSibling).toBe(pages);
+		// whose factory it is is read before them, the repo right after the name, as a phone shows it under it
+		expect([...(doc.querySelector('.fy-bar')?.children ?? [])].map((c) => c.className)).toEqual([
+			'fy-whose',
+			'fy-back',
+			'fy-menu',
+			'fy-pages'
+		]);
+		expect(doc.querySelector('.fy-whose > .fy-name + .fy-repo')).not.toBeNull();
 		// the skip link comes first and goes to the content
 		expect(doc.querySelector('body > :first-child')?.getAttribute('href')).toBe('#factory');
 	});
@@ -501,6 +510,23 @@ describe('the list of the factory', () => {
 			expect(openOf(opened).heading).toBe(title);
 			expect(marksOf(opened)).toEqual(['name-shelf', `win-${id}`, `row-${id}`]);
 		}
+	});
+
+	it('names the repo a `**Repo:**` line gives a Feature, on the Shelf, in the Queue and in Your move alike', async () => {
+		const body = repoLine('o/other');
+		const t = new FakeTracker('ann', () => at)
+			.add({ id: '1', title: 'Asks', body, assignees: ['ann'], signals: ['needsInfo'] })
+			.add({ id: '2', title: 'Waits', body, assignees: ['ann'], signals: ['go'] })
+			.add({ id: '3', title: 'Idea', body, assignees: ['ann'] })
+			.add({ id: '4', title: 'Here', assignees: ['ann'] });
+		const lists = await read(t);
+		const doc = documentOf(factory(lists, undefined, 'group=shelf').page());
+		expect(listOf(doc)[0]?.rows.sort()).toEqual([
+			'Here #4 Shelf, no Go yet',
+			'Idea #3 Shelf, no Go yet o/other'
+		]);
+		const repoAt = (id: string) => doc.querySelector(`#win-${id} .fy-short`)?.textContent;
+		expect(['1', '2', '3', '4'].map(repoAt)).toEqual(['other', 'other', 'other', undefined]);
 	});
 
 	it('names what is building and which pull requests are ready to read, with nothing in Your move', async () => {
@@ -1858,6 +1884,46 @@ describe('the script of the factory', () => {
 			// and it takes the Go again
 			page.press('win-1');
 			expect(page.doc.querySelector(GO)?.textContent).toBe('Give the Go');
+			await page.close();
+		});
+
+		it.each([
+			['a wide window', undefined],
+			['a phone', 390]
+		])(
+			'opens the only Feature again once its Go is taken back, on %s and on a reload',
+			async (_what, width) => {
+				const page = await pressing(['1'], '?feature=1', undefined, width);
+				await page.go('1');
+				const settledAt = page.address();
+				expect(settledAt).toBe('?group=yours&after=1');
+				await page.land();
+				expect(page.element('open-name').textContent).toBe('Nothing waits on you');
+				page.click('#fy-did [data-ctake]');
+				await vi.waitFor(() => {
+					expect(page.line()).toBe('Go taken back from #1, Ask 1.');
+				});
+				await page.tracker.addSignal('1', 'needsInfo');
+				await page.tracker.removeSignal('1', 'go');
+				await page.land();
+				expect(wordsOf(page.doc.querySelector('h1'))).toBe('1 Feature needs you');
+				expect([page.screen(), page.opened()]).toEqual(['open', '1']);
+				expect(page.address()).toBe('?group=yours&feature=1');
+				// an address kept from right after the Go passes over it no more either
+				const again = documentOf(factory(await read(page.tracker), undefined, settledAt).page());
+				expect(openOf(again).at).toContain('Ask 1');
+				await page.close();
+			}
+		);
+
+		it('opens a Feature that a build hands back again after the last Go', async () => {
+			const page = await pressing(['1']);
+			await page.go('1');
+			await page.land();
+			await page.tracker.addSignal('1', 'needsInfo');
+			await page.tracker.removeSignal('1', 'go');
+			await page.land();
+			expect(page.opened()).toBe('1');
 			await page.close();
 		});
 
