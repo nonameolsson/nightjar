@@ -3,6 +3,7 @@ import { CAUSE_FAMILIES, causeWords, type Cause } from './cause.js';
 import { NOT_BUILDING, type NotBuilding } from './not-building.js';
 import type { StandingAnswer } from './standing.js';
 import { STATE_WORDS } from './status-note.js';
+import { PULL_NOT_READ } from './ui-reasons.js';
 
 // A Feature in Waiting on you, as far as its Cause reads it
 export interface WaitingAsk {
@@ -119,6 +120,8 @@ export interface WallWindow {
 	readonly family?: string;
 	// on a pull request: nothing is left but the person's review and merge
 	readonly ready?: true;
+	// on a pull request: the Code host has not said how it stands
+	readonly unread?: true;
 	// the repo it lives or builds in, where that is not the one the page started in
 	readonly repo?: string;
 }
@@ -130,6 +133,8 @@ export interface WallGroup {
 	readonly count: number | null;
 	// why the count is not known: not read yet, or a Tracker or Code host that cannot say
 	readonly missing: 'unread' | 'cannot' | null;
+	// why it may hold Features the page has none of: `missing`, and in Your move also a list of who waits that is not read, though failed builds give it a count
+	readonly lacks: 'unread' | 'cannot' | null;
 	// every Feature of it the page holds, in the group's order
 	readonly windows: readonly WallWindow[];
 	// how many of them the wall shows
@@ -155,6 +160,8 @@ interface Placed {
 export interface WallFeatures {
 	readonly waiting: readonly (Placed & WaitingAsk)[];
 	readonly waitingRead: boolean;
+	// the Tracker cannot say who waits
+	readonly trackerCannotList: boolean;
 	readonly building: readonly (Placed & { readonly progress: Built | null })[];
 	readonly pull: readonly (Placed & PullAsk)[];
 	readonly queue:
@@ -172,7 +179,8 @@ const builtWords = ({ built, total }: Built) =>
 	`${String(built)} of ${String(total)} ${total === 1 ? 'Ticket' : 'Tickets'} built`;
 
 function pullWords(open: PullAsk['open']): string {
-	if (open?.draft === undefined) return GROUP_NAMES.pull;
+	if (open === undefined) return `${GROUP_NAMES.pull}, ${PULL_NOT_READ}`;
+	if (open.draft === undefined) return GROUP_NAMES.pull;
 	return `${GROUP_NAMES.pull}, ${open.draft ? 'draft' : 'published'}`;
 }
 
@@ -238,12 +246,14 @@ export function wallOf(
 		windows: readonly WallWindow[],
 		missing: WallGroup['missing'] = null,
 		// those the Tracker counts and does not list
-		leftOut = 0
+		leftOut = 0,
+		lacks = missing
 	): WallGroup => ({
 		key,
 		name: GROUP_NAMES[key],
 		count: missing === null ? windows.length + leftOut : null,
 		missing,
+		lacks,
 		windows,
 		shown: SHOWS_ALL.has(key) ? windows.length : Math.min(windows.length, WINDOWS_SHOWN)
 	});
@@ -257,8 +267,10 @@ export function wallOf(
 		: !lists.known || all.shelf === undefined
 			? 'unread'
 			: null;
+	const waitingLacks =
+		!lists.known || !all.waitingRead ? 'unread' : all.trackerCannotList ? 'cannot' : null;
 	const groups = [
-		group('yours', moves, yours.count === undefined ? 'unread' : null),
+		group('yours', moves, yours.count === undefined ? 'unread' : null, 0, waitingLacks),
 		group(
 			'building',
 			rest(all.building).map((c) =>
@@ -272,7 +284,12 @@ export function wallOf(
 		group(
 			'pull',
 			rest(all.pull).map((c) =>
-				windowOf(c, pullWords(c.open), c.answer?.next === 'you' ? { ready: true } : {})
+				windowOf(
+					c,
+					pullWords(c.open),
+					// one known only from a Logbook may be merged or closed by now
+					c.open === undefined ? { unread: true } : c.answer?.next === 'you' ? { ready: true } : {}
+				)
 			)
 		),
 		group(
@@ -385,11 +402,12 @@ const partsOf = (parts: readonly ListPart[]) => parts.filter((p) => p.rows.lengt
 const windowsIn = (wall: Wall, key: WallGroupKey) =>
 	wall.groups.find((g) => g.key === key)?.windows ?? [];
 
-// What goes on with nothing in Your move: the Features that are building, and the pull requests that wait for a review
+// What goes on with nothing in Your move: the Features that are building, the pull requests that wait for a review, and those that may, as their state is not read
 export const meanwhile = (wall: Wall): readonly ListPart[] =>
 	partsOf([
 		{ name: 'Building now', rows: windowsIn(wall, 'building') },
-		{ name: 'Pull requests ready to read', rows: windowsIn(wall, 'pull').filter((w) => w.ready) }
+		{ name: 'Pull requests ready to read', rows: windowsIn(wall, 'pull').filter((w) => w.ready) },
+		{ name: 'Pull requests not read yet', rows: windowsIn(wall, 'pull').filter((w) => w.unread) }
 	]);
 
 // The Features of a group as the list shows them: Your move in Today's Cause families, each other group as one part. With nothing in Your move it names what goes on meanwhile.
@@ -414,3 +432,11 @@ export function findIn(wall: Wall, words: string): readonly ListPart[] {
 			: (/\d+$/.exec(w.id)?.[0] ?? '').startsWith(number));
 	return partsOf(wall.groups.map((g) => ({ name: g.name, rows: g.windows.filter(found) })));
 }
+
+// How many Features of a group the Tracker counts and does not list, so the page has no window for them
+export const leftOutOf = ({ count, windows }: WallGroup): number =>
+	count === null ? 0 : count - windows.length;
+
+// The groups `findIn` cannot look through whole: a list that is not known, or one the Tracker cut
+export const unsearched = (wall: Wall): readonly WallGroup[] =>
+	wall.groups.filter((g) => g.lacks !== null || leftOutOf(g) > 0);

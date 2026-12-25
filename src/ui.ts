@@ -322,7 +322,7 @@ import {
 } from './standing.js';
 import { personsOf, stepIssues } from './step-words.js';
 import { changeReader, type ChangeReader, type GuardedChange } from './guarded-change.js';
-import type { Asks, Placed } from './ui-reasons.js';
+import { PULL_NOT_READ, type Asks, type Placed } from './ui-reasons.js';
 import { STATE_WORDS, untilText } from './status-note.js';
 import {
 	aboutCard,
@@ -1360,10 +1360,7 @@ function pullHtml(card: FeatureCard): Html {
 	return html`<p class="meta pull">${n} ${n === 1 ? 'Ticket' : 'Tickets'} built on ${link}</p>${facts}`;
 }
 
-// What the page cannot tell of a pull request it knows only from a Logbook; its reason (which Code host, what it has not said) is in the tooltip
-const PULL_NOT_READ = 'its state is not read yet';
-
-// A pull request's facts on a card that is not a Pull request card, each by its mark as a Pull request card draws them, worst first, draft or published last; or that its state is not read yet. Nothing for a card with no pull request.
+// A pull request's facts on a card that is not a Pull request card, each by its mark as a Pull request card draws them, worst first, draft or published last; or that its state is not read yet, with the reason (which Code host, what it has not said) in the tooltip. Nothing for a card with no pull request.
 function pullStateHtml(state: PullState | undefined): Html {
 	if (state === undefined) return html``;
 	if (state.unsure !== undefined)

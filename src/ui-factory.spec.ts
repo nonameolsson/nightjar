@@ -24,6 +24,7 @@ import { drawFactory, logbookMain, renderPanels, startUi } from './ui.js';
 import { factoryMain } from './ui-factory.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
+import { SHELF_MAX } from './tracker.js';
 import { readUpcoming, type TrackerLists } from './ui-tracker.js';
 import { factoryAsk, wallOf } from './ui-wall.js';
 
@@ -101,12 +102,14 @@ const factory = (
 	writes = true,
 	given: ReadonlySet<string> = new Set(),
 	// what else the server's page takes: a pick on an Open issue, and the change to a guarded file
-	more: Partial<Parameters<typeof drawFactory>[6]> = {}
+	more: Partial<Parameters<typeof drawFactory>[6]> = {},
+	// the Tracker's own list of the person's issues
+	issues: string | null = null
 ) =>
 	drawFactory(
 		root,
 		seen(),
-		links,
+		{ ...links, issues },
 		lists,
 		true,
 		code,
@@ -360,6 +363,7 @@ describe('the factory', () => {
 				{
 					waiting: [],
 					waitingRead: true,
+					trackerCannotList: false,
 					building: [],
 					pull: [],
 					queue: [],
@@ -470,8 +474,9 @@ describe('the list of the factory', () => {
 
 	it('finds a Feature by title or number in every group, and says so when it finds none', async () => {
 		const lists = await read(tracker());
+		const code = await drafts();
 		const found = (words: string) =>
-			documentOf(factory(lists, undefined, `find=${encodeURIComponent(words)}`).page());
+			documentOf(factory(lists, code, `find=${encodeURIComponent(words)}`).page());
 		const doc = found('it');
 		expect(doc.getElementById('list-name')?.textContent).toBe('2 Features found');
 		expect(listOf(doc)).toEqual([
@@ -488,7 +493,80 @@ describe('the list of the factory', () => {
 		]);
 		const none = found('<nothing>');
 		expect(none.getElementById('list-name')?.textContent).toBe('0 Features found');
-		expect(none.querySelector('.fy-empty')?.textContent).toBe('No Feature matches “<nothing>”.');
+		expect([...none.querySelectorAll('.fy-empty')].map(wordsOf)).toEqual([
+			'No Feature matches “<nothing>”.'
+		]);
+	});
+
+	it('says which lists a search could not look through, whether or not it found some', async () => {
+		const { last } = await read(tracker());
+		if (last === null) throw new Error('the Tracker gave no answer');
+		const lists = { last: { ...last, shelf: null }, fault: null };
+		const skipped =
+			'Not searched: Shelf (not available from this Tracker), Merged (not available from this Code host).';
+		const said = (words: string) => {
+			const doc = documentOf(factory(lists, undefined, `find=${words}`).page());
+			return [
+				doc.getElementById('list-name')?.textContent,
+				...[...doc.querySelectorAll('.fy-empty')].map(wordsOf)
+			];
+		};
+		expect(said('invites')).toEqual([
+			'0 Features found in what is read',
+			'No Feature the page has read matches “invites”.',
+			skipped
+		]);
+		expect(said('audit')).toEqual(['1 Feature found in what is read', skipped]);
+		// nothing is known of a list while the page reads no Tracker
+		const off = documentOf(factory(undefined, undefined, 'find=audit').page());
+		expect(wordsOf(off.querySelector('.fy-list > :last-child'))).toContain(
+			'Queue (not known while Nightjar is off)'
+		);
+	});
+
+	it('says how many Features of a cut Shelf a search did not look through, with a link to the Tracker', async () => {
+		const t = tracker();
+		for (let i = 0; i < SHELF_MAX; i++)
+			t.add({ id: String(100 + i), title: `Idea ${String(i)}`, assignees: ['ann'] });
+		const issues = 'https://github.com/o/app/issues';
+		const lists = await read(t);
+		const shown = factory(lists, await drafts(), 'find=exports', true, new Set(), {}, issues);
+		const doc = documentOf(shown.page());
+		expect([...doc.querySelectorAll('.fy-empty')].map(wordsOf)).toEqual([
+			'No Feature the page has read matches “exports”.',
+			'Not searched: 3 more in Shelf on the Tracker.'
+		]);
+		expect(doc.querySelector('.fy-empty > a')?.getAttribute('href')).toBe(issues);
+	});
+
+	it('says that a search did not look through a title not read, nor the items no run will build', async () => {
+		building('7', '', []);
+		const { last } = await read(tracker());
+		if (last === null) throw new Error('the Tracker gave no answer');
+		const lists = { last: { ...last, notBuilding: { unread: 'refused' } }, fault: null };
+		const doc = documentOf(factory(lists, await drafts(), 'find=imports').page());
+		expect([...doc.querySelectorAll('.fy-empty')].map(wordsOf)).toEqual([
+			'No Feature the page has read matches “imports”.',
+			'Could not read which items with the Go will not build: refused',
+			'Not searched: 1 title not read yet.'
+		]);
+	});
+
+	it('never says that a pull request known only from a Logbook is ready to read', async () => {
+		await drafts('3');
+		const t = new FakeTracker('ann', () => at).add({
+			id: '3',
+			title: 'Alerts',
+			assignees: ['ann']
+		});
+		const doc = documentOf(factory(await read(t)).page());
+		expect(listOf(doc)).toEqual([
+			{
+				name: 'Pull requests not read yet',
+				rows: ['Alerts #3 Pull request, its state is not read yet']
+			}
+		]);
+		expect(wordsOf(doc.getElementById('open'))).not.toContain('ready to read');
 	});
 
 	it('tells two Features of two repos with the same number apart, and opens each its own', async () => {

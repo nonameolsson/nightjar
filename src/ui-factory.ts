@@ -16,10 +16,12 @@ import type { TrackerLists } from './ui-tracker.js';
 import {
 	askQuery,
 	findIn,
+	leftOutOf,
 	listOf,
 	meanwhile,
 	opensAfter,
 	placeOf,
+	unsearched,
 	type FactoryAsk,
 	type FactoryPlace,
 	type ListPart,
@@ -153,7 +155,7 @@ function windowHtml(w: WallWindow, key: WallGroupKey, open: string | null): Html
 
 // Why a group has no count, in words
 function missingWords(group: WallGroup, off: boolean): string {
-	if (group.missing === 'cannot')
+	if (group.lacks === 'cannot')
 		return `not available from this ${group.key === 'merged' ? 'Code host' : 'Tracker'}`;
 	return off ? 'not known while Nightjar is off' : 'not read yet';
 }
@@ -191,10 +193,44 @@ function partHtml(part: ListPart, i: number, place: FactoryPlace): Html {
 		: html`<div class="fy-part" role="group" aria-labelledby="part-${i}"><h3 id="part-${i}" data-count="${part.rows.length}">${escape(part.name)}</h3>${rows}</div>`;
 }
 
-// What the list says where it has no row, or over the rows that stand in for them
-function emptyWords(wall: Wall, place: FactoryPlace, parts: readonly ListPart[], off: boolean) {
+// The Features the Tracker counts and does not list, as a link to it
+function leftOutHtml(words: string, links: Links): Html {
+	return links.issues === null
+		? escape(words)
+		: html`<a href="${escape(links.issues)}" ${EXTERNAL}>${escape(words)}</a>`;
+}
+
+// What a search could not look through, each with why: the lists that are not known, the Features the Tracker left out of its own, and the titles not read; null where it looked through every Feature
+function unsearchedHtml(wall: Wall, off: boolean, links: Links): Html | null {
+	const untitled = wall.groups.flatMap((g) => g.windows).filter((w) => w.title === null).length;
+	const out = [
+		...unsearched(wall).map((g) =>
+			g.lacks === null
+				? leftOutHtml(`${String(leftOutOf(g))} more in ${g.name} on the Tracker`, links)
+				: escape(`${g.name} (${missingWords(g, off)})`)
+		),
+		...(untitled === 0
+			? []
+			: [escape(`${String(untitled)} ${untitled === 1 ? 'title' : 'titles'} not read yet`)])
+	];
+	return out.length === 0
+		? null
+		: html`<p class="fy-empty">Not searched: ${joinHtml(out, html`, `)}.</p>`;
+}
+
+// What the list says where it has no row, or over the rows that stand in for them. `whole`: a search looked through every Feature.
+function emptyWords(
+	wall: Wall,
+	place: FactoryPlace,
+	parts: readonly ListPart[],
+	off: boolean,
+	whole: boolean
+) {
 	const { group, find } = place;
-	if (find !== null) return parts.length === 0 ? `No Feature matches “${find}”.` : null;
+	if (find !== null)
+		return parts.length === 0
+			? `No Feature ${whole ? 'matches' : 'the page has read matches'} “${find}”.`
+			: null;
 	if (group.count === null) return `${group.name}: ${missingWords(group, off)}.`;
 	if (group.count > 0) return null;
 	if (group.key !== 'yours') return 'No Feature is here now.';
@@ -209,16 +245,18 @@ function sideHtml(wall: Wall, place: FactoryPlace, off: boolean, links: Links): 
 	const { group, find, feature } = place;
 	const parts = find === null ? listOf(wall, group.key) : findIn(wall, find);
 	const found = parts.reduce((n, p) => n + p.rows.length, 0);
+	const skipped = find === null ? null : unsearchedHtml(wall, off, links);
+	const whole = skipped === null && wall.gap === null;
 	const name =
 		find !== null
-			? `${features(found)} found`
+			? `${features(found)} found${whole ? '' : ' in what is read'}`
 			: group.count === null
 				? group.name
 				: `${group.name}: ${features(group.count)}`;
-	const words = emptyWords(wall, place, parts, off);
-	// what Your move may lack stands under its rows, or right under the words that stand for them
+	const words = emptyWords(wall, place, parts, off, whole);
+	// what Your move may lack stands under its rows, or right under the words that stand for them; a search looks there too
 	const gap =
-		find === null && group.key === 'yours' && wall.gap !== null
+		(find !== null || group.key === 'yours') && wall.gap !== null
 			? html`<p class="fy-empty">${escape(wall.gap)}</p>`
 			: html``;
 	const rows = joinHtml(parts.map((p, i) => partHtml(p, i, place)));
@@ -226,14 +264,13 @@ function sideHtml(wall: Wall, place: FactoryPlace, off: boolean, links: Links): 
 		words === null
 			? html`${rows}${gap}`
 			: html`<p class="fy-empty">${escape(words)}</p>${gap}${rows}`;
-	const leftOut = find === null ? (group.count ?? 0) - group.windows.length : 0;
+	const leftOut = find === null ? leftOutOf(group) : 0;
 	const kept = (key: string, value: string) =>
 		html`<input type="hidden" name="${escape(key)}" value="${escape(value)}">`;
-	const more = `and ${String(leftOut)} more on the Tracker`;
 	const rest =
 		leftOut <= 0
-			? html``
-			: html`<p class="fy-empty">${links.issues === null ? escape(more) : html`<a href="${escape(links.issues)}" ${EXTERNAL}>${escape(more)}</a>`}</p>`;
+			? (skipped ?? html``)
+			: html`<p class="fy-empty">${leftOutHtml(`and ${String(leftOut)} more on the Tracker`, links)}</p>`;
 	return html`<div class="fy-side"><form class="fy-find" role="search" action="${FACTORY_PATH}"><label for="find">Find a Feature</label><input type="search" id="find" name="find" value="${escape(find ?? '')}" placeholder="Title or number" autocomplete="off" spellcheck="false">${kept('group', group.key)}${feature === null ? html`` : kept('feature', feature)}</form><p class="fy-keys"><kbd>j</kbd> and <kbd>k</kbd> step through the list.</p><section class="fy-list" id="list" tabindex="-1" aria-labelledby="list-name" data-group="${group.key}"><h2 id="list-name">${escape(name)}</h2>${body}${rest}</section></div>`;
 }
 

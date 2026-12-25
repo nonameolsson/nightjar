@@ -7,10 +7,12 @@ import {
 	cardCause,
 	factoryAsk,
 	findIn,
+	leftOutOf,
 	listOf,
 	opensAfter,
 	placeOf,
 	pullCause,
+	unsearched,
 	wallGroupOf,
 	wallOf,
 	yourMoveOf,
@@ -22,6 +24,7 @@ import {
 const NONE: WallFeatures = {
 	waiting: [],
 	waitingRead: true,
+	trackerCannotList: false,
 	building: [],
 	pull: [],
 	queue: [],
@@ -128,7 +131,11 @@ describe('the wall', () => {
 		expect(states(wall({ pull: [{ id: '1', open: { draft: false } }] }), 'pull')).toEqual([
 			'Pull request, published'
 		]);
-		expect(states(wall({ pull: [{ id: '1' }] }), 'pull')).toEqual(['Pull request']);
+		expect(states(wall({ pull: [{ id: '1', open: {} }] }), 'pull')).toEqual(['Pull request']);
+		// known only from a Logbook
+		expect(states(wall({ pull: [{ id: '1' }] }), 'pull')).toEqual([
+			'Pull request, its state is not read yet'
+		]);
 	});
 
 	it('tells how many Tickets of a building Feature are built: none planned yet, none, some and all', () => {
@@ -267,12 +274,15 @@ describe('the list', () => {
 	it('names what is building and which pull requests are ready to read, with nothing in Your move', () => {
 		const pull = [
 			{ id: '3', open: { draft: true }, answer: { next: 'you' } },
-			{ id: '4', open: { draft: true }, answer: { next: 'nightjar' } }
+			{ id: '4', open: { draft: true }, answer: { next: 'nightjar' } },
+			// known only from a Logbook, so it may be merged or closed by now
+			{ id: '5', answer: { next: 'you' } }
 		] as const;
 		const building = [{ id: '2', progress: null }];
 		expect(parts(listOf(wall({ building, pull }), 'yours'))).toEqual([
 			['Building now', ['2']],
-			['Pull requests ready to read', ['3']]
+			['Pull requests ready to read', ['3']],
+			['Pull requests not read yet', ['5']]
 		]);
 		expect(listOf(wall({}), 'yours')).toEqual([]);
 		// not known is not nothing
@@ -299,6 +309,21 @@ describe('the list', () => {
 		expect(parts(findIn(w, '518'))).toEqual([['Shelf', ['518', 'o/other#51']]]);
 		expect(parts(findIn(w, 'o/other#51'))).toEqual([['Shelf', ['o/other#51']]]);
 		expect(findIn(w, 'nothing')).toEqual([]);
+	});
+
+	it('knows which groups a search cannot look through whole', () => {
+		const skipped = (w: Wall) => unsearched(w).map((g) => [g.key, g.lacks, leftOutOf(g)]);
+		expect(skipped(wallOf(FULL, WITH_GO))).toEqual([]);
+		expect(skipped(wall({ shelf: many(50), shelfTotal: 200 }))).toEqual([['shelf', null, 150]]);
+		expect(skipped(wall({ queue: undefined, merged: 'unavailable' }))).toEqual([
+			['queue', 'unread', 0],
+			['merged', 'cannot', 0]
+		]);
+		// a failed build gives Your move a count, and does not make its list read
+		const failed = wall({ waiting: many(1), waitingRead: false });
+		expect(group(failed, 'yours').count).toBe(1);
+		expect(skipped(failed)).toEqual([['yours', 'unread', 0]]);
+		expect(skipped(wall({ trackerCannotList: true }))).toEqual([['yours', 'cannot', 0]]);
 	});
 
 	it('names the repo of a Feature outside the one the page started in, and of no other', () => {

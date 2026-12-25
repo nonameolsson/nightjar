@@ -232,7 +232,7 @@ Point at a window, or reach it with the Tab key, to read its title and state und
 **The list.** Under the wall, at the left, is one group:
 
 - It starts with Your move, in the same order as [Today](#today). Press a group's name on the wall, or **and 5 more**, to list that group instead.
-- Type in **Find a Feature** to find a title or a number in every group at once. Press Enter to open the first one found.
+- Type in **Find a Feature** to find a title or a number in every group at once. Press Enter to open the first one found. Under the results, **Not searched** names what the page could not look through, such as a list it has not read.
 - Press `j` or the down arrow for the next Feature, and `k` or the up arrow for the one before.
 
 **The open Feature.** At the right is one Feature, in the same words as on today's page:
