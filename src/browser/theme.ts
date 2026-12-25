@@ -19,7 +19,7 @@
 		}
 	] as const;
 	type Switch = (typeof all)[number];
-	// a page drawn in one look, as the factory is (docs/adr/0071), keeps it: only the theme is the person's there
+	// a page drawn in one look, as the factory is (docs/adr/0072), keeps it: only the theme is the person's there
 	const { dataset }: { readonly dataset?: DOMStringMap } = root;
 	const switches = all.filter((s) => dataset?.holdsLook === undefined || s.key !== 'nightjar-look');
 	const read = (s: Switch): string => {

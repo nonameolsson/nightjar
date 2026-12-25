@@ -39,7 +39,7 @@ export const SHEETS = [
 	'forced-colors', // a forced palette: marks and what is chosen, in the system's colours
 	'dusk', // the Dusk look: its tokens, its typefaces and what it draws its own way, which Dusk 2 starts from
 	'dusk2', // the Dusk 2 look: the site's type sizes, spacing, sky head, buttons and lists, over Dusk
-	'factory', // the factory, a page of its own in Dusk 2 (ADR 0071): its top bar, its wall and the list under it
+	'factory', // the factory, a page of its own in Dusk 2 (ADR 0072): its top bar, its wall and the list under it
 	'reduced-motion' // last, so it outranks every rule that moves
 ] as const;
 

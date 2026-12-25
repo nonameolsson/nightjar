@@ -1,4 +1,4 @@
-// The Features the `wall` scenario of `npm run ui:dev` adds to the eleven every scenario has, so the factory's wall holds 60 (docs/adr/0071): more than 12 on the Shelf and merged, so both are cut, and a building Feature with no Ticket planned yet and with none, some and all of its Tickets built.
+// The Features the `wall` scenario of `npm run ui:dev` adds to the eleven every scenario has, so the factory's wall holds 60 (docs/adr/0072): more than 12 on the Shelf and merged, so both are cut, and a building Feature with no Ticket planned yet and with none, some and all of its Tickets built.
 import type { Cause } from '../src/cause.js';
 
 export interface WallFeature {

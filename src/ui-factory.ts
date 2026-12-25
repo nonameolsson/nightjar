@@ -1,4 +1,4 @@
-// The factory, a page of `nightjar ui` beside today's (docs/adr/0071): every Feature as one window on the wall, what waits on the person in butter, and under it the list of one group beside the open Feature. It draws the wall, the list and the place src/ui-wall.ts worked out, and the open Feature from the drawer's parts, which src/ui.ts hands it with its reads. It wears Dusk 2 whichever look today's page has.
+// The factory, a page of `nightjar ui` beside today's (docs/adr/0072): every Feature as one window on the wall, what waits on the person in butter, and under it the list of one group beside the open Feature. It draws the wall, the list and the place src/ui-wall.ts worked out, and the open Feature from the drawer's parts, which src/ui.ts hands it with its reads. It wears Dusk 2 whichever look today's page has.
 import { browserScript, joinScripts, MORPH_SCRIPT, serverValues } from './browser-script.js';
 import { HANDBOOK_PATH, handbookHref } from './handbook/handbook.js';
 import { escape, html, joinHtml, scriptElement, styleElement, type Html } from './html.js';

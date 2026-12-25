@@ -7,7 +7,7 @@ related_targets: ["src/ui-wall.ts", "src/browser/factory.ts", "src/browser/facto
 
 # Surface brief: the factory
 
-Scope: the factory page of `nightjar ui` (`/factory`; src/ui-factory.ts over the pure model in src/ui-wall.ts; styles in src/styles/factory.css, one of the stylesheet's files that src/ui-style.ts joins). Mode: Operate. Visitor: a person who wants to know at once whether a Feature waits on them, and to open it. Build path: code-led; the shipped CSS is the source of truth. It is a second structure beside today's page, made to replace it (ADR 0071).
+Scope: the factory page of `nightjar ui` (`/factory`; src/ui-factory.ts over the pure model in src/ui-wall.ts; styles in src/styles/factory.css, one of the stylesheet's files that src/ui-style.ts joins). Mode: Operate. Visitor: a person who wants to know at once whether a Feature waits on them, and to open it. Build path: code-led; the shipped CSS is the source of truth. It is a second structure beside today's page, made to replace it (ADR 0072).
 
 Constraints: the shared Constraints in src/ui.ts's brief (src-ui-ts.md), save one: the factory wears Dusk 2 whichever look the person chose, so it is looked at in that look alone, in light and dark, at 1440, 960 and 390 pixels (`npm run ui:dev wall` holds 60 Features).
 

@@ -1,4 +1,4 @@
-/* the factory (ADR 0071), a page of its own in Dusk 2 whichever look today's page has (src/ui-factory.ts): the sky with the headline and the nightjar on the roof, the blue wall with a window to a Feature, and Paper under it with one list beside the open Feature. Every rule is held to a class only this page draws; what the open Feature shares with the drawer is styled with it (drawer.css) */
+/* the factory (ADR 0072), a page of its own in Dusk 2 whichever look today's page has (src/ui-factory.ts): the sky with the headline and the nightjar on the roof, the blue wall with a window to a Feature, and Paper under it with one list beside the open Feature. Every rule is held to a class only this page draws; what the open Feature shares with the drawer is styled with it (drawer.css) */
 body.factory { background: var(--bg); display: block; height: auto; min-height: 100dvh; overflow: visible; }
 .fy-bar :is(p, ul), .fy-head :is(h1, p), .fy-wall :is(h2, p, ul), .fy-side :is(h2, h3, p, ul), .fy-open > :is(h2, p, ul) { margin: 0; }
 
@@ -190,9 +190,9 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 }
 @media (pointer: coarse) {
 	.fy-row, .fy-links a, .fy-rest a, .fy-open :is(.move, .fy-acts, .fy-did) :is(a.act, button.act, button.fact), .fy-find > input { min-height: 44px; }
-	.fy-reads summary { min-height: 44px; }
-	/* a short link in a line of the open Feature (its pull request, a Ticket's number, the change itself) takes a finger's height too; one in the words of a spec keeps its line */
-	.fy-open :is(.dfacts, .dline, .fy-did, .more) a:any-link:not(.act), .fy-read a:any-link:not(.act, .endat, .md a) { align-items: center; display: inline-flex; margin-block: 0; min-height: 44px; min-width: 44px; padding-block: 0; }
+	.fy-reads summary, .fy-open .next > summary { min-height: 44px; }
+	/* a short link in a line of the open Feature (its pull request, a Ticket's number, a waiting Ticket's too, the change itself) takes a finger's height too; one in the words of a spec keeps its line */
+	.fy-open :is(.dfacts, .dline, .fy-did, .more, .tickets) a:any-link:not(.act), .fy-read a:any-link:not(.act, .endat, .md a) { align-items: center; display: inline-flex; margin-block: 0; min-height: 44px; min-width: 44px; padding-block: 0; }
 	.fy-read .endat:any-link { line-height: 44px; }
 	/* 16px here, so a phone does not zoom in on a note */
 	.fy-open .lb-note-field textarea { font-size: var(--text-md); min-height: 44px; }

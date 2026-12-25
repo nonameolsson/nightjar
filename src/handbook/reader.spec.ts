@@ -4,6 +4,7 @@ import {
 	links,
 	markdownAnchors,
 	readArticle,
+	readFragment,
 	readIndex,
 	slug,
 	whenOf
@@ -337,6 +338,20 @@ describe('readArticle', () => {
 			{ href: 'c.md', line: 9 },
 			{ href: 'd.png', line: 11 }
 		]);
+	});
+});
+
+describe('readFragment', () => {
+	it('reads the blocks of a file with no # title, each with its line', () => {
+		const blocks = readFragment('entry.md', '## A heading\r\n\r\nA paragraph.\r\n');
+		expect(blocks.map((b) => [b.kind, b.line])).toEqual([
+			['heading', 1],
+			['paragraph', 3]
+		]);
+	});
+
+	it('fails a second # title with the file and line, as in an Article', () => {
+		expect(() => readFragment('entry.md', 'Text.\n\n# A title\n')).toThrow(ArticleError);
 	});
 });
 

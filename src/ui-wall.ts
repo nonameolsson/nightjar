@@ -1,4 +1,4 @@
-// The factory's wall (docs/adr/0071): every Feature `nightjar ui` reads as one window in one group, and what is in Your move, which the wall, the run header, the sidebar and Today count by the one rule here. It reads no file and draws nothing. A Standing and a Cause come to it worked out, by the one rule (docs/adr/0024) and the one fold (docs/adr/0030).
+// The factory's wall (docs/adr/0072): every Feature `nightjar ui` reads as one window in one group, and what is in Your move, which the wall, the run header, the sidebar and Today count by the one rule here. It reads no file and draws nothing. A Standing and a Cause come to it worked out, by the one rule (docs/adr/0024) and the one fold (docs/adr/0030).
 import { CAUSE_FAMILIES, causeWords, type Cause } from './cause.js';
 import { NOT_BUILDING, type NotBuilding } from './not-building.js';
 import type { StandingAnswer } from './standing.js';

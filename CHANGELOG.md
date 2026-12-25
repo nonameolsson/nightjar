@@ -2,14 +2,6 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
-## 2026-12-25 — Added — Try the factory
-
-Try the factory in `nightjar ui`: see every Feature as a window on one wall, and answer what waits on you in one place.
-
-Press **Try the factory** at the foot of the sidebar, and **Today's page** to go back. The first Feature in Your move is open under the wall, where you pick Choices, keep or undo a guarded change and give the Go. After a Go, the next Feature that waits on you opens. It works on a phone too. See [Try the factory](docs/articles/ui.md#try-the-factory).
-
-Feature: #1503. Decision: `docs/adr/0071-the-factory-is-a-second-structure-beside-the-first-until-it-replaces-it.md`.
-
 ## 2026-12-25 — Improved — Today says what to do first, and lets you take a Go back
 
 Version: 0.10.10
