@@ -1,5 +1,13 @@
-// The Changelog page of `nightjar ui` (/changelog): the shipped CHANGELOG.md grouped by release, each entry as the docs site draws it, its links as the Handbook's lead; the sidebar's Changelog entry on every page; and its ? button.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+// The Changelog page of `nightjar ui` (/changelog): the shipped CHANGELOG.md and entry files of changelog/ grouped by release, each entry as the docs site draws it, its links as the Handbook's lead; the sidebar's Changelog entry on every page; and its ? button.
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Window } from 'happy-dom';
@@ -42,12 +50,15 @@ You wait less. See [this entry](CHANGELOG.md#2026-12-11-the-changelog).
 // The anchor of this Feature's own entry, which the shipped file holds for good: a shipped entry is never edited
 const OWN_ANCHOR = '2026-12-16-the-changelog';
 
-// The entries the shipped Changelog holds, counted by the `## ` lines of its files rather than by the reader the page uses, so an entry the page drops fails
+// The entries the shipped Changelog holds, counted by the `## ` lines of its files, listed and read here rather than by the reader the page uses, so an entry or a file the page drops fails
 const entriesShipped = (): number => {
-	const shipped = shippedChangelog();
-	return [shipped?.log ?? '', ...(shipped?.entries ?? []).map((e) => e.text)]
-		.join('\n')
-		.split('\n')
+	const folder = 'changelog';
+	// a release that ships every entry leaves no folder
+	const files = existsSync(folder)
+		? readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.md'))
+		: [];
+	return [CHANGELOG, ...files.map((f) => join(folder, f))]
+		.flatMap((file) => readFileSync(file, 'utf8').split('\n'))
 		.filter((l) => l.startsWith('## ')).length;
 };
 
