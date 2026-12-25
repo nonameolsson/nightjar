@@ -118,13 +118,12 @@ A pull request that asks more of you than a review takes its Cause from the Code
 
 Once your Code host says a pull request no longer conflicts, the page stops asking you to resolve the conflict, or to give the Go for it. The Feature leaves **Your move**, unless its pull request or a Ticket asks something else of you, such as red Pull checks. Its Logbook page says that there is no conflict now.
 
-For a Feature that builds in another repo, the page asks that repo's Code host.
+This holds for a draft and for a pull request that you marked ready for review. For a Feature that builds in another repo, the page asks that repo's Code host.
 
 The recorded hand-back stays in these cases:
 
 - Your Code host cannot say yet whether the pull request conflicts.
 - The page has not read your Code host since the hand-back, such as while it is down.
-- The pull request is one that you marked ready for review, as the page does not read its conflicts.
 - Someone pushed to the branch while Nightjar worked. Nightjar's work then still waits on a side branch.
 
 ### A Feature with more than one step

@@ -1358,6 +1358,24 @@ describe('a Feature handed back for a merge conflict', () => {
 		expect(banner).not.toContain('Give the Go');
 	});
 
+	it('stays out of Your move once the person marks the draft ready, and comes back if it conflicts again', async () => {
+		const { t, h, pull } = await handedBack('no');
+		h.markReady(pull);
+		const { html, banner } = await drawn(h, t);
+		expect(rowsOf(html)).toEqual([['unknown', ['4']]]);
+		expect(html).not.toContain('Merge conflict');
+		expect(html).not.toContain('data-cgo="2"');
+		expect(html).not.toContain('data-ftarget="2"');
+		expect(banner).toContain('Its pull request no longer conflicts with its base branch.');
+		h.setConflict(pull, 'yes');
+		const again = await drawn(h, t);
+		expect(rowsOf(again.html)).toEqual([
+			['conflict', ['2']],
+			['unknown', ['4']]
+		]);
+		expect(again.banner).not.toContain('no longer conflicts');
+	});
+
 	it('stands as recorded while the Code host cannot say whether it conflicts', async () => {
 		const { t, h } = await handedBack('unknown');
 		const { html, banner } = await drawn(h, t);

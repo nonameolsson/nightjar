@@ -65,16 +65,16 @@ export type FeatureReader = Pick<Tracker, 'feature' | 'tickets' | 'reference'>;
 // The one write the page makes of the Tracker (docs/adr/0021): a Signal put on or taken off a Feature, in the name of the person signed in, when they press Retry or Hand back on the Fleet. It assigns no one, comments nothing and moves no Tracker state (docs/adr/0002).
 export type SignalWriter = Pick<Tracker, 'addSignal' | 'removeSignal'>;
 
-// The Code host as the page holds it, read-only: Nightjar's open pull requests, read to count the Tickets their branches built and to stand a Feature in Pull request; which of them are drafts, and how their Pull checks stand; whether a pull request merged, for Merged and the Measures; and the picks on the Home repo's Reviews, which free the Go (docs/adr/0066).
+// The Code host as the page holds it, read-only: Nightjar's open pull requests, read to count the Tickets their branches built and to stand a Feature in Pull request; which of them are drafts, how their Pull checks stand, and whether they conflict; whether a pull request merged, for Merged and the Measures; and the picks on the Home repo's Reviews, which free the Go (docs/adr/0066).
 export type PullReader = Pick<
 	CodeHost,
-	'openPulls' | 'pullState' | 'nightjarDrafts' | 'branchPrefixes' | 'questions'
+	'openPulls' | 'pullState' | 'nightjarDrafts' | 'conflicts' | 'branchPrefixes' | 'questions'
 >;
 
-// The Code host of a repo a Sweep's Feature builds in, read-only: what the Sweep grid shows of its pull request (docs/adr/0023).
+// The Code host of a repo a Sweep's Feature builds in, read-only: what the Sweep grid shows of its pull request (docs/adr/0023), and whether one marked ready conflicts, which the Fleet reads of it.
 export type SweepCodeHost = Pick<
 	CodeHost,
-	'openPulls' | 'pullState' | 'nightjarDrafts' | 'releaseState' | 'branchPrefixes'
+	'openPulls' | 'pullState' | 'nightjarDrafts' | 'conflicts' | 'releaseState' | 'branchPrefixes'
 >;
 
 // What the Fleet's Sweep grids read, through the Tracker and a Code host for each repo (docs/adr/0023).
@@ -95,6 +95,7 @@ export function shareOpenPulls(
 ): PullReader {
 	const list = codeHost.openPulls?.bind(codeHost);
 	const drafts = codeHost.nightjarDrafts?.bind(codeHost);
+	const conflicts = codeHost.conflicts?.bind(codeHost);
 	const state = codeHost.pullState?.bind(codeHost);
 	let last: { at: number; prefix: string; answer: Promise<OpenPull[]> } | null = null;
 	const shared = (prefix: string): Promise<OpenPull[]> => {
@@ -110,6 +111,7 @@ export function shareOpenPulls(
 	return {
 		...(list === undefined ? {} : { openPulls: shared }),
 		...(drafts === undefined ? {} : { nightjarDrafts: drafts }),
+		...(conflicts === undefined ? {} : { conflicts }),
 		...(state === undefined ? {} : { pullState: state })
 	};
 }

@@ -22,6 +22,6 @@ Revisited (#1481): a hand-back for a merge conflict no longer holds once the con
 
 ## Consequences
 
-- The Waiting on you Mat holds fewer Features; Your move still lists each one, so the person's count does not change.
-- The Fleet and the Table show such a Feature as Pull request; the Fleet still marks its Handed back Build as needing the person.
-- The Logbook page reads no Code host, so its line still says Handed back with the Answer.
+- The Waiting on you Mat holds fewer Features; Your move still lists each one, so the person's count does not change. Since #1481, one whose merge conflict is gone and that asks nothing else is in neither.
+- The Fleet and the Table show such a Feature as Pull request; the Fleet still marks its Handed back Build as needing the person. Since #1481, a Feature whose latest Build stopped on a merge conflict that is gone leaves the Fleet.
+- The Logbook page's line still says Handed back with the Answer. Since #1481 it says "No conflict now" instead for a merge conflict that is gone, from the page's last read of the Code host.

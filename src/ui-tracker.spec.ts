@@ -748,6 +748,34 @@ describe('openPageTracker', () => {
 		).toHaveLength(1);
 	});
 
+	it('gives a Code host that says whether a pull request marked ready conflicts', async () => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+		const github = new FakeGitHub('o/app', 'ann');
+		const { codeHost, hosts } = await openPageTracker(
+			root,
+			{ XDG_CONFIG_HOME: root },
+			{ gh: github.gh }
+		);
+		const pull = await hosts?.codeHost.createDraft({
+			title: 'T',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'b'
+		});
+		if (pull === undefined) throw new Error('no Code host');
+		github.markReady(pull.id);
+		github.setMergeable(pull.id, false);
+		expect(await codeHost?.conflicts?.(pull)).toBe('yes');
+	});
+
 	it("gives a Code host that reads the picks on the Home repo's Reviews, as a pick made there frees the Go", async () => {
 		writeFileSync(
 			join(root, 'factory.json'),
