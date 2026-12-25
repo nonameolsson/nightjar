@@ -202,6 +202,7 @@ import {
 } from './blocking-words.js';
 import {
 	blockedStep,
+	branchMovedWhy,
 	closedStep,
 	conflictsStep,
 	draftStep,
@@ -5738,7 +5739,10 @@ function handOverPullChecks(
 	);
 }
 
-// A conflicting draft handed to a person: the comment names the files the merge stopped on and the side branch what the Conflict fix tried is kept on, and points to the Conflicts section when the body holds a Conflict fix.
+// "1 Conflict fix", "3 Conflict fixes"
+const conflictFixes = (n: number) => `${String(n)} Conflict fix${n === 1 ? '' : 'es'}`;
+
+// A conflicting draft handed to a person: the comment names the files the merge stopped on and the side branch what the Conflict fix tried is kept on, and points to the Conflicts section when the body holds a Conflict fix. A Conflict fix that gave up says Nightjar could not resolve the conflicts; a draft at its limit (`atLimit`, the count its fixes reached, each of which pushed) says only that it conflicts again.
 function handOverConflicts(
 	deps: Deps,
 	setup: Setup,
@@ -5747,9 +5751,19 @@ function handOverConflicts(
 	why: string,
 	tried: { readonly files: readonly string[] | null; readonly side: string | null },
 	// the pull request body as it is to stay, before the mark
-	body: string
+	body: string,
+	atLimit?: number
 ): Promise<void> {
 	const code = (s: string) => `\`${s}\``;
+	const said =
+		atLimit === undefined
+			? {
+					sentence: `Nightjar could not resolve the conflicts of its pull request with ${code(of.base)}: ${why}.`
+				}
+			: {
+					sentence: `Its pull request conflicts with ${code(of.base)} again, and ${why}.`,
+					ended: `its pull request conflicted with ${code(of.base)} again, after it had had its ${conflictFixes(atLimit)}.`
+				};
 	const detail = [
 		tried.files === null
 			? `Nightjar did not try another merge of ${code(of.base)}.`
@@ -5770,7 +5784,7 @@ function handOverConflicts(
 		{
 			why,
 			cause: 'conflict',
-			sentence: `Nightjar could not resolve the conflicts of its pull request with ${code(of.base)}: ${why}.`,
+			...said,
 			detail,
 			...(hasConflictFixes(body) ? { section: 'Conflicts' } : {}),
 			next: conflictsStep(setup.signals, of.base),
@@ -6272,11 +6286,12 @@ async function resolveConflicting(
 	const used = await tree.conflictFixes();
 	const rounds = setup.limits.conflictFixRounds;
 	if (used >= rounds) {
-		const why = `it has had its ${String(rounds)} Conflict fix${rounds === 1 ? '' : 'es'}`;
+		const why = `it has had its ${conflictFixes(rounds)}`;
 		deps.say(`${hash(feature.id)}: ${pull.url} conflicts with ${base}, and ${why}`);
 		const trailers = await tree.headTrailers();
 		const of = await handing(trailers.get(SESSION_TRAILER) ?? null);
-		await handOverConflicts(deps, setup, of, pull, why, { files: null, side: null }, draft.body);
+		const tried = { files: null, side: null };
+		await handOverConflicts(deps, setup, of, pull, why, tried, draft.body, rounds);
 		return { kind: 'atLimit', pull, rounds };
 	}
 	const round = used + 1;
@@ -6555,7 +6570,7 @@ async function pushBranch(
 		const side = await tree.setAsidePush();
 		// a branch that diverged has a remote head, so none to go back to is a fault like any other
 		if (side === null) return { kind: 'fault', fault };
-		const moved = `${branch} moved on the Code host`;
+		const moved = branchMovedWhy(branch);
 		note({ kind: 'thrownAway', branch: side, why: moved });
 		// the person's commits and Nightjar's have to be brought together, as a merge conflict's are
 		note({ kind: 'handed', to: 'human', why: moved, cause: 'conflict' });
@@ -7174,7 +7189,7 @@ function branchMovedHappened(
 		ticket: null,
 		why:
 			secret === undefined
-				? `${branch} moved on the Code host`
+				? branchMovedWhy(branch)
 				: `the Code host refused the push of ${branch}: it found a secret${secretIn(secret)}`,
 		next:
 			secret === undefined

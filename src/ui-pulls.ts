@@ -3,7 +3,13 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { featureOfBody } from './build.js';
-import { nightjarPulls, type CodeHost, type NightjarDraft, type OpenPull } from './code-host.js';
+import {
+	nightjarPulls,
+	type CodeHost,
+	type ConflictState,
+	type NightjarDraft,
+	type OpenPull
+} from './code-host.js';
 import { newRequest } from './feedback-round.js';
 import { everyLogbook } from './logbook-reader.js';
 import { pullOfUrl } from './measures-cache.js';
@@ -14,10 +20,10 @@ import { handedSteps } from './step-ticks.js';
 import { personsOf } from './step-words.js';
 import { TRACKER_EVERY_MS } from './ui-tracker.js';
 
-// The Code host as the page holds it for this: reads only. `nightjarDrafts` says which open pull requests are drafts and how their Pull checks stand; `pullState` says whether one that left the open list merged; `questions` which of the person's issues have a pick.
+// The Code host as the page holds it for this: reads only. `nightjarDrafts` says which open pull requests are drafts, how their Pull checks stand and whether they conflict; `conflicts` says the last of one it leaves out, as a person marked it ready; `pullState` says whether one that left the open list merged; `questions` which of the person's issues have a pick.
 export type CodeHostReader = Pick<
 	CodeHost,
-	'openPulls' | 'pullState' | 'nightjarDrafts' | 'branchPrefixes' | 'questions'
+	'openPulls' | 'pullState' | 'nightjarDrafts' | 'conflicts' | 'branchPrefixes' | 'questions'
 >;
 
 export const pullsPath = (root: string) => join(root, '.factory', 'pulls.json');
@@ -35,7 +41,8 @@ const OpenSchema = z.object({
 	draft: z.boolean().optional(),
 	openedAt: z.string().optional(),
 	checks: z.enum(['green', 'red', 'running']).optional(),
-	conflict: z.literal(true).optional(),
+	// whether it conflicts with its base; absent when the Code host cannot say
+	conflict: z.boolean().optional(),
 	// its head branch, kept where it conflicts, as the drawer names the branch to merge the base into
 	branch: z.string().optional(),
 	// the commit its head branch points at: the Feature page's banner compares it with the one the hand-back recorded
@@ -104,6 +111,13 @@ export function checksOf(d: NightjarDraft): OpenFact['checks'] {
 	return (d.checkCount ?? 0) > 0 ? 'green' : undefined;
 }
 
+// What the page keeps of whether a pull request on `branch` conflicts: nothing while the Code host cannot say.
+const conflictFact = (
+	said: ConflictState | undefined,
+	branch: string
+): Pick<OpenFact, 'conflict' | 'branch'> =>
+	said === 'yes' ? { conflict: true, branch } : said === 'no' ? { conflict: false } : {};
+
 // One open pull request as the page keeps it. `drafts` is undefined when the Code host cannot list drafts: the pull request's kind and checks are then unknown. A pull request that is no draft of Nightjar's, and that Nightjar did not publish, is one a person published.
 function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): OpenFact {
 	const d = drafts?.find((x) => x.pull.id === p.pull.id);
@@ -125,7 +139,7 @@ function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): Op
 		...(drafts === undefined ? {} : { draft: d !== undefined && !publishedByNightjar(d.body) }),
 		...(d?.openedAt === undefined ? {} : { openedAt: d.openedAt }),
 		...(checks === undefined ? {} : { checks }),
-		...(d?.conflicts === 'yes' ? { conflict: true as const, branch: p.branch } : {}),
+		...conflictFact(d?.conflicts, p.branch),
 		...(d === undefined || d.headCommit === '' ? {} : { head: d.headCommit }),
 		...(newRequest(p) === null ? {} : { changes: true as const }),
 		...(publish ? { publish: true as const } : {})
@@ -161,7 +175,7 @@ export function loggedAsks(root: string): Map<string, string[]> {
 export const pickedOnCodeHost = (view: PullsView | undefined, feature: string): string[] =>
 	view?.cache?.open.flatMap((p) => (p.feature === feature ? (p.picked ?? []) : [])) ?? [];
 
-// What one read of the Code host gives: the open list, the picks on the questions of `asks` and, for each pull request that left the list, whether it merged, asked once. Throws when the open list cannot be read, so the caller keeps the last. A pull request the Code host fails on stays unsettled and is asked again at the next read; its fault comes back in `fault`.
+// What one read of the Code host gives: the open list, whether each of the person's pull requests conflicts, the picks on the questions of `asks` and, for each pull request that left the list, whether it merged, asked once. Throws when the open list cannot be read, so the caller keeps the last. A pull request the Code host fails on stays unsettled and is asked again at the next read; its fault comes back in `fault`.
 export async function readCodeHost(o: {
 	readonly codeHost: CodeHostReader;
 	readonly before: PullsCache | null;
@@ -207,6 +221,18 @@ export async function readCodeHost(o: {
 	}
 	const unsettled: { url: string; feature?: string; title?: string; mine?: true }[] = [];
 	let fault: string | undefined;
+	// `nightjarDrafts` leaves out a pull request a person marked ready, so each of the person's own is asked whether it conflicts; one the read fails on is left unknown
+	const listed = new Set(drafts?.map((d) => d.pull.id));
+	for (const [at, p] of pulls.entries()) {
+		const fact = open[at];
+		if (codeHost.conflicts === undefined || fact === undefined || listed.has(p.pull.id)) continue;
+		if (fact.mine !== true && !logged.has(fact.url)) continue;
+		try {
+			open[at] = { ...fact, ...conflictFact(await codeHost.conflicts(p.pull), p.branch) };
+		} catch (failure) {
+			fault ??= `${p.pull.url}: ${why(failure)}`;
+		}
+	}
 	// a pick found is kept, so a pull request is asked only while a question has none
 	for (const [at, p] of open.entries()) {
 		const ids = p.feature === undefined ? undefined : asks?.get(p.feature);
@@ -304,7 +330,25 @@ export interface PullsView {
 	readonly now: Date;
 	// null when there is none to go by: the page has no Code host that lists pull requests, or has not read one yet
 	readonly cache: PullsCache | null;
+	// set for another repo's Code host, which the page reads no picks from, so a page of its Features never holds the Go for one
+	readonly noPicks?: true;
 }
+
+// Whether the Code host said the pull request merges with its base in a read begun no earlier than `since`, when a hand-back said it conflicts: a failed read keeps the last answers, and one from before the hand-back says nothing of the conflict it found. False where it conflicts, and where the page cannot tell, a time that does not read included.
+export const mergesSince = (
+	pull: OpenFact | undefined,
+	view: PullsView | undefined,
+	since: string | null | undefined
+): boolean =>
+	pull?.conflict === false && Date.parse(view?.cache?.readAt ?? '') >= Date.parse(since ?? '');
+
+// An open pull request as the rule reads it
+export const factOfOpen = (p: OpenFact): PullFact => ({
+	state: 'open',
+	url: p.url,
+	...(p.openedAt === undefined ? {} : { at: p.openedAt }),
+	...(p.draft === undefined ? {} : { draft: p.draft })
+});
 
 // The pull requests at `now`, read from .factory/ alone: the Code host is asked by the watch, never here.
 export function pullsView(root: string, known: PullsKnown, now: Date): PullsView {
@@ -322,12 +366,6 @@ export function pullFacts(
 	const cache = view?.cache;
 	if (cache === null || cache === undefined) return facts;
 	const byUrl = new Map(cache.open.map((p) => [p.url, p] as const));
-	const asOpen = (p: OpenFact): PullFact => ({
-		state: 'open',
-		url: p.url,
-		...(p.openedAt === undefined ? {} : { at: p.openedAt }),
-		...(p.draft === undefined ? {} : { draft: p.draft })
-	});
 	// the oldest open pull request of a Feature, should it have two; the repo lists every Nightjar user's, so only the person's own count
 	// one without a date comes last
 	const openedOf = (p: OpenFact) => Date.parse(p.openedAt ?? '') || Infinity;
@@ -338,7 +376,7 @@ export function pullFacts(
 	});
 	for (const p of oldestFirst) {
 		if (p.mine === true && p.feature !== undefined && !facts.has(p.feature))
-			facts.set(p.feature, asOpen(p));
+			facts.set(p.feature, factOfOpen(p));
 	}
 	const settledOf = (url: string): PullFact | undefined => {
 		const s = cache.settled[url];
@@ -348,7 +386,7 @@ export function pullFacts(
 	for (const [feature, h] of histories) {
 		if (facts.has(feature) || h.pull === null) continue;
 		const open = byUrl.get(h.pull.url);
-		const fact = open === undefined ? settledOf(h.pull.url) : asOpen(open);
+		const fact = open === undefined ? settledOf(h.pull.url) : factOfOpen(open);
 		if (fact !== undefined) facts.set(feature, fact);
 	}
 	// a pull request the page saw open on the person's own lists and the Logbook does not show (another machine built it): the latest to settle; a pull request of another person's Feature is never shown

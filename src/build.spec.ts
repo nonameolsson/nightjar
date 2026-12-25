@@ -9706,10 +9706,48 @@ describe('the Conflict fix in --watch', () => {
 			expect(pushesOf(world)).toBe(2);
 			expect(world.tracker.signalsOf('1')).toEqual(['human']);
 			expect(world.tracker.said('1')).toHaveLength(before + 1);
-			expect(lastSaid(world)).toContain(
-				'Nightjar could not resolve the conflicts of its pull request with `origin/main`: it has had its 1 Conflict fix.'
-			);
 			expect(conflictsHandedOver(body(world))).toBe(true);
+		});
+
+		it('says at the limit, where every fix worked, that the pull request conflicts again, not that Nightjar could not resolve it', async () => {
+			const world = makeWorld();
+			await conflictingDraft(world);
+			await queue(watch(world, { setup: { limits } }), false);
+			conflictAgain(world);
+			await queue(watch(world, { setup: { limits } }), false);
+
+			const said =
+				'Its pull request conflicts with `origin/main` again, and it has had its 1 Conflict fix.';
+			expect(world.tracker.note('1')).toContain(`**Waiting on you**: ${said}`);
+			expect(world.tracker.note('1')).toContain('**Cause**: Merge conflict');
+			expect(lastSaid(world)).toContain(`**Waiting on you**: ${said}`);
+			expect(body(world).split('\n')[0]).toMatch(
+				/^Nightjar's build ended at `[^`]+`: its pull request conflicted with `origin\/main` again, after it had had its 1 Conflict fix\.$/
+			);
+			for (const text of [world.tracker.note('1'), lastSaid(world), body(world)])
+				expect(text).not.toContain('could not resolve');
+		});
+
+		it('keeps the words of a Conflict fix that gave up after one that worked', async () => {
+			const world = makeWorld();
+			await conflictingDraft(world);
+			await queue(watch(world), false);
+			conflictAgain(world);
+			world.conflictsAgent = (req) => ({
+				kind: 'blocked',
+				blocker: 'Both sides renamed it.',
+				sessionId: req.sessionId,
+				costUsd: 1
+			});
+			await queue(watch(world), false);
+
+			const said =
+				'Nightjar could not resolve the conflicts of its pull request with `origin/main`: Conflict fix 2 gave up: the Session is blocked: Both sides renamed it.';
+			expect(world.tracker.note('1')).toContain(`**Waiting on you**: ${said}`);
+			expect(lastSaid(world)).toContain(`**Waiting on you**: ${said}`);
+			expect(body(world).split('\n')[0]).toContain(
+				'it could not resolve the conflicts of its pull request with `origin/main`: Conflict fix 2 gave up'
+			);
 		});
 
 		it('gives no further round once needs a person comes off: its count is kept', async () => {

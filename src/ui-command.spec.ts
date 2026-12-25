@@ -47,6 +47,10 @@ const servedPort = () => {
 	return Number(/127\.0\.0\.1:(\d+)/.exec(line ?? '')?.[1]);
 };
 
+// starting the command and drawing its page take far longer than waitFor's 1 s under the full check
+const BUSY = { timeout: 60_000 };
+const listening = () => vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0), BUSY);
+
 describe('nightjar ui', () => {
 	it('is listed by nightjar help', () => {
 		expect(USAGE).toMatch(/\bui\b.*--port/);
@@ -69,7 +73,7 @@ describe('nightjar ui', () => {
 		mkdirSync(sub, { recursive: true });
 		const stop = new AbortController();
 		const done = runNightjar(['ui', '--port', '0'], { ...host(sub), stop: stop.signal });
-		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
+		await listening();
 		const page = await (await fetch(`http://127.0.0.1:${String(servedPort())}/`)).text();
 		expect(page).toContain('failed: nope');
 		stop.abort();
@@ -117,11 +121,11 @@ describe('nightjar ui', () => {
 			gh: github.gh,
 			stop: stop.signal
 		});
-		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
+		await listening();
 		const url = `http://127.0.0.1:${String(servedPort())}/`;
 		await vi.waitFor(
 			async () => expect(await (await fetch(url)).text()).toContain('Tracker read'),
-			{ timeout: 10_000 }
+			BUSY
 		);
 		const page = await (await fetch(url)).text();
 		expect(page).toContain('Saved filters');
@@ -171,12 +175,12 @@ describe('nightjar ui', () => {
 			gh: github.gh,
 			stop: stop.signal
 		});
-		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
+		await listening();
 		const url = `http://127.0.0.1:${String(servedPort())}`;
 		// the first drawing of the page reads the repo, which has taken more than 10 s in a full run of the check
 		await vi.waitFor(
 			async () => expect(await (await fetch(`${url}/`)).text()).toContain('data-smake="1"'),
-			{ timeout: 60_000 }
+			BUSY
 		);
 		const answer = await fetch(`${url}/survey/make?survey=${name}&rank=1`, { method: 'POST' });
 		expect(answer.status).toBe(200);
@@ -188,7 +192,7 @@ describe('nightjar ui', () => {
 				expect(await (await fetch(`${url}/`)).text()).toContain(
 					'Made the Feature <a class="ext" href="https://github.com/o/app/issues/1" '
 				),
-			{ timeout: 10_000 }
+			BUSY
 		);
 		stop.abort();
 		expect(await done).toBe(0);
@@ -258,13 +262,13 @@ describe('nightjar ui', () => {
 			gh: github.gh,
 			stop: stop.signal
 		});
-		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
+		await listening();
 		const answer = await fetch(`http://127.0.0.1:${String(servedPort())}/features/${id}/tripwire`, {
 			method: 'POST',
 			body: '{"file":"package.json","call":"keep"}'
 		});
 		expect(answer.status).toBe(200);
-		await vi.waitFor(() => expect(github.writes().length).toBeGreaterThan(0), { timeout: 10_000 });
+		await vi.waitFor(() => expect(github.writes().length).toBeGreaterThan(0), BUSY);
 		// one edit of the note Nightjar wrote, which notifies no one
 		expect(github.writes()).toMatchObject([{ method: 'PATCH' }]);
 		expect(String(github.writes()[0]?.fields.body)).toContain('2. ☑ **Keep or undo');
@@ -275,11 +279,11 @@ describe('nightjar ui', () => {
 	it('serves the page when the Tracker cannot be built, and says why', async () => {
 		const stop = new AbortController();
 		const done = runNightjar(['ui', '--port', '0'], { ...host(dir), stop: stop.signal });
-		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
+		await listening();
 		const url = `http://127.0.0.1:${String(servedPort())}/`;
 		await vi.waitFor(
 			async () => expect(await (await fetch(url)).text()).toContain('could not read the Tracker'),
-			{ timeout: 10_000 }
+			BUSY
 		);
 		stop.abort();
 		expect(await done).toBe(0);
@@ -337,7 +341,7 @@ describe('nightjar ui', () => {
 			...host(dir),
 			stop: stop.signal
 		});
-		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
+		await listening();
 		expect(out.join('\n')).toContain('also answers https://box.tail1.ts.net');
 		// whoever the proxy lets through can write what the page writes: the Go, a reply on a pull request in the person's name, and their limits
 		expect(out.join('\n')).toContain(
@@ -369,7 +373,7 @@ describe('nightjar ui', () => {
 	it('without --allow-host refuses any Host but this machine', async () => {
 		const stop = new AbortController();
 		const done = runNightjar(['ui', '--port', '0'], { ...host(dir), stop: stop.signal });
-		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
+		await listening();
 		const status = await new Promise<number>((answer, fail) => {
 			const req = request(
 				{
@@ -448,7 +452,7 @@ describe('nightjar ui', () => {
 			now: () => now,
 			stop: stop.signal
 		});
-		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
+		await listening();
 		const url = `http://127.0.0.1:${String(servedPort())}`;
 		const stuck = async () =>
 			(await (await fetch(`${url}/`)).text()).includes('<i class="tmark" data-trouble="stuck"');

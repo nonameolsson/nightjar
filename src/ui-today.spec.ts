@@ -16,9 +16,19 @@ import { overageWords, pauseWords, warningWords } from './run.js';
 import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
-import { renderPanels, startUi, type Ui } from './ui.js';
+import { readLogbook } from './logbook-reader.js';
+import { logbookMain, renderPanels, startUi, type Ui } from './ui.js';
 import { NO_LINKS, type Links } from './ui-links.js';
-import { pullsView, watchPulls, type CodeHostReader, type PullsKnown } from './ui-pulls.js';
+import { repoLine } from './repo-line.js';
+import { statusNoteText } from './status-note.js';
+import {
+	pullsView,
+	watchPulls,
+	type CodeHostReader,
+	type OpenFact,
+	type PullsKnown,
+	type PullsView
+} from './ui-pulls.js';
 import { STYLE } from './ui-style.js';
 import { readUpcoming, type TrackerLists } from './ui-tracker.js';
 
@@ -91,7 +101,8 @@ async function host(): Promise<FakeCodeHost> {
 
 async function look(
 	h: CodeHostReader,
-	onLists: readonly string[] = ['1', '2', '3', '4', '5']
+	onLists: readonly string[] = ['1', '2', '3', '4', '5'],
+	when = at
 ): Promise<PullsKnown> {
 	const watch = watchPulls({
 		root,
@@ -99,7 +110,7 @@ async function look(
 		onLists: () => new Set(onLists),
 		changed: () => {},
 		every: () => () => {},
-		now: () => at
+		now: () => when
 	});
 	await watch.looking();
 	watch.stop();
@@ -1273,5 +1284,239 @@ describe("Today's window, in the browser", () => {
 		expect(parts['[data-done-count]'].textContent).toBe('0');
 		expect(parts['[data-done-said]'].textContent).toBe('');
 		expect(parts['[data-done-none]'].hidden).toBe(false);
+	});
+});
+
+describe('a Feature handed back for a merge conflict', () => {
+	// #2 handed back with its draft open, as a Conflict fix that gave up leaves it: the Signal, the hand-back in status.json and the fix in its Logbook
+	async function handedBack(conflict: 'yes' | 'no' | 'unknown', why?: string) {
+		const t = tracker();
+		await t.addSignal('2', 'human');
+		const h = await host();
+		const pull = h.pulls.find((p) => p.head === 'factory/2-x');
+		if (pull === undefined) throw new Error('no draft of #2');
+		h.setConflict(pull, conflict);
+		status().happened({
+			kind: 'needs-info',
+			feature: '2',
+			ticket: null,
+			why: why ?? 'Conflict fix 1 gave up: the Session is blocked',
+			cause: 'conflict'
+		});
+		if (why === undefined)
+			fileLogbook(root).write({
+				at: hoursAgo(1),
+				feature: '2',
+				kind: 'conflictFix',
+				round: 1,
+				rounds: 3,
+				conflicting: ['a.txt'],
+				end: 'gaveUp',
+				why: 'the Session is blocked'
+			});
+		return { t, h, pull };
+	}
+
+	async function drawn(h: CodeHostReader, t: FakeTracker) {
+		const known = await look(h);
+		const lists = await read(t);
+		const view = readFactory(root, { now: () => at, alive: () => true });
+		const code = pullsView(root, known, at);
+		const html = renderPanels(root, view, NO_LINKS, lists, false, undefined, code, {
+			repos: [],
+			now: at,
+			actions: true
+		});
+		const page = logbookMain(
+			readLogbook(root, '2'),
+			view,
+			NO_LINKS,
+			undefined,
+			lists,
+			['giveGo'],
+			code
+		);
+		// the banner, above the map and the entries, which keep the history as it was
+		return { html, banner: page.split('<div class="wf-body')[0] ?? '' };
+	}
+
+	const rowsOf = (html: string) => groupsOf(bandOf(html, 'yours')).map((g) => [g.cause, g.ids]);
+	const drawerOf = (html: string) =>
+		html.split('<div data-drawer="2">')[1]?.split('<div data-drawer=')[0] ?? '';
+
+	it('leaves Your move and its count once the Code host says its pull request no longer conflicts, and no view asks for the Go', async () => {
+		const { t, h } = await handedBack('no');
+		const { html, banner } = await drawn(h, t);
+		expect(rowsOf(html)).toEqual([['unknown', ['4']]]);
+		expect(html).toMatch(/your move<\/span> <b data-moves="1">1<\/b>/);
+		expect(html).not.toContain('Merge conflict');
+		// not on its row, its drawer, nor on a Fleet line
+		expect(html).not.toContain('data-cgo="2"');
+		expect(html).not.toContain('data-ftarget="2"');
+		expect(drawerOf(html)).toContain('Review the pull request, then merge it.');
+		expect(banner).toContain('Its pull request no longer conflicts with its base branch.');
+		expect(banner).not.toContain('Give the Go');
+	});
+
+	it('stays out of Your move once the person marks the draft ready, and comes back if it conflicts again', async () => {
+		const { t, h, pull } = await handedBack('no');
+		h.markReady(pull);
+		const { html, banner } = await drawn(h, t);
+		expect(rowsOf(html)).toEqual([['unknown', ['4']]]);
+		expect(html).not.toContain('Merge conflict');
+		expect(html).not.toContain('data-cgo="2"');
+		expect(html).not.toContain('data-ftarget="2"');
+		expect(banner).toContain('Its pull request no longer conflicts with its base branch.');
+		h.setConflict(pull, 'yes');
+		const again = await drawn(h, t);
+		expect(rowsOf(again.html)).toEqual([
+			['conflict', ['2']],
+			['unknown', ['4']]
+		]);
+		expect(again.banner).not.toContain('no longer conflicts');
+	});
+
+	it('stands as recorded while the Code host cannot say whether it conflicts', async () => {
+		const { t, h } = await handedBack('unknown');
+		const { html, banner } = await drawn(h, t);
+		expect(rowsOf(html)).toEqual([
+			['conflict', ['2']],
+			['unknown', ['4']]
+		]);
+		expect(html).toMatch(/your move<\/span> <b data-moves="2">2<\/b>/);
+		expect(html).toContain('data-cgo="2"');
+		expect(html).toContain('data-faction="giveGo" data-ftarget="2"');
+		expect(banner).toContain('Handed back');
+		expect(banner).not.toContain('no longer conflicts');
+	});
+
+	it('stands while the last read that says there is no conflict is from before the hand-back, as when the Code host is down since', async () => {
+		const { t, h } = await handedBack('no');
+		await look(h, undefined, new Date(hoursAgo(2)));
+		const down: CodeHostReader = {
+			openPulls: () => Promise.reject(new Error('HTTP 502'))
+		};
+		const { html, banner } = await drawn(down, t);
+		expect(html).toContain('Could not read the Code host');
+		expect(rowsOf(html)).toEqual([
+			['conflict', ['2']],
+			['unknown', ['4']]
+		]);
+		expect(html).toContain('data-cgo="2"');
+		expect(html).toContain('data-faction="giveGo" data-ftarget="2"');
+		expect(banner).toContain('Handed back');
+		expect(banner).not.toContain('no longer conflicts');
+	});
+
+	it('still shows what else the pull request asks', async () => {
+		const { t, h, pull } = await handedBack('no');
+		h.setChecks(pull, {
+			pending: false,
+			failed: [{ check: 'CI', job: 'test', step: 'npm test', logTail: '' }]
+		});
+		const { html } = await drawn(h, t);
+		expect(rowsOf(html)).toEqual([
+			['pullChecks', ['2']],
+			['unknown', ['4']]
+		]);
+	});
+
+	it('keeps the hand-back of a branch a person pushed to, as Nightjar’s work still waits on a side branch', async () => {
+		const { t, h } = await handedBack('no', 'factory/2-x moved on the Code host');
+		const { html } = await drawn(h, t);
+		expect(rowsOf(html)).toEqual([
+			['conflict', ['2']],
+			['unknown', ['4']]
+		]);
+	});
+
+	// #6 builds in o/api, whose Code host's last read, at `readAt`, says this of its pull request; the Home repo's knows nothing of it
+	async function inAnotherRepo(open: Partial<OpenFact>, readAt = at) {
+		const t = tracker();
+		t.add({
+			id: '6',
+			title: 'Digest',
+			body: repoLine('o/api'),
+			assignees: ['ann'],
+			signals: ['human']
+		});
+		t.say('6', {
+			author: 'ann',
+			trusted: true,
+			// the note is one comment edited in place, so its own time is long before the hand-back
+			at: hoursAgo(50),
+			body: statusNoteText({
+				state: 'waiting',
+				sentence: 'Nightjar could not resolve the conflicts of its pull request.',
+				cause: 'conflict',
+				tickets: [],
+				pull: null,
+				next: ['Resolve them.'],
+				earlier: [],
+				logbook: { feature: '6', session: null },
+				at: hoursAgo(1)
+			})
+		});
+		const known = await look(await host());
+		const url = 'https://code.example/api/pull/9';
+		const theirs: PullsView = {
+			known: { reader: 'full', fault: null },
+			now: at,
+			cache: {
+				readAt: readAt.toISOString(),
+				open: [{ url, id: 9, feature: '6', draft: true, ...open }],
+				unsettled: [],
+				settled: {}
+			}
+		};
+		const api = mkdtempSync(join(tmpdir(), 'nightjar-today-api-'));
+		try {
+			return renderPanels(
+				root,
+				readFactory(root, { now: () => at, alive: () => true }),
+				NO_LINKS,
+				await read(t),
+				false,
+				undefined,
+				pullsView(root, known, at),
+				{
+					repos: [
+						{ name: 'o/app', root },
+						{ name: 'o/api', root: api }
+					],
+					now: at,
+					actions: true,
+					pullsOf: (_root, name) => (name === 'o/api' ? theirs : undefined)
+				}
+			);
+		} finally {
+			rmSync(api, { recursive: true, force: true });
+		}
+	}
+	const rowOf6 = (html: string) => rowsOf(html).find(([, features]) => features?.includes('6'));
+
+	it('leaves Your move for a Feature that builds in another repo too, by that repo’s Code host, and stands in Pull request', async () => {
+		const html = await inAnotherRepo({ conflict: false });
+		expect(rowOf6(html)).toBeUndefined();
+		expect(html).not.toContain('data-cgo="6"');
+		const card = html.split('<div data-drawer="6">')[1]?.split('<div data-drawer=')[0] ?? '';
+		expect(card).toContain('Digest');
+		expect(card).toContain('https://code.example/api/pull/9');
+		expect(card).toContain('Review the pull request, then merge it.');
+		// what else that pull request asks still shows
+		expect(rowOf6(await inAnotherRepo({ conflict: false, checks: 'red' }))).toEqual([
+			'pullChecks',
+			['6']
+		]);
+	});
+
+	it('keeps the row of a Feature that builds in another repo while its Code host cannot say, or last said so before the hand-back', async () => {
+		for (const html of [
+			await inAnotherRepo({}),
+			await inAnotherRepo({ conflict: false }, new Date(hoursAgo(2)))
+		]) {
+			expect(rowOf6(html)?.[0]).toBe('conflict');
+			expect(html).toContain('data-cgo="6"');
+		}
 	});
 });

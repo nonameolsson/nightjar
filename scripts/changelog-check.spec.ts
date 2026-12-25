@@ -287,6 +287,23 @@ describe('changelogCheck', () => {
 		expect(changelogCheck(root, 'main').ok).toBe(true);
 	});
 
+	it('counts no release of main as the branch’s own while a merge of main is not yet committed', () => {
+		const root = repo();
+		commit(root, { 'src/cli.ts': 'export const a = 1;\n' });
+		git(root, 'checkout', '-q', 'main');
+		commit(
+			root,
+			{ 'CHANGELOG.md': changelog(entry('The mop', '2026-12-05', '0.11.0'), SHIPPED) },
+			'Release'
+		);
+		git(root, 'checkout', '-q', 'topic');
+		git(root, 'merge', '-q', '--no-commit', '--no-ff', 'main');
+		expect(changelogCheck(root, 'main')).toMatchObject({ ok: true });
+		// what the branch itself does wrong still fails mid-merge
+		write(root, { 'CHANGELOG.md': changelog(SHIPPED) });
+		expect(changelogCheck(root, 'main').message).toContain('removes 2026-12-05-the-mop');
+	});
+
 	it('passes a branch that changes only src/ files', () => {
 		const root = repo();
 		commit(root, { 'src/cli.ts': 'export const a = 1;\n' });

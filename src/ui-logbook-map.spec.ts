@@ -10,6 +10,7 @@ import {
 	callHtml,
 	aboutCard,
 	callsOf,
+	conflictGoneLine,
 	mergedLine,
 	partsOf,
 	reviewSaid,
@@ -2511,6 +2512,16 @@ describe('the run card', () => {
 		);
 		expect(parts[0]?.name).toBe(parts.find((p) => p.items.length > 0 && p.kind === 'start')?.name);
 		expect(parts.some((p) => p.kind === 'start' && p.items.length === 1)).toBe(true);
+	});
+});
+
+describe('the standing line of a Feature whose merge conflict is gone', () => {
+	it('says so with its pull request, and asks for nothing', () => {
+		const line = String(conflictGoneLine('https://example.test/pull/9'));
+		expect(line).toContain('Its pull request no longer conflicts with its base branch.');
+		expect(line).toContain('href="https://example.test/pull/9"');
+		expect(line).not.toContain('Give the Go');
+		expect(String(conflictGoneLine('javascript:alert(1)'))).not.toContain('href');
 	});
 });
 

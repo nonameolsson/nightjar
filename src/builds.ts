@@ -7,6 +7,7 @@ import { handedReviewOf } from './handed-review.js';
 import { everyLogbook, type LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
 import { ledgerPath, spends, type Spent } from './ledger.js';
+import { saysBranchMoved } from './next-step.js';
 import { sessionEndOf } from './spend.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
 import { STOPPED_BY, STOPPED_BY_A_PERSON } from './standing.js';
@@ -260,6 +261,15 @@ export const stopEntry = (e: LogbookEntry): boolean =>
 const whyOf = (why: string | undefined): string | null =>
 	why === undefined || oneLine(why) === '' ? null : oneLine(why);
 
+const PUSHED_FIRST = 'a person pushed first';
+
+// Whether a Build was handed back for its pull request conflicting with its base: the Cause Merge conflict, or a Conflict fix that gave up, which records none. A branch a person pushed to first is not one, as Nightjar's work still waits on a side branch.
+export const handedForConflict = (b: Pick<Build, 'kind' | 'state' | 'reason' | 'cause'>): boolean =>
+	b.state === 'handedBack' &&
+	(b.cause === 'conflict'
+		? !saysBranchMoved(b.reason ?? '')
+		: b.kind === 'conflictFix' && b.cause === undefined && b.reason !== PUSHED_FIRST);
+
 // The end a fix round's own entry gives: a push is a Draft opened (the draft is as the round left it); giving up, or a person's push beating its own, hands the Feature to a person; a pause is Paused; a push that faulted is a failure. A Stop is the rule's own, before these.
 function fixEnd(e: FixEntry): End | null {
 	switch (e.end) {
@@ -268,7 +278,7 @@ function fixEnd(e: FixEntry): End | null {
 		case 'gaveUp':
 			return { state: 'handedBack', at: e.at, reason: whyOf(e.why), entry: e };
 		case 'diverged':
-			return { state: 'handedBack', at: e.at, reason: 'a person pushed first', entry: e };
+			return { state: 'handedBack', at: e.at, reason: PUSHED_FIRST, entry: e };
 		case 'paused':
 			return { state: 'paused', at: e.at, reason: whyOf(e.why), entry: e };
 		case 'faulted':

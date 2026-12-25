@@ -1053,6 +1053,7 @@
 		"the-workflows-page",
 		"today",
 		"what-the-page-shows",
+		"when-a-merge-conflict-is-gone",
 		"your-move"
 	],
 	"unattended": ["a-pause-on-the-usage-limit", "keep-the-login", "run-unattended"],

@@ -54,7 +54,7 @@ Nightjar merges your base branch into the Feature's branch. A fresh Session reso
 
 It never rebases. A rebase would rewrite the commits you may have read, and the trailers that tell Nightjar which Tickets it built. A branch that is only behind its base, with no conflict, gets no Conflict fix.
 
-If the conflicts cannot be resolved with the check green, the Feature comes back to you with needs a person and the Cause Merge conflict. Its caps are in [Limits](../limits.md#every-limit-its-default-and-its-key).
+If the conflicts cannot be resolved with the check green, the Feature comes back to you with needs a person and the Cause Merge conflict. It also comes back when the draft conflicts again after its last Conflict fix. The hand-back then says only that it conflicts again. Its caps are in [Limits](../limits.md#every-limit-its-default-and-its-key).
 
 <details>
 <summary>What a Conflict fix leaves behind</summary>

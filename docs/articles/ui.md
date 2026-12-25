@@ -94,11 +94,23 @@ Each row says what to do and why the build stopped. Click it to open the drawer,
 
 The outlined button is what to do first. After you give the Go, a line says where the Feature stands in the Queue.
 
-A pull request with a conflict, red Pull checks or a request for changes is listed here too. A Feature with an open pull request stands under Pull request on the Board, though its move is here ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)).
+A pull request with a conflict, red Pull checks or a request for changes is listed here too. A Feature with an open pull request stands under Pull request on the Board, though its move is here ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)). The one exception is [a merge conflict that is gone](#when-a-merge-conflict-is-gone).
 
 A Feature that waits for another one names it. The drawer says what a Go would do before that one merges ([Troubleshooting](troubleshooting.md#a-feature-that-waits-on-another-feature)).
 
 Last comes **Not building**: each open item that has the Go but that a run will not build, with the reason and the fix. [A Feature isn't being built](troubleshooting.md#a-feature-isnt-being-built) says more.
+
+### When a merge conflict is gone
+
+Once your Code host says a pull request no longer conflicts, the page stops asking you to resolve the conflict, or to give the Go for it. The Feature leaves **Your move**, unless its pull request or a Ticket asks something else of you, such as red Pull checks. Its Logbook page says that there is no conflict now.
+
+This holds for a draft and for a pull request that you marked ready for review. For a Feature that builds in another repo, the page asks that repo's Code host.
+
+The recorded hand-back stays in these cases:
+
+- Your Code host cannot say yet whether the pull request conflicts.
+- The page has not read your Code host since the hand-back, such as while it is down.
+- Someone pushed to the branch while Nightjar worked. Nightjar's work then still waits on a side branch.
 
 ### A Feature with more than one step
 

@@ -27,7 +27,7 @@ When you build in more than one repo, the sidebar lists them under **Repos**, wi
 
 ### When a Feature leaves the Fleet
 
-A Feature leaves once its latest Build opened a draft, or its draft merged. It also leaves when you close its issue, unless it is Building, Queued or Paused. You still find it on the Board, the Table and its Logbook page.
+A Feature leaves once its latest Build opened a draft, or its draft merged. It also leaves when that Build stopped on a merge conflict that its pull request no longer has. It also leaves when you close its issue, unless it is Building, Queued or Paused. You still find it on the Board, the Table and its Logbook page.
 
 "Not on the Board" in place of a Standing means the Board has no place for the Feature. The line says why, such as a pull request that merged more than 7 days ago.
 
