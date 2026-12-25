@@ -208,6 +208,29 @@ The **Workflows** page (`/workflows`) lists each Workflow in `factory.json`. Cli
 
 Those you have already are marked **added**. A template that serves the app, such as `design-review`, also tells you the `ports` it needs. Click a template's name to see its map and its full entry.
 
+## Try the factory
+
+The factory is a new page to try. It shows every Feature at once, and may one day replace the views above. Today's page stays as it is, so you can go back at any time.
+
+1. Press **Try the factory** at the foot of the sidebar, or open `/factory`.
+2. Read the line at the top: how many Features need you, and whether Nightjar builds.
+3. Find a butter yellow window. It waits on you.
+4. Press the window to open that Feature's Logbook page, where you answer.
+
+**Today's page**, in the top bar, takes you back.
+
+**The wall.** Every Feature is one window, in one group:
+
+- **Your move** comes first. It counts the same Features as Your move on [Today](#today), and only its windows are butter yellow.
+- **Building**: the window fills as Tickets are built, and says how many, such as `1/3`.
+- **Pull request**, **Queue**, **Shelf** and **Merged** hold the rest. Each shows at most 12 windows, then **and 5 more**.
+
+Point at a window, or reach it with the Tab key, to read its title and state. Press a group's name, or **and 5 more**, to list its Features by title under the wall.
+
+The wall changes by itself as Features move, so you can leave it open. When your Tracker cannot be read, it keeps the last answer and says how old it is.
+
+The factory always has the colours of Dusk 2, and follows the theme you chose.
+
 ## Changelog
 
 The **Changelog** page (`/changelog`) shows what each release of Nightjar added, improved and fixed, newest first. It comes with the Nightjar you run, so it needs no network.

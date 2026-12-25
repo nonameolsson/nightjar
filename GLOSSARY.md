@@ -190,6 +190,18 @@ _Avoid_: home, dashboard, morning, overview (the Overview is another view)
 What a build left to a person. It is **Today**'s first band on `nightjar ui`, and the box at the top of a draft pull request (ADR 0049).
 _Avoid_: to-do, action items, checklist
 
+**Factory page** (the factory):
+The page of `nightjar ui` at `/factory` that shows every Feature on one **Wall**. It is a second structure beside today's page, made to replace it (ADR 0071): not a view in the sidebar, and not a look. It is not the run either, which builds whether the page is open or not.
+_Avoid_: factory view, new look, dashboard, control room
+
+**Wall**:
+The top of the **Factory page**: every Feature as one **Window**, in **Your move** or else in the group of its **Standing**. It is a menu of Features, not a chart, and not the Board, whose **Mats** hold cards.
+_Avoid_: grid, heatmap, board
+
+**Window**:
+One Feature on the **Wall**, a link to it. It is butter yellow exactly when the Feature is in **Your move**, and fills as its Tickets are built. It is not a browser's window, and not a Slot, which holds one build.
+_Avoid_: tile, cell, card
+
 **Egg**:
 One Ticket's status mark on the Board: built, building, needs a person, or not started.
 _Avoid_: dot, pip, bar

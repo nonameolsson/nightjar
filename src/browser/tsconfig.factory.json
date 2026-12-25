@@ -1,0 +1,7 @@
+{
+	// The factory: its own script and the swap it takes an event with (`factoryPage` in src/ui-factory.ts).
+	"extends": "./tsconfig.json",
+	"compilerOptions": { "noEmit": true, "noCheck": false },
+	"include": [],
+	"files": ["factory-values.d.ts", "morph.ts", "factory.ts"]
+}

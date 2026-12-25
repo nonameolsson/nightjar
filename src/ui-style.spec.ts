@@ -936,20 +936,75 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.side-foot:has([data-building]) { --bird: url("/look/bird.svg"); }');
 		expect(STYLE.match(/--bird: url/g)).toHaveLength(2);
 		for (const [look, query] of [
-			['^="dusk"', '(max-height: 899px)'],
-			['^="dusk"', '(pointer: coarse) and (max-height: 949px)'],
-			['^="dusk"', '(pointer: coarse) and (max-height: 1169px)'],
+			['^="dusk"', '(max-height: 939px)'],
+			['^="dusk"', '(pointer: coarse) and (max-height: 999px)'],
+			['^="dusk"', '(pointer: coarse) and (max-height: 1219px)'],
 			['^="dusk"', '(forced-colors: active)'],
-			['="dusk2"', '(max-height: 819px)'],
-			['="dusk2"', '(max-height: 999px)'],
-			['="dusk2"', '(pointer: coarse) and (max-height: 999px)'],
-			['="dusk2"', '(pointer: coarse) and (max-height: 1239px)']
+			['="dusk2"', '(max-height: 869px)'],
+			['="dusk2"', '(max-height: 1049px)'],
+			['="dusk2"', '(pointer: coarse) and (max-height: 1059px)'],
+			['="dusk2"', '(pointer: coarse) and (max-height: 1299px)']
 		] as const)
 			expect(STYLE, `${look} ${query}`).toMatch(
 				new RegExp(
 					`@media ${query.replace(/[()]/g, '\\$&')} \\{\\n\\t\\[data-look${look.replace('^', '\\^')}\\] \\.side[^\\n]*::before \\{ content: none; \\}`
 				)
 			);
+	});
+
+	it('holds every rule of the factory to that page, and butter to a window in Your move', () => {
+		const css = readFileSync(new URL('./styles/factory.css', import.meta.url), 'utf8').replace(
+			/\/\*[\s\S]*?\*\//g,
+			''
+		);
+		for (const { selectorList } of styleRules(css))
+			for (const selector of splitTop(selectorList, /,/))
+				expect(selector.trim(), selector).toMatch(/^(?:body)?\.(?:factory|fy-)/);
+		const butter = css.split('\n').filter((l) => l.includes('var(--lit)'));
+		expect(butter.map((l) => l.split(' {')[0])).toEqual([
+			'.fy-win[data-window="yours"] > .fy-pane'
+		]);
+	});
+
+	it('meets WCAG AA on the factory in both schemes: its sky, its wall, a butter window and the list on Paper', () => {
+		const shared = hexes(
+			STYLE.split('\n').find((l) => l.startsWith(':root[data-look^="dusk"] { --sans:')) ?? ''
+		);
+		for (const [base, own] of [
+			[DUSK_LIGHT, DUSK2_LIGHT],
+			[DUSK_DARK, DUSK2_DARK]
+		] as const) {
+			const t = { ...hexes(dusk(base)), ...shared, ...hexes(dusk2(own)) };
+			for (const ink of ['ink', 'muted', 'sky-ask']) least(t, ink, 'canvas', 4.5);
+			for (const ink of ['on-pen', 'on-pen-soft']) least(t, ink, 'pen', 4.5);
+			for (const ink of ['ink', 'muted']) least(t, ink, 'bg', 4.5);
+			// what tells a window apart: butter on the wall, its diamond on butter, a pane's edge, and the fill of a building one against its empty part
+			for (const [mark, ground] of [
+				['lit', 'pen'],
+				['on-lit', 'lit'],
+				['on-pen-soft', 'pen'],
+				['on-pen', 'pen-down'],
+				['on-pen-soft', 'pen-down']
+			] as const)
+				least(t, mark, ground, 3);
+		}
+	});
+
+	it('lets nothing on the factory scroll sideways: its bar, wall, groups and windows wrap, a group is no wider than the page, and a title is cut', () => {
+		for (const selector of ['.fy-bar', '.fy-groups', '.fy-windows', '.fy-reads', '.fy-list-head'])
+			expect(STYLE, selector).toMatch(
+				new RegExp(`^\\${selector} \\{[^}]*display: flex; flex-wrap: wrap;`, 'm')
+			);
+		expect(STYLE).toContain('.fy-group { max-width: 100%; min-width: 0; }');
+		expect(STYLE).toMatch(
+			/^\.fy-win:is\(:hover, :focus-visible\) > \.fy-cap \{[^}]*text-overflow: ellipsis;/m
+		);
+		expect(STYLE).toMatch(/^\.fy-rows > li \{[^}]*overflow-wrap: anywhere;/m);
+		// a phone has the pages behind one Menu button
+		const own = STYLE.slice(STYLE.indexOf('body.factory {'));
+		const phone = own.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		expect(phone).toContain('.fy-menu { display: inline-flex; }');
+		expect(phone).toContain('.fy-pages[popover]:not(:popover-open) { display: none; }');
 	});
 
 	it('marks a switch’s pressed button in forced colors, which drop its fill', () => {

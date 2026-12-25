@@ -1,0 +1,22 @@
+---
+version: 1
+slug: "src-ui-factory-ts"
+primary_target: "src/ui-factory.ts"
+related_targets: ["src/ui-wall.ts", "src/browser/factory.ts"]
+---
+
+# Surface brief: the factory
+
+Scope: the factory page of `nightjar ui` (`/factory`; src/ui-factory.ts over the pure model in src/ui-wall.ts; styles in src/styles/factory.css, one of the stylesheet's files that src/ui-style.ts joins). Mode: Operate. Visitor: a person who wants to know at once whether a Feature waits on them, and to open it. Build path: code-led; the shipped CSS is the source of truth. It is a second structure beside today's page, made to replace it (ADR 0071).
+
+Constraints: the shared Constraints in src/ui.ts's brief (src-ui-ts.md), save one: the factory wears Dusk 2 whichever look the person chose, so it is looked at in that look alone, in light and dark, at 1440, 960 and 390 pixels (`npm run ui:dev wall` holds 60 Features).
+
+## Direction contract
+
+THESIS: The whole factory at a glance: one window to a Feature, and the lit ones are yours.
+OWN-WORLD: Dusk 2: the sky, the blue wall, butter windows and the nightjar on the roof. Butter is Your move's alone.
+STORY: The person reads the headline, sees the butter windows, and presses one.
+FIRST VIEWPORT: The top bar (whose factory, Today's page, the other pages), the headline with the run's words and the bird, then the wall: Your move, Building, Pull request, Queue, Shelf, Merged, each a name, a count and its windows. Pressing a group's name lists its Features on Paper under the wall.
+FORM: One wall, then one list.
+SIGNATURE: A building Feature's window that fills from its sill as its Tickets are built.
+FINISH: DESIGN.md's section on the factory changes with the shipped CSS.

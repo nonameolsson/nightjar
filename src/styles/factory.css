@@ -1,0 +1,99 @@
+/* the factory (ADR 0071), a page of its own in Dusk 2 whichever look today's page has (src/ui-factory.ts): the sky with the headline and the nightjar on the roof, the blue wall with a window to a Feature, and Paper under it with the group the person opened. Every rule is held to a class only this page draws */
+body.factory { background: var(--bg); display: block; height: auto; min-height: 100dvh; overflow: visible; }
+.factory :is(h1, h2, p, ul) { margin: 0; }
+
+/* the top bar, on the sky: whose factory it is, the way back to today's page, and the pages it does not replace yet */
+.fy-bar { align-items: center; background: var(--canvas); display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-4); padding: var(--space-2) var(--gut); }
+.fy-bar .fy-name { font-size: var(--wordmark); font-weight: 900; letter-spacing: -0.03em; }
+.fy-bar > .fy-repo { color: var(--ink); font-size: var(--text-base); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.fy-bar a { align-items: center; display: inline-flex; font-weight: 600; min-height: var(--press); text-decoration: none; }
+.fy-bar a:hover { text-decoration: underline; }
+.fy-bar > .fy-back { text-decoration: underline; }
+.fy-menu { align-items: center; background: none; border: 2px solid var(--ink); border-radius: 6px; color: var(--ink); cursor: pointer; display: none; font: inherit; font-weight: 700; margin-left: auto; min-height: var(--press); padding: 0 var(--space-3); }
+/* the pages are a popover for a phone's Menu button; a wider window has them in place, so the popover's own box is undone */
+.fy-pages[popover] { background: none; border: 0; color: inherit; display: block; height: auto; inset: auto; margin: 0 0 0 auto; overflow: visible; padding: 0; position: static; width: auto; }
+.fy-pages > ul { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
+
+/* the head: how many Features need the person, whether a run builds and when it was read, with the nightjar on the roof at its right, awake while a run builds */
+.fy-head { align-items: end; background: var(--canvas); display: flex; gap: var(--space-4); justify-content: space-between; padding: var(--space-4) var(--gut) 0; }
+.fy-head > div { min-width: 0; padding-bottom: var(--space-5); }
+.fy-head h1 { font-size: var(--head); }
+.fy-head .fy-run { font-size: var(--text-lg); margin-top: var(--space-2); }
+.fy-head .fy-age { font-weight: 600; margin-top: var(--space-1); }
+.fy-reads { color: var(--muted); display: flex; flex-wrap: wrap; font-size: var(--text-xs); gap: 0 var(--space-3); margin-top: var(--space-1); }
+.fy-reads .stale { color: var(--sky-ask); font-weight: 600; }
+.fy-reads .stale > p { font-weight: 400; left: 0; right: auto; }
+.fy-bird { aspect-ratio: 650 / 352; background: url("/look/bird-asleep.svg") center / 100% 100% no-repeat, var(--roof) center / 100% 100% no-repeat; flex: none; width: clamp(110px, 20vw, 260px); }
+.fy-bird[data-awake] { background: url("/look/bird.svg") center / 100% 100% no-repeat, var(--roof) center / 100% 100% no-repeat; }
+
+/* the wall, the factory's blue in both schemes; its groups stand side by side where they fit, and a long one wraps inside its own */
+.fy-wall { --ring: var(--on-pen); background: var(--pen); color: var(--on-pen); padding: var(--space-5) var(--gut) 0; position: relative; }
+.fy-groups { align-items: start; display: flex; flex-wrap: wrap; gap: var(--space-5) var(--space-8); }
+.fy-group { max-width: 100%; min-width: 0; }
+.fy-group h2 { font-size: var(--text-lg); }
+.fy-group h2 > a { align-items: center; display: inline-flex; gap: var(--space-1_5); min-height: var(--press); text-decoration: none; }
+.fy-group h2 > a:hover, .fy-group h2 > a[aria-current="true"] { text-decoration: underline; text-decoration-thickness: 3px; }
+.fy-group h2 > a > b { font-weight: 800; }
+.fy-note { color: var(--on-pen-soft); font-size: var(--text-xs); }
+.fy-windows { display: flex; flex-wrap: wrap; gap: var(--space-1_5); padding: var(--space-1) 0; }
+.fy-more { align-items: center; display: inline-flex; font-size: var(--text-sm); font-weight: 600; min-height: var(--press); }
+
+/* a window: its pane, with the shape that says its state, over its Feature's number. Butter is Your move's alone */
+.fy-win { border-radius: 6px; color: var(--on-pen); display: grid; font-size: var(--text-2xs); justify-items: center; line-height: 1.3; min-width: 44px; padding: 3px 0; row-gap: 3px; text-decoration: none; }
+.fy-pane { align-items: center; background: var(--pen-down); border: 2px solid var(--on-pen-soft); border-radius: 4px; display: flex; height: 44px; justify-content: center; overflow: hidden; position: relative; width: 44px; }
+.fy-win:hover > .fy-pane { border-color: var(--on-pen); box-shadow: 0 0 0 2px var(--on-pen); }
+.fy-mark { background: var(--on-pen); flex: none; height: 14px; width: 14px; }
+.fy-win[data-window="yours"] > .fy-pane { background: var(--lit); border-color: var(--lit); }
+.fy-win[data-window="yours"] .fy-mark { background: var(--on-lit); border-radius: 1px; transform: rotate(45deg); }
+/* a building window fills from its sill as its Tickets are built, behind its glazing bars, with the figure under it */
+.fy-win[data-window="building"] > .fy-pane { width: 64px; }
+.fy-fill { background: var(--on-pen-soft); bottom: 0; left: 0; position: absolute; right: 0; }
+.fy-win[data-window="building"] .fy-mark { background: linear-gradient(var(--pen) 0 0) center / 2px 100% no-repeat, linear-gradient(var(--pen) 0 0) center / 100% 2px no-repeat; height: auto; inset: 0; position: absolute; width: auto; }
+.fy-built { font-size: var(--text-sm); font-weight: 800; }
+.fy-win[data-window="pull"] .fy-mark { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.fy-win[data-window="queue"] .fy-mark { border-radius: 3px; }
+.fy-win[data-window="shelf"] > .fy-pane { border-style: dashed; }
+.fy-win[data-window="shelf"] .fy-mark { background: none; border: 2px solid var(--on-pen); border-radius: 50%; }
+.fy-win[data-window="merged"] .fy-mark { background: none; border: solid var(--on-pen); border-width: 0 3px 3px 0; height: 18px; margin-top: -3px; transform: rotate(45deg); width: 9px; }
+
+/* the wall's foot says the title and the state of the window the pointer or the keyboard is on; a screen reader has the same words as the link's own at all times */
+.fy-hint { color: var(--on-pen-soft); font-size: var(--text-sm); line-height: 48px; min-height: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-cap { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+.fy-win:is(:hover, :focus-visible) > .fy-cap { background: var(--pen); bottom: 0; clip-path: none; font-size: var(--text-md); font-weight: 600; height: 48px; left: 0; line-height: 48px; padding: 0 var(--gut); right: 0; text-overflow: ellipsis; width: auto; }
+.fy-win:hover > .fy-cap { z-index: 1; }
+.fy-none { font-size: var(--text-lg); padding-bottom: var(--space-5); }
+
+/* the Features of the group the person opened, by title */
+.fy-list { max-width: 72rem; padding: var(--space-5) var(--gut) var(--space-10); }
+.fy-list:focus { outline: 0; }
+.fy-list-head { align-items: baseline; border-bottom: 3px solid var(--rule); display: flex; flex-wrap: wrap; gap: 0 var(--space-4); justify-content: space-between; margin-bottom: var(--space-1); padding-bottom: var(--space-1); }
+.fy-list-head h2 { font-size: var(--text-2xl); }
+.fy-list-head > a { align-items: center; display: inline-flex; min-height: var(--press); }
+.fy-rows > li { border-bottom: 1px solid var(--line); overflow-wrap: anywhere; padding: var(--space-2) 0; }
+.fy-rows a { font-size: var(--text-lg); font-weight: 700; }
+.fy-id, .fy-state, .fy-why { color: var(--muted); }
+.fy-state::before { content: "· "; content: "· " / ""; }
+
+@media (max-width: 760px) {
+	.fy-menu { display: inline-flex; }
+	.fy-pages[popover]:not(:popover-open) { display: none; }
+	.fy-pages[popover]:popover-open { background: var(--bg); border: 2px solid var(--line-strong); border-radius: 8px; inset: 64px var(--gut) auto auto; padding: var(--space-2) var(--space-4); position: fixed; }
+	.fy-pages > ul { flex-direction: column; }
+	.fy-head h1 { font-size: var(--text-2xl); }
+	.fy-groups { column-gap: var(--space-6); }
+}
+@media (pointer: coarse) {
+	.fy-rows a { align-items: center; display: inline-flex; min-height: 44px; }
+	.fy-reads summary { min-height: 44px; }
+}
+/* a forced palette drops every fill: a window keeps its edge, its shape and its figure, and a window in Your move the system's highlight */
+@media (forced-colors: active) {
+	.fy-bird { display: none; }
+	.fy-pane, .fy-mark, .fy-fill { forced-color-adjust: none; }
+	.fy-pane { background: Canvas; border-color: CanvasText; }
+	.fy-mark, .fy-fill { background: CanvasText; }
+	.fy-win[data-window="yours"] > .fy-pane { background: Highlight; border-color: Highlight; }
+	.fy-win[data-window="yours"] .fy-mark { background: HighlightText; }
+	.fy-win[data-window="building"] .fy-mark { background: none; }
+	.fy-win:is([data-window="shelf"], [data-window="merged"]) .fy-mark { border-color: CanvasText; }
+}

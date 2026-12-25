@@ -1,0 +1,250 @@
+// The factory's wall, worked out from the Features the page reads: groups, windows, counts and words.
+import { describe, expect, it } from 'vitest';
+import { CAUSE_FAMILIES, type Cause } from './cause.js';
+import {
+	asksOfYou,
+	cardCause,
+	pullCause,
+	wallGroupOf,
+	wallOf,
+	yourMoveOf,
+	type Wall,
+	type WallFeatures,
+	type WallGroupKey
+} from './ui-wall.js';
+
+const NONE: WallFeatures = {
+	waiting: [],
+	waitingRead: true,
+	building: [],
+	pull: [],
+	queue: [],
+	shelf: [],
+	shelfTotal: 0,
+	shelfCannotList: false,
+	merged: []
+};
+const features = (some: Partial<WallFeatures>): WallFeatures => ({
+	...NONE,
+	...(some.shelf === undefined ? {} : { shelfTotal: some.shelf.length }),
+	...some
+});
+const READ = { known: true, notBuilding: [] };
+const wall = (some: Partial<WallFeatures>, lists = READ) => wallOf(features(some), lists);
+const group = (w: Wall, key: WallGroupKey) => {
+	const found = w.groups.find((g) => g.key === key);
+	if (found === undefined) throw new Error(`the wall has no group ${key}`);
+	return found;
+};
+const ids = (w: Wall, key: WallGroupKey) => group(w, key).windows.map((x) => x.id);
+const states = (w: Wall, key: WallGroupKey) => group(w, key).windows.map((x) => x.state);
+const many = (n: number, from = 1) =>
+	Array.from({ length: n }, (_, i) => ({ id: String(from + i), title: `Feature ${String(i)}` }));
+const waitsFor = (cause: Cause) => ({ handBack: { cause } });
+
+// one Feature in each place, a handed-back pull request and an item with the Go that no run builds among them
+const FULL = features({
+	waiting: [{ id: '1', title: 'Search', ...waitsFor('question') }],
+	building: [{ id: '2', title: 'Export', progress: { built: 1, total: 3 } }],
+	pull: [
+		{ id: '3', title: 'Reports', open: { draft: true }, answer: { next: 'you' } },
+		{
+			id: '4',
+			title: 'Invites',
+			open: { draft: true },
+			answer: { next: 'you', waitsOnYou: true },
+			back: waitsFor('review')
+		}
+	],
+	queue: [
+		{ id: '5', title: 'Alerts', place: 1 },
+		{ id: '6', title: 'Exports', place: 2 }
+	],
+	shelf: [{ id: '7', title: 'Audit log' }],
+	merged: [{ id: '8', title: 'Filters' }]
+});
+const WITH_GO = {
+	known: true,
+	notBuilding: [{ id: '6', title: 'Exports', why: 'would be skipped: it names o/other' }]
+};
+
+describe('the wall', () => {
+	it('puts every Feature in exactly one group, Your move first, and gives each group its name and whole count', () => {
+		const w = wallOf(FULL, WITH_GO);
+		expect(w.groups.map((g) => [g.name, g.count])).toEqual([
+			['Your move', 3],
+			['Building', 1],
+			['Pull request', 1],
+			['Queue', 1],
+			['Shelf', 1],
+			['Merged', 1]
+		]);
+		const all = w.groups.flatMap((g) => g.windows.map((x) => x.id));
+		expect([...all].sort()).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
+	});
+
+	it('counts in Your move what Today counts: who waits, a handed-back pull request and an item no run will build, each once', () => {
+		const w = wallOf(FULL, WITH_GO);
+		expect(ids(w, 'yours').sort()).toEqual(['1', '4', '6']);
+		expect(w.moves).toBe(yourMoveOf(FULL, WITH_GO).count);
+		expect(group(w, 'yours').count).toBe(w.moves);
+		// the handed-back pull request is not in Pull request too, nor the unbuilt one in the Queue
+		expect(ids(w, 'pull')).toEqual(['3']);
+		expect(ids(w, 'queue')).toEqual(['5']);
+		// one that waits and that no run will build is one Feature, so one window and one of the count
+		const twice = { known: true, notBuilding: [{ id: '1', title: 'Search', why: 'nobody' }] };
+		expect(wallOf(FULL, twice).moves).toBe(2);
+		expect(ids(wallOf(FULL, twice), 'yours').sort()).toEqual(['1', '4']);
+	});
+
+	it('orders Your move as Today does, by Cause family and Cause, what no run will build last', () => {
+		const causes = CAUSE_FAMILIES.flatMap((f) => f.causes);
+		const waiting = [...causes].reverse().map((cause) => ({ id: cause, ...waitsFor(cause) }));
+		expect(ids(wall({ waiting }), 'yours')).toEqual(causes);
+		expect(ids(wallOf(features({ waiting }), WITH_GO), 'yours').at(-1)).toBe('6');
+	});
+
+	it('says each window’s state in words', () => {
+		const w = wallOf(FULL, WITH_GO);
+		expect(states(w, 'yours')).toEqual([
+			'Your move: Question to answer',
+			'Your move: Review not satisfied',
+			'Your move: Not building'
+		]);
+		expect(group(w, 'yours').windows.at(-1)?.why).toBe('would be skipped: it names o/other');
+		expect(states(w, 'pull')).toEqual(['Pull request, draft']);
+		expect(states(w, 'queue')).toEqual(['Queue, number 1']);
+		expect(states(w, 'shelf')).toEqual(['Shelf, no Go yet']);
+		expect(states(w, 'merged')).toEqual(['Merged']);
+		expect(states(wall({ queue: [{ id: '1', place: 2, retry: {} }] }), 'queue')).toEqual([
+			'Queue, Nightjar tries it again by itself'
+		]);
+		expect(states(wall({ pull: [{ id: '1', open: { draft: false } }] }), 'pull')).toEqual([
+			'Pull request, published'
+		]);
+		expect(states(wall({ pull: [{ id: '1' }] }), 'pull')).toEqual(['Pull request']);
+	});
+
+	it('tells how many Tickets of a building Feature are built: none planned yet, none, some and all', () => {
+		const building = [null, 0, 1, 3].map((built, i) => ({
+			id: String(i),
+			progress: built === null ? null : { built, total: 3 }
+		}));
+		const { windows } = group(wall({ building }), 'building');
+		expect(windows.map((x) => x.built)).toEqual([
+			undefined,
+			{ built: 0, total: 3 },
+			{ built: 1, total: 3 },
+			{ built: 3, total: 3 }
+		]);
+		expect(windows.map((x) => x.state)).toEqual([
+			'Building, no Ticket planned yet',
+			'Building, 0 of 3 Tickets built',
+			'Building, 1 of 3 Tickets built',
+			'Building, 3 of 3 Tickets built'
+		]);
+	});
+
+	it.each([
+		[12, 12],
+		[13, 12],
+		[200, 12]
+	])('shows of %i Features on the Shelf %i, and counts them all', (n, shown) => {
+		const shelf = group(wall({ shelf: many(n) }), 'shelf');
+		expect(shelf).toMatchObject({ count: n, shown });
+		expect(shelf.windows).toHaveLength(n);
+	});
+
+	it('cuts Pull request, Queue, Shelf and Merged at 12, and neither Your move nor Building', () => {
+		const w = wall({
+			waiting: many(40),
+			building: many(14, 100).map((f) => ({ ...f, progress: null })),
+			pull: many(14, 200),
+			queue: many(14, 300),
+			shelf: many(14, 400),
+			merged: many(14, 500)
+		});
+		expect(w.groups.map((g) => [g.key, g.count, g.shown])).toEqual([
+			['yours', 40, 40],
+			['building', 14, 14],
+			['pull', 14, 12],
+			['queue', 14, 12],
+			['shelf', 14, 12],
+			['merged', 14, 12]
+		]);
+	});
+
+	it('counts the Features the Tracker left out of its Shelf list', () => {
+		const shelf = group(wall({ shelf: many(20), shelfTotal: 200 }), 'shelf');
+		expect(shelf).toMatchObject({ count: 200, shown: 12 });
+	});
+
+	it('keeps Features of two repos with the same number apart', () => {
+		const w = wall({
+			waiting: [{ id: '12', title: 'Here' }],
+			shelf: [{ id: 'o/other#12', title: 'There' }]
+		});
+		expect(ids(w, 'yours')).toEqual(['12']);
+		expect(ids(w, 'shelf')).toEqual(['o/other#12']);
+	});
+
+	it('says there is no Feature only when every list was read and is empty', () => {
+		expect(wall({}).none).toBe(true);
+		expect(wall({}).moves).toBe(0);
+		expect(wall({ merged: 'unavailable' }).none).toBe(true);
+		expect(wall({ merged: 'unread' }).none).toBe(false);
+		expect(wall({ shelf: many(1) })).toMatchObject({ none: false, moves: 0 });
+	});
+
+	it('knows no count for a list that is not read, and says whether it will be', () => {
+		const w = wallOf(
+			{ ...NONE, waitingRead: false, queue: undefined, shelf: undefined, merged: 'unread' },
+			{ known: false, notBuilding: [] }
+		);
+		expect(w.moves).toBeUndefined();
+		expect(w.none).toBe(false);
+		expect(w.groups.map((g) => [g.key, g.count, g.missing])).toEqual([
+			['yours', null, 'unread'],
+			['building', 0, null],
+			['pull', 0, null],
+			['queue', null, 'unread'],
+			['shelf', null, 'unread'],
+			['merged', null, 'unread']
+		]);
+		expect(group(wall({ shelfCannotList: true }), 'shelf').missing).toBe('cannot');
+		expect(group(wall({ merged: 'unavailable' }), 'merged').missing).toBe('cannot');
+		// what waits is known without the list, where a build failed: that much is counted
+		expect(yourMoveOf({ ...NONE, waiting: many(1), waitingRead: false }, READ).count).toBe(1);
+	});
+
+	it('reads the group an address names, and none for one it does not have', () => {
+		expect(wallGroupOf('shelf')).toBe('shelf');
+		expect(wallGroupOf('waiting')).toBeNull();
+		expect(wallGroupOf(null)).toBeNull();
+	});
+});
+
+describe('the rule for a pull request in Your move', () => {
+	it('asks the person for a hand-back, a failed Build, a conflict, red checks or a request for changes, and not for a review', () => {
+		const you = { next: 'you' } as const;
+		expect(asksOfYou({ answer: you, open: { draft: true, checks: 'green' } })).toBe(false);
+		expect(asksOfYou({ answer: { next: 'nightjar' }, open: { conflict: true } })).toBe(false);
+		expect(asksOfYou({ answer: { ...you, waitsOnYou: true } })).toBe(true);
+		expect(asksOfYou({ failed: { cause: 'machine' } })).toBe(true);
+		for (const open of [{ conflict: true }, { checks: 'red' }, { changes: true }])
+			expect(asksOfYou({ answer: you, open }), JSON.stringify(open)).toBe(true);
+	});
+
+	it('takes the recorded Cause first, then the failure’s, then what the Code host says', () => {
+		const open = { conflict: true, checks: 'red', changes: true };
+		expect(pullCause({ back: waitsFor('tripwire'), failed: { cause: 'machine' }, open })).toBe(
+			'tripwire'
+		);
+		expect(pullCause({ back: {}, failed: { cause: 'machine' }, open })).toBe('machine');
+		expect(pullCause({ failed: { cause: 'unknown' }, open })).toBe('conflict');
+		expect(pullCause({ open: { ...open, conflict: false } })).toBe('pullChecks');
+		expect(pullCause({ open: { changes: true } })).toBe('changes');
+		expect(pullCause({})).toBe('unknown');
+		expect(cardCause({})).toBe('unknown');
+	});
+});

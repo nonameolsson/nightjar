@@ -202,6 +202,9 @@ import {
 	type TrackStage,
 	type StepAt
 } from './ui-drawer.js';
+import { asksOfYou, cardCause, pullCause, wallGroupOf, wallOf, yourMoveOf } from './ui-wall.js';
+import { FACTORY_EVENTS, FACTORY_PATH, factoryMain, factoryPage } from './ui-factory.js';
+import { clock, pullsRead, trackerRead } from './ui-reads.js';
 import { PAGE_STYLESHEET } from './stylesheet.js';
 import { pageStepLine } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
@@ -472,9 +475,6 @@ interface FleetOptions {
 	readonly pullsOf?: (root: string, name: string) => PullsView | undefined;
 }
 
-const clock = (iso: string) =>
-	new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
 // The Queue, Waiting on you and the Shelf as the page shows them: the Tracker's last read when there is one, else what a running Nightjar wrote to status.json (which has no Shelf).
 type Lists =
 	| {
@@ -550,26 +550,6 @@ function listsOf(view: FactoryView, tracker: TrackerLists | undefined, opens: bo
 	};
 }
 
-// A read that failed, as the run header says it: one short sentence, which opens to the whole fault, so an address or a stack never stands above the person's work
-const staleHtml = (host: 'Tracker' | 'Code host', last: string | null, why: string): Html =>
-	html` <details class="read stale" data-key="read-${host === 'Tracker' ? 'tracker' : 'code'}"><summary>Could not read the ${host}${last === null ? html`` : html` since <time datetime="${escape(last)}">${escape(clock(last))}</time>`}</summary><p>${escape(offlineWords(why))}</p></details>`;
-
-// When the page last read the Tracker; after a failed read, the lists it kept are marked with their age.
-function trackerRead(tracker: TrackerLists | undefined): Html {
-	if (tracker === undefined) return html``;
-	const { last, fault } = tracker;
-	if (last === null) {
-		return fault === null
-			? html` <span class="read">reading the Tracker</span>`
-			: staleHtml('Tracker', null, fault.why);
-	}
-	const read = html`Tracker read <time datetime="${escape(last.at)}">${escape(clock(last.at))}</time>`;
-	return fault === null
-		? html` <span class="read">${read}</span>`
-		: staleHtml('Tracker', last.at, fault.why);
-}
-
-// When the page last read the Code host's pull requests; after a failed read, the lists it kept are marked with their age, as the Tracker's are.
 // The titles of the Features' pull requests, which Nightjar sets to the Feature's: the one name the page has for a Feature that merged after its run left the recent events, as the Tracker no longer lists it
 function pullTitlesOf(code: PullsView | undefined): Map<string, string> {
 	const titles = new Map<string, string>();
@@ -588,23 +568,6 @@ function featureTitles(
 	const titles = pullTitlesOf(code);
 	for (const [id, title] of titlesOf(view, listed)) titles.set(id, title);
 	return titles;
-}
-
-function pullsRead(code: PullsView | undefined): Html {
-	if (code === undefined) return html``;
-	const { cache, known } = code;
-	// a Code host the page cannot list pull requests from has nothing to say
-	if (known.reader === 'none' || known.reader === 'nohost') return html``;
-	const fault = known.fault ?? cache?.fault ?? null;
-	if (cache === null) {
-		return fault === null
-			? html` <span class="read">reading the Code host</span>`
-			: staleHtml('Code host', null, fault.why);
-	}
-	const read = html`Code host read <time datetime="${escape(cache.readAt)}">${escape(clock(cache.readAt))}</time>`;
-	return fault === null
-		? html` <span class="read">${read}</span>`
-		: staleHtml('Code host', cache.readAt, fault.why);
 }
 
 function header(
@@ -713,12 +676,12 @@ const notBuildingOf = (lists: Lists): readonly NotBuilding[] =>
 		? lists.notBuilding.items
 		: [];
 
-// What is the person's move, one count for the run header, the tab's title and Today's first band: each Feature in Waiting on you, each pull request that asks the person for more than a review, and each item with the Go that a run will not build, so the count is that of the rows under it. Not known (a hyphen) while the page has read nothing of what waits and holds none of it.
-function yourMoveCount(all: Features, lists: Lists): number | undefined {
-	const count =
-		all.waiting.length + all.pull.filter(asksOfYou).length + notBuildingOf(lists).length;
-	return (lists.known && all.waitingRead) || count > 0 ? count : undefined;
-}
+// What the wall and Your move read of the lists
+const askedOf = (lists: Lists) => ({ known: lists.known, notBuilding: notBuildingOf(lists) });
+
+// What is the person's move (src/ui-wall.ts), one count for the run header, the tab's title, Today's first band and the factory. Not known (a hyphen) while the page has read nothing of what waits and holds none of it.
+const yourMoveCount = (all: Features, lists: Lists): number | undefined =>
+	yourMoveOf(all, askedOf(lists)).count;
 
 // The anchor of Today's Building band, which the run header links to
 const BUILDING_BAND = 'today-building';
@@ -735,10 +698,11 @@ function cards(view: FactoryView, all: Features, lists: Lists): Html {
 			: limit
 				? html`<b>${escape(dollars(status.spentTodayUsd))}</b>, <i class="over-mark" aria-hidden="true"></i>${status.spentTodayUsd > status.dailyUsd ? 'over' : 'at'} the Daily limit of ${escape(dollars(status.dailyUsd))}`
 				: html`${escape(dollars(status.spentTodayUsd))} of ${escape(dollars(status.dailyUsd))}`;
-	const moves = yourMoveCount(all, lists);
+	const yours = yourMoveOf(all, askedOf(lists));
+	const moves = yours.count;
 	// where it differs from the Waiting on you Mat's count, what the count is made of, in words, a title and the line a screen reader reads
-	const pulls = all.pull.filter(asksOfYou).length;
-	const unbuilt = notBuildingOf(lists).length;
+	const pulls = yours.pulls.length;
+	const unbuilt = yours.unbuilt.length;
 	const made =
 		moves !== undefined && pulls + unbuilt > 0
 			? [
@@ -2317,11 +2281,6 @@ function causeHtml(card: WaitingCard): Html {
 	return html`<p class="cause">${escape(said)}</p>${whole}`;
 }
 
-// Why a waiting Feature waits, as the build recorded it with its hand-back; a Stranded Feature the page found itself is Stranded; anything else nothing recorded a Cause for, as a hand-back from before Causes were, is unknown. Never read from the reason's text.
-function cardCause(card: WaitingCard): Cause {
-	return card.handBack?.cause ?? (card.answer?.stranded === undefined ? 'unknown' : 'stranded');
-}
-
 // Every move a waiting Feature's hand-back asks, in order (GLOSSARY.md: Hand-back step): the steps it recorded, where they lead with the Cause its card shows; else one step of that Cause, as a hand-back from before steps were recorded reads.
 function cardSteps(card: WaitingCard): readonly HandBackStep[] {
 	const cause = cardCause(card);
@@ -3594,32 +3553,12 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): Ht
 	]);
 }
 
-// What Today's Your move adds to Waiting on you: a pull request that asks the person for more than a review (a request for changes, a conflict, red Pull checks), one whose Feature carries needs info or needs a person, and one whose latest Build Failed
-const asksOfYou = (c: PullCard) =>
-	c.failed !== undefined ||
-	(c.answer?.next === 'you' &&
-		(c.answer.waitsOnYou === true ||
-			c.open?.changes === true ||
-			c.open?.conflict === true ||
-			c.open?.checks === 'red'));
-
 // The most Today's Done shows at once; the page script hides the rest and links the Table
 const DONE_SHOWN = 8;
 
 // A Today band's head: its icon on a tile of its hue (by `data-band`), its name, and a count pill where it has one
 const bandHead = (band: Html, name: Html, count: number | null, attrs: Html | '' = '') =>
 	html`<div class="tab"><i class="bico" aria-hidden="true"></i><h2 id="band-${band}">${name}</h2>${count === null ? html`` : html`<i class="tally"${attrs}>${count}</i>`}</div>`;
-
-// Why a pull request is in Your move: its hand-back's Cause where its Feature carries needs info or needs a person and one was recorded; else from what the Code host says of it, a conflict, else red Pull checks, else a request for changes. A pull request neither tells is unknown.
-function pullCause(card: PullCard): Cause {
-	const back = card.back === undefined ? 'unknown' : cardCause(card.back);
-	if (back !== 'unknown') return back;
-	if (card.failed !== undefined && card.failed.cause !== 'unknown') return card.failed.cause;
-	if (card.open?.conflict === true) return 'conflict';
-	if (card.open?.checks === 'red') return 'pullChecks';
-	if (card.open?.changes === true) return 'changes';
-	return 'unknown';
-}
 
 // One Feature in Your move: its Cause's icon in its family's hue, its id and title (the title opens the drawer, which holds the whole reason, the Cause's move and the Next step), its Cause's label, the Cause's move, then what its build recorded of why, and the card's own action. Where two or more rows share a move it is said once over them (`sharedMove`), so each row says only what is its own (Laws of UX: Cognitive Load).
 // `move` is a sentence of the Feature's own, said on the row in place of its label: a Feature handed back for its Blocking Features is no question to answer, and one whose Cause nothing recorded says its recorded reason. A Cause unknown row says no label, as its family's head is that label.
@@ -4639,6 +4578,31 @@ function fleetNow(
 	};
 }
 
+// The factory (src/ui-factory.ts), drawn from the reads the panels are drawn from: its whole page, and its <main> alone, which its event stream sends. `group` is what its address asks to list under the wall.
+export function drawFactory(
+	root: string,
+	view: FactoryView,
+	tracker: TrackerLists | undefined,
+	code: PullsView | undefined,
+	fleet: FleetOptions,
+	group: string | null
+): { readonly page: () => string; readonly main: () => string } {
+	const { lists, all } = placedFeatures(root, view, tracker, false, code, fleet);
+	const shown = {
+		wall: wallOf(all, askedOf(lists)),
+		open: wallGroupOf(group),
+		run: runState(view),
+		building: all.building.length,
+		tracker,
+		code,
+		now: fleet.now
+	};
+	return {
+		page: () => factoryPage(homeNameOf(root, fleet), APP_HEAD, shown),
+		main: () => factoryMain(shown)
+	};
+}
+
 // The panels, which the page replaces whole each time an event brings new ones.
 // `tracker` is what the page read of the Tracker; left out, the page reads no Tracker. `opens`: a Feature's drawer also reads its spec and Tickets from the Tracker. `measures`: the Measures tab and its line on the Overview; left out, the page has neither. `fleet`: the repos the Fleet lists besides this one; left out, it lists this one alone.
 export function renderPanels(
@@ -4947,7 +4911,8 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 		away(links.issues, html`Tracker`, `Open the Features and Tickets on ${onTracker(links)}`),
 		away(links.pulls, html`Pull requests`, 'Open the pull requests on the Code host')
 	]);
-	const foot = html`<div class="side-foot">${out === '' ? html`` : html`<ul aria-label="Elsewhere">${out}</ul>`}${SWITCHES}${runSlot(counts)}</div>`;
+	const factory = html`<ul aria-label="To try"><li><a class="side-factory" href="${FACTORY_PATH}">Try the factory</a></li></ul>`;
+	const foot = html`<div class="side-foot">${factory}${out === '' ? html`` : html`<ul aria-label="Elsewhere">${out}</ul>`}${SWITCHES}${runSlot(counts)}</div>`;
 	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p><ul class="side-quick" aria-label="Main views">${joinHtml(views)}</ul>${repos.pick}<button type="button" class="side-menu" popovertarget="side-in">More</button><div class="side-in" id="side-in" popover><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li><li><a href="${CHANGELOG_PATH}" data-running="${escape(RUNNING)}"${place === 'changelog' ? ' aria-current="page"' : ''}>Changelog${NEW_MARK}</a></li><li><a href="${SETTINGS_PATH}"${place === 'settings' ? ' aria-current="page"' : ''}>Settings</a></li></ul>${foot}</div></nav>`;
 }
 
@@ -6479,6 +6444,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	const featureGo = (feature: string): boolean =>
 		o.signals !== undefined && fleetRead().goes.has(feature);
 	const panelsNow = () => drawNow().panels;
+	const drawFactoryNow = (group: string | null) =>
+		drawFactory(o.root, factoryNow(), tracker?.lists(), pullsNow(), fleetOptions(), group);
 	// what the sidebar of a page that draws no panels counts, as of its request, from the reads the panels are drawn from
 	const sideNow = (): SideCounts =>
 		sideCountsNow(
@@ -7084,6 +7051,15 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			res.end(req.method === 'HEAD' ? undefined : file?.body);
 		} else if (req.url === '/events') {
 			listen(streamTo(req, res), '/', panelsNow);
+		} else if (pathOf(req.url) === FACTORY_EVENTS) {
+			const group = wallGroupOf(searchOf(req.url).get('group'));
+			listen(streamTo(req, res), `${FACTORY_PATH}?group=${group ?? ''}`, () =>
+				drawFactoryNow(group).main()
+			);
+		} else if (pathOf(req.url) === FACTORY_PATH) {
+			const page =
+				req.method === 'HEAD' ? '' : drawFactoryNow(searchOf(req.url).get('group')).page();
+			sendPage(req, res, 200, true, page);
 		} else if (o.feature !== undefined && pathOf(req.url) === FEATURE_PATH) {
 			// read from the Tracker as the panel opens; the read gives no Signal and writes nothing
 			const links = linksFor(o.root, origin);

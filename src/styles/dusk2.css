@@ -72,25 +72,25 @@
 [data-look="dusk2"] .side a { border-radius: 4px; }
 @media (min-width: 1100px) {
 	[data-look="dusk2"] .side { padding-inline: var(--space-3); }
-	[data-look="dusk2"] .side :is(a[data-view], .side-pages a, a.away) { font-size: var(--text-md); height: 36px; }
+	[data-look="dusk2"] .side :is(a[data-view], .side-pages a, a.away, .side-factory) { font-size: var(--text-md); height: 36px; }
 	[data-look="dusk2"] .side .side-h { font-size: var(--text-md); font-weight: 800; color: var(--ink); }
 	[data-look="dusk2"] .side-foot:not(.hb-foot) { margin-inline: calc(-1 * var(--space-3)); padding-inline: var(--space-3); }
 }
-@media (min-width: 1100px) and (min-height: 700px) {
+@media (min-width: 1100px) and (min-height: 740px) {
 	[data-look="dusk2"] .side-foot:not(.hb-foot)::before { margin-inline: calc(-1 * var(--space-3)); }
 }
 
 /* its entries stand taller, so the roof gives way in a taller window than Dusk's does */
-@media (max-height: 819px) {
+@media (max-height: 869px) {
 	[data-look="dusk2"] .side .side-foot:not(.hb-foot)::before { content: none; }
 }
-@media (max-height: 999px) {
+@media (max-height: 1049px) {
 	[data-look="dusk2"] .side:has(.side-repos) .side-foot:not(.hb-foot)::before { content: none; }
 }
-@media (pointer: coarse) and (max-height: 999px) {
+@media (pointer: coarse) and (max-height: 1059px) {
 	[data-look="dusk2"] .side .side-foot:not(.hb-foot)::before { content: none; }
 }
-@media (pointer: coarse) and (max-height: 1239px) {
+@media (pointer: coarse) and (max-height: 1299px) {
 	[data-look="dusk2"] .side:has(.side-repos) .side-foot:not(.hb-foot)::before { content: none; }
 }
 
@@ -112,7 +112,7 @@
 	:root[data-look="dusk2"] { --press: 44px; }
 	[data-look="dusk2"] :is(.chips button, .how-open) { min-height: 44px; }
 	[data-look="dusk2"] .how-open { min-width: 44px; }
-	[data-look="dusk2"] .side :is(a[data-view], .side-pages a, a.away) { min-height: 44px; }
+	[data-look="dusk2"] .side :is(a[data-view], .side-pages a, a.away, .side-factory) { min-height: 44px; }
 }
 
 /* a table is the docs' table: heads in Ink over a 3px rule, and rows with room */

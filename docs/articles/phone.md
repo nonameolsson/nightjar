@@ -40,6 +40,8 @@ See your Fleet, and give the Go, from your phone.
 
 4. **Open `https://my-mac.tail1234.ts.net` on your phone.**
 
+[The factory](ui.md#try-the-factory), a new page to try, works on your phone too. Add `/factory` to the address, and find the other pages behind **Menu**.
+
 ## What your phone can change
 
 Open **Settings** to change your own limits and pace. Change a field, read what will change, and press **Save** ([Settings](ui.md#settings)). These keys have fields on your phone:
