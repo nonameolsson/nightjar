@@ -49,7 +49,7 @@ const written = fc.record({
 	pointer: fc.constantFrom(
 		null,
 		'Feature: #7.',
-		'Decision: docs/adr/0069-a-changelog-entry-is-a-file-of-its-own-until-its-release.md.'
+		'Decision: docs/adr/0071-a-changelog-entry-is-a-file-of-its-own-until-its-release.md.'
 	),
 	end: fc.constantFrom('\n', '\r\n')
 });

@@ -1,6 +1,6 @@
 # A Changelog entry per Feature, stamped with its release
 
-Where an entry is written has changed: ADR 0069 (`docs/adr/0069-a-changelog-entry-is-a-file-of-its-own-until-its-release.md`) has each Feature write its entry as a file of its own, which the release moves into `CHANGELOG.md`. It replaces that part of this decision, and the claim below that two entries at the top do not conflict.
+Where an entry is written has changed: ADR 0071 (`docs/adr/0071-a-changelog-entry-is-a-file-of-its-own-until-its-release.md`) has each Feature write its entry as a file of its own, which the release moves into `CHANGELOG.md`. It replaces that part of this decision, and the claim below that two entries at the top do not conflict.
 
 Nightjar kept no changelog. A person who upgraded could not see what they could now do, and a release's notes were only GitHub's list of pull request titles (#1086).
 

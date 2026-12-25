@@ -1,6 +1,6 @@
 # Writing a Changelog entry
 
-The Changelog tells a person who upgrades what they can now do. Each Feature adds one entry, in its own pull request, as a file of its own: `changelog/<n>.md`, where `<n>` is the Feature's number. A release moves it into `CHANGELOG.md` at the repo root. Never add an entry to `CHANGELOG.md` yourself: two branches that do so conflict. Whoever writes an entry, a person or the `changelog` Step, follows this page. The decisions are ADR 0057 (`docs/adr/0057-a-changelog-entry-per-feature-stamped-with-its-release.md`) and ADR 0069 (`docs/adr/0069-a-changelog-entry-is-a-file-of-its-own-until-its-release.md`).
+The Changelog tells a person who upgrades what they can now do. Each Feature adds one entry, in its own pull request, as a file of its own: `changelog/<n>.md`, where `<n>` is the Feature's number. A release moves it into `CHANGELOG.md` at the repo root. Never add an entry to `CHANGELOG.md` yourself: two branches that do so conflict. Whoever writes an entry, a person or the `changelog` Step, follows this page. The decisions are ADR 0057 (`docs/adr/0057-a-changelog-entry-per-feature-stamped-with-its-release.md`) and ADR 0071 (`docs/adr/0071-a-changelog-entry-is-a-file-of-its-own-until-its-release.md`).
 
 This is how the Nightjar repo keeps its Changelog. The `changelog` Workflow template that other repos use is not this.
 

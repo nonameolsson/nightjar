@@ -457,7 +457,7 @@ The box a page's **?** button opens: what that page is for, read from the **Arti
 _Avoid_: help, tooltip, Key, legend
 
 **Changelog**:
-`CHANGELOG.md` and the entry files in `changelog/`, shipped with Nightjar: what each release added, improved and fixed, as one **Changelog entry** per **Feature**, newest first (ADR 0057, ADR 0069).
+`CHANGELOG.md` and the entry files in `changelog/`, shipped with Nightjar: what each release added, improved and fixed, as one **Changelog entry** per **Feature**, newest first (ADR 0057, ADR 0071).
 _Avoid_: release notes, history, news, what's new
 
 **Changelog entry**:
