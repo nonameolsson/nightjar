@@ -340,10 +340,16 @@ export const exploreFailedStep = (n: SignalNames): NextStep => [
 	`To explore again, add ${tag(n.explore)} again ${KEEP}.`
 ];
 
-// A person stopped the run: whatever made them stop is theirs to settle before the Go.
+// A person stopped the run with Ctrl-C: whatever made them stop is theirs to settle before the Go.
 export const stoppedStep = (n: SignalNames): NextStep => [
 	'Settle whatever made you stop the run, on the branch or in the Tickets.',
 	`${HAND_BACK} add ${tag(n.go)} to this Feature ${KEEP}. Nightjar goes on from the branch.`
+];
+
+// A person stopped this one Build from the Fleet (docs/adr/0021), which leaves the Feature with needs a person: that comes off as the Go goes on.
+export const fleetStoppedStep = (n: SignalNames): NextStep => [
+	'Settle whatever made you stop the Build, on the branch or in the Tickets.',
+	`${HAND_BACK} on this Feature, remove ${tag(n.human)} and add ${tag(n.go)} ${KEEP}. Nightjar goes on from the branch.`
 ];
 
 // A run ended without an outcome and a later run took the Feature in (docs/adr/0024): the reason it recorded may name something to settle, and the Go builds it again from the branch.

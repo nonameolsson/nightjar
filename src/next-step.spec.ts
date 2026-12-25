@@ -299,6 +299,16 @@ describe('next steps', () => {
 
 	it('tells a person a stopped Feature goes on with the Go', () => {
 		expect(stoppedStep(names)).toContain('add `factory-go`');
+		expect(stoppedStep(names)).not.toContain('remove');
+	});
+
+	it('tells a person who stopped a Build from the Fleet to take needs a person off as they give the Go, in the repo’s own names', () => {
+		expect(text(next.fleetStoppedStep(names))).toContain(
+			'2. Then hand it back: on this Feature, remove `ready-for-human` and add `factory-go` (keep it assigned to you).'
+		);
+		expect(text(next.fleetStoppedStep({ ...renamed, human: 'mine' }))).toContain(
+			'remove `mine` and add `run-it`'
+		);
 	});
 
 	describe('the order of every variant that hands back to Nightjar', () => {
@@ -334,6 +344,11 @@ describe('next steps', () => {
 				'Remove the secret from the history of `factory/4-x`'
 			],
 			['stopped by a person', next.stoppedStep(names), 'Settle whatever made you stop'],
+			[
+				'stopped from the Fleet',
+				next.fleetStoppedStep(names),
+				'Settle whatever made you stop the Build'
+			],
 			[
 				'a lasting fault',
 				next.faultStep(names, { passing: false }),

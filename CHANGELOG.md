@@ -8,6 +8,14 @@ Read what to do before why on every row of Today, and take back a Go you gave to
 
 **Take it back** stands on the line that replaces the row, and in the side panel, while the Feature waits in the Queue. What is held for safety comes first, the outlined button is the first step, and a row that needs no Go says what happens instead. A Pause is said once, a failed read is one short sentence you can open, and the header links to Done today. See [Today](docs/articles/ui.md#today).
 
+## 2026-12-24 — Fixed — A Stop from the Fleet leaves the Feature with you
+
+Press **Stop** in the Fleet, and the Feature waits for you, even when your Tracker refuses a change at first.
+
+The run makes a refused change the next time it looks for work, and no Build takes the Feature until then. This holds for a Feature that builds in the repo you started the run in; for one in another repo, take `agent-working` off yourself. The Status note's Next step now says to remove `ready-for-human` and add the Go. A Stop during the Review no longer opens a draft.
+
+Feature: #1457.
+
 ## 2026-12-24 — Fixed — Merging while a run is still going
 
 Merge a Feature's pull request while a run still builds it, and the run opens no second draft and asks you nothing.

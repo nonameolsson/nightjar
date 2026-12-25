@@ -22,6 +22,13 @@ const SUFFIX = '.json';
 const requestPath = (root: string, feature: ItemId) =>
 	join(stopsFolder(root), `${encodeURIComponent(feature)}${SUFFIX}`);
 
+// Why a Slot's stop aborted, when a Stop from the Fleet did it: the run aborts the Slot's own controller with it, and `AbortSignal.any` keeps the reason of whichever stop came first. Ctrl-C aborts with no reason of its own.
+export const FLEET_STOP = Symbol('a Stop from the Fleet');
+
+// Whether a Stop from the Fleet ended the work that runs under `signal`, not a stop of the whole run.
+export const stoppedFromFleet = (signal: AbortSignal | undefined): boolean =>
+	signal?.aborted === true && signal.reason === FLEET_STOP;
+
 // how often the run looks for a request
 export const STOP_LOOK_MS = 500;
 // how long the page waits for the run's answer
