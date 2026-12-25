@@ -7,9 +7,22 @@ So the page gets a second structure, **the factory**, at `/factory`, beside the 
 - **It replaces the first structure, or it goes.** The factory is not an eighth view, and not a page to keep beside the others. While both stand, today's page is the default, and it changes in one place: a line at the sidebar's foot that opens the factory.
 - **It is not a look.** This amends ADR 0063 on one point: a look never changes the page's structure. Quiet, Dusk and Dusk 2 dress the first structure. The factory wears Dusk 2 (ADR 0068) whichever look the person chose, and follows their theme. A look is a taste, which each browser keeps for good; a structure is Nightjar's to choose, and there is one in the end.
 - **It works out nothing twice.** The wall is worked out by one pure module, `src/ui-wall.ts`, which takes each Standing from the one rule and each Cause from the one fold (ADR 0024, ADR 0030). The rule for what is in Your move moved there from the page, and Today reads it too, so the two structures cannot count differently.
-- **It is made to come out in one piece.** The page, its browser script and its styles are modules of their own, and only `src/ui.ts` names the page. Taking the factory away is taking away those files, a line in the sidebar and its routes.
+- **It is made to come out again.** The page, its browser scripts and its styles are modules of their own, and only `src/ui.ts` draws the page. Some shared modules know of it too. "Taking the factory away", below, names them.
 
 **What ends the time with both.** Stage 4 does, once the factory has been used for real work for a while. If it holds up, it becomes the page `nightjar ui` opens, and Today, the Board, the Table, the Overview, the Fleet, the drawer and the sidebar go. If it does not, the factory goes. Neither is kept as a setting.
+
+## Taking the factory away
+
+If the factory goes, these go with it:
+
+- **Its own files:** `src/ui-factory.ts`, `src/browser/factory.ts`, `src/browser/factory-acts.ts`, `src/browser/factory-values.d.ts`, `src/browser/tsconfig.factory.json` (and its step in `package.json`'s `typecheck:browser`) and `src/styles/factory.css` (and its entry in `SHEETS`, `src/ui-style.ts`). `src/guarded-change.ts` goes too, as only the factory shows a guarded change.
+- **In `src/ui.ts`:** its two routes, `drawFactory`, `openedFeature`, the line in the sidebar and the `?from=factory` way back on a Logbook page.
+- **In the model:** all of `src/ui-wall.ts` but the rule for what is in Your move and its Causes (`asksOfYou`, `cardCause`, `pullCause`, `yourMoveOf`), which Today reads.
+- **In shared code:** the `/factory` match in `src/ui-handbook.ts`, `back` in `src/ui-links.ts` and `src/ui-trail.ts`, `inPlace` and `changeHtml` in `src/ui-drawer.ts`, `fleetOffers` in `src/ui-fleet.ts` with `lineOffers` in `src/ui-fleet-actions.ts`, `replyHold` in `src/browser/reply.ts`, and `data-holds-look` in `src/browser/theme.ts`.
+- **In shared styles:** `.fy-open` in `book.css`, `drawer.css` and `dusk2.css`, and `.side-factory` in `sidebar.css`, `dusk.css` and `dusk2.css`. The window heights at which the sidebar's roof gives way, in both Dusk files, were raised for that line.
+- **Around it:** the specs of all these, the `wall` scenario of `npm run ui:dev`, and what the docs, `GLOSSARY.md` and `DESIGN.md` say of the page.
+
+A search of the repo for `fy-`, `side-factory`, `/factory` and `the factory` finds what a later change added. "The factory" is also the docs site's and the Dusk looks' word for their drawing, which stays.
 
 ## Considered Options
 
