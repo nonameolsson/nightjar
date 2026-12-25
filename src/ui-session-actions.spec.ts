@@ -657,7 +657,13 @@ describe('the Session page’s script on a press', () => {
 	});
 });
 
-// Give the Go in the banner of a Feature handed back for its Review, on the Feature's own page: the one button, with the Session page's script and the Fleet's own offer
+// the status box of a Feature's own page, and its To settle tab; each empty where the page has none
+const boxOf = (page: string) =>
+	(page.split('<section class="lb-standing')[1] ?? '').split('<div class="lb-body">')[0] ?? '';
+const settleOf = (page: string) =>
+	(page.split('id="lb-settle" ')[1] ?? '').split('id="lb-map" ')[0] ?? '';
+
+// Give the Go of a Feature handed back for its Review, on the Feature's own page: in To settle while something is open there, with the Session page's script and the Fleet's own offer
 describe('the Feature page’s Give the Go', () => {
 	// Feature 8 was handed back because its Review still asks for changes, with a person's issue among its Open issues
 	const handedForReview = () => {
@@ -680,48 +686,49 @@ describe('the Feature page’s Give the Go', () => {
 		mine.add({ id: '8', title: 'Feature 8', assignees: ['ann'], signals });
 		return mine;
 	};
-	const bannerOf = (page: string) =>
-		(page.split('<div class="lb-standing')[1] ?? '').split('<div class="lb-body">')[0] ?? '';
 
-	it('makes Give the Go the banner’s one button, with the reply first for a person’s issue, last run’s cost, and the script that posts it', async () => {
+	it('puts Give the Go in To settle, after the reply to a person’s issue, with the script that posts it, and the box’s one button opens that tab', async () => {
 		await open(withReview(['needsInfo', 'human']));
 		const res = await fetch(`${base()}/features/8`);
 		const page = await res.text();
-		const banner = bannerOf(page);
-		expect([...banner.matchAll(/<button/g)]).toHaveLength(1);
+		const box = boxOf(page);
+		expect([...box.matchAll(/<(?:button|a) /g)]).toHaveLength(1);
+		expect(box).toContain('data-opens-tab="settle"');
+		expect(box).not.toContain('data-sresult');
+		const settle = settleOf(page);
+		expect([...settle.matchAll(/<button/g)]).toHaveLength(1);
 		// its title says what a Go starts on a Review hand-back, and its second press asks whether the person replied, as their issue waits for it
-		expect(banner).toContain(
+		expect(settle).toContain(
 			'<button type="button" class="fact go" data-saction="giveGo" data-starget="8" data-sask="Replied? Press again" aria-label="Give the Go #8" title="A Session fixes what it can: a new build acts on any replies, then runs the Review again with fresh Review rounds.">Give the Go</button>'
 		);
-		expect(banner.indexOf('Reply to your Open issue')).toBeLessThan(banner.indexOf('data-saction'));
-		expect(banner).toContain('<span>Review cost $3.25</span>');
+		expect(settle.indexOf('Reply to')).toBeLessThan(settle.indexOf('data-saction'));
 		// a person's issue waits for its reply, so the button is drawn quiet and says it comes after
-		expect(banner).toMatch(
+		expect(settle).toMatch(
 			/<li class="lb-after"><span class="lb-step"><div class="sactions"[^>]*><button[^]*?<\/div><\/span><span class="lb-line">Once you have replied/
 		);
-		expect(banner).toContain('data-sresult');
+		expect(settle).toContain('data-sresult');
 		expect(page).toContain('function sactClick');
 		// the page posts to itself, as the Session page's events do
 		expect(res.headers.get('content-security-policy')).toContain("connect-src 'self'");
 	});
 
-	it('says Give the Go in words only where the Feature has the Go already, and keeps the place a press’s result shows', async () => {
+	it('says the Go is on in the box, with no button and no To settle tab, and keeps the place a press’s result shows', async () => {
 		await open(withReview(['go']));
-		const banner = bannerOf(await get('/features/8'));
-		expect(banner).not.toContain('<button');
-		expect(banner).toContain(
-			'<strong>Give the Go</strong> <small class="lb-given">on</small></span><span class="lb-line">The Go is on already: the next run builds it again and acts on the replies in by then.</span>'
-		);
-		expect(banner).toContain('data-sresult');
+		const page = await get('/features/8');
+		const box = boxOf(page);
+		expect(box).toContain('The Go is on</h2>');
+		expect(box).not.toContain('<button');
+		expect(box).toContain('data-sresult');
+		expect(settleOf(page)).toBe('');
 	});
 
 	it('draws the choices as words, with no button and no script, where the page has no Tracker to write to', async () => {
 		await open(withReview(['needsInfo', 'human']), null);
 		const page = await get('/features/8');
-		const banner = bannerOf(page);
-		expect(banner).toContain('<ol class="lb-steps"');
-		expect(banner).not.toContain('<button');
-		expect(banner).not.toContain('data-sresult');
+		const settle = settleOf(page);
+		expect(settle).toContain('<ol class="lb-steps"');
+		expect(settle).not.toContain('<button');
+		expect(settle).not.toContain('data-sresult');
 		expect(page).not.toContain('function sactClick');
 	});
 });
@@ -779,15 +786,14 @@ describe('the Feature page’s Send reply', () => {
 		const answer = await press('{"letter":"b","note":"it fits"}');
 		expect(answer).toEqual({ status: 200, body: '{"ok":true,"said":"B, it fits"}' });
 		expect(posted).toEqual([{ pull: 31, question: 'comment:1', body: 'B, it fits' }]);
-		// the page keeps what it sent, so the form it draws next, a redraw's or a reload's, says so
+		// the page keeps what it sent: it was the last thing to settle, so the tab goes, and with a watching run on the picks start a Feedback round by themselves, so the box asks for no Go
 		await vi.waitFor(async () => {
-			expect(await get('/features/8')).toContain(
-				'<span class="lb-st" data-st>Sent: B, it fits</span>'
-			);
+			expect(boxOf(await get('/features/8'))).toContain('Your picks are in</h2>');
 		});
 		const again = await get('/features/8');
-		expect(again).toContain('<input type="radio" name="pick" value="B" checked data-was>');
-		expect(again).toContain('Your reply is sent');
+		expect(settleOf(again)).toBe('');
+		expect(boxOf(again)).toContain('Nothing waits on you.');
+		expect(boxOf(again)).not.toContain('<button');
 	});
 
 	it('posts nothing for a press from another site, or a letter that is no Choice', async () => {
@@ -840,7 +846,7 @@ describe('the Feature page’s Keep this change and Undo it', () => {
 	const stepOf = (page: string) =>
 		(page.split('<ol class="lb-list lb-hsteps"')[1] ?? '').split('</ol>')[0] ?? '';
 
-	it('offers both on the Tripwire’s step, and Keep this change records the call as the person’s and marks the step done', async () => {
+	it('offers both on the Tripwire’s step, and Keep this change records the call as the person’s and leaves the Go to give', async () => {
 		await open(handedForTripwire());
 		const page = await get('/features/8');
 		const step = stepOf(page);
@@ -869,22 +875,22 @@ describe('the Feature page’s Keep this change and Undo it', () => {
 		const [made] = calls();
 		expect(made?.kind === 'tripwireCall' ? made.by : '').toMatch(/\S/);
 		await vi.waitFor(async () => {
-			const after = stepOf(await get('/features/8'));
-			expect(after).toContain('data-step="done" data-cause="tripwire"');
-			expect(after).toContain('aria-pressed="true" aria-label="Keep this change: package.json"');
-			expect(after).toContain('Kept by ');
+			const after = await get('/features/8');
+			expect(boxOf(after)).toContain('Ready for the Go</h2>');
+			expect(boxOf(after)).toContain('data-saction="giveGo"');
+			// the one thing to settle is settled, so its tab is gone
+			expect(settleOf(after)).toBe('');
 		});
-		expect(await get('/features/8')).toContain('Ready for the Go');
 	});
 
-	it('records Undo it, and the step waits for the next build to land the undo', async () => {
+	it('records Undo it, and leaves the Go to give, as the next build lands the undo', async () => {
 		await open(handedForTripwire());
 		expect((await press('{"file":"package.json","call":"undo"}')).status).toBe(200);
 		expect(calls()).toMatchObject([{ file: 'package.json', content: 'blob-1', call: 'undo' }]);
 		await vi.waitFor(async () => {
-			const after = stepOf(await get('/features/8'));
-			expect(after).toContain('data-step="asked" data-cause="tripwire"');
-			expect(after).toContain('Undo on the next build');
+			const after = await get('/features/8');
+			expect(boxOf(after)).toContain('Ready for the Go</h2>');
+			expect(settleOf(after)).toBe('');
 		});
 	});
 
@@ -912,7 +918,7 @@ describe('the Session page’s Give the Go on a Review hand-back', () => {
 	const titleOf = (page: string) =>
 		/data-saction="giveGo"[^>]*title="([^"]*)"/.exec(headOf(page))?.[1] ?? null;
 
-	it('gives the banner’s Give the Go choice as the hover note on a Build handed back for its Review, and keeps the Fleet’s note on any other hand-back', async () => {
+	it('gives the Feature page’s Give the Go choice as the hover note on a Build handed back for its Review, and keeps the Fleet’s note on any other hand-back', async () => {
 		world();
 		// Feature 8 handed back for its Review, with a person’s issue, and the Go not yet given
 		started('8', 0);

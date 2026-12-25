@@ -88,6 +88,15 @@ describe('the rows', () => {
 		);
 	});
 
+	it('links the pull request from its name, but never to an address that is no web page', () => {
+		const drawn = (url: string) =>
+			summaryHtml({ figures, rows: [row({ kind: 'pull', name: 'Pull request #240', url })] });
+		expect(drawn('https://example.test/pull/240')).toContain(
+			'<b><a class="ext" href="https://example.test/pull/240"'
+		);
+		expect(drawn('javascript:alert(1)')).toContain('<b>Pull request #240</b>');
+	});
+
 	it('says so where there is no row to draw', () => {
 		expect(summaryHtml({ figures, rows: [] })).toContain('<p class="empty">Nothing');
 	});

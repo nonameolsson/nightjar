@@ -1,25 +1,23 @@
-.lb-standing { align-items: center; display: flex; flex-wrap: wrap; font-size: var(--text-base); gap: var(--space-1) var(--space-2); margin: var(--space-3) 0 0; }
-.lb-standing strong { font-weight: 600; }
-.lb-standing a.act { background: var(--bg); margin-left: var(--space-1); }
-/* a hand-back for its Review, read top to bottom: the headline, which says what the person must do, a Muted line of facts, the Open issues by who clears them (a person's with their Choices), what blocks the draft, then the person's move under a Hairline; a person's issue is told by its group's words, not its colour */
-.lb-standing.lb-has-open { align-items: stretch; flex-direction: column; gap: var(--space-3); max-width: 52rem; padding: var(--space-3) var(--space-4); }
-.lb-standing .lb-head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 0; }
-.lb-has-open .lb-head { font-size: var(--text-xl); font-weight: 400; line-height: 1.3; }
-.lb-has-open .lb-head .lb-state { color: var(--muted); font-size: var(--text-sm); font-weight: 500; }
-.lb-has-open .lb-head .lb-task { flex-basis: 100%; font-weight: 600; }
-.lb-has-open .lb-head + .lb-facts { margin-top: calc(var(--space-2) * -1); }
-.lb-facts { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: var(--text-xs); gap: var(--space-1) var(--space-4); margin: 0; }
-/* the hand-back's links to a place carry that place's drawn mark and hue: the pull request's Rose, the Tracker's Teal */
-.lb-facts a[data-place] { align-items: center; color: var(--ink); display: inline-flex; gap: var(--space-1); text-decoration: underline 1px color-mix(in oklab, var(--ink) 30%, transparent); text-underline-offset: 3px; }
-.lb-facts a[data-place]:hover { text-decoration-color: currentColor; }
-.lb-facts a:not([data-place]) { color: var(--muted); text-decoration: underline 1px color-mix(in oklab, var(--muted) 40%, transparent); text-underline-offset: 3px; }
-.lb-facts a:not([data-place]):hover { color: var(--ink); }
+/* the status box, the same shape in every state: the headline behind its state's mark, one sentence, then the one button with what comes after it beside it, under it where the line is narrow. Its words are Ink on the wash, so the hue is never what says the state */
+.lb-standing { display: flex; flex-direction: column; font-size: var(--text-base); gap: var(--space-1_5); margin: var(--space-3) 0 0; max-width: 52rem; min-width: min(100%, 26rem); }
+.lb-standing .lb-head { align-items: center; display: flex; font-size: var(--text-xl); font-weight: 600; gap: var(--space-2); line-height: 1.3; margin: 0; }
+.lb-standing .lb-head > svg { flex: none; }
+.lb-standing :is(.lb-why, .lb-then) { line-height: 1.5; margin: 0; max-width: 72ch; overflow-wrap: anywhere; }
+.lb-standing .lb-do { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1_5) var(--space-3); }
+.lb-standing .lb-then { color: var(--muted); flex: 1 1 14rem; font-size: var(--text-sm); }
+.lb-standing .lb-do :is(a, button).act { height: auto; max-width: 100%; min-height: 32px; padding-block: var(--space-1); white-space: normal; }
+/* on a filled button the place's mark takes the button's own ink */
+.lb-standing a.act.go[data-alone]::before { background: currentColor; }
+.lb-standing .sactions, .lb-standing .fresult { margin: 0; }
+/* what the person settles, in its tab, read top to bottom: the Open issues by who clears them (a person's with their Choices) or the numbered steps, what blocks the draft, then the person's move under a Hairline; a person's issue is told by its group's words, not its colour */
+.lb-settle { display: flex; flex-direction: column; gap: var(--space-3); max-width: 52rem; }
+.lb-settle > .lb-hsteps { margin-top: 0; }
 .lb-label { font-size: var(--text-md); font-weight: 600; line-height: 1.3; margin: 0 0 var(--space-1_5); }
 .lb-open { display: flex; flex-direction: column; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
 .lb-open li { line-height: 1.5; max-width: 72ch; overflow-wrap: anywhere; }
 .lb-open b { font-weight: 600; margin-right: var(--space-1); }
 .lb-open small { color: var(--muted); font-size: var(--text-xs); }
-.lb-has-open .lb-open li > code { color: var(--muted); display: block; font-size: var(--text-xs); margin-top: var(--space-0_5); width: fit-content; }
+.lb-settle .lb-open li > code { color: var(--muted); display: block; font-size: var(--text-xs); margin-top: var(--space-0_5); width: fit-content; }
 /* a person's issue's Choices: its letter in semibold, its label, "recommended" on the Review's, and what follows in Muted ink */
 .lb-picks { display: flex; flex-direction: column; gap: var(--space-1); list-style: none; margin: var(--space-1_5) 0 0; padding: 0; }
 .lb-picks li { font-size: var(--text-sm); line-height: 1.45; }
@@ -30,7 +28,6 @@
 .lb-reply { font-size: var(--text-sm); margin: var(--space-1_5) 0 0; }
 .lb-reply a[data-place] { color: var(--ink); font-weight: 600; text-decoration: underline 1px color-mix(in oklab, var(--ink) 30%, transparent); text-underline-offset: 3px; }
 .lb-reply code { font-size: var(--text-xs); }
-.lb-facts a { align-items: center; display: inline-flex; }
 /* a link that leads with its place's mark sits in a sentence: drawn as a row, set on the line's bottom so the words around it share its baseline */
 :is(.lb-reply, .lb-via) a.ext { align-items: center; display: inline-flex; gap: var(--space-1); vertical-align: bottom; }
 .lb-reply button.copy { margin-left: var(--space-1); }
@@ -113,10 +110,10 @@
 .lb-via a.ext { color: var(--muted); }
 .lb-note { color: var(--muted); font-size: var(--text-xs); margin: 0; }
 .lb-note .pf { margin-right: var(--space-1); }
-.lb-has-open .lb-note { line-height: 1.6; max-width: 72ch; }
-.lb-has-open .lb-note .pf { vertical-align: 1px; }
-.lb-has-open .lb-note code { font-size: var(--text-2xs); white-space: nowrap; }
-.lb-has-open .lb-note + .lb-note { margin-top: calc(var(--space-2) * -1); }
+.lb-settle .lb-note { line-height: 1.6; max-width: 72ch; }
+.lb-settle .lb-note .pf { vertical-align: 1px; }
+.lb-settle .lb-note code { font-size: var(--text-2xs); white-space: nowrap; }
+.lb-settle .lb-note + .lb-note { margin-top: calc(var(--space-2) * -1); }
 /* a fold: a Session's Open issues, and the other ways to finish it */
 .lb-more > summary { align-items: center; color: var(--muted); cursor: pointer; display: inline-flex; font-size: var(--text-sm); gap: var(--space-1_5); list-style: none; min-height: 24px; }
 .lb-more > summary::-webkit-details-marker { display: none; }
@@ -152,19 +149,15 @@
 .lb-after .sactions button.fact.go:not([data-armed="true"]):hover { background: color-mix(in oklab, var(--accent) 8%, var(--bg)); }
 /* on a phone, a Choice's consequence keeps to three lines until its issue is the one being read */
 @media (max-width: 600px) {
-	.lb-has-open .lb-head { font-size: var(--text-lg); }
+	.lb-standing { width: 100%; }
+	.lb-standing .lb-head { font-size: var(--text-lg); }
 	.lb-picks li > span:not(.sr) { -webkit-box-orient: vertical; -webkit-line-clamp: 3; display: -webkit-box; overflow: hidden; }
-	.lb-standing.lb-has-open { padding-inline: var(--space-3); }
 	/* the checklist's open row is the one being read: its Choices show whole, and a closed row keeps two lines of its issue */
 	.lb-list .lb-picks li > span:not(.sr) { display: inline; -webkit-line-clamp: none; }
 	.lb-list .lb-q { -webkit-box-orient: vertical; -webkit-line-clamp: 2; display: -webkit-box; white-space: normal; }
 	.lb-list details[open] .lb-q { -webkit-line-clamp: none; }
 }
 .lb-more .lb-choices, .lb-more .lb-open { padding-left: var(--space-3_5); }
-/* a merged Feature: the merge leads, how its last build ended is a muted line under it, and a hand-back's Open issues wait in a fold; no choices */
-.lb-standing.lb-merged { align-items: stretch; flex-direction: column; gap: var(--space-1_5); }
-.lb-was summary { color: var(--muted); cursor: pointer; font-size: var(--text-xs); }
-.lb-was .lb-open { margin-top: var(--space-1); }
 .lb-done { fill: var(--built); }
 .lb-live { fill: none; stroke: var(--blue); stroke-width: 1.5; }
 .lb-live-half { fill: var(--blue); }
@@ -231,7 +224,7 @@
 .lb-cost tbody tr:hover { background: none; }
 .lb-cost tfoot th { border-bottom: 0; font-weight: 600; text-align: left; }
 .lb-cost tfoot td { border-bottom: 0; font-weight: 600; }
-/* The Logbook page has no boxes: under its heading and the Standing's box a row of tabs on a Hairline, the open one underlined in the Accent, and one panel; the map's boxes and the Standing's box are the only washed regions. The open part's name and state share a line, its facts one Muted line under it; on Details each Build is a line, and the Feature's facts a label and a value a line. The Workflows pages keep their own rules (.wf-plan) */
+/* The Logbook page has no boxes: under its heading and the status box a row of tabs on a Hairline, the open one underlined in the Accent, and one panel; the map's boxes and the status box are the only washed regions. The open part's name and state share a line, its facts one Muted line under it; on Details each Build is a line, and the Feature's facts a label and a value a line. The Workflows pages keep their own rules (.wf-plan) */
 .lb-body { margin-top: var(--space-4); }
 .lb-body .lb-tabs { box-shadow: inset 0 -1px var(--line); display: flex; gap: var(--space-1); }
 .lb-body .lb-tabs [role="tab"] { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: var(--text-base); min-height: 32px; padding: var(--space-0_5) var(--space-3); }
@@ -246,9 +239,9 @@
 .lb-body .lb-story { border-top: 1px solid var(--line); list-style: none; margin: 0; max-width: 64rem; padding: 0; }
 .lb-body .lb-story > li { align-items: baseline; border-bottom: 1px solid var(--line); display: flex; gap: var(--space-2); padding: var(--space-2) 0; }
 .lb-body .lb-story > li > svg { flex: none; transform: translateY(2px); }
-.lb-body .lb-row { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lb-body .lb-story .lb-row { display: block; flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 0; }
 .lb-body .lb-part { margin: 0; }
-.lb-body .lb-said { color: var(--muted); font-size: var(--text-sm); margin-left: var(--space-1); }
+.lb-body .lb-story .lb-said { color: var(--muted); font-size: var(--text-sm); margin-left: var(--space-1); }
 .lb-body .lb-told { color: var(--muted); font-size: var(--text-sm); line-height: 1.5; margin: var(--space-0_5) 0 0; max-width: 72ch; }
 .lb-body .lb-told strong { color: var(--ink); font-weight: 600; }
 .lb-body .lb-smooth > summary { cursor: pointer; font-weight: 600; min-height: 24px; }

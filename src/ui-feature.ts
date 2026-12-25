@@ -12,13 +12,14 @@ import type { Signal } from './signals.js';
 import { acceptanceCriteria } from './ticket-contract.js';
 import type { ItemId, Ticket } from './tracker.js';
 import { EXTERNAL, idHtml, safeUrl, type Links } from './ui-links.js';
-import type { CallMade } from './ui-logbook-map.js';
 import type { FeatureDetail } from './ui-tracker.js';
 import { idText } from './view-text.js';
 
 // a step's words are shared with the Status note (src/step-words.ts)
 export { personsOf, stepFiles, stepName };
 export { stepIssues } from './step-words.js';
+// and where each stands with the Feature page's status (src/step-state.ts)
+export { goWaitsFor, type Settled } from './step-state.js';
 
 // The panel's address on the page; the id rides in `?id=`.
 export const FEATURE_PATH = '/feature';
@@ -220,45 +221,6 @@ export function featureFault(id: ItemId, fault: unknown, links: Links, logbook =
 		onTracker(id, links) +
 		logbook
 	);
-}
-
-// What the page knows a person has done on a hand-back's steps. Each is null where the page cannot learn it, or cannot take it, so it holds no Go that nothing on it could free.
-export interface Settled {
-	// the ids of the questions a person has picked a Choice on: sent from the page, or read back from the Code host
-	readonly picked?: ReadonlySet<string> | null;
-	// the files a person has pressed Keep this change or Undo it on
-	readonly called?: ReadonlySet<string> | null;
-	// those calls, as the drawer says them beside each file
-	readonly calls?: ReadonlyMap<string, CallMade>;
-}
-
-// Whether a step holds Give the Go until it is settled (docs/adr/0066): the person's Open issues of a Review that have Choices, until each has a pick, and a Tripwire until each of its files has Keep or Undo. A Review's issue with no question to pick on can't be seen settled, and a Ticket's question is answered on the Tracker, where the page can't see it done, so neither holds anything, as on the Tracker (`settledSteps`, src/step-ticks.ts). Any other step only a build can settle, so it does not hold it either.
-export function holdsTheGo(
-	step: HandBackStep,
-	open: readonly OpenIssue[],
-	{ picked = new Set(), called = new Set() }: Settled = {}
-): boolean {
-	if (step.cause === 'review')
-		return (
-			picked !== null &&
-			personsOf(step, open).some((i) => i.question !== undefined && !picked.has(i.question))
-		);
-	if (step.cause === 'tripwire')
-		return called !== null && stepFiles(step).some((file) => !called.has(file));
-	return false;
-}
-
-// Why Give the Go waits, in the words a held Go says beside it ("Pick a Choice first"): the first step that holds it. Null where none does. A lone Tripwire holds nothing: a Go is one of the ways to lift it (docs/adr/0050), and with no step beside it the person who gives it has seen its file.
-export function goWaitsFor(
-	steps: readonly HandBackStep[],
-	open: readonly OpenIssue[],
-	settled?: Settled
-): string | null {
-	const lone = steps.length < 2;
-	const first = steps.find(
-		(s) => !(lone && s.cause === 'tripwire') && holdsTheGo(s, open, settled)
-	);
-	return first === undefined ? null : `${stepName(first, open).replace(/`/g, '')} first`;
 }
 
 // Give the Go held by an open step: drawn, never hidden, never pressed, with why it waits beside it in words.

@@ -18,6 +18,7 @@ import { fileLogbook, type Decision, type Place } from './logbook.js';
 import { readFactory } from './status-reader.js';
 import { TABS_SCRIPT, tabsHtml } from './ui-logbook-tabs.js';
 import { MAP_SCRIPT } from './ui-map.js';
+import type { SentReply } from './ui-reply.js';
 import { logbookMain } from './ui.js';
 import { elapsed, two } from './view-text.js';
 
@@ -116,6 +117,14 @@ describe('the tabs’ script', () => {
 			open: [{ text: 'Pick a cache size.', fix: 'person', choices, question: 'comment:1' }]
 		});
 	};
+	// the picks the page sent, and whether the Feature has the Go, as the server knows them when it draws
+	const sent = new Map<string, SentReply>();
+	let goOn = false;
+	beforeEach(() => {
+		sent.clear();
+		goOn = false;
+	});
+	const picked = () => sent.set('comment:1', { said: 'B', letter: 'B', note: '', at: at(19) });
 	const drawnNow = (): string =>
 		String(
 			logbookMain(
@@ -124,10 +133,11 @@ describe('the tabs’ script', () => {
 				undefined,
 				undefined,
 				undefined,
-				[],
+				['giveGo'],
 				undefined,
-				false,
-				true
+				goOn,
+				true,
+				sent
 			)
 		);
 
@@ -175,6 +185,11 @@ describe('the tabs’ script', () => {
 			doc,
 			one,
 			tab: (name: string) => one(`[data-tab="${name}"]`),
+			// the status box: its headline and its one button
+			box: () => ({
+				headline: one('.lb-standing .lb-head').textContent,
+				buttons: all('.lb-standing .lb-do :is(a, button)').map((b) => b.textContent)
+			}),
 			// the tab marked open, the Tab stop, and the panel that shows: always the same one
 			open: () => {
 				const by = (names: (string | null | undefined)[]) => names.join(' ');
@@ -240,6 +255,7 @@ describe('the tabs’ script', () => {
 		const page = open();
 		page.tab('summary').focus();
 		const steps = [
+			['ArrowRight', 'settle'],
 			['ArrowRight', 'map'],
 			['ArrowRight', 'entries'],
 			['ArrowRight', 'details'],
@@ -281,6 +297,7 @@ describe('the tabs’ script', () => {
 		['#map', 'map', null],
 		['#entries', 'entries', null],
 		['#details', 'details', null],
+		['#settle', 'settle', null],
 		['#build-2', 'entries', null],
 		['#part-2', 'map', 'part-2'],
 		// the second run's Review, as the Feature was built again
@@ -356,6 +373,92 @@ describe('the tabs’ script', () => {
 		page.tab('map').click();
 		expect(page.parts()).toEqual(['part-2']);
 		expect(page.one('.wf-map').scrollLeft).toBe(240);
+	});
+
+	describe('To settle', () => {
+		it('opens from the status box’s one button, a button of its own the keyboard reaches, with the focus on what the tab holds', () => {
+			const page = open('#details');
+			expect(page.box()).toEqual({ headline: 'Waiting on you', buttons: ['Pick a Choice'] });
+			const button = page.one('.lb-standing [data-opens-tab]');
+			expect(button.tagName).toBe('BUTTON');
+			expect(button.tabIndex).toBe(0);
+			button.click();
+			expect(page.open()).toEqual(on('settle'));
+			expect(page.tab('settle').textContent).toBe('To settle 1');
+			expect(page.doc.activeElement).toBe(page.one('#lb-settle'));
+			expect(page.window.location.hash).toBe('#settle');
+			expect(page.one('#lb-settle form[data-reply]').closest('[hidden]')).toBeNull();
+		});
+
+		it('keeps a pick not yet sent, and the tab, through a live event that settles nothing', () => {
+			const page = open('#settle');
+			const pick = page.one('input[name="pick"][value="B"]');
+			if (!(pick instanceof HTMLInputElement)) throw new Error('no pick');
+			pick.checked = true;
+			pick.dispatchEvent(new page.window.Event('change', { bubbles: true }));
+			note(20, { kind: 'signal', signal: 'human', on: true });
+			page.live();
+			expect(page.open()).toEqual(on('settle'));
+			const kept = page.one('input[name="pick"][value="B"]');
+			expect(kept instanceof HTMLInputElement && kept.checked).toBe(true);
+			expect(page.box().buttons).toEqual(['Pick a Choice']);
+		});
+
+		it('says what happened when a live event settles the last thing while it is open, and goes once the person leaves it', () => {
+			const page = open('#settle');
+			page.one('input[name="pick"][value="B"]').focus();
+			picked();
+			page.live();
+			// the box moved on to the next move, and the open tab is no blank panel
+			expect(page.box().headline).toBe('Ready for the Go');
+			expect(page.box().buttons).toEqual(['Give the Go']);
+			expect(page.open()).toEqual(on('settle'));
+			expect(page.one('#lb-settle').textContent).toContain('Everything here is settled.');
+			expect(page.doc.activeElement).toBe(page.one('#lb-settle'));
+			// it stays through the next event too, as nobody left it
+			note(20, { kind: 'signal', signal: 'human', on: false });
+			page.live();
+			expect(page.open()).toEqual(on('settle'));
+			expect(page.doc.activeElement).toBe(page.one('#lb-settle'));
+			page.tab('map').click();
+			expect(page.open()).toEqual(on('map'));
+			expect(page.doc.querySelector('[data-tab="settle"], #lb-settle')).toBeNull();
+			// and it does not come back with the next one
+			page.live();
+			expect(page.open()).toEqual(on('map'));
+			expect(page.doc.querySelector('[data-tab="settle"], #lb-settle')).toBeNull();
+		});
+
+		it('empties without a word of the old steps once a later Build opened its draft, and takes no focus the person had elsewhere', () => {
+			const page = open('#settle');
+			page.one('.lb-standing [data-opens-tab]').focus();
+			note(20, { kind: 'buildStarted', by: 'go', branch: 'factory/9-tabs', workflow: null });
+			note(21, { kind: 'pullOpened', url: 'https://example.test/pull/31', created: false });
+			page.live();
+			expect(page.open()).toEqual(on('settle'));
+			expect(page.one('#lb-settle').textContent).toContain('Everything here is settled.');
+			expect(page.doc.activeElement).not.toBe(page.one('#lb-settle'));
+		});
+
+		it('is there again, with its count, when a later event brings something to settle', () => {
+			const page = open('#settle');
+			picked();
+			page.live();
+			sent.clear();
+			page.live();
+			expect(page.open()).toEqual(on('settle'));
+			expect(page.tab('settle').textContent).toBe('To settle 1');
+			expect(page.doc.querySelectorAll('#lb-settle')).toHaveLength(1);
+			expect(page.doc.querySelector('[data-emptied]')).toBeNull();
+		});
+
+		it('leaves the person on their own tab when it goes while closed', () => {
+			const page = open('#entries');
+			picked();
+			page.live();
+			expect(page.open()).toEqual(on('entries'));
+			expect(page.doc.querySelector('[data-tab="settle"]')).toBeNull();
+		});
 	});
 
 	it('leaves the round open on the map alone when Escape is pressed on another tab', () => {

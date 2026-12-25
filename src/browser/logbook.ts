@@ -154,12 +154,12 @@ if (events !== undefined)
 		const fxWas = lbFxSnap();
 		swapIn(panels, drawn);
 		// first of all, so nothing below reads or moves what a closed tab holds
-		if (typeof tabRestore === 'function') tabRestore();
+		if (typeof tabRestore === 'function') tabRestore(was);
 		lbFxPlay(fxWas);
 		if (typeof mapRestore === 'function') mapRestore(mapX);
 		for (const d of panels.querySelectorAll<HTMLDetailsElement>('details[data-key]'))
 			if (opened.includes(d.dataset.key)) d.open = true;
-		// the banner is drawn again, its folds as the person left them: the page's actions script (src/browser/session-actions.ts) puts back a press waiting for its second and what the last one said, and its reply script (src/browser/reply.ts) what the person picked and typed, and may open the next issue to answer
+		// To settle and the status box are drawn again, their folds as the person left them: the page's actions script (src/browser/session-actions.ts) puts back a press waiting for its second and what the last one said, and its reply script (src/browser/reply.ts) what the person picked and typed, and may open the next issue to answer
 		if (typeof CustomEvent === 'function') panels.dispatchEvent(new CustomEvent('head-drawn'));
 		// the link they were on most often still has the focus; one drawn anew is found by its address, in the tab it was in, as another tab may link the same place
 		const back = href

@@ -1,6 +1,7 @@
-// The summary of a whole Feature, across every Build: its figures and its story, one row for each Ticket, each Workflow Step that ran, the Review and the pull request, with what went wrong on the way and whether it was settled. Worked out on reading from the Builds the one fold gives (docs/adr/0030) and the Logbook entries and ledger lines behind them: it reads no file, draws nothing, and takes how a Build ended from the fold alone. The Logbook page's Summary tab draws it (src/ui-logbook-summary.ts).
+// The summary of a whole Feature, across every Build: how it stands (src/feature-status.ts), its figures and its story, one row for each Ticket, each Workflow Step that ran, the Review and the pull request, with what went wrong on the way and whether it was settled. Worked out on reading from the Builds the one fold gives (docs/adr/0030) and the Logbook entries and ledger lines behind them: it reads no file, draws nothing, and takes how a Build ended from the fold alone. The Logbook page's Summary tab draws it (src/ui-logbook-summary.ts).
 import type { FoldedBuild } from './builds.js';
 import { stepsOf, type Cause } from './cause.js';
+import { because, statusOf, type FeatureStatus, type PageKnows } from './feature-status.js';
 import type { Spent } from './ledger.js';
 import type { LogbookEntry } from './logbook.js';
 import { readPick } from './review-threads.js';
@@ -24,6 +25,8 @@ export interface StoryRow {
 	readonly name: string;
 	// a Ticket's title, as the Logbook recorded it, else as the page knows it; left out where neither does
 	readonly title?: string;
+	// the pull request's address
+	readonly url?: string;
 	readonly state: RowState;
 	// how it stands, in a few words
 	readonly said: string;
@@ -53,6 +56,8 @@ export interface Figures {
 }
 
 export interface FeatureSummary {
+	// how the Feature stands and the person's next move (src/feature-status.ts); null where nothing is known of a Build of it
+	readonly status: FeatureStatus | null;
 	readonly figures: Figures;
 	readonly rows: readonly (StoryRow | SmoothRow)[];
 }
@@ -70,6 +75,8 @@ export interface SummaryInput {
 	readonly tickets?: number | undefined;
 	// the Code host says its pull request merged
 	readonly merged?: boolean;
+	// what else the page knows, which the status takes in
+	readonly page?: PageKnows;
 }
 
 // The Build a sentence names, as ` in the 2nd Build`: nothing where the Feature had one Build only, and a row names the word Build once.
@@ -147,19 +154,7 @@ interface Ask {
 	answered: boolean;
 }
 
-const REASON = 200;
-
 const count = (n: number, one: string) => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
-
-// A recorded reason, to stand after a colon: one line, with no stop of its own, cut where it is long, as Entries holds it whole
-function because(why: string | undefined): string {
-	const said = (why ?? '')
-		.replace(/\s+/g, ' ')
-		.trim()
-		.replace(/[\s.]+$/, '');
-	if (said === '') return '';
-	return `: ${said.length > REASON ? `${said.slice(0, REASON).trimEnd()}…` : said}`;
-}
 
 const listed = (words: readonly string[]) =>
 	words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1) ?? ''}`;
@@ -1215,7 +1210,7 @@ const ORDER = [
 	'pull'
 ] as const satisfies readonly StoryRow['kind'][];
 
-/** The summary of one Feature: its figures, and its story as rows in the order of the work. */
+/** The summary of one Feature: how it stands and the person's next move, its figures, and its story as rows in the order of the work. */
 export function featureSummary(input: SummaryInput): FeatureSummary {
 	const { builds, lines, titleOf } = input;
 	const merged = input.merged === true;
@@ -1230,6 +1225,7 @@ export function featureSummary(input: SummaryInput): FeatureSummary {
 			kind: part.kind,
 			name: part.kind === 'pull' ? pullName(pullUrl) : part.name,
 			...(title === undefined || title === '' ? {} : { title }),
+			...(part.kind === 'pull' && pullUrl !== null ? { url: pullUrl } : {}),
 			...standingOf(part, { last, merged, draft: pullUrl !== null }),
 			told
 		};
@@ -1258,20 +1254,19 @@ export function featureSummary(input: SummaryInput): FeatureSummary {
 	const sum = (of: (t: Told) => number) =>
 		all.reduce((n, r) => n + r.told.reduce((m, t) => m + of(t), 0), 0);
 	const timed = lines.flatMap((s) => (s.durationMs === undefined ? [] : [s.durationMs]));
-	return {
-		figures: {
-			built: tickets.filter((r) => r.said.startsWith('Built')).length,
-			of:
-				input.tickets !== undefined || sawEveryTicket(builds)
-					? Math.max(tickets.length, input.tickets ?? 0)
-					: null,
-			left: sum((t) => t.left),
-			solved: sum((t) => t.solved),
-			costUsd: lines.reduce((n, s) => n + s.costUsd, 0),
-			ms: timed.length === 0 ? null : timed.reduce((n, ms) => n + ms, 0),
-			builds: builds.length,
-			soFar: last?.state === 'building'
-		},
-		rows
+	const figures: Figures = {
+		built: tickets.filter((r) => r.said.startsWith('Built')).length,
+		of:
+			input.tickets !== undefined || sawEveryTicket(builds)
+				? Math.max(tickets.length, input.tickets ?? 0)
+				: null,
+		left: sum((t) => t.left),
+		solved: sum((t) => t.solved),
+		costUsd: lines.reduce((n, s) => n + s.costUsd, 0),
+		ms: timed.length === 0 ? null : timed.reduce((n, ms) => n + ms, 0),
+		builds: builds.length,
+		soFar: last?.state === 'building'
 	};
+	const status = statusOf({ builds, figures, rows, pullUrl, merged, page: input.page ?? {} });
+	return { status, figures, rows };
 }

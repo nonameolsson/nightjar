@@ -8,9 +8,12 @@ Open a Feature's [Logbook](learn/watching.md#the-logbook-what-nightjar-did) to s
 
 In [`nightjar ui`](reference/cli.md#nightjar-ui), click a Feature's card on Today, the Board or the Table, or a Build on the [Fleet](fleet.md). The Logbook is at `/features/<id>`.
 
-The top says where the build stands, and it stays there whichever tab you open. Under it are four tabs:
+The box on top says how the Feature stands, why, and what your next move is. It has one button at most, for that move, and says what comes after it. When nothing waits on you, it says so. The box stays there whichever tab you open.
+
+Under it are the tabs:
 
 - **Summary** opens first. It tells [the whole story of the Feature](#what-the-summary-says), across every Build.
+- **To settle** is there only while something waits for your answer. It holds [your Choices, your calls on a Tripwire, and the Go](#when-a-build-hands-a-feature-back-and-when-it-merges). Its label says how many steps are left before the Go.
 - **Map** draws the build's parts, such as each Ticket and the Review. Click a part to read its entries: none is open until you pick one. A loop over a part means it went round again inside one Session.
 - **Entries** holds every entry of the Logbook, in order. Its label says how many there are.
 - **Details** lists each Build of the Feature: what started it, how it ended and what it cost. Click a Build to go to its first entry. Below the list are the branch, the [Workflow](workflows.md) and its Steps, the pull request, and the cost by kind of Session.
@@ -174,17 +177,17 @@ A Session runs with nobody to ask, so a tool call its settings do not allow is r
 
 ## When a build hands a Feature back, and when it merges
 
-When the Review still asks for changes after its Review rounds, the Logbook says what is yours to do, in its heading: "Pick a Choice for 1 Open issue", or "Give the Go so a Session fixes 2 Open issues".
+When a build hands the Feature back, the box on top of the Logbook says **Waiting on you**, and its button is your first move. When the Review still asks for changes after its Review rounds:
 
-1. **Answer each Open issue that is yours.** Pick a Choice on the page and press **Send**. Nightjar posts it as your reply on the pull request ([Pick a Choice](pull-request.md#pick-a-choice)).
+1. **Answer each Open issue that is yours.** Press **Pick a Choice**, which opens the **To settle** tab. Pick a Choice there and press **Send**. Nightjar posts it as your reply on the pull request ([Pick a Choice](pull-request.md#pick-a-choice)).
 2. **Merge the base branch in**, if the page shows a conflict. Nightjar does not fix a conflict while the Feature waits on you.
-3. **Give the Go.** A Session fixes what it can, then the Review runs again. With a [`--watch`](reference/cli.md#nightjar-build) run on, a round starts by itself once every issue of yours has a pick.
+3. **Give the Go.** Once nothing is left to settle, the box's button gives it. A Session fixes what it can, then the Review runs again. With a [`--watch`](reference/cli.md#nightjar-build) run on, a round starts by itself once every issue of yours has a pick.
 
 The issues a Session can fix are folded under yours. **Fix it by hand** and **Accept** are under "Other ways to finish it".
 
-When the build left you more than one move, such as a Review question and a Tripwire, the page lists them as numbered steps, with the Go last ([A Feature's page: its steps](ui.md#a-features-page-its-steps)).
+When the build left you more than one move, such as a Review question and a Tripwire, **To settle** lists them as numbered steps, with the Go last ([A Feature's page: its steps](ui.md#a-features-page-its-steps)).
 
-Once the pull request merges, the Logbook leads with **Merged**, and the earlier hand-back is history under it.
+Once the pull request merges, the Logbook leads with **Merged** and asks nothing of you. An earlier hand-back is history, told in the **Summary**.
 
 A program can read the hand-back's record as [`HandedReview`](reference/package-run.md#handedreview), from [`@nonameolsson/nightjar/run`](reference/package-run.md).
 

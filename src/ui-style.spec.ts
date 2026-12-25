@@ -694,7 +694,9 @@ describe('the page stylesheet', () => {
 
 	it('fits the Logbook’s Summary to a phone: a long title or reason breaks in its row, the figures wrap between them, and the smooth Tickets’ line is a finger tall', () => {
 		const line = (start: string) => STYLE.split('\n').find((l) => l.startsWith(start)) ?? '';
-		expect(line('.lb-body .lb-row {')).toContain('min-width: 0; overflow-wrap: anywhere;');
+		expect(line('.lb-body .lb-story .lb-row {')).toContain(
+			'min-width: 0; overflow-wrap: anywhere;'
+		);
 		expect(line('.lb-body .lb-figures > span {')).toContain('white-space: nowrap;');
 		// a problem left is told from one solved by its weight as by its ink
 		expect(line('.lb-body .lb-told strong {')).toContain('color: var(--ink); font-weight: 600;');
@@ -1083,17 +1085,23 @@ describe('the page stylesheet', () => {
 		expect(lists).not.toMatch(/border-radius|box-shadow|background/);
 	});
 
-	it('draws a merged Feature’s Logbook banner as nobody’s move: no wash, the Hairline its edge, the history in a fold of Muted text', () => {
-		const rules = [...STYLE.matchAll(/^\.lb-standing\.lb-merged \{([^}]*)\}$/gm)].map((m) => m[1]);
-		expect(rules.join(';')).toContain('flex-direction: column');
-		// it comes after the banner's wash, so the plain Paper wins
+	it('draws a merged Feature’s status box as nobody’s move: no wash, the Hairline its edge', () => {
+		// it comes after the box's wash, so the plain Paper wins
 		const wash = STYLE.indexOf('.lb-standing { background: color-mix(');
 		const plain = STYLE.indexOf(
 			'.lb-standing.lb-merged { background: var(--bg); border-color: var(--line); }'
 		);
 		expect(wash).toBeGreaterThan(-1);
 		expect(plain).toBeGreaterThan(wash);
-		expect(STYLE).toMatch(/^\.lb-was summary \{[^}]*color: var\(--muted\);/m);
+	});
+
+	it('gives the status box’s button and the five tabs a finger’s height on a phone, and room on one row at 390px', () => {
+		const phone = STYLE.slice(STYLE.indexOf('@media (max-width: 760px)'));
+		expect(phone).toMatch(
+			/\.lb-standing \.lb-do :is\(a, button\)\.act, \.lb-standing \.lb-do button\.fact, \.lb-body \.lb-tabs \[role="tab"\][^{]*\{ min-height: 44px; \}/
+		);
+		const small = STYLE.slice(STYLE.indexOf('@media (max-width: 480px)'));
+		expect(small).toMatch(/\.lb-body \.lb-tabs \{ flex-wrap: wrap; gap: 0; \}/);
 	});
 
 	it('gives every view’s sidebar entry a drawn icon, so none falls back to a filled square', () => {

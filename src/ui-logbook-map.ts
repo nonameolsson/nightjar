@@ -19,8 +19,6 @@ import { stepOf, type StepModel } from './ui-logbook-step.js';
 import { stepDrawing, stepSaid, stepStack } from './ui-logbook-step-map.js';
 import type { View } from './ui-views.js';
 import { AXIS_NAMES } from './prompt.js';
-import { handbookHref } from './handbook/handbook.js';
-import { slug } from './handbook/reader.js';
 import { GO_AFTER_REPLY, handedForReview, reviewChoices } from './review-choices.js';
 import type { Building } from './status.js';
 import type { HandedReview, OpenChoice, OpenIssue, ReviewRounds } from './status-shape.js';
@@ -39,15 +37,16 @@ import { dollars, elapsed, KIND_TEXT, ordinal } from './view-text.js';
 import { factChip } from './ui-pull-facts.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
 import type { SentReply } from './ui-reply.js';
+import { goWaitsFor, heldGoHtml, stepFiles, stepIssues, stepName } from './ui-feature.js';
 import {
-	goWaitsFor,
-	heldGoHtml,
-	personsOf,
-	stepFiles,
-	stepIssues,
-	stepName,
-	type Settled
-} from './ui-feature.js';
+	atFeedbackLimit,
+	hasChoices,
+	picksAreEnough,
+	stepStands,
+	type CallMade,
+	type Settled,
+	type StepState
+} from './step-state.js';
 import { stepWhy } from './step-words.js';
 import { fileDiffHref } from './ui-links.js';
 import type { TripwireCall } from './tripwires.js';
@@ -1169,7 +1168,7 @@ export function runCard(parts: readonly Part[], entries: EntriesHtml, from?: Vie
 	]);
 }
 
-// How each end of a Build draws on the standing line: the mark of the part it is nearest to.
+// How each end of a Build draws in the Details tab: the mark of the part it is nearest to.
 const ENDED_MARK: Readonly<Record<Exclude<BuildState, 'queued' | 'building'>, PartState>> = {
 	draftOpened: 'done',
 	handedBack: 'handed',
@@ -1178,96 +1177,48 @@ const ENDED_MARK: Readonly<Record<Exclude<BuildState, 'queued' | 'building'>, Pa
 	paused: 'neutral'
 };
 
-// Where the build stands, as a line under the page's heading (what it says is one span, so its words and code flow as a sentence in the line's flex row): building now (led by its Tickets' ring when it has any), or how the Feature's latest Build ended, by the fold's states and the Fleet's words (`latest`, which the Fleet shows too): Draft opened, Handed back, Failed, Stopped or Paused, each with its reason. A Build handed back ends with `answer`, the Answer link the Board's card gives it. A Stranded Feature (`stranded`, the text its Board card says, as HTML) stands as waiting on the person.
-export function standingLine(
-	parts: readonly Part[],
-	latest: LatestBuild | null,
-	liveText: Html | null,
-	ring: Html | '' = '',
-	answer: Html | '' = '',
-	stranded: Html | '' = '',
-	// what the Build recorded when it handed the Feature back for its Review; the banner lists its Open issues under the headline
-	handed: HandedReview | null = null,
+// What the To settle tab holds: all a hand-back asks of the person here, which the status box's button opens (src/feature-status.ts says whether there is any). A hand-back that asks more than one move lists them all, numbered, with the Go after them, and so does a lone Tripwire, whose step holds Keep this change and Undo it (docs/adr/0066). One for its Review reads in the order it is done: the Open issues, a person's first and open, each with its Choices and where to reply, a Session's folded, and whether the branch moved since; and last the person's move, as numbered steps.
+export function settleHtml(
+	latest: LatestBuild,
 	// the Give the Go button and the place its result shows, of a page that can write; left out, the choice is only words
 	go: GoAction = {},
 	// the draft pull request as the Code host read it live: whether it conflicts with its base, and its head commit; null where the page has no read of it
 	draft: DraftRead | null = null
 ): Html {
-	if (liveText !== null) {
-		return html`<p class="lb-standing lb-is-live">${ring === '' ? stateIcon('live') : ring}<strong>Building now</strong> <span>${liveText}</span></p>`;
-	}
-	// a run that took the Feature ended without an outcome: it waits on the person, whatever its last decision says
-	if (stranded !== '' && parts.length > 0)
-		return html`<p class="lb-standing lb-is-handed">${stateIcon('handed')}<strong>Waiting on you</strong> <span>${stranded}</span></p>`;
-	if (latest === null || parts.length === 0) return html``;
-	const { state } = latest;
-	if (state === 'building') return html``;
-	const mark = ENDED_MARK[state];
-	let said = withCode(latest.reason ?? '');
-	if (state === 'draftOpened') {
-		const url = latest.pullUrl;
-		said =
-			url !== null && /^https:\/\//.test(url)
-				? html`<a class="act ext" href="${escape(url)}" target="_blank" rel="noopener noreferrer" data-place="pull">Open pull request<span class="sr"> (opens in a new tab)</span></a>`
-				: html`Draft pull request opened`;
-	}
-	// a hand-back that asks more than one move lists them all, numbered, with the Go after them, and so does a lone Tripwire, whose step holds Keep this change and Undo it (docs/adr/0066)
-	const steps = state === 'handedBack' ? (latest.handBackSteps ?? []) : [];
+	const handed = latest.handed ?? null;
+	const steps = latest.handBackSteps ?? [];
 	const loneTripwire =
 		steps.length === 1 && steps[0] !== undefined && stepFiles(steps[0]).length > 0;
-	if (steps.length > 1 || loneTripwire)
-		return stepsBanner(steps, latest.pullUrl, handed, go, draft);
-	// a Build handed back carries the Answer its Board card gives, so the fix is on the Logbook too
-	const act = state === 'handedBack' ? answer : '';
-	const headline = html`${stateIcon(mark)}<strong>${escape(BUILD_STATE_WORDS[state])}</strong>${said === '' ? '' : html` <span>${said}</span>`}${act}`;
-	// any other hand-back (a question, a note, a person's push) keeps the one line
-	if (state !== 'handedBack' || !handedForReview(latest.reason, handed))
-		return html`<p class="lb-standing lb-is-${mark}">${headline}</p>`;
 	const open = handed?.open ?? [];
-	// a hand-back for its Review says what the person must do, not the Answer the Board card gives: the reply belongs on the pull request, which each issue and the move link
-	const task = reviewTask(open, go, handed?.feedback);
-	const head =
-		task === null
-			? html`${stateIcon(mark)}<strong>${escape(BUILD_STATE_WORDS[state])}</strong>${said === '' ? '' : html` <span>${said}</span>`}`
-			: html`${stateIcon(mark)}<span class="lb-state">${escape(BUILD_STATE_WORDS[state])}</span> <strong class="lb-task">${escape(task)}</strong>`;
-	// the banner, in the order the person reads it: the headline, which says what the person must do; one Muted line of facts; the Open issues, a person's first and open, each with its Choices and where to reply, a Session's folded, and whether the branch moved since; and last the person's move, as numbered steps. A hand-back from before Open issues were recorded has the headline and the move
-	return html`<div class="lb-standing lb-has-open lb-is-${mark}"><h2 class="lb-head">${head}</h2>${factsLine(handed?.rounds, handed?.reviewUsd, latest.pullUrl)}${issuesHtml(open, latest.pullUrl, go)}${open.length === 0 ? '' : staleLine(handed?.head, draft)}${moveHtml(open, latest.pullUrl, go, draft, handed?.feedback)}</div>`;
+	const body =
+		steps.length > 1 || loneTripwire
+			? stepsHtml(steps, latest.pullUrl, handed, go, draft)
+			: html`${issuesHtml(open, latest.pullUrl, go)}${open.length === 0 ? '' : staleLine(handed?.head, draft)}${moveHtml(open, latest.pullUrl, go, draft, handed?.feedback)}`;
+	return html`<div class="lb-settle lb-is-handed">${body}</div>`;
 }
 
 // The questions the page knows a person picked on: the replies it sent, and the picks read back from the Code host
 const pickedOf = (go: GoAction) => new Set([...(go.sent?.keys() ?? []), ...(go.picked ?? [])]);
 
-// What holds or frees the Go here: a page that neither posts a pick nor reads one back holds none for a Review, and one that takes no call holds none for a Tripwire
-const settledOf = (go: GoAction): Settled => ({
+// What the person did on the steps, as the page knows it, and so what holds or frees the Go here: a page that neither posts a pick nor reads one back holds none for a Review, and one that takes no call holds none for a Tripwire
+export const settledOf = (go: GoAction): Settled => ({
 	picked: go.post === undefined && go.picked === undefined ? null : pickedOf(go),
-	called: go.tripwire === undefined ? null : new Set(go.calls?.keys())
+	called: go.tripwire === undefined ? null : new Set(go.calls?.keys()),
+	calls: go.calls ?? new Map()
 });
 
-// Where the page knows a step stands: `done`, a Review step whose every person's issue has a pick, sent from the page or read back from the Code host, or a Tripwire step whose every file the person kept; `asked`, a Tripwire step whose every file has the person's call and one of them is to undo, which the next build does before anything else; else `todo`, as the page cannot tell any other step done until the next build.
-export function stepState(
+// Where the page knows a step stands (src/step-state.ts), by the picks and calls it has
+export const stepState = (
 	step: HandBackStep,
 	open: readonly OpenIssue[],
 	go: GoAction
-): 'todo' | 'asked' | 'done' {
-	if (step.cause === 'tripwire') {
-		const calls = stepFiles(step).map((f) => go.calls?.get(f)?.call);
-		if (calls.length === 0 || calls.includes(undefined)) return 'todo';
-		return calls.every((c) => c === 'keep') ? 'done' : 'asked';
-	}
-	if (step.cause !== 'review') return 'todo';
-	const person = personsOf(step, open);
-	const picked = pickedOf(go);
-	return person.length > 0 &&
-		person.every((i) => i.question !== undefined && picked.has(i.question))
-		? 'done'
-		: 'todo';
-}
+): StepState => stepStands(step, open, { ...settledOf(go), picked: pickedOf(go) });
 
 // How a step stands, in the words its row says it
 const STEP_STANDING = { done: 'Done', asked: 'Undo on the next build' } as const;
 
-// The banner of a hand-back that asks more than one move, or a lone Tripwire (docs/adr/0066): its headline counts the steps still to do ("Waiting on you: 2 steps, then the Go"), then one Muted line of facts, then the steps, numbered in the order they are done, each opening where it is acted on, the first still to do opened; then Give the Go, last, held with its reason while a step before it is open.
-function stepsBanner(
+// The steps of a hand-back that asks more than one move, or a lone Tripwire (docs/adr/0066), numbered in the order they are done, each opening where it is acted on, the first still to do opened; then Give the Go, last, held with its reason while a step before it is open.
+function stepsHtml(
 	steps: readonly HandBackStep[],
 	pullUrl: string | null,
 	handed: HandedReview | null,
@@ -1276,12 +1227,6 @@ function stepsBanner(
 ): Html {
 	const open = handed?.open ?? [];
 	const states = steps.map((s) => stepState(s, open, go));
-	const left = states.filter((s) => s === 'todo').length;
-	const task =
-		left === 0
-			? 'Ready for the Go'
-			: `Waiting on you: ${left === 1 ? '1 step' : `${String(left)} steps`}, then the Go`;
-	const head = html`${stateIcon(ENDED_MARK.handedBack)}<span class="lb-state">${escape(BUILD_STATE_WORDS.handedBack)}</span> <strong class="lb-task">${escape(task)}</strong>`;
 	const first = states.indexOf('todo');
 	const rows = steps.map((s, i) => {
 		const body = stepBody(s, open, pullUrl, go, handed, draft);
@@ -1289,7 +1234,7 @@ function stepsBanner(
 		const standing = state === 'todo' ? causeWords(s.cause).label : STEP_STANDING[state];
 		return html`<li data-step="${state}" data-cause="${s.cause}"><details name="lb-hsteps" data-key="${escape(`lb-hstep-${String(i + 1)}`)}"${i === first ? html` open` : html``}><summary><span class="lb-ix" aria-hidden="true"><span>${i + 1}</span>${CHECK_SVG}</span><span class="lb-q">${withCode(stepName(s, open))}</span><span class="lb-st">${escape(standing)}</span></summary><div class="lb-row">${body}</div></details></li>`;
 	});
-	return html`<div class="lb-standing lb-has-open lb-has-steps lb-is-${ENDED_MARK.handedBack}"><h2 class="lb-head">${head}</h2>${factsLine(handed?.rounds, handed?.reviewUsd, pullUrl)}<ol class="lb-list lb-hsteps" aria-label="Your steps, in order">${joinHtml(rows)}</ol>${goAfterSteps(steps, open, go)}</div>`;
+	return html`<ol class="lb-list lb-hsteps" aria-label="Your steps, in order">${joinHtml(rows)}</ol>${goAfterSteps(steps, open, go)}`;
 }
 
 // Where a step is acted on, as its row opens to: a Review's Open issues for the person, each with its Choices and where to reply, and whether the branch moved since; each file a Tripwire guards, linked to its change on the pull request; else what its Cause asks.
@@ -1389,59 +1334,10 @@ function goAfterSteps(
 	return html`<section class="lb-move" aria-labelledby="lb-move"><h3 class="lb-label" id="lb-move">Then the Go</h3><ul class="lb-steps lb-one" aria-label="Then the Go">${step}</ul>${result}</section>`;
 }
 
-// What a hand-back for its Review asks of the person, as the headline's bold clause says it: pick a Choice on (or settle) the Open issues that are theirs; else, every one a Session's, give the Go so one fixes them, or that the next build does where the Go is on; null with no Open issue recorded, so the headline keeps the Build's reason.
-function reviewTask(
-	open: readonly OpenIssue[],
-	go: GoAction,
-	feedback?: ReviewRounds
-): string | null {
-	const count = (n: number) => (n === 1 ? '1 Open issue' : `${String(n)} Open issues`);
-	const person = open.filter((i) => i.fix === 'person');
-	// every reply sent from the page: what is left is what moves the Feature on
-	if (person.length > 0 && allSent(person, go))
-		return replyIsEnough(person, go, feedback)
-			? 'Replies sent: a Feedback round starts next'
-			: go.on === true
-				? 'Replies sent: the next build acts on them'
-				: 'Replies sent: give the Go';
-	if (person.length > 0) {
-		// the headline counts down: an issue whose pick the page sent is no longer the person's to do
-		const left = person.filter((i) => !sentFrom(i, go));
-		const picks = left.filter(hasChoices).length;
-		if (picks === left.length) return `Pick a Choice for ${count(left.length)}`;
-		if (picks === 0)
-			return left.length === 1
-				? 'Settle 1 Open issue in its Review thread'
-				: `Settle ${count(left.length)} in their Review threads`;
-		// some to pick and some to answer in words: the headline counts each, so neither kind hides behind the other
-		return `Settle ${count(left.length)}: ${String(picks)} to pick, ${String(left.length - picks)} to answer`;
-	}
-	if (open.length === 0) return null;
-	return go.on === true
-		? `The next build takes ${count(open.length)}: the Go is on`
-		: `Give the Go so a Session fixes ${count(open.length)}`;
-}
-
-const hasChoices = (issue: OpenIssue) => issue.choices !== undefined && issue.choices.length > 0;
-
-// Whether the reply alone moves the Feature on: a `--watch` run is on, the Go is not, and every person's issue has Choices, so each reply can pick one and a Feedback round starts by itself once each has its pick (GLOSSARY.md, Feedback round). An issue with no Choices has no pick to make, so its reply waits for a Go.
-const replyIsEnough = (person: readonly OpenIssue[], go: GoAction, feedback?: ReviewRounds) =>
-	go.watching === true &&
-	go.on !== true &&
-	person.length > 0 &&
-	person.every(hasChoices) &&
-	!atFeedbackLimit(feedback);
-
-// The pull request has had every automatic Feedback round it may (`limits.feedbackRounds`), so picks start no round and only a Go acts on them
-const atFeedbackLimit = (feedback?: ReviewRounds) =>
-	feedback !== undefined && feedback.used >= feedback.limit;
-
 // Each of the person's Open issues has a reply the page posted
-// Whether the page sent the pick on this issue already
-const sentFrom = (issue: OpenIssue, go: GoAction) =>
-	go.post !== undefined && postable(issue) && go.sent?.has(issue.question) === true;
 const allSent = (person: readonly OpenIssue[], go: GoAction) =>
-	person.every((i) => sentFrom(i, go));
+	person.every((i) => go.post !== undefined && postable(i) && go.sent?.has(i.question) === true);
+
 // The pull request of the Feature merged, as the Code host's read says (the Board's Merged Standing)
 export interface MergedPull {
 	readonly url: string;
@@ -1449,49 +1345,7 @@ export interface MergedPull {
 	readonly at: string;
 }
 
-// How a Feature's last build ended, as history under its merge
-const ENDED_WORDS = {
-	handedBack: 'was handed back',
-	failed: 'failed',
-	stopped: 'was stopped',
-	paused: 'paused'
-} as const satisfies Readonly<
-	Record<Exclude<BuildState, 'queued' | 'building' | 'draftOpened'>, string>
->;
-
-// The standing line of a Feature whose pull request merged: the merge leads, as the Board says it, and how the last build ended is history under it, with no choice left to make. A hand-back for its Review keeps its Open issues in a fold.
-export function mergedLine(
-	merged: MergedPull,
-	latest: LatestBuild | null,
-	handed: HandedReview | null = null
-): Html {
-	const link = /^https:\/\//.test(merged.url)
-		? html` <a class="ext" href="${escape(merged.url)}" target="_blank" rel="noopener noreferrer">${escape(merged.url.replace(/^https:\/\//, ''))}</a>`
-		: '';
-	const head = html`<p class="lb-head">${stateIcon('done')}<strong>Merged</strong> <span>${stampHtml(merged.at)}${link}</span></p>`;
-	const state = latest?.state;
-	// a build that opened its draft, or one the page knows nothing of, left nothing to tell
-	if (state === undefined || state === 'draftOpened' || state === 'building')
-		return html`<div class="lb-standing lb-merged lb-is-done">${head}</div>`;
-	const words = ENDED_WORDS[state];
-	// the reason reads on inside the sentence: no stop of its own, and a lower-case start unless it opens with a name
-	const told = (latest?.reason ?? '').trim().replace(/[\s.]+$/, '');
-	const reason =
-		told === ''
-			? ''
-			: html`: ${withCode(/^[A-Z][a-z]/.test(told) ? told.charAt(0).toLowerCase() + told.slice(1) : told)}`;
-	const open =
-		state === 'handedBack' && handedForReview(latest?.reason ?? null, handed)
-			? (handed?.open ?? [])
-			: [];
-	const issues =
-		open.length === 0
-			? ''
-			: html`<details class="lb-was"><summary>${open.length === 1 ? 'The Open issue' : html`The ${open.length} Open issues`} it left</summary>${openIssuesHtml(open)}</details>`;
-	return html`<div class="lb-standing lb-merged lb-is-done">${head}<p class="lb-note">Before it merged, its last build ${words}${reason}.</p>${issues}</div>`;
-}
-
-// The person's move, under its heading, as numbered steps in the order they are done (DESIGN.md, The One Button Rule): reply to a person's Open issues, where any is open; merge the base in, where the draft conflicts with it; then give the Go, the one button where the page offers it, drawn quiet after a reply step, as a Go before the reply only raises the issue again. Where the reply alone moves the Feature on (`replyIsEnough`) the last step says so instead, with no button. Where the Go is on already the step says the next run takes it; where the page cannot write to the Tracker, its name links to the Feature there. The other ways to finish fold under "Other ways to finish it".
+// The person's move, under its heading, as numbered steps in the order they are done (DESIGN.md, The One Button Rule): reply to a person's Open issues, where any is open; merge the base in, where the draft conflicts with it; then give the Go, the one button where the page offers it, drawn quiet after a reply step, as a Go before the reply only raises the issue again. Where the reply alone moves the Feature on (`picksAreEnough`) the last step says so instead, with no button. Where the Go is on already the step says the next run takes it; where the page cannot write to the Tracker, its name links to the Feature there. The other ways to finish fold under "Other ways to finish it".
 function moveHtml(
 	open: readonly OpenIssue[],
 	pullUrl: string | null,
@@ -1571,7 +1425,7 @@ function moveHtml(
 			)
 		);
 	const label = 'Give the Go';
-	if (replyIsEnough(person, go, feedback))
+	if (picksAreEnough(person, go, feedback))
 		steps.push(
 			step(
 				html`<strong>Nightjar takes it from there</strong>`,
@@ -1632,33 +1486,6 @@ function moveHtml(
 	return html`<section class="lb-move" aria-labelledby="lb-move"><h3 class="lb-label" id="lb-move">Your move</h3>${list}${more}${result}</section>`;
 }
 
-// The Logbook Article's section on a hand-back, which the facts line's "How this works" opens
-const HOW_HREF = handbookHref(
-	'logbook',
-	slug('When a build hands a Feature back, and when it merges')
-);
-
-// One Muted line of facts under the headline: the draft pull request by its number, "Review rounds: 2 of 2", what this run's Review cost (a fact and no forecast), each left out where the hand-back recorded none, and How this works.
-function factsLine(
-	rounds: ReviewRounds | undefined,
-	reviewUsd: number | undefined,
-	pullUrl: string | null
-): Html {
-	const facts: Html[] = [];
-	if (pullUrl !== null && /^https:\/\//.test(pullUrl)) {
-		const number = /(\d+)\/?$/.exec(pullUrl)?.[1];
-		facts.push(
-			html`<a class="ext" href="${escape(pullUrl)}" target="_blank" rel="noopener noreferrer" data-place="pull">${escape(number === undefined ? 'Pull request' : `Pull request #${number}`)}<span class="sr"> (opens in a new tab)</span></a>`
-		);
-	}
-	if (rounds !== undefined)
-		facts.push(html`<span>Review rounds: ${rounds.used} of ${rounds.limit}</span>`);
-	if (reviewUsd !== undefined)
-		facts.push(html`<span>Review cost ${escape(dollars(reviewUsd))}</span>`);
-	facts.push(html`<a href="${escape(HOW_HREF)}">How this works</a>`);
-	return html`<p class="lb-facts">${joinHtml(facts)}</p>`;
-}
-
 // The Open issues by who clears them, each group in the Review's order: a person's first, under their heading, each with its Choices and where to reply, the first two open and the rest folded; a Session's folded, as Give the Go hands them to one.
 function issuesHtml(open: readonly OpenIssue[], pullUrl: string | null, go: GoAction = {}): Html {
 	const person = open.filter((i) => i.fix === 'person');
@@ -1676,7 +1503,7 @@ function issuesHtml(open: readonly OpenIssue[], pullUrl: string | null, go: GoAc
 	return html`${yours}${sessions}`;
 }
 
-// What the Feature page's banner holds of Give the Go: its button where the Fleet offers it now, and where a press's result shows
+// What the Feature page holds of Give the Go and of a hand-back's steps: its button where the Fleet offers it now, and where a press's result shows
 export interface GoAction {
 	readonly button?: Html | '';
 	readonly result?: Html | '';
@@ -1698,38 +1525,15 @@ export interface GoAction {
 	readonly calls?: ReadonlyMap<string, CallMade>;
 }
 
-// A person's call on a Tripwire's file, as the Feature page shows it: keep or undo, who made it and when
-export interface CallMade {
-	readonly call: TripwireCall;
-	readonly by: string;
-	readonly at: string;
-}
-
-// The words for who clears an Open issue, where its list does not group them (the merged fold).
-const FIX_WORDS: Readonly<Record<OpenIssue['fix'], string>> = {
-	agent: 'a Session should fix it',
-	person: 'a person must settle it'
-};
-
-// Each Open issue, in the Review's order: its axis, its text, and its file and line where it has them, and who clears it where the list does not say.
-function openIssuesHtml(
-	open: readonly OpenIssue[],
-	// the list's name; the banner's groups name who clears their issues, so only the merged fold, which keeps them in one list, says it of each
-	label = 'Open issues',
-	// the draft pull request, where a person's issue whose thread the hand-back did not record is replied to
-	pullUrl: string | null = null
-): Html {
-	const grouped = label !== 'Open issues';
+// Each Open issue a Session can fix, in the Review's order: its axis, its text, and its file and line where it has them
+function openIssuesHtml(open: readonly OpenIssue[], label: string): Html {
 	const item = (issue: OpenIssue) => {
 		const where =
 			issue.path === undefined
 				? ''
 				: html` <code>${escape(issue.line === undefined ? issue.path : `${issue.path}:${String(issue.line)}`)}</code>`;
 		const axis = issue.axis === undefined ? '' : html`<b>${escape(AXIS_NAMES[issue.axis])}</b> `;
-		const who = grouped ? '' : html` <small>${escape(FIX_WORDS[issue.fix])}</small>`;
-		const picks = grouped ? choicesOf(issue.choices) : '';
-		const reply = grouped && issue.fix === 'person' ? replyLine(issue, pullUrl) : '';
-		return html`<li>${axis}${escape(issue.text)}${where}${who}${picks}${reply}</li>`;
+		return html`<li>${axis}${escape(issue.text)}${where}${choicesOf(issue.choices)}</li>`;
 	};
 	return html`<ul class="lb-open" aria-label="${escape(label)}">${joinHtml(open.map(item))}</ul>`;
 }
@@ -1847,7 +1651,7 @@ function replyLine(issue: OpenIssue, pullUrl: string | null, inline = false): Ht
 		: html`<p class="lb-reply">${to(where)}, in your own words<span class="sr">.</span></p>`;
 }
 
-// What the page's live read of the draft pull request tells the banner. `conflict` is set only where the Code host said the draft conflicts with its base; a Code host that cannot tell leaves it out, as it leaves out `head`.
+// What the page's live read of the draft pull request tells the To settle tab. `conflict` is set only where the Code host said the draft conflicts with its base; a Code host that cannot tell leaves it out, as it leaves out `head`.
 export interface DraftRead {
 	readonly conflict?: true;
 	readonly head?: string;

@@ -41,7 +41,7 @@ import {
 	reviewOutcome
 } from './logbook-text.js';
 import { AXIS_NAMES } from './prompt.js';
-import { firstOpenIssueLine } from './review-choices.js';
+import { firstOpenIssueLine, handedForReview } from './review-choices.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
 import {
 	escape,
@@ -81,7 +81,8 @@ import {
 	queuedOnly,
 	readBuilds,
 	type Build,
-	type BuildState
+	type BuildState,
+	type LatestBuild
 } from './builds.js';
 import type { EndedIn } from './ended-in.js';
 import { capsOf } from './session-cap.js';
@@ -312,8 +313,8 @@ import {
 	partsOf,
 	runCard,
 	stateIcon,
-	standingLine,
-	mergedLine,
+	settledOf,
+	settleHtml,
 	withMerge,
 	standingOf as partStandingOf,
 	type DraftRead,
@@ -322,7 +323,8 @@ import {
 } from './ui-logbook-map.js';
 import { featureSummary } from './feature-summary.js';
 import { summaryHtml, ticketsKnown } from './ui-logbook-summary.js';
-import { tabsHtml, TABS_SCRIPT } from './ui-logbook-tabs.js';
+import { statusHtml, type StatusParts } from './ui-logbook-status.js';
+import { tabsHtml, TABS_SCRIPT, type LogbookTab } from './ui-logbook-tabs.js';
 import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
 import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
 import { MAP_SCRIPT, progressRing } from './ui-map.js';
@@ -454,7 +456,7 @@ export interface UiOptions {
 	readonly limits?: () => FleetLimits;
 	// what Give the Go and Take over put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
 	readonly signals?: () => Promise<SignalWriter>;
-	// what a person's pick on one of their Open issues is posted with, as their reply on the pull request (docs/adr/0054), else why the Code host cannot; left out, the banner only links where to reply and the page posts nothing
+	// what a person's pick on one of their Open issues is posted with, as their reply on the pull request (docs/adr/0054), else why the Code host cannot; left out, the To settle tab only links where to reply and the page posts nothing
 	readonly replies?: () => Promise<ReplyPoster | string>;
 	// what the page ticks a Hand-back step in the Feature's Status note with, once a person's pick or Keep or Undo is recorded (docs/adr/0066); left out, the page leaves the note to `--watch`
 	readonly notes?: () => Promise<Ticking['tracker']>;
@@ -2856,7 +2858,7 @@ function moveFacts(
 	];
 }
 
-// What the person has done on a hand-back's steps, as the Feature page's banner takes it: the picks and calls the page knows, and where a press of Keep this change or Undo it posts
+// What the person has done on a hand-back's steps, as the Feature page takes it: the picks and calls the page knows, and where a press of Keep this change or Undo it posts
 const actsOn = (card: FeatureCard, settled: Settled | undefined, links: Links): GoAction => ({
 	...(settled?.picked == null ? {} : { picked: settled.picked }),
 	...(settled?.calls === undefined ? {} : { calls: settled.calls }),
@@ -3477,20 +3479,14 @@ function remedyText(card: WaitingCard, u: Unblock | null): string {
 		: 'Nightjar reached something only a person can do: do it, then give the Go again.';
 }
 
-// The actions the Board's Waiting card gives a Feature, by its Cause, for its Logbook page's Waiting on you line, where no drawer opens; none where it has none (a Tracker not read)
-export function answerOf(
-	feature: string,
-	view: FactoryView,
-	links: Links,
-	tracker?: TrackerLists
-): Html {
-	const card = waitingCardOf(feature, view, tracker);
-	if (card === undefined) return html``;
-	const at = { opens: false, ...(card.pull === undefined ? {} : { pull: card.pull.url }) };
-	return waitingAction(card, unblock(card, links), links, at);
+// The Feature or Ticket whose question or fix waits on the Tracker, for the Logbook page's status box: the one the Board's card sends to, and nothing where the page cannot link to it
+function asksAt(card: WaitingCard, links: Links): StatusParts['asks'] {
+	const id = unblock(card, links)?.target ?? card.id;
+	const url = links.issue(id);
+	return url === null ? undefined : { id, url, name: onTracker(links) };
 }
 
-// The Feature on the Tracker, for the banner's Give the Go where the page writes nothing: nothing where the Tracker has no page for it
+// The Feature on the Tracker, for the Logbook page's Give the Go where the page writes nothing: nothing where the Tracker has no page for it
 const trackerOf = (feature: string, links: Links): GoAction => {
 	const url = links.issue(feature);
 	return url === null || links.tracker === null ? {} : { tracker: { url, name: links.tracker } };
@@ -3503,13 +3499,6 @@ function waitingCardOf(
 	tracker?: TrackerLists
 ): WaitingCard | undefined {
 	return features(view, listsOf(view, tracker, false)).waiting.find((c) => c.id === feature);
-}
-
-// What a Stranded Feature's Logbook page says of it: the sentence its Board card says, and the last thing the run that took it recorded; nothing for a Feature that is not Stranded
-function strandedLine(feature: string, view: FactoryView, tracker?: TrackerLists): Html {
-	const card = waitingCardOf(feature, view, tracker);
-	if (card?.answer?.stranded === undefined) return html``;
-	return escape(waitingSaid(card, ': '));
 }
 
 // The label of a waiting Feature: a button that opens the steps to unblock it, when the page knows them
@@ -5778,6 +5767,34 @@ function buildingNow(view: FactoryView, feature: string, from?: View): Html {
 	return html`<li class="live"><p><span class="label">Building now</span> ${stepLine(doing)} ${sessionLink(doing.session, undefined, false, from)}</p></li>`;
 }
 
+// The Fleet's Give the Go on the Feature's own page, whose second press asks, where a Go now would miss what comes before it, whether that is done
+function goButton(
+	feature: string,
+	last: LatestBuild | undefined,
+	sent: ReadonlyMap<string, SentReply>,
+	read: OpenFact | undefined
+): Html | '' {
+	// a Go before the person's reply only raises their issue again
+	const unanswered = last?.handed?.open?.some(
+		(i) =>
+			i.fix === 'person' &&
+			(i.question === undefined ||
+				(!sent.has(i.question) && read?.picked?.includes(i.question) !== true))
+	);
+	// a Tripwire has its two calls on this page, so its Go asks nothing more
+	const [step, ...more] = last?.handBackSteps ?? [];
+	const held =
+		step === undefined || more.length > 0 || step.cause === 'tripwire'
+			? undefined
+			: GO_ASKS[step.cause];
+	return sessionActionsHtml(
+		feature,
+		['giveGo'],
+		handedForReview(last?.reason ?? null, last?.handed ?? null),
+		unanswered === true ? GO_BEFORE_REPLY : held
+	);
+}
+
 // What the Logbook page shows, which each event brings again while the Feature builds.
 export function logbookMain(
 	book: LogbookView,
@@ -5786,13 +5803,13 @@ export function logbookMain(
 	summaryOf: (session: LoggedSession) => SessionView['lines'] = sessionSummary,
 	// the Tracker's lists: its last read names a Feature .factory/ has no title for
 	tracker?: TrackerLists,
-	// the Fleet's actions offered on the Feature's latest Build now: Give the Go is the banner's one button where it is among them; left out, the page writes nothing to the Tracker, and the banner has no button
+	// the Fleet's actions offered on the Feature's latest Build now: the page draws Give the Go where it is among them; left out, the page writes nothing to the Tracker and links to the Feature there
 	actions?: readonly FleetAction[],
-	// the pull requests as the Code host's last read left them: the banner of a Feature handed back for its Review says from it whether the draft conflicts, and whether its branch moved
+	// the pull requests as the Code host's last read left them: whether the draft conflicts, whether its Pull checks are red, and whether its branch moved since a hand-back
 	code?: PullsView,
-	// the Feature has the Go, as the Fleet's last read of the Tracker says: the banner then offers no Give the Go and says the next run builds it
+	// the Feature has the Go, as the Fleet's last read of the Tracker says: the page then offers no Give the Go and says the next run builds it
 	goOn = false,
-	// the page posts a person's pick on their Open issues as their reply (docs/adr/0054): the banner draws each one's Choices as a form
+	// the page posts a person's pick on their Open issues as their reply (docs/adr/0054): To settle draws each one's Choices as a form
 	canReply = false,
 	// the replies the page posted on the Feature's Open issues, by question (`.factory/replies.json`), so the form says what it sent
 	sent: ReadonlyMap<string, SentReply> = new Map(),
@@ -5881,7 +5898,7 @@ export function logbookMain(
 				};
 	// the Code host says the pull request merged: the Board stands the Feature in Merged, and the page leads with it, whatever the last build left
 	const settled = pullUrl == null ? undefined : code?.cache?.settled[pullUrl];
-	// the person's calls on the Tripwires of the hand-back the banner shows, and where the page posts one
+	// the person's calls on the Tripwires of the last hand-back, and where the page posts one
 	const calls = {
 		calls: callsOf(book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []))),
 		...(canCall && actions !== undefined
@@ -5894,59 +5911,28 @@ export function logbookMain(
 		doing === null && settled?.state === 'merged' && pullUrl != null
 			? { url: pullUrl, at: settled.at }
 			: null;
-	const standing =
-		merged !== null
-			? mergedLine(
-					merged,
-					view.latest?.get(book.feature) ?? null,
-					view.latest?.get(book.feature)?.handed ?? null
-				)
-			: standingLine(
-					parts,
-					view.latest?.get(book.feature) ?? null,
-					doing === null
-						? null
-						: html`${stepLine(doing)} ${sessionLink(doing.session, undefined, false, links.from)}`,
-					doing === null ? html`` : ticketsRing(doing.tickets ?? []),
-					answerOf(book.feature, view, links, tracker),
-					strandedLine(book.feature, view, tracker),
-					view.latest?.get(book.feature)?.handed ?? null,
-					actions === undefined
-						? // a page that cannot write to the Tracker points to the Feature there, where the Go is given
-							{ ...trackerOf(book.feature, links), ...calls, ...picks }
-						: {
-								...calls,
-								...picks,
-								button:
-									actions.includes('giveGo') && !goOn
-										? sessionActionsHtml(
-												book.feature,
-												['giveGo'],
-												true,
-												// a Go before the person's reply only raises their issue again, so its second press asks whether they replied
-												view.latest
-													?.get(book.feature)
-													?.handed?.open?.some(
-														(i) =>
-															i.fix === 'person' &&
-															(i.question === undefined ||
-																(!sent.has(i.question) &&
-																	read?.picked?.includes(i.question) !== true))
-													) === true
-													? GO_BEFORE_REPLY
-													: undefined
-											)
-										: '',
-								on: goOn,
-								// a `--watch` run, waiting or building, starts a Feedback round by itself once each person's issue has its pick
-								watching: ['idle', 'watching'].includes(runState(view)),
-								...(canReply
-									? { post: `/features/${encodeURIComponent(book.feature)}/reply`, sent }
-									: {}),
-								result: SESSION_ACTION_RESULT
-							},
-					draftRead
-				);
+	const folded = buildsIn(book, doing === null ? null : aliveOf(doing));
+	const last = folded.at(-1);
+	const card = waitingCardOf(book.feature, view, tracker);
+	const { tracker: onIt } = trackerOf(book.feature, links);
+	const go: GoAction =
+		actions === undefined
+			? // a page that cannot write to the Tracker points to the Feature there, where the Go is given
+				{ ...(onIt === undefined ? {} : { tracker: onIt }), ...calls, ...picks }
+			: {
+					...calls,
+					...picks,
+					button:
+						actions.includes('giveGo') && !goOn ? goButton(book.feature, last, sent, read) : '',
+					on: goOn,
+					// a `--watch` run, waiting or building, starts a Feedback round by itself once each person's issue has its pick
+					watching: ['idle', 'watching'].includes(runState(view)),
+					...(canReply
+						? { post: `/features/${encodeURIComponent(book.feature)}/reply`, sent }
+						: {}),
+					result: SESSION_ACTION_RESULT
+				};
+	const asks = card === undefined ? undefined : asksAt(card, links);
 	const about = aboutCard(
 		book,
 		stampHtml,
@@ -5966,24 +5952,75 @@ export function logbookMain(
 			html` `
 		)
 	);
-	const folded = buildsIn(book, doing === null ? null : aliveOf(doing));
 	const builds = buildsCard(folded);
 	const { waiting = [], queue = [] } = tracker?.last ?? {};
-	const story = featureSummary({
+	const { status, ...story } = featureSummary({
 		builds: folded,
 		entries: book.record?.entries ?? [],
 		lines: book.record?.lines ?? [],
 		merged: merged !== null,
-		...ticketsKnown(book.feature, title, view, [...waiting, ...queue])
+		...ticketsKnown(book.feature, title, view, [...waiting, ...queue]),
+		page: {
+			stranded: card?.answer?.stranded === undefined ? undefined : waitingSaid(card, ': '),
+			go: goOn
+				? 'on'
+				: go.button !== undefined && go.button !== ''
+					? 'offered'
+					: // the Fleet offers no Go, yet the Board says the Feature waits for one
+						onIt !== undefined && (actions === undefined || card !== undefined)
+						? 'elsewhere'
+						: undefined,
+			watching: go.watching,
+			asks: asks !== undefined,
+			settled: settledOf(go),
+			pull:
+				read === undefined
+					? undefined
+					: {
+							published: read.draft === false,
+							conflict: read.conflict,
+							red: read.checks === 'red',
+							changes: read.changes,
+							head: read.head
+						}
+		}
 	});
+	const box =
+		status === null
+			? html``
+			: statusHtml(status, {
+					...(doing === null
+						? {}
+						: {
+								ring: ticketsRing(doing.tickets ?? []),
+								doing: html`${stepLine(doing)} ${sessionLink(doing.session, undefined, false, links.from)}`
+							}),
+					...(merged === null ? {} : { mergedAt: stampHtml(merged.at) }),
+					go: go.button ?? '',
+					tracker: onIt,
+					asks,
+					result: go.result ?? ''
+				});
+	const settle: LogbookTab[] =
+		status === null || status.toSettle === 0 || last === undefined
+			? []
+			: [
+					{
+						name: 'settle',
+						label: 'To settle',
+						count: status.toSettle,
+						body: settleHtml(last, go, draftRead)
+					}
+				];
 	return joinHtml([
 		head,
 		// over the tabs, so a gap shows whichever is open
 		lost,
 		note,
-		standing,
+		box,
 		tabsHtml([
 			{ name: 'summary', label: 'Summary', body: summaryHtml(story) },
+			...settle,
 			{
 				name: 'map',
 				label: 'Map',
@@ -6489,7 +6526,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			surveyNow()
 		);
 	};
-	// The Fleet's actions on the Feature's latest Build in the repo at `at`, as the Fleet draws them now: only Give the Go, the one button of the Feature page's banner. Undefined where the page writes nothing to the Tracker; none for a Feature with no Build there, or a repo the Fleet does not list.
+	// The Fleet's actions on the Feature's latest Build in the repo at `at`, as the Fleet draws them now: only Give the Go, as the Feature page offers no other. Undefined where the page writes nothing to the Tracker; none for a Feature with no Build there, or a repo the Fleet does not list.
 	const featureActions = (at: string, feature: string): FleetAction[] | undefined => {
 		if (o.signals === undefined) return undefined;
 		const { repos, goes } = fleetRead();
@@ -6499,7 +6536,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		if (repo === undefined || latest === undefined) return [];
 		return buildActions(feature, latest.nth, repo, repos, goes).filter((a) => a === 'giveGo');
 	};
-	// whether the Code host takes a person's reply from the page, known once `replies` opens it at the start: until then, and where it cannot, the banner links where to reply
+	// whether the Code host takes a person's reply from the page, known once `replies` opens it at the start: until then, and where it cannot, the To settle tab links where to reply
 	let canPost = false;
 	void o.replies?.().then(
 		(host) => {

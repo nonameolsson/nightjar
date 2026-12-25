@@ -11,12 +11,12 @@ import {
 	aboutCard,
 	buildsCard,
 	callsOf,
-	mergedLine,
 	partsOf,
 	reviewSaid,
 	runCard,
-	standingLine,
+	settleHtml,
 	withMerge,
+	type DraftRead,
 	type GoAction
 } from './ui-logbook-map.js';
 import { reviewOf, stepsOf } from './ui-logbook-review.js';
@@ -1558,57 +1558,8 @@ describe('the run card', () => {
 		unended: false
 	});
 
-	it('says where the build stands: building now, or how its latest Build ended', () => {
-		const parts = partsOf(whole(), null);
-		const line = standingLine(parts, latest('draftOpened'), null);
-		expect(line).toContain('<strong>Draft opened</strong> <span><a class="act ext" ');
-		expect(line).toContain('href="https://example.test/pull/9"');
-		expect(standingLine(parts, latest('draftOpened'), html`Ticket 2 of 3`)).toContain(
-			'<strong>Building now</strong> <span>Ticket 2 of 3'
-		);
-		expect(standingLine([], latest('draftOpened'), null)).toBe('');
-		expect(standingLine(parts, null, null)).toBe('');
-	});
-
-	it('says each end by the Fleet’s words, with its reason, and never says Thrown away', () => {
-		// a Ticket thrown away which the build went on past does not end it: the Build says how it did
-		const parts = partsOf(
-			book(
-				decision({ kind: 'ticketStarted', ticket: '1' }),
-				decision({ kind: 'thrownAway', branch: null, why: 'the check stayed red', ticket: '1' })
-			),
-			null
-		);
-		for (const [state, words, reason] of [
-			['handedBack', 'Handed back', 'blocked'],
-			['failed', 'Failed', 'it broke'],
-			['stopped', 'Stopped', 'stopped by a person'],
-			['paused', 'Paused', 'the limit']
-		] as const) {
-			const line = standingLine(parts, latest(state, reason), null);
-			expect(line).toContain(`<strong>${words}</strong> <span>${reason}</span>`);
-			expect(line).not.toContain('Thrown away');
-		}
-	});
-
-	it('ends a Build handed back with the Answer its Board card gives, and no other line with it', () => {
-		const answer = html`<a class="act ext" href="https://example.test/issues/1">Answer</a>`;
-		const parts = partsOf(whole(), null);
-		const line = standingLine(parts, latest('handedBack', 'asked'), null, '', answer);
-		expect(line).toMatch(
-			/Handed back<\/strong> <span>asked<\/span><a class="act ext"[^>]*>Answer<\/a><\/p>$/
-		);
-		// a build still going, or one whose pull request opened, has no Answer to give
-		expect(standingLine(parts, latest('draftOpened'), null, '', answer)).not.toContain('Answer');
-		expect(standingLine(parts, latest('handedBack'), html`Ticket 1`, '', answer)).not.toContain(
-			'Answer'
-		);
-	});
-
 	it('lists the steps of a hand-back that asks more than one move, each by its Cause, and leaves the Go free where no question holds it', () => {
-		const parts = partsOf(whole(), null);
-		const line = standingLine(
-			parts,
+		const line = settleHtml(
 			{
 				...latest('handedBack', 'its branch trips 1 Tripwire'),
 				handBackSteps: [
@@ -1616,14 +1567,11 @@ describe('the run card', () => {
 					{ cause: 'note', workflow: 'audit' }
 				]
 			},
-			null,
-			'',
-			'',
-			'',
-			null,
 			{ tracker: { url: 'https://example.test/issues/9', name: 'GitHub' } }
 		);
-		expect(line).toContain('<strong class="lb-task">Waiting on you: 2 steps, then the Go</strong>');
+		expect(line).toContain(
+			'<div class="lb-settle lb-is-handed"><ol class="lb-list lb-hsteps" aria-label="Your steps, in order">'
+		);
 		expect(line).toContain('<span class="lb-q">Keep or undo <code>package.json</code></span>');
 		// a pull request whose address names no file: its link goes to the pull request
 		expect(line).toContain(
@@ -1643,7 +1591,6 @@ describe('the run card', () => {
 
 	// Keep this change and Undo it on a Tripwire's step (docs/adr/0066)
 	describe("a Tripwire's step", () => {
-		const parts = partsOf(whole(), null);
 		const POST = '/features/1/tripwire';
 		const tripped = {
 			...latest('handedBack', 'its branch trips 1 Tripwire'),
@@ -1651,15 +1598,12 @@ describe('the run card', () => {
 				{ cause: 'tripwire' as const, tripwires: [{ file: 'package.json', content: 'blob-1' }] }
 			]
 		};
-		const lineWith = (go: GoAction) => standingLine(parts, tripped, null, '', '', '', null, go);
+		const lineWith = (go: GoAction) => settleHtml(tripped, go);
 		const called = (call: 'keep' | 'undo') =>
 			new Map([['package.json', { call, by: 'ann', at: '2026-01-02T09:00:00.000Z' }]]);
 
 		it('lists a lone Tripwire as a step, with Keep this change and Undo it where the page posts calls', () => {
 			const line = lineWith({ tripwire: POST });
-			expect(line).toContain(
-				'<strong class="lb-task">Waiting on you: 1 step, then the Go</strong>'
-			);
 			expect(line).toContain('data-step="todo" data-cause="tripwire"');
 			expect(line).toContain(
 				'<button type="button" class="fact" data-tripwire-call="keep" data-file="package.json" data-post="/features/1/tripwire" aria-pressed="false" aria-label="Keep this change: package.json">Keep this change</button> <button type="button" class="fact" data-tripwire-call="undo" data-file="package.json" data-post="/features/1/tripwire" aria-pressed="false" aria-label="Undo it: package.json">Undo it</button>'
@@ -1677,7 +1621,6 @@ describe('the run card', () => {
 			expect(line).toContain('<span class="lb-st">Done</span>');
 			expect(line).toContain('aria-pressed="true" aria-label="Keep this change: package.json"');
 			expect(line).toContain('Kept by ann');
-			expect(line).toContain('<strong class="lb-task">Ready for the Go</strong>');
 		});
 
 		it('leaves the step to the next build once the person asked to undo it', () => {
@@ -1685,7 +1628,6 @@ describe('the run card', () => {
 			expect(line).toContain('data-step="asked" data-cause="tripwire"');
 			expect(line).toContain('<span class="lb-st">Undo on the next build</span>');
 			expect(line).toContain('Undo asked by ann');
-			expect(line).toContain('<strong class="lb-task">Ready for the Go</strong>');
 		});
 
 		it('takes the calls made since the last Build started, the latest of each file', () => {
@@ -1740,17 +1682,13 @@ describe('the run card', () => {
 		});
 
 		it('says why a step on Blocking Features waits, as it asks no question', () => {
-			const line = standingLine(
-				parts,
-				{
-					...latest('handedBack', 'its branch trips 1 Tripwire'),
-					handBackSteps: [
-						{ cause: 'question', blocking: ['471'] },
-						{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'blob-1' }] }
-					]
-				},
-				null
-			);
+			const line = settleHtml({
+				...latest('handedBack', 'its branch trips 1 Tripwire'),
+				handBackSteps: [
+					{ cause: 'question', blocking: ['471'] },
+					{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'blob-1' }] }
+				]
+			});
 			expect(line).toContain('<span class="lb-q">See to Feature #471 first</span>');
 			expect(line).toContain(
 				'<p class="lb-reply">Tickets here wait until another Feature merges.</p>'
@@ -1760,51 +1698,6 @@ describe('the run card', () => {
 
 	describe('a Feature whose pull request merged', () => {
 		const merged = { url: 'https://example.test/pull/9', at: '2026-01-02T09:00:00.000Z' };
-
-		it('leads with Merged, when, and the pull request, and says nothing more after a draft opened', () => {
-			const line = mergedLine(merged, latest('draftOpened'));
-			expect(line).toMatch(
-				/^<div class="lb-standing lb-merged lb-is-done"><p class="lb-head">.*<strong>Merged<\/strong> <span><time datetime="2026-01-02T09:00:00.000Z">/
-			);
-			expect(line).toContain('href="https://example.test/pull/9"');
-			expect(line).not.toContain('Before it merged');
-			expect(mergedLine(merged, null)).not.toContain('Before it merged');
-		});
-
-		it('says how the last build ended as history, by the words for each end', () => {
-			for (const [state, words] of [
-				['handedBack', 'was handed back'],
-				['failed', 'failed'],
-				['stopped', 'was stopped'],
-				['paused', 'paused']
-			] as const)
-				expect(mergedLine(merged, latest(state, 'why'))).toContain(
-					`<p class="lb-note">Before it merged, its last build ${words}: why.</p>`
-				);
-		});
-
-		it('folds the Open issues of a hand-back for its Review, and offers no choice', () => {
-			const handed: HandedReview = {
-				open: [
-					{ axis: 'spec', text: 'Pick a scope.', fix: 'person' },
-					{ text: 'Name it.', fix: 'agent' }
-				],
-				rounds: { used: 2, limit: 3 },
-				reviewUsd: 1.5
-			};
-			const line = mergedLine(
-				merged,
-				latest('handedBack', 'its Review still asks for changes'),
-				handed
-			);
-			expect(line).toContain(
-				'<details class="lb-was"><summary>The 2 Open issues it left</summary>'
-			);
-			expect(line).toContain('<b>Spec</b> Pick a scope.');
-			expect(line).not.toContain('lb-choices');
-			expect(line).not.toContain('Review rounds used');
-			expect(line).not.toContain('Last run');
-		});
 
 		it('ends the map with a Merged part, and draws none before a merge', () => {
 			const parts = partsOf(whole(), null);
@@ -1819,8 +1712,14 @@ describe('the run card', () => {
 	});
 
 	describe('a Build handed back for its Review', () => {
-		const parts = partsOf(whole(), null);
 		const reason = 'its Review still asks for changes';
+		// what To settle holds of a hand-back that recorded `handed`
+		const settle = (handed: HandedReview | null, go?: GoAction, draft?: DraftRead | null) =>
+			settleHtml(
+				{ ...latest('handedBack', reason), ...(handed === null ? {} : { handed }) },
+				go,
+				draft
+			);
 		const handed: HandedReview = {
 			open: [
 				{ axis: 'spec', text: 'It escapes twice.', path: 'src/marks.ts', line: 3, fix: 'agent' },
@@ -1831,7 +1730,7 @@ describe('the run card', () => {
 			head: 'abc1234',
 			reviewUsd: 5.5
 		};
-		const banner = standingLine(parts, latest('handedBack', reason), null, '', '', '', handed);
+		const banner = settle(handed);
 		const choice = (letter: string, recommended = false) => ({
 			letter,
 			label: letter,
@@ -1865,60 +1764,12 @@ describe('the run card', () => {
 			]
 		});
 
-		it('says in the headline what is the person’s to do: the Open issues that are theirs to settle', () => {
-			expect(banner).toContain(
-				'<div class="lb-standing lb-has-open lb-is-handed"><h2 class="lb-head"><svg class="wf-mark"'
-			);
-			expect(banner).toContain(
-				'<span class="lb-state">Handed back</span> <strong class="lb-task">Settle 1 Open issue in its Review thread</strong></h2>'
-			);
-			const two: HandedReview = {
-				open: [
-					{ text: 'a', fix: 'person', choices: [choice('A', true)] },
-					{ text: 'b', fix: 'person', choices: [choice('A', true)] }
-				]
-			};
-			expect(standingLine(parts, latest('handedBack', reason), null, '', '', '', two)).toContain(
-				'<strong class="lb-task">Pick a Choice for 2 Open issues</strong>'
-			);
-			// some to pick and some to answer in words: each counted
-			const mixed: HandedReview = {
-				open: [...(two.open ?? []), { text: 'c', fix: 'person' }]
-			};
-			expect(standingLine(parts, latest('handedBack', reason), null, '', '', '', mixed)).toContain(
-				'<strong class="lb-task">Settle 3 Open issues: 2 to pick, 1 to answer</strong>'
-			);
-			const words: HandedReview = {
-				open: [
-					{ text: 'c', fix: 'person' },
-					{ text: 'd', fix: 'person' }
-				]
-			};
-			expect(standingLine(parts, latest('handedBack', reason), null, '', '', '', words)).toContain(
-				'<strong class="lb-task">Settle 2 Open issues in their Review threads</strong>'
-			);
-		});
-
-		it('says in the headline that the Go lets a Session fix the rest where every Open issue is a Session’s, whatever ended the rounds', () => {
-			const ran: HandedReview = {
-				open: [{ text: 'It escapes twice.', fix: 'agent' }],
-				rounds: { used: 2, limit: 2 }
-			};
-			for (const why of [reason, 'its Review round 1 was thrown away: the check stayed red'])
-				expect(standingLine(parts, latest('handedBack', why), null, '', '', '', ran)).toContain(
-					'<strong class="lb-task">Give the Go so a Session fixes 1 Open issue</strong>'
-				);
-			expect(
-				standingLine(parts, latest('handedBack', reason), null, '', '', '', ran, { on: true })
-			).toContain(
-				'<strong class="lb-task">The next build takes 1 Open issue: the Go is on</strong>'
-			);
-		});
-
-		it('leaves the Answer link out of a hand-back for its Review, as the move links where to reply', () => {
-			const answer = html`<a class="act" href="https://example.test/issues/9">Answer</a>`;
-			const shown = standingLine(parts, latest('handedBack', reason), null, '', answer, '', handed);
-			expect(shown).not.toContain('>Answer<');
+		it('starts with the Open issues, and repeats neither the headline nor a fact of the status box', () => {
+			expect(banner).toMatch(/^<div class="lb-settle lb-is-handed"><section class="lb-issues"/);
+			expect(banner).not.toContain('<h2');
+			expect(banner).not.toContain('Handed back');
+			expect(banner).not.toContain('Review rounds:');
+			expect(banner).not.toContain('Review cost');
 		});
 
 		it('lists each Open issue by who clears it, in the Review’s order, with its axis, text, file and line', () => {
@@ -1946,7 +1797,7 @@ describe('the run card', () => {
 
 		it('folds a Session’s issues under what the Review still asks for when no issue is a person’s', () => {
 			const all: HandedReview = { open: [{ text: 'It escapes twice.', fix: 'agent' }] };
-			const line = standingLine(parts, latest('handedBack', reason), null, '', '', '', all);
+			const line = settle(all);
 			expect(line).toContain('<summary>What the Review still asks for: 1 Open issue</summary>');
 			expect(line).not.toContain('For you to settle');
 		});
@@ -1955,7 +1806,7 @@ describe('the run card', () => {
 			const many: HandedReview = {
 				open: ['one', 'two', 'three', 'four'].map((text) => ({ text, fix: 'person' as const }))
 			};
-			const line = standingLine(parts, latest('handedBack', reason), null, '', '', '', many);
+			const line = settle(many);
 			for (const [at, text] of ['one', 'two', 'three', 'four'].entries()) {
 				expect(line).toContain(`<span>${String(at + 1)}</span>`);
 				expect(line).toContain(`<span class="lb-q">${text}</span>`);
@@ -1967,7 +1818,7 @@ describe('the run card', () => {
 		});
 
 		it('lists a person’s issue’s Choices under it, its letter, label, the recommended one marked, and what follows', () => {
-			const line = standingLine(parts, latest('handedBack', reason), null, '', '', '', choosing());
+			const line = settle(choosing());
 			expect(line).toContain(
 				'<span class="lb-q">Pick a session length.</span><span class="lb-st" data-st>Reply with A or B</span></summary><div class="lb-row"><ol class="lb-picks" aria-label="Choices"><li><b>A</b><span class="sr">:</span> Keep 30 days <small class="lb-rec">recommended</small><span class="sr">.</span> <span>Nothing changes.</span></li><li><b>B</b><span class="sr">:</span> Seven days<span class="sr">.</span> <span>People sign in weekly.</span></li></ol>'
 			);
@@ -1976,10 +1827,7 @@ describe('the run card', () => {
 		});
 
 		describe('where to reply', () => {
-			const reply = (h: HandedReview) =>
-				/<p class="lb-reply">([^]*?)<\/p>/.exec(
-					standingLine(parts, latest('handedBack', reason), null, '', '', '', h)
-				)?.[1];
+			const reply = (h: HandedReview) => /<p class="lb-reply">([^]*?)<\/p>/.exec(settle(h))?.[1];
 
 			it('says to reply in the issue’s own thread with a Choice’s letter, linked to it', () => {
 				expect(reply(choosing({ replyUrl: 'https://example.test/pull/9#r1' }))).toBe(
@@ -2004,8 +1852,7 @@ describe('the run card', () => {
 
 		describe('the form a page that posts draws', () => {
 			const post = '/features/9/reply';
-			const drawn = (h: HandedReview) =>
-				standingLine(parts, latest('handedBack', reason), null, '', '', '', h, { post });
+			const drawn = (h: HandedReview) => settle(h, { post });
 
 			it('draws each Choice as a radio, none picked, with a note and one Send for them all, posting to the issue’s question', () => {
 				const line = drawn(choosing({ question: 'comment:12' }));
@@ -2038,16 +1885,10 @@ describe('the run card', () => {
 				new Map([[question, { said, letter: 'B', note: 'sooner', at: '2026-01-01T00:00:00Z' }]]);
 
 			it('draws a reply it sent with its pick checked, its note in, and its row marked Sent', () => {
-				const line = standingLine(
-					parts,
-					latest('handedBack', reason),
-					null,
-					'',
-					'',
-					'',
-					choosing({ question: 'comment:12' }),
-					{ post, sent: sent('comment:12') }
-				);
+				const line = settle(choosing({ question: 'comment:12' }), {
+					post,
+					sent: sent('comment:12')
+				});
 				expect(line).toContain('data-sent="true"');
 				expect(line).toContain('<input type="radio" name="pick" value="B" checked data-was>');
 				// the row itself is marked Sent with what it said, so which are done reads down the list
@@ -2058,40 +1899,17 @@ describe('the run card', () => {
 				expect(line).not.toContain('value="A" checked');
 				// the note sent is kept, so the page tells a changed one from it
 				expect(line).toContain('data-was="sooner">sooner</textarea>');
-				// the step and the headline say it is sent, and what moves it on now
+				// the step says it is sent, and what moves it on now
 				expect(line).toContain(
 					'<li class="lb-sent"><span class="lb-step"><strong>Your reply is sent</strong>'
 				);
-				expect(line).toContain('<strong class="lb-task">Replies sent: give the Go</strong>');
 				expect(line).toContain(
 					'<span class="lb-line">A new build acts on your reply, then runs the Review again.</span>'
 				);
 				expect(line).toContain('Pick again and send to change it.');
-				const watched = standingLine(
-					parts,
-					latest('handedBack', reason),
-					null,
-					'',
-					'',
-					'',
-					choosing({ question: 'comment:12' }),
-					{ post, sent: sent('comment:12'), watching: true }
-				);
-				expect(watched).toContain(
-					'<strong class="lb-task">Replies sent: a Feedback round starts next</strong>'
-				);
 				// a reply to a question of an earlier Review is not this one's
 				expect(
-					standingLine(
-						parts,
-						latest('handedBack', reason),
-						null,
-						'',
-						'',
-						'',
-						choosing({ question: 'comment:12' }),
-						{ post, sent: sent('comment:7') }
-					)
+					settle(choosing({ question: 'comment:12' }), { post, sent: sent('comment:7') })
 				).not.toContain('Sent:');
 			});
 
@@ -2109,14 +1927,11 @@ describe('the run card', () => {
 				expect(shown).toContain('<strong>Pick a Choice on each of the 3 above, then send</strong>');
 				expect(shown).toContain('Send posts every pick at once as your reply');
 				expect(shown).not.toContain('data-key="lb-later"');
-				const some = standingLine(parts, latest('handedBack', reason), null, '', '', '', three, {
+				const some = settle(three, {
 					post,
 					sent: sent('comment:2')
 				});
 				expect(some).toContain('1 of 3 sent.');
-				// the headline counts down as picks are sent
-				expect(shown).toContain('<strong class="lb-task">Pick a Choice for 3 Open issues</strong>');
-				expect(some).toContain('<strong class="lb-task">Pick a Choice for 2 Open issues</strong>');
 				// the first one still to pick is the open one, the sent one is not
 				expect(some).toContain('data-key="lb-yours-1" open>');
 				expect(some).toContain(
@@ -2126,15 +1941,12 @@ describe('the run card', () => {
 				const words: HandedReview = {
 					open: [issue(1, 'comment:1'), { text: 'Say why.', fix: 'person' }]
 				};
-				const allSent = standingLine(parts, latest('handedBack', reason), null, '', '', '', words, {
+				const allSent = settle(words, {
 					post,
 					sent: new Map([
 						['comment:1', { said: 'A', letter: 'A', note: '', at: '2026-01-01T00:00:00Z' }]
 					])
 				});
-				expect(allSent).toContain(
-					'<strong class="lb-task">Settle 1 Open issue in its Review thread</strong>'
-				);
 				expect(allSent).toContain(
 					'<li data-state="words"><details name="lb-yours" data-key="lb-yours-2" open>'
 				);
@@ -2155,35 +1967,13 @@ describe('the run card', () => {
 			it('draws no form for an issue with no Choices or no recorded question, nor on a page that posts none', () => {
 				expect(drawn(choosing())).not.toContain('<form');
 				expect(drawn(handed)).not.toContain('<form');
-				expect(
-					standingLine(
-						parts,
-						latest('handedBack', reason),
-						null,
-						'',
-						'',
-						'',
-						choosing({ question: 'comment:12' })
-					)
-				).not.toContain('<form');
+				expect(settle(choosing({ question: 'comment:12' }))).not.toContain('<form');
 			});
-		});
-
-		it('says the pull request, the Review rounds, this run’s Review cost and How this works on one line under the headline', () => {
-			expect(banner).toContain(
-				'</h2><p class="lb-facts"><a class="ext" href="https://example.test/pull/9" target="_blank" rel="noopener noreferrer" data-place="pull">Pull request #9<span class="sr"> (opens in a new tab)</span></a><span>Review rounds: 2 of 2</span><span>Review cost $5.50</span><a href="/handbook/logbook#when-a-build-hands-a-feature-back-and-when-it-merges">How this works</a></p>'
-			);
-			expect(banner.indexOf('lb-facts')).toBeLessThan(banner.indexOf('lb-open'));
-			expect(banner).not.toMatch(/forecast|will cost|estimate/i);
-			const sessions: HandedReview = { open: [{ text: 'a', fix: 'agent' }] };
-			expect(
-				standingLine(parts, latest('handedBack', reason), null, '', '', '', sessions)
-			).not.toContain('Review cost');
 		});
 
 		describe('the conflict and the stale lines', () => {
 			const shown = (h: HandedReview | null, draft: { conflict?: true; head?: string } | null) =>
-				standingLine(parts, latest('handedBack', reason), null, '', '', '', h, {}, draft);
+				settle(h, {}, draft);
 			const conflict = 'Merge the base branch into the branch';
 			const stale =
 				"The branch changed after this Review, so some of these Open issues may be fixed already: the next build's Review says which.";
@@ -2229,27 +2019,17 @@ describe('the run card', () => {
 
 		it('escapes what the Review wrote', () => {
 			const hostile: HandedReview = { open: [{ text: '<img src=x onerror=1>', fix: 'agent' }] };
-			const line = standingLine(parts, latest('handedBack', reason), null, '', '', '', hostile);
+			const line = settle(hostile);
 			expect(line).toContain('&#60;img src=x onerror=1&#62;');
 			expect(line).not.toContain('<img');
 		});
 
-		it('keeps today’s headline for a hand-back that recorded no Open issues, with no list and no rounds', () => {
-			const plain = standingLine(parts, latest('handedBack', reason), null);
+		it('has no list of issues for a hand-back that recorded none, and its move all the same', () => {
 			for (const recorded of [null, {}, { open: [] }]) {
-				expect(standingLine(parts, latest('handedBack', reason), null, '', '', '', recorded)).toBe(
-					plain
-				);
+				const plain = settle(recorded);
+				expect(plain).not.toContain('lb-open');
+				expect(plain).toContain('class="lb-move"');
 			}
-			expect(plain).toContain(`<strong>Handed back</strong> <span>${reason}</span>`);
-			expect(plain).not.toContain('lb-open');
-			expect(plain).not.toContain('Review rounds:');
-		});
-
-		it('keeps one line for a hand-back that is not for its Review', () => {
-			const asked = standingLine(parts, latest('handedBack', 'asked'), null);
-			expect(asked).toMatch(/^<p class="lb-standing lb-is-handed">/);
-			expect(asked).not.toContain('lb-move');
 		});
 
 		// each step's name: its words, its link or its button
@@ -2274,7 +2054,7 @@ describe('the run card', () => {
 			};
 			const button = html`<div class="sactions"><button type="button" data-saction="giveGo">Give the Go</button></div>`;
 			const move = (h: HandedReview | null, go = {}, draft: { conflict?: true } | null = null) =>
-				standingLine(parts, latest('handedBack', reason), null, '', '', '', h, go, draft);
+				settle(h, go, draft);
 
 			it('is the one step Give the Go when every Open issue is a Session’s, with the other ways folded', () => {
 				const shown = move(sessions);
@@ -2349,15 +2129,9 @@ describe('the run card', () => {
 			});
 
 			it('shows an older hand-back, which recorded nothing, the Go, with the reply among the other ways', () => {
-				const shown = standingLine(parts, latest('handedBack', reason), null);
+				const shown = settle(null);
 				expect(steps(shown)).toEqual([GO]);
 				expect(shown.slice(shown.indexOf('Other ways'))).toContain('Reply in the Review thread');
-				// a thrown-away round and a person's issues are Review hand-backs as well
-				for (const why of [
-					'its Review left issues for a person to settle',
-					'its Review round 2 was thrown away: the check stayed red'
-				])
-					expect(standingLine(parts, latest('handedBack', why), null)).toContain('lb-move');
 			});
 
 			it('makes Give the Go the one button, in its step', () => {
@@ -2398,18 +2172,10 @@ describe('the run card', () => {
 			});
 
 			it('links nothing where the Build has no draft pull request url', () => {
-				const noUrl = { ...latest('handedBack', reason), pullUrl: null };
-				const shown = standingLine(parts, noUrl, null, '', '', '', handed);
-				expect(shown).not.toContain('Pull request #');
+				const shown = settleHtml({ ...latest('handedBack', reason), pullUrl: null, handed });
 				expect(shown).not.toContain('data-place="pull"');
 				expect(shown).toContain('<strong>Reply to your Open issue</strong>');
 			});
-		});
-
-		it('lists them on a Build handed back, and on no other', () => {
-			expect(standingLine(parts, latest('draftOpened'), null, '', '', '', handed)).not.toContain(
-				'It escapes twice.'
-			);
 		});
 	});
 

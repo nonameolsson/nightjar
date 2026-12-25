@@ -38,7 +38,7 @@ const OpenSchema = z.object({
 	conflict: z.literal(true).optional(),
 	// its head branch, kept where it conflicts, as the drawer names the branch to merge the base into
 	branch: z.string().optional(),
-	// the commit its head branch points at: the Feature page's banner compares it with the one the hand-back recorded
+	// the commit its head branch points at: the Feature page compares it with the one the hand-back recorded
 	head: z.string().optional(),
 	// a trusted request for changes since the branch's last Feedback round
 	changes: z.literal(true).optional(),

@@ -102,7 +102,7 @@ Two kinds of step hold the Go:
 - **A Review step**, until each of your issues that has Choices has a pick, or its file has changed on the branch.
 - **A Tripwire step**, until each file has your Keep or Undo, has changed on the branch, or is named in the Feature or a Ticket.
 
-[`nightjar ui`](reference/cli.md#nightjar-ui) greys out its own Give the Go for the same two kinds ([A Feature's page: its steps](ui.md#a-features-page-its-steps)). It cannot see a file you changed or named, so press Keep or Undo there.
+[`nightjar ui`](reference/cli.md#nightjar-ui) greys out its own Give the Go for the same two kinds ([A Feature's page: its steps](ui.md#a-features-page-its-steps)). It cannot see a file you changed or named, so press Keep or Undo there, on the Feature's **To settle** tab.
 
 Do the steps, then give the Go again. Any other step holds nothing, as only a build can tell whether you fixed it. A hand-back with one step takes the Go as it always has. So does a Feature with no open pull request, such as one you merged.
 

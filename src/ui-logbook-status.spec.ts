@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import type { FeatureStatus, Move } from './feature-status.js';
+import { html } from './html.js';
+import { statusHtml, type StatusParts } from './ui-logbook-status.js';
+
+// what the status says is feature-status.spec.ts's; this is how the box draws it
+const waiting: FeatureStatus = {
+	mark: 'handed',
+	headline: 'Waiting on you',
+	why: 'The branch changes `package.json`, <which> no Ticket named.',
+	move: { kind: 'settle', words: 'Keep or undo `package.json`' },
+	after: 'Then give the Go.',
+	toSettle: 1,
+	settled: 'Everything here is settled.'
+};
+const box = (over: Partial<FeatureStatus> = {}, parts: StatusParts = {}) =>
+	statusHtml({ ...waiting, ...over }, parts);
+const GO = html`<button type="button" data-saction="giveGo">Give the Go</button>`;
+const buttons = (move: Move | null, parts: StatusParts = {}) =>
+	[...box({ move, toSettle: 0 }, parts).matchAll(/<(button|a) [^>]*>.*?<\/\1>/g)].map((m) => m[0]);
+
+describe('the status box', () => {
+	it('draws the headline behind its mark, the sentence, one button and what comes after it, escaped', () => {
+		const drawn = box();
+		expect(drawn).toMatch(
+			/^<section class="lb-standing lb-is-handed" aria-labelledby="lb-status" data-settled="Everything here is settled\."><h2 class="lb-head" id="lb-status"><svg class="wf-mark"[^]*?<\/svg>Waiting on you<\/h2>/
+		);
+		expect(drawn).toContain(
+			'<p class="lb-why">The branch changes <code>package.json</code>, &#60;which&#62; no Ticket named.</p>'
+		);
+		expect(drawn).toContain(
+			'<div class="lb-do"><button type="button" class="act go" data-alone data-opens-tab="settle">Keep or undo <code>package.json</code></button><p class="lb-then">Then give the Go.</p></div>'
+		);
+	});
+
+	it('draws the Go as the Fleet’s own button, outlined where a fix comes first, and as a link where the page cannot write', () => {
+		expect(buttons({ kind: 'giveGo', alone: true }, { go: GO })).toEqual([String(GO)]);
+		expect(box({ move: { kind: 'giveGo', alone: true } }, { go: GO })).not.toContain('lb-after');
+		expect(box({ move: { kind: 'giveGo', alone: false } }, { go: GO })).toContain(
+			`<span class="lb-after">${GO}</span>`
+		);
+		const tracker = { url: 'https://example.test/issues/9', name: 'GitHub' };
+		const [link = ''] = buttons({ kind: 'giveGo', alone: true }, { tracker });
+		expect(link).toContain('href="https://example.test/issues/9"');
+		expect(link).toContain('>Give the Go on GitHub<span class="sr"> (opens in a new tab)</span>');
+	});
+
+	it('links the pull request, and the question on the Tracker by its id', () => {
+		const pull = { kind: 'pull', words: 'Review pull request #9', url: 'https://example.test/9' };
+		expect(buttons({ ...pull, kind: 'pull' })[0]).toContain('href="https://example.test/9"');
+		const asks = { id: '12', url: 'https://example.test/issues/12', name: 'GitHub' };
+		expect(buttons({ kind: 'answer' }, { asks })[0]).toContain('aria-label="Answer #12 on GitHub"');
+		expect(buttons({ kind: 'tracker' }, { asks })[0]).toContain('>Open on GitHub<');
+		// nothing to press where the page has nowhere to send, and never an address that is no web page
+		expect(buttons({ kind: 'answer' })).toEqual([]);
+		expect(buttons({ ...pull, kind: 'pull', url: 'javascript:alert(1)' })).toEqual([]);
+		expect(buttons(null)).toEqual([]);
+	});
+
+	it('leads a build in flight with its Tickets’ ring, and says the step it is on', () => {
+		const drawn = box(
+			{ mark: 'live', headline: 'Building now', why: 'Nightjar is working on it.', move: null },
+			{ ring: html`<svg class="ring"></svg>`, doing: html`Ticket #1, build` }
+		);
+		expect(drawn).toContain('<svg class="ring"></svg>Building now</h2>');
+		expect(drawn).toContain('Nightjar is working on it. <span>Ticket #1, build</span></p>');
+	});
+
+	it('says when it merged, on Paper with no wash', () => {
+		const drawn = box(
+			{ mark: 'done', headline: 'Merged', why: 'Its pull request merged.', move: null },
+			{ mergedAt: html`<time>Oct 30</time>` }
+		);
+		expect(drawn).toContain('class="lb-standing lb-is-done lb-merged"');
+		expect(drawn).toContain('<p class="lb-why">Its pull request merged <time>Oct 30</time>.</p>');
+	});
+
+	it('shows what a press of the Go did once To settle, which else shows it, is gone', () => {
+		const result = html`<p data-sresult hidden></p>`;
+		expect(box({}, { result })).not.toContain('data-sresult');
+		expect(box({ toSettle: 0, move: null }, { result })).toContain('data-sresult');
+	});
+});

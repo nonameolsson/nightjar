@@ -1,0 +1,396 @@
+// How a Feature stands and the person's next move: Logbook entries in, folded by the real fold, and the summary's `status` out, as the box over the Logbook page's tabs says it. How it is drawn is ui-logbook-status.spec.ts's.
+import { describe, expect, it } from 'vitest';
+import { foldBuilds, type FeatureRecord } from './builds.js';
+import type { HandBackStep } from './cause.js';
+import { defined } from './fakes/defined.js';
+import type { PageKnows } from './feature-status.js';
+import { featureSummary } from './feature-summary.js';
+import type { Decision, LogbookEntry } from './logbook.js';
+import type { OpenIssue } from './status-shape.js';
+
+const PULL = 'https://github.com/o/app/pull/240';
+
+type Logged = Decision & Pick<LogbookEntry, 'ticket' | 'session'>;
+
+const logged = (...entries: readonly Logged[]): LogbookEntry[] =>
+	entries.map((d, i) => ({
+		at: new Date(Date.UTC(2026, 9, 30, 9, i)).toISOString(),
+		feature: '231',
+		...d
+	}));
+
+const statusOf = (
+	entries: readonly LogbookEntry[],
+	page: PageKnows = {},
+	more: { merged?: boolean; alive?: FeatureRecord['alive'] } = {}
+) =>
+	featureSummary({
+		builds: foldBuilds({ entries, lines: [], alive: more.alive ?? null }),
+		entries,
+		lines: [],
+		merged: more.merged === true,
+		page
+	}).status;
+
+// the box as a person reads it: its headline, its sentence, its button and what comes after
+const read = (...given: Parameters<typeof statusOf>) => {
+	const { headline, why, move, after, toSettle } = defined(statusOf(...given), 'status');
+	return {
+		headline,
+		why,
+		move: move === null ? null : 'words' in move ? `${move.kind}: ${move.words}` : move.kind,
+		after,
+		toSettle
+	};
+};
+
+const go: Logged = {
+	kind: 'buildStarted',
+	by: 'go',
+	branch: 'factory/231',
+	base: 'main',
+	workflow: null
+};
+const built = (ticket: string): Logged[] => [
+	{ kind: 'ticketStarted', ticket },
+	{ kind: 'ticketBuilt', commit: 'c1', ticket }
+];
+const opened: Logged = { kind: 'pullOpened', url: PULL, created: true };
+const approved: Logged = { kind: 'review', verdict: 'approve', summary: 'Good', issues: [] };
+const question = (n = 1): OpenIssue => ({
+	text: `Question ${String(n)}`,
+	fix: 'person',
+	question: `q${String(n)}`,
+	choices: [
+		{ letter: 'A', label: 'Yes', consequence: 'It stays.', recommended: true },
+		{ letter: 'B', label: 'No', consequence: 'It goes.', recommended: false }
+	]
+});
+const agents: OpenIssue = { text: 'It escapes twice.', fix: 'agent' };
+const handed = (over: Partial<Extract<Decision, { kind: 'handed' }>>): Logged => ({
+	kind: 'handed',
+	to: 'human',
+	why: 'its Review still asks for changes',
+	cause: 'review',
+	...over
+});
+const forReview = (...open: readonly OpenIssue[]) =>
+	logged(go, ...built('1'), opened, handed({ open: [...open], rounds: { used: 2, limit: 2 } }));
+const tripwire: HandBackStep = {
+	cause: 'tripwire',
+	tripwires: [{ file: 'package.json', content: 'blob-1' }]
+};
+const kept = (call: 'keep' | 'undo') => ({
+	called: new Set(['package.json']),
+	calls: new Map([['package.json', { call, by: 'ann', at: '2026-10-30T10:00:00.000Z' }]])
+});
+
+describe('how a Feature stands', () => {
+	it('is nothing where no Build of it is known', () => {
+		expect(statusOf([])).toBeNull();
+	});
+
+	it('says it is building, and by its place where it had a Build before', () => {
+		const alive = { kind: 'build', startedAt: '2026-10-30T09:00:00.000Z' } as const;
+		expect(read(logged(go), {}, { alive })).toEqual({
+			headline: 'Building now',
+			why: 'Nightjar is working on it.',
+			move: null,
+			after: 'Nothing waits on you.',
+			toSettle: 0
+		});
+		const again = logged(go, handed({ open: [question()] }), go);
+		expect(read(again, { go: 'on' }, { alive })).toMatchObject({
+			headline: 'Building now',
+			why: 'Nightjar is working on its 2nd Build.',
+			move: null,
+			toSettle: 0
+		});
+	});
+
+	describe('with its pull request open', () => {
+		const draft = logged(go, ...built('1'), ...built('2'), approved, opened);
+
+		it('is a draft to review, with the pull request as the move', () => {
+			expect(read(draft)).toEqual({
+				headline: 'Draft pull request ready',
+				why: 'All 2 Tickets are built, and the Review approved it.',
+				move: 'pull: Review pull request #240',
+				after: 'Nothing else waits on you.',
+				toSettle: 0
+			});
+			expect(read(draft, { pull: { published: true } }).headline).toBe('Pull request ready');
+		});
+
+		it.each([
+			[{ conflict: true, red: true }, 'It conflicts with its base branch.'],
+			[{ red: true, changes: true }, 'Its Pull checks are red.'],
+			[{ changes: true }, 'A reviewer asked for changes.']
+		])('is open and not ready where %o stands in its way', (pull, why) => {
+			expect(read(draft, { pull })).toEqual({
+				headline: 'Draft pull request open',
+				why,
+				move: 'pull: Open pull request #240',
+				after: 'Settle that before you merge it.',
+				toSettle: 0
+			});
+		});
+	});
+
+	describe('merged', () => {
+		it('asks nothing, whatever its last hand-back left open', () => {
+			for (const entries of [forReview(question()), []])
+				expect(read(entries, { go: 'offered' }, { merged: true })).toEqual({
+					headline: 'Merged',
+					why: 'Its pull request merged.',
+					move: null,
+					after: 'Nothing waits on you.',
+					toSettle: 0
+				});
+		});
+	});
+
+	describe('failed', () => {
+		const fault = (over: Partial<Extract<Decision, { kind: 'fault' }>> = {}): LogbookEntry[] =>
+			logged(
+				go,
+				{ kind: 'ticketStarted', ticket: '1' },
+				{
+					kind: 'fault',
+					place: 'commit',
+					why: 'git commit failed.',
+					passing: false,
+					where: { kind: 'ticket', ticket: '1' },
+					...over
+				}
+			);
+
+		it('says what failed, and what to fix before the Go', () => {
+			expect(read(fault(), { go: 'offered' })).toEqual({
+				headline: 'Failed: Ticket #1 could not be built',
+				why: 'Its last Build stopped: git commit failed.',
+				move: 'giveGo',
+				after: 'Fix what stopped it first, or the next build stops there again.',
+				toSettle: 0
+			});
+			// a fix comes before that Go, so it does not stand alone
+			expect(statusOf(fault(), { go: 'offered' })?.move).toEqual({ kind: 'giveGo', alone: false });
+			expect(read(fault({ where: { kind: 'review' } })).headline).toBe(
+				'Failed: its Review did not finish'
+			);
+			// an older entry did not record where
+			expect(read(fault({ where: undefined })).headline).toBe('Failed');
+		});
+
+		it('offers no Go where none can be given, and says one is on', () => {
+			expect(read(fault()).move).toBeNull();
+			expect(read(fault(), { go: 'on' })).toMatchObject({
+				move: null,
+				after: 'The Go is on: the next run builds it again. Nothing waits on you.'
+			});
+		});
+	});
+
+	it('says it was stopped or paused, and that the Go takes it on', () => {
+		expect(read(logged(go, { kind: 'stopped' }), { go: 'offered' })).toMatchObject({
+			headline: 'Stopped',
+			move: 'giveGo'
+		});
+		expect(
+			read(logged(go, { kind: 'paused', why: 'the day is over $8.00' }), { go: 'on' })
+		).toMatchObject({
+			headline: 'Paused',
+			why: 'Its last Build paused: the day is over $8.00.',
+			move: null
+		});
+	});
+
+	it('says why a Stranded Feature waits, in the words its card has', () => {
+		const stranded = 'The run that took it ended without an outcome.';
+		expect(read(logged(go), { stranded, go: 'offered' })).toMatchObject({
+			headline: 'Waiting on you',
+			why: stranded,
+			move: 'giveGo',
+			toSettle: 0
+		});
+	});
+});
+
+describe('a Feature handed back for its Review', () => {
+	it('opens To settle for the person’s question, then the Go', () => {
+		expect(read(forReview(question(), agents), { go: 'offered' })).toEqual({
+			headline: 'Waiting on you',
+			why: 'After 2 of 2 Review rounds, the Review left 1 issue that only you can settle.',
+			move: 'settle: Pick a Choice',
+			after: 'Then give the Go.',
+			toSettle: 1
+		});
+	});
+
+	it('counts down as picks are in, and says the Go is all that is left once every one is', () => {
+		const entries = forReview(question(1), question(2));
+		expect(read(entries, { settled: { picked: new Set(['q1']) } })).toMatchObject({
+			why: 'After 2 of 2 Review rounds, the Review left 2 issues that only you can settle, and 1 still waits for you.',
+			move: 'settle: Pick a Choice',
+			toSettle: 1
+		});
+		const all = { settled: { picked: new Set(['q1', 'q2']) }, go: 'offered' } as const;
+		expect(read(entries, all)).toMatchObject({
+			headline: 'Ready for the Go',
+			move: 'giveGo',
+			toSettle: 0
+		});
+		expect(statusOf(entries, all)?.move).toEqual({ kind: 'giveGo', alone: true });
+	});
+
+	it('promises a Feedback round, and no Go, only where a watching run starts one from the picks', () => {
+		const entries = forReview(question());
+		const watched = { watching: true, go: 'offered' } as const;
+		expect(read(entries, watched).after).toBe('Then Nightjar goes on by itself, with no Go.');
+		const picked = { picked: new Set(['q1']) };
+		expect(read(entries, { ...watched, settled: picked })).toMatchObject({
+			headline: 'Your picks are in',
+			move: null
+		});
+		// its pull request has had its automatic rounds, so only a Go acts on the picks
+		const spent = logged(
+			go,
+			opened,
+			handed({ open: [question()], feedback: { used: 5, limit: 5 } })
+		);
+		expect(read(spent, { ...watched, settled: picked })).toMatchObject({
+			headline: 'Ready for the Go',
+			move: 'giveGo'
+		});
+	});
+
+	it('is one Go away where a Session can fix all that is left', () => {
+		expect(read(forReview(agents), { go: 'offered' })).toMatchObject({
+			headline: 'Waiting on you',
+			why: 'After 2 of 2 Review rounds, the Review left 1 issue that a Session can fix.',
+			move: 'giveGo',
+			toSettle: 0
+		});
+	});
+
+	it('asks to merge the base in first where the draft conflicts with it', () => {
+		expect(read(forReview(agents), { go: 'offered', pull: { conflict: true } })).toMatchObject({
+			move: 'settle: Merge the base branch into the branch',
+			after: 'Then give the Go.',
+			toSettle: 1
+		});
+	});
+
+	it('keeps a question open while the Go is on, as it holds the Go, and says nothing waits once it is picked', () => {
+		const entries = forReview(question());
+		expect(read(entries, { go: 'on' })).toMatchObject({
+			move: 'settle: Pick a Choice',
+			after: 'The Go is on already: the next run builds it and acts on what you settle by then.',
+			toSettle: 1
+		});
+		expect(read(entries, { go: 'on', settled: { picked: new Set(['q1']) } })).toMatchObject({
+			headline: 'The Go is on',
+			move: null,
+			after: 'Nothing waits on you.',
+			toSettle: 0
+		});
+	});
+});
+
+describe('a Feature handed back with several steps', () => {
+	const entries = logged(
+		go,
+		...built('1'),
+		opened,
+		handed({
+			open: [question()],
+			steps: [{ cause: 'review', issues: [0] }, tripwire, { cause: 'note', workflow: 'audit' }]
+		})
+	);
+
+	it('names the first still open, in their recorded order, and those after it', () => {
+		expect(read(entries, { go: 'offered' })).toEqual({
+			headline: 'Waiting on you',
+			why: 'The Review left 1 issue that only you can settle.',
+			move: 'settle: Pick a Choice',
+			after: 'Then keep or undo `package.json`, then read the note, then give the Go.',
+			toSettle: 3
+		});
+		const picked = { picked: new Set(['q1']) };
+		expect(read(entries, { settled: picked })).toMatchObject({
+			move: 'settle: Keep or undo `package.json`',
+			after: 'Then read the note, then give the Go.',
+			toSettle: 2
+		});
+		expect(read(entries, { settled: { ...picked, ...kept('undo') } })).toMatchObject({
+			move: 'settle: Read the note',
+			after: 'Then give the Go.',
+			toSettle: 1
+		});
+	});
+
+	it('is ready for the Go once each is settled', () => {
+		const two = logged(
+			go,
+			opened,
+			handed({ open: [question()], steps: [{ cause: 'review', issues: [0] }, tripwire] })
+		);
+		const settled = { picked: new Set(['q1']), ...kept('keep') };
+		expect(read(two, { go: 'offered', settled })).toMatchObject({
+			headline: 'Ready for the Go',
+			move: 'giveGo',
+			after: 'Nothing else waits on you.',
+			toSettle: 0
+		});
+	});
+});
+
+describe('a Feature handed back for another Cause', () => {
+	it('opens To settle for a lone Tripwire, which has its two calls there', () => {
+		const entries = logged(
+			go,
+			opened,
+			handed({ why: '1 Tripwire holds it for a person', cause: 'tripwire', steps: [tripwire] })
+		);
+		expect(read(entries, { go: 'offered' })).toMatchObject({
+			move: 'settle: Keep or undo `package.json`',
+			after: 'Then give the Go.',
+			toSettle: 1
+		});
+		for (const call of ['keep', 'undo'] as const)
+			expect(read(entries, { go: 'offered', settled: kept(call) })).toMatchObject({
+				headline: 'Ready for the Go',
+				move: 'giveGo',
+				toSettle: 0
+			});
+	});
+
+	it('sends a question to the Tracker, where it is answered, and holds no step here', () => {
+		const entries = logged(
+			go,
+			handed({ to: 'needsInfo', why: 'Which currency?', cause: 'question' })
+		);
+		expect(read(entries, { asks: true, go: 'elsewhere' })).toMatchObject({
+			headline: 'Waiting on you',
+			why: 'Its last Build was handed back: Which currency?.',
+			move: 'answer',
+			toSettle: 0
+		});
+		// a page with no Tracker to link says the same with no button
+		expect(read(entries).move).toBeNull();
+	});
+
+	it('opens the pull request for a note', () => {
+		const entries = logged(
+			go,
+			opened,
+			handed({ why: 'the audit left a note', cause: 'note', steps: [{ cause: 'note' }] })
+		);
+		expect(read(entries, { go: 'offered' }).move).toBe('pull: Read the note');
+	});
+
+	it('has the Go as the button for one the machine’s next run makes', () => {
+		const entries = logged(go, handed({ why: 'the network was down', cause: 'passing' }));
+		expect(statusOf(entries, { go: 'offered' })?.move).toEqual({ kind: 'giveGo', alone: true });
+	});
+});

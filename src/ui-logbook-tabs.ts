@@ -1,10 +1,10 @@
-// The tabs of a Feature's Logbook page, under its heading and its standing box: one row of tabs, and a panel for each with one of them shown. The server draws the first one open; the page's script (src/browser/tabs.ts) opens the one a person picks or the address names.
+// The tabs of a Feature's Logbook page, under its heading and its status box (src/ui-logbook-status.ts): one row of tabs, and a panel for each with one of them shown. The server draws the first one open; the page's script (src/browser/tabs.ts) opens the one a person picks, the status box's button leads to (`data-opens-tab`) or the address names.
 import { browserScript } from './browser-script.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 
 export interface LogbookTab {
 	// what the address calls it, `#entries`, and what its ids are made of
-	readonly name: 'summary' | 'map' | 'entries' | 'details';
+	readonly name: 'summary' | 'settle' | 'map' | 'entries' | 'details';
 	readonly label: string;
 	// how many things it holds, said after its label
 	readonly count?: number;
@@ -22,5 +22,5 @@ export function tabsHtml(tabs: readonly LogbookTab[]): Html {
 	return html`<div class="lb-body"><div class="lb-tabs" role="tablist" aria-label="The Logbook">${joinHtml(tabs.map(tab))}</div>${joinHtml(tabs.map(panel))}</div>`;
 }
 
-// Opens a tab on a press or a key and names it in the address, opens the one that holds what the address names, and keeps it open across a live event. It runs after the map's script, whose open part and sideways scroll it reads.
+// Opens a tab on a press or a key and names it in the address, opens the one that holds what the address names, and keeps it open across a live event, also one that takes To settle away. It runs after the map's script, whose open part and sideways scroll it reads.
 export const TABS_SCRIPT = browserScript('tabs');

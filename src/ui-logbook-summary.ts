@@ -9,6 +9,7 @@ import type {
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import type { TicketCounts } from './status-shape.js';
 import type { FactoryView } from './status-reader.js';
+import { EXTERNAL, safeUrl } from './ui-links.js';
 import { stateIcon } from './ui-logbook-map.js';
 import { buildViews, dollars, elapsed } from './view-text.js';
 
@@ -34,8 +35,13 @@ function figuresOf(f: Figures): string[] {
 	return said;
 }
 
-const nameHtml = (row: StoryRow): Html =>
-	html`<b>${escape(row.name)}</b>${row.title === undefined ? '' : html` ${escape(row.title)}`}`;
+const nameHtml = (row: StoryRow): Html => {
+	const name =
+		row.url !== undefined && safeUrl(row.url)
+			? html`<a class="ext" href="${escape(row.url)}" ${EXTERNAL}>${escape(row.name)}<span class="sr"> (opens in a new tab)</span></a>`
+			: escape(row.name);
+	return html`<b>${name}</b>${row.title === undefined ? '' : html` ${escape(row.title)}`}`;
+};
 
 function rowHtml(row: StoryRow): Html {
 	const told =
@@ -54,7 +60,7 @@ function rowHtml(row: StoryRow): Html {
 const smoothHtml = (row: SmoothRow): Html =>
 	html`<li>${stateIcon('done')}<details class="lb-row lb-smooth" data-key="smooth"><summary>${row.tickets.length} Tickets built without problems</summary><ul>${joinHtml(row.tickets.map((t) => html`<li>${nameHtml(t)}</li>`))}</ul></details></li>`;
 
-export function summaryHtml({ figures, rows }: FeatureSummary): Html {
+export function summaryHtml({ figures, rows }: Omit<FeatureSummary, 'status'>): Html {
 	const line = html`<p class="lb-figures">${joinHtml(
 		figuresOf(figures).map((f) => html`<span>${escape(f)}</span>`),
 		html` · `

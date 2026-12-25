@@ -1679,8 +1679,10 @@ describe('the page over what it read of the Tracker', () => {
 					undefined,
 					{ last, fault: null }
 				);
-				expect(html).toContain(
-					`<strong>Waiting on you</strong> <span>${SENTENCE} Last recorded: it ran the setup command \`npm ci\`</span>`
+				const box = html.slice(0, html.indexOf('<div class="lb-body">'));
+				expect(box).toContain('Waiting on you</h2>');
+				expect(box).toContain(
+					`<p class="lb-why">${SENTENCE} Last recorded: it ran the setup command <code>npm ci</code></p>`
 				);
 				// a Feature that is not Stranded has no such line
 				const calm = logbookMain(

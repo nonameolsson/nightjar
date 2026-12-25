@@ -1,0 +1,482 @@
+// How a whole Feature stands and what the person does next: the summary's own answer (src/feature-summary.ts), so the Logbook page's status box and the rows of its Summary never disagree. A headline, one sentence that says why, the first move still open and what comes after it, and how many steps wait in the To settle tab. It takes how the last Build ended from the one fold (docs/adr/0030), and what only a page knows (the Go, the picks and calls made since, the draft as the Code host has it) from the page. It reads no file and draws nothing; `src/ui-logbook-status.ts` draws it.
+import type { FoldedBuild } from './builds.js';
+import { causeMove, causeWords, type Cause, type HandBackStep } from './cause.js';
+import type { Figures, SmoothRow, StoryRow } from './feature-summary.js';
+import type { LogbookEntry } from './logbook.js';
+import { handedForReview } from './review-choices.js';
+import type { OpenIssue, ReviewRounds } from './status-shape.js';
+import {
+	atFeedbackLimit,
+	isPicked,
+	picksAreEnough,
+	stepsHolding,
+	stepStands,
+	type Settled
+} from './step-state.js';
+import { stepFiles, stepName, stepWhy } from './step-words.js';
+import { idText, ordinal } from './view-text.js';
+
+// The person's next move, as the box's one button: open the To settle tab, give the Go (`alone` where giving it is all that is left to do, not a fix first), open the pull request, or go to the Tracker, to answer there or to change what it holds
+export type Move =
+	| { readonly kind: 'settle'; readonly words: string }
+	| { readonly kind: 'giveGo'; readonly alone: boolean }
+	| { readonly kind: 'pull'; readonly words: string; readonly url: string }
+	| { readonly kind: 'answer' | 'tracker' };
+
+export interface FeatureStatus {
+	// each the mark of the same name on the Logbook's map
+	readonly mark: 'done' | 'live' | 'handed' | 'failed' | 'neutral';
+	// how it stands, in a few words
+	readonly headline: string;
+	// why, in one sentence, with `code spans`
+	readonly why: string;
+	readonly move: Move | null;
+	// what comes after the move, or that nothing waits on the person
+	readonly after: string;
+	// the steps still open before the Go, which the To settle tab holds: 0 where it has nothing to hold
+	readonly toSettle: number;
+	// what became of the steps, for a person whose To settle tab emptied under them
+	readonly settled: string;
+}
+
+// What a page knows of the Feature beyond its Logbook. All of it may be left out: the status then says what was recorded.
+export interface PageKnows {
+	// the sentence of a Stranded Feature, as its Board card says it
+	readonly stranded?: string | undefined;
+	// the Go: the page offers it, links to where it is given, or it is on already; left out where it can be given nowhere now
+	readonly go?: 'offered' | 'elsewhere' | 'on' | undefined;
+	// a `--watch` run is on
+	readonly watching?: boolean | undefined;
+	// the Feature waits on the person on the Tracker, which the page can link to
+	readonly asks?: boolean | undefined;
+	// what the person did on the last hand-back's steps
+	readonly settled?: Settled | undefined;
+	// the open pull request, as the Code host was last read
+	readonly pull?:
+		| {
+				readonly published?: boolean | undefined;
+				readonly conflict?: boolean | undefined;
+				readonly red?: boolean | undefined;
+				readonly changes?: boolean | undefined;
+				readonly head?: string | undefined;
+		  }
+		| undefined;
+}
+
+export interface StatusInput {
+	readonly builds: readonly FoldedBuild[];
+	readonly figures: Figures;
+	readonly rows: readonly (StoryRow | SmoothRow)[];
+	readonly pullUrl: string | null;
+	readonly merged: boolean;
+	readonly page: PageKnows;
+}
+
+const REASON = 200;
+
+// A recorded reason, to stand after a colon: one line, with no stop of its own, cut where it is long, as Entries holds it whole
+export function because(why: string | null | undefined): string {
+	const said = (why ?? '')
+		.replace(/\s+/g, ' ')
+		.trim()
+		.replace(/[\s.]+$/, '');
+	if (said === '') return '';
+	return `: ${said.length > REASON ? `${said.slice(0, REASON).trimEnd()}…` : said}`;
+}
+
+const count = (n: number, one: string) => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
+
+const lower = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
+
+const NOTHING = 'Nothing waits on you.';
+
+const ON = 'The Go is on: the next run builds it again.';
+
+const TAB_EMPTY = {
+	building: 'A build took the Feature, so nothing here waits on you now.',
+	merged: 'The pull request merged, so nothing here waits on you now.',
+	on: 'The Go is on, so nothing here waits on you now.',
+	settled: 'Everything here is settled. The box at the top of the page says what comes next.'
+} as const;
+
+// The Go as the person's next move, with what to say after it, or, where it is on already or can be given nowhere, no move
+function goNext(
+	page: PageKnows,
+	after: string,
+	alone = true
+): Pick<FeatureStatus, 'move' | 'after'> {
+	if (page.go === 'on') return { move: null, after: `${ON} ${NOTHING}` };
+	if (page.go === undefined) return { move: null, after };
+	return { move: { kind: 'giveGo', alone }, after };
+}
+
+// The words for where a fault stopped a Build, after "Failed: "
+function failedAt(e: LogbookEntry | undefined): string {
+	if (e?.kind === 'setup') return ': its setup did not run';
+	if (e?.kind !== 'fault' || e.where === undefined) return '';
+	const { where } = e;
+	switch (where.kind) {
+		case 'setup':
+			return ': its setup did not run';
+		case 'preflight':
+			return ': its Preflight did not finish';
+		case 'ticket':
+			return `: Ticket ${idText(where.ticket)} could not be built`;
+		case 'step':
+			return where.ticket === null
+				? ': a Step of its Workflow did not finish'
+				: `: a Step after Ticket ${idText(where.ticket)} did not finish`;
+		case 'review':
+		case 'reviewRound':
+			return ': its Review did not finish';
+		case 'feedback':
+			return ': a Feedback round did not finish';
+		case 'pull':
+			return ': its pull request could not be updated';
+		case 'pullFix':
+			return ': a Pull-check fix did not finish';
+		case 'conflictFix':
+			return ': a Conflict fix did not finish';
+	}
+}
+
+function failed(last: FoldedBuild, page: PageKnows): Omit<FeatureStatus, 'toSettle' | 'settled'> {
+	const fault = last.entries.findLast((e) => e.kind === 'fault' || (e.kind === 'setup' && !e.ok));
+	const passing = last.passingFault === true || last.cause === 'passing';
+	const known = last.cause !== undefined && last.cause !== 'unknown';
+	return {
+		mark: 'failed',
+		headline: `Failed${failedAt(fault)}`,
+		why: `Its last Build stopped${because(last.reason)}.`,
+		...goNext(
+			page,
+			passing
+				? causeMove('passing', false)
+				: known
+					? causeMove(last.cause, last.pullUrl !== null)
+					: 'Fix what stopped it first, or the next build stops there again.',
+			passing
+		)
+	};
+}
+
+// `Review pull request #240`, by the number its address ends in
+const pullWords = (verb: string, url: string) => {
+	const number = /(\d+)\/?$/.exec(url)?.[1];
+	return `${verb} pull request${number === undefined ? '' : ` #${number}`}`;
+};
+
+const linkable = (url: string | null): url is string => url !== null && /^https:\/\//.test(url);
+
+// What stands in the way of the open pull request, the worst first
+function pullTrouble(pull: PageKnows['pull']): string | null {
+	if (pull?.conflict === true) return 'It conflicts with its base branch.';
+	if (pull?.red === true) return 'Its Pull checks are red.';
+	return pull?.changes === true ? 'A reviewer asked for changes.' : null;
+}
+
+function drafted(o: StatusInput): Omit<FeatureStatus, 'toSettle' | 'settled'> {
+	const { figures, page, pullUrl } = o;
+	const trouble = pullTrouble(page.pull);
+	const kind = page.pull?.published === true ? 'Pull request' : 'Draft pull request';
+	const tickets =
+		figures.of === null
+			? figures.built === 0
+				? null
+				: `${count(figures.built, 'Ticket')} ${figures.built === 1 ? 'is' : 'are'} built`
+			: figures.built === figures.of
+				? figures.of === 1
+					? 'Its Ticket is built'
+					: `All ${String(figures.of)} Tickets are built`
+				: `${String(figures.built)} of ${count(figures.of, 'Ticket')} ${figures.built === 1 ? 'is' : 'are'} built`;
+	const approved = o.rows.some((r) => r.kind === 'review' && r.said === 'Approved');
+	const built =
+		tickets === null
+			? approved
+				? 'The Review approved it.'
+				: 'Its last Build ended with the pull request open.'
+			: `${tickets}${approved ? ', and the Review approved it' : ''}.`;
+	const after =
+		page.go === 'on'
+			? ON
+			: trouble !== null
+				? 'Settle that before you merge it.'
+				: figures.left > 0
+					? `${count(figures.left, 'problem')} ${figures.left === 1 ? 'is' : 'are'} left: the Summary says where.`
+					: 'Nothing else waits on you.';
+	return {
+		mark: trouble === null ? 'done' : 'neutral',
+		headline: `${kind} ${trouble === null ? 'ready' : 'open'}`,
+		why: trouble ?? built,
+		move: linkable(pullUrl)
+			? {
+					kind: 'pull',
+					words: pullWords(trouble === null ? 'Review' : 'Open', pullUrl),
+					url: pullUrl
+				}
+			: null,
+		after
+	};
+}
+
+// The step a draft that conflicts adds to a hand-back for its Review, which asks for it nowhere else
+const MERGE_BASE = {
+	name: 'Merge the base branch into the branch',
+	why: 'The draft conflicts with its base branch, so it cannot merge as it is.'
+};
+
+const rounds = (r: ReviewRounds | undefined) =>
+	r === undefined || r.used === 0
+		? 'The Review'
+		: `After ${String(r.used)} of ${count(r.limit, 'Review round')}, the Review`;
+
+// Why a Review's step asks: what it left that only the person can settle, and how much of it still waits
+function reviewWhy(last: FoldedBuild, person: readonly OpenIssue[], settled: Settled): string {
+	const left = person.filter((i) => !isPicked(i, settled.picked)).length;
+	const some =
+		left < person.length
+			? `, and ${String(left)} still ${left === 1 ? 'waits' : 'wait'} for you`
+			: '';
+	return `${rounds(last.handed?.rounds)} left ${count(person.length, 'issue')} that only you can settle${some}.`;
+}
+
+interface Asked {
+	readonly name: string;
+	readonly why: string;
+}
+
+// The steps of a hand-back still open before the Go, in their order (docs/adr/0066), as far as the page can tell. A hand-back of one step has one only where it is settled here: a Review's question or a Tripwire. Where the Go is on, only a step that holds it is still open: the person said by it that the rest is done.
+function openSteps(
+	last: FoldedBuild,
+	steps: readonly HandBackStep[],
+	person: readonly OpenIssue[],
+	page: PageKnows
+): Asked[] {
+	const open = last.handed?.open ?? [];
+	const settled = page.settled ?? {};
+	const listed = steps.length > 1;
+	const holding = stepsHolding(steps, open, settled);
+	const todo = steps
+		.filter((s) => stepStands(s, open, settled) === 'todo')
+		.filter((s) => listed || stepFiles(s).length > 0 || (s.cause === 'review' && person.length > 0))
+		.filter((s) => page.go !== 'on' || holding.includes(s))
+		.map((s) => ({
+			name: stepName(s, open),
+			why:
+				s.cause === 'review' && person.length > 0
+					? reviewWhy(last, person, settled)
+					: stepWhy(s, open)
+		}));
+	const conflicts =
+		!listed && steps[0]?.cause === 'review' && page.pull?.conflict === true && page.go !== 'on';
+	return conflicts ? [...todo, MERGE_BASE] : todo;
+}
+
+// What comes after the first open step
+function afterSteps(rest: readonly Asked[], enough: boolean, on: boolean): string {
+	if (on)
+		return 'The Go is on already: the next run builds it and acts on what you settle by then.';
+	const then =
+		rest.length > 2 ? [`${String(rest.length)} more steps`] : rest.map((s) => lower(s.name));
+	return `Then ${[...then, enough ? 'Nightjar goes on by itself, with no Go' : 'give the Go'].join(', then ')}.`;
+}
+
+// A hand-back for its Review with nothing of the person's left in it
+function reviewed(
+	last: FoldedBuild,
+	person: readonly OpenIssue[],
+	page: PageKnows
+): Pick<FeatureStatus, 'headline' | 'why' | 'move' | 'after'> {
+	const { open = [], rounds: used, head, feedback } = last.handed ?? {};
+	if (person.length > 0) {
+		if (picksAreEnough(person, { watching: page.watching, on: page.go === 'on' }, feedback))
+			return {
+				headline: 'Your picks are in',
+				why: 'The running `--watch` starts a Feedback round from them by itself.',
+				move: null,
+				after: NOTHING
+			};
+		return {
+			headline: 'Ready for the Go',
+			why: 'You settled what the Review asked: a new build acts on it, then runs the Review again.',
+			...goNext(
+				page,
+				page.watching === true && atFeedbackLimit(feedback)
+					? `Its pull request has had its ${String(feedback?.limit ?? 0)} automatic Feedback rounds, so your picks start none by themselves.`
+					: 'Nothing else waits on you.'
+			)
+		};
+	}
+	const moved = head !== undefined && page.pull?.head !== undefined && page.pull.head !== head;
+	return {
+		headline: 'Waiting on you',
+		why:
+			open.length === 0
+				? `Its last Build was handed back${because(last.reason)}.`
+				: `${rounds(used)} left ${count(open.length, 'issue')} that a Session can fix.`,
+		...goNext(
+			page,
+			moved
+				? 'The branch changed since that Review, so some may be fixed already.'
+				: // a hand-back from before Open issues were recorded may hold a question the page cannot see
+					last.handed?.open === undefined
+					? 'Or reply in its Review thread first, or fix it on the branch yourself.'
+					: 'Or fix it on the branch yourself, or mark the pull request ready as it is.'
+		)
+	};
+}
+
+// A hand-back of one step made somewhere else than on this page: on the Tracker, on the pull request or on the machine
+function elsewhere(
+	last: FoldedBuild,
+	step: HandBackStep,
+	page: PageKnows
+): Pick<FeatureStatus, 'headline' | 'why' | 'move' | 'after'> {
+	const { cause } = step;
+	const said = {
+		headline: 'Waiting on you',
+		why:
+			page.stranded ??
+			(last.reason === null
+				? stepWhy(step)
+				: `Its last Build was handed back${because(last.reason)}.`)
+	};
+	if (step.blocking !== undefined)
+		return { ...said, ...goNext(page, `${stepName(step)}, then give the Go.`, false) };
+	const after = causeMove(cause, last.pullUrl !== null);
+	const [act] = causeWords(cause).acts;
+	if (page.go !== 'on') {
+		if ((act === 'answer' || act === 'tracker') && page.asks === true)
+			return { ...said, move: { kind: act }, after };
+		// a Signal asks the person, though nothing recorded why
+		if (cause === 'unknown' && page.asks === true)
+			return { ...said, move: { kind: 'answer' }, after: 'Then give the Go.' };
+		if (act === 'pull' && linkable(last.pullUrl))
+			return {
+				...said,
+				move: {
+					kind: 'pull',
+					words: cause === 'note' ? 'Read the note' : pullWords('Open', last.pullUrl),
+					url: last.pullUrl
+				},
+				after
+			};
+	}
+	return { ...said, ...goNext(page, after, cause === 'passing') };
+}
+
+function handedBack(last: FoldedBuild, page: PageKnows): Omit<FeatureStatus, 'settled'> {
+	const cause: Cause = handedForReview(last.reason, last.handed ?? null)
+		? 'review'
+		: (last.cause ?? 'unknown');
+	const recorded = last.handBackSteps ?? [];
+	// one step of an unknown Cause is a hand-back from before Causes were recorded, whose reason may still say its Review
+	const steps: readonly HandBackStep[] =
+		recorded.length === 0 || (recorded.length === 1 && recorded[0]?.cause === 'unknown')
+			? [{ cause }]
+			: recorded;
+	const open = last.handed?.open ?? [];
+	const person = open.filter((i) => i.fix === 'person');
+	const todo = openSteps(last, steps, person, page);
+	const [first, ...rest] = todo;
+	const [lone] = steps;
+	const settledHere = steps.length > 1 || (lone !== undefined && stepFiles(lone).length > 0);
+	const on = page.go === 'on';
+	if (first !== undefined) {
+		const enough =
+			!settledHere &&
+			picksAreEnough(person, { watching: page.watching, on }, last.handed?.feedback);
+		return {
+			mark: 'handed',
+			headline: 'Waiting on you',
+			why: first.why,
+			move: { kind: 'settle', words: first.name },
+			after: afterSteps(rest, enough, on),
+			toSettle: todo.length
+		};
+	}
+	const said = settledHere
+		? {
+				headline: 'Ready for the Go',
+				why: 'You settled what its last Build asked: a new build goes on from there.',
+				...goNext(page, 'Nothing else waits on you.')
+			}
+		: cause === 'review' || lone === undefined
+			? reviewed(last, person, page)
+			: elsewhere(last, lone, page);
+	return {
+		mark: on ? 'neutral' : 'handed',
+		toSettle: 0,
+		...said,
+		...(on
+			? { headline: 'The Go is on', after: NOTHING, why: 'The next run builds it again.' }
+			: {})
+	};
+}
+
+// How the Feature stands; null where nothing is known of a Build of it
+export function statusOf(o: StatusInput): FeatureStatus | null {
+	const { builds, merged, page } = o;
+	const last = builds.at(-1);
+	if (merged)
+		return {
+			mark: 'done',
+			headline: 'Merged',
+			why: 'Its pull request merged.',
+			move: null,
+			after: NOTHING,
+			toSettle: 0,
+			settled: TAB_EMPTY.merged
+		};
+	if (last === undefined) return null;
+	const settled = page.go === 'on' ? TAB_EMPTY.on : TAB_EMPTY.settled;
+	// a run that took it ended without an outcome: it waits on the person, whatever its last entry says
+	if (page.stranded !== undefined && last.state !== 'building')
+		return {
+			mark: 'handed',
+			toSettle: 0,
+			settled,
+			...elsewhere(last, { cause: 'stranded' }, page)
+		};
+	switch (last.state) {
+		case 'building':
+			return {
+				mark: 'live',
+				headline: 'Building now',
+				why:
+					builds.length === 1
+						? 'Nightjar is working on it.'
+						: `Nightjar is working on its ${ordinal(builds.length)} Build.`,
+				move: null,
+				after: NOTHING,
+				toSettle: 0,
+				settled: TAB_EMPTY.building
+			};
+		case 'draftOpened':
+			return { ...drafted(o), toSettle: 0, settled };
+		case 'failed':
+			return { ...failed(last, page), toSettle: 0, settled };
+		case 'stopped':
+			return {
+				mark: 'handed',
+				headline: 'Stopped',
+				why: 'A person stopped its last Build.',
+				...goNext(page, 'Give the Go when you want it to go on.'),
+				toSettle: 0,
+				settled
+			};
+		case 'paused':
+			return {
+				mark: 'neutral',
+				headline: 'Paused',
+				why: `Its last Build paused${because(last.reason)}.`,
+				...(page.go === 'on'
+					? { move: null, after: `The run goes on with it by itself. ${NOTHING}` }
+					: goNext(page, 'Give the Go when you want it to go on.')),
+				toSettle: 0,
+				settled
+			};
+		case 'handedBack':
+			return { ...handedBack(last, page), settled };
+	}
+}

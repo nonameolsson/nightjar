@@ -29,6 +29,8 @@ function tabShow(name: string | null): boolean {
 	const x = map?.scrollLeft;
 	if (!tabMark(name)) return false;
 	tabOpen = name;
+	// an emptied To settle has said what it had to
+	if (name !== 'settle') for (const el of document.querySelectorAll('[data-emptied]')) el.remove();
 	if (map && shown && name !== 'map') tabMapX = x;
 	if (map && !shown && name === 'map') {
 		// the first time it opens it shows the part in flight, which nothing could measure while the map was not drawn
@@ -64,15 +66,75 @@ function tabFollow() {
 	if (from?.closest('[role="tabpanel"][hidden]')) named.focus({ preventScroll: true });
 }
 
-// after a live event drew the page again, its first tab open
-function tabRestore() {
-	if (tabOpen !== null) tabMark(tabOpen);
+// The To settle tab the person has open after its last thing was settled, or a build took the Feature: the page is drawn without it, so it is put back with one line that says what happened, which the status box carries (`data-settled`), and what their last press said. It goes once they open another tab.
+function tabEmptied(): HTMLElement | null {
+	const first = tabButtons()[0];
+	const firstPanel = first && tabPanel(first);
+	if (!first || !firstPanel) return null;
+	const tab = document.createElement('button');
+	tab.type = 'button';
+	tab.id = 'lb-settle-tab';
+	tab.dataset.tab = 'settle';
+	tab.setAttribute('role', 'tab');
+	tab.setAttribute('aria-controls', 'lb-settle');
+	tab.textContent = 'To settle';
+	const panel = document.createElement('div');
+	panel.id = 'lb-settle';
+	panel.className = 'lb-panel';
+	panel.tabIndex = 0;
+	panel.setAttribute('role', 'tabpanel');
+	panel.setAttribute('aria-labelledby', tab.id);
+	const said = document.createElement('p');
+	said.className = 'empty';
+	said.textContent =
+		document.querySelector<HTMLElement>('.lb-standing')?.dataset.settled ??
+		'Nothing here waits on you now.';
+	panel.append(said);
+	// where the scripts that send a pick and a call say what they did, as in the tab before it emptied
+	for (const at of ['data-said', 'data-call-said']) {
+		const line = document.createElement('p');
+		line.className = 'lb-said';
+		line.setAttribute('role', 'status');
+		line.setAttribute(at, '');
+		panel.append(line);
+	}
+	for (const el of [tab, panel]) el.dataset.emptied = '';
+	first.after(tab);
+	firstPanel.after(panel);
+	return panel;
 }
 
+// after a live event drew the page again, its first tab open. `was` had the focus before it.
+function tabRestore(was: Element | null = null) {
+	if (tabOpen === null || tabMark(tabOpen) || tabOpen !== 'settle') return;
+	const panel = tabEmptied();
+	tabMark('settle');
+	// the control they were on is gone with the rest of the tab
+	if (tabLeft(was)) panel?.focus({ preventScroll: true });
+}
+
+// whether the focus was in To settle, or on its tab, and is now on nothing
+let tabHad = false;
+const tabLeft = (was: Element | null) => tabHad && was !== null && !was.isConnected;
+document.addEventListener('focusin', (e) => {
+	tabHad = e.target instanceof Element && e.target.closest('#lb-settle, #lb-settle-tab') !== null;
+});
+
 document.addEventListener('click', (e) => {
-	const tab =
-		e.target instanceof Element ? e.target.closest<HTMLElement>('.lb-tabs [role="tab"]') : null;
-	if (tab) tabPick(tab);
+	if (!(e.target instanceof Element)) return;
+	const tab = e.target.closest<HTMLElement>('.lb-tabs [role="tab"]');
+	if (tab) {
+		tabPick(tab);
+		return;
+	}
+	// the status box's button: the tab its move is made in, the focus with it
+	const name = e.target.closest<HTMLElement>('[data-opens-tab]')?.dataset.opensTab;
+	const to = tabButtons().find((t) => t.dataset.tab === name);
+	if (!to) return;
+	tabPick(to);
+	const panel = tabPanel(to);
+	panel?.focus({ preventScroll: true });
+	panel?.scrollIntoView({ block: 'nearest' });
 });
 document.addEventListener('keydown', (e) => {
 	const tab =
