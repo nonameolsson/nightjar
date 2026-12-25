@@ -3099,15 +3099,20 @@ function moveBox(card: Card, links: Links, halt: Halt, here?: SettlesHere): Move
 	};
 }
 
+// Whether anything the page holds tells of a build of the Feature: its pull request, a Build or a run of it, or a hand-back, which its Status note alone may tell of (a build on another machine, or in another repo)
+const knownBuilt = (card: Card): boolean =>
+	card.state === 'pull' ||
+	card.state === 'merged' ||
+	card.pull !== undefined ||
+	card.lastBuild !== undefined ||
+	card.earlier !== undefined ||
+	(card.state === 'waiting' && (card.done !== undefined || card.handBack !== undefined));
+
 // The stage a Feature is in, for "Where it is". One that waits on the person stands where its build left it: at its pull request where it has one, in Building where a build ran, else still on the Shelf.
 function stageOf(card: Card, standing: Standing): TrackStage {
 	if (standing !== 'waiting') return standing;
 	if (card.pull !== undefined) return 'pull';
-	const built =
-		card.lastBuild !== undefined ||
-		card.earlier !== undefined ||
-		(card.state === 'waiting' && (card.done !== undefined || card.handBack !== undefined));
-	return built ? 'building' : 'shelf';
+	return knownBuilt(card) ? 'building' : 'shelf';
 }
 
 // What the drawer says of the build under where it is, all a row leaves out: when its pull request opened or merged, the last run's time and cost, its Tickets, its runs, the Steps bar and the cost's split. `whole`: its Tickets and its cost are said for every Feature, in words where the page knows none, as the factory says them.
@@ -3140,7 +3145,6 @@ function buildSection(card: Card, whole = false): Html {
 	}
 	if (whole) {
 		const says = (name: string) => facts.some(([n]) => n === name);
-		const ran = card.lastBuild !== undefined || card.state === 'pull' || card.state === 'merged';
 		if (!says('Tickets'))
 			facts.push([
 				'Tickets',
@@ -3149,7 +3153,7 @@ function buildSection(card: Card, whole = false): Html {
 					: html`${card.progress.built} of ${card.progress.total} built`
 			]);
 		if (!says('Cost'))
-			facts.push(['Cost', html`${ran ? 'not recorded' : 'nothing, no build yet'}`]);
+			facts.push(['Cost', html`${knownBuilt(card) ? 'not recorded' : 'nothing, no build yet'}`]);
 	}
 	const runs =
 		card.state !== 'pull' || card.runs === undefined || card.runs < 2

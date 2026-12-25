@@ -803,6 +803,29 @@ describe('the open Feature of the factory', () => {
 		expect(wordsOf(pane?.querySelector('.dbuild'))).toMatch(/Tickets.*Cost/);
 	});
 
+	it('says that a cost is not recorded where only the Status note tells of the build, and that there was no build only where nothing tells of one', async () => {
+		const { last } = await read(tracker());
+		if (last === null) throw new Error('the Tracker gave no answer');
+		// built on another machine: the Tracker has the hand-back, and this one no Build of it
+		const note = { feature: '1', ticket: null, why: 'the check is red', at: minutesAgo(60) };
+		const noted = {
+			last: {
+				...last,
+				waiting: last.waiting.map((i) => (i.id === '1' ? { ...i, note } : i))
+			},
+			fault: null
+		};
+		const paneOf = (lists: TrackerLists) =>
+			documentOf(factory(lists, undefined, 'feature=1').page()).getElementById('open');
+		const built = paneOf(noted);
+		expect(wordsOf(built?.querySelector('.track .here'))).toContain('Building');
+		expect(wordsOf(built?.querySelector('.dbuild'))).toMatch(/Cost ?not recorded/);
+		expect(wordsOf(built)).not.toContain('no build yet');
+		const plain = paneOf({ last, fault: null });
+		expect(wordsOf(plain?.querySelector('.track .here'))).toContain('Shelf');
+		expect(wordsOf(plain?.querySelector('.dbuild'))).toMatch(/Cost ?nothing, no build yet/);
+	});
+
 	it('links its Logbook, its issue and its pull request, each where it has one', async () => {
 		const code = await drafts('2', '3');
 		const lists = await read(tracker());

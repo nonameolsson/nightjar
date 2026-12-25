@@ -1052,7 +1052,7 @@ describe('the page stylesheet', () => {
 		expect(finger).toMatch(/^\t\.fy-row, [^{]*\.fy-find > input \{ min-height: 44px; \}/m);
 		// a short link in a line of the open Feature, and not one in a spec's prose
 		expect(finger).toMatch(
-			/\.fy-open :is\(\.dfacts, \.dline, \.fy-did, \.more, \.tickets\) a:any-link:not\(\.act\), \.fy-read a:any-link:not\(\.act, \.endat, \.md a\) \{[^}]*min-height: 44px; min-width: 44px;/
+			/\.fy-open :is\(\.dfacts, \.dline, \.fy-did, \.more, \.tickets, \.lb-via\) a:any-link:not\(\.act\), \.fy-read a:any-link:not\(\.act, \.endat, \.md a\) \{[^}]*min-height: 44px; min-width: 44px;/
 		);
 		// the fold of a waiting Ticket's later steps
 		expect(finger).toMatch(/\.fy-open \.next > summary \{ min-height: 44px; \}/);

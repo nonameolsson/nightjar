@@ -191,8 +191,8 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 @media (pointer: coarse) {
 	.fy-row, .fy-links a, .fy-rest a, .fy-open :is(.move, .fy-acts, .fy-did) :is(a.act, button.act, button.fact), .fy-find > input { min-height: 44px; }
 	.fy-reads summary, .fy-open .next > summary { min-height: 44px; }
-	/* a short link in a line of the open Feature (its pull request, a Ticket's number, a waiting Ticket's too, the change itself) takes a finger's height too; one in the words of a spec keeps its line */
-	.fy-open :is(.dfacts, .dline, .fy-did, .more, .tickets) a:any-link:not(.act), .fy-read a:any-link:not(.act, .endat, .md a) { align-items: center; display: inline-flex; margin-block: 0; min-height: 44px; min-width: 44px; padding-block: 0; }
+	/* a short link in a line of the open Feature (its pull request, a Ticket's number, a waiting Ticket's too, the change itself, the thread under a question's Choices) takes a finger's height too; one in the words of a spec keeps its line */
+	.fy-open :is(.dfacts, .dline, .fy-did, .more, .tickets, .lb-via) a:any-link:not(.act), .fy-read a:any-link:not(.act, .endat, .md a) { align-items: center; display: inline-flex; margin-block: 0; min-height: 44px; min-width: 44px; padding-block: 0; }
 	.fy-read .endat:any-link { line-height: 44px; }
 	/* 16px here, so a phone does not zoom in on a note */
 	.fy-open .lb-note-field textarea { font-size: var(--text-md); min-height: 44px; }
