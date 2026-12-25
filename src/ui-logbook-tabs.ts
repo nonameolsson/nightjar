@@ -14,8 +14,14 @@ export interface LogbookTab {
 // The row of tabs and their panels. A panel is `lb-<name>` and its tab `lb-<name>-tab`, never the bare name, so the browser finds nothing to scroll to at an address that names a tab.
 export function tabsHtml(tabs: readonly LogbookTab[]): Html {
 	const tab = (t: LogbookTab, i: number) => {
-		const count = t.count === undefined ? '' : html` <small>${t.count}</small>`;
-		return html`<button type="button" role="tab" id="lb-${escape(t.name)}-tab" data-tab="${escape(t.name)}" aria-controls="lb-${escape(t.name)}" aria-selected="${i === 0 ? html`true` : html`false`}" tabindex="${i === 0 ? html`0` : html`-1`}">${escape(t.label)}${count}</button>`;
+		// a screen reader hears what the number counts
+		const [one, many] = t.name === 'settle' ? ['step', 'steps'] : ['entry', 'entries'];
+		const count =
+			t.count === undefined
+				? ''
+				: html` <small>${t.count}<span class="sr"> ${escape(t.count === 1 ? one : many)}</span></small>`;
+		// `data-text` holds the label's semibold width, so opening a tab moves no other
+		return html`<button type="button" role="tab" id="lb-${escape(t.name)}-tab" data-tab="${escape(t.name)}" aria-controls="lb-${escape(t.name)}" aria-selected="${i === 0 ? html`true` : html`false`}" tabindex="${i === 0 ? html`0` : html`-1`}"><span data-text="${escape(t.label)}">${escape(t.label)}</span>${count}</button>`;
 	};
 	const panel = (t: LogbookTab, i: number) =>
 		html`<div class="lb-panel" role="tabpanel" id="lb-${escape(t.name)}" aria-labelledby="lb-${escape(t.name)}-tab" tabindex="0"${i === 0 ? html`` : html` hidden`}>${t.body}</div>`;

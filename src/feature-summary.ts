@@ -1,7 +1,7 @@
 // The summary of a whole Feature, across every Build: how it stands (src/feature-status.ts), its figures and its story, one row for each Ticket, each Workflow Step that ran, the Review and the pull request, with what went wrong on the way and whether it was settled. A build in flight adds the part it works in and the parts it has not started; a stop, a Pause or a lost run, where it ended and the parts it never reached. Worked out on reading from the Builds the one fold gives (docs/adr/0030) and the Logbook entries and ledger lines behind them, and the run's status for a build in flight: it reads no file, draws nothing, and takes how a Build ended from the fold alone. The Logbook page's Summary tab draws it (src/ui-logbook-summary.ts).
 import type { FoldedBuild } from './builds.js';
 import { stepsOf, type Cause } from './cause.js';
-import { because, statusOf, type FeatureStatus, type PageKnows } from './feature-status.js';
+import { because, closed, statusOf, type FeatureStatus, type PageKnows } from './feature-status.js';
 import type { Spent } from './ledger.js';
 import type { LogbookEntry } from './logbook.js';
 import { readPick } from './review-threads.js';
@@ -195,15 +195,15 @@ function fixStop(name: string, e: FixEntry, nth: number | null): Say {
 	const why = because(e.why);
 	switch (e.end) {
 		case 'paused':
-			return (inBuild) => `The ${name} paused${inBuild(nth)}${why}.`;
+			return (inBuild) => closed(`The ${name} paused${inBuild(nth)}${why}`);
 		case 'stopped':
 			return (inBuild) => `A person stopped the ${name}${inBuild(nth)}.`;
 		case 'diverged':
-			return (inBuild) => `The ${name} was set aside${inBuild(nth)}${why}.`;
+			return (inBuild) => closed(`The ${name} was set aside${inBuild(nth)}${why}`);
 		case 'faulted':
-			return (inBuild) => `The ${name} could not push${inBuild(nth)}${why}.`;
+			return (inBuild) => closed(`The ${name} could not push${inBuild(nth)}${why}`);
 		default:
-			return (inBuild) => `The ${name} gave up${inBuild(nth)}${why}.`;
+			return (inBuild) => closed(`The ${name} gave up${inBuild(nth)}${why}`);
 	}
 }
 
@@ -212,6 +212,25 @@ const ON_THE_PULL: readonly Cause[] = ['changes', 'secretFound'];
 
 // The Causes of a hand-back that asks something with every Ticket built
 const ALL_BUILT: readonly Cause[] = ['review', 'tripwire', 'note', 'changes'];
+
+// A Workflow Step's row says its kind, as every other row does
+const stepRowName = (step: string) => `${step} Step`;
+
+const BUILD_NAMED = /\bin the \d+(?:st|nd|rd|th)\b/g;
+
+// A row's one sentence, of one Build, without the state the row says just before it
+function unrepeated(told: Told[], said: string): Told[] {
+	const [only] = told;
+	if (only === undefined || told.length > 1) return told;
+	if ((only.text.match(BUILD_NAMED)?.length ?? 0) > 1) return told;
+	const opening = said === 'Condition not met' ? 'Its condition was not met' : said;
+	if (!only.text.startsWith(opening)) return told;
+	const after = only.text.slice(opening.length);
+	const joint = /^(?:: | (?=in the |after \d))/.exec(after)?.[0];
+	if (joint === undefined) return told;
+	const rest = after.slice(joint.length);
+	return [{ ...only, text: rest.charAt(0).toUpperCase() + rest.slice(1) }];
+}
 
 // Reads the entries in order and keeps, for each part, what went wrong and what settled it. The Builds' ends are the fold's (`close`).
 class Telling {
@@ -294,7 +313,8 @@ class Telling {
 		let part: Part;
 		if (key.startsWith('ticket:'))
 			part = { ...base, kind: 'ticket', name: `Ticket ${idText(id)}`, items: [] };
-		else if (key.startsWith('step:')) part = { ...base, kind: 'step', name: id, items: [] };
+		else if (key.startsWith('step:'))
+			part = { ...base, kind: 'step', name: stepRowName(id), items: [] };
 		else if (key === 'review') part = { ...base, kind: 'review', name: 'Review', items: [] };
 		else if (key === 'preflight')
 			part = { ...base, kind: 'preflight', name: 'Preflight', items: [] };
@@ -403,7 +423,7 @@ class Telling {
 	// A sentence for this Build, by its number when it was said
 	private now(words: string, end = ''): Say {
 		const { nth } = this;
-		return (inBuild) => `${words}${inBuild(nth)}${end}.`;
+		return (inBuild) => closed(`${words}${inBuild(nth)}${end}`);
 	}
 
 	private read(e: LogbookEntry): void {
@@ -871,7 +891,19 @@ class Telling {
 		);
 		const why = because(last);
 		if (item.kind === 'lost' && item.says.length === 1 && why !== '')
-			item.says.push(() => `Last recorded${why}.`);
+			item.says.push(() => closed(`Last recorded${why}`));
+	}
+
+	// What the Code host says stands in the way of the open pull request now, where nothing on its row says it already
+	pullNow(pull: PageKnows['pull']): void {
+		if (this.pullUrl === null) return;
+		const add = (kind: Kind, words: string) => {
+			const part = this.part('pull');
+			if (!part.items.some((i) => i.kind === kind && leftOf(i) > 0))
+				this.add(part, kind, () => words);
+		};
+		if (pull?.conflict === true) add('conflict', 'It conflicts with its base branch now.');
+		if (pull?.red === true) add('pullChecks', 'Its Pull checks are red now.');
 	}
 
 	// What stopped this Build is told already
@@ -1322,7 +1354,7 @@ const ENDED = {
 function whereOf(part: Part, finished: boolean): string | undefined {
 	const names = {
 		ticket: part.name,
-		step: part.name,
+		step: `the ${part.name}`,
 		review: 'the Review',
 		pull: 'the pull request',
 		preflight: 'the Preflight',
@@ -1338,8 +1370,9 @@ export function featureSummary(input: SummaryInput): FeatureSummary {
 	const merged = input.merged === true;
 	const telling = new Telling(input);
 	telling.tell();
-	const { parts, pullUrl, current, reached } = telling;
 	const last = builds.at(-1);
+	if (!merged && last !== undefined && last.state !== 'building') telling.pullNow(input.page?.pull);
+	const { parts, pullUrl, current, reached } = telling;
 	const draft = pullUrl !== null;
 	const live = last?.state === 'building' ? input.live : undefined;
 	const unreadable = (input.unreadable ?? 0) > 0;
@@ -1405,8 +1438,12 @@ export function featureSummary(input: SummaryInput): FeatureSummary {
 			};
 		// what an earlier Build left unfinished, which this one has not got to
 		const waits = ahead.has(part.key) && !reached.has(part.key);
-		if (waits && !built && (unreached.has(part.key) || stands.state !== 'done'))
-			return { state: 'neutral', said: 'Not started' };
+		if (waits && !built && (unreached.has(part.key) || stands.state !== 'done')) {
+			if (part.kind === 'pull' && !draft) return { state: 'neutral', said: 'No draft yet' };
+			// one an earlier Build worked on was started, so it says "again"
+			const untouched = part.items.length === 0 && part.started === undefined;
+			return { state: 'neutral', said: untouched ? 'Not started' : 'Not started again yet' };
+		}
 		if (ending === null) return stands;
 		if (unreached.has(part.key)) return { state: 'neutral', said: 'Not reached' };
 		return part === current && !finished ? ENDED[ending] : stands;
@@ -1424,13 +1461,14 @@ export function featureSummary(input: SummaryInput): FeatureSummary {
 		);
 		if (ending === 'stranded' && part === current && !recorded)
 			told.push({ text: 'A run took it and ended without an outcome.', left: 0, solved: 0 });
+		const stands = standing(part);
 		return {
 			kind: part.kind,
 			name: part.kind === 'pull' ? pullName(pullUrl) : part.name,
 			...(title === undefined || title === '' ? {} : { title }),
 			...(part.kind === 'pull' && pullUrl !== null ? { url: pullUrl } : {}),
-			...standing(part),
-			told
+			...stands,
+			told: unrepeated(told, stands.said)
 		};
 	};
 	// a Ticket is smooth when its commit is on the branch and the Logbook tells no problem of it, which neither a ledger alone can say, nor a Logbook with lines nobody can read
@@ -1450,7 +1488,7 @@ export function featureSummary(input: SummaryInput): FeatureSummary {
 	const placed = [...parts.values()].map((p) => (p.kind === 'ticket' ? p.name : ''));
 	const place = (r: StoryRow) => {
 		if (r.kind === 'ticket') return placed.indexOf(r.name);
-		return r.kind === 'step' ? stepNames.indexOf(r.name) : 0;
+		return r.kind === 'step' ? stepNames.map(stepRowName).indexOf(r.name) : 0;
 	};
 	const all = [...singles, ...smooth.filter(() => smooth.length > 1)];
 	const tickets = all.filter((r) => r.kind === 'ticket');

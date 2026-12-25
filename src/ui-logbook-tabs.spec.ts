@@ -32,10 +32,10 @@ describe('the tabs, drawn', () => {
 	it('opens the first tab, names each panel by its tab, and leaves one Tab stop in the row', () => {
 		expect(drawn).toContain('<div class="lb-tabs" role="tablist" aria-label="The Logbook">');
 		expect(drawn).toContain(
-			'<button type="button" role="tab" id="lb-map-tab" data-tab="map" aria-controls="lb-map" aria-selected="true" tabindex="0">Map</button>'
+			'<button type="button" role="tab" id="lb-map-tab" data-tab="map" aria-controls="lb-map" aria-selected="true" tabindex="0"><span data-text="Map">Map</span></button>'
 		);
 		expect(drawn).toContain(
-			'<button type="button" role="tab" id="lb-entries-tab" data-tab="entries" aria-controls="lb-entries" aria-selected="false" tabindex="-1">Entries <small>64</small></button>'
+			'<button type="button" role="tab" id="lb-entries-tab" data-tab="entries" aria-controls="lb-entries" aria-selected="false" tabindex="-1"><span data-text="Entries">Entries</span> <small>64<span class="sr"> entries</span></small></button>'
 		);
 		expect(drawn).toContain(
 			'<div class="lb-panel" role="tabpanel" id="lb-map" aria-labelledby="lb-map-tab" tabindex="0"><p>the map</p></div>'
@@ -344,7 +344,7 @@ describe('the tabs’ script', () => {
 		page.live();
 
 		expect(page.tab('entries').textContent).toBe(
-			`Entries ${String(readLogbook(root, '9').items.length)}`
+			`Entries ${String(readLogbook(root, '9').items.length)} entries`
 		);
 		expect(page.open()).toEqual(on('entries'));
 		expect(page.window.location.hash).toBe('#entries');
@@ -395,7 +395,7 @@ describe('the tabs’ script', () => {
 		// Ticket 1 was built before this Build
 		expect(figures()).toContain('3 of 4 Tickets built');
 		expect(figures()).toContain('so far');
-		expect(rows()).toContain('Title 4 Building now since');
+		expect(rows()).toContain('Title 4, Building now since');
 		const fold = page.one('#lb-summary details[data-key="smooth"]');
 		fold.setAttribute('open', '');
 		const summary = page.one('#lb-summary details[data-key="smooth"] > summary');
@@ -409,6 +409,23 @@ describe('the tabs’ script', () => {
 		expect(after.textContent).toContain('3 Tickets built without problems');
 		expect(after.hasAttribute('open')).toBe(true);
 		expect(page.doc.activeElement).toBe(after.querySelector('summary'));
+	});
+
+	it('closes a part picked on the map by a second press or Escape, back to the map’s own address', () => {
+		const page = open('#part-2');
+		page
+			.one('[data-box="part-2"]')
+			.dispatchEvent(new page.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+		expect(page.parts()).toEqual([]);
+		expect(page.window.location.hash).toBe('#map');
+		page
+			.one('[data-box="part-2"]')
+			.dispatchEvent(new page.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+		expect(page.parts()).toEqual(['part-2']);
+		page.doc.dispatchEvent(
+			new page.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+		);
+		expect(page.parts()).toEqual([]);
 	});
 
 	it('keeps the focus on the tab, the part open on the map and the map’s sideways scroll through a live event', () => {
@@ -441,7 +458,7 @@ describe('the tabs’ script', () => {
 			expect(button.tabIndex).toBe(0);
 			button.click();
 			expect(page.open()).toEqual(on('settle'));
-			expect(page.tab('settle').textContent).toBe('To settle 1');
+			expect(page.tab('settle').textContent).toBe('To settle 1 step');
 			expect(page.doc.activeElement).toBe(page.one('#lb-settle'));
 			expect(page.window.location.hash).toBe('#settle');
 			expect(page.one('#lb-settle form[data-reply]').closest('[hidden]')).toBeNull();
@@ -504,7 +521,7 @@ describe('the tabs’ script', () => {
 			sent.clear();
 			page.live();
 			expect(page.open()).toEqual(on('settle'));
-			expect(page.tab('settle').textContent).toBe('To settle 1');
+			expect(page.tab('settle').textContent).toBe('To settle 1 step');
 			expect(page.doc.querySelectorAll('#lb-settle')).toHaveLength(1);
 			expect(page.doc.querySelector('[data-emptied]')).toBeNull();
 		});

@@ -114,7 +114,7 @@ describe('how a Feature stands', () => {
 		it('is a draft to review, with the pull request as the move', () => {
 			expect(read(draft)).toEqual({
 				headline: 'Draft pull request ready',
-				why: 'All 2 Tickets are built, and the Review approved it.',
+				why: 'Both Tickets are built, and the Review approved it.',
 				move: 'pull: Review pull request #240',
 				after: 'Nothing else waits on you.',
 				toSettle: 0
@@ -220,7 +220,7 @@ describe('a Feature handed back for its Review', () => {
 	it('opens To settle for the person’s question, then the Go', () => {
 		expect(read(forReview(question(), agents), { go: 'offered' })).toEqual({
 			headline: 'Waiting on you',
-			why: 'After 2 of 2 Review rounds, the Review left 1 issue that only you can settle.',
+			why: 'After 2 of 2 Review rounds, the Review asks you 1 question.',
 			move: 'settle: Pick a Choice',
 			after: 'Then give the Go.',
 			toSettle: 1
@@ -230,7 +230,7 @@ describe('a Feature handed back for its Review', () => {
 	it('counts down as picks are in, and says the Go is all that is left once every one is', () => {
 		const entries = forReview(question(1), question(2));
 		expect(read(entries, { settled: { picked: new Set(['q1']) } })).toMatchObject({
-			why: 'After 2 of 2 Review rounds, the Review left 2 issues that only you can settle, and 1 still waits for you.',
+			why: 'After 2 of 2 Review rounds, the Review asked you 2 questions, and 1 still waits for you.',
 			move: 'settle: Pick a Choice',
 			toSettle: 1
 		});
@@ -311,7 +311,7 @@ describe('a Feature handed back with several steps', () => {
 	it('names the first still open, in their recorded order, and those after it', () => {
 		expect(read(entries, { go: 'offered' })).toEqual({
 			headline: 'Waiting on you',
-			why: 'The Review left 1 issue that only you can settle.',
+			why: 'The Review asks you 1 question.',
 			move: 'settle: Pick a Choice',
 			after: 'Then keep or undo `package.json`, then read the note, then give the Go.',
 			toSettle: 3
@@ -372,7 +372,7 @@ describe('a Feature handed back for another Cause', () => {
 		);
 		expect(read(entries, { asks: true, go: 'elsewhere' })).toMatchObject({
 			headline: 'Waiting on you',
-			why: 'Its last Build was handed back: Which currency?.',
+			why: 'Its last Build was handed back: Which currency?',
 			move: 'answer',
 			toSettle: 0
 		});

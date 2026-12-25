@@ -185,8 +185,8 @@ describe('a Feature built over several Builds', () => {
 		});
 		expect(story(s)).toEqual([
 			'Ticket #4 Prorate a plan change [Built] Handed back in the 1st Build: its check failed after 3 fix rounds. Built in the 2nd, after your Go.',
-			'Review [Approved] Approved in the 2nd Build.',
-			'Pull request #240 [Draft opened] Draft opened in the 2nd Build.'
+			'Review [Approved] In the 2nd Build.',
+			'Pull request #240 [Draft opened] In the 2nd Build.'
 		]);
 		expect(problems(s)).toEqual({ left: 0, solved: 1 });
 	});
@@ -341,10 +341,30 @@ describe('what counts as a problem', () => {
 			])
 		});
 		expect(story(s)[1]).toBe(
-			'Critique [Condition not met] Its condition was not met after 2 rounds: the contrast is low.'
+			'Critique Step [Condition not met] After 2 rounds: the contrast is low.'
 		);
 		expect(problems(s)).toEqual({ left: 1, solved: 0 });
+		expect(s.status?.why).toBe(
+			"Its Ticket is built and the Review approved it, but the Critique Step's condition was not met."
+		);
 	});
+
+	it.each([
+		{ pull: { conflict: true }, row: 'It conflicts with its base branch now.', fact: 'conflict' },
+		{ pull: { red: true }, row: 'Its Pull checks are red now.', fact: 'red' }
+	])(
+		'has the box, the figures and the pull request’s row agree on a draft: $fact',
+		({ pull, row, fact }) => {
+			const s = summary({
+				entries: logged([go, ...smooth('1'), approved, opened()]),
+				page: { pull }
+			});
+			expect(s.status).toMatchObject({ headline: 'Draft pull request open', fact });
+			expect(problems(s)).toEqual({ left: 1, solved: 0 });
+			expect(s.rows.at(-1)).toMatchObject({ state: 'failed', said: 'Draft opened' });
+			expect(story(s).at(-1)).toBe(`Pull request #240 [Draft opened] ${row}`);
+		}
+	);
 
 	it('counts a passing fault another try got past as solved', () => {
 		const s = summary({
@@ -556,9 +576,7 @@ describe('how the last Build ended', () => {
 				}
 			])
 		});
-		expect(story(s)).toEqual([
-			'Ticket #1 Bill [Stopped by a fault] Stopped by a fault: no credit.'
-		]);
+		expect(story(s)).toEqual(['Ticket #1 Bill [Stopped by a fault] No credit.']);
 	});
 
 	it('says Merged, and leaves nothing on the branch open', () => {
@@ -717,9 +735,9 @@ describe('while a build runs', () => {
 			'Ticket #1 Title 1 [Built]',
 			'Ticket #2 Next [Building now]',
 			'Ticket #3 Title 3 [Not started]',
-			'Critique [Not started]',
+			'Critique Step [Not started]',
 			'Review [Not started]',
-			'Pull request [Not started]'
+			'Pull request [No draft yet]'
 		]);
 		expect(s.rows[1]).toMatchObject({ state: 'live', since: t(3) });
 		expect(s.figures).toMatchObject({ built: 1, of: 3, soFar: true });
@@ -732,7 +750,7 @@ describe('while a build runs', () => {
 				live: doing({ tickets: tickets(['1', 'built']), ...over })
 			}).rows.find((r) => r.kind !== 'smooth' && r.state === 'live');
 		expect(run({ step: 'step', stepName: 'Critique' })).toMatchObject({
-			name: 'Critique',
+			name: 'Critique Step',
 			said: 'Running now',
 			since: t(50)
 		});
@@ -750,7 +768,7 @@ describe('while a build runs', () => {
 		});
 		expect(story(again).slice(0, 3)).toEqual([
 			'Ticket #1 Title 1 [Built]',
-			'Ticket #4 Prorate [Not started] Handed back in the 1st Build: its check failed after 3 fix rounds.',
+			'Ticket #4 Prorate [Not started again yet] Handed back in the 1st Build: its check failed after 3 fix rounds.',
 			'Ticket #7 Retry [Building now]'
 		]);
 		expect(again.figures).toMatchObject({ builds: 2, costUsd: 10, left: 1, soFar: true });
@@ -764,7 +782,9 @@ describe('while a build runs', () => {
 			),
 			live: doing({ ticket: '2', tickets: tickets(['1', 'built'], ['2', 'building']) })
 		});
-		expect(story(again)).toContain('Review [Not started] Asked you 1 question in the 1st Build.');
+		expect(story(again)).toContain(
+			'Review [Not started again yet] Asked you 1 question in the 1st Build.'
+		);
 	});
 
 	it('names a Conflict fix on the pull request, with the Tickets still there', () => {
@@ -800,7 +820,11 @@ describe('while a build runs', () => {
 describe('a Feature cut short', () => {
 	const cut = (end: Logged, page: Parameters<typeof summary>[1] = {}) =>
 		summary({ entries: logged([planned, ...smooth('1'), starts('2', 'Next'), end]) }, page);
-	const rest = ['Critique [Not reached]', 'Review [Not reached]', 'Pull request [Not reached]'];
+	const rest = [
+		'Critique Step [Not reached]',
+		'Review [Not reached]',
+		'Pull request [Not reached]'
+	];
 
 	it('says where a stopped one ended, and what it never reached', () => {
 		const s = cut({ kind: 'stopped' }, { tickets: 3 });
@@ -818,7 +842,7 @@ describe('a Feature cut short', () => {
 		const s = cut({ kind: 'paused', why: 'the day is over $8.00' });
 		expect(story(s)).toEqual([
 			'Ticket #1 Title 1 [Built]',
-			'Ticket #2 Next [Paused] Paused: the day is over $8.00.',
+			'Ticket #2 Next [Paused] The day is over $8.00.',
 			...rest
 		]);
 		expect(s.status?.headline).toBe('Paused at Ticket #2');

@@ -14,7 +14,7 @@ Under it are the tabs:
 
 - **Summary** opens first. It tells [the whole story of the Feature](#what-the-summary-says), across every Build.
 - **To settle** is there only while something waits for your answer. It holds [your Choices, your calls on a Tripwire, and the Go](#when-a-build-hands-a-feature-back-and-when-it-merges). Its label says how many steps are left before the Go.
-- **Map** draws the build's parts, such as each Ticket and the Review. Click a part to read its entries: none is open until you pick one. A loop over a part means it went round again inside one Session.
+- **Map** draws the build's parts, such as each Ticket and the Review. Click a part to read its entries: none is open until you pick one. Click it again, or press Escape, to close it. A loop over a part means it went round again inside one Session.
 - **Entries** holds every entry of the Logbook, in order. Its label says how many there are.
 - **Details** lists each Build of the Feature: what started it, how it ended and what it cost. Click a Build to go to its first entry. Below the list are the branch, the [Workflow](workflows.md) and its Steps, the pull request, and the cost by kind of Session.
 
@@ -26,7 +26,7 @@ The first line holds the figures: the Tickets built, the problems left and solve
 
 Under it is one row for each part of the work: each Ticket, each [Workflow](workflows.md) Step that ran, the Review, and the pull request. A row says how the part stands now, then what happened on the way. A part that several Builds worked on is still one row.
 
-- **A problem left** is one nothing has settled, such as a Step whose condition was not met, an Open issue, or a Tripwire waiting for your call. It is in bold.
+- **A problem left** is one nothing has settled, such as a Step whose condition was not met, an Open issue, or a Tripwire waiting for your call. It is in bold. An open pull request that conflicts, or whose Pull checks are red, is one too.
 - **A problem solved** was settled later, in the same Build or in a later one. A red check that a fix round turned green is one, however many rounds it took.
 - **Tickets built without problems** fold into one line when there are two or more. Click it to list them.
 - **The pull request's row** also tells of Pull-check fixes, Conflict fixes and Feedback rounds.
@@ -39,8 +39,8 @@ Some events are no problem and are left out: a flaky test that passed on its re-
 The rows and the figures stay in the same places, and change as the build goes on.
 
 - **The part in flight** says so, and since when, such as "Building now since" and a time.
-- **A part the build has not started** says "Not started". These are the Tickets and Steps still to come, the Review and the pull request.
-- **Earlier Builds** stay in the story. A Ticket that was handed back and waits its turn says "Not started", and still tells of the hand-back.
+- **A part the build has not started** says "Not started". These are the Tickets and Steps still to come, and the Review. A pull request not opened yet says "No draft yet".
+- **Earlier Builds** stay in the story. A Ticket that was handed back and waits its turn says "Not started again yet", and still tells of the hand-back.
 - **The cost, the time and the solved problems** say "so far". The cost counts only Sessions that have ended, so the running one is not guessed.
 
 ### After a stop, a Pause or a lost run

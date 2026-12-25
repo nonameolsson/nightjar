@@ -3,6 +3,7 @@ import type { FeatureStatus, Move } from './feature-status.js';
 import { escape, html, withCode, type Html } from './html.js';
 import { EXTERNAL, safeUrl } from './ui-links.js';
 import { stateIcon } from './ui-logbook-map.js';
+import { factChip } from './ui-pull-facts.js';
 import { idText } from './view-text.js';
 
 export interface StatusParts {
@@ -61,5 +62,12 @@ export function statusHtml(status: FeatureStatus, parts: StatusParts = {}): Html
 	const button = move === null ? html`` : moveHtml(move, parts);
 	// the To settle tab has the Go and its result while anything is open there
 	const told = toSettle > 0 ? '' : result;
-	return html`<section class="lb-standing lb-is-${mark}${merged ? ' lb-merged' : ''}" aria-labelledby="lb-status" data-settled="${escape(settled)}"><h2 class="lb-head" id="lb-status">${mark === 'live' && ring !== '' ? ring : stateIcon(mark)}${escape(headline)}</h2><p class="lb-why">${said}${doing === undefined ? '' : html` <span>${doing}</span>`}</p><div class="lb-do">${button}<p class="lb-then">${withCode(after)}</p></div>${told}</section>`;
+	const { fact, place } = status;
+	// while it builds, the step it is on is the sentence, as the headline has said that it builds
+	const sentence =
+		mark === 'live' && doing !== undefined
+			? html`<span>${doing}</span>${place === undefined ? '' : html` ${escape(place)}`}`
+			: html`${fact === undefined ? '' : html`${factChip(fact)} `}${said}${doing === undefined ? '' : html` <span>${doing}</span>`}`;
+	// the headline alone is announced as a live event changes it: the step line and its clocks change all the time
+	return html`<section class="lb-standing lb-is-${mark}${merged ? ' lb-merged' : ''}" aria-labelledby="lb-status" data-settled="${escape(settled)}"><h2 class="lb-head" id="lb-status" aria-live="polite">${mark === 'live' && ring !== '' ? ring : stateIcon(mark)}${escape(headline)}</h2><p class="lb-why">${sentence}</p><div class="lb-do">${button}<p class="lb-then">${withCode(after)}</p></div>${told}</section>`;
 }

@@ -49,6 +49,23 @@ function mapSelect(id: string | null | undefined, reveal = true): boolean {
 	}
 	return true;
 }
+// closes the part a person picked, back to none open, as a Logbook's map opens with: the address then names the map's tab. A Workflow's page always has one open (`data-first`), so there it does nothing
+function mapClose(): boolean {
+	const loop = mapLoop();
+	const on = document.querySelector('[data-box].wm-on');
+	// not one in a tab that is closed, which the person does not see
+	if (!loop || loop.dataset.first || !on || loop.closest('[hidden]')) return false;
+	for (const p of loop.querySelectorAll<HTMLElement>('.wf-box')) p.hidden = true;
+	for (const a of document.querySelectorAll('[data-box]')) {
+		a.classList.remove('wm-on');
+		a.removeAttribute('aria-current');
+	}
+	for (const o of document.querySelectorAll('[data-open]'))
+		o.setAttribute('aria-expanded', 'false');
+	mapChosen = null;
+	history.replaceState(null, '', '#map');
+	return true;
+}
 // tells a screen reader which box's detail now shows, as the panel changes in place
 function mapSay(id: string) {
 	const said = document.querySelector<HTMLElement>('[data-said]');
@@ -104,6 +121,7 @@ document.addEventListener('keydown', (e) => {
 		const open = document.querySelector<HTMLElement>('[data-open][aria-expanded="true"]');
 		// not one in a tab that is closed, which the person does not see
 		if (open && !open.closest('[hidden]')) mapOpen(open);
+		else mapClose();
 	}
 });
 document.addEventListener('click', (e) => {
@@ -114,7 +132,9 @@ document.addEventListener('click', (e) => {
 	}
 	const a = e.target instanceof Element ? e.target.closest<HTMLElement>('a[data-box]') : null;
 	const box = a ? a.dataset.box : undefined;
-	if (box !== undefined && mapSelect(box)) {
+	// a second press on the open part closes it
+	if (a?.classList.contains('wm-on') && mapClose()) e.preventDefault();
+	else if (box !== undefined && mapSelect(box)) {
 		e.preventDefault();
 		mapChosen = box;
 		history.replaceState(null, '', '#' + encodeURIComponent(box));

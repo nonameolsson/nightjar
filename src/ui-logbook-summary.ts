@@ -62,12 +62,24 @@ function rowHtml(row: StoryRow): Html {
 					html` `
 				)}</p>`;
 	const since = row.since === undefined ? '' : html` since ${stampHtml(row.since)}`;
-	return html`<li>${stateIcon(row.state)}<div class="lb-row"><p class="lb-part">${nameHtml(row)} <span class="lb-said">${escape(row.said)}${since}</span></p>${told}</div></li>`;
+	// the comma is heard, not seen: the state stands in its own column, and a screen reader would else run it into the title
+	return html`<li>${stateIcon(row.state)}<div class="lb-row"><p class="lb-part"><span>${nameHtml(row)}</span><span class="sr">, </span><span class="lb-said">${escape(row.said)}${since}</span></p>${told}</div></li>`;
 }
 
 // The Tickets that went smoothly, on one line that opens to list them; its key keeps it open across a live event
 const smoothHtml = (row: SmoothRow): Html =>
 	html`<li>${stateIcon('done')}<details class="lb-row lb-smooth" data-key="smooth"><summary>${row.tickets.length} Tickets built without problems</summary><ul>${joinHtml(row.tickets.map((t) => html`<li>${nameHtml(t)}</li>`))}</ul></details></li>`;
+
+// A figure with its middle dot, so a wrapped line never starts with one. Problems left are semibold, as on their rows; the note on unreadable lines is long, so it alone may wrap.
+function figureHtml(said: string, left: number, last: boolean): Html {
+	const [, problems, rest = ''] = /^(\d+ problems? left)(.*)$/.exec(said) ?? [];
+	const words =
+		problems === undefined || left === 0
+			? escape(said)
+			: html`<strong>${escape(problems)}</strong>${escape(rest)}`;
+	const long = said.startsWith('counted from') ? html` class="lb-long"` : html``;
+	return html`<span${long}>${words}${last ? '' : ' ·'}</span>`;
+}
 
 export function summaryHtml({ figures, rows }: Omit<FeatureSummary, 'status'>): Html {
 	const said = figuresOf(figures);
@@ -75,8 +87,8 @@ export function summaryHtml({ figures, rows }: Omit<FeatureSummary, 'status'>): 
 		said.length === 0
 			? html``
 			: html`<p class="lb-figures">${joinHtml(
-					said.map((f) => html`<span>${escape(f)}</span>`),
-					html` · `
+					said.map((f, i) => figureHtml(f, figures.left, i === said.length - 1)),
+					html` `
 				)}</p>`;
 	return rows.length === 0
 		? html`${line}<p class="empty">Nothing the Logbook recorded tells of a Ticket, a Step or a Review yet.</p>`

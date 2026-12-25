@@ -231,20 +231,32 @@
 .lb-body .lb-tabs [role="tab"]:hover { color: var(--ink); }
 .lb-body .lb-tabs [role="tab"][aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
 .lb-body .lb-tabs small { font-size: var(--text-xs); font-variant-numeric: tabular-nums; font-weight: 400; }
+/* each label is as wide as it is in semibold, open or not, so opening a tab moves no other */
+.lb-body .lb-tabs [data-text] { display: inline-grid; }
+.lb-body .lb-tabs [data-text]::after { content: attr(data-text); font-weight: 600; height: 0; overflow: hidden; visibility: hidden; }
 .lb-body .lb-tabs [role="tab"]:focus-visible, .lb-body .lb-panel:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lb-body .lb-panel { padding-top: var(--space-3); }
-/* the Summary: its figures on one line, each kept whole where the line wraps, then the story, a row a part between Hairlines. A row is the part's mark, its name and title with its state in Muted words, and what happened under them, a problem still left in semibold Ink and the rest Muted. The smooth Tickets' row is a fold in the same place */
+/* the Summary: its figures on one line, each kept whole where the line wraps and problems left in semibold, then the story, a row a part between Hairlines. A row is the part's mark, its name and title with its state in Muted words in a column at the right edge (under the title on a phone), and what happened under them, a problem still left in semibold Ink and the rest Muted. The smooth Tickets' row is a fold in the same place, behind the page's chevron */
 .lb-body .lb-figures { font-variant-numeric: tabular-nums; margin: 0 0 var(--space-3); }
 .lb-body .lb-figures > span { white-space: nowrap; }
+.lb-body .lb-figures > .lb-long { white-space: normal; }
+.lb-body .lb-figures strong { font-weight: 600; }
 .lb-body .lb-story { border-top: 1px solid var(--line); list-style: none; margin: 0; max-width: 64rem; padding: 0; }
 .lb-body .lb-story > li { align-items: baseline; border-bottom: 1px solid var(--line); display: flex; gap: var(--space-2); padding: var(--space-2) 0; }
 .lb-body .lb-story > li > svg { flex: none; transform: translateY(2px); }
 .lb-body .lb-story .lb-row { display: block; flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 0; }
-.lb-body .lb-part { margin: 0; }
-.lb-body .lb-story .lb-said { color: var(--muted); font-size: var(--text-sm); margin-left: var(--space-1); }
+.lb-body .lb-part { align-items: baseline; display: flex; gap: var(--space-3); justify-content: space-between; margin: 0; }
+.lb-body .lb-part > span:first-child { min-width: 0; }
+.lb-body .lb-part a.ext { text-decoration: underline 1px color-mix(in oklab, var(--ink) 30%, transparent); text-underline-offset: 3px; }
+.lb-body .lb-part a.ext:hover { text-decoration-color: currentColor; }
+.lb-body .lb-story .lb-said { color: var(--muted); flex: none; font-size: var(--text-sm); text-align: right; }
 .lb-body .lb-told { color: var(--muted); font-size: var(--text-sm); line-height: 1.5; margin: var(--space-0_5) 0 0; max-width: 72ch; }
 .lb-body .lb-told strong { color: var(--ink); font-weight: 600; }
-.lb-body .lb-smooth > summary { cursor: pointer; font-weight: 600; min-height: 24px; }
+.lb-body .lb-smooth > summary { align-items: center; cursor: pointer; display: flex; font-weight: 600; gap: var(--space-1_5); list-style: none; min-height: 24px; }
+.lb-body .lb-smooth > summary::-webkit-details-marker { display: none; }
+.lb-body .lb-smooth > summary::before { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; transform: rotate(-45deg); width: 5px; }
+.lb-body .lb-smooth[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.lb-body .lb-smooth > summary:hover { text-decoration: underline; text-underline-offset: 3px; }
 .lb-body .lb-smooth > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lb-body .lb-smooth > ul { list-style: none; margin: var(--space-1) 0 0; padding: 0; }
 .lb-body .lb-smooth > ul > li { padding: var(--space-0_5) 0; }

@@ -79,7 +79,7 @@ describe('the rows', () => {
 			/<ol class="lb-story" aria-label="What happened"><li><svg class="wf-mark"/
 		);
 		expect(drawn).toContain(
-			'<p class="lb-part"><b>Ticket #1</b> Use &#60;b&#62; <span class="lb-said">Not built</span></p><p class="lb-told">Red check, solved in 1 fix round. <strong><code>npm ci</code> failed.</strong></p>'
+			'<p class="lb-part"><span><b>Ticket #1</b> Use &#60;b&#62;</span><span class="sr">, </span><span class="lb-said">Not built</span></p><p class="lb-told">Red check, solved in 1 fix round. <strong><code>npm ci</code> failed.</strong></p>'
 		);
 	});
 

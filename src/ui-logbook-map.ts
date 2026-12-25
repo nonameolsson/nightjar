@@ -1697,7 +1697,9 @@ export function aboutCard(
 	// the Workflow's Steps and how each stands: now, while the Feature builds, else when its last build ended
 	steps: Html | '' = '',
 	// the open pull request's facts, worst first, as the Code host's last read has them: the same chips as the Table's
-	pullFacts: Html | '' = ''
+	pullFacts: Html | '' = '',
+	// the list of Builds stands over this card and says who started each, so "By" is left out
+	listed = false
 ): Html {
 	const sessions = sessionsOfItems(book.items);
 	const decisions = book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []));
@@ -1708,7 +1710,8 @@ export function aboutCard(
 	const facts: Html[] = [];
 	if (started?.kind === 'buildStarted') {
 		facts.push(field(html`Started`, stamp(started.at)));
-		facts.push(field(html`By`, started.by === 'go' ? html`the Go` : html`a request for changes`));
+		if (!listed)
+			facts.push(field(html`By`, started.by === 'go' ? html`the Go` : html`a request for changes`));
 		facts.push(field(html`Branch`, html`<code>${escape(started.branch)}</code>`, 'wf-wide'));
 		// the Workflow of the last build, whose Steps the card lists
 		const last = decisions.findLast((e) => e.kind === 'buildStarted');

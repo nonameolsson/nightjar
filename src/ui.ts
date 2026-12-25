@@ -5866,6 +5866,7 @@ export function logbookMain(
 			? html`<p class="empty note">${book.unreadable} Logbook ${book.unreadable === 1 ? 'line' : 'lines'} unreadable</p>`
 			: html``;
 	const list = joinHtml([items, live]);
+	const parts = partsOf(book, doing, fixRounds);
 	// with nothing recorded and nothing building, a count of nothing says no more than the note
 	const head =
 		// the Feature leads by its id, which links to it on the Tracker, and its title, as the Board names it; the trail above says the page is its Logbook
@@ -5873,9 +5874,9 @@ export function logbookMain(
 			html`<header><h1>${title === undefined ? idHtml(book.feature, links) : html`<b>${idHtml(book.feature, links)}</b> ${escape(title)}`}</h1></header>`,
 			book.items.length === 0 && live === ''
 				? html``
-				: html`<p class="meta">${countText(sessions, doing !== null)}</p>`
+				: // the cost is the Summary's figure and Details', so the line has it only where neither is drawn
+					html`<p class="meta">${countText(sessions, doing !== null, parts.length === 0)}</p>`
 		]);
-	const parts = partsOf(book, doing, fixRounds);
 	if (parts.length === 0) {
 		return html`${head}${lost}${note}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`;
 	}
@@ -5950,7 +5951,8 @@ export function logbookMain(
 				true
 			).map((b) => b.html),
 			html` `
-		)
+		),
+		folded.length > 0
 	);
 	const builds = buildsCard(folded);
 	const { waiting = [], queue = [] } = tracker?.last ?? {};
@@ -6050,12 +6052,13 @@ function stepsNow(book: LogbookView, doing: Building | null, ended: readonly Ste
 }
 
 // A Logbook's Sessions and their cost. While the Feature builds, its running Session has no ledger line yet: it counts as running, and its cost waits for its end, as the live part says.
-function countText(sessions: readonly LoggedSession[], building: boolean): Html {
-	const cost = sessions.reduce((sum, s) => sum + s.costUsd, 0);
-	if (!building) return html`${sessionsText(sessions.length)}, ${escape(dollars(cost))}`;
+function countText(sessions: readonly LoggedSession[], building: boolean, priced = true): Html {
+	const cost = dollars(sessions.reduce((sum, s) => sum + s.costUsd, 0));
+	if (!building)
+		return html`${sessionsText(sessions.length)}${priced ? html`, ${escape(cost)}` : ''}`;
 	return sessions.length === 0
 		? html`1 Session running`
-		: html`${sessionsText(sessions.length)} done, 1 running, ${escape(dollars(cost))} so far`;
+		: html`${sessionsText(sessions.length)} done, 1 running${priced ? html`, ${escape(cost)} so far` : ''}`;
 }
 
 // The Logbook section of the Feature detail panel, read when the panel opens: each Session and each decision of Nightjar's, in order, and a link to the Logbook's own page. It is built from .factory/ alone, so it shows for a Feature whose build has ended, and never goes to the Tracker.

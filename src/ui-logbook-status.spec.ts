@@ -23,7 +23,7 @@ describe('the status box', () => {
 	it('draws the headline behind its mark, the sentence, one button and what comes after it, escaped', () => {
 		const drawn = box();
 		expect(drawn).toMatch(
-			/^<section class="lb-standing lb-is-handed" aria-labelledby="lb-status" data-settled="Everything here is settled\."><h2 class="lb-head" id="lb-status"><svg class="wf-mark"[^]*?<\/svg>Waiting on you<\/h2>/
+			/^<section class="lb-standing lb-is-handed" aria-labelledby="lb-status" data-settled="Everything here is settled\."><h2 class="lb-head" id="lb-status" aria-live="polite"><svg class="wf-mark"[^]*?<\/svg>Waiting on you<\/h2>/
 		);
 		expect(drawn).toContain(
 			'<p class="lb-why">The branch changes <code>package.json</code>, &#60;which&#62; no Ticket named.</p>'
@@ -57,13 +57,20 @@ describe('the status box', () => {
 		expect(buttons(null)).toEqual([]);
 	});
 
+	it('leads a sentence on the open pull request with the fact’s chip', () => {
+		expect(box({ fact: 'conflict', why: 'It conflicts with its base branch.' })).toMatch(
+			/<p class="lb-why"><span class="pf cf">.*?conflict<\/span> It conflicts with its base branch\.<\/p>/
+		);
+	});
+
 	it('leads a build in flight with its Tickets’ ring, and says the step it is on', () => {
 		const drawn = box(
 			{ mark: 'live', headline: 'Building now', why: 'Nightjar is working on it.', move: null },
 			{ ring: html`<svg class="ring"></svg>`, doing: html`Ticket #1, build` }
 		);
 		expect(drawn).toContain('<svg class="ring"></svg>Building now</h2>');
-		expect(drawn).toContain('Nightjar is working on it. <span>Ticket #1, build</span></p>');
+		// the step is the sentence: the headline has said that it builds
+		expect(drawn).toContain('<p class="lb-why"><span>Ticket #1, build</span></p>');
 	});
 
 	it('says when it merged, on Paper with no wash', () => {
