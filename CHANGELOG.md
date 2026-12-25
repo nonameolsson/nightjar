@@ -60,6 +60,12 @@ See a handed-back Review with no blank half page in it, and one your move count 
 
 The header's your move now counts what is under Not building, and its mix says so. The advice in Your move wraps instead of being cut. A live update that arrives while the page loads is no longer lost, and a wrong address leads you back to the page.
 
+## 2026-12-24 — Fixed — Your move and the top bar in narrow windows
+
+Read what each row of Your move asks in any window, and press Today on a phone without opening More.
+
+In a window under 1280px wide, a row's buttons now go under its words where the two do not fit side by side. Before, some rows lost their words. When a Go you give is refused, the reason shows on a line of its own under the row. The bar at the top now shows only the views it has room for, and More has the rest.
+
 ## 2026-12-24 — Improved — Today says why each Feature waits
 
 See on each row of Your move why the build stopped, with a button for what to do first.

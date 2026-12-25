@@ -65,12 +65,12 @@ export const ACTION_WORDS: Readonly<
 // Why a press went wrong when the page's server answered without saying why, by its answer's status, in words that say what to do next and never the bare number; `0` is no answer at all. It runs in the browser as written, so it reads nothing outside itself.
 export function unansweredWhy(status: number): string {
 	if (status === 0)
-		return 'the page did not answer. Check that nightjar ui still runs in its terminal, then reload the page and press again';
+		return 'the page did not answer. Check that nightjar ui still runs in its terminal, then reload the page and press again.';
 	if (status === 403)
-		return 'the page refused it, as it takes a press only from its own address. Open the address nightjar ui printed and press again';
+		return 'the page refused it, as it takes a press only from its own address. Open the address nightjar ui printed and press again.';
 	if (status >= 500)
-		return 'the page hit a fault. Its terminal says what; reload the page and press again';
-	return 'the page could not take it. Reload the page and press again';
+		return 'the page hit a fault. Its terminal says what; reload the page and press again.';
+	return 'the page could not take it. Reload the page and press again.';
 }
 
 // The states of a Build each action is offered on: Stop on one in a Slot (a Build is Building only while its run is alive), Give the Go on one that ended without a draft, by the person's own hand or by a Pause, Take over on one that is waiting, running, failed or done

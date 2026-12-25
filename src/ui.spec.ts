@@ -2254,6 +2254,10 @@ describe('nightjar ui board', () => {
 				true
 			);
 			expect(rowOf(machine, '4')).toContain('data-cgo="4"');
+			// what a press that failed says ends the row, outside the buttons' column
+			expect(rowOf(machine, '4')).toMatch(
+				/<\/div><p class="fresult" data-cgosaid="4" hidden><\/p>(?:<\/article>|$)/
+			);
 			const several = drawn(
 				{ cause: 'tripwire', open: [], steps: [tripwire, { cause: 'note' }] },
 				{},

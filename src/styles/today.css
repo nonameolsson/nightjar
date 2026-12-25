@@ -142,6 +142,9 @@
 /* Give the Go keeps its button here, given or held on its dashed edge (.go-held); every other act is plain */
 .yrow .act .act:not(.go, .go-held) { background: none; border: 0; box-shadow: none; color: var(--muted); font-size: var(--text-base); height: 28px; padding: 0 var(--space-1_5); }
 .yrow .act .act:not(.go, .go-held):hover { background: var(--surface-3); color: var(--ink); }
+/* what a press that failed said, on a line of its own under the row, so the row keeps its columns and the button its place */
+.yrow .goact .fresult { display: none; }
+.yrow > .fresult { grid-column: 2 / -1; max-width: none; }
 .yrow.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
 /* what the run says before anything else: a Pause on Paper Wash with a Hairline and Ink words, a warning quieter still, on Paper in Muted. Neither takes a hue (a Pause notifies no one, so it is not Waiting on you's amber) and neither is any HUD framing: the Pause is told by two bars, the warning by a short bar, so shape and words say it, not colour */
 .notice { align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; display: flex; font-size: var(--text-base); gap: var(--space-2); padding: var(--space-2) var(--space-3); }
@@ -161,8 +164,25 @@
 .sm { display: inline-block; flex: none; height: 10px; width: 10px; }
 .sm[data-state="queue"] { background: var(--purple); border-radius: 2px; }
 .band > .more { padding: var(--space-2) var(--space-0_5) 0; }
+/* where two actions would squeeze the words between them, or a held Go says why it waits, the actions take the line under the words, so a row never loses its words */
+@media (min-width: 761px) and (max-width: 1279px) {
+	.yrow { grid-template-columns: 22px minmax(9rem, 14rem) minmax(0, 1fr) auto; }
+	.yrow:has(> .act > :nth-child(2)) { align-items: start; grid-template-areas: "ico who move" ". . act"; grid-template-columns: 22px minmax(9rem, 14rem) minmax(0, 1fr); padding-block: var(--space-2); }
+}
+@media (min-width: 761px) {
+	.yrow:has(.go-wait) { align-items: start; grid-template-areas: "ico who move" ". . act"; grid-template-columns: 22px minmax(9rem, 17rem) minmax(0, 1fr); padding-block: var(--space-2); }
+	.yrow .act { flex-wrap: wrap; }
+}
+/* under the words, a plain action starts where they do */
+@media (min-width: 761px) and (max-width: 1279px) {
+	.yrow:has(> .act > :nth-child(2)) .act .act:not(.go, .go-held):first-child { margin-left: calc(-1 * var(--space-1_5)); }
+}
+@media (min-width: 1280px) {
+	.yrow:has(.go-wait) .act .act:not(.go, .go-held):first-child { margin-left: calc(-1 * var(--space-1_5)); }
+}
 /* a wide window gives the list room, most of it to the titles, so a long one takes two lines and not five beside empty space */
 @media (min-width: 1500px) {
 	.today { max-width: 84rem; }
 	.yrow { grid-template-columns: 22px minmax(9rem, 28rem) minmax(0, 1fr) auto; }
+	.yrow:has(.go-wait) { grid-template-columns: 22px minmax(9rem, 28rem) minmax(0, 1fr); }
 }

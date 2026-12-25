@@ -1104,6 +1104,30 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.yrow { grid-template-areas: "ico who" ". move" ". act";');
 	});
 
+	it('puts the actions of a Your move row under its words where they would squeeze them out, and a fault under the row', () => {
+		const under = 'grid-template-areas: "ico who move" ". . act";';
+		const at = (query: string) =>
+			STYLE.split(`@media ${query} {`)
+				.slice(1)
+				.map((s) => s.split('\n}')[0] ?? '')
+				.join('\n');
+		// two actions or more, in a window with no room for them beside the words
+		expect(
+			at('(min-width: 761px) and (max-width: 1279px)')
+				.split('\n')
+				.find((l) => l.trim().startsWith('.yrow:has(> .act > :nth-child(2)) {'))
+		).toContain(under);
+		// a held Go says why it waits beside itself, so it is never in the words' line
+		expect(
+			at('(min-width: 761px)')
+				.split('\n')
+				.find((l) => l.trim().startsWith('.yrow:has(.go-wait) {'))
+		).toContain(under);
+		// the fault spans the row, and the one in the button's column stays out of it
+		expect(STYLE).toContain('.yrow .goact .fresult { display: none; }');
+		expect(STYLE).toContain('.yrow > .fresult { grid-column: 2 / -1; max-width: none; }');
+	});
+
 	it("shows only the open view's ? button, and draws no Key or legend any more", () => {
 		expect(STYLE).toMatch(/^\.how-open\[data-how\] \{ display: none; \}$/m);
 		for (const v of ['today', 'board', 'table', 'overview', 'fleet', 'measures', 'survey'])
