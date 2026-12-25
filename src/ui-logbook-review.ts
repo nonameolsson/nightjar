@@ -71,7 +71,7 @@ export interface ReviewFix {
 // Why a Review was handed back: its fixes ran out with changes still asked, a fix failed (thrown away), the Review left only a person's issues, or a person stopped it.
 export type HandedWhy = 'ranOut' | 'fixFailed' | 'person' | 'stopped';
 
-// How the Review ended. `inFlight` while a round reads or a fix runs; `approved`; `handedBack` with the issues still open, a person's apart from the rest. `unsettled` is a Review that ended neither way: it asked for changes with `review.fixRounds` 0 (`advisory`), it paused, a fault ended the run, or the Logbook does not say (`unknown`, as a run that ended with no record of how).
+// How the Review ended. `inFlight` while a round reads or a fix runs; `approved`; `handedBack` with the issues still open, a person's apart from the rest. `unsettled` is a Review that ended neither way: it asked for changes with `review.fixRounds` 0 (`advisory`), it paused, a fault ended the run, a person merged the pull request or closed the Feature while it ran (`ended`: nothing was handed back), or the Logbook does not say (`unknown`, as a run that ended with no record of how).
 export type ReviewEnd =
 	| { readonly kind: 'inFlight' }
 	| { readonly kind: 'approved' }
@@ -81,7 +81,13 @@ export type ReviewEnd =
 			readonly person: readonly RoundIssue[];
 			readonly rest: readonly RoundIssue[];
 	  }
-	| { readonly kind: 'unsettled'; readonly why: 'advisory' | 'paused' | 'fault' | 'unknown' };
+	| {
+			readonly kind: 'unsettled';
+			readonly why: 'advisory' | 'paused' | 'fault' | 'ended' | 'unknown';
+	  };
+
+// What stopped the Review after its last round or fix: a pause, a fault, a person's Stop (`stopped`), or a merge or a close while it ran (`ended`).
+type Halt = 'paused' | 'fault' | 'stopped' | 'ended';
 
 // The Review of one run: its rounds and the fixes between them, in the order they ran, and how it ended.
 export interface ReviewModel {
@@ -208,7 +214,7 @@ export function reviewOf(items: readonly LogbookItem[], inputs: ReviewInputs): R
 		// what the Review did last: read a round, or fix
 		last: 'round' | 'fix' | null;
 		// what stopped the Review after its last round or fix, where something did
-		halt: 'paused' | 'fault' | 'stopped' | null;
+		halt: Halt | null;
 	} = { last: null, halt: null };
 	// a Review logged before the axes: its Session comes before its entry, which makes the round
 	let older: LoggedSession[] = [];
@@ -307,7 +313,7 @@ export function reviewOf(items: readonly LogbookItem[], inputs: ReviewInputs): R
 				now.halt = 'paused';
 				break;
 			case 'stopped':
-				now.halt = 'stopped';
+				now.halt = e.by === undefined ? 'stopped' : 'ended';
 				break;
 			case 'fault': {
 				now.halt = 'fault';
@@ -428,7 +434,7 @@ function endOf(
 	o: {
 		readonly live: Building | null;
 		readonly handed: ReviewInputs['handed'];
-		readonly halt: 'paused' | 'fault' | 'stopped' | null;
+		readonly halt: Halt | null;
 		readonly limit: number | null;
 		// a fix came after the latest round: no round read it
 		readonly fixLast: boolean;
@@ -440,6 +446,11 @@ function endOf(
 	const latest = rounds.at(-1);
 	const lastFix = o.fixLast ? fixes.at(-1) : undefined;
 	const fixLast = lastFix !== undefined;
+	const approved = latest?.verdict === 'approve' && !fixLast;
+	// a merge or a close leaves nothing with a person, whatever issues or failed fix came before it
+	if (o.halt === 'ended') {
+		return approved ? { kind: 'approved' } : { kind: 'unsettled', why: 'ended' };
+	}
 	const openIssues =
 		o.handed?.open?.map(openIssueOf) ??
 		(latest === undefined ? [] : REVIEW_AXES.flatMap((a) => latest.axes[a].issues));
@@ -457,7 +468,7 @@ function endOf(
 			return handedBack('person');
 		return handedBack('ranOut');
 	}
-	if (latest?.verdict === 'approve' && !fixLast) return { kind: 'approved' };
+	if (approved) return { kind: 'approved' };
 	if (o.halt === 'paused' || (fixLast && lastFix.state === 'paused'))
 		return { kind: 'unsettled', why: 'paused' };
 	if (o.halt === 'fault') return { kind: 'unsettled', why: 'fault' };

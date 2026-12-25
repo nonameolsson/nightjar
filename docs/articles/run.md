@@ -1,6 +1,6 @@
 # Run it
 
-Give a Feature the Go, have Nightjar build it, and follow along.
+Give a Feature the Go, start Nightjar, and review the draft pull request it opens.
 
 ## Steps
 
@@ -8,7 +8,7 @@ Give a Feature the Go, have Nightjar build it, and follow along.
    - assign it to yourself;
    - add the label [`factory-go`](reference/signals.md#factory-go).
 
-   Every rule of the Go, on GitHub and on Azure DevOps Boards, is in [The Go](the-go.md).
+   On Azure DevOps Boards, or for a Feature you have not written yet, see [The Go](the-go.md).
 
 2. **Start Nightjar** from anywhere inside the repo. Pick one:
 
@@ -38,56 +38,46 @@ Give a Feature the Go, have Nightjar build it, and follow along.
 
    ![The detail panel of a building Feature in nightjar ui, over the Board](https://nonameolsson.github.io/nightjar/pictures/drawer.png)
 
-4. **Review the draft pull request** when it opens. Read its **Your move** box first, when it has one: that is what the build left for you. Then read **Check these choices**: that is where the agent guessed. What else is in it: [The draft pull request](pull-request.md).
+4. **Review the draft pull request** when it opens. Read its **Your move** box first, then **Check these choices**, where the agent guessed. See [The draft pull request](pull-request.md).
 
 ## What Nightjar does
 
-Nightjar builds each Ticket in a sandboxed Session, runs your check on it and commits it, then opens a draft pull request: [One build, start to finish](learn/one-build.md) walks through it.
+Nightjar builds each Ticket in a sandboxed Session, runs your check on it and commits it, then opens a draft pull request. [One build, start to finish](learn/one-build.md) walks through it.
 
-Before the first Ticket, a run merges your base branch into the Feature's branch when the branch is behind it: see [When the base has moved on](#when-the-base-has-moved-on).
-
-A test that fails outside the Feature's files may be your base branch's fault, not the Feature's. Nightjar checks that and costs the Feature no round for it: see [A Base run](learn/trusting-the-check.md#a-base-run-was-it-red-before).
-
-A Ticket that waits on a Ticket of another Feature waits for that Feature to merge. See [A Feature that waits on another Feature](troubleshooting.md#a-feature-that-waits-on-another-feature).
+- A test that also fails on your base branch costs the Feature no round: see [A Base run](learn/trusting-the-check.md#a-base-run-was-it-red-before).
+- A Ticket that waits on another Feature's Ticket waits for that Feature to merge: see [Troubleshooting](troubleshooting.md#a-feature-that-waits-on-another-feature).
 
 ## When the base has moved on
 
-A Feature keeps one branch across runs, and your base branch moves while it waits. Each run ([`--watch`](reference/cli.md#nightjar-build), [`--once`](reference/cli.md#nightjar-build) or [`nightjar build`](reference/cli.md#nightjar-build)) starts with a **Base merge**: after it opens the Feature's worktree, and before setup, Nightjar merges the base into the branch when the branch is behind it. Every Ticket is then built, checked and reviewed on the code the base has now, so a fix on the base reaches the branch before a fix round pays for the failure it had.
+You need not update a Feature's branch yourself. Each run starts with a **Base merge**: when the branch is behind your base, Nightjar merges the base in before it builds. It is one merge commit, never a rebase, and the next check covers it.
 
-A clean merge is one commit, `Merge origin/main into the branch`, with a `Factory-Base` trailer that names the base commit. It goes out with the run's next push. No check runs for the merge alone: the run's next check covers it. Setup runs again when the merge changed a file it installs from, such as a lock file, `.nvmrc` or `mise.toml`.
+If the merge would conflict, Nightjar undoes it and builds on the branch as it was. To have conflicts resolved for you, turn on the [Conflict fix](words.md) with [`conflicts.enabled`](reference/factory-json.md#conflictsenabled). After you merged the Feature's pull request, a clash is [handed back to you](the-go.md#a-go-on-a-feature-whose-pull-request-merged) instead.
 
-- **A merge that would conflict is undone.** The branch stays exactly as it was, and the run builds on it. Resolving the conflict is the [Conflict fix](words.md)'s, where you turned it on ([`conflicts.enabled`](reference/factory-json.md#conflictsenabled)). One exception: a Go on a Feature whose pull request merged, and whose branch cannot take that merge in, is handed back before any Session instead. See [A Go on a Feature whose pull request merged](the-go.md#a-go-on-a-feature-whose-pull-request-merged).
-- **A branch that already holds the base gets no commit.** A branch with no commit of its own moves to the base with none.
-- **It runs with or without a draft**, and whether or not you engaged with it. No `factory.json` key turns it off, and it is never a rebase.
-- **It does not run** in a worktree that keeps a Session the usage limit cut off, or in a Feedback round, Pull-check fix or Conflict fix that no Go started.
-
-The Logbook records each Base merge, merged or undone, and [`nightjar ui`](reference/cli.md#nightjar-ui) shows it under the part where the build starts. The draft's body does not mention it.
+The [Logbook](logbook.md) records each Base merge, merged or undone.
 
 ## Before it builds
 
-Nightjar first checks your machine: Node, `factory.json`, the Tracker and Code host logins, that `claude` is installed and signed in, and commit signing. A build stops at the first check that fails, with exit code 2 and a line that says why.
+Nightjar checks your machine first: Node, `factory.json`, your logins, `claude` and commit signing. It stops at the first check that fails, and says why.
 
-[`nightjar doctor`](reference/cli.md#nightjar-doctor) runs every check and lists each as `ok`, `FAIL` (with how to fix it), `warn` or `skip`. It builds nothing, so run it any time something is wrong. It refuses a repo with no check command. Where your agent file holds the Nightjar section, it also says whether an older release wrote it and whether it was edited since ([Update the section](init.md#update-the-section)).
+To see every check at once, run [`nightjar doctor`](reference/cli.md#nightjar-doctor). It builds nothing, and says how to fix each `FAIL`.
 
 ## One run at a time
 
-A machine has one building run at a time, which builds as many Features at once as it has [Slots](learn/watching.md#a-slot-one-feature-at-a-time). A second [`--once`](reference/cli.md#nightjar-build), [`--watch`](reference/cli.md#nightjar-build) or `build` is refused with exit code 2, naming the run that holds `~/.nightjar/run.lock`. To build another Feature, give it the Go and the live run picks it up.
+A machine has one building run at a time, with as many Features at once as it has [Slots](learn/watching.md#a-slot-one-feature-at-a-time). To build another Feature, give it the Go, and the run picks it up. A second [`--once`](reference/cli.md#nightjar-build), [`--watch`](reference/cli.md#nightjar-build) or `build` is refused, and names the run that holds the lock.
 
-A lock left by a run that died, or from before the machine last started, is taken over. If the named run is still not going, remove `~/.nightjar/run.lock` and start again. `doctor`, `ui` and the other commands that build nothing run beside a live run.
+If that run is no longer going, remove `~/.nightjar/run.lock` and start again. [`nightjar doctor`](reference/cli.md#nightjar-doctor), [`nightjar ui`](reference/cli.md#nightjar-ui) and other commands that build nothing work beside a run.
 
 ## When Nightjar needs you
 
-If Nightjar can't finish a Ticket, it hands it back to you with a Signal and a comment that ends with a Next step: see [Signals and the Go](learn/signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back).
+If Nightjar can't finish a Ticket, it hands it back with a Signal and a comment that ends with a Next step: see [Signals and the Go](learn/signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back).
 
 To hand it back: answer in a comment on the Ticket, swap its [`needs-info`](reference/signals.md#needs-info) (or [`ready-for-human`](reference/signals.md#ready-for-human)) for [`ready-for-agent`](reference/signals.md#ready-for-agent), then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. The next run picks up on the same branch and pull request.
 
-In [`nightjar ui`](reference/cli.md#nightjar-ui), a Feature handed back with its draft open shows under **Pull request**, since that is where you act. **Your move** on Today still lists it.
+In [`nightjar ui`](reference/cli.md#nightjar-ui), a Feature handed back with its draft open shows under **Pull request**, since that is where you act. **Your move** on Today still lists it, unless it was handed back for [a merge conflict that is gone](ui.md#when-a-merge-conflict-is-gone).
 
 ## Ask for changes
 
-Comment on the draft pull request, then give the Feature the Go again, and a [Feedback round](learn/talk-back.md#a-feedback-round-nightjar-answers-you) answers your comments in one commit.
-
-The rules: [Ask for changes](pull-request.md#ask-for-changes).
+Comment on the draft pull request, then give the Feature the Go again. Nightjar answers your comments in one commit: see [Ask for changes](pull-request.md#ask-for-changes).
 
 ## Stop and restart a run
 
@@ -98,8 +88,7 @@ You need no restart to change your limits or pace: a running [`--watch`](referen
 To change one of those, or a flag such as [`--parallel N`](reference/cli.md#nightjar-build), stop the run and start it again. Nothing already built is lost:
 
 - Built Tickets stay as commits on the Feature's branch.
-- The Ticket being built starts again, so its Session counts toward your daily limit twice. Stop just after a commit to lose nothing.
-- No draft opens, and the Status note says the run was stopped.
+- The Ticket being built starts again, and what it spent still counts toward your daily limit. Stop just after a commit to lose nothing.
 
 Nightjar takes the Go off a Feature when it starts building it. Put the Go back on, with the Feature still assigned to you, before you start the run again. The next run builds only the Tickets left.
 

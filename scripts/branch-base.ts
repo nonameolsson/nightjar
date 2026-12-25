@@ -31,7 +31,11 @@ export function branchSince(cwd: string, against: string): Branch {
 			nothing: `no ${against} to compare with${shallow ? ' in this shallow clone' : ''}, so there is no base and nothing to check.`
 		};
 	}
-	const base = tryGit(cwd, ['merge-base', 'HEAD', against])?.trim();
+	// A merge not yet committed, as Nightjar checks a resolved one, already holds what it merges in: the base is the one the merge commit will have, or the base's own changes would count as the branch's.
+	const merging = tryGit(cwd, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']) !== null;
+	const heads = merging ? ['HEAD', 'MERGE_HEAD'] : ['HEAD'];
+	// with `against` first, git reads the other commits as one merge of them
+	const base = tryGit(cwd, ['merge-base', against, ...heads])?.trim();
 	if (base === undefined || base === '') {
 		return {
 			nothing: `HEAD shares no commit with ${against} in this clone (a shallow one?), so there is no base and nothing to check.`

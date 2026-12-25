@@ -1,5 +1,5 @@
 // The Fleet of `nightjar ui` over several repos: temporary .factory/ folders, one per repo, and a fake Tracker, as the page serves it over HTTP.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook } from './logbook.js';
 import { repoLine } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
+import { statusNoteText } from './status-note.js';
 import { StatusFile, type Building } from './status.js';
 import { startUi, type Ui } from './ui.js';
 import { readUpcoming } from './ui-tracker.js';
@@ -313,6 +314,98 @@ describe('the Fleet over several repos', () => {
 		expect(asked).not.toContain(HOME);
 	});
 
+	it('says on the page of a Feature in another repo that its merge conflict is gone, read from that repo’s own Code host', async () => {
+		const [app, api] = [repo(), repo({ type: 'github', repo: 'o/api' })];
+		const apiHost = new FakeCodeHost();
+		const pull = await apiHost.createDraft({
+			title: 'Feature 12',
+			head: 'factory/12-x',
+			base: 'main',
+			body: `Nightjar built #12.\n\n${featureMarker('12')}`
+		});
+		apiHost.setConflict(pull, 'no');
+		built(api, '12', 120, null);
+		const book = fileLogbook(api);
+		book.write({ at: ago(100), feature: '12', kind: 'pullOpened', url: pull.url, created: true });
+		book.write({
+			at: ago(90),
+			feature: '12',
+			kind: 'conflictFix',
+			round: 1,
+			rounds: 3,
+			conflicting: ['a.txt'],
+			end: 'gaveUp',
+			why: 'the Session is blocked'
+		});
+		await open(
+			[
+				{ name: HOME, root: app },
+				{ name: API, root: api }
+			],
+			{
+				codeHost: () => Promise.resolve(new FakeCodeHost()),
+				codeHostOf: (name) => slowly(name === API ? apiHost : undefined)
+			}
+		);
+		const href = `/features/12?repo=${encodeURIComponent(API)}`;
+		expect(await get(href)).not.toContain('No conflict now');
+		await vi.waitFor(async () => {
+			expect(await get(href)).toContain('<strong>No conflict now</strong>');
+		}, READ_WAIT);
+	});
+
+	it('holds no Go on the page of a Feature in another repo for a question whose pick the page does not read there', async () => {
+		const [app, api] = [repo(), repo({ type: 'github', repo: 'o/api' })];
+		const apiHost = new FakeCodeHost();
+		const pull = await apiHost.createDraft({
+			title: 'Feature 12',
+			head: 'factory/12-x',
+			base: 'main',
+			body: `Nightjar built #12.\n\n${featureMarker('12')}`
+		});
+		apiHost.setChecks(pull, { pending: false, failed: [] });
+		built(api, '12', 120, null);
+		const book = fileLogbook(api);
+		book.write({ at: ago(100), feature: '12', kind: 'pullOpened', url: pull.url, created: true });
+		book.write({
+			at: ago(90),
+			feature: '12',
+			kind: 'handed',
+			to: 'human',
+			why: 'its Review left an issue',
+			cause: 'review',
+			open: [
+				{
+					text: 'Keep or delete the spec',
+					fix: 'person',
+					choices: [{ letter: 'A', label: 'Keep it', consequence: '.', recommended: true }],
+					question: 'comment:1'
+				}
+			],
+			steps: [{ cause: 'review', issues: [0] }, { cause: 'note' }]
+		});
+		await open(
+			[
+				{ name: HOME, root: app },
+				{ name: API, root: api }
+			],
+			{
+				codeHost: () => Promise.resolve(new FakeCodeHost()),
+				codeHostOf: (name) => slowly(name === API ? apiHost : undefined)
+			}
+		);
+		const href = `/features/12?repo=${encodeURIComponent(API)}`;
+		// the page has read the api repo's Code host once it says how the Pull checks stand
+		await vi.waitFor(async () => {
+			expect(await get(href)).toContain('Pull checks green');
+		}, READ_WAIT);
+		const page = await get(href);
+		expect(page).toContain('<li data-step="todo" data-cause="review">');
+		expect(page).toContain('Then the Go');
+		// the button, as the page carries its stylesheet too
+		expect(page).not.toContain('class="act go-held"');
+	});
+
 	it('lists a repo whose run is off from its .factory/, and the Queue from the Tracker by each Feature’s Repo line', async () => {
 		const [app, api] = [repo(), repo()];
 		// the api repo has no status.json: its run is off
@@ -397,6 +490,62 @@ describe('the Fleet over several repos', () => {
 		const events = await fetch(`http://127.0.0.1:${String(ui?.port)}/events`);
 		expect(events.status).toBe(200);
 		await events.body?.cancel();
+	});
+
+	it('reads no Code host for a repo that is gone from disk, whose folder that read would make again', async () => {
+		const [app, api] = [repo(), repo()];
+		rmSync(api, { recursive: true, force: true });
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({
+			id: '12',
+			title: 'Twelve',
+			body: repoLine(API),
+			assignees: ['ann'],
+			signals: ['human']
+		});
+		// handed back for a merge conflict, so Today asks the api repo's Code host whether it is gone
+		mine.say('12', {
+			author: 'ann',
+			trusted: true,
+			at: ago(60),
+			body: statusNoteText({
+				state: 'waiting',
+				sentence: 'Its pull request conflicts.',
+				cause: 'conflict',
+				tickets: [],
+				pull: null,
+				next: ['Resolve them.'],
+				earlier: [],
+				logbook: { feature: '12', session: null },
+				at: ago(60)
+			})
+		});
+		const asked: string[] = [];
+		await open(
+			[
+				{ name: HOME, root: app },
+				{ name: API, root: api }
+			],
+			{
+				tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
+				codeHost: () => Promise.resolve(new FakeCodeHost()),
+				codeHostOf: (name) => {
+					asked.push(name);
+					return Promise.resolve(new FakeCodeHost());
+				}
+			}
+		);
+		await vi.waitFor(async () => {
+			expect(await get()).toContain('<article class="yrow" data-id="12" data-cause="conflict"');
+		}, READ_WAIT);
+		// nor does the Feature's own page
+		const page = await fetch(
+			`http://127.0.0.1:${String(ui?.port)}/features/12?repo=${encodeURIComponent(API)}`
+		);
+		expect(page.status).toBe(200);
+		await page.body?.cancel();
+		expect(asked).toEqual([]);
+		expect(existsSync(api)).toBe(false);
 	});
 
 	it('answers the page for a repo whose .factory/ is a file, not a folder', async () => {

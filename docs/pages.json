@@ -766,6 +766,7 @@
 		"read-the-body",
 		"the-draft-pull-request",
 		"tripwires",
+		"what-trips-one",
 		"what-you-get",
 		"without-a-go",
 		"your-move"
@@ -921,6 +922,7 @@
 		"pull-checks-your-ci-on-the-draft",
 		"talk-back-on-the-draft",
 		"until-you-step-in",
+		"what-a-fixs-check-passed-on",
 		"what-it-unlocks"
 	],
 	"the-cause": [
@@ -1051,6 +1053,7 @@
 		"the-workflows-page",
 		"today",
 		"what-the-page-shows",
+		"when-a-merge-conflict-is-gone",
 		"your-move"
 	],
 	"unattended": ["a-pause-on-the-usage-limit", "keep-the-login", "run-unattended"],

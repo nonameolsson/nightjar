@@ -8,6 +8,7 @@ import {
 	offBoardOf,
 	STANDING_REASONS,
 	standingOf,
+	STOPPED_BY,
 	type BuildEnd,
 	type History,
 	type PullFact,
@@ -125,6 +126,22 @@ describe('standingOf', () => {
 			next: 'you',
 			stopped: true
 		});
+	});
+
+	it('never puts a Feature whose Build a merge or a close ended in Waiting on you: Merged once the Code host says so, off the Board while closed, and on the Shelf once reopened', () => {
+		expect(STOPPED_BY).toEqual({
+			merged: 'a person merged its pull request while it ran',
+			closed: 'a person closed the Feature while it ran'
+		});
+		const url = 'https://code.example/pull/9';
+		const merged: History = { ...draft, last: ended('stopped', STOPPED_BY.merged) };
+		const pull: PullFact = { state: 'merged', url, at: at(20) };
+		expect(standing({ history: merged, pull, listed: false })).toBe('merged');
+		// its issue may stay open after the merge
+		expect(standing({ history: merged, pull })).toBe('merged');
+		const closed: History = { last: ended('stopped', STOPPED_BY.closed), pull: null };
+		expect(standing({ history: closed, listed: false })).toBeNull();
+		expect(standing({ history: closed })).toBe('shelf');
 	});
 
 	it('leaves off the Board a Feature the whole lists hold nowhere, and one it knows nothing to show of', () => {

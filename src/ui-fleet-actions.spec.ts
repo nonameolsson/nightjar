@@ -1261,6 +1261,14 @@ describe('what the Fleet offers past a line’s own buttons', () => {
 		capUsd: null
 	});
 
+	it('takes no Give the Go on a Build that stopped on a merge conflict that is gone', () => {
+		const repo = { builds: [failed('8')], standingOf: () => ({ standing: 'pull' }) };
+		expect(stillOffered('giveGo', '8', [repo], new Set())).toBe(true);
+		const gone = { ...repo, conflictGone: () => true };
+		expect(stillOffered('giveGo', '8', [gone], new Set())).toBe(false);
+		expect(stillOffered('takeOver', '8', [gone], new Set())).toBe(true);
+	});
+
 	it('takes the notice’s Give the Go on a Feature a Take over took off the Fleet: no Build, waiting on the person, no Go', () => {
 		const waiting = { builds: [failed('8')], standingOf: () => ({ standing: 'waiting' }) };
 		expect(stillOffered('giveGo', '9', [waiting], new Set())).toBe(true);

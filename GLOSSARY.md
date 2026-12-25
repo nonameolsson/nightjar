@@ -62,6 +62,10 @@ _Avoid_: backlog, drafts, upcoming, icebox
 One of a run's places for work on one **Feature** at a time. A Feature holds one, or one for each **Ticket** building at once when its repo builds a **Frontier** side by side.
 _Avoid_: lane, worker, runner, thread
 
+**Turn**:
+One of a run's places for a command that loads the machine: a **Check**, a **Base run**, a **Proof run** or the **Verifier**'s specs. A **Build** waits for one with its **Slot** kept, and gives it back when the command ends (ADR 0069).
+_Avoid_: check slot, lock, permit, queue position
+
 ### Workflows
 
 **Workflow**:
@@ -457,9 +461,9 @@ The box a page's **?** button opens: what that page is for, read from the **Arti
 _Avoid_: help, tooltip, Key, legend
 
 **Changelog**:
-`CHANGELOG.md`, shipped with Nightjar: what each release added, improved and fixed, as one **Changelog entry** per **Feature**, newest first (ADR 0057).
+`CHANGELOG.md` and the entry files in `changelog/`, shipped with Nightjar: what each release added, improved and fixed, as one **Changelog entry** per **Feature**, newest first (ADR 0057, ADR 0071).
 _Avoid_: release notes, history, news, what's new
 
 **Changelog entry**:
-One **Feature**'s section of the **Changelog**, written in the Feature's own pull request. It is Unreleased until a release ships it, and never edited after that. `docs/agents/changelog.md` is the rule for writing one.
+One **Feature**'s section of the **Changelog**, written in the Feature's own pull request. In the Nightjar repo it is a file of its own until a release moves it into `CHANGELOG.md`. It is Unreleased until a release ships it, and never edited after that. `docs/agents/changelog.md` is the rule for writing one.
 _Avoid_: changelog item, note, release note, change

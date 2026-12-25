@@ -294,6 +294,17 @@ describe('everyLogbook', () => {
 		expect(books.get('1')).toEqual([started, red]);
 	});
 
+	it('does not parse a Logbook again while its file is unchanged, and does once it grows', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		logbook.write(started);
+		const first = everyLogbook(root).get('1')?.[0];
+		// the same object, so the line was not parsed again
+		expect(everyLogbook(root).get('1')?.[0]).toBe(first);
+		logbook.write(red);
+		expect(everyLogbook(root).get('1')).toEqual([started, red]);
+	});
+
 	it('gives none where there is no Logbook folder', () => {
 		expect(everyLogbook(join(dir, 'none')).size).toBe(0);
 	});
@@ -491,12 +502,16 @@ describe('the Logbook file', () => {
 		expect(logbook.read('1')).toEqual([...faults, old]);
 	});
 
-	it('reads the `stopped` entry, which carries no field of its own', () => {
+	it('reads the `stopped` entry, with `by` only where a merge or a close ended the Build', () => {
 		const root = join(dir, 'app');
-		const stopped: LogbookEntry = { at: at(13), feature: '1', kind: 'stopped' };
+		const stopped: LogbookEntry[] = [
+			{ at: at(13), feature: '1', kind: 'stopped' },
+			{ at: at(14), feature: '1', kind: 'stopped', by: 'merged' },
+			{ at: at(15), feature: '1', kind: 'stopped', by: 'closed' }
+		];
 		const logbook = fileLogbook(root);
-		logbook.write(stopped);
-		expect(logbook.read('1')).toEqual([stopped]);
+		for (const entry of stopped) logbook.write(entry);
+		expect(logbook.read('1')).toEqual(stopped);
 	});
 
 	it("reads a Review's entry tagged with its axis, and one written before the Review had axes", () => {

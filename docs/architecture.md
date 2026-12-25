@@ -25,7 +25,7 @@ Words are in [GLOSSARY.md](../GLOSSARY.md), and decisions in [docs/adr/](adr/).
 1. **Claim** (`src/claim.ts`). A Feature that cannot be built, fails the Ticket contract, or whose every open Ticket waits on another Feature is handed back before anything runs. ADR 0007.
 2. **Worktree and `setup`** (`src/worktree.ts`). A branch behind its base takes the base in first. ADR 0034, ADR 0017. A merged branch that cannot take it in is handed back. ADR 0062.
 3. **Preflight** (`src/preflight.ts`), when it is on and no Ticket is built.
-4. **Each Ticket, in Build order** (`src/plan.ts`): its body held to `src/ticket-contract.ts`, a Session, Quick rounds, the check (`src/check.ts`, `src/gate.ts`) and its fix rounds, the Proof run (`src/proof.ts`), then one commit. Takes (`src/takes.ts`) repeat this and keep one. ADR 0027.
+4. **Each Ticket, in Build order** (`src/plan.ts`): its body held to `src/ticket-contract.ts`, a Session, Quick rounds, the check (`src/check.ts`, `src/gate.ts`) and its fix rounds (`src/fix-rounds.ts`), the Proof run (`src/proof.ts`), then one commit. Takes (`src/takes.ts`) repeat this and keep one. ADR 0027.
 5. **The Workflow's Steps** (`src/workflow.ts`), after each Ticket or after them all, with `serve` up (`src/serve.ts`).
 6. **Feedback round** (`src/feedback-round.ts`), when the open pull request has unanswered trusted feedback.
 7. **Evidence** (`src/evidence.ts`, `src/capture.ts`), on a complete Feature. ADR 0025.
@@ -62,6 +62,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 ## The check and the base
 
 - `src/check.ts` runs the check and the quick check, and saves their whole output. `src/gate.ts` cuts a red one into the fix round's report, and tells whether two reds are the same failure.
+- `src/fix-rounds.ts` is the loop on a red check: Quick rounds, a second run for a flake, the fix rounds, and the judgement by the Base run. The build and the revisit passes call it. ADR 0029.
 - `src/base-run.ts` runs the check on a base commit once per run, so a test that fails there too is not the Feature's fault. `src/base-turns.ts` queues the use of the one base worktree, and `src/base-report.ts` keeps a Feature that says the base is red. ADR 0029.
 - `src/base-rules.ts` reads the Review's rules from the base branch, never from the branch under review.
 - `src/touched-tests.ts` flags an edited test no Ticket named. It changes no Signal.
@@ -72,7 +73,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 - `src/step-ticks.ts` writes the note's step list and ticks it, for the build, `--watch` and the page, and says which steps still hold a Go, which `src/build.ts` then hands back. `src/step-words.ts` names each step, on the page and in the note. ADR 0066.
 - `src/next-step.ts` words what to do next, in the repo's own Signal names. `src/blocking-words.ts` does it for a wait on another Feature.
 - `src/pull-opening.ts` writes the Your move box and the summary, after the line from `src/ended-line.ts`. The body records the build, and never says the Feature's present state. ADR 0049.
-- `src/review-section.ts`, `src/conflicts-section.ts` and `src/pull-checks-section.ts` are its sections. `src/references-block.ts` holds the Ticket references.
+- `src/review-section.ts`, `src/conflicts-section.ts`, `src/pull-checks-section.ts` and `src/check-sections.ts` are its sections. The last lists flaky tests and Base failures, which a revisit pass's fix adds to. `src/references-block.ts` holds the Ticket references.
 - `src/review-threads.ts` posts the Review with its Choices, and reads a person's pick back. ADR 0020.
 - `src/footer.ts` ends every comment. It is how Nightjar tells its own words from a person's, so nothing may post without it.
 
@@ -153,7 +154,7 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 ## The docs
 
 - `src/handbook/` reads the Articles as data, for the docs site and the page's Handbook alike. ADR 0041, ADR 0045.
-- `src/changelog.ts` is the one reader of `CHANGELOG.md`. ADR 0057.
+- `src/changelog.ts` is the one reader of the Changelog: `CHANGELOG.md`, and the entry files in `changelog/` that no release holds yet. ADR 0057, ADR 0071.
 - `scripts/site/` builds the site and generates the Reference. The checks on the docs are in `scripts/`.
 
 ## Specs

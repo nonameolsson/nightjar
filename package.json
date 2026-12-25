@@ -1,6 +1,6 @@
 {
 	"name": "@nonameolsson/nightjar",
-	"version": "0.10.9",
+	"version": "0.10.10",
 	"description": "Builds a repo's Features from its Tracker with nobody at the keyboard, one draft pull request per Feature.",
 	"license": "MIT",
 	"repository": {
@@ -55,7 +55,8 @@
 		"plugin/nightjar-session",
 		"!plugin/**/*.spec.ts",
 		"src/status-shape.ts",
-		"CHANGELOG.md"
+		"CHANGELOG.md",
+		"changelog/*.md"
 	],
 	"engines": {
 		"node": ">=24"

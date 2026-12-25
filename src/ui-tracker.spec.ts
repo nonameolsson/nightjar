@@ -292,6 +292,23 @@ describe('readUpcoming', () => {
 		});
 	});
 
+	it('dates a waiting Feature’s hand-back by when its Status note was written, not by the comment, which is edited in place', async () => {
+		const tracker = fakeTracker();
+		const body = statusNoteText({
+			state: 'waiting',
+			sentence: 'It conflicts.',
+			tickets: [],
+			pull: null,
+			next: null,
+			earlier: [],
+			logbook: { feature: '4', session: null },
+			at: '2026-10-30T07:00:00.000Z'
+		});
+		tracker.say('4', { author: 'ann', body, trusted: true, at: '2026-10-01T07:00:00.000Z' });
+		const got = await readUpcoming({ tracker, person: 'ann' }, () => at);
+		expect(got.waiting[0]?.note?.at).toBe('2026-10-30T07:00:00.000Z');
+	});
+
 	it('gives each count as unknown when counting fails, and still gives the lists', async () => {
 		const fake = fakeTracker();
 		const tracker: ReadingTracker = {
@@ -729,6 +746,34 @@ describe('openPageTracker', () => {
 		expect(
 			github.calls.slice(from).filter((c) => c.method === 'GET' && c.path === 'repos/o/app/pulls')
 		).toHaveLength(1);
+	});
+
+	it('gives a Code host that says whether a pull request marked ready conflicts', async () => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+		const github = new FakeGitHub('o/app', 'ann');
+		const { codeHost, hosts } = await openPageTracker(
+			root,
+			{ XDG_CONFIG_HOME: root },
+			{ gh: github.gh }
+		);
+		const pull = await hosts?.codeHost.createDraft({
+			title: 'T',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'b'
+		});
+		if (pull === undefined) throw new Error('no Code host');
+		github.markReady(pull.id);
+		github.setMergeable(pull.id, false);
+		expect(await codeHost?.conflicts?.(pull)).toBe('yes');
 	});
 
 	it("gives a Code host that reads the picks on the Home repo's Reviews, as a pick made there frees the Go", async () => {

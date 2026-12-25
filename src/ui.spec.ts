@@ -9080,7 +9080,7 @@ describe('nightjar ui Steps bar', () => {
 
 describe('a pull request’s facts on every view', () => {
 	// Feature 7's draft on a fake Code host, with a conflict, opened in its Logbook and then handed back, read once as the page reads it
-	const drafted = async () => {
+	const drafted = async (conflict: 'yes' | 'no' = 'yes') => {
 		const host = new FakeCodeHost();
 		const pull = await host.createDraft({
 			title: 'Seven',
@@ -9088,7 +9088,7 @@ describe('a pull request’s facts on every view', () => {
 			base: 'main',
 			body: `Nightjar built #7.\n\n${featureMarker('7')}`
 		});
-		host.setConflict(pull, 'yes');
+		host.setConflict(pull, conflict);
 		const minute = (m: number) => new Date(at.getTime() - m * 60_000).toISOString();
 		const write = (m: number, entry: Decision & Place) =>
 			fileLogbook(root).write({ at: minute(m), feature: '7', ...entry });
@@ -9135,6 +9135,45 @@ describe('a pull request’s facts on every view', () => {
 		expect(onTable).toBeDefined();
 		expect(mark.exec(fleet)?.[1]).toBe(onTable);
 		expect(row).toContain('<b class="causelabel">Merge conflict</b>');
+	});
+
+	it('keeps what a waiting Ticket asks when the merge conflict beside it is gone', async () => {
+		const drawn = async (conflict: 'yes' | 'no') => {
+			const code = await drafted(conflict);
+			const note = {
+				feature: '7',
+				ticket: null,
+				why: 'its pull request conflicts with its base',
+				cause: 'conflict' as const,
+				at: at.toISOString()
+			};
+			return renderPanels(
+				root,
+				readFactory(root, { alive: () => true, now: () => at }),
+				NO_LINKS,
+				{
+					last: {
+						queue: [],
+						waiting: [
+							{ kind: 'feature', id: '7', title: 'Seven', why: 'needs info', note },
+							{ kind: 'ticket', id: '8', title: 'Facets', why: 'needs info', feature: '7' }
+						],
+						trackerCannotList: false,
+						shelf: { features: [], total: 0 },
+						person: 'ann',
+						at: at.toISOString()
+					},
+					fault: null
+				},
+				false,
+				undefined,
+				code
+			);
+		};
+		expect(await drawn('yes')).toContain('<b class="causelabel">Merge conflict</b>');
+		const gone = await drawn('no');
+		expect(gone).not.toContain('<b class="causelabel">Merge conflict</b>');
+		expect(gone).toContain('Facets');
 	});
 
 	// a Fleet line's Standing cell, by its Feature

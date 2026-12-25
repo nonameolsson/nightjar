@@ -424,7 +424,7 @@ Marks: one row per mark, its shape and what it means. Hue never tells a state al
 | Handed back | Build | return arrow | Needs-Person Amber | handed back to the person |
 | Draft opened | Build | arrow up from a line | Built Green | opened a draft pull request |
 | Failed | Build | cross | Fault Red | ended with a fault |
-| Stopped | Build | short bar | Shelf Grey | a person stopped it |
+| Stopped | Build | short bar | Shelf Grey | a person stopped it, or merged its pull request or closed its Feature while it ran |
 | Paused | Build | two strokes | Shelf Grey | held by a Pause |
 | Conflict | Pull request fact | square with a bang | Fault Red | the pull request has a merge conflict |
 | Pull checks red | Pull request fact | ring with a cross | Fault Red | its Pull checks failed |

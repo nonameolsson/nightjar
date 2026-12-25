@@ -328,6 +328,13 @@ export function standingOf(e: LogbookEntry): { state: PartState; said: string } 
 		case 'handed':
 			return { state: 'handed', said: 'with a person' };
 		case 'stopped':
+			// a merge or a close leaves nothing with a person
+			if (e.by !== undefined) {
+				return {
+					state: 'neutral',
+					said: e.by === 'merged' ? 'ended by the merge' : 'ended: Feature closed'
+				};
+			}
 			return { state: 'handed', said: 'stopped by a person' };
 		case 'fault':
 			return { state: 'failed', said: 'stopped by a fault' };
@@ -864,6 +871,8 @@ export function reviewSaid(part: Part): string {
 					return 'paused';
 				case 'fault':
 					return 'stopped by a fault';
+				// the part took its words from the entry that ended it, as "ended by the merge"
+				case 'ended':
 				case 'unknown':
 					return saidText(part);
 			}
@@ -1467,6 +1476,14 @@ const ENDED_WORDS = {
 } as const satisfies Readonly<
 	Record<Exclude<BuildState, 'queued' | 'building' | 'draftOpened'>, string>
 >;
+
+// The standing line of a Feature handed back for a merge conflict its pull request, `url`, no longer has: it says that in place of the hand-back, with no move to make on the conflict
+export const conflictGoneLine = (url: string): Html => {
+	const link = /^https:\/\//.test(url)
+		? html` <a class="act ext" href="${escape(url)}" target="_blank" rel="noopener noreferrer" data-place="pull">Open pull request<span class="sr"> (opens in a new tab)</span></a>`
+		: '';
+	return html`<p class="lb-standing lb-is-done">${stateIcon('done')}<strong>No conflict now</strong> <span>Its pull request no longer conflicts with its base branch.</span>${link}</p>`;
+};
 
 // The standing line of a Feature whose pull request merged: the merge leads, as the Board says it, and how the last build ended is history under it, with no choice left to make. A hand-back for its Review keeps its Open issues in a fold.
 export function mergedLine(

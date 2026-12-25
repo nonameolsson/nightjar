@@ -26,7 +26,7 @@ A Feature has exactly one Standing at a time. So you can count at a glance: four
 <details>
 <summary>A Feature handed back while its draft is open</summary>
 
-A Feature handed back with needs info or needs a person, whose pull request is open, stands in **Pull request**, not Waiting on you. The pull request is where you act on it. It still leads with its Cause, and [Your move](../ui.md#your-move) still lists it. Why it was built this way: [ADR 0039](../../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md).
+A Feature handed back with needs info or needs a person, whose pull request is open, stands in **Pull request**, not Waiting on you. The pull request is where you act on it. It still leads with its Cause, and [Your move](../ui.md#your-move) still lists it, unless it was handed back for [a merge conflict that is gone](../ui.md#when-a-merge-conflict-is-gone). Why it was built this way: [ADR 0039](../../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md).
 
 </details>
 
