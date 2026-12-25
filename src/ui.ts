@@ -166,6 +166,8 @@ import {
 	type MakeAnswer
 } from './ui-survey-make.js';
 import {
+	factOfOpen,
+	mergesSince,
 	pickedOnCodeHost,
 	pullFacts,
 	pullsView,
@@ -1749,6 +1751,8 @@ interface Extras {
 	readonly publishes?: boolean;
 	// each Feature's total time and cost, for the Merged cards
 	readonly totals?: ReadonlyMap<string, FeatureTotal>;
+	// the pull requests of the other repo a waiting Feature builds in; undefined for one that builds in this repo, and where the page reads none of that repo's. Left out, every Feature is this repo's
+	readonly pullsElsewhere?: (card: WaitingCard) => PullsView | undefined;
 }
 
 // The one list of Features, built from what the reader and the Tracker give.
@@ -1961,9 +1965,15 @@ function features(
 	const facts = pullFacts(code, histories);
 	// a watching run answers a request for changes by itself; without one, the person gives the Go
 	const answering = on && view.status?.watching === true;
+	// the open pull requests of other repos that the list takes over, by url
+	const elsewhere = new Map<string, OpenFact>();
 	// the open pull request the Code host read gives for a fact, when the page has read one
-	const readOf = (fact: PullFact | undefined): OpenFact | undefined =>
-		fact?.state === 'open' ? code?.cache?.open.find((o) => o.url === fact.url) : undefined;
+	const readOf = (
+		fact: { readonly state: string; readonly url: string } | undefined
+	): OpenFact | undefined =>
+		fact?.state === 'open'
+			? (elsewhere.get(fact.url) ?? code?.cache?.open.find((o) => o.url === fact.url))
+			: undefined;
 	// whether Nightjar has work left on the pull request: Pull checks running, a request for changes to answer, or a Publish to come, all of which only a watching run does
 	const pullWork = (fact: PullFact | undefined): boolean => {
 		const read = readOf(fact);
@@ -1974,12 +1984,21 @@ function features(
 			(extras.publishes === true && read.publish === true)
 		);
 	};
-	// whether the Code host says the Feature's open pull request merges with its base: false where it conflicts, and where the page cannot tell
-	const mergesCleanly = (id: string): boolean => readOf(facts.get(id))?.conflict === false;
-	// a merge conflict a hand-back asked for and the Code host now says is gone asks nothing of the person any more; what else the Feature asks, such as a Ticket's question, stays
+	// a merge conflict a hand-back asked for and the Code host has since said is gone asks nothing of the person any more; what else the Feature asks, such as a Ticket's question, stays
 	const resolved = new Set<string>();
 	for (const [at, card] of waiting.entries()) {
-		if (!mergesCleanly(card.id) || !handedConflict(card)) continue;
+		if (!handedConflict(card)) continue;
+		const theirs = extras.pullsElsewhere?.(card);
+		const read =
+			theirs === undefined
+				? readOf(facts.get(card.id))
+				: theirs.cache?.open.find((p) => p.feature === card.id);
+		if (read === undefined || !mergesSince(read, theirs ?? code, card.handBack?.at)) continue;
+		// this repo's Code host knows nothing of a pull request in another, which is where the Feature now stands
+		if (theirs !== undefined) {
+			elsewhere.set(read.url, read);
+			facts.set(card.id, factOfOpen(read));
+		}
 		if (card.waitingTickets.length === 0) resolved.add(card.id);
 		else {
 			const { handBack: _gone, ...rest } = card;
@@ -2039,8 +2058,7 @@ function features(
 	}
 	// what the Code host says of a Feature's pull request: its open facts, or that the page cannot tell while it knows the pull request only from a Logbook (or it is not open)
 	const pullStateOf = (pull: PullOf): PullState => {
-		const read =
-			pull.state === 'open' ? code?.cache?.open.find((o) => o.url === pull.url) : undefined;
+		const read = readOf(pull);
 		return {
 			...(pull.state === 'open' ? {} : { unsure: pullUnsure(code?.known.reader) }),
 			...(read === undefined
@@ -2078,6 +2096,7 @@ function features(
 	const own = (id: string) => {
 		const title =
 			shelfCards?.find((c) => c.id === id)?.title ??
+			waiting.find((c) => c.id === id)?.title ??
 			titles.get(id) ??
 			pullTitles.get(id) ??
 			(lists.known ? lists.taken?.get(id)?.title : undefined);
@@ -2212,7 +2231,13 @@ function features(
 			shelfCannotList: shelved === null,
 			standings: answers,
 			placeOf,
-			conflictGone: (build) => mergesCleanly(build.feature) && handedForConflict(build)
+			conflictGone: (build) =>
+				handedForConflict(build) &&
+				mergesSince(
+					readOf(facts.get(build.feature)),
+					code,
+					view.latest?.get(build.feature)?.endedAt
+				)
 		},
 		lists.known ? lists.blocking : undefined
 	);
@@ -4619,11 +4644,18 @@ function placedFeatures(
 	fleet: FleetOptions
 ) {
 	const lists = listsOf(view, tracker, opens);
+	const home = homeNameOf(root, fleet);
 	const all = features(view, lists, code, {
 		publishes: publishes(root),
-		totals: featureTotals(root)
+		totals: featureTotals(root),
+		pullsElsewhere: (card) => {
+			const named = card.repo ?? repoOfItem(card.id);
+			if (named === null || sameRepo(named, home)) return undefined;
+			const other = fleet.repos.find((r) => r.root !== root && namesRepo(named, r.name));
+			return other === undefined ? undefined : fleet.pullsOf?.(other.root, other.name);
+		}
 	});
-	return { lists, all: withSettled(root, homeNameOf(root, fleet), code, all) };
+	return { lists, all: withSettled(root, home, code, all) };
 }
 
 // Each waiting Feature whose steps a person settles on the page, with what the person has done on them, so its card frees or holds Give the Go as its page does: the picks the page sent or the Code host shows, and the files with a Keep or Undo in its Logbook. A Feature that builds or lives in another repo has neither here, and its page takes neither, so its card holds no Go (docs/adr/0066).
@@ -5910,15 +5942,21 @@ export function logbookMain(
 			: {})
 	};
 	// the picks the Code host shows on its pull request; a page that reads no pull request says nothing of them
-	const picks = code?.cache == null ? {} : { picked: new Set(read?.picked) };
+	const picks =
+		code?.cache == null || code.noPicks === true ? {} : { picked: new Set(read?.picked) };
 	const merged =
 		doing === null && settled?.state === 'merged' && pullUrl != null
 			? { url: pullUrl, at: settled.at }
 			: null;
 	const latest = view.latest?.get(book.feature);
-	// the Code host says the pull request no longer has the merge conflict the latest Build was handed back for
+	// the pull request, where the Code host has since said it no longer has the merge conflict the latest Build was handed back for
 	const conflictGone =
-		doing === null && read?.conflict === false && latest !== undefined && handedForConflict(latest);
+		doing === null &&
+		latest !== undefined &&
+		handedForConflict(latest) &&
+		mergesSince(read, code, latest.endedAt)
+			? read
+			: undefined;
 	const standing =
 		merged !== null
 			? mergedLine(
@@ -5926,8 +5964,8 @@ export function logbookMain(
 					view.latest?.get(book.feature) ?? null,
 					view.latest?.get(book.feature)?.handed ?? null
 				)
-			: conflictGone
-				? conflictGoneLine(read.url)
+			: conflictGone !== undefined
+				? conflictGoneLine(conflictGone.url)
 				: standingLine(
 						parts,
 						view.latest?.get(book.feature) ?? null,
@@ -6421,7 +6459,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			featureTitles(view, tracker?.lists().last ?? null, code)
 		);
 	const pullsNow = () => pullsView(o.root, onCodeHost?.known() ?? NO_PULLS_HOST, clockNow());
-	// Each other repo's open pull requests, read as the Home repo's are by a watch of its own, begun the first time the Fleet draws that repo; each keeps its answers in that repo's .factory/pulls.json.
+	// Each other repo's open pull requests, read as the Home repo's are by a watch of its own, begun the first time a page draws from that repo; each keeps its answers in that repo's .factory/pulls.json.
 	const otherWatches = new Map<string, PullsWatch>();
 	let othersStopped = false;
 	const codeHostOf = o.codeHostOf;
@@ -6430,8 +6468,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			? undefined
 			: (at: string, name: string): PullsView => {
 					let watch = otherWatches.get(at);
-					// a page that has closed begins no watch
-					if (watch === undefined && othersStopped) return pullsView(at, NO_PULLS_HOST, clockNow());
+					// a page that has closed begins no watch, nor does one of a repo whose folder is gone, as its answers would make the folder again
+					if (watch === undefined && (othersStopped || !existsSync(at)))
+						return pullsView(at, NO_PULLS_HOST, clockNow());
 					if (watch === undefined) {
 						watch = watchPulls({
 							root: at,
@@ -6443,8 +6482,13 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						});
 						otherWatches.set(at, watch);
 					}
-					return pullsView(at, watch.known(), clockNow());
+					return { ...pullsView(at, watch.known(), clockNow()), noPicks: true };
 				};
+	// the pull requests of the recorded repo at `at`, which its Features' pages say the merge and the conflict from, as the Fleet does
+	const pullsAt = (at: string): PullsView | undefined => {
+		const name = (o.repos?.() ?? []).find((r) => r.root === at)?.name;
+		return name === undefined ? undefined : otherPulls?.(at, name);
+	};
 	const stopOthers = () => {
 		othersStopped = true;
 		for (const watch of otherWatches.values()) watch.stop();
@@ -6556,7 +6600,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			undefined,
 			tracker?.lists(),
 			featureActions(at, feature),
-			undefined,
+			pullsAt(at),
 			featureGo(feature),
 			false,
 			new Map(),
@@ -7287,7 +7331,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						tracker?.lists(),
 						repo,
 						featureActions(at, id),
-						undefined,
+						pullsAt(at),
 						sideNow(),
 						featureGo(id),
 						false,

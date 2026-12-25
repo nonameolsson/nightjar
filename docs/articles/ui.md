@@ -112,15 +112,18 @@ Last comes **Not building**: each open item that carries the Go and that a run w
 
 A Feature waiting for another Feature to merge always offers Give the Go, and its row names the Features it waits on. The drawer says what a Go would do before they merge. A Cause unknown row shows the first line of its reason. Where the Status note on the Tracker names no Cause, the row takes the one the Logbook recorded, so Today and the Fleet name the same Cause.
 
-A pull request that asks more of you than a review takes its Cause from the Code host: Merge conflict, else Pull checks red, else Changes requested. So does one handed back with no Cause recorded. A Feature handed back while its pull request is open keeps its hand-back's Cause, and sits in that Cause's family here, though the Board shows it in Pull request ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)).
+A pull request that asks more of you than a review takes its Cause from the Code host: Merge conflict, else Pull checks red, else Changes requested. So does one handed back with no Cause recorded. A Feature handed back while its pull request is open keeps its hand-back's Cause, and sits in that Cause's family here, though the Board shows it in Pull request ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)). The one exception is [a merge conflict that is gone](#when-a-merge-conflict-is-gone).
 
 ### When a merge conflict is gone
 
 Once your Code host says a pull request no longer conflicts, the page stops asking you to resolve the conflict, or to give the Go for it. The Feature leaves **Your move**, unless its pull request or a Ticket asks something else of you, such as red Pull checks. Its Logbook page says that there is no conflict now.
 
-The recorded hand-back stays in three cases:
+For a Feature that builds in another repo, the page asks that repo's Code host.
+
+The recorded hand-back stays in these cases:
 
 - Your Code host cannot say yet whether the pull request conflicts.
+- The page has not read your Code host since the hand-back, such as while it is down.
 - The pull request is one that you marked ready for review, as the page does not read its conflicts.
 - Someone pushed to the branch while Nightjar worked. Nightjar's work then still waits on a side branch.
 

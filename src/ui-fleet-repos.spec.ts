@@ -313,6 +313,46 @@ describe('the Fleet over several repos', () => {
 		expect(asked).not.toContain(HOME);
 	});
 
+	it('says on the page of a Feature in another repo that its merge conflict is gone, read from that repo’s own Code host', async () => {
+		const [app, api] = [repo(), repo({ type: 'github', repo: 'o/api' })];
+		const apiHost = new FakeCodeHost();
+		const pull = await apiHost.createDraft({
+			title: 'Feature 12',
+			head: 'factory/12-x',
+			base: 'main',
+			body: `Nightjar built #12.\n\n${featureMarker('12')}`
+		});
+		apiHost.setConflict(pull, 'no');
+		built(api, '12', 120, null);
+		const book = fileLogbook(api);
+		book.write({ at: ago(100), feature: '12', kind: 'pullOpened', url: pull.url, created: true });
+		book.write({
+			at: ago(90),
+			feature: '12',
+			kind: 'conflictFix',
+			round: 1,
+			rounds: 3,
+			conflicting: ['a.txt'],
+			end: 'gaveUp',
+			why: 'the Session is blocked'
+		});
+		await open(
+			[
+				{ name: HOME, root: app },
+				{ name: API, root: api }
+			],
+			{
+				codeHost: () => Promise.resolve(new FakeCodeHost()),
+				codeHostOf: (name) => slowly(name === API ? apiHost : undefined)
+			}
+		);
+		const href = `/features/12?repo=${encodeURIComponent(API)}`;
+		expect(await get(href)).not.toContain('No conflict now');
+		await vi.waitFor(async () => {
+			expect(await get(href)).toContain('<strong>No conflict now</strong>');
+		}, READ_WAIT);
+	});
+
 	it('lists a repo whose run is off from its .factory/, and the Queue from the Tracker by each Feature’s Repo line', async () => {
 		const [app, api] = [repo(), repo()];
 		// the api repo has no status.json: its run is off

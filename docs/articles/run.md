@@ -73,7 +73,7 @@ If Nightjar can't finish a Ticket, it hands it back with a Signal and a comment 
 
 To hand it back: answer in a comment on the Ticket, swap its [`needs-info`](reference/signals.md#needs-info) (or [`ready-for-human`](reference/signals.md#ready-for-human)) for [`ready-for-agent`](reference/signals.md#ready-for-agent), then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. The next run picks up on the same branch and pull request.
 
-In [`nightjar ui`](reference/cli.md#nightjar-ui), a Feature handed back with its draft open shows under **Pull request**, since that is where you act. **Your move** on Today still lists it.
+In [`nightjar ui`](reference/cli.md#nightjar-ui), a Feature handed back with its draft open shows under **Pull request**, since that is where you act. **Your move** on Today still lists it, unless it was handed back for [a merge conflict that is gone](ui.md#when-a-merge-conflict-is-gone).
 
 ## Ask for changes
 

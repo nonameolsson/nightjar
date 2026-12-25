@@ -490,7 +490,8 @@ async function notesOf(
 						why: waiting.why,
 						...(waiting.next.length === 0 ? {} : { next: waiting.next }),
 						cause: waiting.cause,
-						at: note.at
+						// when the hand-back was written: the note is one comment edited in place, whose own time is that of its first run
+						at: readStatusNote(note.body, note.at).current?.at ?? note.at
 					});
 				}
 			} catch {

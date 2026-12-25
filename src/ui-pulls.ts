@@ -306,7 +306,25 @@ export interface PullsView {
 	readonly now: Date;
 	// null when there is none to go by: the page has no Code host that lists pull requests, or has not read one yet
 	readonly cache: PullsCache | null;
+	// set for another repo's Code host, which the page reads no picks from, so a page of its Features never holds the Go for one
+	readonly noPicks?: true;
 }
+
+// Whether the Code host said the pull request merges with its base in a read begun no earlier than `since`, when a hand-back said it conflicts: a failed read keeps the last answers, and one from before the hand-back says nothing of the conflict it found. False where it conflicts, and where the page cannot tell, a time that does not read included.
+export const mergesSince = (
+	pull: OpenFact | undefined,
+	view: PullsView | undefined,
+	since: string | null | undefined
+): boolean =>
+	pull?.conflict === false && Date.parse(view?.cache?.readAt ?? '') >= Date.parse(since ?? '');
+
+// An open pull request as the rule reads it
+export const factOfOpen = (p: OpenFact): PullFact => ({
+	state: 'open',
+	url: p.url,
+	...(p.openedAt === undefined ? {} : { at: p.openedAt }),
+	...(p.draft === undefined ? {} : { draft: p.draft })
+});
 
 // The pull requests at `now`, read from .factory/ alone: the Code host is asked by the watch, never here.
 export function pullsView(root: string, known: PullsKnown, now: Date): PullsView {
@@ -324,12 +342,6 @@ export function pullFacts(
 	const cache = view?.cache;
 	if (cache === null || cache === undefined) return facts;
 	const byUrl = new Map(cache.open.map((p) => [p.url, p] as const));
-	const asOpen = (p: OpenFact): PullFact => ({
-		state: 'open',
-		url: p.url,
-		...(p.openedAt === undefined ? {} : { at: p.openedAt }),
-		...(p.draft === undefined ? {} : { draft: p.draft })
-	});
 	// the oldest open pull request of a Feature, should it have two; the repo lists every Nightjar user's, so only the person's own count
 	// one without a date comes last
 	const openedOf = (p: OpenFact) => Date.parse(p.openedAt ?? '') || Infinity;
@@ -340,7 +352,7 @@ export function pullFacts(
 	});
 	for (const p of oldestFirst) {
 		if (p.mine === true && p.feature !== undefined && !facts.has(p.feature))
-			facts.set(p.feature, asOpen(p));
+			facts.set(p.feature, factOfOpen(p));
 	}
 	const settledOf = (url: string): PullFact | undefined => {
 		const s = cache.settled[url];
@@ -350,7 +362,7 @@ export function pullFacts(
 	for (const [feature, h] of histories) {
 		if (facts.has(feature) || h.pull === null) continue;
 		const open = byUrl.get(h.pull.url);
-		const fact = open === undefined ? settledOf(h.pull.url) : asOpen(open);
+		const fact = open === undefined ? settledOf(h.pull.url) : factOfOpen(open);
 		if (fact !== undefined) facts.set(feature, fact);
 	}
 	// a pull request the page saw open on the person's own lists and the Logbook does not show (another machine built it): the latest to settle; a pull request of another person's Feature is never shown

@@ -292,6 +292,23 @@ describe('readUpcoming', () => {
 		});
 	});
 
+	it('dates a waiting Feature’s hand-back by when its Status note was written, not by the comment, which is edited in place', async () => {
+		const tracker = fakeTracker();
+		const body = statusNoteText({
+			state: 'waiting',
+			sentence: 'It conflicts.',
+			tickets: [],
+			pull: null,
+			next: null,
+			earlier: [],
+			logbook: { feature: '4', session: null },
+			at: '2026-10-30T07:00:00.000Z'
+		});
+		tracker.say('4', { author: 'ann', body, trusted: true, at: '2026-10-01T07:00:00.000Z' });
+		const got = await readUpcoming({ tracker, person: 'ann' }, () => at);
+		expect(got.waiting[0]?.note?.at).toBe('2026-10-30T07:00:00.000Z');
+	});
+
 	it('gives each count as unknown when counting fails, and still gives the lists', async () => {
 		const fake = fakeTracker();
 		const tracker: ReadingTracker = {
