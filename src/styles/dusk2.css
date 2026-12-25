@@ -54,8 +54,9 @@
 [data-look="dusk2"] #scroll header h1 { font-size: var(--head); }
 [data-look="dusk2"] .view-head { font-size: var(--head); line-height: 1; }
 [data-look="dusk2"] .view-head > i, [data-look="dusk2"] .view-head::after { content: none; display: none; }
-[data-look="dusk2"] #top h1 { font-size: var(--text-xl); font-weight: 800; letter-spacing: -0.015em; margin-left: var(--space-2); }
-[data-look="dusk2"] #top header > .read { font-size: var(--text-xs); }
+[data-look="dusk2"] #top h1 > .view-head { font-size: var(--head); font-weight: 900; line-height: 1; }
+[data-look="dusk2"] #top .repo { font-size: var(--text-xl); font-weight: 800; letter-spacing: -0.015em; margin-left: var(--space-2); }
+[data-look="dusk2"] #top header > .reads > * { font-size: var(--text-xs); }
 [data-look="dusk2"] header .state { background: var(--pen); border-radius: 99px; color: var(--on-pen); font-weight: 700; line-height: 1.5; padding: 1px var(--space-2_5); }
 [data-look="dusk2"] header .state[data-yours] { background: var(--lit); color: var(--on-lit); outline: 0; }
 [data-look="dusk2"] #cards { align-items: baseline; padding-bottom: var(--space-1); }
@@ -153,10 +154,10 @@
 [data-look="dusk2"] :is(.yrow .clabel, .cshared b) { font-weight: 700; }
 /* the words and buttons are wider here: where they would squeeze the advice between them, the buttons take the line under it */
 @media (min-width: 1240px) and (max-width: 1499px) {
-	[data-look="dusk2"] .yrow:not(:has(.go-wait)) { grid-template-columns: 22px minmax(9rem, 14rem) minmax(0, 1fr) auto; }
+	[data-look="dusk2"] .causes { --who: 14rem; }
 }
 @media (min-width: 761px) and (max-width: 1239px) {
-	[data-look="dusk2"] .yrow { align-items: start; grid-template-areas: "ico who move" ". . act"; grid-template-columns: 22px minmax(9rem, 14rem) minmax(0, 1fr); padding-block: var(--space-2); }
+	[data-look="dusk2"] .yrow { align-items: start; grid-template-areas: "ico who move move" ". . act act"; padding-block: var(--space-2); }
 	[data-look="dusk2"] .yrow .act { flex-wrap: wrap; }
 	[data-look="dusk2"] .yrow .act .act:not(.go, .go-held):first-child { margin-left: calc(-1 * var(--space-1_5)); }
 }

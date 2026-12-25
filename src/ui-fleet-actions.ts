@@ -12,6 +12,9 @@ import { buildViews, running } from './view-text.js';
 export const FLEET_ACTIONS = ['stop', 'giveGo', 'takeOver'] as const;
 export type FleetAction = (typeof FLEET_ACTIONS)[number];
 
+// The path a write is posted to: `/fleet/<action>`, the Feature in the query
+export const ACTION_PATH = '/fleet/';
+
 // the actions that are a Signal write the page makes itself
 export type SignalAction = Exclude<FleetAction, 'stop'>;
 
@@ -263,6 +266,30 @@ export async function performAction(
 	await writer.removeSignal(feature, 'go');
 }
 
+// The path Take it back is posted to, which takes back a Go this page gave; a path of its own, as no Fleet line and no MCP client offers it
+export const TAKE_BACK_PATH = `${ACTION_PATH}takeBack`;
+
+// What Take it back says on its button and once it went through, and why it is refused when the Feature has left the Queue
+export const TAKE_BACK_WORDS = {
+	button: 'Take it back',
+	done: 'Go taken back',
+	failed: 'Could not take the Go back',
+	late: 'it is not in the Queue any more, so nothing changed. A build that has started is ended with Stop, on the Fleet'
+} as const;
+
+// A Signal a hand-back leaves on its Feature, which Give the Go takes off
+export type HandedSignal = 'needsInfo' | 'human';
+
+// Takes back a Go the page gave: the Signals that Go took off go on again first, so the Feature waits on the person as it did, then the Go comes off. In that order, as a Tracker that refuses the first leaves the Feature in the Queue, and never on the Shelf with its question lost.
+export async function performTakeBack(
+	writer: SignalWriter,
+	feature: ItemId,
+	carried: readonly HandedSignal[]
+): Promise<void> {
+	for (const signal of carried) await writer.addSignal(feature, signal);
+	await writer.removeSignal(feature, 'go');
+}
+
 // What the page says of a Stop that found no Build to end
 export const STOP_ENDED = 'the Build ended before the Stop reached it, so nothing changed';
 
@@ -333,9 +360,6 @@ export function fromAnotherSite(
 		(allowHost === undefined || origin !== `https://${allowHost}`)
 	);
 }
-
-// The path a write is posted to: `/fleet/<action>`, the Feature in the query
-export const ACTION_PATH = '/fleet/';
 
 // The action a path names; null for any other path
 export function actionOf(pathname: string): FleetAction | null {

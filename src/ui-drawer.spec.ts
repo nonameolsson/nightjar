@@ -14,7 +14,14 @@ import { StatusFile } from './status.js';
 import { renderPanels } from './ui.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type PullsKnown } from './ui-pulls.js';
-import { conflictStep, drawerIssues, issuesSummary, moveHeadline, trackHtml } from './ui-drawer.js';
+import {
+	causeStep,
+	conflictStep,
+	drawerIssues,
+	issuesSummary,
+	moveHeadline,
+	trackHtml
+} from './ui-drawer.js';
 import { html } from './html.js';
 import { STYLE } from './ui-style.js';
 import { readUpcoming, type TrackerLists } from './ui-tracker.js';
@@ -297,6 +304,17 @@ describe('the drawer of each Feature', () => {
 		expect(drawer).toContain('<h2 class="dt">');
 		expect(drawer).toContain('Shelved &#60;b&#62;</h2>');
 		expect(page(await read(t)).split('<div data-drawer="1">')).toHaveLength(2);
+	});
+});
+
+describe('the move of a step', () => {
+	it('says a Review with no pull request in the words of its row, never sending a person to one', () => {
+		const at = { open: [], go: {}, page: html`/features/5` };
+		const said = (pull?: string) =>
+			causeStep({ cause: 'review' }, { ...at, ...(pull === undefined ? {} : { pull }) }).body ?? '';
+		expect(said()).toContain('Settle what the Review left open');
+		expect(said()).not.toContain('pull request');
+		expect(said('https://github.com/o/app/pull/5')).toContain('on the pull request');
 	});
 });
 

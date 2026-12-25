@@ -858,15 +858,16 @@ describe('reading the Code host', () => {
 		const html = page(await look(broken, later), lists);
 		// the Feature stays where the last read put it
 		expect(cardOf(html, 'pull', 'Seventeen')).not.toBe('');
-		expect(html).toContain(`Code host read <time datetime="${at.toISOString()}">`);
+		expect(html).toContain(
+			`Could not read the Code host since <time datetime="${at.toISOString()}">`
+		);
 		expect(html).toContain('class="read stale"');
-		expect(html).toContain('could not read it at');
-		expect(html).toContain('rate limited');
+		expect(html).toContain('<p>rate limited</p></details>');
 		// the next read that goes well clears it
 		expect(page(await look(host, later), lists)).not.toContain('rate limited');
 	});
 
-	it('says a lost connection in a few words, and keeps the whole fault for a hover', async () => {
+	it('says a read that failed in one sentence, which opens to a lost connection in a few words', async () => {
 		const host = new FakeCodeHost();
 		await drafted(host, '17', true);
 		const lists = await read(tracker({ '17': 'Seventeen' }));
@@ -878,13 +879,13 @@ describe('reading the Code host', () => {
 			openPulls: () => Promise.reject(new Error(lost))
 		};
 		const html = page(await look(broken, new Date(at.getTime() + 60_000)), lists);
-		const stale = /<span class="read stale"[^>]*>.*?<\/span>/.exec(html)?.[0] ?? '';
-		expect(stale).toMatch(
-			/: gh could not list draft pull requests: no connection to api\.github\.com<\/span>$/
-		);
+		const stale =
+			/<details class="read stale" data-key="read-code">.*?<\/details>/.exec(html)?.[0] ?? '';
+		expect(stale).toContain('<summary>Could not read the Code host since <time');
 		expect(stale).toContain(
-			'title="gh could not list draft pull requests: Get &#34;https://api.github.com/repos/o/app/pulls&#34;'
+			'</summary><p>gh could not list draft pull requests: no connection to api.github.com</p>'
 		);
+		expect(html).not.toContain('api.github.com/repos');
 	});
 
 	it('says so when the first read fails, and that Merged is not read yet', async () => {
@@ -895,7 +896,7 @@ describe('reading the Code host', () => {
 			openPulls: () => Promise.reject(new Error('rate limited'))
 		};
 		const html = page(await look(broken), await read(tracker({ '18': 'Eighteen' })));
-		expect(html).toContain('could not read the Code host: rate limited');
+		expect(html).toContain('<summary>Could not read the Code host</summary><p>rate limited</p>');
 		expect(mat(html, 'merged')).toContain('not read yet');
 		// the Logbook's draft stands in Pull request, its state unknown
 		expect(cardOf(html, 'pull', 'Eighteen')).toContain('state unknown');

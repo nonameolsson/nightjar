@@ -48,6 +48,8 @@ Tracker text shows as Markdown with its HTML stripped, so a body can't run anyth
 1. Press **Give the Go**. The button asks **Give the Go?** For a Tripwire or a found secret it asks about that first, as in **Secret removed? Give the Go**.
 2. Press it again. A double-click counts as one press. Nightjar puts [`factory-go`](reference/signals.md#factory-go) on the Feature, in your name.
 
+Gave it too soon? Press **Take it back**, on the line that stands in the row's place on Today or in the Feature's drawer. It is there while the Feature waits in the Queue, for a Go you gave from this page. The Feature then waits on you again, as it did before. Once a build has started, end it with [Stop](fleet.md#stop-give-the-go-take-over).
+
 Press Escape or click elsewhere to call it off. If your Tracker refuses, its reason shows under the row, or beside the button.
 
 When two or more Features in Your move stopped for the same machine Cause, the group's heading has one button for them all, such as **Give the Go to all 2: Machine problem**. Fix the cause once, then press it. It leaves out a Feature that also asks another move of you.
@@ -62,13 +64,13 @@ On Today, the Board and the Table:
 - **o** opens its drawer. **j** and **k** then move the open drawer through the same list.
 - **g** is its Give the Go. Press it again to confirm.
 
-**?** opens How this works on every view. The Fleet has [keys of its own](fleet.md#keys).
+**?** opens How this works on every view, which lists these keys on Today, the Board and the Table. The Fleet has [keys of its own](fleet.md#keys).
 
 ## Today
 
 Today ([`/#today`](reference/cli.md#today), the page that opens) is what needs you now, what builds, and what got done today.
 
-When the run is paused, a banner at the top says why. The banner of a Pause on the Daily limit or on the Usage reserve links to that setting on [the Settings page](#settings). The page opens with the keyboard in its field. A Pause on Claude's own usage limit has no link, as no setting of yours ends it.
+When the run is paused, one notice at the top says why. When your Daily limit is reached, that comes first, as it holds until tomorrow, and any other limit follows it. The banner of a Pause on the Daily limit or on the Usage reserve links to that setting on [the Settings page](#settings). The page opens with the keyboard in its field. A Pause on Claude's own usage limit has no link, as no setting of yours ends it.
 
 ### Your move
 
@@ -76,20 +78,20 @@ When the run is paused, a banner at the top says why. The banner of a Pause on t
 
 | Family | Colour | Causes |
 |---|---|---|
+| Held for safety | purple | Tripwire, Secret found |
 | Answer or decide | amber | Question to answer, Out of reach, Ticket to fix, Review not satisfied, Changes requested, Note to read |
 | Fix the code | red | Check failed, Pull checks red, Merge conflict |
 | Fix the machine | blue | Machine problem, Passing fault, Stranded |
-| Held for safety | purple | Tripwire, Secret found |
 | Cause unknown | grey | a hand-back with no Cause recorded |
 
-Each row shows the Cause's icon, the Feature, the Cause's name, why the build stopped and what to do. When several rows of one Cause ask the same of you, what to do stands once, above them. Click anywhere on the row to open the drawer, with the whole reason and the Next step.
+Each row shows the Cause's icon, the Feature, the Cause's name, what to do and why the build stopped. A row that needs no Go says what happens instead. When several rows of one Cause ask the same of you, what to do stands once, above them. A family of seven rows or more shows its first five, with a button for the rest. Click anywhere on the row to open the drawer, with the whole reason and the Next step. There, **What this means** opens the Handbook at the Cause.
 
 Each row's buttons, at its right end:
 
 | Cause | Buttons |
 |---|---|
 | Question to answer | Answer, on the Tracker, then Give the Go |
-| Out of reach | Open on the Tracker (as Open on GitHub) |
+| Out of reach | Open on the Tracker (as Open on GitHub), then Give the Go |
 | Ticket to fix | Open on the Tracker, then Give the Go |
 | Review not satisfied | Open pull request, or See the Review, then Give the Go when there is none |
 | Pull checks red | Open pull request |
@@ -100,9 +102,11 @@ Each row's buttons, at its right end:
 | Passing fault | Give the Go |
 | Cause unknown | Answer, where [`needs-info`](reference/signals.md#needs-info) or [`ready-for-human`](reference/signals.md#ready-for-human) asks you |
 
+The outlined button is what to do first. Give the Go stands plain after it, and is filled where it is all that is left to do.
+
 **See why** opens the drawer. It comes before Give the Go wherever there is something to fix first. A Review, a note and a Tripwire name it for what it shows: See the Review, Read the note, See the Tripwires.
 
-After you give the Go, a line stands in the row's place for a few seconds. It names the Feature and its place in the Queue.
+After you give the Go, a line stands in the row's place, with **Take it back**. It names the Feature and its place in the Queue. It goes once your pointer and the keyboard have left Your move.
 
 Last comes **Not building**: each open item that carries the Go and that a run will not build, with the reason and the fix, as [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists them. These rows open no drawer. Their one button opens the item on the Tracker. When your Tracker cannot list the items that are not assigned to you, or the page could not read the list, the group says so. [A Feature isn't being built](troubleshooting.md#a-feature-isnt-being-built) says what to do about each reason.
 
@@ -130,9 +134,9 @@ A Feature with one step has no numbered line. If that step is a Review question,
 
 ### The run's header
 
-The header over every view says whether Nightjar is watching, when the Tracker and Code host were last read, and today's spend, Tickets built and **your move**, the one count of what waits on you. Where it differs from the Waiting on you Mat, it says what it is made of: "your move 4 · 2 waiting, 1 pull request, 1 not building" counts two Features in Waiting on you, one pull request that asks more of you than a review, and one item under Not building. Spend past the daily limit is marked.
+The header over every view names the view and the repo. It says whether Nightjar is watching and in how many minutes it next looks for work. At its right it says when the Tracker and the Code host were last read. If a read failed, it says since when; click that to read why. Under them stand today's spend, Tickets built and **your move**, the one count of what waits on you. Where it differs from the Waiting on you Mat, it says what it is made of: "your move 4 · 2 waiting, 1 pull request, 1 not building" counts two Features in Waiting on you, one pull request that asks more of you than a review, and one item under Not building. Spend past the daily limit is marked.
 
-On Today, the header leaves out **your move**, as the sidebar and the first list count it. It says how many Features are **building now** instead: click it to go to Building.
+On Today, the header leaves out **your move**, as the sidebar and the first list count it. It says how many Features are **building now** instead: click it to go to Building. **done today** does the same for Done today.
 
 ## The Board
 

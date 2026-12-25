@@ -28,13 +28,13 @@ The Causes fall into five **families**, by the kind of move they ask of you. Rea
 
 | Family | What it asks of you | For example |
 | --- | --- | --- |
+| **Held for safety** | Nightjar held the work on purpose, for a person to look at. | [Tripwire](trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it) |
 | **Answer or decide** | Only a person can answer or decide this. | Question to answer, Out of reach |
 | **Fix the code** | The code on the branch needs a fix. Then give the Go again. | Check failed |
 | **Fix the machine** | The code is fine, but something on the machine that ran Nightjar failed. Fix it, then give the Go again. | Machine problem, Stranded |
-| **Held for safety** | Nightjar held the work on purpose, for a person to look at. | [Tripwire](trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it) |
 | **Cause unknown** | Nothing recorded why. Read the reason and the Next step. | a hand-back from a Nightjar older than Causes |
 
-The moves only you can make come first. [`nightjar ui`](../reference/cli.md#nightjar-ui) groups what waits on you by family, in this order ([Your move](../ui.md#your-move)).
+What was held for safety comes first, then the moves only you can make. [`nightjar ui`](../reference/cli.md#nightjar-ui) groups what waits on you by family, in this order ([Your move](../ui.md#your-move)).
 
 ## Every Cause, and its move
 

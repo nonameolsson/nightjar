@@ -4,7 +4,7 @@ import { Window } from 'happy-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import { browserScript } from './browser-script.js';
 import { FLEET_SCRIPT } from './ui-fleet.js';
-import { ACTION_WORDS } from './ui-fleet-actions.js';
+import { ACTION_WORDS, TAKE_BACK_WORDS } from './ui-fleet-actions.js';
 
 const windows: Window[] = [];
 afterEach(async () => {
@@ -90,6 +90,14 @@ function stage(answer: (feature: string) => { status: number; why?: string }, vi
 		pass: () => {
 			for (const then of timers.splice(0)) then();
 		},
+		// the rows stand in Your move's band, as on Today
+		band: () => {
+			const band = document.createElement('section');
+			band.className = 'band';
+			band.dataset.band = 'yours';
+			band.append(...Array.from(document.querySelectorAll('article')));
+			find('#panels').append(band);
+		},
 		focused: () => document.activeElement.textContent,
 		// a live event draws the view again without the rows named
 		swap: (gone: string[]) => {
@@ -146,13 +154,77 @@ describe('Give the Go in place', () => {
 		await s.click('[data-cgo="2"]');
 		s.swap(['2']);
 		const line = s.find('.go-given');
-		expect(line.textContent).toBe(`${ACTION_WORDS.giveGo.done} to #2, Exports.`);
+		expect(line.textContent).toContain(`${ACTION_WORDS.giveGo.done} to #2, Exports.`);
+		// with no word of its place in the Queue, nothing says it can still be taken back
+		expect(s.find('.go-given button').hidden).toBe(true);
 		expect(line.nextElementSibling.getAttribute('data-id')).toBe('3');
 		// a further live event draws it once
 		s.swap([]);
 		expect(s.count('.go-given')).toBe(1);
 		s.pass();
 		expect(s.count('.go-given')).toBe(0);
+	});
+
+	it('keeps that line while focus is in Your move, and lets it go once it has left', async () => {
+		const s = stage(taken);
+		s.band();
+		await s.click('[data-cgo="2"]');
+		await s.click('[data-cgo="2"]');
+		s.swap(['2']);
+		s.find('[data-feature="3"]').focus();
+		s.pass();
+		expect(s.count('.go-given')).toBe(1);
+		s.find('#find').focus();
+		s.pass();
+		expect(s.count('.go-given')).toBe(0);
+	});
+
+	it('takes a Go back from that line in one press, while the Feature waits in the Queue', async () => {
+		const s = stage(taken);
+		s.band();
+		await s.click('[data-cgo="2"]');
+		await s.click('[data-cgo="2"]');
+		s.find('#panels').insertAdjacentHTML('beforeend', '<i data-id="2">2nd in line</i>');
+		s.swap(['2']);
+		expect(s.find('.go-given').textContent).toContain('2nd in line.');
+		const back = s.find('.go-given button');
+		expect(back.hidden).toBe(false);
+		back.focus();
+		// a live event leaves the line, and the focus on its button, as they were
+		s.swap([]);
+		expect(s.focused()).toBe(TAKE_BACK_WORDS.button);
+		await s.click('.go-given button');
+		expect(s.posted.at(-1)).toBe('/fleet/takeBack?feature=2');
+		expect(s.count('.go-given')).toBe(0);
+		expect(s.find('#live').textContent).toBe('Go taken back from #2, Exports');
+	});
+
+	it('says why a Go could not be taken back, and offers it no more', async () => {
+		let late = false;
+		const s = stage(() => (late ? { status: 409, why: 'too late' } : { status: 200 }));
+		await s.click('[data-cgo="2"]');
+		await s.click('[data-cgo="2"]');
+		s.find('#panels').insertAdjacentHTML('beforeend', '<i data-id="2">1st in line</i>');
+		s.swap(['2']);
+		late = true;
+		await s.click('.go-given button');
+		expect(s.find('.go-given').textContent).toContain(`${TAKE_BACK_WORDS.failed}: too late`);
+		expect(s.find('.go-given button').hidden).toBe(true);
+	});
+
+	it('opens and folds the rows a long family keeps behind its button, across a live event', async () => {
+		const s = stage(taken);
+		s.find('#panels').insertAdjacentHTML(
+			'beforeend',
+			'<div class="cfam"><button data-cmore="decide" data-cwords="Show 3 more" aria-expanded="false">Show 3 more</button></div>'
+		);
+		await s.click('[data-cmore]');
+		s.swap([]);
+		expect(s.find('.cfam').dataset.open).toBe('true');
+		expect(s.find('[data-cmore]').textContent).toBe('Show fewer');
+		await s.click('[data-cmore]');
+		expect(s.find('.cfam').dataset.open).toBe('false');
+		expect(s.find('[data-cmore]').textContent).toBe('Show 3 more');
 	});
 
 	it('says that the Go was given in the open drawer, as what is outside a modal is not read out', async () => {

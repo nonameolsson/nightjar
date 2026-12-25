@@ -226,3 +226,5 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .seg.notNeeded { background: linear-gradient(var(--pending), var(--pending)) center / 100% 2px no-repeat; }
 .part { border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-xs); font-weight: 500; margin: var(--space-5) 0 var(--space-1); padding-top: var(--space-2_5); }
 header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; margin-left: var(--space-1_5); }
+.cmeans { color: var(--muted); margin-left: var(--space-1); text-decoration-color: color-mix(in oklab, var(--muted) 40%, var(--bg)); text-underline-offset: 2px; }
+.cmeans:hover { color: var(--ink); text-decoration-color: currentColor; }

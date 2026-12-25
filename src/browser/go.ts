@@ -14,9 +14,18 @@ let goNext: { left: string; feature: string | undefined } | null = null;
 // the Features just given the Go from Today's rows, each with the line that stands in its row's place for a moment, so the row does not vanish under the pointer without a word
 const goGiven = new Map<
 	string,
-	{ named: string; height: number; before?: string; after?: string }
+	{
+		named: string;
+		height: number;
+		before?: string;
+		after?: string;
+		line?: HTMLElement;
+		fault?: string;
+	}
 >();
+// at least this long, and then until the pointer and focus have left Your move, so no row moves under either
 const GO_GIVEN_MS = 6000;
+const GO_LEFT_MS = 1000;
 
 const GO_BUTTONS = 'button[data-cgo], button[data-cgoall]';
 const goKey = (b: HTMLElement) =>
@@ -66,6 +75,7 @@ function applyGo(): void {
 	for (const key of [...goSaid.keys()])
 		if (!drawn.has(key) && goSaid.get(key)?.working !== true) goSaid.delete(key);
 	if (goArmed !== null && !drawn.has(goArmed)) goArmed = null;
+	applyRows();
 	drawGiven();
 	moveGoFocus(drawn);
 }
@@ -82,21 +92,35 @@ function keepGiven(target: string, named: string): void {
 		...(before === undefined ? {} : { before }),
 		...(after === undefined ? {} : { after })
 	});
-	setTimeout(() => {
+	const leave = () => {
+		if (inYours()) {
+			setTimeout(leave, GO_LEFT_MS);
+			return;
+		}
 		goGiven.delete(target);
 		drawGiven();
-	}, GO_GIVEN_MS);
+	};
+	setTimeout(leave, GO_GIVEN_MS);
+}
+// whether the pointer or focus is in Your move
+function inYours(): boolean {
+	const band = document.querySelector('.band[data-band="yours"]');
+	return band !== null && (band.matches(':hover') || band.contains(document.activeElement));
 }
 const todayRow = (id: string) =>
 	Array.from(document.querySelectorAll<HTMLElement>('.yrow[data-id]')).find(
 		(r) => r.dataset.id === id
 	);
-// "Go given to #521, API tokens. 3rd in line." in the place of each row that left, as tall as the row was; at the head of Your move where its family left with it
+// "Go given to #521, API tokens. 3rd in line. Take it back" in the place of each row that left, as tall as the row was; at the head of Your move where its family left with it. A line keeps its element from one drawing to the next, so its button keeps focus.
 function drawGiven(): void {
-	for (const old of document.querySelectorAll('.go-given')) old.remove();
-	for (const [id, { named, height, before, after }] of goGiven) {
+	const focused = document.activeElement;
+	const lines = new Set<Element>();
+	for (const [id, given] of goGiven) {
+		const { named, height, before, after } = given;
 		if (todayRow(id)) continue;
-		const line = document.createElement('p');
+		const line = given.line ?? document.createElement('p');
+		given.line = line;
+		lines.add(line);
 		line.className = 'go-given';
 		line.style.minHeight = String(height) + 'px';
 		// its place, as the Board's Queue says it
@@ -104,18 +128,76 @@ function drawGiven(): void {
 			.filter((c) => c.dataset.id === id)
 			.map((c) => /\d+(?:st|nd|rd|th) in line/.exec(c.textContent)?.[0])
 			.find((p) => p !== undefined);
-		line.textContent =
+		const said =
 			String(FLEET_DONE.giveGo) +
 			' to ' +
 			named +
 			'.' +
-			(place === undefined ? '' : ' ' + place + '.');
+			(place === undefined ? '' : ' ' + place + '.') +
+			(given.fault === undefined ? '' : ' ' + given.fault);
+		if (line.firstElementChild === null) {
+			const back = document.createElement('button');
+			back.type = 'button';
+			back.className = 'act';
+			back.dataset.ctake = id;
+			back.dataset.cnamed = named;
+			back.textContent = TAKE_BACK.button;
+			attr(back, 'aria-label', 'Take the Go back from ' + named);
+			line.append(document.createElement('span'), back);
+		}
+		const [words, back] = Array.from(line.children);
+		if (words && words.textContent !== said) words.textContent = said;
+		// only while it still waits in the Queue
+		if (back instanceof HTMLElement) back.hidden = place === undefined || given.fault !== undefined;
 		const next = after === undefined ? undefined : todayRow(after);
 		const last = before === undefined ? undefined : todayRow(before);
 		if (next) next.before(line);
 		else if (last) last.after(line);
 		else document.querySelector('.band[data-band="yours"] .tab')?.after(line);
 	}
+	for (const old of document.querySelectorAll('.go-given')) if (!lines.has(old)) old.remove();
+	// a line put back in its place lost the focus its button had
+	if (focused instanceof HTMLElement && focused !== document.activeElement)
+		if (focused.closest('.go-given')) focused.focus({ preventScroll: true });
+}
+// takes back a Go this page gave, from the line that stands in its row's place or from its side panel; one press, as giving it again undoes it
+async function takeGoBack(b: HTMLElement): Promise<void> {
+	const target = b.dataset.ctake;
+	if (target === undefined || b.getAttribute('aria-disabled') === 'true') return;
+	const named = b.dataset.cnamed ?? target;
+	attr(b, 'aria-disabled', 'true');
+	const r = await fleetPost('takeBack', target);
+	attr(b, 'aria-disabled', 'false');
+	const given = goGiven.get(target);
+	if (r.ok) goGiven.delete(target);
+	else if (given) given.fault = r.text;
+	for (const out of document.querySelectorAll<HTMLElement>('[data-ctakesaid]'))
+		if (out.dataset.ctakesaid === target) {
+			out.hidden = r.ok;
+			out.textContent = r.ok ? '' : r.text;
+			out.dataset.ok = String(r.ok);
+		}
+	drawGiven();
+	fleetSay(r.ok ? TAKE_BACK.done + ' from ' + named : r.text);
+}
+// the families of Your move whose Show more is open, kept across a live swap
+const rowsOpen = new Set<string>();
+function applyRows(): void {
+	for (const b of document.querySelectorAll<HTMLElement>('button[data-cmore]')) {
+		const open = rowsOpen.has(b.dataset.cmore ?? '');
+		const family = b.closest<HTMLElement>('.cfam');
+		if (family) family.dataset.open = String(open);
+		attr(b, 'aria-expanded', String(open));
+		const words = open ? 'Show fewer' : (b.dataset.cwords ?? '');
+		if (b.textContent !== words) b.textContent = words;
+	}
+}
+// opens the family that hides a row, before something moves to that row
+function showRow(row: Element): void {
+	const more = row.closest('.cfam')?.querySelector<HTMLElement>('button[data-cmore]');
+	if (!more) return;
+	rowsOpen.add(more.dataset.cmore ?? '');
+	applyRows();
 }
 // a press that went through takes its row away with the next live event: focus then goes to the title of the row after it, never to the top of the page
 function moveGoFocus(drawn: ReadonlySet<string>): void {
@@ -175,6 +257,14 @@ async function giveGo(b: HTMLElement): Promise<void> {
 }
 // a click anywhere: on Give the Go it asks or gives it, and anywhere else it calls off a press waiting for its second
 function goClick(t: Element | null, e: MouseEvent): void {
+	const more = t ? t.closest<HTMLElement>('button[data-cmore]') : null;
+	if (more) {
+		const family = more.dataset.cmore ?? '';
+		if (!rowsOpen.delete(family)) rowsOpen.add(family);
+		applyRows();
+	}
+	const back = t ? t.closest<HTMLElement>('button[data-ctake]') : null;
+	if (back) void takeGoBack(back);
 	const b = t ? t.closest<HTMLElement>(GO_BUTTONS) : null;
 	const key = b ? goKey(b) : null;
 	const confirmed = goArmed !== null && goArmed === key;

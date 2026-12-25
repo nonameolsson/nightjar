@@ -1,5 +1,5 @@
 // The parts of a Feature's drawer in `nightjar ui` that hold no card of the page's: the box that says whose move it is, as a short version of the Feature page's own (numbered steps, Give the Go last), the Open issues under it, the joined line of stages, and the facts of the build. src/ui.ts picks what each holds from the Feature's card.
-import { causeWords, type Cause, type HandBackStep } from './cause.js';
+import { causeMove, type Cause, type HandBackStep } from './cause.js';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import { inline } from './markdown.js';
 import { HAND_BACK, pageStepLine } from './next-step.js';
@@ -199,7 +199,10 @@ export function causeStep(
 		said.lines === undefined || said.lines.length === 0
 			? [
 					// a Feature with no Open issue recorded still has its Review to settle; whether to merge is said nowhere near a conflict
-					withoutGo(causeWords(step.cause).move).replace(', or merge it as it stands', '')
+					withoutGo(causeMove(step.cause, at.pull !== undefined)).replace(
+						', or merge it as it stands',
+						''
+					)
 				]
 			: said.lines;
 	return {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CAUSES } from './cause.js';
 import { html } from './html.js';
 import { readHandbook, sectionOf } from './handbook/handbook.js';
 import { VIEWS } from './ui-views.js';
@@ -8,6 +9,7 @@ import {
 	backOf,
 	handbookPage,
 	articleName,
+	causeHelp,
 	howBox,
 	howButton,
 	howTitle,
@@ -31,6 +33,24 @@ describe('How this works', () => {
 		expect(HOW_AT.measures).toMatchObject({ slug: 'measures', anchor: '' });
 		expect(book.articles.get('fleet')).toBeDefined();
 		expect(book.articles.get('measures')).toBeDefined();
+	});
+
+	it('explains every Cause at a section its Article has, keeping the way back', () => {
+		for (const cause of CAUSES) {
+			const [, slug = '', anchor = ''] =
+				/^\/handbook\/([a-z-]+)\?from=%2F%23board#([a-z-]+)$/.exec(causeHelp(cause, '/#board')) ??
+				[];
+			const article = book.articles.get(slug);
+			expect(article, cause).toBeDefined();
+			if (article !== undefined) expect(sectionOf(article, anchor), cause).not.toBeNull();
+		}
+	});
+
+	it('lists the row keys on the views that answer to them, and on no other', () => {
+		for (const place of HOW_VIEWS)
+			expect(howBox(book, place, '/').includes('<kbd>j</kbd>'), place).toBe(
+				['today', 'board', 'table'].includes(place)
+			);
 	});
 
 	it('titles each place as a sentence names it', () => {

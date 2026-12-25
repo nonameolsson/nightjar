@@ -97,6 +97,8 @@ describe('page links', () => {
 		expect(NO_LINKS.canGo).toBeUndefined();
 		// nor does it take a call on a Tripwire
 		expect(NO_LINKS.canCall).toBeUndefined();
+		// nor take a Go back
+		expect(NO_LINKS.canTakeBack).toBeUndefined();
 		expect(linksFor('/nonexistent-nightjar-root', null).canGo).toBeUndefined();
 	});
 

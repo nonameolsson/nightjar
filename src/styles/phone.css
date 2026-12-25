@@ -9,7 +9,8 @@
 	.how { inset: 52px 8px auto 8px; width: auto; }
 	.prose { padding-top: var(--space-5); }
 	.prose h1 { font-size: var(--text-2xl); }
-	#top header > .state + .read { margin-left: 0; }
+	#top header > .reads { margin-left: 0; }
+	.stale > p { left: 0; right: auto; }
 	/* a Workflows row on a phone: each fact a line, its name in Muted before it */
 	.wf-row .wf-sum { gap: var(--space-1); grid-template-columns: minmax(0, 1fr); }
 	.wf-row .wf-sum > div { display: grid; gap: var(--space-2); grid-template-columns: 7.5rem minmax(0, 1fr); }
@@ -28,7 +29,6 @@
 	.yrow .cico { align-self: center; }
 	.yrow .who { white-space: normal; }
 	.yrow .move { white-space: normal; }
-	.yrow .act .act:not(.go, .go-held) { padding: 0 var(--space-3) 0 0; }
 	.yrow .act { flex-wrap: wrap; justify-content: flex-start; }
 	.band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { grid-template-areas: "who" "now" "clock"; grid-template-columns: minmax(0, 1fr); }
 	.band[data-band="running"] .entry, .band[data-band="running"] .entry:has(> .under) { grid-template-areas: "who" "now" "eggs" "clock"; }

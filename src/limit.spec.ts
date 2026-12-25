@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	alsoWords,
 	fromNow,
 	limitEvent,
 	localMidnightAfter,
@@ -167,6 +168,20 @@ describe('pauseWords', () => {
 		const words = pauseWords(pause({ window: null, fill: null, reset: null }), NOW);
 		expect(words.endsWith('.')).toBe(true);
 		expect(words).not.toMatch(/null|undefined|NaN/);
+	});
+});
+
+describe('alsoWords', () => {
+	const pause = { limit: 'usage', window: 'fiveHour', fill: 100, reset: null, work: null } as const;
+	const now = new Date('2026-11-02T09:00:00Z');
+	it('says another limit is reached too, and until when where that is known', () => {
+		expect(alsoWords(pause, now, 'UTC')).toBe("Claude's five-hour usage limit is reached too.");
+		expect(alsoWords({ ...pause, reset: '2026-11-02T12:00:00Z' }, now, 'UTC')).toBe(
+			"Claude's five-hour usage limit is reached too, until 12:00."
+		);
+		expect(alsoWords({ ...pause, limit: 'reserve' }, now, 'UTC')).toBe(
+			'Your Usage reserve is reached too.'
+		);
 	});
 });
 
