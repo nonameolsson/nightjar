@@ -27,7 +27,7 @@ A Ticket that reaches a cap stops, and comes back to you with the Cause [Out of 
 
 Your **Daily limit** is what Nightjar may spend in one day, in one repo. It is yours, not the repo's: set `dailyUsd` in [your own settings](../settings.md#every-key). No `factory.json` can raise it.
 
-Nightjar starts a Session only when the day's spend, plus that Session's cap, fits under the limit. So a day keeps to it. Once the day is full, the run pauses until midnight, and [`--watch`](../reference/cli.md#nightjar-build) goes on then.
+Nightjar starts a Session only when the day's spend, plus that Session's cap, fits under the limit. So a day keeps to it. Once the day is full, the run pauses until midnight, and [`--watch`](../reference/cli.md#nightjar-build) goes on then. To go on sooner, raise the limit: a running [`--watch`](../reference/cli.md#nightjar-build) [picks it up](../settings.md#when-a-change-counts) and ends the Pause.
 
 Your spend is your own. Your run spends on your Claude plan, against your Daily limit. A teammate who builds in the same repo spends on theirs.
 
@@ -44,16 +44,16 @@ Why it was built this way: [ADR 0008](../../adr/0008-one-run-holds-several-slots
 
 ## A Pause: the run waits, and loses nothing
 
-A **Pause** is the whole run waiting until a limit it reached resets. No Slot takes new work, and the Sessions already running finish. Every Feature keeps its Go, and every Ticket keeps ready.
+A **Pause** is the whole run waiting until a limit it reached resets, or until you change a limit of your own so that it leaves room. No Slot takes new work, and the Sessions already running finish. Every Feature keeps its Go, and every Ticket keeps ready.
 
 A Pause is not a failure, and nothing comes back to you. The terminal, and the banner at the top of Today in [`nightjar ui`](../reference/cli.md#nightjar-ui), say which limit it is, whose, and when the run goes on. At that time, [`--watch`](../reference/cli.md#nightjar-build) goes on by itself.
 
 A run pauses on:
 
-- your Daily limit, until midnight;
+- your Daily limit, until midnight or until you raise it ([above](#the-daily-limit-what-one-day-may-spend));
 - your Claude plan's Usage limit, until its window resets ([below](#the-usage-limit-what-your-claude-plan-allows));
-- your Usage reserve, until its window resets ([below](#the-usage-reserve-room-you-keep-for-yourself));
-- spending past your plan into paid overage, unless `useOverage` in [your own settings](../settings.md#every-key) allows it.
+- your Usage reserve, until its window resets or until you lower it ([below](#the-usage-reserve-room-you-keep-for-yourself));
+- spending past your plan into paid overage, until its window resets or until you allow it with `useOverage` in [your own settings](../settings.md#every-key).
 
 A Claude login that failed, or a key that would bill per token, needs you before any Session can go on: see [When the run pauses](../limits.md#when-the-run-pauses).
 
@@ -75,6 +75,7 @@ The Session the limit cut off is not thrown away. After the reset, Nightjar resu
 - The cut-off Session leaves the Feature's worktree as it was. A note beside it in git's own folder for the worktree, `nightjar-cut`, records the Session, what its work had spent and how many fix rounds and quick rounds it had begun. While that note is there, a run opens the worktree as it stands, without cleaning it or taking in the remote branch.
 - After the reset, the next build goes straight to that work and resumes the Session with `claude --resume`. The [Logbook](watching.md#the-logbook-what-nightjar-did) shows the Pause between its two halves, then "Session resumed".
 - When the Session can no longer be resumed, its work goes onto an attempt branch, and the work runs again from the start. That happens when Claude Code no longer has the Session, or when the build no longer goes to that work next, such as a Ticket that lost ready.
+- When you [merge the pull request or close the Feature](../the-go.md#when-you-merge-the-pull-request) before the cut-off run ends, the Session is not resumed. Its work goes onto a local attempt branch, which the Status note names.
 - The Daily limit and the Usage reserve pause before a Session starts, so they cut nothing off. When the reserve refuses a fix round or a quick round of work whose Session already ran, that work is kept and resumed after the reset, as a cut-off Session is.
 
 Why it was built this way: [ADR 0019](../../adr/0019-a-pause-is-the-limit-owners-and-loses-nothing.md).
@@ -85,7 +86,7 @@ Why it was built this way: [ADR 0019](../../adr/0019-a-pause-is-the-limit-owners
 
 A run that spends your whole window overnight leaves you none in the morning. A **Usage reserve** is the part of each window you keep for your own use of Claude. Set `usageReserve` in [your own settings](../settings.md#every-key), as a percent. Nightjar keeps none unless you set one.
 
-Once a window is full up to your reserve, the run pauses until that window resets. It starts no Session to look sooner, as a look would spend what you keep. The Pause says it is your reserve, such as `Your weekly usage is at 80%, you keep 20%`, and when the run goes on.
+Once a window is full up to your reserve, the run pauses until that window resets, or until you [lower the reserve](../settings.md#when-a-change-counts). It starts no Session to look sooner, as a look would spend what you keep. The Pause says it is your reserve, such as `Your weekly usage is at 80%, you keep 20%`, and when the run goes on.
 
 <details>
 <summary>How Nightjar reads the window</summary>
@@ -93,7 +94,7 @@ Once a window is full up to your reserve, the run pauses until that window reset
 - Nightjar reads how full a window is from its own Sessions' limit events. So the reading is as old as the last Session.
 - One reserve holds for every window, the short one and the weekly one alike.
 - When Claude gave no reset time, the run waits out the window's full length.
-- The Pause is stored for your Claude login, so every run on it sees it. It holds until its window resets, even if you change the setting.
+- The Pause is stored for your Claude login, so every run on it sees it. It holds until its window resets, or until you lower the reserve enough to leave the window room.
 
 </details>
 

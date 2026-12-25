@@ -58,6 +58,7 @@ import {
 	wakeSource,
 	type DraftsPass,
 	type FeedbackPass,
+	type FollowedSettings,
 	type PortEnv,
 	type PublishPass,
 	type QueueDeps,
@@ -71,8 +72,9 @@ import { acrossRepos, RunRepos, runLedgers, type RepoParts, type RepoWork } from
 import { lockRefusal, runLockPath, takeRunLock } from './run-lock.js';
 import { RunStatus } from './run-status.js';
 import { spendOver } from './spend.js';
-import { slotsFor } from './person-config.js';
-import { reservedSession } from './reserve.js';
+import { leavesRoom, liveSettings, watchSettings } from './live-settings.js';
+import { rereadPersonConfig } from './person-config.js';
+import { liftOverage, liftReserve, reservedSession } from './reserve.js';
 import { heldSession, runSession, sessionExists, type Session } from './session.js';
 import { LOGBOOK_USAGE, runLogbookCommand } from './logbook-command.js';
 import { DIAGNOSE_USAGE, runDiagnoseCommand } from './diagnose-command.js';
@@ -87,7 +89,15 @@ import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
 import { readTrackerAccount } from './tracker-account.js';
-import { readStatus, StatusFile, statusPath, type Named } from './status.js';
+import {
+	readStatus,
+	StatusFile,
+	statusPath,
+	type Named,
+	type RunFlags,
+	type SettingsInForce,
+	type StartSettings
+} from './status.js';
 import { pidAlive } from './status-reader.js';
 import { FLEET_STOP, watchStops } from './stop-request.js';
 import type { ItemId } from './tracker.js';
@@ -393,6 +403,46 @@ async function runBuild(
 	const trackerAccount = await readTrackerAccount(adapters.tracker);
 	// the run before's process, read before this run writes the file: it judges a Stranded Feature whose Logbook start names none
 	const lastPid = readStatus(statusPath(root))?.pid ?? null;
+	// on a terminal the block redraws in place and the lines the command says go to it and to .factory/nightjar.log
+	const live = process.stdout.isTTY
+		? startLive({ root, repo: adapters.repo, out: process.stdout, now: clock })
+		: null;
+	// the run's own lines: into the block on a terminal, else printed as say prints them
+	const runSay = live?.say ?? say;
+	// the person's settings the run goes by: those it started with, and under --watch each change the person makes to the limits and the pace (docs/adr/0067)
+	const watching = args.mode === 'watch';
+	const settings = liveSettings({
+		start: ready.person,
+		read: () => rereadPersonConfig(env),
+		say: runSay,
+		flags: {
+			...(args.parallel === undefined ? {} : { parallel: args.parallel }),
+			...(args.poll === undefined ? {} : { pollSeconds: args.poll })
+		}
+	});
+	const shownSettings = (): SettingsInForce => {
+		const { dailyUsd, usageReserve, useOverage, parallel } = settings.inForce();
+		const settingsFault = settings.fault();
+		return {
+			dailyUsd,
+			...(usageReserve === undefined ? {} : { usageReserve }),
+			...(useOverage === true ? { useOverage } : {}),
+			slots: parallel,
+			...(settingsFault === null ? {} : { settingsFault })
+		};
+	};
+	// what the run was started with, which status.json keeps so the Settings page can say where a run differs from the person's file (docs/adr/0067)
+	const flags: RunFlags = {
+		...(args.parallel === undefined ? {} : { parallel: args.parallel }),
+		...(args.poll === undefined ? {} : { poll: args.poll }),
+		...(args.profile === undefined ? {} : { profile: args.profile })
+	};
+	const { profile, assignee, app } = ready.person;
+	const startedWith: StartSettings = {
+		...(profile === undefined ? {} : { profile }),
+		...(assignee === undefined ? {} : { assignee }),
+		...(app === undefined ? {} : { app })
+	};
 	// each repo's status.json says its own spend and builds, and the run's state
 	const status = new RunStatus(
 		root,
@@ -402,12 +452,10 @@ async function runBuild(
 				spend: fileSpend(ledgerPath(at)),
 				now: clock,
 				pid: process.pid,
-				dailyUsd: ready.person.dailyUsd,
-				...(ready.person.usageReserve === undefined
-					? {}
-					: { usageReserve: ready.person.usageReserve }),
-				...(ready.person.useOverage === true ? { useOverage: true } : {}),
-				slots: slotsFor(args.parallel, ready.person),
+				...shownSettings(),
+				watching,
+				...(Object.keys(flags).length === 0 ? {} : { flags }),
+				startedWith,
 				...(trackerAccount === undefined ? {} : { trackerAccount }),
 				login: loginPausePath(env, ready.person.profile)
 			})
@@ -433,36 +481,47 @@ async function runBuild(
 	const stop = new AbortController();
 	if (host.stopRun?.aborted === true) stop.abort();
 	host.stopRun?.addEventListener('abort', () => stop.abort(), { once: true });
-	// on a terminal the block redraws in place and the lines the command says go to it and to .factory/nightjar.log
-	const live = process.stdout.isTTY
-		? startLive({ root, repo: adapters.repo, out: process.stdout, now: clock })
-		: null;
-	// the run's own lines: into the block on a terminal, else printed as say prints them
-	const runSay = live?.say ?? say;
 	// the Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`)
 	const login = fileLoginPauses(loginPausePath(ready.env));
+	// a Pause an earlier run stored for a larger Usage reserve, or on paid overage this one may spend, does not hold this one
+	const lift = () => {
+		const { usageReserve, useOverage } = settings.inForce();
+		const store = { login, now: clock, say: runSay };
+		liftReserve(usageReserve, store);
+		liftOverage(useOverage, store);
+	};
+	lift();
+	// before the queue listens, so status.json and the login's Pause follow a change by the time the queue acts on it
+	settings.onChange(() => {
+		lift();
+		status.settingsRead(shownSettings());
+	});
 	// A Session's cap counts as spent against dailyUsd from its start until it ends, so the Sessions in the other Slots, in any repo, cannot together pass the day's limit; one that does not fit beside them waits until one of them ends.
+	// Whether a Session may spend past the plan is settled as it starts, after any wait for room, and holds until it ends.
 	const spending: Session = heldSession(
-		(req) => runSession(req),
+		(req) =>
+			runSession(
+				settings.inForce().useOverage === true
+					? { ...req, useOverage: true, onOverage: status.overageRead }
+					: req
+			),
 		spend,
 		clock,
-		ready.person.dailyUsd
+		() => settings.inForce().dailyUsd
 	);
 	// With a Usage reserve, a window as full as 100 minus the reserve pauses the login until it resets, and no Session starts meanwhile.
-	const { usageReserve } = ready.person;
-	const session: Session =
-		usageReserve === undefined
-			? spending
-			: reservedSession(spending, {
-					reserve: usageReserve,
-					login,
-					now: clock,
-					say: runSay
-				});
+	const session = reservedSession(spending, {
+		reserve: () => settings.inForce().usageReserve,
+		login,
+		now: clock,
+		say: runSay
+	});
 	// each repo's Base runs, held by the run for its whole life and shared by its Slots; dropped when it ends (docs/adr/0029)
 	const bases: BaseRuns[] = [];
 	// each repo's report Feature (docs/adr/0029), told of every Base run its store records
 	const reports: BaseReport[] = [];
+	// how long a pause with no reset time lasts under --watch, as the settings in force have it
+	const pausing = () => (watching ? { pauseMs: pauseMsOf(settings.inForce()) } : {});
 	// A repo's Setup and Deps: its own checkout, factory.json and Code host, under the run's Tracker, Signal names, spend and status.
 	const workOf = (parts: RepoParts): { setup: Setup; deps: Deps } => {
 		const own = parts.config;
@@ -513,12 +572,15 @@ async function runBuild(
 			env: ready.env,
 			now: clock,
 			onLimit: status.limitRead,
-			...(ready.person.useOverage === true
-				? { useOverage: true, onOverage: status.overageRead }
-				: {}),
 			...(args.model === undefined ? {} : { model: args.model }),
 			...(args.effort === undefined ? {} : { effort: args.effort }),
-			limits: limitsOf(own, ready.person.dailyUsd),
+			limits: {
+				...limitsOf(own),
+				// read before each piece of work, so a changed Daily limit counts from the next one
+				get dailyUsd() {
+					return settings.inForce().dailyUsd;
+				}
+			},
 			signal: stop.signal
 		};
 		const deps: Deps = {
@@ -551,7 +613,7 @@ async function runBuild(
 			say: runSay,
 			status,
 			// --watch tries a paused Feature again after the person's pause (PAUSE_MS by default), which its Status note gives as the time it is paused until
-			...(args.mode === 'watch' ? { pauseMs: pauseMsOf(ready.person) } : {}),
+			...pausing(),
 			// the Home repo's, as the Tracker is
 			...(config.issueStatus ? { issueStatus: true } : {})
 		};
@@ -585,7 +647,7 @@ async function runBuild(
 		portEnv: PortEnv | undefined,
 		signal: AbortSignal
 	): { deps: Deps; setup: Setup } => {
-		const deps = say === work.deps.say ? work.deps : { ...work.deps, say };
+		const deps = { ...work.deps, say, ...pausing() };
 		const own: Setup = { ...work.setup, signal, ...(portEnv === undefined ? {} : { portEnv }) };
 		return { deps: { ...deps, codingAgent: codingAgent(own, session) }, setup: own };
 	};
@@ -761,8 +823,26 @@ async function runBuild(
 		: mergesPass(adapters.codeHost, lookedAt);
 	// the page's Give the Go wakes the Queue's poll sleep (docs/adr/0021)
 	const wakes = wakeSource();
+	const followed: FollowedSettings = {
+		reread: settings.reread,
+		onChange: (listener) =>
+			settings.onChange((keys) => {
+				// a fault alone changes no value the queue goes by
+				if (keys.length > 0) listener();
+			}),
+		leavesRoom: (limit) =>
+			leavesRoom(limit, {
+				now: clock(),
+				dailyUsd: settings.inForce().dailyUsd,
+				useOverage: settings.inForce().useOverage === true,
+				spend,
+				login,
+				lift
+			})
+	};
 	const queueDeps: QueueDeps = {
 		wake: wakes,
+		...(watching ? { settings: followed } : {}),
 		tracker: adapters.tracker,
 		person: ready.assignee,
 		login,
@@ -783,32 +863,47 @@ async function runBuild(
 		...(publish === null ? {} : { publish }),
 		...(merges === null ? {} : { merges }),
 		// --watch only; a Tracker that cannot find Explorations leaves it nothing to take
-		...(args.mode === 'watch' && adapters.tracker.explorations !== undefined
+		...(watching && adapters.tracker.explorations !== undefined
 			? {
 					explore: (id: string, say: Say, portEnv?: PortEnv) =>
 						exploreIssue(
-							exploreDepsOf(ready, {
-								// an Exploration runs in the Home repo, the one whose Tracker listed it
-								agent: codingAgent(slotWork(repos.home, say, portEnv, stop.signal).setup, session),
-								spend,
-								portEnv: portEnv ?? {},
-								say,
-								error: say
-							}),
+							exploreDepsOf(
+								{ ...ready, person: settings.inForce() },
+								{
+									// an Exploration runs in the Home repo, the one whose Tracker listed it
+									agent: codingAgent(
+										slotWork(repos.home, say, portEnv, stop.signal).setup,
+										session
+									),
+									spend,
+									portEnv: portEnv ?? {},
+									say,
+									error: say
+								}
+							),
 							id
 						)
 				}
 			: {}),
-		pollMs: (args.poll ?? ready.person.pollSeconds) * 1000,
-		pauseMs: pauseMsOf(ready.person),
-		backoffMs: backoffMsOf(ready.person),
+		// the pace and the Slots, read afresh each time the queue uses them
+		get pollMs() {
+			return settings.inForce().pollSeconds * 1000;
+		},
+		get pauseMs() {
+			return pauseMsOf(settings.inForce());
+		},
+		get backoffMs() {
+			return backoffMsOf(settings.inForce());
+		},
+		get slots() {
+			return settings.inForce().parallel;
+		},
 		branchPrefixes: branchPrefixesOf(config.branchPrefix),
-		slots: slotsFor(args.parallel, ready.person),
 		alive: pidAlive,
 		pid: process.pid,
 		lastPid,
 		branchPushed: (branch) => branchPushed(root, branch, ready.env),
-		...(args.mode === 'watch' ? { newer: await startStale(realSeams(PACKAGE_DIR, ready.env)) } : {})
+		...(watching ? { newer: await startStale(realSeams(PACKAGE_DIR, ready.env)) } : {})
 	};
 
 	process.once('exit', () => status.doing({ kind: 'off' }));
@@ -833,6 +928,8 @@ async function runBuild(
 
 	// the requests to stop a Build, under the .factory/ of each repo the run builds in
 	const unwatchStops = watchStops(() => roots.values(), stopSlot, undefined, wakes.fire);
+	// the queue rereads the settings before it takes work; between two looks, and through a Pause, this does
+	const unwatchSettings = watching ? watchSettings(settings) : () => undefined;
 	try {
 		if (args.mode === 'feature' && args.feature !== undefined) {
 			// the one Feature holds one block of ports of the repo it builds in, as a Slot's work does
@@ -893,6 +990,7 @@ async function runBuild(
 		return ended(await queue(queueDeps, args.mode === 'once'));
 	} finally {
 		unwatchStops();
+		unwatchSettings();
 		// a report still being written ends before the run does
 		await Promise.all(reports.map((r) => r.settled()));
 		for (const based of bases) based.drop();

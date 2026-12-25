@@ -12,6 +12,12 @@ export type Mover = 'you' | 'nightjar';
 // How Nightjar says a person stopped a piece of work, in a ledger line's outcome and a Logbook's thrownAway.
 export const STOPPED_BY_A_PERSON = 'stopped by a person';
 
+// Why a Build ended where a person merged its pull request or closed its Feature while it ran, by the `by` of its `stopped` entry.
+export const STOPPED_BY = {
+	merged: 'a person merged its pull request while it ran',
+	closed: 'a person closed the Feature while it ran'
+} as const;
+
 // How a Feature's latest Build ended, as the fold in src/builds.ts says it, which the Fleet shows too: the rule reads the state and nothing of the Logbook's own entries.
 export interface BuildEnd {
 	readonly state: Exclude<BuildState, 'queued' | 'building'>;

@@ -82,7 +82,7 @@ The explore Signal is a tag: [`factory-explore`](reference/signals.md#factory-ex
 
 ## On another Tracker
 
-GitHub and Azure DevOps support every part of an Exploration. A [custom Adapter module](../custom-adapters.md#write-the-module) needs two optional methods:
+GitHub and Azure DevOps support every part of an Exploration. A [custom Adapter module](../custom-adapters.md#run-explorations) needs two optional methods:
 
 - Without `referenced`, an Exploration runs with no referenced issues.
 - Without `explorations`, `doctor` says `explore: not supported`, and [`--watch`](reference/cli.md#nightjar-build) goes on with the Features.

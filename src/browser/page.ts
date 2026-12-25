@@ -440,6 +440,26 @@ if (typeof addEventListener === 'function')
 		if (e.preventDefault) e.preventDefault();
 		pickWindow(w);
 	});
+// a link to a section of the view on show (`data-to`): brought into view and focused, the URL left on its view; whether the click was one
+function jumpTo(t: Element | null, e: MouseEvent): boolean {
+	const to = t && t.closest<HTMLElement>('a[data-to]');
+	if (!to) return false;
+	const id = to.dataset.to;
+	const section = id && document.getElementById ? document.getElementById(id) : null;
+	if (!section) return true;
+	if (e.preventDefault) e.preventDefault();
+	// a row of Your move that stands behind its family's Show more
+	showRow(section);
+	bringIntoView(section);
+	if (section.focus) section.focus({ preventScroll: true });
+	return true;
+}
+// the run header stands outside the panels: its building now is such a link, to Today's Building
+if (typeof document.addEventListener === 'function')
+	document.addEventListener('click', (e) => {
+		const t = e.target instanceof Element ? e.target : null;
+		if (t && t.closest('#cards')) jumpTo(t, e);
+	});
 panels.onclick = (e: MouseEvent) => {
 	const t = e.target instanceof Element ? e.target : null;
 	if (fleetClick(t)) return;
@@ -473,16 +493,7 @@ panels.onclick = (e: MouseEvent) => {
 		return;
 	}
 	// a link to another section of the same view, such as Lost or reworked's to the Retros: brought into view and focused, the URL left on its view
-	const to = t && t.closest<HTMLElement>('a[data-to]');
-	if (to) {
-		const id = to.dataset.to;
-		const section = id && document.getElementById ? document.getElementById(id) : null;
-		if (!section) return;
-		if (e.preventDefault) e.preventDefault();
-		bringIntoView(section);
-		if (section.focus) section.focus({ preventScroll: true });
-		return;
-	}
+	if (jumpTo(t, e)) return;
 	// the way back from a row Change first opened: to the link that named it, the URL left as it is
 	const back = t && t.closest<HTMLElement>('a[data-back]');
 	if (back) {
@@ -678,7 +689,15 @@ function tick() {
 	}
 	for (const t of document.querySelectorAll<HTMLElement>('time[data-until]')) {
 		const until = t.dataset.until;
-		if (until !== undefined) t.textContent = countdown(Date.parse(until) - now);
+		if (until === undefined) continue;
+		const left = Date.parse(until) - now;
+		// in whole minutes where nothing hangs on the second, so the header does not count beside the person's work
+		t.textContent =
+			t.dataset.whole === undefined
+				? countdown(left)
+				: left > 60000
+					? String(Math.ceil(left / 60000)) + ' min'
+					: 'under a minute';
 	}
 }
 new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
@@ -731,9 +750,10 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 			.querySelectorAll(sel)
 			.forEach((n, i) => kept.push([sel, i, n.scrollTop, n.scrollLeft]));
 	}
-	// the folds the person opened, by key, open again after the swap
+	// the folds the person opened, by key, open again after the swap; the drawer's hidden copies are no choice of theirs, so a fold closed in the open drawer stays closed
 	const foldOf = (d: HTMLElement) => (d.dataset && d.dataset.key) || null;
 	const opened = Array.from(document.querySelectorAll<HTMLElement>('details[open][data-key]'))
+		.filter((d) => !d.closest('.drawers'))
 		.map(foldOf)
 		.filter(Boolean);
 	const before = typeof glanceBefore === 'function' ? glanceBefore() : null;

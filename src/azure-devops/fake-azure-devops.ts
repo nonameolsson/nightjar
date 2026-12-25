@@ -406,6 +406,14 @@ export class FakeAzureDevOps {
 		return this.get(id).fields['Microsoft.VSTS.Common.ClosedDate'] !== undefined;
 	}
 
+	// Closes a work item, as a person does while a run works on it.
+	close(id: number): void {
+		const item = this.get(id);
+		const fields = { ...item.fields, 'Microsoft.VSTS.Common.ClosedDate': this.tick() };
+		this.items.set(id, { ...item, rev: item.rev + 1, fields });
+		this.touch(id);
+	}
+
 	// Rewrites a work item's description, as a person editing its spec does.
 	setDescription(id: number, description: string): void {
 		const item = this.get(id);

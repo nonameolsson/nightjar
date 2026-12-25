@@ -35,6 +35,12 @@ The comment renderer calls the shared escape.
 `;
 
 describe('readFeatureFile', () => {
+	it('reads the Tickets after a code block that shows the other kind of fence', () => {
+		const file = FILE.replace('\n## Solution', '\n```\n~~~\n```\n\n## Solution');
+		expect(file).not.toBe(FILE);
+		expect(readFeatureFile(file).tickets).toEqual(readFeatureFile(FILE).tickets);
+	});
+
 	it('reads the Feature, and each Ticket with its body, its lines and what blocks it', () => {
 		const plan = readFeatureFile(FILE);
 		expect(plan.feature).toEqual({

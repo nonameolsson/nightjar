@@ -78,7 +78,7 @@ const detailPages = async () => {
 };
 
 describe('the sidebar of nightjar ui', () => {
-	it('holds the mark, the views, Workflows and the Changelog, then the Tracker and Pull requests, in one nav landmark', async () => {
+	it('holds the mark, the views, Workflows, the Changelog and Settings, then the Tracker and Pull requests, in one nav landmark', async () => {
 		const page = await get('/');
 		expect(page.match(/<nav\b/g)).toHaveLength(1);
 		const nav = sideOf(page);
@@ -90,6 +90,7 @@ describe('the sidebar of nightjar ui', () => {
 			...VIEWS,
 			'Workflows',
 			'Changelog',
+			'Settings',
 			'Tracker',
 			'Pull requests'
 		]);
@@ -145,7 +146,7 @@ describe('the sidebar of nightjar ui', () => {
 		);
 		expect(nav).toMatch(/<a class="away" [^>]*target="_blank"[^>]*>Pull requests<span class="sr">/);
 		const bare = sideOf(noSessionPage('s-1', NO_LINKS));
-		expect(entries(bare)).toEqual([...VIEWS, ...VIEWS, 'Workflows', 'Changelog']);
+		expect(entries(bare)).toEqual([...VIEWS, ...VIEWS, 'Workflows', 'Changelog', 'Settings']);
 		expect(bare).not.toContain('Elsewhere');
 	});
 
@@ -196,14 +197,31 @@ describe('the sidebar of nightjar ui', () => {
 		// as many as fit, the first ones first: never a row cut at its edge
 		for (const [width, first] of [
 			[900, 6],
-			[620, 4],
-			[420, 3]
+			[679, 4],
+			[479, 3],
+			[399, 2]
 		] as const)
 			expect(STYLE).toMatch(
 				new RegExp(
 					`@media \\(max-width: ${String(width)}px\\) \\{[^@]*\\.side-quick li:nth-child\\(n \\+ ${String(first)}\\) \\{ display: none; \\}`
 				)
 			);
+		// Dusk 2's words are wider, so its bar gives each view up sooner
+		for (const [width, first] of [
+			[1039, 6],
+			[819, 4],
+			[549, 3],
+			[459, 2]
+		] as const)
+			expect(STYLE).toMatch(
+				new RegExp(
+					`@media \\(max-width: ${String(width)}px\\) \\{[^@]*\\[data-look="dusk2"\\] \\.side-quick li:nth-child\\(n \\+ ${String(first)}\\) \\{ display: none; \\}`
+				)
+			);
+		// and on the narrowest phones its mark drops its word for Today
+		expect(STYLE).toMatch(
+			/@media \(max-width: 359px\) \{\s*\[data-look="dusk2"\] \.side:has\(\.side-quick\) \.mark \{ font-size: 0; gap: 0; \}/
+		);
 		expect(bar).not.toContain('flex-wrap: wrap');
 		const flow = STYLE.split('@media (max-height: 480px), (max-width: 400px) {')[1]?.split(
 			'\n}'
@@ -228,11 +246,14 @@ describe('the places of nightjar ui', () => {
 		const page = await get('/');
 		const heads = [
 			...page.matchAll(
-				/<span class="view-head" data-place="(\w+)" aria-hidden="true"><i><\/i>([^<]*)<\/span>/g
+				/<span class="view-head" data-place="(\w+)"><i aria-hidden="true"><\/i>([^<]*)<\/span>/g
 			)
 		];
 		expect(heads.map((m) => m[1])).toEqual(PLACES.slice(0, VIEWS.length));
 		expect(heads.map((m) => m[2])).toEqual(VIEWS);
+		// they are the page's one h1, with the repo beside it
+		expect(page.match(/<h1>/g)).toHaveLength(1);
+		expect(page).toMatch(/<header><h1><span class="view-head".*?<\/h1> <span class="repo">/);
 		expect(STYLE).toMatch(/^\.view-head \{[^}]*display: none;/m);
 		expect(STYLE).toContain('body:has(#panels[data-view="fleet"]) .view-head[data-place="fleet"]');
 	});

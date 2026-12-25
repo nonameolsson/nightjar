@@ -1,4 +1,5 @@
 // The Handbook in `nightjar ui` (GLOSSARY.md): the Articles shipped with Nightjar, shown at /handbook with a sidebar of their own, and How this works, the box a page's ? button opens, read from them (src/handbook/handbook.ts). The page explains none of its marks in place; this is where it says what they mean.
+import type { Cause } from './cause.js';
 import { posix } from 'node:path';
 import { escape, html, joinHtml, type Html } from './html.js';
 import {
@@ -44,7 +45,13 @@ export const HOW_VIEWS = [
 	'survey'
 ] as const;
 export type HowPlace =
-	(typeof HOW_VIEWS)[number] | 'workflows' | 'changelog' | 'logbook' | 'session' | 'compare';
+	| (typeof HOW_VIEWS)[number]
+	| 'workflows'
+	| 'changelog'
+	| 'settings'
+	| 'logbook'
+	| 'session'
+	| 'compare';
 
 interface HowAt {
 	// the Article and its heading that says what the place is for; '' for the whole Article
@@ -64,6 +71,7 @@ export const HOW_AT: Readonly<Record<HowPlace, HowAt>> = {
 	survey: { slug: 'survey', anchor: 'the-survey-tab', said: 'the Survey tab' },
 	workflows: { slug: 'workflows', anchor: '', said: 'the Workflows page' },
 	changelog: { slug: 'ui', anchor: 'changelog', said: 'the Changelog' },
+	settings: { slug: 'ui', anchor: 'settings', said: 'Settings' },
 	logbook: { slug: 'logbook', anchor: '', said: 'the Logbook' },
 	session: { slug: 'logbook', anchor: 'a-sessions-page', said: "a Session's page" },
 	compare: { slug: 'logbook', anchor: 'compare-two-tries', said: 'comparing two tries' }
@@ -87,6 +95,7 @@ function backPlace(from: string): string {
 	if (named !== undefined) return HOW_AT[named].said.replace(/^the /, '');
 	if (from.startsWith('/workflows')) return 'Workflows';
 	if (/^\/changelog(?:[?#]|$)/.test(from)) return 'the Changelog';
+	if (/^\/settings(?:[?#]|$)/.test(from)) return 'Settings';
 	const feature = /^\/features\/(\d+)/.exec(from)?.[1];
 	if (feature !== undefined) return `Feature #${feature}`;
 	if (from.startsWith('/features/')) return 'the Logbook';
@@ -95,6 +104,32 @@ function backPlace(from: string): string {
 	if (/^\/(?:\?[^#]*)?$/.test(from)) return 'Today';
 	return 'the page';
 }
+
+// The Causes the Handbook gives a section of its own
+const CAUSE_HELP: Partial<Record<Cause, readonly [string, string]>> = {
+	stranded: ['the-cause', 'stranded-a-run-that-ended-without-a-word'],
+	tripwire: ['trusting-the-check', 'a-tripwire-the-branch-changed-what-judges-it'],
+	secretFound: ['pull-request', 'a-secret-the-code-host-refuses'],
+	passing: ['spending-and-waiting', 'a-retry-the-build-tries-again-later']
+};
+/** The Handbook's words on a Cause, its way back leading to `from`: its own section where it has one, else the table of every Cause and its move. */
+export function causeHelp(cause: Cause, from: string): string {
+	const [slug, anchor] = CAUSE_HELP[cause] ?? ['the-cause', 'every-cause-and-its-move'];
+	return withFrom(handbookHref(slug, anchor), from);
+}
+
+// The keys of the views that list Features (src/browser/rows.ts), as their box shows them; the Fleet's own are in its Article
+const ROW_KEYS: ReadonlyArray<{ readonly keys: readonly string[]; readonly does: string }> = [
+	{ keys: ['j', 'k'], does: 'next and previous Feature' },
+	{ keys: ['o'], does: 'open its side panel' },
+	{ keys: ['g'], does: 'Give the Go; again to confirm' },
+	{ keys: ['?'], does: 'open this box' }
+];
+const KEYED: readonly HowPlace[] = ['today', 'board', 'table'];
+const keysHtml = (place: HowPlace): Html =>
+	KEYED.includes(place)
+		? html`<dl class="how-keys" aria-label="Keys">${joinHtml(ROW_KEYS.map(({ keys, does }) => html`<div><dt>${joinHtml(keys.map((k) => html`<kbd>${escape(k)}</kbd>`))}</dt><dd>${escape(does)}</dd></div>`))}</dl>`
+		: html``;
 
 const withFrom = (href: string, from: string): string => {
 	const hash = href.indexOf('#');
@@ -166,7 +201,7 @@ export const howButton = (place: HowPlace, view = false): Html =>
 export const articleName = (title: string): string =>
 	/^the /i.test(title) ? `the ${title.slice(4)} Article` : `the ${title} Article`;
 
-// A place with an icon and a hue of its own: a view, the Workflows page or the Changelog
+// A place with an icon and a hue of its own: a view, the Workflows page, the Changelog or Settings
 const placed = (place: HowPlace): boolean =>
 	place !== 'logbook' && place !== 'session' && place !== 'compare';
 
@@ -182,7 +217,7 @@ export function howBox(handbook: Handbook | null, place: HowPlace, from: string)
 		(h) => html`<li><a href="${escape(href(h.anchor))}">${escape(h.text)}</a></li>`
 	);
 	const title = howTitle(place);
-	return html`<div class="how" id="how-${place}" popover role="dialog" aria-label="${escape(title)}"><p class="how-title"${placed(place) ? html` data-place="${place}"` : ''}>${escape(title)}</p>${section.lead === null ? '' : html`<p class="how-lead">${inlineHtml(section.lead, r)}</p>`}${links.length === 0 ? '' : html`<ul class="how-links" aria-label="In the Handbook">${joinHtml(links)}</ul>`}<a class="how-more" href="${escape(href(at.anchor))}" aria-label="Read more in ${escape(articleName(plain(article.title)))}">Read more</a></div>`;
+	return html`<div class="how" id="how-${place}" popover role="dialog" aria-label="${escape(title)}"><p class="how-title"${placed(place) ? html` data-place="${place}"` : ''}>${escape(title)}</p>${section.lead === null ? '' : html`<p class="how-lead">${inlineHtml(section.lead, r)}</p>`}${links.length === 0 ? '' : html`<ul class="how-links" aria-label="In the Handbook">${joinHtml(links)}</ul>`}${keysHtml(place)}<a class="how-more" href="${escape(href(at.anchor))}" aria-label="Read more in ${escape(articleName(plain(article.title)))}">Read more</a></div>`;
 }
 
 export interface HandbookPage {

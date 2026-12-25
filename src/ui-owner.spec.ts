@@ -178,7 +178,7 @@ describe('nightjar ui with tracker.reach "owner"', () => {
 		const body = await panel.text();
 		expect(body).toContain('Billing export');
 		expect(body).toContain('Build Billing export');
-		expect(body).toContain('Tickets in Build order');
+		expect(body).toContain('class="fold tickets"');
 		// its Logbook is the other repo's: the section links to the page with the repo named
 		expect(body).toContain(
 			`/features/${encodeURIComponent('o/other#1')}?repo=${encodeURIComponent('o/other')}`

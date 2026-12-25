@@ -940,7 +940,7 @@ describe('the page stylesheet', () => {
 			['^="dusk"', '(pointer: coarse) and (max-height: 949px)'],
 			['^="dusk"', '(pointer: coarse) and (max-height: 1169px)'],
 			['^="dusk"', '(forced-colors: active)'],
-			['="dusk2"', '(max-height: 779px)'],
+			['="dusk2"', '(max-height: 819px)'],
 			['="dusk2"', '(max-height: 999px)'],
 			['="dusk2"', '(pointer: coarse) and (max-height: 999px)'],
 			['="dusk2"', '(pointer: coarse) and (max-height: 1239px)']
@@ -1095,13 +1095,49 @@ describe('the page stylesheet', () => {
 			);
 	});
 
-	it("shows a Your move row's actions at rest, says its Cause's move in Muted, and makes the whole row the target", () => {
+	it("shows a Your move row's actions at rest, says why it stopped in Muted, and makes the whole row the target", () => {
 		// no button is found only by pointing at its row
 		expect(STYLE).not.toContain('.yrow .act { opacity: 0;');
-		expect(STYLE).toContain('.yrow .move .cmove { color: var(--muted);');
+		expect(STYLE).toContain('.yrow .move .cdo + .cwhy { color: var(--muted);');
+		// a class the drawer's move box shares lays a row's words out as one sentence, not one line each
+		expect(STYLE).toMatch(/^\.yrow \.move \{[^}]*display: block;/m);
 		expect(STYLE).toContain('.yrow { cursor: pointer; }');
 		// on a phone the icon and title take a line, then the Cause, then its actions under it
 		expect(STYLE).toContain('.yrow { grid-template-areas: "ico who" ". move" ". act";');
+	});
+
+	it('puts the actions of a Your move row under its words where they would squeeze them out, and a fault under the row', () => {
+		const under = 'grid-template-areas: "ico who move move" ". . act act";';
+		const at = (query: string) =>
+			STYLE.split(`@media ${query} {`)
+				.slice(1)
+				.map((s) => s.split('\n}')[0] ?? '')
+				.join('\n');
+		// two actions or more, in a window with no room for them beside the words
+		expect(
+			at('(min-width: 761px) and (max-width: 1279px)')
+				.split('\n')
+				.find((l) => l.trim().startsWith('.yrow:has(> .act > :nth-child(2)) {'))
+		).toContain(under);
+		// a held Go says why it waits beside itself, so it is never in the words' line
+		expect(
+			at('(min-width: 761px)')
+				.split('\n')
+				.find((l) => l.trim().startsWith('.yrow:has(.go-wait) {'))
+		).toContain(under);
+		// the fault spans the row, and the one in the button's column stays out of it
+		expect(STYLE).toContain('.yrow .goact .fresult { display: none; }');
+		expect(STYLE).toContain('.yrow > .fresult { grid-column: 2 / -1; max-width: none; }');
+	});
+
+	it('sizes the titles of Your move to the longest one, keeps five rows of a long family, and scrolls inside its own box', () => {
+		expect(STYLE).toContain('fit-content(var(--who))');
+		expect(STYLE).toContain('grid-template-columns: subgrid;');
+		expect(STYLE).toContain(
+			'.cfam:not([data-open="true"]) .rows[data-long] > .yrow:nth-of-type(n + 6) { display: none; }'
+		);
+		expect(STYLE).toMatch(/^#scroll \{[^}]*position: relative;/m);
+		expect(STYLE).toMatch(/^\.notice p \{[^}]*max-width: 75ch;/m);
 	});
 
 	it("shows only the open view's ? button, and draws no Key or legend any more", () => {
@@ -1290,6 +1326,41 @@ describe('the page stylesheet', () => {
 	});
 });
 
+describe('the Settings page', () => {
+	it('gives Settings an icon and a hue of its own, and stacks a setting’s key over its value on a phone', () => {
+		expect(STYLE).toContain(
+			':is(.side .side-pages a[href="/settings"], [data-place="settings"]) { --ico: var(--ico-settings); --nav: var(--nav-blue); }'
+		);
+		expect(STYLE).toContain('--ico-settings: url(');
+		expect(STYLE).toMatch(/^\.set-row \{[^}]*grid-template-columns: minmax\(0, 12rem\)/m);
+		expect(STYLE).toContain('\t.set-row { grid-template-columns: minmax(0, 1fr); }');
+	});
+
+	it('gives a field an edge that shows, a finger’s reach and a switch the system draws in a forced palette', () => {
+		// the edge every control takes, at least 3:1 on the page in both schemes
+		for (const kind of ['type="text"', 'role="switch"'])
+			expect(STYLE).toMatch(
+				new RegExp(
+					`^\\.set-field input\\[${kind}\\] \\{[^}]*border: 1px solid var\\(--line-control\\)`,
+					'm'
+				)
+			);
+		expect(STYLE).toContain(
+			'\t.set-field input[type="text"] { font-size: var(--text-xl); height: 44px; }'
+		);
+		expect(STYLE.slice(STYLE.indexOf('/* A forced palette'))).toMatch(
+			/\.set-field input\[role="switch"\] \{ appearance: auto;/
+		);
+	});
+});
+
+describe('the Save bar of the Settings page', () => {
+	it('leaves the window’s foot in a short window, so it never covers the field being typed in', () => {
+		expect(STYLE).toMatch(/^\.set-save \{[^}]*position: sticky/m);
+		expect(STYLE).toMatch(/@media \(max-height: 480px\) \{\s*\.set-save \{ position: static; \}/);
+	});
+});
+
 describe('the marks of a failure the Session recovered from', () => {
 	it('draws the recovered mark and the Failure class in the muted ink, with no fault hue', () => {
 		const rules = (name: string) =>
@@ -1439,7 +1510,6 @@ describe('a rule that styles a span', () => {
 
 // Each rule that once ended in a bare `span` descendant, as it was and as it is now
 const MOVED: readonly (readonly [string, string])[] = [
-	['header span', 'header > span'],
 	['.scale span', '.scale > span'],
 	['.scale span[data-place="above"]', '.scale > span[data-place="above"]'],
 	['.scale span[data-place="below"]', '.scale > span[data-place="below"]'],
@@ -1600,7 +1670,6 @@ describe('a rule moved from a bare `span` descendant to `>`', () => {
 		expect(apart).toEqual([]);
 		// each rule that styles a span on a page as drawn here reaches one, so none passes for want of markup; the rest style a span only a script marks (`aria-expanded="true"`) or only some data draws
 		for (const is of [
-			'header > span',
 			'.scale > span',
 			'.ticks > span',
 			'.ticks > span[data-end]',

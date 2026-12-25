@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 2,
-	"generatedAt": "2026-12-23T16:16:05Z",
+	"generatedAt": "2026-12-24T17:30:32Z",
 	"title": "Design System: Nightjar UI",
 	"extensions": {
 		"colorMeta": {
@@ -993,6 +993,1506 @@
 					"#d5d5d5",
 					"#f0f0f0"
 				]
+			},
+			"dusk-light.canvas": {
+				"role": "neutral",
+				"displayName": "Evening Pink",
+				"canonical": "#f6a8b8",
+				"tonalRamp": [
+					"#270c13",
+					"#58192c",
+					"#7c3a4b",
+					"#a25c6c",
+					"#ca7f8f",
+					"#e4a2b0",
+					"#f9c9d2",
+					"#ffeaee"
+				]
+			},
+			"dusk-light.bg": {
+				"role": "neutral",
+				"displayName": "Paper",
+				"canonical": "#fffafa",
+				"tonalRamp": [
+					"#171616",
+					"#353232",
+					"#555151",
+					"#787373",
+					"#9b9797",
+					"#bab6b6",
+					"#d9d7d7",
+					"#f1f0f0"
+				]
+			},
+			"dusk-light.surface-2": {
+				"role": "neutral",
+				"displayName": "Surface 2",
+				"canonical": "#f7f2f4",
+				"tonalRamp": [
+					"#171516",
+					"#353233",
+					"#555153",
+					"#777375",
+					"#9b9799",
+					"#bab6b8",
+					"#d9d6d8",
+					"#f1f0f0"
+				]
+			},
+			"dusk-light.surface-3": {
+				"role": "neutral",
+				"displayName": "Surface 3",
+				"canonical": "#efe4e9",
+				"tonalRamp": [
+					"#191517",
+					"#383034",
+					"#595054",
+					"#7b7176",
+					"#9f959a",
+					"#bdb4b9",
+					"#dcd5d8",
+					"#f2eff0"
+				]
+			},
+			"dusk-light.side-hover": {
+				"role": "neutral",
+				"displayName": "Sidebar Hover",
+				"canonical": "#f299ab",
+				"tonalRamp": [
+					"#290912",
+					"#5d1129",
+					"#823548",
+					"#a9576a",
+					"#d17b8d",
+					"#eb9fad",
+					"#fec6d0",
+					"#ffeaed"
+				]
+			},
+			"dusk-light.side-on": {
+				"role": "secondary",
+				"displayName": "Lit Window",
+				"canonical": "#ffd766",
+				"tonalRamp": [
+					"#1d1500",
+					"#403100",
+					"#664f00",
+					"#8f7000",
+					"#b99305",
+					"#d5b458",
+					"#edd698",
+					"#f9f0d7"
+				]
+			},
+			"dusk-light.nav-orange": {
+				"role": "neutral",
+				"displayName": "Place Orange",
+				"canonical": "#3f0a1f",
+				"tonalRamp": [
+					"#250d15",
+					"#531d30",
+					"#773e4f",
+					"#9d5f71",
+					"#c48395",
+					"#dfa5b4",
+					"#f5cad5",
+					"#fdebef"
+				]
+			},
+			"dusk-light.nav-blue": {
+				"role": "neutral",
+				"displayName": "Place Blue",
+				"canonical": "#3f0a1f",
+				"tonalRamp": [
+					"#250d15",
+					"#531d30",
+					"#773e4f",
+					"#9d5f71",
+					"#c48395",
+					"#dfa5b4",
+					"#f5cad5",
+					"#fdebef"
+				]
+			},
+			"dusk-light.nav-teal": {
+				"role": "neutral",
+				"displayName": "Place Teal",
+				"canonical": "#3f0a1f",
+				"tonalRamp": [
+					"#250d15",
+					"#531d30",
+					"#773e4f",
+					"#9d5f71",
+					"#c48395",
+					"#dfa5b4",
+					"#f5cad5",
+					"#fdebef"
+				]
+			},
+			"dusk-light.nav-purple": {
+				"role": "neutral",
+				"displayName": "Place Purple",
+				"canonical": "#3f0a1f",
+				"tonalRamp": [
+					"#250d15",
+					"#531d30",
+					"#773e4f",
+					"#9d5f71",
+					"#c48395",
+					"#dfa5b4",
+					"#f5cad5",
+					"#fdebef"
+				]
+			},
+			"dusk-light.nav-green": {
+				"role": "neutral",
+				"displayName": "Place Green",
+				"canonical": "#3f0a1f",
+				"tonalRamp": [
+					"#250d15",
+					"#531d30",
+					"#773e4f",
+					"#9d5f71",
+					"#c48395",
+					"#dfa5b4",
+					"#f5cad5",
+					"#fdebef"
+				]
+			},
+			"dusk-light.nav-rose": {
+				"role": "neutral",
+				"displayName": "Place Rose",
+				"canonical": "#3f0a1f",
+				"tonalRamp": [
+					"#250d15",
+					"#531d30",
+					"#773e4f",
+					"#9d5f71",
+					"#c48395",
+					"#dfa5b4",
+					"#f5cad5",
+					"#fdebef"
+				]
+			},
+			"dusk-light.nav-brown": {
+				"role": "neutral",
+				"displayName": "Place Brown",
+				"canonical": "#3f0a1f",
+				"tonalRamp": [
+					"#250d15",
+					"#531d30",
+					"#773e4f",
+					"#9d5f71",
+					"#c48395",
+					"#dfa5b4",
+					"#f5cad5",
+					"#fdebef"
+				]
+			},
+			"dusk-light.ink": {
+				"role": "neutral",
+				"displayName": "Ink",
+				"canonical": "#3f0a1f",
+				"tonalRamp": [
+					"#250d15",
+					"#531d30",
+					"#773e4f",
+					"#9d5f71",
+					"#c48395",
+					"#dfa5b4",
+					"#f5cad5",
+					"#fdebef"
+				]
+			},
+			"dusk-light.muted": {
+				"role": "neutral",
+				"displayName": "Muted",
+				"canonical": "#6e2c43",
+				"tonalRamp": [
+					"#270b15",
+					"#581730",
+					"#7c3950",
+					"#a35b71",
+					"#ca7e95",
+					"#e4a2b4",
+					"#f9c8d5",
+					"#ffeaef"
+				]
+			},
+			"dusk-light.line": {
+				"role": "neutral",
+				"displayName": "Hairline",
+				"canonical": "#f3d5db",
+				"tonalRamp": [
+					"#1d1315",
+					"#422c31",
+					"#634b50",
+					"#876c72",
+					"#ac9096",
+					"#c9b0b5",
+					"#e4d2d6",
+					"#f6eeef"
+				]
+			},
+			"dusk-light.line-strong": {
+				"role": "neutral",
+				"displayName": "Hairline Strong",
+				"canonical": "#e0aebb",
+				"tonalRamp": [
+					"#211015",
+					"#4c2531",
+					"#6e4450",
+					"#936672",
+					"#b98996",
+					"#d5aab5",
+					"#edced6",
+					"#faecef"
+				]
+			},
+			"dusk-light.accent": {
+				"role": "primary",
+				"displayName": "Factory Blue",
+				"canonical": "#2233c4",
+				"tonalRamp": [
+					"#050947",
+					"#14009d",
+					"#2539c9",
+					"#4062f3",
+					"#6d90ff",
+					"#99b5ff",
+					"#c7d7ff",
+					"#eaf0ff"
+				]
+			},
+			"dusk-light.on-accent": {
+				"role": "neutral",
+				"displayName": "On Accent",
+				"canonical": "#ffffff",
+				"tonalRamp": [
+					"#161616",
+					"#333333",
+					"#525252",
+					"#747474",
+					"#989898",
+					"#b7b7b7",
+					"#d7d7d7",
+					"#f0f0f0"
+				]
+			},
+			"dusk-light.built": {
+				"role": "tertiary",
+				"displayName": "Built Green",
+				"canonical": "#11663f",
+				"tonalRamp": [
+					"#001c0d",
+					"#003e23",
+					"#0a623c",
+					"#39865d",
+					"#5fab80",
+					"#89c8a2",
+					"#b8e4c8",
+					"#e3f6ea"
+				]
+			},
+			"dusk-light.fault": {
+				"role": "tertiary",
+				"displayName": "Fault Red",
+				"canonical": "#b3122f",
+				"tonalRamp": [
+					"#320005",
+					"#650014",
+					"#9d0025",
+					"#cb3242",
+					"#f75c65",
+					"#ff9494",
+					"#ffc8c6",
+					"#ffebea"
+				]
+			},
+			"dusk-light.ask": {
+				"role": "secondary",
+				"displayName": "Needs-Person Amber",
+				"canonical": "#8a5a00",
+				"tonalRamp": [
+					"#221200",
+					"#472c00",
+					"#714900",
+					"#9a691c",
+					"#c08d46",
+					"#dbaf74",
+					"#f2d2a9",
+					"#fceedd"
+				]
+			},
+			"dusk-light.pending": {
+				"role": "neutral",
+				"displayName": "Pending Grey",
+				"canonical": "#a97b88",
+				"tonalRamp": [
+					"#211015",
+					"#4b2531",
+					"#6e4451",
+					"#926673",
+					"#b88996",
+					"#d4aab6",
+					"#edced6",
+					"#f9ecef"
+				]
+			},
+			"dusk-light.blue": {
+				"role": "tertiary",
+				"displayName": "Building Blue",
+				"canonical": "#1f6fb0",
+				"tonalRamp": [
+					"#00172d",
+					"#00355c",
+					"#005590",
+					"#2b79ba",
+					"#529ee2",
+					"#7ebdf9",
+					"#b8dcff",
+					"#e5f2ff"
+				]
+			},
+			"dusk-light.blue-ink": {
+				"role": "tertiary",
+				"displayName": "Building Blue Ink",
+				"canonical": "#1a5a92",
+				"tonalRamp": [
+					"#00172e",
+					"#00345e",
+					"#13558d",
+					"#3b78b3",
+					"#5f9dda",
+					"#88bcf2",
+					"#b9dcff",
+					"#e5f2ff"
+				]
+			},
+			"dusk-light.purple": {
+				"role": "tertiary",
+				"displayName": "Purple",
+				"canonical": "#8038a8",
+				"tonalRamp": [
+					"#230432",
+					"#4c006d",
+					"#712898",
+					"#954ebf",
+					"#bb73e7",
+					"#d69afe",
+					"#e9c9ff",
+					"#f6ebff"
+				]
+			},
+			"dusk-light.gray": {
+				"role": "neutral",
+				"displayName": "Gray",
+				"canonical": "#8a6470",
+				"tonalRamp": [
+					"#201116",
+					"#482733",
+					"#6a4752",
+					"#8e6874",
+					"#b48b98",
+					"#d0acb7",
+					"#eacfd7",
+					"#f8edf0"
+				]
+			},
+			"dusk-light.on-fill": {
+				"role": "neutral",
+				"displayName": "On Fill",
+				"canonical": "#ffffff",
+				"tonalRamp": [
+					"#161616",
+					"#333333",
+					"#525252",
+					"#747474",
+					"#989898",
+					"#b7b7b7",
+					"#d7d7d7",
+					"#f0f0f0"
+				]
+			},
+			"dusk-light.code-keyword": {
+				"role": "neutral",
+				"displayName": "Code Keyword",
+				"canonical": "#3f0a1f",
+				"tonalRamp": [
+					"#250d15",
+					"#531d30",
+					"#773e4f",
+					"#9d5f71",
+					"#c48395",
+					"#dfa5b4",
+					"#f5cad5",
+					"#fdebef"
+				]
+			},
+			"dusk-light.code-string": {
+				"role": "neutral",
+				"displayName": "Code String",
+				"canonical": "#642a40",
+				"tonalRamp": [
+					"#250d16",
+					"#541c32",
+					"#783c52",
+					"#9e5e74",
+					"#c58198",
+					"#e0a4b7",
+					"#f6cad7",
+					"#feeaf0"
+				]
+			},
+			"dusk-light.code-number": {
+				"role": "neutral",
+				"displayName": "Code Number",
+				"canonical": "#642a40",
+				"tonalRamp": [
+					"#250d16",
+					"#541c32",
+					"#783c52",
+					"#9e5e74",
+					"#c58198",
+					"#e0a4b7",
+					"#f6cad7",
+					"#feeaf0"
+				]
+			},
+			"dusk-light.code-comment": {
+				"role": "neutral",
+				"displayName": "Code Comment",
+				"canonical": "#6e2c43",
+				"tonalRamp": [
+					"#270b15",
+					"#581730",
+					"#7c3950",
+					"#a35b71",
+					"#ca7e95",
+					"#e4a2b4",
+					"#f9c8d5",
+					"#ffeaef"
+				]
+			},
+			"dusk-light.scrim": {
+				"role": "neutral",
+				"displayName": "Scrim",
+				"canonical": "rgba(63, 10, 31, 0.28)",
+				"tonalRamp": [
+					"#250d15",
+					"#531d30",
+					"#773e4f",
+					"#9d5f71",
+					"#c48395",
+					"#dfa5b4",
+					"#f5cad5",
+					"#fdebef"
+				]
+			},
+			"dusk-light.moon": {
+				"role": "neutral",
+				"displayName": "Moon",
+				"canonical": "#ffd766",
+				"tonalRamp": [
+					"#1d1500",
+					"#403100",
+					"#664f00",
+					"#8f7000",
+					"#b99305",
+					"#d5b458",
+					"#edd698",
+					"#f9f0d7"
+				]
+			},
+			"dusk-light.side-ask": {
+				"role": "secondary",
+				"displayName": "Needs-Person Amber, Sidebar",
+				"canonical": "#6f4700",
+				"tonalRamp": [
+					"#221200",
+					"#482c00",
+					"#714903",
+					"#956b31",
+					"#bb8f55",
+					"#d7b07f",
+					"#efd2b0",
+					"#faeee0"
+				]
+			},
+			"dusk-dark.canvas": {
+				"role": "neutral",
+				"displayName": "Oxblood Night",
+				"canonical": "#3f0a1f",
+				"tonalRamp": [
+					"#250d15",
+					"#531d30",
+					"#773e4f",
+					"#9d5f71",
+					"#c48395",
+					"#dfa5b4",
+					"#f5cad5",
+					"#fdebef"
+				]
+			},
+			"dusk-dark.bg": {
+				"role": "neutral",
+				"displayName": "Paper",
+				"canonical": "#20050f",
+				"tonalRamp": [
+					"#1f1116",
+					"#482832",
+					"#6a4752",
+					"#8e6873",
+					"#b38c97",
+					"#d0adb6",
+					"#e9d0d7",
+					"#f8edf0"
+				]
+			},
+			"dusk-dark.surface-2": {
+				"role": "neutral",
+				"displayName": "Surface 2",
+				"canonical": "#2e0917",
+				"tonalRamp": [
+					"#221015",
+					"#4c2431",
+					"#6f4451",
+					"#946572",
+					"#ba8996",
+					"#d5aab5",
+					"#eeced6",
+					"#faecef"
+				]
+			},
+			"dusk-dark.surface-3": {
+				"role": "neutral",
+				"displayName": "Surface 3",
+				"canonical": "#4a1228",
+				"tonalRamp": [
+					"#250d15",
+					"#541c31",
+					"#793c50",
+					"#9e5e72",
+					"#c58196",
+					"#e0a4b5",
+					"#f6cad6",
+					"#feeaef"
+				]
+			},
+			"dusk-dark.side-hover": {
+				"role": "neutral",
+				"displayName": "Sidebar Hover",
+				"canonical": "#55182f",
+				"tonalRamp": [
+					"#260c15",
+					"#561930",
+					"#7b3a50",
+					"#a15c71",
+					"#c88095",
+					"#e3a3b4",
+					"#f8c9d5",
+					"#ffeaef"
+				]
+			},
+			"dusk-dark.side-on": {
+				"role": "secondary",
+				"displayName": "Lit Window",
+				"canonical": "#ffd766",
+				"tonalRamp": [
+					"#1d1500",
+					"#403100",
+					"#664f00",
+					"#8f7000",
+					"#b99305",
+					"#d5b458",
+					"#edd698",
+					"#f9f0d7"
+				]
+			},
+			"dusk-dark.nav-orange": {
+				"role": "neutral",
+				"displayName": "Place Orange",
+				"canonical": "#f6a8b8",
+				"tonalRamp": [
+					"#270c13",
+					"#58192c",
+					"#7c3a4b",
+					"#a25c6c",
+					"#ca7f8f",
+					"#e4a2b0",
+					"#f9c9d2",
+					"#ffeaee"
+				]
+			},
+			"dusk-dark.nav-blue": {
+				"role": "neutral",
+				"displayName": "Place Blue",
+				"canonical": "#f6a8b8",
+				"tonalRamp": [
+					"#270c13",
+					"#58192c",
+					"#7c3a4b",
+					"#a25c6c",
+					"#ca7f8f",
+					"#e4a2b0",
+					"#f9c9d2",
+					"#ffeaee"
+				]
+			},
+			"dusk-dark.nav-teal": {
+				"role": "neutral",
+				"displayName": "Place Teal",
+				"canonical": "#f6a8b8",
+				"tonalRamp": [
+					"#270c13",
+					"#58192c",
+					"#7c3a4b",
+					"#a25c6c",
+					"#ca7f8f",
+					"#e4a2b0",
+					"#f9c9d2",
+					"#ffeaee"
+				]
+			},
+			"dusk-dark.nav-purple": {
+				"role": "neutral",
+				"displayName": "Place Purple",
+				"canonical": "#f6a8b8",
+				"tonalRamp": [
+					"#270c13",
+					"#58192c",
+					"#7c3a4b",
+					"#a25c6c",
+					"#ca7f8f",
+					"#e4a2b0",
+					"#f9c9d2",
+					"#ffeaee"
+				]
+			},
+			"dusk-dark.nav-green": {
+				"role": "neutral",
+				"displayName": "Place Green",
+				"canonical": "#f6a8b8",
+				"tonalRamp": [
+					"#270c13",
+					"#58192c",
+					"#7c3a4b",
+					"#a25c6c",
+					"#ca7f8f",
+					"#e4a2b0",
+					"#f9c9d2",
+					"#ffeaee"
+				]
+			},
+			"dusk-dark.nav-rose": {
+				"role": "neutral",
+				"displayName": "Place Rose",
+				"canonical": "#f6a8b8",
+				"tonalRamp": [
+					"#270c13",
+					"#58192c",
+					"#7c3a4b",
+					"#a25c6c",
+					"#ca7f8f",
+					"#e4a2b0",
+					"#f9c9d2",
+					"#ffeaee"
+				]
+			},
+			"dusk-dark.nav-brown": {
+				"role": "neutral",
+				"displayName": "Place Brown",
+				"canonical": "#f6a8b8",
+				"tonalRamp": [
+					"#270c13",
+					"#58192c",
+					"#7c3a4b",
+					"#a25c6c",
+					"#ca7f8f",
+					"#e4a2b0",
+					"#f9c9d2",
+					"#ffeaee"
+				]
+			},
+			"dusk-dark.ink": {
+				"role": "neutral",
+				"displayName": "Ink",
+				"canonical": "#ffe3e8",
+				"tonalRamp": [
+					"#1c1315",
+					"#412c30",
+					"#624c50",
+					"#856d72",
+					"#aa9195",
+					"#c7b1b5",
+					"#e3d3d6",
+					"#f5eeef"
+				]
+			},
+			"dusk-dark.muted": {
+				"role": "neutral",
+				"displayName": "Muted",
+				"canonical": "#e3a5b3",
+				"tonalRamp": [
+					"#240e14",
+					"#51202e",
+					"#75404e",
+					"#9a626f",
+					"#c18593",
+					"#dca7b2",
+					"#f3ccd4",
+					"#fcebef"
+				]
+			},
+			"dusk-dark.line": {
+				"role": "neutral",
+				"displayName": "Hairline",
+				"canonical": "#4a1529",
+				"tonalRamp": [
+					"#250d15",
+					"#531d31",
+					"#773e50",
+					"#9d5f72",
+					"#c38396",
+					"#dea5b5",
+					"#f5cad6",
+					"#fdebef"
+				]
+			},
+			"dusk-dark.line-strong": {
+				"role": "neutral",
+				"displayName": "Hairline Strong",
+				"canonical": "#6e2942",
+				"tonalRamp": [
+					"#280a15",
+					"#591530",
+					"#7e3750",
+					"#a45a72",
+					"#cc7d95",
+					"#e6a0b5",
+					"#fbc7d5",
+					"#ffeaef"
+				]
+			},
+			"dusk-dark.accent": {
+				"role": "primary",
+				"displayName": "Factory Blue",
+				"canonical": "#a9b4ff",
+				"tonalRamp": [
+					"#11132e",
+					"#272968",
+					"#454b8d",
+					"#656db3",
+					"#8892da",
+					"#a8b2f2",
+					"#cdd5ff",
+					"#ecefff"
+				]
+			},
+			"dusk-dark.on-accent": {
+				"role": "neutral",
+				"displayName": "On Accent",
+				"canonical": "#20050f",
+				"tonalRamp": [
+					"#1f1116",
+					"#482832",
+					"#6a4752",
+					"#8e6873",
+					"#b38c97",
+					"#d0adb6",
+					"#e9d0d7",
+					"#f8edf0"
+				]
+			},
+			"dusk-dark.built": {
+				"role": "tertiary",
+				"displayName": "Built Green",
+				"canonical": "#5fd39a",
+				"tonalRamp": [
+					"#001c0e",
+					"#003e25",
+					"#00633e",
+					"#008a59",
+					"#38b17a",
+					"#70ce9d",
+					"#a9e8c5",
+					"#def8e8"
+				]
+			},
+			"dusk-dark.fault": {
+				"role": "tertiary",
+				"displayName": "Fault Red",
+				"canonical": "#ff8593",
+				"tonalRamp": [
+					"#30020b",
+					"#64001e",
+					"#922139",
+					"#bb4859",
+					"#e46d7c",
+					"#fd949f",
+					"#ffc7cb",
+					"#ffeaeb"
+				]
+			},
+			"dusk-dark.ask": {
+				"role": "secondary",
+				"displayName": "Needs-Person Amber",
+				"canonical": "#f5b83d",
+				"tonalRamp": [
+					"#201400",
+					"#442e00",
+					"#6c4c00",
+					"#976c00",
+					"#c48d00",
+					"#e1ae4e",
+					"#f6d293",
+					"#fdeed5"
+				]
+			},
+			"dusk-dark.pending": {
+				"role": "neutral",
+				"displayName": "Pending Grey",
+				"canonical": "#91596a",
+				"tonalRamp": [
+					"#240e15",
+					"#512031",
+					"#753f50",
+					"#9a6172",
+					"#c08496",
+					"#dca6b5",
+					"#f3cbd6",
+					"#fcebef"
+				]
+			},
+			"dusk-dark.blue": {
+				"role": "tertiary",
+				"displayName": "Building Blue",
+				"canonical": "#6fb3f2",
+				"tonalRamp": [
+					"#00172d",
+					"#00355c",
+					"#06558e",
+					"#3579b4",
+					"#5a9edc",
+					"#84bdf3",
+					"#b8dcff",
+					"#e5f2ff"
+				]
+			},
+			"dusk-dark.blue-ink": {
+				"role": "tertiary",
+				"displayName": "Building Blue Ink",
+				"canonical": "#8cc4f7",
+				"tonalRamp": [
+					"#02172a",
+					"#00355b",
+					"#1f5683",
+					"#4379a8",
+					"#679ecf",
+					"#8ebde8",
+					"#badcfb",
+					"#e4f2ff"
+				]
+			},
+			"dusk-dark.purple": {
+				"role": "tertiary",
+				"displayName": "Purple",
+				"canonical": "#c79bf2",
+				"tonalRamp": [
+					"#1e0c2c",
+					"#441865",
+					"#653b89",
+					"#885eaf",
+					"#ad82d7",
+					"#caa5ef",
+					"#e4cbff",
+					"#f5ecff"
+				]
+			},
+			"dusk-dark.gray": {
+				"role": "neutral",
+				"displayName": "Gray",
+				"canonical": "#b08a95",
+				"tonalRamp": [
+					"#1f1116",
+					"#472832",
+					"#694752",
+					"#8d6974",
+					"#b28c97",
+					"#cfadb6",
+					"#e9d0d7",
+					"#f8edf0"
+				]
+			},
+			"dusk-dark.on-fill": {
+				"role": "neutral",
+				"displayName": "On Fill",
+				"canonical": "#20050f",
+				"tonalRamp": [
+					"#1f1116",
+					"#482832",
+					"#6a4752",
+					"#8e6873",
+					"#b38c97",
+					"#d0adb6",
+					"#e9d0d7",
+					"#f8edf0"
+				]
+			},
+			"dusk-dark.code-keyword": {
+				"role": "neutral",
+				"displayName": "Code Keyword",
+				"canonical": "#ffe3e8",
+				"tonalRamp": [
+					"#1c1315",
+					"#412c30",
+					"#624c50",
+					"#856d72",
+					"#aa9195",
+					"#c7b1b5",
+					"#e3d3d6",
+					"#f5eeef"
+				]
+			},
+			"dusk-dark.code-string": {
+				"role": "neutral",
+				"displayName": "Code String",
+				"canonical": "#f0bfca",
+				"tonalRamp": [
+					"#211015",
+					"#4b2530",
+					"#6e454f",
+					"#926671",
+					"#b88a94",
+					"#d4abb4",
+					"#edcfd5",
+					"#f9ecef"
+				]
+			},
+			"dusk-dark.code-number": {
+				"role": "neutral",
+				"displayName": "Code Number",
+				"canonical": "#f0bfca",
+				"tonalRamp": [
+					"#211015",
+					"#4b2530",
+					"#6e454f",
+					"#926671",
+					"#b88a94",
+					"#d4abb4",
+					"#edcfd5",
+					"#f9ecef"
+				]
+			},
+			"dusk-dark.code-comment": {
+				"role": "neutral",
+				"displayName": "Code Comment",
+				"canonical": "#e3a5b3",
+				"tonalRamp": [
+					"#240e14",
+					"#51202e",
+					"#75404e",
+					"#9a626f",
+					"#c18593",
+					"#dca7b2",
+					"#f3ccd4",
+					"#fcebef"
+				]
+			},
+			"dusk-dark.scrim": {
+				"role": "neutral",
+				"displayName": "Scrim",
+				"canonical": "rgba(16, 2, 8, 0.6)",
+				"tonalRamp": [
+					"#1d1317",
+					"#412b35",
+					"#634a55",
+					"#866c77",
+					"#ab909b",
+					"#c8b0ba",
+					"#e4d2d9",
+					"#f5eef1"
+				]
+			},
+			"dusk-dark.moon": {
+				"role": "neutral",
+				"displayName": "Moon",
+				"canonical": "#ffe9ed",
+				"tonalRamp": [
+					"#1b1415",
+					"#3e2e31",
+					"#5f4d51",
+					"#826f72",
+					"#a69296",
+					"#c4b2b5",
+					"#e1d4d6",
+					"#f4eeef"
+				]
+			},
+			"dusk-dark.side-ask": {
+				"role": "secondary",
+				"displayName": "Needs-Person Amber, Sidebar",
+				"canonical": "#f5b83d",
+				"tonalRamp": [
+					"#201400",
+					"#442e00",
+					"#6c4c00",
+					"#976c00",
+					"#c48d00",
+					"#e1ae4e",
+					"#f6d293",
+					"#fdeed5"
+				]
+			},
+			"dusk2-light.surface-2": {
+				"role": "neutral",
+				"displayName": "Surface 2",
+				"canonical": "#fdebef",
+				"tonalRamp": [
+					"#1a1416",
+					"#3c2f32",
+					"#5d4e51",
+					"#7f7073",
+					"#a49397",
+					"#c2b3b6",
+					"#dfd4d7",
+					"#f3eff0"
+				]
+			},
+			"dusk2-light.surface-3": {
+				"role": "neutral",
+				"displayName": "Surface 3",
+				"canonical": "#f9dbe2",
+				"tonalRamp": [
+					"#1d1315",
+					"#422b31",
+					"#634b51",
+					"#876c73",
+					"#ac9096",
+					"#c9b0b6",
+					"#e4d2d6",
+					"#f6eef0"
+				]
+			},
+			"dusk2-light.pending": {
+				"role": "neutral",
+				"displayName": "Pending Grey",
+				"canonical": "#a07080",
+				"tonalRamp": [
+					"#221016",
+					"#4c2433",
+					"#6f4353",
+					"#946575",
+					"#ba8898",
+					"#d6a9b7",
+					"#eecdd7",
+					"#faecf0"
+				]
+			},
+			"dusk2-light.lit-field": {
+				"role": "secondary",
+				"displayName": "Lit Field",
+				"canonical": "#ffd766",
+				"tonalRamp": [
+					"#1d1500",
+					"#403100",
+					"#664f00",
+					"#8f7000",
+					"#b99305",
+					"#d5b458",
+					"#edd698",
+					"#f9f0d7"
+				]
+			},
+			"dusk2-light.on-field": {
+				"role": "neutral",
+				"displayName": "On Lit Field",
+				"canonical": "#3f0a1f",
+				"tonalRamp": [
+					"#250d15",
+					"#531d30",
+					"#773e4f",
+					"#9d5f71",
+					"#c48395",
+					"#dfa5b4",
+					"#f5cad5",
+					"#fdebef"
+				]
+			},
+			"dusk2-light.field-muted": {
+				"role": "neutral",
+				"displayName": "Muted, Lit Field",
+				"canonical": "#6e2c43",
+				"tonalRamp": [
+					"#270b15",
+					"#581730",
+					"#7c3950",
+					"#a35b71",
+					"#ca7e95",
+					"#e4a2b4",
+					"#f9c8d5",
+					"#ffeaef"
+				]
+			},
+			"dusk2-light.field-ask": {
+				"role": "secondary",
+				"displayName": "Needs-Person Amber, Lit Field",
+				"canonical": "#7a4f00",
+				"tonalRamp": [
+					"#221200",
+					"#472c00",
+					"#714900",
+					"#976a29",
+					"#bd8e4f",
+					"#d8af7b",
+					"#f0d2ad",
+					"#fbeedf"
+				]
+			},
+			"dusk2-light.field-fault": {
+				"role": "tertiary",
+				"displayName": "Fault Red, Lit Field",
+				"canonical": "#8c0a22",
+				"tonalRamp": [
+					"#310006",
+					"#650014",
+					"#961a2a",
+					"#c0444b",
+					"#e96a6e",
+					"#ff9494",
+					"#ffc8c6",
+					"#ffebea"
+				]
+			},
+			"dusk2-light.field-accent": {
+				"role": "primary",
+				"displayName": "Factory Blue, Lit Field",
+				"canonical": "#2233c4",
+				"tonalRamp": [
+					"#050947",
+					"#14009d",
+					"#2539c9",
+					"#4062f3",
+					"#6d90ff",
+					"#99b5ff",
+					"#c7d7ff",
+					"#eaf0ff"
+				]
+			},
+			"dusk2-light.field-line": {
+				"role": "neutral",
+				"displayName": "Hairline, Lit Field",
+				"canonical": "#d3a94e",
+				"tonalRamp": [
+					"#1f1400",
+					"#422f00",
+					"#6a4d00",
+					"#946e00",
+					"#bb9134",
+					"#d6b269",
+					"#eed4a2",
+					"#faefda"
+				]
+			},
+			"dusk2-light.sky-ask": {
+				"role": "secondary",
+				"displayName": "Needs-Person Amber, Sky",
+				"canonical": "#5e3c00",
+				"tonalRamp": [
+					"#211301",
+					"#472c00",
+					"#6e4b15",
+					"#926d3a",
+					"#b7915e",
+					"#d3b186",
+					"#ecd3b4",
+					"#f9eee1"
+				]
+			},
+			"dusk2-light.sky-fault": {
+				"role": "tertiary",
+				"displayName": "Fault Red, Sky",
+				"canonical": "#8c0a22",
+				"tonalRamp": [
+					"#310006",
+					"#650014",
+					"#961a2a",
+					"#c0444b",
+					"#e96a6e",
+					"#ff9494",
+					"#ffc8c6",
+					"#ffebea"
+				]
+			},
+			"dusk2-light.sky-built": {
+				"role": "tertiary",
+				"displayName": "Built Green, Sky",
+				"canonical": "#0b4a2d",
+				"tonalRamp": [
+					"#041b0f",
+					"#003e23",
+					"#266041",
+					"#4a8362",
+					"#6ea785",
+					"#94c5a7",
+					"#bfe2cb",
+					"#e6f4eb"
+				]
+			},
+			"dusk2-light.sky-accent": {
+				"role": "primary",
+				"displayName": "Factory Blue, Sky",
+				"canonical": "#2233c4",
+				"tonalRamp": [
+					"#050947",
+					"#14009d",
+					"#2539c9",
+					"#4062f3",
+					"#6d90ff",
+					"#99b5ff",
+					"#c7d7ff",
+					"#eaf0ff"
+				]
+			},
+			"dusk2-light.rule": {
+				"role": "neutral",
+				"displayName": "Ink Rule",
+				"canonical": "#3f0a1f",
+				"tonalRamp": [
+					"#250d15",
+					"#531d30",
+					"#773e4f",
+					"#9d5f71",
+					"#c48395",
+					"#dfa5b4",
+					"#f5cad5",
+					"#fdebef"
+				]
+			},
+			"dusk2-dark.surface-2": {
+				"role": "neutral",
+				"displayName": "Surface 2",
+				"canonical": "#3a0c1e",
+				"tonalRamp": [
+					"#240e15",
+					"#502031",
+					"#744050",
+					"#996272",
+					"#bf8596",
+					"#dba7b5",
+					"#f2ccd6",
+					"#fcebef"
+				]
+			},
+			"dusk2-dark.surface-3": {
+				"role": "neutral",
+				"displayName": "Surface 3",
+				"canonical": "#55182f",
+				"tonalRamp": [
+					"#260c15",
+					"#561930",
+					"#7b3a50",
+					"#a15c71",
+					"#c88095",
+					"#e3a3b4",
+					"#f8c9d5",
+					"#ffeaef"
+				]
+			},
+			"dusk2-dark.pending": {
+				"role": "neutral",
+				"displayName": "Pending Grey",
+				"canonical": "#a06a7a",
+				"tonalRamp": [
+					"#230f15",
+					"#4f2131",
+					"#734151",
+					"#986272",
+					"#be8696",
+					"#daa8b5",
+					"#f1ccd6",
+					"#fbebef"
+				]
+			},
+			"dusk2-dark.lit-field": {
+				"role": "secondary",
+				"displayName": "Lit Field",
+				"canonical": "#5b3a10",
+				"tonalRamp": [
+					"#211303",
+					"#4a2b00",
+					"#6d4a22",
+					"#916c44",
+					"#b69067",
+					"#d2b18d",
+					"#ebd3ba",
+					"#f9eee4"
+				]
+			},
+			"dusk2-dark.on-field": {
+				"role": "neutral",
+				"displayName": "On Lit Field",
+				"canonical": "#ffe7a3",
+				"tonalRamp": [
+					"#1d1500",
+					"#3f3100",
+					"#655001",
+					"#887230",
+					"#ad9655",
+					"#cab67f",
+					"#e5d7b0",
+					"#f6f0e0"
+				]
+			},
+			"dusk2-dark.field-muted": {
+				"role": "neutral",
+				"displayName": "Muted, Lit Field",
+				"canonical": "#e8c98a",
+				"tonalRamp": [
+					"#1f1400",
+					"#422f00",
+					"#694e05",
+					"#8c7032",
+					"#b29456",
+					"#ceb480",
+					"#e8d5b1",
+					"#f7efe0"
+				]
+			},
+			"dusk2-dark.field-ask": {
+				"role": "secondary",
+				"displayName": "Needs-Person Amber, Lit Field",
+				"canonical": "#ffd766",
+				"tonalRamp": [
+					"#1d1500",
+					"#403100",
+					"#664f00",
+					"#8f7000",
+					"#b99305",
+					"#d5b458",
+					"#edd698",
+					"#f9f0d7"
+				]
+			},
+			"dusk2-dark.field-fault": {
+				"role": "tertiary",
+				"displayName": "Fault Red, Lit Field",
+				"canonical": "#ffb3bb",
+				"tonalRamp": [
+					"#270c10",
+					"#571b26",
+					"#7c3c45",
+					"#a25e66",
+					"#c98189",
+					"#e3a4aa",
+					"#f9cace",
+					"#ffeaec"
+				]
+			},
+			"dusk2-dark.field-accent": {
+				"role": "primary",
+				"displayName": "Factory Blue, Lit Field",
+				"canonical": "#c3cbff",
+				"tonalRamp": [
+					"#121426",
+					"#2b2e57",
+					"#494e7a",
+					"#6a709f",
+					"#8d94c5",
+					"#adb4df",
+					"#d0d5f5",
+					"#edeffd"
+				]
+			},
+			"dusk2-dark.field-line": {
+				"role": "neutral",
+				"displayName": "Hairline, Lit Field",
+				"canonical": "#8a6227",
+				"tonalRamp": [
+					"#211200",
+					"#472c00",
+					"#704905",
+					"#946c32",
+					"#ba9056",
+					"#d6b080",
+					"#eed3b0",
+					"#faeee0"
+				]
+			},
+			"dusk2-dark.sky-ask": {
+				"role": "secondary",
+				"displayName": "Needs-Person Amber, Sky",
+				"canonical": "#f5b83d",
+				"tonalRamp": [
+					"#201400",
+					"#442e00",
+					"#6c4c00",
+					"#976c00",
+					"#c48d00",
+					"#e1ae4e",
+					"#f6d293",
+					"#fdeed5"
+				]
+			},
+			"dusk2-dark.sky-fault": {
+				"role": "tertiary",
+				"displayName": "Fault Red, Sky",
+				"canonical": "#ff8593",
+				"tonalRamp": [
+					"#30020b",
+					"#64001e",
+					"#922139",
+					"#bb4859",
+					"#e46d7c",
+					"#fd949f",
+					"#ffc7cb",
+					"#ffeaeb"
+				]
+			},
+			"dusk2-dark.sky-built": {
+				"role": "tertiary",
+				"displayName": "Built Green, Sky",
+				"canonical": "#5fd39a",
+				"tonalRamp": [
+					"#001c0e",
+					"#003e25",
+					"#00633e",
+					"#008a59",
+					"#38b17a",
+					"#70ce9d",
+					"#a9e8c5",
+					"#def8e8"
+				]
+			},
+			"dusk2-dark.sky-accent": {
+				"role": "primary",
+				"displayName": "Factory Blue, Sky",
+				"canonical": "#a9b4ff",
+				"tonalRamp": [
+					"#11132e",
+					"#272968",
+					"#454b8d",
+					"#656db3",
+					"#8892da",
+					"#a8b2f2",
+					"#cdd5ff",
+					"#ecefff"
+				]
+			},
+			"dusk2-dark.rule": {
+				"role": "neutral",
+				"displayName": "Ink Rule",
+				"canonical": "#ffe3e8",
+				"tonalRamp": [
+					"#1c1315",
+					"#412c30",
+					"#624c50",
+					"#856d72",
+					"#aa9195",
+					"#c7b1b5",
+					"#e3d3d6",
+					"#f5eeef"
+				]
 			}
 		},
 		"typographyMeta": {
@@ -1015,23 +2515,31 @@
 			"code": {
 				"displayName": "Code",
 				"purpose": "Signals, commands, tool calls and logs."
+			},
+			"dusk-body": {
+				"displayName": "Dusk Body",
+				"purpose": "Schibsted Grotesk, for every text role in Dusk and Dusk 2; its tabular figures stay off but on a ticking clock and a line's number. Dusk 2 sets it at 15px on its own type scale."
+			},
+			"dusk-code": {
+				"displayName": "Dusk Code",
+				"purpose": "Fragment Mono, for Signals, commands, tool calls and logs in Dusk and Dusk 2."
 			}
 		},
 		"shadows": [
 			{
 				"name": "shadow-card",
 				"value": "0 1px 2px rgba(24, 23, 20, 0.05)",
-				"purpose": "A card, a pressed theme button, an outlined action. Dark scheme: 0 1px 2px rgba(0, 0, 0, 0.3)."
+				"purpose": "A card, a pressed theme button, an outlined action. Dark scheme: 0 1px 2px rgba(0, 0, 0, 0.3). Dusk, light: 0 1px 2px rgba(63, 10, 31, 0.08). Dusk 2 draws a card and a button flat."
 			},
 			{
 				"name": "shadow-panel",
 				"value": "0 1px 3px rgba(24, 23, 20, 0.04)",
-				"purpose": "The content panel. Dark scheme: 0 1px 3px rgba(0, 0, 0, 0.3)."
+				"purpose": "The content panel. Dark scheme: 0 1px 3px rgba(0, 0, 0, 0.3). None in Dusk and Dusk 2."
 			},
 			{
 				"name": "shadow-pop",
 				"value": "0 0 0 1px rgba(24, 23, 20, 0.05), 0 4px 8px rgba(24, 23, 20, 0.06), 0 16px 40px rgba(24, 23, 20, 0.14)",
-				"purpose": "What floats over the page is lifted: the drawer, the How this works box, the Handbook's Search and a term's definition. Dark scheme: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 4px 8px rgba(0, 0, 0, 0.3), 0 16px 40px rgba(0, 0, 0, 0.5)."
+				"purpose": "What floats over the page is lifted: the drawer, the How this works box, the narrow window's More sheet, the Handbook's Search and a term's definition. Dark scheme: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 4px 8px rgba(0, 0, 0, 0.3), 0 16px 40px rgba(0, 0, 0, 0.5). Dusk, light: 0 0 0 1px rgba(63, 10, 31, 0.08), 0 4px 8px rgba(63, 10, 31, 0.08), 0 16px 40px rgba(63, 10, 31, 0.2); dark: its ring is rgba(255, 227, 232, 0.1)."
 			},
 			{
 				"name": "mark-gap",
@@ -1047,6 +2555,11 @@
 				"name": "blip",
 				"value": "0 0 0 0 → 0 0 0 7px, Building Blue at 50% to transparent",
 				"purpose": "Not elevation: the live dot's expanding ring."
+			},
+			{
+				"name": "go-armed",
+				"value": "0 0 0 2px var(--bg), 0 0 0 4px color-mix(in oklab, var(--accent) 45%, var(--bg))",
+				"purpose": "Not elevation: the ring round a Give the Go or a Make this the Feature that asks for its second press."
 			}
 		],
 		"motion": [
@@ -1170,12 +2683,32 @@
 			{
 				"name": "board-columns",
 				"value": "@container board (min-width: 1080px)",
-				"purpose": "The six Mats stand side by side, 12px apart, each between 15rem and 32rem wide, a folded one 44px, and the row scrolls sideways when they do not fit; below it they stack, Waiting on you first."
+				"purpose": "The six Mats stand side by side, 12px apart, each between 15rem and 32rem wide, a folded one 44px, and the row scrolls sideways when they do not fit, its edge fading out over 56px on each side that holds more; below it they stack, Waiting on you first."
 			},
 			{
 				"name": "two-columns",
 				"value": "1100px",
-				"purpose": "From here the sidebar is a 232px column on the Canvas and the page an inset panel; below it the sidebar is a top bar and the panel fills the window. A Workflow page and a Logbook page split into the main card and a side column of clamp(20rem, 22vw, 28rem)."
+				"purpose": "From here the sidebar is a 232px column on the Canvas and the page an inset panel; below it the sidebar is a top bar and the panel fills the window. A Workflow page and a Logbook page split into the main card and a side column of clamp(20rem, 22vw, 28rem). In Dusk 2 the sidebar is 264px, and the page runs square to the window with no inset."
+			},
+			{
+				"name": "bar-views",
+				"value": "900px, 620px, 420px",
+				"purpose": "Below 1100px the bar keeps the views it has room for, the first ones first: seven, five from 900px down, three from 620px and two from 420px. More opens the whole sidebar as a sheet."
+			},
+			{
+				"name": "dusk2-row",
+				"value": "1240px",
+				"purpose": "Dusk 2 only: below it a Your move row puts its buttons under its advice; from it they stand beside, but where its Give the Go is held."
+			},
+			{
+				"name": "dusk-roof",
+				"value": "(min-width: 1100px) and (min-height: 700px)",
+				"purpose": "Dusk and Dusk 2: the factory's roof and the nightjar stand on the sidebar's foot. The least height is 780px in Dusk 2, 900px with a Repos list (1000px in Dusk 2), and more for a coarse pointer; below it the wall stands alone."
+			},
+			{
+				"name": "fleet-shelf",
+				"value": "@container shelf (max-width: 979px)",
+				"purpose": "A shelf too narrow for a title beside the Fleet's columns stacks each line as a block; from 600px of shelf a line takes three rows with its buttons at the end."
 			},
 			{
 				"name": "workflow-ledger",
@@ -1195,7 +2728,7 @@
 			{
 				"name": "flat-bar",
 				"value": "(max-height: 480px), (max-width: 400px)",
-				"purpose": "The bar and run header scroll with the content (landscape phone, 400% zoom)."
+				"purpose": "The run header scrolls with the content (landscape phone, 400% zoom), and the bar stays at the top."
 			},
 			{
 				"name": "coarse-pointer",
@@ -1253,6 +2786,36 @@
 				"name": "line-control",
 				"value": "--line-control: color-mix(in oklab, var(--ink) 52%, var(--canvas))",
 				"purpose": "The edge of the Handbook's Search and Contents controls."
+			},
+			{
+				"name": "words-on-wash",
+				"value": "color-mix(in oklab, var(--ask) 62%, var(--ink))",
+				"purpose": "A pull request's amber fact (.pf.ask) on its own wash: the count pill's 62% toward Ink, so the words keep AA."
+			},
+			{
+				"name": "go-edge",
+				"value": "color-mix(in oklab, var(--accent) 55%, var(--line))",
+				"purpose": "The edge of Give the Go at rest; its hover fill is the accent at 8% over Paper, and a filled one darkens to 88% accent with Ink."
+			},
+			{
+				"name": "lit",
+				"value": "--lit: #ffd766 (on it: --on-lit #3f0a1f, --lit-muted #6e2c43, --lit-ask #7a4f00, --lit-fault #b3122f, --lit-accent #2233c4)",
+				"purpose": "Dusk and Dusk 2, both schemes: the lit window. The current entry, Your move's icon tile and count while it holds a row, the search result the keyboard is on and the pressed choice of a switch."
+			},
+			{
+				"name": "pen",
+				"value": "--pen: #2233c4 (--pen-down #1a2799, --on-pen #ffffff, --on-pen-soft #d5daff)",
+				"purpose": "Dusk and Dusk 2, both schemes: the factory's blue. It fills Give the Go and Send, the wall at the sidebar's foot and the 3px roofline under a narrow window's bar."
+			},
+			{
+				"name": "ring",
+				"value": "--ring: var(--ink)",
+				"purpose": "The focus ring in Dusk (2px) and Dusk 2 (3px): the ink of what is around the control, white on the factory's wall."
+			},
+			{
+				"name": "half-lit",
+				"value": "--half-lit: color-mix(in oklab, var(--lit-field) 45%, var(--bg))",
+				"purpose": "Dusk 2: where Quiet washes a box in Waiting on you's amber, as a held notice, the Measures lead and a handed-back Logbook box."
 			}
 		]
 	},
@@ -1261,9 +2824,9 @@
 			"name": "Nav Entry",
 			"kind": "nav",
 			"refersTo": "nav-entry",
-			"description": "30px entry in the sidebar, in Ink, led by its place's 16px line icon in a hue of its own; hover steps to Sidebar Hover, the current view sits on a wash of its own hue.",
+			"description": "30px entry in the sidebar, in Ink, led by its place's 16px line icon in a hue of its own; hover steps to Sidebar Hover, the current view sits on a wash of its own hue. In Dusk and Dusk 2 it is the lit window: butter under oxblood words.",
 			"html": "<nav class=\"ds-views\" aria-label=\"Views\"><a class=\"ds-tab ds-today\" href=\"#\">Today</a><a class=\"ds-tab ds-board\" href=\"#\" aria-current=\"page\">Board</a><a class=\"ds-tab ds-table\" href=\"#\">Table</a><a class=\"ds-tab ds-fleet\" href=\"#\">Fleet</a></nav>",
-			"css": ".ds-views{background:var(--canvas);display:flex;flex-direction:column;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;gap:2px;padding:12px 10px;width:232px}.ds-tab{align-items:center;border-radius:6px;box-sizing:border-box;color:var(--ink);display:flex;gap:10px;height:30px;padding:0 8px;text-decoration:none;transition:background-color 120ms ease-out}.ds-tab::before{background:var(--nav);content:'';flex:none;height:16px;mask:var(--ico) center/16px 16px no-repeat;width:16px}.ds-tab:hover{background:var(--side-hover)}.ds-tab[aria-current=page]{background:color-mix(in oklab,var(--nav) var(--nav-wash),var(--canvas));font-weight:500}.ds-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-today{--ico:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='3' width='11' height='10.5' rx='2'/%3E%3Cpath d='M2.5 6.5h11M5.5 1.5v3M10.5 1.5v3'/%3E%3C/svg%3E\");--nav:var(--nav-orange)}.ds-board{--ico:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='2.5' width='12' height='11' rx='2'/%3E%3Cpath d='M6 2.5v11M10 2.5v11'/%3E%3C/svg%3E\");--nav:var(--nav-blue)}.ds-table{--ico:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4h11M2.5 8h11M2.5 12h11'/%3E%3C/svg%3E\");--nav:var(--nav-teal)}.ds-fleet{--ico:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.25 14 5.25 8 8.25 2 5.25Z'/%3E%3Cpath d='M2 8.25l6 3 6-3M2 11.25l6 3 6-3'/%3E%3C/svg%3E\");--nav:var(--nav-green)}"
+			"css": ".ds-views{background:var(--canvas);display:flex;flex-direction:column;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;gap:2px;padding:12px 10px;width:232px}.ds-tab{align-items:center;border-radius:6px;box-sizing:border-box;color:var(--ink);display:flex;gap:10px;height:30px;padding:0 8px;text-decoration:none;transition:background-color 120ms ease-out}.ds-tab::before{background:var(--nav);content:'';flex:none;height:16px;mask:var(--ico) center/16px 16px no-repeat;width:16px}.ds-tab:hover{background:var(--side-hover)}.ds-tab[aria-current=page]{background:var(--lit,color-mix(in oklab,var(--nav) var(--nav-wash),var(--canvas)));color:var(--on-lit,var(--ink));font-weight:500}.ds-tab[aria-current=page]::before{background:var(--on-lit,var(--nav))}.ds-tab:focus-visible{outline:2px solid var(--ring,var(--accent));outline-offset:1px}.ds-today{--ico:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='3' width='11' height='10.5' rx='2'/%3E%3Cpath d='M2.5 6.5h11M5.5 1.5v3M10.5 1.5v3'/%3E%3C/svg%3E\");--nav:var(--nav-orange)}.ds-board{--ico:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='2.5' width='12' height='11' rx='2'/%3E%3Cpath d='M6 2.5v11M10 2.5v11'/%3E%3C/svg%3E\");--nav:var(--nav-blue)}.ds-table{--ico:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4h11M2.5 8h11M2.5 12h11'/%3E%3C/svg%3E\");--nav:var(--nav-teal)}.ds-fleet{--ico:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.25 14 5.25 8 8.25 2 5.25Z'/%3E%3Cpath d='M2 8.25l6 3 6-3M2 11.25l6 3 6-3'/%3E%3C/svg%3E\");--nav:var(--nav-green)}"
 		},
 		{
 			"name": "Filter Chip",
@@ -1271,7 +2834,7 @@
 			"refersTo": "chip",
 			"description": "A 6px-radius chip on Paper in a Hairline; pressed it sits on Surface 3 in Ink. A Standing's chip keeps the Hairline at rest, takes its hue's wash on hover and, pressed, its strong wash and full-hue edge.",
 			"html": "<div class=\"ds-chips\"><button class=\"ds-chip ds-st\" style=\"--h:var(--ask)\" data-on=\"true\">Waiting on you</button><button class=\"ds-chip ds-st\" style=\"--h:var(--blue)\">Building</button><button class=\"ds-chip\">Failed</button><button class=\"ds-chip\" data-on=\"true\">Draft opened</button></div>",
-			"css": ".ds-chips{display:flex;flex-wrap:wrap;gap:6px;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;}.ds-chip{background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--muted);cursor:pointer;font:inherit;font-size:12.5px;min-height:24px;padding:2px 12px;transition:background-color 120ms ease-out,border-color 120ms ease-out}.ds-chip:hover{background:var(--surface-2)}.ds-chip[data-on=true]{background:var(--surface-3);border-color:var(--surface-3);color:var(--ink);font-weight:500}.ds-st{color:var(--ink)}.ds-st:hover{background:color-mix(in oklab,var(--h) var(--wash),var(--bg))}.ds-st[data-on=true]{background:color-mix(in oklab,var(--h) var(--wash-strong),var(--bg));border-color:var(--h)}.ds-chip:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
+			"css": ".ds-chips{display:flex;flex-wrap:wrap;gap:6px;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;}.ds-chip{background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--muted);cursor:pointer;font:inherit;font-size:12.5px;min-height:24px;padding:2px 12px;transition:background-color 120ms ease-out,border-color 120ms ease-out}.ds-chip:hover{background:var(--surface-2)}.ds-chip[data-on=true]{background:var(--surface-3);border-color:var(--surface-3);color:var(--ink);font-weight:500}.ds-st{color:var(--ink)}.ds-st:hover{background:color-mix(in oklab,var(--h) var(--wash),var(--bg))}.ds-st[data-on=true]{background:color-mix(in oklab,var(--h) var(--wash-strong),var(--bg));border-color:var(--h)}.ds-chip:focus-visible{outline:2px solid var(--ring,var(--accent));outline-offset:1px}"
 		},
 		{
 			"name": "Action Link",
@@ -1279,7 +2842,23 @@
 			"refersTo": "action-link",
 			"description": "Bordered link out to the Tracker or a pull request, with a Muted external-link mask icon.",
 			"html": "<a class=\"ds-act\" href=\"#\">Open pull request</a>",
-			"css": ".ds-act{align-items:center;border:1px solid var(--line);border-radius:6px;color:var(--ink);display:inline-flex;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;font-size:12.5px;gap:6px;height:28px;padding:0 10px;text-decoration:none;white-space:nowrap;transition:background-color 120ms ease-out}.ds-act:hover{background:var(--surface-2)}.ds-act:after{background:var(--muted);content:'';height:12px;width:12px;mask:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M6 3H3v10h10v-3M9 2h5v5M14 2 7 9'/%3E%3C/svg%3E\") center/contain no-repeat}.ds-act:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
+			"css": ".ds-act{align-items:center;background:var(--bg);border:1px solid var(--line-strong);border-radius:6px;box-shadow:var(--shadow-card);color:var(--ink);display:inline-flex;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;font-size:12.5px;font-weight:500;gap:6px;height:28px;padding:0 10px;text-decoration:none;white-space:nowrap;transition:background-color 120ms ease-out}.ds-act:hover{background:var(--surface-2)}.ds-act:after{background:var(--muted);content:'';height:12px;width:12px;mask:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M6 3H3v10h10v-3M9 2h5v5M14 2 7 9'/%3E%3C/svg%3E\") center/contain no-repeat}.ds-act:focus-visible{outline:2px solid var(--ring,var(--accent));outline-offset:1px}"
+		},
+		{
+			"name": "Give the Go",
+			"kind": "button",
+			"refersTo": "action-link",
+			"description": "The one action that starts work, in one look on every view: an accent edge and words at rest, filled only where it is all that is left to do, filled and ringed while it asks for its second press, and on a dashed Muted edge with its reason beside it while a step before it is open.",
+			"html": "<div class=\"ds-gos\"><button type=\"button\" class=\"ds-go\">Give the Go</button><button type=\"button\" class=\"ds-go ds-alone\">Give the Go</button><button type=\"button\" class=\"ds-go ds-armed\">Give the Go?</button><span class=\"ds-wait\"><button type=\"button\" class=\"ds-go ds-held\" disabled>Give the Go</button><small>Pick a Choice first</small></span></div>",
+			"css": ".ds-gos{align-items:center;color:var(--ink);display:flex;flex-wrap:wrap;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;gap:12px}.ds-go{align-items:center;background:var(--bg);border:1px solid color-mix(in oklab,var(--accent) 55%,var(--line));border-radius:6px;box-shadow:var(--shadow-card);color:var(--accent);cursor:pointer;display:inline-flex;font:inherit;font-size:12.5px;font-weight:500;height:28px;padding:0 10px;transition:background-color 120ms ease-out,border-color 120ms ease-out,color 120ms ease-out;white-space:nowrap}.ds-go:hover{background:color-mix(in oklab,var(--accent) 8%,var(--bg))}.ds-go:focus-visible{outline:2px solid var(--ring,var(--accent));outline-offset:1px}.ds-alone,.ds-armed{background:var(--pen,var(--accent));border-color:var(--pen,var(--accent));color:var(--on-pen,var(--on-accent))}.ds-alone:hover,.ds-armed:hover{background:var(--pen-down,color-mix(in oklab,var(--accent) 88%,var(--ink)))}.ds-armed{box-shadow:0 0 0 2px var(--bg),0 0 0 4px color-mix(in oklab,var(--accent) 45%,var(--bg));font-weight:600}.ds-wait{align-items:center;display:inline-flex;gap:4px 6px}.ds-wait small{color:var(--muted);font-size:12px}.ds-held,.ds-held:hover{background:none;border-color:var(--line-strong);border-style:dashed;color:var(--muted);cursor:not-allowed}"
+		},
+		{
+			"name": "Hand-back Steps",
+			"kind": "custom",
+			"refersTo": "card",
+			"description": "What a hand-back of several moves asks, on one line of a card or a row: each step's number in a small Hairline ring, its few words in Ink with a file as code, the steps split by a Muted middle dot. Give the Go is the button after them, not a step.",
+			"html": "<p class=\"ds-hsteps\"><span class=\"ds-hn\">1</span> Pick a Choice <span class=\"ds-hsep\">·</span> <span class=\"ds-hn\">2</span> Keep or undo <code>package.json</code></p>",
+			"css": ".ds-hsteps{color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;font-size:12.5px;margin:2px 0}.ds-hsteps code{font-family:var(--mono);font-size:12px}.ds-hn{align-items:center;border:1px solid var(--line-strong);border-radius:9999px;box-sizing:border-box;display:inline-flex;font-size:11.5px;font-weight:600;height:1.25rem;justify-content:center;margin-right:2px;vertical-align:middle;width:1.25rem}.ds-hsep{color:var(--muted)}"
 		},
 		{
 			"name": "Mat",
@@ -1287,7 +2866,7 @@
 			"refersTo": "fold-button",
 			"description": "A column on Surface 2 with 5% of its Standing's hue and no edge: its mark, name, count pill and fold button over its cards, each on Paper with a Hairline and a 1px soft shadow; folded, only the head stays.",
 			"html": "<section class=\"ds-mat\" style=\"--h:var(--purple)\"><div class=\"ds-head\"><i class=\"ds-dot ds-q\"></i><h2>Queue</h2><i class=\"ds-n\">2</i><button class=\"ds-fold\" aria-expanded=\"true\" aria-label=\"Queue Features\"></button></div><div class=\"ds-lines\"><article class=\"ds-row\"><p class=\"ds-who\"><b>#42</b>Sign in with a passkey</p><p class=\"ds-say\">1st in line</p></article><article class=\"ds-row\"><p class=\"ds-who\"><b>#43</b>Export the audit log</p><p class=\"ds-say\">2nd in line</p></article></div></section><section class=\"ds-mat\" style=\"--h:var(--ink)\"><div class=\"ds-head\"><i class=\"ds-dot ds-mg\"></i><h2>Merged</h2><i class=\"ds-n\">5</i><button class=\"ds-fold\" aria-expanded=\"false\" aria-label=\"Merged Features\"></button></div></section>",
-			"css": ".ds-mat{background:color-mix(in oklab,var(--h) 5%,var(--surface-2));border:1px solid transparent;border-radius:10px;color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;margin-bottom:12px;padding:6px 6px 8px;width:300px}.ds-head{align-items:center;display:flex;gap:8px;min-height:28px;padding:0 2px}.ds-head h2{font-size:13px;font-weight:600;margin:0}.ds-dot{background:var(--h);border-radius:50%;flex:none;height:10px;width:10px}.ds-q{border-radius:2px}.ds-n{background:color-mix(in oklab,var(--h) 14%,var(--bg));border-radius:6px;box-sizing:border-box;color:color-mix(in oklab,var(--h) 62%,var(--ink));font-size:12px;font-style:normal;font-weight:600;line-height:18px;min-width:20px;padding:0 6px;text-align:center}.ds-fold{align-items:center;background:none;border:1px solid transparent;border-radius:6px;color:var(--muted);cursor:pointer;display:inline-flex;height:24px;justify-content:center;margin-left:auto;padding:0;width:24px;transition:border-color 120ms ease-out,color 120ms ease-out}.ds-fold:hover{background:var(--surface-3);color:var(--ink)}.ds-fold:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-fold:before{border:solid currentColor;border-width:0 1.5px 1.5px 0;content:'';height:6px;margin-top:-3px;transform:rotate(45deg);width:6px}.ds-fold[aria-expanded=false]:before{margin-top:0;transform:rotate(-45deg)}.ds-lines{display:grid;gap:6px;margin-top:4px}.ds-row{background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-card);padding:10px 12px;transition:border-color 120ms ease-out}.ds-row:hover{border-color:var(--line-strong)}.ds-row p{margin:0}.ds-who{font-size:13.5px;font-weight:600}.ds-who b{color:var(--muted);font-size:12px;font-weight:400;margin-right:6px}.ds-say{color:var(--muted);font-size:12px;margin-top:3px!important}.ds-mg{border-radius:0;mask:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5.4 4 8l4.5-6'/%3E%3C/svg%3E\") center/100% 100% no-repeat}"
+			"css": ".ds-mat{background:color-mix(in oklab,var(--h) 5%,var(--surface-2));border:1px solid transparent;border-radius:10px;color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;margin-bottom:12px;padding:6px 6px 8px;width:300px}.ds-head{align-items:center;display:flex;gap:8px;min-height:28px;padding:0 2px}.ds-head h2{font-size:13px;font-weight:600;margin:0}.ds-dot{background:var(--h);border-radius:50%;flex:none;height:10px;width:10px}.ds-q{border-radius:2px}.ds-n{background:color-mix(in oklab,var(--h) 14%,var(--bg));border-radius:6px;box-sizing:border-box;color:color-mix(in oklab,var(--h) 62%,var(--ink));font-size:12px;font-style:normal;font-weight:600;line-height:18px;min-width:20px;padding:0 6px;text-align:center}.ds-fold{align-items:center;background:none;border:1px solid transparent;border-radius:6px;color:var(--muted);cursor:pointer;display:inline-flex;height:24px;justify-content:center;margin-left:auto;padding:0;width:24px;transition:border-color 120ms ease-out,color 120ms ease-out}.ds-fold:hover{background:var(--surface-3);color:var(--ink)}.ds-fold:focus-visible{outline:2px solid var(--ring,var(--accent));outline-offset:1px}.ds-fold:before{border:solid currentColor;border-width:0 1.5px 1.5px 0;content:'';height:6px;margin-top:-3px;transform:rotate(45deg);width:6px}.ds-fold[aria-expanded=false]:before{margin-top:0;transform:rotate(-45deg)}.ds-lines{display:grid;gap:6px;margin-top:4px}.ds-row{background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-card);padding:10px 12px;transition:border-color 120ms ease-out}.ds-row:hover{border-color:var(--line-strong)}.ds-row p{margin:0}.ds-who{font-size:13.5px;font-weight:600}.ds-who b{color:var(--muted);font-size:12px;font-weight:400;margin-right:6px}.ds-say{color:var(--muted);font-size:12px;margin-top:3px!important}.ds-mg{border-radius:0;mask:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5.4 4 8l4.5-6'/%3E%3C/svg%3E\") center/100% 100% no-repeat}"
 		},
 		{
 			"name": "Building Row",
@@ -1333,9 +2912,9 @@
 			"name": "Drawer Move Box and Track",
 			"kind": "custom",
 			"refersTo": "move-box",
-			"description": "In the drawer: whose move it is on Surface 2, then where the Feature is among the six Standings.",
-			"html": "<div class=\"ds-move\"><p class=\"ds-who2\"><i></i>Nightjar's move</p><p>Builds it when a Slot is free.</p></div><ol class=\"ds-track\"><li class=\"ds-p\"><i></i>Shelf</li><li class=\"ds-here\" aria-current=\"step\"><i></i>Queue</li><li class=\"ds-a\"><i></i>Building</li><li class=\"ds-a\"><i></i>Waiting on you</li><li class=\"ds-a\"><i></i>Pull request</li><li class=\"ds-a\"><i></i>Merged</li></ol>",
-			"css": ".ds-move{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;padding:10px 14px;width:420px}.ds-move p{margin:4px 0}.ds-who2{align-items:center;display:flex;font-size:13.5px;font-weight:600;gap:6px;margin:0 0 2px!important}.ds-who2 i{background:var(--purple);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);height:10px;width:10px}.ds-track{display:flex;flex-wrap:wrap;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;gap:6px 16px;list-style:none;margin:10px 0 0;padding:0;width:420px}.ds-track li{align-items:center;color:var(--muted);display:inline-flex;gap:6px}.ds-track i{box-sizing:border-box;display:inline-block;height:12px;width:12px}.ds-p i{background:var(--built);border-radius:50%}.ds-here{color:var(--ink)!important;font-weight:600}.ds-here i{background:var(--accent);border-radius:2px;transform:rotate(45deg) scale(.85)}.ds-a i{border:1.5px dashed var(--muted);border-radius:50%}"
+			"description": "In the drawer: whose move it is, on 8% of Waiting on you's amber when it is the person's, its steps numbered with Give the Go last; then where the Feature is, five stages on one joined line.",
+			"html": "<div class=\"ds-move\"><h3 class=\"ds-who2\"><i></i>Your move: 1 step, then the Go</h3><ol class=\"ds-steps\"><li><b>1</b><div><p>Pick a Choice</p><button type=\"button\">Pick a Choice</button></div></li><li><b>2</b><div><p>Give the Go</p><small>The Go comes after the steps above.</small></div></li></ol></div><ol class=\"ds-track\"><li class=\"ds-p\"><i></i>Shelf</li><li class=\"ds-p\"><i></i>Queue</li><li class=\"ds-p\"><i></i>Building</li><li class=\"ds-here\" aria-current=\"step\"><i></i>Pull request<small>waiting on you</small></li><li class=\"ds-a\"><i></i>Merged</li></ol>",
+			"css": ".ds-move{background:color-mix(in oklab,var(--ask) 8%,var(--bg));border:1px solid color-mix(in oklab,var(--ask) 35%,var(--line));border-radius:8px;color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;padding:12px 16px;width:420px}.ds-move p{font-weight:600;margin:0}.ds-move small{color:var(--muted);font-size:12.5px}.ds-who2{align-items:center;display:flex;font-size:14px;font-weight:600;gap:8px;margin:0 0 12px}.ds-who2 i{background:var(--ask);border-radius:1px;height:9px;transform:rotate(45deg);width:9px}.ds-steps{display:grid;gap:12px;list-style:none;margin:0;padding:0}.ds-steps li{display:grid;gap:10px;grid-template-columns:24px 1fr}.ds-steps b{align-items:center;border:1px solid var(--muted);border-radius:50%;box-sizing:border-box;display:flex;font-size:12px;height:24px;justify-content:center;width:24px}.ds-steps div{padding-top:2px}.ds-steps button{background:var(--bg);border:1px solid var(--line-strong);border-radius:6px;color:var(--ink);font:500 12.5px var(--sans);height:28px;margin-top:8px;padding:0 10px}.ds-track{display:grid;font:12.5px/1.4 var(--sans);grid-template-columns:repeat(5,1fr);list-style:none;margin:16px 0 0;padding:0;width:420px}.ds-track li{color:var(--muted);position:relative}.ds-track li+li::before{border-top:1px solid var(--built);content:'';left:calc(-100% + 18px);position:absolute;right:calc(100% + 6px);top:6px}.ds-track .ds-a::before{border-top:1px dashed var(--line-strong)!important}.ds-track i{box-sizing:border-box;display:block;height:12px;margin-bottom:4px;width:12px}.ds-track small{color:color-mix(in oklab,var(--ask) 62%,var(--ink));display:block}.ds-p i{background:var(--built);border-radius:50%}.ds-here{color:var(--ink)!important;font-weight:600}.ds-here i{background:var(--accent);border-radius:2px;transform:rotate(45deg) scale(.85)}.ds-a i{border:1.5px dashed var(--muted);border-radius:50%}"
 		},
 		{
 			"name": "Logbook Entry",
@@ -1343,7 +2922,7 @@
 			"refersTo": "status-mark",
 			"description": "A Logbook list entry on hairlines; a dot marks a decision, a ring a Session, an amber disc with a bang a hand-over, a red ring with a cross a decision that did not pass.",
 			"html": "<ul class=\"ds-book\"><li><time>09:02</time>Go</li><li class=\"ds-ses\"><time>09:14</time><a href=\"#\">Session 57c06cd5</a></li><li class=\"ds-hand\"><time>09:33</time>Handed to a person</li><li class=\"ds-fl\"><time>09:41</time>Setup failed</li></ul>",
-			"css": ".ds-book{color:var(--ink);font:12.5px/1.4 var(--sans);list-style:none;margin:0;padding:0}.ds-book li{border-top:1px solid var(--line);padding:8px 0 8px 24px;position:relative}.ds-book li:first-child{border-top:0}.ds-book li:before{background:var(--gray);border-radius:50%;box-sizing:border-box;content:'';height:6px;left:4px;position:absolute;top:14px;width:6px}.ds-book time{color:var(--muted);font-size:12px;margin-right:8px}.ds-book a{color:inherit;text-underline-offset:2px}.ds-book a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-ses:before{background:none!important;border:1.5px solid var(--gray);height:10px!important;left:2px!important;top:15px!important;width:10px!important}.ds-hand:before{background:linear-gradient(var(--on-fill),var(--on-fill)) 6px 3px/2px 5px no-repeat,linear-gradient(var(--on-fill),var(--on-fill)) 6px 9px/2px 2px no-repeat,var(--ask)!important;height:14px!important;left:0!important;top:10px!important;width:14px!important}.ds-fl:before{background:linear-gradient(45deg,transparent 44%,var(--fault) 44% 56%,transparent 56%),linear-gradient(-45deg,transparent 44%,var(--fault) 44% 56%,transparent 56%)!important;border:1.5px solid var(--fault);height:14px!important;left:0!important;top:10px!important;width:14px!important}"
+			"css": ".ds-book{color:var(--ink);font:12.5px/1.4 var(--sans);list-style:none;margin:0;padding:0}.ds-book li{border-top:1px solid var(--line);padding:8px 0 8px 24px;position:relative}.ds-book li:first-child{border-top:0}.ds-book li:before{background:var(--gray);border-radius:50%;box-sizing:border-box;content:'';height:6px;left:4px;position:absolute;top:14px;width:6px}.ds-book time{color:var(--muted);font-size:12px;margin-right:8px}.ds-book a{color:inherit;text-underline-offset:2px}.ds-book a:focus-visible{outline:2px solid var(--ring,var(--accent));outline-offset:1px}.ds-ses:before{background:none!important;border:1.5px solid var(--gray);height:10px!important;left:2px!important;top:15px!important;width:10px!important}.ds-hand:before{background:linear-gradient(var(--on-fill),var(--on-fill)) 6px 3px/2px 5px no-repeat,linear-gradient(var(--on-fill),var(--on-fill)) 6px 9px/2px 2px no-repeat,var(--ask)!important;height:14px!important;left:0!important;top:10px!important;width:14px!important}.ds-fl:before{background:linear-gradient(45deg,transparent 44%,var(--fault) 44% 56%,transparent 56%),linear-gradient(-45deg,transparent 44%,var(--fault) 44% 56%,transparent 56%)!important;border:1.5px solid var(--fault);height:14px!important;left:0!important;top:10px!important;width:14px!important}"
 		},
 		{
 			"name": "Fleet Line",
@@ -1351,7 +2930,15 @@
 			"refersTo": "status-mark",
 			"description": "A Feature in play on the Fleet: its latest Build's mark and words, id with a faint underline as the Tracker link, title, its Builds as a run of marks, its Standing where it says more than the state, when, cost. Only a line that needs the person is washed: a Failed one in Fault Red, the rest in Waiting on you Amber, and a Failed or Handed back line keeps its 32px with a reason row under it on the same wash: the Cause in semibold, the reason in Ink to two lines, the Cause's move in Muted on a line of its own beneath it. Over it, the strip's switches are Hairline chips and More filters a chip with a chevron.",
 			"html": "<div class=\"ds-fleet\"><details class=\"ds-more\"><summary>More filters</summary></details><table><tbody><tr data-l=\"failed\"><td><i class=\"ds-b ds-bf\"></i>Failed</td><td class=\"ds-id\">#271</td><td><a href=\"#\">Bulk edit</a></td><td>Pull request</td><td class=\"ds-num\">$7.40</td></tr><tr data-l=\"failed\" class=\"ds-why\"><td colspan=\"2\"></td><td colspan=\"3\"><small><b>Stranded:</b> the run that took it ended without an outcome</small><small class=\"ds-move\">See what the last run left, then give the Go again.</small></td></tr><tr data-l=\"handed\"><td><i class=\"ds-b ds-bh\"></i>Handed back</td><td class=\"ds-id\">#264</td><td><a href=\"#\">SSO</a></td><td>Waiting on you</td><td class=\"ds-num\">$3.40</td></tr><tr data-l=\"handed\" class=\"ds-why\"><td colspan=\"2\"></td><td colspan=\"3\"><small><b>Review not satisfied:</b> Its Review still asks for changes.</small><small class=\"ds-move\">Settle what the Review left open on the pull request, or merge it as it stands.</small></td></tr><tr><td><i class=\"ds-b ds-bq\"></i>Queued</td><td class=\"ds-id\">#275</td><td><a href=\"#\">Saved filters v2</a></td><td>Queue</td><td class=\"ds-num\"></td></tr></tbody></table></div>",
-			"css": ".ds-fleet{color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;width:680px}.ds-more>summary{align-items:center;border:1px solid var(--line);border-radius:9999px;color:var(--muted);cursor:pointer;display:inline-flex;font-size:12.5px;gap:6px;list-style:none;margin-bottom:8px;min-height:24px;padding:1px 10px}.ds-more>summary::-webkit-details-marker{display:none}.ds-more>summary:hover{background:var(--surface-2)}.ds-more>summary:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-more>summary::after{border:solid currentColor;border-width:0 1.5px 1.5px 0;content:'';height:5px;margin-top:-3px;transform:rotate(45deg);width:5px}.ds-fleet table{border-collapse:collapse;width:100%}.ds-fleet td{border-bottom:1px solid var(--line);height:32px;padding:0 8px;white-space:nowrap}.ds-fleet tr:hover{background:var(--surface-2)}.ds-fleet tr[data-l]{--pw:var(--ask);background:color-mix(in oklab,var(--pw) var(--wash),var(--bg))}.ds-fleet tr[data-l=failed]{--pw:var(--fault)}.ds-fleet tr[data-l=failed] td:first-child{color:var(--fault)}.ds-fleet tr[data-l]:hover{background:color-mix(in oklab,var(--pw) var(--wash-strong),var(--bg))}.ds-fleet a{color:var(--ink)}.ds-fleet small{color:var(--muted);font-size:12px;margin-left:6px}.ds-id{text-decoration:underline 1px color-mix(in oklab,var(--ink) 30%,var(--bg));text-underline-offset:3px}.ds-fleet tr:has(+.ds-why) td{border-bottom:0}.ds-fleet tr.ds-why td{height:auto;padding:0 8px 7px;white-space:normal}.ds-fleet tr.ds-why small{color:var(--ink);margin-left:0}.ds-fleet tr.ds-why small{display:block}.ds-fleet tr.ds-why small.ds-move{color:var(--muted)}.ds-fleet tr.ds-why b{font-weight:600}.ds-num{text-align:right}.ds-b{background:var(--bh);display:inline-block;height:10px;margin-right:8px;mask:var(--glyph) center/100% 100% no-repeat;vertical-align:-1px;width:10px}.ds-bf{--bh:var(--fault);--glyph:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M2 2l6 6M8 2 2 8'/%3E%3C/svg%3E\")}.ds-bh{--bh:var(--ask);--glyph:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 1.6 1.2 3.7l2 2.1M1.4 3.7H6a2.6 2.6 0 0 1 0 5.2H3.6'/%3E%3C/svg%3E\")}.ds-bq{--bh:var(--purple);--glyph:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='black'%3E%3Ccircle cx='1.6' cy='5' r='1.2'/%3E%3Ccircle cx='5' cy='5' r='1.2'/%3E%3Ccircle cx='8.4' cy='5' r='1.2'/%3E%3C/svg%3E\")}"
+			"css": ".ds-fleet{color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;width:680px}.ds-more>summary{align-items:center;border:1px solid var(--line);border-radius:9999px;color:var(--muted);cursor:pointer;display:inline-flex;font-size:12.5px;gap:6px;list-style:none;margin-bottom:8px;min-height:24px;padding:1px 10px}.ds-more>summary::-webkit-details-marker{display:none}.ds-more>summary:hover{background:var(--surface-2)}.ds-more>summary:focus-visible{outline:2px solid var(--ring,var(--accent));outline-offset:1px}.ds-more>summary::after{border:solid currentColor;border-width:0 1.5px 1.5px 0;content:'';height:5px;margin-top:-3px;transform:rotate(45deg);width:5px}.ds-fleet table{border-collapse:collapse;width:100%}.ds-fleet td{border-bottom:1px solid var(--line);height:32px;padding:0 8px;white-space:nowrap}.ds-fleet tr:hover{background:var(--surface-2)}.ds-fleet tr[data-l]{--pw:var(--ask);background:color-mix(in oklab,var(--pw) var(--wash),var(--bg))}.ds-fleet tr[data-l=failed]{--pw:var(--fault)}.ds-fleet tr[data-l=failed] td:first-child{color:var(--fault)}.ds-fleet tr[data-l]:hover{background:color-mix(in oklab,var(--pw) var(--wash-strong),var(--bg))}.ds-fleet a{color:var(--ink)}.ds-fleet small{color:var(--muted);font-size:12px;margin-left:6px}.ds-id{text-decoration:underline 1px color-mix(in oklab,var(--ink) 30%,var(--bg));text-underline-offset:3px}.ds-fleet tr:has(+.ds-why) td{border-bottom:0}.ds-fleet tr.ds-why td{height:auto;padding:0 8px 7px;white-space:normal}.ds-fleet tr.ds-why small{color:var(--ink);margin-left:0}.ds-fleet tr.ds-why small{display:block}.ds-fleet tr.ds-why small.ds-move{color:var(--muted)}.ds-fleet tr.ds-why b{font-weight:600}.ds-num{text-align:right}.ds-b{background:var(--bh);display:inline-block;height:10px;margin-right:8px;mask:var(--glyph) center/100% 100% no-repeat;vertical-align:-1px;width:10px}.ds-bf{--bh:var(--fault);--glyph:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M2 2l6 6M8 2 2 8'/%3E%3C/svg%3E\")}.ds-bh{--bh:var(--ask);--glyph:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 1.6 1.2 3.7l2 2.1M1.4 3.7H6a2.6 2.6 0 0 1 0 5.2H3.6'/%3E%3C/svg%3E\")}.ds-bq{--bh:var(--purple);--glyph:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='black'%3E%3Ccircle cx='1.6' cy='5' r='1.2'/%3E%3Ccircle cx='5' cy='5' r='1.2'/%3E%3Ccircle cx='8.4' cy='5' r='1.2'/%3E%3C/svg%3E\")}"
+		},
+		{
+			"name": "Setting Row and Save Bar",
+			"kind": "custom",
+			"refersTo": "button",
+			"description": "One of Your settings on the Settings page: its name over its key, a field with its unit, where the value comes from and one Muted line; under the rows, the Save bar, the changes at its left and Undo and Save at its right, under a Hairline Strong edge.",
+			"html": "<div class=\"ds-set\"><div class=\"ds-row\"><div><b>Daily limit</b><code>dailyUsd</code></div><div><span>$</span><input aria-label=\"Daily limit\" value=\"80\"><em>set by you</em><small>default $60</small><p>The estimated spend per local day in a repo at which a run pauses.</p></div></div><div class=\"ds-save\"><span><b>Daily limit</b> $60 → $80</span><button>Save</button></div></div>",
+			"css": ".ds-set{color:var(--ink);font:13px/1.4 var(--sans);width:640px}.ds-row{border-top:1px solid var(--line);display:grid;gap:24px;grid-template-columns:12rem 1fr;padding:10px 0}.ds-row code{color:var(--muted);display:block;font-size:12px}.ds-row input{background:var(--bg);border:1px solid var(--line-control);border-radius:6px;color:var(--ink);font:inherit;height:28px;margin:0 6px;padding:0 8px;width:6rem}.ds-row input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-row em{font-size:12px;font-style:normal;font-weight:600;margin-left:6px}.ds-row small{color:var(--muted);font-size:12px;margin-left:4px}.ds-row p{color:var(--muted);font-size:12.5px;margin:4px 0 0}.ds-save{align-items:center;border-top:1px solid var(--line-strong);display:flex;justify-content:space-between;padding:10px 0}.ds-save button{background:var(--bg);border:1px solid var(--ink);border-radius:6px;color:var(--ink);font:600 12.5px var(--sans);height:28px;padding:0 10px}.ds-save button:hover{background:var(--surface-2)}.ds-save button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
 		}
 	],
 	"narrative": {
@@ -1377,7 +2964,7 @@
 			},
 			{
 				"name": "The Marks Carry State Rule",
-				"body": "A Standing is told by its 14px mark, its hue and its words, not by a washed region: Mats are columns on Surface 2, cards and rows sit on Paper, a Table row is Paper with its group's head on Surface 2. Colour is wayfinding, never a wash that owns a region: a Mat's field takes 5% of its hue over Surface 2, a Table group head the `--wash` of its hue, and every count (`.tally`, `.gn`) is a 6px-radius pill on its hue's 14% wash with the figure in the hue drawn 62% toward Ink, at least 6:1 in both schemes. Only Waiting on you keeps a full field of its hue (its Mat and the Overview's Waiting on you section; Your move keeps the amber on its band's mark and count), as it is the person's move; the Fleet's Failed and Handed back lines and the Measures lead keep their faint wash as the state they report.",
+				"body": "A Standing is told by its 14px mark, its hue and its words, not by a washed region: Mats are columns on Surface 2, cards and rows sit on Paper, a Table row is Paper with its group's head on Surface 2. Colour is wayfinding, never a wash that owns a region: a Mat's field takes 5% of its hue over Surface 2, a Table group head the `--wash` of its hue, and every count (`.tally`, `.gn`) is a 6px-radius pill on its hue's 14% wash with the figure in the hue drawn 62% toward Ink, at least 6:1 in both schemes. Only Waiting on you keeps a full field of its hue (its Mat and the Overview's Waiting on you section; Your move keeps the amber on its band's mark and count), and the drawer's box an 8% wash of it, as it is the person's move; the Fleet's Failed and Handed back lines and the Measures lead keep their faint wash as the state they report.",
 				"section": "colors"
 			},
 			{
@@ -1385,17 +2972,27 @@
 				"body": "The sidebar's foot holds one segmented switch, System, Light and Dark, each an icon button with its word for a screen reader, 44px square to a finger (a coarse pointer); System follows the machine's scheme, the others hold one, kept in the browser as `nightjar-theme` and set by the head's one script (src/browser/theme.ts) before the body is drawn. A held theme's tokens are the scheme's, word for word (`:root[data-theme]`), which a spec holds."
 			},
 			{
+				"name": "The Two Looks Rule",
+				"body": "The sidebar's foot holds a second segmented switch, before the theme switch: Quiet, which is all of this file, Dusk 2 (the rule after this one), and Dusk, the showcase page's and the docs site's world on the same page (ADR 0063, src/styles/dusk.css), each said in words, kept in the browser as `nightjar-look`. Dusk changes tokens (`dusk-light` and `dusk-dark` above), typefaces (Schibsted Grotesk and Fragment Mono) and weights (the mark 900, a page's heads 800, the filled button 700), never markup, sizes, spacing or a mark's shape. The Canvas is the pink evening or the oxblood night. Butter yellow (`--lit`) is the lit window: the current entry, Your move's icon tile and count while it holds a row, the search result the keyboard is on and the pressed choice of a segmented switch (the look, the theme, a period, a Table or Map view). A filter's pressed chip is no switch and keeps its Surface 3 fill, and the open view's icon tile keeps its wash, so butter on the page's own panel says what waits on the person; what stands on it takes the `--lit-*` inks in both schemes. The factory's blue (`--pen`) fills Give the Go and Send. The state hues keep their meanings; the places' icons share one ink. The focus ring (`--ring`) is the ink of what is around the control, white on the factory's wall, never the ink on a lit window. In light the surfaces are a pale mauve, not pink, so a red wash still means a fault. From 1100px wide the sidebar's foot is the factory's blue wall under its roof, with the nightjar awake while Nightjar builds and asleep while it does not, before the sun in light and the moon in dark; the run header says the same in words. The wall stands alone where the roof would take an entry's room (below 700px of height, 900px with a Repos list, more for a coarse pointer) and in forced colors, and the Handbook's foot stays plain. Below 1100px the top bar stands on a 3px blue roofline. Figures are tabular only on a ticking clock and a line's number, as this face's tabular figures put holes in an amount and in a sentence.",
+				"section": "colors"
+			},
+			{
+				"name": "The Site's Own Look Rule (Dusk 2)",
+				"body": "The look switch's third choice is Dusk with the site's sizes, spacing and shapes on it as well as its colours (ADR 0068, src/styles/dusk2.css). dusk.css is written for both looks (`[data-look^=\"dusk\"]`), so everything the Two Looks Rule says of Dusk's hues, faces, lit window and factory holds here; dusk2.css adds only what differs, and no markup. Its colours are `dusk2-light` and `dusk2-dark` above, laid over Dusk's: the surfaces are the site's pink tint rather than mauve. The `--space` and `--text` steps keep their names and take the site's sizes (`spacing-dusk2`, `type-scale-dusk2`): 15px text, 17px Articles, a 44px page head and a 52px Article title. The sidebar and a page's head are one sky, square, with no inset panel; a hue on the sky takes its `--sky-*` step. View names, Article titles and Today's heads are 900, other heads 800. A table's head stands on a 3px rule in Ink, as do Today's family names. A button has a 2px edge and bold words, and which one is filled stays the One Filled Button Rule's. A Your move row puts its buttons under its advice below 1240px of window, and at any width when its Give the Go is held (`.go-wait`). A count is a pill, and a filter's pressed chip is filled in Ink. Waiting on you's pane is the lit field (`--lit-field`, with the `--field-*` hues on it), and a wash that Quiet draws in amber is half lit (`--half-lit`), so butter still says what waits on the person. The sidebar is 264px. The roof gives way below 780px of height, 1000px with a Repos list, more for a coarse pointer. A map keeps Quiet's text sizes, as its boxes are measured for them. Every control is still 44px to a finger.",
+				"section": "colors"
+			},
+			{
 				"name": "The One Filled Button Rule",
-				"body": "Give the Go, the one action that starts work, is the page's only filled button: the Indigo accent with `on-accent` text (6:1 in both schemes); every other action is an outlined button on Paper. The accent also draws the mark's crescent tile and the Workflows entry's icon, and nothing decorative.",
+				"body": "Give the Go, the one action that starts work, is the page's only button in the Indigo accent, in one look on every view: an accent edge and accent words at rest (`.act.go`), filled with `on-accent` text (6:1 in both schemes) only where giving it is all that is left to do (`data-alone`: a Passing fault, the Session page's head), so a filled button always means just press this. Asking for its second press it is filled with a 2px accent ring (`data-armed`), never the Fault red a Stop or a Take over asks in, as starting work is no danger; Make this the Feature asks the same way. Where the page cannot write to the Tracker it is a link in the same look that says where it leads (\"Give the Go on GitHub\"). Every other action is an outlined button on Paper. The accent also draws the mark's crescent tile and the Workflows entry's icon, and nothing decorative.",
 				"section": "colors"
 			},
 			{
 				"name": "The Drawn Icon Rule",
-				"body": "The sidebar's entries and the theme switch carry 16px line icons on one 1.5 stroke, drawn as CSS masks, so the markup stays the entry's words. Each place has a hue of its own, so the eye finds it by colour as well as by name: Today Orange, Board Blue, Table Teal, Overview Purple, Fleet Green, Measures Rose, Survey Brown, Workflows the accent, the Changelog Purple (a page with three lines), the Tracker Teal and Pull requests Rose (the `nav-*` tokens, each at least 3:1 on the Canvas and on its own wash in both schemes); the current entry takes a wash of its own hue (`--nav-wash`, 14% light and 18% dark, over the Canvas) under Ink words. The Repos and the theme switch's icons stay Muted, as the Repos are many and the switch is a control. The pattern holds wherever a place is named, from the same `--ico-*` drawings and `nav-*` hues (`[data-place]`): the open view's head in the run header (`.view-head`: its 16px icon on a 24px tile of its hue's wash, its name in 14px semibold, a Line Strong slash, then the repo), the start of a page's trail, the title of its How this works, and a link that opens it, as \"Open pull request\" (Pull requests' Rose) and Answer or Open on the Tracker (the Tracker's Teal), each a 14px icon before its words. The hues are line drawings, never the filled marks that say a state, so a count's amber diamond still says Waiting on you alone; the mark is the app icon's crescent cut from a tile in the accent. No emoji or glyph stands in for an icon."
+				"body": "The sidebar's entries and the theme switch carry 16px line icons on one 1.5 stroke, drawn as CSS masks, so the markup stays the entry's words. Each place has a hue of its own, so the eye finds it by colour as well as by name: Today Orange, Board Blue, Table Teal, Overview Purple, Fleet Green, Measures Rose, Survey Brown, Workflows the accent, the Changelog Purple (a page with three lines), Settings Blue (two sliders), the Tracker Teal and Pull requests Rose (the `nav-*` tokens, each at least 3:1 on the Canvas and on its own wash in both schemes); the current entry takes a wash of its own hue (`--nav-wash`, 14% light and 18% dark, over the Canvas) under Ink words. The Repos and the theme switch's icons stay Muted, as the Repos are many and the switch is a control. The pattern holds wherever a place is named, from the same `--ico-*` drawings and `nav-*` hues (`[data-place]`): the open view's head in the run header (`.view-head`: its 16px icon on a 24px tile of its hue's wash, its name in 14px semibold, a Line Strong slash, then the repo), the start of a page's trail, the title of its How this works, and a link that opens it, as \"Open pull request\" (Pull requests' Rose) and Answer or Open on the Tracker (the Tracker's Teal), each a 14px icon before its words. The hues are line drawings, never the filled marks that say a state, so a count's amber diamond still says Waiting on you alone; the mark is the app icon's crescent cut from a tile in the accent. No emoji or glyph stands in for an icon."
 			},
 			{
 				"name": "The Flat Rows Rule",
-				"body": "Today's lists (Your move, Building, Done) are flat rows, as Linear lists issues: no box, radius or shadow round a list. Each band's head leads with its icon on a 28px tile of its hue's 14% wash (Your move Waiting on you's diamond in amber, Done a tick in Built green, Building the Building mark's half ring in blue). Your move groups its rows into Cause families (`CAUSE_FAMILIES`, src/cause.ts), each a head over a Hairline: a 14px line icon on a 22px tile of the family's wash, the name in Ink semibold and the count pill in the family's hue. A family takes one hue of the state set: Answer or decide amber (`--ask`), Fix the code Fault red, Fix the machine blue, Held for safety purple, Cause unknown grey. Each Feature is one row of its Cause's own 16px line icon in the family's hue, its id, title and the Cause's label in the hue drawn 62% toward Ink (weight 500), split from the next row by a Hairline; the Cause's move follows its label in Muted at 12.5px (`.cmove`), one line cut with an ellipsis and whole in the line's tooltip, so what to do is read without a tooltip a touch screen or the keyboard never shows (Laws of UX: Cognitive Load); a sentence of the Feature's own (the Features it waits on, a Cause unknown's recorded reason) is said, in Ink, in place of the label and move. Each Cause's icon is a shape of its own within its family, since the family's hue cannot tell two apart: Ticket to fix is a checklist of two boxes, so it never reads as Note to read's page with lines. Its actions are quiet text buttons in Muted at the right, shown at rest, as acting is what the band is for and a button found only by hovering each row is no button (Pareto Principle); on a phone the icon and title take the first line, the Cause the second and its actions the third, every action a 44px target. Only Give the Go stays filled. A row gives no Open the Feature: a click anywhere on it but its links and buttons opens the drawer, with a pointer cursor, so the target is the whole row its hover fill shows (Fitts's Law); its title is the button the keyboard reaches."
+				"body": "Today's lists (Your move, Building, Done) are flat rows, as Linear lists issues: no box, radius or shadow round a list. Each band's head leads with its icon on a 28px tile of its hue's 14% wash (Your move Waiting on you's diamond in amber, Done a tick in Built green, Building the Building mark's half ring in blue). Your move groups its rows into Cause families (`CAUSE_FAMILIES`, src/cause.ts), each a head over a Hairline: a 14px line icon on a 22px tile of the family's wash, the name in Ink semibold and the count pill in the family's hue. A family takes one hue of the state set: Answer or decide amber (`--ask`), Fix the code Fault red, Fix the machine blue, Held for safety purple, Cause unknown grey. Each Feature is one row of its Cause's own 16px line icon in the family's hue, its id, title and the Cause's label in the hue drawn 62% toward Ink (weight 500), split from the next row by a Hairline; the Cause's move follows its label in Muted at 12.5px (`.cmove`), wrapped onto a second line rather than cut, so what to do is read without a tooltip a touch screen or the keyboard never shows (Laws of UX: Cognitive Load); a sentence of the Feature's own (the Features it waits on, a Cause unknown's recorded reason) is said, in Ink, in place of the label and move. Each Cause's icon is a shape of its own within its family, since the family's hue cannot tell two apart: Ticket to fix is a checklist of two boxes, so it never reads as Note to read's page with lines. Its actions are quiet text buttons in Muted at the right, shown at rest, as acting is what the band is for and a button found only by hovering each row is no button (Pareto Principle); on a phone the icon and title take the first line, the Cause the second and its actions the third, every action a 44px target. Open pull request comes before Give the Go, which is always last, so the same button stands in the same place on every row. A Fix the machine head ends with one Give the Go for all the Features a Cause holds, where it holds more than one (`.cfhead`). A row gives no Open the Feature: a click anywhere on it but its links and buttons opens the drawer, with a pointer cursor, so the target is the whole row its hover fill shows (Fitts's Law); its title is the button the keyboard reaches. Not building, the group after the families, wears the Answer or decide head and names each item with the Go that a run will not build. Its rows (`.yrow[data-not-building]`) open no drawer, so they take no pointer cursor and no hover fill, their title is a link to the item on the Tracker, and their reason and fix wrap in Ink instead of ending in an ellipsis, as nowhere else on the page holds the rest. A list that could not be read, or that the Tracker cannot give whole, says so in Muted under the head, never as an empty group. Not building, the group after the families, wears the Answer or decide head and names each item with the Go that a run will not build. Its rows (`.yrow[data-not-building]`) open no drawer, so they take no pointer cursor and no hover fill, their title is a link to the item on the Tracker, and their reason and fix are in Ink, as nowhere else on the page holds them. The band's count adds them, so it is the sum of the counts under it. A list that could not be read, or that the Tracker cannot give whole, says so in Muted under the head, never as an empty group."
 			},
 			{
 				"name": "The Help Not Legends Rule",
@@ -1454,11 +3051,15 @@
 			},
 			{
 				"name": "The First Line Says What You Must Do Rule",
-				"body": "A Feature handed back for its Review answers two questions in its Standing box, in this order: what is the person's to do, and how. Its headline is the box's heading (`h2.lb-head`, `--text-xl`): the Build state small and muted (`.lb-state`), then the task in weight on a line of its own (`.lb-task`): \"Pick a Choice for 1 Open issue\" where a person's issue is open, \"Give the Go so a Session fixes 2 Open issues\" where only a Session's are, else the Build's own reason. Everything under it serves that line and is said once: one Muted line of facts (`.lb-facts`: the pull request by its number with its Rose mark, the Review rounds, this run's Review cost as a fact and never a forecast, and How this works); the Open issues by who clears them, a person's under the \"For you to settle\" heading as a numbered checklist (`.lb-list`: a Paper box, a Hairline between rows, every one listed and none folded, as each needs its answer), one row open at a time (an exclusive accordion, at first the first still to pick, on a faint accent wash); each closed row is its number in a ring (`.lb-ix`, dashed where the issue has no Choices, Built-filled with a drawn check once sent), its axis and text on one line (two on a phone), and its standing at the right (`.lb-st`: muted \"To pick\" or \"Reply in its thread\", accent \"B picked, not sent\", Built \"Sent: B\"); open, it shows its file, its lettered Choices (`.lb-picks`, the Review's one marked \"recommended\") and its reply line (`.lb-reply`: the thread or Decision linked, the letters to write as code, the recommended Decision pick to copy), or, where the page posts picks (ADR 0054), its form (`.lb-answer`): each Choice a whole row to press with its radio and none picked, a note that shows once a Choice is picked, and the way to write it by hand under it; one Send under the list (`.lb-sendall`) posts every pick at once, outlined and disabled until something is picked and filled then, its label counting them (\"Send 2 replies\"); while they go out each row sent reads accent \"Sending B…\" with an Accent arc turning round its ring (still under reduced motion, the ring Accent), its form disabled, the button \"Sending…\" and the line beside it \"Sending 3 replies to the pull request… 1 of 3 sent\", each row turning Built as its reply lands; what it posted beside it (the step it completes turns its number into a drawn check in the Built hue, `.lb-sent`); the account that posts it is said once, in the move's reply step; a Session's folded (`.lb-more`) as Give the Go hands them on; whether the branch moved since, under the issues it may have fixed. The group's words carry who clears an issue and no hue is added; the merged fold (`.lb-was`), one list, says it of each in muted small ink. The Board's Answer link is left out of it, as the reply lines link where to reply. Every sentence in it is true of the Feature now: it promises no run that will not come (no Conflict fix runs while a Feature waits on the person, and no Feedback round starts from picks once the pull request has had its automatic ones) and reads the Go from the Tracker, never from what the page offers. A hand-back recorded without Open issues keeps its headline, and a Build handed back for anything but its Review keeps its one line."
+				"body": "A Feature handed back for its Review answers two questions in its Standing box, in this order: what is the person's to do, and how. Its headline is the box's heading (`h2.lb-head`, `--text-xl`): the Build state small and muted (`.lb-state`), then the task in weight on a line of its own (`.lb-task`): \"Pick a Choice for 1 Open issue\" where a person's issue is open, \"Give the Go so a Session fixes 2 Open issues\" where only a Session's are, else the Build's own reason. Everything under it serves that line and is said once: one Muted line of facts (`.lb-facts`: the pull request by its number with its Rose mark, the Review rounds, this run's Review cost as a fact and never a forecast, and How this works); the Open issues by who clears them, a person's under the \"For you to settle\" heading as a numbered checklist (`.lb-list`: a Paper box, a Hairline between rows, every one listed and none folded, as each needs its answer), one row open at a time (an exclusive accordion, at first the first still to pick, on a faint accent wash); each closed row is its number in a ring (`.lb-ix`, dashed where the issue has no Choices, Built-filled with a drawn check once sent), its axis and text on one line (two on a phone), and its standing at the right (`.lb-st`: muted \"To pick\" or \"Reply in its thread\", accent \"B picked, not sent\", Built \"Sent: B\"); open, it shows its file, its lettered Choices (`.lb-picks`, the Review's one marked \"recommended\") and its reply line (`.lb-reply`: the thread or Decision linked, the letters to write as code, the recommended Decision pick to copy), or, where the page posts picks (ADR 0054), its form (`.lb-answer`): each Choice a whole row to press with its radio and none picked, a note that shows once a Choice is picked, and the way to write it by hand under it; one Send under the list (`.lb-sendall`) posts every pick at once, outlined and disabled until something is picked and filled then, its label counting them (\"Send 2 replies\"); while they go out each row sent reads accent \"Sending B…\" with an Accent arc turning round its ring (still under reduced motion, the ring Accent), its form disabled, the button \"Sending…\" and the line beside it \"Sending 3 replies to the pull request… 1 of 3 sent\", each row turning Built as its reply lands; what it posted beside it (the step it completes turns its number into a drawn check in the Built hue, `.lb-sent`); the account that posts it is said once, in the move's reply step; a Session's folded (`.lb-more`) as Give the Go hands them on; whether the branch moved since, under the issues it may have fixed. The group's words carry who clears an issue and no hue is added; the merged fold (`.lb-was`), one list, says it of each in muted small ink. The Board's Answer link is left out of it, as the reply lines link where to reply. Every sentence in it is true of the Feature now: it promises no run that will not come (no Conflict fix runs while a Feature waits on the person, and no Feedback round starts from picks once the pull request has had its automatic ones) and reads the Go from the Tracker, never from what the page offers. A hand-back recorded without Open issues keeps its headline, and a Build handed back for anything but its Review keeps its one line, but for a lone Tripwire, which takes the steps banner (The Steps Before The Go Rule)."
 			},
 			{
 				"name": "The One Button Rule",
 				"body": "The box ends with \"Your move\" (`.lb-move`, a heading under a Hairline in its hue's edge): numbered steps in the order they are done (`ol.lb-steps`, each number in a small Hairline ring, a lone step unnumbered), each its name over, in the muted ink, small, the one line that says what it starts (`reviewChoices` and `GO_AFTER_REPLY`, src/review-choices.ts, the one place their words are), and the other ways folded under \"Other ways to finish it\". The steps: reply, where a person's issue is open; merge the base in, led by the conflict chip, where the draft conflicts; then Give the Go. Give the Go is the only button, where the Fleet offers it, as the page writes only Signals; after a reply step it is drawn outlined (`.lb-after`, its edge at least 3:1 on the page), its line starts \"Once you have replied\" and its second press asks \"Replied? Press again\", since a Go before the reply raises the same issue again. Where a `--watch` run is on and every person's issue has Choices, the last step says Nightjar takes it from there and no button is drawn, as the picks start a Feedback round by themselves. Where the page offers no button its step says why: the Go is on already (a small \"on\" pill), or the page cannot write to the Tracker and the name links to the Feature there with the Tracker's Teal mark."
+			},
+			{
+				"name": "The Steps Before The Go Rule",
+				"body": "A hand-back that asks more than one move (Hand-back steps, docs/adr/0066) says them all, numbered in the order they are done, with Give the Go last. A hand-back of one step looks as it always has, but for a lone Tripwire on the Feature page: it takes the banner below, whose step holds its two calls. On a card of Today, the Board and the Table the steps are one line after the first step's Cause label (`.hsteps`: each number in a small Hairline ring, `.hn`, its few words in Ink with a file as code, the steps split by a Muted middle dot), in place of the Cause's move on Today's row; the card stays in its first step's family and Your move counts it once. \"Pick a Choice\" leads its actions wherever a step is a Review question, and the Go comes after the other acts, held while a question or a Tripwire step is open: an outlined button on a dashed Muted edge that is never pressed and never hidden (`.go-held`), its reason in Muted words beside it (\"Pick a Choice first\", `.go-why`). The Feature page's banner (`.lb-has-steps`) heads with what is left (\"Waiting on you: 2 steps, then the Go\", or \"Ready for the Go\"), lists the steps as the checklist's rows (`.lb-hsteps`, the first still to do open), each opening where it is acted on (a Review's issues with their Choices, a Tripwire's files as links to their change on the pull request, `.lb-files`), a step the page knows done turning its number into the Built check (an issue picked on the Code host rather than here reads \"Picked on the pull request\"), and ends with \"Then the Go\", the button held with its reason in the same way while a step before it is open. Under each guarded file's link are its two calls, \"Keep this change\" and \"Undo it\" (`.lb-calls`): outlined buttons side by side on a Hairline edge, neither filled, as the Go is the box's one button to end on; the one pressed takes the accent as its edge, an inset 1px ring and its words, in semibold, and either can be pressed again to change the call. A line of muted small ink under them (`.lb-note`) says who called it and what follows, and the step's own line (`.lb-said`) what the last press did, in the ink, or why it was not saved, in Fault. A kept Tripwire is a step done, with the Built check. One to undo is asked, not done (`data-step=\"asked\"`): it keeps its number, its ring dashed, and its standing reads \"Undo on the next build\" in the accent, semibold, until the build lands the undo, so the wait is said in words and in shape and never by hue alone. A Give the Go for a whole Cause leaves such a Feature out, and its own Go is never filled."
 			},
 			{
 				"name": "The Merged Leads Rule",
@@ -1479,7 +3080,11 @@
 			},
 			{
 				"name": "The Two Line Pull Request Rule",
-				"body": "A Pull request row, on the Board and in Today's Done, is its id and title, then one line in Muted of its draft or published mark (`.prk`), the one worst fact the Code host gave with its own mark, hue and words (`.pf`, as the Table marks it) and how long ago it opened (`2h ago`, the exact time in its tooltip), set apart by 12px and no separator, with Open pull request under them as a plain underlined link (`a.act.plain`); in Today's Done the link stands on the state's line as a Merged row's does, in the same words (`pull request`), so every Done row puts it in one place. Who moves next shows only when it is Nightjar. Its runs, time and cost, Tickets, Steps bar and cost split are in the drawer (`.pullfacts`). A Feature handed back with its pull request open (`.entry.pull.handed`, ADR 0042) leads with Waiting on you's 8px amber diamond (`.ask-mark`) beside its Cause in Ink semibold, one short line of why in Muted under it, and its action as the row's one box before the plain link at the end of its first line, where a Waiting on you card has its actions (under its Cause in a narrow column and on a phone); a pull request Today counts in Your move with no hand-back (a conflict, red Pull checks, a request for changes) is drawn the same, its Cause's move as its line of why, so the Board's moves add up to the header's (Laws of UX: Mental Model). Waiting on you's Mat names how many such Features stand in Pull request on a line of its own (`p.also`, the same diamond, \"+2 waiting on you, in Pull request\"). On a wide Board an empty Mat grows at half the rate of one that holds Features."
+				"body": "A Pull request row, on the Board and in Today's Done, is its id and title, then one line in Muted of its draft or published mark (`.prk`), the one worst fact the Code host gave with its own mark, hue and words (`.pf`, as the Table marks it) and how long ago it opened (`2h ago`, the exact time in its tooltip), set apart by 12px and no separator, with Open pull request under them as a plain underlined link (`a.act.plain`); in Today's Done the link stands on the state's line as a Merged row's does, in the same words (`pull request`), so every Done row puts it in one place. Who moves next shows only when it is Nightjar. Its runs, time and cost, Tickets, Steps bar and cost split are in the drawer (The build, `.dbuild`). A Feature handed back with its pull request open (`.entry.pull.handed`, ADR 0042) leads with Waiting on you's 8px amber diamond (`.ask-mark`) beside its Cause in Ink semibold, one short line of why in Muted under it, and its action as the row's one box before the plain link at the end of its first line, where a Waiting on you card has its actions (under its Cause in a narrow column and on a phone); a pull request Today counts in Your move with no hand-back (a conflict, red Pull checks, a request for changes) is drawn the same, its Cause's move as its line of why, so the Board's moves add up to the header's (Laws of UX: Mental Model). Waiting on you's Mat names how many such Features stand in Pull request on a line of its own (`p.also`, the same diamond, \"+2 waiting on you, in Pull request\"). On a wide Board an empty Mat grows at half the rate of one that holds Features."
+			},
+			{
+				"name": "The Drawer Rule",
+				"body": "The drawer leads with what the person does next, and folds what they may want after it. Its bar stays at the top (`.fp-bar`): the previous and the next Feature of the list it was opened from (`.fstep`, a chevron on a 28px button, with j and k), where in it this one is (\"2 of 5 in Your move\"), and Close, which takes the focus on opening; the Feature's name joins the bar once its heading has scrolled under it. The box (`.move`) says whose move it is in an h3. For a Feature Today counts in Your move it stands on 8% of Waiting on you's amber with an edge of 35% (`.move.asks`, Dusk 2's half-lit field); Nightjar's move, the Shelf's and a pull request that only waits for a review stay on Surface 2. Its steps are the Hand-back's own, in the row's order and words, each on a 24px numbered ring with its buttons under it; a conflict is a step, the Go is the last, and nothing in it says to merge while a step is open. Its links elsewhere are one row at its foot. Under the box come the Open issues (`.dissues`), the person's first, a 44px line each that opens to the whole; then Where it is, five stages on one joined line (`.track`), where Waiting on you is said of the stage the Feature is in and is no stage itself; then The build's facts by name; then Spec, Tickets and Logbook, folded (`.fold`), their headings there at once while the Tracker is read. A step to another Feature reads the Tracker only once the person rests on it, and a live update leaves each fold and the focus as they were (Laws of UX: Serial Position Effect, Von Restorff Effect, Law of Uniform Connectedness, Flow, Doherty Threshold)."
 			},
 			{
 				"name": "The Say It Once Rule",
@@ -1495,7 +3100,7 @@
 			},
 			{
 				"name": "The Fleet Roster Rule",
-				"body": "The Fleet lists only the Features in play, so its controls stay one strip and one row. The health strip's switches, to look at, building now and queued, are chips at rest (`button.stat`: a Hairline pill, as More filters is, Surface 3 when pressed, 44px tall to a finger), and pressed together they add up; to look at leads with the strip's largest figure, 16px semibold Ink beside Waiting on you's amber diamond, the count the sidebar's Fleet entry carries too as a plain Muted number (`.cnt.plain`), so only Today's Your move count wears the diamond there and two counts of different Features never read as one count that disagrees with itself (Laws of UX: Law of Similarity), and its lines are the washed ones, listed first, those spending money now (Costly, Stuck) before Failed, Handed back and the rest that wait on the person. The two facts after them, failed in the last 24 hours (its figure in Fault beside Failed's mark) and spent today, are plain text after a wider gap, so nothing that is not a switch looks like one; with more than one repo, spent today opens each repo's spend beneath the strip on Paper inside a Hairline, so opening it moves nothing, and with one it is plain text. Beside the count of Features in play, on a baseline, Show every Feature's Builds, the Repo menu where there is more than one repo, More filters, a chip (`.fleetfilters > summary`) with a chevron that turns when it opens, 44px tall to a finger, whose menus open beneath it so nothing before it moves, then the Showing line and Clear filters while a filter is on. The notice (`.fnotice`, Paper inside a Hairline, sticky at the foot of the view so it shows wherever the press was and moves no line) says where a line a press took off the Fleet went, with Give the Go to undo it and Dismiss, until dismissed or the next press. No line on the page explains the marks or the keys (j, k, o, and g, t, s for the actions): How this works, the view's **?**, does (ADR 0045). The Actions cell gives each button a 6rem slot of its own on every line, all one width, Take over in the first and Give the Go or Stop in the second, so a press lands where the same button stood on the line above; the one the line's Cause names in its move (`data-suggested`) has an Ink border and semibold words, no fill, so an armed ask still outshouts it. A press's words take a row of their own beneath the line on its wash (`tr.fres`), so a long fault never grows the line. On a phone the buttons pack from the left and the suggested one leads, as wide as the row allows. The column heads are drawn once, over the first shelf; a later shelf keeps them at no height for a screen reader and for the widths that line the shelves up, and every opened Feature's Builds share fixed column widths too. A Feature's id is a link with a faint underline at rest and, as it opens the Tracker in a new tab, the opens-elsewhere arrow; only a link that opens elsewhere carries it. Pull request under Standing is such a link to the Feature's draft, so a move made on the pull request is one click from the line (Pareto Principle). The columns keep the widths their heads set (a fixed table layout) and the Feature column takes what is left, its title cut with an ellipsis, so from a 1280px window no column slides under the sticky Actions; When puts \"running\" over its time, and a Workflow's Standing wraps \"Step 1 of 3\" whole under the Step's name (Aesthetic-Usability Effect, Goal-Gradient Effect)."
+				"body": "The Fleet lists only the Features in play, so its controls stay one strip and one row. The health strip's switches, to look at, building now and queued, are chips at rest (`button.stat`: a Hairline pill, as More filters is, Surface 3 when pressed, 44px tall to a finger), and pressed together they add up; to look at leads with the strip's largest figure, 16px semibold Ink beside Waiting on you's amber diamond, the count the sidebar's Fleet entry carries too as a plain Muted number (`.cnt.plain`), so only Today's Your move count wears the diamond there and two counts of different Features never read as one count that disagrees with itself (Laws of UX: Law of Similarity), and its lines are the washed ones, listed first, those spending money now (Costly, Stuck) before Failed, Handed back and the rest that wait on the person. The two facts after them, failed in the last 24 hours (its figure in Fault beside Failed's mark) and spent today, are plain text after a wider gap, so nothing that is not a switch looks like one; with more than one repo, spent today opens each repo's spend beneath the strip on Paper inside a Hairline, so opening it moves nothing, and with one it is plain text. Beside the count of Features in play, on a baseline, Show every Feature's Builds, the Repo menu where there is more than one repo, More filters, a chip (`.fleetfilters > summary`) with a chevron that turns when it opens, 44px tall to a finger, whose menus open beneath it so nothing before it moves, then the Showing line and Clear filters while a filter is on. The notice (`.fnotice`, Paper inside a Hairline, sticky at the foot of the view so it shows wherever the press was and moves no line) says where a line a press took off the Fleet went, with Give the Go to undo it and Dismiss, until dismissed or the next press. No line on the page explains the marks or the keys (j, k, o, and g, t, s for the actions): How this works, the view's **?**, does (ADR 0045). The Actions cell gives each button a 6rem slot of its own on every line, all one width, Take over in the first and Give the Go or Stop in the second, so a press lands where the same button stood on the line above; the one the line's Cause names in its move (`data-suggested`) has an Ink border and semibold words, no fill, so an armed ask still outshouts it. A press's words take a row of their own beneath the line on its wash (`tr.fres`), so a long fault never grows the line. On a phone the buttons pack from the left and the suggested one leads, as wide as the row allows. A line stacks by its shelf's width, not the window's (`@container shelf`, src/styles/fleet-stack.css): under 980px, where the fixed columns would leave the title less than its 14ch, it is a block of three rows (state, id, title, when and cost; the run of marks, then why under the title; the Standing, then the buttons at the end in the table's size), and under 600px a phone's single column. A Sweep's grid stacks at the same widths. The column heads are drawn once, over the first shelf; a later shelf keeps them at no height for a screen reader and for the widths that line the shelves up, and every opened Feature's Builds share fixed column widths too. A Feature's id is a link with a faint underline at rest and, as it opens the Tracker in a new tab, the opens-elsewhere arrow; only a link that opens elsewhere carries it. Pull request under Standing is such a link to the Feature's draft, so a move made on the pull request is one click from the line (Pareto Principle). The columns keep the widths their heads set (a fixed table layout) and the Feature column takes what is left, its title cut with an ellipsis, never under 14ch, so the title never runs over the marks beside it and no column slides under the sticky Actions; When puts \"running\" over its time, and a Workflow's Standing wraps \"Step 1 of 3\" whole under the Step's name (Aesthetic-Usability Effect, Goal-Gradient Effect)."
 			},
 			{
 				"name": "The Reason Row Rule",
@@ -1515,13 +3120,16 @@
 			"Do set a Workflow's `description` (`.wf-desc`) in Ink at 13px, under its name on the Workflows page's ledger line and under the heading of its own page, capped at 75ch; Muted stays for how a Feature gets the Workflow.",
 			"Do list the Workflow templates Nightjar ships (`.wf-templates`) under the Workflows page's ledger, 32px below it under a 16px heading of their own (so it reads as a section, not one more row), each in the ledger's Hairline-split row with its name as large as a Workflow's (`.wf-row :is(h2, h3)`), an \"added\" pill (`.wf-pill`, the one pill look \"default\" and \"template\" share) where the repo has it, and its Copy JSON as the page's quiet `button.copy`; on a template's own page, set its entry (`.wf-entry`, never a `.wf-card`) under a Hairline with no box round it, the JSON in Ink on Surface 2 (`.wf-paste pre`, tabs two wide), its button above it.",
 			"Do draw each fact of an open pull request with its own 14px mark (`.pf` and `factMark`: a conflict a Fault Red square with a bang, Pull checks red a ring with a cross, changes requested an amber diamond with a bang, running a half-filled blue ring, green a disc with a tick), put the three that stand in the way on their hue's wash in Ink, and list them worst first; the Table, the Board's Pull request Mat and the Overview's Pull request section list the pull requests to fix first and count each fact at their head (`pullTally`); the Fleet shows a Pull request line's facts after its Standing and draws a Sweep grid's Pull request column with the same marks, its Pull checks with a conflict and changes requested as chips beside them, worst first; Today's Your move gives a Cause that is a pull request's fact (Pull checks red, Merge conflict, Changes requested) that fact's mark, with no wash, on its group's name or its lone row's label; a Logbook page puts its pull request's facts on a wrapping line under This build's link, and leads the banner's conflict line with the conflict chip; a Session's page puts them after its draft pull request's link; on Measures, Lost or reworked's Pull-check fixes and Conflict fixes wear the red-checks and conflict marks in Fault Red, a mark alone, as they count past rework, not a fact standing now; on a Workflow's map, the Conflict fix and Pull-check fix boxes lead their name with the conflict and red-checks marks (Muted on a box that is off), and their detail says \"Answers\" beside the fact's chip; the Feedback round wears no changes-requested diamond, as a person's amber diamond stays the one amber mark on the map.",
-			"Do draw one sidebar on every page (a 232px column on the Canvas from 1100px of window width, a top bar below, a compact bar at 760px and below), with Today's count beside Waiting on you's amber diamond, the Fleet's and each repo's as plain Muted numbers, and nothing at zero, and the Board's Mats side by side from 1080px of Board width, each at a width its rows read in (15rem at least, 32rem at most, so one open Mat stands at the left rather than across the panel), the row scrolling sideways when its open Mats do not fit.",
+			"Do draw one sidebar on every page (a 232px column on the Canvas from 1100px of window width, a top bar below that keeps as many of the views as it has room for, the first ones first: seven, five from 900px, three from 620px, two from 420px, then More, which opens the whole sidebar as a sheet on `--shadow-pop`; the bar never scrolls sideways, and stays at the top where a small window scrolls whole), with Today's count beside Waiting on you's amber diamond, the Fleet's and each repo's as plain Muted numbers, and nothing at zero, and the Board's Mats side by side from 1080px of Board width, each at a width its rows read in (15rem at least, 32rem at most, so one open Mat stands at the left rather than across the panel), the row scrolling sideways when its open Mats do not fit, its edge fading out over 56px on each side that holds more.",
 			"Do draw the Changelog page (`/changelog`, `.cl`) in the Handbook's prose: a section per release under its h2 (Unreleased first), each entry as the docs site draws it, its kind a 6px-radius tag on Surface 2 edged in its own hue with its word inside (`.cl-kind`: Added Built green, Improved Blue, Fixed amber), its name an h3, its date and pointer line in Muted, its lead in semibold. After an upgrade, the sidebar's Changelog link and each entry of a release this browser has not seen carry a New pill (`.side-new`, `.cl-new`): the word in the Changelog's Purple drawn toward Ink on its 14% wash, a count's pill, hidden in the markup and shown only by src/browser/whats-new.ts.",
 			"Do add every colour as a token to both `:root` blocks, and use it as `var(--token)` elsewhere.",
 			"Do draw the Measures tab's Retros tables in Hairline-ruled rows with tabular figures, and show a change as the Muted triangle and words, never red or green, as a lower number is not always the Retro's doing; a side of fewer than five Builds shows counts and no change.",
-			"Do draw the Survey tab's scatter (`.survey .plot`) with no hue: each file a 3px dot in the bars' 55% Ink, solid where a test names it and hollow (Paper inside a 1.5px edge) where none does, the medians dashed in Muted, the axes in the bars' Ink, labels 12px Muted; each candidate's files a 9px Ink disc with its rank in Paper semibold, ringed in Paper so two that touch stay apart, and the accent's focus ring on a hovered or focused one. A sentence for a screen reader names what it shows, and no key sits under it (the Survey Article says what each mark is); the scatter scrolls sideways inside its box below 600px rather than shrink its text.",
-			"Do draw a Survey candidate's card (`.survey .scard`) on Paper inside a Hairline with the 8px radius and no shadow, led by its rank in the same Ink disc the scatter numbers it with (`.srank`), its title at 16px semibold and its kind as a Muted Hairline chip; under them why in 14px at 1.5, the ADR line in Muted 13px, its files in Hairline-ruled rows with tabular figures, and its Tickets in a fold with the daily table's chevron. Last, **Make this the Feature** (`.smake`) as the Fleet's quiet action button (`button.fact`), with what a failed press said beside it in Fault (`.fresult`); once made, the button gives way to a 13px line linking the Feature on the Tracker, and where the page cannot make one, a Muted line says why.",
+			"Do draw the Survey tab's scatter (`.survey .plot`) with no hue: each file a 3px dot in the bars' 55% Ink, solid where a test names it and hollow (Paper inside a 1.5px edge) where none does, the medians dashed in Muted, the axes in the bars' Ink, labels 12px Muted; each candidate's files a 9px Ink disc with its rank in Paper semibold, ringed in Paper so two that touch stay apart, and the accent's focus ring on a hovered or focused one. A sentence for a screen reader names what it shows, and one 12px Muted line under it is its key (`.skey`: a dot, a hollow dot and a numbered disc, each with its word), the one exception to the Help Not Legends Rule, as nothing else on the page draws these marks; the scatter scrolls sideways inside its box below 600px rather than shrink its text.",
+			"Do keep each mark's shape in a forced palette (Windows' high contrast mode; src/styles/forced-colors.css): a new mark or icon drawn as a background joins the list there, in CanvasText, a half-filled one opts out of the forcing and names the system's two colours, and what is chosen (the sidebar's entry, a pressed button) is Highlight behind HighlightText.",
+			"Do let the keyboard reach a box that scrolls sideways (code, a table): src/browser/scrollers.ts gives it a tab stop only while it scrolls, and a Survey table its name (`data-scrolls`).",
+			"Do draw a Survey candidate's card (`.survey .scard`) on Paper inside a Hairline with the 8px radius and no shadow, led by its rank in the same Ink disc the scatter numbers it with (`.srank`), its title at 16px semibold and its kind as a Muted Hairline chip; under them why in 14px at 1.5, the ADR line in Muted 13px, its files in Hairline-ruled rows with tabular figures, and its Tickets in a fold with the daily table's chevron. Last, **Make this the Feature** (`.smake`) as the Fleet's quiet action button (`button.fact`), which asks for a second press in the accent and names what it makes, with what a failed press said beside it in Fault (`.fresult`); once made, the button gives way to a 13px line linking the Feature on the Tracker, and where the page cannot make one, a Muted line says why.",
 			"Do draw a Survey file the tab cannot read (`.survey .sfault`) as one line of Ink text, no louder than the page's body text, led by the amber Waiting on you diamond (`--ask`, 8px, turned 45°) and ending with the command that writes a new one: a fault the person acts on, so it takes Waiting on you's mark and neither Fault's red nor a banner.",
+			"Do draw the Settings page (`.set-part`, at most 60rem, its prose at 75ch) with each part's head a step under the page's (`h2` at `--text-lg`) and Your settings (`.set-form`) in four groups, Limits, Pace, Fleet and Who Nightjar acts as, each an `h3` at `--text-base` over flat Hairline-split rows: a name in semibold over its key in Muted mono, then its field, whether you or the default set it, and one Muted line on what it does. A field is 28px on Paper inside a `--line-control` edge with its unit beside it in Muted, an empty number field holding its default, which is then not said beside it; a yes or no is a 36px switch whose knob moves right onto the accent; a key the page may not change has its value in words and no field. A long value is shown whole, never in a box that scrolls. A value the schema refuses turns the field's edge Fault, with the schema's words in Fault under it. What Save would change (each setting's name in semibold, then old → new), what the last press did and, where the file changed under the page, **Reload**, share one bar with **Undo** and **Save** in a place of their own at its right (`.set-save`), which holds to the window's foot under a Hairline Strong top edge; its words grow to 30vh and then scroll, and at 760px and below the buttons go under them. \"No unsaved changes.\" stands only while there is neither a change nor a result to say. Save is outlined, as only Give the Go is filled, Muted with nothing to save and an Ink edge once there is. To a finger a field, a switch's reach and a notice's link to the page are 44px, the field's words 16px so a phone does not zoom; in a forced palette the switch is the system's checkbox.",
 			"Do keep every text and state mark at WCAG AA contrast in the light scheme and the dark one, and in a held theme (The Both Schemes Rule).",
 			"Do set sizes from the ramp (11.5, 12, 12.5, 13, 13.5, 14, 16px, and 20 and 32px for the Measures figures) and keep tabular figures.",
 			"Do make every control at least 24px tall, 44px under `pointer: coarse`, and show the accent's 2px ring on keyboard focus. An issue or pull request link in a card's head or a table cell reaches 24px tall on touch and below 760px through padding cancelled by a negative margin, so the line does not move; a link inside a sentence keeps its own height.",

@@ -121,6 +121,14 @@ It adds no Signal, and never reopens or closes the Feature: the pull request's `
 
 It writes each merge once: a later poll or run leaves a Feature whose note already says Merged for that pull request alone, and leaves a Feature whose note a run wrote after the merge to what that run said. Each look reads the Code host's merged pull requests since the last look in one request, not one per Feature, and `.factory/merges.json` keeps when it last looked, so the next run starts there; with nothing kept it looks 7 days back. A Code host module without `mergedNightjarPulls`, or a Tracker without a Status note, skips the part it cannot do ([Another Tracker or Code host](another-tracker.md)). Why: [ADR 0048](../adr/0048-a-merged-pull-request-ends-the-features-wait.md).
 
+You may merge while a run still builds the Feature, as during a Feedback round. That run then pushes nothing and opens no second draft. It posts no reply and asks you nothing. It writes **Merged** on the Status note itself, and takes [`needs-info`](reference/signals.md#needs-info) and [`ready-for-human`](reference/signals.md#ready-for-human) off. Anything it committed stays on the Feature's local branch, and the note says so.
+
+Close the Feature during a run, before it has a pull request, and no draft opens either. The note says **Stopped**. If you close only the pull request, the run opens a new draft and sends no reply to the closed one.
+
+The same holds when you merge or close and then stop the run yourself: it asks for no new Go.
+
+A run that ends because you merged or closed shows as a **Stopped** Build, with that as its reason ([The Fleet](fleet.md#what-each-build-state-leads-to)).
+
 ## A Go on a Feature whose pull request merged
 
 Give the Go ([`factory-go`](reference/signals.md#factory-go)) on a Feature whose pull request you merged and Nightjar first takes the base that holds the merge into the Feature's branch. What happens next depends on whether the branch takes the base in:

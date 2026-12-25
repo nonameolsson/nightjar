@@ -54,8 +54,9 @@
 [data-look="dusk2"] #scroll header h1 { font-size: var(--head); }
 [data-look="dusk2"] .view-head { font-size: var(--head); line-height: 1; }
 [data-look="dusk2"] .view-head > i, [data-look="dusk2"] .view-head::after { content: none; display: none; }
-[data-look="dusk2"] #top h1 { font-size: var(--text-xl); font-weight: 800; letter-spacing: -0.015em; margin-left: var(--space-2); }
-[data-look="dusk2"] #top header > .read { font-size: var(--text-xs); }
+[data-look="dusk2"] #top h1 > .view-head { font-size: var(--head); font-weight: 900; line-height: 1; }
+[data-look="dusk2"] #top .repo { font-size: var(--text-xl); font-weight: 800; letter-spacing: -0.015em; margin-left: var(--space-2); }
+[data-look="dusk2"] #top header > .reads > * { font-size: var(--text-xs); }
 [data-look="dusk2"] header .state { background: var(--pen); border-radius: 99px; color: var(--on-pen); font-weight: 700; line-height: 1.5; padding: 1px var(--space-2_5); }
 [data-look="dusk2"] header .state[data-yours] { background: var(--lit); color: var(--on-lit); outline: 0; }
 [data-look="dusk2"] #cards { align-items: baseline; padding-bottom: var(--space-1); }
@@ -80,7 +81,7 @@
 }
 
 /* its entries stand taller, so the roof gives way in a taller window than Dusk's does */
-@media (max-height: 779px) {
+@media (max-height: 819px) {
 	[data-look="dusk2"] .side .side-foot:not(.hb-foot)::before { content: none; }
 }
 @media (max-height: 999px) {
@@ -94,8 +95,9 @@
 }
 
 /* what you press: the site's buttons. A filled one is the factory's blue, any other is edged in 2px and fills on hover */
-[data-look="dusk2"] :is(a.act, button.act, button.fact, button.close, button.copy, .prose .hb-find) { border-width: 2px; border-radius: 6px; box-shadow: none; font-size: var(--text-sm); font-weight: 700; min-height: var(--press); padding-inline: var(--space-2_5); }
-[data-look="dusk2"] :is(a.act, button.act, button.fact, button.close):not(.plain) { height: 34px; }
+[data-look="dusk2"] :is(a.act, button.act, button.fact, button.close, button.fstep, button.copy, .prose .hb-find) { border-width: 2px; border-radius: 6px; box-shadow: none; font-size: var(--text-sm); font-weight: 700; min-height: var(--press); padding-inline: var(--space-2_5); }
+[data-look="dusk2"] :is(a.act, button.act, button.fact, button.close, button.fstep):not(.plain, .move *) { height: 34px; }
+[data-look="dusk2"] button.fstep { padding: 0; width: 34px; }
 [data-look="dusk2"] :is(:is(a, button).act.go[data-alone], button:is(.act, .fact, .fbatch):is(.go, [data-smake])[data-armed="true"]):hover { background: var(--pen-down); border-color: var(--pen-down); }
 
 /* counts and kinds are the site's tags: a pill, its figure bold */
@@ -143,15 +145,19 @@
 [data-look="dusk2"] .band .tab h2 { font-size: var(--text-2xl); letter-spacing: -0.03em; }
 [data-look="dusk2"] .band .bico { border-radius: 6px; height: 36px; width: 36px; }
 [data-look="dusk2"] .cfam h3 { border-bottom: 3px solid var(--rule); font-size: var(--text-lg); }
+/* a head with a button is ruled under both, as one line */
+[data-look="dusk2"] .cfhead { border-bottom: 3px solid var(--rule); }
+[data-look="dusk2"] .cfhead h3 { border-bottom: 0; }
+/* the first line under a band's 36px tile stands off it */
+[data-look="dusk2"] .band .tab + .said { margin-top: var(--space-2); }
 [data-look="dusk2"] .yrow { min-height: 52px; }
-[data-look="dusk2"] .yrow .clabel { font-weight: 700; }
+[data-look="dusk2"] :is(.yrow .clabel, .cshared b) { font-weight: 700; }
 /* the words and buttons are wider here: where they would squeeze the advice between them, the buttons take the line under it */
-@media (min-width: 1240px) {
-	[data-look="dusk2"] .yrow:has(.go-wait) { align-items: start; grid-template-areas: "ico who move" ". . act"; grid-template-columns: 22px minmax(9rem, 17rem) minmax(0, 1fr); padding-block: var(--space-2); }
-	[data-look="dusk2"] .yrow:has(.go-wait) .act .act:not(.go, .go-held):first-child { margin-left: calc(-1 * var(--space-1_5)); }
+@media (min-width: 1240px) and (max-width: 1499px) {
+	[data-look="dusk2"] .causes { --who: 14rem; }
 }
 @media (min-width: 761px) and (max-width: 1239px) {
-	[data-look="dusk2"] .yrow { align-items: start; grid-template-areas: "ico who move" ". . act"; grid-template-columns: 22px minmax(9rem, 14rem) minmax(0, 1fr); padding-block: var(--space-2); }
+	[data-look="dusk2"] .yrow { align-items: start; grid-template-areas: "ico who move move" ". . act act"; padding-block: var(--space-2); }
 	[data-look="dusk2"] .yrow .act { flex-wrap: wrap; }
 	[data-look="dusk2"] .yrow .act .act:not(.go, .go-held):first-child { margin-left: calc(-1 * var(--space-1_5)); }
 }
@@ -168,8 +174,8 @@
 [data-look="dusk2"] .overview h2 { color: var(--ink); font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.015em; }
 /* wherever Quiet washes a line or a box in Waiting on you's amber, the window is half lit: butter, not brown */
 [data-look="dusk2"] .fleet tbody tr:is([data-sstate="handedBack"], [data-sstate]:has(.tmark), :is(.fline, .fwhy, .fres)[data-look]:not([data-lstate="failed"])) { --pw: var(--lit-field); --wash: 34%; --wash-strong: 50%; }
-[data-look="dusk2"] :is(.held, .measures .first, .lb-standing.lb-is-handed) { background: var(--half-lit); border-color: transparent; }
-[data-look="dusk2"] :is(.cfam[data-family="decide"] :is(.fico, .tally)) { background: var(--half-lit); }
+[data-look="dusk2"] :is(.held, .measures .first, .lb-standing.lb-is-handed, .move.asks) { background: var(--half-lit); border-color: transparent; }
+[data-look="dusk2"] :is(.cfam:is([data-family="decide"], [data-family="unbuilt"]) :is(.fico, .tally)) { background: var(--half-lit); }
 [data-look="dusk2"] .wm-svg g[class].lb-is-handed > a > .wm-box { fill: var(--half-lit); }
 /* what stands on the lit pane itself, not on a card in it, takes the hues that read there */
 [data-look="dusk2"] :is(.table tbody tr.group[data-group="waiting"], .mat[data-state="waiting"]:has(.entry) > .tab, .mat[data-state="waiting"]:has(.entry) .lines > :not(.entry), .overview section#waiting:has(li)) { --accent: var(--field-accent); --ask: var(--field-ask); --bg: var(--lit-field); --fault: var(--field-fault); --h: var(--field-ask); --ink: var(--on-field); --line: var(--field-line); --muted: var(--field-muted); --ring: var(--on-field); color: var(--ink); }

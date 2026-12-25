@@ -1,5 +1,6 @@
 @media (pointer: coarse) {
-	th button, .side a, .side .hb-sections a, .hb-more button, .hb-search-open, .hb-search-close, .hb-toc > summary, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, .table td.col-outcome .act, button.fact, .side-menu, button.how-open, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .lb-more > summary, .lb-reply a.ext, .lb-answer .lb-picks label, .lb-sendall button, .lb-steps a.lb-to, .lb-facts a, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary, button.why { min-height: 44px; }
+	th button, .side a, .side .hb-sections a, .hb-more button, .hb-search-open, .hb-search-close, .hb-toc > summary, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, .table td.col-outcome .act, button.fact, .side-menu, button.how-open, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .fstep, .dimore a, .move :is(a.act, button.act, button.fact), .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .lb-more > summary, .lb-reply a.ext, .lb-answer .lb-picks label, .lb-sendall button, .lb-steps a.lb-to, .lb-facts a, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary, button.why { min-height: 44px; }
+	.fstep { min-width: 44px; }
 	/* a touch screen has no keys to name */
 	.hb-search-open kbd, .hb-search-keys { display: none; }
 	.hb-search-foot:has(.hb-count:empty) { display: none; }
@@ -9,6 +10,14 @@
 	.side a, .chips button { padding-inline: var(--space-3_5); }
 	.trail a { line-height: 44px; }
 	.side-pick { min-height: 44px; }
+	/* a setting's field is 44px tall, its words 16px so a phone does not zoom in on it, and its switch's reach goes past its pill */
+	.set-field input[type="text"] { font-size: var(--text-xl); height: 44px; }
+	.set-field:has(input[role="switch"]) { min-height: 44px; position: relative; }
+	.set-field input[role="switch"]::after { content: ""; inset: 0 auto 0 0; position: absolute; width: 44px; }
+	.set-words { min-height: 44px; }
+	.set-value > a { align-items: center; display: inline-flex; min-height: 44px; }
+	/* a notice's link is its one action, so it is a 44px target too */
+	.notice a { align-items: center; display: inline-flex; min-height: 44px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.define > summary::after { inset-block: -14px; }
 	/* the Fleet's strip switches are 44px chips; a line's open button, its marks, its id and the notice's buttons are 44px tall to a finger (a line grows to hold them) */

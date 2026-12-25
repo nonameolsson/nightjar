@@ -315,6 +315,28 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		});
 	});
 
+	it('takes back a Go this page gave while the Feature waits in the Queue, putting back the Signal it waited by', async () => {
+		world();
+		const mine = tracker();
+		await open(mine);
+		// a Go the page did not give is not its to take back
+		const theirs = mine.signalsOf('1');
+		expect((await post('/fleet/takeBack?feature=1')).status).toBe(409);
+		expect(mine.signalsOf('1')).toEqual(theirs);
+		await post('/fleet/giveGo?feature=3');
+		await vi.waitFor(async () => expect(await get()).toContain('data-ctake="3"'));
+		const answer = await post('/fleet/takeBack?feature=3');
+		expect(answer.status).toBe(200);
+		// the Signal it waited by, needs info, is back in place of the Go
+		expect(mine.signalsOf('3')).toEqual(['needsInfo']);
+		// once taken back there is nothing more to take
+		await vi.waitFor(async () => expect(await get()).not.toContain('data-ctake="3"'));
+		expect((await post('/fleet/takeBack?feature=3')).status).toBe(409);
+		expect(
+			(await post('/fleet/takeBack?feature=3', { origin: 'https://evil.example' })).status
+		).toBe(403);
+	});
+
 	it('puts needs a person on the Feature on Take over, and takes the Go off a Feature that waits in the Queue', async () => {
 		world();
 		const mine = tracker();
@@ -1214,7 +1236,7 @@ describe('the Fleet’s page script on a press', () => {
 			await s.press();
 			expect(s.out.textContent).toBe(`Could not give the Go: ${unansweredWhy(status)}`);
 			expect(s.out.textContent).not.toContain(String(status));
-			expect(s.out.textContent).toMatch(/press again/);
+			expect(s.out.textContent).toMatch(/press again\.$/);
 		}
 	});
 });

@@ -419,6 +419,16 @@ describe('next steps', () => {
 		expect(got).not.toContain('`');
 	});
 
+	it('tells a person a Feature they closed asks nothing of them, and how to have it built after all', () => {
+		const [nothing, after, ...more] = next.closedStep(renamed);
+		expect(nothing).toBe(
+			'Nothing to do if you closed this Feature on purpose: Nightjar leaves it alone.'
+		);
+		expect(after).toContain('reopen it, then add `run-it` to it (keep it assigned to you)');
+		expect(after).toContain('goes on from the branch');
+		expect(more).toEqual([]);
+	});
+
 	it('hands a person the red Pull checks, and says the Go builds the branch with its fix rounds still counted', () => {
 		const got = pullChecksStep(renamed);
 		expect(got).toMatch(/^\*\*Next step\*\*/);

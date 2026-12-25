@@ -2701,6 +2701,154 @@ describe('queue with several Slots', () => {
 	});
 });
 
+describe("queue --watch following the person's settings (docs/adr/0067)", () => {
+	const DAILY = { limit: 'daily', window: null, fill: null } as const;
+	const RESERVE = { limit: 'reserve', window: 'weekly', fill: 85, reserve: 20 } as const;
+	const USAGE = { limit: 'usage', window: 'weekly', fill: 100 } as const;
+
+	// Three Features with the Go, over settings the spec changes: the Slots, the pace, and the limits they leave room past.
+	function following(slots: number) {
+		const w = world();
+		w.tracker.add({ id: '10', title: 'Third', assignees: ['ann'], signals: ['go'] });
+		const s = slotted(w, slots);
+		const now = { slots, pollMs: 60_000, backoffMs: 1000, room: new Set<string>() };
+		const listeners = new Set<() => void>();
+		const seen = { looks: 0, unpaused: 0 };
+		w.deps = {
+			...w.deps,
+			status: { ...w.deps.status, unpaused: () => (seen.unpaused += 1) },
+			get slots() {
+				return now.slots;
+			},
+			get pollMs() {
+				return now.pollMs;
+			},
+			get backoffMs() {
+				return now.backoffMs;
+			},
+			settings: {
+				reread: () => (seen.looks += 1),
+				onChange: (listener) => {
+					listeners.add(listener);
+					return () => listeners.delete(listener);
+				},
+				leavesRoom: ({ limit }) => now.room.has(limit)
+			}
+		};
+		const change = async (next: Partial<typeof now>) => {
+			Object.assign(now, next);
+			for (const listener of [...listeners]) listener();
+			await settle();
+		};
+		const stop = async (run: Promise<number>) => {
+			s.stop.abort();
+			for (const id of s.running()) await s.end(id);
+			await run;
+		};
+		return { w, s, seen, listeners, change, stop };
+	}
+
+	it('ends a Pause on the Daily limit once the new one leaves room, and takes the next Feature', async () => {
+		const { w, s, seen, change, stop } = following(1);
+		const run = queue(w.deps, false);
+		await settle();
+		await s.end('2', { kind: 'paused', why: 'the day is over', limit: DAILY });
+		expect(s.running()).toEqual([]);
+		// raised, and still not enough
+		await change({});
+		expect(s.running()).toEqual([]);
+		expect(seen.unpaused).toBe(0);
+		await change({ room: new Set(['daily']) });
+		expect(s.running()).toEqual(['4']);
+		expect(seen.unpaused).toBe(1);
+		expect(w.lines).toContain('your settings leave room again, so the run goes on');
+		await stop(run);
+	});
+
+	it('ends a Pause on the Usage reserve once the new one leaves room, and never one on Claude’s own usage limit', async () => {
+		for (const [limit, ends] of [
+			[RESERVE, true],
+			[USAGE, false]
+		] as const) {
+			const { w, s, change, stop } = following(1);
+			const run = queue(w.deps, false);
+			await settle();
+			await s.end('2', { kind: 'paused', why: 'a limit', limit });
+			await change({ room: new Set(['daily', 'reserve']) });
+			expect(s.running(), limit.limit).toEqual(ends ? ['4'] : []);
+			await stop(run);
+		}
+	});
+
+	it('does not start a Pause the settings already leave room past, changed since the work that paused read them', async () => {
+		const { w, s, change, stop } = following(1);
+		const run = queue(w.deps, false);
+		await settle();
+		await change({ room: new Set(['daily']) });
+		await s.end('2', { kind: 'paused', why: 'the day is over', limit: DAILY });
+		expect(s.running()).toEqual(['4']);
+		expect(w.doing.map((d) => d.kind)).not.toContain('paused');
+		await stop(run);
+	});
+
+	it('with fewer Slots ends no work, and takes the next Feature only once the work in progress fits', async () => {
+		const { w, s, change, stop } = following(2);
+		const run = queue(w.deps, false);
+		await settle();
+		expect(s.running()).toEqual(['2', '4']);
+		await change({ slots: 1 });
+		expect(s.running()).toEqual(['2', '4']);
+		await s.end('2');
+		expect(s.running()).toEqual(['4']);
+		expect(w.built).toEqual(['2', '4']);
+		await s.end('4');
+		expect(s.running()).toEqual(['10']);
+		await stop(run);
+	});
+
+	it('with one more Slot fills it at once, though the only one was busy', async () => {
+		const { w, s, change, stop } = following(1);
+		const run = queue(w.deps, false);
+		await settle();
+		expect(s.running()).toEqual(['2']);
+		await change({ slots: 2 });
+		expect(s.running()).toEqual(['2', '4']);
+		await stop(run);
+	});
+
+	it('reads the settings before each look for work, and a changed pollSeconds counts from the sleep under way', async () => {
+		const { w, s, seen, listeners, change, stop } = following(1);
+		for (const id of ['2', '4', '10']) await w.tracker.removeSignal(id, 'go');
+		const run = queue(w.deps, false);
+		await settle();
+		expect(s.naps.map((n) => n.ms)).toEqual([60_000]);
+		expect(seen.looks).toBe(1);
+		await change({ pollMs: 30_000 });
+		expect(s.naps.map((n) => n.ms)).toEqual([60_000, 30_000]);
+		expect(seen.looks).toBe(2);
+		// one listener for the sleep under way, none left behind by the one it ended
+		expect(listeners.size).toBe(1);
+		await stop(run);
+		expect(listeners.size).toBe(0);
+	});
+
+	it('starts the doubling of a Rate limit’s wait anew at a changed backoffSeconds', async () => {
+		const { w, s, change, stop } = following(1);
+		const run = queue(w.deps, false);
+		await settle();
+		const limited = { kind: 'paused', why: 'a Rate limit', rateLimit: true } as const;
+		await s.end('2', limited);
+		await s.tick();
+		await s.end(s.running()[0] ?? '', limited);
+		expect(s.naps.map((n) => n.ms)).toEqual([1000, 2000]);
+		await s.tick();
+		await change({ backoffMs: 5000 });
+		await s.end(s.running()[0] ?? '', limited);
+		expect(s.naps.at(-1)?.ms).toBe(5000);
+		await stop(run);
+	});
+});
+
 describe('queue with reserved ports', () => {
 	// A pool of `blocks` blocks of ports on the slotted world's deps: each claim takes one, each release gives it back, and each build's portEnv is kept.
 	function pooled(w: ReturnType<typeof world>, blocks: number) {

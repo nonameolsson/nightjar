@@ -9,17 +9,26 @@
 	.how { inset: 52px 8px auto 8px; width: auto; }
 	.prose { padding-top: var(--space-5); }
 	.prose h1 { font-size: var(--text-2xl); }
-	#top header > .state + .read { margin-left: 0; }
+	#top header > .reads { margin-left: 0; }
+	.stale > p { left: 0; right: auto; }
 	/* a Workflows row on a phone: each fact a line, its name in Muted before it */
 	.wf-row .wf-sum { gap: var(--space-1); grid-template-columns: minmax(0, 1fr); }
 	.wf-row .wf-sum > div { display: grid; gap: var(--space-2); grid-template-columns: 7.5rem minmax(0, 1fr); }
 	.wf-row .wf-sum dt { margin: 1px 0 0; }
+	/* a setting on a phone: its key on a line of its own, over its value */
+	.set-row { grid-template-columns: minmax(0, 1fr); }
+	/* the Save bar's buttons go under its words, and a field the keyboard reaches scrolls clear of the taller bar */
+	.set-save { grid-template-columns: minmax(0, 1fr); }
+	/* more than three changes fold behind their count, and a bar whose words are one short line keeps its buttons beside them */
+	.set-save [data-set-more]:not([hidden]) { display: inline-block; }
+	.set-save [data-set-more][aria-expanded="false"]:not([hidden]) + ul { display: none; }
+	.set-save:not(:has(.set-said:not(:empty))):is(:has([data-set-none]:not([hidden])), :has([data-set-more][aria-expanded="false"]:not([hidden]))) { grid-template-columns: minmax(0, 1fr) auto; }
+	.set-field input { scroll-margin-block-end: calc(30vh + 6rem); }
 	body { --gut: 12px; }
 	.yrow { grid-template-areas: "ico who" ". move" ". act"; grid-template-columns: 22px minmax(0, 1fr); padding: var(--space-2_5) 0; row-gap: var(--space-1); }
 	.yrow .cico { align-self: center; }
 	.yrow .who { white-space: normal; }
 	.yrow .move { white-space: normal; }
-	.yrow .act .act:not(.go, .go-held) { padding: 0 var(--space-3) 0 0; }
 	.yrow .act { flex-wrap: wrap; justify-content: flex-start; }
 	.band:is([data-band="done"], [data-band="running"]) .entry, .band:is([data-band="done"], [data-band="running"]) .entry:has(> .under) { grid-template-areas: "who" "now" "clock"; grid-template-columns: minmax(0, 1fr); }
 	.band[data-band="running"] .entry, .band[data-band="running"] .entry:has(> .under) { grid-template-areas: "who" "now" "eggs" "clock"; }
@@ -34,6 +43,14 @@
 	.side { gap: var(--space-3); }
 	.side a { padding-inline: var(--space-2); }
 	.side-pages { margin-left: 0; }
+	/* the drawer: less air at its sides, a finger's reach for its buttons, the build's facts two by two, and the bar's list by its place alone */
+	#feature { --pad: var(--space-4); }
+	#feature :is(.fstep, button.close, .move :is(a.act, button.act, button.fact)) { min-height: 44px; }
+	#feature .fstep { min-width: 44px; }
+	.move { padding: var(--space-3); }
+	.dbuild { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.fp-steps { flex: 0 1 auto; }
+	#feature[data-scrolled="true"] .fp-at { display: none; }
 	#panels { padding: var(--space-3) var(--space-3) var(--space-10); }
 	.scroll table { min-width: 36rem; }
 	/* the Table stacks each row as a block: the id before the title, then its Outcome with time and cost at the end, then its Progress and its links, each a line across the phone; the column heads stay as a row of sort buttons */
