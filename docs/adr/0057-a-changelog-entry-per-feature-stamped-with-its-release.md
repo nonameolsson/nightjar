@@ -1,5 +1,7 @@
 # A Changelog entry per Feature, stamped with its release
 
+Where an entry is written has changed: ADR 0069 (`docs/adr/0069-a-changelog-entry-is-a-file-of-its-own-until-its-release.md`) has each Feature write its entry as a file of its own, which the release moves into `CHANGELOG.md`. It replaces that part of this decision, and the claim below that two entries at the top do not conflict.
+
 Nightjar kept no changelog. A person who upgraded could not see what they could now do, and a release's notes were only GitHub's list of pull request titles (#1086).
 
 So `CHANGELOG.md`, at the repo root and shipped in the npm package, holds one Changelog entry per Feature, newest first, written in the Feature's own pull request. Each is a `##` section headed `<YYYY-MM-DD> — <Added|Improved|Fixed> — <name>`: a lead of one sentence, one to five sentences more, and an optional pointer line naming the Feature and its decision. The release workflow writes a `Version: X.Y.Z` line into each entry a release ships; an entry without one is Unreleased. `src/changelog.ts` is the one reader of the file, and the rule for writing an entry is `docs/agents/changelog.md`.

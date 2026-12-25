@@ -1,13 +1,26 @@
-// CHANGELOG.md read as data: one entry per Feature, newest first, each held to the form docs/agents/changelog.md sets (docs/adr/0057-a-changelog-entry-per-feature-stamped-with-its-release.md). The one reader of the file, for the docs site, `nightjar ui`, the branch check and the release workflow. It reads the file with the Articles' own reader, so the Markdown is read once, the same way; a fault in the form throws `ArticleError` with the file and line.
+// The Changelog read as data: one entry per Feature, newest first, each held to the form docs/agents/changelog.md sets. A release's entries stand in CHANGELOG.md; an entry no release holds yet is a file of its own in changelog/, until the release workflow moves it there (docs/adr/0069-a-changelog-entry-is-a-file-of-its-own-until-its-release.md). The one reader of both, for the docs site, `nightjar ui`, the branch check and the release workflow. It reads them with the Articles' own reader, so the Markdown is read once, the same way; a fault in the form throws `ArticleError` with the file and line.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CHANGELOG } from './handbook/handbook.js';
 import {
 	ArticleError,
 	plain,
 	readArticle,
+	readFragment,
 	slug,
 	type Block,
 	type Inline
 } from './handbook/reader.js';
 import { isOlder, RELEASE_VERSION } from './version.js';
+
+// the folder of the entries no release holds yet, one file each
+export const CHANGELOG_ENTRIES = 'changelog';
+
+// whether a path under the repo is an entry's own file
+export const isEntryFile = (path: string): boolean =>
+	path.startsWith(`${CHANGELOG_ENTRIES}/`) &&
+	path.endsWith('.md') &&
+	!path.slice(CHANGELOG_ENTRIES.length + 1).includes('/');
 
 export const CHANGE_KINDS = ['Added', 'Improved', 'Fixed'] as const;
 export type ChangeKind = (typeof CHANGE_KINDS)[number];
@@ -27,8 +40,11 @@ export interface ChangelogEntry {
 	readonly rest: readonly Block[];
 	// the `Feature: #N.` and `Decision: <path>.` line, or null when the entry has none
 	readonly pointer: readonly Inline[] | null;
-	// the line of its `##` heading
+	// the file that holds it, CHANGELOG.md or its own under changelog/, and the line of its `##` heading there
+	readonly file: string;
 	readonly line: number;
+	// its section as written, from its heading to the next entry's, trimmed
+	readonly markdown: string;
 }
 
 export interface ChangelogRelease {
@@ -82,7 +98,11 @@ const paragraphText = (block: Block | undefined): string | null =>
 type Heading = Extract<Block, { kind: 'heading' }>;
 
 // One entry: its `##` heading and the blocks under it, up to the next.
-function readEntry(file: string, heading: Heading, body: readonly Block[]): ChangelogEntry {
+function readEntry(
+	file: string,
+	heading: Heading,
+	body: readonly Block[]
+): Omit<ChangelogEntry, 'markdown'> {
 	const fail = (line: number, why: string) => new ArticleError(file, line, why);
 	const title = plain(heading.text).trim();
 	const form = HEADING.exec(title);
@@ -159,9 +179,19 @@ function readEntry(file: string, heading: Heading, body: readonly Block[]): Chan
 		lead: lead.text,
 		rest,
 		pointer: hasPointer && last?.kind === 'paragraph' ? last.text : null,
+		file,
 		line: heading.line
 	};
 }
+
+// The lines of `text` from the line `from` to the one before `to`, both counted from 1, trimmed.
+const section = (text: string, from: number, to?: number): string =>
+	text
+		.replace(/\r\n?/g, '\n')
+		.split('\n')
+		.slice(from - 1, to === undefined ? undefined : to - 1)
+		.join('\n')
+		.trim();
 
 // The entries of a changelog, in file order. Its `# ` title and the text before the first `##` are the file's own; each `##` section is an entry.
 export function readChangelog(file: string, text: string): ChangelogEntry[] {
@@ -173,8 +203,11 @@ export function readChangelog(file: string, text: string): ChangelogEntry[] {
 	}
 	const entries: ChangelogEntry[] = [];
 	const seen = new Map<string, number>();
-	for (const { heading, body } of sections) {
-		const entry = readEntry(file, heading, body);
+	for (const [i, { heading, body }] of sections.entries()) {
+		const entry = {
+			...readEntry(file, heading, body),
+			markdown: section(text, heading.line, sections[i + 1]?.heading.line)
+		};
 		const twin = seen.get(entry.anchor);
 		if (twin !== undefined)
 			throw new ArticleError(
@@ -193,6 +226,74 @@ export function readChangelog(file: string, text: string): ChangelogEntry[] {
 		entries.push(entry);
 	}
 	return entries;
+}
+
+// The entry of a file of its own: one `##` section and nothing before it.
+export function readEntryFile(file: string, text: string): ChangelogEntry {
+	const lines = text.replace(/\r\n?/g, '\n').split('\n');
+	const top = lines.findIndex((l) => l.trim() !== '');
+	const alone = (line: number) =>
+		new ArticleError(file, line, 'an entry file holds one entry, which starts at its ## heading');
+	if (!lines[top]?.startsWith('## ')) throw alone(Math.max(top, 0) + 1);
+	const [heading, ...body] = readFragment(file, text);
+	if (heading?.kind !== 'heading') throw alone(top + 1);
+	const second = body.find((b) => b.kind === 'heading' && b.level === 2);
+	if (second !== undefined) throw alone(second.line);
+	return { ...readEntry(file, heading, body), markdown: section(text, heading.line) };
+}
+
+export interface ChangelogSource {
+	// its path under the repo
+	readonly file: string;
+	readonly text: string;
+}
+
+// The Changelog as it stands in a repo or an install: CHANGELOG.md's text, null where there is none, and each entry file.
+export interface ChangelogSources {
+	readonly log: string | null;
+	readonly entries: readonly ChangelogSource[];
+}
+
+export function readChangelogSources(root: string): ChangelogSources {
+	const absent = <T>(read: () => T, none: T): T => {
+		try {
+			return read();
+		} catch (error) {
+			if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return none;
+			throw error;
+		}
+	};
+	const names = absent(() => readdirSync(join(root, CHANGELOG_ENTRIES)), []);
+	return {
+		log: absent<string | null>(() => readFileSync(join(root, CHANGELOG), 'utf8'), null),
+		entries: names
+			.map((name) => `${CHANGELOG_ENTRIES}/${name}`)
+			.filter(isEntryFile)
+			.sort()
+			.map((file) => ({ file, text: readFileSync(join(root, file), 'utf8') }))
+	};
+}
+
+// Every entry, newest first: CHANGELOG.md's and each file's. On one day the files stand above CHANGELOG.md's, a later Feature's number above an earlier one's, which is where a release puts them.
+export function allEntries(sources: ChangelogSources): ChangelogEntry[] {
+	const log = sources.log ?? '';
+	const released = log.trim() === '' ? [] : readChangelog(CHANGELOG, log);
+	const files = [...sources.entries]
+		.sort((a, b) => b.file.localeCompare(a.file, 'en', { numeric: true }))
+		.map(({ file, text }) => readEntryFile(file, text));
+	const seen = new Map(released.map((e) => [e.anchor, e]));
+	for (const entry of files) {
+		const twin = seen.get(entry.anchor);
+		if (twin !== undefined)
+			throw new ArticleError(
+				entry.file,
+				entry.line,
+				`a second entry with the anchor ${entry.anchor}: the first is in ${twin.file}, line ${String(twin.line)}`
+			);
+		seen.set(entry.anchor, entry);
+	}
+	// the sort keeps the order of entries of one day
+	return [...files, ...released].sort((a, b) => b.date.localeCompare(a.date));
 }
 
 // The anchor of a release's heading, on the docs site and in `nightjar ui`: `unreleased`, or the version with its stops hyphens, `v0-11-0`, which no entry's anchor (a date first) can be.

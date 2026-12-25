@@ -642,12 +642,19 @@ function readList(
 	};
 }
 
-// An Article: its one `#` heading, the first thing in it, is its title; the rest is its blocks.
-export function readArticle(file: string, source: string): Article {
-	const lines = source
+const numbered = (source: string) =>
+	source
 		.replace(/\r\n?/g, '\n')
 		.split('\n')
 		.map((text, k) => ({ text, line: k + 1 }));
+
+// The blocks of a file with no `#` title, as a Changelog entry's own file is.
+export const readFragment = (file: string, source: string): readonly Block[] =>
+	readBlocks({ file, anchors: new Anchors() }, numbered(source), true);
+
+// An Article: its one `#` heading, the first thing in it, is its title; the rest is its blocks.
+export function readArticle(file: string, source: string): Article {
+	const lines = numbered(source);
 	const ctx: Context = { file, anchors: new Anchors() };
 	const at = lines.findIndex((l) => !blank(l.text));
 	const top = lines[at];

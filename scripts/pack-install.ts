@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { readChangelogSources } from '../src/changelog.js';
 
 const run = (cwd: string, cmd: string, args: string[]) =>
 	execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
@@ -33,7 +34,9 @@ try {
 		'plugin/nightjar-session/agents/check-reader.md',
 		'README.md',
 		'LICENSE',
-		'CHANGELOG.md'
+		'CHANGELOG.md',
+		// and each entry no release holds yet
+		...readChangelogSources(process.cwd()).entries.map((e) => e.file)
 	]) {
 		if (!existsSync(join(pkg, file))) throw new Error(`the installed package lacks ${file}`);
 	}

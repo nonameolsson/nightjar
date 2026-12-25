@@ -41,9 +41,10 @@ import {
 } from '../../src/handbook/reader.js';
 import type { SearchEntry } from '../../src/handbook/search.js';
 import {
+	allEntries,
 	byRelease,
 	linkIssues,
-	readChangelog,
+	readChangelogSources,
 	releaseAnchor,
 	releaseName,
 	type ChangelogEntry,
@@ -141,8 +142,15 @@ export function buildSite(
 		}))
 		.filter((g) => g.items.length > 0);
 	const layout: Layout = { groups, order: groups.flatMap((g) => g.items) };
-	const log = readChangelogFile(root);
+	const { files, log } = readChangelog(root);
 	const releases = byRelease(log);
+	// the last day any of the Changelog's files changed
+	const logUpdated =
+		files
+			.map(updated)
+			.filter((day) => day !== null)
+			.sort()
+			.at(-1) ?? null;
 	// where each file of the repo that is a page of the site goes, and the anchors it holds
 	const targets = new Map<string, Target>([
 		...[...entries].map(([path, e]): [string, Target] => [
@@ -187,11 +195,9 @@ export function buildSite(
 	}));
 	const changelog: Page = {
 		path: `${CHANGELOG_DIR}/index.html`,
-		html: changelogPage(
-			releases,
-			layout,
-			updated(CHANGELOG),
-			siteRender(resolver(root, CHANGELOG, CHANGELOG_DIR, targets, null))
+		// an entry file's links are written as from CHANGELOG.md, where a release moves them; a fault names its own file
+		html: changelogPage(releases, layout, logUpdated, (file) =>
+			siteRender(resolver(root, CHANGELOG, CHANGELOG_DIR, targets, null, file))
 		)
 	};
 	const moved = moves.gone;
@@ -324,7 +330,9 @@ function resolver(
 	file: string,
 	folder: string,
 	targets: ReadonlyMap<string, Target>,
-	dictionary: Dictionary | null
+	dictionary: Dictionary | null,
+	// the file a fault names, where it is not the one the links are written from
+	written: string = file
 ): Resolve {
 	const home = folder === '' ? '' : '../';
 	return (href, line) => {
@@ -334,7 +342,7 @@ function resolver(
 		if (href.startsWith(PICTURES_URL))
 			return `${home}../pictures/${href.slice(PICTURES_URL.length)}`;
 		if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return href;
-		const fail = (why: string) => new ArticleError(file, line, why);
+		const fail = (why: string) => new ArticleError(written, line, why);
 		const hash = href.indexOf('#');
 		const target = hash < 0 ? href : href.slice(0, hash);
 		const anchor = hash < 0 ? '' : href.slice(hash + 1);
@@ -750,11 +758,18 @@ ${s.definitions}
 export const CHANGELOG_DIR = 'changelog';
 const CHANGELOG_TITLE = 'Changelog';
 
-// CHANGELOG.md read from the repo at `root`, its entries in file order; a fault in its form fails with the file and line.
-function readChangelogFile(root: string): ChangelogEntry[] {
-	const file = join(root, CHANGELOG);
-	if (!existsSync(file)) throw new ArticleError(CHANGELOG, 1, 'no CHANGELOG.md at the repo root');
-	return readChangelog(CHANGELOG, readFileSync(file, 'utf8'));
+// The Changelog read from the repo at `root`, CHANGELOG.md and the entry files, newest first; a fault in its form fails with the file and line.
+function readChangelog(root: string): {
+	readonly files: readonly string[];
+	readonly log: ChangelogEntry[];
+} {
+	const sources = readChangelogSources(root);
+	if (sources.log === null)
+		throw new ArticleError(CHANGELOG, 1, 'no CHANGELOG.md at the repo root');
+	return {
+		files: [CHANGELOG, ...sources.entries.map((e) => e.file)],
+		log: allEntries(sources)
+	};
 }
 
 // One entry: its kind as a tag, its name as a heading at its anchor (with the link button the Articles' headings have), its date, its lead, its rest, and its pointer line, muted.
@@ -785,13 +800,14 @@ ${pointer}
 </article>`;
 }
 
-// The Changelog's page: a section for each group of `byRelease`, Unreleased first and then each version, each entry in it at its anchor.
+// The Changelog's page: a section for each group of `byRelease`, Unreleased first and then each version, each entry in it at its anchor. `renderIn` renders the links of the entries of one file.
 function changelogPage(
 	releases: readonly ChangelogRelease[],
 	layout: Layout,
 	updated: string | null,
-	render: Render
+	renderIn: (file: string) => Render
 ): string {
+	const render = renderIn(CHANGELOG);
 	const sections = releases.map((release) => {
 		const name = releaseName(release.version);
 		const heading = blocksHtml(
@@ -809,7 +825,7 @@ function changelogPage(
 		return html`<section class="release">
 ${heading}
 ${joinHtml(
-	release.entries.map((e) => entryHtml(e, render)),
+	release.entries.map((e) => entryHtml(e, renderIn(e.file))),
 	html`\n`
 )}
 </section>`;

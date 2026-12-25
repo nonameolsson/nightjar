@@ -1,5 +1,5 @@
 // The Changelog page of `nightjar ui` (/changelog): the shipped CHANGELOG.md grouped by release, each entry as the docs site draws it, its links as the Handbook's lead; the sidebar's Changelog entry on every page; and its ? button.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Window } from 'happy-dom';
@@ -42,9 +42,14 @@ You wait less. See [this entry](CHANGELOG.md#2026-12-11-the-changelog).
 // The anchor of this Feature's own entry, which the shipped file holds for good: a shipped entry is never edited
 const OWN_ANCHOR = '2026-12-16-the-changelog';
 
-// The entries a Changelog's text holds, counted by its `## ` lines rather than by the reader the page uses, so an entry the page drops fails
-const headingsOf = (text: string): number =>
-	text.split('\n').filter((l) => l.startsWith('## ')).length;
+// The entries the shipped Changelog holds, counted by the `## ` lines of its files rather than by the reader the page uses, so an entry the page drops fails
+const entriesShipped = (): number => {
+	const shipped = shippedChangelog();
+	return [shipped?.log ?? '', ...(shipped?.entries ?? []).map((e) => e.text)]
+		.join('\n')
+		.split('\n')
+		.filter((l) => l.startsWith('## ')).length;
+};
 
 const windows: Window[] = [];
 const made: string[] = [];
@@ -78,8 +83,8 @@ const documentOf = (markup: string) => {
 };
 type Doc = ReturnType<typeof documentOf>;
 
-const mainOf = (text: string | null) =>
-	documentOf(changelogMain(text, '0.11.0', shippedHandbook()));
+const mainOf = (changelog: Parameters<typeof changelogMain>[0]) =>
+	documentOf(changelogMain(changelog, '0.11.0', shippedHandbook()));
 
 describe('the Changelog page', () => {
 	it('groups the entries Unreleased first, then each version newest first, each entry at its anchor', () => {
@@ -165,13 +170,40 @@ describe('the Changelog page', () => {
 		);
 	});
 
-	it('reads the shipped CHANGELOG.md and draws each of its entries at its anchor', () => {
-		const text = shippedChangelog();
-		expect(text).not.toBeNull();
-		const doc = mainOf(text);
+	it('shows an entry that is only a file as Unreleased, at the anchor it keeps after release', () => {
+		const entry = '## 2026-12-20 — Added — A file\n\nYou see it.\n\nIt works.\n';
+		const root = repo();
+		writeFileSync(join(root, CHANGELOG), SAMPLE);
+		mkdirSync(join(root, 'changelog'));
+		writeFileSync(join(root, 'changelog', '7.md'), entry);
+		const unreleased = (doc: Doc) => [
+			...doc.querySelectorAll('section.cl-release:has(h2#unreleased) h3')
+		];
+		const before = documentOf(changelogMain(shippedChangelog(root), '0.11.0', shippedHandbook()));
+		expect(unreleased(before).map((h) => h.id)).toEqual([
+			'2026-12-20-a-file',
+			'2026-12-14-quiet-retries'
+		]);
+
+		// as a release leaves it: in CHANGELOG.md with its Version: line, and no file
+		rmSync(join(root, 'changelog'), { recursive: true });
+		writeFileSync(
+			join(root, CHANGELOG),
+			SAMPLE.replace('## ', `${entry.replace('\n\n', '\n\nVersion: 0.12.0\n\n')}\n## `)
+		);
+		const after = documentOf(changelogMain(shippedChangelog(root), '0.12.0', shippedHandbook()));
+		expect(after.querySelector('section.cl-release:has(h2#v0-12-0) h3')?.id).toBe(
+			'2026-12-20-a-file'
+		);
+	});
+
+	it('reads the shipped Changelog and draws each of its entries at its anchor', () => {
+		const shipped = shippedChangelog();
+		expect(shipped).not.toBeNull();
+		const doc = mainOf(shipped);
 		expect(doc.querySelector('[role="alert"]')).toBeNull();
 		const ids = [...doc.querySelectorAll('.cl-entry h3')].map((h) => h.id);
-		expect(ids).toHaveLength(headingsOf(text ?? ''));
+		expect(ids).toHaveLength(entriesShipped());
 		expect(ids).toContain(OWN_ANCHOR);
 	});
 });
@@ -241,7 +273,7 @@ describe('GET /changelog', () => {
 		expect(doc.querySelector('h1')?.textContent).toBe('Changelog');
 		expect(doc.querySelector('[role="alert"]')).toBeNull();
 		const ids = [...doc.querySelectorAll('.cl-entry h3')].map((h) => h.id);
-		expect(ids).toHaveLength(headingsOf(shippedChangelog() ?? ''));
+		expect(ids).toHaveLength(entriesShipped());
 		expect(ids).toContain(OWN_ANCHOR);
 	});
 });
