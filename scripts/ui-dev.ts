@@ -2493,6 +2493,8 @@ const ui = await startUi({
 	port: get === undefined ? Number(process.env.PORT ?? UI_PORT) : 0,
 	// the Code host, read-only, as `nightjar ui` opens it from factory.json's codeHost
 	codeHost: () => Promise.resolve(codeHost),
+	// Settings draws Repo settings as its form; the mock repo has no origin to fetch, so a save there says git's fault and opens nothing
+	repoSettings: () => Promise.resolve(codeHost),
 	tracker: listsFrom(page),
 	feature: detailFrom(page),
 	// a Feature's Case file reads the same fake Tracker and Code host

@@ -23,7 +23,7 @@
 	.set-save [data-set-more]:not([hidden]) { display: inline-block; }
 	.set-save [data-set-more][aria-expanded="false"]:not([hidden]) + ul { display: none; }
 	.set-save:not(:has(.set-said:not(:empty))):is(:has([data-set-none]:not([hidden])), :has([data-set-more][aria-expanded="false"]:not([hidden]))) { grid-template-columns: minmax(0, 1fr) auto; }
-	.set-field input { scroll-margin-block-end: calc(30vh + 6rem); }
+	.set-field :is(input, textarea) { scroll-margin-block-end: calc(30vh + 6rem); }
 	body { --gut: 12px; }
 	.yrow { grid-template-areas: "ico who" ". move" ". act"; grid-template-columns: 22px minmax(0, 1fr); padding: var(--space-2_5) 0; row-gap: var(--space-1); }
 	.yrow .cico { align-self: center; }

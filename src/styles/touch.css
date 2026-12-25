@@ -12,6 +12,7 @@
 	.side-pick { min-height: 44px; }
 	/* a setting's field is 44px tall, its words 16px so a phone does not zoom in on it, and its switch's reach goes past its pill */
 	.set-field input[type="text"] { font-size: var(--text-xl); height: 44px; }
+	.set-field textarea { font-size: var(--text-xl); min-height: 44px; }
 	.set-field:has(input[role="switch"]) { min-height: 44px; position: relative; }
 	.set-field input[role="switch"]::after { content: ""; inset: 0 auto 0 0; position: absolute; width: 44px; }
 	.set-words { min-height: 44px; }

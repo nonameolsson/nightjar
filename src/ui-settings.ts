@@ -1,12 +1,10 @@
-// The Settings page of `nightjar ui` (`/settings`, docs/adr/0067): Your settings, a form over every key of the person's config.json, with what the run going says where it goes by another value, and Repo settings, the keys the checkout's factory.json sets. Both files are read on every request, and each part says why it cannot be drawn without taking the other with it. A save writes the person's config.json and nothing else, judged by its schema alone; the App's private key file is never read.
-import { readFileSync } from 'node:fs';
+// The Settings page of `nightjar ui` (`/settings`, docs/adr/0067): Your settings, a form over every key of the person's config.json, with what the run going says where it goes by another value, and Repo settings (src/ui-repo-settings.ts). Both files are read on every request, and each part says why it cannot be drawn without taking the other with it. A save of Your settings writes the person's config.json and nothing else, judged by its schema alone; the App's private key file is never read.
 import type { IncomingHttpHeaders } from 'node:http';
-import { join } from 'node:path';
 import { z } from 'zod';
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
-import { CONFIG_FILE, ConfigError, configJsonSchema, loadConfig } from './config.js';
+import { ConfigError } from './config.js';
 import type { Env } from './git.js';
-import { escape, html, joinHtml, withCode, type Html } from './html.js';
+import { escape, html, joinHtml, type Html } from './html.js';
 import {
 	APP_ID_VARIABLE,
 	APP_KEY_VARIABLE,
@@ -28,7 +26,16 @@ import { why } from './say.js';
 import { pidAlive } from './status-reader.js';
 import { readStatus, statusPath, type Status } from './status.js';
 import { fromAnotherSite } from './ui-fleet-actions.js';
-import { WORKFLOWS_PATH } from './ui-workflows.js';
+import { repoSettings, type RepoState } from './ui-repo-settings.js';
+import {
+	codeText,
+	fault,
+	originHtml,
+	said,
+	saveBar,
+	settingText,
+	throughAllowHost
+} from './ui-settings-parts.js';
 
 // The page's address on the server.
 export const SETTINGS_PATH = '/settings';
@@ -51,16 +58,6 @@ const LIMITS_AND_PACE: ReadonlySet<PersonKey> = new Set<PersonKey>([
 	'costlyShare'
 ]);
 
-// Whether a request reached the page through the `--allow-host` name rather than on this machine. A proxy may put this machine's own address in Host, so what it adds, and the page the request came from, count too.
-export function throughAllowHost(headers: IncomingHttpHeaders, port: number): boolean {
-	const here = [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`];
-	return (
-		!here.includes(headers.host ?? '') ||
-		(headers.origin !== undefined && !here.some((h) => headers.origin === `http://${h}`)) ||
-		['x-forwarded-for', 'x-forwarded-host', 'forwarded'].some((h) => headers[h] !== undefined)
-	);
-}
-
 // What the page calls each key, and the unit of its value
 const NAMES: Readonly<Record<PersonKey, { readonly label: string; readonly unit: string }>> = {
 	app: { label: 'Nightjar App', unit: '' },
@@ -77,16 +74,7 @@ const NAMES: Readonly<Record<PersonKey, { readonly label: string; readonly unit:
 	backoffSeconds: { label: 'First Rate limit wait', unit: 'seconds' }
 };
 
-// A value as the page says it, with its unit: `$60`, `20%`, `10 minutes`, `on`. The browser runs it too, so it uses nothing from outside itself.
-export function settingText(value: string | number | boolean, unit: string): string {
-	if (typeof value === 'boolean') return value ? 'on' : 'off';
-	if (typeof value === 'string' || unit === '') return String(value);
-	if (unit === '$') return `$${String(value)}`;
-	if (unit === '%') return `${String(value)}%`;
-	return `${String(value)} ${value === 1 ? unit.replace(/s$/, '') : unit}`;
-}
-
-// The Settings page's own script: the list of what Save would change, Save and Undo (src/browser/settings.ts).
+// The Settings page's own script, for each of its two forms: the list of what Save would change, Save and Undo (src/browser/settings.ts).
 export const SETTINGS_SCRIPT = joinScripts(
 	serverValues({ settingText }),
 	browserScript('settings')
@@ -149,28 +137,9 @@ function runNote(key: PersonKey, set: SetByPerson, run: Status | null): Html | n
 	return html`<p class="set-note" id="${fieldId(key)}-run">${why}</p>`;
 }
 
-// A description as a schema writes it: its `backticked` words as code, and a `**Line:**` of a Feature or Ticket in bold. A glob's `**` is neither.
-function said(text: string): Html {
-	return joinHtml(
-		text
-			.split(/\*\*([A-Za-z ]+:)\*\*/)
-			.map((part, i) => (i % 2 === 1 ? html`<strong>${escape(part)}</strong>` : withCode(part)))
-	);
-}
-
-const code = (value: unknown): Html => html`<code>${escape(JSON.stringify(value))}</code>`;
-const text = (value: string): Html => html`<code>${escape(value)}</code>`;
-
-// One setting: its key, its value with what stands beside it, and its description
-const row = (key: string, value: Html, description: string): Html =>
-	html`<div class="set-row" data-key="${escape(key)}"><dt><code>${escape(key)}</code></dt><dd><div class="set-value">${value}</div><p class="set-about">${said(description)}</p></dd></div>`;
-
 // One of Your settings, by its name and key; the ids are what its field is described by. `wrong` is where the field's fault is said, none for a key with no field.
 const yourRow = (key: PersonKey, name: Html, value: Html, wrong: Html, about: Html): Html =>
 	html`<div class="set-row" data-key="${key}"><dt>${name}</dt><dd><div class="set-value">${value}</div>${wrong}<p class="set-about" id="set-${key}-about">${about}</p></dd></div>`;
-
-const fault = (lead: Html, caught: unknown): Html =>
-	html`<p class="wm-fault" role="alert">${lead}</p><pre class="set-fault">${escape(why(caught))}</pre>`;
 
 // What holds where the file is silent on a key: the value a run takes, or words where there is none to show
 const DEFAULTS: Readonly<
@@ -197,7 +166,7 @@ function defaultText(key: PersonKey): string {
 }
 
 const appValue = (app: { readonly id: number; readonly keyFile: string }): Html =>
-	html`<span>ID ${text(String(app.id))}</span> <span>key file ${text(app.keyFile)}</span>`;
+	html`<span>ID ${codeText(String(app.id))}</span> <span>key file ${codeText(app.keyFile)}</span>`;
 
 // What the page says of the App when the environment names one, which wins over the file; nothing when it does not
 function appFromEnv(env: Env): Html {
@@ -274,9 +243,9 @@ function yourGroups(env: Env, away: boolean, run: Status | null): Html {
 		const hinted = editable && kind === 'number' && typeof DEFAULTS[key] === 'number';
 		let aside = hinted ? '' : defaultText(key);
 		if (mine) aside = `default: ${defaultText(key)}`;
-		let by: 'default' | 'default:' | 'set by you' = aside === '' ? 'default' : 'default:';
-		if (mine) by = 'set by you';
-		const origin = html`<span class="set-by" id="set-${key}-by"><span class="set-origin" data-origin="${mine ? 'set' : 'default'}">${by}</span> <span class="set-default">${escape(aside)}</span></span>`;
+		let by = aside === '' ? html`default` : html`default:`;
+		if (mine) by = html`set by you`;
+		const origin = originHtml(html`set-${key}-by`, mine, by, aside);
 		const note = runNote(key, set, run);
 		if (editable) {
 			return yourRow(
@@ -289,7 +258,7 @@ function yourGroups(env: Env, away: boolean, run: Status | null): Html {
 		}
 		let shown = html``;
 		if (typeof was === 'object') shown = html`${appValue(was)} `;
-		else if (was !== undefined) shown = html`${text(settingText(was, unit))} `;
+		else if (was !== undefined) shown = html`${codeText(settingText(was, unit))} `;
 		const locked = away ? html` <span class="set-locked">read-only here</span>` : html``;
 		return yourRow(
 			key,
@@ -314,7 +283,7 @@ function yourGroups(env: Env, away: boolean, run: Status | null): Html {
 function yourForm(env: Env, away: boolean, run: Status | null): Html {
 	const held = personConfigMark(env);
 	const rows = yourGroups(env, away, run);
-	return html`<form class="set-form" method="post" action="${PERSON_SETTINGS_PATH}" data-held="${escape(held)}"><div data-set-rows>${rows}</div><div class="set-save"><div class="set-words"><div id="set-changes"><p data-set-none>No unsaved changes.</p><button type="button" class="fact" data-set-more aria-expanded="false" aria-controls="set-list" hidden></button><ul id="set-list" data-set-changes aria-label="What Save changes" hidden></ul></div><p class="set-said" role="status" data-set-said></p><button type="button" class="fact" data-set-reload hidden>Reload</button></div><div class="set-acts"><button type="button" class="fact" data-set-undo hidden>Undo</button><button type="submit" class="fact" data-set-save aria-describedby="set-changes" disabled>Save</button></div></div></form>`;
+	return html`<form class="set-form" method="post" action="${PERSON_SETTINGS_PATH}" data-set-form="person" data-held="${escape(held)}"><div data-set-rows>${rows}</div>${saveBar('set', html`Save`, true)}</form>`;
 }
 
 function yourSettings(env: Env, away: boolean, run: Status | null): Html {
@@ -422,55 +391,17 @@ export function settingsAnswer(o: {
 	}
 }
 
-const SchemaDescriptions = z.looseObject({
-	properties: z.record(z.string(), z.looseObject({ description: z.string().optional() }))
-});
-
-// A value of factory.json as the page shows it: the Workflows by name, then one link to their page; an object or a list of them as its JSON
-function repoValue(key: string, value: unknown): Html {
-	if (key === 'workflows' && typeof value === 'object' && value !== null) {
-		const names = Object.keys(value).map(text);
-		return names.length === 0
-			? code(value)
-			: html`<span>${joinHtml(names, html`, `)}</span> <a href="${WORKFLOWS_PATH}">See the Workflows</a>`;
-	}
-	if (typeof value === 'string') return text(value);
-	if (typeof value !== 'object' || value === null) return code(value);
-	return html`<pre>${escape(JSON.stringify(value, null, 2))}</pre>`;
-}
-
-// The keys factory.json sets, in its own order, or why it does not load. `$schema` is left out: it is for an editor, and says nothing of a run.
-function repoRows(root: string): Html[] {
-	// loaded first, so what the file may not hold is said in Nightjar's own words; the values shown are the file's own, with no default filled in
-	loadConfig(root);
-	const file = z
-		.record(z.string(), z.unknown())
-		.parse(JSON.parse(readFileSync(join(root, CONFIG_FILE), 'utf8')));
-	const { properties } = SchemaDescriptions.parse(configJsonSchema());
-	return Object.entries(file)
-		.filter(([key]) => key !== '$schema')
-		.map(([key, value]) => row(key, repoValue(key, value), properties[key]?.description ?? ''));
-}
-
-function repoSettings(root: string): Html {
-	let body: Html;
-	try {
-		body = html`<dl class="set-list">${joinHtml(repoRows(root))}</dl>`;
-	} catch (caught) {
-		body = fault(
-			html`Nightjar cannot show the Repo settings: <code>factory.json</code> does not load.`,
-			caught
-		);
-	}
-	return html`<section class="set-part" aria-labelledby="repo-settings"><h2 id="repo-settings">Repo settings</h2><p class="wm-line">The repo's own, shared by everyone who works in it, from <code>factory.json</code> in this checkout. A key it leaves out keeps its default.</p>${body}</section>`;
-}
-
-/** The Settings page's content: Your settings, then Repo settings, each read on this request. `away` is a page opened through the `--allow-host` name, whose form changes limits and pace only; `alive` says whether the run that wrote status.json still lives. */
+/** The Settings page's content: Your settings, then Repo settings, each read on this request. `repo` says how the page stands on Repo settings, and with its `away`, a page opened through the `--allow-host` name, Your settings change limits and pace only; `alive` says whether the run that wrote status.json still lives. */
 export function settingsMain(
 	root: string,
 	env: Env,
-	away = false,
+	repo: RepoState,
 	alive?: (pid: number) => boolean
 ): Html {
-	return html`<header><h1>Settings</h1></header><p class="wm-line set-lead">To change a <a href="#repo-settings">Repo setting</a>, edit <code>factory.json</code> and commit it.</p>${yourSettings(env, away, goingRun(root, alive))}${repoSettings(root)}`;
+	const { away, saves } = repo;
+	const lead =
+		saves && !away
+			? html`<a href="#repo-settings">Repo settings</a> are further down: a save of them opens a draft pull request.`
+			: html`To change a <a href="#repo-settings">Repo setting</a>, edit <code>factory.json</code> and commit it.`;
+	return html`<header><h1>Settings</h1></header><p class="wm-line set-lead">${lead}</p>${yourSettings(env, away, goingRun(root, alive))}${repoSettings(root, repo)}`;
 }

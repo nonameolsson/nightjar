@@ -408,6 +408,8 @@ It lists the open pull requests, draft or not, on this repo's own branches that 
 - `commits` holds those the base lacks, oldest first, each with its whole message, trailers too.
 - `changesRequested` holds every review that requested changes, oldest first, with the same `id` and `trusted` as in `feedback`.
 
+The Settings page of [`nightjar ui`](articles/reference/cli.md#nightjar-ui) calls it too, with `nightjar-settings/`, to link to an open pull request that [changes Repo settings](articles/ui.md#change-repo-settings). Without it, each save opens a new one.
+
 ### Post the Review on the lines
 
 Add `postReview(pull, review)`, and each issue of the last Review starts a Review thread on its line. Without it, the Review is one plain comment. The package exports the functions the built-in Code hosts use, so yours sorts and words the Review as they do:

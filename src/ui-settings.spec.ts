@@ -18,9 +18,9 @@ import {
 	SETTINGS_PATH,
 	SETTINGS_SCRIPT,
 	settingPath,
-	settingsAnswer,
-	settingText
+	settingsAnswer
 } from './ui-settings.js';
+import { settingText } from './ui-settings-parts.js';
 
 // the machine's own Claude login and its Pause never reach a page
 ownLogin();
@@ -360,7 +360,7 @@ describe('Your settings through the --allow-host name', () => {
 
 	it('has a field for limits and pace alone, shows the other keys with their values, and says why', () => {
 		writeMine(JSON.stringify({ assignee: 'ann', useOverage: true }));
-		const doc = documentOf(settingsPage(root, env(), undefined, undefined, true));
+		const doc = documentOf(settingsPage(root, env(), undefined, undefined, { away: true }));
 		expect(keysOf(doc, 'your-settings')).toEqual(DRAWN);
 		expect(KEYS.filter((key) => fieldOf(doc, key) !== null)).toEqual(LIMITS);
 		expect(valueOf(doc, 'assignee')).toMatch(/ann.*read-only here/);
@@ -709,9 +709,9 @@ describe('what the run going says beside Your settings', () => {
 		expect(notes(page())).toEqual({});
 		// through the --allow-host name too, where they have no field
 		writeMine(JSON.stringify({ ...startedWith, assignee: 'zed' }));
-		expect(notes(documentOf(settingsPage(root, env(), undefined, undefined, true)))).toEqual({
-			assignee: RESTART
-		});
+		expect(
+			notes(documentOf(settingsPage(root, env(), undefined, undefined, { away: true })))
+		).toEqual({ assignee: RESTART });
 	});
 
 	it('marks every changed setting a run outside --watch goes by, which picks up none', () => {

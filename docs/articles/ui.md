@@ -33,7 +33,7 @@ The **?** button on every view opens **How this works**, which explains that vie
 
 The arrows at its top go to the previous and the next Feature of the list. Escape closes it.
 
-**What the page writes.** It writes to your Tracker only when you press a button that says so, such as Give the Go or Take over. A pick, a Keep or an Undo also ticks its step in the Status note. **Save** on [the Settings page](#settings) writes your own `config.json`.
+**What the page writes.** It writes to your Tracker only when you press a button that says so, such as Give the Go or Take over. A pick, a Keep or an Undo also ticks its step in the Status note. **Save** on [the Settings page](#settings) writes your own `config.json`, and **Save as a draft pull request** there [changes `factory.json`](#change-repo-settings) on your Code host.
 
 ### Give the Go from any view
 
@@ -216,7 +216,7 @@ The **Workflows** page (`/workflows`) lists each Workflow in `factory.json`. Cli
 
 ### Templates
 
-**Templates** lists the [Workflows Nightjar ships](workflows.md#use-a-shipped-workflow). To add one, press **Copy JSON**, paste the entry into [`workflows`](reference/factory-json.md#workflows) in `factory.json`, and commit it. The page never writes that file.
+**Templates** lists the [Workflows Nightjar ships](workflows.md#use-a-shipped-workflow). To add one, press **Copy JSON**, paste the entry into [`workflows`](reference/factory-json.md#workflows) in `factory.json`, and commit it. The page does not add it for you.
 
 Those you have already are marked **added**. A template that serves the app, such as `design-review`, also tells you the `ports` it needs. Click a template's name to see its map and its full entry.
 
@@ -228,7 +228,7 @@ After you upgrade, the sidebar's link shows **New** until you open the page, and
 
 ## Settings
 
-The **Settings** page (`/settings`) shows what Nightjar runs with here, and lets you change your own settings.
+The **Settings** page (`/settings`) shows what Nightjar runs with here, and lets you change your own settings and [the repo's](#change-repo-settings).
 
 **Your settings** lists every key of [your own settings](settings.md), with its value, its default and what it does. To change them:
 
@@ -247,7 +247,34 @@ If you cannot save:
 - **You are on your phone.** Only limits and pace have fields there ([What your phone can change](phone.md#what-your-phone-can-change)).
 - **It is `app`.** Change it with [`nightjar app`](reference/cli.md#nightjar-app). When `NIGHTJAR_APP_ID` and `NIGHTJAR_APP_KEY_FILE` are set, they win.
 
-**Repo settings** lists the keys your [`factory.json`](configure.md) sets. To change one, edit the file and commit it.
+### Change Repo settings
+
+**Repo settings** are what your [`factory.json`](configure.md) sets for everyone who works in the repo. A change to them is reviewed like any code, so the page saves it as a draft pull request.
+
+1. Change the fields you want. Clear a field to take the key out of the file.
+2. Read the list of changes beside **Save as a draft pull request**.
+3. Press it. The page then links to the pull request, which lists each key with its old and new value.
+4. Review the pull request and merge it.
+5. Pull in the checkout Nightjar runs in, and restart a running Nightjar.
+
+Your checkout stays as it is: its branch, its files and what you have staged. The change is made on your base branch, on a new branch that starts with `nightjar-settings/`. Nightjar never fixes, publishes or builds on that pull request.
+
+These have a field:
+
+- [`check`](reference/factory-json.md#check), [`quickCheck`](reference/factory-json.md#quickcheck), [`setup`](reference/factory-json.md#setup) and [`allowedCommands`](reference/factory-json.md#allowedcommands), one command on each line
+- [`model`](reference/factory-json.md#model) and [`effort`](reference/factory-json.md#effort)
+- each key of [`limits`](reference/factory-json.md#limits)
+- a switch for [`review`](reference/factory-json.md#review), [`preflight`](reference/factory-json.md#preflight), [`verifier`](reference/factory-json.md#verifier), [`pullChecks`](reference/factory-json.md#pullchecks), [`conflicts`](reference/factory-json.md#conflicts) and [`publish`](reference/factory-json.md#publish), which keeps their other keys
+
+The other keys your file sets are listed under **Read-only here**. To change one, edit the file and commit it.
+
+If you cannot save:
+
+- **A settings pull request is open.** The page links to it in place of the fields. Merge or close it first.
+- **A value is not allowed.** The reason shows under its field.
+- **The base branch has another value than the page.** Pull first, press **Reload**, then make your change again.
+- **The push or the pull request is refused.** The page shows what git or your Code host said. If the branch was pushed first, the page names it, so you can open the pull request yourself.
+- **You are on your phone.** Repo settings are read-only there, as they hold the commands Nightjar runs ([What your phone can change](phone.md#what-your-phone-can-change)).
 
 ## A Feature's page: Copy Case file
 

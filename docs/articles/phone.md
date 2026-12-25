@@ -51,6 +51,8 @@ Open **Settings** to change your own limits and pace. Change a field, read what 
 
 Your other settings are read-only there. They decide who Nightjar acts as and what is billed past your plan, so change them on the machine Nightjar runs on. [Every key](settings.md#every-key) says what each one does.
 
+[Repo settings](ui.md#change-repo-settings) are read-only on your phone too, as they hold the commands Nightjar runs on your machine.
+
 ## Keep it private
 
 - Use `tailscale serve`, never `tailscale funnel`: Funnel opens the page to the whole internet.
