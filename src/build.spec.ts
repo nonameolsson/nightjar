@@ -442,8 +442,8 @@ describe('worktree setup', () => {
 	});
 });
 
-// A check that fails on a worktree whose dependencies are broken fails before it reaches the Feature's code, and no fix round in the sandbox can reinstall: the run's first red check runs setup again, outside the sandbox, and the check again, before any fix round.
-describe('setup again on the first red check', () => {
+// A check that fails on a worktree whose dependencies are broken fails before it reaches the Feature's code, and no fix round in the sandbox can reinstall: a red check that names no failing test runs setup again, outside the sandbox, and the check again, before any fix round.
+describe('setup again on a red check that names no failing test', () => {
 	// The deps with the check red on its first `redRuns` runs and green after; `setupFails` makes each setup from the nth on fail. `order` is what ran: setup, check, fix.
 	const watched = (world: World, o: { redRuns: number; setupFails?: number }) => {
 		const inner = deps(world);

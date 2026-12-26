@@ -64,7 +64,7 @@ Flake re-run: green, took 6m 35s
 ```
 
 - **Check** is the check on a piece of work, such as a Ticket or a fix round.
-- **Check after setup ran again** is the repeat after your [`setup`](reference/factory-json.md#setup) ran again on a red check.
+- **Check after setup ran again** is the repeat after your [`setup`](reference/factory-json.md#setup) ran again on a red check that named no failing test.
 - **The repeat with no change between** is a Flake re-run: the check once more on the same commit ([when it runs](red-check.md#the-flake-re-run)).
 
 A check ends *green*, *red* or *could not run*. One you stopped has no line.

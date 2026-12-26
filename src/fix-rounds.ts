@@ -83,7 +83,7 @@ export interface FixContext {
 	readonly log: (entry: LogEntry, work: Work) => void;
 	// shows the check run again before the first fix round, which is no Session and no round
 	readonly rerunning: (ticket: ItemId | null, session: string) => void;
-	// whether the run reran setup for its first red check yet; left out where no run counts it (a revisit pass's fix), which reruns none
+	// whether the run reran setup for a red check that named no failing test yet; left out where no run counts it (a revisit pass's fix), which reruns none
 	readonly setupAgain?: { used: boolean };
 	// writes the Feature's Logbook
 	readonly note: Note;
@@ -108,7 +108,7 @@ const checkWork = (ctx: FixContext, o: FixWork, run: CheckedWork['run']): Promis
 			(o.ticket !== null && (o.of.kind === 'build' || o.of.kind === 'step'))
 	});
 
-// A run's first red check, before any fix round, when the repo has a `setup` command: setup runs again in the worktree, outside the sandbox, and then the check. A check that fails on dependencies that are missing or half installed fails the same way whatever the Feature's code holds, and no fix round can mend it, as a Session has no network. Nightjar matches no error text: the rerun's result tells the worktree's fault from the code's. A green check is the worktree's fault mended and the fix rounds never run; a red one is the code's, and they go on as they always did. Once per run (`ctx.setupAgain`), none for a check that could not run, a repo with no `setup`, or a context with no run to count it in. The time counts toward the run's, as it passes on its clock, and no Session is charged. A setup that fails here is thrown as a SetupFailure, the machine's, before any fix round.
+// A red check that names no failing test, before any fix round, when the repo has a `setup` command: setup runs again in the worktree, outside the sandbox, and then the check. A check that fails on dependencies that are missing or half installed fails before it names a test, and the same way whatever the Feature's code holds, and no fix round can mend it, as a Session has no network. Nightjar matches no error text: the rerun's result tells the worktree's fault from the code's. A green check is the worktree's fault mended and the fix rounds never run; a red one is the code's, and they go on as they always did. A check that names a failing test is the Flake re-run's and the Base run's to judge, one that fails for a missing package too. Once per run (`ctx.setupAgain`), none for a check that could not run, a repo with no `setup`, or a context with no run to count it in. The time counts toward the run's, as it passes on its clock, and no Session is charged. A setup that fails here is thrown as a SetupFailure, the machine's, before any fix round.
 async function rerunSetupFirst(
 	ctx: FixContext,
 	o: FixWork,
@@ -117,10 +117,12 @@ async function rerunSetupFirst(
 	const { deps, setup, tree, setupAgain } = ctx;
 	const command = setup.setupCommand;
 	if (setupAgain === undefined || setupAgain.used || command === undefined) return { check };
-	if (check.ok || check.broken === true) return { check };
+	if (check.ok || check.broken === true || named(check)) return { check };
 	setupAgain.used = true;
 	const at = { ...(o.ticket === null ? {} : { ticket: o.ticket }), session: o.sessionId };
-	deps.say(`${o.name}: the check fails, running setup again before any fix round: ${command}`);
+	deps.say(
+		`${o.name}: the check fails and names no failing test, running setup again before any fix round: ${command}`
+	);
 	// a stop by a person may come while either command runs, and ends the run: what it cut short is no fault
 	const stopped = () => setup.signal?.aborted === true;
 	const got = await deps.runSetup(command, tree.at.folder, envOf(setup));
@@ -380,7 +382,7 @@ export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd
 		}
 		check = first.check;
 	}
-	// the run's first red check may be the worktree's fault: setup runs again, and the check, before any fix round
+	// a red check that names no failing test may be the worktree's fault: setup runs again, and the check, before any fix round
 	const reinstalled = await rerunSetupFirst(ctx, o, check);
 	check = reinstalled.check;
 	if (reinstalled.halt !== undefined) {

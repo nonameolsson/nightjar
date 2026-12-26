@@ -2,29 +2,34 @@
 
 What Nightjar does when your repo's check fails, and what you do when the base branch is red.
 
-A red check is not always the Feature's fault. Before Nightjar spends a fix round, it asks three things, in this order:
+A red check is not always the Feature's fault. Before Nightjar spends a fix round, it asks these questions, in this order:
 
-1. **Are the dependencies broken?** It runs `setup` again, then the check.
-2. **Is the test flaky?** It runs the check once more on the same commit.
-3. **Was it red before the Feature?** It runs the check on the base commit.
+1. **Are the dependencies broken?** Asked only when the check names no failing test. It runs `setup` again, then the check.
+2. **Is it already known to be red on the base?** A Base run made earlier on the same base commit can answer at once.
+3. **Is the test flaky?** It runs the check once more on the same commit.
+4. **Was it red before the Feature?** It runs the check on the base commit.
 
 Only what is left goes to the fix rounds, up to [the limit](limits.md#every-limit-its-default-and-its-key). Why it asks, and what each answer means, is in [Is the check telling the truth?](learn/trusting-the-check.md).
 
+Nightjar finds the failing tests in the check's output, with [`gate.failingTest`](reference/factory-json.md#gatefailingtest). The default reads Vitest's output. So set the pattern if your check runs another test runner.
+
 ## Setup runs again
 
-An install that the network cut short makes the check fail, whatever the code holds. A Session has no network, so it cannot reinstall. So on a run's first red check, Nightjar runs your [`setup`](configure.md#setup-install-what-the-build-needs) command and the check again.
+An install that the network cut short makes the check fail, whatever the code holds. Such a check usually names no failing test. A Session has no network, so it cannot reinstall.
+
+So when a red check names no failing test, Nightjar runs your [`setup`](configure.md#setup-install-what-the-build-needs) command and the check again, before any fix round. It does this at most once in a build.
 
 - **The check is green:** the dependencies were at fault. The build goes on, with no fix round spent.
 - **The check is still red:** Nightjar goes on to the next question.
 - **Setup fails:** the Feature stops with the Cause **Machine problem**. See [The check fails on missing dependencies](troubleshooting.md#the-check-fails-on-missing-dependencies).
 
-A repo with no `setup` command skips this.
+A check that names a failing test gets no second `setup`. That holds for a test that fails on a missing package too: the Flake re-run and the Base run tell whose it is. A repo with no `setup` command skips this, and so does a check that could not run.
 
 ## The Flake re-run
 
 Nightjar runs the check once more when no failing test is in a file the Feature changed. If it is green now, the draft lists the tests under "The check had a flake".
 
-Nightjar finds the failing tests in the check's output, with [`gate.failingTest`](reference/factory-json.md#gatefailingtest). The default reads Vitest's output. When the output names no failing test, Nightjar skips this question and the next, and starts the fix rounds. So set the pattern if your check runs another test runner.
+When the output names no failing test, Nightjar skips this question and the ones on the base, and starts the fix rounds.
 
 ## The Base run
 

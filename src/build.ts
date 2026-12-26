@@ -2092,7 +2092,7 @@ class FeatureRun {
 	private readonly flaky: FlakyTests[] = [];
 	// the Base failures its checks passed on this run, by base commit (docs/adr/0029)
 	private readonly baseRed = new Map<string, Set<string>>();
-	// whether the run reran setup for its first red check, which it does once
+	// whether the run reran setup for a red check that named no failing test, which it does once
 	private readonly setupAgain = { used: false };
 	// each file's Proof verdict this run, for the draft's Proof section
 	private readonly proofs: ProofResult[] = [];

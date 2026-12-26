@@ -5,6 +5,7 @@ import { branchCheck } from './branch-check.js';
 import { LIMITS, type Deps, type Limits, type Setup } from './build.js';
 import { QUICK_OUTPUT, type CheckResult } from './check.js';
 import { askedOf, baseTree, deps, setup, worldOf, type World } from './fakes/build-world.js';
+import { SetupFailure } from './fault.js';
 import { fixUntilGreen, quickUntilGreen, type FixContext } from './fix-rounds.js';
 import { noteFor, type LogbookEntry, type Note } from './logbook.js';
 import type { FixWork } from './workflow.js';
@@ -301,6 +302,97 @@ describe('fixUntilGreen', () => {
 			},
 			checked('work', 'green')
 		]);
+	});
+});
+
+describe('setup again on a red check', () => {
+	const WITH_SETUP = { setupCommand: 'npm ci' };
+	// a test in the file the Feature changed
+	const INSIDE = 'src/escape.ts > escape > escapes';
+	const setupsOf = (world: World) => world.setups.map((s) => s.command);
+
+	it('does not run setup for a check that names a failing test: the Flake re-run follows', async () => {
+		const { world, ctx, ran, shown } = await fixing({
+			checks: [redOn(OUTSIDE), GREEN],
+			setup: WITH_SETUP
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ rounds: 0, flaky: [OUTSIDE] });
+		expect(setupsOf(world)).toEqual([]);
+		expect(ran).toEqual(['work', 'work']);
+		expect(shown).toEqual(['check again']);
+	});
+
+	it('does not run setup for a check that names a test the base is known to fail', async () => {
+		const { world, ctx, ran } = await fixing({ checks: [redOn(OUTSIDE)], setup: WITH_SETUP });
+		const run: BaseRun = { base: 'origin/main@0', outcome: 'red', tests: [OUTSIDE] };
+		const baseRuns = { ...ctx.deps.baseRuns, recorded: () => run };
+		expect(await fixUntilGreen({ ...ctx, deps: { ...ctx.deps, baseRuns } }, WORK)).toMatchObject({
+			check: { ok: true },
+			base: { tests: [OUTSIDE] }
+		});
+		expect(setupsOf(world)).toEqual([]);
+		expect(ran).toEqual(['work']);
+	});
+
+	it('does not run setup for a check that names a test in the change, and starts the fix rounds', async () => {
+		const { world, ctx, shown } = await fixing({
+			checks: [redOn(INSIDE), GREEN],
+			setup: WITH_SETUP
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ rounds: 1 });
+		expect(setupsOf(world)).toEqual([]);
+		expect(shown).toEqual(['fix round 1 of 3']);
+	});
+
+	it('runs setup and the check again before any fix round when a red check names no failing test', async () => {
+		const { world, ctx, ran, shown } = await fixing({
+			checks: [lint(2), lint(1), GREEN],
+			setup: WITH_SETUP
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ check: { ok: true }, rounds: 1 });
+		expect(setupsOf(world)).toEqual(['npm ci']);
+		expect(ran).toEqual(['work', 'work', 'work']);
+		expect(shown).toEqual(['check again', 'fix round 1 of 3']);
+		expect(askedOf(world, 'fix').map((f) => f.tail)).toEqual(['lint: 1 problems']);
+	});
+
+	it('repeats once in a build, which a check that names its tests does not use up', async () => {
+		const { world, ctx } = await fixing({
+			checks: [redOn(OUTSIDE), GREEN, lint(1), GREEN, lint(1), GREEN],
+			setup: WITH_SETUP
+		});
+		await fixUntilGreen(ctx, WORK);
+		expect(setupsOf(world)).toEqual([]);
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ rounds: 0 });
+		expect(setupsOf(world)).toEqual(['npm ci']);
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ rounds: 1 });
+		expect(setupsOf(world)).toEqual(['npm ci']);
+	});
+
+	it('does not run setup for a check that could not run', async () => {
+		const { world, ctx, ran } = await fixing({
+			checks: [{ ok: false, tail: 'sh: tsc: command not found', broken: true }],
+			setup: WITH_SETUP
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ check: { broken: true }, rounds: 0 });
+		expect(setupsOf(world)).toEqual([]);
+		expect(ran).toEqual(['work']);
+	});
+
+	it('goes straight to the fix rounds in a repo with no setup command', async () => {
+		const { world, ctx, shown } = await fixing({ checks: [lint(1), GREEN] });
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ rounds: 1 });
+		expect(setupsOf(world)).toEqual([]);
+		expect(shown).toEqual(['fix round 1 of 3']);
+	});
+
+	it('ends as a Machine problem when setup fails on the repeat, with no fix round', async () => {
+		const { world, ctx, ran, notes } = await fixing({ checks: [lint(1)], setup: WITH_SETUP });
+		world.setupOk = false;
+		await expect(fixUntilGreen(ctx, WORK)).rejects.toThrow(SetupFailure);
+		expect(ran).toEqual(['work']);
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(notes.at(-1)).toMatchObject({ kind: 'setup', ok: false, again: 'check' });
 	});
 });
 
