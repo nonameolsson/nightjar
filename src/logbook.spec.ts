@@ -328,6 +328,22 @@ describe('the Logbook file', () => {
 		expect(fileLogbook(root).read('1')).toEqual([plain, already]);
 	});
 
+	it("reads a Ticket's start with the title it recorded, one written before titles were as having none, and skips one whose title is no text", () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const untitled = {
+			at: started.at,
+			feature: started.feature,
+			kind: 'ticketStarted' as const,
+			ticket: '2'
+		};
+		const titled = { ...untitled, ticket: '3', title: 'Escape <b> & "quotes"' };
+		logbook.write(untitled);
+		logbook.write(titled);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...untitled, title: 7 })}\n`);
+		expect(fileLogbook(root).read('1')).toEqual([untitled, titled]);
+	});
+
 	it('keeps an id that is no plain file name to one file of its own', () => {
 		const root = join(dir, 'app');
 		const entry = { ...started, feature: '../a/b' };
