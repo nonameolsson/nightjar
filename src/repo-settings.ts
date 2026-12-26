@@ -368,7 +368,7 @@ interface Edit {
 	readonly path: readonly [string, ...string[]];
 }
 
-// Where each change goes. An object the pull request itself added goes whole once a save takes out all it holds, as the base branch has none.
+// Where each change goes. An object the pull request itself added goes whole once a save takes out all it holds and sets nothing else in it, as the base branch has none.
 function editsOf(changes: readonly RepoChange[], file: unknown, fork: unknown): Edit[] {
 	const edits = changes.map(({ key, value }) => ({ key, value, path: pathOf(file, key) }));
 	return edits.map((edit) => {
@@ -376,9 +376,10 @@ function editsOf(changes: readonly RepoChange[], file: unknown, fork: unknown): 
 		const object = memberOf(file, top);
 		if (edit.value !== null || typeof object !== 'object' || object === null) return edit;
 		if (memberOf(fork, top) !== undefined) return edit;
-		const emptied = Object.keys(object).every((inner) =>
-			edits.some((e) => e.value === null && e.path[0] === top && e.path[1] === inner)
-		);
+		const inside = edits.filter((e) => e.path[0] === top);
+		const emptied =
+			inside.every((e) => e.value === null) &&
+			Object.keys(object).every((inner) => inside.some((e) => e.path[1] === inner));
 		return emptied ? { ...edit, path: [top] as const } : edit;
 	});
 }

@@ -567,6 +567,23 @@ describe('a save of Repo settings', () => {
 		expect(keys).toEqual(['effort', 'limits.ticketUsd', 'limits.fixRounds', 'review.enabled']);
 	});
 
+	it('keeps a limit set in the save that clears the only one the pull request added', async () => {
+		const b = await bench('GitHub');
+		await b.onMain(FACTORY.replace(/ {4}"limits": \{[^}]*\},\n/, ''));
+		const pull = pullOf(await b.pulls.save([{ key: 'limits.fixRounds', was: null, value: 3 }]));
+		const { head } = b.shown(pull);
+		const swap: readonly RepoChange[] = [
+			{ key: 'limits.ticketUsd', was: null, value: 20 },
+			{ key: 'limits.fixRounds', was: 3, value: null }
+		];
+		pullOf(await b.pulls.save(swap), 'added');
+		expect(JSON.parse(await b.fileOn(head))).toHaveProperty('limits', { ticketUsd: 20 });
+		expect(listIn(b.shown(pull).body)).toEqual(['- `limits.ticketUsd`: not set → `20`']);
+		// the last one cleared takes the object with it
+		pullOf(await b.pulls.save([{ key: 'limits.ticketUsd', was: 20, value: null }]), 'added');
+		expect(await b.git(['diff', 'main', head], b.origin)).toBe('');
+	});
+
 	it('keeps what a person wrote in the body round the list', async () => {
 		const b = await bench('GitHub');
 		const pull = pullOf(await b.pulls.save(CHANGES));
