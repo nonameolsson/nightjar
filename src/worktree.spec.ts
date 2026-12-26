@@ -1447,6 +1447,13 @@ describe('the git worktree’s fingerprint', () => {
 		expect(readdirSync(gitFolder).filter((f) => f.startsWith('nightjar-index'))).toEqual([]);
 	});
 
+	it('still answers after a run killed while taking it left its lock behind', async () => {
+		const { tree, before } = await opened();
+		const gitFolder = resolve(tree.at.folder, inTree(tree, 'rev-parse', '--git-dir'));
+		writeFileSync(join(gitFolder, 'nightjar-index.lock'), '');
+		expect(await tree.fingerprint()).toBe(before);
+	});
+
 	it('sees an edit of the same length made at once after git last read the file', async () => {
 		const { tree } = await opened();
 		for (const text of ['aaa\n', 'bbb\n', 'ccc\n']) {

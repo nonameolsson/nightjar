@@ -9,6 +9,7 @@ import { SetupFailure } from './fault.js';
 import { baseTree, deps, setup, worldOf } from './fakes/build-world.js';
 import { holds } from './fakes/property.js';
 import { fixUntilGreen, type FixContext } from './fix-rounds.js';
+import { untimed } from './gate.js';
 import type { Note } from './logbook.js';
 import type { FixEnd, FixWork } from './workflow.js';
 
@@ -54,8 +55,17 @@ const resultOf = (c: Check): CheckResult => {
 		return { ok: false, tail: 'lint', ...fingerprint };
 	}
 	const failing = c.tests.map((t) => `${t.name}${t.took}`);
-	const names = c.tests.map((t) => t.name).sort();
-	return { ok: false, tail: failing.join('\n'), failing, fingerprint: names.join('\n') };
+	// as the gate makes it (src/gate.ts)
+	const fingerprint = failing.map(untimed).sort().join('\n');
+	return { ok: false, tail: failing.join('\n'), failing, fingerprint };
+};
+
+// a base red on every test outside the change, however a check prints it
+const ALL_OUTSIDE: Check = {
+	kind: 'tests',
+	tests: TESTS.filter((name) => !OWN.includes(name)).flatMap((name) =>
+		['', ' 12ms'].map((took) => ({ name, took }))
+	)
 };
 
 // quarters of a dollar add up exactly
@@ -90,7 +100,8 @@ const scenario = fc.record({
 	checks,
 	base: fc.oneof(
 		check,
-		named.map((tests): Check => ({ kind: 'tests', tests }))
+		named.map((tests): Check => ({ kind: 'tests', tests })),
+		fc.constant(ALL_OUTSIDE)
 	),
 	// another build has the Base run on record
 	recorded: fc.boolean(),
@@ -119,9 +130,10 @@ const scenario = fc.record({
 
 type Scenario = typeof scenario extends fc.Arbitrary<infer S> ? S : never;
 
-// What happened, in order: each check of the work, and each Session.
+// What happened, in order: each check of the work, each run of the check on the base, and each Session.
 type Event =
 	| { kind: 'check'; on: Check }
+	| { kind: 'base' }
 	| {
 			kind: 'session';
 			quick: boolean;
@@ -215,7 +227,10 @@ async function play(s: Scenario) {
 		...d,
 		runCheck: (_command, cwd) => {
 			command();
-			if (cwd === baseTree(world)) return Promise.resolve(resultOf(s.base));
+			if (cwd === baseTree(world)) {
+				events.push({ kind: 'base' });
+				return Promise.resolve(resultOf(s.base));
+			}
 			const got = resultOf(takeCheck());
 			if (!stop.signal.aborted) {
 				finished.push(got.ok ? 'green' : got.broken === true ? 'broken' : 'red');
@@ -289,7 +304,7 @@ const startedOn = (events: readonly Event[]) => {
 	let round: number | undefined;
 	for (const e of events) {
 		if (e.kind === 'check') last = e.on;
-		else if (!e.quick && e.round !== round && last !== undefined) {
+		else if (e.kind === 'session' && !e.quick && e.round !== round && last !== undefined) {
 			round = e.round;
 			on.push(last);
 		}
@@ -365,6 +380,54 @@ describe('fixUntilGreen, whatever the check and the Sessions answer', () => {
 				for (const test of last.tests) {
 					expect(onBase).toContain(test.name);
 					expect(OWN).not.toContain(test.name);
+				}
+			})
+		);
+	});
+
+	it('neither starts a fix round nor ends red on a check that names only tests outside the change that the base fails too', async () => {
+		await holds(
+			// half the time the work starts on a failure of its own over that base, so a fix round's check is often one the base explains
+			fc.property(scenario, fc.boolean(), async (drawn, ownFirst) => {
+				const own: Check = { kind: 'tests', tests: [{ name: OWN[0] ?? '', took: '' }] };
+				// and nothing that keeps a round from starting
+				const s = ownFirst
+					? {
+							...drawn,
+							base: ALL_OUTSIDE,
+							checks: [own, ...drawn.checks],
+							given: false,
+							resumed: undefined,
+							deadline: undefined,
+							stopAt: undefined
+						}
+					: drawn;
+				const { end, events } = await play(s);
+				if (s.base.kind !== 'tests') return;
+				// two runs name a test alike when both print how long it took, whatever that is, or neither does
+				const key = (t: { name: string; took: string }) => `${t.name} ${String(t.took !== '')}`;
+				const onBase = s.base.tests.map(key);
+				const last = events.flatMap((e) => (e.kind === 'check' ? [e.on] : [])).at(-1);
+				// a halt leaves a check unjudged
+				const red = end !== undefined && end.halt === undefined && !end.check.ok;
+				for (const on of [...startedOn(events), ...(red && last !== undefined ? [last] : [])]) {
+					if (on.kind !== 'tests') continue;
+					expect(on.tests.some((t) => OWN.includes(t.name) || !onBase.includes(key(t)))).toBe(true);
+				}
+			})
+		);
+	});
+
+	it('runs the base only after a check that names tests, all in files the branch did not change', async () => {
+		await holds(
+			fc.property(scenario, async (s) => {
+				let last: Check | undefined;
+				for (const e of (await play(s)).events) {
+					if (e.kind === 'check') last = e.on;
+					if (e.kind !== 'base') continue;
+					expect(last?.kind).toBe('tests');
+					if (last?.kind !== 'tests') continue;
+					for (const test of last.tests) expect(OWN).not.toContain(test.name);
 				}
 			})
 		);

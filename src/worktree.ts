@@ -884,6 +884,8 @@ export class GitWorktree implements Worktree {
 			resolve(this.at.folder, (await this.git(['rev-parse', '--git-path', name])).trim());
 		const index = await pathOf('index');
 		const own = await pathOf('nightjar-index');
+		// a run killed here leaves git's lock on this index behind, which would fail every later one
+		rmSync(`${own}.lock`, { force: true });
 		if (existsSync(index)) {
 			// a copy, so git reads again only the files that changed since it was written
 			copyFileSync(index, own);
