@@ -741,6 +741,7 @@
 		"keep-it-private",
 		"open-the-page-on-your-phone",
 		"steps",
+		"try-the-factory-on-your-phone",
 		"what-your-phone-can-change"
 	],
 	"preflight": [
@@ -1052,6 +1053,7 @@
 		"the-table",
 		"the-workflows-page",
 		"today",
+		"try-the-factory",
 		"what-the-page-shows",
 		"when-a-merge-conflict-is-gone",
 		"your-move"

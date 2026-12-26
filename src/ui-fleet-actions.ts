@@ -216,10 +216,10 @@ export function newestBuilds(builds: readonly Build[]): Build[] {
 }
 
 // The latest Build of each Feature in each repo, as the Fleet's shelves hold them, and what the Fleet knows of the Features beside them
-function fleetLines(
-	repos: readonly ActionRepo[],
+function fleetLines<R extends ActionRepo>(
+	repos: readonly R[],
 	goes: ReadonlySet<ItemId>
-): { latest: { build: Build; repo: ActionRepo }[]; context: ActionContext } {
+): { latest: { build: Build; repo: R }[]; context: ActionContext } {
 	const builds = repos.flatMap((r) => r.builds);
 	const latest = repos.flatMap((r) => newestBuilds(r.builds).map((build) => ({ build, repo: r })));
 	const context: ActionContext = {
@@ -254,6 +254,19 @@ export function buildActions(
 	const line = latest.find((l) => l.repo === repo && l.build.feature === feature);
 	if (line === undefined || line.build.nth !== nth) return [];
 	return inSlots(lineActions(line.build, repo, context));
+}
+
+// The actions a Feature's lines offer now, in the line's order (`inSlots`), each once where it has a line in more than one repo. `listed` says whether the Fleet draws the line, by its latest Build and its repo.
+export function lineOffers<R extends ActionRepo>(
+	repos: readonly R[],
+	goes: ReadonlySet<ItemId>,
+	listed: (build: Build, repo: R) => boolean
+): (feature: ItemId) => FleetAction[] {
+	const { latest, context } = fleetLines(repos, goes);
+	return (feature) => {
+		const own = latest.filter((l) => l.build.feature === feature && listed(l.build, l.repo));
+		return inSlots([...new Set(own.flatMap((l) => lineActions(l.build, l.repo, context)))]);
+	};
 }
 
 // Writes an action's Signals on a Feature, each a call a Tracker makes in the signed-in person's name. The Signal the person asked for goes on first, so a Tracker that refuses it leaves the Feature as it was; then the ones it replaces come off. Give the Go takes off needs info and needs a person, which a Build that ended leaves on its Feature, as the person would on the Tracker; Take over takes the Go off, so a Feature that waits in the Queue waits on the person instead of building. A Signal the Feature does not carry is no fault.

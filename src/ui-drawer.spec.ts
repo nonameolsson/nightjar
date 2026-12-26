@@ -15,7 +15,9 @@ import { renderPanels } from './ui.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type PullsKnown } from './ui-pulls.js';
 import {
+	askedFirst,
 	causeStep,
+	changeHtml,
 	conflictStep,
 	drawerIssues,
 	issuesSummary,
@@ -399,6 +401,53 @@ describe('the steps of the box', () => {
 		const reads = await handed(false);
 		expect(reads).not.toContain('data-tripwire-call');
 		expect(reads).toContain('name the file in the Feature, which lifts its Tripwire');
+	});
+
+	it('draws the change itself under its sign, what is left out of it, and an empty file in words', () => {
+		const line = (op: 'add' | 'remove' | 'same', text: string) => ({ op, text });
+		const change = {
+			kind: 'changed',
+			added: 1,
+			removed: 1,
+			lines: [
+				{ op: 'skipped', n: 4 },
+				line('remove', 'a <b>'),
+				line('add', 'c'),
+				line('same', 'd')
+			],
+			more: 2
+		} as const;
+		const drawn = changeHtml('package.json', change, true);
+		expect(drawn).toContain('1 line added, 1 removed');
+		expect([...drawn.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1])).toEqual([
+			'4 lines the same',
+			'- a &#60;b&#62;',
+			'+ c',
+			'  d'
+		]);
+		expect(drawn).toContain('aria-label="The change to package.json"');
+		expect(drawn).toContain('and 2 more changed lines, which See the change shows.');
+		expect(changeHtml('package.json', change, false)).toContain('and 2 more changed lines.');
+		const empty = { kind: 'added', added: 0, removed: 0, lines: [], more: 0 } as const;
+		expect(changeHtml('a', empty, true)).toBe(
+			'<div class="gchange"><p class="dline">A new file, empty</p></div>'
+		);
+	});
+
+	it('says that every issue left is a Session’s to fix, on a page whose steps hold the person’s', () => {
+		const open = [{ text: 'a', fix: 'agent', axis: 'standards' }] as const;
+		expect(drawerIssues('1', open, undefined)).toContain('1 from Standards');
+		const named = drawerIssues('1', open, undefined, true);
+		expect(named).toContain('1 a Session can fix');
+		expect(named).toContain('A Session can fix · Standards');
+	});
+
+	it('asks first for the first step still to do, else for its headline, and for nothing where the move is not the person’s', () => {
+		const box = { who: 'you', headline: 'Your move: 2 steps', facts: [], foot: [] } as const;
+		const steps = [{ name: html`one`, state: 'done' }, { name: html`<code>two</code>` }] as const;
+		expect(askedFirst({ ...box, asks: true, steps })).toBe('<code>two</code>');
+		expect(askedFirst({ ...box, asks: true })).toBe('Your move: 2 steps');
+		expect(askedFirst({ ...box, steps })).toBeNull();
 	});
 
 	it('names the branch of a conflict, and leads to where it is settled', async () => {

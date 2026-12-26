@@ -37,14 +37,14 @@ The arrows at its top go to the previous and the next Feature of the list. Escap
 
 ### Give the Go from any view
 
-**Give the Go** starts a build. Today, the Board, the Table, the drawer and [the Fleet](fleet.md#stop-give-the-go-take-over) all have it.
+**Give the Go** starts a build. Today, the Board, the Table, the drawer, [the Fleet](fleet.md#stop-give-the-go-take-over) and [the factory](#try-the-factory) all have it.
 
 1. Press **Give the Go**. The button asks **Give the Go?** For a Tripwire or a found secret it asks about that first, as in **Secret removed? Give the Go**.
 2. Press it again. Nightjar puts [`factory-go`](reference/signals.md#factory-go) on the Feature, in your name.
 
 Press Escape or click elsewhere to call it off. If your Tracker refuses, its reason shows by the button. When the page cannot write to your Tracker, the button is a link there instead.
 
-**Gave it too soon?** Press **Take it back**, on the line that takes the row's place on Today, or in the drawer. It is there while the Feature waits in the Queue, for a Go you gave from this page. Once a build has started, end it with [Stop](fleet.md#stop-give-the-go-take-over).
+**Gave it too soon?** Press **Take it back**, on the line that takes the row's place on Today, in the drawer or in the factory. It is there while the Feature waits in the Queue, for a Go you gave from this page. Once a build has started, end it with [Stop](fleet.md#stop-give-the-go-take-over).
 
 When several Features stopped for the same machine Cause, fix it once. Then press the one button in their heading, such as **Give the Go to all 2: Machine problem**.
 
@@ -116,7 +116,7 @@ The recorded hand-back stays in these cases:
 
 A build can leave you [more than one move](the-go.md#when-a-build-leaves-you-more-than-one-move). The Feature's row then lists them, numbered: "1 Pick a Choice · 2 Keep or undo `package.json`". The Board and the Table show the same line.
 
-Do them in that order, with **Give the Go** last. While a Review question or a Tripwire is still open, that button is greyed out, and says why. It frees up once you do those steps in the drawer or on the [Feature's page](#a-features-page-its-steps), or pick on the pull request.
+Do them in that order, with **Give the Go** last. While a Review question or a Tripwire is still open, that button is greyed out, and says why. It frees up once you do those steps on the [Feature's page](#a-features-page-its-steps) or in [the factory](#try-the-factory), or pick on the pull request. The drawer takes a Keep or an Undo too.
 
 ### Building
 
@@ -219,6 +219,56 @@ The **Workflows** page (`/workflows`) lists each Workflow in `factory.json`. Cli
 **Templates** lists the [Workflows Nightjar ships](workflows.md#use-a-shipped-workflow). To add one, press **Copy JSON**, paste the entry into [`workflows`](reference/factory-json.md#workflows) in `factory.json`, and commit it. The page never writes that file.
 
 Those you have already are marked **added**. A template that serves the app, such as `design-review`, also tells you the `ports` it needs. Click a template's name to see its map and its full entry.
+
+## Try the factory
+
+The factory is a new page of [`nightjar ui`](reference/cli.md#nightjar-ui) to try. It shows every Feature at once, and may one day replace the views above. Today's page stays as it is, so you can go back at any time.
+
+1. Press **Try the factory** at the foot of the sidebar, or open `/factory`. **How this works**, at the top of the factory, brings you back to this section.
+2. Read the line at the top: how many Features need you, and whether Nightjar builds.
+3. Read the open Feature under the wall. It is the first one that waits on you, and its heading says what it asks.
+4. Do its steps in order, right there. Pick a Choice for each Open issue and press **Send**, and press **Keep this change** or **Undo it** under each guarded change.
+5. Press **Give the Go**, and press it again to confirm. It is greyed out until you have picked each Choice. With several steps, it also waits until you kept or undid each guarded change. The next Feature that waits on you opens.
+6. Press another window or title to open that Feature instead.
+
+**Today's page**, in the top bar, takes you back.
+
+**The wall.** Every Feature is one window, in one group:
+
+- **Your move** comes first. It counts the same Features as Your move on [Today](#today), and only its windows are butter yellow.
+- **Building**: the window fills as Tickets are built, and says how many, such as `1/3`.
+- **Pull request**, **Queue**, **Shelf** and **Merged** hold the rest. Each shows at most 12 windows, then **and 5 more**.
+
+Point at a window, or reach it with the Tab key, to read its title and state under it. A window of another repo has the repo's name under its number.
+
+**The list.** Under the wall, at the left, is one group:
+
+- It starts with Your move, in the same order as [Today](#today). Press a group's name on the wall, or **and 5 more**, to list that group instead.
+- Type in **Find a Feature** to find a title or a number in every group at once. Press Enter to open the first one found. Under the results, **Not searched** names what the page could not look through, such as a list it has not read.
+- Press `j` or the down arrow for the next Feature, and `k` or the up arrow for the one before.
+
+**The open Feature.** At the right is one Feature, in the same words as on today's page:
+
+- One that waits on you shows what it asks, then why it stopped and the steps in their order. A step you did shows your answer, and you can still change it.
+- A guarded change is shown as its lines, read from your own clone. When the clone does not have it, **See the change** opens it on the pull request.
+- An Open issue that a Session can fix stands under the steps, marked **A Session can fix**. It asks nothing of you.
+- Any other shows where it is, its Tickets and what it has cost.
+- Each links to its Logbook, its issue and its pull request, where it has them.
+- **Stop** and **Take over** are there when [the Fleet](fleet.md#stop-give-the-go-take-over) lists the Feature with them.
+
+**Your answers.** The Feature stays open until you give the Go. A pick or a note you have not sent is kept while the page changes, and while you look at another Feature. If an answer cannot be sent, your pick stays and the reason shows beside it. Where the page cannot post, as for a Feature of another repo, each step links to where you can answer.
+
+**After a Go.** A line over the next Feature says which one got the Go. Press **Take it back** there if you gave it too soon. After the last Feature, the page says that nothing waits on you. It also names what is building and which pull requests are ready to read.
+
+When a Feature you have open stops waiting on you by itself, it stays open, and the line says where it stands now.
+
+The address names the group and the open Feature, so you can bookmark them, and Back works.
+
+**On a phone**, or in a narrow window, the open Feature has a screen of its own, and the other pages are behind **Menu**. See [Try the factory on your phone](phone.md#try-the-factory-on-your-phone).
+
+The page changes by itself as Features move, and keeps your Feature open, so you can leave it on. When your Tracker cannot be read, it keeps the last answer and says how old it is. When it cannot tell which items with the Go will not build, the list says so under Your move.
+
+The factory always has the colours of Dusk 2, and follows the theme you chose.
 
 ## Changelog
 

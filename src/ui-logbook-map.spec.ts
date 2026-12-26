@@ -18,6 +18,7 @@ import {
 	standingLine,
 	standingOf,
 	withMerge,
+	yoursHtml,
 	type GoAction
 } from './ui-logbook-map.js';
 import { reviewOf, stepsOf } from './ui-logbook-review.js';
@@ -2512,6 +2513,32 @@ describe('the run card', () => {
 		);
 		expect(parts[0]?.name).toBe(parts.find((p) => p.items.length > 0 && p.kind === 'start')?.name);
 		expect(parts.some((p) => p.kind === 'start' && p.items.length === 1)).toBe(true);
+	});
+});
+
+describe('the checklist of the person’s Open issues, as another page draws it', () => {
+	const issue = {
+		text: 'Pick a cache size.',
+		fix: 'person',
+		choices: [{ letter: 'A', label: 'Keep 1 MB', consequence: 'Slower.', recommended: true }],
+		question: 'comment:1',
+		replyUrl: 'https://github.com/o/app/pull/8#r1'
+	} as const;
+
+	it('posts each pick where the page takes one, and says the one it sent', () => {
+		const at = '2026-11-10T09:00:00.000Z';
+		const sent = new Map([['comment:1', { said: 'A', letter: 'A', note: '', at }]]);
+		const drawn = yoursHtml([issue], 'Yours', null, { post: '/features/8/reply', sent });
+		expect(drawn).toContain('data-reply="/features/8/reply?question=comment%3A1"');
+		expect(drawn).toContain('data-send-all');
+		expect(drawn).toContain('Sent: A');
+	});
+
+	it('gives the Choices to read and the link to answer at, where it takes none', () => {
+		const drawn = yoursHtml([issue], 'Yours', null, {});
+		expect(drawn).toContain('Keep 1 MB');
+		expect(drawn).toContain(`href="${issue.replyUrl}"`);
+		expect(drawn).not.toMatch(/<form|data-send-all/);
 	});
 });
 

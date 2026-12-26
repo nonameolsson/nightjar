@@ -4,7 +4,7 @@
 	const root: HTMLElement | undefined = document.documentElement;
 	if (!root || typeof document.addEventListener !== 'function') return;
 	// each switch: where the browser keeps it, the root's attribute, its buttons' attribute, and its choices, the first the one nothing is kept for
-	const switches = [
+	const all = [
 		{
 			key: 'nightjar-theme',
 			attr: 'data-theme',
@@ -18,7 +18,10 @@
 			choices: ['quiet', 'dusk', 'dusk2']
 		}
 	] as const;
-	type Switch = (typeof switches)[number];
+	type Switch = (typeof all)[number];
+	// a page drawn in one look, as the factory is (docs/adr/0072), keeps it: only the theme is the person's there
+	const { dataset }: { readonly dataset?: DOMStringMap } = root;
+	const switches = all.filter((s) => dataset?.holdsLook === undefined || s.key !== 'nightjar-look');
 	const read = (s: Switch): string => {
 		try {
 			const kept = localStorage.getItem(s.key);

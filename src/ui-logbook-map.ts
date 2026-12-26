@@ -1760,8 +1760,8 @@ function openIssuesHtml(
 	return html`<ul class="lb-open" aria-label="${escape(label)}">${joinHtml(open.map(item))}</ul>`;
 }
 
-// The person's Open issues as a checklist: each one a line of its own, numbered, with its question and where it stands (to pick, sent and what, or to answer in its thread), which opens to answer it; one open at a time (`name`), the first not yet answered open to start. Where the page posts picks, one Send button under the list posts every pick not yet sent (src/browser/reply.ts), and says what it sent.
-function yoursHtml(
+// The person's Open issues as a checklist: each one a line of its own, numbered, with its question and where it stands (to pick, sent and what, or to answer in its thread), which opens to answer it; one open at a time (`name`), the first not yet answered open to start. Where the page posts picks, one Send button under the list posts every pick not yet sent (src/browser/reply.ts), and says what it sent. The factory's Review step draws it too, so a Choice reads and is sent the same in both.
+export function yoursHtml(
 	person: readonly OpenIssue[],
 	label: string,
 	pullUrl: string | null,

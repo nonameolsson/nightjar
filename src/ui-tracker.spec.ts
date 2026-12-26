@@ -31,6 +31,7 @@ import {
 	openPageTracker,
 	readFeature,
 	readUpcoming,
+	repoNamed,
 	TRACKER_EVERY_MS,
 	watchTracker,
 	type ReadingTracker,
@@ -65,6 +66,17 @@ const shelfTracker = () =>
 		.add({ id: '8', title: 'Export' })
 		.add({ id: '7', title: 'Reports <b>', assignees: ['ann'], children: ['8'] })
 		.add({ id: '9', title: 'Theirs', assignees: ['bob'] });
+
+describe('repoNamed', () => {
+	it.each([
+		['its Repo line’s, over the one it lives in', 'o/other#8', '**Repo:** o/third', 'o/third'],
+		['the one it lives in, with no Repo line', 'o/other#8', 'The body.', 'o/other'],
+		['the one it lives in, with a Repo line that names none', 'o/other#8', '**Repo:**', 'o/other'],
+		['none, with neither', '8', 'The body.', undefined]
+	])('names the repo a Feature builds in: %s', (_what, id, body, repo) => {
+		expect(repoNamed({ id, title: 'Reports', body }).repo).toBe(repo);
+	});
+});
 
 describe('readUpcoming', () => {
 	it('places a Feature that lives in another repo on that repo, unless its Repo line names one', async () => {

@@ -2329,12 +2329,12 @@ describe('nightjar ui board', () => {
 		expect(yours).not.toContain('Nothing needs you');
 	});
 
-	// Your move over a Tracker read that lists nothing else, with this for Not building
-	const yoursWith = (notBuilding: NotBuildingRead) => {
+	// Your move over a Tracker read that lists nothing else but what waits, with this for Not building
+	const yoursWith = (notBuilding: NotBuildingRead, waiting: Upcoming['waiting'] = []) => {
 		const tracker: TrackerLists = {
 			last: {
 				queue: [],
-				waiting: [],
+				waiting,
 				trackerCannotList: false,
 				shelf: { features: [], total: 0 },
 				person: 'ann',
@@ -2347,6 +2347,21 @@ describe('nightjar ui board', () => {
 		const page = renderPanels(root, factory, NO_LINKS, tracker);
 		return page.split('data-band="yours"')[1]?.split('data-band="')[0] ?? '';
 	};
+
+	it('gives an item that waits and that no run will build one row, so the count is the sum of the rows under it', () => {
+		const item = (id: string) => ({ id, title: `Item ${id}`, why: 'assigned to nobody' });
+		const waits = { kind: 'feature', id: '40', title: 'Item 40', why: 'needs a person' } as const;
+		const rows = (yours: string) => yours.split('<article class="yrow"').length - 1;
+		const yours = yoursWith({ items: [item('40'), item('41')], cannotSee: false }, [waits]);
+		expect(yours).toContain('<h2 id="band-yours">Your move</h2><i class="tally">2</i>');
+		expect(rows(yours)).toBe(2);
+		expect(yours).toContain('Not building <i class="tally">1</i>');
+		expect(yours).not.toContain('data-not-building="40"');
+		// with no other, there is no such group
+		const alone = yoursWith({ items: [item('40')], cannotSee: false }, [waits]);
+		expect(rows(alone)).toBe(1);
+		expect(alone).not.toContain('Not building');
+	});
 
 	it('says in Your move that the Tracker cannot list the items with the Go, though none is named', () => {
 		const yours = yoursWith({ items: [], cannotSee: true });
