@@ -399,6 +399,7 @@ import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
 import { CHANGELOG_PATH, changelogMain, shippedChangelog } from './ui-changelog.js';
 import {
+	goingRun,
 	PERSON_SETTINGS_PATH,
 	SETTINGS_MOST,
 	SETTINGS_PATH,
@@ -406,9 +407,16 @@ import {
 	settingsAnswer,
 	settingLink,
 	settingPath,
-	settingsMain,
-	throughAllowHost
+	settingsMain
 } from './ui-settings.js';
+import { throughAllowHost } from './ui-settings-parts.js';
+import {
+	REPO_SETTINGS_MOST,
+	REPO_SETTINGS_PATH,
+	repoSettingsAnswer,
+	type RepoState
+} from './ui-repo-settings.js';
+import { SettingsPulls, type SettingsHost, type SettingsStand } from './repo-settings.js';
 import { lookAnswer } from './ui-look.js';
 import { packageVersion, VERSION_FUNCTIONS } from './version.js';
 import * as docsSearch from './handbook/search.js';
@@ -432,6 +440,8 @@ import {
 // declared beside the Status note's links to the page (src/step-ticks.ts), which name it
 export { UI_PORT };
 const HOST = '127.0.0.1';
+// how long the Settings page waits for the Code host and origin to say how the settings pull requests stand, before it is drawn as they last stood
+const SETTINGS_PULL_WAIT_MS = 4000;
 
 // What lets the browser install the page as an app (`ui-app.ts`), and the colour of that window's bar in each scheme
 // The switches' script runs here, in the head, so a held theme or look is set before the body is drawn (src/browser/theme.ts)
@@ -488,8 +498,12 @@ export interface UiOptions {
 	readonly notes?: () => Promise<Ticking['tracker']>;
 	// what the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets with, as `nightjar create` does, with no Signal; else why the Tracker cannot make one, which each card says in place of its button. Opened as the page starts and when the person presses it; left out, the tab draws no button and the page makes no Feature
 	readonly features?: () => Promise<FeatureMaker | string>;
+	// what a save of Repo settings on the Settings page pushes and opens its draft pull request with (docs/adr/0067), and what says whether one is open; left out, Repo settings are read-only
+	readonly repoSettings?: () => Promise<SettingsHost>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
 	readonly stopWaitMs?: number;
+	// how long the Settings page waits for the Code host and origin before it is drawn as they last stood; 4 seconds unless a spec passes its own
+	readonly settingsWaitMs?: number;
 	// the Sweeps and what their Features' pull requests stand at (docs/adr/0023), read with the Tracker every minute and shown as grids on the Fleet; left out, the Fleet has none
 	readonly sweeps?: () => Promise<readonly SweepRead[]>;
 }
@@ -6478,16 +6492,17 @@ export function changelogPage(
 	);
 }
 
-// `/settings`: Your settings, as a form, and Repo settings, each file read again on every request, as is what a run going says of them; no live state, so no event stream. `env` says where the person's file is and whether it names the App, `away` that the page was opened through the `--allow-host` name, and `alive` whether the run that wrote status.json still lives.
+// `/settings`: Your settings, as a form, and Repo settings, each file read again on every request, as is what a run going says of them; no live state, so no event stream. `env` says where the person's file is and whether it names the App, `repo` whether the page was opened through the `--allow-host` name, can save Repo settings and how the settings pull requests stand, and `alive` whether the run that wrote status.json still lives.
 export function settingsPage(
 	root: string,
 	env: Env,
 	links: Links = NO_LINKS,
 	counts: SideCounts = NO_SIDE_COUNTS,
-	away = false,
+	repo: Partial<RepoState> = {},
 	alive?: (pid: number) => boolean
 ): string {
-	const main = settingsMain(root, env, away, alive);
+	const state: RepoState = { away: false, saves: false, open: null, merged: [], ...repo };
+	const main = settingsMain(root, env, state, alive);
 	return shell('nightjar: Settings', html`Settings`, main, links, {
 		place: 'settings',
 		counts,
@@ -7364,6 +7379,59 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		});
 	};
 
+	// The Settings page's other write (docs/adr/0067), `POST /settings/repo` with `{ changes }`: the person's Save of Repo settings, opened as a draft pull request or added to the open one (`repoSettingsAnswer` in src/ui-repo-settings.ts, which refuses another site and the `--allow-host` name). The checkout is left as it is.
+	const settingsPulls =
+		o.repoSettings === undefined
+			? null
+			: new SettingsPulls({
+					root: o.root,
+					env: o.env ?? process.env,
+					host: o.repoSettings,
+					now: clockNow,
+					running: () => goingRun(o.root, o.alive)?.factoryAtStart ?? null
+				});
+	const answerRepoSettings = (req: IncomingMessage, res: ServerResponse, port: number) => {
+		const chunks: Buffer[] = [];
+		let size = 0;
+		req.on('data', (chunk: Buffer) => {
+			size += chunk.length;
+			if (size <= REPO_SETTINGS_MOST) chunks.push(chunk);
+		});
+		req.on('end', () => {
+			void repoSettingsAnswer({
+				root: o.root,
+				headers: req.headers,
+				port,
+				allowHost: o.allowHost,
+				raw: size > REPO_SETTINGS_MOST ? null : Buffer.concat(chunks).toString('utf8'),
+				pulls: settingsPulls
+			}).then(({ status, body }) => {
+				res.writeHead(status, {
+					'content-type': 'application/json; charset=utf-8',
+					'cache-control': 'no-store',
+					'x-content-type-options': 'nosniff'
+				});
+				res.end(JSON.stringify(body));
+			});
+		});
+	};
+	// The settings pull requests as the page is drawn. While the Code host or origin fails or is slow, the page is drawn as they last stood, and says so: a save asks again, and goes by what it hears then.
+	const settingsPullsNow = async (): Promise<SettingsStand & Pick<RepoState, 'unasked'>> => {
+		if (settingsPulls === null) return { open: null, merged: [] };
+		let timer: NodeJS.Timeout | undefined;
+		const late = new Promise<null>((done) => {
+			timer = setTimeout(() => done(null), o.settingsWaitMs ?? SETTINGS_PULL_WAIT_MS);
+		});
+		try {
+			const stand = await Promise.race([settingsPulls.stand(), late]);
+			return stand ?? { ...settingsPulls.seen, unasked: {} };
+		} catch (caught) {
+			return { ...settingsPulls.seen, unasked: { why: why(caught) } };
+		} finally {
+			clearTimeout(timer);
+		}
+	};
+
 	const server = createServer((req, res) => {
 		const where = server.address();
 		// a server that listens on no port answers nothing
@@ -7387,6 +7455,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			answerMake(req, res, port);
 		} else if (req.method === 'POST' && pathOf(req.url) === PERSON_SETTINGS_PATH) {
 			answerSettings(req, res, port);
+		} else if (req.method === 'POST' && pathOf(req.url) === REPO_SETTINGS_PATH) {
+			answerRepoSettings(req, res, port);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
 			res.writeHead(405, { allow: 'GET, HEAD' }).end();
 		} else if (pathOf(req.url) === MANIFEST_PATH) {
@@ -7484,16 +7554,21 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		} else if (pathOf(req.url) === CHANGELOG_PATH) {
 			sendPage(req, res, 200, false, changelogPage(linksFor(o.root, origin), sideNow()));
 		} else if (pathOf(req.url) === SETTINGS_PATH) {
-			const page = settingsPage(
-				o.root,
-				o.env ?? process.env,
-				linksFor(o.root, origin),
-				sideNow(),
-				throughAllowHost(req.headers, port),
-				o.alive
-			);
-			// its form posts to this server, so its policy lets it connect here
-			sendPage(req, res, 200, true, page);
+			const away = throughAllowHost(req.headers, port);
+			void settingsPullsNow()
+				.then((stand) => {
+					const page = settingsPage(
+						o.root,
+						o.env ?? process.env,
+						linksFor(o.root, origin),
+						sideNow(),
+						{ away, saves: settingsPulls !== null, ...stand },
+						o.alive
+					);
+					// its forms post to this server, so its policy lets it connect here
+					sendPage(req, res, 200, true, page);
+				})
+				.catch(() => res.destroy());
 		} else if (pathOf(req.url).startsWith(html`${TEMPLATES_PATH}/`)) {
 			// one segment after the templates' path, decoded, which names a shipped template
 			let name: string | null;

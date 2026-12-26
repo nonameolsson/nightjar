@@ -1,5 +1,5 @@
 {
-	// The Settings page: the shell's script and the form over Your settings (`SETTINGS_SCRIPT` in src/ui-settings.ts).
+	// The Settings page: the shell's script and its two forms, over Your settings and Repo settings (`SETTINGS_SCRIPT` in src/ui-settings.ts).
 	"extends": "./tsconfig.json",
 	"compilerOptions": { "noEmit": true, "noCheck": false },
 	"include": [],

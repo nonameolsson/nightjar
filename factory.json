@@ -91,7 +91,7 @@
 			"prompt": "This Feature changes the nightjar ui page. Follow DESIGN.md and the surface brief in .impeccable/surfaces/src-ui-ts.md.",
 			"serve": "npm run ui:dev",
 			"capture": {
-				"paths": ["/", "/features/264", "/sessions/dev"],
+				"paths": ["/", "/features/264", "/sessions/dev", "/settings"],
 				"changed": ["src/ui*.ts", "scripts/ui-dev*.ts"]
 			},
 			"localNetwork": true,

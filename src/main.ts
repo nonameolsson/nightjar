@@ -68,6 +68,7 @@ import {
 import { readyToPublish } from './publish.js';
 import { oneRepo } from './repo-line.js';
 import { recordRepo } from './repo-record.js';
+import { repoStart } from './repo-settings.js';
 import { acrossRepos, RunRepos, runLedgers, type RepoParts, type RepoWork } from './repos.js';
 import { lockRefusal, runLockPath, takeRunLock } from './run-lock.js';
 import { RunStatus } from './run-status.js';
@@ -451,6 +452,8 @@ async function runBuild(
 		...(assignee === undefined ? {} : { assignee }),
 		...(app === undefined ? {} : { app })
 	};
+	// the Home repo's factory.json is read as the run starts and not again, so the Settings page can tell that a change pulled since then waits for a restart
+	const factoryAtStart = repoStart(root);
 	// each repo's status.json says its own spend and builds, and the run's state
 	const status = new RunStatus(
 		root,
@@ -464,6 +467,7 @@ async function runBuild(
 				watching,
 				...(Object.keys(flags).length === 0 ? {} : { flags }),
 				startedWith,
+				...(at === root && factoryAtStart !== undefined ? { factoryAtStart } : {}),
 				...(trackerAccount === undefined ? {} : { trackerAccount }),
 				login: loginPausePath(env, ready.person.profile)
 			})

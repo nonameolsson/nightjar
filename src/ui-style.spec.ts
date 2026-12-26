@@ -1465,12 +1465,9 @@ describe('the Settings page', () => {
 
 	it('gives a field an edge that shows, a finger’s reach and a switch the system draws in a forced palette', () => {
 		// the edge every control takes, at least 3:1 on the page in both schemes
-		for (const kind of ['type="text"', 'role="switch"'])
+		for (const kind of ['input\\[type="text"\\]', 'input\\[role="switch"\\]', 'textarea'])
 			expect(STYLE).toMatch(
-				new RegExp(
-					`^\\.set-field input\\[${kind}\\] \\{[^}]*border: 1px solid var\\(--line-control\\)`,
-					'm'
-				)
+				new RegExp(`^\\.set-field ${kind} \\{[^}]*border: 1px solid var\\(--line-control\\)`, 'm')
 			);
 		expect(STYLE).toContain(
 			'\t.set-field input[type="text"] { font-size: var(--text-xl); height: 44px; }'

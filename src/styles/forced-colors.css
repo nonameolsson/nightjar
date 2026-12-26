@@ -16,6 +16,8 @@
 	/* a switch is the system's own checkbox, which says on and off by itself */
 	.set-field input[role="switch"] { appearance: auto; height: 16px; width: 16px; }
 	.set-field input[role="switch"]::before { content: none; }
+	/* the diamond before a line that blocks a save is drawn, so it stays */
+	.set-blocked::before { background: CanvasText; forced-color-adjust: none; }
 	/* what is chosen: the entry the person is at, and a pressed button */
 	.side a[aria-current="page"], :is(.windows, .wf-views, .chips, .filters) button[aria-pressed="true"], button.stat[aria-pressed="true"], .wf-nav a[aria-current="page"], .tx-list a[aria-current="true"] { background: Highlight !important; color: HighlightText !important; forced-color-adjust: none; }
 	:is(.side a[aria-current="page"], :is(.windows, .wf-views, .chips, .filters) button[aria-pressed="true"], button.stat[aria-pressed="true"], .wf-nav a[aria-current="page"], .tx-list a[aria-current="true"]) * { color: HighlightText; }

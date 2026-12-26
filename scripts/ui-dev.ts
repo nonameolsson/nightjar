@@ -46,6 +46,7 @@ import { sweepsFrom, sweepsReader } from '../src/ui-sweeps.js';
 import { detailFrom, listsFrom, openPageTracker, remoteFrom } from '../src/ui-tracker.js';
 import { FINISHED, RUNNING, streamJson } from './ui-dev-stream.js';
 import { uiDevClock } from './ui-dev-clock.js';
+import { mockSettings, type MockSettings } from './ui-dev-settings.js';
 import {
 	BUILDING,
 	DRAFTS,
@@ -84,6 +85,10 @@ const SCENARIOS = [
 	'blocked',
 	'survey',
 	'not-building',
+	'settings-open',
+	'settings-theirs',
+	'settings-merged',
+	'settings-pulled',
 	'wall'
 ] as const;
 
@@ -177,9 +182,23 @@ writeFileSync(
 	})
 );
 
+// folders beside the mock root, removed with it
+const siblings: string[] = [];
 // the machine's clock, or the instant NIGHTJAR_UI_NOW names, which holds the page and its made-up history still for the docs' pictures
 const clock = uiDevClock();
 const now = clock();
+// `settings-*` (/settings): a settings pull request open, with someone else's commit, merged and not pulled, or pulled with the run not restarted (scripts/ui-dev-settings.ts)
+let settings: MockSettings | null = null;
+if (
+	scenario === 'settings-open' ||
+	scenario === 'settings-theirs' ||
+	scenario === 'settings-merged' ||
+	scenario === 'settings-pulled'
+) {
+	const place = mkdtempSync(join(tmpdir(), 'nightjar-ui-dev-settings-'));
+	siblings.push(place);
+	settings = await mockSettings(scenario, { root, place, env: process.env, now: clock });
+}
 const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
 const ledger = join(root, '.factory', 'runs.jsonl');
 // what a Session on two models records: most of its dollars on the stronger one
@@ -1103,7 +1122,8 @@ const file = new StatusFile({
 	// a pid that is alive, except in `stopped`
 	pid: scenario === 'stopped' ? 2 ** 22 : process.pid,
 	dailyUsd: 8,
-	watching: scenario === 'idle',
+	watching: scenario === 'idle' || settings !== null,
+	...(settings === null ? {} : { factoryAtStart: settings.factoryAtStart }),
 	// the default scenario's run was started with a flag over the mock config.json's `parallel`, so Settings says so beside Slots
 	...(scenario === 'building' ? { flags: { parallel: 3 } } : {})
 });
@@ -1795,6 +1815,7 @@ if (
 			}))
 		});
 } else if (
+	settings !== null ||
 	scenario === 'idle' ||
 	scenario === 'preflight-stopped' ||
 	scenario === 'causes' ||
@@ -1823,7 +1844,6 @@ if (
 
 // `many-repos`: the Fleet over several repos. The run's Home repo is this folder; each other repo has a folder of its own with its .factory/, as a run that fetched it leaves, and one is recorded though its folder is gone. Queued Features name their repos in a Repo line, one a repo the run has not fetched yet. `sweep` is the same world with a Sweep over it, drawn as a grid.
 const repos: RecordedRepo[] = [];
-const siblings: string[] = [];
 if (scenario === 'many-repos' || scenario === 'sweep') {
 	const home = 'contoso/Fabrikam/app';
 	const api = 'contoso/Fabrikam/api';
@@ -2552,11 +2572,13 @@ writeFileSync(
 const ui = await startUi({
 	root,
 	now: clock,
-	env: { ...process.env, XDG_CONFIG_HOME: root },
+	env: { ...(settings?.env ?? process.env), XDG_CONFIG_HOME: root },
 	// a one-shot read takes any free port, beside a dev server on its own
 	port: get === undefined ? Number(process.env.PORT ?? UI_PORT) : 0,
 	// the Code host, read-only, as `nightjar ui` opens it from factory.json's codeHost
 	codeHost: () => Promise.resolve(codeHost),
+	// Settings draws Repo settings as its form. Only the `settings-*` scenarios give the mock repo an origin: in the others a save says git's fault and opens nothing.
+	repoSettings: () => Promise.resolve(settings?.host ?? codeHost),
 	tracker: listsFrom(page),
 	feature: detailFrom(page),
 	// a Feature's Case file reads the same fake Tracker and Code host
