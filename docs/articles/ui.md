@@ -246,7 +246,7 @@ The factory is a new page of [`nightjar ui`](reference/cli.md#nightjar-ui) to tr
 
 - **Your move** comes first. It counts the same Features as Your move on [Today](#today), and only its windows are butter yellow.
 - **Building**: the window fills as Tickets are built, and says how many, such as `1/3`.
-- **Pull request**, **Queue**, **Shelf** and **Merged** hold the rest. Each shows at most 12 windows, then **and 5 more**.
+- **Pull request**, **Queue**, **Shelf** and **Merged** hold the rest. Each shows at most 12 windows, then **and 5 more**. On a phone, or in a narrow window, each is only its name and its count. Press the name to list its Features.
 
 Point at a window, or reach it with the Tab key, to read its title and state under it. A window of another repo has the repo's name under its number.
 

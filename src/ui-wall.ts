@@ -94,7 +94,7 @@ const GROUP_NAMES: Readonly<Record<WallGroupKey, string>> = {
 	merged: STATE_WORDS.merged
 };
 
-// The most windows a group shows before the rest are a count; Your move and Building show every one
+// The most windows a quiet group shows before the rest are a count; Your move and Building show every one
 export const WINDOWS_SHOWN = 12;
 const SHOWS_ALL: ReadonlySet<WallGroupKey> = new Set(['yours', 'building']);
 
@@ -139,6 +139,8 @@ export interface WallGroup {
 	readonly windows: readonly WallWindow[];
 	// how many of them the wall shows
 	readonly shown: number;
+	// the person rarely needs it, so a phone shows its name and its count and no window
+	readonly quiet: boolean;
 }
 
 export interface Wall {
@@ -255,7 +257,8 @@ export function wallOf(
 		missing,
 		lacks,
 		windows,
-		shown: SHOWS_ALL.has(key) ? windows.length : Math.min(windows.length, WINDOWS_SHOWN)
+		shown: SHOWS_ALL.has(key) ? windows.length : Math.min(windows.length, WINDOWS_SHOWN),
+		quiet: !SHOWS_ALL.has(key)
 	});
 
 	const listed = all.shelf ?? [];

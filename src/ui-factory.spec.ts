@@ -1751,11 +1751,11 @@ describe('the script of the factory', () => {
 
 		it('goes back to the window that was pressed, and to a group from its Feature', async () => {
 			const page = await onPhone();
-			page.press('win-5');
-			expect([page.screen(), page.opened()]).toEqual(['open', '5']);
+			page.press('win-2');
+			expect([page.screen(), page.opened()]).toEqual(['open', '2']);
 			page.window.history.back();
 			page.event();
-			expect(page.focused()).toBe('win-5');
+			expect(page.focused()).toBe('win-2');
 			expect(page.address()).toBe('?group=yours');
 			// a group's name lists it, and is a step of its own for Back
 			page.press('name-shelf');
@@ -1766,6 +1766,121 @@ describe('the script of the factory', () => {
 			page.window.history.back();
 			page.event();
 			expect(page.element('list-name').textContent).toBe('Your move: 2 Features');
+			await page.close();
+		});
+
+		// a wall whose every group holds a Feature, the Shelf more than the 12 it shows
+		const everyGroup = async () => {
+			const t = tracker();
+			for (let i = 0; i < 20; i++)
+				t.add({ id: String(100 + i), title: `Idea ${String(i)}`, assignees: ['ann'] });
+			building('7', 'Imports', ['built', 'waiting']);
+			return drawn(t, await drafts('3'));
+		};
+		// what of each group is on the screen, by the page's own stylesheet
+		const inSight = (page: ReturnType<typeof open>) => {
+			type El = Parameters<typeof page.window.getComputedStyle>[0];
+			const shows = (el: El | null): boolean =>
+				el === null ||
+				(page.window.getComputedStyle(el).display !== 'none' && shows(el.parentElement));
+			return [...page.doc.querySelectorAll('.fy-group')].map((g) => {
+				const seen = (selector: string) =>
+					[...g.querySelectorAll(selector)].filter((el) => shows(el)).length;
+				return [wordsOf(g.querySelector('h2')), seen('h2 > a'), seen('.fy-win'), seen('.fy-more')];
+			});
+		};
+
+		it('has the quiet groups as a name and a whole count, and every window of Your move and Building', async () => {
+			const page = open(await everyGroup(), '', undefined, 760);
+			expect(inSight(page)).toEqual([
+				['Your move 2', 1, 2, 0],
+				['Building 1', 1, 1, 0],
+				['Pull request 1', 1, 0, 0],
+				['Queue 1', 1, 0, 0],
+				['Shelf 22', 1, 0, 0],
+				['Merged 0', 1, 0, 0]
+			]);
+			// a pixel wider, the wall has its windows
+			page.resize(761);
+			expect(inSight(page)).toEqual([
+				['Your move 2', 1, 2, 0],
+				['Building 1', 1, 1, 0],
+				['Pull request 1', 1, 1, 0],
+				['Queue 1', 1, 1, 0],
+				['Shelf 22', 1, 12, 1],
+				['Merged 0', 1, 0, 0]
+			]);
+			await page.close();
+		});
+
+		it.each([
+			['a finger', 1],
+			['the keyboard', 0]
+		])('lists a quiet group on a press of its name by %s', async (_what, detail) => {
+			const page = open(await everyGroup(), '', undefined, 390);
+			for (const [key, name] of [
+				['pull', 'Pull request: 1 Feature'],
+				['queue', 'Queue: 1 Feature'],
+				['shelf', 'Shelf: 22 Features'],
+				['merged', 'Merged: 0 Features']
+			] as const) {
+				page.click(`#name-${key}`, detail);
+				page.event();
+				expect(page.element('list-name').textContent).toBe(name);
+				expect([page.screen(), page.address()]).toEqual(['list', `?group=${key}`]);
+				expect(page.focused()).toBe('list');
+			}
+			await page.close();
+		});
+
+		it('opens a Feature of a quiet group from its list, and finds it by the search', async () => {
+			const page = open(await everyGroup(), '', undefined, 390);
+			page.press('name-shelf');
+			page.press('row-5');
+			expect([page.screen(), page.opened()]).toEqual(['open', '5']);
+			page.window.history.back();
+			expect([page.screen(), page.focused()]).toEqual(['list', 'row-5']);
+			page.type('saved');
+			await vi.waitFor(() => {
+				expect(page.address()).toBe('?group=shelf&find=saved');
+			});
+			page.event();
+			expect(listOf(page.doc)).toEqual([
+				{ name: 'Queue', rows: ['Saved filters #4 Queue, number 1'] }
+			]);
+			page.press('row-4');
+			expect([page.screen(), page.opened()]).toEqual(['open', '4']);
+			await page.close();
+		});
+
+		it('leaves focus on the group’s name where a window goes that a phone does not show', async () => {
+			building('4', 'Saved filters', ['built', 'waiting']);
+			const page = await onPhone();
+			page.element('win-4').focus();
+			page.event();
+			expect(page.focused()).toBe('win-4');
+			// its build ends, and it is in the Queue again
+			rmSync(join(root, '.factory'), { recursive: true, force: true });
+			page.event();
+			expect(page.focused()).toBe('name-queue');
+			// a window made narrow around one that has the focus
+			page.resize(1024);
+			page.element('win-5').focus();
+			page.resize(390);
+			expect(page.focused()).toBe('name-shelf');
+			await page.close();
+		});
+
+		it('goes back to the group’s name where the pressed window went to a quiet group meanwhile', async () => {
+			building('4', 'Saved filters', ['built', 'waiting']);
+			const page = await onPhone();
+			page.press('win-4');
+			expect([page.screen(), page.opened()]).toEqual(['open', '4']);
+			rmSync(join(root, '.factory'), { recursive: true, force: true });
+			page.event();
+			page.window.history.back();
+			page.event();
+			expect([page.screen(), page.focused()]).toEqual(['list', 'name-queue']);
 			await page.close();
 		});
 

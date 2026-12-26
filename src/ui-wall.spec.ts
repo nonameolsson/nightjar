@@ -187,6 +187,12 @@ describe('the wall', () => {
 		]);
 	});
 
+	it('calls every group quiet but Your move and Building, whatever it holds', () => {
+		const quiet = (w: ReturnType<typeof wall>) => w.groups.filter((g) => g.quiet).map((g) => g.key);
+		for (const w of [wall({}), wall({ shelf: many(14), merged: many(1, 500) })])
+			expect(quiet(w)).toEqual(['pull', 'queue', 'shelf', 'merged']);
+	});
+
 	it('counts the Features the Tracker left out of its Shelf list', () => {
 		const shelf = group(wall({ shelf: many(20), shelfTotal: 200 }), 'shelf');
 		expect(shelf).toMatchObject({ count: 200, shown: 12 });

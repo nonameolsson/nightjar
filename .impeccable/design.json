@@ -2708,7 +2708,7 @@
 			{
 				"name": "factory-two-screens",
 				"value": "760px",
-				"purpose": "The factory page: at it and below, the wall and the list are one screen and the open Feature another, the pages stand behind one Menu button, and Go to the list leads past the wall."
+				"purpose": "The factory page: at it and below, the wall and the list are one screen and the open Feature another, the quiet groups (Pull request, Queue, Shelf, Merged) are a name and a count with no windows, the pages stand behind one Menu button, and Go to the list leads past the wall."
 			},
 			{
 				"name": "factory-stages",

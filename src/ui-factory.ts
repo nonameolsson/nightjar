@@ -1,4 +1,4 @@
-// The factory, a page of `nightjar ui` beside today's (docs/adr/0072): every Feature as one window on the wall, what waits on the person in butter, and under it the list of one group beside the open Feature. It draws the wall, the list and the place src/ui-wall.ts worked out, and the open Feature from the drawer's parts, which src/ui.ts hands it with its reads. It wears Dusk 2 whichever look today's page has.
+// The factory, a page of `nightjar ui` beside today's (docs/adr/0072): every Feature as one window on the wall (a phone has the quiet groups as counts), what waits on the person in butter, and under it the list of one group beside the open Feature. It draws the wall, the list and the place src/ui-wall.ts worked out, and the open Feature from the drawer's parts, which src/ui.ts hands it with its reads. It wears Dusk 2 whichever look today's page has.
 import { browserScript, joinScripts, MORPH_SCRIPT, serverValues } from './browser-script.js';
 import { HANDBOOK_PATH, handbookHref } from './handbook/handbook.js';
 import { escape, html, joinHtml, scriptElement, styleElement, type Html } from './html.js';
@@ -160,7 +160,7 @@ function missingWords(group: WallGroup, off: boolean): string {
 	return off ? 'not known while Nightjar is off' : 'not read yet';
 }
 
-// One group of the wall. Its name and its "and N more" list it, and leave the open Feature open; the group that is listed and the window that is open are marked, a window among those not shown on the "and N more".
+// One group of the wall. Its name and its "and N more" list it, and leave the open Feature open; the group that is listed and the window that is open are marked, a window among those not shown on the "and N more". A phone has a quiet group (`data-quiet`) as its name and its count alone (factory.css).
 function groupHtml(group: WallGroup, place: FactoryPlace, off: boolean): Html {
 	const { key, count } = group;
 	const open = place.feature;
@@ -170,7 +170,7 @@ function groupHtml(group: WallGroup, place: FactoryPlace, off: boolean): Html {
 	const href = placeHref({ group: key, feature: open });
 	// a search looks in every group, so none is the one listed
 	const listed = place.find === null && place.group.key === key;
-	return html`<div class="fy-group" role="group" aria-labelledby="group-${key}" data-group="${key}"><h2 id="group-${key}"><a id="name-${key}" data-go href="${href}"${current(listed)}>${escape(group.name)}${count === null ? html`` : html` <b>${count}</b>`}</a></h2>${count === null ? html`<p class="fy-note">${escape(missingWords(group, off))}</p>` : html``}${windows.length === 0 ? html`` : html`<ul class="fy-windows">${joinHtml(windows)}</ul>`}${more > 0 ? html`<a class="fy-more" id="more-${key}" data-go href="${href}"${holds ? html` data-holds` : html``}>and ${more} more<span class="sr"> in ${escape(group.name)}${holds ? ', the open Feature among them' : ''}</span></a>` : html``}</div>`;
+	return html`<div class="fy-group" role="group" aria-labelledby="group-${key}" data-group="${key}"${group.quiet ? html` data-quiet` : ''}><h2 id="group-${key}"><a id="name-${key}" data-go href="${href}"${current(listed)}>${escape(group.name)}${count === null ? html`` : html` <b>${count}</b>`}</a></h2>${count === null ? html`<p class="fy-note">${escape(missingWords(group, off))}</p>` : html``}${windows.length === 0 ? html`` : html`<ul class="fy-windows">${joinHtml(windows)}</ul>`}${more > 0 ? html`<a class="fy-more" id="more-${key}" data-go href="${href}"${holds ? html` data-holds` : html``}>and ${more} more<span class="sr"> in ${escape(group.name)}${holds ? ', the open Feature among them' : ''}</span></a>` : html``}</div>`;
 }
 
 const idSpan = (id: string): Html =>

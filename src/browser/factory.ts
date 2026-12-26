@@ -36,6 +36,11 @@
 	};
 
 	const phone = matchMedia('(max-width: 760px)');
+	// a phone has a quiet group's windows and its "and N more" off the wall (factory.css), so none of them can take the focus
+	const offWall = (el: Element) =>
+		phone.matches && el.matches('[data-quiet] .fy-win, [data-quiet] .fy-more');
+	const nameOver = (el: Element) =>
+		document.getElementById(`name-${el.closest<HTMLElement>('[data-group]')?.dataset.group ?? ''}`);
 	// What this entry of the browser's history is to a phone, which shows the list and the open Feature each on a screen of its own: `list`, the wall and the list, whose address names no Feature; `over`, a Feature with that list one step back; null, a Feature with none. It is kept in the entry, so a reload and a turn of the phone find it again. A wider window shows both, and only keeps it.
 	type Seat = 'list' | 'over' | null;
 	const opensOne = (query: string) => {
@@ -224,16 +229,22 @@
 		Array.from(
 			pane()?.querySelectorAll<HTMLElement>('a[href], button, summary, input, textarea') ?? []
 		);
-	// The focus after a drawing: the same element wherever it went, else the control in its place in the same open Feature. A window gone from the wall leaves it on its group's name, a row gone from the list on the list.
+	// The focus after a drawing: the same element wherever it went, else the control in its place in the same open Feature. A window gone from the wall leaves it on its group's name, one that moved to a group a phone shows as a count on that group's name, a row gone from the list on the list.
 	const focusBack = (
 		was: Element | null,
 		place: number,
 		group: string | undefined,
 		same: boolean
 	) => {
-		if (was === null || (was.isConnected && was === document.activeElement)) return;
+		if (was === null) return;
+		const now = was.id === '' ? null : document.getElementById(was.id);
+		if (now !== null && offWall(now)) {
+			nameOver(now)?.focus({ preventScroll: true });
+			return;
+		}
+		if (was.isConnected && was === document.activeElement) return;
 		const back =
-			(was.id === '' ? null : document.getElementById(was.id)) ??
+			now ??
 			(place >= 0
 				? ((same ? controls()[place] : undefined) ?? pane())
 				: was.id.startsWith('row-')
@@ -381,9 +392,10 @@
 			return;
 		}
 		const open = pane()?.dataset.open ?? '';
-		const back =
-			(pressed.feature === open ? document.getElementById(pressed.id) : null) ??
-			document.getElementById(`row-${open}`);
+		const from = pressed.feature === open ? document.getElementById(pressed.id) : null;
+		const row = document.getElementById(`row-${open}`);
+		// its window may have moved to a group this phone shows as a count
+		const back = from !== null && offWall(from) ? (row ?? nameOver(from)) : (from ?? row);
 		scrollTo(0, listTop);
 		(back ?? document.getElementById('list'))?.focus({ preventScroll: true });
 		back?.scrollIntoView({ block: 'nearest' });
@@ -563,11 +575,13 @@
 		if (phone.matches && !list) reveals = 'open';
 		listen(to);
 	});
-	// A turned phone or a resized window changes only which of the two is in sight: nothing is drawn again, so the open Feature, a pick and the focus stay
+	// A turned phone or a resized window changes only which of the two is in sight: nothing is drawn again, so the open Feature, a pick and the focus stay. Focus on a window that a phone has no room for goes to its group's name
 	phone.addEventListener('change', () => {
 		// the Menu's pages stand in the bar of a wider window
 		const pages = document.getElementById('fy-pages');
 		if (!phone.matches && pages?.matches(':popover-open')) pages.hidePopover();
+		const held = document.activeElement;
+		if (held !== null && offWall(held)) nameOver(held)?.focus({ preventScroll: true });
 		seatOver();
 		rename();
 		showScreen(true);

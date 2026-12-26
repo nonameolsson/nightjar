@@ -1029,6 +1029,21 @@ describe('the page stylesheet', () => {
 		);
 	});
 
+	it('takes the quiet groups’ windows off the factory’s wall on a phone alone, and gives their names 44px there', () => {
+		const own = STYLE.slice(STYLE.indexOf('body.factory {'));
+		const phone = own.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		// gone from the Tab order and from a screen reader too, which a clip or an opacity would not do
+		const rules = [
+			'.fy-group[data-quiet] > :is(.fy-windows, .fy-more) { display: none; }',
+			'.fy-group[data-quiet] > h2 > a { min-height: 44px; text-decoration-line: underline; }',
+			// the wall's foot tells of no window where none is in sight
+			'.fy-groups:not(:has(> :not([data-quiet]) .fy-win)) + .fy-hint { display: none; }'
+		];
+		for (const rule of rules) expect(phone).toContain(rule);
+		// a wider window has no rule for them
+		expect(own.replace(phone, '')).not.toContain('data-quiet');
+	});
+
 	it('gives every control of the factory 44px to a finger', () => {
 		const own = STYLE.slice(STYLE.indexOf('body.factory {'));
 		const finger = own.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';

@@ -169,6 +169,11 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 	.fy-reads .stale > p { box-shadow: none; max-width: 100%; position: static; width: auto; }
 	.fy-open .stepsbar { flex-wrap: wrap; }
 	.fy-groups { column-gap: var(--space-6); }
+	/* a quiet group (Pull request, Queue, Shelf, Merged) is its name and its count, so the list starts higher. Its windows are out of the Tab order and unheard with it, so its name is the one way in, and is underlined as a link; the listed group's line stays the thicker one */
+	.fy-group[data-quiet] > :is(.fy-windows, .fy-more) { display: none; }
+	.fy-group[data-quiet] > h2 > a { min-height: 44px; text-decoration-line: underline; }
+	/* with no window in sight, no word of pressing one */
+	.fy-groups:not(:has(> :not([data-quiet]) .fy-win)) + .fy-hint { display: none; }
 	.fy-work { gap: var(--space-8) 0; grid-template-columns: minmax(0, 1fr); }
 	.fy-side { margin-inline: 0; max-height: none; overflow-y: visible; padding-inline: 0; position: static; }
 	.fy-open { padding-inline: 0; }
