@@ -236,6 +236,65 @@ describe('a Feature built over several Builds', () => {
 		expect(s.rows[1]).toMatchObject({ state: 'handed', said: 'Handed back' });
 	});
 
+	describe('a Feedback round that answered a comment but no pick', () => {
+		const after = (...rest: readonly Logged[]) =>
+			summary({
+				entries: logged(
+					[go, ...smooth('1'), asked, opened(), handedReview(question)],
+					[
+						{ kind: 'buildStarted', by: 'feedback', branch: 'factory/231', workflow: null },
+						{
+							kind: 'feedbackRound',
+							end: 'answered',
+							answered: ['1'],
+							feedback: [{ id: '1', author: 'ann', text: 'Please rename the helper' }],
+							left: []
+						},
+						...rest
+					]
+				)
+			});
+
+		it('leaves the question one problem where the next Review raises it again', () => {
+			const s = after(asked, opened(false), handedReview(question));
+			expect(problems(s)).toEqual({ left: 1, solved: 0 });
+			expect(s.rows[1]).toMatchObject({ state: 'handed', said: 'Handed back' });
+			expect(story(s)[1]).not.toContain('you answered');
+		});
+
+		it('counts the question solved once the next Review approves', () => {
+			const s = after(approved, opened(false));
+			expect(problems(s)).toEqual({ left: 0, solved: 1 });
+			expect(story(s)[1]).toBe(
+				'Review [Approved] Asked you 1 question in the 1st Build. Approved in the 2nd.'
+			);
+		});
+	});
+
+	it('settles only the question a Feedback round holds a pick for', () => {
+		const second: OpenIssue = { ...question, text: 'Which day bills?', decision: 2 };
+		const s = summary({
+			entries: logged(
+				[go, ...smooth('1'), asked, opened(), handedReview(question, second)],
+				[
+					{ kind: 'buildStarted', by: 'feedback', branch: 'factory/231', workflow: null },
+					{
+						kind: 'feedbackRound',
+						end: 'answered',
+						answered: ['1'],
+						feedback: [{ id: '1', author: 'ann', text: '2B' }],
+						left: []
+					},
+					asked,
+					opened(false),
+					handedReview(question)
+				]
+			)
+		});
+		expect(problems(s)).toEqual({ left: 1, solved: 1 });
+		expect(story(s)[1]).toContain('and you picked B.');
+	});
+
 	it('leaves a Ticket handed back twice one problem, not two', () => {
 		const attempt = [go, starts('4'), handedTicket('4')];
 		const s = summary({ entries: logged(attempt, attempt) });

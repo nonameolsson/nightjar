@@ -167,10 +167,8 @@ interface Pass {
 // What a Review left open in one Build
 interface Ask {
 	readonly item: Item;
-	readonly issues: readonly OpenIssue[];
 	open: OpenIssue[];
 	readonly picks: string[];
-	answered: boolean;
 }
 
 const count = (n: number, one: string) => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
@@ -915,18 +913,12 @@ class Telling {
 					yours === 0
 						? `Left ${count(rest, 'Open issue')}`
 						: `Asked you ${count(yours, 'question')}${rest === 0 ? '' : ` and ${left}`}`;
-				const you =
-					picks.length > 0
-						? `, and you picked ${listed(picks)}`
-						: ask.answered
-							? ', and you answered'
-							: '';
+				const you = picks.length === 0 ? '' : `, and you picked ${listed(picks)}`;
 				return `${did}${inBuild(nth)}${you}.`;
 			},
 			issues.length
 		);
-		const ask: Ask = { item, issues, open: [...issues], picks, answered: false };
-		this.asks.push(ask);
+		this.asks.push({ item, open: [...issues], picks });
 	}
 
 	private pullOpened(url: string, created: boolean): void {
@@ -967,12 +959,17 @@ class Telling {
 			0
 		);
 		const texts = (e.feedback ?? []).map((f) => f.text);
+		// only a pick settles a question: the comments may be about anything else, so the next Review says what became of the rest
 		for (const ask of this.asks) {
-			const yours = ask.open.filter((i) => i.fix === 'person');
-			if (yours.length === 0) continue;
-			ask.answered = true;
-			ask.picks.push(...picksIn(yours, texts));
-			this.answer(ask, yours);
+			const picked = picksIn(
+				ask.open.filter((i) => i.fix === 'person'),
+				texts
+			);
+			ask.picks.push(...picked.map((p) => p.letter));
+			this.answer(
+				ask,
+				picked.map((p) => p.issue)
+			);
 		}
 	}
 
@@ -1242,7 +1239,10 @@ class Telling {
 }
 
 // A person's picks, in the order of their questions: each reply that starts with a Choice's letter, a Decision's after its number. A reply in a Review thread does not say which question it answers, so it is read only where one such question was open.
-function picksIn(yours: readonly OpenIssue[], texts: readonly string[]): string[] {
+function picksIn(
+	yours: readonly OpenIssue[],
+	texts: readonly string[]
+): { readonly issue: OpenIssue; readonly letter: string }[] {
 	const threads = yours.filter((i) => i.decision === undefined);
 	return yours.flatMap((issue) => {
 		const { choices, decision } = issue;
@@ -1251,7 +1251,7 @@ function picksIn(yours: readonly OpenIssue[], texts: readonly string[]): string[
 			const [, number, rest = ''] = /^\s*(\d*)\s*([\s\S]*)$/.exec(text) ?? [];
 			if (number !== (decision === undefined ? '' : String(decision))) continue;
 			const pick = readPick(rest, choices);
-			if (pick !== null) return [pick.letter];
+			if (pick !== null) return [{ issue, letter: pick.letter }];
 		}
 		return [];
 	});

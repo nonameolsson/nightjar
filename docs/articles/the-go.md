@@ -87,7 +87,7 @@ A build can end with more than one thing for you to do, such as a Tripwire and a
 
 Questions come first, because your pick can change the branch, and with it what a Tripwire is about. The first step's Cause is the Feature's Cause: it picks the Signal and the family on Today.
 
-[`nightjar ui`](reference/cli.md#nightjar-ui) lists the steps, numbered, on the Feature's card and at the top of its page, with Give the Go last ([A Feature with more than one step](ui.md#a-feature-with-more-than-one-step)).
+[`nightjar ui`](reference/cli.md#nightjar-ui) lists the steps, numbered, on the Feature's card and in the **To settle** tab of its page, with Give the Go last ([A Feature with more than one step](ui.md#a-feature-with-more-than-one-step)). The box on top of the page names the first step still open, then what comes after it.
 
 On your Tracker, the Status note lists the same steps and ticks each one as you do it ([When it asks you more than one thing](learn/one-build.md#when-it-asks-you-more-than-one-thing)).
 
