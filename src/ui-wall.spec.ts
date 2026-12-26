@@ -221,6 +221,19 @@ describe('the wall', () => {
 		});
 	});
 
+	it('says that a Tracker cannot list what waits, with what else Your move may lack', () => {
+		const cannot = 'The list of what waits on you is not available from this Tracker.';
+		const lacks = (some: Partial<WallFeatures>, gap: string | null = null) =>
+			wallOf(features({ trackerCannotList: true, ...some }), { ...READ, gap });
+		expect(lacks({})).toMatchObject({ none: false, moves: 0, gap: cannot });
+		expect(lacks({}, 'Could not read them').gap).toBe(`${cannot} Could not read them`);
+		// what the page knows of without the list is still counted
+		expect(lacks({ waiting: many(1) })).toMatchObject({ moves: 1, gap: cannot });
+		// a list not read yet is not one the Tracker cannot give
+		expect(lacks({ waitingRead: false }).gap).toBeNull();
+		expect(wall({}).gap).toBeNull();
+	});
+
 	it('knows no count for a list that is not read, and says whether it will be', () => {
 		const w = wallOf(
 			{ ...NONE, waitingRead: false, queue: undefined, shelf: undefined, merged: 'unread' },

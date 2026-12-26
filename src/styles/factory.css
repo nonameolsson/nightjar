@@ -113,7 +113,10 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 /* the open Feature: what it asks, whose it is and its own pages, then the drawer's parts */
 .fy-open { max-width: 60rem; min-width: 0; overflow-wrap: anywhere; padding: 0 var(--space-1) var(--space-5); }
 /* the drawer's parts were made for a narrow drawer, so their prose keeps a measure here; the diff, the checklist and the facts take the full width */
-.fy-open :is(.dline, .cause, .raw p, .move > p), .fy-read .md { max-width: 72ch; }
+.fy-open :is(.dline, .cause, .move > p), .fy-read .md { max-width: 72ch; }
+/* why the build stopped, whole and open where the drawer folds it: a long log scrolls in its own box, so the steps under it stay near */
+.fy-open .cause.whole { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; max-height: 16rem; overflow-y: auto; padding: var(--space-2) var(--space-3); }
+.fy-open .cause.whole:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* said once: the pull request's link stands in the box's facts, with its number, where they have it, and a lone step named as the heading keeps its name for a screen reader only */
 .fy-open:has(.move .dfacts [data-place="pull"]) .fy-links > li:has([data-place="pull"]) { display: none; }
 .fy-open .dsteps > li:only-child[data-step="todo"] .dname:not(:has(> :not(code))) { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }

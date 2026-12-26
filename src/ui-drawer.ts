@@ -103,17 +103,18 @@ export function handBackLine(back: HandBack | undefined): string | null {
 // The longest line of a recorded reason a step says whole
 const REASON_MAX = 160;
 
-// Why the build stopped, as it recorded it: the first line, and the whole, often a raw log, folded under it when that line does not hold it all
-export function reasonHtml(why: string, id: string, lead = ''): Html {
+// Why the build stopped, as it recorded it: the first line, and the whole, often a raw log, folded under it when that line does not hold it all. `open` is the factory's: the whole stands open instead, in a box that scrolls once it is long (factory.css), which the keyboard reaches.
+export function reasonHtml(why: string, id: string, lead = '', open = false): Html {
 	const raw = why.trim();
 	if (raw === '') return html``;
-	const head = raw.split('\n')[0]?.trim() ?? '';
+	const first = raw.split('\n')[0] ?? '';
+	const head = first.trim();
 	const cut = head.length > REASON_MAX ? `${head.slice(0, REASON_MAX - 1).trimEnd()}…` : head;
-	const whole =
-		cut === raw
-			? html``
-			: html`<details class="raw" data-key="drawer-why-${escape(id)}"><summary>Full reason</summary><p>${escape(raw)}</p></details>`;
-	return html`<p class="cause">${escape(lead)}${withCode(cut)}</p>${whole}`;
+	if (cut === raw) return html`<p class="cause">${escape(lead)}${withCode(raw)}</p>`;
+	// the lines under the first are a log's, so a backtick in them is no mark of code
+	if (open)
+		return html`<div class="cause whole" id="why-${escape(id)}" tabindex="0" role="region" aria-label="Why the build stopped">${escape(lead)}${withCode(first)}${escape(raw.slice(first.length))}</div>`;
+	return html`<p class="cause">${escape(lead)}${withCode(cut)}</p><details class="raw" data-key="drawer-why-${escape(id)}"><summary>Full reason</summary><p>${escape(raw)}</p></details>`;
 }
 
 // What a step's words are made from, besides the step: the hand-back's Open issues, its pull request, and what the person did since

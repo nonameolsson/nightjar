@@ -1044,6 +1044,12 @@ describe('the page stylesheet', () => {
 		expect(own.replace(phone, '')).not.toContain('data-quiet');
 	});
 
+	it('scrolls a long reason in its own box on the factory alone, with a ring for the keyboard', () => {
+		expect(STYLE).toMatch(/^\.fy-open \.cause\.whole \{[^}]*max-height: 16rem; overflow-y: auto;/m);
+		expect(STYLE).toMatch(/^\.fy-open \.cause\.whole:focus-visible \{ outline: 2px solid/m);
+		expect(STYLE.match(/\.cause\.whole/g)).toHaveLength(2);
+	});
+
 	it('gives every control of the factory 44px to a finger', () => {
 		const own = STYLE.slice(STYLE.indexOf('body.factory {'));
 		const finger = own.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';

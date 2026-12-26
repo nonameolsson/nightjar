@@ -695,6 +695,42 @@ describe('the list of the factory', () => {
 		}
 	);
 
+	it('says that a Tracker cannot list what waits, and never that nothing does', async () => {
+		const gap = 'The list of what waits on you is not available from this Tracker.';
+		const shelved = { id: '5', title: 'Exports', assignees: ['ann'] };
+		const pageOf = async (t: FakeTracker, query = '') => {
+			const { last } = await read(t);
+			if (last === null) throw new Error('the Tracker gave no answer');
+			const lists = { last: { ...last, waiting: [], trackerCannotList: true }, fault: null };
+			return documentOf(factory(lists, undefined, query).page());
+		};
+		// with no Feature at all as with one on the Shelf
+		for (const t of [
+			new FakeTracker('ann', () => at),
+			new FakeTracker('ann', () => at).add(shelved)
+		]) {
+			const doc = await pageOf(t);
+			expect(doc.querySelector('h1')?.textContent).toBe('Nothing is known to need you');
+			expect([...doc.querySelectorAll('.fy-empty')].map(wordsOf)).toEqual([
+				'Nothing is known to need you. Nothing is building, and no pull request is ready to read.',
+				gap
+			]);
+			expect(openOf(doc).heading).toBe('Nothing is known to wait on you');
+			expect(wordsOf(doc.querySelector('#open .fy-lacks'))).toBe(gap);
+			const words = wordsOf(doc.getElementById('factory'));
+			expect(words).not.toContain('Nothing needs you');
+			expect(words).not.toContain('Nothing waits on you');
+			expect(words).not.toContain('You can close this page');
+		}
+		// a search says it once
+		const found = await pageOf(new FakeTracker('ann', () => at).add(shelved), 'find=audit');
+		expect([...found.querySelectorAll('.fy-empty')].map(wordsOf)).toEqual([
+			'No Feature the page has read matches “audit”.',
+			gap,
+			'Not searched: Merged (not available from this Code host).'
+		]);
+	});
+
 	it('says that a title is not read yet, and never that the Feature has none', async () => {
 		building('7', '', []);
 		const doc = documentOf(factory(await read(tracker()), undefined, 'feature=7').page());
@@ -752,6 +788,81 @@ describe('the open Feature of the factory', () => {
 			expect(goOf(pane)).toEqual(goOf(drawer));
 		}
 	);
+
+	// the box of a Feature on the factory and in the drawer, drawn from the same reads; `alive` is whether the run's process is
+	const boxesOf = (id: string, lists: TrackerLists, code?: PullsView, alive = true) => {
+		const view = readFactory(root, { now: () => at, alive: () => alive });
+		const fleet = { repos: [], now: at, actions: true };
+		const ask = factoryAsk(new URLSearchParams({ feature: id }));
+		const page = drawFactory(root, view, links, lists, true, code, fleet, ask).page();
+		const today = renderPanels(root, view, links, lists, true, undefined, code, fleet);
+		return [
+			documentOf(page).querySelector('#open .move'),
+			documentOf(today).querySelector(`.drawers [data-drawer="${id}"] .move`)
+		];
+	};
+	const headOf = (box: ReturnType<Doc['querySelector']>) => wordsOf(box?.querySelector('h3'));
+
+	it('keeps “Your move” for a Feature in Your move, and heads any other by what it is, here and in the drawer', async () => {
+		const lists = await read(tracker());
+		const code = await drafts('2', '3');
+		const heads = (id: string) => boxesOf(id, lists, code).map(headOf);
+		expect(heads('5')).toEqual(['Yours to start', 'Yours to start']);
+		expect(heads('3')).toEqual(['Ready for your review', 'Ready for your review']);
+		// with a run on, and a Feature in every group but Merged
+		building('7', 'Imports', ['built', 'waiting']);
+		const windows = [
+			...documentOf(factory(lists, code).page()).querySelectorAll('.fy-win[id]')
+		].map((w) => [w.id.replace('win-', ''), w.getAttribute('data-window')] as const);
+		expect(windows.map(([, group]) => group)).toEqual(
+			expect.arrayContaining(['yours', 'building', 'pull', 'queue', 'shelf'])
+		);
+		for (const [id, group] of windows)
+			for (const head of heads(id))
+				expect(head.startsWith('Your move'), `#${id}: ${head}`).toBe(group === 'yours');
+		// nothing is left of a merged one
+		expect(boxesOf('9', lists, await mergedPull('9')).map(headOf)).toEqual([
+			'Nothing left to do',
+			'Nothing left to do'
+		]);
+	});
+
+	it.each([
+		['off', 'Nightjar is off, so it builds this only once you start it.'],
+		['stopped', 'Nightjar stopped, so it builds this only once you start it again.']
+	])(
+		'heads a Feature in the Queue “Start Nightjar” while Nightjar is %s, here and in the drawer',
+		async (state, why) => {
+			// a run whose process is gone
+			if (state === 'stopped')
+				status().doing({ kind: 'idle', nextPollAt: new Date(at.getTime() + 60_000).toISOString() });
+			for (const box of boxesOf('4', await read(tracker()), undefined, false)) {
+				expect(headOf(box)).toBe('Start Nightjar');
+				expect(wordsOf(box)).toContain(`${why} It is 1st in the Queue.`);
+				expect(wordsOf(box)).toContain('In this repo, run nightjar --watch');
+			}
+		}
+	);
+
+	it('shows a failed check’s whole reason open, in a box the keyboard reaches, where the drawer folds it', async () => {
+		const lines = Array.from({ length: 60 }, (_, i) => ` FAIL  src/a${String(i)}.spec.ts`);
+		const why = ['The check is still red after 3 fix rounds.', ...lines].join('\n');
+		status().happened({ kind: 'needs-info', feature: '1', ticket: null, why, cause: 'check' });
+		const [here, drawer] = boxesOf('1', await read(tracker()));
+		const reason = here?.querySelector('.cause');
+		expect(reason?.textContent).toBe(why);
+		expect(reason?.closest('details')).toBeNull();
+		expect(wordsOf(here)).not.toContain('Full reason');
+		expect(['tabindex', 'role', 'aria-label'].map((name) => reason?.getAttribute(name))).toEqual([
+			'0',
+			'region',
+			'Why the build stopped'
+		]);
+		expect(drawer?.querySelector('.cause')?.textContent).toBe(why.split('\n')[0]);
+		const fold = drawer?.querySelector('details.raw');
+		expect(fold?.hasAttribute('open')).toBe(false);
+		expect([...(fold?.children ?? [])].map((c) => c.textContent)).toEqual(['Full reason', why]);
+	});
 
 	// every control of Give the Go and Take it back in a box, whole: what it is, what it says and what it carries
 	const goOf = (root: ReturnType<Doc['querySelector']>) =>
@@ -1583,6 +1694,24 @@ describe('the script of the factory', () => {
 		});
 		expect(page.doc.body.dispatchEvent(back)).toBe(true);
 		expect(marksOf(page.doc)).toEqual(['name-yours', 'win-1', 'row-1']);
+		await page.close();
+	});
+
+	it('leaves the arrows to a long reason the person scrolls, and keeps their place in it through an event', async () => {
+		const why = ['red', ...Array.from({ length: 60 }, (_, i) => `line ${String(i)}`)].join('\n');
+		status().happened({ kind: 'needs-info', feature: '1', ticket: null, why, cause: 'check' });
+		const page = open(await drawn());
+		const reason = page.element('why-1');
+		reason.focus();
+		reason.scrollTop = 40;
+		for (const key of ['ArrowDown', 'ArrowUp']) {
+			expect(page.key(key), key).toBe(true);
+			expect(page.focused()).toBe('why-1');
+		}
+		page.event();
+		expect(page.element('why-1')).toBe(reason);
+		expect(reason.scrollTop).toBe(40);
+		expect(page.focused()).toBe('why-1');
 		await page.close();
 	});
 

@@ -2799,7 +2799,7 @@ function detail(card: BuildingCard, links: Links): Html {
 	]);
 }
 
-// The one move of a Feature that waits on nobody's answer, as the drawer's box says it: what happens next, and its action where the person has one
+// The one move of a Feature that is not in Your move, as its box says it in the drawer and on the factory: what happens next, and its action where the person has one. Its headline never says "Your move", which is kept for a Feature Today counts there.
 function plainMove(
 	card: Card,
 	links: Links,
@@ -2810,7 +2810,7 @@ function plainMove(
 	switch (card.answer?.standing) {
 		case 'shelf':
 			return {
-				headline: 'Your move',
+				headline: 'Yours to start',
 				body: html`${said('Nothing builds until you give it the Go.')}${notRunning(halt)}<div class="dacts">${giveTheGo(card, links)}</div>`
 			};
 		case 'queue': {
@@ -2820,7 +2820,7 @@ function plainMove(
 			if (halt === 'off' || halt === 'stopped')
 				return {
 					who: 'you',
-					headline: 'Your move: start Nightjar',
+					headline: 'Start Nightjar',
 					body: html`${said(`${halt === 'off' ? 'Nightjar is off, so it builds this only once you start it.' : 'Nightjar stopped, so it builds this only once you start it again.'}${queued}`)}<p>${startIt()}</p>`
 				};
 			if (halt === 'dailyLimit')
@@ -2859,7 +2859,10 @@ function plainMove(
 							'Nightjar still has work on it: its Pull checks, a request for changes or a Publish.'
 						)
 					}
-				: { headline: 'Your move', body: said('Review the pull request, then merge it.') };
+				: {
+						headline: 'Ready for your review',
+						body: said('Review the pull request, then merge it.')
+					};
 	}
 }
 
@@ -2994,7 +2997,9 @@ function askedMove(
 	const why = handed?.why ?? (card.state === 'pull' ? (card.failed?.why ?? '') : '');
 	// the sentence for Blocking Features says what its reason says, in full words
 	const reason =
-		blocked === null ? reasonHtml(why, card.id, stranded ? 'Last recorded: ' : '') : html``;
+		blocked === null
+			? reasonHtml(why, card.id, stranded ? 'Last recorded: ' : '', here !== undefined)
+			: html``;
 	// the recorded lines are the whole hand-back's, so a lone step says them and several say their Causes' moves
 	const recorded = asked.length > 1 ? [] : nextLines(handed, reason !== '');
 	const lines = [

@@ -2378,6 +2378,48 @@ describe('nightjar ui board', () => {
 		expect(yours).not.toContain('Nothing needs you');
 	});
 
+	it('heads a drawer’s box “Your move” only for a Feature that Today’s Your move holds', () => {
+		const tracker: TrackerLists = {
+			last: {
+				queue: [{ id: '4', title: 'Saved filters' }],
+				waiting: [{ kind: 'feature', id: '1', title: 'Audit log', why: 'needs info' }],
+				trackerCannotList: false,
+				// #3 has an open draft, which moves it off the Shelf
+				shelf: {
+					features: ['3', '5'].map((id) => ({
+						id,
+						title: `Feature ${id}`,
+						body: '',
+						updated: at.toISOString(),
+						hasTickets: false
+					})),
+					total: 2
+				},
+				person: 'ann',
+				at: at.toISOString()
+			},
+			fault: null
+		};
+		status().happened({ kind: 'pull', feature: '3', url: 'https://example.test/pull/3' });
+		const off = readFactory(root, { alive: () => false, now: () => at });
+		const page = renderPanels(root, off, NO_LINKS, tracker);
+		const yours = page.split('data-band="yours"')[1]?.split('data-band="')[0] ?? '';
+		const heads = ['1', '3', '4', '5'].map((id) => {
+			const drawer = page.split(`<div data-drawer="${id}">`)[1]?.split('</h3>')[0] ?? '';
+			return [
+				id,
+				drawer.split('<span>').at(-1)?.split('</span>')[0],
+				yours.includes(`yrow-${id}"`)
+			];
+		});
+		expect(heads).toEqual([
+			['1', 'Your move: 1 step, then the Go', true],
+			['3', 'Ready for your review', false],
+			['4', 'Start Nightjar', false],
+			['5', 'Yours to start', false]
+		]);
+	});
+
 	it('cuts a long first line of the reason on the card, and folds the whole of it beneath', async () => {
 		const file = status();
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });

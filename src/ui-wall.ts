@@ -147,7 +147,7 @@ export interface Wall {
 	readonly groups: readonly WallGroup[];
 	// the Your move count, as Today says it; undefined while it is not known
 	readonly moves: number | undefined;
-	// what Your move may lack, in words: the items with the Go that no run will build, where they could not all be listed; null where nothing is left out
+	// what Your move may lack, in words: who waits on the person, where the Tracker cannot list them, and the items with the Go that no run will build, where they could not all be listed; null where nothing is left out
 	readonly gap: string | null;
 	// whether every list was read whole and no Feature is in any of them
 	readonly none: boolean;
@@ -191,9 +191,12 @@ const queueWords = (place: number | undefined, retry: boolean) => {
 	return place === undefined ? GROUP_NAMES.queue : `${GROUP_NAMES.queue}, number ${String(place)}`;
 };
 
+// What the wall says where the Tracker has no list of who waits
+const WAITING_CANNOT = 'The list of what waits on you is not available from this Tracker.';
+
 const familyOf = (cause: Cause) => CAUSE_FAMILIES.find((f) => f.causes.includes(cause))?.name;
 
-// The wall of the Features the page holds. `notBuilding` are the items with the Go that a run will not build, each a window in Your move, as Today counts each a row there, and `gap` says what that list leaves out. `repoOf` names the repo of a Feature outside the one the page started in; undefined for one in it.
+// The wall of the Features the page holds. `notBuilding` are the items with the Go that a run will not build, each a window in Your move, as Today counts each a row there, and `gap` says what that list leaves out, which the wall's own `gap` says with what else Your move may lack. `repoOf` names the repo of a Feature outside the one the page started in; undefined for one in it.
 export function wallOf(
 	all: WallFeatures,
 	lists: {
@@ -312,11 +315,15 @@ export function wallOf(
 			mergedMissing
 		)
 	];
+	const gaps = [
+		...(waitingLacks === 'cannot' ? [WAITING_CANNOT] : []),
+		...(lists.gap === null ? [] : [lists.gap])
+	];
 	return {
 		groups,
 		moves: yours.count,
-		gap: lists.gap,
-		none: lists.gap === null && groups.every((g) => (g.count ?? 0) === 0 && g.missing !== 'unread')
+		gap: gaps.length === 0 ? null : gaps.join(' '),
+		none: gaps.length === 0 && groups.every((g) => (g.count ?? 0) === 0 && g.missing !== 'unread')
 	};
 }
 

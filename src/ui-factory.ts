@@ -204,11 +204,14 @@ function leftOutHtml(words: string, links: Links): Html {
 function unsearchedHtml(wall: Wall, off: boolean, links: Links): Html | null {
 	const untitled = wall.groups.flatMap((g) => g.windows).filter((w) => w.title === null).length;
 	const out = [
-		...unsearched(wall).map((g) =>
-			g.lacks === null
-				? leftOutHtml(`${String(leftOutOf(g))} more in ${g.name} on the Tracker`, links)
-				: escape(`${g.name} (${missingWords(g, off)})`)
-		),
+		...unsearched(wall)
+			// a Tracker that cannot list who waits is told of right over this line, as the wall's `gap`
+			.filter((g) => !(g.key === 'yours' && g.lacks === 'cannot'))
+			.map((g) =>
+				g.lacks === null
+					? leftOutHtml(`${String(leftOutOf(g))} more in ${g.name} on the Tracker`, links)
+					: escape(`${g.name} (${missingWords(g, off)})`)
+			),
 		...(untitled === 0
 			? []
 			: [escape(`${String(untitled)} ${untitled === 1 ? 'title' : 'titles'} not read yet`)])

@@ -25,7 +25,7 @@ The **?** button on every view opens **How this works**, which explains that vie
 
 **A Feature's drawer.** Click a Feature's title in any list to open its drawer. From top to bottom it shows:
 
-- **Your move**: each step in order, with Give the Go last. You can press Keep, Undo and Give the Go right there. What Nightjar does by itself is no step: [the Go's line says it](#what-the-drawer-leaves-to-nightjar).
+- **Your move**: each step in order, with Give the Go last. You can press Keep, Undo and Give the Go right there. What Nightjar does by itself is no step: [the Go's line says it](#what-the-drawer-leaves-to-nightjar). A Feature that is not in [Your move](#your-move) has another heading here: **Yours to start** on the Shelf, **Ready for your review** on a pull request, or **Nightjar's move**. In the Queue while Nightjar is off or stopped, it is **Start Nightjar**.
 - **Open issues**: what the Review left, yours first, and who can fix each.
 - **Where it is** and **The build**: how far the Feature has come, and what its last run took and cost.
 - **Tickets that would not build**, when there are any, with what each lacks.
@@ -259,6 +259,7 @@ Point at a window, or reach it with the Tab key, to read its title and state und
 **The open Feature.** At the right is one Feature, in the same words as on today's page:
 
 - One that waits on you shows what it asks, then why it stopped and the steps in their order. A step you did shows your answer, and you can still change it.
+- The whole reason is open, such as the log of a failed check. A long one scrolls in its own box. In the drawer it is behind **Full reason**.
 - A guarded change is shown as its lines, read from your own clone. When the clone does not have it, **See the change** opens it on the pull request.
 - An Open issue that a Session can fix stands under the steps, marked **A Session can fix**. It asks nothing of you.
 - Any other shows where it is, its Tickets and what it has cost.
@@ -275,7 +276,7 @@ The address names the group and the open Feature, so you can bookmark them, and 
 
 **On a phone**, or in a narrow window, the open Feature has a screen of its own, and the other pages are behind **Menu**. See [Try the factory on your phone](phone.md#try-the-factory-on-your-phone).
 
-The page changes by itself as Features move, and keeps your Feature open, so you can leave it on. When your Tracker cannot be read, it keeps the last answer and says how old it is. When it cannot tell which items with the Go will not build, the list says so under Your move.
+The page changes by itself as Features move, and keeps your Feature open, so you can leave it on. When your Tracker cannot be read, it keeps the last answer and says how old it is. When it cannot tell which items with the Go will not build, the list says so under Your move. It also says so when your Tracker cannot list what waits on you. The page then says that nothing **is known to** need you, as there may be more.
 
 The factory always has the colours of Dusk 2, and follows the theme you chose.
 

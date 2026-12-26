@@ -24,6 +24,7 @@ import {
 	drawerIssues,
 	issuesSummary,
 	moveHeadline,
+	reasonHtml,
 	trackHtml
 } from './ui-drawer.js';
 import { html } from './html.js';
@@ -163,16 +164,17 @@ describe('the drawer of each Feature', () => {
 		const you = 'Your move';
 		const nightjar = 'Nightjar&#39;s move';
 		const cases = [
-			['1', 'Shelf', you, 'Nothing builds until you give it the Go.'],
+			['1', 'Shelf', 'Yours to start', 'Nothing builds until you give it the Go.'],
 			['3', 'Queue', nightjar, 'Nightjar builds it when a Slot is free: 1st in the Queue.'],
 			['4', 'Building', nightjar, 'Nightjar is building it now.'],
 			['2', 'Shelf', you, 'Nightjar could not go on without an answer: answer what it asked.'],
-			['5', 'Pull request', you, 'Review the pull request, then merge it.']
+			['5', 'Pull request', 'Ready for your review', 'Review the pull request, then merge it.']
 		] as const;
-		for (const [id, standing, who, action] of cases) {
+		for (const [id, standing, headline, action] of cases) {
 			const drawer = drawerOf(html, id);
 			expect(here(drawer), id).toBe(standing);
-			expect(mover(drawer), id).toBe(who);
+			// "Your move" is kept for the one Today counts there
+			expect(mover(drawer), id).toBe(headline);
 			expect(drawer, id).toContain(action);
 		}
 		// the action links are the card's own
@@ -229,7 +231,7 @@ describe('the drawer of each Feature', () => {
 		// no status file: nothing runs
 		const off = page(lists);
 		const queued = drawerOf(off, '3');
-		expect(queued).toContain('Your move: start Nightjar');
+		expect(mover(queued)).toBe('Start Nightjar');
 		expect(queued).toContain('Nightjar is off, so it builds this only once you start it.');
 		expect(queued).toContain('It is 1st in the Queue.');
 		expect(queued).toContain('data-copy="nightjar --watch"');
@@ -244,6 +246,7 @@ describe('the drawer of each Feature', () => {
 			lists
 		);
 		expect(drawerOf(stopped, '3')).toContain('Nightjar stopped, so it builds this only once');
+		expect(mover(drawerOf(stopped, '3'))).toBe('Start Nightjar');
 	});
 
 	it('holds the build in flight in the drawer of the Feature a Slot holds, and in no other', async () => {
@@ -319,6 +322,34 @@ describe('the move of a step', () => {
 		expect(said()).toContain('Settle what the Review left open');
 		expect(said()).not.toContain('pull request');
 		expect(said('https://github.com/o/app/pull/5')).toContain('on the pull request');
+	});
+});
+
+describe('why the build stopped', () => {
+	const log = 'The check `npm test` is red.\n FAIL  src/a.spec.ts\n  got <b> `x\n';
+
+	it('folds what the first line does not hold behind Full reason in the drawer', () => {
+		expect(reasonHtml(log, '5')).toBe(
+			'<p class="cause">The check <code>npm test</code> is red.</p><details class="raw" data-key="drawer-why-5"><summary>Full reason</summary><p>The check `npm test` is red.\n FAIL  src/a.spec.ts\n  got &#60;b&#62; `x</p></details>'
+		);
+		const long = reasonHtml('x'.repeat(200), '5');
+		expect(long).toContain(`<p class="cause">${'x'.repeat(159)}…</p>`);
+		expect(long).toContain(`<summary>Full reason</summary><p>${'x'.repeat(200)}</p>`);
+	});
+
+	it('stands whole and open on the factory, in one box, and a short one is the same line in both', () => {
+		const open = reasonHtml(log, '5', 'Last recorded: ', true);
+		expect(open).toMatch(/^<div class="cause whole" id="why-5" tabindex="0" role="region"/);
+		expect(open).toContain(
+			'>Last recorded: The check <code>npm test</code> is red.\n FAIL  src/a.spec.ts\n  got &#60;b&#62; `x</div>'
+		);
+		expect(reasonHtml('x'.repeat(200), '5', '', true)).toContain(`>${'x'.repeat(200)}</div>`);
+		const short = '<p class="cause">it is red</p>';
+		expect([reasonHtml('it is red', '5'), reasonHtml('it is red', '5', '', true)]).toEqual([
+			short,
+			short
+		]);
+		expect(reasonHtml(' \n', '5', '', true)).toBe('');
 	});
 });
 
