@@ -28,8 +28,10 @@ On a terminal, `init` guesses the setup from your `origin` and your repo's files
 | Code host | GitHub or Azure Repos, from `origin`; or a module |
 | Check command | What your repo names: a `package.json` script, a `Makefile` target, a CI workflow and others |
 | Setup command | The install your lockfile names, such as `npm ci` |
-| Quick check | Your typecheck and lint scripts |
+| Quick check | Your `format` script, then your typecheck and lint scripts |
 | Commands the Coding agent may run | The check, plus the test, lint and build commands it found |
+
+`init` offers `format` only when your repo can also check the format: a `format:check` script in `package.json`, or a `format-check` target in a `Makefile` or `justfile`. Why a formatter helps: [`quickCheck`: a fast check first](configure.md#quickcheck-a-fast-check-first).
 
 It asks for the check command even before the summary when your repo names none, or several. What each answer means is in [Change `factory.json`](configure.md).
 

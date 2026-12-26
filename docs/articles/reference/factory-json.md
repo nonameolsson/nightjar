@@ -176,7 +176,7 @@ More in [`check`: is the work good?](../configure.md#check-is-the-work-good), in
 
 Type: `string`
 
-A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after limits.quickRounds Quick rounds (2 when left out) the check runs anyway. Left out, the check runs alone.
+A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. It may change files, as a formatter does: the check runs on what it leaves, and the commit holds it. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after limits.quickRounds Quick rounds (2 when left out) the check runs anyway. Left out, the check runs alone.
 
 More in [`quickCheck`: a fast check first](../configure.md#quickcheck-a-fast-check-first), in Configure `factory.json`. The idea behind it: [Fix rounds and quick rounds](../learn/one-build.md#fix-rounds-and-quick-rounds), in One build, start to finish.
 

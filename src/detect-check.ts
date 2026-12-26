@@ -45,8 +45,8 @@ function fromPackageJson(root: string, names: readonly string[]): Detected[] {
 		}));
 }
 
-// A make or just target, not a variable of the same name such as `check := …`.
-const target = (n: string) => new RegExp(`^${n}\\s*:(?!=)`, 'm');
+// A make or just target, not a variable of the same name such as `check := …`, or make's `check ::= …` and `check :::= …`.
+const target = (n: string) => new RegExp(`^${n}\\s*:(?!:{0,2}=)`, 'm');
 
 function fromTargets(
 	root: string,
@@ -122,9 +122,8 @@ export function detectTools(root: string): Detected[] {
 	return found;
 }
 
-// The quick command the repo's typecheck and lint suggest: the package.json scripts, else the Makefile's or justfile's targets, of those names, joined with `&&` so both run; none when the repo has neither.
-export function detectQuick(root: string): Detected | undefined {
-	const names = ['typecheck', 'lint'];
+// The `names` the package.json has a script for, else those the first Makefile or justfile with any has a target for.
+function fromScriptsOrTargets(root: string, names: readonly string[]): Detected[] {
 	let found = fromPackageJson(root, names);
 	for (const [file, tool] of [
 		['Makefile', 'make'],
@@ -138,6 +137,30 @@ export function detectQuick(root: string): Detected | undefined {
 			.filter((n) => target(n).test(body))
 			.map((n) => ({ command: `${tool} ${n}`, source: `${file} "${n}"` }));
 	}
+	return found;
+}
+
+// The formatter of the first file that also checks the format: package.json's `format` beside `format:check`, else a Makefile's or justfile's `format` beside `format-check`. With no format check, nothing shows the files are formatted already, and formatting them all would fill a Feature's diff with unrelated changes.
+function formatter(root: string): Detected | undefined {
+	const scripts = fromPackageJson(root, ['format', 'format:check']);
+	if (scripts.length === 2) return scripts[0];
+	for (const [file, tool] of [
+		['Makefile', 'make'],
+		['justfile', 'just'],
+		['Justfile', 'just']
+	] as const) {
+		const body = read(root, file);
+		if (body !== null && target('format').test(body) && target('format-check').test(body))
+			return { command: `${tool} format`, source: `${file} "format"` };
+	}
+	return undefined;
+}
+
+// The quick command the repo's files suggest: its formatter, where it has a format check too, then its typecheck and lint, joined with `&&` so each runs; none when the repo has none of them.
+export function detectQuick(root: string): Detected | undefined {
+	const format = formatter(root);
+	const checks = fromScriptsOrTargets(root, ['typecheck', 'lint']);
+	const found = format === undefined ? checks : [format, ...checks];
 	if (found.length === 0) return undefined;
 	return {
 		command: found.map((d) => d.command).join(' && '),
