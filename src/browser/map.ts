@@ -63,14 +63,15 @@ function mapClose(): boolean {
 	for (const o of document.querySelectorAll('[data-open]'))
 		o.setAttribute('aria-expanded', 'false');
 	mapChosen = null;
+	mapSay(null);
 	history.replaceState(null, '', '#map');
 	return true;
 }
-// tells a screen reader which box's detail now shows, as the panel changes in place
-function mapSay(id: string) {
-	const said = document.querySelector<HTMLElement>('[data-said]');
-	const panel = document.getElementById(id);
-	if (said && panel) said.textContent = 'Showing ' + (panel.getAttribute('aria-label') ?? '');
+// tells a screen reader which box's detail now shows, as the panel changes in place, or nothing where none is open. The map has a line of its own for it, as a Logbook page's To settle tab has one too (`data-said`, src/browser/reply.ts)
+function mapSay(id: string | null) {
+	const said = mapLoop()?.querySelector<HTMLElement>('[data-map-said]');
+	const panel = id === null ? null : document.getElementById(id);
+	if (said) said.textContent = panel ? 'Showing ' + (panel.getAttribute('aria-label') ?? '') : '';
 }
 function mapShow(view: string) {
 	const loop = mapLoop();

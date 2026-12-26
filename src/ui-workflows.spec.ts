@@ -248,7 +248,7 @@ describe('nightjar ui Workflows page', () => {
 				'<button type="button" data-show="table" aria-pressed="false">Table</button>',
 				'<svg class="wm-svg"',
 				'<div class="scroll wf-table wf-stack"><table>',
-				'<div class="wf-boxes"><p class="sr" aria-live="polite" data-said></p><section class="wf-box"',
+				'<div class="wf-boxes"><p class="sr" aria-live="polite" data-map-said></p><section class="wf-box"',
 				'<div class="wf-side">',
 				'<h2 id="own">What it adds to the loop</h2>',
 				'<h2 id="people">Where a person comes in</h2>'

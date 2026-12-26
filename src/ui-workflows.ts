@@ -974,7 +974,7 @@ function loopHtml(map: WorkflowMap): Html {
 		mapRegion(mapSvg(map)),
 		tableHtml(map),
 		checkLineHtml(map),
-		html`<div class="wf-boxes"><p class="sr" aria-live="polite" data-said></p>${panels}</div></section>`
+		html`<div class="wf-boxes"><p class="sr" aria-live="polite" data-map-said></p>${panels}</div></section>`
 	]);
 }
 

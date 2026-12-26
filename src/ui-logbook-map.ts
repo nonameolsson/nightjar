@@ -1177,7 +1177,7 @@ export function runCard(parts: readonly Part[], entries: EntriesHtml, from?: Vie
 		mapRegion(mapSvg(parts), mapLabel(parts)),
 		stackHtml(parts),
 		tableHtml(parts),
-		html`<div class="wf-boxes"><p class="lb-pick">Pick a part to read its entries.</p>${joinHtml(parts.map((p, i) => partPanel(p, i, entries)))}${reviewPanelsOf(parts, from)}</div>`,
+		html`<div class="wf-boxes"><p class="sr" aria-live="polite" data-map-said></p><p class="lb-pick">Pick a part to read its entries.</p>${joinHtml(parts.map((p, i) => partPanel(p, i, entries)))}${reviewPanelsOf(parts, from)}</div>`,
 		html`</section>`
 	]);
 }
