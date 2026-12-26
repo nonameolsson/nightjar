@@ -117,6 +117,42 @@ describe('the rows', () => {
 		expect(drawn('javascript:alert(1)')).toContain('<b>Pull request #240</b>');
 	});
 
+	it('links each row to its part on the map, where it has one, the pull request beside its own link', () => {
+		const ids: Partial<Record<string, string>> = {
+			'ticket:1': 'part-2',
+			'ticket:2': 'part-3',
+			pull: 'part-5'
+		};
+		const drawn = summaryHtml(
+			{
+				figures,
+				rows: [
+					{
+						kind: 'smooth',
+						tickets: [row({ key: 'ticket:1' }), row({ key: 'ticket:3', name: 'Ticket #3' })]
+					},
+					row({ key: 'ticket:2', name: 'Ticket #2' }),
+					row({
+						key: 'pull',
+						kind: 'pull',
+						name: 'Pull request #240',
+						url: 'https://example.test/pull/240'
+					})
+				]
+			},
+			(key) => ids[key]
+		);
+		expect(drawn).toContain(
+			'<li><b><a class="lb-on-map" href="#part-2" aria-label="Ticket #1 on the map">Ticket #1</a></b></li><li><b>Ticket #3</b></li>'
+		);
+		expect(drawn).toContain(
+			'<b><a class="lb-on-map" href="#part-3" aria-label="Ticket #2 on the map">Ticket #2</a></b>'
+		);
+		expect(drawn).toContain(
+			'</a></b> <a class="lb-on-map" href="#part-5" aria-label="Pull request #240 on the map">on the map</a>'
+		);
+	});
+
 	it('says so where there is no row to draw', () => {
 		expect(summaryHtml({ figures, rows: [] })).toContain('<p class="empty">Nothing');
 	});

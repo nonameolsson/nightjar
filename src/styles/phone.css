@@ -142,10 +142,10 @@
 	/* the status box's button, the tabs, the Map and Table switch and a Build's link are a finger tall, and a Build's line wraps: its place and what started it, then how it ended, then its cost */
 	.lb-standing .lb-do :is(a, button).act, .lb-standing .lb-do button.fact, .lb-body .lb-tabs [role="tab"], .lb-body .wf-views button { min-height: 44px; }
 	.lb-body .lb-smooth > summary { min-height: 44px; padding-block: var(--space-2_5); }
-	/* a row's state goes under its title, and the pull request's link is a finger tall */
+	/* a row's state goes under its title, and its links are a finger tall */
 	.lb-body .lb-part { align-items: flex-start; flex-direction: column; gap: 0; }
 	.lb-body .lb-story .lb-said { text-align: left; }
-	.lb-body .lb-part a.ext { align-items: center; display: inline-flex; min-height: 44px; }
+	.lb-body .lb-story :is(.lb-part, .lb-smooth li) a { align-items: center; display: inline-flex; min-height: 44px; }
 	.lb-body .lb-builds { display: block; }
 	.lb-body .lb-builds > li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
 	.lb-body .lb-builds a.lb-nth { align-items: center; display: inline-flex; min-height: 44px; }

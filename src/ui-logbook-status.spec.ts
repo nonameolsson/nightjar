@@ -11,6 +11,7 @@ const waiting: FeatureStatus = {
 	move: { kind: 'settle', words: 'Keep or undo `package.json`' },
 	after: 'Then give the Go.',
 	toSettle: 1,
+	answers: 1,
 	settled: 'Everything here is settled.'
 };
 const box = (over: Partial<FeatureStatus> = {}, parts: StatusParts = {}) =>

@@ -42,6 +42,7 @@ import {
 	templatePage,
 	type Ui
 } from './ui.js';
+import { stampText } from './ui-fleet.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
 import { featureMarker } from './build.js';
@@ -7410,8 +7411,18 @@ describe('nightjar ui Logbook page', () => {
 			'Ticket #266 , Built Red check in the 1st Build, solved in 1 fix round.',
 			'Ticket #267 Escape &#60;script&#62; , Built Handed back in the 1st Build: the &#60;b&#62;check&#60;/b&#62; stayed red. Built in the 2nd, after your Go.',
 			'Review , Approved Left 1 Open issue in the 1st Build. Approved in the 2nd.',
-			'Pull request #9 (opens in a new tab) , Draft opened In the 1st Build.'
+			'Pull request #9 (opens in a new tab) on the map , Draft opened In the 1st Build.'
 		]);
+		// each name goes to its part on the map, whose section says it is that part
+		for (const [name, label] of [
+			['Ticket #267', 'Ticket #267'],
+			['Review', 'Review']
+		]) {
+			const id = new RegExp(`href="#(part-\\d+)" aria-label="${name} on the map"`).exec(panel)?.[1];
+			expect(drawn()).toContain(
+				`<section class="wf-box" id="${defined(id, name)}" aria-label="${label}"`
+			);
+		}
 		expect(panel).not.toContain('<script>');
 	});
 
@@ -7450,8 +7461,9 @@ describe('nightjar ui Logbook page', () => {
 			(m[1] ?? '').replace(/<[^>]*>/g, '')
 		);
 		expect(lines).toEqual([
-			'1st Build Started by the Go Handed back: its Review still asks for changes $3.00',
-			'2nd Build Started by the Go Failed: the check stayed red $2.00'
+			// each says when it ran, from its start to its end
+			`1st Build Started by the Go ${stampText(minute(0))}, ran 11m Handed back: its Review still asks for changes $3.00`,
+			`2nd Build Started by the Go ${stampText(minute(20))}, ran 5m 00s Failed: the check stayed red $2.00`
 		]);
 		// each goes to the entry that opened it, on the Entries tab, which can take the focus
 		for (const n of ['1', '2']) {
@@ -7722,7 +7734,7 @@ describe('nightjar ui Logbook page', () => {
 			// what it asks is in the tab and not said again in the box
 			expect(box).not.toContain('Pick a cache size.');
 			const { label, panel: shown } = defined(settleOf(drawn()), 'To settle');
-			expect(label).toBe('To settle 1 step');
+			expect(label).toBe('To settle 1 answer needed');
 			expect(shown).toContain('<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code>');
 			expect(shown).toContain('<span class="lb-q"><b>Standards</b> Pick a cache size.</span>');
 			expect(shown).toContain('<div class="lb-row"><code>src/cache.ts</code>');
@@ -7744,7 +7756,7 @@ describe('nightjar ui Logbook page', () => {
 		it('takes To settle away once a build takes the Feature, and the box says it is building', () => {
 			seed();
 			handed({ open: [{ axis: 'spec', text: 'Pick a scope.', fix: 'person' }] });
-			expect(settleOf(drawn())?.label).toBe('To settle 1 step');
+			expect(settleOf(drawn())?.label).toBe('To settle 1 answer needed');
 			status().doing({
 				kind: 'building',
 				feature: '261',
@@ -7935,7 +7947,8 @@ describe('nightjar ui Logbook page', () => {
 					`Waiting on you ${conflict}, so it cannot merge as it is. Merge the base branch into the branch Then give the Go.`
 				);
 				const settle = settleOf(page);
-				expect(settle?.label).toBe('To settle 1 step');
+				// merging the base in asks for no answer, so the tab has no number
+				expect(settle?.label).toBe('To settle');
 				expect(settle?.panel).toContain(conflict);
 				expect(settle?.panel).toContain(stale);
 			});

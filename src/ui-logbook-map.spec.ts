@@ -22,6 +22,7 @@ import {
 import { reviewOf, stepsOf } from './ui-logbook-review.js';
 import { fixSaid, fixWord, takenLine } from './ui-logbook-review-map.js';
 import { reviewPanels, reviewStack } from './ui-logbook-review-open.js';
+import { stampHtml } from './ui-fleet.js';
 import { fromPartial } from '@total-typescript/shoehorn';
 
 let minute = 0;
@@ -2182,7 +2183,23 @@ describe('the run card', () => {
 	it('lists the Builds by their place, each with what started it, how it ended by a mark and in words, and its cost', () => {
 		const opener = fromPartial<LogbookEntry>({ kind: 'buildStarted' });
 		const built = (over: Partial<FoldedBuild>) =>
-			fromPartial<FoldedBuild>({ kind: 'build', opener, reason: null, costUsd: 1, ...over });
+			fromPartial<FoldedBuild>({
+				kind: 'build',
+				opener,
+				reason: null,
+				costUsd: 1,
+				startedAt: null,
+				durationMs: null,
+				...over
+			});
+		const at = '2026-10-30T09:00:00.000Z';
+		// when it ran: its start and how long it took, the start alone while it goes on
+		const ran = buildsCard([
+			built({ state: 'draftOpened', startedAt: at, durationMs: 41 * 60_000 }),
+			built({ state: 'building', startedAt: at })
+		]);
+		expect(ran).toContain(`<small class="lb-when">${stampHtml(at)}, ran 41m</small>`);
+		expect(ran).toContain(`<small class="lb-when">${stampHtml(at)}</small>`);
 		const card = buildsCard([
 			built({ state: 'handedBack', reason: 'its `check` <failed>', costUsd: 3.5 }),
 			built({ state: 'draftOpened' }),

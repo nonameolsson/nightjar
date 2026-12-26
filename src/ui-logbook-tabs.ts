@@ -6,7 +6,7 @@ export interface LogbookTab {
 	// what the address calls it, `#entries`, and what its ids are made of
 	readonly name: 'summary' | 'settle' | 'map' | 'entries' | 'details';
 	readonly label: string;
-	// how many things it holds, said after its label
+	// how many things it holds, said after its label: the answers still needed on To settle, else the entries
 	readonly count?: number;
 	readonly body: Html;
 }
@@ -15,7 +15,8 @@ export interface LogbookTab {
 export function tabsHtml(tabs: readonly LogbookTab[]): Html {
 	const tab = (t: LogbookTab, i: number) => {
 		// a screen reader hears what the number counts
-		const [one, many] = t.name === 'settle' ? ['step', 'steps'] : ['entry', 'entries'];
+		const [one, many] =
+			t.name === 'settle' ? ['answer needed', 'answers needed'] : ['entry', 'entries'];
 		const count =
 			t.count === undefined
 				? ''

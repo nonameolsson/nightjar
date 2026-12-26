@@ -173,7 +173,7 @@ describe('the pictures list', () => {
 			'Ticket #7 Retry a failed payment Built Red check in the 2nd Build, solved in 2 fix rounds.',
 			'Polish Step Condition not met After 2 rounds in the 2nd Build: the invoice table still scrolls sideways on a phone.',
 			'Review Approved Asked you 1 question in the 2nd Build, and you picked A. Approved in the 3rd.',
-			'Pull request #394 Draft opened Draft opened in the 2nd Build. A Feedback round answered 1 comment in the 3rd. A conflict with the base was fixed in the 4th.'
+			'Pull request #394 on the map Draft opened Draft opened in the 2nd Build. A Feedback round answered 1 comment in the 3rd. A conflict with the base was fixed in the 4th.'
 		]);
 
 		// at 1280px how a part stands is a column at the row's right edge

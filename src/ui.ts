@@ -310,6 +310,7 @@ import {
 	aboutCard,
 	buildsCard,
 	callsOf,
+	partIdOf,
 	partsOf,
 	runCard,
 	stateIcon,
@@ -6015,10 +6016,12 @@ export function logbookMain(
 					{
 						name: 'settle',
 						label: 'To settle',
-						count: status.toSettle,
+						// what is left may need no answer, as a note to read, and then there is no number
+						...(status.answers === 0 ? {} : { count: status.answers }),
 						body: settleHtml(last, go, draftRead)
 					}
 				];
+	const mapped = withMerge(parts, merged);
 	return joinHtml([
 		head,
 		// over the tabs, so a gap shows whichever is open
@@ -6026,13 +6029,13 @@ export function logbookMain(
 		note,
 		box,
 		tabsHtml([
-			{ name: 'summary', label: 'Summary', body: summaryHtml(story) },
-			...settle,
 			{
-				name: 'map',
-				label: 'Map',
-				body: runCard(withMerge(parts, merged), entries, links.from)
+				name: 'summary',
+				label: 'Summary',
+				body: summaryHtml(story, (key) => partIdOf(mapped, key))
 			},
+			...settle,
+			{ name: 'map', label: 'Map', body: runCard(mapped, entries, links.from) },
 			{
 				name: 'entries',
 				label: 'Entries',

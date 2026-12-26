@@ -63,7 +63,10 @@ function tabFollow() {
 	if (inMap) mapReveal();
 	named.scrollIntoView({ block: inMap ? 'nearest' : 'start' });
 	// a link followed out of the tab it was in takes the focus along, as it would be left on nothing
-	if (from?.closest('[role="tabpanel"][hidden]')) named.focus({ preventScroll: true });
+	if (!from?.closest('[role="tabpanel"][hidden]')) return;
+	// a part's detail on the map takes no focus of its own
+	if (named.tabIndex < 0) named.tabIndex = -1;
+	named.focus({ preventScroll: true });
 }
 
 // The To settle tab the person has open after its last thing was settled, or a build took the Feature: the page is drawn without it, so it is put back with one line that says what happened, which the status box carries (`data-settled`), and what their last press said. It goes once they open another tab.

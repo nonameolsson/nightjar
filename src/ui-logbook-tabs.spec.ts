@@ -327,6 +327,19 @@ describe('the tabs’ script', () => {
 		expect(page.parts()).toEqual(['review-2-round-1']);
 	});
 
+	it('takes a row of the Summary to its part on the Map, open, with the focus on it', () => {
+		const page = open();
+		const link = page.one('#lb-summary .lb-story a.lb-on-map');
+		const to = link.getAttribute('href') ?? '';
+		expect(link.textContent).toBe('Ticket #1');
+		link.focus();
+		page.go(to);
+		expect(page.open()).toEqual(on('map'));
+		expect(page.parts()).toEqual([to.slice(1)]);
+		expect(page.one(to).getAttribute('aria-label')).toBe('Ticket #1');
+		expect(page.doc.activeElement).toBe(page.one(to));
+	});
+
 	it('keeps the open tab, an open fold, the focus and a pick not yet sent through a live event', () => {
 		const page = open('#entries');
 		const fold = page.one('#lb-entries details[data-key]');
@@ -457,7 +470,7 @@ describe('the tabs’ script', () => {
 			expect(button.tabIndex).toBe(0);
 			button.click();
 			expect(page.open()).toEqual(on('settle'));
-			expect(page.tab('settle').textContent).toBe('To settle 1 step');
+			expect(page.tab('settle').textContent).toBe('To settle 1 answer needed');
 			expect(page.doc.activeElement).toBe(page.one('#lb-settle'));
 			expect(page.window.location.hash).toBe('#settle');
 			expect(page.one('#lb-settle form[data-reply]').closest('[hidden]')).toBeNull();
@@ -520,7 +533,7 @@ describe('the tabs’ script', () => {
 			sent.clear();
 			page.live();
 			expect(page.open()).toEqual(on('settle'));
-			expect(page.tab('settle').textContent).toBe('To settle 1 step');
+			expect(page.tab('settle').textContent).toBe('To settle 1 answer needed');
 			expect(page.doc.querySelectorAll('#lb-settle')).toHaveLength(1);
 			expect(page.doc.querySelector('[data-emptied]')).toBeNull();
 		});

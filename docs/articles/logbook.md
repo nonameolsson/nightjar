@@ -19,10 +19,10 @@ The box calls a draft ready only once the page has read the pull request from th
 Under it are the tabs:
 
 - **Summary** opens first. It tells [the whole story of the Feature](#what-the-summary-says), across every Build.
-- **To settle** is there only while something waits for your answer. It holds [your Choices, your calls on a Tripwire, and the Go](#when-a-build-hands-a-feature-back-and-when-it-merges). Its label says how many steps are left before the Go.
+- **To settle** is there only while something waits for your answer. It holds [your Choices, your calls on a Tripwire, and the Go](#when-a-build-hands-a-feature-back-and-when-it-merges). Its label says how many answers are still needed: one for each question and each guarded file. With none, as when only a note is left to read, the label has no number.
 - **Map** draws the build's parts, such as each Ticket and the Review. Click a part to read its entries: none is open until you pick one. Click it again, or press Escape, to close it. A loop over a part means it went round again inside one Session.
 - **Entries** holds every entry of the Logbook, in order. Its label says how many there are.
-- **Details** lists each Build of the Feature: what started it, how it ended and what it cost. Click a Build to go to its first entry. Below the list are the branch, the [Workflow](workflows.md) and its Steps, the pull request, and the cost by kind of Session.
+- **Details** lists each Build of the Feature: what started it, when it ran, how it ended and what it cost. Click a Build to go to its first entry. Below the list are the branch, the [Workflow](workflows.md) and its Steps, the pull request, and the cost by kind of Session.
 
 The address names the open tab, such as `#entries`, so a reload or a link you send opens the same one. A link to a Build, a part or a round opens the tab that holds it. With the keyboard, Tab to the row, then use the arrow keys, Home and End.
 
@@ -31,6 +31,8 @@ The address names the open tab, such as `#entries`, so a reload or a link you se
 The first line holds the figures: the Tickets built, the problems left and solved, what the Sessions cost and how long they ran, and the number of Builds. They count every Build of the Feature. While a build runs, the cost and the solved problems say "so far".
 
 Under it is one row for each part of the work: each Ticket, each [Workflow](workflows.md) Step that ran, the Review, and the pull request. A row says how the part stands now, then what happened on the way. A part that several Builds worked on is still one row.
+
+Click a row's name to open its part on the **Map**. The pull request's name opens the pull request, so its row has **on the map** beside it. A row whose part the map does not draw has no such link.
 
 - **A problem left** is one nothing has settled, such as a Step whose condition was not met, an Open issue, or a Tripwire waiting for your call. It is in bold. An open pull request that conflicts, or whose Pull checks are red, is one too.
 - **A problem solved** was settled later, in the same Build or in a later one. A red check that a fix round turned green is one, however many rounds it took.

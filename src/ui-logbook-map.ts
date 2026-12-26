@@ -33,7 +33,7 @@ import {
 	viewSwitchHead,
 	wrapLines
 } from './ui-map.js';
-import { dollars, elapsed, KIND_TEXT, ordinal } from './view-text.js';
+import { dollars, elapsed, KIND_TEXT, ordinal, took } from './view-text.js';
 import { factChip } from './ui-pull-facts.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
 import type { SentReply } from './ui-reply.js';
@@ -766,6 +766,20 @@ const stateClass = (part: Part) => html`lb-is-${part.state}${part.past ? ' lb-pa
 
 // The id of a part's detail on the page.
 const partId = (at: number) => html`part-${at + 1}`;
+
+// The id on the map of the part a row of the Summary tells of, by the row's `key` (src/feature-summary.ts); undefined where the map draws none. The Review's one row is every run's, so it goes to the latest Review that has run, else to the one ahead.
+export function partIdOf(parts: readonly Part[], key: string): string | undefined {
+	let at: number;
+	if (key === 'review') {
+		const ran = parts.findLastIndex((p) => p.kind === 'review' && p.ahead !== true);
+		at = ran < 0 ? parts.findLastIndex((p) => p.kind === 'review') : ran;
+	} else {
+		// the map names a Step nothing has named `?`, and takes the setup into Start
+		const own = key === 'step:' ? 'step:?' : key === 'setup' ? 'start' : key;
+		at = parts.findIndex((p) => p.key === own);
+	}
+	return at < 0 ? undefined : partId(at);
+}
 
 // The group a part's box is drawn in, its link to its detail, and the ring of the part in flight: a solid ring just outside its box, which stands still (the part's turning Building mark says it works).
 function boxGroup(
@@ -1671,7 +1685,13 @@ const STARTED_BY = {
 	feedbackRound: 'a request for changes'
 } as const satisfies Readonly<Record<BuildKind, string>>;
 
-// Each Build of the Feature, in the order they began: its place, which links to its entries, what started it, how it ended with its reason, and its cost. `builds` are the one fold's (`buildsIn`), so a Build ends here as it does on the Fleet. Nothing where no Build is known, as in a Logbook from before Builds were recorded.
+// When a Build ran: when it started and, once it is over, for how long; nothing where no entry gives a time
+const ranHtml = ({ startedAt, durationMs }: FoldedBuild): Html =>
+	startedAt === null
+		? html``
+		: html` <small class="lb-when">${stampHtml(startedAt)}${durationMs === null ? '' : `, ran ${took(durationMs)}`}</small>`;
+
+// Each Build of the Feature, in the order they began: its place, which links to its entries, what started it and when it ran, how it ended with its reason, and its cost. `builds` are the one fold's (`buildsIn`), so a Build ends here as it does on the Fleet. Nothing where no Build is known, as in a Logbook from before Builds were recorded.
 export function buildsCard(builds: readonly FoldedBuild[]): Html {
 	if (builds.length === 0) return html``;
 	const row = (b: FoldedBuild, i: number) => {
@@ -1684,7 +1704,7 @@ export function buildsCard(builds: readonly FoldedBuild[]): Html {
 		const mark = b.state === 'building' ? 'live' : ENDED_MARK[b.state];
 		const why = b.reason === null ? '' : html`: ${withCode(b.reason)}`;
 		const cost = `${dollars(b.costUsd)}${b.state === 'building' ? ' so far' : ''}`;
-		return html`<li>${name} <span>Started by ${STARTED_BY[b.kind]}</span> <span class="lb-end">${stateIcon(mark)}<span>${escape(BUILD_STATE_WORDS[b.state])}${why}</span></span> <span class="lb-usd">${escape(cost)}</span></li>`;
+		return html`<li>${name} <span>Started by ${STARTED_BY[b.kind]}${ranHtml(b)}</span> <span class="lb-end">${stateIcon(mark)}<span>${escape(BUILD_STATE_WORDS[b.state])}${why}</span></span> <span class="lb-usd">${escape(cost)}</span></li>`;
 	};
 	return html`<section class="wf-card" aria-labelledby="builds"><h2 id="builds">Builds</h2><ol class="lb-builds">${joinHtml(builds.map(row))}</ol></section>`;
 }

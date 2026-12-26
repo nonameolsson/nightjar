@@ -30,7 +30,7 @@
 	.lost .items a.open::after { content: ""; inset-block: 0; left: 50%; min-width: 44px; position: absolute; transform: translateX(-50%); width: 100%; }
 	.tab { min-height: 44px; }
 	.lb-body .lb-smooth > summary { min-height: 44px; padding-block: var(--space-2_5); }
-	.lb-body .lb-part a.ext { align-items: center; display: inline-flex; min-height: 44px; }
+	.lb-body .lb-story :is(.lb-part, .lb-smooth li) a { align-items: center; display: inline-flex; min-height: 44px; }
 	.lb-body .lb-builds a.lb-nth { align-items: center; display: inline-flex; min-height: 44px; }
 	/* a row's issue number and its Last Build are short words in a line: each reaches 44px each way to a finger, and the line stays as it is. In a list of short lines the lines stand further apart, so two never share a reach */
 	:is(.who, .yrow, .table td, .building) a.ext:not(.act), .lastbuild a.lb { position: relative; }

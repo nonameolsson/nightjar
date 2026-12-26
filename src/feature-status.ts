@@ -13,7 +13,7 @@ import {
 	stepStands,
 	type Settled
 } from './step-state.js';
-import { stepFiles, stepName, stepWhy } from './step-words.js';
+import { personsOf, stepFiles, stepName, stepWhy } from './step-words.js';
 import { idText, ordinal } from './view-text.js';
 
 // The person's next move, as the box's one button: open the To settle tab, give the Go (`alone` where giving it is all that is left to do, not a fix first), open the pull request, or go to the Tracker, to answer there or to change what it holds
@@ -35,6 +35,8 @@ export interface FeatureStatus {
 	readonly after: string;
 	// the steps still open before the Go, which the To settle tab holds: 0 where it has nothing to hold
 	readonly toSettle: number;
+	// the answers those steps still need, which the tab's label counts: each question, and each guarded file with no call. A step that asks neither, as a note to read, adds none.
+	readonly answers: number;
 	// what became of the steps, for a person whose To settle tab emptied under them
 	readonly settled: string;
 	// what stands in the way of the open pull request, whose chip leads the sentence
@@ -160,7 +162,10 @@ function failedAt(e: LogbookEntry | undefined): string {
 	}
 }
 
-function failed(last: FoldedBuild, page: PageKnows): Omit<FeatureStatus, 'toSettle' | 'settled'> {
+// A status without what concerns the To settle tab, which `statusOf` adds
+type Said = Omit<FeatureStatus, 'toSettle' | 'answers' | 'settled'>;
+
+function failed(last: FoldedBuild, page: PageKnows): Said {
 	const fault = last.entries.findLast((e) => e.kind === 'fault' || (e.kind === 'setup' && !e.ok));
 	const passing = last.passingFault === true || last.cause === 'passing';
 	const known = last.cause !== undefined && last.cause !== 'unknown';
@@ -216,7 +221,7 @@ function yetLeft(rows: StatusInput['rows'], left: number): string {
 // What follows where the page has not read the pull request's state, in the words its cards have
 const NOT_READ = "The pull request's state is not read yet.";
 
-function drafted(o: StatusInput): Omit<FeatureStatus, 'toSettle' | 'settled'> {
+function drafted(o: StatusInput): Said {
 	const { figures, page, pullUrl } = o;
 	if (page.pull?.closed === true)
 		return {
@@ -306,6 +311,19 @@ function reviewWhy(last: FoldedBuild, person: readonly OpenIssue[], settled: Set
 interface Asked {
 	readonly name: string;
 	readonly why: string;
+	readonly answers: number;
+}
+
+// How many answers an open step still needs: a Review's questions with no pick, the guarded files of a Tripwire with no call, or a Ticket's question, answered on the Tracker. A wait on Blocking Features asks nothing.
+function answersOf(
+	step: HandBackStep,
+	open: readonly OpenIssue[],
+	{ picked, calls }: Settled
+): number {
+	if (step.cause === 'review')
+		return personsOf(step, open).filter((i) => !isPicked(i, picked)).length;
+	if (step.cause === 'tripwire') return stepFiles(step).filter((f) => !calls?.has(f)).length;
+	return step.cause === 'question' && step.blocking === undefined ? 1 : 0;
 }
 
 // The steps of a hand-back still open before the Go, in their order (docs/adr/0066), as far as the page can tell. A hand-back of one step has one only where it is settled here: a Review's question or a Tripwire. Where the Go is on, only a step that holds it is still open: the person said by it that the rest is done.
@@ -328,11 +346,12 @@ function openSteps(
 			why:
 				s.cause === 'review' && person.length > 0
 					? reviewWhy(last, person, settled)
-					: stepWhy(s, open)
+					: stepWhy(s, open),
+			answers: answersOf(s, open, settled)
 		}));
 	const conflicts =
 		!listed && steps[0]?.cause === 'review' && page.pull?.conflict === true && page.go !== 'on';
-	return conflicts ? [...todo, MERGE_BASE] : todo;
+	return conflicts ? [...todo, { ...MERGE_BASE, answers: 0 }] : todo;
 }
 
 // What comes after the first open step
@@ -460,7 +479,8 @@ function handedBack(last: FoldedBuild, page: PageKnows): Omit<FeatureStatus, 'se
 			why: first.why,
 			move: { kind: 'settle', words: first.name },
 			after: afterSteps(rest, enough, on),
-			toSettle: todo.length
+			toSettle: todo.length,
+			answers: todo.reduce((n, s) => n + s.answers, 0)
 		};
 	}
 	const said = settledHere
@@ -475,6 +495,7 @@ function handedBack(last: FoldedBuild, page: PageKnows): Omit<FeatureStatus, 'se
 	return {
 		mark: on ? 'neutral' : 'handed',
 		toSettle: 0,
+		answers: 0,
 		...said,
 		...(on
 			? { headline: 'The Go is on', after: NOTHING, why: 'The next run builds it again.' }
@@ -487,6 +508,7 @@ export function statusOf(o: StatusInput): FeatureStatus | null {
 	const { builds, merged, page, where } = o;
 	const last = builds.at(-1);
 	const at = where === undefined ? '' : ` ${where}`;
+	const none = { toSettle: 0, answers: 0 };
 	// a lost run's headline says where it ended, in place of the plain wait
 	const lost = <T extends { readonly headline: string }>(said: T): T =>
 		where !== undefined && said.headline === 'Waiting on you'
@@ -499,7 +521,7 @@ export function statusOf(o: StatusInput): FeatureStatus | null {
 			why: 'Its pull request merged.',
 			move: null,
 			after: NOTHING,
-			toSettle: 0,
+			...none,
 			settled: TAB_EMPTY.merged
 		};
 	if (last === undefined) return null;
@@ -508,7 +530,7 @@ export function statusOf(o: StatusInput): FeatureStatus | null {
 	if (page.stranded !== undefined && last.state !== 'building')
 		return {
 			mark: 'handed',
-			toSettle: 0,
+			...none,
 			settled,
 			...lost(elsewhere(last, { cause: 'stranded' }, page))
 		};
@@ -523,21 +545,21 @@ export function statusOf(o: StatusInput): FeatureStatus | null {
 						: `Nightjar is working on its ${ordinal(builds.length)} Build.`,
 				move: null,
 				after: NOTHING,
-				toSettle: 0,
+				...none,
 				settled: TAB_EMPTY.building,
 				...(builds.length === 1 ? {} : { place: `In its ${ordinal(builds.length)} Build.` })
 			};
 		case 'draftOpened':
-			return { ...drafted(o), toSettle: 0, settled };
+			return { ...drafted(o), ...none, settled };
 		case 'failed':
-			return { ...failed(last, page), toSettle: 0, settled };
+			return { ...failed(last, page), ...none, settled };
 		case 'stopped':
 			return {
 				mark: 'handed',
 				headline: `Stopped${at}`,
 				why: 'A person stopped its last Build.',
 				...goNext(page, goOnWords(page)),
-				toSettle: 0,
+				...none,
 				settled
 			};
 		case 'paused':
@@ -548,7 +570,7 @@ export function statusOf(o: StatusInput): FeatureStatus | null {
 				...(page.go === 'on'
 					? { move: null, after: `The run goes on with it by itself. ${NOTHING}` }
 					: goNext(page, goOnWords(page))),
-				toSettle: 0,
+				...none,
 				settled
 			};
 		case 'handedBack': {

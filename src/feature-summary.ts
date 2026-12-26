@@ -23,6 +23,8 @@ export type RowState = 'done' | 'live' | 'handed' | 'failed' | 'neutral';
 
 export interface StoryRow {
 	readonly kind: 'start' | 'preflight' | 'ticket' | 'step' | 'review' | 'pull';
+	// which part it is, as `ticket:<id>`, `step:<name>`, `review` or `pull`, by which the page links it to the map; left out where the row is of no one part
+	readonly key?: string;
 	readonly name: string;
 	// a Ticket's title, as the Logbook recorded it, else as the page knows it; left out where neither does
 	readonly title?: string;
@@ -1431,6 +1433,7 @@ function ledgerRows(
 			const approved = s.outcome === 'approve';
 			return {
 				kind: 'review',
+				key,
 				name: 'Review',
 				state: approved ? 'done' : 'neutral',
 				said: approved
@@ -1445,6 +1448,7 @@ function ledgerRows(
 		const title = titleOf?.(id);
 		return {
 			kind: 'ticket',
+			key,
 			name: `Ticket ${idText(id)}`,
 			...(title === undefined || title === '' ? {} : { title }),
 			state: s.built ? 'done' : 'neutral',
@@ -1657,6 +1661,7 @@ export function featureSummary(input: SummaryInput): FeatureSummary {
 		const stands = standing(part);
 		return {
 			kind: part.kind,
+			key: part.key,
 			name: part.kind === 'pull' ? pullName(pullUrl) : part.name,
 			...(title === undefined || title === '' ? {} : { title }),
 			...(part.kind === 'pull' && pullUrl !== null ? { url: pullUrl } : {}),

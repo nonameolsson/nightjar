@@ -372,6 +372,49 @@ describe('a Feature handed back with several steps', () => {
 	});
 });
 
+describe('the answers To settle still needs', () => {
+	const answers = (...given: Parameters<typeof statusOf>) => statusOf(...given)?.answers;
+	const two: HandBackStep = {
+		cause: 'tripwire',
+		tripwires: [
+			{ file: 'package.json', content: 'blob-1' },
+			{ file: 'tsconfig.json', content: 'blob-2' }
+		]
+	};
+
+	it('counts each question and each guarded file, not the steps', () => {
+		const entries = logged(
+			go,
+			opened,
+			handed({
+				open: [question(1), question(2), agents],
+				steps: [{ cause: 'review', issues: [0, 1, 2] }, two]
+			})
+		);
+		expect(statusOf(entries)).toMatchObject({ toSettle: 2, answers: 4 });
+		expect(answers(entries, { settled: { picked: new Set(['q1']) } })).toBe(3);
+		expect(answers(entries, { settled: kept('keep') })).toBe(3);
+	});
+
+	it('counts a Ticket’s question, and nothing for a step that asks none', () => {
+		const entries = logged(
+			go,
+			opened,
+			handed({
+				open: [],
+				cause: 'question',
+				steps: [{ cause: 'question', ticket: '1' }, { cause: 'note' }]
+			})
+		);
+		expect(statusOf(entries)).toMatchObject({ toSettle: 2, answers: 1 });
+		// a conflict to merge is a step, and asks nothing
+		expect(statusOf(forReview(agents), { pull: { conflict: true } })).toMatchObject({
+			toSettle: 1,
+			answers: 0
+		});
+	});
+});
+
 describe('a Feature handed back for another Cause', () => {
 	it('opens To settle for a lone Tripwire, which has its two calls there', () => {
 		const entries = logged(
