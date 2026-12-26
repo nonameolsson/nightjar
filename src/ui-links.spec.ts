@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
-import { endedInHtml, fileDiffHref, linksFor, NO_LINKS } from './ui-links.js';
+import { conflictFixes, endedInHtml, fileDiffHref, linksFor, NO_LINKS } from './ui-links.js';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,32 @@ const inRepo = (config: unknown, origin: string | null = null) => {
 		rmSync(root, { recursive: true, force: true });
 	}
 };
+
+describe('the conflicts a Conflict fix takes', () => {
+	const taken = (config: unknown) => {
+		const root = mkdtempSync(join(tmpdir(), 'nightjar-links-'));
+		try {
+			writeFileSync(join(root, 'factory.json'), JSON.stringify(config));
+			return conflictFixes(root, ['https://github.com/o/app/pull/7']);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	};
+	const config = {
+		tracker: { type: 'github', repo: 'o/app' },
+		codeHost: { type: 'github', repo: 'o/app' },
+		check: 'npm test',
+		allowedCommands: ['npm test']
+	};
+
+	it('are the ones it may take, only where factory.json turns conflicts on', () => {
+		const on = taken({ ...config, conflicts: { enabled: true } });
+		expect(on('https://github.com/o/app/pull/7')).toBe(true);
+		expect(on('https://github.com/o/app/pull/8')).toBe(false);
+		for (const off of [config, { ...config, conflicts: { enabled: false } }, 'not a config'])
+			expect(taken(off)('https://github.com/o/app/pull/7')).toBe(false);
+	});
+});
 
 describe('page links', () => {
 	it('points Tickets and pull requests at the GitHub repo factory.json names', () => {
@@ -100,6 +126,11 @@ describe('page links', () => {
 		// nor take a Go back
 		expect(NO_LINKS.canTakeBack).toBeUndefined();
 		expect(linksFor('/nonexistent-nightjar-root', null).canGo).toBeUndefined();
+	});
+
+	it('names no start of a trail of its own: a Logbook’s starts at a view unless a page that is none adds one', () => {
+		expect(NO_LINKS.back).toBeUndefined();
+		expect(linksFor('/nonexistent-nightjar-root', null).back).toBeUndefined();
 	});
 
 	it('carries the Signal names the repo configured', () => {

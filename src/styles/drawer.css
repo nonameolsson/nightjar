@@ -61,18 +61,19 @@ button.close { background: var(--bg); border: 1px solid var(--line-strong); bord
 button.close:hover { background: var(--surface-2); }
 #feature h2 { font-size: var(--text-xl); font-weight: 600; line-height: 1.25; margin: var(--space-4) 0 0; overflow-wrap: anywhere; text-wrap: balance; }
 #feature h2 b { color: var(--muted); font-size: var(--text-base); font-weight: 400; margin-right: var(--space-1_5); }
-#feature .sub { margin: 0 0 var(--space-1_5); }
+/* what the drawer shows of a Feature, the factory's open Feature shows too (.fy-open, factory.css) */
+:is(#feature, .fy-open) .sub { margin: 0 0 var(--space-1_5); }
 /* the first note after the page's own part keeps the gap a section has */
 #feature-body > :is(h2:first-child + .sub, h2:first-child + .contract) { margin-top: var(--space-3); }
 /* the drawer's title already names the Feature being built */
-#feature .detail > .dk + h3 { display: none; }
+:is(#feature, .fy-open) .detail > .dk + h3 { display: none; }
 #feature-body > h2 { display: none; }
 /* The box says whose move it is. A Feature Today counts in Your move takes Waiting on you's amber, a faint field and an edge of its hue; Nightjar's move, and a move nothing waits on, stay on the quiet surface */
 .move { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-4); padding: var(--space-3) var(--space-4); }
 .move.asks { background: color-mix(in oklab, var(--ask) 8%, var(--bg)); border-color: color-mix(in oklab, var(--ask) 35%, var(--line)); }
 .move p { margin: 0; }
-#feature .move h3.mover { color: var(--ink); display: flex; font-size: var(--text-lg); font-weight: 600; gap: var(--space-2); line-height: 1.3; margin: 0; }
-#feature .move h3.mover.done { color: var(--muted); }
+:is(#feature, .fy-open) .move h3.mover { color: var(--ink); display: flex; font-size: var(--text-lg); font-weight: 600; gap: var(--space-2); line-height: 1.3; margin: 0; }
+:is(#feature, .fy-open) .move h3.mover.done { color: var(--muted); }
 .move.asks .mover.you .mv { background: var(--ask); border-radius: 1px; height: 9px; margin-inline: var(--space-0_5); transform: rotate(45deg); width: 9px; }
 .move .mover + .dfacts, .move .mover + p { margin-top: calc(var(--space-2) * -1); }
 .dfacts { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: var(--text-sm); gap: var(--space-1) var(--space-3); }
@@ -93,6 +94,8 @@ button.close:hover { background: var(--surface-2); }
 .dname { align-items: center; display: flex; flex-wrap: wrap; font-weight: 600; gap: 0 var(--space-2); min-height: 24px; }
 .dsaid { color: var(--muted); font-size: var(--text-sm); font-weight: 500; }
 li[data-step="done"] .dsaid { color: var(--built); }
+/* a call that settled its step is said by its fill, not the accent, which is the Go's here */
+#feature li[data-step="done"] .lb-calls button.fact[aria-pressed="true"] { background: var(--surface-3); border-color: var(--line-strong); box-shadow: none; color: var(--ink); }
 .dline { color: var(--muted); font-size: var(--text-sm); }
 .dfile + .dfile { margin-top: var(--space-1_5); }
 .dacts, .dfoot { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -133,9 +136,9 @@ li[data-step="done"] .dsaid { color: var(--built); }
 /* a merged Feature's current step is Merged's own mark, the bare check in Ink its Mat's tab draws (cards.css), never the accent diamond */
 .track .here.merged .tm { background: var(--ink); border: 0; border-radius: 0; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5.4 4 8l4.5-6'/%3E%3C/svg%3E") center / 100% 100% no-repeat; transform: none; }
 .track .ahead .tm { border: 1.5px dashed var(--muted); border-radius: 50%; }
-#feature section { margin-top: var(--space-5); }
-#feature h3 { color: var(--ink); font-size: var(--text-md); font-weight: 600; margin: 0 0 var(--space-1_5); }
-#feature h3 small, .fold > summary small { color: var(--muted); font-size: var(--text-sm); font-weight: 400; margin-left: var(--space-1); }
+:is(#feature, .fy-open) section { margin-top: var(--space-5); }
+:is(#feature, .fy-open) h3 { color: var(--ink); font-size: var(--text-md); font-weight: 600; margin: 0 0 var(--space-1_5); }
+:is(#feature, .fy-open) h3 small,.fold > summary small { color: var(--muted); font-size: var(--text-sm); font-weight: 400; margin-left: var(--space-1); }
 /* the facts of the build, each under its name */
 .dbuild { display: grid; gap: var(--space-2) var(--space-3); grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; }
 .dbuild dt { color: var(--muted); font-size: var(--text-xs); }
@@ -147,16 +150,16 @@ li[data-step="done"] .dsaid { color: var(--built); }
 #feature-body .fold:last-of-type { border-bottom: 1px solid var(--line); }
 .fold > summary { align-items: center; cursor: pointer; display: flex; gap: var(--space-2); list-style: none; min-height: 44px; }
 .fold > summary::after { margin-left: auto; }
-#feature .fold > summary h3 { margin: 0; }
+:is(#feature, .fy-open) .fold > summary h3 { margin: 0; }
 .fold[open] { padding-bottom: var(--space-3); }
 #feature-body > p:last-child { margin-top: var(--space-3); }
 .fwait { border-top: 1px solid var(--line); padding: var(--space-3) 0; }
 .fwait:first-child { margin-top: var(--space-5); }
 .fwait i { background: var(--surface-3); border-radius: 4px; display: block; height: 10px; width: 60%; }
-#feature .fault { color: var(--fault); }
+:is(#feature, .fy-open) .fault { color: var(--fault); }
 .md { overflow-wrap: anywhere; }
 .md p { margin: var(--space-1_5) 0; }
-#feature .md :is(h3, h4, h5, h6) { color: var(--ink); font-size: var(--text-md); font-weight: 600; margin: var(--space-3_5) 0 var(--space-1); }
+:is(#feature, .fy-open) .md :is(h3, h4, h5, h6) { color: var(--ink); font-size: var(--text-md); font-weight: 600; margin: var(--space-3_5) 0 var(--space-1); }
 .md ul { list-style: disc; padding-left: 1.4em; }
 .md ol { list-style: decimal; padding-left: 1.6em; }
 .md li { padding: 1px 0; }
@@ -164,21 +167,21 @@ li[data-step="done"] .dsaid { color: var(--built); }
 .md input[type="checkbox"] { accent-color: var(--accent); margin: 0 var(--space-1_5) 0 0; vertical-align: middle; }
 .md blockquote { border-left: 2px solid var(--line); color: var(--muted); margin: var(--space-2) 0; padding-left: var(--space-3); }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: var(--space-3) 0; }
-#feature .steps { margin: var(--space-1) 0 0; }
-#feature .steps li p { margin: var(--space-0_5) 0; }
-#feature .steps li.closed { color: var(--muted); }
-#feature .steps > li > .egg { top: 7px; }
+:is(#feature, .fy-open) .steps { margin: var(--space-1) 0 0; }
+:is(#feature, .fy-open) .steps li p { margin: var(--space-0_5) 0; }
+:is(#feature, .fy-open) .steps li.closed { color: var(--muted); }
+:is(#feature, .fy-open) .steps > li > .egg { top: 7px; }
 .tk b { color: var(--muted); font-size: var(--text-sm); font-weight: 400; margin-right: var(--space-1_5); }
 .blockers { color: var(--muted); }
-#feature .contract { font-size: var(--text-xs); margin: var(--space-1_5) 0; }
-#feature .contract.ok, #feature .verdict.ok { color: var(--built); }
-#feature .contract.bad, #feature .verdict.bad { color: var(--fault); }
-#feature .verdict { font-size: var(--text-xs); }
+:is(#feature, .fy-open) .contract { font-size: var(--text-xs); margin: var(--space-1_5) 0; }
+:is(#feature, .fy-open) :is(.contract, .verdict).ok { color: var(--built); }
+:is(#feature, .fy-open) :is(.contract, .verdict).bad { color: var(--fault); }
+:is(#feature, .fy-open) .verdict { font-size: var(--text-xs); }
 /* the Tickets that fail the contract, named under its line, so no fold hides which one to fix */
-#feature .atfault { font-size: var(--text-sm); list-style: none; margin: 0 0 var(--space-3); padding: 0; }
-#feature .atfault p { margin: 0; }
-#feature .atfault li b { color: var(--muted); font-weight: 400; margin-right: var(--space-1_5); }
-#feature ul.faults { color: var(--fault); font-size: var(--text-sm); list-style: disc; margin: var(--space-0_5) 0 var(--space-1); padding-left: 1.4em; }
+:is(#feature, .fy-open) .atfault { font-size: var(--text-sm); list-style: none; margin: 0 0 var(--space-3); padding: 0; }
+:is(#feature, .fy-open) .atfault p { margin: 0; }
+:is(#feature, .fy-open) .atfault li b { color: var(--muted); font-weight: 400; margin-right: var(--space-1_5); }
+:is(#feature, .fy-open) ul.faults { color: var(--fault); font-size: var(--text-sm); list-style: disc; margin: var(--space-0_5) 0 var(--space-1); padding-left: 1.4em; }
 .criteria summary { color: var(--muted); cursor: pointer; font-size: var(--text-xs); min-height: 24px; padding: var(--space-0_5) 0; }
 .criteria summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .cost summary { color: var(--muted); cursor: pointer; font-size: var(--text-xs); min-height: 24px; padding: var(--space-0_5) 0; }

@@ -32,7 +32,8 @@ describe('the look and theme switches', () => {
 	const BUTTONS =
 		'<button data-look-set="quiet" aria-pressed="true">Quiet</button><button data-look-set="dusk" aria-pressed="false">Dusk</button><button data-look-set="dusk2" aria-pressed="false">Dusk 2</button><button data-theme-set="system" aria-pressed="true"></button><button data-theme-set="dark" aria-pressed="false"></button>';
 	// a page whose head runs the script, with what the browser kept before it opened
-	function open(kept: Readonly<Record<string, string>> = {}) {
+	// `holds`: the page is drawn in a look of its own, as the factory is
+	function open(kept: Readonly<Record<string, string>> = {}, holds?: string) {
 		const window = new Window({
 			url: 'http://127.0.0.1:4545/',
 			settings: {
@@ -41,6 +42,10 @@ describe('the look and theme switches', () => {
 			}
 		});
 		for (const [k, v] of Object.entries(kept)) window.localStorage.setItem(k, v);
+		if (holds !== undefined) {
+			window.document.documentElement.setAttribute('data-look', holds);
+			window.document.documentElement.setAttribute('data-holds-look', '');
+		}
 		window.eval(browserScript('theme').source);
 		window.document.body.innerHTML = BUTTONS;
 		window.document.dispatchEvent(new window.Event('DOMContentLoaded'));
@@ -105,5 +110,19 @@ describe('the look and theme switches', () => {
 		expect(page.held()).toEqual(['dusk', 'dark']);
 		expect(page.pressed()).toEqual(['dusk', 'dark']);
 		expect(open({ 'nightjar-look': 'neon' }).held()).toEqual([null, null]);
+	});
+
+	it('keeps the look of a page drawn in one, whatever is kept, and gives it the person’s theme: System, Light or Dark', () => {
+		expect(open({}, 'dusk2').held()).toEqual(['dusk2', null]);
+		expect(open({ 'nightjar-look': 'dusk', 'nightjar-theme': 'light' }, 'dusk2').held()).toEqual([
+			'dusk2',
+			'light'
+		]);
+		const page = open({ 'nightjar-theme': 'dark' }, 'dusk2');
+		expect(page.held()).toEqual(['dusk2', 'dark']);
+		// another tab sets today's page back to Quiet on the machine's scheme
+		page.window.localStorage.clear();
+		page.window.dispatchEvent(new page.window.StorageEvent('storage', {}));
+		expect(page.held()).toEqual(['dusk2', null]);
 	});
 });

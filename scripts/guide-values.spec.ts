@@ -24,6 +24,7 @@ import { RETRO_DAYS } from '../src/retro.js';
 import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal } from '../src/signals.js';
 import { MERGED_DAYS } from '../src/standing.js';
 import { SURVEY_USD } from '../src/survey.js';
+import { WINDOWS_SHOWN } from '../src/ui-wall.js';
 import { UI_PORT } from '../src/ui.js';
 
 const ARTICLES = 'docs/articles';
@@ -91,6 +92,7 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		`, and Nightjar runs them. \`usd\` (default ${String(DEFAULT_VERIFIER.usd)}) and \`minutes\` (default ${String(DEFAULT_VERIFIER.minutes)}) cap it`
 	],
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
+	['ui.md', 'WINDOWS_SHOWN', `Each shows at most ${String(WINDOWS_SHOWN)} windows`],
 	['learn/one-build.md', 'UI_PORT', `The page links use port ${String(UI_PORT)}.`],
 	['nightjar-app.md', 'APP_PORT', `serves a page on \`http://127.0.0.1:${String(APP_PORT)}\``],
 	[

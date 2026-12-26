@@ -16,6 +16,7 @@ import type { Placed } from './ui-reasons.js';
 import {
 	DEFAULT_FLEET_LIMITS,
 	FLEET_SCRIPT,
+	fleetOffers,
 	fleetPanel,
 	toLookAtByRepo,
 	toLookAtOf,
@@ -1803,6 +1804,17 @@ describe('a Feature closed on the Tracker', () => {
 		const blind = input([build('1', 'failed'), build('2', 'handedBack')]);
 		expect(lines(String(fleetPanel(blind)))).toBe(2);
 		expect(toLookAtOf(blind)).toBe(2);
+	});
+
+	it('is offered no action away from the Fleet either, nor is one whose draft opened', () => {
+		const { repos } = input(
+			[build('1', 'failed'), build('2', 'failed'), build('3', 'draftOpened')],
+			{
+				'1': true
+			}
+		);
+		const offers = fleetOffers(repos, new Set());
+		expect(['1', '2', '3'].map(offers)).toEqual([[], ['takeOver', 'giveGo'], []]);
 	});
 });
 

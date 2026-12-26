@@ -936,20 +936,147 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.side-foot:has([data-building]) { --bird: url("/look/bird.svg"); }');
 		expect(STYLE.match(/--bird: url/g)).toHaveLength(2);
 		for (const [look, query] of [
-			['^="dusk"', '(max-height: 899px)'],
-			['^="dusk"', '(pointer: coarse) and (max-height: 949px)'],
-			['^="dusk"', '(pointer: coarse) and (max-height: 1169px)'],
+			['^="dusk"', '(max-height: 939px)'],
+			['^="dusk"', '(pointer: coarse) and (max-height: 999px)'],
+			['^="dusk"', '(pointer: coarse) and (max-height: 1219px)'],
 			['^="dusk"', '(forced-colors: active)'],
-			['="dusk2"', '(max-height: 819px)'],
-			['="dusk2"', '(max-height: 999px)'],
-			['="dusk2"', '(pointer: coarse) and (max-height: 999px)'],
-			['="dusk2"', '(pointer: coarse) and (max-height: 1239px)']
+			['="dusk2"', '(max-height: 869px)'],
+			['="dusk2"', '(max-height: 1049px)'],
+			['="dusk2"', '(pointer: coarse) and (max-height: 1059px)'],
+			['="dusk2"', '(pointer: coarse) and (max-height: 1299px)']
 		] as const)
 			expect(STYLE, `${look} ${query}`).toMatch(
 				new RegExp(
 					`@media ${query.replace(/[()]/g, '\\$&')} \\{\\n\\t\\[data-look${look.replace('^', '\\^')}\\] \\.side[^\\n]*::before \\{ content: none; \\}`
 				)
 			);
+	});
+
+	it('holds every rule of the factory to that page, and butter to a window in Your move', () => {
+		const css = readFileSync(new URL('./styles/factory.css', import.meta.url), 'utf8').replace(
+			/\/\*[\s\S]*?\*\//g,
+			''
+		);
+		for (const { selectorList } of styleRules(css))
+			for (const selector of splitTop(selectorList, /,/))
+				expect(selector.trim(), selector).toMatch(/^(?:body)?\.(?:factory|fy-)/);
+		const butter = css.split('\n').filter((l) => l.includes('var(--lit)'));
+		expect(butter.map((l) => l.split(' {')[0])).toEqual([
+			'.fy-win[data-window="yours"] > .fy-pane'
+		]);
+	});
+
+	it('meets WCAG AA on the factory in both schemes: its sky, its wall, a butter window and the list on Paper', () => {
+		const shared = hexes(
+			STYLE.split('\n').find((l) => l.startsWith(':root[data-look^="dusk"] { --sans:')) ?? ''
+		);
+		for (const [base, own] of [
+			[DUSK_LIGHT, DUSK2_LIGHT],
+			[DUSK_DARK, DUSK2_DARK]
+		] as const) {
+			const t = { ...hexes(dusk(base)), ...shared, ...hexes(dusk2(own)) };
+			for (const ink of ['ink', 'muted', 'sky-ask']) least(t, ink, 'canvas', 4.5);
+			for (const ink of ['on-pen', 'on-pen-soft']) least(t, ink, 'pen', 4.5);
+			// a row of the list on Paper, under the pointer, and open, where its muted words take the ink
+			for (const ink of ['ink', 'muted'])
+				for (const ground of ['bg', 'surface-2']) least(t, ink, ground, 4.5);
+			least(t, 'ink', 'surface-3', 4.5);
+			// what tells a window apart: butter on the wall, its diamond on butter, a pane's edge, and the fill of a building one against its empty part
+			for (const [mark, ground] of [
+				['lit', 'pen'],
+				['on-lit', 'lit'],
+				['on-pen-soft', 'pen'],
+				['on-pen', 'pen-down'],
+				['on-pen-soft', 'pen-down']
+			] as const)
+				least(t, mark, ground, 3);
+		}
+	});
+
+	it('lets nothing on the factory scroll sideways: its bar, wall, groups and windows wrap, a group is no wider than the page, and a title is cut', () => {
+		for (const selector of ['.fy-bar', '.fy-groups', '.fy-windows', '.fy-reads', '.fy-links'])
+			expect(STYLE, selector).toMatch(
+				new RegExp(`^\\${selector} \\{[^}]*display: flex; flex-wrap: wrap;`, 'm')
+			);
+		expect(STYLE).toContain('.fy-group { max-width: 100%; min-width: 0; }');
+		expect(STYLE).toMatch(
+			/^\.fy-win:is\(:hover, :focus-visible\) > \.fy-cap \{[^}]*text-overflow: ellipsis;/m
+		);
+		for (const selector of ['.fy-row', '.fy-open'])
+			expect(STYLE, selector).toMatch(
+				new RegExp(`^\\${selector} \\{[^}]*overflow-wrap: anywhere;`, 'm')
+			);
+		expect(STYLE).toMatch(
+			/^\.fy-work \{[^}]*grid-template-columns: minmax\(17rem, 24rem\) minmax\(0, 1fr\);/m
+		);
+		// a phone has the list over the open Feature, and the pages behind one Menu button
+		const own = STYLE.slice(STYLE.indexOf('body.factory {'));
+		const phone = own.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		expect(phone).toMatch(/\.fy-work \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
+		expect(phone).toMatch(/\.fy-menu \{ display: inline-flex;/);
+		expect(phone).toContain('.fy-pages[popover]:not(:popover-open) { display: none; }');
+		// the Menu stands on the bar's first line at every width, so its pages never open over it, and they scroll in a short window
+		expect(phone).toMatch(/\.fy-bar \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto auto;/);
+		expect(phone).toMatch(/\.fy-bar \{ align-items: start;/);
+		// the bar is seen in the order it is read: nothing in it is placed out of its source order
+		expect(phone).not.toMatch(/grid-row|grid-column|(?<![-\w])order:/);
+		expect(phone).toMatch(
+			/\.fy-pages\[popover\]:popover-open \{[^}]*max-height: calc\(100dvh - 76px\);[^}]*overflow-y: auto;/
+		);
+		// the list and the open Feature are a screen each once the script says which
+		expect(phone).toMatch(
+			/main\[data-screen="open"\] > :is\(\.fy-head, \.fy-wall\), [^{]*main\[data-screen="open"\] \.fy-side, [^{]*main\[data-screen="list"\] \.fy-open \{ display: none; \}/
+		);
+	});
+
+	it('gives every control of the factory 44px to a finger', () => {
+		const own = STYLE.slice(STYLE.indexOf('body.factory {'));
+		const finger = own.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		// what the bar, the wall and the links are measured by
+		expect(STYLE).toContain(':root[data-look="dusk2"] { --press: 44px; }');
+		for (const selector of [
+			'.fy-bar a',
+			'.fy-menu',
+			'.fy-group h2 > a',
+			'.fy-more',
+			'.fy-links a',
+			'.fy-rest a'
+		])
+			expect(
+				own.split('\n').find((l) => l.startsWith(`${selector} {`)),
+				selector
+			).toContain('min-height: var(--press);');
+		expect(own).toMatch(/^\.fy-tolist \{[^}]*min-height: 44px;/m);
+		expect(own).toMatch(/^\.fy-win \{[^}]*min-width: 44px;/m);
+		expect(own).toMatch(/^\.fy-pane \{[^}]*height: 44px;[^}]*width: 44px;/m);
+		expect(finger).toMatch(/^\t\.fy-row, [^{]*\.fy-find > input \{ min-height: 44px; \}/m);
+		// a short link in a line of the open Feature, and not one in a spec's prose
+		expect(finger).toMatch(
+			/\.fy-open :is\(\.dfacts, \.dline, \.fy-did, \.more, \.tickets, \.lb-via\) a:any-link:not\(\.act\), \.fy-read a:any-link:not\(\.act, \.endat, \.md a\) \{[^}]*min-height: 44px; min-width: 44px;/
+		);
+		// the fold of a waiting Ticket's later steps
+		expect(finger).toMatch(/\.fy-open \.next > summary \{ min-height: 44px; \}/);
+	});
+
+	it('moves nothing on the factory by itself, and keeps what it marks in a forced palette', () => {
+		const own = STYLE.slice(
+			STYLE.indexOf('body.factory {'),
+			STYLE.indexOf('@media (prefers-reduced-motion: reduce)')
+		);
+		expect(own).not.toMatch(/transition|animation|(?<!over)scroll-behavior|@keyframes/);
+		const script = readFileSync(new URL('./browser/factory.ts', import.meta.url), 'utf8');
+		expect(script).not.toMatch(/smooth|animate\(|startViewTransition/);
+		const forced = own.split('@media (forced-colors: active) {')[1] ?? '';
+		// a window keeps its edge and its shape, the open one its ring, and Your move's the highlight
+		for (const rule of [
+			'.fy-pane { background: Canvas; border-color: CanvasText; }',
+			'.fy-mark, .fy-fill { background: CanvasText; }',
+			'.fy-win[aria-current] > .fy-pane { outline-color: CanvasText; }',
+			'.fy-row[aria-current] { outline: 2px solid CanvasText;',
+			'.fy-win[data-window="yours"] > .fy-pane { background: Highlight;',
+			'.lb-calls button.fact[aria-pressed="true"] { background: Highlight; color: HighlightText;'
+		])
+			expect(forced).toContain(rule);
 	});
 
 	it('marks a switch’s pressed button in forced colors, which drop its fill', () => {

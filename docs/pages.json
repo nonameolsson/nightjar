@@ -59,6 +59,7 @@
 		"nightjar-survey",
 		"nightjar-sweep",
 		"nightjar-ui",
+		"nightjar-upgrade",
 		"overview",
 		"survey",
 		"table",
@@ -741,6 +742,7 @@
 		"keep-it-private",
 		"open-the-page-on-your-phone",
 		"steps",
+		"try-the-factory-on-your-phone",
 		"what-your-phone-can-change"
 	],
 	"preflight": [
@@ -1053,11 +1055,20 @@
 		"the-table",
 		"the-workflows-page",
 		"today",
+		"try-the-factory",
+		"what-the-drawer-leaves-to-nightjar",
 		"what-the-page-shows",
 		"when-a-merge-conflict-is-gone",
 		"your-move"
 	],
 	"unattended": ["a-pause-on-the-usage-limit", "keep-the-login", "run-unattended"],
+	"upgrade": [
+		"update-an-edited-copy-by-hand",
+		"update-your-install",
+		"upgrade-nightjar",
+		"upgrade-your-repo",
+		"what-it-leaves-alone"
+	],
 	"verifier": [
 		"verifier-each-acceptance-criterion-tested-by-a-spec",
 		"what-it-does",

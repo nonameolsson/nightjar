@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ownLogin } from './fakes/login.js';
-import { featureMarker } from './build.js';
+import { featureMarker, markConflictsHandedOver } from './build.js';
 import type { OpenPull, Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { GitHubCodeHost, type GitRunner } from './github/code-host.js';
@@ -157,6 +157,25 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 			await look(host);
 			expect(readPulls(pullsPath(root))?.open[0]?.conflict, said).toBe(kept);
 		}
+	});
+
+	it('keeps that a Conflict fix may take a draft’s conflict, until a person engages or that pass gave up', async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '1');
+		const fixable = async () => {
+			await look(host);
+			return readPulls(pullsPath(root))?.open[0]?.fixable;
+		};
+		expect(await fixable()).toBeUndefined();
+		host.setConflict(pull, 'yes');
+		expect(await fixable()).toBe(true);
+		const { body } = host.pulls[0] ?? { body: '' };
+		await host.editBody(pull, markConflictsHandedOver(body));
+		expect(await fixable()).toBeUndefined();
+		await host.editBody(pull, body);
+		expect(await fixable()).toBe(true);
+		host.engage(pull);
+		expect(await fixable()).toBeUndefined();
 	});
 
 	it('keeps the same of a pull request the person marked ready, and asks nothing of another person’s', async () => {

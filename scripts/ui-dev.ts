@@ -47,6 +47,15 @@ import { detailFrom, listsFrom, openPageTracker, remoteFrom } from '../src/ui-tr
 import { FINISHED, RUNNING, streamJson } from './ui-dev-stream.js';
 import { uiDevClock } from './ui-dev-clock.js';
 import { mockSettings, type MockSettings } from './ui-dev-settings.js';
+import {
+	BUILDING,
+	DRAFTS,
+	HANDED_BACK,
+	MERGED,
+	QUEUED,
+	SHELVED,
+	type WallFeature
+} from './ui-dev-wall.js';
 
 const SCENARIOS = [
 	'building',
@@ -79,7 +88,8 @@ const SCENARIOS = [
 	'settings-open',
 	'settings-theirs',
 	'settings-merged',
-	'settings-pulled'
+	'settings-pulled',
+	'wall'
 ] as const;
 
 const usage = (): never => {
@@ -1541,6 +1551,22 @@ if (
 	scenario === 'long-session'
 )
 	tracker.add({ id: '272', title: 'Custom <views>', assignees: ['ann'], signals: ['working'] });
+// `wall`: 60 Features for the factory (`/factory`), in every group of its wall
+if (scenario === 'wall') {
+	for (const { id, title, cause } of HANDED_BACK) {
+		tracker.add({ id, title, assignees: ['ann'], signals: ['human'] });
+		await tracker.statusNote(
+			id,
+			waitingNote(id, 'Nightjar stopped and needs you.', ['Read why, then give the Go.'], cause)
+		);
+	}
+	for (const { id, title } of BUILDING)
+		tracker.add({ id, title, assignees: ['ann'], signals: ['working'] });
+	for (const { id, title } of QUEUED)
+		tracker.add({ id, title, assignees: ['ann'], signals: ['go'] });
+	for (const { id, title } of [...DRAFTS, ...SHELVED])
+		tracker.add({ id, title, assignees: ['ann'] });
+}
 // `shelf` has more than a Shelf lists, so the page ends it with "and N more in the Tracker"
 if (scenario === 'shelf') {
 	for (let i = 1; i <= SHELF_MAX + 7; i += 1) {
@@ -1769,6 +1795,25 @@ if (
 			tickets: [{ id: '1', title: 'Render an invoice', state: 'building' }]
 		});
 	}
+} else if (scenario === 'wall') {
+	for (const { id, title, built, of } of BUILDING)
+		file.doing({
+			kind: 'building',
+			feature: id,
+			title,
+			ticket: built < of ? `${id}-${String(built + 1)}` : null,
+			step: of === 0 ? 'preflight' : built < of ? 'build' : 'reviewRound',
+			round: 1,
+			rounds: 3,
+			session: `dev-${id}`,
+			startedAt: ago(4),
+			featureStartedAt: ago(20),
+			tickets: Array.from({ length: of }, (_, i) => ({
+				id: `${id}-${String(i + 1)}`,
+				title: `Ticket ${String(i + 1)}`,
+				state: i < built ? 'built' : i === built ? 'building' : 'waiting'
+			}))
+		});
 } else if (
 	settings !== null ||
 	scenario === 'idle' ||
@@ -2314,6 +2359,25 @@ if (scenario === 'preflight-stopped') await pull('287', 'Export to CSV', 310, 60
 if (scenario === 'blocked') {
 	await pull('471', 'Saved views', 340, 90, { head: branchFor('471', 'Saved views') });
 	await pull('560', 'Rename views', 341, 50);
+}
+// `wall`: its open drafts, and the Features merged over the last days, each with the Logbook line that names its pull request
+if (scenario === 'wall') {
+	const drafted = async (
+		{ id, title }: WallFeature,
+		opened: number,
+		more: { readonly mergedMinutes?: number } = {}
+	) => {
+		const number = Number(id) + 200;
+		await pull(id, title, number, opened, more);
+		entry(id, opened, {
+			kind: 'pullOpened',
+			url: `https://github.com/o/app/pull/${String(number)}`,
+			created: true
+		});
+	};
+	for (const [i, f] of DRAFTS.entries()) await drafted(f, 60 * (i + 1));
+	for (const [i, f] of MERGED.entries())
+		await drafted(f, 60 * (i + 10), { mergedMinutes: 60 * (i + 3) });
 }
 // `causes`: two more drafts that ask of the person, one with red Pull checks and one with a request for changes (#269's conflict is above); no run watches, so the person moves next
 if (scenario === 'causes') {

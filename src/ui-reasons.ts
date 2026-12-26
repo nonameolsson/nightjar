@@ -10,6 +10,9 @@ export type Placed = (StandingAnswer | OffBoard) & { readonly asks?: Asks };
 // What a Feature with no Standing says in its place
 export const NOT_ON_BOARD = 'Not on the Board';
 
+// What a page cannot tell of a pull request it knows only from a Logbook
+export const PULL_NOT_READ = 'its state is not read yet';
+
 const SIGNAL_WORDS = { info: 'needs info', person: 'needs a person' } as const satisfies Readonly<
 	Record<Asks, string>
 >;

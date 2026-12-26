@@ -185,7 +185,7 @@ export interface TrackerLists {
 }
 
 // The repo a Feature builds in: its `**Repo:**` line's, else the repo it lives in, where the Tracker reads many (docs/adr/0026); nothing for one that names neither, which builds in the Home repo.
-function repoNamed(f: Feature): { readonly repo?: string } {
+export function repoNamed(f: Feature): { readonly repo?: string } {
 	const named = repoOf(f.body);
 	const repo = named !== null && 'repo' in named ? named.repo : repoOfItem(f.id);
 	return repo === null ? {} : { repo };

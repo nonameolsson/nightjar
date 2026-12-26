@@ -42,10 +42,12 @@ export function logbookTrail(
 	feature: string,
 	title: string | undefined,
 	from: View | undefined,
-	repo?: string
+	repo?: string,
+	// the way back to a page that is no view, which stands where the view would
+	back?: { readonly text: string; readonly href: string }
 ): Html {
 	return trail([
-		start(from),
+		back === undefined ? start(from) : { text: back.text, href: escape(back.href) },
 		{ text: featureText(feature, title), href: featureHref(feature, repo, from) },
 		{ text: 'Logbook' }
 	]);

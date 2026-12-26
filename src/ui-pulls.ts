@@ -2,7 +2,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { featureOfBody } from './build.js';
+import { conflictsHandedOver, featureOfBody } from './build.js';
 import {
 	nightjarPulls,
 	type CodeHost,
@@ -45,6 +45,8 @@ const OpenSchema = z.object({
 	conflict: z.boolean().optional(),
 	// its head branch, kept where it conflicts, as the drawer names the branch to merge the base into
 	branch: z.string().optional(),
+	// it conflicts, and a Conflict fix may still take it: no person has engaged, and that pass has not handed it to one. Whether the repo runs Conflict fixes is its `conflicts` setting.
+	fixable: z.literal(true).optional(),
 	// the commit its head branch points at: the Feature page's banner compares it with the one the hand-back recorded
 	head: z.string().optional(),
 	// a trusted request for changes since the branch's last Feedback round
@@ -140,6 +142,9 @@ function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): Op
 		...(d?.openedAt === undefined ? {} : { openedAt: d.openedAt }),
 		...(checks === undefined ? {} : { checks }),
 		...conflictFact(d?.conflicts, p.branch),
+		...(d?.conflicts === 'yes' && !d.personEngaged && !conflictsHandedOver(d.body)
+			? { fixable: true as const }
+			: {}),
 		...(d === undefined || d.headCommit === '' ? {} : { head: d.headCommit }),
 		...(newRequest(p) === null ? {} : { changes: true as const }),
 		...(publish ? { publish: true as const } : {})

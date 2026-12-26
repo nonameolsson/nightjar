@@ -127,7 +127,7 @@ A Session runs with nobody to ask, so a tool call its settings do not allow is r
 When the Review still asks for changes after its Review rounds, the Logbook says what is yours to do, in its heading: "Pick a Choice for 1 Open issue", or "Give the Go so a Session fixes 2 Open issues".
 
 1. **Answer each Open issue that is yours.** Pick a Choice on the page and press **Send**. Nightjar posts it as your reply on the pull request ([Pick a Choice](pull-request.md#pick-a-choice)).
-2. **Merge the base branch in**, if the page shows a conflict. Nightjar does not fix a conflict while the Feature waits on you.
+2. **Merge the base branch in**, if the page shows a conflict. Nightjar does not fix a conflict while the Feature waits on you. With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled) you can leave it: give the Go, and if the build leaves nothing for you, a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) resolves it next.
 3. **Give the Go.** A Session fixes what it can, then the Review runs again. With a [`--watch`](reference/cli.md#nightjar-build) run on, a round starts by itself once every issue of yours has a pick.
 
 The issues a Session can fix are folded under yours. **Fix it by hand** and **Accept** are under "Other ways to finish it".
