@@ -40,12 +40,16 @@ function upgrade(): void {
 		if (update.kind === 'rewrite') writeSkillUpdate(root, update);
 }
 
-const [major = 0, minor = 0] = runningRelease().split('.').map(Number);
-const release = ([m, p]: [number, number]) => [major, m, p].join('.');
-const older = fc.tuple(fc.nat({ max: minor - 1 }), fc.nat({ max: 999 })).map(release);
+// older, and newer, than this release whatever its version is
+const older = fc.nat({ max: 999 }).map((n) => `0.0.${String(n)}`);
+const [major = 0] = runningRelease().split('.').map(Number);
 const newer = fc
-	.tuple(fc.integer({ min: minor + 1, max: minor + 200 }), fc.nat({ max: 999 }))
-	.map(release);
+	.tuple(
+		fc.integer({ min: major + 1, max: major + 200 }),
+		fc.nat({ max: 999 }),
+		fc.nat({ max: 999 })
+	)
+	.map((parts) => parts.join('.'));
 
 // which of a text's lines end `\r\n`: none, all, or a mix
 const lineEnds = fc.oneof(
