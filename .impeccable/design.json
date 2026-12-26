@@ -2712,8 +2712,8 @@
 			},
 			{
 				"name": "factory-stages",
-				"value": "360px",
-				"purpose": "The factory page: at it and below, the five stages of Where it is stand one under another."
+				"value": "@container stages (max-width: 336px)",
+				"purpose": "The factory page: where the open Feature's own pane is this narrow, whatever the window's width, the five stages of Where it is stand one under another."
 			},
 			{
 				"name": "fleet-shelf",

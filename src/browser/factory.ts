@@ -363,11 +363,13 @@
 		return next.innerHTML;
 	};
 
+	// how much of the open Feature, or of the list, must stand over the window's foot for a press to leave the wall where it is: room for its heading and the line under it
+	const IN_SIGHT = 160;
 	// brings what a press opened into sight where the wall fills the screen; a phone has it alone, so focus goes there too
 	const reveal = (what: 'open' | 'list') => {
 		const el = document.getElementById(what);
 		if (el === null || (what === 'open' && listAlone())) return;
-		if (!phone.matches && el.getBoundingClientRect().top <= innerHeight - 240) return;
+		if (!phone.matches && el.getBoundingClientRect().top <= innerHeight - IN_SIGHT) return;
 		// a phone's screen starts at its top, with the bar and the way back in sight
 		if (phone.matches && what === 'open') scrollTo(0, 0);
 		else el.scrollIntoView({ block: 'start' });

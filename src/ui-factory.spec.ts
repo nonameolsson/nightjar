@@ -1644,6 +1644,27 @@ describe('the script of the factory', () => {
 		await page.close();
 	});
 
+	it.each([
+		['well over the window’s foot', 700, false],
+		['160px over it', 740, false],
+		['less than 160px over it', 741, true],
+		['under it', 1200, true]
+	])(
+		'at 960x900, scrolls to the Feature a press opened only where it needs to: its top %s',
+		async (_where, top, scrolls) => {
+			const page = open(await drawn(), '', undefined, 960);
+			page.window.happyDOM.setViewport({ width: 960, height: 900 });
+			const pane = page.element('open');
+			pane.getBoundingClientRect = () => new page.window.DOMRect(0, top, 560, 1200);
+			const scrolled = vi.spyOn(pane, 'scrollIntoView');
+			page.press('win-5');
+			expect(page.opened()).toBe('5');
+			expect(page.element('open')).toBe(pane);
+			expect(scrolled).toHaveBeenCalledTimes(scrolls ? 1 : 0);
+			await page.close();
+		}
+	);
+
 	it('leaves a press for a new tab to the browser', async () => {
 		const page = open(await drawn());
 		const press = new page.window.MouseEvent('click', {
