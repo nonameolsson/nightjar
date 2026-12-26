@@ -1,4 +1,4 @@
-// `npm run quick`, the quick check a Nightjar Session's fix round runs in the sandbox, runs the checks that take seconds, so a Session finds these faults itself: a module changed without its spec, a stylesheet changed without DESIGN.md, a heading `docs/pages.json` lacks, an unlinked mention and a sentence too long.
+// `npm run quick` runs the checks that take seconds. `npm run quick:fix`, the quick check a Nightjar Session's fix round runs in the sandbox, formats and then runs it, so a Session finds these faults itself: a module changed without its spec, a stylesheet changed without DESIGN.md, a heading `docs/pages.json` lacks, an unlinked mention and a sentence too long.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';

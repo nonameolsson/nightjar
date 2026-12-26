@@ -45,8 +45,8 @@ function fromPackageJson(root: string, names: readonly string[]): Detected[] {
 		}));
 }
 
-// A make or just target, not a variable of the same name such as `check := …`.
-const target = (n: string) => new RegExp(`^${n}\\s*:(?!=)`, 'm');
+// A make or just target, not a variable of the same name such as `check := …`, or make's `check ::= …` and `check :::= …`.
+const target = (n: string) => new RegExp(`^${n}\\s*:(?!:{0,2}=)`, 'm');
 
 function fromTargets(
 	root: string,

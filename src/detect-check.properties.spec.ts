@@ -45,11 +45,13 @@ const target = fc.record({
 		(n: string) => `${n} :\n\techo ${n}: done`
 	)
 });
-// lines that hold a name and are no target; not `name ::= x`, which detectQuick takes for one, as it did for lint before the formatter
+// lines that hold a name and are no target
 const noise = fc.record({
 	name: fc.constantFrom(...TARGETS),
 	line: fc.constantFrom(
 		(n: string) => `${n} := x`,
+		(n: string) => `${n} ::= x`,
+		(n: string) => `${n} :::= x`,
 		(n: string) => `${n}=x`,
 		(n: string) => `${n} ?= x`,
 		(n: string) => `${n} += x`,

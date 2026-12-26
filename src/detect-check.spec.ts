@@ -107,6 +107,16 @@ describe('detectQuick', () => {
 		expect(detectQuick(root)?.command).toBe(command);
 	});
 
+	it.each(['::=', ':::='])('takes no Makefile variable set with %s for a target', (sets) => {
+		write('Makefile', `format ${sets} x\nformat-check:\n\tx\ntypecheck ${sets} x\nlint:\n\tx\n`);
+		expect(detectQuick(root)?.command).toBe('make lint');
+	});
+
+	it('takes a double-colon rule of a Makefile for a target', () => {
+		write('Makefile', 'format::\n\tx\nformat-check:: build\n\tx\n');
+		expect(detectQuick(root)?.command).toBe('make format');
+	});
+
 	it('takes no format target or format check from two different files', () => {
 		write('package.json', '{"scripts":{"format":"x"}}');
 		write('Makefile', 'format-check:\n\tx\n');
