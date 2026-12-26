@@ -266,12 +266,13 @@ function originOf(key: RepoKey, value: RepoValue, hinted: boolean): Html {
 	return originHtml(html`${fieldId(key)}-by`, set, by, aside);
 }
 
-// The same for a key the open pull request changes: its number, and what the base branch holds until it merges
-function changedOrigin(key: RepoKey, ours: OurSettings, on: RepoValue): Html {
+// The same for a key the open pull request changes: its number, and what the base branch holds until it merges, undefined where its file cannot be read
+function changedOrigin(key: RepoKey, ours: OurSettings, on: RepoValue | undefined): Html {
 	const { kind, unit = '' } = KNOWN[key];
 	let there = '';
+	if (on === undefined) there = `${ours.baseName}: not known`;
 	// a list twice over would hide the lines that differ
-	if (kind !== 'list')
+	else if (kind !== 'list')
 		there = `${ours.baseName}: ${on === null || typeof on === 'object' ? 'not set' : settingText(on, unit)}`;
 	return originHtml(html`${fieldId(key)}-by`, true, html`changed in #${ours.pull.id}`, there);
 }
@@ -279,7 +280,9 @@ function changedOrigin(key: RepoKey, ours: OurSettings, on: RepoValue): Html {
 function fieldRow(key: RepoKey, was: RepoValue, about: string, ours: OurSettings | null): Html {
 	const known = KNOWN[key];
 	const id = fieldId(key);
-	const added = ours !== null && was !== null && repoValueOf(ours.base, key) === null;
+	// a base branch whose file cannot be read is not known to lack the key
+	const base = ours?.base;
+	const added = base !== undefined && was !== null && repoValueOf(base, key) === null;
 	const change = ours?.changes.find((c) => c.key === key);
 	// an empty number field shows its default as the placeholder, so the word beside it is enough
 	const origin =

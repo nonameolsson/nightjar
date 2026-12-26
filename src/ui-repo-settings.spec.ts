@@ -218,6 +218,19 @@ describe('Repo settings as a form', () => {
 		expect(originOf(doc, 'limits.ticketUsd')).toMatch(/^set by the repo/);
 	});
 
+	it('says the base branch’s value is not known, never not set, when its file cannot be read', () => {
+		const changes = [
+			...OURS.changes.map((c) => ({ ...c, was: undefined })),
+			{ key: 'allowedCommands', was: undefined, value: ['make check'] } as const
+		];
+		const doc = page({ open: { ...OURS, base: undefined, changes } });
+		for (const { key } of changes)
+			expect(originOf(doc, key), key).toBe('changed in #7 main: not known');
+		// a switch put back is said on or off, as nothing says the base branch has none
+		expect(fieldOf(doc, 'verifier.enabled')?.hasAttribute('data-base')).toBe(false);
+		expect(fieldOf(page({ open: OURS }), 'verifier.enabled')?.hasAttribute('data-base')).toBe(true);
+	});
+
 	it('draws the same names and values in words where nothing may be changed', () => {
 		const doc = page({ away: true });
 		const row = rowOf(doc, 'limits.ticketUsd');

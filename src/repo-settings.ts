@@ -72,6 +72,13 @@ export interface RepoChange {
 	readonly value: RepoValue;
 }
 
+// What merging the open pull request does to a setting: `was` is its value on the base branch, undefined where that branch's file cannot be read, which is not known rather than not set.
+export interface PullChange {
+	readonly key: RepoKey;
+	readonly was: RepoValue | undefined;
+	readonly value: RepoValue;
+}
+
 const memberOf = (value: unknown, key: string): unknown =>
 	typeof value === 'object' && value !== null && Object.hasOwn(value, key)
 		? Reflect.get(value, key)
@@ -122,12 +129,12 @@ export type SettingsHost = Pick<
 export interface OurSettings {
 	readonly kind: 'ours';
 	readonly pull: Pull;
-	// factory.json as parsed on its branch, and on the base branch
+	// factory.json as parsed on its branch, and on the base branch, undefined where that one cannot be read
 	readonly file: unknown;
 	readonly base: unknown;
-	// the base branch's name, and what merging the pull request changes on it, `was` being its value there
+	// the base branch's name, and what merging the pull request changes on it
 	readonly baseName: string;
-	readonly changes: readonly RepoChange[];
+	readonly changes: readonly PullChange[];
 }
 
 // The open settings pull request as the page draws it: `theirs` holds a commit someone else pushed, and `unread` could not be read from git, so neither is saved to.
@@ -230,8 +237,10 @@ function code(text: string): string {
 	return `${fence}${pad}${text}${pad}${fence}`;
 }
 
-const valueText = (value: RepoValue): string =>
-	value === null ? 'not set' : code(JSON.stringify(value));
+function valueText(value: RepoValue | undefined): string {
+	if (value === undefined) return 'not known';
+	return value === null ? 'not set' : code(JSON.stringify(value));
+}
 
 // At most this many keys are named in a commit's subject, which a list of commits cuts
 const SUBJECT_KEYS = 3;
@@ -250,7 +259,7 @@ const PULL_TITLE = 'Change Repo settings';
 const LIST_START = '<!-- nightjar-settings -->';
 const LIST_END = '<!-- /nightjar-settings -->';
 
-function listOf(changes: readonly RepoChange[], base: string): string {
+function listOf(changes: readonly PullChange[], base: string): string {
 	const lines = changes.map(
 		({ key, was, value }) => `- ${code(key)}: ${valueText(was)} → ${valueText(value)}`
 	);
@@ -314,7 +323,7 @@ function parsed(text: string | null): unknown {
 	}
 }
 
-// The file as a commit holds it, null where it holds none
+// The file as a commit holds it, null where git cannot give it
 const fileAt = (root: string, commit: string, env: Env): Promise<string | null> =>
 	git(root, ['show', `${commit}:${CONFIG_FILE}`], env).catch(() => null);
 
@@ -324,7 +333,7 @@ interface BranchRead {
 	// whether every commit of its own is a save of the page's
 	readonly ours: boolean;
 	readonly text: string | null;
-	// the file where the branch left the base branch, and on the base branch now
+	// the file where the branch left the base branch, and on the base branch now, each undefined where it cannot be read
 	readonly fork: unknown;
 	readonly tip: unknown;
 }
@@ -352,11 +361,11 @@ async function readBranch(
 	};
 }
 
-// What merging the branch changes on the base branch: each key the branch gives another value than where it left the base, unless the base has that value by now.
-const changesOf = (fork: unknown, tip: unknown, file: unknown): RepoChange[] =>
+// What merging the branch changes on the base branch: each key the branch gives another value than where it left the base, unless the base is known to have that value by now.
+const changesOf = (fork: unknown, tip: unknown, file: unknown): PullChange[] =>
 	REPO_KEYS.flatMap((key) => {
 		const value = repoValueOf(file, key);
-		const was = repoValueOf(tip, key);
+		const was = tip === undefined ? undefined : repoValueOf(tip, key);
 		return isDeepStrictEqual(value, repoValueOf(fork, key)) || isDeepStrictEqual(value, was)
 			? []
 			: [{ key, was, value }];
@@ -412,7 +421,7 @@ async function pushOnto(
 interface Landed extends Omit<Saved, 'merged'> {
 	readonly branch: string;
 	readonly body: string;
-	readonly changes: readonly RepoChange[];
+	readonly changes: readonly PullChange[];
 }
 
 // Whatever happens, the worktree is gone after.
@@ -522,7 +531,7 @@ const Waiting = z.array(
 );
 type Waiting = z.infer<typeof Waiting>;
 
-const waitingFor = ({ id, url }: Pull, changes: readonly RepoChange[]): Waiting[number] => ({
+const waitingFor = ({ id, url }: Pull, changes: readonly PullChange[]): Waiting[number] => ({
 	id,
 	url,
 	values: Object.fromEntries(
@@ -668,7 +677,7 @@ export class SettingsPulls {
 		}
 	}
 
-	private keep(pull: Pull, changes: readonly RepoChange[]): void {
+	private keep(pull: Pull, changes: readonly PullChange[]): void {
 		const others = this.waiting().filter((w) => w.id !== pull.id);
 		this.setWaiting([...others, waitingFor(pull, changes)]);
 	}

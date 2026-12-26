@@ -567,6 +567,23 @@ describe('a save of Repo settings', () => {
 		expect(keys).toEqual(['effort', 'limits.ticketUsd', 'limits.fixRounds', 'review.enabled']);
 	});
 
+	it('lists a base value as not known, a removed key’s included, while the base branch’s file cannot be read', async () => {
+		const b = await bench('GitHub');
+		const pull = pullOf(await b.pulls.save(CHANGES));
+		await b.onMain('{ "check": ');
+		const { open } = await b.pulls.stand();
+		if (open?.kind !== 'ours') throw new Error(`not ours: ${JSON.stringify(open)}`);
+		expect(open.changes).toEqual(CHANGES.map((c) => ({ ...c, was: undefined })));
+		pullOf(await b.pulls.save([{ key: 'model', was: null, value: 'opus' }]), 'added');
+		expect(listIn(b.shown(pull).body)).toEqual([
+			'- `check`: not known → `"npm run check"`',
+			'- `model`: not known → `"opus"`',
+			'- `limits.ticketUsd`: not known → `15`',
+			'- `limits.fixRounds`: not known → not set',
+			'- `review.enabled`: not known → `false`'
+		]);
+	});
+
 	it('keeps a limit set in the save that clears the only one the pull request added', async () => {
 		const b = await bench('GitHub');
 		await b.onMain(FACTORY.replace(/ {4}"limits": \{[^}]*\},\n/, ''));
