@@ -1,4 +1,4 @@
-// A save of Repo settings, over real git and a bare origin, with the fake GitHub and the fake Azure DevOps as the Code host: one draft whose diff is the changed keys, the checkout left as it is, and nothing pushed or left behind by a save that fails.
+// A save of Repo settings, over real git and a bare origin, with the fake GitHub and the fake Azure DevOps as the Code host: one draft whose diff is the changed keys, a second save as one more commit on it, the checkout left as it is, nothing pushed or left behind by a save that fails or onto someone else's work, and what is said after the merge until the checkout holds the values.
 import {
 	cpSync,
 	existsSync,
@@ -24,6 +24,7 @@ import {
 	SETTINGS_WORKTREE,
 	SettingsPulls,
 	type RepoChange,
+	type RepoSave,
 	type SettingsHost
 } from './repo-settings.js';
 import { worktreesFor } from './worktree.js';
@@ -125,12 +126,14 @@ async function bench(kind: 'GitHub' | 'Azure DevOps') {
 	let codeHost: CodeHost;
 	let shown: (pull: Pull) => Shown;
 	let closeIt: (pull: Pull) => void;
+	let mergeIt: (pull: Pull) => void;
 	if (kind === 'GitHub') {
 		const github = new FakeGitHub('o/app', 'ann');
 		learn = (branch, commit) => github.pushed(branch, commit);
 		codeHost = new GitHubCodeHost('o/app', github.gh, pushing);
 		shown = ({ id }) => github.pullAt(id);
 		closeIt = ({ id }) => github.close(id);
+		mergeIt = ({ id }) => github.merge(id);
 	} else {
 		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');
 		ado.repository('app');
@@ -152,7 +155,24 @@ async function bench(kind: 'GitHub' | 'Azure DevOps') {
 			};
 		};
 		closeIt = ({ id }) => ado.abandon(id);
+		mergeIt = ({ id }) => ado.complete(id);
 	}
+
+	// another person's clone, as origin stands now
+	const other = join(base, 'other');
+	const theirs = async (branch: string) => {
+		if (!existsSync(other)) await git(['clone', '-q', origin, other], base);
+		await git(['fetch', '-q', 'origin'], other);
+		await git(['checkout', '-q', '-B', branch, `origin/${branch}`], other);
+	};
+	// their commit of the file on a branch, which this checkout has not fetched; `amend` rewrites the branch's last one
+	const onBranch = async (branch: string, text: string, amend = false) => {
+		await theirs(branch);
+		writeFileSync(join(other, 'factory.json'), text);
+		const how = amend ? ['--amend', '--no-edit'] : ['-m', 'their change'];
+		await git(['commit', '-q', '-a', ...how], other);
+		await git(['push', '-q', '--force', 'origin', `HEAD:${branch}`], other);
+	};
 
 	let now = new Date('2026-10-30T08:00:00.000Z');
 	const pullsOver = (host: SettingsHost) =>
@@ -182,19 +202,45 @@ async function bench(kind: 'GitHub' | 'Azure DevOps') {
 			(await git(['for-each-ref', '--format=%(refname:short)', 'refs/heads'], origin))
 				.split('\n')
 				.filter((name) => name !== 'main'),
-		// another person's commit on the base branch, which this checkout has not pulled
-		onMain: async (text: string) => {
-			const other = join(base, 'other');
-			await git(['clone', '-q', origin, other], base);
-			writeFileSync(join(other, 'factory.json'), text);
-			await git(['commit', '-q', '-am', 'their change'], other);
+		onBranch,
+		onMain: (text: string) => onBranch('main', text),
+		// a person squashes the pull request into the base branch, which drops the commits of its branch
+		merge: async (pull: Pull) => {
+			await theirs('main');
+			await git(['merge', '-q', '--squash', `origin/${shown(pull).head}`], other);
+			await git(['commit', '-q', '-m', 'the settings'], other);
 			await git(['push', '-q', 'origin', 'HEAD:main'], other);
+			mergeIt(pull);
 		},
+		// what git prints of factory.json on a branch of origin
+		fileOn: (branch: string) => git(['show', `${branch}:factory.json`], origin),
+		headOf: (branch: string) => git(['rev-parse', branch], origin),
 		worktree: join(worktreesFor(home, root), SETTINGS_WORKTREE),
 		worktrees: async () => (await git(['worktree', 'list', '--porcelain'])).match(/^worktree /gm)
 	};
 }
 type Bench = Awaited<ReturnType<typeof bench>>;
+
+// The bench's Code host with some of its methods another way
+const hostOf = ({ codeHost: c }: Bench, over: Partial<SettingsHost> = {}): SettingsHost => ({
+	push: (folder, branch) => c.push(folder, branch),
+	createDraft: (draft) => c.createDraft(draft),
+	openPull: (branch) => c.openPull(branch),
+	editBody: (pull, body) => c.editBody(pull, body),
+	openPulls: (prefix) => c.openPulls?.(prefix) ?? Promise.resolve([]),
+	pullState: (pull) => c.pullState?.(pull) ?? Promise.reject(new Error('no pullState')),
+	...over
+});
+
+// The pull request a save went into, once it did
+function pullOf(saved: RepoSave, kind: 'opened' | 'added' = 'opened'): Pull {
+	if (!('open' in saved) || saved.kind !== kind)
+		throw new Error(`not ${kind}: ${JSON.stringify(saved)}`);
+	return saved.open.pull;
+}
+
+// the lines of the body's list of changes
+const listIn = (body: string) => body.split('\n').filter((line) => line.startsWith('- '));
 
 // nothing pushed, no pull request, and no worktree left
 async function expectNothing(b: Bench) {
@@ -218,13 +264,12 @@ describe.each(['GitHub', 'Azure DevOps'] as const)('a save of Repo settings over
 	it('opens one draft whose diff is the changed keys alone, and leaves the checkout as it is', async () => {
 		const b = await bench(kind);
 		const before = await b.checkout();
-		const saved = await b.pulls.save(CHANGES);
-		if (saved.kind !== 'opened') throw new Error(`not opened: ${JSON.stringify(saved)}`);
+		const pull = pullOf(await b.pulls.save(CHANGES));
 
 		const listed = await b.codeHost.openPulls?.(SETTINGS_BRANCH_PREFIX);
-		expect(listed?.map((p) => p.pull.id)).toEqual([saved.pull.id]);
-		const shown = b.shown(saved.pull);
-		expect(shown).toMatchObject({ base: 'main', draft: true, title: 'Change 4 Repo settings' });
+		expect(listed?.map((p) => p.pull.id)).toEqual([pull.id]);
+		const shown = b.shown(pull);
+		expect(shown).toMatchObject({ base: 'main', draft: true, title: 'Change Repo settings' });
 		expect(await b.pushed()).toEqual([shown.head]);
 		expect(shown.head).toMatch(/^nightjar-settings\/20261030-080000-[0-9a-f]{4}$/);
 		// each changed key with its old and new value
@@ -267,26 +312,141 @@ describe.each(['GitHub', 'Azure DevOps'] as const)('a save of Repo settings over
 		).toEqual([]);
 	});
 
-	it('pushes nothing while a settings pull request is open, and saves again once it is closed', async () => {
+	it('adds a second save to the open pull request as one commit, and lists every key changed from the base branch', async () => {
 		const b = await bench(kind);
-		expect(await b.pulls.open()).toBeNull();
-		const first = await b.pulls.save(CHANGES);
-		if (first.kind !== 'opened') throw new Error('not opened');
-		expect((await b.pulls.open())?.id).toBe(first.pull.id);
-		const again = await b.pulls.save(CHANGES);
-		expect(again).toMatchObject({ kind: 'alreadyOpen', pull: { id: first.pull.id } });
-		expect(await b.pushed()).toHaveLength(1);
-		b.closeIt(first.pull);
+		const before = await b.checkout();
+		expect(await b.pulls.stand()).toEqual({ open: null, merged: [] });
+		const first = pullOf(await b.pulls.save(CHANGES));
+		const { head } = b.shown(first);
+		// the form is drawn over the branch's values, from another page too
+		const stand = await b.pullsOver(b.codeHost).stand();
+		if (stand.open?.kind !== 'ours') throw new Error(`not ours: ${JSON.stringify(stand)}`);
+		expect(stand.open.pull.id).toBe(first.id);
+		expect(repoValueOf(stand.open.file, 'limits.ticketUsd')).toBe(15);
+
+		const second = await b.pulls.save([
+			{ key: 'limits.ticketUsd', was: 15, value: 20 },
+			{ key: 'model', was: null, value: 'opus' }
+		]);
+		expect(pullOf(second, 'added').id).toBe(first.id);
+		expect(await b.pushed()).toEqual([head]);
+		expect(await b.codeHost.openPulls?.(SETTINGS_BRANCH_PREFIX)).toHaveLength(1);
+		expect(await b.git(['rev-list', '--count', `main..${head}`], b.origin)).toBe('2');
+		expect(JSON.parse(await b.fileOn(head))).toMatchObject({
+			check: 'npm run check',
+			model: 'opus',
+			limits: { ticketUsd: 20 }
+		});
+		const { body } = b.shown(first);
+		expect(listIn(body)).toEqual([
+			'- `check`: `"npm test"` → `"npm run check"`',
+			'- `model`: not set → `"opus"`',
+			'- `limits.ticketUsd`: `10` → `20`',
+			'- `limits.fixRounds`: `2` → not set',
+			'- `review.enabled`: `true` → `false`'
+		]);
+		expect(body.match(/Once this is merged/g)).toHaveLength(1);
+		expect(await b.checkout()).toEqual(before);
+		await expectNoWorktree(b);
+	});
+
+	it('takes a key put back to the base branch’s value off the list', async () => {
+		const b = await bench(kind);
+		const pull = pullOf(
+			await b.pulls.save([
+				{ key: 'check', was: 'npm test', value: 'make check' },
+				{ key: 'verifier.enabled', was: null, value: true }
+			])
+		);
+		const { head } = b.shown(pull);
+		// one the file did not set goes out with the object it came in
+		pullOf(await b.pulls.save([{ key: 'verifier.enabled', was: true, value: null }]), 'added');
+		expect(listIn(b.shown(pull).body)).toEqual(['- `check`: `"npm test"` → `"make check"`']);
+		pullOf(await b.pulls.save([{ key: 'check', was: 'make check', value: 'npm test' }]), 'added');
+		expect(listIn(b.shown(pull).body)).toEqual([]);
+		expect(b.shown(pull).body).toContain('so this pull request can be closed');
+		expect(await b.git(['diff', 'main', head], b.origin)).toBe('');
+	});
+
+	it('pushes nothing once someone else pushed to the branch, by a commit of their own or an amend', async () => {
+		for (const amend of [false, true]) {
+			const b = await bench(kind);
+			const pull = pullOf(await b.pulls.save(CHANGES));
+			const { head, body } = b.shown(pull);
+			await b.onBranch(head, FACTORY.replace('"npm test",\n', '"make",\n'), amend);
+			const at = await b.headOf(head);
+			const before = await b.checkout();
+			expect(await b.pulls.stand()).toMatchObject({
+				open: { kind: 'theirs', pull: { id: pull.id } }
+			});
+			const saved = await b.pulls.save([{ key: 'check', was: 'make', value: 'make check' }]);
+			expect(saved).toMatchObject({ kind: 'theirs', pull: { id: pull.id } });
+			expect(await b.headOf(head)).toBe(at);
+			expect(await b.pushed()).toEqual([head]);
+			expect(b.shown(pull).body).toBe(body);
+			expect(await b.checkout()).toEqual(before);
+			await expectNoWorktree(b);
+		}
+	});
+
+	it('leaves the branch as it was when it moves between the read and the push, and says why', async () => {
+		const b = await bench(kind);
+		const pull = pullOf(await b.pulls.save(CHANGES));
+		const { head, body } = b.shown(pull);
+		let at = '';
+		const racing = b.pullsOver(
+			hostOf(b, {
+				push: async (folder, branch) => {
+					await b.onBranch(branch, FACTORY.replace('"npm test",\n', '"make",\n'));
+					at = await b.headOf(branch);
+					await b.codeHost.push(folder, branch);
+				}
+			})
+		);
+		const before = await b.checkout();
+		const saved = await racing.save([{ key: 'model', was: null, value: 'opus' }]);
+		expect(saved).toMatchObject({ kind: 'theirs', pull: { id: pull.id } });
+		expect(at).not.toBe('');
+		expect(await b.headOf(head)).toBe(at);
+		expect(b.shown(pull).body).toBe(body);
+		expect(await b.checkout()).toEqual(before);
+		await expectNoWorktree(b);
+	});
+
+	it('opens a new pull request once the open one is closed without merging', async () => {
+		const b = await bench(kind);
+		const first = pullOf(await b.pulls.save(CHANGES));
+		b.closeIt(first);
+		// a moment after it opened, the page cannot tell closed from not listed yet
+		expect(await b.pulls.save(CHANGES)).toEqual({ kind: 'busy' });
 		b.later(60_000);
-		expect(await b.pulls.open()).toBeNull();
-		expect((await b.pulls.save(CHANGES)).kind).toBe('opened');
+		expect(await b.pulls.stand()).toEqual({ open: null, merged: [] });
+		const second = pullOf(await b.pulls.save(CHANGES));
+		expect(second.id).not.toBe(first.id);
+		expect(await b.pushed()).toHaveLength(2);
+	});
+
+	it('names a merged pull request until the checkout holds its values, over a restart of the page too', async () => {
+		const b = await bench(kind);
+		const pull = pullOf(await b.pulls.save(CHANGES));
+		await b.merge(pull);
+		b.later(60_000);
+		const before = await b.checkout();
+		const waiting = { open: null, merged: [{ id: pull.id, url: pull.url }] };
+		expect(await b.pulls.stand()).toEqual(waiting);
+		expect(await b.pullsOver(b.codeHost).stand()).toEqual(waiting);
+		expect(await b.checkout()).toEqual(before);
+		await b.git(['pull', '-q', '--ff-only', 'origin', 'main']);
+		expect(await b.pulls.stand()).toEqual({ open: null, merged: [] });
+		expect(await b.pullsOver(b.codeHost).stand()).toEqual({ open: null, merged: [] });
 	});
 
 	it('refuses a key the base branch gives another value, and pushes nothing', async () => {
 		const b = await bench(kind);
 		await b.onMain(FACTORY.replace('"npm test",\n', '"make check",\n'));
 		const before = await b.checkout();
-		expect(await b.pulls.save(CHANGES)).toEqual({ kind: 'moved', base: 'main', keys: ['check'] });
+		const saved = await b.pulls.save(CHANGES);
+		expect(saved).toEqual({ kind: 'moved', base: 'main', keys: ['check'], pull: null });
 		await expectNothing(b);
 		expect(await b.checkout()).toEqual(before);
 	});
@@ -308,9 +468,9 @@ describe('a save of Repo settings', () => {
 		const b = await bench('GitHub');
 		await b.onMain(FACTORY.replace('"ticketUsd": 10', '"ticketUsd": 12'));
 		const saved = await b.pulls.save([{ key: 'check', was: 'npm test', value: 'npm run check' }]);
-		if (saved.kind !== 'opened') throw new Error('not opened');
-		const { head, title } = b.shown(saved.pull);
-		expect(title).toBe('Change Repo settings: check');
+		const { head } = b.shown(pullOf(saved));
+		const subject = await b.git(['log', '-1', '--format=%s', head], b.origin);
+		expect(subject).toBe('Change Repo settings: check');
 		const file: unknown = JSON.parse(await b.git(['show', `${head}:factory.json`], b.origin));
 		expect(file).toMatchObject({ check: 'npm run check', limits: { ticketUsd: 12 } });
 	});
@@ -336,11 +496,9 @@ describe('a save of Repo settings', () => {
 
 	it('gives a Code host’s fault in its own words with the branch it left, and leaves no worktree', async () => {
 		const b = await bench('GitHub');
-		const { codeHost } = b;
-		const pulls = b.pullsOver({
-			push: (folder, branch) => codeHost.push(folder, branch),
-			createDraft: () => Promise.reject(new Error('GitHub says drafts are off'))
-		});
+		const pulls = b.pullsOver(
+			hostOf(b, { createDraft: () => Promise.reject(new Error('GitHub says drafts are off')) })
+		);
 		const fault = await pulls.save(CHANGES).catch((e: unknown) => String(e));
 		const [branch] = await b.pushed();
 		expect(fault).toContain('GitHub says drafts are off');
@@ -350,30 +508,84 @@ describe('a save of Repo settings', () => {
 
 	it('takes one save at a time, and never waits on a Code host without openPulls', async () => {
 		const b = await bench('GitHub');
-		const { codeHost } = b;
-		const pulls = b.pullsOver({
-			push: (folder, branch) => codeHost.push(folder, branch),
-			createDraft: (draft) => codeHost.createDraft(draft)
-		});
+		const { push, createDraft, openPull, editBody } = hostOf(b);
+		const pulls = b.pullsOver({ push, createDraft, openPull, editBody });
 		const [one, two] = await Promise.all([pulls.save(CHANGES), pulls.save(CHANGES)]);
 		expect([one.kind, two.kind]).toEqual(['opened', 'busy']);
-		expect(await pulls.open()).toBeNull();
+		expect(await pulls.stand()).toEqual({ open: null, merged: [] });
 		expect((await pulls.save(CHANGES)).kind).toBe('opened');
+	});
+
+	it('saves on a page drawn before another save only what still has the value it showed', async () => {
+		const b = await bench('GitHub');
+		const pull = pullOf(await b.pulls.save(CHANGES));
+		const at = await b.headOf(b.shown(pull).head);
+		const saved = await b.pulls.save([{ key: 'check', was: 'npm test', value: 'make' }]);
+		expect(saved).toMatchObject({ kind: 'moved', keys: ['check'], pull: { id: pull.id } });
+		expect(await b.headOf(b.shown(pull).head)).toBe(at);
+	});
+
+	it('lists nothing the base branch changed by itself, and nothing it holds by now', async () => {
+		const b = await bench('GitHub');
+		const pull = pullOf(await b.pulls.save(CHANGES));
+		// the base gets the pull request's check, and another model
+		await b.onMain(FACTORY.replace('"npm test",\n', '"npm run check",\n    "model": "sonnet",\n'));
+		pullOf(await b.pulls.save([{ key: 'effort', was: null, value: 'high' }]), 'added');
+		const keys = listIn(b.shown(pull).body).map((line) => /`([^`]+)`/.exec(line)?.[1]);
+		expect(keys).toEqual(['effort', 'limits.ticketUsd', 'limits.fixRounds', 'review.enabled']);
+	});
+
+	it('keeps what a person wrote in the body round the list', async () => {
+		const b = await bench('GitHub');
+		const pull = pullOf(await b.pulls.save(CHANGES));
+		await b.codeHost.editBody(pull, `Why: the old check is slow.\n\n${b.shown(pull).body}`);
+		pullOf(await b.pulls.save([{ key: 'model', was: null, value: 'opus' }]), 'added');
+		expect(b.shown(pull).body).toMatch(/^Why: the old check is slow\.\n/);
+		expect(listIn(b.shown(pull).body)).toHaveLength(5);
+		await b.codeHost.editBody(pull, 'All mine.');
+		pullOf(await b.pulls.save([{ key: 'model', was: 'opus', value: null }]), 'added');
+		expect(b.shown(pull).body).toContain('All mine.');
+		expect(listIn(b.shown(pull).body)).toHaveLength(4);
+	});
+
+	it('says a pushed change is saved when the Code host refuses its new body', async () => {
+		const b = await bench('GitHub');
+		const pull = pullOf(await b.pulls.save(CHANGES));
+		const pulls = b.pullsOver(
+			hostOf(b, { editBody: () => Promise.reject(new Error('GitHub is down')) })
+		);
+		const saved = await pulls.save([{ key: 'model', was: null, value: 'opus' }]);
+		expect(saved).toMatchObject({ kind: 'added', unlisted: 'GitHub is down' });
+		expect(JSON.parse(await b.fileOn(b.shown(pull).head))).toMatchObject({ model: 'opus' });
+	});
+
+	it('gives the reason when git cannot read the open pull request’s branch', async () => {
+		const b = await bench('GitHub');
+		const pull = pullOf(await b.pulls.save(CHANGES));
+		await b.git(['update-ref', '-d', `refs/heads/${b.shown(pull).head}`], b.origin);
+		const { open } = await b.pulls.stand();
+		expect(open).toMatchObject({ kind: 'unread', pull: { id: pull.id } });
+		expect(open?.kind === 'unread' ? open.why : '').toContain('git fetch failed');
+	});
+
+	it('stops naming a merged pull request whose value the base branch replaced, once that is pulled', async () => {
+		const b = await bench('GitHub');
+		const pull = pullOf(await b.pulls.save([{ key: 'limits.ticketUsd', was: 10, value: 15 }]));
+		await b.merge(pull);
+		b.later(60_000);
+		await b.onMain(FACTORY.replace('"ticketUsd": 10', '"ticketUsd": 20'));
+		expect((await b.pulls.stand()).merged).toHaveLength(1);
+		await b.git(['pull', '-q', '--ff-only', 'origin', 'main']);
+		expect((await b.pulls.stand()).merged).toEqual([]);
 	});
 
 	it('goes by the pull request it opened while the Code host’s list lacks it, for half a minute', async () => {
 		const b = await bench('GitHub');
-		const { codeHost } = b;
-		const pulls = b.pullsOver({
-			push: (folder, branch) => codeHost.push(folder, branch),
-			createDraft: (draft) => codeHost.createDraft(draft),
-			openPulls: () => Promise.resolve([])
-		});
-		const saved = await pulls.save(CHANGES);
-		if (saved.kind !== 'opened') throw new Error('not opened');
-		expect(await pulls.open()).toEqual(saved.pull);
+		const pulls = b.pullsOver(hostOf(b, { openPulls: () => Promise.resolve([]) }));
+		const pull = pullOf(await pulls.save(CHANGES));
+		expect((await pulls.stand()).open?.pull).toEqual(pull);
 		b.later(30_000);
-		expect(await pulls.open()).toBeNull();
+		expect((await pulls.stand()).open).toBeNull();
 	});
 
 	it('says what is wrong with the base branch’s own file, or that nothing changes', async () => {
@@ -396,8 +608,7 @@ describe('a save of Repo settings', () => {
 			const b = await bench('GitHub');
 			if (text !== FACTORY) await b.onMain(text);
 			const saved = await b.pulls.save([{ key: 'publish', was, value: true }]);
-			if (saved.kind !== 'opened') throw new Error(`not opened: ${JSON.stringify(saved)}`);
-			const { head } = b.shown(saved.pull);
+			const { head } = b.shown(pullOf(saved));
 			const file: unknown = JSON.parse(await b.git(['show', `${head}:factory.json`], b.origin));
 			expect(file).toMatchObject({ publish: key });
 		}

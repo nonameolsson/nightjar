@@ -106,7 +106,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 
 ## Config
 
-- `src/config.ts` is `factory.json`. `schema/factory.schema.json` is generated from it. `src/config-edit.ts` changes a `factory.json`'s text one key at a time and leaves the rest as written, or gives the schema's faults. `src/repo-settings.ts` saves such a change as a draft pull request, from a throwaway worktree on the base branch, so the person's checkout is never touched. ADR 0067.
+- `src/config.ts` is `factory.json`. `schema/factory.schema.json` is generated from it. `src/config-edit.ts` changes a `factory.json`'s text one key at a time and leaves the rest as written, or gives the schema's faults. `src/repo-settings.ts` saves such a change as a draft pull request, or as one more commit on the open one, from a throwaway worktree, so the person's checkout is never touched. Each commit of a save names its own tree in a `Factory-Settings` trailer. A commit on the branch without it, or with another tree, is someone else's, and the page then saves nothing there. The pull requests the checkout still waits for are in `.settings-pulls.json`, beside its worktrees. ADR 0067.
 - `src/person-config.ts` is the person's own `config.json`. A key that spends or limits a person's money belongs there, where no repo can set it. `src/live-settings.ts` is those settings as a `--watch` run holds them: it rereads the file, takes up the limits and the pace, and keeps the last good values while the file does not load. ADR 0067.
 - `src/workflow-templates.ts` reads the shipped Workflows from `templates/workflows/`.
 

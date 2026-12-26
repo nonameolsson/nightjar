@@ -1,4 +1,4 @@
-// Repo settings on the Settings page (docs/adr/0067): a form over the simple keys of the checkout's factory.json, whose Save opens a draft pull request (src/repo-settings.ts), and the other keys the file sets, read-only. Through the `--allow-host` name, and while a settings pull request is open, every key is read-only.
+// Repo settings on the Settings page (docs/adr/0067): a form over the simple keys of the checkout's factory.json, whose Save opens a draft pull request (src/repo-settings.ts), and the other keys the file sets, read-only. While a settings pull request is open, the form is over its branch's file and Save goes into it. Every key is read-only through the `--allow-host` name, and while that branch holds someone else's commit or cannot be read.
 import { readFileSync } from 'node:fs';
 import type { IncomingHttpHeaders } from 'node:http';
 import { join } from 'node:path';
@@ -9,11 +9,15 @@ import { escape, html, joinHtml, type Html } from './html.js';
 import {
 	isRepoKey,
 	REPO_KEYS,
+	RepoValueSchema,
 	repoValueOf,
+	type OpenSettings,
+	type OurSettings,
 	type RepoKey,
 	type RepoSave,
 	type RepoValue,
-	type SettingsPulls
+	type SettingsPulls,
+	type SettingsStand
 } from './repo-settings.js';
 import { why } from './say.js';
 import { fromAnotherSite } from './ui-fleet-actions.js';
@@ -129,14 +133,13 @@ function aboutOf(properties: Descriptions, key: RepoKey): string {
 	return of?.description ?? '';
 }
 
-type RepoFile = Readonly<Record<string, unknown>>;
+const RepoFileSchema = z.record(z.string(), z.unknown());
+type RepoFile = Readonly<z.infer<typeof RepoFileSchema>>;
 
 // The checkout's file with no default filled in. Loaded as a run loads it first, so what it may not hold is said in Nightjar's own words.
 function repoFile(root: string): RepoFile {
 	loadConfig(root);
-	return z
-		.record(z.string(), z.unknown())
-		.parse(JSON.parse(readFileSync(join(root, CONFIG_FILE), 'utf8')));
+	return RepoFileSchema.parse(JSON.parse(readFileSync(join(root, CONFIG_FILE), 'utf8')));
 }
 
 // A value of factory.json as the page shows it: the Workflows by name, then one link to their page; an object or a list of them as its JSON
@@ -186,8 +189,8 @@ const fieldId = (key: RepoKey) => escape(`repo-${key.replaceAll('.', '-')}`);
 const defaultText = ({ base, words, unit = '' }: Known): string =>
 	base === undefined ? (words ?? '') : settingText(base, unit);
 
-// A setting's field, holding what the file sets and empty where the file is silent, with what the script needs to say a change stands on it (src/browser/settings.ts)
-function field(key: RepoKey, was: RepoValue): Html {
+// A setting's field, holding what the file sets and empty where the file is silent, with what the script needs to say a change stands on it (src/browser/settings.ts). `added` is a key the open pull request sets and the base branch does not.
+function field(key: RepoKey, was: RepoValue, added: boolean): Html {
 	const known = KNOWN[key];
 	const { label, kind, unit = '', base } = known;
 	const id = fieldId(key);
@@ -195,9 +198,11 @@ function field(key: RepoKey, was: RepoValue): Html {
 		kind === 'list' || defaultText(known) !== '' ? html`` : html` aria-required="true"`;
 	const type = kind === 'command' ? 'string' : kind;
 	const facts = html`id="${id}" name="${key}" data-kind="${type}" data-label="${escape(label)}" data-unit="${escape(unit)}" data-fallback="${escape(defaultText(known))}" data-was="${escape(JSON.stringify(was))}" aria-describedby="${id}-by ${id}-about"${needed}`;
-	// a switch names no data-base: a shared file says on or off in so many words, not by a key that is gone
+	// a switch names no data-base: a shared file says on or off in so many words, not by a key that is gone; but one the pull request added goes out again when it is put back, as the base branch has none
+	const back =
+		added && typeof base === 'boolean' ? html` data-base="${escape(String(base))}"` : html``;
 	if (kind === 'boolean')
-		return html`<span class="set-field"><input type="checkbox" role="switch" ${facts}${(was ?? base) === true ? ' checked' : ''}></span>`;
+		return html`<span class="set-field"><input type="checkbox" role="switch" ${facts}${back}${(was ?? base) === true ? ' checked' : ''}></span>`;
 	const plain = html`autocomplete="off" autocapitalize="none" spellcheck="false"`;
 	if (kind === 'list') {
 		const lines = Array.isArray(was) ? was : [];
@@ -216,7 +221,7 @@ function field(key: RepoKey, was: RepoValue): Html {
 	return html`<span class="set-field">${before}<input type="text" inputmode="decimal" ${facts} ${typed}${hint}>${after}</span>`;
 }
 
-function fieldRow(key: RepoKey, was: RepoValue, about: string): Html {
+function fieldRow(key: RepoKey, was: RepoValue, about: string, added: boolean): Html {
 	const known = KNOWN[key];
 	const id = fieldId(key);
 	const set = was !== null;
@@ -228,16 +233,21 @@ function fieldRow(key: RepoKey, was: RepoValue, about: string): Html {
 	if (!set) by = aside === '' ? html`default` : html`default:`;
 	const lines =
 		known.kind === 'list' ? html`<p class="set-note">One command on each line.</p>` : html``;
-	return html`<div class="set-row" data-key="${key}"><dt><label for="${id}">${escape(known.label)}</label> <code>${key}</code></dt><dd><div class="set-value">${field(key, was)} ${originHtml(html`${id}-by`, set, by, aside)}${lines}</div><p class="set-wrong" id="${id}-wrong" hidden></p><p class="set-about" id="${id}-about">${said(about)}</p></dd></div>`;
+	return html`<div class="set-row" data-key="${key}"><dt><label for="${id}">${escape(known.label)}</label> <code>${key}</code></dt><dd><div class="set-value">${field(key, was, added)} ${originHtml(html`${id}-by`, set, by, aside)}${lines}</div><p class="set-wrong" id="${id}-wrong" hidden></p><p class="set-about" id="${id}-about">${said(about)}</p></dd></div>`;
 }
 
-function repoForm(file: RepoFile, about: Descriptions): Html {
+// The form over a file: the checkout's, or that of the open pull request `ours`, which its Save goes into
+function repoForm(file: RepoFile, about: Descriptions, ours: OurSettings | null): Html {
 	const values = new Map(REPO_KEYS.map((key) => [key, repoValueOf(file, key)]));
 	const drawn = new Set<string>(REPO_KEYS.filter((key) => fitsField(values.get(key) ?? null)));
 	const groups = GROUPS.map(({ name, keys }) => {
 		const rows = keys
 			.filter((key) => drawn.has(key))
-			.map((key) => fieldRow(key, values.get(key) ?? null, aboutOf(about, key)));
+			.map((key) => {
+				const was = values.get(key) ?? null;
+				const added = ours !== null && was !== null && repoValueOf(ours.base, key) === null;
+				return fieldRow(key, was, aboutOf(about, key), added);
+			});
 		return html`<div class="set-group"><h3>${escape(name)}</h3><dl class="set-list">${joinHtml(rows)}</dl></div>`;
 	});
 	const rest = readRows(file, about, drawn);
@@ -245,44 +255,93 @@ function repoForm(file: RepoFile, about: Descriptions): Html {
 		rest.length === 0
 			? html``
 			: html`<div class="set-group"><h3>Read-only here</h3><p class="wm-line">To change one of these, edit <code>factory.json</code> and commit it.</p><dl class="set-list">${joinHtml(rest)}</dl></div>`;
-	return html`<p class="wm-line">Save opens a draft pull request, so your change is reviewed like any code, and leaves this checkout as it is. Once it is merged, pull, and restart a running Nightjar.</p><form class="set-form" method="post" action="${REPO_SETTINGS_PATH}" data-set-form="repo"><div data-set-rows>${joinHtml(groups)}</div>${saveBar('repo', html`Save as a draft pull request`, false)}</form>${others}`;
+	const lead =
+		ours === null
+			? html`<p class="wm-line">Save opens a draft pull request, so your change is reviewed like any code, and leaves this checkout as it is. Once it is merged, pull, and restart a running Nightjar.</p>`
+			: html``;
+	const into = ours === null ? html`` : html` data-pull="${ours.pull.id}"`;
+	const save =
+		ours === null
+			? html`Save as a draft pull request`
+			: html`Save to pull request #${ours.pull.id}`;
+	return html`${lead}<form class="set-form" method="post" action="${REPO_SETTINGS_PATH}" data-set-form="repo"${into}><div data-set-rows>${joinHtml(groups)}</div>${saveBar('repo', save, false)}</form>${others}`;
 }
 
-// Where the open settings pull request is, in place of a Save
-function pullLine(pull: Pull, justSaved: boolean): Html {
+// A settings pull request by its number, linked where its address may be; `mark` is what the script finds the open one's link by
+function pullLink(pull: Pull, mark: Html = html``): Html {
 	const name = html`Pull request #${pull.id}`;
-	const link = safeUrl(pull.url)
-		? html`<a class="ext" href="${escape(pull.url)}" ${EXTERNAL} data-place="pull" data-set-pull>${name}<span class="sr"> (opens in a new tab)</span></a>`
+	return safeUrl(pull.url)
+		? html`<a class="ext" href="${escape(pull.url)}" ${EXTERNAL} data-place="pull"${mark}>${name}<span class="sr"> (opens in a new tab)</span></a>`
 		: name;
-	const lead = justSaved
-		? html`Your changes are saved in a draft: ${link}.`
-		: html`Changed Repo settings wait in an open pull request: ${link}.`;
-	return html`<p class="wm-line set-open">${lead} Merge or close it before you change more here. Once it is merged, pull, and restart a running Nightjar.</p>`;
 }
 
-// How the page stands on Repo settings as it is drawn
-export interface RepoState {
+// What a save the page just made came to; `unlisted` is why the pull request's body does not list it
+interface JustSaved {
+	readonly unlisted?: string | undefined;
+}
+
+// Where the open settings pull request is, and what may be done with it from here
+function openLine(open: OpenSettings, away: boolean, saved: JustSaved | null): Html {
+	const link = pullLink(open.pull, html` data-set-pull`);
+	const line = (words: Html) => html`<p class="wm-line set-open">${words}</p>`;
+	const after = html`Once it is merged, pull, and restart a running Nightjar.`;
+	if (open.kind === 'theirs')
+		return line(
+			html`Someone else pushed to the open settings pull request: ${link}. Nightjar never writes over their work, so go on there. Once it is merged or closed, you can change Repo settings here again.`
+		);
+	if (open.kind === 'unread')
+		return html`${line(html`Changed Repo settings wait in an open pull request: ${link}. The page cannot read its branch, so you cannot add to it here now. Reload the page to try again.`)}<pre class="set-fault">${escape(open.why)}</pre>`;
+	if (saved === null)
+		return line(
+			away
+				? html`Changed Repo settings wait in an open pull request: ${link}. ${after}`
+				: html`Changed Repo settings wait in an open pull request: ${link}. The fields show its values, and Save adds to it. ${after}`
+		);
+	const unlisted =
+		saved.unlisted === undefined
+			? html``
+			: html` <span class="set-unlisted">Its list of changes is not up to date: ${escape(sentence(saved.unlisted))} The next save puts it right.</span>`;
+	return line(
+		html`Your changes are saved in a draft: ${link}.${unlisted} You can add more here. ${after}`
+	);
+}
+
+// What is left to do once settings pull requests merged, until the checkout holds their values. The page does neither step: the checkout and the run are the person's.
+function mergedSteps(merged: readonly Pull[]): Html {
+	if (merged.length === 0) return html``;
+	const links = joinHtml(
+		merged.map((pull) => pullLink(pull)),
+		html`, `
+	);
+	return html`<div class="set-merged"><p class="wm-line"><strong>Merged, not in use here yet:</strong> ${links}.</p><ol><li>Pull in this checkout.</li><li>Restart a running Nightjar.</li></ol></div>`;
+}
+
+// How the page stands on Repo settings as it is drawn, with the settings pull requests as far as the page knows them
+export interface RepoState extends SettingsStand {
 	// opened through the `--allow-host` name
 	readonly away: boolean;
 	// whether the page can save them at all
 	readonly saves: boolean;
-	// the settings pull request open now, as far as the page knows
-	readonly open: Pull | null;
 }
 
-// The part's content, which a save's answer brings again once its pull request is open
-function repoPart(root: string, { away, saves, open }: RepoState, justSaved = false): Html {
-	const waiting = open === null ? html`` : pullLine(open, justSaved);
+// The part's content, which a save's answer brings again once it is in its pull request
+function repoPart(
+	root: string,
+	{ away, saves, open, merged }: RepoState,
+	saved: JustSaved | null = null
+): Html {
+	const waiting = html`${mergedSteps(merged)}${open === null ? html`` : openLine(open, away, saved)}`;
+	const ours = saves && !away && open?.kind === 'ours' ? open : null;
 	const locked = away
 		? html`<p class="wm-line">You opened this page through the <code>--allow-host</code> name, where Repo settings are read-only: they hold the commands Nightjar runs. Change them on the machine Nightjar runs on.</p>`
 		: html``;
 	let body: Html;
 	try {
-		const file = repoFile(root);
+		const file = ours === null ? repoFile(root) : RepoFileSchema.parse(ours.file);
 		const { properties } = SchemaDescriptions.parse(configJsonSchema());
 		body =
-			saves && !away && open === null
-				? repoForm(file, properties)
+			ours !== null || (saves && !away && open === null)
+				? repoForm(file, properties, ours)
 				: html`<dl class="set-list">${joinHtml(readRows(file, properties, new Set()))}</dl>`;
 	} catch (caught) {
 		body = fault(
@@ -290,15 +349,15 @@ function repoPart(root: string, { away, saves, open }: RepoState, justSaved = fa
 			caught
 		);
 	}
-	return html`<h2 id="repo-settings">Repo settings</h2><p class="wm-line">The repo's own, shared by everyone who works in it, from <code>factory.json</code> in this checkout. A key it leaves out keeps its default.</p>${waiting}${locked}${body}`;
+	const from = ours === null ? html`in this checkout` : html`on the branch of an open pull request`;
+	return html`<h2 id="repo-settings">Repo settings</h2><p class="wm-line">The repo's own, shared by everyone who works in it, from <code>factory.json</code> ${from}. A key it leaves out keeps its default.</p>${waiting}${locked}${body}`;
 }
 
 export const repoSettings = (root: string, state: RepoState): Html =>
 	html`<section class="set-part" data-set-part aria-labelledby="repo-settings">${repoPart(root, state)}</section>`;
 
-const Value = z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string())]);
 const Save = z.strictObject({
-	changes: z.record(z.string(), z.strictObject({ was: Value, value: Value }))
+	changes: z.record(z.string(), z.strictObject({ was: RepoValueSchema, value: RepoValueSchema }))
 });
 
 function saveIn(raw: string): z.infer<typeof Save>['changes'] | null {
@@ -340,22 +399,30 @@ const no = (
 function answerOf(root: string, saved: RepoSave): RepoSettingsAnswer {
 	switch (saved.kind) {
 		case 'opened':
+		case 'added': {
+			const { open, merged, unlisted } = saved;
 			return {
 				status: 200,
 				body: {
 					ok: true,
-					url: saved.pull.url,
-					part: repoPart(root, { away: false, saves: true, open: saved.pull }, true)
+					url: open.pull.url,
+					part: repoPart(root, { away: false, saves: true, open, merged }, { unlisted })
 				}
 			};
-		case 'alreadyOpen':
+		}
+		case 'theirs':
 			return no(
 				409,
-				`a settings pull request is open already: ${saved.pull.url}. Reload the page to go on from it`
+				`someone else pushed to the settings pull request, so nothing was pushed and its branch is as they left it: ${saved.pull.url}. Reload the page to go on from it`
 			);
 		case 'busy':
 			return no(409, 'another save is opening its pull request now. Reload the page to see it');
 		case 'moved':
+			if (saved.pull !== null)
+				return no(
+					409,
+					`the open pull request has another value than this page for ${named(saved.keys)}: ${saved.pull.url}. Reload the page, then make your change again`
+				);
 			return no(
 				409,
 				`${saved.base} has another value than this page for ${named(saved.keys)}. Pull ${saved.base} into this checkout first, then reload the page and make your change again`
@@ -382,7 +449,7 @@ function answerOf(root: string, saved: RepoSave): RepoSettingsAnswer {
 	}
 }
 
-// The answer to `POST /settings/repo` with `{ changes: { <key>: { was, value } } }`, `was` being the value the page showed and null a key to take out: the changes saved as a draft pull request. It is refused, and pushes nothing, when it comes from another site or through the `--allow-host` name (403), changes a key the page has no field for (403), cannot be made on the base branch as it is now or while another is open (409), or gives a value the schema refuses (422). A fault of git or the Code host is answered in its own words (502). `raw` is null for a body over `REPO_SETTINGS_MOST`; `pulls` is null for a page that saves none.
+// The answer to `POST /settings/repo` with `{ changes: { <key>: { was, value } } }`, `was` being the value the page showed and null a key to take out: the changes saved to the open settings pull request, else as a new draft one. It is refused, and pushes nothing, when it comes from another site or through the `--allow-host` name (403), changes a key the page has no field for (403), cannot be made on that branch as it is now, or the branch holds someone else's commit (409), or gives a value the schema refuses (422). A fault of git or the Code host is answered in its own words (502). `raw` is null for a body over `REPO_SETTINGS_MOST`; `pulls` is null for a page that saves none.
 export async function repoSettingsAnswer(o: {
 	readonly root: string;
 	readonly headers: IncomingHttpHeaders;

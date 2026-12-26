@@ -408,7 +408,7 @@ It lists the open pull requests, draft or not, on this repo's own branches that 
 - `commits` holds those the base lacks, oldest first, each with its whole message, trailers too.
 - `changesRequested` holds every review that requested changes, oldest first, with the same `id` and `trusted` as in `feedback`.
 
-The Settings page of [`nightjar ui`](articles/reference/cli.md#nightjar-ui) calls it too, with `nightjar-settings/`, to link to an open pull request that [changes Repo settings](articles/ui.md#change-repo-settings). Without it, each save opens a new one.
+The Settings page of [`nightjar ui`](articles/reference/cli.md#nightjar-ui) calls it too, with `nightjar-settings/`, to find an open pull request that [changes Repo settings](articles/ui.md#change-repo-settings). The next save goes into that one, and `body` must hold its whole description, as the page rewrites the list in it. Without `openPulls`, each save opens a new pull request.
 
 ### Post the Review on the lines
 
@@ -466,7 +466,7 @@ If your host attaches files to a pull request, give `[]` while the branch has no
 - One closed without merging is not merged. Leave it out of the lists, and leave out one from a fork.
 - Give each commit's whole message. A commit is Nightjar's when it carries a `Factory-` trailer, as its author is the person.
 - A run calls `mergedNightjarPulls` on every poll, so make it one list read, newest change first, that stops at `since`.
-- The Board needs `openPulls` beside `pullState`.
+- The Board needs `openPulls` beside `pullState`. So does the Settings page, to say what is left to do [after a settings pull request merged](articles/ui.md#change-repo-settings).
 
 For `releaseState`, the newest branch is the `release/` one whose name sorts last, with numbers read as numbers: `release/2.10` comes after `release/2.9`. A change is in release when its merge commit is on that branch. It also is when a commit there names it, as `git cherry-pick -x` does. Only read: never move a change there.
 

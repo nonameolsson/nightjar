@@ -401,7 +401,7 @@ export function settingsMain(
 	const { away, saves } = repo;
 	const lead =
 		saves && !away
-			? html`<a href="#repo-settings">Repo settings</a> are further down: a save of them opens a draft pull request.`
+			? html`<a href="#repo-settings">Repo settings</a> are further down: a save of them goes into a draft pull request.`
 			: html`To change a <a href="#repo-settings">Repo setting</a>, edit <code>factory.json</code> and commit it.`;
 	return html`<header><h1>Settings</h1></header><p class="wm-line set-lead">${lead}</p>${yourSettings(env, away, goingRun(root, alive))}${repoSettings(root, repo)}`;
 }

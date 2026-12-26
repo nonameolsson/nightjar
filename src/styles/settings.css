@@ -4,6 +4,12 @@
 .set-part > h2 { font-size: var(--text-lg); font-weight: 600; margin: 0; }
 /* the path of config.json is one long word, which breaks rather than widen a phone's page */
 .set-lead, .set-part .wm-line { max-width: 75ch; overflow-wrap: anywhere; }
+/* what is left to do after a merge, numbered as the two steps are done in turn: Ink where the prose around it is Muted, as it is the one thing here to act on */
+.set-merged { font-size: var(--text-sm); }
+.set-part .set-merged .wm-line { color: var(--ink); margin-bottom: 0; }
+.set-merged ol { list-style: decimal; margin: var(--space-1) 0 var(--space-3); padding-left: 1.6em; }
+/* the one fault a save that landed can leave */
+.set-unlisted { color: var(--fault); font-weight: 500; }
 .set-group { margin-top: var(--space-6); }
 .set-group > h3 { font-size: var(--text-base); font-weight: 600; margin: 0; }
 .set-group > .wm-line { margin: var(--space-0_5) 0 0; }

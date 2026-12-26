@@ -1,6 +1,6 @@
 // The Settings page's two forms (docs/adr/0067): Your settings (`yourSettings` in src/ui-settings.ts) and Repo settings (`repoForm` in src/ui-repo-settings.ts). Nothing is saved while the person types: each form lists what its Save would change, old and new, and one press of Save posts the changed keys. What the schema refuses is said beside its field.
 // Your settings post with the mark of the file the page was drawn from, so a file changed since is left as it is. The answer brings the rows drawn again and the values that undo the save, which Undo posts the same way.
-// Repo settings post each value beside the one the page showed, and the answer brings the part drawn again, with the link to the draft pull request in place of the form.
+// Repo settings post each value beside the one the page showed, and the answer brings the part drawn again: the link to the pull request, and the form over its branch, which the next save goes into.
 type SettingValue = string | number | boolean | null | readonly string[];
 type SettingField = HTMLInputElement | HTMLTextAreaElement;
 interface SettingChange {
@@ -287,15 +287,19 @@ function setUp(form: HTMLFormElement): SettingForm {
 	};
 
 	const saveRepo = async (now: readonly SettingChange[]) => {
+		const { pull } = form.dataset;
 		const saved = await post(
 			{ changes: Object.fromEntries(now.map(({ key, was, value }) => [key, { was, value }])) },
-			'Opening a draft pull request…',
-			'No pull request was opened'
+			pull === undefined ? 'Opening a draft pull request…' : `Saving to pull request #${pull}…`,
+			pull === undefined ? 'No pull request was opened' : 'Nothing was saved'
 		);
 		const part = saved?.get('part');
 		const whole = form.closest<HTMLElement>('[data-set-part]');
 		if (typeof part !== 'string' || whole === null) return;
 		whole.innerHTML = part;
+		// the form drawn again is over the pull request's branch, for the next save
+		const next = whole.querySelector<HTMLFormElement>('form[data-set-form]');
+		if (next) setForms.push(setUp(next));
 		// the button the person pressed is gone, so the keyboard goes to what it made
 		whole.querySelector<HTMLElement>('[data-set-pull]')?.focus();
 	};

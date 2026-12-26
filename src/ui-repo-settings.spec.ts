@@ -1,4 +1,4 @@
-// Repo settings on the Settings page (/settings): a field for each simple key of factory.json and the rest read-only, no field through the `--allow-host` name or while a settings pull request is open, what `POST /settings/repo` answers, and the form in the browser.
+// Repo settings on the Settings page (/settings): a field for each simple key of factory.json and the rest read-only, the open settings pull request's values while one is open, no field through the `--allow-host` name or once someone else pushed to it, the steps after a merge, what `POST /settings/repo` answers, and the form in the browser.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { ownLogin } from './fakes/login.js';
-import { REPO_KEYS, type RepoChange, type RepoSave } from './repo-settings.js';
+import { REPO_KEYS, type OurSettings, type RepoChange, type RepoSave } from './repo-settings.js';
 import { settingsPage, startUi, type Ui } from './ui.js';
 import { REPO_SETTINGS_PATH, repoSettingsAnswer, type RepoState } from './ui-repo-settings.js';
 import { SETTINGS_PATH, SETTINGS_SCRIPT } from './ui-settings.js';
@@ -32,6 +32,14 @@ const FACTORY = {
 	workflows: { design: { prompt: 'Follow the design system.' } }
 };
 const PULL = { id: 7, url: 'https://example.com/o/app/pull/7' };
+// that pull request's branch: another check, and a switch the base branch does not set
+const OURS: OurSettings = {
+	kind: 'ours',
+	pull: PULL,
+	file: { ...FACTORY, check: 'make check', verifier: { enabled: true } },
+	base: FACTORY
+};
+const OPENED: RepoSave = { kind: 'opened', open: OURS, merged: [] };
 
 let home: string;
 let root: string;
@@ -128,15 +136,54 @@ describe('Repo settings as a form', () => {
 		expect(rowOf(doc, 'check')?.textContent).toContain('npm test');
 	});
 
-	it('links to the open settings pull request and offers no Save', () => {
-		const doc = page({ open: PULL });
-		const link = partOf(doc)?.querySelector('[data-set-pull]');
-		expect(link?.getAttribute('href')).toBe(PULL.url);
-		expect(link?.textContent).toContain('Pull request #7');
+	const linkOf = (doc: Doc) => partOf(doc)?.querySelector('[data-set-pull]');
+
+	it('shows the values of the open settings pull request, says so with its link, and saves into it', () => {
+		const doc = page({ open: OURS });
+		expect(linkOf(doc)?.getAttribute('href')).toBe(PULL.url);
+		expect(linkOf(doc)?.textContent).toContain('Pull request #7');
+		expect(partOf(doc)?.querySelector('.set-open')?.textContent).toContain(
+			'The fields show its values'
+		);
+		expect(fieldOf(doc, 'check')?.value).toBe('make check');
+		expect(partOf(doc)?.querySelector('[data-set-save]')?.textContent).toBe(
+			'Save to pull request #7'
+		);
+	});
+
+	it('shows no field and the checkout’s values for an open pull request through the --allow-host name', () => {
+		const doc = page({ open: OURS, away: true });
+		expect(linkOf(doc)?.getAttribute('href')).toBe(PULL.url);
 		expect(fieldsOf(doc)).toEqual([]);
-		expect(partOf(doc)?.querySelector('[data-set-save]')).toBeNull();
-		// Your settings keep theirs
-		expect(doc.querySelectorAll('[data-set-save]')).toHaveLength(1);
+		expect(rowOf(doc, 'check')?.textContent).toContain('npm test');
+	});
+
+	it('links to the pull request and offers no Save once someone else pushed to it, or git cannot read it', () => {
+		for (const [open, words] of [
+			[{ kind: 'theirs', pull: PULL }, 'Someone else pushed'],
+			[{ kind: 'unread', pull: PULL, why: 'git fetch failed: no route' }, 'no route']
+		] as const) {
+			const doc = page({ open });
+			expect(linkOf(doc)?.getAttribute('href')).toBe(PULL.url);
+			expect(partOf(doc)?.textContent).toContain(words);
+			expect(fieldsOf(doc)).toEqual([]);
+			expect(partOf(doc)?.querySelector('[data-set-save]')).toBeNull();
+			// Your settings keep theirs
+			expect(doc.querySelectorAll('[data-set-save]')).toHaveLength(1);
+		}
+	});
+
+	it('names the two steps after a merge, beside the form, and nothing with none merged', () => {
+		const doc = page({ merged: [PULL] });
+		const steps = partOf(doc)?.querySelector('.set-merged');
+		expect(steps?.textContent).toContain('Merged, not in use here yet');
+		expect(steps?.querySelector('a')?.getAttribute('href')).toBe(PULL.url);
+		expect([...(steps?.querySelectorAll('li') ?? [])].map((li) => li.textContent)).toEqual([
+			'Pull in this checkout.',
+			'Restart a running Nightjar.'
+		]);
+		expect(fieldsOf(doc)).toContain('check');
+		expect(partOf(page())?.querySelector('.set-merged')).toBeNull();
 	});
 
 	it('shows no field on a page that opens no pull request', () => {
@@ -148,11 +195,12 @@ const PORT = 4545;
 const NAME = 'box.tail1.ts.net';
 const HERE = { host: `127.0.0.1:${String(PORT)}`, origin: `http://127.0.0.1:${String(PORT)}` };
 const CHANGE = { changes: { check: { was: 'npm test', value: 'npm run check' } } };
+const MOVED: RepoSave = { kind: 'moved', base: 'main', keys: ['check'], pull: null };
 
 // one post, the save behind it answering `saved` or failing with it, and what reached that save
 async function post(
 	body: unknown,
-	saved: RepoSave | Error = { kind: 'opened', pull: PULL },
+	saved: RepoSave | Error = OPENED,
 	headers: IncomingHttpHeaders = {}
 ) {
 	const asked: (readonly RepoChange[])[] = [];
@@ -179,7 +227,14 @@ describe('POST /settings/repo', () => {
 		expect(body.url).toBe(PULL.url);
 		const doc = documentOf(`<div>${body.part ?? ''}</div>`);
 		expect(doc.querySelector('[data-set-pull]')?.getAttribute('href')).toBe(PULL.url);
-		expect(doc.querySelector('form')).toBeNull();
+		expect(doc.querySelector('.set-open')?.textContent).toContain('Your changes are saved');
+	});
+
+	it('says a saved change is not on the pull request’s list when its body could not be changed', async () => {
+		const unlisted = 'GitHub is down';
+		const { status, body } = await post(CHANGE, { ...OPENED, kind: 'added', unlisted });
+		expect(status).toBe(200);
+		expect(body.part).toContain('Its list of changes is not up to date: GitHub is down.');
 	});
 
 	it('refuses a post from another site and one through the --allow-host name with 403, saving nothing', async () => {
@@ -212,16 +267,22 @@ describe('POST /settings/repo', () => {
 	});
 
 	it('says to pull first when a key moved on the base branch', async () => {
-		const { status, body } = await post(CHANGE, { kind: 'moved', base: 'main', keys: ['check'] });
+		const { status, body } = await post(CHANGE, MOVED);
 		expect(status).toBe(409);
 		expect(body.why).toContain('main has another value than this page for Check');
 		expect(body.why).toContain('Pull main into this checkout first');
+		// on the open pull request there is nothing to pull
+		const open = await post(CHANGE, { ...MOVED, pull: PULL });
+		expect(open.status).toBe(409);
+		expect(open.body.why).toContain('the open pull request has another value');
+		expect(open.body.why).not.toContain('Pull main');
 	});
 
-	it('answers 409 while a settings pull request is open or being opened, and for a broken base', async () => {
-		const open = await post(CHANGE, { kind: 'alreadyOpen', pull: PULL });
-		expect(open.status).toBe(409);
-		expect(open.body.why).toContain(PULL.url);
+	it('answers 409 once someone else pushed, while one is being opened, and for a broken base', async () => {
+		const theirs = await post(CHANGE, { kind: 'theirs', pull: PULL });
+		expect(theirs.status).toBe(409);
+		expect(theirs.body.why).toContain('someone else pushed');
+		expect(theirs.body.why).toContain(PULL.url);
 		expect((await post(CHANGE, { kind: 'busy' })).status).toBe(409);
 		const broken = await post(CHANGE, { kind: 'broken', base: 'main', why: 'no such key' });
 		expect(broken.status).toBe(409);
@@ -248,14 +309,14 @@ describe('POST /settings/repo', () => {
 
 // src/browser/settings.ts over the page's own markup, its posts answered by the server's own answer
 describe('the Repo settings form in the browser', () => {
-	function open(saved: RepoSave | Error = { kind: 'opened', pull: PULL }) {
+	function open(saved: RepoSave | Error = OPENED, repo?: Partial<RepoState>) {
 		const window = new Window({
 			url: `http://127.0.0.1:${String(PORT)}${SETTINGS_PATH}`,
 			settings: { enableJavaScriptEvaluation: true }
 		});
 		windows.push(window);
 		const doc = window.document;
-		doc.body.innerHTML = page().querySelector('main')?.innerHTML ?? '';
+		doc.body.innerHTML = page(repo).querySelector('main')?.innerHTML ?? '';
 		const sent: { url: string; body: unknown }[] = [];
 		const fetch = async (url: string, init: { body: string }) => {
 			const body: unknown = JSON.parse(init.body);
@@ -327,7 +388,7 @@ describe('the Repo settings form in the browser', () => {
 		expect(p.sent).toEqual([]);
 	});
 
-	it('posts each value beside the one the page showed, then links to the pull request in place of the form', async () => {
+	it('posts each value beside the one the page showed, then links to the pull request over its values, which the next save starts from', async () => {
 		const p = open();
 		p.type('check', 'npm run check');
 		p.type('limits.ticketUsd', '');
@@ -349,11 +410,41 @@ describe('the Repo settings form in the browser', () => {
 			}
 		]);
 		expect(p.doc.activeElement).toBe(p.find('[data-set-pull]'));
-		expect(p.doc.querySelector('form[data-set-form="repo"]')).toBeNull();
-		// what is saved is no change the browser asks about
-		const leave = new p.window.Event('beforeunload', { cancelable: true });
-		p.window.dispatchEvent(leave);
-		expect(leave.defaultPrevented).toBe(false);
+		// what is saved is no change the browser asks about, and one typed after it is
+		const asks = () => {
+			const leave = new p.window.Event('beforeunload', { cancelable: true });
+			p.window.dispatchEvent(leave);
+			return leave.defaultPrevented;
+		};
+		expect(asks()).toBe(false);
+		expect(p.field('check').value).toBe('make check');
+		p.type('check', 'make all');
+		expect(p.changes()).toEqual(['Check make check → make all']);
+		expect(asks()).toBe(true);
+		p.save();
+		await vi.waitFor(() => expect(p.sent).toHaveLength(2));
+		expect(p.sent[1]?.body).toEqual({
+			changes: { check: { was: 'make check', value: 'make all' } }
+		});
+	});
+
+	it('takes a switch the pull request added out again when it is put back, and says what a second save came to', async () => {
+		const p = open({ kind: 'theirs', pull: PULL }, { open: OURS });
+		p.flip('verifier.enabled');
+		// the base branch sets this one, so the file goes on saying it in words
+		p.flip('review.enabled');
+		expect(p.changes()).toEqual(['Verifier on → off (default)', 'Review off → on']);
+		p.save();
+		await vi.waitFor(() =>
+			expect(p.said()).toContain('Nothing was saved: someone else pushed to the settings pull')
+		);
+		expect(p.sent[0]?.body).toEqual({
+			changes: {
+				'verifier.enabled': { was: true, value: null },
+				'review.enabled': { was: false, value: true }
+			}
+		});
+		expect(p.find('[data-set-reload]').hidden).toBe(false);
 	});
 
 	it('says the schema’s words beside the field it refused, and keeps what was typed', async () => {
@@ -389,7 +480,7 @@ describe('the Repo settings form in the browser', () => {
 			return button instanceof HTMLButtonElement && !button.hidden;
 		};
 		expect(reload(p)).toBe(false);
-		const moved = open({ kind: 'moved', base: 'main', keys: ['check'] });
+		const moved = open(MOVED);
 		moved.type('check', 'npm run check');
 		moved.save();
 		await vi.waitFor(() => expect(moved.said()).toContain('Pull main into this checkout first'));
