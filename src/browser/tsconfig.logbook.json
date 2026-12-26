@@ -1,5 +1,5 @@
 {
-	// A Logbook page: the shell's script, the Logbook's own, and the map's (`shell` in src/ui.ts). A Workflow's page runs the same less the Logbook's.
+	// A Logbook page: the shell's script, the Logbook's own, the map's and the tabs' (`shell` in src/ui.ts). A Workflow's page runs the same less the Logbook's and the tabs'.
 	"extends": "./tsconfig.json",
 	"compilerOptions": { "noEmit": true, "noCheck": false },
 	"include": [],
@@ -9,6 +9,7 @@
 		"morph.ts",
 		"logbook.ts",
 		"map.ts",
+		"tabs.ts",
 		"reply.ts",
 		"tripwire.ts"
 	]

@@ -67,8 +67,6 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 		'one added call to shippedHandbook() as the server starts, so the first page does not wait while every Article is parsed; what each page shows is unchanged, and handbook.spec.ts holds that shippedHandbook() reads once and gives the same Handbook on every later call. #1374 moved the live streams (`listen`, `refresh`) out of `startUi` into src/ui-streams.ts, called through `pageStreams()`; what each stream sends a client that reads is unchanged, the ui specs that open `/events`, a Feature’s and a Session’s stream hold it unchanged, and src/ui-streams.spec.ts holds the streams, a client that stops reading included.',
 	'src/cause.ts':
 		'only the number of ADR 0066 in a comment, when it moved from 0065; scripts/adr.spec.ts holds that a cited ADR exists.',
-	'src/logbook.ts':
-		'only the number of ADR 0066 in a comment, when it moved from 0065; scripts/adr.spec.ts holds that a cited ADR exists.',
 	'src/next-step.ts':
 		'only the number of ADR 0066 in a comment, when it moved from 0065; scripts/adr.spec.ts holds that a cited ADR exists.',
 	'src/status-note.ts':

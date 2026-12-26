@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ledgerPath, record } from './ledger.js';
 import {
+	buildsIn,
 	featureTotals,
 	isSessionId,
 	listLogbooks,
@@ -234,6 +235,39 @@ describe('readLogbook', () => {
 	it('has no count when every line read', () => {
 		fileLogbook(root).write(decision(0, { kind: 'paused', why: 'the day is over' }));
 		expect(readLogbook(root, '1').unreadable).toBeUndefined();
+	});
+});
+
+describe('buildsIn', () => {
+	const go = (minute: number) =>
+		decision(minute, {
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/1-one-escape',
+			workflow: null
+		});
+
+	it('folds a read Logbook into its Builds, in the order they began, each with how it ended and its cost', () => {
+		const book = fileLogbook(root);
+		book.write(go(0));
+		record(ledgerPath(root), session(4, {}));
+		book.write(decision(5, { kind: 'handed', to: 'human', why: 'its check failed' }));
+		book.write(go(20));
+		record(ledgerPath(root), session(24, { session: 'session-2', costUsd: 1 }));
+		const read = readLogbook(root, '1');
+		expect(buildsIn(read, null).map((b) => [b.kind, b.state, b.reason, b.costUsd])).toEqual([
+			['build', 'handedBack', 'its check failed', 3],
+			['build', 'failed', expect.stringContaining('without an outcome'), 1]
+		]);
+		// a live process holds the Feature, so its last Build is Building and has not ended
+		const live = buildsIn(read, { kind: 'build', startedAt: at(20) });
+		expect(live.map((b) => b.state)).toEqual(['handedBack', 'building']);
+	});
+
+	it('gives no Build for a Feature with nothing recorded', () => {
+		const read = readLogbook(root, '1');
+		expect(read.record).toBeUndefined();
+		expect(buildsIn(read, null)).toEqual([]);
 	});
 });
 

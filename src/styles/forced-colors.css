@@ -19,5 +19,8 @@
 	/* what is chosen: the entry the person is at, and a pressed button */
 	.side a[aria-current="page"], :is(.windows, .wf-views, .chips, .filters) button[aria-pressed="true"], button.stat[aria-pressed="true"], .wf-nav a[aria-current="page"], .tx-list a[aria-current="true"] { background: Highlight !important; color: HighlightText !important; forced-color-adjust: none; }
 	:is(.side a[aria-current="page"], :is(.windows, .wf-views, .chips, .filters) button[aria-pressed="true"], button.stat[aria-pressed="true"], .wf-nav a[aria-current="page"], .tx-list a[aria-current="true"]) * { color: HighlightText; }
+	/* a tab's transparent edge would be drawn on every tab, so only the open one keeps it */
+	.lb-body .lb-tabs [role="tab"] { border-bottom-color: Canvas; }
+	.lb-body .lb-tabs [role="tab"][aria-selected="true"] { border-bottom-color: Highlight; }
 	.side a[aria-current="page"]::before, .side a[aria-current="page"] :is(.held-mark, .bmark::before), button[aria-pressed="true"] :is(.held-mark, .bmark::before) { background-color: HighlightText !important; }
 }

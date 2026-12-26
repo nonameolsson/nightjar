@@ -46,7 +46,7 @@ The last line says how to hand the Feature back, such as "remove [`ready-for-hum
 
 A Tripwire holds the Feature for you when its branch changes what judges it, and no Ticket asked for that ([why](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it)). The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human), and the draft's **Tripwires** section lists each file or line.
 
-**To lift one**, open the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui) and press a button for each file ([A Feature's page: its steps](ui.md#a-features-page-its-steps)):
+**To lift one**, open the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui), then its **To settle** tab and the Tripwire's step. Press a button for each file ([A Feature's page: its steps](ui.md#a-features-page-its-steps)):
 
 - **Keep this change** accepts the file as it is. A later change to it raises the Tripwire again.
 - **Undo it** has the next build put the file back as the base has it, before any Ticket. If no Ticket is left, Nightjar runs the check on the result.

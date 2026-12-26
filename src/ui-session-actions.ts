@@ -11,7 +11,7 @@ import {
 } from './ui-fleet-actions.js';
 import { idText } from './view-text.js';
 
-// The buttons, one for each action offered on the Session's Build, Stop last; nothing where none is offered. On a Build handed back for its Review, Give the Go's title says what it starts, the banner's line for that choice (src/review-choices.ts).
+// The buttons, one for each action offered on the Session's Build, Stop last; nothing where none is offered. On a Build handed back for its Review, Give the Go's title says what it starts, the Feature page's line for that choice (src/review-choices.ts).
 export function sessionActionsHtml(
 	feature: string,
 	actions: readonly FleetAction[],

@@ -1,4 +1,4 @@
-// What a person can do when a Feature was handed back because its Review still asks for changes, each choice with the one line that says what it starts (a flag in it as a `backticked` code span). `nightjar ui` shows them under the Feature page's "Waiting on you" banner and, for Give the Go, on the Session page; they are exported through `@nonameolsson/nightjar/run` so another UI says the same words.
+// What a person can do when a Feature was handed back because its Review still asks for changes, each choice with the one line that says what it starts (a flag in it as a `backticked` code span). `nightjar ui` shows them in the Feature page's To settle tab and, for Give the Go, on the Session page; they are exported through `@nonameolsson/nightjar/run` so another UI says the same words.
 import { AXIS_NAMES } from './prompt.js';
 import type { HandedReview, OpenIssue } from './status-shape.js';
 
