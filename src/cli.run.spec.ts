@@ -513,14 +513,12 @@ describe('nightjar FEATURE with a setup command and reserved ports', () => {
 
 describe('nightjar --once', () => {
 	it('builds the oldest Feature assigned to the person with the Go, then exits', () => {
-		const { env, nightjar } = world();
+		const { nightjar } = world();
 		const run = nightjar(['--once']);
 		expect(run.stdout).toContain(
 			`nightjar: checked: no ANTHROPIC_API_KEY, Node ${process.versions.node}, factory.json, gh as ann on o/r, claude 2.1.314 (Claude Code), commits unsigned`
 		);
-		expect(run.stdout).toContain(
-			`nightjar: o/r, as ann, on ann@x.io, Acme, max plan, claude.ai login, config ${join(env.HOME ?? '', '.claude')}`
-		);
+		expect(run.stdout).toContain('nightjar: o/r, GitHub: ann, Claude: ann@x.io (Acme)\n');
 		expect(run.stdout).toContain('nightjar: #1: draft pull request https://github.com/o/r/pull/9');
 		expect(run.status).toBe(0);
 	});
@@ -563,7 +561,7 @@ describe('nightjar --profile', () => {
 		const { env, nightjar } = world();
 		const run = nightjar(['1', '--profile', 'work'], { CLAUDE_CODE_OAUTH_TOKEN: 'tok' });
 		expect(run.stdout).toContain('draft pull request');
-		expect(run.stdout).toContain(`config ${join(env.HOME ?? '', '.claude-work')}`);
+		expect(run.stdout).toContain('Claude: ann@work.example (Globex)\n');
 		expect(readFileSync(join(tree(env), 'login.txt'), 'utf8')).toBe(
 			`${join(env.HOME ?? '', '.claude-work')} notoken\n`
 		);
@@ -832,7 +830,7 @@ describe('nightjar doctor', () => {
 		const run = nightjar(['doctor']);
 		expect(run.stdout).toContain('  ok    Tracker: gh as ann on o/r');
 		expect(run.stdout).toContain(
-			'  ok    claude: 2.1.314 (Claude Code), ann@x.io, Acme, max plan, claude.ai login, config'
+			'  ok    claude: 2.1.314 (Claude Code), ann@x.io (Acme), max plan, claude.ai login, config'
 		);
 		expect(run.stdout).toContain('nightjar: would build #1 One escape');
 		expect(run.status).toBe(0);

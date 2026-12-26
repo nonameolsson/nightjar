@@ -137,7 +137,11 @@ The conflict is still a step of yours when [`conflicts.enabled`](reference/facto
 
 ### The run's header
 
-The header over every view says whether Nightjar is watching, when it next looks for work and when the page last read your Tracker. If a read failed, click that to see why. Under it are today's spend, Tickets built and **your move**, the count of what waits on you. On Today it says how many Features are **building now** instead: click it to go there.
+The header over every view says whether Nightjar is watching, when it next looks for work and when the page last read your Tracker. If a read failed, click that to see why.
+
+The header also names the two accounts of the run, such as `GitHub: ann` and `Claude: ann@work.example (Acme)`. They are the same as in [the first line of the run](run.md#before-it-builds). With no run going, they are the last run's.
+
+Under the header are today's spend, Tickets built and **your move**, the count of what waits on you. On Today it says how many Features are **building now** instead: click it to go there.
 
 ## The Board
 

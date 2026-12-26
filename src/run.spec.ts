@@ -100,6 +100,7 @@ describe('readRun', () => {
 			builds: [],
 			configuration: NEVER_CONFIGURATION,
 			trackerAccount: null,
+			claudeAccount: null,
 			warnings: [],
 			loginPause: null,
 			usageReserve: null,
@@ -136,6 +137,7 @@ describe('readRun', () => {
 			builds: [],
 			configuration: github(),
 			trackerAccount: null,
+			claudeAccount: null,
 			warnings: [],
 			loginPause: null,
 			usageReserve: null,
@@ -157,6 +159,7 @@ describe('readRun', () => {
 			builds: [],
 			configuration: github(),
 			trackerAccount: null,
+			claudeAccount: null,
 			warnings: [],
 			loginPause: null,
 			usageReserve: null,
@@ -762,6 +765,45 @@ describe('readRun', () => {
 				configuration: github(),
 				trackerAccount: { name: 'ann', id: '1234567' }
 			});
+		});
+	});
+
+	describe('the Claude account the run’s Sessions bill', () => {
+		// the fixture's status.json with `claudeAccount` written into it
+		const written = (claudeAccount: unknown) => {
+			const root = fixture('with-account');
+			const path = join(root, '.factory', 'status.json');
+			const status = z
+				.record(z.string(), z.unknown())
+				.parse(JSON.parse(readFileSync(path, 'utf8')));
+			writeFileSync(path, JSON.stringify({ ...status, claudeAccount }));
+			return root;
+		};
+
+		it('gives what the run wrote, with the run alive or stopped', () => {
+			const account = { kind: 'known', email: 'ann@work.example', organization: 'Acme' };
+			const root = written(account);
+			for (const alive of [live, dead])
+				expect(supported(readRun(root, { alive, now })).claudeAccount).toEqual(account);
+			const token = written({ kind: 'token' });
+			expect(supported(readRun(token, { alive: live, now })).claudeAccount).toEqual({
+				kind: 'token'
+			});
+		});
+
+		it('reads as null, and the rest as it is, in a file without it or with one that is no account', () => {
+			const roots = [
+				fixture('with-account'),
+				...['ann@work.example', { kind: 'known' }, { kind: 'known', email: '' }, 7, null].map(
+					written
+				)
+			];
+			for (const root of roots) {
+				const read = supported(readRun(root, { alive: live, now }));
+				expect(read.claudeAccount).toBeNull();
+				expect(read.run.state).toBe('off');
+				expect(read.trackerAccount?.name).toBe('ann');
+			}
 		});
 	});
 

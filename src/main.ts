@@ -89,7 +89,8 @@ import { runUpgradeCommand, UPGRADE_USAGE } from './upgrade-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
-import { readTrackerAccount } from './tracker-account.js';
+import { billedWords } from './account.js';
+import { readTrackerAccount, trackerAccountWords } from './tracker-account.js';
 import {
 	readStatus,
 	StatusFile,
@@ -175,8 +176,10 @@ async function preflight(args: Args, host: Host): Promise<Ready> {
 	const checked = await whileOffline(checkOnce, host.sleep ?? sleep, host.stopRun);
 	if (checked.refusal !== null) throw new Refusal(checked.refusal);
 	const { ready, lines } = checked;
-	const { adapters, me, assignee, person } = ready;
-	say(`${adapters.repo}, as ${me}, on ${ready.login ?? 'ANTHROPIC_API_KEY'}`);
+	const { adapters, me, assignee, person, config, claudeAccount } = ready;
+	say(
+		`${adapters.repo}, ${trackerAccountWords(config.tracker.type, me)}, ${billedWords(claudeAccount)}`
+	);
 	// with the build ready, a line that failed is a Workflow's own; a Source's is for `nightjar intake`, which may run on another machine
 	for (const l of lines) {
 		if (l.status === 'fail' && l.source === undefined) say(`${l.name} cannot run: ${l.detail}`);
@@ -451,6 +454,8 @@ async function runBuild(
 		...(assignee === undefined ? {} : { assignee }),
 		...(app === undefined ? {} : { app })
 	};
+	// the Claude login by its config folder, from the Sessions' own environment, which --profile picks: its Pause and its limit readings go by the one path
+	const loginPath = loginPausePath(ready.env);
 	// each repo's status.json says its own spend and builds, and the run's state
 	const status = new RunStatus(
 		root,
@@ -465,7 +470,8 @@ async function runBuild(
 				...(Object.keys(flags).length === 0 ? {} : { flags }),
 				startedWith,
 				...(trackerAccount === undefined ? {} : { trackerAccount }),
-				login: loginPausePath(env, ready.person.profile)
+				...(ready.claudeAccount === null ? {} : { claudeAccount: ready.claudeAccount }),
+				login: loginPath
 			})
 	);
 	// Each Slot claims its own block of ports when it takes work, as the factory.json of the repo the work runs in reserves it, and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
@@ -490,7 +496,7 @@ async function runBuild(
 	if (host.stopRun?.aborted === true) stop.abort();
 	host.stopRun?.addEventListener('abort', () => stop.abort(), { once: true });
 	// the Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`)
-	const login = fileLoginPauses(loginPausePath(ready.env));
+	const login = fileLoginPauses(loginPath);
 	// a Pause an earlier run stored for a larger Usage reserve, or on paid overage this one may spend, does not hold this one
 	const lift = () => {
 		const { usageReserve, useOverage } = settings.inForce();

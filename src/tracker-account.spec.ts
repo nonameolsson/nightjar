@@ -1,7 +1,18 @@
 // The account a run reads for itself when it starts, over Trackers that give it and one that does not.
 import { describe, expect, it } from 'vitest';
 import { FakeTracker } from './fakes/tracker.js';
-import { readTrackerAccount } from './tracker-account.js';
+import { readTrackerAccount, trackerAccountWords } from './tracker-account.js';
+
+describe('trackerAccountWords', () => {
+	it('names the account by its Tracker, and by the word where the Tracker is the repo’s own or not known', () => {
+		expect(trackerAccountWords('github', 'ann')).toBe('GitHub: ann');
+		expect(trackerAccountWords('azure-devops', 'ann@contoso.com')).toBe(
+			'Azure DevOps Boards: ann@contoso.com'
+		);
+		expect(trackerAccountWords('module', 'ann')).toBe('Tracker: ann');
+		expect(trackerAccountWords(undefined, 'ann')).toBe('Tracker: ann');
+	});
+});
 
 describe('readTrackerAccount', () => {
 	it("gives a Tracker's own account, name and id", async () => {

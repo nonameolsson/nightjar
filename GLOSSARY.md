@@ -228,6 +228,14 @@ _Avoid_: automation rate, hands-off rate, success rate, merge rate
 The system that holds Features, Tickets, Signals and comments, such as GitHub Issues or Azure DevOps Boards.
 _Avoid_: board, backlog, issue system
 
+**Tracker account**:
+The person a run is signed in to the **Tracker** as, said by the Tracker's name: `GitHub: ann`. It is not the **Claude account**, and the two may be different people's.
+_Avoid_: account (alone), signed in as, user
+
+**Claude account**:
+The account a run's **Sessions** bill, known by the email and organization Claude Code names: `Claude: ann@work.example (Acme)`. On a saved token Claude names none, so the account is not known, and Nightjar never guesses it. It is said only on the person's own machine, never on the **Tracker**, the **Code host**, in the **Logbook** or in a **Case file**.
+_Avoid_: account (alone), login (the config folder a profile picks), Anthropic account, subscription
+
 **Code host**:
 The system the Feature's branch is pushed to and its draft pull request opened on, such as GitHub or Azure Repos. Set independently of the Tracker.
 _Avoid_: repo host, forge, remote

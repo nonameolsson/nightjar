@@ -1104,6 +1104,8 @@ const file = new StatusFile({
 	pid: scenario === 'stopped' ? 2 ** 22 : process.pid,
 	dailyUsd: 8,
 	watching: scenario === 'idle',
+	trackerAccount: { name: 'ann', id: '583231' },
+	claudeAccount: { kind: 'known', email: 'ann@work.example', organization: 'Acme' },
 	// the default scenario's run was started with a flag over the mock config.json's `parallel`, so Settings says so beside Slots
 	...(scenario === 'building' ? { flags: { parallel: 3 } } : {})
 });

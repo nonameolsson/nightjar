@@ -15,6 +15,7 @@ import { overageStands, readingStands, type LimitReading, type LimitWarning } fr
 import type { Spend } from './spend.js';
 import type {
 	Building,
+	ClaudeAccount,
 	Doing,
 	Event,
 	HandBack,
@@ -33,6 +34,7 @@ import type {
 
 export type {
 	Building,
+	ClaudeAccount,
 	Doing,
 	RunFlags,
 	RunState,
@@ -245,6 +247,17 @@ const Pull = optional(
 const StatusSchema: z.ZodType<Status> = z.looseObject({
 	format: optional(z.number()),
 	trackerAccount: optional(z.looseObject({ name: z.string(), id: z.string().nullable() })),
+	claudeAccount: optional(
+		z.discriminatedUnion('kind', [
+			z.looseObject({
+				kind: z.literal('known'),
+				email: z.string().min(1),
+				organization: z.string().nullable()
+			}),
+			z.looseObject({ kind: z.literal('token') }),
+			z.looseObject({ kind: z.literal('unknown') })
+		])
+	),
 	at: z.string(),
 	pid: z.number(),
 	spentTodayUsd: z.number(),
@@ -348,6 +361,8 @@ export class StatusFile implements StatusReport {
 			readonly pid: number;
 			// the Tracker account the run is signed in as, written on every rewrite; left out when it could not be read
 			readonly trackerAccount?: TrackerAccount;
+			// the Claude account the run's Sessions bill, written on every rewrite; left out on a run that bills the API key
+			readonly claudeAccount?: ClaudeAccount;
 			// the Claude login (its config folder) the run's Sessions use; readings of another login are not kept
 			readonly login?: string;
 			// under --watch
@@ -528,6 +543,7 @@ export class StatusFile implements StatusReport {
 			...(this.o.flags === undefined ? {} : { flags: this.o.flags }),
 			...(this.o.startedWith === undefined ? {} : { startedWith: this.o.startedWith }),
 			...(this.o.trackerAccount === undefined ? {} : { trackerAccount: this.o.trackerAccount }),
+			...(this.o.claudeAccount === undefined ? {} : { claudeAccount: this.o.claudeAccount }),
 			doing,
 			run,
 			builds,

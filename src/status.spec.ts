@@ -56,6 +56,33 @@ describe('StatusFile', () => {
 		expect(readStatus(path)?.trackerAccount).toEqual(trackerAccount);
 	});
 
+	it.each([
+		[{ kind: 'known', email: 'ann@work.example', organization: 'Acme' }],
+		[{ kind: 'known', email: 'ann@work.example', organization: null }],
+		[{ kind: 'token' }],
+		[{ kind: 'unknown' }]
+	] as const)(
+		'writes the Claude account %j on every rewrite and when the run stops',
+		(claudeAccount) => {
+			const path = join(dir, 'status.json');
+			const status = new StatusFile({
+				path,
+				spend,
+				now: () => at,
+				pid: 42,
+				dailyUsd: 60,
+				claudeAccount
+			});
+			status.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+			expect(readStatus(path)?.claudeAccount).toEqual(claudeAccount);
+			status.doing({ kind: 'off' });
+			expect(readStatus(path)?.claudeAccount).toEqual(claudeAccount);
+			// a run that bills the API key, or an older Nightjar, writes none
+			file(path).doing({ kind: 'off' });
+			expect(readStatus(path)).not.toHaveProperty('claudeAccount');
+		}
+	);
+
 	it('writes the Usage reserve the run keeps on every rewrite, and none when it keeps none', () => {
 		const path = join(dir, 'status.json');
 		const status = new StatusFile({

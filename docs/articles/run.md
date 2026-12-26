@@ -61,6 +61,19 @@ Nightjar checks your machine first: Node, `factory.json`, your logins, `claude` 
 
 To see every check at once, run [`nightjar doctor`](reference/cli.md#nightjar-doctor). It builds nothing, and says how to fix each `FAIL`.
 
+The first line a run prints names the two accounts it uses: the one on your Tracker, and the Claude account its Sessions bill.
+
+```text
+nightjar: acme/widgets, GitHub: ann, Claude: ann@work.example (Acme)
+```
+
+On Azure DevOps, `Azure DevOps Boards` stands in place of `GitHub`. Two runs show no Claude account by name:
+
+- **On a saved token**, Claude does not say whose it is, so the line reads `Claude: a saved token, account not known`. To pick an account by name, start the run with [`--profile NAME`](reference/cli.md#nightjar-build).
+- **With [`--use-api-key`](reference/cli.md#nightjar-build)**, the line reads `billing ANTHROPIC_API_KEY`.
+
+Your Claude email and organization stay on your machine. Nightjar never writes them to your Tracker, a pull request or the Logbook.
+
 ## One run at a time
 
 A machine has one building run at a time, with as many Features at once as it has [Slots](learn/watching.md#a-slot-one-feature-at-a-time). To build another Feature, give it the Go, and the run picks it up. A second [`--once`](reference/cli.md#nightjar-build), [`--watch`](reference/cli.md#nightjar-build) or `build` is refused, and names the run that holds the lock.

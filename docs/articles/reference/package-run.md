@@ -212,6 +212,19 @@ interface CauseWords {
 }
 ```
 
+### `ClaudeAccount`
+
+Unreleased.
+
+The Claude account a run's Sessions bill, as Claude Code names it: `known` by its email and organization (null where Claude gave none), `token` for a saved token, whose account Claude does not name, or `unknown` where Claude names no email, as an older one does.
+
+```ts
+type ClaudeAccount =
+	| { readonly kind: 'known'; readonly email: string; readonly organization: string | null }
+	| { readonly kind: 'token' }
+	| { readonly kind: 'unknown' };
+```
+
 ### `CompletedBuild`
 
 A build that ended: in a draft pull request, or in a failure.
@@ -569,8 +582,10 @@ interface RunView {
 	// the repo's Builds: those that ended or are Building, each Feature's in the order they began, then the Queued ones; read from the Logbooks and the ledger, so they reach back past `completed`
 	readonly builds: readonly RepoBuild[];
 	readonly configuration: RunConfiguration;
-	// the account the run is signed in as; the last run's when none is alive; null in a file that has none
+	// the Tracker account the run is signed in as; the last run's when none is alive; null in a file that has none
 	readonly trackerAccount: TrackerAccount | null;
+	// the Claude account the run's Sessions bill, as it was when the run started; the last run's when none is alive; null on a run that bills the API key, and in a file from before Nightjar wrote it
+	readonly claudeAccount: ClaudeAccount | null;
 	// the latest warning reading of each usage window the run read from a Session before it was full, until that window resets; none in a file from before Nightjar wrote them
 	readonly warnings: readonly LimitWarning[];
 	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; null when it holds none, or its reset has passed. A run that waits on it also shows it as `run`'s own Pause.

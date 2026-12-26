@@ -105,7 +105,7 @@ describe('nightjar doctor', () => {
 				'  ok    Tracker: gh as ann on o/r',
 				'  ok    Code host: o/r',
 				'  ok    reach: repo, one run for o/r',
-				`  ok    claude: 2.1.314 (Claude Code), ann@x.io, Acme, max plan, claude.ai login, config ${m.env.HOME}/.claude`,
+				`  ok    claude: 2.1.314 (Claude Code), ann@x.io (Acme), max plan, claude.ai login, config ${m.env.HOME}/.claude`,
 				'  ok    git signing: commits unsigned',
 				'nightjar: would build #1 One escape'
 			])
@@ -339,6 +339,7 @@ describe('nightjar doctor', () => {
 		});
 		expect(code).toBe(0);
 		expect(out).toContain('  ok    API key: ANTHROPIC_API_KEY chosen');
+		expect(out).toContain('  ok    claude: 2.1.314 (Claude Code), billing ANTHROPIC_API_KEY');
 		expect(m.calls('claude')).not.toContain('auth status');
 	});
 
@@ -352,8 +353,16 @@ describe('nightjar doctor', () => {
 			`auth status --json [dir=${m.env.HOME}/.claude-work token=]`
 		);
 		expect(out).toContain(
-			`  ok    claude: 2.1.314 (Claude Code), ann@x.io, Acme, max plan, claude.ai login, config ${m.env.HOME}/.claude-work`
+			`  ok    claude: 2.1.314 (Claude Code), ann@work.example (Globex), max plan, claude.ai login, config ${m.env.HOME}/.claude-work`
 		);
+	});
+
+	it('says a token’s account is not known, how to pick one by name, where the token came from and the folder, and never the token', async () => {
+		expect(await doctor({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'env-tok' } })).toBe(0);
+		expect(out).toContain(
+			`  ok    claude: 2.1.314 (Claude Code), a saved token, account not known (--profile NAME picks an account by name), config ${m.env.HOME}/.claude, token from CLAUDE_CODE_OAUTH_TOKEN`
+		);
+		expect([...out, ...err].join('\n')).not.toContain('env-tok');
 	});
 
 	describe("on macOS, the token in the Keychain item the guide's setup makes", () => {
@@ -391,7 +400,10 @@ describe('nightjar doctor', () => {
 		it('gives the sessions that token when the environment holds none, and says where it came from', async () => {
 			expect(await onMac({ env: { CLAUDE_CONFIG_DIR: '/signed-out' } })).toBe(0);
 			expect(m.calls('claude')).toContain('auth status --json [dir=/signed-out token=kc-tok]');
-			expect(out.join('\n')).toMatch(/ok {4}claude: .*, token from the Keychain/);
+			expect(out).toContain(
+				'  ok    claude: 2.1.314 (Claude Code), a saved token, account not known (--profile NAME picks an account by name), config /signed-out, token from the Keychain'
+			);
+			expect(out.join('\n')).not.toContain('kc-tok');
 		});
 
 		it('keeps a token the environment already holds, without asking the Keychain', async () => {

@@ -283,6 +283,12 @@ export interface TrackerAccount {
 	readonly id: string | null;
 }
 
+// The Claude account a run's Sessions bill, as Claude Code names it: `known` by its email and organization (null where Claude gave none), `token` for a saved token, whose account Claude does not name, or `unknown` where Claude names no email, as an older one does.
+export type ClaudeAccount =
+	| { readonly kind: 'known'; readonly email: string; readonly organization: string | null }
+	| { readonly kind: 'token' }
+	| { readonly kind: 'unknown' };
+
 // The command-line flags a run was started with that win over Your settings (docs/adr/0067), each by the flag's name
 export interface RunFlags {
 	readonly parallel?: number;
@@ -302,6 +308,8 @@ export interface Status {
 	readonly format?: number;
 	// the account the run is signed in as, written when it starts and kept on every rewrite; absent in older files and when the read failed. It keeps this key and shape in every future format (docs/adr/0015).
 	readonly trackerAccount?: TrackerAccount;
+	// the Claude account the run's Sessions bill, read once as it starts and kept on every rewrite; absent on a run that bills the API key, and in older files. It stays on the person's machine: nothing that writes to the Tracker, the Code host, the Logbook or a Case file reads it.
+	readonly claudeAccount?: ClaudeAccount;
 	readonly at: string;
 	readonly pid: number;
 	readonly spentTodayUsd: number;
