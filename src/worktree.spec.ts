@@ -1932,6 +1932,20 @@ describe('openScratch, the throwaway worktree of an Exploration', () => {
 		await again.remove();
 	});
 
+	it('leaves nothing when git makes it and then fails, as over a red post-checkout hook', async () => {
+		const folder = exploreFolder(join(repo, 'scratch'), '44');
+		const hook = join(app(), '.git', 'hooks', 'post-checkout');
+		mkdirSync(join(app(), '.git', 'hooks'), { recursive: true });
+		writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+		try {
+			await expect(openScratch(app(), folder, 'main', env)).rejects.toThrow('git worktree');
+		} finally {
+			rmSync(hook);
+		}
+		expect(existsSync(folder)).toBe(false);
+		expect(sh('-C', app(), 'worktree', 'list')).not.toContain(folder);
+	});
+
 	it('keeps its folder apart from every Feature branch folder', () => {
 		expect(exploreFolder('/w', '42')).toBe('/w/explore-42');
 		expect(exploreFolder('/w', 'team/a b')).toBe('/w/explore-team-a-b');

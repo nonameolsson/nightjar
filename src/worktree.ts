@@ -1404,9 +1404,28 @@ export const openScratch: OpenScratch = async (root, folder, baseBranch, env) =>
 	await must(['fetch', '-q', 'origin', baseBranch]);
 	await remove();
 	const base = `origin/${baseBranch}`;
-	await must(['worktree', 'add', '-q', '--detach', folder, base]);
+	try {
+		await must(['worktree', 'add', '-q', '--detach', folder, base]);
+	} catch (fault) {
+		// an add that fails late, as on a full disk or a red post-checkout hook, leaves a worktree nobody has the handle of
+		await remove();
+		throw fault;
+	}
 	return { folder, base, remove };
 };
+
+// One commit in the Scratch at `folder` of its change to `file` alone, for work whose one commit is pushed and whose worktree is not kept, such as a save of Repo settings (docs/adr/0067). It is on no branch: the push names one.
+export async function commitScratch(
+	folder: string,
+	file: string,
+	message: string,
+	env: Env
+): Promise<void> {
+	const args = ['--literal-pathspecs', 'commit', '-q', '--no-verify', '-m', message, '--', file];
+	const got = await run('git', args, folder, env);
+	if (got.missing) throw new GitFailure('git is not on the PATH.');
+	if (!got.ok) throw new GitFailure(`git commit failed: ${firstLine(got.err)}`);
+}
 
 // The base worktree's folder under the worktrees: a branch's folder never starts with a dot, so no Feature's is the same.
 export const BASE_WORKTREE = '.base';

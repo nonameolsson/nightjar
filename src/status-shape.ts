@@ -321,6 +321,8 @@ export interface Status {
 	readonly flags?: RunFlags;
 	// what the run started with of the settings it takes only then; absent in older files
 	readonly startedWith?: StartSettings;
+	// what this repo's factory.json gave each Repo setting as the run started, which the Settings page holds a merged change against (`repoStart` in src/repo-settings.ts); written for the Home repo, whose file the run reads only then, and absent in older files
+	readonly factoryAtStart?: Readonly<Record<string, string | number | boolean | readonly string[]>>;
 	// the oldest build when any Slot is busy, so a reader of an older file still reads a newer one; else the run's own state
 	readonly doing: Doing;
 	// the run's state; older files lack it
