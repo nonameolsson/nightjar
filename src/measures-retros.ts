@@ -100,11 +100,26 @@ function loggedBuilds(books: Logbooks): LoggedBuild[] {
 	return found;
 }
 
+// The ledger's lines by Feature, each with its time: parsed once, as every side of every Retro asks for them
+type Timed = ReadonlyMap<ItemId, readonly { readonly e: Entry; readonly t: number }[]>;
+
+function timed(entries: readonly Entry[]): Timed {
+	const found = new Map<ItemId, { e: Entry; t: number }[]>();
+	for (const e of entries) {
+		const t = timeOf(e.at);
+		if (t === null) continue;
+		const lines = found.get(e.feature);
+		if (lines === undefined) found.set(e.feature, [{ e, t }]);
+		else lines.push({ e, t });
+	}
+	return found;
+}
+
 const EVER = { from: -Infinity, to: Infinity };
 
 function sideOf(
 	builds: readonly LoggedBuild[],
-	entries: readonly Entry[],
+	entries: Timed,
 	states: NonNullable<PullStates>,
 	from: number,
 	to: number
@@ -120,9 +135,8 @@ function sideOf(
 	let noAxis = 0;
 	const urls = new Set<string>();
 	for (const b of mine) {
-		for (const e of entries) {
-			const t = timeOf(e.at);
-			if (e.feature !== b.feature || t === null || t <= b.start || t > b.end) continue;
+		for (const { e, t } of entries.get(b.feature) ?? []) {
+			if (t <= b.start || t > b.end) continue;
 			sessions += 1;
 			if (isFailure(e)) failed += 1;
 			if (e.step === 'fix' || e.step === 'quick') fixRounds += 1;
@@ -173,7 +187,7 @@ export function retroMeasures(o: {
 	// each Feature's title as the page knows it
 	readonly titles?: ReadonlyMap<ItemId, string>;
 }): RetroMeasures {
-	const { records, logbooks, entries, pullStates: states, now } = o;
+	const { records, logbooks, pullStates: states, now } = o;
 	const unlinked = records
 		.filter(({ record }) => record.outcome === 'proposed' && record.feature === undefined)
 		.map(({ name, record }) => ({ retro: name, at: record.at, plan: record.plan ?? null }))
@@ -182,6 +196,7 @@ export function retroMeasures(o: {
 	const span = MEASURE_DAYS * DAY_MS;
 	const until = now.getTime();
 	const builds = loggedBuilds(logbooks);
+	const entries = timed(o.entries);
 	const merged: MergedRetro[] = [];
 	for (const { name, record } of records) {
 		const ran = timeOf(record.at);

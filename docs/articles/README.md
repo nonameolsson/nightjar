@@ -5,6 +5,7 @@ Nightjar builds your repo's Features while nobody is at the keyboard, and opens 
 ## Get started
 
 - [Install](install.md): what your machine needs, then one command
+- [Upgrade Nightjar](upgrade.md): get the new release, and update what an older one copied into your repo
 - [Your first Feature](first-feature.md): on GitHub, one small build from start to finish. Then read [Learn](learn/what-nightjar-solves.md) in order for each idea it used
 - [Your first Feature on Azure DevOps](azure-devops.md): the same build, with your work on Azure DevOps Boards
 - [Your first Feature from Claude Code](claude-code.md): the same build, without leaving a conversation

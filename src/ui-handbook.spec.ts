@@ -253,6 +253,9 @@ describe('a page of the Handbook', () => {
 		expect(handbookPage(book, 'install', '/?repo=o%2Fapp').side).toContain(
 			'<span class="hb-back-to">Back to </span>Today</span></a>'
 		);
+		expect(handbookPage(book, 'ui', '/factory?feature=7').side).toContain(
+			'<span class="hb-back-to">Back to </span>the factory</span></a>'
+		);
 		expect(handbookPage(book, 'install', '/sessions/dev').side).toContain(
 			'<span class="hb-back-to">Back to </span>the Session</span></a>'
 		);

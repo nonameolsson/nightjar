@@ -424,6 +424,12 @@ describe('nightjar ui serving the trail', () => {
 		expect(trailOf(await get('/workflows/design')).words).toEqual(['Workflows', 'design']);
 	});
 
+	it('starts a Logbook’s trail at the factory, for a link the factory made', async () => {
+		const trail = trailOf(await get('/features/1?from=factory'));
+		expect(trail.words).toEqual(['Factory', '#1', 'Logbook']);
+		expect(trail.hrefs[0]).toBe('/factory?feature=1');
+	});
+
 	it('goes through the Logbook from a Session, keeping the view', async () => {
 		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
 		writeFileSync(

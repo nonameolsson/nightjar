@@ -419,6 +419,45 @@ describe('a build stopped on a passing fault (docs/adr/0038)', () => {
 	});
 });
 
+describe('a Feature with the Go that is still owed its Signal (docs/adr/0024)', () => {
+	// Feature #2, the oldest with the Go, which a run let go of owing `signal`; the Tracker refuses to put the Go on it (`+go`) or take it off (`-go`) while `gate.refuses`
+	function owing(signal: 'human' | 'go', refuse: '+go' | '-go') {
+		const w = world();
+		const logbook = memoryLogbook();
+		noteFor(logbook, '2', w.deps.now)({ kind: 'owed', what: 'signal', why: 'HTTP 502', signal });
+		const gate = { refuses: true };
+		const { addSignal, removeSignal } = w.tracker;
+		const made = (id: string, write: string, make: () => Promise<void>) =>
+			gate.refuses && id === '2' && write === refuse
+				? Promise.reject(new Error('HTTP 502'))
+				: make();
+		w.tracker.addSignal = (id, s) => made(id, `+${s}`, () => addSignal(id, s));
+		w.tracker.removeSignal = (id, s) => made(id, `-${s}`, () => removeSignal(id, s));
+		return { ...w, gate, deps: { ...w.deps, logbook } };
+	}
+
+	it('is not built while the Go that needs a person takes off stays on: it keeps its place, and the next Feature is taken', async () => {
+		const w = owing('human', '-go');
+		await w.tracker.addSignal('2', 'working');
+		expect(await queue(w.deps, true)).toBe(0);
+		expect(w.built).toEqual(['4']);
+		expect(w.trail[0]).toBe('refresh 2');
+		expect(w.tracker.signalsOf('2')).toEqual(['go', 'working', 'human']);
+
+		// once the Tracker takes the Go off, no later tick builds it
+		w.gate.refuses = false;
+		expect(await queue(w.deps, true)).toBe(0);
+		expect(w.built).toEqual(['4']);
+		expect(w.tracker.signalsOf('2')).toEqual(['human']);
+	});
+
+	it('is built while it is owed the Go, which hands it to no person', async () => {
+		const w = owing('go', '+go');
+		expect(await queue(w.deps, true)).toBe(0);
+		expect(w.built).toEqual(['2']);
+	});
+});
+
 describe("the Queue's Standing mirrored to the Tracker's own status, with issueStatus on (docs/adr/0043)", () => {
 	const queued = (w: ReturnType<typeof world>) =>
 		w.tracker.mirrored.map((m) => `${m.id} ${m.standing}`);

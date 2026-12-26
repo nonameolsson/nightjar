@@ -62,6 +62,10 @@ _Avoid_: backlog, drafts, upcoming, icebox
 One of a run's places for work on one **Feature** at a time. A Feature holds one, or one for each **Ticket** building at once when its repo builds a **Frontier** side by side.
 _Avoid_: lane, worker, runner, thread
 
+**Turn**:
+One of a run's places for a command that loads the machine: a **Check**, a **Base run**, a **Proof run** or the **Verifier**'s specs. A **Build** waits for one with its **Slot** kept, and gives it back when the command ends (ADR 0069).
+_Avoid_: check slot, lock, permit, queue position
+
 ### Workflows
 
 **Workflow**:
@@ -185,6 +189,18 @@ _Avoid_: home, dashboard, morning, overview (the Overview is another view)
 **Your move**:
 What a build left to a person. It is **Today**'s first band on `nightjar ui`, and the box at the top of a draft pull request (ADR 0049).
 _Avoid_: to-do, action items, checklist
+
+**Factory page** (the factory):
+The page of `nightjar ui` at `/factory` that shows every Feature on one **Wall**. It is a second structure beside today's page, made to replace it (ADR 0072): not a view in the sidebar, and not a look. It is not the run either, which builds whether the page is open or not.
+_Avoid_: factory view, new look, dashboard, control room
+
+**Wall**:
+The top of the **Factory page**: every Feature as one **Window**, in **Your move** or else in the group of its **Standing**. It is a menu of Features, not a chart, and not the Board, whose **Mats** hold cards.
+_Avoid_: grid, heatmap, board
+
+**Window**:
+One Feature on the **Wall**, which opens it beside the list under the wall. It is butter yellow exactly when the Feature is in **Your move**, and fills as its Tickets are built. It is not a browser's window, and not a Slot, which holds one build.
+_Avoid_: tile, cell, card
 
 **Egg**:
 One Ticket's status mark on the Board: built, building, needs a person, or not started.
@@ -457,9 +473,9 @@ The box a page's **?** button opens: what that page is for, read from the **Arti
 _Avoid_: help, tooltip, Key, legend
 
 **Changelog**:
-`CHANGELOG.md`, shipped with Nightjar: what each release added, improved and fixed, as one **Changelog entry** per **Feature**, newest first (ADR 0057).
+`CHANGELOG.md` and the entry files in `changelog/`, shipped with Nightjar: what each release added, improved and fixed, as one **Changelog entry** per **Feature**, newest first (ADR 0057, ADR 0071).
 _Avoid_: release notes, history, news, what's new
 
 **Changelog entry**:
-One **Feature**'s section of the **Changelog**, written in the Feature's own pull request. It is Unreleased until a release ships it, and never edited after that. `docs/agents/changelog.md` is the rule for writing one.
+One **Feature**'s section of the **Changelog**, written in the Feature's own pull request. In the Nightjar repo it is a file of its own until a release moves it into `CHANGELOG.md`. It is Unreleased until a release ships it, and never edited after that. `docs/agents/changelog.md` is the rule for writing one.
 _Avoid_: changelog item, note, release note, change

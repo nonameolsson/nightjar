@@ -2,7 +2,7 @@
 
 Each surface worked out a Build's end on its own from the same Logbook entries and ledger lines, and they disagreed (#630). The Fleet called a stopped Conflict fix Stopped and Standing ignored it. The Logbook page called every thrown-away Ticket an end. The week counted drafts, faults and hand-backs with no notion of a Build. Several of them found a person's Stop by matching the words "stopped by a person" in a Session's outcome, and found a Pull-check fix or Conflict fix by matching a fault's sentence. So one pure fold, in `src/builds.ts`, now turns a Feature's Logbook entries, its ledger lines and whether a process holds it into its Builds, each with its kind, start, end state and reason. The Fleet, Standing, the Logbook page, the week, the Measures, Stranded and owed writes all read that one answer. The fold reads structure, and the writers record it:
 
-- **Every stop writes a `stopped` entry**, from Ctrl-C at the terminal as from the Fleet's Stop.
+- **Every stop writes a `stopped` entry**, from Ctrl-C at the terminal as from the Fleet's Stop. A Build that ends because a person merged its pull request or closed its Feature writes one too, with `by` saying which (#1356).
 - **A ledger line says how its Session ended** in a field of its own, not only in its outcome's words.
 - **A fault keeps where it happened** (its kind of work and its round) beside the sentence that says so.
 

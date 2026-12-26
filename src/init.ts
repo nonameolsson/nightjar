@@ -1,7 +1,6 @@
 // `nightjar init`: checks the machine first. A repo with a factory.json is not asked again; else it shows what it will write before it writes: on a terminal what it guessed, with one yes or no, and otherwise the answers it asked for. Under --dry-run it stops once that is shown. On a terminal, a new setup goes on to a tour that makes the first Feature, waits for the person to give it the Go, and builds it as `nightjar <id>` does, unless --no-tour; the tour first offers to copy the nightjar plugin's skills into .claude/skills. On GitHub with no Nightjar App, a setup that checks out offers `nightjar app`. --skills only copies the nightjar plugin's skills into .claude/skills.
 import {
 	appendFileSync,
-	cpSync,
 	existsSync,
 	mkdirSync,
 	readdirSync,
@@ -10,12 +9,11 @@ import {
 } from 'node:fs';
 import { homedir, uptime } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
 import type { Adapters, SignalSetup } from './adapters.js';
 import {
-	SECTION_END,
 	appendAgentSection,
+	byHandLine,
 	planAgentSection,
 	planSectionUpdate,
 	writeSectionUpdate,
@@ -64,6 +62,8 @@ import { appSetting } from './person-config.js';
 import { heldRun } from './run-lock.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
+import { copyName, copySkill, SKILLS } from './skill-copies.js';
+import { runningRelease } from './stamp.js';
 import { pidAlive } from './status-reader.js';
 import { clackPrompter, type Prompter } from './prompter.js';
 import { recap } from './recap.js';
@@ -995,25 +995,6 @@ function showSectionDiff(update: Extract<SectionUpdate, { kind: 'rewrite' }>, le
 	for (const line of update.diff) console.log(`  ${DIFF_MARK[line.op]} ${line.text}`);
 }
 
-// why a section a person edited is left as it is, and how to update it by hand
-function byHandLine(update: Extract<SectionUpdate, { kind: 'by-hand' }>, dryRun: boolean): string {
-	const { file, standing } = update;
-	const why =
-		standing.kind === 'edited'
-			? `its Nightjar section was edited since release ${standing.release ?? ''} wrote it`
-			: standing.unmarked === 'no-end'
-				? `its Nightjar section has lost its end marker (\`${SECTION_END}\`), so it cannot be told from an edited one`
-				: 'its Nightjar section records no release or hash, so it cannot be told from an edited one';
-	const current = dryRun
-		? 'the current section, as follows:'
-		: 'the current section, which `nightjar init --dry-run` prints';
-	const span =
-		standing.unmarked === 'no-end'
-			? 'the section, from the begin marker to where it ends,'
-			: 'the text from the begin marker to the end marker';
-	return `${dryRun ? 'would leave' : 'left'} ${file} as it is: ${why}; to update it by hand, replace ${span} with ${current}`;
-}
-
 const SECTION_UPDATE_QUESTION = (file: string) => `Update the Nightjar section in ${file}?`;
 
 // With a factory.json there already: brings an untouched, older Nightjar section in the agent file up to the current text, after showing the diff, and asks first at a terminal; leaves an edited one alone with a line on how to update it by hand; says nothing of a file with no section or a current one.
@@ -1025,7 +1006,7 @@ async function updateNightjarSection(
 	const update = planSectionUpdate(root, config);
 	if (update.kind === 'none') return;
 	if (update.kind === 'by-hand') {
-		say(byHandLine(update, false));
+		say(byHandLine(update, 'left', 'the current section, which `nightjar init --dry-run` prints'));
 		return;
 	}
 	showSectionDiff(update, 'init would update');
@@ -1037,9 +1018,7 @@ async function updateNightjarSection(
 		}
 	}
 	writeSectionUpdate(root, update);
-	say(
-		`updated the Nightjar section in ${update.file} to release ${releaseOf(packageVersion()) ?? packageVersion()}`
-	);
+	say(`updated the Nightjar section in ${update.file} to release ${runningRelease()}`);
 }
 
 // A dry run's word on an older section: the diff it would apply, or the current section to copy from where it would leave it. That section is printed as it is, not indented, so a person who pastes it in gets a section whose text still matches its hash.
@@ -1047,7 +1026,7 @@ function showDryRunUpdate(root: string, config: Pick<Config, 'tracker' | 'signal
 	const update = planSectionUpdate(root, config);
 	if (update.kind === 'rewrite') showSectionDiff(update, 'would update');
 	else if (update.kind === 'by-hand') {
-		say(byHandLine(update, true));
+		say(byHandLine(update, 'would leave', 'the current section, as follows:'));
 		for (const line of update.section.trimEnd().split('\n')) console.log(line);
 	}
 }
@@ -1707,25 +1686,16 @@ function parseInitArgs(argv: readonly string[]): InitArgs | string {
 	return { skills, yes, dryRun, noTour, useApiKey, flags };
 }
 
-// the nightjar plugin's skills, each copied as nightjar-<folder> so the copy is named as in the plugin's /nightjar:<folder>
-const SHIPPED_SKILLS = fileURLToPath(new URL('../plugin/nightjar/skills/', import.meta.url));
-const SKILLS = ['setup', 'feature', 'diagnose'];
-
 // Copies the nightjar plugin's skills into the root's .claude/skills, saying what became of each; one that is there is kept as it is.
 function copySkills(root: string): void {
-	const target = join(root, '.claude', 'skills');
-	mkdirSync(target, { recursive: true });
+	mkdirSync(join(root, '.claude', 'skills'), { recursive: true });
 	for (const folder of SKILLS) {
-		const name = `nightjar-${folder}`;
-		if (existsSync(join(target, name))) {
-			say(`kept the skill ${name}: it is in .claude/skills already`);
-			continue;
-		}
-		cpSync(join(SHIPPED_SKILLS, folder), join(target, name), { recursive: true });
-		// a skill is named as its folder
-		const skill = join(target, name, 'SKILL.md');
-		writeFileSync(skill, readFileSync(skill, 'utf8').replace(/^(---\nname: )\S+/, `$1${name}`));
-		say(`installed the skill ${name} in .claude/skills`);
+		const name = copyName(folder);
+		say(
+			copySkill(root, folder)
+				? `installed the skill ${name} in .claude/skills`
+				: `kept the skill ${name}: it is in .claude/skills already`
+		);
 	}
 }
 

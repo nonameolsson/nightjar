@@ -33,8 +33,8 @@ jobs:
       - run: npm version "${TAG#v}" --no-git-tag-version --allow-same-version
       - run: npm ci
       - run: npm run check
-      # The package ships CHANGELOG.md, and `nightjar ui` marks New the entries of a release newer than the one a browser last saw: so the tag's unreleased entries are stamped with this version before they are published.
-      # The anchors are listed first and kept, as the last step stamps the same ones on main and writes the notes from them. After the check, which would fail a stamp on a branch; a prerelease stamps nothing.
+      # The package ships CHANGELOG.md and changelog/, and `nightjar ui` marks New the entries of a release newer than the one a browser last saw: so the tag's unreleased entries are stamped with this version before they are published. A stamp moves an entry from its file in changelog/ into CHANGELOG.md and deletes the file.
+      # The anchors are listed first and kept, as the last step stamps the same ones on main and writes the notes from them. After the check, which would fail a stamp on a branch; a prerelease stamps and moves nothing.
       - name: Stamp the Changelog
         run: |
           npm run --silent changelog:release -- --unreleased > "$RUNNER_TEMP/anchors.json"
@@ -49,7 +49,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       # Record the released version on main (pushes with the RELEASE_DEPLOY_KEY deploy key, which the Main ruleset lets bypass),
       # with the release's surface in docs/articles/reference/released.json, and the reference Articles marking what it lacks as Unreleased.
-      # The same commit stamps `Version:` into the CHANGELOG.md entries the tag held with none, as "Stamp the Changelog" did before publishing (a prerelease stamps nothing), and every release's notes open with those entries.
+      # The same commit stamps `Version:` into the Changelog entries the tag held with none, moving those in changelog/ into CHANGELOG.md, as "Stamp the Changelog" did before publishing (a prerelease stamps nothing), and every release's notes open with those entries.
       - name: Bump package.json on main
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,5 +86,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add CHANGELOG.md docs/articles/reference/released.json docs/articles/reference/*.md
+          # -a takes in the entry files the stamp deleted from changelog/
           git commit -am "Release ${TAG#v}"
           git push origin main

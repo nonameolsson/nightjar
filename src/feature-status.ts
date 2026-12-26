@@ -4,6 +4,7 @@ import { causeMove, causeWords, type Cause, type HandBackStep } from './cause.js
 import type { Figures, SmoothRow, StoryRow } from './feature-summary.js';
 import type { LogbookEntry } from './logbook.js';
 import { handedForReview } from './review-choices.js';
+import { STOPPED_BY_A_PERSON } from './standing.js';
 import type { OpenIssue, ReviewRounds } from './status-shape.js';
 import {
 	atFeedbackLimit,
@@ -57,6 +58,8 @@ export interface PageKnows {
 	readonly asks?: boolean | undefined;
 	// what the person did on the last hand-back's steps
 	readonly settled?: Settled | undefined;
+	// the last Build was handed back for a merge conflict, and the Code host has since said the pull request no longer has it
+	readonly conflictGone?: boolean | undefined;
 	// the pull request, as the Code host was last read; left out while the page has not read its state
 	readonly pull?:
 		| {
@@ -526,6 +529,19 @@ export function statusOf(o: StatusInput): FeatureStatus | null {
 		};
 	if (last === undefined) return null;
 	const settled = page.go === 'on' ? TAB_EMPTY.on : TAB_EMPTY.settled;
+	// the hand-back asked for a conflict that is gone, so it says that in the hand-back's place, with no move to make on the conflict
+	if (page.conflictGone === true && last.state === 'handedBack')
+		return {
+			mark: 'done',
+			headline: 'No conflict now',
+			why: 'Its pull request no longer conflicts with its base branch.',
+			move: linkable(o.pullUrl)
+				? { kind: 'pull', words: pullWords('Open', o.pullUrl), url: o.pullUrl }
+				: null,
+			after: NOTHING,
+			...none,
+			settled
+		};
 	// a run that took it ended without an outcome: it waits on the person, whatever its last entry says
 	if (page.stranded !== undefined && last.state !== 'building')
 		return {
@@ -557,7 +573,11 @@ export function statusOf(o: StatusInput): FeatureStatus | null {
 			return {
 				mark: 'handed',
 				headline: `Stopped${at}`,
-				why: 'A person stopped its last Build.',
+				// a merge or a close that ended the Build is its reason, and no person stopped it
+				why:
+					last.reason === null || last.reason === STOPPED_BY_A_PERSON
+						? 'A person stopped its last Build.'
+						: closed(`Its last Build ended${because(last.reason)}`),
 				...goNext(page, goOnWords(page)),
 				...none,
 				settled

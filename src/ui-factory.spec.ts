@@ -1,0 +1,2262 @@
+// The factory page over a stand-in Tracker and Code host: its bar, headline, wall, list and open Feature, and its script in a simulated DOM.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Window } from 'happy-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MORPH_SCRIPT } from './browser-script.js';
+import { featureMarker } from './build.js';
+import { CAUSES } from './cause.js';
+import { FakeCodeHost } from './fakes/code-host.js';
+import { ownLogin } from './fakes/login.js';
+import { FakeTracker } from './fakes/tracker.js';
+import { fileSpend, ledgerPath } from './ledger.js';
+import { fileLogbook, type Decision } from './logbook.js';
+import { readFactory } from './status-reader.js';
+import { StatusFile } from './status.js';
+import type { GuardedChange } from './guarded-change.js';
+import { readLogbook } from './logbook-reader.js';
+import { repoLine } from './repo-line.js';
+import type { HandBackStep, OpenIssue } from './status-shape.js';
+import { recordSent, sentReplies } from './ui-reply.js';
+import { drawFactory, logbookMain, renderPanels, startUi } from './ui.js';
+import { factoryMain } from './ui-factory.js';
+import { NO_LINKS, type Links } from './ui-links.js';
+import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
+import { SHELF_MAX } from './tracker.js';
+import { readUpcoming, type TrackerLists } from './ui-tracker.js';
+import { factoryAsk, wallOf } from './ui-wall.js';
+
+// the machine's own Claude login and its Pause never reach a page
+ownLogin();
+const at = new Date(Date.UTC(2026, 10, 10, 9, 0));
+const minutesAgo = (m: number) => new Date(at.getTime() - m * 60_000).toISOString();
+let root: string;
+beforeEach(() => {
+	root = mkdtempSync(join(tmpdir(), 'nightjar-factory-'));
+});
+afterEach(() => {
+	rmSync(root, { recursive: true, force: true });
+});
+
+// #1 needs info, #2 is a draft handed back for its Review, #3 a plain draft, #4 has the Go, #5 and #6 are on the Shelf
+function tracker(): FakeTracker {
+	return new FakeTracker('ann', () => at)
+		.add({ id: '1', title: 'Audit <log>', assignees: ['ann'], signals: ['needsInfo'] })
+		.add({ id: '2', title: 'Reports', assignees: ['ann'], signals: ['human'] })
+		.add({ id: '3', title: 'Alerts', assignees: ['ann'] })
+		.add({ id: '4', title: 'Saved filters', assignees: ['ann'], signals: ['go'] })
+		.add({ id: '5', title: 'Exports', assignees: ['ann'] })
+		.add({ id: '6', title: 'Invites', assignees: ['ann'] });
+}
+
+const drafts = (...features: string[]) => pulls(features);
+const mergedPull = (feature: string) => pulls([feature], true);
+async function pulls(features: readonly string[], merged = false): Promise<PullsView> {
+	const host = new FakeCodeHost();
+	for (const feature of features) {
+		const pull = await host.createDraft({
+			title: `Feature ${feature}`,
+			head: `factory/${feature}-x`,
+			base: 'main',
+			body: `Nightjar built #${feature}.\n\n${featureMarker(feature)}`
+		});
+		fileLogbook(root).write({
+			at: minutesAgo(60),
+			feature,
+			kind: 'pullOpened',
+			url: pull.url,
+			created: true
+		});
+		if (merged) host.merge(pull, minutesAgo(30));
+	}
+	const watch = watchPulls({
+		root,
+		codeHost: () => Promise.resolve(host),
+		onLists: () => new Set(features),
+		changed: () => {},
+		every: () => () => {},
+		now: () => at
+	});
+	await watch.looking();
+	watch.stop();
+	return pullsView(root, watch.known(), at);
+}
+
+const read = async (t: FakeTracker, when = at): Promise<TrackerLists> => ({
+	last: await readUpcoming({ tracker: t, person: 'ann' }, () => when),
+	fault: null
+});
+const seen = () => readFactory(root, { now: () => at, alive: () => true });
+const links: Links = {
+	...NO_LINKS,
+	tracker: 'GitHub',
+	issue: (id) => (/^\d+$/.test(id) ? `https://github.com/o/app/issues/${id}` : null)
+};
+// `query` is what the page's address asks for; `writes`: the server's page takes a Go and a call, as it does with a Tracker it may write to; `given`: the Features it gave the Go
+const factory = (
+	lists?: TrackerLists,
+	code?: PullsView,
+	query = '',
+	writes = true,
+	given: ReadonlySet<string> = new Set(),
+	// what else the server's page takes: a pick on an Open issue, and the change to a guarded file
+	more: Partial<Parameters<typeof drawFactory>[6]> = {},
+	// the Tracker's own list of the person's issues
+	issues: string | null = null
+) =>
+	drawFactory(
+		root,
+		seen(),
+		{ ...links, issues },
+		lists,
+		true,
+		code,
+		{ repos: [], now: at, actions: writes, given, ...more },
+		factoryAsk(new URLSearchParams(query))
+	);
+
+const status = () =>
+	new StatusFile({
+		path: join(root, '.factory', 'status.json'),
+		spend: fileSpend(ledgerPath(root)),
+		now: () => at,
+		pid: 42,
+		dailyUsd: 8
+	});
+function building(feature: string, title: string, states: readonly ('built' | 'waiting')[]): void {
+	status().doing({
+		kind: 'building',
+		feature,
+		title,
+		ticket: null,
+		step: 'build',
+		round: 0,
+		rounds: 0,
+		session: 's-1',
+		startedAt: minutesAgo(5),
+		featureStartedAt: minutesAgo(9),
+		tickets: states.map((state, i) => ({
+			id: `t${String(i)}`,
+			title: `Ticket ${String(i)}`,
+			state
+		}))
+	});
+}
+
+// a page of the factory in a simulated DOM
+const documentOf = (markup: string) => {
+	const window = new Window({ url: 'http://127.0.0.1/factory' });
+	window.document.write(markup);
+	return window.document;
+};
+type Doc = ReturnType<typeof documentOf>;
+// each group as a screen reader meets it: its name, and the words of each link in it
+const groupsOf = (doc: Doc) =>
+	[...doc.querySelectorAll('.fy-wall [role="group"]')].map((g) => ({
+		name: doc.getElementById(g.getAttribute('aria-labelledby') ?? '')?.textContent,
+		windows: [...g.querySelectorAll('li > a')].map((a) =>
+			[...a.children]
+				.filter((c) => c.getAttribute('aria-hidden') !== 'true')
+				.map((c) => c.textContent)
+				.join('')
+		)
+	}));
+
+// what the page marks as listed or open, on the wall and in the list
+const marksOf = (doc: Doc) =>
+	[...doc.querySelectorAll('.fy-wall [aria-current], .fy-list [aria-current]')].map((a) => a.id);
+// each part of the list: its name, and the words of each row
+const listOf = (doc: Doc) =>
+	[...doc.querySelectorAll('.fy-list .fy-rows')].map((ul) => ({
+		name: ul.parentElement?.querySelector('h3')?.textContent,
+		rows: [...ul.querySelectorAll('.fy-row')].map((r) => wordsOf(r))
+	}));
+const wordsOf = (el: { textContent: string } | null | undefined) =>
+	(el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+const openOf = (doc: Doc) => {
+	const pane = doc.getElementById('open');
+	return {
+		heading: wordsOf(pane?.querySelector('h2')),
+		at: wordsOf(pane?.querySelector('.fy-at')),
+		links: [...(pane?.querySelectorAll('.fy-links a') ?? [])].map((a) => [
+			a.textContent,
+			a.getAttribute('href')
+		])
+	};
+};
+
+describe('the factory', () => {
+	it('links back to today’s page in one press, and to every page it does not replace yet', async () => {
+		const doc = documentOf(factory(await read(tracker())).page());
+		expect(doc.querySelector('.fy-bar > a.fy-back')?.getAttribute('href')).toBe('/');
+		expect(
+			[...doc.querySelectorAll('nav[aria-label="Pages"] a')].map((a) => [
+				a.textContent,
+				a.getAttribute('href')
+			])
+		).toEqual([
+			['Measures', '/#measures'],
+			['Survey', '/#survey'],
+			['Workflows', '/workflows'],
+			['Settings', '/settings'],
+			['Changelog', '/changelog'],
+			['Fleet', '/#fleet'],
+			['Handbook', '/handbook']
+		]);
+		// a phone has them behind one Menu button: a popover, which the browser opens by keyboard, closes with Escape and gives the focus back from
+		const pages = doc.getElementById('fy-pages');
+		expect(pages?.getAttribute('popover')).toBe('');
+		const menu = doc.querySelector('button.fy-menu');
+		expect([menu?.textContent, menu?.getAttribute('popovertarget')]).toEqual(['Menu', 'fy-pages']);
+		// the button comes right before its pages, so Tab goes from one into the other
+		expect(menu?.nextElementSibling).toBe(pages);
+		// whose factory it is is read before them, the repo right after the name, as a phone shows it under it
+		expect([...(doc.querySelector('.fy-bar')?.children ?? [])].map((c) => c.className)).toEqual([
+			'fy-whose',
+			'fy-back',
+			'fy-menu',
+			'fy-pages'
+		]);
+		expect(doc.querySelector('.fy-whose > .fy-name + .fy-repo')).not.toBeNull();
+		// the skip link comes first and goes to the content
+		expect(doc.querySelector('body > :first-child')?.getAttribute('href')).toBe('#factory');
+	});
+
+	it('reads as named groups of links, each with its Feature’s title and state', async () => {
+		building('7', 'Imports', ['built', 'waiting', 'waiting']);
+		const doc = documentOf(factory(await read(tracker()), await drafts('2', '3')).page());
+		expect(groupsOf(doc)).toEqual([
+			{
+				name: 'Your move 2',
+				windows: [
+					'Audit <log> #1. Your move: Cause unknown',
+					'Reports #2. Your move: Cause unknown'
+				]
+			},
+			{ name: 'Building 1', windows: ['Imports #7. Building, 1 of 3 Tickets built'] },
+			{ name: 'Pull request 1', windows: ['Alerts #3. Pull request, draft'] },
+			{ name: 'Queue 1', windows: ['Saved filters #4. Queue, number 1'] },
+			{
+				name: 'Shelf 2',
+				windows: ['Invites #6. Shelf, no Go yet', 'Exports #5. Shelf, no Go yet']
+			},
+			{ name: 'Merged 0', windows: [] }
+		]);
+		expect(doc.getElementById('win-5')?.getAttribute('href')).toBe(
+			'/factory?group=shelf&feature=5'
+		);
+	});
+
+	it('says the same number as Today, a handed-back pull request in it, in the headline and on Your move', async () => {
+		const lists = await read(tracker());
+		const code = await drafts('2', '3');
+		const doc = documentOf(factory(lists, code).page());
+		const today = renderPanels(root, seen(), NO_LINKS, lists, false, undefined, code, {
+			repos: [],
+			now: at
+		});
+		expect(doc.querySelector('h1')?.textContent).toBe('2 Features need you');
+		expect(doc.querySelector('#group-yours b')?.textContent).toBe('2');
+		expect(today).toContain('<h2 id="band-yours">Your move</h2><i class="tally">2</i>');
+		expect(today).toMatch(/your move<\/span> <b data-moves="2">2<\/b>/);
+	});
+
+	it('makes a window butter in Your move alone, and gives each window a shape and words', async () => {
+		building('7', 'Imports', ['built']);
+		const doc = documentOf(factory(await read(tracker()), await drafts('2', '3')).page());
+		const butter = [...doc.querySelectorAll('[data-window="yours"]')];
+		expect(butter.map((w) => w.id)).toEqual(['win-1', 'win-2']);
+		expect(butter.every((w) => w.closest('[data-group="yours"]') !== null)).toBe(true);
+		for (const w of doc.querySelectorAll('.fy-win')) {
+			expect(w.querySelector('.fy-mark'), w.id).not.toBeNull();
+			expect(w.getAttribute('data-window')).toBe(
+				w.closest('[data-group]')?.getAttribute('data-group')
+			);
+		}
+	});
+
+	it.each([
+		[[], null, 'no Ticket planned yet'],
+		[['waiting', 'waiting'], '0%', '0 of 2 Tickets built'],
+		[['built', 'waiting'], '50%', '1 of 2 Tickets built'],
+		[['built', 'built'], '100%', '2 of 2 Tickets built']
+	] as const)(
+		'fills a building window with its Tickets %j to %s',
+		async (states, height, words) => {
+			building('7', 'Imports', states);
+			const win = documentOf(factory(await read(tracker())).page()).getElementById('win-7');
+			const fill = win?.querySelector('.fy-fill')?.getAttribute('style') ?? null;
+			expect(fill).toBe(height === null ? null : `block-size:${height}`);
+			expect(win?.querySelector('.fy-cap')?.textContent).toBe(`Imports #7. Building, ${words}`);
+			if (height !== null)
+				expect(win?.querySelector('.fy-built')?.textContent).toBe(
+					words.replace(/ of (\d).*/, '/$1')
+				);
+		}
+	);
+
+	it('shows 12 windows of the Shelf and how many more, and lists them all under the wall for the address that names it', async () => {
+		const t = tracker();
+		for (let i = 0; i < 40; i++)
+			t.add({ id: String(100 + i), title: `Idea ${String(i)}`, assignees: ['ann'] });
+		const lists = await read(t);
+		const doc = documentOf(factory(lists).page());
+		const shelf = doc.querySelector('[data-group="shelf"]');
+		const total = Number(doc.querySelector('#group-shelf b')?.textContent);
+		expect(total).toBe(43);
+		expect(shelf?.querySelectorAll('.fy-win')).toHaveLength(12);
+		const more = doc.getElementById('more-shelf');
+		expect(more?.textContent).toBe('and 31 more in Shelf');
+		// a group is looked through with the open Feature left open
+		expect(more?.getAttribute('href')).toBe('/factory?group=shelf&feature=1');
+		expect(doc.getElementById('name-shelf')?.getAttribute('href')).toBe(
+			'/factory?group=shelf&feature=1'
+		);
+
+		const opened = documentOf(factory(lists, undefined, 'group=shelf&feature=5').page());
+		expect(opened.getElementById('list-name')?.textContent).toBe('Shelf: 43 Features');
+		expect(opened.querySelectorAll('.fy-rows > li')).toHaveLength(43);
+		expect(marksOf(opened)).toEqual(['name-shelf', 'row-5']);
+		// its window is among those not shown, which the "and N more" says
+		expect(opened.getElementById('win-5')).toBeNull();
+		expect(opened.getElementById('more-shelf')?.textContent).toBe(
+			'and 31 more in Shelf, the open Feature among them'
+		);
+	});
+
+	it('shows all 40 windows of a Your move of 40', async () => {
+		const t = new FakeTracker('ann', () => at);
+		for (let i = 1; i <= 40; i++)
+			t.add({
+				id: String(i),
+				title: `Ask ${String(i)}`,
+				assignees: ['ann'],
+				signals: ['needsInfo']
+			});
+		const doc = documentOf(factory(await read(t)).page());
+		expect(doc.querySelectorAll('[data-group="yours"] .fy-win')).toHaveLength(40);
+		expect(doc.getElementById('more-yours')).toBeNull();
+		expect(doc.querySelector('h1')?.textContent).toBe('40 Features need you');
+	});
+
+	it('keeps the last answer of a Tracker it cannot read, and says how old it is', async () => {
+		const { last } = await read(tracker(), new Date(at.getTime() - 12 * 60_000));
+		const lists = { last, fault: { at: at.toISOString(), why: 'connect ECONNREFUSED' } };
+		const doc = documentOf(factory(lists).page());
+		expect(doc.querySelector('.fy-age')?.textContent).toBe(
+			'The wall shows the Tracker’s last answer, from 12m ago.'
+		);
+		expect(doc.querySelector('.fy-reads summary')?.textContent).toContain(
+			'Could not read the Tracker since'
+		);
+		expect(doc.getElementById('win-1')).not.toBeNull();
+		// a read that works says no age
+		expect(factory({ last, fault: null }).main()).not.toContain('fy-age');
+	});
+
+	it('says that there is no Feature at all, that nothing needs the person, and what it does not know', async () => {
+		const lists = await read(new FakeTracker('ann', () => at));
+		const empty = factoryMain({
+			wall: wallOf(
+				{
+					waiting: [],
+					waitingRead: true,
+					trackerCannotList: false,
+					building: [],
+					pull: [],
+					queue: [],
+					shelf: [],
+					shelfTotal: 0,
+					shelfCannotList: false,
+					merged: []
+				},
+				{ known: true, notBuilding: [], gap: null }
+			),
+			ask: { group: null, feature: null, find: null, after: [] },
+			opened: () => undefined,
+			links,
+			run: 'idle',
+			building: 0,
+			tracker: lists,
+			now: at
+		});
+		expect(empty).toContain('<h1>Nothing needs you</h1>');
+		expect(empty).toContain('No Feature yet.');
+		expect(empty).toContain('Nightjar is on, and nothing is building.');
+		expect(empty).not.toContain('role="group"');
+		// off, with no Tracker to read
+		const off = documentOf(factory().page());
+		expect(off.querySelector('h1')?.textContent).toBe('What needs you is not known yet');
+		expect(off.querySelector('.fy-run')?.textContent).toBe(
+			'Nightjar is off, so nothing is built until you start it.'
+		);
+		expect(off.querySelector('[data-group="queue"] .fy-note')?.textContent).toBe(
+			'not known while Nightjar is off'
+		);
+	});
+
+	it('has the nightjar awake only while a run builds, and says the same in words', async () => {
+		const lists = await read(tracker());
+		expect(factory(lists).main()).toContain('<i class="fy-bird" aria-hidden="true">');
+		building('7', 'Imports', ['built']);
+		expect(factory(lists).main()).toContain('<i class="fy-bird" data-awake aria-hidden="true">');
+		expect(factory(lists).main()).toContain('Nightjar is building 1 Feature.');
+	});
+
+	it('wears Dusk 2 before any script runs', async () => {
+		expect(factory(await read(tracker())).page()).toContain(
+			'<html lang="en" data-look="dusk2" data-holds-look>'
+		);
+	});
+});
+
+describe('the list of the factory', () => {
+	const handed = (feature: string, cause: (typeof CAUSES)[number]) =>
+		status().happened({
+			kind: 'needs-info',
+			feature,
+			ticket: null,
+			why: `Stopped over ${cause}.`,
+			cause
+		});
+
+	it('shows Your move on arrival, in Today’s Cause families and order, with its first Feature open', async () => {
+		const t = tracker();
+		for (const [id, title, cause] of [
+			['11', 'Search', 'question'],
+			['12', 'Import', 'check'],
+			['13', 'Alarms', 'tripwire']
+		] as const) {
+			t.add({ id, title, assignees: ['ann'], signals: ['needsInfo'] });
+			handed(id, cause);
+		}
+		const lists = await read(t);
+		const doc = documentOf(factory(lists).page());
+		expect(doc.getElementById('list-name')?.textContent).toBe('Your move: 5 Features');
+		expect(listOf(doc)).toEqual([
+			{ name: 'Held for safety', rows: ['Alarms #13 Tripwire'] },
+			{ name: 'Answer or decide', rows: ['Search #11 Question to answer'] },
+			{ name: 'Fix the code', rows: ['Import #12 Check failed'] },
+			{ name: 'Cause unknown', rows: ['Audit <log> #1 Cause unknown', 'Reports #2 Cause unknown'] }
+		]);
+		expect(marksOf(doc)).toEqual(['name-yours', 'win-13', 'row-13']);
+		expect(doc.getElementById('open')?.getAttribute('data-open')).toBe('13');
+		// Today has the same families in the same order
+		const today = renderPanels(root, seen(), links, lists, true);
+		const families = [...today.matchAll(/<h3 id="family-[^"]*"><i[^>]*><\/i>([^<]*)/g)].map((m) =>
+			m[1]?.trim()
+		);
+		expect(listOf(doc).map((p) => p.name)).toEqual(families);
+	});
+
+	it('lists the group an address names and opens its Feature, and marks both on the wall and in the list', async () => {
+		const lists = await read(tracker());
+		const marks = (query: string) => {
+			const doc = documentOf(factory(lists, undefined, query).page());
+			return [doc.getElementById('list-name')?.textContent, ...marksOf(doc)];
+		};
+		// a window, a row, a group's name
+		expect(marks('group=queue&feature=4')).toEqual([
+			'Queue: 1 Feature',
+			'name-queue',
+			'win-4',
+			'row-4'
+		]);
+		expect(marks('group=shelf&feature=4')).toEqual(['Shelf: 3 Features', 'win-4', 'name-shelf']);
+		expect(marks('group=merged&feature=4')[0]).toBe('Merged');
+		const doc = documentOf(factory(lists).page());
+		expect(doc.getElementById('row-2')?.getAttribute('href')).toBe(
+			'/factory?group=yours&feature=2'
+		);
+	});
+
+	it('finds a Feature by title or number in every group, and says so when it finds none', async () => {
+		const lists = await read(tracker());
+		const code = await drafts();
+		const found = (words: string) =>
+			documentOf(factory(lists, code, `find=${encodeURIComponent(words)}`).page());
+		const doc = found('it');
+		expect(doc.getElementById('list-name')?.textContent).toBe('2 Features found');
+		expect(listOf(doc)).toEqual([
+			{ name: 'Your move', rows: ['Audit <log> #1 Cause unknown'] },
+			{ name: 'Shelf', rows: ['Invites #6 Shelf, no Go yet'] }
+		]);
+		expect(doc.getElementById('find')?.getAttribute('value')).toBe('it');
+		// a row found keeps the search as it opens
+		expect(doc.getElementById('row-6')?.getAttribute('href')).toBe(
+			'/factory?group=yours&feature=6&find=it'
+		);
+		expect(listOf(found('#4'))).toEqual([
+			{ name: 'Queue', rows: ['Saved filters #4 Queue, number 1'] }
+		]);
+		const none = found('<nothing>');
+		expect(none.getElementById('list-name')?.textContent).toBe('0 Features found');
+		expect([...none.querySelectorAll('.fy-empty')].map(wordsOf)).toEqual([
+			'No Feature matches “<nothing>”.'
+		]);
+	});
+
+	it('says which lists a search could not look through, whether or not it found some', async () => {
+		const { last } = await read(tracker());
+		if (last === null) throw new Error('the Tracker gave no answer');
+		const lists = { last: { ...last, shelf: null }, fault: null };
+		const skipped =
+			'Not searched: Shelf (not available from this Tracker), Merged (not available from this Code host).';
+		const said = (words: string) => {
+			const doc = documentOf(factory(lists, undefined, `find=${words}`).page());
+			return [
+				doc.getElementById('list-name')?.textContent,
+				...[...doc.querySelectorAll('.fy-empty')].map(wordsOf)
+			];
+		};
+		expect(said('invites')).toEqual([
+			'0 Features found in what is read',
+			'No Feature the page has read matches “invites”.',
+			skipped
+		]);
+		expect(said('audit')).toEqual(['1 Feature found in what is read', skipped]);
+		// nothing is known of a list while the page reads no Tracker
+		const off = documentOf(factory(undefined, undefined, 'find=audit').page());
+		expect(wordsOf(off.querySelector('.fy-list > :last-child'))).toContain(
+			'Queue (not known while Nightjar is off)'
+		);
+	});
+
+	it('says how many Features of a cut Shelf a search did not look through, with a link to the Tracker', async () => {
+		const t = tracker();
+		for (let i = 0; i < SHELF_MAX; i++)
+			t.add({ id: String(100 + i), title: `Idea ${String(i)}`, assignees: ['ann'] });
+		const issues = 'https://github.com/o/app/issues';
+		const lists = await read(t);
+		const shown = factory(lists, await drafts(), 'find=exports', true, new Set(), {}, issues);
+		const doc = documentOf(shown.page());
+		expect([...doc.querySelectorAll('.fy-empty')].map(wordsOf)).toEqual([
+			'No Feature the page has read matches “exports”.',
+			'Not searched: 3 more in Shelf on the Tracker.'
+		]);
+		expect(doc.querySelector('.fy-empty > a')?.getAttribute('href')).toBe(issues);
+	});
+
+	it('says that a search did not look through a title not read, nor the items no run will build', async () => {
+		building('7', '', []);
+		const { last } = await read(tracker());
+		if (last === null) throw new Error('the Tracker gave no answer');
+		const lists = { last: { ...last, notBuilding: { unread: 'refused' } }, fault: null };
+		const doc = documentOf(factory(lists, await drafts(), 'find=imports').page());
+		expect([...doc.querySelectorAll('.fy-empty')].map(wordsOf)).toEqual([
+			'No Feature the page has read matches “imports”.',
+			'Could not read which items with the Go will not build: refused',
+			'Not searched: 1 title not read yet.'
+		]);
+	});
+
+	it('never says that a pull request known only from a Logbook is ready to read', async () => {
+		await drafts('3');
+		const t = new FakeTracker('ann', () => at).add({
+			id: '3',
+			title: 'Alerts',
+			assignees: ['ann']
+		});
+		const doc = documentOf(factory(await read(t)).page());
+		expect(listOf(doc)).toEqual([
+			{
+				name: 'Pull requests not read yet',
+				rows: ['Alerts #3 Pull request, its state is not read yet']
+			}
+		]);
+		expect(wordsOf(doc.getElementById('open'))).not.toContain('ready to read');
+	});
+
+	it('tells two Features of two repos with the same number apart, and opens each its own', async () => {
+		const t = new FakeTracker('ann', () => at)
+			.add({ id: '12', title: 'Here', assignees: ['ann'] })
+			.add({ id: 'o/other#12', title: 'There', assignees: ['ann'] });
+		const lists = await read(t);
+		const doc = documentOf(factory(lists, undefined, 'group=shelf').page());
+		expect(listOf(doc)[0]?.rows.sort()).toEqual([
+			'Here #12 Shelf, no Go yet',
+			'There o/other#12 Shelf, no Go yet o/other'
+		]);
+		for (const [id, title] of [
+			['12', 'Here'],
+			['o/other#12', 'There']
+		] as const) {
+			const href = doc.getElementById(`row-${id}`)?.getAttribute('href') ?? '';
+			const opened = documentOf(factory(lists, undefined, href.split('?')[1]).page());
+			expect(openOf(opened).heading).toBe(title);
+			expect(marksOf(opened)).toEqual(['name-shelf', `win-${id}`, `row-${id}`]);
+		}
+	});
+
+	it('names the repo a `**Repo:**` line gives a Feature, on the Shelf, in the Queue and in Your move alike', async () => {
+		const body = repoLine('o/other');
+		const t = new FakeTracker('ann', () => at)
+			.add({ id: '1', title: 'Asks', body, assignees: ['ann'], signals: ['needsInfo'] })
+			.add({ id: '2', title: 'Waits', body, assignees: ['ann'], signals: ['go'] })
+			.add({ id: '3', title: 'Idea', body, assignees: ['ann'] })
+			.add({ id: '4', title: 'Here', assignees: ['ann'] });
+		const lists = await read(t);
+		const doc = documentOf(factory(lists, undefined, 'group=shelf').page());
+		expect(listOf(doc)[0]?.rows.sort()).toEqual([
+			'Here #4 Shelf, no Go yet',
+			'Idea #3 Shelf, no Go yet o/other'
+		]);
+		const repoAt = (id: string) => doc.querySelector(`#win-${id} .fy-short`)?.textContent;
+		expect(['1', '2', '3', '4'].map(repoAt)).toEqual(['other', 'other', 'other', undefined]);
+	});
+
+	it('names what is building and which pull requests are ready to read, with nothing in Your move', async () => {
+		building('7', 'Imports', ['built']);
+		const t = new FakeTracker('ann', () => at).add({
+			id: '3',
+			title: 'Alerts',
+			assignees: ['ann']
+		});
+		const doc = documentOf(factory(await read(t), await drafts('3')).page());
+		expect(doc.querySelector('.fy-empty')?.textContent).toBe('Nothing needs you.');
+		expect(listOf(doc)).toEqual([
+			{ name: 'Building now', rows: ['Imports #7 Building, 1 of 1 Ticket built'] },
+			{ name: 'Pull requests ready to read', rows: ['Alerts #3 Pull request, draft'] }
+		]);
+		// the page says it is done, and the same two things beside the list
+		expect(openOf(doc).heading).toBe('Nothing waits on you');
+		expect(
+			[...doc.querySelectorAll('#open .fy-rest')].map((p) => [
+				p.querySelector('h3')?.textContent,
+				...[...p.querySelectorAll('a')].flatMap((a) => [a.textContent, a.getAttribute('href')])
+			])
+		).toEqual([
+			['Building now', 'Imports #7', '/factory?feature=7'],
+			['Pull requests ready to read', 'Alerts #3', '/factory?feature=3']
+		]);
+		// an empty group beside it is not the end of the work
+		const queue = documentOf(factory(await read(t), undefined, 'group=queue').page());
+		expect(openOf(queue).heading).toBe('No Feature is open');
+	});
+
+	it('says that nothing is building and nothing is ready, where that is so', async () => {
+		const t = new FakeTracker('ann', () => at).add({
+			id: '5',
+			title: 'Exports',
+			assignees: ['ann']
+		});
+		const doc = documentOf(factory(await read(t)).page());
+		expect(doc.querySelector('.fy-empty')?.textContent).toBe(
+			'Nothing needs you. Nothing is building, and no pull request is ready to read.'
+		);
+		expect(wordsOf(doc.getElementById('open'))).toContain('You can close this page.');
+	});
+
+	it.each([
+		[
+			{ unread: 'the Tracker <refused>' },
+			'Could not read which items with the Go will not build: the Tracker <refused>'
+		],
+		[
+			{ items: [], cannotSee: true, moves: [] },
+			'This Tracker cannot list the items that carry the Go and are not assigned to you, so none of those is named here.'
+		]
+	])(
+		'never says that nothing waits where the items no run will build are not all known: %j',
+		async (notBuilding, gap) => {
+			const shelved = { id: '5', title: 'Exports', assignees: ['ann'] };
+			const pageOf = async (t: FakeTracker, query = '') => {
+				const { last } = await read(t);
+				if (last === null) throw new Error('the Tracker gave no answer');
+				const lists = { last: { ...last, notBuilding }, fault: null };
+				return documentOf(factory(lists, undefined, query).page());
+			};
+			// with no Feature at all as with one on the Shelf
+			for (const t of [
+				new FakeTracker('ann', () => at),
+				new FakeTracker('ann', () => at).add(shelved)
+			]) {
+				const doc = await pageOf(t);
+				expect(doc.querySelector('h1')?.textContent).toBe('Nothing is known to need you');
+				expect([...doc.querySelectorAll('.fy-empty')].map(wordsOf)).toEqual([
+					'Nothing is known to need you. Nothing is building, and no pull request is ready to read.',
+					gap
+				]);
+				expect(openOf(doc).heading).toBe('Nothing is known to wait on you');
+				const pane = wordsOf(doc.getElementById('open'));
+				expect(pane).toContain(gap);
+				expect(pane).not.toContain('You can close this page');
+				expect(doc.querySelector('.fy-none')).toBeNull();
+			}
+			// under the rows of a Your move that holds some, and in no other group's list
+			const some = await pageOf(tracker());
+			expect(some.querySelector('h1')?.textContent).toBe('2 Features need you');
+			expect(wordsOf(some.querySelector('.fy-list > :last-child'))).toBe(gap);
+			expect(
+				wordsOf((await pageOf(tracker(), 'group=shelf')).getElementById('list'))
+			).not.toContain(gap);
+		}
+	);
+
+	it('says that a title is not read yet, and never that the Feature has none', async () => {
+		building('7', '', []);
+		const doc = documentOf(factory(await read(tracker()), undefined, 'feature=7').page());
+		expect(doc.querySelector('#win-7 .fy-cap')?.textContent).toBe(
+			'#7 (title not read yet). Building, no Ticket planned yet'
+		);
+		expect(listOf(doc)[0]?.rows).toEqual(['title not read yet #7 Building, no Ticket planned yet']);
+		expect(openOf(doc).heading).toBe('title not read yet');
+	});
+});
+
+describe('the open Feature of the factory', () => {
+	// the words and the order of a Feature's box and Open issues, the drawer's links at its foot left out, which stand at the head here
+	const saidIn = (root: ReturnType<Doc['querySelector']>) => {
+		for (const el of root?.querySelectorAll('.dfoot') ?? []) el.remove();
+		return ['.move', '.dissues', '.track'].map((part) => wordsOf(root?.querySelector(part)));
+	};
+
+	// a Review and a Tripwire are settled in the box here, where the drawer sends the person on: "settling a hand-back in the factory" below holds those
+	const ALIKE = CAUSES.filter((cause) => cause !== 'review' && cause !== 'tripwire');
+	it.each(ALIKE.flatMap((cause) => [true, false].map((writes) => [cause, writes] as const)))(
+		'shows a Feature stopped over %s in the drawer’s words and order (the page writes: %s)',
+		async (cause, writes) => {
+			status().happened({
+				kind: 'needs-info',
+				feature: '1',
+				ticket: null,
+				why: 'the token is `logged`',
+				next: ['Rotate the token.'],
+				cause,
+				open: [{ text: 'the token is logged', fix: 'person', axis: 'standards', path: 'src/a.ts' }]
+			});
+			const lists = await read(tracker());
+			const code = await drafts('2');
+			const doc = documentOf(factory(lists, code, 'feature=1', writes).page());
+			const today = documentOf(
+				renderPanels(root, seen(), links, lists, true, undefined, code, {
+					repos: [],
+					now: at,
+					actions: writes
+				})
+			);
+			const drawer = today.querySelector('.drawers [data-drawer="1"]');
+			const pane = doc.getElementById('open');
+			const said = saidIn(pane);
+			expect(said).toEqual(saidIn(drawer));
+			expect(said[0]).toContain('Your move');
+			expect(said[1]).toContain('the token is logged');
+			// the heading is the first step the drawer names
+			const first = drawer?.querySelector('.dname');
+			const { heading } = openOf(doc);
+			expect(heading).not.toBe('');
+			expect(wordsOf(first).startsWith(heading), heading).toBe(true);
+			// the Go is offered, held with why, a link, or left out, as in the drawer
+			expect(goOf(pane)).toEqual(goOf(drawer));
+		}
+	);
+
+	// every control of Give the Go and Take it back in a box, whole: what it is, what it says and what it carries
+	const goOf = (root: ReturnType<Doc['querySelector']>) =>
+		[
+			...(root?.querySelectorAll('.move .go, .move .go-held, .move .go-wait, [data-ctake]') ?? [])
+		].map((el) => el.outerHTML);
+
+	it.each([
+		['5', 'a Feature on the Shelf', 'data-cgo'],
+		['4', 'a Go this page gave, still in the Queue', 'data-ctake'],
+		['3', 'a plain draft', null]
+	])('offers on #%s, %s, what the drawer offers', async (id, _what, control) => {
+		const lists = await read(tracker());
+		const code = await drafts('3');
+		const given = new Set(['4']);
+		const doc = documentOf(factory(lists, code, `feature=${id}`, true, given).page());
+		const today = documentOf(
+			renderPanels(root, seen(), links, lists, true, undefined, code, {
+				repos: [],
+				now: at,
+				actions: true,
+				given
+			})
+		);
+		const pane = doc.getElementById('open');
+		expect(goOf(pane)).toEqual(goOf(today.querySelector(`.drawers [data-drawer="${id}"]`)));
+		expect(goOf(pane).map((b) => /data-(?:cgo|ctake)/.exec(b)?.[0])).toEqual(
+			control === null ? [] : [control]
+		);
+	});
+
+	it('leaves out Take it back for a Go given elsewhere', async () => {
+		const doc = documentOf(factory(await read(tracker()), undefined, 'feature=4').page());
+		expect(doc.querySelector('[data-ctake]')).toBeNull();
+	});
+
+	// a build of #7 that ended in a fault, so the Fleet offers Take over on it
+	const failed = () => {
+		const log = (minutes: number, decision: Decision) =>
+			fileLogbook(root).write({ at: minutesAgo(minutes), feature: '7', ...decision });
+		log(30, { kind: 'buildStarted', by: 'go', branch: 'factory/7', base: 'main', workflow: null });
+		log(20, { kind: 'fault', place: 'while building', why: 'no', passing: false });
+	};
+	const actsOf = (doc: Doc) =>
+		[...doc.querySelectorAll('#open .fy-acts :is(a, button)')].map((el) => [
+			el.textContent,
+			el.getAttribute('data-faction') ?? el.getAttribute('href')
+		]);
+	const fleetOf = (panels: string, id: string) =>
+		[...documentOf(panels).querySelectorAll(`tr.fline[data-feature="${id}"] button[data-faction]`)]
+			.map((b) => b.getAttribute('data-faction'))
+			.filter((a) => a !== 'giveGo');
+
+	it.each(['building', 'failed', 'queued', 'on the Shelf'])(
+		'offers Stop and Take over where the Fleet does, on a Feature that is %s',
+		async (state) => {
+			const t = tracker().add({
+				id: '7',
+				title: 'Imports',
+				assignees: ['ann'],
+				...(state === 'failed' ? { signals: ['human'] } : {})
+			});
+			if (state === 'building') building('7', 'Imports', ['built', 'waiting']);
+			if (state === 'failed') failed();
+			const id = state === 'queued' ? '4' : '7';
+			const lists = await read(t);
+			const panels = renderPanels(root, seen(), links, lists, true, undefined, undefined, {
+				repos: [],
+				now: at,
+				actions: true
+			});
+			const doc = documentOf(factory(lists, undefined, `feature=${id}`).page());
+			const offered = actsOf(doc).map(([, action]) => action);
+			expect(offered).toEqual(fleetOf(panels, id));
+			expect(offered).toEqual(
+				{ building: ['takeOver', 'stop'], failed: ['takeOver'], queued: ['takeOver'] }[state] ?? []
+			);
+		}
+	);
+
+	it('draws each action as a link that says where it leads, on a page that writes nothing to the Tracker', async () => {
+		const t = tracker().add({ id: '7', title: 'Imports', assignees: ['ann'], signals: ['human'] });
+		failed();
+		const doc = documentOf(factory(await read(t), undefined, 'feature=7', false).page());
+		const issue = 'https://github.com/o/app/issues/7';
+		expect(
+			doc.querySelector('#open button:is([data-cgo], [data-ctake], [data-faction])')
+		).toBeNull();
+		const go = doc.querySelector('#open .move a.go');
+		expect([go?.textContent, go?.getAttribute('href')]).toEqual(['Give the Go on GitHub', issue]);
+		expect(actsOf(doc)).toEqual([['Take over on GitHub', issue]]);
+		// a Session cannot be stopped from the Tracker, so no link says it can
+		building('8', 'Search', ['waiting']);
+		const builds = documentOf(factory(await read(t), undefined, 'feature=8', false).page());
+		expect(actsOf(builds)).toEqual([['Take over on GitHub', issue.replace('7', '8')]]);
+	});
+
+	it.each([
+		['7', 'Imports', 'Building, 1 of 2 Tickets built', 'Building'],
+		['4', 'Saved filters', 'Queue, number 1', 'Queue'],
+		['5', 'Exports', 'Shelf, no Go yet', 'Shelf'],
+		['3', 'Alerts', 'Pull request, draft', 'Pull request']
+	])(
+		'opens #%s, %s, with where it is, its Tickets and its cost',
+		async (id, title, state, stage) => {
+			building('7', 'Imports', ['built', 'waiting']);
+			const doc = documentOf(
+				factory(await read(tracker()), await drafts('3'), `feature=${id}`).page()
+			);
+			expect(openOf(doc)).toMatchObject({
+				heading: title,
+				at: `#${id} · ${state}`.replace(' ·', '')
+			});
+			const pane = doc.getElementById('open');
+			expect(wordsOf(pane?.querySelector('.track .here'))).toContain(stage);
+			expect(wordsOf(pane)).toContain('Tickets');
+			expect(wordsOf(pane)).toContain('Cost');
+		}
+	);
+
+	it('opens a merged Feature with where it is, its Tickets and its cost', async () => {
+		const merged = await mergedPull('9');
+		const doc = documentOf(factory(await read(tracker()), merged, 'feature=9').page());
+		expect(marksOf(doc)).toContain('win-9');
+		const pane = doc.getElementById('open');
+		expect(wordsOf(pane?.querySelector('.track .here'))).toContain('Merged');
+		expect(wordsOf(pane?.querySelector('.dbuild'))).toMatch(/Tickets.*Cost/);
+	});
+
+	it('says that a cost is not recorded where only the Status note tells of the build, and that there was no build only where nothing tells of one', async () => {
+		const { last } = await read(tracker());
+		if (last === null) throw new Error('the Tracker gave no answer');
+		// built on another machine: the Tracker has the hand-back, and this one no Build of it
+		const note = { feature: '1', ticket: null, why: 'the check is red', at: minutesAgo(60) };
+		const noted = {
+			last: {
+				...last,
+				waiting: last.waiting.map((i) => (i.id === '1' ? { ...i, note } : i))
+			},
+			fault: null
+		};
+		const paneOf = (lists: TrackerLists) =>
+			documentOf(factory(lists, undefined, 'feature=1').page()).getElementById('open');
+		const built = paneOf(noted);
+		expect(wordsOf(built?.querySelector('.track .here'))).toContain('Building');
+		expect(wordsOf(built?.querySelector('.dbuild'))).toMatch(/Cost ?not recorded/);
+		expect(wordsOf(built)).not.toContain('no build yet');
+		const plain = paneOf({ last, fault: null });
+		expect(wordsOf(plain?.querySelector('.track .here'))).toContain('Shelf');
+		expect(wordsOf(plain?.querySelector('.dbuild'))).toMatch(/Cost ?nothing, no build yet/);
+	});
+
+	it('links its Logbook, its issue and its pull request, each where it has one', async () => {
+		const code = await drafts('2', '3');
+		const lists = await read(tracker());
+		const of = (query: string) => openOf(documentOf(factory(lists, code, query).page())).links;
+		expect(of('feature=5')).toEqual([
+			['Logbook', '/features/5?from=factory'],
+			['Issue on GitHub', 'https://github.com/o/app/issues/5']
+		]);
+		for (const id of ['2', '3'])
+			expect(of(`feature=${id}`)).toEqual([
+				['Logbook', `/features/${id}?from=factory`],
+				['Issue on GitHub', `https://github.com/o/app/issues/${id}`],
+				['Pull request', expect.stringMatching(/^https:\/\//)]
+			]);
+	});
+
+	it('says that it does not know a Feature an address names, beside the list', async () => {
+		const doc = documentOf(
+			factory(await read(tracker()), undefined, 'group=yours&feature=999').page()
+		);
+		expect(openOf(doc).heading).toBe('The page does not know Feature #999');
+		expect(listOf(doc)[0]?.rows).toHaveLength(2);
+		expect(marksOf(doc)).toEqual(['name-yours']);
+		// so does a page with no Feature at all
+		const empty = await read(new FakeTracker('ann', () => at));
+		expect(openOf(documentOf(factory(empty, undefined, 'feature=999').page())).heading).toBe(
+			'The page does not know Feature #999'
+		);
+	});
+
+	it('shows why a run will not build an item with the Go, and how to fix it', async () => {
+		const { last } = await read(tracker());
+		if (last === null) throw new Error('the Tracker gave no answer');
+		const why = 'would be skipped: it names o/other';
+		const lists = {
+			last: {
+				...last,
+				notBuilding: {
+					items: [{ id: '4', title: 'Saved filters', why }],
+					cannotSee: false,
+					moves: []
+				}
+			},
+			fault: null
+		};
+		const doc = documentOf(factory(lists, undefined, 'feature=4').page());
+		expect(openOf(doc)).toMatchObject({ heading: 'Not building' });
+		expect(wordsOf(doc.getElementById('open'))).toContain(why);
+	});
+});
+
+// the Choices of an Open issue, as a Review left them
+const CHOICES = [
+	{ letter: 'A', label: 'Keep 1 MB', consequence: 'Slower.', recommended: true },
+	{ letter: 'B', label: 'Use 8 MB', consequence: 'More memory.', recommended: false }
+];
+const SIZE = {
+	text: 'Pick a cache size.',
+	fix: 'person',
+	choices: CHOICES,
+	question: 'comment:1',
+	replyUrl: 'https://github.com/o/app/pull/1#r1'
+} as const;
+const NAME = { ...SIZE, text: 'Pick a name.', question: 'comment:2' } as const;
+const LEAK = { text: 'the token is logged', fix: 'agent', axis: 'standards' } as const;
+const GUARDED = {
+	cause: 'tripwire',
+	tripwires: [{ file: 'package.json', content: 'a'.repeat(40) }]
+} as const;
+
+// #1 handed back, in its Logbook and on the page alike, with these steps and Open issues
+function handedBack(
+	steps: readonly HandBackStep[],
+	open: readonly OpenIssue[] = [SIZE, NAME, LEAK]
+): void {
+	const why = 'its Review still asks for changes';
+	const handed = { why, cause: steps[0]?.cause, steps: [...steps], open };
+	const log = (minutes: number, decision: Decision) =>
+		fileLogbook(root).write({ at: minutesAgo(minutes), feature: '1', ...decision });
+	log(30, {
+		kind: 'buildStarted',
+		by: 'go',
+		branch: 'factory/1-x',
+		base: 'main',
+		workflow: null
+	});
+	log(5, { kind: 'handed', to: 'human', ...handed });
+	status().happened({ kind: 'needs-info', feature: '1', ticket: null, ...handed });
+}
+const CHANGE: GuardedChange = {
+	kind: 'changed',
+	added: 1,
+	removed: 0,
+	lines: [{ op: 'add', text: '"left-pad": "1.0.0"' }],
+	more: 0
+};
+const TAKES = { replies: true, changes: () => CHANGE };
+const REPLY = '/features/1/reply?question=comment%3A1';
+const calls = (call: 'keep' | 'undo') => {
+	fileLogbook(root).write({
+		at: minutesAgo(1),
+		feature: '1',
+		kind: 'tripwireCall',
+		file: 'package.json',
+		content: 'a'.repeat(40),
+		call,
+		by: 'ann'
+	});
+};
+const picked = (question: string, letter: string) => {
+	recordSent(root, '1', question, { said: letter, letter, note: '', at: at.toISOString() });
+};
+
+describe('settling a hand-back in the factory', () => {
+	const opened = async (more = TAKES, writes = true, code?: PullsView) =>
+		documentOf(
+			factory(await read(tracker()), code, 'feature=1', writes, undefined, more).page()
+		).getElementById('open');
+	type Pane = Awaited<ReturnType<typeof opened>>;
+	const stepsOf = (pane: Pane) =>
+		[...(pane?.querySelectorAll('.dsteps > li') ?? [])].map((li) => [
+			wordsOf(li.querySelector('.dname')),
+			li.getAttribute('data-step')
+		]);
+	const held = (pane: Pane) => wordsOf(pane?.querySelector('.go-wait .go-why'));
+
+	it.each([false, true])(
+		'offers every Choice the Logbook page does, and says the same answer (sent: %s)',
+		async (sent) => {
+			handedBack([{ cause: 'review', issues: [0, 1, 2] }]);
+			if (sent) picked('comment:1', 'B');
+			const lists = await read(tracker());
+			const book = documentOf(
+				logbookMain(
+					readLogbook(root, '1'),
+					seen(),
+					links,
+					undefined,
+					lists,
+					['giveGo'],
+					undefined,
+					false,
+					true,
+					sentReplies(root, '1'),
+					true
+				)
+			);
+			const list = (doc: Pick<Doc, 'querySelector'> | null) =>
+				doc?.querySelector('ol.lb-list')?.outerHTML;
+			const pane = await opened();
+			expect(pane?.querySelectorAll('form[data-reply] input[name="pick"]')).toHaveLength(4);
+			expect(list(pane)).toBe(list(book));
+			expect(wordsOf(pane?.querySelector('.lb-st'))).toBe(sent ? 'Sent: B' : 'To pick');
+		}
+	);
+
+	it('shows the guarded change beside Keep this change and Undo it', async () => {
+		handedBack([GUARDED], []);
+		const asked: unknown[] = [];
+		const changes = (...given: unknown[]) => {
+			asked.push(given);
+			return CHANGE;
+		};
+		const pane = await opened({ replies: true, changes });
+		expect(asked).toEqual([[{ branch: 'factory/1-x', base: 'main' }, GUARDED.tripwires[0]]]);
+		const file = pane?.querySelector('.dfile');
+		expect(file?.querySelector('pre')?.textContent).toBe('+ "left-pad": "1.0.0"');
+		expect(
+			[...(file?.querySelectorAll('button') ?? [])].map((b) => [
+				b.textContent,
+				b.getAttribute('data-post')
+			])
+		).toEqual([
+			['Keep this change', '/features/1/tripwire'],
+			['Undo it', '/features/1/tripwire']
+		]);
+	});
+
+	it.each([
+		['the Tripwire first', [GUARDED, { cause: 'review', issues: [0] }], [1, 0]],
+		['the Review first', [{ cause: 'review', issues: [0] }, GUARDED], [0, 1]]
+	] as const)(
+		'numbers a Tripwire and a Review in their recorded order, %s, with the Go last and held until each is settled',
+		async (_what, steps, order) => {
+			handedBack(steps);
+			const names = ['Pick a Choice', 'Keep or undo package.json'];
+			const [first = '', second = ''] = order.map((i) => names[i]);
+			const before = await opened();
+			expect(stepsOf(before)).toEqual([
+				[first, 'todo'],
+				[second, 'todo'],
+				['Give the Go', 'todo']
+			]);
+			expect(held(before)).toBe(`${first} first`);
+			expect(wordsOf(before?.querySelector('h2'))).toBe(first);
+
+			// one settled: it shows what was answered, and the Go waits for the other
+			if (order[0] === 0) picked('comment:1', 'B');
+			else calls('keep');
+			const between = await opened();
+			expect(stepsOf(between)[0]).toEqual([`${first} Done`, 'done']);
+			expect(wordsOf(between?.querySelector('.dsteps > li'))).toContain(
+				order[0] === 0 ? 'Sent: B' : 'Kept by ann'
+			);
+			expect(held(between)).toBe(`${second} first`);
+
+			if (order[0] === 0) calls('undo');
+			else picked('comment:1', 'B');
+			const after = await opened();
+			expect(after?.querySelector('.go-held')).toBeNull();
+			expect(after?.querySelector('button[data-cgo="1"]')).not.toBeNull();
+			expect(wordsOf(after?.querySelector('h2'))).toBe('Give the Go');
+			expect(wordsOf(after)).toContain(order[0] === 0 ? 'Undo asked by ann' : 'Sent: B');
+		}
+	);
+
+	it('links each step to where the person can answer it, on a page that cannot post', async () => {
+		handedBack([{ cause: 'review', issues: [0] }, GUARDED]);
+		const pane = await opened({ replies: false, changes: () => CHANGE }, false, await drafts('1'));
+		expect(pane?.querySelector('form, [data-send-all], [data-tripwire-call]')).toBeNull();
+		const [review, tripwire] = pane?.querySelectorAll('.dsteps > li') ?? [];
+		const hrefs = (li: typeof review) =>
+			[...(li?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('href'));
+		expect(wordsOf(review)).toContain('Use 8 MB');
+		expect(hrefs(review)).toEqual([SIZE.replyUrl]);
+		expect(hrefs(tripwire)).toContain('https://github.com/o/app/issues/1');
+		// the change is still there to read
+		expect(wordsOf(tripwire)).toContain('left-pad');
+	});
+
+	it('asks nothing of the person for an Open issue only a Session can fix', async () => {
+		handedBack([{ cause: 'review', issues: [0] }], [LEAK]);
+		const pane = await opened();
+		expect(stepsOf(pane)).toEqual([['Give the Go', 'todo']]);
+		expect(wordsOf(pane?.querySelector('.mover'))).toBe('Your move: give the Go');
+		expect(wordsOf(pane?.querySelector('.dsteps'))).toContain(
+			'The Review left 1 Open issue a Session can fix. There is nothing for you to settle in it.'
+		);
+		expect(pane?.querySelector('.go-held, form')).toBeNull();
+		expect(wordsOf(pane?.querySelector('.dissues'))).toBe(
+			'Open issues 1 a Session can fixA Session can fix · Standardsthe token is logged'
+		);
+	});
+
+	it('lists each Open issue once: the person’s in its step, a Session’s under the box', async () => {
+		handedBack([{ cause: 'review', issues: [0, 1, 2] }]);
+		const pane = await opened();
+		expect(pane?.querySelectorAll('.lb-list > li')).toHaveLength(2);
+		const under = wordsOf(pane?.querySelector('.dissues'));
+		expect(under).toContain('A Session can fix · Standardsthe token is logged');
+		expect(under).not.toContain('Pick a cache size.');
+	});
+});
+
+describe('the script of the factory', () => {
+	// The page at an address in a real DOM with its scripts run. `draw` answers its stream as the server does: at once with what the address asks for, and again for each `event`.
+	// `answer` is what the server says to a press, by its path.
+	function open(
+		draw: (query: string) => { page: () => string; main: () => string },
+		query = '',
+		answer: (path: string) => { status: number; why?: string; said?: string } = () => ({
+			status: 200
+		}),
+		width = 1024
+	) {
+		const window = new Window({
+			width,
+			url: `http://127.0.0.1/factory${query}`,
+			settings: {
+				enableJavaScriptEvaluation: true,
+				suppressInsecureJavaScriptEnvironmentWarning: true
+			}
+		});
+		const listens: EventSource[] = [];
+		const reads: string[] = [];
+		class EventSource {
+			onmessage?: (e: { data: string }) => void;
+			closed = false;
+			constructor(readonly url: string) {
+				listens.push(this);
+			}
+			close() {
+				this.closed = true;
+			}
+		}
+		const posts: string[] = [];
+		const bodies: unknown[] = [];
+		const fetch = (url: string, init?: { method?: string; body?: string }) => {
+			if (init?.method === 'POST') {
+				posts.push(url);
+				bodies.push(init.body === undefined ? undefined : JSON.parse(init.body));
+				const { status, why, said } = answer(url);
+				return Promise.resolve({
+					ok: status === 200,
+					status,
+					json: () => Promise.resolve({ ok: status === 200, why, said })
+				});
+			}
+			reads.push(url);
+			return Promise.resolve({
+				ok: true,
+				text: () =>
+					Promise.resolve(
+						`<h2>${url}</h2><details class="fold" data-key="fold-spec"><summary>Spec</summary></details><details class="fold" data-key="fold-tickets"><summary id="tickets">Tickets</summary></details>`
+					)
+			});
+		};
+		// happy-dom runs each script in a scope of its own, where a browser shares one, so the page's Idiomorph goes on the window as a browser has it
+		const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
+		Object.assign(window, { EventSource, Idiomorph: morph, fetch });
+		window.document.write(draw(query).page());
+		// happy-dom takes every query for one that did not match until the first resize, so a phone's is said once here
+		window.dispatchEvent(new window.Event('resize'));
+		const element = (id: string) => {
+			const el = window.document.getElementById(id);
+			if (!(el instanceof window.HTMLElement)) throw new Error(`the page has no ${id}`);
+			return el;
+		};
+		const stream = () => listens.filter((l) => !l.closed);
+		const asked = () => stream()[0]?.url.split('/events')[1] ?? '';
+		const event = () => stream()[0]?.onmessage?.({ data: JSON.stringify(draw(asked()).main()) });
+		return {
+			doc: window.document,
+			window,
+			reads,
+			posts,
+			bodies,
+			// a click on the first element a selector finds: `detail` 0 is the keyboard's, 1 and up count a pointer's clicks
+			click: (selector: string, detail = 0) => {
+				const el = window.document.querySelector(selector);
+				if (!(el instanceof window.HTMLElement)) throw new Error(`the page has no ${selector}`);
+				el.focus();
+				el.dispatchEvent(
+					new window.MouseEvent('click', { bubbles: true, cancelable: true, detail })
+				);
+			},
+			said: () => window.document.getElementById('fy-said')?.textContent,
+			line: () => {
+				const line = window.document.getElementById('fy-did');
+				return line === null || line.hasAttribute('hidden')
+					? null
+					: wordsOf(line.querySelector('span'));
+			},
+			element,
+			streams: () => stream().map((l) => l.url),
+			address: () => window.location.search,
+			event,
+			// presses a link, and the stream it opens answers
+			press: (id: string) => {
+				element(id).click();
+				event();
+			},
+			key: (key: string, on = window.document.activeElement) =>
+				on.dispatchEvent(
+					new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+				),
+			type: (words: string) => {
+				const field = element('find');
+				if (!(field instanceof window.HTMLInputElement)) throw new Error('no search field');
+				field.focus();
+				field.value = words;
+				field.dispatchEvent(new window.Event('input', { bubbles: true }));
+			},
+			focused: () => window.document.activeElement.id,
+			opened: () => window.document.getElementById('open')?.getAttribute('data-open'),
+			// which of a phone's two screens is shown: `list` or `open` (src/styles/factory.css)
+			screen: () => element('factory').dataset.screen,
+			// turns the phone, or resizes the window
+			resize: (to: number) => {
+				window.happyDOM.setViewport({ width: to });
+			},
+			close: () => window.happyDOM.close()
+		};
+	}
+	const drawn = async (t = tracker(), code?: PullsView) => {
+		const lists = await read(t);
+		return (query: string) => factory(lists, code, query);
+	};
+
+	describe('taking an answer', () => {
+		// the page open on #1, handed back with these steps, answered by the server as `answer` says
+		const settling = async (
+			steps: readonly HandBackStep[],
+			answer?: (path: string) => { status: number; why?: string; said?: string },
+			width?: number
+		) => {
+			handedBack(steps);
+			const lists = await read(tracker());
+			const page = open(
+				(query) => factory(lists, undefined, query, true, undefined, TAKES),
+				'?group=yours&feature=1',
+				answer,
+				width
+			);
+			const one = (selector: string) => {
+				const el = page.doc.querySelector(selector);
+				if (el === null) throw new Error(`the page has no ${selector}`);
+				return el;
+			};
+			const form = (n: number) => `form[data-reply$="comment%3A${String(n)}"]`;
+			return {
+				...page,
+				one,
+				form,
+				pick: (n: number, letter: string) => {
+					page.click(`${form(n)} input[value="${letter}"]`);
+				},
+				isPicked: (n: number, letter: string) => {
+					const radio = one(`${form(n)} input[value="${letter}"]`);
+					return radio instanceof page.window.HTMLInputElement && radio.checked;
+				},
+				note: (n: number) => {
+					const area = one(`${form(n)} textarea`);
+					if (!(area instanceof page.window.HTMLTextAreaElement)) throw new Error('no note');
+					return area;
+				},
+				open: () =>
+					[...page.doc.querySelectorAll('.lb-list details[open]')].map((d) =>
+						d.getAttribute('data-key')
+					),
+				told: () => {
+					const line = one('.lb-sendall [data-said]');
+					return [line.textContent, line.getAttribute('data-ok')];
+				}
+			};
+		};
+		const REVIEW = { cause: 'review', issues: [0, 1, 2] } as const;
+
+		it('sends a pick with its note where the Logbook page does, opens the next issue, and stays on the Feature', async () => {
+			const page = await settling([REVIEW, GUARDED], () => {
+				picked('comment:1', 'B');
+				return { status: 200, said: 'B, it fits' };
+			});
+			page.pick(1, 'B');
+			page.note(1).value = 'it fits';
+			page.note(1).dispatchEvent(new page.window.Event('input', { bubbles: true }));
+			expect(page.one('[data-send-all]').textContent).toBe('Send 1 reply');
+			page.click('[data-send-all]');
+			await vi.waitFor(() => {
+				expect(page.told()).toEqual(['Sent B, it fits.', 'true']);
+			});
+			expect(page.posts).toEqual([REPLY]);
+			expect(page.bodies).toEqual([{ letter: 'B', note: 'it fits' }]);
+			expect(page.open()).toEqual(['lb-yours-2']);
+			// the button keeps the focus, though it has nothing more to send
+			expect(page.doc.activeElement.hasAttribute('data-send-all')).toBe(true);
+			page.event();
+			expect(page.opened()).toBe('1');
+			expect(page.address()).toBe('?group=yours&feature=1');
+			expect(page.told()).toEqual(['Sent B, it fits.', 'true']);
+			expect(wordsOf(page.one('.lb-list > li .lb-st'))).toBe('Sent: B');
+			expect(page.open()).toEqual(['lb-yours-2']);
+			expect(page.doc.activeElement.hasAttribute('data-send-all')).toBe(true);
+			await page.close();
+		});
+
+		it('keeps a half-made pick, half-written words and the focus through an event', async () => {
+			const page = await settling([REVIEW]);
+			page.pick(2, 'A');
+			const summary = page.one('details[data-key="lb-yours-2"]');
+			page.one('details[data-key="lb-yours-1"]').removeAttribute('open');
+			summary.setAttribute('open', '');
+			const area = page.note(2);
+			area.focus();
+			area.value = 'because <b>';
+			area.dispatchEvent(new page.window.Event('input', { bubbles: true }));
+			area.setSelectionRange(3, 3);
+			page.event();
+			expect(page.note(2)).toBe(area);
+			expect(page.doc.activeElement).toBe(area);
+			expect([area.value, area.selectionStart]).toEqual(['because <b>', 3]);
+			expect(page.isPicked(2, 'A')).toBe(true);
+			expect(page.isPicked(1, 'A')).toBe(false);
+			expect(page.open()).toEqual(['lb-yours-2']);
+			expect(page.one('[data-send-all]').textContent).toBe('Send 1 reply');
+			// and through a look at another Feature
+			page.press('row-2');
+			page.press('row-1');
+			expect(page.isPicked(2, 'A')).toBe(true);
+			expect(page.note(2).value).toBe('because <b>');
+			await page.close();
+		});
+
+		it('keeps the focus on the note where the steps before it change', async () => {
+			const page = await settling([GUARDED, REVIEW]);
+			page.pick(1, 'A');
+			page.note(1).focus();
+			calls('undo');
+			page.event();
+			expect(wordsOf(page.one('.dsteps > li'))).toContain('Undo asked by ann');
+			expect(page.doc.activeElement).toBe(page.note(1));
+			await page.close();
+		});
+
+		it('keeps the pick of a refused answer, and says which and why beside it', async () => {
+			const page = await settling([REVIEW], () => ({ status: 502, why: 'GitHub said no' }));
+			page.pick(2, 'B');
+			page.click('[data-send-all]');
+			const told = ['Could not send B on issue 2: GitHub said no', 'false'];
+			await vi.waitFor(() => {
+				expect(page.told()).toEqual(told);
+			});
+			page.event();
+			expect(page.told()).toEqual(told);
+			expect(page.isPicked(2, 'B')).toBe(true);
+			expect(page.one('[data-send-all]').textContent).toBe('Send 1 reply');
+			expect(page.opened()).toBe('1');
+			await page.close();
+		});
+
+		it('keeps or undoes a guarded change, frees the Go, and stays on the Feature', async () => {
+			const page = await settling([GUARDED, { cause: 'review', issues: [2] }], () => {
+				calls('keep');
+				return { status: 200, said: 'Kept.' };
+			});
+			expect(page.doc.querySelector('.go-held')).not.toBeNull();
+			page.click('[data-tripwire-call="keep"]');
+			const said = () => page.one('[data-call-said]').textContent;
+			await vi.waitFor(() => {
+				expect(said()).toBe('package.json: Kept.');
+			});
+			expect(page.posts).toEqual(['/features/1/tripwire']);
+			expect(page.bodies).toEqual([{ file: 'package.json', call: 'keep' }]);
+			page.event();
+			expect(said()).toBe('package.json: Kept.');
+			expect(page.doc.activeElement.getAttribute('data-tripwire-call')).toBe('keep');
+			expect(page.one('[data-tripwire-call="keep"]').getAttribute('aria-pressed')).toBe('true');
+			expect(page.doc.querySelector('.go-held')).toBeNull();
+			// every step before it is settled, so the Go is all that is left and is filled
+			expect(page.one('[data-cgo]').hasAttribute('data-alone')).toBe(true);
+			expect(page.one('.cmeans').getAttribute('href')).toContain('from=%2Ffactory%3Ffeature%3D1');
+			expect(page.doc.title).toMatch(/^\(\d+\) nightjar/);
+			await page.close();
+		});
+
+		it.each([
+			['a phone turned on its side and back', 390, 844],
+			['a window made narrow and wide again', 1440, 390]
+		])('keeps the open Feature, a half-made pick and the focus through %s', async (_what, a, b) => {
+			const page = await settling([REVIEW], undefined, a);
+			page.pick(2, 'A');
+			const area = page.note(2);
+			area.focus();
+			area.value = 'because';
+			area.dispatchEvent(new page.window.Event('input', { bubbles: true }));
+			for (const width of [b, a, b]) {
+				page.resize(width);
+				page.event();
+				expect(page.opened(), String(width)).toBe('1');
+				expect(page.screen()).toBe('open');
+				expect(page.address()).toBe('?group=yours&feature=1');
+				expect(page.isPicked(2, 'A')).toBe(true);
+				expect(page.note(2)).toBe(area);
+				expect(area.value).toBe('because');
+				expect(page.doc.activeElement).toBe(area);
+			}
+			await page.close();
+		});
+
+		it('takes a Choice and a Tripwire’s call on a phone, and stays on the Feature', async () => {
+			const page = await settling(
+				[REVIEW, GUARDED],
+				(path) => {
+					if (path.includes('tripwire')) calls('keep');
+					else picked('comment:1', 'B');
+					return { status: 200, said: path.includes('tripwire') ? 'Kept.' : 'B' };
+				},
+				390
+			);
+			page.pick(1, 'B');
+			page.click('[data-send-all]');
+			await vi.waitFor(() => {
+				expect(page.told()).toEqual(['Sent B.', 'true']);
+			});
+			page.event();
+			page.click('[data-tripwire-call="keep"]');
+			await vi.waitFor(() => {
+				expect(page.one('[data-call-said]').textContent).toBe('package.json: Kept.');
+			});
+			page.event();
+			expect(page.posts).toEqual([REPLY, '/features/1/tripwire']);
+			expect([page.screen(), page.opened()]).toEqual(['open', '1']);
+			await page.close();
+		});
+
+		it('says why a call was refused, beside it', async () => {
+			const page = await settling([GUARDED], () => ({ status: 409, why: 'it has changed' }));
+			page.click('[data-tripwire-call="undo"]');
+			await vi.waitFor(() => {
+				expect(page.one('[data-call-said]').textContent).toBe(
+					'Could not save the call on package.json: it has changed'
+				);
+			});
+			page.event();
+			expect(page.one('[data-call-said]').getAttribute('data-ok')).toBe('false');
+			await page.close();
+		});
+	});
+
+	it('listens at the address of what is open, and makes a bare address name it', async () => {
+		const page = open(await drawn());
+		expect(page.address()).toBe('?group=yours&feature=1');
+		expect(page.streams()).toEqual(['/factory/events?group=yours&feature=1']);
+		await page.close();
+	});
+
+	it('opens what a press names with no reload, and Back returns to what was open', async () => {
+		const page = open(await drawn());
+		page.press('win-5');
+		expect(page.address()).toBe('?group=shelf&feature=5');
+		expect(page.opened()).toBe('5');
+		expect(marksOf(page.doc)).toEqual(['name-shelf', 'win-5', 'row-5']);
+		page.press('name-queue');
+		expect(marksOf(page.doc)).toEqual(['name-queue', 'win-5']);
+		page.press('row-4');
+		expect(page.opened()).toBe('4');
+		// one stream at a time
+		expect(page.streams()).toHaveLength(1);
+		// a reload of the address draws the same
+		const again = documentOf(factory(await read(tracker()), undefined, page.address()).page());
+		expect(marksOf(again)).toEqual(marksOf(page.doc));
+		// Back, as a browser does it: the address first, then the news of it
+		page.window.history.replaceState(null, '', '/factory?group=shelf&feature=5');
+		page.window.dispatchEvent(new page.window.Event('popstate'));
+		page.event();
+		expect(marksOf(page.doc)).toEqual(['name-shelf', 'win-5', 'row-5']);
+		await page.close();
+	});
+
+	it('leaves a press for a new tab to the browser', async () => {
+		const page = open(await drawn());
+		const press = new page.window.MouseEvent('click', {
+			bubbles: true,
+			cancelable: true,
+			metaKey: true
+		});
+		page.element('win-5').dispatchEvent(press);
+		expect(press.defaultPrevented).toBe(false);
+		expect(page.streams()).toEqual(['/factory/events?group=yours&feature=1']);
+		await page.close();
+	});
+
+	it('steps through the list with j, k and the arrows, and opens where the keys rest', async () => {
+		const page = open(await drawn());
+		page.key('j');
+		expect(page.focused()).toBe('row-2');
+		expect(marksOf(page.doc)).toEqual(['name-yours', 'win-2', 'row-2']);
+		await vi.waitFor(() => {
+			expect(page.address()).toBe('?group=yours&feature=2');
+		});
+		page.event();
+		expect(page.opened()).toBe('2');
+		expect(page.focused()).toBe('row-2');
+		// the last row is the end of the list
+		page.key('ArrowDown');
+		expect(page.focused()).toBe('row-2');
+		page.key('ArrowUp');
+		expect(page.focused()).toBe('row-1');
+		page.key('ArrowDown');
+		page.key('k');
+		expect(page.focused()).toBe('row-1');
+		await page.close();
+	});
+
+	it('leaves the keys alone while the person types, and with a modifier', async () => {
+		const page = open(await drawn());
+		page.element('find').focus();
+		for (const key of ['j', 'k', 'ArrowDown', 'ArrowUp']) {
+			expect(page.key(key), key).toBe(true);
+			expect(page.focused()).toBe('find');
+		}
+		const back = new page.window.KeyboardEvent('keydown', {
+			key: 'ArrowDown',
+			altKey: true,
+			bubbles: true,
+			cancelable: true
+		});
+		expect(page.doc.body.dispatchEvent(back)).toBe(true);
+		expect(marksOf(page.doc)).toEqual(['name-yours', 'win-1', 'row-1']);
+		await page.close();
+	});
+
+	it('finds as the person types, and keeps their words, their focus and the open Feature', async () => {
+		const page = open(await drawn());
+		page.type('exp');
+		await vi.waitFor(() => {
+			expect(page.address()).toBe('?group=yours&feature=1&find=exp');
+		});
+		// typed on before the answer came
+		page.type('expo');
+		page.event();
+		expect(listOf(page.doc)).toEqual([{ name: 'Shelf', rows: ['Exports #5 Shelf, no Go yet'] }]);
+		expect(page.element('find')).toMatchObject({ value: 'expo' });
+		expect(page.focused()).toBe('find');
+		expect(page.opened()).toBe('1');
+		page.type('');
+		await vi.waitFor(() => {
+			expect(page.address()).toBe('?group=yours&feature=1');
+		});
+		await page.close();
+	});
+
+	it('reads the open Feature’s spec and Tickets once, shows its Tickets, and keeps them and their folds through an event', async () => {
+		const page = open(await drawn());
+		await vi.waitFor(() => {
+			expect(page.doc.getElementById('tickets')).not.toBeNull();
+		});
+		expect(page.reads).toEqual(['/feature?id=1']);
+		const fold = (key: string) => page.doc.querySelector(`#open details[data-key="${key}"]`);
+		expect(fold('fold-tickets')?.hasAttribute('open')).toBe(true);
+		fold('fold-spec')?.setAttribute('open', '');
+		page.element('tickets').focus();
+		const kept = page.doc.getElementById('tickets');
+		page.event();
+		expect(page.doc.getElementById('tickets')).toBe(kept);
+		expect(fold('fold-spec')?.hasAttribute('open')).toBe(true);
+		expect(page.focused()).toBe('tickets');
+		expect(page.reads).toHaveLength(1);
+		// another Feature is read for itself
+		page.press('win-5');
+		await vi.waitFor(() => {
+			expect(page.reads).toEqual(['/feature?id=1', '/feature?id=5']);
+		});
+		await page.close();
+	});
+
+	it('keeps the open Feature, the search, the focus and the scroll when an event moves it to another group', async () => {
+		let draw = await drawn();
+		const page = open((query) => draw(query), '?group=queue&feature=4&find=fil');
+		const pane = page.element('open');
+		pane.scrollTop = 40;
+		page.element('row-4').focus();
+		building('4', 'Saved filters', ['built', 'waiting']);
+		draw = await drawn();
+		page.event();
+		expect(page.address()).toBe('?group=queue&feature=4&find=fil');
+		expect(page.opened()).toBe('4');
+		expect(wordsOf(page.doc.querySelector('.fy-at'))).toBe('#4 Building, 1 of 2 Tickets built');
+		expect(page.doc.getElementById('win-4')?.closest('[data-group]')?.id ?? '').toBe('');
+		expect(groupsOf(page.doc)[1]?.windows).toHaveLength(1);
+		expect(page.element('find')).toMatchObject({ value: 'fil' });
+		expect(page.focused()).toBe('row-4');
+		expect(page.doc.getElementById('open')).toBe(pane);
+		expect(pane.scrollTop).toBe(40);
+		await page.close();
+	});
+
+	it('moves a Feature to its new group with no reload, and keeps focus on its window', async () => {
+		const before = await drawn();
+		let draw = before;
+		const page = open((query) => draw(query));
+		const groupOf = (id: string) =>
+			page.doc.getElementById(id)?.closest('[data-group]')?.getAttribute('data-group');
+		expect(groupOf('win-4')).toBe('queue');
+		page.element('win-4').focus();
+		building('4', 'Saved filters', ['built', 'waiting']);
+		draw = await drawn();
+		page.event();
+		expect(groupOf('win-4')).toBe('building');
+		expect(page.focused()).toBe('win-4');
+		expect(page.doc.querySelector('#group-queue b')?.textContent).toBe('0');
+		// focus on a window the event did not move stays too
+		page.element('win-1').focus();
+		draw = before;
+		page.event();
+		expect(page.focused()).toBe('win-1');
+		await page.close();
+	});
+
+	it('leaves focus on the group’s name when its window leaves the wall, and on the list when its row does', async () => {
+		const all = await drawn();
+		const fewer = await drawn(
+			new FakeTracker('ann', () => at).add({ id: '6', title: 'Invites', assignees: ['ann'] })
+		);
+		let draw = all;
+		const page = open((query) => draw(query), '?group=shelf&feature=6');
+		page.element('win-5').focus();
+		draw = fewer;
+		page.event();
+		expect(page.doc.getElementById('win-5')).toBeNull();
+		expect(page.focused()).toBe('name-shelf');
+		draw = all;
+		page.event();
+		page.element('row-5').focus();
+		draw = fewer;
+		page.event();
+		expect(page.focused()).toBe('list');
+		await page.close();
+	});
+
+	describe('on a phone', () => {
+		const onPhone = async (query = '') => open(await drawn(), query, undefined, 390);
+		// the scroll of the page, which the simulated DOM keeps but never moves by itself
+		const scrolled = (page: ReturnType<typeof open>) => page.window.scrollY;
+
+		it('shows the wall and the list first, and reads no Feature from the Tracker until one is opened', async () => {
+			const page = await onPhone();
+			expect(page.screen()).toBe('list');
+			// its address names the list alone, so a bookmark of it opens the list
+			expect(page.address()).toBe('?group=yours');
+			page.event();
+			expect(page.address()).toBe('?group=yours');
+			expect(page.reads).toEqual([]);
+			page.press('row-1');
+			expect(page.screen()).toBe('open');
+			await vi.waitFor(() => {
+				expect(page.reads).toEqual(['/feature?id=1']);
+			});
+			await page.close();
+		});
+
+		it.each([
+			['the way back on the page', (page: ReturnType<typeof open>) => page.click('.fy-tolist')],
+			[
+				'the phone’s own Back',
+				(page: ReturnType<typeof open>) => {
+					page.window.history.back();
+				}
+			]
+		])(
+			'opens a Feature on a screen of its own, and %s leads to the same place in the list',
+			async (_what, back) => {
+				const page = await onPhone('?group=shelf&find=i');
+				page.window.scrollTo(0, 420);
+				page.press('row-6');
+				expect([page.screen(), page.opened()]).toEqual(['open', '6']);
+				expect(page.address()).toBe('?group=shelf&feature=6&find=i');
+				expect(page.focused()).toBe('open');
+				// it starts at its top
+				expect(scrolled(page)).toBe(0);
+				page.window.scrollTo(0, 90);
+				back(page);
+				expect(page.screen()).toBe('list');
+				expect(page.address()).toBe('?group=shelf&find=i');
+				expect(scrolled(page)).toBe(420);
+				expect(page.focused()).toBe('row-6');
+				expect(page.element('find')).toMatchObject({ value: 'i' });
+				// nothing was drawn again, and the way forward opens it once more
+				expect(page.streams()).toEqual(['/factory/events?group=shelf&feature=6&find=i']);
+				page.window.history.forward();
+				expect([page.screen(), page.opened()]).toEqual(['open', '6']);
+				await page.close();
+			}
+		);
+
+		it('goes back to the window that was pressed, and to a group from its Feature', async () => {
+			const page = await onPhone();
+			page.press('win-5');
+			expect([page.screen(), page.opened()]).toEqual(['open', '5']);
+			page.window.history.back();
+			page.event();
+			expect(page.focused()).toBe('win-5');
+			expect(page.address()).toBe('?group=yours');
+			// a group's name lists it, and is a step of its own for Back
+			page.press('name-shelf');
+			expect([page.screen(), page.address()]).toEqual(['list', '?group=shelf']);
+			page.press('row-6');
+			page.window.history.back();
+			expect([page.screen(), page.address()]).toEqual(['list', '?group=shelf']);
+			page.window.history.back();
+			page.event();
+			expect(page.element('list-name').textContent).toBe('Your move: 2 Features');
+			await page.close();
+		});
+
+		it('opens the Feature an address names, with the list one Back away', async () => {
+			const page = await onPhone('?feature=4');
+			expect([page.screen(), page.opened()]).toEqual(['open', '4']);
+			expect(page.address()).toBe('?group=queue&feature=4');
+			page.click('.fy-tolist');
+			expect([page.screen(), page.address()]).toEqual(['list', '?group=queue']);
+			expect(page.focused()).toBe('row-4');
+			await page.close();
+		});
+
+		it('comes back to its list when it was turned there and back, and shows a Feature the person worked in', async () => {
+			const page = await onPhone();
+			page.resize(844);
+			// a wide window shows both, and names the Feature that is open in it
+			expect(page.address()).toBe('?group=yours&feature=1');
+			page.resize(390);
+			expect([page.screen(), page.address()]).toEqual(['list', '?group=yours']);
+			page.resize(844);
+			page.element('open-name').focus();
+			page.resize(390);
+			expect([page.screen(), page.address()]).toEqual(['open', '?group=yours&feature=1']);
+			page.window.history.back();
+			expect(page.screen()).toBe('list');
+			await page.close();
+		});
+
+		it('leaves the arrows to the scroll on a Feature’s screen, and the list’s keys alone in the Menu', async () => {
+			const page = await onPhone();
+			const menu = page.doc.querySelector('.fy-menu');
+			if (!(menu instanceof page.window.HTMLElement)) throw new Error('no Menu');
+			menu.focus();
+			for (const key of ['j', 'ArrowDown']) expect(page.key(key), key).toBe(true);
+			expect(page.doc.activeElement).toBe(menu);
+			page.press('row-1');
+			expect(page.key('ArrowDown')).toBe(true);
+			// j steps to the next Feature on the same screen
+			page.key('j');
+			await vi.waitFor(() => {
+				expect(page.address()).toBe('?group=yours&feature=2');
+			});
+			page.event();
+			expect([page.screen(), page.opened(), page.focused()]).toEqual(['open', '2', 'open']);
+			page.window.history.back();
+			expect([page.screen(), page.focused()]).toEqual(['list', 'row-2']);
+			await page.close();
+		});
+	});
+
+	describe('on a press', () => {
+		const GO = '#open [data-cgo]';
+		const LATE = 'it is not in the Queue any more';
+		// The page over a Tracker that a press changes, as the server's does: `land` is the read of the Tracker that comes after the press, until which each drawing is from before it. `ids` are the Features that wait on the person.
+		async function pressing(
+			ids: readonly string[],
+			query = '',
+			answer: (path: string) => { status: number; why?: string; said?: string } = () => ({
+				status: 200
+			}),
+			width?: number
+		) {
+			const t = new FakeTracker('ann', () => at);
+			for (const id of ids)
+				t.add({ id, title: `Ask ${id}`, assignees: ['ann'], signals: ['needsInfo'] });
+			t.add({ id: '50', title: 'Exports', assignees: ['ann'] });
+			const given = new Set<string>();
+			let lists = await read(t);
+			const page = open(
+				(asked) => factory(lists, undefined, asked, true, given),
+				query,
+				(path) => {
+					const said = answer(path);
+					const id = new URL(path, 'http://x').searchParams.get('feature') ?? '';
+					if (said.status === 200 && path.includes('giveGo')) given.add(id);
+					if (said.status === 200 && path.includes('takeBack')) given.delete(id);
+					return said;
+				},
+				width
+			);
+			const settled = () =>
+				vi.waitFor(() => {
+					expect(page.doc.querySelector('[data-cgo][aria-disabled]')?.textContent).not.toBe(
+						'Giving the Go'
+					);
+				});
+			return {
+				...page,
+				tracker: t,
+				land: async () => {
+					lists = await read(t);
+					page.event();
+				},
+				// both presses of Give the Go, its answer, and the drawing it leads to
+				go: async (id: string) => {
+					page.click(GO);
+					page.click(GO);
+					await t.addSignal(id, 'go');
+					await t.removeSignal(id, 'needsInfo');
+					await settled();
+					page.event();
+				}
+			};
+		}
+
+		it('opens the first Feature found on Enter in the search, and says the count in the tab', async () => {
+			const page = await pressing(['1', '2']);
+			expect(page.doc.title).toMatch(/^\(2\) nightjar · /);
+			const field = page.doc.getElementById('find');
+			if (!(field instanceof page.window.HTMLInputElement)) throw new Error('no search');
+			field.value = 'Ask 2';
+			field.dispatchEvent(new page.window.Event('input', { bubbles: true }));
+			field.form?.dispatchEvent(
+				new page.window.Event('submit', { bubbles: true, cancelable: true })
+			);
+			page.event();
+			page.event();
+			expect(page.address()).toContain('feature=2');
+			expect(wordsOf(page.doc.querySelector('.fy-at'))).toContain('#2');
+		});
+
+		it('gives the Go on two presses, and asks in between', async () => {
+			const page = await pressing(['1', '2']);
+			page.click(GO, 1);
+			const button = page.doc.querySelector(GO);
+			expect(button?.textContent).toBe('Give the Go?');
+			expect(button?.getAttribute('aria-label')).toBe(
+				'Give the Go to #1, Ask 1? Press again to give the Go, Escape to leave it'
+			);
+			expect(page.posts).toEqual([]);
+			// the ask stays through an event
+			page.event();
+			expect(page.doc.querySelector(GO)?.textContent).toBe('Give the Go?');
+			page.click(GO);
+			expect(page.posts).toEqual(['/fleet/giveGo?feature=1']);
+			// a third press while it is on its way gives nothing more
+			page.click(GO);
+			expect(page.posts).toHaveLength(1);
+			await page.close();
+		});
+
+		it('never gives the Go on a double-click', async () => {
+			const page = await pressing(['1']);
+			page.click(GO, 1);
+			page.click(GO, 2);
+			// a second click so soon is the same double-click, whatever its count says
+			page.click(GO, 1);
+			expect(page.posts).toEqual([]);
+			expect(page.doc.querySelector(GO)?.textContent).toBe('Give the Go?');
+			await page.close();
+		});
+
+		it('calls the ask off on Escape, on a click elsewhere, and when focus leaves', async () => {
+			const page = await pressing(['1', '2']);
+			const rests = () => {
+				expect(page.doc.querySelector(GO)?.textContent).toBe('Give the Go');
+				expect(page.doc.querySelector(GO)?.getAttribute('aria-label')).toBe(
+					'Give the Go to #1, Ask 1'
+				);
+			};
+			page.click(GO);
+			page.key('Escape');
+			rests();
+			page.click(GO);
+			page.element('list-name').click();
+			rests();
+			page.click(GO);
+			page.element('find').focus();
+			rests();
+			expect(page.posts).toEqual([]);
+			await page.close();
+		});
+
+		it('opens the next Feature in Your move after a Go, with focus on its heading and a line that says what was done', async () => {
+			const page = await pressing(['1', '2', '3'], '?feature=2');
+			await page.go('2');
+			expect(page.opened()).toBe('3');
+			expect(page.address()).toBe('?group=yours&feature=3');
+			expect(page.focused()).toBe('open-name');
+			expect(page.line()).toBe('Go given to #2, Ask 2.');
+			expect(page.said()).toBe('Go given to #2, Ask 2. Ask 3 #3 is open.');
+			// the line is there once more after the Tracker is read, now with the way back
+			expect(page.doc.querySelector('#fy-did [data-ctake]')).toBeNull();
+			await page.land();
+			expect(page.line()).toBe('Go given to #2, Ask 2.');
+			expect(page.doc.querySelector('#fy-did [data-ctake="2"]')?.textContent).toBe('Take it back');
+			expect(page.focused()).toBe('open-name');
+			// it goes when the person opens another Feature themselves
+			page.press('win-1');
+			expect(page.line()).toBeNull();
+			await page.close();
+		});
+
+		it('opens the first one left after the last in the list, and says it is done after the only one', async () => {
+			const page = await pressing(['1', '2', '3'], '?feature=3');
+			await page.go('3');
+			expect(page.opened()).toBe('1');
+			// the Tracker is not read again yet, so #3 is still in Your move: it does not open again
+			await page.go('1');
+			expect(page.opened()).toBe('2');
+			await page.go('2');
+			expect(page.opened()).toBe('');
+			expect(page.doc.getElementById('open-name')?.textContent).toBe('Nothing else waits on you');
+			expect(page.focused()).toBe('open-name');
+			expect(page.said()).toBe('Go given to #2, Ask 2. Nothing else waits on you.');
+			await page.land();
+			expect(page.doc.getElementById('open-name')?.textContent).toBe('Nothing waits on you');
+			expect(wordsOf(page.doc.querySelector('h1'))).toBe('Nothing needs you');
+			expect(page.line()).toBe('Go given to #2, Ask 2.');
+			await page.close();
+		});
+
+		it('goes on to the next Feature on the same screen of a phone, takes the Go back there, and Back leads to the list', async () => {
+			const page = await pressing(['1', '2', '3'], '', undefined, 390);
+			page.press('row-1');
+			await page.go('1');
+			expect([page.screen(), page.opened(), page.focused()]).toEqual(['open', '2', 'open-name']);
+			expect(page.line()).toBe('Go given to #1, Ask 1.');
+			await page.land();
+			page.click('#fy-did [data-ctake]');
+			await vi.waitFor(() => {
+				expect(page.line()).toBe('Go taken back from #1, Ask 1.');
+			});
+			expect(page.posts.at(-1)).toBe('/fleet/takeBack?feature=1');
+			expect(page.screen()).toBe('open');
+			// one Back, not one for every Feature on the way
+			page.window.history.back();
+			expect([page.screen(), page.address()]).toEqual(['list', '?group=yours']);
+			expect(page.focused()).toBe('row-2');
+			await page.close();
+		});
+
+		it('says on a phone that nothing else waits, after the last Go', async () => {
+			const page = await pressing(['1'], '?feature=1', undefined, 390);
+			await page.go('1');
+			expect(page.screen()).toBe('open');
+			expect(page.element('open-name').textContent).toBe('Nothing else waits on you');
+			await page.close();
+		});
+
+		it('leaves a person who went back to the list there when their Go lands', async () => {
+			const page = await pressing(['1', '2'], '', undefined, 390);
+			page.press('row-1');
+			page.click(GO);
+			page.click(GO);
+			page.window.history.back();
+			await vi.waitFor(() => {
+				expect(page.said()).toBe('Go given to #1, Ask 1.');
+			});
+			page.event();
+			expect([page.screen(), page.address()]).toEqual(['list', '?group=yours']);
+			await page.close();
+		});
+
+		it('takes the Go back in one press from the line, and the Feature is in Your move again', async () => {
+			const page = await pressing(['1', '2']);
+			await page.go('1');
+			await page.land();
+			expect(groupsOf(page.doc)[0]?.name).toBe('Your move 1');
+			page.click('#fy-did [data-ctake]');
+			expect(page.posts.at(-1)).toBe('/fleet/takeBack?feature=1');
+			await vi.waitFor(() => {
+				expect(page.line()).toBe('Go taken back from #1, Ask 1.');
+			});
+			expect(page.said()).toBe('Go taken back from #1, Ask 1.');
+			// its button is gone, so focus is on the Feature it was for
+			expect(page.doc.activeElement.textContent).toBe('#1, Ask 1');
+			await page.tracker.addSignal('1', 'needsInfo');
+			await page.tracker.removeSignal('1', 'go');
+			await page.land();
+			expect(groupsOf(page.doc)[0]?.name).toBe('Your move 2');
+			expect(page.opened()).toBe('2');
+			// and it takes the Go again
+			page.press('win-1');
+			expect(page.doc.querySelector(GO)?.textContent).toBe('Give the Go');
+			await page.close();
+		});
+
+		it.each([
+			['a wide window', undefined],
+			['a phone', 390]
+		])(
+			'opens the only Feature again once its Go is taken back, on %s and on a reload',
+			async (_what, width) => {
+				const page = await pressing(['1'], '?feature=1', undefined, width);
+				await page.go('1');
+				const settledAt = page.address();
+				expect(settledAt).toBe('?group=yours&after=1');
+				await page.land();
+				expect(page.element('open-name').textContent).toBe('Nothing waits on you');
+				page.click('#fy-did [data-ctake]');
+				await vi.waitFor(() => {
+					expect(page.line()).toBe('Go taken back from #1, Ask 1.');
+				});
+				await page.tracker.addSignal('1', 'needsInfo');
+				await page.tracker.removeSignal('1', 'go');
+				await page.land();
+				expect(wordsOf(page.doc.querySelector('h1'))).toBe('1 Feature needs you');
+				expect([page.screen(), page.opened()]).toEqual(['open', '1']);
+				expect(page.address()).toBe('?group=yours&feature=1');
+				// an address kept from right after the Go passes over it no more either
+				const again = documentOf(factory(await read(page.tracker), undefined, settledAt).page());
+				expect(openOf(again).at).toContain('Ask 1');
+				await page.close();
+			}
+		);
+
+		it('opens a Feature that a build hands back again after the last Go', async () => {
+			const page = await pressing(['1']);
+			await page.go('1');
+			await page.land();
+			await page.tracker.addSignal('1', 'needsInfo');
+			await page.tracker.removeSignal('1', 'go');
+			await page.land();
+			expect(page.opened()).toBe('1');
+			await page.close();
+		});
+
+		it('says why a Go could not be taken back, and goes on saying it once a run has the Feature', async () => {
+			const page = await pressing(['1', '2'], '', (path) =>
+				path.includes('takeBack') ? { status: 409, why: LATE } : { status: 200 }
+			);
+			await page.go('1');
+			await page.land();
+			page.click('#fy-did [data-ctake]');
+			const why = `Could not take the Go back: ${LATE}`;
+			const fault = () => page.doc.querySelector('#fy-did .fresult:not([hidden])')?.textContent;
+			await vi.waitFor(() => {
+				expect(fault()).toBe(why);
+			});
+			expect(page.said()).toBe(why);
+			building('1', 'Ask 1', ['waiting']);
+			await page.land();
+			expect(page.doc.querySelector('#fy-did [data-ctake]')).toBeNull();
+			expect(fault()).toBe(why);
+			await page.close();
+		});
+
+		it.each([
+			[{ status: 502, why: 'the Tracker said no' }, 'Could not give the Go: the Tracker said no'],
+			[
+				{ status: 500 },
+				'Could not give the Go: the page hit a fault. Its terminal says what; reload the page and press again.'
+			]
+		])(
+			'keeps the Feature open on a write that failed, %j, and says why beside the button',
+			async (answer, why) => {
+				const page = await pressing(['1', '2'], '', () => answer);
+				page.click(GO);
+				page.click(GO);
+				const fault = () =>
+					page.doc.querySelector('#open .goact .fresult:not([hidden])')?.textContent;
+				await vi.waitFor(() => {
+					expect(fault()).toBe(why);
+				});
+				expect(page.said()).toBe(why);
+				page.event();
+				expect(fault()).toBe(why);
+				expect(page.opened()).toBe('1');
+				expect(page.line()).toBeNull();
+				// the button takes the press again
+				page.click(GO);
+				expect(page.doc.querySelector(GO)?.textContent).toBe('Give the Go?');
+				expect(fault()).toBeUndefined();
+				await page.close();
+			}
+		);
+
+		it('keeps the open Feature open when it leaves Your move by itself, and says how it stands', async () => {
+			const page = await pressing(['1', '2'], '?feature=2');
+			page.element('row-2').focus();
+			await page.tracker.addSignal('2', 'go');
+			await page.tracker.removeSignal('2', 'needsInfo');
+			await page.land();
+			expect(page.opened()).toBe('2');
+			expect(page.address()).toBe('?group=yours&feature=2');
+			const words = 'Ask 2 #2 no longer waits on you. It is in the Queue, number 1.';
+			expect(page.line()).toBe(words);
+			expect(page.said()).toBe(words);
+			expect(wordsOf(page.doc.querySelector('.fy-at'))).toBe('#2 Queue, number 1');
+			await page.close();
+		});
+
+		it('leaves a Feature from the Shelf open after its Go, with Take it back in its own box', async () => {
+			const page = await pressing(['1'], '?feature=50');
+			page.click(GO);
+			page.click(GO);
+			await page.tracker.addSignal('50', 'go');
+			await vi.waitFor(() => {
+				expect(page.line()).toBe('Go given to #50, Exports.');
+			});
+			await page.land();
+			expect(page.opened()).toBe('50');
+			expect(page.doc.querySelectorAll('[data-ctake]')).toHaveLength(1);
+			expect(page.doc.querySelector('#open .move [data-ctake="50"]')).not.toBeNull();
+			await page.close();
+		});
+
+		it('goes where the person went while the Go was on its way, and tells them there', async () => {
+			const page = await pressing(['1', '2', '3']);
+			page.click(GO);
+			page.click(GO);
+			page.element('win-50').click();
+			await new Promise((done) => setTimeout(done, 0));
+			page.event();
+			expect(page.opened()).toBe('50');
+			expect(page.said()).toBe('Go given to #1, Ask 1. Exports #50 is open.');
+			expect(page.line()).toBe('Go given to #1, Ask 1.');
+			await page.close();
+		});
+
+		it('stops a build and takes a Feature over on two presses, and stays on it', async () => {
+			building('7', 'Imports', ['built', 'waiting']);
+			const page = await pressing(['1'], '?feature=7');
+			for (const [action, ask, words] of [
+				['takeOver', 'Take it over?', 'Taken over #7, Imports.'],
+				['stop', 'Stop it?', 'Stopping #7, Imports.']
+			] as const) {
+				const button = `#open [data-faction="${action}"]`;
+				page.click(button);
+				expect(page.doc.querySelector(button)?.textContent).toBe(ask);
+				page.click(button);
+				expect(page.posts.at(-1)).toBe(`/fleet/${action}?feature=7`);
+				await vi.waitFor(() => {
+					expect(page.line()).toBe(words);
+				});
+				expect(page.said()).toBe(words);
+				expect(page.opened()).toBe('7');
+			}
+			// the Stop is on its way until the build has ended, so it is not pressed again
+			page.click('#open [data-faction="stop"]');
+			expect(page.posts).toHaveLength(2);
+			await page.close();
+		});
+	});
+});
+
+describe('nightjar ui serving the factory', () => {
+	it('takes a Go from the factory, and refuses one from another site', async () => {
+		const mine = tracker();
+		const ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => true,
+			env: {},
+			every: () => () => {},
+			tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
+			signals: () => Promise.resolve(mine)
+		});
+		try {
+			const from = `http://127.0.0.1:${String(ui.port)}`;
+			await vi.waitFor(async () => {
+				expect(await (await fetch(`${from}/factory?feature=1`)).text()).toContain('data-cgo="1"');
+			});
+			// as a browser sends it, which says what site the press was made on
+			const press = (action: string, site: string) =>
+				new Promise<number | undefined>((done, fail) => {
+					const path = `/fleet/${action}?feature=1`;
+					const headers = { 'sec-fetch-site': site };
+					request({ host: '127.0.0.1', port: ui.port, path, method: 'POST', headers }, (res) => {
+						res.resume();
+						done(res.statusCode);
+					})
+						.on('error', fail)
+						.end();
+				});
+			for (const action of ['giveGo', 'takeBack', 'stop', 'takeOver'])
+				expect(await press(action, 'cross-site'), action).toBe(403);
+			expect(mine.signalsOf('1')).toEqual(['needsInfo']);
+			expect(await press('giveGo', 'same-origin')).toBe(200);
+			expect(mine.signalsOf('1')).toEqual(['go']);
+		} finally {
+			await ui.close();
+		}
+	});
+
+	it('answers the page at its own address and its content on its own stream', async () => {
+		const ui = await startUi({ root, port: 0, now: () => at, alive: () => true, env: {} });
+		try {
+			const from = `http://127.0.0.1:${String(ui.port)}`;
+			const page = await fetch(`${from}/factory?group=queue`);
+			expect(page.status).toBe(200);
+			expect(page.headers.get('content-security-policy')).toContain("connect-src 'self'");
+			expect(await page.text()).toContain('data-at="?group=queue"');
+			const events = await fetch(`${from}/factory/events?group=queue`);
+			expect(events.headers.get('content-type')).toBe('text/event-stream');
+			await events.body?.cancel();
+		} finally {
+			await ui.close();
+		}
+	});
+});

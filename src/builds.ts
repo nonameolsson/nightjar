@@ -7,9 +7,10 @@ import { handedReviewOf } from './handed-review.js';
 import { everyLogbook, type LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
 import { ledgerPath, spends, type Spent } from './ledger.js';
+import { saysBranchMoved } from './next-step.js';
 import { sessionEndOf } from './spend.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
-import { STOPPED_BY_A_PERSON } from './standing.js';
+import { STOPPED_BY, STOPPED_BY_A_PERSON } from './standing.js';
 import { stepStandings, stepsEndedIn } from './step-standing.js';
 import type { FactoryView } from './status-reader.js';
 import { stepsOf } from './cause.js';
@@ -21,7 +22,7 @@ import { buildViews, running, titlesOf } from './view-text.js';
 // A build from the Go (or a Feature's first draft), a Pull-check fix, a Conflict fix, or a Feedback round: what a request for changes on the draft starts.
 export type BuildKind = 'build' | 'pullCheckFix' | 'conflictFix' | 'feedbackRound';
 
-// Where a Build is: waiting for a Slot, in one, or how it ended (GLOSSARY.md: Build). Handed back means it ended with needs info or needs a person, or a person pushed to its branch first; Draft opened, that it ended with a draft pull request pushed or updated; Stopped, that a person stopped it and nothing else; Paused, that a Pause ended it. Whether the draft merged is the Feature's Standing, never the Build's.
+// Where a Build is: waiting for a Slot, in one, or how it ended (GLOSSARY.md: Build). Handed back means it ended with needs info or needs a person, or a person pushed to its branch first; Draft opened, that it ended with a draft pull request pushed or updated; Stopped, that a person stopped it, or merged its pull request or closed its Feature while it ran; Paused, that a Pause ended it. Whether the draft merged is the Feature's Standing, never the Build's.
 export type BuildState =
 	'queued' | 'building' | 'handedBack' | 'draftOpened' | 'failed' | 'stopped' | 'paused';
 
@@ -260,6 +261,15 @@ export const stopEntry = (e: LogbookEntry): boolean =>
 const whyOf = (why: string | undefined): string | null =>
 	why === undefined || oneLine(why) === '' ? null : oneLine(why);
 
+const PUSHED_FIRST = 'a person pushed first';
+
+// Whether a Build was handed back for its pull request conflicting with its base: the Cause Merge conflict, or a Conflict fix that gave up, which records none. A branch a person pushed to first is not one, as Nightjar's work still waits on a side branch.
+export const handedForConflict = (b: Pick<Build, 'kind' | 'state' | 'reason' | 'cause'>): boolean =>
+	b.state === 'handedBack' &&
+	(b.cause === 'conflict'
+		? !saysBranchMoved(b.reason ?? '')
+		: b.kind === 'conflictFix' && b.cause === undefined && b.reason !== PUSHED_FIRST);
+
 // The end a fix round's own entry gives: a push is a Draft opened (the draft is as the round left it); giving up, or a person's push beating its own, hands the Feature to a person; a pause is Paused; a push that faulted is a failure. A Stop is the rule's own, before these.
 function fixEnd(e: FixEntry): End | null {
 	switch (e.end) {
@@ -268,7 +278,7 @@ function fixEnd(e: FixEntry): End | null {
 		case 'gaveUp':
 			return { state: 'handedBack', at: e.at, reason: whyOf(e.why), entry: e };
 		case 'diverged':
-			return { state: 'handedBack', at: e.at, reason: 'a person pushed first', entry: e };
+			return { state: 'handedBack', at: e.at, reason: PUSHED_FIRST, entry: e };
 		case 'paused':
 			return { state: 'paused', at: e.at, reason: whyOf(e.why), entry: e };
 		case 'faulted':
@@ -333,7 +343,11 @@ function endOf(entries: readonly LogbookEntry[], lines: readonly Spent[]): End |
 		(e) => lastingEnd(e)?.state === 'draftOpened' && Date.parse(e.at) > stopAt
 	);
 	if (drafted) return lastEnd;
-	return { state: 'stopped', at: new Date(stopAt).toISOString(), reason: STOPPED_BY_A_PERSON };
+	// a merge or a close that ended the Build says so, whatever Session a person stopped before it
+	const by = entries.findLast((e) => e.kind === 'stopped' && e.by !== undefined);
+	const reason =
+		by?.kind === 'stopped' && by.by !== undefined ? STOPPED_BY[by.by] : STOPPED_BY_A_PERSON;
+	return { state: 'stopped', at: new Date(stopAt).toISOString(), reason };
 }
 
 // The piece each ledger line belongs to: the one of its kind whose entries name the line's Session, and only where none does, the one whose time it falls in, from its start up to the next piece's. -1 for a line that belongs to none.

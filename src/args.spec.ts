@@ -11,6 +11,14 @@ import {
 import { repoFromRemote, siblingRemote } from './github/api.js';
 import { RETRO_MINUTES, RETRO_USD } from './retro.js';
 
+describe('USAGE', () => {
+	it('lists upgrade under MAINTAIN, with what --dry-run does', () => {
+		const maintain = USAGE.slice(USAGE.indexOf('\nMAINTAIN\n'), USAGE.indexOf('repair-ledger'));
+		expect(maintain).toContain('nightjar upgrade [--dry-run]');
+		expect(maintain).toContain('--dry-run     only print what it would change');
+	});
+});
+
 describe('parseArgs', () => {
 	it('reads each mode and the flags', () => {
 		expect(parseArgs(['--watch'])).toEqual({ mode: 'watch', useApiKey: false });

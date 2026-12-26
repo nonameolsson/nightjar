@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	answerStops,
+	FLEET_STOP,
 	requestStop,
 	requestWake,
+	stoppedFromFleet,
 	stopsFolder,
 	takeWakes,
 	watchStops
@@ -56,6 +58,40 @@ describe('a wake between the page and the run', () => {
 		requestWake(root);
 		await new Promise((done) => setTimeout(done, 100));
 		expect(woke).toBe(1);
+	});
+});
+
+describe('stoppedFromFleet', () => {
+	// the signal a Slot's work runs under, as the run makes it: the whole run's stop, or the Slot's own
+	const slot = () => {
+		const run = new AbortController();
+		const own = new AbortController();
+		return {
+			signal: AbortSignal.any([run.signal, own.signal]),
+			fleet: () => own.abort(FLEET_STOP),
+			ctrlC: () => run.abort()
+		};
+	};
+
+	it('is true for a Stop from the Fleet, and stays true when Ctrl-C follows it', () => {
+		const s = slot();
+		s.fleet();
+		expect(stoppedFromFleet(s.signal)).toBe(true);
+		s.ctrlC();
+		expect(stoppedFromFleet(s.signal)).toBe(true);
+	});
+
+	it('is false for Ctrl-C, and stays false when a Stop from the Fleet follows it', () => {
+		const s = slot();
+		s.ctrlC();
+		expect(stoppedFromFleet(s.signal)).toBe(false);
+		s.fleet();
+		expect(stoppedFromFleet(s.signal)).toBe(false);
+	});
+
+	it('is false while nothing has stopped the work, and for work with no signal', () => {
+		expect(stoppedFromFleet(slot().signal)).toBe(false);
+		expect(stoppedFromFleet(undefined)).toBe(false);
 	});
 });
 

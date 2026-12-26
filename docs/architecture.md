@@ -25,7 +25,7 @@ Words are in [GLOSSARY.md](../GLOSSARY.md), and decisions in [docs/adr/](adr/).
 1. **Claim** (`src/claim.ts`). A Feature that cannot be built, fails the Ticket contract, or whose every open Ticket waits on another Feature is handed back before anything runs. ADR 0007.
 2. **Worktree and `setup`** (`src/worktree.ts`). A branch behind its base takes the base in first. ADR 0034, ADR 0017. A merged branch that cannot take it in is handed back. ADR 0062.
 3. **Preflight** (`src/preflight.ts`), when it is on and no Ticket is built.
-4. **Each Ticket, in Build order** (`src/plan.ts`): its body held to `src/ticket-contract.ts`, a Session, Quick rounds, the check (`src/check.ts`, `src/gate.ts`) and its fix rounds, the Proof run (`src/proof.ts`), then one commit. Takes (`src/takes.ts`) repeat this and keep one. ADR 0027.
+4. **Each Ticket, in Build order** (`src/plan.ts`): its body held to `src/ticket-contract.ts`, a Session, Quick rounds, the check (`src/check.ts`, `src/gate.ts`) and its fix rounds (`src/fix-rounds.ts`), the Proof run (`src/proof.ts`), then one commit. Takes (`src/takes.ts`) repeat this and keep one. ADR 0027.
 5. **The Workflow's Steps** (`src/workflow.ts`), after each Ticket or after them all, with `serve` up (`src/serve.ts`).
 6. **Feedback round** (`src/feedback-round.ts`), when the open pull request has unanswered trusted feedback.
 7. **Evidence** (`src/evidence.ts`, `src/capture.ts`), on a complete Feature. ADR 0025.
@@ -62,6 +62,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 ## The check and the base
 
 - `src/check.ts` runs the check and the quick check, and saves their whole output. `src/gate.ts` cuts a red one into the fix round's report, and tells whether two reds are the same failure.
+- `src/fix-rounds.ts` is the loop on a red check: Quick rounds, a second run for a flake, the fix rounds, and the judgement by the Base run. The build and the revisit passes call it. ADR 0029.
 - `src/base-run.ts` runs the check on a base commit once per run, so a test that fails there too is not the Feature's fault. `src/base-turns.ts` queues the use of the one base worktree, and `src/base-report.ts` keeps a Feature that says the base is red. ADR 0029.
 - `src/base-rules.ts` reads the Review's rules from the base branch, never from the branch under review.
 - `src/touched-tests.ts` flags an edited test no Ticket named. It changes no Signal.
@@ -72,7 +73,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 - `src/step-ticks.ts` writes the note's step list and ticks it, for the build, `--watch` and the page, and says which steps still hold a Go, which `src/build.ts` then hands back. `src/step-words.ts` names each step, on the page and in the note. ADR 0066.
 - `src/next-step.ts` words what to do next, in the repo's own Signal names. `src/blocking-words.ts` does it for a wait on another Feature.
 - `src/pull-opening.ts` writes the Your move box and the summary, after the line from `src/ended-line.ts`. The body records the build, and never says the Feature's present state. ADR 0049.
-- `src/review-section.ts`, `src/conflicts-section.ts` and `src/pull-checks-section.ts` are its sections. `src/references-block.ts` holds the Ticket references.
+- `src/review-section.ts`, `src/conflicts-section.ts`, `src/pull-checks-section.ts` and `src/check-sections.ts` are its sections. The last lists flaky tests and Base failures, which a revisit pass's fix adds to. `src/references-block.ts` holds the Ticket references.
 - `src/review-threads.ts` posts the Review with its Choices, and reads a person's pick back. ADR 0020.
 - `src/footer.ts` ends every comment. It is how Nightjar tells its own words from a person's, so nothing may post without it.
 
@@ -94,6 +95,8 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 ## The other commands
 
 - `src/init.ts` sets a repo up. `src/agent-file.ts` writes the Nightjar section of its agent file, and `src/first-feature.ts` the tour's Feature.
+- `src/skill-copies.ts` copies the plugin's skills into a repo's `.claude/skills`. `src/stamp.ts` is the release and hash that each copy, and the agent section, records.
+- `src/upgrade-command.ts` is `nightjar upgrade`: it brings untouched copies up to the running release.
 - `src/doctor.ts` runs the checks that `src/checks.ts` lists, in order. A build runs the same ones and stops at the first that fails. `src/sandbox.ts` tells whether the machine can sandbox.
 - `src/explore.ts` is an Exploration. It works in a worktree thrown away afterwards, and pushes nothing. ADR 0033.
 - `src/retro.ts` and `src/survey.ts` are one reading Session each, and propose a Feature file through `src/plan-file.ts`. `src/survey-measures.ts` measures the repo from git alone.
@@ -143,10 +146,11 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 - **Reads:** `.factory/`, the Tracker (`src/ui-tracker.ts`, ADR 0009) and the Code host (`src/ui-pulls.ts`, ADR 0014), with the picks that free a held Go (ADR 0066). A failed read keeps the last answer and says how old it is.
 - **Writes:** only the Fleet's actions (`src/ui-fleet-actions.ts`, ADR 0021), a reply to an Open issue (`src/ui-reply.ts`, ADR 0054), a Survey's Feature (`src/ui-survey-make.ts`, ADR 0044), a Keep or Undo on a Tripwire, written to the Logbook (`src/ui-tripwire.ts`, ADR 0066), and the person's own `config.json` (`src/ui-settings.ts` over `savePersonConfig` in `src/person-config.ts`, ADR 0067). A reply or a Keep or Undo also ticks its step in the Status note (`src/step-ticks.ts`). Each refuses a request from another site.
 - **Views:** `src/ui-views.ts` is the one list of them. The larger ones have a module each: `src/ui-fleet.ts`, `src/ui-measures-tab.ts`, `src/ui-survey.ts`, `src/ui-workflows.ts`, `src/ui-handbook.ts`, `src/ui-changelog.ts` and `src/ui-settings.ts`.
+- **The factory** (`/factory`, ADR 0072) is a second structure beside those views. `src/ui-factory.ts` draws the page: the wall, the list and the open Feature, whose parts `src/ui.ts` draws with the drawer's own functions (`openedFeature`). `src/ui-wall.ts` is its pure model: the wall's groups and windows, the list and the search, the place an address opens, which Feature opens after a settled one, and the one rule for what is in Your move, which Today reads too. `src/ui-reads.ts` holds the words both pages say of a read. `src/browser/factory.ts` is its script, `src/browser/factory-acts.ts` takes the presses on its buttons, and `src/styles/factory.css` is its styles. A hand-back's steps are settled in the open Feature: the Open issues are the Logbook page's own checklist (`yoursHtml`), and `src/guarded-change.ts` reads the change a Tripwire stopped on from the repo's own git. It adds no write: it posts through the Fleet's actions, `src/browser/reply.ts` and `src/browser/tripwire.ts`.
 - **A Feature's drawer** is `src/ui-drawer.ts` (whose move it is, its steps, its Open issues and its stage, from the card) over `src/ui-feature.ts` (the spec and Tickets, from the Tracker). `src/browser/feature.ts` opens it and steps it through a list.
 - **A Feature's Logbook page** is `src/ui-logbook-map.ts` and the `src/ui-logbook-*.ts` files. `src/ui-logbook-tabs.ts` draws its tabs, and `src/browser/tabs.ts` opens the one the address names. `src/ui-logbook-status.ts` draws the status box over them, and `src/ui-logbook-summary.ts` the Summary tab. `src/ui-logbook-map.ts` also draws what is in the To settle tab. `src/ui-map.ts` is the drawing it shares with the Workflows page.
 - **A Session's page** is `src/ui-transcript.ts` and the `src/ui-session-*.ts` files, over the `src/session-*.ts` readers.
-- **In the browser:** `src/browser/` is the page's scripts. `src/browser-script.ts` puts them in the page, and `src/browser/morph.ts` swaps in new content so focus and scroll stay. `src/browser/go.ts` is Give the Go on Today, the Board, the Table and the drawer, `src/browser/rows.ts` their keys.
+- **In the browser:** `src/browser/` is the page's scripts. `src/browser-script.ts` puts them in the page, and `src/browser/morph.ts` swaps in new content so focus and scroll stay. `src/browser/go.ts` is Give the Go on Today, the Board, the Table and the drawer, `src/browser/rows.ts` their keys. `src/browser/fleet-post.ts` posts an action for all of them, the Fleet and the factory.
 - **What it sends:** `src/ui-streams.ts` sends a live page its updates, and `src/ui-gzip.ts` packs pages and updates for a browser that takes gzip.
 - **Styles:** `src/styles/`, inlined as one stylesheet by `src/ui-style.ts`. See [DESIGN.md](../DESIGN.md) and ADR 0052.
 - **The Dusk looks:** `src/styles/dusk.css` holds Dusk, and Dusk 2 too; `src/styles/dusk2.css` adds Dusk 2's sizes, spacing and shapes. `src/ui-look.ts` serves their typefaces and bird under `/look/`. See ADR 0063 and ADR 0068.
@@ -154,7 +158,7 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 ## The docs
 
 - `src/handbook/` reads the Articles as data, for the docs site and the page's Handbook alike. ADR 0041, ADR 0045.
-- `src/changelog.ts` is the one reader of `CHANGELOG.md`. ADR 0057.
+- `src/changelog.ts` is the one reader of the Changelog: `CHANGELOG.md`, and the entry files in `changelog/` that no release holds yet. ADR 0057, ADR 0071.
 - `scripts/site/` builds the site and generates the Reference. The checks on the docs are in `scripts/`.
 
 ## Specs

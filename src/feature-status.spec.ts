@@ -463,4 +463,45 @@ describe('a Feature handed back for another Cause', () => {
 		const entries = logged(go, handed({ why: 'the network was down', cause: 'passing' }));
 		expect(statusOf(entries, { go: 'offered' })?.move).toEqual({ kind: 'giveGo', alone: true });
 	});
+
+	it('asks nothing for a merge conflict the Code host says is gone', () => {
+		const entries = logged(
+			go,
+			opened,
+			handed({ why: 'it conflicts with its base', cause: 'conflict' })
+		);
+		expect(read(entries, { go: 'offered', conflictGone: true, pull: { conflict: false } })).toEqual(
+			{
+				headline: 'No conflict now',
+				why: 'Its pull request no longer conflicts with its base branch.',
+				move: 'pull: Open pull request #240',
+				after: 'Nothing waits on you.',
+				toSettle: 0
+			}
+		);
+		// the conflict is no problem left on the story either
+		const { figures } = featureSummary({
+			builds: foldBuilds({ entries, lines: [], alive: null }),
+			entries,
+			lines: [],
+			page: { conflictGone: true }
+		});
+		expect(figures).toMatchObject({ left: 0, solved: 1 });
+	});
+
+	it('says a close that ended the Build, rather than that a person stopped it', () => {
+		const entries = logged(go, ...built('1'), { kind: 'stopped', by: 'closed' });
+		expect(read(entries).why).toBe(
+			'Its last Build ended: a person closed the Feature while it ran.'
+		);
+		const { rows } = featureSummary({
+			builds: foldBuilds({ entries, lines: [], alive: null }),
+			entries,
+			lines: []
+		});
+		expect(JSON.stringify(rows)).toContain(
+			'The build ended: a person closed the Feature while it ran.'
+		);
+		expect(JSON.stringify(rows)).not.toContain('A person stopped');
+	});
 });

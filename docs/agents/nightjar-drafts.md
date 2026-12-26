@@ -25,6 +25,6 @@ To give the Go, take `needs-info` or `ready-for-human` off the Feature and add `
 
 A pull request with a merge conflict gets no CI at all: no check runs on its head. Merge `main` into the branch to start CI again. Never report a conflicting draft as "waiting on review".
 
-## A leftover draft
+## A merge while the run goes on
 
-If a Feature's pull request is squash-merged while its run still goes on, Nightjar can open a new draft on the same branch. It holds the whole old history plus a late commit, often from a Review round, and shows as conflicting. Only the late commit is new. Compare it with `main`, then move that commit onto a fresh branch or close the draft.
+If a Feature's pull request merges while its run still goes on, the run opens no new draft, pushes nothing and writes **Merged** on the Status note. A late commit, often from a Feedback or Review round, stays on the Feature's local branch, unpushed, in the checkout Nightjar runs in; the note says so. To keep that work, compare the local branch with `main` and move the late commit onto a fresh branch.

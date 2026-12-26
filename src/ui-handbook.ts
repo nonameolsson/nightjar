@@ -94,6 +94,7 @@ function backPlace(from: string): string {
 	const named = HOW_VIEWS.find((v) => v === view);
 	if (named !== undefined) return HOW_AT[named].said.replace(/^the /, '');
 	if (from.startsWith('/workflows')) return 'Workflows';
+	if (/^\/factory(?:[?#]|$)/.test(from)) return 'the factory';
 	if (/^\/changelog(?:[?#]|$)/.test(from)) return 'the Changelog';
 	if (/^\/settings(?:[?#]|$)/.test(from)) return 'Settings';
 	const feature = /^\/features\/(\d+)/.exec(from)?.[1];
@@ -131,7 +132,8 @@ const keysHtml = (place: HowPlace): Html =>
 		? html`<dl class="how-keys" aria-label="Keys">${joinHtml(ROW_KEYS.map(({ keys, does }) => html`<div><dt>${joinHtml(keys.map((k) => html`<kbd>${escape(k)}</kbd>`))}</dt><dd>${escape(does)}</dd></div>`))}</dl>`
 		: html``;
 
-const withFrom = (href: string, from: string): string => {
+/** A Handbook address that leads back to `from`. */
+export const withFrom = (href: string, from: string): string => {
 	const hash = href.indexOf('#');
 	const [path, anchor] = hash < 0 ? [href, ''] : [href.slice(0, hash), href.slice(hash)];
 	return `${path}?from=${encodeURIComponent(from)}${anchor}`;

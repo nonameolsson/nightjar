@@ -58,7 +58,9 @@ describe("this repo's factory.json", () => {
 		});
 		expect(review?.steps.at(-1)).toEqual(step);
 		expect(step?.prompt).toContain('docs/agents/changelog.md');
-		expect(step?.prompt).toContain('Change no file but CHANGELOG.md.');
+		expect(step?.prompt).toContain('write one entry to a file of its own, changelog/<n>.md');
+		expect(step?.prompt).toContain('Never add an entry to CHANGELOG.md');
+		expect(step?.prompt).toContain('Change no file but changelog/<n>.md.');
 		expect(step?.prompt).toContain('change nothing and say why');
 	});
 

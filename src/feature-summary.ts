@@ -6,7 +6,7 @@ import type { Spent } from './ledger.js';
 import type { LogbookEntry } from './logbook.js';
 import { readPick } from './review-threads.js';
 import { sessionEndOf } from './spend.js';
-import { STOPPED_BY_A_PERSON } from './standing.js';
+import { STOPPED_BY, STOPPED_BY_A_PERSON } from './standing.js';
 import type { Building, OpenIssue, WorkflowShown } from './status-shape.js';
 import type { ItemId } from './tracker.js';
 import { idText, ordinal } from './view-text.js';
@@ -689,7 +689,7 @@ class Telling {
 				this.fault(e);
 				return;
 			case 'stopped':
-				this.stopped();
+				this.stopped(e.by);
 				return;
 			case 'stranded':
 				if (e.pushed) this.unpushed.clear();
@@ -1053,14 +1053,18 @@ class Telling {
 		this.hit(part, 'fault', this.now('Stopped by a fault', because(e.why)));
 	}
 
-	private stopped(): void {
+	// `by`: the merge or the close that ended the build, where no person stopped it
+	private stopped(by?: keyof typeof STOPPED_BY): void {
 		// said once a Build, by its entry or by how the fold ended it
 		if (this.stopToldNow() || this.haltTold === this.nth) return;
 		this.haltTold = this.nth;
 		const part = this.cutIn();
-		const say = this.now(
-			this.finished(part) ? 'A person stopped the build after it' : 'A person stopped it'
-		);
+		const say =
+			by === undefined
+				? this.now(
+						this.finished(part) ? 'A person stopped the build after it' : 'A person stopped it'
+					)
+				: this.now('The build ended', `: ${STOPPED_BY[by]}`);
 		// a red check it cut short goes on in that check's sentences, so what a later Build made of it comes after
 		const red = part.items.find(this.redNow);
 		if (red === undefined) this.add(part, 'note', say, 0);
@@ -1073,6 +1077,15 @@ class Telling {
 		const why = because(last);
 		if (item.kind === 'lost' && item.says.length === 1 && why !== '')
 			item.says.push(() => closed(`Last recorded${why}`));
+	}
+
+	// The Code host has since said the pull request no longer conflicts, so nothing on its row waits for that
+	conflictGone(): void {
+		this.settleAll(
+			this.parts.get('pull'),
+			(i) => i.kind === 'conflict',
+			() => 'Its pull request no longer conflicts with its base branch.'
+		);
 	}
 
 	// What the Code host says stands in the way of the open pull request now, where nothing on its row says it already
@@ -1567,6 +1580,7 @@ export function featureSummary(input: SummaryInput): FeatureSummary {
 	telling.tell();
 	const last = builds.at(-1);
 	if (!merged && last !== undefined && last.state !== 'building') telling.pullNow(input.page?.pull);
+	if (!merged && input.page?.conflictGone === true) telling.conflictGone();
 	const { parts, pullUrl, current, reached } = telling;
 	const draft = pullUrl !== null;
 	// a build in flight opens it again, or another in its place

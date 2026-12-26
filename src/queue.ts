@@ -1548,6 +1548,11 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 		return true;
 	};
+	// Whether the run still owes the Feature the Signal that hands it to a person, the Go off with it, as after a Stop whose Go the Tracker would not take off: the Go it still carries starts no build (docs/adr/0024).
+	const owesHandOver = (f: Named): boolean => {
+		const signal = owedOf(deps.logbook?.read(f.id) ?? [])?.signal;
+		return signal !== undefined && signal !== 'go';
+	};
 	// the Features that wait for a Go on a Ticket of theirs to finish its move (`moveGos`), as the last tick that read the Gos left them
 	const goHeld = new Set<ItemId>();
 	// the Features whose Standing this run wrote as Queue, when `issueStatus` is on, so a poll does not write it again
@@ -1606,9 +1611,11 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			await mirrorQueued(deps, f.id, noteOf(deps, f.id));
 			queuedMirrored.add(f.id);
 		}
-		// a Feature waiting for its next try after a passing fault, or for a Ticket's Go to finish its move, keeps its place in the Queue, and is not taken before then
+		// a Feature waiting for its next try after a passing fault, for a Ticket's Go to finish its move, or for the Signal that hands it to a person, keeps its place in the Queue, and is not taken before then
 		const next =
-			exploring === null ? features.find((f) => !goHeld.has(f.id) && !waitsForTry(f)) : undefined;
+			exploring === null
+				? features.find((f) => !goHeld.has(f.id) && !owesHandOver(f) && !waitsForTry(f))
+				: undefined;
 		// the Feature about to build is current, so it is not in the Queue; nothing refreshes it mid-build
 		queued = (exploring === null ? features.filter((f) => f !== next) : features).map(named);
 		await waiting.read(queued);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STANDING_REASONS } from './standing.js';
-import { NOT_ON_BOARD, REASON_WORDS, reasonText } from './ui-reasons.js';
+import { NOT_ON_BOARD, PULL_NOT_READ, REASON_WORDS, reasonText } from './ui-reasons.js';
 
 describe('why a Feature stands where it does, in words', () => {
 	it('has a phrase for every rule that places a Feature, and every reason one is on no Mat', () => {
@@ -21,6 +21,8 @@ describe('why a Feature stands where it does, in words', () => {
 		expect(say('openDraft')).toBe('its draft is open and nothing waits on it');
 		expect(say('openPublished')).toBe('its pull request is open and nothing waits on it');
 		expect(say('logbookOnly')).toBe("its draft's state is not read yet");
+		// a card and the factory's wall name the pull request first, then say this of it
+		expect(PULL_NOT_READ).toBe('its state is not read yet');
 		expect(say('noSignal')).toBe('it has no Signal yet');
 		expect(say('closedPull')).toBe('its pull request closed without merging');
 	});

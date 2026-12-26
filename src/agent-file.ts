@@ -1,11 +1,10 @@
-// The Nightjar section `nightjar init` adds to a repo's agent instruction file, so an agent that files work there knows how Nightjar needs it filed. The text is templates/agent-section.md, filled from the settings init has just written. Its begin marker records the release that wrote it and a hash of its text, so a later run can tell an untouched section, which it brings up to date, from one a person edited, which it leaves alone.
-import { createHash } from 'node:crypto';
+// The Nightjar section `nightjar init` adds to a repo's agent instruction file, so an agent that files work there knows how Nightjar needs it filed. The text is templates/agent-section.md, filled from the settings init has just written. Its begin marker records the release that wrote it and a hash of its text (src/stamp.ts), so a later run can tell an untouched section, which it brings up to date, from one a person edited, which it leaves alone.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Config } from './config.js';
 import { lineDiff, type DiffLine } from './line-diff.js';
-import { isOlder, packageVersion, releaseOf } from './version.js';
+import { hashOf, runningRelease, standingOf, type Standing } from './stamp.js';
 
 const TEMPLATE = fileURLToPath(new URL('../templates/agent-section.md', import.meta.url));
 
@@ -15,13 +14,6 @@ export const SECTION_END = '<!-- nightjar:end -->';
 
 // the begin marker as written: the stamp is optional, as a marker an older release wrote has none
 const BEGIN = /<!-- nightjar:begin(?: release=(\d+\.\d+\.\d+) hash=([0-9a-f]{12}))? -->/;
-
-// the release this Nightjar is, as a marker records it
-const runningRelease = () => releaseOf(packageVersion()) ?? packageVersion();
-
-// the hash of a section's text between the markers, line ends read as `\n`, so a file saved with other line ends is the same text
-const hashOf = (body: string) =>
-	createHash('sha256').update(body.replace(/\r\n/g, '\n')).digest('hex').slice(0, 12);
 
 // A section as a file holds it: where it sits, what its begin marker records, and the text between the markers, which the hash covers.
 interface Found {
@@ -161,42 +153,7 @@ export function planAgentSection(
 	return { file, section: renderAgentSection({ ...config, local }), keeps };
 }
 
-// How a section stands against the markers it carries: `untouched` when its text still hashes to what its begin marker records, `edited` when it does not, `unmarked` when the marker records nothing (an older release wrote it) or the end marker is gone, so nothing can say whether it was edited.
-export interface Standing {
-	readonly kind: 'untouched' | 'edited' | 'unmarked';
-	// the release the marker records; null when it records none
-	readonly release: string | null;
-	// whether that release is older than the one running
-	readonly older: boolean;
-	// whether that release is newer than the one running, whose `init` must not rewrite it
-	readonly newer: boolean;
-	// for an unmarked section, why: the marker records no release or hash, or the end marker is gone
-	readonly unmarked: 'no-stamp' | 'no-end' | null;
-}
-
-function standingOf(found: Found): Standing {
-	const running = runningRelease();
-	const newer = found.release !== null && isOlder(running, found.release);
-	if (found.release === null || found.hash === null)
-		return { kind: 'unmarked', release: found.release, older: true, newer, unmarked: 'no-stamp' };
-	if (!found.closed)
-		return {
-			kind: 'unmarked',
-			release: found.release,
-			older: !newer,
-			newer,
-			unmarked: 'no-end'
-		};
-	return {
-		kind: hashOf(found.body) === found.hash ? 'untouched' : 'edited',
-		release: found.release,
-		older: isOlder(found.release, running),
-		newer,
-		unmarked: null
-	};
-}
-
-// What `init` run again does with the section a file holds, as the settings fill it now.
+// What `init` run again, or `upgrade`, does with the section a file holds, as the settings fill it now.
 export type SectionUpdate =
 	// the file's text with the section rewritten, and the lines that change: the section is untouched and differs from the current text
 	| {
@@ -247,6 +204,26 @@ export function planSectionUpdate(
 	return standing.older ? { kind: 'by-hand', file, standing, section } : { kind: 'none' };
 }
 
+// Why a section a person edited is left as it is, and how to update it by hand. `left` says what was done (`left`, or in a dry run `would leave`), and `current` where the section to put in is.
+export function byHandLine(
+	update: Extract<SectionUpdate, { kind: 'by-hand' }>,
+	left: string,
+	current: string
+): string {
+	const { file, standing } = update;
+	const why =
+		standing.kind === 'edited'
+			? `its Nightjar section was edited since release ${standing.release ?? ''} wrote it`
+			: standing.unmarked === 'no-end'
+				? `its Nightjar section has lost its end marker (\`${SECTION_END}\`), so it cannot be told from an edited one`
+				: 'its Nightjar section records no release or hash, so it cannot be told from an edited one';
+	const span =
+		standing.unmarked === 'no-end'
+			? 'the section, from the begin marker to where it ends,'
+			: 'the text from the begin marker to the end marker';
+	return `${left} ${file} as it is: ${why}; to update it by hand, replace ${span} with ${current}`;
+}
+
 // Writes the file with the section rewritten, as planSectionUpdate planned it.
 export function writeSectionUpdate(
 	root: string,
@@ -255,15 +232,23 @@ export function writeSectionUpdate(
 	writeFileSync(join(root, update.file), update.text);
 }
 
+// How the section in the agent file stands, and which file holds it: null when there is none.
+export function sectionStanding(
+	root: string
+): { readonly file: string; readonly standing: Standing } | null {
+	const file = sectionFileOf(root);
+	const path = join(root, file);
+	const found = existsSync(path) ? findSection(readFileSync(path, 'utf8')) : null;
+	return found === null ? null : { file, standing: standingOf(found) };
+}
+
 // What `doctor` says of the section in the agent file: null when the file holds none.
 export function sectionLine(
 	root: string
 ): { readonly status: 'ok' | 'warn'; readonly detail: string } | null {
-	const file = sectionFileOf(root);
-	const path = join(root, file);
-	const found = existsSync(path) ? findSection(readFileSync(path, 'utf8')) : null;
-	if (found === null) return null;
-	const standing = standingOf(found);
+	const held = sectionStanding(root);
+	if (held === null) return null;
+	const { file, standing } = held;
 	const running = runningRelease();
 	const byHand = `to update it by hand, replace the text from the begin marker to the end marker with the current section, which \`nightjar init --dry-run\` prints`;
 	if (standing.unmarked === 'no-end') {
@@ -286,8 +271,8 @@ export function sectionLine(
 		};
 	}
 	const fix = edited
-		? `\`nightjar init\` leaves it alone; ${byHand}`
-		: 'run `nightjar init` to bring it up to date';
+		? `\`nightjar upgrade\` leaves it alone; ${byHand}`
+		: 'run `nightjar upgrade` to bring it up to date';
 	return {
 		status: 'warn',
 		detail: `the Nightjar section in ${file} was written by release ${standing.release ?? ''}, older than this release ${running}, and ${edited ? 'was edited since' : 'is untouched'}; ${fix}`

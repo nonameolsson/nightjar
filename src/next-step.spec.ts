@@ -299,6 +299,16 @@ describe('next steps', () => {
 
 	it('tells a person a stopped Feature goes on with the Go', () => {
 		expect(stoppedStep(names)).toContain('add `factory-go`');
+		expect(stoppedStep(names)).not.toContain('remove');
+	});
+
+	it('tells a person who stopped a Build from the Fleet to take needs a person off as they give the Go, in the repo’s own names', () => {
+		expect(text(next.fleetStoppedStep(names))).toContain(
+			'2. Then hand it back: on this Feature, remove `ready-for-human` and add `factory-go` (keep it assigned to you).'
+		);
+		expect(text(next.fleetStoppedStep({ ...renamed, human: 'mine' }))).toContain(
+			'remove `mine` and add `run-it`'
+		);
 	});
 
 	describe('the order of every variant that hands back to Nightjar', () => {
@@ -334,6 +344,11 @@ describe('next steps', () => {
 				'Remove the secret from the history of `factory/4-x`'
 			],
 			['stopped by a person', next.stoppedStep(names), 'Settle whatever made you stop'],
+			[
+				'stopped from the Fleet',
+				next.fleetStoppedStep(names),
+				'Settle whatever made you stop the Build'
+			],
 			[
 				'a lasting fault',
 				next.faultStep(names, { passing: false }),
@@ -404,6 +419,16 @@ describe('next steps', () => {
 		expect(got).not.toContain('`');
 	});
 
+	it('tells a person a Feature they closed asks nothing of them, and how to have it built after all', () => {
+		const [nothing, after, ...more] = next.closedStep(renamed);
+		expect(nothing).toBe(
+			'Nothing to do if you closed this Feature on purpose: Nightjar leaves it alone.'
+		);
+		expect(after).toContain('reopen it, then add `run-it` to it (keep it assigned to you)');
+		expect(after).toContain('goes on from the branch');
+		expect(more).toEqual([]);
+	});
+
 	it('hands a person the red Pull checks, and says the Go builds the branch with its fix rounds still counted', () => {
 		const got = pullChecksStep(renamed);
 		expect(got).toMatch(/^\*\*Next step\*\*/);
@@ -419,6 +444,17 @@ describe('next steps', () => {
 		expect(got).toContain('1. Look at `factory/4-x-attempt-push`');
 		expect(got).toContain('remove `ready-for-human` and add `run-it` on this Feature');
 		expect(got).not.toContain('factory-go');
+	});
+});
+
+describe('the reason of a hand-back for a branch someone pushed to', () => {
+	it('is known again from its words, and no other reason is taken for it', () => {
+		expect(next.saysBranchMoved(next.branchMovedWhy('factory/4-x'))).toBe(true);
+		expect(next.saysBranchMoved('it has had its 3 Conflict fixes')).toBe(false);
+	});
+
+	it('takes no Conflict fix that gave up for it, though its Session’s words end the same way', () => {
+		expect(next.saysBranchMoved('Conflict fix 1 gave up:  moved on the Code host')).toBe(false);
 	});
 });
 

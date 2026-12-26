@@ -37,7 +37,7 @@
 [data-look^="dusk"] .side { --ask: var(--side-ask); }
 
 /* what you press is the factory's blue: Give the Go and Send, the page's filled buttons */
-[data-look^="dusk"] :is(:is(a, button).act.go[data-alone], button:is(.act, .fact, .fbatch):is(.go, [data-smake])[data-armed="true"], .lb-sendall button.fact:not(:disabled), .sactions button.fact.go:not(.lb-after *)) { --accent: var(--pen); --on-accent: var(--on-pen); font-weight: 700; }
+[data-look^="dusk"] :is(:is(a, button).act.go[data-alone], button:is(.act, .fact, .fbatch):is(.go, [data-smake])[data-armed="true"], .lb-sendall button.fact:not(:disabled, [aria-disabled="true"]), .sactions button.fact.go:not(.lb-after *)) { --accent: var(--pen); --on-accent: var(--on-pen); font-weight: 700; }
 
 /* the ring stands on what is around the control, not on the control, so it takes the page's ink and never the lit window's; it is white on the factory's wall, and a repo's entry draws it inside itself */
 [data-look^="dusk"] :is(a, button, select, input, summary, [tabindex]):focus-visible { outline-color: var(--ring); }
@@ -51,20 +51,20 @@
 /* the sidebar's foot is the factory: the way out and the switches on its wall, and the nightjar on its roof, awake while Nightjar builds and asleep while it does not (the run's slot in the foot, src/ui.ts) */
 @media (min-width: 1100px) {
 	[data-look^="dusk"] .side-foot:not(.hb-foot) { --ink: var(--on-pen); --muted: var(--on-pen-soft); --nav: var(--on-pen); --ring: var(--on-pen); --side-hover: var(--pen-down); --surface-3: var(--pen-down); background: var(--pen); color: var(--ink); margin: auto calc(-1 * var(--space-2_5)) calc(-1 * var(--space-2_5)); padding: var(--space-2) var(--space-2_5) var(--space-2_5); }
-	[data-look^="dusk"] .side-foot:not(.hb-foot) .away { --nav: var(--on-pen); }
+	[data-look^="dusk"] .side-foot:not(.hb-foot) :is(.away, .side-factory) { --nav: var(--on-pen); }
 	[data-look^="dusk"] .side-foot:has([data-building]) { --bird: url("/look/bird.svg"); }
 }
-@media (min-width: 1100px) and (min-height: 700px) {
+@media (min-width: 1100px) and (min-height: 740px) {
 	[data-look^="dusk"] .side-foot:not(.hb-foot)::before { aspect-ratio: 650 / 352; background: var(--bird) center / 100% 100% no-repeat, var(--roof) center / 100% 100% no-repeat, radial-gradient(circle 66px at 40% 54%, var(--moon) 65.5px, transparent 66px), var(--canvas); content: ""; flex: none; margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2_5)) 0; }
 }
 /* the roof never takes an entry's room: the wall stands alone where the window is too short for both, which comes sooner with a Repos list and with the taller entries of a coarse pointer; and in forced colors, which keep a picture's colours and drop the page's */
-@media (max-height: 899px) {
+@media (max-height: 939px) {
 	[data-look^="dusk"] .side:has(.side-repos) .side-foot:not(.hb-foot)::before { content: none; }
 }
-@media (pointer: coarse) and (max-height: 949px) {
+@media (pointer: coarse) and (max-height: 999px) {
 	[data-look^="dusk"] .side .side-foot:not(.hb-foot)::before { content: none; }
 }
-@media (pointer: coarse) and (max-height: 1169px) {
+@media (pointer: coarse) and (max-height: 1219px) {
 	[data-look^="dusk"] .side:has(.side-repos) .side-foot:not(.hb-foot)::before { content: none; }
 }
 @media (forced-colors: active) {

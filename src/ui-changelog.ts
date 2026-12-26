@@ -1,14 +1,14 @@
-// The Changelog page of `nightjar ui` (`/changelog`, GLOSSARY.md): the CHANGELOG.md shipped with the running Nightjar, read by its one reader (src/changelog.ts) on every request and grouped by release as the docs site groups it, Unreleased first, then each version newest first. Each entry is drawn as the docs site draws it, its links leading as the Handbook's do. What is new since this browser last opened the page is marked by src/browser/whats-new.ts, from the versions the page carries.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+// The Changelog page of `nightjar ui` (`/changelog`, GLOSSARY.md): the Changelog shipped with the running Nightjar, CHANGELOG.md and the entry files of changelog/, read by its one reader (src/changelog.ts) on every request and grouped by release as the docs site groups it, Unreleased first, then each version newest first. Each entry is drawn as the docs site draws it, its links leading as the Handbook's do. What is new since this browser last opened the page is marked by src/browser/whats-new.ts, from the versions the page carries.
 import {
+	allEntries,
 	byRelease,
 	linkIssues,
-	readChangelog,
+	readChangelogSources,
 	releaseAnchor,
 	releaseName,
 	type ChangelogEntry,
-	type ChangelogRelease
+	type ChangelogRelease,
+	type ChangelogSources
 } from './changelog.js';
 import { CHANGELOG, PACKAGE_ROOT, type Handbook } from './handbook/handbook.js';
 import { blocksHtml, inlineHtml, type Render } from './handbook/render.js';
@@ -20,10 +20,11 @@ import { EXTERNAL } from './ui-links.js';
 // The page's address on the server.
 export const CHANGELOG_PATH = '/changelog';
 
-/** The CHANGELOG.md installed with this Nightjar, as text; null where the install has none. */
-export function shippedChangelog(root: string = PACKAGE_ROOT): string | null {
+/** The Changelog installed with this Nightjar; null where it cannot be read. */
+export function shippedChangelog(root: string = PACKAGE_ROOT): ChangelogSources | null {
 	try {
-		return readFileSync(join(root, CHANGELOG), 'utf8');
+		const sources = readChangelogSources(root);
+		return sources.log === null ? null : sources;
 	} catch {
 		return null;
 	}
@@ -109,26 +110,27 @@ function releaseHtml(release: ChangelogRelease, r: Render): Html {
 const leadHtml = (running: string) =>
 	html`<p>What each release of Nightjar added, improved and fixed, newest first. An entry under Unreleased is on <code>main</code> and in no release yet. This is Nightjar ${escape(running)}.</p>`;
 
-/** The Changelog page's content, from the text of CHANGELOG.md (null where the install has none) and the version that runs: each release in a section, Unreleased first; with no entry, a line that says so; with the file out of form, the reader's fault in their place. */
+/** The Changelog page's content, from the Changelog (a text is CHANGELOG.md with no entry file; null where the install has none) and the version that runs: each release in a section, Unreleased first; with no entry, a line that says so; with a file out of form, the reader's fault in their place. */
 export function changelogMain(
-	text: string | null,
+	changelog: ChangelogSources | string | null,
 	running: string,
 	handbook: Handbook | null
 ): Html {
 	const head = html`<h1 id="changelog">Changelog</h1>`;
 	const page = (body: Html) =>
 		html`<article class="prose cl" data-changelog>${head}${leadHtml(running)}${body}</article>`;
-	if (text === null)
+	if (changelog === null)
 		return page(
 			html`<p role="alert">The <code>CHANGELOG.md</code> installed with Nightjar could not be read.</p>`
 		);
 	let entries: ChangelogEntry[];
 	try {
-		// an empty file holds no entries, though it has no title either
-		entries = text.trim() === '' ? [] : readChangelog(CHANGELOG, text);
+		entries = allEntries(
+			typeof changelog === 'string' ? { log: changelog, entries: [] } : changelog
+		);
 	} catch (fault) {
 		return page(
-			html`<p role="alert">The <code>CHANGELOG.md</code> installed with Nightjar is out of form, so its entries cannot be shown:</p><pre>${escape(why(fault))}</pre>`
+			html`<p role="alert">The Changelog installed with Nightjar is out of form, so its entries cannot be shown:</p><pre>${escape(why(fault))}</pre>`
 		);
 	}
 	if (entries.length === 0) return page(html`<p>There are no entries yet.</p>`);

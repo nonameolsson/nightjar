@@ -260,6 +260,13 @@ export const feedbackLimitStep = (n: SignalNames): NextStep => [
 	`${HAND_BACK} to have Nightjar answer them, remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. Only a Go starts another Feedback round on this pull request.`
 ];
 
+// Why a hand-back for a branch a person pushed to says it waits, and whether a recorded reason is that one: the page's only way to tell it from a pull request that conflicts with its base, as both carry the Cause Merge conflict.
+const MOVED = 'moved on the Code host';
+export const branchMovedWhy = (branch: string): string => `${branch} ${MOVED}`;
+// a git branch name holds no space, so a Conflict fix that gave up with words ending the same way is not taken for one
+export const saysBranchMoved = (why: string): boolean =>
+	why.endsWith(` ${MOVED}`) && why.indexOf(' ') === why.length - MOVED.length - 1;
+
 // A push the Code host rejected because a person pushed to the branch: the Feature is theirs, and Nightjar's work waits on a local side branch.
 export const pushRejectedStep = (n: SignalNames, side: string): NextStep => [
 	`Look at ${tag(side)}, a local branch in the checkout Nightjar runs in, and cherry-pick from it what you want.`,
@@ -275,6 +282,12 @@ export const secretFoundStep = (n: SignalNames, branch: string, side: string): N
 // A Feature whose pull request a person merged (docs/adr/0048): its work is on the base, so nothing is left for anyone.
 export const mergedStep = (): NextStep => [
 	'Nothing left to do: the pull request is merged, and Nightjar leaves this Feature alone.'
+];
+
+// A Feature a person closed while a run built it, so it got no draft: nothing is left to do, unless they want the work after all.
+export const closedStep = (n: SignalNames): NextStep => [
+	'Nothing to do if you closed this Feature on purpose: Nightjar leaves it alone.',
+	`To have it built after all, reopen it, then add ${tag(n.go)} to it ${KEEP}. Nightjar goes on from the branch.`
 ];
 
 // A run that paused for a reason of the machine or the plan: the Go stays on the Feature, so the person has nothing to do. `retries` when the run tries the Feature again on its own, at the time the Status note gives.
@@ -334,10 +347,16 @@ export const exploreFailedStep = (n: SignalNames): NextStep => [
 	`To explore again, add ${tag(n.explore)} again ${KEEP}.`
 ];
 
-// A person stopped the run: whatever made them stop is theirs to settle before the Go.
+// A person stopped the run with Ctrl-C: whatever made them stop is theirs to settle before the Go.
 export const stoppedStep = (n: SignalNames): NextStep => [
 	'Settle whatever made you stop the run, on the branch or in the Tickets.',
 	`${HAND_BACK} add ${tag(n.go)} to this Feature ${KEEP}. Nightjar goes on from the branch.`
+];
+
+// A person stopped this one Build from the Fleet (docs/adr/0021), which leaves the Feature with needs a person: that comes off as the Go goes on.
+export const fleetStoppedStep = (n: SignalNames): NextStep => [
+	'Settle whatever made you stop the Build, on the branch or in the Tickets.',
+	`${HAND_BACK} on this Feature, remove ${tag(n.human)} and add ${tag(n.go)} ${KEEP}. Nightjar goes on from the branch.`
 ];
 
 // A run ended without an outcome and a later run took the Feature in (docs/adr/0024): the reason it recorded may name something to settle, and the Go builds it again from the branch.

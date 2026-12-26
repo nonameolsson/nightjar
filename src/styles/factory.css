@@ -1,0 +1,214 @@
+/* the factory (ADR 0072), a page of its own in Dusk 2 whichever look today's page has (src/ui-factory.ts): the sky with the headline and the nightjar on the roof, the blue wall with a window to a Feature, and Paper under it with one list beside the open Feature. Every rule is held to a class only this page draws; what the open Feature shares with the drawer is styled with it (drawer.css) */
+body.factory { background: var(--bg); display: block; height: auto; min-height: 100dvh; overflow: visible; }
+.fy-bar :is(p, ul), .fy-head :is(h1, p), .fy-wall :is(h2, p, ul), .fy-side :is(h2, h3, p, ul), .fy-open > :is(h2, p, ul) { margin: 0; }
+
+/* the top bar, on the sky: whose factory it is, the way back to today's page, and the pages it does not replace yet */
+.fy-bar { align-items: center; background: var(--canvas); display: flex; flex-wrap: wrap; gap: var(--space-0_5) var(--space-4); padding: var(--space-2) var(--gut); }
+.fy-whose { align-items: center; display: flex; flex-wrap: wrap; gap: 0 var(--space-4); min-width: 0; }
+.fy-bar .fy-name { font-size: var(--wordmark); font-weight: 900; letter-spacing: -0.03em; }
+.fy-name > span { font-weight: 600; }
+.fy-whose > .fy-repo { color: var(--ink); font-size: var(--text-base); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.fy-bar a { align-items: center; display: inline-flex; font-weight: 600; min-height: var(--press); text-decoration: none; }
+.fy-bar a:hover { text-decoration: underline; }
+.fy-bar > .fy-back { text-decoration: underline; }
+.fy-menu { align-items: center; background: none; border: 2px solid var(--ink); border-radius: 6px; color: var(--ink); cursor: pointer; display: none; font: inherit; font-weight: 700; margin-left: auto; min-height: var(--press); padding: 0 var(--space-3); }
+/* the pages are a popover for a phone's Menu button; a wider window has them in place, so the popover's own box is undone */
+.fy-pages[popover] { background: none; border: 0; color: inherit; display: block; height: auto; inset: auto; margin: 0 0 0 auto; overflow: visible; padding: 0; position: static; width: auto; }
+.fy-pages > ul { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
+
+/* the head: how many Features need the person, whether a run builds and when it was read, with the nightjar on the roof at its right, awake while a run builds */
+.fy-head { align-items: end; background: var(--canvas); display: flex; gap: var(--space-4); justify-content: space-between; padding: var(--space-4) var(--gut) 0; }
+/* whether a run builds, how old the reads are and how the page works share a line where they fit, so the wall starts higher */
+.fy-head > div { align-items: baseline; display: flex; flex-wrap: wrap; gap: 0 var(--space-4); min-width: 0; padding-bottom: var(--space-4); }
+.fy-head h1 { flex-basis: 100%; font-size: var(--head); }
+.fy-head .fy-run { font-size: var(--text-lg); margin-top: var(--space-2); }
+.fy-head .fy-age { font-weight: 600; margin-top: var(--space-1); }
+.fy-reads { color: var(--muted); display: flex; flex-wrap: wrap; font-size: var(--text-xs); gap: 0 var(--space-3); margin-top: var(--space-1); }
+.fy-how { align-items: center; display: inline-flex; font-size: var(--text-sm); font-weight: 600; min-height: var(--press); }
+/* a phone's way past the wall to the list */
+.fy-jump { align-items: center; display: none; font-weight: 700; min-height: 44px; }
+.fy-reads .stale { color: var(--sky-ask); font-weight: 600; }
+.fy-reads .stale > p { font-weight: 400; left: 0; right: auto; }
+.fy-bird { aspect-ratio: 650 / 352; background: url("/look/bird-asleep.svg") center / 100% 100% no-repeat, var(--roof) center / 100% 100% no-repeat; flex: none; width: clamp(110px, 20vw, 260px); }
+.fy-bird[data-awake] { background: url("/look/bird.svg") center / 100% 100% no-repeat, var(--roof) center / 100% 100% no-repeat; }
+
+/* the wall, the factory's blue in both schemes; its groups stand side by side where they fit, and a long one wraps inside its own */
+.fy-wall { --ring: var(--on-pen); background: var(--pen); color: var(--on-pen); padding: var(--space-5) var(--gut) 0; position: relative; }
+.fy-groups { align-items: start; display: flex; flex-wrap: wrap; gap: var(--space-5) var(--space-8); }
+.fy-group { max-width: 100%; min-width: 0; }
+.fy-group h2 { font-size: var(--text-lg); }
+.fy-group h2 > a { align-items: center; display: inline-flex; gap: var(--space-1_5); min-height: var(--press); text-decoration: none; }
+.fy-group h2 > a:hover, .fy-group h2 > a[aria-current="true"] { text-decoration: underline; text-decoration-thickness: 3px; }
+.fy-group h2 > a > b { font-weight: 800; }
+.fy-note { color: var(--on-pen-soft); font-size: var(--text-xs); }
+.fy-windows { display: flex; flex-wrap: wrap; gap: var(--space-1_5); padding: var(--space-1) 0; }
+.fy-more { align-items: center; display: inline-flex; font-size: var(--text-sm); font-weight: 600; min-height: var(--press); }
+
+/* a window: its pane, with the shape that says its state, over its Feature's number. Butter is Your move's alone */
+.fy-win { border-radius: 6px; color: var(--on-pen); display: grid; font-size: var(--text-2xs); justify-items: center; line-height: 1.3; min-width: 44px; padding: 3px 0; row-gap: 3px; text-decoration: none; }
+.fy-pane { align-items: center; background: var(--pen-down); border: 2px solid var(--on-pen-soft); border-radius: 4px; display: flex; height: 44px; justify-content: center; overflow: hidden; position: relative; width: 44px; }
+/* a hovered pane is lighter, never ringed: a ring is the open window's and the keyboard's */
+.fy-win:hover > .fy-pane { border-color: var(--on-pen); filter: brightness(1.2); }
+/* the open Feature's window is ringed in white, and its number underlined, so the ring is not told by its weight alone; where it is not among those shown, the "and N more" that holds it is */
+.fy-win[aria-current] > .fy-pane { border-color: var(--on-pen); outline: 3px solid var(--on-pen); outline-offset: 2px; }
+.fy-win[aria-current] > .fy-no { font-size: var(--text-sm); font-weight: 800; text-decoration: underline 2px; text-underline-offset: 2px; }
+.fy-more[data-holds] { font-weight: 800; text-decoration-thickness: 3px; }
+.fy-mark { background: var(--on-pen); flex: none; height: 14px; width: 14px; }
+.fy-win[data-window="yours"] > .fy-pane { background: var(--lit); border-color: var(--lit); }
+.fy-win[data-window="yours"] .fy-mark { background: var(--on-lit); border-radius: 1px; transform: rotate(45deg); }
+/* a building window fills from its sill as its Tickets are built, with the figure under it. Its glazing bars are light on the empty pane, so one with nothing built is not blank, and dark over the fill: the bar across lies 19px above the sill, the middle of the pane, and so shows once the fill reaches it */
+.fy-win[data-window="building"] > .fy-pane { background: linear-gradient(var(--on-pen-soft) 0 0) center / 2px 100% no-repeat, linear-gradient(var(--on-pen-soft) 0 0) center / 100% 2px no-repeat, var(--pen-down); width: 64px; }
+.fy-fill { background: linear-gradient(var(--pen) 0 0) center / 2px 100% no-repeat, linear-gradient(var(--pen) 0 0) left 0 bottom 19px / 100% 2px no-repeat, var(--on-pen-soft); bottom: 0; left: 0; position: absolute; right: 0; }
+.fy-win[data-window="building"] .fy-mark { display: none; }
+.fy-built { font-size: var(--text-sm); font-weight: 800; }
+.fy-win[data-window="pull"] .fy-mark { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.fy-win[data-window="queue"] .fy-mark { border-radius: 3px; }
+.fy-win[data-window="shelf"] > .fy-pane { border-style: dashed; }
+.fy-win[data-window="shelf"] .fy-mark { background: none; border: 2px solid var(--on-pen); border-radius: 50%; }
+.fy-win[data-window="merged"] .fy-mark { background: none; border: solid var(--on-pen); border-width: 0 3px 3px 0; height: 18px; margin-top: -3px; transform: rotate(45deg); width: 9px; }
+
+/* another repo's name under its window's number, as two repos' Features can have one number */
+.fy-short { color: var(--on-pen-soft); max-width: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a mouse has the quiet groups' windows smaller, so the open Feature starts higher; Your move and Building keep theirs, and a finger keeps 44px */
+@media (pointer: fine) {
+	.fy-win:is([data-window="pull"], [data-window="queue"], [data-window="shelf"], [data-window="merged"]) { min-width: 32px; }
+	.fy-win:is([data-window="pull"], [data-window="queue"], [data-window="shelf"], [data-window="merged"]) > .fy-pane { height: 28px; width: 28px; }
+	.fy-win:is([data-window="pull"], [data-window="queue"], [data-window="shelf"], [data-window="merged"]) > .fy-short { max-width: 32px; }
+}
+/* the title and the state of the window the pointer or the keyboard is on, under it, where the script puts them (src/browser/factory.ts); a screen reader has the same words as the link's own at all times */
+.fy-cap { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+.fy-win:is(:hover, :focus-visible) > .fy-cap { background: var(--bg); border: 2px solid var(--ink); border-radius: 6px; bottom: var(--cap-bottom, 0); clip-path: none; color: var(--ink); font-size: var(--text-sm); font-weight: 600; height: auto; left: var(--cap-left, var(--gut)); line-height: 1.4; max-width: calc(100% - 2 * var(--gut)); padding: var(--space-1) var(--space-2); pointer-events: none; text-overflow: ellipsis; top: var(--cap-top, auto); width: max-content; z-index: 2; }
+/* a finger cannot point, so the wall's foot says what a press does */
+.fy-hint { display: none; }
+.fy-wall { padding-bottom: var(--space-4); }
+.fy-none { font-size: var(--text-lg); padding-bottom: var(--space-5); }
+
+/* under the wall, one list at the left and the open Feature at the right. The Feature runs at its full height with the page; the list, which is what gets long, stays in sight and scrolls in itself */
+.fy-work { align-items: start; display: grid; gap: 0 var(--space-8); grid-template-columns: minmax(17rem, 24rem) minmax(0, 1fr); padding: var(--space-5) var(--gut) var(--space-10); }
+.fy-work:empty { display: none; }
+.fy-side { margin-inline: calc(-1 * var(--space-1)); max-height: 100dvh; min-width: 0; overflow-y: auto; padding: 0 var(--space-1); position: sticky; top: 0; }
+.fy-keys { color: var(--muted); font-size: var(--text-xs); margin-bottom: var(--space-3); }
+.fy-empty > a { align-items: center; display: inline-flex; font-weight: 600; min-height: var(--press); }
+.fy-find { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-4); }
+.fy-find > label { font-weight: 600; }
+.fy-find > input { background: var(--bg); border: 2px solid var(--ink); border-radius: 6px; color: var(--ink); font: inherit; font-size: var(--text-md); min-height: 40px; min-width: 0; padding: 0 var(--space-3); width: 100%; }
+.fy-find > input::placeholder { color: var(--muted); opacity: 1; }
+.fy-list:focus, .fy-open:focus, .fy-open > h2:focus { outline: 0; }
+.fy-list > h2 { border-bottom: 3px solid var(--rule); font-size: var(--text-xl); padding-bottom: var(--space-1); }
+.fy-part > h3 { align-items: center; display: flex; font-size: var(--text-lg); font-weight: 800; gap: var(--space-2); padding: var(--space-4) 0 var(--space-1); }
+.fy-part > h3::after { background: var(--surface-3); border-radius: 9999px; content: attr(data-count); font-size: var(--text-xs); padding: 0 var(--space-2); }
+.fy-empty { color: var(--muted); padding: var(--space-2) 0; }
+.fy-rows > li { border-bottom: 1px solid var(--line); }
+.fy-row { color: inherit; display: block; overflow-wrap: anywhere; padding: var(--space-2) var(--space-3); text-decoration: none; }
+.fy-title { display: block; font-size: var(--text-base); font-weight: 700; line-height: 1.3; }
+.fy-row:any-link:hover { background: var(--surface-2); }
+.fy-row:focus-visible { outline-offset: -2px; }
+/* the open Feature's row: a filled field in an ink edge, never by its fill alone */
+.fy-row[aria-current], .fy-row[aria-current]:hover { background: var(--surface-3); box-shadow: inset 0 0 0 2px var(--ink); }
+.fy-of, .fy-why { color: var(--muted); display: block; font-size: var(--text-sm); }
+.factory .untitled { color: var(--muted); font-weight: 400; }
+.fy-row[aria-current] :is(.fy-of, .fy-why, .untitled) { color: var(--ink); }
+.fy-state::before, .fy-in::before { content: "· "; content: "· " / ""; }
+
+/* the open Feature: what it asks, whose it is and its own pages, then the drawer's parts */
+.fy-open { max-width: 60rem; min-width: 0; overflow-wrap: anywhere; padding: 0 var(--space-1) var(--space-5); }
+/* the drawer's parts were made for a narrow drawer, so their prose keeps a measure here; the diff, the checklist and the facts take the full width */
+.fy-open :is(.dline, .cause, .raw p, .move > p), .fy-read .md { max-width: 72ch; }
+/* said once: the pull request's link stands in the box's facts, with its number, where they have it, and a lone step named as the heading keeps its name for a screen reader only */
+.fy-open:has(.move .dfacts [data-place="pull"]) .fy-links > li:has([data-place="pull"]) { display: none; }
+.fy-open .dsteps > li:only-child[data-step="todo"] .dname:not(:has(> :not(code))) { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+.fy-open > h2 { font-size: var(--text-2xl); font-weight: 900; letter-spacing: -0.03em; line-height: 1.15; text-wrap: balance; }
+/* what the person just did, over the Feature that opened next, with the way to take a Go back */
+.fy-did { align-items: center; background: var(--surface-2); border-radius: 6px; display: flex; flex-wrap: wrap; font-weight: 600; gap: var(--space-1) var(--space-3); margin-bottom: var(--space-4); padding: var(--space-2) var(--space-3); }
+.fy-did[hidden] { display: none; }
+.fy-at { color: var(--muted); padding-top: var(--space-1); }
+.fy-at > b { color: var(--ink); font-weight: 700; }
+.fy-links { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
+.fy-links a { align-items: center; display: inline-flex; font-weight: 600; min-height: var(--press); }
+.fy-tolist { align-items: center; display: none; font-weight: 600; min-height: 44px; }
+/* a step settled where it stands: the Feature page's checklist of Open issues, set in no further than its step, and a guarded change as its lines over Keep and Undo. A long line wraps, so the page never scrolls sideways, and a long change scrolls in its own box */
+.fy-open .lb-row { padding-inline: var(--space-3); }
+.fy-open :is(.lb-list, .gchange) { margin-top: var(--space-1); }
+.fy-open .gchange { display: flex; flex-direction: column; gap: var(--space-1); }
+.fy-open .gchange > .tx-diff { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); font-size: var(--text-xs); line-height: 1.5; margin: 0; max-height: 24rem; max-width: 100%; overflow: auto; overflow-wrap: anywhere; padding: var(--space-1) 0; }
+.fy-open .gchange > .tx-diff:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fy-open .gskip { color: var(--muted); font-family: var(--sans); }
+/* Stop and Take over, under the box and never beside Give the Go in it */
+.fy-acts { align-items: flex-start; display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.fy-acts button.fact { margin-left: 0; }
+/* a Tripwire's call and the Fleet's actions are decisions, so their edge is Ink; the pressed and armed looks stay their own */
+.fy-open .lb-calls button.fact:not([aria-pressed="true"], [data-armed]), .fy-acts button.fact:not([data-armed], [aria-disabled="true"]) { border-color: var(--ink); }
+.fy-acts button.fact[aria-disabled="true"] { color: var(--muted); cursor: progress; }
+.fy-open .goact .fresult { max-width: 40rem; }
+/* with nothing left in Your move: what it may lack, and what goes on meanwhile */
+.fy-lacks { padding-bottom: var(--space-2); }
+.fy-rest { padding-top: var(--space-4); }
+.fy-rest > ul { list-style: none; margin: 0; padding: 0; }
+.fy-rest a { align-items: center; display: inline-flex; font-weight: 600; min-height: var(--press); }
+.fy-read { margin-top: var(--space-5); }
+/* the open Feature has its heading already, so the one the read brings goes */
+.fy-read > h2 { display: none; }
+.fy-read > .fold:last-of-type { border-bottom: 1px solid var(--line); }
+.fy-read > p:last-child { margin-top: var(--space-3); }
+/* beside a list that already names what goes on meanwhile, the pane points at it; a phone shows one screen at a time and so has both */
+.fy-twice { display: none; }
+
+@media (max-width: 760px) {
+	/* the name with the repo's under it, then the way back to today's page and the Menu, which keep to the bar's top and so stand in one place however long the repo's name is */
+	.fy-bar { align-items: start; column-gap: var(--space-2); display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+	.fy-whose { display: block; }
+	.fy-menu { display: inline-flex; margin-left: 0; }
+	.fy-bar:has(> .fy-pages:popover-open) > .fy-menu { background: var(--ink); color: var(--canvas); }
+	.fy-pages[popover]:not(:popover-open) { display: none; }
+	.fy-pages[popover]:popover-open { background: var(--bg); border: 2px solid var(--line-strong); border-radius: 8px; inset: 64px var(--gut) auto auto; max-height: calc(100dvh - 76px); min-width: 12rem; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2) 0; position: fixed; }
+	.fy-pages > ul { flex-direction: column; }
+	.fy-pages a { display: flex; padding-inline: var(--space-4); }
+	.fy-pages a:focus-visible { outline-offset: -3px; }
+	.fy-head h1 { font-size: var(--text-2xl); }
+	/* why a read failed opens in its place, as a box beside its line would reach past a narrow window's edge */
+	.fy-reads .stale > p { box-shadow: none; max-width: 100%; position: static; width: auto; }
+	.fy-open .stepsbar { flex-wrap: wrap; }
+	.fy-groups { column-gap: var(--space-6); }
+	.fy-work { gap: var(--space-8) 0; grid-template-columns: minmax(0, 1fr); }
+	.fy-side { margin-inline: 0; max-height: none; overflow-y: visible; padding-inline: 0; position: static; }
+	.fy-open { padding-inline: 0; }
+	.fy-tolist, .fy-jump { display: inline-flex; }
+	.fy-keys, .fy-atlist { display: none; }
+	.fy-twice { display: block; }
+	/* the list and the open Feature are a screen each, which the page's script names (src/browser/factory.ts); without it the Feature stands under the list */
+	.factory > main[data-screen="open"] > :is(.fy-head, .fy-wall), .factory > main[data-screen="open"] .fy-side, .factory > main[data-screen="list"] .fy-open { display: none; }
+}
+/* the five stages of Where it is stand one under another where a column would break a word */
+@media (max-width: 360px) {
+	.fy-open .track { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); }
+	.fy-open .track li::before { content: none; }
+	.fy-open .track li .tm { display: inline-block; margin: 0 var(--space-2) 0 0; }
+}
+@media (hover: none) {
+	.fy-hint { color: var(--on-pen-soft); display: block; font-size: var(--text-sm); margin-top: var(--space-3); }
+	.fy-keys { display: none; }
+}
+@media (pointer: coarse) {
+	.fy-row, .fy-links a, .fy-rest a, .fy-open :is(.move, .fy-acts, .fy-did) :is(a.act, button.act, button.fact), .fy-find > input { min-height: 44px; }
+	.fy-reads summary, .fy-open .next > summary { min-height: 44px; }
+	/* a short link in a line of the open Feature (its pull request, a Ticket's number, a waiting Ticket's too, the change itself, the thread under a question's Choices) takes a finger's height too; one in the words of a spec keeps its line */
+	.fy-open :is(.dfacts, .dline, .fy-did, .more, .tickets, .lb-via) a:any-link:not(.act), .fy-read a:any-link:not(.act, .endat, .md a) { align-items: center; display: inline-flex; margin-block: 0; min-height: 44px; min-width: 44px; padding-block: 0; }
+	.fy-read .endat:any-link { line-height: 44px; }
+	/* 16px here, so a phone does not zoom in on a note */
+	.fy-open .lb-note-field textarea { font-size: var(--text-md); min-height: 44px; }
+}
+/* a forced palette drops every fill: a window keeps its edge, its shape and its figure, and a window in Your move the system's highlight */
+@media (forced-colors: active) {
+	.fy-bird { display: none; }
+	.fy-pane, .fy-mark, .fy-fill { forced-color-adjust: none; }
+	.fy-pane { background: Canvas; border-color: CanvasText; }
+	.fy-mark, .fy-fill { background: CanvasText; }
+	.fy-win[aria-current] > .fy-pane { outline-color: CanvasText; }
+	.fy-row[aria-current] { outline: 2px solid CanvasText; outline-offset: -2px; }
+	.fy-win[data-window="yours"] > .fy-pane { background: Highlight; border-color: Highlight; }
+	.fy-win[data-window="yours"] .fy-mark { background: HighlightText; }
+	.fy-win[data-window="building"] > .fy-pane { background: Canvas; }
+	.fy-win:is([data-window="shelf"], [data-window="merged"]) .fy-mark { border-color: CanvasText; }
+	/* the call that was made, whose edge the palette drops */
+	.fy-open .lb-calls button.fact[aria-pressed="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+}

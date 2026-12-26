@@ -31,6 +31,7 @@ import {
 	openPageTracker,
 	readFeature,
 	readUpcoming,
+	repoNamed,
 	TRACKER_EVERY_MS,
 	watchTracker,
 	type ReadingTracker,
@@ -65,6 +66,17 @@ const shelfTracker = () =>
 		.add({ id: '8', title: 'Export' })
 		.add({ id: '7', title: 'Reports <b>', assignees: ['ann'], children: ['8'] })
 		.add({ id: '9', title: 'Theirs', assignees: ['bob'] });
+
+describe('repoNamed', () => {
+	it.each([
+		['its Repo line’s, over the one it lives in', 'o/other#8', '**Repo:** o/third', 'o/third'],
+		['the one it lives in, with no Repo line', 'o/other#8', 'The body.', 'o/other'],
+		['the one it lives in, with a Repo line that names none', 'o/other#8', '**Repo:**', 'o/other'],
+		['none, with neither', '8', 'The body.', undefined]
+	])('names the repo a Feature builds in: %s', (_what, id, body, repo) => {
+		expect(repoNamed({ id, title: 'Reports', body }).repo).toBe(repo);
+	});
+});
 
 describe('readUpcoming', () => {
 	it('places a Feature that lives in another repo on that repo, unless its Repo line names one', async () => {
@@ -290,6 +302,23 @@ describe('readUpcoming', () => {
 			why: 'It asked a question.',
 			next: ['Answer it.']
 		});
+	});
+
+	it('dates a waiting Feature’s hand-back by when its Status note was written, not by the comment, which is edited in place', async () => {
+		const tracker = fakeTracker();
+		const body = statusNoteText({
+			state: 'waiting',
+			sentence: 'It conflicts.',
+			tickets: [],
+			pull: null,
+			next: null,
+			earlier: [],
+			logbook: { feature: '4', session: null },
+			at: '2026-10-30T07:00:00.000Z'
+		});
+		tracker.say('4', { author: 'ann', body, trusted: true, at: '2026-10-01T07:00:00.000Z' });
+		const got = await readUpcoming({ tracker, person: 'ann' }, () => at);
+		expect(got.waiting[0]?.note?.at).toBe('2026-10-30T07:00:00.000Z');
 	});
 
 	it('gives each count as unknown when counting fails, and still gives the lists', async () => {
@@ -729,6 +758,34 @@ describe('openPageTracker', () => {
 		expect(
 			github.calls.slice(from).filter((c) => c.method === 'GET' && c.path === 'repos/o/app/pulls')
 		).toHaveLength(1);
+	});
+
+	it('gives a Code host that says whether a pull request marked ready conflicts', async () => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+		const github = new FakeGitHub('o/app', 'ann');
+		const { codeHost, hosts } = await openPageTracker(
+			root,
+			{ XDG_CONFIG_HOME: root },
+			{ gh: github.gh }
+		);
+		const pull = await hosts?.codeHost.createDraft({
+			title: 'T',
+			head: 'factory/1-a',
+			base: 'main',
+			body: 'b'
+		});
+		if (pull === undefined) throw new Error('no Code host');
+		github.markReady(pull.id);
+		github.setMergeable(pull.id, false);
+		expect(await codeHost?.conflicts?.(pull)).toBe('yes');
 	});
 
 	it("gives a Code host that reads the picks on the Home repo's Reviews, as a pick made there frees the Go", async () => {

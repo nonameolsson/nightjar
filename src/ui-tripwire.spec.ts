@@ -141,7 +141,9 @@ describe('a press of Keep this change or Undo it in the browser', () => {
 			find(`[data-tripwire-call="${call}"]`).click();
 		};
 		const disabled = () =>
-			[...doc.querySelectorAll('[data-tripwire-call]')].map((b) => b.hasAttribute('disabled'));
+			[...doc.querySelectorAll('[data-tripwire-call]')].map(
+				(b) => b.getAttribute('aria-disabled') === 'true'
+			);
 		const said = () => {
 			const line = find('[data-call-said]');
 			return { text: line.textContent, ok: line.getAttribute('data-ok') };
@@ -180,7 +182,10 @@ describe('a press of Keep this change or Undo it in the browser', () => {
 
 	it('posts the file and the call as JSON, holds both buttons while it saves, then says what the call did', async () => {
 		const p = page();
+		p.find('[data-tripwire-call="keep"]').focus();
 		p.press('keep');
+		// the pressed button keeps the focus while it is held
+		expect(p.window.document.activeElement.getAttribute('data-tripwire-call')).toBe('keep');
 
 		expect(p.sent).toEqual([
 			{

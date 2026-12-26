@@ -1,0 +1,576 @@
+// The fix rounds and Quick rounds on one piece of work, over the fake Coding agent and worktree and a scripted check, with no Feature build around them.
+import { describe, expect, it } from 'vitest';
+import { LIMITS, type Deps, type Limits, type Setup } from './build.js';
+import { QUICK_OUTPUT, type CheckResult } from './check.js';
+import { askedOf, baseTree, deps, setup, worldOf, type World } from './fakes/build-world.js';
+import { fixUntilGreen, quickUntilGreen, type FixContext } from './fix-rounds.js';
+import { noteFor, type LogbookEntry, type Note } from './logbook.js';
+import type { FixWork } from './workflow.js';
+
+const QUICK = 'npm run typecheck';
+
+const GREEN: CheckResult = { ok: true, tail: '' };
+// a red check that names no failing test, so it is neither re-run nor judged on the base
+const lint = (n: number): CheckResult => ({ ok: false, tail: `lint: ${String(n)} problems` });
+// a test in a file the Feature did not change
+const OUTSIDE = 'src/date.spec.ts > date > formats';
+const redOn = (test: string): CheckResult => ({
+	ok: false,
+	tail: ` FAIL  ${test}`,
+	failing: [test]
+});
+
+// The build of Ticket #2, whose Session is `build-1`, with $10 to spend and nothing spent yet.
+const WORK: FixWork = {
+	ticket: '2',
+	name: '#2',
+	sessionId: 'build-1',
+	cap: 10,
+	spent: 0,
+	of: { kind: 'build' }
+};
+
+// A piece of work on a branch that changed src/escape.ts. `checks` are what the check gives on it, in order, and `base` what it gives on the base commit; a check the script does not hold throws.
+async function fixing(o: {
+	checks: readonly CheckResult[];
+	base?: CheckResult;
+	limits?: Partial<Limits>;
+	setup?: Partial<Setup>;
+}) {
+	// every worktree is in memory, so nothing is made under this folder
+	const world = worldOf({ git: false, root: '/spec/app', env: {}, dir: '/spec' });
+	const tree = await world.trees.open(
+		world.root,
+		world.worktrees,
+		'nightjar/1-one-escape',
+		'main',
+		world.env
+	);
+	world.trees.write(tree.at.folder, 'src/escape.ts');
+	const script = [...o.checks];
+	// where each check ran, the rounds shown, the ledger lines and the Logbook's entries, each in order
+	const ran: ('work' | 'base')[] = [];
+	const shown: string[] = [];
+	const ledger: string[] = [];
+	const notes: Parameters<Note>[0][] = [];
+	const ctx: FixContext = {
+		deps: {
+			...deps(world),
+			runCheck: (_command, cwd) => {
+				const on = cwd === baseTree(world) ? 'base' : 'work';
+				ran.push(on);
+				const got = on === 'base' ? o.base : script.shift();
+				return got === undefined
+					? Promise.reject(new Error(`no check scripted on the ${on}`))
+					: Promise.resolve(got);
+			}
+		},
+		setup: setup(world, {
+			limits: { ...LIMITS, fixRounds: 3, quickRounds: 2, ...o.limits },
+			...o.setup
+		}),
+		tree,
+		building: (_ticket, _session, r) =>
+			shown.push(`fix round ${String(r.round)} of ${String(r.rounds)}`),
+		quicking: (_ticket, _session, r) =>
+			shown.push(`Quick round ${String(r.round)} of ${String(r.rounds)}`),
+		rerunning: () => shown.push('check again'),
+		log: (entry, work) => ledger.push(`${work}: ${entry.outcome}`),
+		note: (entry) => notes.push(entry)
+	};
+	return { world, ctx, ran, shown, ledger, notes };
+}
+
+describe('fixUntilGreen', () => {
+	it('ends at once on a green check, with no round', async () => {
+		const { world, ctx, ran } = await fixing({ checks: [GREEN] });
+		expect(await fixUntilGreen(ctx, WORK)).toEqual({
+			check: { ok: true, tail: '' },
+			spent: 0,
+			summaries: [],
+			assumptions: [],
+			rounds: 0,
+			quickRounds: 0
+		});
+		expect(ran).toEqual(['work']);
+		expect(askedOf(world, 'fix')).toEqual([]);
+	});
+
+	it('ends after one fix round when a red check is green after it', async () => {
+		const { world, ctx, shown, ledger } = await fixing({ checks: [lint(1), GREEN] });
+		expect(await fixUntilGreen(ctx, WORK)).toEqual({
+			check: { ok: true, tail: '' },
+			spent: 1,
+			summaries: ['fixed'],
+			assumptions: [],
+			rounds: 1,
+			quickRounds: 0
+		});
+		expect(askedOf(world, 'fix').map((f) => [f.round, f.resume, f.tail])).toEqual([
+			[1, 'build-1', 'lint: 1 problems']
+		]);
+		expect(shown).toEqual(['fix round 1 of 3']);
+		expect(ledger).toEqual(['fix: round 1']);
+	});
+
+	it('stops at limits.fixRounds with the check still red, and names the stop', async () => {
+		const { world, ctx, notes } = await fixing({
+			checks: [lint(3), lint(2), lint(1)],
+			limits: { fixRounds: 2 }
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toEqual({
+			check: { ok: false, tail: 'lint: 1 problems' },
+			spent: 2,
+			summaries: ['fixed', 'fixed'],
+			assumptions: [],
+			rounds: 2,
+			quickRounds: 0,
+			stop: { cause: 'round count', rounds: 2, limit: 2, spent: 2, cap: 10 }
+		});
+		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1, 2]);
+		expect(notes.at(-1)).toEqual({
+			kind: 'fixStopped',
+			cause: 'round count',
+			rounds: 2,
+			limit: 2,
+			spent: 2,
+			cap: 10,
+			ticket: '2',
+			session: 'build-1'
+		});
+	});
+
+	it('ends when what is left of the cap cannot pay for another round', async () => {
+		const { world, ctx } = await fixing({ checks: [lint(2), lint(1)] });
+		world.fixAgent = (req) => ({
+			kind: 'fixed',
+			summary: 'fixed',
+			sessionId: req.resume,
+			costUsd: 2.5
+		});
+		expect(await fixUntilGreen(ctx, { ...WORK, cap: 3 })).toEqual({
+			check: { ok: false, tail: 'lint: 1 problems' },
+			spent: 2.5,
+			summaries: ['fixed'],
+			assumptions: [],
+			rounds: 1,
+			quickRounds: 0,
+			stop: { cause: 'money cap', rounds: 1, limit: 3, spent: 2.5, cap: 3 }
+		});
+		expect(askedOf(world, 'fix').map((f) => f.budgetUsd)).toEqual([3]);
+	});
+
+	it("passes a check red only on the base's failing tests, and records one baseRun entry", async () => {
+		const { world, ctx, ran, notes } = await fixing({
+			checks: [redOn(OUTSIDE), redOn(OUTSIDE)],
+			base: redOn(OUTSIDE)
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toEqual({
+			check: { ok: true, tail: '' },
+			spent: 0,
+			summaries: [],
+			rounds: 0,
+			base: { commit: 'origin/main@0', tests: ['src/date.spec.ts > date > formats'] }
+		});
+		expect(ran).toEqual(['work', 'work', 'base']);
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(notes).toEqual([
+			{
+				kind: 'baseRun',
+				base: 'origin/main@0',
+				outcome: 'red',
+				tests: ['src/date.spec.ts > date > formats'],
+				verdicts: [{ test: 'src/date.spec.ts > date > formats', on: 'base' }],
+				shared: false,
+				ticket: '2',
+				session: 'build-1'
+			}
+		]);
+	});
+
+	it('spends no round on a flake: red outside the change, then green on the same commit', async () => {
+		const { world, ctx, ran, shown, notes } = await fixing({ checks: [redOn(OUTSIDE), GREEN] });
+		expect(await fixUntilGreen(ctx, WORK)).toEqual({
+			check: { ok: true, tail: '' },
+			spent: 0,
+			summaries: [],
+			assumptions: [],
+			rounds: 0,
+			quickRounds: 0,
+			flaky: ['src/date.spec.ts > date > formats']
+		});
+		expect(ran).toEqual(['work', 'work']);
+		expect(shown).toEqual(['check again']);
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(notes).toEqual([
+			{
+				kind: 'flaky',
+				tests: ['src/date.spec.ts > date > formats'],
+				ticket: '2',
+				session: 'build-1'
+			}
+		]);
+	});
+
+	it('starts a Quick round on a red quick check, which is not a fix round', async () => {
+		const { world, ctx, ran, shown, ledger, notes } = await fixing({
+			checks: [GREEN],
+			setup: { quickCheck: QUICK }
+		});
+		world.quickOk = [false];
+		expect(await fixUntilGreen(ctx, WORK)).toEqual({
+			check: { ok: true, tail: '' },
+			spent: 1,
+			summaries: ['fixed'],
+			assumptions: [],
+			rounds: 0,
+			quickRounds: 1
+		});
+		// the check ran once, after the quick command turned green
+		expect(ran).toEqual(['work']);
+		expect(askedOf(world, 'fix').map((f) => [f.quick, f.round])).toEqual([[QUICK, 1]]);
+		expect(shown).toEqual(['Quick round 1 of 2']);
+		expect(ledger).toEqual(['quick: quick round 1']);
+		expect(notes).toEqual([
+			{
+				kind: 'quickRed',
+				command: 'npm run typecheck',
+				report: 'src/a.ts(1,1): error TS2322 (quick run 1)',
+				round: 1,
+				rounds: 2,
+				ticket: '2',
+				session: 'build-1'
+			}
+		]);
+	});
+});
+
+describe('quickUntilGreen', () => {
+	it('counts its rounds on from those the piece of work has had, and runs no check', async () => {
+		const { world, ctx, ran } = await fixing({ checks: [], setup: { quickCheck: QUICK } });
+		world.quickOk = [false, false];
+		expect(await quickUntilGreen(ctx, WORK, 1)).toEqual({
+			spent: 1,
+			summaries: ['fixed'],
+			assumptions: [],
+			rounds: 2,
+			// still red with no Quick round left, which the check's fix rounds are told
+			red: { ok: false, tail: 'src/a.ts(1,1): error TS2322 (quick run 2)' }
+		});
+		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([2]);
+		expect(ran).toEqual([]);
+	});
+});
+
+// The tests below were the build spec's. Each runs the loop on what the build of Ticket #2 leaves it: the file its Session wrote, $3 of the Ticket's $15 spent, and the Logbook of Feature #1.
+const makeWorld = (): World => worldOf({ git: false, root: '/spec/app', env: {}, dir: '/spec' });
+
+async function afterBuild(world: World, s: Setup = setup(world), d: Deps = deps(world)) {
+	const tree = await world.trees.open(
+		world.root,
+		world.worktrees,
+		'nightjar/1-one-escape',
+		'main',
+		world.env
+	);
+	world.trees.write(tree.at.folder, 'ticket-2.txt');
+	const quiet = () => undefined;
+	return fixUntilGreen(
+		{
+			deps: d,
+			setup: s,
+			tree,
+			building: quiet,
+			quicking: quiet,
+			rerunning: quiet,
+			log: quiet,
+			note: noteFor(world.logbook, '1', d.now)
+		},
+		{ ...WORK, sessionId: 'session-1', cap: 15, spent: 3 }
+	);
+}
+
+const quickSetup = (world: World) => setup(world, { quickCheck: QUICK });
+// the quick commands and checks that ran, in order
+const ran = (world: World): { order: string[]; deps: Deps } => {
+	const order: string[] = [];
+	const inner = deps(world);
+	return {
+		order,
+		deps: {
+			...inner,
+			runQuick: (command, cwd, env) => {
+				order.push('quick');
+				return inner.runQuick(command, cwd, env);
+			},
+			runCheck: (command, cwd, env) => {
+				order.push('check');
+				return inner.runCheck(command, cwd, env);
+			}
+		}
+	};
+};
+const quickRounds = (world: World) => askedOf(world, 'fix').filter((f) => f.quick !== undefined);
+const fixRounds = (world: World) => askedOf(world, 'fix').filter((f) => f.quick === undefined);
+// the Logbook's entries of the limit that ended the fix rounds
+const stops = (world: World) => world.logbook.all().filter((e) => e.kind === 'fixStopped');
+const flakes = (world: World) => world.logbook.all().filter((e) => e.kind === 'flaky');
+// the fix rounds that ran, by their round
+const fixRoundsOf = (world: World) => askedOf(world, 'fix').map((f) => f.round);
+// what a red check prints: one failing test by name, then a duration line; its file is one the Ticket's Session wrote, unless `file` says another
+const failingTest = (name: string, took = '1.2s', file = 'ticket-2.txt') =>
+	[` FAIL  ${file} > ${name} > works`, `AssertionError: no`, ` Duration  ${took}`].join('\n');
+const OTHER = 'src/other.spec.ts';
+const OTHER_TEST = 'src/other.spec.ts > other > works';
+
+describe('the fix-round limits', () => {
+	it('counts a difference in timings alone as the same failure', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		// no test or stage is named, so the end of the output is the fingerprint, and the time is not part of it
+		world.checkOutput = (run) =>
+			`build failed\nfinished in ${String(run * 3)}.4s at 10:0${String(run)}`;
+		await afterBuild(world);
+
+		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1]);
+		expect(stops(world)).toMatchObject([{ cause: 'same failure', rounds: 1 }]);
+	});
+
+	it('goes on with a round after one that changed the failure, until the same failure comes twice', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		// a fails before round 1, b after it, b again after round 2
+		world.checkOutput = (run) => failingTest(run === 1 ? 'a' : 'b', `${String(run)}.0s`);
+		await afterBuild(world);
+
+		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1, 2]);
+		expect(world.checks).toHaveLength(3);
+		expect(stops(world)).toMatchObject([{ cause: 'same failure', rounds: 2, limit: 3, spent: 5 }]);
+	});
+
+	it('goes on through every round while each leaves another tail, and then the round count ends them', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.checkOutput = (run) => `build failed\nerror number ${String(run)} in the build`;
+		await afterBuild(world);
+
+		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1, 2, 3]);
+		expect(stops(world)).toMatchObject([{ cause: 'round count', rounds: 3, limit: 3 }]);
+	});
+
+	it('writes no stop when the fix rounds end on a green check, or on a check that could not run', async () => {
+		const mended = makeWorld();
+		mended.checkOk = false;
+		mended.fixAgent = (req) => {
+			mended.checkOk = true;
+			return { kind: 'fixed', summary: 'fixed', sessionId: req.resume, costUsd: 1 };
+		};
+		await afterBuild(mended);
+		expect(stops(mended)).toEqual([]);
+
+		const broken = makeWorld();
+		broken.checkBroken = true;
+		await afterBuild(broken);
+		expect(stops(broken)).toEqual([]);
+	});
+});
+
+describe('the flake re-run and the Base run', () => {
+	it('names only the tests outside the change when the re-run is red on some inside it too, and runs no re-run when one is inside from the first', async () => {
+		const inside = makeWorld();
+		inside.checkOk = false;
+		inside.checkOutput = [failingTest('a'), failingTest('other', '1.0s', OTHER)].join('\n');
+		await afterBuild(inside);
+
+		// ticket-2.txt is the file the Session wrote: a test in it may be the Feature's own
+		expect(askedOf(inside, 'fix').map((f) => [f.round, f.outside])).toEqual([[1, undefined]]);
+		expect(inside.checks).toHaveLength(2);
+		expect(flakes(inside)).toEqual([]);
+
+		// a re-run that went red on a test in the Feature's change lists only the others
+		const again = makeWorld();
+		again.checkOk = false;
+		again.checkOutput = (run) =>
+			run === 1
+				? failingTest('other', '1.0s', OTHER)
+				: [failingTest('a'), failingTest('other', '1.0s', OTHER)].join('\n');
+		await afterBuild(again);
+		expect(askedOf(again, 'fix')[0]?.outside).toEqual([OTHER_TEST]);
+	});
+
+	it('runs no re-run when the check names no failing test, or names one whose file it does not give', async () => {
+		const none = makeWorld();
+		none.checkOk = false;
+		none.checkOutput = (run) => `build failed\nerror number ${String(run)} in the build`;
+		await afterBuild(none);
+		expect(fixRoundsOf(none)).toEqual([1, 2, 3]);
+		expect(none.checks).toHaveLength(4);
+
+		const nameless = makeWorld();
+		nameless.checkOk = false;
+		nameless.checkOutput = (run) => ` FAIL  works > ${String(run)}\nAssertionError: no`;
+		await afterBuild(nameless);
+		expect(fixRoundsOf(nameless)).toEqual([1, 2, 3]);
+		expect(nameless.checks).toHaveLength(4);
+		expect(askedOf(nameless, 'fix').map((f) => f.outside)).toEqual([
+			undefined,
+			undefined,
+			undefined
+		]);
+		expect(flakes(nameless)).toEqual([]);
+	});
+
+	it('runs no re-run on a check that could not run', async () => {
+		const world = makeWorld();
+		world.checkBroken = true;
+		await afterBuild(world);
+		expect(world.checks).toHaveLength(1);
+		expect(flakes(world)).toEqual([]);
+	});
+
+	it('runs the re-run once for the work, not before each round', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		// another test fails after each round, always outside the change
+		world.checkOutput = (run) => failingTest(`t${String(run)}`, '1.0s', OTHER);
+		await afterBuild(world);
+
+		// check 1, its re-run, then one check per round; the re-run's report is round 1's
+		expect(fixRoundsOf(world)).toEqual([1, 2, 3]);
+		expect(world.checks).toHaveLength(5);
+		expect(askedOf(world, 'fix')[0]?.tail).toContain('t2 > works');
+	});
+
+	const baseRunsOf = (world: World) =>
+		world.logbook
+			.all()
+			.filter((e): e is Extract<LogbookEntry, { kind: 'baseRun' }> => e.kind === 'baseRun');
+	// the check red on `output`, and the base on `base`, or green on null
+	const red = (world: World, output: string, base: string | null = output) => {
+		world.checkOk = false;
+		world.checkOutput = output;
+		world.baseOutput = base ?? undefined;
+	};
+
+	it('runs no Base run on a check that names no failing test, or one in the Feature’s change', async () => {
+		const none = makeWorld();
+		red(none, 'build failed\nno test named');
+		await afterBuild(none);
+		expect(none.baseChecks).toEqual([]);
+
+		const inside = makeWorld();
+		red(inside, failingTest('a'));
+		await afterBuild(inside);
+		expect(inside.baseChecks).toEqual([]);
+		expect(baseRunsOf(inside)).toEqual([]);
+	});
+});
+
+describe('the report a round is handed', () => {
+	it('names no file for the check reader when the report holds the whole of a short red output', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.checkOutput = ' FAIL  src/a.spec.ts > a > adds\nAssertionError: expected 3 to be 4';
+		await afterBuild(world);
+
+		const [first] = askedOf(world, 'fix');
+		expect(first).toBeDefined();
+		expect(first).not.toHaveProperty('whole');
+	});
+
+	it('names no file for the check reader when the report cut the output and the whole of it was not saved', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.outputUnsaved = true;
+		world.checkOutput = [
+			...Array.from({ length: 3000 }, (_, i) => `  build line ${String(i + 1)} ${'x'.repeat(40)}`),
+			' FAIL  src/a.spec.ts > a > adds',
+			'AssertionError: expected 3 to be 4'
+		].join('\n');
+		await afterBuild(world);
+
+		const [first] = askedOf(world, 'fix');
+		expect(first?.tail).toMatch(/lines cut from the middle/);
+		expect(first).not.toHaveProperty('whole');
+	});
+});
+
+describe('Quick rounds', () => {
+	it('holds a piece of work to 2 Quick rounds in all, one after its build and one after a fix round counting together', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		// red after the build, green, red after fix round 1 and still red after its Quick round
+		world.quickOk = [false, true, false, false];
+		const run = ran(world);
+		await afterBuild(world, quickSetup(world), run.deps);
+
+		expect(quickRounds(world).map((f) => f.round)).toEqual([1, 2]);
+		expect(fixRounds(world).map((f) => f.round)).toEqual([1, 2, 3]);
+		expect(run.order).toEqual([
+			...['quick', 'quick', 'check'],
+			...['quick', 'quick', 'check'],
+			...['quick', 'check', 'quick', 'check']
+		]);
+		// the quick command that stayed red leads the report of the fix round the check after it began
+		const [first, second, third] = fixRounds(world).map((f) => f.tail);
+		expect(first).toBe('lint: 1 problem (run 1)');
+		expect(second).toMatch(/^## The quick command, `npm run typecheck`, still fails/);
+		expect(second).toContain('error TS2322 (quick run 4)');
+		expect(second).toContain('lint: 1 problem (run 2)');
+		expect(third).toBe('lint: 1 problem (run 3)');
+		expect(world.logbook.all().filter((e) => e.kind === 'quickRed')).toMatchObject([
+			{ round: 1, rounds: 2 },
+			{ round: 2, rounds: 2 }
+		]);
+	});
+
+	describe('hands a Quick round the quick log for the check reader', () => {
+		const fixed = (world: World) => {
+			world.fixAgent = (req) => ({
+				kind: 'fixed',
+				summary: 'fixed',
+				sessionId: req.resume,
+				costUsd: 1
+			});
+		};
+
+		it('when its report cut the output', async () => {
+			const world = makeWorld();
+			world.quickOk = [false];
+			world.quickOutput = Array.from(
+				{ length: 3000 },
+				(_, i) => `error line ${String(i)} ${'x'.repeat(40)}`
+			).join('\n');
+			fixed(world);
+			await afterBuild(world, quickSetup(world), ran(world).deps);
+
+			expect(quickRounds(world)[0]?.whole).toBe(QUICK_OUTPUT);
+		});
+
+		it('not when its report cut the output and the whole of it was not saved', async () => {
+			const world = makeWorld();
+			world.quickOk = [false];
+			world.outputUnsaved = true;
+			world.quickOutput = Array.from(
+				{ length: 3000 },
+				(_, i) => `error line ${String(i)} ${'x'.repeat(40)}`
+			).join('\n');
+			fixed(world);
+			await afterBuild(world, quickSetup(world), ran(world).deps);
+
+			expect(quickRounds(world)[0]?.tail).toMatch(/lines cut from the middle/);
+			expect(quickRounds(world)[0]).not.toHaveProperty('whole');
+		});
+
+		it('not when its report holds the whole output', async () => {
+			const world = makeWorld();
+			world.quickOk = [false];
+			world.quickOutput = 'error line 1';
+			fixed(world);
+			await afterBuild(world, quickSetup(world), ran(world).deps);
+
+			expect(quickRounds(world)).toHaveLength(1);
+			expect(quickRounds(world)[0]).not.toHaveProperty('whole');
+		});
+	});
+});

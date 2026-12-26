@@ -8,7 +8,7 @@ import {
 } from './builds.js';
 import type { Spent } from './ledger.js';
 import type { Decision, LogbookEntry } from './logbook.js';
-import { STOPPED_BY_A_PERSON } from './standing.js';
+import { STOPPED_BY, STOPPED_BY_A_PERSON } from './standing.js';
 
 // the minute of a day, as a time
 const t = (minute: number) => new Date(Date.UTC(2026, 9, 30, 9, minute)).toISOString();
@@ -127,6 +127,21 @@ const rows: readonly Row[] = [
 		name: 'a build a person stopped is Stopped',
 		entries: [started(0), entry(6, { kind: 'stopped' })],
 		builds: [{ state: 'stopped', reason: STOPPED_BY_A_PERSON }]
+	},
+	{
+		name: 'a build whose pull request a person merged while it ran is Stopped, and says so, over the Pause and the stopped Session before it',
+		entries: [
+			started(0, 'feedback'),
+			entry(5, { kind: 'paused', why: 'the usage limit was reached' }),
+			entry(6, { kind: 'stopped', by: 'merged' })
+		],
+		lines: [line(4, 'review', { end: 'stopped' })],
+		builds: [{ state: 'stopped', reason: STOPPED_BY.merged, unended: false }]
+	},
+	{
+		name: 'a build whose Feature a person closed while it ran is Stopped, and says so',
+		entries: [started(0), entry(6, { kind: 'stopped', by: 'closed' })],
+		builds: [{ state: 'stopped', reason: STOPPED_BY.closed, unended: false }]
 	},
 	{
 		name: 'a Session whose ledger line ended stopped is Stopped',

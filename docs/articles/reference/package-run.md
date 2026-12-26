@@ -139,7 +139,7 @@ type BuildOutcome =
 
 ### `BuildState`
 
-Where a Build is: waiting for a Slot, in one, or how it ended (GLOSSARY.md: Build). Handed back means it ended with needs info or needs a person, or a person pushed to its branch first; Draft opened, that it ended with a draft pull request pushed or updated; Stopped, that a person stopped it and nothing else; Paused, that a Pause ended it. Whether the draft merged is the Feature's Standing, never the Build's.
+Where a Build is: waiting for a Slot, in one, or how it ended (GLOSSARY.md: Build). Handed back means it ended with needs info or needs a person, or a person pushed to its branch first; Draft opened, that it ended with a draft pull request pushed or updated; Stopped, that a person stopped it, or merged its pull request or closed its Feature while it ran; Paused, that a Pause ended it. Whether the draft merged is the Feature's Standing, never the Build's.
 
 ```ts
 type BuildState =
@@ -228,8 +228,6 @@ interface CompletedBuild {
 ```
 
 ### `HandBackStep`
-
-Unreleased.
 
 One Hand-back step (GLOSSARY.md): one move a hand-back asks of a person, with its Cause and what it points at. A hand-back carries its steps in the fixed order of `STEP_RANK` (src/cause.ts), and the first one's Cause is the hand-back's.
 
@@ -630,8 +628,6 @@ type SlotKind =
 ```
 
 ### `SteppedTripwire`
-
-Unreleased.
 
 A Tripwire a Hand-back step points at: its file, and the file's content id (git's blob id) at the head the build pushed, null for a file the branch deleted.
 

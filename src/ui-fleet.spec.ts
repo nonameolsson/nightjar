@@ -16,6 +16,7 @@ import type { Placed } from './ui-reasons.js';
 import {
 	DEFAULT_FLEET_LIMITS,
 	FLEET_SCRIPT,
+	fleetOffers,
 	fleetPanel,
 	toLookAtByRepo,
 	toLookAtOf,
@@ -1425,7 +1426,11 @@ describe('the Fleet’s lines, as drawn', () => {
 		capUsd: null,
 		...over
 	});
-	const draw = (builds: Build[], standing: Standing | Placed | null = null) =>
+	const draw = (
+		builds: Build[],
+		standing: Standing | Placed | null = null,
+		conflictGone?: (b: Build) => boolean
+	) =>
 		String(
 			fleetPanel({
 				repos: [
@@ -1436,6 +1441,7 @@ describe('the Fleet’s lines, as drawn', () => {
 						problem: null,
 						compare: () => null,
 						builds,
+						...(conflictGone === undefined ? {} : { conflictGone }),
 						spentTodayUsd: 2,
 						standingOf: () =>
 							typeof standing === 'object' && standing !== null ? standing : placedIn(standing)
@@ -1483,6 +1489,14 @@ describe('the Fleet’s lines, as drawn', () => {
 			because: 'openDraft'
 		});
 		expect(opened).not.toContain('data-feature="1"');
+	});
+
+	it('leaves off a Feature whose Build stopped on a merge conflict that is gone, with no Go to give', () => {
+		const builds = [build('1', { state: 'handedBack', cause: 'conflict' })];
+		expect(draw(builds, 'pull')).toContain('data-faction="giveGo" data-ftarget="1"');
+		const gone = draw(builds, 'pull', () => true);
+		expect(gone).not.toContain('data-feature="1"');
+		expect(gone).not.toContain('Merge conflict');
 	});
 
 	it('says why where the Standing does not follow plainly from the latest Build', () => {
@@ -1790,6 +1804,17 @@ describe('a Feature closed on the Tracker', () => {
 		const blind = input([build('1', 'failed'), build('2', 'handedBack')]);
 		expect(lines(String(fleetPanel(blind)))).toBe(2);
 		expect(toLookAtOf(blind)).toBe(2);
+	});
+
+	it('is offered no action away from the Fleet either, nor is one whose draft opened', () => {
+		const { repos } = input(
+			[build('1', 'failed'), build('2', 'failed'), build('3', 'draftOpened')],
+			{
+				'1': true
+			}
+		);
+		const offers = fleetOffers(repos, new Set());
+		expect(['1', '2', '3'].map(offers)).toEqual([[], ['takeOver', 'giveGo'], []]);
 	});
 });
 

@@ -77,18 +77,7 @@ npm i -g ./nonameolsson-nightjar-*.tgz
 
 ## Update Nightjar
 
-Update it the way you installed it:
-
-| Your install | To update |
-| --- | --- |
-| Global | `npm i -g @nonameolsson/nightjar@latest` |
-| `npx` | `npx @nonameolsson/nightjar@latest`, once |
-| Dev dependency | `npm i -D @nonameolsson/nightjar@latest` in the repo, then commit the lockfile |
-| From a clone | `git pull`, then pack and install it again |
-
-Then restart what is running. A [`--watch`](reference/cli.md#nightjar-build) run or an open [`nightjar ui`](reference/cli.md#nightjar-ui) keeps the version it started with. Stopping a run loses nothing already built ([Stop and restart a run](run.md#stop-and-restart-a-run)).
-
-Last, run [`nightjar doctor`](reference/cli.md#nightjar-doctor) in the repo. It says when [the Nightjar section in your agent file](init.md#update-the-section) is older than your install. What each release changed is in the [Changelog](../../CHANGELOG.md).
+[Upgrade Nightjar](upgrade.md) shows how to update each kind of install, and what to run in your repo afterwards.
 
 ## Remove Nightjar
 

@@ -436,7 +436,7 @@ describe('what doctor says of the section', () => {
 			`written by release ${OLD}, older than this release ${running ?? ''}`
 		);
 		expect(line?.detail).toContain('is untouched');
-		expect(line?.detail).toContain('run `nightjar init` to bring it up to date');
+		expect(line?.detail).toContain('run `nightjar upgrade` to bring it up to date');
 	});
 
 	it('warns that an older section was edited, and how to update it by hand', () => {

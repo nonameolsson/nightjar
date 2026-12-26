@@ -294,18 +294,14 @@ describe('nightjar FEATURE that may not be claimed', () => {
 			{ FAKE_GH_FEATURE_BODY: '**Repo:** o/other' },
 			/#1 is skipped: its `\*\*Repo:\*\*` line names `o\/other`, and this run builds in `o\/r`/
 		]
-	])(
-		'refuses one %s, and touches nothing',
-		(_name, extra, said) => {
-			const { nightjar, calls, sessions } = world();
-			const run = nightjar(['1'], extra);
-			expect(run.stderr).toMatch(said);
-			expect(run.status).toBe(2);
-			expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE)/);
-			expect(sessions()).not.toContain('--session-id');
-		},
-		30_000
-	);
+	])('refuses one %s, and touches nothing', (_name, extra, said) => {
+		const { nightjar, calls, sessions } = world();
+		const run = nightjar(['1'], extra);
+		expect(run.stderr).toMatch(said);
+		expect(run.status).toBe(2);
+		expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE)/);
+		expect(sessions()).not.toContain('--session-id');
+	});
 
 	it('says so when the Feature cannot be read', () => {
 		const { nightjar, calls } = world();

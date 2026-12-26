@@ -25,12 +25,16 @@ export interface Links {
 	readonly signals: SignalNames;
 	// the view these links are drawn in, which a link to a Logbook or a Session names (`inView`); left out, a link names none and the page it opens starts its trail at the Board
 	readonly from?: View;
+	// where a Logbook page's trail starts, for a page that is no view; it stands for `from`
+	readonly back?: { readonly text: string; readonly href: string };
 	// whether the page can give the Feature the Go where it is drawn (`goOffers`, src/ui-fleet-actions.ts); left out on a page that writes nothing to the Tracker, whose Give the Go is a link there
 	readonly canGo?: (id: string) => boolean;
 	// whether the page can take back the Go it gave the Feature: it gave it since it started, and the Feature still waits in the Queue; left out where it writes nothing
 	readonly canTakeBack?: (id: string) => boolean;
 	// the page takes a person's call on a Tripwire where the Feature is drawn, Keep this change or Undo it (docs/adr/0066); left out on a page that writes nothing
 	readonly canCall?: boolean;
+	// whether a Conflict fix may take the merge conflict of the pull request at `url`, once its Feature waits on nobody (docs/adr/0011); left out where the page cannot tell
+	readonly fixesConflict?: (url: string) => boolean;
 }
 
 export const NO_LINKS: Links = {
@@ -43,6 +47,19 @@ export const NO_LINKS: Links = {
 	commit: () => null,
 	signals: DEFAULT_SIGNAL_NAMES
 };
+
+// Which of `fixable`, the pull requests of the repo at `root` with a conflict a Conflict fix may still take, by url, it does take: none where its factory.json leaves `conflicts` off or cannot be read
+export function conflictFixes(root: string, fixable: readonly string[]): (url: string) => boolean {
+	const on = () => {
+		try {
+			return loadConfig(root).conflicts?.enabled === true;
+		} catch {
+			return false;
+		}
+	};
+	const taken = new Set(fixable.length > 0 && on() ? fixable : []);
+	return (url) => taken.has(url);
+}
 
 // a link that opens elsewhere, in a new tab that cannot reach back to the page
 export const EXTERNAL = html`target="_blank" rel="noreferrer noopener"`;
@@ -96,6 +113,9 @@ export const idHtml = (id: string, links: Links = NO_LINKS): Html => {
 		? text
 		: html`<a class="ext" href="${escape(href)}" ${EXTERNAL} title="Open ${text} on ${escape(links.tracker ?? 'the Tracker')}">${text}</a>`;
 };
+
+// What stands beside an id while the page has not read its Feature's title: words, never the id again
+export const UNTITLED = 'title not read yet';
 
 const part = (text: string) => text.split('/').map(encodeURIComponent).join('/');
 const azure = (organization: string, project: string) =>

@@ -59,6 +59,7 @@
 		"nightjar-survey",
 		"nightjar-sweep",
 		"nightjar-ui",
+		"nightjar-upgrade",
 		"overview",
 		"survey",
 		"table",
@@ -746,6 +747,7 @@
 		"keep-it-private",
 		"open-the-page-on-your-phone",
 		"steps",
+		"try-the-factory-on-your-phone",
 		"what-your-phone-can-change"
 	],
 	"preflight": [
@@ -771,6 +773,7 @@
 		"read-the-body",
 		"the-draft-pull-request",
 		"tripwires",
+		"what-trips-one",
 		"what-you-get",
 		"without-a-go",
 		"your-move"
@@ -926,6 +929,7 @@
 		"pull-checks-your-ci-on-the-draft",
 		"talk-back-on-the-draft",
 		"until-you-step-in",
+		"what-a-fixs-check-passed-on",
 		"what-it-unlocks"
 	],
 	"the-cause": [
@@ -1055,10 +1059,20 @@
 		"the-table",
 		"the-workflows-page",
 		"today",
+		"try-the-factory",
+		"what-the-drawer-leaves-to-nightjar",
 		"what-the-page-shows",
+		"when-a-merge-conflict-is-gone",
 		"your-move"
 	],
 	"unattended": ["a-pause-on-the-usage-limit", "keep-the-login", "run-unattended"],
+	"upgrade": [
+		"update-an-edited-copy-by-hand",
+		"update-your-install",
+		"upgrade-nightjar",
+		"upgrade-your-repo",
+		"what-it-leaves-alone"
+	],
 	"verifier": [
 		"verifier-each-acceptance-criterion-tested-by-a-spec",
 		"what-it-does",

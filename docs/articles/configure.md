@@ -178,6 +178,8 @@ Turn it on to see where Nightjar is on a GitHub board laid out by status. Nightj
 
 It needs GitHub's issue statuses turned on for the repo, a public preview, and [`nightjar doctor`](reference/cli.md#nightjar-doctor) checks them. Nightjar never reads the status back, and never writes one that closes the issue.
 
+GitHub also sets statuses by itself. Assign a Backlog issue and it moves to Todo, so a Feature can look queued before you give it the Go. Link a draft pull request and the issue moves to In progress. Mark that draft ready and it moves to In review.
+
 Azure DevOps has no such status. A [Tracker module](another-tracker.md) can write one of its own.
 
 ### `branchPrefix`: name Nightjar's branches

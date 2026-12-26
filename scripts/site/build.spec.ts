@@ -5,6 +5,7 @@ import { Script } from 'node:vm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { buildSite, writeSite, type Page } from './build.js';
+import { run as release } from '../changelog-release.js';
 import { readIndex } from '../../src/handbook/reader.js';
 
 const roots: string[] = [];
@@ -666,6 +667,56 @@ describe('the Changelog', () => {
 		expect(
 			search(`${INDEX}\n## Other\n\n- [Changelog](../../CHANGELOG.md): you want it\n`)
 		).toEqual([undefined, undefined, undefined]);
+	});
+
+	it('shows an entry that is only a file as Unreleased, at the anchor it keeps after release', () => {
+		const file = entry(
+			'2026-12-14',
+			'Fixed',
+			'A fix',
+			undefined,
+			' See [Install](docs/articles/install.md#node).'
+		);
+		const root = repo({
+			...docs(run),
+			'CHANGELOG.md': log(entry('2026-12-11', 'Added', 'The Changelog', '0.11.0')),
+			'changelog/7.md': file
+		});
+		const before = pageAt(buildSite(root), 'changelog/index.html');
+		expect(idsOf(before)).toEqual([
+			'unreleased',
+			'2026-12-14-a-fix',
+			'v0-11-0',
+			'2026-12-11-the-changelog'
+		]);
+		expect(before).toContain('<a href="../install/#node">Install</a>');
+		expect(pageAt(buildSite(root), 'search.json')).toContain('changelog/#2026-12-14-a-fix');
+
+		writeFileSync(join(root, 'anchors.json'), '["2026-12-14-a-fix"]');
+		release(['--stamp', '0.12.0', '--anchors', join(root, 'anchors.json')], root);
+		expect(existsSync(join(root, 'changelog/7.md'))).toBe(false);
+		expect(idsOf(pageAt(buildSite(root), 'changelog/index.html'))).toEqual([
+			'v0-12-0',
+			'2026-12-14-a-fix',
+			'v0-11-0',
+			'2026-12-11-the-changelog'
+		]);
+	});
+
+	it('names an entry file, not CHANGELOG.md, for a broken link in it', () => {
+		const root = repo({
+			...docs(run),
+			'changelog/7.md': entry(
+				'2026-12-14',
+				'Fixed',
+				'A fix',
+				undefined,
+				' See [gone](docs/gone.md).'
+			)
+		});
+		expect(() => buildSite(root)).toThrow(
+			'changelog/7.md:5: a link to docs/gone.md, which does not exist'
+		);
 	});
 
 	it('refuses an Article that would have its page', () => {

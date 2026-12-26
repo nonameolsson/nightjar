@@ -35,7 +35,7 @@ import type { Env } from './git.js';
 import type { MergedNightjarPull, NightjarDraft, OpenPull } from './code-host.js';
 import { fileLookedAt, mergesPass, type MergesPass } from './merges.js';
 import { fileSpend, ledgerPath } from './ledger.js';
-import { fileLogbook, noteFor } from './logbook.js';
+import { fileLogbook } from './logbook.js';
 import { fileLoginPauses, loginPausePath } from './login-pause.js';
 import { leasePorts, type PortLease } from './ports.js';
 import {
@@ -85,6 +85,7 @@ import { exploreDepsOf, exploreIssue, runExploreCommand } from './explore.js';
 import { runPreflightCommand } from './preflight-command.js';
 import { runUiCommand, UI_USAGE } from './ui-command.js';
 import { APP_USAGE, runAppCommand } from './app-command.js';
+import { runUpgradeCommand, UPGRADE_USAGE } from './upgrade-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
@@ -99,7 +100,7 @@ import {
 	type StartSettings
 } from './status.js';
 import { pidAlive } from './status-reader.js';
-import { watchStops } from './stop-request.js';
+import { FLEET_STOP, watchStops } from './stop-request.js';
 import type { ItemId } from './tracker.js';
 import {
 	branchPrefixesOf,
@@ -227,6 +228,7 @@ export interface Host {
 // What each command prints for `nightjar COMMAND --help`.
 const COMMAND_USAGE: Readonly<Record<string, string>> = {
 	init: INIT_USAGE,
+	upgrade: UPGRADE_USAGE,
 	app: APP_USAGE,
 	create: CREATE_USAGE,
 	sweep: SWEEP_USAGE,
@@ -290,6 +292,12 @@ export async function runNightjar(
 				GIT_TERMINAL_PROMPT: '0'
 			});
 		return runInitCommand(argv.slice(1), { ...host, build });
+	}
+	if (argv[0] === 'upgrade') {
+		return runUpgradeCommand(argv.slice(1), {
+			cwd: host.cwd,
+			env: { ...host.env, GIT_TERMINAL_PROMPT: '0' }
+		});
 	}
 	if (argv[0] === 'app') return runAppCommand(argv.slice(1), host);
 	if (argv[0] === 'contract') return runContractCommand(argv.slice(1));
@@ -657,32 +665,14 @@ async function runBuild(
 		const own = slotStops.get(feature);
 		if (own === undefined || own.signal.aborted) return own !== undefined;
 		runSay(`${idMark(feature)}: stopping, as a person asked from the Fleet`);
-		own.abort();
+		own.abort(FLEET_STOP);
 		return true;
 	};
-	// One Slot's work on a Feature in `work`'s repo, under a stop of its own. Work a Stop ended leaves the Feature waiting on the person: needs a person on, and the Go and working off, so it neither builds again nor falls back to the Shelf; its Logbook records the Stop (the build loop writes that entry, as it does for Ctrl-C). The Tickets it committed stay on the branch, and the Session's uncommitted work is thrown away, as on any stop.
-	const inSlot = async <O extends { readonly kind: string }>(
-		feature: ItemId,
-		work: RepoWork,
-		run: (signal: AbortSignal) => Promise<O>
-	): Promise<O> => {
+	// One Slot's work on a Feature, under a stop of its own. It writes no Signal: the work itself tells a Stop from the Fleet from Ctrl-C by the signal's reason (`stoppedFromFleet`), and lets go of the Feature through `letGo` in src/build.ts with needs a person on it, so a write the Tracker refuses is owed (docs/adr/0024). The Tickets it committed stay on the branch, and the Session's uncommitted work is thrown away, as on any stop.
+	const inSlot = <O>(feature: ItemId, run: (signal: AbortSignal) => Promise<O>): Promise<O> => {
 		const own = new AbortController();
 		slotStops.set(feature, own);
-		const got = await run(AbortSignal.any([stop.signal, own.signal])).finally(() =>
-			slotStops.delete(feature)
-		);
-		if (!own.signal.aborted || stop.signal.aborted || got.kind !== 'stopped') return got;
-		const note = noteFor(work.deps.logbook, feature, clock);
-		const tracker = adapters.tracker;
-		try {
-			await tracker.addSignal(feature, 'human');
-			note({ kind: 'signal', signal: 'human', on: true });
-			await tracker.removeSignal(feature, 'working');
-			await tracker.removeSignal(feature, 'go');
-		} catch (fault) {
-			runSay(`${idMark(feature)}: stopped, but could not put needs a person on it: ${why(fault)}`);
-		}
-		return got;
+		return run(AbortSignal.any([stop.signal, own.signal])).finally(() => slotStops.delete(feature));
 	};
 	// the repo of each draft a revisit pass over many repos listed, whose block of ports its fix claims; a draft of no such pass is the Home repo's
 	const draftRepos = new WeakMap<NightjarDraft, RepoWork>();
@@ -704,7 +694,7 @@ async function runBuild(
 	const pullChecks = revisitPass((work) =>
 		pullChecksPass(work.config.pullChecks, work.codeHost, (red, say, portEnv) => {
 			status.place(red.feature, work.root);
-			return inSlot(red.feature, work, (signal) => {
+			return inSlot(red.feature, (signal) => {
 				const slot = slotWork(work, say, portEnv, signal);
 				return fixPullChecks(slot.deps, slot.setup, red);
 			});
@@ -713,7 +703,7 @@ async function runBuild(
 	const conflicts = revisitPass((work) =>
 		conflictsPass(work.config.conflicts, work.codeHost, (conflicting, say, portEnv) => {
 			status.place(conflicting.feature, work.root);
-			return inSlot(conflicting.feature, work, (signal) => {
+			return inSlot(conflicting.feature, (signal) => {
 				const slot = slotWork(work, say, portEnv, signal);
 				return fixConflicts(slot.deps, slot.setup, conflicting);
 			});
@@ -782,7 +772,7 @@ async function runBuild(
 			if (work !== repos.home && work.setup.refused === undefined) {
 				say(`${idMark(feature.id)} builds in ${work.name}`);
 			}
-			return await inSlot(feature.id, work, async (signal) => {
+			return await inSlot(feature.id, async (signal) => {
 				const slot = slotWork(work, say, portEnv, signal);
 				const got = await buildFeature(slot.deps, slot.setup, feature.id, started);
 				// a Build a person stopped from the Fleet frees its Slot for the next Feature, as work that was never taken does

@@ -2,7 +2,7 @@
 .side { background: var(--canvas); display: flex; flex-direction: column; gap: var(--space-2_5); grid-area: side; min-height: 0; overflow-y: auto; padding: var(--space-3) var(--space-2_5) var(--space-2_5); }
 .mark { align-items: center; display: flex; font-size: var(--text-lg); font-weight: 600; gap: var(--space-2_5); height: 32px; letter-spacing: -0.01em; margin: 0; padding: 0 var(--space-2); }
 /* the sidebar's icons: 16px line drawings on one 1.5 stroke, each a mask, so the entry's markup is its words alone. Each place has a hue of its own (--nav), so the eye finds it by colour as well as by name, and the current entry takes a wash of its own hue under Ink words; the Repos keep Muted and the theme switch's icons stay Muted, as they are controls, not places. The hues are line drawings, never the filled marks that say a state */
-.side :is(a[data-view], .side-pages a, a.away, .side-repos a)::before, .theme button::before { background: currentColor; color: var(--nav, var(--muted)); content: ""; flex: none; height: 16px; mask: var(--ico) center / 16px 16px no-repeat; width: 16px; }
+.side :is(a[data-view], .side-pages a, a.away, .side-factory, .side-repos a)::before, .theme button::before { background: currentColor; color: var(--nav, var(--muted)); content: ""; flex: none; height: 16px; mask: var(--ico) center / 16px 16px no-repeat; width: 16px; }
 .theme button::before { color: var(--muted); }
 .theme [data-theme-set="system"] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='2.75' width='12' height='8.5' rx='1.5'/%3E%3Cpath d='M5.5 13.75h5'/%3E%3C/svg%3E"); }
 .theme [data-theme-set="light"] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='2.75'/%3E%3Cpath d='M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.06 1.06M11.54 11.54l1.06 1.06M3.4 12.6l1.06-1.06M11.54 4.46l1.06-1.06'/%3E%3C/svg%3E"); }
@@ -25,6 +25,8 @@ html { --ico-today: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000
 :is(.side a.away[title^="Open the Features"], [data-place="tracker"]) { --ico: var(--ico-tracker); --nav: var(--nav-teal); }
 :is(.side a.away[title^="Open the pull"], [data-place="pull"]) { --ico: var(--ico-pull); --nav: var(--nav-rose); }
 .side .side-repos a { --ico: var(--ico-repo); }
+/* the line at the foot that opens the factory: a window of four panes */
+.side .side-factory { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='2.5' width='10' height='11' rx='1'/%3E%3Cpath d='M8 2.5v11M3 8h10'/%3E%3C/svg%3E"); --nav: var(--nav-orange); }
 /* a place named outside the sidebar (a link to it, a trail's start, its How this works): its 14px icon in its hue before its words */
 :is(a, .how-title)[data-place] { align-items: center; display: inline-flex; gap: var(--space-1_5); }
 :is(a, .how-title)[data-place]::before { background: var(--nav); content: ""; flex: none; height: 14px; mask: var(--ico) center / 14px 14px no-repeat; width: 14px; }

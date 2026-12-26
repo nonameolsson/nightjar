@@ -20,7 +20,7 @@ Under it are the tabs:
 
 - **Summary** opens first. It tells [the whole story of the Feature](#what-the-summary-says), across every Build.
 - **To settle** is there only while something waits for your answer. It holds [your Choices, your calls on a Tripwire, and the Go](#when-a-build-hands-a-feature-back-and-when-it-merges). Its label says how many answers are still needed: one for each question and each guarded file. With none, as when only a note is left to read, the label has no number.
-- **Map** draws the build's parts, such as each Ticket and the Review. Click a part to read its entries: none is open until you pick one. Click it again, or press Escape, to close it. A loop over a part means it went round again inside one Session.
+- **Map** draws the build's parts, such as each Ticket and the Review. Click a part to read its entries: none is open until you pick one. Click it again, or press Escape, to close it. A loop over a part means it went round again inside one Session, as a Ticket does on a red check.
 - **Entries** holds every entry of the Logbook, in order. Its label says how many there are.
 - **Details** lists each Build of the Feature: what started it, when it ran, how it ended and what it cost. Click a Build to go to its first entry. Below the list are the branch, the [Workflow](workflows.md) and its Steps, the pull request, and the cost by kind of Session.
 
@@ -74,56 +74,47 @@ Here the draft conflicts with its base branch, and a Conflict fix is running:
 
 ![The map of a Feature's build in nightjar ui while a Conflict fix runs on its pull request](https://nonameolsson.github.io/nightjar/pictures/conflict-fix.png)
 
-Once every Ticket is built, they fold into one stacked box: "3 of 3 built", with a line per Ticket and the fix rounds it took. Click a line to read that Ticket's entries.
+Once every Ticket is built, they fold into one box: "3 of 3 built". Click a Ticket's line in it to read its entries.
 
 ## How the Review reads on the map
 
 The Review is one part of the map, with a column for each of its rounds.
 
-- **Before it runs**, it is a dashed box: "up to 4 rounds". A build gets one round, then one more after each of its [`review.fixRounds`](reference/factory-json.md#reviewfixrounds).
-- **Each round** has two rows, Standards and Spec, each with a mark and a word:
+- **Before it runs**, it is a dashed box: "up to 4 rounds". That is one round, and one more for each of its [`review.fixRounds`](reference/factory-json.md#reviewfixrounds).
+- **Each round** has two rows, Standards and Spec, each with a word:
   - *approved*: this side of the Review is happy.
-  - *2 issues*, with a grey loop: a Session can fix them.
-  - *yours*, with an amber diamond: an issue only you can settle.
+  - *2 issues*: a Session can fix them.
+  - *yours*: an issue only you can settle.
   - *reading*: the Review is reading now.
-
-  The latest round also lists its issues. Under Spec it counts the acceptance criteria nothing shows yet, such as "1 criterion unverified".
-- **Between two rounds** is the fix: "fix 1", then how many issues it took on. It says "running" while it works, and "failed" with a red cross if its work was thrown away. The next round says whether the issues are fixed.
+- **Between two rounds** is the fix, such as "fix 1", and how many issues it took on. "failed" means its work was thrown away.
 - **A round not run yet** is a dashed slot, such as "Round 3 of 4, only if round 2 asks".
 
 The Review ends one of two ways:
 
-- **Approved.** Its header says in which round, and the draft pull request opens.
-- **Handed back.** The rounds ran out with changes still asked, or a fix failed. The Review turns amber and says "Handed back: your move". The draft pull request box says "opened: your move" and how many issues are Still open. What to do next is under [When a build hands a Feature back](#when-a-build-hands-a-feature-back-and-when-it-merges).
+- **Approved.** The draft pull request opens.
+- **Handed back.** The rounds ran out with changes still asked, or a fix failed. The draft still opens, and the rest is [your move](#when-a-build-hands-a-feature-back-and-when-it-merges).
 
-A Feature built again gets a new Review part for that run, with its own rounds.
-
-The "of 4" in "Round 3 of 4" is the limit the run itself saw: Nightjar records [`review.fixRounds`](reference/factory-json.md#reviewfixrounds) when a build starts, so changing it later does not change how an earlier run reads. A run from before Nightjar recorded it says "Round 3" with no "of", unless it was handed back, when the hand-back names the limit.
+The "of 4" in "Round 3 of 4" is the limit when that build started, so changing [`review.fixRounds`](reference/factory-json.md#reviewfixrounds) does not change an earlier run. A Feature built again gets a new Review part, with its own rounds.
 
 ## How a Step that goes round reads on the map
 
-A [Workflow](workflows.md) Step with an `until` runs again while its condition does not hold, up to its `maxRounds`. The map draws it the way it draws the Review, so a Feature reads one way throughout:
+A [Workflow](workflows.md) Step with an `until` reads like the Review: a column for each round, up to its `maxRounds`.
 
-- **Before it runs**, it is a dashed box: "up to 3 rounds".
-- **Each round** is a column with one row: a mark and a word. *running* has the turning Building mark. *3 left* has the grey loop, and says how many items the Step listed as still to do. *done* has the filled disc: its condition held.
-- **Between two rounds** is an "again" arrow.
-- **A round not run yet** is a dashed slot, "Round 3 of 3, if items left".
-- **When the Step ends**, the slots it never needed go. Its header says "done in 2 rounds", or "condition unmet after 3 rounds".
+- **Each round** says *running*, *done*, or how many items are left, such as *3 left*.
+- **When the Step ends**, its header says "done in 2 rounds", or "condition unmet after 3 rounds".
 
-A Step with no `until` runs once and stays one box. A Step run before Nightjar logged its rounds also stays a box, with a loop over it. A loop over a box means the part went round again inside one Session, such as a Ticket's fix rounds on a red check. A loop of Sessions, the Review's fixes or a Step's rounds, is columns.
-
-A Step that runs after each Ticket is one part for all its runs. The map draws its latest run.
+A Step with no `until` runs once, and is one box. A Step that runs after each Ticket is one part too, and the map draws its latest run.
 
 ## Open a round or a fix
 
-Each round and each fix on the map is a button. Click it, or Tab to it and press Enter, and its entries open under the map:
+Click a round or a fix on the map, and its entries open under it. Press Esc or click it again to close it.
 
-- **A round** lists both sides, Standards and Spec, with every issue: its file and line, and the problem. An issue only you can settle says "yours to decide". The acceptance criteria the Spec side found nothing to show are listed under "Unverified criteria". Links open the Session that read each side, and its Transcript.
-- **A fix** lists the issues it was given, the ones it declined with its reason, its commit, and links to its Session and Transcript.
+- **A round** lists every issue from both sides, with its file and line. "yours to decide" marks one only you can settle. "Unverified criteria" lists the acceptance criteria nothing shows yet.
+- **A fix** lists the issues it was given, the ones it declined and why, and its commit.
 
-The round you opened is tinted with the accent colour. The solid ring stays on the part in flight, so the two never read as one. Focus stays on the round, and a screen reader hears it as expanded. Press Esc to close it, or click it again. The address changes to `#review-round-2` (or `#review-fix-1`), so you can send the link, and the page opens that round on load. A Feature built again has a Review for each run: its links read `#review-2-round-1` from the second run on.
+Both link to their Sessions and Transcripts. To send someone the round you have open, copy the page's address.
 
-On a phone (a window under 760 px wide) the map gives way to a list on the same tab. Each part of the build is a heading with its mark and how it stands. Under the Review, each round is a row with its Standards and Spec words, each fix is a line, and each round still to run is dashed. Only the round or fix in flight is ringed. Tap a row to open the same entries.
+On a phone, the map is a list on the same tab. Tap a row to open the same entries.
 
 ## On a terminal: `nightjar logbook`
 
@@ -147,7 +138,7 @@ nightjar logbook --session SESSION_ID
 
 Add [`--full`](reference/cli.md#nightjar-logbook) for each tool call's result.
 
-[`--follow`](reference/cli.md#nightjar-logbook) only reads: it never steers a Session. The command's flags and exit codes are in [its Reference entry](reference/cli.md#nightjar-logbook).
+The other flags are in [its Reference entry](reference/cli.md#nightjar-logbook).
 
 When a Ticket starts, the entry names its number and its title, both here and on the page's **Entries** tab:
 
@@ -159,15 +150,13 @@ A Logbook written before Nightjar recorded titles shows `Ticket #43: Ticket star
 
 ## Where a Build ended
 
-A Build that Failed or was Handed back names the Session that ended it, and the tool call where it went wrong:
+Start here when a build stops. A Build that Failed or was Handed back names the Session that ended it, and the tool call where it went wrong:
 
 ```text
 Failed: the check stayed red after 3 fix rounds. Ended in a fix round, at Tool call 214 (check red).
 ```
 
-On the page, the sentence links to that tool call. It shows under the decision that ended the Build, on the Fleet, and in [`nightjar logbook 42`](reference/cli.md#nightjar-logbook). Start there when a build stops.
-
-When the Session's Transcript is not on this machine, or no tool call failed (it ran out of budget or time), the link opens the Session and says why it names no tool call.
+On the page, the sentence links to that tool call. It is also on the Fleet and in [`nightjar logbook 42`](reference/cli.md#nightjar-logbook). When it names no tool call, the link opens the Session and says why, such as a budget that ran out.
 
 ## A Session's page
 
@@ -197,7 +186,7 @@ A failure is **Recovered** when a later tool call of the same kind on the same t
 
 ### Compare two tries
 
-**Compare with…**, under the header, puts another try at the same Ticket beside this one. What the two share is said once at the top, and each side shows its own timeline.
+**Compare with…**, under the header, puts another try at the same Ticket beside this one.
 
 ## Refused tool calls
 
@@ -208,7 +197,7 @@ A Session runs with nobody to ask, so a tool call its settings do not allow is r
 When a build hands the Feature back, the box on top of the Logbook says **Waiting on you**, and its button is your first move. When the Review still asks for changes after its Review rounds:
 
 1. **Answer each Open issue that is yours.** Press **Pick a Choice**, which opens the **To settle** tab. Pick a Choice there and press **Send**. Nightjar posts it as your reply on the pull request ([Pick a Choice](pull-request.md#pick-a-choice)).
-2. **Merge the base branch in**, if the page shows a conflict. Nightjar does not fix a conflict while the Feature waits on you.
+2. **Merge the base branch in**, if the page shows a conflict. Nightjar does not fix a conflict while the Feature waits on you. With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled) you can leave it: give the Go, and if the build leaves nothing for you, a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) resolves it next.
 3. **Give the Go.** Once nothing is left to settle, the box's button gives it. A Session fixes what it can, then the Review runs again. With a [`--watch`](reference/cli.md#nightjar-build) run on, a round starts by itself once every issue of yours has a pick.
 
 The issues a Session can fix are folded under yours. **Fix it by hand** and **Accept** are under "Other ways to finish it".
@@ -216,8 +205,6 @@ The issues a Session can fix are folded under yours. **Fix it by hand** and **Ac
 When the build left you more than one move, such as a Review question and a Tripwire, **To settle** lists them as numbered steps, with the Go last ([A Feature's page: its steps](ui.md#a-features-page-its-steps)).
 
 Once the pull request merges, the Logbook leads with **Merged** and asks nothing of you. An earlier hand-back is history, told in the **Summary**.
-
-A program can read the hand-back's record as [`HandedReview`](reference/package-run.md#handedreview), from [`@nonameolsson/nightjar/run`](reference/package-run.md).
 
 A Feature handed back because it waits on another Feature is in [Troubleshooting](troubleshooting.md#a-feature-that-waits-on-another-feature).
 

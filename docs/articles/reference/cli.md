@@ -120,6 +120,10 @@ CONNECT
       --host        listen on this address, 127.0.0.1 by default
 
 MAINTAIN
+  nightjar upgrade [--dry-run]
+      Bring the agent section and the copied skills up to this release,
+      leaving each one you edited as it is.
+      --dry-run     only print what it would change
   nightjar repair-ledger [--dry-run]
       Fix an older .factory/runs.jsonl that counted a resumed Session's
       earlier runs again.
@@ -192,6 +196,22 @@ usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [--use-api-key] 
   a flag sets its answer and skips its question; --allowed-commands is comma separated, or none;
   --setup is the install a new worktree needs, such as npm ci; init offers the one the lockfile names;
   --quick-check is a fast typecheck or lint run before the check; init offers the repo's typecheck and lint scripts
+```
+
+## `nightjar upgrade`
+
+Unreleased.
+
+```text
+usage: nightjar upgrade [--dry-run]
+
+  Brings what an older release copied into this repo up to the running one: the Nightjar section
+  in AGENTS.md or CLAUDE.md, and the skills in .claude/skills that init --skills copied. It shows
+  each diff, then rewrites each copy you have not edited. A copy you edited, or one with no record
+  of its release, is left as it is, with a line on how to update it by hand. A copy a newer release
+  wrote is left as it is. It adds nothing the repo does not have.
+
+  --dry-run  print what it would change, and change nothing
 ```
 
 ## `nightjar app`

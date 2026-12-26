@@ -54,7 +54,7 @@ Nightjar merges your base branch into the Feature's branch. A fresh Session reso
 
 It never rebases. A rebase would rewrite the commits you may have read, and the trailers that tell Nightjar which Tickets it built. A branch that is only behind its base, with no conflict, gets no Conflict fix.
 
-If the conflicts cannot be resolved with the check green, the Feature comes back to you with needs a person and the Cause Merge conflict. Its caps are in [Limits](../limits.md#every-limit-its-default-and-its-key).
+If the conflicts cannot be resolved with the check green, the Feature comes back to you with needs a person and the Cause Merge conflict. It also comes back when the draft conflicts again after its last Conflict fix. The hand-back then says only that it conflicts again. Its caps are in [Limits](../limits.md#every-limit-its-default-and-its-key).
 
 <details>
 <summary>What a Conflict fix leaves behind</summary>
@@ -68,6 +68,12 @@ If the conflicts cannot be resolved with the check green, the Feature comes back
 Why it was built this way: [ADR 0011](../../adr/0011-nightjar-merges-the-base-into-its-own-conflicting-draft.md).
 
 </details>
+
+## What a fix's check passed on
+
+When Nightjar pushes a Pull-check fix or a Conflict fix, it adds the [flaky tests](../red-check.md#the-flake-re-run) and the [Base failures](../red-check.md#the-base-run) of the fix's check to the pull request body. They join the ones the build listed.
+
+Base failures mark the pull request not complete, as they do after a build. A pull request Nightjar already Published stays out of draft.
 
 ## Until you step in
 

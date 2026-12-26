@@ -187,6 +187,26 @@ describe('retroMeasures', () => {
 		]);
 	});
 
+	it('reads the date of each ledger line once, however many Retros and Builds there are', () => {
+		let reads = 0;
+		const counted = ENTRIES.map((e) => ({
+			...e,
+			get at() {
+				reads += 1;
+				return e.at;
+			}
+		}));
+		reads = 0;
+		retroMeasures({
+			records: ['a', 'b', 'c'].map((name) => ({ name, record: record() })),
+			logbooks: BOOKS,
+			entries: counted,
+			pullStates: STATES,
+			now: NOW
+		});
+		expect(reads).toBe(ENTRIES.length);
+	});
+
 	it('marks an after side short of its 30 days as so far, and ends it now', () => {
 		const states = new Map(STATES);
 		// merged 20 days ago: #2's Build, 30 days ago, falls before it; #1's, 50 days ago, is not after the window's start

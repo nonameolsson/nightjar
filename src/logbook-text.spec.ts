@@ -71,6 +71,14 @@ describe('decisionText', () => {
 				{ kind: 'ticketStarted', title: 'Retry a failed payment' },
 				'Ticket started: Retry a failed payment'
 			],
+			[
+				{ kind: 'stopped', by: 'merged' },
+				'Ended with no draft opened and nothing pushed: a person merged its pull request while it ran'
+			],
+			[
+				{ kind: 'stopped', by: 'closed' },
+				'Ended with no draft opened and nothing pushed: a person closed the Feature while it ran'
+			],
 			[{ kind: 'ticketBuilt', commit: 'abc1234' }, 'Ticket built in commit abc1234'],
 			[
 				{ kind: 'ticketBuilt', commit: 'abc1234', alreadyDone: true },

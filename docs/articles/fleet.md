@@ -27,7 +27,7 @@ When you build in more than one repo, the sidebar lists them under **Repos**, wi
 
 ### When a Feature leaves the Fleet
 
-A Feature leaves once its latest Build opened a draft, or its draft merged. It also leaves when you close its issue, unless it is Building, Queued or Paused. You still find it on the Board, the Table and its Logbook page.
+A Feature leaves once its latest Build opened a draft, or its draft merged. It also leaves when that Build stopped on a merge conflict that its pull request no longer has. It also leaves when you close its issue, unless it is Building, Queued or Paused. You still find it on the Board, the Table and its Logbook page.
 
 "Not on the Board" in place of a Standing means the Board has no place for the Feature. The line says why, such as a pull request that merged more than 7 days ago.
 
@@ -85,7 +85,13 @@ Each button acts on the Feature's latest Build, and asks for a second press. Pre
 | **Give the Go** | The Build Failed, was Handed back or was Stopped | Clears [`needs-info`](reference/signals.md#needs-info) and [`ready-for-human`](reference/signals.md#ready-for-human), and puts the Go on the Feature. |
 | **Take over** | The Build is Queued, Building or Failed | Takes the Go off and marks the Feature as yours. Nightjar leaves it alone. |
 
-A Stop keeps the Tickets already committed. The unfinished Ticket's work moves to an attempt branch.
+A Stop keeps the Tickets already committed. The unfinished Ticket's work moves to an attempt branch. No draft opens, even when the Stop comes during the Review.
+
+The stopped Feature gets [`ready-for-human`](reference/signals.md#ready-for-human). To go on, press **Give the Go**. Or follow the Next step in the Status note: remove [`ready-for-human`](reference/signals.md#ready-for-human) and add the Go. A Stop of a Pull-check fix or a Conflict fix leaves the Status note as it was.
+
+If your Tracker refuses the change, the run tries again the next time it looks for work. Until then the Feature keeps [`agent-working`](reference/signals.md#agent-working), and no Build takes it.
+
+The run tries again only for a Feature that builds in the [Home repo](many-repos.md#one-run-many-repos-azure-repos), the repo you started it in. For one that builds in another repo, take [`agent-working`](reference/signals.md#agent-working) off yourself, then go on as above.
 
 The button with the dark border is the one the Cause suggests.
 

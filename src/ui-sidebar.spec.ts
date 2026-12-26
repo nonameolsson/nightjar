@@ -91,9 +91,19 @@ describe('the sidebar of nightjar ui', () => {
 			'Workflows',
 			'Changelog',
 			'Settings',
+			'Try the factory',
 			'Tracker',
 			'Pull requests'
 		]);
+	});
+
+	it('opens the factory from one line at its foot, on every page, and has no view of that name', async () => {
+		const nav = sideOf((await detailPages()).logbook);
+		expect(nav.split('<div class="side-foot">')[1]).toMatch(
+			/^<ul aria-label="To try"><li><a class="side-factory" href="\/factory">Try the factory<\/a>/
+		);
+		expect(nav.match(/href="\/factory"/g)).toHaveLength(1);
+		expect(nav).not.toContain('data-view="factory"');
 	});
 
 	it('marks Today current on the page, each view linking to its own hash', async () => {
@@ -146,7 +156,14 @@ describe('the sidebar of nightjar ui', () => {
 		);
 		expect(nav).toMatch(/<a class="away" [^>]*target="_blank"[^>]*>Pull requests<span class="sr">/);
 		const bare = sideOf(noSessionPage('s-1', NO_LINKS));
-		expect(entries(bare)).toEqual([...VIEWS, ...VIEWS, 'Workflows', 'Changelog', 'Settings']);
+		expect(entries(bare)).toEqual([
+			...VIEWS,
+			...VIEWS,
+			'Workflows',
+			'Changelog',
+			'Settings',
+			'Try the factory'
+		]);
 		expect(bare).not.toContain('Elsewhere');
 	});
 
