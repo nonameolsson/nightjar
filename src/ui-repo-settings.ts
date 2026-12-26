@@ -11,6 +11,7 @@ import {
 	REPO_KEYS,
 	RepoValueSchema,
 	repoValueOf,
+	type MergedSettings,
 	type OpenSettings,
 	type OurSettings,
 	type RepoKey,
@@ -329,7 +330,7 @@ function repoWords(file: RepoFile, about: Descriptions, away: boolean): Html {
 	return html`<div class="set-read">${groups}${otherKeys('Other keys', html``, rest)}</div>`;
 }
 
-// The form over a file: the checkout's, or that of the open pull request `ours`, which its Save goes into. `merged` is whether the steps after a merge stand above it.
+// The form over a file: the checkout's, or that of the open pull request `ours`, which its Save goes into. `merged` is whether the steps after a merge stand above it, a pull among them.
 function repoForm(
 	file: RepoFile,
 	about: Descriptions,
@@ -384,7 +385,7 @@ interface JustSaved {
 	readonly unlisted?: string | undefined;
 }
 
-// Where the open settings pull request is, and what may be done with it from here. `merged` is whether the steps after a merge stand above it, which say to pull and restart.
+// Where the open settings pull request is, and what may be done with it from here. `merged` is whether the steps after a merge stand above it with a pull among them, which say to pull and restart.
 function openLine(
 	open: OpenSettings,
 	away: boolean,
@@ -416,19 +417,25 @@ function openLine(
 	return html`<p class="wm-line set-open set-saved" tabindex="-1" data-set-saved>Saved your change to ${escape(named(saved.keys))} in a draft: ${link}.${unlisted} You can add more here.${after}</p>`;
 }
 
-// What is left to do once settings pull requests merged, until the checkout holds their values. The page does neither step: the checkout and the run are the person's. `below` is what stands under them over the checkout's file, which still has the old values.
-function mergedSteps(merged: readonly Pull[], below: 'fields' | 'values' | null): Html {
+// Whether a merged pull request's values are still to be pulled into the checkout
+const toPull = (merged: readonly MergedSettings[]): boolean => merged.some((m) => !m.pulled);
+
+// What is left to do once settings pull requests merged, until the checkout holds their values and no run going started before that. The page does neither step: the checkout and the run are the person's. `below` is what stands under them over the checkout's file, which has the old values until it is pulled.
+function mergedSteps(merged: readonly MergedSettings[], below: 'fields' | 'values' | null): Html {
 	if (merged.length === 0) return html``;
 	const links = joinHtml(
 		merged.map((pull) => pullLink(pull)),
 		html`, `
 	);
+	const head = html`<p class="wm-line"><strong>Merged, not in use here yet:</strong> ${links}.</p>`;
+	if (!toPull(merged))
+		return html`<div class="set-merged">${head}<p class="wm-line">This checkout has the new values. Restart the running Nightjar, which still goes by the old ones.</p></div>`;
 	let old = html``;
 	if (below !== null) {
 		const next = below === 'fields' ? html` Pull before you change one again.` : html``;
 		old = html`<p class="wm-line">The ${below} below still show this checkout's values, not the merged ones.${next}</p>`;
 	}
-	return html`<div class="set-merged"><p class="wm-line"><strong>Merged, not in use here yet:</strong> ${links}.</p><ol><li>Pull in this checkout.</li><li>Restart a running Nightjar.</li></ol>${old}</div>`;
+	return html`<div class="set-merged">${head}<ol><li>Pull in this checkout.</li><li>Restart a running Nightjar.</li></ol>${old}</div>`;
 }
 
 // How the page stands on Repo settings as it is drawn, with the settings pull requests as far as the page knows them
@@ -468,7 +475,7 @@ function repoPart(root: string, state: RepoState, saved: JustSaved | null = null
 		const file = ours === null ? repoFile(root) : RepoFileSchema.parse(ours.file);
 		const { properties } = SchemaDescriptions.parse(configJsonSchema());
 		body = fields
-			? repoForm(file, properties, ours, merged.length > 0)
+			? repoForm(file, properties, ours, toPull(merged))
 			: repoWords(file, properties, away);
 		if (ours === null) shown = fields ? 'fields' : 'values';
 	} catch (caught) {
@@ -477,7 +484,7 @@ function repoPart(root: string, state: RepoState, saved: JustSaved | null = null
 			caught
 		);
 	}
-	const line = open === null ? html`` : openLine(open, away, merged.length > 0, saved);
+	const line = open === null ? html`` : openLine(open, away, toPull(merged), saved);
 	const waiting = html`${unaskedLine(state)}${mergedSteps(merged, shown)}${line}`;
 	const from = ours === null ? html`in this checkout` : html`on the branch of an open pull request`;
 	const clear = fields ? html` Clear a field to go back to its default.` : html``;

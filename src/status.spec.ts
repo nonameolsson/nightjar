@@ -160,6 +160,7 @@ describe('StatusFile', () => {
 		const path = join(dir, 'status.json');
 		const flags = { parallel: 3, poll: 45, profile: 'work' };
 		const startedWith = { assignee: 'ann', app: { id: 1, keyFile: '/home/ann/app.pem' } };
+		const factoryAtStart = { check: 'npm test', publish: false, allowedCommands: ['npm test'] };
 		const status = new StatusFile({
 			path,
 			spend,
@@ -167,11 +168,12 @@ describe('StatusFile', () => {
 			pid: 42,
 			dailyUsd: 60,
 			flags,
-			startedWith
+			startedWith,
+			factoryAtStart
 		});
 		status.settingsRead({ dailyUsd: 80 });
 		status.doing({ kind: 'off' });
-		expect(readStatus(path)).toMatchObject({ flags, startedWith });
+		expect(readStatus(path)).toMatchObject({ flags, startedWith, factoryAtStart });
 	});
 
 	it('reads a file without the flags and what a run started with as before', () => {

@@ -720,6 +720,8 @@ describe('Your settings, changed while a run goes', () => {
 		const written = readStatus(statusPath(m.root));
 		expect(written?.flags).toEqual({ parallel: 3 });
 		expect(written?.startedWith).toBeDefined();
+		// and what factory.json set then, for the page to hold a merged change of it against
+		expect(written?.factoryAtStart?.check).toEqual(expect.any(String));
 		// and that it is a --watch run, which picks up a changed limit, so the page does not say one waits for a restart
 		expect(written?.watching).toBe(true);
 		await stop();

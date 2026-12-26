@@ -261,7 +261,7 @@ Your checkout stays as it is: its branch, its files and what you have staged. Th
 
 **To change more while the pull request is open**, use the same fields. They now show the pull request's values, and the button reads **Save to pull request #7**. A value the pull request changes says "changed in #7", with your base branch's value beside it. Each save adds one commit to it and opens no other. The list in its description then holds every key that differs from your base branch. A key you put back leaves the list, and what you wrote around the list stays.
 
-**After the merge**, the page says "Merged, not in use here yet" with the two steps left: pull, and restart a running Nightjar. A run reads `factory.json` from its checkout, so the new values count only then. The page does neither step for you. The note goes away once your checkout holds the new values.
+**After the merge**, the page says "Merged, not in use here yet" with the two steps left: pull, and restart a running Nightjar. A run reads `factory.json` from its checkout as it starts, so the new values count only then. The page does neither step for you. After you pull, the note asks only for the restart, while a run that started before the pull is still going. The note goes away once your checkout holds the new values and no run here goes by the old ones.
 
 If you close the pull request without merging it, your next save opens a new one.
 

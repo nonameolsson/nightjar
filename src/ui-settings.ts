@@ -91,7 +91,7 @@ export const settingLink = (key: PersonKey): Html =>
 	html`<a href="${settingPath(key)}">Change the ${escape(NAMES[key].label)}</a>`;
 
 // The status of the run going in this repo, null with no run going
-function goingRun(root: string, alive: (pid: number) => boolean = pidAlive): Status | null {
+export function goingRun(root: string, alive: (pid: number) => boolean = pidAlive): Status | null {
 	const status = readStatus(statusPath(root));
 	return status !== null && status.doing.kind !== 'off' && alive(status.pid) ? status : null;
 }

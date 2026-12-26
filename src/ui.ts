@@ -369,6 +369,7 @@ import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
 import { CHANGELOG_PATH, changelogMain, shippedChangelog } from './ui-changelog.js';
 import {
+	goingRun,
 	PERSON_SETTINGS_PATH,
 	SETTINGS_MOST,
 	SETTINGS_PATH,
@@ -7140,7 +7141,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					root: o.root,
 					env: o.env ?? process.env,
 					host: o.repoSettings,
-					now: clockNow
+					now: clockNow,
+					running: () => goingRun(o.root, o.alive)?.factoryAtStart ?? null
 				});
 	const answerRepoSettings = (req: IncomingMessage, res: ServerResponse, port: number) => {
 		const chunks: Buffer[] = [];

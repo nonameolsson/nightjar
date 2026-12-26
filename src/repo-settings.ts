@@ -88,6 +88,21 @@ export function repoValueOf(file: unknown, key: RepoKey): RepoValue {
 	return isRepoValue(found) ? found : null;
 }
 
+// What factory.json gave each setting when a run read it, a key it did not set left out
+export type RepoStart = Readonly<Record<string, Exclude<RepoValue, null>>>;
+
+// The settings of the checkout's file, which a run keeps in status.json as it starts, as it reads the file only then; undefined when the file cannot be read
+export function repoStart(root: string): RepoStart | undefined {
+	const file = parsed(readInside(root, CONFIG_FILE));
+	if (file === undefined) return undefined;
+	return Object.fromEntries(
+		REPO_KEYS.flatMap((key) => {
+			const value = repoValueOf(file, key);
+			return value === null ? [] : [[key, value] as const];
+		})
+	);
+}
+
 // Where a change of the setting goes in the file: `publish` as an object keeps its other keys, as every other switch does.
 function pathOf(file: unknown, key: RepoKey): readonly [string, ...string[]] {
 	const publish = memberOf(file, 'publish');
@@ -121,17 +136,22 @@ export type OpenSettings =
 	| { readonly kind: 'theirs'; readonly pull: Pull }
 	| { readonly kind: 'unread'; readonly pull: Pull; readonly why: string };
 
-// How the settings pull requests stand: the open one, and those that merged while this checkout does not hold their values yet.
+// A merged settings pull request that is not in use here yet. `pulled` once the checkout holds its values, so only a run that started before that is left to restart.
+export interface MergedSettings extends Pull {
+	readonly pulled?: true;
+}
+
+// How the settings pull requests stand: the open one, and those that merged whose values this checkout does not hold yet, or a run going in it does not go by.
 export interface SettingsStand {
 	readonly open: OpenSettings | null;
-	readonly merged: readonly Pull[];
+	readonly merged: readonly MergedSettings[];
 }
 
 // A save that is on the Code host: in a new pull request, or as a commit added to the open one.
 interface Saved {
 	readonly kind: 'opened' | 'added';
 	readonly open: OurSettings;
-	readonly merged: readonly Pull[];
+	readonly merged: readonly MergedSettings[];
 	// why the open one's body does not list the change, which is pushed all the same
 	readonly unlisted?: string;
 }
@@ -529,6 +549,8 @@ export class SettingsPulls {
 			readonly env: Env;
 			readonly host: () => Promise<SettingsHost>;
 			readonly now: () => Date;
+			// what the run going in this checkout started with, null with no run going or one that does not say; left out, no run is going
+			readonly running?: () => RepoStart | null;
 		}
 	) {}
 
@@ -650,10 +672,14 @@ export class SettingsPulls {
 		this.setWaiting([...others, waitingFor(pull, changes)]);
 	}
 
-	// The settings pull requests that merged while the checkout's file still lacks their values. One closed without merging, and one whose values the checkout holds, is forgotten.
-	private async merged(host: SettingsHost, open: ReadonlySet<number>): Promise<Pull[]> {
+	// The settings pull requests that merged and are not in use here: the checkout's file lacks their values, or a run going started before it held them. One closed without merging, and one that is in use, is forgotten.
+	private async merged(host: SettingsHost, open: ReadonlySet<number>): Promise<MergedSettings[]> {
 		const next: Waiting = [];
-		let tip: Promise<unknown> | undefined;
+		const pulled = new Set<number>();
+		let asked: Promise<unknown> | undefined;
+		const tip = () => (asked ??= this.tip());
+		const mine = parsed(readInside(this.o.root, CONFIG_FILE));
+		const run = this.o.running?.() ?? null;
 		for (const w of this.waiting()) {
 			let { merged } = w;
 			if (!merged && !open.has(w.id)) {
@@ -662,28 +688,36 @@ export class SettingsPulls {
 				if (state?.merged === false) continue;
 				merged = state?.merged === true;
 			}
-			if (merged) {
-				if (this.holds(w.values, undefined)) continue;
-				tip ??= this.tip();
-				if (this.holds(w.values, await tip)) continue;
+			if (
+				merged &&
+				mine !== undefined &&
+				(await this.holds((key) => repoValueOf(mine, key), w.values, tip))
+			) {
+				if (run === null || (await this.holds((key) => run[key] ?? null, w.values, tip))) continue;
+				pulled.add(w.id);
 			}
 			next.push({ ...w, merged });
 		}
 		this.setWaiting(next);
-		return next.filter((w) => w.merged).map(pullOf);
+		return next
+			.filter((w) => w.merged)
+			.map((w) => (pulled.has(w.id) ? { ...pullOf(w), pulled: true } : pullOf(w)));
 	}
 
-	// Whether the checkout's file gives each key the pull request's value, or the one the base branch has now, as a later change there may have replaced it.
-	private holds(values: Waiting[number]['values'], tip: unknown): boolean {
-		const mine = parsed(readInside(this.o.root, CONFIG_FILE));
-		if (mine === undefined) return false;
-		return REPO_KEYS.filter((key) => Object.hasOwn(values, key)).every((key) => {
-			const has = repoValueOf(mine, key);
-			return (
-				isDeepStrictEqual(has, values[key]) ||
-				(tip !== undefined && isDeepStrictEqual(has, repoValueOf(tip, key)))
-			);
-		});
+	// Whether `has` gives each key the pull request's value, or the one the base branch has now, as a later change there may have replaced it. The base branch is read only for a key that differs.
+	private async holds(
+		has: (key: RepoKey) => RepoValue,
+		values: Waiting[number]['values'],
+		tip: () => Promise<unknown>
+	): Promise<boolean> {
+		const off = REPO_KEYS.filter(
+			(key) => Object.hasOwn(values, key) && !isDeepStrictEqual(has(key), values[key])
+		);
+		if (off.length === 0) return true;
+		const base = await tip();
+		return (
+			base !== undefined && off.every((key) => isDeepStrictEqual(has(key), repoValueOf(base, key)))
+		);
 	}
 
 	// The base branch's file as origin has it now; undefined when it cannot be read

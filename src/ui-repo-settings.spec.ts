@@ -191,6 +191,19 @@ describe('Repo settings as a form', () => {
 		expect(partOf(page())?.querySelector('.set-merged')).toBeNull();
 	});
 
+	it('asks only for the restart once the checkout holds the merged values', () => {
+		const doc = page({ merged: [{ ...PULL, pulled: true }] });
+		const note = partOf(doc)?.querySelector('.set-merged');
+		expect(note?.textContent).toContain('Merged, not in use here yet');
+		expect(note?.textContent).toContain('Restart the running Nightjar');
+		expect(note?.textContent).not.toMatch(/Pull in this checkout|not the merged ones/);
+		// the pull is done, so what a save says of the next merge names it again
+		expect(partOf(doc)?.textContent).toContain('Once it is merged, pull');
+		// one still to pull brings both steps back
+		const both = page({ merged: [{ ...PULL, pulled: true }, PULL] });
+		expect(partOf(both)?.querySelectorAll('.set-merged li')).toHaveLength(2);
+	});
+
 	it('shows no field on a page that opens no pull request', () => {
 		expect(fieldsOf(page({ saves: false }))).toEqual([]);
 	});

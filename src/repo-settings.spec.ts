@@ -19,12 +19,14 @@ import { run, type Env } from './git.js';
 import { FakeGitHub } from './github/fake-github.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import {
+	repoStart,
 	repoValueOf,
 	SETTINGS_BRANCH_PREFIX,
 	SETTINGS_WORKTREE,
 	SettingsPulls,
 	type RepoChange,
 	type RepoSave,
+	type RepoStart,
 	type SettingsHost
 } from './repo-settings.js';
 import { worktreesFor } from './worktree.js';
@@ -175,8 +177,14 @@ async function bench(kind: 'GitHub' | 'Azure DevOps') {
 	};
 
 	let now = new Date('2026-10-30T08:00:00.000Z');
-	const pullsOver = (host: SettingsHost) =>
-		new SettingsPulls({ root, env, host: () => Promise.resolve(host), now: () => now });
+	const pullsOver = (host: SettingsHost, running?: () => RepoStart | null) =>
+		new SettingsPulls({
+			root,
+			env,
+			host: () => Promise.resolve(host),
+			now: () => now,
+			...(running === undefined ? {} : { running })
+		});
 	return {
 		root,
 		origin,
@@ -439,6 +447,30 @@ describe.each(['GitHub', 'Azure DevOps'] as const)('a save of Repo settings over
 		await b.git(['pull', '-q', '--ff-only', 'origin', 'main']);
 		expect(await b.pulls.stand()).toEqual({ open: null, merged: [] });
 		expect(await b.pullsOver(b.codeHost).stand()).toEqual({ open: null, merged: [] });
+	});
+
+	it('keeps naming a pulled one while a run that started before the pull goes on', async () => {
+		const b = await bench(kind);
+		const pull = pullOf(await b.pulls.save(CHANGES));
+		await b.merge(pull);
+		b.later(60_000);
+		const old = repoStart(b.root) ?? null;
+		let running = old;
+		const pulls = b.pullsOver(b.codeHost, () => running);
+		const named = { id: pull.id, url: pull.url };
+		// not pulled yet: both steps are left, run or no run
+		expect(await pulls.stand()).toEqual({ open: null, merged: [named] });
+		await b.git(['pull', '-q', '--ff-only', 'origin', 'main']);
+		const waiting = { open: null, merged: [{ ...named, pulled: true }] };
+		expect(await pulls.stand()).toEqual(waiting);
+		expect(await b.pullsOver(b.codeHost, () => running).stand()).toEqual(waiting);
+		// restarted, the run reads what the checkout holds now
+		running = repoStart(b.root) ?? null;
+		expect(running).not.toEqual(old);
+		expect(await pulls.stand()).toEqual({ open: null, merged: [] });
+		// and it is forgotten, whatever runs later
+		running = old;
+		expect(await pulls.stand()).toEqual({ open: null, merged: [] });
 	});
 
 	it('refuses a key the base branch gives another value, and pushes nothing', async () => {
