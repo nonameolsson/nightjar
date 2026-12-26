@@ -258,6 +258,28 @@ describe('leavesRoom', () => {
 		}
 	});
 
+	it("counts another account's Pause on the reserve as none of the run's, and leaves its file", () => {
+		const folder = mkdtempSync(join(tmpdir(), 'nightjar-live-settings-'));
+		try {
+			const path = join(folder, 'nightjar-pause.json');
+			const of = (email: string) =>
+				fileLoginPauses(path, { kind: 'account', email, organization: null });
+			const until = new Date(now.getTime() + 60 * 60_000).toISOString();
+			of('ann@x.io').write(
+				{ limit: 'reserve', window: 'weekly', fill: 85, reset: until, until, at: until },
+				now
+			);
+			const room = (login: ReturnType<typeof of>) => {
+				const lift = () => liftReserve(20, { login, now: () => now, say: () => undefined });
+				return leavesRoom({ limit: 'reserve' }, { now, dailyUsd: 60, spend, login, lift });
+			};
+			expect(room(of('bob@x.io'))).toBe(true);
+			expect(room(of('ann@x.io'))).toBe(false);
+		} finally {
+			rmSync(folder, { recursive: true, force: true });
+		}
+	});
+
 	it('has room past a Pause on paid overage once useOverage is on and the login no longer holds it, unless the overage is used up', () => {
 		const overage = (
 			useOverage: boolean,

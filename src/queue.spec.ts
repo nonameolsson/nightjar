@@ -1,5 +1,5 @@
 // --once, --watch and --dry-run over the in-memory Tracker, with the build loop scripted.
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -2329,6 +2329,40 @@ describe('queue with several Slots', () => {
 				w.deps = { ...w.deps, login: store };
 				expect(await queue(w.deps, true)).toBe(0);
 				expect(w.built).toEqual(['2']);
+			});
+
+			it("takes work past another account's Pause and leaves its file, until a limit of its own takes its place", async () => {
+				const { file } = login();
+				const owner = (email: string) => ({ kind: 'account', email, organization: null }) as const;
+				const ends = (minutes: number) => ({
+					...FIVE_HOUR,
+					reset: at(minutes).toISOString(),
+					until: at(minutes).toISOString(),
+					at: at(0).toISOString()
+				});
+				fileLoginPauses(file, owner('ann@x.io')).write(ends(5000), at(0));
+				const stored = readFileSync(file, 'utf8');
+				const w = world();
+				const s = slotted(w, 1);
+				const store = fileLoginPauses(file, owner('bob@x.io'));
+				w.deps = { ...w.deps, login: store };
+				const run = queue(w.deps, false);
+				await settle();
+				expect(s.running()).toEqual(['2']);
+				expect(readFileSync(file, 'utf8')).toBe(stored);
+				// its own limit ends sooner, and is stored all the same
+				await s.end('2', {
+					kind: 'paused',
+					why: LIMIT,
+					resetsAt: epoch(45),
+					limit: FIVE_HOUR
+				});
+				expect(store.read(at(1))).toMatchObject({
+					owner: owner('bob@x.io'),
+					until: at(45).toISOString()
+				});
+				s.stop.abort();
+				await run;
 			});
 
 			it("stores the daily limit's Pause nowhere: it is the repo's", async () => {

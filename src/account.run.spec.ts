@@ -2,11 +2,12 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { oneEscape } from './fakes/github.js';
 import { machine, type Machine } from './fakes/machine.js';
 import type { FakeGitHub } from './github/fake-github.js';
+import { readLoginPause, type PauseOwner } from './login-pause.js';
 import { runNightjar } from './main.js';
 import { readRun } from './run.js';
 import { readStatus, statusPath } from './status.js';
@@ -81,7 +82,7 @@ describe('the first line of a run', () => {
 		expect(view().trackerAccount?.name).toBe('ann');
 	});
 
-	it('says a token’s account is not known and how to pick one by name, and prints neither the token, a fingerprint of it nor the config folder', async () => {
+	it('says a token’s account is not known and how to pick one by name, prints neither the token nor a fingerprint of it, and writes no token to status.json', async () => {
 		const token = 'sk-ant-oat01-secret';
 		expect(await run(['1'], { CLAUDE_CODE_OAUTH_TOKEN: token })).toBe(0);
 		expect(out[0]).toBe(
@@ -89,10 +90,11 @@ describe('the first line of a run', () => {
 		);
 		const status = readFileSync(join(m.root, '.factory', 'status.json'), 'utf8');
 		const fingerprint = createHash('sha256').update(token).digest('hex').slice(0, 6);
-		for (const text of [out.join('\n'), status]) {
-			expect(text).not.toContain(token);
-			expect(text).not.toContain(fingerprint);
-		}
+		expect(out.join('\n')).not.toContain(token);
+		expect(out.join('\n')).not.toContain(fingerprint);
+		expect(status).not.toContain(token);
+		// the page tells whose a stored Pause is by it
+		expect(readStatus(statusPath(m.root))?.tokenFingerprint).toMatch(new RegExp(`^${fingerprint}`));
 		expect(view().claudeAccount).toEqual({ kind: 'token' });
 	});
 
@@ -110,6 +112,66 @@ it('tags the limit readings of a run with --profile work with the work folder', 
 	expect(readStatus(statusPath(m.root))?.warnings).toMatchObject([
 		{ resetsAt, login: join(m.env.HOME ?? '', '.claude-work', 'nightjar-pause.json') }
 	]);
+});
+
+describe('a Pause stored in the config folder', () => {
+	const until = new Date(Date.now() + 3 * 24 * 3600_000).toISOString();
+	const file = () => join(m.env.HOME ?? '', '.claude', 'nightjar-pause.json');
+	const store = (owner?: PauseOwner) => {
+		mkdirSync(dirname(file()), { recursive: true });
+		const pause = { limit: 'usage', window: 'weekly', fill: 100, reset: until, until, at: until };
+		writeFileSync(file(), JSON.stringify(owner === undefined ? pause : { owner, ...pause }));
+		return readFileSync(file(), 'utf8');
+	};
+	const passed = () => out.filter((line) => line.includes('going on past a stored pause'));
+	// the account the folder was signed in to before ann@x.io of Acme
+	const before = { kind: 'account', email: 'ann@old.example', organization: 'Initech' } as const;
+
+	it('of the account the folder was signed in to before lets the run work, which says so once and leaves the file', async () => {
+		const stored = store(before);
+		expect(await run(['1'])).toBe(0);
+		expect(passed()).toHaveLength(1);
+		expect(passed()[0]).toContain("another Claude account's, ann@old.example (Initech)");
+		expect(github.calls.some((c) => c.method === 'POST' && c.path === 'repos/o/r/pulls')).toBe(
+			true
+		);
+		expect(readFileSync(file(), 'utf8')).toBe(stored);
+		// what others read says nothing of it
+		expect(JSON.stringify(github.calls)).not.toMatch(/ann@old\.example|Initech/);
+	});
+
+	it('of another account gives way to a limit the run reaches itself, though it ends later', async () => {
+		store(before);
+		const resetsAt = Math.floor(Date.now() / 1000) + 3 * 3600;
+		expect(await run(['1'], { FAKE_CLAUDE_LIMIT: String(resetsAt) })).toBe(1);
+		expect(readLoginPause(file(), new Date())).toMatchObject({
+			owner: { kind: 'account', email: 'ann@x.io', organization: 'Acme' },
+			until: new Date(resetsAt * 1000).toISOString()
+		});
+	});
+
+	it('from an older Nightjar, which names nobody, or of the run’s own account holds the run until its reset', async () => {
+		for (const owner of [
+			undefined,
+			{ kind: 'account', email: 'Ann@x.io', organization: 'Acme' } as const
+		]) {
+			out = [];
+			const stored = store(owner);
+			expect(await run(['1'])).toBe(1);
+			expect(out.join('\n')).toContain("paused: Claude's weekly usage limit was reached");
+			expect(passed()).toEqual([]);
+			expect(readFileSync(file(), 'utf8')).toBe(stored);
+		}
+	});
+
+	it('is stored for a saved token under its fingerprint, never the token', async () => {
+		const token = 'sk-ant-oat01-secret';
+		const resetsAt = Math.floor(Date.now() / 1000) + 3 * 3600;
+		const env = { CLAUDE_CODE_OAUTH_TOKEN: token, FAKE_CLAUDE_LIMIT: String(resetsAt) };
+		expect(await run(['1'], env)).toBe(1);
+		expect(readLoginPause(file(), new Date())?.owner?.kind).toBe('token');
+		expect(readFileSync(file(), 'utf8')).not.toContain(token);
+	});
 });
 
 // what a person may paste into an issue, or what others read there

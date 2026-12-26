@@ -1,4 +1,5 @@
 // Which Claude login the sessions use: the environment a profile gives them, and the account `claude auth status --json` names.
+import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Env } from './git.js';
@@ -78,6 +79,12 @@ export function parseAccount(json: string): Account | null {
 
 // Whether the sessions' environment holds a saved token, which wins over the login of the config folder.
 export const holdsToken = (env: Env): boolean => (env.CLAUDE_CODE_OAUTH_TOKEN ?? '') !== '';
+
+// A short one-way fingerprint of the saved token in `env`, which tells one token from another where the token itself is never written; null with no token.
+export function tokenFingerprint(env: Env): string | null {
+	const token = (env.CLAUDE_CODE_OAUTH_TOKEN ?? '').trim();
+	return token === '' ? null : createHash('sha256').update(token).digest('hex').slice(0, 12);
+}
 
 // The account the sessions under `env` bill, from what their claude said of its login; null is an answer that was not JSON. An account is known only where claude named its email: never guessed from the config folder, which a token wins over.
 export function claudeAccountOf(said: Account | null, env: Env): ClaudeAccount {

@@ -310,6 +310,8 @@ export interface Status {
 	readonly trackerAccount?: TrackerAccount;
 	// the Claude account the run's Sessions bill, read once as it starts and kept on every rewrite; absent on a run that bills the API key, and in older files. It stays on the person's machine: nothing that writes to the Tracker, the Code host, the Logbook or a Case file reads it.
 	readonly claudeAccount?: ClaudeAccount;
+	// a one-way fingerprint of the saved token the run's Sessions use, never the token, so the page can tell whether a stored Pause is that token's (docs/adr/0073); absent on a run whose account is known or that has no token, and in older files
+	readonly tokenFingerprint?: string;
 	readonly at: string;
 	readonly pid: number;
 	readonly spentTodayUsd: number;

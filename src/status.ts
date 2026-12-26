@@ -258,6 +258,7 @@ const StatusSchema: z.ZodType<Status> = z.looseObject({
 			z.looseObject({ kind: z.literal('unknown') })
 		])
 	),
+	tokenFingerprint: optional(z.string()),
 	at: z.string(),
 	pid: z.number(),
 	spentTodayUsd: z.number(),
@@ -363,6 +364,8 @@ export class StatusFile implements StatusReport {
 			readonly trackerAccount?: TrackerAccount;
 			// the Claude account the run's Sessions bill, written on every rewrite; left out on a run that bills the API key
 			readonly claudeAccount?: ClaudeAccount;
+			// the fingerprint of the saved token the run's Sessions use, written on every rewrite; left out on a run whose account is known or that has no token
+			readonly tokenFingerprint?: string;
 			// the Claude login (its config folder) the run's Sessions use; readings of another login are not kept
 			readonly login?: string;
 			// under --watch
@@ -544,6 +547,9 @@ export class StatusFile implements StatusReport {
 			...(this.o.startedWith === undefined ? {} : { startedWith: this.o.startedWith }),
 			...(this.o.trackerAccount === undefined ? {} : { trackerAccount: this.o.trackerAccount }),
 			...(this.o.claudeAccount === undefined ? {} : { claudeAccount: this.o.claudeAccount }),
+			...(this.o.tokenFingerprint === undefined
+				? {}
+				: { tokenFingerprint: this.o.tokenFingerprint }),
 			doing,
 			run,
 			builds,

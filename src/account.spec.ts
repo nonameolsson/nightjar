@@ -5,7 +5,8 @@ import {
 	claudeAccountWords,
 	loginLine,
 	parseAccount,
-	profileEnv
+	profileEnv,
+	tokenFingerprint
 } from './account.js';
 
 const HOME = '/home/ann';
@@ -77,6 +78,22 @@ describe('parseAccount', () => {
 	it('gives null for what is not JSON', () => {
 		expect(parseAccount('not json')).toBeNull();
 		expect(parseAccount('[]')).toBeNull();
+	});
+});
+
+describe('tokenFingerprint', () => {
+	const of = (token?: string) =>
+		tokenFingerprint(token === undefined ? {} : { CLAUDE_CODE_OAUTH_TOKEN: token });
+
+	it('tells one token from another, is short, and holds nothing of the token', () => {
+		expect(of('sk-ant-oat01-one')).toMatch(/^[0-9a-f]{12}$/);
+		expect(of('sk-ant-oat01-one')).toBe(of('sk-ant-oat01-one\n'));
+		expect(of('sk-ant-oat01-one')).not.toBe(of('sk-ant-oat01-two'));
+	});
+
+	it('is none with no token', () => {
+		expect(of()).toBeNull();
+		expect(of('')).toBeNull();
 	});
 });
 

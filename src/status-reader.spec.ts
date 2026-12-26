@@ -6,9 +6,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ownLogin } from './fakes/login.js';
 import { fileSpend, record } from './ledger.js';
 import { type Decision, fileLogbook, type LogbookEntry, type Place } from './logbook.js';
+import {
+	fileLoginPauses,
+	loginPausePath,
+	pauseOwner,
+	type LoginPause,
+	type PauseOwner
+} from './login-pause.js';
 import type { Entry } from './spend.js';
 import { endedFeatures, faultsNoLogbookHolds, readFactory } from './status-reader.js';
-import { StatusFile } from './status.js';
+import { StatusFile, type Status } from './status.js';
 import { statusFile } from './fakes/status.js';
 
 // the machine's own Claude login and its Pause never reach a read
@@ -95,6 +102,43 @@ describe('readFactory', () => {
 			builtToday: 0,
 			week: { completed: 0, failed: 0, handed: 0, spentUsd: 0 },
 			medianTicketMs: null
+		});
+	});
+
+	describe("the Claude login's Pause while a run is going", () => {
+		const ann = { kind: 'known', email: 'ann@x.io', organization: 'Acme' } as const;
+		const bob = { ...ann, email: 'bob@x.io' };
+		const token = { kind: 'token' } as const;
+		const until = new Date(at.getTime() + 3_600_000).toISOString();
+		const shown = (run: Partial<Status>, alive = live) => {
+			statusFile(root, run);
+			return readFactory(root, { alive, now: () => at }).loginPause !== undefined;
+		};
+		const store = (by: PauseOwner | null, limit: LoginPause['limit'] = 'usage') =>
+			fileLoginPauses(loginPausePath(process.env), by).write(
+				{ limit, window: 'weekly', fill: 100, reset: until, until, at: at.toISOString() },
+				at
+			);
+
+		it('is left out when it does not hold that run, and shown when it does', () => {
+			store(pauseOwner(ann, null));
+			expect(shown({ claudeAccount: bob })).toBe(false);
+			expect(shown({ claudeAccount: token, tokenFingerprint: 'abc' })).toBe(false);
+			expect(shown({ claudeAccount: ann })).toBe(true);
+			// a run on the API key, or of an older Nightjar, names nobody
+			expect(shown({})).toBe(true);
+		});
+
+		it('goes by the fingerprint of the token the run uses', () => {
+			store(pauseOwner(token, 'abc'));
+			expect(shown({ claudeAccount: token, tokenFingerprint: 'abc' })).toBe(true);
+			expect(shown({ claudeAccount: token, tokenFingerprint: 'def' })).toBe(false);
+		});
+
+		it('is shown whoever stored it with no run going', () => {
+			store(pauseOwner(ann, null));
+			expect(shown({ claudeAccount: bob, doing: { kind: 'off' } })).toBe(true);
+			expect(shown({ claudeAccount: bob }, dead)).toBe(true);
 		});
 	});
 

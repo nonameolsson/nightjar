@@ -36,7 +36,7 @@ import type { MergedNightjarPull, NightjarDraft, OpenPull } from './code-host.js
 import { fileLookedAt, mergesPass, type MergesPass } from './merges.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook } from './logbook.js';
-import { fileLoginPauses, loginPausePath } from './login-pause.js';
+import { fileLoginPauses, loginPausePath, passedPauseWords, pauseOwner } from './login-pause.js';
 import { leasePorts, type PortLease } from './ports.js';
 import {
 	buildNamed,
@@ -89,7 +89,7 @@ import { runUpgradeCommand, UPGRADE_USAGE } from './upgrade-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
-import { billedWords } from './account.js';
+import { billedWords, tokenFingerprint } from './account.js';
 import { readTrackerAccount, trackerAccountWords } from './tracker-account.js';
 import {
 	readStatus,
@@ -456,6 +456,8 @@ async function runBuild(
 	};
 	// the Claude login by its config folder, from the Sessions' own environment, which --profile picks: its Pause and its limit readings go by the one path
 	const loginPath = loginPausePath(ready.env);
+	// whom the run's Sessions bill, which a stored Pause has to be of to hold the run (docs/adr/0073)
+	const owner = pauseOwner(ready.claudeAccount, tokenFingerprint(ready.env));
 	// each repo's status.json says its own spend and builds, and the run's state
 	const status = new RunStatus(
 		root,
@@ -471,6 +473,7 @@ async function runBuild(
 				startedWith,
 				...(trackerAccount === undefined ? {} : { trackerAccount }),
 				...(ready.claudeAccount === null ? {} : { claudeAccount: ready.claudeAccount }),
+				...(owner?.kind === 'token' ? { tokenFingerprint: owner.fingerprint } : {}),
 				login: loginPath
 			})
 	);
@@ -496,7 +499,9 @@ async function runBuild(
 	if (host.stopRun?.aborted === true) stop.abort();
 	host.stopRun?.addEventListener('abort', () => stop.abort(), { once: true });
 	// the Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`)
-	const login = fileLoginPauses(loginPath);
+	const login = fileLoginPauses(loginPath, owner);
+	const passed = passedPauseWords(loginPath, owner, clock());
+	if (passed !== null) runSay(passed);
 	// a Pause an earlier run stored for a larger Usage reserve, or on paid overage this one may spend, does not hold this one
 	const lift = () => {
 		const { usageReserve, useOverage } = settings.inForce();

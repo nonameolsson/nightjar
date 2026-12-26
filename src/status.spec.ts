@@ -83,6 +83,17 @@ describe('StatusFile', () => {
 		}
 	);
 
+	it("writes the fingerprint of the Sessions' saved token on every rewrite, and none without one", () => {
+		const path = join(dir, 'status.json');
+		const run = { path, spend, now: () => at, pid: 42, dailyUsd: 60 };
+		const status = new StatusFile({ ...run, tokenFingerprint: 'abc123' });
+		status.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		status.doing({ kind: 'off' });
+		expect(readStatus(path)?.tokenFingerprint).toBe('abc123');
+		file(path).doing({ kind: 'off' });
+		expect(readStatus(path)).not.toHaveProperty('tokenFingerprint');
+	});
+
 	it('writes the Usage reserve the run keeps on every rewrite, and none when it keeps none', () => {
 		const path = join(dir, 'status.json');
 		const status = new StatusFile({

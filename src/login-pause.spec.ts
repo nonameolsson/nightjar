@@ -1,14 +1,17 @@
 // A Claude login's stored Pause: where it lives, who reads it, and when it is forgotten (docs/adr/0019).
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { tokenFingerprint } from './account.js';
 import { pauseWords } from './limit.js';
 import {
 	fileLoginPauses,
 	loginPauseData,
 	loginPauseOf,
 	loginPausePath,
+	passedPauseWords,
+	pauseOwner,
 	readLoginPause,
 	readerPausePath,
 	reservePauseOf,
@@ -157,6 +160,122 @@ describe('the file store', () => {
 			writeFileSync(file, text);
 			expect(readLoginPause(file, now)).toBeNull();
 		}
+	});
+});
+
+describe('whose Pause holds a run (docs/adr/0073)', () => {
+	const ann = pauseOwner({ kind: 'known', email: 'ann@x.io', organization: 'Acme' }, null);
+	const bob = pauseOwner({ kind: 'known', email: 'bob@x.io', organization: 'Acme' }, null);
+	const token = (value: string) =>
+		pauseOwner({ kind: 'token' }, tokenFingerprint({ CLAUDE_CODE_OAUTH_TOKEN: value }));
+	const one = token('sk-ant-oat01-one');
+	const two = token('sk-ant-oat01-two');
+	// an account that is not known and has no token, or a run on the API key
+	const nobody = null;
+	const file = () => join(folder(), 'nightjar-pause.json');
+	const LIMITS = ['usage', 'overage', 'reserve'] as const;
+
+	// the table of the ADR: a Pause stored by, a run on, and whether it holds the run on the usage limit, on paid overage and on the Usage reserve
+	it.each([
+		['a known account', ann, 'the same account', ann, [true, true, true]],
+		['a known account', ann, 'another known account', bob, [false, false, false]],
+		['a token', one, 'the same token', token('sk-ant-oat01-one'), [true, true, true]],
+		['a token', one, 'another token', two, [false, false, true]],
+		['a token', one, 'a known account', ann, [false, false, true]],
+		['a known account', ann, 'a token', one, [false, false, true]],
+		['nobody named', nobody, 'a known account', ann, [true, true, true]],
+		['nobody named', nobody, 'a token', one, [true, true, true]],
+		['nobody named', nobody, 'an account not known', nobody, [true, true, true]],
+		['a known account', ann, 'an account not known', nobody, [true, true, true]],
+		['a token', one, 'an account not known', nobody, [true, true, true]]
+	] as const)('one of %s and a run on %3$s', (_by, by, _on, on, holds) => {
+		for (const [i, limit] of LIMITS.entries()) {
+			const path = file();
+			fileLoginPauses(path, by).write({ ...pause(60), limit }, now);
+			const store = fileLoginPauses(path, on);
+			expect(store.read(now) !== null, limit).toBe(holds[i]);
+			// a run it does not hold neither lifts nor forgets it, and says it goes on past it
+			const before = readFileSync(path, 'utf8');
+			const passed = passedPauseWords(path, on, now);
+			expect(passed === null, limit).toBe(holds[i]);
+			if (holds[i] === true) continue;
+			for (const lifted of ['reserve', 'overage'] as const) store.lift(now, lifted);
+			store.forget(later(1));
+			store.forget(later(61));
+			expect(readFileSync(path, 'utf8')).toBe(before);
+		}
+	});
+
+	it('is the same account when the email and the organization match, ignoring case in the email', () => {
+		const path = file();
+		fileLoginPauses(path, ann).write(pause(60), now);
+		const held = (email: string, organization: string | null) =>
+			fileLoginPauses(path, pauseOwner({ kind: 'known', email, organization }, null)).read(now) !==
+			null;
+		expect(held('Ann@X.io', 'Acme')).toBe(true);
+		expect(held('ann@x.io', 'Globex')).toBe(false);
+		expect(held('ann@x.io', null)).toBe(false);
+	});
+
+	it('names nobody for a token it has no fingerprint of', () => {
+		expect(pauseOwner({ kind: 'token' }, null)).toBeNull();
+		expect(pauseOwner(null, 'abc')).toBeNull();
+	});
+
+	it('keeps the longer Pause of two runs on one account', () => {
+		const path = file();
+		fileLoginPauses(path, ann).write(pause(300), now);
+		fileLoginPauses(path, ann).write(pause(30), now);
+		expect(fileLoginPauses(path, ann).read(now)?.until).toBe(pause(300).until);
+		fileLoginPauses(path, ann).write(pause(600), now);
+		expect(fileLoginPauses(path, ann).read(now)?.until).toBe(pause(600).until);
+	});
+
+	it("takes the place of another account's Pause, whichever ends later", () => {
+		for (const minutes of [30, 600]) {
+			const path = file();
+			fileLoginPauses(path, ann).write(pause(300), now);
+			fileLoginPauses(path, bob).write(pause(minutes), now);
+			expect(readLoginPause(path, now)).toEqual({ ...pause(minutes), owner: bob });
+		}
+	});
+
+	it('writes the fingerprint of a token and never the token', () => {
+		const path = file();
+		fileLoginPauses(path, one).write(pause(60), now);
+		const text = readFileSync(path, 'utf8');
+		expect(text).toContain(tokenFingerprint({ CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-one' }));
+		expect(text).not.toContain('sk-ant');
+	});
+
+	it('holds every run with an owner the file does not name in full', () => {
+		const path = file();
+		for (const owner of [7, 'ann', {}, { kind: 'account' }, { kind: 'token', fingerprint: '' }]) {
+			writeFileSync(path, JSON.stringify({ ...pause(60), owner }));
+			expect(fileLoginPauses(path, ann).read(now), JSON.stringify(owner)).toEqual(pause(60));
+		}
+	});
+
+	it('says which limit, until when and whose, for a Pause a run goes on past', () => {
+		const said = (by: typeof ann, on: typeof ann, limit: LoginPause['limit'] = 'usage') => {
+			const path = file();
+			fileLoginPauses(path, by).write({ ...pause(60), limit }, now);
+			return passedPauseWords(path, on, now, 'UTC');
+		};
+		expect(said(ann, bob)).toBe(
+			"going on past a stored pause on Claude's usage limit, until 12:55: it is another Claude account's, ann@x.io (Acme)"
+		);
+		expect(said(ann, bob, 'reserve')).toContain('on the Usage reserve, until 12:55');
+		expect(said(ann, one, 'overage')).toBe(
+			"going on past a stored pause on paid overage, until 12:55: it is ann@x.io (Acme)'s, not known to be this saved token's"
+		);
+		expect(said(one, ann)).toContain("it is a saved token's, not known to be this account's");
+		expect(said(one, two)).toContain("it is another saved token's");
+		// none stored, or one that has passed
+		expect(passedPauseWords(file(), ann, now)).toBeNull();
+		const path = file();
+		fileLoginPauses(path, ann).write(pause(60), now);
+		expect(passedPauseWords(path, bob, later(61))).toBeNull();
 	});
 });
 

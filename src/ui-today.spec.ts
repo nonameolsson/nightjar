@@ -7,11 +7,12 @@ import { runInStandIn } from './fakes/browser.js';
 import { featureMarker } from './build.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
+import { statusFile } from './fakes/status.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { causeOf, causeWords } from './cause.js';
 import { escape } from './html.js';
 import { fileSpend, ledgerPath } from './ledger.js';
-import { fileLoginPauses, loginPausePath } from './login-pause.js';
+import { fileLoginPauses, loginPausePath, type PauseOwner } from './login-pause.js';
 import { overageWords, pauseWords, warningWords } from './run.js';
 import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
@@ -1034,8 +1035,8 @@ describe('Today', () => {
 
 		describe("the Claude login's Pause, with no run going", () => {
 			// stored as a run does, in the login the page reads
-			const store = (reset: Date) =>
-				fileLoginPauses(loginPausePath(process.env)).write(
+			const store = (reset: Date, owner: PauseOwner | null = null) =>
+				fileLoginPauses(loginPausePath(process.env), owner).write(
 					{
 						limit: 'usage',
 						window: 'weekly',
@@ -1076,6 +1077,16 @@ describe('Today', () => {
 					reset: weekly.toISOString(),
 					work: null
 				});
+				expect(notices(await page())).toEqual(['pause']);
+			});
+
+			it('says nothing of a Pause that does not hold the run that is going, and says it once the run stops', async () => {
+				const owner = { kind: 'account', email: 'bob@x.io', organization: 'Acme' } as const;
+				store(weekly, owner);
+				const claudeAccount = { kind: 'known', email: 'ann@x.io', organization: 'Acme' } as const;
+				statusFile(root, { claudeAccount });
+				expect(notices(await page())).toEqual([]);
+				statusFile(root, { claudeAccount, doing: { kind: 'off' } });
 				expect(notices(await page())).toEqual(['pause']);
 			});
 
