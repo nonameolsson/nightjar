@@ -212,6 +212,48 @@ describe('decisionText', () => {
 			],
 			[
 				{
+					kind: 'baseRun',
+					base: 'abc1234def',
+					outcome: 'green',
+					tests: [],
+					verdicts: [{ test: 'src/b.spec.ts > two', on: 'feature' }],
+					shared: false,
+					durationMs: 310_000
+				},
+				"Base run on abc1234, took 5m 10s: green, so 1 test the Feature's own",
+				"Verdicts: src/b.spec.ts > two: the Feature's own, as the base passes it"
+			],
+			[
+				{
+					kind: 'baseRun',
+					base: 'abc1234def',
+					outcome: 'none',
+					reason: 'setup',
+					tests: [],
+					verdicts: [],
+					shared: false,
+					durationMs: 12_000
+				},
+				'Base run on abc1234, took 0m 12s, gave no answer: its setup failed, so the fix rounds go on'
+			],
+			[
+				{ kind: 'check', run: 'work', end: 'green', durationMs: 401_000 },
+				'Check: green, took 6m 41s'
+			],
+			[
+				{ kind: 'check', run: 'afterSetup', end: 'red', durationMs: 95_000 },
+				'Check after setup ran again: red, took 1m 35s'
+			],
+			[
+				{ kind: 'check', run: 'flakeRerun', end: 'green', durationMs: 60_000 },
+				'Flake re-run: green, took 1m 00s'
+			],
+			[
+				{ kind: 'check', run: 'work', end: 'broken', durationMs: 2000 },
+				'Check: could not run, took 0m 02s'
+			],
+			[
+				{
 					kind: 'proof',
 					base: 'abc1234def',
 					proven: 1,

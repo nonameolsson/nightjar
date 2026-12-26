@@ -105,7 +105,7 @@ The comment also says why the fix rounds stopped: they ran out, one left the sam
 
 ## The check fails on missing dependencies
 
-The check stops with an error such as `Cannot find type definition file for 'node'`, though your lock file names the package. The install in the Feature's worktree is missing or was cut short. Nightjar [runs `setup` again](red-check.md#setup-runs-again) first. If that does not help, it hands the Feature back with the Cause **Machine problem**.
+The check stops with an error such as `Cannot find type definition file for 'node'`, though your lock file names the package. The install in the Feature's worktree is missing or was cut short. When the red check names no failing test, Nightjar [runs `setup` again](red-check.md#setup-runs-again) first. If `setup` fails then, it hands the Feature back with the Cause **Machine problem**.
 
 1. Run your `setup` command in the worktree that the **Next step** names, with the network up, until it ends cleanly.
 2. Take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar goes on from the branch.

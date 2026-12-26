@@ -18,7 +18,7 @@ Red again, Nightjar goes on to ask the base.
 <summary>How Nightjar finds the failing tests</summary>
 
 - It reads them from your check's output, with `factory.json`'s [`gate`](../reference/factory-json.md#gate). The default reads Vitest's output.
-- A check whose output names no failing test goes straight to its fix rounds.
+- A check whose output names no failing test gets no re-run. Nightjar may [run `setup` again](../red-check.md#setup-runs-again), and then the fix rounds start.
 - A failing test whose name gives no file counts as in the change, so it gets no re-run.
 
 The rest of the mechanics: [When the check is red](../red-check.md).

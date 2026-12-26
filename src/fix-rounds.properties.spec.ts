@@ -1,7 +1,8 @@
 // The loop on a red check, whatever the check, the quick command, the Base run and the Sessions answer: what it spends, the rounds it starts, what it says of its end, and what it lets pass.
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { LIMITS } from './build.js';
+import { branchCheck } from './branch-check.js';
+import { LIMITS, type Deps } from './build.js';
 import type { CheckResult } from './check.js';
 import type { FixOutcome } from './coding-agent.js';
 import { SetupFailure } from './fault.js';
@@ -191,37 +192,48 @@ async function play(s: Scenario) {
 
 	const d = deps(world);
 	const given = s.given ? resultOf(takeCheck()) : undefined;
-	const ctx: FixContext = {
-		deps: {
-			...d,
-			runCheck: (_command, cwd) => {
-				command();
-				return Promise.resolve(resultOf(cwd === baseTree(world) ? s.base : takeCheck()));
-			},
-			runQuick: () => {
-				command();
-				const got = next(s.quicks, quicks);
-				quicks += 1;
-				return Promise.resolve(
-					got === 'green'
-						? { ok: true, tail: '' }
-						: { ok: false, tail: 'types', ...(got === 'broken' ? { broken: true } : {}) }
-				);
+	// how each check of the work the loop ran ended, but one the Stop cut short
+	const finished: string[] = [];
+	const ctxDeps: Deps = {
+		...d,
+		runCheck: (_command, cwd) => {
+			command();
+			if (cwd === baseTree(world)) return Promise.resolve(resultOf(s.base));
+			const got = resultOf(takeCheck());
+			if (!stop.signal.aborted) {
+				finished.push(got.ok ? 'green' : got.broken === true ? 'broken' : 'red');
 			}
+			return Promise.resolve(got);
 		},
-		setup: setup(world, {
-			limits: { ...LIMITS, fixRounds: s.fixRounds, quickRounds: s.quickRounds },
-			signal: stop.signal,
-			...(s.quickCheck ? { quickCheck: 'npm run typecheck' } : {}),
-			...(s.setupCommand ? { setupCommand: 'npm ci' } : {})
-		}),
+		runQuick: () => {
+			command();
+			const got = next(s.quicks, quicks);
+			quicks += 1;
+			return Promise.resolve(
+				got === 'green'
+					? { ok: true, tail: '' }
+					: { ok: false, tail: 'types', ...(got === 'broken' ? { broken: true } : {}) }
+			);
+		}
+	};
+	const ctxSetup = setup(world, {
+		limits: { ...LIMITS, fixRounds: s.fixRounds, quickRounds: s.quickRounds },
+		signal: stop.signal,
+		...(s.quickCheck ? { quickCheck: 'npm run typecheck' } : {}),
+		...(s.setupCommand ? { setupCommand: 'npm ci' } : {})
+	});
+	const note: Note = (entry) => notes.push(entry);
+	const ctx: FixContext = {
+		deps: ctxDeps,
+		setup: ctxSetup,
 		tree,
 		setupAgain: { used: false },
 		building: () => undefined,
 		quicking: () => undefined,
 		rerunning: () => undefined,
 		log: () => undefined,
-		note: (entry) => notes.push(entry)
+		note,
+		checks: branchCheck(ctxDeps, ctxSetup, tree, note)
 	};
 	const work: FixWork = {
 		ticket: '2',
@@ -243,7 +255,7 @@ async function play(s: Scenario) {
 		if (!(fault instanceof SetupFailure) || !s.setupCommand || s.setupOk) throw fault;
 	}
 	const ran = events.flatMap((e) => (e.kind === 'session' ? [e] : []));
-	return { end, events, sessions: ran, notes, stopped: stop.signal.aborted };
+	return { end, events, sessions: ran, notes, finished, stopped: stop.signal.aborted };
 }
 
 // the rounds that started, in order: a Try after a Passing fault is the same round again
@@ -375,6 +387,15 @@ describe('fixUntilGreen, whatever the check and the Sessions answer', () => {
 				expect(of('fixStopped')).toEqual(
 					end?.stop === undefined ? [] : [expect.objectContaining(end.stop)]
 				);
+			})
+		);
+	});
+
+	it('writes one Logbook entry per check it ran on the work, saying how it ended, and none for one a Stop cut short', async () => {
+		await holds(
+			fc.property(scenario, async (s) => {
+				const { notes, finished } = await play(s);
+				expect(notes.flatMap((n) => (n.kind === 'check' ? [n.end] : []))).toEqual(finished);
 			})
 		);
 	});
