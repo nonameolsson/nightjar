@@ -177,6 +177,9 @@ function tripwireStep(step: HandBackStep, at: StepAt): DrawerStep | null {
 	const files = stepFiles(step);
 	if (files.length === 0) return null;
 	const many = files.length > 1;
+	const state = stepState(step, at.open, at.go);
+	// in the drawer a kept file needs no reason any more: its step says who kept it, so the step still open stands out
+	const settled = state === 'done' && at.inPlace === undefined;
 	const file = (f: string) => {
 		const href = at.pull === undefined ? null : fileDiffHref(at.pull, f);
 		const change =
@@ -185,7 +188,7 @@ function tripwireStep(step: HandBackStep, at: StepAt): DrawerStep | null {
 				: html` <a class="ext" href="${escape(href)}" ${EXTERNAL} data-place="pull">See the change${many ? html` to <code>${escape(f)}</code>` : html`<span class="sr"> to ${escape(f)}</span>`}</a>`;
 		const tripwire = (step.tripwires ?? []).find((t) => t.file === f);
 		const shown = tripwire === undefined ? html`` : (at.inPlace?.change(tripwire) ?? html``);
-		return html`<div class="dfile">${line(html`${many ? html`<code>${escape(f)}</code>` : 'The branch changes a guarded file that neither the Feature nor any of its Tickets names.'}${change}`)}${shown}${callHtml(f, at.go)}</div>`;
+		return html`<div class="dfile">${line(html`${many ? html`<code>${escape(f)}</code>` : settled ? '' : 'The branch changes a guarded file that neither the Feature nor any of its Tickets names.'}${change}`)}${shown}${callHtml(f, at.go)}</div>`;
 	};
 	const post = at.go.tripwire;
 	const end =
@@ -197,7 +200,7 @@ function tripwireStep(step: HandBackStep, at: StepAt): DrawerStep | null {
 	return {
 		name: withCode(stepName(step, at.open)),
 		body: joinHtml([
-			many
+			many && !settled
 				? line(
 						html`The branch changes guarded files that neither the Feature nor any of its Tickets names.`
 					)
@@ -206,7 +209,7 @@ function tripwireStep(step: HandBackStep, at: StepAt): DrawerStep | null {
 			end
 		]),
 		acts: post === undefined ? (at.inPlace?.tracker ?? html``) : html``,
-		state: stepState(step, at.open, at.go)
+		state
 	};
 }
 
@@ -280,14 +283,34 @@ export const conflictStep = (pull: string | undefined, branch: string | undefine
 	acts: conflictAct(pull)
 });
 
+// What the Go's step says of a conflict a Conflict fix may take, in place of a step: it asks nothing of the person, who can still settle it first
+export const conflictTaken = (pull: string): Html => {
+	const act = conflictLink(pull);
+	const own =
+		act === null
+			? html``
+			: html` You can also <a class="ext" href="${escape(act.href)}" ${EXTERNAL} data-place="pull">${escape(act.also)}</a>`;
+	return line(
+		html`The pull request conflicts with its base. If the build leaves nothing for you, <code>nightjar --watch</code> resolves that next.${own}`
+	);
+};
+
 // Where a conflict is settled: GitHub's own page for it, else the pull request, which lists the files; nothing with no pull request known
-export function conflictAct(pull: string | undefined): Html {
-	if (pull === undefined || !safeUrl(pull)) return html``;
+function conflictLink(
+	pull: string | undefined
+): { href: string; words: string; also: string } | null {
+	if (pull === undefined || !safeUrl(pull)) return null;
 	const github = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+$/.test(pull);
-	const [href, words] = github
-		? [`${pull}/conflicts`, 'Resolve on GitHub']
-		: [pull, 'See the conflict'];
-	return html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} data-place="pull">${escape(words)}</a>`;
+	return github
+		? { href: `${pull}/conflicts`, words: 'Resolve on GitHub', also: 'resolve it on GitHub' }
+		: { href: pull, words: 'See the conflict', also: 'settle it yourself' };
+}
+
+export function conflictAct(pull: string | undefined): Html {
+	const link = conflictLink(pull);
+	return link === null
+		? html``
+		: html`<a class="act ext" href="${escape(link.href)}" ${EXTERNAL} data-place="pull">${escape(link.words)}</a>`;
 }
 
 // Give the Go, last: held with why while a step before it is open (`held`), else what a new build does with it
@@ -314,25 +337,17 @@ export function goStep(o: {
 const issueText = (text: string): Html =>
 	withCode(text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '$1'));
 
-// How many Open issues there are, by who clears them where that differs, else by the axis that raised them: "1 yours, 1 a Session can fix", "6 from Standards". `named` says who clears them where they are all a Session's too.
-export function issuesSummary(open: readonly OpenIssue[], named = false): string {
+// How many Open issues there are, by who clears them, as that is what the person needs first: "1 yours, 1 a Session can fix"
+export function issuesSummary(open: readonly OpenIssue[]): string {
 	const person = open.filter((i) => i.fix === 'person').length;
 	const agent = open.length - person;
-	if (named && person === 0) return `${String(agent)} a Session can fix`;
-	if (person > 0)
-		return [
-			`${String(person)} yours`,
-			...(agent > 0 ? [`${String(agent)} a Session can fix`] : [])
-		].join(', ');
-	const axes = [...new Set(open.flatMap((i) => (i.axis === undefined ? [] : [i.axis])))];
-	if (axes.length === 0 || open.some((i) => i.axis === undefined))
-		return `${String(agent)} a Session can fix`;
-	return axes
-		.map((a) => `${String(open.filter((i) => i.axis === a).length)} from ${AXIS_NAMES[a]}`)
-		.join(', ');
+	return [
+		...(person > 0 ? [`${String(person)} yours`] : []),
+		...(agent > 0 ? [`${String(agent)} a Session can fix`] : [])
+	].join(', ');
 }
 
-// The Open issues under the box, the person's first, each a line that opens to the whole of it and where to act on it. What every issue shares (who clears it, its axis) is said once, in the head, and on a line only where they differ. `named`: issues that are all a Session's say so on each line, for a page whose steps hold the person's own, so what is left never reads as a thing to do.
+// The Open issues under the box, the person's first, each a line that opens to the whole of it and where to act on it. Who clears them is said in the head, and on a line only where they differ; each line names its axis. `named`: issues that are all a Session's say so on each line, for a page whose steps hold the person's own, so what is left never reads as a thing to do.
 export function drawerIssues(
 	id: string,
 	open: readonly OpenIssue[],
@@ -346,7 +361,6 @@ export function drawerIssues(
 	];
 	const mixed =
 		new Set(open.map((i) => i.fix)).size > 1 || (named && open.every((i) => i.fix === 'agent'));
-	const axes = new Set(open.map((i) => i.axis)).size > 1;
 	const row = (issue: OpenIssue, n: number) => {
 		const place =
 			issue.path === undefined
@@ -356,9 +370,7 @@ export function drawerIssues(
 					];
 		const where = [
 			...(mixed ? [html`${issue.fix === 'person' ? 'Yours' : 'A Session can fix'}`] : []),
-			...(issue.axis === undefined || (!axes && issue.fix === 'agent' && !mixed)
-				? []
-				: [escape(AXIS_NAMES[issue.axis])]),
+			...(issue.axis === undefined ? [] : [escape(AXIS_NAMES[issue.axis])]),
 			...place
 		];
 		const reply =
@@ -375,7 +387,7 @@ export function drawerIssues(
 		const more = links.length === 0 ? html`` : html`<p class="dimore">${joinHtml(links)}</p>`;
 		return html`<li><details data-key="drawer-issue-${escape(id)}-${n}"><summary><span class="ditext">${where.length === 0 ? html`` : html`<span class="diwhere">${joinHtml(where, html` · `)}</span>`}<span class="dione">${issueText(issue.text)}</span></span></summary>${more}</details></li>`;
 	};
-	return html`<section class="dissues"><h3>Open issues <small>${escape(issuesSummary(open, named))}</small></h3><ul>${joinHtml(sorted.map((i, n) => row(i, n + 1)))}</ul></section>`;
+	return html`<section class="dissues"><h3>Open issues <small>${escape(issuesSummary(open))}</small></h3><ul>${joinHtml(sorted.map((i, n) => row(i, n + 1)))}</ul></section>`;
 }
 
 // The stages a Feature moves through on its way to a merge. Waiting on you is none of them: a person's turn comes up in any stage, so the current one says it.
