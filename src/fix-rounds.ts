@@ -1,5 +1,6 @@
 // The loop a piece of work goes through when its check fails: Quick rounds, the check run again, fix rounds, and the judgement by the Base run (docs/adr/0029). The build and the revisit passes in build.ts call it.
 import type { BaseFailures, BaseRun } from './base-run.js';
+import type { BranchCheck, CheckedWork } from './branch-check.js';
 import type { Deps, Setup } from './build.js';
 import type { CheckResult } from './check.js';
 import { envOf, pauseFacts, type FixOutcome } from './coding-agent.js';
@@ -10,7 +11,6 @@ import type { Note } from './logbook.js';
 import { quickSection } from './prompt.js';
 import { runSession, type Runner } from './session-runner.js';
 import type { Allowance, LogEntry, SessionEnd } from './spend.js';
-import { checkEnv } from './ticket-check.js';
 import type { ItemId } from './tracker.js';
 import type { FixEnd, FixWork, Halt } from './workflow.js';
 import { GitFailure, type Worktree } from './worktree.js';
@@ -87,6 +87,8 @@ export interface FixContext {
 	readonly setupAgain?: { used: boolean };
 	// writes the Feature's Logbook
 	readonly note: Note;
+	// runs every check of the work, and logs each: the build's, or the pass's over an open draft
+	readonly checks: BranchCheck;
 }
 
 // Whether a file the Feature changed is where a failing test lives; a test whose file the name does not give is taken to be in one, as nothing says it is not.
@@ -95,12 +97,16 @@ const inChange = (test: string, changed: ReadonlySet<string>): boolean => {
 	return file === undefined || changed.has(file);
 };
 
-// The environment the check runs in on a piece of work: the run's, and for a Ticket's own (its build and fix rounds, and a Step after it) or a Step after all Tickets that runs before the Workflow's `changelog` Step (`ticketCheck`), the mark that tells the repo's check no Step has yet written the Feature's Changelog entry (src/ticket-check.ts).
-const checkEnvOf = (setup: Setup, o: Pick<FixWork, 'ticket' | 'of' | 'ticketCheck'>) =>
-	checkEnv(
-		envOf(setup),
-		o.ticketCheck === true || (o.ticket !== null && (o.of.kind === 'build' || o.of.kind === 'step'))
-	);
+// The check on a piece of work. A Ticket's own (its build and fix rounds, and a Step after it) or a Step after all Tickets that runs before the Workflow's `changelog` Step (`ticketCheck`) gets the mark that tells the repo's check no Step has yet written the Feature's Changelog entry (src/ticket-check.ts).
+const checkWork = (ctx: FixContext, o: FixWork, run: CheckedWork['run']): Promise<CheckResult> =>
+	ctx.checks.run({
+		run,
+		ticket: o.ticket,
+		session: o.sessionId,
+		forTicket:
+			o.ticketCheck === true ||
+			(o.ticket !== null && (o.of.kind === 'build' || o.of.kind === 'step'))
+	});
 
 // A run's first red check, before any fix round, when the repo has a `setup` command: setup runs again in the worktree, outside the sandbox, and then the check. A check that fails on dependencies that are missing or half installed fails the same way whatever the Feature's code holds, and no fix round can mend it, as a Session has no network. Nightjar matches no error text: the rerun's result tells the worktree's fault from the code's. A green check is the worktree's fault mended and the fix rounds never run; a red one is the code's, and they go on as they always did. Once per run (`ctx.setupAgain`), none for a check that could not run, a repo with no `setup`, or a context with no run to count it in. The time counts toward the run's, as it passes on its clock, and no Session is charged. A setup that fails here is thrown as a SetupFailure, the machine's, before any fix round.
 async function rerunSetupFirst(
@@ -129,7 +135,7 @@ async function rerunSetupFirst(
 	await tree.markSetUp();
 	deps.say(`${o.name}: setup ran again, running the check again`);
 	ctx.rerunning(o.ticket, o.sessionId);
-	const again = await deps.runCheck(setup.check, tree.at.folder, checkEnvOf(setup, o));
+	const again = await checkWork(ctx, o, 'afterSetup');
 	ctx.note({
 		kind: 'setup',
 		command,
@@ -161,7 +167,7 @@ async function rerunBeforeFixing(
 	if (failing.some((test) => inChange(test, changed))) return { check, outside: [] };
 	deps.say(`${o.name}: the check fails outside the Feature's change, running it again`);
 	ctx.rerunning(o.ticket, o.sessionId);
-	const again = await deps.runCheck(setup.check, tree.at.folder, checkEnvOf(setup, o));
+	const again = await checkWork(ctx, o, 'flakeRerun');
 	if (setup.signal?.aborted === true)
 		return { check: again, outside: [], halt: { kind: 'aborted' } };
 	if (again.ok) {
@@ -259,9 +265,16 @@ class BaseJudge {
 	async ask(check: CheckResult): Promise<void> {
 		const { deps, setup } = this.ctx;
 		const commit = await this.baseCommit();
-		const got = await deps.baseRuns.of(commit, () => checkBase(deps, setup, commit));
+		// timed from when the base worktree is this run's, so a wait for it is not counted; a Base run another ask started is not timed here
+		let durationMs: number | undefined;
+		const got = await deps.baseRuns.of(commit, async () => {
+			const began = deps.now().getTime();
+			const run = await checkBase(deps, setup, commit);
+			durationMs = deps.now().getTime() - began;
+			return run;
+		});
 		this.run = got.run;
-		this.note(check, got.shared);
+		this.note(check, got.shared, durationMs);
 	}
 
 	split(check: CheckResult): { red: string[]; own: string[] } {
@@ -291,7 +304,7 @@ class BaseJudge {
 
 	private noted = false;
 
-	private note(check: CheckResult, shared: boolean): void {
+	private note(check: CheckResult, shared: boolean, durationMs?: number): void {
 		const run = this.run;
 		if (this.noted || run === null) return;
 		this.noted = true;
@@ -310,6 +323,7 @@ class BaseJudge {
 							on: red.includes(test) ? ('base' as const) : ('feature' as const)
 						})),
 			shared,
+			...(durationMs === undefined ? {} : { durationMs }),
 			...(this.o.ticket === null ? {} : { ticket: this.o.ticket }),
 			session: this.o.sessionId
 		});
@@ -326,7 +340,7 @@ const NOT_RUN: CheckResult = { ok: false, tail: 'the check did not run' };
 // Fix rounds while the check fails, each in the session that built the work; `cap` is the most the whole piece of work may cost. After every Session the check follows (the work's own, and each fix round) factory.json's quickCheck runs first, a red one starting a Quick round in that Session and skipping the check that time; at most limits.quickRounds Quick rounds run on the whole piece of work, and none counts as a fix round. A `check` already run on the work is taken as it is; left out, the quick command and the check run first.
 export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	const { deps, setup, tree } = ctx;
-	const { limits, check: command } = setup;
+	const { limits } = setup;
 	const allowance = allowanceOf(deps);
 	const summaries: string[] = [];
 	// what the Quick and fix rounds named as their Assumptions, in the order they ran
@@ -345,7 +359,7 @@ export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd
 		assumptions.push(...quick.assumptions);
 		if (quick.halt !== undefined) return { check: NOT_RUN, halt: quick.halt };
 		lead = quickLead(quick, setup.quickCheck);
-		return { check: await deps.runCheck(command, tree.at.folder, checkEnvOf(setup, o)) };
+		return { check: await checkWork(ctx, o, 'work') };
 	};
 	let check: CheckResult;
 	if (o.check !== undefined) {

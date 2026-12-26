@@ -94,6 +94,30 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		expect(logbook.read('1')).toEqual([again]);
 	});
 
+	it('gives back a check with how it ended and its length, and a Base run with a length or, as one from before had, none', () => {
+		const logbook = make();
+		const place = { at: at(6), feature: '1', ticket: '2', session: 'session-1' };
+		const check: LogbookEntry = {
+			...place,
+			kind: 'check',
+			run: 'flakeRerun',
+			end: 'broken',
+			durationMs: 401_000
+		};
+		const before: LogbookEntry = {
+			...place,
+			kind: 'baseRun',
+			base: 'abc1234',
+			outcome: 'green',
+			tests: [],
+			verdicts: [],
+			shared: false
+		};
+		const timed: LogbookEntry = { ...before, durationMs: 310_000 };
+		for (const entry of [check, before, timed]) logbook.write(entry);
+		expect(logbook.read('1')).toEqual([check, before, timed]);
+	});
+
 	it('gives back an owed write with the Status note it would make, and the paid entry that clears it', () => {
 		const logbook = make();
 		const note = noteFor(logbook, '1', () => new Date(2026, 9, 30, 9, 3));

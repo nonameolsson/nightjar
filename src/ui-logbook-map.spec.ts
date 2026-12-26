@@ -119,6 +119,35 @@ describe('a Ticket that needed a Quick round', () => {
 		]);
 	});
 
+	it('draws the map the same with each check logged, a Step’s check that names its Ticket too', () => {
+		const check = (ticket: string) =>
+			decision({ kind: 'check', run: 'work', end: 'green', durationMs: 60_000, ticket });
+		const step = () => session({ kind: 'step', outcome: 'round 1' });
+		const verdict = () =>
+			decision({ kind: 'stepVerdict', workflow: 'w', step: 'Tidy', verdict: 'done', left: [] });
+		const drawn = (checked: boolean) =>
+			shape(
+				book(
+					decision({ kind: 'ticketStarted', ticket: '1' }),
+					session(),
+					...(checked ? [check('1')] : []),
+					decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' }),
+					step(),
+					...(checked ? [check('1')] : []),
+					verdict(),
+					decision({ kind: 'ticketStarted', ticket: '2' }),
+					session({ ticket: '2' }),
+					...(checked ? [check('2')] : []),
+					decision({ kind: 'ticketBuilt', commit: 'def', ticket: '2' })
+				)
+			);
+		const marks = (parts: ReturnType<typeof shape>) =>
+			parts.map(({ name, state, said, visits }) => ({ name, state, said, visits }));
+		expect(marks(drawn(true))).toEqual(marks(drawn(false)));
+		// each check is an entry of the part it ran in
+		expect(drawn(true).map((p) => p.items)).toEqual(drawn(false).map((p) => p.items + 1));
+	});
+
 	it('keeps a Base run decision in its Ticket, which goes on to be built', () => {
 		const based = book(
 			decision({ kind: 'ticketStarted', ticket: '1' }),

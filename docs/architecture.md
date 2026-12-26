@@ -62,6 +62,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 ## The check and the base
 
 - `src/check.ts` runs the check and the quick check, and saves their whole output. `src/gate.ts` cuts a red one into the fix round's report, and tells whether two reds are the same failure.
+- `src/branch-check.ts` is the one place that runs the check on a Feature's branch. It times each check and writes its Logbook entry. The Base run, the Proof run, `nightjar init` and `nightjar doctor` do not go through it.
 - `src/fix-rounds.ts` is the loop on a red check: Quick rounds, a second run for a flake, the fix rounds, and the judgement by the Base run. The build and the revisit passes call it. ADR 0029.
 - `src/base-run.ts` runs the check on a base commit once per run, so a test that fails there too is not the Feature's fault. `src/base-turns.ts` queues the use of the one base worktree, and `src/base-report.ts` keeps a Feature that says the base is red. ADR 0029.
 - `src/base-rules.ts` reads the Review's rules from the base branch, never from the branch under review.

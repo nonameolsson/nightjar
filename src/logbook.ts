@@ -168,6 +168,13 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		reason: z.string().optional(),
 		unjudged: z.string().optional()
 	}),
+	// one run of the check on the Feature's branch (src/branch-check.ts), whatever came of it: `run` says whether it was a check of the work, the repeat after `setup` ran again (`afterSetup`) or a Flake re-run, `end` how it ended (`broken` for a check that could not run), and `durationMs` how long it took. One a person's stop cut short writes none, and neither did a run from before checks were logged.
+	z.object({
+		kind: z.literal('check'),
+		run: z.enum(['work', 'afterSetup', 'flakeRerun']),
+		end: z.enum(['green', 'red', 'broken']),
+		durationMs: z.number()
+	}),
 	// the check failed, and `report`, the gate report as handed over, starts fix round `round` of `rounds`
 	z.object({
 		kind: z.literal('checkRed'),
@@ -185,7 +192,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	}),
 	// the check was red on failing tests none in a file the Feature changed, and its re-run on the same commit was green: `tests` are the flaky ones, and no fix round was spent
 	z.object({ kind: z.literal('flaky'), tests: z.array(z.string()) }),
-	// the check on the base commit the branch holds, `base`, after a red re-run whose failing tests were all outside the Feature's change (docs/adr/0029): `tests` are the tests it failed, the Base failures; `reason` says why it gave no answer; `verdicts` judge each failing test the base's (red on the base too, no fix round) or the Feature's own; `shared` when another Ticket or Feature on that commit ran it
+	// the check on the base commit the branch holds, `base`, after a red re-run whose failing tests were all outside the Feature's change (docs/adr/0029): `tests` are the tests it failed, the Base failures; `reason` says why it gave no answer; `verdicts` judge each failing test the base's (red on the base too, no fix round) or the Feature's own; `shared` when another Ticket or Feature on that commit ran it; `durationMs` is how long it took, its `setup` too, left out of a shared one and of entries logged before it was kept
 	z.object({
 		kind: z.literal('baseRun'),
 		base: z.string(),
@@ -193,7 +200,8 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		reason: z.enum(['setup', 'broken', 'unnamed']).optional(),
 		tests: z.array(z.string()),
 		verdicts: z.array(z.object({ test: z.string(), on: z.enum(['base', 'feature']) })),
-		shared: z.boolean()
+		shared: z.boolean(),
+		durationMs: z.number().optional()
 	}),
 	// the entry's Ticket's Proof run on the base commit `base`: how many of its test files were proven, not proven and not run, and each file's verdict, with why one was not run
 	z.object({

@@ -1,5 +1,7 @@
 // The fix rounds and Quick rounds on one piece of work, over the fake Coding agent and worktree and a scripted check, with no Feature build around them.
 import { describe, expect, it } from 'vitest';
+import type { BaseRun } from './base-run.js';
+import { branchCheck } from './branch-check.js';
 import { LIMITS, type Deps, type Limits, type Setup } from './build.js';
 import { QUICK_OUTPUT, type CheckResult } from './check.js';
 import { askedOf, baseTree, deps, setup, worldOf, type World } from './fakes/build-world.js';
@@ -30,6 +32,18 @@ const WORK: FixWork = {
 	of: { kind: 'build' }
 };
 
+const CHECK_TOOK = 420_000;
+const BASE_TOOK = 300_000;
+// the Logbook entry of one check of that work
+const checked = (run: 'work' | 'afterSetup' | 'flakeRerun', end: 'green' | 'red') => ({
+	kind: 'check',
+	run,
+	end,
+	durationMs: CHECK_TOOK,
+	ticket: '2',
+	session: 'build-1'
+});
+
 // A piece of work on a branch that changed src/escape.ts. `checks` are what the check gives on it, in order, and `base` what it gives on the base commit; a check the script does not hold throws.
 async function fixing(o: {
 	checks: readonly CheckResult[];
@@ -53,30 +67,39 @@ async function fixing(o: {
 	const shown: string[] = [];
 	const ledger: string[] = [];
 	const notes: Parameters<Note>[0][] = [];
+	const note: Note = (entry) => notes.push(entry);
+	// each check of the work takes 7 minutes on this clock, and the base's 5
+	let clock = new Date(2026, 9, 30, 9).getTime();
+	const d: Deps = {
+		...deps(world),
+		now: () => new Date(clock),
+		runCheck: (_command, cwd) => {
+			const on = cwd === baseTree(world) ? 'base' : 'work';
+			ran.push(on);
+			clock += on === 'base' ? BASE_TOOK : CHECK_TOOK;
+			const got = on === 'base' ? o.base : script.shift();
+			return got === undefined
+				? Promise.reject(new Error(`no check scripted on the ${on}`))
+				: Promise.resolve(got);
+		}
+	};
+	const s = setup(world, {
+		limits: { ...LIMITS, fixRounds: 3, quickRounds: 2, ...o.limits },
+		...o.setup
+	});
 	const ctx: FixContext = {
-		deps: {
-			...deps(world),
-			runCheck: (_command, cwd) => {
-				const on = cwd === baseTree(world) ? 'base' : 'work';
-				ran.push(on);
-				const got = on === 'base' ? o.base : script.shift();
-				return got === undefined
-					? Promise.reject(new Error(`no check scripted on the ${on}`))
-					: Promise.resolve(got);
-			}
-		},
-		setup: setup(world, {
-			limits: { ...LIMITS, fixRounds: 3, quickRounds: 2, ...o.limits },
-			...o.setup
-		}),
+		deps: d,
+		setup: s,
 		tree,
+		setupAgain: { used: false },
 		building: (_ticket, _session, r) =>
 			shown.push(`fix round ${String(r.round)} of ${String(r.rounds)}`),
 		quicking: (_ticket, _session, r) =>
 			shown.push(`Quick round ${String(r.round)} of ${String(r.rounds)}`),
 		rerunning: () => shown.push('check again'),
 		log: (entry, work) => ledger.push(`${work}: ${entry.outcome}`),
-		note: (entry) => notes.push(entry)
+		note,
+		checks: branchCheck(d, s, tree, note)
 	};
 	return { world, ctx, ran, shown, ledger, notes };
 }
@@ -175,6 +198,8 @@ describe('fixUntilGreen', () => {
 		expect(ran).toEqual(['work', 'work', 'base']);
 		expect(askedOf(world, 'fix')).toEqual([]);
 		expect(notes).toEqual([
+			checked('work', 'red'),
+			checked('flakeRerun', 'red'),
 			{
 				kind: 'baseRun',
 				base: 'origin/main@0',
@@ -182,6 +207,37 @@ describe('fixUntilGreen', () => {
 				tests: ['src/date.spec.ts > date > formats'],
 				verdicts: [{ test: 'src/date.spec.ts > date > formats', on: 'base' }],
 				shared: false,
+				durationMs: BASE_TOOK,
+				ticket: '2',
+				session: 'build-1'
+			}
+		]);
+	});
+
+	it('gives the entry of a Base run another build started no length', async () => {
+		const { ctx, notes } = await fixing({ checks: [redOn(OUTSIDE), redOn(OUTSIDE)] });
+		const run: BaseRun = { base: 'origin/main@0', outcome: 'red', tests: [OUTSIDE] };
+		const baseRuns = { ...ctx.deps.baseRuns, of: () => Promise.resolve({ run, shared: true }) };
+		await fixUntilGreen({ ...ctx, deps: { ...ctx.deps, baseRuns } }, WORK);
+		expect(notes.at(-1)).toMatchObject({ kind: 'baseRun', shared: true });
+		expect(notes.at(-1)).not.toHaveProperty('durationMs');
+	});
+
+	it('logs the check run again after setup as the repeat it is, before the entry of that setup', async () => {
+		const { ctx, notes } = await fixing({
+			checks: [lint(1), GREEN],
+			setup: { setupCommand: 'npm ci' }
+		});
+		await fixUntilGreen(ctx, WORK);
+		expect(notes).toEqual([
+			checked('work', 'red'),
+			checked('afterSetup', 'green'),
+			{
+				kind: 'setup',
+				command: 'npm ci',
+				ok: true,
+				again: 'check',
+				checkAfter: 'green',
 				ticket: '2',
 				session: 'build-1'
 			}
@@ -203,6 +259,8 @@ describe('fixUntilGreen', () => {
 		expect(shown).toEqual(['check again']);
 		expect(askedOf(world, 'fix')).toEqual([]);
 		expect(notes).toEqual([
+			checked('work', 'red'),
+			checked('flakeRerun', 'green'),
 			{
 				kind: 'flaky',
 				tests: ['src/date.spec.ts > date > formats'],
@@ -240,7 +298,8 @@ describe('fixUntilGreen', () => {
 				rounds: 2,
 				ticket: '2',
 				session: 'build-1'
-			}
+			},
+			checked('work', 'green')
 		]);
 	});
 });
@@ -275,6 +334,7 @@ async function afterBuild(world: World, s: Setup = setup(world), d: Deps = deps(
 	);
 	world.trees.write(tree.at.folder, 'ticket-2.txt');
 	const quiet = () => undefined;
+	const note = noteFor(world.logbook, '1', d.now);
 	return fixUntilGreen(
 		{
 			deps: d,
@@ -284,7 +344,8 @@ async function afterBuild(world: World, s: Setup = setup(world), d: Deps = deps(
 			quicking: quiet,
 			rerunning: quiet,
 			log: quiet,
-			note: noteFor(world.logbook, '1', d.now)
+			note,
+			checks: branchCheck(d, s, tree, note)
 		},
 		{ ...WORK, sessionId: 'session-1', cap: 15, spent: 3 }
 	);

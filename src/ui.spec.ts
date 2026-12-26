@@ -7241,6 +7241,18 @@ describe('nightjar ui Logbook page', () => {
 		expect(titles).toEqual(['Start']);
 	});
 
+	it('shows a check as one plain line in its Ticket, with nothing folded beneath it', () => {
+		note(0, { kind: 'buildStarted', by: 'go', branch: 'factory/261-logbook', workflow: null });
+		note(0, { kind: 'ticketStarted', ticket: '266' });
+		const place = { ticket: '266', session: 'sess-1' };
+		note(4, { kind: 'check', run: 'work', end: 'red', durationMs: 401_000, ...place });
+		const page = drawn();
+		const list = page.slice(page.indexOf('<ol class="book" aria-label="Logbook">'));
+		const [line = ''] = /<li class="decision check">.*?<\/li>/s.exec(list) ?? [];
+		expect(line).toContain('Ticket #266: Check: red, took 6m 41s</p></li>');
+		expect(line).not.toContain('<details');
+	});
+
 	it('says how many Logbook lines could not be read, and nothing when all were', () => {
 		seed();
 		const path = join(root, '.factory', 'logbook', '261.jsonl');

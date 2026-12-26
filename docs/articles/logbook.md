@@ -54,6 +54,25 @@ Both link to their Sessions and Transcripts. To send someone the round you have 
 
 On a phone, the map is a list. Tap a row to open the same entries.
 
+## What each check did
+
+Every time Nightjar runs your [`check`](reference/factory-json.md#check) on a Feature's branch, the Logbook gets one line. It says how the check ended and how long it took:
+
+```text
+Check: red, took 6m 41s
+Flake re-run: green, took 6m 35s
+```
+
+- **Check** is the check on a piece of work, such as a Ticket or a fix round.
+- **Check after setup ran again** is the repeat after your [`setup`](reference/factory-json.md#setup) ran again on a red check.
+- **The repeat with no change between** is a Flake re-run: the check once more on the same commit ([when it runs](red-check.md#the-flake-re-run)).
+
+A check ends *green*, *red* or *could not run*. One you stopped has no line.
+
+The line for the check on your base branch, a *Base run*, says how long that took too. It says *shared* instead when another Ticket or build already ran it.
+
+Builds from before Nightjar logged this show no such lines.
+
 ## On a terminal: `nightjar logbook`
 
 Run it from anywhere in the repo. It reads `.factory/` only, so it needs no login.

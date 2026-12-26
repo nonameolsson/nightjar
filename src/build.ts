@@ -1,4 +1,5 @@
 // The build loop: one Feature from the Go to a draft pull request, through the Tracker and Code host seams alone.
+import { branchCheck, type BranchCheck } from './branch-check.js';
 import { rankSteps, type Cause } from './cause.js';
 import type { CheckResult, RunCheck } from './check.js';
 import type {
@@ -49,7 +50,6 @@ import {
 	type Work
 } from './fix-rounds.js';
 import { outputEndOf, pullChecksGate } from './gate.js';
-import { checkEnv } from './ticket-check.js';
 import { namesFile, unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
 import {
 	calledOnBranch,
@@ -2142,6 +2142,8 @@ class FeatureRun {
 	// writes the Feature's Logbook, and its Signal calls with it
 	private readonly note: Note;
 	private readonly signals: FeatureSignals;
+	// runs every check of the build, and logs each
+	private readonly checks: BranchCheck;
 	// the Ticket a pause cut off, whose work was set aside; none when the pause came between Tickets or in a round that is no Ticket's
 	private cutOff: ItemId | null = null;
 	// what a person did that ends the run with no draft, once a look found it: it stays the run's end, so no more Tickets are built
@@ -2174,6 +2176,7 @@ class FeatureRun {
 		);
 		this.note = noteFor(deps.logbook, feature.id, deps.now);
 		this.signals = signalsOf(deps.tracker, feature.id, this.note);
+		this.checks = branchCheck(deps, setup, tree, this.note);
 	}
 
 	private get aborted() {
@@ -2283,8 +2286,8 @@ class FeatureRun {
 		const { deps, setup, tree } = this;
 		deps.say(`${hash(this.feature.id)}: running the check on the undone change`);
 		// a Step after all Tickets may still have the Changelog entry to write, as in a Ticket's check
-		const env = checkEnv(envOf(setup), this.steps !== null);
-		const check = await deps.runCheck(setup.check, tree.at.folder, env);
+		const forTicket = this.steps !== null;
+		const check = await this.checks.run({ run: 'work', ticket: null, forTicket });
 		if (this.aborted) return { kind: 'aborted' };
 		if (check.ok) return NEXT;
 		if (named(check)) {
@@ -2589,7 +2592,8 @@ class FeatureRun {
 				rerunning: (ticket, session) => this.rerunning(ticket, session),
 				setupAgain: this.setupAgain,
 				log: (entry) => this.log({ ...entry, step: 'feedback' }),
-				note: this.note
+				note: this.note,
+				checks: this.checks
 			},
 			o
 		);
@@ -3792,7 +3796,8 @@ class FeatureRun {
 				rerunning: (ticket, session) => this.rerunning(ticket, session),
 				setupAgain: this.setupAgain,
 				log: (entry) => this.log({ ...entry, step: 'proof' }),
-				note: this.note
+				note: this.note,
+				checks: this.checks
 			},
 			o
 		);
@@ -3953,7 +3958,8 @@ class FeatureRun {
 				log: (entry, work) => {
 					this.log(entry, work, o.stepRound);
 				},
-				note: this.note
+				note: this.note,
+				checks: this.checks
 			},
 			o
 		);
@@ -5121,7 +5127,8 @@ class FeatureRun {
 				rerunning: (ticket, session) => this.rerunning(ticket, session),
 				setupAgain: this.setupAgain,
 				log: (entry) => this.log({ ...entry, step: 'reviewRound' }),
-				note: this.note
+				note: this.note,
+				checks: this.checks
 			},
 			o
 		);
@@ -6009,6 +6016,7 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		session = id;
 		where.run = { ...where.run, session: id };
 	};
+	const checks = branchCheck(deps, setup, tree, note);
 	const before = await tree.head();
 	// Takes the branch back to `before`; what the round left is kept on its attempt branch, which the Logbook names with `why`.
 	const throwAway = async (why: string): Promise<string | null> => {
@@ -6060,6 +6068,8 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 			note({ kind: 'stopped' });
 			return { kind: 'stopped' as const };
 		},
+		// The repo's check on work no Session has changed yet: a merge that stopped on no conflict.
+		check: () => checks.run({ run: 'work', ticket: null, session, forTicket: false }),
 		// The quick command and the repo's check with their usual rounds, in the round's Session, within what is left of its dollars and minutes; `check` is its result when it already ran on the work as it stands, left out when a Session has just changed it.
 		fixRounds: (spent: number, check: CheckResult | undefined, of: Fixing) =>
 			fixUntilGreen(
@@ -6089,7 +6099,8 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 						);
 					},
 					log: (e) => log(e),
-					note
+					note,
+					checks
 				},
 				{
 					ticket: null,
@@ -6429,9 +6440,7 @@ async function resolveMerge(
 		if (failed !== null) return failed;
 	}
 	// a merge with no conflict to resolve goes straight to the check, which no Session has changed the work for
-	let first: CheckResult | undefined = stopped
-		? undefined
-		: await deps.runCheck(setup.check, tree.at.folder, envOf(setup));
+	let first: CheckResult | undefined = stopped ? undefined : await r.check();
 	let summary = `Merged ${tree.at.base}, which had no conflict to resolve.`;
 	let files: readonly string[] = [];
 	let spent = 0;

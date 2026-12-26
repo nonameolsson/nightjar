@@ -15,7 +15,7 @@ From GitHub (`gh api`, see `issue-tracker.md`):
 
 Only on the person's machine:
 
-- **The Logbook**, `.factory/logbook/<id>.jsonl`: each Session, each gate report a fix round got, each Review's issues, each Signal.
+- **The Logbook**, `.factory/logbook/<id>.jsonl`: each Session, each check with how it ended and how long it took (`kind: 'check'`), each gate report a fix round got, each Review's issues, each Signal.
 - **The Session Transcripts**, `.factory/logs/`, and `.factory/runs.jsonl` for cost and outcome.
 - **The worktree**, `~/.nightjar/worktrees/<repo>-<hash>/<id>-<slug>`, with any commits not yet pushed. A Feature handed back with the Cause *secret found* has its commits there, unpushed, and a copy on the local `<branch>-attempt-secret`: the Code host's push protection refused the push (the file and line are in the Status note), so the secret has to leave the branch's history before the Go is given again.
 

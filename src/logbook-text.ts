@@ -8,6 +8,7 @@ import { STOPPED_BY } from './standing.js';
 import { STATE_WORDS, untilText } from './status-note.js';
 import { takeModelText, takeOutcomeText, takesFrom, wonText } from './takes.js';
 import { GUARD_WORDS } from './tripwires.js';
+import { elapsed } from './view-text.js';
 
 export interface DecisionText {
 	// what happened, in one line
@@ -24,12 +25,25 @@ const NO_ANSWER = {
 	unnamed: 'it named no failing test'
 } as const;
 
+const CHECK_RUN = {
+	work: 'Check',
+	afterSetup: 'Check after setup ran again',
+	flakeRerun: 'Flake re-run'
+} as const;
+
+const CHECK_END = { green: 'green', red: 'red', broken: 'could not run' } as const;
+
 // A Base run: what the base said of the Feature's failing tests, each one's verdict folded beneath.
 function baseRunText(entry: Extract<LogbookEntry, { kind: 'baseRun' }>): DecisionText {
-	const on = `Base run on ${entry.base.slice(0, 7)}${entry.shared ? ', shared' : ''}`;
+	const aside = entry.shared
+		? ', shared'
+		: entry.durationMs === undefined
+			? ''
+			: `, took ${elapsed(entry.durationMs)}`;
+	const on = `Base run on ${entry.base.slice(0, 7)}${aside}`;
 	if (entry.outcome === 'none') {
 		return {
-			line: `${on}${entry.shared ? ',' : ''} gave no answer: ${NO_ANSWER[entry.reason ?? 'unnamed']}, so the fix rounds go on`
+			line: `${on}${aside === '' ? '' : ','} gave no answer: ${NO_ANSWER[entry.reason ?? 'unnamed']}, so the fix rounds go on`
 		};
 	}
 	const base = entry.verdicts.filter((v) => v.on === 'base').length;
@@ -215,6 +229,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 		}
 		case 'picked':
 			return { line: `Take ${String(entry.take)} picked: ${wonText(entry)}` };
+		case 'check':
+			return {
+				line: `${CHECK_RUN[entry.run]}: ${CHECK_END[entry.end]}, took ${elapsed(entry.durationMs)}`
+			};
 		case 'checkRed':
 			return {
 				line: `Check red, so fix round ${String(entry.round)} of ${String(entry.rounds)}`,

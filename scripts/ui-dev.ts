@@ -525,6 +525,14 @@ note(56, { kind: 'signal', signal: 'working', on: true });
 note(55, { kind: 'setup', command: 'npm ci', ok: true });
 note(55, { kind: 'ticketStarted', ticket: '1' });
 note(50, {
+	kind: 'check',
+	run: 'work',
+	end: 'red',
+	durationMs: 74_000,
+	ticket: '1',
+	session: 's-270-1'
+});
+note(50, {
 	kind: 'checkRed',
 	report: 'src/filters.ts:12:3 error  owner is possibly undefined\n1 problem',
 	round: 1,
@@ -696,6 +704,29 @@ entry('264', 66, {
 entry('264', 66, { kind: 'setup', command: 'npm ci', ok: false });
 entry('264', 66, { kind: 'setup', command: 'npm ci', ok: true });
 entry('264', 65, { kind: 'ticketStarted', ticket: '1' });
+// a check with a flake: red, then green when it ran again
+entry('264', 62, {
+	kind: 'check',
+	run: 'work',
+	end: 'red',
+	durationMs: 81_000,
+	ticket: '1',
+	session: 's-264-1'
+});
+entry('264', 61, {
+	kind: 'check',
+	run: 'flakeRerun',
+	end: 'green',
+	durationMs: 78_000,
+	ticket: '1',
+	session: 's-264-1'
+});
+entry('264', 61, {
+	kind: 'flaky',
+	tests: ['src/sso/login.spec.ts > login > waits for the provider'],
+	ticket: '1',
+	session: 's-264-1'
+});
 entry('264', 60, { kind: 'ticketBuilt', commit: 'e21a5c4', ticket: '1' });
 entry('264', 57, {
 	kind: 'review',

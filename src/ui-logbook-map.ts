@@ -207,6 +207,9 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'proof':
 		case 'fixStopped':
 			return e.ticket === undefined ? null : `ticket:${e.ticket}`;
+		// a check stays with the work it ran on: a Step's after a Ticket names that Ticket, which the build did not go back to
+		case 'check':
+			return null;
 		case 'stepVerdict':
 		case 'stepRound':
 			return `step:${e.step}`;

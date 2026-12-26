@@ -41,7 +41,7 @@ A Feature with Base failures stays a draft: [`publish`](reference/factory-json.m
 - It runs outside the sandbox, in a worktree of its own: `~/.nightjar/worktrees/<repo>-<hash>/.base`. It runs `setup` there when the worktree is new or a file setup installs from changed.
 - Every Ticket and Feature on the same base commit shares one answer. The answers are in `.factory/base-runs.json`, and go when the run ends.
 - When the Base run gives no answer, such as when its `setup` fails, the fix rounds go on without it.
-- The Logbook has a `baseRun` decision for each one.
+- The Logbook has a `baseRun` decision for each one, with how long it took. A shared answer has no length.
 
 Why it was built this way: [ADR 0029](../adr/0029-a-check-red-only-on-the-base-passes-and-the-base-is-run-to-tell.md).
 

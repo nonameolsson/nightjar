@@ -3439,6 +3439,12 @@ describe('buildFeature', () => {
 		expect(world.logbook.all().some((e) => e.kind === 'checkRed' || e.kind === 'fixStopped')).toBe(
 			false
 		);
+		// and each check, the second as the re-run it is
+		expect(world.logbook.all().filter((e) => e.kind === 'check')).toMatchObject([
+			{ run: 'work', end: 'red', ticket: '2', session: 'session-1' },
+			{ run: 'flakeRerun', end: 'green', ticket: '2', session: 'session-1' },
+			{ run: 'work', end: 'green', ticket: '3', session: 'session-2' }
+		]);
 		// the draft lists them in its check section, and the check does not fail
 		const body = world.host.pulls[0]?.body ?? '';
 		expect(body).toContain('## The check had a flake');
@@ -3536,11 +3542,14 @@ describe('buildFeature', () => {
 					tests: [OTHER_TEST],
 					verdicts: [{ test: OTHER_TEST, on: 'base' }],
 					shared: false,
+					// the fakes' clock stands still
+					durationMs: 0,
 					ticket: '2',
 					session: 'session-1'
 				},
 				expect.objectContaining({ ticket: '3', shared: true })
 			]);
+			expect(baseRunsOf(world)[1]).not.toHaveProperty('durationMs');
 			expect(stops(world)).toEqual([]);
 		});
 
@@ -8176,7 +8185,7 @@ describe('the limits of the Pull-check pass', () => {
 					session: 'session-2'
 				}
 			]);
-			expect(since(world, from).slice(0, 3)).toEqual(['+working', 'pullFix', '-working']);
+			expect(since(world, from).slice(0, 3)).toEqual(['+working', 'check', 'pullFix']);
 		});
 
 		it('writes a round that gave up, and the hand-over to a person', async () => {
@@ -9002,10 +9011,16 @@ describe('the Conflict fix in --watch', () => {
 			world.host.setConflict(pull, 'yes');
 			world.asked.length = 0;
 			const { order, seams } = ordered(world);
+			const from = world.logbook.all().length;
 			await queue(watch(world, { deps: seams, setup: SETUP }), false);
 
 			expect(askedOf(world, 'conflicts')).toHaveLength(0);
 			expect(order.slice(0, 2)).toEqual(['setup', 'check']);
+			// the check of the merge is logged once, under no Ticket
+			const merged = world.logbook.all().slice(from);
+			const checks = merged.filter((e) => e.kind === 'check' && e.feature === '1');
+			expect(checks).toMatchObject([{ run: 'work', end: 'green' }]);
+			expect(checks[0]).not.toHaveProperty('ticket');
 			expect(pushesOf(world)).toBe(2);
 		});
 
@@ -9211,7 +9226,7 @@ describe('the Conflict fix in --watch', () => {
 				.slice(from)
 				.filter((e) => e.feature === '1')
 				.map((e) => (e.kind === 'signal' ? `${e.on ? '+' : '-'}${e.signal}` : e.kind));
-			expect(kinds).toEqual(['+working', 'conflictFix', '-working']);
+			expect(kinds).toEqual(['+working', 'check', 'conflictFix', '-working']);
 		});
 
 		it('writes a Conflict fix that gave up, with why, before the hand-over to a person', async () => {
@@ -13471,10 +13486,12 @@ describe('the Logbook the build loop writes', () => {
 			'-go',
 			'ticketStarted #2',
 			'+working #2',
+			'check #2 session-1',
 			'ticketBuilt #2 session-1',
 			'-working #2',
 			'ticketStarted #3',
 			'+working #3',
+			'check #3 session-2',
 			'ticketBuilt #3 session-2',
 			'-working #3',
 			// Standards, skipped, ran no Session: no ledger line, so the Logbook says it was skipped
@@ -13497,6 +13514,41 @@ describe('the Logbook the build loop writes', () => {
 		]);
 		expect(entries(world, 'pullOpened')).toMatchObject([
 			{ url: 'https://code.example/pull/100', created: true }
+		]);
+	});
+
+	it('logs each check with its Ticket, Session and length: a green one, and a red one round its fix round', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.fixAgent = (req) => {
+			world.checkOk = true;
+			return { kind: 'fixed', summary: 'fixed', sessionId: req.resume, costUsd: 1 };
+		};
+		const d = deps(world);
+		// each check takes 7 minutes on this clock, which nothing else moves
+		let clock = new Date(at9).getTime();
+		const timed: Deps = {
+			...d,
+			now: () => new Date(clock),
+			runCheck: (command, cwd, env) => {
+				clock += 420_000;
+				return d.runCheck(command, cwd, env);
+			}
+		};
+		await buildFeature(timed, setup(world), '1');
+
+		const of2 = { run: 'work', durationMs: 420_000, ticket: '2', session: 'session-1' };
+		expect(entries(world, 'check')).toMatchObject([
+			{ ...of2, end: 'red' },
+			{ ...of2, end: 'green' },
+			{ ...of2, end: 'green', ticket: '3', session: 'session-2' }
+		]);
+		// the red one comes before the entry of the round it started
+		expect(book(world).filter((line) => line.startsWith('check'))).toEqual([
+			'check #2 session-1',
+			'checkRed #2 session-1',
+			'check #2 session-1',
+			'check #3 session-2'
 		]);
 	});
 
@@ -18532,11 +18584,18 @@ describe('a Tripwire a person kept or undid on the Feature page', () => {
 		const { again, content } = await handedBack(world);
 		call(world, 'undo', content);
 		const before = world.checks.length;
+		const logged = loggedOf(world, 'check').length;
 
 		await again();
 
 		expect(world.checks).toHaveLength(before + 1);
 		expect(handedCauses(world)).toEqual(['tripwire']);
+		// the undo is no Ticket's and no Session's, and its check is logged so
+		const [entry, ...more] = loggedOf(world, 'check').slice(logged);
+		expect(entry).toMatchObject({ run: 'work', end: 'green' });
+		expect(entry).not.toHaveProperty('ticket');
+		expect(entry).not.toHaveProperty('session');
+		expect(more).toEqual([]);
 	});
 
 	it('hands the Feature back when the check fails on the undo, and never says it passed', async () => {
