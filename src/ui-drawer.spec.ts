@@ -1,13 +1,14 @@
 // The drawer's content for each Feature on the Board: whose move it is, where it is, and the build in flight. Every spec draws the page in this process over a fake Tracker and a fake Code host, so none opens a port.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ownLogin } from './fakes/login.js';
-import { featureMarker } from './build.js';
+import { featureMarker, markConflictsHandedOver } from './build.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
+import { fileLogbook } from './logbook.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
@@ -19,6 +20,7 @@ import {
 	causeStep,
 	changeHtml,
 	conflictStep,
+	conflictTaken,
 	drawerIssues,
 	issuesSummary,
 	moveHeadline,
@@ -436,7 +438,7 @@ describe('the steps of the box', () => {
 
 	it('says that every issue left is a Session’s to fix, on a page whose steps hold the person’s', () => {
 		const open = [{ text: 'a', fix: 'agent', axis: 'standards' }] as const;
-		expect(drawerIssues('1', open, undefined)).toContain('1 from Standards');
+		expect(drawerIssues('1', open, undefined)).not.toContain('A Session can fix · ');
 		const named = drawerIssues('1', open, undefined, true);
 		expect(named).toContain('1 a Session can fix');
 		expect(named).toContain('A Session can fix · Standards');
@@ -458,6 +460,91 @@ describe('the steps of the box', () => {
 		const azure = 'https://dev.azure.com/o/app/_git/app/pullrequest/7';
 		expect(conflictStep(azure, undefined).acts).toContain(`href="${azure}"`);
 		expect(conflictStep(undefined, undefined).acts).toBe('');
+		// one Nightjar resolves still leads there, as a link in the Go's line and no button
+		const taken = conflictTaken('https://github.com/o/app/pull/7');
+		expect(taken).toContain('<a class="ext" href="https://github.com/o/app/pull/7/conflicts"');
+		expect(taken).toContain('>resolve it on GitHub</a>');
+		expect(conflictTaken(azure)).toContain('>settle it yourself</a>');
+	});
+
+	// #5 was handed back with two Open issues a Session can fix and a guarded file its person kept, and its draft conflicts; `conflicts` is factory.json's setting, and `after` changes the draft before the page reads it
+	const leftToNightjar = async (
+		conflicts: boolean,
+		after: (host: FakeCodeHost, pull: Pull) => void = () => {}
+	) => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test'],
+				conflicts: { enabled: conflicts }
+			})
+		);
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '5');
+		host.setConflict(pull, 'yes');
+		after(host, pull);
+		statusFile().happened({
+			kind: 'needs-info',
+			feature: '5',
+			ticket: null,
+			why: 'its Review still asks for changes',
+			cause: 'review',
+			open: [
+				{ text: 'the token is logged', fix: 'agent', axis: 'standards' },
+				{ text: 'no test for an expired state', fix: 'agent', axis: 'spec' }
+			],
+			steps: [
+				{ cause: 'review', issues: [0, 1] },
+				{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] }
+			]
+		});
+		fileLogbook(root).write({
+			kind: 'tripwireCall',
+			feature: '5',
+			file: 'package.json',
+			content: 'abc',
+			call: 'keep',
+			by: 'ann',
+			at: at.toISOString()
+		});
+		const t = tracker();
+		mine(t, '5', 'Handed', 'needsInfo');
+		const known = await look(host, ['5']);
+		return drawerOf(page(await read(t), known), '5');
+	};
+
+	it('counts no step for what Nightjar does by itself, says it at the Go, and fills the Go', async () => {
+		const drawer = await leftToNightjar(true);
+		expect(names(drawer)).toEqual(['Keep or undo package.json Done', 'Give the Go']);
+		expect(drawer).toContain('Your move: give the Go');
+		expect(drawer).toContain('A Session fixes the 2 Open issues, then the Review runs again.');
+		expect(drawer).toContain('<code>nightjar --watch</code> resolves that next.');
+		expect(drawer).toContain('class="act ext go" data-alone');
+		expect(drawer).toContain('2 a Session can fix');
+		// the kept file says who kept it, and no longer why it was asked
+		expect(drawer).toContain('Kept by ann');
+		expect(drawer).not.toContain('The branch changes a guarded file');
+	});
+
+	it('keeps the conflict a step where no Conflict fix takes it: the setting off, a person engaged, or the pass gave up', async () => {
+		const drawers = [
+			await leftToNightjar(false),
+			await leftToNightjar(true, (host, pull) => host.engage(pull)),
+			await leftToNightjar(true, (host, pull) => {
+				host.pulls = host.pulls.map((p) =>
+					p.id === pull.id ? { ...p, body: markConflictsHandedOver(p.body) } : p
+				);
+			})
+		];
+		for (const drawer of drawers) {
+			expect(names(drawer)).toContain('Merge the base branch in conflict');
+			expect(drawer).toContain('Your move: 1 step, then the Go');
+			expect(drawer).not.toContain('resolves that next');
+			expect(drawer).not.toContain('data-alone');
+		}
 	});
 
 	it('says what a Go does while the Feature still waits on others, and offers it all the same', async () => {
@@ -512,13 +599,13 @@ describe('the steps of the box', () => {
 		expect(moveHeadline([done], true)).toBe('Your move: give the Go');
 	});
 
-	it('says once, in the head, what every Open issue shares', () => {
+	it('says in the head who clears the Open issues, and on each line its axis', () => {
 		const agent = (axis: 'spec' | 'standards') => ({ text: 'x', fix: 'agent', axis }) as const;
-		expect(issuesSummary([agent('standards'), agent('standards')])).toBe('2 from Standards');
-		expect(issuesSummary([agent('standards'), agent('spec')])).toBe(
-			'1 from Standards, 1 from Spec'
+		expect(issuesSummary([agent('standards'), agent('spec')])).toBe('2 a Session can fix');
+		expect(issuesSummary([{ text: 'y', fix: 'person' }])).toBe('1 yours');
+		expect(drawerIssues('5', [agent('standards')], undefined)).toContain(
+			'<span class="diwhere">Standards</span>'
 		);
-		expect(drawerIssues('5', [agent('standards')], undefined)).not.toContain('class="diwhere"');
 		expect(drawerIssues('5', [], undefined)).toBe('');
 	});
 

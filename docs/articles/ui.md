@@ -25,8 +25,8 @@ The **?** button on every view opens **How this works**, which explains that vie
 
 **A Feature's drawer.** Click a Feature's title in any list to open its drawer. From top to bottom it shows:
 
-- **Your move**: each step in order, with Give the Go last. You can press Keep, Undo and Give the Go right there.
-- **Open issues**: what the Review left, yours first.
+- **Your move**: each step in order, with Give the Go last. You can press Keep, Undo and Give the Go right there. What Nightjar does by itself is no step: [the Go's line says it](#what-the-drawer-leaves-to-nightjar).
+- **Open issues**: what the Review left, yours first, and who can fix each.
 - **Where it is** and **The build**: how far the Feature has come, and what its last run took and cost.
 - **Tickets that would not build**, when there are any, with what each lacks.
 - **Spec**, **Tickets** and **Logbook**, folded.
@@ -117,6 +117,15 @@ The recorded hand-back stays in these cases:
 A build can leave you [more than one move](the-go.md#when-a-build-leaves-you-more-than-one-move). The Feature's row then lists them, numbered: "1 Pick a Choice · 2 Keep or undo `package.json`". The Board and the Table show the same line.
 
 Do them in that order, with **Give the Go** last. While a Review question or a Tripwire is still open, that button is greyed out, and says why. It frees up once you do those steps on the [Feature's page](#a-features-page-its-steps) or in [the factory](#try-the-factory), or pick on the pull request. The drawer takes a Keep or an Undo too.
+
+### What the drawer leaves to Nightjar
+
+The drawer counts only the steps you must do. Two things that a build can leave are told under **Give the Go** instead:
+
+- **Open issues that a Session can fix.** The next build fixes them, then the Review runs again.
+- **A merge conflict**, where a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) may take it. If the build leaves nothing for you, [`nightjar --watch`](reference/cli.md#nightjar-build) resolves the conflict next.
+
+The conflict is still a step of yours when [`conflicts.enabled`](reference/factory-json.md#conflictsenabled) is off, when a person has engaged with the pull request, or when a Conflict fix gave up on it.
 
 ### Building
 

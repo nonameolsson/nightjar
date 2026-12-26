@@ -94,6 +94,8 @@ button.close:hover { background: var(--surface-2); }
 .dname { align-items: center; display: flex; flex-wrap: wrap; font-weight: 600; gap: 0 var(--space-2); min-height: 24px; }
 .dsaid { color: var(--muted); font-size: var(--text-sm); font-weight: 500; }
 li[data-step="done"] .dsaid { color: var(--built); }
+/* a call that settled its step is said by its fill, not the accent, which is the Go's here */
+#feature li[data-step="done"] .lb-calls button.fact[aria-pressed="true"] { background: var(--surface-3); border-color: var(--line-strong); box-shadow: none; color: var(--ink); }
 .dline { color: var(--muted); font-size: var(--text-sm); }
 .dfile + .dfile { margin-top: var(--space-1_5); }
 .dacts, .dfoot { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); }

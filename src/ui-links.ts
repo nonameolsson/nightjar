@@ -33,6 +33,8 @@ export interface Links {
 	readonly canTakeBack?: (id: string) => boolean;
 	// the page takes a person's call on a Tripwire where the Feature is drawn, Keep this change or Undo it (docs/adr/0066); left out on a page that writes nothing
 	readonly canCall?: boolean;
+	// whether a Conflict fix may take the merge conflict of the pull request at `url`, once its Feature waits on nobody (docs/adr/0011); left out where the page cannot tell
+	readonly fixesConflict?: (url: string) => boolean;
 }
 
 export const NO_LINKS: Links = {
@@ -45,6 +47,19 @@ export const NO_LINKS: Links = {
 	commit: () => null,
 	signals: DEFAULT_SIGNAL_NAMES
 };
+
+// Which of `fixable`, the pull requests of the repo at `root` with a conflict a Conflict fix may still take, by url, it does take: none where its factory.json leaves `conflicts` off or cannot be read
+export function conflictFixes(root: string, fixable: readonly string[]): (url: string) => boolean {
+	const on = () => {
+		try {
+			return loadConfig(root).conflicts?.enabled === true;
+		} catch {
+			return false;
+		}
+	};
+	const taken = new Set(fixable.length > 0 && on() ? fixable : []);
+	return (url) => taken.has(url);
+}
 
 // a link that opens elsewhere, in a new tab that cannot reach back to the page
 export const EXTERNAL = html`target="_blank" rel="noreferrer noopener"`;

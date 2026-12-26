@@ -54,6 +54,7 @@ import {
 	type Html
 } from './html.js';
 import {
+	conflictFixes,
 	EXTERNAL,
 	endedInHtml,
 	featureHref,
@@ -203,6 +204,7 @@ import {
 	changeHtml,
 	conflictAct,
 	conflictStep,
+	conflictTaken,
 	drawerIssues,
 	endsWithoutGo,
 	goStep,
@@ -2937,7 +2939,7 @@ const unrecordedName = (u: Unblock | null): string =>
 			? 'Answer what it asked'
 			: 'Do what only a person can';
 
-// The box of a Feature that waits on the person, on a hand-back (`back`) or for what the Code host says of its pull request: each Hand-back step in the order and the words of its row, a conflict where no step says it, then Give the Go, last. It is a short version of the box at the top of the Feature page, which it links to. `here` settles each step in the box itself, as the factory does; a Review that left only what a Session can fix is then no step, as it asks nothing, and the Go says what becomes of it.
+// The box of a Feature that waits on the person, on a hand-back (`back`) or for what the Code host says of its pull request: each Hand-back step in the order and the words of its row, a conflict where no step says it, then Give the Go, last. It is a short version of the box at the top of the Feature page, which it links to. A Review that left only what a Session can fix is no step, as it asks nothing, and in the drawer neither is a conflict a Conflict fix may take: the Go says what becomes of each. `here` settles each step in the box itself, as the factory does.
 function askedMove(
 	card: WaitingCard | PullCard,
 	links: Links,
@@ -2986,8 +2988,7 @@ function askedMove(
 					}
 				})
 	};
-	const sessions =
-		here === undefined || blocked !== null ? [] : asked.filter((s) => isSessions(s, open));
+	const sessions = blocked !== null ? [] : asked.filter((s) => isSessions(s, open));
 	const moves = asked.filter((s) => !sessions.includes(s));
 	const stranded = back?.answer?.stranded !== undefined;
 	const why = handed?.why ?? (card.state === 'pull' ? (card.failed?.why ?? '') : '');
@@ -3037,19 +3038,28 @@ function askedMove(
 			);
 	const read = card.state === 'pull' ? card.open : card.pullState?.open;
 	const conflicts = read?.conflict === true;
-	const extra =
-		conflicts && !asked.some((s) => s.cause === 'conflict')
-			? [conflictStep(pull, read.branch)]
-			: [];
+	const unsaid = conflicts && !asked.some((s) => s.cause === 'conflict');
+	const builds = !asked.every((s) => endsWithoutGo(s.cause));
+	const taken =
+		unsaid &&
+		builds &&
+		here === undefined &&
+		pull !== undefined &&
+		links.fixesConflict?.(pull) === true
+			? conflictTaken(pull)
+			: null;
+	const extra = unsaid && taken === null ? [conflictStep(pull, read.branch)] : [];
 	const before = [...steps, ...extra];
-	// in the factory the steps are settled where they stand, so once each is, the Go is all that is left
-	const allSettled =
-		here !== undefined && before.length > 0 && before.every((s) => (s.state ?? 'todo') !== 'todo');
-	const gives = extra.length > 0 || !asked.every((s) => endsWithoutGo(s.cause));
+	const gives = extra.length > 0 || builds;
 	const waits = blocked === null ? goWaitsFor(asked, open, back?.settled) : null;
 	const waitsOn = goComesBack(card, handed);
+	// once each step is settled, the Go is all that is left; in the drawer also where there was none, but never while a Blocking Feature is a notice on it
+	const allSettled =
+		before.every((s) => (s.state ?? 'todo') !== 'todo') &&
+		(here === undefined ? blocked === null && waitsOn === null : before.length > 0);
 	const again = links.canGo?.(card.id) === true ? null : handBackLine(handed);
 	const allSessions = new Set(sessions.flatMap((s) => stepIssues(s, open))).size;
+	const issues = allSessions === 1 ? '1 Open issue' : `${String(allSessions)} Open issues`;
 	const go = goStep({
 		act:
 			waits === null
@@ -3072,15 +3082,17 @@ function askedMove(
 						? 'Once it merges, a new build takes the Feature on.'
 						: pull === undefined
 							? 'A new build takes the Feature on.'
-							: 'A new build works on the same branch and gets its Review rounds again.'),
+							: here === undefined && sessions.length > 0
+								? `A Session fixes the ${allSessions === 1 ? 'Open issue' : issues}, then the Review runs again.`
+								: 'A new build works on the same branch and gets its Review rounds again.'),
 		...(pressAlone
 			? { before: reason }
-			: sessions.length === 0
+			: sessions.length === 0 || here === undefined
 				? {}
 				: {
-						before: html`${asked[0] === sessions[0] ? reason : ''}<p class="dline">The Review left ${allSessions === 1 ? '1 Open issue' : `${String(allSessions)} Open issues`} a Session can fix. There is nothing for you to settle in ${allSessions === 1 ? 'it' : 'them'}.</p>`
+						before: html`${asked[0] === sessions[0] ? reason : ''}<p class="dline">The Review left ${escape(issues)} a Session can fix. There is nothing for you to settle in ${allSessions === 1 ? 'it' : 'them'}.</p>`
 					}),
-		after: notRunning(halt)
+		after: html`${taken ?? ''}${notRunning(halt)}`
 	});
 	return {
 		who: 'you',
@@ -4840,15 +4852,22 @@ function drawnFrom(
 	const all = withLastBuilds(placed, lastBuildsOf(repos.find((r) => r.home)?.builds ?? []));
 	// the Features with the Go are those the Queue holds, as the page knows it
 	const goes = new Set((all.queue ?? []).map((c) => c.id));
+	const known: Links = {
+		...given,
+		fixesConflict: conflictFixes(
+			root,
+			code?.cache?.open.flatMap((p) => (p.fixable === true ? [p.url] : [])) ?? []
+		)
+	};
 	const links: Links =
 		fleet.actions === true
 			? {
-					...given,
+					...known,
 					canGo: goOffers(repos, goes),
 					canCall: true,
 					canTakeBack: (id: string) => goes.has(id) && fleet.given?.has(id) === true
 				}
-			: given;
+			: known;
 	return { lists, all, repos, goes, links };
 }
 
