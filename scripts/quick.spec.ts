@@ -32,6 +32,17 @@ describe('npm run quick', () => {
 		expect(vitest).toEqual(DOCS_SPECS);
 	});
 
+	it('is what npm run quick:fix runs once it has formatted', () => {
+		expect(scripts['quick:fix']).toBe('npm run format && npm run quick');
+	});
+
+	it('leaves the check checking the format and rewriting no file', () => {
+		expect(checkSteps).toContain('npm run format:check');
+		expect(checkSteps).not.toContain('npm run format');
+		expect(checkSteps).not.toContain('npm run quick:fix');
+		expect(steps).not.toContain('npm run format');
+	});
+
 	// specs:check takes under a second and ran after the whole suite, so each red cost a full check
 	it('comes first in the check, which runs none of its steps a second time', () => {
 		expect(checkSteps[0]).toBe('npm run quick');

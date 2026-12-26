@@ -28,6 +28,12 @@ describe("this repo's factory.json", () => {
 		expect(passed.lines ?? []).toEqual([]);
 	});
 
+	it('formats in its quick command, which a Session may run as one command', () => {
+		const config = loadConfig('.');
+		expect(config.quickCheck).toBe('npm run quick:fix');
+		expect(config.allowedCommands).toContain('npm run quick:fix');
+	});
+
 	it('captures the nightjar ui page in the default Workflow and in design-review alike', () => {
 		const config = loadConfig('.');
 		const release = config.workflows?.release;

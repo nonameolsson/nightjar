@@ -1131,6 +1131,12 @@ describe('the published JSON Schema', () => {
 		);
 		expect(committed).toBe(configJsonSchemaText());
 	});
+
+	it('says that the quick command may change files, which the check reads and the commit holds', () => {
+		expect(configJsonSchemaText()).toContain(
+			'It may change files, as a formatter does: the check runs on what it leaves, and the commit holds it.'
+		);
+	});
 });
 
 describe('workflows', () => {

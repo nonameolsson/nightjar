@@ -610,6 +610,18 @@ describe('nightjar init asks, never guesses', () => {
 		});
 	});
 
+	it('puts the format script first in the quick check where a script checks the format', async () => {
+		writeFileSync(
+			join(m.root, 'package.json'),
+			'{"scripts":{"format":"prettier --write .","format:check":"prettier --check .","typecheck":"tsc","lint":"eslint ."}}'
+		);
+		writeFileSync(join(m.root, 'pnpm-lock.yaml'), '');
+		expect(await init([], {}, ['init', '--yes', '--check', 'make check'])).toBe(0);
+		expect(m.readConfig()).toMatchObject({
+			quickCheck: 'pnpm run format && pnpm run typecheck && pnpm run lint'
+		});
+	});
+
 	it('asks for the quick check with the lint script as the default, and takes none', async () => {
 		writeFileSync(join(m.root, 'package.json'), '{"scripts":{"lint":"eslint ."}}');
 		expect(await init(['github', '', 'github', '', 'make check', 'none', '', ''])).toBe(0);

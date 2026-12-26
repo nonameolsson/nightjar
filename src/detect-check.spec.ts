@@ -58,6 +58,60 @@ describe('detectQuick', () => {
 		write('package.json', '{"scripts":{"test":"vitest"}}');
 		expect(detectQuick(root)).toBeUndefined();
 	});
+
+	const FORMATTED = '"format":"prettier --write .","format:check":"prettier --check ."';
+
+	it.each([
+		['package-lock.json', 'npm'],
+		['pnpm-lock.yaml', 'pnpm'],
+		['yarn.lock', 'yarn'],
+		['bun.lock', 'bun']
+	])(
+		'puts the format script first where a script checks the format, under the manager of %s',
+		(lockfile, pm) => {
+			write('package.json', `{"scripts":{"lint":"eslint .","typecheck":"tsc",${FORMATTED}}}`);
+			write(lockfile, '');
+			expect(detectQuick(root)).toEqual({
+				command: `${pm} run format && ${pm} run typecheck && ${pm} run lint`,
+				source: 'package.json "format" and package.json "typecheck" and package.json "lint"'
+			});
+		}
+	);
+
+	it.each([
+		['Makefile', 'make'],
+		['justfile', 'just'],
+		['Justfile', 'just']
+	])('puts the format target of a %s first where it has a format-check target', (file, tool) => {
+		write(file, 'lint:\n\teslint .\nformat-check:\n\tx\ntypecheck:\n\ttsc\nformat:\n\tx\n');
+		expect(detectQuick(root)?.command).toBe(`${tool} format && ${tool} typecheck && ${tool} lint`);
+	});
+
+	it('offers the formatter alone where there is a format check and no typecheck or lint', () => {
+		write('package.json', `{"scripts":{${FORMATTED},"test":"vitest"}}`);
+		expect(detectQuick(root)?.command).toBe('npm run format');
+	});
+
+	it('keeps the lint target of a Makefile behind the format script of package.json', () => {
+		write('package.json', `{"scripts":{${FORMATTED}}}`);
+		write('Makefile', 'lint:\n\teslint .\n');
+		expect(detectQuick(root)?.command).toBe('npm run format && make lint');
+	});
+
+	it.each([
+		['package.json', '{"scripts":{"format":"x","lint":"x"}}', 'npm run lint'],
+		['Makefile', 'format:\n\tx\nlint:\n\tx\n', 'make lint'],
+		['justfile', 'format:\n  x\nlint:\n  x\n', 'just lint']
+	])('leaves the formatter of a %s with no format check out', (file, text, command) => {
+		write(file, text);
+		expect(detectQuick(root)?.command).toBe(command);
+	});
+
+	it('takes no format target or format check from two different files', () => {
+		write('package.json', '{"scripts":{"format":"x"}}');
+		write('Makefile', 'format-check:\n\tx\n');
+		expect(detectQuick(root)).toBeUndefined();
+	});
 });
 
 describe('detectSetup', () => {
