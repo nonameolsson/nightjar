@@ -115,6 +115,10 @@ CONNECT
       --host        listen on this address, 127.0.0.1 by default
 
 MAINTAIN
+  nightjar upgrade [--dry-run]
+      Bring the agent section and the copied skills up to this release,
+      leaving each one you edited as it is.
+      --dry-run     only print what it would change
   nightjar repair-ledger [--dry-run]
       Fix an older .factory/runs.jsonl that counted a resumed Session's
       earlier runs again.

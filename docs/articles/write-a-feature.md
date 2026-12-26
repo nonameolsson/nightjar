@@ -132,6 +132,8 @@ Without the plugin, [`nightjar init --skills`](reference/cli.md#nightjar-init) c
 nightjar init --skills
 ```
 
+To bring an older copy up to date, run [`nightjar upgrade`](reference/cli.md#nightjar-upgrade) ([Upgrade Nightjar](upgrade.md)).
+
 A person at a terminal need not find that flag: when [`nightjar init`](reference/cli.md#nightjar-init) sets up a new repo, its tour asks once, before the first Feature, whether to copy the same three skills, and keeps a skill that is there already. Answer no and `.claude/skills` is left as it is. [`--yes`](reference/cli.md#nightjar-init), piped answers, [`--no-tour`](reference/cli.md#nightjar-init) and `--dry-run` do not ask and copy nothing, and neither does a run that keeps an existing `factory.json`; at a terminal, `--dry-run` says the tour would offer them.
 
 More detail: [the Ticket contract](../ticket-contract.md).

@@ -172,12 +172,12 @@ An older Nightjar counted some costs again for each fix round. Repair the ledger
 
 ## The Nightjar section in your agent file is out of date
 
-`doctor` warns on its `agent file` line. Replace the section by hand:
+`doctor` warns on its `agent file` line. First run [`nightjar upgrade`](reference/cli.md#nightjar-upgrade). If it leaves the section, replace it by hand:
 
 1. Run [`nightjar init --dry-run`](reference/cli.md#nightjar-init) to print the current section.
 2. Paste it over the old one, both marker lines included.
 
-`init` updates only a section it can tell you never edited. It leaves yours alone if you changed it, if it comes from an early release, or if its end marker, `<!-- nightjar:end -->`, is gone. Once you have pasted the current one, later releases can update it.
+Nightjar updates only a section it can tell you never edited. It leaves yours alone if you changed it, if it comes from an early release, or if its end marker, `<!-- nightjar:end -->`, is gone. Once you have pasted the current one, later releases can update it.
 
 ## `doctor` warns that push protection is off
 

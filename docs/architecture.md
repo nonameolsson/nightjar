@@ -95,6 +95,8 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 ## The other commands
 
 - `src/init.ts` sets a repo up. `src/agent-file.ts` writes the Nightjar section of its agent file, and `src/first-feature.ts` the tour's Feature.
+- `src/skill-copies.ts` copies the plugin's skills into a repo's `.claude/skills`. `src/stamp.ts` is the release and hash that each copy, and the agent section, records.
+- `src/upgrade-command.ts` is `nightjar upgrade`: it brings untouched copies up to the running release.
 - `src/doctor.ts` runs the checks that `src/checks.ts` lists, in order. A build runs the same ones and stops at the first that fails. `src/sandbox.ts` tells whether the machine can sandbox.
 - `src/explore.ts` is an Exploration. It works in a worktree thrown away afterwards, and pushes nothing. ADR 0033.
 - `src/retro.ts` and `src/survey.ts` are one reading Session each, and propose a Feature file through `src/plan-file.ts`. `src/survey-measures.ts` measures the repo from git alone.

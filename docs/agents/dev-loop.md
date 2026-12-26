@@ -29,7 +29,7 @@ A Property holds for every input the code can get, such as "a Feature file reads
 
 - State the Property with `holds` from `src/fakes/property.ts`: `await holds(fc.property(...))`. Always await it: fast-check 5 answers later, and a broken Property nobody waits for fails no test by name.
 - `npm test` runs each property test with 200 inputs from a fixed seed, so it gives the same answer every time.
-- `npm run properties` hunts: 5,000 inputs from a new seed each time. Run it after you write or change a property test, or the code under one. To hunt in another time zone, set `TZ`.
+- `npm run properties` hunts: 5,000 inputs from a new seed each time. A property that starts a process for each input passes `holds` a lower number as its second argument, so the hunt ends within a test's time limit. Run it after you write or change a property test, or the code under one. To hunt in another time zone, set `TZ`.
 - A failure prints its `Counterexample`, the smallest input that broke the Property. Keep it as an ordinary test in `src/<module>.spec.ts`, then fix the code.
 - Import fast-check as `import * as fc from 'fast-check'`: it has no default export.
 

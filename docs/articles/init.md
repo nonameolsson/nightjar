@@ -67,7 +67,7 @@ You may edit the section. Keep the two marker comments around it, `<!-- nightjar
 
 ### Update the section
 
-A newer release may have more to say. [`nightjar doctor`](reference/cli.md#nightjar-doctor) warns on its `agent file` line when an older release wrote your section. To update it, run [`nightjar init`](reference/cli.md#nightjar-init) again:
+A newer release may have more to say. [`nightjar doctor`](reference/cli.md#nightjar-doctor) warns on its `agent file` line when an older release wrote your section. To update it, run [`nightjar upgrade`](reference/cli.md#nightjar-upgrade), which also updates your copied skills ([Upgrade Nightjar](upgrade.md)). Running [`nightjar init`](reference/cli.md#nightjar-init) again updates the section too:
 
 - **You never edited it:** `init` shows the lines that change, asks, and rewrites the section.
 - **You edited it:** `init` leaves it and says how to update it by hand. See [The Nightjar section in your agent file is out of date](troubleshooting.md#the-nightjar-section-in-your-agent-file-is-out-of-date).

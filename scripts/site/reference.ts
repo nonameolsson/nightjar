@@ -26,6 +26,7 @@ import { KEY_IDEAS, homeLine, homeOf } from './key-homes.js';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, SIGNALS } from '../../src/signals.js';
 import { SWEEP_USAGE } from '../../src/sweep.js';
 import { UI_USAGE } from '../../src/ui-command.js';
+import { UPGRADE_USAGE } from '../../src/upgrade-command.js';
 import { VIEWS } from '../../src/ui-views.js';
 import {
 	type EntryPoint,
@@ -223,6 +224,7 @@ export const COMMANDS: readonly (readonly [string, string])[] = [
 	['`nightjar build`', BUILD_USAGE],
 	['`nightjar doctor`', DOCTOR_USAGE],
 	['`nightjar init`', INIT_USAGE],
+	['`nightjar upgrade`', UPGRADE_USAGE],
 	['`nightjar app`', APP_USAGE],
 	['`nightjar preflight`', PREFLIGHT_USAGE],
 	['`nightjar retro`', RETRO_USAGE],

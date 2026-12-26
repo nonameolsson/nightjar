@@ -2883,6 +2883,16 @@ describe('nightjar init --skills', () => {
 		expect(out.join('\n')).toContain('installed the skill nightjar-setup');
 	});
 
+	it('records in each copy the release that wrote it and a hash of its text', async () => {
+		expect(await init([], {}, ['init', '--skills'])).toBe(0);
+		const release = releaseOf(packageVersion()) ?? '';
+		for (const name of ['nightjar-setup', 'nightjar-feature', 'nightjar-diagnose']) {
+			expect(readFileSync(skillFile(name), 'utf8')).toMatch(
+				new RegExp(`\n<!-- nightjar:skill release=${release} hash=[0-9a-f]{12} -->\n`)
+			);
+		}
+	});
+
 	it('keeps a skill that is there already', async () => {
 		const kept = skillFile('nightjar-setup');
 		mkdirSync(join(m.root, '.claude', 'skills', 'nightjar-setup'), { recursive: true });
