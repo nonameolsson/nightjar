@@ -18,9 +18,7 @@ Change how Nightjar builds your repo. `factory.json` belongs to the repo and is 
 
 The [`$schema`](reference/factory-json.md#schema) line gives you completion and errors in your editor. After any change, run [`nightjar doctor`](reference/cli.md#nightjar-doctor). It names each wrong field.
 
-You can also change the simple keys from the page, without editing the file. Open **Settings** in [`nightjar ui`](reference/cli.md#nightjar-ui), change the fields under **Repo settings**, and press **Save as a draft pull request**. While that pull request is open, a second save adds to it.
-
-Your change counts once the pull request is merged and you pull and restart a running Nightjar. Until your checkout holds the new values, the page says "Merged, not in use here yet" with those two steps. [Change Repo settings](ui.md#change-repo-settings) lists the keys with a field, and what to do when you cannot save.
+You can also change the simple keys on the **Settings** page of [`nightjar ui`](reference/cli.md#nightjar-ui), which saves them as a draft pull request. [Change Repo settings](ui.md#change-repo-settings) says how, what happens to a second save, and what to do after the merge.
 
 ## Every key
 

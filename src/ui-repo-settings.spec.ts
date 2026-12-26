@@ -635,6 +635,54 @@ describe('GET /settings and POST /settings/repo on the server', () => {
 		expect(line?.textContent).toContain('could not ask the Code host');
 	});
 
+	it('is drawn as the pull requests last stood when the Code host does not answer in time', async () => {
+		const codeHost = new FakeCodeHost();
+		const answers = codeHost.openPulls.bind(codeHost);
+		const never = () => new Promise<never>(() => undefined);
+		codeHost.openPulls = never;
+		const start = () =>
+			startUi({
+				root,
+				port: 0,
+				env: { ...process.env, ...env() },
+				repoSettings: () => Promise.resolve(codeHost),
+				settingsWaitMs: 200
+			});
+		const get = async (at: Ui) => {
+			const got = await fetch(`http://127.0.0.1:${String(at.port)}${SETTINGS_PATH}`);
+			return documentOf(await got.text());
+		};
+		// never read: the form, and no words of a fault, as there was none
+		ui = await start();
+		const first = await get(ui);
+		expect(partOf(first)?.textContent).toContain(
+			'could not ask the Code host whether a settings pull request is open'
+		);
+		expect(partOf(first)?.querySelector('.set-fault')).toBeNull();
+		expect(fieldsOf(first)).toContain('check');
+		await ui.close();
+
+		// read once, then silent: the pull request it knew of stays linked
+		codeHost.openPulls = answers;
+		const head = 'nightjar-settings/20261030-080000-abcd';
+		await codeHost.push('/dev/settings', head);
+		await codeHost.createDraft({ title: 'Change Repo settings', head, base: 'main', body: '' });
+		const again = await start();
+		ui = again;
+		await vi.waitFor(
+			async () => {
+				const read = partOf(await get(again));
+				expect(read?.querySelector('[data-set-pull]')).not.toBeNull();
+				expect(read?.textContent).not.toContain('could not ask the Code host');
+			},
+			{ timeout: 4000 }
+		);
+		codeHost.openPulls = never;
+		const last = partOf(await get(again));
+		expect(last?.querySelector('[data-set-pull]')).not.toBeNull();
+		expect(last?.textContent).toContain('as it last read it');
+	});
+
 	it('draws the form, then the link once a settings pull request is open, and guards the post', async () => {
 		const codeHost = new FakeCodeHost();
 		ui = await startUi({

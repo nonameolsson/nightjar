@@ -471,6 +471,8 @@ export interface UiOptions {
 	readonly repoSettings?: () => Promise<SettingsHost>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
 	readonly stopWaitMs?: number;
+	// how long the Settings page waits for the Code host and origin before it is drawn as they last stood; 4 seconds unless a spec passes its own
+	readonly settingsWaitMs?: number;
 	// the Sweeps and what their Features' pull requests stand at (docs/adr/0023), read with the Tracker every minute and shown as grids on the Fleet; left out, the Fleet has none
 	readonly sweeps?: () => Promise<readonly SweepRead[]>;
 }
@@ -7170,7 +7172,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		if (settingsPulls === null) return { open: null, merged: [] };
 		let timer: NodeJS.Timeout | undefined;
 		const late = new Promise<null>((done) => {
-			timer = setTimeout(() => done(null), SETTINGS_PULL_WAIT_MS);
+			timer = setTimeout(() => done(null), o.settingsWaitMs ?? SETTINGS_PULL_WAIT_MS);
 		});
 		try {
 			const stand = await Promise.race([settingsPulls.stand(), late]);
