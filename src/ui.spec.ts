@@ -11,6 +11,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContext, runInContext, Script } from 'node:vm';
+import { fromPartial } from '@total-typescript/shoehorn';
 import { HTMLElement, Window } from 'happy-dom';
 import { MORPH_SCRIPT } from './browser-script.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -41,6 +42,7 @@ import {
 	templatePage,
 	type Ui
 } from './ui.js';
+import { stampText } from './ui-fleet.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
 import { featureMarker } from './build.js';
@@ -7201,7 +7203,8 @@ describe('nightjar ui Logbook page', () => {
 		// with no title known, the Feature leads by its id
 		expect(page).toContain('<h1>#261</h1>');
 		expect(page).toContain('<title>nightjar: Logbook of #261</title>');
-		expect(page).toContain('<p class="meta">3 Sessions, $3.00</p>');
+		// the cost is the Summary's figure and Details', not said here too
+		expect(page).toContain('<p class="meta">3 Sessions</p>');
 		// the whole Logbook, under the run view, holds every entry in order
 		const list = page.slice(page.indexOf('<ol class="book" aria-label="Logbook">'));
 		const where = (s: string) => {
@@ -7303,26 +7306,46 @@ describe('nightjar ui Logbook page', () => {
 		expect(fix).not.toContain('<dt>Refused</dt>');
 	});
 
-	it('opens on where the build stands and the map of its parts, beside what it cost, above the whole Logbook', () => {
+	it('holds the map of the build, every entry and the details as tabs, under the heading and where it stands', () => {
 		seed();
 		const page = drawn();
 		const order = [
-			'<p class="lb-standing lb-is-',
+			'<h1>#261</h1>',
+			'<section class="lb-standing lb-is-neutral" aria-labelledby="lb-status"',
+			'<div class="lb-tabs" role="tablist" aria-label="The Logbook">',
+			'<div class="lb-panel" role="tabpanel" id="lb-summary" aria-labelledby="lb-summary-tab" tabindex="0"><p class="lb-figures">',
+			'<ol class="lb-story" aria-label="What happened">',
+			'<div class="lb-panel" role="tabpanel" id="lb-map" aria-labelledby="lb-map-tab" tabindex="0" hidden>',
 			'<section class="wf-card wf-loop" aria-labelledby="run" data-view="map"',
 			'<svg class="wm-svg" role="group" aria-label="The parts of the build"',
-			'<h2 id="all">Every entry</h2>',
-			'<ol class="book" aria-label="Logbook">',
-			'<div class="wf-side"><section class="wf-card" aria-labelledby="about">'
+			'<div class="lb-panel" role="tabpanel" id="lb-entries" aria-labelledby="lb-entries-tab" tabindex="0" hidden><ol class="book" aria-label="Logbook">',
+			'<div class="lb-panel" role="tabpanel" id="lb-details" aria-labelledby="lb-details-tab" tabindex="0" hidden>',
+			'<h2 id="builds">Builds</h2>',
+			'<h2 id="about">This Feature</h2>'
 		].map((p) => {
 			expect(page.indexOf(p), p).toBeGreaterThan(-1);
 			return page.indexOf(p);
 		});
 		expect(order).toEqual([...order].sort((a, b) => a - b));
-		expect(page).toContain('<strong>Draft opened</strong> <span><a class="act ext" ');
-		// the whole Logbook is folded, as the open part's entries are under the map already; the fold keeps its state across a live swap by its key
-		expect(page).toContain(
-			'<details data-key="all"><summary><h2 id="all">Every entry</h2> <small>9 entries</small></summary>'
+		expect(boxOf(page).text).toBe(
+			// this page reads no Code host, so it cannot call the draft ready
+			'Draft pull request opened Its Ticket is built, but 1 problem is left on the Review. Open pull request #9 (opens in a new tab) The pull request&#39;s state is not read yet.'
 		);
+		// each tab by its name, the entries with their number; the side card and the fold of the entries are gone
+		const tabs = [...page.matchAll(/<button type="button" role="tab"[^>]*>(.*?)<\/button>/g)];
+		expect(tabs.map((m) => text(m[1] ?? ''))).toEqual([
+			'Summary',
+			'Map',
+			'Entries 9 entries',
+			'Details'
+		]);
+		expect(page).not.toContain('class="wf-side"');
+		expect(page).not.toContain('Every entry');
+		// no part of the map is open until a person picks one
+		const boxes = [...page.matchAll(/<section class="wf-box[^>]*>/g)].map((m) => m[0]);
+		expect(boxes.length).toBeGreaterThan(3);
+		expect(boxes.filter((box) => !box.endsWith(' hidden>'))).toEqual([]);
+		expect(page).toContain('Pick a part to read its entries.');
 		// each part's link is titled with its name; an issue line inside the Review has a title of its own
 		const titles = [...page.matchAll(/data-box="[^"]*"><title>([^<]*)<\/title>/g)].map((m) => m[1]);
 		expect(titles).toEqual(['Start', 'Ticket #266', 'Review', 'Draft pull request']);
@@ -7341,6 +7364,131 @@ describe('nightjar ui Logbook page', () => {
 			)
 		).toBe(true);
 		expect(scripts.some((c) => c.includes('function mapRestore(x)'))).toBe(true);
+		expect(scripts.some((c) => c.includes('function tabRestore('))).toBe(true);
+	});
+
+	const text = (s: string) =>
+		s
+			.replace(/<[^>]*>/g, ' ')
+			.replace(/\s+/g, ' ')
+			.trim();
+	// the status box over the tabs, its markup and its words
+	const boxOf = (page: string) => {
+		const from = page.indexOf('<section class="lb-standing');
+		const box = from < 0 ? '' : page.slice(from, page.indexOf('<div class="lb-body">'));
+		return { box, text: text(box) };
+	};
+	// the To settle tab: its label, and its panel's markup; null where the page has none
+	const settleOf = (page: string) => {
+		const label = /<button[^>]* data-tab="settle"[^>]*>(.*?)<\/button>/.exec(page)?.[1];
+		if (label === undefined) return null;
+		return {
+			label: text(label),
+			panel: page.slice(page.indexOf('id="lb-settle" '), page.indexOf('id="lb-map" '))
+		};
+	};
+
+	// the Summary tab as a person reads it: its figures, and each row's words
+	const summaryOf = (page: string) => {
+		const panel = page.slice(
+			page.indexOf('id="lb-summary"'),
+			page.indexOf('<div class="lb-panel" role="tabpanel" id="lb-map"')
+		);
+		return {
+			panel,
+			figures: text(/<p class="lb-figures">(.*?)<\/p>/.exec(panel)?.[1] ?? ''),
+			rows: panel
+				.split('<li><svg')
+				.slice(1)
+				.map((row) => text(`<svg${row}`))
+		};
+	};
+
+	it('opens on a Summary of every Build: its figures, and a row for each part with its state in words', () => {
+		seed();
+		note(11, {
+			kind: 'handed',
+			to: 'human',
+			ticket: '267',
+			why: 'the <b>check</b> stayed red'
+		});
+		note(20, { kind: 'buildStarted', by: 'go', branch: 'factory/261-logbook', workflow: null });
+		note(20, { kind: 'ticketStarted', ticket: '267', title: 'Escape <script>' });
+		ran(24, { ticket: '267', session: 'sess-4', costUsd: 2 });
+		note(25, { kind: 'ticketBuilt', commit: 'abd1234', ticket: '267' });
+		note(27, { kind: 'review', verdict: 'approve', summary: null, issues: [] });
+		note(28, { kind: 'pullOpened', url: 'https://example.test/pull/9', created: false });
+		const { panel, figures, rows } = summaryOf(drawn());
+		expect(figures).toBe(
+			'2 of 2 Tickets built · 0 problems left, 3 solved · $5.00, 8m 20s in Sessions · 2 Builds'
+		);
+		expect(rows).toEqual([
+			'Ticket #266 , Built Red check in the 1st Build, solved in 1 fix round.',
+			'Ticket #267 Escape &#60;script&#62; , Built Handed back in the 1st Build: the &#60;b&#62;check&#60;/b&#62; stayed red. Built in the 2nd, after your Go.',
+			'Review , Approved Left 1 Open issue in the 1st Build. Approved in the 2nd.',
+			'Pull request #9 (opens in a new tab) on the map , Draft opened In the 1st Build.'
+		]);
+		// each name goes to its part on the map, whose section says it is that part
+		for (const [name, label] of [
+			['Ticket #267', 'Ticket #267'],
+			['Review', 'Review']
+		]) {
+			const id = new RegExp(`href="#(part-\\d+)" aria-label="${name} on the map"`).exec(panel)?.[1];
+			expect(drawn()).toContain(
+				`<section class="wf-box" id="${defined(id, name)}" aria-label="${label}"`
+			);
+		}
+		expect(panel).not.toContain('<script>');
+	});
+
+	it('names the Tickets on the Summary by the Tracker’s titles where the Logbook has none, and sets a problem left apart', () => {
+		note(0, { kind: 'buildStarted', by: 'go', branch: 'factory/261-logbook', workflow: null });
+		// a Lone issue is its own Ticket, and bears the Feature's title
+		note(1, { kind: 'ticketStarted', ticket: '261' });
+		note(2, { kind: 'handed', to: 'human', ticket: '261', why: 'its check stayed red' });
+		const page = logbookPage(
+			readLogbook(root, '261'),
+			readFactory(root, { alive: () => alive }),
+			undefined,
+			undefined,
+			fromPartial({
+				last: { waiting: [{ id: '261', title: 'Fix the <typo>' }], queue: [], shelf: null }
+			})
+		);
+		const { panel, rows } = summaryOf(page);
+		expect(rows).toEqual([
+			'Ticket #261 Fix the &#60;typo&#62; , Handed back Its check stayed red.'
+		]);
+		expect(panel).toContain('<p class="lb-told"><strong>Its check stayed red.</strong></p>');
+	});
+
+	it('lists every Build in Details, with what started it, how it ended and its cost, then all the page knows of the Feature', () => {
+		seed();
+		note(11, { kind: 'handed', to: 'human', why: 'its Review still asks for changes' });
+		note(20, { kind: 'buildStarted', by: 'go', branch: 'factory/261-logbook', workflow: null });
+		note(20, { kind: 'ticketStarted', ticket: '267' });
+		ran(24, { ticket: '267', session: 'sess-4', costUsd: 2 });
+		note(25, { kind: 'fault', place: 'commit', why: 'the check stayed red', passing: false });
+		const page = drawn();
+		const details = page.slice(page.indexOf('id="lb-details"'));
+		const builds = details.slice(0, details.indexOf('<h2 id="about">'));
+		const lines = [...builds.matchAll(/<li>(.*?)<\/li>/g)].map((m) =>
+			(m[1] ?? '').replace(/<[^>]*>/g, '')
+		);
+		expect(lines).toEqual([
+			// each says when it ran, from its start to its end
+			`1st Build Started by the Go ${stampText(minute(0))}, ran 11m Handed back: its Review still asks for changes $3.00`,
+			`2nd Build Started by the Go ${stampText(minute(20))}, ran 5m 00s Failed: the check stayed red $2.00`
+		]);
+		// each goes to the entry that opened it, on the Entries tab, which can take the focus
+		for (const n of ['1', '2']) {
+			expect(builds).toContain(`<a class="lb-nth" href="#build-${n}">`);
+			expect(page).toContain(`id="build-${n}" tabindex="-1"`);
+		}
+		const about = details.slice(details.indexOf('<h2 id="about">'));
+		for (const held of ['Started', 'Branch', 'factory/261-logbook', 'https://example.test/pull/9'])
+			expect(about).toContain(held);
+		expect(about).toMatch(/<th scope="row">Total, [^<]*<\/th><td>\$5\.00<\/td>/);
 	});
 
 	it("draws the Feature detail panel's section from the same items, with no summary, and each Transcript opening in a tab of its own", () => {
@@ -7384,6 +7532,16 @@ describe('nightjar ui Logbook page', () => {
 		expect(section).toContain(
 			'<p class="empty">Nightjar has recorded nothing for this Feature on this machine.</p>'
 		);
+	});
+
+	it("names a Ticket's title with its number in the entries, as text, and an entry without one as before", () => {
+		note(1, { kind: 'ticketStarted', ticket: '266', title: 'Escape <b> & `code` in "names"' });
+		note(2, { kind: 'ticketStarted', ticket: '267' });
+		const page = drawn();
+		expect(page).toContain(
+			'Ticket #266: Ticket started: Escape &#60;b&#62; &#38; `code` in &#34;names&#34;</p>'
+		);
+		expect(page).toContain('Ticket #267: Ticket started</p>');
 	});
 
 	it("folds a red check's gate report, and the Review's issues, under the line that says what happened", () => {
@@ -7437,7 +7595,7 @@ describe('nightjar ui Logbook page', () => {
 		it("shows one Review with a line for each axis' outcome, cost and Session, and counts both Sessions", () => {
 			changes();
 			const page = drawn();
-			expect(page).toContain('<p class="meta">2 Sessions, $0.70</p>');
+			expect(page).toContain('<p class="meta">2 Sessions</p>');
 			const list = page.slice(page.indexOf('<ol class="book" aria-label="Logbook">'));
 			// one Review in the list, not one decision for each axis
 			expect(list.match(/<li class="review /g)).toHaveLength(1);
@@ -7570,13 +7728,8 @@ describe('nightjar ui Logbook page', () => {
 	describe('a Feature handed back because its Review still asks for changes', () => {
 		const handed = (over: Partial<Extract<Decision, { kind: 'handed' }>> = {}) =>
 			note(11, { kind: 'handed', to: 'human', why: 'its Review still asks for changes', ...over });
-		const banner = () => {
-			const page = drawn();
-			const from = page.search(/<(div|p) class="lb-standing/);
-			return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body lb-body">'));
-		};
 
-		it('lists the Open issues the hand-back recorded, and the Review rounds used, in the banner', () => {
+		it('says in the box that it waits on the person, and lists the Open issues the hand-back recorded in To settle', () => {
 			seed();
 			handed({
 				open: [
@@ -7587,46 +7740,70 @@ describe('nightjar ui Logbook page', () => {
 				head: 'abc1234',
 				reviewUsd: 5.5
 			});
-			const shown = banner();
-			expect(shown).toContain(
-				'<span class="lb-state">Handed back</span> <strong class="lb-task">Settle 1 Open issue in its Review thread</strong>'
+			const { box, text: said } = boxOf(drawn());
+			expect(said).toMatch(
+				/^Waiting on you After 2 of 2 Review rounds, the Review asks you 1 question\. \S.* Then give the Go\.$/
 			);
+			expect([...box.matchAll(/<(?:button|a) /g)]).toHaveLength(1);
+			expect(box).toContain('data-opens-tab="settle"');
+			// what it asks is in the tab and not said again in the box
+			expect(box).not.toContain('Pick a cache size.');
+			const { label, panel: shown } = defined(settleOf(drawn()), 'To settle');
+			expect(label).toBe('To settle 1 answer needed');
 			expect(shown).toContain('<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code>');
 			expect(shown).toContain('<span class="lb-q"><b>Standards</b> Pick a cache size.</span>');
 			expect(shown).toContain('<div class="lb-row"><code>src/cache.ts</code>');
 			// a person's issue shows under its own words, a Session's waits in a fold
 			expect(shown).toContain('>For you to settle</h3>');
 			expect(shown).toContain('<summary>And 1 Open issue a Session can fix</summary>');
-			expect(shown).toContain('Review rounds: 2 of 2');
 		});
 
-		it('keeps today’s headline for a hand-back recorded without Open issues, and lists the choices', () => {
+		it('has no To settle tab for a hand-back recorded without Open issues, and says its reason and what else to do in the box', () => {
 			seed();
 			handed();
-			const shown = banner();
-			expect(shown).toMatch(
-				/^<div class="lb-standing lb-has-open lb-is-handed"><h2 class="lb-head">.*<strong>Handed back<\/strong> <span>its Review still asks for changes<\/span>/
+			const page = drawn();
+			expect(settleOf(page)).toBeNull();
+			expect(boxOf(page).text).toBe(
+				'Waiting on you Its last Build was handed back: its Review still asks for changes. Reply in its Review thread first, or fix it on the branch yourself.'
 			);
-			expect(shown).not.toContain('class="lb-open"');
-			expect(shown).not.toContain('Review rounds:');
-			expect(shown).toContain('<ul class="lb-steps lb-one" aria-label="Your move">');
-			expect(shown).toContain('<strong>Fix it by hand</strong>');
-			expect(shown).not.toContain('Last run');
 		});
 
-		it('lists the choices after the rounds, with a person’s issue making the reply come first, and last run’s Review cost', () => {
+		it('takes To settle away once a build takes the Feature, and the box says it is building', () => {
+			seed();
+			handed({ open: [{ axis: 'spec', text: 'Pick a scope.', fix: 'person' }] });
+			expect(settleOf(drawn())?.label).toBe('To settle 1 answer needed');
+			status().doing({
+				kind: 'building',
+				feature: '261',
+				title: 'Logbook',
+				ticket: '267',
+				step: 'build',
+				round: null,
+				rounds: null,
+				session: 'sess-3',
+				startedAt: at.toISOString(),
+				tickets: [{ id: '267', title: 'Logbook page', state: 'building' }]
+			});
+			const page = drawn();
+			expect(settleOf(page)).toBeNull();
+			expect(boxOf(page).text).toMatch(/^Building now /);
+			expect(boxOf(page).box).toContain(
+				'data-settled="A build took the Feature, so nothing here waits on you now."'
+			);
+		});
+
+		it('puts the reply to a person’s issue before the Go, with no button where the page writes nothing', () => {
 			seed();
 			handed({
 				open: [{ axis: 'standards', text: 'Pick a cache size.', fix: 'person' }],
 				rounds: { used: 2, limit: 2 },
 				reviewUsd: 5.5
 			});
-			const shown = banner();
-			expect(shown.indexOf('Review rounds: 2 of 2')).toBeLessThan(shown.indexOf('lb-steps'));
+			const { panel: shown } = defined(settleOf(drawn()), 'To settle');
+			expect(shown.indexOf('Reply to your Open issue')).toBeGreaterThan(-1);
 			expect(shown.indexOf('Reply to your Open issue')).toBeLessThan(
 				shown.indexOf('>Give the Go<')
 			);
-			expect(shown).toContain('<span>Review cost $5.50</span>');
 			// the page writes nothing to the Tracker here, so no button
 			expect(shown).not.toContain('<button');
 		});
@@ -7651,7 +7828,7 @@ describe('nightjar ui Logbook page', () => {
 					}
 				}
 			};
-			const page = () =>
+			const page = (read = code) =>
 				logbookPage(
 					readLogbook(root, '261'),
 					readFactory(root, { alive: () => alive }),
@@ -7660,36 +7837,47 @@ describe('nightjar ui Logbook page', () => {
 					undefined,
 					undefined,
 					['giveGo'],
-					code
+					read
 				);
-			const merged = () => {
-				const shown = page();
-				const from = shown.search(/<(div|p) class="lb-standing/);
-				return shown.slice(from, shown.indexOf('<div class="wf-body lb-body">'));
-			};
 
-			it('leads with Merged, says the hand-back as history, and offers no choice', () => {
+			it('says it closed, with nothing to review, where the Code host says it did not merge', () => {
+				seed();
+				const url = 'https://example.test/pull/9';
+				const shown = page({
+					...code,
+					cache: {
+						readAt: at.toISOString(),
+						open: [],
+						unsettled: [],
+						settled: { [url]: { feature: '261', state: 'closed', at: mergedAt } }
+					}
+				});
+				const { box, text: said } = boxOf(shown);
+				expect(said).toBe(
+					'Pull request closed Its pull request closed without merging. Nothing waits on you. Give the Go again if you want it built again.'
+				);
+				expect(box).not.toMatch(/<(?:button|a) /);
+				expect(summaryOf(shown).rows.at(-1)).toContain('Closed without merging');
+			});
+
+			it('leads with Merged and asks nothing, with no To settle tab for what the hand-back left', () => {
 				seed();
 				handed({
 					open: [{ axis: 'spec', text: 'Pick a scope.', fix: 'person' }],
 					rounds: { used: 2, limit: 3 },
 					reviewUsd: 1.53
 				});
-				const shown = merged();
-				expect(shown).toMatch(
-					/^<div class="lb-standing lb-merged lb-is-done"><p class="lb-head">.*<strong>Merged<\/strong> <span><time datetime="2026-12-11T10:53:00.000Z">/
-				);
-				expect(shown).toContain('href="https://example.test/pull/9"');
-				expect(shown).toContain(
-					'Before it merged, its last build was handed back: its Review still asks for changes.'
-				);
-				expect(shown).toContain('<summary>The Open issue it left</summary>');
-				expect(shown).toContain('Pick a scope.');
-				expect(shown).not.toContain('Handed back');
-				expect(shown).not.toContain('lb-choices');
-				expect(shown).not.toContain('Give the Go');
-				expect(shown).not.toContain('Review rounds:');
-				expect(shown).not.toContain('Last run');
+				const shown = page();
+				const { box, text: said } = boxOf(shown);
+				expect(box).toMatch(/^<section class="lb-standing lb-is-done lb-merged"/);
+				expect(said).toMatch(/^Merged Its pull request merged .+\. Nothing waits on you\.$/);
+				expect(box).toContain('<time datetime="2026-12-11T10:53:00.000Z">');
+				expect(box).not.toMatch(/<(?:button|a) /);
+				expect(settleOf(shown)).toBeNull();
+				expect(shown.includes('class="lb-choices"')).toBe(false);
+				expect(shown.includes('data-saction="')).toBe(false);
+				// the hand-back is told as history, on the row it belongs to
+				expect(summaryOf(shown).rows.find((r) => r.startsWith('Review'))).toBeDefined();
 			});
 
 			it('ends the map with a Merged part, and names the Feature by its pull request', () => {
@@ -7714,8 +7902,8 @@ describe('nightjar ui Logbook page', () => {
 					readLogbook(root, '261'),
 					readFactory(root, { alive: () => alive })
 				);
-				expect(open).toContain('<strong>Handed back</strong>');
-				expect(open).not.toContain('class="lb-standing lb-merged');
+				expect(boxOf(open).text).toMatch(/^Waiting on you /);
+				expect(boxOf(open).box).not.toContain('lb-merged');
 			});
 		});
 
@@ -7748,8 +7936,8 @@ describe('nightjar ui Logbook page', () => {
 				watch.stop();
 				return pullsView(root, watch.known(), at);
 			};
-			const bannerOver = (code: ReturnType<typeof pullsView>) => {
-				const page = logbookPage(
+			const pageOver = (code: ReturnType<typeof pullsView>) =>
+				logbookPage(
 					readLogbook(root, '261'),
 					readFactory(root, { alive: () => alive }),
 					NO_LINKS,
@@ -7759,9 +7947,6 @@ describe('nightjar ui Logbook page', () => {
 					undefined,
 					code
 				);
-				const from = page.search(/<(div|p) class="lb-standing/);
-				return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body lb-body">'));
-			};
 			const recorded = {
 				open: [{ axis: 'spec' as const, text: 'It escapes twice.', fix: 'agent' as const }],
 				rounds: { used: 2, limit: 2 },
@@ -7772,38 +7957,46 @@ describe('nightjar ui Logbook page', () => {
 				seed();
 				const code = await hostRead('def5678', true);
 				handed(recorded);
-				const shown = bannerOver(code);
-				expect(shown).toContain(conflict);
-				expect(shown).toContain(stale);
+				const page = pageOver(code);
+				expect(boxOf(page).text).toBe(
+					`Waiting on you ${conflict}, so it cannot merge as it is. Merge the base branch into the branch Then give the Go.`
+				);
+				const settle = settleOf(page);
+				// merging the base in asks for no answer, so the tab has no number
+				expect(settle?.label).toBe('To settle');
+				expect(settle?.panel).toContain(conflict);
+				expect(settle?.panel).toContain(stale);
 			});
 
-			it("marks the conflict in the banner and under This build's pull request link", async () => {
+			it("marks the conflict in To settle and under the pull request's link in Details", async () => {
 				seed();
 				const code = await hostRead('abc1234', true);
 				handed(recorded);
-				expect(bannerOver(code)).toContain('<span class="pf cf">');
-				const page = logbookPage(
-					readLogbook(root, '261'),
-					readFactory(root, { alive: () => alive }),
-					NO_LINKS,
-					undefined,
-					undefined,
-					undefined,
-					undefined,
-					code
-				);
-				const side = page.slice(page.indexOf('<div class="wf-side">'));
-				expect(side).toMatch(/<\/a><span class="pfs"><span class="pf cf">/);
+				const page = pageOver(code);
+				expect(settleOf(page)?.panel).toContain('<span class="pf cf">');
+				const details = page.slice(page.indexOf('id="lb-details"'));
+				expect(details).toMatch(/<\/a><span class="pfs"><span class="pf cf">/);
 			});
 
 			it('says neither when the Code host reads no conflict and the recorded head', async () => {
 				seed();
 				const code = await hostRead('abc1234', false);
 				handed(recorded);
-				const shown = bannerOver(code);
-				expect(shown).toContain('Review rounds: 2 of 2');
-				expect(shown).not.toContain(conflict);
-				expect(shown).not.toContain(stale);
+				const page = pageOver(code);
+				// only a Session's issues are left, so the Go is all there is to give and no tab holds a step
+				expect(settleOf(page)).toBeNull();
+				expect(boxOf(page).text).toBe(
+					'Waiting on you After 2 of 2 Review rounds, the Review left 1 issue that a Session can fix. Fix it on the branch yourself, or mark the pull request ready as it is.'
+				);
+			});
+
+			it('says in the box that the branch moved since the Review where no tab holds a step', async () => {
+				seed();
+				const code = await hostRead('def5678', false);
+				handed(recorded);
+				expect(boxOf(pageOver(code)).text).toContain(
+					'The branch changed since that Review, so some may be fixed already.'
+				);
 			});
 		});
 	});
@@ -7815,6 +8008,23 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain(
 			`<p class="empty note">Builds before the Logbook did not record Nightjar's decisions, so this shows the Feature's Sessions only.</p>`
 		);
+		// over the tabs, so it shows whichever is open, as the note of unreadable lines does
+		expect(page.indexOf('did not record')).toBeLessThan(page.indexOf('<div class="lb-tabs"'));
+		seed();
+		appendFileSync(join(root, '.factory', 'logbook', '261.jsonl'), 'not json\n');
+		const gap = drawn();
+		expect(gap.indexOf('1 Logbook line unreadable')).toBeGreaterThan(-1);
+		expect(gap.indexOf('1 Logbook line unreadable')).toBeLessThan(
+			gap.indexOf('<div class="lb-tabs"')
+		);
+	});
+
+	it('shows the note alone, and no empty tabs, for a Feature with nothing recorded', () => {
+		const page = drawn('275');
+		const main = page.slice(page.indexOf('<main'), page.indexOf('</main>'));
+		expect(main).toContain('Nightjar knows no Feature #275');
+		expect(main).not.toContain('role="tab');
+		expect(main).not.toContain('lb-body');
 	});
 
 	it('answers a page that is not there with a page that leads back, for a browser, and with a bare 404 for a script', async () => {
@@ -7862,9 +8072,9 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain('<h1><b>#261</b> Logbook &#60;page&#62;</h1>');
 		expect(page).toContain('<title>nightjar: Logbook &#60;page&#62;, Logbook of #261</title>');
 		// the count under the heading says a Session is running, and the cost is so far, as the live part does
-		expect(page).toContain('<p class="meta">3 Sessions done, 1 running, $3.00 so far</p>');
-		// and "This build" totals the Sessions done so far, not the build
-		const about = page.split('<h2 id="about">This build</h2>')[1] ?? '';
+		expect(page).toContain('<p class="meta">3 Sessions done, 1 running</p>');
+		// and Details totals the Sessions done so far, not the Feature
+		const about = page.split('<h2 id="about">This Feature</h2>')[1] ?? '';
 		expect(about).toMatch(
 			/<th scope="row">Total so far, [^<]* in Sessions done<\/th><td>\$3\.00<\/td>/
 		);
@@ -7875,7 +8085,10 @@ describe('nightjar ui Logbook page', () => {
 		expect(page.indexOf('Draft pull request opened')).toBeLessThan(page.indexOf('class="live"'));
 		// where it stands leads with the ring of its Tickets: none of one built yet
 		expect(page).toMatch(
-			/<p class="lb-standing lb-is-live"><svg class="ring"[^>]*aria-label="0 of 1 Ticket built"><circle class="ring-track"[^>]*\/><circle class="ring-run"[^>]*\/><\/svg><strong>Building now<\/strong>/
+			/<h2 class="lb-head" id="lb-status" aria-live="polite"><svg class="ring"[^>]*aria-label="0 of 1 Ticket built"><circle class="ring-track"[^>]*\/><circle class="ring-run"[^>]*\/><\/svg>Building now<\/h2>/
+		);
+		expect(boxOf(page).text).toBe(
+			'Building now Ticket #267 (1 of 1), build Open this Session Nothing waits on you.'
 		);
 		// another Feature's build is not this one's
 		expect(drawn('262')).not.toContain('class="live"');
@@ -7968,7 +8181,7 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).not.toContain('class="key"');
 	});
 
-	it("ends its Handed back line with the Answer the Board's card gives, and gives none to a failed build", async () => {
+	it("makes the Answer the Board's card gives the status box's button, and gives none to a failed build", async () => {
 		writeFileSync(
 			join(root, 'factory.json'),
 			JSON.stringify({
@@ -7989,17 +8202,18 @@ describe('nightjar ui Logbook page', () => {
 		});
 		await open();
 		const answer = 'aria-label="Answer #261 on GitHub" data-place="tracker">Answer</a>';
-		const line = (page: string) => page.split('<p class="lb-standing')[1]?.split('</p>')[0] ?? '';
 		expect((await get('/')).text).toContain(answer);
-		const asks = line((await get('/features/261')).text);
-		expect(asks).toContain('<strong>Handed back</strong>');
-		expect(asks).toContain(answer);
+		const asks = boxOf((await get('/features/261')).text);
+		expect(asks.text).toMatch(/^Waiting on you /);
+		expect(asks.box).toContain(
+			'data-place="tracker" aria-label="Answer #261 on GitHub">Answer</a>'
+		);
 		// the Board shows a failed build no Answer, so neither does its Logbook
 		file.refreshed([], { items: [], trackerCannotList: false });
 		file.happened({ kind: 'failed', feature: '261', why: 'git commit failed' });
-		const failed = line((await get('/features/261')).text);
-		expect(failed).toContain('<strong>Handed back</strong>');
-		expect(failed).not.toContain('Answer');
+		const failed = boxOf((await get('/features/261')).text);
+		expect(failed.text).toMatch(/^Waiting on you /);
+		expect(failed.box).not.toContain('>Answer<');
 	});
 
 	it('keeps a fold the person opened open, and their focus, when the Logbook comes again, and ticks the running Session', async () => {
@@ -8893,7 +9107,7 @@ describe('nightjar ui Steps bar', () => {
 		expect(row).toContain(
 			'Workflow design: lint done on 2 of 2 Tickets, critique done, polish its condition unmet'
 		);
-		// the Logbook page's side card lists them too, under the Workflow it names
+		// the Logbook page's Details tab lists them too, under the Workflow it names
 		const page = logbookPage(
 			readLogbook(root, '272'),
 			readFactory(root, { alive: () => true, now: () => at })

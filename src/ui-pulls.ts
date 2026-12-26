@@ -47,7 +47,7 @@ const OpenSchema = z.object({
 	branch: z.string().optional(),
 	// it conflicts, and a Conflict fix may still take it: no person has engaged, and that pass has not handed it to one. Whether the repo runs Conflict fixes is its `conflicts` setting.
 	fixable: z.literal(true).optional(),
-	// the commit its head branch points at: the Feature page's banner compares it with the one the hand-back recorded
+	// the commit its head branch points at: the Feature page compares it with the one the hand-back recorded
 	head: z.string().optional(),
 	// a trusted request for changes since the branch's last Feedback round
 	changes: z.literal(true).optional(),

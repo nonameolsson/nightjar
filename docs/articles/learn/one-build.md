@@ -154,7 +154,7 @@ A Build can leave you more than one [step](../the-go.md#when-a-build-leaves-you-
 
 Each step says why it waits, and has two links:
 
-- **Act on it on the page** opens the Feature's page in [`nightjar ui`](../reference/cli.md#nightjar-ui).
+- **Act on it on the page** opens the Feature's page in [`nightjar ui`](../reference/cli.md#nightjar-ui). The box on top names the first step, and its button takes you to it.
 - The other shows the same thing on your Tracker or pull request: the Review thread, the Decision comment, or the file's change.
 
 Under the list, the note says how to give the Go.

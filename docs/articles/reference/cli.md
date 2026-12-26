@@ -195,7 +195,8 @@ usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [--use-api-key] 
              making no first Feature
   a flag sets its answer and skips its question; --allowed-commands is comma separated, or none;
   --setup is the install a new worktree needs, such as npm ci; init offers the one the lockfile names;
-  --quick-check is a fast typecheck or lint run before the check; init offers the repo's typecheck and lint scripts
+  --quick-check is a fast typecheck or lint run before the check, a formatter first if you like; init offers
+  the repo's typecheck and lint scripts, after its format script where it has a format check too
 ```
 
 ## `nightjar upgrade`

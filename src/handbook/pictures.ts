@@ -26,8 +26,15 @@ export const PICTURES: readonly Picture[] = [
 	{ name: 'today', scenario: 'building', route: '/#today' },
 	{ name: 'board', scenario: 'building', route: '/#board' },
 	{ name: 'drawer', scenario: 'building', route: '/#board', drawer: '272' },
-	{ name: 'review-round', scenario: 'review-round', route: '/features/272' },
-	{ name: 'conflict-fix', scenario: 'conflict-fix', route: '/features/272' },
+	{ name: 'summary', scenario: 'many-builds', route: '/features/294' },
+	{
+		name: 'summary-phone',
+		scenario: 'many-builds',
+		route: '/features/294',
+		viewport: { width: 390, height: 844 }
+	},
+	{ name: 'review-round', scenario: 'review-round', route: '/features/272#map' },
+	{ name: 'conflict-fix', scenario: 'conflict-fix', route: '/features/272#map' },
 	{ name: 'fleet', scenario: 'fleet', route: '/#fleet' }
 ];
 

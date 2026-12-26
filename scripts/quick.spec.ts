@@ -1,4 +1,4 @@
-// `npm run quick`, the quick check a Nightjar Session's fix round runs in the sandbox, runs the checks that take seconds, so a Session finds these faults itself: a module changed without its spec, a stylesheet changed without DESIGN.md, a heading `docs/pages.json` lacks, an unlinked mention and a sentence too long.
+// `npm run quick` runs the checks that take seconds. `npm run quick:fix`, the quick check a Nightjar Session's fix round runs in the sandbox, formats and then runs it, so a Session finds these faults itself: a module changed without its spec, a stylesheet changed without DESIGN.md, a heading `docs/pages.json` lacks, an unlinked mention and a sentence too long.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -30,6 +30,17 @@ describe('npm run quick', () => {
 	it('runs only the docs specs, not the whole suite, so it stays quick and opens no port', () => {
 		const vitest = steps.at(-1)?.split(' ').slice(2) ?? [];
 		expect(vitest).toEqual(DOCS_SPECS);
+	});
+
+	it('is what npm run quick:fix runs once it has formatted', () => {
+		expect(scripts['quick:fix']).toBe('npm run format && npm run quick');
+	});
+
+	it('leaves the check checking the format and rewriting no file', () => {
+		expect(checkSteps).toContain('npm run format:check');
+		expect(checkSteps).not.toContain('npm run format');
+		expect(checkSteps).not.toContain('npm run quick:fix');
+		expect(steps).not.toContain('npm run format');
 	});
 
 	// specs:check takes under a second and ran after the whole suite, so each red cost a full check

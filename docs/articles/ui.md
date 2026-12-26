@@ -151,7 +151,7 @@ When a read of your Tracker fails, the page keeps the last lists and marks their
 
 ### Last Build
 
-**Last Build** on a card is how its latest Build ended, such as `Last Build ↩ Handed back`. Click it to open the Logbook at that Build. The same mark is on Today, the Overview and the Table.
+**Last Build** on a card is how its latest Build ended, such as `Last Build ↩ Handed back`. Click it to open the Logbook's **Entries** tab at that Build. The same mark is on Today, the Overview and the Table.
 
 A Build is not a Standing: see [What a line shows](fleet.md#what-a-line-shows) and [What each Build state leads to](fleet.md#what-each-build-state-leads-to).
 
@@ -350,7 +350,9 @@ On a Feature's page (`/features/42`), press **Copy Case file** to put everything
 
 ## A Feature's page: its steps
 
-When a build leaves you more than one move, or a Tripwire, the Feature's page opens with the steps, numbered in the order to do them. Click one to open it:
+What waits for your answer is in the **To settle** tab of a Feature's page. [The Logbook](logbook.md#open-it) says when the tab is there, and what the box above it tells you.
+
+When a build leaves you more than one move, or a Tripwire, the tab numbers the steps in the order to do them. Click one to open it:
 
 - **Pick a Choice** opens the Review's questions, each with its Choices and **Send**.
 - **Keep or undo** opens each guarded file, with a link to its change. **Keep this change** marks it done. **Undo it** has the next build put the file back first ([Tripwires](pull-request.md#tripwires)).

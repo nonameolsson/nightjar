@@ -11,10 +11,10 @@ function mapEdge() {
 		region.scrollWidth - 1 > region.scrollLeft + region.clientWidth
 	);
 }
-// scrolls the map sideways so the open box shows clear of the edges' fades, in the middle of the region, unless it shows already
+// scrolls the map sideways so the open box, or with none open the ring of the part in flight, shows clear of the edges' fades, in the middle of the region, unless it shows already
 function mapReveal() {
 	const region = document.querySelector('.wf-map');
-	const box = region ? region.querySelector('a.wm-on') : null;
+	const box = region?.querySelector('a.wm-on') ?? region?.querySelector('.wm-run');
 	if (!region || !box) return;
 	const b = box.getBoundingClientRect();
 	const r = region.getBoundingClientRect();
@@ -49,11 +49,29 @@ function mapSelect(id: string | null | undefined, reveal = true): boolean {
 	}
 	return true;
 }
-// tells a screen reader which box's detail now shows, as the panel changes in place
-function mapSay(id: string) {
-	const said = document.querySelector<HTMLElement>('[data-said]');
-	const panel = document.getElementById(id);
-	if (said && panel) said.textContent = 'Showing ' + (panel.getAttribute('aria-label') ?? '');
+// closes the part a person picked, back to none open, as a Logbook's map opens with: the address then names the map's tab. A Workflow's page always has one open (`data-first`), so there it does nothing
+function mapClose(): boolean {
+	const loop = mapLoop();
+	const on = document.querySelector('[data-box].wm-on');
+	// not one in a tab that is closed, which the person does not see
+	if (!loop || loop.dataset.first || !on || loop.closest('[hidden]')) return false;
+	for (const p of loop.querySelectorAll<HTMLElement>('.wf-box')) p.hidden = true;
+	for (const a of document.querySelectorAll('[data-box]')) {
+		a.classList.remove('wm-on');
+		a.removeAttribute('aria-current');
+	}
+	for (const o of document.querySelectorAll('[data-open]'))
+		o.setAttribute('aria-expanded', 'false');
+	mapChosen = null;
+	mapSay(null);
+	history.replaceState(null, '', '#map');
+	return true;
+}
+// tells a screen reader which box's detail now shows, as the panel changes in place, or nothing where none is open. The map has a line of its own for it, as a Logbook page's To settle tab has one too (`data-said`, src/browser/reply.ts)
+function mapSay(id: string | null) {
+	const said = mapLoop()?.querySelector<HTMLElement>('[data-map-said]');
+	const panel = id === null ? null : document.getElementById(id);
+	if (said) said.textContent = panel ? 'Showing ' + (panel.getAttribute('aria-label') ?? '') : '';
 }
 function mapShow(view: string) {
 	const loop = mapLoop();
@@ -62,12 +80,12 @@ function mapShow(view: string) {
 	for (const x of loop.querySelectorAll<HTMLElement>('button[data-show]'))
 		x.setAttribute('aria-pressed', String(x.dataset.show === view));
 }
-// after a live page's content comes again: the view and the open box the person chose, and the map's sideways scroll where it was
+// after a live page's content comes again: the view and the open box the person chose, and the map's sideways scroll where it was. A Workflow's page names the box it opens on (`data-first`); a Logbook names none, so no part is open until a person picks one
 function mapRestore(x?: number) {
 	if (mapView) mapShow(mapView);
 	const loop = mapLoop();
 	const kept = typeof x === 'number';
-	if (!mapSelect(mapChosen, !kept) && loop) mapSelect(loop.dataset.first, !kept);
+	if (!mapSelect(mapChosen, !kept) && !mapSelect(loop?.dataset.first, !kept) && !kept) mapReveal();
 	const region = document.querySelector('.wf-map');
 	if (region && kept) region.scrollLeft = x;
 	mapEdge();
@@ -102,7 +120,9 @@ document.addEventListener('keydown', (e) => {
 		t instanceof HTMLElement && t.matches('input, textarea, select, [contenteditable]');
 	if (e.key === 'Escape' && !e.defaultPrevented && !typing) {
 		const open = document.querySelector<HTMLElement>('[data-open][aria-expanded="true"]');
-		if (open) mapOpen(open);
+		// not one in a tab that is closed, which the person does not see
+		if (open && !open.closest('[hidden]')) mapOpen(open);
+		else mapClose();
 	}
 });
 document.addEventListener('click', (e) => {
@@ -113,7 +133,9 @@ document.addEventListener('click', (e) => {
 	}
 	const a = e.target instanceof Element ? e.target.closest<HTMLElement>('a[data-box]') : null;
 	const box = a ? a.dataset.box : undefined;
-	if (box !== undefined && mapSelect(box)) {
+	// a second press on the open part closes it
+	if (a?.classList.contains('wm-on') && mapClose()) e.preventDefault();
+	else if (box !== undefined && mapSelect(box)) {
 		e.preventDefault();
 		mapChosen = box;
 		history.replaceState(null, '', '#' + encodeURIComponent(box));

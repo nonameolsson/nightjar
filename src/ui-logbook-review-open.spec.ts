@@ -412,8 +412,8 @@ describe('the script that opens a round', () => {
 		const { window, doc, control, key, shown } = open();
 		const round = control('review-round-1');
 		round.focus();
-		// the page opens on the last part, the draft pull request
-		expect(shown()).toEqual(['part-4']);
+		// the page opens with no part chosen
+		expect(shown()).toEqual([]);
 		key(round, 'Enter');
 		expect(shown()).toEqual(['review-round-1']);
 		expect(round.getAttribute('aria-expanded')).toBe('true');
@@ -441,6 +441,28 @@ describe('the script that opens a round', () => {
 		// a click on the open one closes it
 		control('review-round-2').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 		expect(shown()).toEqual(['part-3']);
+		window.close();
+	});
+
+	it('tells a screen reader which part or round shows in the map’s own live line, never in the line beside To settle’s Send button', () => {
+		const { window, doc, control, key } = open();
+		// the To settle tab comes before the map on the page, with a line of its own
+		doc
+			.querySelector('.lb-body')
+			?.insertAdjacentHTML('afterbegin', '<span role="status" data-said></span>');
+		const heard = () => doc.querySelector('.wf-loop [aria-live="polite"]')?.textContent;
+		expect(heard()).toBe('');
+		const ticket = doc.querySelector('.lb-stack a[data-box="part-2"]');
+		ticket?.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+		expect(heard()).toBe('Showing Ticket #1');
+		key(control('review-round-1'), 'Enter');
+		expect(heard()).toBe('Showing Review round 1');
+		// Escape gives the page back to the Review, then to no part at all
+		key(control('review-round-1'), 'Escape');
+		expect(heard()).toBe('Showing Review');
+		key(control('review-round-1'), 'Escape');
+		expect(heard()).toBe('');
+		expect(doc.querySelector('[data-said]')?.textContent).toBe('');
 		window.close();
 	});
 

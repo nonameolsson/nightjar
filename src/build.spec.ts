@@ -2123,6 +2123,9 @@ describe('buildFeature', () => {
 		expect(world.host.pulls).toHaveLength(1);
 		expect(world.host.pulls[0]).toMatchObject({ head: 'factory/9-fix-the-typo', draft: true });
 		expect(refs(world)).toEqual(['#9']);
+		expect(world.logbook.all().filter((e) => e.kind === 'ticketStarted')).toMatchObject([
+			{ ticket: '9', title: 'Fix the typo' }
+		]);
 		expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['9']);
 		expect(world.tracker.signalsOf('9')).not.toContain('go');
 		expect(world.tracker.signalsOf('9')).not.toContain('working');
@@ -13491,6 +13494,10 @@ describe('the Logbook the build loop writes', () => {
 		expect(new Set(all.map((e) => e.feature))).toEqual(new Set(['1']));
 		expect(new Set(all.map((e) => e.at))).toEqual(new Set([at9]));
 		expect(entries(world, 'buildStarted')).toMatchObject([{ by: 'go', branch, workflow: null }]);
+		expect(entries(world, 'ticketStarted').map((e) => e.title)).toEqual([
+			'Share the function',
+			'Use it in marks'
+		]);
 		expect(entries(world, 'ticketBuilt').map((e) => e.commit)).toEqual(['1', '2']);
 		expect(entries(world, 'review')).toMatchObject([
 			{ verdict: 'approve', summary: 'Reads well.', issues: [] }
@@ -16085,6 +16092,47 @@ describe('Quick rounds', () => {
 			);
 			expect(body).not.toContain('Not what the first run said.');
 		});
+	});
+
+	it('runs the check on what a green quick command rewrote, and commits it, with no fix round and no Quick round', async () => {
+		const world = makeGitWorld();
+		const inner = deps(world);
+		const checked: string[] = [];
+		// a formatter as the quick command, and a check that fails on a file it has not been over
+		const formatting: Deps = {
+			...inner,
+			runQuick: (command, cwd, env) => {
+				for (const file of ['ticket-2.txt', 'ticket-3.txt']) {
+					if (existsSync(join(cwd, file))) writeFileSync(join(cwd, file), 'formatted\n');
+				}
+				return inner.runQuick(command, cwd, env);
+			},
+			runCheck: (command, cwd) => {
+				const file = existsSync(join(cwd, 'ticket-3.txt')) ? 'ticket-3.txt' : 'ticket-2.txt';
+				const text = readFileSync(join(cwd, file), 'utf8');
+				checked.push(`${file}: ${text}`);
+				const ok = text === 'formatted\n';
+				return Promise.resolve({ ok, tail: ok ? '' : `${command}: ${file} is not formatted` });
+			}
+		};
+		const got = await buildFeature(formatting, quickSetup(world), '1');
+
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		expect(checked).toEqual(['ticket-2.txt: formatted\n', 'ticket-3.txt: formatted\n']);
+		for (const id of ['2', '3']) {
+			const commit = git(
+				world,
+				tree(),
+				'log',
+				'--format=%H',
+				`--grep=Factory-Ticket: #${id}$`,
+				'origin/main..HEAD'
+			);
+			expect(git(world, tree(), 'show', `${commit}:ticket-${id}.txt`)).toBe('formatted');
+		}
+		expect(left(world)).toEqual([]);
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(ledger(world).map((e) => e.step)).not.toContain('quick');
 	});
 
 	it('runs no quick command and no Quick round with no quickCheck', async () => {

@@ -2,15 +2,77 @@
 
 Open a Feature's [Logbook](learn/watching.md#the-logbook-what-nightjar-did) to see why a build stopped, what the check said, or what the Coding agent tried.
 
-![The Logbook of a Feature in nightjar ui, with a Review that asked for changes and the Review round in flight](https://nonameolsson.github.io/nightjar/pictures/review-round.png)
+![The Summary of a Feature built over four Builds in nightjar ui: its figures, then a row for each Ticket with trouble, the Review and the pull request](https://nonameolsson.github.io/nightjar/pictures/summary.png)
+
+On a phone, how each part stands moves under its name:
+
+![The same Summary on a phone, with the status box and the tabs above it](https://nonameolsson.github.io/nightjar/pictures/summary-phone.png)
 
 ## Open it
 
 In [`nightjar ui`](reference/cli.md#nightjar-ui), click a Feature's card on Today, the Board or the Table, or a Build on the [Fleet](fleet.md). The Logbook is at `/features/<id>`.
 
-The top says where the build stands. Under it, a map shows the build's parts, such as each Ticket and the Review. Click a part to read its entries. A loop over a part means it went round again inside one Session, as a Ticket does on a red check. Here the draft conflicts with its base branch, and a Conflict fix is running:
+The box on top says how the Feature stands, why, and what your next move is. It has one button at most, for that move, and says what comes after it. When nothing waits on you, it says so. The box stays there whichever tab you open.
 
-![The Logbook of a Feature in nightjar ui while a Conflict fix runs on its pull request](https://nonameolsson.github.io/nightjar/pictures/conflict-fix.png)
+The box calls a draft ready only once the page has read the pull request from the Code host. Until then it says the state is not read yet. A pull request closed without merging says so, and there is nothing to review.
+
+Under it are the tabs:
+
+- **Summary** opens first. It tells [the whole story of the Feature](#what-the-summary-says), across every Build.
+- **To settle** is there only while something waits for your answer. It holds [your Choices, your calls on a Tripwire, and the Go](#when-a-build-hands-a-feature-back-and-when-it-merges). Its label says how many answers are still needed: one for each question and each guarded file. With none, as when only a note is left to read, the label has no number.
+- **Map** draws the build's parts, such as each Ticket and the Review. Click a part to read its entries: none is open until you pick one. Click it again, or press Escape, to close it. A loop over a part means it went round again inside one Session, as a Ticket does on a red check.
+- **Entries** holds every entry of the Logbook, in order. Its label says how many there are.
+- **Details** lists each Build of the Feature: what started it, when it ran, how it ended and what it cost. Click a Build to go to its first entry. Below the list are the branch, the [Workflow](workflows.md) and its Steps, the pull request, and the cost by kind of Session.
+
+The address names the open tab, such as `#entries`, so a reload or a link you send opens the same one. A link to a Build, a part or a round opens the tab that holds it. With the keyboard, Tab to the row, then use the arrow keys, Home and End.
+
+## What the Summary says
+
+The first line holds the figures: the Tickets built, the problems left and solved, what the Sessions cost and how long they ran, and the number of Builds. They count every Build of the Feature. While a build runs, the cost and the solved problems say "so far".
+
+Under it is one row for each part of the work: each Ticket, each [Workflow](workflows.md) Step that ran, the Review, and the pull request. A row says how the part stands now, then what happened on the way. A part that several Builds worked on is still one row.
+
+Click a row's name to open its part on the **Map**. The pull request's name opens the pull request, so its row has **on the map** beside it. A row whose part the map does not draw has no such link.
+
+- **A problem left** is one nothing has settled, such as a Step whose condition was not met, an Open issue, or a Tripwire waiting for your call. It is in bold. An open pull request that conflicts, or whose Pull checks are red, is one too.
+- **A problem solved** was settled later, in the same Build or in a later one. A red check that a fix round turned green is one, however many rounds it took.
+- **Tickets built without problems** fold into one line when there are two or more. Click it to list them.
+- **The pull request's row** also tells of Pull-check fixes, Conflict fixes and Feedback rounds.
+- **The setup and the Preflight** have a row only when they went wrong.
+
+Some events are no problem and are left out: a flaky test that passed on its re-run, a test that is red on the base branch too, and a Take that was not picked. **Entries** still lists them.
+
+### While a build runs
+
+The rows and the figures stay in the same places, and change as the build goes on.
+
+- **The part in flight** says so, and since when, such as "Building now since" and a time.
+- **A part the build has not started** says "Not started". These are the Tickets and Steps still to come, and the Review. A pull request not opened yet says "No draft yet".
+- **Earlier Builds** stay in the story. A Ticket that was handed back and waits its turn says "Not started again yet", and still tells of the hand-back.
+- **The cost, the time and the solved problems** say "so far". The cost counts only Sessions that have ended, so the running one is not guessed.
+
+### After a stop, a Pause or a lost run
+
+The box names where the last Build ended, such as "Stopped at Ticket #4". The row there says Stopped, Paused or [Stranded](learn/the-cause.md#stranded-a-run-that-ended-without-a-word), and why.
+
+A part the build never got to says "Not reached". Tickets that never started share one row, as only their number is known.
+
+### When the record has gaps
+
+The Summary shows what was recorded and leaves the rest out, so it never shows a zero for something nobody recorded.
+
+- **A Feature built before Nightjar recorded its decisions** shows its rows from its Sessions alone. No problem is counted, and no Ticket is said to be without problems.
+- **With unreadable Logbook lines**, a note above the tabs says how many. The figures say they are counted from the lines that could be read, and no Ticket folds into the line without problems.
+
+## What the map shows
+
+Here the Review asked for changes, and a Review round is running:
+
+![The map of a Feature's build in nightjar ui, with a Review that asked for changes and the Review round in flight](https://nonameolsson.github.io/nightjar/pictures/review-round.png)
+
+Here the draft conflicts with its base branch, and a Conflict fix is running:
+
+![The map of a Feature's build in nightjar ui while a Conflict fix runs on its pull request](https://nonameolsson.github.io/nightjar/pictures/conflict-fix.png)
 
 Once every Ticket is built, they fold into one box: "3 of 3 built". Click a Ticket's line in it to read its entries.
 
@@ -52,7 +114,7 @@ Click a round or a fix on the map, and its entries open under it. Press Esc or c
 
 Both link to their Sessions and Transcripts. To send someone the round you have open, copy the page's address.
 
-On a phone, the map is a list. Tap a row to open the same entries.
+On a phone, the map is a list on the same tab. Tap a row to open the same entries.
 
 ## On a terminal: `nightjar logbook`
 
@@ -77,6 +139,14 @@ nightjar logbook --session SESSION_ID
 Add [`--full`](reference/cli.md#nightjar-logbook) for each tool call's result.
 
 The other flags are in [its Reference entry](reference/cli.md#nightjar-logbook).
+
+When a Ticket starts, the entry names its number and its title, both here and on the page's **Entries** tab:
+
+```text
+Ticket #43: Ticket started: Retry a failed payment
+```
+
+A Logbook written before Nightjar recorded titles shows `Ticket #43: Ticket started`.
 
 ## Where a Build ended
 
@@ -124,17 +194,17 @@ A Session runs with nobody to ask, so a tool call its settings do not allow is r
 
 ## When a build hands a Feature back, and when it merges
 
-When the Review still asks for changes after its Review rounds, the Logbook says what is yours to do, in its heading: "Pick a Choice for 1 Open issue", or "Give the Go so a Session fixes 2 Open issues".
+When a build hands the Feature back, the box on top of the Logbook says **Waiting on you**, and its button is your first move. When the Review still asks for changes after its Review rounds:
 
-1. **Answer each Open issue that is yours.** Pick a Choice on the page and press **Send**. Nightjar posts it as your reply on the pull request ([Pick a Choice](pull-request.md#pick-a-choice)).
+1. **Answer each Open issue that is yours.** Press **Pick a Choice**, which opens the **To settle** tab. Pick a Choice there and press **Send**. Nightjar posts it as your reply on the pull request ([Pick a Choice](pull-request.md#pick-a-choice)).
 2. **Merge the base branch in**, if the page shows a conflict. Nightjar does not fix a conflict while the Feature waits on you. With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled) you can leave it: give the Go, and if the build leaves nothing for you, a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) resolves it next.
-3. **Give the Go.** A Session fixes what it can, then the Review runs again. With a [`--watch`](reference/cli.md#nightjar-build) run on, a round starts by itself once every issue of yours has a pick.
+3. **Give the Go.** Once nothing is left to settle, the box's button gives it. A Session fixes what it can, then the Review runs again. With a [`--watch`](reference/cli.md#nightjar-build) run on, a round starts by itself once every issue of yours has a pick.
 
 The issues a Session can fix are folded under yours. **Fix it by hand** and **Accept** are under "Other ways to finish it".
 
-When the build left you more than one move, such as a Review question and a Tripwire, the page lists them as numbered steps, with the Go last ([A Feature's page: its steps](ui.md#a-features-page-its-steps)).
+When the build left you more than one move, such as a Review question and a Tripwire, **To settle** lists them as numbered steps, with the Go last ([A Feature's page: its steps](ui.md#a-features-page-its-steps)).
 
-Once the pull request merges, the Logbook leads with **Merged**, and the earlier hand-back is history under it.
+Once the pull request merges, the Logbook leads with **Merged** and asks nothing of you. An earlier hand-back is history, told in the **Summary**.
 
 A Feature handed back because it waits on another Feature is in [Troubleshooting](troubleshooting.md#a-feature-that-waits-on-another-feature).
 
