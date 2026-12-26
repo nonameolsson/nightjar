@@ -181,6 +181,12 @@ function tripwireStep(step: HandBackStep, at: StepAt): DrawerStep | null {
 	const state = stepState(step, at.open, at.go);
 	// in the drawer a kept file needs no reason any more: its step says who kept it, so the step still open stands out
 	const settled = state === 'done' && at.inPlace === undefined;
+	const post = at.go.tripwire;
+	// what a press on a file's buttons did, or why it was refused, which the page's script writes beside that file (src/browser/tripwire.ts)
+	const told = (f: string) =>
+		post === undefined
+			? html``
+			: html`<p class="lb-said" role="status" data-call-said="${escape(post)}" data-file="${escape(f)}"></p>`;
 	const file = (f: string) => {
 		const href = at.pull === undefined ? null : fileDiffHref(at.pull, f);
 		const change =
@@ -189,12 +195,11 @@ function tripwireStep(step: HandBackStep, at: StepAt): DrawerStep | null {
 				: html` <a class="ext" href="${escape(href)}" ${EXTERNAL} data-place="pull">See the change${many ? html` to <code>${escape(f)}</code>` : html`<span class="sr"> to ${escape(f)}</span>`}</a>`;
 		const tripwire = (step.tripwires ?? []).find((t) => t.file === f);
 		const shown = tripwire === undefined ? html`` : (at.inPlace?.change(tripwire) ?? html``);
-		return html`<div class="dfile">${line(html`${many ? html`<code>${escape(f)}</code>` : settled ? '' : 'The branch changes a guarded file that neither the Feature nor any of its Tickets names.'}${change}`)}${shown}${callHtml(f, at.go)}</div>`;
+		return html`<div class="dfile">${line(html`${many ? html`<code>${escape(f)}</code>` : settled ? '' : 'The branch changes a guarded file that neither the Feature nor any of its Tickets names.'}${change}`)}${shown}${callHtml(f, at.go)}${told(f)}</div>`;
 	};
-	const post = at.go.tripwire;
 	const end =
 		post !== undefined
-			? html`<p class="lb-said" role="status" data-call-said="${escape(post)}"></p>`
+			? html``
 			: line(
 					html`Undo the change on the branch if you do not want it, or name the file in the Feature, which lifts its Tripwire.`
 				);

@@ -23,6 +23,8 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 .fy-head h1 { flex-basis: 100%; font-size: var(--head); }
 .fy-head .fy-run { font-size: var(--text-lg); margin-top: var(--space-2); }
 .fy-head .fy-age { font-weight: 600; margin-top: var(--space-1); }
+/* the page hears no more from `nightjar ui`: a line of its own right under the headline, which may no longer hold */
+.fy-head .fy-lost { color: var(--sky-ask); flex-basis: 100%; font-size: var(--text-lg); font-weight: 600; margin-top: var(--space-2); }
 .fy-reads { color: var(--muted); display: flex; flex-wrap: wrap; font-size: var(--text-xs); gap: 0 var(--space-3); margin-top: var(--space-1); }
 .fy-how { align-items: center; display: inline-flex; font-size: var(--text-sm); font-weight: 600; min-height: var(--press); }
 /* a phone's way past the wall to the list */
@@ -192,6 +194,11 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 	.fy-twice { display: block; }
 	/* the list and the open Feature are a screen each, which the page's script names (src/browser/factory.ts); without it the Feature stands under the list */
 	.factory > main[data-screen="open"] > :is(.fy-head, .fy-wall), .factory > main[data-screen="open"] .fy-side, .factory > main[data-screen="list"] .fy-open { display: none; }
+	/* the open Feature's screen has no head, save for the line that says the page is cut off */
+	.factory > main[data-screen="open"] > .fy-head:has(.fy-lost:not([hidden])) { display: flex; }
+	.factory > main[data-screen="open"] > .fy-head > .fy-bird, .factory > main[data-screen="open"] > .fy-head > div > :not(.fy-lost) { display: none; }
+	/* a skip link whose target is on the other screen leads nowhere */
+	.factory:has(> main[data-screen="list"]) > .skip[href="#open"], .factory:has(> main[data-screen="open"]) > .skip[href="#list"] { display: none; }
 }
 /* the five stages of Where it is stand one under another where a column would break a word: by their own section's width, whatever the window's. The section takes its width from the pane, never from what it holds */
 .fy-open .where { container: stages / inline-size; }

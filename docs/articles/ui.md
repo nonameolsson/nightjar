@@ -254,7 +254,7 @@ Point at a window, or reach it with the Tab key, to read its title and state und
 
 - It starts with Your move, in the same order as [Today](#today). Press a group's name on the wall, or **and 5 more**, to list that group instead.
 - Type in **Find a Feature** to find a title or a number in every group at once. Press Enter to open the first one found. Under the results, **Not searched** names what the page could not look through, such as a list it has not read.
-- Press `j` or the down arrow for the next Feature, and `k` or the up arrow for the one before.
+- Press `j` or the down arrow for the next Feature, and `k` or the up arrow for the one before. Press Enter to go into it.
 
 **The open Feature.** At the right is one Feature, in the same words as on today's page:
 
@@ -266,7 +266,7 @@ Point at a window, or reach it with the Tab key, to read its title and state und
 - Each links to its Logbook, its issue and its pull request, where it has them.
 - **Stop** and **Take over** are there when [the Fleet](fleet.md#stop-give-the-go-take-over) lists the Feature with them.
 
-**Your answers.** The Feature stays open until you give the Go. A pick or a note you have not sent is kept while the page changes, and while you look at another Feature. If an answer cannot be sent, your pick stays and the reason shows beside it. Where the page cannot post, as for a Feature of another repo, each step links to where you can answer.
+**Your answers.** The Feature stays open until you give the Go. A pick or a note you have not sent is kept while the page changes, and while you look at another Feature. If an answer cannot be sent, your pick stays and the reason shows beside it. If **Keep this change** or **Undo it** fails, the reason shows beside that file. Where the page cannot post, as for a Feature of another repo, each step links to where you can answer.
 
 **After a Go.** A line over the next Feature says which one got the Go. Press **Take it back** there if you gave it too soon. After the last Feature, the page says that nothing waits on you. It also names what is building and which pull requests are ready to read.
 
@@ -276,7 +276,9 @@ The address names the group and the open Feature, so you can bookmark them, and 
 
 **On a phone**, or in a narrow window, the open Feature has a screen of its own, and the other pages are behind **Menu**. See [Try the factory on your phone](phone.md#try-the-factory-on-your-phone).
 
-The page changes by itself as Features move, and keeps your Feature open, so you can leave it on. When your Tracker cannot be read, it keeps the last answer and says how old it is. When it cannot tell which items with the Go will not build, the list says so under Your move. It also says so when your Tracker cannot list what waits on you. The page then says that nothing **is known to** need you, as there may be more.
+The page changes by itself as Features move, and keeps your Feature open, so you can leave it on. When your Tracker cannot be read, it keeps the last answer and says how old it is. With no answer yet to keep, the groups say **could not be read**, and the page says why. When it cannot tell which items with the Go will not build, the list says so under Your move. It also says so when your Tracker cannot list what waits on you. The page then says that nothing **is known to** need you, as there may be more.
+
+**When [`nightjar ui`](reference/cli.md#nightjar-ui) stops**, the page keeps what it last knew, and a press opens nothing. After about 2 seconds, a line under the headline says that the page lost it, and at what time it last heard from it. Start it again in your repo. The page connects by itself, and the line goes away.
 
 The factory always has the colours of Dusk 2, and follows the theme you chose.
 

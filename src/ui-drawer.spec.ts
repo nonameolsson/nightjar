@@ -366,7 +366,7 @@ describe('the steps of the box', () => {
 		question: 'comment:1'
 	} as const;
 	// #5's draft was handed back over a Review question and a Tripwire, and conflicts with its base; the page takes calls and gives the Go where `writes`
-	const handed = async (writes: boolean) => {
+	const handed = async (writes: boolean, files = ['package.json']) => {
 		const host = new FakeCodeHost();
 		host.setConflict(await drafted(host, '5'), 'yes');
 		statusFile().happened({
@@ -388,7 +388,7 @@ describe('the steps of the box', () => {
 			],
 			steps: [
 				{ cause: 'review', issues: [0, 1] },
-				{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] }
+				{ cause: 'tripwire', tripwires: files.map((file) => ({ file, content: 'abc' })) }
 			]
 		});
 		const t = tracker();
@@ -431,6 +431,21 @@ describe('the steps of the box', () => {
 		const takes = await handed(true);
 		expect(takes).toContain('data-tripwire-call="keep" data-file="package.json"');
 		expect(takes).toContain('data-call-said="/features/5/tripwire"');
+		// each of two files has its own line, right under its own buttons
+		const two = await handed(true, ['package.json', 'tsconfig.json']);
+		expect(
+			[...two.matchAll(/<div class="dfile">.*?<\/p><\/div>/g)].map(([file]) =>
+				[...file.matchAll(/data-(tripwire-call|call-said)="[^"]*" data-file="([^"]*)"/g)].map((m) =>
+					m.slice(1)
+				)
+			)
+		).toEqual(
+			['package.json', 'tsconfig.json'].map((file) => [
+				['tripwire-call', file],
+				['tripwire-call', file],
+				['call-said', file]
+			])
+		);
 		const reads = await handed(false);
 		expect(reads).not.toContain('data-tripwire-call');
 		expect(reads).toContain('name the file in the Feature, which lifts its Tripwire');
