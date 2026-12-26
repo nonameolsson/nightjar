@@ -10,6 +10,8 @@ import {
 	realpathSync,
 	renameSync,
 	rmSync,
+	statSync,
+	utimesSync,
 	writeFileSync
 } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -417,6 +419,10 @@ export interface Worktree {
 	// Everything in the worktree now, committed or not, as an opaque mark `restore` goes back to; a try of a fix round starts from what the build left, which no commit holds.
 	snapshot(): Promise<string>;
 	restore(mark: string): Promise<void>;
+	// One id for every file in the worktree now, committed or not, but those git ignores: the same files give the same id, whatever commits hold them. It leaves what is staged as it is, as a check may read that.
+	fingerprint(): Promise<string>;
+	// The commit the head commit was made on, when the head is Nightjar's own commit of the files `files` (a `fingerprint`). Null for any other head: a merge, a commit with no change in it, one of other files, or one with no trailer of Nightjar's.
+	committedOn(files: string): Promise<string | null>;
 	// Throws away what a Step left, keeping nothing: the Step is listed as not done.
 	revert(before: string): Promise<void>;
 	// Keeps what the session left on a side branch, which it names; null when it left nothing.
@@ -870,6 +876,38 @@ export class GitWorktree implements Worktree {
 	async snapshot(): Promise<string> {
 		await this.git(['add', '-A']);
 		return (await this.git(['write-tree'])).trim();
+	}
+
+	// Git's own tree of the files, as `snapshot` makes, but in an index of its own beside the worktree's.
+	async fingerprint(): Promise<string> {
+		const pathOf = async (name: string) =>
+			resolve(this.at.folder, (await this.git(['rev-parse', '--git-path', name])).trim());
+		const index = await pathOf('index');
+		const own = await pathOf('nightjar-index');
+		if (existsSync(index)) {
+			// a copy, so git reads again only the files that changed since it was written
+			copyFileSync(index, own);
+			// git takes a file as unchanged by its size and time, and reads one again when the index is no newer than it; the copy keeps the index's age, to the second before, so an edit made just after the index was written is still seen
+			const wrote = Math.floor(statSync(index).mtimeMs / 1000);
+			utimesSync(own, wrote, wrote);
+		}
+		try {
+			const apart = new GitWorktree(this.at, { ...this.env, GIT_INDEX_FILE: own });
+			return await apart.snapshot();
+		} finally {
+			rmSync(own, { force: true });
+		}
+	}
+
+	async committedOn(files: string): Promise<string | null> {
+		const heads = (await this.git(['rev-list', '--parents', '-n', '1', 'HEAD'])).trim().split(' ');
+		const [, parent] = heads;
+		if (parent === undefined || heads.length > 2) return null;
+		const trees = await this.git(['rev-parse', 'HEAD^{tree}', `${parent}^{tree}`]);
+		const [now, before] = trees.trim().split('\n');
+		if (now !== files || before === files) return null;
+		const trailers = [...(await this.headTrailers()).keys()];
+		return trailers.some((key) => key.startsWith(TRAILER_PREFIX)) ? parent : null;
 	}
 
 	// The commit a pending merge is merging in, or null when none is pending.

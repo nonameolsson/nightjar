@@ -237,7 +237,7 @@ The GitHub App, owned by a person or their organization, that Nightjar acts thro
 _Avoid_: bot, bot account, Nightjar account, machine user
 
 **Check**:
-The repo's own command, `check` in `factory.json`, that Nightjar runs outside the sandbox after each piece of work. A red one gets **Fix rounds**.
+The repo's own command, `check` in `factory.json`, that Nightjar runs outside the sandbox after each piece of work. A red one gets **Fix rounds**. It is skipped, and the work counts as green, when no file changed since the build's last green one (ADR 0070).
 _Avoid_: CI, tests, gate (the gate is how its output is read)
 
 **Quick round**:

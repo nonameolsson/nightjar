@@ -6094,6 +6094,10 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		},
 		// The repo's check on work no Session has changed yet: a merge that stopped on no conflict.
 		check: () => checks.run({ run: 'work', ticket: null, session, forTicket: false }),
+		// `setup` ran in the worktree, so the round's next check runs.
+		setupRan: () => {
+			checks.setupRan();
+		},
 		// The quick command and the repo's check with their usual rounds, in the round's Session, within what is left of its dollars and minutes; `check` is its result when it already ran on the work as it stands, left out when a Session has just changed it.
 		fixRounds: (spent: number, check: CheckResult | undefined, of: Fixing) =>
 			fixUntilGreen(
@@ -6452,6 +6456,7 @@ async function resolveMerge(
 	// a merge that took in a changed lock file, `.nvmrc` or `mise.toml` leaves the install behind it, and the check would run over the old one, which no fix round in the sandbox can mend: setup runs again first
 	const setUp = async (usd: number): Promise<ConflictFixRound | null> => {
 		const ran = await ensureSetUp(deps, setup, tree, feature.id, o.note);
+		if (ran !== null) r.setupRan();
 		if (ran === null || ran.ok) return null;
 		return gaveUp(
 			`the setup command \`${ran.command}\` could not run again after the merge, since ${ran.again ?? 'the worktree was never set up'}`,

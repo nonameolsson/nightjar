@@ -270,6 +270,15 @@ describe('decisionText', () => {
 			],
 			[
 				{
+					kind: 'check',
+					run: 'work',
+					end: 'green',
+					skipped: 'no file changed since it last passed'
+				},
+				'Check: skipped, as no file changed since it last passed'
+			],
+			[
+				{
 					kind: 'proof',
 					base: 'abc1234def',
 					proven: 1,

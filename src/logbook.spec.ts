@@ -94,7 +94,7 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		expect(logbook.read('1')).toEqual([again]);
 	});
 
-	it('gives back a check with how it ended and its length, and a Base run with a length or, as one from before had, none', () => {
+	it('gives back a check with how it ended and its length, or why it was skipped, and a Base run with a length or, as one from before had, none', () => {
 		const logbook = make();
 		const place = { at: at(6), feature: '1', ticket: '2', session: 'session-1' };
 		const check: LogbookEntry = {
@@ -114,8 +114,15 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 			shared: false
 		};
 		const timed: LogbookEntry = { ...before, durationMs: 310_000 };
-		for (const entry of [check, before, timed]) logbook.write(entry);
-		expect(logbook.read('1')).toEqual([check, before, timed]);
+		const skipped: LogbookEntry = {
+			...place,
+			kind: 'check',
+			run: 'work',
+			end: 'green',
+			skipped: 'no file changed since it last passed'
+		};
+		for (const entry of [check, before, timed, skipped]) logbook.write(entry);
+		expect(logbook.read('1')).toEqual([check, before, timed, skipped]);
 	});
 
 	it('gives back an owed write with the Status note it would make, and the paid entry that clears it', () => {

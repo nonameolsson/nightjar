@@ -98,15 +98,16 @@ export const inChange = (test: string, changed: ReadonlySet<string>): boolean =>
 };
 
 // The check on a piece of work. A Ticket's own (its build and fix rounds, and a Step after it) or a Step after all Tickets that runs before the Workflow's `changelog` Step (`ticketCheck`) gets the mark that tells the repo's check no Step has yet written the Feature's Changelog entry (src/ticket-check.ts).
+const checkedWork = (o: FixWork, run: CheckedWork['run']): CheckedWork => ({
+	run,
+	ticket: o.ticket,
+	session: o.sessionId,
+	forTicket:
+		o.ticketCheck === true || (o.ticket !== null && (o.of.kind === 'build' || o.of.kind === 'step'))
+});
+
 const checkWork = (ctx: FixContext, o: FixWork, run: CheckedWork['run']): Promise<CheckResult> =>
-	ctx.checks.run({
-		run,
-		ticket: o.ticket,
-		session: o.sessionId,
-		forTicket:
-			o.ticketCheck === true ||
-			(o.ticket !== null && (o.of.kind === 'build' || o.of.kind === 'step'))
-	});
+	ctx.checks.run(checkedWork(o, run));
 
 // A red check that names no failing test, before any fix round, when the repo has a `setup` command: setup runs again in the worktree, outside the sandbox, and then the check. A check that fails on dependencies that are missing or half installed fails before it names a test, and the same way whatever the Feature's code holds, and no fix round can mend it, as a Session has no network. Nightjar matches no error text: the rerun's result tells the worktree's fault from the code's. A green check is the worktree's fault mended and the fix rounds never run; a red one is the code's, and they go on as they always did. A check that names a failing test is the Flake re-run's and the Base run's to judge, one that fails for a missing package too. Once per run (`ctx.setupAgain`), none for a check that could not run, a repo with no `setup`, or a context with no run to count it in. The time counts toward the run's, as it passes on its clock, and no Session is charged. A setup that fails here is thrown as a SetupFailure, the machine's, before any fix round.
 async function rerunSetupFirst(
@@ -126,6 +127,7 @@ async function rerunSetupFirst(
 	// a stop by a person may come while either command runs, and ends the run: what it cut short is no fault
 	const stopped = () => setup.signal?.aborted === true;
 	const got = await deps.runSetup(command, tree.at.folder, envOf(setup));
+	ctx.checks.setupRan();
 	if (stopped()) return { check, halt: { kind: 'aborted' } };
 	if (!got.ok) {
 		ctx.note({ kind: 'setup', command, ok: false, again: 'check', ...at });
@@ -185,7 +187,7 @@ async function rerunBeforeFixing(
 	return { check: again, outside };
 }
 
-// What a check red only on Base failures ends as: passed, with no fix round.
+// What a check red only on Base failures ends as, and one skipped on files already green: passed, with no fix round.
 const GREEN: CheckResult = { ok: true, tail: '' };
 
 // The failing tests split by a Base run and the files the Feature's branch changes (docs/adr/0070): `red`, the Base failures, which the base fails too and which are outside those files; `own`, the rest, the Feature's; and `ownRed`, those of `own` the base fails too, which nothing excuses as they are inside those files. A test's timings do not tell two runs of it apart.
@@ -363,7 +365,7 @@ export const named = (check: CheckResult): boolean =>
 // The check's result on a piece of work that was halted before the check ran; no caller reads it, as each looks at the halt first.
 const NOT_RUN: CheckResult = { ok: false, tail: 'the check did not run' };
 
-// Fix rounds while the check fails, each in the session that built the work; `cap` is the most the whole piece of work may cost. After every Session the check follows (the work's own, and each fix round) factory.json's quickCheck runs first, a red one starting a Quick round in that Session and skipping the check that time; at most limits.quickRounds Quick rounds run on the whole piece of work, and none counts as a fix round. A `check` already run on the work is taken as it is; left out, the quick command and the check run first.
+// Fix rounds while the check fails, each in the session that built the work; `cap` is the most the whole piece of work may cost. After every Session the check follows (the work's own, and each fix round) factory.json's quickCheck runs first, a red one starting a Quick round in that Session and skipping the check that time; at most limits.quickRounds Quick rounds run on the whole piece of work, and none counts as a fix round. A Session that left every file as the build's last green check found it gets neither (src/branch-check.ts). A `check` already run on the work is taken as it is; left out, the quick command and the check run first.
 export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	const { deps, setup, tree } = ctx;
 	const { limits } = setup;
@@ -377,8 +379,9 @@ export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd
 	let quickRounds = o.resumed?.quickRounds ?? 0;
 	// the quick command's last output, when its Quick rounds left it red and the check ran anyway: the next fix round's report starts with it
 	let lead: string | undefined;
-	// the quick command and its Quick rounds, then the check
+	// the quick command and its Quick rounds, then the check; neither on files the build's last check already found green
 	const quickThenCheck = async (): Promise<{ check: CheckResult; halt?: Halt }> => {
+		if (await ctx.checks.skips(checkedWork(o, 'work'), o.name)) return { check: GREEN };
 		const quick = await quickUntilGreen(ctx, { ...o, spent }, quickRounds);
 		({ spent, rounds: quickRounds } = quick);
 		summaries.push(...quick.summaries);

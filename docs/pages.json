@@ -779,6 +779,7 @@
 		"the-base-run",
 		"the-flake-re-run",
 		"the-report-feature",
+		"when-nightjar-skips-the-check",
 		"when-the-check-is-red"
 	],
 	"retro": [

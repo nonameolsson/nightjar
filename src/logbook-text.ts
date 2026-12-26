@@ -241,10 +241,12 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 		}
 		case 'picked':
 			return { line: `Take ${String(entry.take)} picked: ${wonText(entry)}` };
-		case 'check':
-			return {
-				line: `${CHECK_RUN[entry.run]}: ${CHECK_END[entry.end]}, took ${elapsed(entry.durationMs)}`
-			};
+		case 'check': {
+			if (entry.skipped !== undefined)
+				return { line: `${CHECK_RUN[entry.run]}: skipped, as ${entry.skipped}` };
+			const took = entry.durationMs === undefined ? '' : `, took ${elapsed(entry.durationMs)}`;
+			return { line: `${CHECK_RUN[entry.run]}: ${CHECK_END[entry.end]}${took}` };
+		}
 		case 'checkRed':
 			return {
 				line: `Check red, so fix round ${String(entry.round)} of ${String(entry.rounds)}`,

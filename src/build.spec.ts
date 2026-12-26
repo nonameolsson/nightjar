@@ -6738,6 +6738,7 @@ describe('the cost split in the pull request', () => {
 		// the Step breaks the check, except after #3; its fix round puts it right
 		world.stepAgent = (req) => {
 			world.checkOk = req.ticket?.id === '3';
+			write(world, req.at.folder, `${req.step.name}-${req.ticket?.id ?? 'all'}.txt`);
 			return stepDone(req);
 		};
 		world.fixAgent = (req) => {
@@ -6776,6 +6777,7 @@ describe('the cost split in the pull request', () => {
 		// polish holds after its third round; its second breaks the check, which a fix round puts right
 		world.stepAgent = (req) => {
 			if (req.step.name !== 'polish') return stepDone(req);
+			write(world, req.at.folder, `polish-${String(req.round)}.txt`);
 			world.checkOk = req.round !== 2;
 			const costUsd = [4, 2, 2.5][req.round - 1] ?? 0;
 			return stepDone(req, { untilHolds: req.round === 3, costUsd });
@@ -17018,6 +17020,120 @@ describe('a Rate limit under --watch', () => {
 	});
 });
 
+// src/branch-check.spec.ts holds when a check is skipped; these hold that a build goes on from a skipped one as from a green one.
+describe('a check skipped on files already green', () => {
+	const both = (n: number) => Array.from({ length: n }, () => ['quick', 'check']).flat();
+	const skipped = (world: World) =>
+		world.logbook.all().flatMap((e) => (e.kind === 'check' && e.skipped !== undefined ? [e] : []));
+	// the Review asks for changes `times` times, and only the first Review round changes a file; each later one declines the issue
+	const roundsOf = (world: World, times: number) => {
+		let reviews = 0;
+		let rounds = 0;
+		world.reviewAgent = (req) => reviewed(req, (reviews += 1) <= times ? 'changes' : 'approve');
+		world.reviewRoundAgent = (req) => {
+			world.reviewRoundWrites = false;
+			return {
+				kind: 'fixed',
+				summary: 'Answered the Review.',
+				declined:
+					(rounds += 1) === 1
+						? []
+						: req.issues.map((issue) => ({ ...issue, reason: 'It is as asked.' })),
+				sessionId: req.sessionId,
+				costUsd: 2
+			};
+		};
+	};
+
+	it('runs neither command after a Review round that declined every issue, and the Review runs again', async () => {
+		const world = makeWorld();
+		roundsOf(world, 2);
+		const run = ran(world);
+		const said: string[] = [];
+		const got = await buildFeature(
+			{ ...run.deps, say: (line) => said.push(line) },
+			quickSetup(world),
+			'1'
+		);
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		// each Ticket's, and the first Review round's: the whole Feature's first check is never skipped
+		expect(run.order).toEqual(both(3));
+		expect(askedOf(world, 'review')).toHaveLength(3);
+		expect(skipped(world)).toMatchObject([
+			{
+				run: 'work',
+				end: 'green',
+				skipped: 'no file changed since it last passed',
+				session: askedOf(world, 'reviewRound')[1]?.sessionId
+			}
+		]);
+		expect(said.filter((line) => line.includes('the check is skipped'))).toHaveLength(1);
+		expect(world.host.reviews.at(-1)?.body).toContain('**Nightjar review: approve**');
+	});
+
+	it('runs neither command after a Step that changed no file, on a Ticket or on all of them', async () => {
+		const world = makeWorld();
+		const lint = { name: 'lint', prompt: 'lint it', point: 'afterEachTicket' } as const;
+		const polish = { name: 'polish', prompt: 'polish it', point: 'afterAllTickets' } as const;
+		const critique = { name: 'critique', prompt: 'look', point: 'afterAllTickets' } as const;
+		const feature = world.tracker.items.get('1');
+		if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+		world.stepAgent = (req) => {
+			if (req.step.name === 'polish') write(world, req.at.folder, 'polish.txt');
+			return stepDone(req);
+		};
+		const run = ran(world);
+		const got = await buildFeature(
+			run.deps,
+			quickSetup(world, { workflows: { w: { steps: [lint, polish, critique] } } }),
+			'1'
+		);
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		expect(askedOf(world, 'step').map((r) => r.step.name)).toEqual([
+			...['lint', 'lint'],
+			...['polish', 'critique']
+		]);
+		// each Ticket's, and polish's
+		expect(run.order).toEqual(both(3));
+		expect(skipped(world).map((e) => e.ticket)).toEqual(['2', '3', undefined]);
+	});
+
+	it('runs the first check of a new build on files the build before it left green', async () => {
+		const world = makeWorld();
+		roundsOf(world, 1);
+		const run = ran(world);
+		await buildFeature(run.deps, quickSetup(world), '1');
+		fromHere(world, run, []);
+		// the Review asks for changes again, and the new build's first round changes no file
+		world.reviewAgent = (req) =>
+			reviewed(req, askedOf(world, 'review').length === 1 ? 'changes' : 'approve');
+		await buildFeature(run.deps, quickSetup(world), '1');
+		expect(askedOf(world, 'reviewRound')).toHaveLength(1);
+		expect(run.order).toEqual(both(1));
+		expect(skipped(world)).toEqual([]);
+	});
+
+	it('still lists the flaky tests of a check that passed on its Flake re-run', async () => {
+		const world = makeWorld();
+		roundsOf(world, 2);
+		world.checkOutput = ' FAIL  src/other.spec.ts > other > works\nAssertionError: no';
+		const inner = deps(world);
+		let checks = 0;
+		const d: Deps = {
+			...inner,
+			// the first Review round's check is red, and its re-run green
+			runCheck: (command, cwd, env) => {
+				world.checkOk = (checks += 1) !== 3;
+				return inner.runCheck(command, cwd, env);
+			}
+		};
+		await buildFeature(d, setup(world), '1');
+		expect(checks).toBe(4);
+		expect(skipped(world)).toHaveLength(1);
+		expect(world.host.pulls[0]?.body).toContain('src/other.spec.ts > other > works');
+	});
+});
+
 describe('Takes', () => {
 	const branch = 'factory/1-one-escape';
 	const side = (k: number) => takeBranch(branch, '2', k);
@@ -17181,8 +17297,11 @@ describe('Takes', () => {
 			costUsd: 1
 		});
 		judgeNames(world, 2);
-		// Take 1 is green at once; Take 2 is red, and its fix round makes it green
-		await buildFeature(checksIn(deps(world), [true, false]), setup(world), '1');
+		// Take 1 is green at once; Take 2, which writes a file more, is red, and its fix round makes it green
+		const d = watched(world, checksIn(deps(world), [true, false]), (req, n) => {
+			if (n === 2) write(world, req.at.folder, 'extra.txt');
+		});
+		await buildFeature(d, setup(world), '1');
 		expect(takes(world).map((e) => [e.outcome, e.rounds])).toEqual([
 			['green', 0],
 			['green', 1]
@@ -17248,8 +17367,11 @@ describe('Takes', () => {
 		const world = makeWorld();
 		withTakes(world, 'opus, sonnet, haiku');
 		judgeNames(world, 3, 'It tests the escape as the criteria ask.\nTake 1 does not.');
-		// Take 1 is green after one fix round; Take 2 stays red through its 3; Take 3 is green
-		const d = checksIn(deps(world), [false, true, false, false, false, false, true]);
+		// Take 1 is green after one fix round; Take 2, which writes a file more, stays red through its 3; Take 3 is green
+		const ends = [false, true, false, false, false, false, true];
+		const d = watched(world, checksIn(deps(world), ends), (req, n) => {
+			if (n === 2) write(world, req.at.folder, 'extra.txt');
+		});
 		await buildFeature(d, setup(world), '1');
 		expect(takes(world).map((e) => [e.outcome, e.rounds])).toEqual([
 			['green', 1],

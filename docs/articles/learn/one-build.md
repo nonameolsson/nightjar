@@ -65,6 +65,8 @@ A Ticket gets a set number of fix rounds ([Limits](../limits.md)). They stop ear
 
 A **quick round** is a fix round for a faster command. Set `factory.json`'s [`quickCheck`](../reference/factory-json.md#quickcheck) to your typecheck or lint. Nightjar runs it before the check. When it is red, a quick round mends it, and the slower check waits. After a few quick rounds the check runs anyway ([Limits](../limits.md)).
 
+Work that changes no file since the last green check needs neither command, so [Nightjar skips both](../red-check.md#when-nightjar-skips-the-check).
+
 What a fix round is told about a red check, and what a quick round costs, are in [`quickCheck`](../configure.md#quickcheck-a-fast-check-first).
 
 ## One commit per Ticket

@@ -490,10 +490,14 @@ describe('setup again on a red check', () => {
 			checks: [redOn(OUTSIDE), GREEN, lint(1), GREEN, lint(1), GREEN],
 			setup: WITH_SETUP
 		});
+		// each piece of work after the first changes a file, so its check runs
+		const { folder } = ctx.tree.at;
 		await fixUntilGreen(ctx, WORK);
 		expect(setupsOf(world)).toEqual([]);
+		world.trees.write(folder, 'src/second.ts');
 		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ rounds: 0 });
 		expect(setupsOf(world)).toEqual(['npm ci']);
+		world.trees.write(folder, 'src/third.ts');
 		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ rounds: 1 });
 		expect(setupsOf(world)).toEqual(['npm ci']);
 	});
@@ -522,6 +526,106 @@ describe('setup again on a red check', () => {
 		expect(ran).toEqual(['work']);
 		expect(askedOf(world, 'fix')).toEqual([]);
 		expect(notes.at(-1)).toMatchObject({ kind: 'setup', ok: false, again: 'check' });
+	});
+});
+
+describe('work that leaves files already green', () => {
+	const REVIEW: FixWork = {
+		...WORK,
+		ticket: null,
+		name: '#1 Review round 1',
+		sessionId: 'review-1',
+		of: { kind: 'reviewRound' }
+	};
+	const FEEDBACK: FixWork = {
+		...WORK,
+		ticket: null,
+		name: '#1 Feedback round',
+		sessionId: 'feedback-1',
+		of: { kind: 'feedback' }
+	};
+
+	it.each([
+		['a Review round', REVIEW],
+		['a Feedback round', FEEDBACK]
+	])('ends %s as after a green check, with neither command run', async (_what, work) => {
+		const { world, ctx, ran, notes } = await fixing({
+			checks: [GREEN],
+			setup: { quickCheck: QUICK }
+		});
+		await fixUntilGreen(ctx, REVIEW);
+		await ctx.tree.commitReview(1, 'Fixed.', 'review-1');
+		expect(await fixUntilGreen(ctx, work)).toEqual({
+			check: { ok: true, tail: '' },
+			spent: 0,
+			summaries: [],
+			assumptions: [],
+			rounds: 0,
+			quickRounds: 0
+		});
+		expect(world.quicks).toHaveLength(1);
+		expect(ran).toEqual(['work']);
+		expect(notes.at(-1)).toEqual({
+			kind: 'check',
+			run: 'work',
+			end: 'green',
+			skipped: 'no file changed since it last passed',
+			session: work.sessionId
+		});
+	});
+
+	it('runs both commands for the whole Feature after a Ticket’s green check', async () => {
+		const { world, ctx, ran } = await fixing({
+			checks: [GREEN, GREEN],
+			setup: { quickCheck: QUICK }
+		});
+		await fixUntilGreen(ctx, WORK);
+		await fixUntilGreen(ctx, REVIEW);
+		expect(world.quicks).toHaveLength(2);
+		expect(ran).toEqual(['work', 'work']);
+	});
+
+	it('counts a check that passed on its Flake re-run as green, and never skips the re-run', async () => {
+		const { ctx, ran } = await fixing({ checks: [redOn(OUTSIDE), GREEN] });
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ flaky: [OUTSIDE] });
+		expect(ran).toEqual(['work', 'work']);
+		const again = await fixUntilGreen(ctx, WORK);
+		expect(again).toMatchObject({ check: { ok: true }, rounds: 0 });
+		// the first work named the flaky test already
+		expect(again).not.toHaveProperty('flaky');
+		expect(ran).toEqual(['work', 'work']);
+	});
+
+	it('runs the next check after a pass on Base failures alone', async () => {
+		const { ctx, ran } = await fixing({
+			checks: [redOn(OUTSIDE), redOn(OUTSIDE), redOn(OUTSIDE)],
+			base: redOn(OUTSIDE)
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ check: { ok: true }, base: {} });
+		expect(ran).toEqual(['work', 'work', 'base']);
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ check: { ok: true }, base: {} });
+		// red once more, on a test the base is now known to fail
+		expect(ran).toEqual(['work', 'work', 'base', 'work']);
+	});
+
+	it('never skips the repeat after setup, whose own green counts for the work after it', async () => {
+		const { world, ctx, ran } = await fixing({
+			checks: [lint(1), GREEN],
+			setup: { setupCommand: 'npm ci' }
+		});
+		await fixUntilGreen(ctx, WORK);
+		expect(world.setups).toHaveLength(1);
+		expect(ran).toEqual(['work', 'work']);
+		await fixUntilGreen(ctx, WORK);
+		expect(ran).toEqual(['work', 'work']);
+	});
+
+	it('runs the check after a fix round that changed no file, as the last one was red', async () => {
+		const { ctx, ran } = await fixing({ checks: [GREEN, lint(2), GREEN] });
+		await fixUntilGreen(ctx, WORK);
+		ctx.checks.setupRan();
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ rounds: 1 });
+		expect(ran).toEqual(['work', 'work', 'work']);
 	});
 });
 

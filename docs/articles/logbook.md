@@ -69,6 +69,12 @@ Flake re-run: green, took 6m 35s
 
 A check ends *green*, *red* or *could not run*. One you stopped has no line.
 
+When no file changed since the check last passed, Nightjar skips it. The line then says so in place of a length ([when it skips one](red-check.md#when-nightjar-skips-the-check)):
+
+```text
+Check: skipped, as no file changed since it last passed
+```
+
 The line for the check on your base branch, a *Base run*, says how long that took too. It says *shared* instead when another Ticket or build already ran it.
 
 Builds from before Nightjar logged this show no such lines.

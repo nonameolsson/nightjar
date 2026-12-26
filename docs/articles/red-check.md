@@ -1,6 +1,6 @@
 # When the check is red
 
-What Nightjar does when your repo's check fails, and what you do when the base branch is red.
+What Nightjar does when your repo's check fails, when it skips the check, and what you do when the base branch is red.
 
 A red check is not always the Feature's fault. Before Nightjar spends a fix round, it asks these questions, in this order:
 
@@ -56,6 +56,24 @@ A Feature with Base failures stays a draft: [`publish`](reference/factory-json.m
 Why it was built this way: [ADR 0029](../adr/0029-a-check-red-only-on-the-base-passes-and-the-base-is-run-to-tell.md). Why it excuses no test in a changed file: [ADR 0070](../adr/0070-a-check-is-skipped-on-files-already-green-and-a-known-red-base-excuses-less.md).
 
 </details>
+
+## When Nightjar skips the check
+
+A Session can end with every file as the last green check found it. A Review round that declines every issue is one. Nightjar then runs neither [`quickCheck`](reference/factory-json.md#quickcheck) nor the [`check`](reference/factory-json.md#check), and goes on as after a green one. The terminal and the [Logbook](logbook.md#what-each-check-did) say so.
+
+Both commands run again when any of these is true:
+
+- A file was added, changed or removed. A file git ignores does not count.
+- Someone made a commit, or the base branch was merged in. Nightjar's own commit of the checked work does not count.
+- The last check was red, or passed only on Base failures.
+- [`setup`](reference/factory-json.md#setup) ran.
+- The `check` command is another one.
+- The last green check was on a Ticket and this one is on the whole Feature, or the other way round.
+- The build is new, or Nightjar started again.
+
+Three checks always run: the repeat after `setup`, the Flake re-run, and the check on a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) whose merge had no conflict.
+
+Why: [ADR 0070](../adr/0070-a-check-is-skipped-on-files-already-green-and-a-known-red-base-excuses-less.md).
 
 ## The report Feature
 

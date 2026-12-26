@@ -737,6 +737,21 @@ entry('264', 57, {
 	],
 	session: 's-264-r1'
 });
+// the Review round's check, and one skipped after a Session that changed no file since
+entry('264', 50, {
+	kind: 'check',
+	run: 'work',
+	end: 'green',
+	durationMs: 80_000,
+	session: 's-264-rr'
+});
+entry('264', 49, {
+	kind: 'check',
+	run: 'work',
+	end: 'green',
+	skipped: 'no file changed since it last passed',
+	session: 's-264-rr'
+});
 entry('264', 45, {
 	kind: 'review',
 	verdict: 'changes',

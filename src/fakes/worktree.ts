@@ -6,6 +6,7 @@ import {
 	PULL_FIX_TRAILER,
 	SETUP_INPUTS,
 	BASE_WORKTREE,
+	TRAILER_PREFIX,
 	attemptBranch,
 	baseMergeCommitMessage,
 	catchUpCommitMessage,
@@ -431,6 +432,32 @@ class MemoryWorktree implements Worktree {
 	restore(mark: string) {
 		this.folder.dirty = new Map(Dirty.parse(JSON.parse(mark)));
 		return Promise.resolve();
+	}
+
+	// Every file as `commits`, and then what is written and not committed in `dirty`, leave it, in one text.
+	private filesAt(commits: readonly Commit[], dirty: ReadonlyMap<string, string>): string {
+		const now = this.onBase();
+		for (const c of commits) {
+			for (const [file, text] of c.files) now.set(file, text);
+			for (const file of c.deletes ?? []) now.delete(file);
+		}
+		for (const [file, text] of dirty) now.set(file, text);
+		return JSON.stringify([...now].sort(([a], [b]) => (a < b ? -1 : 1)));
+	}
+
+	fingerprint = () => Promise.resolve(this.filesAt(this.folder.commits, this.folder.dirty));
+
+	committedOn(files: string) {
+		const { commits } = this.folder;
+		const head = commits.at(-1);
+		const before = commits.slice(0, -1);
+		const own =
+			head !== undefined &&
+			head.mergedBase === undefined &&
+			[...trailersOf(head.message).keys()].some((key) => key.startsWith(TRAILER_PREFIX)) &&
+			this.filesAt(commits, new Map()) === files &&
+			this.filesAt(before, new Map()) !== files;
+		return Promise.resolve(own ? String(before.length) : null);
 	}
 
 	revert(before: string) {
