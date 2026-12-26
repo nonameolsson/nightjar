@@ -8,7 +8,7 @@
 		"type": "github"
 	},
 	"check": "npm run check",
-	"quickCheck": "npm run quick",
+	"quickCheck": "npm run quick:fix",
 	"allowedCommands": [
 		"npm run check",
 		"npm test",
@@ -18,6 +18,7 @@
 		"npm run typecheck",
 		"npm run lint",
 		"npm run quick",
+		"npm run quick:fix",
 		"npm run pages",
 		"git mv *",
 		"git rm *"
