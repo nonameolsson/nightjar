@@ -41,10 +41,11 @@ export const fault = (lead: Html, caught: unknown): Html =>
 export const originHtml = (id: Html, set: boolean, by: Html, aside: string): Html =>
 	html`<span class="set-by" id="${id}"><span class="set-origin" data-origin="${set ? 'set' : 'default'}">${by}</span> <span class="set-default">${escape(aside)}</span></span>`;
 
-// A form's foot: what Save would change, what the last press did, and Save. `part` starts the ids, `undo` adds the button that puts a save back.
-export function saveBar(part: 'set' | 'repo', save: Html, undo: boolean): Html {
-	const back = undo
-		? html`<button type="button" class="fact" data-set-undo hidden>Undo</button>`
-		: html``;
+// A form's foot: what Save would change, what the last press did, and Save. `part` starts the ids. Beside Save, `undo` puts a save back and `discard` drops what is not saved.
+export function saveBar(part: 'set' | 'repo', save: Html, beside: 'undo' | 'discard'): Html {
+	const back =
+		beside === 'undo'
+			? html`<button type="button" class="fact" data-set-undo hidden>Undo</button>`
+			: html`<button type="button" class="fact" data-set-discard hidden>Discard changes</button>`;
 	return html`<div class="set-save"><div class="set-words"><div id="${part}-changes"><p data-set-none>No unsaved changes.</p><button type="button" class="fact" data-set-more aria-expanded="false" aria-controls="${part}-list" hidden></button><ul id="${part}-list" data-set-changes aria-label="What Save changes" hidden></ul></div><p class="set-said" role="status" data-set-said></p><button type="button" class="fact" data-set-reload hidden>Reload</button></div><div class="set-acts">${back}<button type="submit" class="fact" data-set-save aria-describedby="${part}-changes" disabled>${save}</button></div></div>`;
 }

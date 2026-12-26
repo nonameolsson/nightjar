@@ -252,14 +252,14 @@ If you cannot save:
 **Repo settings** are what your [`factory.json`](configure.md) sets for everyone who works in the repo. A change to them is reviewed like any code, so the page saves it as a draft pull request.
 
 1. Change the fields you want. Clear a field to take the key out of the file.
-2. Read the list of changes beside **Save as a draft pull request**.
-3. Press it. The page then links to the pull request, which lists each key with its old and new value.
+2. Read the list of changes beside **Save as a draft pull request**. To drop them all, press **Discard changes**.
+3. Press **Save as a draft pull request**. The page then links to the pull request, which lists each key with its old and new value.
 4. Review the pull request and merge it.
 5. Pull in the checkout Nightjar runs in, and restart a running Nightjar.
 
 Your checkout stays as it is: its branch, its files and what you have staged. The change is made from your base branch, on a new branch that starts with `nightjar-settings/`. Nightjar never fixes, publishes or builds on that pull request.
 
-**To change more while the pull request is open**, use the same fields. They now show the pull request's values, and the button reads **Save to pull request #7**. Each save adds one commit to it and opens no other. The list in its description then holds every key that differs from your base branch. A key you put back leaves the list, and what you wrote around the list stays.
+**To change more while the pull request is open**, use the same fields. They now show the pull request's values, and the button reads **Save to pull request #7**. A value the pull request changes says "changed in #7", with your base branch's value beside it. Each save adds one commit to it and opens no other. The list in its description then holds every key that differs from your base branch. A key you put back leaves the list, and what you wrote around the list stays.
 
 **After the merge**, the page says "Merged, not in use here yet" with the two steps left: pull, and restart a running Nightjar. A run reads `factory.json` from its checkout, so the new values count only then. The page does neither step for you. The note goes away once your checkout holds the new values.
 
@@ -278,8 +278,9 @@ If you cannot save:
 
 - **Someone else pushed to the settings pull request.** Nightjar never writes over their work, so the page links to the pull request and has no fields. Go on there, or merge or close it first. A push that comes in while you save counts too: nothing of yours is pushed.
 - **The page cannot read the pull request's branch.** It shows what git said. Reload the page to try again.
+- **The Code host does not answer.** The page says so, and shows the pull request as it last read it. Reload the page to try again.
 - **A value is not allowed.** The reason shows under its field.
-- **The base branch has another value than the page.** Pull first, press **Reload**, then make your change again.
+- **The base branch has another value than the page.** Pull first, press **Reload**, then make your change again. A reload drops the changes you had not saved.
 - **The open pull request has another value than the page.** Press **Reload**, then make your change again.
 - **The push or the pull request is refused.** The page shows what git or your Code host said. If the branch was pushed first, the page names it, so you can open the pull request yourself.
 - **You are on your phone.** Repo settings are read-only there, as they hold the commands Nightjar runs ([What your phone can change](phone.md#what-your-phone-can-change)).

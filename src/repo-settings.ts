@@ -110,6 +110,9 @@ export interface OurSettings {
 	// factory.json as parsed on its branch, and on the base branch
 	readonly file: unknown;
 	readonly base: unknown;
+	// the base branch's name, and what merging the pull request changes on it, `was` being its value there
+	readonly baseName: string;
+	readonly changes: readonly RepoChange[];
 }
 
 // The open settings pull request as the page draws it: `theirs` holds a commit someone else pushed, and `unread` could not be read from git, so neither is saved to.
@@ -449,7 +452,14 @@ async function saveIn(
 	const listed = changesOf(fork, tip, after);
 	const list = listOf(listed, base);
 	const landed = { changes: listed, branch: into?.branch ?? branchAt(now()) };
-	const ours = (pull: Pull): OurSettings => ({ kind: 'ours', pull, file: after, base: tip });
+	const ours = (pull: Pull): OurSettings => ({
+		kind: 'ours',
+		pull,
+		file: after,
+		base: tip,
+		baseName: base,
+		changes: listed
+	});
 	if (into !== null) {
 		const { pull, branch } = into;
 		if (!(await pushOnto(host, folder, branch, env))) return { kind: 'theirs', pull };
@@ -595,15 +605,16 @@ export class SettingsPulls {
 	private async read({ pull, branch }: Listed, host: SettingsHost): Promise<OpenSettings> {
 		const { root, env } = this.o;
 		try {
-			const read = await readBranch(root, await baseOf(root, env), branch, env);
+			const baseName = await baseOf(root, env);
+			const read = await readBranch(root, baseName, branch, env);
 			const file = parsed(read.text);
-			if (file !== undefined && host.pullState !== undefined)
-				this.keep(pull, changesOf(read.fork, read.tip, file));
+			const changes = file === undefined ? [] : changesOf(read.fork, read.tip, file);
+			if (file !== undefined && host.pullState !== undefined) this.keep(pull, changes);
 			if (!read.ours) return { kind: 'theirs', pull };
 			const edit = editConfigText(read.text ?? '', []);
 			return 'faults' in edit
 				? { kind: 'unread', pull, why: edit.faults.map((f) => f.text).join('; ') }
-				: { kind: 'ours', pull, file, base: read.tip };
+				: { kind: 'ours', pull, file, base: read.tip, baseName, changes };
 		} catch (fault) {
 			return { kind: 'unread', pull, why: why(fault) };
 		}

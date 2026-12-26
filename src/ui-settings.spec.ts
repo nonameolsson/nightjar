@@ -11,6 +11,7 @@ import { configJsonSchema } from './config.js';
 import { ownLogin } from './fakes/login.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { loadPersonConfig, PERSON_KEYS, personConfigMark } from './person-config.js';
+import { REPO_KEYS } from './repo-settings.js';
 import { StatusFile, statusPath } from './status.js';
 import { settingsPage, startUi, workflowsPage, type Ui } from './ui.js';
 import {
@@ -740,15 +741,11 @@ describe('what the run going says beside Your settings', () => {
 });
 
 describe('Repo settings', () => {
-	it('lists the keys factory.json sets, with their values and the schema’s descriptions, Workflows linking to the Workflows page', () => {
+	it('lists the simple keys by name, then the others factory.json sets, with their values and the schema’s descriptions, Workflows linking to the Workflows page', () => {
 		const doc = page();
-		expect(keysOf(doc, 'repo-settings')).toEqual([
-			'tracker',
-			'codeHost',
-			'check',
-			'allowedCommands',
-			'workflows'
-		]);
+		const keys = keysOf(doc, 'repo-settings');
+		expect([...keys].sort()).toEqual([...REPO_KEYS, 'tracker', 'codeHost', 'workflows'].sort());
+		expect(keys.slice(-3)).toEqual(['tracker', 'codeHost', 'workflows']);
 		const schema = z
 			.looseObject({
 				properties: z.record(z.string(), z.looseObject({ description: z.string().optional() }))
@@ -756,12 +753,13 @@ describe('Repo settings', () => {
 			.parse(configJsonSchema());
 		// the description's backticks and bold are drawn, so its words are compared without them
 		const words = (text: string) => text.replace(/`|\*\*/g, '');
-		for (const key of keysOf(doc, 'repo-settings')) {
+		// a key inside an object has its own words in the schema, which the form's specs hold
+		for (const key of keys.filter((k) => !k?.includes('.'))) {
 			expect(rowOf(doc, key ?? '')?.querySelector('.set-about')?.textContent, key ?? '').toBe(
 				words(schema.properties[key ?? '']?.description ?? 'no description')
 			);
 		}
-		expect(valueOf(doc, 'check')).toBe('npm test');
+		expect(valueOf(doc, 'check')).toContain('npm test');
 		expect(valueOf(doc, 'tracker')).toContain('"repo": "o/app"');
 		const link = rowOf(doc, 'workflows')?.querySelector('a');
 		expect(link?.getAttribute('href')).toBe('/workflows');
@@ -856,7 +854,7 @@ describe('GET /settings', () => {
 		writeFactory(JSON.stringify({ ...FACTORY, check: 'make check' }));
 		const doc = await get();
 		expect(originOf(doc, 'parallel')).toBe('set by you');
-		expect(valueOf(doc, 'check')).toBe('make check');
+		expect(valueOf(doc, 'check')).toContain('make check');
 	});
 
 	it('saves a post to /settings/person, and refuses one from another site and one too long', async () => {

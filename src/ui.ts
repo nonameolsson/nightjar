@@ -7165,17 +7165,18 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			});
 		});
 	};
-	// The settings pull requests as the page is drawn. While the Code host or origin fails or is slow, the page is drawn as they last stood: a save asks again, and goes by what it hears then.
-	const settingsPullsNow = async (): Promise<SettingsStand> => {
+	// The settings pull requests as the page is drawn. While the Code host or origin fails or is slow, the page is drawn as they last stood, and says so: a save asks again, and goes by what it hears then.
+	const settingsPullsNow = async (): Promise<SettingsStand & Pick<RepoState, 'unasked'>> => {
 		if (settingsPulls === null) return { open: null, merged: [] };
 		let timer: NodeJS.Timeout | undefined;
 		const late = new Promise<null>((done) => {
 			timer = setTimeout(() => done(null), SETTINGS_PULL_WAIT_MS);
 		});
 		try {
-			return (await Promise.race([settingsPulls.stand(), late])) ?? settingsPulls.seen;
-		} catch {
-			return settingsPulls.seen;
+			const stand = await Promise.race([settingsPulls.stand(), late]);
+			return stand ?? { ...settingsPulls.seen, unasked: {} };
+		} catch (caught) {
+			return { ...settingsPulls.seen, unasked: { why: why(caught) } };
 		} finally {
 			clearTimeout(timer);
 		}

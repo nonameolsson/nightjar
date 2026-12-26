@@ -1,13 +1,17 @@
 // The Settings page's two forms (docs/adr/0067): Your settings (`yourSettings` in src/ui-settings.ts) and Repo settings (`repoForm` in src/ui-repo-settings.ts). Nothing is saved while the person types: each form lists what its Save would change, old and new, and one press of Save posts the changed keys. What the schema refuses is said beside its field.
 // Your settings post with the mark of the file the page was drawn from, so a file changed since is left as it is. The answer brings the rows drawn again and the values that undo the save, which Undo posts the same way.
-// Repo settings post each value beside the one the page showed, and the answer brings the part drawn again: the link to the pull request, and the form over its branch, which the next save goes into.
+// Repo settings post each value beside the one the page showed, and the answer brings the part drawn again: the link to the pull request, and the form over its branch, which the next save goes into. What was typed while the save ran stays.
 type SettingValue = string | number | boolean | null | readonly string[];
 type SettingField = HTMLInputElement | HTMLTextAreaElement;
+// a change's words, with a command apart to be set as code
+type SettingPiece = string | { readonly code: string };
 interface SettingChange {
 	readonly key: string;
 	readonly label: string;
 	// the change in words: `$60 → $80`
 	readonly said: string;
+	// the same words with each command apart
+	readonly pieces: readonly SettingPiece[];
 	// the same the other way round, for an Undo
 	readonly back: string;
 	readonly was: SettingValue;
@@ -62,15 +66,29 @@ function setNow(field: SettingField): SettingValue {
 	return field.dataset.kind === 'number' && Number.isFinite(n) ? n : text;
 }
 
-// What a list gains and loses, as the whole of it twice would hide the one line that changed
-function setListSaid(was: readonly string[], now: readonly string[]): string {
-	const added = now.filter((item) => !was.includes(item));
-	const gone = was.filter((item) => !now.includes(item));
-	const parts = [
-		...(added.length === 0 ? [] : [`added ${added.join(', ')}`]),
-		...(gone.length === 0 ? [] : [`removed ${gone.join(', ')}`])
+const setWords = (pieces: readonly SettingPiece[]): string =>
+	pieces.map((piece) => (typeof piece === 'string' ? piece : piece.code)).join('');
+
+// What a list of commands gains and loses, as the whole of it twice would hide the one line that changed
+function setListSaid(was: readonly string[], now: readonly string[]): SettingPiece[] {
+	const each = (head: string, items: readonly string[]): SettingPiece[] =>
+		items.flatMap((item, i) => [i === 0 ? head : ', ', { code: item }]);
+	const added = each(
+		'added ',
+		now.filter((item) => !was.includes(item))
+	);
+	const gone = each(
+		'removed ',
+		was.filter((item) => !now.includes(item))
+	);
+	if (added.length > 0 || gone.length > 0)
+		return [...added, ...(added.length > 0 && gone.length > 0 ? ['; '] : []), ...gone];
+	const sorted = (list: readonly string[]) => JSON.stringify([...list].sort());
+	return [
+		sorted(was) === sorted(now)
+			? 'the same commands, in another order'
+			: 'a repeated command added or removed'
 	];
-	return parts.length === 0 ? 'the same in another order or number' : parts.join('; ');
 }
 
 function setChange(field: SettingField): SettingChange[] {
@@ -81,7 +99,9 @@ function setChange(field: SettingField): SettingChange[] {
 	const change = { key: field.name, label, was, value };
 	if (setIsList(value)) {
 		const before = setIsList(was) ? was : [];
-		return [{ ...change, said: setListSaid(before, value), back: setListSaid(value, before) }];
+		const pieces = setListSaid(before, value);
+		const back = setWords(setListSaid(value, before));
+		return [{ ...change, pieces, said: setWords(pieces), back }];
 	}
 	const words = (v: SettingValue, silent: string) =>
 		v === null || typeof v === 'object' ? silent : settingText(v, unit);
@@ -89,8 +109,12 @@ function setChange(field: SettingField): SettingChange[] {
 	// a key the file must set has no default to fall back to
 	const to = words(value, fallback === '' ? 'nothing' : `${fallback} (default)`);
 	const by = field.form?.dataset.setForm === 'person' ? 'you' : 'the repo';
-	const said = to === from ? `${to} (set by ${by})` : to;
-	return [{ ...change, said: `${from} → ${said}`, back: `${said} → ${from}` }];
+	const note = to === from ? ` (set by ${by})` : '';
+	// a command is code; the words that stand for a default or for nothing are not
+	const piece = (v: SettingValue, text: string): SettingPiece =>
+		field.dataset.code !== undefined && typeof v === 'string' ? { code: text } : text;
+	const pieces = [piece(was, from), ' → ', piece(value, to), note];
+	return [{ ...change, pieces, said: setWords(pieces), back: `${to}${note} → ${from}` }];
 }
 
 // The keys of an object in the server's JSON answer, none where it is no object
@@ -101,6 +125,22 @@ interface SettingForm {
 	readonly form: HTMLFormElement;
 	readonly fields: () => SettingField[];
 	readonly fit: () => void;
+	readonly tell: (text: string, ok: boolean) => void;
+}
+
+// A link to the pull request a refusal speaks of, after its words
+function setPullLink(after: HTMLElement, url: string): void {
+	const link = document.createElement('a');
+	link.className = 'ext';
+	link.href = url;
+	link.target = '_blank';
+	link.rel = 'noreferrer noopener';
+	link.dataset.place = 'pull';
+	const tab = document.createElement('span');
+	tab.className = 'sr';
+	tab.textContent = ' (opens in a new tab)';
+	link.append('Open the pull request', tab);
+	after.append(' ', link);
 }
 
 function setUp(form: HTMLFormElement): SettingForm {
@@ -154,11 +194,17 @@ function setUp(form: HTMLFormElement): SettingForm {
 		const now = changes();
 		const list = find('[data-set-changes]');
 		list?.replaceChildren(
-			...now.map(({ label, said }) => {
+			...now.map(({ label, pieces }) => {
 				const line = document.createElement('li');
 				const name = document.createElement('b');
 				name.textContent = label;
-				line.append(name, ` ${said}`);
+				const words = pieces.map((piece) => {
+					if (typeof piece === 'string') return piece;
+					const code = document.createElement('code');
+					code.textContent = piece.code;
+					return code;
+				});
+				line.append(name, ' ', ...words);
 				return line;
 			})
 		);
@@ -181,6 +227,11 @@ function setUp(form: HTMLFormElement): SettingForm {
 		if (back) {
 			back.hidden = undo === null;
 			back.setAttribute('aria-disabled', String(busy));
+		}
+		const discard = button('button[data-set-discard]');
+		if (discard) {
+			discard.hidden = now.length === 0;
+			discard.setAttribute('aria-disabled', String(busy));
 		}
 	};
 
@@ -252,9 +303,15 @@ function setUp(form: HTMLFormElement): SettingForm {
 					`${failed}: ${typeof why === 'string' ? why : `the page answered ${String(res.status)}`}`,
 					false
 				);
-				// the file moved under the page, and only a reload shows what it holds now
+				const url = answer.get('url');
+				const line = find('[data-set-said]');
+				if (line && typeof url === 'string' && /^https?:\/\//i.test(url)) setPullLink(line, url);
+				// the file moved under the page, and only a reload shows what it holds now; Repo settings' answer says whether one helps
 				const reload = button('button[data-set-reload]');
-				if (reload) reload.hidden = res.status !== 409;
+				const helps = person ? res.status === 409 : answer.get('reload') === true;
+				if (reload) reload.hidden = !helps;
+				const words = find('.set-words');
+				if (words) words.scrollTop = words.scrollHeight;
 				fit();
 			}
 		} catch {
@@ -296,12 +353,48 @@ function setUp(form: HTMLFormElement): SettingForm {
 		const part = saved?.get('part');
 		const whole = form.closest<HTMLElement>('[data-set-part]');
 		if (typeof part !== 'string' || whole === null) return;
+		// the fields stay live while the save runs: what differs from what was sent was typed since
+		const sent = new Map(now.map(({ key, value }) => [key, value]));
+		const typed = fields()
+			.filter((f) => {
+				const known = sent.has(f.name) ? (sent.get(f.name) ?? null) : setWas(f);
+				return !setSame(setNow(f), known);
+			})
+			.map((f) => ({ name: f.name, text: f.value, on: setIsOn(f) }));
+		const active = document.activeElement;
+		const at = isSetField(active) && form.contains(active) ? active.id : '';
 		whole.innerHTML = part;
 		// the form drawn again is over the pull request's branch, for the next save
 		const next = whole.querySelector<HTMLFormElement>('form[data-set-form]');
-		if (next) setForms.push(setUp(next));
-		// the button the person pressed is gone, so the keyboard goes to what it made
-		whole.querySelector<HTMLElement>('[data-set-pull]')?.focus();
+		for (const { name, text, on } of typed) {
+			const field = next?.querySelector(`[name="${name}"]`);
+			if (!isSetField(field)) continue;
+			field.value = text;
+			if (field instanceof HTMLInputElement) field.checked = on;
+		}
+		const drawn = next ? setUp(next) : null;
+		if (drawn) setForms.push(drawn);
+		// the button the person pressed is gone, so the keyboard goes to what says it saved; one typing in a field stays there, and the bar says it
+		const field = at === '' ? null : document.getElementById(at);
+		if (field) {
+			field.focus({ preventScroll: true });
+			drawn?.tell('Saved. What you typed since is not saved yet.', true);
+		} else whole.querySelector<HTMLElement>('[data-set-saved]')?.focus();
+	};
+
+	// A required key cleared is refused here, with nothing posted; true once one is
+	const lacks = (now: readonly SettingChange[]): boolean => {
+		const missing = fields().filter(
+			(f) => f.dataset.needed !== undefined && now.some((c) => c.key === f.name && c.value === null)
+		);
+		if (missing.length === 0) return false;
+		for (const field of missing) wrong(field, field.dataset.needed ?? '');
+		missing[0]?.focus();
+		const names = missing.map((f) => f.dataset.label ?? f.name).join(', ');
+		const failed =
+			form.dataset.pull === undefined ? 'No pull request was opened' : 'Nothing was saved';
+		tell(`${failed}: give ${names} a value`, false);
+		return true;
 	};
 
 	const save = async () => {
@@ -312,7 +405,7 @@ function setUp(form: HTMLFormElement): SettingForm {
 			return;
 		}
 		if (!person) {
-			await saveRepo(now);
+			if (!lacks(now)) await saveRepo(now);
 			return;
 		}
 		await savePerson(
@@ -348,18 +441,36 @@ function setUp(form: HTMLFormElement): SettingForm {
 		}
 		if (target?.closest('button[data-set-undo]')) void putBack();
 		if (target?.closest('button[data-set-reload]')) location.reload();
+		if (target?.closest('button[data-set-discard]') && !busy) {
+			form.reset();
+			for (const field of fields()) wrong(field, '');
+			tell('', true);
+			show();
+			// Discard is gone with the changes, so the keyboard goes to the button beside it
+			button('button[data-set-save]')?.focus();
+		}
+	});
+	// Enter in a command's box saves, as in any one-line field
+	form.addEventListener('keydown', (e) => {
+		const box = e.target instanceof HTMLTextAreaElement ? e.target : null;
+		if (box?.dataset.line === undefined || e.key !== 'Enter' || e.isComposing) return;
+		e.preventDefault();
+		void save();
 	});
 	for (const kind of ['input', 'change'])
 		form.addEventListener(kind, (e) => {
 			const field = isSetField(e.target) ? e.target : null;
 			if (field?.dataset.was === undefined) return;
+			// a command's box wraps but holds one line: a pasted line break becomes a space
+			if (field.dataset.line !== undefined && /[\r\n]/.test(field.value))
+				field.value = field.value.replace(/[\r\n]+/g, ' ');
 			if (field.hasAttribute('aria-invalid')) wrong(field, '');
 			// an edit makes the last press's words old; `change` also fires as the keyboard leaves a field, so it clears nothing
 			if (e.type === 'input' && !busy) tell('', true);
 			show();
 		});
 	show();
-	return { form, fields, fit };
+	return { form, fields, fit, tell };
 }
 
 const setForms = Array.from(document.querySelectorAll<HTMLFormElement>('form[data-set-form]')).map(

@@ -283,7 +283,7 @@ function yourGroups(env: Env, away: boolean, run: Status | null): Html {
 function yourForm(env: Env, away: boolean, run: Status | null): Html {
 	const held = personConfigMark(env);
 	const rows = yourGroups(env, away, run);
-	return html`<form class="set-form" method="post" action="${PERSON_SETTINGS_PATH}" data-set-form="person" data-held="${escape(held)}"><div data-set-rows>${rows}</div>${saveBar('set', html`Save`, true)}</form>`;
+	return html`<form class="set-form" method="post" action="${PERSON_SETTINGS_PATH}" data-set-form="person" data-held="${escape(held)}"><div data-set-rows>${rows}</div>${saveBar('set', html`Save`, 'undo')}</form>`;
 }
 
 function yourSettings(env: Env, away: boolean, run: Status | null): Html {
@@ -398,10 +398,13 @@ export function settingsMain(
 	repo: RepoState,
 	alive?: (pid: number) => boolean
 ): Html {
-	const { away, saves } = repo;
-	const lead =
-		saves && !away
-			? html`<a href="#repo-settings">Repo settings</a> are further down: a save of them goes into a draft pull request.`
-			: html`To change a <a href="#repo-settings">Repo setting</a>, edit <code>factory.json</code> and commit it.`;
+	const { away, saves, open } = repo;
+	// someone else's commit, or a branch git cannot read, leaves nothing here to save
+	const blocked = open !== null && open.kind !== 'ours';
+	let lead = html`To change a <a href="#repo-settings">Repo setting</a>, edit <code>factory.json</code> and commit it.`;
+	if (saves && !away)
+		lead = blocked
+			? html`<a href="#repo-settings">Repo settings</a> are further down.`
+			: html`<a href="#repo-settings">Repo settings</a> are further down: a save of them goes into a draft pull request.`;
 	return html`<header><h1>Settings</h1></header><p class="wm-line set-lead">${lead}</p>${yourSettings(env, away, goingRun(root, alive))}${repoSettings(root, repo)}`;
 }

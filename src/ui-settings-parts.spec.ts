@@ -49,11 +49,13 @@ describe('the words of a setting', () => {
 });
 
 describe('saveBar', () => {
-	it('names what its button does, and has Undo only where a save can be put back', () => {
-		const yours = String(saveBar('set', html`Save`, true));
-		const repo = String(saveBar('repo', html`Save as a draft pull request`, false));
+	it('names what its button does, with Undo where a save can be put back and Discard where not', () => {
+		const yours = String(saveBar('set', html`Save`, 'undo'));
+		const repo = String(saveBar('repo', html`Save as a draft pull request`, 'discard'));
 		expect(yours).toContain('data-set-undo');
+		expect(yours).not.toContain('data-set-discard');
 		expect(repo).not.toContain('data-set-undo');
+		expect(repo).toContain('data-set-discard');
 		expect(repo).toContain('>Save as a draft pull request</button>');
 		// both stand on one page, so no id is in both
 		const ids = (bar: string) => [...bar.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
