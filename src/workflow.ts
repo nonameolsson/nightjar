@@ -265,6 +265,8 @@ export interface FixEnd {
 	readonly flaky?: readonly string[];
 	// the check passed on Base failures (docs/adr/0029): its only failing tests were ones the base fails too, and no fix round ran for them
 	readonly base?: BaseFailures;
+	// the check stayed red on tests the base fails too that are in files the Feature's branch changed, so nothing excused them (docs/adr/0070); left out for none, and when the base has no answer
+	readonly ownOnBase?: BaseFailures;
 }
 
 // A Step's ledger line, which the build loop dates and files under the Feature.

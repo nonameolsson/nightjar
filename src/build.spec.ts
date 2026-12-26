@@ -3699,6 +3699,89 @@ describe('buildFeature', () => {
 			).toHaveLength(1);
 		});
 
+		// a test in the file #2's Session writes, which Feature 1 changes and Feature 4 does not
+		const OWN_TEST = 'ticket-2.txt > a > works';
+
+		it.each([
+			['the Feature that changed its file first', ['1', '4']],
+			['the other Feature first', ['4', '1']]
+		])(
+			'judges two Features on one red base alike, %s: the test is excused only for the one that did not change its file',
+			async (_order, order) => {
+				const world = makeWorld();
+				red(world, failingTest('a'));
+				second(world);
+				for (const id of order) await buildFeature(deps(world), setup(world), id);
+
+				const rounds = askedOf(world, 'fix').map((f) => f.resume);
+				const checked = loggedOf(world, 'checkRed');
+				expect(checked.map((e) => [e.feature, e.ticket])).toEqual([['1', '2']]);
+				expect(rounds).toHaveLength(1);
+				expect(loggedOf(world, 'handed').map((e) => [e.feature, e.cause])).toEqual([
+					['1', 'check']
+				]);
+				expect(
+					loggedOf(world, 'ticketBuilt')
+						.map((e) => e.ticket)
+						.sort()
+				).toEqual(['2', '5']);
+				// the one Base run is Feature 4's, whose change does not hold the test
+				expect(world.baseChecks).toHaveLength(1);
+				expect(baseRunsOf(world).filter((e) => !e.shared)).toMatchObject([{ feature: '4' }]);
+			}
+		);
+
+		it('hands a Feature back on a test in its change that is red on the base, and its draft says so, apart from the tests that were excused', async () => {
+			const world = makeWorld();
+			world.checkOk = false;
+			const excused = failingTest('other', '1.0s', OTHER);
+			const own = failingTest('b', '1.0s', 'ticket-3.txt');
+			// #2 passes on the Base failure, whose Base run then tells of the test in #3's file too
+			world.checkOutput = (run) => (run <= 2 ? excused : `${excused}\n${own}`);
+			world.baseOutput = `${excused}\n${own}`;
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(loggedOf(world, 'handed')).toMatchObject([{ to: 'needsInfo', cause: 'check' }]);
+			const body = world.host.pulls[0]?.body ?? '';
+			const sectionOf = (heading: string) =>
+				body.split(`## ${heading}\n`)[1]?.split('\n## ')[0] ?? '';
+			const said = sectionOf('The check fails').split(
+				'These failing tests are red on the base too'
+			)[1];
+			expect(said).toContain(`\`${BASE}\``);
+			expect(said).toContain('- ticket-3.txt > b > works');
+			expect(said).not.toContain(OTHER_TEST);
+			expect(sectionOf('Red on the base too')).toContain(`- ${OTHER_TEST}`);
+			expect(sectionOf('Red on the base too')).not.toContain('ticket-3.txt');
+		});
+
+		it('says nothing of the base in the draft of a Feature handed back on its own test when no Base run is known', async () => {
+			const world = makeWorld();
+			red(world, failingTest('a'));
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.baseChecks).toEqual([]);
+			expect(world.host.pulls[0]?.body).toContain('## The check fails');
+			expect(world.host.pulls[0]?.body).toContain(OWN_TEST);
+			expect(world.host.pulls[0]?.body).not.toMatch(/red on the base too/i);
+		});
+
+		it('drops a Base failure from the draft once a later Ticket changes its file and the check is green on it', async () => {
+			const world = makeWorld();
+			world.checkOk = false;
+			// red for #2, whose change does not hold the test; #3 writes its file, and mends it
+			world.checkOutput = (run) => {
+				if (run === 2) world.checkOk = true;
+				return failingTest('b', '1.0s', 'ticket-3.txt');
+			};
+			world.baseOutput = failingTest('b', '1.0s', 'ticket-3.txt');
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(baseRunsOf(world)).toMatchObject([{ ticket: '2', verdicts: [{ on: 'base' }] }]);
+			const body = world.host.pulls[0]?.body ?? '';
+			expect(body).not.toMatch(/red on the base too/i);
+			expect(publishMarkOf(body)?.complete).toBe(true);
+		});
+
 		it('checks the base commit the branch holds in the base worktree, over real git', async () => {
 			const world = makeGitWorld();
 			red(world, failingTest('other', '1.0s', OTHER));
@@ -18624,6 +18707,37 @@ describe('a Tripwire a person kept or undid on the Feature page', () => {
 		expect(world.baseChecks).toHaveLength(1);
 		expect(handedCauses(world)).toEqual(['tripwire']);
 	});
+
+	it.each([
+		['with the Base run on record', true],
+		['with none, and starts none', false]
+	])(
+		'hands the Feature back when the undo fails a test in a file its branch changed, though the base fails it too, %s',
+		async (_name, known) => {
+			const world = touching({ 'package.json': PACKAGE });
+			const { again, content } = await handedBack(world);
+			call(world, 'undo', content);
+			world.checkOk = false;
+			const test = 'ticket-2.txt > is red on the base';
+			world.checkOutput = ` FAIL  ${test}\n`;
+			world.baseOutput = world.checkOutput;
+			if (known) {
+				const base = 'origin/main@3';
+				await world.baseRuns.of(base, () =>
+					Promise.resolve({ base, outcome: 'red', tests: [test] })
+				);
+			}
+
+			await again();
+
+			expect(world.baseChecks).toEqual([]);
+			expect(handedCauses(world)).toEqual(['tripwire', 'check']);
+			const said = `These failing tests are red on the base too, at \`origin/main@3\``;
+			if (known) expect(bodyOf(world)).toContain(said);
+			else expect(bodyOf(world)).not.toContain('red on the base too');
+			expect(bodyOf(world)).not.toContain('## Red on the base too');
+		}
+	);
 
 	it('hands the Feature back when the undo fails a test the base passes, beside one it fails', async () => {
 		const world = touching({ 'package.json': PACKAGE });

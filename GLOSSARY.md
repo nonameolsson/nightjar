@@ -253,11 +253,11 @@ The whole **Check** run once more on the same commit, when it is red only on tes
 _Avoid_: retry, rerun of a test
 
 **Base run**:
-The **Check** run once on the base commit a **Feature**'s branch holds, after a red **Flake re-run**, to tell the base's failures from the Feature's own. One serves every Feature on that commit (ADR 0029).
+The **Check** run once on the base commit a **Feature**'s branch holds, after a red **Flake re-run** or a **Fix round** that leaves only failures outside the Feature's change, to tell the base's failures from the Feature's own. One serves every Feature on that commit (ADR 0029).
 _Avoid_: baseline, main check, control run
 
 **Base failures**:
-The failing tests the **Base run** shows on one base commit. A **Check** red only on them passes, but the **Feature** is not complete while any remain.
+The failing tests the **Base run** shows on one base commit, in files the **Feature** did not change. A **Check** red only on them passes, but the Feature is not complete while any remain. A test in a file it changed, or whose name gives no file, is the Feature's to fix even when the base fails it (ADR 0070).
 _Avoid_: known failures, pre-existing failures, main failures, red base (as a noun for the tests)
 
 **Report Feature**:

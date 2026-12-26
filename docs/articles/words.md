@@ -84,7 +84,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 
 - **Flake re-run**: the check run a second time after a red result whose failing tests are all outside the change, to see whether it was a fluke. See [Is the check telling the truth?](learn/trusting-the-check.md#a-flake-re-run-red-once-green-again).
 - **Base run**: your check, run once on the code the Feature started from, to tell the Feature's failing tests from ones that already failed. See [Is the check telling the truth?](learn/trusting-the-check.md#a-base-run-was-it-red-before).
-- **Base failure**: a test that fails on the code the Feature started from. A check whose only failures are Base failures still passes. See [Is the check telling the truth?](learn/trusting-the-check.md#base-failures-red-on-the-base-too).
+- **Base failure**: a test that fails on the code the Feature started from, in a file the Feature did not change. A check whose only failures are Base failures still passes. See [Is the check telling the truth?](learn/trusting-the-check.md#base-failures-red-on-the-base-too).
 - **report Feature**: the one Feature per repo that tells you the base is red, made by Nightjar with no Go and rewritten as the failures change. See [Is the check telling the truth?](learn/trusting-the-check.md#the-report-feature-a-red-base-told-once).
 - **Proof run**: a Ticket's new tests, run on the code before the change, to show they fail without it. See [Is the check telling the truth?](learn/trusting-the-check.md#a-proof-run-does-the-new-test-fail-without-the-change).
 - **Verifier**: a Session that never saw the build and writes a spec for each acceptance criterion, which Nightjar runs on the base and on the branch and then throws away. See [Verifier](verifier.md).

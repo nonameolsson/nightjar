@@ -192,7 +192,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	}),
 	// the check was red on failing tests none in a file the Feature changed, and its re-run on the same commit was green: `tests` are the flaky ones, and no fix round was spent
 	z.object({ kind: z.literal('flaky'), tests: z.array(z.string()) }),
-	// the check on the base commit the branch holds, `base`, after a red re-run whose failing tests were all outside the Feature's change (docs/adr/0029): `tests` are the tests it failed, the Base failures; `reason` says why it gave no answer; `verdicts` judge each failing test the base's (red on the base too, no fix round) or the Feature's own; `shared` when another Ticket or Feature on that commit ran it; `durationMs` is how long it took, its `setup` too, left out of a shared one and of entries logged before it was kept
+	// the check on the base commit the branch holds, `base`, after a red re-run whose failing tests were all outside the Feature's change (docs/adr/0029): `tests` are the tests it failed, the Base failures; `reason` says why it gave no answer; `verdicts` judge each failing test the base's (red on the base too, outside the Feature's change, no fix round) or the Feature's own (one the base passes, or any inside its change); `shared` when another Ticket or Feature on that commit ran it; `durationMs` is how long it took, its `setup` too, left out of a shared one and of entries logged before it was kept
 	z.object({
 		kind: z.literal('baseRun'),
 		base: z.string(),

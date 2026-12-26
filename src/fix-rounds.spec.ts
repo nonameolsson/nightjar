@@ -17,10 +17,11 @@ const GREEN: CheckResult = { ok: true, tail: '' };
 const lint = (n: number): CheckResult => ({ ok: false, tail: `lint: ${String(n)} problems` });
 // a test in a file the Feature did not change
 const OUTSIDE = 'src/date.spec.ts > date > formats';
-const redOn = (test: string): CheckResult => ({
+const redOn = (...tests: string[]): CheckResult => ({
 	ok: false,
-	tail: ` FAIL  ${test}`,
-	failing: [test]
+	tail: tests.map((test) => ` FAIL  ${test}`).join('\n'),
+	fingerprint: tests.join('\n'),
+	failing: tests
 });
 
 // The build of Ticket #2, whose Session is `build-1`, with $10 to spend and nothing spent yet.
@@ -302,6 +303,134 @@ describe('fixUntilGreen', () => {
 			},
 			checked('work', 'green')
 		]);
+	});
+});
+
+describe('what a Base failure excuses', () => {
+	// a test in the file the Feature changed, and one whose name gives no file
+	const INSIDE = 'src/escape.ts > escape > escapes';
+	const NAMELESS = 'escapes > somehow';
+
+	// the same work, with the base's failing `tests` on record from another build
+	async function onRecord(tests: string[], o: Parameters<typeof fixing>[0]) {
+		const got = await fixing(o);
+		const base = await got.ctx.tree.baseCommit();
+		await got.world.baseRuns.of(base, () => Promise.resolve({ base, outcome: 'red', tests }));
+		return got;
+	}
+
+	it.each([
+		['in a file the Feature changed', INSIDE],
+		['whose name gives no file', NAMELESS]
+	])(
+		'gives a test %s fix rounds though the base is known to fail it, and says so at the end',
+		async (_where, test) => {
+			const { world, ctx, ran, shown } = await onRecord([test], {
+				checks: [redOn(test), redOn(test)]
+			});
+			const end = await fixUntilGreen(ctx, WORK);
+			expect(end).toMatchObject({
+				check: { ok: false },
+				rounds: 1,
+				stop: { cause: 'same failure' },
+				ownOnBase: { commit: 'origin/main@0', tests: [test] }
+			});
+			expect(end).not.toHaveProperty('base');
+			// no Flake re-run and no Base run
+			expect(ran).toEqual(['work', 'work']);
+			expect(shown).toEqual(['fix round 1 of 3']);
+			expect(askedOf(world, 'fix')[0]?.onBase).toEqual({ red: [], ownRed: [test] });
+		}
+	);
+
+	it('gives the same test the same rounds with no Base run on record, and starts none for it', async () => {
+		const { world, ctx, ran, shown } = await fixing({
+			checks: [redOn(INSIDE), redOn(INSIDE)],
+			base: redOn(INSIDE)
+		});
+		const end = await fixUntilGreen(ctx, WORK);
+		expect(end).toMatchObject({ check: { ok: false }, rounds: 1, stop: { cause: 'same failure' } });
+		expect(end).not.toHaveProperty('ownOnBase');
+		expect(ran).toEqual(['work', 'work']);
+		expect(shown).toEqual(['fix round 1 of 3']);
+		expect(askedOf(world, 'fix')[0]).not.toHaveProperty('onBase');
+	});
+
+	it('tells the Session which tests red on the base are its to fix, and which to leave alone', async () => {
+		const { world, ctx, notes } = await onRecord([INSIDE, OUTSIDE], {
+			checks: [redOn(INSIDE, OUTSIDE), redOn(OUTSIDE)]
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({
+			check: { ok: true },
+			rounds: 1,
+			// only the test outside the change was excused
+			base: { tests: [OUTSIDE] }
+		});
+		expect(askedOf(world, 'fix').map((f) => f.onBase)).toEqual([
+			{ red: [OUTSIDE], ownRed: [INSIDE] }
+		]);
+		expect(notes.find((n) => n.kind === 'baseRun')).toMatchObject({
+			verdicts: [
+				{ test: INSIDE, on: 'feature' },
+				{ test: OUTSIDE, on: 'base' }
+			]
+		});
+	});
+
+	it('ends alike after a fix round that leaves only a Base failure, on record or not', async () => {
+		// the round mends the Feature's own test, and the base's stays red
+		const { ctx, ran } = await fixing({
+			checks: [redOn(INSIDE, OUTSIDE), redOn(OUTSIDE)],
+			base: redOn(OUTSIDE)
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({
+			check: { ok: true },
+			rounds: 1,
+			base: { tests: [OUTSIDE] }
+		});
+		expect(ran).toEqual(['work', 'work', 'base']);
+	});
+
+	it('excuses a Base failure no longer once a fix round changes its file', async () => {
+		const { world, ctx } = await onRecord([OUTSIDE], {
+			checks: [redOn(INSIDE, OUTSIDE), redOn(OUTSIDE), GREEN]
+		});
+		world.fixAgent = (req) => {
+			if (req.round === 1) world.trees.write(req.at.folder, 'src/date.spec.ts');
+			return { kind: 'fixed', summary: 'fixed', sessionId: req.resume, costUsd: 1 };
+		};
+		const end = await fixUntilGreen(ctx, WORK);
+		expect(end).toMatchObject({ check: { ok: true }, rounds: 2 });
+		expect(end).not.toHaveProperty('base');
+		expect(askedOf(world, 'fix').map((f) => f.onBase)).toEqual([
+			{ red: [OUTSIDE] },
+			{ red: [], ownRed: [OUTSIDE] }
+		]);
+	});
+
+	it('counts such a test as the Feature’s own from one round to the next, the Base failures aside', async () => {
+		// round 1 mends one of two own tests, so round 2 runs; it leaves the other, and only a Base failure comes and goes
+		const second = 'src/escape.ts > escape > quotes';
+		const { world, ctx } = await onRecord([INSIDE, second, OUTSIDE], {
+			checks: [redOn(INSIDE, second), redOn(second), redOn(second, OUTSIDE)]
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({
+			rounds: 2,
+			stop: { cause: 'same failure' },
+			ownOnBase: { tests: [second] }
+		});
+		expect(askedOf(world, 'fix')).toHaveLength(2);
+	});
+
+	it('runs the Flake re-run without waiting for a Base run in flight', async () => {
+		const { world, ctx, ran } = await fixing({ checks: [redOn(OUTSIDE), GREEN] });
+		// another build's Base run, which never answers here
+		void world.baseRuns.of(
+			await ctx.tree.baseCommit(),
+			() => new Promise<BaseRun>(() => undefined)
+		);
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ flaky: [OUTSIDE], rounds: 0 });
+		expect(ran).toEqual(['work', 'work']);
 	});
 });
 

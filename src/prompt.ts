@@ -715,9 +715,10 @@ ${c.ticket.body}
 ${quote(c.ticketComments)}`;
 }
 
-// What the Base run said of a red check (docs/adr/0029): the base passes the failing tests outside the change, and `red` are the Base failures, already red on the base.
+// What the Base run said of a red check (docs/adr/0029): the base passes the failing tests outside the change, and `red` are the Base failures, already red on the base. `ownRed` are red on the base too, but in the files the Feature changed, so they are the Session's to fix (docs/adr/0070); left out for none.
 export interface OnBase {
 	readonly red: readonly string[];
+	readonly ownRed?: readonly string[];
 }
 
 // The Helper that reads a red check's whole saved output (plugin/nightjar-session/agents/check-reader.md), by its full name.
@@ -755,6 +756,11 @@ function redRules(
 		onBase === undefined || onBase.red.length === 0
 			? ''
 			: `\n- These failing tests fail on the base commit your branch holds too, before your change: they are already red, and Nightjar does not count them against your work:\n${list(onBase.red)}\n  Leave them alone.`;
+	const ownRed = onBase?.ownRed ?? [];
+	const ownBaseRed =
+		ownRed.length === 0
+			? ''
+			: `\n- These failing tests were red before your work too, on the base commit your branch holds, but they are in files your Feature changed, or their names give no file:\n${list(ownRed)}\n  They are yours to fix, and the check does not pass while one is red. Look for an old fault, and not only one your change made.`;
 	const cannotRun =
 		blocked.length === 0
 			? ''
@@ -771,7 +777,7 @@ function redRules(
 - Answer with the same structured output as in your last answer: a summary of what you changed (one line, then detail), or, when you cannot fix it from here, the outcome that hands the work back, each question with the answer you recommend.${named}
 - ${runFirst}, and fix what they report: a fix that breaks them costs a round, and this may be the last.
 - The sandbox you run in has no network and opens no port, so a test the check runs can fail here for that reason alone; Nightjar's own run, outside the sandbox, is what the report below shows.${cannotRun}
-- Do not fix broken tests your change did not touch. Name them in your answer instead.${unrelated}${baseRed}
+- Do not fix broken tests your change did not touch. Name them in your answer instead.${unrelated}${ownBaseRed}${baseRed}
 ${cutRule(whole)}`;
 }
 

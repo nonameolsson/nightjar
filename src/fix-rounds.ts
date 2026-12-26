@@ -92,7 +92,7 @@ export interface FixContext {
 }
 
 // Whether a file the Feature changed is where a failing test lives; a test whose file the name does not give is taken to be in one, as nothing says it is not.
-const inChange = (test: string, changed: ReadonlySet<string>): boolean => {
+export const inChange = (test: string, changed: ReadonlySet<string>): boolean => {
 	const file = testFile(test);
 	return file === undefined || changed.has(file);
 };
@@ -150,22 +150,21 @@ async function rerunSetupFirst(
 	return { check: again };
 }
 
-// The check run once more on the same commit when it is red on failing tests, none in a file the Feature changed: a failure the Feature cannot have caused may be a flake. Nightjar has only the check command, so it is the whole check, on the Feature's commit. `failing` are the tests it asks about, the check's own but for the Base failures already known. `outside` is the re-run's failing tests outside the change when it stays red, which the fix rounds tell the Session, and `all` says every one of them is; `flaky` when it is green.
+// The check run once more on the same commit when it is red on failing tests, none in a file the Feature changed: a failure the Feature cannot have caused may be a flake. Nightjar has only the check command, so it is the whole check, on the Feature's commit. `failing` are the tests it asks about, the check's own but for the Base failures already known, and `changed` the files the Feature's branch changes. `outside` is the re-run's failing tests outside the change when it stays red, which the fix rounds tell the Session; `flaky` when it is green.
 async function rerunBeforeFixing(
 	ctx: FixContext,
 	o: FixWork,
 	check: CheckResult,
-	failing: readonly string[]
+	failing: readonly string[],
+	changed: ReadonlySet<string>
 ): Promise<{
 	readonly check: CheckResult;
 	readonly outside: readonly string[];
-	readonly all?: true;
 	readonly flaky?: readonly string[];
 	readonly halt?: Halt;
 }> {
-	const { deps, setup, tree } = ctx;
+	const { deps, setup } = ctx;
 	if (check.ok || check.broken === true || failing.length === 0) return { check, outside: [] };
-	const changed = new Set(await tree.branchFiles());
 	if (failing.some((test) => inChange(test, changed))) return { check, outside: [] };
 	deps.say(`${o.name}: the check fails outside the Feature's change, running it again`);
 	ctx.rerunning(o.ticket, o.sessionId);
@@ -182,25 +181,24 @@ async function rerunBeforeFixing(
 		return { check: again, outside: [], flaky: failing };
 	}
 	// the tests the fix rounds were handed as outside the change: the re-run's own, which is the report they get
-	const tests = again.failing ?? [];
-	const outside = tests.filter((test) => !inChange(test, changed));
-	const all = again.broken !== true && tests.length > 0 && outside.length === tests.length;
-	return { check: again, outside, ...(all ? { all: true as const } : {}) };
+	const outside = (again.failing ?? []).filter((test) => !inChange(test, changed));
+	return { check: again, outside };
 }
 
 // What a check red only on Base failures ends as: passed, with no fix round.
 const GREEN: CheckResult = { ok: true, tail: '' };
 
-// The failing tests split by a Base run: `red`, the ones it failed too, the Base failures; `own`, the rest, the Feature's. A test's timings do not tell two runs of it apart.
+// The failing tests split by a Base run and the files the Feature's branch changes (docs/adr/0070): `red`, the Base failures, which the base fails too and which are outside those files; `own`, the rest, the Feature's; and `ownRed`, those of `own` the base fails too, which nothing excuses as they are inside those files. A test's timings do not tell two runs of it apart.
 export function byBase(
 	failing: readonly string[],
-	run: BaseRun | null
-): { red: string[]; own: string[] } {
+	run: BaseRun | null,
+	changed: ReadonlySet<string>
+): { red: string[]; own: string[]; ownRed: string[] } {
 	const base = new Set(run?.outcome === 'red' ? run.tests.map(untimed) : []);
-	return {
-		red: failing.filter((test) => base.has(untimed(test))),
-		own: failing.filter((test) => !base.has(untimed(test)))
-	};
+	const onBase = (test: string) => base.has(untimed(test));
+	const excused = (test: string) => onBase(test) && !inChange(test, changed);
+	const own = failing.filter((test) => !excused(test));
+	return { red: failing.filter(excused), own, ownRed: own.filter(onBase) };
 }
 
 // The check once on `commit`, in the base worktree, outside the sandbox (ADR 0005): setup first when the worktree is fresh or a file setup installs from changed. It gets no re-run, so a test the base fails once is the base's.
@@ -238,11 +236,13 @@ export async function checkBase(
 	return failing.length === 0 ? none('unnamed') : { base: commit, outcome: 'red', tests: failing };
 }
 
-// A piece of work's checks judged by the Base run of the base commit its branch holds (docs/adr/0029): a check red only on Base failures passes, and the Logbook records the first answer the work gets.
+// A piece of work's checks judged by the Base run of the base commit its branch holds (docs/adr/0029): a check red only on Base failures passes, none of them in a file the Feature's branch changed (docs/adr/0070), and the Logbook records the first answer the work gets.
 class BaseJudge {
 	private commit: string | null = null;
 	// the Base run the work's checks are judged by, once it has one
 	run: BaseRun | null = null;
+	// the files the Feature's branch changes, as they stood at the last check that named failing tests
+	changed: ReadonlySet<string> = new Set();
 
 	constructor(
 		private readonly ctx: FixContext,
@@ -254,9 +254,11 @@ class BaseJudge {
 		return this.commit;
 	}
 
-	// Takes up a Base run another Ticket or Feature recorded with Base failures for the branch's base commit, once a check names failing tests.
-	async known(check: CheckResult): Promise<void> {
-		if (this.run !== null || !named(check)) return;
+	// Takes up a check that names failing tests: the files the branch changes by now, and a Base run another Ticket or Feature recorded with Base failures for the branch's base commit.
+	async take(check: CheckResult): Promise<void> {
+		if (!named(check)) return;
+		this.changed = new Set(await this.ctx.tree.branchFiles());
+		if (this.run !== null) return;
 		const got = this.ctx.deps.baseRuns.recorded(await this.baseCommit());
 		if (got?.outcome !== 'red') return;
 		this.run = got;
@@ -279,8 +281,17 @@ class BaseJudge {
 		this.note(check, got.shared, durationMs);
 	}
 
-	split(check: CheckResult): { red: string[]; own: string[] } {
-		return byBase(check.failing ?? [], this.run);
+	// Whether only the base can tell whose a red check is: it has not been asked, and every failing test is outside the change. A failing test inside it is the Feature's whatever the base says, so the base is not run for one.
+	due(check: CheckResult): boolean {
+		return (
+			this.run === null &&
+			named(check) &&
+			(check.failing ?? []).every((test) => !inChange(test, this.changed))
+		);
+	}
+
+	split(check: CheckResult): ReturnType<typeof byBase> {
+		return byBase(check.failing ?? [], this.run, this.changed);
 	}
 
 	// Red only on Base failures, which passes the check.
@@ -296,6 +307,19 @@ class BaseJudge {
 	// The check passed on Base failures: what the work's end carries.
 	failures(check: CheckResult): BaseFailures {
 		return { commit: this.run?.base ?? '', tests: this.split(check).red };
+	}
+
+	// The Feature's own failing tests the base fails too, for the end of work left red on one.
+	ownFailures(check: CheckResult): { readonly ownOnBase?: BaseFailures } {
+		const { ownRed } = this.split(check);
+		return this.run === null || ownRed.length === 0
+			? {}
+			: { ownOnBase: { commit: this.run.base, tests: ownRed } };
+	}
+
+	// Of `tests`, the ones outside the change that the base does not fail too.
+	passedByBase(tests: readonly string[]): string[] {
+		return byBase(tests, this.run, this.changed).own.filter((t) => !inChange(t, this.changed));
 	}
 
 	// Whether two red checks fail the Feature's own tests alike, the Base failures aside.
@@ -410,10 +434,10 @@ export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd
 		rounds,
 		base: judge.failures(on)
 	});
-	await judge.known(check);
+	await judge.take(check);
 	if (judge.passes(check)) return passed(check);
 	// a failure outside the Feature's change may be a flake: the check runs once more before any round is spent
-	const reran = await rerunBeforeFixing(ctx, o, check, judge.split(check).own);
+	const reran = await rerunBeforeFixing(ctx, o, check, judge.split(check).own, judge.changed);
 	if (reran.halt !== undefined) {
 		return {
 			check: reran.check,
@@ -437,17 +461,14 @@ export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd
 		};
 	}
 	check = reran.check;
-	await judge.known(check);
+	await judge.take(check);
 	// a re-run still red only outside the change is checked on the base, which tells whose each failing test is
-	if (reran.all === true && judge.run === null) {
+	if (judge.due(check)) {
 		await judge.ask(check);
 		if (setup.signal?.aborted === true)
 			return { check, spent, summaries, rounds, halt: { kind: 'aborted' } };
 	}
 	if (judge.passes(check)) return passed(check);
-	// the failing tests outside the Feature's change that stayed red on the re-run: with the base's answer, only the ones it passes, which the Session's change caused; without one, for the Session to fix only if its change caused them
-	const own = new Set(judge.split(check).own);
-	const outside = judge.answered ? reran.outside.filter((test) => own.has(test)) : reran.outside;
 	// a check that could not run gets no fix round: no Session can mend the machine
 	for (let round = rounds + 1; !check.ok && check.broken !== true; round += 1) {
 		if (round > limits.fixRounds) {
@@ -475,7 +496,12 @@ export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd
 		});
 		// a Try after a Passing fault starts again from what the build and the rounds before left
 		const mark = await tree.snapshot();
-		const onBase = judge.answered ? { onBase: { red: judge.split(check).red } } : {};
+		const { red, ownRed } = judge.split(check);
+		const onBase = judge.answered
+			? { onBase: { red, ...(ownRed.length === 0 ? {} : { ownRed }) } }
+			: {};
+		// the failing tests outside the Feature's change that stayed red on the re-run: with the base's answer, only the ones it passes, which the Session's change caused; without one, for the Session to fix only if its change caused them
+		const outside = judge.passedByBase(reran.outside);
 		const { answer: got, usd } = await runSession<FixOutcome>(runnerOf(deps, setup, tree), {
 			name: o.name,
 			start: { kind: 'resume', sessionId: o.sessionId },
@@ -547,6 +573,11 @@ export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd
 			return { check, spent, summaries, assumptions, rounds, quickRounds, halt: after.halt };
 		}
 		check = after.check;
+		await judge.take(check);
+		// a round that left the check red only outside the change is judged as the work before any round is, whether or not another build had the base's answer on record; the fix rounds began on more than a flake, so no re-run comes first
+		if (judge.due(check) && setup.signal?.aborted !== true) await judge.ask(check);
+		// a stop while a command ran, which no Session reports
+		if (setup.signal?.aborted === true) break;
 		if (judge.passes(check)) return passed(check);
 		// a round that leaves the failure the round before left changed nothing a further round could build on; with Base failures, only the Feature's own tests count
 		if (judge.run?.outcome === 'red' ? judge.sameOwn(before, check) : sameFailure(before, check)) {
@@ -558,7 +589,9 @@ export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd
 	if (setup.signal?.aborted === true) {
 		return { check, spent, summaries, assumptions, rounds, quickRounds, halt: { kind: 'aborted' } };
 	}
-	if (cause === undefined) return { check, spent, summaries, assumptions, rounds, quickRounds };
+	const own = judge.ownFailures(check);
+	if (cause === undefined)
+		return { check, spent, summaries, assumptions, rounds, quickRounds, ...own };
 	// the limit that ended the rounds is one value, told alike to the Logbook here and, through the end, to the draft and the Status note
 	const stop: FixStop = { cause, rounds, limit: limits.fixRounds, spent, cap: o.cap };
 	ctx.note({
@@ -567,7 +600,7 @@ export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd
 		...(o.ticket === null ? {} : { ticket: o.ticket }),
 		session: o.sessionId
 	});
-	return { check, spent, summaries, assumptions, rounds, quickRounds, stop };
+	return { check, spent, summaries, assumptions, rounds, quickRounds, stop, ...own };
 }
 
 // What the Quick rounds work on: a piece of work's Session, which a Session's work or a fix round has just changed.

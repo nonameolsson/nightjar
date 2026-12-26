@@ -33,7 +33,7 @@ So when the re-run is still red, and every failing test is outside the change, N
 
 Then each failing test is judged on its own:
 
-- **The base fails it too.** It is a **Base failure**: red before the Feature, so not the Feature's to fix.
+- **The base fails it too.** It is a **Base failure**: red before the Feature, and outside its files, so not the Feature's to fix.
 - **The base passes it.** It is the Feature's own, even outside the Feature's files. The fix rounds run on it, and are told which tests were already red.
 
 One Base run serves the whole run. Every later Ticket and Feature on the same base commit is judged against the same answer.
@@ -42,9 +42,13 @@ One Base run serves the whole run. Every later Ticket and Feature on the same ba
 
 A check whose only failing tests are Base failures passes. No fix round is spent, and the Feature goes on to its next Ticket.
 
-But the Feature is not complete while the base is red. When its build ends with Base failures:
+A Base failure excuses only a test in a file the Feature did not change. Say you give a Feature the Go to fix a red test. If that test could pass as a Base failure, the Feature would be done with its own work undone.
 
-- the draft pull request gets a **Red on the base too** section, with the tests and the base commit;
+So a red test in a file the Feature changed gets fix rounds, however red the base was. The agent is told when Nightjar knows the test was red before. If it stays red, the Feature is handed back to you, and the draft says it is red on the base too.
+
+An excused test still holds the Feature: it is not complete while the base is red. When its build ends with Base failures:
+
+- the draft pull request gets a **Red on the base too** section, with the excused tests and the base commit;
 - the Status note says the Feature is built, and the check is red on the base too;
 - it is not handed back to you, and its Review runs as for any built Feature;
 - it is never [Published](talk-back.md#publish-out-of-draft), though you can still merge it.
@@ -126,7 +130,7 @@ Nightjar builds #42 in `acme/widgets`, a dark theme and its toggle, with [`tests
 
 ## What it unlocks
 
-A red check is the Feature's own, or Nightjar tells you why it is not. Fix rounds go only to failures the Feature caused. A red base reaches you once, as one Feature to fix.
+A red check is the Feature's own, or Nightjar tells you why it is not. Fix rounds go only to failures the Feature caused, or that sit in files it changed. A red base reaches you once, as one Feature to fix.
 
 A green check means something too. Each new test is shown to fail without the change, or the draft says it does not. And if the branch changed what judges it, the Feature waits for you to look.
 

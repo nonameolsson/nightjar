@@ -5,7 +5,7 @@ What Nightjar does when your repo's check fails, and what you do when the base b
 A red check is not always the Feature's fault. Before Nightjar spends a fix round, it asks these questions, in this order:
 
 1. **Are the dependencies broken?** Asked only when the check names no failing test. It runs `setup` again, then the check.
-2. **Is it already known to be red on the base?** A Base run made earlier on the same base commit can answer at once.
+2. **Is it already known to be red on the base?** A Base run made earlier on the same base commit can answer at once, for tests in files the Feature did not change.
 3. **Is the test flaky?** It runs the check once more on the same commit.
 4. **Was it red before the Feature?** It runs the check on the base commit.
 
@@ -38,6 +38,10 @@ If the check is still red outside the Feature's files, Nightjar runs it on the c
 - **A test the base fails too** is a Base failure. When only those are left, the check counts as passed.
 - **A test the base passes** is the Feature's to fix. The fix rounds are told which other tests were already red.
 
+**A test in a file the Feature changed is always the Feature's to fix,** even when the base fails it too. So is a test whose name gives no file. Nightjar never runs the base to ask about one, and the result does not depend on which build came first.
+
+When a Base run has already shown such a test red, the fix round is told to look for an old fault. If the rounds cannot fix it, the Feature is [handed back](troubleshooting.md#the-check-stayed-red-after-a-ticket). The draft's **The check fails** section then says the test is red on the base too.
+
 A Feature with Base failures stays a draft: [`publish`](reference/factory-json.md#publish) never takes it out. You can still merge it, and that closes the Feature.
 
 <details>
@@ -45,10 +49,11 @@ A Feature with Base failures stays a draft: [`publish`](reference/factory-json.m
 
 - It runs outside the sandbox, in a worktree of its own: `~/.nightjar/worktrees/<repo>-<hash>/.base`. It runs `setup` there when the worktree is new or a file setup installs from changed.
 - Every Ticket and Feature on the same base commit shares one answer. The answers are in `.factory/base-runs.json`, and go when the run ends.
+- It also runs after a fix round that leaves only tests outside the Feature's files red, when the base commit has no answer yet.
 - When the Base run gives no answer, such as when its `setup` fails, the fix rounds go on without it.
 - The Logbook has a `baseRun` decision for each one, with how long it took. A shared answer has no length.
 
-Why it was built this way: [ADR 0029](../adr/0029-a-check-red-only-on-the-base-passes-and-the-base-is-run-to-tell.md).
+Why it was built this way: [ADR 0029](../adr/0029-a-check-red-only-on-the-base-passes-and-the-base-is-run-to-tell.md). Why it excuses no test in a changed file: [ADR 0070](../adr/0070-a-check-is-skipped-on-files-already-green-and-a-known-red-base-excuses-less.md).
 
 </details>
 

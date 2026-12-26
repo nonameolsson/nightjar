@@ -20,6 +20,8 @@ const TESTS = [
 	'src/url.spec.ts > url > joins',
 	'works > somehow'
 ];
+// those that are the Feature's whatever the base says
+const OWN = ['src/escape.ts > escape > escapes', 'works > somehow'];
 
 // A red check names tests, each printed with or without how long it took, or none, and then has a fingerprint or not
 type Check =
@@ -90,6 +92,8 @@ const scenario = fc.record({
 		check,
 		named.map((tests): Check => ({ kind: 'tests', tests }))
 	),
+	// another build has the Base run on record
+	recorded: fc.boolean(),
 	quicks: fc.array(fc.constantFrom('green', 'red', 'red', 'broken'), {
 		minLength: 1,
 		maxLength: 8
@@ -140,6 +144,19 @@ async function play(s: Scenario) {
 	);
 	world.trees.write(tree.at.folder, 'src/escape.ts');
 	world.setupOk = s.setupOk;
+	if (s.recorded) {
+		const base = await tree.baseCommit();
+		const { ok, broken, failing } = resultOf(s.base);
+		await world.baseRuns.of(base, () =>
+			Promise.resolve(
+				ok
+					? { base, outcome: 'green' }
+					: failing === undefined
+						? { base, outcome: 'none', reason: broken === true ? 'broken' : 'unnamed' }
+						: { base, outcome: 'red', tests: failing }
+			)
+		);
+	}
 
 	const events: Event[] = [];
 	const notes: Parameters<Note>[0][] = [];
@@ -334,7 +351,7 @@ describe('fixUntilGreen, whatever the check and the Sessions answer', () => {
 		);
 	});
 
-	it('passes a red check only when the base fails every test it names, whatever their timings', async () => {
+	it('passes a red check only when the base fails every test it names, whatever their timings, and none is in a file the branch changed or names no file', async () => {
 		await holds(
 			fc.property(scenario, async (s) => {
 				const { end, events } = await play(s);
@@ -345,7 +362,10 @@ describe('fixUntilGreen, whatever the check and the Sessions answer', () => {
 				expect(s.base.kind).toBe('tests');
 				if (last?.kind !== 'tests' || s.base.kind !== 'tests') return;
 				const onBase = s.base.tests.map((t) => t.name);
-				for (const test of last.tests) expect(onBase).toContain(test.name);
+				for (const test of last.tests) {
+					expect(onBase).toContain(test.name);
+					expect(OWN).not.toContain(test.name);
+				}
 			})
 		);
 	});

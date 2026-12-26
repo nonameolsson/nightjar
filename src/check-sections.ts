@@ -43,6 +43,10 @@ export function redOnBaseSection(check: string, onBase: readonly BaseFailures[])
 	return `## Red on the base too\n\n\`${check}\` fails these tests on the base commit this branch holds as well as on the branch, so no fix round was spent on them. The draft is not complete while they fail: it waits for a base that runs green.\n\n${lists.join('\n\n')}`;
 }
 
+// What the section on a failing check says of the failing tests the base fails too, in files the Feature changed (docs/adr/0070): an old failure, told from a new one.
+export const ownOnBaseText = (own: BaseFailures): string =>
+	`These failing tests are red on the base too, at \`${own.commit}\`, so the failure is older than this Feature. They are still its to fix, as they are in files it changed or their names give no file:\n\n${own.tests.map((t) => `- ${t}`).join('\n')}`;
+
 // A flake section as written, through the last line of its list. The check command it quotes may be of several lines.
 const FLAKE =
 	/## The check had a flake\n\n`[\s\S]*?` was red on failing tests [^\n]*\n\n(?:- [^\n]*(?:\n {2}- [^\n]*)*(?:\n(?=- ))?)+/;
