@@ -86,6 +86,11 @@ describe('the signed-in profiles', () => {
 			['odd', folder]
 		]);
 	});
+
+	it('name a folder called .claude---x by its path, as --profile refuses a value that starts with --', async () => {
+		addProfile(m, '--x', GLOBEX);
+		expect(names(await found())).toEqual(['~/.claude---x']);
+	});
 });
 
 const profile = (name: string, account: Profile['account']): Profile => ({

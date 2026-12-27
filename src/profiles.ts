@@ -50,8 +50,12 @@ function profileFolders(env: Env): readonly Folder[] {
 		.filter(
 			(entry) => entry.startsWith('.claude-') && existsSync(join(home, entry, '.claude.json'))
 		)
-		// `--profile default` is ~/.claude, so a folder called .claude-default is picked by its path
-		.map((entry) => (entry === '.claude-default' ? `~/${entry}` : entry.slice('.claude-'.length)))
+		// picked by its path where the name would not do: `--profile default` is ~/.claude, and a value that starts with `--` reads as a flag
+		.map((entry) =>
+			entry === '.claude-default' || entry.startsWith('.claude---')
+				? `~/${entry}`
+				: entry.slice('.claude-'.length)
+		)
 		.filter((name) => name !== '');
 	// with no CLAUDE_CONFIG_DIR, Claude keeps this file beside ~/.claude, not in it
 	if (entries.includes('.claude') && entries.includes('.claude.json')) names.unshift('default');
