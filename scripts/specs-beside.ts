@@ -58,7 +58,7 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/status.ts':
 		'#462 added only `verify` to the step names status.json’s zod enum takes; no other behaviour changed, and src/build.spec.ts (the Verifier) marks the run building in that step.',
 	'src/spend.ts':
-		'#462 added only `verify` to the BuildStep type and its comment; no behaviour changed, and src/build.spec.ts (the Verifier) holds the cost of its Session.',
+		'#462 added only `verify` to the BuildStep type and its comment; no behaviour changed, and src/build.spec.ts (the Verifier) holds the cost of its Session. #970 added only the `Fingerprint` type and the optional `Entry.fingerprint` that `LogEntry` leaves out, which nothing in this module reads; src/fingerprint.spec.ts holds what one says, src/session-runner.spec.ts that each ledger line carries it, src/ledger.spec.ts and src/ledger.properties.spec.ts that it reads back, an older line as none, and src/cli.run.spec.ts that a real run writes it.',
 	'src/run.ts':
 		'a doc comment above an export, which the package’s Reference shows (scripts/site/reference.spec.ts holds that every export has one), and #462 added only `verify` to the SlotKind type and its KINDS list, so a Slot can say it is in the Verifier; src/run-status.spec.ts and src/ui.spec.ts hold how a Slot’s kind reads.',
 	'src/ui-measures-tab.ts':
