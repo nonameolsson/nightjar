@@ -122,6 +122,10 @@ _Avoid_: approved comment
 The one comment Nightjar keeps on a Feature and rewrites as its build goes on: its state, a headline, its Tickets, its pull request and the Next step. It never notifies anyone; a person who is needed is told by a new comment.
 _Avoid_: tracking comment, sticky comment, progress comment
 
+**Notification**:
+A short message Nightjar sends to a person's own device when something needs them: a **Hand back**, a draft pull request ready for review, or a run that has stopped until they act. It points at the page, where **Your move** stays the only list of what needs them.
+_Avoid_: alert, reminder, inbox item, message
+
 **Merged**:
 The state of a **Feature** whose pull request from Nightjar a person merged: nothing waits on anyone. A Feature closed without a merge is not Merged (ADR 0048).
 _Avoid_: done, landed, shipped, completed
