@@ -248,6 +248,14 @@ describe('what a run finds and says as a Pause begins', () => {
 		expect(offered()).toEqual([['work', null]]);
 	});
 
+	it('says no other account is signed in, not that none is, where only the run’s own is and the Pause names nobody', async () => {
+		addProfile(m, 'default', ACME);
+		const lines = await tell({ kind: 'known', ...ACME }, pause());
+		expect(offered()).toEqual([]);
+		expect(lines[0]).toContain('Which Claude account this limit is on is not known.');
+		expect(lines[0]).toContain('No other account is signed in on this machine.');
+	});
+
 	it('asks no profile on the API key, which is on no account to change', async () => {
 		addProfile(m, 'work', GLOBEX);
 		expect(await tell(null, null)).toEqual([]);

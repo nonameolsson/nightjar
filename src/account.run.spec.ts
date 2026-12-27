@@ -11,6 +11,11 @@ import { runNightjar } from './main.js';
 import { readRun } from './run.js';
 import { readStatus, statusPath } from './status.js';
 
+// the run's clock and every read's
+const now = new Date('2026-11-10T09:00:00.000Z');
+// a limit's reset three hours on, in the epoch seconds Claude gives
+const RESETS_AT = now.getTime() / 1000 + 3 * 3600;
+
 let out: string[];
 let m: Machine;
 let github: FakeGitHub;
@@ -59,12 +64,13 @@ const run = (argv: string[], extra: Record<string, string> = {}) =>
 		cwd: m.root,
 		env: { ...env, ...extra },
 		gh: github.gh,
+		now: () => now,
 		// the run lock is read, not the machine's uptime
 		bootedAt: 0
 	});
 
 const view = () => {
-	const read = readRun(m.root, { env });
+	const read = readRun(m.root, { env, now: () => now });
 	if (!read.supported) throw new Error('status.json reads as unsupported');
 	return read;
 };
@@ -104,12 +110,14 @@ describe('the first line of a run', () => {
 });
 
 it('tags the limit readings of a run with --profile work with the work folder', async () => {
-	const resetsAt = Math.floor(Date.now() / 1000) + 3 * 3600;
-	expect(await run(['1', '--profile', 'work'], { FAKE_CLAUDE_WARNING: String(resetsAt) })).toBe(0);
+	const warning = { FAKE_CLAUDE_WARNING: String(RESETS_AT) };
+	expect(await run(['1', '--profile', 'work'], warning)).toBe(0);
 	expect(out[0]).toBe('nightjar: o/r, GitHub: ann, Claude: ann@work.example (Globex)');
-	expect(readStatus(statusPath(m.root))?.warnings).toMatchObject([
-		{ resetsAt, login: join(m.env.HOME ?? '', '.claude-work', 'nightjar-pause.json') }
-	]);
+	const login = join(m.env.HOME ?? '', '.claude-work', 'nightjar-pause.json');
+	const status = readStatus(statusPath(m.root));
+	expect(status?.warnings).toMatchObject([{ resetsAt: RESETS_AT, login }]);
+	// the page of the run looks for its Pause there too
+	expect(status?.login).toBe(login);
 });
 
 describe('a run where two profiles are signed in to one account', () => {
@@ -138,7 +146,7 @@ describe('a run where two profiles are signed in to one account', () => {
 });
 
 describe('a Pause stored in the config folder', () => {
-	const until = new Date(Date.now() + 3 * 24 * 3600_000).toISOString();
+	const until = new Date(now.getTime() + 3 * 24 * 3600_000).toISOString();
 	const file = () => join(m.env.HOME ?? '', '.claude', 'nightjar-pause.json');
 	const store = (owner?: PauseOwner) => {
 		mkdirSync(dirname(file()), { recursive: true });
@@ -182,11 +190,10 @@ describe('a Pause stored in the config folder', () => {
 
 	it('of another account gives way to a limit the run reaches itself, though it ends later', async () => {
 		store(before);
-		const resetsAt = Math.floor(Date.now() / 1000) + 3 * 3600;
-		expect(await run(['1'], { FAKE_CLAUDE_LIMIT: String(resetsAt) })).toBe(1);
-		expect(readLoginPause(file(), new Date())).toMatchObject({
+		expect(await run(['1'], { FAKE_CLAUDE_LIMIT: String(RESETS_AT) })).toBe(1);
+		expect(readLoginPause(file(), now)).toMatchObject({
 			owner: { kind: 'account', email: 'ann@x.io', organization: 'Acme' },
-			until: new Date(resetsAt * 1000).toISOString()
+			until: new Date(RESETS_AT * 1000).toISOString()
 		});
 	});
 
@@ -206,25 +213,22 @@ describe('a Pause stored in the config folder', () => {
 
 	it('is stored for a saved token under its fingerprint, never the token', async () => {
 		const token = 'sk-ant-oat01-secret';
-		const resetsAt = Math.floor(Date.now() / 1000) + 3 * 3600;
-		const env = { CLAUDE_CODE_OAUTH_TOKEN: token, FAKE_CLAUDE_LIMIT: String(resetsAt) };
+		const env = { CLAUDE_CODE_OAUTH_TOKEN: token, FAKE_CLAUDE_LIMIT: String(RESETS_AT) };
 		expect(await run(['1'], env)).toBe(1);
-		expect(readLoginPause(file(), new Date())?.owner?.kind).toBe('token');
+		expect(readLoginPause(file(), now)?.owner?.kind).toBe('token');
 		expect(readFileSync(file(), 'utf8')).not.toContain(token);
 	});
 });
 
 describe('a run that pauses on the usage limit', () => {
 	const HOME = { email: 'ann@home.example', organization: 'Initech' };
-	const limit = () => ({
-		FAKE_CLAUDE_LIMIT: String(Math.floor(Date.now() / 1000) + 3 * 3600)
-	});
+	const limit = { FAKE_CLAUDE_LIMIT: String(RESETS_AT) };
 	const after = () => out.slice(out.findIndex((l) => l.includes("'s limit")));
 
 	it('says whose limit it is and the command for each profile on another account', async () => {
 		addProfile(m, 'default', { email: 'ann@x.io', organization: 'Acme' });
 		addProfile(m, 'personal', HOME);
-		expect(await run(['1'], limit())).toBe(1);
+		expect(await run(['1'], limit)).toBe(1);
 		expect(after().slice(0, 2)).toEqual([
 			"nightjar: This is ann@x.io's limit (Acme). To go on now, start it on another account:",
 			'nightjar:   nightjar 1 --profile personal (ann@home.example)'
@@ -234,7 +238,7 @@ describe('a run that pauses on the usage limit', () => {
 
 	it('says so again when the stored Pause holds the next run, with --once too', async () => {
 		addProfile(m, 'personal', HOME);
-		expect(await run(['1'], limit())).toBe(1);
+		expect(await run(['1'], limit)).toBe(1);
 		for (const [argv, command] of [
 			[['1'], 'nightjar 1'],
 			[['--once'], 'nightjar --once']
@@ -247,7 +251,7 @@ describe('a run that pauses on the usage limit', () => {
 	});
 
 	it('says how to sign another account in when there is none', async () => {
-		expect(await run(['1'], limit())).toBe(1);
+		expect(await run(['1'], limit)).toBe(1);
 		expect(after()[0]).toContain('No other account is signed in on this machine.');
 		expect(after()[1]).toBe('nightjar:   CLAUDE_CONFIG_DIR=~/.claude-NAME claude auth login');
 	});
@@ -262,11 +266,7 @@ describe('the Claude account’s email and organization', () => {
 
 	it.each([
 		['a build that opened its draft', {}, 0],
-		[
-			'a build a Pause on the usage limit cut off',
-			{ FAKE_CLAUDE_LIMIT: String(Math.floor(Date.now() / 1000) + 3 * 3600) },
-			1
-		]
+		['a build a Pause on the usage limit cut off', { FAKE_CLAUDE_LIMIT: String(RESETS_AT) }, 1]
 	])(
 		'reach no Status note, pull request, commit, Logbook or Case file after %s',
 		async (_name, extra, code) => {

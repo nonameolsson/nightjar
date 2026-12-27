@@ -114,11 +114,36 @@ describe('readFactory', () => {
 			statusFile(root, run);
 			return readFactory(root, { alive, now: () => at }).loginPause !== undefined;
 		};
-		const store = (by: PauseOwner | null, limit: LoginPause['limit'] = 'usage') =>
-			fileLoginPauses(loginPausePath(process.env), by).write(
+		const store = (
+			by: PauseOwner | null,
+			limit: LoginPause['limit'] = 'usage',
+			path = loginPausePath(process.env)
+		) =>
+			fileLoginPauses(path, by).write(
 				{ limit, window: 'weekly', fill: 100, reset: until, until, at: at.toISOString() },
 				at
 			);
+
+		it('is that of the login the run uses, not of the person’s own, though that one would hold the run', () => {
+			const login = join(root, '.claude-work', 'nightjar-pause.json');
+			const run = { claudeAccount: bob, login };
+			for (const [by, limit] of [
+				[null, 'usage'],
+				[pauseOwner(token, 'abc'), 'reserve']
+			] as const) {
+				rmSync(loginPausePath(process.env), { force: true });
+				store(by, limit);
+				expect(shown(run)).toBe(false);
+				// an older Nightjar's run did not say its login, and with no run going the page is the person's own
+				expect(shown({ claudeAccount: bob })).toBe(true);
+				expect(shown({ ...run, doing: { kind: 'off' } })).toBe(true);
+				expect(shown(run, dead)).toBe(true);
+			}
+			rmSync(loginPausePath(process.env));
+			store(pauseOwner(bob, null), 'usage', login);
+			expect(shown(run)).toBe(true);
+			expect(shown(run, dead)).toBe(false);
+		});
 
 		it('is left out when it does not hold that run, and shown when it does', () => {
 			store(pauseOwner(ann, null));

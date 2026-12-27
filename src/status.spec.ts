@@ -121,6 +121,18 @@ describe('StatusFile', () => {
 		expect(readStatus(path)).not.toHaveProperty('tokenFingerprint');
 	});
 
+	it("writes the Claude login the run's Sessions use on every rewrite, and none without one", () => {
+		const path = join(dir, 'status.json');
+		const login = '/home/ann/.claude-work/nightjar-pause.json';
+		const status = new StatusFile({ path, spend, now: () => at, pid: 42, dailyUsd: 60, login });
+		status.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		expect(readStatus(path)?.login).toBe(login);
+		status.doing({ kind: 'off' });
+		expect(readStatus(path)?.login).toBe(login);
+		file(path).doing({ kind: 'off' });
+		expect(readStatus(path)).not.toHaveProperty('login');
+	});
+
 	it('writes the Usage reserve the run keeps on every rewrite, and none when it keeps none', () => {
 		const path = join(dir, 'status.json');
 		const status = new StatusFile({

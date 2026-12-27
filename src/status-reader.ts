@@ -111,7 +111,7 @@ export interface FactoryView {
 	readonly week?: Week;
 	// the median duration of a recorded Ticket build; null with none recorded; absent in a hand-made view
 	readonly medianTicketMs?: number | null;
-	// the Pause the Claude login holds (docs/adr/0019), read whether or not a run is going and shared by every repo on the login; absent when there is none, it has reset, or a run is going that it does not hold (docs/adr/0073)
+	// the Pause the Claude login holds (docs/adr/0019), of the login a run that is going uses, else the person's own, and shared by every repo on the login; absent when there is none, it has reset, or a run is going that it does not hold (docs/adr/0073)
 	readonly loginPause?: LoginPause;
 }
 
@@ -296,8 +296,11 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	const stoppedByPreflight = preflightStopped(spent, done, never);
 	const unended = unendedIn(books, spent, status, alive);
 	const stopped = status !== null && !alive(status.pid);
-	const stored = readLoginPause(readerPausePath(options.env ?? process.env), now);
 	const going = status !== null && !stopped && status.doing.kind !== 'off';
+	// a run that is going may be on another login than the person's own, as with --profile, and only its own login's Pause can hold it
+	const pausePath =
+		(going ? status.login : undefined) ?? readerPausePath(options.env ?? process.env);
+	const stored = readLoginPause(pausePath, now);
 	// a Pause that does not hold the run that is going says nothing of it
 	const loginPause =
 		stored !== null &&

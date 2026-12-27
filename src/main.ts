@@ -1001,7 +1001,7 @@ async function runBuild(
 			if (lease !== null) runSay(`ports ${lease.ports}`);
 			try {
 				// a login that is paused starts no Session: the run says so and ends, as --once does
-				const held = loginHold(login, new Date());
+				const held = loginHold(login, clock());
 				if (held !== null) {
 					runSay(`paused: ${held.pause.why}`);
 					await sayPausedOn(held.stored);
@@ -1009,7 +1009,7 @@ async function runBuild(
 				}
 				// what its work paused on, stored for the login's other runs; the build has said the Pause itself
 				const paused = async (pause: Pause) => {
-					rememberPause(login, pause, new Date(), runSay, pauseMsOf(ready.person));
+					rememberPause(login, pause, clock(), runSay, pauseMsOf(ready.person));
 					if (isLoginLimit(pause.limit?.limit)) await sayPausedOn(null);
 				};
 				// what an earlier run on this machine left Stranded is taken in first; then a Feature with a red draft is fixed, not built: it holds no Go by now

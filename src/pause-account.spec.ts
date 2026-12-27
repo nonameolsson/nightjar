@@ -71,7 +71,15 @@ describe('what is said beside a Pause', () => {
 			'  CLAUDE_CONFIG_DIR=~/.claude-NAME claude auth login',
 			'  nightjar --watch --profile NAME'
 		]);
-		expect(lines(TOKEN, [])[0]).toContain('No profile is signed in on this machine.');
+	});
+
+	it('claims nothing of the run’s own account, which the profiles leave out, where whose limit it is is not known', () => {
+		for (const account of [TOKEN, { kind: 'unknown' } as const]) {
+			expect(lines(account, [])[0]).toContain('No other account is signed in on this machine.');
+			expect(lines(account, [on('a', HOME, later)])[0]).toContain(
+				'Every other account signed in on this machine has a Pause of its own.'
+			);
+		}
 	});
 
 	it('says a saved token’s limit is a token’s, whose account is not known, and claims no profile is another account', () => {

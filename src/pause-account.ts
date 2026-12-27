@@ -74,10 +74,11 @@ export function pauseAside(
 	const another = account.kind === 'known';
 	const start = how.stopFirst ? 'stop this run and start it' : 'start it';
 	const command = (name: string) => `${how.command} --profile ${name}`;
+	// "other" always: the profiles leave out the run's own account too, which may be signed in while whose limit it is is not known
 	if (profiles.length === 0) {
 		return {
 			whose,
-			lead: `No ${another ? 'other account' : 'profile'} is signed in on this machine. To go on now, sign one in to a profile, with a name you choose for NAME, then ${start} on that profile:`,
+			lead: `No other account is signed in on this machine. To go on now, sign one in to a profile, with a name you choose for NAME, then ${start} on that profile:`,
 			commands: [
 				{ command: 'CLAUDE_CONFIG_DIR=~/.claude-NAME claude auth login', note: '' },
 				{ command: command('NAME'), note: '' }
@@ -92,7 +93,7 @@ export function pauseAside(
 	const held = profiles.filter((p) => until(p) !== null);
 	let lead = `To go on now, ${start} on ${another ? 'another account' : 'a profile whose account is not at its limit'}:`;
 	if (free.length === 0)
-		lead = `${another ? 'Every other account' : 'Every profile'} signed in on this machine has a Pause of its own. Once one ends, ${start} there:`;
+		lead = `Every other account signed in on this machine has a Pause of its own. Once one ends, ${start} there:`;
 	return {
 		whose,
 		lead,

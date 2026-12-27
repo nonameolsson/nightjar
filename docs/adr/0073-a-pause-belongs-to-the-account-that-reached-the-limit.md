@@ -17,7 +17,7 @@ A Pause on a limit of the Claude login is kept in the login's config folder (ADR
 
 - **Why the Usage reserve holds where the two cannot be told apart.** A token may be of the very account that stored the Pause. On Claude's own limit or paid overage, going on by mistake costs one Session that Claude refuses at once, and the Pause is stored again. On the Usage reserve Claude would not refuse it: that Session would spend the room the person keeps for themselves, which is why ADR 0019 starts none to look.
 - **A Pause that does not hold a run is left alone.** The run says once, as it starts, that it goes on past it, and neither lifts nor forgets it, so it still holds a run on its own account. When the run reaches a limit itself, its Pause takes the file's place, whichever ends later. Between runs on one account the longer Pause still stands.
-- **The page of a run that is going shows only a Pause that holds that run.** `.factory/status.json` keeps the token's fingerprint for it. With no run going, the page shows the stored Pause, as before.
+- **The page of a run that is going shows only a Pause that holds that run.** `.factory/status.json` keeps for it the token's fingerprint and the path of the Pause's file the run goes by, as a run with `--profile` is on another folder than the page would look in. With no run going, the page shows the stored Pause, as before.
 
 This amends ADR 0019, where a Pause was the config folder's and held every run on it. The rest of it stands.
 
