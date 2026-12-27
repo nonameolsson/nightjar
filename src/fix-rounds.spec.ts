@@ -422,6 +422,34 @@ describe('what a Base failure excuses', () => {
 		expect(askedOf(world, 'fix')).toHaveLength(2);
 	});
 
+	it('excuses a Base failure in a file only the base changed, in a merge of the base that is not committed yet', async () => {
+		const { world, ctx, ran } = await fixing({ checks: [redOn(OUTSIDE)] });
+		await ctx.tree.commitTicket('2', 'Share it', 'Done.', 'build-1');
+		world.trees.moveBase('main', 'src/date.spec.ts', 'from the base\n');
+		const tree = await world.trees.open(
+			world.root,
+			world.worktrees,
+			ctx.tree.at.branch,
+			'main',
+			world.env
+		);
+		await tree.mergeBase();
+		const base = await tree.baseCommit();
+		await world.baseRuns.of(base, () =>
+			Promise.resolve({ base, outcome: 'red', tests: [OUTSIDE] })
+		);
+		const checks = branchCheck(ctx.deps, ctx.setup, tree, ctx.note);
+		const work: FixWork = { ...WORK, ticket: null, of: { kind: 'conflicts' } };
+		expect(await fixUntilGreen({ ...ctx, tree, checks }, work)).toMatchObject({
+			check: { ok: true },
+			rounds: 0,
+			// the base commit being merged in, which holds the file
+			base: { commit: 'origin/main@1', tests: [OUTSIDE] }
+		});
+		expect(ran).toEqual(['work']);
+		expect(askedOf(world, 'fix')).toEqual([]);
+	});
+
 	it('runs the Flake re-run without waiting for a Base run in flight', async () => {
 		const { world, ctx, ran } = await fixing({ checks: [redOn(OUTSIDE), GREEN] });
 		// another build's Base run, which never answers here

@@ -473,11 +473,11 @@ export interface Worktree {
 	baseMerge(): Promise<BaseMerge>;
 	// Whether the base holds commits the branch lacks, as the worktree last fetched it.
 	behindBase(): Promise<boolean>;
-	// The base commit the branch holds: its merge-base with the base, where a Base run checks the base.
+	// The base commit the branch holds, where a Base run checks the base: its merge-base with the base, or, while a merge of the base is pending, the commit being merged in, as the files hold that one's work already.
 	baseCommit(): Promise<string>;
 	// The files the worktree now changes against the branch's head commit, a pending merge's and those not yet added too, sorted.
 	changed(): Promise<string[]>;
-	// The files the branch changes against its base, in its commits and in the worktree now, sorted.
+	// The files the branch changes against its base, in its commits and in the worktree now, sorted. A file that a pending merge took from the base as it is there is the base's change, so it is not one.
 	branchFiles(): Promise<string[]>;
 	// The files the branch's commits change or delete that its base already had, sorted: an added file is not one.
 	branchEdits(): Promise<string[]>;
@@ -1246,21 +1246,34 @@ export class GitWorktree implements Worktree {
 		return (await this.git(['rev-list', '--count', `HEAD..${this.at.base}`])).trim() !== '0';
 	}
 
-	baseCommit = async () => (await this.git(['merge-base', 'HEAD', this.at.base])).trim();
+	async baseCommit(): Promise<string> {
+		const merging = await this.mergeHead();
+		return merging ?? (await this.git(['merge-base', 'HEAD', this.at.base])).trim();
+	}
 
-	// The files the branch changed against its base, committed or not, which the flake re-run reads.
+	// The paths a git command that takes `-z` lists: without it git writes a path with a character outside ASCII between quotes, with escapes, which matches no file's name.
+	private async paths(command: string, ...args: readonly string[]): Promise<string[]> {
+		const out = await this.git([command, '-z', ...args], FILE_LIST);
+		return out.split('\0').filter((path) => path !== '');
+	}
+
 	async branchFiles(): Promise<string[]> {
-		const committed = await this.git(['diff', '--name-only', `${this.at.base}...HEAD`], FILE_LIST);
-		const files = [...committed.split('\n').filter((l) => l !== ''), ...(await this.changed())];
-		return [...new Set(files)].sort();
+		const committed = await this.paths('diff', '--name-only', `${this.at.base}...HEAD`);
+		// against HEAD, a pending merge would list every file it brings in from the base
+		const now = await this.filesSince((await this.mergeHead()) ?? 'HEAD');
+		return [...new Set([...committed, ...now])].sort();
 	}
 
 	async branchEdits(): Promise<string[]> {
-		const out = await this.git(
-			['diff', '--name-only', '--no-renames', '--diff-filter=MDT', `${this.at.base}...HEAD`],
-			FILE_LIST
+		const range = `${this.at.base}...HEAD`;
+		const edits = await this.paths(
+			'diff',
+			'--name-only',
+			'--no-renames',
+			'--diff-filter=MDT',
+			range
 		);
-		return [...new Set(out.split('\n').filter((l) => l !== ''))].sort();
+		return [...new Set(edits)].sort();
 	}
 
 	async changed(): Promise<string[]> {
@@ -1268,10 +1281,9 @@ export class GitWorktree implements Worktree {
 	}
 
 	async filesSince(before: string): Promise<string[]> {
-		const tracked = await this.git(['diff', '--name-only', before], FILE_LIST);
-		const untracked = await this.git(['ls-files', '--others', '--exclude-standard'], FILE_LIST);
-		const files = `${tracked}\n${untracked}`.split('\n').filter((l) => l !== '');
-		return [...new Set(files)].sort();
+		const tracked = await this.paths('diff', '--name-only', before);
+		const untracked = await this.paths('ls-files', '--others', '--exclude-standard');
+		return [...new Set([...tracked, ...untracked])].sort();
 	}
 
 	// The prefixes and quoting are set here, so a person's diff.noprefix or core.quotePath does not change what is parsed; renames are a delete and an add, so a renamed guarded file still counts.

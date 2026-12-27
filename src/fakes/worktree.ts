@@ -708,19 +708,25 @@ class MemoryWorktree implements Worktree {
 	behindBase = () => Promise.resolve(this.seen > this.holdsOfBase());
 
 	// the model's base commits have no hash: one is named by the base and how many of its commits it is
-	baseCommit = () => Promise.resolve(`${this.at.base}@${String(this.holdsOfBase())}`);
+	baseCommit = () =>
+		Promise.resolve(`${this.at.base}@${String(this.folder.merge?.upTo ?? this.holdsOfBase())}`);
 
 	changed = () => Promise.resolve([...this.folder.dirty.keys()].sort());
 
-	branchFiles = () =>
-		Promise.resolve(
-			[
-				...new Set([
-					...this.folder.commits.flatMap((c) => [...c.files.keys()]),
-					...this.folder.dirty.keys()
-				])
-			].sort()
-		);
+	branchFiles = () => {
+		const { commits, dirty, merge } = this.folder;
+		// of what a merge wrote, a file that stands as the base commits it took in have it is the base's change
+		const written = (files: ReadonlyMap<string, string>, upTo: number | undefined) => {
+			if (upTo === undefined) return [...files.keys()];
+			const onBase = this.onBase(upTo);
+			return [...files].filter(([file, text]) => onBase.get(file) !== text).map(([file]) => file);
+		};
+		const files = [
+			...commits.flatMap((c) => written(c.files, c.mergedBase)),
+			...written(dirty, merge?.upTo)
+		];
+		return Promise.resolve([...new Set(files)].sort());
+	};
 
 	filesSince = (before: string) =>
 		Promise.resolve(
@@ -741,11 +747,10 @@ class MemoryWorktree implements Worktree {
 		);
 	};
 
-	// The base's text of each file, as the branch holds the base.
-	private onBase(): Map<string, string> {
+	// The base's text of each file at its first `upTo` commits, those the branch holds unless it is given.
+	private onBase(upTo = this.holdsOfBase()): Map<string, string> {
 		const onBase = new Map<string, string>();
-		for (const c of this.base.slice(0, this.holdsOfBase()))
-			for (const [file, text] of c) onBase.set(file, text);
+		for (const c of this.base.slice(0, upTo)) for (const [file, text] of c) onBase.set(file, text);
 		return onBase;
 	}
 

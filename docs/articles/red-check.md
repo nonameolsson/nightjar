@@ -48,6 +48,7 @@ A Feature with Base failures stays a draft: [`publish`](reference/factory-json.m
 <summary>How the Base run works</summary>
 
 - It runs outside the sandbox, in a worktree of its own: `~/.nightjar/worktrees/<repo>-<hash>/.base`. It runs `setup` there when the worktree is new or a file setup installs from changed.
+- In a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) it checks the base commit being merged in. A file that only the base changed is not one the Feature changed.
 - Every Ticket and Feature on the same base commit shares one answer. The answers are in `.factory/base-runs.json`, and go when the run ends.
 - It also runs after a fix round that leaves only tests outside the Feature's files red, when the base commit has no answer yet.
 - When the Base run gives no answer, such as when its `setup` fails, the fix rounds go on without it.

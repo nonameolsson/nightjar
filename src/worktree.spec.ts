@@ -1268,6 +1268,56 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await merging.changed()).toEqual(['base.txt', 'new.txt', 'shared.txt']);
 	});
 
+	it("keeps the files only the base wrote out of the branch's own, while their merge is pending and once it is committed", async () => {
+		const { world, reopen, moveBase } = await forked();
+		moveBase('base.txt', 'from the base\n');
+		moveBase('edited.txt', 'from the base\n');
+		moveBase('shared.txt', 'from the base\n');
+		const merging = await reopen();
+		await merging.mergeBase();
+		// the Session resolves the conflict, and changes one of the base's files too
+		world.write(merging, 'shared.txt', 'both\n');
+		world.write(merging, 'edited.txt', 'both\n');
+		world.write(merging, 'new.txt');
+		const own = ['edited.txt', 'new.txt', 'shared.txt'];
+		expect(await merging.branchFiles()).toEqual(own);
+		await merging.commitConflictFix(1, 'Kept both.', 's5');
+		expect(await merging.branchFiles()).toEqual(own);
+	});
+
+	it('names the base commit a pending merge takes in as the one the branch holds, as it is once that is committed', async () => {
+		const { reopen, moveBase } = await forked();
+		const held = await (await reopen()).baseCommit();
+		moveBase('base.txt', 'from the base\n');
+		const tree = await reopen();
+		expect(await tree.baseCommit()).toBe(held);
+		await tree.mergeBase();
+		const merging = await tree.baseCommit();
+		expect(merging).not.toBe(held);
+		await tree.commitConflictFix(1, 'Took it.', 's5');
+		expect(await tree.baseCommit()).toBe(merging);
+	});
+
+	it('lists a file by its name as it is, though the name holds a character outside ASCII, a quote or a space', async () => {
+		const world = make();
+		const base = `names-${String((n += 1))}`;
+		world.moveBase(base, 'größe.txt', 'from the base\n');
+		const tree = await world.open('/unused', world.worktrees, `factory/${base}`, base, {});
+		const before = await tree.head();
+		world.write(tree, 'größe.txt');
+		world.write(tree, 'prüf.spec.ts');
+		const names = ['größe.txt', 'prüf.spec.ts'];
+		// not yet committed, one of them untracked
+		expect(await tree.branchFiles()).toEqual(names);
+		expect(await tree.filesSince(before)).toEqual(names);
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		world.write(tree, 'a "b" c.txt');
+		expect(await tree.changed()).toEqual(['a "b" c.txt']);
+		expect(await tree.branchFiles()).toEqual(['a "b" c.txt', ...names]);
+		expect(await tree.filesSince(before)).toEqual(['a "b" c.txt', ...names]);
+		expect(await tree.branchEdits()).toEqual(['größe.txt']);
+	});
+
 	it('reads no base commits when the branch holds the base', async () => {
 		const { reopen } = await forked();
 		expect(await (await reopen()).baseCommits(10_000)).toEqual({ text: '', truncated: false });
