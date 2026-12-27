@@ -10,6 +10,7 @@ import {
 	loginPauseData,
 	loginPauseOf,
 	loginPausePath,
+	ownerAccount,
 	passedPauseWords,
 	pauseOwner,
 	readLoginPause,
@@ -215,6 +216,16 @@ describe('whose Pause holds a run (docs/adr/0073)', () => {
 		expect(held('Ann@X.io', 'Acme')).toBe(true);
 		expect(held('ann@x.io', 'Globex')).toBe(false);
 		expect(held('ann@x.io', null)).toBe(false);
+	});
+
+	it('is said as an account, a token with no fingerprint in the words, or not known', () => {
+		expect(ownerAccount({ kind: 'account', email: 'ann@x.io', organization: 'Acme' })).toEqual({
+			kind: 'known',
+			email: 'ann@x.io',
+			organization: 'Acme'
+		});
+		expect(ownerAccount({ kind: 'token', fingerprint: 'abc' })).toEqual({ kind: 'token' });
+		expect(ownerAccount(undefined)).toEqual({ kind: 'unknown' });
 	});
 
 	it('names nobody for a token it has no fingerprint of', () => {

@@ -1814,6 +1814,22 @@ if (
 		work: { feature: '275', ticket: '277', kept: true }
 	} as const;
 	file.doing({ kind: 'paused', why: pauseWords(pause, now), until: pause.reset, ...pause });
+	// whose limit it is, with one account to go on with and one that is Paused too
+	file.pausedOn({
+		account: { kind: 'known', email: 'ann@work.example', organization: 'Acme' },
+		profiles: [
+			{
+				name: 'personal',
+				account: { kind: 'known', email: 'ann@home.example', organization: null },
+				pausedUntil: null
+			},
+			{
+				name: 'side',
+				account: { kind: 'known', email: 'ann@side.example', organization: null },
+				pausedUntil: ago(-26 * 60)
+			}
+		]
+	});
 	file.limitRead({
 		window: 'weekly',
 		fill: 82,

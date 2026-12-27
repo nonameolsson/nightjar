@@ -12,6 +12,7 @@ import {
 	type Asked,
 	type Deps,
 	type FeatureOutcome,
+	type Pause,
 	type Setup
 } from './build.js';
 import { CHECK_OUTPUT, QUICK_OUTPUT, runCheck } from './check.js';
@@ -36,7 +37,14 @@ import type { MergedNightjarPull, NightjarDraft, OpenPull } from './code-host.js
 import { fileLookedAt, mergesPass, type MergesPass } from './merges.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook } from './logbook.js';
-import { fileLoginPauses, loginPausePath, passedPauseWords, pauseOwner } from './login-pause.js';
+import {
+	fileLoginPauses,
+	isLoginLimit,
+	loginPausePath,
+	passedPauseWords,
+	pauseOwner,
+	type LoginPause
+} from './login-pause.js';
 import { leasePorts, type PortLease } from './ports.js';
 import {
 	buildNamed,
@@ -90,7 +98,8 @@ import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
 import { billedWords, tokenFingerprint } from './account.js';
-import { ownSharedWarning } from './profiles.js';
+import { ownSharedWarning, pauseTeller } from './profiles.js';
+import { shellQuote } from './session-copy.js';
 import { readTrackerAccount, trackerAccountWords } from './tracker-account.js';
 import {
 	readStatus,
@@ -513,6 +522,29 @@ async function runBuild(
 		liftOverage(useOverage, store);
 	};
 	lift();
+	const startAgain = (): string => {
+		if (watching) return 'nightjar --watch';
+		return args.feature === undefined ? 'nightjar --once' : `nightjar ${shellQuote(args.feature)}`;
+	};
+	const tellPause = pauseTeller({
+		env: ready.env,
+		cwd: root,
+		account: ready.claudeAccount,
+		now: clock,
+		how: { command: startAgain(), stopFirst: watching },
+		record: status.pausedOn
+	});
+	// The lines said beside a Pause: printed as they come, but on a terminal, where the block says them itself while --watch waits, and cuts a line said to its width: a run that ends on the Pause prints them once the block has stopped.
+	const afterBlock: string[] = [];
+	const pausedOn = async (held: LoginPause | null): Promise<readonly string[]> => {
+		const lines = await tellPause(held);
+		if (live === null) return lines;
+		if (!watching) afterBlock.push(...lines);
+		return [];
+	};
+	const sayPausedOn = async (held: LoginPause | null) => {
+		for (const line of await pausedOn(held)) runSay(line);
+	};
 	// before the queue listens, so status.json and the login's Pause follow a change by the time the queue acts on it
 	settings.onChange(() => {
 		lift();
@@ -868,6 +900,7 @@ async function runBuild(
 		tracker: adapters.tracker,
 		person: ready.assignee,
 		login,
+		pausedOn,
 		...(adapters.repoName === null ? {} : { reach: spans ? repos.reach : () => oneRepo(homeName) }),
 		logbook: repos.home.deps.logbook,
 		build: (feature, say, portEnv) => build(feature, say, portEnv),
@@ -970,13 +1003,18 @@ async function runBuild(
 				const held = loginHold(login, new Date());
 				if (held !== null) {
 					runSay(`paused: ${held.pause.why}`);
+					await sayPausedOn(held.stored);
 					return ended(1);
 				}
+				// what its work paused on, stored for the login's other runs; the build has said the Pause itself
+				const paused = async (pause: Pause) => {
+					rememberPause(login, pause, new Date(), runSay, pauseMsOf(ready.person));
+					if (isLoginLimit(pause.limit?.limit)) await sayPausedOn(null);
+				};
 				// what an earlier run on this machine left Stranded is taken in first; then a Feature with a red draft is fixed, not built: it holds no Go by now
 				const fixed = await fixNamed(queueDeps, args.feature, lease?.env);
 				if (fixed !== null) {
-					if (fixed.kind === 'paused')
-						rememberPause(login, fixed, new Date(), runSay, pauseMsOf(ready.person));
+					if (fixed.kind === 'paused') await paused(fixed);
 					return ended(revisitExit(fixed));
 				}
 				let refusal: string | null;
@@ -999,11 +1037,8 @@ async function runBuild(
 					return ended(2);
 				}
 				const done: FeatureOutcome | null = outcome;
-				if (done?.kind === 'paused')
-					rememberPause(login, done, new Date(), runSay, pauseMsOf(ready.person));
-				else if (done?.kind === 'pull' && done.pause !== undefined) {
-					rememberPause(login, done.pause, new Date(), runSay, pauseMsOf(ready.person));
-				}
+				if (done?.kind === 'paused') await paused(done);
+				else if (done?.kind === 'pull' && done.pause !== undefined) await paused(done.pause);
 				return { code: featureExit(outcome), outcome };
 			} finally {
 				lease?.release();
@@ -1019,5 +1054,6 @@ async function runBuild(
 		// the redraws would keep the process alive; the block ends on "stopped"
 		status.doing({ kind: 'off' });
 		live?.stop();
+		for (const line of afterBlock) say(line);
 	}
 }

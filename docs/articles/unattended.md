@@ -45,3 +45,23 @@ If two profiles are signed in to one account, `doctor` warns: see [Two profiles 
 ## A Pause on the usage limit
 
 A run that reaches Claude's usage limit pauses until the limit resets, loses no work, and goes on by itself: see [The Usage limit](learn/spending-and-waiting.md#the-usage-limit-what-your-claude-plan-allows).
+
+### Go on with another account
+
+You need not wait if another of your Claude accounts has room. The terminal, and the notice on Today in [`nightjar ui`](reference/cli.md#nightjar-ui), say whose limit it is and give a command for each profile on another account:
+
+```text
+This is ann@work.example's limit (Acme). To go on now, stop this run and start it on another account:
+  nightjar --watch --profile personal (ann@home.example)
+```
+
+1. [Stop the run](run.md#stop-and-restart-a-run).
+2. Run the command. On the page, press **copy** beside it.
+
+What it says depends on what is signed in on the machine:
+
+- **A profile has a Pause of its own.** Its line says when that ends.
+- **No other account is signed in.** It gives the command that signs one in to a new profile, then the one that starts the run there. Put a name of your own in place of `NAME`, the same in both.
+- **The Sessions use a saved token.** It says the limit is a saved token's, whose account is not known, and lists every signed-in profile. One of them may be the token's own account.
+
+With no run going, the page still names the account of a stored Pause, and gives no command.

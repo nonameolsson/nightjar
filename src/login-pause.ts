@@ -35,6 +35,14 @@ export function pauseOwner(
 	return null;
 }
 
+// The owner as the account it is; a Pause that names nobody is on an account that is not known.
+export function ownerAccount(owner: PauseOwner | null | undefined): ClaudeAccount {
+	if (owner === undefined || owner === null) return { kind: 'unknown' };
+	return owner.kind === 'token'
+		? { kind: 'token' }
+		: { kind: 'known', email: owner.email, organization: owner.organization };
+}
+
 // Whether a stored Pause holds a run that bills `run`: the one rule every reader and writer of the login's Pause goes by. A Pause of nobody named, and a run nobody can name, hold as they did before a Pause had an owner. Where a token is on one side the two may still be one account: a look then costs one refused Session, but on the Usage reserve it would spend what the person keeps, so that Pause holds.
 export function holdsRun(pause: LoginPause, run: PauseOwner | null): boolean {
 	const by = pause.owner;
@@ -79,7 +87,8 @@ export function readerPausePath(env: Env): string {
 	}
 }
 
-const isLimit = (value: unknown): value is LoginLimit =>
+// Whether a Pause's limit is a login's, not the repo's Daily limit or no limit at all.
+export const isLoginLimit = (value: unknown): value is LoginLimit =>
 	value === 'usage' || value === 'reserve' || value === 'overage';
 
 const iso = (value: unknown): string | null =>
@@ -113,7 +122,7 @@ function parse(value: unknown): LoginPause | null {
 	const reserve = v.get('reserve');
 	const until = iso(v.get('until'));
 	const owner = ownerIn(v.get('owner'));
-	if (!isLimit(limit) || until === null) return null;
+	if (!isLoginLimit(limit) || until === null) return null;
 	return {
 		...(owner === undefined ? {} : { owner }),
 		limit,
@@ -237,7 +246,7 @@ export function loginPauseOf(
 	lookMs: number
 ): LoginPause | null {
 	const facts = pause.limit;
-	if (facts === undefined || !isLimit(facts.limit)) return null;
+	if (facts === undefined || !isLoginLimit(facts.limit)) return null;
 	const reset = pause.resetsAt === undefined ? null : new Date(pause.resetsAt * 1000);
 	const stillAhead = reset !== null && reset.getTime() > now.getTime();
 	return {

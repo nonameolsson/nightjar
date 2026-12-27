@@ -155,7 +155,22 @@ Each look at GitHub then takes longer. The calls are counted by files in `~/.nig
 
 **The Claude Code login failed to authenticate.** It expired or was signed out, and a [`--watch`](reference/cli.md#nightjar-build) run stops on it. Your labels are as they were. Run `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login](unattended.md#keep-the-login).
 
-**It names a limit you think your account has not reached.** The run may be on another account than you take it to be. Its first line names the account, and [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists [the account of each profile](unattended.md#which-account-each-profile-uses).
+**It names a limit you think your account has not reached.** See [Nightjar says my usage is out, but it is not](#nightjar-says-my-usage-is-out-but-it-is-not).
+
+## Nightjar says my usage is out, but it is not
+
+The run is most likely on another Claude account than the one you looked at. The terminal and the notice in [`nightjar ui`](reference/cli.md#nightjar-ui) say whose limit it is:
+
+```text
+This is ann@work.example's limit (Acme). To go on now, stop this run and start it on another account:
+  nightjar --watch --profile personal (ann@home.example)
+```
+
+- **It names another account than you meant.** [Stop the run](run.md#stop-and-restart-a-run), then start it with the command it gives. To always use that account, set `profile` in [your settings](settings.md#every-key).
+- **It says the limit is a saved token's.** The Sessions use a token, not the login you see in Claude Code, and Claude does not say whose it is. Start the run with [`--profile`](reference/cli.md#nightjar-build), which drops the token.
+- **It names the account you meant.** Nightjar pauses where Claude stops you, and also at your own [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself), while there is still some left. The line above says which of them it is.
+
+[`nightjar doctor`](reference/cli.md#nightjar-doctor) lists [the account of each profile](unattended.md#which-account-each-profile-uses), and warns when [two of them are one account](#two-profiles-are-one-claude-account).
 
 ## Two profiles are one Claude account
 

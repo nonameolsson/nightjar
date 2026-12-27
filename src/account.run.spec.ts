@@ -199,9 +199,51 @@ describe('a Pause stored in the config folder', () => {
 	});
 });
 
+describe('a run that pauses on the usage limit', () => {
+	const HOME = { email: 'ann@home.example', organization: 'Initech' };
+	const limit = () => ({
+		FAKE_CLAUDE_LIMIT: String(Math.floor(Date.now() / 1000) + 3 * 3600)
+	});
+	const after = () => out.slice(out.findIndex((l) => l.includes("'s limit")));
+
+	it('says whose limit it is and the command for each profile on another account', async () => {
+		addProfile(m, 'default', { email: 'ann@x.io', organization: 'Acme' });
+		addProfile(m, 'personal', HOME);
+		expect(await run(['1'], limit())).toBe(1);
+		expect(after().slice(0, 2)).toEqual([
+			"nightjar: This is ann@x.io's limit (Acme). To go on now, start it on another account:",
+			'nightjar:   nightjar 1 --profile personal (ann@home.example)'
+		]);
+		expect(out.join('\n')).not.toContain('--profile default');
+	});
+
+	it('says so again when the stored Pause holds the next run, with --once too', async () => {
+		addProfile(m, 'personal', HOME);
+		expect(await run(['1'], limit())).toBe(1);
+		for (const [argv, command] of [
+			[['1'], 'nightjar 1'],
+			[['--once'], 'nightjar --once']
+		] as const) {
+			out = [];
+			expect(await run([...argv])).toBe(1);
+			expect(out.join('\n')).toContain("paused: Claude's five-hour usage limit was reached");
+			expect(after()[1]).toBe(`nightjar:   ${command} --profile personal (ann@home.example)`);
+		}
+	});
+
+	it('says how to sign another account in when there is none', async () => {
+		expect(await run(['1'], limit())).toBe(1);
+		expect(after()[0]).toContain('No other account is signed in on this machine.');
+		expect(after()[1]).toBe('nightjar:   CLAUDE_CONFIG_DIR=~/.claude-NAME claude auth login');
+	});
+});
+
 // what a person may paste into an issue, or what others read there
 describe('the Claude account’s email and organization', () => {
-	const PRIVATE = /ann@x\.io|Acme/;
+	const PRIVATE = /ann@x\.io|Acme|ann@home\.example|Initech|--profile personal/;
+	beforeEach(() => {
+		addProfile(m, 'personal', { email: 'ann@home.example', organization: 'Initech' });
+	});
 
 	it.each([
 		['a build that opened its draft', {}, 0],
@@ -216,6 +258,7 @@ describe('the Claude account’s email and organization', () => {
 			expect(await run(['1'], extra)).toBe(code);
 			// the run knew them, and said them on this machine
 			expect(out[0]).toMatch(PRIVATE);
+			expect(out.join('\n').includes('--profile personal')).toBe(code === 1);
 			expect(view().claudeAccount).toMatchObject({ email: 'ann@x.io', organization: 'Acme' });
 
 			const written = github.calls.filter((c) => c.method !== 'GET');

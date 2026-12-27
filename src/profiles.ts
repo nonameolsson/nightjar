@@ -1,4 +1,4 @@
-// The profiles on this machine and the Claude account each is signed in to, for `nightjar doctor` and the start of a run. It only asks: it signs nobody in or out. Its words name an account, so they are for the person's own machine only.
+// The profiles on this machine and the Claude account each is signed in to, for `nightjar doctor`, the start of a run and a Pause. It only asks: it signs nobody in or out. Its words name an account, so they are for the person's own machine only.
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -12,8 +12,17 @@ import {
 	sameAccount
 } from './account.js';
 import { run, type Env } from './git.js';
+import {
+	holdsRun,
+	loginPausePath,
+	ownerAccount,
+	pauseOwner,
+	readLoginPause,
+	type LoginPause
+} from './login-pause.js';
+import { asideLines, pauseAside, type HowToStart } from './pause-account.js';
 import { shellQuote } from './session-copy.js';
-import type { ClaudeAccount } from './status-shape.js';
+import type { ClaudeAccount, PauseAccount, PauseProfile } from './status-shape.js';
 
 interface Folder {
 	// what `--profile` takes for it
@@ -67,6 +76,52 @@ export async function signedInProfiles(
 		})
 	);
 	return asked.filter((profile) => profile !== null);
+}
+
+// The signed-in profiles a person could go on with while a Pause holds a run on one of `paused`: those on another account, each with when the Pause its own config folder holds ends. Where none of `paused` is known, as on a saved token, it is every one, as none can be told to be the paused account.
+async function otherProfiles(
+	env: Env,
+	cwd: string,
+	paused: readonly ClaudeAccount[],
+	now: Date
+): Promise<readonly PauseProfile[]> {
+	const known = paused.filter((account) => account.kind === 'known');
+	const profiles = await signedInProfiles(env, cwd);
+	return profiles
+		.filter(
+			({ account }) =>
+				known.length === 0 ||
+				(account.kind === 'known' && !known.some((held) => sameAccount(held, account)))
+		)
+		.map(({ name, account }) => {
+			const pause = readLoginPause(loginPausePath(env, name), now);
+			// the profile is asked with no token, so a Pause it would go on past is not its own
+			const holds = pause !== null && holdsRun(pause, pauseOwner(account, null));
+			return { name, account, pausedUntil: holds ? pause.until : null };
+		});
+}
+
+// What a run does as a Pause on a limit of a Claude login begins: it records whose limit it is, asks the profiles which account each is on, records those too, and gives the lines for the terminal. `held` is the stored Pause that holds the run, null for a limit the run reached itself. A run that bills the API key (`account` null) is on no account to change, so it asks no profile.
+export function pauseTeller(o: {
+	readonly env: Env;
+	readonly cwd: string;
+	readonly account: ClaudeAccount | null;
+	readonly now: () => Date;
+	readonly how: HowToStart;
+	readonly record: (whose: PauseAccount) => void;
+}): (held: LoginPause | null) => Promise<readonly string[]> {
+	return async (held) => {
+		const account = held === null ? o.account : ownerAccount(held.owner);
+		if (account === null) return [];
+		let whose: PauseAccount = { account };
+		o.record(whose);
+		if (o.account !== null) {
+			const profiles = await otherProfiles(o.env, o.cwd, [account, o.account], o.now());
+			whose = { account, profiles };
+			o.record(whose);
+		}
+		return asideLines(pauseAside(whose, o.now(), o.how));
+	};
 }
 
 // The profiles that are signed in to the account of `profile`, itself among them; none where that account is not known.

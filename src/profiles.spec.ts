@@ -3,13 +3,16 @@ import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { addProfile, machine, type Machine } from './fakes/machine.js';
+import type { LoginPause, PauseOwner } from './login-pause.js';
 import {
 	besideTokenWords,
 	ownSharedWarning,
+	pauseTeller,
 	sharedWarnings,
 	signedInProfiles,
 	type Profile
 } from './profiles.js';
+import type { ClaudeAccount, PauseAccount } from './status-shape.js';
 
 const ACME = { email: 'ann@x.io', organization: 'Acme' };
 const GLOBEX = { email: 'ann@work.example', organization: 'Globex' };
@@ -152,6 +155,98 @@ describe('the warning a run gives', () => {
 		expect(await on('work', { CLAUDE_CODE_OAUTH_TOKEN: 'tok' })).toBeNull();
 		expect(await ownSharedWarning(m.env, null, m.root)).toBeNull();
 		expect(await on('gone')).toBeNull();
+		expect(m.calls('claude')).toBe('');
+	});
+});
+
+describe('what a run finds and says as a Pause begins', () => {
+	const now = new Date('2026-11-10T09:00:00.000Z');
+	const until = '2026-11-12T09:00:00.000Z';
+	const pause = (owner?: PauseOwner): LoginPause => ({
+		...(owner === undefined ? {} : { owner }),
+		limit: 'usage',
+		window: 'weekly',
+		fill: 100,
+		reset: until,
+		until,
+		at: now.toISOString()
+	});
+	const owner = (account: typeof ACME): PauseOwner => ({ kind: 'account', ...account });
+	const HOME = { email: 'ann@home.example', organization: 'Home' };
+	let recorded: PauseAccount[];
+	beforeEach(() => {
+		recorded = [];
+	});
+	const tell = (
+		account: ClaudeAccount | null,
+		held: LoginPause | null,
+		extra: Record<string, string> = {}
+	) =>
+		pauseTeller({
+			env: { ...m.env, ...extra },
+			cwd: m.root,
+			account,
+			now: () => now,
+			how: { command: 'nightjar --watch', stopFirst: true },
+			record: (whose) => recorded.push(whose)
+		})(held);
+	const offered = () => recorded.at(-1)?.profiles?.map((p) => [p.name, p.pausedUntil]);
+
+	it('offers each profile on another account, none on the paused one, and says which has a Pause of its own', async () => {
+		addProfile(m, 'default', ACME);
+		addProfile(m, 'twin', { ...ACME, email: 'Ann@X.io' });
+		addProfile(m, 'personal', HOME);
+		const work = addProfile(m, 'work', GLOBEX);
+		writeFileSync(join(work, 'nightjar-pause.json'), JSON.stringify(pause(owner(GLOBEX))));
+		const lines = await tell({ kind: 'known', ...ACME }, null);
+		expect(offered()).toEqual([
+			['personal', null],
+			['work', until]
+		]);
+		expect(lines[0]).toContain("This is ann@x.io's limit (Acme).");
+		expect(lines[1]).toBe('  nightjar --watch --profile personal (ann@home.example)');
+		expect(lines[2]).toContain('--profile work (ann@work.example, its own Pause ends ');
+		expect(lines).toHaveLength(3);
+		// whose limit it is was recorded before any claude was asked
+		expect(recorded[0]).toEqual({ account: { kind: 'known', ...ACME } });
+	});
+
+	it('takes a Pause another account left in a profile’s folder for none of its own', async () => {
+		const work = addProfile(m, 'work', GLOBEX);
+		writeFileSync(join(work, 'nightjar-pause.json'), JSON.stringify(pause(owner(HOME))));
+		await tell({ kind: 'known', ...ACME }, null);
+		expect(offered()).toEqual([['work', null]]);
+		// one that names nobody holds every run on the folder
+		writeFileSync(join(work, 'nightjar-pause.json'), JSON.stringify(pause()));
+		await tell({ kind: 'known', ...ACME }, null);
+		expect(offered()).toEqual([['work', until]]);
+	});
+
+	it('offers every signed-in profile on a saved token', async () => {
+		addProfile(m, 'default', ACME);
+		addProfile(m, 'work', GLOBEX);
+		const lines = await tell({ kind: 'token' }, null, { CLAUDE_CODE_OAUTH_TOKEN: 'tok' });
+		expect(offered()).toEqual([
+			['default', null],
+			['work', null]
+		]);
+		expect(lines[0]).toContain("This is a saved token's limit");
+		expect(lines.join('\n')).not.toContain('tok ');
+	});
+
+	it('names the owner of the stored Pause that holds the run, not the run’s own account, and offers neither', async () => {
+		addProfile(m, 'default', ACME);
+		addProfile(m, 'work', GLOBEX);
+		const held = pause({ kind: 'token', fingerprint: 'abc' });
+		const lines = await tell({ kind: 'known', ...ACME }, held);
+		expect(lines[0]).toContain("This is a saved token's limit");
+		expect(offered()).toEqual([['work', null]]);
+	});
+
+	it('asks no profile on the API key, which is on no account to change', async () => {
+		addProfile(m, 'work', GLOBEX);
+		expect(await tell(null, null)).toEqual([]);
+		expect(await tell(null, pause(owner(ACME)))).toEqual(["This is ann@x.io's limit (Acme)."]);
 		expect(m.calls('claude')).toBe('');
 	});
 });

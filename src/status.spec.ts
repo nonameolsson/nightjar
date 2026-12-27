@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -82,6 +82,32 @@ describe('StatusFile', () => {
 			expect(readStatus(path)).not.toHaveProperty('claudeAccount');
 		}
 	);
+
+	it('writes whose limit a Pause is on for as long as the Pause lasts, and leaves out a profile that is not one', () => {
+		const path = join(dir, 'status.json');
+		const status = file(path);
+		const home = { kind: 'known', email: 'ann@home.example', organization: null } as const;
+		const whose = {
+			account: { kind: 'token' },
+			profiles: [{ name: 'personal', account: home, pausedUntil: null }]
+		} as const;
+		// said of no Pause, it is not kept
+		status.pausedOn(whose);
+		expect(readStatus(path)?.pauseAccount).toBeUndefined();
+		status.doing({ kind: 'paused', why: 'x', until: null, limit: 'usage' });
+		status.pausedOn(whose);
+		expect(readStatus(path)?.pauseAccount).toEqual(whose);
+		// the Pause's own data, which others read too, names nobody
+		expect(JSON.stringify(readStatus(path)?.pause)).not.toContain('ann');
+		const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
+		writeFileSync(
+			path,
+			JSON.stringify({ ...Object(raw), pauseAccount: { ...whose, profiles: [{ name: 7 }] } })
+		);
+		expect(readStatus(path)?.pauseAccount).toEqual({ ...whose, profiles: [] });
+		status.unpaused();
+		expect(readStatus(path)).not.toHaveProperty('pauseAccount');
+	});
 
 	it("writes the fingerprint of the Sessions' saved token on every rewrite, and none without one", () => {
 		const path = join(dir, 'status.json');

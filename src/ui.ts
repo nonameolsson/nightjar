@@ -116,6 +116,7 @@ import {
 } from './ui-pull-facts.js';
 import { copyCommandForSession } from './session-copy.js';
 import { alsoWords, localTime, workWords } from './limit.js';
+import type { PauseAside } from './pause-account.js';
 import { bannersOf, loginPauseOfView, type PageBanner, type RunBanner } from './run-banner.js';
 import { NO_WEEK } from './last-week.js';
 import {
@@ -3628,8 +3629,9 @@ function group(
 	return html`<section class="mat" data-state="${state}" data-folded="${folded ? 'true' : 'false'}" data-list="${word}"><div class="tab"><h2>${word}</h2>${shown}${tally === '' ? html`` : html`<span class="facts-tally">${tally}</span>`}${fold}</div><p class="sentence">${STANDING_SENTENCES[state]}</p><div class="lines" id="mat-${state}">${also}${body}</div></section>`;
 }
 
-const copyable = (command: string) =>
-	html`<code>${escape(command)}</code> <button type="button" class="copy" data-copy="${escape(command)}">copy</button>`;
+// `label` names the button to a screen reader where several stand together
+const copyable = (command: string, label?: string) =>
+	html`<code>${escape(command)}</code> <button type="button" class="copy" data-copy="${escape(command)}"${label === undefined ? html`` : html` aria-label="${escape(label)}"`}>copy</button>`;
 
 const hint = (inner: Html) => html` <span class="hint">${inner}</span>`;
 
@@ -4239,12 +4241,26 @@ function todayBanners(banners: readonly PageBanner[]): Html {
 				// where the person puts the file right and sees every other setting, or changes the limit a Pause is on
 				let fix = b.setting === undefined ? html`` : html` ${settingLink(b.setting)}`;
 				if (b.settings === true) fix = html` <a href="${SETTINGS_PATH}">Open Settings</a>`;
-				// a second limit the run is Paused on is said in the same notice
-				const more =
-					b.kind === 'pause' ? joinHtml(rest.map((r) => html` ${escape(r.text)}`)) : html``;
-				return html`<section class="notice" data-notice="${b.kind}" aria-label="${name}"><i class="notice-bar"></i><p><b>${name}.</b> ${escape(b.text)}${fix}${more}</p></section>`;
+				// a second limit the run is Paused on is said in the same notice, as a paragraph of its own once either says whose limit it is
+				const more = b.kind === 'pause' ? rest : [];
+				const apart = b.aside !== undefined || more.some((r) => r.aside !== undefined);
+				const same = apart ? html`` : joinHtml(more.map((r) => html` ${escape(r.text)}`));
+				const next = apart
+					? joinHtml(more.map((r) => html`<p>${escape(r.text)}</p>${asideHtml(r.aside)}`))
+					: html``;
+				return html`<section class="notice" data-notice="${b.kind}" aria-label="${name}"><i class="notice-bar"></i><div><p><b>${name}.</b> ${escape(b.text)}${fix}${same}</p>${asideHtml(b.aside)}${next}</div></section>`;
 			})
 	);
+}
+
+// Whose limit a Pause is on, and how to go on with another Claude account, each command on a line of its own with its copy button beside it
+function asideHtml(aside: PauseAside | undefined): Html {
+	if (aside === undefined) return html``;
+	const commands = aside.commands.map(
+		({ command, note }) =>
+			html`<li>${copyable(command, `Copy ${command}`)}${note === '' ? html`` : html` <span class="onto">${escape(note)}</span>`}</li>`
+	);
+	return html`<p class="whose">${escape(aside.whose)}${aside.lead === null ? html`` : html` ${escape(aside.lead)}`}</p>${commands.length === 0 ? html`` : html`<ul class="goon">${joinHtml(commands)}</ul>`}`;
 }
 
 // Today, the landing view: what a person who comes back asks, in order. Does anything need me (Your move), what got done since I left (Done), and is it still going (Building). The run's Pause and warnings come first, above Your move.

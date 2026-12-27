@@ -62,7 +62,7 @@ On Today, the Board and the Table:
 
 Today ([`/#today`](reference/cli.md#today), the page that opens) is what needs you now, what builds, and what got done today.
 
-When the run is paused, a notice at the top says why. If a limit of yours caused it, it links to that setting.
+When the run is paused, a notice at the top says why. If a limit of yours caused it, it links to that setting. If it is a limit on your Claude account, it says whose, with a command to copy for each [other account you can go on with](unattended.md#go-on-with-another-account).
 
 ### Your move
 

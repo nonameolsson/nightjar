@@ -997,6 +997,7 @@
 		"doctor-warns-that-push-protection-is-off",
 		"first-run-doctor",
 		"my-comments-are-ignored",
+		"nightjar-says-my-usage-is-out-but-it-is-not",
 		"nightjar-wont-start",
 		"nothing-is-happening-and-the-terminal-says-it-paused",
 		"still-stuck",
@@ -1064,6 +1065,7 @@
 	],
 	"unattended": [
 		"a-pause-on-the-usage-limit",
+		"go-on-with-another-account",
 		"keep-the-login",
 		"run-unattended",
 		"which-account-each-profile-uses"
