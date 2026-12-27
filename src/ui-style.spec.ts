@@ -640,18 +640,20 @@ describe('the page stylesheet', () => {
 	});
 
 	it('draws the Logbook page without boxes, its rules held to .lb-body so the Workflows pages keep theirs', () => {
-		// the cards lose their border, and This build sits beside the build across a Hairline where the page is wide
+		// the cards lose their border, and on Details one follows another under a Hairline
 		expect(STYLE).toContain('.lb-body .wf-card { border: 0; border-radius: 0; padding: 0; }');
 		expect(STYLE).toMatch(
-			/@media \(min-width: 1100px\) \{\n\t\.lb-body \{[^}]*\}\n\t\.lb-body > \.wf-side \{[^}]*border-left: 1px solid var\(--line\);/
+			/^\.lb-body \.wf-card \+ \.wf-card \{ border-top: 1px solid var\(--line\);/m
 		);
+		// nothing is left of the side card
+		expect(STYLE).not.toMatch(/\.lb-body[^{]*\.wf-side/);
 		// the open part's facts are one Muted line, and its panel lays out only while shown, so `hidden` still hides it
 		expect(STYLE).toMatch(/^\.lb-body \.wf-facts \{[^}]*color: var\(--muted\); display: flex;/m);
 		expect(STYLE).toContain('.lb-body .wf-box:not([hidden]) {');
 		expect(STYLE).not.toMatch(/^\.lb-body \.wf-box \{[^}]*display:/m);
 		// every rule of the page's names .lb-body, never a bare .wf- class the Workflows pages share
 		const rules =
-			STYLE.split('/* The Logbook page has no boxes')[1]?.split('.lb-all .book {')[0] ?? '';
+			STYLE.split('/* The Logbook page has no boxes')[1]?.split('\n.wf-box .book {')[0] ?? '';
 		const selectors = rules
 			.split('\n')
 			.map((line) => line.trim())
@@ -664,6 +666,44 @@ describe('the page stylesheet', () => {
 		expect(phone).toContain(
 			'.lb-body .lb-table :is(table, tbody) { display: block; min-width: 0; }'
 		);
+	});
+
+	it('marks the open tab of a Logbook by its underline and weight, not by a hue alone, and makes each tab and a Build’s line fit a phone', () => {
+		const line = (start: string) => STYLE.split('\n').find((l) => l.startsWith(start)) ?? '';
+		const open = line('.lb-body .lb-tabs [role="tab"][aria-selected="true"] {');
+		expect(open).toContain('border-bottom-color: var(--accent);');
+		expect(open).toContain('font-weight: 600;');
+		// every tab keeps the edge's room, so opening one moves nothing under it
+		expect(line('.lb-body .lb-tabs [role="tab"] {')).toContain(
+			'border-bottom: 2px solid transparent;'
+		);
+		// forced colours draw a transparent edge, so there every other tab takes the page's own colour
+		const forced = STYLE.split('@media (forced-colors: active) {').join('\n');
+		expect(forced).toContain('.lb-body .lb-tabs [role="tab"] { border-bottom-color: Canvas; }');
+		// a phone: 44px tall, and a Build's line wraps rather than run off the side
+		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		expect(phone).toContain(
+			'.lb-body .lb-tabs [role="tab"], .lb-body .wf-views button { min-height: 44px; }'
+		);
+		expect(phone).toMatch(/\.lb-body \.lb-builds a\.lb-nth \{[^}]*min-height: 44px;/);
+		expect(phone).toMatch(/\.lb-body \.lb-builds > li \{[^}]*flex-wrap: wrap;/);
+		// and a touch screen of any width
+		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(touch).toMatch(/\.lb-body \.lb-tabs \[role="tab"\],[^{]*\{ min-height: 44px; \}/);
+	});
+
+	it('fits the Logbook’s Summary to a phone: a long title or reason breaks in its row, the figures wrap between them, and the smooth Tickets’ line is a finger tall', () => {
+		const line = (start: string) => STYLE.split('\n').find((l) => l.startsWith(start)) ?? '';
+		expect(line('.lb-body .lb-story .lb-row {')).toContain(
+			'min-width: 0; overflow-wrap: anywhere;'
+		);
+		expect(line('.lb-body .lb-figures > span {')).toContain('white-space: nowrap;');
+		// a problem left is told from one solved by its weight as by its ink
+		expect(line('.lb-body .lb-told strong {')).toContain('color: var(--ink); font-weight: 600;');
+		for (const media of ['(max-width: 760px)', '(pointer: coarse)'])
+			expect(STYLE.split(`@media ${media} {`)[1]?.split('\n}')[0]).toMatch(
+				/\.lb-body \.lb-smooth > summary \{[^}]*min-height: 44px;/
+			);
 	});
 
 	it('lines up every figure’s value and change across the headline, though a name wraps to two lines', () => {
@@ -1172,17 +1212,23 @@ describe('the page stylesheet', () => {
 		expect(lists).not.toMatch(/border-radius|box-shadow|background/);
 	});
 
-	it('draws a merged Feature’s Logbook banner as nobody’s move: no wash, the Hairline its edge, the history in a fold of Muted text', () => {
-		const rules = [...STYLE.matchAll(/^\.lb-standing\.lb-merged \{([^}]*)\}$/gm)].map((m) => m[1]);
-		expect(rules.join(';')).toContain('flex-direction: column');
-		// it comes after the banner's wash, so the plain Paper wins
+	it('draws a merged Feature’s status box as nobody’s move: no wash, the Hairline its edge', () => {
+		// it comes after the box's wash, so the plain Paper wins
 		const wash = STYLE.indexOf('.lb-standing { background: color-mix(');
 		const plain = STYLE.indexOf(
 			'.lb-standing.lb-merged { background: var(--bg); border-color: var(--line); }'
 		);
 		expect(wash).toBeGreaterThan(-1);
 		expect(plain).toBeGreaterThan(wash);
-		expect(STYLE).toMatch(/^\.lb-was summary \{[^}]*color: var\(--muted\);/m);
+	});
+
+	it('gives the status box’s button and the five tabs a finger’s height on a phone, and room on one row at 390px', () => {
+		const phone = STYLE.slice(STYLE.indexOf('@media (max-width: 760px)'));
+		expect(phone).toMatch(
+			/\.lb-standing \.lb-do :is\(a, button\)\.act, \.lb-standing \.lb-do button\.fact, \.lb-body \.lb-tabs \[role="tab"\][^{]*\{ min-height: 44px; \}/
+		);
+		const small = STYLE.slice(STYLE.indexOf('@media (max-width: 480px)'));
+		expect(small).toMatch(/\.lb-body \.lb-tabs \{ flex-wrap: wrap; gap: 0; \}/);
 	});
 
 	it('gives every view’s sidebar entry a drawn icon, so none falls back to a filled square', () => {
@@ -1465,12 +1511,9 @@ describe('the Settings page', () => {
 
 	it('gives a field an edge that shows, a finger’s reach and a switch the system draws in a forced palette', () => {
 		// the edge every control takes, at least 3:1 on the page in both schemes
-		for (const kind of ['type="text"', 'role="switch"'])
+		for (const kind of ['input\\[type="text"\\]', 'input\\[role="switch"\\]', 'textarea'])
 			expect(STYLE).toMatch(
-				new RegExp(
-					`^\\.set-field input\\[${kind}\\] \\{[^}]*border: 1px solid var\\(--line-control\\)`,
-					'm'
-				)
+				new RegExp(`^\\.set-field ${kind} \\{[^}]*border: 1px solid var\\(--line-control\\)`, 'm')
 			);
 		expect(STYLE).toContain(
 			'\t.set-field input[type="text"] { font-size: var(--text-xl); height: 44px; }'

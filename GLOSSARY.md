@@ -110,6 +110,10 @@ _Avoid_: investigation, spike
 What a build does when it puts needs info or needs a person on a **Feature** and stops. In the **Fleet**, **Take over** is the person's press that does the same, and **Give the Go** is the opposite one.
 _Avoid_: escalate, flag, needs attention
 
+**Hand-back comment**:
+The new comment a **Hand back** posts for the person: what to do, why Nightjar stopped, and what each step leads to. Where the Feature stands is the **Status note**'s to say (ADR 0073).
+_Avoid_: waiting comment, notification, alert
+
 **Trusted comment**:
 A comment on a Feature or Ticket whose author Nightjar trusts, so it reaches the Coding agent. No other comment does.
 _Avoid_: approved comment
@@ -157,7 +161,7 @@ How many requests the **Tracker** or the **Code host** takes from one person's l
 _Avoid_: quota, throttling, API limit, usage limit (that is the Claude account's)
 
 **Pause**:
-The whole run taking no new work until a limit resets, a login works again, or the person changes their **Daily limit** or **Usage reserve** so that it leaves room, or turns on `useOverage` (ADR 0067). **Sessions** already running finish, and a **Feature** keeps its **Go**. It is neither a failure nor a **Hand back** (ADR 0019). One on a limit of Claude's belongs to the **Claude account** that reached it, and holds no run on another (ADR 0073).
+The whole run taking no new work until a limit resets, a login works again, or the person changes their **Daily limit** or **Usage reserve** so that it leaves room, or turns on `useOverage` (ADR 0067). **Sessions** already running finish, and a **Feature** keeps its **Go**. It is neither a failure nor a **Hand back** (ADR 0019). One on a limit of Claude's belongs to the **Claude account** that reached it, and holds no run on another (ADR 0074).
 _Avoid_: stop, stopped, blocked, waiting, throttled
 
 **Retry**:

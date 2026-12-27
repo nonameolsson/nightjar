@@ -164,7 +164,7 @@ describe('the file store', () => {
 	});
 });
 
-describe('whose Pause holds a run (docs/adr/0073)', () => {
+describe('whose Pause holds a run (docs/adr/0074)', () => {
 	const ann = pauseOwner({ kind: 'known', email: 'ann@x.io', organization: 'Acme' }, null);
 	const bob = pauseOwner({ kind: 'known', email: 'bob@x.io', organization: 'Acme' }, null);
 	const token = (value: string) =>

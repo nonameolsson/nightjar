@@ -76,6 +76,7 @@ import {
 import { readyToPublish } from './publish.js';
 import { oneRepo } from './repo-line.js';
 import { recordRepo } from './repo-record.js';
+import { repoStart } from './repo-settings.js';
 import { acrossRepos, RunRepos, runLedgers, type RepoParts, type RepoWork } from './repos.js';
 import { lockRefusal, runLockPath, takeRunLock } from './run-lock.js';
 import { RunStatus } from './run-status.js';
@@ -428,7 +429,7 @@ async function runBuild(
 	const lastPid = readStatus(statusPath(root))?.pid ?? null;
 	// the Claude login by its config folder, from the Sessions' own environment, which --profile picks: its Pause and its limit readings go by the one path
 	const loginPath = loginPausePath(ready.env);
-	// whom the run's Sessions bill, which a stored Pause has to be of to hold the run (docs/adr/0073)
+	// whom the run's Sessions bill, which a stored Pause has to be of to hold the run (docs/adr/0074)
 	const owner = pauseOwner(ready.claudeAccount, tokenFingerprint(ready.env));
 	// printed before the block starts, which would cut the line to its width and lose whose the Pause is
 	const passed = passedPauseWords(loginPath, owner, clock());
@@ -473,6 +474,8 @@ async function runBuild(
 		...(assignee === undefined ? {} : { assignee }),
 		...(app === undefined ? {} : { app })
 	};
+	// the Home repo's factory.json is read as the run starts and not again, so the Settings page can tell that a change pulled since then waits for a restart
+	const factoryAtStart = repoStart(root);
 	// each repo's status.json says its own spend and builds, and the run's state
 	const status = new RunStatus(
 		root,
@@ -486,6 +489,7 @@ async function runBuild(
 				watching,
 				...(Object.keys(flags).length === 0 ? {} : { flags }),
 				startedWith,
+				...(at === root && factoryAtStart !== undefined ? { factoryAtStart } : {}),
 				...(trackerAccount === undefined ? {} : { trackerAccount }),
 				...(ready.claudeAccount === null ? {} : { claudeAccount: ready.claudeAccount }),
 				...(owner?.kind === 'token' ? { tokenFingerprint: owner.fingerprint } : {}),

@@ -567,15 +567,16 @@ async function askSetup(o: InitOptions): Promise<string | undefined> {
 
 const QUICK_HELP: Help = {
 	short:
-		'A fast, static command, such as a typecheck or lint, run before the check after each Session. When it fails, the Session fixes it before the slow check runs.',
+		'A fast, static command, such as a typecheck or lint, run before the check after each Session. A formatter may go first. When it fails, the Session fixes it before the slow check runs.',
 	long: [
 		'Runs outside the sandbox after each Session, before the check, the way the check runs.',
+		'A formatter may go first: the files it rewrites are what the check reads and what gets committed.',
 		`When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after ${String(QUICK_ROUNDS)} Quick rounds the check runs anyway.`,
-		'Examples: `npm run typecheck && npm run lint`, `make lint`. Leave it empty for none.'
+		'Examples: `npm run format && npm run typecheck && npm run lint`, `make lint`. Leave it empty for none.'
 	]
 };
 
-// The quick command: --quick-check, else the typecheck and lint the repo's files name, else none; asked only where the flag or those scripts give a reason to.
+// The quick command: --quick-check, else the formatter, typecheck and lint the repo's files name, else none; asked only where the flag or those scripts give a reason to.
 async function askQuick(o: InitOptions): Promise<string | undefined> {
 	const found = detectQuick(o.root);
 	if (!o.flags.has('quick-check') && found === undefined) return undefined;
@@ -1628,7 +1629,8 @@ export const INIT_USAGE = `usage: nightjar init [--yes] [--dry-run] [--no-tour] 
              making no first Feature
   a flag sets its answer and skips its question; --allowed-commands is comma separated, or none;
   --setup is the install a new worktree needs, such as npm ci; init offers the one the lockfile names;
-  --quick-check is a fast typecheck or lint run before the check; init offers the repo's typecheck and lint scripts`;
+  --quick-check is a fast typecheck or lint run before the check, a formatter first if you like; init offers
+  the repo's typecheck and lint scripts, after its format script where it has a format check too`;
 
 // the flags that take a value, each named as Answering.flags names it
 const VALUE_FLAGS = new Set([

@@ -751,7 +751,7 @@ export const ConfigSchema = z
 			.regex(/\S/, 'name the quick command, or leave quickCheck out')
 			.optional()
 			.meta({
-				description: `A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after limits.quickRounds Quick rounds (${String(QUICK_ROUNDS)} when left out) the check runs anyway. Left out, the check runs alone.`
+				description: `A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. It may change files, as a formatter does: the check runs on what it leaves, and the commit holds it. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after limits.quickRounds Quick rounds (${String(QUICK_ROUNDS)} when left out) the check runs anyway. Left out, the check runs alone.`
 			}),
 		gate: Gate.optional(),
 		tests: z.array(TestsEntry).optional().meta({

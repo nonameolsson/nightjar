@@ -296,6 +296,9 @@ const StatusSchema: z.ZodType<Status> = z.looseObject({
 			app: optional(z.looseObject({ id: z.number(), keyFile: z.string() }))
 		})
 	),
+	factoryAtStart: optional(
+		z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]))
+	),
 	doing: z.union([
 		z.looseObject({ kind: z.literal('idle'), nextPollAt: z.string() }),
 		BuildingSchema,
@@ -390,6 +393,8 @@ export class StatusFile implements StatusReport {
 			// what the run was started with, written on every rewrite: the flags that win over Your settings, and the settings it takes only at start
 			readonly flags?: RunFlags;
 			readonly startedWith?: StartSettings;
+			// what the repo's factory.json set as the run started, where the run reads it only then
+			readonly factoryAtStart?: Status['factoryAtStart'];
 		} & SettingsInForce
 	) {
 		this.settings = o;
@@ -570,6 +575,7 @@ export class StatusFile implements StatusReport {
 			...(settings.settingsFault === undefined ? {} : { settingsFault: settings.settingsFault }),
 			...(this.o.flags === undefined ? {} : { flags: this.o.flags }),
 			...(this.o.startedWith === undefined ? {} : { startedWith: this.o.startedWith }),
+			...(this.o.factoryAtStart === undefined ? {} : { factoryAtStart: this.o.factoryAtStart }),
 			...(this.o.trackerAccount === undefined ? {} : { trackerAccount: this.o.trackerAccount }),
 			...(this.o.claudeAccount === undefined ? {} : { claudeAccount: this.o.claudeAccount }),
 			...(this.o.tokenFingerprint === undefined

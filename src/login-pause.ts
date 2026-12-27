@@ -1,4 +1,4 @@
-// A Pause on a limit that is the Claude login's, stored once per login (docs/adr/0019): every run and every page on that login, in any repo, reads the same file, across restarts. It holds only a run on the account that stored it (docs/adr/0073). Pure of Adapters, so `@nonameolsson/nightjar/run` reads it too. The daily limit's Pause is the repo's and is never stored here.
+// A Pause on a limit that is the Claude login's, stored once per login (docs/adr/0019): every run and every page on that login, in any repo, reads the same file, across restarts. It holds only a run on the account that stored it (docs/adr/0074). Pure of Adapters, so `@nonameolsson/nightjar/run` reads it too. The daily limit's Pause is the repo's and is never stored here.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { claudeAccountWords, configFolder, profileEnv, sameAccount } from './account.js';
@@ -18,7 +18,7 @@ import type { ClaudeAccount } from './status-shape.js';
 // The limits that belong to a login: Claude's usage limit, the Usage reserve kept on it, and paid overage past the plan.
 export type LoginLimit = 'usage' | 'reserve' | 'overage';
 
-// Whose a Pause is, and whom a run bills (docs/adr/0073): a known Claude account, or a saved token, whose account Claude does not name, by a fingerprint of it.
+// Whose a Pause is, and whom a run bills (docs/adr/0074): a known Claude account, or a saved token, whose account Claude does not name, by a fingerprint of it.
 export type PauseOwner =
 	| { readonly kind: 'account'; readonly email: string; readonly organization: string | null }
 	| { readonly kind: 'token'; readonly fingerprint: string };

@@ -104,6 +104,16 @@ async function shoot(browser: Browser, base: string, picture: Picture, out: stri
 					.filter({ hasNotText: 'loading from the Tracker' })
 					.waitFor();
 			}
+			// a page shot at a width of its own, as a phone's, must fit it: the shot would only cut off what runs past the edge. The window and the page's own scroller (`#scroll`) are both asked.
+			if (picture.viewport !== undefined) {
+				const over = await page.evaluate<number>(
+					"Math.max(...[document.documentElement, document.querySelector('#scroll')].map((e) => e === null ? 0 : e.scrollWidth - e.clientWidth))"
+				);
+				if (over > 0)
+					throw new Error(
+						`pictures: ${picture.name} (${scheme}) scrolls sideways: it runs ${String(over)}px past a window of ${String(picture.viewport.width)}px`
+					);
+			}
 			// Playwright waits for the page's fonts before it shoots
 			await page.screenshot({ path: join(out, files[scheme]), animations: 'disabled' });
 		} finally {

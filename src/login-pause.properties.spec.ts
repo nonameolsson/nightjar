@@ -36,7 +36,7 @@ const RUNS = [
 	{ is: 'token-2', owner: token('bbbbbbbbbbbb') }
 ] as const;
 
-// the table of docs/adr/0073: whether a Pause `by` stored holds a run on `run`
+// the table of docs/adr/0074: whether a Pause `by` stored holds a run on `run`
 const tableHolds = (by: PauseOwner | undefined, run: (typeof RUNS)[number], limit: string) => {
 	if (by === undefined || run.owner === null) return true;
 	const stored = RUNS.find((r) => JSON.stringify(r.owner) === JSON.stringify(by));

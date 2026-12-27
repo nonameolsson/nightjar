@@ -18,7 +18,7 @@ Change how Nightjar builds your repo. `factory.json` belongs to the repo and is 
 
 The [`$schema`](reference/factory-json.md#schema) line gives you completion and errors in your editor. After any change, run [`nightjar doctor`](reference/cli.md#nightjar-doctor). It names each wrong field.
 
-To see the keys your file sets, with what each does, open [the Settings page of `nightjar ui`](ui.md#settings).
+You can also change the simple keys on the **Settings** page of [`nightjar ui`](reference/cli.md#nightjar-ui), which saves them as a draft pull request. [Change Repo settings](ui.md#change-repo-settings) says how, what happens to a second save, and what to do after the merge.
 
 ## Every key
 
@@ -37,6 +37,18 @@ Some rules only the whole Feature can meet, such as "the changelog has an entry"
 ### `quickCheck`: a fast check first
 
 Name a fast command, such as `npm run typecheck && npm run lint`, to run before the `check`. When it fails, a [Quick round](learn/one-build.md#fix-rounds-and-quick-rounds) mends it before the slow check starts.
+
+The command may also format the work. A Session runs with hooks off, so your format-on-edit hook never runs there. Badly formatted work then turns the check red and costs a fix round. Put your formatter first in the command:
+
+```json
+"quickCheck": "npm run format && npm run typecheck && npm run lint"
+```
+
+- **Its changes are committed.** The check runs on the formatted files, and they go into the Ticket's commit.
+- **A formatter that fails starts a Quick round**, like any red quick command.
+- **A linter's `--fix` can go in the same command.**
+
+Format the whole repo once, and commit that, before you turn this on. Otherwise unrelated changes fill a Feature's diff.
 
 If the output of a red `check` is hard to read, tune what the agent is told about it with [`gate`](reference/factory-json.md#gate). It can name the failing tests, drop noisy lines and point at the log of each stage.
 
