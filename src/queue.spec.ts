@@ -4936,6 +4936,32 @@ describe('the Stranded Features', () => {
 		]);
 	});
 
+	it('names the head of the branch the Build left in its Status note', async () => {
+		const w = await strandedWorld(['working'], {
+			entries: [
+				{
+					kind: 'buildStarted',
+					by: 'go',
+					branch: 'factory/10-dropped',
+					base: 'main',
+					workflow: null
+				},
+				{ kind: 'signal', signal: 'working', on: true, pid: 4242 }
+			]
+		});
+		const asked: string[][] = [];
+		await takeInStranded({
+			...w.deps,
+			branchHead: (branch, base) => {
+				asked.push([branch, base]);
+				return Promise.resolve('d7c8d4c9f0a1');
+			}
+		});
+
+		expect(asked).toEqual([['factory/10-dropped', 'main']]);
+		expect(w.tracker.note('10')).toContain('\n\nWritten for `d7c8d4c`. ');
+	});
+
 	it('says the branch was pushed when its head is on the remote', async () => {
 		const w = await strandedWorld(['working']);
 		w.pushed.branch = true;

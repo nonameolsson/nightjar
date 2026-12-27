@@ -73,6 +73,8 @@ export interface FaultRun {
 	readonly session: string | null;
 	// the Feature's pull request, once the run knows it
 	readonly pull: string | null;
+	// the head of the Feature's branch, left out where it holds no commit of its own
+	readonly commit?: string;
 }
 
 // A fault that escaped a build, with where it happened. Its message is the fault's own, so whatever says the fault says the same as before.
@@ -81,6 +83,7 @@ export class BuildFault extends Error {
 	readonly tickets: readonly NoteTicket[];
 	readonly session: string | null;
 	readonly pull: string | null;
+	readonly commit: string | undefined;
 
 	constructor(
 		readonly fault: unknown,
@@ -92,6 +95,7 @@ export class BuildFault extends Error {
 		this.tickets = run.tickets;
 		this.session = run.session;
 		this.pull = run.pull;
+		this.commit = run.commit;
 	}
 }
 

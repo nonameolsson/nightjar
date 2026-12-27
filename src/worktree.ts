@@ -1330,6 +1330,24 @@ export async function branchPushed(root: string, branch: string, env: Env): Prom
 	return (await inRoot(root, ['merge-base', '--is-ancestor', local, remote], env)).ok;
 }
 
+// The head of the local branch `branch`, when it holds a commit that `base`, as git last fetched it from the remote, does not; undefined with no such commit, and when either branch is not there. Nothing is fetched.
+export async function branchHead(
+	root: string,
+	branch: string,
+	base: string,
+	env: Env
+): Promise<string | undefined> {
+	const local = `refs/heads/${branch}`;
+	const ahead = await inRoot(
+		root,
+		['rev-list', '--count', `refs/remotes/origin/${base}..${local}`],
+		env
+	);
+	if (!ahead.ok || Number(ahead.out) === 0) return undefined;
+	const head = await inRoot(root, ['rev-parse', '--verify', '--quiet', `${local}^{commit}`], env);
+	return head.ok ? head.out.trim() : undefined;
+}
+
 // Reuses the worktree a run before left, else the pushed branch; a worktree a stopped run left dirty is cleaned. One that keeps a Session the usage limit cut off (`cutNote`) is left as it stands, the remote branch not taken in either, so the work that Session left waits for it to go on; the next open after it takes the remote in.
 export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBranch, env, say) => {
 	const must = async (args: readonly string[]) => {

@@ -105,6 +105,7 @@ import { FLEET_STOP, watchStops } from './stop-request.js';
 import type { ItemId } from './tracker.js';
 import {
 	branchPrefixesOf,
+	branchHead,
 	branchPushed,
 	openBaseWorktree,
 	openWorktree,
@@ -915,6 +916,7 @@ async function runBuild(
 		pid: process.pid,
 		lastPid,
 		branchPushed: (branch) => branchPushed(root, branch, ready.env),
+		branchHead: (branch, base) => branchHead(root, branch, base, ready.env),
 		...(watching ? { newer: await startStale(realSeams(PACKAGE_DIR, ready.env)) } : {})
 	};
 

@@ -23,6 +23,7 @@ import {
 	isFeatureBranch,
 	exploreFolder,
 	openScratch,
+	branchHead,
 	branchPushed,
 	evidenceBranchFor,
 	openBaseWorktree,
@@ -1687,6 +1688,16 @@ describe('the git worktree against its remote', () => {
 		writeFileSync(join(local.at.folder, 'a.txt'), 'work\n');
 		await local.commitTicket('2', 'Share it', 'Done.', 's1');
 		expect(await branchPushed(app, local.at.branch, env)).toBe(false);
+	});
+
+	// what the Status note of a Stranded Feature names
+	it("gives the branch's head only when it holds a commit its base does not", async () => {
+		const app = join(repo, 'app');
+		const { branch, tree } = await pushed();
+		expect(await branchHead(app, branch, 'main', env)).toBe(await tree.head());
+		expect(await branchHead(app, 'factory/never-made', 'main', env)).toBeUndefined();
+		const empty = await open(`factory/r${String((n += 1))}-empty`);
+		expect(await branchHead(app, empty.at.branch, 'main', env)).toBeUndefined();
 	});
 
 	it('stays where it is when it is at the remote', async () => {
