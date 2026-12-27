@@ -27,6 +27,7 @@ import {
 	LIMITS,
 	limitsOf,
 	payOwedWrites,
+	payRateLimit,
 	pullFixLimits,
 	type Deps,
 	type NoteWrite,
@@ -19520,6 +19521,44 @@ describe('the commit a Status note names', () => {
 		await expect(buildFeature(deps(world), setup(world), '1')).rejects.toMatchObject({
 			commit: '1'
 		});
+	});
+
+	it('is the head the branch ended on, on the Paused note a Rate limit owed once it lifted', async () => {
+		const world = makeWorld();
+		let builds = 0;
+		world.settle = (req) => {
+			if (req.kind === 'build' && (builds += 1) === 2) throw new RateLimit("GitHub's rate limit");
+			return undefined;
+		};
+
+		const got = await buildFeature(deps(world), setup(world), '1');
+		if (got.kind !== 'paused' || got.owed === undefined) throw new Error('no pause owes a note');
+		await payRateLimit(deps(world), '1', got, got.owed, new Date(2026, 9, 30, 9, 45).toISOString());
+
+		expect(noted(world)).toContain('**Paused**');
+		expect(noted(world)).toContain(written('1'));
+	});
+
+	it('is the one a fix ended on whose push the Code host refused for a secret', async () => {
+		const world = makeWorld();
+		const { pull, draft } = await draftOf(world);
+		const failed = [{ check: 'CI / test', job: 'test', step: 'Run npm test', logTail: 'Error' }];
+		world.host.setChecks(pull, { pending: false, failed });
+		world.fixAgent = (req) => {
+			write(world, req.at.folder, 'ci.txt');
+			return { kind: 'fixed', summary: 'Fixed.', sessionId: req.resume, costUsd: 1 };
+		};
+		world.host.refusePushesForSecret = [{ file: 'ci/deploy.sh', line: 4 }];
+
+		const got = await fixPullChecks(deps(world), setup(world), {
+			feature: '1',
+			draft: { ...draft, checks: { pending: false, failed } }
+		});
+
+		expect(got).toMatchObject({ kind: 'diverged' });
+		expect(noted(world)).toContain('**Cause**: Secret found');
+		// the fix's commit stays on the branch here, after the two of the Tickets
+		expect(noted(world)).toContain(written('3'));
 	});
 
 	async function draftOf(world: World) {

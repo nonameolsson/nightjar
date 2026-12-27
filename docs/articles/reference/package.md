@@ -1407,6 +1407,8 @@ interface OpenPull {
 	// its title, which Nightjar sets to its Feature's; optional, so a Code host module written before it still loads
 	readonly title?: string;
 	readonly body: string;
+	// the commit its head branch points at, which a Status note written over it names; optional, so a Code host module written before it still loads, and the note then names no commit
+	readonly headCommit?: string;
 	// the commits on its branch that its base lacks, oldest first
 	readonly commits: readonly PullCommit[];
 	// every review that requested changes on it, oldest first

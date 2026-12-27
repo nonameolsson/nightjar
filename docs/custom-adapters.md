@@ -407,6 +407,7 @@ It lists the open pull requests, draft or not, on this repo's own branches that 
 
 - `commits` holds those the base lacks, oldest first, each with its whole message, trailers too.
 - `changesRequested` holds every review that requested changes, oldest first, with the same `id` and `trusted` as in `feedback`.
+- `headCommit` is the commit the branch points at on your host. When Nightjar answers no more requests for changes, its Status note names this commit. Leave it out and the note names none.
 
 The Settings page of [`nightjar ui`](articles/reference/cli.md#nightjar-ui) calls it too, with `nightjar-settings/`, to find an open pull request that [changes Repo settings](articles/ui.md#change-repo-settings). The next save goes into that one, and `body` must hold its whole description, as the page rewrites the list in it. Without `openPulls`, each save opens a new pull request.
 

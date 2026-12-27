@@ -707,7 +707,7 @@ export async function takeInStranded(deps: QueueDeps): Promise<void> {
 	}
 }
 
-// The commit a Status note names where no run has a worktree open: the head of this machine's `branch`, when it holds a commit the base of the Feature's last Build does not. None where no entry says that base, as one logged before it was kept.
+// The commit the Status note of a Stranded Feature names, as no run has its worktree open: the head of this machine's `branch`, when it holds a commit the base of the Feature's last Build does not. None where no entry says that base, as one logged before it was kept.
 async function localHead(
 	deps: Pick<QueueDeps, 'branchHead'>,
 	entries: readonly LogbookEntry[],
@@ -1263,7 +1263,8 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 		await deps.tracker.addSignal(id, 'human');
 		const feature = await deps.tracker.feature(id);
 		const tickets = await deps.tracker.tickets(id);
-		const commit = await localHead(deps, deps.logbook?.read(id) ?? [], a.open.branch);
+		// as the Code host lists it: this machine's branch may lack what a person pushed since
+		const { headCommit } = a.open;
 		await askAPerson(
 			deps,
 			feature,
@@ -1279,7 +1280,7 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 				cause: 'changes',
 				tickets: noteTickets(feature, tickets, builtOn(a.open.commits)),
 				session: null,
-				...(commit === undefined ? {} : { commit })
+				...(headCommit === undefined ? {} : { commit: headCommit })
 			},
 			noteOf(deps, id)
 		);

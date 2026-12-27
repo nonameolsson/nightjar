@@ -380,14 +380,18 @@ export class FakeCodeHost implements CodeHost {
 	// in the order they were opened, which is the order of their ids
 	openPulls = (prefix: string): Promise<OpenPull[]> => {
 		const open = this.pulls.filter((p) => p.open && p.head.startsWith(prefix));
-		const listed = open.map((p): OpenPull => ({
-			pull: { id: p.id, url: p.url },
-			branch: p.head,
-			title: p.title,
-			body: p.body,
-			commits: this.branchCommits.get(p.head) ?? [],
-			changesRequested: this.asked.get(p.id) ?? []
-		}));
+		const listed = open.map((p): OpenPull => {
+			const headCommit = this.heads.get(p.head);
+			return {
+				pull: { id: p.id, url: p.url },
+				branch: p.head,
+				title: p.title,
+				body: p.body,
+				...(headCommit === undefined ? {} : { headCommit }),
+				commits: this.branchCommits.get(p.head) ?? [],
+				changesRequested: this.asked.get(p.id) ?? []
+			};
+		});
 		return Promise.resolve(listed);
 	};
 
