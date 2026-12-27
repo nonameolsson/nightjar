@@ -22,6 +22,8 @@ import {
 	skillCopiesCheck,
 	apiKeyCheck,
 	codeHostCheck,
+	guardrailsCheck,
+	standardsCheck,
 	issueStatusCheck,
 	reachCheck,
 	pushProtectionCheck,
@@ -62,6 +64,27 @@ function adapters(fault: string | null): Adapters {
 		codeHostFix: (m: string) => `${m} Sign in to the host.`
 	});
 }
+
+describe('the guardrail checks', () => {
+	it('are warnings on a config that verifies nothing, and need no Tracker', async () => {
+		const loaded = { config: fromPartial<Config>({ check: 'true' }), rules: null };
+		const { lines, failed } = await runChecks([guardrailsCheck], options(), false, {
+			root: '/nowhere',
+			loaded
+		});
+		expect(failed).toBeNull();
+		expect(lines).toMatchObject([{ name: 'check', status: 'warn', summary: null }]);
+	});
+
+	it('say nothing of the Review where no base branch can be read', async () => {
+		const loaded = { config: fromPartial<Config>({ check: 'make check' }), rules: null };
+		const { lines } = await runChecks([standardsCheck], options(), false, {
+			root: '/nowhere',
+			loaded
+		});
+		expect(lines).toEqual([]);
+	});
+});
 
 describe('the reach check', () => {
 	const run = (type: 'github' | 'azure-devops', ownerReach?: string) =>

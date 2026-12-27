@@ -18,6 +18,7 @@ import {
 import { apiKeyProblem } from './args.js';
 import { sectionLine } from './agent-file.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
+import { DEFAULT_STANDARDS, gitShow, reviewRuleFiles } from './base-rules.js';
 import { findBrowser, NO_BROWSER } from './capture.js';
 import { checksOver, runChecks, type Check, type Line } from './check-runner.js';
 import type { PushProtection } from './code-host.js';
@@ -31,6 +32,7 @@ import { loadPersonConfig, type PersonConfig } from './person-config.js';
 import { NOTES_FOLDER } from './settings.js';
 import { firstLine, run, type Env } from './git.js';
 import { goFault } from './intake.js';
+import { neverFails, unrunGuards } from './guardrails.js';
 import { isOffline, offlineWords } from './offline.js';
 import { isLoaded, loadedSkills, type LoadedSkills } from './skills.js';
 import { templateFaults } from './template.js';
@@ -666,6 +668,87 @@ export const testsCheck = check({
 	}
 });
 
+const warning = (name: string, detail: string): Line => ({
+	name,
+	status: 'warn',
+	detail,
+	summary: null
+});
+
+const listed = (words: readonly string[]) =>
+	words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1) ?? ''}`;
+
+// warnings only: a check that can never fail, or that leaves a test, lint or typecheck command unrun, verifies little, but the build still runs
+export const guardrailsCheck = check({
+	name: 'check',
+	needs: ['loaded', 'root'],
+	unmet: null,
+	run: ({ loaded, root }) => {
+		const { check: command, quickCheck } = loaded.config;
+		const commands = [command, ...(quickCheck === undefined ? [] : [quickCheck])];
+		const unrun = unrunGuards(root, commands);
+		const named = listed(unrun.map((c) => `\`${c}\``));
+		if (neverFails(command)) {
+			const such = unrun.length === 0 ? 'your test command' : `\`${unrun.join(' && ')}\``;
+			return {
+				lines: [
+					warning(
+						'check',
+						`"check" is \`${command}\`, which can never fail, so nothing verifies the work; set "check" in factory.json to a command that fails when the work is wrong, such as ${such}.`
+					)
+				]
+			};
+		}
+		if (unrun.length === 0) return {};
+		return {
+			lines: [
+				warning(
+					'check',
+					`Nightjar never runs ${named}: neither "check" nor "quickCheck" reaches ${unrun.length === 1 ? 'it' : 'them'}; add ${unrun.length === 1 ? 'it' : 'them'} to "quickCheck" or "check" in factory.json.`
+				)
+			]
+		};
+	}
+});
+
+// a warning only: with no standards the Review skips its Standards axis, but the build still runs
+export const standardsCheck = check({
+	name: 'Review',
+	needs: ['loaded', 'root'],
+	unmet: null,
+	run: async ({ loaded, root }, o) => {
+		const { review, rules } = loaded.config;
+		if (review?.enabled === false) return {};
+		const branch = (await defaultBranch(root, o.env)) ?? 'main';
+		// the Review reads origin's copy; a checkout that never fetched one has its own
+		let base: string | null = null;
+		for (const ref of [`origin/${branch}`, branch]) {
+			const got = await run('git', ['rev-parse', '--verify', '--quiet', ref], root, o.env);
+			if (got.ok) {
+				base = ref;
+				break;
+			}
+		}
+		if (base === null) return {};
+		const files = reviewRuleFiles({
+			...(review?.standards === undefined ? {} : { standards: review.standards }),
+			...(rules === undefined ? {} : { rules })
+		});
+		const read = gitShow(o.env);
+		for (const file of files) {
+			if ((await read(root, base, file))?.trim()) return {};
+		}
+		return {
+			lines: [
+				warning(
+					'Review',
+					`${base} has none of ${files.join(', ')}, so the Review has no standards and skips its Standards axis; commit one of them to ${branch}, such as ${files[0] ?? DEFAULT_STANDARDS}, or set "review": { "enabled": false } in factory.json.`
+				)
+			]
+		};
+	}
+});
+
 // a warning only: a Ticket left carrying working, while its Feature does not, blocks nothing, and the next claim of the Feature clears it. Looks at the person's Features that carry the Go or wait on a person; a Feature being built carries working itself.
 export const leftWorkingCheck = check({
 	name: 'working Signal',
@@ -995,6 +1078,8 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	captureCheck,
 	installsCheck,
 	testsCheck,
+	guardrailsCheck,
+	standardsCheck,
 	leftWorkingCheck,
 	claudeCheck,
 	signingCheck,

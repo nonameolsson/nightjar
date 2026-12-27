@@ -23,8 +23,8 @@ function packageManager(root: string): 'npm' | 'pnpm' | 'yarn' | 'bun' {
 	return 'npm';
 }
 
-// `bun test` starts Bun's own test runner, so under bun the script is named with `run`.
-function fromPackageJson(root: string, names: readonly string[]): Detected[] {
+// The package.json's scripts by name; none where the file has none or cannot be read.
+export function scriptsOf(root: string): ReadonlyMap<string, string> {
 	let scripts: unknown;
 	try {
 		const manifest: unknown = JSON.parse(read(root, 'package.json') ?? 'null');
@@ -33,12 +33,22 @@ function fromPackageJson(root: string, names: readonly string[]): Detected[] {
 				? manifest.scripts
 				: undefined;
 	} catch {
-		return [];
+		return new Map();
 	}
-	if (typeof scripts !== 'object' || scripts === null) return [];
+	if (typeof scripts !== 'object' || scripts === null) return new Map();
+	return new Map(
+		Object.entries(scripts).flatMap(([name, body]) =>
+			typeof body === 'string' ? [[name, body] as const] : []
+		)
+	);
+}
+
+// `bun test` starts Bun's own test runner, so under bun the script is named with `run`.
+function fromPackageJson(root: string, names: readonly string[]): Detected[] {
+	const scripts = scriptsOf(root);
 	const pm = packageManager(root);
 	return names
-		.filter((n) => n in scripts)
+		.filter((n) => scripts.has(n))
 		.map((n) => ({
 			command: n === 'test' && pm !== 'bun' ? `${pm} test` : `${pm} run ${n}`,
 			source: `package.json "${n}"`
@@ -166,6 +176,31 @@ export function detectQuick(root: string): Detected | undefined {
 		command: found.map((d) => d.command).join(' && '),
 		source: found.map((d) => d.source).join(' and ')
 	};
+}
+
+// What `npm init` writes for a repo with no tests: it checks nothing.
+const NO_TEST = 'echo "Error: no test specified" && exit 1';
+
+// The repo's test, lint and typecheck commands: for each it names, the form of every file that has one, package.json's first.
+export function detectGuards(root: string): Detected[][] {
+	const placeholder = scriptsOf(root).get('test') === NO_TEST;
+	return ['test', 'lint', 'typecheck']
+		.map((name) => [
+			...(name === 'test' && placeholder ? [] : fromPackageJson(root, [name])),
+			...(
+				[
+					['Makefile', 'make'],
+					['justfile', 'just'],
+					['Justfile', 'just']
+				] as const
+			).flatMap(([file, tool]) => {
+				const body = read(root, file);
+				return body !== null && target(name).test(body)
+					? [{ command: `${tool} ${name}`, source: `${file} "${name}"` }]
+					: [];
+			})
+		])
+		.filter((forms) => forms.length > 0);
 }
 
 // Every distinct command the repo's files suggest, the likeliest first.

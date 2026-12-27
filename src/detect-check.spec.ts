@@ -2,7 +2,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { detectChecks, detectQuick, detectSetup, detectTools } from './detect-check.js';
+import {
+	detectChecks,
+	detectGuards,
+	detectQuick,
+	detectSetup,
+	detectTools
+} from './detect-check.js';
 
 let root: string;
 beforeEach(() => {
@@ -121,6 +127,18 @@ describe('detectQuick', () => {
 		write('package.json', '{"scripts":{"format":"x"}}');
 		write('Makefile', 'format-check:\n\tx\n');
 		expect(detectQuick(root)).toBeUndefined();
+	});
+});
+
+describe('detectGuards', () => {
+	it('groups the test, lint and typecheck commands by name, from every file that has one', () => {
+		write('package.json', '{"scripts":{"test":"vitest","lint":"eslint .","build":"tsc"}}');
+		write('Makefile', 'lint:\n\tx\ntypecheck:\n\ttsc\n');
+		expect(detectGuards(root).map(commands)).toEqual([
+			['npm test'],
+			['npm run lint', 'make lint'],
+			['make typecheck']
+		]);
 	});
 });
 

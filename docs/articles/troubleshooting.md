@@ -185,6 +185,22 @@ Turn on "Push protection" in the GitHub repo's Settings, Advanced Security, unde
 
 It is a `warn`, so it stops nothing. `doctor` says nothing when it cannot tell, as on Azure Repos or with a token that may not read the setting.
 
+## `doctor` warns that your check verifies little
+
+The agent's work is only as safe as what your repo's check catches. `doctor` reads your files to judge that, and runs none of your commands. Each of these is a `warn`, so it stops nothing.
+
+| The line says | Do this |
+| --- | --- |
+| `check:` your check `can never fail` | Set [`check`](reference/factory-json.md#check) to a command that fails when the work is wrong, such as your tests. The same goes for `:`. |
+| `check: Nightjar never runs` a command | Add each command it names to [`quickCheck`](reference/factory-json.md#quickcheck) or [`check`](reference/factory-json.md#check). |
+| `Review: origin/main has none of` your standards files | Commit a `CODING_STANDARDS.md`, `CLAUDE.md` or `AGENTS.md` to the base branch, or turn the Review off with [`review.enabled`](reference/factory-json.md#reviewenabled). |
+
+**Commands it looks for.** The `test`, `lint` and `typecheck` scripts of `package.json`, and targets of those names in a `Makefile` or `justfile`. A repo that names no `lint` or `typecheck` command gets no warning for it.
+
+**When it says nothing.** It follows package scripts and targets to the tools they run. If `check` or [`quickCheck`](reference/factory-json.md#quickcheck) runs something it cannot read, such as a shell script, it does not warn about missing commands.
+
+**The files the Review reads.** Your [`review.standards`](reference/factory-json.md#reviewstandards) file (`CODING_STANDARDS.md` if you set none), `CLAUDE.md`, `AGENTS.md` and your [`rules`](reference/factory-json.md#rules) file. They are read from the base branch, so a file you have not pushed there does not count.
+
 ## Still stuck?
 
 Read what happened, step by step, with [`nightjar logbook 42`](reference/cli.md#nightjar-logbook), or click the Feature in [`nightjar ui`](reference/cli.md#nightjar-ui) ([The Logbook](logbook.md)).
