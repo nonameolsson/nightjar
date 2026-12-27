@@ -114,11 +114,13 @@ export const asideLines = ({ whose, lead, commands }: PauseAside): readonly stri
 	...commands.map((c) => `  ${c.command}${c.note === '' ? '' : ` (${c.note})`}`)
 ];
 
-// What to say beside the Pause of the run that is going, from its status.json; null while it is on no limit of a Claude login. A Pause the run has not yet said whose it is, as while a build that reached the limit still ends, is the run's own account's.
+// What to say beside the Pause of the run that is going, from its status.json; null while it is on no limit of a Claude login. A Pause the run has not yet said whose it is, as while a build that reached the limit still ends, is the run's own account's, but one on the Usage reserve is whose the stored one that holds the run is.
 export function runPauseAside(view: FactoryView, now: Date, zone?: string): PauseAside | null {
-	const { status } = view;
-	if (status === null || !running(view) || !isLoginLimit(pauseOf(view)?.limit)) return null;
+	const { status, loginPause } = view;
+	const limit = pauseOf(view)?.limit;
+	if (status === null || !running(view) || !isLoginLimit(limit)) return null;
 	if (status.pauseAccount !== undefined) return pauseAside(status.pauseAccount, now, WATCH, zone);
+	if (limit === 'reserve' && loginPause?.limit === 'reserve') return storedPauseAside(view, now);
 	return status.claudeAccount === undefined
 		? null
 		: pauseAside({ account: status.claudeAccount }, now, WATCH, zone);

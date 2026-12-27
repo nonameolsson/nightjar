@@ -2428,6 +2428,43 @@ describe('queue with several Slots', () => {
 					await run;
 				});
 
+				it.each([
+					['--once', true],
+					['--watch', false]
+				])(
+					"is a saved token's when its Pause on the Usage reserve refuses a Session of a known account's build, with %s, and its file stays as it is",
+					async (_flag, once) => {
+						const { file } = login();
+						// no reset, so a Pause stored again would last longer and take its place
+						const RESERVE = { limit: 'reserve', window: 'weekly', fill: 85, reserve: 20 } as const;
+						const w = world();
+						const s = slotted(w, 1);
+						w.deps = {
+							...w.deps,
+							now: () => at(10),
+							login: fileLoginPauses(file, {
+								kind: 'account',
+								email: 'ann@x.io',
+								organization: null
+							})
+						};
+						const asked = teller(w);
+						const run = queue(w.deps, once);
+						await settle();
+						expect(s.running()).toEqual(['2']);
+						const token = { kind: 'token', fingerprint: '0123456789ab' } as const;
+						const until = at(3000).toISOString();
+						const pause = { ...RESERVE, reset: null, until, at: at(5).toISOString() };
+						fileLoginPauses(file, token).write(pause, at(5));
+						const kept = readFileSync(file, 'utf8');
+						await s.end('2', { kind: 'paused', why: LIMIT, limit: RESERVE });
+						expect(asked).toEqual([{ ...pause, owner: token }]);
+						expect(readFileSync(file, 'utf8')).toBe(kept);
+						s.stop.abort();
+						await run;
+					}
+				);
+
 				it('is not said of a Pause on the Daily limit', async () => {
 					const w = world();
 					const s = slotted(w, 1);

@@ -120,7 +120,7 @@ export interface ReadOptions {
 	// how many lines of the session to keep
 	readonly tail?: number;
 	readonly now?: () => Date;
-	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read; the process's own by default
+	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read, as the person's `profile` setting then picks; the process's own by default. A run that is going names its own login in status.json, which is read instead.
 	readonly env?: Env;
 }
 

@@ -59,7 +59,7 @@ A Claude login that failed, or a key that would bill per token, needs you before
 
 ## The Usage limit: what your Claude plan allows
 
-Your Claude plan has its own **Usage limit**: what your login may spend in a window of hours, and in a week. Your plan sets it, not Nightjar. Nightjar's Sessions and your own use of Claude both spend against it.
+Your Claude plan has its own **Usage limit**: what your Claude account may spend in a window of hours, and in a week. Your plan sets it, not Nightjar. Nightjar's Sessions and your own use of Claude both spend against it.
 
 When a Session reaches it, the whole run pauses until the window resets. The Pause belongs to your Claude account, not to the repo. So every repo's run on that account waits, and [`nightjar ui`](../reference/cli.md#nightjar-ui) shows it even with no run going. A run on another account goes on past it, so you can [go on with another account](../unattended.md#go-on-with-another-account).
 

@@ -245,22 +245,25 @@ function pauseOfLogin(stored: LoginPause, now: Date): Pause {
 	};
 }
 
-// Stores a Pause that belongs to the Claude login, so every run and page on it sees it; a Pause on the daily limit, or on no limit, is the repo's or the run's and stays out. A store that fails is said and the run goes on.
+// Stores a Pause that belongs to the Claude login, so every run and page on it sees it; a Pause on the daily limit, or on no limit, is the repo's or the run's and stays out. A Pause on the Usage reserve comes from a stored one that refused the run a Session (src/reserve.ts), which may be another account's: that one stays as it is, and is given back. Null for a limit the run reached itself. A store that fails is said and the run goes on.
 export function rememberPause(
 	login: LoginPauses | undefined,
 	paused: Pause,
 	now: Date,
 	say: Say,
 	pauseMs: number = PAUSE_MS
-): void {
-	if (login === undefined) return;
+): LoginPause | null {
+	if (login === undefined) return null;
 	const stored = loginPauseOf(paused, now, pauseMs);
-	if (stored === null) return;
+	if (stored === null) return null;
+	const held = stored.limit === 'reserve' ? login.read(now) : null;
+	if (held?.limit === 'reserve') return held;
 	try {
 		login.write(stored, now);
 	} catch (error) {
 		say(`could not store the pause for the Claude login's other runs: ${why(error)}`);
 	}
+	return null;
 }
 
 // What a run says and does on starting, or on looking for work, when the login holds a Pause still ahead: its words, the Pause itself as the run takes it on and as it is stored, and how long it waits. Null when the login holds none.
@@ -1879,7 +1882,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 				else code = Math.max(code, end.code);
 				if (end.paused !== undefined) {
 					// --once ends on a pause; --watch pauses every Slot, the running ones finishing
-					rememberPause(deps.login, end.paused, deps.now(), deps.say, deps.pauseMs);
+					const held = rememberPause(deps.login, end.paused, deps.now(), deps.say, deps.pauseMs);
 					if (end.paused.rateLimit === true) {
 						// nothing is written while the limit holds; --once waits it out too, so the Feature is not left with working
 						owed.set(work.feature, {
@@ -1896,7 +1899,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 						if (end.explored !== true) await tellPaused(work.feature, end.paused);
 						pauseAll(end.paused);
 					}
-					if (isLoginLimit(end.paused.limit?.limit)) tellAccount(null);
+					if (isLoginLimit(end.paused.limit?.limit)) tellAccount(held);
 				}
 				if (end.built !== undefined) {
 					const rest = queued.filter((f) => !running.has(f.id));

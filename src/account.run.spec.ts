@@ -250,6 +250,41 @@ describe('a run that pauses on the usage limit', () => {
 		}
 	});
 
+	it.each([['1'], ['--once']])(
+		"says it is a saved token's when a token's Pause on the Usage reserve refuses the build a Session, with %s",
+		async (arg) => {
+			// stored once the build is under way, as by another run in the same config folder: by the setup command, after the run looked and before the first Session
+			const reset = new Date(RESETS_AT * 1000).toISOString();
+			const pause = JSON.stringify({
+				owner: { kind: 'token', fingerprint: '0123456789ab' },
+				limit: 'reserve',
+				window: 'fiveHour',
+				fill: 85,
+				reserve: 20,
+				reset,
+				until: reset,
+				at: now.toISOString()
+			});
+			const login = join(m.env.HOME ?? '', '.claude');
+			mkdirSync(login, { recursive: true });
+			const file = join(login, 'nightjar-pause.json');
+			writeFileSync(join(m.base, 'pause.json'), pause);
+			m.writeConfig({
+				tracker: { type: 'github', repo: 'o/r' },
+				codeHost: { type: 'github', repo: 'o/r' },
+				check: 'true',
+				setup: `cp '${join(m.base, 'pause.json')}' '${file}'`,
+				allowedCommands: ['true']
+			});
+			git(m.root, 'commit', '-q', '-am', 'setup');
+			git(m.root, 'push', '-q', 'origin', 'main');
+			expect(await run([arg])).toBe(1);
+			expect(out.join('\n')).toContain("This is a saved token's limit");
+			expect(out.join('\n')).not.toContain("ann@x.io's limit");
+			expect(readFileSync(file, 'utf8')).toBe(pause);
+		}
+	);
+
 	it('says how to sign another account in when there is none', async () => {
 		expect(await run(['1'], limit)).toBe(1);
 		expect(after()[0]).toContain('No other account is signed in on this machine.');

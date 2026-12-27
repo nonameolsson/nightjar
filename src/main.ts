@@ -1009,8 +1009,8 @@ async function runBuild(
 				}
 				// what its work paused on, stored for the login's other runs; the build has said the Pause itself
 				const paused = async (pause: Pause) => {
-					rememberPause(login, pause, clock(), runSay, pauseMsOf(ready.person));
-					if (isLoginLimit(pause.limit?.limit)) await sayPausedOn(null);
+					const by = rememberPause(login, pause, clock(), runSay, pauseMsOf(ready.person));
+					if (isLoginLimit(pause.limit?.limit)) await sayPausedOn(by);
 				};
 				// what an earlier run on this machine left Stranded is taken in first; then a Feature with a red draft is fixed, not built: it holds no Go by now
 				const fixed = await fixNamed(queueDeps, args.feature, lease?.env);

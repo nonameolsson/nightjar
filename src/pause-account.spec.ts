@@ -158,6 +158,29 @@ describe('what a view says beside a Pause', () => {
 		expect(runPauseAside(view({}), now)).toBeNull();
 	});
 
+	it('is whose the stored Pause on the Usage reserve is until the run has said whose, as that one refused it a Session', () => {
+		const loginPause: LoginPause = {
+			owner: { kind: 'token', fingerprint: '0123456789ab' },
+			limit: 'reserve',
+			window: 'weekly',
+			fill: 85,
+			reset: later,
+			until: later,
+			at: now.toISOString()
+		};
+		const paused = (limit: 'usage' | 'reserve') =>
+			status({ doing: { kind: 'paused', why: 'x', until: later, limit } });
+		expect(runPauseAside(view({ status: paused('reserve'), loginPause }), now)).toEqual({
+			whose: "This is a saved token's limit, and the token's account is not known.",
+			lead: null,
+			commands: []
+		});
+		// a limit of Claude's the run reached itself
+		expect(runPauseAside(view({ status: paused('usage'), loginPause }), now)?.whose).toBe(
+			"This is ann@work.example's limit (Acme)."
+		);
+	});
+
 	it('names the account a stored Pause is on, with no command', () => {
 		const loginPause: LoginPause = {
 			owner: { kind: 'account', email: 'ann@work.example', organization: 'Acme' },
