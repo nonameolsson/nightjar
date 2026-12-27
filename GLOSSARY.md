@@ -110,6 +110,10 @@ _Avoid_: investigation, spike
 What a build does when it puts needs info or needs a person on a **Feature** and stops. In the **Fleet**, **Take over** is the person's press that does the same, and **Give the Go** is the opposite one.
 _Avoid_: escalate, flag, needs attention
 
+**Hand-back comment**:
+The new comment a **Hand back** posts for the person: what to do, why Nightjar stopped, and what each step leads to. Where the Feature stands is the **Status note**'s to say (ADR 0073).
+_Avoid_: waiting comment, notification, alert
+
 **Trusted comment**:
 A comment on a Feature or Ticket whose author Nightjar trusts, so it reaches the Coding agent. No other comment does.
 _Avoid_: approved comment
