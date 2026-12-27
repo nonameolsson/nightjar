@@ -1,4 +1,4 @@
-// The Measures tab of `nightjar ui` (`/#measures`), and the line of it the Overview keeps: how the factory worked over 7, 30 or 90 days beside the days before, led by what was lost or reworked, and under them whether each Retro's Feature helped. Every window is drawn at once and the page shows the one picked, so the choice needs nothing stored and survives each swap of the panels; the page script keeps it in the URL (`#measures/90`).
+// The Measures tab of `nightjar ui` (`/#measures`), and the line of it the Overview keeps: how the factory worked over 7, 30 or 90 days beside the days before, or since a change to its setup beside as long before it, led by what was lost or reworked, and under them whether each Retro's Feature helped. Every window is drawn at once and the page shows the one picked, so the choice needs nothing stored and survives each swap of the panels; the page script keeps it in the URL (`#measures/90`).
 import { escape, html, joinHtml, type Html } from './html.js';
 import { MEASURE_DAYS, type Autonomy } from './measures.js';
 import {
@@ -13,6 +13,8 @@ import {
 	isRework,
 	WINDOW_DAYS,
 	FEWEST_TO_COMPARE,
+	type ChangeMeasures,
+	type Compared,
 	type Comparison,
 	type Flow,
 	type Headline,
@@ -179,7 +181,7 @@ export function addable(items: readonly LostItem[]): string[] {
 const OUTSIDE = html`Nightjar commits and pushes itself, and runs ${code('setup')} outside the sandbox, with the network.`;
 
 // What to change for a row, by what the window shows: Fix rounds in a repo that has a quick command point at its guidance, not at adding one; refused calls offer only the commands allowedCommands can allow, ready to copy into its list, and why the rest cannot be on a line of its own after the copy button.
-function fixOf(row: LostRow, w: WindowMeasures): Html {
+function fixOf(row: LostRow, w: Compared): Html {
 	if (row.kind === 'fixRounds' && w.quickCheck)
 		return html`The check went red on what a Session built, and the repo's ${code('quickCheck')} already catches the cheap failures before it. What keeps failing the full check belongs in the repo's guidance, where the next Session reads it.`;
 	if (row.kind !== 'refused') return LOST[row.kind].fix;
@@ -205,12 +207,25 @@ function notYoursText(row: LostRow): Html {
 	return html`${money(usd)} of it ${escape(parts.map((k) => why[k]).join(' or '))}`;
 }
 
-// A change against the window before, as an arrow drawn in CSS and words that say which way (`up` and `down`), so the colour of nothing carries it.
+// What the figures of one section are of: the key its rows and folds are named by, what they are compared with, and what it says when nothing was spent.
+interface Scope {
+	readonly key: Html;
+	readonly then: Html;
+	readonly nothing: Html;
+}
+
+const windowScope = (days: number): Scope => ({
+	key: html`${days}`,
+	then: html`the ${days} days before`,
+	nothing: html`Nothing spent in the last ${days} days`
+});
+
+// A change against the period before, as an arrow drawn in CSS and words that say which way (`up` and `down`), so the colour of nothing carries it.
 function change(
 	now: number | null,
 	before: number | null,
 	o: {
-		readonly days: number;
+		readonly then: Html;
 		readonly format: (n: number) => Html;
 		readonly up: string;
 		readonly down: string;
@@ -224,23 +239,23 @@ function change(
 	}
 ): Html {
 	// the window's line says once what is compared; a screen reader hears it on each
-	const days = html`the ${o.days} days before`;
+	const { then } = o;
 	const tail = (words: Html) =>
 		o.said === true ? html` ${words}` : html`<span class="sr"> ${words}</span>`;
 	if (!o.known) return html`<span class="delta">no earlier data</span>`;
-	const not = o.compare === undefined ? null : uncompared(o.compare, o.days, o.unreadSaid === true);
+	const not = o.compare === undefined ? null : uncompared(o.compare, then, o.unreadSaid === true);
 	if (not !== null) return html`<span class="delta">${not}</span>`;
 	if (now === null || before === null)
-		return html`<span class="delta">${before === null ? html`none` : o.format(before)}${tail(days)}</span>`;
+		return html`<span class="delta">${before === null ? html`none` : o.format(before)}${tail(then)}</span>`;
 	const diff = now - before;
 	if (Math.abs(diff) < 1e-9)
-		return html`<span class="delta">the same${tail(html`as ${days}`)}</span>`;
+		return html`<span class="delta">the same${tail(html`as ${then}`)}</span>`;
 	const way = diff > 0 ? 'up' : 'down';
-	return html`<span class="delta"><i class="arrow" data-way="${way}" aria-hidden="true"></i>${o.format(Math.abs(diff))} ${escape(diff > 0 ? o.up : o.down)}${tail(html`than ${days}`)}</span>`;
+	return html`<span class="delta"><i class="arrow" data-way="${way}" aria-hidden="true"></i>${o.format(Math.abs(diff))} ${escape(diff > 0 ? o.up : o.down)}${tail(html`than ${then}`)}</span>`;
 }
 
 // Why a figure's change is not drawn, in words, or null when it is: too few merges or drafts to compare, too many not read yet, or nothing spent before.
-function uncompared(c: Comparison, days: number, unreadSaid: boolean): Html | null {
+function uncompared(c: Comparison, then: Html, unreadSaid: boolean): Html | null {
 	switch (c.kind) {
 		case 'compare':
 			return null;
@@ -253,7 +268,7 @@ function uncompared(c: Comparison, days: number, unreadSaid: boolean): Html | nu
 			if (c.period === 'now' && unreadSaid) return html`too soon to compare`;
 			return html`${plural(c.unread, 'draft')}${c.period === 'before' ? ' before' : ''} not read yet, too soon to compare`;
 		case 'unspent':
-			return html`nothing spent the ${days} days before`;
+			return html`nothing spent ${then}`;
 	}
 }
 
@@ -266,11 +281,11 @@ function yoursText(h: Headline): Html {
 }
 
 // The window's first line, its weightiest: what was lost or reworked, its share of the spend, and its change.
-function leadHtml(w: WindowMeasures): Html {
-	const { now, before, days } = w;
+function leadHtml(w: Compared, scope: Scope): Html {
+	const { now, before } = w;
 	const total =
 		now.sessions === 0
-			? html`Nothing spent in the last ${days} days`
+			? scope.nothing
 			: now.lostUsd === 0
 				? html`<b>Nothing</b> lost or reworked of the ${money(now.spentUsd)} spent`
 				: html`<b>${money(now.lostUsd)}</b> lost or reworked, <b>${percent(now.lostShare ?? 0)}</b> of the ${money(now.spentUsd)} spent${yoursText(now)}`;
@@ -282,7 +297,7 @@ function leadHtml(w: WindowMeasures): Html {
 		before === null
 			? html``
 			: html`<p class="since">${change(now.lostUsd, before.lostUsd, {
-					days,
+					then: scope.then,
 					format: money,
 					up: 'more',
 					down: 'less',
@@ -336,9 +351,9 @@ const figure = (
 			: html`<dd class="def" aria-hidden="true">${escape(define.text)}</dd>`;
 	return html`<div class="figure"><dt>${term}</dt><dd><b>${value}</b> <small>${small}</small></dd><dd>${delta}</dd>${shown}</div>`;
 };
-// a definition's key: its window and its figure
-const defined = (days: number, figure: string, text: string) => ({
-	key: `define-${String(days)}-${figure}`,
+// a definition's key: its section and its figure
+const defined = (section: Html, figure: string, text: string) => ({
+	key: `define-${section}-${figure}`,
 	text
 });
 
@@ -354,8 +369,10 @@ const medianOf = (n: number, what: string) =>
 const unreadText = (unread: number) => (unread === 0 ? html`` : html`, ${unread} not read yet`);
 
 // The numbers at the top: merged pull requests, Autonomy, both costs, the time to a draft and the time from a draft to its merge; three where the Code host cannot say what merged.
-function headlineHtml(w: WindowMeasures): Html {
-	const { now, before, days } = w;
+function headlineHtml(w: Compared, scope: Scope): Html {
+	const { now, before } = w;
+	const { then } = scope;
+	const section = scope.key;
 	const known = before !== null;
 	const n = (x: number) => html`${x}`;
 	const time = (ms: number) => spanText(ms);
@@ -367,7 +384,7 @@ function headlineHtml(w: WindowMeasures): Html {
 				n(now.merged),
 				html`of ${plural(now.pulls, 'draft')}${unreadText(now.unread)}`,
 				change(now.merged, before?.merged ?? null, {
-					days,
+					then,
 					format: n,
 					up: 'more',
 					down: 'fewer',
@@ -376,7 +393,7 @@ function headlineHtml(w: WindowMeasures): Html {
 					unreadSaid: true
 				}),
 				defined(
-					days,
+					section,
 					'merged',
 					'Of the drafts opened in these days, those the Code host says merged. It is asked once an hour.'
 				)
@@ -389,7 +406,7 @@ function headlineHtml(w: WindowMeasures): Html {
 				n(now.pulls),
 				html`opened`,
 				change(now.pulls, before?.pulls ?? null, {
-					days,
+					then,
 					format: n,
 					up: 'more',
 					down: 'fewer',
@@ -414,7 +431,7 @@ function headlineHtml(w: WindowMeasures): Html {
 						? null
 						: Math.round((autonomyShare(before.autonomy) ?? 0) * 100),
 					{
-						days,
+						then,
 						format: (x) => plural(x, 'point'),
 						up: 'higher',
 						down: 'lower',
@@ -423,7 +440,7 @@ function headlineHtml(w: WindowMeasures): Html {
 					}
 				),
 				defined(
-					days,
+					section,
 					'autonomy',
 					"The share of merged pull requests whose commits are all Nightjar's: one commit by a person counts against it."
 				)
@@ -436,7 +453,7 @@ function headlineHtml(w: WindowMeasures): Html {
 			now.costPerPullUsd === null ? html`-` : money(now.costPerPullUsd),
 			now.costPerPullUsd === null ? html`no draft opened` : html`of ${plural(now.pulls, 'draft')}`,
 			change(now.costPerPullUsd, before?.costPerPullUsd ?? null, {
-				days,
+				then,
 				format: money,
 				up: 'more',
 				down: 'less',
@@ -444,7 +461,7 @@ function headlineHtml(w: WindowMeasures): Html {
 				compare: w.compare.costPerPull
 			}),
 			defined(
-				days,
+				section,
 				'cost-per-pull',
 				"The middle of what each draft cost: the Sessions behind it, from its Build's start through the rounds on the draft."
 			)
@@ -459,7 +476,7 @@ function headlineHtml(w: WindowMeasures): Html {
 					? html`no merges yet`
 					: html`${money(now.spentUsd)} spent ÷ ${now.merged} merged`,
 				change(now.costPerMergedUsd, before?.costPerMergedUsd ?? null, {
-					days,
+					then,
 					format: money,
 					up: 'more',
 					down: 'less',
@@ -467,7 +484,7 @@ function headlineHtml(w: WindowMeasures): Html {
 					compare: w.compare.costPerMerged
 				}),
 				defined(
-					days,
+					section,
 					'cost-per-merged',
 					'Everything these days spent, failed work included, divided by the pull requests that merged.'
 				)
@@ -482,7 +499,7 @@ function headlineHtml(w: WindowMeasures): Html {
 				? html`no draft opened`
 				: html`median, from its Build's start to the draft`,
 			change(now.timeToPullMs, before?.timeToPullMs ?? null, {
-				days,
+				then,
 				format: time,
 				up: 'slower',
 				down: 'faster',
@@ -498,7 +515,7 @@ function headlineHtml(w: WindowMeasures): Html {
 				now.timeToMergeMs === null ? html`-` : time(now.timeToMergeMs),
 				now.timeToMergeMs === null ? html`no merges yet` : medianOf(now.mergeTimed, 'merge'),
 				change(now.timeToMergeMs, before?.timeToMergeMs ?? null, {
-					days,
+					then,
 					format: time,
 					up: 'slower',
 					down: 'faster',
@@ -506,7 +523,7 @@ function headlineHtml(w: WindowMeasures): Html {
 					compare: w.compare.timeToMerge
 				}),
 				defined(
-					days,
+					section,
 					'time-to-merge',
 					'From a draft opening to its merge: the time it waited on your review.'
 				)
@@ -568,7 +585,7 @@ const barOf = (usd: number, spent: number) => {
 	};
 };
 
-function lostRowHtml(row: LostRow, w: WindowMeasures): Html {
+function lostRowHtml(row: LostRow, w: Compared, scope: Scope): Html {
 	const kind = LOST[row.kind];
 	const mark = LOST_MARK[row.kind];
 	const spent = w.now.spentUsd;
@@ -591,7 +608,7 @@ function lostRowHtml(row: LostRow, w: WindowMeasures): Html {
 		if (was === null) return html`<span class="delta">no earlier data</span>`;
 		if (row.usd !== null && was.usd !== null)
 			return change(row.usd, was.usd, {
-				days: w.days,
+				then: scope.then,
 				format: money,
 				up: 'more',
 				down: 'less',
@@ -599,7 +616,7 @@ function lostRowHtml(row: LostRow, w: WindowMeasures): Html {
 				compare: w.compare.lost
 			});
 		return change(row.count, was.count, {
-			days: w.days,
+			then: scope.then,
 			format: (n) => html`${n}`,
 			up: 'more',
 			down: 'fewer',
@@ -613,7 +630,7 @@ function lostRowHtml(row: LostRow, w: WindowMeasures): Html {
 		return html`<span class="lostbar"${small} aria-hidden="true"><i style="${size}"></i></span>`;
 	})();
 	const items = (list: readonly LostItem[]) => joinHtml(list.map((i) => itemHtml(row.kind, i)));
-	const key = lostKey(w.days, row.kind);
+	const key = lostKey(scope.key, row.kind);
 	// the rest open in place, a fold of their own that stays open, and keeps focus, across a swap
 	const rest = row.items.slice(ITEMS_SHOWN);
 	const more =
@@ -622,17 +639,17 @@ function lostRowHtml(row: LostRow, w: WindowMeasures): Html {
 			: html`<details class="rest" data-key="${key}-more"><summary data-fold="${key}-more">and ${rest.length} more</summary><ul class="items">${items(rest)}</ul></details>`;
 	// a row Change first names offers the way back to it
 	const back = w.changeFirst.includes(row.kind)
-		? html`<a class="open back" href="#first-${w.days}" data-back="${key}">Back to Change first</a>`
+		? html`<a class="open back" href="#first-${scope.key}" data-back="${key}">Back to Change first</a>`
 		: html``;
 	return html`<details class="lost" id="${key}" data-key="${key}"><summary data-fold="${key}"><span class="what">${mark === undefined ? html`` : factMark(mark)}${escape(kind.name)}</span>${amount}${note}${share}${before}${bar}</summary><div class="body"><p class="fix">${fixOf(row, w)}</p><ul class="items">${items(row.items.slice(0, ITEMS_SHOWN))}</ul>${more}${back}</div></details>`;
 }
 
 // A row's key, its id and the key its fold keeps across a swap; the kind's name is kebab-cased, so no code name reaches the page's text or attributes
-const lostKey = (days: number, kind: LostKind) =>
-	html`lost-${days}-${escape(kind.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`))}`;
+const lostKey = (section: Html, kind: LostKind) =>
+	html`lost-${section}-${escape(kind.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`))}`;
 
 // The kinds that had something in the window before and nothing in this one, on one Muted line rather than a row each.
-function quietHtml(w: WindowMeasures): Html {
+function quietHtml(w: Compared): Html {
 	if (w.quiet.length === 0) return html``;
 	const was = (r: LostRow) =>
 		r.before === null ? '' : r.usd === null ? String(r.before.count) : dollars(r.before.usd ?? 0);
@@ -641,12 +658,12 @@ function quietHtml(w: WindowMeasures): Html {
 }
 
 // The window's lead already says when nothing was lost or reworked, so an empty list says only what the lead does not: that no friction happened either.
-function lostHtml(w: WindowMeasures): Html {
+function lostHtml(w: Compared, scope: Scope): Html {
 	// how a Session is counted folds under the lede, as a figure's definition does, so it is not read on every visit
 	const rule = definition(
 		html`How each Session is counted`,
 		defined(
-			w.days,
+			scope.key,
 			'lost',
 			'In one row only: a round inside a Build that did not land counts with that Build. The rows of dollars add up to the total above.'
 		)
@@ -654,12 +671,12 @@ function lostHtml(w: WindowMeasures): Html {
 	const body =
 		w.lost.length === 0
 			? html`<p class="empty">No refused tool calls, flaky tests, failed setups or pauses either.</p>`
-			: html`<div class="lede"><p>Costliest first. Open a row for what is behind it and what to change.</p> ${rule}</div>${joinHtml(w.lost.map((r) => lostRowHtml(r, w)))}`;
+			: html`<div class="lede"><p>Costliest first. Open a row for what is behind it and what to change.</p> ${rule}</div>${joinHtml(w.lost.map((r) => lostRowHtml(r, w, scope)))}`;
 	// with more than one row, one button opens or closes them all; the page script keeps its words in step with the folds
 	const all =
 		w.lost.length < 2
 			? html``
-			: html`<button type="button" class="openall" data-openall="${w.days}">Open all</button>`;
+			: html`<button type="button" class="openall" data-openall="${scope.key}">Open all</button>`;
 	return html`<section class="lostlist"><div class="losthead"><h3>Lost or reworked</h3>${all}</div>${body}${quietHtml(w)}</section>`;
 }
 
@@ -669,7 +686,7 @@ function changeFirstHtml(w: WindowMeasures): Html {
 	if (rows.length === 0) return html``;
 	const items = joinHtml(
 		rows.map((r) => {
-			const key = lostKey(w.days, r.kind);
+			const key = lostKey(html`${w.days}`, r.kind);
 			// a row's dollars here are what a change to the repo could save, which is what ranks it
 			const yours = yoursOf(r);
 			const amount =
@@ -868,15 +885,89 @@ function flowHtml(f: Flow, s: SessionsSummary, days: number): Html {
 	return html`<section class="flow">${head}<ol class="stages">${main}</ol>${off === '' ? html`` : html`<ul class="stages off" aria-label="Ended short">${off}</ul>`}${sessionsLine(s)}</section>`;
 }
 
+// Why some figures have no arrow, after the line that says what the arrows compare.
+const fewText = (w: Compared): Html =>
+	Object.values(w.compare).some((c) => c.kind === 'few' || c.kind === 'unread')
+		? html`; none is drawn on fewer than ${FEWEST_TO_COMPARE} merges or drafts, or on more drafts not read yet than merges`
+		: html``;
+
+const notedHtml = (note: string | null) =>
+	note === null ? html`` : html`<p class="empty">${escape(note)}</p>`;
+
 // A window, the answer first: its lead, what to change first, then the figures (any fault in reading the Code host over them), and the detail behind them.
 function windowHtml(w: WindowMeasures, note: string | null, fault: string | null): Html {
-	const noted = note === null ? html`` : html`<p class="empty">${escape(note)}</p>`;
-	const few = Object.values(w.compare).some((c) => c.kind === 'few' || c.kind === 'unread');
+	const scope = windowScope(w.days);
 	const compared =
 		w.before === null
 			? html`No Session is recorded before these ${w.days} days, so nothing is compared.`
-			: html`Each arrow compares with the ${w.days} days before${few ? html`; none is drawn on fewer than ${FEWEST_TO_COMPARE} merges or drafts, or on more drafts not read yet than merges` : html``}.`;
-	return html`<section class="mwin" data-window="${w.days}" aria-label="The last ${w.days} days"><p class="meta compared">${compared}</p>${leadHtml(w)}${changeFirstHtml(w)}${faultHtml(fault)}${headlineHtml(w)}${noted}${lostHtml(w)}${moneyHtml(w)}${flowHtml(w.flow, w.sessions, w.days)}</section>`;
+			: html`Each arrow compares with the ${w.days} days before${fewText(w)}.`;
+	return html`<section class="mwin" data-window="${w.days}" aria-label="The last ${w.days} days"><p class="meta compared">${compared}</p>${leadHtml(w, scope)}${changeFirstHtml(w)}${faultHtml(fault)}${headlineHtml(w, scope)}${notedHtml(note)}${lostHtml(w, scope)}${moneyHtml(w)}${flowHtml(w.flow, w.sessions, w.days)}</section>`;
+}
+
+const HOUR_MS = 3_600_000;
+
+// The length of one of a change's two spans, in the largest unit it holds two of.
+const spanWords = (ms: number): Html =>
+	ms >= 48 * HOUR_MS
+		? plural(Math.floor(ms / (24 * HOUR_MS)), 'day')
+		: ms >= 2 * HOUR_MS
+			? plural(Math.floor(ms / HOUR_MS), 'hour')
+			: plural(Math.max(1, Math.floor(ms / 60_000)), 'minute');
+
+// What a change is called, such as "model and CLAUDE.md changed on Dec 3".
+function changeName(c: ChangeMeasures): string {
+	const [last = '', ...rest] = [...c.change.what].reverse();
+	const what = rest.length === 0 ? last : `${rest.reverse().join(', ')} and ${last}`;
+	return `${what} changed on ${dayWords(dayKey(c.change.at))}`;
+}
+
+// The changes by the name each is listed under; two of one day that read alike are told apart by their time.
+function changeNames(changes: readonly ChangeMeasures[]): Map<ChangeMeasures, string> {
+	const names = changes.map(changeName);
+	return new Map(
+		changes.map((c, i) => {
+			const name = names[i] ?? '';
+			const alike = names.filter((n) => n === name).length > 1;
+			return [c, alike ? `${name} at ${clock(c.change.at)}` : name];
+		})
+	);
+}
+
+// The Builds after one change beside those before it, over two equal spans. It holds the figures that are compared, so where the money went and the Flow are left to the periods.
+function changeHtml(
+	c: ChangeMeasures,
+	name: string,
+	note: string | null,
+	fault: string | null
+): Html {
+	const key = html`since-${escape(c.change.id)}`;
+	const span = spanWords(c.spanMs);
+	const scope: Scope = {
+		key,
+		then: html`the ${span} before the change`,
+		nothing: html`Nothing spent on Builds that began since the change`
+	};
+	// with little history before the change, the span after it is as short
+	const after = c.ageMs - c.spanMs > 60_000 ? html`in the ${span} after` : html`since`;
+	const compared = html`Builds that began ${after} ${escape(name)}, beside those that began in the ${span} before it${fewText(c)}.`;
+	return html`<section class="mwin msince" data-window="${key}" data-change="${escape(c.change.id)}" aria-label="${escape(name)}"><p class="meta compared">${compared}</p>${leadHtml(c, scope)}${faultHtml(fault)}${headlineHtml(c, scope)}${notedHtml(note)}${lostHtml({ ...c, changeFirst: [] }, scope)}</section>`;
+}
+
+// A period's Since switch: the changes found in it, the newest first; the page script shows the one of the period on show.
+function sinceHtml(
+	days: number,
+	changes: readonly ChangeMeasures[],
+	names: ReadonlyMap<ChangeMeasures, string>
+): Html {
+	const found = changes.filter((c) => c.ageMs < days * 24 * HOUR_MS);
+	if (found.length === 0)
+		return html`<span class="mpick" data-window="${days}">No setup change found</span>`;
+	const options = joinHtml(
+		found.map(
+			(c) => html`<option value="${escape(c.change.id)}">${escape(names.get(c) ?? '')}</option>`
+		)
+	);
+	return html`<label class="mpick" data-window="${days}">Since <select data-msince="${days}"><option value="">no change picked</option>${options}</select></label>`;
 }
 
 // One measure a Retro's table compares: its figure from a side's counts (null with nothing to divide by), how the figure reads, the counts it rests on, and its change in words. `round` is the figure as it is shown, so a change too small to show reads as the same.
@@ -1042,7 +1133,14 @@ export function measuresTab(view: MeasuresView | undefined): Html {
 		view.readAt === null
 			? html``
 			: html` <small>merges read ${escape(clock(view.readAt))}, once an hour</small>`;
-	return html`<div class="measures"><div class="mhead"><h2><span class="sr">Measures</span>${read}</h2><div class="mtools">${periods}</div></div>${empty ? FIRST_RUN : html`${joinHtml(windows.map((w) => windowHtml(w, view.note, view.fault)))}${retrosHtml(view.retros)}`}</div>`;
+	const names = changeNames(view.changes);
+	const since = empty
+		? html``
+		: joinHtml(WINDOW_DAYS.map((d) => sinceHtml(d, view.changes, names)));
+	const changed = joinHtml(
+		view.changes.map((c) => changeHtml(c, names.get(c) ?? '', view.note, view.fault))
+	);
+	return html`<div class="measures"><div class="mhead"><h2><span class="sr">Measures</span>${read}</h2><div class="mtools">${periods}${since}</div></div>${empty ? FIRST_RUN : html`${joinHtml(windows.map((w) => windowHtml(w, view.note, view.fault)))}${changed}${retrosHtml(view.retros)}`}</div>`;
 }
 
 // The Overview's line of the Measures, under its counts of the last seven days: the last 30 days' Lost or reworked first, with its share of that month's spend, then the merged pull requests, Autonomy and both costs, named as the tab names them, and the way to the tab.

@@ -300,6 +300,29 @@ describe('the test repo', () => {
 	});
 });
 
+describe('the fingerprint on the ledger', () => {
+	it('is on every line a build writes, read for the Workflow it builds on', async () => {
+		const world = makeWorld();
+		const fingerprint = { model: 'opus', effort: 'high', nightjar: '1.0.0' };
+		const asked: unknown[] = [];
+		await buildFeature(
+			{
+				...deps(world),
+				fingerprint: (workflow) => {
+					asked.push(workflow);
+					return Promise.resolve(fingerprint);
+				}
+			},
+			setup(world),
+			'1'
+		);
+		const lines = ledger(world);
+		expect(lines.length).toBeGreaterThan(1);
+		expect(lines.map((l) => l.fingerprint)).toEqual(lines.map(() => fingerprint));
+		expect(asked).toEqual([null]);
+	});
+});
+
 describe('worktree setup', () => {
 	it('runs the setup command once in a new worktree, before the first session', async () => {
 		const world = makeWorld();

@@ -21,6 +21,8 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 
 // Modules with behaviour whose change needs no change to their spec, each with the reason. Add one only with a reason a reviewer would accept: a module with its own spec belongs here only when a change to it cannot change what the spec holds (a reworded string, a moved constant). A file that is merely hard to test does not.
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
+	'src/plan-file.ts':
+		'#970 added only the optional `PlanDeps.fingerprint` type, which this module never calls; src/retro.spec.ts and src/survey.spec.ts hold what their ledger lines carry.',
 	'src/azure-devops/api.ts':
 		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
 	'src/azure-devops/code-host.ts':

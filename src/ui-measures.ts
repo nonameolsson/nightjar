@@ -12,7 +12,13 @@ import {
 	refreshPullStates
 } from './measures-cache.js';
 import { retroMeasures, type RetroMeasures } from './measures-retros.js';
-import { WINDOW_DAYS, windowMeasures, type WindowMeasures } from './measures-window.js';
+import {
+	changeMeasures,
+	WINDOW_DAYS,
+	windowMeasures,
+	type ChangeMeasures,
+	type WindowMeasures
+} from './measures-window.js';
 import { everyRetroRecord } from './retro-record.js';
 import { why } from './say.js';
 import { readFactory, type FactoryView } from './status-reader.js';
@@ -42,6 +48,8 @@ export interface MeasuresView {
 	readonly measures: Measures;
 	// one for each of WINDOW_DAYS, in that order
 	readonly windows: readonly WindowMeasures[];
+	// each change to the setup the tab lists, the newest first, with the Builds after it beside those before
+	readonly changes: readonly ChangeMeasures[];
 	// plain text under the measures, or null when there is nothing to say
 	readonly note: string | null;
 	// the Code host could not be read: what that leaves stale and why, in plain text, which the page puts over the figures with what to do; null when it was read
@@ -90,18 +98,17 @@ export function measuresView(
 	const builds = readBuilds(root, factory, {});
 	const result = measures({ entries, logbooks, pullStates, now });
 	const quickCheck = hasQuickCheck(root);
+	const read = {
+		entries,
+		logbooks,
+		builds,
+		pullStates,
+		now,
+		quickCheck,
+		...(titles === undefined ? {} : { titles })
+	};
 	const windows = WINDOW_DAYS.map((days) =>
-		windowMeasures({
-			entries,
-			logbooks,
-			builds,
-			pullStates,
-			now,
-			days,
-			dailyUsd: factory.status?.dailyUsd ?? null,
-			quickCheck,
-			...(titles === undefined ? {} : { titles })
-		})
+		windowMeasures({ ...read, days, dailyUsd: factory.status?.dailyUsd ?? null })
 	);
 	const fault = known.fault ?? cache?.fault;
 	let note: string | null = null;
@@ -118,6 +125,7 @@ export function measuresView(
 	return {
 		measures: result,
 		windows,
+		changes: changeMeasures(read),
 		note,
 		fault: faultNote,
 		readAt: pullStates === null ? null : (cache?.readAt ?? null),

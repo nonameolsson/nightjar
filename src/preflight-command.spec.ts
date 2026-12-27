@@ -110,6 +110,17 @@ describe('nightjar preflight', () => {
 		expect(b.said.join('\n')).toContain('ready-for-agent');
 	});
 
+	it('records on the ledger line what the Session ran under', async () => {
+		const b = bench(answering({ answer: 'buildable' }));
+		const fingerprint = { model: 'opus', effort: 'high', nightjar: '1.0.0' };
+		await runPreflightOnly(
+			{ ...b.deps, fingerprint: () => Promise.resolve(fingerprint) },
+			b.setup,
+			'1'
+		);
+		expect(b.deps.spend.entries().map((e) => e.fingerprint)).toEqual([fingerprint]);
+	});
+
 	it('says what the worktree opening set aside, under the Feature', async () => {
 		const b = bench(answering({ answer: 'buildable' }));
 		const open = b.deps.openWorktree;

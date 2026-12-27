@@ -62,7 +62,18 @@ const EntrySchema = z.looseObject({
 	// a Preflight's answer; a word not known is read as absent, so the line still counts
 	answer: z.enum(PREFLIGHT_ANSWERS).optional().catch(undefined),
 	// a Review's axis; older lines lack it, and an axis not known is read as absent, so the line still counts
-	axis: z.enum(REVIEW_AXES).optional().catch(undefined)
+	axis: z.enum(REVIEW_AXES).optional().catch(undefined),
+	// what the session ran under; older lines lack it, and one not in this shape is read as absent, so the line still counts
+	fingerprint: z
+		.object({
+			model: z.string(),
+			effort: z.string(),
+			workflow: z.object({ name: z.string(), hash: z.string() }).optional(),
+			guidance: z.record(z.string(), z.string()).optional(),
+			nightjar: z.string()
+		})
+		.optional()
+		.catch(undefined)
 });
 
 export function record(path: string, entry: Entry): void {

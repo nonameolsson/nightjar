@@ -3041,6 +3041,96 @@ describe('nightjar ui board', () => {
 		expect(plain.location.hash).toBe('#measures/90');
 	});
 
+	it('keeps the change picked in the Since switch in the URL, shows its section, and drops it when a period is picked', async () => {
+		await open();
+		const page = (await get('/')).text;
+		const script = page.split('<script>')[2]?.split('</script>')[0] ?? '';
+		const load = (hash: string) => {
+			const panels: {
+				dataset: Record<string, string>;
+				onclick?: (e: unknown) => void;
+				onchange?: (e: unknown) => void;
+			} = { dataset: {} };
+			const attrs = () => ({
+				attrs: new Map<string, string>(),
+				setAttribute(name: string, value: string) {
+					this.attrs.set(name, value);
+				},
+				removeAttribute(name: string) {
+					this.attrs.delete(name);
+				}
+			});
+			// an element that only `selector` reaches, as the script asks of a click's or a change's target
+			class Element {
+				constructor(readonly selector: string) {}
+				closest(sel: string) {
+					return sel === this.selector ? this : null;
+				}
+			}
+			const button = Object.assign(new Element('button[data-window]'), {
+				dataset: { window: '90' },
+				...attrs()
+			});
+			const sections = ['111', '222'].map((change) => ({ dataset: { change }, ...attrs() }));
+			const menu = Object.assign(new Element('select[data-msince]'), {
+				dataset: { msince: '30' },
+				value: ''
+			});
+			const link = { dataset: { view: 'measures' }, ...attrs() };
+			const location = { hash };
+			const replaced: string[] = [];
+			runInStandIn(script, {
+				Element,
+				matchMedia: noMedia,
+				location,
+				history: { replaceState: (_s: unknown, _t: string, u: string) => replaced.push(u) },
+				addEventListener: () => {},
+				document: {
+					getElementById: () => panels,
+					querySelector: () => null,
+					querySelectorAll: (sel: string) =>
+						({
+							'button[data-window]': [button],
+							'.side [data-view]': [link],
+							'.msince': sections,
+							'select[data-msince]': [menu]
+						})[sel] ?? []
+				},
+				localStorage: { getItem: () => null, setItem: () => {} },
+				Idiomorph,
+				EventSource: function EventSource() {
+					return {};
+				},
+				setInterval: () => 0
+			});
+			const shown = () =>
+				sections.filter((s) => s.attrs.has('data-on')).map((s) => s.dataset.change);
+			const tabHref = () => link.attrs.get('href');
+			return { panels, button, menu, replaced, shown, tabHref };
+		};
+		// a bookmarked change opens shown, its switch and the bar's link carrying it
+		const bookmarked = load('#measures/30/222');
+		expect(bookmarked.shown()).toEqual(['222']);
+		expect(bookmarked.panels.dataset).toMatchObject({ window: '30', compared: 'true' });
+		expect(bookmarked.menu.value).toBe('222');
+		expect(bookmarked.tabHref()).toBe('#measures/30/222');
+		// one picked writes the URL
+		bookmarked.menu.value = '111';
+		bookmarked.panels.onchange?.({ target: bookmarked.menu });
+		expect(bookmarked.shown()).toEqual(['111']);
+		expect(bookmarked.replaced).toEqual(['#measures/30/111']);
+		// a period picked leaves it behind
+		bookmarked.panels.onclick?.({ target: bookmarked.button });
+		expect(bookmarked.shown()).toEqual([]);
+		expect(bookmarked.panels.dataset['compared']).toBeUndefined();
+		expect(bookmarked.replaced.at(-1)).toBe('#measures/90');
+		// a change the page no longer lists shows the period
+		const gone = load('#measures/30/333');
+		expect(gone.shown()).toEqual([]);
+		expect(gone.panels.dataset['compared']).toBeUndefined();
+		expect(gone.menu.value).toBe('');
+	});
+
 	it('picks a Measures period by its first digit on the Measures view alone, as its button does, never while typing or with a modifier', async () => {
 		await open();
 		const page = (await get('/')).text;

@@ -248,6 +248,15 @@ describe('nightjar retro', () => {
 		expect(spend.entries()).toHaveLength(1);
 	});
 
+	it('records on the ledger line what the Session ran under', async () => {
+		const fingerprint = { model: 'opus', effort: 'high', nightjar: '1.0.0' };
+		const { run, spend } = retro([entry()], proposed, {
+			fingerprint: () => Promise.resolve(fingerprint)
+		});
+		await run();
+		expect(spend.entries().at(-1)).toMatchObject({ step: 'retro', fingerprint });
+	});
+
 	it('hands one Session each failure with its ref and the end of its Transcript, at $5 and 15 minutes', async () => {
 		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
 		const text = { type: 'text', text: 'No check.' };

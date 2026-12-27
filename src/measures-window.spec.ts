@@ -6,6 +6,7 @@ import type { Logbooks, PullStates } from './measures.js';
 import {
 	byReason,
 	changeFirst,
+	changeMeasures,
 	comparisons,
 	dayKey,
 	FEWEST_TO_COMPARE,
@@ -160,6 +161,76 @@ const measure = (
 		days,
 		dailyUsd: over.dailyUsd ?? null
 	});
+
+describe('changeMeasures', () => {
+	const sonnet = { model: 'sonnet', effort: 'high', nightjar: '1.0.0' };
+	const opus = { ...sonnet, model: 'opus' };
+
+	// One Build a Feature, `days` back, drafted an hour later and merged, under `fingerprint`
+	const history = (features: readonly (readonly [string, number, typeof sonnet])[]) => ({
+		entries: features.map(([f, days, fingerprint]) => line(f, ago(days, 30), 2, { fingerprint })),
+		logbooks: booksOf(
+			...features.flatMap(([f, days]) => [claim(f, ago(days)), draft(f, ago(days, 60))])
+		),
+		builds: features.map(([f, days]) => build(f, 1, 'draftOpened', ago(days), { pullUrl: url(f) })),
+		pullStates: new Map(features.map(([f]) => [url(f), merged(ago(1))])),
+		now: NOW
+	});
+
+	it('compares the Builds that began after a change with those before it, over equal spans', () => {
+		const [change] = changeMeasures(
+			history([
+				// further back than the span, so in neither
+				['1', 25, sonnet],
+				['2', 15, sonnet],
+				['3', 12, sonnet],
+				['4', 11, sonnet],
+				['5', 10, opus],
+				['6', 5, opus],
+				['7', 1, opus]
+			])
+		);
+		expect(change?.change.what).toEqual(['model']);
+		expect(change?.change.at).toBe(Date.parse(ago(10)));
+		expect(change?.spanMs).toBeGreaterThan(9.9 * DAY);
+		expect(change?.spanMs).toBeLessThanOrEqual(10 * DAY + 1);
+		// the Build that was first under the change counts after it
+		expect(change?.now.pulls).toBe(3);
+		expect(change?.before?.pulls).toBe(3);
+		expect(change?.compare.costPerPull).toEqual({ kind: 'compare' });
+	});
+
+	it('says which figures rest on fewer than three merges or drafts', () => {
+		const [change] = changeMeasures(
+			history([
+				['1', 25, sonnet],
+				['2', 11, sonnet],
+				['3', 10, opus],
+				['4', 5, opus],
+				['5', 1, opus]
+			])
+		);
+		expect(change?.compare.costPerPull).toEqual({
+			kind: 'few',
+			period: 'before',
+			of: 'drafts',
+			n: 1
+		});
+	});
+
+	it('takes as short a span after a change as the history before it', () => {
+		const [change] = changeMeasures(
+			history([
+				['1', 12, sonnet],
+				['2', 10, opus],
+				['3', 1, opus]
+			])
+		);
+		expect(Math.round((change?.spanMs ?? 0) / DAY)).toBe(2);
+		expect(change?.now.pulls).toBe(1);
+		expect(change?.before?.pulls).toBe(1);
+	});
+});
 
 describe('windowMeasures: the headline', () => {
 	it('gives both costs: the median per pull request, and all the spend over the pull requests that merged', () => {

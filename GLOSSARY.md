@@ -215,8 +215,12 @@ One **Workflow**'s drawing on its own page of `nightjar ui`: the build loop in o
 _Avoid_: pipeline, flowchart, diagram, catalog, timeline, build plan
 
 **Measures**:
-The view of `nightjar ui` that says how well Nightjar worked over a period, beside the same number of days before.
+The view of `nightjar ui` that says how well Nightjar worked over a period, beside the same number of days before, or since a change to the setup, beside as long before it.
 _Avoid_: metrics, stats, analytics, dashboard, insights
+
+**Fingerprint**:
+What a ledger line says its Session ran under: the model, the effort, Nightjar's version, and a hash of the Workflow and of each guidance file. The **Measures** find each change to the setup in it.
+_Avoid_: snapshot, config hash
 
 **Autonomy**:
 The share of a period's merged pull requests whose commits are all Nightjar's. One commit a person added counts the pull request against it.

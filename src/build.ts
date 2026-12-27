@@ -129,6 +129,7 @@ import {
 	type PauseWork
 } from './limit.js';
 import type { Env } from './git.js';
+import type { Fingerprinter } from './fingerprint.js';
 import { stopSentence, type FixStop } from './fix-stop.js';
 import { noteFor, type Logbook, type Note, type OwedWrite } from './logbook.js';
 import type { Owed } from './owed.js';
@@ -263,7 +264,13 @@ import { reviewRound } from './review-round.js';
 import { reviewSection, stillOpen, type ReviewSession } from './review-section.js';
 import { reviewText } from './review-threads.js';
 import { COST_MARK } from './build-cost.js';
-import { sessionFactsOf, type LogEntry, type ModelUsage, type Spend } from './spend.js';
+import {
+	sessionFactsOf,
+	type Fingerprint,
+	type LogEntry,
+	type ModelUsage,
+	type Spend
+} from './spend.js';
 import type { Doing, PauseDetail, StatusReport, TicketProgress } from './status.js';
 import { dollars, idMark } from './view-text.js';
 import {
@@ -468,6 +475,8 @@ export interface Deps {
 	readonly zone?: string;
 	// factory.json's `issueStatus`: true has each Status note written with a state also write the Feature's Standing to the Tracker's own status, on a Tracker with `mirrorStanding` (docs/adr/0043); left out, nothing is mirrored
 	readonly issueStatus?: boolean;
+	// what each ledger line says it ran under (src/fingerprint.ts); left out, a line says nothing
+	readonly fingerprint?: Fingerprinter;
 }
 
 export interface Setup extends WorkflowSettings {
@@ -1146,7 +1155,9 @@ async function startFeature(
 		merged: new Set(mergedBefore.map((m) => m.mergeCommit)),
 		pull: openBefore,
 		closed: standing.closed === true,
-		head: await tree.head()
+		head: await tree.head(),
+		// read once the worktree has fetched the base branch
+		fingerprint: await deps.fingerprint?.(workflow)
 	};
 	const run = new FeatureRun(
 		deps,
@@ -2077,6 +2088,7 @@ interface AtStart {
 	readonly pull: Pull | null;
 	readonly closed: boolean;
 	readonly head: string;
+	readonly fingerprint: Fingerprint | undefined;
 }
 
 // What a person did while the build ran that leaves no draft for it to open: its pull request merged, or the Feature closed with no pull request open.
@@ -2170,7 +2182,12 @@ class FeatureRun {
 		this.startedAt = deps.now();
 		this.ledger = ledgerWriter(
 			{ now: deps.now, record: (e) => deps.spend.record(e) },
-			{ repo: setup.repo, feature: feature.id, branch: tree.at.branch }
+			{
+				repo: setup.repo,
+				feature: feature.id,
+				branch: tree.at.branch,
+				fingerprint: atStart.fingerprint
+			}
 		);
 		this.note = noteFor(deps.logbook, feature.id, deps.now);
 		this.signals = signalsOf(deps.tracker, feature.id, this.note);
@@ -5983,9 +6000,11 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 	const show = buildingOf(feature, deps.now);
 	// the Session the round is in: once its own ran, the one its last Try ran under, which its fix rounds resume and its commit names
 	let session = o.session;
+	const chosen = chooseWorkflow(setup, feature.body);
+	const fingerprint = await deps.fingerprint?.(chosen.kind === 'workflow' ? chosen : null);
 	const ledger = ledgerWriter(
 		{ now: deps.now, record: (e) => deps.spend.record(e) },
-		{ repo: setup.repo, feature: feature.id, branch: tree.at.branch }
+		{ repo: setup.repo, feature: feature.id, branch: tree.at.branch, fingerprint }
 	);
 	const building = (id: string, attempt = 1) => {
 		ledger.started();
