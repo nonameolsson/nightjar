@@ -44,6 +44,22 @@ describe('setupChanges', () => {
 		expect(what(entries)).toEqual([['CLAUDE.md', 'skills'], ['model']]);
 	});
 
+	it("names the key when a kind of Session's own model is set, changed or taken out", () => {
+		const own = (feature: string, days: number, set: Fingerprint['own']) =>
+			line(feature, ago(days), { fingerprint: under(set === undefined ? {} : { own: set }) });
+		expect(
+			what([
+				own('1', 9, {}),
+				own('2', 8, { 'review.model': 'opus' }),
+				// one that says nothing of them shows no change
+				own('3', 7, undefined),
+				own('4', 6, { 'review.model': 'haiku' }),
+				own('5', 5, { 'review.model': 'haiku' }),
+				own('6', 4, {})
+			])
+		).toEqual([['review.model'], ['review.model'], ['review.model']]);
+	});
+
 	it('compares a Workflow with itself alone', () => {
 		const on = (feature: string, days: number, name: string, hash: string) =>
 			line(feature, ago(days), { fingerprint: under({ workflow: { name, hash } }) });

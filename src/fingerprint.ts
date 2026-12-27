@@ -23,10 +23,16 @@ export interface FingerprintSetup {
 	readonly env: Env;
 	// the base branch, whose files are read as origin holds them
 	readonly baseBranch: string;
-	readonly config: Pick<Config, 'model' | 'effort' | 'review' | 'rules' | 'plugins'>;
+	readonly config: Pick<
+		Config,
+		'model' | 'effort' | 'review' | 'preflight' | 'verifier' | 'rules' | 'plugins'
+	>;
 	// --model and --effort
 	readonly flags?: { readonly model?: string | undefined; readonly effort?: string | undefined };
 }
+
+// The version this process runs, read once as it starts: an upgrade under a `--watch` run rewrites package.json, and the run goes on with the code it loaded.
+const RUNNING = packageVersion();
 
 // The name the skills' folders go by among the guidance.
 const SKILLS = 'skills';
@@ -74,11 +80,12 @@ async function listed(
 	});
 }
 
-// Where the link at `path` points, as a path in the repo; null for one that leads out of it.
-async function linked(setup: FingerprintSetup, link: Held): Promise<string | null> {
+// Where `link` points, as a path in the repo; undefined for one that leads out of it, null when git cannot read it.
+async function linked(setup: FingerprintSetup, link: Held): Promise<string | null | undefined> {
 	const got = await run('git', ['cat-file', 'blob', link.id], setup.root, setup.env);
-	if (!got.ok || got.out.startsWith('/')) return null;
-	return inRepo(posix.join(posix.dirname(link.path), got.out));
+	if (!got.ok) return null;
+	if (got.out.startsWith('/')) return undefined;
+	return inRepo(posix.join(posix.dirname(link.path), got.out)) ?? undefined;
 }
 
 // The id of what the base branch holds at `path`; undefined when it holds nothing there, null when git cannot read it.
@@ -98,7 +105,7 @@ async function idOf(setup: FingerprintSetup, entry: Held, hops: number): Promise
 	if (hops >= MOST_HOPS) return entry.id;
 	if (entry.mode === LINK) {
 		const to = await linked(setup, entry);
-		const id = to === null ? undefined : await idAt(setup, to, hops + 1);
+		const id = to == null ? to : await idAt(setup, to, hops + 1);
 		return id === undefined ? entry.id : id;
 	}
 	// a folder's mode; a file holds no links
@@ -125,8 +132,34 @@ async function objectIds(
 	return ids;
 }
 
+// The model and effort factory.json gives a kind of Session of its own, by key; a flag wins over each.
+function ownSettings({ config, flags }: FingerprintSetup): Record<string, string> {
+	const own: Record<string, string> = {};
+	for (const kind of ['review', 'preflight', 'verifier'] as const)
+		for (const key of ['model', 'effort'] as const) {
+			const value = config[kind]?.[key];
+			if (value !== undefined && flags?.[key] === undefined) own[`${kind}.${key}`] = value;
+		}
+	return own;
+}
+
+// The Workflow's name, with a hash of what factory.json says of it and of each prompt file it names; undefined when git could not read those files, as a hash without them would read as a change.
+function workflowOf(
+	chosen: ChosenWorkflow,
+	prompts: readonly string[],
+	ids: ReadonlyMap<string, string> | null
+): Fingerprint['workflow'] {
+	if (ids === null && prompts.length > 0) return undefined;
+	const files = prompts.map((p) => ids?.get(p) ?? '');
+	return {
+		name: chosen.name,
+		hash: hashOf([JSON.stringify(chosen.workflow), ...files].join('\n'))
+	};
+}
+
 export function fingerprinter(setup: FingerprintSetup): Fingerprinter {
 	const { config, flags } = setup;
+	const own = ownSettings(setup);
 	const rules = reviewRuleFiles({
 		...(config.review?.standards === undefined ? {} : { standards: config.review.standards }),
 		...(config.rules === undefined ? {} : { rules: config.rules })
@@ -152,24 +185,14 @@ export function fingerprinter(setup: FingerprintSetup): Fingerprinter {
 			const held = [...new Set(skills)].sort().flatMap((p) => ids.get(p) ?? []);
 			if (held.length > 0) guidance[SKILLS] = hashOf(held.join('\n'));
 		}
+		const workflow = chosen == null ? undefined : workflowOf(chosen, prompts, ids);
 		return {
 			model: flags?.model ?? config.model ?? 'default',
 			effort: flags?.effort ?? config.effort ?? 'default',
-			...(chosen == null
-				? {}
-				: {
-						workflow: {
-							name: chosen.name,
-							// what factory.json says of it, and each prompt file it names
-							hash: hashOf(
-								[JSON.stringify(chosen.workflow), ...prompts.map((p) => ids?.get(p) ?? '')].join(
-									'\n'
-								)
-							)
-						}
-					}),
+			own,
+			...(workflow === undefined ? {} : { workflow }),
 			...(guidance === undefined ? {} : { guidance }),
-			nightjar: packageVersion()
+			nightjar: RUNNING
 		};
 	};
 }

@@ -68,7 +68,9 @@ export interface Fingerprint {
 	// --model, else factory.json's, else `default`; the effort likewise
 	readonly model: string;
 	readonly effort: string;
-	// the Feature's Workflow and a hash of what it says; absent on none
+	// the model and effort factory.json gives the Review, the Preflight and the Verifier in their place, by key (`review.model`); one a flag overrides is left out, as it is not used
+	readonly own?: Readonly<Record<string, string>>;
+	// the Feature's Workflow and a hash of what it says; absent on none, and when a prompt file it names could not be read
 	readonly workflow?: { readonly name: string; readonly hash: string };
 	// a hash of each guidance file the base branch holds, by its path, the skills folders together as `skills`; absent when the base could not be read
 	readonly guidance?: Readonly<Record<string, string>>;

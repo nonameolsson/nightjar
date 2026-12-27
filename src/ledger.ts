@@ -68,6 +68,7 @@ const EntrySchema = z.looseObject({
 		.object({
 			model: z.string(),
 			effort: z.string(),
+			own: z.record(z.string(), z.string()).optional(),
 			workflow: z.object({ name: z.string(), hash: z.string() }).optional(),
 			guidance: z.record(z.string(), z.string()).optional(),
 			nightjar: z.string()

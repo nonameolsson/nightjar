@@ -2,10 +2,16 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fingerprinter, type FingerprintSetup } from './fingerprint.js';
 import { packageVersion } from './version.js';
 import type { WorkflowConfig } from './workflow.js';
+
+// the real version, which one spec changes as an upgrade does
+vi.mock('./version.js', async (importOriginal) => {
+	const real = await importOriginal<typeof import('./version.js')>();
+	return { ...real, packageVersion: vi.fn(real.packageVersion) };
+});
 
 let root: string;
 let env: Record<string, string | undefined>;
@@ -51,11 +57,42 @@ describe('fingerprinter', () => {
 		expect(await read()()).toEqual({
 			model: 'default',
 			effort: 'default',
+			own: {},
 			guidance: {},
 			nightjar: packageVersion()
 		});
 		const set = read({ config: { model: 'sonnet', effort: 'low' }, flags: { model: 'opus' } });
 		expect(await set()).toMatchObject({ model: 'opus', effort: 'low' });
+	});
+
+	it('names the model and effort the Review, the Preflight and the Verifier have of their own, but for one a flag overrides', async () => {
+		merged({});
+		const config = {
+			review: { model: 'opus', effort: 'high' },
+			preflight: { model: 'haiku' },
+			verifier: { effort: 'low' }
+		} as const;
+		expect((await read({ config })()).own).toEqual({
+			'review.model': 'opus',
+			'review.effort': 'high',
+			'preflight.model': 'haiku',
+			'verifier.effort': 'low'
+		});
+		expect((await read({ config, flags: { model: 'sonnet' } })()).own).toEqual({
+			'review.effort': 'high',
+			'verifier.effort': 'low'
+		});
+	});
+
+	it('names the version the process started with after an upgrade rewrites package.json', async () => {
+		merged({});
+		const started = packageVersion();
+		vi.mocked(packageVersion).mockReturnValue('999.0.0');
+		try {
+			expect((await read()()).nightjar).toBe(started);
+		} finally {
+			vi.mocked(packageVersion).mockReturnValue(started);
+		}
 	});
 
 	it('hashes each guidance file and the skills as the base branch holds them, not the checkout', async () => {
@@ -109,5 +146,29 @@ describe('fingerprinter', () => {
 		const got = await read({ baseBranch: 'nowhere' })();
 		expect(got.guidance).toBeUndefined();
 		expect(got.model).toBe('default');
+	});
+
+	it('leaves the Workflow out when a prompt file it names cannot be read, and keeps one that names none', async () => {
+		merged({ 'prompts/critique.md': 'look' });
+		const under = async (baseBranch: string, prompt: string) => {
+			const workflow: WorkflowConfig = {
+				steps: [{ name: 'critique', prompt, point: 'afterAllTickets' }]
+			};
+			return (await read({ baseBranch })({ name: 'design', workflow })).workflow;
+		};
+		expect(await under('main', '@prompts/critique.md')).toBeDefined();
+		expect(await under('nowhere', '@prompts/critique.md')).toBeUndefined();
+		const plain = await under('main', 'Look at it.');
+		expect(plain).toBeDefined();
+		expect(await under('nowhere', 'Look at it.')).toEqual(plain);
+	});
+
+	it('leaves the guidance out when a link in it cannot be read', async () => {
+		mkdirSync(join(root, '.claude'), { recursive: true });
+		symlinkSync('../.agents/skills', join(root, '.claude/skills'));
+		merged({ '.agents/skills/pr/SKILL.md': 'one' });
+		const id = git('rev-parse', 'HEAD:.claude/skills').toString().trim();
+		rmSync(join(root, '.git/objects', id.slice(0, 2), id.slice(2)));
+		expect((await read()()).guidance).toBeUndefined();
 	});
 });

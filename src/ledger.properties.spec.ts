@@ -17,6 +17,7 @@ const fingerprint: fc.Arbitrary<Fingerprint> = fc.record(
 	{
 		model: text,
 		effort: text,
+		own: fc.dictionary(text, text, { noNullPrototype: true }),
 		workflow: fc.record({ name: text, hash: text }, { noNullPrototype: true }),
 		// the paths of the guidance files
 		guidance: fc.dictionary(text, text, { noNullPrototype: true }),

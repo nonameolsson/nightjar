@@ -10,6 +10,8 @@ Is a Feature that keeps stopping the Feature, the machine or the factory? The **
 
 Each number stands beside the same number of days before. A figure with too few merges or drafts behind it gets no arrow, and says so ("1 merge, too few to compare").
 
+When Nightjar cannot read the Code host, a line over the figures says so. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor), and on GitHub `gh auth status`.
+
 ## See whether a change helped
 
 Changed the model, a Workflow or your guidance? Compare the Builds after the change with the Builds before it.
@@ -18,11 +20,14 @@ Changed the model, a Workflow or your guidance? Compare the Builds after the cha
 2. Under **Since**, pick a change, such as "CLAUDE.md changed on Dec 5". The newest comes first.
 3. Read the figures. Each arrow compares the Builds that began after the change with those that began before it.
 
-The address holds the change you picked, so you can bookmark it. To go back to the whole period, pick **no change picked**.
+With a change picked, the tab shows the top line, the figures and **Lost or reworked**. It hides **Change first**, **Where the money went** and **Flow**, which belong to a whole period. To see them again, pick **no change picked**.
+
+The address holds the change you picked, so you can bookmark it.
 
 The list shows up to 20 changes from the period you picked, to any of these:
 
 - The model or the effort, set with [`--model`](reference/cli.md#nightjar-build), [`--effort`](reference/cli.md#nightjar-build) or `factory.json`.
+- The Review's, the Preflight's or the Verifier's own model or effort, such as [`review.model`](reference/factory-json.md#reviewmodel). The list names the key.
 - A Workflow: what `factory.json` says of it, or a prompt file it names.
 - `CLAUDE.md`, `AGENTS.md`, your standards file, your rules files or your skills, as your base branch on origin holds them.
 - Nightjar's version.
@@ -30,8 +35,6 @@ The list shows up to 20 changes from the period you picked, to any of these:
 The two sides cover equal lengths of time. If your records before a change go back only a few days, both sides are that short. A Build counts on the side where it began.
 
 A change is listed once a Session has run under it. Sessions from an older Nightjar did not record their setup, so no change is found among them.
-
-When Nightjar cannot read the Code host, a line over the figures says so. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor), and on GitHub `gh auth status`.
 
 ## What it lost or reworked, and what to change first
 

@@ -219,7 +219,7 @@ The view of `nightjar ui` that says how well Nightjar worked over a period, besi
 _Avoid_: metrics, stats, analytics, dashboard, insights
 
 **Fingerprint**:
-What a ledger line says its Session ran under: the model, the effort, Nightjar's version, and a hash of the Workflow and of each guidance file. The **Measures** find each change to the setup in it.
+What a ledger line says its Session ran under: the model and effort, those the Review, the Preflight and the Verifier have of their own, Nightjar's version, and a hash of the Workflow and of each guidance file. The **Measures** find each change to the setup in it.
 _Avoid_: snapshot, config hash
 
 **Autonomy**:

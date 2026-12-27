@@ -1,12 +1,12 @@
 // The changes to the setup that the ledger lines' fingerprints show, which the Measures compare the Builds before and after. A pure function of the ledger.
-import { onNoFeature, type Entry } from './spend.js';
+import { onNoFeature, type Entry, type Fingerprint } from './spend.js';
 
 export interface SetupChange {
 	// names the change in the page's URL
 	readonly id: string;
 	// when the first Build under it began
 	readonly at: number;
-	// what differed: `model`, `effort`, `Workflow <name>`, a guidance file's path, `skills` or `Nightjar`
+	// what differed: `model`, `effort`, a key such as `review.model`, `Workflow <name>`, a guidance file's path, `skills` or `Nightjar`
 	readonly what: readonly string[];
 }
 
@@ -32,13 +32,25 @@ function inRunOrder(entries: readonly Entry[], startOf: (e: Entry, started: numb
 		.sort((a, b) => a.began - b.began || a.started - b.started);
 }
 
+// The names whose value differs between two records, one that only one of them holds included; none when either is unknown.
+function differing(
+	was: Readonly<Record<string, string>> | undefined,
+	now: Readonly<Record<string, string>> | undefined
+): string[] {
+	if (was === undefined || now === undefined) return [];
+	return [...new Set([...Object.keys(was), ...Object.keys(now)])].filter(
+		(name) => was[name] !== now[name]
+	);
+}
+
 // Every change, the newest first. Lines are read in the order their runs began, so a Build that goes on after a change, under the setup it began with, does not show the change undone. A line with no fingerprint says nothing. `startOf` is when the Build a line belongs to began; changes one Build was the first under are one change.
 export function setupChanges(
 	entries: readonly Entry[],
 	startOf: (e: Entry, started: number) => number
 ): SetupChange[] {
 	const last = new Map<string, string>();
-	let guidance: Readonly<Record<string, string>> | undefined;
+	let own: Fingerprint['own'];
+	let guidance: Fingerprint['guidance'];
 	const found = new Map<number, Set<string>>();
 	for (const { entry, began } of inRunOrder(entries, startOf)) {
 		const f = entry.fingerprint;
@@ -51,14 +63,12 @@ export function setupChanges(
 		};
 		see('model', f.model);
 		see('effort', f.effort);
+		changed.push(...differing(own, f.own));
+		own = f.own ?? own;
 		// a Workflow is compared with itself alone, as Features pick different ones
 		if (f.workflow !== undefined) see(`Workflow ${f.workflow.name}`, f.workflow.hash);
-		if (f.guidance !== undefined) {
-			if (guidance !== undefined)
-				for (const path of new Set([...Object.keys(guidance), ...Object.keys(f.guidance)]))
-					if (guidance[path] !== f.guidance[path]) changed.push(path);
-			guidance = f.guidance;
-		}
+		changed.push(...differing(guidance, f.guidance));
+		guidance = f.guidance ?? guidance;
 		see('Nightjar', f.nightjar);
 		if (changed.length === 0) continue;
 		const what = found.get(began) ?? new Set<string>();
