@@ -22,7 +22,7 @@ Changed the model, a Workflow or your guidance? Compare the Builds after the cha
 
 With a change picked, the tab shows the top line, the figures and **Lost or reworked**. It hides **Change first**, **Where the money went** and **Flow**, which belong to a whole period. To see them again, pick **no change picked**.
 
-The address holds the change you picked, so you can bookmark it.
+The address holds the change you picked, so you can bookmark it. Once the change is older than the period you picked, the tab opens on the shortest period that still lists it.
 
 The list shows up to 20 changes from the period you picked, to any of these:
 

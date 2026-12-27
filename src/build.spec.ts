@@ -301,25 +301,75 @@ describe('the test repo', () => {
 });
 
 describe('the fingerprint on the ledger', () => {
-	it('is on every line a build writes, read for the Workflow it builds on', async () => {
-		const world = makeWorld();
-		const fingerprint = { model: 'opus', effort: 'high', nightjar: '1.0.0' };
+	const fingerprint = { model: 'opus', effort: 'high', nightjar: '1.0.0' };
+	const flow: WorkflowConfig = { prompt: 'Write the failing test first.', steps: [] };
+
+	// the world's deps with a fingerprint, and each Workflow it was read for
+	const reading = (world: World) => {
 		const asked: unknown[] = [];
-		await buildFeature(
-			{
-				...deps(world),
-				fingerprint: (workflow) => {
-					asked.push(workflow);
-					return Promise.resolve(fingerprint);
-				}
-			},
-			setup(world),
-			'1'
-		);
-		const lines = ledger(world);
-		expect(lines.length).toBeGreaterThan(1);
+		const read: Deps = {
+			...deps(world),
+			fingerprint: (workflow) => {
+				asked.push(workflow);
+				return Promise.resolve(fingerprint);
+			}
+		};
+		return { asked, read };
+	};
+	// Feature 1 picks the Workflow `w`
+	const onWorkflow = (world: World) => {
+		const feature = world.tracker.items.get('1');
+		if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+		return setup(world, { workflows: { w: flow } });
+	};
+	const carried = (lines: readonly Entry[]) => {
 		expect(lines.map((l) => l.fingerprint)).toEqual(lines.map(() => fingerprint));
+	};
+
+	it('is on every line a build writes, read once, for no Workflow where the Feature picks none', async () => {
+		const world = makeWorld();
+		const { asked, read } = reading(world);
+		await buildFeature(read, setup(world), '1');
+		expect(ledger(world).length).toBeGreaterThan(1);
+		carried(ledger(world));
 		expect(asked).toEqual([null]);
+	});
+
+	it('is read for the Workflow the Feature is built on', async () => {
+		const world = makeWorld();
+		const { asked, read } = reading(world);
+		await buildFeature(read, onWorkflow(world), '1');
+		expect(ledger(world).length).toBeGreaterThan(1);
+		carried(ledger(world));
+		expect(asked).toEqual([expect.objectContaining({ name: 'w', workflow: flow })]);
+	});
+
+	it.each([
+		['a Pull-check fix', fixPullChecks],
+		['a Conflict fix', fixConflicts]
+	])('is on the lines of %s, read for the Feature’s Workflow', async (_name, fix) => {
+		const world = makeWorld();
+		const s = onWorkflow(world);
+		await buildFeature(deps(world), s, '1');
+		const pull = world.host.pulls[0];
+		if (pull === undefined) throw new Error('no draft was opened');
+		if (fix === fixPullChecks) {
+			const failed = [{ check: 'CI / test', job: 'test', step: 'Run tests', logTail: 'red' }];
+			world.host.setChecks(pull, { pending: false, failed });
+		} else {
+			world.trees.moveBase('main', 'ticket-2.txt', 'from the base\n');
+			world.host.setConflict(pull, 'yes');
+		}
+		const [draft] = await world.host.nightjarDrafts();
+		if (draft === undefined) throw new Error('the Code host lists no draft');
+		const before = ledger(world).length;
+
+		const { asked, read } = reading(world);
+		await fix(read, s, { draft, feature: '1' });
+		const lines = ledger(world).slice(before);
+		expect(lines.length).toBeGreaterThan(0);
+		carried(lines);
+		expect(asked).toEqual([expect.objectContaining({ name: 'w', workflow: flow })]);
 	});
 });
 

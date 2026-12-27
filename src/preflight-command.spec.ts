@@ -110,15 +110,25 @@ describe('nightjar preflight', () => {
 		expect(b.said.join('\n')).toContain('ready-for-agent');
 	});
 
-	it('records on the ledger line what the Session ran under', async () => {
-		const b = bench(answering({ answer: 'buildable' }));
+	it('records on the ledger line what the Session ran under, read for the Feature’s Workflow', async () => {
+		const flow = { prompt: 'Write the failing test first.', steps: [] };
+		const b = bench(answering({ answer: 'buildable' }), { setup: { workflows: { w: flow } } });
 		const fingerprint = { model: 'opus', effort: 'high', nightjar: '1.0.0' };
-		await runPreflightOnly(
-			{ ...b.deps, fingerprint: () => Promise.resolve(fingerprint) },
-			b.setup,
-			'1'
-		);
-		expect(b.deps.spend.entries().map((e) => e.fingerprint)).toEqual([fingerprint]);
+		const asked: unknown[] = [];
+		const deps: PreflightOnlyDeps = {
+			...b.deps,
+			fingerprint: (workflow) => {
+				asked.push(workflow);
+				return Promise.resolve(fingerprint);
+			}
+		};
+		await runPreflightOnly(deps, b.setup, '1');
+		const one = b.tracker.items.get('1');
+		if (one === undefined) throw new Error('no #1');
+		b.tracker.items.set('1', { ...one, body: '**Workflow:** w' });
+		await runPreflightOnly(deps, b.setup, '1');
+		expect(b.deps.spend.entries().map((e) => e.fingerprint)).toEqual([fingerprint, fingerprint]);
+		expect(asked).toEqual([null, expect.objectContaining({ name: 'w', workflow: flow })]);
 	});
 
 	it('says what the worktree opening set aside, under the Feature', async () => {

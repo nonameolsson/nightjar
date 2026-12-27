@@ -372,8 +372,20 @@ function measuresHash(w: string) {
 	if (change) return '#measures/' + w + '/' + change;
 	return w === DEFAULT_WINDOW ? '#measures' : '#measures/' + w;
 }
-function applyWindow() {
+// the period to show: the one picked, or, once the picked change is older than it (an aged bookmark, a page left open), the shortest whose Since switch lists the change
+function windowOnShow() {
 	const w = panels.dataset.window || DEFAULT_WINDOW;
+	const change = panels.dataset.change;
+	if (!change) return w;
+	// the switches are drawn from the shortest period to the longest
+	const listing = Array.from(document.querySelectorAll<HTMLSelectElement>('select[data-msince]'))
+		.filter((m) => Array.from(m.options).some((o) => o.value === change))
+		.map((m) => m.dataset.msince);
+	return listing.includes(w) ? w : (listing[0] ?? w);
+}
+function applyWindow() {
+	const w = windowOnShow();
+	if (panels.dataset.change) panels.dataset.window = w;
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-window]'))
 		attr(b, 'aria-pressed', String(b.dataset.window === w));
 	for (const a of document.querySelectorAll<HTMLElement>('.side [data-view]'))
