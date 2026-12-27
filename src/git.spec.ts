@@ -29,6 +29,11 @@ describe('run', () => {
 		expect(got).toMatchObject({ ok: false, err: 'it was killed by SIGKILL' });
 	});
 
+	it('kills a command that takes longer than it may, though it ignores SIGTERM, and counts it as failed', async () => {
+		const got = await sh('trap "" TERM; while :; do :; done', { timeoutMs: 100 });
+		expect(got).toMatchObject({ ok: false, err: 'it was killed by SIGKILL', missing: false });
+	});
+
 	it('gives a command its input on stdin, and survives one that reads none of it', async () => {
 		expect(await sh('cat', { input: 'a\0b\n' })).toMatchObject({ ok: true, out: 'a\0b\n' });
 		expect(await sh('exit 0', { input: 'x'.repeat(1_000_000) })).toMatchObject({ ok: true });

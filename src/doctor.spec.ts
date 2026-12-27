@@ -20,7 +20,7 @@ import {
 	FakeAlertmanager
 } from './fakes/alertmanager.js';
 import { oneEscape } from './fakes/github.js';
-import { machine, type Machine, type SandboxTool, type Tool } from './fakes/machine.js';
+import { addProfile, machine, type Machine, type SandboxTool, type Tool } from './fakes/machine.js';
 import type { Adapters } from './adapters.js';
 import { FakeTracker } from './fakes/tracker.js';
 import {
@@ -363,6 +363,74 @@ describe('nightjar doctor', () => {
 			`  ok    claude: 2.1.314 (Claude Code), a saved token, account not known (--profile NAME picks an account by name), config ${m.env.HOME}/.claude, token from CLAUDE_CODE_OAUTH_TOKEN`
 		);
 		expect([...out, ...err].join('\n')).not.toContain('env-tok');
+	});
+
+	describe('over the profiles on the machine', () => {
+		const ACME = { email: 'ann@x.io', organization: 'Acme' };
+		const GLOBEX = { email: 'ann@work.example', organization: 'Globex' };
+		const said = () => out.filter((l) => /^ {2}\w+ +(profiles?\b|saved token)/.test(l));
+		beforeEach(() => {
+			m = machine();
+			m.writeConfig(GITHUB);
+		});
+
+		it('lists each that is signed in with its account, ~/.claude as default, and leaves out one signed out, failing or hanging', async () => {
+			addProfile(m, 'default', ACME);
+			addProfile(m, 'work', GLOBEX);
+			addProfile(m, 'out', 'signed out');
+			addProfile(m, 'broken', 'fails');
+			addProfile(m, 'hung', 'hangs');
+			expect(await start()).toBe(0);
+			expect(err).toEqual([]);
+			expect(said()).toEqual([
+				`  ok    profile default: ann@x.io (Acme), config ${m.env.HOME}/.claude`,
+				`  ok    profile work: ann@work.example (Globex), config ${m.env.HOME}/.claude-work`
+			]);
+		});
+
+		it('warns, without failing, where two are signed in to one account, with the command to sign one in again', async () => {
+			addProfile(m, 'personal', GLOBEX);
+			const work = addProfile(m, 'work', GLOBEX);
+			expect(await start()).toBe(0);
+			expect(err).toEqual([]);
+			expect(said().at(-1)).toBe(
+				`  warn  profiles: the profiles personal and work are signed in to one Claude account, ann@work.example (Globex), so they share one limit. To give work another account, sign it in again: CLAUDE_CONFIG_DIR=${work} claude auth login`
+			);
+		});
+
+		it('does not warn of one email in two organizations', async () => {
+			addProfile(m, 'personal', { ...GLOBEX, organization: 'Initech' });
+			addProfile(m, 'work', GLOBEX);
+			expect(await start()).toBe(0);
+			expect(said()).toHaveLength(2);
+			expect(said().join('\n')).not.toContain('warn');
+		});
+
+		it('names the folder’s own account and its --profile on a saved token, as a plain line', async () => {
+			addProfile(m, 'default', ACME);
+			addProfile(m, 'work', GLOBEX);
+			expect(await start({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok' } })).toBe(0);
+			expect(said().at(-1)).toBe(
+				`  ok    saved token: used in place of the login of ${m.env.HOME}/.claude, which is ann@x.io (Acme); --profile default uses that account`
+			);
+			expect(said().join('\n')).not.toContain('warn');
+		});
+
+		it('still lists them when the login of the run itself is signed out', async () => {
+			addProfile(m, 'default', 'signed out');
+			addProfile(m, 'work', GLOBEX);
+			expect(await start()).toBe(2);
+			expect(err.join('\n')).toContain('claude is not signed in');
+			expect(said()).toHaveLength(1);
+			expect(said()[0]).toContain('profile work: ann@work.example');
+		});
+
+		it('asks none with --use-api-key', async () => {
+			addProfile(m, 'work', GLOBEX);
+			const env = { ANTHROPIC_API_KEY: 'sk-test' };
+			expect(await start({ argv: ['doctor', '--use-api-key'], env })).toBe(0);
+			expect(m.calls('claude')).not.toContain('auth status');
+		});
 	});
 
 	describe("on macOS, the token in the Keychain item the guide's setup makes", () => {

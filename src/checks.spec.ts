@@ -23,6 +23,7 @@ import {
 	apiKeyCheck,
 	codeHostCheck,
 	issueStatusCheck,
+	profilesCheck,
 	reachCheck,
 	pushProtectionCheck,
 	signingCheck,
@@ -332,6 +333,33 @@ describe('the claude check', () => {
 			detail: '2.1.314, billing ANTHROPIC_API_KEY',
 			account: null
 		});
+	});
+});
+
+describe('the profiles check', () => {
+	// a home with one profile, whose claude names one account
+	const run = (over: Partial<CheckOptions>) => {
+		mkdirSync(join(dir, '.claude-work'));
+		writeFileSync(join(dir, '.claude-work', '.claude.json'), '{}');
+		const said = JSON.stringify({ loggedIn: true, email: 'ann@work.example', orgName: 'Acme' });
+		writeFileSync(join(dir, 'claude'), `#!/bin/sh\nprintf %s '${said}'\n`, { mode: 0o755 });
+		const env = { HOME: dir, PATH: `${dir}:/bin:/usr/bin` };
+		return runChecks([profilesCheck], options({ cwd: dir, env, ...over }), false);
+	};
+
+	it('gives a line for each profile when doctor asks for them', async () => {
+		expect((await run({ listsProfiles: true })).lines).toEqual([
+			{
+				name: 'profile work',
+				status: 'ok',
+				detail: `ann@work.example (Acme), config ${join(dir, '.claude-work')}`,
+				summary: null
+			}
+		]);
+	});
+
+	it('says nothing in the checks of a build', async () => {
+		expect((await run({})).lines).toEqual([]);
 	});
 });
 

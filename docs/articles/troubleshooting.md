@@ -155,6 +155,32 @@ Each look at GitHub then takes longer. The calls are counted by files in `~/.nig
 
 **The Claude Code login failed to authenticate.** It expired or was signed out, and a [`--watch`](reference/cli.md#nightjar-build) run stops on it. Your labels are as they were. Run `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login](unattended.md#keep-the-login).
 
+**It names a limit you think your account has not reached.** The run may be on another account than you take it to be. Its first line names the account, and [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists [the account of each profile](unattended.md#which-account-each-profile-uses).
+
+## Two profiles are one Claude account
+
+`doctor` warns when two profiles are signed in to the same account. A run on one of them says so too as it starts:
+
+```text
+the profiles personal and work are signed in to one Claude account, ann@work.example (Acme), so they share one limit.
+```
+
+Once one of them reaches Claude's usage limit, the other has reached it too. If you meant them to be two accounts, sign one in again:
+
+1. Pick the profile that is on the wrong account. `doctor` shows each one's folder.
+2. Sign it in to the right account:
+
+   ```bash
+   CLAUDE_CONFIG_DIR=~/.claude-personal claude auth login
+   ```
+
+   For `default`, run `claude auth login` alone.
+
+3. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) again. The warning is gone.
+4. If a run is going on that profile, [stop it and start it again](run.md#stop-and-restart-a-run). A run keeps the account it started with.
+
+If you meant them to share an account, leave it: a `warn` stops nothing. The same email in two organizations is two accounts, so it gets no warning.
+
 ## Nightjar won't start
 
 | You see | Do this |

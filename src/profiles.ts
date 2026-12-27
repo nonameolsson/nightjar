@@ -1,0 +1,122 @@
+// The profiles on this machine and the Claude account each is signed in to, for `nightjar doctor` and the start of a run. It only asks: it signs nobody in or out. Its words name an account, so they are for the person's own machine only.
+import { existsSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import {
+	claudeAccountOf,
+	claudeAccountWords,
+	configFolder,
+	holdsToken,
+	parseAccount,
+	profileEnv,
+	sameAccount
+} from './account.js';
+import { run, type Env } from './git.js';
+import { shellQuote } from './session-copy.js';
+import type { ClaudeAccount } from './status-shape.js';
+
+interface Folder {
+	// what `--profile` takes for it
+	readonly name: string;
+	readonly folder: string;
+}
+
+export interface Profile extends Folder {
+	readonly account: ClaudeAccount;
+}
+
+// The longest a profile's claude may take to answer, so one that hangs holds up neither doctor nor a run.
+const ANSWER_MS = 5_000;
+
+// The profiles Claude has been started with, `default` first. No other folder is asked, as `claude auth status` writes files into the one it is given.
+function profileFolders(env: Env): readonly Folder[] {
+	const home = env.HOME ?? homedir();
+	let entries: string[];
+	try {
+		entries = readdirSync(home).sort();
+	} catch {
+		return [];
+	}
+	const names = entries
+		.filter(
+			(entry) => entry.startsWith('.claude-') && existsSync(join(home, entry, '.claude.json'))
+		)
+		// `--profile default` is ~/.claude, so a folder called .claude-default is picked by its path
+		.map((entry) => (entry === '.claude-default' ? `~/${entry}` : entry.slice('.claude-'.length)))
+		.filter((name) => name !== '');
+	// with no CLAUDE_CONFIG_DIR, Claude keeps this file beside ~/.claude, not in it
+	if (entries.includes('.claude') && entries.includes('.claude.json')) names.unshift('default');
+	return names.map((name) => ({ name, folder: configFolder(profileEnv(name, env)) }));
+}
+
+// Each profile that is signed in, with its account. One that is signed out, or whose claude fails or does not answer within `waitMs`, is left out.
+export async function signedInProfiles(
+	env: Env,
+	cwd: string,
+	waitMs: number = ANSWER_MS
+): Promise<readonly Profile[]> {
+	const asked = await Promise.all(
+		profileFolders(env).map(async (profile): Promise<Profile | null> => {
+			// without the token, as `--profile` runs it
+			const own = profileEnv(profile.name, env);
+			const got = await run('claude', ['auth', 'status', '--json'], cwd, own, {
+				timeoutMs: waitMs
+			});
+			const said = got.ok ? parseAccount(got.out) : null;
+			return said?.loggedIn === true ? { ...profile, account: claudeAccountOf(said, own) } : null;
+		})
+	);
+	return asked.filter((profile) => profile !== null);
+}
+
+// The profiles that are signed in to the account of `profile`, itself among them; none where that account is not known.
+function sharingWith(profile: Profile, profiles: readonly Profile[]): readonly Profile[] {
+	const { account } = profile;
+	if (account.kind !== 'known') return [];
+	return profiles.filter((p) => p.account.kind === 'known' && sameAccount(p.account, account));
+}
+
+function sharedWords(shared: readonly Profile[]): string | null {
+	const last = shared.at(-1);
+	if (last === undefined || shared.length < 2) return null;
+	const names = `${shared
+		.slice(0, -1)
+		.map((p) => p.name)
+		.join(', ')} and ${last.name}`;
+	// never `default`, which stands first: with CLAUDE_CONFIG_DIR set to ~/.claude, Claude keeps another login than with none
+	const command = `CLAUDE_CONFIG_DIR=${shellQuote(last.folder)} claude auth login`;
+	return `the profiles ${names} are signed in to one Claude account, ${claudeAccountWords(last.account)}, so they share one limit. To give ${last.name} another account, sign it in again: ${command}`;
+}
+
+// A warning for each account that two or more of `profiles` are signed in to: which, that they share one limit, and how to sign one in again.
+export function sharedWarnings(profiles: readonly Profile[]): readonly string[] {
+	return profiles.flatMap((profile) => {
+		const shared = sharingWith(profile, profiles);
+		const words = shared[0] === profile ? sharedWords(shared) : null;
+		return words === null ? [] : [words];
+	});
+}
+
+// The same warning for a run whose Sessions run under `env`, on `account`; null when its own profile shares its account with no other. A run on a saved token or the API key is on no profile, so it asks none.
+export async function ownSharedWarning(
+	env: Env,
+	account: ClaudeAccount | null,
+	cwd: string
+): Promise<string | null> {
+	if (account?.kind !== 'known' || holdsToken(env)) return null;
+	const folder = configFolder(env);
+	const folders = profileFolders(env);
+	if (folders.length < 2 || !folders.some((p) => p.folder === folder)) return null;
+	const profiles = await signedInProfiles(env, cwd);
+	const own = profiles.find((p) => p.folder === folder);
+	return own === undefined ? null : sharedWords(sharingWith(own, profiles));
+}
+
+// On a saved token, whose login the config folder under `env` holds and how to use it instead; null with no token, or where that folder is no signed-in profile whose account is known.
+export function besideTokenWords(env: Env, profiles: readonly Profile[]): string | null {
+	if (!holdsToken(env)) return null;
+	const folder = configFolder(env);
+	const own = profiles.find((p) => p.folder === folder);
+	if (own?.account.kind !== 'known') return null;
+	return `used in place of the login of ${folder}, which is ${claudeAccountWords(own.account)}; --profile ${shellQuote(own.name)} uses that account`;
+}

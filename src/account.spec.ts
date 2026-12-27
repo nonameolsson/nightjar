@@ -3,9 +3,11 @@ import {
 	billedWords,
 	claudeAccountOf,
 	claudeAccountWords,
+	configFolder,
 	loginLine,
 	parseAccount,
 	profileEnv,
+	sameAccount,
 	tokenFingerprint
 } from './account.js';
 
@@ -35,6 +37,26 @@ describe('profileEnv', () => {
 			CLAUDE_CODE_OAUTH_TOKEN: 't'
 		});
 		expect(env).toEqual({ HOME });
+	});
+});
+
+describe('configFolder', () => {
+	it('is the folder CLAUDE_CONFIG_DIR names, else ~/.claude, as a whole path', () => {
+		expect(configFolder({ HOME })).toBe('/home/ann/.claude');
+		expect(configFolder({ HOME, CLAUDE_CONFIG_DIR: '/home/ann/.claude-work/' })).toBe(
+			'/home/ann/.claude-work'
+		);
+	});
+});
+
+describe('sameAccount', () => {
+	const ann = { email: 'ann@work.example', organization: 'Acme' };
+
+	it('takes the email in any case, and tells one email in two organizations apart', () => {
+		expect(sameAccount(ann, { ...ann, email: 'Ann@Work.example' })).toBe(true);
+		expect(sameAccount(ann, { ...ann, email: 'bob@work.example' })).toBe(false);
+		expect(sameAccount(ann, { ...ann, organization: 'Globex' })).toBe(false);
+		expect(sameAccount(ann, { ...ann, organization: null })).toBe(false);
 	});
 });
 

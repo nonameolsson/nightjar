@@ -1,7 +1,7 @@
 // Which Claude login the sessions use: the environment a profile gives them, and the account `claude auth status --json` names.
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { Env } from './git.js';
 import type { ClaudeAccount } from './status-shape.js';
 
@@ -17,6 +17,10 @@ export function profileEnv(profile: string | undefined, env: Env): Env {
 	else if (profile.includes('/')) folder = profile;
 	return { ...rest, CLAUDE_CONFIG_DIR: folder };
 }
+
+// The config folder of the Claude login under `env`, as a whole path.
+export const configFolder = (env: Env): string =>
+	resolve(env.CLAUDE_CONFIG_DIR ?? join(env.HOME ?? homedir(), '.claude'));
 
 // The Keychain item docs/articles/run.md has a person keep a token from `claude setup-token` in, under their user name.
 export const KEYCHAIN_SERVICE = 'claude-code-oauth-token';
@@ -93,6 +97,15 @@ export function claudeAccountOf(said: Account | null, env: Env): ClaudeAccount {
 	}
 	return { kind: said?.method === 'oauth_token' || holdsToken(env) ? 'token' : 'unknown' };
 }
+
+interface Named {
+	readonly email: string;
+	readonly organization: string | null;
+}
+
+// Whether two accounts Claude named are one: the same email, in any case, in the same organization, as each organization has limits of its own.
+export const sameAccount = (a: Named, b: Named): boolean =>
+	a.email.toLowerCase() === b.email.toLowerCase() && a.organization === b.organization;
 
 // The account in words, as the terminal and the page say it. They are for the person's own machine: an email and an organization never go to the Tracker, the Code host, the Logbook or a Case file.
 export function claudeAccountWords(account: ClaudeAccount): string {

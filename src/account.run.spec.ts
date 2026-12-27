@@ -5,7 +5,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { oneEscape } from './fakes/github.js';
-import { machine, type Machine } from './fakes/machine.js';
+import { addProfile, machine, type Machine } from './fakes/machine.js';
 import type { FakeGitHub } from './github/fake-github.js';
 import { readLoginPause, type PauseOwner } from './login-pause.js';
 import { runNightjar } from './main.js';
@@ -112,6 +112,31 @@ it('tags the limit readings of a run with --profile work with the work folder', 
 	expect(readStatus(statusPath(m.root))?.warnings).toMatchObject([
 		{ resetsAt, login: join(m.env.HOME ?? '', '.claude-work', 'nightjar-pause.json') }
 	]);
+});
+
+describe('a run where two profiles are signed in to one account', () => {
+	const ACME = { email: 'ann@x.io', organization: 'Acme' };
+	const warned = () => out.filter((line) => line.includes('are signed in to one Claude account'));
+	beforeEach(() => {
+		addProfile(m, 'personal', ACME);
+		addProfile(m, 'twin', ACME);
+		addProfile(m, 'work', { email: 'ann@work.example', organization: 'Globex' });
+	});
+
+	it('warns once when it is on one of them, though another profile’s claude hangs', async () => {
+		addProfile(m, 'hung', 'hangs');
+		expect(await run(['1', '--profile', 'personal'])).toBe(0);
+		expect(warned()).toEqual([
+			`nightjar: the profiles personal and twin are signed in to one Claude account, ann@x.io (Acme), so they share one limit. To give twin another account, sign it in again: CLAUDE_CONFIG_DIR=${join(m.env.HOME ?? '', '.claude-twin')} claude auth login`
+		]);
+		expect(JSON.stringify(github.calls)).not.toMatch(/ann@x\.io|Acme/);
+	});
+
+	it('says nothing of them when it is on another', async () => {
+		expect(await run(['1', '--profile', 'work'])).toBe(0);
+		expect(out[0]).toContain('Claude: ann@work.example (Globex)');
+		expect(warned()).toEqual([]);
+	});
 });
 
 describe('a Pause stored in the config folder', () => {

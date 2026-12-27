@@ -1009,6 +1009,7 @@
 		"the-feature-is-not-on-the-list",
 		"the-nightjar-section-in-your-agent-file-is-out-of-date",
 		"troubleshooting",
+		"two-profiles-are-one-claude-account",
 		"what-doctor-cannot-see"
 	],
 	"trusting-the-check": [
@@ -1061,7 +1062,12 @@
 		"when-a-merge-conflict-is-gone",
 		"your-move"
 	],
-	"unattended": ["a-pause-on-the-usage-limit", "keep-the-login", "run-unattended"],
+	"unattended": [
+		"a-pause-on-the-usage-limit",
+		"keep-the-login",
+		"run-unattended",
+		"which-account-each-profile-uses"
+	],
 	"upgrade": [
 		"update-an-edited-copy-by-hand",
 		"update-your-install",

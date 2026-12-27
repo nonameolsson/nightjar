@@ -90,6 +90,7 @@ import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
 import { billedWords, tokenFingerprint } from './account.js';
+import { ownSharedWarning } from './profiles.js';
 import { readTrackerAccount, trackerAccountWords } from './tracker-account.js';
 import {
 	readStatus,
@@ -180,6 +181,8 @@ async function preflight(args: Args, host: Host): Promise<Ready> {
 	say(
 		`${adapters.repo}, ${trackerAccountWords(config.tracker.type, me)}, ${billedWords(claudeAccount)}`
 	);
+	const shared = await ownSharedWarning(ready.env, claudeAccount, ready.root);
+	if (shared !== null) say(shared);
 	// with the build ready, a line that failed is a Workflow's own; a Source's is for `nightjar intake`, which may run on another machine
 	for (const l of lines) {
 		if (l.status === 'fail' && l.source === undefined) say(`${l.name} cannot run: ${l.detail}`);

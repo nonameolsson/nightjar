@@ -24,7 +24,23 @@ That is all on macOS: when `CLAUDE_CODE_OAUTH_TOKEN` is not set, Nightjar reads 
 
 Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) to see that the Sessions use the token. Claude does not say whose token it is, so the `claude` line reads "a saved token, account not known". It ends with where the token came from: "token from the Keychain" or "token from CLAUDE_CODE_OAUTH_TOKEN".
 
-To pick an account by name instead, use `--profile` (or `profile` in your settings). It drops this token, does not read the Keychain, and uses that profile's folder. The `claude` line then names the account's email and organization. `--use-api-key` does not read the Keychain either. To sign a profile in again, run `CLAUDE_CONFIG_DIR=<its folder> claude auth login`. See [When the run pauses](limits.md#when-the-run-pauses).
+To pick an account by name instead, use [`--profile`](reference/cli.md#nightjar-build) (or `profile` in [your settings](settings.md#every-key)). It drops this token, does not read the Keychain, and uses that profile's folder. The `claude` line then names the account's email and organization. `--use-api-key` does not read the Keychain either.
+
+### Which account each profile uses
+
+[`nightjar doctor`](reference/cli.md#nightjar-doctor) lists each profile that is signed in, with its account. `default` is `~/.claude`, and `work` is `~/.claude-work`:
+
+```text
+  ok    profile default: ann@home.example (Ann), config /home/ann/.claude
+  ok    profile work: ann@work.example (Acme), config /home/ann/.claude-work
+  ok    saved token: used in place of the login of /home/ann/.claude, which is ann@home.example (Ann); --profile default uses that account
+```
+
+The `saved token` line shows only when the Sessions use a token. It names the account you would use without one, not the token's own.
+
+To sign a profile in again, or to another account, run `CLAUDE_CONFIG_DIR=<its folder> claude auth login`. For `default`, run `claude auth login` alone. Nightjar never signs you in or out itself.
+
+If two profiles are signed in to one account, `doctor` warns: see [Two profiles are one Claude account](troubleshooting.md#two-profiles-are-one-claude-account).
 
 ## A Pause on the usage limit
 

@@ -1,8 +1,7 @@
 // A Pause on a limit that is the Claude login's, stored once per login (docs/adr/0019): every run and every page on that login, in any repo, reads the same file, across restarts. It holds only a run on the account that stored it (docs/adr/0073). Pure of Adapters, so `@nonameolsson/nightjar/run` reads it too. The daily limit's Pause is the repo's and is never stored here.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { claudeAccountWords, profileEnv } from './account.js';
+import { dirname, join } from 'node:path';
+import { claudeAccountWords, configFolder, profileEnv, sameAccount } from './account.js';
 import type { Env } from './git.js';
 import {
 	localTime,
@@ -40,10 +39,7 @@ export function pauseOwner(
 export function holdsRun(pause: LoginPause, run: PauseOwner | null): boolean {
 	const by = pause.owner;
 	if (by === undefined || run === null) return true;
-	if (by.kind === 'account' && run.kind === 'account')
-		return (
-			by.email.toLowerCase() === run.email.toLowerCase() && by.organization === run.organization
-		);
+	if (by.kind === 'account' && run.kind === 'account') return sameAccount(by, run);
 	if (by.kind === 'token' && run.kind === 'token' && by.fingerprint === run.fingerprint)
 		return true;
 	return pause.limit === 'reserve';
@@ -71,9 +67,7 @@ export interface LoginPause {
 
 // Where a login keeps its Pause: in the login's own config folder, so a login is one folder whoever reaches it. `profile` is a person's `profile` setting, which picks that folder as `--profile` does.
 export function loginPausePath(env: Env, profile?: string): string {
-	const folder =
-		profileEnv(profile, env).CLAUDE_CONFIG_DIR ?? join(env.HOME ?? homedir(), '.claude');
-	return join(resolve(folder), 'nightjar-pause.json');
+	return join(configFolder(profileEnv(profile, env)), 'nightjar-pause.json');
 }
 
 // The login a reader (a page, a client) looks at, with no run to say: the person's own `profile`, else the terminal's, as a run with no `--profile` takes it. A config.json that does not read leaves the terminal's.

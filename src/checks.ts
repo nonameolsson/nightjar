@@ -4,6 +4,7 @@ import { join, posix } from 'node:path';
 import { makeAdapters, noAssigneeText, type Adapters } from './adapters.js';
 import {
 	claudeAccountOf,
+	claudeAccountWords,
 	holdsToken,
 	keychainArgs,
 	loginLine,
@@ -30,6 +31,7 @@ import { localTime, nextDue, parseCron } from './cron.js';
 import type { GhRunner } from './github/api.js';
 import { keyFileFault } from './github/app-token.js';
 import { loadPersonConfig, type PersonConfig } from './person-config.js';
+import { besideTokenWords, sharedWarnings, signedInProfiles } from './profiles.js';
 import { NOTES_FOLDER } from './settings.js';
 import { firstLine, run, type Env } from './git.js';
 import { goFault } from './intake.js';
@@ -101,6 +103,8 @@ export interface CheckOptions {
 	readonly alertmanager?: AlertmanagerFetch;
 	// read each alertmanager Source's groups once, as `nightjar doctor` does; a build, which never reads a Source, leaves it off (docs/adr/0028: only intake and doctor hold the token)
 	readonly readsSources?: boolean;
+	// ask each profile on the machine which account it is signed in to, as `nightjar doctor` does; a build leaves it off, and asks only when its own profile may share its account (src/main.ts)
+	readonly listsProfiles?: boolean;
 	// what the sandbox check reads of the machine
 	readonly os: Os;
 }
@@ -733,6 +737,29 @@ const claudeCheck = check({
 	}
 });
 
+// For doctor alone, the profiles on this machine that are signed in, each with its account, and a warning where two share one: a person who takes them for two accounts meets one limit on both. It needs no `claude` fact, so a login that failed its own check still sees the profiles to go to. Nothing here fails a check.
+export const profilesCheck = check({
+	name: 'profiles',
+	needs: [],
+	run: async ({ root, claude }, o) => {
+		// a person who bills the API key uses no profile
+		if (o.listsProfiles !== true || o.useApiKey) return {};
+		const profiles = await signedInProfiles(o.env, root ?? o.cwd);
+		const beside = claude === undefined ? null : besideTokenWords(claude.env, profiles);
+		const lines: Line[] = profiles.map((p) => ({
+			name: `profile ${p.name}`,
+			status: 'ok',
+			detail: `${claudeAccountWords(p.account)}, config ${p.folder}`,
+			summary: null
+		}));
+		if (beside !== null)
+			lines.push({ name: 'saved token', status: 'ok', detail: beside, summary: null });
+		for (const detail of sharedWarnings(profiles))
+			lines.push({ name: 'profiles', status: 'warn', detail, summary: null });
+		return { lines };
+	}
+});
+
 export const signingCheck = check({
 	name: 'git signing',
 	needs: ['root'],
@@ -1008,6 +1035,7 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	testsCheck,
 	leftWorkingCheck,
 	claudeCheck,
+	profilesCheck,
 	signingCheck,
 	agentFileCheck,
 	skillCopiesCheck,
