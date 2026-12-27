@@ -55,6 +55,34 @@ describe('setupChanges', () => {
 		).toEqual([['Workflow bug']]);
 	});
 
+	it('lists a change once while a Build from before it goes on to later Sessions', () => {
+		const opus = under({ model: 'opus' });
+		const entries = [
+			line('1', ago(9)),
+			line('2', ago(8), { fingerprint: opus }),
+			// #1 read its setup when it began, before the change
+			line('1', ago(7)),
+			line('2', ago(6), { fingerprint: opus })
+		];
+		const builds = new Map([
+			['1', Date.parse(ago(9)) - 60_000],
+			['2', Date.parse(ago(8)) - 60_000]
+		]);
+		expect(setupChanges(entries, (e, at) => builds.get(e.feature) ?? at)).toMatchObject([
+			{ at: builds.get('2'), what: ['model'] }
+		]);
+	});
+
+	it('dates a change by a preflight run on a Feature built before, not by that Build', () => {
+		// `nightjar preflight` writes no Build's start, so its line is counted to the Build before it
+		const entries = [
+			line('1', ago(9)),
+			line('1', ago(3), { step: 'preflight', fingerprint: under({ model: 'opus' }) })
+		];
+		const changes = setupChanges(entries, () => Date.parse(ago(9)) - 60_000);
+		expect(changes.map((c) => c.at)).toEqual([Date.parse(ago(3)) - 60_000]);
+	});
+
 	it('shows no change for a line with no fingerprint, a Retro, or a long Session recorded late', () => {
 		const old = line('1', ago(9));
 		const { fingerprint: _, ...unknown } = line('2', ago(8));

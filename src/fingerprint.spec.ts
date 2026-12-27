@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -84,6 +84,25 @@ describe('fingerprinter', () => {
 		expect(await hash()).toEqual(before);
 		merged({ 'prompts/critique.md': 'look harder' });
 		expect((await hash())?.hash).not.toBe(before?.hash);
+	});
+
+	it('keeps the skills when a Step prompt is a file in a skills folder', async () => {
+		merged({ '.claude/skills/y/SKILL.md': 'y' });
+		const workflow: WorkflowConfig = {
+			steps: [{ name: 'y', prompt: '@.claude/skills/y/SKILL.md', point: 'afterAllTickets' }]
+		};
+		const got = await read()({ name: 'w', workflow });
+		expect(got.guidance).toEqual((await read()()).guidance);
+		expect(got.guidance?.['skills']).toBeDefined();
+	});
+
+	it('follows a link, so an edit to a skill that is linked into the folder is seen', async () => {
+		mkdirSync(join(root, '.claude'), { recursive: true });
+		symlinkSync('../.agents/skills', join(root, '.claude/skills'));
+		merged({ '.agents/skills/pr/SKILL.md': 'one' });
+		const before = (await read()()).guidance?.['skills'];
+		merged({ '.agents/skills/pr/SKILL.md': 'two' });
+		expect((await read()()).guidance?.['skills']).not.toBe(before);
 	});
 
 	it('leaves the guidance out when the base branch cannot be read', async () => {

@@ -14,20 +14,33 @@ export interface SetupChange {
 const shows = (e: Entry) =>
 	e.fingerprint !== undefined && !onNoFeature(e.step) && e.step !== 'explore';
 
-// Every change, the newest first. Lines are read in the order their Sessions started, so a long Session from before a change, recorded after it, does not show the change undone. A line with no fingerprint says nothing. `startOf` is when the Build a line belongs to began; changes one Build was the first under are one change.
+// Each line that shows, with when the run that read its setup began, in that order. A run reads its setup once, so a line that has its Build's first setup began with the Build. One with another setup is another run's (`nightjar preflight` records no start), and began with its own Session.
+function inRunOrder(entries: readonly Entry[], startOf: (e: Entry, started: number) => number) {
+	const read = new Map<string, string>();
+	return entries
+		.filter(shows)
+		.map((entry) => ({ entry, started: Date.parse(entry.at) - (entry.durationMs ?? 0) }))
+		.filter((r) => !Number.isNaN(r.started))
+		.sort((a, b) => a.started - b.started)
+		.map(({ entry, started }) => {
+			const build = startOf(entry, started);
+			const key = JSON.stringify([entry.feature, build]);
+			const setup = JSON.stringify(entry.fingerprint);
+			if (!read.has(key)) read.set(key, setup);
+			return { entry, started, began: read.get(key) === setup ? build : started };
+		})
+		.sort((a, b) => a.began - b.began || a.started - b.started);
+}
+
+// Every change, the newest first. Lines are read in the order their runs began, so a Build that goes on after a change, under the setup it began with, does not show the change undone. A line with no fingerprint says nothing. `startOf` is when the Build a line belongs to began; changes one Build was the first under are one change.
 export function setupChanges(
 	entries: readonly Entry[],
 	startOf: (e: Entry, started: number) => number
 ): SetupChange[] {
-	const rows = entries
-		.filter(shows)
-		.map((entry) => ({ entry, started: Date.parse(entry.at) - (entry.durationMs ?? 0) }))
-		.filter((r) => !Number.isNaN(r.started))
-		.sort((a, b) => a.started - b.started);
 	const last = new Map<string, string>();
 	let guidance: Readonly<Record<string, string>> | undefined;
 	const found = new Map<number, Set<string>>();
-	for (const { entry, started } of rows) {
+	for (const { entry, began } of inRunOrder(entries, startOf)) {
 		const f = entry.fingerprint;
 		if (f === undefined) continue;
 		const changed: string[] = [];
@@ -48,10 +61,9 @@ export function setupChanges(
 		}
 		see('Nightjar', f.nightjar);
 		if (changed.length === 0) continue;
-		const at = startOf(entry, started);
-		const what = found.get(at) ?? new Set<string>();
+		const what = found.get(began) ?? new Set<string>();
 		for (const name of changed) what.add(name);
-		found.set(at, what);
+		found.set(began, what);
 	}
 	return [...found]
 		.sort(([a], [b]) => b - a)

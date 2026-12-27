@@ -41,23 +41,86 @@ function inRepo(path: string): string | null {
 		: plain;
 }
 
-// The object id of each of `paths` that the base branch holds, by path; null when git cannot read it.
-async function objectIds(
+// git's mode for a symbolic link, whose content is the path it points at.
+const LINK = '120000';
+// how many links are followed from one path, so two that point at each other end
+const MOST_HOPS = 4;
+
+interface Held {
+	readonly mode: string;
+	readonly id: string;
+	readonly path: string;
+}
+
+// What the base branch holds at `path`: its own entry, or with a trailing slash and `-r` each file and link under the folder; null when git cannot read it. One path a call, as git lists a folder's files in its place when it is asked for one of them too.
+async function listed(
 	setup: FingerprintSetup,
-	paths: readonly string[]
-): Promise<Map<string, string> | null> {
+	path: string,
+	...options: '-r'[]
+): Promise<Held[] | null> {
 	const got = await run(
 		'git',
-		['ls-tree', '-z', `origin/${setup.baseBranch}`, '--', ...paths],
+		['ls-tree', '-z', ...options, `origin/${setup.baseBranch}`, '--', path],
 		setup.root,
 		setup.env
 	);
 	if (!got.ok) return null;
+	return got.out.split('\0').flatMap((entry) => {
+		const [meta = '', name] = entry.split('\t');
+		const [mode, , id] = meta.split(' ');
+		return name === undefined || mode === undefined || id === undefined
+			? []
+			: [{ mode, id, path: name }];
+	});
+}
+
+// Where the link at `path` points, as a path in the repo; null for one that leads out of it.
+async function linked(setup: FingerprintSetup, link: Held): Promise<string | null> {
+	const got = await run('git', ['cat-file', 'blob', link.id], setup.root, setup.env);
+	if (!got.ok || got.out.startsWith('/')) return null;
+	return inRepo(posix.join(posix.dirname(link.path), got.out));
+}
+
+// The id of what the base branch holds at `path`; undefined when it holds nothing there, null when git cannot read it.
+async function idAt(
+	setup: FingerprintSetup,
+	path: string,
+	hops = 0
+): Promise<string | null | undefined> {
+	const found = await listed(setup, path);
+	if (found === null) return null;
+	const [entry] = found;
+	return entry === undefined ? undefined : idOf(setup, entry, hops);
+}
+
+// An entry's id, with each link followed: a folder's takes in what every link under it points at, as a skill is often a link into another folder.
+async function idOf(setup: FingerprintSetup, entry: Held, hops: number): Promise<string | null> {
+	if (hops >= MOST_HOPS) return entry.id;
+	if (entry.mode === LINK) {
+		const to = await linked(setup, entry);
+		const id = to === null ? undefined : await idAt(setup, to, hops + 1);
+		return id === undefined ? entry.id : id;
+	}
+	// a folder's mode; a file holds no links
+	if (entry.mode !== '040000') return entry.id;
+	const under = await listed(setup, `${entry.path}/`, '-r');
+	if (under === null) return null;
+	const links = under.filter((e) => e.mode === LINK);
+	if (links.length === 0) return entry.id;
+	const ids = await Promise.all(links.map((l) => idOf(setup, l, hops)));
+	return ids.includes(null) ? null : hashOf([entry.id, ...ids].join('\n'));
+}
+
+// The id of each of `paths` that the base branch holds, by path; null when git cannot read it.
+async function objectIds(
+	setup: FingerprintSetup,
+	paths: readonly string[]
+): Promise<Map<string, string> | null> {
 	const ids = new Map<string, string>();
-	for (const entry of got.out.split('\0')) {
-		const [meta = '', path] = entry.split('\t');
-		const id = meta.split(' ')[2];
-		if (path !== undefined && id !== undefined) ids.set(path, id);
+	for (const path of paths) {
+		const id = await idAt(setup, path);
+		if (id === null) return null;
+		if (id !== undefined) ids.set(path, id);
 	}
 	return ids;
 }
