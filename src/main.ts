@@ -426,6 +426,13 @@ async function runBuild(
 	const trackerAccount = await readTrackerAccount(adapters.tracker);
 	// the run before's process, read before this run writes the file: it judges a Stranded Feature whose Logbook start names none
 	const lastPid = readStatus(statusPath(root))?.pid ?? null;
+	// the Claude login by its config folder, from the Sessions' own environment, which --profile picks: its Pause and its limit readings go by the one path
+	const loginPath = loginPausePath(ready.env);
+	// whom the run's Sessions bill, which a stored Pause has to be of to hold the run (docs/adr/0073)
+	const owner = pauseOwner(ready.claudeAccount, tokenFingerprint(ready.env));
+	// printed before the block starts, which would cut the line to its width and lose whose the Pause is
+	const passed = passedPauseWords(loginPath, owner, clock());
+	if (passed !== null) say(passed);
 	// on a terminal the block redraws in place and the lines the command says go to it and to .factory/nightjar.log
 	const live = process.stdout.isTTY
 		? startLive({ root, repo: adapters.repo, out: process.stdout, now: clock })
@@ -466,10 +473,6 @@ async function runBuild(
 		...(assignee === undefined ? {} : { assignee }),
 		...(app === undefined ? {} : { app })
 	};
-	// the Claude login by its config folder, from the Sessions' own environment, which --profile picks: its Pause and its limit readings go by the one path
-	const loginPath = loginPausePath(ready.env);
-	// whom the run's Sessions bill, which a stored Pause has to be of to hold the run (docs/adr/0073)
-	const owner = pauseOwner(ready.claudeAccount, tokenFingerprint(ready.env));
 	// each repo's status.json says its own spend and builds, and the run's state
 	const status = new RunStatus(
 		root,
@@ -512,8 +515,6 @@ async function runBuild(
 	host.stopRun?.addEventListener('abort', () => stop.abort(), { once: true });
 	// the Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`)
 	const login = fileLoginPauses(loginPath, owner);
-	const passed = passedPauseWords(loginPath, owner, clock());
-	if (passed !== null) runSay(passed);
 	// a Pause an earlier run stored for a larger Usage reserve, or on paid overage this one may spend, does not hold this one
 	const lift = () => {
 		const { usageReserve, useOverage } = settings.inForce();

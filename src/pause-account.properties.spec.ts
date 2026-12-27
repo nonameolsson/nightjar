@@ -61,11 +61,23 @@ describe('what is said beside a Pause, for any profiles found', () => {
 				const { commands } = pauseAside({ account: paused, profiles: found }, now, start, 'UTC');
 				const waits = (p: (typeof found)[number]) =>
 					p.pausedUntil !== null && Date.parse(p.pausedUntil) > now.getTime();
-				const expected = [...found.filter((p) => !waits(p)), ...found.filter(waits)];
-				expect(commands.map((c) => profileOf(c.command))).toEqual(expected.map((p) => p.name));
-				expect(commands.map((c) => c.note.includes('its own Pause ends'))).toEqual(
-					expected.map(waits)
-				);
+				const given = commands.map((c) => {
+					const at = found.findIndex((p) => p.name === profileOf(c.command));
+					return { at, paused: c.note.includes('its own Pause ends') };
+				});
+				// each profile once, and no other
+				expect(new Set(given.map((g) => g.at))).toEqual(new Set(found.keys()));
+				expect(given).toHaveLength(found.length);
+				// a command says a Pause of its own just where its profile has one ahead
+				found.forEach((p, at) => {
+					expect(given.find((g) => g.at === at)?.paused).toBe(waits(p));
+				});
+				given.slice(1).forEach((next, i) => {
+					const last = given[i];
+					// no Paused one before a free one, and each group in the order found
+					if (last?.paused === next.paused) expect(next.at).toBeGreaterThan(last.at);
+					else expect(next.paused).toBe(true);
+				});
 			})
 		);
 	});

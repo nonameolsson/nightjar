@@ -2,6 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { stepsOf } from './cause.js';
 import { memorySpend } from './fakes/spend.js';
 import { readStatus, StatusFile, type Doing, type TicketProgress } from './status.js';
@@ -99,10 +100,10 @@ describe('StatusFile', () => {
 		expect(readStatus(path)?.pauseAccount).toEqual(whose);
 		// the Pause's own data, which others read too, names nobody
 		expect(JSON.stringify(readStatus(path)?.pause)).not.toContain('ann');
-		const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
+		const raw = z.record(z.string(), z.unknown()).parse(JSON.parse(readFileSync(path, 'utf8')));
 		writeFileSync(
 			path,
-			JSON.stringify({ ...Object(raw), pauseAccount: { ...whose, profiles: [{ name: 7 }] } })
+			JSON.stringify({ ...raw, pauseAccount: { ...whose, profiles: [{ name: 7 }] } })
 		);
 		expect(readStatus(path)?.pauseAccount).toEqual({ ...whose, profiles: [] });
 		status.unpaused();

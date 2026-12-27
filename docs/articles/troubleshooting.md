@@ -159,16 +159,11 @@ Each look at GitHub then takes longer. The calls are counted by files in `~/.nig
 
 ## Nightjar says my usage is out, but it is not
 
-The run is most likely on another Claude account than the one you looked at. The terminal and the notice in [`nightjar ui`](reference/cli.md#nightjar-ui) say whose limit it is:
+The run is most likely on another Claude account than the one you looked at. The terminal and the notice in [`nightjar ui`](reference/cli.md#nightjar-ui) say whose limit it is, beside the Pause:
 
-```text
-This is ann@work.example's limit (Acme). To go on now, stop this run and start it on another account:
-  nightjar --watch --profile personal (ann@home.example)
-```
-
-- **It names another account than you meant.** [Stop the run](run.md#stop-and-restart-a-run), then start it with the command it gives. To always use that account, set `profile` in [your settings](settings.md#every-key).
-- **It says the limit is a saved token's.** The Sessions use a token, not the login you see in Claude Code, and Claude does not say whose it is. Start the run with [`--profile`](reference/cli.md#nightjar-build), which drops the token.
-- **It names the account you meant.** Nightjar pauses where Claude stops you, and also at your own [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself), while there is still some left. The line above says which of them it is.
+- **It names another account than you meant.** [Go on with another account](unattended.md#go-on-with-another-account). To always use that one, set `profile` in [your settings](settings.md#every-key).
+- **It says the limit is a saved token's.** The Sessions use a token, not the login you see in Claude Code. [Pick an account by name](unattended.md#keep-the-login) instead.
+- **It names the account you meant.** Nightjar pauses where Claude stops you, and also at your own [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself), while there is still some left. The Pause's own words say which of them it is.
 
 [`nightjar doctor`](reference/cli.md#nightjar-doctor) lists [the account of each profile](unattended.md#which-account-each-profile-uses), and warns when [two of them are one account](#two-profiles-are-one-claude-account).
 
@@ -183,14 +178,7 @@ the profiles personal and work are signed in to one Claude account, ann@work.exa
 Once one of them reaches Claude's usage limit, the other has reached it too. If you meant them to be two accounts, sign one in again:
 
 1. Pick the profile that is on the wrong account. `doctor` shows each one's folder.
-2. Sign it in to the right account:
-
-   ```bash
-   CLAUDE_CONFIG_DIR=~/.claude-personal claude auth login
-   ```
-
-   For `default`, run `claude auth login` alone.
-
+2. [Sign it in to the right account](unattended.md#which-account-each-profile-uses). The warning ends with the command for one of the two.
 3. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) again. The warning is gone.
 4. If a run is going on that profile, [stop it and start it again](run.md#stop-and-restart-a-run). A run keeps the account it started with.
 

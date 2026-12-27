@@ -24,6 +24,7 @@ import {
 	watchRun,
 	type BusySlot,
 	type CauseAct,
+	type ClaudeAccount,
 	type RunRead,
 	type RunView,
 	type RunWatch
@@ -769,8 +770,8 @@ describe('readRun', () => {
 	});
 
 	describe('the Claude account the run’s Sessions bill', () => {
-		// the fixture's status.json with `claudeAccount` written into it
-		const written = (claudeAccount: unknown) => {
+		// the fixture's status.json with a `claudeAccount` that is none written into it
+		const broken = (claudeAccount: unknown) => {
 			const root = fixture('with-account');
 			const path = join(root, '.factory', 'status.json');
 			const status = z
@@ -781,21 +782,23 @@ describe('readRun', () => {
 		};
 
 		it('gives what the run wrote, with the run alive or stopped', () => {
-			const account = { kind: 'known', email: 'ann@work.example', organization: 'Acme' };
-			const root = written(account);
-			for (const alive of [live, dead])
-				expect(supported(readRun(root, { alive, now })).claudeAccount).toEqual(account);
-			const token = written({ kind: 'token' });
-			expect(supported(readRun(token, { alive: live, now })).claudeAccount).toEqual({
-				kind: 'token'
-			});
+			const accounts: readonly ClaudeAccount[] = [
+				{ kind: 'known', email: 'ann@work.example', organization: 'Acme' },
+				{ kind: 'token' }
+			];
+			for (const claudeAccount of accounts) {
+				const root = fixture('never');
+				statusFile(root, { claudeAccount });
+				for (const alive of [live, dead])
+					expect(supported(readRun(root, { alive, now })).claudeAccount).toEqual(claudeAccount);
+			}
 		});
 
 		it('reads as null, and the rest as it is, in a file without it or with one that is no account', () => {
 			const roots = [
 				fixture('with-account'),
 				...['ann@work.example', { kind: 'known' }, { kind: 'known', email: '' }, 7, null].map(
-					written
+					broken
 				)
 			];
 			for (const root of roots) {

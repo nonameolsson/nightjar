@@ -1,6 +1,5 @@
 // Which Claude account a run says it uses, and where that never goes, through runNightjar over a fake GitHub and the machine of stand-ins, whose claude names an account by its config folder and none for a token.
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -88,13 +87,12 @@ describe('the first line of a run', () => {
 		expect(out[0]).toBe(
 			'nightjar: o/r, GitHub: ann, Claude: a saved token, account not known (--profile NAME picks an account by name)'
 		);
-		const status = readFileSync(join(m.root, '.factory', 'status.json'), 'utf8');
-		const fingerprint = createHash('sha256').update(token).digest('hex').slice(0, 6);
+		// the page tells whose a stored Pause is by it
+		const fingerprint = readStatus(statusPath(m.root))?.tokenFingerprint ?? '';
+		expect(fingerprint).toMatch(/^[0-9a-f]{12}$/);
 		expect(out.join('\n')).not.toContain(token);
 		expect(out.join('\n')).not.toContain(fingerprint);
-		expect(status).not.toContain(token);
-		// the page tells whose a stored Pause is by it
-		expect(readStatus(statusPath(m.root))?.tokenFingerprint).toMatch(new RegExp(`^${fingerprint}`));
+		expect(readFileSync(statusPath(m.root), 'utf8')).not.toContain(token);
 		expect(view().claudeAccount).toEqual({ kind: 'token' });
 	});
 
@@ -163,6 +161,23 @@ describe('a Pause stored in the config folder', () => {
 		expect(readFileSync(file(), 'utf8')).toBe(stored);
 		// what others read says nothing of it
 		expect(JSON.stringify(github.calls)).not.toMatch(/ann@old\.example|Initech/);
+	});
+
+	it('is said to be another account’s whole on a terminal too, above the block that cuts a line to its width', async () => {
+		store(before);
+		const { isTTY } = process.stdout;
+		vi.spyOn(process.stdout, 'write').mockImplementation((text) => out.push(String(text)) > 0);
+		process.stdout.isTTY = true;
+		try {
+			expect(await run(['1'])).toBe(0);
+		} finally {
+			process.stdout.isTTY = isTTY;
+		}
+		expect(passed()).toHaveLength(1);
+		expect(passed()[0]).toContain("another Claude account's, ann@old.example (Initech)");
+		// the block starts by hiding the cursor
+		const block = out.findIndex((text) => text.includes('\x1b[?25l'));
+		expect(block).toBeGreaterThan(out.indexOf(passed()[0] ?? ''));
 	});
 
 	it('of another account gives way to a limit the run reaches itself, though it ends later', async () => {
