@@ -556,6 +556,13 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.lb-note .pf { margin-right: var(--space-1); }');
 	});
 
+	it('draws the failed Pull checks’ heading on the Feature page as in the drawer', () => {
+		expect(STYLE).toMatch(/^:is\(#feature, \.fy-open, \.dfailed\) h3 \{[^}]*var\(--text-md\)/m);
+		expect(STYLE).toMatch(/^:is\(#feature, \.fy-open, \.dfailed\) h3 small,/m);
+		expect(STYLE).toContain('[data-look="dusk2"] :is(#feature, .fy-open, .dfailed) h3 {');
+		expect(STYLE).toMatch(/section, \.dfailed \{ margin-top: var\(--space-5\); \}/);
+	});
+
 	it('marks a Lost row that answered a pull request’s fact in Fault Red, set off from its name', () => {
 		expect(STYLE).toContain(
 			'.lost .what .fm { color: var(--fault); margin-right: var(--space-1_5); vertical-align: -2px; }'
