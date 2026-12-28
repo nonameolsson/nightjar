@@ -315,6 +315,40 @@ describe('the logins a reader looks at', () => {
 		]);
 	});
 
+	it('are one login, and no pool to show, where every entry is one account, held by a Pause in either folder', () => {
+		const { env, path } = setUp();
+		const paths = ['work', 'again', 'home'].map(path);
+		const run = {
+			pool: [{ name: 'work', paths, account: ann }],
+			login: path('work'),
+			claudeAccount: ann,
+			...started
+		};
+		for (const going of [true, false]) expect(pauseHeld(run, going, env, now)).toBeNull();
+		fileLoginPauses(path('home'), pauseOwner(ann, null)).write(pause(60), now);
+		for (const going of [true, false]) {
+			const held = pauseHeld(run, going, env, now);
+			expect(held?.until).toBe(later(60).toISOString());
+			expect(held?.logins).toBeUndefined();
+			expect(poolStates(run, going, env, now)).toEqual([]);
+		}
+	});
+
+	it('count one that was signed out as the last run started again once that has stopped, beside two entries on one account', () => {
+		const { env, path, pool } = setUp();
+		const run = {
+			pool: pool.map((l) => (l.name === 'home' ? { ...l, signedOut: true, fromStart: true } : l)),
+			login: path('work'),
+			claudeAccount: ann,
+			...started
+		};
+		fileLoginPauses(path('again'), pauseOwner(ann, null)).write(pause(60), now);
+		expect(pauseHeld(run, true, env, now)?.until).toBe(later(60).toISOString());
+		expect(pauseHeld(run, false, env, now)).toBeNull();
+		fileLoginPauses(path('home'), pauseOwner(bo, null)).write(pause(90), now);
+		expect(pauseHeld(run, false, env, now)?.logins?.map((l) => l.name)).toEqual(['work', 'home']);
+	});
+
 	it('are the last run’s when `profiles` writes an entry twice', () => {
 		const { env, path, pool } = setUp();
 		writeFileSync(

@@ -345,7 +345,7 @@ export interface Status {
 	readonly tokenFingerprint?: string;
 	// the Claude login the run's Sessions use, by the path of the file its Pause is kept in, which `--profile` picks: a reader of a run that is going reads the login's Pause there, not in the person's own login (docs/adr/0075); absent in older files
 	readonly login?: string;
-	// the logins of the run's Login pool, in the pool's order, each with its Pause or that it is free (docs/adr/0076): written by a run on a pool of several, and absent on any other and in older files. It names accounts, so it stays on the person's machine as `claudeAccount` does.
+	// the logins of the run's Login pool, in the pool's order, each with its Pause or that it is free (docs/adr/0076): written by a run whose pool has several entries, one login where they are all one account, and absent on any other and in older files. It names accounts, so it stays on the person's machine as `claudeAccount` does.
 	readonly pool?: readonly RunLoginAt[];
 	readonly at: string;
 	readonly pid: number;

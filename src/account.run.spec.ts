@@ -10,7 +10,7 @@ import { ledgerPath, readEntries } from './ledger.js';
 import { logbookLines } from './logbook-command.js';
 import { readLogbook } from './logbook-reader.js';
 import { fileLogbook } from './logbook.js';
-import { readLoginPause, type PauseOwner } from './login-pause.js';
+import { fileLoginPauses, readLoginPause, type PauseOwner } from './login-pause.js';
 import { runNightjar } from './main.js';
 import { readRun } from './run.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
@@ -204,6 +204,19 @@ describe('a run with a Login pool', () => {
 			'nightjar: twin and personal in your Login pool are signed in to one Claude account, ann@x.io (Acme), so they count as one login: twin is used'
 		]);
 		expect(sessions()).toEqual([`${folder('twin')} `]);
+		// once it has stopped its page shows one login, not two, and a Pause stored in the other folder
+		expect(view().pool).toEqual([]);
+		expect(view().loginPause).toBeNull();
+		const until = new Date(RESETS_AT * 1000).toISOString();
+		fileLoginPauses(join(folder('personal'), 'nightjar-pause.json'), {
+			kind: 'account',
+			...ACME
+		}).write(
+			{ limit: 'usage', window: 'fiveHour', fill: 100, reset: until, until, at: now.toISOString() },
+			now
+		);
+		expect(view().pool).toEqual([]);
+		expect(view().loginPause).toMatchObject({ limit: 'usage', reset: until });
 	});
 
 	const PRIVATE = /ann@|Acme|Globex|Initech/;

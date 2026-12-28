@@ -14,7 +14,7 @@ import {
 	type PauseWindow
 } from './limit.js';
 import { loadPersonConfig } from './person-config.js';
-import type { ClaudeAccount, Status } from './status-shape.js';
+import type { ClaudeAccount, RunLoginAt, Status } from './status-shape.js';
 
 // The limits that belong to a login: Claude's usage limit, the Usage reserve kept on it, and paid overage past the plan.
 export type LoginLimit = 'usage' | 'reserve' | 'overage';
@@ -129,22 +129,26 @@ export function pausedLogins(
 	going: boolean,
 	env: Env
 ): readonly LoginFiles[] {
+	const ran = status?.pool ?? [];
 	// a login that was signed out as the run started was never the run's; with one other left, the run is on that one login
-	const had = (status?.pool ?? []).filter((login) => login.fromStart !== true);
-	const pool = (had.length > 1 ? had : []).map(({ name, paths, account, signedOut }) => ({
-		name,
-		paths,
-		owner: pauseOwner(account, null),
-		signedOut: going && signedOut === true
-	}));
+	const had = ran.filter((login) => login.fromStart !== true);
+	const files = (pool: readonly RunLoginAt[]) =>
+		pool.map(({ name, paths, account, signedOut }) => ({
+			name,
+			paths,
+			owner: pauseOwner(account, null),
+			signedOut: going && signedOut === true
+		}));
 	if (going && status !== null) {
-		if (pool.length > 0) return pool;
+		if (had.length > 0) return files(had);
 		const owner = pauseOwner(status.claudeAccount, status.tokenFingerprint);
 		if (status.login !== undefined) return [{ name: '', paths: [status.login], owner }];
 		return readerLogins(env).map((login) => ({ ...login, owner }));
 	}
 	const own = readerLogins(env);
-	return pool.length > 0 && sameList(status, own) ? pool : own;
+	if (ran.length === 0 || !sameList(status, own)) return own;
+	// the next run may have the login back that this one lacked, so one login alone does not speak for the pool
+	return files(had.length > 1 ? had : ran);
 }
 
 // The Pause those logins hold together at `now`, null while one of them is free or, with `useOverage`, may spend paid overage. It reads only.
@@ -193,7 +197,7 @@ export interface PoolLoginState {
 	readonly pause: PausedLogin | null;
 }
 
-// The Login pool `status` tells of, each login as it stands at `now` by the file its Pause is kept in: a run's own pool while it is `going`, else the person's `profiles`. Empty with no pool, on a run on one login, and for a file from before Nightjar wrote the pool. With none going, whether a login is signed in is not known; its account is the one the last run found.
+// The Login pool `status` tells of, each login as it stands at `now` by the file its Pause is kept in: a run's own pool while it is `going`, else the person's `profiles`. Empty with no pool, on a run on one login, where every entry is one account, and for a file from before Nightjar wrote the pool. With none going, whether a login is signed in is not known; its account is the one the last run found.
 export function poolStates(
 	status: StatusLogins | null,
 	going: boolean,
@@ -210,13 +214,13 @@ export function poolStates(
 				owner: pauseOwner(login.account, null),
 				signedOut: going && login.signedOut === true
 			}))
-		: own.length < 2
-			? []
-			: own.map((login) => {
-					const known = ran.find((one) => one.name === login.name);
-					if (known === undefined) return { ...login, account: null };
-					return { ...login, paths: known.paths, account: known.account, signedOut: false };
-				});
+		: own.map((login) => {
+				const known = ran.find((one) => one.name === login.name);
+				if (known === undefined) return { ...login, account: null };
+				return { ...login, paths: known.paths, account: known.account, signedOut: false };
+			});
+	// one login has nothing to choose between, also where several entries are the one
+	if (logins.length < 2) return [];
 	return logins.map(({ name, paths, owner, account, signedOut }) => {
 		if (signedOut === true) return { name, account, state: 'signedOut', pause: null };
 		const held = sharedLoginPauses(paths.map((path) => fileLoginPauses(path, owner))).read(now);

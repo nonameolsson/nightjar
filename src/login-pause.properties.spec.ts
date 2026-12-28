@@ -247,8 +247,6 @@ function ran({
 	entries: { account: string; pausedFor: number | null }[];
 	again: number[];
 }) {
-	// only a run on two accounts or more writes its pool to status.json
-	fc.pre(new Set(entries.map((e) => e.account)).size > 1);
 	const now = at(0);
 	const env = { HOME: join(dir, String(homes++)) };
 	const names = entries.map((_, i) => NAMES[i] ?? '');
@@ -290,7 +288,8 @@ describe('the page’s view of a Login pool, for any accounts, Pauses and repeat
 			fc.property(person, (wrote) => {
 				const { env, status, entries } = ran(wrote);
 				const going = poolStates(status, true, env, at(0));
-				expect(going.map((l) => l.name)).toEqual(entries);
+				// entries that are all one account are one login, which is no pool to show
+				expect(going.map((l) => l.name)).toEqual(entries.length > 1 ? entries : []);
 				expect(poolStates(status, false, env, at(0))).toEqual(going);
 			}),
 			1_000,
@@ -303,9 +302,7 @@ describe('the page’s view of a Login pool, for any accounts, Pauses and repeat
 			fc.property(person, (wrote) => {
 				const { env, status } = ran(wrote);
 				const held = pauseHeld(status, true, env, at(0));
-				expect(held === null).toBe(
-					poolStates(status, true, env, at(0)).some((l) => l.state === 'free')
-				);
+				expect(held === null).toBe(status.pool.some((l) => l.pause === null));
 				expect(pauseHeld(status, false, env, at(0))).toEqual(held);
 			}),
 			1_000,

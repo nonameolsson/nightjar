@@ -848,9 +848,10 @@ Nightjar copied them onto the base commit your branch holds, without the rest of
 ${report}`;
 }
 
-// A Session Claude's usage limit cut off, resumed after the limit reset (docs/adr/0019): the worktree holds what it had done, and it goes on with the same work and the same answer.
+// What each prompt for a Session that was cut off ends with: the worktree holds what it had done, so it goes on with the same work and the same answer.
 const GO_ON = `Go on with the same work from where you stopped: the worktree holds everything you had changed, so look at it (\`git status\`, \`git diff\`) before you go on. The same rules hold: do not commit or push. When the work is done, answer with the structured output you were asked for, its summary covering all of your work in this Session.`;
 
+// A Session Claude's usage limit cut off, resumed after the limit reset (docs/adr/0019).
 export const CUT_PROMPT = `Claude's usage limit cut this Session off before you answered, and it has reset now. ${GO_ON}`;
 
 // The same for a Session that goes on at once on a Login pool (docs/adr/0076): on the next login, or on paid overage once none is free, which may be the same one.

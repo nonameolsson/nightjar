@@ -469,8 +469,8 @@ async function runBuild(
 	const runSay = live?.say ?? say;
 	// the logins of the Login pool the Sessions may use; none on a run with no pool
 	const pool = runLogins(asked ?? [], runSay, () => showPool());
-	// whether status.json shows the pool: one of a single login has nothing to choose between
-	const severalLogins = poolEntries(asked ?? []).length > 1;
+	// whether status.json holds the pool: with several entries it does, though they are one account, as only the run knows that and a page has to read each one's folder
+	const severalEntries = (asked ?? []).length > 1;
 	// The lines to print whole once the block has stopped, which cuts a line said to its width; empty when there is no block.
 	const afterBlock: string[] = [];
 	// the logins of the pool a Session found signed out, which the run skips from then on
@@ -486,7 +486,7 @@ async function runBuild(
 	);
 	const poolNow = () => shownPool(asked ?? [], pool, signedOut.has, clock());
 	const showPool = () => {
-		if (severalLogins) status.poolRead(poolNow());
+		if (severalEntries) status.poolRead(poolNow());
 	};
 	// the person's settings the run goes by: those it started with, and under --watch each change the person makes to the limits and the pace (docs/adr/0067)
 	const watching = args.mode === 'watch';
@@ -543,7 +543,7 @@ async function runBuild(
 				...(ready.claudeAccount === null ? {} : { claudeAccount: ready.claudeAccount }),
 				...(owner?.kind === 'token' ? { tokenFingerprint: owner.fingerprint } : {}),
 				login: loginPath,
-				...(severalLogins ? { pool: poolNow() } : {})
+				...(severalEntries ? { pool: poolNow() } : {})
 			})
 	);
 	// Each Slot claims its own block of ports when it takes work, as the factory.json of the repo the work runs in reserves it, and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
