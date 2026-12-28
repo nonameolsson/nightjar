@@ -38,7 +38,10 @@ A Ticket still unclear after its question rounds goes to a person.
 | Spend, minutes and fix rounds per Feedback round | as per Ticket: $15, 60, 3 | `limits` |
 | Feedback rounds a request for changes or a set of picks starts, per pull request | 5 | [`limits.feedbackRounds`](reference/factory-json.md#limitsfeedbackrounds) |
 | Spend, minutes and rounds per Pull-check fix | $5, 30, 2 | [`pullChecks.fixUsd`](reference/factory-json.md#pullchecksfixusd), `fixMinutes`, `fixRounds` |
-| Spend, minutes and rounds per Conflict fix | $5, 30, 2 | [`conflicts.fixUsd`](reference/factory-json.md#conflictsfixusd), `fixMinutes`, `fixRounds` |
+| Spend and minutes per Conflict fix | $5, 30 | [`conflicts.fixUsd`](reference/factory-json.md#conflictsfixusd), `fixMinutes` |
+| Conflict fixes that worked, per pull request | 6 | [`conflicts.fixRounds`](reference/factory-json.md#conflictsfixrounds) |
+
+For what happens when a Conflict fix does not work, see [A Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in).
 
 ### Other Sessions
 

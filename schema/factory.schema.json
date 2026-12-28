@@ -998,7 +998,7 @@
 					"type": "boolean"
 				},
 				"fixRounds": {
-					"description": "How many Conflict fixes one pull request may get, counted from its branch's commits; 2 when left out",
+					"description": "How many Conflict fixes that worked one pull request may get, counted from its branch's commits; one that gives up hands the Feature back at once; 6 when left out",
 					"type": "integer",
 					"minimum": 1,
 					"maximum": 10
