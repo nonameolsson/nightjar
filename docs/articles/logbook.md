@@ -26,11 +26,7 @@ Under it are the tabs:
 
 The address names the open tab, such as `#entries`, so a reload or a link you send opens the same one. A link to a Build, a part or a round opens the tab that holds it. With the keyboard, Tab to the row, then use the arrow keys, Home and End.
 
-A Feature whose pull request had a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) also has a line under its title, such as `Conflict work: 3 Conflict fixes, $4.20, 1 gave up`:
-
-- **The count** is of Conflict fixes. One that a Pause cut off and a later run finished counts once.
-- **The cost** is all they spent, the fix rounds of their checks too.
-- **Gave up** counts those that could not resolve the conflicts. It is left out when none did.
+When a Conflict fix ran on the Feature's pull request, a line under the title says its [Conflict work](ui.md#conflict-work).
 
 ## What the Summary says
 

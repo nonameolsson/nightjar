@@ -31,7 +31,7 @@ import {
 } from './measures-window.js';
 import type { StaysDenied } from './settings.js';
 import type { Entry } from './spend.js';
-import { featureHref, sessionHref } from './ui-links.js';
+import { EXTERNAL, featureHref, safeUrl, sessionHref } from './ui-links.js';
 import { factMark, type PullMark } from './ui-pull-facts.js';
 import type { MeasuresGlance, MeasuresView } from './ui-measures.js';
 import { dollars, idText } from './view-text.js';
@@ -586,11 +586,14 @@ const barOf = (usd: number, spent: number) => {
 	};
 };
 
-// A pull request by its number, linked where its Logbook names it over https
+// A pull request by its number, linked where its address is a web page; not known where its Logbook names none
 const pullNumber = (url: string | null): Html => {
-	if (url === null || !url.startsWith('https://')) return html``;
+	if (url === null) return html` <span class="said">pull request not known</span>`;
 	const number = /(\d+)\/?$/.exec(url)?.[1];
-	return html` <a class="open" href="${escape(url)}" target="_blank" rel="noopener noreferrer">pull request${number === undefined ? '' : escape(` #${number}`)}</a>`;
+	const name = html`pull request${number === undefined ? '' : escape(` #${number}`)}`;
+	return safeUrl(url)
+		? html` <a class="open" href="${escape(url)}" ${EXTERNAL}>${name}</a>`
+		: html` <span class="said">${name}</span>`;
 };
 
 // Under the Conflict fixes row, beside its Features' Sessions: the period's costliest pull requests with their Conflict work, and its most conflicted files.

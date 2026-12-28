@@ -205,6 +205,37 @@ describe('measuresTab', () => {
 		]);
 	});
 
+	it('links a costly pull request over http too, and says one its Logbook does not name is not known', () => {
+		const fix = (feature: string, pullUrl: string | null) =>
+			build(feature, 'draftOpened', ago(2), {
+				kind: 'conflictFix',
+				pullUrl,
+				conflictUsd: 1,
+				conflictFix: { gaveUp: false, conflicting: ['src/a.ts'] }
+			});
+		const rowOf = (pullUrl: string | null) => {
+			const tab = measuresTab({
+				...view(),
+				windows: [
+					windowMeasures({
+						entries: ENTRIES,
+						logbooks: BOOKS,
+						builds: [fix('5', pullUrl)],
+						pullStates: null,
+						now: NOW,
+						days: 30
+					})
+				]
+			});
+			return tab.split('<ul class="items conflictpulls">')[1]?.split('</ul>')[0] ?? '';
+		};
+		expect(rowOf('http://code.example/pull/5')).toContain('href="http://code.example/pull/5"');
+		expect(rowOf(null)).toContain('pull request not known');
+		// an address that is no web page is named, never linked
+		expect(rowOf('javascript:alert(5)')).toContain('<span class="said">pull request</span>');
+		expect(rowOf('javascript:alert(5)')).not.toContain('javascript:');
+	});
+
 	it('offers 7, 30 and 90 days, 30 pressed, and draws every window for the page script to pick', () => {
 		const html = measuresTab(view());
 		expect(html.match(/<button type="button" data-window="\d+"/g)).toHaveLength(3);

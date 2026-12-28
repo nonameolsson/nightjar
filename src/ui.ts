@@ -2156,11 +2156,11 @@ function features(
 		if (pull.state !== 'open' && pull.state !== 'unknown') return {};
 		return { pullState: pullStateOf(pull) };
 	};
-	// a card the Tracker's lists gave: its Standing, its open pull request's facts, and its finished runs, which a run did not leave it where it stands with
 	const conflictsOn = (id: string): { conflictWork?: ConflictWork } => {
 		const work = view.conflicts?.get(id);
 		return work === undefined ? {} : { conflictWork: work };
 	};
+	// a card the Tracker's lists gave: its Standing, its open pull request's facts, and its finished runs, which a run did not leave it where it stands with
 	const placed = <C extends FeatureCard>(card: C): C => {
 		const answer = answers.get(card.id);
 		const run = latest.get(card.id);

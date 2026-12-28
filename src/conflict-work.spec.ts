@@ -151,6 +151,29 @@ describe('conflictWork', () => {
 		expect(work()).toMatchObject({ fixes: 1, costUsd: 3 });
 	});
 
+	it('leaves out the cost of a Conflict fix still running, as it leaves out the fix', () => {
+		const running = { kind: 'conflictFix', state: 'building', conflictUsd: 2 } as const;
+		const done = {
+			kind: 'conflictFix',
+			state: 'draftOpened',
+			conflictUsd: 1.4,
+			conflictFix: { gaveUp: false, conflicting: ['src/a.ts'] }
+		} as const;
+		expect(conflictWork([running])).toBeNull();
+		expect(conflictWork([done, running])).toMatchObject({ fixes: 1, costUsd: 1.4 });
+	});
+
+	it('takes the cost of a running Conflict fix that goes on from a paused one, which is counted already', () => {
+		const paused = {
+			kind: 'conflictFix',
+			state: 'paused',
+			conflictUsd: 1,
+			conflictFix: { gaveUp: false, conflicting: ['src/a.ts'] }
+		} as const;
+		const running = { kind: 'conflictFix', state: 'building', conflictUsd: 2 } as const;
+		expect(conflictWork([paused, running])).toMatchObject({ fixes: 1, costUsd: 3 });
+	});
+
 	it('is changed by no Base merge', () => {
 		built();
 		write({ at: ago(298), feature: '5', kind: 'baseMerge', end: 'merged', base: 'origin/main' });

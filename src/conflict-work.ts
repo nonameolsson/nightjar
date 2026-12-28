@@ -46,14 +46,17 @@ export function conflictedFiles(works: readonly Pick<ConflictWork, 'files'>[]): 
 		);
 }
 
-// The Conflict work of one pull request, from its Builds in the order they began; null when no Conflict fix ran. A Conflict fix that paused goes on in the next one, and the two count as one. One still Building is not counted until it ends. The cost takes every Build's Conflict fix Sessions, their check's fix rounds too, and those of a fix that a Rate limit cut off before it wrote its entry. A Base merge is no Conflict fix and costs nothing.
+// The Conflict work of one pull request, from its Builds in the order they began; null when no Conflict fix ran. A Conflict fix that paused goes on in the next one, and the two count as one. One still Building is not counted until it ends, nor is its cost, unless it goes on from one that paused. The cost takes every Build's Conflict fix Sessions, their check's fix rounds too, and those of a fix that a Rate limit cut off before it wrote its entry. A Base merge is no Conflict fix and costs nothing.
 export function conflictWork(builds: readonly ConflictBuild[]): ConflictWork | null {
 	const ran: { paused: boolean; gaveUp: boolean; files: Set<string> }[] = [];
 	let costUsd = 0;
 	for (const b of builds) {
-		costUsd += b.conflictUsd ?? 0;
-		if (b.kind !== 'conflictFix' || b.state === 'building') continue;
 		let fix = ran.at(-1);
+		const running = b.kind === 'conflictFix' && b.state === 'building';
+		// the count and the cost speak of the same fixes: a running one is in neither, but the paused one it goes on from is already counted
+		if (running && fix?.paused !== true) continue;
+		costUsd += b.conflictUsd ?? 0;
+		if (running || b.kind !== 'conflictFix') continue;
 		if (fix?.paused !== true) {
 			fix = { paused: false, gaveUp: false, files: new Set() };
 			ran.push(fix);
