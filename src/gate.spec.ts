@@ -258,6 +258,23 @@ describe('gateReport', () => {
 		expect(gateReport(' FAIL  src/a.spec.ts > one', undefined, () => null).failing).toEqual([]);
 	});
 
+	it('keeps a time that is part of a test’s name, as Vitest’s FAIL lines hold no run time', () => {
+		const output = ' FAIL  src/a.spec.ts > waits 5ms\n FAIL  src/a.spec.ts > waits 10ms';
+		expect(gateReport(output, {}, () => null).failing).toEqual([
+			'src/a.spec.ts > waits 5ms',
+			'src/a.spec.ts > waits 10ms'
+		]);
+	});
+
+	it.each(['12ms', '3.4s', '(12 ms)', '(0.00s)', '[0.12ms]'])(
+		'drops the run time %s that a configured pattern takes in at the end of a name',
+		(took) => {
+			const gate = { failingTest: '^not ok (.+)$' };
+			const { failing } = gateReport(`not ok waits 5s for a.ts ${took}`, gate, () => null);
+			expect(failing).toEqual(['waits 5s for a.ts']);
+		}
+	);
+
 	it('reads no failing test without a gate, as for the setup command', () => {
 		const { report } = gateReport(' FAIL  setup > step', undefined, () => null);
 		expect(report).toBe('The output:\n FAIL  setup > step');
@@ -390,6 +407,7 @@ describe("gateReport's failure fingerprint", () => {
 		const one = ' FAIL  a > one\n FAIL  b > two';
 		expect(print(one)).toBe(print(' FAIL  b > two\nother noise\n FAIL  a > one'));
 		expect(print(one)).not.toBe(print(' FAIL  a > one'));
+		expect(print(' FAIL  a > waits 5s')).not.toBe(print(' FAIL  a > waits 10s'));
 	});
 
 	it('is the red stages when no test is named, and the end of the output when neither is', () => {
