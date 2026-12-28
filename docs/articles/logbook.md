@@ -152,7 +152,7 @@ Ticket #43: Moved from the login work to the login default: the login work is pa
 The reason is one of these:
 
 - a limit the login is paused on: Claude's usage limit, your [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself) or [paid overage](limits.md#paid-overage-past-your-plan);
-- the login failed to authenticate;
+- the login is signed out: it was when the run started, or it failed to authenticate since;
 - a login earlier in your list is free again.
 
 A login is named only as you wrote it in `profiles`, never by its email or organization. A Logbook from before Nightjar recorded this, or from a run without a pool, names no login.

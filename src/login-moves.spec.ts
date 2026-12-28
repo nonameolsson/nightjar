@@ -46,7 +46,7 @@ describe('the moves of one piece of work', () => {
 		}
 	);
 
-	it('say a login failed to authenticate, and one that is free again', () => {
+	it('say a login is signed out, and one that is free again', () => {
 		const moved = loginMoves(() => null);
 		moved(start('a', 'work'));
 		expect(moved(start('b', 'home', [{ name: 'work', why: 'signedOut' }]))).toEqual({
@@ -82,7 +82,7 @@ describe('the words of a move', () => {
 		);
 		const reason = (why: 'reserve' | 'signedOut' | 'free') => moveReason({ ...move, why }, String);
 		expect(reason('reserve')).toBe('the login work is paused on your Usage reserve');
-		expect(reason('signedOut')).toBe('the login work failed to authenticate');
+		expect(reason('signedOut')).toBe('the login work is signed out');
 		expect(reason('free')).toBe('the login home is free again and comes first in the pool');
 	});
 });

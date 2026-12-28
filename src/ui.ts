@@ -4230,19 +4230,20 @@ function retryLines(all: Features, links: Links): Html {
 	);
 }
 
-// What a login of the Login pool is now; a paused one says its limit and until when
-function loginStateHtml({ state, pause }: PoolLoginState): Html {
+// What a login of the Login pool is now; a paused one says its limit and until when. Only a run finds out whether a login is signed in, so with none `going` none is called free.
+function loginStateHtml({ state, pause }: PoolLoginState, going: boolean): Html {
 	if (state === 'signedOut') return html`Signed out, so this run skips it`;
-	if (pause === null) return html`Free`;
-	return html`Paused on ${escape(loginLimitWords(pause))} until ${stampHtml(pause.until)}`;
+	const unsure = going ? html`` : html`, sign-in not known`;
+	if (pause === null) return going ? html`Free` : html`Not paused${unsure}`;
+	return html`Paused on ${escape(loginLimitWords(pause))} until ${stampHtml(pause.until)}${unsure}`;
 }
 
-// The Login pool, a line for each login in the pool's order: its entry, what it is now and whose it is. Nothing with no pool.
-function poolHtml(pool: FactoryView['pool']): Html {
+// The Login pool, a line for each login in the pool's order: its entry, what it is now and whose it is, or that nothing says whose. Nothing with no pool.
+function poolHtml(pool: FactoryView['pool'], going: boolean): Html {
 	if (pool === undefined) return html``;
 	const lines = pool.map(
 		(login) =>
-			html`<li data-login="${escape(login.state)}"><b>${escape(login.name)}</b> <span>${loginStateHtml(login)}</span>${login.account === null ? html`` : html` <span class="onto">${escape(claudeAccountWords(login.account))}</span>`}</li>`
+			html`<li data-login="${escape(login.state)}"><b>${escape(login.name)}</b> <span>${loginStateHtml(login, going)}</span> <span class="onto">${escape(claudeAccountWords(login.account ?? { kind: 'unknown' }))}</span></li>`
 	);
 	return html`<div class="pool"><h3 id="login-pool">Login pool</h3><ul aria-labelledby="login-pool">${joinHtml(lines)}</ul></div>`;
 }
@@ -4261,7 +4262,7 @@ function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Lin
 		),
 		runSaid(view, all.building.length),
 		cards === '' ? html`` : html`<div class="lines">${cards}</div>`,
-		poolHtml(view.pool),
+		poolHtml(view.pool, on),
 		lists.known ? retryLines(all, links) : html``,
 		queueLine(all, lists, links),
 		html`</section>`

@@ -334,7 +334,7 @@ describe('decisionText', () => {
 			],
 			[
 				{ kind: 'loginMoved', from: 'work', to: 'home', why: 'signedOut' },
-				'Moved from the login work to the login home: the login work failed to authenticate'
+				'Moved from the login work to the login home: the login work is signed out'
 			],
 			[
 				{ kind: 'loginMoved', from: 'work', to: 'home', why: 'reserve', window: 'weekly' },

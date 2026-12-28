@@ -134,6 +134,8 @@ export interface SignedOutLogins {
 	readonly skip: (name: string) => void;
 	// the pool's entries, which a Session that finds every login signed out ends with
 	readonly entries: readonly string[];
+	// those of them that were signed out as the run started, which it never had: work an earlier run left on one moves for that
+	readonly fromStart: readonly HeldLogin[];
 }
 
 // `logins` are those the run started with, `entries` all of the pool's, and `told` hears of each login once, with whether another is left.
@@ -153,14 +155,18 @@ export function signedOutLogins(
 				logins.some((login) => !out.has(login.name))
 			);
 		},
-		entries
+		entries,
+		fromStart: entries
+			.filter((name) => !logins.some((login) => login.name === name))
+			.map((name) => ({ name, why: 'signedOut' }))
 	};
 }
 
 // `run` on the only login of a Login pool the run can use: once it is signed out, so is the pool.
 export function onlyLogin(run: Session, login: RunLogin, signedOut: SignedOutLogins): Session {
 	return async (req) => {
-		req.onLogin?.({ session: idOf(req), login: login.name, held: [], said: false });
+		const held = signedOut.fromStart;
+		req.onLogin?.({ session: idOf(req), login: login.name, held, said: false });
 		const got = { ...(await run(req)), login: login.name };
 		if (got.kind !== 'signed-out') return got;
 		signedOut.skip(login.name);
@@ -301,7 +307,10 @@ export function pooledSession(
 			req.onLogin?.({
 				session: id,
 				login: login.name,
-				held: read.flatMap(heldLogin).filter((one) => one.name !== login.name),
+				held: [
+					...read.flatMap(heldLogin).filter((one) => one.name !== login.name),
+					...o.signedOut.fromStart
+				],
 				said: cut !== null
 			});
 			const env = profileEnv(login.name, req.env);

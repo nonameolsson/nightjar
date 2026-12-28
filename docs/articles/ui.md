@@ -137,7 +137,9 @@ With a [Login pool](unattended.md#use-more-than-one-claude-login), each build sa
 - **Paused**, on which limit and until when. The run goes on with the others. The notice that the whole run is paused comes only when every login is held.
 - **Signed out**: this run [skips it](unattended.md#when-a-login-is-signed-out).
 
-While a run is going, the list is that run's own pool. With no run going, it is the `profiles` in [your own settings](settings.md#every-key), and the page cannot tell whether a login is signed out.
+While a run is going, the list is that run's own pool. With no run going, it is the `profiles` in [your own settings](settings.md#every-key). Only a run finds out whether a login is signed in, so each line then says **sign-in not known**, and a login with no Pause reads **Not paused** in place of Free. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) to check each one.
+
+A login whose Claude account the page does not know says **account not known**.
 
 ### Done today
 

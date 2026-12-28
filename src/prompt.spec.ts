@@ -6,9 +6,12 @@ import {
 	bareLabel,
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
+	CUT_PROMPT,
+	MOVED_PROMPT,
 	PROOF_SCHEMA,
 	QUESTIONS_MARK,
 	REVIEW_SCHEMA,
+	SIGNED_OUT_PROMPT,
 	STEP_SCHEMA,
 	SURVEY_KINDS,
 	SURVEY_SCHEMA,
@@ -1707,6 +1710,29 @@ describe('quickPrompt', () => {
 			'Do not fix broken tests your change did not touch. Name them in your answer'
 		);
 		expect(quick).toContain('grep that file for what is cut');
+	});
+});
+
+describe('the prompts a cut-off Session goes on with', () => {
+	it('each say what cut it off and what it goes on after', () => {
+		expect(CUT_PROMPT).toMatch(/^Claude's usage limit cut this Session off .+ it has reset now\. /);
+		expect(MOVED_PROMPT).toMatch(
+			/^Claude's usage limit cut this Session off .+ it goes on now, with no wait for the reset\. /
+		);
+		expect(SIGNED_OUT_PROMPT).toMatch(
+			/^The Claude login this Session ran on failed to authenticate .+ it goes on now on another login\. /
+		);
+	});
+
+	it.each([
+		['after the reset', CUT_PROMPT],
+		['on a Login pool', MOVED_PROMPT],
+		['off a signed-out login', SIGNED_OUT_PROMPT]
+	])('ask for the same work, rules and answer %s', (_name, prompt) => {
+		expect(prompt).toContain('Go on with the same work from where you stopped');
+		expect(prompt).toContain('the worktree holds everything you had changed');
+		expect(prompt).toContain('do not commit or push');
+		expect(prompt).toContain('answer with the structured output you were asked for');
 	});
 });
 

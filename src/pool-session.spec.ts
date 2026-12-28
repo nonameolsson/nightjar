@@ -1,13 +1,13 @@
 // The Sessions of a run on a Login pool: which login each starts on, and what a limit does to one (docs/adr/0076).
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configFolder, profileEnv } from './account.js';
 import type { LimitReading } from './limit.js';
 import { fileLoginPauses, loginPausePath, pauseOwner, readLoginPause } from './login-pause.js';
-import type { LoginStart } from './login-moves.js';
-import type { PoolLogin } from './login-pool.js';
+import { loginMoves, type LoginStart } from './login-moves.js';
+import { poolEntries, type PoolLogin } from './login-pool.js';
 import {
 	onlyLogin,
 	pooledSession,
@@ -38,12 +38,13 @@ const limited = (minutes: number | null): Settled => ({
 });
 const done: Settled = { kind: 'done', costUsd: 1, output: {} };
 
-// A run on the logins `names`; `sameAs` maps an entry to the earlier one on its account, and `ends` says how a Session on a login ends.
+// A run on the logins `names`; `sameAs` maps an entry to the earlier one on its account, `outAtStart` are those signed out as the run starts, and `ends` says how a Session on a login ends.
 function world(
 	names: readonly string[],
 	ends: (login: string, req: SessionRequest) => Settled | Promise<Settled>,
 	o: {
 		readonly sameAs?: Record<string, string>;
+		readonly outAtStart?: readonly string[];
 		readonly reserve?: number;
 		readonly useOverage?: boolean;
 	} = {}
@@ -71,7 +72,7 @@ function world(
 				email: `${sameAs ?? name}@example.com`,
 				organization: 'Example Ltd'
 			},
-			signedOut: null,
+			signedOut: o.outAtStart?.includes(name) === true ? 'not signed in' : null,
 			sameAs
 		};
 	});
@@ -92,7 +93,11 @@ function world(
 	};
 	// each login the run was told is signed out, with whether another was left
 	const out: [string, boolean][] = [];
-	const signedOut = signedOutLogins(logins, names, (name, left) => out.push([name, left]));
+	const signedOut = signedOutLogins(
+		logins,
+		poolEntries(pool).map((one) => one.name),
+		(name, left) => out.push([name, left])
+	);
 	const session = pooledSession(
 		logins.map((login) => ({
 			login,
@@ -348,17 +353,21 @@ describe('paid overage on a pool', () => {
 
 	it('is passed over on a login whose refusal cannot be written, which this run remembers', async () => {
 		const w = world(
-			['work', 'home'],
+			['work', 'again', 'home'],
 			(login, req) => {
 				if (req.useOverage !== true) return over(180);
 				if (login !== 'work') return done;
-				// a folder where the Pause’s next file is written
-				mkdirSync(`${w.path('work')}.${String(process.pid)}.tmp`);
+				// the stored Pause, which overage can go past, stays readable in the other entry's folder, and a file stands where the login's own folder should be
+				renameSync(dirname(w.path('work')), dirname(w.path('again')));
+				writeFileSync(dirname(w.path('work')), '');
 				return usedUp(null);
 			},
-			allows
+			{ ...allows, sameAs: { again: 'work' } }
 		);
 		expect(await w.start('a-1')).toMatchObject({ kind: 'done' });
+		expect(w.said.join('\n')).toContain('could not store the pause');
+		expect(w.stored('again')).toMatchObject({ limit: 'overage' });
+		expect(w.stored('again')).not.toHaveProperty('overageUsedUp');
 		expect(w.spent()).toEqual(['work', 'home', 'work+', 'home+']);
 	});
 
@@ -533,6 +542,20 @@ describe('the login a Session starts on', () => {
 		]);
 	});
 
+	it('is told with a login signed out from the start too, so work an earlier run left there moves for that', async () => {
+		const starts: LoginStart[] = [];
+		const w = world(['work', 'again', 'home', 'spare'], () => done, {
+			sameAs: { again: 'work' },
+			outAtStart: ['home']
+		});
+		await w.start('a-1', { onLogin: (start) => starts.push(start) });
+		const home = { name: 'home', why: 'signedOut' };
+		expect(starts).toEqual([{ session: 'a-1', login: 'work', held: [home], said: false }]);
+		expect(starts.map(loginMoves(() => 'home'))).toEqual([
+			{ from: 'home', to: 'work', why: 'signedOut' }
+		]);
+	});
+
 	it('stands in the pool as status.json shows it, with its Pause, and one signed out from the start in its place', () => {
 		const w = world(['work', 'home'], () => done);
 		const [work, home] = w.pool;
@@ -700,8 +723,12 @@ describe('a login that fails to authenticate', () => {
 		const signedOut = signedOutLogins(w.logins, ['work', 'gone'], (...one) => told.push(one));
 		const ends = (got: Settled) =>
 			onlyLogin((req) => Promise.resolve({ ...got, sessionId: req.sessionId }), login, signedOut);
-		const req = w.request('a-1');
+		const starts: LoginStart[] = [];
+		const req = { ...w.request('a-1'), onLogin: (start: LoginStart) => starts.push(start) };
 		expect(await ends(done)(req)).toEqual({ ...done, sessionId: 'a-1', login: 'work' });
+		// the login that was signed out from the start is told, for work an earlier run left there
+		const gone = { name: 'gone', why: 'signedOut' };
+		expect(starts).toEqual([{ session: 'a-1', login: 'work', held: [gone], said: false }]);
 		expect(await ends(failed)(req)).toEqual({
 			kind: 'signed-out',
 			login: 'work',

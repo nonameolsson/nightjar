@@ -1163,10 +1163,19 @@ describe('Today', () => {
 			it('is the person’s own with no run going, and nothing at all without one', async () => {
 				mkdirSync(join(login, 'nightjar'));
 				const config = join(login, 'nightjar', 'config.json');
-				writeFileSync(config, '{ "profiles": ["work", "home"] }');
+				// each entry a folder of its own, as one by name is in the person's home folder
+				const [work, home] = [join(login, 'work'), join(login, 'home')];
+				writeFileSync(config, JSON.stringify({ profiles: [work, home] }));
+				// no run says whose a login is or whether it is signed in, so the page says it does not know
+				hold('work', 'ann@work.example');
 				expect(poolOf(await page())).toEqual([
-					['free', 'work Free'],
-					['free', 'home Free']
+					[
+						'paused',
+						expect.stringMatching(
+							/work Paused on Claude&#39;s five-hour usage limit until .+, sign-in not known account not known$/
+						)
+					],
+					['free', `${home} Not paused, sign-in not known account not known`]
 				]);
 				writeFileSync(config, '{}');
 				statusFile(root, { claudeAccount: known('ann@work.example'), doing: build });

@@ -1,7 +1,7 @@
 // Which login of a Login pool each Session starts on, and the moves between two of them: the login left, the login taken and why (docs/adr/0076). A login is named by its entry in the pool alone, as the Logbook keeps what this says.
 import { localTime, loginLimitWords, type PausedLogin, type PauseWindow } from './limit.js';
 
-// A login a Session cannot start on now, and why: the limit its Pause is on, or that it failed to authenticate since the run started.
+// A login a Session cannot start on now, and why: the limit its Pause is on, or that it is signed out: it was as the run started, or failed to authenticate since.
 export type HeldLogin =
 	| {
 			readonly name: string;
@@ -55,7 +55,7 @@ export function loginMoves(
 // Why the work left the login, in words: `at` writes the end of its Pause.
 export function moveReason(move: LoginMove, at: (until: string) => string): string {
 	if (move.why === 'free') return `the login ${move.to} is free again and comes first in the pool`;
-	if (move.why === 'signedOut') return `the login ${move.from} failed to authenticate`;
+	if (move.why === 'signedOut') return `the login ${move.from} is signed out`;
 	const until = move.until === undefined ? '' : ` until ${at(move.until)}`;
 	const limit = loginLimitWords({ limit: move.why, window: move.window ?? null });
 	return `the login ${move.from} is paused on ${limit}${until}`;
