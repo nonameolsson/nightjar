@@ -281,10 +281,27 @@ const causeLine = (cause: Cause) => `${CAUSE_PREFIX}${cause} -->`;
 // The line a Waiting on you note names its Cause in, under its headline.
 export const causeText = (cause: Cause): string => `**Cause**: ${causeWords(cause).label}`;
 
-// the hidden line of a note with a step list that keeps the sentence its headline counts the steps in place of, so it reads back as a note without the list does
+// The hidden lines of a Waiting on you note that keep what a view reads back, whatever the note shows: its reason, which a step list's headline counts the steps in place of, and the lines of its Next step, one each. A line for a step of a step list names its Cause, by which `tickedNote` drops it.
 const WHY_PREFIX = '<!-- nightjar:why ';
-const whyLine = (sentence: string) =>
-	`${WHY_PREFIX}${sentence.replace(/\s*\n\s*/g, ' ').replaceAll('-->', '→')} -->`;
+const NEXT_PREFIX = '<!-- nightjar:next ';
+const STEP_NEXT_PREFIX = '<!-- nightjar:next-step ';
+
+const oneLine = (text: string) => text.replace(/\s*[\r\n]\s*/g, ' ');
+
+// Text as a hidden line holds it: one line with no `<` or `>`, so it can neither end the comment early nor open a marker of its own. Backslash escapes, as the Azure DevOps Adapter reads `&lt;` and `&gt;` back as the characters.
+const HIDDEN_ESCAPES: Readonly<Record<string, string>> = {
+	'\\': '\\\\',
+	'<': '\\u003c',
+	'>': '\\u003e'
+};
+const escaped = (text: string) => oneLine(text).replace(/[\\<>]/g, (c) => HIDDEN_ESCAPES[c] ?? c);
+const unescaped = (text: string) =>
+	text.replace(/\\(\\|u003c|u003e)/g, (_, c) => (c === '\\' ? '\\' : c === 'u003c' ? '<' : '>'));
+
+const whyLine = (sentence: string) => `${WHY_PREFIX}${escaped(sentence)} -->`;
+const nextLine = (line: string) => `${NEXT_PREFIX}${escaped(line)} -->`;
+const stepNextLine = (s: NoteStep) =>
+	`${STEP_NEXT_PREFIX}${s.cause} ${escaped(stepSaid(s.title, s.why))} -->`;
 
 // A step's line: its number, its box, its name and why, its links, and a hidden mark that names its Cause. The boxes are Nightjar's to write, so they are no GitHub task-list checkboxes.
 const OPEN_BOX = '☐';
@@ -299,11 +316,36 @@ const stepLine = (s: NoteStep, i: number): string => {
 	return `${String(i + 1)}. ${OPEN_BOX} **${s.title}**: ${s.why} ${links} <!-- nightjar:step ${s.cause} -->`;
 };
 
+// A step of a step list as a view says it, without its box and links
+const stepSaid = (title: string, why: string) => `${title}: ${why}`;
+
+// A note's Next step: the section it shows, and the hidden lines a view reads it back from, which only a Waiting on you note keeps.
+interface NextSection {
+	readonly shown: string;
+	readonly kept: readonly string[];
+}
+
 // The Next step of a note with a step list: the list, then the step of `next` that hands the Feature back, which gives the Go.
-function stepsSection(steps: readonly NoteStep[], next: NextStep | null): string {
+function stepsSection(steps: readonly NoteStep[], next: NextStep | null): NextSection {
 	const back = next?.findLast((l) => l.startsWith(HAND_BACK));
 	const after = `The page links open \`nightjar ui\` on the machine that ran Nightjar.${back === undefined ? '' : ` ${back}`}`;
-	return `**Next step**\n\n${steps.map(stepLine).join('\n')}\n\n${after}`;
+	return {
+		shown: `**Next step**\n\n${steps.map(stepLine).join('\n')}\n\n${after}`,
+		kept: [...steps.map(stepNextLine), ...(back === undefined ? [] : [nextLine(back)])]
+	};
+}
+
+// The Next step of a note without a step list; null when there is nothing for a person to do.
+function plainSection(note: StatusNote): NextSection | null {
+	const { next, pull, state } = note;
+	if (next === null || next.length === 0) return null;
+	const waiting = state === 'waiting';
+	// a Waiting on you note whose pull request holds what the person does points there in one line
+	const one = waiting && pull?.yourMove === true ? pullStepLine(pull.url, next) : null;
+	return {
+		shown: one === null ? nextStepText(next) : `**Next step**\n\n${one}`,
+		kept: waiting ? (one === null ? next : [one]).map(nextLine) : []
+	};
 }
 
 // A Status note with each of `done`'s steps ticked and its headline counting what is left, "Ready for the Go" once none is; the note as it is when it is not Waiting on you, or holds no open step of `done`.
@@ -323,7 +365,11 @@ export function tickedNote(body: string, done: ReadonlySet<Cause>): string {
 	if (lines.join('\n') === text) return body;
 	const top = lines.findIndex((l) => l.startsWith('**'));
 	lines[top] = linkTerms(headline('waiting', stepsSentence(left)));
-	return lines.join('\n');
+	const ticked = lines.flatMap((line) => {
+		const [, box, , , cause] = STEP_LINE.exec(line) ?? [];
+		return box === DONE_BOX && cause !== undefined ? [`${STEP_NEXT_PREFIX}${cause} `] : [];
+	});
+	return lines.filter((line) => !ticked.some((p) => line.startsWith(p))).join('\n');
 }
 
 // The value of a hidden line that opens with `prefix`, or undefined when the note has none.
@@ -341,31 +387,29 @@ export function statusNoteText(note: StatusNote, zone?: string): string {
 	const written = note.at === undefined ? '' : `\n${atLine(note.at)}`;
 	const named = note.cause === undefined ? '' : `\n${causeLine(note.cause)}`;
 	const steps = note.state === 'waiting' && (note.steps?.length ?? 0) > 1 ? note.steps : undefined;
-	const kept = steps === undefined ? '' : `\n${whyLine(note.sentence)}`;
-	const sentence = steps === undefined ? note.sentence : stepsSentence(steps.length);
+	const reason = note.state === 'waiting' ? `\n${whyLine(note.sentence)}` : '';
+	// one line, so no text in it starts a line that reads as a hidden one
+	const sentence = oneLine(steps === undefined ? note.sentence : stepsSentence(steps.length));
 	const top =
 		note.state === undefined ? sentence : headline(note.state, sentence, note.until, zone);
-	const lead = [`${STATUS_MARKER}\n${top}${written}${named}${kept}`];
+	const next = steps === undefined ? plainSection(note) : stepsSection(steps, note.next);
+	const lead = [`${STATUS_MARKER}\n${top}${written}${named}${reason}`];
 	if (note.cause !== undefined) lead.push(causeText(note.cause));
 	if (note.faults !== undefined && note.faults.length > 0) {
 		lead.push(note.faults.map((f) => `- ${f}`).join('\n'));
 	}
 	// a note that hands the Feature to a person links the first use of each term in its headline, Cause and faults; `readStatusNote` reads the headline back without the links
-	const parts = [note.state === 'waiting' ? linkTerms(lead.join('\n\n')) : lead.join('\n\n')];
+	const linked = note.state === 'waiting' ? linkTerms(lead.join('\n\n')) : lead.join('\n\n');
+	// the hidden Next step goes under the other hidden lines, after the links: a term it links must not count as linked in the text a person reads
+	const end = linked.indexOf('\n\n');
+	const under = end < 0 ? linked.length : end;
+	const kept = (next?.kept ?? []).map((line) => `\n${line}`).join('');
+	const parts = [`${linked.slice(0, under)}${kept}${linked.slice(under)}`];
 	if (note.tickets.length > 0) {
 		parts.push(`**Tickets**\n\n${note.tickets.map(ticketLine).join('\n')}`);
 	}
 	if (note.pull !== null) parts.push(`**Pull request**: ${note.pull.url}`);
-	if (steps !== undefined) {
-		parts.push(stepsSection(steps, note.next));
-	} else if (note.next !== null && note.next.length > 0) {
-		// a Waiting on you note whose pull request holds what the person does points there in one line
-		const one =
-			note.state === 'waiting' && note.pull?.yourMove === true
-				? pullStepLine(note.pull.url, note.next)
-				: null;
-		parts.push(one === null ? nextStepText(note.next) : `**Next step**\n\n${one}`);
-	}
+	if (next !== null) parts.push(next.shown);
 	if (note.earlier.length > 0) parts.push(earlierSection(note.earlier));
 	parts.push(logbookLine(note.logbook));
 	// a note with no Cause is explained by the pull request's Article when it has a pull request, else the Go's
@@ -410,7 +454,8 @@ export function readStatusNote(body: string, fallbackAt: string): NoteRead {
 	const match = HEADLINE.exec(lines.find((l) => l.startsWith('**')) ?? '');
 	const state = stateOf(match?.[1] ?? '');
 	if (match !== null && state !== undefined) {
-		const said = hidden(lines, WHY_PREFIX) ?? match[2] ?? '';
+		const why = hidden(lines, WHY_PREFIX);
+		const said = why === undefined ? (match[2] ?? '') : unescaped(why);
 		current = { at: at ?? fallbackAt, state, sentence: withoutTermLinks(said) };
 	}
 	const earlier: EarlierRun[] = [];
@@ -466,17 +511,24 @@ const NEXT_STEP = /\*\*Next step\*\*\n\n((?:\d+\. [^\n]*(?:\n|$))+|[^\n]+)/;
 const saidLine = (line: string): string[] => {
 	const [, box, title, why] = STEP_LINE.exec(line) ?? [];
 	if (box === undefined) return [line.replace(/^\d+\. /, '')];
-	return box === DONE_BOX ? [] : [`${title ?? ''}: ${why ?? ''}`];
+	return box === DONE_BOX ? [] : [stepSaid(title ?? '', why ?? '')];
 };
 
-// What a Status note in the Waiting on you state says to the person: its headline's sentence as the reason, its Next step's lines as the Next step (of a step list, the steps still open, then the step that hands the Feature back), and its Cause, unknown on a note written before Causes were or naming one this code does not know. Null for a note in any other state, or one whose headline cannot be read.
-export function waitingOfNote(
-	body: string,
-	at: string
-): { readonly why: string; readonly next: string[]; readonly cause: Cause } | null {
-	const { current } = readStatusNote(body, at);
-	if (current?.state !== 'waiting') return null;
-	const text = body.replaceAll('\r\n', '\n');
+// The Next step lines a note keeps hidden, in its order. Read from the lines under the headline alone, before the first blank one, so no text further down adds to them. None on a note written before it kept them.
+function keptNext(lines: readonly string[]): string[] {
+	const end = lines.indexOf('');
+	return lines.slice(0, end < 0 ? lines.length : end).flatMap((line) => {
+		if (line.startsWith(NEXT_PREFIX)) {
+			return [unescaped(line.slice(NEXT_PREFIX.length, -' -->'.length))];
+		}
+		if (!line.startsWith(STEP_NEXT_PREFIX)) return [];
+		const said = line.slice(STEP_NEXT_PREFIX.length, -' -->'.length);
+		return [unescaped(said.slice(said.indexOf(' ') + 1))];
+	});
+}
+
+// The Next step lines as the note shows them, for one written before it kept them hidden
+function shownNext(text: string): string[] {
 	const found = NEXT_STEP.exec(text);
 	const lines = (found?.[1] ?? '').split('\n').filter((l) => l !== '');
 	const next = lines.flatMap(saidLine);
@@ -486,7 +538,24 @@ export function waitingOfNote(
 		const after = rest.split('\n\n').find((p) => p.includes(HAND_BACK));
 		if (after !== undefined) next.push(after.slice(after.indexOf(HAND_BACK)).trim());
 	}
-	return { why: current.sentence, next, cause: causeOf(hidden(text.split('\n'), CAUSE_PREFIX)) };
+	return next;
+}
+
+// What a Status note in the Waiting on you state says to the person: its reason, its Next step's lines (of a step list, the steps still open, then the step that hands the Feature back), and its Cause, unknown on a note written before Causes were or naming one this code does not know. Each comes from the note's hidden lines; a note written before it kept the reason and the Next step there gives them by what it shows. Null for a note in any other state, or one whose headline cannot be read.
+export function waitingOfNote(
+	body: string,
+	at: string
+): { readonly why: string; readonly next: string[]; readonly cause: Cause } | null {
+	const { current } = readStatusNote(body, at);
+	if (current?.state !== 'waiting') return null;
+	const text = body.replaceAll('\r\n', '\n');
+	const lines = text.split('\n');
+	const kept = keptNext(lines);
+	return {
+		why: current.sentence,
+		next: kept.length > 0 ? kept : shownNext(text),
+		cause: causeOf(hidden(lines, CAUSE_PREFIX))
+	};
 }
 
 // Whether `line` is a headline: a state word in bold, then its sentence. A pull request body opened with one before it opened with the line of how the build ended (docs/adr/0049).

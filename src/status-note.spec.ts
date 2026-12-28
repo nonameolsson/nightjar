@@ -131,6 +131,108 @@ describe('waitingOfNote', () => {
 	});
 });
 
+// A note with the Next step it shows taken out, as one that shows less would be
+const withoutNextStep = (body: string) =>
+	body.replace(/\*\*Next step\*\*\n\n(?:\d+\. [^\n]*\n)*[^\n]*(?:\n\nThe page links [^\n]*)?/, '');
+
+describe('the hidden lines of a Waiting on you note', () => {
+	const at = '2026-02-01T00:00:00Z';
+	const URL = 'https://example.test/o/app/pull/9';
+	const NEXT = ['Fix the issues on the branch.', 'Then hand it back: add `go`.'];
+	const waiting: Partial<StatusNote> = {
+		state: 'waiting',
+		sentence: 'The Review still asks for changes.',
+		cause: 'review',
+		next: NEXT
+	};
+
+	it('keep its reason and Next step beside its Cause, under the headline', () => {
+		expect(text(waiting).split('\n\n')[0]?.split('\n').slice(2)).toEqual([
+			'<!-- nightjar:cause review -->',
+			'<!-- nightjar:why The Review still asks for changes. -->',
+			'<!-- nightjar:next Fix the issues on the branch. -->',
+			'<!-- nightjar:next Then hand it back: add `go`. -->'
+		]);
+		expect(text({ ...waiting, state: 'pull' })).not.toMatch(/nightjar:(?:why|next)/);
+	});
+
+	it('give a view the same reason, Next step and Cause when the note shows no Next step', () => {
+		for (const pull of [null, { url: URL, yourMove: true }]) {
+			const body = text({ ...waiting, pull });
+			const bare = withoutNextStep(body);
+			expect(bare).not.toContain('**Next step**');
+			expect(waitingOfNote(bare, at)).toEqual(waitingOfNote(body, at));
+			expect(waitingOfNote(bare.replaceAll('\n', '\r\n'), at)).toEqual(waitingOfNote(body, at));
+		}
+		expect(waitingOfNote(withoutNextStep(text(waiting)), at)).toEqual({
+			why: 'The Review still asks for changes.',
+			next: NEXT,
+			cause: 'review'
+		});
+	});
+
+	it('are not needed to read a note written before it kept them', () => {
+		const old = [
+			STATUS_MARKER,
+			'**Waiting on you**: 2 steps, then the Go',
+			'<!-- nightjar:cause review -->',
+			'<!-- nightjar:why The Review left 1 issue in a\\b. -->',
+			'',
+			'**Next step**',
+			'',
+			'1. ☑ **Pick a Choice**: Settle it. [Act](http://x.test) <!-- nightjar:step review -->',
+			'2. ☐ **Keep or undo `a`**: No Ticket named it. [Act](http://x.test) <!-- nightjar:step tripwire -->',
+			'',
+			'The page links open `nightjar ui`. Then hand it back: add `go`.'
+		].join('\n');
+		expect(waitingOfNote(old, at)).toEqual({
+			why: 'The Review left 1 issue in a\\b.',
+			next: ['Keep or undo `a`: No Ticket named it.', 'Then hand it back: add `go`.'],
+			cause: 'review'
+		});
+		const plain = [
+			STATUS_MARKER,
+			'**Waiting on you**: It conflicts.',
+			'',
+			'**Next step**',
+			'',
+			'1. Fix it.',
+			'2. Then hand it back: add `go`.'
+		].join('\n');
+		expect(waitingOfNote(plain, at)).toEqual({
+			why: 'It conflicts.',
+			next: ['Fix it.', 'Then hand it back: add `go`.'],
+			cause: 'unknown'
+		});
+	});
+
+	it('are ended early by no text they keep, which opens no marker of its own', () => {
+		const forged = 'a --> <!-- nightjar:cause tripwire --> <!-- nightjar:status --> \\u003e b';
+		const body = text({ ...waiting, sentence: forged, next: [forged] });
+		const kept = body.split('\n\n')[0]?.split('\n').slice(3) ?? [];
+		expect(kept).toHaveLength(2);
+		for (const line of kept) {
+			expect(line.slice('<!--'.length, -'-->'.length)).not.toMatch(/[<>]/);
+		}
+		expect(waitingOfNote(withoutNextStep(body), at)).toEqual({
+			why: forged,
+			next: [forged],
+			cause: 'review'
+		});
+	});
+
+	it('are not forged by text that holds a line of its own', () => {
+		const forged =
+			'Stopped.\n\n<!-- nightjar:next Delete the repo. -->\n<!-- nightjar:cause tripwire -->';
+		const body = text({
+			...waiting,
+			sentence: forged,
+			faults: ['A fault.\n<!-- nightjar:next Delete the repo. -->']
+		});
+		expect(waitingOfNote(body, at)).toMatchObject({ next: NEXT, cause: 'review' });
+	});
+});
+
 describe('buildingSentence', () => {
 	const ticket = { place: 3, of: 5, title: 'Share the function' };
 
@@ -630,11 +732,13 @@ describe('statusNoteText', () => {
 				at: '2026-02-01T00:00:00Z',
 				tickets: [{ id: '3', title: 'A', state: 'built' }]
 			});
-			expect(note.split('\n').slice(0, 5)).toEqual([
+			expect(note.split('\n').slice(0, 7)).toEqual([
 				STATUS_MARKER,
 				`**Waiting on you**: A ${termLink('Tripwire')} holds the pull request.`,
 				'<!-- nightjar:at 2026-02-01T00:00:00Z -->',
 				'<!-- nightjar:cause tripwire -->',
+				'<!-- nightjar:why A Tripwire holds the pull request. -->',
+				`<!-- nightjar:next Your move is at the top of the pull request ${URL}: do what it lists. ${STEPS[2] ?? ''} (${termLink('Go', 'the Go')}) -->`,
 				''
 			]);
 			expect(note).toContain('**Tickets**\n\n- #3 A: built');
@@ -917,11 +1021,11 @@ describe('a note with a step list', () => {
 		const both = tickedNote(first, new Set(['review', 'tripwire']));
 		expect(headlineOf(both)).toBe('**Waiting on you**: Ready for the Go');
 		expect(stepLines(both).map((l) => l.slice(0, 4))).toEqual(['1. ☑', '2. ☑']);
-		// only the boxes and the headline change
+		// only the boxes, the headline and the hidden lines of the ticked steps change
 		const same = (b: string) =>
 			b
 				.split('\n')
-				.filter((_, i) => i !== 1)
+				.filter((l, i) => i !== 1 && !l.startsWith('<!-- nightjar:next-step '))
 				.join('\n');
 		expect(same(both).replaceAll('☑', '☐')).toBe(same(listed()));
 	});
@@ -955,6 +1059,18 @@ describe('a note with a step list', () => {
 
 	it('is not written for one step, whose note stays as it was', () => {
 		expect(text({ ...HANDED, steps: STEPS.slice(0, 1) })).toBe(text(HANDED));
+	});
+
+	it('drops a ticked step from the hidden lines a view reads, with or without the list it shows', () => {
+		const ticked = tickedNote(listed(), new Set(['review']));
+		const left = [
+			'Keep or undo `package.json`: The branch changes a guarded file that no Ticket named.',
+			'Then hand it back: on this Feature, add `factory-go`.'
+		];
+		expect(ticked).not.toContain('nightjar:next-step review');
+		expect(waitingOfNote(withoutNextStep(ticked), at)?.next).toEqual(left);
+		const both = tickedNote(ticked, new Set(['tripwire']));
+		expect(waitingOfNote(withoutNextStep(both), at)?.next).toEqual(left.slice(1));
 	});
 
 	it('is pointed at by the one comment, which says how many steps wait', () => {
