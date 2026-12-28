@@ -150,10 +150,26 @@ describe('unrunGuards', () => {
 		expect(unrunGuards(root, ['just check'])).toEqual(['just lint']);
 	});
 
-	it('counts one command of a name, whichever file runs it', () => {
+	it('counts two commands of a name that do the same work as one', () => {
 		write('package.json', '{"scripts":{"lint":"eslint ."}}');
 		write('Makefile', 'lint:\n\tnpm run lint\n');
 		expect(unrunGuards(root, ['npm run lint'])).toEqual([]);
 		expect(unrunGuards(root, ['make lint'])).toEqual([]);
+		expect(unrunGuards(root, ['true'])).toEqual(['npm run lint']);
+	});
+
+	it('names each of two commands of a name that do different work', () => {
+		write('package.json', '{"scripts":{"lint":"eslint ."}}');
+		write('Makefile', 'lint:\n\truff check .\n');
+		expect(unrunGuards(root, ['npm run lint'])).toEqual(['make lint']);
+		expect(unrunGuards(root, ['make lint'])).toEqual(['npm run lint']);
+		expect(unrunGuards(root, ['true'])).toEqual(['npm run lint', 'make lint']);
+	});
+
+	it('names a command it cannot read only when it knows no other of the name', () => {
+		write('package.json', '{"scripts":{"lint":"eslint ."}}');
+		write('Makefile', 'lint:\n\tsh lint.sh\ntypecheck:\n\tsh types.sh\n');
+		expect(unrunGuards(root, ['npm run lint'])).toEqual(['make typecheck']);
+		expect(unrunGuards(root, ['true'])).toEqual(['npm run lint', 'make typecheck']);
 	});
 });

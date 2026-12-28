@@ -270,13 +270,30 @@ function reachOf(repo: Repo, commands: readonly string[]): Reach {
 	return reach;
 }
 
-// Whether `reached` holds the script or target `command` names, or runs every tool it runs or one that covers it.
-function runsIt(repo: Repo, reached: Reach, command: string): boolean {
-	const own = reachOf(repo, [command]);
-	const [name] = own.names;
-	if (name !== undefined && reached.names.has(name)) return true;
-	const done = new Set([...reached.tools].flatMap((t) => [t, ...(COVERS.get(t) ?? [])]));
-	return !own.opaque && own.tools.size > 0 && [...own.tools].every((t) => done.has(t));
+const covered = (tools: ReadonlySet<string>) =>
+	[...tools].flatMap((t) => [t, ...(COVERS.get(t) ?? [])]);
+
+// The commands of one name, each from its own file, that `reached` does not run. One is run when `reached` holds its script or target, or runs every tool it runs or one that covers it. One that cannot be read through may do the work of another, so it is named only when nothing of its name runs or can be read.
+function unrunOf(repo: Repo, reached: Reach, commands: readonly string[]): string[] {
+	const done = new Set(covered(reached.tools));
+	const unrun: string[] = [];
+	let anyRun = false;
+	for (const command of commands) {
+		const own = reachOf(repo, [command]);
+		const [name] = own.names;
+		const readable = !own.opaque && own.tools.size > 0;
+		if (
+			(name !== undefined && reached.names.has(name)) ||
+			(readable && [...own.tools].every((t) => done.has(t)))
+		) {
+			anyRun = true;
+		} else if (readable) {
+			unrun.push(command);
+			// a later command that only does the same work is not named too
+			for (const tool of covered(own.tools)) done.add(tool);
+		}
+	}
+	return unrun.length > 0 || anyRun ? unrun : commands.slice(0, 1);
 }
 
 function readRepo(root: string): Repo {
@@ -300,8 +317,10 @@ export function unrunGuards(root: string, commands: readonly string[]): string[]
 	const reached = reachOf(repo, commands);
 	if (reached.opaque) return [];
 	return detectGuards(root).flatMap((forms) =>
-		forms.some((form) => runsIt(repo, reached, form.command))
-			? []
-			: forms.slice(0, 1).map((form) => form.command)
+		unrunOf(
+			repo,
+			reached,
+			forms.map((form) => form.command)
+		)
 	);
 }

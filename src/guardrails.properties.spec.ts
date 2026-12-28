@@ -300,14 +300,35 @@ describe('unrunGuards, for any scripts, targets and check lines', () => {
 		);
 	});
 
-	it('answers any repo, naming at most one command of each name, and only ones it has', async () => {
+	it('judges each file’s command of one name, and is silent on one it cannot read', async () => {
+		const LINTS = { npm: 'eslint .', make: 'ruff check .', just: 'cargo clippy' };
+		const COMMANDS = { npm: 'npm run lint', make: 'make lint', just: 'just lint' };
+		const tools = ['npm', 'make', 'just'] as const;
+		const state = fc.constantFrom('absent', 'unreadable', 'unrun', 'run');
+		await holds(
+			fc.property(fc.record({ npm: state, make: state, just: state }), (states) => {
+				clear();
+				const body = (tool: (typeof tools)[number]) =>
+					states[tool] === 'unreadable' ? 'sh lint.sh' : LINTS[tool];
+				if (states.npm !== 'absent') manifest({ lint: body('npm') });
+				if (states.make !== 'absent') put('Makefile', `lint:\n\t${body('make')}\n`);
+				if (states.just !== 'absent') put('justfile', `lint:\n  ${body('just')}\n`);
+				const having = (s: string) => tools.filter((t) => states[t] === s).map((t) => COMMANDS[t]);
+				const known = having('unrun').length + having('run').length > 0;
+				expect(unrunGuards(root, ['true', ...having('run')])).toEqual(
+					known ? having('unrun') : having('unreadable').slice(0, 1)
+				);
+			})
+		);
+	});
+
+	it('answers any repo, naming only commands it has, each once', async () => {
 		await holds(
 			fc.property(repos, commandLines, (repo, commands) => {
 				lay(repo);
 				const named = unrunGuards(root, commands);
 				const forms = detectGuards(root).map((f) => f.map((d) => d.command));
-				// the last word of a command is its name, as in `npm test` and `make lint`
-				expect(new Set(named.map((c) => c.split(' ').at(-1))).size).toBe(named.length);
+				expect(new Set(named).size).toBe(named.length);
 				for (const each of named) expect(forms.flat()).toContain(each);
 			}),
 			2_000

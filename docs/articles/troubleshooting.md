@@ -196,9 +196,9 @@ The agent's work is only as safe as what your repo's check catches. `doctor` rea
 | `Review: origin/main has none of` your standards files | Commit a `CODING_STANDARDS.md`, `CLAUDE.md` or `AGENTS.md` to the base branch, or turn the Review off with [`review.enabled`](reference/factory-json.md#reviewenabled). |
 | `Review: "review.standards" names` a file `which origin/main lacks` | Commit that file to the base branch, or take [`review.standards`](reference/factory-json.md#reviewstandards) out of `factory.json`. Until then the Review fails, even when the branch has a `CLAUDE.md`. |
 
-**Commands it looks for.** The `test`, `lint` and `typecheck` scripts of `package.json`, and targets of those names in a `Makefile` or `justfile`. A repo that names no `lint` or `typecheck` command gets no warning for it.
+**Commands it looks for.** The `test`, `lint` and `typecheck` scripts of `package.json`, and targets of those names in a `Makefile` or `justfile`. A repo that names no `lint` or `typecheck` command gets no warning for it. When two files name the same one, such as `npm run lint` and `make lint`, it names each that runs a tool nothing else runs.
 
-**When it says nothing.** It follows package scripts and targets to the tools they run. If `check` or [`quickCheck`](reference/factory-json.md#quickcheck) runs something it cannot read, such as a shell script, it does not warn about missing commands.
+**When it says nothing.** It follows package scripts and targets to the tools they run. If `check` or [`quickCheck`](reference/factory-json.md#quickcheck) runs something it cannot read, such as a shell script, it does not warn about missing commands. It also leaves out a command it cannot read when it can read, or your check runs, another of the same name.
 
 **The files the Review reads.** See "What Standards reads, and when it is skipped" in [The Review](learn/the-review.md#standards-and-spec-two-readers-who-never-meet).
 
