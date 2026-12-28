@@ -418,7 +418,7 @@ describe('nightjar explore', () => {
 				sessionId: 's-explore',
 				costUsd: 3
 			},
-			'its Session failed: it ran past 20 minutes',
+			'the agent failed: it ran past 20 minutes',
 			'failed: it ran past 20 minutes'
 		],
 		[
@@ -430,13 +430,13 @@ describe('nightjar explore', () => {
 				sessionId: 's-explore',
 				costUsd: 1
 			},
-			'its Session failed: it answered in a shape not known',
+			'the agent failed: it answered in a shape not known',
 			'failed: it answered in a shape not known'
 		],
 		[
 			'a Session a person stopped',
 			{ kind: 'aborted', sessionId: 's-explore', costUsd: 0.5 },
-			'a person stopped its Session',
+			'a person stopped the agent',
 			'stopped by a person'
 		]
 	] as const)(
@@ -545,31 +545,50 @@ describe('nightjar explore', () => {
 	});
 });
 
+// What a person sees before opening the fold, and what the fold holds
+const FOLD = /<details>\n<summary>[^<]*<\/summary>\n\n([\s\S]*)\n\n<\/details>/;
+const unfolded = (text: string) => text.replace(FOLD, '');
+const folded = (text: string) => FOLD.exec(text)?.[1] ?? '';
+
 describe("an Exploration's comment", () => {
-	it('holds the cause, reproduction, probable fix and side effects in order, one line of facts, the Next step, then the marker', () => {
+	it('opens with the cause, then says what the person can do and what each leads to', () => {
 		const text = explorationText(FOUND, DEFAULT_SIGNAL_NAMES);
-		const order = [
-			'### Cause\n\nThe cache keys drafts by title',
-			'### Reproduction\n\n1. Open a draft\n2. Save it twice\n\nA failing test that shows it:\n\n```text\n// src/cache.spec.ts',
-			'### Probable fix\n\nKey the cache by the draft id in src/cache.ts.',
-			'### Side effects\n\n- Old cache entries are read once more, then dropped',
-			'**Confidence:** high · **Reversible:** yes · **Blast radius:** `src/cache.ts`, `the drafts module`',
-			'**Next step**\n\n1. Read the write-up above',
-			'add `factory-go`',
-			'add `factory-explore` again (keep it assigned to you)',
-			'_Built by [Nightjar](https://nonameolsson.github.io/nightjar/docs/explore/)._'
-		].map((part) => text.indexOf(part));
-		expect(order.every((at) => at >= 0)).toBe(true);
-		expect([...order].sort((a, b) => a - b)).toEqual(order);
-		expect(text.endsWith(`\n\n${EXPLORATION_MARKER}`)).toBe(true);
-		expect(text).not.toContain('Ruled out');
+		expect(unfolded(text)).toBe(
+			`### Cause\n\n${FOUND.cause ?? ''}\n\n### What you can do\n\n- **Have the fix built:** make this a Feature with Tickets, assign it to yourself and add the label \`factory-go\`. Nightjar then builds it and opens a draft pull request.\n- **Explore again:** reply here with where to look, then add the label \`factory-explore\` again (keep it assigned to you). Nightjar then reads your reply and investigates again.\n\n\n\n---\n_Built by [Nightjar](https://nonameolsson.github.io/nightjar/docs/explore/)._\n\n${EXPLORATION_MARKER}`
+		);
 	});
 
-	it('says the cause was not found, and what was ruled out', () => {
-		const text = explorationText(NOT_FOUND, DEFAULT_SIGNAL_NAMES);
-		expect(text).toMatch(
-			/^### Cause not found\n\n### Ruled out\n\n- the cache: keyed by id\n- the network: no call is made\n\n### Reproduction\n\nNo steps found.\n\n### Probable fix\n\nNone proposed.\n\n### Side effects\n\nNone found.\n\n\*\*Confidence:\*\* low · \*\*Reversible:\*\* yes/
+	it('folds the reproduction, probable fix, side effects and confidence line, all of them, in order', () => {
+		const rest = folded(explorationText(FOUND, DEFAULT_SIGNAL_NAMES));
+		expect(rest).toBe(
+			[
+				'### Reproduction\n\n1. Open a draft\n2. Save it twice\n\nA failing test that shows it:\n\n```text\n' +
+					`${FOUND.reproduction.failingTest ?? ''}\n\`\`\``,
+				'### Probable fix\n\nKey the cache by the draft id in src/cache.ts.',
+				'### Side effects\n\n- Old cache entries are read once more, then dropped',
+				'**Confidence:** high · **Reversible:** yes · **Blast radius:** `src/cache.ts`, `the drafts module`'
+			].join('\n\n')
 		);
+	});
+
+	it('says the cause was not found and what was ruled out, and offers no fix to build where none is proposed', () => {
+		const text = explorationText(NOT_FOUND, DEFAULT_SIGNAL_NAMES);
+		expect(unfolded(text)).toMatch(
+			/^### Cause not found\n\n### Ruled out\n\n- the cache: keyed by id\n- the network: no call is made\n\n### What you can do\n\n- \*\*Explore again:\*\*/
+		);
+		expect(text).not.toContain('Have the fix built');
+		expect(folded(text)).toMatch(
+			/^### Reproduction\n\nNo steps found.\n\n### Probable fix\n\nNone proposed.\n\n### Side effects\n\nNone found.\n\n\*\*Confidence:\*\* low · \*\*Reversible:\*\* yes/
+		);
+	});
+
+	it('keeps a fold tag the Session wrote from ending the fold early or opening one', () => {
+		const text = explorationText(
+			{ ...FOUND, cause: 'see <details>', fix: 'close </details> and <SUMMARY>' },
+			DEFAULT_SIGNAL_NAMES
+		);
+		expect(text).toContain('see &lt;details>');
+		expect(text).toContain('close &lt;/details> and &lt;SUMMARY>');
 	});
 
 	it('keeps an HTML comment the Session wrote from hiding text or forging a marker', () => {
@@ -583,16 +602,15 @@ describe("an Exploration's comment", () => {
 	it('names the renamed Signals in its Next step', () => {
 		const signals = { ...DEFAULT_SIGNAL_NAMES, go: 'build-it', explore: 'dig' };
 		const text = explorationText(FOUND, signals);
-		expect(text).toContain('add `build-it`');
-		expect(text).toContain('add `dig` again');
-		expect(noAnswerText('x', signals)).toContain('add `dig` again');
+		expect(text).toContain('add the label `build-it`');
+		expect(text).toContain('add the label `dig` again');
+		expect(noAnswerText('x', signals)).toContain('Add the label `dig` again');
 	});
 
-	it('says an Exploration with no answer gave none and why, with no marker', () => {
-		const text = noAnswerText('its Session failed: it ran past 20 minutes', DEFAULT_SIGNAL_NAMES);
-		expect(text).toMatch(
-			/^The Exploration gave no answer: its Session failed: it ran past 20 minutes\.\n\n\*\*Next step\*\*/
+	it('says why an Exploration with no answer has none and what to do, with no marker', () => {
+		const text = noAnswerText('the agent failed: it ran past 20 minutes', DEFAULT_SIGNAL_NAMES);
+		expect(text).toBe(
+			'**Explore this issue again**\n\nNightjar found no answer, because the agent failed: it ran past 20 minutes.\n\n1. Fix what the reason above names, if it is in the repo or on the machine that runs Nightjar.\n2. Add the label `factory-explore` again (keep it assigned to you). Nightjar then investigates the issue again.\n\n---\n_Built by [Nightjar](https://nonameolsson.github.io/nightjar/docs/explore/)._'
 		);
-		expect(text).not.toContain(EXPLORATION_MARKER);
 	});
 });

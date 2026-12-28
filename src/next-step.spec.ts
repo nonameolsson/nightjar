@@ -447,6 +447,25 @@ describe('next steps', () => {
 	});
 });
 
+describe('the Next step of an Exploration', () => {
+	it('offers to have the fix built or to explore again, each with what it leads to', () => {
+		const [build, again, ...more] = next.exploredStep(renamed, true);
+		expect(build).toMatch(/^\*\*Have the fix built:\*\* .*add the label `run-it`\. Nightjar then /);
+		expect(again).toMatch(/^\*\*Explore again:\*\* reply here .*`factory-explore`.*Nightjar then /);
+		expect(more).toEqual([]);
+	});
+
+	it('offers no fix to build when the write-up proposes none', () => {
+		expect(next.exploredStep(names, false)).toEqual([next.exploredStep(names, true)[1]]);
+	});
+
+	it('says what to fix and how to explore again after no answer', () => {
+		const [fix, again] = next.exploreFailedStep(names);
+		expect(fix).toContain('Fix what the reason above names');
+		expect(again).toMatch(/^Add the label `factory-explore` again .*Nightjar then /);
+	});
+});
+
 describe('the reason of a hand-back for a branch someone pushed to', () => {
 	it('is known again from its words, and no other reason is taken for it', () => {
 		expect(next.saysBranchMoved(next.branchMovedWhy('factory/4-x'))).toBe(true);

@@ -334,17 +334,20 @@ export function faultStep(
 	return [task, back];
 }
 
-// An Exploration's write-up: the person weighs it, and builds the fix or has the issue explored again.
-export const exploredStep = (n: SignalNames): NextStep => [
-	'Read the write-up above and check its cause against the code.',
-	`To have the fix built, make it a Feature with Tickets, assign it to yourself and add ${tag(n.go)}.`,
-	`To explore again, say in a comment here where to look, then add ${tag(n.explore)} again ${KEEP}. The next Exploration reads your comment.`
+// An Exploration's write-up: the person has the fix built, or has the issue explored again, each option with what it leads to. `fix` when the write-up proposes one, as there is else none to build.
+export const exploredStep = (n: SignalNames, fix: boolean): NextStep => [
+	...(fix
+		? [
+				`**Have the fix built:** make this a Feature with Tickets, assign it to yourself and add the label ${tag(n.go)}. Nightjar then builds it and opens a draft pull request.`
+			]
+		: []),
+	`**Explore again:** reply here with where to look, then add the label ${tag(n.explore)} again ${KEEP}. Nightjar then reads your reply and investigates again.`
 ];
 
 // An Exploration that gave no answer: its Signals are off, so a person puts the explore Signal back once the reason is dealt with.
 export const exploreFailedStep = (n: SignalNames): NextStep => [
-	"Read the reason above, and fix what it names where it is the machine's or the repo's.",
-	`To explore again, add ${tag(n.explore)} again ${KEEP}.`
+	'Fix what the reason above names, if it is in the repo or on the machine that runs Nightjar.',
+	`Add the label ${tag(n.explore)} again ${KEEP}. Nightjar then investigates the issue again.`
 ];
 
 // A person stopped the run with Ctrl-C: whatever made them stop is theirs to settle before the Go.

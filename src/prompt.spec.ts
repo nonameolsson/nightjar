@@ -14,6 +14,8 @@ import {
 	SURVEY_SCHEMA,
 	TESTS_SCHEMA,
 	buildPrompt,
+	EXPLORE_SCHEMA,
+	explorePrompt,
 	readSurveyAnswer,
 	conflictsPrompt,
 	feedbackPrompt,
@@ -50,6 +52,21 @@ import { readQuestion, threadText } from './review-threads.js';
 import { PAYLOAD_HEADING } from './template.js';
 import type { Comment, Feature } from './tracker.js';
 import type { VerifierResult } from './verifier.js';
+
+describe('explorePrompt', () => {
+	it('asks for the cause in one or two plain sentences, in the prompt and in the answer’s shape', () => {
+		const prompt = explorePrompt({
+			issue: { id: '42', title: 'Drafts vanish', body: 'b' },
+			comments: [],
+			referenced: [],
+			allowed: [],
+			check: 'npm test',
+			base: 'origin/main'
+		});
+		expect(prompt).toContain('`cause`: the root cause in one or two plain sentences');
+		expect(EXPLORE_SCHEMA.properties.cause.description).toContain('one or two plain sentences');
+	});
+});
 
 describe("the Retro prompt's failed Tool calls by class", () => {
 	const context = (failureCounts: RetroFailureCounts): RetroContext => ({
