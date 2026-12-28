@@ -787,6 +787,12 @@ describe('GitHubCodeHost lists its drafts', () => {
 		expect(drafts[0]).toMatchObject({ headCommit: 'abc1234', body: 'Body of factory/1-a' });
 	});
 
+	it('gives the head commit of each open pull request', async () => {
+		const { host, open } = draftsWorld();
+		await open('factory/1-a', 'abc1234');
+		expect((await host.openPulls('factory/')).map((p) => p.headCommit)).toEqual(['abc1234']);
+	});
+
 	it("never reads a factory-evidence/ branch as a Feature's, in its drafts or in the open pull requests the queue and nightjar ui list", async () => {
 		const { host, open } = draftsWorld();
 		const feature = await open('factory/1-a');

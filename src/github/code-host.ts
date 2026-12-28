@@ -1429,6 +1429,7 @@ export class GitHubCodeHost implements CodeHost {
 				branch: p.head.ref,
 				...(p.title == null ? {} : { title: p.title }),
 				body: p.body ?? '',
+				headCommit: p.head.sha,
 				commits: await this.ofPull('commits', p, () => this.commits(pull)),
 				changesRequested: await this.ofPull('asked', p, () => this.changesRequested(pull))
 			});

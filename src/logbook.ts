@@ -59,6 +59,8 @@ const OwedNote = z.object({
 	pull: z.object({ url: z.string() }).nullable(),
 	next: z.array(z.string()).readonly().nullable(),
 	session: z.string().nullable(),
+	// the commit the note names (`StatusNote.commit`)
+	commit: z.string().optional(),
 	cause: CauseField,
 	faults: z.array(z.string()).readonly().optional(),
 	// the Hand-back steps the note lists (`NoteStep`)
