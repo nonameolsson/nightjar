@@ -11,7 +11,7 @@ import { BRANCH_PREFIX, branchPushed, evidenceBranchFor } from '../worktree.js';
 import { GitHubFailure, type GhRunner } from './api.js';
 import { GitHubCodeHost, pushedTo, RECHECK_MS, type GitRunner } from './code-host.js';
 import { failed, fakeGh, ok, on, type GhCall } from './fake-gh.js';
-import { FakeGitHub } from './fake-github.js';
+import { FakeGitHub, type NewCheckRun } from './fake-github.js';
 
 const noGit: GitRunner = () => Promise.resolve(failed('no git here'));
 
@@ -977,6 +977,115 @@ describe('GitHubCodeHost lists its drafts', () => {
 		expect((await one(other)).personEngaged).toBe(false);
 	});
 
+	// the single-draft read is what answers when GitHub refuses the one query
+	describe.each(['the one query for them all', 'its own read'])(
+		"a code-scanning bot's review, read by %s",
+		(how) => {
+			const SCANNER = 'github-advanced-security[bot]';
+			const world = () => {
+				const github = new FakeGitHub('o/r', 'nightjar-bot');
+				const gh: GhRunner = (args, env) =>
+					how === 'its own read' && args.some((a) => a.includes('fragment P on PullRequest'))
+						? Promise.resolve(failed('gh: Something went wrong (HTTP 502)'))
+						: github.gh(args, env);
+				const host = new GitHubCodeHost('o/r', gh, noGit);
+				github.pushed('factory/1-a', 'c1');
+				const open = () =>
+					host.createDraft({ title: 'A', head: 'factory/1-a', base: 'main', body: 'Built.' });
+				const engaged = async () => (await host.nightjarDrafts())[0]?.personEngaged;
+				return { github, open, engaged };
+			};
+
+			it('engages no one', async () => {
+				const { github, open, engaged } = world();
+				const pull = await open();
+				github.review(pull.id, { login: SCANNER, body: '' });
+				expect(await engaged()).toBe(false);
+			});
+
+			it.each(['bea', 'copilot-pull-request-reviewer[bot]'])(
+				'leaves the draft engaged by a review of %s beside it',
+				async (login) => {
+					const { github, open, engaged } = world();
+					const pull = await open();
+					github.review(pull.id, { login: SCANNER, body: '' });
+					github.review(pull.id, { login, body: 'Look again.' });
+					expect(await engaged()).toBe(true);
+				}
+			);
+		}
+	);
+
+	describe('a failed check run that is not an Actions job', () => {
+		const alerted = async (annotations: NewCheckRun['annotations']) => {
+			const { github, open, one } = draftsWorld();
+			const pull = await open('factory/1-a', 'c1');
+			const id = github.checkRun('c1', {
+				name: 'CodeQL',
+				conclusion: 'failure',
+				app: 'github-advanced-security',
+				output: { title: '2 new alerts', summary: 'Security Alerts: 2 high' },
+				...(annotations === undefined ? {} : { annotations })
+			});
+			return { github, pull, id, failed: (await one(pull)).checks.failed };
+		};
+
+		it('gives each annotation after the title and summary: its path, end line, title and message', async () => {
+			const { failed } = await alerted([
+				{
+					path: 'src/markdown.ts',
+					startLine: 38,
+					line: 40,
+					title: 'Incomplete multi-character sanitization',
+					message: 'This string may still contain <script.'
+				},
+				{ path: 'src/b.ts', line: 7, message: 'The value is never read.' }
+			]);
+			expect(failed).toEqual([
+				{
+					check: 'CodeQL',
+					job: '',
+					step: '',
+					logTail: [
+						'2 new alerts',
+						'Security Alerts: 2 high',
+						'src/markdown.ts:40  Incomplete multi-character sanitization',
+						'This string may still contain <script.',
+						'src/b.ts:7',
+						'The value is never read.'
+					].join('\n')
+				}
+			]);
+		});
+
+		it.each([
+			['the annotations cannot be read', 'unreadable' as const],
+			['it has no annotation', undefined]
+		])('gives the title and summary alone when %s', async (_, annotations) => {
+			const { github, id, failed } = await alerted(annotations);
+			expect(failed.map((f) => f.logTail)).toEqual(['2 new alerts\nSecurity Alerts: 2 high']);
+			expect(github.calls.map((c) => c.path)).toContain(
+				`repos/o/r/check-runs/${String(id)}/annotations`
+			);
+		});
+
+		it('reads no annotations for an Actions job, whose failure stays its log', async () => {
+			const { github, open, one } = draftsWorld();
+			const pull = await open('factory/1-a', 'c1');
+			github.actionsJob('c1', {
+				workflow: 'CI',
+				name: 'test',
+				conclusion: 'failure',
+				steps: [{ name: 'Run npm test', conclusion: 'failure' }],
+				log: stamped('red')
+			});
+			expect((await one(pull)).checks.failed).toEqual([
+				{ check: 'CI / test', job: 'test', step: 'Run npm test', logTail: 'red', log: 'red' }
+			]);
+			expect(github.calls.filter((c) => c.path.endsWith('/annotations'))).toEqual([]);
+		});
+	});
+
 	describe('under a Nightjar App', () => {
 		const BOT = 'nightjar-ann[bot]';
 		// a draft the App opened, each call carrying its token, so GitHub authors its writes as the bot; ann may push
@@ -1069,7 +1178,8 @@ function keptWorld() {
 
 const PASSED = { name: 'test', status: 'completed', conclusion: 'success', app: 'x' };
 
-const checkReads = (paths: readonly string[]) => paths.filter((p) => p.includes('/check-runs'));
+// the reads of a commit's check runs, not of one run's annotations
+const checkReads = (paths: readonly string[]) => paths.filter((p) => p.endsWith('/check-runs'));
 
 describe('GitHubCodeHost keeps what it read of a pull request that has not changed', () => {
 	it('lists unchanged drafts again with no call past the list and the glance', async () => {
@@ -1676,7 +1786,7 @@ describe('GitHubCodeHost reads its stale pull requests in one GraphQL query', ()
 		]);
 	});
 
-	it('reads them in two queries, and alone only a failed Actions job and whether each author may write', async () => {
+	it("reads them in two queries, and alone only a failed Actions job, another app's annotations and whether each author may write", async () => {
 		const { calls } = await read(false);
 		const rest = calls.filter((c) => c.path !== 'graphql').map((c) => c.path);
 		expect(
@@ -1686,7 +1796,8 @@ describe('GitHubCodeHost reads its stale pull requests in one GraphQL query', ()
 			'user',
 			'repos/o/r/collaborators/nightjar-ann%5Bbot%5D/permission',
 			'repos/o/r/actions/jobs/2',
-			'repos/o/r/actions/jobs/2/logs'
+			'repos/o/r/actions/jobs/2/logs',
+			'repos/o/r/check-runs/6/annotations'
 		]);
 		expect(
 			calls.filter((c) => String(c.fields.query).includes('fragment P on PullRequest'))
