@@ -1341,6 +1341,7 @@ export class FakeGitHub {
 				}))
 			},
 			comments: {
+				totalCount: (this.comments.get(issue.number) ?? []).length,
 				nodes: (this.comments.get(issue.number) ?? [])
 					.slice(0, 100)
 					.map((c) => ({ body: c.body, author: graphAuthor(c.login) }))

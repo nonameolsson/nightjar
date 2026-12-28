@@ -9,7 +9,6 @@ import { SetupFailure } from './fault.js';
 import { baseTree, deps, setup, worldOf } from './fakes/build-world.js';
 import { holds } from './fakes/property.js';
 import { fixUntilGreen, type FixContext } from './fix-rounds.js';
-import { untimed } from './gate.js';
 import type { Note } from './logbook.js';
 import type { FixEnd, FixWork } from './workflow.js';
 
@@ -17,24 +16,27 @@ import type { FixEnd, FixWork } from './workflow.js';
 const TESTS = [
 	'src/escape.ts > escape > escapes',
 	'src/date.spec.ts > date > formats',
-	'src/date.spec.ts > date > parses',
+	// two that differ only in a time they name
+	'src/date.spec.ts > date > waits 5s',
+	'src/date.spec.ts > date > waits 10s',
 	'src/url.spec.ts > url > joins',
 	'works > somehow'
 ];
 // those that are the Feature's whatever the base says
 const OWN = ['src/escape.ts > escape > escapes', 'works > somehow'];
 
-// A red check names tests, each printed with or without how long it took, or none, and then has a fingerprint or not
+// A red check names tests, or none, and then has a fingerprint or not
 type Check =
 	| { kind: 'green' }
 	| { kind: 'broken' }
-	| { kind: 'tests'; tests: { name: string; took: string }[] }
+	| { kind: 'tests'; tests: { name: string }[] }
 	| { kind: 'other'; fingerprint: string | undefined };
 
-const named = fc.uniqueArray(
-	fc.record({ name: fc.constantFrom(...TESTS), took: fc.constantFrom('', ' 12ms', ' 3.4s') }),
-	{ selector: (t) => t.name, minLength: 1, maxLength: 3 }
-);
+const named = fc.uniqueArray(fc.record({ name: fc.constantFrom(...TESTS) }), {
+	selector: (t) => t.name,
+	minLength: 1,
+	maxLength: 3
+});
 const check: fc.Arbitrary<Check> = fc.oneof(
 	{ weight: 2, arbitrary: fc.constant<Check>({ kind: 'green' }) },
 	{ weight: 1, arbitrary: fc.constant<Check>({ kind: 'broken' }) },
@@ -54,18 +56,16 @@ const resultOf = (c: Check): CheckResult => {
 		const fingerprint = c.fingerprint === undefined ? {} : { fingerprint: c.fingerprint };
 		return { ok: false, tail: 'lint', ...fingerprint };
 	}
-	const failing = c.tests.map((t) => `${t.name}${t.took}`);
+	const failing = c.tests.map((t) => t.name);
 	// as the gate makes it (src/gate.ts)
-	const fingerprint = failing.map(untimed).sort().join('\n');
+	const fingerprint = [...failing].sort().join('\n');
 	return { ok: false, tail: failing.join('\n'), failing, fingerprint };
 };
 
-// a base red on every test outside the change, however a check prints it
+// a base red on every test outside the change
 const ALL_OUTSIDE: Check = {
 	kind: 'tests',
-	tests: TESTS.filter((name) => !OWN.includes(name)).flatMap((name) =>
-		['', ' 12ms'].map((took) => ({ name, took }))
-	)
+	tests: TESTS.filter((name) => !OWN.includes(name)).map((name) => ({ name }))
 };
 
 // quarters of a dollar add up exactly
@@ -389,7 +389,7 @@ describe('fixUntilGreen, whatever the check and the Sessions answer', () => {
 		await holds(
 			// half the time the work starts on a failure of its own over that base, so a fix round's check is often one the base explains
 			fc.property(scenario, fc.boolean(), async (drawn, ownFirst) => {
-				const own: Check = { kind: 'tests', tests: [{ name: OWN[0] ?? '', took: '' }] };
+				const own: Check = { kind: 'tests', tests: [{ name: OWN[0] ?? '' }] };
 				// and nothing that keeps a round from starting
 				const s = ownFirst
 					? {
@@ -404,15 +404,13 @@ describe('fixUntilGreen, whatever the check and the Sessions answer', () => {
 					: drawn;
 				const { end, events } = await play(s);
 				if (s.base.kind !== 'tests') return;
-				// two runs name a test alike when both print how long it took, whatever that is, or neither does
-				const key = (t: { name: string; took: string }) => `${t.name} ${String(t.took !== '')}`;
-				const onBase = s.base.tests.map(key);
+				const onBase = s.base.tests.map((t) => t.name);
 				const last = events.flatMap((e) => (e.kind === 'check' ? [e.on] : [])).at(-1);
 				// a halt leaves a check unjudged
 				const red = end !== undefined && end.halt === undefined && !end.check.ok;
 				for (const on of [...startedOn(events), ...(red && last !== undefined ? [last] : [])]) {
 					if (on.kind !== 'tests') continue;
-					expect(on.tests.some((t) => OWN.includes(t.name) || !onBase.includes(key(t)))).toBe(true);
+					expect(on.tests.some((t) => OWN.includes(t.name) || !onBase.includes(t.name))).toBe(true);
 				}
 			})
 		);
