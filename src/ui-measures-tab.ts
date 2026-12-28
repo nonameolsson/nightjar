@@ -574,7 +574,8 @@ function itemHtml(kind: LostKind, item: LostItem): Html {
 	}
 }
 
-const ITEMS_SHOWN = 8;
+// How many items an open Lost row shows before it folds the rest, and where the two lists of Conflict work end.
+export const ITEMS_SHOWN = 8;
 
 // Every bar on the tab is as long as its share of the window's spend, at least 1% so a sliver shows, so a Lost row's bar and a bar under Where the money went read on one scale. One under 5% is marked small: a phone leaves it out rather than draw a stray tick.
 const SMALL_SHARE = 0.05;

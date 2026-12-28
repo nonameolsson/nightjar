@@ -25,6 +25,7 @@ import { RETRO_DAYS } from '../src/retro.js';
 import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal } from '../src/signals.js';
 import { MERGED_DAYS } from '../src/standing.js';
 import { SURVEY_USD } from '../src/survey.js';
+import { ITEMS_SHOWN } from '../src/ui-measures-tab.js';
 import { WINDOWS_SHOWN } from '../src/ui-wall.js';
 import { UI_PORT } from '../src/ui.js';
 
@@ -94,6 +95,7 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	],
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
 	['measures.md', 'CHANGES_LISTED', `The list shows up to ${String(CHANGES_LISTED)} changes`],
+	['measures.md', 'ITEMS_SHOWN', `Each list shows up to ${String(ITEMS_SHOWN)}.`],
 	['ui.md', 'WINDOWS_SHOWN', `Each shows at most ${String(WINDOWS_SHOWN)} windows`],
 	['learn/one-build.md', 'UI_PORT', `The page links use port ${String(UI_PORT)}.`],
 	['nightjar-app.md', 'APP_PORT', `serves a page on \`http://127.0.0.1:${String(APP_PORT)}\``],
