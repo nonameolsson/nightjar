@@ -33,6 +33,8 @@ On a terminal, `init` guesses the setup from your `origin` and your repo's files
 
 `init` offers `format` only when your repo can also check the format: a `format:check` script in `package.json`, or a `format-check` target in a `Makefile` or `justfile`. Why a formatter helps: [`quickCheck`: a fast check first](configure.md#quickcheck-a-fast-check-first).
 
+`init` offers no Python install when only `pyproject.toml` names your dependencies. The command for that, `pip install -e .`, points the Python environment at one worktree, so two Features that share it could test each other's code. If each worktree has its own environment, set the command with [`--setup`](reference/cli.md#nightjar-init).
+
 It asks for the check command even before the summary when your repo names none, or several. What each answer means is in [Change `factory.json`](configure.md).
 
 ## What it writes
