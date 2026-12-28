@@ -41,7 +41,7 @@ A Ticket still unclear after its question rounds goes to a person.
 | Spend and minutes per Conflict fix | $5, 30 | [`conflicts.fixUsd`](reference/factory-json.md#conflictsfixusd), `fixMinutes` |
 | Conflict fixes that worked, per pull request | 6 | [`conflicts.fixRounds`](reference/factory-json.md#conflictsfixrounds) |
 
-A Conflict fix that gives up hands the Feature back at once, whatever `fixRounds` says.
+For what happens when a Conflict fix does not work, see [A Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in).
 
 ### Other Sessions
 
