@@ -17,6 +17,7 @@ type RunDoing = Exclude<Doing, { readonly kind: 'building' }>;
 type RepoStatus = StatusReport & {
 	readonly limitRead?: (reading: LimitReading) => void;
 	readonly overageRead?: (reading: LimitReading) => void;
+	readonly overageEnded?: () => void;
 	readonly settingsRead?: (settings: SettingsInForce) => void;
 	readonly pausedOn?: (whose: PauseAccount) => void;
 };
@@ -86,6 +87,10 @@ export class RunStatus implements StatusReport {
 
 	readonly overageRead = (reading: LimitReading) => {
 		for (const file of this.files.values()) file.overageRead?.(reading);
+	};
+
+	readonly overageEnded = () => {
+		for (const file of this.files.values()) file.overageEnded?.();
 	};
 
 	// the run goes by one person's settings in every repo; a repo's status opened later is opened with those in force then

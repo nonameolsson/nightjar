@@ -26,7 +26,7 @@ import {
 } from './ledger.js';
 import type { Env } from './git.js';
 import { lastWeek, type Week, type WeekSource } from './last-week.js';
-import { pausedLogins, readPausedLogins, type LoginPause } from './login-pause.js';
+import { pauseHeld, type LoginPause } from './login-pause.js';
 import { everyLogbook } from './logbook-reader.js';
 import { retryingOf, type Retrying } from './passing-retry.js';
 import { stepsEndedIn, type StepEnded } from './step-standing.js';
@@ -105,7 +105,7 @@ export interface FactoryView {
 	readonly week?: Week;
 	// the median duration of a recorded Ticket build; null with none recorded; absent in a hand-made view
 	readonly medianTicketMs?: number | null;
-	// the Pause the Claude login holds (docs/adr/0019), of the login a run that is going uses, else the person's own, and shared by every repo on the login; absent when there is none, it has reset, or a run is going that it does not hold (docs/adr/0075). On a Login pool it is the whole pool's, absent while one of its logins is free (docs/adr/0076)
+	// the Pause the Claude login holds (docs/adr/0019), of the login a run that is going uses, else the person's own, and shared by every repo on the login; absent when there is none, it has reset, or a run is going that it does not hold (docs/adr/0075). On a Login pool it is the whole pool's, absent while one of its logins is free or may spend paid overage (docs/adr/0076)
 	readonly loginPause?: LoginPause;
 }
 
@@ -292,7 +292,7 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	const stopped = status !== null && !alive(status.pid);
 	const going = status !== null && !stopped && status.doing.kind !== 'off';
 	// a run that is going may be on another login than the person's own, as with --profile, and only a Pause that holds that run says anything of it
-	const loginPause = readPausedLogins(pausedLogins(status, going, options.env ?? process.env), now);
+	const loginPause = pauseHeld(status, going, options.env ?? process.env, now);
 	const folded = foldedOf(books, spent, status, stopped);
 	const retrying = new Map<ItemId, Retrying>();
 	for (const [feature, entries] of books) {

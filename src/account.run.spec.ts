@@ -149,11 +149,12 @@ describe('a run with a Login pool', () => {
 	const ACME = { email: 'ann@x.io', organization: 'Acme' };
 	const GLOBEX = { email: 'ann@work.example', organization: 'Globex' };
 	const folder = (name: string) => join(m.env.HOME ?? '', `.claude-${name}`);
-	const pool = (...profiles: string[]) => {
+	const settings = (person: Record<string, unknown>) => {
 		const config = join(m.env.HOME ?? '', '.config', 'nightjar');
 		mkdirSync(config, { recursive: true });
-		writeFileSync(join(config, 'config.json'), JSON.stringify({ profiles }));
+		writeFileSync(join(config, 'config.json'), JSON.stringify(person));
 	};
+	const pool = (...profiles: string[]) => settings({ profiles });
 	// the config folder and the token each Session ran with, each pair once
 	const sessions = () => {
 		const calls = m.calls('claude').matchAll(/^(.*) \[dir=(.*) token=(.*)\]$/gm);
@@ -290,6 +291,62 @@ describe('a run with a Login pool', () => {
 		expect(await run(['1'])).toBe(0);
 		expect(logbook()).toContain('sessionResumed');
 		expect(m.calls('claude')).toMatch(/--resume [^]*\[dir=\S*\.claude-personal token=\]\n?[^]*$/);
+	});
+
+	describe('and useOverage', () => {
+		const mayOverage = { profiles: ['work', 'personal', 'third'], useOverage: true };
+		const overage = { FAKE_CLAUDE_OVERAGE: String(RESETS_AT) };
+		const spends = () => out.filter((l) => l.includes('spends paid overage'));
+
+		it('spends none while another login is free, as it moves into it and as the next run starts', async () => {
+			threeLogins();
+			settings(mayOverage);
+			expect(await run(['1'], { ...overage, FAKE_CLAUDE_OVERAGE_DIR: 'claude-work$' })).toBe(0);
+			expect(out.filter((l) => l.includes('its Session goes on'))).toEqual([
+				expect.stringMatching(
+					/the login work is paused on paid overage .+ with the login personal$/
+				)
+			]);
+			expect(readStatus(statusPath(m.root))).not.toHaveProperty('spendingOverage');
+			const stored = storedOn('work');
+			expect(stored?.limit).toBe('overage');
+			// the Feature is built, so the next run starts no Session: it leaves the Pause as it starts
+			await run(['--once']);
+			expect(storedOn('work')).toEqual(stored);
+		});
+
+		it('spends it on the first login once a run finds every login held, and pauses there without the setting', async () => {
+			threeLogins();
+			expect(await run(['1'], overage)).toBe(1);
+			expect(['work', 'personal', 'third'].map((name) => storedOn(name)?.limit)).toEqual([
+				'overage',
+				'overage',
+				'overage'
+			]);
+			expect(readStatus(statusPath(m.root))).not.toHaveProperty('spendingOverage');
+			expect(view().loginPause?.logins).toHaveLength(3);
+
+			settings(mayOverage);
+			const before = m.calls('claude').length;
+			expect(await run(['1'], overage)).toBe(0);
+			const ran = m
+				.calls('claude')
+				.slice(before)
+				.matchAll(/^-p [^]*?\[dir=(\S*) token=/gm);
+			expect(new Set([...ran].map(([, dir]) => dir))).toEqual(new Set([folder('work')]));
+			expect(readStatus(statusPath(m.root))?.spendingOverage).toMatchObject({ loginName: 'work' });
+			expect(storedOn('work')?.limit).toBe('overage');
+			expect(view().loginPause).toBeNull();
+			expect(JSON.stringify(github.calls)).not.toMatch(PRIVATE);
+		});
+
+		it('goes from the last login’s limit into overage on the first, in one run', async () => {
+			threeLogins();
+			settings(mayOverage);
+			expect(await run(['1'], overage)).toBe(0);
+			expect(out.join('\n')).not.toMatch(/paused: /);
+			expect(spends()).toEqual([expect.stringContaining('goes on with the login work, which')]);
+		});
 	});
 
 	it('is ignored under --profile, which runs the one login it names', async () => {

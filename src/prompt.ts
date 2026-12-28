@@ -853,8 +853,8 @@ const GO_ON = `Go on with the same work from where you stopped: the worktree hol
 
 export const CUT_PROMPT = `Claude's usage limit cut this Session off before you answered, and it has reset now. ${GO_ON}`;
 
-// The same for a Session that goes on at once on the next login of the Login pool, with no wait for the reset (docs/adr/0076).
-export const MOVED_PROMPT = `Claude's usage limit cut this Session off before you answered, and it goes on now on another Claude login. ${GO_ON}`;
+// The same for a Session that goes on at once on a Login pool (docs/adr/0076): on the next login, or on paid overage once none is free, which may be the same one.
+export const MOVED_PROMPT = `Claude's usage limit cut this Session off before you answered, and it goes on now, with no wait for the reset. ${GO_ON}`;
 
 // The output of factory.json's quickCheck, `quick`, that was still red after the Quick rounds, put before the check's own report in the first fix round.
 export const quickSection = (quick: string, report: string) =>

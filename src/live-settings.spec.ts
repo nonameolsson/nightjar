@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memorySpend } from './fakes/spend.js';
-import { fileLoginPauses, type LoginPause } from './login-pause.js';
+import { fileLoginPauses, poolPauses, type LoginPause } from './login-pause.js';
 import { leavesRoom, liveSettings, SETTINGS_LOOK_MS, watchSettings } from './live-settings.js';
 import { PERSON_DEFAULTS, type PersonConfig, type PersonKey } from './person-config.js';
-import { liftReserve } from './reserve.js';
+import { liftPauses, liftReserve } from './reserve.js';
 
 // The settings of a run that started with `start`, over a file a spec writes and breaks.
 function world(
@@ -257,6 +257,36 @@ describe('leavesRoom', () => {
 			);
 		expect([pooled('usage', null), pooled('usage', 'reserve')]).toEqual([true, false]);
 		expect(pooled('daily', null)).toBe(false);
+	});
+
+	it('has room past a Login pool’s Pause once useOverage is on and a login can spend paid overage, and lifts no login’s Pause for it', () => {
+		const folder = mkdtempSync(join(tmpdir(), 'nightjar-live-settings-'));
+		try {
+			const until = new Date(now.getTime() + 3_600_000).toISOString();
+			const logins = (['usage', 'overage'] as const).map((limit) => {
+				const pauses = fileLoginPauses(join(folder, limit, 'nightjar-pause.json'));
+				const at = now.toISOString();
+				pauses.write({ limit, window: 'fiveHour', fill: 100, reset: until, until, at }, now);
+				return { name: limit, pauses };
+			});
+			const stores = logins.map((login) => login.pauses);
+			const room = (useOverage: boolean) =>
+				leavesRoom(
+					{ limit: 'usage' },
+					{
+						now,
+						dailyUsd: 60,
+						useOverage,
+						spend,
+						login: poolPauses(logins, () => useOverage),
+						lift: () => liftPauses(stores, { useOverage }, { now: () => now, say: () => undefined })
+					}
+				);
+			expect([room(false), room(true)]).toEqual([false, true]);
+			expect(stores.map((store) => store.read(now)?.limit)).toEqual(['usage', 'overage']);
+		} finally {
+			rmSync(folder, { recursive: true, force: true });
+		}
 	});
 
 	it('has room past a Pause on the old reserve that a build refused before the change stored again as it ended', () => {

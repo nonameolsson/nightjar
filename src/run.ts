@@ -216,13 +216,13 @@ export interface RunView {
 	readonly claudeAccount: ClaudeAccount | null;
 	// the latest warning reading of each usage window the run read from a Session before it was full, until that window resets; none in a file from before Nightjar wrote them
 	readonly warnings: readonly LimitWarning[];
-	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; the login is the one a run that is going uses, else the person's own; null when it holds none, its reset has passed, or a run is going on another Claude account, which it does not hold (docs/adr/0075). On a Login pool it is the whole pool's, with each login's own in `logins`, and null while one of its logins is free (docs/adr/0076). A run that waits on it also shows it as `run`'s own Pause.
+	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; the login is the one a run that is going uses, else the person's own; null when it holds none, its reset has passed, or a run is going on another Claude account, which it does not hold (docs/adr/0075). On a Login pool it is the whole pool's, with each login's own in `logins`, and null while one of its logins is free or may spend paid overage (docs/adr/0076). A run that waits on it also shows it as `run`'s own Pause.
 	readonly loginPause: RunPause | null;
 	// the Usage reserve the run keeps, in percent of each usage limit window (the person's `usageReserve`); null when it keeps none, and in a file from before Nightjar wrote it
 	readonly usageReserve: number | null;
 	// whether the person's `useOverage` lets the run spend past the plan into paid overage; false when it does not, and in a file from before Nightjar wrote it
 	readonly useOverage: boolean;
-	// the run's latest reading of a limit event that said it spends past the plan, until the window it moved past resets; null when it does not spend past the plan, and in a file from before Nightjar wrote it. `overageWords` says it, and `runBanners` carries it as a warning.
+	// the run's latest reading of a limit event that said it spends past the plan, until the window it moved past resets, or on a Login pool until its Sessions start on a free login again; null when it does not spend past the plan, and in a file from before Nightjar wrote it. `overageWords` says it, and `runBanners` carries it as a warning.
 	readonly spendingOverage: LimitWarning | null;
 	// why the person's `config.json` does not load, in one line, while a run goes on with the last settings that did; null once it loads, with no run going, and in a file from before Nightjar wrote it. `runBanners` carries it as a warning.
 	readonly settingsFault: string | null;

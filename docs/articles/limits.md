@@ -88,6 +88,31 @@ These two need you:
 
 After a failed login, a [`--watch`](reference/cli.md#nightjar-build) run lets its other Slots finish, says `stopped:` with the reason, and exits 1. Start it again once you have signed in.
 
+### Paid overage, past your plan
+
+Your Claude plan may let you go on past a full usage window, for money. That is **paid overage**. Nightjar spends none unless you set `useOverage` to `true` in [your own settings](settings.md#every-key).
+
+| | One Claude login | A [Login pool](unattended.md#use-more-than-one-claude-login) |
+| --- | --- | --- |
+| **Without `useOverage`** | The run pauses until the window resets. | The work goes on with the next login. No login spends overage. |
+| **With `useOverage`** | The Session goes on, and the run spends overage until the window resets. | The plan's room on every login is spent first, then overage. |
+
+With a pool and `useOverage`, this is the order:
+
+1. While another login is free, a Session that moves into overage stops there and goes on with the free one. Its work is kept.
+2. Once every login is paused, the first in your list that can still spend overage spends it. The terminal says which when a Session goes on there.
+3. A login whose overage is used up or refused is passed over for the next. With none left, the run pauses until the first window resets.
+4. When a login's window resets, new Sessions start on it, off paid overage. A Session that is running finishes where it is.
+
+Starting a run or changing a setting does not skip a step.
+
+Two kinds of login in a pool never spend overage:
+
+- one paused on your [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself), as the room it keeps is yours;
+- one that Claude's own usage limit stopped without offering overage.
+
+A command that runs one Session on its own, such as [`nightjar retro`](reference/cli.md#nightjar-retro), uses only the first signed-in login of the pool. With `useOverage` it may spend that login's overage while another is free.
+
 ### When one build waits
 
 A passing fault that stops a whole build, such as GitHub being down, gets that Feature a [Retry](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later): its next try comes 5 minutes later, then 15. The rest of the run goes on.

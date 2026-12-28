@@ -10,7 +10,7 @@ import {
 	type LoginPause,
 	type LoginPauses
 } from './login-pause.js';
-import { liftOverage, liftReserve, reservedSession } from './reserve.js';
+import { liftOverage, liftPauses, liftReserve, reservedSession } from './reserve.js';
 import type { Session, SessionRequest, SessionResult } from './session.js';
 
 const folders: string[] = [];
@@ -343,5 +343,38 @@ describe('liftOverage', () => {
 		};
 		liftOverage(true, { login: { ...login, lift }, now: at.now, say: (l) => lines.push(l) });
 		expect(lines).toEqual(["could not end the Claude login's pause on paid overage: disk full"]);
+	});
+});
+
+describe('liftPauses', () => {
+	const at = { now: () => start, say: () => undefined };
+	const held = (limit: LoginPause['limit'], fill: number) => {
+		const login = store();
+		const until = later(60).toISOString();
+		login.write(
+			{ limit, window: 'fiveHour', fill, reset: until, until, at: start.toISOString() },
+			start
+		);
+		return login;
+	};
+
+	it('ends a Pause on paid overage of a run on one login, and leaves each on a Login pool, whether or not a login is free', () => {
+		const settings = { usageReserve: 20, useOverage: true };
+		const only = held('overage', 100);
+		liftPauses([only], settings, at);
+		expect(only.read(start)).toBeNull();
+		for (const other of [store(), held('usage', 100), held('overage', 100)]) {
+			const work = held('overage', 100);
+			const before = other.read(start);
+			liftPauses([work, other], settings, at);
+			expect(work.read(start)?.limit).toBe('overage');
+			expect(other.read(start)).toEqual(before);
+		}
+	});
+
+	it('ends each login’s Pause on the reserve that a lowered reserve leaves room under', () => {
+		const logins = [held('reserve', 85), held('reserve', 95)];
+		liftPauses(logins, { usageReserve: 10 }, at);
+		expect(logins.map((login) => login.read(start)?.fill)).toEqual([undefined, 95]);
 	});
 });

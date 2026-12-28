@@ -348,7 +348,7 @@ export interface Status {
 	readonly usageReserve?: number;
 	// true when the person's `useOverage` lets the run spend past the plan into paid overage; older files and runs without it lack it
 	readonly useOverage?: boolean;
-	// the latest reading of a limit event that said the run spends past the plan, while `useOverage` lets it; the run drops it once the window resets. Older files lack it.
+	// the latest reading of a limit event that said the run spends past the plan, while `useOverage` lets it; the run drops it once the window resets, or on a Login pool once its Sessions start on a free login again. Older files lack it.
 	readonly spendingOverage?: LimitWarning;
 	// the run's number of Slots; older files lack it
 	readonly slots?: number;

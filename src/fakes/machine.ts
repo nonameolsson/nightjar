@@ -59,7 +59,7 @@ echo '{"accessToken":"fake-azure-devops"}'`;
 // A session Nightjar starts for a Ticket (it has a session id) adds a line to built.txt, so a second Ticket on the branch changes a file too and its check
 // is not skipped (docs/adr/0070), writes port.txt and login.txt in its folder and answers built, at a cost of $0.50, or with FAKE_CLAUDE_QUESTIONS asks one question and builds nothing, or with FAKE_CLAUDE_LIMIT (an epoch second)
 // prints a rejected rate_limit_event of the five-hour window that resets then and ends with no result (only on a login whose config folder FAKE_CLAUDE_LIMIT_DIR, a pattern, is found in, when it is set), or with FAKE_CLAUDE_OVERAGE (an epoch second)
-// prints an allowed one that moves the login into paid overage until then and goes on, once the file FAKE_CLAUDE_HOLD names, if any, is gone, or with FAKE_CLAUDE_WARNING (an epoch second)
+// prints an allowed one that moves the login into paid overage until then and goes on (only on a login FAKE_CLAUDE_OVERAGE_DIR picks in the same way), once the file FAKE_CLAUDE_HOLD names, if any, is gone, or with FAKE_CLAUDE_WARNING (an epoch second)
 // prints an allowed_warning one of the five-hour window that resets then and goes on; the review session approves. A Feedback round's session (its schema
 // asks for a feedbackId) writes answered.txt and answers the first feedback id its prompt names, as do its fix rounds.
 // A Survey's session (its schema asks for candidates) writes nothing and ranks one candidate on README.md, with a Feature file of one Ticket, or with FAKE_CLAUDE_RETRO_NOTHING
@@ -148,7 +148,7 @@ case "$*" in
               echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"rejected\",\"rateLimitType\":\"five_hour\",\"utilization\":1,\"resetsAt\":$FAKE_CLAUDE_LIMIT}}"
               exit 0
             fi
-            if [ -n "$FAKE_CLAUDE_OVERAGE" ]; then
+            if [ -n "$FAKE_CLAUDE_OVERAGE" ] && [[ "$CLAUDE_CONFIG_DIR" =~ @{FAKE_CLAUDE_OVERAGE_DIR:-.*} ]]; then
               while [ -n "$FAKE_CLAUDE_HOLD" ] && [ -e "$FAKE_CLAUDE_HOLD" ]; do :; done
               echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"isUsingOverage\":true,\"rateLimitType\":\"five_hour\",\"utilization\":1,\"resetsAt\":$FAKE_CLAUDE_OVERAGE}}"
             fi

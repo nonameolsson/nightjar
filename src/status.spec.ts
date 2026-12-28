@@ -186,6 +186,22 @@ describe('StatusFile', () => {
 		expect(readStatus(path)?.useOverage).toBe(true);
 	});
 
+	it('says no more that the run spends past the plan once none of its Sessions does, before the window resets', () => {
+		const path = join(dir, 'status.json');
+		const status = new StatusFile({
+			path,
+			spend,
+			now: () => at,
+			pid: 42,
+			dailyUsd: 60,
+			useOverage: true
+		});
+		status.overageRead({ window: 'fiveHour', fill: 100, resetsAt: at.getTime() / 1000 + 3600 });
+		status.overageEnded();
+		expect(readStatus(path)).not.toHaveProperty('spendingOverage');
+		expect(readStatus(path)?.useOverage).toBe(true);
+	});
+
 	it('writes no useOverage for a run that may not spend past the plan, and drops a reading a run that may not left in the file', () => {
 		const path = join(dir, 'status.json');
 		const allowed = new StatusFile({

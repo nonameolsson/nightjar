@@ -5,7 +5,7 @@ import type { Env } from './git.js';
 import { logsPath } from './coding-agent.js';
 import { CONFIG_FILE } from './config.js';
 import { logbookFolder } from './logbook.js';
-import { pausedLogins, readPausedLogins } from './login-pause.js';
+import { pauseHeld } from './login-pause.js';
 import { personConfigPath } from './person-config.js';
 import { buildsOf, readStatus, statusPath } from './status.js';
 
@@ -114,7 +114,7 @@ export function pageMark(
 			// a followed Session, in a repo whose .factory/ has no file watch
 			...slots.map((slot) => fileMark(join(logsPath(root), `${String(slot.session)}.jsonl`))),
 			String(status !== null && o.alive(status.pid)),
-			String(readPausedLogins(pausedLogins(status, going, o.env), o.now) !== null)
+			String(pauseHeld(status, going, o.env, o.now) !== null)
 		);
 	}
 	return parts.join('\n');

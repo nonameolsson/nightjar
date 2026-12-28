@@ -441,6 +441,13 @@ export class StatusFile implements StatusReport {
 		this.write();
 	};
 
+	// No Session of the run spends past the plan any more, as one starts on another login's own room (src/pool-session.ts), before the window the reading is of resets.
+	readonly overageEnded = () => {
+		if (this.overage === null) return;
+		this.overage = null;
+		this.write();
+	};
+
 	// A Session read a warning of a usage window: it stands as the latest reading of that window of its login, with the time it was read, until the window resets. Another login's reading of the same window stays.
 	readonly limitRead = (reading: LimitReading) => {
 		const warning = this.readNow(reading);

@@ -166,7 +166,7 @@ export function watchSettings(
 	return () => clearInterval(timer);
 }
 
-// Whether the settings in force leave room to go on past a Pause on `limit` before its reset. The Daily limit's does once a Session may start under it again; the Usage reserve's once the login no longer holds it; paid overage's once `useOverage` allows the spending and the login no longer holds it. `lift` (`liftReserve`, `liftOverage`) settles the login's first: a Session refused before the setting changed stores the old Pause again when its build ends. One on Claude's own usage limit, or on paid overage that is itself used up, is not the person's setting to end.
+// Whether the settings in force leave room to go on past a Pause on `limit` before its reset. The Daily limit's does once a Session may start under it again; the Usage reserve's once the login no longer holds it; paid overage's once `useOverage` allows the spending and the login no longer holds it. `lift` (`liftPauses`) settles the login's first: a Session refused before the setting changed stores the old Pause again when its build ends. One on Claude's own usage limit, or on paid overage that is itself used up, is not the person's setting to end.
 export function leavesRoom(
 	{ limit, overageUsedUp }: Pick<LimitFacts, 'limit' | 'overageUsedUp'>,
 	o: {
@@ -179,7 +179,7 @@ export function leavesRoom(
 		readonly lift: () => void;
 	}
 ): boolean {
-	// a pool's Pause names the limit of the login that frees first, but any login of it whose own a setting ended lets the run go on
+	// a pool's Pause names the limit of the login that frees first, but any login of it whose own a setting ended, or that `useOverage` lets spend paid overage, lets the run go on
 	if (o.login.pooled === true && limit !== 'daily') {
 		o.lift();
 		return o.login.read(o.now) === null;

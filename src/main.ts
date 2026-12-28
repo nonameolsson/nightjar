@@ -87,7 +87,7 @@ import { RunStatus } from './run-status.js';
 import { spendOver } from './spend.js';
 import { leavesRoom, liveSettings, watchSettings } from './live-settings.js';
 import { rereadPersonConfig } from './person-config.js';
-import { liftOverage, liftReserve, reservedSession } from './reserve.js';
+import { liftPauses, reservedSession } from './reserve.js';
 import { heldSession, resumedAcross, runSession, transcriptOf, type Session } from './session.js';
 import { LOGBOOK_USAGE, runLogbookCommand } from './logbook-command.js';
 import { DIAGNOSE_USAGE, runDiagnoseCommand } from './diagnose-command.js';
@@ -542,18 +542,18 @@ async function runBuild(
 	const stop = new AbortController();
 	if (host.stopRun?.aborted === true) stop.abort();
 	host.stopRun?.addEventListener('abort', () => stop.abort(), { once: true });
-	// The Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`). On a Login pool it is the pool's: each login keeps its own, and the run is held while every one of them is (docs/adr/0076).
+	// The Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`). On a Login pool it is the pool's: each login keeps its own, and the run is held while every one of them is and none may spend paid overage (docs/adr/0076).
+	const mayOverage = () => settings.inForce().useOverage === true;
 	const login =
-		pool.length > 1 ? poolPauses(pool) : (pool[0]?.pauses ?? fileLoginPauses(loginPath, owner));
+		pool.length > 1
+			? poolPauses(pool, mayOverage)
+			: (pool[0]?.pauses ?? fileLoginPauses(loginPath, owner));
 	// a Pause an earlier run stored for a larger Usage reserve, or on paid overage this one may spend, does not hold this one
-	const lift = () => {
-		const { usageReserve, useOverage } = settings.inForce();
-		for (const own of pool.length > 1 ? pool.map((one) => one.pauses) : [login]) {
-			const store = { login: own, now: clock, say: runSay };
-			liftReserve(usageReserve, store);
-			liftOverage(useOverage, store);
-		}
-	};
+	const lift = () =>
+		liftPauses(pool.length > 1 ? pool.map((one) => one.pauses) : [login], settings.inForce(), {
+			now: clock,
+			say: runSay
+		});
 	lift();
 	const startAgain = (): string => {
 		if (watching) return 'nightjar --watch';
@@ -590,15 +590,11 @@ async function runBuild(
 		...(ready.loginPool ?? []).map((login) => login.folder)
 	];
 	const onAnyLogin = resumedAcross(runSession, loginFolders);
-	// Whether a Session may spend past the plan is settled as it starts, after any wait for room, and holds until it ends.
+	// Whether a Session may spend past the plan is settled as it starts, after any wait for room, and holds until it ends. On a Login pool that takes no login being free too, so the pool settles it.
 	const spending =
 		(run: Session): Session =>
 		(req) =>
-			run(
-				settings.inForce().useOverage === true
-					? { ...req, useOverage: true, onOverage: status.overageRead }
-					: req
-			);
+			run(mayOverage() ? { ...req, useOverage: true, onOverage: status.overageRead } : req);
 	// A Session's cap counts as spent against dailyUsd from its start until it ends, so the Sessions in the other Slots, in any repo, cannot together pass the day's limit; one that does not fit beside them waits until one of them ends.
 	const capped = (run: Session): Session =>
 		heldSession(run, spend, clock, () => settings.inForce().dailyUsd);
@@ -617,13 +613,16 @@ async function runBuild(
 					pooledSession(
 						pool.map((one) => ({
 							login: one,
-							session: reserved(spending(readingsFrom(onAnyLogin, one)), one.pauses)
+							session: reserved(readingsFrom(onAnyLogin, one), one.pauses)
 						})),
 						{
 							now: clock,
 							pauseMs: () => pauseMsOf(settings.inForce()),
 							say: runSay,
-							resumable: (id) => transcriptOf(id, loginFolders) !== null
+							resumable: (id) => transcriptOf(id, loginFolders) !== null,
+							useOverage: mayOverage,
+							onOverage: status.overageRead,
+							offOverage: status.overageEnded
 						}
 					)
 				)
@@ -953,7 +952,7 @@ async function runBuild(
 			leavesRoom(limit, {
 				now: clock(),
 				dailyUsd: settings.inForce().dailyUsd,
-				useOverage: settings.inForce().useOverage === true,
+				useOverage: mayOverage(),
 				spend,
 				login,
 				lift

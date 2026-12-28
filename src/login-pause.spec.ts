@@ -13,7 +13,9 @@ import {
 	ownerAccount,
 	passedPauseWords,
 	pausedLogins,
+	pauseHeld,
 	pauseOwner,
+	pickLogin,
 	poolPause,
 	poolPauses,
 	readLoginPause,
@@ -123,6 +125,38 @@ describe('the Pauses of a Login pool', () => {
 		expect([work.read(now), home.read(now)]).toEqual([pause(300), null]);
 	});
 
+	it('hold nobody under useOverage while a login can spend paid overage, whose own Pause stays', () => {
+		const [work, home] = [store(), store()];
+		const settings = { useOverage: false };
+		const pool = poolPauses(
+			[
+				{ name: 'work', pauses: work },
+				{ name: 'default', pauses: home }
+			],
+			() => settings.useOverage
+		);
+		work.write(pause(300), now);
+		home.write({ ...pause(60), limit: 'overage' }, now);
+		expect(pool.read(now)?.logins).toHaveLength(2);
+		settings.useOverage = true;
+		expect(pool.read(now)).toBeNull();
+		expect(home.read(now)?.limit).toBe('overage');
+		home.write({ ...pause(60), limit: 'overage', overageUsedUp: true }, now);
+		expect(pool.read(now)?.until).toBe(later(60).toISOString());
+	});
+
+	it('pick the first free login, then under useOverage the first that can spend paid overage, never one on another limit', () => {
+		const on = (limit: LoginPause['limit'], overageUsedUp = false) => ({
+			pause: { ...pause(60), limit, ...(overageUsedUp ? { overageUsedUp } : {}) }
+		});
+		const free = { pause: null };
+		expect(pickLogin([on('overage'), free], true)).toEqual({ index: 1, spends: false });
+		const held = [on('usage'), on('reserve'), on('overage', true), on('overage'), on('overage')];
+		expect(pickLogin(held, true)).toEqual({ index: 3, spends: true });
+		expect(pickLogin(held, false)).toBeNull();
+		expect(pickLogin(held.slice(0, 3), true)).toBeNull();
+	});
+
 	it('of one login are that login’s own, with no list', () => {
 		expect(poolPause([{ name: 'work', pause: pause(30) }])).toEqual(pause(30));
 		expect(poolPause([])).toBeNull();
@@ -172,6 +206,26 @@ describe('the logins a reader looks at', () => {
 		// a run on one login is held by that login's alone
 		const login = path('work');
 		expect(readPausedLogins(pausedLogins({ login }, true, env), now)).toBeNull();
+	});
+
+	it('hold no Pause while one may spend paid overage, by the run’s useOverage while it goes and else the person’s', () => {
+		const { env, path, pool } = setUp();
+		const over = { ...pause(60), limit: 'overage' } as const;
+		fileLoginPauses(path('work'), pauseOwner(ann, null)).write(over, now);
+		fileLoginPauses(path('home'), pauseOwner(bo, null)).write(pause(90), now);
+		const status = { pool, ...started };
+		expect(pauseHeld({ ...status, useOverage: true }, true, env, now)).toBeNull();
+		expect(pauseHeld(status, true, env, now)?.logins).toHaveLength(2);
+		expect(pauseHeld({ ...status, useOverage: true }, false, env, now)?.logins).toHaveLength(2);
+		writeFileSync(
+			join(env.HOME, 'nightjar', 'config.json'),
+			'{ "profiles": ["work", "again", "home"], "useOverage": true }'
+		);
+		expect(pauseHeld(status, false, env, now)).toBeNull();
+		// a run on one login takes the Pause away itself, so one that stands is shown
+		expect(pauseHeld({ login: path('work'), useOverage: true }, true, env, now)?.limit).toBe(
+			'overage'
+		);
 	});
 
 	it('are each entry of `profiles` when no run says otherwise', () => {

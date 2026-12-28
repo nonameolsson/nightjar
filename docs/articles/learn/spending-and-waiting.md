@@ -55,7 +55,7 @@ A run pauses on:
 - your Usage reserve, until its window resets or until you lower it ([below](#the-usage-reserve-room-you-keep-for-yourself));
 - spending past your plan into paid overage, until its window resets or until you allow it with `useOverage` in [your own settings](../settings.md#every-key).
 
-With a [Login pool](../unattended.md#use-more-than-one-claude-login), each of the last three is one login's, and the work goes on with the next. The run pauses only once every login in the pool is paused.
+With a [Login pool](../unattended.md#use-more-than-one-claude-login), each of the last three is one login's, and the work goes on with the next. The run pauses only once every login in the pool is paused. With `useOverage` it then spends [paid overage](../limits.md#paid-overage-past-your-plan) on the first login that still can, and pauses when none can.
 
 A Claude login that failed, or a key that would bill per token, needs you before any Session can go on: see [When the run pauses](../limits.md#when-the-run-pauses).
 

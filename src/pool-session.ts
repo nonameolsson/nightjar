@@ -1,12 +1,14 @@
-// The Sessions of a run on a Login pool with several logins (docs/adr/0076): each starts on the first login no Pause holds, and one that a limit cuts off goes on at once on the next. Every line it says names a login by its entry in the pool.
+// The Sessions of a run on a Login pool with several logins (docs/adr/0076): each starts on the first login no Pause holds, and one that a limit cuts off goes on at once on the next. Paid overage is spent only once none is free. Every line it says names a login by its entry in the pool.
 import { profileEnv } from './account.js';
 import { withAnswerLimits } from './answer-limits.js';
-import { localTime, loginLimitWords } from './limit.js';
+import { localTime, loginLimitWords, type LimitReading } from './limit.js';
 import {
+	canSpendOverage,
 	fileLoginPauses,
 	loginPauseOf,
 	loginPausePath,
 	pauseOwner,
+	pickLogin,
 	poolPause,
 	sharedLoginPauses,
 	type LoginPause,
@@ -28,15 +30,21 @@ export interface RunLogin {
 	readonly pauses: LoginPauses;
 }
 
-// A login's store that also remembers what this run wrote, so a Pause whose file cannot be written still holds the login for this run, and no Session is sent to it again and again.
-function remembering(store: LoginPauses, say: (line: string) => void): LoginPauses {
+// A login's store on a pool. It remembers a Pause whose file could not be written, which holds the login for this run all the same, so no Session is sent to it again and again. And on a pool of `several`, of a Pause on the Usage reserve and one on paid overage it keeps the reserve's, whichever came first, so a login past the person's reserve is never picked to spend overage.
+function poolStore(store: LoginPauses, several: boolean, say: (line: string) => void): LoginPauses {
 	let own: LoginPause | null = null;
+	const read = (now: Date) =>
+		own !== null && Date.parse(own.until) > now.getTime() ? own : store.read(now);
 	return {
-		read: (now) =>
-			store.read(now) ?? (own !== null && Date.parse(own.until) > now.getTime() ? own : null),
+		read,
 		write: (pause, now) => {
+			const held = several ? read(now) : null;
+			if (held?.limit === 'reserve' && pause.limit === 'overage') return;
 			try {
+				if (pause.limit === 'reserve' && held !== null && canSpendOverage(held))
+					store.lift(now, 'overage');
 				store.write(pause, now);
+				own = null;
 			} catch (error) {
 				own = pause;
 				say(`could not store the pause for the Claude login's other runs: ${why(error)}`);
@@ -55,15 +63,14 @@ export function runLogins(
 	pool: readonly PoolLogin[],
 	say: (line: string) => void
 ): readonly RunLogin[] {
-	return pool
-		.filter((login) => login.signedOut === null && login.sameAs === null)
-		.map(({ name, env, account }) => {
-			const again = pool.filter((login) => login.sameAs === name);
-			const paths = [env, ...again.map((login) => login.env)].map((of) => loginPausePath(of));
-			const owner = pauseOwner(account, null);
-			const stores = paths.map((path) => fileLoginPauses(path, owner));
-			return { name, account, paths, pauses: remembering(sharedLoginPauses(stores), say) };
-		});
+	const usable = pool.filter((login) => login.signedOut === null && login.sameAs === null);
+	return usable.map(({ name, env, account }) => {
+		const again = pool.filter((login) => login.sameAs === name);
+		const paths = [env, ...again.map((login) => login.env)].map((of) => loginPausePath(of));
+		const owner = pauseOwner(account, null);
+		const store = sharedLoginPauses(paths.map((path) => fileLoginPauses(path, owner)));
+		return { name, account, paths, pauses: poolStore(store, usable.length > 1, say) };
+	});
 }
 
 // `run` with each limit reading marked with the login it came from, so none is judged or shown as another's.
@@ -88,6 +95,11 @@ export interface PoolOptions {
 	readonly say: (line: string) => void;
 	// whether a Session can be resumed: one cut off before it kept a transcript starts again instead
 	readonly resumable: (id: string) => boolean;
+	// the person's `useOverage` now: whether a Session may spend paid overage once no login is free
+	readonly useOverage: () => boolean;
+	// told each reading of a Session that spends it, and that none does any more as one starts on a login's own room
+	readonly onOverage: (reading: LimitReading) => void;
+	readonly offOverage: () => void;
 }
 
 const epoch = (at: string | null): number | null => (at === null ? null : Date.parse(at) / 1000);
@@ -120,11 +132,34 @@ function movedRequest(req: SessionRequest, id: string, resumes: boolean, minutes
 	return { ...next, prompt, sessionId: id, resume: id };
 }
 
-// A Session on the pool. The login is picked as the Session starts, so Slots may be on different ones, and a login whose Pause has ended is picked again by the pool's order. A limit's Pause is stored on the login that reached it, and the Session goes on with the next free one: one Session to its caller, under one cap. It ends on the limit only when no login is free.
+// The Pause to store on a login for the limit that ended its Session; `held` is the one it holds already, where the limit says it can spend no more paid overage. It then keeps the time its own window resets, marked as used up, whenever the overage's own limit resets, so it is passed over until its plan has room.
+function pauseReached(reached: LoginPause, held: LoginPause | null): LoginPause {
+	if (held?.limit !== 'overage') return reached;
+	const longer = Date.parse(reached.until) > Date.parse(held.until);
+	return reached.limit === 'usage' && longer
+		? reached
+		: { ...held, overageUsedUp: true, at: reached.at };
+}
+
+// A Session on the pool. The login is picked as the Session starts (`pickLogin`), so Slots may be on different ones, and a login whose Pause has ended is picked again by the pool's order. A limit's Pause is stored on the login that reached it, and the Session goes on with the next free one: one Session to its caller, under one cap. Only a Session started with every login held may spend paid overage, where the person allows it. It ends on the limit once no login can take it.
 export function pooledSession(
 	logins: readonly { readonly login: RunLogin; readonly session: Session }[],
 	o: PoolOptions
 ): Session {
+	// how many of the run's Sessions may spend paid overage now
+	let spending = 0;
+	const started = async (session: Session, req: SessionRequest, spends: boolean) => {
+		if (!spends) {
+			if (spending === 0) o.offOverage();
+			return session({ ...req, useOverage: false });
+		}
+		spending += 1;
+		try {
+			return await session({ ...req, useOverage: true, onOverage: o.onOverage });
+		} finally {
+			spending -= 1;
+		}
+	};
 	return async (req) => {
 		const startedAt = o.now().getTime();
 		let next = req;
@@ -132,14 +167,17 @@ export function pooledSession(
 		for (;;) {
 			const now = o.now();
 			const read = logins.map(({ login }) => ({ name: login.name, pause: login.pauses.read(now) }));
-			const held = poolPause(read);
+			const useOverage = o.useOverage();
+			const held = poolPause(read, useOverage);
 			if (held !== null) return allPaused(held, cut?.result ?? null, next.resume ?? next.sessionId);
-			const free = logins[read.findIndex(({ pause }) => pause === null)];
-			if (free === undefined) throw new Error('a Login pool holds at least one login');
-			const { login, session } = free;
-			if (cut !== null) o.say(movedWords(cut.login, login, next.resume !== undefined, now));
+			const picked = pickLogin(read, useOverage);
+			const on = picked === null ? undefined : logins[picked.index];
+			if (picked === null || on === undefined)
+				throw new Error('a Login pool holds at least one login');
+			const { login, session } = on;
+			if (cut !== null) o.say(movedWords(cut.login, { login, ...picked }, next, now));
 			const env = profileEnv(login.name, req.env);
-			const got = await session({ ...next, env });
+			const got = await started(session, { ...next, env }, picked.spends);
 			if (got.kind === 'signed-out') return { ...got, env };
 			if (got.kind !== 'rate-limited') return got;
 			const at = o.now();
@@ -150,7 +188,11 @@ export function pooledSession(
 				o.pauseMs()
 			);
 			// the Usage reserve's own Pause is stored where the reading was
-			if (reached !== null && got.limit !== 'reserve') login.pauses.write(reached, at);
+			if (reached !== null && got.limit !== 'reserve') {
+				const refused = picked.spends || got.overageUsedUp === true;
+				const before = refused ? login.pauses.read(at) : null;
+				login.pauses.write(pauseReached(reached, before), at);
+			}
 			if (req.signal?.aborted === true) return got;
 			cut = { result: got, login };
 			const left = Math.ceil(req.minutes - (at.getTime() - startedAt) / 60_000);
@@ -159,11 +201,20 @@ export function pooledSession(
 	};
 }
 
-function movedWords(from: RunLogin, to: RunLogin, resumes: boolean, now: Date): string {
+function movedWords(
+	from: RunLogin,
+	to: { readonly login: RunLogin; readonly spends: boolean },
+	next: SessionRequest,
+	now: Date
+): string {
 	const held = from.pauses.read(now);
 	const paused =
 		held === null
 			? 'reached a limit'
 			: `is paused on ${loginLimitWords(held)} until ${localTime(new Date(held.until), now)}`;
-	return `the login ${from.name} ${paused}; its Session ${resumes ? 'goes on with' : 'starts again on'} the login ${to.name}`;
+	const goes = next.resume === undefined ? 'starts again on' : 'goes on with';
+	const billed = to.spends
+		? ', which spends paid overage past its plan, as no login in your Login pool is free'
+		: '';
+	return `the login ${from.name} ${paused}; its Session ${goes} the login ${to.login.name}${billed}`;
 }

@@ -70,6 +70,28 @@ describe('a run’s status across its repos', () => {
 		expect(told.get('/third')).toEqual([]);
 	});
 
+	it('tells every repo that the run spends past the plan, and that it no longer does', () => {
+		const told = new Map<string, string[]>();
+		const status = new RunStatus('/home', (root) => {
+			const calls: string[] = [];
+			told.set(root, calls);
+			return {
+				doing: () => undefined,
+				finished: () => undefined,
+				happened: () => undefined,
+				codeMoved: () => undefined,
+				refreshed: () => undefined,
+				overageRead: (reading) => calls.push(`spends ${String(reading.loginName)}`),
+				overageEnded: () => calls.push('ended')
+			};
+		});
+		status.place('1', '/other');
+		status.overageRead({ window: 'fiveHour', fill: 100, resetsAt: null, loginName: 'work' });
+		status.overageEnded();
+		for (const root of ['/home', '/other'])
+			expect(told.get(root)).toEqual(['spends work', 'ended']);
+	});
+
 	it('tells every repo whose limit the run is Paused on, one opened later too, until the Pause ends', () => {
 		const told = new Map<string, string[]>();
 		const status = new RunStatus('/home', (root) => {

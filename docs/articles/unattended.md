@@ -84,6 +84,7 @@ the login work is paused on Claude's five-hour usage limit until 14:05; its Sess
 Once that login's window resets, new Sessions start on it again. The run itself [pauses](#a-pause-on-the-usage-limit) only when every login in the pool is paused.
 
 - **The reserve holds for each login.** One `usageReserve` is kept on every login in the pool.
+- **Paid overage comes last.** With `useOverage`, Nightjar spends it only once every login is paused: see [Paid overage](limits.md#paid-overage-past-your-plan).
 - **Your Daily limit is the repo's.** It pauses the run even while a login has room.
 
 ### What to know about the pool

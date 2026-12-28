@@ -178,6 +178,18 @@ describe('readFactory', () => {
 			]);
 		});
 
+		it('is left out while the run spends paid overage on a login of its Login pool, whose Pause stands', () => {
+			const path = (name: string) => join(root, `.claude-${name}`, 'nightjar-pause.json');
+			const pool = [
+				{ name: 'work', paths: [path('work')], account: ann },
+				{ name: 'home', paths: [path('home')], account: bob }
+			];
+			store(pauseOwner(ann, null), 'overage', path('work'));
+			store(pauseOwner(bob, null), 'usage', path('home'));
+			expect(shown({ claudeAccount: ann, pool })).toBe(true);
+			expect(shown({ claudeAccount: ann, pool, useOverage: true })).toBe(false);
+		});
+
 		it('is shown whoever stored it with no run going', () => {
 			store(pauseOwner(ann, null));
 			expect(shown({ claudeAccount: bob, doing: { kind: 'off' } })).toBe(true);
