@@ -214,6 +214,23 @@ Turn on "Push protection" in the GitHub repo's Settings, Advanced Security, unde
 
 It is a `warn`, so it stops nothing. `doctor` says nothing when it cannot tell, as on Azure Repos or with a token that may not read the setting.
 
+## `doctor` warns that your check verifies little
+
+The agent's work is only as safe as what your repo's check catches. `doctor` reads your files to judge that, and runs none of your commands. Each of these is a `warn`, so it stops nothing.
+
+| The line says | Do this |
+| --- | --- |
+| `check:` your check `can never fail` | Set [`check`](reference/factory-json.md#check) to a command that fails when the work is wrong, such as your tests. The same goes for `:`. |
+| `check: Nightjar never runs` a command | Add each command it names to [`quickCheck`](reference/factory-json.md#quickcheck) or [`check`](reference/factory-json.md#check). |
+| `Review: origin/main has none of` your standards files | Commit a `CODING_STANDARDS.md`, `CLAUDE.md` or `AGENTS.md` to the base branch, or turn the Review off with [`review.enabled`](reference/factory-json.md#reviewenabled). |
+| `Review: "review.standards" names` a file `which origin/main lacks` | Commit that file to the base branch, or take [`review.standards`](reference/factory-json.md#reviewstandards) out of `factory.json`. Until then the Review fails, even when the branch has a `CLAUDE.md`. |
+
+**Commands it looks for.** The `test`, `lint` and `typecheck` scripts of `package.json`, and targets of those names in a `Makefile` or `justfile`. A repo that names no `lint` or `typecheck` command gets no warning for it. When two files name the same one, such as `npm run lint` and `make lint`, it names each that runs a tool nothing else runs.
+
+**When it says nothing.** It follows package scripts and targets to the tools they run. If `check` or [`quickCheck`](reference/factory-json.md#quickcheck) runs something it cannot read, such as a shell script, it does not warn about missing commands. It also leaves out a command it cannot read when it can read, or your check runs, another of the same name.
+
+**The files the Review reads.** See "What Standards reads, and when it is skipped" in [The Review](learn/the-review.md#standards-and-spec-two-readers-who-never-meet).
+
 ## Still stuck?
 
 Read what happened, step by step, with [`nightjar logbook 42`](reference/cli.md#nightjar-logbook), or click the Feature in [`nightjar ui`](reference/cli.md#nightjar-ui) ([The Logbook](logbook.md)).
