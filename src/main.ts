@@ -44,8 +44,11 @@ import {
 	loginPausePath,
 	passedPauseWords,
 	pauseOwner,
-	type LoginPause
+	poolPauses,
+	type LoginPause,
+	type LoginPauses
 } from './login-pause.js';
+import { pooledSession, readingsFrom, runLogins } from './pool-session.js';
 import { leasePorts, type PortLease } from './ports.js';
 import {
 	buildNamed,
@@ -439,15 +442,25 @@ async function runBuild(
 	const loginPath = loginPausePath(ready.env);
 	// whom the run's Sessions bill, which a stored Pause has to be of to hold the run (docs/adr/0075)
 	const owner = pauseOwner(ready.claudeAccount, tokenFingerprint(ready.env));
+	// the Login pool whose logins the Sessions bill; a run on an API key bills none of them
+	const asked = ready.claudeAccount === null ? null : ready.loginPool;
 	// printed before the block starts, which would cut the line to its width and lose whose the Pause is
-	const passed = passedPauseWords(loginPath, owner, clock());
-	if (passed !== null) say(passed);
+	for (const own of asked === null
+		? [{ path: loginPath, owner }]
+		: asked
+				.filter((one) => one.signedOut === null)
+				.map((one) => ({ path: loginPausePath(one.env), owner: pauseOwner(one.account, null) }))) {
+		const passed = passedPauseWords(own.path, own.owner, clock());
+		if (passed !== null) say(passed);
+	}
 	// on a terminal the block redraws in place and the lines the command says go to it and to .factory/nightjar.log
 	const live = process.stdout.isTTY
 		? startLive({ root, repo: adapters.repo, out: process.stdout, now: clock })
 		: null;
 	// the run's own lines: into the block on a terminal, else printed as say prints them
 	const runSay = live?.say ?? say;
+	// the logins of the Login pool the Sessions may use; none on a run with no pool
+	const pool = runLogins(asked ?? [], runSay);
 	// the person's settings the run goes by: those it started with, and under --watch each change the person makes to the limits and the pace (docs/adr/0067)
 	const watching = args.mode === 'watch';
 	const settings = liveSettings({
@@ -502,7 +515,10 @@ async function runBuild(
 				...(trackerAccount === undefined ? {} : { trackerAccount }),
 				...(ready.claudeAccount === null ? {} : { claudeAccount: ready.claudeAccount }),
 				...(owner?.kind === 'token' ? { tokenFingerprint: owner.fingerprint } : {}),
-				login: loginPath
+				login: loginPath,
+				...(pool.length > 1
+					? { pool: pool.map(({ name, paths, account }) => ({ name, paths, account })) }
+					: {})
 			})
 	);
 	// Each Slot claims its own block of ports when it takes work, as the factory.json of the repo the work runs in reserves it, and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
@@ -526,14 +542,17 @@ async function runBuild(
 	const stop = new AbortController();
 	if (host.stopRun?.aborted === true) stop.abort();
 	host.stopRun?.addEventListener('abort', () => stop.abort(), { once: true });
-	// the Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`)
-	const login = fileLoginPauses(loginPath, owner);
+	// The Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`). On a Login pool it is the pool's: each login keeps its own, and the run is held while every one of them is (docs/adr/0076).
+	const login =
+		pool.length > 1 ? poolPauses(pool) : (pool[0]?.pauses ?? fileLoginPauses(loginPath, owner));
 	// a Pause an earlier run stored for a larger Usage reserve, or on paid overage this one may spend, does not hold this one
 	const lift = () => {
 		const { usageReserve, useOverage } = settings.inForce();
-		const store = { login, now: clock, say: runSay };
-		liftReserve(usageReserve, store);
-		liftOverage(useOverage, store);
+		for (const own of pool.length > 1 ? pool.map((one) => one.pauses) : [login]) {
+			const store = { login: own, now: clock, say: runSay };
+			liftReserve(usageReserve, store);
+			liftOverage(useOverage, store);
+		}
 	};
 	lift();
 	const startAgain = (): string => {
@@ -544,6 +563,7 @@ async function runBuild(
 		env: ready.env,
 		cwd: root,
 		account: ready.claudeAccount,
+		...(pool.length > 1 && asked !== null ? { pool: asked } : {}),
 		now: clock,
 		how: { command: startAgain(), stopFirst: watching },
 		record: status.pausedOn
@@ -570,26 +590,44 @@ async function runBuild(
 		...(ready.loginPool ?? []).map((login) => login.folder)
 	];
 	const onAnyLogin = resumedAcross(runSession, loginFolders);
-	// A Session's cap counts as spent against dailyUsd from its start until it ends, so the Sessions in the other Slots, in any repo, cannot together pass the day's limit; one that does not fit beside them waits until one of them ends.
 	// Whether a Session may spend past the plan is settled as it starts, after any wait for room, and holds until it ends.
-	const spending: Session = heldSession(
+	const spending =
+		(run: Session): Session =>
 		(req) =>
-			onAnyLogin(
+			run(
 				settings.inForce().useOverage === true
 					? { ...req, useOverage: true, onOverage: status.overageRead }
 					: req
-			),
-		spend,
-		clock,
-		() => settings.inForce().dailyUsd
-	);
-	// With a Usage reserve, a window as full as 100 minus the reserve pauses the login until it resets, and no Session starts meanwhile.
-	const session = reservedSession(spending, {
-		reserve: () => settings.inForce().usageReserve,
-		login,
-		now: clock,
-		say: runSay
-	});
+			);
+	// A Session's cap counts as spent against dailyUsd from its start until it ends, so the Sessions in the other Slots, in any repo, cannot together pass the day's limit; one that does not fit beside them waits until one of them ends.
+	const capped = (run: Session): Session =>
+		heldSession(run, spend, clock, () => settings.inForce().dailyUsd);
+	// With a Usage reserve, a window as full as 100 minus the reserve pauses the login until it resets, and no Session starts on it meanwhile.
+	const reserved = (run: Session, of: LoginPauses): Session =>
+		reservedSession(run, {
+			reserve: () => settings.inForce().usageReserve,
+			login: of,
+			now: clock,
+			say: runSay
+		});
+	// On a Login pool the login is picked once the Session has its room, and its cap is held once, whichever logins it goes on with.
+	const session =
+		pool.length > 1
+			? capped(
+					pooledSession(
+						pool.map((one) => ({
+							login: one,
+							session: reserved(spending(readingsFrom(onAnyLogin, one)), one.pauses)
+						})),
+						{
+							now: clock,
+							pauseMs: () => pauseMsOf(settings.inForce()),
+							say: runSay,
+							resumable: (id) => transcriptOf(id, loginFolders) !== null
+						}
+					)
+				)
+			: reserved(capped(spending(onAnyLogin)), login);
 	// each repo's Base runs, held by the run for its whole life and shared by its Slots; dropped when it ends (docs/adr/0029)
 	const bases: BaseRuns[] = [];
 	// each repo's report Feature (docs/adr/0029), told of every Base run its store records
@@ -1038,7 +1076,9 @@ async function runBuild(
 				// what its work paused on, stored for the login's other runs; the build has said the Pause itself
 				const paused = async (pause: Pause) => {
 					const by = rememberPause(login, pause, clock(), runSay, pauseMsOf(ready.person));
-					if (isLoginLimit(pause.limit?.limit)) await sayPausedOn(by);
+					// a Login pool one of whose logins has freed since holds nobody
+					if (isLoginLimit(pause.limit?.limit) && (by !== null || login.pooled !== true))
+						await sayPausedOn(by);
 				};
 				// what an earlier run on this machine left Stranded is taken in first; then a Feature with a red draft is fixed, not built: it holds no Go by now
 				const fixed = await fixNamed(queueDeps, args.feature, lease?.env);

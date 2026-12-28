@@ -16905,6 +16905,29 @@ describe('a Session the usage limit cut off is resumed after the reset', () => {
 		expect(ticketCommitted(world, '2')).toBe(true);
 	});
 
+	it('builds the Ticket again when a Session moved to the next login of the Login pool cannot be resumed there', async () => {
+		const world = makeWorld();
+		let moved = false;
+		world.settle = (req) => {
+			if (req.kind !== 'build' || moved) return undefined;
+			moved = true;
+			write(world, req.at.folder, 'ticket-2.txt');
+			return refused(req.sessionId);
+		};
+		await buildFeature(runOf(world, 'a'), setup(world), '1');
+
+		expect(askedOf(world, 'build').map((r) => [r.ticket.id, r.sessionId])).toEqual([
+			['2', 'a-1'],
+			['2', 'a-2'],
+			['3', 'a-3']
+		]);
+		expect(loggedOf(world, 'thrownAway')).toMatchObject([
+			{ ticket: '2', session: 'a-1', why: notResumed }
+		]);
+		expect(loggedOf(world, 'handed')).toEqual([]);
+		expect(ticketCommitted(world, '2')).toBe(true);
+	});
+
 	it('builds the Ticket again, once, when a fix round’s resume fails', async () => {
 		const world = makeWorld();
 		world.checkOk = false;

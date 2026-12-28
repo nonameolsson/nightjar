@@ -648,10 +648,11 @@ const dailyPaused = (
 };
 
 // What a Pause says as data in the status file, beside its words; none for a Pause that is no limit's.
-export const pauseDetail = (pause: Pause): PauseDetail =>
-	pause.limit === undefined
-		? {}
-		: { ...pause.limit, reset: isoOf(pause.resetsAt), work: pause.work ?? null };
+export const pauseDetail = (pause: Pause): PauseDetail => {
+	if (pause.limit === undefined) return {};
+	const { refused: _refused, ...facts } = pause.limit;
+	return { ...facts, reset: isoOf(pause.resetsAt), work: pause.work ?? null };
+};
 
 // A comment for a person: what happened, then what they do next.
 const withNext = (body: string, step: NextStep, article: string) =>
@@ -2439,9 +2440,16 @@ class FeatureRun {
 		return cut;
 	}
 
-	// The Session `resuming` gave could not be resumed after all: it is dropped as one the build holds and will not resume, so its piece of work starts again.
-	private async notResumed(): Promise<void> {
-		this.held = this.resumed;
+	// The Session `session` could not be resumed after all, whether `resuming` gave it or it was to go on at once on another login of the Login pool (docs/adr/0076): it is dropped as one the build holds and will not resume, so its piece of work starts again.
+	private async notResumed(
+		work: Cut['work'],
+		session: string,
+		ticket: ItemId | null = null
+	): Promise<void> {
+		this.held =
+			this.resumed?.session === session
+				? this.resumed
+				: { work, ticket, session, spent: 0, rounds: 0, quickRounds: 0, summaries: [] };
 		this.resumed = null;
 		await this.dropHeld(NOT_RESUMED);
 	}
@@ -2593,7 +2601,7 @@ class FeatureRun {
 				}),
 			note: this.note,
 			resume: () => this.resuming((c) => c.work === 'feedback'),
-			notResumed: () => this.notResumed(),
+			notResumed: (session) => this.notResumed('feedback', session),
 			keep: (state) => this.keepCut({ work: 'feedback', ticket: null, ...state }),
 			started: (round, retry) => this.noteFeedbackRound(round, retry),
 			...(this.started === undefined ? {} : { asked: this.started.asked }),
@@ -2845,7 +2853,7 @@ class FeatureRun {
 				const cut = await this.resuming((c) => c.work === 'step' && c.step?.key === key);
 				return cut?.step === undefined ? null : { ...cutState(cut), round: cut.step.round };
 			},
-			notResumed: () => this.notResumed(),
+			notResumed: (session) => this.notResumed('step', session),
 			keep: (key, after, { round, ...state }) =>
 				this.keepCut({ work: 'step', ticket: after, ...state, step: { key, round } })
 		});
@@ -3133,7 +3141,7 @@ class FeatureRun {
 			}
 			case 'failed': {
 				// with nothing handed back, the Ticket is still the next to build
-				if (resumed !== null && got.notResumed === true) await this.notResumed();
+				if (got.notResumed === true) await this.notResumed('ticket', sessionId, ticket.id);
 				else await this.handBackFailed(ticket, before, got);
 				return NEXT;
 			}
@@ -5173,7 +5181,7 @@ class FeatureRun {
 					}),
 				note: this.note,
 				...(resumed === undefined ? {} : { resumed }),
-				notResumed: () => this.notResumed(),
+				notResumed: (session) => this.notResumed('reviewRound', session),
 				keep: (state) =>
 					this.keepCut({
 						work: 'reviewRound',
@@ -6361,7 +6369,7 @@ async function pullFixRound(
 		case 'aborted':
 			return r.halted(got);
 		case 'failed': {
-			if (o.session.kind !== 'resume' || got.notResumed !== true) return r.gaveUp(got.why, usd);
+			if (got.notResumed !== true) return r.gaveUp(got.why, usd);
 			// as where this machine lacks the head commit's Session
 			deps.say(
 				`${hash(feature.id)}: Session ${o.session.id} was not resumed: ${NOT_RESUMED}, starting a new one`

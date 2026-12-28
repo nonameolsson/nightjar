@@ -103,7 +103,7 @@ const PersonKeysSchema = z.strictObject({
 	}),
 	profiles: z.array(ProfileSchema, POOL_WORDS).min(1, POOL_WORDS).optional().meta({
 		description:
-			'The Login pool: the Claude logins a run may use, the one you prefer first, each as `profile` names one. In the field, one on each line. A run uses the first that is signed in.'
+			'The Login pool: the Claude logins a run may use, the one you prefer first, each as `profile` names one. In the field, one on each line. A run uses the first that is signed in and not paused, and goes on with the next when one reaches a limit.'
 	}),
 	usageReserve: z
 		.number(`a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)

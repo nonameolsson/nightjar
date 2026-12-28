@@ -87,15 +87,18 @@ async function otherProfiles(
 	env: Env,
 	cwd: string,
 	paused: readonly ClaudeAccount[],
-	now: Date
+	now: Date,
+	// the config folders of the run's Login pool, whose logins the run goes on with by itself
+	pooled: ReadonlySet<string>
 ): Promise<readonly PauseProfile[]> {
 	const known = paused.filter((account) => account.kind === 'known');
 	const profiles = await signedInProfiles(env, cwd);
 	return profiles
 		.filter(
-			({ account }) =>
-				known.length === 0 ||
-				(account.kind === 'known' && !known.some((held) => sameAccount(held, account)))
+			({ folder, account }) =>
+				!pooled.has(folder) &&
+				(known.length === 0 ||
+					(account.kind === 'known' && !known.some((held) => sameAccount(held, account))))
 		)
 		.map(({ name, account }) => {
 			const pause = readLoginPause(loginPausePath(env, name), now);
@@ -110,18 +113,24 @@ export function pauseTeller(o: {
 	readonly env: Env;
 	readonly cwd: string;
 	readonly account: ClaudeAccount | null;
+	// the logins of the run's Login pool, where it is on several: none of them is another account to go on with
+	readonly pool?: readonly { readonly folder: string; readonly account: ClaudeAccount }[];
 	readonly now: () => Date;
 	readonly how: HowToStart;
 	readonly record: (whose: PauseAccount) => void;
 }): (held: LoginPause | null) => Promise<readonly string[]> {
+	const pool = o.pool ?? [];
+	const pooled = new Set(pool.map((login) => login.folder));
 	return async (held) => {
 		const account = held === null ? o.account : ownerAccount(held.owner);
 		if (account === null) return [];
-		let whose: PauseAccount = { account };
+		const own = held?.logins === undefined ? { account } : { account, pool: true };
+		let whose: PauseAccount = own;
 		o.record(whose);
 		if (o.account !== null) {
-			const profiles = await otherProfiles(o.env, o.cwd, [account, o.account], o.now());
-			whose = { account, profiles };
+			const paused = [account, o.account, ...pool.map((login) => login.account)];
+			const profiles = await otherProfiles(o.env, o.cwd, paused, o.now(), pooled);
+			whose = { ...own, profiles };
 			o.record(whose);
 		}
 		return asideLines(pauseAside(whose, o.now(), o.how));

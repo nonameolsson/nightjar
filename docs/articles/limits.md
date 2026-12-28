@@ -72,7 +72,11 @@ A Session that reached its cap, or that you stopped, is not tried again. Each Tr
 
 ## When the run pauses
 
-Some faults would stop every Session, so the whole run [pauses](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) and every Feature keeps its Go. A usage limit or your Daily limit resets by itself. To go on sooner:
+Some faults would stop every Session, so the whole run [pauses](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) and every Feature keeps its Go. A usage limit or your Daily limit resets by itself.
+
+With a [Login pool](unattended.md#use-more-than-one-claude-login), a limit on one Claude login pauses that login only, and the work goes on with the next. The run pauses once every login in the pool is paused, and goes on when the first is free. Your Daily limit is the repo's, so it pauses the run whatever the pool holds.
+
+To go on sooner:
 
 - **After a limit of your own**, change it: see [When a change counts](settings.md#when-a-change-counts).
 - **After a limit on your Claude account**, start the run on another account. The terminal and [`nightjar ui`](reference/cli.md#nightjar-ui) say whose limit it is and give the command: see [Go on with another account](unattended.md#go-on-with-another-account).

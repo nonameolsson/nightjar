@@ -817,6 +817,35 @@ describe('StatusFile', () => {
 			]);
 		});
 
+		it('keeps the reading of each login of a Login pool apart, and drops one of a login the next run is not on', () => {
+			const path = join(dir, 'status.json');
+			const account = { kind: 'unknown' } as const;
+			const pool = [
+				{ name: 'work', paths: ['/w'], account },
+				{ name: 'home', paths: ['/h'], account }
+			];
+			const o = { path, spend, now: () => at, pid: 42, dailyUsd: 60, login: '/w' };
+			const resetsAt = (at.getTime() + 2 * 3_600_000) / 1000;
+			const read = (login: string, loginName: string, fill: number) =>
+				({ window: 'fiveHour', fill, resetsAt, login, loginName }) as const;
+			const status = new StatusFile({ ...o, pool });
+			status.limitRead(read('/w', 'work', 80));
+			status.limitRead(read('/h', 'home', 75));
+			status.limitRead(read('/w', 'work', 90));
+			const fills = () => readStatus(path)?.warnings?.map((w) => [w.login, w.loginName, w.fill]);
+			expect(fills()).toEqual([
+				['/h', 'home', 75],
+				['/w', 'work', 90]
+			]);
+			expect(readStatus(path)?.pool).toEqual(pool);
+			// a restarted run on the pool keeps both, one on a single login its own alone
+			new StatusFile({ ...o, pool }).doing({ kind: 'off' });
+			expect(fills()).toHaveLength(2);
+			new StatusFile({ ...o, login: '/h' }).doing({ kind: 'off' });
+			expect(fills()).toEqual([['/h', 'home', 75]]);
+			expect(readStatus(path)).not.toHaveProperty('pool');
+		});
+
 		it('carries a warning to the next run, and drops it once its window has reset', () => {
 			const path = join(dir, 'status.json');
 			const resetsAt = (at.getTime() + 2 * 3_600_000) / 1000;

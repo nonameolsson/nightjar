@@ -5,7 +5,13 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { configFolder } from './account.js';
 import type { Env } from './git.js';
-import { limitEvent, type LimitReading, type PauseWindow, type WindowReading } from './limit.js';
+import {
+	limitEvent,
+	type LimitReading,
+	type PausedLogin,
+	type PauseWindow,
+	type WindowReading
+} from './limit.js';
 import { call } from './session-render.js';
 import { withoutSecrets } from './say.js';
 import type { Spend } from './spend.js';
@@ -82,9 +88,13 @@ export type Settled =
 			readonly reserve?: number;
 			// true where paid overage itself is used up or refused (a rejected `rateLimitType` `overage`), which `useOverage` cannot go past
 			readonly overageUsedUp?: true;
+			// where every login of the run's Login pool holds a Pause: each login's own (docs/adr/0076); `resetsAt` is then when the first of them ends
+			readonly logins?: readonly PausedLogin[];
+			// true where they all did before the Session started, so it cut nothing off
+			readonly refused?: true;
 	  }
-	// Claude Code's login failed to authenticate: expired, signed out, or a token the API refused
-	| { readonly kind: 'signed-out' }
+	// Claude Code's login failed to authenticate: expired, signed out, or a token the API refused; `env` is the login's own, where the run picked it from its Login pool
+	| { readonly kind: 'signed-out'; readonly env?: Env }
 	// it never started: the day's spend reached the limit while it waited for room beside the Sessions running in other Slots, or a person stopped the run
 	| { readonly kind: 'day-over'; readonly why: string };
 

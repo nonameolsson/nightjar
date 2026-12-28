@@ -96,7 +96,7 @@ export interface FeedbackRoundContext {
 	// the round's Session a run before kept when the usage limit cut it off, taken as the round starts it: it goes on in place of a new one; null for none
 	readonly resume?: () => Promise<CutState | null>;
 	// puts what that Session left onto an attempt branch when it could not be resumed; the round then starts again in a new one
-	readonly notResumed?: () => Promise<void>;
+	readonly notResumed?: (session: string) => Promise<void>;
 	// keeps the round's Session the usage limit cut off, with the work it left in the worktree, for the next build to resume
 	readonly keep?: (state: CutState) => Promise<void>;
 	// the model and effort of the Feature's Workflow, which the round's Session runs on in place of the repo's defaults; left out on no Workflow
@@ -374,9 +374,8 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 		});
 	if (got.kind === 'aborted') return halted(got);
 	if (got.kind === 'failed') {
-		if (resumed === null || got.notResumed !== true || ctx.notResumed === undefined)
-			return failed(got.why);
-		await ctx.notResumed();
+		if (got.notResumed !== true || ctx.notResumed === undefined) return failed(got.why);
+		await ctx.notResumed(got.sessionId);
 		const { resume: _lost, ...fresh } = ctx;
 		return feedbackRound(fresh);
 	}

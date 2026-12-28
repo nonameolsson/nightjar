@@ -278,14 +278,12 @@ interface HandedReview {
 
 ### `LimitWarning`
 
-The latest `allowed_warning` reading of a window, and when Nightjar read it.
+The latest `allowed_warning` reading of a login's window, and when Nightjar read it.
 
 ```ts
 interface LimitWarning extends LimitReading {
 	// an ISO time
 	readonly readAt: string;
-	// the Claude login (its config folder) whose Session gave the reading; left out of a file from before Nightjar wrote it
-	readonly login?: string;
 }
 ```
 
@@ -331,6 +329,23 @@ interface PauseData {
 	readonly reserve?: number | null;
 	// true on a Pause on overage whose paid overage is itself used up or refused, which `useOverage` cannot go past; a file from before Nightjar wrote it has none
 	readonly overageUsedUp?: boolean | null;
+	// on a Pause of the whole Login pool, each login's own, in the pool's order; `reset` is then when the first of them ends. Left out of a Pause on one login, and of a file from before Nightjar wrote it
+	readonly logins?: readonly PausedLogin[] | null;
+}
+```
+
+### `PausedLogin`
+
+Unreleased.
+
+One login of a paused Login pool: its entry in the person's `profiles`, the limit its own Pause is on, and when that ends (an ISO time). These words reach the Tracker and the Logbook, so it holds no email or organization.
+
+```ts
+interface PausedLogin {
+	readonly name: string;
+	readonly limit: Exclude<PauseLimit, 'daily'>;
+	readonly window: PauseWindow | null;
+	readonly until: string;
 }
 ```
 
@@ -520,6 +535,8 @@ interface RunPause {
 	readonly reserve?: number;
 	// true on a Pause on overage whose paid overage is itself used up or refused, which `useOverage` cannot go past; left out of any other Pause
 	readonly overageUsedUp?: boolean;
+	// on a Pause of the whole Login pool, each login's own: its entry in `profiles`, its limit and when it frees; left out of a Pause on one login
+	readonly logins?: readonly PausedLogin[];
 }
 ```
 
@@ -540,7 +557,7 @@ interface RunReadOptions {
 	// whether a process is alive; the run's pid is checked by default
 	readonly alive?: (pid: number) => boolean;
 	readonly now?: () => Date;
-	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read, as the person's `profile` setting, or the first of their `profiles`, then picks; the process's own by default. While a run is going, the Pause of the login that run uses is read instead, where its status.json names it.
+	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read, as the person's `profile` setting, or each of their `profiles`, then picks; the process's own by default. While a run is going, the Pause of the login or the Login pool that run uses is read instead, where its status.json names it.
 	readonly env?: Readonly<Record<string, string | undefined>>;
 }
 ```
@@ -586,7 +603,7 @@ interface RunView {
 	readonly claudeAccount: ClaudeAccount | null;
 	// the latest warning reading of each usage window the run read from a Session before it was full, until that window resets; none in a file from before Nightjar wrote them
 	readonly warnings: readonly LimitWarning[];
-	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; the login is the one a run that is going uses, else the person's own; null when it holds none, its reset has passed, or a run is going on another Claude account, which it does not hold (docs/adr/0075). A run that waits on it also shows it as `run`'s own Pause.
+	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; the login is the one a run that is going uses, else the person's own; null when it holds none, its reset has passed, or a run is going on another Claude account, which it does not hold (docs/adr/0075). On a Login pool it is the whole pool's, with each login's own in `logins`, and null while one of its logins is free (docs/adr/0076). A run that waits on it also shows it as `run`'s own Pause.
 	readonly loginPause: RunPause | null;
 	// the Usage reserve the run keeps, in percent of each usage limit window (the person's `usageReserve`); null when it keeps none, and in a file from before Nightjar wrote it
 	readonly usageReserve: number | null;

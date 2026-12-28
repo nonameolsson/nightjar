@@ -601,13 +601,13 @@ const pauseWhy = (
 	result:
 		| { readonly kind: 'api-key' }
 		| (Extract<SessionResult, { kind: 'rate-limited' }> & { readonly now: Date })
-		| { readonly kind: 'signed-out' },
+		| Extract<SessionResult, { kind: 'signed-out' }>,
 	env: Env
 ) =>
 	result.kind === 'api-key'
 		? API_KEY_PAUSE
 		: result.kind === 'signed-out'
-			? signedOutPause(env)
+			? signedOutPause(result.env ?? env)
 			: pauseWords(
 					{
 						limit: result.limit,
@@ -615,6 +615,7 @@ const pauseWhy = (
 						fill: result.fill,
 						...(result.reserve === undefined ? {} : { reserve: result.reserve }),
 						...(result.overageUsedUp === true ? { overageUsedUp: true } : {}),
+						...(result.logins === undefined ? {} : { logins: result.logins }),
 						reset: isoOf(result.resetsAt),
 						work: null
 					},
@@ -680,7 +681,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			return { kind: 'paused', why: pauseWhy(result, req.env), signedOut: true, ...ended };
 		}
 		if (result.kind === 'rate-limited') {
-			const { limit, window, fill, resetsAt, reserve, overageUsedUp } = result;
+			const { limit, window, fill, resetsAt, reserve, overageUsedUp, logins, refused } = result;
 			return {
 				kind: 'paused',
 				why: pauseWhy({ ...result, now: (setup.now ?? (() => new Date()))() }, req.env),
@@ -690,7 +691,9 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					window,
 					fill,
 					...(reserve === undefined ? {} : { reserve }),
-					...(overageUsedUp === true ? { overageUsedUp } : {})
+					...(overageUsedUp === true ? { overageUsedUp } : {}),
+					...(logins === undefined ? {} : { logins }),
+					...(refused === true ? { refused } : {})
 				},
 				...ended
 			};

@@ -1,6 +1,6 @@
 // Which Claude account a run says it uses, and where that never goes, through runNightjar over a fake GitHub and the machine of stand-ins, whose claude names an account by its config folder and none for a token.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { oneEscape } from './fakes/github.js';
@@ -200,14 +200,27 @@ describe('a run with a Login pool', () => {
 		expect(sessions()).toEqual([`${folder('twin')} `]);
 	});
 
-	it('goes on with a Session cut off on one login on whichever login runs next, by its transcript’s path, in its worktree and its fix round too', async () => {
+	const PRIVATE = /ann@|Acme|Globex|Initech/;
+	// three logins whose stand-in claude keeps its Sessions, and refuses one it cannot find or that started in another folder
+	const threeLogins = () => {
 		addProfile(m, 'work', GLOBEX);
 		addProfile(m, 'personal', ACME);
 		addProfile(m, 'third', { email: 'ann@third.example', organization: 'Initech' });
-		// each stand-in claude keeps its Sessions, and refuses one it cannot find or that started in another folder
 		for (const name of ['work', 'personal', 'third']) {
 			mkdirSync(join(folder(name), 'projects', 'p'), { recursive: true });
 		}
+		pool('work', 'personal', 'third');
+	};
+	const storedOn = (name: string) => readLoginPause(join(folder(name), 'nightjar-pause.json'), now);
+	const logbook = () => {
+		const kept = join(m.root, '.factory', 'logbook');
+		return readdirSync(kept)
+			.map((file) => readFileSync(join(kept, file), 'utf8'))
+			.join('\n');
+	};
+
+	it('goes on at once with a Session a limit cuts off on the next login, by its transcript’s path, in its worktree and its fix round too', async () => {
+		threeLogins();
 		// red until a second Session of the Ticket has added its line, so one fix round runs
 		const check = 'test "$(wc -l < built.txt)" -ge 2';
 		m.writeConfig({
@@ -218,14 +231,22 @@ describe('a run with a Login pool', () => {
 		});
 		git(m.root, 'commit', '-q', '-am', 'check');
 		git(m.root, 'push', '-q', 'origin', 'main');
-		const limit = { FAKE_CLAUDE_LIMIT: String(RESETS_AT) };
-
-		pool('work', 'personal', 'third');
-		expect(await run(['1'], limit)).toBe(1);
-		pool('personal', 'third', 'work');
-		expect(await run(['1'], limit)).toBe(1);
-		pool('third', 'work', 'personal');
-		expect(await run(['1'])).toBe(0);
+		const limit = {
+			FAKE_CLAUDE_LIMIT: String(RESETS_AT),
+			FAKE_CLAUDE_LIMIT_DIR: 'claude-(work|personal)$'
+		};
+		// one run, with no wait: neither login's limit pauses it
+		expect(await run(['1'], limit)).toBe(0);
+		expect(out.join('\n')).not.toMatch(/paused: /);
+		expect(out.filter((l) => l.includes('its Session goes on'))).toEqual([
+			expect.stringContaining('its Session goes on with the login personal'),
+			expect.stringContaining('its Session goes on with the login third')
+		]);
+		expect(storedOn('work')?.owner).toMatchObject({ email: 'ann@work.example' });
+		expect(storedOn('personal')?.owner).toMatchObject({ email: 'ann@x.io' });
+		expect(storedOn('third')).toBeNull();
+		// no piece of work was given up or tried again
+		expect(logbook()).not.toMatch(/thrownAway|sessionResumed/);
 
 		const calls = m.calls('claude').matchAll(/--resume (\S+)[^]*?\[dir=(\S*) token=/g);
 		const [cut = ''] = readdirSync(join(folder('work'), 'projects', 'p'));
@@ -236,7 +257,39 @@ describe('a run with a Login pool', () => {
 			[folder('third'), transcript],
 			[folder('third'), transcript]
 		]);
-		expect(JSON.stringify(github.calls)).not.toMatch(/ann@|Globex|Initech/);
+		expect(JSON.stringify(github.calls)).not.toMatch(PRIVATE);
+	});
+
+	it('pauses only when every login is paused, names each by its entry, and goes on with the kept Session on the login that frees', async () => {
+		threeLogins();
+		const limit = { FAKE_CLAUDE_LIMIT: String(RESETS_AT) };
+		expect(await run(['1'], limit)).toBe(1);
+		const words =
+			/Every login in your Login pool is paused: work on Claude's five-hour usage limit until [^;]+; personal on [^;]+; third on [^;]+\. The login work is free first/;
+		expect(out.join('\n')).toMatch(words);
+		expect(out.join('\n')).toContain('These are the limits of every login in your Login pool.');
+		expect(logbook()).toMatch(words);
+		expect(logbook()).not.toMatch(PRIVATE);
+		expect(JSON.stringify(github.calls)).toMatch(words);
+		expect(JSON.stringify(github.calls)).not.toMatch(PRIVATE);
+		expect(view().loginPause?.logins?.map((login) => login.name)).toEqual([
+			'work',
+			'personal',
+			'third'
+		]);
+
+		// held at its start while they all are, with no Session started
+		const before = m.calls('claude').split('--session-id').length;
+		out = [];
+		expect(await run(['1'])).toBe(1);
+		expect(out.join('\n')).toMatch(words);
+		expect(m.calls('claude').split('--session-id')).toHaveLength(before);
+
+		rmSync(join(folder('personal'), 'nightjar-pause.json'));
+		expect(view().loginPause).toBeNull();
+		expect(await run(['1'])).toBe(0);
+		expect(logbook()).toContain('sessionResumed');
+		expect(m.calls('claude')).toMatch(/--resume [^]*\[dir=\S*\.claude-personal token=\]\n?[^]*$/);
 	});
 
 	it('is ignored under --profile, which runs the one login it names', async () => {

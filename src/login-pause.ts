@@ -10,10 +10,11 @@ import {
 	type LimitFacts,
 	type LimitReading,
 	type PauseData,
+	type PausedLogin,
 	type PauseWindow
 } from './limit.js';
 import { loadPersonConfig } from './person-config.js';
-import type { ClaudeAccount } from './status-shape.js';
+import type { ClaudeAccount, Status } from './status-shape.js';
 
 // The limits that belong to a login: Claude's usage limit, the Usage reserve kept on it, and paid overage past the plan.
 export type LoginLimit = 'usage' | 'reserve' | 'overage';
@@ -71,6 +72,8 @@ export interface LoginPause {
 	readonly until: string;
 	// when a run stored it (an ISO time)
 	readonly at: string;
+	// on the Pause of a whole Login pool, each login's own (`poolPause`); never in a file, which holds one login's
+	readonly logins?: readonly PausedLogin[];
 }
 
 // Where a login keeps its Pause: in the login's own config folder, so a login is one folder whoever reaches it. `profile` is a person's `profile` setting, which picks that folder as `--profile` does.
@@ -78,15 +81,75 @@ export function loginPausePath(env: Env, profile?: string): string {
 	return join(configFolder(profileEnv(profile, env)), 'nightjar-pause.json');
 }
 
-// The login a reader (a page, a client) looks at, with no run to say: the person's own `profile`, or the first of their `profiles` (which of them is signed in only a claude can say), else the terminal's, as a run with no `--profile` takes it. A config.json that does not read leaves the terminal's.
-export function readerPausePath(env: Env): string {
+// A login as a reader finds its Pause: its entry in the Login pool (empty for a login that is no entry), the file of each config folder signed in to it, and whom a run on it bills; null for a login nobody can be named for, which any stored Pause holds.
+export interface LoginFiles {
+	readonly name: string;
+	readonly paths: readonly string[];
+	readonly owner: PauseOwner | null;
+}
+
+// The logins a reader (a page, a client) looks at, with no run to say: the person's own `profile`, or each of their `profiles`, else the terminal's, as a run with no `--profile` takes it. Which of them is signed in, and to what, only a claude can say. A config.json that does not read leaves the terminal's.
+function readerLogins(env: Env): readonly LoginFiles[] {
+	let names: readonly (string | undefined)[] = [undefined];
 	try {
 		const { profile, profiles } = loadPersonConfig(env);
-		return loginPausePath(env, profile ?? profiles?.[0]);
+		names = profiles ?? [profile];
 	} catch {
-		return loginPausePath(env);
+		// the terminal's
 	}
+	return [...new Set(names)].map((name) => ({
+		name: name ?? '',
+		paths: [loginPausePath(env, name)],
+		owner: null
+	}));
 }
+
+// The files whose change a reader with no run to say follows: one for each of the logins it looks at.
+export const readerPausePaths = (env: Env): readonly string[] => [
+	...new Set(readerLogins(env).flatMap((login) => login.paths))
+];
+
+const sameNames = (a: readonly string[] | undefined, b: readonly string[]): boolean =>
+	a !== undefined && a.length === b.length && a.every((name, i) => name === b[i]);
+
+// The logins whose Pause holds what `status` tells of. A run that is `going` names its own, which may be others than the person's, as under `--profile`. With none going they are the person's; where the last run's pool was the same list, as that run found it, since it knew which entries are signed in and which are one account.
+export function pausedLogins(
+	status: Pick<
+		Status,
+		'login' | 'pool' | 'claudeAccount' | 'tokenFingerprint' | 'startedWith'
+	> | null,
+	going: boolean,
+	env: Env
+): readonly LoginFiles[] {
+	const pool = (status?.pool ?? []).map(({ name, paths, account }) => ({
+		name,
+		paths,
+		owner: pauseOwner(account, null)
+	}));
+	if (going && status !== null) {
+		if (pool.length > 0) return pool;
+		const owner = pauseOwner(status.claudeAccount, status.tokenFingerprint);
+		if (status.login !== undefined) return [{ name: '', paths: [status.login], owner }];
+		return readerLogins(env).map((login) => ({ ...login, owner }));
+	}
+	const own = readerLogins(env);
+	return pool.length > 0 &&
+		sameNames(
+			status?.startedWith?.profiles,
+			own.map((login) => login.name)
+		)
+		? pool
+		: own;
+}
+
+// The Pause those logins hold together at `now`, null while one of them is free. It reads only.
+export const readPausedLogins = (logins: readonly LoginFiles[], now: Date): LoginPause | null =>
+	poolPause(
+		logins.map(({ name, paths, owner }) => ({
+			name,
+			pause: sharedLoginPauses(paths.map((path) => fileLoginPauses(path, owner))).read(now)
+		}))
+	);
 
 // Whether a Pause's limit is a login's, not the repo's Daily limit or no limit at all.
 export const isLoginLimit = (value: unknown): value is LoginLimit =>
@@ -163,6 +226,8 @@ export interface LoginPauses {
 	readonly forget: (now: Date) => void;
 	// takes the file away while it holds the run on `limit`, for a person whose new setting lets the run go on past it
 	readonly lift: (now: Date, limit: 'reserve' | 'overage') => void;
+	// true on the Pauses of a Login pool with several logins (`poolPauses`): each login's is stored as its Session reaches the limit, and `read` gives one only while every login holds one
+	readonly pooled?: true;
 }
 
 // Whether `pause` takes the place of a `held` Pause that ends at the same time. One on the reserve gives way to Claude's own limit or paid overage, which no Usage reserve can end, and to a fuller reading of the window, which a lowered reserve is then judged by. One on overage that `useOverage` can end gives way to one it cannot: Claude's own limit, or paid overage itself used up.
@@ -208,6 +273,65 @@ export function fileLoginPauses(path: string, run: PauseOwner | null = null): Lo
 		}
 	};
 }
+
+// The store of one login that several config folders are signed in to, each folder's own in `stores`: a Pause in any of them holds it, the longest first. It writes to the first folder, whose login is the one used.
+export function sharedLoginPauses(stores: readonly LoginPauses[]): LoginPauses {
+	return {
+		read: (now) =>
+			stores
+				.map((store) => store.read(now))
+				.reduce<LoginPause | null>((held, pause) => {
+					if (pause === null || held === null) return pause ?? held;
+					const longer = Date.parse(pause.until) - Date.parse(held.until);
+					return longer > 0 || (longer === 0 && outranks(pause, held)) ? pause : held;
+				}, null),
+		write: (pause, now) => stores[0]?.write(pause, now),
+		forget: (now) => {
+			for (const store of stores) store.forget(now);
+		},
+		lift: (now, limit) => {
+			for (const store of stores) store.lift(now, limit);
+		}
+	};
+}
+
+// The Pause of a whole Login pool (docs/adr/0076), from the one each login holds, in the pool's order: null while a login holds none. It is the one that ends first, as the run goes on then on that login, with every login's own beside it; its reset is that end, whether or not the limit gave one. A pool of one login is paused as that login is.
+export function poolPause(
+	held: readonly { readonly name: string; readonly pause: LoginPause | null }[]
+): LoginPause | null {
+	const paused = held.flatMap(({ name, pause }) => (pause === null ? [] : [{ name, pause }]));
+	const [one] = paused;
+	if (one === undefined || paused.length < held.length) return null;
+	if (paused.length === 1) return one.pause;
+	const first = paused.reduce((a, b) =>
+		Date.parse(b.pause.until) < Date.parse(a.pause.until) ? b : a
+	).pause;
+	return {
+		...first,
+		reset: first.until,
+		logins: paused.map(({ name, pause: { limit, window, until } }) => ({
+			name,
+			limit,
+			window,
+			until
+		}))
+	};
+}
+
+// The Pauses of a Login pool as its run sees them. Nothing is stored for the pool itself: it is paused by what its logins hold.
+export const poolPauses = (
+	logins: readonly { readonly name: string; readonly pauses: LoginPauses }[]
+): LoginPauses => ({
+	pooled: true,
+	read: (now) => poolPause(logins.map(({ name, pauses }) => ({ name, pause: pauses.read(now) }))),
+	write: () => undefined,
+	forget: (now) => {
+		for (const { pauses } of logins) pauses.forget(now);
+	},
+	lift: (now, limit) => {
+		for (const { pauses } of logins) pauses.lift(now, limit);
+	}
+});
 
 const LIMIT_WORDS: Readonly<Record<LoginLimit, string>> = {
 	usage: "Claude's usage limit",
@@ -290,6 +414,7 @@ export const loginPauseData = (pause: LoginPause): PauseData => ({
 	fill: pause.fill,
 	...(pause.reserve === undefined ? {} : { reserve: pause.reserve }),
 	...(pause.overageUsedUp === true ? { overageUsedUp: true } : {}),
+	...(pause.logins === undefined ? {} : { logins: pause.logins }),
 	reset: pause.reset,
 	work: null
 });

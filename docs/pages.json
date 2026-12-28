@@ -689,6 +689,7 @@
 		"openissue",
 		"overagewords",
 		"pausedata",
+		"pausedlogin",
 		"pauselimit",
 		"pausewindow",
 		"pausewords",
@@ -1079,6 +1080,8 @@
 		"keep-the-login",
 		"run-unattended",
 		"use-more-than-one-claude-login",
+		"what-to-know-about-the-pool",
+		"when-a-login-reaches-its-limit",
 		"which-account-each-profile-uses",
 		"who-the-pool-is-for"
 	],

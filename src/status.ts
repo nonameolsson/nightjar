@@ -25,6 +25,7 @@ import type {
 	PauseState,
 	Queued,
 	RunFlags,
+	RunLoginAt,
 	RunState,
 	StartSettings,
 	Status,
@@ -143,7 +144,8 @@ const Warning = z.looseObject({
 	fill: z.number().nullable().catch(null),
 	resetsAt: z.number().nullable(),
 	readAt: z.string(),
-	login: optional(z.string())
+	login: optional(z.string()),
+	loginName: optional(z.string())
 });
 const Pause = z.looseObject({
 	why: z.string(),
@@ -159,7 +161,17 @@ const Pause = z.looseObject({
 	),
 	usd: optional(z.number().nullable()),
 	reserve: optional(z.number().nullable()),
-	overageUsedUp: optional(z.boolean().nullable())
+	overageUsedUp: optional(z.boolean().nullable()),
+	logins: optional(
+		known(
+			z.looseObject({
+				name: z.string(),
+				limit: z.enum(['usage', 'reserve', 'overage']),
+				window: Window.nullable().catch(null),
+				until: z.iso.datetime()
+			})
+		)
+	)
 });
 const BuildingSchema = z.looseObject({
 	kind: z.literal('building'),
@@ -265,7 +277,8 @@ const WhosePause = z.looseObject({
 				pausedUntil: z.string().nullable().catch(null)
 			})
 		)
-	)
+	),
+	pool: optional(z.boolean())
 });
 const StatusSchema: z.ZodType<Status> = z.looseObject({
 	format: optional(z.number()),
@@ -273,6 +286,9 @@ const StatusSchema: z.ZodType<Status> = z.looseObject({
 	claudeAccount: optional(Account),
 	tokenFingerprint: optional(z.string()),
 	login: optional(z.string()),
+	pool: optional(
+		z.array(z.looseObject({ name: z.string(), paths: z.array(z.string()), account: Account }))
+	),
 	at: z.string(),
 	pid: z.number(),
 	spentTodayUsd: z.number(),
@@ -364,7 +380,7 @@ export class StatusFile implements StatusReport {
 	private paused: PauseState | null = null;
 	// whose limit that pause is on, which goes with it
 	private whose: PauseAccount | null = null;
-	// the latest warning reading of each usage window, until that window resets
+	// the latest warning reading of each login's usage windows, until that window resets
 	private warnings: LimitWarning[];
 	// the latest reading that said the run spends past the plan, while it still does
 	private overage: LimitWarning | null;
@@ -389,6 +405,8 @@ export class StatusFile implements StatusReport {
 			readonly tokenFingerprint?: string;
 			// the Claude login the run's Sessions use, by the path of the file its Pause is kept in, written on every rewrite; readings of another login are not kept
 			readonly login?: string;
+			// the logins of the run's Login pool, written on every rewrite; left out on a run on one login. A reading names the one it came from
+			readonly pool?: readonly RunLoginAt[];
 			// under --watch
 			readonly watching?: boolean;
 			// what the run was started with, written on every rewrite: the flags that win over Your settings, and the settings it takes only at start
@@ -405,7 +423,8 @@ export class StatusFile implements StatusReport {
 		this.handedBack = last?.handedBack ?? [];
 		// the read leaves out a warning edited by hand into something else
 		// a reading of another login, or of none known, says nothing of this login's windows
-		const ours = (w: LimitWarning) => o.login === undefined || w.login === o.login;
+		const logins = o.pool?.flatMap((login) => login.paths) ?? [o.login];
+		const ours = (w: LimitWarning) => o.login === undefined || logins.includes(w.login);
 		this.warnings = (last?.warnings ?? []).filter(ours);
 		const lastOverage = last?.spendingOverage ?? null;
 		this.overage =
@@ -418,20 +437,24 @@ export class StatusFile implements StatusReport {
 
 	// A Session read that the run spends past the plan into paid overage, as `useOverage` allows: it stands, with the time it was read, until the window resets.
 	readonly overageRead = (reading: LimitReading) => {
-		this.overage = { ...reading, readAt: this.o.now().toISOString(), ...this.loginTag() };
+		this.overage = this.readNow(reading);
 		this.write();
 	};
 
-	// A Session read a warning of a usage window: it stands as that window's latest reading, with the time it was read, until the window resets.
+	// A Session read a warning of a usage window: it stands as the latest reading of that window of its login, with the time it was read, until the window resets. Another login's reading of the same window stays.
 	readonly limitRead = (reading: LimitReading) => {
-		const warning: LimitWarning = {
-			...reading,
-			readAt: this.o.now().toISOString(),
-			...this.loginTag()
-		};
-		this.warnings = [...this.warnings.filter((w) => w.window !== reading.window), warning];
+		const warning = this.readNow(reading);
+		const others = this.warnings.filter(
+			(w) => w.window !== warning.window || w.login !== warning.login
+		);
+		this.warnings = [...others, warning];
 		this.write();
 	};
+
+	// a reading that names no login is of the run's one login
+	private readNow(reading: LimitReading): LimitWarning {
+		return { ...this.loginTag(), ...reading, readAt: this.o.now().toISOString() };
+	}
 
 	readonly doing = (doing: Doing) => {
 		switch (doing.kind) {
@@ -583,6 +606,7 @@ export class StatusFile implements StatusReport {
 				? {}
 				: { tokenFingerprint: this.o.tokenFingerprint }),
 			...this.loginTag(),
+			...(this.o.pool === undefined ? {} : { pool: this.o.pool }),
 			doing,
 			run,
 			builds,

@@ -154,6 +154,41 @@ describe('bannersOf, the page’s read of a run', () => {
 });
 
 describe('runBanners', () => {
+	it('says a Login pool’s Pause once, and beside it only the warnings of windows no login of it is paused on', () => {
+		const readAt = at.toISOString();
+		const until = '2026-11-10T12:00:00.000Z';
+		const logins = [
+			{ name: 'work', limit: 'usage', window: 'weekly', until },
+			{ name: 'home', limit: 'reserve', window: 'fiveHour', until }
+		] as const;
+		const paused = {
+			why: '',
+			until,
+			window: 'weekly',
+			fill: 100,
+			reset: until,
+			work: null,
+			logins
+		} as const;
+		const warning = { window: 'weekly', fill: 90, resetsAt, readAt } as const;
+		const banners = runBanners(
+			{
+				run: { state: 'paused', wroteAt: readAt, pause: { ...paused, limit: 'usage' } },
+				// whichever login frees first, it is the one Pause
+				loginPause: { ...paused, limit: 'reserve' },
+				warnings: [
+					{ ...warning, loginName: 'work' },
+					{ ...warning, loginName: 'home' }
+				]
+			},
+			at,
+			'UTC'
+		);
+		expect(banners.map((b) => b.kind)).toEqual(['pause', 'warning']);
+		expect(banners[0]?.text).toContain('Every login in your Login pool is paused');
+		expect(banners[1]?.text).toContain('on the login home');
+	});
+
 	it('drops a warning whose window has reset since it was read', () => {
 		const readAt = at.toISOString();
 		const reset = {

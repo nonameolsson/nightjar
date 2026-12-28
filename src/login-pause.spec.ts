@@ -12,10 +12,15 @@ import {
 	loginPausePath,
 	ownerAccount,
 	passedPauseWords,
+	pausedLogins,
 	pauseOwner,
+	poolPause,
+	poolPauses,
 	readLoginPause,
-	readerPausePath,
+	readPausedLogins,
+	readerPausePaths,
 	reservePauseOf,
+	sharedLoginPauses,
 	type LoginPause
 } from './login-pause.js';
 
@@ -61,16 +66,120 @@ describe('where a login keeps its Pause', () => {
 		const config = folder();
 		const env = { XDG_CONFIG_HOME: config, CLAUDE_CONFIG_DIR: '/srv/claude', HOME: '/home/ann' };
 		// no config.json: the terminal's login
-		expect(readerPausePath(env)).toBe('/srv/claude/nightjar-pause.json');
+		expect(readerPausePaths(env)).toEqual(['/srv/claude/nightjar-pause.json']);
 		mkdirSync(join(config, 'nightjar'));
 		writeFileSync(join(config, 'nightjar', 'config.json'), '{ "profile": "work" }');
-		expect(readerPausePath(env)).toBe('/home/ann/.claude-work/nightjar-pause.json');
-		// or the login their Login pool prefers
+		expect(readerPausePaths(env)).toEqual(['/home/ann/.claude-work/nightjar-pause.json']);
+		// or each login of their Login pool
 		writeFileSync(join(config, 'nightjar', 'config.json'), '{ "profiles": ["home", "work"] }');
-		expect(readerPausePath(env)).toBe('/home/ann/.claude-home/nightjar-pause.json');
+		expect(readerPausePaths(env)).toEqual([
+			'/home/ann/.claude-home/nightjar-pause.json',
+			'/home/ann/.claude-work/nightjar-pause.json'
+		]);
 		// a config.json that does not read leaves the terminal's login, never a fault
 		writeFileSync(join(config, 'nightjar', 'config.json'), '{ "profile": ');
-		expect(readerPausePath(env)).toBe('/srv/claude/nightjar-pause.json');
+		expect(readerPausePaths(env)).toEqual(['/srv/claude/nightjar-pause.json']);
+	});
+});
+
+describe('the Pauses of a Login pool', () => {
+	const store = () => fileLoginPauses(join(folder(), 'nightjar-pause.json'));
+
+	it('hold nobody while one login is free, then until the first of them ends, each named beside it', () => {
+		const [work, home] = [store(), store()];
+		const pool = poolPauses([
+			{ name: 'work', pauses: work },
+			{ name: 'default', pauses: home }
+		]);
+		work.write({ ...pause(300), window: 'weekly' }, now);
+		expect(pool.read(now)).toBeNull();
+		home.write({ ...pause(60), limit: 'reserve', reserve: 20, reset: null }, now);
+		expect(pool.read(now)).toEqual({
+			...pause(60),
+			limit: 'reserve',
+			reserve: 20,
+			logins: [
+				{ name: 'work', limit: 'usage', window: 'weekly', until: later(300).toISOString() },
+				{ name: 'default', limit: 'reserve', window: 'fiveHour', until: later(60).toISOString() }
+			]
+		});
+		// the login that is free holds the pool no longer, and the other keeps its own
+		expect(pool.read(later(61))).toBeNull();
+		pool.forget(later(61));
+		expect(work.read(later(61))).toEqual({ ...pause(300), window: 'weekly' });
+	});
+
+	it('are never stored for the pool, and lift only the Pauses on that limit', () => {
+		const [work, home] = [store(), store()];
+		const pool = poolPauses([
+			{ name: 'work', pauses: work },
+			{ name: 'default', pauses: home }
+		]);
+		pool.write(pause(30), now);
+		expect([work.read(now), home.read(now)]).toEqual([null, null]);
+		work.write(pause(300), now);
+		home.write({ ...pause(60), limit: 'reserve' }, now);
+		pool.lift(now, 'reserve');
+		expect([work.read(now), home.read(now)]).toEqual([pause(300), null]);
+	});
+
+	it('of one login are that login’s own, with no list', () => {
+		expect(poolPause([{ name: 'work', pause: pause(30) }])).toEqual(pause(30));
+		expect(poolPause([])).toBeNull();
+	});
+
+	it('hold a login that two folders are signed in to by either folder’s, the longer first', () => {
+		const [first, second] = [store(), store()];
+		const login = sharedLoginPauses([first, second]);
+		second.write(pause(60), now);
+		expect(login.read(now)).toEqual(pause(60));
+		login.write(pause(30), now);
+		expect(first.read(now)).toEqual(pause(30));
+		expect(second.read(now)).toEqual(pause(60));
+		expect(login.read(now)).toEqual(pause(60));
+	});
+});
+
+describe('the logins a reader looks at', () => {
+	const ann = { kind: 'known', email: 'ann@example.com', organization: null } as const;
+	const bo = { kind: 'known', email: 'bo@example.com', organization: null } as const;
+	const setUp = () => {
+		const home = folder();
+		const env = { XDG_CONFIG_HOME: home, HOME: home };
+		mkdirSync(join(home, 'nightjar'));
+		writeFileSync(
+			join(home, 'nightjar', 'config.json'),
+			'{ "profiles": ["work", "again", "home"] }'
+		);
+		const path = (name: string) => loginPausePath(env, name);
+		const pool = [
+			{ name: 'work', paths: [path('work'), path('again')], account: ann },
+			{ name: 'home', paths: [path('home')], account: bo }
+		];
+		return { env, path, pool };
+	};
+	const started = { startedWith: { profiles: ['work', 'again', 'home'] } };
+
+	it('are the pool of the run that goes, and of the last run on the same pool, where two folders are one account', () => {
+		const { env, path, pool } = setUp();
+		fileLoginPauses(path('again'), pauseOwner(ann, null)).write(pause(60), now);
+		fileLoginPauses(path('home'), pauseOwner(bo, null)).write(pause(90), now);
+		for (const going of [true, false]) {
+			const held = readPausedLogins(pausedLogins({ pool, ...started }, going, env), now);
+			expect(held?.logins?.map((login) => login.name)).toEqual(['work', 'home']);
+			expect(held?.until).toBe(later(60).toISOString());
+		}
+		// a run on one login is held by that login's alone
+		const login = path('work');
+		expect(readPausedLogins(pausedLogins({ login }, true, env), now)).toBeNull();
+	});
+
+	it('are each entry of `profiles` when no run says otherwise', () => {
+		const { env, path } = setUp();
+		for (const name of ['work', 'home']) fileLoginPauses(path(name)).write(pause(60), now);
+		expect(readPausedLogins(pausedLogins(null, false, env), now)).toBeNull();
+		fileLoginPauses(path('again')).write(pause(30), now);
+		expect(readPausedLogins(pausedLogins(null, false, env), now)?.logins).toHaveLength(3);
 	});
 });
 

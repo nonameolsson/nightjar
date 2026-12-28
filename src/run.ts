@@ -38,7 +38,14 @@ export { overageWords, pauseWords, warningWords } from './limit.js';
 // What a run says first, a Pause and the warnings before a limit, in those words: the banner `nightjar ui` shows at the top of Today, from the view's `run` and `warnings`.
 export { runBanners } from './run-banner.js';
 export type { RunBanner, RunLife, RunPause } from './run-banner.js';
-export type { LimitWarning, PauseData, PauseLimit, PauseWindow, PauseWork } from './limit.js';
+export type {
+	LimitWarning,
+	PauseData,
+	PausedLogin,
+	PauseLimit,
+	PauseWindow,
+	PauseWork
+} from './limit.js';
 export type { RecordedRepo } from './repo-record.js';
 // What a build records when its Review still asks for changes (GLOSSARY.md: Open issue): each Open issue, the Review rounds used of the limit, and the draft's head commit and what the Review cost, on a Build's `handed`.
 export type { HandedReview, OpenIssue, ReviewRounds } from './status-shape.js';
@@ -209,7 +216,7 @@ export interface RunView {
 	readonly claudeAccount: ClaudeAccount | null;
 	// the latest warning reading of each usage window the run read from a Session before it was full, until that window resets; none in a file from before Nightjar wrote them
 	readonly warnings: readonly LimitWarning[];
-	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; the login is the one a run that is going uses, else the person's own; null when it holds none, its reset has passed, or a run is going on another Claude account, which it does not hold (docs/adr/0075). A run that waits on it also shows it as `run`'s own Pause.
+	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; the login is the one a run that is going uses, else the person's own; null when it holds none, its reset has passed, or a run is going on another Claude account, which it does not hold (docs/adr/0075). On a Login pool it is the whole pool's, with each login's own in `logins`, and null while one of its logins is free (docs/adr/0076). A run that waits on it also shows it as `run`'s own Pause.
 	readonly loginPause: RunPause | null;
 	// the Usage reserve the run keeps, in percent of each usage limit window (the person's `usageReserve`); null when it keeps none, and in a file from before Nightjar wrote it
 	readonly usageReserve: number | null;
@@ -238,7 +245,7 @@ export interface RunReadOptions {
 	// whether a process is alive; the run's pid is checked by default
 	readonly alive?: (pid: number) => boolean;
 	readonly now?: () => Date;
-	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read, as the person's `profile` setting, or the first of their `profiles`, then picks; the process's own by default. While a run is going, the Pause of the login that run uses is read instead, where its status.json names it.
+	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read, as the person's `profile` setting, or each of their `profiles`, then picks; the process's own by default. While a run is going, the Pause of the login or the Login pool that run uses is read instead, where its status.json names it.
 	readonly env?: Readonly<Record<string, string | undefined>>;
 }
 

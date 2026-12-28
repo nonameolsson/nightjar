@@ -348,7 +348,7 @@ export interface StepsRun {
 	// that Step's kept Session and the round it was cut in, taken as the Step starts: it goes on in place of a new Session; null when none is kept for `key`
 	readonly resume?: (key: string) => Promise<StepCut | null>;
 	// puts what that Session left onto an attempt branch when it could not be resumed; the Step then starts again in a new one
-	readonly notResumed?: () => Promise<void>;
+	readonly notResumed?: (session: string) => Promise<void>;
 	// keeps a Step's Session the usage limit cut off in `round`, with the work it left in the worktree, for the next build to resume
 	readonly keep?: (key: string, after: ItemId | null, cut: StepCut) => Promise<void>;
 }
@@ -631,9 +631,14 @@ export class WorkflowRun {
 					return halt;
 				}
 				case 'failed':
-					if (cut === null || got.notResumed !== true || run.notResumed === undefined)
+					// a later round's Session has the rounds before it to keep, so only the first starts again
+					if (
+						(cut === null && round > 1) ||
+						got.notResumed !== true ||
+						run.notResumed === undefined
+					)
 						return giveUp(got.why);
-					await run.notResumed();
+					await run.notResumed(sessionId);
 					// the kept Session is dropped, so `resume` gives none this time
 					return this.runStep(step, ticket);
 				case 'blocked':

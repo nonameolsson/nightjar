@@ -52,17 +52,19 @@ export const cutState = (cut: Cut): CutState => ({
 	summaries: cut.summaries
 });
 
-// Whether a halt is Claude's usage limit, or its paid overage, cutting a running Session off: its work is kept for the Session to go on after the reset. A Pause on the daily limit comes before a Session starts, and one on an API key is no limit's, so their work goes as before.
+// Whether a halt is Claude's usage limit, or its paid overage, cutting a running Session off: its work is kept for the Session to go on after the reset. A Pause on the daily limit comes before a Session starts, and one on an API key is no limit's, so their work goes as before; so does one where every login of the Login pool was paused before the Session (`refused`), whichever limit it names.
 export const cutsSession = (halt: Halt): boolean =>
-	halt.kind === 'paused' && (halt.limit?.limit === 'usage' || halt.limit?.limit === 'overage');
+	halt.kind === 'paused' &&
+	halt.limit?.refused !== true &&
+	(halt.limit?.limit === 'usage' || halt.limit?.limit === 'overage');
 
-// Whether a halt is the Usage reserve refusing to start a Session: it comes before the Session, as the daily limit's does, but it is the Claude login's limit, so work whose own Session already ran is kept for it to go on after the reset.
-const reserveRefuses = (halt: Halt): boolean =>
-	halt.kind === 'paused' && halt.limit?.limit === 'reserve';
+// Whether a halt is a Claude login's limit refusing to start a Session, the Usage reserve's or a whole Login pool's: it comes before the Session, as the daily limit's does, but it is no limit of the repo's, so work whose own Session already ran is kept for it to go on after the reset.
+const loginRefuses = (halt: Halt): boolean =>
+	halt.kind === 'paused' && (halt.limit?.limit === 'reserve' || halt.limit?.refused === true);
 
-// Whether a piece of work keeps its Session and the work it left through a halt: the usage limit cut its Session off, or it was `resumed` from a cut and any Pause came, the daily limit's before the Session started too, or the Usage reserve refused a later Session (a Quick round, a fix round) of work whose own Session `ran` and left work. A person's stop never keeps it.
+// Whether a piece of work keeps its Session and the work it left through a halt: the usage limit cut its Session off, or it was `resumed` from a cut and any Pause came, the daily limit's before the Session started too, or the login's limit refused a later Session (a Quick round, a fix round) of work whose own Session `ran` and left work. A person's stop never keeps it.
 export const keepsWork = (halt: Halt, resumed: boolean, ran = false): boolean =>
-	halt.kind === 'paused' && (resumed || cutsSession(halt) || (ran && reserveRefuses(halt)));
+	halt.kind === 'paused' && (resumed || cutsSession(halt) || (ran && loginRefuses(halt)));
 
 // The cut as the worktree keeps it.
 export const cutText = (cut: Cut): string => `${JSON.stringify(cut)}\n`;

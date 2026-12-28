@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { termLink, withoutTermLinks } from './footer.js';
-import { fileLoginPauses, type LoginPause } from './login-pause.js';
-import { pauseWords } from './limit.js';
+import { fileLoginPauses, poolPauses, type LoginPause } from './login-pause.js';
+import { DAILY_LIMIT, pauseWords } from './limit.js';
 import {
 	conflictsHandedOver,
 	featureMarker,
@@ -2246,6 +2246,98 @@ describe('queue with several Slots', () => {
 				one.time.at = at(46);
 				a.stop.abort();
 				await runA;
+			});
+
+			describe('on a Login pool (docs/adr/0076)', () => {
+				const ends = (minutes: number): LoginPause => ({
+					...FIVE_HOUR,
+					reset: at(minutes).toISOString(),
+					until: at(minutes).toISOString(),
+					at: at(0).toISOString()
+				});
+				const onPool = () => {
+					const [work, home] = [login().store, login().store];
+					const w = four();
+					const c = clock(at(10));
+					const s = slotted(w, 2);
+					const asked: (LoginPause | null)[] = [];
+					w.deps = {
+						...w.deps,
+						login: poolPauses([
+							{ name: 'work', pauses: work },
+							{ name: 'default', pauses: home }
+						]),
+						pausedOn: (held) => {
+							asked.push(held);
+							return Promise.resolve([]);
+						},
+						now: c.now
+					};
+					return { w, c, s, work, home, asked };
+				};
+				const cut = { kind: 'paused', why: LIMIT, resetsAt: epoch(45), limit: FIVE_HOUR } as const;
+
+				it('takes work while one login is free, pauses once all are held, and goes on when the first frees', async () => {
+					const { w, c, s, work, home, asked } = onPool();
+					work.write(ends(300), at(0));
+					const run = queue(w.deps, false);
+					await settle();
+					expect(s.running()).toEqual(['2', '4']);
+					home.write(ends(45), at(10));
+					await s.end('2', cut);
+					expect(s.naps.map((n) => n.ms)).toEqual([35 * 60_000]);
+					expect(w.doing.at(-1)).toMatchObject({
+						kind: 'paused',
+						until: at(45).toISOString(),
+						logins: [
+							{ name: 'work', until: at(300).toISOString() },
+							{ name: 'default', until: at(45).toISOString() }
+						]
+					});
+					expect(asked.map((held) => held?.logins?.length)).toEqual([2]);
+					// the other Slot's work finishes
+					await s.end('4');
+					c.time.at = at(46);
+					s.naps[0]?.wake();
+					await settle();
+					expect(s.running()).toEqual(['10', '12']);
+					expect(work.read(at(46))).toEqual(ends(300));
+					s.stop.abort();
+					await s.end('10');
+					await s.end('12');
+					await run;
+				});
+
+				it('does not pause on work that ends on a limit once a login is free again', async () => {
+					const { w, s, asked } = onPool();
+					const run = queue(w.deps, false);
+					await settle();
+					await s.end('2', cut);
+					await settle();
+					expect(s.running()).toHaveLength(2);
+					expect(w.doing.filter((d) => d.kind === 'paused')).toEqual([]);
+					expect(asked).toEqual([]);
+					s.stop.abort();
+					for (const id of s.running()) await s.end(id);
+					await run;
+				});
+
+				it('still pauses on the Daily limit while its logins are free', async () => {
+					const { w, s } = onPool();
+					const run = queue(w.deps, false);
+					await settle();
+					await s.end('2', {
+						kind: 'paused',
+						why: 'the Daily limit',
+						resetsAt: epoch(600),
+						limit: DAILY_LIMIT
+					});
+					expect(s.naps.map((n) => n.ms)).toEqual([590 * 60_000]);
+					expect(w.doing.at(-1)).toMatchObject({ kind: 'paused', limit: 'daily' });
+					s.stop.abort();
+					await s.end('4');
+					await run;
+				});
 			});
 
 			it('--once says it is paused, takes no work and ends with 1', async () => {

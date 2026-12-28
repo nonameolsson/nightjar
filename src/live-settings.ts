@@ -174,11 +174,16 @@ export function leavesRoom(
 		readonly dailyUsd: number;
 		readonly useOverage?: boolean;
 		readonly spend: Pick<Spend, 'today' | 'dayOver' | 'allowance'>;
-		readonly login: Pick<LoginPauses, 'read'>;
+		readonly login: Pick<LoginPauses, 'read' | 'pooled'>;
 		// takes away the login's Pause on the reserve or on paid overage where the settings in force let the run go on past it
 		readonly lift: () => void;
 	}
 ): boolean {
+	// a pool's Pause names the limit of the login that frees first, but any login of it whose own a setting ended lets the run go on
+	if (o.login.pooled === true && limit !== 'daily') {
+		o.lift();
+		return o.login.read(o.now) === null;
+	}
 	switch (limit) {
 		case 'daily':
 			return (

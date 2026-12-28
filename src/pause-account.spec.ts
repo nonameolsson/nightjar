@@ -198,4 +198,36 @@ describe('what a view says beside a Pause', () => {
 		});
 		expect(storedPauseAside(view({}), now)).toBeNull();
 	});
+
+	it('says a Pause of the whole Login pool is on every login’s limit, and names no account', () => {
+		const logins = ['work', 'home'].map((name) => ({
+			name,
+			limit: 'usage' as const,
+			window: 'weekly' as const,
+			until: later
+		}));
+		const pool = {
+			whose: 'These are the limits of every login in your Login pool.',
+			lead: null,
+			commands: []
+		};
+		const loginPause: LoginPause = {
+			owner: { kind: 'account', email: 'ann@work.example', organization: 'Acme' },
+			limit: 'usage',
+			window: 'weekly',
+			fill: 100,
+			reset: later,
+			until: later,
+			at: now.toISOString(),
+			logins
+		};
+		expect(storedPauseAside(view({ loginPause }), now)).toEqual(pool);
+		// the run's own, before it found the profiles outside the pool and once it has
+		const doing = { kind: 'paused', why: 'x', until: later, limit: 'usage', logins } as const;
+		expect(runPauseAside(view({ status: status({ doing }) }), now)).toEqual(pool);
+		const found = { account: WORK, profiles: [on('spare', HOME)], pool: true };
+		const aside = runPauseAside(view({ status: status({ doing, pauseAccount: found }) }), now);
+		expect(aside?.whose).toBe(pool.whose);
+		expect(aside?.commands).toHaveLength(1);
+	});
 });

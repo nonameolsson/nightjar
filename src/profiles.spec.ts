@@ -226,6 +226,32 @@ describe('what a run finds and says as a Pause begins', () => {
 		expect(recorded[0]).toEqual({ account: { kind: 'known', ...ACME } });
 	});
 
+	it('offers no login of the Login pool, on a Pause that is the whole pool’s', async () => {
+		const work = addProfile(m, 'work', GLOBEX);
+		const other = addProfile(m, 'other', ACME);
+		addProfile(m, 'personal', HOME);
+		const lines = await pauseTeller({
+			env: m.env,
+			cwd: m.root,
+			account: { kind: 'known', ...ACME },
+			pool: [
+				{ folder: other, account: { kind: 'known', ...ACME } },
+				{ folder: work, account: { kind: 'known', ...GLOBEX } }
+			],
+			now: () => now,
+			how: { command: 'nightjar --watch', stopFirst: true },
+			record: (whose) => recorded.push(whose)
+		})({
+			...pause(owner(GLOBEX)),
+			logins: ['other', 'work'].map((name) => ({ name, limit: 'usage', window: 'weekly', until }))
+		});
+		expect(offered()).toEqual([['personal', null]]);
+		expect(recorded.at(-1)?.pool).toBe(true);
+		expect(lines[0]).toMatch(
+			/^These are the limits of every login in your Login pool\. To go on now/
+		);
+	});
+
 	it('takes a Pause another account left in a profile’s folder for none of its own', async () => {
 		const work = addProfile(m, 'work', GLOBEX);
 		writeFileSync(join(work, 'nightjar-pause.json'), JSON.stringify(pause(owner(HOME))));

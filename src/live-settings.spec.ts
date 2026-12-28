@@ -243,6 +243,22 @@ describe('leavesRoom', () => {
 		expect(room('reserve', 60, null)).toBe(true);
 	});
 
+	it('has room past a Login pool’s Pause once any of its logins is free, and never past the Daily limit by one', () => {
+		const pooled = (limit: LoginPause['limit'] | 'daily', held: LoginPause['limit'] | null) =>
+			leavesRoom(
+				{ limit },
+				{
+					now,
+					dailyUsd: 60,
+					spend,
+					login: { ...holding(held), pooled: true },
+					lift: () => undefined
+				}
+			);
+		expect([pooled('usage', null), pooled('usage', 'reserve')]).toEqual([true, false]);
+		expect(pooled('daily', null)).toBe(false);
+	});
+
 	it('has room past a Pause on the old reserve that a build refused before the change stored again as it ended', () => {
 		const folder = mkdtempSync(join(tmpdir(), 'nightjar-live-settings-'));
 		try {

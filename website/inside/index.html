@@ -191,7 +191,8 @@
 							<h3>Pause</h3>
 							<p>
 								The run has reached your Claude plan’s limit or the daily limit you set, so all of
-								it waits.
+								it waits. If you list more than one Claude login, the work goes on with the next
+								one, and the run waits only when every login is at its limit.
 							</p>
 							<strong>You do nothing. It goes on when the limit resets.</strong>
 						</div>
@@ -721,7 +722,7 @@
 							[
 								2,
 								'The run pauses',
-								'No new work starts. The half-finished files stay where they are, and #42 is not handed back to you.'
+								'You list no other Claude login with room, so no new work starts. The half-finished files stay where they are, and #42 is not handed back to you.'
 							],
 							[
 								2,
@@ -888,8 +889,14 @@
 						'',
 						'Spend and limits',
 						'spend.ts, limit.ts',
-						'Reserves a Session’s full cap before it starts, so two Sessions never spend the same dollars. It also reads Claude’s usage limits, and decides when the run pauses.',
-						['src/spend.ts', 'src/session-cap.ts', 'src/limit.ts', 'src/reserve.ts']
+						'Reserves a Session’s full cap before it starts, so two Sessions never spend the same dollars. It also reads Claude’s usage limits, moves work to your next Claude login when one is at its limit, and decides when the run pauses.',
+						[
+							'src/spend.ts',
+							'src/session-cap.ts',
+							'src/limit.ts',
+							'src/reserve.ts',
+							'src/pool-session.ts'
+						]
 					],
 					[
 						'cl',

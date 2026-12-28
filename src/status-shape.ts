@@ -300,6 +300,15 @@ export interface PauseProfile {
 export interface PauseAccount {
 	readonly account: ClaudeAccount;
 	readonly profiles?: readonly PauseProfile[];
+	// true on a Pause of the whole Login pool, which is on the limit of each of its logins; `account` is then the one that is free first
+	readonly pool?: boolean;
+}
+
+// One login of a run's Login pool: its entry in the person's `profiles`, the path of the file its Pause is kept in (first), with those of the entries signed in to the same account, and its account.
+export interface RunLoginAt {
+	readonly name: string;
+	readonly paths: readonly string[];
+	readonly account: ClaudeAccount;
 }
 
 // The command-line flags a run was started with that win over Your settings (docs/adr/0067), each by the flag's name
@@ -328,6 +337,8 @@ export interface Status {
 	readonly tokenFingerprint?: string;
 	// the Claude login the run's Sessions use, by the path of the file its Pause is kept in, which `--profile` picks: a reader of a run that is going reads the login's Pause there, not in the person's own login (docs/adr/0075); absent in older files
 	readonly login?: string;
+	// the logins of the Login pool the run's Sessions may use, in the pool's order (docs/adr/0076): written by a run on several, and absent on any other and in older files. It names accounts, so it stays on the person's machine as `claudeAccount` does.
+	readonly pool?: readonly RunLoginAt[];
 	readonly at: string;
 	readonly pid: number;
 	readonly spentTodayUsd: number;

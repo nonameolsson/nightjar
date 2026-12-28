@@ -44,7 +44,7 @@ If two profiles are signed in to one account, `doctor` warns: see [Two profiles 
 
 ## Use more than one Claude login
 
-List the Claude logins you may use for this work, the one you prefer first. This list is your **Login pool**. A run uses the first login in it that is signed in, so one that is signed out no longer keeps a run from starting.
+List the Claude logins you may use for this work, the one you prefer first. This list is your **Login pool**. A run works on the first login in it that has room. When that login reaches a limit, the work goes on at once on the next.
 
 1. Sign each login in to a profile of its own, with a name you choose:
 
@@ -71,10 +71,25 @@ List the Claude logins you may use for this work, the one you prefer first. This
 
 4. If a run is going, [stop it and start it again](run.md#stop-and-restart-a-run). It keeps the logins it started with.
 
-A run picks its login once, as it starts, and every Session uses it. When that login reaches its usage limit, the run [pauses](#a-pause-on-the-usage-limit).
+### When a login reaches its limit
+
+Nightjar picks the login as each Session starts: the first in your list that is not paused. So two [Slots](learn/watching.md#a-slot-one-feature-at-a-time) may work on two logins at once.
+
+When a login reaches its usage limit or your [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself), only that login is paused. A Session the limit cut off goes on at once on the next login, in the same worktree. It costs no extra fix round or try. The terminal says so:
+
+```text
+the login work is paused on Claude's five-hour usage limit until 14:05; its Session goes on with the login default
+```
+
+Once that login's window resets, new Sessions start on it again. The run itself [pauses](#a-pause-on-the-usage-limit) only when every login in the pool is paused.
+
+- **The reserve holds for each login.** One `usageReserve` is kept on every login in the pool.
+- **Your Daily limit is the repo's.** It pauses the run even while a login has room.
+
+### What to know about the pool
 
 - **A signed-out login is a warning.** `doctor` and a run refuse only when no login in the pool is signed in.
-- **Two logins on one account count as one.** Nightjar uses the first, and says so in `doctor` and as a run starts. The same email in two organizations is two accounts.
+- **Two logins on one account count as one.** Nightjar uses the first, and says so in `doctor` and as a run starts. A Pause in either folder holds both. The same email in two organizations is two accounts.
 - **A Session goes on under another login.** Claude Code keeps each Session in the folder of the login that started it. Nightjar looks for it in the folder of every login in the pool, so keep a login in the list while its work is unfinished. A Session that cannot be resumed [starts its work again](learn/spending-and-waiting.md#the-usage-limit-what-your-claude-plan-allows).
 - **A saved token is not in the pool.** If you only have a token from `claude setup-token`, sign a profile in to that account first. A run on the pool does not use `CLAUDE_CODE_OAUTH_TOKEN` or the Keychain's token.
 - **A flag wins.** [`--profile`](reference/cli.md#nightjar-build) uses the one login it names, and [`--use-api-key`](reference/cli.md#nightjar-build) your API key. Both ignore the pool.
@@ -88,6 +103,12 @@ Anthropic's [Claude Code legal page](https://code.claude.com/docs/en/legal-and-c
 ## A Pause on the usage limit
 
 A run that reaches Claude's usage limit pauses until the limit resets, loses no work, and goes on by itself: see [The Usage limit](learn/spending-and-waiting.md#the-usage-limit-what-your-claude-plan-allows).
+
+With a [Login pool](#use-more-than-one-claude-login), the run pauses only when every login in it is paused, and goes on when the first one is free. The Pause names each login as you wrote it in `profiles`, never by email:
+
+```text
+Every login in your Login pool is paused: work on Claude's weekly usage limit until Thu 3 Dec 09:00; default on Claude's five-hour usage limit until 14:05. The login default is free first, at 14:05 (in 2 h 10 min), and the run goes on then.
+```
 
 ### Go on with another account
 
@@ -104,6 +125,7 @@ This is ann@work.example's limit (Acme). To go on now, stop this run and start i
 What it says depends on what is signed in on the machine:
 
 - **A profile has a Pause of its own.** Its line says when that ends.
+- **The run is on a Login pool.** It lists only accounts outside the pool, as the run goes on with those in it by itself.
 - **No other account is signed in.** It gives the command that signs one in to a new profile, then the one that starts the run there. Put a name of your own in place of `NAME`, the same in both.
 - **The Sessions use a saved token.** It says the limit is a saved token's, whose account is not known, and lists every signed-in profile. One of them may be the token's own account.
 

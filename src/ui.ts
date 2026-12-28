@@ -738,6 +738,7 @@ function alsoPaused(view: FactoryView, now: Date): string {
 								window: p.window ?? null,
 								fill: p.fill ?? null,
 								reset: p.reset ?? null,
+								...(p.logins == null ? {} : { logins: p.logins }),
 								work: null
 							},
 							now

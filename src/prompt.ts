@@ -849,7 +849,12 @@ ${report}`;
 }
 
 // A Session Claude's usage limit cut off, resumed after the limit reset (docs/adr/0019): the worktree holds what it had done, and it goes on with the same work and the same answer.
-export const CUT_PROMPT = `Claude's usage limit cut this Session off before you answered, and it has reset now. Go on with the same work from where you stopped: the worktree holds everything you had changed, so look at it (\`git status\`, \`git diff\`) before you go on. The same rules hold: do not commit or push. When the work is done, answer with the structured output you were asked for, its summary covering all of your work in this Session.`;
+const GO_ON = `Go on with the same work from where you stopped: the worktree holds everything you had changed, so look at it (\`git status\`, \`git diff\`) before you go on. The same rules hold: do not commit or push. When the work is done, answer with the structured output you were asked for, its summary covering all of your work in this Session.`;
+
+export const CUT_PROMPT = `Claude's usage limit cut this Session off before you answered, and it has reset now. ${GO_ON}`;
+
+// The same for a Session that goes on at once on the next login of the Login pool, with no wait for the reset (docs/adr/0076).
+export const MOVED_PROMPT = `Claude's usage limit cut this Session off before you answered, and it goes on now on another Claude login. ${GO_ON}`;
 
 // The output of factory.json's quickCheck, `quick`, that was still red after the Quick rounds, put before the check's own report in the first fix round.
 export const quickSection = (quick: string, report: string) =>

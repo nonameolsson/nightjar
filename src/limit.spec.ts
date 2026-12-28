@@ -164,6 +164,23 @@ describe('pauseWords', () => {
 		expect(words).toContain('It reset at 11:00; the run goes on at its next look.');
 	});
 
+	it('names each login of a paused Login pool by its entry, its limit and when it frees, then which is free first', () => {
+		const logins = [
+			{ name: 'work', limit: 'usage', window: 'weekly', until: '2026-12-03T09:00:00.000Z' },
+			{ name: 'default', limit: 'reserve', window: 'fiveHour', until: '2026-11-30T14:50:00.000Z' },
+			{ name: 'spare', limit: 'overage', window: null, until: '2026-11-30T15:00:00.000Z' }
+		] as const;
+		const paused = pause({ logins, work: { feature: '7', ticket: '9', kept: true } });
+		const words = pauseWords(paused, NOW, 'UTC');
+		expect(words).toContain(
+			"Every login in your Login pool is paused: work on Claude's weekly usage limit until Thu 3 Dec 09:00; default on your Usage reserve of the five-hour window until 14:50; spare on paid overage past its plan until 15:00. The login default is free first, at 14:50 (in 2 h 55 min), and the run goes on then."
+		);
+		expect(words.endsWith(workWords({ feature: '7', ticket: '9', kept: true }))).toBe(true);
+		expect(alsoWords(paused, NOW, 'UTC')).toBe(
+			'Every login in your Login pool is paused too, until 14:50.'
+		);
+	});
+
 	it('ends with a full stop and never says a missing fact as undefined or null', () => {
 		const words = pauseWords(pause({ window: null, fill: null, reset: null }), NOW);
 		expect(words.endsWith('.')).toBe(true);
@@ -341,6 +358,18 @@ describe('overageWords and overageStands', () => {
 });
 
 describe('warningWords', () => {
+	it('names the login of the Login pool the reading came from', () => {
+		const reading = {
+			window: 'weekly',
+			fill: 85,
+			resetsAt: null,
+			readAt: NOW.toISOString()
+		} as const;
+		expect(warningWords({ ...reading, loginName: 'work' }, NOW, 'UTC')).toContain(
+			"Claude's weekly usage limit on the login work is 85% used"
+		);
+	});
+
 	it('says how full a window is, when it resets and how old the reading is', () => {
 		const words = warningWords(
 			{ window: 'weekly', fill: 91, resetsAt: 1796374800, readAt: '2026-11-30T11:40:00.000Z' },
