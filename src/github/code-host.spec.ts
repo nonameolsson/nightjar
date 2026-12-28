@@ -1003,6 +1003,14 @@ describe('GitHubCodeHost lists its drafts', () => {
 				expect(await engaged()).toBe(false);
 			});
 
+			it("leaves the draft engaged by a person's review past a hundred of its own", async () => {
+				const { github, open, engaged } = world();
+				const pull = await open();
+				for (let i = 0; i < 100; i += 1) github.review(pull.id, { login: SCANNER, body: '' });
+				github.review(pull.id, { login: 'bea', body: 'Look again.' });
+				expect(await engaged()).toBe(true);
+			});
+
 			it.each(['bea', 'copilot-pull-request-reviewer[bot]'])(
 				'leaves the draft engaged by a review of %s beside it',
 				async (login) => {
