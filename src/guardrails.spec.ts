@@ -59,6 +59,21 @@ describe('unrunGuards', () => {
 		}
 	);
 
+	it.each([
+		['biome ci .', 'biome check .', true],
+		['biome ci .', 'biome lint .', true],
+		['biome check .', 'biome ci .', true],
+		['biome check .', 'biome lint .', true],
+		['biome lint .', 'biome check .', false],
+		['biome format .', 'biome lint .', false]
+	])(
+		'of a check of `%s` and a lint script of `%s`, takes the script as run: %s',
+		(check, lint, runs) => {
+			write('package.json', JSON.stringify({ scripts: { lint } }));
+			expect(unrunGuards(root, [check])).toEqual(runs ? [] : ['npm run lint']);
+		}
+	);
+
 	it.each(['yarn ci', 'pnpm ci'])('takes `%s` for the script, not an install', (check) => {
 		scripts({ ci: 'vitest run && eslint . && tsc' });
 		expect(unrunGuards(root, [check])).toEqual([]);

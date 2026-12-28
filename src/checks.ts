@@ -18,11 +18,18 @@ import {
 import { apiKeyProblem } from './args.js';
 import { sectionLine } from './agent-file.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
-import { DEFAULT_STANDARDS, gitShow, reviewRuleFiles } from './base-rules.js';
+import { DEFAULT_STANDARDS, gitShow, loadReviewRules, reviewRuleFiles } from './base-rules.js';
 import { findBrowser, NO_BROWSER } from './capture.js';
 import { checksOver, runChecks, type Check, type Line } from './check-runner.js';
 import type { PushProtection } from './code-host.js';
-import { checkReviewStandards, loadConfig, loadRules, publishOn, type Config } from './config.js';
+import {
+	checkReviewStandards,
+	ConfigError,
+	loadConfig,
+	loadRules,
+	publishOn,
+	type Config
+} from './config.js';
 import { installs } from './install-commands.js';
 import { narrowRunner } from './test-commands.js';
 import { localTime, nextDue, parseCron } from './cron.js';
@@ -711,7 +718,7 @@ export const guardrailsCheck = check({
 	}
 });
 
-// a warning only: with no standards the Review skips its Standards axis, but the build still runs
+// a warning only: with no standards the Review skips its Standards axis, and without the file review.standards names it fails, but the build still runs
 export const standardsCheck = check({
 	name: 'Review',
 	needs: ['loaded', 'root'],
@@ -730,14 +737,25 @@ export const standardsCheck = check({
 			}
 		}
 		if (base === null) return {};
-		const files = reviewRuleFiles({
+		const named = {
 			...(review?.standards === undefined ? {} : { standards: review.standards }),
 			...(rules === undefined ? {} : { rules })
-		});
-		const read = gitShow(o.env);
-		for (const file of files) {
-			if ((await read(root, base, file))?.trim()) return {};
+		};
+		try {
+			if ((await loadReviewRules(gitShow(o.env), root, base, named)) !== null) return {};
+		} catch (fault) {
+			// the base lacks the file review.standards names, which fails the Review whatever else is there
+			if (!(fault instanceof ConfigError) || named.standards === undefined) throw fault;
+			return {
+				lines: [
+					warning(
+						'Review',
+						`"review.standards" names ${named.standards}, which ${base} lacks, so the Review fails; commit ${named.standards} to ${branch}, or take "review.standards" out of factory.json.`
+					)
+				]
+			};
 		}
+		const files = reviewRuleFiles(named);
 		return {
 			lines: [
 				warning(

@@ -194,6 +194,7 @@ The agent's work is only as safe as what your repo's check catches. `doctor` rea
 | `check:` your check `can never fail` | Set [`check`](reference/factory-json.md#check) to a command that fails when the work is wrong, such as your tests. The same goes for `:`. |
 | `check: Nightjar never runs` a command | Add each command it names to [`quickCheck`](reference/factory-json.md#quickcheck) or [`check`](reference/factory-json.md#check). |
 | `Review: origin/main has none of` your standards files | Commit a `CODING_STANDARDS.md`, `CLAUDE.md` or `AGENTS.md` to the base branch, or turn the Review off with [`review.enabled`](reference/factory-json.md#reviewenabled). |
+| `Review: "review.standards" names` a file `which origin/main lacks` | Commit that file to the base branch, or take [`review.standards`](reference/factory-json.md#reviewstandards) out of `factory.json`. Until then the Review fails, even when the branch has a `CLAUDE.md`. |
 
 **Commands it looks for.** The `test`, `lint` and `typecheck` scripts of `package.json`, and targets of those names in a `Makefile` or `justfile`. A repo that names no `lint` or `typecheck` command gets no warning for it.
 

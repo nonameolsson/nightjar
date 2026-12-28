@@ -890,10 +890,11 @@ describe('nightjar doctor over install commands in allowedCommands', () => {
 describe('nightjar doctor over guardrails', () => {
 	const SCRIPTS = { test: 'vitest run', lint: 'eslint .', typecheck: 'tsc --noEmit' };
 
-	// a repo whose base branch holds `files`, with `config` over GITHUB's
+	// a repo whose base branch holds `files`, and its checkout `uncommitted` too, with `config` over GITHUB's
 	async function over(
 		config: Record<string, unknown>,
-		files: Record<string, string> = { 'CLAUDE.md': 'Rules.' }
+		files: Record<string, string> = { 'CLAUDE.md': 'Rules.' },
+		uncommitted: Record<string, string> = {}
 	) {
 		m = machine();
 		const git = (...args: string[]) =>
@@ -905,6 +906,7 @@ describe('nightjar doctor over guardrails', () => {
 		git('add', '-A');
 		git('commit', '-q', '--allow-empty', '-m', 'base');
 		git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+		for (const [file, text] of Object.entries(uncommitted)) writeFileSync(join(m.root, file), text);
 		m.writeConfig({ ...GITHUB, ...config });
 		return start();
 	}
@@ -964,6 +966,21 @@ describe('nightjar doctor over guardrails', () => {
 		expect(await over(config, { [file]: 'Rules.' })).toBe(0);
 		expect(warned('Review')).toEqual([]);
 	});
+
+	it.each([
+		['nothing else', {}],
+		['CLAUDE.md', { 'CLAUDE.md': 'Rules.' }]
+	])(
+		'warns that the Review fails when the base branch has %s but lacks the review.standards file',
+		async (_what, files) => {
+			const config = { review: { standards: 'style.md' } };
+			expect(await over(config, files, { 'style.md': 'Rules.' })).toBe(0);
+			expect(err).toEqual([]);
+			expect(warned('Review')).toEqual([
+				'  warn  Review: "review.standards" names style.md, which origin/main lacks, so the Review fails; commit style.md to main, or take "review.standards" out of factory.json.'
+			]);
+		}
+	);
 
 	it('says nothing of the Review when it is off', async () => {
 		expect(await over({ review: { enabled: false } }, {})).toBe(0);

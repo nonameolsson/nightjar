@@ -45,6 +45,12 @@ const SUBCOMMANDS = new Map(
 	})
 );
 
+// Tools that do the work of others too: `biome check` and `biome ci` both lint and check the format.
+const COVERS = new Map([
+	['biome check', ['biome ci', 'biome format', 'biome lint']],
+	['biome ci', ['biome check', 'biome format', 'biome lint']]
+]);
+
 // Commands that verify nothing and run nothing else.
 const INERT = new Set([
 	':',
@@ -264,12 +270,13 @@ function reachOf(repo: Repo, commands: readonly string[]): Reach {
 	return reach;
 }
 
-// Whether `reached` holds the script or target `command` names, or runs every tool it runs.
+// Whether `reached` holds the script or target `command` names, or runs every tool it runs or one that covers it.
 function runsIt(repo: Repo, reached: Reach, command: string): boolean {
 	const own = reachOf(repo, [command]);
 	const [name] = own.names;
 	if (name !== undefined && reached.names.has(name)) return true;
-	return !own.opaque && own.tools.size > 0 && [...own.tools].every((t) => reached.tools.has(t));
+	const done = new Set([...reached.tools].flatMap((t) => [t, ...(COVERS.get(t) ?? [])]));
+	return !own.opaque && own.tools.size > 0 && [...own.tools].every((t) => done.has(t));
 }
 
 function readRepo(root: string): Repo {
