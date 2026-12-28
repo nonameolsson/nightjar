@@ -60,7 +60,7 @@ export interface NightjarDraft {
 	readonly headCommit: string;
 	readonly body: string;
 	readonly checks: PullChecks;
-	// whether an account other than the signed-in one reviewed or commented on it
+	// whether an account other than the signed-in one reviewed or commented on it; a code scanner's review that reports an alert counts for none (docs/adr/0004)
 	readonly personEngaged: boolean;
 	// the login that opened it; Publish asks no review of it, as a Code host refuses a request to a pull request's author (docs/adr/0051). Absent from a Code host module written before it, and Publish then asks as before
 	readonly author?: string;

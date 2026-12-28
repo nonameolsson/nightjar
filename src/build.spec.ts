@@ -7373,7 +7373,7 @@ describe('the Pull-check pass in --watch', () => {
 		const d = { ...deps(world), ...o.deps };
 		const stop = new AbortController();
 		const s = setup(world, o.setup);
-		const pass = pullChecksPass({ enabled: o.on ?? true }, world.host, (red) =>
+		const pass = pullChecksPass({ enabled: o.on ?? true }, d.codeHost, (red) =>
 			fixPullChecks(d, s, red)
 		);
 		return {
@@ -7418,6 +7418,39 @@ describe('the Pull-check pass in --watch', () => {
 		// then Feature 10, built as before
 		expect(rest.map((r) => r.kind)).toEqual(['build', 'review']);
 		expect(rest[0]).toMatchObject({ ticket: { id: '11' } });
+	});
+
+	it('fixes a draft code scanning turned red and reviewed, over GitHub, the Session given each alert', async () => {
+		const world = makeWorld();
+		const github = new FakeGitHub('o/r', 'ann');
+		const codeHost = new GitHubCodeHost('o/r', github.gh, () => Promise.resolve(ok('')));
+		// the in-memory worktrees read a branch's commits from the in-memory host, so a push reaches both
+		codeHost.push = async (folder, branch) => {
+			await world.host.push(folder, branch);
+			github.pushed(branch, `${folder}@${String(world.host.pushes.length)}`);
+		};
+		await buildFeature({ ...deps(world), codeHost }, setup(world), '1');
+		const pull = await codeHost.openPull('factory/1-one-escape');
+		if (pull === null) throw new Error('no draft was opened');
+		github.checkRun(pull.id, {
+			name: 'CodeQL',
+			conclusion: 'failure',
+			app: 'github-advanced-security',
+			output: { title: '1 new alert' },
+			annotations: [
+				{ path: 'src/marks.ts', line: 3, title: 'Unsafe', message: 'May hold <script.' }
+			]
+		});
+		github.review(pull.id, { login: 'github-advanced-security[bot]', body: '' });
+		world.asked.length = 0;
+
+		await queue(watch(world, { deps: { codeHost } }), false);
+
+		const fix = world.asked.find((r) => r.kind === 'fix');
+		expect(fix).toMatchObject({ of: { kind: 'pullChecks' }, round: 1 });
+		expect(fix?.kind === 'fix' ? fix.tail : '').toContain(
+			'src/marks.ts:3  Unsafe\nMay hold <script.'
+		);
 	});
 
 	describe("saves each failed Pull check's whole log for the fix, and offers the check reader for a log the report cut", () => {
