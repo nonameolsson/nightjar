@@ -469,6 +469,38 @@ describe('nightjar ui', () => {
 		expect(await done).toBe(0);
 	});
 
+	it("gives a save of Repo settings factory.json's Code host, and says git's own fault where there is no origin", async () => {
+		writeFileSync(
+			join(dir, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+		const github = new FakeGitHub('o/app', 'ann');
+		const stop = new AbortController();
+		const done = runNightjar(['ui', '--port', '0'], {
+			...host(dir),
+			env: { PATH: process.env.PATH, HOME: dir, XDG_CONFIG_HOME: dir },
+			gh: github.gh,
+			stop: stop.signal
+		});
+		await listening();
+		const url = `http://127.0.0.1:${String(servedPort())}/settings`;
+		expect(await (await fetch(url)).text()).toContain('data-set-form="repo"');
+		const saved = await fetch(`${url}/repo`, {
+			method: 'POST',
+			body: JSON.stringify({ changes: { check: { was: 'npm test', value: 'make check' } } })
+		});
+		expect(saved.status).toBe(502);
+		expect(await saved.text()).toContain('git fetch');
+		expect(github.writes()).toEqual([]);
+		stop.abort();
+		expect(await done).toBe(0);
+	});
+
 	it('refuses outside a git checkout', async () => {
 		const loose = realpathSync(mkdtempSync(join(tmpdir(), 'nightjar-ui-loose-')));
 		try {

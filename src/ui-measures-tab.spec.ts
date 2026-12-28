@@ -4,7 +4,7 @@ import type { Build } from './builds.js';
 import type { LogbookEntry } from './logbook.js';
 import { measures, type Logbooks, type PullStates } from './measures.js';
 import type { MergedRetro, RetroMeasures, RetroSide } from './measures-retros.js';
-import { WINDOW_DAYS, windowMeasures } from './measures-window.js';
+import { changeMeasures, WINDOW_DAYS, windowMeasures } from './measures-window.js';
 import type { Entry } from './spend.js';
 import type { MeasuresView } from './ui-measures.js';
 import { measuresLine, measuresTab, spanText } from './ui-measures-tab.js';
@@ -118,6 +118,13 @@ const view = (
 				days
 			})
 		),
+		changes: changeMeasures({
+			entries,
+			logbooks,
+			builds: o.entries === undefined ? BUILDS : [],
+			pullStates,
+			now: NOW
+		}),
 		note: null,
 		fault: null,
 		readAt: o.readAt === undefined ? NOW.toISOString() : o.readAt,
@@ -880,6 +887,7 @@ describe('measuresTab', () => {
 					...(o.quickCheck === undefined ? {} : { quickCheck: o.quickCheck })
 				})
 			),
+			changes: [],
 			note: null,
 			fault: null,
 			readAt: null,
@@ -1022,6 +1030,44 @@ describe('measuresTab', () => {
 		expect(html).not.toContain('<section class="mwin"');
 		expect(html).not.toContain('aria-label="Period"');
 		expect(html).not.toContain('<button');
+	});
+});
+
+describe('the Since switch', () => {
+	const under = (model: string) => ({ model, effort: 'high', guidance: {}, nightjar: '1.0.0' });
+	const changed = [
+		line('9', ago(40, 30), 1, { fingerprint: under('sonnet') }),
+		line('1', ago(10, 30), 2, { fingerprint: under('opus') })
+	];
+	const shown = () =>
+		measuresTab(
+			view({
+				entries: changed,
+				pullStates: new Map()
+			})
+		);
+	const id = String(Date.parse(ago(10, 20)));
+
+	it('lists each change in the periods that reach it, and draws its section beside the periods', () => {
+		const html = shown();
+		const option = `<option value="${id}">model changed on Nov 16</option>`;
+		// a change 10 days back is in the 30 and the 90, not in the 7
+		expect(html).toContain('<span class="mpick" data-window="7">No setup change found</span>');
+		expect(html).toContain(
+			`<select data-msince="30"><option value="">no change picked</option>${option}`
+		);
+		expect(html).toContain(
+			`<select data-msince="90"><option value="">no change picked</option>${option}`
+		);
+		const section = html.split(`<section class="mwin msince" data-window="since-${id}"`)[1] ?? '';
+		expect(section).toContain(`data-change="${id}"`);
+		expect(section).toContain('Builds that began since model changed on Nov 16');
+	});
+
+	it('says why a figure has no arrow', () => {
+		const section = shown().split('class="mwin msince"')[1] ?? '';
+		expect(section).toContain('no drafts, too few to compare');
+		expect(section).not.toContain('data-way=');
 	});
 });
 

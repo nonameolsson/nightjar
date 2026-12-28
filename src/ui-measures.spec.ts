@@ -219,6 +219,26 @@ describe('measuresView', () => {
 		expect(view.fault).toBeNull();
 	});
 
+	it('lists each change to the setup that the ledger lines show', () => {
+		const line = (before: number, model: string) =>
+			record(ledgerFile(), {
+				at: new Date(at.getTime() - before).toISOString(),
+				repo: 'o/app',
+				feature: '7',
+				ticket: '1',
+				branch: 'factory/7-a',
+				step: 'build',
+				session: `s-${model}`,
+				costUsd: 1,
+				outcome: 'built',
+				fingerprint: { model, effort: 'high', nightjar: '1.0.0' }
+			});
+		line(2 * 86_400_000, 'sonnet');
+		line(3_600_000, 'opus');
+		const view = measuresView(root, NO_HOST_YET, at);
+		expect(view.changes.map((c) => c.change.what)).toEqual([['model']]);
+	});
+
 	it('notes the fault of the last read, which the cache file keeps, beside what it still shows', async () => {
 		const host = new FakeCodeHost();
 		const { one, two } = await opened(host);

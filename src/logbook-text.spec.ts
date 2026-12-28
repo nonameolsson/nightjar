@@ -68,6 +68,10 @@ describe('decisionText', () => {
 			],
 			[{ kind: 'ticketStarted' }, 'Ticket started'],
 			[
+				{ kind: 'ticketStarted', title: 'Retry a failed payment' },
+				'Ticket started: Retry a failed payment'
+			],
+			[
 				{ kind: 'stopped', by: 'merged' },
 				'Ended with no draft opened and nothing pushed: a person merged its pull request while it ran'
 			],

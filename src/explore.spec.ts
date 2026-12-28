@@ -400,6 +400,15 @@ describe('nightjar explore', () => {
 		expect(said.at(-1)).toBe('#42: cause found, written up on #42');
 	});
 
+	it('records on the ledger line what the Session ran under', async () => {
+		const fingerprint = { model: 'opus', effort: 'high', nightjar: '1.0.0' };
+		const { run, spend } = exploring(ready(), explored(), {
+			fingerprint: () => Promise.resolve(fingerprint)
+		});
+		expect(await run()).toBe(0);
+		expect(spend.entries()[0]?.fingerprint).toEqual(fingerprint);
+	});
+
 	it('says what was ruled out when the cause is not found', async () => {
 		const tracker = ready();
 		const { run, spend } = exploring(tracker, explored(NOT_FOUND));

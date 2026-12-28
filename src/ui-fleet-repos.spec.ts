@@ -350,7 +350,7 @@ describe('the Fleet over several repos', () => {
 		const href = `/features/12?repo=${encodeURIComponent(API)}`;
 		expect(await get(href)).not.toContain('No conflict now');
 		await vi.waitFor(async () => {
-			expect(await get(href)).toContain('<strong>No conflict now</strong>');
+			expect(await get(href)).toContain('</svg>No conflict now</h2>');
 		}, READ_WAIT);
 	});
 

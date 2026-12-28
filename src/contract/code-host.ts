@@ -166,6 +166,20 @@ export interface DraftsWorld {
 	readonly checks: (pull: Pull, checks: PullChecks) => Promise<void>;
 	// one Pull check finishes green on the pull request's head commit
 	readonly passed: (pull: Pull) => Promise<void>;
+	// one Pull check, and no other, is finished red on the pull request's head commit, its detail in annotations on lines of files, as code scanning reports its alerts; left out for a Code host that reads none
+	readonly annotated?: (
+		pull: Pull,
+		failed: {
+			readonly check: string;
+			readonly summary: string;
+			readonly annotations: readonly {
+				readonly path: string;
+				readonly line: number;
+				readonly title: string;
+				readonly message: string;
+			}[];
+		}
+	) => Promise<void>;
 	// an account other than the one the Adapter is signed in as reviews or comments on it
 	readonly engage: (pull: Pull) => Promise<void>;
 	// a person marks it ready for review

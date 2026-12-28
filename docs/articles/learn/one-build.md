@@ -10,7 +10,7 @@ So Nightjar never takes the agent's word. It walls the agent in, runs your own c
 
 A **Build** is one go at one Feature: the work that starts when Nightjar takes the Go. It ends with a draft pull request, or with the Feature handed back to you. Each Go starts a new Build, which goes on from the branch the last one left.
 
-Here is a Build, from start to finish:
+Here is a Build, from start to finish. You can also [follow one through the factory](https://nonameolsson.github.io/nightjar/inside/), step by step, and look at a map of the parts that do the work.
 
 1. Nightjar makes the Feature its own copy of your repo, a worktree on the Feature's branch, under `~/.nightjar/worktrees/`. Your checkout is never touched.
 2. It runs `factory.json`'s [`setup`](../reference/factory-json.md#setup) there, to install what the build needs.
@@ -123,6 +123,7 @@ Here is the note on #42 while its second Ticket builds:
 From the top, it holds:
 
 - **The headline**: a word for where the Feature stands, such as **Building**, **Waiting on you** or **Pull request**, and one sentence.
+- **The commit** it was written for, once a run has ended on one.
 - **The Tickets**, each built, building or waiting.
 - **The pull request**, once there is one.
 - **The Next step**, when there is something for you to do ([The Next step](signals-and-the-go.md#the-next-step)).
@@ -137,7 +138,15 @@ The note changes as the Build goes:
 | The draft opens | **Pull request**: Nightjar built 2 of 2 Tickets into a draft pull request. |
 | You merge it, and the next run sees it | **[Merged](talk-back.md#merged-the-wait-is-over)**, with a link to the pull request |
 
-When the draft opens, the note gains the pull request's link, and a Next step: review it, and merge it when it is right.
+When the draft opens, the note gains the pull request's link, and a Next step: review it, and merge it when it is right. It also names the commit it was written for:
+
+```text
+**Pull request**: Nightjar built 2 of 2 Tickets into a draft pull request.
+
+Written for `d7c8d4c`. If the pull request has a newer commit, some of this may already be settled.
+```
+
+The note changes only when Nightjar writes it. You or a teammate may push a fix with no run, and the note then still says what it said. Compare its commit with the newest one on the pull request. A **Waiting on you**, **Paused**, **Stopped** or **Pull request** note has this line once the Feature's branch holds a commit.
 
 When Nightjar needs you, the headline says **Waiting on you**, with why and the Next step. But an edit sends no notification. So Nightjar also posts a new comment that says the same, and that one reaches you.
 
@@ -148,6 +157,8 @@ A Build can leave you more than one [step](../the-go.md#when-a-build-leaves-you-
 ```text
 **Waiting on you**: 2 steps, then the Go
 
+Written for `d7c8d4c`. If the pull request has a newer commit, some of this may already be settled.
+
 **Next step**
 
 1. ☐ Pick a Choice: The Review left 1 issue that only you can settle. Act on it on the page · Decision 1
@@ -156,7 +167,7 @@ A Build can leave you more than one [step](../the-go.md#when-a-build-leaves-you-
 
 Each step says why it waits, and has two links:
 
-- **Act on it on the page** opens the Feature's page in [`nightjar ui`](../reference/cli.md#nightjar-ui).
+- **Act on it on the page** opens the Feature's page in [`nightjar ui`](../reference/cli.md#nightjar-ui). The box on top names the first step, and its button takes you to it.
 - The other shows the same thing on your Tracker or pull request: the Review thread, the Decision comment, or the file's change.
 
 Under the list, the note says how to give the Go.

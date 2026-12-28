@@ -21,7 +21,7 @@ import {
 	FEATURE_DIALOG
 } from './ui-feature.js';
 import { noteStepsOf } from './step-ticks.js';
-import { partsOf, standingLine } from './ui-logbook-map.js';
+import { settleHtml } from './ui-logbook-map.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import type { SentReply } from './ui-reply.js';
 import { detailFrom, readFeature } from './ui-tracker.js';
@@ -968,26 +968,6 @@ describe("a hand-back's steps", () => {
 	});
 
 	describe('on the Feature page', () => {
-		const parts = partsOf(
-			{
-				feature: '4',
-				recorded: true,
-				items: [
-					{
-						kind: 'decision',
-						entry: {
-							at: '2026-01-01T10:00:00.000Z',
-							feature: '4',
-							kind: 'buildStarted',
-							by: 'go',
-							branch: 'nightjar/4',
-							workflow: null
-						}
-					}
-				]
-			},
-			null
-		);
 		const reason = 'its Review left issues for a person to settle';
 		const latest = (handBackSteps?: readonly HandBackStep[]): LatestBuild => ({
 			kind: 'build',
@@ -1002,21 +982,13 @@ describe("a hand-back's steps", () => {
 		});
 		const handed: HandedReview = { open: [question], rounds: { used: 2, limit: 2 } };
 		const button = html`<button type="button" class="fact go" data-act="giveGo">Give the Go</button>`;
-		const banner = (
+		const settle = (
 			s?: readonly HandBackStep[],
 			sent: ReadonlyMap<string, SentReply> = new Map()
-		) =>
-			standingLine(parts, latest(s), null, '', '', '', handed, {
-				button,
-				post: '/features/4/reply',
-				sent
-			});
+		) => settleHtml({ ...latest(s), handed }, { button, post: '/features/4/reply', sent });
 
-		it('lists both steps at the top, the question first, each opening where it is acted on, and the Go after them, held', () => {
-			const page = banner(steps);
-			expect(page).toContain(
-				'<strong class="lb-task">Waiting on you: 2 steps, then the Go</strong>'
-			);
+		it('lists both steps in To settle, the question first, each opening where it is acted on, and the Go after them, held', () => {
+			const page = settle(steps);
 			const [review = '', tripwire = ''] =
 				page.split('<ol class="lb-list lb-hsteps"')[1]?.split('<li data-step=').slice(1) ?? [];
 			// the question first, open, with its Choices as the form the page posts
@@ -1049,11 +1021,8 @@ describe("a hand-back's steps", () => {
 			expect(page).not.toContain('data-act="giveGo"');
 		});
 
-		it('ticks the question once its pick is sent, counts down, and offers the Go', () => {
-			const page = banner(steps, picked);
-			expect(page).toContain(
-				'<strong class="lb-task">Waiting on you: 1 step, then the Go</strong>'
-			);
+		it('ticks the question once its pick is sent, and offers the Go', () => {
+			const page = settle(steps, picked);
 			expect(page).toContain('<li data-step="done" data-cause="review">');
 			expect(page).toContain('<span class="lb-st">Done</span>');
 			// the Tripwire, the first still to do, is the one open
@@ -1064,15 +1033,18 @@ describe("a hand-back's steps", () => {
 
 		it('counts a pick read back from the pull request as sent, and holds the Go until the Tripwire has its call', () => {
 			const drawn = (calls: readonly string[]) =>
-				standingLine(parts, latest(steps), null, '', '', '', handed, {
-					button,
-					post: '/features/4/reply',
-					picked: new Set(['q1']),
-					tripwire: '/features/4/tripwire',
-					calls: new Map(
-						calls.map((f) => [f, { call: 'keep', by: 'ann', at: '2026-01-01T11:00:00.000Z' }])
-					)
-				});
+				settleHtml(
+					{ ...latest(steps), handed },
+					{
+						button,
+						post: '/features/4/reply',
+						picked: new Set(['q1']),
+						tripwire: '/features/4/tripwire',
+						calls: new Map(
+							calls.map((f) => [f, { call: 'keep', by: 'ann', at: '2026-01-01T11:00:00.000Z' }])
+						)
+					}
+				);
 			const before = drawn([]);
 			expect(before).toContain('<li data-step="done" data-cause="review">');
 			expect(before).toContain('<span class="lb-st" data-st>Picked on the pull request</span>');
@@ -1080,15 +1052,14 @@ describe("a hand-back's steps", () => {
 				'<button type="button" class="act go-held" disabled>Give the Go</button> <small class="go-why">Keep or undo package.json first</small>'
 			);
 			const after = drawn(['package.json']);
-			expect(after).toContain('<strong class="lb-task">Ready for the Go</strong>');
 			expect(after).toContain('data-act="giveGo"');
 			expect(after).not.toContain('go-held');
 		});
 
 		it('looks as it did before with one step', () => {
-			expect(banner([{ cause: 'review', issues: [0] }])).toBe(banner());
-			expect(banner()).not.toContain('lb-hsteps');
-			expect(banner()).toContain('<strong class="lb-task">Pick a Choice for 1 Open issue</strong>');
+			expect(settle([{ cause: 'review', issues: [0] }])).toBe(settle());
+			expect(settle()).not.toContain('lb-hsteps');
+			expect(settle()).toContain('<strong>Pick a Choice above and send it</strong>');
 		});
 	});
 });

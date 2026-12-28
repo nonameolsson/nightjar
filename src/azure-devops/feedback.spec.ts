@@ -283,6 +283,13 @@ describe('AzureReposCodeHost openPulls', () => {
 		expect(open?.commits.map((c) => c.message)).toEqual([message]);
 	});
 
+	it('gives the head commit, the last one pushed', async () => {
+		const { ado, host } = await world();
+		ado.pushed('factory/1-a', 'c'.repeat(40));
+		const [open] = await host.openPulls('factory/');
+		expect(open?.headCommit).toBe('c'.repeat(40));
+	});
+
 	it('leaves out pull requests of other branches and abandoned ones', async () => {
 		const { ado, host, pull } = await world();
 		ado.pushed('person/fix', 'd'.repeat(40));

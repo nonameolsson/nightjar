@@ -76,6 +76,8 @@ export interface StatusNote {
 	readonly next: NextStep | null;
 	// the Hand-back steps of a Waiting on you note that asks more than one: the note then opens with how many are left and lists each with a box, and its Next step is that list, with the step of `next` that hands the Feature back after it. One step, or none, leaves the note as it is
 	readonly steps?: readonly NoteStep[];
+	// the head of the Feature's branch the run ended on, which the note names under its headline, as a newer commit may have settled what it says; left out where the branch holds no commit of its own. Only the states of `COMMIT_STATES` name it.
+	readonly commit?: string;
 	// oldest first
 	readonly earlier: readonly EarlierRun[];
 	readonly logbook: LogbookPointer;
@@ -94,6 +96,15 @@ export const headline = (
 	zone?: string
 ): string =>
 	`**${STATE_WORDS[state]}**${until === undefined ? '' : ` until ${untilText(until, zone)}`}: ${sentence}`;
+
+// A commit as a person reads it, short as git prints one.
+export const shortCommit = (commit: string): string => commit.slice(0, 7);
+
+// The states a run ends a Feature in that a person's newer commit may settle: Building is still being written, and Merged is settled already.
+const COMMIT_STATES: ReadonlySet<NoteState> = new Set(['waiting', 'paused', 'pull', 'stopped']);
+
+const commitText = (commit: string) =>
+	`Written for \`${shortCommit(commit)}\`. If the pull request has a newer commit, some of this may already be settled.`;
 
 // The Building sentence: which Ticket the run is on, as "Ticket 3 of 5: <title>", and the Try when a Passing fault has the Session run again. `ticket` is null for a Lone issue, which is its own Ticket and has no place in a list. While a Feedback round runs it names the pull request and how many replies the round answers.
 export function buildingSentence(at: {
@@ -361,6 +372,9 @@ export function statusNoteText(note: StatusNote, zone?: string): string {
 	const top =
 		note.state === undefined ? sentence : headline(note.state, sentence, note.until, zone);
 	const lead = [`${STATUS_MARKER}\n${top}${written}${named}${kept}`];
+	if (note.commit !== undefined && note.state !== undefined && COMMIT_STATES.has(note.state)) {
+		lead.push(commitText(note.commit));
+	}
 	if (note.cause !== undefined) lead.push(causeText(note.cause));
 	if (note.faults !== undefined && note.faults.length > 0) {
 		lead.push(note.faults.map((f) => `- ${f}`).join('\n'));

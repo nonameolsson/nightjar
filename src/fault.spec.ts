@@ -90,6 +90,17 @@ describe('BuildFault', () => {
 		expect(fault.session).toBe('session-1');
 		expect(stackOf(fault)).toBe(inner.stack);
 	});
+
+	it("keeps the commit the hand-back's Status note names", () => {
+		const fault = new BuildFault(new Error('the disk is full'), {
+			place: { kind: 'pull' },
+			tickets: [],
+			session: null,
+			pull: null,
+			commit: 'd7c8d4c9f0a1'
+		});
+		expect(fault.commit).toBe('d7c8d4c9f0a1');
+	});
 });
 
 describe('withoutStack', () => {

@@ -21,6 +21,8 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 
 // Modules with behaviour whose change needs no change to their spec, each with the reason. Add one only with a reason a reviewer would accept: a module with its own spec belongs here only when a change to it cannot change what the spec holds (a reworded string, a moved constant). A file that is merely hard to test does not.
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
+	'src/plan-file.ts':
+		'#970 added only the optional `PlanDeps.fingerprint` type, which this module never calls; src/retro.spec.ts and src/survey.spec.ts hold what their ledger lines carry.',
 	'src/azure-devops/api.ts':
 		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
 	'src/azure-devops/code-host.ts':
@@ -56,7 +58,7 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/status.ts':
 		'#462 added only `verify` to the step names status.json’s zod enum takes; no other behaviour changed, and src/build.spec.ts (the Verifier) marks the run building in that step.',
 	'src/spend.ts':
-		'#462 added only `verify` to the BuildStep type and its comment; no behaviour changed, and src/build.spec.ts (the Verifier) holds the cost of its Session.',
+		'#462 added only `verify` to the BuildStep type and its comment; no behaviour changed, and src/build.spec.ts (the Verifier) holds the cost of its Session. #970 added only the `Fingerprint` type and the optional `Entry.fingerprint` that `LogEntry` leaves out, which nothing in this module reads; src/fingerprint.spec.ts holds what one says, src/session-runner.spec.ts that each ledger line carries it, src/ledger.spec.ts and src/ledger.properties.spec.ts that it reads back, an older line as none, and src/cli.run.spec.ts that a real run writes it.',
 	'src/run.ts':
 		'a doc comment above an export, which the package’s Reference shows (scripts/site/reference.spec.ts holds that every export has one), and #462 added only `verify` to the SlotKind type and its KINDS list, so a Slot can say it is in the Verifier; src/run-status.spec.ts and src/ui.spec.ts hold how a Slot’s kind reads.',
 	'src/ui-measures-tab.ts':
@@ -68,8 +70,6 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/workflow.ts':
 		'#1506 added only the optional `FixEnd.ownOnBase` type, which no Step reads; src/fix-rounds.spec.ts holds when the fix rounds set it, and src/build.spec.ts what the draft says of it.',
 	'src/cause.ts':
-		'only the number of ADR 0066 in a comment, when it moved from 0065; scripts/adr.spec.ts holds that a cited ADR exists.',
-	'src/logbook.ts':
 		'only the number of ADR 0066 in a comment, when it moved from 0065; scripts/adr.spec.ts holds that a cited ADR exists.',
 	'src/next-step.ts':
 		'only the number of ADR 0066 in a comment, when it moved from 0065; scripts/adr.spec.ts holds that a cited ADR exists.',

@@ -23,6 +23,7 @@ import {
 	isFeatureBranch,
 	exploreFolder,
 	openScratch,
+	branchHead,
 	branchPushed,
 	evidenceBranchFor,
 	openBaseWorktree,
@@ -1861,6 +1862,16 @@ describe('the git worktree against its remote', () => {
 		expect(await branchPushed(app, local.at.branch, env)).toBe(false);
 	});
 
+	// what the Status note of a Stranded Feature names
+	it("gives the branch's head only when it holds a commit its base does not", async () => {
+		const app = join(repo, 'app');
+		const { branch, tree } = await pushed();
+		expect(await branchHead(app, branch, 'main', env)).toBe(await tree.head());
+		expect(await branchHead(app, 'factory/never-made', 'main', env)).toBeUndefined();
+		const empty = await open(`factory/r${String((n += 1))}-empty`);
+		expect(await branchHead(app, empty.at.branch, 'main', env)).toBeUndefined();
+	});
+
 	it('stays where it is when it is at the remote', async () => {
 		const { tree } = await pushed();
 		const head = await tree.head();
@@ -2102,6 +2113,20 @@ describe('openScratch, the throwaway worktree of an Exploration', () => {
 		expect(existsSync(join(folder, 'left.txt'))).toBe(false);
 		expect(existsSync(join(folder, 'README.md'))).toBe(true);
 		await again.remove();
+	});
+
+	it('leaves nothing when git makes it and then fails, as over a red post-checkout hook', async () => {
+		const folder = exploreFolder(join(repo, 'scratch'), '44');
+		const hook = join(app(), '.git', 'hooks', 'post-checkout');
+		mkdirSync(join(app(), '.git', 'hooks'), { recursive: true });
+		writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+		try {
+			await expect(openScratch(app(), folder, 'main', env)).rejects.toThrow('git worktree');
+		} finally {
+			rmSync(hook);
+		}
+		expect(existsSync(folder)).toBe(false);
+		expect(sh('-C', app(), 'worktree', 'list')).not.toContain(folder);
 	});
 
 	it('keeps its folder apart from every Feature branch folder', () => {

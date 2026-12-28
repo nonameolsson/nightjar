@@ -131,6 +131,7 @@ import {
 	type PauseWork
 } from './limit.js';
 import type { Env } from './git.js';
+import type { Fingerprinter } from './fingerprint.js';
 import { stopSentence, type FixStop } from './fix-stop.js';
 import { noteFor, type Logbook, type Note, type OwedWrite } from './logbook.js';
 import type { Owed } from './owed.js';
@@ -142,7 +143,7 @@ import {
 	withConflictFix,
 	withoutConflictsNotice
 } from './conflicts-section.js';
-import { asClause, endedLine, shortCommit, withEndedLine } from './ended-line.js';
+import { asClause, endedLine, withEndedLine } from './ended-line.js';
 import { RateLimit } from './rate-limit.js';
 import { SecretRefused, spotText, type SecretSpot } from './secret-refused.js';
 import { why } from './say.js';
@@ -265,7 +266,13 @@ import { reviewRound } from './review-round.js';
 import { reviewSection, stillOpen, type ReviewSession } from './review-section.js';
 import { reviewText } from './review-threads.js';
 import { COST_MARK } from './build-cost.js';
-import { sessionFactsOf, type LogEntry, type ModelUsage, type Spend } from './spend.js';
+import {
+	sessionFactsOf,
+	type Fingerprint,
+	type LogEntry,
+	type ModelUsage,
+	type Spend
+} from './spend.js';
 import type { Doing, PauseDetail, StatusReport, TicketProgress } from './status.js';
 import { dollars, idMark } from './view-text.js';
 import {
@@ -276,6 +283,7 @@ import {
 	NOT_BUILT,
 	quotedOutput,
 	readStatusNote,
+	shortCommit,
 	STATE_WORDS,
 	statusNoteText,
 	waitingCommentText,
@@ -470,6 +478,8 @@ export interface Deps {
 	readonly zone?: string;
 	// factory.json's `issueStatus`: true has each Status note written with a state also write the Feature's Standing to the Tracker's own status, on a Tracker with `mirrorStanding` (docs/adr/0043); left out, nothing is mirrored
 	readonly issueStatus?: boolean;
+	// what each ledger line says it ran under (src/fingerprint.ts); left out, a line says nothing
+	readonly fingerprint?: Fingerprinter;
 }
 
 export interface Setup extends WorkflowSettings {
@@ -583,7 +593,24 @@ export interface PausedNote {
 	readonly tickets: readonly NoteTicket[];
 	readonly session: string | null;
 	readonly pull: string | null;
+	// the head of the Feature's branch, left out where it held no commit of its own
+	readonly commit?: string;
 }
+
+// The commit a Status note names: the head of the Feature's branch, undefined while the branch holds no commit of its own. It never throws, as a run may be ending on a fault of git's, and its note is still to write.
+export async function noteCommit(
+	tree: Pick<Worktree, 'ahead' | 'head'>
+): Promise<string | undefined> {
+	try {
+		return (await tree.ahead()) > 0 ? await tree.head() : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+// `of` with the commit it names; as it was where there is none
+const withCommit = <T extends object>(of: T, commit: string | undefined) =>
+	commit === undefined ? of : { ...of, commit };
 
 // A Pause on the daily limit with what it carries: the amount of the limit and its reset, the next local midnight, where the Pause has none (one that has is left as it is). Any other Pause is returned as it is. Its words are not made here: `spoken` makes them.
 const dailySettled = (pause: Pause, now: Date, dailyUsd: number, zone?: string): Pause =>
@@ -841,9 +868,10 @@ export interface Asked {
 	readonly asked: string;
 }
 
-// What a fault that escapes the build names: where the run is now, and what its Status note lists.
+// What a fault that escapes the build names: where the run is now, what its Status note lists, and the commit it names, once the build has a worktree.
 interface Whereabouts {
 	now: () => FaultRun;
+	commit: () => Promise<string | undefined>;
 }
 
 const SETUP: FaultPlace = { kind: 'setup' };
@@ -879,13 +907,15 @@ export async function buildFeature(
 	const feature = await deps.tracker.feature(id);
 	const note = noteFor(deps.logbook, feature.id, deps.now);
 	const where: Whereabouts = {
-		now: () => ({ place: SETUP, tickets: [], session: null, pull: null })
+		now: () => ({ place: SETUP, tickets: [], session: null, pull: null }),
+		commit: () => Promise.resolve(undefined)
 	};
 	try {
 		return await startFeature(deps, setup, feature, note, where, started);
 	} catch (fault) {
-		if (fault instanceof RateLimit) return rateLimited(fault, where.now(), note);
-		throw faultAt(fault, where.now(), note);
+		const run = withCommit(where.now(), await where.commit());
+		if (fault instanceof RateLimit) return rateLimited(fault, run, note);
+		throw faultAt(fault, run, note);
 	}
 }
 
@@ -895,7 +925,7 @@ function rateLimited(limit: RateLimit, run: FaultRun, note: Note): FeatureOutcom
 	return {
 		kind: 'paused',
 		...rateLimitPause(limit),
-		owed: { tickets: run.tickets, session: run.session, pull: run.pull }
+		owed: withCommit({ tickets: run.tickets, session: run.session, pull: run.pull }, run.commit)
 	};
 }
 
@@ -934,7 +964,8 @@ export async function payRateLimit(
 				tickets: owed.tickets,
 				pull: owed.pull === null ? null : { url: owed.pull },
 				next: pausedStep(true),
-				session: owed.session
+				session: owed.session,
+				...(owed.commit === undefined ? {} : { commit: owed.commit })
 			}
 		},
 		note
@@ -1035,10 +1066,10 @@ async function startFeature(
 			setup.signals
 		);
 	// a merged branch that cannot take its base in is out of reach too, with its own words and Next step
-	const mergedClashStop = (why: string, pull: MergedPull, onto: string) =>
+	const mergedClashStop = (why: string, pull: MergedPull, onto: string, tree: Worktree) =>
 		needsInfoStop(
 			deps,
-			{ feature, note, tickets, built: new Set() },
+			{ feature, note, tickets, built: new Set(), tree },
 			why,
 			'outOfReach',
 			{ text: mergedClashDetail(pull, onto) },
@@ -1077,6 +1108,7 @@ async function startFeature(
 		setup.env,
 		(line) => deps.say(`${hash(id)}: ${line}`)
 	);
+	where.commit = () => noteCommit(tree);
 	// whether the build put a guarded file back, as a commit no check has seen yet
 	let undone = false;
 	// what had merged before this build, so a merge it finds at its end is one a person made while it ran
@@ -1089,7 +1121,12 @@ async function startFeature(
 		const caught = await catchUpMerged(deps, tree, id, note, mergedBefore[0]);
 		// a Go on a branch whose pull request merged, and which cannot take its base in, is handed back before any setup, Preflight or Session: the branch holds work the base has, and a Conflict fix cannot help
 		if (started === undefined && caught?.end === 'conflicts') {
-			return mergedClashStop(mergedClash(tree.at.base, 'catch-up'), caught.pull, tree.at.base);
+			return mergedClashStop(
+				mergedClash(tree.at.base, 'catch-up'),
+				caught.pull,
+				tree.at.base,
+				tree
+			);
 		}
 		undone = await undoTripwires(deps, tree, id, note);
 		// a build that a request for changes starts, with no Go, is a revisit pass: it merges no base (docs/adr/0034)
@@ -1098,7 +1135,7 @@ async function startFeature(
 			const pending = caught?.pending === true;
 			const merged = await baseMerge(deps, tree, id, note, pending);
 			if (caught !== null && pending && merged === 'conflicts') {
-				return mergedClashStop(mergedClash(tree.at.base, 'merge'), caught.pull, tree.at.base);
+				return mergedClashStop(mergedClash(tree.at.base, 'merge'), caught.pull, tree.at.base, tree);
 			}
 		}
 	}
@@ -1135,7 +1172,7 @@ async function startFeature(
 		// setup is the machine's: no Session ran, and the code is not to blame
 		return needsInfoStop(
 			deps,
-			{ feature, note, tickets, built },
+			{ feature, note, tickets, built, tree },
 			why,
 			'machine',
 			{
@@ -1150,7 +1187,9 @@ async function startFeature(
 		merged: new Set(mergedBefore.map((m) => m.mergeCommit)),
 		pull: openBefore,
 		closed: standing.closed === true,
-		head: await tree.head()
+		head: await tree.head(),
+		// read once the worktree has fetched the base branch
+		fingerprint: await deps.fingerprint?.(workflow)
 	};
 	const run = new FeatureRun(
 		deps,
@@ -1384,6 +1423,8 @@ async function needsInfoStop(
 		readonly note: Note;
 		readonly tickets: readonly Ticket[];
 		readonly built: ReadonlySet<ItemId>;
+		// left out on a stop before the worktree is opened, whose Status note names no commit
+		readonly tree?: Worktree;
 	},
 	why: string,
 	cause: Cause,
@@ -1391,11 +1432,12 @@ async function needsInfoStop(
 	names: SignalNames,
 	step?: NextStep
 ): Promise<FeatureOutcome> {
-	const { feature, note, tickets, built } = of;
+	const { feature, note, tickets, built, tree } = of;
 	const id = feature.id;
 	const next = step ?? featureStopStep(names);
 	deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next, cause });
 	note({ kind: 'handed', to: 'needsInfo', why, cause });
+	const commit = tree === undefined ? undefined : await noteCommit(tree);
 	const asking: Asking = {
 		ask: {
 			sentence: `Nightjar built nothing: ${why}.`,
@@ -1405,7 +1447,8 @@ async function needsInfoStop(
 		},
 		cause,
 		tickets: noteTickets(feature, tickets, built),
-		session: null
+		session: null,
+		...(commit === undefined ? {} : { commit })
 	};
 	await letGo(deps, feature, handedEnd(deps.tracker, id, 'needsInfo', asking), note);
 	return { kind: 'nothing', waiting: waiting(tickets, built) };
@@ -1551,11 +1594,22 @@ interface Asking {
 	readonly faults?: readonly string[];
 	// the Hand-back steps its note lists, when there is more than one
 	readonly steps?: readonly NoteStep[];
+	// the commit its note names, as `StatusNote.commit`
+	readonly commit?: string;
 }
 
-// The Status note of a Feature that needs a person: Waiting on you, with the same sentence and Next step as the comment that asked, and its Cause.
-const waitingNote = ({ ask, cause, tickets, session, faults, steps }: Asking): NoteWrite => ({
+// The Status note of a Feature that needs a person: Waiting on you, with the same sentence and Next step as the comment that asked, its Cause and the commit it was written for.
+const waitingNote = ({
+	ask,
+	cause,
+	tickets,
+	session,
+	faults,
+	steps,
+	commit
+}: Asking): NoteWrite => ({
 	state: 'waiting',
+	...(commit === undefined ? {} : { commit }),
 	sentence: ask.sentence,
 	cause,
 	...(faults === undefined ? {} : { faults }),
@@ -2081,6 +2135,7 @@ interface AtStart {
 	readonly pull: Pull | null;
 	readonly closed: boolean;
 	readonly head: string;
+	readonly fingerprint: Fingerprint | undefined;
 }
 
 // What a person did while the build ran that leaves no draft for it to open: its pull request merged, or the Feature closed with no pull request open.
@@ -2176,7 +2231,12 @@ class FeatureRun {
 		this.startedAt = deps.now();
 		this.ledger = ledgerWriter(
 			{ now: deps.now, record: (e) => deps.spend.record(e) },
-			{ repo: setup.repo, feature: feature.id, branch: tree.at.branch }
+			{
+				repo: setup.repo,
+				feature: feature.id,
+				branch: tree.at.branch,
+				fingerprint: atStart.fingerprint
+			}
 		);
 		this.note = noteFor(deps.logbook, feature.id, deps.now);
 		this.signals = signalsOf(deps.tracker, feature.id, this.note);
@@ -2192,9 +2252,11 @@ class FeatureRun {
 		return stoppedFromFleet(this.setup.signal);
 	}
 
-	// The run ends on its Feature: the end written, working off last, each Signal in the Logbook.
-	private letGo(end: FeatureEnd, o?: LetGoOptions): Promise<LetGoFailure[]> {
-		return letGo(this.deps, this.feature, end, this.note, o);
+	// The run ends on its Feature: the end written, its Status note naming the commit the run ended on, working off last, each Signal in the Logbook.
+	private async letGo(end: FeatureEnd, o?: LetGoOptions): Promise<LetGoFailure[]> {
+		const named =
+			end.note === null ? end : { ...end, note: withCommit(end.note, await noteCommit(this.tree)) };
+		return letGo(this.deps, this.feature, named, this.note, o);
 	}
 
 	// Where the run is and what its Status note lists, for a fault that escapes it.
@@ -2957,7 +3019,7 @@ class FeatureRun {
 	// The Ticket carries the working Signal from just before its build Session starts until it ends any way: built, handed back, paused or stopped.
 	private async buildTicket(ticket: Ticket): Promise<Step> {
 		this.place = { kind: 'ticket', ticket: ticket.id };
-		this.note({ kind: 'ticketStarted', ticket: ticket.id });
+		this.note({ kind: 'ticketStarted', ticket: ticket.id, title: ticket.title });
 		const before = await this.tree.head();
 		const faults = ticketFaults(ticket.body);
 		const takes = faults.length === 0 ? takesOfTicket(ticket, this.workflow?.workflow) : null;
@@ -5418,6 +5480,8 @@ type PullFixRound = RoundEnd<PullFixOutcome>;
 interface Where {
 	run: FaultRun;
 	note: Note | null;
+	// the commit a fault's Status note names, once the fix has a worktree
+	commit?: () => Promise<string | undefined>;
 }
 
 // One fix of a revisit pass; a fault that escapes it is thrown as a BuildFault that names the fix, and its round once counted. A Rate limit is no fault: the fix ends as a pause, with no give-up mark, no Signal and no attempt branch, so the draft is taken again once the limit lifts and the round does not count against the pass's rounds.
@@ -5441,7 +5505,7 @@ async function revisiting<O>(
 			}
 			return { kind: 'paused', ...rateLimitPause(fault) };
 		}
-		throw faultAt(fault, where.run, where.note);
+		throw faultAt(fault, withCommit(where.run, await where.commit?.()), where.note);
 	}
 }
 
@@ -5523,7 +5587,10 @@ async function fixRedDraft(
 		session: last
 	});
 	// a push that faulted ends the round as any fault does: in the Logbook with its stack, naming the round for the hand-back
-	if (got.kind === 'faulted') return { ...got, fault: faultAt(got.fault, where.run, note) };
+	if (got.kind === 'faulted') {
+		const run = withCommit(where.run, await noteCommit(tree));
+		return { ...got, fault: faultAt(got.fault, run, note) };
+	}
 	// every round that ran says so in the body, the one that gave up too; a Conflicts notice an earlier version wrote goes, as the Code host's page says whether the draft conflicts
 	const ran = (r: Pick<PullRound, 'outcome' | 'summary' | 'usd'>) =>
 		withoutConflictsNotice(withPullRound(draft.body, { round, failed: draft.checks.failed, ...r }));
@@ -5590,16 +5657,18 @@ async function revisitLetGo(
 	deps: Pick<Deps, 'tracker'>,
 	setup: Pick<Setup, 'signals'>,
 	feature: Feature,
-	tree: Pick<Worktree, 'at' | 'built'>,
+	tree: Pick<Worktree, 'at' | 'built' | 'ahead' | 'head'>,
 	got: RoundEnd<RevisitOutcome<object, object>>
 ): Promise<FeatureEnd> {
 	if (got.kind !== 'diverged') return { signal: null, note: null };
 	if (got.secret !== undefined) {
+		const commit = await noteCommit(tree);
 		return handedEnd(deps.tracker, feature.id, 'human', {
 			ask: secretFoundAsk(setup.signals, tree.at.branch, got.side, got.secret, got.pull.url),
 			cause: 'secretFound',
 			tickets: noteTickets(feature, await deps.tracker.tickets(feature.id), await tree.built()),
-			session: null
+			session: null,
+			...(commit === undefined ? {} : { commit })
 		});
 	}
 	return {
@@ -5665,7 +5734,7 @@ interface HandingOver {
 	readonly built: ReadonlySet<ItemId>;
 	// the Session the round ran in, when one did
 	readonly session: string | null;
-	// the commit the branch is at as the pass hands it over, which the body's first line names
+	// the commit the branch is at as the pass hands it over, which the body's first line and the Status note name
 	readonly head: string;
 }
 
@@ -5735,7 +5804,8 @@ async function handOver(
 		},
 		cause,
 		tickets: noteTickets(feature, tickets, of.built),
-		session: of.session
+		session: of.session,
+		commit: of.head
 	};
 	await letGo(deps, feature, handedEnd(deps.tracker, feature.id, 'human', asking), note);
 	deps.say(`${hash(feature.id)}: handed to a person, ${why}`);
@@ -5958,6 +6028,7 @@ async function openRevisit(
 		setup.env,
 		(line) => deps.say(`${hash(feature.id)}: ${line}`)
 	);
+	where.commit = () => noteCommit(tree);
 	if (!(await tree.toRemote())) {
 		return leftAlone(deps, draft.pull, 'its branch here holds commits the Code host lacks');
 	}
@@ -6014,9 +6085,11 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 	const show = buildingOf(feature, deps.now);
 	// the Session the round is in: once its own ran, the one its last Try ran under, which its fix rounds resume and its commit names
 	let session = o.session;
+	const chosen = chooseWorkflow(setup, feature.body);
+	const fingerprint = await deps.fingerprint?.(chosen.kind === 'workflow' ? chosen : null);
 	const ledger = ledgerWriter(
 		{ now: deps.now, record: (e) => deps.spend.record(e) },
-		{ repo: setup.repo, feature: feature.id, branch: tree.at.branch }
+		{ repo: setup.repo, feature: feature.id, branch: tree.at.branch, fingerprint }
 	);
 	const building = (id: string, attempt = 1) => {
 		ledger.started();
@@ -6354,7 +6427,10 @@ async function resolveConflicting(
 	// the Session the fix ended in: its last Try's
 	const last = where.run.session ?? session;
 	// a push that faulted ends the fix as any fault does: in the Logbook with its stack, naming the fix for the hand-back
-	if (got.kind === 'faulted') return { ...got, fault: faultAt(got.fault, where.run, note) };
+	if (got.kind === 'faulted') {
+		const run = withCommit(where.run, await noteCommit(tree));
+		return { ...got, fault: faultAt(got.fault, run, note) };
+	}
 	// every Conflict fix that ran says so in the body, the one that gave up too
 	const ran = (f: Pick<ConflictFix, 'outcome' | 'summary' | 'files' | 'usd'>) =>
 		withConflictFix(draft.body, { round, ...f });

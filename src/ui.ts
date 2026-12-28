@@ -14,6 +14,7 @@ import { inProject, namesRepo, repoOfItem, sameRepo } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
 import { DEFAULT_REVIEW_FIX_ROUNDS, loadConfig, publishOn } from './config.js';
 import {
+	buildsIn,
 	checkCommands,
 	featureTotals,
 	isSessionId,
@@ -40,7 +41,7 @@ import {
 	reviewOutcome
 } from './logbook-text.js';
 import { AXIS_NAMES } from './prompt.js';
-import { firstOpenIssueLine } from './review-choices.js';
+import { firstOpenIssueLine, handedForReview } from './review-choices.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
 import {
 	escape,
@@ -78,12 +79,14 @@ import {
 } from './ui-trail.js';
 import { FIRST_VIEW, VIEWS, viewOf, type View } from './ui-views.js';
 import {
+	aliveOf,
 	buildOpenings,
 	handedForConflict,
 	queuedOnly,
 	readBuilds,
 	type Build,
-	type BuildState
+	type BuildState,
+	type LatestBuild
 } from './builds.js';
 import type { EndedIn } from './ended-in.js';
 import { capsOf } from './session-cap.js';
@@ -337,13 +340,14 @@ import { PULL_NOT_READ, type Asks, type Placed } from './ui-reasons.js';
 import { STATE_WORDS, untilText } from './status-note.js';
 import {
 	aboutCard,
+	buildsCard,
 	callsOf,
+	partIdOf,
 	partsOf,
 	runCard,
 	stateIcon,
-	standingLine,
-	mergedLine,
-	conflictGoneLine,
+	settledOf,
+	settleHtml,
 	withMerge,
 	yoursHtml,
 	standingOf as partStandingOf,
@@ -351,6 +355,10 @@ import {
 	type GoAction,
 	type EntriesHtml
 } from './ui-logbook-map.js';
+import { featureSummary } from './feature-summary.js';
+import { summaryHtml, ticketsKnown } from './ui-logbook-summary.js';
+import { statusHtml, type StatusParts } from './ui-logbook-status.js';
+import { tabsHtml, TABS_SCRIPT, type LogbookTab } from './ui-logbook-tabs.js';
 import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
 import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
 import { MAP_SCRIPT, progressRing } from './ui-map.js';
@@ -399,6 +407,7 @@ import { compareHtml, compareTimeline } from './ui-compare.js';
 import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
 import { CHANGELOG_PATH, changelogMain, shippedChangelog } from './ui-changelog.js';
 import {
+	goingRun,
 	PERSON_SETTINGS_PATH,
 	SETTINGS_MOST,
 	SETTINGS_PATH,
@@ -406,9 +415,16 @@ import {
 	settingsAnswer,
 	settingLink,
 	settingPath,
-	settingsMain,
-	throughAllowHost
+	settingsMain
 } from './ui-settings.js';
+import { throughAllowHost } from './ui-settings-parts.js';
+import {
+	REPO_SETTINGS_MOST,
+	REPO_SETTINGS_PATH,
+	repoSettingsAnswer,
+	type RepoState
+} from './ui-repo-settings.js';
+import { SettingsPulls, type SettingsHost, type SettingsStand } from './repo-settings.js';
 import { lookAnswer } from './ui-look.js';
 import { packageVersion, VERSION_FUNCTIONS } from './version.js';
 import * as docsSearch from './handbook/search.js';
@@ -432,6 +448,8 @@ import {
 // declared beside the Status note's links to the page (src/step-ticks.ts), which name it
 export { UI_PORT };
 const HOST = '127.0.0.1';
+// how long the Settings page waits for the Code host and origin to say how the settings pull requests stand, before it is drawn as they last stood
+const SETTINGS_PULL_WAIT_MS = 4000;
 
 // What lets the browser install the page as an app (`ui-app.ts`), and the colour of that window's bar in each scheme
 // The switches' script runs here, in the head, so a held theme or look is set before the body is drawn (src/browser/theme.ts)
@@ -482,14 +500,18 @@ export interface UiOptions {
 	readonly limits?: () => FleetLimits;
 	// what Give the Go and Take over put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
 	readonly signals?: () => Promise<SignalWriter>;
-	// what a person's pick on one of their Open issues is posted with, as their reply on the pull request (docs/adr/0054), else why the Code host cannot; left out, the banner only links where to reply and the page posts nothing
+	// what a person's pick on one of their Open issues is posted with, as their reply on the pull request (docs/adr/0054), else why the Code host cannot; left out, the To settle tab only links where to reply and the page posts nothing
 	readonly replies?: () => Promise<ReplyPoster | string>;
 	// what the page ticks a Hand-back step in the Feature's Status note with, once a person's pick or Keep or Undo is recorded (docs/adr/0066); left out, the page leaves the note to `--watch`
 	readonly notes?: () => Promise<Ticking['tracker']>;
 	// what the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets with, as `nightjar create` does, with no Signal; else why the Tracker cannot make one, which each card says in place of its button. Opened as the page starts and when the person presses it; left out, the tab draws no button and the page makes no Feature
 	readonly features?: () => Promise<FeatureMaker | string>;
+	// what a save of Repo settings on the Settings page pushes and opens its draft pull request with (docs/adr/0067), and what says whether one is open; left out, Repo settings are read-only
+	readonly repoSettings?: () => Promise<SettingsHost>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
 	readonly stopWaitMs?: number;
+	// how long the Settings page waits for the Code host and origin before it is drawn as they last stood; 4 seconds unless a spec passes its own
+	readonly settingsWaitMs?: number;
 	// the Sweeps and what their Features' pull requests stand at (docs/adr/0023), read with the Tracker every minute and shown as grids on the Fleet; left out, the Fleet has none
 	readonly sweeps?: () => Promise<readonly SweepRead[]>;
 }
@@ -2726,7 +2748,7 @@ const POINT_SAID = {
 	afterAllTickets: 'after all Tickets'
 } as const;
 
-// The Feature's Workflow in the drawer's Building now, under its Tickets, and on the Logbook page's side card: one line per Step in the order a build runs them (those after each Ticket, then those after all), each led by the card's mark, with when it runs and how it stands in words. Nothing with no Workflow.
+// The Feature's Workflow in the drawer's Building now, under its Tickets, and in the Logbook page's Details tab: one line per Step in the order a build runs them (those after each Ticket, then those after all), each led by the card's mark, with when it runs and how it stands in words. Nothing with no Workflow.
 function workflowList(
 	workflow: WorkflowShown | undefined,
 	stands: (step: WorkflowShown['steps'][number]) => StepStands,
@@ -2909,7 +2931,7 @@ function moveFacts(
 	];
 }
 
-// What the person has done on a hand-back's steps, as the Feature page's banner takes it: the picks and calls the page knows, and where a press of Keep this change or Undo it posts
+// What the person has done on a hand-back's steps, as the Feature page takes it: the picks and calls the page knows, and where a press of Keep this change or Undo it posts
 const actsOn = (card: FeatureCard, settled: Settled | undefined, links: Links): GoAction => ({
 	...(settled?.picked == null ? {} : { picked: settled.picked }),
 	...(settled?.calls === undefined ? {} : { calls: settled.calls }),
@@ -3681,20 +3703,14 @@ function remedyText(card: WaitingCard, u: Unblock | null): string {
 		: 'Nightjar reached something only a person can do: do it, then give the Go again.';
 }
 
-// The actions the Board's Waiting card gives a Feature, by its Cause, for its Logbook page's Waiting on you line, where no drawer opens; none where it has none (a Tracker not read)
-export function answerOf(
-	feature: string,
-	view: FactoryView,
-	links: Links,
-	tracker?: TrackerLists
-): Html {
-	const card = waitingCardOf(feature, view, tracker);
-	if (card === undefined) return html``;
-	const at = { opens: false, ...(card.pull === undefined ? {} : { pull: card.pull.url }) };
-	return waitingAction(card, unblock(card, links), links, at);
+// The Feature or Ticket whose question or fix waits on the Tracker, for the Logbook page's status box: the one the Board's card sends to, and nothing where the page cannot link to it
+function asksAt(card: WaitingCard, links: Links): StatusParts['asks'] {
+	const id = unblock(card, links)?.target ?? card.id;
+	const url = links.issue(id);
+	return url === null ? undefined : { id, url, name: onTracker(links) };
 }
 
-// The Feature on the Tracker, for the banner's Give the Go where the page writes nothing: nothing where the Tracker has no page for it
+// The Feature on the Tracker, for the Logbook page's Give the Go where the page writes nothing: nothing where the Tracker has no page for it
 const trackerOf = (feature: string, links: Links): GoAction => {
 	const url = links.issue(feature);
 	return url === null || links.tracker === null ? {} : { tracker: { url, name: links.tracker } };
@@ -3707,13 +3723,6 @@ function waitingCardOf(
 	tracker?: TrackerLists
 ): WaitingCard | undefined {
 	return features(view, listsOf(view, tracker, false)).waiting.find((c) => c.id === feature);
-}
-
-// What a Stranded Feature's Logbook page says of it: the sentence its Board card says, and the last thing the run that took it recorded; nothing for a Feature that is not Stranded
-function strandedLine(feature: string, view: FactoryView, tracker?: TrackerLists): Html {
-	const card = waitingCardOf(feature, view, tracker);
-	if (card?.answer?.stranded === undefined) return html``;
-	return escape(waitingSaid(card, ': '));
 }
 
 // The label of a waiting Feature: a button that opens the steps to unblock it, when the page knows them
@@ -5361,7 +5370,7 @@ function shell(
 	{
 		events = null,
 		// a live Logbook page takes its content with these; a page with no events runs only the ones it names
-		scripts = events === null ? [] : [MORPH_SCRIPT, LOGBOOK_SCRIPT, MAP_SCRIPT],
+		scripts = events === null ? [] : [MORPH_SCRIPT, LOGBOOK_SCRIPT, MAP_SCRIPT, TABS_SCRIPT],
 		place = 'none',
 		actions = '',
 		trail = '',
@@ -6017,7 +6026,8 @@ function logbookDecision(
 	ended?: EndedIn
 ): Html {
 	const said = decisionText(entry, links.signals);
-	let line = withCode(said.line);
+	// a Ticket's title is a person's text, so a backtick in it stays a backtick
+	let line = entry.kind === 'ticketStarted' ? escape(said.line) : withCode(said.line);
 	// the draft's address as a link, where the line names it
 	const at = entry.kind === 'pullOpened' && safeUrl(entry.url) ? said.line.indexOf(entry.url) : -1;
 	if (entry.kind === 'pullOpened' && at !== -1) {
@@ -6035,7 +6045,8 @@ function logbookDecision(
 			html`<pre>${escape(said.more.text)}</pre>`
 		);
 	}
-	const anchor = build === undefined ? html`` : html` id="${buildAnchor(build)}"`;
+	// a link to a Build brings the focus here, from the Details tab's list of Builds too
+	const anchor = build === undefined ? html`` : html` id="${buildAnchor(build)}" tabindex="-1"`;
 	const failed = partStandingOf(entry)?.state === 'failed' ? ' failed' : '';
 	const where =
 		ended === undefined
@@ -6051,13 +6062,39 @@ function liveBuild(view: FactoryView, feature: string): Building | null {
 	return doing;
 }
 
-const entriesText = (count: number) => (count === 1 ? html`1 entry` : html`${count} entries`);
-
 // The build of the Feature in flight, at the end of its Logbook, as the ledger has no line for its Session yet
 function buildingNow(view: FactoryView, feature: string, from?: View): Html {
 	const doing = liveBuild(view, feature);
 	if (doing === null) return html``;
 	return html`<li class="live"><p><span class="label">Building now</span> ${stepLine(doing)} ${sessionLink(doing.session, undefined, false, from)}</p></li>`;
+}
+
+// The Fleet's Give the Go on the Feature's own page, whose second press asks, where a Go now would miss what comes before it, whether that is done
+function goButton(
+	feature: string,
+	last: LatestBuild | undefined,
+	sent: ReadonlyMap<string, SentReply>,
+	read: OpenFact | undefined
+): Html | '' {
+	// a Go before the person's reply only raises their issue again
+	const unanswered = last?.handed?.open?.some(
+		(i) =>
+			i.fix === 'person' &&
+			(i.question === undefined ||
+				(!sent.has(i.question) && read?.picked?.includes(i.question) !== true))
+	);
+	// a Tripwire has its two calls on this page, so its Go asks nothing more
+	const [step, ...more] = last?.handBackSteps ?? [];
+	const held =
+		step === undefined || more.length > 0 || step.cause === 'tripwire'
+			? undefined
+			: GO_ASKS[step.cause];
+	return sessionActionsHtml(
+		feature,
+		['giveGo'],
+		handedForReview(last?.reason ?? null, last?.handed ?? null),
+		unanswered === true ? GO_BEFORE_REPLY : held
+	);
 }
 
 // What the Logbook page shows, which each event brings again while the Feature builds.
@@ -6068,13 +6105,13 @@ export function logbookMain(
 	summaryOf: (session: LoggedSession) => SessionView['lines'] = sessionSummary,
 	// the Tracker's lists: its last read names a Feature .factory/ has no title for
 	tracker?: TrackerLists,
-	// the Fleet's actions offered on the Feature's latest Build now: Give the Go is the banner's one button where it is among them; left out, the page writes nothing to the Tracker, and the banner has no button
+	// the Fleet's actions offered on the Feature's latest Build now: the page draws Give the Go where it is among them; left out, the page writes nothing to the Tracker and links to the Feature there
 	actions?: readonly FleetAction[],
-	// the pull requests as the Code host's last read left them: the banner of a Feature handed back for its Review says from it whether the draft conflicts, and whether its branch moved
+	// the pull requests as the Code host's last read left them: whether the draft conflicts, whether its Pull checks are red, and whether its branch moved since a hand-back
 	code?: PullsView,
-	// the Feature has the Go, as the Fleet's last read of the Tracker says: the banner then offers no Give the Go and says the next run builds it
+	// the Feature has the Go, as the Fleet's last read of the Tracker says: the page then offers no Give the Go and says the next run builds it
 	goOn = false,
-	// the page posts a person's pick on their Open issues as their reply (docs/adr/0054): the banner draws each one's Choices as a form
+	// the page posts a person's pick on their Open issues as their reply (docs/adr/0054): To settle draws each one's Choices as a form
 	canReply = false,
 	// the replies the page posted on the Feature's Open issues, by question (`.factory/replies.json`), so the form says what it sent
 	sent: ReadonlyMap<string, SentReply> = new Map(),
@@ -6086,7 +6123,7 @@ export function logbookMain(
 	// a merged Feature is on none of the Tracker's lists: its pull request names it, as the Board does
 	const title = featureTitles(view, tracker?.last ?? null, code).get(book.feature);
 	const sessions = sessionsOfItems(book.items);
-	// a Session's summary shows in its part under the map and in the whole list, read once
+	// a Session's summary shows in its part on the Map tab and in the Entries tab, read once
 	const summaries = new Map<LoggedSession, SessionView['lines']>();
 	const summary = (session: LoggedSession) => {
 		const had = summaries.get(session) ?? summaryOf(session);
@@ -6099,7 +6136,7 @@ export function logbookMain(
 			(entry, i) => [entry, i + 1]
 		)
 	);
-	// only the whole list holds the anchors, as a part's entries show the same decisions again
+	// only the Entries tab holds the anchors, as a part's entries show the same decisions again
 	const itemHtml = (item: LogbookView['items'][number], key: string, anchored = false) => {
 		if (item.kind === 'session')
 			return logbookSession(item.session, key, links, summary(item.session));
@@ -6115,7 +6152,7 @@ export function logbookMain(
 	const items = joinHtml(book.items.map((item, i) => itemHtml(item, html`i${i}`, true)));
 	const doing = liveBuild(view, book.feature);
 	const live = buildingNow(view, book.feature, links.from);
-	let note: Html | '' = '';
+	let note = html``;
 	if (book.items.length === 0 && live === '') {
 		// with no title either, the page has never heard of the Feature: a wrong number, more often than one yet to be built
 		note =
@@ -6125,12 +6162,13 @@ export function logbookMain(
 	} else if (book.items.length > 0 && !book.recorded) {
 		note = html`<p class="empty note">Builds before the Logbook did not record Nightjar's decisions, so this shows the Feature's Sessions only.</p>`;
 	}
-	// a gap in the history is never silent: shown up top, not in the folded list
+	// a gap in the history is never silent: shown up top, not in the list
 	const lost =
 		book.unreadable !== undefined && book.unreadable > 0
 			? html`<p class="empty note">${book.unreadable} Logbook ${book.unreadable === 1 ? 'line' : 'lines'} unreadable</p>`
 			: html``;
 	const list = joinHtml([items, live]);
+	const parts = partsOf(book, doing, fixRounds);
 	// with nothing recorded and nothing building, a count of nothing says no more than the note
 	const head =
 		// the Feature leads by its id, which links to it on the Tracker, and its title, as the Board names it; the trail above says the page is its Logbook
@@ -6138,9 +6176,9 @@ export function logbookMain(
 			html`<header><h1>${title === undefined ? idHtml(book.feature, links) : html`<b>${idHtml(book.feature, links)}</b> ${escape(title)}`}</h1></header>`,
 			book.items.length === 0 && live === ''
 				? html``
-				: html`<p class="meta">${countText(sessions, doing !== null)}</p>`
+				: // the cost is the Summary's figure and Details', so the line has it only where neither is drawn
+					html`<p class="meta">${countText(sessions, doing !== null, parts.length === 0)}</p>`
 		]);
-	const parts = partsOf(book, doing, fixRounds);
 	if (parts.length === 0) {
 		return html`${head}${lost}${note}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`;
 	}
@@ -6163,7 +6201,7 @@ export function logbookMain(
 				};
 	// the Code host says the pull request merged: the Board stands the Feature in Merged, and the page leads with it, whatever the last build left
 	const settled = pullUrl == null ? undefined : code?.cache?.settled[pullUrl];
-	// the person's calls on the Tripwires of the hand-back the banner shows, and where the page posts one
+	// the person's calls on the Tripwires of the last hand-back, and where the page posts one
 	const calls = {
 		calls: callsOf(book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []))),
 		...(canCall && actions !== undefined
@@ -6178,105 +6216,149 @@ export function logbookMain(
 			? { url: pullUrl, at: settled.at }
 			: null;
 	const latest = view.latest?.get(book.feature);
-	// the pull request, where the Code host has since said it no longer has the merge conflict the latest Build was handed back for
+	// the Code host has since said the pull request no longer has the merge conflict the latest Build was handed back for
 	const conflictGone =
 		doing === null &&
 		latest !== undefined &&
 		handedForConflict(latest) &&
-		mergesSince(read, code, latest.endedAt)
-			? read
-			: undefined;
-	const standing =
-		merged !== null
-			? mergedLine(
-					merged,
-					view.latest?.get(book.feature) ?? null,
-					view.latest?.get(book.feature)?.handed ?? null
-				)
-			: conflictGone !== undefined
-				? conflictGoneLine(conflictGone.url)
-				: standingLine(
-						parts,
-						view.latest?.get(book.feature) ?? null,
-						doing === null
-							? null
-							: html`${stepLine(doing)} ${sessionLink(doing.session, undefined, false, links.from)}`,
-						doing === null ? html`` : ticketsRing(doing.tickets ?? []),
-						answerOf(book.feature, view, links, tracker),
-						strandedLine(book.feature, view, tracker),
-						view.latest?.get(book.feature)?.handed ?? null,
-						actions === undefined
-							? // a page that cannot write to the Tracker points to the Feature there, where the Go is given
-								{ ...trackerOf(book.feature, links), ...calls, ...picks }
-							: {
-									...calls,
-									...picks,
-									button:
-										actions.includes('giveGo') && !goOn
-											? sessionActionsHtml(
-													book.feature,
-													['giveGo'],
-													true,
-													// a Go before the person's reply only raises their issue again, so its second press asks whether they replied
-													view.latest
-														?.get(book.feature)
-														?.handed?.open?.some(
-															(i) =>
-																i.fix === 'person' &&
-																(i.question === undefined ||
-																	(!sent.has(i.question) &&
-																		read?.picked?.includes(i.question) !== true))
-														) === true
-														? GO_BEFORE_REPLY
-														: undefined
-												)
-											: '',
-									on: goOn,
-									// a `--watch` run, waiting or building, starts a Feedback round by itself once each person's issue has its pick
-									watching: ['idle', 'watching'].includes(runState(view)),
-									...(canReply
-										? { post: `/features/${encodeURIComponent(book.feature)}/reply`, sent }
-										: {}),
-									result: SESSION_ACTION_RESULT
-								},
-						draftRead
-					);
+		mergesSince(read, code, latest.endedAt);
+	const folded = buildsIn(book, doing === null ? null : aliveOf(doing));
+	const last = folded.at(-1);
+	const card = waitingCardOf(book.feature, view, tracker);
+	const { tracker: onIt } = trackerOf(book.feature, links);
+	const go: GoAction =
+		actions === undefined
+			? // a page that cannot write to the Tracker points to the Feature there, where the Go is given
+				{ ...(onIt === undefined ? {} : { tracker: onIt }), ...calls, ...picks }
+			: {
+					...calls,
+					...picks,
+					button:
+						actions.includes('giveGo') && !goOn ? goButton(book.feature, last, sent, read) : '',
+					on: goOn,
+					// a `--watch` run, waiting or building, starts a Feedback round by itself once each person's issue has its pick
+					watching: ['idle', 'watching'].includes(runState(view)),
+					...(canReply
+						? { post: `/features/${encodeURIComponent(book.feature)}/reply`, sent }
+						: {}),
+					result: SESSION_ACTION_RESULT
+				};
+	const asks = card === undefined ? undefined : asksAt(card, links);
+	const about = aboutCard(
+		book,
+		stampHtml,
+		doing !== null,
+		stepsNow(book, doing, stepsEndedOf(view, book.feature)),
+		joinHtml(
+			pullBits(
+				read === undefined
+					? undefined
+					: {
+							...(read.checks === undefined ? {} : { checks: read.checks }),
+							...(read.conflict === true ? { conflict: true } : {}),
+							...(read.changes === true ? { changes: true } : {})
+						},
+				true
+			).map((b) => b.html),
+			html` `
+		),
+		folded.length > 0
+	);
+	const builds = buildsCard(folded);
+	const { waiting = [], queue = [] } = tracker?.last ?? {};
+	const { status, ...story } = featureSummary({
+		builds: folded,
+		entries: book.record?.entries ?? [],
+		lines: book.record?.lines ?? [],
+		merged: merged !== null,
+		...(doing === null ? {} : { live: doing }),
+		unreadable: book.unreadable,
+		...ticketsKnown(book.feature, title, view, [...waiting, ...queue]),
+		page: {
+			conflictGone,
+			stranded: card?.answer?.stranded === undefined ? undefined : waitingSaid(card, ': '),
+			go: goOn
+				? 'on'
+				: go.button !== undefined && go.button !== ''
+					? 'offered'
+					: // the Fleet offers no Go, yet the Board says the Feature waits for one
+						onIt !== undefined && (actions === undefined || card !== undefined)
+						? 'elsewhere'
+						: undefined,
+			watching: go.watching,
+			asks: asks !== undefined,
+			settled: settledOf(go),
+			pull:
+				read === undefined
+					? // one no read has answered for stays undefined, and the box says so
+						settled?.state === 'closed'
+						? { closed: true }
+						: undefined
+					: {
+							published: read.draft === false,
+							conflict: read.conflict,
+							red: read.checks === 'red',
+							changes: read.changes,
+							head: read.head
+						}
+		}
+	});
+	const box =
+		status === null
+			? html``
+			: statusHtml(status, {
+					...(doing === null
+						? {}
+						: {
+								ring: ticketsRing(doing.tickets ?? []),
+								doing: html`${stepLine(doing)} ${sessionLink(doing.session, undefined, false, links.from)}`
+							}),
+					...(merged === null ? {} : { mergedAt: stampHtml(merged.at) }),
+					go: go.button ?? '',
+					tracker: onIt,
+					asks,
+					result: go.result ?? ''
+				});
+	const settle: LogbookTab[] =
+		status === null || status.toSettle === 0 || last === undefined
+			? []
+			: [
+					{
+						name: 'settle',
+						label: 'To settle',
+						// what is left may need no answer, as a note to read, and then there is no number
+						...(status.answers === 0 ? {} : { count: status.answers }),
+						body: settleHtml(last, go, draftRead)
+					}
+				];
+	const mapped = withMerge(parts, merged);
 	return joinHtml([
 		head,
+		// over the tabs, so a gap shows whichever is open
 		lost,
-		standing,
-		html`<div class="wf-body lb-body"><div class="wf-main">`,
-		runCard(withMerge(parts, merged), entries, links.from),
-		// the whole Logbook, folded: the open part's entries are under the map already
-		html`<section class="wf-card lb-all" aria-labelledby="all"><details data-key="all">`,
-		html`<summary><h2 id="all">Every entry</h2> <small>${entriesText(book.items.length)}</small></summary>`,
-		html`${note}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`,
-		html`</details></section></div>`,
-		html`<div class="wf-side">${aboutCard(
-			book,
-			stampHtml,
-			doing !== null,
-			sideSteps(book, doing, stepsEndedOf(view, book.feature)),
-			joinHtml(
-				pullBits(
-					read === undefined
-						? undefined
-						: {
-								...(read.checks === undefined ? {} : { checks: read.checks }),
-								...(read.conflict === true ? { conflict: true } : {}),
-								...(read.changes === true ? { changes: true } : {})
-							},
-					true
-				).map((b) => b.html),
-				html` `
-			)
-		)}</div>`,
-		html`</div>`
+		note,
+		box,
+		tabsHtml([
+			{
+				name: 'summary',
+				label: 'Summary',
+				body: summaryHtml(story, (key) => partIdOf(mapped, key))
+			},
+			...settle,
+			{ name: 'map', label: 'Map', body: runCard(mapped, entries, links.from) },
+			{
+				name: 'entries',
+				label: 'Entries',
+				count: book.items.length,
+				body: html`<ol class="book" aria-label="Logbook">${list}</ol>`
+			},
+			{ name: 'details', label: 'Details', body: html`${builds}${about}` }
+		])
 	]);
 }
 
-// The Logbook side card's Steps: while the Feature builds, how each of its Workflow's Steps stands now; once it is over, how each stood when its last build ended
-function sideSteps(book: LogbookView, doing: Building | null, ended: readonly StepEnded[]): Html {
+// The Steps the Logbook's Details tab lists: while the Feature builds, how each of its Workflow's Steps stands now; once it is over, how each stood when its last build ended
+function stepsNow(book: LogbookView, doing: Building | null, ended: readonly StepEnded[]): Html {
 	if (doing !== null)
 		return workflowList(doing.workflow, (s) => stepStands(s, doing, ended), false);
 	const ran = workflowRanIn(book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : [])));
@@ -6286,12 +6368,13 @@ function sideSteps(book: LogbookView, doing: Building | null, ended: readonly St
 }
 
 // A Logbook's Sessions and their cost. While the Feature builds, its running Session has no ledger line yet: it counts as running, and its cost waits for its end, as the live part says.
-function countText(sessions: readonly LoggedSession[], building: boolean): Html {
-	const cost = sessions.reduce((sum, s) => sum + s.costUsd, 0);
-	if (!building) return html`${sessionsText(sessions.length)}, ${escape(dollars(cost))}`;
+function countText(sessions: readonly LoggedSession[], building: boolean, priced = true): Html {
+	const cost = dollars(sessions.reduce((sum, s) => sum + s.costUsd, 0));
+	if (!building)
+		return html`${sessionsText(sessions.length)}${priced ? html`, ${escape(cost)}` : ''}`;
 	return sessions.length === 0
 		? html`1 Session running`
-		: html`${sessionsText(sessions.length)} done, 1 running, ${escape(dollars(cost))} so far`;
+		: html`${sessionsText(sessions.length)} done, 1 running${priced ? html`, ${escape(cost)} so far` : ''}`;
 }
 
 // The Logbook section of the Feature detail panel, read when the panel opens: each Session and each decision of Nightjar's, in order, and a link to the Logbook's own page. It is built from .factory/ alone, so it shows for a Feature whose build has ended, and never goes to the Tracker.
@@ -6407,6 +6490,7 @@ export function logbookPage(
 							MORPH_SCRIPT,
 							LOGBOOK_SCRIPT,
 							MAP_SCRIPT,
+							TABS_SCRIPT,
 							SESSION_ACTIONS_SCRIPT,
 							...(canReply ? [REPLY_SCRIPT] : []),
 							...(canCall ? [TRIPWIRE_SCRIPT] : [])
@@ -6478,16 +6562,17 @@ export function changelogPage(
 	);
 }
 
-// `/settings`: Your settings, as a form, and Repo settings, each file read again on every request, as is what a run going says of them; no live state, so no event stream. `env` says where the person's file is and whether it names the App, `away` that the page was opened through the `--allow-host` name, and `alive` whether the run that wrote status.json still lives.
+// `/settings`: Your settings, as a form, and Repo settings, each file read again on every request, as is what a run going says of them; no live state, so no event stream. `env` says where the person's file is and whether it names the App, `repo` whether the page was opened through the `--allow-host` name, can save Repo settings and how the settings pull requests stand, and `alive` whether the run that wrote status.json still lives.
 export function settingsPage(
 	root: string,
 	env: Env,
 	links: Links = NO_LINKS,
 	counts: SideCounts = NO_SIDE_COUNTS,
-	away = false,
+	repo: Partial<RepoState> = {},
 	alive?: (pid: number) => boolean
 ): string {
-	const main = settingsMain(root, env, away, alive);
+	const state: RepoState = { away: false, saves: false, open: null, merged: [], ...repo };
+	const main = settingsMain(root, env, state, alive);
 	return shell('nightjar: Settings', html`Settings`, main, links, {
 		place: 'settings',
 		counts,
@@ -6783,7 +6868,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			surveyNow()
 		);
 	};
-	// The Fleet's actions on the Feature's latest Build in the repo at `at`, as the Fleet draws them now: only Give the Go, the one button of the Feature page's banner. Undefined where the page writes nothing to the Tracker; none for a Feature with no Build there, or a repo the Fleet does not list.
+	// The Fleet's actions on the Feature's latest Build in the repo at `at`, as the Fleet draws them now: only Give the Go, as the Feature page offers no other. Undefined where the page writes nothing to the Tracker; none for a Feature with no Build there, or a repo the Fleet does not list.
 	const featureActions = (at: string, feature: string): FleetAction[] | undefined => {
 		if (o.signals === undefined) return undefined;
 		const { repos, goes } = fleetRead();
@@ -7364,6 +7449,59 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		});
 	};
 
+	// The Settings page's other write (docs/adr/0067), `POST /settings/repo` with `{ changes }`: the person's Save of Repo settings, opened as a draft pull request or added to the open one (`repoSettingsAnswer` in src/ui-repo-settings.ts, which refuses another site and the `--allow-host` name). The checkout is left as it is.
+	const settingsPulls =
+		o.repoSettings === undefined
+			? null
+			: new SettingsPulls({
+					root: o.root,
+					env: o.env ?? process.env,
+					host: o.repoSettings,
+					now: clockNow,
+					running: () => goingRun(o.root, o.alive)?.factoryAtStart ?? null
+				});
+	const answerRepoSettings = (req: IncomingMessage, res: ServerResponse, port: number) => {
+		const chunks: Buffer[] = [];
+		let size = 0;
+		req.on('data', (chunk: Buffer) => {
+			size += chunk.length;
+			if (size <= REPO_SETTINGS_MOST) chunks.push(chunk);
+		});
+		req.on('end', () => {
+			void repoSettingsAnswer({
+				root: o.root,
+				headers: req.headers,
+				port,
+				allowHost: o.allowHost,
+				raw: size > REPO_SETTINGS_MOST ? null : Buffer.concat(chunks).toString('utf8'),
+				pulls: settingsPulls
+			}).then(({ status, body }) => {
+				res.writeHead(status, {
+					'content-type': 'application/json; charset=utf-8',
+					'cache-control': 'no-store',
+					'x-content-type-options': 'nosniff'
+				});
+				res.end(JSON.stringify(body));
+			});
+		});
+	};
+	// The settings pull requests as the page is drawn. While the Code host or origin fails or is slow, the page is drawn as they last stood, and says so: a save asks again, and goes by what it hears then.
+	const settingsPullsNow = async (): Promise<SettingsStand & Pick<RepoState, 'unasked'>> => {
+		if (settingsPulls === null) return { open: null, merged: [] };
+		let timer: NodeJS.Timeout | undefined;
+		const late = new Promise<null>((done) => {
+			timer = setTimeout(() => done(null), o.settingsWaitMs ?? SETTINGS_PULL_WAIT_MS);
+		});
+		try {
+			const stand = await Promise.race([settingsPulls.stand(), late]);
+			return stand ?? { ...settingsPulls.seen, unasked: {} };
+		} catch (caught) {
+			return { ...settingsPulls.seen, unasked: { why: why(caught) } };
+		} finally {
+			clearTimeout(timer);
+		}
+	};
+
 	const server = createServer((req, res) => {
 		const where = server.address();
 		// a server that listens on no port answers nothing
@@ -7387,6 +7525,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			answerMake(req, res, port);
 		} else if (req.method === 'POST' && pathOf(req.url) === PERSON_SETTINGS_PATH) {
 			answerSettings(req, res, port);
+		} else if (req.method === 'POST' && pathOf(req.url) === REPO_SETTINGS_PATH) {
+			answerRepoSettings(req, res, port);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
 			res.writeHead(405, { allow: 'GET, HEAD' }).end();
 		} else if (pathOf(req.url) === MANIFEST_PATH) {
@@ -7484,16 +7624,21 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		} else if (pathOf(req.url) === CHANGELOG_PATH) {
 			sendPage(req, res, 200, false, changelogPage(linksFor(o.root, origin), sideNow()));
 		} else if (pathOf(req.url) === SETTINGS_PATH) {
-			const page = settingsPage(
-				o.root,
-				o.env ?? process.env,
-				linksFor(o.root, origin),
-				sideNow(),
-				throughAllowHost(req.headers, port),
-				o.alive
-			);
-			// its form posts to this server, so its policy lets it connect here
-			sendPage(req, res, 200, true, page);
+			const away = throughAllowHost(req.headers, port);
+			void settingsPullsNow()
+				.then((stand) => {
+					const page = settingsPage(
+						o.root,
+						o.env ?? process.env,
+						linksFor(o.root, origin),
+						sideNow(),
+						{ away, saves: settingsPulls !== null, ...stand },
+						o.alive
+					);
+					// its forms post to this server, so its policy lets it connect here
+					sendPage(req, res, 200, true, page);
+				})
+				.catch(() => res.destroy());
 		} else if (pathOf(req.url).startsWith(html`${TEMPLATES_PATH}/`)) {
 			// one segment after the templates' path, decoded, which names a shipped template
 			let name: string | null;

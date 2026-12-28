@@ -14,6 +14,7 @@ import {
 	writePlanAt,
 	type PlanDeps
 } from './plan-file.js';
+import { fingerprinter } from './fingerprint.js';
 import { firstLine, run as git } from './git.js';
 import { firstTicketLine } from './feature-file.js';
 import { fileSpend, ledgerPath } from './ledger.js';
@@ -373,9 +374,10 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 			`the last Retro whose Feature merged is ${last.name}: its Feature #${last.feature} merged ${last.mergedAt.slice(0, 10)}, so the retro says whether it helped`
 		);
 	}
+	const fingerprint = await d.fingerprint?.();
 	const ledger = ledgerWriter(
 		{ now: d.now, record: (entry) => d.spend.record(entry) },
-		{ repo: d.repo, feature: '', branch: '' }
+		{ repo: d.repo, feature: '', branch: '', fingerprint }
 	);
 	// the Session runner gives a Passing fault another Try, each on a Session of its own; the Retro writes nothing, so nothing is put back between Tries
 	const ran = await runSession<RetroOutcome>(
@@ -494,6 +496,13 @@ export async function runRetroCommand(args: Args, ready: Ready): Promise<number>
 			error,
 			sleep: sleepFor,
 			signal,
+			fingerprint: fingerprinter({
+				root,
+				env: ready.env,
+				baseBranch: ready.baseBranch,
+				config: ready.config,
+				flags: args
+			}),
 			...(create === undefined ? {} : { create }),
 			codeHost: adapters.codeHost,
 			baseBranch: ready.baseBranch,

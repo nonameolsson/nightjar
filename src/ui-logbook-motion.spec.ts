@@ -237,6 +237,18 @@ describe('the Logbook map’s motion', () => {
 		void window.happyDOM.close();
 	});
 
+	it('plays nothing while the map is in a tab that is closed, and nothing late once it opens', () => {
+		const closed = (drawn: string) => `<div role="tabpanel" hidden>${drawn}</div>`;
+		const { window, next } = page(closed(fixing()));
+		next(closed(handedBack()));
+		expect(played).toEqual([]);
+		// the tab opened, and the next event brings no change
+		next(handedBack());
+		next(handedBack());
+		expect(played).toEqual([]);
+		void window.happyDOM.close();
+	});
+
 	it('slides the here ring to the next part, by transform alone', () => {
 		const ticket1 = map(
 			book(started(), decision({ kind: 'ticketStarted', ticket: '1' })),
