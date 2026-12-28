@@ -5,7 +5,13 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ledgerPath, record } from './ledger.js';
 import { fileLogbook, type LogbookEntry } from './logbook.js';
-import { conflictWork, conflictWorkWords, latestPullBuilds, readRun } from './run.js';
+import {
+	conflictedFiles,
+	conflictWork,
+	conflictWorkWords,
+	latestPullBuilds,
+	readRun
+} from './run.js';
 
 let root: string;
 beforeEach(() => {
@@ -85,6 +91,15 @@ const words = () => {
 	const got = work();
 	return got === null ? null : conflictWorkWords(got);
 };
+
+describe('conflictedFiles', () => {
+	it('orders two names that read alike the same way however the work is listed', () => {
+		// é as one character, and as e with an accent of its own: two files to git
+		const one = { files: [{ file: '\u00e9.ts', fixes: 1 }] };
+		const two = { files: [{ file: 'e\u0301.ts', fixes: 1 }] };
+		expect(conflictedFiles([one, two])).toEqual(conflictedFiles([two, one]));
+	});
+});
 
 describe('conflictWork', () => {
 	it('counts the Conflict fixes, their cost with their check’s fix rounds, those that gave up, and the files', () => {

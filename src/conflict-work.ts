@@ -39,7 +39,11 @@ export function conflictedFiles(works: readonly Pick<ConflictWork, 'files'>[]): 
 		for (const { file, fixes } of files) counts.set(file, (counts.get(file) ?? 0) + fixes);
 	return [...counts]
 		.map(([file, fixes]) => ({ file, fixes }))
-		.sort((a, b) => b.fixes - a.fixes || a.file.localeCompare(b.file));
+		.sort(
+			(a, b) =>
+				// localeCompare calls names equal that are only written differently, such as é as one character or two
+				b.fixes - a.fixes || a.file.localeCompare(b.file) || (a.file < b.file ? -1 : 1)
+		);
 }
 
 // The Conflict work of one pull request, from its Builds in the order they began; null when no Conflict fix ran. A Conflict fix that paused goes on in the next one, and the two count as one. One still Building is not counted until it ends. The cost takes every Build's Conflict fix Sessions, their check's fix rounds too, and those of a fix that a Rate limit cut off before it wrote its entry. A Base merge is no Conflict fix and costs nothing.
