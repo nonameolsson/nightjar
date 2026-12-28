@@ -42,6 +42,15 @@ describe('reposOfOwner', () => {
 		github.other('o/secret').makePrivate();
 		expect(await reposOfOwner(github.gh, 'o', 'ann')).toEqual(['o/r']);
 	});
+
+	it('lists the repos a Nightjar App is installed on, private ones too', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.other('o/secret').makePrivate();
+		github.other('o/old').archive();
+		github.other('p/x');
+		const asApp: typeof github.gh = (args) => github.gh(args, { GH_TOKEN: 'ghs_1' });
+		expect(await reposOfOwner(asApp, 'o', null)).toEqual(['o/r', 'o/secret']);
+	});
 });
 
 describe('auditSignalLabels', () => {

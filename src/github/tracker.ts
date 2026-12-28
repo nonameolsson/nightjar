@@ -66,6 +66,7 @@ import {
 	type IssueAt,
 	type IssueNode
 } from './many.js';
+import { installedRepos } from './owner-labels.js';
 import { referencesIn } from './references.js';
 import { GitHubTrust } from './trust.js';
 
@@ -125,6 +126,13 @@ const StatusWrittenSchema = IssueSchema.extend({ status: IssueStatusSchema.nulli
 
 // GitHub keeps names without regard to case.
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+// How a list of issues across repos is ordered, and the label it is narrowed to.
+type IssueOrder = {
+	readonly labels?: string;
+	readonly sort: 'created' | 'updated';
+	readonly direction: 'asc' | 'desc';
+};
 
 const ownerOf = (repo: string): string => repo.split('/')[0] ?? repo;
 
@@ -333,7 +341,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 
 	// The open issues that carry the Go, whoever they are assigned to, oldest first, of the Tracker's own repo, or with `reach` "owner" of every repo of the owner: a Feature (it has sub-issues), a Ticket (it has a parent, named as its Feature only when it is in a repo the Tracker reaches) or a lone issue. A pull request is none, and an issue GitHub gave no sub-issue summary for cannot be placed, so it is left out.
 	async carryingGo(): Promise<GoCarrier[]> {
-		const params = { labels: this.names.go, sort: 'created', direction: 'asc' };
+		const params = { labels: this.names.go, sort: 'created', direction: 'asc' } as const;
 		const what = 'list the issues that carry the Go';
 		const raw =
 			this.reachOwner === null
@@ -346,7 +354,8 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 					)
 				: await this.ofOwner(
 						`${what} across ${this.reachOwner}`,
-						{ filter: 'all', ...params },
+						null,
+						params,
 						z.array(IssueSchema)
 					);
 		const found: GoCarrier[] = [];
@@ -436,13 +445,19 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		return found;
 	}
 
-	// The open issues of every repo of the owner, as GitHub's one list across repos gives them (`GET /issues`), kept to the owner. `params` holds its `filter`: `assigned` for those of the signed-in login, `all` for every one it can see, whoever it is assigned to.
+	// The open issues of every repo of the owner, assigned to `person`, or with null whoever they are assigned to. As a person it is GitHub's one list across repos (`GET /issues`), kept to the owner, whose `assigned` is the signed-in login's. GitHub has no such list for a Nightjar App (it answers 404), so the App reads each repo it is installed on.
 	private async ofOwner<T extends RawIssue>(
 		what: string,
-		params: Record<string, string>,
+		person: string | null,
+		order: IssueOrder,
 		schema: z.ZodType<T[]>
 	): Promise<T[]> {
-		const query = new URLSearchParams({ state: 'open', ...params });
+		if (this.actingLogin !== undefined) return this.ofInstalled(what, person, order, schema);
+		const query = new URLSearchParams({
+			state: 'open',
+			filter: person === null ? 'all' : 'assigned',
+			...order
+		});
 		const raw = await this.api.everyPage(
 			what,
 			`issues?${query.toString()}`,
@@ -455,15 +470,49 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		});
 	}
 
-	// The open issues of every repo of the owner that are assigned to the signed-in login and that `person` is an assignee of.
+	// `ofOwner` for a Nightjar App: the issues of each repo of the owner it is installed on, in one order as the list across repos gives them.
+	private async ofInstalled<T extends RawIssue>(
+		what: string,
+		person: string | null,
+		order: IssueOrder,
+		schema: z.ZodType<T[]>
+	): Promise<T[]> {
+		const query = new URLSearchParams({
+			state: 'open',
+			...(person === null ? {} : { assignee: person }),
+			...order
+		});
+		const repos = await installedRepos(this.gh, this.reachOwner ?? ownerOf(this.repo));
+		const lists = await Promise.all(
+			repos
+				.filter((r) => r.mayHoldIssues)
+				.map((r) =>
+					this.api.everyPage(
+						`${what}, in ${r.name}`,
+						`repos/${r.name}/issues?${query.toString()}`,
+						schema,
+						(page) => page
+					)
+				)
+		);
+		const at = (i: T) => {
+			const said = i[`${order.sort}_at`];
+			return typeof said === 'string' ? said : '';
+		};
+		const sign = order.direction === 'asc' ? 1 : -1;
+		return lists.flat().sort((a, b) => sign * at(a).localeCompare(at(b)));
+	}
+
+	// The open issues of every repo of the owner that `person` is an assignee of; as a person, those of the signed-in login alone.
 	private async acrossOwner<T extends RawIssue>(
 		person: string,
-		params: Record<string, string>,
+		order: IssueOrder,
 		schema: z.ZodType<T[]>
 	): Promise<T[]> {
 		const raw = await this.ofOwner(
 			`list the issues assigned to ${person} across ${this.reachOwner ?? this.repo}`,
-			{ filter: 'assigned', ...params },
+			person,
+			order,
 			schema
 		);
 		return raw.filter((i) => (i.assignees ?? []).some((a) => same(a.login, person)));
@@ -495,7 +544,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 
 	// Every page of the person's open issues, newest update first, so the total counts them all; a Signal is a label the list cannot leave out, so it is read here.
 	async shelf(person: string, max: number): Promise<Shelf> {
-		const params = { sort: 'updated', direction: 'desc' };
+		const params = { sort: 'updated', direction: 'desc' } as const;
 		const raw =
 			this.reachOwner === null
 				? await this.api.everyPage(

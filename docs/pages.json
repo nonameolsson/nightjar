@@ -488,6 +488,7 @@
 		"write-the-feature"
 	],
 	"nightjar-app": [
+		"add-a-permission-the-app-lacks",
 		"how-the-push-signs-in",
 		"one-owner-per-run",
 		"set-it-up-on-a-company-server",

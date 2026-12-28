@@ -25,14 +25,23 @@ const JWT_SKEW_S = 60;
 export const RENEW_MS = 10 * 60_000;
 
 const InstallationSchema = z.looseObject({ id: z.int() });
-const TokenSchema = z.looseObject({ token: z.string(), expires_at: z.string() });
-const AppSchema = z.looseObject({ slug: z.string() });
+const TokenSchema = z.looseObject({
+	token: z.string(),
+	expires_at: z.string(),
+	permissions: z.record(z.string(), z.string()).optional()
+});
+const AppSchema = z.looseObject({
+	slug: z.string(),
+	owner: z.looseObject({ login: z.string(), type: z.string().optional() }).nullish()
+});
+type AppInfo = z.infer<typeof AppSchema>;
 const MessageSchema = z.looseObject({ message: z.string() });
 
-// An installation token, and when it expires in epoch milliseconds.
+// An installation token, when it expires in epoch milliseconds, and what GitHub says it may do, by permission; left out where GitHub did not say.
 export interface AppToken {
 	readonly token: string;
 	readonly expiresAt: number;
+	readonly permissions?: Readonly<Record<string, string>>;
 }
 
 // What GitHub answered: its status, and its JSON, null for none.
@@ -90,7 +99,7 @@ export class AppTokens {
 	private readonly found = new Map<string, number>();
 	// each installation's token, until it is due for renewal
 	private readonly tokens = new Map<number, Promise<AppToken>>();
-	private slug: Promise<string> | undefined;
+	private app: Promise<AppInfo> | undefined;
 
 	constructor(
 		readonly setting: AppSetting,
@@ -155,28 +164,36 @@ export class AppTokens {
 
 	// The login the App acts as on GitHub: its bot, `<slug>[bot]`.
 	async login(): Promise<string> {
-		return `${await this.appSlug()}[bot]`;
+		return `${(await this.info()).slug}[bot]`;
 	}
 
 	// Where the owner installs the App on more repos.
 	async installLink(): Promise<string> {
-		return `https://github.com/apps/${await this.appSlug()}/installations/new`;
+		return `https://github.com/apps/${(await this.info()).slug}/installations/new`;
 	}
 
-	private appSlug(): Promise<string> {
-		if (this.slug === undefined) {
+	// Where the owner changes what the App may do; GitHub then asks them to approve it for each installation.
+	async permissionsLink(): Promise<string> {
+		const { slug, owner } = await this.info();
+		const settings =
+			owner?.type === 'Organization' ? `organizations/${owner.login}/settings` : 'settings';
+		return `https://github.com/${settings}/apps/${slug}/permissions`;
+	}
+
+	private info(): Promise<AppInfo> {
+		if (this.app === undefined) {
 			const asked = this.call('read the Nightjar App', 'GET', '/app').then((answer) => {
 				const parsed = AppSchema.safeParse(answer.json);
 				if (answer.status !== 200 || !parsed.success)
 					throw this.refused('read the Nightjar App', answer);
-				return parsed.data.slug;
+				return parsed.data;
 			});
-			this.slug = asked;
+			this.app = asked;
 			asked.catch(() => {
-				if (this.slug === asked) this.slug = undefined;
+				if (this.app === asked) this.app = undefined;
 			});
 		}
-		return this.slug;
+		return this.app;
 	}
 
 	private async findInstallation(repo: string): Promise<number> {
@@ -210,7 +227,8 @@ export class AppTokens {
 		if (answer.status !== 201 || !parsed.success || Number.isNaN(expiresAt)) {
 			throw this.refused(what, answer);
 		}
-		return { token: parsed.data.token, expiresAt };
+		const { token, permissions } = parsed.data;
+		return { token, expiresAt, ...(permissions === undefined ? {} : { permissions }) };
 	}
 
 	private refused(what: string, answer: Answer): AppTokenFailure {

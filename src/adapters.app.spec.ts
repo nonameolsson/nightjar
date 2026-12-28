@@ -85,6 +85,47 @@ describe('makeAdapters with a Nightjar App', () => {
 		);
 	});
 
+	it('with reach "owner", lists the issues of each repo the App is installed on, as GitHub gives an App no list across repos', async () => {
+		const app = new FakeGitHubApp(1234, publicKey, 'nightjar-ann', clock);
+		app.install('o/r', 42);
+		const go = { body: 'b', state: 'open' as const, labels: ['factory-go'] };
+		const other = github.other('o/other');
+		other.issue({ ...go, title: 'Theirs', assignees: ['bob'] });
+		other.issue({ ...go, title: 'Mine', assignees: ['ann'] });
+		other.issue({ ...go, title: 'An idea', labels: [], assignees: ['ann'] });
+		github.other('o/empty');
+		github.other('p/x').issue({ ...go, title: 'Not ours', assignees: ['ann'] });
+		const { tracker, auditSignals } = await makeAdapters(
+			{ ...CONFIG, tracker: { type: 'github', repo: 'o/r', reach: 'owner' } },
+			dir,
+			withApp(),
+			appSeams(app)
+		);
+		expect((await tracker.assignedFeatures('ann')).map((f) => f.id)).toEqual(['1', 'o/other#2']);
+		expect((await tracker.carryingGo?.())?.map((c) => c.id)).toEqual([
+			'1',
+			'o/other#1',
+			'o/other#2'
+		]);
+		expect((await tracker.shelf?.('ann', 5))?.features.map((f) => f.id)).toEqual(['o/other#3']);
+		await expect(auditSignals?.()).resolves.toMatchObject({ gaps: [] });
+		const paths = github.calls.map((c) => c.path);
+		expect(paths).not.toContain('issues');
+		// a repo with no open issue costs no call
+		expect(paths).not.toContain('repos/o/empty/issues');
+	});
+
+	it('reads the checks of a commit with the permissions `nightjar app` asks for, and not with those it asked for before', async () => {
+		const app = new FakeGitHubApp(1234, publicKey, 'nightjar-ann', clock);
+		app.install('o/r', 42);
+		const { codeHost } = await makeAdapters(CONFIG, dir, withApp(), appSeams(app));
+		await expect(codeHost.commitChecks?.('abc1234')).resolves.toBe('none');
+		github.permitApp({ issues: 'write', pull_requests: 'write', contents: 'write' });
+		await expect(codeHost.commitChecks?.('abc1234')).rejects.toThrow(
+			'Resource not accessible by integration (HTTP 403)'
+		);
+	});
+
 	it('makes no call as the person, and throws a passing fault, when a token is refused mid-run', async () => {
 		// tokens that expire within the renewal window, so each call asks for a new one
 		const app = new FakeGitHubApp(1234, publicKey, 'nightjar-ann', () => NOW - 55 * 60_000);

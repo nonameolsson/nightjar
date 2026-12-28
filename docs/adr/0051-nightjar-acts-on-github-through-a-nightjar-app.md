@@ -12,7 +12,7 @@ So Nightjar may act through a **Nightjar App**: a GitHub App owned by the person
 - **Nightjar's words are the App's.** `personEngaged` counts every login but the App's, the person's own included, save a review by GitHub's code scanning ([ADR 0004](0004-nightjar-fixes-pull-checks-until-a-person-engages.md)). Every comment still ends with the footer, which still identifies Nightjar's words without an App.
 - **It asks the person.** When the draft opens, and again when Nightjar publishes it (ADR 0006), Nightjar requests the owner's review. The comment Nightjar posts when a Feature waits on its owner opens with an @mention of them; the Status note, which is edited in place, does not.
 - **The Status note carries over.** Once the App is on, Nightjar still accepts as its Status note one written by the owner that carries the note's marker and the footer. The App then posts the note and keeps the old one's Earlier runs, so a Feature still has one note (ADR 0012). The App never edits what the person wrote.
-- **The least permissions.** The manifest asks for read and write on issues, pull requests and contents, and nothing else. Check runs (#1129) and webhooks (#1128) add their permissions when they land, and GitHub asks the person to approve the change.
+- **The least permissions.** The manifest asks for read and write on issues, pull requests and contents, and for read on checks, commit statuses and Actions, which the Pull-check pass reads, and nothing else. Check runs (#1129) and webhooks (#1128) add their permissions when they land, and GitHub asks the person to approve the change.
 
 ## Considered Options
 
