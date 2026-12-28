@@ -211,7 +211,8 @@ const INSTALLS: readonly (readonly [lockfile: string, command: string])[] = [
 function packageJsonNamesDependencies(root: string): boolean {
 	let manifest: unknown;
 	try {
-		manifest = JSON.parse(read(root, 'package.json') ?? 'null');
+		// npm reads past a byte order mark, which JSON.parse refuses
+		manifest = JSON.parse(read(root, 'package.json')?.replace(/^\uFEFF/, '') ?? 'null');
 	} catch {
 		return false;
 	}
@@ -226,7 +227,7 @@ function packageJsonNamesDependencies(root: string): boolean {
 function pyprojectNamesDependencies(root: string): boolean {
 	// each table, from its header to the next line that opens one
 	const project = (read(root, 'pyproject.toml') ?? '')
-		.split(/^\[/m)
+		.split(/^[ \t]*\[/m)
 		.find((table) => table.startsWith('project]'));
 	return /^[ \t]*dependencies[ \t]*=[ \t]*\[(?:\s|#[^\n]*\n)*["']/m.test(project ?? '');
 }

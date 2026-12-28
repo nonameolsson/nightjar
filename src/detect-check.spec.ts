@@ -185,7 +185,8 @@ describe('detectInstalls, over a pyproject.toml', () => {
 	it.each([
 		['on one line', '[project]\nname = "x"\ndependencies = ["requests"]\n'],
 		['over several lines', "[project]\ndependencies = [\n  # http\n  'requests',\n]\n"],
-		['with Windows line ends', '[project]\r\ndependencies = [\r\n  "requests"\r\n]\r\n']
+		['with Windows line ends', '[project]\r\ndependencies = [\r\n  "requests"\r\n]\r\n'],
+		['under an indented header', '  [project]\n  dependencies = ["requests"]\n']
 	])('finds a dependencies list written %s', (_how, text) => {
 		write('pyproject.toml', text);
 		expect(detectInstalls(root)).toEqual([
@@ -198,9 +199,19 @@ describe('detectInstalls, over a pyproject.toml', () => {
 		['a list of comments alone', '[project]\ndependencies = [\n  # "requests"\n]\n'],
 		['no list', '[project]\nname = "x"\n'],
 		['a list of another table', '[tool.x]\ndependencies = ["requests"]\n'],
-		['optional dependencies alone', '[project.optional-dependencies]\ntest = ["pytest"]\n']
+		['optional dependencies alone', '[project.optional-dependencies]\ntest = ["pytest"]\n'],
+		['an indented table after it', '[project]\n  [tool.x]\n  dependencies = ["requests"]\n']
 	])('finds none in %s', (_what, text) => {
 		write('pyproject.toml', text);
 		expect(detectInstalls(root)).toEqual([]);
+	});
+});
+
+describe('detectInstalls, over a package.json with a byte order mark', () => {
+	it('reads it as npm does', () => {
+		write('package.json', '\uFEFF{"devDependencies":{"left-pad":"1"}}');
+		expect(detectInstalls(root)).toEqual([
+			{ stack: 'node', command: 'npm install', source: 'package.json' }
+		]);
 	});
 });

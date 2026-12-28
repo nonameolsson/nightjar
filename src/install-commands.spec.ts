@@ -11,6 +11,8 @@ describe('the stacks a check installs for itself', () => {
 		['python -m pip install -e . && pytest', ['python']],
 		['(npm ci) && poetry install && make check', ['node', 'python']],
 		['npm test && pytest', []],
+		['OPTS="--a --b" npm ci && npm test', ['node']],
+		['git commit -m "a && uv sync && b"', []],
 		['go mod download && go test ./...', []]
 	])('%s', (check, stacks) => {
 		expect([...installedByCheck(check)]).toEqual(stacks);
