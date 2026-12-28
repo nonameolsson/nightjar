@@ -715,9 +715,10 @@ ${c.ticket.body}
 ${quote(c.ticketComments)}`;
 }
 
-// What the Base run said of a red check (docs/adr/0029): the base passes the failing tests outside the change, and `red` are the Base failures, already red on the base.
+// What the Base run said of a red check (docs/adr/0029): the base passes the failing tests outside the change, and `red` are the Base failures, already red on the base. `ownRed` are red on the base too, but in the files the Feature changed, so they are the Session's to fix (docs/adr/0070); left out for none.
 export interface OnBase {
 	readonly red: readonly string[];
+	readonly ownRed?: readonly string[];
 }
 
 // The Helper that reads a red check's whole saved output (plugin/nightjar-session/agents/check-reader.md), by its full name.
@@ -734,7 +735,7 @@ const cutRule = (whole: string | readonly string[] | undefined) => {
 	}`;
 };
 
-// The rules a fix round and a Quick round both spell out, for a red `report`; `quick` is factory.json's quickCheck, when it is set; `outside` are the failing tests in files the Feature did not change, which stayed red when the check ran again; `whole` is the file holding the whole output, when the report cut the output and names it.
+// The rules a fix round and a Quick round both spell out, for a red `report`; `quick` is factory.json's quickCheck, when it is set; `outside` are the failing tests in files the Feature did not change: with `onBase`, the ones the base passes, and without it, the ones that stayed red when the check ran again; `whole` is the file holding the whole output, when the report cut the output and names it.
 function redRules(
 	report: string,
 	quick: string | undefined,
@@ -750,11 +751,16 @@ function redRules(
 			? ''
 			: onBase === undefined
 				? `\n- These failing tests are in files your Feature's change did not touch, and they failed again when Nightjar ran the check a second time on the same commit:\n${list(outside)}\n  Fix them only if your change caused them. Otherwise leave them alone and name them in your answer.`
-				: `\n- These failing tests are in files your Feature's change did not touch, and they failed again when Nightjar ran the check a second time on the same commit, but Nightjar's check passes them on the base commit your branch holds:\n${list(outside)}\n  So your change caused them: fix them, perhaps through an import, a fixture or a shared file it changed.`;
+				: `\n- These failing tests are in files your Feature's change did not touch, but Nightjar's check passes them on the base commit your branch holds:\n${list(outside)}\n  So your change caused them: fix them, perhaps through an import, a fixture or a shared file it changed.`;
 	const baseRed =
 		onBase === undefined || onBase.red.length === 0
 			? ''
 			: `\n- These failing tests fail on the base commit your branch holds too, before your change: they are already red, and Nightjar does not count them against your work:\n${list(onBase.red)}\n  Leave them alone.`;
+	const ownRed = onBase?.ownRed ?? [];
+	const ownBaseRed =
+		ownRed.length === 0
+			? ''
+			: `\n- These failing tests were red before your work too, on the base commit your branch holds, but they are in files your Feature changed, or their names give no file:\n${list(ownRed)}\n  They are yours to fix, and the check does not pass while one is red. Look for an old fault, and not only one your change made.`;
 	const cannotRun =
 		blocked.length === 0
 			? ''
@@ -771,11 +777,11 @@ function redRules(
 - Answer with the same structured output as in your last answer: a summary of what you changed (one line, then detail), or, when you cannot fix it from here, the outcome that hands the work back, each question with the answer you recommend.${named}
 - ${runFirst}, and fix what they report: a fix that breaks them costs a round, and this may be the last.
 - The sandbox you run in has no network and opens no port, so a test the check runs can fail here for that reason alone; Nightjar's own run, outside the sandbox, is what the report below shows.${cannotRun}
-- Do not fix broken tests your change did not touch. Name them in your answer instead.${unrelated}${baseRed}
+- Do not fix broken tests your change did not touch. Name them in your answer instead.${unrelated}${ownBaseRed}${baseRed}
 ${cutRule(whole)}`;
 }
 
-// `quick` is factory.json's quickCheck, when it is set: the fix round runs it before it answers. `outside` names the failing tests the Feature's change did not touch, when the check's re-run left them red; `onBase`, what the Base run said of them, when it answered. `whole` is the check's output log, when the report cut the output and names that file: the round is offered the check reader for it.
+// `quick` is factory.json's quickCheck, when it is set: the fix round runs it before it answers. `outside` names failing tests the Feature's change did not touch: the ones the base passes when `onBase`, what the Base run said, is given, else the ones the check's re-run left red. `whole` is the check's output log, when the report cut the output and names that file: the round is offered the check reader for it.
 export function fixPrompt(
 	round: number,
 	rounds: number,

@@ -1,6 +1,8 @@
 // What the server writes ahead of the factory's script (`serverValues` in src/browser-script.ts).
 declare function ago(ms: number): string;
 declare function elapsed(ms: number): string;
+// a time of day, as the page says when it last read the Tracker (src/ui-reads.ts)
+declare function clock(iso: string): string;
 declare const FEATURE_PATH: string;
 // the tab's title and icon, as today's page sets them (src/ui-glance.ts)
 declare function tabTitle(waiting: number, repo: string): string;

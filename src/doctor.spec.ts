@@ -20,7 +20,7 @@ import {
 	FakeAlertmanager
 } from './fakes/alertmanager.js';
 import { oneEscape } from './fakes/github.js';
-import { machine, type Machine, type SandboxTool, type Tool } from './fakes/machine.js';
+import { addProfile, machine, type Machine, type SandboxTool, type Tool } from './fakes/machine.js';
 import type { Adapters } from './adapters.js';
 import { FakeTracker } from './fakes/tracker.js';
 import {
@@ -105,7 +105,7 @@ describe('nightjar doctor', () => {
 				'  ok    Tracker: gh as ann on o/r',
 				'  ok    Code host: o/r',
 				'  ok    reach: repo, one run for o/r',
-				`  ok    claude: 2.1.314 (Claude Code), ann@x.io, Acme, max plan, claude.ai login, config ${m.env.HOME}/.claude`,
+				`  ok    claude: 2.1.314 (Claude Code), ann@x.io (Acme), max plan, claude.ai login, config ${m.env.HOME}/.claude`,
 				'  ok    git signing: commits unsigned',
 				'nightjar: would build #1 One escape'
 			])
@@ -339,6 +339,7 @@ describe('nightjar doctor', () => {
 		});
 		expect(code).toBe(0);
 		expect(out).toContain('  ok    API key: ANTHROPIC_API_KEY chosen');
+		expect(out).toContain('  ok    claude: 2.1.314 (Claude Code), billing ANTHROPIC_API_KEY');
 		expect(m.calls('claude')).not.toContain('auth status');
 	});
 
@@ -352,8 +353,84 @@ describe('nightjar doctor', () => {
 			`auth status --json [dir=${m.env.HOME}/.claude-work token=]`
 		);
 		expect(out).toContain(
-			`  ok    claude: 2.1.314 (Claude Code), ann@x.io, Acme, max plan, claude.ai login, config ${m.env.HOME}/.claude-work`
+			`  ok    claude: 2.1.314 (Claude Code), ann@work.example (Globex), max plan, claude.ai login, config ${m.env.HOME}/.claude-work`
 		);
+	});
+
+	it('says a token’s account is not known, how to pick one by name, where the token came from and the folder, and never the token', async () => {
+		expect(await doctor({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'env-tok' } })).toBe(0);
+		expect(out).toContain(
+			`  ok    claude: 2.1.314 (Claude Code), a saved token, account not known (--profile NAME picks an account by name), config ${m.env.HOME}/.claude, token from CLAUDE_CODE_OAUTH_TOKEN`
+		);
+		expect([...out, ...err].join('\n')).not.toContain('env-tok');
+	});
+
+	describe('over the profiles on the machine', () => {
+		const ACME = { email: 'ann@x.io', organization: 'Acme' };
+		const GLOBEX = { email: 'ann@work.example', organization: 'Globex' };
+		const said = () => out.filter((l) => /^ {2}\w+ +(profiles?\b|saved token)/.test(l));
+		beforeEach(() => {
+			m = machine();
+			m.writeConfig(GITHUB);
+		});
+
+		it('lists each that is signed in with its account, ~/.claude as default, and leaves out one signed out, failing or hanging', async () => {
+			addProfile(m, 'default', ACME);
+			addProfile(m, 'work', GLOBEX);
+			addProfile(m, 'out', 'signed out');
+			addProfile(m, 'broken', 'fails');
+			addProfile(m, 'hung', 'hangs');
+			expect(await start()).toBe(0);
+			expect(err).toEqual([]);
+			expect(said()).toEqual([
+				`  ok    profile default: ann@x.io (Acme), config ${m.env.HOME}/.claude`,
+				`  ok    profile work: ann@work.example (Globex), config ${m.env.HOME}/.claude-work`
+			]);
+		});
+
+		it('warns, without failing, where two are signed in to one account, with the command to sign one in again', async () => {
+			addProfile(m, 'personal', GLOBEX);
+			const work = addProfile(m, 'work', GLOBEX);
+			expect(await start()).toBe(0);
+			expect(err).toEqual([]);
+			expect(said().at(-1)).toBe(
+				`  warn  profiles: the profiles personal and work are signed in to one Claude account, ann@work.example (Globex), so they share one limit. To give work another account, sign it in again: CLAUDE_CONFIG_DIR=${work} claude auth login`
+			);
+		});
+
+		it('does not warn of one email in two organizations', async () => {
+			addProfile(m, 'personal', { ...GLOBEX, organization: 'Initech' });
+			addProfile(m, 'work', GLOBEX);
+			expect(await start()).toBe(0);
+			expect(said()).toHaveLength(2);
+			expect(said().join('\n')).not.toContain('warn');
+		});
+
+		it('names the folder’s own account and its --profile on a saved token, as a plain line', async () => {
+			addProfile(m, 'default', ACME);
+			addProfile(m, 'work', GLOBEX);
+			expect(await start({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok' } })).toBe(0);
+			expect(said().at(-1)).toBe(
+				`  ok    saved token: used in place of the login of ${m.env.HOME}/.claude, which is ann@x.io (Acme); --profile default uses that account`
+			);
+			expect(said().join('\n')).not.toContain('warn');
+		});
+
+		it('still lists them when the login of the run itself is signed out', async () => {
+			addProfile(m, 'default', 'signed out');
+			addProfile(m, 'work', GLOBEX);
+			expect(await start()).toBe(2);
+			expect(err.join('\n')).toContain('claude is not signed in');
+			expect(said()).toHaveLength(1);
+			expect(said()[0]).toContain('profile work: ann@work.example');
+		});
+
+		it('asks none with --use-api-key', async () => {
+			addProfile(m, 'work', GLOBEX);
+			const env = { ANTHROPIC_API_KEY: 'sk-test' };
+			expect(await start({ argv: ['doctor', '--use-api-key'], env })).toBe(0);
+			expect(m.calls('claude')).not.toContain('auth status');
+		});
 	});
 
 	describe("on macOS, the token in the Keychain item the guide's setup makes", () => {
@@ -391,7 +468,10 @@ describe('nightjar doctor', () => {
 		it('gives the sessions that token when the environment holds none, and says where it came from', async () => {
 			expect(await onMac({ env: { CLAUDE_CONFIG_DIR: '/signed-out' } })).toBe(0);
 			expect(m.calls('claude')).toContain('auth status --json [dir=/signed-out token=kc-tok]');
-			expect(out.join('\n')).toMatch(/ok {4}claude: .*, token from the Keychain/);
+			expect(out).toContain(
+				'  ok    claude: 2.1.314 (Claude Code), a saved token, account not known (--profile NAME picks an account by name), config /signed-out, token from the Keychain'
+			);
+			expect(out.join('\n')).not.toContain('kc-tok');
 		});
 
 		it('keeps a token the environment already holds, without asking the Keychain', async () => {
@@ -967,6 +1047,122 @@ describe('nightjar doctor over install commands in allowedCommands', () => {
 		};
 		expect(await over(['pytest *'], { workflows })).toBe(0);
 		expect(out.join('\n')).not.toContain('allowedCommands');
+	});
+});
+
+describe('nightjar doctor over guardrails', () => {
+	const SCRIPTS = { test: 'vitest run', lint: 'eslint .', typecheck: 'tsc --noEmit' };
+
+	// a repo whose base branch holds `files`, and its checkout `uncommitted` too, with `config` over GITHUB's
+	async function over(
+		config: Record<string, unknown>,
+		files: Record<string, string> = { 'CLAUDE.md': 'Rules.' },
+		uncommitted: Record<string, string> = {}
+	) {
+		m = machine();
+		const git = (...args: string[]) =>
+			spawnSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@x.io', ...args], {
+				cwd: m.root,
+				env: m.env
+			});
+		for (const [file, text] of Object.entries(files)) writeFileSync(join(m.root, file), text);
+		git('add', '-A');
+		git('commit', '-q', '--allow-empty', '-m', 'base');
+		git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+		for (const [file, text] of Object.entries(uncommitted)) writeFileSync(join(m.root, file), text);
+		m.writeConfig({ ...GITHUB, ...config });
+		return start();
+	}
+	const warned = (name: 'check' | 'Review') => out.filter((l) => l.startsWith(`  warn  ${name}: `));
+	const withScripts = {
+		'CLAUDE.md': 'Rules.',
+		'package.json': JSON.stringify({ scripts: SCRIPTS })
+	};
+
+	it.each(['true', ':'])('warns once of a check of `%s`, and still passes', async (check) => {
+		expect(await over({ check }, withScripts)).toBe(0);
+		expect(err).toEqual([]);
+		expect(warned('check')).toHaveLength(1);
+		expect(warned('check')[0]).toContain(`\`${check}\`, which can never fail`);
+		expect(warned('check')[0]).toContain('set "check" in factory.json');
+	});
+
+	it('names each command that neither check nor quickCheck runs', async () => {
+		expect(await over({ check: 'npm test' }, withScripts)).toBe(0);
+		expect(err).toEqual([]);
+		expect(warned('check')).toEqual([
+			'  warn  check: Nightjar never runs `npm run lint` and `npm run typecheck`: neither "check" nor "quickCheck" reaches them; add them to "quickCheck" or "check" in factory.json.'
+		]);
+	});
+
+	it.each([
+		['quickCheck', { check: 'npm test', quickCheck: 'npm run typecheck && npm run lint' }],
+		['a check that cannot be read through', { check: 'sh ci.sh' }]
+	])('says nothing with %s', async (_what, config) => {
+		expect(await over(config, withScripts)).toBe(0);
+		expect(warned('check')).toEqual([]);
+	});
+
+	it('says nothing of a command the check reaches through another script', async () => {
+		const scripts = { ...SCRIPTS, all: 'npm run lint && npm run typecheck && npm test' };
+		const files = { 'CLAUDE.md': 'Rules.', 'package.json': JSON.stringify({ scripts }) };
+		expect(await over({ check: 'npm run all' }, files)).toBe(0);
+		expect(warned('check')).toEqual([]);
+	});
+
+	it('warns once when the base branch has nothing for the Standards axis to read', async () => {
+		expect(await over({}, {})).toBe(0);
+		expect(err).toEqual([]);
+		expect(warned('Review')).toHaveLength(1);
+		expect(warned('Review')[0]).toContain(
+			'origin/main has none of CODING_STANDARDS.md, CLAUDE.md, AGENTS.md'
+		);
+	});
+
+	it.each([
+		['CODING_STANDARDS.md', {}],
+		['CLAUDE.md', {}],
+		['AGENTS.md', {}],
+		['rules.md', { rules: 'rules.md' }],
+		['style.md', { review: { standards: 'style.md' } }]
+	])('says nothing of the Review with %s on the base branch', async (file, config) => {
+		expect(await over(config, { [file]: 'Rules.' })).toBe(0);
+		expect(warned('Review')).toEqual([]);
+	});
+
+	it.each([
+		['nothing else', {}],
+		['CLAUDE.md', { 'CLAUDE.md': 'Rules.' }]
+	])(
+		'warns that the Review fails when the base branch has %s but lacks the review.standards file',
+		async (_what, files) => {
+			const config = { review: { standards: 'style.md' } };
+			expect(await over(config, files, { 'style.md': 'Rules.' })).toBe(0);
+			expect(err).toEqual([]);
+			expect(warned('Review')).toEqual([
+				'  warn  Review: "review.standards" names style.md, which origin/main lacks, so the Review fails; commit style.md to main, or take "review.standards" out of factory.json.'
+			]);
+		}
+	);
+
+	it('says nothing of the Review when it is off', async () => {
+		expect(await over({ review: { enabled: false } }, {})).toBe(0);
+		expect(warned('Review')).toEqual([]);
+	});
+
+	it('reads the base branch, not the checkout', async () => {
+		m = machine();
+		const git = (...args: string[]) =>
+			spawnSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@x.io', ...args], {
+				cwd: m.root,
+				env: m.env
+			});
+		git('commit', '-q', '--allow-empty', '-m', 'base');
+		git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+		writeFileSync(join(m.root, 'CLAUDE.md'), 'Rules.');
+		m.writeConfig(GITHUB);
+		expect(await start()).toBe(0);
+		expect(warned('Review')).toHaveLength(1);
 	});
 });
 

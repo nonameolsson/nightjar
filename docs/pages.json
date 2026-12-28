@@ -442,6 +442,7 @@
 		"the-logbook",
 		"the-timeline-and-the-pane",
 		"unreadable-lines",
+		"what-each-check-did",
 		"what-the-map-shows",
 		"what-the-summary-says",
 		"when-a-build-hands-a-feature-back-and-when-it-merges",
@@ -677,6 +678,7 @@
 		"causes",
 		"causewords",
 		"causewords-1",
+		"claudeaccount",
 		"completedbuild",
 		"constants",
 		"functions",
@@ -784,6 +786,7 @@
 		"the-base-run",
 		"the-flake-re-run",
 		"the-report-feature",
+		"when-nightjar-skips-the-check",
 		"when-the-check-is-red"
 	],
 	"retro": [
@@ -1000,8 +1003,10 @@
 		"a-feature-that-waits-on-another-feature",
 		"a-ticket-came-back-with-needs-info",
 		"doctor-warns-that-push-protection-is-off",
+		"doctor-warns-that-your-check-verifies-little",
 		"first-run-doctor",
 		"my-comments-are-ignored",
+		"nightjar-says-my-usage-is-out-but-it-is-not",
 		"nightjar-wont-start",
 		"nothing-is-happening-and-the-terminal-says-it-paused",
 		"still-stuck",
@@ -1014,6 +1019,7 @@
 		"the-feature-is-not-on-the-list",
 		"the-nightjar-section-in-your-agent-file-is-out-of-date",
 		"troubleshooting",
+		"two-profiles-are-one-claude-account",
 		"what-doctor-cannot-see"
 	],
 	"trusting-the-check": [
@@ -1067,7 +1073,13 @@
 		"when-a-merge-conflict-is-gone",
 		"your-move"
 	],
-	"unattended": ["a-pause-on-the-usage-limit", "keep-the-login", "run-unattended"],
+	"unattended": [
+		"a-pause-on-the-usage-limit",
+		"go-on-with-another-account",
+		"keep-the-login",
+		"run-unattended",
+		"which-account-each-profile-uses"
+	],
 	"upgrade": [
 		"update-an-edited-copy-by-hand",
 		"update-your-install",

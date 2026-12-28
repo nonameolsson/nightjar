@@ -3,6 +3,7 @@ import type { LimitReading } from './limit.js';
 import type {
 	Doing,
 	Happened,
+	PauseAccount,
 	Queued,
 	SettingsInForce,
 	StatusReport,
@@ -17,6 +18,7 @@ type RepoStatus = StatusReport & {
 	readonly limitRead?: (reading: LimitReading) => void;
 	readonly overageRead?: (reading: LimitReading) => void;
 	readonly settingsRead?: (settings: SettingsInForce) => void;
+	readonly pausedOn?: (whose: PauseAccount) => void;
 };
 
 export class RunStatus implements StatusReport {
@@ -26,6 +28,8 @@ export class RunStatus implements StatusReport {
 	private readonly placed = new Map<ItemId, RepoStatus>();
 	// the run's own state last told, which a repo's status opened later starts with
 	private last: RunDoing | null = null;
+	// whose limit that state is Paused on, for the same
+	private whose: PauseAccount | null = null;
 	private moved: string | null = null;
 	private readonly home: RepoStatus;
 
@@ -45,6 +49,7 @@ export class RunStatus implements StatusReport {
 			file = this.open(root);
 			this.files.set(root, file);
 			if (this.last !== null) file.doing(this.last);
+			if (this.whose !== null) file.pausedOn?.(this.whose);
 			if (this.moved !== null) file.codeMoved(this.moved);
 		}
 		this.placed.set(feature, file);
@@ -60,6 +65,7 @@ export class RunStatus implements StatusReport {
 			return;
 		}
 		this.last = doing;
+		this.whose = null;
 		for (const file of this.files.values()) file.doing(doing);
 	};
 
@@ -87,8 +93,15 @@ export class RunStatus implements StatusReport {
 		for (const file of this.files.values()) file.settingsRead?.(settings);
 	};
 
+	// the Pause is the whole run's, so every repo's status says whose limit it is on
+	readonly pausedOn = (whose: PauseAccount) => {
+		this.whose = whose;
+		for (const file of this.files.values()) file.pausedOn?.(whose);
+	};
+
 	readonly unpaused = () => {
 		this.last = null;
+		this.whose = null;
 		for (const file of this.files.values()) file.unpaused?.();
 	};
 

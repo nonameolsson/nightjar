@@ -12,6 +12,7 @@ import {
 	type Asked,
 	type Deps,
 	type FeatureOutcome,
+	type Pause,
 	type Setup
 } from './build.js';
 import { CHECK_OUTPUT, QUICK_OUTPUT, runCheck } from './check.js';
@@ -37,7 +38,14 @@ import { fileLookedAt, mergesPass, type MergesPass } from './merges.js';
 import { fingerprinter } from './fingerprint.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook } from './logbook.js';
-import { fileLoginPauses, loginPausePath } from './login-pause.js';
+import {
+	fileLoginPauses,
+	isLoginLimit,
+	loginPausePath,
+	passedPauseWords,
+	pauseOwner,
+	type LoginPause
+} from './login-pause.js';
 import { leasePorts, type PortLease } from './ports.js';
 import {
 	buildNamed,
@@ -91,7 +99,10 @@ import { runUpgradeCommand, UPGRADE_USAGE } from './upgrade-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
-import { readTrackerAccount } from './tracker-account.js';
+import { billedWords, tokenFingerprint } from './account.js';
+import { ownSharedWarning, pauseTeller } from './profiles.js';
+import { shellQuote } from './session-copy.js';
+import { readTrackerAccount, trackerAccountWords } from './tracker-account.js';
 import {
 	readStatus,
 	StatusFile,
@@ -178,8 +189,12 @@ async function preflight(args: Args, host: Host): Promise<Ready> {
 	const checked = await whileOffline(checkOnce, host.sleep ?? sleep, host.stopRun);
 	if (checked.refusal !== null) throw new Refusal(checked.refusal);
 	const { ready, lines } = checked;
-	const { adapters, me, assignee, person } = ready;
-	say(`${adapters.repo}, as ${me}, on ${ready.login ?? 'ANTHROPIC_API_KEY'}`);
+	const { adapters, me, assignee, person, config, claudeAccount } = ready;
+	say(
+		`${adapters.repo}, ${trackerAccountWords(config.tracker.type, me)}, ${billedWords(claudeAccount)}`
+	);
+	const shared = await ownSharedWarning(ready.env, claudeAccount, ready.root);
+	if (shared !== null) say(shared);
 	// with the build ready, a line that failed is a Workflow's own; a Source's is for `nightjar intake`, which may run on another machine
 	for (const l of lines) {
 		if (l.status === 'fail' && l.source === undefined) say(`${l.name} cannot run: ${l.detail}`);
@@ -414,6 +429,13 @@ async function runBuild(
 	const trackerAccount = await readTrackerAccount(adapters.tracker);
 	// the run before's process, read before this run writes the file: it judges a Stranded Feature whose Logbook start names none
 	const lastPid = readStatus(statusPath(root))?.pid ?? null;
+	// the Claude login by its config folder, from the Sessions' own environment, which --profile picks: its Pause and its limit readings go by the one path
+	const loginPath = loginPausePath(ready.env);
+	// whom the run's Sessions bill, which a stored Pause has to be of to hold the run (docs/adr/0075)
+	const owner = pauseOwner(ready.claudeAccount, tokenFingerprint(ready.env));
+	// printed before the block starts, which would cut the line to its width and lose whose the Pause is
+	const passed = passedPauseWords(loginPath, owner, clock());
+	if (passed !== null) say(passed);
 	// on a terminal the block redraws in place and the lines the command says go to it and to .factory/nightjar.log
 	const live = process.stdout.isTTY
 		? startLive({ root, repo: adapters.repo, out: process.stdout, now: clock })
@@ -471,7 +493,9 @@ async function runBuild(
 				startedWith,
 				...(at === root && factoryAtStart !== undefined ? { factoryAtStart } : {}),
 				...(trackerAccount === undefined ? {} : { trackerAccount }),
-				login: loginPausePath(env, ready.person.profile)
+				...(ready.claudeAccount === null ? {} : { claudeAccount: ready.claudeAccount }),
+				...(owner?.kind === 'token' ? { tokenFingerprint: owner.fingerprint } : {}),
+				login: loginPath
 			})
 	);
 	// Each Slot claims its own block of ports when it takes work, as the factory.json of the repo the work runs in reserves it, and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
@@ -496,7 +520,7 @@ async function runBuild(
 	if (host.stopRun?.aborted === true) stop.abort();
 	host.stopRun?.addEventListener('abort', () => stop.abort(), { once: true });
 	// the Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`)
-	const login = fileLoginPauses(loginPausePath(ready.env));
+	const login = fileLoginPauses(loginPath, owner);
 	// a Pause an earlier run stored for a larger Usage reserve, or on paid overage this one may spend, does not hold this one
 	const lift = () => {
 		const { usageReserve, useOverage } = settings.inForce();
@@ -505,6 +529,29 @@ async function runBuild(
 		liftOverage(useOverage, store);
 	};
 	lift();
+	const startAgain = (): string => {
+		if (watching) return 'nightjar --watch';
+		return args.feature === undefined ? 'nightjar --once' : `nightjar ${shellQuote(args.feature)}`;
+	};
+	const tellPause = pauseTeller({
+		env: ready.env,
+		cwd: root,
+		account: ready.claudeAccount,
+		now: clock,
+		how: { command: startAgain(), stopFirst: watching },
+		record: status.pausedOn
+	});
+	// The lines said beside a Pause: printed as they come, but on a terminal, where the block says them itself while --watch waits, and cuts a line said to its width: a run that ends on the Pause prints them once the block has stopped.
+	const afterBlock: string[] = [];
+	const pausedOn = async (held: LoginPause | null): Promise<readonly string[]> => {
+		const lines = await tellPause(held);
+		if (live === null) return lines;
+		if (!watching) afterBlock.push(...lines);
+		return [];
+	};
+	const sayPausedOn = async (held: LoginPause | null) => {
+		for (const line of await pausedOn(held)) runSay(line);
+	};
 	// before the queue listens, so status.json and the login's Pause follow a change by the time the queue acts on it
 	settings.onChange(() => {
 		lift();
@@ -867,6 +914,7 @@ async function runBuild(
 		tracker: adapters.tracker,
 		person: ready.assignee,
 		login,
+		pausedOn,
 		...(adapters.repoName === null ? {} : { reach: spans ? repos.reach : () => oneRepo(homeName) }),
 		logbook: repos.home.deps.logbook,
 		build: (feature, say, portEnv) => build(feature, say, portEnv),
@@ -968,16 +1016,21 @@ async function runBuild(
 			if (lease !== null) runSay(`ports ${lease.ports}`);
 			try {
 				// a login that is paused starts no Session: the run says so and ends, as --once does
-				const held = loginHold(login, new Date());
+				const held = loginHold(login, clock());
 				if (held !== null) {
 					runSay(`paused: ${held.pause.why}`);
+					await sayPausedOn(held.stored);
 					return ended(1);
 				}
+				// what its work paused on, stored for the login's other runs; the build has said the Pause itself
+				const paused = async (pause: Pause) => {
+					const by = rememberPause(login, pause, clock(), runSay, pauseMsOf(ready.person));
+					if (isLoginLimit(pause.limit?.limit)) await sayPausedOn(by);
+				};
 				// what an earlier run on this machine left Stranded is taken in first; then a Feature with a red draft is fixed, not built: it holds no Go by now
 				const fixed = await fixNamed(queueDeps, args.feature, lease?.env);
 				if (fixed !== null) {
-					if (fixed.kind === 'paused')
-						rememberPause(login, fixed, new Date(), runSay, pauseMsOf(ready.person));
+					if (fixed.kind === 'paused') await paused(fixed);
 					return ended(revisitExit(fixed));
 				}
 				let refusal: string | null;
@@ -1000,11 +1053,8 @@ async function runBuild(
 					return ended(2);
 				}
 				const done: FeatureOutcome | null = outcome;
-				if (done?.kind === 'paused')
-					rememberPause(login, done, new Date(), runSay, pauseMsOf(ready.person));
-				else if (done?.kind === 'pull' && done.pause !== undefined) {
-					rememberPause(login, done.pause, new Date(), runSay, pauseMsOf(ready.person));
-				}
+				if (done?.kind === 'paused') await paused(done);
+				else if (done?.kind === 'pull' && done.pause !== undefined) await paused(done.pause);
 				return { code: featureExit(outcome), outcome };
 			} finally {
 				lease?.release();
@@ -1020,5 +1070,6 @@ async function runBuild(
 		// the redraws would keep the process alive; the block ends on "stopped"
 		status.doing({ kind: 'off' });
 		live?.stop();
+		for (const line of afterBlock) say(line);
 	}
 }

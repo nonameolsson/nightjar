@@ -28,7 +28,7 @@ import { featureAfterRunStep, ticketStep } from './next-step.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { StatusFile, type Building } from './status.js';
-import type { HandBack } from './status-shape.js';
+import type { HandBack, Status } from './status-shape.js';
 import { statusNoteText } from './status-note.js';
 import { noteStepsOf } from './step-ticks.js';
 import { readFactory } from './status-reader.js';
@@ -201,26 +201,63 @@ describe('nightjar ui page', () => {
 		}
 	);
 
-	it('says which Tracker account the run is signed in as, by its name, as text', async () => {
-		const file = new StatusFile({
-			path: join(root, '.factory', 'status.json'),
-			spend: fileSpend(ledgerFile()),
-			now: () => at,
-			pid: 42,
-			dailyUsd: 8,
-			trackerAccount: { name: 'ann <bot>', id: '583231' }
-		});
-		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
-		await open();
-		const header = (await get('/')).text.split('<header>')[1]?.split('</header>')[0] ?? '';
-		expect(header).toContain('signed in as ann &#60;bot&#62;');
-		expect(header).not.toContain('<bot>');
-	});
+	describe('the accounts in the header', () => {
+		// each account the header shows, as its markup holds it, for a run that wrote `accounts`
+		const shown = (accounts: Pick<Status, 'trackerAccount' | 'claudeAccount'>) => {
+			new StatusFile({
+				path: join(root, '.factory', 'status.json'),
+				spend: fileSpend(ledgerFile()),
+				now: () => at,
+				pid: 42,
+				dailyUsd: 8,
+				...accounts
+			}).doing({ kind: 'idle', nextPollAt: at.toISOString() });
+			const page = renderPanels(root, readFactory(root, { alive: () => true, now: () => at }));
+			const header = page.split('<header>')[1]?.split('</header>')[0] ?? '';
+			return [...header.matchAll(/<span class="account">(.*?)<\/span>/g)].map((found) => found[1]);
+		};
+		const tracker = (type: Record<string, string>) =>
+			writeFileSync(
+				join(root, 'factory.json'),
+				JSON.stringify({
+					tracker: type,
+					codeHost: { type: 'github' },
+					check: 'make check',
+					allowedCommands: ['make check']
+				})
+			);
+		const trackerAccount = { name: 'ann <bot>', id: '583231' };
+		const known = { kind: 'known', email: 'ann@work.example', organization: 'A & B' } as const;
 
-	it('says nothing of an account while the run has none, as in a file from an older Nightjar', async () => {
-		status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
-		await open();
-		expect((await get('/')).text).not.toContain('signed in as');
+		it('names the Tracker account and the Claude account, each by what it is, as text', () => {
+			tracker({ type: 'github' });
+			expect(shown({ trackerAccount, claudeAccount: known })).toEqual([
+				'GitHub: ann &#60;bot&#62;',
+				'Claude: ann@work.example (A &#38; B)'
+			]);
+			tracker({
+				type: 'azure-devops',
+				organization: 'contoso',
+				project: 'Fabrikam',
+				featureType: 'Feature'
+			});
+			expect(shown({ trackerAccount: { name: 'ann@contoso.com', id: null } })).toEqual([
+				'Azure DevOps Boards: ann@contoso.com'
+			]);
+		});
+
+		it('says a token’s account is not known', () => {
+			tracker({ type: 'github' });
+			expect(shown({ trackerAccount, claudeAccount: { kind: 'token' } })[1]).toBe(
+				'Claude: a saved token, account not known'
+			);
+		});
+
+		it('shows only what a file from an older Nightjar holds: the Tracker account, or neither', () => {
+			tracker({ type: 'github' });
+			expect(shown({ trackerAccount })).toEqual(['GitHub: ann &#60;bot&#62;']);
+			expect(shown({})).toEqual([]);
+		});
 	});
 
 	it('shows a queued Feature with its Ticket count, its closed Tickets built, and its eggs', async () => {
@@ -2378,6 +2415,48 @@ describe('nightjar ui board', () => {
 			'Could not read which items with the Go will not build: the Tracker &#60;refused&#62;'
 		);
 		expect(yours).not.toContain('Nothing needs you');
+	});
+
+	it('heads a drawer’s box “Your move” only for a Feature that Today’s Your move holds', () => {
+		const tracker: TrackerLists = {
+			last: {
+				queue: [{ id: '4', title: 'Saved filters' }],
+				waiting: [{ kind: 'feature', id: '1', title: 'Audit log', why: 'needs info' }],
+				trackerCannotList: false,
+				// #3 has an open draft, which moves it off the Shelf
+				shelf: {
+					features: ['3', '5'].map((id) => ({
+						id,
+						title: `Feature ${id}`,
+						body: '',
+						updated: at.toISOString(),
+						hasTickets: false
+					})),
+					total: 2
+				},
+				person: 'ann',
+				at: at.toISOString()
+			},
+			fault: null
+		};
+		status().happened({ kind: 'pull', feature: '3', url: 'https://example.test/pull/3' });
+		const off = readFactory(root, { alive: () => false, now: () => at });
+		const page = renderPanels(root, off, NO_LINKS, tracker);
+		const yours = page.split('data-band="yours"')[1]?.split('data-band="')[0] ?? '';
+		const heads = ['1', '3', '4', '5'].map((id) => {
+			const drawer = page.split(`<div data-drawer="${id}">`)[1]?.split('</h3>')[0] ?? '';
+			return [
+				id,
+				drawer.split('<span>').at(-1)?.split('</span>')[0],
+				yours.includes(`yrow-${id}"`)
+			];
+		});
+		expect(heads).toEqual([
+			['1', 'Your move: 1 step, then the Go', true],
+			['3', 'Ready for your review', false],
+			['4', 'Start Nightjar', false],
+			['5', 'Yours to start', false]
+		]);
 	});
 
 	it('cuts a long first line of the reason on the card, and folds the whole of it beneath', async () => {
@@ -7355,6 +7434,18 @@ describe('nightjar ui Logbook page', () => {
 		// both belong to the part the build starts in, and make no part of their own
 		const titles = [...page.matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]).slice(1);
 		expect(titles).toEqual(['Start']);
+	});
+
+	it('shows a check as one plain line in its Ticket, with nothing folded beneath it', () => {
+		note(0, { kind: 'buildStarted', by: 'go', branch: 'factory/261-logbook', workflow: null });
+		note(0, { kind: 'ticketStarted', ticket: '266' });
+		const place = { ticket: '266', session: 'sess-1' };
+		note(4, { kind: 'check', run: 'work', end: 'red', durationMs: 401_000, ...place });
+		const page = drawn();
+		const list = page.slice(page.indexOf('<ol class="book" aria-label="Logbook">'));
+		const [line = ''] = /<li class="decision check">.*?<\/li>/s.exec(list) ?? [];
+		expect(line).toContain('Ticket #266: Check: red, took 6m 41s</p></li>');
+		expect(line).not.toContain('<details');
 	});
 
 	it('says how many Logbook lines could not be read, and nothing when all were', () => {

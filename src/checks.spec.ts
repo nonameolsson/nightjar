@@ -22,7 +22,10 @@ import {
 	skillCopiesCheck,
 	apiKeyCheck,
 	codeHostCheck,
+	guardrailsCheck,
+	standardsCheck,
 	issueStatusCheck,
+	profilesCheck,
 	reachCheck,
 	pushProtectionCheck,
 	setupCheck,
@@ -95,6 +98,27 @@ describe('the setup check', () => {
 
 	it('says nothing with setup set', async () => {
 		expect((await run({ check: 'npm test', setup: 'make deps' })).lines).toEqual([]);
+	});
+});
+
+describe('the guardrail checks', () => {
+	it('are warnings on a config that verifies nothing, and need no Tracker', async () => {
+		const loaded = { config: fromPartial<Config>({ check: 'true' }), rules: null };
+		const { lines, failed } = await runChecks([guardrailsCheck], options(), false, {
+			root: '/nowhere',
+			loaded
+		});
+		expect(failed).toBeNull();
+		expect(lines).toMatchObject([{ name: 'check', status: 'warn', summary: null }]);
+	});
+
+	it('say nothing of the Review where no base branch can be read', async () => {
+		const loaded = { config: fromPartial<Config>({ check: 'make check' }), rules: null };
+		const { lines } = await runChecks([standardsCheck], options(), false, {
+			root: '/nowhere',
+			loaded
+		});
+		expect(lines).toEqual([]);
 	});
 });
 
@@ -303,6 +327,99 @@ beforeEach(() => {
 	dir = mkdtempSync(join(tmpdir(), 'nightjar-checks-'));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe('the claude check', () => {
+	const claudeCheck = CHECKS.find((c) => c.name === 'claude');
+
+	// the check over a claude that answers `auth status --json` with `said`
+	async function checked(said: string, over: Partial<CheckOptions> = {}) {
+		const path = join(dir, 'claude');
+		writeFileSync(
+			path,
+			'#!/bin/sh\nif [ "$1" = --version ]; then echo 2.1.314; else printf %s "$SAID"; fi\n'
+		);
+		chmodSync(path, 0o755);
+		const { lines, found } = await runChecks(
+			claudeCheck ? [claudeCheck] : [],
+			options({
+				cwd: dir,
+				...over,
+				env: { PATH: `${dir}:/bin:/usr/bin`, SAID: said, ...over.env }
+			}),
+			false,
+			{ root: dir, person: fromPartial<PersonConfig>({}) }
+		);
+		return { detail: lines[0]?.detail, account: found.claude?.account };
+	}
+
+	it('gives the account claude names by its email and organization, and says it first', async () => {
+		const said = {
+			loggedIn: true,
+			email: 'ann@work.example',
+			orgName: 'Acme',
+			configDirectory: '/home/ann/.claude'
+		};
+		expect(await checked(JSON.stringify(said))).toEqual({
+			detail: '2.1.314, ann@work.example (Acme), config /home/ann/.claude',
+			account: { kind: 'known', email: 'ann@work.example', organization: 'Acme' }
+		});
+	});
+
+	it('gives no account for a token, and names the variable it came from but not the token', async () => {
+		const said = {
+			loggedIn: true,
+			authMethod: 'oauth_token',
+			configDirectory: '/home/ann/.claude'
+		};
+		const got = await checked(JSON.stringify(said), { env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok-1' } });
+		expect(got).toEqual({
+			detail:
+				'2.1.314, a saved token, account not known (--profile NAME picks an account by name), config /home/ann/.claude, token from CLAUDE_CODE_OAUTH_TOKEN',
+			account: { kind: 'token' }
+		});
+	});
+
+	it('gives an account not known for an older claude, and names the folder its environment picks', async () => {
+		expect(await checked('Signed in', { env: { CLAUDE_CONFIG_DIR: '/work' } })).toEqual({
+			detail: '2.1.314, account not known, config /work',
+			account: { kind: 'unknown' }
+		});
+	});
+
+	it('gives null for a run on the API key', async () => {
+		expect(await checked('', { useApiKey: true })).toEqual({
+			detail: '2.1.314, billing ANTHROPIC_API_KEY',
+			account: null
+		});
+	});
+});
+
+describe('the profiles check', () => {
+	// a home with one profile, whose claude names one account
+	const run = (over: Partial<CheckOptions>) => {
+		mkdirSync(join(dir, '.claude-work'));
+		writeFileSync(join(dir, '.claude-work', '.claude.json'), '{}');
+		const said = JSON.stringify({ loggedIn: true, email: 'ann@work.example', orgName: 'Acme' });
+		writeFileSync(join(dir, 'claude'), `#!/bin/sh\nprintf %s '${said}'\n`, { mode: 0o755 });
+		const env = { HOME: dir, PATH: `${dir}:/bin:/usr/bin` };
+		return runChecks([profilesCheck], options({ cwd: dir, env, ...over }), false);
+	};
+
+	it('gives a line for each profile when doctor asks for them', async () => {
+		expect((await run({ listsProfiles: true })).lines).toEqual([
+			{
+				name: 'profile work',
+				status: 'ok',
+				detail: `ann@work.example (Acme), config ${join(dir, '.claude-work')}`,
+				summary: null
+			}
+		]);
+	});
+
+	it('says nothing in the checks of a build', async () => {
+		expect((await run({})).lines).toEqual([]);
+	});
+});
 
 describe('the Nightjar App checks (docs/adr/0051)', () => {
 	// the hour a token GitHub gave lasts until, in local time, as the line says it

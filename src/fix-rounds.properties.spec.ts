@@ -1,13 +1,15 @@
 // The loop on a red check, whatever the check, the quick command, the Base run and the Sessions answer: what it spends, the rounds it starts, what it says of its end, and what it lets pass.
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { LIMITS } from './build.js';
+import { branchCheck } from './branch-check.js';
+import { LIMITS, type Deps } from './build.js';
 import type { CheckResult } from './check.js';
 import type { FixOutcome } from './coding-agent.js';
 import { SetupFailure } from './fault.js';
 import { baseTree, deps, setup, worldOf } from './fakes/build-world.js';
 import { holds } from './fakes/property.js';
 import { fixUntilGreen, type FixContext } from './fix-rounds.js';
+import { untimed } from './gate.js';
 import type { Note } from './logbook.js';
 import type { FixEnd, FixWork } from './workflow.js';
 
@@ -19,6 +21,8 @@ const TESTS = [
 	'src/url.spec.ts > url > joins',
 	'works > somehow'
 ];
+// those that are the Feature's whatever the base says
+const OWN = ['src/escape.ts > escape > escapes', 'works > somehow'];
 
 // A red check names tests, each printed with or without how long it took, or none, and then has a fingerprint or not
 type Check =
@@ -51,8 +55,17 @@ const resultOf = (c: Check): CheckResult => {
 		return { ok: false, tail: 'lint', ...fingerprint };
 	}
 	const failing = c.tests.map((t) => `${t.name}${t.took}`);
-	const names = c.tests.map((t) => t.name).sort();
-	return { ok: false, tail: failing.join('\n'), failing, fingerprint: names.join('\n') };
+	// as the gate makes it (src/gate.ts)
+	const fingerprint = failing.map(untimed).sort().join('\n');
+	return { ok: false, tail: failing.join('\n'), failing, fingerprint };
+};
+
+// a base red on every test outside the change, however a check prints it
+const ALL_OUTSIDE: Check = {
+	kind: 'tests',
+	tests: TESTS.filter((name) => !OWN.includes(name)).flatMap((name) =>
+		['', ' 12ms'].map((took) => ({ name, took }))
+	)
 };
 
 // quarters of a dollar add up exactly
@@ -87,8 +100,11 @@ const scenario = fc.record({
 	checks,
 	base: fc.oneof(
 		check,
-		named.map((tests): Check => ({ kind: 'tests', tests }))
+		named.map((tests): Check => ({ kind: 'tests', tests })),
+		fc.constant(ALL_OUTSIDE)
 	),
+	// another build has the Base run on record
+	recorded: fc.boolean(),
 	quicks: fc.array(fc.constantFrom('green', 'red', 'red', 'broken'), {
 		minLength: 1,
 		maxLength: 8
@@ -114,9 +130,10 @@ const scenario = fc.record({
 
 type Scenario = typeof scenario extends fc.Arbitrary<infer S> ? S : never;
 
-// What happened, in order: each check of the work, and each Session.
+// What happened, in order: each check of the work, each run of the check on the base, and each Session.
 type Event =
 	| { kind: 'check'; on: Check }
+	| { kind: 'base' }
 	| {
 			kind: 'session';
 			quick: boolean;
@@ -139,6 +156,19 @@ async function play(s: Scenario) {
 	);
 	world.trees.write(tree.at.folder, 'src/escape.ts');
 	world.setupOk = s.setupOk;
+	if (s.recorded) {
+		const base = await tree.baseCommit();
+		const { ok, broken, failing } = resultOf(s.base);
+		await world.baseRuns.of(base, () =>
+			Promise.resolve(
+				ok
+					? { base, outcome: 'green' }
+					: failing === undefined
+						? { base, outcome: 'none', reason: broken === true ? 'broken' : 'unnamed' }
+						: { base, outcome: 'red', tests: failing }
+			)
+		);
+	}
 
 	const events: Event[] = [];
 	const notes: Parameters<Note>[0][] = [];
@@ -191,37 +221,51 @@ async function play(s: Scenario) {
 
 	const d = deps(world);
 	const given = s.given ? resultOf(takeCheck()) : undefined;
-	const ctx: FixContext = {
-		deps: {
-			...d,
-			runCheck: (_command, cwd) => {
-				command();
-				return Promise.resolve(resultOf(cwd === baseTree(world) ? s.base : takeCheck()));
-			},
-			runQuick: () => {
-				command();
-				const got = next(s.quicks, quicks);
-				quicks += 1;
-				return Promise.resolve(
-					got === 'green'
-						? { ok: true, tail: '' }
-						: { ok: false, tail: 'types', ...(got === 'broken' ? { broken: true } : {}) }
-				);
+	// how each check of the work the loop ran ended, but one the Stop cut short
+	const finished: string[] = [];
+	const ctxDeps: Deps = {
+		...d,
+		runCheck: (_command, cwd) => {
+			command();
+			if (cwd === baseTree(world)) {
+				events.push({ kind: 'base' });
+				return Promise.resolve(resultOf(s.base));
 			}
+			const got = resultOf(takeCheck());
+			if (!stop.signal.aborted) {
+				finished.push(got.ok ? 'green' : got.broken === true ? 'broken' : 'red');
+			}
+			return Promise.resolve(got);
 		},
-		setup: setup(world, {
-			limits: { ...LIMITS, fixRounds: s.fixRounds, quickRounds: s.quickRounds },
-			signal: stop.signal,
-			...(s.quickCheck ? { quickCheck: 'npm run typecheck' } : {}),
-			...(s.setupCommand ? { setupCommand: 'npm ci' } : {})
-		}),
+		runQuick: () => {
+			command();
+			const got = next(s.quicks, quicks);
+			quicks += 1;
+			return Promise.resolve(
+				got === 'green'
+					? { ok: true, tail: '' }
+					: { ok: false, tail: 'types', ...(got === 'broken' ? { broken: true } : {}) }
+			);
+		}
+	};
+	const ctxSetup = setup(world, {
+		limits: { ...LIMITS, fixRounds: s.fixRounds, quickRounds: s.quickRounds },
+		signal: stop.signal,
+		...(s.quickCheck ? { quickCheck: 'npm run typecheck' } : {}),
+		...(s.setupCommand ? { setupCommand: 'npm ci' } : {})
+	});
+	const note: Note = (entry) => notes.push(entry);
+	const ctx: FixContext = {
+		deps: ctxDeps,
+		setup: ctxSetup,
 		tree,
 		setupAgain: { used: false },
 		building: () => undefined,
 		quicking: () => undefined,
 		rerunning: () => undefined,
 		log: () => undefined,
-		note: (entry) => notes.push(entry)
+		note,
+		checks: branchCheck(ctxDeps, ctxSetup, tree, note)
 	};
 	const work: FixWork = {
 		ticket: '2',
@@ -243,7 +287,7 @@ async function play(s: Scenario) {
 		if (!(fault instanceof SetupFailure) || !s.setupCommand || s.setupOk) throw fault;
 	}
 	const ran = events.flatMap((e) => (e.kind === 'session' ? [e] : []));
-	return { end, events, sessions: ran, notes, stopped: stop.signal.aborted };
+	return { end, events, sessions: ran, notes, finished, stopped: stop.signal.aborted };
 }
 
 // the rounds that started, in order: a Try after a Passing fault is the same round again
@@ -260,7 +304,7 @@ const startedOn = (events: readonly Event[]) => {
 	let round: number | undefined;
 	for (const e of events) {
 		if (e.kind === 'check') last = e.on;
-		else if (!e.quick && e.round !== round && last !== undefined) {
+		else if (e.kind === 'session' && !e.quick && e.round !== round && last !== undefined) {
 			round = e.round;
 			on.push(last);
 		}
@@ -322,7 +366,7 @@ describe('fixUntilGreen, whatever the check and the Sessions answer', () => {
 		);
 	});
 
-	it('passes a red check only when the base fails every test it names, whatever their timings', async () => {
+	it('passes a red check only when the base fails every test it names, whatever their timings, and none is in a file the branch changed or names no file', async () => {
 		await holds(
 			fc.property(scenario, async (s) => {
 				const { end, events } = await play(s);
@@ -333,7 +377,58 @@ describe('fixUntilGreen, whatever the check and the Sessions answer', () => {
 				expect(s.base.kind).toBe('tests');
 				if (last?.kind !== 'tests' || s.base.kind !== 'tests') return;
 				const onBase = s.base.tests.map((t) => t.name);
-				for (const test of last.tests) expect(onBase).toContain(test.name);
+				for (const test of last.tests) {
+					expect(onBase).toContain(test.name);
+					expect(OWN).not.toContain(test.name);
+				}
+			})
+		);
+	});
+
+	it('neither starts a fix round nor ends red on a check that names only tests outside the change that the base fails too', async () => {
+		await holds(
+			// half the time the work starts on a failure of its own over that base, so a fix round's check is often one the base explains
+			fc.property(scenario, fc.boolean(), async (drawn, ownFirst) => {
+				const own: Check = { kind: 'tests', tests: [{ name: OWN[0] ?? '', took: '' }] };
+				// and nothing that keeps a round from starting
+				const s = ownFirst
+					? {
+							...drawn,
+							base: ALL_OUTSIDE,
+							checks: [own, ...drawn.checks],
+							given: false,
+							resumed: undefined,
+							deadline: undefined,
+							stopAt: undefined
+						}
+					: drawn;
+				const { end, events } = await play(s);
+				if (s.base.kind !== 'tests') return;
+				// two runs name a test alike when both print how long it took, whatever that is, or neither does
+				const key = (t: { name: string; took: string }) => `${t.name} ${String(t.took !== '')}`;
+				const onBase = s.base.tests.map(key);
+				const last = events.flatMap((e) => (e.kind === 'check' ? [e.on] : [])).at(-1);
+				// a halt leaves a check unjudged
+				const red = end !== undefined && end.halt === undefined && !end.check.ok;
+				for (const on of [...startedOn(events), ...(red && last !== undefined ? [last] : [])]) {
+					if (on.kind !== 'tests') continue;
+					expect(on.tests.some((t) => OWN.includes(t.name) || !onBase.includes(key(t)))).toBe(true);
+				}
+			})
+		);
+	});
+
+	it('runs the base only after a check that names tests, all in files the branch did not change', async () => {
+		await holds(
+			fc.property(scenario, async (s) => {
+				let last: Check | undefined;
+				for (const e of (await play(s)).events) {
+					if (e.kind === 'check') last = e.on;
+					if (e.kind !== 'base') continue;
+					expect(last?.kind).toBe('tests');
+					if (last?.kind !== 'tests') continue;
+					for (const test of last.tests) expect(OWN).not.toContain(test.name);
+				}
 			})
 		);
 	});
@@ -375,6 +470,15 @@ describe('fixUntilGreen, whatever the check and the Sessions answer', () => {
 				expect(of('fixStopped')).toEqual(
 					end?.stop === undefined ? [] : [expect.objectContaining(end.stop)]
 				);
+			})
+		);
+	});
+
+	it('writes one Logbook entry per check it ran on the work, saying how it ended, and none for one a Stop cut short', async () => {
+		await holds(
+			fc.property(scenario, async (s) => {
+				const { notes, finished } = await play(s);
+				expect(notes.flatMap((n) => (n.kind === 'check' ? [n.end] : []))).toEqual(finished);
 			})
 		);
 	});

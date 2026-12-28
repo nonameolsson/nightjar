@@ -24,6 +24,7 @@ import { drawFactory, logbookMain, renderPanels, startUi } from './ui.js';
 import { factoryMain } from './ui-factory.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
+import { clock } from './ui-reads.js';
 import { SHELF_MAX } from './tracker.js';
 import { readUpcoming, type TrackerLists } from './ui-tracker.js';
 import { factoryAsk, wallOf } from './ui-wall.js';
@@ -354,6 +355,39 @@ describe('the factory', () => {
 		expect(doc.getElementById('win-1')).not.toBeNull();
 		// a read that works says no age
 		expect(factory({ last, fault: null }).main()).not.toContain('fy-age');
+	});
+
+	it('says that a Tracker whose first read failed could not be read, and why, where one not read yet says so', async () => {
+		const why = 'gh could not list: Get "https://api.github.com/x": dial tcp: connection refused';
+		const fault = { at: at.toISOString(), why };
+		const notes = (doc: Doc) =>
+			['yours', 'queue', 'shelf', 'merged'].map(
+				(key) => doc.querySelector(`[data-group="${key}"] .fy-note`)?.textContent
+			);
+		const code = pullsView(root, { reader: 'unread', fault: null }, at);
+		const failed = documentOf(factory({ last: null, fault }, code).page());
+		const none = 'could not be read';
+		// the Code host fills Merged, and is not read yet
+		expect(notes(failed)).toEqual([none, none, none, 'not read yet']);
+		expect(wordsOf(failed.querySelector('.fy-empty'))).toBe('Your move: could not be read.');
+		expect(openOf(failed).heading).toBe('The Tracker could not be read');
+		expect(wordsOf(failed.getElementById('open'))).toContain(
+			'gh could not list: no connection to api.github.com'
+		);
+		// so it says of a Feature its address names
+		const named = documentOf(factory({ last: null, fault }, code, 'feature=5').page());
+		expect(wordsOf(named.getElementById('open'))).toContain(
+			'The Tracker could not be read: gh could not list: no connection to api.github.com'
+		);
+		// before any read has ended
+		const reading = documentOf(factory({ last: null, fault: null }, code).page());
+		expect(notes(reading)).toEqual(Array.from({ length: 4 }, () => 'not read yet'));
+		expect(openOf(reading).heading).toBe('No Feature is open');
+		// a Code host whose first read failed, beside a Tracker that was read
+		const host = pullsView(root, { reader: 'full', fault: { ...fault, why: 'down' } }, at);
+		const merged = documentOf(factory(await read(tracker()), host, 'group=merged').page());
+		expect(notes(merged)).toEqual([undefined, undefined, undefined, none]);
+		expect(openOf(merged).heading).toBe('The Code host could not be read');
 	});
 
 	it('says that there is no Feature at all, that nothing needs the person, and what it does not know', async () => {
@@ -695,6 +729,42 @@ describe('the list of the factory', () => {
 		}
 	);
 
+	it('says that a Tracker cannot list what waits, and never that nothing does', async () => {
+		const gap = 'The list of what waits on you is not available from this Tracker.';
+		const shelved = { id: '5', title: 'Exports', assignees: ['ann'] };
+		const pageOf = async (t: FakeTracker, query = '') => {
+			const { last } = await read(t);
+			if (last === null) throw new Error('the Tracker gave no answer');
+			const lists = { last: { ...last, waiting: [], trackerCannotList: true }, fault: null };
+			return documentOf(factory(lists, undefined, query).page());
+		};
+		// with no Feature at all as with one on the Shelf
+		for (const t of [
+			new FakeTracker('ann', () => at),
+			new FakeTracker('ann', () => at).add(shelved)
+		]) {
+			const doc = await pageOf(t);
+			expect(doc.querySelector('h1')?.textContent).toBe('Nothing is known to need you');
+			expect([...doc.querySelectorAll('.fy-empty')].map(wordsOf)).toEqual([
+				'Nothing is known to need you. Nothing is building, and no pull request is ready to read.',
+				gap
+			]);
+			expect(openOf(doc).heading).toBe('Nothing is known to wait on you');
+			expect(wordsOf(doc.querySelector('#open .fy-lacks'))).toBe(gap);
+			const words = wordsOf(doc.getElementById('factory'));
+			expect(words).not.toContain('Nothing needs you');
+			expect(words).not.toContain('Nothing waits on you');
+			expect(words).not.toContain('You can close this page');
+		}
+		// a search says it once
+		const found = await pageOf(new FakeTracker('ann', () => at).add(shelved), 'find=audit');
+		expect([...found.querySelectorAll('.fy-empty')].map(wordsOf)).toEqual([
+			'No Feature the page has read matches “audit”.',
+			gap,
+			'Not searched: Merged (not available from this Code host).'
+		]);
+	});
+
 	it('says that a title is not read yet, and never that the Feature has none', async () => {
 		building('7', '', []);
 		const doc = documentOf(factory(await read(tracker()), undefined, 'feature=7').page());
@@ -752,6 +822,81 @@ describe('the open Feature of the factory', () => {
 			expect(goOf(pane)).toEqual(goOf(drawer));
 		}
 	);
+
+	// the box of a Feature on the factory and in the drawer, drawn from the same reads; `alive` is whether the run's process is
+	const boxesOf = (id: string, lists: TrackerLists, code?: PullsView, alive = true) => {
+		const view = readFactory(root, { now: () => at, alive: () => alive });
+		const fleet = { repos: [], now: at, actions: true };
+		const ask = factoryAsk(new URLSearchParams({ feature: id }));
+		const page = drawFactory(root, view, links, lists, true, code, fleet, ask).page();
+		const today = renderPanels(root, view, links, lists, true, undefined, code, fleet);
+		return [
+			documentOf(page).querySelector('#open .move'),
+			documentOf(today).querySelector(`.drawers [data-drawer="${id}"] .move`)
+		];
+	};
+	const headOf = (box: ReturnType<Doc['querySelector']>) => wordsOf(box?.querySelector('h3'));
+
+	it('keeps “Your move” for a Feature in Your move, and heads any other by what it is, here and in the drawer', async () => {
+		const lists = await read(tracker());
+		const code = await drafts('2', '3');
+		const heads = (id: string) => boxesOf(id, lists, code).map(headOf);
+		expect(heads('5')).toEqual(['Yours to start', 'Yours to start']);
+		expect(heads('3')).toEqual(['Ready for your review', 'Ready for your review']);
+		// with a run on, and a Feature in every group but Merged
+		building('7', 'Imports', ['built', 'waiting']);
+		const windows = [
+			...documentOf(factory(lists, code).page()).querySelectorAll('.fy-win[id]')
+		].map((w) => [w.id.replace('win-', ''), w.getAttribute('data-window')] as const);
+		expect(windows.map(([, group]) => group)).toEqual(
+			expect.arrayContaining(['yours', 'building', 'pull', 'queue', 'shelf'])
+		);
+		for (const [id, group] of windows)
+			for (const head of heads(id))
+				expect(head.startsWith('Your move'), `#${id}: ${head}`).toBe(group === 'yours');
+		// nothing is left of a merged one
+		expect(boxesOf('9', lists, await mergedPull('9')).map(headOf)).toEqual([
+			'Nothing left to do',
+			'Nothing left to do'
+		]);
+	});
+
+	it.each([
+		['off', 'Nightjar is off, so it builds this only once you start it.'],
+		['stopped', 'Nightjar stopped, so it builds this only once you start it again.']
+	])(
+		'heads a Feature in the Queue “Start Nightjar” while Nightjar is %s, here and in the drawer',
+		async (state, why) => {
+			// a run whose process is gone
+			if (state === 'stopped')
+				status().doing({ kind: 'idle', nextPollAt: new Date(at.getTime() + 60_000).toISOString() });
+			for (const box of boxesOf('4', await read(tracker()), undefined, false)) {
+				expect(headOf(box)).toBe('Start Nightjar');
+				expect(wordsOf(box)).toContain(`${why} It is 1st in the Queue.`);
+				expect(wordsOf(box)).toContain('In this repo, run nightjar --watch');
+			}
+		}
+	);
+
+	it('shows a failed check’s whole reason open, in a box the keyboard reaches, where the drawer folds it', async () => {
+		const lines = Array.from({ length: 60 }, (_, i) => ` FAIL  src/a${String(i)}.spec.ts`);
+		const why = ['The check is still red after 3 fix rounds.', ...lines].join('\n');
+		status().happened({ kind: 'needs-info', feature: '1', ticket: null, why, cause: 'check' });
+		const [here, drawer] = boxesOf('1', await read(tracker()));
+		const reason = here?.querySelector('.cause');
+		expect(reason?.textContent).toBe(why);
+		expect(reason?.closest('details')).toBeNull();
+		expect(wordsOf(here)).not.toContain('Full reason');
+		expect(['tabindex', 'role', 'aria-label'].map((name) => reason?.getAttribute(name))).toEqual([
+			'0',
+			'region',
+			'Why the build stopped'
+		]);
+		expect(drawer?.querySelector('.cause')?.textContent).toBe(why.split('\n')[0]);
+		const fold = drawer?.querySelector('details.raw');
+		expect(fold?.hasAttribute('open')).toBe(false);
+		expect([...(fold?.children ?? [])].map((c) => c.textContent)).toEqual(['Full reason', why]);
+	});
 
 	// every control of Give the Go and Take it back in a box, whole: what it is, what it says and what it carries
 	const goOf = (root: ReturnType<Doc['querySelector']>) =>
@@ -1180,7 +1325,10 @@ describe('the script of the factory', () => {
 		const listens: EventSource[] = [];
 		const reads: string[] = [];
 		class EventSource {
+			static readonly CLOSED = 2;
+			readyState = 1;
 			onmessage?: (e: { data: string }) => void;
+			onerror?: () => void;
 			closed = false;
 			constructor(readonly url: string) {
 				listens.push(this);
@@ -1213,7 +1361,28 @@ describe('the script of the factory', () => {
 		};
 		// happy-dom runs each script in a scope of its own, where a browser shares one, so the page's Idiomorph goes on the window as a browser has it
 		const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
-		Object.assign(window, { EventSource, Idiomorph: morph, fetch });
+		// the page's waits of two seconds, which `silence` ends, so no spec sits through one
+		const waits = new Map<object, () => void>();
+		const later = window.setTimeout.bind(window);
+		const never = window.clearTimeout.bind(window);
+		const setTimeout = (then: () => void, ms?: number) => {
+			if (ms !== 2000) return later(then, ms);
+			const wait = {};
+			waits.set(wait, then);
+			return wait;
+		};
+		const clearTimeout = (wait: Parameters<typeof never>[0]) => {
+			if (!waits.delete(wait)) never(wait);
+		};
+		// `Date` is the spec's own, which it may hold still
+		Object.assign(window, {
+			EventSource,
+			Idiomorph: morph,
+			fetch,
+			setTimeout,
+			clearTimeout,
+			Date
+		});
 		window.document.write(draw(query).page());
 		// happy-dom takes every query for one that did not match until the first resize, so a phone's is said once here
 		window.dispatchEvent(new window.Event('resize'));
@@ -1249,11 +1418,40 @@ describe('the script of the factory', () => {
 			},
 			element,
 			streams: () => stream().map((l) => l.url),
+			// how many streams the page has asked for
+			asks: () => listens.length,
+			// the stream fails, as when `nightjar ui` stops: the browser asks again by itself, or (`gave up`) does not
+			fail: (how: 'asks again' | 'gave up' = 'asks again') => {
+				const [now] = stream();
+				if (now === undefined) throw new Error('the page has no stream');
+				now.readyState = how === 'gave up' ? EventSource.CLOSED : 0;
+				now.onerror?.();
+			},
+			// two seconds pass with no message
+			silence: () => {
+				const due = [...waits.values()];
+				waits.clear();
+				for (const then of due) then();
+			},
+			// the head's line that the page is cut off, null while it is hidden
+			lost: () => (element('fy-lost').hidden ? null : wordsOf(element('fy-lost'))),
+			// whether an element is on the screen, by the page's own stylesheet
+			shows: (selector: string) => {
+				type El = Parameters<typeof window.getComputedStyle>[0];
+				const shown = (el: El | null): boolean =>
+					el === null ||
+					(window.getComputedStyle(el).display !== 'none' && shown(el.parentElement));
+				const el = window.document.querySelector(selector);
+				if (el === null) throw new Error(`the page has no ${selector}`);
+				return shown(el);
+			},
 			address: () => window.location.search,
 			event,
-			// presses a link, and the stream it opens answers
+			// presses a link with a pointer, and the stream it opens answers
 			press: (id: string) => {
-				element(id).click();
+				element(id).dispatchEvent(
+					new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })
+				);
 				event();
 			},
 			key: (key: string, on = window.document.activeElement) =>
@@ -1489,6 +1687,46 @@ describe('the script of the factory', () => {
 			await page.close();
 		});
 
+		it('says why each of two calls was refused beside its own file, and keeps both through an event', async () => {
+			const two = {
+				cause: 'tripwire',
+				tripwires: [
+					{ file: 'package.json', content: 'a'.repeat(40) },
+					{ file: 'tsconfig.json', content: 'b'.repeat(40) }
+				]
+			} as const;
+			let n = 0;
+			const page = await settling([two], () => ({ status: 409, why: `reason ${String(++n)}` }));
+			// what stands beside each file's buttons
+			const said = () =>
+				[...page.doc.querySelectorAll('.dfile')].map((file) => [
+					file.querySelector('button')?.getAttribute('data-file'),
+					file.querySelector('[data-call-said]')?.textContent
+				]);
+			const why = (file: string, reason: string) => `Could not save the call on ${file}: ${reason}`;
+			page.click('[data-tripwire-call="undo"][data-file="package.json"]');
+			await vi.waitFor(() => {
+				expect(said()).toEqual([
+					['package.json', why('package.json', 'reason 1')],
+					['tsconfig.json', '']
+				]);
+			});
+			await vi.waitFor(() => {
+				expect(page.doc.querySelector('[data-tripwire-call][aria-disabled]')).toBeNull();
+			});
+			page.click('[data-tripwire-call="keep"][data-file="tsconfig.json"]');
+			const both = [
+				['package.json', why('package.json', 'reason 1')],
+				['tsconfig.json', why('tsconfig.json', 'reason 2')]
+			];
+			await vi.waitFor(() => {
+				expect(said()).toEqual(both);
+			});
+			page.event();
+			expect(said()).toEqual(both);
+			await page.close();
+		});
+
 		it('says why a call was refused, beside it', async () => {
 			const page = await settling([GUARDED], () => ({ status: 409, why: 'it has changed' }));
 			page.click('[data-tripwire-call="undo"]');
@@ -1501,6 +1739,148 @@ describe('the script of the factory', () => {
 			expect(page.one('[data-call-said]').getAttribute('data-ok')).toBe('false');
 			await page.close();
 		});
+	});
+
+	describe('once `nightjar ui` stops', () => {
+		const HEARD = new Date(2026, 10, 10, 14, 2);
+		beforeEach(() => {
+			vi.useFakeTimers({ toFake: ['Date'], now: HEARD });
+		});
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+		const LOST = `This page lost nightjar ui, so it shows what it knew at ${clock(HEARD.toISOString())}. Is it still running?`;
+		// a page that heard from `nightjar ui` at 14:02 and lost it at 14:05
+		const losing = async (query = '', width?: number) => {
+			const page = open(await drawn(), query, undefined, width);
+			page.event();
+			vi.setSystemTime(new Date(HEARD.getTime() + 3 * 60_000));
+			page.fail();
+			return page;
+		};
+
+		it('says so in the head after two silent seconds, with when it last heard, and once to a screen reader', async () => {
+			const page = await losing();
+			expect(page.lost()).toBeNull();
+			page.silence();
+			expect(page.lost()).toBe(LOST);
+			expect(page.element('fy-lost').closest('.fy-head')).not.toBeNull();
+			expect(page.said()).toBe(LOST);
+			// the browser asks again and again, and each time fails
+			page.element('fy-said').textContent = '';
+			page.fail();
+			page.silence();
+			expect(page.lost()).toBe(LOST);
+			expect(page.said()).toBe('');
+			await page.close();
+		});
+
+		it('says nothing of a stream that comes back within that time', async () => {
+			const page = await losing();
+			page.event();
+			page.silence();
+			expect(page.lost()).toBeNull();
+			expect(page.said()).toBe('');
+			await page.close();
+		});
+
+		it('keeps the line through a press on a window and on a row, and takes it away at the next message', async () => {
+			const page = await losing();
+			page.silence();
+			for (const id of ['#win-5', '#row-2']) {
+				page.click(id, 1);
+				page.fail();
+				page.silence();
+				expect(page.lost(), id).toBe(LOST);
+				expect(page.opened()).toBe('1');
+			}
+			page.event();
+			expect(page.lost()).toBeNull();
+			// what was pressed last opens, and no word of the loss is left for a screen reader
+			expect(page.opened()).toBe('2');
+			expect(page.said()).toBe('Reports #2 is open.');
+			await page.close();
+		});
+
+		it('counts the two seconds from the failure, whatever is pressed meanwhile', async () => {
+			const page = await losing();
+			page.click('#win-5', 1);
+			page.silence();
+			expect(page.lost()).toBe(LOST);
+			await page.close();
+		});
+
+		it('asks for the stream again itself where the browser gave up', async () => {
+			const page = await losing();
+			const asks = page.asks();
+			page.silence();
+			expect(page.asks()).toBe(asks);
+			page.fail('gave up');
+			page.silence();
+			expect(page.asks()).toBe(asks + 1);
+			expect(page.streams()).toEqual(['/factory/events?group=yours&feature=1']);
+			page.event();
+			expect(page.lost()).toBeNull();
+			await page.close();
+		});
+
+		it('shows the line over an open Feature on a phone, and nothing else of the head', async () => {
+			// each state is looked at on a page of its own, as happy-dom keeps the style it worked out for an element that `:has` styles
+			const before = await losing('?feature=4', 390);
+			expect([before.screen(), before.shows('.fy-head')]).toEqual(['open', false]);
+			await before.close();
+			const page = await losing('?feature=4', 390);
+			page.silence();
+			expect([page.screen(), page.shows('#fy-lost')]).toEqual(['open', true]);
+			for (const rest of ['.fy-head h1', '.fy-run', '.fy-reads', '.fy-bird', '.fy-jump'])
+				expect(page.shows(rest), rest).toBe(false);
+			await page.close();
+		});
+	});
+
+	// the page after a click on one of its links, made with a pointer (a count of 1) or by Enter (none)
+	it.each([
+		['a window', '#win-5', '5'],
+		['a row', '#row-2', '2'],
+		['the row of the Feature that is open', '#row-1', '1']
+	])(
+		'moves the focus to the open Feature’s heading after Enter on %s, and leaves it there after a mouse press',
+		async (_what, link, feature) => {
+			for (const [detail, focused] of [
+				[0, 'open-name'],
+				[1, link.slice(1)]
+			] as const) {
+				const page = open(await drawn());
+				page.click(link, detail);
+				page.event();
+				expect([page.opened(), page.focused()]).toEqual([feature, focused]);
+				// an event later the focus is where it was
+				page.event();
+				expect(page.focused()).toBe(focused);
+				await page.close();
+			}
+		}
+	);
+
+	it('leaves the focus with a person who went on before the Feature opened', async () => {
+		const page = open(await drawn());
+		page.click('#row-2');
+		page.type('exp');
+		page.event();
+		expect([page.opened(), page.focused()]).toEqual(['2', 'find']);
+		page.click('#row-1');
+		page.key('j');
+		page.event();
+		expect(page.focused()).toBe('row-2');
+		await page.close();
+	});
+
+	it('names j, k and the arrow keys over the list', async () => {
+		const page = open(await drawn());
+		expect(wordsOf(page.doc.querySelector('.fy-keys'))).toBe(
+			'j and k, or the arrow keys, step through the list.'
+		);
+		await page.close();
 	});
 
 	it('listens at the address of what is open, and makes a bare address name it', async () => {
@@ -1532,6 +1912,27 @@ describe('the script of the factory', () => {
 		expect(marksOf(page.doc)).toEqual(['name-shelf', 'win-5', 'row-5']);
 		await page.close();
 	});
+
+	it.each([
+		['well over the window’s foot', 700, false],
+		['160px over it', 740, false],
+		['less than 160px over it', 741, true],
+		['under it', 1200, true]
+	])(
+		'at 960x900, scrolls to the Feature a press opened only where it needs to: its top %s',
+		async (_where, top, scrolls) => {
+			const page = open(await drawn(), '', undefined, 960);
+			page.window.happyDOM.setViewport({ width: 960, height: 900 });
+			const pane = page.element('open');
+			pane.getBoundingClientRect = () => new page.window.DOMRect(0, top, 560, 1200);
+			const scrolled = vi.spyOn(pane, 'scrollIntoView');
+			page.press('win-5');
+			expect(page.opened()).toBe('5');
+			expect(page.element('open')).toBe(pane);
+			expect(scrolled).toHaveBeenCalledTimes(scrolls ? 1 : 0);
+			await page.close();
+		}
+	);
 
 	it('leaves a press for a new tab to the browser', async () => {
 		const page = open(await drawn());
@@ -1583,6 +1984,24 @@ describe('the script of the factory', () => {
 		});
 		expect(page.doc.body.dispatchEvent(back)).toBe(true);
 		expect(marksOf(page.doc)).toEqual(['name-yours', 'win-1', 'row-1']);
+		await page.close();
+	});
+
+	it('leaves the arrows to a long reason the person scrolls, and keeps their place in it through an event', async () => {
+		const why = ['red', ...Array.from({ length: 60 }, (_, i) => `line ${String(i)}`)].join('\n');
+		status().happened({ kind: 'needs-info', feature: '1', ticket: null, why, cause: 'check' });
+		const page = open(await drawn());
+		const reason = page.element('why-1');
+		reason.focus();
+		reason.scrollTop = 40;
+		for (const key of ['ArrowDown', 'ArrowUp']) {
+			expect(page.key(key), key).toBe(true);
+			expect(page.focused()).toBe('why-1');
+		}
+		page.event();
+		expect(page.element('why-1')).toBe(reason);
+		expect(reason.scrollTop).toBe(40);
+		expect(page.focused()).toBe('why-1');
 		await page.close();
 	});
 
@@ -1715,6 +2134,30 @@ describe('the script of the factory', () => {
 			await page.close();
 		});
 
+		it('shows each skip link only on the screen its target is on, and both in a wide window', async () => {
+			const page = await onPhone();
+			const skips = () =>
+				['#factory', '#list', '#open'].filter((to) => page.shows(`.skip[href="${to}"]`));
+			expect([page.screen(), ...skips()]).toEqual(['list', '#factory', '#list']);
+			page.press('row-1');
+			expect([page.screen(), ...skips()]).toEqual(['open', '#factory', '#open']);
+			await page.close();
+			const wide = open(await drawn());
+			for (const to of ['#factory', '#list', '#open'])
+				expect(wide.shows(`.skip[href="${to}"]`), to).toBe(true);
+			await wide.close();
+		});
+
+		it('moves the focus to the heading of the Feature that Enter opened, on its own screen', async () => {
+			const page = await onPhone();
+			page.click('#row-2');
+			page.event();
+			expect([page.screen(), page.focused()]).toEqual(['open', 'open-name']);
+			page.window.history.back();
+			expect([page.screen(), page.focused()]).toEqual(['list', 'row-2']);
+			await page.close();
+		});
+
 		it.each([
 			['the way back on the page', (page: ReturnType<typeof open>) => page.click('.fy-tolist')],
 			[
@@ -1751,11 +2194,11 @@ describe('the script of the factory', () => {
 
 		it('goes back to the window that was pressed, and to a group from its Feature', async () => {
 			const page = await onPhone();
-			page.press('win-5');
-			expect([page.screen(), page.opened()]).toEqual(['open', '5']);
+			page.press('win-2');
+			expect([page.screen(), page.opened()]).toEqual(['open', '2']);
 			page.window.history.back();
 			page.event();
-			expect(page.focused()).toBe('win-5');
+			expect(page.focused()).toBe('win-2');
 			expect(page.address()).toBe('?group=yours');
 			// a group's name lists it, and is a step of its own for Back
 			page.press('name-shelf');
@@ -1766,6 +2209,121 @@ describe('the script of the factory', () => {
 			page.window.history.back();
 			page.event();
 			expect(page.element('list-name').textContent).toBe('Your move: 2 Features');
+			await page.close();
+		});
+
+		// a wall whose every group holds a Feature, the Shelf more than the 12 it shows
+		const everyGroup = async () => {
+			const t = tracker();
+			for (let i = 0; i < 20; i++)
+				t.add({ id: String(100 + i), title: `Idea ${String(i)}`, assignees: ['ann'] });
+			building('7', 'Imports', ['built', 'waiting']);
+			return drawn(t, await drafts('3'));
+		};
+		// what of each group is on the screen, by the page's own stylesheet
+		const inSight = (page: ReturnType<typeof open>) => {
+			type El = Parameters<typeof page.window.getComputedStyle>[0];
+			const shows = (el: El | null): boolean =>
+				el === null ||
+				(page.window.getComputedStyle(el).display !== 'none' && shows(el.parentElement));
+			return [...page.doc.querySelectorAll('.fy-group')].map((g) => {
+				const seen = (selector: string) =>
+					[...g.querySelectorAll(selector)].filter((el) => shows(el)).length;
+				return [wordsOf(g.querySelector('h2')), seen('h2 > a'), seen('.fy-win'), seen('.fy-more')];
+			});
+		};
+
+		it('has the quiet groups as a name and a whole count, and every window of Your move and Building', async () => {
+			const page = open(await everyGroup(), '', undefined, 760);
+			expect(inSight(page)).toEqual([
+				['Your move 2', 1, 2, 0],
+				['Building 1', 1, 1, 0],
+				['Pull request 1', 1, 0, 0],
+				['Queue 1', 1, 0, 0],
+				['Shelf 22', 1, 0, 0],
+				['Merged 0', 1, 0, 0]
+			]);
+			// a pixel wider, the wall has its windows
+			page.resize(761);
+			expect(inSight(page)).toEqual([
+				['Your move 2', 1, 2, 0],
+				['Building 1', 1, 1, 0],
+				['Pull request 1', 1, 1, 0],
+				['Queue 1', 1, 1, 0],
+				['Shelf 22', 1, 12, 1],
+				['Merged 0', 1, 0, 0]
+			]);
+			await page.close();
+		});
+
+		it.each([
+			['a finger', 1],
+			['the keyboard', 0]
+		])('lists a quiet group on a press of its name by %s', async (_what, detail) => {
+			const page = open(await everyGroup(), '', undefined, 390);
+			for (const [key, name] of [
+				['pull', 'Pull request: 1 Feature'],
+				['queue', 'Queue: 1 Feature'],
+				['shelf', 'Shelf: 22 Features'],
+				['merged', 'Merged: 0 Features']
+			] as const) {
+				page.click(`#name-${key}`, detail);
+				page.event();
+				expect(page.element('list-name').textContent).toBe(name);
+				expect([page.screen(), page.address()]).toEqual(['list', `?group=${key}`]);
+				expect(page.focused()).toBe('list');
+			}
+			await page.close();
+		});
+
+		it('opens a Feature of a quiet group from its list, and finds it by the search', async () => {
+			const page = open(await everyGroup(), '', undefined, 390);
+			page.press('name-shelf');
+			page.press('row-5');
+			expect([page.screen(), page.opened()]).toEqual(['open', '5']);
+			page.window.history.back();
+			expect([page.screen(), page.focused()]).toEqual(['list', 'row-5']);
+			page.type('saved');
+			await vi.waitFor(() => {
+				expect(page.address()).toBe('?group=shelf&find=saved');
+			});
+			page.event();
+			expect(listOf(page.doc)).toEqual([
+				{ name: 'Queue', rows: ['Saved filters #4 Queue, number 1'] }
+			]);
+			page.press('row-4');
+			expect([page.screen(), page.opened()]).toEqual(['open', '4']);
+			await page.close();
+		});
+
+		it('leaves focus on the group’s name where a window goes that a phone does not show', async () => {
+			building('4', 'Saved filters', ['built', 'waiting']);
+			const page = await onPhone();
+			page.element('win-4').focus();
+			page.event();
+			expect(page.focused()).toBe('win-4');
+			// its build ends, and it is in the Queue again
+			rmSync(join(root, '.factory'), { recursive: true, force: true });
+			page.event();
+			expect(page.focused()).toBe('name-queue');
+			// a window made narrow around one that has the focus
+			page.resize(1024);
+			page.element('win-5').focus();
+			page.resize(390);
+			expect(page.focused()).toBe('name-shelf');
+			await page.close();
+		});
+
+		it('goes back to the group’s name where the pressed window went to a quiet group meanwhile', async () => {
+			building('4', 'Saved filters', ['built', 'waiting']);
+			const page = await onPhone();
+			page.press('win-4');
+			expect([page.screen(), page.opened()]).toEqual(['open', '4']);
+			rmSync(join(root, '.factory'), { recursive: true, force: true });
+			page.event();
+			page.window.history.back();
+			page.event();
+			expect([page.screen(), page.focused()]).toEqual(['list', 'name-queue']);
 			await page.close();
 		});
 
@@ -1886,6 +2444,7 @@ describe('the script of the factory', () => {
 			page.event();
 			expect(page.address()).toContain('feature=2');
 			expect(wordsOf(page.doc.querySelector('.fy-at'))).toContain('#2');
+			expect(page.focused()).toBe('open-name');
 		});
 
 		it('gives the Go on two presses, and asks in between', async () => {

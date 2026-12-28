@@ -201,8 +201,6 @@ usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [--use-api-key] 
 
 ## `nightjar upgrade`
 
-Unreleased.
-
 ```text
 usage: nightjar upgrade [--dry-run]
 

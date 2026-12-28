@@ -96,7 +96,7 @@ A Ticket blocked by another Feature's Ticket waits until that Ticket closes, whi
 
 ## The check stayed red after a Ticket
 
-The Feature has [`needs-info`](reference/signals.md#needs-info), and Nightjar's comment opens **The check still fails after Ticket #N**. The draft's **The check fails** section names the commit and quotes the output. With no draft, the comment does.
+The Feature has [`needs-info`](reference/signals.md#needs-info), and Nightjar's comment opens **The check still fails after Ticket #N**. The draft's **The check fails** section names the commit and quotes the output. With no draft, the comment does. When the section says a test is [red on the base too](red-check.md#the-base-run), the fault is older than the Feature.
 
 1. Run the check on that branch, fix what fails, and push the fix.
 2. Take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar goes on from your push.
@@ -105,7 +105,7 @@ The comment also says why the fix rounds stopped: they ran out, one left the sam
 
 ## The check fails on missing dependencies
 
-The check stops with an error such as `Cannot find type definition file for 'node'`, though your lock file names the package. The install in the Feature's worktree is missing or was cut short. Nightjar [runs `setup` again](red-check.md#setup-runs-again) first. If that does not help, it hands the Feature back with the Cause **Machine problem**.
+The check stops with an error such as `Cannot find type definition file for 'node'`, though your lock file names the package. The install in the Feature's worktree is missing or was cut short. When the red check names no failing test, Nightjar [runs `setup` again](red-check.md#setup-runs-again) first. If `setup` fails then, it hands the Feature back with the Cause **Machine problem**.
 
 1. Run your `setup` command in the worktree that the **Next step** names, with the network up, until it ends cleanly.
 2. Take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar goes on from the branch.
@@ -155,6 +155,35 @@ Each look at GitHub then takes longer. The calls are counted by files in `~/.nig
 
 **The Claude Code login failed to authenticate.** It expired or was signed out, and a [`--watch`](reference/cli.md#nightjar-build) run stops on it. Your labels are as they were. Run `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login](unattended.md#keep-the-login).
 
+**It names a limit you think your account has not reached.** See [Nightjar says my usage is out, but it is not](#nightjar-says-my-usage-is-out-but-it-is-not).
+
+## Nightjar says my usage is out, but it is not
+
+The run is most likely on another Claude account than the one you looked at. The terminal and the notice in [`nightjar ui`](reference/cli.md#nightjar-ui) say whose limit it is, beside the Pause:
+
+- **It names another account than you meant.** [Go on with another account](unattended.md#go-on-with-another-account). To always use that one, set `profile` in [your settings](settings.md#every-key).
+- **It says the limit is a saved token's.** The Sessions use a token, not the login you see in Claude Code. [Pick an account by name](unattended.md#keep-the-login) instead.
+- **It names the account you meant.** Nightjar pauses where Claude stops you, and also at your own [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself), while there is still some left. The Pause's own words say which of them it is.
+
+[`nightjar doctor`](reference/cli.md#nightjar-doctor) lists [the account of each profile](unattended.md#which-account-each-profile-uses), and warns when [two of them are one account](#two-profiles-are-one-claude-account).
+
+## Two profiles are one Claude account
+
+`doctor` warns when two profiles are signed in to the same account. A run on one of them says so too as it starts:
+
+```text
+the profiles personal and work are signed in to one Claude account, ann@work.example (Acme), so they share one limit.
+```
+
+Once one of them reaches Claude's usage limit, the other has reached it too. If you meant them to be two accounts, sign one in again:
+
+1. Pick the profile that is on the wrong account. `doctor` shows each one's folder.
+2. [Sign it in to the right account](unattended.md#which-account-each-profile-uses). The warning ends with the command for one of the two.
+3. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) again. The warning is gone.
+4. If a run is going on that profile, [stop it and start it again](run.md#stop-and-restart-a-run). A run keeps the account it started with.
+
+If you meant them to share an account, leave it: a `warn` stops nothing. The same email in two organizations is two accounts, so it gets no warning.
+
 ## Nightjar won't start
 
 | You see | Do this |
@@ -184,6 +213,23 @@ Nightjar updates only a section it can tell you never edited. It leaves yours al
 Turn on "Push protection" in the GitHub repo's Settings, Advanced Security, under Secret Protection. Nightjar leaves secrets to GitHub to catch ([A secret the Code host refuses](pull-request.md#a-secret-the-code-host-refuses)), so the line reads `push protection: push protection is off on <repo>`.
 
 It is a `warn`, so it stops nothing. `doctor` says nothing when it cannot tell, as on Azure Repos or with a token that may not read the setting.
+
+## `doctor` warns that your check verifies little
+
+The agent's work is only as safe as what your repo's check catches. `doctor` reads your files to judge that, and runs none of your commands. Each of these is a `warn`, so it stops nothing.
+
+| The line says | Do this |
+| --- | --- |
+| `check:` your check `can never fail` | Set [`check`](reference/factory-json.md#check) to a command that fails when the work is wrong, such as your tests. The same goes for `:`. |
+| `check: Nightjar never runs` a command | Add each command it names to [`quickCheck`](reference/factory-json.md#quickcheck) or [`check`](reference/factory-json.md#check). |
+| `Review: origin/main has none of` your standards files | Commit a `CODING_STANDARDS.md`, `CLAUDE.md` or `AGENTS.md` to the base branch, or turn the Review off with [`review.enabled`](reference/factory-json.md#reviewenabled). |
+| `Review: "review.standards" names` a file `which origin/main lacks` | Commit that file to the base branch, or take [`review.standards`](reference/factory-json.md#reviewstandards) out of `factory.json`. Until then the Review fails, even when the branch has a `CLAUDE.md`. |
+
+**Commands it looks for.** The `test`, `lint` and `typecheck` scripts of `package.json`, and targets of those names in a `Makefile` or `justfile`. A repo that names no `lint` or `typecheck` command gets no warning for it. When two files name the same one, such as `npm run lint` and `make lint`, it names each that runs a tool nothing else runs.
+
+**When it says nothing.** It follows package scripts and targets to the tools they run. If `check` or [`quickCheck`](reference/factory-json.md#quickcheck) runs something it cannot read, such as a shell script, it does not warn about missing commands. It also leaves out a command it cannot read when it can read, or your check runs, another of the same name.
+
+**The files the Review reads.** See "What Standards reads, and when it is skipped" in [The Review](learn/the-review.md#standards-and-spec-two-readers-who-never-meet).
 
 ## Still stuck?
 

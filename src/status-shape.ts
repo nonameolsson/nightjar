@@ -283,6 +283,25 @@ export interface TrackerAccount {
 	readonly id: string | null;
 }
 
+// The Claude account a run's Sessions bill, as Claude Code names it: `known` by its email and organization (null where Claude gave none), `token` for a saved token, whose account Claude does not name, or `unknown` where Claude names no email, as an older one does.
+export type ClaudeAccount =
+	| { readonly kind: 'known'; readonly email: string; readonly organization: string | null }
+	| { readonly kind: 'token' }
+	| { readonly kind: 'unknown' };
+
+// A profile a person could go on with while a Pause holds the run: what `--profile` takes for it, its account, and when the Pause its own config folder holds ends (an ISO time, null with none).
+export interface PauseProfile {
+	readonly name: string;
+	readonly account: ClaudeAccount;
+	readonly pausedUntil: string | null;
+}
+
+// Whose limit the run's Pause is on, and the signed-in profiles on another account; `profiles` is absent until the run has asked them, and on a run that bills the API key, which asks none.
+export interface PauseAccount {
+	readonly account: ClaudeAccount;
+	readonly profiles?: readonly PauseProfile[];
+}
+
 // The command-line flags a run was started with that win over Your settings (docs/adr/0067), each by the flag's name
 export interface RunFlags {
 	readonly parallel?: number;
@@ -302,6 +321,12 @@ export interface Status {
 	readonly format?: number;
 	// the account the run is signed in as, written when it starts and kept on every rewrite; absent in older files and when the read failed. It keeps this key and shape in every future format (docs/adr/0015).
 	readonly trackerAccount?: TrackerAccount;
+	// the Claude account the run's Sessions bill, read once as it starts and kept on every rewrite; absent on a run that bills the API key, and in older files. It stays on the person's machine: nothing that writes to the Tracker, the Code host, the Logbook or a Case file reads it.
+	readonly claudeAccount?: ClaudeAccount;
+	// a one-way fingerprint of the saved token the run's Sessions use, never the token, so the page can tell whether a stored Pause is that token's (docs/adr/0075); absent on a run whose account is known or that has no token, and in older files
+	readonly tokenFingerprint?: string;
+	// the Claude login the run's Sessions use, by the path of the file its Pause is kept in, which `--profile` picks: a reader of a run that is going reads the login's Pause there, not in the person's own login (docs/adr/0075); absent in older files
+	readonly login?: string;
 	readonly at: string;
 	readonly pid: number;
 	readonly spentTodayUsd: number;
@@ -331,6 +356,8 @@ export interface Status {
 	readonly builds?: Building[];
 	// why the run is paused and until when (null when the reset time is unknown), while `run` is `paused`; builds may still run
 	readonly pause?: PauseState;
+	// whose limit that Pause is on and the profiles to go on with, while it is on a limit of a Claude login; absent on any other Pause and in older files. It is kept apart from `pause`, whose words reach the Tracker and the Logbook, and stays on the person's machine as `claudeAccount` does.
+	readonly pauseAccount?: PauseAccount;
 	// the latest `allowed_warning` reading of each usage window, which the run keeps across restarts until the window resets; older files lack it
 	readonly warnings?: LimitWarning[];
 	// the last ten, oldest first; a reader toasts each seq it has not seen

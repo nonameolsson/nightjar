@@ -42,7 +42,13 @@ import {
 } from './fault.js';
 import { footer, withoutTermLinks } from './footer.js';
 import { noResetWaitMs, pauseWords, type LimitFacts } from './limit.js';
-import { loginPauseData, loginPauseOf, type LoginPause, type LoginPauses } from './login-pause.js';
+import {
+	isLoginLimit,
+	loginPauseData,
+	loginPauseOf,
+	type LoginPause,
+	type LoginPauses
+} from './login-pause.js';
 import { faultStep, feedbackLimitStep, retryStep, strandedStep } from './next-step.js';
 import { nextTryOf, passingNext, type PassingNext } from './passing-retry.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
@@ -210,6 +216,8 @@ export interface QueueDeps {
 	readonly merges?: MergesPass;
 	// the Claude login's Pause (docs/adr/0019), shared by every run on the login: a Pause on a limit that is the login's is stored here when a Session reaches it, and a run that finds one still ahead takes no work until it passes
 	readonly login?: LoginPauses;
+	// Called as the run begins a Pause on a limit of a Claude login, with the stored Pause that holds it, or null for a limit the run reached itself: it gives the lines that say whose limit it is and how to go on with another account. They name accounts, so they are said on this machine alone and are no part of the Pause's own words. Left out, only the Pause is said.
+	readonly pausedOn?: (held: LoginPause | null) => Promise<readonly string[]>;
 	// --watch only: one Exploration of the issue `id` (docs/adr/0033), on the block of ports its Slot claimed; left out, --watch takes none. The issues to explore come from the Tracker's `explorations`, so a Tracker without it has none.
 	readonly explore?: (id: ItemId, say: Say, portEnv?: PortEnv) => Promise<ExploreEnd>;
 	// whether a process runs, which tells a run still going from one that ended without an outcome; `pidAlive` when left out
@@ -239,32 +247,36 @@ function pauseOfLogin(stored: LoginPause, now: Date): Pause {
 	};
 }
 
-// Stores a Pause that belongs to the Claude login, so every run and page on it sees it; a Pause on the daily limit, or on no limit, is the repo's or the run's and stays out. A store that fails is said and the run goes on.
+// Stores a Pause that belongs to the Claude login, so every run and page on it sees it; a Pause on the daily limit, or on no limit, is the repo's or the run's and stays out. A Pause on the Usage reserve comes from a stored one that refused the run a Session (src/reserve.ts), which may be another account's: that one stays as it is, and is given back. Null for a limit the run reached itself. A store that fails is said and the run goes on.
 export function rememberPause(
 	login: LoginPauses | undefined,
 	paused: Pause,
 	now: Date,
 	say: Say,
 	pauseMs: number = PAUSE_MS
-): void {
-	if (login === undefined) return;
+): LoginPause | null {
+	if (login === undefined) return null;
 	const stored = loginPauseOf(paused, now, pauseMs);
-	if (stored === null) return;
+	if (stored === null) return null;
+	const held = stored.limit === 'reserve' ? login.read(now) : null;
+	if (held?.limit === 'reserve') return held;
 	try {
 		login.write(stored, now);
 	} catch (error) {
 		say(`could not store the pause for the Claude login's other runs: ${why(error)}`);
 	}
+	return null;
 }
 
-// What a run says and does on starting, or on looking for work, when the login holds a Pause still ahead: its words, the Pause itself, and how long it waits. Null when the login holds none.
+// What a run says and does on starting, or on looking for work, when the login holds a Pause still ahead: its words, the Pause itself as the run takes it on and as it is stored, and how long it waits. Null when the login holds none.
 export function loginHold(
 	login: LoginPauses | undefined,
 	now: Date
-): { readonly pause: Pause; readonly waitMs: number } | null {
+): { readonly pause: Pause; readonly stored: LoginPause; readonly waitMs: number } | null {
 	const stored = login?.read(now) ?? null;
 	if (stored === null) return null;
-	return { pause: pauseOfLogin(stored, now), waitMs: Date.parse(stored.until) - now.getTime() };
+	const waitMs = Date.parse(stored.until) - now.getTime();
+	return { pause: pauseOfLogin(stored, now), stored, waitMs };
 }
 
 export interface PublishPass {
@@ -1763,12 +1775,29 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 	};
 
+	// what the person is told of the Pause under way beside its own words, once per Pause: another Slot's that joins it adds nothing
+	const account: { telling: Promise<void> | null } = { telling: null };
+	// Not awaited while the run waits a Pause out, as asking the profiles takes a moment; by then the Pause may be over, and nothing is said.
+	const tellAccount = (held: LoginPause | null) => {
+		if (deps.pausedOn === undefined || account.telling !== null) return;
+		account.telling = deps
+			.pausedOn(held)
+			.then((lines) => {
+				if (stop?.aborted === true || (!once && run.pausing === null)) return;
+				for (const line of lines) deps.say(line);
+			})
+			.catch((error: unknown) =>
+				deps.say(`could not say whose limit the pause is on: ${why(error)}`)
+			);
+	};
+
 	// A further pause while one is under way joins it. Once it ends, the run first pays what it owes, unless a person stopped it.
 	const pauseAll = (why: Pause, waitMs?: number) => {
 		if (run.pausing !== null) return;
 		run.pausing = pause(why, waitMs).then(async (until) => {
 			const again = stop?.aborted === true ? null : await payOwed(until);
 			run.pausing = null;
+			account.telling = null;
 			// the Pause the login held has passed: its file goes
 			if (waitMs !== undefined) forgetLogin();
 			if (again !== null) pauseAll(again);
@@ -1784,6 +1813,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			takesMore = false;
 			blocked.login = true;
 		} else pauseAll(held.pause, held.waitMs);
+		// after the status says paused, which it is written beside
+		tellAccount(held.stored);
 		return true;
 	};
 
@@ -1870,7 +1901,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 				else code = Math.max(code, end.code);
 				if (end.paused !== undefined) {
 					// --once ends on a pause; --watch pauses every Slot, the running ones finishing
-					rememberPause(deps.login, end.paused, deps.now(), deps.say, deps.pauseMs);
+					const held = rememberPause(deps.login, end.paused, deps.now(), deps.say, deps.pauseMs);
 					if (end.paused.rateLimit === true) {
 						// nothing is written while the limit holds; --once waits it out too, so the Feature is not left with working
 						owed.set(work.feature, {
@@ -1887,6 +1918,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 						if (end.explored !== true) await tellPaused(work.feature, end.paused);
 						pauseAll(end.paused);
 					}
+					if (isLoginLimit(end.paused.limit?.limit)) tellAccount(held);
 				}
 				if (end.built !== undefined) {
 					const rest = queued.filter((f) => !running.has(f.id));
@@ -2016,6 +2048,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		tick.abort();
 		off();
 	}
+	// --once ends on the Pause, so it says the rest of it first
+	if (once && stop?.aborted !== true) await account.telling;
 	if (run.fault !== null) throw run.fault.error;
 	if (run.ends !== null) {
 		deps.say(`stopped: ${run.ends}`);

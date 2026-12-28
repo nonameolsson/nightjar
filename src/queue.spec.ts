@@ -1,10 +1,10 @@
 // --once, --watch and --dry-run over the in-memory Tracker, with the build loop scripted.
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { termLink, withoutTermLinks } from './footer.js';
-import { fileLoginPauses } from './login-pause.js';
+import { fileLoginPauses, type LoginPause } from './login-pause.js';
 import { pauseWords } from './limit.js';
 import {
 	conflictsHandedOver,
@@ -2342,6 +2342,171 @@ describe('queue with several Slots', () => {
 				w.deps = { ...w.deps, login: store };
 				expect(await queue(w.deps, true)).toBe(0);
 				expect(w.built).toEqual(['2']);
+			});
+
+			it("takes work past another account's Pause and leaves its file, until a limit of its own takes its place", async () => {
+				const { file } = login();
+				const owner = (email: string) => ({ kind: 'account', email, organization: null }) as const;
+				const ends = (minutes: number) => ({
+					...FIVE_HOUR,
+					reset: at(minutes).toISOString(),
+					until: at(minutes).toISOString(),
+					at: at(0).toISOString()
+				});
+				fileLoginPauses(file, owner('ann@x.io')).write(ends(5000), at(0));
+				const stored = readFileSync(file, 'utf8');
+				const w = world();
+				const s = slotted(w, 1);
+				const store = fileLoginPauses(file, owner('bob@x.io'));
+				w.deps = { ...w.deps, login: store };
+				const run = queue(w.deps, false);
+				await settle();
+				expect(s.running()).toEqual(['2']);
+				expect(readFileSync(file, 'utf8')).toBe(stored);
+				// its own limit ends sooner, and is stored all the same
+				await s.end('2', {
+					kind: 'paused',
+					why: LIMIT,
+					resetsAt: epoch(45),
+					limit: FIVE_HOUR
+				});
+				expect(store.read(at(1))).toMatchObject({
+					owner: owner('bob@x.io'),
+					until: at(45).toISOString()
+				});
+				s.stop.abort();
+				await run;
+			});
+
+			describe('whose limit it is, said beside the Pause', () => {
+				// a run that says a line, and notes each Pause it is asked about
+				const teller = (w: { deps: QueueDeps }) => {
+					const asked: (LoginPause | null)[] = [];
+					w.deps = {
+						...w.deps,
+						pausedOn: (held) => {
+							asked.push(held);
+							return Promise.resolve(["This is ann's limit."]);
+						}
+					};
+					return asked;
+				};
+				const stored = {
+					...FIVE_HOUR,
+					reset: at(45).toISOString(),
+					until: at(45).toISOString(),
+					at: at(0).toISOString()
+				};
+
+				it.each([
+					['--once', true],
+					['--watch', false]
+				])('is said by %s after a stored Pause that holds the run', async (_flag, once) => {
+					const { store } = login();
+					store.write(stored, at(0));
+					const w = world();
+					const s = slotted(w, 1);
+					w.deps = { ...w.deps, login: store };
+					const asked = teller(w);
+					const run = queue(w.deps, once);
+					await settle();
+					expect(asked).toEqual([stored]);
+					expect(w.lines).toHaveLength(2);
+					expect(w.lines[0]).toContain("paused: Claude's five-hour usage limit was reached");
+					expect(w.lines[1]).toBe("This is ann's limit.");
+					s.stop.abort();
+					await run;
+				});
+
+				it('is said once for a limit two Slots reach, and never put in what the Tracker is told', async () => {
+					const { store } = login();
+					const w = world();
+					const s = slotted(w, 2);
+					w.deps = { ...w.deps, login: store };
+					const asked = teller(w);
+					const run = queue(w.deps, false);
+					await settle();
+					const paused = {
+						kind: 'paused',
+						why: LIMIT,
+						resetsAt: epoch(45),
+						limit: FIVE_HOUR
+					} as const;
+					await s.end('2', paused);
+					await s.end('4', paused);
+					expect(asked).toEqual([null]);
+					expect(w.lines.filter((l) => l === "This is ann's limit.")).toHaveLength(1);
+					expect(JSON.stringify(w.doing)).not.toContain('ann');
+					s.stop.abort();
+					await run;
+				});
+
+				it.each([
+					['--once', true],
+					['--watch', false]
+				])(
+					"is a saved token's when its Pause on the Usage reserve refuses a Session of a known account's build, with %s, and its file stays as it is",
+					async (_flag, once) => {
+						const { file } = login();
+						// no reset, so a Pause stored again would last longer and take its place
+						const RESERVE = { limit: 'reserve', window: 'weekly', fill: 85, reserve: 20 } as const;
+						const w = world();
+						const s = slotted(w, 1);
+						w.deps = {
+							...w.deps,
+							now: () => at(10),
+							login: fileLoginPauses(file, {
+								kind: 'account',
+								email: 'ann@x.io',
+								organization: null
+							})
+						};
+						const asked = teller(w);
+						const run = queue(w.deps, once);
+						await settle();
+						expect(s.running()).toEqual(['2']);
+						const token = { kind: 'token', fingerprint: '0123456789ab' } as const;
+						const until = at(3000).toISOString();
+						const pause = { ...RESERVE, reset: null, until, at: at(5).toISOString() };
+						fileLoginPauses(file, token).write(pause, at(5));
+						const kept = readFileSync(file, 'utf8');
+						await s.end('2', { kind: 'paused', why: LIMIT, limit: RESERVE });
+						expect(asked).toEqual([{ ...pause, owner: token }]);
+						expect(readFileSync(file, 'utf8')).toBe(kept);
+						s.stop.abort();
+						await run;
+					}
+				);
+
+				it('is not said of a Pause on the Daily limit', async () => {
+					const w = world();
+					const s = slotted(w, 1);
+					const asked = teller(w);
+					const run = queue(w.deps, false);
+					await settle();
+					await s.end('2', {
+						kind: 'paused',
+						why: 'the daily limit was reached',
+						resetsAt: epoch(45),
+						limit: { limit: 'daily', window: null, fill: null }
+					});
+					expect(asked).toEqual([]);
+					s.stop.abort();
+					await run;
+				});
+
+				it('leaves the run going when it cannot be found', async () => {
+					const { store } = login();
+					store.write(stored, at(0));
+					const w = world();
+					w.deps = {
+						...w.deps,
+						login: store,
+						pausedOn: () => Promise.reject(new Error('disk full'))
+					};
+					expect(await queue(w.deps, true)).toBe(1);
+					expect(w.lines.at(-1)).toBe('could not say whose limit the pause is on: disk full');
+				});
 			});
 
 			it("stores the daily limit's Pause nowhere: it is the repo's", async () => {

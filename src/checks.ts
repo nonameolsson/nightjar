@@ -3,8 +3,11 @@ import { userInfo } from 'node:os';
 import { join, posix } from 'node:path';
 import { makeAdapters, noAssigneeText, type Adapters } from './adapters.js';
 import {
-	accountLine,
+	claudeAccountOf,
+	claudeAccountWords,
+	holdsToken,
 	keychainArgs,
+	loginLine,
 	parseAccount,
 	profileEnv,
 	withKeychainToken
@@ -18,10 +21,18 @@ import {
 import { apiKeyProblem } from './args.js';
 import { sectionLine } from './agent-file.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
+import { DEFAULT_STANDARDS, gitShow, loadReviewRules, reviewRuleFiles } from './base-rules.js';
 import { findBrowser, NO_BROWSER } from './capture.js';
 import { checksOver, runChecks, type Check, type Line } from './check-runner.js';
 import type { PushProtection } from './code-host.js';
-import { checkReviewStandards, loadConfig, loadRules, publishOn, type Config } from './config.js';
+import {
+	checkReviewStandards,
+	ConfigError,
+	loadConfig,
+	loadRules,
+	publishOn,
+	type Config
+} from './config.js';
 import { detectInstalls, joinInstalls } from './detect-check.js';
 import { installedByCheck, installs } from './install-commands.js';
 import { narrowRunner } from './test-commands.js';
@@ -29,14 +40,17 @@ import { localTime, nextDue, parseCron } from './cron.js';
 import type { GhRunner } from './github/api.js';
 import { keyFileFault } from './github/app-token.js';
 import { loadPersonConfig, type PersonConfig } from './person-config.js';
+import { besideTokenWords, sharedWarnings, signedInProfiles } from './profiles.js';
 import { NOTES_FOLDER } from './settings.js';
 import { firstLine, run, type Env } from './git.js';
 import { goFault } from './intake.js';
+import { neverFails, unrunGuards } from './guardrails.js';
 import { isOffline, offlineWords } from './offline.js';
 import { isLoaded, loadedSkills, type LoadedSkills } from './skills.js';
 import { templateFaults } from './template.js';
 import { skillLines } from './skill-copies.js';
 import { sandboxFinding, type Os, type SandboxFinding } from './sandbox.js';
+import type { ClaudeAccount } from './status-shape.js';
 import { promptOf, skillsNamed, templateWorkflowFault } from './workflow.js';
 import { defaultBranch, readInside, signing } from './worktree.js';
 import { why } from './say.js';
@@ -56,8 +70,8 @@ export interface Ready {
 	readonly person: PersonConfig;
 	// the environment of every session: the machine's, under the profile if one is chosen
 	readonly env: Env;
-	// the Claude login the sessions bill, said as the check found it; null on the API key
-	readonly login: string | null;
+	// the Claude account the sessions bill, as the check found it; null on the API key
+	readonly claudeAccount: ClaudeAccount | null;
 	// whose Features to build: the config's assignee, else the signed-in person
 	readonly assignee: string;
 	// the Workflows that cannot run here, by name, with the reason; the others still can
@@ -99,6 +113,8 @@ export interface CheckOptions {
 	readonly alertmanager?: AlertmanagerFetch;
 	// read each alertmanager Source's groups once, as `nightjar doctor` does; a build, which never reads a Source, leaves it off (docs/adr/0028: only intake and doctor hold the token)
 	readonly readsSources?: boolean;
+	// ask each profile on the machine which account it is signed in to, as `nightjar doctor` does; a build leaves it off, and asks only when its own profile may share its account (src/main.ts)
+	readonly listsProfiles?: boolean;
 	// what the sandbox check reads of the machine
 	readonly os: Os;
 }
@@ -112,7 +128,7 @@ export interface Found {
 	readonly me: string;
 	readonly claude: {
 		readonly version: string;
-		readonly login: string | null;
+		readonly account: ClaudeAccount | null;
 		readonly env: Env;
 	};
 	readonly signs: 'signs' | 'unsigned';
@@ -140,7 +156,7 @@ async function sessionEnv(o: CheckOptions, person: PersonConfig | undefined, roo
 	});
 }
 
-async function claudeVersion(root: string, env: Env, useApiKey: boolean) {
+async function claudeVersion(root: string, env: Env, useApiKey: boolean, fromKeychain: boolean) {
 	const got = await run('claude', ['--version'], root, env);
 	if (got.missing) {
 		throw new Refusal(
@@ -151,21 +167,30 @@ async function claudeVersion(root: string, env: Env, useApiKey: boolean) {
 		throw new Refusal(`claude does not start: ${firstLine(got.err) || firstLine(got.out)}`);
 	const version = got.out.trim();
 	// a session on the API key needs no login of its own
-	if (useApiKey) return { version, detail: `${version}, billing ANTHROPIC_API_KEY`, login: null };
+	if (useApiKey) return { version, detail: `${version}, billing ANTHROPIC_API_KEY`, account: null };
 	const status = await run('claude', ['auth', 'status', '--json'], root, env);
-	const account = parseAccount(status.out);
-	if (account?.loggedIn === false || (!status.ok && account === null)) {
-		const folder = account?.folder ?? env.CLAUDE_CONFIG_DIR ?? '~/.claude';
+	const said = parseAccount(status.out);
+	const folder = said?.folder ?? env.CLAUDE_CONFIG_DIR ?? '~/.claude';
+	if (said?.loggedIn === false || (!status.ok && said === null)) {
 		const old =
-			account === null
+			said === null
 				? ' (It is also unsigned if this claude is too old for `claude auth status --json`.)'
 				: '';
 		throw new Refusal(
 			`claude is not signed in to ${folder}: start claude with that folder and type /login, or pass another --profile.${old}`
 		);
 	}
-	const login = account === null ? 'signed in' : accountLine(account) || 'signed in';
-	return { version, detail: `${version}, ${login}`, login };
+	const account = claudeAccountOf(said, env);
+	const tokenFrom = fromKeychain
+		? 'the Keychain'
+		: holdsToken(env)
+			? 'CLAUDE_CODE_OAUTH_TOKEN'
+			: null;
+	return {
+		version,
+		detail: `${version}, ${loginLine({ account, said, folder, tokenFrom })}`,
+		account
+	};
 }
 
 export const apiKeyCheck = check({
@@ -690,6 +715,98 @@ export const testsCheck = check({
 	}
 });
 
+const warning = (name: string, detail: string): Line => ({
+	name,
+	status: 'warn',
+	detail,
+	summary: null
+});
+
+const listed = (words: readonly string[]) =>
+	words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1) ?? ''}`;
+
+// warnings only: a check that can never fail, or that leaves a test, lint or typecheck command unrun, verifies little, but the build still runs
+export const guardrailsCheck = check({
+	name: 'check',
+	needs: ['loaded', 'root'],
+	unmet: null,
+	run: ({ loaded, root }) => {
+		const { check: command, quickCheck } = loaded.config;
+		const commands = [command, ...(quickCheck === undefined ? [] : [quickCheck])];
+		const unrun = unrunGuards(root, commands);
+		const named = listed(unrun.map((c) => `\`${c}\``));
+		if (neverFails(command)) {
+			const such = unrun.length === 0 ? 'your test command' : `\`${unrun.join(' && ')}\``;
+			return {
+				lines: [
+					warning(
+						'check',
+						`"check" is \`${command}\`, which can never fail, so nothing verifies the work; set "check" in factory.json to a command that fails when the work is wrong, such as ${such}.`
+					)
+				]
+			};
+		}
+		if (unrun.length === 0) return {};
+		return {
+			lines: [
+				warning(
+					'check',
+					`Nightjar never runs ${named}: neither "check" nor "quickCheck" reaches ${unrun.length === 1 ? 'it' : 'them'}; add ${unrun.length === 1 ? 'it' : 'them'} to "quickCheck" or "check" in factory.json.`
+				)
+			]
+		};
+	}
+});
+
+// a warning only: with no standards the Review skips its Standards axis, and without the file review.standards names it fails, but the build still runs
+export const standardsCheck = check({
+	name: 'Review',
+	needs: ['loaded', 'root'],
+	unmet: null,
+	run: async ({ loaded, root }, o) => {
+		const { review, rules } = loaded.config;
+		if (review?.enabled === false) return {};
+		const branch = (await defaultBranch(root, o.env)) ?? 'main';
+		// the Review reads origin's copy; a checkout that never fetched one has its own
+		let base: string | null = null;
+		for (const ref of [`origin/${branch}`, branch]) {
+			const got = await run('git', ['rev-parse', '--verify', '--quiet', ref], root, o.env);
+			if (got.ok) {
+				base = ref;
+				break;
+			}
+		}
+		if (base === null) return {};
+		const named = {
+			...(review?.standards === undefined ? {} : { standards: review.standards }),
+			...(rules === undefined ? {} : { rules })
+		};
+		try {
+			if ((await loadReviewRules(gitShow(o.env), root, base, named)) !== null) return {};
+		} catch (fault) {
+			// the base lacks the file review.standards names, which fails the Review whatever else is there
+			if (!(fault instanceof ConfigError) || named.standards === undefined) throw fault;
+			return {
+				lines: [
+					warning(
+						'Review',
+						`"review.standards" names ${named.standards}, which ${base} lacks, so the Review fails; commit ${named.standards} to ${branch}, or take "review.standards" out of factory.json.`
+					)
+				]
+			};
+		}
+		const files = reviewRuleFiles(named);
+		return {
+			lines: [
+				warning(
+					'Review',
+					`${base} has none of ${files.join(', ')}, so the Review has no standards and skips its Standards axis; commit one of them to ${branch}, such as ${files[0] ?? DEFAULT_STANDARDS}, or set "review": { "enabled": false } in factory.json.`
+				)
+			]
+		};
+	}
+});
+
 // a warning only: a Ticket left carrying working, while its Feature does not, blocks nothing, and the next claim of the Feature clears it. Looks at the person's Features that carry the Go or wait on a person; a Feature being built carries working itself.
 export const leftWorkingCheck = check({
 	name: 'working Signal',
@@ -739,10 +856,32 @@ const claudeCheck = check({
 	run: async ({ root, person }, o) => {
 		const folder = root ?? o.cwd;
 		const { env, fromKeychain } = await sessionEnv(o, person, folder);
-		const got = await claudeVersion(folder, env, o.useApiKey);
-		const detail = fromKeychain ? `${got.detail}, token from the Keychain` : got.detail;
-		const { version, login } = got;
-		return { found: { claude: { version, login, env } }, detail, summary: `claude ${version}` };
+		const got = await claudeVersion(folder, env, o.useApiKey, fromKeychain);
+		const { version, account, detail } = got;
+		return { found: { claude: { version, account, env } }, detail, summary: `claude ${version}` };
+	}
+});
+
+// For doctor alone, the profiles on this machine that are signed in, each with its account, and a warning where two share one: a person who takes them for two accounts meets one limit on both. It needs no `claude` fact, so a login that failed its own check still sees the profiles to go to. Nothing here fails a check.
+export const profilesCheck = check({
+	name: 'profiles',
+	needs: [],
+	run: async ({ root, claude }, o) => {
+		// a person who bills the API key uses no profile
+		if (o.listsProfiles !== true || o.useApiKey) return {};
+		const profiles = await signedInProfiles(o.env, root ?? o.cwd);
+		const beside = claude === undefined ? null : besideTokenWords(claude.env, profiles);
+		const lines: Line[] = profiles.map((p) => ({
+			name: `profile ${p.name}`,
+			status: 'ok',
+			detail: `${claudeAccountWords(p.account)}, config ${p.folder}`,
+			summary: null
+		}));
+		if (beside !== null)
+			lines.push({ name: 'saved token', status: 'ok', detail: beside, summary: null });
+		for (const detail of sharedWarnings(profiles))
+			lines.push({ name: 'profiles', status: 'warn', detail, summary: null });
+		return { lines };
 	}
 });
 
@@ -1020,8 +1159,11 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	installsCheck,
 	setupCheck,
 	testsCheck,
+	guardrailsCheck,
+	standardsCheck,
 	leftWorkingCheck,
 	claudeCheck,
+	profilesCheck,
 	signingCheck,
 	agentFileCheck,
 	skillCopiesCheck,
@@ -1097,7 +1239,7 @@ export async function checkMachine(o: CheckOptions): Promise<Checked> {
 	}
 	const ready: Ready = {
 		env: claude.env,
-		login: claude.login,
+		claudeAccount: claude.account,
 		root,
 		config: loaded.config,
 		adapters,

@@ -57,6 +57,7 @@ import {
 import { failures, printLines } from './doctor.js';
 import { firstFeature, sentenceProblem, shownFeature, suggestedSentence } from './first-feature.js';
 import { run, type Env } from './git.js';
+import { neverFails } from './guardrails.js';
 import { repoFromRemote, type GhRunner } from './github/api.js';
 import { appSetting } from './person-config.js';
 import { heldRun } from './run-lock.js';
@@ -532,9 +533,9 @@ function checkProblem(text: string): string | null {
 	return null;
 }
 
-// `true` and `:` always exit zero; the warning is printed, and the command is still taken.
+// The warning is printed, and the command is still taken.
 function warnIfNeverFails(command: string): void {
-	if (command === 'true' || command === ':')
+	if (neverFails(command))
 		say(`warning: \`${command}\` can never fail, so nothing will verify the work`);
 }
 

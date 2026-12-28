@@ -53,12 +53,14 @@ fi
 echo '{"accessToken":"fake-azure-devops"}'`;
 
 // The one claude of every spec. FAKE_CLAUDE_SIGNED_OUT makes `claude auth status --json` exit 1 as a signed-out claude
-// does, and each call notes the CLAUDE_CONFIG_DIR and CLAUDE_CODE_OAUTH_TOKEN it ran with.
+// does, and each call notes the CLAUDE_CONFIG_DIR and CLAUDE_CODE_OAUTH_TOKEN it ran with. Signed in, it names ann@work.example of Globex
+// for a folder called .claude-work and ann@x.io of Acme for any other, unless `addProfile` says otherwise for the folder, and, as claude does, no account at all while a token is set.
 // A headless session prints its init line with the skills of FAKE_CLAUDE_SKILLS (comma separated).
-// A session Nightjar starts for a Ticket (it has a session id) writes built.txt, port.txt and login.txt in its
-// folder and answers built, at a cost of $0.50, or with FAKE_CLAUDE_QUESTIONS asks one question and builds nothing, or with FAKE_CLAUDE_LIMIT (an epoch second)
+// A session Nightjar starts for a Ticket (it has a session id) adds a line to built.txt, so a second Ticket on the branch changes a file too and its check
+// is not skipped (docs/adr/0070), writes port.txt and login.txt in its folder and answers built, at a cost of $0.50, or with FAKE_CLAUDE_QUESTIONS asks one question and builds nothing, or with FAKE_CLAUDE_LIMIT (an epoch second)
 // prints a rejected rate_limit_event of the five-hour window that resets then and ends with no result, or with FAKE_CLAUDE_OVERAGE (an epoch second)
-// prints an allowed one that moves the login into paid overage until then and goes on, once the file FAKE_CLAUDE_HOLD names, if any, is gone; the review session approves. A Feedback round's session (its schema
+// prints an allowed one that moves the login into paid overage until then and goes on, once the file FAKE_CLAUDE_HOLD names, if any, is gone, or with FAKE_CLAUDE_WARNING (an epoch second)
+// prints an allowed_warning one of the five-hour window that resets then and goes on; the review session approves. A Feedback round's session (its schema
 // asks for a feedbackId) writes answered.txt and answers the first feedback id its prompt names, as do its fix rounds.
 // A Survey's session (its schema asks for candidates) writes nothing and ranks one candidate on README.md, with a Feature file of one Ticket, or with FAKE_CLAUDE_RETRO_NOTHING
 // proposes nothing. A Retro's session (its schema asks for a featureFile) writes nothing and answers with a Feature file of one Ticket, its ref F1 labelled navigation
@@ -73,7 +75,16 @@ case "$*" in
   "--version") echo "2.1.314 (Claude Code)" ;;
   "auth status --json")
     if [ -n "$FAKE_CLAUDE_SIGNED_OUT" ]; then echo '{"loggedIn": false}'; exit 1; fi
-    echo "{\"loggedIn\":true,\"email\":\"ann@x.io\",\"orgName\":\"Acme\",\"subscriptionType\":\"max\",\"authMethod\":\"claude.ai\",\"configDirectory\":\"@{CLAUDE_CONFIG_DIR:-$HOME/.claude}\"}" ;;
+    folder="@{CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+    if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+      echo "{\"loggedIn\":true,\"authMethod\":\"oauth_token\",\"configDirectory\":\"$folder\"}"; exit 0
+    fi
+    if [ -f "$folder/fake-auth.sh" ]; then . "$folder/fake-auth.sh"; fi
+    case "$folder" in
+      */.claude-work) who='"email":"ann@work.example","orgName":"Globex"' ;;
+      *) who='"email":"ann@x.io","orgName":"Acme"' ;;
+    esac
+    echo "{\"loggedIn\":true,$who,\"subscriptionType\":\"max\",\"authMethod\":\"claude.ai\",\"configDirectory\":\"$folder\"}" ;;
   "-p "*)
     skills=""
     if [ -n "$FAKE_CLAUDE_SKILLS" ]; then skills="\"@{FAKE_CLAUDE_SKILLS//,/\",\"}\""; fi
@@ -123,11 +134,14 @@ case "$*" in
               while [ -n "$FAKE_CLAUDE_HOLD" ] && [ -e "$FAKE_CLAUDE_HOLD" ]; do :; done
               echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"isUsingOverage\":true,\"rateLimitType\":\"five_hour\",\"utilization\":1,\"resetsAt\":$FAKE_CLAUDE_OVERAGE}}"
             fi
+            if [ -n "$FAKE_CLAUDE_WARNING" ]; then
+              echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed_warning\",\"rateLimitType\":\"five_hour\",\"utilization\":0.9,\"resetsAt\":$FAKE_CLAUDE_WARNING}}"
+            fi
             if [ -n "$FAKE_CLAUDE_QUESTIONS" ]; then
               echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"total_cost_usd\":0.5,\"structured_output\":{\"outcome\":\"questions\",\"summary\":\"\",\"questions\":[{\"question\":\"Which README?\",\"recommendation\":\"README.md\"}]}}"
               exit 0
             fi
-            echo work > built.txt
+            echo work >> built.txt
             echo "@{WEB_PORT:-none}" > port.txt
             echo "@{CLAUDE_CONFIG_DIR:-none} @{CLAUDE_CODE_OAUTH_TOKEN:-notoken}" > login.txt
             out='{"outcome":"built","summary":"Shared it.","questions":[]}' ;;
@@ -216,6 +230,34 @@ export function machine(without: readonly (Tool | SandboxTool)[] = []): Machine 
 		readConfig: (): unknown => JSON.parse(readFileSync(file, 'utf8')),
 		remove: () => rmSync(base, { recursive: true, force: true })
 	};
+}
+
+// What the stand-in claude does when a profile is asked `auth status --json`: names an account, says it is signed out, fails, or never answers.
+export type ProfileLogin =
+	{ readonly email: string; readonly organization: string } | 'signed out' | 'fails' | 'hangs';
+
+const authScript = (login: ProfileLogin): string => {
+	switch (login) {
+		case 'signed out':
+			return `echo '{"loggedIn": false}'; exit 1`;
+		case 'fails':
+			return `echo 'claude: cannot read the config' >&2; exit 3`;
+		case 'hangs':
+			// nothing is ever written to its stdin, and nothing closes it
+			return 'read -r _; exit 0';
+		default:
+			return `echo '${JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: login.email, orgName: login.organization })}'; exit 0`;
+	}
+};
+
+// Adds a profile Claude was started with to the machine's home: ~/.claude for `default`, whose .claude.json Claude keeps beside it, else ~/.claude-NAME. Gives its folder.
+export function addProfile(m: Machine, name: string, login: ProfileLogin): string {
+	const home = m.env.HOME ?? '';
+	const folder = join(home, name === 'default' ? '.claude' : `.claude-${name}`);
+	mkdirSync(folder, { recursive: true });
+	writeFileSync(join(name === 'default' ? home : folder, '.claude.json'), '{}');
+	writeFileSync(join(folder, 'fake-auth.sh'), `${authScript(login)}\n`);
+	return folder;
 }
 
 // The https address a Nightjar App's push of o/r goes to (src/github/code-host.ts).

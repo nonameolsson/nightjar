@@ -317,7 +317,7 @@ describe('nightjar init on GitHub', () => {
 		await init(['github', '', 'github', '', 'make check', '', '']);
 		expect(out).toContain('  ok    Tracker: gh as ann on o/r');
 		expect(out).toContain(
-			`  ok    claude: 2.1.314 (Claude Code), ann@x.io, Acme, max plan, claude.ai login, config ${m.env.HOME}/.claude`
+			`  ok    claude: 2.1.314 (Claude Code), ann@x.io (Acme), max plan, claude.ai login, config ${m.env.HOME}/.claude`
 		);
 	});
 
@@ -465,6 +465,38 @@ describe('nightjar init asks, never guesses', () => {
 		expect(out.join('\n')).toContain('`true` can never fail');
 		expect(out).toContain('nightjar: running the check once on this checkout: true');
 		expect(out.join('\n')).toContain('the check passes');
+	});
+
+	it('writes, under --yes, a config that doctor has no guardrail warning for', async () => {
+		const scripts = { test: 'vitest run', lint: 'eslint .', typecheck: 'tsc --noEmit' };
+		writeFileSync(join(m.root, 'package.json'), JSON.stringify({ scripts }));
+		writeFileSync(join(m.root, 'CLAUDE.md'), 'Rules.\n');
+		const git = (...args: string[]) =>
+			spawnSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@x.io', ...args], {
+				cwd: m.root,
+				env: m.env
+			});
+		git('add', '-A');
+		git('commit', '-q', '-m', 'base');
+		git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+		await init([], withSh(), ['init', '--yes']);
+		expect(m.readConfig()).toMatchObject({
+			check: 'npm test',
+			quickCheck: 'npm run typecheck && npm run lint'
+		});
+		out = [];
+		await init([], {}, ['doctor']);
+		expect(out).toContain('  ok    factory.json: read');
+		expect(out.filter((l) => /^ {2}warn {2}(check|Review):/.test(l))).toEqual([]);
+		// the silence is init's quickCheck at work: without it, doctor names what goes unrun
+		const config = z.record(z.string(), z.unknown()).parse(m.readConfig());
+		delete config.quickCheck;
+		m.writeConfig(config);
+		out = [];
+		await init([], {}, ['doctor']);
+		expect(out.join('\n')).toContain(
+			'warn  check: Nightjar never runs `npm run lint` and `npm run typecheck`'
+		);
 	});
 
 	it('warns about `:`', async () => {

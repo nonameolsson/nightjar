@@ -25,7 +25,7 @@ The **?** button on every view opens **How this works**, which explains that vie
 
 **A Feature's drawer.** Click a Feature's title in any list to open its drawer. From top to bottom it shows:
 
-- **Your move**: each step in order, with Give the Go last. You can press Keep, Undo and Give the Go right there. What Nightjar does by itself is no step: [the Go's line says it](#what-the-drawer-leaves-to-nightjar).
+- **Your move**: each step in order, with Give the Go last. You can press Keep, Undo and Give the Go right there. What Nightjar does by itself is no step: [the Go's line says it](#what-the-drawer-leaves-to-nightjar). A Feature that is not in [Your move](#your-move) has another heading here: **Yours to start** on the Shelf, **Ready for your review** on a pull request, or **Nightjar's move**. In the Queue while Nightjar is off or stopped, it is **Start Nightjar**.
 - **Open issues**: what the Review left, yours first, and who can fix each.
 - **Where it is** and **The build**: how far the Feature has come, and what its last run took and cost.
 - **Tickets that would not build**, when there are any, with what each lacks.
@@ -62,7 +62,7 @@ On Today, the Board and the Table:
 
 Today ([`/#today`](reference/cli.md#today), the page that opens) is what needs you now, what builds, and what got done today.
 
-When the run is paused, a notice at the top says why. If a limit of yours caused it, it links to that setting.
+When the run is paused, a notice at the top says why. If a limit of yours caused it, it links to that setting. If it is a limit on your Claude account, it says whose, with a command to copy for each [other account you can go on with](unattended.md#go-on-with-another-account).
 
 ### Your move
 
@@ -137,7 +137,11 @@ The conflict is still a step of yours when [`conflicts.enabled`](reference/facto
 
 ### The run's header
 
-The header over every view says whether Nightjar is watching, when it next looks for work and when the page last read your Tracker. If a read failed, click that to see why. Under it are today's spend, Tickets built and **your move**, the count of what waits on you. On Today it says how many Features are **building now** instead: click it to go there.
+The header over every view says whether Nightjar is watching, when it next looks for work and when the page last read your Tracker. If a read failed, click that to see why.
+
+The header also names the two accounts of the run, such as `GitHub: ann` and `Claude: ann@work.example (Acme)`. They are the same as in [the first line of the run](run.md#before-it-builds). With no run going, they are the last run's. A run with [`--use-api-key`](reference/cli.md#nightjar-build) uses no Claude account, so the header names only the Tracker's.
+
+Under the header are today's spend, Tickets built and **your move**, the count of what waits on you. On Today it says how many Features are **building now** instead: click it to go there.
 
 ## The Board
 
@@ -246,7 +250,7 @@ The factory is a new page of [`nightjar ui`](reference/cli.md#nightjar-ui) to tr
 
 - **Your move** comes first. It counts the same Features as Your move on [Today](#today), and only its windows are butter yellow.
 - **Building**: the window fills as Tickets are built, and says how many, such as `1/3`.
-- **Pull request**, **Queue**, **Shelf** and **Merged** hold the rest. Each shows at most 12 windows, then **and 5 more**.
+- **Pull request**, **Queue**, **Shelf** and **Merged** hold the rest. Each shows at most 12 windows, then **and 5 more**. On a phone, or in a narrow window, each is only its name and its count. Press the name to list its Features.
 
 Point at a window, or reach it with the Tab key, to read its title and state under it. A window of another repo has the repo's name under its number.
 
@@ -254,18 +258,19 @@ Point at a window, or reach it with the Tab key, to read its title and state und
 
 - It starts with Your move, in the same order as [Today](#today). Press a group's name on the wall, or **and 5 more**, to list that group instead.
 - Type in **Find a Feature** to find a title or a number in every group at once. Press Enter to open the first one found. Under the results, **Not searched** names what the page could not look through, such as a list it has not read.
-- Press `j` or the down arrow for the next Feature, and `k` or the up arrow for the one before.
+- Press `j` or the down arrow for the next Feature, and `k` or the up arrow for the one before. Press Enter to go into it.
 
 **The open Feature.** At the right is one Feature, in the same words as on today's page:
 
 - One that waits on you shows what it asks, then why it stopped and the steps in their order. A step you did shows your answer, and you can still change it.
+- The whole reason is open, such as the log of a failed check. A long one scrolls in its own box. In the drawer it is behind **Full reason**.
 - A guarded change is shown as its lines, read from your own clone. When the clone does not have it, **See the change** opens it on the pull request.
 - An Open issue that a Session can fix stands under the steps, marked **A Session can fix**. It asks nothing of you.
 - Any other shows where it is, its Tickets and what it has cost.
 - Each links to its Logbook, its issue and its pull request, where it has them.
 - **Stop** and **Take over** are there when [the Fleet](fleet.md#stop-give-the-go-take-over) lists the Feature with them.
 
-**Your answers.** The Feature stays open until you give the Go. A pick or a note you have not sent is kept while the page changes, and while you look at another Feature. If an answer cannot be sent, your pick stays and the reason shows beside it. Where the page cannot post, as for a Feature of another repo, each step links to where you can answer.
+**Your answers.** The Feature stays open until you give the Go. A pick or a note you have not sent is kept while the page changes, and while you look at another Feature. If an answer cannot be sent, your pick stays and the reason shows beside it. If **Keep this change** or **Undo it** fails, the reason shows beside that file. Where the page cannot post, as for a Feature of another repo, each step links to where you can answer.
 
 **After a Go.** A line over the next Feature says which one got the Go. Press **Take it back** there if you gave it too soon. After the last Feature, the page says that nothing waits on you. It also names what is building and which pull requests are ready to read.
 
@@ -275,7 +280,9 @@ The address names the group and the open Feature, so you can bookmark them, and 
 
 **On a phone**, or in a narrow window, the open Feature has a screen of its own, and the other pages are behind **Menu**. See [Try the factory on your phone](phone.md#try-the-factory-on-your-phone).
 
-The page changes by itself as Features move, and keeps your Feature open, so you can leave it on. When your Tracker cannot be read, it keeps the last answer and says how old it is. When it cannot tell which items with the Go will not build, the list says so under Your move.
+The page changes by itself as Features move, and keeps your Feature open, so you can leave it on. When your Tracker cannot be read, it keeps the last answer and says how old it is. With no answer yet to keep, the groups say **could not be read**, and the page says why. When it cannot tell which items with the Go will not build, the list says so under Your move. It also says so when your Tracker cannot list what waits on you. The page then says that nothing **is known to** need you, as there may be more.
+
+**When [`nightjar ui`](reference/cli.md#nightjar-ui) stops**, the page keeps what it last knew, and a press opens nothing. After about 2 seconds, a line under the headline says that the page lost it, and at what time it last heard from it. Start it again in your repo. The page connects by itself, and the line goes away.
 
 The factory always has the colours of Dusk 2, and follows the theme you chose.
 

@@ -111,7 +111,7 @@ Name your install command. The agent has no network, so Nightjar runs it in each
 "setup": "npm ci"
 ```
 
-It runs again when a lockfile changes, when `node_modules` is gone, and once when a run's first check is red. If it fails, the Feature stops with a comment saying why.
+It runs again when a lockfile changes or when `node_modules` is gone. It also runs again, at most once in a build, when [a red check names no failing test](red-check.md#setup-runs-again). If it fails, the Feature stops with a comment saying why.
 
 With no `setup`, [`nightjar doctor`](reference/cli.md#nightjar-doctor) warns when a Node or Python repo has dependencies to install. It names the files it found at the repo's root and a command to use. It says nothing about a stack your check installs itself, as in `npm ci && npm test` or `uv run pytest`.
 

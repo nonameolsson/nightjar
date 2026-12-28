@@ -516,8 +516,8 @@ describe('worktree setup', () => {
 	});
 });
 
-// A check that fails on a worktree whose dependencies are broken fails before it reaches the Feature's code, and no fix round in the sandbox can reinstall: the run's first red check runs setup again, outside the sandbox, and the check again, before any fix round.
-describe('setup again on the first red check', () => {
+// A check that fails on a worktree whose dependencies are broken fails before it reaches the Feature's code, and no fix round in the sandbox can reinstall: a red check that names no failing test runs setup again, outside the sandbox, and the check again, before any fix round.
+describe('setup again on a red check that names no failing test', () => {
 	// The deps with the check red on its first `redRuns` runs and green after; `setupFails` makes each setup from the nth on fail. `order` is what ran: setup, check, fix.
 	const watched = (world: World, o: { redRuns: number; setupFails?: number }) => {
 		const inner = deps(world);
@@ -1370,6 +1370,25 @@ describe('a build run whose branch is behind its base', () => {
 		};
 		return seen;
 	}
+
+	it('trips no Tripwire on a guarded file a Session copied from the base, when the Base merge clashed and was undone', async () => {
+		const world = makeWorld();
+		await behindBy(world, 'ticket-2.txt');
+		const text = '{"scripts":{"quick:fix":"true"}}\n';
+		world.trees.moveBase('main', 'package.json', text);
+		world.settle = (req) => {
+			if (req.kind === 'build') world.trees.write(req.at.folder, 'package.json', text);
+			return undefined;
+		};
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(mergeMessages(world)).toEqual([]);
+		expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+		const body = world.host.pulls[0]?.body ?? '';
+		expect(body).not.toContain('## Tripwires');
+		expect(publishMarkOf(body)).toMatchObject({ tripwire: false });
+		expect((world.logbook.read('1') ?? []).filter((e) => e.kind === 'tripwire')).toEqual([]);
+	});
 
 	it('merges the base into the branch before the first Ticket, as one commit with a Factory-Base trailer, and pushes it with the next push', async () => {
 		const world = makeWorld();
@@ -3516,6 +3535,12 @@ describe('buildFeature', () => {
 		expect(world.logbook.all().some((e) => e.kind === 'checkRed' || e.kind === 'fixStopped')).toBe(
 			false
 		);
+		// and each check, the second as the re-run it is
+		expect(world.logbook.all().filter((e) => e.kind === 'check')).toMatchObject([
+			{ run: 'work', end: 'red', ticket: '2', session: 'session-1' },
+			{ run: 'flakeRerun', end: 'green', ticket: '2', session: 'session-1' },
+			{ run: 'work', end: 'green', ticket: '3', session: 'session-2' }
+		]);
 		// the draft lists them in its check section, and the check does not fail
 		const body = world.host.pulls[0]?.body ?? '';
 		expect(body).toContain('## The check had a flake');
@@ -3613,11 +3638,14 @@ describe('buildFeature', () => {
 					tests: [OTHER_TEST],
 					verdicts: [{ test: OTHER_TEST, on: 'base' }],
 					shared: false,
+					// the fakes' clock stands still
+					durationMs: 0,
 					ticket: '2',
 					session: 'session-1'
 				},
 				expect.objectContaining({ ticket: '3', shared: true })
 			]);
+			expect(baseRunsOf(world)[1]).not.toHaveProperty('durationMs');
 			expect(stops(world)).toEqual([]);
 		});
 
@@ -3765,6 +3793,89 @@ describe('buildFeature', () => {
 					.filter((e) => !e.shared)
 					.map((e) => e.feature)
 			).toHaveLength(1);
+		});
+
+		// a test in the file #2's Session writes, which Feature 1 changes and Feature 4 does not
+		const OWN_TEST = 'ticket-2.txt > a > works';
+
+		it.each([
+			['the Feature that changed its file first', ['1', '4']],
+			['the other Feature first', ['4', '1']]
+		])(
+			'judges two Features on one red base alike, %s: the test is excused only for the one that did not change its file',
+			async (_order, order) => {
+				const world = makeWorld();
+				red(world, failingTest('a'));
+				second(world);
+				for (const id of order) await buildFeature(deps(world), setup(world), id);
+
+				const rounds = askedOf(world, 'fix').map((f) => f.resume);
+				const checked = loggedOf(world, 'checkRed');
+				expect(checked.map((e) => [e.feature, e.ticket])).toEqual([['1', '2']]);
+				expect(rounds).toHaveLength(1);
+				expect(loggedOf(world, 'handed').map((e) => [e.feature, e.cause])).toEqual([
+					['1', 'check']
+				]);
+				expect(
+					loggedOf(world, 'ticketBuilt')
+						.map((e) => e.ticket)
+						.sort()
+				).toEqual(['2', '5']);
+				// the one Base run is Feature 4's, whose change does not hold the test
+				expect(world.baseChecks).toHaveLength(1);
+				expect(baseRunsOf(world).filter((e) => !e.shared)).toMatchObject([{ feature: '4' }]);
+			}
+		);
+
+		it('hands a Feature back on a test in its change that is red on the base, and its draft says so, apart from the tests that were excused', async () => {
+			const world = makeWorld();
+			world.checkOk = false;
+			const excused = failingTest('other', '1.0s', OTHER);
+			const own = failingTest('b', '1.0s', 'ticket-3.txt');
+			// #2 passes on the Base failure, whose Base run then tells of the test in #3's file too
+			world.checkOutput = (run) => (run <= 2 ? excused : `${excused}\n${own}`);
+			world.baseOutput = `${excused}\n${own}`;
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(loggedOf(world, 'handed')).toMatchObject([{ to: 'needsInfo', cause: 'check' }]);
+			const body = world.host.pulls[0]?.body ?? '';
+			const sectionOf = (heading: string) =>
+				body.split(`## ${heading}\n`)[1]?.split('\n## ')[0] ?? '';
+			const said = sectionOf('The check fails').split(
+				'These failing tests are red on the base too'
+			)[1];
+			expect(said).toContain(`\`${BASE}\``);
+			expect(said).toContain('- ticket-3.txt > b > works');
+			expect(said).not.toContain(OTHER_TEST);
+			expect(sectionOf('Red on the base too')).toContain(`- ${OTHER_TEST}`);
+			expect(sectionOf('Red on the base too')).not.toContain('ticket-3.txt');
+		});
+
+		it('says nothing of the base in the draft of a Feature handed back on its own test when no Base run is known', async () => {
+			const world = makeWorld();
+			red(world, failingTest('a'));
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.baseChecks).toEqual([]);
+			expect(world.host.pulls[0]?.body).toContain('## The check fails');
+			expect(world.host.pulls[0]?.body).toContain(OWN_TEST);
+			expect(world.host.pulls[0]?.body).not.toMatch(/red on the base too/i);
+		});
+
+		it('drops a Base failure from the draft once a later Ticket changes its file and the check is green on it', async () => {
+			const world = makeWorld();
+			world.checkOk = false;
+			// red for #2, whose change does not hold the test; #3 writes its file, and mends it
+			world.checkOutput = (run) => {
+				if (run === 2) world.checkOk = true;
+				return failingTest('b', '1.0s', 'ticket-3.txt');
+			};
+			world.baseOutput = failingTest('b', '1.0s', 'ticket-3.txt');
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(baseRunsOf(world)).toMatchObject([{ ticket: '2', verdicts: [{ on: 'base' }] }]);
+			const body = world.host.pulls[0]?.body ?? '';
+			expect(body).not.toMatch(/red on the base too/i);
+			expect(publishMarkOf(body)?.complete).toBe(true);
 		});
 
 		it('checks the base commit the branch holds in the base worktree, over real git', async () => {
@@ -6723,6 +6834,7 @@ describe('the cost split in the pull request', () => {
 		// the Step breaks the check, except after #3; its fix round puts it right
 		world.stepAgent = (req) => {
 			world.checkOk = req.ticket?.id === '3';
+			write(world, req.at.folder, `${req.step.name}-${req.ticket?.id ?? 'all'}.txt`);
 			return stepDone(req);
 		};
 		world.fixAgent = (req) => {
@@ -6761,6 +6873,7 @@ describe('the cost split in the pull request', () => {
 		// polish holds after its third round; its second breaks the check, which a fix round puts right
 		world.stepAgent = (req) => {
 			if (req.step.name !== 'polish') return stepDone(req);
+			write(world, req.at.folder, `polish-${String(req.round)}.txt`);
 			world.checkOk = req.round !== 2;
 			const costUsd = [4, 2, 2.5][req.round - 1] ?? 0;
 			return stepDone(req, { untilHolds: req.round === 3, costUsd });
@@ -8286,7 +8399,7 @@ describe('the limits of the Pull-check pass', () => {
 					session: 'session-2'
 				}
 			]);
-			expect(since(world, from).slice(0, 3)).toEqual(['+working', 'pullFix', '-working']);
+			expect(since(world, from).slice(0, 3)).toEqual(['+working', 'check', 'pullFix']);
 		});
 
 		it('writes a round that gave up, and the hand-over to a person', async () => {
@@ -9112,10 +9225,16 @@ describe('the Conflict fix in --watch', () => {
 			world.host.setConflict(pull, 'yes');
 			world.asked.length = 0;
 			const { order, seams } = ordered(world);
+			const from = world.logbook.all().length;
 			await queue(watch(world, { deps: seams, setup: SETUP }), false);
 
 			expect(askedOf(world, 'conflicts')).toHaveLength(0);
 			expect(order.slice(0, 2)).toEqual(['setup', 'check']);
+			// the check of the merge is logged once, under no Ticket
+			const merged = world.logbook.all().slice(from);
+			const checks = merged.filter((e) => e.kind === 'check' && e.feature === '1');
+			expect(checks).toMatchObject([{ run: 'work', end: 'green' }]);
+			expect(checks[0]).not.toHaveProperty('ticket');
 			expect(pushesOf(world)).toBe(2);
 		});
 
@@ -9321,7 +9440,7 @@ describe('the Conflict fix in --watch', () => {
 				.slice(from)
 				.filter((e) => e.feature === '1')
 				.map((e) => (e.kind === 'signal' ? `${e.on ? '+' : '-'}${e.signal}` : e.kind));
-			expect(kinds).toEqual(['+working', 'conflictFix', '-working']);
+			expect(kinds).toEqual(['+working', 'check', 'conflictFix', '-working']);
 		});
 
 		it('writes a Conflict fix that gave up, with why, before the hand-over to a person', async () => {
@@ -13581,10 +13700,12 @@ describe('the Logbook the build loop writes', () => {
 			'-go',
 			'ticketStarted #2',
 			'+working #2',
+			'check #2 session-1',
 			'ticketBuilt #2 session-1',
 			'-working #2',
 			'ticketStarted #3',
 			'+working #3',
+			'check #3 session-2',
 			'ticketBuilt #3 session-2',
 			'-working #3',
 			// Standards, skipped, ran no Session: no ledger line, so the Logbook says it was skipped
@@ -13611,6 +13732,41 @@ describe('the Logbook the build loop writes', () => {
 		]);
 		expect(entries(world, 'pullOpened')).toMatchObject([
 			{ url: 'https://code.example/pull/100', created: true }
+		]);
+	});
+
+	it('logs each check with its Ticket, Session and length: a green one, and a red one round its fix round', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.fixAgent = (req) => {
+			world.checkOk = true;
+			return { kind: 'fixed', summary: 'fixed', sessionId: req.resume, costUsd: 1 };
+		};
+		const d = deps(world);
+		// each check takes 7 minutes on this clock, which nothing else moves
+		let clock = new Date(at9).getTime();
+		const timed: Deps = {
+			...d,
+			now: () => new Date(clock),
+			runCheck: (command, cwd, env) => {
+				clock += 420_000;
+				return d.runCheck(command, cwd, env);
+			}
+		};
+		await buildFeature(timed, setup(world), '1');
+
+		const of2 = { run: 'work', durationMs: 420_000, ticket: '2', session: 'session-1' };
+		expect(entries(world, 'check')).toMatchObject([
+			{ ...of2, end: 'red' },
+			{ ...of2, end: 'green' },
+			{ ...of2, end: 'green', ticket: '3', session: 'session-2' }
+		]);
+		// the red one comes before the entry of the round it started
+		expect(book(world).filter((line) => line.startsWith('check'))).toEqual([
+			'check #2 session-1',
+			'checkRed #2 session-1',
+			'check #2 session-1',
+			'check #3 session-2'
 		]);
 	});
 
@@ -17038,6 +17194,120 @@ describe('a Rate limit under --watch', () => {
 	});
 });
 
+// src/branch-check.spec.ts holds when a check is skipped; these hold that a build goes on from a skipped one as from a green one.
+describe('a check skipped on files already green', () => {
+	const both = (n: number) => Array.from({ length: n }, () => ['quick', 'check']).flat();
+	const skipped = (world: World) =>
+		world.logbook.all().flatMap((e) => (e.kind === 'check' && e.skipped !== undefined ? [e] : []));
+	// the Review asks for changes `times` times, and only the first Review round changes a file; each later one declines the issue
+	const roundsOf = (world: World, times: number) => {
+		let reviews = 0;
+		let rounds = 0;
+		world.reviewAgent = (req) => reviewed(req, (reviews += 1) <= times ? 'changes' : 'approve');
+		world.reviewRoundAgent = (req) => {
+			world.reviewRoundWrites = false;
+			return {
+				kind: 'fixed',
+				summary: 'Answered the Review.',
+				declined:
+					(rounds += 1) === 1
+						? []
+						: req.issues.map((issue) => ({ ...issue, reason: 'It is as asked.' })),
+				sessionId: req.sessionId,
+				costUsd: 2
+			};
+		};
+	};
+
+	it('runs neither command after a Review round that declined every issue, and the Review runs again', async () => {
+		const world = makeWorld();
+		roundsOf(world, 2);
+		const run = ran(world);
+		const said: string[] = [];
+		const got = await buildFeature(
+			{ ...run.deps, say: (line) => said.push(line) },
+			quickSetup(world),
+			'1'
+		);
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		// each Ticket's, and the first Review round's: the whole Feature's first check is never skipped
+		expect(run.order).toEqual(both(3));
+		expect(askedOf(world, 'review')).toHaveLength(3);
+		expect(skipped(world)).toMatchObject([
+			{
+				run: 'work',
+				end: 'green',
+				skipped: 'no file changed since it last passed',
+				session: askedOf(world, 'reviewRound')[1]?.sessionId
+			}
+		]);
+		expect(said.filter((line) => line.includes('the check is skipped'))).toHaveLength(1);
+		expect(world.host.reviews.at(-1)?.body).toContain('**Nightjar review: approve**');
+	});
+
+	it('runs neither command after a Step that changed no file, on a Ticket or on all of them', async () => {
+		const world = makeWorld();
+		const lint = { name: 'lint', prompt: 'lint it', point: 'afterEachTicket' } as const;
+		const polish = { name: 'polish', prompt: 'polish it', point: 'afterAllTickets' } as const;
+		const critique = { name: 'critique', prompt: 'look', point: 'afterAllTickets' } as const;
+		const feature = world.tracker.items.get('1');
+		if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+		world.stepAgent = (req) => {
+			if (req.step.name === 'polish') write(world, req.at.folder, 'polish.txt');
+			return stepDone(req);
+		};
+		const run = ran(world);
+		const got = await buildFeature(
+			run.deps,
+			quickSetup(world, { workflows: { w: { steps: [lint, polish, critique] } } }),
+			'1'
+		);
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		expect(askedOf(world, 'step').map((r) => r.step.name)).toEqual([
+			...['lint', 'lint'],
+			...['polish', 'critique']
+		]);
+		// each Ticket's, and polish's
+		expect(run.order).toEqual(both(3));
+		expect(skipped(world).map((e) => e.ticket)).toEqual(['2', '3', undefined]);
+	});
+
+	it('runs the first check of a new build on files the build before it left green', async () => {
+		const world = makeWorld();
+		roundsOf(world, 1);
+		const run = ran(world);
+		await buildFeature(run.deps, quickSetup(world), '1');
+		fromHere(world, run, []);
+		// the Review asks for changes again, and the new build's first round changes no file
+		world.reviewAgent = (req) =>
+			reviewed(req, askedOf(world, 'review').length === 1 ? 'changes' : 'approve');
+		await buildFeature(run.deps, quickSetup(world), '1');
+		expect(askedOf(world, 'reviewRound')).toHaveLength(1);
+		expect(run.order).toEqual(both(1));
+		expect(skipped(world)).toEqual([]);
+	});
+
+	it('still lists the flaky tests of a check that passed on its Flake re-run', async () => {
+		const world = makeWorld();
+		roundsOf(world, 2);
+		world.checkOutput = ' FAIL  src/other.spec.ts > other > works\nAssertionError: no';
+		const inner = deps(world);
+		let checks = 0;
+		const d: Deps = {
+			...inner,
+			// the first Review round's check is red, and its re-run green
+			runCheck: (command, cwd, env) => {
+				world.checkOk = (checks += 1) !== 3;
+				return inner.runCheck(command, cwd, env);
+			}
+		};
+		await buildFeature(d, setup(world), '1');
+		expect(checks).toBe(4);
+		expect(skipped(world)).toHaveLength(1);
+		expect(world.host.pulls[0]?.body).toContain('src/other.spec.ts > other > works');
+	});
+});
+
 describe('Takes', () => {
 	const branch = 'factory/1-one-escape';
 	const side = (k: number) => takeBranch(branch, '2', k);
@@ -17201,8 +17471,11 @@ describe('Takes', () => {
 			costUsd: 1
 		});
 		judgeNames(world, 2);
-		// Take 1 is green at once; Take 2 is red, and its fix round makes it green
-		await buildFeature(checksIn(deps(world), [true, false]), setup(world), '1');
+		// Take 1 is green at once; Take 2, which writes a file more, is red, and its fix round makes it green
+		const d = watched(world, checksIn(deps(world), [true, false]), (req, n) => {
+			if (n === 2) write(world, req.at.folder, 'extra.txt');
+		});
+		await buildFeature(d, setup(world), '1');
 		expect(takes(world).map((e) => [e.outcome, e.rounds])).toEqual([
 			['green', 0],
 			['green', 1]
@@ -17268,8 +17541,11 @@ describe('Takes', () => {
 		const world = makeWorld();
 		withTakes(world, 'opus, sonnet, haiku');
 		judgeNames(world, 3, 'It tests the escape as the criteria ask.\nTake 1 does not.');
-		// Take 1 is green after one fix round; Take 2 stays red through its 3; Take 3 is green
-		const d = checksIn(deps(world), [false, true, false, false, false, false, true]);
+		// Take 1 is green after one fix round; Take 2, which writes a file more, stays red through its 3; Take 3 is green
+		const ends = [false, true, false, false, false, false, true];
+		const d = watched(world, checksIn(deps(world), ends), (req, n) => {
+			if (n === 2) write(world, req.at.folder, 'extra.txt');
+		});
 		await buildFeature(d, setup(world), '1');
 		expect(takes(world).map((e) => [e.outcome, e.rounds])).toEqual([
 			['green', 1],
@@ -18687,11 +18963,18 @@ describe('a Tripwire a person kept or undid on the Feature page', () => {
 		const { again, content } = await handedBack(world);
 		call(world, 'undo', content);
 		const before = world.checks.length;
+		const logged = loggedOf(world, 'check').length;
 
 		await again();
 
 		expect(world.checks).toHaveLength(before + 1);
 		expect(handedCauses(world)).toEqual(['tripwire']);
+		// the undo is no Ticket's and no Session's, and its check is logged so
+		const [entry, ...more] = loggedOf(world, 'check').slice(logged);
+		expect(entry).toMatchObject({ run: 'work', end: 'green' });
+		expect(entry).not.toHaveProperty('ticket');
+		expect(entry).not.toHaveProperty('session');
+		expect(more).toEqual([]);
 	});
 
 	it('hands the Feature back when the check fails on the undo, and never says it passed', async () => {
@@ -18720,6 +19003,37 @@ describe('a Tripwire a person kept or undid on the Feature page', () => {
 		expect(world.baseChecks).toHaveLength(1);
 		expect(handedCauses(world)).toEqual(['tripwire']);
 	});
+
+	it.each([
+		['with the Base run on record', true],
+		['with none, and starts none', false]
+	])(
+		'hands the Feature back when the undo fails a test in a file its branch changed, though the base fails it too, %s',
+		async (_name, known) => {
+			const world = touching({ 'package.json': PACKAGE });
+			const { again, content } = await handedBack(world);
+			call(world, 'undo', content);
+			world.checkOk = false;
+			const test = 'ticket-2.txt > is red on the base';
+			world.checkOutput = ` FAIL  ${test}\n`;
+			world.baseOutput = world.checkOutput;
+			if (known) {
+				const base = 'origin/main@3';
+				await world.baseRuns.of(base, () =>
+					Promise.resolve({ base, outcome: 'red', tests: [test] })
+				);
+			}
+
+			await again();
+
+			expect(world.baseChecks).toEqual([]);
+			expect(handedCauses(world)).toEqual(['tripwire', 'check']);
+			const said = `These failing tests are red on the base too, at \`origin/main@3\``;
+			if (known) expect(bodyOf(world)).toContain(said);
+			else expect(bodyOf(world)).not.toContain('red on the base too');
+			expect(bodyOf(world)).not.toContain('## Red on the base too');
+		}
+	);
 
 	it('hands the Feature back when the undo fails a test the base passes, beside one it fails', async () => {
 		const world = touching({ 'package.json': PACKAGE });
