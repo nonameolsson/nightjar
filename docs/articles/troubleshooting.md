@@ -199,7 +199,7 @@ The agent's work is only as safe as what your repo's check catches. `doctor` rea
 
 **When it says nothing.** It follows package scripts and targets to the tools they run. If `check` or [`quickCheck`](reference/factory-json.md#quickcheck) runs something it cannot read, such as a shell script, it does not warn about missing commands.
 
-**The files the Review reads.** Your [`review.standards`](reference/factory-json.md#reviewstandards) file (`CODING_STANDARDS.md` if you set none), `CLAUDE.md`, `AGENTS.md` and your [`rules`](reference/factory-json.md#rules) file. They are read from the base branch, so a file you have not pushed there does not count.
+**The files the Review reads.** See "What Standards reads, and when it is skipped" in [The Review](learn/the-review.md#standards-and-spec-two-readers-who-never-meet).
 
 ## Still stuck?
 
