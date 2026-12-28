@@ -1,18 +1,22 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { Cause } from './cause.js';
+import { STEP_RANK, type Cause, type HandBackStep } from './cause.js';
 import { DOCS_SITE, footer } from './footer.js';
 import {
+	goRefusedWords,
 	handBackCommentText,
 	isOption,
 	nextOf,
 	noteWords,
 	reviewWords,
+	severalWords,
 	tripwireWords,
 	type BuiltFacts,
 	type HandBackWords,
-	type ReviewFacts
+	type ReviewFacts,
+	type StopFacts
 } from './hand-back.js';
+import type { Waiting } from './plan.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { STATE_WORDS } from './status-note.js';
 import type { Tripwire } from './tripwires.js';
@@ -56,6 +60,37 @@ const review = (
 	end: ReviewFacts['end'],
 	atLimit = false
 ): ReviewFacts => ({ issues, end, atLimit });
+
+const stopped = (over: Partial<StopFacts> = {}): StopFacts => ({
+	red: null,
+	check: { command: 'npm run check', branch: 'factory/1' },
+	repeated: false,
+	waiting: [],
+	contract: [],
+	loneContract: false,
+	blockers: [],
+	name: (id) => `#${id}`,
+	...over
+});
+const waits = (id: string, why: string): Waiting => ({ id, title: 'A Ticket', why });
+
+const QUESTIONS = { issues: [QUESTION, QUESTION], end: { kind: 'person' } } as const;
+const GUARDED: HandBackStep = {
+	cause: 'tripwire',
+	tripwires: [{ file: 'package.json', content: 'abc' }]
+};
+
+// The most steps a build hands back at once: its stop, or its Workflow's note, with the Review, a Tripwire and a thrown away Feedback round.
+const several = (
+	causes: readonly Cause[],
+	stop?: StopFacts,
+	asked: Pick<ReviewFacts, 'issues' | 'end'> = QUESTIONS
+) =>
+	severalWords(
+		{ ...built(4), review: asked, ...(stop === undefined ? {} : { stop }) },
+		causes.map((cause) => (cause === 'tripwire' ? GUARDED : { cause })),
+		'human'
+	);
 
 // Every stop whose comment is laid out from its parts, in each of its forms: a stop that moves to the shape adds its rows here, and the rules below hold it.
 const STOPS: readonly {
@@ -132,6 +167,73 @@ const STOPS: readonly {
 		stop: 'a note to read, of a Lone issue',
 		cause: 'note',
 		words: noteWords({ lone: true, pull: PULL })
+	},
+	{
+		stop: 'several steps: a question and a guarded file',
+		cause: 'review',
+		words: several(['review', 'tripwire'])
+	},
+	{
+		stop: 'several steps: the most a finished build asks',
+		cause: 'review',
+		words: several(['review', 'tripwire', 'changes', 'note'])
+	},
+	{
+		stop: 'several steps: a Review that still asks for changes, and a note',
+		cause: 'review',
+		words: several(['review', 'note'], undefined, {
+			issues: [AGENT, QUESTION, AGENT],
+			end: { kind: 'exhausted', rounds: 3 }
+		})
+	},
+	{
+		stop: 'several steps: a red check, a guarded file and feedback',
+		cause: 'tripwire',
+		words: several(['tripwire', 'check', 'changes'], stopped({ red: { broken: false } }))
+	},
+	{
+		stop: 'several steps: a check that could not run',
+		cause: 'tripwire',
+		words: several(['tripwire', 'machine'], stopped({ red: { broken: true } }))
+	},
+	{
+		stop: 'several steps: Tickets that keep failing',
+		cause: 'tripwire',
+		words: several(['tripwire', 'machine'], stopped({ repeated: true }))
+	},
+	{
+		stop: 'several steps: Tickets left for a person, for every reason',
+		cause: 'tripwire',
+		words: several(
+			['tripwire', 'question'],
+			stopped({
+				waiting: [
+					waits('2', 'needs info'),
+					waits('3', 'needs a person'),
+					waits('4', 'not marked ready')
+				],
+				contract: ['2'],
+				blockers: [{ id: '10', feature: true }]
+			})
+		)
+	},
+	{
+		stop: 'several steps: a Lone issue that fails the Ticket contract',
+		cause: 'tripwire',
+		words: several(['tripwire', 'contract'], stopped({ loneContract: true }))
+	},
+	{
+		stop: 'a Go while a question is open',
+		cause: 'review',
+		words: goRefusedWords(built(5), [{ cause: 'review', questions: 1 }])
+	},
+	{
+		stop: 'a Go while questions and guarded files are open',
+		cause: 'review',
+		words: goRefusedWords(built(5), [
+			{ cause: 'review', questions: 2 },
+			{ cause: 'tripwire', files: ['a.json', 'b.json', 'c.json'] }
+		])
 	}
 ];
 
@@ -149,7 +251,7 @@ const usesTerm = (text: string, term: string) =>
 	new RegExp(`(?<![\\p{L}-])${term}s?(?![\\p{L}-])`, term.includes(' ') ? 'iu' : 'u').test(text);
 
 // how a headline that is a move opens; a new stop may add its verb
-const MOVES = /^(Answer|Decide|Read|Settle)\b/;
+const MOVES = /^(Answer|Decide|Do|Finish|Read|Settle)\b/;
 
 // Nightjar's own text: the comment with its closing link and footer, the folded Details and the names put in (a file, a label, a link's words) taken out.
 function ownText(comment: string): string {
@@ -202,7 +304,8 @@ describe('the wording rules of a Hand-back comment', () => {
 
 		it('names a label only in the step that changes it', () => {
 			const label = /`(?:ready-for-human|factory-go)`/;
-			expect(words.move + words.why).not.toMatch(label);
+			// but for the Go a person added, which the why of a refused Go names back to them
+			expect(words.move + words.why.replace('You added `factory-go`', '')).not.toMatch(label);
 			for (const line of nextOf(words)) {
 				if (label.test(line)) expect(line).toMatch(/swap the label/i);
 			}
@@ -333,6 +436,83 @@ describe('reviewWords', () => {
 		expect(reviewWords(built(5), review([AGENT, QUESTION], { kind: 'failed' })).lines.at(-1)).toBe(
 			`**If one is a question:** first reply in ${LINK} with your pick, such as \`1 A\`.`
 		);
+	});
+});
+
+describe('severalWords', () => {
+	it('lists each step in the order given, says what to do, then how to restart', () => {
+		const words = severalWords(
+			{ ...built(5), review: { issues: [QUESTION], end: { kind: 'person' } } },
+			[{ cause: 'review' }, GUARDED],
+			'human'
+		);
+		expect(words).toEqual({
+			move: 'Do 2 things before Nightjar can go on',
+			why: `All 5 Tickets are built, and the pull request is ${LINK}.`,
+			kind: 'steps',
+			lines: [
+				"**Answer the Review's question** in the pull request. Your answer can change the code, so do this first.",
+				'**Keep or undo the change to `package.json`.** No Ticket asked for it.'
+			],
+			after:
+				'Then swap the label `ready-for-human` for `factory-go`. Nightjar then continues with your answers.'
+		});
+	});
+
+	it('swaps the label the Feature is handed back with, and asks for no answers where there are none', () => {
+		const words = severalWords(
+			{ ...built(4), stop: stopped({ red: { broken: false } }) },
+			[GUARDED, { cause: 'check' }],
+			'needsInfo'
+		);
+		expect(words.after).toBe(
+			'Then swap the label `needs-info` for `factory-go`. Nightjar then continues from there.'
+		);
+		expect(words.lines[1]).toBe(
+			'**Make the check pass.** Run `npm run check` on `factory/1`, fix what fails, and push.'
+		);
+	});
+
+	it('names the Tickets a stop left, with the labels each carries', () => {
+		const line = (waiting: Waiting[]) =>
+			severalWords(
+				{ ...built(4), stop: stopped({ waiting }) },
+				[{ cause: 'question' }],
+				'needsInfo'
+			).lines[0];
+		expect(line([waits('2', 'needs info')])).toBe(
+			'**Do what the comment on Ticket #2 asks.** Then swap the label `needs-info` there for `ready-for-agent`.'
+		);
+		expect(line([waits('2', 'needs info'), waits('3', 'needs a person')])).toBe(
+			'**Do what the comments on Tickets #2 and #3 ask.** Then swap the label `needs-info` or `ready-for-human` there for `ready-for-agent`.'
+		);
+		expect(line([waits('4', 'not marked ready')])).toBe(
+			'**Add `ready-for-agent` to Ticket #4, or take it out of the Feature.**'
+		);
+		expect(line([waits('5', 'not reached')])).toBe(
+			'**Nothing to do for Ticket #5.** Nightjar builds it once you restart.'
+		);
+	});
+
+	it('has a line for every Cause', () => {
+		for (const cause of STEP_RANK) {
+			const [line] = severalWords(built(4), [{ cause }], 'human').lines;
+			expect(line, cause).toMatch(/^\*\*[^*]+\*\*/);
+		}
+	});
+});
+
+describe('goRefusedWords', () => {
+	it('names each open step, says nothing was started or spent, and ends on the swap', () => {
+		expect(goRefusedWords(built(5), [{ cause: 'review', questions: 1 }])).toEqual({
+			move: 'Finish 1 step before you restart this',
+			why: 'You added `factory-go`, but Nightjar still needs your answer to a question. It started nothing, and nothing was spent.',
+			kind: 'steps',
+			lines: [
+				`Answer the Review's question in ${LINK}.`,
+				'Swap the label `ready-for-human` for `factory-go`. Nightjar then continues.'
+			]
+		});
 	});
 });
 

@@ -2,7 +2,7 @@
 import { causeMove, type Cause, type HandBackStep } from './cause.js';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import { inline } from './markdown.js';
-import { HAND_BACK, pageStepLine } from './next-step.js';
+import { HAND_BACK, handsBack, pageStepLine, SWAP_BACK } from './next-step.js';
 import { AXIS_NAMES } from './prompt.js';
 import type { GuardedChange } from './guarded-change.js';
 import type { HandBack, OpenIssue, SteppedTripwire } from './status-shape.js';
@@ -91,7 +91,7 @@ export function nextLines(back: HandBack | undefined, shown: boolean): string[] 
 	return (back?.next ?? [])
 		.filter(
 			(l) =>
-				!l.startsWith(HAND_BACK) &&
+				!handsBack(l) &&
 				!l.startsWith('Your move is at the top of the pull request') &&
 				!/^then give the go again\.$/i.test(l)
 		)
@@ -100,8 +100,20 @@ export function nextLines(back: HandBack | undefined, shown: boolean): string[] 
 
 // How the recorded Next step says to hand the Feature back by its Signals, for a page with no button to do it; null where it says nothing of it
 export function handBackLine(back: HandBack | undefined): string | null {
-	const said = (back?.next ?? []).find((l) => l.includes(HAND_BACK));
-	return said === undefined ? null : said.slice(said.indexOf(HAND_BACK));
+	const said = (back?.next ?? []).find((l) => l.startsWith(SWAP_BACK) || l.includes(HAND_BACK));
+	if (said === undefined) return null;
+	return said.startsWith(SWAP_BACK) ? said : said.slice(said.indexOf(HAND_BACK));
+}
+
+// The line a Hand-back comment of several steps has for each of them, by its Cause, as the recorded Next step keeps them in the steps' order; empty where the Next step was not worded so.
+export function stepLines(back: HandBack | undefined): ReadonlyMap<Cause, string> {
+	const next = back?.next ?? [];
+	const steps = back?.steps ?? [];
+	const worded =
+		steps.length > 1 &&
+		next.length === steps.length + 1 &&
+		next.at(-1)?.startsWith(SWAP_BACK) === true;
+	return new Map(worded ? steps.map((step, i) => [step.cause, next[i] ?? '']) : []);
 }
 
 // The longest line of a recorded reason a step says whole

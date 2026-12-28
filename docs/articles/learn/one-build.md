@@ -170,7 +170,18 @@ Any other step stays open until the next Build, and so does a Review issue with 
 
 A Go given while a step is still open starts no build ([A Go while a step is still open](../the-go.md#a-go-while-a-step-is-still-open)). Nightjar then also ticks a step whose file you changed on the branch, or named in the Feature or a Ticket.
 
-You still get one comment for the whole hand-back. It says how many steps wait, and points at the note.
+You still get one comment for the whole hand-back. It lists every step in order, then says how to restart:
+
+```text
+**Do 2 things before Nightjar can go on**
+
+All 4 Tickets are built, and the pull request is #7.
+
+1. **Answer the Review's question** in the pull request. Your answer can change the code, so do this first.
+2. **Keep or undo the change to `package.json`.** No Ticket asked for it.
+
+Then swap the label `ready-for-human` for `factory-go`. Nightjar then continues with your answers.
+```
 
 The page links use port 4545. If your page runs on another port, change it in the address.
 

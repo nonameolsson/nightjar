@@ -89,7 +89,7 @@ Why Nightjar stops for this
 
 The last line links to the page that explains this kind of stop. The Status note, the terminal and [`nightjar ui`](../reference/cli.md#nightjar-ui) say the same options.
 
-When a build asks more than one thing of you, the comment says how many steps wait, and [the Status note lists them](one-build.md#when-it-asks-you-more-than-one-thing).
+When a build asks more than one thing of you, the comment lists each step in order, and [the Status note ticks them off](one-build.md#when-it-asks-you-more-than-one-thing).
 
 ## Trusted comments: whose answer reaches the agent
 

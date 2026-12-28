@@ -178,10 +178,12 @@ import {
 } from './evidence.js';
 import type { Failure } from './session.js';
 import {
+	goRefusedWords,
 	handBackCommentText,
 	nextOf,
 	noteWords,
 	reviewWords,
+	severalWords,
 	tripwireWords,
 	type BuiltFacts,
 	type HandBackWords
@@ -220,7 +222,6 @@ import {
 	featureAfterRunStep,
 	featureContractStep,
 	featureStopStep,
-	goRefusedStep,
 	mergedClashStep,
 	feedbackStep,
 	fleetStoppedStep,
@@ -279,7 +280,6 @@ import type { Doing, PauseDetail, StatusReport, TicketProgress } from './status.
 import { dollars, idMark } from './view-text.js';
 import {
 	buildingSentence,
-	goRefusedCommentText,
 	feedbackAnsweredSentence,
 	mergedSentence,
 	NOT_BUILT,
@@ -294,8 +294,16 @@ import {
 	type StatusNote,
 	type WaitingComment
 } from './status-note.js';
-import { handedSteps, noteStepsOf, pageOf, settledSteps, tickSteps } from './step-ticks.js';
-import { stepName, stepWhy } from './step-words.js';
+import {
+	handedSteps,
+	noteStepsOf,
+	openStepsOf,
+	settledSteps,
+	tickSteps,
+	type BranchNow,
+	type Settling
+} from './step-ticks.js';
+import { stepName } from './step-words.js';
 import { stoppedFromFleet } from './stop-request.js';
 import {
 	isStatusNote,
@@ -816,7 +824,7 @@ interface Hand {
 	readonly signal: 'needsInfo' | 'human';
 	readonly why: string;
 	readonly ask: Ask;
-	// the parts of its Hand-back comment, used where this move is the only one: several moves keep the comment that counts them
+	// the parts of its Hand-back comment, used where this move is the only one: several moves have a comment that lists a step each (`severalWords`)
 	readonly words?: HandBackWords;
 }
 
@@ -1179,7 +1187,7 @@ async function startFeature(
 	return run.build();
 }
 
-// A Go on a Feature whose last hand-back still has a step a person has not done (`settledSteps`, docs/adr/0066) starts no build: the Logbook records it, the Status note ticks what is done, and the Feature gets needs a person back, the Go off, with a comment that names the open steps and links the page. No Session runs, so nothing is spent. Null when the Go may build: no such step, or no open pull request left for the steps to be about, as once a person merged it.
+// A Go on a Feature whose last hand-back still has a step a person has not done (`settledSteps`, docs/adr/0066) starts no build: the Logbook records it, the Status note ticks what is done, and the Feature gets needs a person back, the Go off, with a Hand-back comment that says what to do for each open step (docs/adr/0073). No Session runs, so nothing is spent. Null when the Go may build: no such step, or no open pull request left for the steps to be about, as once a person merged it.
 async function refuseGo(
 	deps: Deps,
 	setup: Setup,
@@ -1216,18 +1224,25 @@ async function refuseGo(
 			setup.env,
 			(line) => deps.say(`${hash(id)}: ${line}`)
 		));
-	const { waiting: left, done } = await settledSteps(handed, {
+	let read: Promise<BranchNow> | undefined;
+	const settling: Settling = {
 		picked,
 		named: (file) => texts.some((text) => namesFile(text, file)),
-		branch: async () => {
-			const at = await open();
-			const { changed } = await at.branchChanges();
-			const since = handed.head === undefined ? [] : await at.filesSince(handed.head);
-			return { changed, since: new Set(since) };
-		}
-	});
+		branch: () =>
+			(read ??= (async () => {
+				const at = await open();
+				const { changed } = await at.branchChanges();
+				const since = handed.head === undefined ? [] : await at.filesSince(handed.head);
+				return { changed, since: new Set(since) };
+			})())
+	};
+	const { waiting: left, done } = await settledSteps(handed, settling);
 	if (left.length === 0) return null;
 	const names = left.map((step) => stepName(step, handed.open));
+	const words = goRefusedWords(
+		{ pull, signals: setup.signals },
+		await openStepsOf(left, handed, settling)
+	);
 	deps.say(`${hash(id)}: Go handed back, nothing built: still open: ${names.join(', ')}`);
 	note({ kind: 'goRefused', steps: names });
 	// the note is what a person reads of the steps, so it ticks what they did; a Tracker that refuses the edit does not stop the hand-back
@@ -1245,20 +1260,15 @@ async function refuseGo(
 		{
 			signal: 'human',
 			note: null,
-			comment: goRefusedCommentText({
-				...(tracker.owner === undefined ? {} : { mention: tracker.owner }),
-				steps: left.map((step, i) => ({
-					title: names[i] ?? '',
-					why: stepWhy(step, handed.open)
-				})),
-				page: pageOf(id),
-				pull: pull.url,
-				next: goRefusedStep(setup.signals),
-				logbook: { feature: id, session: null }
-			})
+			comment: handBackCommentText(
+				{ ...(tracker.owner === undefined ? {} : { mention: tracker.owner }), words },
+				// the Article the comment links is the first open step's
+				left[0]?.cause ?? 'unknown'
+			)
 		},
 		note
 	);
+	sayWords(deps.say, id, words);
 	const built = (await tree?.built()) ?? new Set<ItemId>();
 	return { kind: 'nothing', waiting: waiting(tickets, built) };
 }
@@ -4615,7 +4625,34 @@ class FeatureRun {
 			const { cause } = first;
 			const { why, signal } = hand;
 			const steps = moves.map((m) => m.step);
-			const asks = askInWords(hand.ask, steps.length === 1 ? hand.words : undefined);
+			const words =
+				steps.length === 1
+					? hand.words
+					: severalWords(
+							{
+								...this.builtFacts(pull),
+								...(handsReview && open !== null && review !== null && review !== 'off'
+									? { review: { issues: review.issues, end: open } }
+									: {}),
+								...(stops
+									? {
+											stop: {
+												red: red === null ? null : { broken: red.broken === true },
+												check: { command: this.setup.check, branch: this.tree.at.branch },
+												repeated: last.kind === 'repeated',
+												waiting: left,
+												contract: [...this.contractFaults.keys()],
+												loneContract: loneFaults !== undefined,
+												blockers: blockersOf(blocked),
+												name: (n: ItemId) => tracker.reference(n).text
+											}
+										}
+									: {})
+							},
+							steps,
+							signal
+						);
+			const asks = askInWords(hand.ask, words);
 			// the hand-back is for its Blocking Features only when they are all it asks about, as the page then offers the Go alone; beside another move, the stop's own step names them
 			const waits = steps.length === 1 ? blocking : {};
 			// what a Lone issue lacks, which the Status note lists whichever move comes first
@@ -4638,7 +4675,8 @@ class FeatureRun {
 					? noteStepsOf(steps, {
 							feature: id,
 							pull: pull.url,
-							...(reviewed.open === undefined ? {} : { open: reviewed.open })
+							...(reviewed.open === undefined ? {} : { open: reviewed.open }),
+							...(asks.words === undefined ? {} : { said: asks.words.lines })
 						})
 					: undefined;
 			ask = {
@@ -4761,7 +4799,7 @@ class FeatureRun {
 		});
 	}
 
-	// The run hands its Feature to a person: the Status note with its Cause, `signal`, and the comment that asks. `faults`, of a Lone issue that fails the Ticket contract, the note lists under its Cause as the comment does. `steps`, of a hand-back that asks more than one move, the note lists, and the one comment says how many there are.
+	// The run hands its Feature to a person: the Status note with its Cause, `signal`, and the comment that asks. `faults`, of a Lone issue that fails the Ticket contract, the note lists under its Cause as the comment does. `steps`, of a hand-back that asks more than one move, the note lists with a box each.
 	private askEnd(
 		signal: 'needsInfo' | 'human',
 		ask: Ask,
@@ -4769,11 +4807,10 @@ class FeatureRun {
 		faults?: readonly string[],
 		steps?: readonly NoteStep[]
 	): FeatureEnd {
-		const asked = steps === undefined ? ask : { ...ask, steps: steps.length };
 		return {
 			signal,
 			note: this.waitingNote(ask, cause, faults, steps),
-			comment: askText(this.feature.id, asked, this.session, cause, this.deps.tracker.owner)
+			comment: askText(this.feature.id, ask, this.session, cause, this.deps.tracker.owner)
 		};
 	}
 
@@ -5704,6 +5741,16 @@ interface HandOverAsk {
 	// the parts of its Hand-back comment, which then say the Next step too
 	readonly words?: (tickets: readonly Ticket[]) => HandBackWords;
 }
+
+// What Tickets wait on outside the Feature, each once: a Blocking Feature, or a blocker that has none.
+const blockersOf = (blocked: readonly BlockedTicket[]) => [
+	...new Map(
+		blocked.map((b) => {
+			const id = b.feature?.id ?? b.blocker;
+			return [id, { id, feature: b.feature !== null }] as const;
+		})
+	).values()
+];
 
 // What a Hand-back comment says of the build behind a pull request, from its Feature's Tickets and the ones the branch built.
 const builtFactsOf = (

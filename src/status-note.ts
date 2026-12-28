@@ -3,7 +3,7 @@ import { causeArticle, causeOf, causeWords, type Cause } from './cause.js';
 import { footer, footerStart, linkTerms, withoutTermLinks } from './footer.js';
 import { plain } from './gate.js';
 import { localStamp } from './limit.js';
-import { HAND_BACK, nextStepText, pullStepLine, type NextStep } from './next-step.js';
+import { HAND_BACK, handsBack, nextStepText, pullStepLine, type NextStep } from './next-step.js';
 import type { TicketProgress } from './status-shape.js';
 import { STATUS_MARKER, type ItemId } from './tracker.js';
 
@@ -50,6 +50,8 @@ export interface NoteStep {
 	readonly title: string;
 	// one sentence on why it asks
 	readonly why: string;
+	// the line the Hand-back comment has for it, which a view reads back; left out, a view says the name and why
+	readonly said?: string;
 	// where the page acts on it
 	readonly act: string;
 	// where the Tracker or the Code host shows it
@@ -200,11 +202,9 @@ export interface WaitingComment {
 	readonly pull?: { readonly url: string; readonly section?: string; readonly yourMove?: boolean };
 	readonly next: NextStep;
 	readonly logbook: LogbookPointer;
-	// how many Hand-back steps wait. More than one, and the comment says how many and points at the Status note, which lists them; one, or left out, and it says what it always has
-	readonly steps?: number;
 }
 
-// How many steps a hand-back still asks, as its Status note's headline and its comment say it
+// How many steps a hand-back still asks, as its Status note's headline says it
 const stepsSentence = (left: number): string =>
 	left === 0 ? 'Ready for the Go' : `${String(left)} step${left === 1 ? '' : 's'}, then the Go`;
 
@@ -212,19 +212,8 @@ const stepsSentence = (left: number): string =>
 export function waitingCommentText(c: WaitingComment, cause: Cause): string {
 	const signature = footer(causeArticle(cause));
 	const mention = c.mention === undefined ? '' : `@${c.mention} `;
-	const many = c.steps !== undefined && c.steps > 1;
-	const sentence = many ? stepsSentence(c.steps ?? 0) : c.sentence;
-	const top = `${c.mark === undefined ? '' : `${c.mark}\n`}${mention}${headline('waiting', sentence)}`;
+	const top = `${c.mark === undefined ? '' : `${c.mark}\n`}${mention}${headline('waiting', c.sentence)}`;
 	// the first use of each term in the comment links to the Words page; a quoted output and the hidden mark are left alone
-	if (many) {
-		const parts = [
-			top,
-			'The Status note on this Feature lists the steps in order, and ticks each one as you do it.',
-			...(c.pull === undefined ? [] : [`The pull request: ${c.pull.url}`]),
-			logbookLine(c.logbook)
-		];
-		return `${linkTerms(parts.join('\n\n'))}${signature}`;
-	}
 	if (c.pull?.yourMove === true) {
 		return `${linkTerms([top, `The pull request: ${c.pull.url}`, logbookLine(c.logbook)].join('\n\n'))}${signature}`;
 	}
@@ -243,29 +232,6 @@ export function waitingCommentText(c: WaitingComment, cause: Cause): string {
 	if (c.next.length > 0) parts.push(nextStepText(c.next));
 	parts.push(logbookLine(c.logbook));
 	return `${linkTerms(parts.join('\n\n'))}${signature}`;
-}
-
-// The comment on a Go given while steps of the last hand-back still waited (docs/adr/0066): no build started, so it names each open step, links the page that acts on them and the pull request, and says how to give the Go again.
-export function goRefusedCommentText(c: {
-	readonly mention?: string;
-	// the open steps, in their order
-	readonly steps: readonly { readonly title: string; readonly why: string }[];
-	readonly page: string;
-	readonly pull: string;
-	readonly next: NextStep;
-	readonly logbook: LogbookPointer;
-}): string {
-	const mention = c.mention === undefined ? '' : `@${c.mention} `;
-	const count = c.steps.length === 1 ? '1 step is' : `${String(c.steps.length)} steps are`;
-	const parts = [
-		`${mention}${headline('waiting', `Nightjar did not start a build, as ${count} still open.`)}`,
-		c.steps.map((s, i) => `${String(i + 1)}. **${s.title}**: ${s.why}`).join('\n'),
-		`[Act on ${c.steps.length === 1 ? 'it' : 'them'} on the page](${c.page}), which opens \`nightjar ui\` on the machine that ran Nightjar. No Session ran and nothing was spent.`,
-		`The pull request: ${c.pull}`,
-		nextStepText(c.next),
-		logbookLine(c.logbook)
-	];
-	return `${linkTerms(parts.join('\n\n'))}${footer('the-go')}`;
 }
 
 const day = (at: string) => at.slice(0, 10);
@@ -301,7 +267,7 @@ const unescaped = (text: string) =>
 const whyLine = (sentence: string) => `${WHY_PREFIX}${escaped(sentence)} -->`;
 const nextLine = (line: string) => `${NEXT_PREFIX}${escaped(line)} -->`;
 const stepNextLine = (s: NoteStep) =>
-	`${STEP_NEXT_PREFIX}${s.cause} ${escaped(stepSaid(s.title, s.why))} -->`;
+	`${STEP_NEXT_PREFIX}${s.cause} ${escaped(s.said ?? stepSaid(s.title, s.why))} -->`;
 
 // A step's line: its number, its box, its name and why, its links, and a hidden mark that names its Cause. The boxes are Nightjar's to write, so they are no GitHub task-list checkboxes.
 const OPEN_BOX = '☐';
@@ -327,7 +293,7 @@ interface NextSection {
 
 // The Next step of a note with a step list: the list, then the step of `next` that hands the Feature back, which gives the Go.
 function stepsSection(steps: readonly NoteStep[], next: NextStep | null): NextSection {
-	const back = next?.findLast((l) => l.startsWith(HAND_BACK));
+	const back = next?.findLast(handsBack);
 	const after = `The page links open \`nightjar ui\` on the machine that ran Nightjar.${back === undefined ? '' : ` ${back}`}`;
 	return {
 		shown: `**Next step**\n\n${steps.map(stepLine).join('\n')}\n\n${after}`,

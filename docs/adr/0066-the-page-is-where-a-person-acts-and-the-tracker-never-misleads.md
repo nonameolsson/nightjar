@@ -14,6 +14,8 @@ So the page is where a person acts, and the Tracker never misleads:
 - **A Review's questions and Tripwires hold the Go.** A question waits for a pick, made on the page or read back from the Code host. A Tripwire waits for Keep or Undo on each file. A step only a build can settle (a red check, a note) holds nothing, as holding it would leave no way to run that build, and neither does a Ticket's question, which is answered on the Tracker, where Nightjar cannot tell that it was. The page holds the Go for a Review's questions in a hand-back of one step too; a lone Tripwire holds nothing there, as the Go is one of the ways to lift it (ADR 0050). The page holds no Go it could not free: none for another repo's Feature, where it takes and reads neither.
 - **Only a Go or a call lifts a Tripwire that was shown.** ADR 0050 lifts a file once a person was shown it. The last pick can start a Feedback round with no Go, while a Tripwire waits, and nobody has then said a word about its file. So such a round hands the Feature back for it again.
 
+ADR 0073 changes what the comments say: the one comment of a hand-back with several steps lists each of them in this order, one line each, then says how to restart, where it only counted them and pointed at the Status note. The comment on a Go handed straight back says what to do for each open step. The Status note still lists the steps, ticks them and links to the page.
+
 This supersedes the parts of ADR 0003 and ADR 0009 that keep every action in the Tracker. The Go is still a person's (ADR 0003): the page gives it in their name, as the Fleet's Give the Go does (ADR 0021). The rest of both stands.
 
 ## Considered Options

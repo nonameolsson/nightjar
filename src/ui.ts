@@ -217,6 +217,7 @@ import {
 	moveHeadline,
 	nextLines,
 	reasonHtml,
+	stepLines,
 	trackHtml,
 	withoutGo,
 	type MoveBox,
@@ -3020,8 +3021,9 @@ function askedMove(
 	// the sentence for Blocking Features says what its reason says, in full words
 	const reason =
 		blocked === null ? reasonHtml(why, card.id, stranded ? 'Last recorded: ' : '') : html``;
-	// the recorded lines are the whole hand-back's, so a lone step says them and several say their Causes' moves
+	// the recorded lines are the whole hand-back's, so a lone step says them; of several, each says its own line of the comment, else its Cause's move
 	const recorded = asked.length > 1 ? [] : nextLines(handed, reason !== '');
+	const own = asked.length > 1 ? stepLines(handed) : new Map<Cause, string>();
 	// a Next step in the Hand-back comment's own sentences, with no step of its own for the Signals, which a step with issues or files says too
 	const sentences = handBackLine(handed) === null ? recorded : [];
 	const lines = [
@@ -3049,21 +3051,23 @@ function askedMove(
 	const pressAlone = goAlone(cause) && asked.length === 1;
 	const steps = pressAlone
 		? []
-		: moves.map((step) =>
-				causeStep(
+		: moves.map((step) => {
+				const line = own.get(step.cause);
+				const said = line === undefined ? [] : [line];
+				return causeStep(
 					step,
 					at,
 					step === asked[0]
 						? {
 								...(step.cause === 'unknown' && reason === '' ? { name: unrecordedName(u) } : {}),
 								reason: html`${reason}${tickets}`,
-								lines,
-								sentences
+								lines: [...lines, ...said],
+								sentences: [...sentences, ...said]
 							}
-						: {},
+						: { lines: said, sentences: said },
 					actsOf(step)
-				)
-			);
+				);
+			});
 	const read = card.state === 'pull' ? card.open : card.pullState?.open;
 	const conflicts = read?.conflict === true;
 	const unsaid = conflicts && !asked.some((s) => s.cause === 'conflict');

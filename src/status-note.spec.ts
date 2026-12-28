@@ -1073,36 +1073,18 @@ describe('a note with a step list', () => {
 		expect(waitingOfNote(withoutNextStep(both), at)?.next).toEqual(left.slice(1));
 	});
 
-	it('is pointed at by the one comment, which says how many steps wait', () => {
-		const comment = commentFor(
-			{
-				sentence: 'Its Review left 1 issue for a person to settle.',
-				cause: 'The long account.',
-				next: ['Read the issues.'],
-				pull: { url: 'https://github.com/o/app/pull/1333', yourMove: true },
-				logbook: { feature: '1328', session: null },
-				steps: 2
-			},
-			'review'
-		);
-		expect(withoutTermLinks(comment.split('\n')[0] ?? '')).toBe(
-			'**Waiting on you**: 2 steps, then the Go'
-		);
-		expect(comment).toContain('The Status note on this Feature lists the steps in order');
-		expect(comment).toContain('The pull request: https://github.com/o/app/pull/1333');
-		expect(comment).not.toContain('The long account.');
-		expect(comment).not.toContain('**Next step**');
-		expect(endsWithFooter(comment)).toBe(true);
-	});
-
-	it('leaves the comment of one step as it was', () => {
-		const one: WaitingComment = {
-			sentence: 'The Review still asks for changes.',
-			cause: 'It left one issue.',
-			next: ['Fix it.'],
-			logbook: { feature: '12', session: null }
-		};
-		expect(commentFor({ ...one, steps: 1 }, 'review')).toBe(commentFor(one, 'review'));
+	it('keeps the line the comment has for each step, ticks it away, and ends on how to restart', () => {
+		const restart = 'Then swap the label `ready-for-human` for `factory-go`.';
+		const said = ['**Answer the question** in the pull request.', '**Keep or undo it.**'];
+		const body = text({
+			...HANDED,
+			next: [...said, restart],
+			steps: STEPS.map((step, i) => ({ ...step, said: said[i] ?? '' }))
+		});
+		expect(body).toContain(`on the machine that ran Nightjar. ${restart}`);
+		expect(waitingOfNote(body, at)?.next).toEqual([...said, restart]);
+		const ticked = tickedNote(body, new Set(['review']));
+		expect(waitingOfNote(ticked, at)?.next).toEqual([said[1], restart]);
 	});
 });
 

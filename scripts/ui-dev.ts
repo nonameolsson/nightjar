@@ -39,6 +39,7 @@ import {
 	nextOf,
 	noteWords,
 	reviewWords,
+	severalWords,
 	tripwireWords,
 	type BuiltFacts
 } from '../src/hand-back.js';
@@ -1338,7 +1339,34 @@ if (reviewing) {
 		ticket: null,
 		why: 'Its Review still asks for changes.',
 		...handedNow,
-		...(scenario === 'steps' ? { cause: 'review' as const, ...stepped } : {})
+		...(scenario === 'steps'
+			? {
+					cause: 'review' as const,
+					...stepped,
+					// each step's line of the comment, then how to restart
+					next: [
+						...nextOf(
+							severalWords(
+								{
+									tickets: { built: 1, total: 1 },
+									lone: false,
+									pull: { id: 305, url: 'https://github.com/o/app/pull/305' },
+									signals: DEFAULT_SIGNAL_NAMES,
+									review: {
+										issues: [
+											{ fix: 'agent' },
+											{ fix: 'person', choices: [...handedReview.open[1].choices] }
+										],
+										end: { kind: 'person' }
+									}
+								},
+								handBackSteps,
+								'human'
+							)
+						)
+					]
+				}
+			: {})
 	});
 }
 // the Feature of `review-approved`, `review-ran-out` and `review-fix-failed`: its draft opened, and, where the Review handed it back, what the build recorded

@@ -18082,6 +18082,11 @@ describe('a Tripwire', () => {
 			// the hand-back is not for its Blocking Features alone, which the page would offer only the Go for
 			expect(event).not.toHaveProperty('blocking');
 			expect(world.tracker.note('1')).toContain('See to Feature #10 first');
+			// the one comment lists the stop as a step before the Tripwire's, and restarts with the stop's Signal
+			expect(world.tracker.said('1')).toHaveLength(1);
+			expect(world.tracker.said('1')[0]).toMatch(
+				/^\*\*Do 2 things before Nightjar can go on\*\*\n[\s\S]*\n1\. \*\*Get [^\n]*#10[^\n]*\n2\. \*\*Keep or undo the change to `package.json`\.\*\*[^\n]*\n\nThen swap the label `needs-info` for `factory-go`\./
+			);
 		});
 	});
 
@@ -18190,7 +18195,7 @@ describe('a Tripwire', () => {
 			expect(tripwire).toContain(`[Change to \`package.json\`](${pull.url}`);
 			// the list is the Next step, with how to hand it back, and the labels show the one Signal
 			expect(world.tracker.note('1')).toContain('**Next step**\n\n1. ☐');
-			expect(world.tracker.note('1')).toContain('Then hand it back:');
+			expect(world.tracker.note('1')).toContain('Then swap the label `ready-for-human`');
 			expect(world.tracker.note('1')).not.toContain('Your move is at the top');
 			expect(world.tracker.signalsOf('1')).toContain('human');
 			expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
@@ -18199,13 +18204,19 @@ describe('a Tripwire', () => {
 			expect(bodyOf(world)).not.toContain('☐');
 		});
 
-		it('posts one comment for the hand-back, which says how many steps wait and points at the Status note', async () => {
-			const { world } = await handedBack();
+		it('posts one comment for the hand-back, which lists every step in order and then how to restart', async () => {
+			const { world, pull } = await handedBack();
 
 			expect(world.tracker.said('1')).toHaveLength(1);
-			const comment = withoutTermLinks(world.tracker.said('1')[0] ?? '');
-			expect(comment.split('\n')[0]).toBe('**Waiting on you**: 2 steps, then the Go');
-			expect(comment).toContain('The Status note on this Feature lists the steps in order');
+			const [comment = ''] = world.tracker.said('1')[0]?.split('\n\n[Why Nightjar') ?? [];
+			expect(comment).toBe(
+				[
+					'**Do 2 things before Nightjar can go on**',
+					`Both Tickets are built, and the pull request is [#${String(pull.id)}](${pull.url}).`,
+					"1. **Answer the Review's question** in the pull request. Your answer can change the code, so do this first.\n2. **Keep or undo the change to `package.json`.** No Ticket asked for it.",
+					'Then swap the label `ready-for-human` for `factory-go`. Nightjar then continues with your answers.'
+				].join('\n\n')
+			);
 		});
 
 		it('ticks the question once the pick is read back, and says Ready for the Go once the Tripwire is called on too, with no new comment', async () => {
@@ -18308,8 +18319,8 @@ describe('a Tripwire', () => {
 				return { ...at, folder, go, pick, call, builds, spent, lastComment };
 			}
 
-			it('starts no build before the pick: the Go comes off, the first open step gives its Signal, and one comment names both open steps and links to the page', async () => {
-				const { world, go, builds, lastComment } = await handedBackThen();
+			it('starts no build before the pick: the Go comes off, the first open step gives its Signal, and one comment names both open steps and says nothing was spent', async () => {
+				const { world, pull, go, builds, lastComment } = await handedBackThen();
 				await world.tracker.removeSignal('1', 'human');
 
 				expect(await go()).toMatchObject({ kind: 'nothing' });
@@ -18318,15 +18329,15 @@ describe('a Tripwire', () => {
 				// the first open step is the Review's question, whose Signal is needs a person
 				expect(world.tracker.signalsOf('1')).toEqual(['human']);
 				expect(world.tracker.said('1')).toHaveLength(2);
-				const comment = lastComment();
-				expect(comment.split('\n')[0]).toBe(
-					'**Waiting on you**: Nightjar did not start a build, as 2 steps are still open.'
+				const [comment] = lastComment().split('\n\n[Why Nightjar');
+				const link = `[#${String(pull.id)}](${pull.url})`;
+				expect(comment).toBe(
+					[
+						'**Finish 2 steps before you restart this**',
+						'You added `factory-go`, but Nightjar still needs your answer to a question and your call on a changed file. It started nothing, and nothing was spent.',
+						`1. Answer the Review's question in ${link}.\n2. Keep or undo the change to \`package.json\` in \`nightjar ui\`, or change the file on the branch.\n3. Swap the label \`ready-for-human\` for \`factory-go\`. Nightjar then continues.`
+					].join('\n\n')
 				);
-				expect(comment).toContain(
-					'1. **Pick a Choice**: The Review left 1 issue that only you can settle.\n2. **Keep or undo `package.json`**: The branch changes a guarded file that no Ticket named.'
-				);
-				expect(comment).toContain('](http://127.0.0.1:4545/features/1)');
-				expect(comment).toContain('Then hand it back:');
 			});
 
 			it('spends nothing on it and records it in the Logbook', async () => {
@@ -18352,9 +18363,9 @@ describe('a Tripwire', () => {
 				await go();
 
 				expect(builds()).toBe(1);
-				expect(lastComment()).toContain('as 1 step is still open');
-				expect(lastComment()).toContain('1. **Keep or undo `package.json`**');
-				expect(lastComment()).not.toContain('Pick a Choice');
+				expect(lastComment()).toContain('**Finish 1 step before you restart this**');
+				expect(lastComment()).toContain('1. Keep or undo the change to `package.json`');
+				expect(lastComment()).not.toContain("the Review's question");
 				expect(steps().map((l) => l.slice(0, 4))).toEqual(['1. ☑', '2. ☐']);
 			});
 

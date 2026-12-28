@@ -2,9 +2,12 @@
 import { causeArticle, type Cause } from './cause.js';
 import type { Pull } from './code-host.js';
 import { DOCS_SITE, footer } from './footer.js';
-import type { NextStep } from './next-step.js';
+import { SWAP_BACK, type NextStep } from './next-step.js';
+import { NEEDS_A_PERSON, NEEDS_INFO, NOT_MARKED_READY, type Waiting } from './plan.js';
 import type { ReviewIssue } from './prompt.js';
 import type { SignalNames } from './signals.js';
+import type { HandBackStep } from './status-shape.js';
+import type { ItemId } from './tracker.js';
 import type { Tripwire } from './tripwires.js';
 
 // What a Hand-back comment says, in the order it says it, in Markdown.
@@ -88,6 +91,9 @@ function builtText({ tickets: { built, total }, lone }: BuiltFacts): string {
 // The most guarded files a headline names; more are counted.
 const MOST_FILES = 2;
 
+const filesNamed = (files: readonly string[]) =>
+	files.length <= MOST_FILES ? files.map(code).join(' and ') : plural(files.length, 'file');
+
 // A Feature that a change to a guarded file holds (docs/adr/0050). `redOnBase`: the check passed but for tests that fail on that branch too.
 export function tripwireWords(
 	facts: BuiltFacts,
@@ -96,8 +102,7 @@ export function tripwireWords(
 ): HandBackWords {
 	const files = [...new Set(found.map((t) => t.file))];
 	const one = files.length === 1;
-	const named =
-		files.length <= MOST_FILES ? files.map(code).join(' and ') : plural(files.length, 'file');
+	const named = filesNamed(files);
 	// a line that skips a test or quiets a check, in a file that is not guarded itself
 	const lines = found.every((t) => t.kind === 'pattern');
 	const check =
@@ -209,6 +214,213 @@ function settleWords(
 					]
 				: [])
 		]
+	};
+}
+
+// What stopped a build before its end, which the step of that stop says among the others.
+export interface StopFacts {
+	// the check that stopped the build, `broken` when it could not run; null when none did
+	readonly red: { readonly broken: boolean } | null;
+	// the check's command, and the branch to run it on
+	readonly check: { readonly command: string; readonly branch: string };
+	// Tickets kept failing for one reason
+	readonly repeated: boolean;
+	// the Tickets left unbuilt, from `waiting()` (src/plan.ts)
+	readonly waiting: readonly Waiting[];
+	// those of `waiting` that fail the Ticket contract
+	readonly contract: readonly ItemId[];
+	// the Lone issue itself fails the Ticket contract
+	readonly loneContract: boolean;
+	// what Tickets of `waiting` wait on outside the Feature: a Blocking Feature, or a blocker that has none (`feature` false)
+	readonly blockers: readonly { readonly id: ItemId; readonly feature: boolean }[];
+	// an item as the Tracker spells it
+	readonly name: (id: ItemId) => string;
+}
+
+// What the steps of a hand-back that asks several moves are worded from.
+export interface StepsFacts extends BuiltFacts {
+	// what the last Review left, where it is one of the steps
+	readonly review?: Pick<ReviewFacts, 'issues' | 'end'>;
+	// the stop, where the build stopped before its end
+	readonly stop?: StopFacts;
+}
+
+const listed = (names: readonly string[]) =>
+	names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
+
+// "Ticket #4", "Tickets #4 and #5", "Features #7 and #8"
+const named = (noun: string, ids: readonly ItemId[], name: StopFacts['name']) =>
+	`${noun}${ids.length === 1 ? '' : 's'} ${listed(ids.map(name))}`;
+
+// What the person does about the Tickets a stop left, one sentence each.
+function ticketSentences(stop: StopFacts, signals: SignalNames): string[] {
+	const { waiting, contract, blockers, name } = stop;
+	const asked = waiting.filter((w) => w.why === NEEDS_A_PERSON || w.why === NEEDS_INFO);
+	const fix = asked.filter((w) => contract.includes(w.id)).map((w) => w.id);
+	const answer = asked.filter((w) => !contract.includes(w.id)).map((w) => w.id);
+	const unmarked = waiting.filter((w) => w.why === NOT_MARKED_READY).map((w) => w.id);
+	const labels = [
+		...(asked.some((w) => w.why === NEEDS_INFO) ? [code(signals.needsInfo)] : []),
+		...(asked.some((w) => w.why === NEEDS_A_PERSON) ? [code(signals.human)] : [])
+	].join(' or ');
+	const features = blockers.filter((b) => b.feature).map((b) => b.id);
+	const loose = blockers.filter((b) => !b.feature).map((b) => b.id);
+	return [
+		...(fix.length === 0
+			? []
+			: [
+					`Fix the text of ${named('Ticket', fix, name)}, as ${fix.length === 1 ? 'its comment says' : 'their comments say'}.`
+				]),
+		...(answer.length === 0
+			? []
+			: [
+					`Do what the ${answer.length === 1 ? 'comment' : 'comments'} on ${named('Ticket', answer, name)} ${answer.length === 1 ? 'asks' : 'ask'}.`
+				]),
+		...(asked.length === 0
+			? []
+			: [`Then swap the label ${labels} there for ${code(signals.ready)}.`]),
+		...(unmarked.length === 0
+			? []
+			: [
+					`Add ${code(signals.ready)} to ${named('Ticket', unmarked, name)}, or take ${unmarked.length === 1 ? 'it' : 'them'} out of the Feature.`
+				]),
+		...(features.length === 0 ? [] : [`Get ${named('Feature', features, name)} merged.`]),
+		...(loose.length === 0 ? [] : [`Get ${listed(loose.map(name))} closed.`])
+	];
+}
+
+// The step of a stop: what the check, the Tickets that keep failing or the Tickets left waiting ask, its first sentence in bold.
+function stopLine(_step: HandBackStep, { stop, pull, signals }: StepsFacts): string {
+	const read = `**Read why Nightjar stopped** in ${pullLink(pull)}.`;
+	if (stop === undefined) return read;
+	if (stop.loneContract) {
+		return "**Fix the issue's text**, so Nightjar can tell when it is done. The note on this issue lists what is missing.";
+	}
+	const { red, check, repeated } = stop;
+	const sentences = [
+		...(red === null
+			? []
+			: red.broken
+				? [
+						'Make the check run.',
+						'Fix what stops it on the machine that ran Nightjar, such as a missing dependency.'
+					]
+				: [
+						'Make the check pass.',
+						`Run ${code(check.command)} on ${code(check.branch)}, fix what fails, and push.`
+					]),
+		...(repeated ? ['Fix why Tickets keep failing.', `Read why in ${pullLink(pull)}.`] : []),
+		...ticketSentences(stop, signals)
+	];
+	const [first, ...more] = sentences;
+	// only Tickets the next build reaches by itself are left
+	if (first === undefined) {
+		const left = stop.waiting.map((w) => w.id);
+		return left.length === 0
+			? read
+			: `**Nothing to do for ${named('Ticket', left, stop.name)}.** Nightjar builds ${left.length === 1 ? 'it' : 'them'} once you restart.`;
+	}
+	return [`**${first}**`, ...more].join(' ');
+}
+
+// The Review's step: its issues are the person's where it left some, else every one (as `settledBy` in src/build.ts).
+function reviewLine(_step: HandBackStep, { review, pull }: StepsFacts): string {
+	if (review === undefined) return `**Settle the Review's issues** in ${pullLink(pull)}.`;
+	const persons = review.issues.filter((i) => i.fix === 'person');
+	const asked = persons.length > 0 ? persons : review.issues;
+	const one = asked.length === 1;
+	const picks = asked.every(isQuestion);
+	const count = one ? '' : `${String(asked.length)} `;
+	const what = `${count}${picks ? 'question' : 'issue'}${one ? '' : 's'}`;
+	if (review.end.kind === 'person') {
+		return `**${picks ? 'Answer' : 'Settle'} the Review's ${what}** in the pull request. Your ${one ? 'answer' : 'answers'} can change the code, so do this first.`;
+	}
+	const reply = asked.some(isQuestion) ? ' Reply to each question with your pick.' : '';
+	return `**Settle the Review's ${what}** in the pull request. Fix only what you agree with.${reply}`;
+}
+
+function guardedLine(step: HandBackStep, { lone }: StepsFacts): string {
+	const files = [...new Set((step.tripwires ?? []).map((t) => t.file))];
+	const one = files.length === 1;
+	const asked = lone ? 'The issue did not ask' : 'No Ticket asked';
+	return `**Keep or undo the ${one ? 'change' : 'changes'} to ${filesNamed(files)}.** ${asked} for ${one ? 'it' : 'them'}.`;
+}
+
+// The line each Cause's step has in a comment that lists several (docs/adr/0073). A Record, so a Cause added without one does not compile.
+const STEP_LINES: Readonly<Record<Cause, (step: HandBackStep, facts: StepsFacts) => string>> = {
+	review: reviewLine,
+	tripwire: guardedLine,
+	note: (_step, { pull }) =>
+		`**Read the report** in ${pullLink(pull)}. It holds findings, not code.`,
+	changes: (_step, { pull }) =>
+		`**Answer the feedback** in ${pullLink(pull)}, as Nightjar's change was thrown away.`,
+	// a stop before the build's end, under the Cause of what stopped it
+	check: stopLine,
+	machine: stopLine,
+	question: stopLine,
+	outOfReach: stopLine,
+	contract: stopLine,
+	passing: stopLine,
+	secretFound: () => '**Remove the secret** from the branch on the machine that ran Nightjar.',
+	pullChecks: (_step, { pull }) => `**Fix the failing CI jobs** on ${pullLink(pull)}.`,
+	conflict: (_step, { pull }) => `**Resolve the merge conflict** in ${pullLink(pull)}.`,
+	stranded: () => '**Look at what the last run left** on the branch.',
+	unknown: (_step, { pull }) => `**Read why Nightjar stopped** in ${pullLink(pull)}.`
+};
+
+// A hand-back that asks several moves: every step, in the order given (docs/adr/0066), then how to restart. `signal` is the one the Feature is handed back with.
+export function severalWords(
+	facts: StepsFacts,
+	steps: readonly HandBackStep[],
+	signal: 'needsInfo' | 'human'
+): HandBackWords {
+	const { signals, stop } = facts;
+	const answers =
+		steps.some((s) => s.cause === 'review') ||
+		stop?.waiting.some((w) => w.why === NEEDS_A_PERSON || w.why === NEEDS_INFO) === true;
+	return {
+		move: `Do ${plural(steps.length, 'thing')} before Nightjar can go on`,
+		why: `${builtText(facts)}, and the pull request is ${pullLink(facts.pull)}.`,
+		kind: 'steps',
+		lines: steps.map((step) => STEP_LINES[step.cause](step, facts)),
+		after: `${SWAP_BACK} ${code(signals[signal])} for ${code(signals.go)}. Nightjar then continues ${answers ? 'with your answers' : 'from there'}.`
+	};
+}
+
+// A step that holds the Go until a person does it: the Review's questions that wait for a pick, or the guarded files that wait for Keep or Undo.
+export type OpenStep =
+	| { readonly cause: 'review'; readonly questions: number }
+	| { readonly cause: 'tripwire'; readonly files: readonly string[] };
+
+const neededFor = (step: OpenStep): string => {
+	if (step.cause === 'review') {
+		return step.questions === 1
+			? 'your answer to a question'
+			: `your answers to ${String(step.questions)} questions`;
+	}
+	return step.files.length === 1
+		? 'your call on a changed file'
+		: `your call on ${String(step.files.length)} changed files`;
+};
+
+// A Go given while steps are open starts no build (docs/adr/0066): each open step, then how to give the Go again, as the last one.
+export function goRefusedWords(
+	{ pull, signals }: Pick<BuiltFacts, 'pull' | 'signals'>,
+	open: readonly OpenStep[]
+): HandBackWords {
+	const lines = open.map((step) => {
+		if (step.cause === 'review') {
+			const what = step.questions === 1 ? 'question' : `${String(step.questions)} questions`;
+			return `Answer the Review's ${what} in ${pullLink(pull)}.`;
+		}
+		const one = step.files.length === 1;
+		return `Keep or undo the ${one ? 'change' : 'changes'} to ${filesNamed(step.files)} in ${code('nightjar ui')}, or change ${one ? 'the file' : 'them'} on the branch.`;
+	});
+	return {
+		move: `Finish ${plural(open.length, 'step')} before you restart this`,
+		why: `You added ${code(signals.go)}, but Nightjar still needs ${open.map(neededFor).join(' and ')}. It started nothing, and nothing was spent.`,
+		kind: 'steps',
+		lines: [...lines, `${swap(signals).replace('swap', 'Swap')}. Nightjar then continues.`]
 	};
 }
 

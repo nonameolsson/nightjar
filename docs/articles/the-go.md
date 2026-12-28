@@ -96,7 +96,16 @@ Under [`--watch`](reference/cli.md#nightjar-build), your last pick can start a F
 
 ### A Go while a step is still open
 
-If you give the Go too early, Nightjar starts no build, and it costs nothing. It swaps the Go for [`ready-for-human`](reference/signals.md#ready-for-human) and comments with the steps that are still open. Do them, then give the Go again.
+If you give the Go too early, Nightjar starts no build, and it costs nothing. It swaps the Go for [`ready-for-human`](reference/signals.md#ready-for-human) and comments with what is left to do:
+
+```text
+**Finish 1 step before you restart this**
+
+You added `factory-go`, but Nightjar still needs your answer to a question. It started nothing, and nothing was spent.
+
+1. Answer the Review's question in #7.
+2. Swap the label `ready-for-human` for `factory-go`. Nightjar then continues.
+```
 
 Two kinds of step hold the Go:
 

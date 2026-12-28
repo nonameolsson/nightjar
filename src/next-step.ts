@@ -16,6 +16,13 @@ const KEEP = '(keep it assigned to you)';
 // A Next step that hands a Feature or Ticket back to Nightjar puts the person's task first and ends with this step: the Signal changes come last.
 export const HAND_BACK = 'Then hand it back:';
 
+// How a Hand-back comment of several steps opens the sentence that hands the Feature back (src/hand-back.ts), by which a reader of the Next step tells it from the steps.
+export const SWAP_BACK = 'Then swap the label';
+
+// Whether a line of a Next step is the one that hands the Feature back.
+export const handsBack = (line: string): boolean =>
+	line.startsWith(HAND_BACK) || line.startsWith(SWAP_BACK);
+
 // The step of a note's Next step that settles the Feature: a note is never handed back to Nightjar, so this is its last word to the person.
 const NOTE_SETTLES =
 	'Close this Feature if the note settles it, or follow up: write a Feature for what the note recommends.';
@@ -233,12 +240,6 @@ export const conflictsStep = (n: SignalNames, base: string): NextStep => [
 export const reviewStep = (n: SignalNames): NextStep => [
 	REVIEW_ISSUES,
 	`${HAND_BACK} to have Nightjar build the Feature on its branch again, remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. A new build gets its Review rounds again.`
-];
-
-// A Go given while a step of the last hand-back was still open started no build: the person does the steps, then gives it again (docs/adr/0066).
-export const goRefusedStep = (n: SignalNames): NextStep => [
-	'Do each open step.',
-	`${HAND_BACK} remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. Nightjar goes on from the branch.`
 ];
 
 // A Feature a Tripwire holds (docs/adr/0050): its draft is open with the Review in it, and Nightjar will not Publish it while one holds.

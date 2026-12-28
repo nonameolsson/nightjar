@@ -8,7 +8,7 @@ import { featureMarker, markConflictsHandedOver } from './build.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
-import { nextOf, noteWords, reviewWords, tripwireWords } from './hand-back.js';
+import { nextOf, noteWords, reviewWords, severalWords, tripwireWords } from './hand-back.js';
 import { fileLogbook } from './logbook.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { inline } from './markdown.js';
@@ -403,6 +403,46 @@ describe('the steps of the box', () => {
 	const choices = [
 		{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true }
 	];
+
+	it('says for each of several steps the line its comment has for it, and how to restart', async () => {
+		const open = [{ text: 'keep it?', fix: 'person', choices, question: 'comment:1' }] as const;
+		const words = severalWords(
+			{
+				tickets: { built: 1, total: 1 },
+				lone: false,
+				pull: { id: 7, url: 'https://github.com/o/app/pull/7' },
+				signals: DEFAULT_SIGNAL_NAMES,
+				review: { issues: [{ fix: 'person', choices }], end: { kind: 'person' } }
+			},
+			[{ cause: 'review' }, { cause: 'note' }],
+			'human'
+		);
+		const next = nextOf(words);
+		statusFile().happened({
+			kind: 'needs-info',
+			feature: '5',
+			ticket: null,
+			why: 'it stopped',
+			next: [...next],
+			cause: 'review',
+			open: [...open],
+			steps: [
+				{ cause: 'review', issues: [0] },
+				{ cause: 'note', workflow: 'exploration' }
+			]
+		});
+		const t = tracker();
+		mine(t, '5', 'Handed', 'needsInfo');
+		const html = page(await read(t));
+		const drawer = drawerOf(html, '5');
+		// the page's own Give the Go stands where the comment says how to restart
+		for (const line of words.lines) {
+			expect(drawer).toContain(`<p class="dline">${inline(line)}</p>`);
+		}
+		const card = board(html);
+		expect(card).toContain(inline(words.lines[0] ?? ''));
+		expect(card).not.toContain('**');
+	});
 	const review = {
 		text: 'keep `quick.spec.ts`, or loosen it?',
 		fix: 'person',
