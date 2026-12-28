@@ -326,7 +326,8 @@ describe('a run on GitHub and a Sweep', () => {
 		expect(await run('--once')).toBe(0);
 		expect(m.calls('claude')).not.toContain('-p ');
 		expect(github.labelsOf(id)).not.toContain(GO);
-		expect(github.said(id).join('\n')).toContain(`#${String(id)} is a Sweep`);
+		expect(github.said(id).join('\n')).toContain('**Split this Feature by repo');
+		expect(github.said(id).join('\n')).toContain(`nightjar sweep ${String(id)}`);
 
 		expect(await run(String(id))).toBe(2);
 		expect(err.join('\n')).toContain(`#${String(id)} is a Sweep`);

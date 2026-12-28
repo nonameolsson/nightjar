@@ -2,20 +2,30 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { STEP_RANK, type Cause, type HandBackStep } from './cause.js';
 import { DOCS_SITE, footer } from './footer.js';
+import type { BlockedTicket } from './blocking-words.js';
 import {
+	blockedWords,
+	contractWords,
 	goRefusedWords,
 	handBackCommentText,
 	isOption,
+	mergedClashWords,
 	nextOf,
 	noteWords,
+	outOfReachWords,
 	reviewWords,
 	severalWords,
 	tripwireWords,
+	unusableWords,
+	type BlockedFacts,
 	type BuiltFacts,
+	type ContractFacts,
 	type HandBackWords,
 	type ReviewFacts,
-	type StopFacts
+	type StopFacts,
+	type Unusable
 } from './hand-back.js';
+import type { ContractGap } from './ticket-contract.js';
 import type { Waiting } from './plan.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { STATE_WORDS } from './status-note.js';
@@ -92,11 +102,85 @@ const several = (
 		'human'
 	);
 
+const BEFORE = { lone: false, signals: DEFAULT_SIGNAL_NAMES } as const;
+const PAID_KEY = 'It needs a paid API key that the build has no access to.';
+const named = (id: string) => `#${id}`;
+
+// the gaps a body or the Tickets together may have, each once
+const EVERY_GAP: readonly ContractGap[] = [
+	{ kind: 'criteria' },
+	{ kind: 'emptyLine', name: 'Model' },
+	{ kind: 'takes' },
+	{ kind: 'ready' },
+	{ kind: 'loop', tickets: ['2', '3'] }
+];
+
+// Tickets #2, #3 and on, each with one gap; a Lone issue is item 1 itself
+const contract = (
+	kinds: readonly 'criteria'[],
+	{ lone = false }: { lone?: boolean } = {}
+): ContractFacts => ({
+	...BEFORE,
+	lone,
+	feature: '1',
+	gaps: kinds.map((kind, i) => ({ on: lone ? '1' : String(i + 2), gap: { kind } })),
+	name: named
+});
+
+const UNUSABLE: readonly Unusable[] = [
+	{ kind: 'workflow', named: 'relaese', known: ['release', 'docs'] },
+	{ kind: 'workflow', named: 'release', known: [] },
+	{
+		kind: 'brokenWorkflow',
+		named: 'release',
+		said: 'Its prompt file is missing',
+		others: ['docs']
+	},
+	{ kind: 'base', named: '-x' },
+	{ kind: 'noRepo' },
+	{ kind: 'badRepo', named: 'a b' },
+	{ kind: 'unseenRepo', named: 'o/gone' },
+	{ kind: 'repoWithoutConfig', repo: 'o/other' },
+	{ kind: 'repoConfig', repo: 'o/other', said: 'factory.json: check is missing' },
+	{ kind: 'repoDiffers', repo: 'o/other', home: 'o/app', said: 'its names differ' },
+	{ kind: 'sweep', id: '1' }
+];
+
+const BLOCKING_STATES: readonly BlockedTicket['state'][] = [
+	'no-go',
+	'queued',
+	'draft',
+	'waiting',
+	'merged-open',
+	'no-feature',
+	null
+];
+
+// Feature #1's Tickets waiting on #11, a Ticket of Feature #10 with pull request #7
+const blockedOn = (waits: readonly Partial<BlockedTicket>[]): BlockedFacts => ({
+	...BEFORE,
+	tickets: 4,
+	name: named,
+	waits: waits.map((over) => ({
+		ticket: { id: '2', title: 'Ours' },
+		blocker: '11',
+		feature: over.state === 'no-feature' ? null : { id: '10', title: 'Theirs' },
+		pull:
+			over.state === 'draft' || over.state === 'waiting'
+				? { reference: '#7', url: PULL.url }
+				: null,
+		state: 'draft',
+		...over
+	}))
+});
+
 // Every stop whose comment is laid out from its parts, in each of its forms: a stop that moves to the shape adds its rows here, and the rules below hold it.
 const STOPS: readonly {
 	readonly stop: string;
 	readonly cause: Cause;
 	readonly words: HandBackWords;
+	// what a Session or a tool wrote, which the rules don't count
+	readonly quoted?: readonly string[];
 }[] = [
 	{
 		stop: 'a guarded file',
@@ -223,6 +307,57 @@ const STOPS: readonly {
 		words: several(['tripwire', 'contract'], stopped({ loneContract: true }))
 	},
 	{
+		stop: 'a Lone issue with no acceptance criteria',
+		cause: 'contract',
+		words: contractWords(contract(['criteria'], { lone: true }))
+	},
+	{
+		stop: 'two Tickets with no acceptance criteria',
+		cause: 'contract',
+		words: contractWords(contract(['criteria', 'criteria']))
+	},
+	{
+		stop: 'every fault of the Ticket contract at once',
+		cause: 'contract',
+		words: contractWords({
+			...contract([]),
+			gaps: EVERY_GAP.map((gap) => ({ on: '2', gap }))
+		})
+	},
+	{
+		stop: 'a Feature the Preflight says is out of reach',
+		cause: 'outOfReach',
+		quoted: ['it needs a paid API key that the build has no access to.'],
+		words: outOfReachWords({ ...BEFORE, reason: PAID_KEY })
+	},
+	...UNUSABLE.map((unusable) => ({
+		stop: `a line that can't be used: ${unusable.kind}`,
+		cause: 'outOfReach' as const,
+		quoted: ['Its prompt file is missing.', 'factory.json: check is missing.', 'its names differ.'],
+		words: unusableWords(unusable, { ...BEFORE, base: 'main' })
+	})),
+	...BLOCKING_STATES.map((state) => ({
+		stop: `a Blocking Feature: ${state ?? 'state not known'}`,
+		cause: 'question' as const,
+		words: blockedWords(blockedOn([{ state }]))
+	})),
+	{
+		stop: 'three Blocking Features, each in a state of its own',
+		cause: 'question',
+		words: blockedWords(
+			blockedOn([
+				{ state: 'draft' },
+				{ state: 'no-go', blocker: '20', feature: { id: '20', title: 'Another' } },
+				{ state: 'no-feature', blocker: '30', feature: null }
+			])
+		)
+	},
+	{
+		stop: 'a Go on a merged branch that clashes',
+		cause: 'outOfReach',
+		words: mergedClashWords({ lone: false, url: PULL.url, base: 'main' })
+	},
+	{
 		stop: 'a Go while a question is open',
 		cause: 'review',
 		words: goRefusedWords(built(5), [{ cause: 'review', questions: 1 }])
@@ -251,7 +386,11 @@ const usesTerm = (text: string, term: string) =>
 	new RegExp(`(?<![\\p{L}-])${term}s?(?![\\p{L}-])`, term.includes(' ') ? 'iu' : 'u').test(text);
 
 // how a headline that is a move opens; a new stop may add its verb
-const MOVES = /^(Answer|Decide|Do|Finish|Read|Settle)\b/;
+const MOVES =
+	/^(Add|Answer|Change|Close|Decide|Do|Finish|Fix|Get|Make|Merge|Read|See|Settle|Split|Start|Wait)\b/;
+
+// the approved wording's, where the word is the verb and not the term
+const PLAIN_PHRASES = ['Build it yourself'];
 
 // Nightjar's own text: the comment with its closing link and footer, the folded Details and the names put in (a file, a label, a link's words) taken out.
 function ownText(comment: string): string {
@@ -271,9 +410,12 @@ describe('the wording rules of a Hand-back comment', () => {
 		expect(usesTerm('the choices only you can make', 'Choice')).toBe(false);
 	});
 
-	describe.each(STOPS)('$stop', ({ words, cause }) => {
+	describe.each(STOPS)('$stop', ({ words, cause, quoted = [] }) => {
 		const comment = handBackCommentText({ words }, cause);
-		const own = ownText(comment);
+		const own = [...quoted, ...PLAIN_PHRASES].reduce(
+			(text, part) => text.replaceAll(part, ''),
+			ownText(comment)
+		);
 
 		it(`holds at most ${String(MOST_WORDS)} words of Nightjar's own`, () => {
 			expect(wordsOf(own).length, own).toBeLessThanOrEqual(MOST_WORDS);
@@ -303,11 +445,11 @@ describe('the wording rules of a Hand-back comment', () => {
 		});
 
 		it('names a label only in the step that changes it', () => {
-			const label = /`(?:ready-for-human|factory-go)`/;
+			const label = /`(?:ready-for-human|needs-info|factory-go)`/;
 			// but for the Go a person added, which the why of a refused Go names back to them
 			expect(words.move + words.why.replace('You added `factory-go`', '')).not.toMatch(label);
 			for (const line of nextOf(words)) {
-				if (label.test(line)) expect(line).toMatch(/swap the label/i);
+				if (label.test(line)) expect(line).toMatch(/(swap|add) the label/i);
 			}
 		});
 	});
@@ -513,6 +655,133 @@ describe('goRefusedWords', () => {
 				'Swap the label `ready-for-human` for `factory-go`. Nightjar then continues.'
 			]
 		});
+	});
+});
+
+describe('contractWords', () => {
+	it('says what to add to a Lone issue, then the swap that has it built', () => {
+		expect(contractWords(contract(['criteria'], { lone: true }))).toEqual({
+			move: 'Add acceptance criteria to this issue',
+			why: "Nightjar can't tell when the work is done without them, so it has built nothing.",
+			kind: 'steps',
+			lines: [
+				'Add a heading "Acceptance criteria" with a checklist (`- [ ]`) under it.',
+				'Swap the label `needs-info` for `factory-go`. Nightjar then builds the issue.'
+			]
+		});
+	});
+
+	it('names every Ticket a fault is on, and lists every fault when there are several', () => {
+		expect(contractWords(contract(['criteria', 'criteria'])).lines[0]).toBe(
+			'On each of #2 and #3, add a heading "Acceptance criteria" with a checklist (`- [ ]`) under it.'
+		);
+		const words = contractWords({
+			...contract([]),
+			gaps: [
+				{ on: '2', gap: { kind: 'emptyLine', name: 'Effort' } },
+				{ on: '3', gap: { kind: 'takes' } },
+				{ on: '1', gap: { kind: 'noTicket' } }
+			]
+		});
+		expect(words.move).toBe('Fix 3 things before Nightjar can build this');
+		expect(words.lines).toEqual([
+			'On #2, give the `**Effort:**` line a value, or remove it.',
+			'On #3, change the `**Takes:**` line to a number from 1 to 4, or 2 to 4 model names.',
+			'Add an open Ticket, or close the Feature if it is done.',
+			'Swap the label `needs-info` for `factory-go` here. Nightjar then builds the Feature.'
+		]);
+	});
+});
+
+describe('outOfReachWords', () => {
+	it('gives the Preflight’s reason, and both ways on', () => {
+		expect(outOfReachWords({ ...BEFORE, reason: PAID_KEY })).toEqual({
+			move: 'Change this Feature, or build it yourself',
+			why: "Nightjar can't build it as written: it needs a paid API key that the build has no access to. Nothing is built yet.",
+			kind: 'options',
+			lines: [
+				'**Change it:** edit the Feature, or reply here if Nightjar is wrong. Then swap the label `ready-for-human` for `factory-go`, and Nightjar looks at it again.',
+				'**Build it yourself:** nothing else is needed. Nightjar leaves it alone.'
+			]
+		});
+	});
+});
+
+describe('unusableWords', () => {
+	const words = (unusable: Unusable) => unusableWords(unusable, { ...BEFORE, base: 'main' });
+
+	it('names the line, and what to write in its place', () => {
+		expect(words({ kind: 'workflow', named: 'relaese', known: ['release'] })).toEqual({
+			move: 'Fix the `**Workflow:**` line',
+			why: 'It names `relaese`, which `factory.json` does not have. Nothing is built yet.',
+			kind: 'steps',
+			lines: [
+				'Write `**Workflow:** release` in its place, or remove the line.',
+				'Swap the label `needs-info` for `factory-go`. Nightjar then starts building.'
+			]
+		});
+		expect(words({ kind: 'base', named: '-x' }).lines[0]).toBe(
+			'Write `**Base:** <branch>` in its place, with the branch to build on, or remove the line to build on `main`.'
+		);
+		expect(words({ kind: 'noRepo' }).lines[0]).toBe(
+			'Write `**Repo:** owner/name` in its place, with the repo to build in.'
+		);
+	});
+});
+
+describe('blockedWords', () => {
+	it('says to merge the Blocking Feature’s open pull request, then to swap the label', () => {
+		expect(blockedWords(blockedOn([{ state: 'draft' }]))).toEqual({
+			move: `Merge ${LINK} first`,
+			why: `This Feature builds on #10, whose pull request ${LINK} is not merged yet. Nothing is built here so far.`,
+			kind: 'steps',
+			lines: [
+				`Review and merge ${LINK}.`,
+				'Swap the label `needs-info` for `factory-go` here. Nightjar then builds all 4 Tickets.'
+			]
+		});
+	});
+
+	it.each([
+		['no-go', 'Add the label `factory-go` to Feature #10.'],
+		['queued', 'Wait for Nightjar to build Feature #10'],
+		['waiting', 'Do what the comment on Feature #10 asks'],
+		['merged-open', 'Close #11 if the work there is done'],
+		['no-feature', 'Get #11 built and merged, then close it.'],
+		[null, 'Merge the work of #11, so that it closes.']
+	] as const)('says what to do for a blocker in the state %s', (state, said) => {
+		expect(blockedWords(blockedOn([{ state }])).lines[0]).toContain(said);
+	});
+
+	it('says one step for each state, naming each blocker once', () => {
+		const other = { id: '20', title: 'Another' };
+		const words = blockedWords(
+			blockedOn([
+				{ state: 'no-go' },
+				{ state: 'no-go', ticket: { id: '3', title: 'Ours too' } },
+				{ state: 'no-go', blocker: '20', feature: other }
+			])
+		);
+		expect(words.move).toBe('Finish 2 things elsewhere first');
+		expect(words.lines).toHaveLength(2);
+		expect(words.lines[0]).toContain('Features #10 and #20');
+	});
+});
+
+describe('mergedClashWords', () => {
+	it('names the merged pull request and the base, and both ways on', () => {
+		expect(mergedClashWords({ lone: false, url: PULL.url, base: 'main' })).toEqual({
+			move: 'Close this Feature, or say what is left',
+			why: `You restarted it, but its pull request ${LINK} is already merged, and the old branch no longer fits with \`main\`.`,
+			kind: 'options',
+			lines: [
+				'**Nothing is left:** close this Feature.',
+				'**Something is left:** write a new Feature for it.'
+			]
+		});
+		expect(mergedClashWords({ lone: true, base: 'main' }).why).toContain(
+			'its pull request is already merged'
+		);
 	});
 });
 

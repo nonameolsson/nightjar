@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseLine, baseOf, botPullMarker, botPullOf } from './base-line.js';
+import { baseLine, baseNamed, baseOf, botPullMarker, botPullOf } from './base-line.js';
 
 describe('the **Base:** line', () => {
 	it('reads back the branch it writes', () => {
@@ -21,6 +21,11 @@ describe('the **Base:** line', () => {
 		for (const bad of ['-x', 'a..b', 'a@{1}', 'a b', 'a/', 'a.lock', 'a~1', 'a:b']) {
 			expect(baseOf(`**Base:** ${bad}`), bad).toHaveProperty('fault');
 		}
+	});
+
+	it('gives what the line names as written, usable or not', () => {
+		expect(baseNamed('A Feature.\n\n**Base:** a..b\n')).toBe('a..b');
+		expect(baseNamed('A Feature.')).toBe('');
 	});
 });
 

@@ -64,23 +64,23 @@ Check these on the Tracker:
 
 The Feature has [`needs-info`](reference/signals.md#needs-info) and the Cause **Ticket to fix**: a Ticket [fails the contract](the-go.md#a-ticket-whose-body-fails-the-contract).
 
-1. Fix each fault that Nightjar's comment lists.
+1. Make each change that Nightjar's comment asks for.
 2. Take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go.
 
 To find the faults before you give the Go, run [`nightjar doctor 42`](reference/cli.md#nightjar-doctor).
 
 ## A Feature that waits on another Feature
 
-Do what the Next step in Nightjar's comment says. It depends on where the other Feature, the **Blocking Feature**, stands:
+Do the steps in Nightjar's comment. The first ones depend on where the other Feature, the **Blocking Feature**, stands. The last one swaps [`needs-info`](reference/signals.md#needs-info) for the Go on your Feature.
 
-| The Blocking Feature | Next step |
+| The Blocking Feature | What to do first |
 | --- | --- |
-| has no Go yet | give it the Go |
-| is queued | wait for it, then give your Feature the Go again |
-| has an open draft | merge its pull request, then give the Go again |
-| waits on a person | see to it |
-| is merged, but the blocking Ticket is still open | close that Ticket, then give the Go again |
-| does not exist: the blocking Ticket has no Feature | close that Ticket, then give the Go again |
+| has no Go yet | give it the Go, then review and merge the pull request Nightjar opens |
+| is queued | wait for Nightjar to build it, then review and merge its pull request |
+| has an open draft | review and merge its pull request |
+| waits on a person | do what the comment on it asks, then merge its pull request |
+| is merged, but the blocking Ticket is still open | close that Ticket if the work there is done, or finish it first |
+| does not exist: the blocking Ticket has no Feature | get that Ticket built and merged, then close it |
 
 - **When every open Ticket waits**, Nightjar hands the Feature back with [`needs-info`](reference/signals.md#needs-info) before any Session, so it spends nothing. It does not take the Feature again by itself: give it the Go once the Blocking Feature has merged.
 - **When only a later Ticket waits**, Nightjar builds the Tickets before it and opens a draft with them. Its Status note says from the start where the build stops.

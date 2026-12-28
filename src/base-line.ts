@@ -30,6 +30,9 @@ export function baseOf(body: string): Base | null {
 	return { branch };
 }
 
+// What the `**Base:**` line names as it is written, usable or not; empty when the body has no such line.
+export const baseNamed = (body: string): string => LINE.exec(body)?.[1] ?? '';
+
 export const botPullMarker = (pull: Pull): string =>
 	`<!-- nightjar:bot-pull=${String(pull.id)} url=${pull.url} -->`;
 

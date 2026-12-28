@@ -61,8 +61,9 @@ const FIX_THE_FAULT =
 	'Fix what the fault above names first: in the repo, in its setup, or on the machine that ran Nightjar.';
 const STRANDED_WHY =
 	'Read what the run last recorded above, and settle it first if it names something to fix.';
-// A Ticket or a Lone issue whose body fails the Ticket contract (docs/ticket-contract.md): nobody asked a question, so the fix is an edit of the body.
+// A Ticket whose body fails the Ticket contract (docs/ticket-contract.md): nobody asked a question, so the fix is an edit of the body.
 const FIX_TICKET_BODY = "Edit this Ticket's body to fix each fault above.";
+// What an earlier release said of a Lone issue that fails it, and of a Feature out of reach (OUT_OF_REACH above): a status file may still hold them
 const FIX_ISSUE_BODY = "Edit this issue's body to fix each fault above.";
 
 // 'contract': the Ticket fails the Ticket contract, so its body is what to edit
@@ -84,33 +85,8 @@ export function ticketStep(n: SignalNames, kind: TicketHandBack): NextStep {
 const featureGo = (n: SignalNames) =>
 	`on this Feature, remove ${tag(n.needsInfo)} and add ${tag(n.go)} ${KEEP}.`;
 
-// A Lone issue that fails the Ticket contract: its body is its own Ticket, so one edit fixes it, and the Go on the issue is the one Signal to give: it needs no ready Signal (docs/ticket-contract.md).
-export const loneContractStep = (n: SignalNames): NextStep => [
-	FIX_ISSUE_BODY,
-	`${HAND_BACK} ${featureGo(n)} Nightjar builds the issue from the branch.`
-];
-
-// A Feature whose Tickets fail the Ticket contract as a run takes it: each fault names what to fix, and the Tickets keep their Signals, so the Go on the Feature is the one Signal to give.
-export const featureContractStep = (n: SignalNames): NextStep => [
-	'Fix each fault above on the Ticket or Feature it names.',
-	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature from the branch.`
-];
-
 export const featureStopStep = (n: SignalNames): NextStep => [
 	FIX_THE_CAUSE,
-	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again.`
-];
-
-// A Go on a Feature whose pull request merged was handed back, as its branch holds work the base has and cannot take the base in: close the Feature when the merged pull request is what it asked for, write a new Feature for what is left, or build from the base anyway by deleting the branch and its worktree and giving the Go again.
-export const mergedClashStep = (n: SignalNames): NextStep => [
-	'Close this Feature if the merged pull request holds what it asked for.',
-	'Or write a new Feature for what is left.',
-	`Or to build it from the base, delete this Feature's branch (on the remote, and its worktree), then ${featureGo(n)}`
-];
-
-// Every open Ticket waits on a Blocking Feature, so nothing was built: the person sees to each one, in `steps` (src/blocking-words.ts words them), then gives this Feature the Go again; Nightjar does not take it again by itself (docs/adr/0007).
-export const blockedStep = (n: SignalNames, steps: readonly string[]): NextStep => [
-	...steps,
 	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again.`
 ];
 
@@ -204,12 +180,6 @@ export function featureAfterRunStep(
 export const preflightQuestionsStep = (n: SignalNames): NextStep => [
 	ANSWER_HERE,
 	`${HAND_BACK} ${featureGo(n)} The Preflight runs again and reads your answer before any Ticket is built.`
-];
-
-// The Preflight says the Sessions cannot build the Feature: the person fixes what is missing, or overrules it in a comment.
-export const preflightOutOfReachStep = (n: SignalNames): NextStep => [
-	OUT_OF_REACH,
-	`${HAND_BACK} on this Feature, remove ${tag(n.human)} and add ${tag(n.go)} ${KEEP}. The Preflight runs again and reads your comment before any Ticket is built.`
 ];
 
 // A draft pull request that asks nothing more of Nightjar: it is the person's to review.
@@ -435,11 +405,17 @@ const BLOCKING_ON_PAGE: readonly (readonly [RegExp, string])[] = [
 	]
 ];
 
+// How a page words what a Hand-back comment says "here" in a line of its Next step (src/hand-back.ts): the page is not the issue the line is on.
+const HERE_ON_PAGE: readonly (readonly [RegExp, string])[] = [
+	[/, or reply here if Nightjar is wrong\./, ', or reply on the Tracker if Nightjar is wrong.'],
+	[/^(Swap the label `[^`]+` for `[^`]+`) here\./, '$1.']
+];
+
 // A Next step's line as a page words it; `shown` when the page shows the recorded reason over the step.
 export function pageStepLine(line: string, o: { readonly shown: boolean }): string {
 	const worded = ON_PAGE.get(line);
 	if (worded !== undefined) return worded(o.shown);
-	for (const [pattern, said] of BLOCKING_ON_PAGE) {
+	for (const [pattern, said] of [...HERE_ON_PAGE, ...BLOCKING_ON_PAGE]) {
 		if (pattern.test(line)) return line.replace(pattern, said);
 	}
 	// a line an older or newer Nightjar worded for its comment: what it calls "above" is over it there, never on the page, but for the reason, which the page shows over the step

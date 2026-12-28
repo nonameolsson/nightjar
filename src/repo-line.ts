@@ -10,15 +10,21 @@ const NAME = /^[^\s/]+(?:\/[^\s/]+){0,2}$/;
 
 export type Repo = { readonly repo: string } | { readonly fault: string };
 
+// a name in backticks is read as the name
+const nameIn = (rest: string) =>
+	rest
+		.trim()
+		.replace(/^`(.*)`$/, '$1')
+		.trim();
+
+// What the `**Repo:**` line names as it is written, a repo's name or not; empty when it names nothing or the body has no such line.
+export const repoNamed = (body: string): string => nameIn(LINE.exec(body)?.[1] ?? '');
+
 // The repo a Feature's `**Repo:**` line names, a fault when the line names none, or null when the body has no such line.
 export function repoOf(body: string): Repo | null {
 	const found = LINE.exec(body);
 	if (found === null) return null;
-	// a name in backticks is read as the name
-	const repo = (found[1] ?? '')
-		.trim()
-		.replace(/^`(.*)`$/, '$1')
-		.trim();
+	const repo = nameIn(found[1] ?? '');
 	if (repo === '') return { fault: 'its `**Repo:**` line names no repo' };
 	if (!NAME.test(repo)) {
 		return { fault: `its \`**Repo:**\` line names \`${repo}\`, which is no repo name` };

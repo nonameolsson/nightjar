@@ -30,14 +30,11 @@ import { StatusFile } from '../src/status.js';
 import { repoLine, sameRepo } from '../src/repo-line.js';
 import type { RecordedRepo } from '../src/repo-record.js';
 import { SHELF_MAX } from '../src/tracker.js';
-import {
-	preflightOutOfReachStep,
-	preflightQuestionsStep,
-	secretFoundStep
-} from '../src/next-step.js';
+import { preflightQuestionsStep, secretFoundStep } from '../src/next-step.js';
 import {
 	nextOf,
 	noteWords,
+	outOfReachWords,
 	reviewWords,
 	severalWords,
 	tripwireWords,
@@ -1500,6 +1497,16 @@ await tracker.statusNote(
 	'264',
 	waitingNote('264', 'Its Review still asks for changes.', reviewNext(305))
 );
+// the Next step of a Feature the Preflight found out of reach, in its comment's own sentences
+const outOfReachNext = () => [
+	...nextOf(
+		outOfReachWords({
+			lone: false,
+			signals: DEFAULT_SIGNAL_NAMES,
+			reason: 'It needs a paid API key that the build has no access to.'
+		})
+	)
+];
 if (scenario === 'preflight-stopped') {
 	// the Preflight's Status notes and Tracker Signals: questions give needs info, out of reach gives needs a person
 	tracker
@@ -1510,7 +1517,7 @@ if (scenario === 'preflight-stopped') {
 	const asks = 'Preflight: questions. Nightjar built nothing, as the Feature leaves these open.';
 	const reach =
 		'Preflight: out of reach. Nightjar built nothing, as its Sessions cannot build this Feature.';
-	const fixes = [...preflightOutOfReachStep(DEFAULT_SIGNAL_NAMES)];
+	const fixes = outOfReachNext();
 	await tracker.statusNote('285', waitingNote('285', asks, questions));
 	await tracker.statusNote('286', waitingNote('286', reach, fixes));
 	file.happened({
@@ -1563,7 +1570,7 @@ if (scenario === 'causes') {
 		'human',
 		'outOfReach',
 		'Preflight: out of reach. Nightjar built nothing, as its Sessions cannot build this Feature.',
-		[...preflightOutOfReachStep(DEFAULT_SIGNAL_NAMES)]
+		outOfReachNext()
 	);
 	await handBack(
 		'512',
@@ -1686,7 +1693,10 @@ if (scenario === 'blocked') {
 		waitingNote(
 			'550',
 			'Waits on Features #471, whose draft pull request #340 is open, and #480, which has no Go and no pull request yet. Nightjar built nothing for this Feature.',
-			['Merge #340, then give the Go again.', 'Give #480 the Go.']
+			[
+				'Review and merge #340.',
+				'Add the label `go` to Feature #480. Review and merge what Nightjar then opens.'
+			]
 		)
 	);
 	// what the hand-back recorded, so its Waiting on you card says "Another Feature has to merge first" (and not "answer what it asked"), its Next step worded for the card
@@ -1696,9 +1706,9 @@ if (scenario === 'blocked') {
 		ticket: null,
 		why: 'its Tickets wait on other Features: #471, #480',
 		next: [
-			'Merge #340, then give the Go again.',
-			'Give #480 the Go.',
-			'Then hand it back: on this Feature, remove `needs-info` and add `go` (keep it assigned to you). Nightjar builds the Feature again.'
+			'Review and merge #340.',
+			'Add the label `go` to Feature #480. Review and merge what Nightjar then opens.',
+			'Swap the label `needs-info` for `go` here. Nightjar then builds both Tickets.'
 		],
 		cause: 'question',
 		blocking: ['471', '480']

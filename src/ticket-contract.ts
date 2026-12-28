@@ -177,20 +177,47 @@ export function emptySettings(lines: readonly string[]): string[] {
 // Whether a setting's name, as emptySettings gives it, is the Takes line.
 export const isTakes = (name: string) => name.toLowerCase() === 'takes';
 
-// What a Ticket's body lacks against the contract, each fault worded for a person; none when it holds.
-export function ticketFaults(body: string): string[] {
+// What a Ticket or a Feature lacks against the contract, as data: a Hand-back comment says each as what to add or change (src/hand-back.ts).
+export type ContractGap =
+	| { readonly kind: 'criteria' }
+	| { readonly kind: 'emptyLine'; readonly name: string }
+	| { readonly kind: 'takes' }
+	| { readonly kind: 'ready' }
+	| { readonly kind: 'noTicket' }
+	| { readonly kind: 'loop'; readonly tickets: readonly string[] }
+	| { readonly kind: 'workflow'; readonly known: readonly string[] }
+	| { readonly kind: 'blocked'; readonly blocker: string };
+
+// One fault: as `nightjar doctor` words it, and what it is.
+export interface ContractFault {
+	readonly fault: string;
+	readonly gap: ContractGap;
+}
+
+// What a Ticket's body lacks against the contract; none when it holds.
+export function bodyFaults(body: string): ContractFault[] {
 	const lines = body.replace(/\r\n/g, '\n').split('\n');
-	const faults: string[] = [];
+	const faults: ContractFault[] = [];
 	if (!hasAcceptanceCriteria(lines)) {
-		faults.push(
-			'It has no "Acceptance criteria" heading with a checklist under it; add the heading with "- [ ]" items.'
-		);
+		faults.push({
+			fault:
+				'It has no "Acceptance criteria" heading with a checklist under it; add the heading with "- [ ]" items.',
+			gap: { kind: 'criteria' }
+		});
 	}
 	// an empty Takes line is named by its own fault, which says what it takes
 	for (const name of emptySettings(lines).filter((n) => !isTakes(n))) {
-		faults.push(`Its **${name}:** line has no value; give it one or leave the line out.`);
+		faults.push({
+			fault: `Its **${name}:** line has no value; give it one or leave the line out.`,
+			gap: { kind: 'emptyLine', name }
+		});
 	}
 	const takes = takesOf(body);
-	if (takes !== null && 'fault' in takes) faults.push(takes.fault);
+	if (takes !== null && 'fault' in takes) {
+		faults.push({ fault: takes.fault, gap: { kind: 'takes' } });
+	}
 	return faults;
 }
+
+// What a Ticket's body lacks against the contract, each fault worded for a person; none when it holds.
+export const ticketFaults = (body: string): string[] => bodyFaults(body).map((f) => f.fault);

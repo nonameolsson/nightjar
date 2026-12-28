@@ -1,7 +1,7 @@
 // What is wrong across a Feature's Tickets rather than in one Ticket's body (docs/ticket-contract.md): checked by `nightjar doctor FEATURE`, shown in the `nightjar ui` detail panel (`readFeature` in src/ui-tracker.ts), and checked by a run as it takes a Feature (src/build.ts).
 import { blockingFault, type BlockedTicket } from './blocking-words.js';
 import { startable } from './plan.js';
-import { ticketFaults } from './ticket-contract.js';
+import { bodyFaults, type ContractFault, type ContractGap } from './ticket-contract.js';
 import type { Feature, ItemId, Ticket } from './tracker.js';
 import { workflowLine } from './workflow.js';
 
@@ -57,6 +57,14 @@ function loops(open: readonly Ticket[]): Ticket[][] {
 	return found.map((g) => g.sort((a, b) => order(a) - order(b)));
 }
 
+// The faults across a Feature's Tickets, each with what it is
+interface Across {
+	readonly tickets: ReadonlyMap<ItemId, readonly ContractFault[]>;
+	readonly feature: readonly ContractFault[];
+}
+
+const worded = (faults: readonly ContractFault[]) => faults.map((f) => f.fault);
+
 // The faults across `tickets`, the whole of a Feature's Tickets: an open blocker outside them, a blocking loop,
 // an open Ticket a build would skip, no open Ticket, and a Workflow `workflows` does not name.
 // `ref` spells an item's id as the Tracker does. `blocking`, what the Blocking Features reader (src/blocking-features.ts)
@@ -68,11 +76,25 @@ export function featureFaults(
 	ref: (id: ItemId) => string,
 	blocking: readonly BlockedTicket[] = []
 ): FeatureFaults {
+	const across = faultsAcross(feature, tickets, workflows, ref, blocking);
+	return {
+		tickets: new Map([...across.tickets].map(([id, faults]) => [id, worded(faults)])),
+		feature: worded(across.feature)
+	};
+}
+
+function faultsAcross(
+	feature: Feature,
+	tickets: readonly Ticket[],
+	workflows: readonly string[],
+	ref: (id: ItemId) => string,
+	blocking: readonly BlockedTicket[]
+): Across {
 	const open = tickets.filter((t) => t.open);
 	const own = new Set(tickets.map((t) => t.id));
-	const forTickets = new Map<ItemId, string[]>();
-	const add = (id: ItemId, fault: string) =>
-		forTickets.set(id, [...(forTickets.get(id) ?? []), fault]);
+	const forTickets = new Map<ItemId, ContractFault[]>();
+	const add = (id: ItemId, fault: string, gap: ContractGap) =>
+		forTickets.set(id, [...(forTickets.get(id) ?? []), { fault, gap }]);
 	for (const ticket of open) {
 		for (const blocker of ticket.blockedBy) {
 			if (blocker.open && !own.has(blocker.id)) {
@@ -84,29 +106,35 @@ export function featureFaults(
 					pull: null,
 					state: null
 				};
-				add(ticket.id, blockingFault(wait, ref));
+				add(ticket.id, blockingFault(wait, ref), { kind: 'blocked', blocker: blocker.id });
 			}
 		}
 		if (!ticket.signals.includes('ready')) {
 			add(
 				ticket.id,
-				'It does not carry the ready Signal, so a build skips it; give it the Signal or close it.'
+				'It does not carry the ready Signal, so a build skips it; give it the Signal or close it.',
+				{ kind: 'ready' }
 			);
 		}
 	}
-	const forFeature: string[] = [];
+	const forFeature: ContractFault[] = [];
+	const addFeature = (fault: string, gap: ContractGap) => forFeature.push({ fault, gap });
 	if (open.length === 0) {
-		forFeature.push('It has no open Ticket, so a build has nothing to do.');
+		addFeature('It has no open Ticket, so a build has nothing to do.', { kind: 'noTicket' });
 	}
 	for (const group of loops(open)) {
 		const names = group.map((t) => ref(t.id)).join(', ');
-		forFeature.push(`The Tickets ${names} block each other in a loop, so none of them is built.`);
+		addFeature(`The Tickets ${names} block each other in a loop, so none of them is built.`, {
+			kind: 'loop',
+			tickets: group.map((t) => t.id)
+		});
 	}
 	const asked = workflowLine(feature.body);
 	if (asked !== undefined && !workflows.some((n) => n.toLowerCase() === asked.toLowerCase())) {
 		const known = workflows.length === 0 ? 'factory.json names none' : workflows.join(', ');
-		forFeature.push(
-			`Its **Workflow:** line names \`${asked}\`, which factory.json does not have. The Workflows known: ${known}.`
+		addFeature(
+			`Its **Workflow:** line names \`${asked}\`, which factory.json does not have. The Workflows known: ${known}.`,
+			{ kind: 'workflow', known: workflows }
 		);
 	}
 	return { tickets: forTickets, feature: forFeature };
@@ -130,16 +158,26 @@ export function checkTickets(
 	ref: (id: ItemId) => string,
 	blocking: readonly BlockedTicket[] = []
 ): TicketChecks {
-	const across = featureFaults(feature, tickets, workflows, ref, blocking);
-	const checked = new Map<ItemId, readonly string[]>();
+	const found = checked(feature, tickets, faultsAcross(feature, tickets, workflows, ref, blocking));
+	return {
+		tickets: new Map([...found.tickets].map(([id, faults]) => [id, worded(faults)])),
+		feature: worded(found.feature)
+	};
+}
+
+// Each open Ticket's own faults, its body's then those `across` its Feature's Tickets say of it, and the Feature's
+function checked(feature: Feature, tickets: readonly Ticket[], across: Across): Across {
+	const each = new Map<ItemId, readonly ContractFault[]>();
 	for (const ticket of tickets) {
 		if (!ticket.open) continue;
-		checked.set(ticket.id, [
-			...ticketFaults(ticket.body),
-			...(across.tickets.get(ticket.id) ?? [])
-		]);
+		each.set(ticket.id, [...bodyFaults(ticket.body), ...(across.tickets.get(ticket.id) ?? [])]);
 	}
-	return { tickets: checked, feature: across.feature };
+	return { tickets: each, feature: across.feature };
+}
+
+// A fault a run hands a Feature back for: its line, opened by what has it, the item that has it and what it is
+export interface ClaimFault extends ContractFault {
+	readonly on: ItemId;
 }
 
 // The faults a run hands a Feature back for as it takes it: those of `checkTickets`, but for what the build handles in its own way, which is a Ticket blocked by another Feature, and a Ticket without the ready Signal while another can be built. The build skips that Ticket, so nothing of it is checked, its body neither: the others are built, and its own faults are said once it is ready.
@@ -149,22 +187,25 @@ export function claimFaults(
 	tickets: readonly Ticket[],
 	workflows: readonly string[] | null,
 	ref: (id: ItemId) => string
-): string[] {
+): ClaimFault[] {
 	const othersBuild = startable(tickets, new Set()).length > 0;
 	const taken = othersBuild
 		? tickets.filter((t) => !t.open || t.signals.includes('ready'))
 		: tickets;
 	const own = new Set(taken.map((t) => t.id));
 	// the Tickets as the check reads them here, without what the build handles: a wait on a Ticket it skips, or on one of another Feature, is no fault
-	const checked = taken.map((t) => ({
+	const read = taken.map((t) => ({
 		...t,
 		blockedBy: t.blockedBy.filter((b) => own.has(b.id))
 	}));
 	// names not known are taken to hold the one the Feature asks for
 	const known = workflows ?? [workflowLine(feature.body) ?? ''];
-	const checks = checkTickets(feature, checked, known, ref);
-	const named = (id: ItemId, fault: string) =>
-		feature.lone === true ? fault : `${ref(id)}: ${fault}`;
+	const checks = checked(feature, read, faultsAcross(feature, read, known, ref, []));
+	const named = (on: ItemId, { fault, gap }: ContractFault): ClaimFault => ({
+		on,
+		fault: feature.lone === true ? fault : `${ref(on)}: ${fault}`,
+		gap
+	});
 	return [
 		...[...checks.tickets].flatMap(([id, faults]) => faults.map((f) => named(id, f))),
 		...checks.feature.map((f) => named(feature.id, f))

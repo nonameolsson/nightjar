@@ -1,4 +1,5 @@
 // The Hand-back comment (docs/adr/0073, GLOSSARY.md): the parts of one, its layout, and the words of each stop that uses it. A stop gives its parts and never finished text, so every comment has one shape and the page, the terminal and the Status note say the same Next step.
+import type { BlockedTicket } from './blocking-words.js';
 import { causeArticle, type Cause } from './cause.js';
 import type { Pull } from './code-host.js';
 import { DOCS_SITE, footer } from './footer.js';
@@ -7,6 +8,7 @@ import { NEEDS_A_PERSON, NEEDS_INFO, NOT_MARKED_READY, type Waiting } from './pl
 import type { ReviewIssue } from './prompt.js';
 import type { SignalNames } from './signals.js';
 import type { HandBackStep } from './status-shape.js';
+import type { ContractGap } from './ticket-contract.js';
 import type { ItemId } from './tracker.js';
 import type { Tripwire } from './tripwires.js';
 
@@ -421,6 +423,420 @@ export function goRefusedWords(
 		why: `You added ${code(signals.go)}, but Nightjar still needs ${open.map(neededFor).join(' and ')}. It started nothing, and nothing was spent.`,
 		kind: 'steps',
 		lines: [...lines, `${swap(signals).replace('swap', 'Swap')}. Nightjar then continues.`]
+	};
+}
+
+// What a stop before the build says of the item it could not start on. A Lone issue is called an issue.
+export interface BeforeBuild {
+	readonly lone: boolean;
+	readonly signals: SignalNames;
+}
+
+const noun = ({ lone }: Pick<BeforeBuild, 'lone'>) => (lone ? 'issue' : 'Feature');
+
+// The step that hands back a Feature that built nothing, which carries needs info
+const restart = ({ signals: n }: Pick<BeforeBuild, 'signals'>, where = '') =>
+	`Swap the label ${code(n.needsInfo)} for ${code(n.go)}${where}.`;
+
+const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
+// A Session's or a tool's words as one sentence of a comment: on one line, ending in a stop
+const sentence = (said: string) => {
+	const line = said.trim().replace(/\s*\n\s*/g, ' ');
+	return /[.!?]$/.test(line) ? line : `${line}.`;
+};
+
+// What a gap of the Ticket contract asks: what to add or change.
+function fixFor(gap: ContractGap, n: SignalNames, name: (id: ItemId) => string): string {
+	switch (gap.kind) {
+		case 'criteria':
+			return `add a heading "Acceptance criteria" with a checklist (${code('- [ ]')}) under it`;
+		case 'emptyLine':
+			return `give the ${code(`**${gap.name}:**`)} line a value, or remove it`;
+		case 'takes':
+			return `change the ${code('**Takes:**')} line to a number from 1 to 4, or 2 to 4 model names`;
+		case 'ready':
+			return `add the label ${code(n.ready)}, or close it`;
+		case 'noTicket':
+			return 'add an open Ticket, or close the Feature if it is done';
+		case 'loop':
+			return `break the "blocked by" loop of ${listed(gap.tickets.map(name))}`;
+		case 'workflow':
+			return gap.known.length === 0
+				? `remove the ${code('**Workflow:**')} line`
+				: `write ${workflowLines(gap.known)} in place of the ${code('**Workflow:**')} line`;
+		case 'blocked':
+			return `remove the "blocked by" link to ${name(gap.blocker)}, or finish it first`;
+	}
+}
+
+export interface ContractFacts extends BeforeBuild {
+	// the Feature, or the Lone issue, whose own faults name no Ticket
+	readonly feature: ItemId;
+	// each fault, on the item that has it
+	readonly gaps: readonly { readonly on: ItemId; readonly gap: ContractGap }[];
+	readonly name: (id: ItemId) => string;
+}
+
+// A Feature or a Lone issue that fails the Ticket contract: each fault said as what to add or change, one line for every fault of one kind.
+export function contractWords(facts: ContractFacts): HandBackWords {
+	const { lone, signals, feature, gaps, name } = facts;
+	const fixes = new Map<string, Set<ItemId>>();
+	for (const { on, gap } of gaps) {
+		const fix = fixFor(gap, signals, name);
+		const items = fixes.get(fix) ?? new Set<ItemId>();
+		if (!lone && on !== feature) items.add(on);
+		fixes.set(fix, items);
+	}
+	const lines = [...fixes].map(([fix, items]) =>
+		items.size === 0
+			? `${capital(fix)}.`
+			: `On ${items.size === 1 ? '' : 'each of '}${listed([...items].map(name))}, ${fix}.`
+	);
+	const criteria = gaps.every((g) => g.gap.kind === 'criteria');
+	const items = [...new Set(gaps.map((g) => g.on))];
+	const [only = feature] = items;
+	const whom = lone
+		? 'this issue'
+		: items.length === 1
+			? name(only)
+			: `${String(items.length)} Tickets`;
+	const things = plural(lines.length, 'thing');
+	return {
+		move: criteria
+			? `Add acceptance criteria to ${whom}`
+			: lone
+				? `Fix ${things} in this issue`
+				: `Fix ${things} before Nightjar can build this`,
+		why: criteria
+			? "Nightjar can't tell when the work is done without them, so it has built nothing."
+			: "Nightjar can't build it as written, so it has built nothing.",
+		kind: 'steps',
+		lines: [
+			...lines,
+			`${restart(facts, lone ? '' : ' here')} Nightjar then builds the ${noun(facts)}.`
+		]
+	};
+}
+
+// A Feature the Preflight says is out of reach, with its reason: the person changes it, or builds it themselves.
+export function outOfReachWords(facts: BeforeBuild & { readonly reason: string }): HandBackWords {
+	const { signals: n } = facts;
+	// the reason goes on the sentence after a colon
+	const reason = sentence(facts.reason).replace(/^(It|The|This|A|An)\b/, (w) => w.toLowerCase());
+	return {
+		move: `Change this ${noun(facts)}, or build it yourself`,
+		why: `Nightjar can't build it as written: ${reason} Nothing is built yet.`,
+		kind: 'options',
+		lines: [
+			option(
+				'Change it',
+				`edit the ${noun(facts)}, or reply here if Nightjar is wrong. Then swap the label ${code(n.human)} for ${code(n.go)}, and Nightjar looks at it again.`
+			),
+			option('Build it yourself', 'nothing else is needed. Nightjar leaves it alone.')
+		]
+	};
+}
+
+// What a Feature names that Nightjar can't build with: its Workflow, its `**Base:**` or `**Repo:**` line, the repo that line names, or a `**Repos:**` line, which lists many.
+export type Unusable =
+	// `known` and `others`: the Workflows the Feature could name instead
+	| { readonly kind: 'workflow'; readonly named: string; readonly known: readonly string[] }
+	| {
+			readonly kind: 'brokenWorkflow';
+			readonly named: string;
+			readonly said: string;
+			readonly others: readonly string[];
+	  }
+	| { readonly kind: 'base' | 'badRepo' | 'unseenRepo'; readonly named: string }
+	| { readonly kind: 'noRepo' }
+	| { readonly kind: 'repoWithoutConfig'; readonly repo: string }
+	| { readonly kind: 'repoConfig'; readonly repo: string; readonly said: string }
+	| {
+			readonly kind: 'repoDiffers';
+			readonly repo: string;
+			readonly home: string;
+			readonly said: string;
+	  }
+	| { readonly kind: 'sweep'; readonly id: ItemId };
+
+// Why a run hands a Feature back over what it names: `why` as the run records it, and what the comment says to change.
+export interface Refusal {
+	readonly why: string;
+	readonly unusable: Unusable;
+}
+
+const workflowLines = (names: readonly string[]) =>
+	names.map((n) => code(`**Workflow:** ${n}`)).join(' or ');
+
+// The move, why and first step for each thing a Feature names that can't be used
+function unusableParts(
+	unusable: Exclude<Unusable, { kind: 'sweep' }>,
+	facts: BeforeBuild & { readonly base: string }
+): { readonly move: string; readonly why: string; readonly fix: string } {
+	const line = (name: string) => code(`**${name}:**`);
+	const fixLine = (name: string) => `Fix the ${line(name)} line`;
+	const repoName = code('**Repo:** owner/name');
+	switch (unusable.kind) {
+		case 'workflow':
+			return {
+				move: fixLine('Workflow'),
+				why: `It names ${code(unusable.named)}, which ${code('factory.json')} does not have.`,
+				fix:
+					unusable.known.length === 0
+						? `Remove the line, as ${code('factory.json')} has none to pick.`
+						: `Write ${workflowLines(unusable.known)} in its place, or remove the line.`
+			};
+		case 'brokenWorkflow':
+			return {
+				move: `Fix what stops ${code(unusable.named)} from running`,
+				why: `This ${noun(facts)} is built with ${code(unusable.named)}, which can't run: ${sentence(unusable.said)}`,
+				fix:
+					unusable.others.length === 0
+						? 'Fix what that names.'
+						: `Fix what that names, or write ${workflowLines(unusable.others)} in the ${noun(facts)}.`
+			};
+		case 'base':
+			return {
+				move: fixLine('Base'),
+				why:
+					unusable.named === ''
+						? 'It names no branch.'
+						: `It names ${code(unusable.named)}, which is not a branch name.`,
+				fix: `Write ${code('**Base:** <branch>')} in its place, with the branch to build on, or remove the line to build on ${code(facts.base)}.`
+			};
+		case 'noRepo':
+		case 'badRepo':
+			return {
+				move: fixLine('Repo'),
+				why:
+					unusable.kind === 'noRepo'
+						? 'It names no repo.'
+						: `It names ${code(unusable.named)}, which is not a repo name.`,
+				fix: `Write ${repoName} in its place, with the repo to build in.`
+			};
+		case 'unseenRepo':
+			return {
+				move: fixLine('Repo'),
+				why: `It names ${code(unusable.named)}, and Nightjar finds no repo of that name that it can use.`,
+				fix: `Write ${repoName} in its place, with a repo of the same owner or project.`
+			};
+		case 'repoWithoutConfig':
+			return {
+				move: `Add ${code('factory.json')} to ${code(unusable.repo)}`,
+				why: `The ${line('Repo')} line names ${code(unusable.repo)}, which has no committed ${code('factory.json')}.`,
+				fix: `Commit one there, as ${code('nightjar init')} writes it, or name another repo on the line.`
+			};
+		case 'repoConfig':
+			return {
+				move: `Fix ${code('factory.json')} in ${code(unusable.repo)}`,
+				why: `The ${line('Repo')} line names that repo, and its file can't be used: ${sentence(unusable.said)}`,
+				fix: 'Fix what that names, and push.'
+			};
+		case 'repoDiffers':
+			return {
+				move: `Make ${code('factory.json')} in ${code(unusable.repo)} match`,
+				why: `It must agree with the one in ${code(unusable.home)}, but ${sentence(unusable.said)}`,
+				fix: 'Change that setting in one of the two, and push.'
+			};
+	}
+}
+
+// A Feature that names what Nightjar can't build with: the line, and what to write in its place. `base`: the branch a Feature with no `**Base:**` line is built on.
+export function unusableWords(
+	unusable: Unusable,
+	facts: BeforeBuild & { readonly base: string }
+): HandBackWords {
+	const then = 'Nightjar then starts building.';
+	if (unusable.kind === 'sweep') {
+		const line = code('**Repos:**');
+		return {
+			move: `Split this ${noun(facts)} by repo, or remove its ${line} line`,
+			why: `That line lists several repos, and Nightjar builds one repo for each Feature. Nothing is built yet.`,
+			kind: 'options',
+			lines: [
+				option(
+					'One Feature for each repo',
+					`run ${code(`nightjar sweep ${unusable.id}`)}, then start the Features it makes.`
+				),
+				option('One repo only', `remove the line. ${restart(facts)} ${then}`)
+			]
+		};
+	}
+	const { move, why, fix } = unusableParts(unusable, facts);
+	return {
+		move,
+		why: `${why} Nothing is built yet.`,
+		kind: 'steps',
+		lines: [fix, `${restart(facts)} ${then}`]
+	};
+}
+
+// What the Tickets of a Feature wait on outside it: a Blocking Feature, or a blocker that has none
+export interface BlockedFacts extends BeforeBuild {
+	// how many open Tickets the Feature has
+	readonly tickets: number;
+	readonly waits: readonly BlockedTicket[];
+	readonly name: (id: ItemId) => string;
+}
+
+type Wait = NonNullable<BlockedTicket['state']> | 'unknown';
+
+// One thing the Feature waits for: the Blocking Feature where that is what moves, else the blocker itself
+interface Blocker {
+	readonly state: Wait;
+	readonly id: ItemId;
+	// the blocker, which a merged Blocking Feature left open
+	readonly ticket: ItemId;
+	readonly feature: ItemId | null;
+	readonly pull: BlockedTicket['pull'];
+}
+
+function blockersOf(waits: readonly BlockedTicket[]): Blocker[] {
+	const found = new Map<string, Blocker>();
+	for (const b of waits) {
+		const state: Wait =
+			b.state === null || (b.feature === null && b.state !== 'no-feature') ? 'unknown' : b.state;
+		const itself = state === 'merged-open' || state === 'no-feature' || state === 'unknown';
+		const id = itself ? b.blocker : (b.feature?.id ?? b.blocker);
+		const key = `${state} ${id}`;
+		if (!found.has(key)) {
+			found.set(key, {
+				state,
+				id,
+				ticket: b.blocker,
+				feature: b.feature?.id ?? null,
+				pull: b.pull
+			});
+		}
+	}
+	return [...found.values()];
+}
+
+const blockingPull = ({ reference, url }: NonNullable<BlockedTicket['pull']>) =>
+	`[${reference}](${url})`;
+
+// The step for all the blockers in one state, which names each
+function waitLine(
+	state: Wait,
+	of: readonly Blocker[],
+	{ signals, name }: Pick<BlockedFacts, 'signals' | 'name'>
+): string {
+	const one = of.length === 1;
+	const ids = listed(of.map((b) => name(b.id)));
+	const features = `Feature${one ? '' : 's'} ${ids}`;
+	const them = one ? 'it' : 'them';
+	const pulls = listed(
+		of.map((b) => (b.pull === null ? `the pull request of ${name(b.id)}` : blockingPull(b.pull)))
+	);
+	switch (state) {
+		case 'draft':
+			return `Review and merge ${pulls}.`;
+		case 'no-go':
+			return `Add the label ${code(signals.go)} to ${features}. Review and merge what Nightjar then opens.`;
+		case 'queued':
+			return `Wait for Nightjar to build ${features}, then review and merge ${them}.`;
+		case 'waiting':
+			return `Do what the ${one ? 'comment' : 'comments'} on ${features} ${one ? 'asks' : 'ask'}, then merge ${one ? 'its pull request' : 'their pull requests'}.`;
+		case 'merged-open':
+			return `Close ${ids} if the work there is done, or finish it first.`;
+		case 'no-feature':
+			return `Get ${ids} built and merged, then close ${them}.`;
+		case 'unknown':
+			return `Merge the work of ${ids}, so that ${one ? 'it closes' : 'they close'}.`;
+	}
+}
+
+// The move and what the Feature builds on, when it waits for one thing
+function oneWait(
+	b: Blocker,
+	name: BlockedFacts['name']
+): { readonly move: string; readonly on: string } {
+	const id = name(b.id);
+	const feature = b.feature === null ? id : name(b.feature);
+	switch (b.state) {
+		case 'draft': {
+			const pull = b.pull === null ? `of ${id}` : blockingPull(b.pull);
+			return {
+				move: b.pull === null ? `Merge the pull request ${pull} first` : `Merge ${pull} first`,
+				on: `${id}, whose pull request${b.pull === null ? '' : ` ${pull}`} is not merged yet`
+			};
+		}
+		case 'no-go':
+			return { move: `Start Feature ${id} first`, on: `${id}, which is not started yet` };
+		case 'queued':
+			return {
+				move: `Wait for Feature ${id}, then merge it`,
+				on: `${id}, which is queued and has no pull request yet`
+			};
+		case 'waiting':
+			return { move: `See to Feature ${id} first`, on: `${id}, which is waiting on a person` };
+		case 'merged-open':
+			return {
+				move: `Close ${id} first`,
+				on: `${feature}, whose pull request is merged but left ${id} open`
+			};
+		case 'no-feature':
+			return { move: `Close ${id} first`, on: `${id}, which is open and has no Feature` };
+		case 'unknown':
+			return { move: `Get ${id} merged first`, on: `${id}, which is still open` };
+	}
+}
+
+// A Feature no Ticket of which can be built until something outside it moves: what to do for each state a blocker is in, then the Go.
+export function blockedWords(facts: BlockedFacts): HandBackWords {
+	const { tickets, waits, name } = facts;
+	const blockers = blockersOf(waits);
+	const states = [...new Set(blockers.map((b) => b.state))];
+	const [first, ...more] = blockers;
+	const one = first !== undefined && more.length === 0 ? oneWait(first, name) : null;
+	const builds = facts.lone
+		? 'the issue'
+		: tickets === 1
+			? 'the Ticket'
+			: tickets === 2
+				? 'both Tickets'
+				: `all ${String(tickets)} Tickets`;
+	return {
+		move: one?.move ?? `Finish ${plural(blockers.length, 'thing')} elsewhere first`,
+		why: `This ${noun(facts)} builds on ${one?.on ?? 'work that is not merged yet'}. Nothing is built here so far.`,
+		kind: 'steps',
+		lines: [
+			...states.map((state) =>
+				waitLine(
+					state,
+					blockers.filter((b) => b.state === state),
+					facts
+				)
+			),
+			`${restart(facts, ' here')} Nightjar then builds ${builds}.`
+		]
+	};
+}
+
+// A Go on a branch whose pull request merged, and which clashes with `base`: the branch can't be built on.
+export function mergedClashWords(o: {
+	readonly lone: boolean;
+	// the merged pull request's web address, when the Code host gives one
+	readonly url?: string;
+	readonly base: string;
+}): HandBackWords {
+	const what = noun(o);
+	const number = /\/(\d+)\/?$/.exec(o.url ?? '')?.[1];
+	const pull =
+		o.url === undefined
+			? 'its pull request'
+			: number === undefined
+				? `[its pull request](${o.url})`
+				: `its pull request [#${number}](${o.url})`;
+	return {
+		move: `Close this ${what}, or say what is left`,
+		why: `You restarted it, but ${pull} is already merged, and the old branch no longer fits with ${code(o.base)}.`,
+		kind: 'options',
+		lines: [
+			option('Nothing is left', `close this ${what}.`),
+			option('Something is left', `write a new ${what} for it.`)
+		]
 	};
 }
 

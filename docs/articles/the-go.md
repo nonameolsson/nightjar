@@ -70,9 +70,18 @@ When an earlier Ticket already built what a later one asks, there is nothing for
 
 ### A Ticket whose body fails the contract
 
-A Ticket with no "Acceptance criteria" heading fails the [Ticket contract](../ticket-contract.md). Nightjar then hands back the whole Feature before any Session, so it costs nothing. The Cause is **Ticket to fix**, and the comment lists each fault.
+A Ticket with no "Acceptance criteria" heading fails the [Ticket contract](../ticket-contract.md). Nightjar then hands back the whole Feature before any Session, so it costs nothing. The Cause is **Ticket to fix**, and the comment says what to add or change for every fault. When acceptance criteria are all that is missing, it is headed like this one, for #44:
 
-Fix the faults in the Tickets' bodies, or in the issue's own for a lone issue. Then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. The Tickets keep their Signals.
+```text
+**Add acceptance criteria to #44**
+
+Nightjar can't tell when the work is done without them, so it has built nothing.
+
+1. On #44, add a heading "Acceptance criteria" with a checklist (`- [ ]`) under it.
+2. Swap the label `needs-info` for `factory-go` here. Nightjar then builds the Feature.
+```
+
+Make the changes in the Tickets' bodies, or in the issue's own for a lone issue. Then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. The Tickets keep their Signals.
 
 ## The Cause of a hand-back
 
@@ -140,11 +149,12 @@ You can give the Go again after a merge, to build the Tickets that were left. Ni
 - **When it merges cleanly**, the rest is built on the new base, and the next draft holds only the new work.
 - **When it clashes**, Nightjar takes [`factory-go`](reference/signals.md#factory-go) and [`agent-working`](reference/signals.md#agent-working) off, and hands the Feature back with [`needs-info`](reference/signals.md#needs-info) and [the Cause](#the-cause-of-a-hand-back) Out of reach. No Session runs, so it costs nothing. This can happen after a squash or a rebase, when the branch still holds the old commits.
 
-After a clash, pick one:
+The comment is headed **Close this Feature, or say what is left**. It links the merged pull request and gives two ways on:
 
-- Close the Feature, if the merged pull request holds what it asked for.
-- Write a new Feature for what is left.
-- Delete the Feature's branch on the remote and its worktree, then give the Go again. The build starts from the base.
+- **Nothing is left:** close the Feature.
+- **Something is left:** write a new Feature for it.
+
+There is a third way, which the comment leaves out: delete the Feature's branch on the remote and its worktree, then give the Go again. The build starts from the base.
 
 Why it is not built anyway: [ADR 0062](../adr/0062-a-go-on-a-merged-branch-that-clashes-with-its-base-is-handed-back.md).
 

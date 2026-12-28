@@ -187,15 +187,6 @@ export function blockingStop(blocked: readonly BlockedTicket[], ref: Ref): strin
 	return `The build stops at ${named}, which ${tickets.length === 1 ? 'waits' : 'wait'} on ${on}.`;
 }
 
-// The Next step lines of a Feature handed back for its Blocking Features: each wait's own step, once, as a sentence.
-export function blockingSteps(blocked: readonly BlockedTicket[], ref: Ref): string[] {
-	const steps = blocked.map((b) => {
-		const step = blockingNextStep(b, ref);
-		return `${step.charAt(0).toUpperCase()}${step.slice(1)}.`;
-	});
-	return [...new Set(steps)];
-}
-
 // The ids the hand-back records as its Blocking Features, each once: each wait's Blocking Feature, or the blocker itself when it has none or the Tracker cannot tell.
 export function blockingIds(blocked: readonly BlockedTicket[]): ItemId[] {
 	return [...new Set(blocked.map((b) => b.feature?.id ?? b.blocker))];
