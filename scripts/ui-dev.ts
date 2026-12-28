@@ -1286,6 +1286,8 @@ const file = new StatusFile({
 	pid: scenario === 'stopped' ? 2 ** 22 : process.pid,
 	dailyUsd: 8,
 	watching: scenario === 'idle' || settings !== null,
+	trackerAccount: { name: 'ann', id: '583231' },
+	claudeAccount: { kind: 'known', email: 'ann@work.example', organization: 'Acme' },
 	...(settings === null ? {} : { factoryAtStart: settings.factoryAtStart }),
 	// the default scenario's run was started with a flag over the mock config.json's `parallel`, so Settings says so beside Slots
 	...(scenario === 'building' ? { flags: { parallel: 3 } } : {})
@@ -1998,6 +2000,22 @@ if (
 		work: { feature: '275', ticket: '277', kept: true }
 	} as const;
 	file.doing({ kind: 'paused', why: pauseWords(pause, now), until: pause.reset, ...pause });
+	// whose limit it is, with one account to go on with and one that is Paused too
+	file.pausedOn({
+		account: { kind: 'known', email: 'ann@work.example', organization: 'Acme' },
+		profiles: [
+			{
+				name: 'personal',
+				account: { kind: 'known', email: 'ann@home.example', organization: null },
+				pausedUntil: null
+			},
+			{
+				name: 'side',
+				account: { kind: 'known', email: 'ann@side.example', organization: null },
+				pausedUntil: ago(-26 * 60)
+			}
+		]
+	});
 	file.limitRead({
 		window: 'weekly',
 		fill: 82,

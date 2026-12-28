@@ -149,7 +149,7 @@ What a person lets Nightjar spend in one day in one repo, in their own settings.
 _Avoid_: budget, cap (a cap is one piece of work's), quota
 
 **Usage limit**:
-What a Claude login may spend in a window, five hours or a week, set by its plan and not by Nightjar. Everything signed in with that login spends against it: Nightjar's Sessions, and the person's own use of Claude beside it.
+What a **Claude account** may spend in a window, five hours or a week, set by its plan and not by Nightjar. Everything signed in to that account spends against it, whichever profile it uses: Nightjar's Sessions, and the person's own use of Claude beside it.
 _Avoid_: rate limit, quota, tokens, 5-hour window, daily limit
 
 **Usage reserve**:
@@ -157,15 +157,15 @@ The part of each Usage limit window a person keeps for their own use of Claude, 
 _Avoid_: headroom, buffer, margin, reserve (alone)
 
 **Overage**:
-What a Claude login is billed past its plan once a Usage limit window is full, where the plan allows it. Nightjar pauses before it spends there unless the person's own config says `useOverage: true`, and the page says so while it does.
+What a **Claude account** is billed past its plan once a Usage limit window is full, where the plan allows it. Nightjar pauses before it spends there unless the person's own config says `useOverage: true`, and the page says so while it does.
 _Avoid_: extra usage, pay-as-you-go, overflow
 
 **Rate limit**:
 How many requests the **Tracker** or the **Code host** takes from one person's login in a window, set by the host. Everything signed in as that person spends against it, and the run **Pauses** once it is spent. It is never a fault in the **Feature**.
-_Avoid_: quota, throttling, API limit, usage limit (that is the Claude login's)
+_Avoid_: quota, throttling, API limit, usage limit (that is the Claude account's)
 
 **Pause**:
-The whole run taking no new work until a limit resets, a login works again, or the person changes their **Daily limit** or **Usage reserve** so that it leaves room, or turns on `useOverage` (ADR 0067). **Sessions** already running finish, and a **Feature** keeps its **Go**. It is neither a failure nor a **Hand back** (ADR 0019).
+The whole run taking no new work until a limit resets, a login works again, or the person changes their **Daily limit** or **Usage reserve** so that it leaves room, or turns on `useOverage` (ADR 0067). **Sessions** already running finish, and a **Feature** keeps its **Go**. It is neither a failure nor a **Hand back** (ADR 0019). One on a limit of Claude's belongs to the **Claude account** that reached it, and holds no run on another (ADR 0075).
 _Avoid_: stop, stopped, blocked, waiting, throttled
 
 **Retry**:
@@ -239,6 +239,14 @@ _Avoid_: automation rate, hands-off rate, success rate, merge rate
 **Tracker**:
 The system that holds Features, Tickets, Signals and comments, such as GitHub Issues or Azure DevOps Boards.
 _Avoid_: board, backlog, issue system
+
+**Tracker account**:
+The person a run is signed in to the **Tracker** as, said by the Tracker's name: `GitHub: ann`. It is not the **Claude account**, and the two may be different people's.
+_Avoid_: account (alone), signed in as, user
+
+**Claude account**:
+The account a run's **Sessions** bill, known by the email and organization Claude Code names: `Claude: ann@work.example (Acme)`. On a saved token Claude names none, so the account is not known, and Nightjar never guesses it. It is said only on the person's own machine, never on the **Tracker**, the **Code host**, in the **Logbook** or in a **Case file**.
+_Avoid_: account (alone), login (the config folder a profile picks), Anthropic account, subscription
 
 **Code host**:
 The system the Feature's branch is pushed to and its draft pull request opened on, such as GitHub or Azure Repos. Set independently of the Tracker.

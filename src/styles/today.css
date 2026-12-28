@@ -153,6 +153,15 @@
 .notice[data-notice="warning"] { color: var(--muted); font-size: var(--text-sm); }
 .notice p { margin: 0; max-width: 75ch; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .notice b { font-weight: 600; }
+.notice > div { min-width: 0; }
+/* whose limit the Pause is on and how to go on with another Claude account: a paragraph of its own, then a line per command, its copy button and account kept beside it and wrapping under it on a phone, where a long command breaks rather than runs off */
+.notice div > :is(p, ul) + p { margin-top: var(--space-2); }
+.goon { display: grid; gap: var(--space-1_5); list-style: none; margin: var(--space-1_5) 0 0; padding: 0; }
+.goon li { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); min-width: 0; }
+.goon code { background: var(--surface-3); min-width: 0; overflow-wrap: anywhere; }
+.goon button.copy { background: var(--bg); margin-left: 0; }
+.goon button.copy:hover { background: var(--surface-2); }
+.goon .onto { color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .notice-bar { flex: none; margin-top: var(--space-1); }
 .notice[data-notice="pause"] .notice-bar { border-inline: 2px solid var(--ink); height: 9px; margin-inline: 3px; width: 7px; }
 .notice[data-notice="warning"] .notice-bar { background: var(--muted); border-radius: 1px; height: 3px; margin-top: 7px; width: 10px; }

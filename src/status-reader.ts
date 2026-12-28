@@ -26,7 +26,13 @@ import {
 } from './ledger.js';
 import type { Env } from './git.js';
 import { lastWeek, type Week, type WeekSource } from './last-week.js';
-import { readLoginPause, readerPausePath, type LoginPause } from './login-pause.js';
+import {
+	holdsRun,
+	pauseOwner,
+	readLoginPause,
+	readerPausePath,
+	type LoginPause
+} from './login-pause.js';
 import { everyLogbook } from './logbook-reader.js';
 import { retryingOf, type Retrying } from './passing-retry.js';
 import { stepsEndedIn, type StepEnded } from './step-standing.js';
@@ -105,7 +111,7 @@ export interface FactoryView {
 	readonly week?: Week;
 	// the median duration of a recorded Ticket build; null with none recorded; absent in a hand-made view
 	readonly medianTicketMs?: number | null;
-	// the Pause the Claude login holds (docs/adr/0019), read whether or not a run is going and shared by every repo on the login; absent when there is none or it has reset
+	// the Pause the Claude login holds (docs/adr/0019), of the login a run that is going uses, else the person's own, and shared by every repo on the login; absent when there is none, it has reset, or a run is going that it does not hold (docs/adr/0075)
 	readonly loginPause?: LoginPause;
 }
 
@@ -114,7 +120,7 @@ export interface ReadOptions {
 	// how many lines of the session to keep
 	readonly tail?: number;
 	readonly now?: () => Date;
-	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read; the process's own by default
+	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read, as the person's `profile` setting then picks; the process's own by default. A run that is going names its own login in status.json, which is read instead.
 	readonly env?: Env;
 }
 
@@ -288,9 +294,20 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	// the oldest build's, which an older reader follows
 	const oldest = builds[0];
 	const stoppedByPreflight = preflightStopped(spent, done, never);
-	const loginPause = readLoginPause(readerPausePath(options.env ?? process.env), now);
 	const unended = unendedIn(books, spent, status, alive);
 	const stopped = status !== null && !alive(status.pid);
+	const going = status !== null && !stopped && status.doing.kind !== 'off';
+	// a run that is going may be on another login than the person's own, as with --profile, and only its own login's Pause can hold it
+	const pausePath =
+		(going ? status.login : undefined) ?? readerPausePath(options.env ?? process.env);
+	const stored = readLoginPause(pausePath, now);
+	// a Pause that does not hold the run that is going says nothing of it
+	const loginPause =
+		stored !== null &&
+		going &&
+		!holdsRun(stored, pauseOwner(status.claudeAccount, status.tokenFingerprint))
+			? null
+			: stored;
 	const folded = foldedOf(books, spent, status, stopped);
 	const retrying = new Map<ItemId, Retrying>();
 	for (const [feature, entries] of books) {

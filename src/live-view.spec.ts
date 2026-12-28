@@ -128,6 +128,31 @@ describe('renderBlock', () => {
 		expect(render(view(null))[0]).toBe('nightjar  o/app  ·  no run yet');
 	});
 
+	it('says under --watch whose limit a Pause is on and each command whole, over as many lines as it takes', () => {
+		const known = (email: string) => ({ kind: 'known', email, organization: null }) as const;
+		const paused = (limit: 'usage' | 'daily') =>
+			status(
+				{ kind: 'paused', why: 'x', until: iso(10, 0), limit },
+				{
+					watching: true,
+					pauseAccount: {
+						account: known('ann@work.example'),
+						profiles: [{ name: 'personal', account: known('ann@home.example'), pausedUntil: null }]
+					}
+				}
+			);
+		const lines = render(view(paused('usage')), 50);
+		const from = lines.indexOf('') + 1;
+		expect(lines.slice(from, lines.indexOf('', from))).toEqual([
+			"This is ann@work.example's limit. To go on now,",
+			'stop this run and start it on another account:',
+			'  nightjar --watch --profile personal',
+			'  (ann@home.example)'
+		]);
+		for (const l of lines) expect(Array.from(l).length).toBeLessThanOrEqual(50);
+		expect(render(view(paused('daily'))).join('\n')).not.toContain('ann@');
+	});
+
 	it('hides the Queue and Waiting on you of a stopped or off run, as the web UI does', () => {
 		const stale = {
 			queue: [{ id: '275', title: 'Saved filters' }],

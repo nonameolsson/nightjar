@@ -13,6 +13,7 @@ import {
 	type PauseWork
 } from './limit.js';
 import { loginPauseData } from './login-pause.js';
+import { runPauseAside, storedPauseAside, type PauseAside } from './pause-account.js';
 import type { FactoryView } from './status-reader.js';
 import { pauseOf, running } from './view-text.js';
 
@@ -162,10 +163,20 @@ function pauseText(
 	return `${said} The run goes on at ${localTime(until, now, zone)} (${fromNow(until.getTime() - now.getTime())}).`;
 }
 
-// A banner as the page draws it: a Pause on a limit the person sets carries that setting's key, so the page links to it. A client is not given it (`runBanners`).
+// A banner as the page draws it: a Pause on a limit the person sets carries that setting's key, so the page links to it, and one on a limit of a Claude login says whose limit it is and how to go on with another account. A client is given neither (`runBanners`).
 export interface PageBanner extends RunBanner {
 	readonly setting?: 'dailyUsd' | 'usageReserve';
+	readonly aside?: PauseAside;
 }
+
+// What is said beside the run's own Pause and beside the login's, null for nothing
+interface Asides {
+	readonly own: PauseAside | null;
+	readonly login: PauseAside | null;
+}
+const NO_ASIDES: Asides = { own: null, login: null };
+const beside = (aside: PauseAside | null): Pick<PageBanner, 'aside'> =>
+	aside === null ? {} : { aside };
 
 // Claude's own usage limit is not the person's to set, and a Pause on overage is not one on either of these
 const settingOf = ({ limit }: RunPause): Pick<PageBanner, 'setting'> => {
@@ -190,13 +201,16 @@ export function runBanners(
 	now: Date,
 	zone?: string
 ): readonly RunBanner[] {
-	return pageBanners(read, now, zone).map(({ setting: _setting, ...banner }) => banner);
+	return pageBanners(read, now, zone).map(
+		({ setting: _setting, aside: _aside, ...banner }) => banner
+	);
 }
 
 function pageBanners(
 	read: Parameters<typeof runBanners>[0],
 	now: Date,
-	zone: string | undefined
+	zone: string | undefined,
+	asides: Asides = NO_ASIDES
 ): readonly PageBanner[] {
 	const banners: PageBanner[] = [];
 	const daySpent = read.daySpent === true;
@@ -204,7 +218,12 @@ function pageBanners(
 	// the windows a Pause already says, so a warning of the same window is not said again
 	const said = new Set<string>();
 	if (own !== null) {
-		banners.push({ kind: 'pause', text: pauseText(own, now, zone, daySpent), ...settingOf(own) });
+		banners.push({
+			kind: 'pause',
+			text: pauseText(own, now, zone, daySpent),
+			...settingOf(own),
+			...beside(asides.own)
+		});
 		if (own.window !== null) said.add(own.window);
 	}
 	const login = read.loginPause ?? null;
@@ -213,7 +232,8 @@ function pageBanners(
 		banners.push({
 			kind: 'pause',
 			text: pauseText(login, now, zone, daySpent),
-			...settingOf(login)
+			...settingOf(login),
+			...beside(asides.login)
 		});
 		if (login.window !== null) said.add(login.window);
 	}
@@ -232,7 +252,7 @@ function pageBanners(
 	return banners;
 }
 
-// The banners of a page's own view of `.factory/`, through the same projection `readRun` gives a client, so the page shows what a client shows.
+// The banners of a page's own view of `.factory/`, through the same projection `readRun` gives a client, so the page shows what a client shows, and beside a Pause whose limit it is, which only the person's own page says.
 export const bannersOf = (view: FactoryView, now: Date, zone?: string): readonly PageBanner[] =>
 	pageBanners(
 		{
@@ -245,5 +265,6 @@ export const bannersOf = (view: FactoryView, now: Date, zone?: string): readonly
 			settingsFault: running(view) ? settingsFaultOf(view.status?.settingsFault) : null
 		},
 		now,
-		zone
+		zone,
+		{ own: runPauseAside(view, now, zone), login: storedPauseAside(view, now) }
 	);

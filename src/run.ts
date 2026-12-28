@@ -20,7 +20,7 @@ import { why } from './say.js';
 import type { SignalNames } from './signals.js';
 import { pidAlive, readFactory, type BuildView, type FactoryView } from './status-reader.js';
 import { readStatus, statusPath, type Building } from './status.js';
-import type { HandBackStep, HandedReview } from './status-shape.js';
+import type { ClaudeAccount, HandBackStep, HandedReview } from './status-shape.js';
 import { buildViews, running } from './view-text.js';
 
 export type { SignalNames } from './signals.js';
@@ -42,6 +42,8 @@ export type { LimitWarning, PauseData, PauseLimit, PauseWindow, PauseWork } from
 export type { RecordedRepo } from './repo-record.js';
 // What a build records when its Review still asks for changes (GLOSSARY.md: Open issue): each Open issue, the Review rounds used of the limit, and the draft's head commit and what the Review cost, on a Build's `handed`.
 export type { HandedReview, OpenIssue, ReviewRounds } from './status-shape.js';
+// The Claude account a run's Sessions bill (GLOSSARY.md: Claude account), on the view's `claudeAccount`. An email and an organization are the person's own: a client shows them on the person's machine only.
+export type { ClaudeAccount } from './status-shape.js';
 // Every move a hand-back asks of a person, in order (GLOSSARY.md: Hand-back step): each with its Cause and what it points at, on a Build's `handBackSteps`.
 export type { HandBackStep, SteppedTripwire } from './status-shape.js';
 // The choices a person has when a Review still asks for changes, each with its label and the one line that says what it starts, in the order to list them for the Open issues (a Session's to fix, or a person's to settle).
@@ -201,11 +203,13 @@ export interface RunView {
 	// the repo's Builds: those that ended or are Building, each Feature's in the order they began, then the Queued ones; read from the Logbooks and the ledger, so they reach back past `completed`
 	readonly builds: readonly RepoBuild[];
 	readonly configuration: RunConfiguration;
-	// the account the run is signed in as; the last run's when none is alive; null in a file that has none
+	// the Tracker account the run is signed in as; the last run's when none is alive; null in a file that has none
 	readonly trackerAccount: TrackerAccount | null;
+	// the Claude account the run's Sessions bill, as it was when the run started; the last run's when none is alive; null on a run that bills the API key, and in a file from before Nightjar wrote it
+	readonly claudeAccount: ClaudeAccount | null;
 	// the latest warning reading of each usage window the run read from a Session before it was full, until that window resets; none in a file from before Nightjar wrote them
 	readonly warnings: readonly LimitWarning[];
-	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; null when it holds none, or its reset has passed. A run that waits on it also shows it as `run`'s own Pause.
+	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; the login is the one a run that is going uses, else the person's own; null when it holds none, its reset has passed, or a run is going on another Claude account, which it does not hold (docs/adr/0075). A run that waits on it also shows it as `run`'s own Pause.
 	readonly loginPause: RunPause | null;
 	// the Usage reserve the run keeps, in percent of each usage limit window (the person's `usageReserve`); null when it keeps none, and in a file from before Nightjar wrote it
 	readonly usageReserve: number | null;
@@ -234,7 +238,7 @@ export interface RunReadOptions {
 	// whether a process is alive; the run's pid is checked by default
 	readonly alive?: (pid: number) => boolean;
 	readonly now?: () => Date;
-	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read, as the person's `profile` setting then picks; the process's own by default
+	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read, as the person's `profile` setting then picks; the process's own by default. While a run is going, the Pause of the login that run uses is read instead, where its status.json names it.
 	readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
@@ -402,6 +406,7 @@ function project(
 	const { status } = view;
 	return {
 		run: lifeOf(view),
+		claudeAccount: status?.claudeAccount ?? null,
 		warnings: warningsOf(status?.warnings),
 		loginPause: loginPauseOfView(view),
 		usageReserve: typeof status?.usageReserve === 'number' ? status.usageReserve : null,

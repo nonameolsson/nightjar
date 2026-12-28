@@ -20,6 +20,8 @@ export interface RunOptions {
 	readonly maxBuffer?: number;
 	// what the command reads on stdin, for one that reads its input there, such as `git mktree`
 	readonly input?: string;
+	// how long the command may take before it is killed and counts as failed; without it, as long as it likes
+	readonly timeoutMs?: number;
 }
 
 export function run(
@@ -30,13 +32,22 @@ export function run(
 	options: RunOptions = {}
 ): Promise<Run> {
 	const maxBuffer = options.maxBuffer ?? OUTPUT_LIMIT;
+	const { timeoutMs } = options;
+	// SIGKILL, as a command that hangs may not heed SIGTERM either
+	const patience =
+		timeoutMs === undefined ? {} : { timeout: timeoutMs, killSignal: 'SIGKILL' as const };
 	return new Promise((done) => {
-		const child = execFile(command, args, { cwd, env, maxBuffer }, (fault, out, err) => {
-			const missing = fault?.code === 'ENOENT';
-			const said =
-				fault === null || missing || err.trim() !== '' ? err : silentFault(fault, maxBuffer);
-			done({ ok: fault === null, out, err: said, missing });
-		});
+		const child = execFile(
+			command,
+			args,
+			{ cwd, env, maxBuffer, ...patience },
+			(fault, out, err) => {
+				const missing = fault?.code === 'ENOENT';
+				const said =
+					fault === null || missing || err.trim() !== '' ? err : silentFault(fault, maxBuffer);
+				done({ ok: fault === null, out, err: said, missing });
+			}
+		);
 		if (options.input !== undefined) {
 			// a command that ends before it reads all of it closes the pipe, which the callback reports
 			child.stdin?.on('error', () => undefined);

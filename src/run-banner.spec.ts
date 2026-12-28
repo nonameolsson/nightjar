@@ -133,6 +133,21 @@ describe('bannersOf, the page’s read of a run', () => {
 		}
 	});
 
+	it('says whose limit a Pause is on beside its words, on the page alone', () => {
+		const file = status();
+		file.doing({ kind: 'paused', why: 'x', until: usage.reset, ...usage });
+		file.pausedOn({
+			account: { kind: 'known', email: 'ann@work.example', organization: 'Acme' },
+			profiles: []
+		});
+		const [banner] = bannersOf(view(), at, 'UTC');
+		expect(banner?.aside?.whose).toBe("This is ann@work.example's limit (Acme).");
+		expect(banner?.aside?.commands).toHaveLength(2);
+		expect(banner?.text).toBe(pauseWords(usage, at, 'UTC'));
+		file.doing({ kind: 'paused', why: 'x', until: usage.reset, ...usage, limit: 'daily' });
+		expect(bannersOf(view(), at, 'UTC')[0]).not.toHaveProperty('aside');
+	});
+
 	it('says nothing with no status.json at all', () => {
 		expect(bannersOf(view(), at, 'UTC')).toEqual([]);
 	});

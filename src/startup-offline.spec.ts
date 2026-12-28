@@ -53,6 +53,8 @@ const run = (gh: GhRunner) =>
 		cwd: m.root,
 		env: m.env,
 		gh,
+		// the run lock is read, not the machine's uptime
+		bootedAt: 0,
 		sleep: (ms) => {
 			waits.push(ms);
 			return Promise.resolve();
@@ -68,7 +70,7 @@ describe('a run that starts while GitHub cannot be reached', () => {
 			'nightjar: gh could not read the signed-in user: no connection to api.github.com, trying again'
 		);
 		expect(waits.length).toBeGreaterThanOrEqual(3);
-		expect(out.join('\n')).toContain('o/r, as ann');
+		expect(out.join('\n')).toContain('o/r, GitHub: ann');
 	});
 
 	it('gives up after about two minutes, and does not tell the person to sign gh in', async () => {

@@ -7,11 +7,12 @@ import { runInStandIn } from './fakes/browser.js';
 import { featureMarker } from './build.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
+import { statusFile } from './fakes/status.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { causeOf, causeWords } from './cause.js';
 import { escape } from './html.js';
 import { fileSpend, ledgerPath } from './ledger.js';
-import { fileLoginPauses, loginPausePath } from './login-pause.js';
+import { fileLoginPauses, loginPausePath, type PauseOwner } from './login-pause.js';
 import { overageWords, pauseWords, warningWords } from './run.js';
 import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
@@ -1022,6 +1023,64 @@ describe('Today', () => {
 			expect(banner).not.toContain('<a ');
 		});
 
+		describe('whose limit a Pause is on', () => {
+			const known = (email: string, organization: string | null = null) =>
+				({ kind: 'known', email, organization }) as const;
+			const soon = new Date(at.getTime() + 26 * 3600_000).toISOString();
+
+			it('names the account and gives each command on a line of its own, with a button that copies it', async () => {
+				pause().pausedOn({
+					account: known('ann@work.example', 'Acme'),
+					profiles: [
+						{ name: 'personal', account: known('ann@home.example'), pausedUntil: null },
+						{ name: 'side', account: known('ann@side.example'), pausedUntil: soon }
+					]
+				});
+				const banner = bannerOf(await page());
+				expect(banner).toContain(
+					'<p class="whose">This is ann@work.example&#39;s limit (Acme). To go on now, stop this run and start it on another account:</p>'
+				);
+				const command = 'nightjar --watch --profile personal';
+				expect(banner).toContain(
+					`<li><code>${command}</code> <button type="button" class="copy" data-copy="${command}" aria-label="Copy ${command}">copy</button> <span class="onto">ann@home.example</span></li>`
+				);
+				expect(banner).toMatch(
+					/--profile side<\/code>.*ann@side\.example, its own Pause ends \w+ \d+ \w+ \d\d:\d\d</
+				);
+				// the Pause's own words are as they were
+				expect(banner).toContain(escape(pauseWords(usage, at)));
+			});
+
+			it('says how to sign another account in, with both commands to copy, when there is none', async () => {
+				pause().pausedOn({ account: known('ann@work.example'), profiles: [] });
+				const banner = bannerOf(await page());
+				expect(banner).toContain('No other account is signed in on this machine.');
+				expect([...banner.matchAll(/data-copy="([^"]*)"/g)].map((c) => c[1])).toEqual([
+					'CLAUDE_CONFIG_DIR=~/.claude-NAME claude auth login',
+					'nightjar --watch --profile NAME'
+				]);
+			});
+
+			it('says a saved token’s limit is a token’s', async () => {
+				pause().pausedOn({ account: { kind: 'token' } });
+				expect(bannerOf(await page())).toContain('This is a saved token&#39;s limit');
+			});
+
+			it('is not said of a Pause on the Daily limit', async () => {
+				pausedOn('daily');
+				const banner = bannerOf(await page());
+				expect(banner).toContain('Paused.');
+				expect(banner).not.toContain('class="whose"');
+				expect(banner).not.toContain('data-copy');
+			});
+
+			it('keeps the copy button a full target to a finger', () => {
+				const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n')[1] ?? '';
+				expect(touch).toContain('button.copy,');
+				expect(touch).toContain('min-height: 44px');
+			});
+		});
+
 		it('puts the Pause before the warning when both stand', async () => {
 			const file = pause();
 			file.limitRead({
@@ -1034,8 +1093,8 @@ describe('Today', () => {
 
 		describe("the Claude login's Pause, with no run going", () => {
 			// stored as a run does, in the login the page reads
-			const store = (reset: Date) =>
-				fileLoginPauses(loginPausePath(process.env)).write(
+			const store = (reset: Date, owner: PauseOwner | null = null) =>
+				fileLoginPauses(loginPausePath(process.env), owner).write(
 					{
 						limit: 'usage',
 						window: 'weekly',
@@ -1077,6 +1136,23 @@ describe('Today', () => {
 					work: null
 				});
 				expect(notices(await page())).toEqual(['pause']);
+			});
+
+			it('says nothing of a Pause that does not hold the run that is going, and says it once the run stops', async () => {
+				const owner = { kind: 'account', email: 'bob@x.io', organization: 'Acme' } as const;
+				store(weekly, owner);
+				const claudeAccount = { kind: 'known', email: 'ann@x.io', organization: 'Acme' } as const;
+				statusFile(root, { claudeAccount });
+				expect(notices(await page())).toEqual([]);
+				statusFile(root, { claudeAccount, doing: { kind: 'off' } });
+				expect(notices(await page())).toEqual(['pause']);
+			});
+
+			it('names the account the file says it is on, and gives no command', async () => {
+				store(weekly, { kind: 'account', email: 'bob@x.io', organization: 'Acme' });
+				const named = bannerOf(await page());
+				expect(named).toContain('<p class="whose">This is bob@x.io&#39;s limit (Acme).</p>');
+				expect(named).not.toContain('data-copy');
 			});
 
 			it('says nothing once its reset has passed', async () => {
