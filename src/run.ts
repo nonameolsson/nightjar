@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { readBuilds, type BuildKind, type BuildState } from './builds.js';
+import type { ConflictFixEnd } from './conflict-work.js';
 import { loadConfig, type Config } from './config.js';
 import { watchFactory } from './factory-watch.js';
 import type { LimitWarning } from './limit.js';
@@ -51,6 +52,19 @@ export { reviewChoices } from './review-choices.js';
 export type { ReviewChoice, ReviewChoiceId } from './review-choices.js';
 // the kind of work a Build is (its build from the Go, a Pull-check fix, a Conflict fix, a Feedback round), and where it is or how it ended; `handedBack` is with needs info or needs a person, or a person pushed to its branch first, `draftOpened` with the draft pull request pushed or updated, `stopped` by a person and nothing else, `paused` by a Pause. Whether the draft merged is the Feature's Standing, which no file here holds.
 export type { BuildKind, BuildState } from './builds.js';
+// What a pull request's Conflict fixes came to (GLOSSARY.md: Conflict work), from a view's `builds`: the fold `nightjar ui` reads, so a client shows the same numbers, in the same words.
+export {
+	conflictedFiles,
+	conflictWork,
+	conflictWorkWords,
+	latestPullBuilds
+} from './conflict-work.js';
+export type {
+	ConflictBuild,
+	ConflictedFile,
+	ConflictFixEnd,
+	ConflictWork
+} from './conflict-work.js';
 
 // The formats of .factory/ this reader knows. A status.json that names none is format 1, the first. Format 2 is the first a run writes with the Builds in this view; a reader that knows only format 1 reads it as unsupported.
 const FIRST_FORMAT = 1;
@@ -173,6 +187,10 @@ export interface RepoBuild {
 	// how long it ran, so far while Building; null while Queued and where no file says
 	readonly durationMs: number | null;
 	readonly costUsd: number;
+	// of `costUsd`, what Conflict fix Sessions cost; absent where they cost nothing
+	readonly conflictUsd?: number;
+	// set on a Build in which a Conflict fix ran, and absent while it runs: whether it gave up, and the files its merge stopped on, none where a fault ended it before it wrote its Logbook entry. `conflictWork` reads it with `conflictUsd`.
+	readonly conflictFix?: ConflictFixEnd;
 	// the branch its Feature's branch is cut from, and the Feature's branch; null where the Logbook names none
 	readonly base: string | null;
 	readonly branch: string | null;
@@ -387,6 +405,8 @@ function buildsOf(root: string, view: FactoryView, configuration: RunConfigurati
 			startedAt: b.startedAt,
 			durationMs: b.durationMs,
 			costUsd: b.costUsd,
+			...(b.conflictUsd === undefined ? {} : { conflictUsd: b.conflictUsd }),
+			...(b.conflictFix === undefined ? {} : { conflictFix: b.conflictFix }),
 			base: b.base,
 			branch: b.branch,
 			lastStep: b.lastStep,

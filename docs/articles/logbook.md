@@ -28,6 +28,8 @@ Then come the tabs:
 
 The address names the open tab, such as `#entries`, so a reload or a link you send opens the same one. A link to a Build, a part or a round opens the tab that holds it. With the keyboard, Tab to the row, then use the arrow keys, Home and End.
 
+When a Conflict fix ran on the Feature's pull request, a line under the title says its [Conflict work](ui.md#conflict-work).
+
 ## What the Summary says
 
 The first line holds the figures: the Tickets built, the problems left and solved, what the Sessions cost and how long they ran, and the number of Builds. They count every Build of the Feature. While a build runs, the cost and the solved problems say "so far".

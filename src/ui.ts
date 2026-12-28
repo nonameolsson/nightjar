@@ -90,6 +90,12 @@ import {
 	type BuildState,
 	type LatestBuild
 } from './builds.js';
+import {
+	conflictWork,
+	conflictWorkWords,
+	latestPullBuilds,
+	type ConflictWork
+} from './conflict-work.js';
 import type { EndedIn } from './ended-in.js';
 import { capsOf } from './session-cap.js';
 import {
@@ -1072,7 +1078,7 @@ function overviewPull(all: Features, links: Links): Html {
 		// its cost in Muted, then each fact of its pull request by its mark, worst first, as the Table and the Board draw them; draft or published is left to the link, which says it
 		const facts =
 			c.unsure === undefined
-				? pullBits(c.open, true)
+				? pullBits(c.open, true, c.conflictWork)
 						.filter((b) => b.kind !== undefined)
 						.map((b) => b.html)
 				: [html`<small>${escape(c.unsure)}</small>`];
@@ -1117,16 +1123,26 @@ const pullNumberHtml = (url: string): Html => {
 const CHANGES_REQUESTED = 'changes requested: give the Go';
 
 // The facts of an open pull request, each as its markup and in plain words (`short`, the Table's, names changes asked for without the step, which its tooltip keeps), what stands in the way first: a conflict, red Pull checks, changes asked for, Pull checks running, green ones, then draft or published. Each fact has a mark of its own shape as well as its hue (factMark), so no hue alone tells them apart; the mark and the word of draft or published differ in shape as well as in hue
-function pullBits(lines: PullLines | undefined, short = false): PullBit[] {
+// `conflicts`: the Feature's Conflict work, which the conflict mark says in its tooltip; a Pull request row (the Board's and Done today's), the Overview and the Table give it
+function pullBits(
+	lines: PullLines | undefined,
+	short = false,
+	conflicts?: ConflictWork
+): PullBit[] {
 	if (lines === undefined) return [];
 	const bits: PullBit[] = [];
-	const fact = (kind: PullMark, text: string = PULL_FACT_WORDS[kind]) =>
+	const fact = (kind: PullMark, text: string = PULL_FACT_WORDS[kind], tip?: string) =>
 		bits.push({
-			html: factChip(kind, text),
+			html: factChip(kind, text, tip),
 			text,
 			kind
 		});
-	if (lines.conflict === true) fact('conflict');
+	if (lines.conflict === true)
+		fact(
+			'conflict',
+			PULL_FACT_WORDS.conflict,
+			conflicts === undefined ? undefined : conflictWorkWords(conflicts)
+		);
 	if (lines.checks === 'red') fact('red');
 	if (lines.changes === true) fact('changes', short ? PULL_FACT_WORDS.changes : CHANGES_REQUESTED);
 	if (lines.checks === 'running') fact('running');
@@ -1268,6 +1284,8 @@ interface FeatureCard {
 	readonly waitingTickets: readonly WaitingTicket[];
 	// Tickets built of the Feature's Tickets; null when there is no count to show
 	readonly progress: Progress | null;
+	// what its latest pull request's Conflict fixes came to; absent when none ran
+	readonly conflictWork?: ConflictWork;
 	// its title opens the drawer with the Feature's spec and Tickets, read from the Tracker, when the page reads the Tracker; without it the drawer holds only what the page knows
 	readonly opens?: true;
 	// the Feature's finished runs, on a card whose Standing is not the one a run left it in
@@ -2142,11 +2160,19 @@ function features(
 		if (pull.state !== 'open' && pull.state !== 'unknown') return {};
 		return { pullState: pullStateOf(pull) };
 	};
+	const conflictsOn = (id: string): { conflictWork?: ConflictWork } => {
+		const work = view.conflicts?.get(id);
+		return work === undefined ? {} : { conflictWork: work };
+	};
 	// a card the Tracker's lists gave: its Standing, its open pull request's facts, and its finished runs, which a run did not leave it where it stands with
 	const placed = <C extends FeatureCard>(card: C): C => {
 		const answer = answers.get(card.id);
 		const run = latest.get(card.id);
-		const here = { ...(answer === undefined ? {} : { answer }), ...pullOn(answer) };
+		const here = {
+			...(answer === undefined ? {} : { answer }),
+			...pullOn(answer),
+			...conflictsOn(card.id)
+		};
 		if (run === undefined) return { ...card, ...here };
 		const earlier = { runs: run.runs, done: run.done, progress: runProgress(run.done) };
 		return { ...card, ...here, earlier };
@@ -2160,7 +2186,7 @@ function features(
 			titles.get(id) ??
 			pullTitles.get(id) ??
 			(lists.known ? lists.taken?.get(id)?.title : undefined);
-		return { ...(title === undefined ? {} : { title }), ...opens };
+		return { ...(title === undefined ? {} : { title }), ...opens, ...conflictsOn(id) };
 	};
 	const failedCard = (id: string, answer: StandingAnswer): WaitingCard => {
 		const run = latest.get(id);
@@ -3317,8 +3343,14 @@ function underTheMove(
 	const lines = card.state === 'pull' ? card.open : card.pullState?.open;
 	const checks = failedChecksHtml(lines?.failing);
 	const waits = standing === 'waiting' || (card.state === 'pull' && asksOfYou(card));
-	return html`${checks}${issues}${trackHtml(stageOf(card, standing), waits, STANDING_WORDS)}${build}`;
+	return html`${checks}${issues}${trackHtml(stageOf(card, standing), waits, STANDING_WORDS)}${build}${conflictWorkLine(card.conflictWork)}`;
 }
+
+// What a pull request's Conflict fixes came to, on a line of its own; nothing when none ran
+const conflictWorkLine = (work: ConflictWork | undefined): Html =>
+	work === undefined
+		? html``
+		: html`<p class="meta conflictwork">Conflict work: ${escape(conflictWorkWords(work))}</p>`;
 
 // The Fleet's own actions on a Feature, as the factory draws them under its box: Stop and Take over, as Give the Go is in the box. A page that writes nothing to the Tracker has Take over as a link there, and no Stop, as a Session cannot be stopped from the Tracker (docs/adr/0021).
 function fleetActsHtml(
@@ -3466,8 +3498,8 @@ function queuedCard(card: QueuedCard, links: Links): Html {
 
 // The one fact a Pull request row says of its pull request: the worst the Code host said, from what stops a merge to what only waits; null when nothing is wrong or nothing is known
 // pullBits lists the facts worst first, so the first with a mark is the worst; in its short words, as a row's line is narrow, the drawer saying the whole
-function worstBit(lines: PullLines | undefined): PullBit | null {
-	return pullBits(lines, true).find((b) => b.kind !== undefined) ?? null;
+function worstBit(lines: PullLines | undefined, conflicts?: ConflictWork): PullBit | null {
+	return pullBits(lines, true, conflicts).find((b) => b.kind !== undefined) ?? null;
 }
 
 // How long ago a pull request opened, in one unit the browser keeps current ("2h ago"), the exact time in its tooltip; nothing where the page does not know
@@ -3480,7 +3512,7 @@ const openedAgo = (iso: string) =>
 function pullStatusHtml(card: PullCard): Html {
 	const bits = pullBits(card.open);
 	const kind = bits.find((b) => b.text === 'draft' || b.text === 'published');
-	const worst = worstBit(card.open);
+	const worst = worstBit(card.open, card.conflictWork);
 	const unsure =
 		card.unsure === undefined
 			? []
@@ -4472,7 +4504,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			card.unsure === undefined
 				? joinHtml(
 						// draft or published is left to the link, which says it
-						pullBits(card.open, true)
+						pullBits(card.open, true, card.conflictWork)
 							.filter((b) => b.kind !== undefined)
 							.map((b) => b.html),
 						html` `
@@ -6222,6 +6254,8 @@ export function logbookMain(
 			: html``;
 	const list = joinHtml([items, live]);
 	const parts = partsOf(book, doing, fixRounds);
+	const folded = buildsIn(book, doing === null ? null : aliveOf(doing));
+	const conflicts = conflictWork(latestPullBuilds(folded)) ?? undefined;
 	// the failed checks are those of the pull request the drawer lists them for, which another machine may have opened since the Logbook's
 	const stands = pullFacts(code, historiesOf(view)).get(book.feature);
 	const failing = failedChecksHtml(
@@ -6235,7 +6269,8 @@ export function logbookMain(
 			book.items.length === 0 && live === ''
 				? html``
 				: // the cost is the Summary's figure and Details', so the line has it only where neither is drawn
-					html`<p class="meta">${countText(sessions, doing !== null, parts.length === 0)}</p>`
+					html`<p class="meta">${countText(sessions, doing !== null, parts.length === 0)}</p>`,
+			conflictWorkLine(conflicts)
 		]);
 	if (parts.length === 0) {
 		return html`${head}${lost}${note}${failing}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`;
@@ -6280,7 +6315,6 @@ export function logbookMain(
 		latest !== undefined &&
 		handedForConflict(latest) &&
 		mergesSince(read, code, latest.endedAt);
-	const folded = buildsIn(book, doing === null ? null : aliveOf(doing));
 	const last = folded.at(-1);
 	const card = waitingCardOf(book.feature, view, tracker);
 	const { tracker: onIt } = trackerOf(book.feature, links);

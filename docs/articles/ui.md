@@ -204,6 +204,23 @@ These marks say what your Code host shows of a pull request:
 
 The first three stand in the way, so those rows come first. The Board, Done today, the Overview and the Fleet show the same marks.
 
+### Conflict work
+
+A pull request's **Conflict work** is what its [Conflict fixes](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) came to: how many ran, what they cost in total, and how many gave up. It reads such as `3 Conflict fixes, $4.20, 1 gave up`:
+
+- **The count** is of Conflict fixes that ended. One that a Pause cut off and a later run finished counts once. One that a fault stopped before it began does not count.
+- **The cost** is all they spent, the fix rounds of their checks too. A Conflict fix still running adds its cost when it ends, unless it goes on from one that paused.
+- **Gave up** counts those that could not resolve the conflicts. It is left out when none did.
+
+You see it in these places:
+
+- **The drawer**, on a line under the build.
+- **The [Feature's Logbook page](logbook.md)**, under its title.
+- **The conflict mark** of a pull request on the Board and the Overview. Point at the mark.
+- **The same mark in the Table and Done today**, while the next move is Nightjar's. When the move is yours, those two show no mark.
+
+No line shows when no Conflict fix ran. For the pull requests and files that conflict most, see [Measures](measures.md#which-pull-requests-and-files-conflict-most).
+
 ## The Overview
 
 The Overview ([`/#overview`](reference/cli.md#overview)) is the whole run on one page: the last seven days, the last 30 days' measures, what waits, builds and merged, and every Logbook. Click a count of the last seven days to open the Table filtered to it. The Table then shows Features from any day, not only that week's.

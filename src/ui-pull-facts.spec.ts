@@ -30,6 +30,13 @@ describe('the facts of an open pull request', () => {
 		]);
 	});
 
+	it('says more of a fact in its chip’s tooltip when given it', () => {
+		expect(factChip('conflict', 'conflict', '1 Conflict fix, $1.00 <&>')).toMatch(
+			/^<span class="pf cf" title="1 Conflict fix, \$1\.00 &#60;&#38;&#62;"><svg/
+		);
+		expect(factChip('conflict')).not.toContain('title=');
+	});
+
 	it('reads what the Code host says of a pull request as its marks, worst first', () => {
 		expect(marksOf({ checks: 'green', changes: true, conflict: true })).toEqual([
 			'conflict',

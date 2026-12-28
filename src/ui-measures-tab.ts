@@ -1,5 +1,6 @@
 // The Measures tab of `nightjar ui` (`/#measures`), and the line of it the Overview keeps: how the factory worked over 7, 30 or 90 days beside the days before, or since a change to its setup beside as long before it, led by what was lost or reworked, and under them whether each Retro's Feature helped. Every window is drawn at once and the page shows the one picked, so the choice needs nothing stored and survives each swap of the panels; the page script keeps it in the URL (`#measures/90`).
 import { escape, html, joinHtml, type Html } from './html.js';
+import { conflictWorkWords } from './conflict-work.js';
 import { MEASURE_DAYS, type Autonomy } from './measures.js';
 import {
 	FEWEST_BUILDS,
@@ -30,7 +31,7 @@ import {
 } from './measures-window.js';
 import type { StaysDenied } from './settings.js';
 import type { Entry } from './spend.js';
-import { featureHref, sessionHref } from './ui-links.js';
+import { EXTERNAL, featureHref, safeUrl, sessionHref } from './ui-links.js';
 import { factMark, type PullMark } from './ui-pull-facts.js';
 import type { MeasuresGlance, MeasuresView } from './ui-measures.js';
 import { dollars, idText } from './view-text.js';
@@ -573,7 +574,8 @@ function itemHtml(kind: LostKind, item: LostItem): Html {
 	}
 }
 
-const ITEMS_SHOWN = 8;
+// How many items an open Lost row shows before it folds the rest, and where the two lists of Conflict work end.
+export const ITEMS_SHOWN = 8;
 
 // Every bar on the tab is as long as its share of the window's spend, at least 1% so a sliver shows, so a Lost row's bar and a bar under Where the money went read on one scale. One under 5% is marked small: a phone leaves it out rather than draw a stray tick.
 const SMALL_SHARE = 0.05;
@@ -584,6 +586,38 @@ const barOf = (usd: number, spent: number) => {
 		small: share < SMALL_SHARE ? html` data-small="true"` : html``
 	};
 };
+
+// A pull request by its number, linked where its address is a web page; not known where its Logbook names none
+const pullNumber = (url: string | null): Html => {
+	if (url === null) return html` <span class="said">pull request not known</span>`;
+	const number = /(\d+)\/?$/.exec(url)?.[1];
+	const name = html`pull request${number === undefined ? '' : escape(` #${number}`)}`;
+	return safeUrl(url)
+		? html` <a class="open" href="${escape(url)}" ${EXTERNAL}>${name}</a>`
+		: html` <span class="said">${name}</span>`;
+};
+
+// Under the Conflict fixes row, beside its Features' Sessions: the period's costliest pull requests with their Conflict work, and its most conflicted files.
+function conflictListsHtml(w: Compared): Html {
+	if (w.conflictPulls.length === 0) return html``;
+	const pulls = joinHtml(
+		w.conflictPulls
+			.slice(0, ITEMS_SHOWN)
+			.map(
+				(p) =>
+					html`<li>${featureLink(p)}${pullNumber(p.url)} <span class="said">${escape(conflictWorkWords(p.work))}</span></li>`
+			)
+	);
+	const files = joinHtml(
+		w.conflictFiles
+			.slice(0, ITEMS_SHOWN)
+			.map(
+				(f) =>
+					html`<li>${code(f.file)} <span class="said">in ${plural(f.fixes, 'Conflict fix', 'Conflict fixes')}</span></li>`
+			)
+	);
+	return html`<h4>Costliest pull requests</h4><ul class="items conflictpulls">${pulls}</ul>${files === '' ? html`` : html`<h4>Most conflicted files</h4><ul class="items conflictfiles">${files}</ul>`}`;
+}
 
 function lostRowHtml(row: LostRow, w: Compared, scope: Scope): Html {
 	const kind = LOST[row.kind];
@@ -641,7 +675,7 @@ function lostRowHtml(row: LostRow, w: Compared, scope: Scope): Html {
 	const back = w.changeFirst.includes(row.kind)
 		? html`<a class="open back" href="#first-${scope.key}" data-back="${key}">Back to Change first</a>`
 		: html``;
-	return html`<details class="lost" id="${key}" data-key="${key}"><summary data-fold="${key}"><span class="what">${mark === undefined ? html`` : factMark(mark)}${escape(kind.name)}</span>${amount}${note}${share}${before}${bar}</summary><div class="body"><p class="fix">${fixOf(row, w)}</p><ul class="items">${items(row.items.slice(0, ITEMS_SHOWN))}</ul>${more}${back}</div></details>`;
+	return html`<details class="lost" id="${key}" data-key="${key}"><summary data-fold="${key}"><span class="what">${mark === undefined ? html`` : factMark(mark)}${escape(kind.name)}</span>${amount}${note}${share}${before}${bar}</summary><div class="body"><p class="fix">${fixOf(row, w)}</p><ul class="items">${items(row.items.slice(0, ITEMS_SHOWN))}</ul>${more}${row.kind === 'conflicts' ? conflictListsHtml(w) : html``}${back}</div></details>`;
 }
 
 // A row's key, its id and the key its fold keeps across a swap; the kind's name is kebab-cased, so no code name reaches the page's text or attributes

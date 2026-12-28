@@ -324,6 +324,10 @@ _Avoid_: CI fix, autofix, red fix
 A **Session** that resolves the merge conflicts between Nightjar's own draft pull request and its base, landed as one merge commit. A branch that is only behind its base gets a **Base merge** instead (ADR 0011).
 _Avoid_: rebase, sync, update branch, merge fix
 
+**Conflict work**:
+What a pull request's **Conflict fixes** came to: how many ran, what they cost in total, and how many gave up. A Conflict fix that paused and went on later is one, and its cost includes the fix rounds of its check. A **Base merge** is no part of it.
+_Avoid_: conflict cost, conflict total, merge work
+
 **Base merge**:
 The clean merge of the base into a **Feature**'s branch that a build makes before its first **Ticket**, when the branch is behind. One that would conflict is undone and left to a **Conflict fix**. It is never a rebase (ADR 0034).
 _Avoid_: sync, update branch, catch-up (the merge of a merged pull request's base, docs/adr/0017), rebase

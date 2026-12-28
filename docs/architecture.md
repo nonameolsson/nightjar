@@ -139,6 +139,7 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 - `src/logbook-reader.ts` joins the Logbook with its Sessions, and `src/logbook-text.ts` puts an entry into words.
 - `src/passages.ts` reads a Transcript as Passages. `src/failures.ts` classes each failed Tool call.
 - `src/measures.ts` and `src/measures-window.ts` count how well it all works. `src/fingerprint.ts` says what setup a Session ran under, for its ledger line, and `src/measures-changes.ts` finds each change to it. `src/build-cost.ts` and `src/build-stages.ts` do it for one build, and `src/live-cost.ts` estimates a Session still running.
+- `src/conflict-work.ts` folds a pull request's Builds into its Conflict work, the one fold the views and `/run` read. It reads no file.
 - `src/run.ts` and `src/tickets.ts` are the package's `/run` and `/tickets`, for a client on the machine. They load no Adapter. ADR 0015, ADR 0016.
 - `src/live.ts` and `src/live-view.ts` draw the terminal. `plugin/nightjar-status/` shows the run in Claude Code, and loads no package, as it runs where none is installed.
 

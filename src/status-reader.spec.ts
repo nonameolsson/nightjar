@@ -685,6 +685,45 @@ describe('readFactory', () => {
 	});
 });
 
+describe('the Conflict work of each Feature', () => {
+	it('is that of the pull request its latest Build is on, with none for a Feature no Conflict fix ran on', () => {
+		const book = fileLogbook(root);
+		const when = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
+		const opened = (feature: string, pull: number, m: number) =>
+			book.write({
+				kind: 'pullOpened',
+				url: `https://example.test/pull/${String(pull)}`,
+				created: true,
+				feature,
+				at: when(m)
+			});
+		const fixed = (session: string, m: number, usd: number) => {
+			record(runs(), { ...entry('1', usd, new Date(when(m))), step: 'conflicts', session });
+			book.write({
+				kind: 'conflictFix',
+				round: 1,
+				rounds: 3,
+				conflicting: ['src/a.ts'],
+				end: 'pushed',
+				session,
+				feature: '1',
+				at: when(m)
+			});
+		};
+		for (const f of ['1', '2']) began(f, at);
+		opened('1', 3, 1);
+		opened('2', 4, 1);
+		fixed('c1', 2, 5);
+		// built again, on a pull request of its own
+		began('1', new Date(when(3)));
+		opened('1', 6, 4);
+		fixed('c2', 5, 1);
+		const { conflicts } = readFactory(root, { alive: dead });
+		expect([...(conflicts?.keys() ?? [])]).toEqual(['1']);
+		expect(conflicts?.get('1')).toMatchObject({ fixes: 1, costUsd: 1 });
+	});
+});
+
 describe('endedFeatures', () => {
 	it('names the Features whose latest Build Failed, was Handed back or was Stopped, and no other', () => {
 		const book = fileLogbook(root);

@@ -161,6 +161,81 @@ describe('measuresTab', () => {
 		expect(measuresTab(undefined)).toBe('');
 	});
 
+	it('lists under Conflict fixes the costliest pull requests, costliest first, and the most conflicted files, most first', () => {
+		const fix = (feature: string, days: number, conflictUsd: number, conflicting: string[]) =>
+			build(feature, 'draftOpened', ago(days), {
+				kind: 'conflictFix',
+				pullUrl: url(feature),
+				conflictUsd,
+				conflictFix: { gaveUp: false, conflicting }
+			});
+		const tab = windowOf(
+			measuresTab({
+				...view(),
+				windows: WINDOW_DAYS.map((days) =>
+					windowMeasures({
+						entries: ENTRIES,
+						logbooks: BOOKS,
+						builds: [fix('6', 3, 0.25, ['src/b.ts']), fix('5', 2, 4, ['src/a.ts', 'src/b.ts'])],
+						pullStates: null,
+						now: NOW,
+						days
+					})
+				)
+			}),
+			30
+		);
+		const listed = (name: string) =>
+			(tab.split(`<ul class="items ${name}">`)[1]?.split('</ul>')[0] ?? '')
+				.split('</li>')
+				.map((item) =>
+					item
+						.replace(/<[^>]*>/g, ' ')
+						.replace(/\s+/g, ' ')
+						.trim()
+				)
+				.filter((item) => item !== '');
+		expect(listed('conflictpulls')).toEqual([
+			'#5 Feature 5 pull request #5 1 Conflict fix, $4.00',
+			'#6 Feature 6 pull request #6 1 Conflict fix, $0.25'
+		]);
+		expect(listed('conflictfiles')).toEqual([
+			'src/b.ts in 2 Conflict fixes',
+			'src/a.ts in 1 Conflict fix'
+		]);
+	});
+
+	it('links a costly pull request over http too, and says one its Logbook does not name is not known', () => {
+		const fix = (feature: string, pullUrl: string | null) =>
+			build(feature, 'draftOpened', ago(2), {
+				kind: 'conflictFix',
+				pullUrl,
+				conflictUsd: 1,
+				conflictFix: { gaveUp: false, conflicting: ['src/a.ts'] }
+			});
+		const rowOf = (pullUrl: string | null) => {
+			const tab = measuresTab({
+				...view(),
+				windows: [
+					windowMeasures({
+						entries: ENTRIES,
+						logbooks: BOOKS,
+						builds: [fix('5', pullUrl)],
+						pullStates: null,
+						now: NOW,
+						days: 30
+					})
+				]
+			});
+			return tab.split('<ul class="items conflictpulls">')[1]?.split('</ul>')[0] ?? '';
+		};
+		expect(rowOf('http://code.example/pull/5')).toContain('href="http://code.example/pull/5"');
+		expect(rowOf(null)).toContain('pull request not known');
+		// an address that is no web page is named, never linked
+		expect(rowOf('javascript:alert(5)')).toContain('<span class="said">pull request</span>');
+		expect(rowOf('javascript:alert(5)')).not.toContain('javascript:');
+	});
+
 	it('offers 7, 30 and 90 days, 30 pressed, and draws every window for the page script to pick', () => {
 		const html = measuresTab(view());
 		expect(html.match(/<button type="button" data-window="\d+"/g)).toHaveLength(3);
