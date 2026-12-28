@@ -1,5 +1,6 @@
 // The parts of a Feature's drawer in `nightjar ui` that hold no card of the page's: the box that says whose move it is, as a short version of the Feature page's own (numbered steps, Give the Go last), the Open issues under it, the joined line of stages, and the facts of the build. src/ui.ts picks what each holds from the Feature's card.
 import { causeMove, type Cause, type HandBackStep } from './cause.js';
+import { shortCommit } from './ended-line.js';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import { inline } from './markdown.js';
 import { HAND_BACK, pageStepLine } from './next-step.js';
@@ -10,6 +11,7 @@ import { stepIssues, stepName, stepWhy, personsOf, stepFiles } from './step-word
 import { EXTERNAL, fileDiffHref, safeUrl } from './ui-links.js';
 import { callHtml, CHECK_SVG, stepState, type GoAction } from './ui-logbook-map.js';
 import { factChip } from './ui-pull-facts.js';
+import type { OpenFact } from './ui-pulls.js';
 
 // One step of the box: its name, what stands beside the name (a chip, how it stands), what is under it in Muted, and the buttons that act on it
 export interface DrawerStep {
@@ -388,6 +390,32 @@ export function drawerIssues(
 		return html`<li><details data-key="drawer-issue-${escape(id)}-${n}"><summary><span class="ditext">${where.length === 0 ? html`` : html`<span class="diwhere">${joinHtml(where, html` · `)}</span>`}<span class="dione">${issueText(issue.text)}</span></span></summary>${more}</details></li>`;
 	};
 	return html`<section class="dissues"><h3>Open issues <small>${escape(issuesSummary(open))}</small></h3><ul>${joinHtml(sorted.map((i, n) => row(i, n + 1)))}</ul></section>`;
+}
+
+// The Pull checks the last read of the Code host found failed on an open pull request, each with the job and step it names, on which commit; and, where that commit is not Nightjar's, that Nightjar leaves it to the person. Nothing while none failed.
+export function failedChecksHtml(
+	read: Pick<OpenFact, 'failed' | 'head' | 'nightjarHead' | 'draft'> | undefined
+): Html {
+	const failed = read?.failed ?? [];
+	if (read === undefined || failed.length === 0) return html``;
+	const on =
+		read.head === undefined
+			? html``
+			: html` <small>on commit <code>${escape(shortCommit(read.head))}</code></small>`;
+	const theirs =
+		read.nightjarHead === false
+			? line(
+					html`Its head commit is not Nightjar's, so Nightjar will not fix these checks by itself: it leaves the ${read.draft === false ? 'pull request' : 'draft'} to you.`
+				)
+			: html``;
+	const rows = failed.map(({ check, job, step }) => {
+		const where = [
+			...(job === '' ? [] : [html`Job ${escape(job)}`]),
+			...(step === '' ? [] : [html`Step ${escape(step)}`])
+		];
+		return html`<li><span>${escape(check)}</span>${where.length === 0 ? html`` : html`<span class="diwhere">${joinHtml(where, html` · `)}</span>`}</li>`;
+	});
+	return html`<section class="dfailed"><h3>Failed Pull checks${on}</h3>${theirs}<ul>${joinHtml(rows)}</ul></section>`;
 }
 
 // The stages a Feature moves through on its way to a merge. Waiting on you is none of them: a person's turn comes up in any stage, so the current one says it.

@@ -22,6 +22,7 @@ import {
 	conflictStep,
 	conflictTaken,
 	drawerIssues,
+	failedChecksHtml,
 	issuesSummary,
 	moveHeadline,
 	trackHtml
@@ -308,6 +309,23 @@ describe('the drawer of each Feature', () => {
 		expect(drawer).toContain('<h2 class="dt">');
 		expect(drawer).toContain('Shelved &#60;b&#62;</h2>');
 		expect(page(await read(t)).split('<div data-drawer="1">')).toHaveLength(2);
+	});
+});
+
+describe('the failed Pull checks', () => {
+	const failed = [{ check: 'lint', job: '', step: '' }];
+
+	it('draws nothing where no read has a failed check', () => {
+		expect(String(failedChecksHtml(undefined))).toBe('');
+		expect(String(failedChecksHtml({ failed: [] }))).toBe('');
+	});
+
+	it('leaves out a commit no read names, and calls a published pull request by that name', () => {
+		const said = String(failedChecksHtml({ failed, nightjarHead: false, draft: false }));
+		expect(said).not.toContain('on commit');
+		expect(said).toContain('it leaves the pull request to you');
+		// nor the sentence where the Code host could not tell whose the commit is
+		expect(String(failedChecksHtml({ failed }))).not.toContain('not Nightjar');
 	});
 });
 
