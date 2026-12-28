@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { asClause, endedLine, withEndedLine } from './ended-line.js';
-import { headline, STATE_WORDS } from './status-note.js';
+import { headline, STATE_WORDS, statusNoteText } from './status-note.js';
 
 const BODY = 'Nightjar built all of #1 One.\n\n## Built';
 
@@ -14,6 +14,22 @@ describe('endedLine', () => {
 		).toBe(
 			"Nightjar's build ended at `7ef6dbb`: its Review still asked for changes after 2 Review rounds."
 		);
+	});
+
+	it('names the commit as the Status note names it', () => {
+		const commit = 'd7c8d4c9f0a1';
+		const note = statusNoteText({
+			state: 'pull',
+			sentence: 'Nightjar built this issue into a draft pull request.',
+			commit,
+			tickets: [],
+			pull: null,
+			next: null,
+			earlier: [],
+			logbook: { feature: '1', session: null }
+		});
+		expect(endedLine(commit, 'it built this issue.')).toContain('at `d7c8d4c`: ');
+		expect(note).toContain('Written for `d7c8d4c`.');
 	});
 
 	it('opens with no state word', () => {

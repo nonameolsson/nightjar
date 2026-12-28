@@ -18,6 +18,8 @@ A Feature's folder there that git no longer knows as a worktree (its `.git` file
 
 One line per Session, with its outcome in words, its cost and its effort. Its `end` says how the Session ended: `done`, `failed`, `paused`, `stopped`, `questions` or `gaveUp`. A line written before `end` existed has none.
 
+Each line also holds a `fingerprint` of the setup its Session ran under. It names the model, the effort and Nightjar's version, with a hash of the Workflow and of each guidance file. Its `own` holds the model and effort `factory.json` gives the Review, the Preflight and the Verifier. [Measures](measures.md#see-whether-a-change-helped) compares the Builds before and after a change to it. A line written by an older Nightjar has none, and reads as unknown.
+
 A Quick round or a fix round resumes the Session it mends, and gets a line of its own with only what that round spent. Claude Code reports a resumed Session's whole cost so far, so Nightjar takes the round's own use from its result line (`model_usage_since_last_result`). With a Claude Code that does not give it, Nightjar subtracts what the Transcript last reported. A round's `--max-budget-usd` is the round's own.
 
 A ledger written before this counts each round's Session again. [`nightjar repair-ledger`](diagnose.md#repair-an-older-ledger-nightjar-repair-ledger) repairs it.

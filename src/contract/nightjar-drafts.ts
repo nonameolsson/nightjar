@@ -132,6 +132,32 @@ export const nightjarDraftsContract: readonly ContractCase<CodeHostHarness>[] = 
 	),
 
 	draftsCase(
+		"gives a failed check's annotations in its log tail, after its summary, each with its path, line, title and message",
+		async (subject) => {
+			const { drafts } = subject;
+			// a harness whose Code host reads no annotations offers none
+			if (drafts.annotated === undefined) return;
+			const pull = await subject.opened('factory/1-a');
+			const annotations = [
+				{ path: 'src/a.ts', line: 40, title: 'Unsafe sanitization', message: 'May hold <script.' },
+				{ path: 'src/b.ts', line: 7, title: 'Unused value', message: 'The value is never read.' }
+			];
+			await drafts.annotated(pull, { check: 'CodeQL', summary: '2 new alerts', annotations });
+			const { failed } = (await one(subject, pull)).checks;
+			assert.equal(failed.length, 1);
+			const tail = failed[0]?.logTail ?? '';
+			const first = tail.indexOf('src/a.ts:40');
+			assert.ok(tail.includes('2 new alerts'), `the summary:\n${tail}`);
+			assert.ok(tail.indexOf('2 new alerts') < first, `the summary comes first:\n${tail}`);
+			for (const a of annotations) {
+				for (const said of [`${a.path}:${String(a.line)}`, a.title, a.message]) {
+					assert.ok(tail.includes(said), `the log tail says ${said}:\n${tail}`);
+				}
+			}
+		}
+	),
+
+	draftsCase(
 		'says a person engaged once another account reviews or comments, and not for its own comments',
 		async (subject) => {
 			const pull = await subject.opened('factory/1-a');

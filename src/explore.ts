@@ -8,6 +8,7 @@ import type { Ready } from './checks.js';
 import { codingAgent, type CodingAgent, type ExploreOutcome } from './coding-agent.js';
 import { DEFAULT_EXPLORE, serveReadyMs } from './config.js';
 import { footer } from './footer.js';
+import { fingerprinter, type Fingerprinter, type FingerprintSetup } from './fingerprint.js';
 import type { Env } from './git.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { DAILY_LIMIT, localMidnightAfter, type LimitFacts } from './limit.js';
@@ -138,6 +139,8 @@ export interface ExploreDeps {
 	readonly newId: () => string;
 	readonly say: (line: string) => void;
 	readonly error: (line: string) => void;
+	// what the ledger line says the Session ran under
+	readonly fingerprint?: Fingerprinter;
 }
 
 // What the worktree came to before the Session: ready, or why no Session could run in it.
@@ -278,7 +281,9 @@ export async function exploreIssue(d: ExploreDeps, id: ItemId): Promise<ExploreE
 			});
 			const end = d.now();
 			const { reason: said, line } = ended(got);
+			const fingerprint = await d.fingerprint?.();
 			d.spend.record({
+				...(fingerprint === undefined ? {} : { fingerprint }),
 				at: end.toISOString(),
 				repo: d.repo,
 				feature: id,
@@ -345,6 +350,8 @@ export interface ExploreRun {
 	readonly portEnv: Readonly<Record<string, string>>;
 	readonly say: (line: string) => void;
 	readonly error: (line: string) => void;
+	// --model and --effort, which the ledger line's fingerprint names
+	readonly flags?: FingerprintSetup['flags'];
 }
 
 export function exploreDepsOf(ready: Ready, own: ExploreRun): ExploreDeps {
@@ -373,7 +380,14 @@ export function exploreDepsOf(ready: Ready, own: ExploreRun): ExploreDeps {
 		now: () => new Date(),
 		newId: () => randomUUID(),
 		say: own.say,
-		error: own.error
+		error: own.error,
+		fingerprint: fingerprinter({
+			root,
+			env: ready.env,
+			baseBranch: ready.baseBranch,
+			config,
+			...(own.flags === undefined ? {} : { flags: own.flags })
+		})
 	};
 }
 
@@ -425,6 +439,7 @@ export async function runExploreCommand(args: Args, ready: Ready): Promise<numbe
 			exploreDepsOf(ready, {
 				agent,
 				spend: fileSpend(ledgerPath(root)),
+				flags: args,
 				portEnv,
 				say,
 				error

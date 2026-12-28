@@ -88,6 +88,10 @@ export const openPullsContract: readonly ContractCase<CodeHostHarness>[] = [
 			const [a] = listed;
 			assert.ok(a !== undefined);
 			assert.ok(a.body.includes('Nightjar built all of #1 A.'), `the body:\n${a.body}`);
+			// optional, but a wrong one would have a Status note name a commit the branch is not at
+			if (a.headCommit !== undefined) {
+				assert.equal(a.headCommit, await subject.branch('factory/1-a'));
+			}
 		}
 	),
 

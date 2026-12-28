@@ -27,6 +27,7 @@ import {
 	LIMITS,
 	limitsOf,
 	payOwedWrites,
+	payRateLimit,
 	pullFixLimits,
 	type Deps,
 	type NoteWrite,
@@ -297,6 +298,79 @@ describe('the test repo', () => {
 					z.object({ argv: z.array(z.string()).optional() }).parse(JSON.parse(line)).argv ?? []
 			);
 		expect(started.filter((argv) => argv.includes('maintenance'))).toEqual([]);
+	});
+});
+
+describe('the fingerprint on the ledger', () => {
+	const fingerprint = { model: 'opus', effort: 'high', nightjar: '1.0.0' };
+	const flow: WorkflowConfig = { prompt: 'Write the failing test first.', steps: [] };
+
+	// the world's deps with a fingerprint, and each Workflow it was read for
+	const reading = (world: World) => {
+		const asked: unknown[] = [];
+		const read: Deps = {
+			...deps(world),
+			fingerprint: (workflow) => {
+				asked.push(workflow);
+				return Promise.resolve(fingerprint);
+			}
+		};
+		return { asked, read };
+	};
+	// Feature 1 picks the Workflow `w`
+	const onWorkflow = (world: World) => {
+		const feature = world.tracker.items.get('1');
+		if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+		return setup(world, { workflows: { w: flow } });
+	};
+	const carried = (lines: readonly Entry[]) => {
+		expect(lines.map((l) => l.fingerprint)).toEqual(lines.map(() => fingerprint));
+	};
+
+	it('is on every line a build writes, read once, for no Workflow where the Feature picks none', async () => {
+		const world = makeWorld();
+		const { asked, read } = reading(world);
+		await buildFeature(read, setup(world), '1');
+		expect(ledger(world).length).toBeGreaterThan(1);
+		carried(ledger(world));
+		expect(asked).toEqual([null]);
+	});
+
+	it('is read for the Workflow the Feature is built on', async () => {
+		const world = makeWorld();
+		const { asked, read } = reading(world);
+		await buildFeature(read, onWorkflow(world), '1');
+		expect(ledger(world).length).toBeGreaterThan(1);
+		carried(ledger(world));
+		expect(asked).toEqual([expect.objectContaining({ name: 'w', workflow: flow })]);
+	});
+
+	it.each([
+		['a Pull-check fix', fixPullChecks],
+		['a Conflict fix', fixConflicts]
+	])('is on the lines of %s, read for the Feature’s Workflow', async (_name, fix) => {
+		const world = makeWorld();
+		const s = onWorkflow(world);
+		await buildFeature(deps(world), s, '1');
+		const pull = world.host.pulls[0];
+		if (pull === undefined) throw new Error('no draft was opened');
+		if (fix === fixPullChecks) {
+			const failed = [{ check: 'CI / test', job: 'test', step: 'Run tests', logTail: 'red' }];
+			world.host.setChecks(pull, { pending: false, failed });
+		} else {
+			world.trees.moveBase('main', 'ticket-2.txt', 'from the base\n');
+			world.host.setConflict(pull, 'yes');
+		}
+		const [draft] = await world.host.nightjarDrafts();
+		if (draft === undefined) throw new Error('the Code host lists no draft');
+		const before = ledger(world).length;
+
+		const { asked, read } = reading(world);
+		await fix(read, s, { draft, feature: '1' });
+		const lines = ledger(world).slice(before);
+		expect(lines.length).toBeGreaterThan(0);
+		carried(lines);
+		expect(asked).toEqual([expect.objectContaining({ name: 'w', workflow: flow })]);
 	});
 });
 
@@ -7299,7 +7373,7 @@ describe('the Pull-check pass in --watch', () => {
 		const d = { ...deps(world), ...o.deps };
 		const stop = new AbortController();
 		const s = setup(world, o.setup);
-		const pass = pullChecksPass({ enabled: o.on ?? true }, world.host, (red) =>
+		const pass = pullChecksPass({ enabled: o.on ?? true }, d.codeHost, (red) =>
 			fixPullChecks(d, s, red)
 		);
 		return {
@@ -7344,6 +7418,39 @@ describe('the Pull-check pass in --watch', () => {
 		// then Feature 10, built as before
 		expect(rest.map((r) => r.kind)).toEqual(['build', 'review']);
 		expect(rest[0]).toMatchObject({ ticket: { id: '11' } });
+	});
+
+	it('fixes a draft code scanning turned red and reviewed, over GitHub, the Session given each alert', async () => {
+		const world = makeWorld();
+		const github = new FakeGitHub('o/r', 'ann');
+		const codeHost = new GitHubCodeHost('o/r', github.gh, () => Promise.resolve(ok('')));
+		// the in-memory worktrees read a branch's commits from the in-memory host, so a push reaches both
+		codeHost.push = async (folder, branch) => {
+			await world.host.push(folder, branch);
+			github.pushed(branch, `${folder}@${String(world.host.pushes.length)}`);
+		};
+		await buildFeature({ ...deps(world), codeHost }, setup(world), '1');
+		const pull = await codeHost.openPull('factory/1-one-escape');
+		if (pull === null) throw new Error('no draft was opened');
+		github.checkRun(pull.id, {
+			name: 'CodeQL',
+			conclusion: 'failure',
+			app: 'github-advanced-security',
+			output: { title: '1 new alert' },
+			annotations: [
+				{ path: 'src/marks.ts', line: 3, title: 'Unsafe', message: 'May hold <script.' }
+			]
+		});
+		github.review(pull.id, { login: 'github-advanced-security[bot]', body: '' });
+		world.asked.length = 0;
+
+		await queue(watch(world, { deps: { codeHost } }), false);
+
+		const fix = world.asked.find((r) => r.kind === 'fix');
+		expect(fix).toMatchObject({ of: { kind: 'pullChecks' }, round: 1 });
+		expect(fix?.kind === 'fix' ? fix.tail : '').toContain(
+			'src/marks.ts:3  Unsafe\nMay hold <script.'
+		);
 	});
 
 	describe("saves each failed Pull check's whole log for the fix, and offers the check reader for a log the report cut", () => {
@@ -19448,5 +19555,167 @@ describe('a Workflow’s model and effort', () => {
 		await buildFeature(deps(plain), onWorkflow(plain, {}), '1');
 		expect(body(plain)).not.toContain('## Workflow `w`');
 		expect(body(plain)).not.toContain("Built on the Workflow's");
+	});
+});
+
+describe('the commit a Status note names', () => {
+	const noted = (world: World) => world.tracker.note('1') ?? '';
+	// the fake worktree names a commit by how many the branch holds
+	const written = (commit: string) =>
+		`\n\nWritten for \`${commit}\`. If the pull request has a newer commit, some of this may already be settled.\n\n`;
+
+	it('is the head the branch ended on, on a Pull request note', async () => {
+		const world = makeWorld();
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(noted(world)).toContain('**Pull request**: ');
+		expect(noted(world)).toContain(written('2'));
+	});
+
+	it('is the head the branch ended on, on a Waiting on you note after a red check', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(noted(world)).toContain('**Waiting on you**');
+		expect(noted(world)).toContain(written('1'));
+	});
+
+	it('is the head the branch ended on, on a Paused note after a Ticket was built', async () => {
+		const world = makeWorld();
+		let builds = 0;
+		world.settle = (req) =>
+			req.kind === 'build' && (builds += 1) === 2
+				? { kind: 'paused', why: 'the limit', sessionId: 's', costUsd: 1 }
+				: undefined;
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(noted(world)).toContain('**Paused**');
+		expect(noted(world)).toContain(written('1'));
+	});
+
+	it('is the head the branch ended on, on a Stopped note after a Ticket was built', async () => {
+		const world = makeWorld();
+		let builds = 0;
+		world.settle = (req) =>
+			req.kind === 'build' && (builds += 1) === 2
+				? { kind: 'aborted', sessionId: 's', costUsd: 1 }
+				: undefined;
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(noted(world)).toContain('**Stopped**');
+		expect(noted(world)).toContain(written('1'));
+	});
+
+	it('is none on a hand-back before any commit', async () => {
+		const world = makeWorld();
+		const failing = { ...deps(world), runSetup: () => Promise.resolve({ ok: false, tail: 'no' }) };
+		await buildFeature(failing, setup(world, { setupCommand: 'make deps' }), '1');
+
+		expect(noted(world)).toContain('**Waiting on you**');
+		expect(noted(world)).not.toContain('Written for');
+	});
+
+	it('goes with a fault that escapes the build, for its hand-back’s note', async () => {
+		const world = makeWorld();
+		let builds = 0;
+		world.settle = (req) => {
+			if (req.kind === 'build' && (builds += 1) === 2) throw new Error('the disk is full');
+			return undefined;
+		};
+
+		await expect(buildFeature(deps(world), setup(world), '1')).rejects.toMatchObject({
+			commit: '1'
+		});
+	});
+
+	it('is the head the branch ended on, on the Paused note a Rate limit owed once it lifted', async () => {
+		const world = makeWorld();
+		let builds = 0;
+		world.settle = (req) => {
+			if (req.kind === 'build' && (builds += 1) === 2) throw new RateLimit("GitHub's rate limit");
+			return undefined;
+		};
+
+		const got = await buildFeature(deps(world), setup(world), '1');
+		if (got.kind !== 'paused' || got.owed === undefined) throw new Error('no pause owes a note');
+		await payRateLimit(deps(world), '1', got, got.owed, new Date(2026, 9, 30, 9, 45).toISOString());
+
+		expect(noted(world)).toContain('**Paused**');
+		expect(noted(world)).toContain(written('1'));
+	});
+
+	it('is the one a fix ended on whose push the Code host refused for a secret', async () => {
+		const world = makeWorld();
+		const { pull, draft } = await draftOf(world);
+		const failed = [{ check: 'CI / test', job: 'test', step: 'Run npm test', logTail: 'Error' }];
+		world.host.setChecks(pull, { pending: false, failed });
+		world.fixAgent = (req) => {
+			write(world, req.at.folder, 'ci.txt');
+			return { kind: 'fixed', summary: 'Fixed.', sessionId: req.resume, costUsd: 1 };
+		};
+		world.host.refusePushesForSecret = [{ file: 'ci/deploy.sh', line: 4 }];
+
+		const got = await fixPullChecks(deps(world), setup(world), {
+			feature: '1',
+			draft: { ...draft, checks: { pending: false, failed } }
+		});
+
+		expect(got).toMatchObject({ kind: 'diverged' });
+		expect(noted(world)).toContain('**Cause**: Secret found');
+		// the fix's commit stays on the branch here, after the two of the Tickets
+		expect(noted(world)).toContain(written('3'));
+	});
+
+	async function draftOf(world: World) {
+		await buildFeature(deps(world), setup(world), '1');
+		const pull = world.host.pulls[0];
+		if (pull === undefined) throw new Error('no draft was opened');
+		return {
+			pull,
+			draft: {
+				pull: { id: pull.id, url: pull.url },
+				branch: pull.head,
+				headCommit: '',
+				body: pull.body,
+				checks: pull.checks,
+				personEngaged: false
+			}
+		};
+	}
+
+	it('is the one a Pull-check fix that hands the Feature over ended on', async () => {
+		const world = makeWorld();
+		const { pull, draft } = await draftOf(world);
+		const failed = [{ check: 'CI / test', job: 'test', step: 'Run npm test', logTail: 'Error' }];
+		world.host.setChecks(pull, { pending: false, failed });
+		world.fixAgent = (req) => ({ kind: 'gaveUp', sessionId: req.resume, costUsd: 1 });
+
+		const got = await fixPullChecks(deps(world), setup(world), {
+			feature: '1',
+			draft: { ...draft, checks: { pending: false, failed } }
+		});
+
+		expect(got).toMatchObject({ kind: 'gaveUp' });
+		expect(noted(world)).toContain('**Waiting on you**');
+		expect(noted(world)).toContain(written('2'));
+	});
+
+	it('is the one a Conflict fix that hands the Feature over ended on', async () => {
+		const world = makeWorld();
+		const { pull, draft } = await draftOf(world);
+		world.trees.moveBase('main', 'ticket-2.txt', 'from the base\n');
+		world.host.setConflict(pull, 'yes');
+		const { limits } = setup(world);
+
+		const got = await fixConflicts(
+			deps(world),
+			setup(world, { limits: { ...limits, conflictFixRounds: 0 } }),
+			{ feature: '1', draft: { ...draft, conflicts: 'yes' as const } }
+		);
+
+		expect(got).toMatchObject({ kind: 'atLimit' });
+		expect(noted(world)).toContain('**Waiting on you**');
+		expect(noted(world)).toContain(written('2'));
 	});
 });

@@ -14,8 +14,15 @@
 .windows button:hover { color: var(--ink); }
 /* the picked period as the Table's chips show a pressed one, on Surface 3, with a Muted edge at least 3:1 on both fills in both schemes; no outline of its own, so the page focus ring shows on it */
 .windows button[aria-pressed="true"] { background: var(--surface-3); border-color: var(--muted); color: var(--ink); font-weight: 500; }
+/* the Since switch of the period on show: the changes to the setup found in it, as the Fleet's picks are drawn */
+.mpick { align-items: center; color: var(--muted); display: none; gap: var(--space-1_5); }
+#panels:not([data-window]) .mpick[data-window="30"], #panels[data-window="7"] .mpick[data-window="7"], #panels[data-window="30"] .mpick[data-window="30"], #panels[data-window="90"] .mpick[data-window="90"] { display: inline-flex; }
+.mpick select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font: inherit; max-width: 20rem; min-height: 24px; padding: var(--space-0_5) var(--space-1_5); }
 .mwin { display: none; }
 #panels:not([data-window]) .mwin[data-window="30"], #panels[data-window="7"] .mwin[data-window="7"], #panels[data-window="30"] .mwin[data-window="30"], #panels[data-window="90"] .mwin[data-window="90"] { display: grid; }
+/* a change picked in the Since switch stands in the period's place */
+#panels[data-compared] .mwin[data-window]:not([data-on]) { display: none; }
+#panels[data-compared] .mwin[data-on] { display: grid; }
 /* a window is one column of sections; from 900px the lead and Change first share a row, each its own washed region, the lead the wider */
 .mwin { column-gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
 .mwin > * { grid-column: 1 / -1; min-width: 0; }

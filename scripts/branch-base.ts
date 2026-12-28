@@ -1,4 +1,4 @@
-// What the branch checks (docs:check, changelog:check) share: the base a branch is compared with, and what it changed since.
+// What the branch checks (docs:check, changelog:check, inside:check) share: the base a branch is compared with, and what it changed since.
 import { execFileSync } from 'node:child_process';
 
 export interface Verdict {
