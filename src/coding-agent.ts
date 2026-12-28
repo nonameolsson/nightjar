@@ -412,7 +412,13 @@ export interface ExploreRequest {
 
 // How any Session can end besides its answer.
 export type Ended =
-	| { readonly kind: 'failed'; readonly why: string; readonly failure: Failure }
+	// `notResumed`: it was to resume a Session that could not be resumed, so its piece of work starts again from the beginning (docs/adr/0019)
+	| {
+			readonly kind: 'failed';
+			readonly why: string;
+			readonly failure: Failure;
+			readonly notResumed?: true;
+	  }
 	// a reason of the machine or the plan: the run goes on later, at `resetsAt` (epoch seconds) when the plan's usage limit gave one; `limit` says which limit it was, none for a pause that is no limit's (an API key in use, a failed login); `signedOut` when the Sessions' login failed to authenticate, which no wait mends
 	| {
 			readonly kind: 'paused';
@@ -689,8 +695,10 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				...ended
 			};
 		}
-		if (result.kind === 'stopped')
-			return { kind: 'failed', why: result.why, failure: result.failure, ...ended };
+		if (result.kind === 'stopped') {
+			const { why, failure, notResumed } = result;
+			return { kind: 'failed', why, failure, ...(notResumed ? { notResumed } : {}), ...ended };
+		}
 		const answer = read(result.output);
 		if (answer === null) {
 			return {

@@ -84,6 +84,7 @@ import { CHECK_OUTPUT } from './check.js';
 import { onTicket, TICKET_CHECK } from './ticket-check.js';
 import type { Choice, CodeHost, Feedback, Pull } from './code-host.js';
 import type { FakeLineThread } from './fakes/code-host.js';
+import { defined } from './fakes/defined.js';
 import { FOOTER } from './fakes/footer.js';
 import { endsWithFooter, footer, termLink, withoutTermLinks } from './footer.js';
 import { FakeTracker } from './fakes/tracker.js';
@@ -7799,6 +7800,29 @@ describe('the Pull-check pass in --watch', () => {
 			expect(world.host.pushes.filter((p) => p.branch === 'factory/1-one-escape')).toHaveLength(2);
 			expect(world.host.pulls[0]?.body).toContain('Pull checks');
 			expect(ledger(world).find((e) => e.step === 'pullChecks')?.session).toBe('fresh-1');
+		});
+
+		it('starts one too when Claude Code cannot resume it, giving nothing up', async () => {
+			const world = makeWorld();
+			await redDraft(world);
+			world.settle = (req) =>
+				req.kind === 'fix' && req.resume === 'session-2'
+					? {
+							kind: 'failed',
+							why: 'No conversation found',
+							failure: 'lasting',
+							notResumed: true,
+							sessionId: req.resume,
+							costUsd: 0
+						}
+					: undefined;
+			await queue(watch(world, { deps: fresh() }), false);
+
+			expect(askedOf(world, 'fix').map((f) => f.resume)).toEqual(['session-2', 'fresh-1']);
+			expect(world.trees.messages(tree())[0]).toMatch(
+				/\nFactory-Pull-Fix: 1\nFactory-Session: fresh-1$/
+			);
+			expect(world.tracker.signalsOf('1')).toEqual([]);
 		});
 
 		it("runs the check's own fix rounds in the new Session", async () => {
@@ -16844,6 +16868,61 @@ describe('a Session the usage limit cut off is resumed after the reset', () => {
 		expect(ticketCommitted(world, '2')).toBe(true);
 	});
 
+	// Claude Code refusing to resume a Session its folder still holds
+	const refused = (sessionId: string): Ending => ({
+		kind: 'failed',
+		why: 'claude exited with code 1 and no result: No conversation found',
+		failure: 'lasting',
+		notResumed: true,
+		sessionId,
+		costUsd: 0
+	});
+	const refusing = (world: World) => {
+		world.settle = (req) => ('cut' in req && req.cut !== undefined ? refused(req.cut) : undefined);
+	};
+	const notResumed: unknown = expect.stringContaining('was not resumed');
+
+	it('throws the work onto an attempt branch and builds the Ticket again when the resume fails', async () => {
+		const world = makeWorld();
+		await cutInBuild(world);
+		refusing(world);
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+
+		expect(askedOf(world, 'build').map((r) => [r.ticket.id, r.sessionId, r.cut])).toEqual([
+			['2', 'a-1', 'a-1'],
+			['2', 'b-1', undefined],
+			['3', 'b-2', undefined]
+		]);
+		// a build from the start, under the Ticket's whole cap
+		expect(askedOf(world, 'build')[1]?.budgetUsd).toBe(LIMITS.ticketUsd);
+		expect(world.trees.sides.get(attemptBranch('factory/1-one-escape', '2'))).toEqual([
+			'ticket-2.txt'
+		]);
+		expect(loggedOf(world, 'thrownAway')).toMatchObject([
+			{ ticket: '2', session: 'a-1', why: notResumed }
+		]);
+		expect(loggedOf(world, 'handed')).toEqual([]);
+		expect(ticketCommitted(world, '2')).toBe(true);
+	});
+
+	it('builds the Ticket again, once, when a fix round’s resume fails', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.settle = (req) => (req.kind === 'fix' ? refused(req.resume) : undefined);
+		await buildFeature(runOf(world, 'a'), setup(world), '1');
+
+		// the second time the red work is kept as after a round that gave up, so nothing loops
+		expect(askedOf(world, 'build').map((r) => [r.ticket.id, r.sessionId])).toEqual([
+			['2', 'a-1'],
+			['2', 'a-2']
+		]);
+		expect(askedOf(world, 'fix').map((r) => r.resume)).toEqual(['a-1', 'a-2']);
+		expect(world.trees.sides.get(attemptBranch('factory/1-one-escape', '2'))).toEqual([
+			'ticket-2.txt'
+		]);
+		expect(loggedOf(world, 'thrownAway')).toMatchObject([{ ticket: '2', why: notResumed }]);
+	});
+
 	it('throws the work away when the Ticket it was cut on is no longer the next to build', async () => {
 		const world = makeWorld();
 		await cutInBuild(world);
@@ -16881,6 +16960,62 @@ describe('a Session the usage limit cut off is resumed after the reset', () => {
 		expect(askedOf(world, 'step')).toMatchObject([{ sessionId: cutSession, cut: cutSession }]);
 		expect(world.trees.messages(tree())[0]).toContain('w/critique');
 		expect(left(world)).toEqual([]);
+	});
+
+	it('starts a Step, a Review round and a Feedback round again in a new Session when the resume fails, the cut work on an attempt branch', async () => {
+		const flow: WorkflowConfig = {
+			steps: [{ name: 'critique', prompt: '/critique', point: 'afterAllTickets' }]
+		};
+		for (const [kind, attempt] of [
+			['step', 'step'],
+			['reviewRound', 'reviewRound'],
+			['feedback', 'feedback']
+		] as const) {
+			const world = makeWorld();
+			const s = setup(world, { workflows: { w: flow } });
+			if (kind === 'step') {
+				const feature = world.tracker.items.get('1');
+				if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+			}
+			let reviews = 0;
+			if (kind === 'reviewRound') {
+				world.reviewAgent = (req) => reviewed(req, (reviews += 1) === 1 ? 'changes' : 'approve');
+			}
+			if (kind === 'feedback') {
+				await buildFeature(runOf(world, 'first'), s, '1');
+				const pull = defined(world.host.pulls[0], 'draft');
+				const body = 'Name it escapeHtml.';
+				world.host.give(pull, { kind: 'comment', author: 'ann', body, trusted: true });
+			}
+			world.settle = (req) => {
+				if (req.kind !== kind) return undefined;
+				write(world, req.at.folder, 'cut-off.txt');
+				return usageCut(req.sessionId);
+			};
+			await buildFeature(runOf(world, 'a'), s, '1');
+			expect(left(world), kind).toEqual(['cut-off.txt']);
+			world.settle = (req) => {
+				if (req.kind !== kind) return undefined;
+				if (req.cut !== undefined) return refused(req.cut);
+				write(world, req.at.folder, 'again.txt');
+				return undefined;
+			};
+			world.asked.length = 0;
+
+			await buildFeature(runOf(world, 'b'), s, '1');
+			const [cut, again, ...more] = askedOf(world, kind);
+			expect(cut?.cut, kind).toBe(cut?.sessionId);
+			expect(again, kind).toMatchObject({ sessionId: 'b-1' });
+			expect(again?.cut, kind).toBeUndefined();
+			expect(more, kind).toEqual([]);
+			expect(world.trees.sides.get(attemptBranch('factory/1-one-escape', attempt))).toEqual([
+				'cut-off.txt'
+			]);
+			expect(loggedOf(world, 'thrownAway'), kind).toMatchObject([
+				{ session: cut?.sessionId, why: notResumed }
+			]);
+			expect(world.trees.messages(tree())[0], kind).toContain('Factory-Session: b-1');
+		}
 	});
 
 	it('resumes a Review round the limit cut off, with no Review before it', async () => {

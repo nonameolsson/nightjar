@@ -68,7 +68,8 @@ echo '{"accessToken":"fake-azure-devops"}'`;
 // FAKE_CLAUDE_OUT_OF_REACH says out of reach. A session Nightjar starts in a folder whose path holds FAKE_CLAUDE_LIMITED_IN
 // meets the plan's usage limit, which resets at FAKE_CLAUDE_RESETS_AT (epoch seconds), and does nothing. With FAKE_CLAUDE_REFUSED, a
 // session's result line lists one refused Bash call, of that command (plain text: no quote or backslash), in its permission_denials. With FAKE_CLAUDE_EXPIRED, every session's login has expired: it says so on stderr, as Claude Code
-// does, and ends with an error result that names no reason.
+// does, and ends with an error result that names no reason. Where a spec made the folder projects/p in its config folder, it keeps each session there as Claude Code does
+// (the file holds the folder the session started in), and refuses to resume one that is not there, or not at the path given, or was started in another folder.
 const CLAUDE = String.raw`#!/bin/bash
 echo "$* [dir=$CLAUDE_CONFIG_DIR token=$CLAUDE_CODE_OAUTH_TOKEN]" >> "$FAKE_CLAUDE_CALLS"
 case "$*" in
@@ -96,7 +97,24 @@ case "$*" in
           echo '{"type":"result","subtype":"success","is_error":true,"total_cost_usd":0}'
           exit 1
         fi
-        if [ -n "$FAKE_CLAUDE_LIMITED_IN" ] && [[ "$PWD" == *"$FAKE_CLAUDE_LIMITED_IN"* ]]; then
+        kept="@{CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/p"
+        if [ -d "$kept" ]; then
+          before=""
+          for a in "$@"; do
+            case "$before $a" in
+              "--session-id "*) echo "$PWD" > "$kept/$a.jsonl"; break ;;
+              "--resume "*)
+                file="$kept/$a.jsonl"
+                if [[ "$a" == /* ]]; then file="$a"; fi
+                if [ ! -f "$file" ] || [ "$(<"$file")" != "$PWD" ]; then
+                  echo "No conversation found with session ID: $a" >&2; exit 1
+                fi
+                break ;;
+            esac
+            before="$a"
+          done
+        fi
+        if [ -n "$FAKE_CLAUDE_LIMITED_IN" ] &&[[ "$PWD" == *"$FAKE_CLAUDE_LIMITED_IN"* ]]; then
           echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":@{FAKE_CLAUDE_RESETS_AT:-0}}}"
           exit 0
         fi

@@ -862,6 +862,8 @@ const NO_ROUND = { round: null, rounds: null };
 // why work a person stopped was thrown away
 const STOPPED = 'stopped by a person';
 
+const NOT_RESUMED = 'Claude Code could not resume it';
+
 const haltWhy = (halt: Halt) => (halt.kind === 'paused' ? `paused: ${halt.why}` : STOPPED);
 
 // A build with no Go, which a trusted request for changes on the Feature's pull request started: its id, which the Feedback round's commit names.
@@ -2210,6 +2212,10 @@ class FeatureRun {
 	private ended: EndedByPerson | null = null;
 	// the Session a run before kept when the usage limit cut it off, which this build resumes in place of the Session it would start for that piece of work; null once taken, thrown away, or when there was none
 	private held: Cut | null = null;
+	// the Session `resuming` gave last, for a resume that fails
+	private resumed: Cut | null = null;
+	// the Tickets built again since a fix round could not resume their Session, each once a run
+	private readonly rebuilt = new Set<ItemId>();
 	// the Session the usage limit cut off in this run, kept for the next build, and its Ticket when it was a Ticket's
 	private kept: { readonly session: string; readonly ticket: ItemId | null } | null = null;
 
@@ -2423,6 +2429,7 @@ class FeatureRun {
 		const cut = this.held;
 		if (cut === null || !of(cut)) return null;
 		this.held = null;
+		this.resumed = cut;
 		await this.tree.writeCutNote(null);
 		this.note({
 			kind: 'sessionResumed',
@@ -2430,6 +2437,13 @@ class FeatureRun {
 			...(cut.ticket === null ? {} : { ticket: cut.ticket })
 		});
 		return cut;
+	}
+
+	// The Session `resuming` gave could not be resumed after all: it is dropped as one the build holds and will not resume, so its piece of work starts again.
+	private async notResumed(): Promise<void> {
+		this.held = this.resumed;
+		this.resumed = null;
+		await this.dropHeld(NOT_RESUMED);
 	}
 
 	// A held Session this build will not resume: what it left goes onto an attempt branch, which the Logbook names with why, and the piece of work runs again from its start if the build goes on. Answers the attempt branch, or null when the Session left nothing.
@@ -2579,6 +2593,7 @@ class FeatureRun {
 				}),
 			note: this.note,
 			resume: () => this.resuming((c) => c.work === 'feedback'),
+			notResumed: () => this.notResumed(),
 			keep: (state) => this.keepCut({ work: 'feedback', ticket: null, ...state }),
 			started: (round, retry) => this.noteFeedbackRound(round, retry),
 			...(this.started === undefined ? {} : { asked: this.started.asked }),
@@ -2830,6 +2845,7 @@ class FeatureRun {
 				const cut = await this.resuming((c) => c.work === 'step' && c.step?.key === key);
 				return cut?.step === undefined ? null : { ...cutState(cut), round: cut.step.round };
 			},
+			notResumed: () => this.notResumed(),
 			keep: (key, after, { round, ...state }) =>
 				this.keepCut({ work: 'step', ticket: after, ...state, step: { key, round } })
 		});
@@ -3116,7 +3132,9 @@ class FeatureRun {
 				return halt;
 			}
 			case 'failed': {
-				await this.handBackFailed(ticket, before, got);
+				// with nothing handed back, the Ticket is still the next to build
+				if (resumed !== null && got.notResumed === true) await this.notResumed();
+				else await this.handBackFailed(ticket, before, got);
 				return NEXT;
 			}
 			case 'questions': {
@@ -3660,6 +3678,14 @@ class FeatureRun {
 			of: { kind: 'build' as const, ...this.output },
 			...(o.resumed === undefined ? {} : { resumed: o.resumed })
 		});
+		// the work is red and its Session is lost, so the Ticket is built again, once: the build loop takes it next
+		if (checked.notResumed === true && !this.rebuilt.has(ticket.id)) {
+			this.rebuilt.add(ticket.id);
+			const said = `the Session of its fix round was not resumed: ${NOT_RESUMED}`;
+			await this.throwAway(before, ticket.id, said);
+			this.deps.say(`${hash(ticket.id)}: ${said}; building the Ticket again`);
+			return NEXT;
+		}
 		// a pause after a green check is the run's once the Ticket is committed
 		const proved =
 			checked.halt === undefined && checked.check.ok
@@ -5147,6 +5173,7 @@ class FeatureRun {
 					}),
 				note: this.note,
 				...(resumed === undefined ? {} : { resumed }),
+				notResumed: () => this.notResumed(),
 				keep: (state) =>
 					this.keepCut({
 						work: 'reviewRound',
@@ -6333,8 +6360,14 @@ async function pullFixRound(
 		case 'paused':
 		case 'aborted':
 			return r.halted(got);
-		case 'failed':
-			return r.gaveUp(got.why, usd);
+		case 'failed': {
+			if (o.session.kind !== 'resume' || got.notResumed !== true) return r.gaveUp(got.why, usd);
+			// as where this machine lacks the head commit's Session
+			deps.say(
+				`${hash(feature.id)}: Session ${o.session.id} was not resumed: ${NOT_RESUMED}, starting a new one`
+			);
+			return pullFixRound(deps, setup, { ...o, session: { kind: 'fresh', id: deps.newId() } });
+		}
 		case 'gaveUp':
 			return r.gaveUp('the Session could not fix the Pull checks', usd);
 	}

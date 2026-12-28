@@ -10,11 +10,13 @@ import { memorySpend } from './fakes/spend.js';
 import {
 	heldSession,
 	overageOf,
+	resumedAcross,
+	resumeName,
 	runSession,
 	sessionArgs,
-	sessionExists,
 	readingsOf,
 	settle,
+	transcriptOf,
 	warningsOf,
 	type SessionRequest,
 	type SessionResult
@@ -570,6 +572,24 @@ describe('settle', () => {
 		});
 	});
 
+	it("takes a resumed run's figures as its own when a model's tokens are below what the Session had used, as on a login that did not carry its cost over", () => {
+		const model = {
+			model: SONNET,
+			inputTokens: 2,
+			outputTokens: 40,
+			cacheReadTokens: 100,
+			cacheWriteTokens: 50,
+			costUsd: 0.04845
+		};
+		// more dollars than before, on fewer tokens read from the cache
+		const modelUsage = { [SONNET]: { ...used(0.06, 60), cacheReadInputTokens: 0 } };
+		const line = result({ total_cost_usd: 0.06, modelUsage });
+		expect(settle(line, false, { costUsd: 0.04845, models: [model] })).toMatchObject({
+			costUsd: 0.06,
+			models: [{ model: SONNET, outputTokens: 60, costUsd: 0.06 }]
+		});
+	});
+
 	it('counts only its own run in a resumed Session that stopped at its budget', () => {
 		const line = result({ ...withoutSince(runs[1]), subtype: 'error_max_budget_usd' });
 		expect(settle(line, false, { costUsd: 0.00242, models: [] })).toMatchObject({
@@ -778,14 +798,19 @@ describe('runSession', () => {
 		['says what each run used since the last result', (run: (typeof runs)[number]) => run],
 		['says only what the whole Session used', withoutSince]
 	])(
-		'records each dollar of a Session it resumes twice once, when Claude Code %s',
+		'records each dollar of a Session it resumes twice once, the second time on another login, when Claude Code %s',
 		async (_, line) => {
 			const log = join(dir, '.factory', 'logs', 's-1.jsonl');
+			const resumes: Partial<SessionRequest>[] = [
+				{},
+				{ resume: 's-1' },
+				{ resume: 's-1', transcript: join(dir, '.claude-work', 'projects', 'p', 's-1.jsonl') }
+			];
 			const spend = memorySpend();
 			const morning = new Date(2026, 9, 30, 8);
 			for (const [i, run] of runs.entries()) {
 				const command = fake([init(), result(line(run))]);
-				const req = request({ cwd: dir, log, ...(i === 0 ? {} : { resume: 's-1' }) });
+				const req = request({ cwd: dir, log, ...resumes[i] });
 				const got = await runSession(req, command);
 				if (got.kind !== 'done') throw new Error(`run ${String(i + 1)} did not finish`);
 				spend.record({
@@ -859,6 +884,39 @@ describe('runSession', () => {
 		expect(got).toMatchObject({ kind: 'stopped', failure: 'passing' });
 	});
 
+	describe('a resume', () => {
+		const words = { type: 'assistant', message: { model: SONNET, content: [] } };
+		const apiError = { type: 'assistant', message: { model: '<synthetic>', content: [] } };
+		const broken = result({ is_error: true, subtype: 'error_during_execution' });
+		const resume = (command: string, over: Partial<SessionRequest> = { resume: 's-1' }) =>
+			runSession(request({ cwd: dir, log: join(dir, 'run.jsonl'), ...over }), command);
+
+		it('that fails before the agent says anything says the Session could not be resumed', async () => {
+			expect(await resume(fake([init(), broken]))).toMatchObject({ notResumed: true });
+			// Claude Code's own line for an API error is not the agent's
+			expect(await resume(fake([init(), apiError, broken]))).toMatchObject({ notResumed: true });
+		});
+
+		it('that fails later, on a passing fault or in a new Session says no such thing', async () => {
+			expect(await resume(fake([init(), words, broken]))).not.toHaveProperty('notResumed');
+			const passing = result({ is_error: true, result: 'API Error: 529 Overloaded' });
+			expect(await resume(fake([init(), passing]))).not.toHaveProperty('notResumed');
+			expect(await resume(fake([init(), broken]), {})).not.toHaveProperty('notResumed');
+		});
+
+		it('is not taken for a passing fault by a number in the path Claude Code repeats', async () => {
+			const transcript = '/home/ann/.claude-work/projects/-w-512-one-escape/s-1.jsonl';
+			const path = join(dir, 'claude');
+			writeFileSync(path, `#!/bin/sh\necho 'No conversation found: ${transcript}' >&2\nexit 1\n`);
+			chmodSync(path, 0o755);
+			expect(await resume(path, { resume: 's-1', transcript })).toMatchObject({
+				failure: 'lasting',
+				notResumed: true,
+				why: 'claude exited with code 1 and no result: No conversation found: s-1'
+			});
+		});
+	});
+
 	it('settles as signed out when claude says on stderr that it failed to authenticate', async () => {
 		const path = join(dir, 'claude');
 		const line = JSON.stringify(result({ is_error: true, total_cost_usd: 0 }));
@@ -902,41 +960,79 @@ describe('runSession', () => {
 	});
 });
 
-describe('sessionExists', () => {
+describe('a Session one of several logins keeps', () => {
 	let home: string;
+	let own: string;
+	let work: string;
 	beforeEach(() => {
 		home = mkdtempSync(join(tmpdir(), 'nightjar-sessions-'));
+		own = join(home, '.claude');
+		work = join(home, '.claude-work');
 	});
 	afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-	const keep = (project: string, id: string, config = '.claude') => {
-		const folder = join(home, config, 'projects', project);
+	const keep = (config: string, project: string, id: string) => {
+		const folder = join(config, 'projects', project);
 		mkdirSync(folder, { recursive: true });
-		writeFileSync(join(folder, `${id}.jsonl`), '{}\n');
+		const file = join(folder, `${id}.jsonl`);
+		writeFileSync(file, '{}\n');
+		return file;
 	};
 
-	it('finds a Session Claude Code keeps under any project', () => {
-		keep('-w-1-one-escape', 's-1');
-		expect(sessionExists('s-1', {}, home)).toBe(true);
+	it('is found under any project of any of the folders', () => {
+		const file = keep(work, '-w-1-one-escape', 's-1');
+		expect(transcriptOf('s-1', [work])).toBe(file);
+		expect(transcriptOf('s-1', [own, work])).toBe(file);
 	});
 
-	it('finds none that was made on another machine', () => {
-		keep('-w-1-one-escape', 's-1');
-		expect(sessionExists('s-2', {}, home)).toBe(false);
-		expect(sessionExists('s-1', {}, join(home, 'other'))).toBe(false);
+	it('is not found when it was made on another machine, or by a login not looked at', () => {
+		keep(work, '-w-1-one-escape', 's-1');
+		expect(transcriptOf('s-2', [own, work])).toBeNull();
+		expect(transcriptOf('s-1', [own])).toBeNull();
 	});
 
-	it("reads Claude Code's own config folder when the environment names one", () => {
-		keep('-w', 's-1', 'elsewhere');
-		expect(sessionExists('s-1', { CLAUDE_CONFIG_DIR: join(home, 'elsewhere') }, home)).toBe(true);
-		expect(sessionExists('s-1', {}, home)).toBe(false);
+	it('is looked up only by a plain id, in every folder, as a trailer is text a person can write', () => {
+		for (const config of [own, work]) {
+			keep(config, '-w', 's-1');
+			writeFileSync(join(config, 'secret.jsonl'), '{}\n');
+		}
+		expect(transcriptOf('../../secret', [own, work])).toBeNull();
+		expect(transcriptOf('', [own, work])).toBeNull();
+		expect(resumeName('../../secret', own, [work])).toBeNull();
 	});
 
-	it('looks up only a plain id, as a trailer is text a person can write', () => {
-		keep('-w', 's-1');
-		writeFileSync(join(home, '.claude', 'secret.jsonl'), '{}\n');
-		expect(sessionExists('../../secret', {}, home)).toBe(false);
-		expect(sessionExists('', {}, home)).toBe(false);
+	it('is resumed by its id on the login that keeps it, and by its path on another', () => {
+		const file = keep(work, '-w', 's-1');
+		expect(resumeName('s-1', work, [own, work])).toBe('s-1');
+		expect(resumeName('s-1', own, [own, work])).toBe(file);
+		expect(resumeName('s-2', own, [own, work])).toBeNull();
+	});
+
+	// what `--resume` is given for a Session on the login of `config`, looked up over both logins
+	const resumed = async (config: string, over: Partial<SessionRequest> = { resume: 's-1' }) => {
+		let given: SessionRequest | undefined;
+		const session = resumedAcross(
+			(req) => {
+				given = req;
+				return Promise.resolve({ kind: 'signed-out', sessionId: req.sessionId });
+			},
+			[own, work]
+		);
+		await session(request({ env: { CLAUDE_CONFIG_DIR: config }, ...over }));
+		const args = sessionArgs(defined(given, 'request'));
+		return args[args.indexOf('--resume') + 1];
+	};
+
+	it('is resumed each time by what the login that runs it needs, whichever that is', async () => {
+		const file = keep(work, '-w', 's-1');
+		expect(await resumed(own)).toBe(file);
+		// Claude Code went on writing in the same file, so the next resume there needs the path again
+		expect(await resumed(own)).toBe(file);
+		expect(await resumed(work)).toBe('s-1');
+	});
+
+	it('is asked for by its id when no login keeps it', async () => {
+		expect(await resumed(own)).toBe('s-1');
 	});
 });
 

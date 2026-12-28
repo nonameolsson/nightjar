@@ -165,6 +165,26 @@ describe('fixUntilGreen', () => {
 		});
 	});
 
+	it('ends with the check red when the Session cannot be resumed, and says so', async () => {
+		const { world, ctx, notes } = await fixing({ checks: [lint(1)] });
+		world.fixAgent = (req) => ({
+			kind: 'failed',
+			why: 'No conversation found',
+			failure: 'lasting',
+			notResumed: true,
+			sessionId: req.resume,
+			costUsd: 0
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({
+			check: { ok: false, tail: 'lint: 1 problems' },
+			spent: 0,
+			rounds: 1,
+			notResumed: true
+		});
+		// no limit ended the rounds
+		expect(notes.map((n) => n.kind)).not.toContain('fixStopped');
+	});
+
 	it('ends when what is left of the cap cannot pay for another round', async () => {
 		const { world, ctx } = await fixing({ checks: [lint(2), lint(1)] });
 		world.fixAgent = (req) => ({

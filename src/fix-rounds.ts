@@ -428,6 +428,8 @@ export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd
 	let rounds = o.resumed?.rounds ?? 0;
 	// the limit that ended them with the check red, when one did
 	let cause: FixStop['cause'] | undefined;
+	// set when a round's Session could not be resumed, which ends them too
+	let lost: Pick<FixEnd, 'notResumed'> = {};
 	// the Base failures of the branch's base commit, once known, pass a check red only on them
 	const judge = new BaseJudge(ctx, o);
 	const passed = (on: CheckResult): FixEnd => ({
@@ -570,6 +572,7 @@ export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd
 				halt: { kind: 'aborted' }
 			};
 		}
+		if (got.kind === 'failed' && got.notResumed === true) lost = { notResumed: true };
 		if (got.kind !== 'fixed') break;
 		summaries.push(got.summary);
 		assumptions.push(...(got.assumptions ?? []));
@@ -598,7 +601,7 @@ export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd
 	}
 	const own = judge.ownFailures(check);
 	if (cause === undefined)
-		return { check, spent, summaries, assumptions, rounds, quickRounds, ...own };
+		return { check, spent, summaries, assumptions, rounds, quickRounds, ...own, ...lost };
 	// the limit that ended the rounds is one value, told alike to the Logbook here and, through the end, to the draft and the Status note
 	const stop: FixStop = { cause, rounds, limit: limits.fixRounds, spent, cap: o.cap };
 	ctx.note({

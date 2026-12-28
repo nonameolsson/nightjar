@@ -75,6 +75,7 @@ A run picks its login once, as it starts, and every Session uses it. When that l
 
 - **A signed-out login is a warning.** `doctor` and a run refuse only when no login in the pool is signed in.
 - **Two logins on one account count as one.** Nightjar uses the first, and says so in `doctor` and as a run starts. The same email in two organizations is two accounts.
+- **A Session goes on under another login.** Claude Code keeps each Session in the folder of the login that started it. Nightjar looks for it in the folder of every login in the pool, so keep a login in the list while its work is unfinished. A Session that cannot be resumed [starts its work again](learn/spending-and-waiting.md#the-usage-limit-what-your-claude-plan-allows).
 - **A saved token is not in the pool.** If you only have a token from `claude setup-token`, sign a profile in to that account first. A run on the pool does not use `CLAUDE_CODE_OAUTH_TOKEN` or the Keychain's token.
 - **A flag wins.** [`--profile`](reference/cli.md#nightjar-build) uses the one login it names, and [`--use-api-key`](reference/cli.md#nightjar-build) your API key. Both ignore the pool.
 

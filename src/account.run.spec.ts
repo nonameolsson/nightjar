@@ -200,6 +200,45 @@ describe('a run with a Login pool', () => {
 		expect(sessions()).toEqual([`${folder('twin')} `]);
 	});
 
+	it('goes on with a Session cut off on one login on whichever login runs next, by its transcript’s path, in its worktree and its fix round too', async () => {
+		addProfile(m, 'work', GLOBEX);
+		addProfile(m, 'personal', ACME);
+		addProfile(m, 'third', { email: 'ann@third.example', organization: 'Initech' });
+		// each stand-in claude keeps its Sessions, and refuses one it cannot find or that started in another folder
+		for (const name of ['work', 'personal', 'third']) {
+			mkdirSync(join(folder(name), 'projects', 'p'), { recursive: true });
+		}
+		// red until a second Session of the Ticket has added its line, so one fix round runs
+		const check = 'test "$(wc -l < built.txt)" -ge 2';
+		m.writeConfig({
+			tracker: { type: 'github', repo: 'o/r' },
+			codeHost: { type: 'github', repo: 'o/r' },
+			check,
+			allowedCommands: ['true']
+		});
+		git(m.root, 'commit', '-q', '-am', 'check');
+		git(m.root, 'push', '-q', 'origin', 'main');
+		const limit = { FAKE_CLAUDE_LIMIT: String(RESETS_AT) };
+
+		pool('work', 'personal', 'third');
+		expect(await run(['1'], limit)).toBe(1);
+		pool('personal', 'third', 'work');
+		expect(await run(['1'], limit)).toBe(1);
+		pool('third', 'work', 'personal');
+		expect(await run(['1'])).toBe(0);
+
+		const calls = m.calls('claude').matchAll(/--resume (\S+)[^]*?\[dir=(\S*) token=/g);
+		const [cut = ''] = readdirSync(join(folder('work'), 'projects', 'p'));
+		const transcript = join(folder('work'), 'projects', 'p', cut);
+		expect([...calls].map(([, name, dir]) => [dir, name])).toEqual([
+			[folder('personal'), transcript],
+			// the cut Session again, then its fix round
+			[folder('third'), transcript],
+			[folder('third'), transcript]
+		]);
+		expect(JSON.stringify(github.calls)).not.toMatch(/ann@|Globex|Initech/);
+	});
+
 	it('is ignored under --profile, which runs the one login it names', async () => {
 		addProfile(m, 'work', GLOBEX);
 		addProfile(m, 'personal', ACME);

@@ -63,6 +63,48 @@ describe('copyCommandForFeature', () => {
 		expect(copyCommandForFeature(root, '1', 's-1', {}, home)).toBe(copyCommand(folder, 's-1'));
 	});
 
+	describe('with a Login pool', () => {
+		const pooled = (home: string, config: string) => {
+			mkdirSync(join(home, '.config', 'nightjar'), { recursive: true });
+			writeFileSync(join(home, '.config', 'nightjar', 'config.json'), config);
+			const project = join(home, '.claude-work', 'projects', 'p');
+			mkdirSync(project, { recursive: true });
+			writeFileSync(join(project, 's-1.jsonl'), '');
+			return join(project, 's-1.jsonl');
+		};
+		const POOL = JSON.stringify({ profiles: ['default', 'work'] });
+
+		it("gives the transcript's path for a Session another login of the pool keeps", () => {
+			const { home, root, folder } = setup();
+			mkdirSync(folder, { recursive: true });
+			const file = pooled(home, POOL);
+			expect(copyCommandForFeature(root, '1', 's-1', {}, home)).toBe(
+				`cd ${folder} && claude --resume ${file} --fork-session --permission-mode plan`
+			);
+			expect(copyCommandForFeature(root, '1', 's-2', {}, home)).toBeNull();
+			expect(copyCommandForFeature(root, '1', '../p/s-1', {}, home)).toBeNull();
+		});
+
+		it("gives the id for a Session the terminal's own login keeps", () => {
+			const { home, root, folder } = setup();
+			mkdirSync(folder, { recursive: true });
+			pooled(home, POOL);
+			keep(home, 's-3');
+			expect(copyCommandForFeature(root, '1', 's-3', {}, home)).toBe(copyCommand(folder, 's-3'));
+			const work = { CLAUDE_CONFIG_DIR: join(home, '.claude-work') };
+			expect(copyCommandForFeature(root, '1', 's-1', work, home)).toBe(copyCommand(folder, 's-1'));
+		});
+
+		it('looks at no other login with no pool, or settings that do not read', () => {
+			const { home, root, folder } = setup();
+			mkdirSync(folder, { recursive: true });
+			for (const config of ['{}', '{"profile":"work"}', 'not json']) {
+				pooled(home, config);
+				expect(copyCommandForFeature(root, '1', 's-1', {}, home)).toBeNull();
+			}
+		});
+	});
+
 	it('offers nothing without the worktree or without Claude Code having the Session', () => {
 		const { home, root, folder } = setup();
 		keep(home, 's-1');

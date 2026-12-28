@@ -746,6 +746,42 @@ describe('feedbackRound', () => {
 			expect(h.discards).toEqual([]);
 		});
 
+		it('gives way to a new Session, which answers it all, when it cannot be resumed', async () => {
+			const h = await harness();
+			const id = h.give();
+			const summaries = ['Started on the rename.'];
+			const asked: (string | undefined)[] = [];
+			let dropped = 0;
+			const end = await h.run({
+				resume: () =>
+					Promise.resolve({ session: 's-cut', spent: 0.4, rounds: 0, quickRounds: 0, summaries }),
+				notResumed: () => {
+					dropped += 1;
+					return Promise.resolve();
+				},
+				codingAgent: {
+					feedback: (req) => {
+						asked.push(req.cut);
+						if (req.cut === undefined) return Promise.resolve(answersAll(req));
+						return Promise.resolve<FeedbackOutcome>({
+							kind: 'failed',
+							sessionId: req.sessionId,
+							costUsd: 0,
+							why: 'No conversation found',
+							failure: 'lasting',
+							notResumed: true
+						});
+					}
+				}
+			});
+			expect(end.kind).toBe('answered');
+			expect(asked).toEqual(['s-cut', undefined]);
+			expect(dropped).toBe(1);
+			expect(h.commits).toEqual([
+				{ ids: [id], summary: 'Renamed it.', session: 's-1', asked: undefined }
+			]);
+		});
+
 		it('is kept again when the resumed Session is paused on a limit that cuts nothing', async () => {
 			const h = await harness();
 			h.give();

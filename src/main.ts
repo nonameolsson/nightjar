@@ -85,7 +85,7 @@ import { spendOver } from './spend.js';
 import { leavesRoom, liveSettings, watchSettings } from './live-settings.js';
 import { rereadPersonConfig } from './person-config.js';
 import { liftOverage, liftReserve, reservedSession } from './reserve.js';
-import { heldSession, runSession, sessionExists, type Session } from './session.js';
+import { heldSession, resumedAcross, runSession, transcriptOf, type Session } from './session.js';
 import { LOGBOOK_USAGE, runLogbookCommand } from './logbook-command.js';
 import { DIAGNOSE_USAGE, runDiagnoseCommand } from './diagnose-command.js';
 import { REPAIR_LEDGER_USAGE, runRepairLedgerCommand } from './repair-ledger-command.js';
@@ -99,7 +99,7 @@ import { runUpgradeCommand, UPGRADE_USAGE } from './upgrade-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
-import { billedWords, tokenFingerprint } from './account.js';
+import { billedWords, configFolder, tokenFingerprint } from './account.js';
 import { firstSignedIn, poolWarnings } from './login-pool.js';
 import { ownSharedWarning, pauseTeller } from './profiles.js';
 import { shellQuote } from './session-copy.js';
@@ -564,11 +564,17 @@ async function runBuild(
 		lift();
 		status.settingsRead(shownSettings());
 	});
+	// every login of the pool, a signed-out one too, may keep a Session this run resumes
+	const loginFolders = [
+		configFolder(ready.env),
+		...(ready.loginPool ?? []).map((login) => login.folder)
+	];
+	const onAnyLogin = resumedAcross(runSession, loginFolders);
 	// A Session's cap counts as spent against dailyUsd from its start until it ends, so the Sessions in the other Slots, in any repo, cannot together pass the day's limit; one that does not fit beside them waits until one of them ends.
 	// Whether a Session may spend past the plan is settled as it starts, after any wait for room, and holds until it ends.
 	const spending: Session = heldSession(
 		(req) =>
-			runSession(
+			onAnyLogin(
 				settings.inForce().useOverage === true
 					? { ...req, useOverage: true, onOverage: status.overageRead }
 					: req
@@ -684,7 +690,7 @@ async function runBuild(
 			now: clock,
 			sleep: wait,
 			newId: () => randomUUID(),
-			sessionExists: (id) => sessionExists(id, ready.env),
+			sessionExists: (id) => transcriptOf(id, loginFolders) !== null,
 			say: runSay,
 			status,
 			// --watch tries a paused Feature again after the person's pause (PAUSE_MS by default), which its Status note gives as the time it is paused until

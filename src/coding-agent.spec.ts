@@ -1,5 +1,8 @@
 // The Coding agent module over a fake Session: the request each kind of work sends, and how each Session's end reads.
-import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { defined } from './fakes/defined.js';
 import { z } from 'zod';
 import { withAnswerLimits } from './answer-limits.js';
@@ -23,6 +26,7 @@ import {
 	type SurveyRequest
 } from './coding-agent.js';
 import {
+	resumedAcross,
 	sessionArgs,
 	type Session,
 	type SessionRequest,
@@ -2505,6 +2509,42 @@ const kinds: [string, Call, string][] = [
 	["a Review round's fix round", (agent) => agent.fix(fixRequest({ kind: 'reviewRound' })), 's-1']
 ];
 
+describe('a round that resumes a Session another login of the pool started', () => {
+	let home: string;
+	beforeEach(() => {
+		home = mkdtempSync(join(tmpdir(), 'nightjar-logins-'));
+	});
+	afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+	it.each<[string, Call]>([
+		['a build cut off', (agent) => agent.build({ ...buildRequest(), cut: 's-1' })],
+		['a fix round', (agent) => agent.fix(fixRequest())],
+		[
+			'a Proof round',
+			(agent) => agent.fix({ ...fixRequest(), proof: { files: ['src/a.spec.ts'] } })
+		],
+		[
+			'a Review round cut off',
+			(agent) => agent.reviewRound({ ...reviewRoundRequest(), sessionId: 's-1', cut: 's-1' })
+		],
+		["a Review round's fix round", (agent) => agent.fix(fixRequest({ kind: 'reviewRound' }))]
+	])('gives the path of its transcript: %s', async (_name, call) => {
+		const project = join(home, '.claude-work', 'projects', '-w-1-one-escape');
+		mkdirSync(project, { recursive: true });
+		writeFileSync(join(project, 's-1.jsonl'), '{}\n');
+		const { sent, session } = fakeSession(done({}));
+		const folders = [join(home, '.claude'), join(home, '.claude-work')];
+		const resumedBy = async (config: string) => {
+			const env = { ...SETUP.env, CLAUDE_CONFIG_DIR: join(home, config) };
+			await call(codingAgent({ ...SETUP, env }, resumedAcross(session, folders)));
+			const args = sessionArgs(defined(sent.at(-1), 'request'));
+			return args[args.indexOf('--resume') + 1];
+		};
+		expect(await resumedBy('.claude')).toBe(join(project, 's-1.jsonl'));
+		expect(await resumedBy('.claude-work')).toBe('s-1');
+	});
+});
+
 const pullChecksFix = (fresh: boolean): FixRequest => ({
 	...fixRequest({
 		kind: 'pullChecks',
@@ -2575,6 +2615,13 @@ describe.each(kinds)('how %s ends besides its answer', (_name, call, sessionId) 
 			sessionId,
 			costUsd: 15.2
 		});
+	});
+
+	it('says that the Session it resumes could not be resumed', async () => {
+		const stopped = { kind: 'stopped', costUsd: 0, why: 'no such Session' } as const;
+		const settled: Settled = { ...stopped, failure: 'lasting', notResumed: true };
+		expect(await ended(settled)).toMatchObject({ kind: 'failed', notResumed: true });
+		expect(await ended({ ...stopped, failure: 'lasting' })).not.toHaveProperty('notResumed');
 	});
 
 	// three hours before the reset these specs give

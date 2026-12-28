@@ -49,6 +49,8 @@ export interface ReviewRoundContext {
 	readonly note: Note;
 	// the round's Session a run before kept when the usage limit cut it off, which goes on in place of a new one; none for a new round
 	readonly resumed?: CutState;
+	// puts what that Session left onto an attempt branch when it could not be resumed; the round then starts again in a new one
+	readonly notResumed?: () => Promise<void>;
 	// keeps the round's Session the usage limit cut off, with the work it left in the worktree, for the next build to resume
 	readonly keep?: (state: CutState) => Promise<void>;
 }
@@ -171,8 +173,13 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 			});
 		case 'aborted':
 			return halted(got);
-		case 'failed':
-			return failed(got.why);
+		case 'failed': {
+			if (resumed === null || got.notResumed !== true || ctx.notResumed === undefined)
+				return failed(got.why);
+			await ctx.notResumed();
+			const { resumed: _lost, ...fresh } = ctx;
+			return reviewRound(fresh);
+		}
 		case 'blocked':
 			return failed(`it reports itself blocked: ${got.blocker}`);
 		case 'fixed':

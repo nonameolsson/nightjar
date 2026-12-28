@@ -52,7 +52,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 ## Sessions and money
 
 - `src/session-runner.ts` runs one piece of work's Session, with another Try after a passing fault. Everything that starts a Session in a build goes through it.
-- `src/session.ts` is one headless `claude -p`. A resumed Session reports its whole cost, so this module works out the run's own. `src/session-cap.ts` says what each kind may cost.
+- `src/session.ts` is one headless `claude -p`. A resumed Session reports its whole cost, so this module works out the run's own. It finds a Session in the folder of any login of the Login pool, and resumes one another login started by its transcript's path. `src/session-cap.ts` says what each kind may cost.
 - `src/prompt.ts` holds the prompts and answer schemas. `src/answer-limits.ts` puts a schema's length limits into words, as Claude Code ends a Session whose answer stays too long.
 - `src/spend.ts` holds a reservation for each running Session's cap, so two Slots never spend the same dollars. `src/ledger.ts` writes the ledger, and `src/ledger-repair.ts` mends one from an old version.
 - `src/limit.ts` reads usage limits and words a Pause. `src/login-pause.ts` shares it between runs on one Claude account and holds the rule for whose Pause holds a run, `src/pause-account.ts` words whose limit it is and how to go on with another account, for this machine only, `src/cut.ts` lets the next build resume the Session it cut off, and `src/reserve.ts` keeps the person's share. ADR 0019, ADR 0075.
