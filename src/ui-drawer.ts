@@ -103,17 +103,18 @@ export function handBackLine(back: HandBack | undefined): string | null {
 // The longest line of a recorded reason a step says whole
 const REASON_MAX = 160;
 
-// Why the build stopped, as it recorded it: the first line, and the whole, often a raw log, folded under it when that line does not hold it all
-export function reasonHtml(why: string, id: string, lead = ''): Html {
+// Why the build stopped, as it recorded it: the first line, and the whole, often a raw log, folded under it when that line does not hold it all. `open` is the factory's: the whole stands open instead, in a box that scrolls once it is long (factory.css), which the keyboard reaches.
+export function reasonHtml(why: string, id: string, lead = '', open = false): Html {
 	const raw = why.trim();
 	if (raw === '') return html``;
-	const head = raw.split('\n')[0]?.trim() ?? '';
+	const first = raw.split('\n')[0] ?? '';
+	const head = first.trim();
 	const cut = head.length > REASON_MAX ? `${head.slice(0, REASON_MAX - 1).trimEnd()}…` : head;
-	const whole =
-		cut === raw
-			? html``
-			: html`<details class="raw" data-key="drawer-why-${escape(id)}"><summary>Full reason</summary><p>${escape(raw)}</p></details>`;
-	return html`<p class="cause">${escape(lead)}${withCode(cut)}</p>${whole}`;
+	if (cut === raw) return html`<p class="cause">${escape(lead)}${withCode(raw)}</p>`;
+	// the lines under the first are a log's, so a backtick in them is no mark of code
+	if (open)
+		return html`<div class="cause whole" id="why-${escape(id)}" tabindex="0" role="region" aria-label="Why the build stopped">${escape(lead)}${withCode(first)}${escape(raw.slice(first.length))}</div>`;
+	return html`<p class="cause">${escape(lead)}${withCode(cut)}</p><details class="raw" data-key="drawer-why-${escape(id)}"><summary>Full reason</summary><p>${escape(raw)}</p></details>`;
 }
 
 // What a step's words are made from, besides the step: the hand-back's Open issues, its pull request, and what the person did since
@@ -180,6 +181,12 @@ function tripwireStep(step: HandBackStep, at: StepAt): DrawerStep | null {
 	const state = stepState(step, at.open, at.go);
 	// in the drawer a kept file needs no reason any more: its step says who kept it, so the step still open stands out
 	const settled = state === 'done' && at.inPlace === undefined;
+	const post = at.go.tripwire;
+	// what a press on a file's buttons did, or why it was refused, which the page's script writes beside that file (src/browser/tripwire.ts)
+	const told = (f: string) =>
+		post === undefined
+			? html``
+			: html`<p class="lb-said" role="status" data-call-said="${escape(post)}" data-file="${escape(f)}"></p>`;
 	const file = (f: string) => {
 		const href = at.pull === undefined ? null : fileDiffHref(at.pull, f);
 		const change =
@@ -188,12 +195,11 @@ function tripwireStep(step: HandBackStep, at: StepAt): DrawerStep | null {
 				: html` <a class="ext" href="${escape(href)}" ${EXTERNAL} data-place="pull">See the change${many ? html` to <code>${escape(f)}</code>` : html`<span class="sr"> to ${escape(f)}</span>`}</a>`;
 		const tripwire = (step.tripwires ?? []).find((t) => t.file === f);
 		const shown = tripwire === undefined ? html`` : (at.inPlace?.change(tripwire) ?? html``);
-		return html`<div class="dfile">${line(html`${many ? html`<code>${escape(f)}</code>` : settled ? '' : 'The branch changes a guarded file that neither the Feature nor any of its Tickets names.'}${change}`)}${shown}${callHtml(f, at.go)}</div>`;
+		return html`<div class="dfile">${line(html`${many ? html`<code>${escape(f)}</code>` : settled ? '' : 'The branch changes a guarded file that neither the Feature nor any of its Tickets names.'}${change}`)}${shown}${callHtml(f, at.go)}${told(f)}</div>`;
 	};
-	const post = at.go.tripwire;
 	const end =
 		post !== undefined
-			? html`<p class="lb-said" role="status" data-call-said="${escape(post)}"></p>`
+			? html``
 			: line(
 					html`Undo the change on the branch if you do not want it, or name the file in the Feature, which lifts its Tripwire.`
 				);

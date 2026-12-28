@@ -1,23 +1,38 @@
-// The calls on a Tripwire of the Feature page and the drawer (`callHtml` in src/ui-logbook-map.ts, docs/adr/0066): a press of Keep this change or Undo it posts `{ file, call }` to the page's own server, which records it in the Feature's Logbook as the person's; the step's line then says what the call did, or why it was not made. The push that follows draws the step again with the call; what the last press said is put back on each redraw (`head-drawn`, and `callShow` from the drawer's script), and on the factory it is put in the next drawing before that is swapped in.
-let callTold: { text: string; ok: boolean; post: string } | null = null;
+// The calls on a Tripwire of the Feature page, the drawer and the factory (`callHtml` in src/ui-logbook-map.ts, docs/adr/0066): a press of Keep this change or Undo it posts `{ file, call }` to the page's own server, which records it in the Feature's Logbook as the person's; the line beside the file then says what the call did, or why it was not made. The push that follows draws the step again with the call; what the last press on each file said is put back on each redraw (`head-drawn`, and `callShow` from the drawer's script), and on the factory it is put in the next drawing before that is swapped in.
+interface CallTold {
+	readonly text: string;
+	readonly ok: boolean;
+	readonly post: string;
+	readonly file: string;
+}
+// what the last press on each file said, the latest press last
+let callsTold: readonly CallTold[] = [];
 let callBusy = false;
 
-// said beside the call's own Feature: the drawer's line names where its calls post, as the page holds more than one Feature's; the Feature page's names none
-function callTell(text: string, ok: boolean, post: string, root: ParentNode = document): void {
-	callTold = { text, ok, post };
-	for (const said of root.querySelectorAll<HTMLElement>('[data-call-said]')) {
-		if (said.dataset.callSaid && said.dataset.callSaid !== post) continue;
-		if (said.textContent !== text) said.textContent = text;
-		said.dataset.ok = String(ok);
-	}
-}
+// The drawer's line and the factory's name the file they stand beside, and where its calls post, as the page holds more than one Feature's. The Feature page has one line for every file, which names neither and says what the last press did.
+const callToldFor = ({ dataset }: HTMLElement): CallTold | undefined =>
+	callsTold.findLast(
+		({ post, file }) =>
+			(!dataset.callSaid || dataset.callSaid === post) &&
+			(dataset.file === undefined || dataset.file === file)
+	);
 
 // the buttons say they are off while a call is saved, and are not disabled, which would take the focus of the one pressed
 function callShow(root: ParentNode = document): void {
 	for (const b of root.querySelectorAll('button[data-tripwire-call]'))
 		if (callBusy) b.setAttribute('aria-disabled', 'true');
 		else b.removeAttribute('aria-disabled');
-	if (callTold !== null) callTell(callTold.text, callTold.ok, callTold.post, root);
+	for (const line of root.querySelectorAll<HTMLElement>('[data-call-said]')) {
+		const told = callToldFor(line);
+		if (told === undefined) continue;
+		if (line.textContent !== told.text) line.textContent = told.text;
+		line.dataset.ok = String(told.ok);
+	}
+}
+
+function callTell(told: CallTold): void {
+	callsTold = [...callsTold.filter((t) => t.post !== told.post || t.file !== told.file), told];
+	callShow();
 }
 
 // a field of the server's JSON answer, or nothing
@@ -30,9 +45,11 @@ function callField(body: unknown, name: string): string {
 async function callPost(button: HTMLButtonElement): Promise<void> {
 	const { tripwireCall: call, file, post } = button.dataset;
 	if (call === undefined || file === undefined || post === undefined) return;
+	const tell = (text: string, ok: boolean) => {
+		callTell({ text, ok, post, file });
+	};
 	callBusy = true;
-	callShow();
-	callTell('Saving…', true, post);
+	tell('Saving…', true);
 	try {
 		const res = await fetch(post, {
 			method: 'POST',
@@ -40,18 +57,16 @@ async function callPost(button: HTMLButtonElement): Promise<void> {
 			body: JSON.stringify({ file, call })
 		});
 		const body: unknown = await res.json().catch(() => null);
-		callTell(
+		tell(
 			res.ok
 				? `${file}: ${callField(body, 'said')}`
 				: `Could not save the call on ${file}: ${callField(body, 'why') || `the page answered ${String(res.status)}`}`,
-			res.ok,
-			post
+			res.ok
 		);
 	} catch {
-		callTell(
+		tell(
 			`Could not save the call on ${file}: the page did not answer. Is \`nightjar ui\` still running?`,
-			false,
-			post
+			false
 		);
 	}
 	callBusy = false;

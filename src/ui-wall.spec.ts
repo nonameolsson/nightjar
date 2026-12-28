@@ -187,6 +187,12 @@ describe('the wall', () => {
 		]);
 	});
 
+	it('calls every group quiet but Your move and Building, whatever it holds', () => {
+		const quiet = (w: ReturnType<typeof wall>) => w.groups.filter((g) => g.quiet).map((g) => g.key);
+		for (const w of [wall({}), wall({ shelf: many(14), merged: many(1, 500) })])
+			expect(quiet(w)).toEqual(['pull', 'queue', 'shelf', 'merged']);
+	});
+
 	it('counts the Features the Tracker left out of its Shelf list', () => {
 		const shelf = group(wall({ shelf: many(20), shelfTotal: 200 }), 'shelf');
 		expect(shelf).toMatchObject({ count: 200, shown: 12 });
@@ -213,6 +219,19 @@ describe('the wall', () => {
 			moves: 0,
 			gap: 'Could not read them'
 		});
+	});
+
+	it('says that a Tracker cannot list what waits, with what else Your move may lack', () => {
+		const cannot = 'The list of what waits on you is not available from this Tracker.';
+		const lacks = (some: Partial<WallFeatures>, gap: string | null = null) =>
+			wallOf(features({ trackerCannotList: true, ...some }), { ...READ, gap });
+		expect(lacks({})).toMatchObject({ none: false, moves: 0, gap: cannot });
+		expect(lacks({}, 'Could not read them').gap).toBe(`${cannot} Could not read them`);
+		// what the page knows of without the list is still counted
+		expect(lacks({ waiting: many(1) })).toMatchObject({ moves: 1, gap: cannot });
+		// a list not read yet is not one the Tracker cannot give
+		expect(lacks({ waitingRead: false }).gap).toBeNull();
+		expect(wall({}).gap).toBeNull();
 	});
 
 	it('knows no count for a list that is not read, and says whether it will be', () => {

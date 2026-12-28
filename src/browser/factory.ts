@@ -36,6 +36,11 @@
 	};
 
 	const phone = matchMedia('(max-width: 760px)');
+	// a phone has a quiet group's windows and its "and N more" off the wall (factory.css), so none of them can take the focus
+	const offWall = (el: Element) =>
+		phone.matches && el.matches('[data-quiet] .fy-win, [data-quiet] .fy-more');
+	const nameOver = (el: Element) =>
+		document.getElementById(`name-${el.closest<HTMLElement>('[data-group]')?.dataset.group ?? ''}`);
 	// What this entry of the browser's history is to a phone, which shows the list and the open Feature each on a screen of its own: `list`, the wall and the list, whose address names no Feature; `over`, a Feature with that list one step back; null, a Feature with none. It is kept in the entry, so a reload and a turn of the phone find it again. A wider window shows both, and only keeps it.
 	type Seat = 'list' | 'over' | null;
 	const opensOne = (query: string) => {
@@ -91,13 +96,45 @@
 		seat = 'over';
 		setAddress(at, true);
 	};
+	// How long a stream that failed may stay silent before the head says that the page lost `nightjar ui`, and to a screen reader once. The line outlives a press, which asks for another stream, and goes at the next message of any.
+	const LOST_MS = 2000;
+	let heard = new Date();
+	let silence: ReturnType<typeof setTimeout> | undefined;
+	const lose = () => {
+		const line = document.getElementById('fy-lost');
+		if (line === null) return;
+		const time = line.querySelector('time');
+		time?.setAttribute('datetime', heard.toISOString());
+		if (time) time.textContent = clock(heard.toISOString());
+		line.hidden = false;
+		say(line.textContent);
+	};
+	const hear = () => {
+		heard = new Date();
+		clearTimeout(silence);
+		silence = undefined;
+		const line = document.getElementById('fy-lost');
+		if (line === null || line.hidden) return;
+		line.hidden = true;
+		if (said?.textContent === line.textContent) said.textContent = '';
+	};
 	const listen = (query: string) => {
 		at = query;
 		stream?.close();
-		stream = new EventSource(events + query);
-		stream.onmessage = (e: MessageEvent<string>) => {
+		const source = new EventSource(events + query);
+		stream = source;
+		source.onmessage = (e: MessageEvent<string>) => {
+			hear();
 			const drawn: unknown = JSON.parse(e.data);
 			if (typeof drawn === 'string') draw(drawn);
+		};
+		source.onerror = () => {
+			silence ??= setTimeout(lose, LOST_MS);
+			// the browser asks again by itself, but not after an answer that is no stream, as a proxy before a stopped `nightjar ui` gives
+			if (source.readyState !== EventSource.CLOSED) return;
+			setTimeout(() => {
+				if (stream === source) listen(at);
+			}, LOST_MS);
 		};
 	};
 	// an address that left something open to the page (which Feature opens first) is made to name it, so an event, a reload and Back all keep it
@@ -122,7 +159,7 @@
 	let told = false;
 	// the Features the person gave the Go to that a read of the Tracker from before it still has in Your move, so none of them opens as the next
 	const settled = new Set<string>();
-	// the next Feature was asked for by a settled one, so focus goes to its heading
+	// the Feature that opens next was asked for by a settled one or by the keyboard, so focus goes to its heading
 	let arriving = false;
 	const waits = (id: string) => document.getElementById(`win-${id}`)?.dataset.window === 'yours';
 	const didWords = (d: Did) => d.before + d.named + d.after;
@@ -224,16 +261,22 @@
 		Array.from(
 			pane()?.querySelectorAll<HTMLElement>('a[href], button, summary, input, textarea') ?? []
 		);
-	// The focus after a drawing: the same element wherever it went, else the control in its place in the same open Feature. A window gone from the wall leaves it on its group's name, a row gone from the list on the list.
+	// The focus after a drawing: the same element wherever it went, else the control in its place in the same open Feature. A window gone from the wall leaves it on its group's name, one that moved to a group a phone shows as a count on that group's name, a row gone from the list on the list.
 	const focusBack = (
 		was: Element | null,
 		place: number,
 		group: string | undefined,
 		same: boolean
 	) => {
-		if (was === null || (was.isConnected && was === document.activeElement)) return;
+		if (was === null) return;
+		const now = was.id === '' ? null : document.getElementById(was.id);
+		if (now !== null && offWall(now)) {
+			nameOver(now)?.focus({ preventScroll: true });
+			return;
+		}
+		if (was.isConnected && was === document.activeElement) return;
 		const back =
-			(was.id === '' ? null : document.getElementById(was.id)) ??
+			now ??
 			(place >= 0
 				? ((same ? controls()[place] : undefined) ?? pane())
 				: was.id.startsWith('row-')
@@ -352,11 +395,13 @@
 		return next.innerHTML;
 	};
 
+	// how much of the open Feature, or of the list, must stand over the window's foot for a press to leave the wall where it is: room for its heading and the line under it
+	const IN_SIGHT = 160;
 	// brings what a press opened into sight where the wall fills the screen; a phone has it alone, so focus goes there too
 	const reveal = (what: 'open' | 'list') => {
 		const el = document.getElementById(what);
 		if (el === null || (what === 'open' && listAlone())) return;
-		if (!phone.matches && el.getBoundingClientRect().top <= innerHeight - 240) return;
+		if (!phone.matches && el.getBoundingClientRect().top <= innerHeight - IN_SIGHT) return;
 		// a phone's screen starts at its top, with the bar and the way back in sight
 		if (phone.matches && what === 'open') scrollTo(0, 0);
 		else el.scrollIntoView({ block: 'start' });
@@ -381,9 +426,10 @@
 			return;
 		}
 		const open = pane()?.dataset.open ?? '';
-		const back =
-			(pressed.feature === open ? document.getElementById(pressed.id) : null) ??
-			document.getElementById(`row-${open}`);
+		const from = pressed.feature === open ? document.getElementById(pressed.id) : null;
+		const row = document.getElementById(`row-${open}`);
+		// its window may have moved to a group this phone shows as a count
+		const back = from !== null && offWall(from) ? (row ?? nameOver(from)) : (from ?? row);
 		scrollTo(0, listTop);
 		(back ?? document.getElementById('list'))?.focus({ preventScroll: true });
 		back?.scrollIntoView({ block: 'nearest' });
@@ -520,6 +566,8 @@
 		stepped = false;
 		const opens = link.matches('.fy-win, .fy-row, .fy-open a');
 		reveals = opens ? 'open' : 'list';
+		// Enter's click, and the one Enter in the search makes, count no press of a pointer
+		arriving = opens && e.detail === 0;
 		if (opens && seat === 'list') {
 			const feature = new URLSearchParams(link.search).get('feature') ?? '';
 			pressed = { id: link.id, feature };
@@ -563,11 +611,13 @@
 		if (phone.matches && !list) reveals = 'open';
 		listen(to);
 	});
-	// A turned phone or a resized window changes only which of the two is in sight: nothing is drawn again, so the open Feature, a pick and the focus stay
+	// A turned phone or a resized window changes only which of the two is in sight: nothing is drawn again, so the open Feature, a pick and the focus stay. Focus on a window that a phone has no room for goes to its group's name
 	phone.addEventListener('change', () => {
 		// the Menu's pages stand in the bar of a wider window
 		const pages = document.getElementById('fy-pages');
 		if (!phone.matches && pages?.matches(':popover-open')) pages.hidePopover();
+		const held = document.activeElement;
+		if (held !== null && offWall(held)) nameOver(held)?.focus({ preventScroll: true });
 		seatOver();
 		rename();
 		showScreen(true);
@@ -612,6 +662,7 @@
 	factory.addEventListener('input', (e) => {
 		const field = search();
 		if (field === null || e.target !== field) return;
+		arriving = false;
 		opensFirst = false;
 		clearTimeout(finding);
 		finding = setTimeout(() => {
@@ -648,10 +699,10 @@
 		if (row === undefined) return;
 		mark(row);
 		row.focus();
+		arriving = false;
 		clearTimeout(stepping);
 		stepping = setTimeout(() => {
 			stepping = undefined;
-			arriving = false;
 			stepped = true;
 			if (!phone.matches && seat === 'list') seat = null;
 			if (phone.matches) reveals = 'open';
