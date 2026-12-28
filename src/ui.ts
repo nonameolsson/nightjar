@@ -1122,7 +1122,7 @@ const pullNumberHtml = (url: string): Html => {
 const CHANGES_REQUESTED = 'changes requested: give the Go';
 
 // The facts of an open pull request, each as its markup and in plain words (`short`, the Table's, names changes asked for without the step, which its tooltip keeps), what stands in the way first: a conflict, red Pull checks, changes asked for, Pull checks running, green ones, then draft or published. Each fact has a mark of its own shape as well as its hue (factMark), so no hue alone tells them apart; the mark and the word of draft or published differ in shape as well as in hue
-// `conflicts`: the Feature's Conflict work, which the conflict mark says in its tooltip; a Pull request row gives it
+// `conflicts`: the Feature's Conflict work, which the conflict mark says in its tooltip; a Pull request row (the Board's and Done today's), the Overview and the Table give it
 function pullBits(
 	lines: PullLines | undefined,
 	short = false,

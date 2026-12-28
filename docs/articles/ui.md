@@ -211,11 +211,12 @@ A pull request's **Conflict work** is what its [Conflict fixes](learn/talk-back.
 - **The cost** is all they spent, the fix rounds of their checks too. A Conflict fix still running adds its cost when it ends, unless it goes on from one that paused.
 - **Gave up** counts those that could not resolve the conflicts. It is left out when none did.
 
-You see it in three places:
+You see it in these places:
 
 - **The drawer**, on a line under the build.
 - **The [Feature's Logbook page](logbook.md)**, under its title.
-- **A Pull request row's conflict mark.** Point at it.
+- **The conflict mark** of a pull request on the Board and the Overview. Point at the mark.
+- **The same mark in the Table and Done today**, while the next move is Nightjar's. When the move is yours, those two show no mark.
 
 No line shows when no Conflict fix ran. For the pull requests and files that conflict most, see [Measures](measures.md#which-pull-requests-and-files-conflict-most).
 

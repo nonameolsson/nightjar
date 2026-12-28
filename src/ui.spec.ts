@@ -10327,7 +10327,7 @@ describe('the Conflict work of a pull request', () => {
 		});
 
 	// #5's draft, which conflicts with its base
-	async function conflicting() {
+	async function conflicting(checksRunning = false) {
 		const host = new FakeCodeHost();
 		const pull = await host.createDraft({
 			title: 'Feature 5',
@@ -10336,6 +10336,7 @@ describe('the Conflict work of a pull request', () => {
 			body: `Nightjar built #5.\n\n${featureMarker('5')}`
 		});
 		host.setConflict(pull, 'yes');
+		if (checksRunning) host.setChecks(pull, { pending: true, failed: [] });
 		const watch = watchPulls({
 			root,
 			codeHost: () => Promise.resolve(host),
@@ -10373,15 +10374,20 @@ describe('the Conflict work of a pull request', () => {
 			undefined,
 			pullsView(root, known, at)
 		);
+		const between = (from: string, to: string) => page.split(from)[1]?.split(to)[0] ?? '';
 		return {
 			page,
+			// each view apart, as more than one draws the conflict mark
+			row: between('<div class="board">', '<div class="table">'),
+			table: between('<div class="table">', '<div class="overview">'),
+			overview: between('<div class="overview">', '<div class="fleet">'),
 			drawer:
 				page.split('<div class="drawers" hidden>')[1]?.split('<div data-drawer="5">')[1] ?? '',
 			logbook: logbookPage(readLogbook(root, '5'), view())
 		};
 	};
 
-	it('is said in the drawer and on the Logbook page, and in the tooltip of the row’s conflict mark', async () => {
+	it('is said in the drawer and on the Logbook page, and in the tooltip of the conflict mark on the Pull request row and the Overview', async () => {
 		const known = await conflicting();
 		spent(250, 'c1', 1);
 		// the check's fix round resumes the fix's Session
@@ -10397,12 +10403,23 @@ describe('the Conflict work of a pull request', () => {
 		const got = await drawn(known);
 		expect(got.drawer).toContain(`Conflict work: ${line}</p>`);
 		expect(got.logbook).toContain(`Conflict work: ${line}</p>`);
-		expect(got.page).toContain(`<span class="pf cf" title="${line}">`);
+		expect(got.row).toContain(`<span class="pf cf" title="${line}">`);
+		expect(got.overview).toContain(`<span class="pf cf" title="${line}">`);
+	});
+
+	it('is in the tooltip of the Table’s conflict mark, which it draws while the next move is Nightjar’s', async () => {
+		status(true).doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		const known = await conflicting(true);
+		spent(250, 'c1', 1);
+		fixed(249, 1, 'pushed', 'c1');
+		const got = await drawn(known);
+		expect(got.table).toContain('<span class="pf cf" title="1 Conflict fix, $1.00">');
 	});
 
 	it('has no line and no tooltip with no Conflict fix', async () => {
 		const got = await drawn(await conflicting());
-		expect(got.page).toContain('<span class="pf cf">');
+		expect(got.row).toContain('<span class="pf cf">');
+		expect(got.overview).toContain('<span class="pf cf">');
 		expect(got.page).not.toContain('Conflict work');
 		expect(got.logbook).not.toContain('Conflict work');
 	});
