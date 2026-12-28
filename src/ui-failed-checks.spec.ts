@@ -163,6 +163,20 @@ describe('the failed Pull checks of an open draft', () => {
 		expect(said).not.toContain('CI / test');
 	});
 
+	it('lists them on both where another machine opened it after the one the Logbook records', async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, [BUILT]);
+		host.setChecks(pull, { pending: false, failed: [failed()] });
+		fileLogbook(root).write({
+			at: new Date(at.getTime() + 1000).toISOString(),
+			feature: '1',
+			kind: 'pullOpened',
+			url: 'https://code.example/pull/7',
+			created: true
+		});
+		expect(await both(host)).toContain('CI / test');
+	});
+
 	it('escapes the names of the check, the job and the step', async () => {
 		const host = new FakeCodeHost();
 		const pull = await drafted(host, [BUILT]);

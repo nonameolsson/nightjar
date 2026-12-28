@@ -6175,19 +6175,10 @@ export function logbookMain(
 			: html``;
 	const list = joinHtml([items, live]);
 	const parts = partsOf(book, doing, fixRounds);
-	// the open pull request the Feature's latest Build opened, as the Code host's last read has it
-	// or, where no Build of the Feature is known, the pull request its Logbook last records opening
-	const pullUrl =
-		view.latest?.get(book.feature)?.pullUrl ??
-		book.items
-			.flatMap((i) => (i.kind === 'decision' && i.entry.kind === 'pullOpened' ? [i.entry.url] : []))
-			.at(-1);
-	const read = pullUrl == null ? undefined : code?.cache?.open.find((o) => o.url === pullUrl);
-	// a Feature built on another machine has neither, and its open pull request is found by the Feature it names
+	// the failed checks are those of the pull request the drawer lists them for, which another machine may have opened since the Logbook's
+	const stands = pullFacts(code, historiesOf(view)).get(book.feature);
 	const failing = failedChecksHtml(
-		pullUrl == null
-			? code?.cache?.open.find((o) => o.mine === true && o.feature === book.feature)
-			: read
+		stands?.state === 'open' ? code?.cache?.open.find((o) => o.url === stands.url) : undefined
 	);
 	// with nothing recorded and nothing building, a count of nothing says no more than the note
 	const head =
@@ -6204,6 +6195,14 @@ export function logbookMain(
 	}
 	const entries: EntriesHtml = (part, key) =>
 		joinHtml(part.map(({ item, at }) => itemHtml(item, `${key}-${String(at)}`)));
+	// the open pull request the Feature's latest Build opened, as the Code host's last read has it
+	// or, where no Build of the Feature is known, the pull request its Logbook last records opening
+	const pullUrl =
+		view.latest?.get(book.feature)?.pullUrl ??
+		book.items
+			.flatMap((i) => (i.kind === 'decision' && i.entry.kind === 'pullOpened' ? [i.entry.url] : []))
+			.at(-1);
+	const read = pullUrl == null ? undefined : code?.cache?.open.find((o) => o.url === pullUrl);
 	const draftRead: DraftRead | null =
 		read === undefined
 			? null
