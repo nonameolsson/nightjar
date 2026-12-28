@@ -1062,6 +1062,25 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		return { world, branch, reopen, moveBase };
 	};
 
+	it('counts no change to a file that stands as the base has it now, though the branch was cut before the base wrote it', async () => {
+		const { world, reopen, moveBase } = await forked();
+		const line = '// eslint-disable-next-line\n';
+		moveBase('seed.txt', 'grown\n');
+		moveBase('copied.ts', line);
+		moveBase('differs.ts', 'from the base\n');
+		// one the branch leaves as it was cut is the base's change, not the branch's
+		moveBase('base.txt', 'from the base\n');
+		const tree = await reopen();
+		world.write(tree, 'seed.txt', 'grown\n');
+		world.write(tree, 'copied.ts', line);
+		world.write(tree, 'differs.ts', line);
+		await tree.commitTicket('3', 'Copy it', 'Done.', 's2');
+
+		const { changed, added } = await tree.branchChanges();
+		expect(changed.map((c) => c.file)).toEqual(['differs.ts', 'shared.txt']);
+		expect(added.map((l) => l.file)).toEqual(['differs.ts', 'shared.txt']);
+	});
+
 	it('merges a base that wrote the same file differently, naming the conflicting file and not the others', async () => {
 		const { world, reopen, moveBase } = await forked();
 		moveBase('base.txt', 'from the base\n');
