@@ -160,6 +160,7 @@ export async function preflight(ctx: PreflightContext): Promise<PreflightEnd> {
 		building: (session, attempt) => ctx.building(session, attempt),
 		outcome: wordedOf,
 		log: ctx.log,
+		again: () => undefined,
 		...(ctx.retrying === undefined ? {} : { retrying: ctx.retrying })
 	});
 	const { answer: got } = ran;

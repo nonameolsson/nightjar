@@ -7825,6 +7825,40 @@ describe('the Pull-check pass in --watch', () => {
 			expect(world.tracker.signalsOf('1')).toEqual([]);
 		});
 
+		it('starts one more, once, when a new Session could not be resumed on another login, and keeps what each left off the branch', async () => {
+			for (const times of [2, 3]) {
+				const world = makeWorld();
+				await redDraft(world);
+				let tried = 0;
+				world.settle = (req) => {
+					if (req.kind !== 'fix' || (tried += 1) > times) return undefined;
+					write(world, req.at.folder, `lost-${String(tried)}.txt`);
+					return {
+						kind: 'failed',
+						why: 'No conversation found',
+						failure: 'lasting',
+						notResumed: true,
+						sessionId: req.resume,
+						costUsd: 0
+					};
+				};
+				await queue(watch(world, { deps: fresh() }), false);
+
+				expect(
+					askedOf(world, 'fix')
+						.slice(0, 3)
+						.map((f) => f.resume)
+				).toEqual(['session-2', 'fresh-1', 'fresh-2']);
+				expect(loggedOf(world, 'thrownAway').map((e) => e.session)).toEqual(
+					['session-2', 'fresh-1', 'fresh-2'].slice(0, times)
+				);
+				for (const n of [1, 2, 3]) expect(has(world, `lost-${String(n)}.txt`)).toBe(false);
+				expect(world.trees.subjects(tree())[0] === 'Fix the Pull checks, round 1').toBe(
+					times === 2
+				);
+			}
+		});
+
 		it("runs the check's own fix rounds in the new Session", async () => {
 			const world = makeWorld();
 			await redDraft(world);
@@ -9435,6 +9469,55 @@ describe('the Conflict fix in --watch', () => {
 			expect(pushesOf(world)).toBe(1);
 			expect(world.tracker.signalsOf('1')).toEqual(['human']);
 		});
+	});
+
+	// the first `times` Sessions leave a file and move to the next login of the Login pool, where Claude Code cannot resume them
+	const lostOnMove = (world: World, times: number) => {
+		const { conflictsAgent } = world;
+		let tried = 0;
+		world.conflictsAgent = (req) => {
+			tried += 1;
+			if (tried > times) return conflictsAgent(req);
+			write(world, req.at.folder, `lost-${String(tried)}.txt`);
+			return {
+				kind: 'failed',
+				why: 'No conversation found',
+				failure: 'lasting',
+				notResumed: true,
+				sessionId: req.sessionId,
+				costUsd: 0
+			};
+		};
+	};
+
+	it('starts again in a new Session on the base merged again when its own could not be resumed on another login, the work it left on the attempt branch', async () => {
+		const world = makeWorld();
+		await conflictingDraft(world);
+		lostOnMove(world, 1);
+		const waited = world.waits.length;
+		await queue(watch(world), false);
+
+		const [first, second, ...more] = askedOf(world, 'conflicts').map((a) => a.sessionId);
+		expect(second).not.toBe(first);
+		expect(more).toEqual([]);
+		expect(world.waits.slice(waited)).toEqual([]);
+		expect(world.trees.sides.get(SIDE)).toContain('lost-1.txt');
+		expect(loggedOf(world, 'thrownAway')).toMatchObject([{ branch: SIDE, session: first }]);
+		expect(has(world, 'lost-1.txt')).toBe(false);
+		expect(has(world, 'base.txt')).toBe(true);
+		expect(pushesOf(world)).toBe(2);
+		expect(loggedOf(world, 'conflictFix')).toMatchObject([{ end: 'pushed', session: second }]);
+	});
+
+	it('gives up when the second Session could not be resumed either', async () => {
+		const world = makeWorld();
+		await conflictingDraft(world);
+		lostOnMove(world, 2);
+		await queue(watch(world), false);
+
+		expect(askedOf(world, 'conflicts')).toHaveLength(2);
+		expect(pushesOf(world)).toBe(1);
+		expect(loggedOf(world, 'conflictFix')).toMatchObject([{ end: 'gaveUp' }]);
 	});
 
 	describe("the fix's Logbook entries", () => {
@@ -13903,6 +13986,33 @@ describe('the Logbook the build loop writes', () => {
 		expect(world.host.reviews.map((r) => r.review.verdict)).toEqual(['approve']);
 	});
 
+	it('starts an axis again, once, in a new Session when its own could not be resumed on the next login of the Login pool', async () => {
+		for (const times of [1, 2]) {
+			const world = makeWorld();
+			let left = times;
+			world.settle = (req) => {
+				if (req.kind !== 'review' || req.axis !== 'spec' || (left -= 1) < 0) return undefined;
+				return {
+					kind: 'failed',
+					why: 'No conversation found',
+					failure: 'lasting',
+					notResumed: true,
+					sessionId: req.sessionId,
+					costUsd: 0
+				};
+			};
+			await buildFeature(deps(world), setup(world), '1');
+			const spec = askedOf(world, 'review').filter((r) => r.axis === 'spec');
+			expect(new Set(spec.map((r) => r.sessionId)).size).toBe(2);
+			// a second one lost so leaves the axis unfinished
+			expect(
+				entries(world, 'review')
+					.filter((e) => e.axis === 'spec')
+					.map((e) => [e.verdict, e.session])
+			).toEqual([[times === 1 ? 'approve' : null, spec[1]?.sessionId]]);
+		}
+	});
+
 	it('names the request for changes that started a build with no Go', async () => {
 		const world = makeWorld();
 		await buildFeature(deps(world), setup(world), '1', { asked: 'review-7' });
@@ -17726,6 +17836,61 @@ describe('Takes', () => {
 				.filter((e) => e.step === 'fix')
 				.map((e) => e.outcome)
 		).toEqual(['round 1, take 1 of 2', 'round 2, take 1 of 2', 'round 3, take 1 of 2']);
+	});
+
+	it('starts a Take and the judge again, once, in a new Session when their own could not be resumed on another login', async () => {
+		const world = makeWorld();
+		withTakes(world, '2');
+		judgeNames(world, 2);
+		const met = new Set<string>();
+		world.settle = (req) => {
+			if ((req.kind !== 'build' && req.kind !== 'judge') || met.has(req.kind)) return undefined;
+			met.add(req.kind);
+			if (req.kind === 'build') write(world, req.at.folder, 'lost.txt');
+			return {
+				kind: 'failed',
+				why: 'No conversation found',
+				failure: 'lasting',
+				notResumed: true,
+				sessionId: req.sessionId,
+				costUsd: 0
+			};
+		};
+		await buildFeature(deps(world), setup(world), '1');
+
+		// Take 1 twice, then Take 2
+		expect(new Set(builds(world).map((r) => r.sessionId)).size).toBe(3);
+		expect(takes(world).map((e) => [e.take, e.outcome, e.lines])).toEqual([
+			[1, 'green', 1],
+			[2, 'green', 1]
+		]);
+		expect(world.trees.sides.get(attemptBranch(branch, '2'))).toEqual(['lost.txt']);
+		expect(loggedOf(world, 'thrownAway')).toMatchObject([
+			{ ticket: '2', branch: attemptBranch(branch, '2') }
+		]);
+		expect(judged(world)).toHaveLength(2);
+		expect(picked(world)).toMatchObject([{ take: 2, rule: 'judge' }]);
+	});
+
+	it('ends a Take as failed when its second Session could not be resumed either', async () => {
+		const world = makeWorld();
+		withTakes(world, '2');
+		let tried = 0;
+		world.settle = (req) =>
+			req.kind === 'build' && (tried += 1) <= 2
+				? {
+						kind: 'failed',
+						why: 'No conversation found',
+						failure: 'lasting',
+						notResumed: true,
+						sessionId: req.sessionId,
+						costUsd: 0
+					}
+				: undefined;
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(builds(world)).toHaveLength(3);
+		expect(takes(world).map((e) => e.outcome)).toEqual(['failed', 'green']);
 	});
 
 	it('has one judge Session pick among the green Takes, on the Review’s cap, and makes its winner the Ticket’s commit', async () => {

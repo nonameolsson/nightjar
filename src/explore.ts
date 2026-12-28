@@ -17,6 +17,7 @@ import { leasePorts } from './ports.js';
 import { fenced, type EarlierWriteUp, type ExploreAnswer } from './prompt.js';
 import { say, why } from './say.js';
 import { startServe, type Serve, type Served } from './serve.js';
+import { NOT_RESUMED } from './session-runner.js';
 import { runSession } from './session.js';
 import type { SignalNames } from './signals.js';
 import type { Entry, Spend } from './spend.js';
@@ -262,40 +263,57 @@ export async function exploreIssue(d: ExploreDeps, id: ItemId): Promise<ExploreE
 		if (!prepared.ok) reason = prepared.reason;
 		else {
 			served = prepared.served;
-			const sessionId = d.newId();
-			const got = await d.agent.explore({
-				kind: 'explore',
-				sessionId,
-				folder: scratch.folder,
-				base: scratch.base,
-				budgetUsd,
-				minutes: d.minutes,
-				issue,
-				comments,
-				referenced,
-				...(earlier === undefined ? {} : { earlier }),
-				...(d.setupCommand === undefined ? {} : { setupCommand: d.setupCommand }),
-				...(d.serveCommand === undefined ? {} : { serve: d.serveCommand })
-			});
-			const end = d.now();
-			const { reason: said, line } = ended(got);
-			const fingerprint = await d.fingerprint?.();
-			d.spend.record({
-				...(fingerprint === undefined ? {} : { fingerprint }),
-				at: end.toISOString(),
-				repo: d.repo,
-				feature: id,
-				ticket: null,
-				branch: '',
-				step: 'explore',
-				session: got.sessionId,
-				costUsd: got.costUsd,
-				...line,
-				...(got.models === undefined ? {} : { models: got.models }),
-				...(got.login === undefined ? {} : { login: got.login }),
-				durationMs: Math.max(0, end.getTime() - start.getTime())
-			});
-			reason = said;
+			const { folder, base } = scratch;
+			// one Session, from `from`, and its ledger line
+			const session = async (from: Date, usd: number, minutes: number) => {
+				const got = await d.agent.explore({
+					kind: 'explore',
+					sessionId: d.newId(),
+					folder,
+					base,
+					budgetUsd: usd,
+					minutes,
+					issue,
+					comments,
+					referenced,
+					...(earlier === undefined ? {} : { earlier }),
+					...(d.setupCommand === undefined ? {} : { setupCommand: d.setupCommand }),
+					...(d.serveCommand === undefined ? {} : { serve: d.serveCommand })
+				});
+				const end = d.now();
+				const fingerprint = await d.fingerprint?.();
+				d.spend.record({
+					...(fingerprint === undefined ? {} : { fingerprint }),
+					at: end.toISOString(),
+					repo: d.repo,
+					feature: id,
+					ticket: null,
+					branch: '',
+					step: 'explore',
+					session: got.sessionId,
+					costUsd: got.costUsd,
+					...ended(got).line,
+					...(got.models === undefined ? {} : { models: got.models }),
+					...(got.login === undefined ? {} : { login: got.login }),
+					durationMs: Math.max(0, end.getTime() - from.getTime())
+				});
+				return got;
+			};
+			const began = d.now();
+			let got = await session(start, budgetUsd, d.minutes);
+			// it moved to the next login of the Login pool and could not be resumed there: one more starts, in what is left of the caps (docs/adr/0076)
+			if (got.kind === 'failed' && got.notResumed === true) {
+				const now = d.now();
+				const minutes = d.minutes - (now.getTime() - began.getTime()) / 60_000;
+				const usd = budgetUsd - got.costUsd;
+				if (minutes > 0 && d.spend.allowance(usd, 0).enough) {
+					d.say(
+						`#${id}: Session ${got.sessionId} was not resumed: ${NOT_RESUMED}, starting a new one`
+					);
+					got = await session(now, usd, minutes);
+				}
+			}
+			reason = ended(got).reason;
 			if (got.kind === 'explored') answer = got.answer;
 			if (got.kind === 'paused') {
 				paused = { why: got.why, ...pauseFacts(got) };

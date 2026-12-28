@@ -462,6 +462,43 @@ describe('nightjar explore', () => {
 		}
 	);
 
+	it('starts again, once, in a new Session when its own could not be resumed on another login of the Login pool', async () => {
+		const lost = (sessionId: string): ExploreOutcome => ({
+			kind: 'failed',
+			why: 'No conversation found',
+			failure: 'lasting',
+			notResumed: true,
+			sessionId,
+			costUsd: 0.5
+		});
+		for (const times of [1, 2]) {
+			const tracker = ready();
+			const asked: ExploreRequest[] = [];
+			let ids = 0;
+			const { run, spend, scratches } = exploring(tracker, explored(), {
+				newId: () => `s-${String((ids += 1))}`,
+				agent: {
+					explore: (req) => {
+						asked.push(req);
+						return Promise.resolve(
+							asked.length <= times
+								? lost(req.sessionId)
+								: { ...explored(), sessionId: req.sessionId }
+						);
+					}
+				}
+			});
+			expect(await run()).toBe(times === 1 ? 0 : 1);
+			expect(asked.map((r) => [r.sessionId, r.budgetUsd])).toEqual([
+				['s-1', 3],
+				['s-2', 2.5]
+			]);
+			expect(spend.entries().map((e) => e.session)).toEqual(['s-1', 's-2']);
+			expect(tracker.said('42')).toHaveLength(1);
+			expect(scratches).toHaveLength(1);
+		}
+	});
+
 	it('pauses on the daily limit until the next local midnight, and names the limit, so --watch goes on once a raised one leaves room (docs/adr/0067)', async () => {
 		// noon on the machine's own clock, so the next midnight is the 2nd's in any time zone
 		const noon = new Date(2026, 11, 1, 12);

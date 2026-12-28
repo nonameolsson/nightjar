@@ -168,6 +168,24 @@ describe('the Preflight', () => {
 		expect(b.noted).toEqual([{ kind: 'preflight', answer: 'buildable', session: 's-2' }]);
 	});
 
+	it('starts again at once when its Session could not be resumed on another login of the Login pool', async () => {
+		const { b, ctx } = bench((req) =>
+			req.sessionId === 's-1'
+				? {
+						kind: 'failed',
+						why: 'No conversation found',
+						failure: 'lasting',
+						notResumed: true,
+						sessionId: req.sessionId,
+						costUsd: 0
+					}
+				: answering({ answer: 'buildable' })(req)
+		);
+		expect(await preflight(ctx)).toEqual({ kind: 'answered', answer: { answer: 'buildable' } });
+		expect(b.asked.map((r) => r.sessionId)).toEqual(['s-1', 's-2']);
+		expect(b.waits).toEqual([]);
+	});
+
 	it('gives no answer when every Try ends on a Passing fault, naming each reason', async () => {
 		const { b, ctx } = bench((req) => ({
 			kind: 'failed',

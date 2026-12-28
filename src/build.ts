@@ -256,6 +256,7 @@ import {
 } from './takes.js';
 import {
 	ledgerWriter,
+	NOT_RESUMED,
 	runSession,
 	TRIES,
 	type LedgerWriter,
@@ -862,8 +863,6 @@ const NO_ROUND = { round: null, rounds: null };
 
 // why work a person stopped was thrown away
 const STOPPED = 'stopped by a person';
-
-const NOT_RESUMED = 'Claude Code could not resume it';
 
 const haltWhy = (halt: Halt) => (halt.kind === 'paused' ? `paused: ${halt.why}` : STOPPED);
 
@@ -3246,7 +3245,15 @@ class FeatureRun {
 			log: (entry) => {
 				this.log(entry);
 			},
-			retrying: (attempt) => this.noteBuilding(ticket, { retry: { attempt, of: TRIES } })
+			retrying: (attempt) => this.noteBuilding(ticket, { retry: { attempt, of: TRIES } }),
+			// a Take starts again within itself; a Ticket with none is built again by the build loop (`notResumed`)
+			...(this.take === null
+				? {}
+				: {
+						again: async (_session: string, why: string) => {
+							await this.throwAway(before, ticket.id, why);
+						}
+					})
 		});
 	}
 
@@ -3571,7 +3578,8 @@ class FeatureRun {
 				},
 				log: (entry) => {
 					this.log(entry);
-				}
+				},
+				again: () => undefined
 			}
 		);
 		switch (got.kind) {
@@ -6165,7 +6173,8 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 	return {
 		// the Session the round is in now
 		session: () => session,
-		// The round's own Session: a Try that ends on a Passing fault is followed by another from the commit before the round, while the pass's dollars and minutes leave room after the wait.
+		throwAway,
+		// The round's own Session: a Try that ends on a Passing fault is followed by another from the commit before the round, while the pass's dollars and minutes leave room after the wait. A new Session that could not go on on another login is followed by one more, what it left thrown away.
 		run: async <R extends Tried>(work: RevisitSession<R>) => {
 			const ran = await runSession<R>(runnerOf(deps, setup, tree), {
 				...work,
@@ -6178,7 +6187,10 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 					inSession(id);
 					building(id, attempt);
 				},
-				log
+				log,
+				again: async (_session, why) => {
+					await throwAway(why);
+				}
 			});
 			inSession(ran.sessionId);
 			return ran;
@@ -6369,11 +6381,12 @@ async function pullFixRound(
 		case 'aborted':
 			return r.halted(got);
 		case 'failed': {
-			if (got.notResumed !== true) return r.gaveUp(got.why, usd);
-			// as where this machine lacks the head commit's Session
-			deps.say(
-				`${hash(feature.id)}: Session ${o.session.id} was not resumed: ${NOT_RESUMED}, starting a new one`
-			);
+			// a new Session that was lost on its way to another login has started again already, once
+			if (got.notResumed !== true || o.session.kind === 'fresh') return r.gaveUp(got.why, usd);
+			// as where this machine lacks the head commit's Session; one that moved to another login may have left work
+			const said = `Session ${o.session.id} was not resumed: ${NOT_RESUMED}`;
+			await r.throwAway(said);
+			deps.say(`${hash(feature.id)}: ${said}, starting a new one`);
 			return pullFixRound(deps, setup, { ...o, session: { kind: 'fresh', id: deps.newId() } });
 		}
 		case 'gaveUp':
@@ -6599,11 +6612,11 @@ async function resolveMerge(
 		if (stopped) deps.say(`${hash(feature.id)}: the merge stopped on ${conflicting.join(', ')}`);
 		const baseCommits = await tree.baseCommits(DIFF_CHARS);
 		const report = first === undefined ? {} : { report: first.tail };
-		// every Try is a new Session, the first under the id the fix was opened with; each starts again from the commit before the merge, so it merges the base once more
+		// every Session is a new one, the first under the id the fix was opened with; each after it starts again from the commit before the merge, so it merges the base once more
 		const { answer: got, usd } = await r.run<ConflictsOutcome>({
 			start: { kind: 'fresh', first: session },
 			request: async (t) => {
-				if (t.attempt > 1) await tree.mergeBase();
+				if (t.sessionId !== session) await tree.mergeBase();
 				return deps.codingAgent.conflicts({
 					kind: 'conflicts',
 					at: tree.at,
@@ -6900,7 +6913,8 @@ async function reviewAxis(o: {
 					return { outcome: `failed: ${answer.why}`, end: 'failed' };
 			}
 		},
-		log: o.log
+		log: o.log,
+		again: () => undefined
 	});
 	const unfinished = (): AxisReview => {
 		note({
