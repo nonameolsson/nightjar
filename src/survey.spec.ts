@@ -283,6 +283,13 @@ describe('nightjar survey', () => {
 		expect(spend.today(NOW)).toBe(0.75);
 	});
 
+	it('records on the ledger line what the Session ran under', async () => {
+		const fingerprint = { model: 'opus', effort: 'high', nightjar: '1.0.0' };
+		const { run, spend } = survey(proposed, { fingerprint: () => Promise.resolve(fingerprint) });
+		await run();
+		expect(spend.entries().at(-1)).toMatchObject({ step: 'survey', fingerprint });
+	});
+
 	it('never writes over an earlier Survey of the same day', async () => {
 		mkdirSync(join(repo, '.factory', 'plans'), { recursive: true });
 		writeFileSync(join(repo, PLAN), 'edited');

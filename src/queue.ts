@@ -228,6 +228,8 @@ export interface QueueDeps {
 	readonly lastPid?: number | null;
 	// whether the head of the local branch `branch` is on the remote, which the comment on a Stranded Feature says; left out, it says nothing was pushed
 	readonly branchPushed?: (branch: string) => Promise<boolean>;
+	// the head of the local branch `branch` when it holds a commit `base` does not, which the Status note of a Stranded Feature names; left out, it names none
+	readonly branchHead?: (branch: string, base: string) => Promise<string | undefined>;
 }
 
 // A Pause the login's store holds, as the run takes it on: its words, its limit and the reset it gave.
@@ -519,7 +521,8 @@ export async function handBack(
 			}),
 			cause,
 			tickets: at?.tickets ?? [],
-			session: at?.session ?? null
+			session: at?.session ?? null,
+			...(at?.commit === undefined ? {} : { commit: at.commit })
 		}),
 		noteOf(deps, id),
 		{ owesRateLimit: true }
@@ -574,7 +577,8 @@ export async function retryLater(
 				tickets: at?.tickets ?? [],
 				pull: pull === null ? null : { url: pull },
 				next: step,
-				session
+				session,
+				...(at?.commit === undefined ? {} : { commit: at.commit })
 			},
 			comment: retryCommentText({
 				sentence,
@@ -715,6 +719,16 @@ export async function takeInStranded(deps: QueueDeps): Promise<void> {
 	}
 }
 
+// The commit the Status note of a Stranded Feature names, as no run has its worktree open: the head of this machine's `branch`, when it holds a commit the base of the Feature's last Build does not. None where no entry says that base, as one logged before it was kept.
+async function localHead(
+	deps: Pick<QueueDeps, 'branchHead'>,
+	entries: readonly LogbookEntry[],
+	branch: string
+): Promise<string | undefined> {
+	const base = entries.findLast((e) => e.kind === 'buildStarted')?.base;
+	return base === undefined ? undefined : deps.branchHead?.(branch, base);
+}
+
 // The state the Feature's Status note says, null with no note or one whose headline cannot be read.
 async function noteStateOf(
 	deps: Pick<QueueDeps, 'tracker' | 'now'>,
@@ -767,6 +781,7 @@ async function takeIn(
 				? `Its branch \`${run.branch}\` was pushed as the run left it.`
 				: `Nothing it left on \`${run.branch}\` since that branch's last push was pushed: it stays on the machine that ran it, and the next build goes on from it there.`;
 	const log = noteFor(o.logbook, id, deps.now);
+	const commit = run.branch === null ? undefined : await localHead(deps, entries, run.branch);
 	await letGo(
 		deps,
 		{ id },
@@ -779,7 +794,8 @@ async function takeIn(
 			},
 			cause: 'stranded',
 			tickets,
-			session
+			session,
+			...(commit === undefined ? {} : { commit })
 		}),
 		log
 	);
@@ -1259,6 +1275,8 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 		await deps.tracker.addSignal(id, 'human');
 		const feature = await deps.tracker.feature(id);
 		const tickets = await deps.tracker.tickets(id);
+		// as the Code host lists it: this machine's branch may lack what a person pushed since
+		const { headCommit } = a.open;
 		await askAPerson(
 			deps,
 			feature,
@@ -1273,7 +1291,8 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 				},
 				cause: 'changes',
 				tickets: noteTickets(feature, tickets, builtOn(a.open.commits)),
-				session: null
+				session: null,
+				...(headCommit === undefined ? {} : { commit: headCommit })
 			},
 			noteOf(deps, id)
 		);

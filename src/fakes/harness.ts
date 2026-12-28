@@ -38,6 +38,17 @@ export function fakeCodeHostSubject(codeHost: FakeCodeHost): CodeHostSubject {
 		drafts: {
 			checks: (pull, checks) => done(() => codeHost.setChecks(pull, checks)),
 			passed: (pull) => done(() => codeHost.setChecks(pull, { pending: false, failed: [] })),
+			annotated: (pull, { check, summary, annotations }) =>
+				done(() => {
+					const marks = annotations.map(
+						(a) => `${a.path}:${String(a.line)}  ${a.title}\n${a.message}`
+					);
+					const logTail = [summary, ...marks].join('\n');
+					codeHost.setChecks(pull, {
+						pending: false,
+						failed: [{ check, job: '', step: '', logTail }]
+					});
+				}),
 			engage: (pull) => done(() => codeHost.engage(pull)),
 			ready: (pull) => done(() => codeHost.markReady(pull)),
 			closePull: (pull) => done(() => codeHost.close(pull)),

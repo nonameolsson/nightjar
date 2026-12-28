@@ -101,6 +101,17 @@ export interface NewCheckRun {
 		readonly summary?: string;
 		readonly text?: string;
 	};
+	// what it marks on lines of files; none by default, and 'unreadable' has GitHub refuse to list them
+	readonly annotations?: readonly NewAnnotation[] | 'unreadable';
+}
+
+// An annotation of a check run, on the lines `startLine` to `line`; GitHub shows it at the last one.
+export interface NewAnnotation {
+	readonly path: string;
+	readonly line: number;
+	readonly startLine?: number;
+	readonly title?: string;
+	readonly message: string;
 }
 
 // A GitHub Actions job, reported as a check run whose id is the job's id.
@@ -947,6 +958,10 @@ export class FakeGitHub {
 		if (method === 'GET' && checked) {
 			return this.renderChecks(checked[1] ?? '', checked[2] ?? '', call.query);
 		}
+		const annotated = new RegExp(`^${repo}/check-runs/(\\d+)/annotations$`).exec(path);
+		if (method === 'GET' && annotated) {
+			return this.renderAnnotations(Number(annotated[1]), call.query);
+		}
 		const job = new RegExp(`^${repo}/actions/jobs/(\\d+)(/logs)?$`).exec(path);
 		if (method === 'GET' && job) return this.renderJob(Number(job[1]), job[2] !== undefined);
 		const commitsOf = new RegExp(`^${repo}/pulls/(\\d+)/commits$`).exec(path);
@@ -1564,6 +1579,27 @@ export class FakeGitHub {
 		}
 		const runs = this.checkRuns.filter((r) => r.commit === commit);
 		return ok({ total_count: runs.length, check_runs: page(runs, query).map(renderCheck) });
+	}
+
+	// The annotations of a check run; an 'unreadable' one is refused as a token that may not read it is.
+	private renderAnnotations(id: number, query: URLSearchParams): Run {
+		const run = this.checkRuns.find((r) => r.id === id);
+		if (run === undefined) return NOT_FOUND;
+		const annotations = run.annotations ?? [];
+		if (annotations === 'unreadable') {
+			return failed('gh: Resource not accessible by integration (HTTP 403)');
+		}
+		return ok(
+			page(annotations, query).map((a) => ({
+				path: a.path,
+				start_line: a.startLine ?? a.line,
+				end_line: a.line,
+				annotation_level: 'failure',
+				title: a.title ?? null,
+				message: a.message,
+				raw_details: null
+			}))
+		);
 	}
 
 	// A job, or its log as plain text; GitHub answers 410 for a log that has expired.

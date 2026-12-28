@@ -8,6 +8,7 @@ import { runCheck, type RunCheck } from './check.js';
 import type { Ready } from './checks.js';
 import { codingAgent, type CodingAgent } from './coding-agent.js';
 import { DEFAULT_PREFLIGHT } from './config.js';
+import { fingerprinter, type Fingerprinter } from './fingerprint.js';
 import type { Env } from './git.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook, noteFor, type Logbook } from './logbook.js';
@@ -37,6 +38,8 @@ export interface PreflightOnlyDeps {
 	// the wait before a Try after a Passing fault, which a person's Stop (`signal`) cuts short
 	readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
 	readonly signal?: AbortSignal;
+	// what the ledger line says the Session ran under
+	readonly fingerprint?: Fingerprinter;
 }
 
 export interface PreflightOnlySetup extends WorkflowSettings {
@@ -118,9 +121,10 @@ export async function runPreflightOnly(
 		d.error(ran.tail);
 		return 1;
 	}
+	const fingerprint = await d.fingerprint?.(chosen.kind === 'workflow' ? chosen : null);
 	const ledger = ledgerWriter(
 		{ now: d.now, record: (entry) => d.spend.record(entry) },
-		{ repo: s.repo, feature: id, branch: tree.at.branch }
+		{ repo: s.repo, feature: id, branch: tree.at.branch, fingerprint }
 	);
 	const end = await preflight({
 		codingAgent: d.codingAgent,
@@ -233,7 +237,14 @@ export async function runPreflightCommand(args: Args, ready: Ready): Promise<num
 				say,
 				error,
 				sleep: sleepFor,
-				signal: stop.signal
+				signal: stop.signal,
+				fingerprint: fingerprinter({
+					root,
+					env: ready.env,
+					baseBranch: ready.baseBranch,
+					config,
+					flags: args
+				})
 			},
 			{
 				root,

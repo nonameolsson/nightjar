@@ -13,6 +13,7 @@ import {
 } from '../src/config.js';
 import { MAX_REFERENCED } from '../src/explore.js';
 import { RENEW_MS } from '../src/github/app-token.js';
+import { CHANGES_LISTED } from '../src/measures-window.js';
 import {
 	DEFAULT_DAILY_USD,
 	DEFAULT_PARALLEL,
@@ -92,6 +93,7 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		`, and Nightjar runs them. \`usd\` (default ${String(DEFAULT_VERIFIER.usd)}) and \`minutes\` (default ${String(DEFAULT_VERIFIER.minutes)}) cap it`
 	],
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
+	['measures.md', 'CHANGES_LISTED', `The list shows up to ${String(CHANGES_LISTED)} changes`],
 	['ui.md', 'WINDOWS_SHOWN', `Each shows at most ${String(WINDOWS_SHOWN)} windows`],
 	['learn/one-build.md', 'UI_PORT', `The page links use port ${String(UI_PORT)}.`],
 	['nightjar-app.md', 'APP_PORT', `serves a page on \`http://127.0.0.1:${String(APP_PORT)}\``],

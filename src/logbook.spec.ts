@@ -174,6 +174,28 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		]);
 	});
 
+	it('gives back the commit an owed Status note names', () => {
+		const logbook = make();
+		const note = noteFor(logbook, '1', () => new Date(2026, 9, 30, 9, 3));
+		note({
+			kind: 'owed',
+			what: 'note',
+			why: 'the Tracker is down',
+			note: {
+				state: 'pull',
+				sentence: 'Nightjar built 2 of 2 Tickets into a draft pull request.',
+				tickets: [],
+				pull: null,
+				next: null,
+				session: null,
+				commit: 'd7c8d4c9f0a1'
+			}
+		});
+		expect(logbook.read('1')).toMatchObject([
+			{ kind: 'owed', what: 'note', note: { commit: 'd7c8d4c9f0a1' } }
+		]);
+	});
+
 	it('lists the Features that have a Logbook', () => {
 		const logbook = make();
 		logbook.write(started);

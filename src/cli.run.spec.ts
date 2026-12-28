@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { fakeGitHubApp, machine, recordPushes, type Machine } from './fakes/machine.js';
 import { appKey } from './github/fake-app.js';
 import { RetroRecordSchema } from './prompt.js';
+import { packageVersion } from './version.js';
 
 const PACKAGE = join(import.meta.dirname, '..');
 const TSX = join(PACKAGE, 'node_modules', '.bin', 'tsx');
@@ -83,6 +84,15 @@ const tree = (env: Record<string, string>) => {
 	return join(trees, folder ?? '', '1-one-escape');
 };
 
+// what a ledger line says it ran under in this world: its base branch, read from origin, holds no guidance file
+const FINGERPRINT = {
+	model: 'default',
+	effort: 'default',
+	own: {},
+	guidance: {},
+	nightjar: packageVersion()
+};
+
 describe('nightjar FEATURE', () => {
 	it("writes the tool calls a Session's settings refused on its ledger line", () => {
 		const { root, nightjar } = world();
@@ -99,8 +109,8 @@ describe('nightjar FEATURE', () => {
 		]);
 	});
 	it('takes a Feature from the Go to a draft pull request', () => {
-		const { root, env, git, origin, nightjar, calls } = world();
-		const run = nightjar(['1']);
+		const { root, env, git, origin, nightjar, calls } = world(true, { model: 'opus' });
+		const run = nightjar(['1', '--effort', 'high']);
 		expect(run.stderr).toBe('');
 		expect(run.stdout).toContain('nightjar: #1: draft pull request https://github.com/o/r/pull/9');
 		expect(run.status).toBe(0);
@@ -126,6 +136,13 @@ describe('nightjar FEATURE', () => {
 		expect(existsSync(join(root, '.factory', 'logs', `${session}.jsonl`))).toBe(true);
 		// no call was refused, so no line names any
 		for (const line of ledger) expect(JSON.parse(line)).not.toHaveProperty('refused');
+		// each line says what it ran under, factory.json's model and the flag's effort, for the Measures to find a change in
+		for (const line of ledger)
+			expect(JSON.parse(line)).toHaveProperty('fingerprint', {
+				...FINGERPRINT,
+				model: 'opus',
+				effort: 'high'
+			});
 
 		// the Logbook is written with no terminal attached, as the ledger is
 		const logbook = readFileSync(join(root, '.factory', 'logbook', '1.jsonl'), 'utf8')
@@ -649,6 +666,7 @@ describe('nightjar retro', () => {
 		// its cost is a ledger line, so it counts against the day's limit
 		const last = ledger(root).at(-1);
 		expect(last).toMatchObject({ step: 'retro', feature: '', costUsd: 0.5, outcome: 'proposed' });
+		expect(last?.['fingerprint']).toEqual(FINGERPRINT);
 		// nothing made on the Tracker without --create
 		expect(calls()).not.toMatch(/-X POST/);
 
@@ -750,7 +768,8 @@ describe('nightjar survey', () => {
 		step: z.string(),
 		feature: z.string(),
 		costUsd: z.number(),
-		outcome: z.string()
+		outcome: z.string(),
+		fingerprint: z.unknown()
 	});
 
 	const lastLine = (root: string) =>
@@ -786,7 +805,8 @@ describe('nightjar survey', () => {
 			step: 'survey',
 			feature: '',
 			costUsd: 0.5,
-			outcome: 'proposed'
+			outcome: 'proposed',
+			fingerprint: FINGERPRINT
 		});
 		expect(calls()).not.toMatch(/-X POST/);
 		const dry = nightjar(['create', '--dry-run', file]);
@@ -932,7 +952,8 @@ describe('nightjar preflight', () => {
 			step: 'preflight',
 			feature: '1',
 			branch: 'factory/1-one-escape',
-			answer: 'buildable'
+			answer: 'buildable',
+			fingerprint: FINGERPRINT
 		});
 	});
 
