@@ -90,6 +90,8 @@ A build can end with more than one thing for you to do, such as a Review questio
 
 You find the steps on the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui) ([A Feature with more than one step](ui.md#a-feature-with-more-than-one-step)) and in the Status note, which ticks each one as you do it ([example](learn/one-build.md#when-it-asks-you-more-than-one-thing)). Give the Go when they are done.
 
+The box on top of the Feature's page names the first step still open, then what comes after it. The steps are in its **To settle** tab.
+
 Under [`--watch`](reference/cli.md#nightjar-build), your last pick can start a Feedback round [without a Go](pull-request.md#without-a-go) while a Tripwire is still open. The Tripwire then waits for you when the round ends.
 
 ### A Go while a step is still open
@@ -101,7 +103,7 @@ Two kinds of step hold the Go:
 - **A Review step**, until each issue with Choices has your pick, or its file has changed on the branch.
 - **A Tripwire step**, until each file has your Keep or Undo, has changed on the branch, or is named in the Feature or a Ticket.
 
-[`nightjar ui`](reference/cli.md#nightjar-ui) greys out Give the Go for the same two. It cannot see a file you changed or named, so press Keep or Undo there.
+[`nightjar ui`](reference/cli.md#nightjar-ui) greys out Give the Go for the same two. It cannot see a file you changed or named, so press Keep or Undo there, on the Feature's **To settle** tab.
 
 Any other step holds nothing, as only a build can tell whether you fixed it. A hand-back with one step always takes the Go, and so does a Feature with no open pull request.
 

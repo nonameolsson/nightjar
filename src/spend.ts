@@ -63,6 +63,21 @@ export function sessionEndOf(line: {
 	return 'done';
 }
 
+// What a Session ran under, as its ledger line records it for the Measures to compare (src/fingerprint.ts).
+export interface Fingerprint {
+	// --model, else factory.json's, else `default`; the effort likewise
+	readonly model: string;
+	readonly effort: string;
+	// the model and effort factory.json gives the Review, the Preflight and the Verifier in their place, by key (`review.model`); one a flag overrides is left out, as it is not used
+	readonly own?: Readonly<Record<string, string>>;
+	// the Feature's Workflow and a hash of what it says; absent on none, and when a prompt file it names could not be read
+	readonly workflow?: { readonly name: string; readonly hash: string };
+	// a hash of each guidance file the base branch holds, by its path, the skills folders together as `skills`; absent when the base could not be read
+	readonly guidance?: Readonly<Record<string, string>>;
+	// Nightjar's version
+	readonly nightjar: string;
+}
+
 // One Session's line in the ledger.
 export interface Entry {
 	readonly at: string;
@@ -91,6 +106,8 @@ export interface Entry {
 	readonly answer?: PreflightAnswer['answer'];
 	// the Review's axis, on a Review's line; older lines lack it
 	readonly axis?: ReviewAxis;
+	// what it ran under; older lines lack it
+	readonly fingerprint?: Fingerprint;
 }
 
 // A Retro's or a Survey's step: a Session that works on no Feature, so its line names none and no Feature's total holds it.
@@ -100,7 +117,7 @@ export const onNoFeature = (step: Entry['step']): step is 'retro' | 'survey' =>
 // A ledger line as a piece of work gives it: the run adds where and when. A Retro's line goes through the Session runner too, though no build runs it; a Survey writes its own.
 export interface LogEntry extends Omit<
 	Entry,
-	'at' | 'repo' | 'feature' | 'branch' | 'step' | 'end'
+	'at' | 'repo' | 'feature' | 'branch' | 'step' | 'end' | 'fingerprint'
 > {
 	readonly step: BuildStep | 'retro';
 	// every writer that sets an outcome sets how it ended too

@@ -137,7 +137,7 @@ You need not do anything yet. Nightjar puts the Go back and tries the Feature ag
 - **To stop the retries**, take the Go off.
 - **If the third try fails too**, the Feature gets [`needs-info`](reference/signals.md#needs-info) and the Cause **Passing fault**. Check that the machine can reach GitHub, then give the Go again.
 
-In [`nightjar ui`](reference/cli.md#nightjar-ui), **Building** shows the fault, the next try and a countdown. The Feature's Logbook page lists each try.
+In [`nightjar ui`](reference/cli.md#nightjar-ui), **Building** shows the fault, the next try and a countdown. The Feature's Logbook page lists each try on its **Entries** tab.
 
 ## The connection drops while Nightjar runs
 

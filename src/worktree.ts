@@ -1330,6 +1330,24 @@ export async function branchPushed(root: string, branch: string, env: Env): Prom
 	return (await inRoot(root, ['merge-base', '--is-ancestor', local, remote], env)).ok;
 }
 
+// The head of the local branch `branch`, when it holds a commit that `base`, as git last fetched it from the remote, does not; undefined with no such commit, and when either branch is not there. Nothing is fetched.
+export async function branchHead(
+	root: string,
+	branch: string,
+	base: string,
+	env: Env
+): Promise<string | undefined> {
+	const local = `refs/heads/${branch}`;
+	const ahead = await inRoot(
+		root,
+		['rev-list', '--count', `refs/remotes/origin/${base}..${local}`],
+		env
+	);
+	if (!ahead.ok || Number(ahead.out) === 0) return undefined;
+	const head = await inRoot(root, ['rev-parse', '--verify', '--quiet', `${local}^{commit}`], env);
+	return head.ok ? head.out.trim() : undefined;
+}
+
 // Reuses the worktree a run before left, else the pushed branch; a worktree a stopped run left dirty is cleaned. One that keeps a Session the usage limit cut off (`cutNote`) is left as it stands, the remote branch not taken in either, so the work that Session left waits for it to go on; the next open after it takes the remote in.
 export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBranch, env, say) => {
 	const must = async (args: readonly string[]) => {
@@ -1404,9 +1422,28 @@ export const openScratch: OpenScratch = async (root, folder, baseBranch, env) =>
 	await must(['fetch', '-q', 'origin', baseBranch]);
 	await remove();
 	const base = `origin/${baseBranch}`;
-	await must(['worktree', 'add', '-q', '--detach', folder, base]);
+	try {
+		await must(['worktree', 'add', '-q', '--detach', folder, base]);
+	} catch (fault) {
+		// an add that fails late, as on a full disk or a red post-checkout hook, leaves a worktree nobody has the handle of
+		await remove();
+		throw fault;
+	}
 	return { folder, base, remove };
 };
+
+// One commit in the Scratch at `folder` of its change to `file` alone, for work whose one commit is pushed and whose worktree is not kept, such as a save of Repo settings (docs/adr/0067). It is on no branch: the push names one.
+export async function commitScratch(
+	folder: string,
+	file: string,
+	message: string,
+	env: Env
+): Promise<void> {
+	const args = ['--literal-pathspecs', 'commit', '-q', '--no-verify', '-m', message, '--', file];
+	const got = await run('git', args, folder, env);
+	if (got.missing) throw new GitFailure('git is not on the PATH.');
+	if (!got.ok) throw new GitFailure(`git commit failed: ${firstLine(got.err)}`);
+}
 
 // The base worktree's folder under the worktrees: a branch's folder never starts with a dot, so no Feature's is the same.
 export const BASE_WORKTREE = '.base';

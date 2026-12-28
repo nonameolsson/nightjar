@@ -28,6 +28,12 @@ describe("this repo's factory.json", () => {
 		expect(passed.lines ?? []).toEqual([]);
 	});
 
+	it('formats in its quick command, which a Session may run as one command', () => {
+		const config = loadConfig('.');
+		expect(config.quickCheck).toBe('npm run quick:fix');
+		expect(config.allowedCommands).toContain('npm run quick:fix');
+	});
+
 	it('captures the nightjar ui page in the default Workflow and in design-review alike', () => {
 		const config = loadConfig('.');
 		const release = config.workflows?.release;
@@ -39,7 +45,11 @@ describe("this repo's factory.json", () => {
 		expect(review?.serve).toBe('npm run ui:dev');
 		expect(release?.capture).toBeDefined();
 		expect(release?.capture?.changed).toEqual(['src/ui*.ts', 'scripts/ui-dev*.ts']);
-		expect(review?.capture).toEqual(release?.capture);
+		// design-review shoots the Settings page too, so its Review and pull request see it
+		expect(review?.capture).toEqual({
+			...release?.capture,
+			paths: [...(release?.capture?.paths ?? []), '/settings']
+		});
 		expect(evidence?.capture).toEqual(release?.capture);
 	});
 
@@ -71,7 +81,8 @@ describe("this repo's factory.json", () => {
 	});
 
 	it('captures only routes that `npm run ui:dev` serves as HTML in its default scenario', () => {
-		const paths = loadConfig('.').workflows?.release?.capture?.paths ?? [];
+		// design-review captures every path of the others, and more
+		const paths = loadConfig('.').workflows?.['design-review']?.capture?.paths ?? [];
 		expect(paths).not.toEqual([]);
 		for (const path of paths) {
 			const got = uiDevGet(path);

@@ -110,6 +110,10 @@ _Avoid_: investigation, spike
 What a build does when it puts needs info or needs a person on a **Feature** and stops. In the **Fleet**, **Take over** is the person's press that does the same, and **Give the Go** is the opposite one.
 _Avoid_: escalate, flag, needs attention
 
+**Hand-back comment**:
+The new comment a **Hand back** posts for the person: what to do, why Nightjar stopped, and what each step leads to. Where the Feature stands is the **Status note**'s to say (ADR 0073).
+_Avoid_: waiting comment, notification, alert
+
 **Trusted comment**:
 A comment on a Feature or Ticket whose author Nightjar trusts, so it reaches the Coding agent. No other comment does.
 _Avoid_: approved comment
@@ -117,6 +121,10 @@ _Avoid_: approved comment
 **Status note**:
 The one comment Nightjar keeps on a Feature and rewrites as its build goes on: its state, a headline, its Tickets, its pull request and the Next step. It never notifies anyone; a person who is needed is told by a new comment.
 _Avoid_: tracking comment, sticky comment, progress comment
+
+**Notification**:
+A short message Nightjar sends to a person's own device when something needs them: a **Hand back**, a draft pull request ready for review, or a run that has stopped until they act. It points at the page, where **Your move** stays the only list of what needs them.
+_Avoid_: alert, reminder, inbox item, message
 
 **Merged**:
 The state of a **Feature** whose pull request from Nightjar a person merged: nothing waits on anyone. A Feature closed without a merge is not Merged (ADR 0048).
@@ -215,8 +223,12 @@ One **Workflow**'s drawing on its own page of `nightjar ui`: the build loop in o
 _Avoid_: pipeline, flowchart, diagram, catalog, timeline, build plan
 
 **Measures**:
-The view of `nightjar ui` that says how well Nightjar worked over a period, beside the same number of days before.
+The view of `nightjar ui` that says how well Nightjar worked over a period, beside the same number of days before, or since a change to the setup, beside as long before it.
 _Avoid_: metrics, stats, analytics, dashboard, insights
+
+**Fingerprint**:
+What a ledger line says its Session ran under: the model and effort, those the Review, the Preflight and the Verifier have of their own, Nightjar's version, and a hash of the Workflow and of each guidance file. The **Measures** find each change to the setup in it.
+_Avoid_: snapshot, config hash
 
 **Autonomy**:
 The share of a period's merged pull requests whose commits are all Nightjar's. One commit a person added counts the pull request against it.

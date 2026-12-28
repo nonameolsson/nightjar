@@ -22,8 +22,8 @@
 	/* more than three changes fold behind their count, and a bar whose words are one short line keeps its buttons beside them */
 	.set-save [data-set-more]:not([hidden]) { display: inline-block; }
 	.set-save [data-set-more][aria-expanded="false"]:not([hidden]) + ul { display: none; }
-	.set-save:not(:has(.set-said:not(:empty))):is(:has([data-set-none]:not([hidden])), :has([data-set-more][aria-expanded="false"]:not([hidden]))) { grid-template-columns: minmax(0, 1fr) auto; }
-	.set-field input { scroll-margin-block-end: calc(30vh + 6rem); }
+	.set-save:not(:has(.set-said:not(:empty)), :has([data-set-discard]:not([hidden]))):is(:has([data-set-none]:not([hidden])), :has([data-set-more][aria-expanded="false"]:not([hidden]))) { grid-template-columns: minmax(0, 1fr) auto; }
+	.set-field :is(input, textarea) { scroll-margin-block-end: calc(30vh + 6rem); }
 	body { --gut: 12px; }
 	.yrow { grid-template-areas: "ico who" ". move" ". act"; grid-template-columns: 22px minmax(0, 1fr); padding: var(--space-2_5) 0; row-gap: var(--space-1); }
 	.yrow .cico { align-self: center; }
@@ -139,9 +139,23 @@
 	/* the map gives way to the stacked list of the parts, a Review's rounds and fixes as rows (src/ui-logbook-review-open.ts); the Table view keeps its own */
 	.lb-body .wf-loop[data-view="map"] .wf-map { display: none; }
 	.lb-body .wf-loop[data-view="map"] .lb-stack { display: block; }
+	/* the status box's button, the tabs, the Map and Table switch and a Build's link are a finger tall, and a Build's line wraps: its place and what started it, then how it ended, then its cost */
+	.lb-standing .lb-do :is(a, button).act, .lb-standing .lb-do button.fact, .lb-body .lb-tabs [role="tab"], .lb-body .wf-views button { min-height: 44px; }
+	.lb-body .lb-smooth > summary { min-height: 44px; padding-block: var(--space-2_5); }
+	/* a row's state goes under its title, and its links are a finger tall */
+	.lb-body .lb-part { align-items: flex-start; flex-direction: column; gap: 0; }
+	.lb-body .lb-story .lb-said { text-align: left; }
+	.lb-body .lb-story :is(.lb-part, .lb-smooth li) a { align-items: center; display: inline-flex; min-height: 44px; }
+	.lb-body .lb-builds { display: block; }
+	.lb-body .lb-builds > li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
+	.lb-body .lb-builds a.lb-nth { align-items: center; display: inline-flex; min-height: 44px; }
+	.lb-body .lb-builds .lb-end { flex-basis: 100%; }
 }
 /* on a phone the mark keeps its bird and gives its word's room to the bar's links */
 @media (max-width: 480px) {
+	/* all five tabs of a Logbook with something to settle stand on one row at 390px, and wrap where a longer count would push one off */
+	.lb-body .lb-tabs { flex-wrap: wrap; gap: 0; }
+	.lb-body .lb-tabs [role="tab"] { padding-inline: var(--space-1_5); }
 	.hb-side .mark { font-size: 0; gap: 0; }
 	/* the Contents keep their drawn lines and name themselves to a screen reader alone, so the way back and the Handbook keep their words */
 	.hb-side .hb-toc > summary { justify-content: center; min-width: 44px; padding: 0; }

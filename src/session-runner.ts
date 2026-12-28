@@ -4,6 +4,7 @@ import {
 	sessionFactsOf,
 	type Allowance,
 	type Entry,
+	type Fingerprint,
 	type LogEntry,
 	type ModelUsage
 } from './spend.js';
@@ -219,11 +220,12 @@ export async function runSession<R extends Tried>(
 	}
 }
 
-// Where a ledger line was written from: the repo, and the Feature and its branch.
+// Where a ledger line was written from: the repo, the Feature and its branch, and what the work there runs under.
 export interface LedgerPlace {
 	readonly repo: string;
 	readonly feature: string;
 	readonly branch: string;
+	readonly fingerprint?: Fingerprint | undefined;
 }
 
 // The one place a ledger line is built: a piece of work's line, where it ran, and how long its Session took, from `startedAt` to `at`.
@@ -232,12 +234,16 @@ export const ledgerEntry = (
 	logged: LogEntry,
 	startedAt: Date,
 	at: Date
-): Entry => ({
-	at: at.toISOString(),
-	...place,
-	durationMs: Math.max(0, at.getTime() - startedAt.getTime()),
-	...logged
-});
+): Entry => {
+	const { fingerprint, ...where } = place;
+	return {
+		at: at.toISOString(),
+		...where,
+		durationMs: Math.max(0, at.getTime() - startedAt.getTime()),
+		...logged,
+		...(fingerprint === undefined ? {} : { fingerprint })
+	};
+};
 
 // Writes a piece of work's ledger lines: each Session's line, timed from when it started.
 export interface LedgerWriter {
