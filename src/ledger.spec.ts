@@ -46,6 +46,23 @@ describe('fileSpend', () => {
 		expect(fileSpend(path).entries()).toHaveLength(2);
 	});
 
+	it('reads a line written before fingerprints, or with one in another shape, as one with none', () => {
+		const path = join(dir, 'runs.jsonl');
+		const older = entry(new Date(2026, 9, 30, 8), 1);
+		const fingerprint = { model: 'opus', effort: 'high', nightjar: '1.0.0' };
+		appendFileSync(
+			path,
+			[older, { ...older, fingerprint: { model: 1 } }, { ...older, fingerprint }]
+				.map((e) => `${JSON.stringify(e)}\n`)
+				.join('')
+		);
+		expect(readEntries(path).map((e) => e.fingerprint)).toEqual([
+			undefined,
+			undefined,
+			fingerprint
+		]);
+	});
+
 	it('reads back a Pull-check fix round as its own kind of work, with its session and cost', () => {
 		const path = join(dir, 'runs.jsonl');
 		const morning = new Date(2026, 9, 30, 8, 0);

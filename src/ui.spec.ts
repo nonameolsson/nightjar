@@ -3041,6 +3041,119 @@ describe('nightjar ui board', () => {
 		expect(plain.location.hash).toBe('#measures/90');
 	});
 
+	it('keeps the change picked in the Since switch in the URL, shows its section, and drops it when a period is picked', async () => {
+		await open();
+		const page = (await get('/')).text;
+		const script = page.split('<script>')[2]?.split('</script>')[0] ?? '';
+		const load = (hash: string) => {
+			const panels: {
+				dataset: Record<string, string>;
+				onclick?: (e: unknown) => void;
+				onchange?: (e: unknown) => void;
+			} = { dataset: {} };
+			const attrs = () => ({
+				attrs: new Map<string, string>(),
+				setAttribute(name: string, value: string) {
+					this.attrs.set(name, value);
+				},
+				removeAttribute(name: string) {
+					this.attrs.delete(name);
+				}
+			});
+			// an element that only `selector` reaches, as the script asks of a click's or a change's target
+			class Element {
+				constructor(readonly selector: string) {}
+				closest(sel: string) {
+					return sel === this.selector ? this : null;
+				}
+			}
+			const buttons = ['7', '30', '90'].map((w) =>
+				Object.assign(new Element('button[data-window]'), { dataset: { window: w }, ...attrs() })
+			);
+			const sections = ['111', '222', '444'].map((change) => ({
+				dataset: { change },
+				...attrs()
+			}));
+			// no change in the last 7 days, so that period has no switch; 444 is older than 30 days
+			const switchOf = (msince: string, changes: string[]) =>
+				Object.assign(new Element('select[data-msince]'), {
+					dataset: { msince },
+					options: ['', ...changes].map((value) => ({ value })),
+					value: ''
+				});
+			const menu = switchOf('30', ['222', '111']);
+			const longest = switchOf('90', ['222', '111', '444']);
+			const link = { dataset: { view: 'measures' }, ...attrs() };
+			const location = { hash };
+			const replaced: string[] = [];
+			runInStandIn(script, {
+				Element,
+				matchMedia: noMedia,
+				location,
+				history: { replaceState: (_s: unknown, _t: string, u: string) => replaced.push(u) },
+				addEventListener: () => {},
+				document: {
+					getElementById: () => panels,
+					querySelector: () => null,
+					querySelectorAll: (sel: string) =>
+						({
+							'button[data-window]': buttons,
+							'.side [data-view]': [link],
+							'.msince': sections,
+							'select[data-msince]': [menu, longest]
+						})[sel] ?? []
+				},
+				localStorage: { getItem: () => null, setItem: () => {} },
+				Idiomorph,
+				EventSource: function EventSource() {
+					return {};
+				},
+				setInterval: () => 0
+			});
+			const shown = () =>
+				sections.filter((s) => s.attrs.has('data-on')).map((s) => s.dataset.change);
+			const pressed = () =>
+				buttons.filter((b) => b.attrs.get('aria-pressed') === 'true').map((b) => b.dataset.window);
+			const tabHref = () => link.attrs.get('href');
+			return { panels, buttons, menu, longest, replaced, shown, pressed, tabHref };
+		};
+		// a bookmarked change opens shown, its switch and the bar's link carrying it
+		const bookmarked = load('#measures/30/222');
+		expect(bookmarked.shown()).toEqual(['222']);
+		expect(bookmarked.panels.dataset).toMatchObject({ window: '30', compared: 'true' });
+		expect(bookmarked.menu.value).toBe('222');
+		expect(bookmarked.tabHref()).toBe('#measures/30/222');
+		// one picked writes the URL
+		bookmarked.menu.value = '111';
+		bookmarked.panels.onchange?.({ target: bookmarked.menu });
+		expect(bookmarked.shown()).toEqual(['111']);
+		expect(bookmarked.replaced).toEqual(['#measures/30/111']);
+		// a period picked leaves it behind
+		bookmarked.panels.onclick?.({ target: bookmarked.buttons[2] });
+		expect(bookmarked.shown()).toEqual([]);
+		expect(bookmarked.panels.dataset['compared']).toBeUndefined();
+		expect(bookmarked.replaced.at(-1)).toBe('#measures/90');
+		// a bookmark whose change is now older than its period opens the shortest period that lists it
+		const aged = load('#measures/7/222');
+		expect(aged.shown()).toEqual(['222']);
+		expect(aged.panels.dataset['window']).toBe('30');
+		expect(aged.pressed()).toEqual(['30']);
+		expect(aged.menu.value).toBe('222');
+		expect(aged.longest.value).toBe('');
+		expect(aged.tabHref()).toBe('#measures/30/222');
+		const older = load('#measures/30/444');
+		expect(older.pressed()).toEqual(['90']);
+		expect(older.longest.value).toBe('444');
+		// a longer period that lists it is kept
+		expect(load('#measures/90/222').pressed()).toEqual(['90']);
+		// a change the page no longer lists shows the period
+		const gone = load('#measures/30/333');
+		expect(gone.pressed()).toEqual(['30']);
+		expect(gone.shown()).toEqual([]);
+		expect(gone.panels.dataset['compared']).toBeUndefined();
+		expect(gone.menu.value).toBe('');
+	});
+
 	it('picks a Measures period by its first digit on the Measures view alone, as its button does, never while typing or with a modifier', async () => {
 		await open();
 		const page = (await get('/')).text;

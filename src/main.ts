@@ -34,6 +34,7 @@ import { ConfigError, serveReadyMs, type Config } from './config.js';
 import type { Env } from './git.js';
 import type { MergedNightjarPull, NightjarDraft, OpenPull } from './code-host.js';
 import { fileLookedAt, mergesPass, type MergesPass } from './merges.js';
+import { fingerprinter } from './fingerprint.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook } from './logbook.js';
 import { fileLoginPauses, loginPausePath } from './login-pause.js';
@@ -612,6 +613,13 @@ async function runBuild(
 			serve: (command, cwd, env, port) => startServe(command, cwd, env, port, serveReadyMs(own)),
 			capture,
 			spend,
+			fingerprint: fingerprinter({
+				root: parts.root,
+				env: ready.env,
+				baseBranch: parts.baseBranch,
+				config: own,
+				flags: args
+			}),
 			// written on a terminal or not, as the ledger is
 			logbook: fileLogbook(parts.root),
 			openWorktree,
@@ -888,6 +896,7 @@ async function runBuild(
 										session
 									),
 									spend,
+									flags: args,
 									portEnv: portEnv ?? {},
 									say,
 									error: say

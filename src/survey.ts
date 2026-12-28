@@ -7,6 +7,7 @@ import { LIMITS } from './build.js';
 import type { Ready } from './checks.js';
 import type { CodingAgent } from './coding-agent.js';
 import { FeatureFileError, readFeatureFile } from './feature-file.js';
+import { fingerprinter } from './fingerprint.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import {
 	planCreate,
@@ -123,6 +124,7 @@ export async function runSurvey(d: SurveyDeps): Promise<number> {
 		path: d.path
 	});
 	const end = d.now();
+	const fingerprint = await d.fingerprint?.();
 	d.spend.record({
 		at: end.toISOString(),
 		repo: d.repo,
@@ -133,7 +135,8 @@ export async function runSurvey(d: SurveyDeps): Promise<number> {
 		session: got.sessionId,
 		costUsd: got.costUsd,
 		...planLedgerLine(got),
-		durationMs: Math.max(0, end.getTime() - now.getTime())
+		durationMs: Math.max(0, end.getTime() - now.getTime()),
+		...(fingerprint === undefined ? {} : { fingerprint })
 	});
 	if (got.kind === 'failed' || got.kind === 'paused') {
 		d.error(`the survey's Session ${got.kind === 'failed' ? 'failed' : 'paused'}: ${got.why}`);
@@ -273,6 +276,13 @@ export async function runSurveyCommand(args: Args, ready: Ready, cwd: string): P
 			path,
 			...(ready.config.survey === undefined ? {} : { untested: ready.config.survey }),
 			spend: fileSpend(ledgerPath(root)),
+			fingerprint: fingerprinter({
+				root,
+				env: ready.env,
+				baseBranch: ready.baseBranch,
+				config: ready.config,
+				flags: args
+			}),
 			dailyUsd: ready.person.dailyUsd,
 			now: () => new Date(),
 			newId: () => randomUUID(),

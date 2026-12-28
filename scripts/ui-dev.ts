@@ -221,6 +221,13 @@ const models = (costUsd: number) => [
 		costUsd: costUsd * 0.1
 	}
 ];
+// the setup a line says it ran under: CLAUDE.md changed an hour ago, so the Measures have a change to list
+const under = (minutes: number): Entry['fingerprint'] => ({
+	model: 'default',
+	effort: 'medium',
+	guidance: { 'CLAUDE.md': minutes > 60 ? 'a1' : 'b2' },
+	nightjar: '0.0.0'
+});
 // a Session's ledger line; `recorded` lines name their models, as a line written since #337 does
 const session = (
 	feature: string,
@@ -230,7 +237,7 @@ const session = (
 	recorded = true
 ) =>
 	record(ledger, {
-		...(recorded ? { models: models(costUsd) } : {}),
+		...(recorded ? { models: models(costUsd), fingerprint: under(minutes) } : {}),
 		at: ago(minutes),
 		repo: 'o/app',
 		feature,
@@ -261,6 +268,7 @@ const ran = (
 		models: models(costUsd),
 		// a review runs on Claude Code's default effort, the rest on the one factory.json names
 		effort: step === 'review' ? 'default' : 'medium',
+		fingerprint: under(minutes),
 		at: ago(minutes),
 		repo: 'o/app',
 		feature,
