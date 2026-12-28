@@ -1669,6 +1669,22 @@ describe('the Settings page', () => {
 	});
 });
 
+describe('the tabs of the Settings page', () => {
+	it('stay in sight as the page scrolls, but not in a short window, where they would cover the field', () => {
+		expect(STYLE).toMatch(/^\.set-tabs \{[^}]*position: sticky; top: 0/m);
+		expect(STYLE).toMatch(/@media \(max-height: 480px\) \{[^@]*\.set-tabs \{ position: static/);
+	});
+
+	it('mark the open one by an edge, in a forced palette too', () => {
+		expect(STYLE).toContain(
+			'.set-tabs [role="tab"][aria-selected="true"] { border-bottom-color: var(--accent);'
+		);
+		expect(STYLE).toContain(
+			'.set-tabs [role="tab"][aria-selected="true"] { border-bottom-color: Highlight; }'
+		);
+	});
+});
+
 describe('the Save bar of the Settings page', () => {
 	it('leaves the window’s foot in a short window, so it never covers the field being typed in', () => {
 		expect(STYLE).toMatch(/^\.set-save \{[^}]*position: sticky/m);

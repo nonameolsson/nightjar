@@ -30,6 +30,14 @@ const setIsOn = (field: SettingField): boolean =>
 const setIsList = (value: unknown): value is string[] =>
 	Array.isArray(value) && value.every((item) => typeof item === 'string');
 
+// A tab's mark that its form holds a change not saved, which stays in sight from the other tab
+function setMark(form: HTMLElement, unsaved: boolean): void {
+	const panel = form.closest('[role="tabpanel"]');
+	const tab = document.getElementById(panel?.getAttribute('aria-labelledby') ?? '');
+	const mark = tab?.querySelector<HTMLElement>('[data-set-unsaved]');
+	if (mark) mark.hidden = !unsaved;
+}
+
 const setSame = (a: SettingValue, b: SettingValue): boolean =>
 	JSON.stringify(a) === JSON.stringify(b);
 
@@ -209,6 +217,7 @@ function setUp(form: HTMLFormElement): SettingForm {
 			})
 		);
 		if (list) list.hidden = now.length === 0;
+		setMark(form, now.length > 0);
 		// a long list folds behind its count where the window is narrow (src/styles/phone.css); a short one is always shown
 		const more = button('button[data-set-more]');
 		if (more) {
@@ -364,6 +373,9 @@ function setUp(form: HTMLFormElement): SettingForm {
 		const active = document.activeElement;
 		const at = isSetField(active) && form.contains(active) ? active.id : '';
 		whole.innerHTML = part;
+		const note = document.querySelector('[data-tab="repo-settings"] [data-set-note]');
+		if (note)
+			note.textContent = whole.querySelector<HTMLElement>('[data-note]')?.dataset.note ?? '';
 		// the form drawn again is over the pull request's branch, for the next save
 		const next = whole.querySelector<HTMLFormElement>('form[data-set-form]');
 		for (const { name, text, on } of typed) {
@@ -486,9 +498,67 @@ window.addEventListener('beforeunload', (e) => {
 window.addEventListener('resize', () => {
 	for (const { fit } of setForms) fit();
 });
-// a link to one setting (`/settings#set-dailyUsd`, as a Pause's banner gives) opens the page with the keyboard in its field, what it holds selected, so typing replaces it
-const setLinked = setForms
-	.flatMap(({ fields }) => fields())
-	.find((field) => `#${field.id}` === location.hash);
-setLinked?.focus();
-if (setLinked?.type === 'text') setLinked.select();
+
+// The page's two tabs (`settingsTabs` in src/ui-settings-parts.ts), by the usual tab pattern: one Tab stop, the arrow keys, Home and End. The open tab is in the address, so a reload, a shared link or the Handbook's way back opens it again.
+const setTabs = () => Array.from(document.querySelectorAll<HTMLElement>('.set-tabs [role="tab"]'));
+const setPanel = (tab: Element) => document.getElementById(tab.getAttribute('aria-controls') ?? '');
+
+function setOpen(open: HTMLElement): void {
+	for (const tab of setTabs()) {
+		const on = tab === open;
+		tab.setAttribute('aria-selected', String(on));
+		tab.tabIndex = on ? 0 : -1;
+		const panel = setPanel(tab);
+		if (panel) panel.hidden = !on;
+	}
+	// nothing could measure a Save bar's words while its tab was closed
+	for (const { fit } of setForms) fit();
+}
+
+function setPick(tab: HTMLElement): void {
+	setOpen(tab);
+	history.replaceState(null, '', `#${tab.dataset.tab ?? ''}`);
+	// with the tabs held to the top of a scrolled page, the other part starts at its own top
+	const panel = setPanel(tab);
+	const under = tab.getBoundingClientRect().bottom;
+	if (panel && panel.getBoundingClientRect().top < under) panel.scrollIntoView({ block: 'start' });
+}
+
+// Opens the tab the address names, or the one that holds the setting it names (`/settings#set-dailyUsd`, as a Pause's banner gives), with the keyboard in its field, what it holds selected, so typing replaces it. An address that names nothing here leaves the tab as it is.
+function setFollow(): void {
+	const name = location.hash.slice(1);
+	const named = document.getElementById(name);
+	const tab = setTabs().find(
+		(t) => t.dataset.tab === name || setPanel(t)?.contains(named) === true
+	);
+	if (!tab) return;
+	setOpen(tab);
+	if (!isSetField(named)) return;
+	named.focus();
+	if (named.type === 'text') named.select();
+}
+
+document.addEventListener('click', (e) => {
+	const tab =
+		e.target instanceof Element ? e.target.closest<HTMLElement>('.set-tabs [role="tab"]') : null;
+	if (tab) setPick(tab);
+});
+document.addEventListener('keydown', (e) => {
+	const tabs = setTabs();
+	const at = tabs.findIndex((t) => t === e.target);
+	// a key pressed with another is the browser's own, as Alt and the left arrow go back
+	if (at < 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+	const to = new Map([
+		['ArrowRight', (at + 1) % tabs.length],
+		['ArrowLeft', at - 1],
+		['Home', 0],
+		['End', -1]
+	]).get(e.key);
+	const next = to === undefined ? undefined : tabs.at(to);
+	if (!next) return;
+	e.preventDefault();
+	setPick(next);
+	next.focus();
+});
+addEventListener('hashchange', setFollow);
+setFollow();

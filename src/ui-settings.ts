@@ -26,19 +26,24 @@ import { why } from './say.js';
 import { pidAlive } from './status-reader.js';
 import { readStatus, statusPath, type Status } from './status.js';
 import { fromAnotherSite } from './ui-fleet-actions.js';
-import { repoSettings, type RepoState } from './ui-repo-settings.js';
+import { repoNote, repoSettings, type RepoState } from './ui-repo-settings.js';
 import {
 	codeText,
+	docsLink,
 	fault,
+	groupHead,
 	originHtml,
 	said,
 	saveBar,
+	scopeFacts,
+	SETTINGS_PATH,
+	settingsTabs,
 	settingText,
-	throughAllowHost
+	throughAllowHost,
+	type GroupDocs
 } from './ui-settings-parts.js';
 
-// The page's address on the server.
-export const SETTINGS_PATH = '/settings';
+export { SETTINGS_PATH };
 
 // Where a save of Your settings is posted
 export const PERSON_SETTINGS_PATH = '/settings/person';
@@ -214,18 +219,29 @@ function field(
 const GROUPS: readonly {
 	readonly name: string;
 	readonly about?: string;
+	readonly docs: GroupDocs;
 	readonly keys: readonly PersonKey[];
 }[] = [
 	{
 		name: 'Limits',
 		about: 'A running Nightjar picks up a changed limit or pace by itself.',
+		docs: [['spending-and-waiting', '', 'What Nightjar may spend, and when it waits']],
 		keys: ['dailyUsd', 'usageReserve', 'useOverage']
 	},
-	{ name: 'Pace', keys: ['parallel', 'pollSeconds', 'pauseMinutes', 'backoffSeconds'] },
-	{ name: 'Fleet', keys: ['stuckMinutes', 'costlyShare'] },
+	{
+		name: 'Pace',
+		docs: [['watching', 'a-slot-one-feature-at-a-time', 'What a Slot is']],
+		keys: ['parallel', 'pollSeconds', 'pauseMinutes', 'backoffSeconds']
+	},
+	{
+		name: 'Fleet',
+		docs: [['fleet', 'what-each-build-state-leads-to', 'What Stuck and Costly mean']],
+		keys: ['stuckMinutes', 'costlyShare']
+	},
 	{
 		name: 'Who Nightjar acts as',
 		about: 'The App, the assignee and the Claude login count once you start Nightjar again.',
+		docs: [['nightjar-app', '', 'What the Nightjar App is']],
 		keys: ['assignee', 'profile', 'app']
 	}
 ];
@@ -270,11 +286,11 @@ function yourGroups(env: Env, away: boolean, run: Status | null): Html {
 	};
 	const named = new Set(GROUPS.flatMap((group) => group.keys));
 	return joinHtml(
-		GROUPS.map(({ name, about, keys }, i) => {
+		GROUPS.map(({ name, about, docs, keys }, i) => {
 			const known = keys.flatMap((key) => PERSON_KEYS.filter((k) => k.key === key));
 			if (i === GROUPS.length - 1) known.push(...PERSON_KEYS.filter((k) => !named.has(k.key)));
 			const line = about === undefined ? html`` : html`<p class="wm-line">${escape(about)}</p>`;
-			return html`<div class="set-group"><h3>${escape(name)}</h3>${line}<dl class="set-list">${joinHtml(known.map(drawn))}</dl></div>`;
+			return html`<div class="set-group">${groupHead('your-settings', name, docs)}${line}<dl class="set-list">${joinHtml(known.map(drawn))}</dl></div>`;
 		})
 	);
 }
@@ -288,9 +304,11 @@ function yourForm(env: Env, away: boolean, run: Status | null): Html {
 
 function yourSettings(env: Env, away: boolean, run: Status | null): Html {
 	let body: Html;
+	let saves = html` <strong>Save</strong> writes it at once.`;
 	try {
-		body = yourForm(env, away, run);
+		body = html`<p class="wm-line">Clear a field to go back to its default.</p>${yourForm(env, away, run)}`;
 	} catch (caught) {
+		saves = html``;
 		body = fault(
 			html`Nightjar cannot show your settings: the file does not load. A running Nightjar goes on with the last settings that did, and a new run does not start until the file is put right.`,
 			caught
@@ -299,7 +317,11 @@ function yourSettings(env: Env, away: boolean, run: Status | null): Html {
 	const locked = away
 		? html`<p class="wm-line">You opened this page through the <code>--allow-host</code> name, where only limits and pace can be changed. The other settings decide who Nightjar acts as and what is billed past your plan, so they are read-only here: change them on the machine Nightjar runs on.</p>`
 		: html``;
-	return html`<section class="set-part" aria-labelledby="your-settings"><h2 id="your-settings">Your settings</h2><p class="wm-line">Yours alone, for every repo, from <code>${escape(personConfigPath(env))}</code>; no repo can set them. Clear a field to go back to its default.</p>${locked}${body}</section>`;
+	const scope = scopeFacts(
+		html`<code>${escape(personConfigPath(env))}</code> on the machine Nightjar runs on.${saves} No repo can set these. ${docsLink('your-settings', 'settings', 'every-key', html`See every key`)}`,
+		html`Within seconds for most keys in a <code>--watch</code> run, and after a restart for the others. ${docsLink('your-settings', 'settings', 'when-a-change-counts', html`See which is which`)}`
+	);
+	return html`<section class="set-part" role="tabpanel" id="your-settings-panel" aria-labelledby="your-settings-tab"><h2 class="sr">Your settings</h2>${scope}${locked}${body}</section>`;
 }
 
 const Save = z.strictObject({
@@ -391,20 +413,12 @@ export function settingsAnswer(o: {
 	}
 }
 
-/** The Settings page's content: Your settings, then Repo settings, each read on this request. `repo` says how the page stands on Repo settings, and with its `away`, a page opened through the `--allow-host` name, Your settings change limits and pace only; `alive` says whether the run that wrote status.json still lives. */
+/** The Settings page's content: Your settings and Repo settings, a tab each, both read on this request. `repo` says how the page stands on Repo settings, and with its `away`, a page opened through the `--allow-host` name, Your settings change limits and pace only; `alive` says whether the run that wrote status.json still lives. */
 export function settingsMain(
 	root: string,
 	env: Env,
 	repo: RepoState,
 	alive?: (pid: number) => boolean
 ): Html {
-	const { away, saves, open } = repo;
-	// someone else's commit, or a branch git cannot read, leaves nothing here to save
-	const blocked = open !== null && open.kind !== 'ours';
-	let lead = html`To change a <a href="#repo-settings">Repo setting</a>, edit <code>factory.json</code> and commit it.`;
-	if (saves && !away)
-		lead = blocked
-			? html`<a href="#repo-settings">Repo settings</a> are further down.`
-			: html`<a href="#repo-settings">Repo settings</a> are further down: a save of them goes into a draft pull request.`;
-	return html`<header><h1>Settings</h1></header><p class="wm-line set-lead">${lead}</p>${yourSettings(env, away, goingRun(root, alive))}${repoSettings(root, repo)}`;
+	return html`<header><h1>Settings</h1></header>${settingsTabs(repoNote(repo))}${yourSettings(env, repo.away, goingRun(root, alive))}${repoSettings(root, repo)}`;
 }
