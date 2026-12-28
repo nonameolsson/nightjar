@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { GitHubApi, GitHubFailure } from './api.js';
 import { fakeGh, failed, ok, on } from './fake-gh.js';
-import { keyOf, MANY, manyQuery, readIssues } from './many.js';
+import { keyOf, MANY, manyQuery, PULL_FIELDS, readIssues } from './many.js';
 
 const NumberSchema = z.looseObject({ number: z.int() });
 
@@ -21,6 +21,15 @@ describe('manyQuery', () => {
 			'query { r0: repository(owner: "o", name: "r") { i1: issue(number: 1) { ...F } i3: issue(number: 3) { ...F } } r1: repository(owner: "o", name: "other") { i2: issue(number: 2) { ...F } } } fragment F on Issue { number }'
 		);
 	});
+});
+
+describe('PULL_FIELDS', () => {
+	it.each(['commits', 'reviews', 'comments'])(
+		'asks how many %s there are beside the first hundred, so a longer list is read whole',
+		(list) => {
+			expect(PULL_FIELDS).toContain(`${list}(first: 100) { totalCount nodes`);
+		}
+	);
 });
 
 describe('readIssues', () => {

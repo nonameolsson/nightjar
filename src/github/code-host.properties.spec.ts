@@ -63,23 +63,40 @@ const reviewRun = fc.oneof(
 	{ weight: 1, arbitrary: fc.record({ login: other, times: fc.constant(1) }) }
 );
 
+// some comments in a row by one login: Nightjar's own may run past a page of a hundred
+const commentRun = fc.oneof(
+	{
+		weight: 6,
+		arbitrary: fc.record({
+			login: fc.oneof(fc.constant(ME), fc.constant(SCANNER), other),
+			times: fc.constant(1)
+		})
+	},
+	{
+		weight: 1,
+		arbitrary: fc.record({ login: fc.constant(ME), times: fc.integer({ min: 98, max: 205 }) })
+	}
+);
+
 describe('who engages a draft of GitHubCodeHost', () => {
-	it("is anyone but Nightjar who reviews or comments, a code scanner's review aside, however many reviews there are", async () => {
+	it("is anyone but Nightjar who reviews or comments, a code scanner's review aside, however many of either there are", async () => {
 		await holds(
 			fc.property(
 				howRead,
 				fc.array(reviewRun, { maxLength: 4 }),
-				fc.array(fc.oneof(fc.constant(ME), fc.constant(SCANNER), other), { maxLength: 3 }),
+				fc.array(commentRun, { maxLength: 3 }),
 				async (how, reviews, comments) => {
 					const { github, pull, read } = await draft(how);
 					for (const { login, times } of reviews) {
 						for (let i = 0; i < times; i += 1) github.review(pull.id, { login, body: '' });
 					}
-					for (const login of comments) github.say(pull.id, login, 'Hm.');
+					for (const { login, times } of comments) {
+						for (let i = 0; i < times; i += 1) github.say(pull.id, login, 'Hm.');
+					}
 
 					const person =
 						reviews.some((r) => r.login !== ME && r.login !== SCANNER) ||
-						comments.some((login) => login !== ME);
+						comments.some((c) => c.login !== ME);
 					expect((await read()).personEngaged).toBe(person);
 				}
 			),

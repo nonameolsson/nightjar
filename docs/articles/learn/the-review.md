@@ -23,6 +23,8 @@ Kept apart, neither colours the other. A spec that asks for a shortcut cannot ta
 
 Spec also answers each acceptance criterion of each Ticket: `met`, `not met` or `unverified`. `unverified` means the code may do it, but nothing in the change, such as a test, shows that it does. The draft shows the answers as a checklist.
 
+Spec runs nothing itself. So Nightjar tells it when your check passed on the commit it reads. A criterion such as "`npm test` passes" is then `met` when your check runs that command. When Nightjar knows of no such check, as after a restart, the criterion stays `unverified`.
+
 <details>
 <summary>What Standards reads, and when it is skipped</summary>
 
