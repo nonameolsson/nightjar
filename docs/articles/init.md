@@ -27,7 +27,7 @@ On a terminal, `init` guesses the setup from your `origin` and your repo's files
 | Tracker | GitHub Issues or Azure DevOps Boards, from `origin`; or [a module of your own](another-tracker.md) |
 | Code host | GitHub or Azure Repos, from `origin`; or a module |
 | Check command | What your repo names: a `package.json` script, a `Makefile` target, a CI workflow and others |
-| Setup command | The install your lockfile names, such as `npm ci` |
+| Setup command | The install your Node or Python files name, such as `npm ci` or `uv sync`, joined with `&&` for both |
 | Quick check | Your `format` script, then your typecheck and lint scripts |
 | Commands the Coding agent may run | The check, plus the test, lint and build commands it found |
 

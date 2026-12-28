@@ -31,3 +31,33 @@ export function installs(pattern: string): boolean {
 	if (words[0] === 'yarn') return yarnInstalls(words.slice(1));
 	return INSTALLS.some((install) => install.every((word, i) => words[i] === word));
 }
+
+export type Stack = 'node' | 'python';
+
+// the stacks that install nothing on demand, by the word their commands start with
+const STACKS: Readonly<Record<string, Stack>> = {
+	npm: 'node',
+	pnpm: 'node',
+	yarn: 'node',
+	bun: 'node',
+	pip: 'python',
+	uv: 'python',
+	poetry: 'python'
+};
+
+// The stacks a check installs for itself: by an install command among its parts, or by `uv run`, which installs before it runs.
+export function installedByCheck(check: string): ReadonlySet<Stack> {
+	const found = new Set<Stack>();
+	for (const part of check.split(/&&|[;|\n()]/)) {
+		const command = part
+			.trim()
+			// the variables set for this one command, and the other ways to call pip
+			.replace(/^(?:\w+=\S*\s+)+/, '')
+			.replace(/^(?:python3?\s+-m\s+pip|pip3)(?=\s)/, 'pip');
+		const [first = '', second] = command.split(/\s+/);
+		const stack = STACKS[first];
+		if (stack !== undefined && (installs(command) || (first === 'uv' && second === 'run')))
+			found.add(stack);
+	}
+	return found;
+}

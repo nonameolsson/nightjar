@@ -2,7 +2,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { detectChecks, detectQuick, detectSetup, detectTools } from './detect-check.js';
+import {
+	detectChecks,
+	detectInstalls,
+	detectQuick,
+	detectSetup,
+	detectTools
+} from './detect-check.js';
 
 let root: string;
 beforeEach(() => {
@@ -136,8 +142,65 @@ describe('detectSetup', () => {
 		expect(detectSetup(root)?.command).toBe(command);
 	});
 
-	it('names none for a repo with no lockfile', () => {
+	it('names none for a repo with no lockfile and no dependencies', () => {
 		write('package.json', '{}');
 		expect(detectSetup(root)).toBeUndefined();
+	});
+
+	it.each(['dependencies', 'devDependencies'])(
+		'names npm install for a package.json that names %s and has no lockfile',
+		(key) => {
+			write('package.json', `{"${key}":{"left-pad":"1"}}`);
+			expect(detectSetup(root)).toEqual({ command: 'npm install', source: 'package.json' });
+		}
+	);
+
+	it.each([
+		['uv.lock', 'uv sync'],
+		['poetry.lock', 'poetry install'],
+		['requirements.txt', 'pip install -r requirements.txt']
+	])('names the Python install for %s', (file, command) => {
+		write(file, '');
+		expect(detectSetup(root)).toEqual({ command, source: file });
+	});
+
+	it('joins the Node install and the Python one', () => {
+		write('package-lock.json', '{}');
+		write('uv.lock', '');
+		expect(detectSetup(root)).toEqual({
+			command: 'npm ci && uv sync',
+			source: 'package-lock.json and uv.lock'
+		});
+	});
+
+	it('leaves the editable install of a pyproject.toml out', () => {
+		write('pyproject.toml', '[project]\ndependencies = ["requests"]\n');
+		expect(detectSetup(root)).toBeUndefined();
+		write('package-lock.json', '{}');
+		expect(detectSetup(root)?.command).toBe('npm ci');
+	});
+});
+
+describe('detectInstalls, over a pyproject.toml', () => {
+	it.each([
+		['on one line', '[project]\nname = "x"\ndependencies = ["requests"]\n'],
+		['over several lines', "[project]\ndependencies = [\n  # http\n  'requests',\n]\n"],
+		['with Windows line ends', '[project]\r\ndependencies = [\r\n  "requests"\r\n]\r\n']
+	])('finds a dependencies list written %s', (_how, text) => {
+		write('pyproject.toml', text);
+		expect(detectInstalls(root)).toEqual([
+			{ stack: 'python', command: 'pip install -e .', source: 'pyproject.toml' }
+		]);
+	});
+
+	it.each([
+		['an empty list', '[project]\ndependencies = []\n'],
+		['a list of comments alone', '[project]\ndependencies = [\n  # "requests"\n]\n'],
+		['no list', '[project]\nname = "x"\n'],
+		['a list of another table', '[tool.x]\ndependencies = ["requests"]\n'],
+		['optional dependencies alone', '[project.optional-dependencies]\ntest = ["pytest"]\n']
+	])('finds none in %s', (_what, text) => {
+		write('pyproject.toml', text);
+		expect(detectInstalls(root)).toEqual([]);
 	});
 });

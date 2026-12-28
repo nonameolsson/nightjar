@@ -25,6 +25,7 @@ import {
 	issueStatusCheck,
 	reachCheck,
 	pushProtectionCheck,
+	setupCheck,
 	signingCheck,
 	trackerCheck,
 	type CheckOptions
@@ -62,6 +63,40 @@ function adapters(fault: string | null): Adapters {
 		codeHostFix: (m: string) => `${m} Sign in to the host.`
 	});
 }
+
+describe('the setup check', () => {
+	let root: string;
+	beforeEach(() => {
+		root = mkdtempSync(join(tmpdir(), 'nightjar-setup-check-'));
+		writeFileSync(join(root, 'package-lock.json'), '{}');
+	});
+	afterEach(() => rmSync(root, { recursive: true, force: true }));
+	const run = (config: Partial<Config>) =>
+		runChecks(
+			[setupCheck],
+			options(),
+			true,
+			fromPartial({ root, loaded: { config: fromPartial<Config>(config), rules: null } })
+		);
+
+	it('warns without stopping a build, which runs no further than a failure', async () => {
+		const got = await run({ check: 'npm test' });
+		expect(got.failed).toBeNull();
+		expect(got.lines).toEqual([
+			{
+				name: 'setup',
+				status: 'warn',
+				detail:
+					'found package-lock.json, and factory.json has no "setup". A new worktree holds only committed files, so the check can fail there with nothing installed; add "setup": "npm ci".',
+				summary: null
+			}
+		]);
+	});
+
+	it('says nothing with setup set', async () => {
+		expect((await run({ check: 'npm test', setup: 'make deps' })).lines).toEqual([]);
+	});
+});
 
 describe('the reach check', () => {
 	const run = (type: 'github' | 'azure-devops', ownerReach?: string) =>

@@ -587,6 +587,24 @@ describe('nightjar init asks, never guesses', () => {
 		expect(m.readConfig()).toMatchObject({ setup: 'npm ci' });
 	});
 
+	it.each([
+		[{ 'uv.lock': '' }, 'uv sync'],
+		[{ 'poetry.lock': '' }, 'poetry install'],
+		[{ 'requirements.txt': '' }, 'pip install -r requirements.txt'],
+		[{ 'package.json': '{"dependencies":{"left-pad":"1"}}' }, 'npm install'],
+		[{ 'package-lock.json': '{}', 'uv.lock': '' }, 'npm ci && uv sync']
+	])('takes the install the files %o name under --yes', async (files, setup) => {
+		for (const [file, text] of Object.entries(files)) writeFileSync(join(m.root, file), text);
+		expect(await init([], {}, ['init', '--yes', '--check', 'make check'])).toBe(0);
+		expect(m.readConfig()).toMatchObject({ setup });
+	});
+
+	it('offers no editable install for a pyproject.toml', async () => {
+		writeFileSync(join(m.root, 'pyproject.toml'), '[project]\ndependencies = ["requests"]\n');
+		expect(await init([], {}, ['init', '--yes', '--check', 'make check'])).toBe(0);
+		expect(m.readConfig()).not.toHaveProperty('setup');
+	});
+
 	it('asks for the setup command with the install of the lockfile as the default', async () => {
 		writeFileSync(join(m.root, 'pnpm-lock.yaml'), '');
 		expect(await init(['github', '', 'github', '', 'make check', '', '', ''])).toBe(0);
