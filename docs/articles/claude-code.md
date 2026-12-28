@@ -73,5 +73,6 @@ The plugin works with a global install and with a dev dependency.
 ## Next
 
 - Write real work with `/nightjar:feature`: [The Nightjar skills](write-a-feature.md#the-nightjar-skills).
+- Go through what waits on you with `/nightjar:today`: [The Nightjar skills](write-a-feature.md#the-nightjar-skills).
 - Ask what Nightjar is building: [Talk to Nightjar from Claude Code](mcp.md).
 - See the builds in your status line: [Nightjar in your Claude Code status line](status-line.md).

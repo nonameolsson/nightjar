@@ -30,6 +30,8 @@ The client starts it in the repo and talks to it over stdio. It stops when the c
 | `take_over` | Take over, as the page's button does |
 | `stop` | Stop a running Build, as the page's button does |
 
+To go through everything that waits on you, one item at a time, type `/nightjar:today` ([The Nightjar skills](write-a-feature.md#the-nightjar-skills)). It reads `status`, then checks the Tracker and your drafts as they are now.
+
 ## What it may change
 
 The three tools that write are the buttons of [the Fleet](fleet.md#stop-give-the-go-take-over), held to the same rules ([ADR 0021](../adr/0021-the-fleet-stops-retries-and-hands-back-a-build.md)). They work across this repo and the other repos your runs build in.

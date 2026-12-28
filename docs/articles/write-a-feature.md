@@ -109,11 +109,12 @@ A Feature can name the repo it builds in, and on Azure DevOps one run can build 
 
 ## The Nightjar skills
 
-This repo is a Claude Code plugin marketplace. Its `nightjar` plugin holds three skills:
+This repo is a Claude Code plugin marketplace. Its `nightjar` plugin holds four skills:
 
 - `/nightjar:feature` writes the Feature file from an idea agreed in the conversation and runs [`nightjar create`](reference/cli.md#nightjar-create); it needs no other skill. It recommends a Workflow from `factory.json`, or the default, and a model and effort for each Ticket that needs other than the repo's, and writes those lines on your OK.
 - `/nightjar:setup` walks first use in Claude Code by driving [`nightjar init`](reference/cli.md#nightjar-init), `create`, `doctor` and [`--once`](reference/cli.md#nightjar-build), and never gives the Go itself.
 - `/nightjar:diagnose 42` finds why Feature 42 is stuck: on the machine that builds it runs [`nightjar diagnose 42`](reference/cli.md#nightjar-diagnose) and reads the [Case file](diagnose.md) by its sections, and in a cloud session, which cannot reach that machine, it asks you to run [`nightjar diagnose 42 --out case-file.md`](reference/cli.md#nightjar-diagnose) and paste the file. It answers with the cause, the section that shows it, the fix, and the Signals to hand the Feature back with.
+- `/nightjar:today` lists what waits on you across your Features, then settles it with you one item at a time: it answers a question, goes through a draft, or gives the Go again. It posts nothing and gives no Go without your yes to that item.
 
 Install them from inside Claude Code:
 
@@ -126,7 +127,7 @@ The plugin also starts [`nightjar mcp`](mcp.md) in the repo each session opens, 
 
 To load it from the installed package instead, without the marketplace: `claude --plugin-dir "$(npm root -g)/@nonameolsson/nightjar/plugin/nightjar"`. With Nightjar as a dev dependency, the package is at `node_modules/@nonameolsson/nightjar` instead.
 
-Without the plugin, [`nightjar init --skills`](reference/cli.md#nightjar-init) copies the three skills into the repo's `.claude/skills`, as `nightjar-feature`, `nightjar-setup` and `nightjar-diagnose`. It asks nothing, writes no `factory.json`, and keeps a skill that is there already:
+Without the plugin, [`nightjar init --skills`](reference/cli.md#nightjar-init) copies the four skills into the repo's `.claude/skills`, as `nightjar-feature`, `nightjar-setup`, `nightjar-diagnose` and `nightjar-today`. It asks nothing, writes no `factory.json`, and keeps a skill that is there already:
 
 ```bash
 nightjar init --skills
