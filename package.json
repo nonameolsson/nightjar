@@ -86,9 +86,10 @@
 		"changelog:check": "tsx scripts/changelog-check.ts",
 		"changelog:release": "tsx scripts/changelog-release.ts",
 		"docs:check": "tsx scripts/docs-check.ts",
+		"inside:check": "tsx scripts/inside-check.ts",
 		"specs:check": "tsx scripts/specs-changed.ts",
 		"design:check": "tsx scripts/design-moves.ts",
-		"check": "npm run quick && npm run format:check && npm test && npm run build && npm run leaks && npm run pack:check && npm run changelog:check && npm run docs:check",
+		"check": "npm run quick && npm run format:check && npm test && npm run build && npm run leaks && npm run pack:check && npm run changelog:check && npm run docs:check && npm run inside:check",
 		"prepack": "npm run build",
 		"prepare": "husky"
 	},
