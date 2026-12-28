@@ -442,6 +442,7 @@
 		"the-logbook",
 		"the-timeline-and-the-pane",
 		"unreadable-lines",
+		"what-each-check-did",
 		"what-the-map-shows",
 		"what-the-summary-says",
 		"when-a-build-hands-a-feature-back-and-when-it-merges",
@@ -785,6 +786,7 @@
 		"the-base-run",
 		"the-flake-re-run",
 		"the-report-feature",
+		"when-nightjar-skips-the-check",
 		"when-the-check-is-red"
 	],
 	"retro": [

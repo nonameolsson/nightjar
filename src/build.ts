@@ -1,4 +1,5 @@
 // The build loop: one Feature from the Go to a draft pull request, through the Tracker and Code host seams alone.
+import { branchCheck, type BranchCheck } from './branch-check.js';
 import { rankSteps, type Cause } from './cause.js';
 import type { CheckResult, RunCheck } from './check.js';
 import type {
@@ -44,12 +45,12 @@ import {
 	checkBase,
 	fixRoundEnd,
 	fixUntilGreen,
+	inChange,
 	named,
 	runnerOf,
 	type Work
 } from './fix-rounds.js';
 import { outputEndOf, pullChecksGate } from './gate.js';
-import { checkEnv } from './ticket-check.js';
 import { namesFile, unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
 import {
 	calledOnBranch,
@@ -64,6 +65,7 @@ import type { BaseFailures, BaseRuns } from './base-run.js';
 import type { BaseTurns } from './base-turns.js';
 import {
 	flakeSection,
+	ownOnBaseText,
 	redOnBaseSection,
 	withPassedOn,
 	type FlakyTests,
@@ -686,6 +688,8 @@ type Step =
 			readonly broken?: true;
 			// the failing tests the check named, once each
 			readonly failing?: readonly string[];
+			// those of them the base fails too, which nothing excused as they are in files the branch changed
+			readonly ownOnBase?: BaseFailures;
 			// the Ticket's commit, the one the check ran on
 			readonly commit: string;
 	  }
@@ -2147,7 +2151,7 @@ class FeatureRun {
 	private readonly flaky: FlakyTests[] = [];
 	// the Base failures its checks passed on this run, by base commit (docs/adr/0029)
 	private readonly baseRed = new Map<string, Set<string>>();
-	// whether the run reran setup for its first red check, which it does once
+	// whether the run reran setup for a red check that named no failing test, which it does once
 	private readonly setupAgain = { used: false };
 	// each file's Proof verdict this run, for the draft's Proof section
 	private readonly proofs: ProofResult[] = [];
@@ -2197,6 +2201,8 @@ class FeatureRun {
 	// writes the Feature's Logbook, and its Signal calls with it
 	private readonly note: Note;
 	private readonly signals: FeatureSignals;
+	// runs every check of the build, and logs each
+	private readonly checks: BranchCheck;
 	// the Ticket a pause cut off, whose work was set aside; none when the pause came between Tickets or in a round that is no Ticket's
 	private cutOff: ItemId | null = null;
 	// what a person did that ends the run with no draft, once a look found it: it stays the run's end, so no more Tickets are built
@@ -2234,6 +2240,7 @@ class FeatureRun {
 		);
 		this.note = noteFor(deps.logbook, feature.id, deps.now);
 		this.signals = signalsOf(deps.tracker, feature.id, this.note);
+		this.checks = branchCheck(deps, setup, tree, this.note);
 	}
 
 	private get aborted() {
@@ -2338,26 +2345,32 @@ class FeatureRun {
 		return this.finish(last);
 	}
 
-	// The check on a guarded file put back (`undoTripwires`) when no Ticket is left to build: a Ticket's own check covers the undo, and with none the draft would say the check passed on a branch it never ran on. No Session wrote the undo, so a red check has none to resume for a fix round: the run ends on it and hands the Feature to a person. Tests the base fails too pass it, as they do a Ticket's check (docs/adr/0029).
+	// The check on a guarded file put back (`undoTripwires`) when no Ticket is left to build: a Ticket's own check covers the undo, and with none the draft would say the check passed on a branch it never ran on. No Session wrote the undo, so a red check has none to resume for a fix round: the run ends on it and hands the Feature to a person. Base failures pass it, as they do a Ticket's check (docs/adr/0029), so one failing test in a file the branch changed ends the run whatever the base says, and the base is not run for it (docs/adr/0070).
 	private async checkUndo(): Promise<Step> {
 		if (!this.undone || this.built.size === 0) return NEXT;
 		if (nextTicket(this.tickets, this.built) !== null) return NEXT;
 		const { deps, setup, tree } = this;
 		deps.say(`${hash(this.feature.id)}: running the check on the undone change`);
 		// a Step after all Tickets may still have the Changelog entry to write, as in a Ticket's check
-		const env = checkEnv(envOf(setup), this.steps !== null);
-		const check = await deps.runCheck(setup.check, tree.at.folder, env);
+		const forTicket = this.steps !== null;
+		const check = await this.checks.run({ run: 'work', ticket: null, forTicket });
 		if (this.aborted) return { kind: 'aborted' };
 		if (check.ok) return NEXT;
+		let ownOnBase: BaseFailures | undefined;
 		if (named(check)) {
+			const failing = check.failing ?? [];
+			const changed = new Set(await tree.branchFiles());
 			const base = await tree.baseCommit();
-			const { run } = await deps.baseRuns.of(base, () => checkBase(deps, setup, base));
+			const run = failing.some((test) => inChange(test, changed))
+				? (deps.baseRuns.recorded(base) ?? null)
+				: (await deps.baseRuns.of(base, () => checkBase(deps, setup, base))).run;
 			if (setup.signal?.aborted === true) return { kind: 'aborted' };
-			const { red, own } = byBase(check.failing ?? [], run);
+			const { red, own, ownRed } = byBase(failing, run, changed);
 			if (own.length === 0) {
 				this.baseRed.set(base, new Set([...(this.baseRed.get(base) ?? []), ...red]));
 				return NEXT;
 			}
+			if (ownRed.length > 0) ownOnBase = { commit: base, tests: ownRed };
 		}
 		return {
 			kind: 'red',
@@ -2367,6 +2380,7 @@ class FeatureRun {
 			...(check.failing === undefined || check.failing.length === 0
 				? {}
 				: { failing: check.failing }),
+			...(ownOnBase === undefined ? {} : { ownOnBase }),
 			commit: await tree.head()
 		};
 	}
@@ -2651,7 +2665,8 @@ class FeatureRun {
 				rerunning: (ticket, session) => this.rerunning(ticket, session),
 				setupAgain: this.setupAgain,
 				log: (entry) => this.log({ ...entry, step: 'feedback' }),
-				note: this.note
+				note: this.note,
+				checks: this.checks
 			},
 			o
 		);
@@ -3854,7 +3869,8 @@ class FeatureRun {
 				rerunning: (ticket, session) => this.rerunning(ticket, session),
 				setupAgain: this.setupAgain,
 				log: (entry) => this.log({ ...entry, step: 'proof' }),
-				note: this.note
+				note: this.note,
+				checks: this.checks
 			},
 			o
 		);
@@ -3988,6 +4004,7 @@ class FeatureRun {
 				...(check.failing === undefined || check.failing.length === 0
 					? {}
 					: { failing: check.failing }),
+				...(fixed.ownOnBase === undefined ? {} : { ownOnBase: fixed.ownOnBase }),
 				commit
 			};
 		}
@@ -4015,7 +4032,8 @@ class FeatureRun {
 				log: (entry, work) => {
 					this.log(entry, work, o.stepRound);
 				},
-				note: this.note
+				note: this.note,
+				checks: this.checks
 			},
 			o
 		);
@@ -4030,6 +4048,16 @@ class FeatureRun {
 			const tests = this.baseRed.get(ended.base.commit) ?? new Set<string>();
 			for (const test of ended.base.tests) tests.add(test);
 			this.baseRed.set(ended.base.commit, tests);
+		}
+	}
+
+	// Forgets the Base failures an earlier check passed on whose files the branch has changed since: the later checks held the Feature to those tests, so nothing excuses them any more (docs/adr/0070).
+	private async dropOwnFailures(): Promise<void> {
+		if (this.baseRed.size === 0) return;
+		const changed = new Set(await this.tree.branchFiles());
+		for (const [commit, tests] of this.baseRed) {
+			for (const test of tests) if (inChange(test, changed)) tests.delete(test);
+			if (tests.size === 0) this.baseRed.delete(commit);
 		}
 	}
 
@@ -4229,7 +4257,8 @@ class FeatureRun {
 						rounds: last.rounds,
 						...(last.stop === undefined ? {} : { stop: last.stop }),
 						...(last.broken === true ? { broken: true as const } : {}),
-						...(last.failing === undefined ? {} : { failing: last.failing })
+						...(last.failing === undefined ? {} : { failing: last.failing }),
+						...(last.ownOnBase === undefined ? {} : { ownOnBase: last.ownOnBase })
 					}
 				: null;
 		const done = [...this.built].flatMap((n) => this.tickets.filter((t) => t.id === n));
@@ -4332,6 +4361,7 @@ class FeatureRun {
 		const attached = await this.attachEvidence(captured);
 		// every Ticket built and the check green, but for Base failures, which keep the Feature from complete
 		const whole = left.length === 0 && red === null && paused === null;
+		await this.dropOwnFailures();
 		const onBase = this.baseFailures();
 		const complete = whole && onBase.length === 0;
 		const ids = done.map((t) => t.id);
@@ -5183,7 +5213,8 @@ class FeatureRun {
 				rerunning: (ticket, session) => this.rerunning(ticket, session),
 				setupAgain: this.setupAgain,
 				log: (entry) => this.log({ ...entry, step: 'reviewRound' }),
-				note: this.note
+				note: this.note,
+				checks: this.checks
 			},
 			o
 		);
@@ -6082,6 +6113,7 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		session = id;
 		where.run = { ...where.run, session: id };
 	};
+	const checks = branchCheck(deps, setup, tree, note);
 	const before = await tree.head();
 	// Takes the branch back to `before`; what the round left is kept on its attempt branch, which the Logbook names with `why`.
 	const throwAway = async (why: string): Promise<string | null> => {
@@ -6133,6 +6165,12 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 			note({ kind: 'stopped' });
 			return { kind: 'stopped' as const };
 		},
+		// The repo's check on work no Session has changed yet: a merge that stopped on no conflict.
+		check: () => checks.run({ run: 'work', ticket: null, session, forTicket: false }),
+		// `setup` ran in the worktree, so the round's next check runs.
+		setupRan: () => {
+			checks.setupRan();
+		},
 		// The quick command and the repo's check with their usual rounds, in the round's Session, within what is left of its dollars and minutes; `check` is its result when it already ran on the work as it stands, left out when a Session has just changed it.
 		fixRounds: (spent: number, check: CheckResult | undefined, of: Fixing) =>
 			fixUntilGreen(
@@ -6162,7 +6200,8 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 						);
 					},
 					log: (e) => log(e),
-					note
+					note,
+					checks
 				},
 				{
 					ticket: null,
@@ -6493,6 +6532,7 @@ async function resolveMerge(
 	// a merge that took in a changed lock file, `.nvmrc` or `mise.toml` leaves the install behind it, and the check would run over the old one, which no fix round in the sandbox can mend: setup runs again first
 	const setUp = async (usd: number): Promise<ConflictFixRound | null> => {
 		const ran = await ensureSetUp(deps, setup, tree, feature.id, o.note);
+		if (ran !== null) r.setupRan();
 		if (ran === null || ran.ok) return null;
 		return gaveUp(
 			`the setup command \`${ran.command}\` could not run again after the merge, since ${ran.again ?? 'the worktree was never set up'}`,
@@ -6505,9 +6545,7 @@ async function resolveMerge(
 		if (failed !== null) return failed;
 	}
 	// a merge with no conflict to resolve goes straight to the check, which no Session has changed the work for
-	let first: CheckResult | undefined = stopped
-		? undefined
-		: await deps.runCheck(setup.check, tree.at.folder, envOf(setup));
+	let first: CheckResult | undefined = stopped ? undefined : await r.check();
 	let summary = `Merged ${tree.at.base}, which had no conflict to resolve.`;
 	let files: readonly string[] = [];
 	let spent = 0;
@@ -7029,8 +7067,15 @@ function pullBody(p: {
 	left: readonly Waiting[];
 	// what the Tickets wait on outside the Feature, which the Waiting section names
 	blocked: readonly BlockedTicket[];
-	// `commit` is the one the check ran on, named so the section stays true once the branch moves
-	red: { ticket: ItemId; tail: string; commit: string; stop?: FixStop; broken?: true } | null;
+	// `commit` is the one the check ran on, named so the section stays true once the branch moves; `ownOnBase`, the failing tests in the branch's changed files that the base fails too
+	red: {
+		ticket: ItemId;
+		tail: string;
+		commit: string;
+		stop?: FixStop;
+		broken?: true;
+		ownOnBase?: BaseFailures;
+	} | null;
 	// the tests a check showed red that its re-run did not, by the Ticket whose check it was; none for a check that never flaked
 	flaky: readonly FlakyTests[];
 	// the Reviews and Review rounds of the build in order, or 'off' when the Review is switched off or paused
@@ -7102,7 +7147,7 @@ function pullBody(p: {
 				? 'still fails after the fix rounds:'
 				: `still fails. ${stopSentence(p.red.stop)}`;
 		parts.push(
-			`## The check fails\n\n${at}, \`${p.check}\` ${still}\n\n\`\`\`\n${p.red.tail}\n\`\`\``
+			`## The check fails\n\n${at}, \`${p.check}\` ${still}\n\n\`\`\`\n${p.red.tail}\n\`\`\`${p.red.ownOnBase === undefined ? '' : `\n\n${ownOnBaseText(p.red.ownOnBase)}`}`
 		);
 	}
 	if (p.flaky.length > 0) parts.push(flakeSection(p.check, p.flaky, ref));

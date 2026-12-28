@@ -1562,6 +1562,8 @@ describe('fixPrompt after a Base run', () => {
 		expect(fix).toContain('passes them on the base commit your branch holds');
 		expect(fix).toContain(`  - ${OTHER}`);
 		expect(fix).toContain('So your change caused them: fix them');
+		// a test a fix round broke was never run again on the same commit
+		expect(fix).not.toContain('second time');
 		expect(fix).not.toContain('Fix them only if your change caused them');
 		expect(fix).not.toContain('already red');
 	});
@@ -1579,6 +1581,25 @@ describe('fixPrompt after a Base run', () => {
 		const fix = fixPrompt(1, 3, 'make check', 'red', undefined, [], { red: [BASE] });
 		expect(fix).toContain('already red');
 		expect(fix).not.toContain('passes them on the base');
+	});
+
+	it('names the tests in changed files that were red before the work as ones to fix, apart from the Base failures', () => {
+		const own = 'src/own.spec.ts > own > works';
+		const fix = fixPrompt(1, 3, 'make check', 'red', undefined, [], { red: [BASE], ownRed: [own] });
+		const rules = fix.split('\n- ');
+		const toFix = rules.find((r) => r.includes(own)) ?? '';
+		expect(toFix).toContain('These failing tests were red before your work too');
+		expect(toFix).toContain('They are yours to fix');
+		expect(toFix).toContain('Look for an old fault');
+		expect(toFix).not.toContain(BASE);
+		const toLeave = rules.find((r) => r.includes('Leave them alone')) ?? '';
+		expect(toLeave).toContain(BASE);
+		expect(toLeave).not.toContain(own);
+	});
+
+	it('says nothing of tests to fix that were red before when there are none', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'red', undefined, [], { red: [BASE] });
+		expect(fix).not.toContain('red before your work too');
 	});
 });
 

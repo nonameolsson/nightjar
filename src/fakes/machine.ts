@@ -56,8 +56,8 @@ echo '{"accessToken":"fake-azure-devops"}'`;
 // does, and each call notes the CLAUDE_CONFIG_DIR and CLAUDE_CODE_OAUTH_TOKEN it ran with. Signed in, it names ann@work.example of Globex
 // for a folder called .claude-work and ann@x.io of Acme for any other, unless `addProfile` says otherwise for the folder, and, as claude does, no account at all while a token is set.
 // A headless session prints its init line with the skills of FAKE_CLAUDE_SKILLS (comma separated).
-// A session Nightjar starts for a Ticket (it has a session id) writes built.txt, port.txt and login.txt in its
-// folder and answers built, at a cost of $0.50, or with FAKE_CLAUDE_QUESTIONS asks one question and builds nothing, or with FAKE_CLAUDE_LIMIT (an epoch second)
+// A session Nightjar starts for a Ticket (it has a session id) adds a line to built.txt, so a second Ticket on the branch changes a file too and its check
+// is not skipped (docs/adr/0070), writes port.txt and login.txt in its folder and answers built, at a cost of $0.50, or with FAKE_CLAUDE_QUESTIONS asks one question and builds nothing, or with FAKE_CLAUDE_LIMIT (an epoch second)
 // prints a rejected rate_limit_event of the five-hour window that resets then and ends with no result, or with FAKE_CLAUDE_OVERAGE (an epoch second)
 // prints an allowed one that moves the login into paid overage until then and goes on, once the file FAKE_CLAUDE_HOLD names, if any, is gone, or with FAKE_CLAUDE_WARNING (an epoch second)
 // prints an allowed_warning one of the five-hour window that resets then and goes on; the review session approves. A Feedback round's session (its schema
@@ -141,7 +141,7 @@ case "$*" in
               echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"total_cost_usd\":0.5,\"structured_output\":{\"outcome\":\"questions\",\"summary\":\"\",\"questions\":[{\"question\":\"Which README?\",\"recommendation\":\"README.md\"}]}}"
               exit 0
             fi
-            echo work > built.txt
+            echo work >> built.txt
             echo "@{WEB_PORT:-none}" > port.txt
             echo "@{CLAUDE_CONFIG_DIR:-none} @{CLAUDE_CODE_OAUTH_TOKEN:-notoken}" > login.txt
             out='{"outcome":"built","summary":"Shared it.","questions":[]}' ;;

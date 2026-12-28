@@ -1,8 +1,11 @@
 // The fix rounds and Quick rounds on one piece of work, over the fake Coding agent and worktree and a scripted check, with no Feature build around them.
 import { describe, expect, it } from 'vitest';
+import type { BaseRun } from './base-run.js';
+import { branchCheck } from './branch-check.js';
 import { LIMITS, type Deps, type Limits, type Setup } from './build.js';
 import { QUICK_OUTPUT, type CheckResult } from './check.js';
 import { askedOf, baseTree, deps, setup, worldOf, type World } from './fakes/build-world.js';
+import { SetupFailure } from './fault.js';
 import { fixUntilGreen, quickUntilGreen, type FixContext } from './fix-rounds.js';
 import { noteFor, type LogbookEntry, type Note } from './logbook.js';
 import type { FixWork } from './workflow.js';
@@ -14,10 +17,11 @@ const GREEN: CheckResult = { ok: true, tail: '' };
 const lint = (n: number): CheckResult => ({ ok: false, tail: `lint: ${String(n)} problems` });
 // a test in a file the Feature did not change
 const OUTSIDE = 'src/date.spec.ts > date > formats';
-const redOn = (test: string): CheckResult => ({
+const redOn = (...tests: string[]): CheckResult => ({
 	ok: false,
-	tail: ` FAIL  ${test}`,
-	failing: [test]
+	tail: tests.map((test) => ` FAIL  ${test}`).join('\n'),
+	fingerprint: tests.join('\n'),
+	failing: tests
 });
 
 // The build of Ticket #2, whose Session is `build-1`, with $10 to spend and nothing spent yet.
@@ -29,6 +33,18 @@ const WORK: FixWork = {
 	spent: 0,
 	of: { kind: 'build' }
 };
+
+const CHECK_TOOK = 420_000;
+const BASE_TOOK = 300_000;
+// the Logbook entry of one check of that work
+const checked = (run: 'work' | 'afterSetup' | 'flakeRerun', end: 'green' | 'red') => ({
+	kind: 'check',
+	run,
+	end,
+	durationMs: CHECK_TOOK,
+	ticket: '2',
+	session: 'build-1'
+});
 
 // A piece of work on a branch that changed src/escape.ts. `checks` are what the check gives on it, in order, and `base` what it gives on the base commit; a check the script does not hold throws.
 async function fixing(o: {
@@ -53,30 +69,39 @@ async function fixing(o: {
 	const shown: string[] = [];
 	const ledger: string[] = [];
 	const notes: Parameters<Note>[0][] = [];
+	const note: Note = (entry) => notes.push(entry);
+	// each check of the work takes 7 minutes on this clock, and the base's 5
+	let clock = new Date(2026, 9, 30, 9).getTime();
+	const d: Deps = {
+		...deps(world),
+		now: () => new Date(clock),
+		runCheck: (_command, cwd) => {
+			const on = cwd === baseTree(world) ? 'base' : 'work';
+			ran.push(on);
+			clock += on === 'base' ? BASE_TOOK : CHECK_TOOK;
+			const got = on === 'base' ? o.base : script.shift();
+			return got === undefined
+				? Promise.reject(new Error(`no check scripted on the ${on}`))
+				: Promise.resolve(got);
+		}
+	};
+	const s = setup(world, {
+		limits: { ...LIMITS, fixRounds: 3, quickRounds: 2, ...o.limits },
+		...o.setup
+	});
 	const ctx: FixContext = {
-		deps: {
-			...deps(world),
-			runCheck: (_command, cwd) => {
-				const on = cwd === baseTree(world) ? 'base' : 'work';
-				ran.push(on);
-				const got = on === 'base' ? o.base : script.shift();
-				return got === undefined
-					? Promise.reject(new Error(`no check scripted on the ${on}`))
-					: Promise.resolve(got);
-			}
-		},
-		setup: setup(world, {
-			limits: { ...LIMITS, fixRounds: 3, quickRounds: 2, ...o.limits },
-			...o.setup
-		}),
+		deps: d,
+		setup: s,
 		tree,
+		setupAgain: { used: false },
 		building: (_ticket, _session, r) =>
 			shown.push(`fix round ${String(r.round)} of ${String(r.rounds)}`),
 		quicking: (_ticket, _session, r) =>
 			shown.push(`Quick round ${String(r.round)} of ${String(r.rounds)}`),
 		rerunning: () => shown.push('check again'),
 		log: (entry, work) => ledger.push(`${work}: ${entry.outcome}`),
-		note: (entry) => notes.push(entry)
+		note,
+		checks: branchCheck(d, s, tree, note)
 	};
 	return { world, ctx, ran, shown, ledger, notes };
 }
@@ -175,6 +200,8 @@ describe('fixUntilGreen', () => {
 		expect(ran).toEqual(['work', 'work', 'base']);
 		expect(askedOf(world, 'fix')).toEqual([]);
 		expect(notes).toEqual([
+			checked('work', 'red'),
+			checked('flakeRerun', 'red'),
 			{
 				kind: 'baseRun',
 				base: 'origin/main@0',
@@ -182,6 +209,37 @@ describe('fixUntilGreen', () => {
 				tests: ['src/date.spec.ts > date > formats'],
 				verdicts: [{ test: 'src/date.spec.ts > date > formats', on: 'base' }],
 				shared: false,
+				durationMs: BASE_TOOK,
+				ticket: '2',
+				session: 'build-1'
+			}
+		]);
+	});
+
+	it('gives the entry of a Base run another build started no length', async () => {
+		const { ctx, notes } = await fixing({ checks: [redOn(OUTSIDE), redOn(OUTSIDE)] });
+		const run: BaseRun = { base: 'origin/main@0', outcome: 'red', tests: [OUTSIDE] };
+		const baseRuns = { ...ctx.deps.baseRuns, of: () => Promise.resolve({ run, shared: true }) };
+		await fixUntilGreen({ ...ctx, deps: { ...ctx.deps, baseRuns } }, WORK);
+		expect(notes.at(-1)).toMatchObject({ kind: 'baseRun', shared: true });
+		expect(notes.at(-1)).not.toHaveProperty('durationMs');
+	});
+
+	it('logs the check run again after setup as the repeat it is, before the entry of that setup', async () => {
+		const { ctx, notes } = await fixing({
+			checks: [lint(1), GREEN],
+			setup: { setupCommand: 'npm ci' }
+		});
+		await fixUntilGreen(ctx, WORK);
+		expect(notes).toEqual([
+			checked('work', 'red'),
+			checked('afterSetup', 'green'),
+			{
+				kind: 'setup',
+				command: 'npm ci',
+				ok: true,
+				again: 'check',
+				checkAfter: 'green',
 				ticket: '2',
 				session: 'build-1'
 			}
@@ -203,6 +261,8 @@ describe('fixUntilGreen', () => {
 		expect(shown).toEqual(['check again']);
 		expect(askedOf(world, 'fix')).toEqual([]);
 		expect(notes).toEqual([
+			checked('work', 'red'),
+			checked('flakeRerun', 'green'),
 			{
 				kind: 'flaky',
 				tests: ['src/date.spec.ts > date > formats'],
@@ -240,8 +300,390 @@ describe('fixUntilGreen', () => {
 				rounds: 2,
 				ticket: '2',
 				session: 'build-1'
-			}
+			},
+			checked('work', 'green')
 		]);
+	});
+});
+
+describe('what a Base failure excuses', () => {
+	// a test in the file the Feature changed, and one whose name gives no file
+	const INSIDE = 'src/escape.ts > escape > escapes';
+	const NAMELESS = 'escapes > somehow';
+
+	// the same work, with the base's failing `tests` on record from another build
+	async function onRecord(tests: string[], o: Parameters<typeof fixing>[0]) {
+		const got = await fixing(o);
+		const base = await got.ctx.tree.baseCommit();
+		await got.world.baseRuns.of(base, () => Promise.resolve({ base, outcome: 'red', tests }));
+		return got;
+	}
+
+	it.each([
+		['in a file the Feature changed', INSIDE],
+		['whose name gives no file', NAMELESS]
+	])(
+		'gives a test %s fix rounds though the base is known to fail it, and says so at the end',
+		async (_where, test) => {
+			const { world, ctx, ran, shown } = await onRecord([test], {
+				checks: [redOn(test), redOn(test)]
+			});
+			const end = await fixUntilGreen(ctx, WORK);
+			expect(end).toMatchObject({
+				check: { ok: false },
+				rounds: 1,
+				stop: { cause: 'same failure' },
+				ownOnBase: { commit: 'origin/main@0', tests: [test] }
+			});
+			expect(end).not.toHaveProperty('base');
+			// no Flake re-run and no Base run
+			expect(ran).toEqual(['work', 'work']);
+			expect(shown).toEqual(['fix round 1 of 3']);
+			expect(askedOf(world, 'fix')[0]?.onBase).toEqual({ red: [], ownRed: [test] });
+		}
+	);
+
+	it('gives the same test the same rounds with no Base run on record, and starts none for it', async () => {
+		const { world, ctx, ran, shown } = await fixing({
+			checks: [redOn(INSIDE), redOn(INSIDE)],
+			base: redOn(INSIDE)
+		});
+		const end = await fixUntilGreen(ctx, WORK);
+		expect(end).toMatchObject({ check: { ok: false }, rounds: 1, stop: { cause: 'same failure' } });
+		expect(end).not.toHaveProperty('ownOnBase');
+		expect(ran).toEqual(['work', 'work']);
+		expect(shown).toEqual(['fix round 1 of 3']);
+		expect(askedOf(world, 'fix')[0]).not.toHaveProperty('onBase');
+	});
+
+	it('tells the Session which tests red on the base are its to fix, and which to leave alone', async () => {
+		const { world, ctx, notes } = await onRecord([INSIDE, OUTSIDE], {
+			checks: [redOn(INSIDE, OUTSIDE), redOn(OUTSIDE)]
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({
+			check: { ok: true },
+			rounds: 1,
+			// only the test outside the change was excused
+			base: { tests: [OUTSIDE] }
+		});
+		expect(askedOf(world, 'fix').map((f) => f.onBase)).toEqual([
+			{ red: [OUTSIDE], ownRed: [INSIDE] }
+		]);
+		expect(notes.find((n) => n.kind === 'baseRun')).toMatchObject({
+			verdicts: [
+				{ test: INSIDE, on: 'feature' },
+				{ test: OUTSIDE, on: 'base' }
+			]
+		});
+	});
+
+	it('ends alike after a fix round that leaves only a Base failure, on record or not', async () => {
+		// the round mends the Feature's own test, and the base's stays red
+		const { ctx, ran } = await fixing({
+			checks: [redOn(INSIDE, OUTSIDE), redOn(OUTSIDE)],
+			base: redOn(OUTSIDE)
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({
+			check: { ok: true },
+			rounds: 1,
+			base: { tests: [OUTSIDE] }
+		});
+		expect(ran).toEqual(['work', 'work', 'base']);
+	});
+
+	it('tells the next round that a test outside the change which a round broke is its to fix, as the base passes it', async () => {
+		// round 1 mends the Feature's own test and breaks one elsewhere, so the first check had no re-run and no Base run
+		const { world, ctx, ran } = await fixing({
+			checks: [redOn(INSIDE), redOn(OUTSIDE), GREEN],
+			base: GREEN
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ check: { ok: true }, rounds: 2 });
+		expect(ran).toEqual(['work', 'work', 'base', 'work']);
+		expect(askedOf(world, 'fix').map((f) => [f.outside, f.onBase])).toEqual([
+			[undefined, undefined],
+			[[OUTSIDE], { red: [] }]
+		]);
+	});
+
+	it.each<[string, CheckResult]>([
+		['the base passes them', GREEN],
+		['the Base run gives no answer', { ok: false, tail: 'not found', broken: true }]
+	])(
+		'names to a round only the tests outside the change that still fail, when %s',
+		async (_when, base) => {
+			const mended = 'src/other.spec.ts > other > works';
+			const { world, ctx } = await fixing({
+				checks: [redOn(OUTSIDE, mended), redOn(OUTSIDE, mended), redOn(OUTSIDE), GREEN],
+				base
+			});
+			await fixUntilGreen(ctx, WORK);
+			expect(askedOf(world, 'fix').map((f) => f.outside)).toEqual([[OUTSIDE, mended], [OUTSIDE]]);
+		}
+	);
+
+	it('excuses a Base failure no longer once a fix round changes its file', async () => {
+		const { world, ctx } = await onRecord([OUTSIDE], {
+			checks: [redOn(INSIDE, OUTSIDE), redOn(OUTSIDE), GREEN]
+		});
+		world.fixAgent = (req) => {
+			if (req.round === 1) world.trees.write(req.at.folder, 'src/date.spec.ts');
+			return { kind: 'fixed', summary: 'fixed', sessionId: req.resume, costUsd: 1 };
+		};
+		const end = await fixUntilGreen(ctx, WORK);
+		expect(end).toMatchObject({ check: { ok: true }, rounds: 2 });
+		expect(end).not.toHaveProperty('base');
+		expect(askedOf(world, 'fix').map((f) => f.onBase)).toEqual([
+			{ red: [OUTSIDE] },
+			{ red: [], ownRed: [OUTSIDE] }
+		]);
+	});
+
+	it('counts such a test as the Feature’s own from one round to the next, the Base failures aside', async () => {
+		// round 1 mends one of two own tests, so round 2 runs; it leaves the other, and only a Base failure comes and goes
+		const second = 'src/escape.ts > escape > quotes';
+		const { world, ctx } = await onRecord([INSIDE, second, OUTSIDE], {
+			checks: [redOn(INSIDE, second), redOn(second), redOn(second, OUTSIDE)]
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({
+			rounds: 2,
+			stop: { cause: 'same failure' },
+			ownOnBase: { tests: [second] }
+		});
+		expect(askedOf(world, 'fix')).toHaveLength(2);
+	});
+
+	it('excuses a Base failure in a file only the base changed, in a merge of the base that is not committed yet', async () => {
+		const { world, ctx, ran } = await fixing({ checks: [redOn(OUTSIDE)] });
+		await ctx.tree.commitTicket('2', 'Share it', 'Done.', 'build-1');
+		world.trees.moveBase('main', 'src/date.spec.ts', 'from the base\n');
+		const tree = await world.trees.open(
+			world.root,
+			world.worktrees,
+			ctx.tree.at.branch,
+			'main',
+			world.env
+		);
+		await tree.mergeBase();
+		const base = await tree.baseCommit();
+		await world.baseRuns.of(base, () =>
+			Promise.resolve({ base, outcome: 'red', tests: [OUTSIDE] })
+		);
+		const checks = branchCheck(ctx.deps, ctx.setup, tree, ctx.note);
+		const work: FixWork = { ...WORK, ticket: null, of: { kind: 'conflicts' } };
+		expect(await fixUntilGreen({ ...ctx, tree, checks }, work)).toMatchObject({
+			check: { ok: true },
+			rounds: 0,
+			// the base commit being merged in, which holds the file
+			base: { commit: 'origin/main@1', tests: [OUTSIDE] }
+		});
+		expect(ran).toEqual(['work']);
+		expect(askedOf(world, 'fix')).toEqual([]);
+	});
+
+	it('runs the Flake re-run without waiting for a Base run in flight', async () => {
+		const { world, ctx, ran } = await fixing({ checks: [redOn(OUTSIDE), GREEN] });
+		// another build's Base run, which never answers here
+		void world.baseRuns.of(
+			await ctx.tree.baseCommit(),
+			() => new Promise<BaseRun>(() => undefined)
+		);
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ flaky: [OUTSIDE], rounds: 0 });
+		expect(ran).toEqual(['work', 'work']);
+	});
+});
+
+describe('setup again on a red check', () => {
+	const WITH_SETUP = { setupCommand: 'npm ci' };
+	// a test in the file the Feature changed
+	const INSIDE = 'src/escape.ts > escape > escapes';
+	const setupsOf = (world: World) => world.setups.map((s) => s.command);
+
+	it('does not run setup for a check that names a failing test: the Flake re-run follows', async () => {
+		const { world, ctx, ran, shown } = await fixing({
+			checks: [redOn(OUTSIDE), GREEN],
+			setup: WITH_SETUP
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ rounds: 0, flaky: [OUTSIDE] });
+		expect(setupsOf(world)).toEqual([]);
+		expect(ran).toEqual(['work', 'work']);
+		expect(shown).toEqual(['check again']);
+	});
+
+	it('does not run setup for a check that names a test the base is known to fail', async () => {
+		const { world, ctx, ran } = await fixing({ checks: [redOn(OUTSIDE)], setup: WITH_SETUP });
+		const run: BaseRun = { base: 'origin/main@0', outcome: 'red', tests: [OUTSIDE] };
+		const baseRuns = { ...ctx.deps.baseRuns, recorded: () => run };
+		expect(await fixUntilGreen({ ...ctx, deps: { ...ctx.deps, baseRuns } }, WORK)).toMatchObject({
+			check: { ok: true },
+			base: { tests: [OUTSIDE] }
+		});
+		expect(setupsOf(world)).toEqual([]);
+		expect(ran).toEqual(['work']);
+	});
+
+	it('does not run setup for a check that names a test in the change, and starts the fix rounds', async () => {
+		const { world, ctx, shown } = await fixing({
+			checks: [redOn(INSIDE), GREEN],
+			setup: WITH_SETUP
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ rounds: 1 });
+		expect(setupsOf(world)).toEqual([]);
+		expect(shown).toEqual(['fix round 1 of 3']);
+	});
+
+	it('runs setup and the check again before any fix round when a red check names no failing test', async () => {
+		const { world, ctx, ran, shown } = await fixing({
+			checks: [lint(2), lint(1), GREEN],
+			setup: WITH_SETUP
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ check: { ok: true }, rounds: 1 });
+		expect(setupsOf(world)).toEqual(['npm ci']);
+		expect(ran).toEqual(['work', 'work', 'work']);
+		expect(shown).toEqual(['check again', 'fix round 1 of 3']);
+		expect(askedOf(world, 'fix').map((f) => f.tail)).toEqual(['lint: 1 problems']);
+	});
+
+	it('repeats once in a build, which a check that names its tests does not use up', async () => {
+		const { world, ctx } = await fixing({
+			checks: [redOn(OUTSIDE), GREEN, lint(1), GREEN, lint(1), GREEN],
+			setup: WITH_SETUP
+		});
+		// each piece of work after the first changes a file, so its check runs
+		const { folder } = ctx.tree.at;
+		await fixUntilGreen(ctx, WORK);
+		expect(setupsOf(world)).toEqual([]);
+		world.trees.write(folder, 'src/second.ts');
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ rounds: 0 });
+		expect(setupsOf(world)).toEqual(['npm ci']);
+		world.trees.write(folder, 'src/third.ts');
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ rounds: 1 });
+		expect(setupsOf(world)).toEqual(['npm ci']);
+	});
+
+	it('does not run setup for a check that could not run', async () => {
+		const { world, ctx, ran } = await fixing({
+			checks: [{ ok: false, tail: 'sh: tsc: command not found', broken: true }],
+			setup: WITH_SETUP
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ check: { broken: true }, rounds: 0 });
+		expect(setupsOf(world)).toEqual([]);
+		expect(ran).toEqual(['work']);
+	});
+
+	it('goes straight to the fix rounds in a repo with no setup command', async () => {
+		const { world, ctx, shown } = await fixing({ checks: [lint(1), GREEN] });
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ rounds: 1 });
+		expect(setupsOf(world)).toEqual([]);
+		expect(shown).toEqual(['fix round 1 of 3']);
+	});
+
+	it('ends as a Machine problem when setup fails on the repeat, with no fix round', async () => {
+		const { world, ctx, ran, notes } = await fixing({ checks: [lint(1)], setup: WITH_SETUP });
+		world.setupOk = false;
+		await expect(fixUntilGreen(ctx, WORK)).rejects.toThrow(SetupFailure);
+		expect(ran).toEqual(['work']);
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(notes.at(-1)).toMatchObject({ kind: 'setup', ok: false, again: 'check' });
+	});
+});
+
+describe('work that leaves files already green', () => {
+	const REVIEW: FixWork = {
+		...WORK,
+		ticket: null,
+		name: '#1 Review round 1',
+		sessionId: 'review-1',
+		of: { kind: 'reviewRound' }
+	};
+	const FEEDBACK: FixWork = {
+		...WORK,
+		ticket: null,
+		name: '#1 Feedback round',
+		sessionId: 'feedback-1',
+		of: { kind: 'feedback' }
+	};
+
+	it.each([
+		['a Review round', REVIEW],
+		['a Feedback round', FEEDBACK]
+	])('ends %s as after a green check, with neither command run', async (_what, work) => {
+		const { world, ctx, ran, notes } = await fixing({
+			checks: [GREEN],
+			setup: { quickCheck: QUICK }
+		});
+		await fixUntilGreen(ctx, REVIEW);
+		await ctx.tree.commitReview(1, 'Fixed.', 'review-1');
+		expect(await fixUntilGreen(ctx, work)).toEqual({
+			check: { ok: true, tail: '' },
+			spent: 0,
+			summaries: [],
+			assumptions: [],
+			rounds: 0,
+			quickRounds: 0
+		});
+		expect(world.quicks).toHaveLength(1);
+		expect(ran).toEqual(['work']);
+		expect(notes.at(-1)).toEqual({
+			kind: 'check',
+			run: 'work',
+			end: 'green',
+			skipped: 'no file changed since it last passed',
+			session: work.sessionId
+		});
+	});
+
+	it('runs both commands for the whole Feature after a Ticket’s green check', async () => {
+		const { world, ctx, ran } = await fixing({
+			checks: [GREEN, GREEN],
+			setup: { quickCheck: QUICK }
+		});
+		await fixUntilGreen(ctx, WORK);
+		await fixUntilGreen(ctx, REVIEW);
+		expect(world.quicks).toHaveLength(2);
+		expect(ran).toEqual(['work', 'work']);
+	});
+
+	it('counts a check that passed on its Flake re-run as green, and never skips the re-run', async () => {
+		const { ctx, ran } = await fixing({ checks: [redOn(OUTSIDE), GREEN] });
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ flaky: [OUTSIDE] });
+		expect(ran).toEqual(['work', 'work']);
+		const again = await fixUntilGreen(ctx, WORK);
+		expect(again).toMatchObject({ check: { ok: true }, rounds: 0 });
+		// the first work named the flaky test already
+		expect(again).not.toHaveProperty('flaky');
+		expect(ran).toEqual(['work', 'work']);
+	});
+
+	it('runs the next check after a pass on Base failures alone', async () => {
+		const { ctx, ran } = await fixing({
+			checks: [redOn(OUTSIDE), redOn(OUTSIDE), redOn(OUTSIDE)],
+			base: redOn(OUTSIDE)
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ check: { ok: true }, base: {} });
+		expect(ran).toEqual(['work', 'work', 'base']);
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ check: { ok: true }, base: {} });
+		// red once more, on a test the base is now known to fail
+		expect(ran).toEqual(['work', 'work', 'base', 'work']);
+	});
+
+	it('never skips the repeat after setup, whose own green counts for the work after it', async () => {
+		const { world, ctx, ran } = await fixing({
+			checks: [lint(1), GREEN],
+			setup: { setupCommand: 'npm ci' }
+		});
+		await fixUntilGreen(ctx, WORK);
+		expect(world.setups).toHaveLength(1);
+		expect(ran).toEqual(['work', 'work']);
+		await fixUntilGreen(ctx, WORK);
+		expect(ran).toEqual(['work', 'work']);
+	});
+
+	it('runs the check after a fix round that changed no file, as the last one was red', async () => {
+		const { ctx, ran } = await fixing({ checks: [GREEN, lint(2), GREEN] });
+		await fixUntilGreen(ctx, WORK);
+		ctx.checks.setupRan();
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ rounds: 1 });
+		expect(ran).toEqual(['work', 'work', 'work']);
 	});
 });
 
@@ -275,6 +717,7 @@ async function afterBuild(world: World, s: Setup = setup(world), d: Deps = deps(
 	);
 	world.trees.write(tree.at.folder, 'ticket-2.txt');
 	const quiet = () => undefined;
+	const note = noteFor(world.logbook, '1', d.now);
 	return fixUntilGreen(
 		{
 			deps: d,
@@ -284,7 +727,8 @@ async function afterBuild(world: World, s: Setup = setup(world), d: Deps = deps(
 			quicking: quiet,
 			rerunning: quiet,
 			log: quiet,
-			note: noteFor(world.logbook, '1', d.now)
+			note,
+			checks: branchCheck(d, s, tree, note)
 		},
 		{ ...WORK, sessionId: 'session-1', cap: 15, spent: 3 }
 	);

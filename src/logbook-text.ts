@@ -1,5 +1,6 @@
 // What a view says of one Logbook decision: one line, and what it folds beneath it. Plain text; a Signal's name and a command sit in backticks, which the page sets as code.
 import { stopSentence } from './fix-stop.js';
+import { untimed } from './gate.js';
 import type { ReviewAxisRun, ReviewPass } from './logbook-reader.js';
 import type { LogbookEntry, OwedWrite } from './logbook.js';
 import { AXIS_NAMES, problemText, SKIPPED_TEXT, type IssueFixer } from './prompt.js';
@@ -8,6 +9,7 @@ import { STOPPED_BY } from './standing.js';
 import { STATE_WORDS, untilText } from './status-note.js';
 import { takeModelText, takeOutcomeText, takesFrom, wonText } from './takes.js';
 import { GUARD_WORDS } from './tripwires.js';
+import { elapsed } from './view-text.js';
 
 export interface DecisionText {
 	// what happened, in one line
@@ -24,24 +26,48 @@ const NO_ANSWER = {
 	unnamed: 'it named no failing test'
 } as const;
 
+const CHECK_RUN = {
+	work: 'Check',
+	afterSetup: 'Check after setup ran again',
+	flakeRerun: 'Flake re-run'
+} as const;
+
+const CHECK_END = { green: 'green', red: 'red', broken: 'could not run' } as const;
+
 // A Base run: what the base said of the Feature's failing tests, each one's verdict folded beneath.
 function baseRunText(entry: Extract<LogbookEntry, { kind: 'baseRun' }>): DecisionText {
-	const on = `Base run on ${entry.base.slice(0, 7)}${entry.shared ? ', shared' : ''}`;
+	const aside = entry.shared
+		? ', shared'
+		: entry.durationMs === undefined
+			? ''
+			: `, took ${elapsed(entry.durationMs)}`;
+	const on = `Base run on ${entry.base.slice(0, 7)}${aside}`;
 	if (entry.outcome === 'none') {
 		return {
-			line: `${on}${entry.shared ? ',' : ''} gave no answer: ${NO_ANSWER[entry.reason ?? 'unnamed']}, so the fix rounds go on`
+			line: `${on}${aside === '' ? '' : ','} gave no answer: ${NO_ANSWER[entry.reason ?? 'unnamed']}, so the fix rounds go on`
 		};
 	}
 	const base = entry.verdicts.filter((v) => v.on === 'base').length;
 	const own = entry.verdicts.length - base;
+	// the Feature's own though the base fails it too, as its branch changed the test's file
+	const failed = new Set(entry.tests.map(untimed));
+	const both = (v: (typeof entry.verdicts)[number]) =>
+		v.on === 'feature' && failed.has(untimed(v.test));
+	const ownRed = entry.verdicts.filter(both).length;
 	const line =
 		entry.outcome === 'green'
 			? `${on}: green, so ${count(own, 'test')} the Feature's own`
-			: `${on}: ${count(base, 'test')} red on the base too, ${count(own, 'test')} the Feature's own`;
+			: `${on}: ${count(base + ownRed, 'test')} red on the base too, ${count(own, 'test')} the Feature's own${ownRed === 0 ? '' : `, ${String(ownRed)} of them both`}`;
 	const text = entry.verdicts
 		.map(
 			(v) =>
-				`${v.test}: ${v.on === 'base' ? 'red on the base too' : "the Feature's own, as the base passes it"}`
+				`${v.test}: ${
+					v.on === 'base'
+						? 'red on the base too'
+						: both(v)
+							? "the Feature's own, though red on the base too, as it is in the Feature's change"
+							: "the Feature's own, as the base passes it"
+				}`
 		)
 		.join('\n');
 	return { line, ...(text === '' ? {} : { more: { label: 'Verdicts', text } }) };
@@ -215,6 +241,12 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 		}
 		case 'picked':
 			return { line: `Take ${String(entry.take)} picked: ${wonText(entry)}` };
+		case 'check': {
+			if (entry.skipped !== undefined)
+				return { line: `${CHECK_RUN[entry.run]}: skipped, as ${entry.skipped}` };
+			const took = entry.durationMs === undefined ? '' : `, took ${elapsed(entry.durationMs)}`;
+			return { line: `${CHECK_RUN[entry.run]}: ${CHECK_END[entry.end]}${took}` };
+		}
 		case 'checkRed':
 			return {
 				line: `Check red, so fix round ${String(entry.round)} of ${String(entry.rounds)}`,

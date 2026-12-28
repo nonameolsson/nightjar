@@ -44,7 +44,7 @@ Give a Feature the Go, start Nightjar, and review the draft pull request it open
 
 Nightjar builds each Ticket in a sandboxed Session, runs your check on it and commits it, then opens a draft pull request. [One build, start to finish](learn/one-build.md) walks through it.
 
-- A test that also fails on your base branch costs the Feature no round: see [A Base run](learn/trusting-the-check.md#a-base-run-was-it-red-before).
+- A test that also fails on your base branch, in a file the Feature did not change, costs it no round: see [A Base run](learn/trusting-the-check.md#a-base-run-was-it-red-before).
 - A Ticket that waits on another Feature's Ticket waits for that Feature to merge: see [Troubleshooting](troubleshooting.md#a-feature-that-waits-on-another-feature).
 
 ## When the base has moved on

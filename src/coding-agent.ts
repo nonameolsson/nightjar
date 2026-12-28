@@ -231,7 +231,7 @@ export interface FixRequest extends Work, OnWorkflow {
 	readonly quick?: string;
 	// set for a Proof round (GLOSSARY.md): the Ticket's test files that passed on the base commit, and `tail` is the Proof run's report of them
 	readonly proof?: { readonly files: readonly string[] };
-	// the failing tests in files the Feature's branch did not change that stayed red when the check ran again on the same commit; left out for none, and for a check that was not run twice
+	// the failing tests in files the Feature's branch did not change: with `onBase`, the ones the base passes; without it, the ones that stayed red when the check ran again on the same commit. Left out for none
 	readonly outside?: readonly string[];
 	// what the Base run said, when one answered: the base passes `outside`, and `red` are the Base failures; left out with no answer
 	readonly onBase?: OnBase;
