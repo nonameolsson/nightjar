@@ -70,13 +70,7 @@ import {
 	type RepoReach
 } from './repo-line.js';
 import { DEFAULT_SIGNAL_NAMES, featureSignals, type Signal, type SignalNames } from './signals.js';
-import {
-	readStatusNote,
-	retryCommentText,
-	strandedSentence,
-	untilText,
-	type NoteState
-} from './status-note.js';
+import { readStatusNote, strandedSentence, untilText, type NoteState } from './status-note.js';
 import { pidAlive } from './status-reader.js';
 import { tickSteps } from './step-ticks.js';
 import { strandedOf, unendedBuildOf, type UnendedBuild } from './stranded.js';
@@ -514,7 +508,7 @@ export async function handBack(
 	);
 }
 
-// A build that stopped on a passing fault, tried again (docs/adr/0038): the Logbook's `retry` entry, which holds the run off the Feature until its next try, then the Status note saying Paused until then with the Cause passing fault, the Go back on, and a comment naming the Cause, the fault, the try and the time of the next, working off last, as a Pause lets go. A write the Tracker refuses is owed, as a hand-back's is.
+// A build that stopped on a passing fault, tried again (docs/adr/0038): the Logbook's `retry` entry, which holds the run off the Feature until its next try, then the Status note saying Paused until then with the Cause passing fault, the fault, the try and the time of the next, the Go back on, and working off last, as a Pause lets go. No comment is posted, as nothing waits on a person (docs/adr/0073). A write the Tracker refuses is owed, as a hand-back's is.
 export async function retryLater(
 	deps: QueueDeps,
 	feature: Named,
@@ -563,14 +557,7 @@ export async function retryLater(
 				pull: pull === null ? null : { url: pull },
 				next: step,
 				session
-			},
-			comment: retryCommentText({
-				sentence,
-				until: next.until,
-				next: step,
-				...(pull === null ? {} : { pull }),
-				logbook: { feature: id, session }
-			})
+			}
 		},
 		note,
 		{ owesRateLimit: true }

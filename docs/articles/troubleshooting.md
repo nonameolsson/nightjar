@@ -131,7 +131,7 @@ Only comments from trusted people reach the agent: those with write access, or o
 
 ## A Feature stopped because GitHub or the network was unreachable
 
-You need not do anything yet. Nightjar puts the Go back and tries the Feature again on its own, 5 and then 15 minutes later: a [Retry](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later). The Status note says **Paused** until the next try, and a comment names the fault.
+You need not do anything yet. Nightjar puts the Go back and tries the Feature again on its own, 5 and then 15 minutes later: a [Retry](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later). The Status note says **Paused** until the next try and names the fault. No comment is posted.
 
 - **To build it sooner**, run [`nightjar 42`](reference/cli.md#nightjar-build).
 - **To stop the retries**, take the Go off.

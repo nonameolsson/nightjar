@@ -9,6 +9,8 @@ So a build that stops on a passing fault (`passingFault`: the network, an overlo
 - **The third passing fault in a row hands the Feature back** with needs info and the Cause passing fault, as a fault does, and its comment says the tries ran out. A build that ends any other way, a pull request, a hand-back or a Pause, starts the count again.
 - **The count and the next try live in the Feature's local Logbook**, as a `retry` entry, so a restarted run on the same machine keeps them. The Tracker holds only what a person reads: the Paused note and the comment.
 
+ADR 0073 changes the comment: a Retry posts none, and the Status note alone says when the next try is. The third passing fault in a row still comments as it hands the Feature back.
+
 ## Considered Options
 
 - **Keep handing a passing fault back.** Rejected: it costs a person a trip to the Tracker for a blip, and a lasting outage still reaches them after the third try.

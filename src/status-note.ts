@@ -268,21 +268,6 @@ export function goRefusedCommentText(c: {
 	return `${linkTerms(parts.join('\n\n'))}${footer('the-go')}`;
 }
 
-// The comment on a build a passing fault stopped, which the run tries again by itself (docs/adr/0038). It stands on its own, as a waiting comment does: Paused until the next try, the Cause, the pull request when there is one, the Next step and where the Logbook is.
-export function retryCommentText(c: {
-	readonly sentence: string;
-	// when the run tries the Feature again, as an ISO date
-	readonly until: string;
-	readonly next: NextStep;
-	readonly pull?: string;
-	readonly logbook: LogbookPointer;
-}): string {
-	const parts = [headline('paused', c.sentence, c.until), causeText('passing')];
-	if (c.pull !== undefined) parts.push(`The pull request: ${c.pull}`);
-	parts.push(nextStepText(c.next), logbookLine(c.logbook));
-	return `${parts.join('\n\n')}${footer(causeArticle('passing'))}`;
-}
-
 const day = (at: string) => at.slice(0, 10);
 
 // the hidden line that says when the note was written

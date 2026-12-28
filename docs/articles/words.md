@@ -61,7 +61,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 - **Usage limit**: what your Claude login may spend in a window, set by your Claude plan and not by Nightjar. Your own use of Claude counts against it too. See [What it may spend, and when it waits](learn/spending-and-waiting.md#the-usage-limit-what-your-claude-plan-allows).
 - **Usage reserve**: the part of each Usage limit window you keep for your own use of Claude, which Nightjar pauses before it spends. See [What it may spend, and when it waits](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself).
 - **Passing fault**: a Session that stopped for a reason that says nothing about its work, such as an overloaded model. Nightjar tries the work again on its own. See [What it may spend, and when it waits](learn/spending-and-waiting.md#a-passing-fault-a-session-tries-again).
-- **Retry**: Nightjar trying a build again on its own when it stopped because GitHub or the network could not be reached. It waits, tells you on the Feature, and after a few such stops in a row hands the Feature to you with needs info. See [What it may spend, and when it waits](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later).
+- **Retry**: Nightjar trying a build again on its own when it stopped because GitHub or the network could not be reached. It waits and says so on the Status note, with no comment. After a few such stops in a row it hands the Feature to you with needs info. See [What it may spend, and when it waits](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later).
 
 ## Talk back on the draft
 

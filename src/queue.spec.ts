@@ -321,7 +321,7 @@ describe('a build stopped on a passing fault (docs/adr/0038)', () => {
 		return { w, clock, deps, runAt, retries, logbook };
 	}
 
-	it('puts the Go back on with no needs info, and its Status note and comment name the Cause, the try and the next one', async () => {
+	it('puts the Go back on with no needs info and no comment, and its Status note says Paused until the next try, why, and that Nightjar goes on by itself', async () => {
 		const r = retrying();
 		await r.runAt(0);
 		const until = new Date(START.getTime() + minutes(5)).toISOString();
@@ -330,12 +330,10 @@ describe('a build stopped on a passing fault (docs/adr/0038)', () => {
 		const headline = `**Paused** until ${untilText(until)}: Nightjar stopped on a passing fault in the Review (try 1 of 3): dial tcp 4.225.11.201:443: connect: network is unreachable.`;
 		expect(note.split('\n')[1]).toBe(headline);
 		expect(note).toContain('**Cause**: Passing fault');
-		const comments = r.w.tracker.said('2');
-		expect(comments).toHaveLength(1);
-		expect(comments[0]?.startsWith(headline)).toBe(true);
-		expect(comments[0]).toContain('**Cause**: Passing fault');
-		expect(comments[0]).toContain(`tries it again by itself at ${untilText(until)}`);
-		expect(comments[0]).not.toContain('session session-4');
+		expect(note).toContain(
+			`Nothing to do: the Go stays on this Feature, and Nightjar tries it again by itself at ${untilText(until)}`
+		);
+		expect(r.w.tracker.said('2')).toEqual([]);
 		// nothing was handed back, so Your move has nothing new
 		expect(r.w.happened).toEqual([]);
 		expect(r.retries()).toMatchObject([{ attempt: 1, of: 3, until }]);
@@ -362,11 +360,13 @@ describe('a build stopped on a passing fault (docs/adr/0038)', () => {
 			{ attempt: 2, until: new Date(START.getTime() + minutes(5 + 15)).toISOString() }
 		]);
 		expect(r.w.tracker.note('2')).toContain('(try 2 of 3)');
+		// the second try posts no comment either
+		expect(r.w.tracker.said('2')).toEqual([]);
 		await r.runAt(19);
 		expect(r.w.built).toEqual(['2', '2']);
 	});
 
-	it('hands the Feature back with needs info and the Cause passing fault on the third in a row, saying the tries ran out', async () => {
+	it('hands the Feature back with needs info, the Cause passing fault and one comment on the third in a row, saying the tries ran out', async () => {
 		const r = retrying();
 		await r.runAt(0);
 		await r.runAt(5);
@@ -378,9 +378,9 @@ describe('a build stopped on a passing fault (docs/adr/0038)', () => {
 		expect(note.split('\n')[1]).toMatch(/^\*\*Waiting on you\*\*: Nightjar stopped on a fault/);
 		expect(note).toContain('**Cause**: Passing fault');
 		const comments = r.w.tracker.said('2');
-		expect(comments).toHaveLength(3);
-		expect(comments[2]).toContain('the tries ran out');
-		expect(comments[2]).toContain('tried this Feature 3 times in a row');
+		expect(comments).toHaveLength(1);
+		expect(comments[0]).toContain('the tries ran out');
+		expect(comments[0]).toContain('tried this Feature 3 times in a row');
 	});
 
 	it('starts the count again after a build that ends any other way', async () => {

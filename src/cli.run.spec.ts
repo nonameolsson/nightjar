@@ -206,9 +206,11 @@ describe('nightjar FEATURE', () => {
 		expect(calls()).toMatch(/-X DELETE repos\/o\/r\/issues\/1\/labels\/agent-working/);
 		expect(calls()).toMatch(/-X POST repos\/o\/r\/issues\/1\/labels -f labels\[\]=factory-go/);
 		expect(calls()).not.toMatch(/labels\[\]=needs-info/);
+		// the Status note says it, and nothing else is posted (docs/adr/0073)
 		expect(calls()).toMatch(
-			/-X POST repos\/o\/r\/issues\/1\/comments -f body=\*\*Paused\*\* until \w+ \d{1,2} \w+ \d\d:\d\d: Nightjar stopped on a passing fault while setting up the Feature \(try 1 of 3\): gh could not list the sub-issues/
+			/\*\*Paused\*\* until \w+ \d{1,2} \w+ \d\d:\d\d: Nightjar stopped on a passing fault while setting up the Feature \(try 1 of 3\): gh could not list the sub-issues/
 		);
+		expect(calls()).not.toMatch(/comments -f body=\*\*Paused\*\*/);
 		const status = z
 			.object({ recent: z.array(z.object({ kind: z.string() })) })
 			.parse(JSON.parse(readFileSync(join(root, '.factory', 'status.json'), 'utf8')));
