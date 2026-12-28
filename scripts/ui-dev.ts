@@ -30,11 +30,12 @@ import { StatusFile } from '../src/status.js';
 import { repoLine, sameRepo } from '../src/repo-line.js';
 import type { RecordedRepo } from '../src/repo-record.js';
 import { SHELF_MAX } from '../src/tracker.js';
-import { preflightQuestionsStep, secretFoundStep } from '../src/next-step.js';
+import { secretFoundStep } from '../src/next-step.js';
 import {
 	nextOf,
 	noteWords,
 	outOfReachWords,
+	preflightQuestionWords,
 	reviewWords,
 	severalWords,
 	tripwireWords,
@@ -1497,6 +1498,16 @@ await tracker.statusNote(
 	'264',
 	waitingNote('264', 'Its Review still asks for changes.', reviewNext(305))
 );
+// the Next step of a Feature the Preflight had a question about, in its comment's own sentences
+const questionsNext = () => [
+	...nextOf(
+		preflightQuestionWords({
+			lone: false,
+			signals: DEFAULT_SIGNAL_NAMES,
+			questions: [{ question: 'Which CRM is meant?', recommendation: 'The one sales uses' }]
+		})
+	)
+];
 // the Next step of a Feature the Preflight found out of reach, in its comment's own sentences
 const outOfReachNext = () => [
 	...nextOf(
@@ -1513,7 +1524,7 @@ if (scenario === 'preflight-stopped') {
 		.add({ id: '285', title: 'Sync with the CRM', assignees: ['ann'], signals: ['needsInfo'] })
 		.add({ id: '286', title: 'Live chat widget', assignees: ['ann'], signals: ['human'] });
 	// the Next steps a run writes, whose "above" and "here" the card words for itself
-	const questions = [...preflightQuestionsStep(DEFAULT_SIGNAL_NAMES)];
+	const questions = questionsNext();
 	const asks = 'Preflight: questions. Nightjar built nothing, as the Feature leaves these open.';
 	const reach =
 		'Preflight: out of reach. Nightjar built nothing, as its Sessions cannot build this Feature.';
@@ -1562,7 +1573,7 @@ if (scenario === 'causes') {
 		'needsInfo',
 		'question',
 		'Preflight: questions. Nightjar built nothing, as the Feature leaves these open.',
-		[...preflightQuestionsStep(DEFAULT_SIGNAL_NAMES)]
+		questionsNext()
 	);
 	await handBack(
 		'511',

@@ -166,7 +166,10 @@ export async function runPreflightOnly(
 			return 0;
 		case 'questions':
 			d.error(`${name}: questions. Answer them on the Feature, then run the Preflight again:`);
-			for (const [i, q] of answer.questions.entries()) d.error(`${String(i + 1)}. ${q}`);
+			for (const [i, { question, recommendation }] of answer.questions.entries()) {
+				const suggested = recommendation === undefined ? '' : ` Suggested: ${recommendation}`;
+				d.error(`${String(i + 1)}. ${question}${suggested}`);
+			}
 			return 1;
 		case 'out of reach':
 			d.error(`${name}: out of reach. ${answer.reason}`);

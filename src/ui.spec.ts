@@ -24,7 +24,8 @@ import { recordSent } from './ui-reply.js';
 import { copyCommand } from './session-copy.js';
 import type { SessionWhere } from './session-where.js';
 import { folderFor, worktreesFor } from './worktree.js';
-import { featureAfterRunStep, ticketStep } from './next-step.js';
+import { nextOf, ticketQuestionWords } from './hand-back.js';
+import { featureAfterRunStep } from './next-step.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { StatusFile, type Building } from './status.js';
@@ -1790,7 +1791,14 @@ describe('nightjar ui board', () => {
 			feature: '3',
 			ticket: '8',
 			why: 'it asked 1 question, round 1',
-			next: ticketStep(DEFAULT_SIGNAL_NAMES, 'answer')
+			next: nextOf(
+				ticketQuestionWords({
+					lone: false,
+					signals: DEFAULT_SIGNAL_NAMES,
+					feature: '#3',
+					questions: [{ question: 'Which file?', recommendation: 'marks.ts' }]
+				})
+			)
 		});
 		file.happened({
 			kind: 'needs-info',
@@ -1832,7 +1840,7 @@ describe('nightjar ui board', () => {
 		);
 		expect(card).toContain(
 			// the questions are in the Tracker comment, not on the card, so the step says where they are
-			'<p class="first"><span>Next step</span> Reply on the Tracker to the questions in Nightjar&#39;s comment.</p><details class="next" data-key="next-3-8"><summary>1 more step</summary><ol start="2"><li>Then hand it back: on this Ticket, remove <code>needs-info</code> and add <code>ready-for-agent</code>;'
+			'<p class="first"><span>Next step</span> Reply on the Tracker to the questions in Nightjar&#39;s comment.</p><details class="next" data-key="next-3-8"><summary>1 more step</summary><ol start="2"><li>Then swap the label <code>needs-info</code> for <code>ready-for-agent</code> on this Ticket,'
 		);
 		// the Feature's own Next step comes after the Tickets it speaks of
 		const deal = card.indexOf('<span>Next step</span> Deal with #8 above');

@@ -13,9 +13,12 @@ import {
 	nextOf,
 	noteWords,
 	outOfReachWords,
+	preflightQuestionWords,
 	reviewWords,
 	severalWords,
+	ticketQuestionWords,
 	tripwireWords,
+	unclearWords,
 	unusableWords,
 	type BlockedFacts,
 	type BuiltFacts,
@@ -23,7 +26,8 @@ import {
 	type HandBackWords,
 	type ReviewFacts,
 	type StopFacts,
-	type Unusable
+	type Unusable,
+	isHandBackComment
 } from './hand-back.js';
 import type { ContractGap } from './ticket-contract.js';
 import type { Waiting } from './plan.js';
@@ -102,6 +106,18 @@ const several = (
 		'human'
 	);
 
+const ASKED = [
+	{
+		question: 'Should the theme be saved per device or per account?',
+		recommendation: 'per device, as no account settings exist yet'
+	},
+	{ question: 'Which file?' }
+];
+// the lines that quote them, which the rules don't count
+const QUOTED = [
+	'1. Should the theme be saved per device or per account? *Suggested: per device, as no account settings exist yet.*',
+	'2. Which file?'
+];
 const BEFORE = { lone: false, signals: DEFAULT_SIGNAL_NAMES } as const;
 const PAID_KEY = 'It needs a paid API key that the build has no access to.';
 const named = (id: string) => `#${id}`;
@@ -352,6 +368,30 @@ const STOPS: readonly {
 			])
 		)
 	},
+	...[false, true].flatMap((lone) => {
+		const facts = { lone, signals: DEFAULT_SIGNAL_NAMES, feature: '#1', questions: ASKED };
+		const of = lone ? 'a Lone issue' : 'a Ticket';
+		return [
+			{
+				stop: `questions about ${of}`,
+				cause: 'question' as const,
+				quoted: QUOTED,
+				words: ticketQuestionWords(facts)
+			},
+			...[0, 1, 2, 12].map((rounds) => ({
+				stop: `${of} still unclear after ${String(rounds)} rounds`,
+				cause: 'question' as const,
+				quoted: QUOTED,
+				words: unclearWords({ ...facts, rounds })
+			})),
+			{
+				stop: `the Preflight's questions about ${lone ? 'a Lone issue' : 'a Feature'}`,
+				cause: 'question' as const,
+				quoted: QUOTED,
+				words: preflightQuestionWords({ ...BEFORE, lone, questions: ASKED })
+			}
+		];
+	}),
 	{
 		stop: 'a Go on a merged branch that clashes',
 		cause: 'outOfReach',
@@ -439,6 +479,13 @@ describe('the wording rules of a Hand-back comment', () => {
 			expect(nextOf(words)).toEqual(expect.arrayContaining([...words.lines]));
 		});
 
+		it('numbers each question it asks, and leaves them out of the Next step', () => {
+			for (const [i, { question }] of (words.asked ?? []).entries()) {
+				expect(comment).toContain(`\n${String(i + 1)}. ${question}`);
+				expect(nextOf(words).join(' ')).not.toContain(question);
+			}
+		});
+
 		it('has no Logbook line and no line that only gives the pull request', () => {
 			expect(comment).not.toContain('Logbook');
 			for (const line of comment.split('\n')) expect(line).not.toMatch(/^The pull request:/);
@@ -475,6 +522,11 @@ describe('handBackCommentText', () => {
 		expect(handBackCommentText({ words: { ...steps, kind: 'steps' } }, 'review')).toBe(
 			`**Decide: keep it**\n\nIt stopped.\n\n1. Read it.\n2. Reply.\n\nOr merge it.\n\n${end}`
 		);
+	});
+
+	it('is known again as a Hand-back comment, which another comment is not', () => {
+		expect(isHandBackComment(handBackCommentText({ words }, 'tripwire'))).toBe(true);
+		expect(isHandBackComment(`**Next step**\n\n1. Read it.${footer('pull-request')}`)).toBe(false);
 	});
 
 	it('opens with the hidden mark on its own line, then the @mention', () => {
@@ -655,6 +707,42 @@ describe('goRefusedWords', () => {
 				'Swap the label `ready-for-human` for `factory-go`. Nightjar then continues.'
 			]
 		});
+	});
+});
+
+describe('ticketQuestionWords', () => {
+	const facts = { ...BEFORE, feature: '#1', questions: ASKED };
+
+	it('counts the questions, and names the swap on the Ticket and on its Feature', () => {
+		expect(ticketQuestionWords(facts)).toEqual({
+			move: 'Answer 2 questions about this Ticket',
+			why: 'Nightjar has not built it yet, because the Ticket can be read in two ways.',
+			asked: ASKED,
+			kind: 'plain',
+			lines: [
+				'Reply here.',
+				'Then swap the label `needs-info` for `ready-for-agent` on this Ticket, and `needs-info` for `factory-go` on Feature #1. Nightjar then builds it with your answers.'
+			]
+		});
+	});
+
+	it('asks a Lone issue, which is its own Feature, for one swap', () => {
+		expect(ticketQuestionWords({ ...facts, lone: true }).lines[1]).toBe(
+			'Then swap the label `needs-info` for `factory-go`. Nightjar then builds it with your answers.'
+		);
+		expect(unclearWords({ ...facts, lone: true, rounds: 2 }).lines[0]).toContain(
+			'swap the labels `ready-for-human` and `needs-info` for `factory-go`.'
+		);
+	});
+
+	it('numbers each question over the steps, on one line with its suggested answer', () => {
+		const words = ticketQuestionWords({
+			...facts,
+			questions: [{ question: 'Which\nfile?', recommendation: 'marks.ts\n' }, ...ASKED.slice(1)]
+		});
+		expect(handBackCommentText({ words }, 'question')).toContain(
+			'\n\n1. Which file? *Suggested: marks.ts.*\n2. Which file?\n\nReply here. Then swap'
+		);
 	});
 });
 

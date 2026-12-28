@@ -45,9 +45,7 @@ const handBack = (n: SignalNames, from: string) =>
 	`${HAND_BACK} on this Ticket, remove ${tag(from)} and add ${tag(n.ready)}; then ${giveGo(n)}`;
 
 // The lines a Tracker comment words for its own layout: "above" for what it says over its Next step, "here" for the issue it is on.
-const ANSWER_HERE = 'Answer the questions above in a comment here.';
 const RETRY_TICKET = 'Read the reason above and fix what it names, or edit the Ticket.';
-const BUILD_IT = 'Build it yourself, or answer the questions above and make the Ticket clear.';
 const FIX_THE_CAUSE = 'Fix the cause named above.';
 const OUT_OF_REACH =
 	'Fix what the reason above names, or say in a comment here why the Feature is buildable.';
@@ -63,23 +61,14 @@ const STRANDED_WHY =
 	'Read what the run last recorded above, and settle it first if it names something to fix.';
 // A Ticket whose body fails the Ticket contract (docs/ticket-contract.md): nobody asked a question, so the fix is an edit of the body.
 const FIX_TICKET_BODY = "Edit this Ticket's body to fix each fault above.";
-// What an earlier release said of a Lone issue that fails it, and of a Feature out of reach (OUT_OF_REACH above): a status file may still hold them
+// What an earlier release said of a Lone issue that fails it, of questions, of a Ticket still unclear, and of a Feature out of reach (OUT_OF_REACH above): a status file may still hold them
 const FIX_ISSUE_BODY = "Edit this issue's body to fix each fault above.";
+const ANSWER_HERE = 'Answer the questions above in a comment here.';
+const BUILD_IT = 'Build it yourself, or answer the questions above and make the Ticket clear.';
 
-// 'contract': the Ticket fails the Ticket contract, so its body is what to edit
-export type TicketHandBack = 'answer' | 'retry' | 'human' | 'contract';
-
-export function ticketStep(n: SignalNames, kind: TicketHandBack): NextStep {
-	switch (kind) {
-		case 'answer':
-			return [ANSWER_HERE, handBack(n, n.needsInfo)];
-		case 'retry':
-			return [RETRY_TICKET, handBack(n, n.needsInfo)];
-		case 'human':
-			return [BUILD_IT, handBack(n, n.human)];
-		case 'contract':
-			return [FIX_TICKET_BODY, handBack(n, n.needsInfo)];
-	}
+// 'contract': the Ticket fails the Ticket contract, so its body is what to edit. A Ticket with questions gets the Hand-back comment's own steps (src/hand-back.ts).
+export function ticketStep(n: SignalNames, kind: 'retry' | 'contract'): NextStep {
+	return [kind === 'retry' ? RETRY_TICKET : FIX_TICKET_BODY, handBack(n, n.needsInfo)];
 }
 
 const featureGo = (n: SignalNames) =>
@@ -175,12 +164,6 @@ export function featureAfterRunStep(
 			: 'Nightjar goes on from the branch.';
 	return [...todo, ...nothing, `${HAND_BACK} ${featureGo(n)} ${goesOn}`];
 }
-
-// The Preflight had questions: the Feature waits for needs-info to come off, and the Preflight runs again on the Go and reads the answer.
-export const preflightQuestionsStep = (n: SignalNames): NextStep => [
-	ANSWER_HERE,
-	`${HAND_BACK} ${featureGo(n)} The Preflight runs again and reads your answer before any Ticket is built.`
-];
 
 // A draft pull request that asks nothing more of Nightjar: it is the person's to review.
 export const draftStep = (url: string): NextStep => [
@@ -407,6 +390,9 @@ const BLOCKING_ON_PAGE: readonly (readonly [RegExp, string])[] = [
 
 // How a page words what a Hand-back comment says "here" in a line of its Next step (src/hand-back.ts): the page is not the issue the line is on.
 const HERE_ON_PAGE: readonly (readonly [RegExp, string])[] = [
+	[/^Reply here\.$/, "Reply on the Tracker to the questions in Nightjar's comment."],
+	[/^Reply here, then /, "Reply on the Tracker to the questions in Nightjar's comment, then "],
+	[/ to answer the questions\./, " to answer the questions in Nightjar's comment on the Tracker."],
 	[/, or reply here if Nightjar is wrong\./, ', or reply on the Tracker if Nightjar is wrong.'],
 	[/^(Swap the label `[^`]+` for `[^`]+`) here\./, '$1.']
 ];

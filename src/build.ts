@@ -150,7 +150,6 @@ import {
 	isUnverifiedIssue,
 	joinAxes,
 	QUESTIONS_MARK,
-	questionList,
 	questionRounds,
 	SKIPPED_TEXT,
 	type AxisReview,
@@ -185,9 +184,12 @@ import {
 	nextOf,
 	noteWords,
 	outOfReachWords,
+	preflightQuestionWords,
 	reviewWords,
 	severalWords,
+	ticketQuestionWords,
 	tripwireWords,
+	unclearWords,
 	unusableWords,
 	type BuiltFacts,
 	type HandBackWords,
@@ -230,7 +232,6 @@ import {
 	nextStepText,
 	noteStep,
 	pausedStep,
-	preflightQuestionsStep,
 	pullChecksStep,
 	pushRejectedStep,
 	reviewStep,
@@ -238,8 +239,7 @@ import {
 	stoppedStep,
 	ticketStep,
 	tripwireStep,
-	type NextStep,
-	type TicketHandBack
+	type NextStep
 } from './next-step.js';
 import { reviewRuleFiles } from './base-rules.js';
 import { markPublished, publishedByNightjar, publishMark } from './publish.js';
@@ -757,23 +757,11 @@ interface PreflightStop {
 	readonly answer: Exclude<PreflightAnswer, { readonly answer: 'buildable' }>;
 }
 
-// The sentence of the Status note and the comment for each Preflight answer that stops a build.
+// The Status note's sentence for each Preflight answer that stops a build.
 const PREFLIGHT_QUESTIONS =
 	'Preflight: questions. Nightjar built nothing, as the Feature leaves these open.';
 const PREFLIGHT_OUT_OF_REACH =
 	'Preflight: out of reach. Nightjar built nothing, as its Sessions cannot build this Feature.';
-
-// What the comment and the Status note tell a person of a Preflight answer that stops the build: the numbered questions, or the reason and where a fix usually goes.
-function preflightAsk(answer: PreflightStop['answer'], next: NextStep): Ask {
-	if (answer.answer === 'questions') {
-		return {
-			sentence: PREFLIGHT_QUESTIONS,
-			cause: answer.questions.map((q, i) => `${String(i + 1)}. ${q}`).join('\n'),
-			next
-		};
-	}
-	return { sentence: PREFLIGHT_OUT_OF_REACH, cause: answer.reason, next };
-}
 
 // What a Session's failure means for the person who reads the hand-back, in plain words.
 const failureCause: Record<Failure, string> = {
@@ -2503,16 +2491,14 @@ class FeatureRun {
 		const id = this.feature.id;
 		const names = this.setup.signals;
 		const asks = answer.answer === 'questions';
+		const facts = { lone: this.feature.lone === true, signals: names };
 		const words =
 			answer.answer === 'questions'
-				? undefined
-				: outOfReachWords({
-						lone: this.feature.lone === true,
-						signals: names,
-						reason: answer.reason
-					});
-		const ask = askInWords(preflightAsk(answer, preflightQuestionsStep(names)), words);
-		const { next } = ask;
+				? preflightQuestionWords({ ...facts, questions: answer.questions })
+				: outOfReachWords({ ...facts, reason: answer.reason });
+		const next = nextOf(words);
+		const sentence = asks ? PREFLIGHT_QUESTIONS : PREFLIGHT_OUT_OF_REACH;
+		const ask: Ask = { sentence, cause: '', words, next };
 		const why = asks ? 'the Preflight has questions' : 'the Preflight says it is out of reach';
 		const signal = asks ? 'needsInfo' : 'human';
 		const cause: Cause = asks ? 'question' : 'outOfReach';
@@ -2858,8 +2844,8 @@ class FeatureRun {
 	private async handBack(
 		ticket: Ticket,
 		before: string,
-		ask: Pick<WaitingComment, 'mark' | 'sentence' | 'cause' | 'output'>,
-		kind: TicketHandBack,
+		ask: Pick<Ask, 'mark' | 'sentence' | 'cause' | 'output' | 'words' | 'next'>,
+		signal: 'needsInfo' | 'human',
 		cause: Cause,
 		why: string,
 		session: string | null
@@ -2869,8 +2855,7 @@ class FeatureRun {
 			await this.mirrorTicket(ticket.id, 'queue');
 			return;
 		}
-		const signal = kind === 'human' ? 'human' : 'needsInfo';
-		const next = ticketStep(this.setup.signals, kind);
+		const { next } = ask;
 		this.ticketCauses.set(ticket.id, cause);
 		this.deps.status.happened({
 			kind: 'needs-info',
@@ -2889,10 +2874,11 @@ class FeatureRun {
 		const link = await postAsk(this.deps.tracker, {
 			to: ticket.id,
 			feature: this.feature.id,
-			ask: { ...rest, cause: `${ask.cause}${kept}`, ...(quoted ? { output } : {}), next },
+			ask: { ...rest, cause: `${ask.cause}${kept}`, ...(quoted ? { output } : {}) },
 			cause,
 			session
 		});
+		sayWords(this.deps.say, ticket.id, ask.words);
 		if (link !== undefined) this.handBackLinks.set(ticket.id, link);
 		await this.signals.off('ready', ticket.id);
 		await this.signals.on(signal, ticket.id);
@@ -3057,9 +3043,10 @@ class FeatureRun {
 				before,
 				{
 					sentence: 'Nightjar did not start this Ticket: it does not meet the Ticket contract.',
-					cause: faults.map((f) => `- ${f}`).join('\n')
+					cause: faults.map((f) => `- ${f}`).join('\n'),
+					next: ticketStep(this.setup.signals, 'contract')
 				},
-				'contract',
+				'needsInfo',
 				// the Ticket's body is what to fix
 				'contract',
 				`it fails the Ticket contract: ${faults.join(' ')}`,
@@ -3218,9 +3205,10 @@ class FeatureRun {
 			{
 				sentence: `Nightjar could not build this Ticket: ${first.trim()}.`,
 				cause: failureCause[got.failure],
-				...(more.join('\n').trim() === '' ? {} : { output: more.join('\n') })
+				...(more.join('\n').trim() === '' ? {} : { output: more.join('\n') }),
+				next: ticketStep(this.setup.signals, 'retry')
 			},
-			'retry',
+			'needsInfo',
 			FAILURE_CAUSES[got.failure],
 			got.why,
 			got.sessionId
@@ -3241,6 +3229,7 @@ class FeatureRun {
 				.map((line) => `> ${line}`.trimEnd())
 				.join('\n');
 		const claimed = said.alreadyDone !== undefined;
+		const next = ticketStep(this.setup.signals, 'retry');
 		await this.handBack(
 			ticket,
 			before,
@@ -3248,13 +3237,15 @@ class FeatureRun {
 				? {
 						sentence:
 							"Nightjar's Session said the branch already does what this Ticket asks, but Nightjar's check is red on it.",
-						cause: `A Ticket is counted as built only when the check passes, and no fix round changed a file, so the Ticket is still unbuilt.\n\nWhat the Session said:\n\n${quote(said.summary)}\n\nIts evidence:\n\n${quote(said.alreadyDone ?? '')}`
+						cause: `A Ticket is counted as built only when the check passes, and no fix round changed a file, so the Ticket is still unbuilt.\n\nWhat the Session said:\n\n${quote(said.summary)}\n\nIts evidence:\n\n${quote(said.alreadyDone ?? '')}`,
+						next
 					}
 				: {
 						sentence: "Nightjar's Session said it built this Ticket but changed no file.",
-						cause: `Nothing was committed, so the Ticket is still unbuilt.\n\nWhat the Session said:\n\n${quote(said.summary)}`
+						cause: `Nothing was committed, so the Ticket is still unbuilt.\n\nWhat the Session said:\n\n${quote(said.summary)}`,
+						next
 					},
-			'retry',
+			'needsInfo',
 			// a Session that cannot change a file for it has not reached what the Ticket asks; one that claims the work done is stopped by the red check
 			claimed ? 'check' : 'outOfReach',
 			claimed
@@ -3580,35 +3571,30 @@ class FeatureRun {
 		session: string
 	) {
 		const limit = this.setup.limits.questionRounds;
-		if (round <= limit) {
-			const asked = `it asked ${String(questions.length)} question${questions.length === 1 ? '' : 's'}, round ${String(round)}`;
-			await this.handBack(
-				ticket,
-				before,
-				{
-					// the mark is how the next run counts the question rounds
-					mark: QUESTIONS_MARK,
-					sentence: `Nightjar needs answers before it builds this Ticket (round ${String(round)}).`,
-					cause: questionList(questions)
-				},
-				'answer',
-				'question',
-				asked,
-				session
-			);
-			return;
-		}
-		const asked = questions.map((q, i) => `${String(i + 1)}. ${q.question}`).join('\n');
+		const unclear = round > limit;
+		const facts = {
+			lone: ticket.id === this.feature.id,
+			signals: this.setup.signals,
+			feature: this.deps.tracker.reference(this.feature.id).text,
+			questions
+		};
+		const words = unclear ? unclearWords({ ...facts, rounds: limit }) : ticketQuestionWords(facts);
 		await this.handBack(
 			ticket,
 			before,
 			{
-				sentence: `Nightjar asked about this Ticket ${String(limit)} times and still has questions, so it needs a person.`,
-				cause: asked
+				// the mark is how the next run counts the question rounds
+				...(unclear ? {} : { mark: QUESTIONS_MARK }),
+				sentence: words.move,
+				cause: '',
+				words,
+				next: nextOf(words)
 			},
-			'human',
+			unclear ? 'human' : 'needsInfo',
 			'question',
-			`still unclear after ${String(limit)} question rounds, so a person builds it`,
+			unclear
+				? `still unclear after ${String(limit)} question rounds, so a person builds it`
+				: `it asked ${String(questions.length)} question${questions.length === 1 ? '' : 's'}, round ${String(round)}`,
 			session
 		);
 	}

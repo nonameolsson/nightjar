@@ -6,7 +6,8 @@ import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
 
 // each Next step as the Tracker comment lays it out
 const text = next.nextStepText;
-const ticketStep = (n: SignalNames, kind: next.TicketHandBack) => text(next.ticketStep(n, kind));
+const ticketStep = (n: SignalNames, kind: Parameters<typeof next.ticketStep>[1]) =>
+	text(next.ticketStep(n, kind));
 const featureStopStep = (n: SignalNames) => text(next.featureStopStep(n));
 const featureAfterRunStep = (n: SignalNames, why: Parameters<typeof next.featureAfterRunStep>[1]) =>
 	text(next.featureAfterRunStep(n, why));
@@ -59,17 +60,8 @@ describe('pullStepLine', () => {
 });
 
 describe('next steps', () => {
-	it('tells a person to answer, hand the Ticket back and give the Go again', () => {
-		const got = ticketStep(names, 'answer');
-		expect(got).toMatch(/^\*\*Next step\*\*/);
-		expect(got).toContain('1. Answer the questions above in a comment here.');
-		expect(got).toContain(
-			'2. Then hand it back: on this Ticket, remove `needs-info` and add `ready-for-agent`; then on its Feature, remove `needs-info` and add `factory-go`'
-		);
-	});
-
 	it('names the Signals as factory.json renames them', () => {
-		const got = ticketStep(renamed, 'answer');
+		const got = ticketStep(renamed, 'retry');
 		expect(got).toContain('remove `stuck` and add `build-me`');
 		expect(got).toContain('remove `stuck` and add `run-it`');
 		expect(got).not.toContain('factory-go');
@@ -94,12 +86,6 @@ describe('next steps', () => {
 		expect(got).toContain('Read the reason above');
 		expect(got).toContain('remove `needs-info` and add `ready-for-agent`');
 		expect(got).toContain('on its Feature, remove `needs-info` and add `factory-go`');
-	});
-
-	it('tells a person a Ticket after its question rounds is theirs to build or clear up', () => {
-		const got = ticketStep(names, 'human');
-		expect(got).toContain('Build it yourself');
-		expect(got).toContain('remove `ready-for-human` and add `ready-for-agent`');
 	});
 
 	it('tells a person to clear needs-info on a stopped Feature and give the Go again', () => {
@@ -263,9 +249,7 @@ describe('next steps', () => {
 
 	describe('the order of every variant that hands back to Nightjar', () => {
 		const variants: [string, next.NextStep, string][] = [
-			['answer', next.ticketStep(names, 'answer'), 'Answer the questions above'],
 			['retry', next.ticketStep(names, 'retry'), 'Read the reason above'],
-			['human', next.ticketStep(names, 'human'), 'Build it yourself'],
 			['a Feature stop', next.featureStopStep(names), 'Fix the cause named above'],
 			[
 				'a Feature with waiting Tickets',
@@ -330,7 +314,7 @@ describe('next steps', () => {
 		});
 
 		it('takes the Signal names in the last step from factory.json', () => {
-			const last = next.ticketStep(renamed, 'answer').at(-1) ?? '';
+			const last = next.ticketStep(renamed, 'retry').at(-1) ?? '';
 			expect(last).toContain('remove `stuck` and add `build-me`');
 			expect(last).toContain('add `run-it`');
 			expect(next.stoppedStep(renamed).at(-1)).toContain('add `run-it`');
@@ -432,15 +416,16 @@ describe('a Next step as a page words it', () => {
 	const loneFix = "Edit this issue's body to fix each fault above.";
 	const outOfReach =
 		'Fix what the reason above names, or say in a comment here why the Feature is buildable.';
+	const answerHere = 'Answer the questions above in a comment here.';
+	const buildIt = 'Build it yourself, or answer the questions above and make the Ticket clear.';
 
 	// every line a comment points "above" or "here" with, from every step that has one
 	const pointing = [
-		next.ticketStep(names, 'answer')[0],
-		next.ticketStep(names, 'human')[0],
+		answerHere,
+		buildIt,
 		next.ticketStep(names, 'contract')[0],
 		loneFix,
 		next.featureStopStep(names)[0],
-		next.preflightQuestionsStep(names)[0],
 		outOfReach,
 		next.pullChecksStep(names)[0],
 		next.reviewStep(names)[0],
@@ -540,12 +525,25 @@ describe('a Next step as a page words it', () => {
 		).toBe('**Change it:** edit the Feature, or reply on the Tracker if Nightjar is wrong.');
 	});
 
+	it('points the reply a question comment asks for at the Tracker, which the page is not', () => {
+		const said = (line: string) => next.pageStepLine(line, { shown: true });
+		expect(said('Reply here.')).toBe(
+			"Reply on the Tracker to the questions in Nightjar's comment."
+		);
+		expect(said('Reply here, then swap the label `needs-info` for `factory-go`.')).toBe(
+			"Reply on the Tracker to the questions in Nightjar's comment, then swap the label `needs-info` for `factory-go`."
+		);
+		expect(said('**Make it clear:** edit the Ticket to answer the questions. Then swap.')).toBe(
+			"**Make it clear:** edit the Ticket to answer the questions in Nightjar's comment on the Tracker. Then swap."
+		);
+	});
+
 	it('keeps a line that is true on the page too, and a line it does not know but for what that line calls above', () => {
 		const kept = [
 			// the card lists a Ticket's reason and the waiting Tickets above the Next step
 			next.ticketStep(names, 'retry')[0] ?? '',
 			next.featureAfterRunStep(names, { waiting: [asks], red: false })[0] ?? '',
-			next.ticketStep(names, 'answer')[1] ?? '',
+			next.ticketStep(names, 'retry')[1] ?? '',
 			'A line an older Nightjar wrote.'
 		];
 		for (const line of kept) expect(next.pageStepLine(line, { shown: true })).toBe(line);

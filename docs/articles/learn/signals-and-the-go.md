@@ -61,16 +61,32 @@ Nightjar never takes needs info or needs a person off. You do, when you hand the
 
 ## The Next step
 
-A comment that hands work back tells you what to do. Most end with a **Next step**, in numbered lines. Your task comes first. The last line says how to hand the work back: which Signal to take off, which to put on, and the Go to give again.
+A comment that hands work back tells you what to do. Some end with a **Next step**, in numbered lines. Your task comes first. The last line says how to hand the work back: which Signal to take off, which to put on, and the Go to give again.
 
 ```text
 **Next step**
 
-1. Answer the questions above in a comment here.
+1. Read the reason above and fix what it names, or edit the Ticket.
 2. Then hand it back: on this Ticket, remove `needs-info` and add `ready-for-agent`; then on its Feature, remove `needs-info` and add `factory-go` (keep it assigned to you). Nightjar goes on from the branch.
 ```
 
-The Next step uses the Signal names your repo set, so you can follow it word for word.
+Both the comment and the Next step use the Signal names your repo set, so you can follow them word for word.
+
+A question about a Ticket is posted on that Ticket. Each one is numbered, with the answer Nightjar suggests beside it, so you can often just agree:
+
+```text
+**Answer 1 question about this Ticket**
+
+Nightjar has not built it yet, because the Ticket can be read in two ways.
+
+1. Should the theme be saved per device or per account? *Suggested: per device, as no account settings exist yet.*
+
+Reply here. Then swap the label `needs-info` for `ready-for-agent` on this Ticket, and `needs-info` for `factory-go` on Feature #12. Nightjar then builds it with your answer.
+
+Why Nightjar stops for this
+```
+
+A Ticket that is still unclear after its [last question round](../limits.md) gets a comment with two options: make the Ticket clear, or build it yourself. The [Preflight](../preflight.md) asks its questions the same way, on the Feature.
 
 ### When the draft waits on you
 

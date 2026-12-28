@@ -71,6 +71,7 @@ import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES, SIGNALS } from './signals.js';
 import type { FeatureWriter, ItemId, Tracker } from './tracker.js';
 import type { FeatureOutcome } from './build.js';
 import { endsWithFooter, withoutFooter } from './footer.js';
+import { isHandBackComment } from './hand-back.js';
 import { linksFor } from './ui-links.js';
 import { packageVersion, releaseOf } from './version.js';
 
@@ -1401,12 +1402,14 @@ async function homeSignalNames(o: InitOptions, adapters: Adapters): Promise<Sign
 	return { signals: home.signals, mark: home.mark };
 }
 
-// The last comment Nightjar posted on the item with a Next step, without its signature; null when there is none.
+// The last comment Nightjar posted on the item that says what to do, a Hand-back comment or one with a Next step, without its signature and its hidden mark; null when there is none.
 async function lastStep(tracker: Tracker, id: ItemId): Promise<string | null> {
 	const comments = await tracker.comments(id);
-	const step = comments.findLast((c) => c.body.includes(NEXT_STEP) && endsWithFooter(c.body));
+	const step = comments.findLast(
+		(c) => (c.body.includes(NEXT_STEP) || isHandBackComment(c.body)) && endsWithFooter(c.body)
+	);
 	if (step === undefined) return null;
-	return withoutFooter(step.body);
+	return withoutFooter(step.body).replace(/^<!--.*-->\n/, '');
 }
 
 // After a build that opened no pull request: the Next step Nightjar posted on each Ticket it handed back, else on the Feature, and how to give the Go again.

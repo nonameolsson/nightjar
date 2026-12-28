@@ -16,13 +16,13 @@ It runs the same checks a build does, opens the worktree a build of the Feature 
 
 ## What it answers
 
-It prints the answer: buildable exits 0; questions (numbered) and out of reach (the reason, and where a fix usually goes) exit 1, as do a Preflight that gives no answer, a `setup` that fails, and a day whose limit is spent. A Preflight Session that ends on a Passing fault is tried again, within [`preflight.usd`](reference/factory-json.md#preflightusd) and [`preflight.minutes`](reference/factory-json.md#preflightminutes) (a retry starts with a quarter of its cap left, so the default $1 retries from $0.25). The Session is a ledger line like a build's, one per Try, so it counts against the day, and after buildable a build of the Feature on this machine does not run the Preflight again.
+It prints the answer: buildable exits 0; questions (numbered, each with a suggested answer) and out of reach (the reason, and where a fix usually goes) exit 1, as do a Preflight that gives no answer, a `setup` that fails, and a day whose limit is spent. A Preflight Session that ends on a Passing fault is tried again, within [`preflight.usd`](reference/factory-json.md#preflightusd) and [`preflight.minutes`](reference/factory-json.md#preflightminutes) (a retry starts with a quarter of its cap left, so the default $1 retries from $0.25). The Session is a ledger line like a build's, one per Try, so it counts against the day, and after buildable a build of the Feature on this machine does not run the Preflight again.
 
 ## Run it before every build
 
 To have every build run it first, set [`preflight.enabled`](reference/factory-json.md#preflightenabled) in [`factory.json`](configure.md#every-key). A Workflow can't change it, and it is off by default.
 
-The build then runs the Preflight after `setup` and before its first Ticket, only while no Ticket is built yet. Buildable goes on to the Tickets. A Preflight that gives no answer lets the build go on, and the draft says why. What each answer does to the Signals is in [the Ticket contract](../ticket-contract.md#signals-through-a-build).
+The build then runs the Preflight after `setup` and before its first Ticket, only while no Ticket is built yet. Buildable goes on to the Tickets. Questions are posted as one comment on the Feature, each with a suggested answer: reply there, then give the Go again. A Preflight that gives no answer lets the build go on, and the draft says why. What each answer does to the Signals is in [the Ticket contract](../ticket-contract.md#signals-through-a-build).
 
 ## Before the Preflight
 

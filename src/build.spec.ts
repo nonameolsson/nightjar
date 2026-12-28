@@ -903,7 +903,7 @@ describe('a Feature a person merged or closed while the run built it', () => {
 		const world = makeWorld();
 		world.preflightAgent = (req) => ({
 			kind: 'answered',
-			answer: { answer: 'questions', questions: ['Which one?'] },
+			answer: { answer: 'questions', questions: [{ question: 'Which one?' }] },
 			sessionId: req.sessionId,
 			costUsd: 0.4
 		});
@@ -1812,19 +1812,21 @@ describe('the Preflight', () => {
 				name: 'questions',
 				answer: {
 					answer: 'questions',
-					questions: ['Which of the two formats is meant?', 'Does it touch the old API?']
+					questions: [
+						{ question: 'Which of the two formats is meant?', recommendation: 'the newer one' },
+						{ question: 'Does it touch the old API?', recommendation: 'No, leave it.' }
+					]
 				},
 				signal: 'needsInfo',
 				cause: 'question',
 				label: 'Question to answer',
 				headline: '**Waiting on you**: Preflight: questions.',
-				opens: '**Waiting on you**: Preflight: questions.',
+				opens: '**Answer 2 questions before the build starts**',
 				said: [
-					'1. Which of the two formats is meant?',
-					'2. Does it touch the old API?',
-					'**Next step**',
-					'Answer the questions above in a comment here.',
-					'on this Feature, remove `needs-info` and add `factory-go`'
+					'Nightjar read the Feature first and found two things it leaves open. Nothing is built yet.',
+					'1. Which of the two formats is meant? *Suggested: the newer one.*',
+					'2. Does it touch the old API? *Suggested: No, leave it.*',
+					'Reply here, then swap the label `needs-info` for `factory-go`. Nightjar reads your answers and starts building.'
 				]
 			},
 			{
@@ -1884,7 +1886,10 @@ describe('the Preflight', () => {
 
 		it('names the Signals factory.json sets in the Next step', async () => {
 			const world = makeWorld();
-			world.preflightAgent = answering({ answer: 'questions', questions: ['Which one?'] });
+			world.preflightAgent = answering({
+				answer: 'questions',
+				questions: [{ question: 'Which one?' }]
+			});
 			await buildFeature(
 				deps(world),
 				on(world, {
@@ -1899,12 +1904,34 @@ describe('the Preflight', () => {
 				}),
 				'1'
 			);
-			expect(world.tracker.said('1')[0]).toContain('remove `ask-me` and add `go-now`');
+			expect(world.tracker.said('1')[0]).toContain('swap the label `ask-me` for `go-now`');
+		});
+
+		it('posts a question of more than 40 words whole, and one with no suggested answer without one', async () => {
+			const long = `Should it ${'so '.repeat(45)}be kept?`;
+			const world = makeWorld();
+			world.preflightAgent = answering({
+				answer: 'questions',
+				questions: [{ question: long }]
+			});
+			const line: string[] = [];
+			await buildFeature({ ...deps(world), say: (l) => line.push(l) }, on(world), '1');
+
+			const comment = world.tracker.said('1')[0] ?? '';
+			expect(comment).toContain(`\n\n1. ${long}\n\n`);
+			expect(comment).not.toContain('Suggested');
+			const next =
+				'Reply here, then swap the label `needs-info` for `factory-go`. Nightjar reads your answer and starts building.';
+			expect(world.happened.at(-1)).toMatchObject({ next: [next] });
+			expect(line).toContain(`#1: ${next.replaceAll('`', '')}`);
 		});
 
 		it('keeps the worktree, so the next Go starts quickly, and runs the Preflight again on it', async () => {
 			const world = makeWorld();
-			world.preflightAgent = answering({ answer: 'questions', questions: ['Which one?'] });
+			world.preflightAgent = answering({
+				answer: 'questions',
+				questions: [{ question: 'Which one?' }]
+			});
 			await buildFeature(deps(world), on(world, { setupCommand: 'make deps' }), '1');
 			expect(world.setups).toHaveLength(1);
 
@@ -1987,7 +2014,10 @@ describe('the Preflight', () => {
 			[
 				'questions',
 				(world) => {
-					world.preflightAgent = answered({ answer: 'questions', questions: ['Which one?'] });
+					world.preflightAgent = answered({
+						answer: 'questions',
+						questions: [{ question: 'Which one?' }]
+					});
 				}
 			],
 			[
@@ -2050,7 +2080,10 @@ describe('the Preflight', () => {
 
 		it('then stops asking: the Go after a buildable runs none', async () => {
 			const world = makeWorld();
-			world.preflightAgent = answered({ answer: 'questions', questions: ['Which one?'] });
+			world.preflightAgent = answered({
+				answer: 'questions',
+				questions: [{ question: 'Which one?' }]
+			});
 			await buildFeature(deps(world), on(world), '1');
 			await world.tracker.removeSignal('1', 'needsInfo');
 			await world.tracker.addSignal('1', 'go');
@@ -2414,7 +2447,7 @@ describe('buildFeature', () => {
 				world.acts['3'] = 'ask';
 				await buildFeature(deps(world), setup(world), '1');
 				expect(world.tracker.said('3')[0]).toMatch(
-					/^(<!-- [^\n]* -->\n)?@maya \*\*Waiting on you\*\*/
+					/^(<!-- [^\n]* -->\n)?@maya \*\*Answer 1 question about this Ticket\*\*/
 				);
 			});
 
@@ -3093,7 +3126,7 @@ describe('buildFeature', () => {
 
 		expect(got).toMatchObject({ kind: 'nothing' });
 		expect(world.tracker.said('2')[0]).toMatch(new RegExp(`^${QUESTIONS_MARK}`));
-		expect(world.tracker.said('2')[0]).toContain('Which file?\n   - Recommended: marks.ts');
+		expect(world.tracker.said('2')[0]).toContain('1. Which file? *Suggested: marks.ts.*');
 		expect(world.tracker.signalsOf('2')).toEqual(['needsInfo']);
 		expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
 		expect(world.tracker.said('1')[0]).toContain('#3 Use it in marks: blocked by #2');
@@ -3104,7 +3137,10 @@ describe('buildFeature', () => {
 				feature: '1',
 				ticket: '2',
 				why: 'it asked 1 question, round 1',
-				next: ticketStep(DEFAULT_SIGNAL_NAMES, 'answer'),
+				next: [
+					'Reply here.',
+					'Then swap the label `needs-info` for `ready-for-agent` on this Ticket, and `needs-info` for `factory-go` on Feature #1. Nightjar then builds it with your answer.'
+				],
 				cause: 'question'
 			},
 			{
@@ -3235,8 +3271,49 @@ describe('buildFeature', () => {
 		world.acts['2'] = 'ask';
 		world.tracker.say('2', { author: 'ann', body: `${QUESTIONS_MARK}\nround 1`, trusted: true });
 		world.tracker.say('2', { author: 'ann', body: `${QUESTIONS_MARK}\nround 2`, trusted: true });
-		await buildFeature(deps(world), setup(world), '1');
+		const line: string[] = [];
+		await buildFeature({ ...deps(world), say: (l) => line.push(l) }, setup(world), '1');
 		expect(world.tracker.signalsOf('2')).toEqual(['human']);
+
+		const comment = world.tracker.said('2').at(-1) ?? '';
+		const CLEAR =
+			'**Make it clear:** edit the Ticket to answer the questions. Then swap the label `ready-for-human` for `ready-for-agent` on this Ticket, and `needs-info` for `factory-go` on Feature #1. Nightjar then builds it.';
+		const BUILD = '**Build it yourself:** nothing else is needed. Nightjar leaves it alone.';
+		expect(comment.split('\n\n').slice(0, 4)).toEqual([
+			'**Make this Ticket clearer, or build it yourself**',
+			'Nightjar asked about it twice and still has questions, so it has not built it.',
+			'1. Which file? *Suggested: marks.ts.*',
+			`- ${CLEAR}\n- ${BUILD}`
+		]);
+		// a comment past the last round is no round of its own
+		expect(comment).not.toContain(QUESTIONS_MARK);
+		expect(world.happened[0]).toMatchObject({ ticket: '2', next: [CLEAR, BUILD] });
+		expect(line).toContain(`#2: ${CLEAR.replaceAll(/[`*]/g, '')}`);
+	});
+
+	it('asks a Ticket’s questions on the Ticket in the approved wording, and the terminal says the same Next step', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'ask';
+		const line: string[] = [];
+		await buildFeature({ ...deps(world), say: (l) => line.push(l) }, setup(world), '1');
+
+		const comment = world.tracker.said('2')[0] ?? '';
+		const SWAP =
+			'Then swap the label `needs-info` for `ready-for-agent` on this Ticket, and `needs-info` for `factory-go` on Feature #1. Nightjar then builds it with your answer.';
+		expect(comment.split('\n\n').slice(0, 4)).toEqual([
+			`${QUESTIONS_MARK}\n**Answer 1 question about this Ticket**`,
+			'Nightjar has not built it yet, because the Ticket can be read in two ways.',
+			'1. Which file? *Suggested: marks.ts.*',
+			`Reply here. ${SWAP}`
+		]);
+		expect(comment).toContain('[Why Nightjar stops for this](');
+		expect(line).toEqual(
+			expect.arrayContaining(
+				['Answer 1 question about this Ticket', 'Reply here.', SWAP].map(
+					(said) => `#2: ${said.replaceAll('`', '')}`
+				)
+			)
+		);
 	});
 
 	it('gives a red check its fix rounds, then opens the draft naming the failure and stops', async () => {
@@ -6937,7 +7014,7 @@ describe('a comment that stands on its own when a person is needed', () => {
 
 	describe('hands a Ticket back in the same shape', () => {
 		const shaped = (comment: string) => {
-			expect(comment).toMatch(/^(<!-- nightjar:questions -->\n)?\*\*Waiting on you\*\*: /);
+			expect(comment).toMatch(/^\*\*Waiting on you\*\*: /);
 			expect(comment).toContain('**Next step**');
 			expect(comment).toMatch(LOGBOOK);
 			expect(comment).not.toContain('claude --resume');
@@ -6958,16 +7035,6 @@ describe('a comment that stands on its own when a person is needed', () => {
 			);
 			expect(comment).toContain('used up its budget');
 			expect(comment).not.toContain('Failure: ');
-		});
-
-		it('when a Session said what it asks, and keeps the mark that counts the question rounds', async () => {
-			const world = makeWorld();
-			world.acts['2'] = 'ask';
-			await buildFeature(deps(world), setup(world), '1');
-			const [comment = ''] = world.tracker.said('2');
-			shaped(comment);
-			expect(comment).toContain('1. Which file?\n   - Recommended: marks.ts');
-			expect(comment.startsWith(QUESTIONS_MARK)).toBe(true);
 		});
 
 		it('when the Ticket fails its contract, with no Session to name', async () => {
@@ -7073,9 +7140,8 @@ describe('the next step in each comment', () => {
 		const world = makeWorld();
 		world.acts['2'] = 'ask';
 		await buildFeature(deps(world), setup(world), '1');
-		expect(said(world, '2')).toContain('**Next step**');
-		expect(said(world, '2')).toContain('add `ready-for-agent`');
-		expect(said(world, '2')).toContain('on its Feature, remove `needs-info` and add `factory-go`');
+		expect(said(world, '2')).toContain('for `ready-for-agent` on this Ticket');
+		expect(said(world, '2')).toContain('`needs-info` for `factory-go` on Feature #1');
 		expect(said(world, '2')).toMatch(/\n\n---\n_Built by \[Nightjar\]\([^)]+\)\._$/);
 	});
 
@@ -7084,7 +7150,7 @@ describe('the next step in each comment', () => {
 		world.acts['2'] = 'ask';
 		const signals = { ...DEFAULT_SIGNAL_NAMES, go: 'run-it' };
 		await buildFeature(deps(world), setup(world, { signals }), '1');
-		expect(said(world, '2')).toContain('add `run-it`');
+		expect(said(world, '2')).toContain('for `run-it` on Feature #1');
 		expect(said(world, '2')).not.toContain('factory-go');
 	});
 
@@ -7093,15 +7159,6 @@ describe('the next step in each comment', () => {
 		world.acts['2'] = 'fail';
 		await buildFeature(deps(world), setup(world), '1');
 		expect(said(world, '2')).toContain('Read the reason above');
-	});
-
-	it('tells a person to build it when the question rounds are used up', async () => {
-		const world = makeWorld();
-		world.acts['2'] = 'ask';
-		world.tracker.say('2', { author: 'ann', body: `${QUESTIONS_MARK}\nround 1`, trusted: true });
-		world.tracker.say('2', { author: 'ann', body: `${QUESTIONS_MARK}\nround 2`, trusted: true });
-		await buildFeature(deps(world), setup(world), '1');
-		expect(world.tracker.said('2').at(-1)).toContain('Build it yourself');
 	});
 
 	it('tells a person to clear needs-info on a Feature that stopped before building', async () => {

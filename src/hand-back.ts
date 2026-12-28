@@ -5,7 +5,7 @@ import type { Pull } from './code-host.js';
 import { DOCS_SITE, footer } from './footer.js';
 import { SWAP_BACK, type NextStep } from './next-step.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, NOT_MARKED_READY, type Waiting } from './plan.js';
-import type { ReviewIssue } from './prompt.js';
+import type { Asked, ReviewIssue } from './prompt.js';
 import type { SignalNames } from './signals.js';
 import type { HandBackStep } from './status-shape.js';
 import type { ContractGap } from './ticket-contract.js';
@@ -18,8 +18,10 @@ export interface HandBackWords {
 	readonly move: string;
 	// one or two sentences on why Nightjar stopped
 	readonly why: string;
-	// 'options': the person does one of `lines`; 'steps': all of them, in order
-	readonly kind: 'options' | 'steps';
+	// what a Session or the Preflight asks, numbered over the steps: the comment quotes them, so no Next step says them
+	readonly asked?: readonly Asked[];
+	// 'options': the person does one of `lines`; 'steps': all of them, in order; 'plain': all of them too, few enough to say as one paragraph
+	readonly kind: 'options' | 'steps' | 'plain';
 	// each with what it leads to
 	readonly lines: readonly string[];
 	// what else the person may do, after the list
@@ -36,6 +38,10 @@ export const nextOf = ({ lines, after }: HandBackWords): NextStep => [
 const option = (choice: string, line: string) => `**${choice}:** ${line}`;
 export const isOption = (line: string): boolean => /^\*\*[^*]+:\*\* /.test(line);
 
+// What the link to the Cause's Article opens with, by which a Hand-back comment is known.
+const WHY_LINK = '[Why Nightjar stops for this](';
+export const isHandBackComment = (body: string): boolean => body.includes(`\n\n${WHY_LINK}`);
+
 export function handBackCommentText(
 	c: {
 		// a hidden line the comment opens with, by which Nightjar finds it again
@@ -49,14 +55,19 @@ export function handBackCommentText(
 	const { move, why, kind, lines, after } = c.words;
 	const mark = c.mark === undefined ? '' : `${c.mark}\n`;
 	const mention = c.mention === undefined ? '' : `@${c.mention} `;
-	const list = lines.map((l, i) => `${kind === 'steps' ? `${String(i + 1)}.` : '-'} ${l}`);
+	const list =
+		kind === 'plain'
+			? lines.join(' ')
+			: lines.map((l, i) => `${kind === 'steps' ? `${String(i + 1)}.` : '-'} ${l}`).join('\n');
+	const asked = (c.words.asked ?? []).map((q, i) => `${String(i + 1)}. ${askedLine(q)}`);
 	const article = causeArticle(cause);
 	const parts = [
 		`${mark}${mention}**${move}**`,
 		why,
-		list.join('\n'),
+		...(asked.length === 0 ? [] : [asked.join('\n')]),
+		list,
 		...(after === undefined ? [] : [after]),
-		`[Why Nightjar stops for this](${DOCS_SITE}/${article}/)`
+		`${WHY_LINK}${DOCS_SITE}/${article}/)`
 	];
 	return `${parts.join('\n\n')}${footer(article)}`;
 }
@@ -434,11 +445,14 @@ export interface BeforeBuild {
 
 const noun = ({ lone }: Pick<BeforeBuild, 'lone'>) => (lone ? 'issue' : 'Feature');
 
-// The step that hands back a Feature that built nothing, which carries needs info
-const restart = ({ signals: n }: Pick<BeforeBuild, 'signals'>, where = '') =>
-	`Swap the label ${code(n.needsInfo)} for ${code(n.go)}${where}.`;
+// The swap that gives the Go back to a Feature that built nothing, which carries needs info
+const swapNeedsInfo = (n: SignalNames) => `swap the label ${code(n.needsInfo)} for ${code(n.go)}`;
 
 const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
+// That swap as a step of its own
+const restart = ({ signals }: Pick<BeforeBuild, 'signals'>, where = '') =>
+	`${capital(swapNeedsInfo(signals))}${where}.`;
 
 // A Session's or a tool's words as one sentence of a comment: on one line, ending in a stop
 const sentence = (said: string) => {
@@ -534,6 +548,82 @@ export function outOfReachWords(facts: BeforeBuild & { readonly reason: string }
 				`edit the ${noun(facts)}, or reply here if Nightjar is wrong. Then swap the label ${code(n.human)} for ${code(n.go)}, and Nightjar looks at it again.`
 			),
 			option('Build it yourself', 'nothing else is needed. Nightjar leaves it alone.')
+		]
+	};
+}
+
+// A question on one line, with its suggested answer beside it, both whole however long
+function askedLine({ question, recommendation = '' }: Asked): string {
+	const asked = question.trim().replace(/\s*\n\s*/g, ' ');
+	return recommendation.trim() === '' ? asked : `${asked} *Suggested: ${sentence(recommendation)}*`;
+}
+
+const answers = (questions: readonly Asked[]) => (questions.length === 1 ? 'answer' : 'answers');
+
+export interface TicketQuestionFacts extends BeforeBuild {
+	// the Feature as the Tracker spells it
+	readonly feature: string;
+	readonly questions: readonly Asked[];
+}
+
+// A Ticket whose Session asked in place of building: its questions, on the Ticket, and the labels that have it built with the answers. A Lone issue is its own Feature, so it has one label to swap.
+export function ticketQuestionWords(facts: TicketQuestionFacts): HandBackWords {
+	const { lone, signals: n, feature, questions } = facts;
+	const what = lone ? 'issue' : 'Ticket';
+	const swapped = lone
+		? `Then swap the label ${code(n.needsInfo)} for ${code(n.go)}.`
+		: `Then swap the label ${code(n.needsInfo)} for ${code(n.ready)} on this Ticket, and ${code(n.needsInfo)} for ${code(n.go)} on Feature ${feature}.`;
+	return {
+		move: `Answer ${plural(questions.length, 'question')} about this ${what}`,
+		why: `Nightjar has not built it yet, because the ${what} can be read in two ways.`,
+		asked: questions,
+		kind: 'plain',
+		lines: ['Reply here.', `${swapped} Nightjar then builds it with your ${answers(questions)}.`]
+	};
+}
+
+// A Ticket that still has questions after its last round: it is a person's to make clear or to build. `rounds`: how many times Nightjar may ask, 0 when it asks none.
+export function unclearWords(
+	facts: TicketQuestionFacts & { readonly rounds: number }
+): HandBackWords {
+	const { lone, signals: n, feature, questions, rounds } = facts;
+	const what = lone ? 'issue' : 'Ticket';
+	const times = rounds === 1 ? 'once' : rounds === 2 ? 'twice' : `${inWords(rounds)} times`;
+	// a Lone issue carries both labels once its run ends, as it is its own Feature
+	const swapped = lone
+		? `swap the labels ${code(n.human)} and ${code(n.needsInfo)} for ${code(n.go)}`
+		: `swap the label ${code(n.human)} for ${code(n.ready)} on this Ticket, and ${code(n.needsInfo)} for ${code(n.go)} on Feature ${feature}`;
+	return {
+		move: `Make this ${what} clearer, or build it yourself`,
+		why:
+			rounds === 0
+				? `Nightjar has not built it, as the ${what} leaves something open.`
+				: `Nightjar asked about it ${times} and still has questions, so it has not built it.`,
+		asked: questions,
+		kind: 'options',
+		lines: [
+			option(
+				'Make it clear',
+				`edit the ${what} to answer the questions. Then ${swapped}. Nightjar then builds it.`
+			),
+			option('Build it yourself', 'nothing else is needed. Nightjar leaves it alone.')
+		]
+	};
+}
+
+// The Preflight had questions: nothing is built until a person replies on the Feature and gives the Go.
+export function preflightQuestionWords(
+	facts: BeforeBuild & { readonly questions: readonly Asked[] }
+): HandBackWords {
+	const { signals, questions } = facts;
+	const n = questions.length;
+	return {
+		move: `Answer ${plural(n, 'question')} before the build starts`,
+		why: `Nightjar read the ${noun(facts)} first and found ${inWords(n)} ${n === 1 ? 'thing' : 'things'} it leaves open. Nothing is built yet.`,
+		asked: questions,
+		kind: 'plain',
+		lines: [
+			`Reply here, then ${swapNeedsInfo(signals)}. Nightjar reads your ${answers(questions)} and starts building.`
 		]
 	};
 }

@@ -275,17 +275,19 @@ describe('the Preflight', () => {
 	});
 
 	it('logs questions and out of reach with their words', async () => {
-		const { b, ctx } = bench(answering({ answer: 'questions', questions: ['Which file?'] }));
+		const questions = [{ question: 'Which file?', recommendation: 'marks.ts' }];
+		const { b, ctx } = bench(answering({ answer: 'questions', questions }));
 		expect(await preflight(ctx)).toEqual({
 			kind: 'answered',
-			answer: { answer: 'questions', questions: ['Which file?'] }
+			answer: { answer: 'questions', questions }
 		});
 		expect(b.logged[0]).toMatchObject({ outcome: 'questions', answer: 'questions' });
 	});
 
 	it('keeps its questions in the Logbook entry, each cut to 500 characters', async () => {
 		const long = 'x'.repeat(600);
-		const { b, ctx } = bench(answering({ answer: 'questions', questions: ['Which file?', long] }));
+		const questions = [{ question: 'Which file?' }, { question: long }];
+		const { b, ctx } = bench(answering({ answer: 'questions', questions }));
 		await preflight(ctx);
 		expect(b.noted).toEqual([
 			{

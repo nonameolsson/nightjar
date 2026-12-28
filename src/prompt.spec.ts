@@ -27,7 +27,6 @@ import {
 	type RetroContext,
 	type RetroFailureCounts,
 	judgePrompt,
-	questionList,
 	questionRounds,
 	quickPrompt,
 	quickSection,
@@ -47,7 +46,8 @@ import {
 	type ReviewIssue
 } from './prompt.js';
 import type { ProofResult } from './proof.js';
-import { waitingCommentText } from './status-note.js';
+import { handBackCommentText, ticketQuestionWords } from './hand-back.js';
+import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { readQuestion, threadText } from './review-threads.js';
 import { PAYLOAD_HEADING } from './template.js';
 import type { Comment, Feature } from './tracker.js';
@@ -800,19 +800,16 @@ describe('the Verifier’s answer', () => {
 
 describe('question rounds', () => {
 	it('counts its own question comments and nothing else', () => {
-		const asked = waitingCommentText(
-			{
-				mark: QUESTIONS_MARK,
-				sentence: 'Nightjar has questions about this Ticket.',
-				cause: questionList([{ question: 'Q', recommendation: 'R' }]),
-				next: [],
-				logbook: { feature: '1', session: null }
-			},
-			'question'
-		);
+		const words = ticketQuestionWords({
+			lone: false,
+			signals: DEFAULT_SIGNAL_NAMES,
+			feature: '#1',
+			questions: [{ question: 'Q?', recommendation: 'R' }]
+		});
+		const asked = handBackCommentText({ mark: QUESTIONS_MARK, mention: 'ann', words }, 'question');
 		const comments = [comment(asked), comment('my answer'), comment(`quoting: ${asked}`)];
 		expect(questionRounds(comments)).toBe(1);
-		expect(asked).toContain('1. Q\n   - Recommended: R');
+		expect(asked).toContain('1. Q? *Suggested: R.*');
 	});
 });
 
