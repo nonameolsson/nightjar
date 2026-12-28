@@ -1349,6 +1349,18 @@ describe('GitHubCodeHost follows a pull request that changed', () => {
 		expect(got[0]?.commits?.map((c) => c.message)).toEqual(['Fix the test']);
 	});
 
+	it('names each commit by its id, read in the one query or on its own', async () => {
+		const { github, host, open } = keptWorld();
+		const pull = await open('factory/1-a', 'c1');
+		github.pushed('factory/1-a', 'c2', [
+			{ sha: 'c1', message: 'Build it' },
+			{ sha: 'c2', message: 'Fix the test' }
+		]);
+		const [listed] = await host.openPulls('factory/');
+		expect(listed?.commits.map((c) => c.id)).toEqual(['c1', 'c2']);
+		expect((await host.pullState(pull)).commits.map((c) => c.id)).toEqual(['c1', 'c2']);
+	});
+
 	it('lists open pull requests again with no call past the list until one changes', async () => {
 		const { github, host, open, asked } = keptWorld();
 		const pull = await open('factory/1-a', 'c1');

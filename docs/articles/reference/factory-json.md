@@ -1264,7 +1264,7 @@ Type: `integer`
 
 Allowed: at least 1, at most 10.
 
-How many Conflict fixes one pull request may get, counted from its branch's commits; 2 when left out
+How many Conflict fixes that worked one pull request may get, counted from its branch's commits; one that gives up hands the Feature back at once; 6 when left out
 
 More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 

@@ -9994,17 +9994,29 @@ describe('the Conflict fix in --watch', () => {
 			expect(world.tracker.said('1')).toHaveLength(said);
 		});
 
-		it('says the default count of Conflict fixes in the plural', async () => {
+		it('gives a sixth Conflict fix after five that worked with no fixRounds set, and hands the draft back when it conflicts again', async () => {
 			const world = makeWorld();
 			await conflictingDraft(world);
 			await queue(watch(world), false);
-			conflictAgain(world);
+			for (let round = 2; round <= 6; round++) {
+				world.trees.moveBase(
+					'main',
+					'ticket-2.txt',
+					`from the base, before fix ${String(round)}\n`
+				);
+				await queue(watch(world), false);
+			}
+			expect(askedOf(world, 'conflicts')).toHaveLength(6);
+			expect(world.trees.messages(tree())[0]).toContain('Factory-Conflicts: 6');
+			expect(world.tracker.signalsOf('1')).toEqual([]);
+
+			world.trees.moveBase('main', 'ticket-2.txt', 'from the base, after the sixth fix\n');
 			await queue(watch(world), false);
-			world.trees.moveBase('main', 'ticket-2.txt', 'from the base, a third time\n');
-			await queue(watch(world), false);
-			expect(askedOf(world, 'conflicts')).toHaveLength(LIMITS.conflictFixRounds);
+
+			expect(askedOf(world, 'conflicts')).toHaveLength(6);
+			expect(world.tracker.signalsOf('1')).toEqual(['human']);
 			expect(lastSaid(world)).toContain(
-				`it has had its ${String(LIMITS.conflictFixRounds)} Conflict fixes.`
+				'**Waiting on you**: Its pull request conflicts with `origin/main` again, and it has had its 6 Conflict fixes.'
 			);
 			expect(lastSaid(world)).not.toContain('had no conflict to resolve');
 			expect(lastSaid(world)).toContain('did not try another merge of `origin/main`');
@@ -14090,15 +14102,16 @@ describe('pullFixLimits', () => {
 describe('conflictFixLimits', () => {
 	it('takes each Conflict fix limit factory.json sets, and the default for one it leaves out', () => {
 		expect(conflictFixLimits(undefined)).toEqual({
-			conflictFixRounds: 2,
+			conflictFixRounds: 6,
 			conflictFixUsd: 5,
 			conflictFixMinutes: 30
 		});
 		expect(conflictFixLimits({ fixUsd: 1.5, fixMinutes: 10 })).toEqual({
-			conflictFixRounds: 2,
+			conflictFixRounds: 6,
 			conflictFixUsd: 1.5,
 			conflictFixMinutes: 10
 		});
+		expect(conflictFixLimits({ fixRounds: 3 }).conflictFixRounds).toBe(3);
 	});
 });
 

@@ -535,17 +535,21 @@ export class FakeAzureDevOps {
 			.sort((a, b) => a - b);
 	}
 
-	// Azure Repos learns of a push: each active pull request from `branch` gains an iteration. `commits` are those the branch holds that its base lacks, oldest first; one Azure Repos has not seen yet is dated now.
+	// Azure Repos learns of a push: each active pull request from `branch` gains an iteration. `commits` are those the branch holds that its base lacks, oldest first; one Azure Repos has not seen yet is dated now, unless it says when it was committed.
 	pushed(
 		branch: string,
 		commit: string,
-		commits: readonly { readonly sha: string; readonly message: string }[] = []
+		commits: readonly {
+			readonly sha: string;
+			readonly message: string;
+			readonly date?: string;
+		}[] = []
 	): void {
 		this.heads.set(branch, commit);
 		const known = new Map((this.branchCommits.get(branch) ?? []).map((c) => [c.sha, c]));
 		this.branchCommits.set(
 			branch,
-			commits.map((c) => known.get(c.sha) ?? { ...c, date: this.tick() })
+			commits.map((c) => known.get(c.sha) ?? { ...c, date: c.date ?? this.tick() })
 		);
 		for (const p of this.pulls) {
 			if (p.status !== 'active' || p.sourceRefName !== `refs/heads/${branch}`) continue;

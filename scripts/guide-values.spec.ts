@@ -5,6 +5,7 @@ import { APP_PORT } from '../src/app-command.js';
 import { LIMITS } from '../src/build.js';
 import { SECTION_BYTES } from '../src/case-file.js';
 import {
+	DEFAULT_CONFLICTS,
 	DEFAULT_EXPLORE,
 	DEFAULT_PREFLIGHT,
 	DEFAULT_REACH,
@@ -137,6 +138,16 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		'limits.md',
 		'DEFAULT_VERIFIER',
 		`| Spend and minutes per Verifier | $${String(DEFAULT_VERIFIER.usd)}, ${String(DEFAULT_VERIFIER.minutes)} | [\`verifier.usd\`](reference/factory-json.md#verifierusd), [\`verifier.minutes\`](reference/factory-json.md#verifierminutes) |`
+	],
+	[
+		'limits.md',
+		'DEFAULT_CONFLICTS.fixUsd, DEFAULT_CONFLICTS.fixMinutes',
+		`| Spend and minutes per Conflict fix | $${String(DEFAULT_CONFLICTS.fixUsd)}, ${String(DEFAULT_CONFLICTS.fixMinutes)} | [\`conflicts.fixUsd\`](reference/factory-json.md#conflictsfixusd), \`fixMinutes\` |`
+	],
+	[
+		'limits.md',
+		'DEFAULT_CONFLICTS.fixRounds',
+		`| Conflict fixes that worked, per pull request | ${String(DEFAULT_CONFLICTS.fixRounds)} | [\`conflicts.fixRounds\`](reference/factory-json.md#conflictsfixrounds) |`
 	],
 	['survey.md', 'SURVEY_USD', `one session of at most $${String(SURVEY_USD)} and 10 minutes`],
 	['explore.md', 'MAX_REFERENCED', `puts up to ${String(MAX_REFERENCED)} of them in the prompt`],

@@ -227,6 +227,7 @@ import {
 	conflictTaken,
 	drawerIssues,
 	endsWithoutGo,
+	failedChecksHtml,
 	goStep,
 	handBackLine,
 	moveBoxHtml,
@@ -1513,6 +1514,8 @@ interface PullLines {
 	readonly branch?: string;
 	// a trusted reviewer asked for changes and nothing is answering them: the person gives the Go
 	readonly changes?: boolean;
+	// the read it came from, while its Pull checks are red, for the drawer to list what failed
+	readonly failing?: OpenFact;
 }
 
 // A Feature whose pull request merged in the last 7 days
@@ -2143,7 +2146,8 @@ function features(
 							...(read.checks === undefined ? {} : { checks: read.checks }),
 							...(read.conflict === true ? { conflict: true } : {}),
 							...(read.branch === undefined ? {} : { branch: read.branch }),
-							...(read.changes === true && !answering ? { changes: true } : {})
+							...(read.changes === true && !answering ? { changes: true } : {}),
+							...(read.failed === undefined ? {} : { failing: read })
 						}
 					})
 		};
@@ -3336,8 +3340,10 @@ function underTheMove(
 	const pull = card.state === 'pull' ? card.url : card.pull?.url;
 	const open = (back?.handBack?.open ?? []).filter((i) => !holds.includes(i));
 	const issues = drawerIssues(card.id, open, pull, whole);
+	const lines = card.state === 'pull' ? card.open : card.pullState?.open;
+	const checks = failedChecksHtml(lines?.failing);
 	const waits = standing === 'waiting' || (card.state === 'pull' && asksOfYou(card));
-	return html`${issues}${trackHtml(stageOf(card, standing), waits, STANDING_WORDS)}${build}${conflictWorkLine(card.conflictWork)}`;
+	return html`${checks}${issues}${trackHtml(stageOf(card, standing), waits, STANDING_WORDS)}${build}${conflictWorkLine(card.conflictWork)}`;
 }
 
 // What a pull request's Conflict fixes came to, on a line of its own; nothing when none ran
@@ -6250,6 +6256,11 @@ export function logbookMain(
 	const parts = partsOf(book, doing, fixRounds);
 	const folded = buildsIn(book, doing === null ? null : aliveOf(doing));
 	const conflicts = conflictWork(latestPullBuilds(folded)) ?? undefined;
+	// the failed checks are those of the pull request the drawer lists them for, which another machine may have opened since the Logbook's
+	const stands = pullFacts(code, historiesOf(view)).get(book.feature);
+	const failing = failedChecksHtml(
+		stands?.state === 'open' ? code?.cache?.open.find((o) => o.url === stands.url) : undefined
+	);
 	// with nothing recorded and nothing building, a count of nothing says no more than the note
 	const head =
 		// the Feature leads by its id, which links to it on the Tracker, and its title, as the Board names it; the trail above says the page is its Logbook
@@ -6262,7 +6273,7 @@ export function logbookMain(
 			conflictWorkLine(conflicts)
 		]);
 	if (parts.length === 0) {
-		return html`${head}${lost}${note}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`;
+		return html`${head}${lost}${note}${failing}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`;
 	}
 	const entries: EntriesHtml = (part, key) =>
 		joinHtml(part.map(({ item, at }) => itemHtml(item, `${key}-${String(at)}`)));
@@ -6419,6 +6430,7 @@ export function logbookMain(
 		lost,
 		note,
 		box,
+		failing,
 		tabsHtml([
 			{
 				name: 'summary',

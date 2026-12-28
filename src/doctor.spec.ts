@@ -874,6 +874,89 @@ describe('nightjar doctor over the globs of a tests entry', () => {
 	});
 });
 
+describe('nightjar doctor over a repo with dependencies and no setup', () => {
+	const PACKAGE = '{"dependencies":{"left-pad":"1"}}';
+	const PYPROJECT = '[project]\ndependencies = ["requests"]\n';
+
+	async function over(files: Record<string, string>, more: Record<string, unknown> = {}) {
+		m = machine();
+		m.writeConfig({ ...GITHUB, ...more });
+		for (const [file, text] of Object.entries(files)) writeFileSync(join(m.root, file), text);
+		return start();
+	}
+	const warned = () => out.filter((line) => line.startsWith('  warn  setup: '));
+
+	it.each([
+		['package-lock.json', '{}', 'npm ci'],
+		['pnpm-lock.yaml', '', 'pnpm install --frozen-lockfile'],
+		['yarn.lock', '', 'yarn install --frozen-lockfile'],
+		['bun.lock', '', 'bun install --frozen-lockfile'],
+		['bun.lockb', '', 'bun install --frozen-lockfile'],
+		['package.json', PACKAGE, 'npm install'],
+		['package.json', '{"devDependencies":{"left-pad":"1"}}', 'npm install'],
+		['uv.lock', '', 'uv sync'],
+		['poetry.lock', '', 'poetry install'],
+		['requirements.txt', 'requests\n', 'pip install -r requirements.txt'],
+		['pyproject.toml', PYPROJECT, 'pip install -e .']
+	])('warns once over %s, naming it and the command, and exits 0', async (file, text, command) => {
+		expect(await over({ [file]: text })).toBe(0);
+		expect(err).toEqual([]);
+		expect(warned()).toHaveLength(1);
+		expect(warned()[0]).toContain(`found ${file},`);
+		expect(warned()[0]).toContain(`"setup": "${command}"`);
+	});
+
+	it('says nothing when setup is set', async () => {
+		expect(await over({ 'package-lock.json': '{}', 'uv.lock': '' }, { setup: 'make deps' })).toBe(
+			0
+		);
+		expect(warned()).toEqual([]);
+	});
+
+	it.each([
+		['package.json', '{"scripts":{"test":"x"},"dependencies":{}}'],
+		['pyproject.toml', '[project]\nname = "x"\ndependencies = []\n']
+	])('says nothing over a %s that names no dependencies', async (file, text) => {
+		expect(await over({ [file]: text })).toBe(0);
+		expect(warned()).toEqual([]);
+	});
+
+	it.each([
+		['package-lock.json', 'npm ci && npm test'],
+		['uv.lock', 'uv run pytest'],
+		['requirements.txt', 'pip install -r requirements.txt && pytest']
+	])('says nothing over %s when the check is `%s`', async (file, check) => {
+		expect(await over({ [file]: '' }, { check })).toBe(0);
+		expect(warned()).toEqual([]);
+	});
+
+	it.each([
+		['.NET', 'App.csproj', '<Project><ItemGroup><PackageReference /></ItemGroup></Project>'],
+		['Cargo', 'Cargo.toml', '[dependencies]\nserde = "1"\n'],
+		['Go', 'go.mod', 'module x\n\nrequire example.com/y v1.0.0\n']
+	])('says nothing over a %s repo, which restores on demand', async (_stack, file, text) => {
+		expect(await over({ [file]: text })).toBe(0);
+		expect(warned()).toEqual([]);
+	});
+
+	it('warns once over a repo with Node and Python files, naming both and the joined command', async () => {
+		expect(await over({ 'package-lock.json': '{}', 'uv.lock': '' })).toBe(0);
+		expect(warned()).toHaveLength(1);
+		expect(warned()[0]).toContain('found package-lock.json and uv.lock,');
+		expect(warned()[0]).toContain('"setup": "npm ci && uv sync"');
+	});
+
+	it.each([
+		['npm ci && npm test', 'uv.lock', 'uv sync'],
+		['uv run pytest', 'package-lock.json', 'npm ci']
+	])('names only what the check `%s` does not install', async (check, file, command) => {
+		expect(await over({ 'package-lock.json': '{}', 'uv.lock': '' }, { check })).toBe(0);
+		expect(warned()).toHaveLength(1);
+		expect(warned()[0]).toContain(`found ${file},`);
+		expect(warned()[0]).toContain(`"setup": "${command}"`);
+	});
+});
+
 describe('nightjar doctor over install commands in allowedCommands', () => {
 	async function over(allowedCommands: string[], more: Record<string, unknown> = {}) {
 		m = machine();

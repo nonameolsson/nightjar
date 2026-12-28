@@ -27,7 +27,7 @@
 	"model": "sonnet",
 	"effort": "high",
 	"plugins": [".claude"],
-	"conflicts": { "enabled": true, "fixRounds": 3 },
+	"conflicts": { "enabled": true },
 	"pullChecks": { "enabled": true, "fixRounds": 3 },
 	"review": { "enabled": true, "model": "opus" },
 	"tests": [

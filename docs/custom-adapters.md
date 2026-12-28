@@ -408,7 +408,7 @@ Add `openPulls(prefix)` beside `feedback` and `reply`. A trusted request for cha
 
 It lists the open pull requests, draft or not, on this repo's own branches that start with `prefix`, oldest first, each as an [`OpenPull`](articles/reference/package.md#openpull):
 
-- `commits` holds those the base lacks, oldest first, each with its whole message, trailers too.
+- `commits` holds those the base lacks, oldest first, each with its whole message, trailers too. Give each its `id`, the full hash, so the page can tell whether a red draft's [head commit is Nightjar's](articles/ui.md#failed-pull-checks).
 - `changesRequested` holds every review that requested changes, oldest first, with the same `id` and `trusted` as in `feedback`.
 - `headCommit` is the commit the branch points at on your host. When Nightjar answers no more requests for changes, its Status note names this commit. Leave it out and the note names none.
 

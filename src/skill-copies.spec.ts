@@ -29,6 +29,10 @@ const older = () => {
 	writeFileSync(file(), renderSkill('setup', '0.0.1'));
 };
 
+it('copies every skill the plugin ships', () => {
+	expect([...SKILLS].sort()).toEqual(readdirSync(SHIPPED_SKILLS).sort());
+});
+
 describe.each(SKILLS)('the copy of the %s skill', (folder) => {
 	const read = () =>
 		readFileSync(join(root, '.claude', 'skills', `nightjar-${folder}`, 'SKILL.md'), 'utf8');

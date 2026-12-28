@@ -46,6 +46,8 @@ A Pull-check fix is a Session that gets the failed checks and their logs. It pic
 
 A code scanner such as CodeQL marks lines and writes no log. On GitHub, the Session gets each alert's file, line, title and message, after the check's summary. It fixes the alert in the code. It never dismisses or suppresses one: that is your decision. When it thinks an alert is wrong, it asks you.
 
+It leaves a draft alone when the latest commit is not Nightjar's, such as one you pushed. [`nightjar ui`](../reference/cli.md#nightjar-ui) then [names the failed checks](../ui.md#failed-pull-checks).
+
 A draft gets only a few ([Limits](../limits.md#every-limit-its-default-and-its-key)). If they do not turn it green, the Feature comes back to you with [needs a person](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back) and the Cause Pull checks red ([Five families](the-cause.md#five-families-what-kind-of-move)).
 
 ## A Conflict fix: Nightjar merges your base in
@@ -56,7 +58,7 @@ Nightjar merges your base branch into the Feature's branch. A fresh Session reso
 
 It never rebases. A rebase would rewrite the commits you may have read, and the trailers that tell Nightjar which Tickets it built. A branch that is only behind its base, with no conflict, gets no Conflict fix.
 
-If the conflicts cannot be resolved with the check green, the Feature comes back to you with needs a person and the Cause Merge conflict. It also comes back when the draft conflicts again after its last Conflict fix. The hand-back then says only that it conflicts again. Its caps are in [Limits](../limits.md#every-limit-its-default-and-its-key).
+If the conflicts cannot be resolved with the check green, the Feature comes back to you at once, with needs a person and the Cause Merge conflict. That holds whatever [`conflicts.fixRounds`](../reference/factory-json.md#conflictsfixrounds) says, as it counts only the Conflict fixes that worked. The Feature also comes back when the draft conflicts again after its last Conflict fix. The hand-back then says only that it conflicts again. Its caps are in [Limits](../limits.md#every-limit-its-default-and-its-key).
 
 <details>
 <summary>What a Conflict fix leaves behind</summary>

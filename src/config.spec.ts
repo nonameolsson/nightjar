@@ -8,6 +8,8 @@ import {
 	checkReviewStandards,
 	ConfigError,
 	configJsonSchemaText,
+	DEFAULT_CONFLICTS,
+	DEFAULT_PULL_CHECKS,
 	loadConfig,
 	loadRules,
 	noChecksWaitMs,
@@ -293,6 +295,11 @@ describe('loadConfig', () => {
 		expect(loadConfig(root)).toMatchObject({ conflicts: { enabled: true } });
 		write(VALID);
 		expect(loadConfig(root)).not.toHaveProperty('conflicts');
+	});
+
+	it("gives a pull request six Conflict fixes by default, at the Pull-check pass's money and minutes", () => {
+		expect(DEFAULT_CONFLICTS).toEqual({ fixRounds: 6, fixUsd: 5, fixMinutes: 30 });
+		expect(DEFAULT_PULL_CHECKS).toEqual({ fixRounds: 2, fixUsd: 5, fixMinutes: 30 });
 	});
 
 	it('refuses Conflict fix limits out of range, and a setting it does not know', () => {
@@ -1768,5 +1775,10 @@ describe("this repo's own factory.json", () => {
 		const config = loadConfig(fileURLToPath(new URL('..', import.meta.url)));
 		expect(config.setup).toBe('npm install');
 		expect(config.allowedCommands).not.toContain('npm install');
+	});
+
+	it('runs the Conflict fix on the default count', () => {
+		const config = loadConfig(fileURLToPath(new URL('..', import.meta.url)));
+		expect(config.conflicts).toEqual({ enabled: true });
 	});
 });
