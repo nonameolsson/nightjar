@@ -28,7 +28,7 @@ import { featureAfterRunStep, ticketStep } from './next-step.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { StatusFile, type Building } from './status.js';
-import type { HandBack } from './status-shape.js';
+import type { HandBack, Status } from './status-shape.js';
 import { statusNoteText } from './status-note.js';
 import { noteStepsOf } from './step-ticks.js';
 import { readFactory } from './status-reader.js';
@@ -201,26 +201,63 @@ describe('nightjar ui page', () => {
 		}
 	);
 
-	it('says which Tracker account the run is signed in as, by its name, as text', async () => {
-		const file = new StatusFile({
-			path: join(root, '.factory', 'status.json'),
-			spend: fileSpend(ledgerFile()),
-			now: () => at,
-			pid: 42,
-			dailyUsd: 8,
-			trackerAccount: { name: 'ann <bot>', id: '583231' }
-		});
-		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
-		await open();
-		const header = (await get('/')).text.split('<header>')[1]?.split('</header>')[0] ?? '';
-		expect(header).toContain('signed in as ann &#60;bot&#62;');
-		expect(header).not.toContain('<bot>');
-	});
+	describe('the accounts in the header', () => {
+		// each account the header shows, as its markup holds it, for a run that wrote `accounts`
+		const shown = (accounts: Pick<Status, 'trackerAccount' | 'claudeAccount'>) => {
+			new StatusFile({
+				path: join(root, '.factory', 'status.json'),
+				spend: fileSpend(ledgerFile()),
+				now: () => at,
+				pid: 42,
+				dailyUsd: 8,
+				...accounts
+			}).doing({ kind: 'idle', nextPollAt: at.toISOString() });
+			const page = renderPanels(root, readFactory(root, { alive: () => true, now: () => at }));
+			const header = page.split('<header>')[1]?.split('</header>')[0] ?? '';
+			return [...header.matchAll(/<span class="account">(.*?)<\/span>/g)].map((found) => found[1]);
+		};
+		const tracker = (type: Record<string, string>) =>
+			writeFileSync(
+				join(root, 'factory.json'),
+				JSON.stringify({
+					tracker: type,
+					codeHost: { type: 'github' },
+					check: 'make check',
+					allowedCommands: ['make check']
+				})
+			);
+		const trackerAccount = { name: 'ann <bot>', id: '583231' };
+		const known = { kind: 'known', email: 'ann@work.example', organization: 'A & B' } as const;
 
-	it('says nothing of an account while the run has none, as in a file from an older Nightjar', async () => {
-		status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
-		await open();
-		expect((await get('/')).text).not.toContain('signed in as');
+		it('names the Tracker account and the Claude account, each by what it is, as text', () => {
+			tracker({ type: 'github' });
+			expect(shown({ trackerAccount, claudeAccount: known })).toEqual([
+				'GitHub: ann &#60;bot&#62;',
+				'Claude: ann@work.example (A &#38; B)'
+			]);
+			tracker({
+				type: 'azure-devops',
+				organization: 'contoso',
+				project: 'Fabrikam',
+				featureType: 'Feature'
+			});
+			expect(shown({ trackerAccount: { name: 'ann@contoso.com', id: null } })).toEqual([
+				'Azure DevOps Boards: ann@contoso.com'
+			]);
+		});
+
+		it('says a token’s account is not known', () => {
+			tracker({ type: 'github' });
+			expect(shown({ trackerAccount, claudeAccount: { kind: 'token' } })[1]).toBe(
+				'Claude: a saved token, account not known'
+			);
+		});
+
+		it('shows only what a file from an older Nightjar holds: the Tracker account, or neither', () => {
+			tracker({ type: 'github' });
+			expect(shown({ trackerAccount })).toEqual(['GitHub: ann &#60;bot&#62;']);
+			expect(shown({})).toEqual([]);
+		});
 	});
 
 	it('shows a queued Feature with its Ticket count, its closed Tickets built, and its eggs', async () => {

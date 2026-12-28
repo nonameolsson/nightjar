@@ -1,7 +1,8 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { stepsOf } from './cause.js';
 import { memorySpend } from './fakes/spend.js';
 import { readStatus, StatusFile, type Doing, type TicketProgress } from './status.js';
@@ -54,6 +55,82 @@ describe('StatusFile', () => {
 		expect(readStatus(path)?.trackerAccount).toEqual(trackerAccount);
 		status.doing({ kind: 'off' });
 		expect(readStatus(path)?.trackerAccount).toEqual(trackerAccount);
+	});
+
+	it.each([
+		[{ kind: 'known', email: 'ann@work.example', organization: 'Acme' }],
+		[{ kind: 'known', email: 'ann@work.example', organization: null }],
+		[{ kind: 'token' }],
+		[{ kind: 'unknown' }]
+	] as const)(
+		'writes the Claude account %j on every rewrite and when the run stops',
+		(claudeAccount) => {
+			const path = join(dir, 'status.json');
+			const status = new StatusFile({
+				path,
+				spend,
+				now: () => at,
+				pid: 42,
+				dailyUsd: 60,
+				claudeAccount
+			});
+			status.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+			expect(readStatus(path)?.claudeAccount).toEqual(claudeAccount);
+			status.doing({ kind: 'off' });
+			expect(readStatus(path)?.claudeAccount).toEqual(claudeAccount);
+			// a run that bills the API key, or an older Nightjar, writes none
+			file(path).doing({ kind: 'off' });
+			expect(readStatus(path)).not.toHaveProperty('claudeAccount');
+		}
+	);
+
+	it('writes whose limit a Pause is on for as long as the Pause lasts, and leaves out a profile that is not one', () => {
+		const path = join(dir, 'status.json');
+		const status = file(path);
+		const home = { kind: 'known', email: 'ann@home.example', organization: null } as const;
+		const whose = {
+			account: { kind: 'token' },
+			profiles: [{ name: 'personal', account: home, pausedUntil: null }]
+		} as const;
+		// said of no Pause, it is not kept
+		status.pausedOn(whose);
+		expect(readStatus(path)?.pauseAccount).toBeUndefined();
+		status.doing({ kind: 'paused', why: 'x', until: null, limit: 'usage' });
+		status.pausedOn(whose);
+		expect(readStatus(path)?.pauseAccount).toEqual(whose);
+		// the Pause's own data, which others read too, names nobody
+		expect(JSON.stringify(readStatus(path)?.pause)).not.toContain('ann');
+		const raw = z.record(z.string(), z.unknown()).parse(JSON.parse(readFileSync(path, 'utf8')));
+		writeFileSync(
+			path,
+			JSON.stringify({ ...raw, pauseAccount: { ...whose, profiles: [{ name: 7 }] } })
+		);
+		expect(readStatus(path)?.pauseAccount).toEqual({ ...whose, profiles: [] });
+		status.unpaused();
+		expect(readStatus(path)).not.toHaveProperty('pauseAccount');
+	});
+
+	it("writes the fingerprint of the Sessions' saved token on every rewrite, and none without one", () => {
+		const path = join(dir, 'status.json');
+		const run = { path, spend, now: () => at, pid: 42, dailyUsd: 60 };
+		const status = new StatusFile({ ...run, tokenFingerprint: 'abc123' });
+		status.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		status.doing({ kind: 'off' });
+		expect(readStatus(path)?.tokenFingerprint).toBe('abc123');
+		file(path).doing({ kind: 'off' });
+		expect(readStatus(path)).not.toHaveProperty('tokenFingerprint');
+	});
+
+	it("writes the Claude login the run's Sessions use on every rewrite, and none without one", () => {
+		const path = join(dir, 'status.json');
+		const login = '/home/ann/.claude-work/nightjar-pause.json';
+		const status = new StatusFile({ path, spend, now: () => at, pid: 42, dailyUsd: 60, login });
+		status.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		expect(readStatus(path)?.login).toBe(login);
+		status.doing({ kind: 'off' });
+		expect(readStatus(path)?.login).toBe(login);
+		file(path).doing({ kind: 'off' });
+		expect(readStatus(path)).not.toHaveProperty('login');
 	});
 
 	it('writes the Usage reserve the run keeps on every rewrite, and none when it keeps none', () => {

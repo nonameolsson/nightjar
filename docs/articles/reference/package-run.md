@@ -212,6 +212,19 @@ interface CauseWords {
 }
 ```
 
+### `ClaudeAccount`
+
+Unreleased.
+
+The Claude account a run's Sessions bill, as Claude Code names it: `known` by its email and organization (null where Claude gave none), `token` for a saved token, whose account Claude does not name, or `unknown` where Claude names no email, as an older one does.
+
+```ts
+type ClaudeAccount =
+	| { readonly kind: 'known'; readonly email: string; readonly organization: string | null }
+	| { readonly kind: 'token' }
+	| { readonly kind: 'unknown' };
+```
+
 ### `CompletedBuild`
 
 A build that ended: in a draft pull request, or in a failure.
@@ -529,7 +542,7 @@ interface RunReadOptions {
 	// whether a process is alive; the run's pid is checked by default
 	readonly alive?: (pid: number) => boolean;
 	readonly now?: () => Date;
-	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read, as the person's `profile` setting then picks; the process's own by default
+	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read, as the person's `profile` setting then picks; the process's own by default. While a run is going, the Pause of the login that run uses is read instead, where its status.json names it.
 	readonly env?: Readonly<Record<string, string | undefined>>;
 }
 ```
@@ -569,11 +582,13 @@ interface RunView {
 	// the repo's Builds: those that ended or are Building, each Feature's in the order they began, then the Queued ones; read from the Logbooks and the ledger, so they reach back past `completed`
 	readonly builds: readonly RepoBuild[];
 	readonly configuration: RunConfiguration;
-	// the account the run is signed in as; the last run's when none is alive; null in a file that has none
+	// the Tracker account the run is signed in as; the last run's when none is alive; null in a file that has none
 	readonly trackerAccount: TrackerAccount | null;
+	// the Claude account the run's Sessions bill, as it was when the run started; the last run's when none is alive; null on a run that bills the API key, and in a file from before Nightjar wrote it
+	readonly claudeAccount: ClaudeAccount | null;
 	// the latest warning reading of each usage window the run read from a Session before it was full, until that window resets; none in a file from before Nightjar wrote them
 	readonly warnings: readonly LimitWarning[];
-	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; null when it holds none, or its reset has passed. A run that waits on it also shows it as `run`'s own Pause.
+	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; the login is the one a run that is going uses, else the person's own; null when it holds none, its reset has passed, or a run is going on another Claude account, which it does not hold (docs/adr/0075). A run that waits on it also shows it as `run`'s own Pause.
 	readonly loginPause: RunPause | null;
 	// the Usage reserve the run keeps, in percent of each usage limit window (the person's `usageReserve`); null when it keeps none, and in a file from before Nightjar wrote it
 	readonly usageReserve: number | null;

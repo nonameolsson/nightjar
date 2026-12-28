@@ -1,10 +1,10 @@
-// A Pause on a limit that is the Claude login's, stored once per login (docs/adr/0019): every run and every page on that login, in any repo, reads the same file, across restarts. Pure of Adapters, so `@nonameolsson/nightjar/run` reads it too. The daily limit's Pause is the repo's and is never stored here.
+// A Pause on a limit that is the Claude login's, stored once per login (docs/adr/0019): every run and every page on that login, in any repo, reads the same file, across restarts. It holds only a run on the account that stored it (docs/adr/0075). Pure of Adapters, so `@nonameolsson/nightjar/run` reads it too. The daily limit's Pause is the repo's and is never stored here.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { profileEnv } from './account.js';
+import { dirname, join } from 'node:path';
+import { claudeAccountWords, configFolder, profileEnv, sameAccount } from './account.js';
 import type { Env } from './git.js';
 import {
+	localTime,
 	noResetWaitMs,
 	WINDOW_MS,
 	type LimitFacts,
@@ -13,12 +13,50 @@ import {
 	type PauseWindow
 } from './limit.js';
 import { loadPersonConfig } from './person-config.js';
+import type { ClaudeAccount } from './status-shape.js';
 
 // The limits that belong to a login: Claude's usage limit, the Usage reserve kept on it, and paid overage past the plan.
 export type LoginLimit = 'usage' | 'reserve' | 'overage';
 
+// Whose a Pause is, and whom a run bills (docs/adr/0075): a known Claude account, or a saved token, whose account Claude does not name, by a fingerprint of it.
+export type PauseOwner =
+	| { readonly kind: 'account'; readonly email: string; readonly organization: string | null }
+	| { readonly kind: 'token'; readonly fingerprint: string };
+
+// The owner a run's Pauses are stored under; null when nobody can be named: an account that is not known, or a run on the API key.
+export function pauseOwner(
+	account: ClaudeAccount | null | undefined,
+	fingerprint: string | null | undefined
+): PauseOwner | null {
+	if (account?.kind === 'known')
+		return { kind: 'account', email: account.email, organization: account.organization };
+	if (account?.kind === 'token' && typeof fingerprint === 'string')
+		return { kind: 'token', fingerprint };
+	return null;
+}
+
+// The owner as the account it is; a Pause that names nobody is on an account that is not known.
+export function ownerAccount(owner: PauseOwner | null | undefined): ClaudeAccount {
+	if (owner === undefined || owner === null) return { kind: 'unknown' };
+	return owner.kind === 'token'
+		? { kind: 'token' }
+		: { kind: 'known', email: owner.email, organization: owner.organization };
+}
+
+// Whether a stored Pause holds a run that bills `run`: the one rule every reader and writer of the login's Pause goes by. A Pause of nobody named, and a run nobody can name, hold as they did before a Pause had an owner. Where a token is on one side the two may still be one account: a look then costs one refused Session, but on the Usage reserve it would spend what the person keeps, so that Pause holds.
+export function holdsRun(pause: LoginPause, run: PauseOwner | null): boolean {
+	const by = pause.owner;
+	if (by === undefined || run === null) return true;
+	if (by.kind === 'account' && run.kind === 'account') return sameAccount(by, run);
+	if (by.kind === 'token' && run.kind === 'token' && by.fingerprint === run.fingerprint)
+		return true;
+	return pause.limit === 'reserve';
+}
+
 // A login's Pause as the file holds it.
 export interface LoginPause {
+	// whose it is; left out when the run that stored it could name nobody, and in a file from before Nightjar wrote it
+	readonly owner?: PauseOwner;
 	readonly limit: LoginLimit;
 	readonly window: PauseWindow | null;
 	// how full the window was, in percent
@@ -37,9 +75,7 @@ export interface LoginPause {
 
 // Where a login keeps its Pause: in the login's own config folder, so a login is one folder whoever reaches it. `profile` is a person's `profile` setting, which picks that folder as `--profile` does.
 export function loginPausePath(env: Env, profile?: string): string {
-	const folder =
-		profileEnv(profile, env).CLAUDE_CONFIG_DIR ?? join(env.HOME ?? homedir(), '.claude');
-	return join(resolve(folder), 'nightjar-pause.json');
+	return join(configFolder(profileEnv(profile, env)), 'nightjar-pause.json');
 }
 
 // The login a reader (a page, a client) looks at, with no run to say: the person's own `profile`, else the terminal's, as a run with no `--profile` takes it. A config.json that does not read leaves the terminal's.
@@ -51,11 +87,30 @@ export function readerPausePath(env: Env): string {
 	}
 }
 
-const isLimit = (value: unknown): value is LoginLimit =>
+// Whether a Pause's limit is a login's, not the repo's Daily limit or no limit at all.
+export const isLoginLimit = (value: unknown): value is LoginLimit =>
 	value === 'usage' || value === 'reserve' || value === 'overage';
 
 const iso = (value: unknown): string | null =>
 	typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : null;
+
+// Whose the file says its Pause is; undefined for anything that names nobody, so such a Pause holds every run.
+function ownerIn(value: unknown): PauseOwner | undefined {
+	if (typeof value !== 'object' || value === null) return undefined;
+	const v: ReadonlyMap<string, unknown> = new Map(Object.entries(value));
+	const email = v.get('email');
+	const organization = v.get('organization');
+	const fingerprint = v.get('fingerprint');
+	if (v.get('kind') === 'account' && typeof email === 'string' && email !== '')
+		return {
+			kind: 'account',
+			email,
+			organization: typeof organization === 'string' ? organization : null
+		};
+	if (v.get('kind') === 'token' && typeof fingerprint === 'string' && fingerprint !== '')
+		return { kind: 'token', fingerprint };
+	return undefined;
+}
 
 // A Pause read from a file; null for anything that is not one, a file edited by hand never a fault.
 function parse(value: unknown): LoginPause | null {
@@ -66,8 +121,10 @@ function parse(value: unknown): LoginPause | null {
 	const fill = v.get('fill');
 	const reserve = v.get('reserve');
 	const until = iso(v.get('until'));
-	if (!isLimit(limit) || until === null) return null;
+	const owner = ownerIn(v.get('owner'));
+	if (!isLoginLimit(limit) || until === null) return null;
 	return {
+		...(owner === undefined ? {} : { owner }),
 		limit,
 		window: window === 'fiveHour' || window === 'weekly' ? window : null,
 		fill: typeof fill === 'number' ? fill : null,
@@ -79,29 +136,31 @@ function parse(value: unknown): LoginPause | null {
 	};
 }
 
-// What a login's file holds, or null when it holds none; a Pause whose time has passed is no Pause and is not given.
-function readFile(path: string, now: Date): LoginPause | null {
-	let value: unknown;
+// What a login's file holds, whether or not its time has passed; null when it holds no Pause.
+function inFile(path: string): LoginPause | null {
 	try {
-		value = JSON.parse(readFileSync(path, 'utf8'));
+		return parse(JSON.parse(readFileSync(path, 'utf8')));
 	} catch {
 		return null;
 	}
-	const pause = parse(value);
-	return pause === null || Date.parse(pause.until) <= now.getTime() ? null : pause;
 }
 
-// The login's Pause that still holds at `now`, read from the file at `path`; null when there is none. It reads only.
-export const readLoginPause = readFile;
+const ahead = (pause: LoginPause, now: Date): boolean => Date.parse(pause.until) > now.getTime();
 
-// A login's store, which a run reads before it starts work and writes when a Session reached the limit.
+// The Pause in the login's file at `path` whose time has not passed at `now`, whoever's it is; null when there is none. It reads only.
+export function readLoginPause(path: string, now: Date): LoginPause | null {
+	const pause = inFile(path);
+	return pause !== null && ahead(pause, now) ? pause : null;
+}
+
+// A login's store as one run sees it, which it reads before it starts work and writes when a Session reached the limit. A stored Pause that does not hold the run (`holdsRun`) is not there for it: it is not read, lifted or forgotten.
 export interface LoginPauses {
 	readonly read: (now: Date) => LoginPause | null;
-	// stores a Pause; one that ends sooner than the stored one that still holds is left out, so the longest stands. Of two that end together, one that a setting of the person's can end gives way to one it cannot (`outranks`).
+	// stores a Pause as the run's own; one that ends sooner than the stored one that still holds the run is left out, so the longest stands. Of two that end together, one that a setting of the person's can end gives way to one it cannot (`outranks`). A stored one that does not hold the run gives way whichever ends later, as the file holds one Pause.
 	readonly write: (pause: LoginPause, now: Date) => void;
 	// takes the file away once its Pause has passed
 	readonly forget: (now: Date) => void;
-	// takes the file away while it holds a Pause on `limit`, for a person whose new setting lets the run go on past it
+	// takes the file away while it holds the run on `limit`, for a person whose new setting lets the run go on past it
 	readonly lift: (now: Date, limit: 'reserve' | 'overage') => void;
 }
 
@@ -120,25 +179,64 @@ const outranks = (pause: LoginPause, held: LoginPause): boolean => {
 	);
 };
 
-export function fileLoginPauses(path: string): LoginPauses {
+// The store in the file at `path`, for a run that bills `run`; null for a run that nobody can be named for.
+export function fileLoginPauses(path: string, run: PauseOwner | null = null): LoginPauses {
+	const read = (now: Date) => {
+		const pause = readLoginPause(path, now);
+		return pause !== null && holdsRun(pause, run) ? pause : null;
+	};
 	return {
-		read: (now) => readFile(path, now),
+		read,
 		write: (pause, now) => {
-			const held = readFile(path, now);
+			const held = read(now);
 			const longer = held === null ? 1 : Date.parse(pause.until) - Date.parse(held.until);
 			if (held !== null && (longer < 0 || (longer === 0 && !outranks(pause, held)))) return;
 			mkdirSync(dirname(path), { recursive: true });
 			const temp = `${path}.${String(process.pid)}.tmp`;
-			writeFileSync(temp, `${JSON.stringify(pause, null, '\t')}\n`);
+			const own = run === null ? pause : { ...pause, owner: run };
+			writeFileSync(temp, `${JSON.stringify(own, null, '\t')}\n`);
 			renameSync(temp, path);
 		},
 		forget: (now) => {
-			if (readFile(path, now) === null) rmSync(path, { force: true });
+			const stored = inFile(path);
+			if (stored !== null && (ahead(stored, now) || !holdsRun(stored, run))) return;
+			rmSync(path, { force: true });
 		},
 		lift: (now, limit) => {
-			if (readFile(path, now)?.limit === limit) rmSync(path, { force: true });
+			if (read(now)?.limit === limit) rmSync(path, { force: true });
 		}
 	};
+}
+
+const LIMIT_WORDS: Readonly<Record<LoginLimit, string>> = {
+	usage: "Claude's usage limit",
+	reserve: 'the Usage reserve',
+	overage: 'paid overage'
+};
+
+// What a run says as it starts when the file at `path` holds a Pause still ahead that does not hold it: which limit, until when and whose. Null when there is none. It can name an account, so it is for the person's own machine only.
+export function passedPauseWords(
+	path: string,
+	run: PauseOwner | null,
+	now: Date,
+	zone?: string
+): string | null {
+	const pause = readLoginPause(path, now);
+	const by = pause?.owner;
+	if (pause === null || by === undefined || run === null || holdsRun(pause, run)) return null;
+	const until = localTime(new Date(pause.until), now, zone);
+	return `going on past a stored pause on ${LIMIT_WORDS[pause.limit]}, until ${until}: ${whoseWords(by, run)}`;
+}
+
+function whoseWords(by: PauseOwner, run: PauseOwner): string {
+	if (by.kind === 'token')
+		return run.kind === 'token'
+			? "it is another saved token's"
+			: "it is a saved token's, not known to be this account's";
+	const account = claudeAccountWords({ ...by, kind: 'known' });
+	return run.kind === 'account'
+		? `it is another Claude account's, ${account}`
+		: `it is ${account}'s, not known to be this saved token's`;
 }
 
 // The Pause to store for a Session that reached a limit: null for a Pause that is no login's (the daily limit's, or none). `resetsAt` is the limit's reset in epoch seconds; with none still ahead, the Pause lasts `lookMs`, as the run waits it out, but one on the Usage reserve its window's full length (`noResetWaitMs`).
@@ -148,9 +246,9 @@ export function loginPauseOf(
 	lookMs: number
 ): LoginPause | null {
 	const facts = pause.limit;
-	if (facts === undefined || !isLimit(facts.limit)) return null;
+	if (facts === undefined || !isLoginLimit(facts.limit)) return null;
 	const reset = pause.resetsAt === undefined ? null : new Date(pause.resetsAt * 1000);
-	const ahead = reset !== null && reset.getTime() > now.getTime();
+	const stillAhead = reset !== null && reset.getTime() > now.getTime();
 	return {
 		limit: facts.limit,
 		window: facts.window,
@@ -158,7 +256,10 @@ export function loginPauseOf(
 		...(facts.reserve === undefined ? {} : { reserve: facts.reserve }),
 		...(facts.overageUsedUp === true ? { overageUsedUp: true } : {}),
 		reset: reset === null ? null : reset.toISOString(),
-		until: (ahead ? reset : new Date(now.getTime() + noResetWaitMs(facts, lookMs))).toISOString(),
+		until: (stillAhead
+			? reset
+			: new Date(now.getTime() + noResetWaitMs(facts, lookMs))
+		).toISOString(),
 		at: now.toISOString()
 	};
 }

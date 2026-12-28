@@ -155,6 +155,35 @@ Each look at GitHub then takes longer. The calls are counted by files in `~/.nig
 
 **The Claude Code login failed to authenticate.** It expired or was signed out, and a [`--watch`](reference/cli.md#nightjar-build) run stops on it. Your labels are as they were. Run `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login](unattended.md#keep-the-login).
 
+**It names a limit you think your account has not reached.** See [Nightjar says my usage is out, but it is not](#nightjar-says-my-usage-is-out-but-it-is-not).
+
+## Nightjar says my usage is out, but it is not
+
+The run is most likely on another Claude account than the one you looked at. The terminal and the notice in [`nightjar ui`](reference/cli.md#nightjar-ui) say whose limit it is, beside the Pause:
+
+- **It names another account than you meant.** [Go on with another account](unattended.md#go-on-with-another-account). To always use that one, set `profile` in [your settings](settings.md#every-key).
+- **It says the limit is a saved token's.** The Sessions use a token, not the login you see in Claude Code. [Pick an account by name](unattended.md#keep-the-login) instead.
+- **It names the account you meant.** Nightjar pauses where Claude stops you, and also at your own [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself), while there is still some left. The Pause's own words say which of them it is.
+
+[`nightjar doctor`](reference/cli.md#nightjar-doctor) lists [the account of each profile](unattended.md#which-account-each-profile-uses), and warns when [two of them are one account](#two-profiles-are-one-claude-account).
+
+## Two profiles are one Claude account
+
+`doctor` warns when two profiles are signed in to the same account. A run on one of them says so too as it starts:
+
+```text
+the profiles personal and work are signed in to one Claude account, ann@work.example (Acme), so they share one limit.
+```
+
+Once one of them reaches Claude's usage limit, the other has reached it too. If you meant them to be two accounts, sign one in again:
+
+1. Pick the profile that is on the wrong account. `doctor` shows each one's folder.
+2. [Sign it in to the right account](unattended.md#which-account-each-profile-uses). The warning ends with the command for one of the two.
+3. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) again. The warning is gone.
+4. If a run is going on that profile, [stop it and start it again](run.md#stop-and-restart-a-run). A run keeps the account it started with.
+
+If you meant them to share an account, leave it: a `warn` stops nothing. The same email in two organizations is two accounts, so it gets no warning.
+
 ## Nightjar won't start
 
 | You see | Do this |

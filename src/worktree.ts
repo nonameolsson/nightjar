@@ -477,7 +477,7 @@ export interface Worktree {
 	branchEdits(): Promise<string[]>;
 	// The files the worktree now changes against `before`, a mark `head` gave: in the commits since and in the worktree, sorted. A Ticket's own files, which its Proof run reads.
 	filesSince(before: string): Promise<string[]>;
-	// What the branch's commits change against its base, as the Tripwire check reads it: each file, sorted, with the id of its content at the head (null for one deleted), and each line the diff adds.
+	// What the branch's commits change against its base, as the Tripwire check reads it: each file, sorted, with the id of its content at the head (null for one deleted), and each line the diff adds. A file that stands as the base has it now is no change, though the branch was cut before the base wrote it: merging the branch would leave the base's file as it is.
 	branchChanges(): Promise<BranchChanges>;
 	// One commit that puts each of `files` back as its base has it (`baseCommit`), deleting one the base lacks, as a person's Undo it on a Tripwire asks (docs/adr/0066); its short id, or null when every file already stood as its base.
 	undoFiles(files: readonly string[]): Promise<string | null>;
@@ -1250,7 +1250,13 @@ export class GitWorktree implements Worktree {
 			[...quiet, '-U0', '--src-prefix=a/', '--dst-prefix=b/', range],
 			FILE_LIST
 		);
-		return { changed: rawDiffFiles(raw), added: addedLinesOf(diff) };
+		// `range` starts at the commit the branch was cut from, so a file copied from the base since is in it; this diff is with the base's own head.
+		const apart = await this.git([...quiet, '--name-only', '-z', this.at.base, 'HEAD'], FILE_LIST);
+		const differs = new Set(apart.split('\0'));
+		return {
+			changed: rawDiffFiles(raw).filter((c) => differs.has(c.file)),
+			added: addedLinesOf(diff).filter((l) => differs.has(l.file))
+		};
 	}
 
 	// Each path is taken literally, so a name with `*` or `:` is one file; only those files are staged, so nothing else in the folder rides along.

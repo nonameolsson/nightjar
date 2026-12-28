@@ -3,8 +3,11 @@ import { userInfo } from 'node:os';
 import { join, posix } from 'node:path';
 import { makeAdapters, noAssigneeText, type Adapters } from './adapters.js';
 import {
-	accountLine,
+	claudeAccountOf,
+	claudeAccountWords,
+	holdsToken,
 	keychainArgs,
+	loginLine,
 	parseAccount,
 	profileEnv,
 	withKeychainToken
@@ -36,6 +39,7 @@ import { localTime, nextDue, parseCron } from './cron.js';
 import type { GhRunner } from './github/api.js';
 import { keyFileFault } from './github/app-token.js';
 import { loadPersonConfig, type PersonConfig } from './person-config.js';
+import { besideTokenWords, sharedWarnings, signedInProfiles } from './profiles.js';
 import { NOTES_FOLDER } from './settings.js';
 import { firstLine, run, type Env } from './git.js';
 import { goFault } from './intake.js';
@@ -45,6 +49,7 @@ import { isLoaded, loadedSkills, type LoadedSkills } from './skills.js';
 import { templateFaults } from './template.js';
 import { skillLines } from './skill-copies.js';
 import { sandboxFinding, type Os, type SandboxFinding } from './sandbox.js';
+import type { ClaudeAccount } from './status-shape.js';
 import { promptOf, skillsNamed, templateWorkflowFault } from './workflow.js';
 import { defaultBranch, readInside, signing } from './worktree.js';
 import { why } from './say.js';
@@ -64,8 +69,8 @@ export interface Ready {
 	readonly person: PersonConfig;
 	// the environment of every session: the machine's, under the profile if one is chosen
 	readonly env: Env;
-	// the Claude login the sessions bill, said as the check found it; null on the API key
-	readonly login: string | null;
+	// the Claude account the sessions bill, as the check found it; null on the API key
+	readonly claudeAccount: ClaudeAccount | null;
 	// whose Features to build: the config's assignee, else the signed-in person
 	readonly assignee: string;
 	// the Workflows that cannot run here, by name, with the reason; the others still can
@@ -107,6 +112,8 @@ export interface CheckOptions {
 	readonly alertmanager?: AlertmanagerFetch;
 	// read each alertmanager Source's groups once, as `nightjar doctor` does; a build, which never reads a Source, leaves it off (docs/adr/0028: only intake and doctor hold the token)
 	readonly readsSources?: boolean;
+	// ask each profile on the machine which account it is signed in to, as `nightjar doctor` does; a build leaves it off, and asks only when its own profile may share its account (src/main.ts)
+	readonly listsProfiles?: boolean;
 	// what the sandbox check reads of the machine
 	readonly os: Os;
 }
@@ -120,7 +127,7 @@ export interface Found {
 	readonly me: string;
 	readonly claude: {
 		readonly version: string;
-		readonly login: string | null;
+		readonly account: ClaudeAccount | null;
 		readonly env: Env;
 	};
 	readonly signs: 'signs' | 'unsigned';
@@ -148,7 +155,7 @@ async function sessionEnv(o: CheckOptions, person: PersonConfig | undefined, roo
 	});
 }
 
-async function claudeVersion(root: string, env: Env, useApiKey: boolean) {
+async function claudeVersion(root: string, env: Env, useApiKey: boolean, fromKeychain: boolean) {
 	const got = await run('claude', ['--version'], root, env);
 	if (got.missing) {
 		throw new Refusal(
@@ -159,21 +166,30 @@ async function claudeVersion(root: string, env: Env, useApiKey: boolean) {
 		throw new Refusal(`claude does not start: ${firstLine(got.err) || firstLine(got.out)}`);
 	const version = got.out.trim();
 	// a session on the API key needs no login of its own
-	if (useApiKey) return { version, detail: `${version}, billing ANTHROPIC_API_KEY`, login: null };
+	if (useApiKey) return { version, detail: `${version}, billing ANTHROPIC_API_KEY`, account: null };
 	const status = await run('claude', ['auth', 'status', '--json'], root, env);
-	const account = parseAccount(status.out);
-	if (account?.loggedIn === false || (!status.ok && account === null)) {
-		const folder = account?.folder ?? env.CLAUDE_CONFIG_DIR ?? '~/.claude';
+	const said = parseAccount(status.out);
+	const folder = said?.folder ?? env.CLAUDE_CONFIG_DIR ?? '~/.claude';
+	if (said?.loggedIn === false || (!status.ok && said === null)) {
 		const old =
-			account === null
+			said === null
 				? ' (It is also unsigned if this claude is too old for `claude auth status --json`.)'
 				: '';
 		throw new Refusal(
 			`claude is not signed in to ${folder}: start claude with that folder and type /login, or pass another --profile.${old}`
 		);
 	}
-	const login = account === null ? 'signed in' : accountLine(account) || 'signed in';
-	return { version, detail: `${version}, ${login}`, login };
+	const account = claudeAccountOf(said, env);
+	const tokenFrom = fromKeychain
+		? 'the Keychain'
+		: holdsToken(env)
+			? 'CLAUDE_CODE_OAUTH_TOKEN'
+			: null;
+	return {
+		version,
+		detail: `${version}, ${loginLine({ account, said, folder, tokenFrom })}`,
+		account
+	};
 }
 
 export const apiKeyCheck = check({
@@ -816,10 +832,32 @@ const claudeCheck = check({
 	run: async ({ root, person }, o) => {
 		const folder = root ?? o.cwd;
 		const { env, fromKeychain } = await sessionEnv(o, person, folder);
-		const got = await claudeVersion(folder, env, o.useApiKey);
-		const detail = fromKeychain ? `${got.detail}, token from the Keychain` : got.detail;
-		const { version, login } = got;
-		return { found: { claude: { version, login, env } }, detail, summary: `claude ${version}` };
+		const got = await claudeVersion(folder, env, o.useApiKey, fromKeychain);
+		const { version, account, detail } = got;
+		return { found: { claude: { version, account, env } }, detail, summary: `claude ${version}` };
+	}
+});
+
+// For doctor alone, the profiles on this machine that are signed in, each with its account, and a warning where two share one: a person who takes them for two accounts meets one limit on both. It needs no `claude` fact, so a login that failed its own check still sees the profiles to go to. Nothing here fails a check.
+export const profilesCheck = check({
+	name: 'profiles',
+	needs: [],
+	run: async ({ root, claude }, o) => {
+		// a person who bills the API key uses no profile
+		if (o.listsProfiles !== true || o.useApiKey) return {};
+		const profiles = await signedInProfiles(o.env, root ?? o.cwd);
+		const beside = claude === undefined ? null : besideTokenWords(claude.env, profiles);
+		const lines: Line[] = profiles.map((p) => ({
+			name: `profile ${p.name}`,
+			status: 'ok',
+			detail: `${claudeAccountWords(p.account)}, config ${p.folder}`,
+			summary: null
+		}));
+		if (beside !== null)
+			lines.push({ name: 'saved token', status: 'ok', detail: beside, summary: null });
+		for (const detail of sharedWarnings(profiles))
+			lines.push({ name: 'profiles', status: 'warn', detail, summary: null });
+		return { lines };
 	}
 });
 
@@ -1100,6 +1138,7 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	standardsCheck,
 	leftWorkingCheck,
 	claudeCheck,
+	profilesCheck,
 	signingCheck,
 	agentFileCheck,
 	skillCopiesCheck,
@@ -1175,7 +1214,7 @@ export async function checkMachine(o: CheckOptions): Promise<Checked> {
 	}
 	const ready: Ready = {
 		env: claude.env,
-		login: claude.login,
+		claudeAccount: claude.account,
 		root,
 		config: loaded.config,
 		adapters,
