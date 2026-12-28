@@ -2012,6 +2012,40 @@ describe('nightjar ui board', () => {
 		expect(drawerOf('5')).not.toContain('Another Feature');
 	});
 
+	it('lists every option of a hand-back on its card, as the first alone reads as the only move, with its choice in bold and its pull request linked', () => {
+		const pull = 'https://github.com/o/app/pull/7';
+		const file = status();
+		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		file.happened({
+			kind: 'needs-info',
+			feature: '3',
+			ticket: null,
+			why: 'its branch trips 1 Tripwire',
+			next: [`**Keep it:** review and merge [#7](${pull}).`, '**Undo it:** revert `a.json`.'],
+			cause: 'tripwire'
+		});
+		const page = renderPanels(
+			root,
+			readFactory(root, { alive: () => true, now: () => at }),
+			NO_LINKS,
+			{
+				last: {
+					queue: [],
+					waiting: [{ kind: 'feature', id: '3', title: 'Webhooks', why: 'needs a person' }],
+					trackerCannotList: false,
+					shelf: { features: [], total: 0 },
+					person: 'ann',
+					at: at.toISOString()
+				},
+				fault: null
+			}
+		);
+		const card = page.split('<div class="table">')[0] ?? '';
+		expect(card).toMatch(
+			/<span>Next step<\/span><\/p><ol><li><strong>Keep it:<\/strong> review and merge <a class="ext" href="https:\/\/github\.com\/o\/app\/pull\/7"[^>]*>#7<\/a>\.<\/li><li><strong>Undo it:<\/strong> revert <code>a\.json<\/code>\.<\/li><\/ol>/
+		);
+	});
+
 	describe("a hand-back's steps on its card", () => {
 		const choices = [
 			{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true }

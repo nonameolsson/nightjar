@@ -177,9 +177,20 @@ import {
 	type Captured
 } from './evidence.js';
 import type { Failure } from './session.js';
+import {
+	handBackCommentText,
+	nextOf,
+	noteWords,
+	reviewWords,
+	tripwireWords,
+	type BuiltFacts,
+	type HandBackWords
+} from './hand-back.js';
 import { openIssueOf, replyPlaces, type ReplyPlace } from './handed-review.js';
+import { plainText } from './markdown.js';
 import type { HandBackStep, HandedReview, SteppedTripwire } from './status-shape.js';
 import { lastVerdicts } from './step-standing.js';
+import { atFeedbackLimit } from './step-state.js';
 import { NOTES_FOLDER } from './settings.js';
 import {
 	issuesLeft,
@@ -805,6 +816,8 @@ interface Hand {
 	readonly signal: 'needsInfo' | 'human';
 	readonly why: string;
 	readonly ask: Ask;
+	// the parts of its Hand-back comment, used where this move is the only one: several moves keep the comment that counts them
+	readonly words?: HandBackWords;
 }
 
 // The Tripwires a step points at: each file once with its content id, in the order the draft lists them.
@@ -1493,7 +1506,20 @@ async function contractStop(
 }
 
 // What a comment that needs a person says, before it names the Logbook.
-type Ask = Omit<WaitingComment, 'logbook'>;
+interface Ask extends Omit<WaitingComment, 'logbook'> {
+	// the parts of the Hand-back comment (docs/adr/0073), at a stop that has them: the comment is laid out from them alone
+	readonly words?: HandBackWords;
+}
+
+// The ask of a stop that has its Hand-back comment's parts: its Next step is the comment's own, wherever it is said.
+const askInWords = (ask: Ask, words: HandBackWords | undefined): Ask =>
+	words === undefined ? ask : { ...ask, words, next: nextOf(words) };
+
+// Says a Hand-back comment's move and Next step on the terminal too, in the comment's own sentences.
+function sayWords(say: (line: string) => void, feature: ItemId, words?: HandBackWords): void {
+	if (words === undefined) return;
+	for (const line of [words.move, ...nextOf(words)]) say(`${hash(feature)}: ${plainText(line)}`);
+}
 
 // A comment, and the web address the Tracker gives it, when it gives one.
 async function postComment(
@@ -1505,23 +1531,22 @@ async function postComment(
 	return typeof link === 'string' ? link : undefined;
 }
 
-// The new comment that tells a person they are needed. It is a comment, not an edit, so it notifies them, and it stands on its own: the headline, the cause, the Next step and where the Logbook is, the Feature's.
+// The new comment that tells a person they are needed. It is a comment, not an edit, so it notifies them, and it stands on its own: a Hand-back comment from its parts at a stop that has them (src/hand-back.ts), else the headline, the cause, the Next step and where the Logbook is, the Feature's.
 // With a Nightjar App acting for an owner (`Tracker.owner`, passed as `owner`), it opens with an @mention of them, as GitHub notifies a person of another login's mention and never of their own act (docs/adr/0051).
-const askText = (
+function askText(
 	feature: ItemId,
-	ask: Ask,
+	{ words, ...ask }: Ask,
 	session: string | null,
 	cause: Cause,
 	owner?: string
-): string =>
-	waitingCommentText(
-		{
-			...ask,
-			...(owner === undefined ? {} : { mention: owner }),
-			logbook: { feature, session }
-		},
-		cause
-	);
+): string {
+	const mention = owner === undefined ? {} : { mention: owner };
+	if (words !== undefined) {
+		const mark = ask.mark === undefined ? {} : { mark: ask.mark };
+		return handBackCommentText({ ...mark, ...mention, words }, cause);
+	}
+	return waitingCommentText({ ...ask, ...mention, logbook: { feature, session } }, cause);
+}
 
 // The comment that asks, posted on `to`, the Feature or the Ticket it goes on.
 function postAsk(
@@ -4575,7 +4600,7 @@ class FeatureRun {
 		} else if (first?.from === 'tripwire') {
 			hand = this.handTripwire(pull, tripped);
 		} else if (first?.from === 'review' && open !== null && review !== null && review !== 'off') {
-			hand = this.handReview(pull, open, review);
+			hand = await this.handReview(pull, open, review);
 		} else if (first?.from === 'feedback') {
 			hand = feedbackHand;
 		} else if (first?.from === 'note' && noteName !== null) {
@@ -4590,6 +4615,7 @@ class FeatureRun {
 			const { cause } = first;
 			const { why, signal } = hand;
 			const steps = moves.map((m) => m.step);
+			const asks = askInWords(hand.ask, steps.length === 1 ? hand.words : undefined);
 			// the hand-back is for its Blocking Features only when they are all it asks about, as the page then offers the Go alone; beside another move, the stop's own step names them
 			const waits = steps.length === 1 ? blocking : {};
 			// what a Lone issue lacks, which the Status note lists whichever move comes first
@@ -4599,7 +4625,7 @@ class FeatureRun {
 				feature: id,
 				ticket: null,
 				why,
-				next: hand.ask.next,
+				next: asks.next,
 				cause,
 				...reviewed,
 				...waits,
@@ -4620,8 +4646,9 @@ class FeatureRun {
 				cause,
 				...(faults === undefined ? {} : { faults }),
 				...(listed === undefined ? {} : { steps: listed }),
-				ask: hand.ask
+				ask: asks
 			};
+			sayWords(this.deps.say, id, asks.words);
 		}
 		await this.letGo(this.pullEnd(pull, ask, paused, pausedUntil));
 		return {
@@ -5130,7 +5157,7 @@ class FeatureRun {
 	}
 
 	// The Feature is a person's now: the Review still asks for changes, and Nightjar's Review rounds could not, or did not get to, answer them. The run's end gives it needs a person.
-	private handReview(pull: Pull, open: ReviewLeftOpen, review: Review): Hand {
+	private async handReview(pull: Pull, open: ReviewLeftOpen, review: Review): Promise<Hand> {
 		const next = reviewStep(this.setup.signals);
 		const why =
 			open.kind === 'failed'
@@ -5147,8 +5174,21 @@ class FeatureRun {
 				// the pull request body holds the issues the Review found, and its Your move box what to do about them
 				pull: { url: pull.url, yourMove: true },
 				next
-			}
+			},
+			words: reviewWords(this.builtFacts(pull), {
+				issues: review.issues,
+				end: open,
+				atLimit: atFeedbackLimit({
+					used: await this.tree.feedbackAsked(),
+					limit: this.setup.limits.feedbackRounds
+				})
+			})
 		};
+	}
+
+	// What a Hand-back comment says of this build.
+	private builtFacts(pull: Pull): BuiltFacts {
+		return builtFactsOf(this.feature, this.tickets, this.built, pull, this.setup.signals);
 	}
 
 	// What the page says of the Review's Open issues, which a hand-back records whenever its Review is one of its steps: they stand as the build leaves them, with where a person replies to each, the rounds it used and what the Review and its rounds cost.
@@ -5203,7 +5243,12 @@ class FeatureRun {
 				// the pull request body lists each Tripwire, and its Your move box what to do about them
 				pull: { url: pull.url, yourMove: true },
 				next
-			}
+			},
+			words: tripwireWords(
+				this.builtFacts(pull),
+				found,
+				this.baseRed.size === 0 ? null : builtOn(this.feature, this.setup)
+			)
 		};
 	}
 
@@ -5217,7 +5262,8 @@ class FeatureRun {
 				cause: `The note is under \`${NOTES_FOLDER}/\` in ${pull.url}. It holds findings, not code.`,
 				pull: { url: pull.url, ...(moves ? { yourMove: true } : {}) },
 				next: noteStep(pull.url)
-			}
+			},
+			words: noteWords({ lone: this.feature.lone === true, pull })
 		};
 	}
 
@@ -5528,7 +5574,8 @@ async function fixRedDraft(
 				{ feature, note, built, session: last, head: await tree.head() },
 				pull,
 				found,
-				pushed
+				pushed,
+				got.base === undefined ? null : builtOn(feature, setup)
 			);
 			return got;
 		}
@@ -5654,7 +5701,23 @@ interface HandOverAsk {
 	readonly left: PassLeft;
 	// the detail holds what the body does not, such as the side branch a Conflict fix kept its try on, so the comment keeps it with the numbered Next step rather than pointing to Your move alone
 	readonly detailOnlyHere?: true;
+	// the parts of its Hand-back comment, which then say the Next step too
+	readonly words?: (tickets: readonly Ticket[]) => HandBackWords;
 }
+
+// What a Hand-back comment says of the build behind a pull request, from its Feature's Tickets and the ones the branch built.
+const builtFactsOf = (
+	feature: Feature,
+	tickets: readonly Ticket[],
+	built: ReadonlySet<ItemId>,
+	pull: Pull,
+	signals: SignalNames
+): BuiltFacts => ({
+	tickets: { built: tickets.filter((t) => built.has(t.id)).length, total: tickets.length },
+	lone: feature.lone === true,
+	pull,
+	signals
+});
 
 // The Feature is a person's now: the body as given, which carries the pass's mark so it leaves the pull request alone once the Signal comes off, under a first line that says in the past tense why the pass ended, at its commit, then its Your move box said anew with what the pass left and how to hand back needs a person, and no Conflicts notice; then the pass lets go of the Feature with the Status note saying Waiting on you, needs a person on it, and a comment of the headline and a link to the pull request, whose Your move says what to do (or, with `detailOnlyHere`, the comment saying why with its numbered Next step).
 async function handOver(
@@ -5667,19 +5730,32 @@ async function handOver(
 	body: string
 ): Promise<void> {
 	const { feature, note } = of;
-	const { why, cause, sentence, detail, section, next } = ask;
+	const { why, cause, sentence, detail, section } = ask;
 	const steps = ask.steps === undefined ? {} : { steps: ask.steps };
+	const tickets = await deps.tracker.tickets(feature.id);
+	const asks = askInWords(
+		{
+			sentence,
+			cause: detail,
+			pull: {
+				url: pull.url,
+				...(section === undefined ? {} : { section }),
+				...(ask.detailOnlyHere === true ? {} : { yourMove: true })
+			},
+			next: ask.next
+		},
+		ask.words?.(tickets)
+	);
 	deps.status.happened({
 		kind: 'needs-info',
 		feature: feature.id,
 		ticket: null,
 		why,
-		next,
+		next: asks.next,
 		cause,
 		...steps
 	});
 	note({ kind: 'handed', to: 'human', why, cause, ...steps });
-	const tickets = await deps.tracker.tickets(feature.id);
 	await deps.codeHost.editBody(
 		pull,
 		withYourMove(
@@ -5692,22 +5768,14 @@ async function handOver(
 		)
 	);
 	const asking: Asking = {
-		ask: {
-			sentence,
-			cause: detail,
-			pull: {
-				url: pull.url,
-				...(section === undefined ? {} : { section }),
-				...(ask.detailOnlyHere === true ? {} : { yourMove: true })
-			},
-			next
-		},
+		ask: asks,
 		cause,
 		tickets: noteTickets(feature, tickets, of.built),
 		session: of.session
 	};
 	await letGo(deps, feature, handedEnd(deps.tracker, feature.id, 'human', asking), note);
 	deps.say(`${hash(feature.id)}: handed to a person, ${why}`);
+	sayWords(deps.say, feature.id, asks.words);
 }
 
 // A red draft handed to a person: the comment names its failing Pull checks, and the body holds each round in its Pull checks section.
@@ -5849,7 +5917,9 @@ async function holdOnTripwires(
 	pull: Pull,
 	found: readonly Tripwire[],
 	// the pull request body as the fix wrote it
-	body: string
+	body: string,
+	// the branch the fix's check fails on too, when that is all it fails on
+	redOnBase: string | null
 ): Promise<void> {
 	noteTripwires(of.note, found);
 	await handOver(
@@ -5866,7 +5936,13 @@ async function holdOnTripwires(
 			detail: found.map(tripwireLine).join('\n'),
 			section: 'Tripwires',
 			next: tripwireStep(setup.signals),
-			left: { kind: 'tripwires', tripwires: found }
+			left: { kind: 'tripwires', tripwires: found },
+			words: (tickets) =>
+				tripwireWords(
+					builtFactsOf(of.feature, tickets, of.built, pull, setup.signals),
+					found,
+					redOnBase
+				)
 		},
 		withTripwires(body, found)
 	);
@@ -6350,7 +6426,8 @@ async function resolveConflicting(
 				{ feature, note, built, session: last, head: await tree.head() },
 				pull,
 				found,
-				fixed
+				fixed,
+				got.base === undefined ? null : base
 			);
 			return got;
 		}

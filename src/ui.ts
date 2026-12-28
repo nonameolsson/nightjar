@@ -212,6 +212,7 @@ import {
 	endsWithoutGo,
 	goStep,
 	handBackLine,
+	linesHtml,
 	moveBoxHtml,
 	moveHeadline,
 	nextLines,
@@ -241,6 +242,8 @@ import {
 } from './ui-factory.js';
 import { clock, pullsRead, trackerRead } from './ui-reads.js';
 import { PAGE_STYLESHEET } from './stylesheet.js';
+import { isOption } from './hand-back.js';
+import { inline } from './markdown.js';
 import { pageStepLine, saysBranchMoved } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
 import { requestWake } from './stop-request.js';
@@ -2355,12 +2358,12 @@ function nextStepHtml(
 	rest: 'fold' | 'none' | 'open' = 'fold'
 ): Html {
 	if (back?.next === undefined || back.next.length === 0) return html``;
-	const line = (l: string) => withCode(pageStepLine(l, { shown }));
+	const line = (l: string) => inline(pageStepLine(l, { shown }));
 	const [first = '', ...later] = back.next;
 	const items = (from: number, ls: readonly string[]) =>
 		html`<ol${from === 1 ? html`` : html` start="${from}"`}>${joinHtml(ls.map((l) => html`<li>${line(l)}</li>`))}</ol>`;
-	// listed open, every line is numbered under the heading, as the comment numbers them
-	if (rest === 'open' && later.length > 0)
+	// listed open, every line is numbered under the heading, as the comment numbers them; options always are, as the first alone reads as the only move
+	if ((rest === 'open' || isOption(first)) && later.length > 0)
 		return html`<div class="nexts"><p class="first"><span>Next step</span></p>${items(1, back.next)}</div>`;
 	const more =
 		later.length === 0 || rest === 'none'
@@ -3019,6 +3022,8 @@ function askedMove(
 		blocked === null ? reasonHtml(why, card.id, stranded ? 'Last recorded: ' : '') : html``;
 	// the recorded lines are the whole hand-back's, so a lone step says them and several say their Causes' moves
 	const recorded = asked.length > 1 ? [] : nextLines(handed, reason !== '');
+	// a Next step in the Hand-back comment's own sentences, with no step of its own for the Signals, which a step with issues or files says too
+	const sentences = handBackLine(handed) === null ? recorded : [];
 	const lines = [
 		...(stranded ? [`${remedyText(back, u)} The next run repairs it by itself.`] : []),
 		...(blocked === null ? [] : [withoutGo(blocked)]),
@@ -3052,7 +3057,8 @@ function askedMove(
 						? {
 								...(step.cause === 'unknown' && reason === '' ? { name: unrecordedName(u) } : {}),
 								reason: html`${reason}${tickets}`,
-								lines
+								lines,
+								sentences
 							}
 						: {},
 					actsOf(step)
@@ -3109,11 +3115,13 @@ function askedMove(
 								: 'A new build works on the same branch and gets its Review rounds again.'),
 		...(pressAlone
 			? { before: reason }
-			: sessions.length === 0 || here === undefined
+			: sessions.length === 0
 				? {}
-				: {
-						before: html`${asked[0] === sessions[0] ? reason : ''}<p class="dline">The Review left ${escape(issues)} a Session can fix. There is nothing for you to settle in ${allSessions === 1 ? 'it' : 'them'}.</p>`
-					}),
+				: here === undefined
+					? { before: linesHtml(sentences) }
+					: {
+							before: html`${asked[0] === sessions[0] ? reason : ''}<p class="dline">The Review left ${escape(issues)} a Session can fix.${sentences.length > 0 ? '' : ` There is nothing for you to settle in ${allSessions === 1 ? 'it' : 'them'}.`}</p>${linesHtml(sentences)}`
+						}),
 		after: html`${taken ?? ''}${notRunning(halt)}`
 	});
 	return {

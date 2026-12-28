@@ -61,7 +61,7 @@ Nightjar never takes needs info or needs a person off. You do, when you hand the
 
 ## The Next step
 
-Every comment Nightjar leaves for you ends with a **Next step**: numbered lines that say what to do. Your task comes first. The last line says how to hand the work back: which Signal to take off, which to put on, and the Go to give again.
+A comment that hands work back tells you what to do. Most end with a **Next step**, in numbered lines. Your task comes first. The last line says how to hand the work back: which Signal to take off, which to put on, and the Go to give again.
 
 ```text
 **Next step**
@@ -71,6 +71,25 @@ Every comment Nightjar leaves for you ends with a **Next step**: numbered lines 
 ```
 
 The Next step uses the Signal names your repo set, so you can follow it word for word.
+
+### When the draft waits on you
+
+A build can finish its Tickets and still need you: for a [Tripwire](trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it), for what [the Review](the-review.md) left, or for a note to read. The comment then opens with your move. It says why Nightjar stopped, and what each option leads to:
+
+```text
+**Decide: keep or undo the change to `package.json`**
+
+All 4 Tickets are built and the check passes. Nightjar stopped because no Ticket asked for this change, and a change to this file can weaken the checks.
+
+- **Keep it:** review and merge #7. Nothing else is needed.
+- **Undo it:** revert the file on the branch, then swap the label `ready-for-human` for `factory-go`. Nightjar then continues from there.
+
+Why Nightjar stops for this
+```
+
+The last line links to the page that explains this kind of stop. The Status note, the terminal and [`nightjar ui`](../reference/cli.md#nightjar-ui) say the same options.
+
+When a build asks more than one thing of you, the comment says how many steps wait, and [the Status note lists them](one-build.md#when-it-asks-you-more-than-one-thing).
 
 ## Trusted comments: whose answer reaches the agent
 

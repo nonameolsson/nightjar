@@ -137,7 +137,7 @@ The note changes as the Build goes:
 
 When the draft opens, the note gains the pull request's link, and a Next step: review it, and merge it when it is right.
 
-When Nightjar needs you, the headline says **Waiting on you**, with why and the Next step. But an edit sends no notification. So Nightjar also posts a new comment that says the same, and that one reaches you.
+When Nightjar needs you, the headline says **Waiting on you**, with why and the Next step. But an edit sends no notification. So Nightjar also posts a new comment that says [what to do](signals-and-the-go.md#the-next-step), and that one reaches you.
 
 ### When it asks you more than one thing
 

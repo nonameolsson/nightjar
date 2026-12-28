@@ -146,7 +146,7 @@ A built Ticket keeps [`ready-for-agent`](articles/reference/signals.md#ready-for
 
 ### Handing work back
 
-Nightjar takes [`needs-info`](articles/reference/signals.md#needs-info) and [`ready-for-human`](articles/reference/signals.md#ready-for-human) off only when the pull request merges. Otherwise you do that, and then give the Go again. Each comment that hands work back ends with a **Next step** that names what to change. When the draft waits for you, its **Your move** box says it instead.
+Nightjar takes [`needs-info`](articles/reference/signals.md#needs-info) and [`ready-for-human`](articles/reference/signals.md#ready-for-human) off only when the pull request merges. Otherwise you do that, and then give the Go again. Each comment that hands work back says what to change ([The Next step](articles/learn/signals-and-the-go.md#the-next-step)). When the draft waits for you, its **Your move** box says it too.
 
 Signals are labels or tags, and never your Tracker's states. With [`issueStatus`](articles/reference/factory-json.md#issuestatus) on, Nightjar also shows its progress in the issue's status, but never reads it.
 

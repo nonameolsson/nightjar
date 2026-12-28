@@ -35,6 +35,10 @@ export interface MoveBox {
 
 const line = (inner: Html): Html => html`<p class="dline">${inner}</p>`;
 
+// A Next step's lines, one under the other
+export const linesHtml = (lines: readonly string[]): Html =>
+	joinHtml(lines.map((l) => line(inline(l))));
+
 function stepHtml(step: DrawerStep, n: number): Html {
 	const { state = 'todo', beside = html``, body = html``, acts = html`` } = step;
 	const said =
@@ -139,7 +143,11 @@ export interface InPlace {
 const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
 
 // A Review's step: the person's Choices to pick on the Feature page, their issues to settle, or, where a Session can fix every one, how many there are; null where the hand-back recorded none, so its step says its Cause's move
-function reviewStep(step: HandBackStep, at: StepAt): DrawerStep | null {
+function reviewStep(
+	step: HandBackStep,
+	at: StepAt,
+	sentences: readonly string[]
+): DrawerStep | null {
 	const issues = stepIssues(step, at.open);
 	if (issues.length === 0) return null;
 	const person = personsOf(step, at.open);
@@ -147,9 +155,12 @@ function reviewStep(step: HandBackStep, at: StepAt): DrawerStep | null {
 	if (person.length === 0)
 		return {
 			name: escape(`Settle ${plural(issues.length, 'Open issue', 'Open issues')}`),
-			body: line(
-				html`Fix ${issues.length === 1 ? 'it' : 'them'} on the branch, or leave ${issues.length === 1 ? 'it' : 'them'} to the next build.`
-			),
+			body:
+				sentences.length > 0
+					? linesHtml(sentences)
+					: line(
+							html`Fix ${issues.length === 1 ? 'it' : 'them'} on the branch, or leave ${issues.length === 1 ? 'it' : 'them'} to the next build.`
+						),
 			state
 		};
 	if (at.inPlace !== undefined)
@@ -160,20 +171,27 @@ function reviewStep(step: HandBackStep, at: StepAt): DrawerStep | null {
 		};
 	const picks = person.some((i) => (i.choices?.length ?? 0) > 0);
 	const [first] = person;
+	const said = state === 'done' ? [] : sentences;
+	const reply = picks || said.length > 0 ? '' : ' Reply in each Review thread.';
+	const what = line(
+		person.length === 1 && first !== undefined
+			? issueText(first.text)
+			: html`${escape(stepWhy(step, at.open))}${reply}`
+	);
 	return {
 		name: withCode(stepName(step, at.open)),
-		body: line(
-			person.length === 1 && first !== undefined
-				? issueText(first.text)
-				: html`${escape(stepWhy(step, at.open))}${picks ? '' : ' Reply in each Review thread.'}`
-		),
+		body: html`${what}${linesHtml(said)}`,
 		acts: picks ? html`<a class="act" href="${at.page}">Pick a Choice</a>` : html``,
 		state
 	};
 }
 
 // A Tripwire's step: each guarded file with its change, and Keep this change and Undo it where the page takes the call
-function tripwireStep(step: HandBackStep, at: StepAt): DrawerStep | null {
+function tripwireStep(
+	step: HandBackStep,
+	at: StepAt,
+	sentences: readonly string[]
+): DrawerStep | null {
 	const files = stepFiles(step);
 	if (files.length === 0) return null;
 	const many = files.length > 1;
@@ -191,12 +209,17 @@ function tripwireStep(step: HandBackStep, at: StepAt): DrawerStep | null {
 		return html`<div class="dfile">${line(html`${many ? html`<code>${escape(f)}</code>` : settled ? '' : 'The branch changes a guarded file that neither the Feature nor any of its Tickets names.'}${change}`)}${shown}${callHtml(f, at.go)}</div>`;
 	};
 	const post = at.go.tripwire;
+	// what the comment says, but for a page whose buttons settle the step where it stands, and for a step that is settled
+	const settles = at.inPlace !== undefined && post !== undefined;
+	const said = state === 'todo' && !settles ? sentences : [];
 	const end =
 		post !== undefined
-			? html`<p class="lb-said" role="status" data-call-said="${escape(post)}"></p>`
-			: line(
-					html`Undo the change on the branch if you do not want it, or name the file in the Feature, which lifts its Tripwire.`
-				);
+			? html`${linesHtml(said)}<p class="lb-said" role="status" data-call-said="${escape(post)}"></p>`
+			: said.length > 0
+				? linesHtml(said)
+				: line(
+						html`Undo the change on the branch if you do not want it, or name the file in the Feature, which lifts its Tripwire.`
+					);
 	return {
 		name: withCode(stepName(step, at.open)),
 		body: joinHtml([
@@ -241,18 +264,24 @@ export function changeHtml(file: string, change: GuardedChange, whole: boolean):
 	return html`<div class="gchange"><p class="dline">${escape(words)}</p>${drawn}${left}</div>`;
 }
 
-// One Hand-back step in the words the row behind the drawer says it. `said` is what the page knows of this step alone (the recorded reason, the Next step's own lines), which takes the place of its Cause's move; a step that points at Open issues or guarded files says those.
+// One Hand-back step in the words the row behind the drawer says it. `said` is what the page knows of this step alone (the recorded reason, the Next step's own lines), which takes the place of its Cause's move; a step that points at Open issues or guarded files says those, then the `sentences` of its Hand-back comment.
 export function causeStep(
 	step: HandBackStep,
 	at: StepAt,
-	said: { readonly name?: string; readonly reason?: Html; readonly lines?: readonly string[] } = {},
+	said: {
+		readonly name?: string;
+		readonly reason?: Html;
+		readonly lines?: readonly string[];
+		readonly sentences?: readonly string[];
+	} = {},
 	acts: Html = html``
 ): DrawerStep {
+	const { sentences = [] } = said;
 	const own =
 		step.cause === 'review'
-			? reviewStep(step, at)
+			? reviewStep(step, at, sentences)
 			: step.cause === 'tripwire'
-				? tripwireStep(step, at)
+				? tripwireStep(step, at, sentences)
 				: null;
 	if (own !== null) return own;
 	const lines =
@@ -268,7 +297,7 @@ export function causeStep(
 	return {
 		name: said.name === undefined ? withCode(stepName(step, at.open)) : escape(said.name),
 		...(step.cause === 'conflict' ? { beside: html` ${factChip('conflict')}` } : {}),
-		body: joinHtml([said.reason ?? html``, ...lines.map((l) => line(inline(l)))]),
+		body: html`${said.reason ?? ''}${linesHtml(lines)}`,
 		acts
 	};
 }

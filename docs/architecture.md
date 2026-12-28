@@ -70,6 +70,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 ## What a person reads on the Tracker and the pull request
 
 - `src/status-note.ts` words the one Status note, edited in place, and the comments that call for a person. ADR 0012.
+- `src/hand-back.ts` lays out a Hand-back comment from its parts, and words the stops that use it: a Tripwire, a Review and a note. The page, the terminal and the Status note say its Next step. `src/hand-back.spec.ts` holds each stop to the wording rules. ADR 0073.
 - `src/step-ticks.ts` writes the note's step list and ticks it, for the build, `--watch` and the page, and says which steps still hold a Go, which `src/build.ts` then hands back. `src/step-words.ts` names each step, on the page and in the note. ADR 0066.
 - `src/next-step.ts` words what to do next, in the repo's own Signal names. `src/blocking-words.ts` does it for a wait on another Feature.
 - `src/pull-opening.ts` writes the Your move box and the summary, after the line from `src/ended-line.ts`. The body records the build, and never says the Feature's present state. ADR 0049.

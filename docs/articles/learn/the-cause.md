@@ -20,7 +20,7 @@ The [Status note](one-build.md#the-status-note-where-it-stands) names it under i
 **Cause**: Machine problem
 ```
 
-The comment that reaches you leads with the same headline, then the reason in full and the [Next step](signals-and-the-go.md#the-next-step).
+The comment that reaches you leads with the same headline, then the reason in full and the [Next step](signals-and-the-go.md#the-next-step). For a Tripwire, a Review not satisfied and a note to read, it [opens with your move](signals-and-the-go.md#when-the-draft-waits-on-you) instead.
 
 ## Five families: what kind of move
 
@@ -111,7 +111,7 @@ A Session that says it built the Ticket but changed no file, without answering a
 
 ## Where you see the Cause
 
-- **On your Tracker**: the Status note names it under its headline, with a hidden line that keeps its key for tools. The comment that reaches you names it too.
+- **On your Tracker**: the Status note names it under its headline, with a hidden line that keeps its key for tools.
 - **In [`nightjar ui`](../reference/cli.md#nightjar-ui)**: each Feature that waits on you leads with its Cause, grouped by family ([Your move](../ui.md#your-move)).
 
 <details>

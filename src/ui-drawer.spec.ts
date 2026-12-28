@@ -8,8 +8,11 @@ import { featureMarker, markConflictsHandedOver } from './build.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
+import { nextOf, noteWords, reviewWords, tripwireWords } from './hand-back.js';
 import { fileLogbook } from './logbook.js';
 import { fileSpend, ledgerPath } from './ledger.js';
+import { inline } from './markdown.js';
+import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
 import { renderPanels } from './ui.js';
@@ -320,6 +323,80 @@ describe('the move of a step', () => {
 		expect(said()).not.toContain('pull request');
 		expect(said('https://github.com/o/app/pull/5')).toContain('on the pull request');
 	});
+});
+
+describe('a hand-back whose comment says what to do', () => {
+	const pull = { id: 7, url: 'https://github.com/o/app/pull/7' };
+	const facts = {
+		tickets: { built: 4, total: 4 },
+		lone: false,
+		pull,
+		signals: DEFAULT_SIGNAL_NAMES
+	};
+	const choices = [
+		{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true }
+	];
+	const guarded = { kind: 'path', file: 'package.json', content: 'abc', guard: 'check' } as const;
+	const stops = [
+		{
+			stop: 'a guarded file',
+			words: tripwireWords(facts, [guarded], null),
+			step: { cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] },
+			open: []
+		},
+		{
+			stop: 'a question from the Review',
+			words: reviewWords(facts, {
+				issues: [{ fix: 'person', choices }],
+				end: { kind: 'person' },
+				atLimit: false
+			}),
+			step: { cause: 'review', issues: [0] },
+			open: [{ text: 'keep it?', fix: 'person', choices, question: 'comment:1' }]
+		},
+		{
+			stop: 'a Review that still asks for changes',
+			words: reviewWords(facts, {
+				issues: [{ fix: 'agent' }],
+				end: { kind: 'exhausted', rounds: 3 },
+				atLimit: false
+			}),
+			step: { cause: 'review', issues: [0] },
+			open: [{ text: 'the token is logged', fix: 'agent' }]
+		},
+		{
+			stop: 'a note to read',
+			words: noteWords({ lone: false, pull }),
+			step: { cause: 'note', workflow: 'exploration' },
+			open: []
+		}
+	] as const;
+
+	it.each(stops)(
+		'says each sentence of the comment in the drawer, and every option on the card: $stop',
+		async ({ words, step, open }) => {
+			const next = nextOf(words);
+			statusFile().happened({
+				kind: 'needs-info',
+				feature: '5',
+				ticket: null,
+				why: 'it stopped',
+				next: [...next],
+				cause: step.cause,
+				open: [...open],
+				steps: [step]
+			});
+			const t = tracker();
+			mine(t, '5', 'Handed', 'needsInfo');
+			const html = page(await read(t));
+			const drawer = drawerOf(html, '5');
+			for (const line of next) expect(drawer).toContain(`<p class="dline">${inline(line)}</p>`);
+			const card = board(html);
+			const listed = words.kind === 'options' ? next : next.slice(0, 1);
+			for (const line of listed) expect(card).toContain(inline(line));
+			expect(card).not.toContain('**');
+		}
+	);
 });
 
 describe('the steps of the box', () => {

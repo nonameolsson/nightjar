@@ -33,9 +33,15 @@ import { SHELF_MAX } from '../src/tracker.js';
 import {
 	preflightOutOfReachStep,
 	preflightQuestionsStep,
-	secretFoundStep,
-	tripwireStep
+	secretFoundStep
 } from '../src/next-step.js';
+import {
+	nextOf,
+	noteWords,
+	reviewWords,
+	tripwireWords,
+	type BuiltFacts
+} from '../src/hand-back.js';
 import { DEFAULT_SIGNAL_NAMES } from '../src/signals.js';
 import type { Cause, HandBackStep } from '../src/cause.js';
 import { statusNoteText } from '../src/status-note.js';
@@ -1445,12 +1451,26 @@ await tracker.statusNote(
 		'machine'
 	)
 );
+// what a hand-back's comment says of the build behind the draft `id`
+const builtInto = (id: number): BuiltFacts => ({
+	tickets: { built: 1, total: 1 },
+	lone: false,
+	pull: { id, url: `https://github.com/o/app/pull/${String(id)}` },
+	signals: DEFAULT_SIGNAL_NAMES
+});
+// the Next step of a Review that still asks for changes after its rounds
+const reviewNext = (id: number) => [
+	...nextOf(
+		reviewWords(builtInto(id), {
+			issues: [{ fix: 'agent' }, { fix: 'agent' }],
+			end: { kind: 'exhausted', rounds: 3 },
+			atLimit: false
+		})
+	)
+];
 await tracker.statusNote(
 	'264',
-	waitingNote('264', 'Its Review still asks for changes.', [
-		"Read the issues above and fix the ones that are right on the branch, or review the pull request: the Review is Nightjar's own and can be wrong.",
-		'To have Nightjar build the Feature on its branch again, remove `ready-for-human` and add `factory-go` on this Feature (keep it assigned to you). A new build gets its Review rounds again.'
-	])
+	waitingNote('264', 'Its Review still asks for changes.', reviewNext(305))
 );
 if (scenario === 'preflight-stopped') {
 	// the Preflight's Status notes and Tracker Signals: questions give needs info, out of reach gives needs a person
@@ -1517,10 +1537,14 @@ if (scenario === 'causes') {
 		'Preflight: out of reach. Nightjar built nothing, as its Sessions cannot build this Feature.',
 		[...preflightOutOfReachStep(DEFAULT_SIGNAL_NAMES)]
 	);
-	await handBack('512', 'Team invites', 'human', 'review', 'Its Review still asks for changes.', [
-		"Read the issues above and fix the ones that are right on the branch: the Review is Nightjar's own and can be wrong.",
-		'Then give the Go again.'
-	]);
+	await handBack(
+		'512',
+		'Team invites',
+		'human',
+		'review',
+		'Its Review still asks for changes.',
+		reviewNext(612)
+	);
 	await handBack(
 		'513',
 		'Saved views',
@@ -1551,7 +1575,7 @@ if (scenario === 'causes') {
 		'human',
 		'note',
 		'The Feature is a note: Nightjar wrote its findings, not code.',
-		['Read the note on the pull request.']
+		[...nextOf(noteWords(builtInto(616)))]
 	);
 	await handBack(
 		'518',
@@ -1559,7 +1583,15 @@ if (scenario === 'causes') {
 		'human',
 		'tripwire',
 		'1 Tripwire holds it for a person: its branch changes a guarded file or adds a guarded line that neither the Feature nor its Tickets name.',
-		[...tripwireStep(DEFAULT_SIGNAL_NAMES)]
+		[
+			...nextOf(
+				tripwireWords(
+					builtInto(618),
+					[{ kind: 'path', file: 'package.json', content: null, guard: 'check' }],
+					null
+				)
+			)
+		]
 	);
 	await handBack(
 		'519',
