@@ -7,7 +7,7 @@ import { hashOf, runningRelease, standingOf, type Standing } from './stamp.js';
 
 // each skill is one SKILL.md, the file the record covers; src/skill-copies.spec.ts holds that
 export const SHIPPED_SKILLS = fileURLToPath(new URL('../plugin/nightjar/skills/', import.meta.url));
-export const SKILLS = ['setup', 'feature', 'diagnose'] as const;
+export const SKILLS = ['setup', 'feature', 'diagnose', 'today'] as const;
 
 type Skill = (typeof SKILLS)[number];
 

@@ -187,7 +187,7 @@ usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [--use-api-key] 
                      [--code-host TYPE] [--code-host-repo R] [--code-host-organization O]
                      [--code-host-project P] [--code-host-path PATH]
 
-  --skills   copy the nightjar plugin's skills into .claude/skills as nightjar-setup, nightjar-feature and nightjar-diagnose, and stop
+  --skills   copy the nightjar plugin's skills into .claude/skills as nightjar-setup, nightjar-feature, nightjar-diagnose and nightjar-today, and stop
   --yes, -y  take every default and ask nothing; a value with no default must be given by its flag
   --dry-run  check the machine, show what init would write and create, taking each answer as --yes does,
              and name each value that lacks a flag; asks, writes and creates nothing

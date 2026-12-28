@@ -1693,11 +1693,16 @@ describe('nightjar init on a terminal', () => {
 			makefile('check');
 		});
 
-		it('asks once in the tour, and on a yes installs the three skills as --skills does', async () => {
+		it('asks once in the tour, and on a yes installs the four skills as --skills does', async () => {
 			skillsAnswer = true;
 			expect(await tourUi([true, '', true])).toBe(0);
 			expect(skillOffers).toEqual(SKILLS_ASKED);
-			for (const name of ['nightjar-setup', 'nightjar-feature', 'nightjar-diagnose'])
+			for (const name of [
+				'nightjar-setup',
+				'nightjar-feature',
+				'nightjar-diagnose',
+				'nightjar-today'
+			])
 				expect(readFileSync(skillFile(name), 'utf8')).toMatch(
 					new RegExp(`^---\\nname: ${name}\\n`)
 				);
@@ -1751,7 +1756,7 @@ describe('nightjar init on a terminal', () => {
 		});
 
 		const WOULD_OFFER =
-			'nightjar: the tour would offer to copy the skills nightjar-setup, nightjar-feature and nightjar-diagnose into .claude/skills, keeping one that is there already';
+			'nightjar: the tour would offer to copy the skills nightjar-setup, nightjar-feature, nightjar-diagnose and nightjar-today into .claude/skills, keeping one that is there already';
 
 		it('names the skills it would offer under --dry-run at a terminal', async () => {
 			expect(await tourUi([], ['init', '--dry-run'])).toBe(0);
@@ -2906,11 +2911,12 @@ describe('nightjar init adds a Nightjar section to the agent file', () => {
 describe('nightjar init --skills', () => {
 	const skillFile = (name: string) => join(m.root, '.claude', 'skills', name, 'SKILL.md');
 
-	it('copies the three shipped skills into .claude/skills and stops before the interview', async () => {
+	it('copies the four shipped skills into .claude/skills and stops before the interview', async () => {
 		expect(await init([], {}, ['init', '--skills'])).toBe(0);
 		expect(existsSync(skillFile('nightjar-setup'))).toBe(true);
 		expect(existsSync(skillFile('nightjar-feature'))).toBe(true);
 		expect(existsSync(skillFile('nightjar-diagnose'))).toBe(true);
+		expect(existsSync(skillFile('nightjar-today'))).toBe(true);
 		expect(readFileSync(skillFile('nightjar-diagnose'), 'utf8')).toMatch(
 			/^---\nname: nightjar-diagnose\n/
 		);
@@ -2930,7 +2936,12 @@ describe('nightjar init --skills', () => {
 	it('records in each copy the release that wrote it and a hash of its text', async () => {
 		expect(await init([], {}, ['init', '--skills'])).toBe(0);
 		const release = releaseOf(packageVersion()) ?? '';
-		for (const name of ['nightjar-setup', 'nightjar-feature', 'nightjar-diagnose']) {
+		for (const name of [
+			'nightjar-setup',
+			'nightjar-feature',
+			'nightjar-diagnose',
+			'nightjar-today'
+		]) {
 			expect(readFileSync(skillFile(name), 'utf8')).toMatch(
 				new RegExp(`\n<!-- nightjar:skill release=${release} hash=[0-9a-f]{12} -->\n`)
 			);
