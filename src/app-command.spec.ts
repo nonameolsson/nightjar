@@ -98,7 +98,7 @@ function flow(org?: string): AppFlow {
 }
 
 describe('nightjar app: the manifest page', () => {
-	it('posts a manifest to GitHub that names the callback, the four permissions and no webhook', async () => {
+	it('posts a manifest to GitHub that names the callback, the permissions and no webhook', async () => {
 		const page = await flow().answer('/');
 		expect(page.status).toBe(200);
 		const { action, state, manifest } = formOf(page.body);
@@ -110,6 +110,9 @@ describe('nightjar app: the manifest page', () => {
 				issues: 'write',
 				pull_requests: 'write',
 				contents: 'write',
+				checks: 'read',
+				statuses: 'read',
+				actions: 'read',
 				metadata: 'read'
 			}
 		});

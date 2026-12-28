@@ -20,7 +20,7 @@ With the App set up, every GitHub read and write of a run goes through it: the T
 ## Set it up on your laptop
 
 1. Run [`nightjar app`](reference/cli.md#nightjar-app). It serves a page on `http://127.0.0.1:4547` (`--port` picks another port), and says so. [`nightjar init`](reference/cli.md#nightjar-init) offers it at the end of a setup on GitHub.
-2. Open the page, and choose **Create the App on GitHub**. The page sends GitHub the App's manifest: read and write on issues, pull requests and contents, read on metadata, and no webhook.
+2. Open the page, and choose **Create the App on GitHub**. The page sends GitHub the App's manifest: read and write on issues, pull requests and contents, read on checks, commit statuses, Actions and metadata, and no webhook.
 3. GitHub shows the App before it makes it, under a name such as `nightjar-3fa2c1`. Change the name if you like, as each App's name is unique on GitHub, then choose **Create GitHub App**.
 4. GitHub sends you back to the page. Nightjar fetches the App's private key, saves it in your Nightjar config folder as `app-<ID>.pem`, readable only by you, and writes the App to your `~/.config/nightjar/config.json` (it keeps your other settings):
 
@@ -43,7 +43,7 @@ The App's ID and key never go in `factory.json` or the repo, so everyone who clo
 
 ### Without `nightjar app`
 
-You can make the App by hand, too. On GitHub, open **Settings → Developer settings → GitHub Apps → New GitHub App**. Under **Webhook**, clear **Active**. Under **Repository permissions**, set **Contents**, **Issues** and **Pull requests** to **Read and write**, and leave every other permission at **No access**. Create it, note its **App ID**, and choose **Generate a private key**. Save the key where only you can read it (`chmod 600`), install the App, and write `app` to `config.json` as above.
+You can make the App by hand, too. On GitHub, open **Settings → Developer settings → GitHub Apps → New GitHub App**. Under **Webhook**, clear **Active**. Under **Repository permissions**, set **Contents**, **Issues** and **Pull requests** to **Read and write**. Set **Actions**, **Checks** and **Commit statuses** to **Read-only**. Leave every other permission at **No access**. Create it, note its **App ID**, and choose **Generate a private key**. Save the key where only you can read it (`chmod 600`), install the App, and write `app` to `config.json` as above.
 
 ## Set it up on a company server
 
@@ -96,8 +96,18 @@ With an App set up, `doctor` adds these lines, and a run refuses to start while 
 | `App login` | The bot Nightjar acts as, and whose Features it builds |
 | `App installation` | The App is installed on each repo the run reaches; it fails a repo without it, with the link to install it |
 | `App token` | GitHub gave a token for each repo, and until when |
+| `App permissions` | Only a warning, and only when the App lacks a permission Nightjar needs: which ones, and where to add them |
 
 The `Tracker` line then says `the Nightjar App as nightjar-ann[bot] on acme/widgets`.
+
+## Add a permission the App lacks
+
+An App keeps the permissions it was made with. When a newer Nightjar needs one more, [`nightjar doctor`](reference/cli.md#nightjar-doctor) warns on its `App permissions` line. Without **Checks**, for example, Nightjar still builds, but it cannot read or fix the checks on its drafts.
+
+1. Open the link in the warning. It is the App's **Permissions & events** page.
+2. Under **Repository permissions**, set each one the warning names, then save.
+3. GitHub asks you to approve the change for the App's installation, by email and under **Settings → Applications → Installed GitHub Apps**. Approve it.
+4. Start Nightjar again, so it gets a token with the new permission.
 
 ## When a token cannot be had
 

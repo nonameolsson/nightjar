@@ -3,6 +3,7 @@ import { generateKeyPairSync, verify, type KeyObject } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { APP_PERMISSIONS } from './app-manifest.js';
 import type { AppRequest } from './app-token.js';
 
 // An installation token lasts an hour, as GitHub's do.
@@ -33,6 +34,7 @@ export class FakeGitHubApp {
 	private issued = 0;
 	// the status each token exchange is refused with, null while GitHub gives tokens
 	private refusing: number | null = null;
+	private permissions: Readonly<Record<string, string>> = APP_PERMISSIONS;
 
 	constructor(
 		readonly id: number,
@@ -50,6 +52,11 @@ export class FakeGitHubApp {
 	// From now on GitHub refuses each token exchange with `status`; null gives tokens again.
 	refuse(status: number | null): void {
 		this.refusing = status;
+	}
+
+	// From now on each token may do `permissions` alone, as an App made with fewer.
+	permit(permissions: Readonly<Record<string, string>>): void {
+		this.permissions = permissions;
 	}
 
 	// How many installation tokens GitHub has given.
@@ -81,7 +88,11 @@ export class FakeGitHubApp {
 			if (this.refusing !== null) return json(this.refusing, { message: 'Forbidden' });
 			this.issued += 1;
 			const expires = new Date(this.now() + TOKEN_LIFE_MS).toISOString();
-			return json(201, { token: `ghs_${String(this.issued)}`, expires_at: expires });
+			return json(201, {
+				token: `ghs_${String(this.issued)}`,
+				expires_at: expires,
+				permissions: this.permissions
+			});
 		}
 		return json(404, { message: 'Not Found' });
 	};

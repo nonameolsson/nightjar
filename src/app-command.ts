@@ -215,7 +215,7 @@ export function appFlow(o: AppFlowOptions): AppFlow {
 				'Make a Nightjar App',
 				html`<h1>Make a Nightjar App</h1>
 <p>Nightjar will act on GitHub through a GitHub App of yours, so its comments, labels and draft pull requests are the App's bot's, not yours, and GitHub notifies you of them.</p>
-<p>This makes the App under ${where}, with read and write on issues, pull requests and contents, read on metadata, and no webhook.</p>
+<p>This makes the App under ${where}, with read and write on issues, pull requests and contents, read on checks, commit statuses, Actions and metadata, and no webhook.</p>
 <form method="post" action="${escape(newAppPage(o.org, state))}">
 <input type="hidden" name="manifest" value="${escape(JSON.stringify(manifest))}">
 <button type="submit">Create the App on GitHub</button>

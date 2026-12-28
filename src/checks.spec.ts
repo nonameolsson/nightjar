@@ -580,6 +580,33 @@ describe('the Nightjar App checks (docs/adr/0051)', () => {
 		expect(asked).toBe(false);
 	});
 
+	it('warns of the permissions an App made earlier lacks, with where to add them, and stops nothing', async () => {
+		const { keyFile } = appKey(dir);
+		const { lines, failed } = await runChecks(APP_CHECKS, options(), false, {
+			adapters: acting(keyFile, {
+				fresh: () =>
+					Promise.resolve({
+						token: 'ghs_1',
+						expiresAt: EXPIRES,
+						permissions: {
+							issues: 'write',
+							pull_requests: 'write',
+							contents: 'write',
+							metadata: 'read'
+						}
+					}),
+				permissionsLink: () =>
+					Promise.resolve('https://github.com/settings/apps/nightjar-ann/permissions')
+			}),
+			person: person('ann')
+		});
+		expect(failed).toBeNull();
+		const line = lines.find((l) => l.name === 'App permissions');
+		expect(line?.status).toBe('warn');
+		expect(line?.detail).toContain('lacks Checks: read, Commit statuses: read, Actions: read,');
+		expect(line?.detail).toContain('https://github.com/settings/apps/nightjar-ann/permissions');
+	});
+
 	it("fails GitHub's refusal of a token", async () => {
 		const { keyFile } = appKey(dir);
 		const { failed } = await runChecks(APP_CHECKS, options(), false, {

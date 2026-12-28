@@ -2,6 +2,7 @@
 import type { PushProtection } from '../code-host.js';
 import type { Run } from '../git.js';
 import type { GhRunner } from './api.js';
+import { APP_PERMISSIONS } from './app-manifest.js';
 import { failed, ok, readCall, type GhCall } from './fake-gh.js';
 
 export interface NewIssue {
@@ -334,6 +335,8 @@ export class FakeGitHub {
 	readonly calls: GhCall[] = [];
 	// the Nightjar App's bot a call carrying an installation token writes as; null, such a call writes as the person
 	private bot: string | null = null;
+	// what an installation token may do, by permission: what `nightjar app` asks for
+	private permits: Readonly<Record<string, string>> = APP_PERMISSIONS;
 
 	constructor(
 		readonly repo: string,
@@ -344,6 +347,45 @@ export class FakeGitHub {
 	// From now on a call that carries an installation token comments, reviews, replies and edits as `bot`, a Nightjar App's (docs/adr/0051).
 	asApp(bot: string): void {
 		this.bot = bot;
+	}
+
+	// From now on an installation token may do `permissions` alone, as an App made with fewer.
+	permitApp(permissions: Readonly<Record<string, string>>): void {
+		this.permits = permissions;
+	}
+
+	// What GitHub refuses an installation token, whatever the repo; undefined for a call it answers as a person's.
+	private refusedToApp(call: GhCall): Run | undefined {
+		if (call.token === undefined || call.method !== 'GET') return undefined;
+		// the lists of the signed-in user's own, which an App has none of
+		if (call.path === 'issues') return NOT_FOUND;
+		const needs = [
+			{ path: /^repos\/[^/]+\/[^/]+\/(commits\/[^/]+\/check-runs|check-runs\/.+)$/, of: 'checks' },
+			{ path: /^repos\/[^/]+\/[^/]+\/commits\/[^/]+\/status$/, of: 'statuses' },
+			{ path: /^repos\/[^/]+\/[^/]+\/actions\//, of: 'actions' }
+		].find(({ path }) => path.test(call.path));
+		const refused =
+			call.path === 'user' ||
+			call.path === 'user/repos' ||
+			(needs !== undefined && this.permits[needs.of] === undefined);
+		return refused ? failed('gh: Resource not accessible by integration (HTTP 403)') : undefined;
+	}
+
+	// `GET /installation/repositories`: every repo of the owner, private ones too, as the App is installed on them all; a person's token is refused it.
+	private installed(call: GhCall): Run {
+		if (call.token === undefined) {
+			return failed('gh: You must authenticate with an installation access token (HTTP 403)');
+		}
+		const ownerOf = (repo: string) => repo.split('/')[0]?.toLowerCase();
+		const all = [this, ...this.siblings.values()]
+			.filter((fake) => ownerOf(fake.repo) === ownerOf(this.repo))
+			.map((fake) => ({
+				full_name: fake.repo,
+				archived: fake.archived,
+				has_issues: true,
+				open_issues_count: [...fake.issues.values()].filter((i) => i.state === 'open').length
+			}));
+		return ok({ total_count: all.length, repositories: page(all, call.query) });
 	}
 
 	// the login call `call` writes as
@@ -850,6 +892,13 @@ export class FakeGitHub {
 
 	// A call on another repo goes to that repo's fake; the list across repos reads them all.
 	private route(call: GhCall): Run {
+		if (!this.signedOut) {
+			const refused = this.refusedToApp(call);
+			if (refused !== undefined) return refused;
+			if (call.method === 'GET' && call.path === 'installation/repositories') {
+				return this.installed(call);
+			}
+		}
 		const named = /^repos\/([^/]+\/[^/]+)(?:\/|$)/.exec(call.path)?.[1];
 		const graphqlRepo =
 			call.path === 'graphql' &&
@@ -901,10 +950,6 @@ export class FakeGitHub {
 			return failed('To get started with GitHub CLI, please run:  gh auth login');
 		}
 		if (method === 'GET' && path === 'user') {
-			// an installation token reads no `user` (docs/adr/0051)
-			if (call.token !== undefined) {
-				return failed('gh: Resource not accessible by integration (HTTP 403)');
-			}
 			return ok({ login: this.person, id: this.personId });
 		}
 		if (method === 'GET' && path === repo) {

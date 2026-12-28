@@ -39,6 +39,7 @@ import { installedByCheck, installs } from './install-commands.js';
 import { narrowRunner } from './test-commands.js';
 import { localTime, nextDue, parseCron } from './cron.js';
 import type { GhRunner } from './github/api.js';
+import { missingPermissions } from './github/app-manifest.js';
 import { keyFileFault } from './github/app-token.js';
 import {
 	askPool,
@@ -425,6 +426,38 @@ const appTokenCheck = check({
 	}
 });
 
+// A warning only: a build runs without the permissions that a later Nightjar added, but the Pull checks on its drafts cannot be read. An App keeps the permissions it was made with until its owner adds one.
+const appPermissionsCheck = check({
+	name: 'App permissions',
+	needs: ['adapters', 'appInstalled'],
+	unmet: null,
+	run: async ({ adapters }) => {
+		const { app } = adapters;
+		if (app === undefined) return {};
+		const missing = new Set<string>();
+		for (const repo of app.repos) {
+			try {
+				const { permissions } = await app.tokens.fresh(repo);
+				for (const p of permissions === undefined ? [] : missingPermissions(permissions))
+					missing.add(p);
+			} catch {
+				// the App token check says it
+				return {};
+			}
+		}
+		if (missing.size === 0) return {};
+		const link = await app.tokens.permissionsLink().catch(() => "the App's settings on GitHub");
+		return {
+			lines: [
+				warning(
+					'App permissions',
+					`the Nightjar App lacks ${[...missing].join(', ')}, so Nightjar cannot do all it should on GitHub, such as read the checks on its drafts. Add them under Repository permissions at ${link}, save, approve the change GitHub then asks for on the App's installation, and start Nightjar again.`
+				)
+			]
+		};
+	}
+});
+
 // The local time of day a token expires, as doctor says it: 14:05.
 const clock = (at: Date): string =>
 	`${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
@@ -434,7 +467,8 @@ export const APP_CHECKS = [
 	appKeyCheck,
 	appLoginCheck,
 	appInstallationCheck,
-	appTokenCheck
+	appTokenCheck,
+	appPermissionsCheck
 ] as const;
 
 // A fault said with how to fix it, unless it is the network's: signing in again fixes no lost connection.

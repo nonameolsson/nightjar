@@ -379,7 +379,7 @@ const TRACKERS: {
 							auditSignalLabels(
 								gh,
 								named.split('/')[0] ?? named,
-								await tracker.me(),
+								acting === undefined ? await tracker.me() : null,
 								m.config.signals,
 								CONFIG_FILE
 							)

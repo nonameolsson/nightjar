@@ -33,6 +33,8 @@ On GitHub, set [`tracker.reach`](reference/factory-json.md#trackerreach) in the 
 
 With `"owner"`, a Feature builds in the repo its issue lives in, so each team keeps its work in its own issues. A `**Repo:**` line still sends it elsewhere, so a shared issues repo works too. An issue of another repo is named `o/other#12` in the run's lines and on the page.
 
+With a [Nightjar App](nightjar-app.md), the run sees the repos the App is installed on, so install it on each repo that holds Features.
+
 GitHub keeps labels per repo. Run [`nightjar init`](reference/cli.md#nightjar-init) in each repo that holds Features, to create its Signal labels. [`nightjar doctor`](reference/cli.md#nightjar-doctor) in the Home repo lists each repo that still lacks one.
 
 ## What each repo needs
