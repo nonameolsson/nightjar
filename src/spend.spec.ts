@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memorySpend } from './fakes/spend.js';
 import { fileSpend } from './ledger.js';
-import { sessionEndOf, type Entry, type Spend } from './spend.js';
+import { sessionEndOf, sessionFactsOf, type Entry, type Spend } from './spend.js';
 
 let dir: string;
 beforeEach(() => {
@@ -195,6 +195,17 @@ describe.each(adapters)('the %s Spend', (_name, make) => {
 		spend.record(entry(morning, 2));
 		// and a Feature's fix rounds go on past the limit, as with one Slot
 		expect(typeof spend.hold(15, morning, 60)).toBe('object');
+	});
+});
+
+describe('sessionFactsOf', () => {
+	it('gives a ledger line the login the Session ran on beside its other facts, and none it did not have', () => {
+		const facts = { models: [], refused: ['Bash: git push'], effort: 'high', login: 'work' };
+		const outcome = { ...facts, costUsd: 2 };
+		expect(sessionFactsOf(outcome)).toEqual(facts);
+		expect(sessionFactsOf({ login: 'work' })).toEqual({ login: 'work' });
+		const none = sessionFactsOf({ effort: 'high', login: undefined });
+		expect(none).not.toHaveProperty('login');
 	});
 });
 

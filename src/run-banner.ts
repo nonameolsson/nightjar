@@ -8,6 +8,7 @@ import {
 	pauseWords,
 	warningWords,
 	type LimitWarning,
+	type PausedLogin,
 	type PauseLimit,
 	type PauseWindow,
 	type PauseWork
@@ -33,6 +34,8 @@ export interface RunPause {
 	readonly reserve?: number;
 	// true on a Pause on overage whose paid overage is itself used up or refused, which `useOverage` cannot go past; left out of any other Pause
 	readonly overageUsedUp?: boolean;
+	// on a Pause of the whole Login pool, each login's own: its entry in `profiles`, its limit and when it frees; left out of a Pause on one login
+	readonly logins?: readonly PausedLogin[];
 }
 
 // Whether a run is alive: `never` with no status.json; `stopped` when its process is dead, whatever the file last said; else the run's own state. `wroteAt` is when the run last wrote.
@@ -67,7 +70,8 @@ export function lifeOf(view: FactoryView): RunLife {
 				work: pause?.work ?? null,
 				...(typeof pause?.usd === 'number' ? { usd: pause.usd } : {}),
 				...(typeof pause?.reserve === 'number' ? { reserve: pause.reserve } : {}),
-				...(pause?.overageUsedUp === true ? { overageUsedUp: true } : {})
+				...(pause?.overageUsedUp === true ? { overageUsedUp: true } : {}),
+				...(pause?.logins == null || pause.logins.length === 0 ? {} : { logins: pause.logins })
 			}
 		};
 	return { state: own, wroteAt };
@@ -86,7 +90,8 @@ export function loginPauseOfView(view: FactoryView): RunPause | null {
 		reset: stored.reset,
 		work: null,
 		...(stored.reserve === undefined ? {} : { reserve: stored.reserve }),
-		...(stored.overageUsedUp === true ? { overageUsedUp: true } : {})
+		...(stored.overageUsedUp === true ? { overageUsedUp: true } : {}),
+		...(stored.logins === undefined ? {} : { logins: stored.logins })
 	};
 }
 
@@ -97,12 +102,14 @@ export function warningsOf(value: unknown): readonly LimitWarning[] {
 		if (typeof w !== 'object' || w === null) return [];
 		const field = (key: string): unknown => (key in w ? Reflect.get(w, key) : undefined);
 		const [window, fill, resetsAt, readAt] = ['window', 'fill', 'resetsAt', 'readAt'].map(field);
+		const loginName = field('loginName');
 		if (typeof readAt !== 'string') return [];
 		return [
 			{
 				window: window === 'fiveHour' || window === 'weekly' ? window : null,
 				fill: typeof fill === 'number' ? fill : null,
 				resetsAt: typeof resetsAt === 'number' ? resetsAt : null,
+				...(typeof loginName === 'string' ? { loginName } : {}),
 				readAt
 			}
 		];
@@ -149,7 +156,8 @@ function pauseText(
 				work: pause.work,
 				...(pause.usd === undefined ? {} : { usd: pause.usd }),
 				...(pause.reserve === undefined ? {} : { reserve: pause.reserve }),
-				...(pause.overageUsedUp === true ? { overageUsedUp: true } : {})
+				...(pause.overageUsedUp === true ? { overageUsedUp: true } : {}),
+				...(pause.logins === undefined ? {} : { logins: pause.logins })
 			},
 			now,
 			zone,
@@ -183,6 +191,21 @@ const settingOf = ({ limit }: RunPause): Pick<PageBanner, 'setting'> => {
 	if (limit === 'daily') return { setting: 'dailyUsd' };
 	return limit === 'reserve' ? { setting: 'usageReserve' } : {};
 };
+
+// A usage window of one login, by its entry where the run is on several
+const windowOf = (window: PauseWindow, login?: string): string =>
+	login === undefined ? window : `${window} ${login}`;
+
+// The windows a Pause says are reached: its own, or on a Pause of the whole Login pool each login's.
+const windowsSaid = ({ window, logins }: RunPause): readonly string[] =>
+	(logins ?? [{ window, name: undefined }]).flatMap((of) =>
+		of.window === null ? [] : [windowOf(of.window, of.name)]
+	);
+
+// Whether the run's own Pause already says the login's: the one limit, or the one Login pool, whichever of its logins frees first.
+const saysLogin = (own: RunPause | null, login: RunPause): boolean =>
+	own !== null &&
+	(own.limit === login.limit || (own.logins !== undefined && login.logins !== undefined));
 
 // What a run says first, Pause before warnings: its Pause, if it is paused, then the Claude login's Pause when it holds one the run's own does not say (a run waiting on it says it as its own), then the person's settings that do not load, then the latest reading of each window that is nearly full and has not reset. Nothing while nothing is paused and no warning stands. `now` dates "from now" and "read … ago"; `zone` is an IANA time zone, the machine's by default.
 export function runBanners(
@@ -224,18 +247,18 @@ function pageBanners(
 			...settingOf(own),
 			...beside(asides.own)
 		});
-		if (own.window !== null) said.add(own.window);
+		for (const window of windowsSaid(own)) said.add(window);
 	}
 	const login = read.loginPause ?? null;
 	const lapsed = login !== null && login.until !== null && Date.parse(login.until) <= now.getTime();
-	if (login !== null && !lapsed && own?.limit !== login.limit) {
+	if (login !== null && !lapsed && !saysLogin(own, login)) {
 		banners.push({
 			kind: 'pause',
 			text: pauseText(login, now, zone, daySpent),
 			...settingOf(login),
 			...beside(asides.login)
 		});
-		if (login.window !== null) said.add(login.window);
+		for (const window of windowsSaid(login)) said.add(window);
 	}
 	const fault = read.settingsFault ?? null;
 	if (fault !== null)
@@ -246,7 +269,7 @@ function pageBanners(
 	for (const warning of read.warnings) {
 		// a window that has reset has no reading to warn by, nor one read five hours ago that gave no reset
 		if (!readingStands(warning, now)) continue;
-		if (warning.window !== null && said.has(warning.window)) continue;
+		if (warning.window !== null && said.has(windowOf(warning.window, warning.loginName))) continue;
 		banners.push({ kind: 'warning', text: warningWords(warning, now, zone) });
 	}
 	return banners;

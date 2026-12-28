@@ -110,6 +110,13 @@ describe('the Preflight', () => {
 		expect(b.reverts).toEqual([]);
 	});
 
+	it('logs the login of the pool its Session ran on', async () => {
+		const answer = answering({ answer: 'buildable' });
+		const { b, ctx } = bench((req) => ({ ...answer(req), login: 'home' }));
+		await preflight(ctx);
+		expect(b.logged[0]).toMatchObject({ step: 'preflight', login: 'home' });
+	});
+
 	it('runs on the caps factory.json names', async () => {
 		const { b, ctx } = bench(answering({ answer: 'buildable' }));
 		await preflight({ ...ctx, caps: { usd: 0.25, minutes: 3 } });
@@ -159,6 +166,24 @@ describe('the Preflight', () => {
 			['s-2', 'buildable', undefined]
 		]);
 		expect(b.noted).toEqual([{ kind: 'preflight', answer: 'buildable', session: 's-2' }]);
+	});
+
+	it('starts again at once when its Session could not be resumed on another login of the Login pool', async () => {
+		const { b, ctx } = bench((req) =>
+			req.sessionId === 's-1'
+				? {
+						kind: 'failed',
+						why: 'No conversation found',
+						failure: 'lasting',
+						notResumed: true,
+						sessionId: req.sessionId,
+						costUsd: 0
+					}
+				: answering({ answer: 'buildable' })(req)
+		);
+		expect(await preflight(ctx)).toEqual({ kind: 'answered', answer: { answer: 'buildable' } });
+		expect(b.asked.map((r) => r.sessionId)).toEqual(['s-1', 's-2']);
+		expect(b.waits).toEqual([]);
 	});
 
 	it('gives no answer when every Try ends on a Passing fault, naming each reason', async () => {

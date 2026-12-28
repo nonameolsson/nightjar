@@ -87,15 +87,18 @@ async function otherProfiles(
 	env: Env,
 	cwd: string,
 	paused: readonly ClaudeAccount[],
-	now: Date
+	now: Date,
+	// the config folders of the run's Login pool, whose logins the run goes on with by itself
+	pooled: ReadonlySet<string>
 ): Promise<readonly PauseProfile[]> {
 	const known = paused.filter((account) => account.kind === 'known');
 	const profiles = await signedInProfiles(env, cwd);
 	return profiles
 		.filter(
-			({ account }) =>
-				known.length === 0 ||
-				(account.kind === 'known' && !known.some((held) => sameAccount(held, account)))
+			({ folder, account }) =>
+				!pooled.has(folder) &&
+				(known.length === 0 ||
+					(account.kind === 'known' && !known.some((held) => sameAccount(held, account))))
 		)
 		.map(({ name, account }) => {
 			const pause = readLoginPause(loginPausePath(env, name), now);
@@ -110,18 +113,24 @@ export function pauseTeller(o: {
 	readonly env: Env;
 	readonly cwd: string;
 	readonly account: ClaudeAccount | null;
+	// the logins of the run's Login pool, a signed-out one too: none of them is another account to go on with
+	readonly pool?: readonly { readonly folder: string; readonly account: ClaudeAccount }[];
 	readonly now: () => Date;
 	readonly how: HowToStart;
 	readonly record: (whose: PauseAccount) => void;
 }): (held: LoginPause | null) => Promise<readonly string[]> {
+	const pool = o.pool ?? [];
+	const pooled = new Set(pool.map((login) => login.folder));
 	return async (held) => {
 		const account = held === null ? o.account : ownerAccount(held.owner);
 		if (account === null) return [];
-		let whose: PauseAccount = { account };
+		const own = held?.logins === undefined ? { account } : { account, pool: true };
+		let whose: PauseAccount = own;
 		o.record(whose);
 		if (o.account !== null) {
-			const profiles = await otherProfiles(o.env, o.cwd, [account, o.account], o.now());
-			whose = { account, profiles };
+			const paused = [account, o.account, ...pool.map((login) => login.account)];
+			const profiles = await otherProfiles(o.env, o.cwd, paused, o.now(), pooled);
+			whose = { ...own, profiles };
 			o.record(whose);
 		}
 		return asideLines(pauseAside(whose, o.now(), o.how));
@@ -147,10 +156,14 @@ function sharedWords(shared: readonly Profile[]): string | null {
 	return `the profiles ${names} are signed in to one Claude account, ${claudeAccountWords(last.account)}, so they share one limit. To give ${last.name} another account, sign it in again: ${command}`;
 }
 
-// A warning for each account that two or more of `profiles` are signed in to: which, that they share one limit, and how to sign one in again.
-export function sharedWarnings(profiles: readonly Profile[]): readonly string[] {
+// A warning for each account that two or more of `profiles` are signed in to: which, that they share one limit, and how to sign one in again. Those that are all in the Login pool, by the config folders `pooled`, count as one login there, which the pool says itself.
+export function sharedWarnings(
+	profiles: readonly Profile[],
+	pooled: ReadonlySet<string> = new Set()
+): readonly string[] {
 	return profiles.flatMap((profile) => {
 		const shared = sharingWith(profile, profiles);
+		if (shared.every(({ folder }) => pooled.has(folder))) return [];
 		const words = shared[0] === profile ? sharedWords(shared) : null;
 		return words === null ? [] : [words];
 	});

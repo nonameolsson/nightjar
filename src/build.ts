@@ -256,6 +256,7 @@ import {
 } from './takes.js';
 import {
 	ledgerWriter,
+	NOT_RESUMED,
 	runSession,
 	TRIES,
 	type LedgerWriter,
@@ -648,10 +649,11 @@ const dailyPaused = (
 };
 
 // What a Pause says as data in the status file, beside its words; none for a Pause that is no limit's.
-export const pauseDetail = (pause: Pause): PauseDetail =>
-	pause.limit === undefined
-		? {}
-		: { ...pause.limit, reset: isoOf(pause.resetsAt), work: pause.work ?? null };
+export const pauseDetail = (pause: Pause): PauseDetail => {
+	if (pause.limit === undefined) return {};
+	const { refused: _refused, ...facts } = pause.limit;
+	return { ...facts, reset: isoOf(pause.resetsAt), work: pause.work ?? null };
+};
 
 // A comment for a person: what happened, then what they do next.
 const withNext = (body: string, step: NextStep, article: string) =>
@@ -2210,6 +2212,10 @@ class FeatureRun {
 	private ended: EndedByPerson | null = null;
 	// the Session a run before kept when the usage limit cut it off, which this build resumes in place of the Session it would start for that piece of work; null once taken, thrown away, or when there was none
 	private held: Cut | null = null;
+	// the Session `resuming` gave last, for a resume that fails
+	private resumed: Cut | null = null;
+	// the Tickets built again since a fix round could not resume their Session, each once a run
+	private readonly rebuilt = new Set<ItemId>();
 	// the Session the usage limit cut off in this run, kept for the next build, and its Ticket when it was a Ticket's
 	private kept: { readonly session: string; readonly ticket: ItemId | null } | null = null;
 
@@ -2423,6 +2429,7 @@ class FeatureRun {
 		const cut = this.held;
 		if (cut === null || !of(cut)) return null;
 		this.held = null;
+		this.resumed = cut;
 		await this.tree.writeCutNote(null);
 		this.note({
 			kind: 'sessionResumed',
@@ -2430,6 +2437,20 @@ class FeatureRun {
 			...(cut.ticket === null ? {} : { ticket: cut.ticket })
 		});
 		return cut;
+	}
+
+	// The Session `session` could not be resumed after all, whether `resuming` gave it or it was to go on at once on another login of the Login pool (docs/adr/0076): it is dropped as one the build holds and will not resume, so its piece of work starts again.
+	private async notResumed(
+		work: Cut['work'],
+		session: string,
+		ticket: ItemId | null = null
+	): Promise<void> {
+		this.held =
+			this.resumed?.session === session
+				? this.resumed
+				: { work, ticket, session, spent: 0, rounds: 0, quickRounds: 0, summaries: [] };
+		this.resumed = null;
+		await this.dropHeld(NOT_RESUMED);
 	}
 
 	// A held Session this build will not resume: what it left goes onto an attempt branch, which the Logbook names with why, and the piece of work runs again from its start if the build goes on. Answers the attempt branch, or null when the Session left nothing.
@@ -2579,6 +2600,7 @@ class FeatureRun {
 				}),
 			note: this.note,
 			resume: () => this.resuming((c) => c.work === 'feedback'),
+			notResumed: (session) => this.notResumed('feedback', session),
 			keep: (state) => this.keepCut({ work: 'feedback', ticket: null, ...state }),
 			started: (round, retry) => this.noteFeedbackRound(round, retry),
 			...(this.started === undefined ? {} : { asked: this.started.asked }),
@@ -2830,6 +2852,7 @@ class FeatureRun {
 				const cut = await this.resuming((c) => c.work === 'step' && c.step?.key === key);
 				return cut?.step === undefined ? null : { ...cutState(cut), round: cut.step.round };
 			},
+			notResumed: (session) => this.notResumed('step', session),
 			keep: (key, after, { round, ...state }) =>
 				this.keepCut({ work: 'step', ticket: after, ...state, step: { key, round } })
 		});
@@ -3116,7 +3139,9 @@ class FeatureRun {
 				return halt;
 			}
 			case 'failed': {
-				await this.handBackFailed(ticket, before, got);
+				// with nothing handed back, the Ticket is still the next to build
+				if (got.notResumed === true) await this.notResumed('ticket', sessionId, ticket.id);
+				else await this.handBackFailed(ticket, before, got);
 				return NEXT;
 			}
 			case 'questions': {
@@ -3220,7 +3245,15 @@ class FeatureRun {
 			log: (entry) => {
 				this.log(entry);
 			},
-			retrying: (attempt) => this.noteBuilding(ticket, { retry: { attempt, of: TRIES } })
+			retrying: (attempt) => this.noteBuilding(ticket, { retry: { attempt, of: TRIES } }),
+			// a Take starts again within itself; a Ticket with none is built again by the build loop (`notResumed`)
+			...(this.take === null
+				? {}
+				: {
+						again: async (_session: string, why: string) => {
+							await this.throwAway(before, ticket.id, why);
+						}
+					})
 		});
 	}
 
@@ -3545,7 +3578,8 @@ class FeatureRun {
 				},
 				log: (entry) => {
 					this.log(entry);
-				}
+				},
+				again: () => undefined
 			}
 		);
 		switch (got.kind) {
@@ -3660,6 +3694,14 @@ class FeatureRun {
 			of: { kind: 'build' as const, ...this.output },
 			...(o.resumed === undefined ? {} : { resumed: o.resumed })
 		});
+		// the work is red and its Session is lost, so the Ticket is built again, once: the build loop takes it next
+		if (checked.notResumed === true && !this.rebuilt.has(ticket.id)) {
+			this.rebuilt.add(ticket.id);
+			const said = `the Session of its fix round was not resumed: ${NOT_RESUMED}`;
+			await this.throwAway(before, ticket.id, said);
+			this.deps.say(`${hash(ticket.id)}: ${said}; building the Ticket again`);
+			return NEXT;
+		}
 		// a pause after a green check is the run's once the Ticket is committed
 		const proved =
 			checked.halt === undefined && checked.check.ok
@@ -4853,10 +4895,10 @@ class FeatureRun {
 		return resetsAt !== undefined && resetsAt * 1000 > this.deps.now().getTime();
 	}
 
-	// When a paused run tries the Feature again, as an ISO date: the limit's reset time when it gave one still ahead, else now + pauseMs, or the window's full length for a Pause on the Usage reserve, as the queue waits it out (`noResetWaitMs`); nothing when nothing does so on its own.
-	private pausedUntil({ resetsAt, limit }: Pause): string | undefined {
+	// When a paused run tries the Feature again, as an ISO date: the limit's reset time when it gave one still ahead, else now + pauseMs, or the window's full length for a Pause on the Usage reserve, as the queue waits it out (`noResetWaitMs`); nothing when nothing does so on its own, as for a signed-out login, which ends --watch.
+	private pausedUntil({ resetsAt, limit, signedOut }: Pause): string | undefined {
 		const { pauseMs, now } = this.deps;
-		if (pauseMs === undefined) return undefined;
+		if (pauseMs === undefined || signedOut === true) return undefined;
 		if (this.resetAhead(resetsAt)) return new Date(resetsAt * 1000).toISOString();
 		return new Date(now().getTime() + noResetWaitMs(limit, pauseMs)).toISOString();
 	}
@@ -5147,6 +5189,7 @@ class FeatureRun {
 					}),
 				note: this.note,
 				...(resumed === undefined ? {} : { resumed }),
+				notResumed: (session) => this.notResumed('reviewRound', session),
 				keep: (state) =>
 					this.keepCut({
 						work: 'reviewRound',
@@ -6130,7 +6173,8 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 	return {
 		// the Session the round is in now
 		session: () => session,
-		// The round's own Session: a Try that ends on a Passing fault is followed by another from the commit before the round, while the pass's dollars and minutes leave room after the wait.
+		throwAway,
+		// The round's own Session: a Try that ends on a Passing fault is followed by another from the commit before the round, while the pass's dollars and minutes leave room after the wait. A new Session that could not go on on another login is followed by one more, what it left thrown away.
 		run: async <R extends Tried>(work: RevisitSession<R>) => {
 			const ran = await runSession<R>(runnerOf(deps, setup, tree), {
 				...work,
@@ -6143,7 +6187,10 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 					inSession(id);
 					building(id, attempt);
 				},
-				log
+				log,
+				again: async (_session, why) => {
+					await throwAway(why);
+				}
 			});
 			inSession(ran.sessionId);
 			return ran;
@@ -6333,8 +6380,15 @@ async function pullFixRound(
 		case 'paused':
 		case 'aborted':
 			return r.halted(got);
-		case 'failed':
-			return r.gaveUp(got.why, usd);
+		case 'failed': {
+			// a new Session that was lost on its way to another login has started again already, once
+			if (got.notResumed !== true || o.session.kind === 'fresh') return r.gaveUp(got.why, usd);
+			// as where this machine lacks the head commit's Session; one that moved to another login may have left work
+			const said = `Session ${o.session.id} was not resumed: ${NOT_RESUMED}`;
+			await r.throwAway(said);
+			deps.say(`${hash(feature.id)}: ${said}, starting a new one`);
+			return pullFixRound(deps, setup, { ...o, session: { kind: 'fresh', id: deps.newId() } });
+		}
 		case 'gaveUp':
 			return r.gaveUp('the Session could not fix the Pull checks', usd);
 	}
@@ -6558,11 +6612,11 @@ async function resolveMerge(
 		if (stopped) deps.say(`${hash(feature.id)}: the merge stopped on ${conflicting.join(', ')}`);
 		const baseCommits = await tree.baseCommits(DIFF_CHARS);
 		const report = first === undefined ? {} : { report: first.tail };
-		// every Try is a new Session, the first under the id the fix was opened with; each starts again from the commit before the merge, so it merges the base once more
+		// every Session is a new one, the first under the id the fix was opened with; each after it starts again from the commit before the merge, so it merges the base once more
 		const { answer: got, usd } = await r.run<ConflictsOutcome>({
 			start: { kind: 'fresh', first: session },
 			request: async (t) => {
-				if (t.attempt > 1) await tree.mergeBase();
+				if (t.sessionId !== session) await tree.mergeBase();
 				return deps.codingAgent.conflicts({
 					kind: 'conflicts',
 					at: tree.at,
@@ -6859,7 +6913,8 @@ async function reviewAxis(o: {
 					return { outcome: `failed: ${answer.why}`, end: 'failed' };
 			}
 		},
-		log: o.log
+		log: o.log,
+		again: () => undefined
 	});
 	const unfinished = (): AxisReview => {
 		note({

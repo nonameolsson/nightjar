@@ -58,8 +58,8 @@ echo '{"accessToken":"fake-azure-devops"}'`;
 // A headless session prints its init line with the skills of FAKE_CLAUDE_SKILLS (comma separated).
 // A session Nightjar starts for a Ticket (it has a session id) adds a line to built.txt, so a second Ticket on the branch changes a file too and its check
 // is not skipped (docs/adr/0070), writes port.txt and login.txt in its folder and answers built, at a cost of $0.50, or with FAKE_CLAUDE_QUESTIONS asks one question and builds nothing, or with FAKE_CLAUDE_LIMIT (an epoch second)
-// prints a rejected rate_limit_event of the five-hour window that resets then and ends with no result, or with FAKE_CLAUDE_OVERAGE (an epoch second)
-// prints an allowed one that moves the login into paid overage until then and goes on, once the file FAKE_CLAUDE_HOLD names, if any, is gone, or with FAKE_CLAUDE_WARNING (an epoch second)
+// prints a rejected rate_limit_event of the five-hour window that resets then and ends with no result (only on a login whose config folder FAKE_CLAUDE_LIMIT_DIR, a pattern, is found in, when it is set), or with FAKE_CLAUDE_OVERAGE (an epoch second)
+// prints an allowed one that moves the login into paid overage until then and goes on (only on a login FAKE_CLAUDE_OVERAGE_DIR picks in the same way), once the file FAKE_CLAUDE_HOLD names, if any, is gone, or with FAKE_CLAUDE_WARNING (an epoch second)
 // prints an allowed_warning one of the five-hour window that resets then and goes on; the review session approves. A Feedback round's session (its schema
 // asks for a feedbackId) writes answered.txt and answers the first feedback id its prompt names, as do its fix rounds.
 // A Survey's session (its schema asks for candidates) writes nothing and ranks one candidate on README.md, with a Feature file of one Ticket, or with FAKE_CLAUDE_RETRO_NOTHING
@@ -67,8 +67,9 @@ echo '{"accessToken":"fake-azure-devops"}'`;
 // and a For Nightjar text, or with FAKE_CLAUDE_RETRO_NOTHING proposes nothing and labels F1 none. A Preflight's session (its schema names buildable) writes nothing and says buildable, or with
 // FAKE_CLAUDE_OUT_OF_REACH says out of reach. A session Nightjar starts in a folder whose path holds FAKE_CLAUDE_LIMITED_IN
 // meets the plan's usage limit, which resets at FAKE_CLAUDE_RESETS_AT (epoch seconds), and does nothing. With FAKE_CLAUDE_REFUSED, a
-// session's result line lists one refused Bash call, of that command (plain text: no quote or backslash), in its permission_denials. With FAKE_CLAUDE_EXPIRED, every session's login has expired: it says so on stderr, as Claude Code
-// does, and ends with an error result that names no reason.
+// session's result line lists one refused Bash call, of that command (plain text: no quote or backslash), in its permission_denials. With FAKE_CLAUDE_EXPIRED, every session's login has expired (or only one FAKE_CLAUDE_EXPIRED_DIR picks, as FAKE_CLAUDE_LIMIT_DIR does): it says so on stderr, as Claude Code
+// does, and ends with an error result that names no reason. Where a spec made the folder projects/p in its config folder, it keeps each session there as Claude Code does
+// (the file holds the folder the session started in), and refuses to resume one that is not there, or not at the path given, or was started in another folder.
 const CLAUDE = String.raw`#!/bin/bash
 echo "$* [dir=$CLAUDE_CONFIG_DIR token=$CLAUDE_CODE_OAUTH_TOKEN]" >> "$FAKE_CLAUDE_CALLS"
 case "$*" in
@@ -91,12 +92,35 @@ case "$*" in
     echo "{\"type\":\"system\",\"subtype\":\"init\",\"apiKeySource\":\"none\",\"skills\":[$skills]}"
     case "$*" in
       *--session-id*|*--resume*)
-        if [ -n "$FAKE_CLAUDE_EXPIRED" ]; then
+        if [ -n "$FAKE_CLAUDE_EXPIRED" ] && [[ "$CLAUDE_CONFIG_DIR" =~ @{FAKE_CLAUDE_EXPIRED_DIR:-.*} ]]; then
+          kept="@{CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/p"
+          before=""
+          for a in "$@"; do
+            if [ -d "$kept" ] && [ "$before" = "--session-id" ]; then echo "$PWD" > "$kept/$a.jsonl"; fi
+            before="$a"
+          done
           echo 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run claude auth login to sign in again' >&2
           echo '{"type":"result","subtype":"success","is_error":true,"total_cost_usd":0}'
           exit 1
         fi
-        if [ -n "$FAKE_CLAUDE_LIMITED_IN" ] && [[ "$PWD" == *"$FAKE_CLAUDE_LIMITED_IN"* ]]; then
+        kept="@{CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/p"
+        if [ -d "$kept" ]; then
+          before=""
+          for a in "$@"; do
+            case "$before $a" in
+              "--session-id "*) echo "$PWD" > "$kept/$a.jsonl"; break ;;
+              "--resume "*)
+                file="$kept/$a.jsonl"
+                if [[ "$a" == /* ]]; then file="$a"; fi
+                if [ ! -f "$file" ] || [ "$(<"$file")" != "$PWD" ]; then
+                  echo "No conversation found with session ID: $a" >&2; exit 1
+                fi
+                break ;;
+            esac
+            before="$a"
+          done
+        fi
+        if [ -n "$FAKE_CLAUDE_LIMITED_IN" ] &&[[ "$PWD" == *"$FAKE_CLAUDE_LIMITED_IN"* ]]; then
           echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":@{FAKE_CLAUDE_RESETS_AT:-0}}}"
           exit 0
         fi
@@ -126,11 +150,11 @@ case "$*" in
             out="{\"outcome\":\"answered\",\"summary\":\"Answered it.\",\"items\":[{\"feedbackId\":\"$id\",\"answered\":true,\"note\":\"Changed it.\"}],\"blocker\":\"\"}" ;;
           *'"agent","person"'*) out='{"summary":"Reads well.","issues":[]}' ;;
           *)
-            if [ -n "$FAKE_CLAUDE_LIMIT" ]; then
+            if [ -n "$FAKE_CLAUDE_LIMIT" ] && [[ "$CLAUDE_CONFIG_DIR" =~ @{FAKE_CLAUDE_LIMIT_DIR:-.*} ]]; then
               echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"rejected\",\"rateLimitType\":\"five_hour\",\"utilization\":1,\"resetsAt\":$FAKE_CLAUDE_LIMIT}}"
               exit 0
             fi
-            if [ -n "$FAKE_CLAUDE_OVERAGE" ]; then
+            if [ -n "$FAKE_CLAUDE_OVERAGE" ] && [[ "$CLAUDE_CONFIG_DIR" =~ @{FAKE_CLAUDE_OVERAGE_DIR:-.*} ]]; then
               while [ -n "$FAKE_CLAUDE_HOLD" ] && [ -e "$FAKE_CLAUDE_HOLD" ]; do :; done
               echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"isUsingOverage\":true,\"rateLimitType\":\"five_hour\",\"utilization\":1,\"resetsAt\":$FAKE_CLAUDE_OVERAGE}}"
             fi

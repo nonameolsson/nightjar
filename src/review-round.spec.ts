@@ -474,6 +474,35 @@ describe('reviewRound', () => {
 			expect(h.said[0]).toBe('#1071 Review round 1: 2 issues, resuming session s-cut');
 		});
 
+		it('starts again in a new Session, under its whole cap, when the cut one cannot be resumed', async () => {
+			const h = harness();
+			const asked: ReviewRoundRequest[] = [];
+			let dropped = 0;
+			const end = await h.run({
+				resumed: cut,
+				notResumed: () => {
+					dropped += 1;
+					return Promise.resolve();
+				},
+				...answering((req) => {
+					asked.push(req);
+					if (req.cut === undefined) return fixedAll(req);
+					const { sessionId } = req;
+					const why = 'No conversation found';
+					const lost = { failure: 'lasting', notResumed: true } as const;
+					return { kind: 'failed', sessionId, costUsd: 0, why, ...lost };
+				})
+			});
+			// nothing the cut Session said is told of the new one
+			expect(end).toEqual({ kind: 'fixed', summary: 'Renamed it.', declined: [] });
+			expect(asked.map((r) => [r.sessionId, r.cut, r.budgetUsd])).toEqual([
+				['s-cut', 's-cut', 3],
+				['s-1', undefined, 5]
+			]);
+			expect(dropped).toBe(1);
+			expect(h.commits).toMatchObject([{ session: 's-1' }]);
+		});
+
 		it('leaves the work a cut Session left on the worktree when a Passing fault gives it another Try', async () => {
 			const h = harness();
 			const startedAt: string[] = [];

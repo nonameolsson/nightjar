@@ -433,6 +433,75 @@ describe('nightjar doctor', () => {
 		});
 	});
 
+	describe('over a Login pool', () => {
+		const ACME = { email: 'ann@x.io', organization: 'Acme' };
+		const GLOBEX = { email: 'ann@work.example', organization: 'Globex' };
+		const pool = (...profiles: string[]) => {
+			mkdirSync(join(m.env.HOME ?? '', '.config', 'nightjar'), { recursive: true });
+			writeFileSync(
+				join(m.env.HOME ?? '', '.config', 'nightjar', 'config.json'),
+				JSON.stringify({ profiles })
+			);
+		};
+		const said = () =>
+			out.filter((l) => /^ {2}\w+ +(login |Login pool|profiles?\b|saved token)/.test(l));
+		beforeEach(() => {
+			m = machine();
+			m.writeConfig(GITHUB);
+		});
+
+		it('lists each login with its account, warns on a signed-out one with how to sign it in, and exits 0', async () => {
+			const gone = addProfile(m, 'gone', 'signed out');
+			const work = addProfile(m, 'work', GLOBEX);
+			addProfile(m, 'default', ACME);
+			addProfile(m, 'spare', { ...ACME, organization: 'Initech' });
+			pool('gone', 'work', 'default');
+			expect(await start({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok' } })).toBe(0);
+			expect(err).toEqual([]);
+			expect(out).toContain(
+				`  ok    claude: 2.1.314 (Claude Code), ann@work.example (Globex), claude.ai login, config ${work}, the login work of your Login pool`
+			);
+			expect(said()).toEqual([
+				`  warn  login gone: not signed in, config ${gone}, so a run passes over it. To sign it in: CLAUDE_CONFIG_DIR=${gone} claude auth login`,
+				`  ok    login work: ann@work.example (Globex), config ${work}`,
+				`  ok    login default: ann@x.io (Acme), config ${m.env.HOME}/.claude`,
+				// a profile outside the pool is still listed
+				`  ok    profile spare: ann@x.io (Initech), config ${m.env.HOME}/.claude-spare`
+			]);
+		});
+
+		it('says once that two logins on one account count as one', async () => {
+			addProfile(m, 'personal', GLOBEX);
+			addProfile(m, 'work', GLOBEX);
+			pool('work', 'personal');
+			expect(await start()).toBe(0);
+			expect(out.filter((l) => l.includes('signed in to one Claude account'))).toEqual([
+				'  warn  Login pool: work and personal in your Login pool are signed in to one Claude account, ann@work.example (Globex), so they count as one login: work is used'
+			]);
+		});
+
+		it('fails when none is signed in, naming each with how to sign it in', async () => {
+			const gone = addProfile(m, 'gone', 'signed out');
+			const out1 = addProfile(m, 'out', 'signed out');
+			pool('gone', 'out');
+			expect(await start()).toBe(2);
+			const fault = err.join('\n');
+			expect(fault).toMatch(/FAIL {2}claude: no login of your Login pool .* is signed in/);
+			for (const folder of [gone, out1])
+				expect(fault).toContain(`CLAUDE_CONFIG_DIR=${folder} claude auth login`);
+		});
+
+		it('refuses profile and profiles together, naming both', async () => {
+			mkdirSync(join(m.env.HOME ?? '', '.config', 'nightjar'), { recursive: true });
+			writeFileSync(
+				join(m.env.HOME ?? '', '.config', 'nightjar', 'config.json'),
+				JSON.stringify({ profile: 'work', profiles: ['work'] })
+			);
+			expect(await start()).toBe(2);
+			expect(err.join('\n')).toMatch(/FAIL {2}config\.json: .*profile or profiles, not both/);
+		});
+	});
+
 	describe("on macOS, the token in the Keychain item the guide's setup makes", () => {
 		const MAC: Os = { platform: 'darwin', kernel: '' };
 		// a `security` that holds one token, for ann, under the guide's service name
@@ -483,6 +552,17 @@ describe('nightjar doctor', () => {
 		it('leaves the Keychain alone under --profile, whose folder the token would beat', async () => {
 			expect(await onMac({ argv: ['doctor', '--profile', 'work'] })).toBe(0);
 			expect(m.calls('claude')).toContain(`[dir=${m.env.HOME}/.claude-work token=]`);
+			expect(asked()).toBe('');
+		});
+
+		it('leaves the Keychain alone over a Login pool too', async () => {
+			mkdirSync(join(m.env.HOME ?? '', '.config', 'nightjar'), { recursive: true });
+			writeFileSync(
+				join(m.env.HOME ?? '', '.config', 'nightjar', 'config.json'),
+				JSON.stringify({ profiles: ['work'] })
+			);
+			expect(await onMac()).toBe(0);
+			expect(m.calls('claude')).not.toContain('kc-tok');
 			expect(asked()).toBe('');
 		});
 

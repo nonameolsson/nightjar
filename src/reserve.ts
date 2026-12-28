@@ -45,6 +45,18 @@ export function liftOverage(
 	}
 }
 
+// Takes away the Pauses of the run's logins, each its own in `logins`, that its settings in force let it go on past: as it starts, as a setting changes, and as a paused run looks whether it may go on. On a Login pool a Pause on paid overage stays, so the plan's room on every login is spent first: with none free, `pickLogin` (src/login-pause.ts) picks the one that spends overage under its Pause (docs/adr/0076).
+export function liftPauses(
+	logins: readonly LoginPauses[],
+	settings: { readonly usageReserve?: number; readonly useOverage?: boolean },
+	o: Pick<ReserveOptions, 'now' | 'say'>
+): void {
+	for (const login of logins) liftReserve(settings.usageReserve, { ...o, login });
+	const [only, ...others] = logins;
+	if (only !== undefined && others.length === 0)
+		liftOverage(settings.useOverage, { ...o, login: only });
+}
+
 // A Session that stores the Pause the Usage reserve asks for as its limit events come in, and that never starts while a Pause on the reserve holds: it settles as the limit reached at once, so the work in flight keeps what it has and no Session is started only to look at the window again. A Session that is running when the reserve is reached finishes.
 export function reservedSession(run: Session, o: ReserveOptions): Session {
 	return (req) => {

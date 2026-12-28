@@ -57,9 +57,10 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 ## What it may spend, and when it waits
 
 - **Daily limit**: how much Nightjar may spend in a day in one repo. It has a default you can change. See [What it may spend, and when it waits](learn/spending-and-waiting.md#the-daily-limit-what-one-day-may-spend).
-- **Pause**: Nightjar waiting, because it hit the daily limit or your Claude plan's limit. It picks up again on its own. See [What it may spend, and when it waits](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing).
+- **Pause**: Nightjar waiting, because it hit the daily limit or your Claude plan's limit, on every login when you list several. It picks up again on its own. See [What it may spend, and when it waits](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing).
 - **Usage limit**: what your Claude account may spend in a window, set by your Claude plan and not by Nightjar. Your own use of Claude counts against it too. See [What it may spend, and when it waits](learn/spending-and-waiting.md#the-usage-limit-what-your-claude-plan-allows).
 - **Usage reserve**: the part of each Usage limit window you keep for your own use of Claude, which Nightjar pauses before it spends. See [What it may spend, and when it waits](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself).
+- **Login pool**: the Claude logins you list for your runs to use, the one you prefer first. See [Run unattended](unattended.md#use-more-than-one-claude-login).
 - **Passing fault**: a Session that stopped for a reason that says nothing about its work, such as an overloaded model. Nightjar tries the work again on its own. See [What it may spend, and when it waits](learn/spending-and-waiting.md#a-passing-fault-a-session-tries-again).
 - **Retry**: Nightjar trying a build again on its own when it stopped because GitHub or the network could not be reached. It waits, tells you on the Feature, and after a few such stops in a row hands the Feature to you with needs info. See [What it may spend, and when it waits](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later).
 

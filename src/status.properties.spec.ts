@@ -32,6 +32,44 @@ const profiles = fc.array(
 	{ maxLength: 6 }
 );
 
+// a login of a Login pool as the run tells status.json of it, its Pause still ahead or none
+const poolLogin = fc.record(
+	{
+		name: word,
+		paths: fc.array(word, { minLength: 1, maxLength: 3 }),
+		account: claude,
+		signedOut: fc.constant(true),
+		fromStart: fc.constant(true),
+		pause: fc.option(
+			fc.record({
+				limit: fc.constantFrom('usage' as const, 'reserve' as const, 'overage' as const),
+				window: fc.constantFrom('fiveHour' as const, 'weekly' as const, null),
+				until: fc.constant(later)
+			})
+		)
+	},
+	{ requiredKeys: ['name', 'paths', 'account'] }
+);
+
+describe('status.json, for any Login pool', () => {
+	it('reads back each login as written, in the pool’s order', async () => {
+		await holds(
+			fc.property(fc.array(poolLogin, { maxLength: 5 }), (pool) => {
+				const status = new StatusFile({
+					path,
+					spend: memorySpend(),
+					now: () => now,
+					pid: 42,
+					dailyUsd: 8
+				});
+				status.poolRead(pool);
+				expect(readStatus(path)?.pool).toEqual(pool);
+			}),
+			1_000
+		);
+	});
+});
+
 describe('status.json, for any Claude account and profiles', () => {
 	it('reads back the account, the token’s fingerprint and whose limit the Pause is on as written', async () => {
 		await holds(

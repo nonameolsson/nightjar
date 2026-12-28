@@ -132,6 +132,16 @@ The conflict is still a step of yours when [`conflicts.enabled`](reference/facto
 
 **Building** lists what builds now, what waits for a [Slot](learn/watching.md#a-slot-one-feature-at-a-time), and any Feature waiting to retry after a passing fault.
 
+With a [Login pool](unattended.md#use-more-than-one-claude-login), each build says the login its Session runs on. Under the builds, **Login pool** lists every login in your order, each with its account and one of these:
+
+- **Free**: a Session can start on it.
+- **Paused**, on which limit and until when. The run goes on with the others. The notice that the whole run is paused comes only when every login is held.
+- **Signed out**: this run [skips it](unattended.md#when-a-login-is-signed-out).
+
+While a run is going, the list is that run's own pool. With no run going, it is the `profiles` in [your own settings](settings.md#every-key). Only a run finds out whether a login is signed in, so each line then says **sign-in not known**, and a login with no Pause reads **Not paused** in place of Free. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) to check each one.
+
+A login whose Claude account the page does not know says **account not known**.
+
 ### Done today
 
 **Done today** lists the pull requests opened and merged today, each with its Logbook, time and cost. One that waits on you is in Your move instead.
@@ -140,7 +150,7 @@ The conflict is still a step of yours when [`conflicts.enabled`](reference/facto
 
 The header over every view says whether Nightjar is watching, when it next looks for work and when the page last read your Tracker. If a read failed, click that to see why.
 
-The header also names the two accounts of the run, such as `GitHub: ann` and `Claude: ann@work.example (Acme)`. They are the same as in [the first line of the run](run.md#before-it-builds). With no run going, they are the last run's. A run with [`--use-api-key`](reference/cli.md#nightjar-build) uses no Claude account, so the header names only the Tracker's.
+The header also names the two accounts of the run, such as `GitHub: ann` and `Claude: ann@work.example (Acme)`. They are the same as in [the first line of the run](run.md#before-it-builds). With no run going, they are the last run's. With a [Login pool](unattended.md#use-more-than-one-claude-login) it lists the logins in place of one account, such as `Claude: Login pool (work, default)`. A run with [`--use-api-key`](reference/cli.md#nightjar-build) uses no Claude account, so the header names only the Tracker's.
 
 Under the header are today's spend, Tickets built and **your move**, the count of what waits on you. On Today it says how many Features are **building now** instead: click it to go there.
 

@@ -332,7 +332,11 @@ describe('the claude check', () => {
 	const claudeCheck = CHECKS.find((c) => c.name === 'claude');
 
 	// the check over a claude that answers `auth status --json` with `said`
-	async function checked(said: string, over: Partial<CheckOptions> = {}) {
+	async function checked(
+		said: string,
+		over: Partial<CheckOptions> = {},
+		person: Partial<PersonConfig> = {}
+	) {
 		const path = join(dir, 'claude');
 		writeFileSync(
 			path,
@@ -347,10 +351,25 @@ describe('the claude check', () => {
 				env: { PATH: `${dir}:/bin:/usr/bin`, SAID: said, ...over.env }
 			}),
 			false,
-			{ root: dir, person: fromPartial<PersonConfig>({}) }
+			{ root: dir, person: fromPartial<PersonConfig>(person) }
 		);
 		return { detail: lines[0]?.detail, account: found.claude?.account };
 	}
+
+	it('says which login of the Login pool the sessions use, and goes by none under --profile', async () => {
+		const said = JSON.stringify({ loggedIn: true, email: 'ann@work.example', orgName: 'Acme' });
+		const env = { HOME: dir };
+		const pool = { profiles: ['work', 'default'] };
+		const account = { kind: 'known', email: 'ann@work.example', organization: 'Acme' };
+		expect(await checked(said, { env }, pool)).toEqual({
+			detail: `2.1.314, ann@work.example (Acme), config ${join(dir, '.claude-work')}, the login work of your Login pool`,
+			account
+		});
+		expect(await checked(said, { env, profile: 'personal' }, pool)).toEqual({
+			detail: `2.1.314, ann@work.example (Acme), config ${join(dir, '.claude-personal')}`,
+			account
+		});
+	});
 
 	it('gives the account claude names by its email and organization, and says it first', async () => {
 		const said = {

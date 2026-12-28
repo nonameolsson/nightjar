@@ -174,6 +174,12 @@ describe('where a Session sits, read from the files of a repo', () => {
 		expect(read('sess-2').effort).toEqual({ value: null });
 	});
 
+	it('names the login of the Login pool a running Session is on, and none once it has ended', () => {
+		expect(where({ slot: slot({ login: 'home' }) }).login).toBe('home');
+		expect(where({ slot: slot() }).login).toBeNull();
+		expect(where({ entries: [line(5, { login: 'work' })] }).login).toBeNull();
+	});
+
 	it('counts Builds in the order they began, as the Logbook page numbers them', () => {
 		transcript('sess-0', [{ type: 'assistant', message: { content: [] } }]);
 		transcript('sess-1', [{ type: 'assistant', message: { content: [] } }]);

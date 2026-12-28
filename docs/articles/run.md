@@ -72,6 +72,8 @@ On Azure DevOps, `Azure DevOps Boards` stands in place of `GitHub`. Two runs sho
 - **On a saved token**, Claude does not say whose it is, so the line reads `Claude: a saved token, account not known`. To pick an account by name, start the run with [`--profile NAME`](reference/cli.md#nightjar-build).
 - **With [`--use-api-key`](reference/cli.md#nightjar-build)**, the line reads `billing ANTHROPIC_API_KEY`.
 
+With a [Login pool](unattended.md#use-more-than-one-claude-login), the line names the first login that is signed in. Each time the work moves to another login, the terminal [names both and says why](unattended.md#when-a-login-reaches-its-limit). The run [pauses](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) only when every login in the pool is paused, or on your Daily limit.
+
 Your Claude email and organization stay on your machine. Nightjar never writes them to your Tracker, a pull request or the Logbook.
 
 ## One run at a time

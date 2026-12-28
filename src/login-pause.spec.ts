@@ -12,10 +12,18 @@ import {
 	loginPausePath,
 	ownerAccount,
 	passedPauseWords,
+	pausedLogins,
+	pauseHeld,
 	pauseOwner,
+	pickLogin,
+	poolPause,
+	poolPauses,
 	readLoginPause,
-	readerPausePath,
+	poolStates,
+	readPausedLogins,
+	readerPausePaths,
 	reservePauseOf,
+	sharedLoginPauses,
 	type LoginPause
 } from './login-pause.js';
 
@@ -61,13 +69,304 @@ describe('where a login keeps its Pause', () => {
 		const config = folder();
 		const env = { XDG_CONFIG_HOME: config, CLAUDE_CONFIG_DIR: '/srv/claude', HOME: '/home/ann' };
 		// no config.json: the terminal's login
-		expect(readerPausePath(env)).toBe('/srv/claude/nightjar-pause.json');
+		expect(readerPausePaths(env)).toEqual(['/srv/claude/nightjar-pause.json']);
 		mkdirSync(join(config, 'nightjar'));
 		writeFileSync(join(config, 'nightjar', 'config.json'), '{ "profile": "work" }');
-		expect(readerPausePath(env)).toBe('/home/ann/.claude-work/nightjar-pause.json');
+		expect(readerPausePaths(env)).toEqual(['/home/ann/.claude-work/nightjar-pause.json']);
+		// or each login of their Login pool
+		writeFileSync(join(config, 'nightjar', 'config.json'), '{ "profiles": ["home", "work"] }');
+		expect(readerPausePaths(env)).toEqual([
+			'/home/ann/.claude-home/nightjar-pause.json',
+			'/home/ann/.claude-work/nightjar-pause.json'
+		]);
 		// a config.json that does not read leaves the terminal's login, never a fault
 		writeFileSync(join(config, 'nightjar', 'config.json'), '{ "profile": ');
-		expect(readerPausePath(env)).toBe('/srv/claude/nightjar-pause.json');
+		expect(readerPausePaths(env)).toEqual(['/srv/claude/nightjar-pause.json']);
+	});
+});
+
+describe('the Pauses of a Login pool', () => {
+	const store = () => fileLoginPauses(join(folder(), 'nightjar-pause.json'));
+
+	it('hold nobody while one login is free, then until the first of them ends, each named beside it', () => {
+		const [work, home] = [store(), store()];
+		const pool = poolPauses([
+			{ name: 'work', pauses: work },
+			{ name: 'default', pauses: home }
+		]);
+		work.write({ ...pause(300), window: 'weekly' }, now);
+		expect(pool.read(now)).toBeNull();
+		home.write({ ...pause(60), limit: 'reserve', reserve: 20, reset: null }, now);
+		expect(pool.read(now)).toEqual({
+			...pause(60),
+			limit: 'reserve',
+			reserve: 20,
+			logins: [
+				{ name: 'work', limit: 'usage', window: 'weekly', until: later(300).toISOString() },
+				{ name: 'default', limit: 'reserve', window: 'fiveHour', until: later(60).toISOString() }
+			]
+		});
+		// the login that is free holds the pool no longer, and the other keeps its own
+		expect(pool.read(later(61))).toBeNull();
+		pool.forget(later(61));
+		expect(work.read(later(61))).toEqual({ ...pause(300), window: 'weekly' });
+	});
+
+	it('are never stored for the pool, and lift only the Pauses on that limit', () => {
+		const [work, home] = [store(), store()];
+		const pool = poolPauses([
+			{ name: 'work', pauses: work },
+			{ name: 'default', pauses: home }
+		]);
+		pool.write(pause(30), now);
+		expect([work.read(now), home.read(now)]).toEqual([null, null]);
+		work.write(pause(300), now);
+		home.write({ ...pause(60), limit: 'reserve' }, now);
+		pool.lift(now, 'reserve');
+		expect([work.read(now), home.read(now)]).toEqual([pause(300), null]);
+	});
+
+	it('hold nobody under useOverage while a login can spend paid overage, whose own Pause stays', () => {
+		const [work, home] = [store(), store()];
+		const settings = { useOverage: false };
+		const pool = poolPauses(
+			[
+				{ name: 'work', pauses: work },
+				{ name: 'default', pauses: home }
+			],
+			() => settings.useOverage
+		);
+		work.write(pause(300), now);
+		home.write({ ...pause(60), limit: 'overage' }, now);
+		expect(pool.read(now)?.logins).toHaveLength(2);
+		settings.useOverage = true;
+		expect(pool.read(now)).toBeNull();
+		expect(home.read(now)?.limit).toBe('overage');
+		home.write({ ...pause(60), limit: 'overage', overageUsedUp: true }, now);
+		expect(pool.read(now)?.until).toBe(later(60).toISOString());
+	});
+
+	it('pick the first free login, then under useOverage the first that can spend paid overage, never one on another limit', () => {
+		const on = (limit: LoginPause['limit'], overageUsedUp = false) => ({
+			pause: { ...pause(60), limit, ...(overageUsedUp ? { overageUsedUp } : {}) }
+		});
+		const free = { pause: null };
+		expect(pickLogin([on('overage'), free], true)).toEqual({ index: 1, spends: false });
+		const held = [on('usage'), on('reserve'), on('overage', true), on('overage'), on('overage')];
+		expect(pickLogin(held, true)).toEqual({ index: 3, spends: true });
+		expect(pickLogin(held, false)).toBeNull();
+		expect(pickLogin(held.slice(0, 3), true)).toBeNull();
+	});
+
+	it('pass over a login the run found signed out, which neither holds the pool nor frees it, and hold nobody once all are', () => {
+		const [work, home] = [store(), store()];
+		const out = new Set(['work']);
+		const useOverage = { on: false };
+		const pool = poolPauses(
+			[
+				{ name: 'work', pauses: work },
+				{ name: 'default', pauses: home }
+			],
+			() => useOverage.on,
+			(name) => out.has(name)
+		);
+		expect(pool.read(now)).toBeNull();
+		home.write({ ...pause(60), limit: 'overage' }, now);
+		// the one login left is named, as the pool holds more than it
+		expect(pool.read(now)?.logins?.map((login) => login.name)).toEqual(['default']);
+		work.write(pause(30), now);
+		expect(pool.read(now)?.until).toBe(later(60).toISOString());
+		useOverage.on = true;
+		expect(pool.read(now)).toBeNull();
+		useOverage.on = false;
+		out.add('default');
+		expect(pool.read(now)).toBeNull();
+		const signedOut = { pause: null, signedOut: true };
+		expect(pickLogin([signedOut, { pause: null }], false)).toEqual({ index: 1, spends: false });
+		expect(pickLogin([signedOut, signedOut], true)).toBeNull();
+	});
+
+	it('of one login are that login’s own, with no list', () => {
+		expect(poolPause([{ name: 'work', pause: pause(30) }])).toEqual(pause(30));
+		expect(poolPause([])).toBeNull();
+	});
+
+	it('hold a login that two folders are signed in to by either folder’s, the longer first', () => {
+		const [first, second] = [store(), store()];
+		const login = sharedLoginPauses([first, second]);
+		second.write(pause(60), now);
+		expect(login.read(now)).toEqual(pause(60));
+		login.write(pause(30), now);
+		expect(first.read(now)).toEqual(pause(30));
+		expect(second.read(now)).toEqual(pause(60));
+		expect(login.read(now)).toEqual(pause(60));
+	});
+});
+
+describe('the logins a reader looks at', () => {
+	const ann = { kind: 'known', email: 'ann@example.com', organization: null } as const;
+	const bo = { kind: 'known', email: 'bo@example.com', organization: null } as const;
+	const setUp = () => {
+		const home = folder();
+		const env = { XDG_CONFIG_HOME: home, HOME: home };
+		mkdirSync(join(home, 'nightjar'));
+		writeFileSync(
+			join(home, 'nightjar', 'config.json'),
+			'{ "profiles": ["work", "again", "home"] }'
+		);
+		const path = (name: string) => loginPausePath(env, name);
+		const pool = [
+			{ name: 'work', paths: [path('work'), path('again')], account: ann },
+			{ name: 'home', paths: [path('home')], account: bo }
+		];
+		return { env, path, pool };
+	};
+	const started = { startedWith: { profiles: ['work', 'again', 'home'] } };
+
+	it('are the pool of the run that goes, and of the last run on the same pool, where two folders are one account', () => {
+		const { env, path, pool } = setUp();
+		fileLoginPauses(path('again'), pauseOwner(ann, null)).write(pause(60), now);
+		fileLoginPauses(path('home'), pauseOwner(bo, null)).write(pause(90), now);
+		for (const going of [true, false]) {
+			const held = readPausedLogins(pausedLogins({ pool, ...started }, going, env), now);
+			expect(held?.logins?.map((login) => login.name)).toEqual(['work', 'home']);
+			expect(held?.until).toBe(later(60).toISOString());
+		}
+		// a run on one login is held by that login's alone
+		const login = path('work');
+		expect(readPausedLogins(pausedLogins({ login }, true, env), now)).toBeNull();
+	});
+
+	it('leave out one the run that goes found signed out, and none once it has ended, as another run may use it', () => {
+		const { env, path, pool } = setUp();
+		fileLoginPauses(path('home'), pauseOwner(bo, null)).write(pause(90), now);
+		const skips = pool.map((l) => (l.name === 'work' ? { ...l, signedOut: true } : l));
+		const held = (going: boolean) =>
+			readPausedLogins(pausedLogins({ pool: skips, ...started }, going, env), now);
+		expect(held(true)?.logins?.map((login) => login.name)).toEqual(['home']);
+		expect(held(false)).toBeNull();
+	});
+
+	it('hold no Pause while one may spend paid overage, by the run’s useOverage while it goes and else the person’s', () => {
+		const { env, path, pool } = setUp();
+		const over = { ...pause(60), limit: 'overage' } as const;
+		fileLoginPauses(path('work'), pauseOwner(ann, null)).write(over, now);
+		fileLoginPauses(path('home'), pauseOwner(bo, null)).write(pause(90), now);
+		const status = { pool, ...started };
+		expect(pauseHeld({ ...status, useOverage: true }, true, env, now)).toBeNull();
+		expect(pauseHeld(status, true, env, now)?.logins).toHaveLength(2);
+		expect(pauseHeld({ ...status, useOverage: true }, false, env, now)?.logins).toHaveLength(2);
+		writeFileSync(
+			join(env.HOME, 'nightjar', 'config.json'),
+			'{ "profiles": ["work", "again", "home"], "useOverage": true }'
+		);
+		expect(pauseHeld(status, false, env, now)).toBeNull();
+		// a run on one login takes the Pause away itself, so one that stands is shown
+		expect(pauseHeld({ login: path('work'), useOverage: true }, true, env, now)?.limit).toBe(
+			'overage'
+		);
+	});
+
+	it('leave out one that was signed out as the run started, and are the run’s one login where no other is left', () => {
+		const { env, path, pool } = setUp();
+		fileLoginPauses(path('home'), pauseOwner(bo, null)).write(pause(90), now);
+		const [work, home] = pool.map((l) =>
+			l.name === 'work' ? { ...l, signedOut: true, fromStart: true } : l
+		);
+		if (work === undefined || home === undefined) throw new Error('the pool has two logins');
+		const run = { pool: [work, home], login: path('home'), claudeAccount: bo };
+		const held = readPausedLogins(pausedLogins(run, true, env), now);
+		// as the run itself is paused: on that login alone, with no list
+		expect(held?.until).toBe(later(90).toISOString());
+		expect(held?.logins).toBeUndefined();
+		expect(poolStates(run, true, env, now).map((l) => l.state)).toEqual(['signedOut', 'paused']);
+	});
+
+	it('are the person’s own pool, each with what it is, once no run goes', () => {
+		const { env, path, pool } = setUp();
+		fileLoginPauses(path('home'), pauseOwner(bo, null)).write(pause(90), now);
+		const skips = pool.map((l) => (l.name === 'work' ? { ...l, signedOut: true } : l));
+		const states = poolStates({ pool: skips }, false, env, now);
+		expect(states.map((l) => [l.name, l.state, l.account])).toEqual([
+			['work', 'free', ann],
+			['again', 'free', null],
+			['home', 'paused', bo]
+		]);
+		expect(states[2]?.pause).toEqual({
+			name: 'home',
+			limit: pause(90).limit,
+			window: pause(90).window,
+			until: later(90).toISOString()
+		});
+		// a run with --profile has no pool, whatever the person's config says, nor has a person with one login
+		expect(poolStates({ login: path('work') }, true, env, now)).toEqual([]);
+		writeFileSync(join(env.HOME, 'nightjar', 'config.json'), '{ "profile": "work" }');
+		expect(poolStates({ pool }, false, env, now)).toEqual([]);
+	});
+
+	it('list one login for two entries on one account once the run has stopped, as while it went', () => {
+		const { env, path, pool } = setUp();
+		fileLoginPauses(path('work'), pauseOwner(ann, null)).write(pause(60), now);
+		const run = { pool, ...started };
+		const states = poolStates(run, false, env, now);
+		expect(states.map((l) => [l.name, l.state])).toEqual([
+			['work', 'paused'],
+			['home', 'free']
+		]);
+	});
+
+	it('are one login, and no pool to show, where every entry is one account, held by a Pause in either folder', () => {
+		const { env, path } = setUp();
+		const paths = ['work', 'again', 'home'].map(path);
+		const run = {
+			pool: [{ name: 'work', paths, account: ann }],
+			login: path('work'),
+			claudeAccount: ann,
+			...started
+		};
+		for (const going of [true, false]) expect(pauseHeld(run, going, env, now)).toBeNull();
+		fileLoginPauses(path('home'), pauseOwner(ann, null)).write(pause(60), now);
+		for (const going of [true, false]) {
+			const held = pauseHeld(run, going, env, now);
+			expect(held?.until).toBe(later(60).toISOString());
+			expect(held?.logins).toBeUndefined();
+			expect(poolStates(run, going, env, now)).toEqual([]);
+		}
+	});
+
+	it('count one that was signed out as the last run started again once that has stopped, beside two entries on one account', () => {
+		const { env, path, pool } = setUp();
+		const run = {
+			pool: pool.map((l) => (l.name === 'home' ? { ...l, signedOut: true, fromStart: true } : l)),
+			login: path('work'),
+			claudeAccount: ann,
+			...started
+		};
+		fileLoginPauses(path('again'), pauseOwner(ann, null)).write(pause(60), now);
+		expect(pauseHeld(run, true, env, now)?.until).toBe(later(60).toISOString());
+		expect(pauseHeld(run, false, env, now)).toBeNull();
+		fileLoginPauses(path('home'), pauseOwner(bo, null)).write(pause(90), now);
+		expect(pauseHeld(run, false, env, now)?.logins?.map((l) => l.name)).toEqual(['work', 'home']);
+	});
+
+	it('are the last run’s when `profiles` writes an entry twice', () => {
+		const { env, path, pool } = setUp();
+		writeFileSync(
+			join(env.HOME, 'nightjar', 'config.json'),
+			'{ "profiles": ["work", "again", "home", "work"] }'
+		);
+		fileLoginPauses(path('work'), pauseOwner(ann, null)).write(pause(60), now);
+		fileLoginPauses(path('home'), pauseOwner(bo, null)).write(pause(90), now);
+		const run = { pool, startedWith: { profiles: ['work', 'again', 'home', 'work'] } };
+		expect(pauseHeld(run, false, env, now)?.logins?.map((l) => l.name)).toEqual(['work', 'home']);
+	});
+
+	it('are each entry of `profiles` when no run says otherwise', () => {
+		const { env, path } = setUp();
+		for (const name of ['work', 'home']) fileLoginPauses(path(name)).write(pause(60), now);
+		expect(readPausedLogins(pausedLogins(null, false, env), now)).toBeNull();
+		fileLoginPauses(path('again')).write(pause(30), now);
+		expect(readPausedLogins(pausedLogins(null, false, env), now)?.logins).toHaveLength(3);
 	});
 });
 

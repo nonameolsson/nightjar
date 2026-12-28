@@ -1,15 +1,23 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import * as fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
+import { configFolder, profileEnv } from './account.js';
 import { holds } from './fakes/property.js';
 import {
 	fileLoginPauses,
+	loginPausePath,
+	pauseHeld,
+	pauseOwner,
+	poolStates,
 	readLoginPause,
 	type LoginPause,
 	type PauseOwner
 } from './login-pause.js';
+import { poolEntries, type PoolLogin } from './login-pool.js';
+import { personConfigPath } from './person-config.js';
+import { runLogins, shownPool } from './pool-session.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'nightjar-login-pause-properties-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -209,6 +217,96 @@ describe('a login’s stored Pause', () => {
 				}
 			),
 			1_000
+		);
+	});
+});
+
+const NAMES = ['default', 'work', 'spare', 'home'];
+
+// each entry of a pool: the account it is signed in to, one of few so that two often share it, and the Pause its own folder holds, in minutes
+const entry = fc.record({
+	account: fc.constantFrom('ann', 'bo', 'cy'),
+	pausedFor: fc.oneof(
+		{ weight: 3, arbitrary: fc.constantFrom(1, 60, 10_000) },
+		{ weight: 1, arbitrary: fc.constant(null) }
+	)
+});
+// the `profiles` a person wrote: the entries, and at times one of them again
+const person = fc.record({
+	entries: fc.array(entry, { minLength: 2, maxLength: 4, size: 'max' }),
+	again: fc.array(fc.nat(3), { maxLength: 2, size: 'max' })
+});
+
+let homes = 0;
+
+// What a run on that pool writes to status.json, and the environment a page reads the person's config by.
+function ran({
+	entries,
+	again
+}: {
+	entries: { account: string; pausedFor: number | null }[];
+	again: number[];
+}) {
+	const now = at(0);
+	const env = { HOME: join(dir, String(homes++)) };
+	const names = entries.map((_, i) => NAMES[i] ?? '');
+	const profiles = [...names, ...again.map((i) => names[i % names.length] ?? '')];
+	const config = personConfigPath(env);
+	mkdirSync(dirname(config), { recursive: true });
+	writeFileSync(config, JSON.stringify({ profiles }));
+	const pool: PoolLogin[] = [];
+	entries.forEach(({ account: who, pausedFor }, i) => {
+		const name = names[i] ?? '';
+		const own = profileEnv(name, env);
+		const email = `${who}@example.com`;
+		const known = { kind: 'known' as const, email, organization: null };
+		const first = pool.find((one) => one.account.kind === 'known' && one.account.email === email);
+		pool.push({
+			name,
+			env: own,
+			folder: configFolder(own),
+			said: null,
+			account: known,
+			signedOut: null,
+			sameAs: first?.name ?? null
+		});
+		if (pausedFor === null) return;
+		const until = at(pausedFor).toISOString();
+		fileLoginPauses(loginPausePath(own), pauseOwner(known, null)).write(
+			{ limit: 'usage', window: 'weekly', fill: 100, reset: until, until, at: now.toISOString() },
+			now
+		);
+	});
+	const logins = runLogins(pool, () => undefined);
+	const status = { pool: shownPool(pool, logins, () => false, now), startedWith: { profiles } };
+	return { env, status, entries: poolEntries(pool).map((one) => one.name) };
+}
+
+describe('the page’s view of a Login pool, for any accounts, Pauses and repeated entries', () => {
+	it('lists the run’s logins the same once the run has stopped', async () => {
+		await holds(
+			fc.property(person, (wrote) => {
+				const { env, status, entries } = ran(wrote);
+				const going = poolStates(status, true, env, at(0));
+				// entries that are all one account are one login, which is no pool to show
+				expect(going.map((l) => l.name)).toEqual(entries.length > 1 ? entries : []);
+				expect(poolStates(status, false, env, at(0))).toEqual(going);
+			}),
+			1_000,
+			100
+		);
+	});
+
+	it('holds a Pause exactly while no login is free, the same one once the run has stopped', async () => {
+		await holds(
+			fc.property(person, (wrote) => {
+				const { env, status } = ran(wrote);
+				const held = pauseHeld(status, true, env, at(0));
+				expect(held === null).toBe(status.pool.some((l) => l.pause === null));
+				expect(pauseHeld(status, false, env, at(0))).toEqual(held);
+			}),
+			1_000,
+			500
 		);
 	});
 });

@@ -5,6 +5,7 @@ import { makeAdapters, noAssigneeText, type Adapters } from './adapters.js';
 import {
 	claudeAccountOf,
 	claudeAccountWords,
+	configFolder,
 	holdsToken,
 	keychainArgs,
 	loginLine,
@@ -39,6 +40,14 @@ import { narrowRunner } from './test-commands.js';
 import { localTime, nextDue, parseCron } from './cron.js';
 import type { GhRunner } from './github/api.js';
 import { keyFileFault } from './github/app-token.js';
+import {
+	askPool,
+	firstSignedIn,
+	noneSignedInWords,
+	poolLoginWords,
+	sameLoginWords,
+	type PoolLogin
+} from './login-pool.js';
 import { loadPersonConfig, type PersonConfig } from './person-config.js';
 import { besideTokenWords, sharedWarnings, signedInProfiles } from './profiles.js';
 import { NOTES_FOLDER } from './settings.js';
@@ -72,6 +81,8 @@ export interface Ready {
 	readonly env: Env;
 	// the Claude account the sessions bill, as the check found it; null on the API key
 	readonly claudeAccount: ClaudeAccount | null;
+	// the person's Login pool as the check found it, whose first signed-in login `env` and `claudeAccount` are; null for a run on no pool
+	readonly loginPool: readonly PoolLogin[] | null;
 	// whose Features to build: the config's assignee, else the signed-in person
 	readonly assignee: string;
 	// the Workflows that cannot run here, by name, with the reason; the others still can
@@ -130,6 +141,7 @@ export interface Found {
 		readonly version: string;
 		readonly account: ClaudeAccount | null;
 		readonly env: Env;
+		readonly pool: readonly PoolLogin[] | null;
 	};
 	readonly signs: 'signs' | 'unsigned';
 	readonly workflowProblems: Readonly<Record<string, string>>;
@@ -156,7 +168,11 @@ async function sessionEnv(o: CheckOptions, person: PersonConfig | undefined, roo
 	});
 }
 
-async function claudeVersion(root: string, env: Env, useApiKey: boolean, fromKeychain: boolean) {
+// The Login pool a run goes by: the person's `profiles`, null with none, and where --profile or --use-api-key picks the login in its place.
+const poolOf = (o: CheckOptions, person: PersonConfig | undefined): readonly string[] | null =>
+	o.profile === undefined && !o.useApiKey ? (person?.profiles ?? null) : null;
+
+async function claudeVersion(root: string, env: Env): Promise<string> {
 	const got = await run('claude', ['--version'], root, env);
 	if (got.missing) {
 		throw new Refusal(
@@ -165,9 +181,13 @@ async function claudeVersion(root: string, env: Env, useApiKey: boolean, fromKey
 	}
 	if (!got.ok)
 		throw new Refusal(`claude does not start: ${firstLine(got.err) || firstLine(got.out)}`);
-	const version = got.out.trim();
+	return got.out.trim();
+}
+
+// The one login the sessions use, with no pool: the account it bills, and what the check says of it.
+async function claudeLogin(root: string, env: Env, useApiKey: boolean, fromKeychain: boolean) {
 	// a session on the API key needs no login of its own
-	if (useApiKey) return { version, detail: `${version}, billing ANTHROPIC_API_KEY`, account: null };
+	if (useApiKey) return { detail: 'billing ANTHROPIC_API_KEY', account: null };
 	const status = await run('claude', ['auth', 'status', '--json'], root, env);
 	const said = parseAccount(status.out);
 	const folder = said?.folder ?? env.CLAUDE_CONFIG_DIR ?? '~/.claude';
@@ -186,11 +206,7 @@ async function claudeVersion(root: string, env: Env, useApiKey: boolean, fromKey
 		: holdsToken(env)
 			? 'CLAUDE_CODE_OAUTH_TOKEN'
 			: null;
-	return {
-		version,
-		detail: `${version}, ${loginLine({ account, said, folder, tokenFrom })}`,
-		account
-	};
+	return { detail: loginLine({ account, said, folder, tokenFrom }), account };
 }
 
 export const apiKeyCheck = check({
@@ -855,31 +871,63 @@ const claudeCheck = check({
 	needs: [],
 	run: async ({ root, person }, o) => {
 		const folder = root ?? o.cwd;
+		const names = poolOf(o, person);
+		if (names !== null) return poolLogin(names, o, folder);
 		const { env, fromKeychain } = await sessionEnv(o, person, folder);
-		const got = await claudeVersion(folder, env, o.useApiKey, fromKeychain);
-		const { version, account, detail } = got;
-		return { found: { claude: { version, account, env } }, detail, summary: `claude ${version}` };
+		const version = await claudeVersion(folder, env);
+		const { account, detail } = await claudeLogin(folder, env, o.useApiKey, fromKeychain);
+		return {
+			found: { claude: { version, account, env, pool: null } },
+			detail: `${version}, ${detail}`,
+			summary: `claude ${version}`
+		};
 	}
 });
+
+// The claude check over a Login pool: the first login that is signed in is the sessions' own, and each entry has a line, a warning where it is signed out or counts as another.
+async function poolLogin(names: readonly string[], o: CheckOptions, cwd: string) {
+	const version = await claudeVersion(cwd, profileEnv(names[0], o.env));
+	const pool = await askPool(names, o.env, cwd);
+	const used = firstSignedIn(pool);
+	if (used === undefined) throw new Refusal(noneSignedInWords(pool, o.env));
+	const { account, said, folder, env } = used;
+	const lines = pool.map((login): Line => {
+		const detail = poolLoginWords(login, o.env);
+		const status = login.signedOut === null ? 'ok' : 'warn';
+		return { name: `login ${login.name}`, status, detail, summary: null };
+	});
+	return {
+		found: { claude: { version, account, env, pool } },
+		detail: `${version}, ${loginLine({ account, said, folder, tokenFrom: null })}, the login ${used.name} of your Login pool`,
+		summary: `claude ${version}`,
+		lines: [...lines, ...sameLoginWords(pool).map((words) => warning('Login pool', words))]
+	};
+}
 
 // For doctor alone, the profiles on this machine that are signed in, each with its account, and a warning where two share one: a person who takes them for two accounts meets one limit on both. It needs no `claude` fact, so a login that failed its own check still sees the profiles to go to. Nothing here fails a check.
 export const profilesCheck = check({
 	name: 'profiles',
 	needs: [],
-	run: async ({ root, claude }, o) => {
+	run: async ({ root, claude, person }, o) => {
 		// a person who bills the API key uses no profile
 		if (o.listsProfiles !== true || o.useApiKey) return {};
 		const profiles = await signedInProfiles(o.env, root ?? o.cwd);
 		const beside = claude === undefined ? null : besideTokenWords(claude.env, profiles);
-		const lines: Line[] = profiles.map((p) => ({
-			name: `profile ${p.name}`,
-			status: 'ok',
-			detail: `${claudeAccountWords(p.account)}, config ${p.folder}`,
-			summary: null
-		}));
+		// the claude check has given each login of the Login pool its line, and said which of them are one account
+		const pooled = new Set(
+			(poolOf(o, person) ?? []).map((name) => configFolder(profileEnv(name, o.env)))
+		);
+		const lines: Line[] = profiles
+			.filter((p) => !pooled.has(p.folder))
+			.map((p) => ({
+				name: `profile ${p.name}`,
+				status: 'ok',
+				detail: `${claudeAccountWords(p.account)}, config ${p.folder}`,
+				summary: null
+			}));
 		if (beside !== null)
 			lines.push({ name: 'saved token', status: 'ok', detail: beside, summary: null });
-		for (const detail of sharedWarnings(profiles))
+		for (const detail of sharedWarnings(profiles, pooled))
 			lines.push({ name: 'profiles', status: 'warn', detail, summary: null });
 		return { lines };
 	}
@@ -1240,6 +1288,7 @@ export async function checkMachine(o: CheckOptions): Promise<Checked> {
 	const ready: Ready = {
 		env: claude.env,
 		claudeAccount: claude.account,
+		loginPool: claude.pool,
 		root,
 		config: loaded.config,
 		adapters,

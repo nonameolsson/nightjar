@@ -146,6 +146,23 @@ describe('pageMark', () => {
 		expect(mark(true, new Date('2026-11-02T12:31:00.000Z'))).not.toBe(mark());
 	});
 
+	it('moves on a Login pool when the last free login is paused, and when the first is free again', () => {
+		const account = { kind: 'unknown' } as const;
+		const pool = ['work', 'home'].map((name) => ({
+			name,
+			paths: [join(root, 'claude', `${name}.json`)],
+			account
+		}));
+		statusFile(root, { pool });
+		const paused = (until: string) => JSON.stringify({ until, limit: 'usage' });
+		const free = mark();
+		put('claude/work.json', paused('2026-11-02T14:00:00.000Z'));
+		expect(mark()).toBe(free);
+		put('claude/home.json', paused('2026-11-02T12:30:00.000Z'));
+		expect(mark()).not.toBe(free);
+		expect(mark(true, new Date('2026-11-02T12:31:00.000Z'))).toBe(free);
+	});
+
 	it('stands with no .factory/ at all', () => {
 		rmSync(join(root, '.factory'), { recursive: true });
 		expect(mark()).toBe(mark());

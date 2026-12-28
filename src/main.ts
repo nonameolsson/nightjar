@@ -36,16 +36,27 @@ import type { Env } from './git.js';
 import type { MergedNightjarPull, NightjarDraft, OpenPull } from './code-host.js';
 import { fileLookedAt, mergesPass, type MergesPass } from './merges.js';
 import { fingerprinter } from './fingerprint.js';
-import { fileSpend, ledgerPath } from './ledger.js';
-import { fileLogbook } from './logbook.js';
+import { fileSpend, ledgerPath, loginOfSession } from './ledger.js';
+import { fileLogbook, noteFor } from './logbook.js';
+import { loginMoves, moveLine, type LoginStart } from './login-moves.js';
 import {
 	fileLoginPauses,
 	isLoginLimit,
 	loginPausePath,
 	passedPauseWords,
 	pauseOwner,
-	type LoginPause
+	poolPauses,
+	type LoginPause,
+	type LoginPauses
 } from './login-pause.js';
+import {
+	onlyLogin,
+	pooledSession,
+	readingsFrom,
+	runLogins,
+	shownPool,
+	signedOutLogins
+} from './pool-session.js';
 import { leasePorts, type PortLease } from './ports.js';
 import {
 	buildNamed,
@@ -84,8 +95,8 @@ import { RunStatus } from './run-status.js';
 import { spendOver } from './spend.js';
 import { leavesRoom, liveSettings, watchSettings } from './live-settings.js';
 import { rereadPersonConfig } from './person-config.js';
-import { liftOverage, liftReserve, reservedSession } from './reserve.js';
-import { heldSession, runSession, sessionExists, type Session } from './session.js';
+import { liftPauses, reservedSession } from './reserve.js';
+import { heldSession, resumedAcross, runSession, transcriptOf, type Session } from './session.js';
 import { LOGBOOK_USAGE, runLogbookCommand } from './logbook-command.js';
 import { DIAGNOSE_USAGE, runDiagnoseCommand } from './diagnose-command.js';
 import { REPAIR_LEDGER_USAGE, runRepairLedgerCommand } from './repair-ledger-command.js';
@@ -99,7 +110,8 @@ import { runUpgradeCommand, UPGRADE_USAGE } from './upgrade-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
-import { billedWords, tokenFingerprint } from './account.js';
+import { billedWords, configFolder, tokenFingerprint } from './account.js';
+import { firstSignedIn, poolEntries, poolWarnings, signedOutLines } from './login-pool.js';
 import { ownSharedWarning, pauseTeller } from './profiles.js';
 import { shellQuote } from './session-copy.js';
 import { readTrackerAccount, trackerAccountWords } from './tracker-account.js';
@@ -193,8 +205,13 @@ async function preflight(args: Args, host: Host): Promise<Ready> {
 	say(
 		`${adapters.repo}, ${trackerAccountWords(config.tracker.type, me)}, ${billedWords(claudeAccount)}`
 	);
-	const shared = await ownSharedWarning(ready.env, claudeAccount, ready.root);
-	if (shared !== null) say(shared);
+	const pool = ready.loginPool ?? [];
+	for (const line of poolWarnings(pool, host.env)) say(line);
+	// two entries of the pool on one account have been said to be one login
+	if (!pool.some((login) => login.sameAs !== null && login.sameAs === firstSignedIn(pool)?.name)) {
+		const shared = await ownSharedWarning(ready.env, claudeAccount, ready.root);
+		if (shared !== null) say(shared);
+	}
 	// with the build ready, a line that failed is a Workflow's own; a Source's is for `nightjar intake`, which may run on another machine
 	for (const l of lines) {
 		if (l.status === 'fail' && l.source === undefined) say(`${l.name} cannot run: ${l.detail}`);
@@ -433,15 +450,44 @@ async function runBuild(
 	const loginPath = loginPausePath(ready.env);
 	// whom the run's Sessions bill, which a stored Pause has to be of to hold the run (docs/adr/0075)
 	const owner = pauseOwner(ready.claudeAccount, tokenFingerprint(ready.env));
+	// the Login pool whose logins the Sessions bill; a run on an API key bills none of them
+	const asked = ready.claudeAccount === null ? null : ready.loginPool;
 	// printed before the block starts, which would cut the line to its width and lose whose the Pause is
-	const passed = passedPauseWords(loginPath, owner, clock());
-	if (passed !== null) say(passed);
+	for (const own of asked === null
+		? [{ path: loginPath, owner }]
+		: asked
+				.filter((one) => one.signedOut === null)
+				.map((one) => ({ path: loginPausePath(one.env), owner: pauseOwner(one.account, null) }))) {
+		const passed = passedPauseWords(own.path, own.owner, clock());
+		if (passed !== null) say(passed);
+	}
 	// on a terminal the block redraws in place and the lines the command says go to it and to .factory/nightjar.log
 	const live = process.stdout.isTTY
 		? startLive({ root, repo: adapters.repo, out: process.stdout, now: clock })
 		: null;
 	// the run's own lines: into the block on a terminal, else printed as say prints them
 	const runSay = live?.say ?? say;
+	// the logins of the Login pool the Sessions may use; none on a run with no pool
+	const pool = runLogins(asked ?? [], runSay, () => showPool());
+	// whether status.json holds the pool: with several entries it does, though they are one account, as only the run knows that and a page has to read each one's folder
+	const severalEntries = (asked ?? []).length > 1;
+	// The lines to print whole once the block has stopped, which cuts a line said to its width; empty when there is no block.
+	const afterBlock: string[] = [];
+	// the logins of the pool a Session found signed out, which the run skips from then on
+	const signedOut = signedOutLogins(
+		pool,
+		poolEntries(asked ?? []).map((one) => one.name),
+		(name, left) => {
+			const lines = signedOutLines(asked ?? [], name, left, env);
+			for (const line of lines) runSay(line);
+			if (live !== null) afterBlock.push(...lines);
+			showPool();
+		}
+	);
+	const poolNow = () => shownPool(asked ?? [], pool, signedOut.has, clock());
+	const showPool = () => {
+		if (severalEntries) status.poolRead(poolNow());
+	};
 	// the person's settings the run goes by: those it started with, and under --watch each change the person makes to the limits and the pace (docs/adr/0067)
 	const watching = args.mode === 'watch';
 	const settings = liveSettings({
@@ -470,9 +516,10 @@ async function runBuild(
 		...(args.poll === undefined ? {} : { poll: args.poll }),
 		...(args.profile === undefined ? {} : { profile: args.profile })
 	};
-	const { profile, assignee, app } = ready.person;
+	const { profile, profiles, assignee, app } = ready.person;
 	const startedWith: StartSettings = {
 		...(profile === undefined ? {} : { profile }),
+		...(profiles === undefined ? {} : { profiles }),
 		...(assignee === undefined ? {} : { assignee }),
 		...(app === undefined ? {} : { app })
 	};
@@ -495,7 +542,8 @@ async function runBuild(
 				...(trackerAccount === undefined ? {} : { trackerAccount }),
 				...(ready.claudeAccount === null ? {} : { claudeAccount: ready.claudeAccount }),
 				...(owner?.kind === 'token' ? { tokenFingerprint: owner.fingerprint } : {}),
-				login: loginPath
+				login: loginPath,
+				...(severalEntries ? { pool: poolNow() } : {})
 			})
 	);
 	// Each Slot claims its own block of ports when it takes work, as the factory.json of the repo the work runs in reserves it, and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
@@ -519,15 +567,18 @@ async function runBuild(
 	const stop = new AbortController();
 	if (host.stopRun?.aborted === true) stop.abort();
 	host.stopRun?.addEventListener('abort', () => stop.abort(), { once: true });
-	// the Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`)
-	const login = fileLoginPauses(loginPath, owner);
+	// The Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`). On a Login pool it is the pool's: each login keeps its own, and the run is held while every one of them that is signed in is and none may spend paid overage (docs/adr/0076).
+	const mayOverage = () => settings.inForce().useOverage === true;
+	const login =
+		pool.length > 1
+			? poolPauses(pool, mayOverage, signedOut.has)
+			: (pool[0]?.pauses ?? fileLoginPauses(loginPath, owner));
 	// a Pause an earlier run stored for a larger Usage reserve, or on paid overage this one may spend, does not hold this one
-	const lift = () => {
-		const { usageReserve, useOverage } = settings.inForce();
-		const store = { login, now: clock, say: runSay };
-		liftReserve(usageReserve, store);
-		liftOverage(useOverage, store);
-	};
+	const lift = () =>
+		liftPauses(pool.length > 1 ? pool.map((one) => one.pauses) : [login], settings.inForce(), {
+			now: clock,
+			say: runSay
+		});
 	lift();
 	const startAgain = (): string => {
 		if (watching) return 'nightjar --watch';
@@ -537,12 +588,13 @@ async function runBuild(
 		env: ready.env,
 		cwd: root,
 		account: ready.claudeAccount,
+		// also where one login of it is left to the run: signed in again, another is the pool's, not one to go on with by hand
+		...(asked === null ? {} : { pool: asked }),
 		now: clock,
 		how: { command: startAgain(), stopFirst: watching },
 		record: status.pausedOn
 	});
 	// The lines said beside a Pause: printed as they come, but on a terminal, where the block says them itself while --watch waits, and cuts a line said to its width: a run that ends on the Pause prints them once the block has stopped.
-	const afterBlock: string[] = [];
 	const pausedOn = async (held: LoginPause | null): Promise<readonly string[]> => {
 		const lines = await tellPause(held);
 		if (live === null) return lines;
@@ -557,26 +609,54 @@ async function runBuild(
 		lift();
 		status.settingsRead(shownSettings());
 	});
-	// A Session's cap counts as spent against dailyUsd from its start until it ends, so the Sessions in the other Slots, in any repo, cannot together pass the day's limit; one that does not fit beside them waits until one of them ends.
-	// Whether a Session may spend past the plan is settled as it starts, after any wait for room, and holds until it ends.
-	const spending: Session = heldSession(
+	// every login of the pool, a signed-out one too, may keep a Session this run resumes
+	const loginFolders = [
+		configFolder(ready.env),
+		...(ready.loginPool ?? []).map((login) => login.folder)
+	];
+	const onAnyLogin = resumedAcross(runSession, loginFolders);
+	// Whether a Session may spend past the plan is settled as it starts, after any wait for room, and holds until it ends. On a Login pool that takes no login being free too, so the pool settles it.
+	const spending =
+		(run: Session): Session =>
 		(req) =>
-			runSession(
-				settings.inForce().useOverage === true
-					? { ...req, useOverage: true, onOverage: status.overageRead }
-					: req
-			),
-		spend,
-		clock,
-		() => settings.inForce().dailyUsd
-	);
-	// With a Usage reserve, a window as full as 100 minus the reserve pauses the login until it resets, and no Session starts meanwhile.
-	const session = reservedSession(spending, {
-		reserve: () => settings.inForce().usageReserve,
-		login,
-		now: clock,
-		say: runSay
-	});
+			run(mayOverage() ? { ...req, useOverage: true, onOverage: status.overageRead } : req);
+	// A Session's cap counts as spent against dailyUsd from its start until it ends, so the Sessions in the other Slots, in any repo, cannot together pass the day's limit; one that does not fit beside them waits until one of them ends.
+	const capped = (run: Session): Session =>
+		heldSession(run, spend, clock, () => settings.inForce().dailyUsd);
+	// With a Usage reserve, a window as full as 100 minus the reserve pauses the login until it resets, and no Session starts on it meanwhile.
+	const reserved = (run: Session, of: LoginPauses): Session =>
+		reservedSession(run, {
+			reserve: () => settings.inForce().usageReserve,
+			login: of,
+			now: clock,
+			say: runSay
+		});
+	// On a Login pool the login is picked once the Session has its room, and its cap is held once, whichever logins it goes on with.
+	const single = reserved(capped(spending(onAnyLogin)), login);
+	const [only] = pool;
+	const session =
+		pool.length > 1
+			? capped(
+					pooledSession(
+						pool.map((one) => ({
+							login: one,
+							session: reserved(readingsFrom(onAnyLogin, one), one.pauses)
+						})),
+						{
+							signedOut,
+							now: clock,
+							pauseMs: () => pauseMsOf(settings.inForce()),
+							say: runSay,
+							resumable: (id) => transcriptOf(id, loginFolders) !== null,
+							useOverage: mayOverage,
+							onOverage: status.overageRead,
+							offOverage: status.overageEnded
+						}
+					)
+				)
+			: only === undefined
+				? single
+				: onlyLogin(single, only, signedOut);
 	// each repo's Base runs, held by the run for its whole life and shared by its Slots; dropped when it ends (docs/adr/0029)
 	const bases: BaseRuns[] = [];
 	// each repo's report Feature (docs/adr/0029), told of every Base run its store records
@@ -677,7 +757,7 @@ async function runBuild(
 			now: clock,
 			sleep: wait,
 			newId: () => randomUUID(),
-			sessionExists: (id) => sessionExists(id, ready.env),
+			sessionExists: (id) => transcriptOf(id, loginFolders) !== null,
 			say: runSay,
 			status,
 			// --watch tries a paused Feature again after the person's pause (PAUSE_MS by default), which its Status note gives as the time it is paused until
@@ -708,15 +788,45 @@ async function runBuild(
 	const spans = adapters.sibling !== undefined;
 	// the Features being built, so a fault that escapes every catch can still hand them back
 	const building = new Set<Named>();
+	// Hears the login each Session of one Slot's work starts on: status.json shows it, and a move is said and kept in the Feature's Logbook.
+	const followLogins = (work: RepoWork, feature: ItemId | null, say: Say) => {
+		const moved = loginMoves((session) => loginOfSession(ledgerPath(work.setup.root), session));
+		return (start: LoginStart) => {
+			const move = moved(start);
+			if (feature !== null) status.sessionOn(feature, start.session, start.login);
+			showPool();
+			if (move === null) return;
+			if (!start.said) say(moveLine(move, clock()));
+			if (feature === null) return;
+			const ticket = status.ticketOf(feature);
+			noteFor(
+				work.deps.logbook,
+				feature,
+				clock
+			)({
+				kind: 'loginMoved',
+				...move,
+				...(ticket === null ? {} : { ticket }),
+				session: start.session
+			});
+		};
+	};
 	// What one Slot's work in a repo runs on: its own say, the block of ports the Slot claimed, which its Sessions and commands see, and its own stop, which a Stop from the Fleet ends that Slot's work by and Ctrl-C ends every Slot's by.
 	const slotWork = (
 		work: RepoWork,
+		// null for an Exploration, which has no Logbook and no build in status.json
+		feature: ItemId | null,
 		say: Say,
 		portEnv: PortEnv | undefined,
 		signal: AbortSignal
 	): { deps: Deps; setup: Setup } => {
 		const deps = { ...work.deps, say, ...pausing() };
-		const own: Setup = { ...work.setup, signal, ...(portEnv === undefined ? {} : { portEnv }) };
+		const own: Setup = {
+			...work.setup,
+			signal,
+			...(portEnv === undefined ? {} : { portEnv }),
+			...(pool.length === 0 ? {} : { onLogin: followLogins(work, feature, say) })
+		};
 		return { deps: { ...deps, codingAgent: codingAgent(own, session) }, setup: own };
 	};
 	// A Stop from the Fleet (docs/adr/0021): each Slot's work has a stop of its own, by its Feature, which the page reaches through a request under the .factory/ of the repo the Build is in (src/stop-request.ts).
@@ -755,7 +865,7 @@ async function runBuild(
 		pullChecksPass(work.config.pullChecks, work.codeHost, (red, say, portEnv) => {
 			status.place(red.feature, work.root);
 			return inSlot(red.feature, (signal) => {
-				const slot = slotWork(work, say, portEnv, signal);
+				const slot = slotWork(work, red.feature, say, portEnv, signal);
 				return fixPullChecks(slot.deps, slot.setup, red);
 			});
 		})
@@ -764,7 +874,7 @@ async function runBuild(
 		conflictsPass(work.config.conflicts, work.codeHost, (conflicting, say, portEnv) => {
 			status.place(conflicting.feature, work.root);
 			return inSlot(conflicting.feature, (signal) => {
-				const slot = slotWork(work, say, portEnv, signal);
+				const slot = slotWork(work, conflicting.feature, say, portEnv, signal);
 				return fixConflicts(slot.deps, slot.setup, conflicting);
 			});
 		})
@@ -833,7 +943,7 @@ async function runBuild(
 				say(`${idMark(feature.id)} builds in ${work.name}`);
 			}
 			return await inSlot(feature.id, async (signal) => {
-				const slot = slotWork(work, say, portEnv, signal);
+				const slot = slotWork(work, feature.id, say, portEnv, signal);
 				const got = await buildFeature(slot.deps, slot.setup, feature.id, started);
 				// a Build a person stopped from the Fleet frees its Slot for the next Feature, as work that was never taken does
 				return got.kind === 'stopped' && signal.aborted && !stop.signal.aborted
@@ -902,7 +1012,7 @@ async function runBuild(
 			leavesRoom(limit, {
 				now: clock(),
 				dailyUsd: settings.inForce().dailyUsd,
-				useOverage: settings.inForce().useOverage === true,
+				useOverage: mayOverage(),
 				spend,
 				login,
 				lift
@@ -941,7 +1051,7 @@ async function runBuild(
 								{
 									// an Exploration runs in the Home repo, the one whose Tracker listed it
 									agent: codingAgent(
-										slotWork(repos.home, say, portEnv, stop.signal).setup,
+										slotWork(repos.home, null, say, portEnv, stop.signal).setup,
 										session
 									),
 									spend,
@@ -1025,7 +1135,9 @@ async function runBuild(
 				// what its work paused on, stored for the login's other runs; the build has said the Pause itself
 				const paused = async (pause: Pause) => {
 					const by = rememberPause(login, pause, clock(), runSay, pauseMsOf(ready.person));
-					if (isLoginLimit(pause.limit?.limit)) await sayPausedOn(by);
+					// a Login pool one of whose logins has freed since holds nobody
+					if (isLoginLimit(pause.limit?.limit) && (by !== null || login.pooled !== true))
+						await sayPausedOn(by);
 				};
 				// what an earlier run on this machine left Stranded is taken in first; then a Feature with a red draft is fixed, not built: it holds no Go by now
 				const fixed = await fixNamed(queueDeps, args.feature, lease?.env);

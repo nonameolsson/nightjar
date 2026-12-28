@@ -126,6 +126,16 @@ describe('the warning on profiles that share an account', () => {
 		expect(warnings[1]).toContain('the profiles a and d are signed in');
 	});
 
+	it('is left to the Login pool where all of them are in it, and given where one is not', () => {
+		const profiles = [
+			profile('a', known('ann@x.io', 'Acme')),
+			profile('b', known('ann@x.io', 'Acme'))
+		];
+		const pooled = profiles.map((p) => p.folder);
+		expect(sharedWarnings(profiles, new Set(pooled))).toEqual([]);
+		expect(sharedWarnings(profiles, new Set(pooled.slice(1)))).toHaveLength(1);
+	});
+
 	it('is not given for one email in two organizations, or for accounts that are not known', () => {
 		expect(
 			sharedWarnings([
@@ -214,6 +224,32 @@ describe('what a run finds and says as a Pause begins', () => {
 		expect(lines).toHaveLength(3);
 		// whose limit it is was recorded before any claude was asked
 		expect(recorded[0]).toEqual({ account: { kind: 'known', ...ACME } });
+	});
+
+	it('offers no login of the Login pool, on a Pause that is the whole pool’s', async () => {
+		const work = addProfile(m, 'work', GLOBEX);
+		const other = addProfile(m, 'other', ACME);
+		addProfile(m, 'personal', HOME);
+		const lines = await pauseTeller({
+			env: m.env,
+			cwd: m.root,
+			account: { kind: 'known', ...ACME },
+			pool: [
+				{ folder: other, account: { kind: 'known', ...ACME } },
+				{ folder: work, account: { kind: 'known', ...GLOBEX } }
+			],
+			now: () => now,
+			how: { command: 'nightjar --watch', stopFirst: true },
+			record: (whose) => recorded.push(whose)
+		})({
+			...pause(owner(GLOBEX)),
+			logins: ['other', 'work'].map((name) => ({ name, limit: 'usage', window: 'weekly', until }))
+		});
+		expect(offered()).toEqual([['personal', null]]);
+		expect(recorded.at(-1)?.pool).toBe(true);
+		expect(lines[0]).toMatch(
+			/^These are the limits of every login in your Login pool\. To go on now/
+		);
 	});
 
 	it('takes a Pause another account left in a profile’s folder for none of its own', async () => {

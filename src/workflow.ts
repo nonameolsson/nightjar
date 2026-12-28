@@ -259,6 +259,8 @@ export interface FixEnd {
 	// how many Quick rounds began on the piece of work in all, which a cut Session's note keeps; left out by a stand-in that does not count them
 	readonly quickRounds?: number;
 	readonly halt?: Halt;
+	// the check is still red as a fix round's Session could not be resumed: no later round can run in it
+	readonly notResumed?: true;
 	// the limit that ended the rounds with the check still red; left out when a round gave up or a deadline ended them, and where the check was green or could not run
 	readonly stop?: FixStop;
 	// the failing tests the check showed that its re-run on the same commit did not: no fix round ran for them
@@ -345,6 +347,8 @@ export interface StepsRun {
 	readonly heldStep?: () => string | null;
 	// that Step's kept Session and the round it was cut in, taken as the Step starts: it goes on in place of a new Session; null when none is kept for `key`
 	readonly resume?: (key: string) => Promise<StepCut | null>;
+	// puts what that Session left onto an attempt branch when it could not be resumed; the Step then starts again in a new one
+	readonly notResumed?: (session: string) => Promise<void>;
 	// keeps a Step's Session the usage limit cut off in `round`, with the work it left in the worktree, for the next build to resume
 	readonly keep?: (key: string, after: ItemId | null, cut: StepCut) => Promise<void>;
 }
@@ -627,7 +631,16 @@ export class WorkflowRun {
 					return halt;
 				}
 				case 'failed':
-					return giveUp(got.why);
+					// a later round's Session has the rounds before it to keep, so only the first starts again
+					if (
+						(cut === null && round > 1) ||
+						got.notResumed !== true ||
+						run.notResumed === undefined
+					)
+						return giveUp(got.why);
+					await run.notResumed(sessionId);
+					// the kept Session is dropped, so `resume` gives none this time
+					return this.runStep(step, ticket);
 				case 'blocked':
 					return giveUp(`it reported itself blocked${got.blocker ? `: ${got.blocker}` : ''}`);
 				case 'done':

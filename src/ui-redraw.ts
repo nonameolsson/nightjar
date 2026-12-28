@@ -5,7 +5,7 @@ import type { Env } from './git.js';
 import { logsPath } from './coding-agent.js';
 import { CONFIG_FILE } from './config.js';
 import { logbookFolder } from './logbook.js';
-import { readerPausePath, readLoginPause } from './login-pause.js';
+import { pauseHeld } from './login-pause.js';
 import { personConfigPath } from './person-config.js';
 import { buildsOf, readStatus, statusPath } from './status.js';
 
@@ -104,6 +104,7 @@ export function pageMark(
 		const factory = join(root, '.factory');
 		const status = readStatus(statusPath(root));
 		const slots = status === null ? [] : buildsOf(status);
+		const going = status !== null && o.alive(status.pid) && status.doing.kind !== 'off';
 		parts.push(
 			fileMark(join(root, CONFIG_FILE)),
 			...namesIn(factory)
@@ -113,7 +114,7 @@ export function pageMark(
 			// a followed Session, in a repo whose .factory/ has no file watch
 			...slots.map((slot) => fileMark(join(logsPath(root), `${String(slot.session)}.jsonl`))),
 			String(status !== null && o.alive(status.pid)),
-			String(readLoginPause(status?.login ?? readerPausePath(o.env), o.now) !== null)
+			String(pauseHeld(status, going, o.env, o.now) !== null)
 		);
 	}
 	return parts.join('\n');

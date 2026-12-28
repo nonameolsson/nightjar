@@ -186,6 +186,22 @@ describe('StatusFile', () => {
 		expect(readStatus(path)?.useOverage).toBe(true);
 	});
 
+	it('says no more that the run spends past the plan once none of its Sessions does, before the window resets', () => {
+		const path = join(dir, 'status.json');
+		const status = new StatusFile({
+			path,
+			spend,
+			now: () => at,
+			pid: 42,
+			dailyUsd: 60,
+			useOverage: true
+		});
+		status.overageRead({ window: 'fiveHour', fill: 100, resetsAt: at.getTime() / 1000 + 3600 });
+		status.overageEnded();
+		expect(readStatus(path)).not.toHaveProperty('spendingOverage');
+		expect(readStatus(path)?.useOverage).toBe(true);
+	});
+
 	it('writes no useOverage for a run that may not spend past the plan, and drops a reading a run that may not left in the file', () => {
 		const path = join(dir, 'status.json');
 		const allowed = new StatusFile({
@@ -236,7 +252,11 @@ describe('StatusFile', () => {
 	it('writes the flags the run was started with and what it took only then, and keeps both on every rewrite', () => {
 		const path = join(dir, 'status.json');
 		const flags = { parallel: 3, poll: 45, profile: 'work' };
-		const startedWith = { assignee: 'ann', app: { id: 1, keyFile: '/home/ann/app.pem' } };
+		const startedWith = {
+			assignee: 'ann',
+			profiles: ['work', 'default'],
+			app: { id: 1, keyFile: '/home/ann/app.pem' }
+		};
 		const factoryAtStart = { check: 'npm test', publish: false, allowedCommands: ['npm test'] };
 		const status = new StatusFile({
 			path,
@@ -251,6 +271,16 @@ describe('StatusFile', () => {
 		status.settingsRead({ dailyUsd: 80 });
 		status.doing({ kind: 'off' });
 		expect(readStatus(path)).toMatchObject({ flags, startedWith, factoryAtStart });
+	});
+
+	it('reads a Login pool a run started with that is no list of names as none, and keeps the rest', () => {
+		const path = join(dir, 'status.json');
+		file(path).doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		const raw = z.record(z.string(), z.unknown()).parse(JSON.parse(readFileSync(path, 'utf8')));
+		for (const profiles of ['work', [7]]) {
+			writeFileSync(path, JSON.stringify({ ...raw, startedWith: { assignee: 'ann', profiles } }));
+			expect(readStatus(path)?.startedWith).toEqual({ assignee: 'ann' });
+		}
 	});
 
 	it('reads a file without the flags and what a run started with as before', () => {
@@ -801,6 +831,82 @@ describe('StatusFile', () => {
 					readAt: new Date(at.getTime() + 120_000).toISOString()
 				}
 			]);
+		});
+
+		it('keeps the reading of each login of a Login pool apart, and drops one of a login the next run is not on', () => {
+			const path = join(dir, 'status.json');
+			const account = { kind: 'unknown' } as const;
+			const pool = [
+				{ name: 'work', paths: ['/w'], account },
+				{ name: 'home', paths: ['/h'], account }
+			];
+			const o = { path, spend, now: () => at, pid: 42, dailyUsd: 60, login: '/w' };
+			const resetsAt = (at.getTime() + 2 * 3_600_000) / 1000;
+			const read = (login: string, loginName: string, fill: number) =>
+				({ window: 'fiveHour', fill, resetsAt, login, loginName }) as const;
+			const status = new StatusFile({ ...o, pool });
+			status.limitRead(read('/w', 'work', 80));
+			status.limitRead(read('/h', 'home', 75));
+			status.limitRead(read('/w', 'work', 90));
+			const fills = () => readStatus(path)?.warnings?.map((w) => [w.login, w.loginName, w.fill]);
+			expect(fills()).toEqual([
+				['/h', 'home', 75],
+				['/w', 'work', 90]
+			]);
+			expect(readStatus(path)?.pool).toEqual(pool);
+			// a login the run found signed out is marked, on every rewrite after it too
+			const skips = pool.map((l) => (l.name === 'work' ? { ...l, signedOut: true } : l));
+			status.poolRead(skips);
+			status.doing({ kind: 'off' });
+			expect(readStatus(path)?.pool).toEqual(skips);
+			// a restarted run on the pool keeps both, one on a single login its own alone
+			new StatusFile({ ...o, pool }).doing({ kind: 'off' });
+			expect(fills()).toHaveLength(2);
+			new StatusFile({ ...o, login: '/h' }).doing({ kind: 'off' });
+			expect(fills()).toEqual([['/h', 'home', 75]]);
+			expect(readStatus(path)).not.toHaveProperty('pool');
+		});
+
+		it('gives each login of the pool its Pause until that ends, and each running Session its login', () => {
+			const path = join(dir, 'status.json');
+			const account = { kind: 'unknown' } as const;
+			let now = at;
+			const status = new StatusFile({ path, spend, now: () => now, pid: 42, dailyUsd: 60 });
+			const until = new Date(at.getTime() + 3_600_000).toISOString();
+			const pause = { limit: 'usage', window: 'fiveHour', until } as const;
+			status.poolRead([
+				{ name: 'work', paths: ['/w'], account, pause },
+				{ name: 'home', paths: ['/h'], account, pause: null }
+			]);
+			const build = (feature: string, session: string) =>
+				status.doing({
+					kind: 'building',
+					feature,
+					ticket: null,
+					step: 'review',
+					round: null,
+					rounds: null,
+					session,
+					startedAt: at.toISOString()
+				});
+			build('1', 'a');
+			build('2', 'b');
+			status.sessionOn('1', 'a', 'work');
+			status.sessionOn('2', 'b', 'work');
+			status.sessionOn('1', 'a', 'home');
+			const read = () => readStatus(path);
+			expect(read()?.pool?.map((l) => l.pause)).toEqual([pause, null]);
+			expect(read()?.builds?.map((b) => b.login)).toEqual(['home', 'work']);
+			expect(read()?.doing).toMatchObject({ feature: '1', login: 'home' });
+			// a Session that has not started on a login names none
+			build('1', 'c');
+			expect(read()?.builds?.[0]).not.toHaveProperty('login');
+			status.finished('2');
+			build('2', 'b');
+			expect(read()?.builds?.[1]).not.toHaveProperty('login');
+			now = new Date(at.getTime() + 3_600_001);
+			status.unpaused();
+			expect(read()?.pool?.map((l) => l.pause)).toEqual([null, null]);
 		});
 
 		it('carries a warning to the next run, and drops it once its window has reset', () => {

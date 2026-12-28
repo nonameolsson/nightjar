@@ -242,12 +242,13 @@ function pauseOfLogin(stored: LoginPause, now: Date): Pause {
 			window: stored.window,
 			fill: stored.fill,
 			...(stored.reserve === undefined ? {} : { reserve: stored.reserve }),
-			...(stored.overageUsedUp === true ? { overageUsedUp: true } : {})
+			...(stored.overageUsedUp === true ? { overageUsedUp: true } : {}),
+			...(stored.logins === undefined ? {} : { logins: stored.logins })
 		}
 	};
 }
 
-// Stores a Pause that belongs to the Claude login, so every run and page on it sees it; a Pause on the daily limit, or on no limit, is the repo's or the run's and stays out. A Pause on the Usage reserve comes from a stored one that refused the run a Session (src/reserve.ts), which may be another account's: that one stays as it is, and is given back. Null for a limit the run reached itself. A store that fails is said and the run goes on.
+// Stores a Pause that belongs to the Claude login, so every run and page on it sees it; a Pause on the daily limit, or on no limit, is the repo's or the run's and stays out. A Pause on the Usage reserve comes from a stored one that refused the run a Session (src/reserve.ts), which may be another account's: that one stays as it is, and is given back. Null for a limit the run reached itself. A store that fails is said and the run goes on. On a Login pool each login's own was stored as its Session reached the limit (src/pool-session.ts), so nothing is stored here, and the pool's Pause is given back, null once one of its logins is free.
 export function rememberPause(
 	login: LoginPauses | undefined,
 	paused: Pause,
@@ -258,6 +259,7 @@ export function rememberPause(
 	if (login === undefined) return null;
 	const stored = loginPauseOf(paused, now, pauseMs);
 	if (stored === null) return null;
+	if (login.pooled === true) return login.read(now);
 	const held = stored.limit === 'reserve' ? login.read(now) : null;
 	if (held?.limit === 'reserve') return held;
 	try {
@@ -1677,7 +1679,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 									paused: {
 										why: end.paused,
 										...(end.resetsAt === undefined ? {} : { resetsAt: end.resetsAt }),
-										...(end.limit === undefined ? {} : { limit: end.limit })
+										...(end.limit === undefined ? {} : { limit: end.limit }),
+										...(end.signedOut === true ? { signedOut: end.signedOut } : {})
 									}
 								})
 					};
@@ -1902,6 +1905,12 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 				if (end.paused !== undefined) {
 					// --once ends on a pause; --watch pauses every Slot, the running ones finishing
 					const held = rememberPause(deps.login, end.paused, deps.now(), deps.say, deps.pauseMs);
+					const onLogin = isLoginLimit(end.paused.limit?.limit);
+					// on a Login pool, as its logins stand now: one of them may have freed while the work ended
+					const pool =
+						onLogin && deps.login?.pooled === true
+							? { hold: loginHold(deps.login, deps.now()) }
+							: null;
 					if (end.paused.rateLimit === true) {
 						// nothing is written while the limit holds; --once waits it out too, so the Feature is not left with working
 						owed.set(work.feature, {
@@ -1912,13 +1921,22 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 						pauseAll(end.paused);
 					} else if (once) takesMore = false;
 					else if (end.paused.signedOut === true) {
-						// the Sessions' login failed: every Session would fail the same way, so --watch ends, the Go back on the Feature
+						// the Sessions' login failed, or on a Login pool every login of it: every Session would fail the same way, so --watch ends, the Go back on the Feature
 						run.ends ??= end.paused.why;
+					} else if (pool?.hold === null) {
+						// a login is free: the work keeps its Go, and the next tick takes it again
+						if (run.pausing === null) deps.status.unpaused?.();
 					} else {
 						if (end.explored !== true) await tellPaused(work.feature, end.paused);
-						pauseAll(end.paused);
+						const { work: kept } = end.paused;
+						if (pool === null) pauseAll(end.paused);
+						else
+							pauseAll(
+								{ ...pool.hold.pause, ...(kept === undefined ? {} : { work: kept }) },
+								pool.hold.waitMs
+							);
 					}
-					if (isLoginLimit(end.paused.limit?.limit)) tellAccount(held);
+					if (onLogin && pool?.hold !== null) tellAccount(held);
 				}
 				if (end.built !== undefined) {
 					const rest = queued.filter((f) => !running.has(f.id));

@@ -15,8 +15,21 @@ import { defined } from './fakes/defined.js';
 import { memorySpend } from './fakes/spend.js';
 
 type Answer =
-	| { kind: 'done'; sessionId: string; costUsd: number; models?: readonly ModelUsage[] }
-	| { kind: 'failed'; why: string; failure: Failure; sessionId: string; costUsd: number }
+	| {
+			kind: 'done';
+			sessionId: string;
+			costUsd: number;
+			models?: readonly ModelUsage[];
+			login?: string;
+	  }
+	| {
+			kind: 'failed';
+			why: string;
+			failure: Failure;
+			notResumed?: true;
+			sessionId: string;
+			costUsd: number;
+	  }
 	| { kind: 'paused'; why: string; resetsAt?: number; sessionId: string; costUsd: number }
 	| { kind: 'aborted'; sessionId: string; costUsd: number };
 
@@ -36,6 +49,17 @@ type Scripted = (t: Try) => Answer;
 const failed =
 	(failure: Failure, why = 'overloaded', costUsd = 1): Scripted =>
 	(t) => ({ kind: 'failed', why, failure, sessionId: t.sessionId, costUsd });
+// a Session that moved to the next login of the Login pool, where Claude Code refused to resume it
+const lost =
+	(costUsd = 1): Scripted =>
+	(t) => ({
+		kind: 'failed',
+		why: 'No conversation found',
+		failure: 'lasting',
+		notResumed: true,
+		sessionId: t.sessionId,
+		costUsd
+	});
 const done: Scripted = (t) => ({
 	kind: 'done',
 	sessionId: t.sessionId,
@@ -50,10 +74,13 @@ function bench(
 	over: Partial<Pick<SessionWork<Answer>, 'usd' | 'deadline' | 'start' | 'reset'>> & {
 		stopInWait?: boolean;
 		refused?: Answer['kind'];
+		// false for work that starts again by its caller's hand
+		again?: boolean;
 	} = {}
 ) {
 	let clock = T0;
 	let ids = 0;
+	const kept: string[] = [];
 	const waits: number[] = [];
 	const tries: Try[] = [];
 	const reverts: string[] = [];
@@ -113,10 +140,18 @@ function bench(
 				log: (entry) => lines.push(entry),
 				retrying: (attempt) => {
 					retrying.push(attempt);
-				}
+				},
+				...(over.again === false
+					? {}
+					: {
+							// what the Session left is kept before the worktree goes back
+							again: (id: string) => {
+								kept.push(`${id}, ${String(reverts.length)} reverts`);
+							}
+						})
 			}
 		);
-	return { run, waits, tries, reverts, restores, lines, said, building, retrying };
+	return { run, waits, tries, reverts, restores, lines, said, building, retrying, kept };
 }
 
 describe('runSession', () => {
@@ -134,6 +169,15 @@ describe('runSession', () => {
 			[2, 14],
 			[3, 13]
 		]);
+	});
+
+	it('names on its ledger line the login of the pool the Session ran on, and none without a pool', async () => {
+		const pooled = bench([(t) => ({ ...done(t), login: 'home' })]);
+		await pooled.run();
+		expect(pooled.lines.map((l) => l.login)).toEqual(['home']);
+		const alone = bench([done]);
+		await alone.run();
+		expect(alone.lines[0]).not.toHaveProperty('login');
 	});
 
 	it('ends on the third Passing fault, naming each Try', async () => {
@@ -282,6 +326,50 @@ describe('runSession', () => {
 		expect(b.tries.map((t) => t.sessionId)).toEqual(['built-1', 'built-1']);
 		expect(ran.sessionId).toBe('built-1');
 		expect(b.said).toEqual(['#2: overloaded; retrying after a passing fault, try 2 of 3']);
+	});
+
+	it('starts the work again at once in a new Session when its new one could not be resumed on another login, spending no Try', async () => {
+		const start: Start = { kind: 'fresh', first: 'named-1' };
+		const b = bench([lost(), failed('passing'), failed('passing'), done], { start });
+		const ran = await b.run();
+		expect(ran).toMatchObject({ answer: { kind: 'done' }, sessionId: 's-3', usd: 5 });
+		expect(b.tries.map((t) => [t.sessionId, t.attempt, t.budgetUsd])).toEqual([
+			['named-1', 1, 15],
+			['s-1', 1, 14],
+			['s-2', 2, 13],
+			['s-3', 3, 12]
+		]);
+		expect(b.waits).toEqual([30_000, 120_000]);
+		expect(b.kept).toEqual(['named-1, 0 reverts']);
+		expect(b.reverts[0]).toBe('c0 after 1');
+		expect(b.lines[0]).toMatchObject({
+			session: 'named-1',
+			outcome: 'failed, tried again: No conversation found'
+		});
+		expect(b.said[0]).toBe(
+			'#2: Session named-1 was not resumed: Claude Code could not resume it, starting a new one'
+		);
+	});
+
+	it('starts it again once only: a second Session lost so is the failure', async () => {
+		const b = bench([lost(), lost()]);
+		const ran = await b.run();
+		expect(ran.answer).toMatchObject({ kind: 'failed', notResumed: true });
+		expect(b.tries).toHaveLength(2);
+		expect(b.kept).toHaveLength(1);
+	});
+
+	it.each([
+		['the work resumes a Session', { start: { kind: 'resume', sessionId: 'built-1' } }],
+		['its caller starts it again', { again: false }],
+		['the money left has no room for another', { usd: 1.5 }],
+		['no minutes are left', { deadline: T0 + 60_000 }]
+	] as const)('hands a Session that was not resumed back when %s', async (_name, over) => {
+		const b = bench([lost()], over);
+		const ran = await b.run();
+		expect(ran.answer).toMatchObject({ kind: 'failed', notResumed: true });
+		expect(b.tries).toHaveLength(1);
+		expect(b.kept).toEqual([]);
 	});
 
 	it('ends as stopped by a person on a Stop during the wait, with no further Try', async () => {

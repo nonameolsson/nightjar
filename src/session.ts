@@ -1,11 +1,18 @@
 // One headless `claude -p` session, run restricted on Nightjar's own settings; every line it prints is kept in its Transcript.
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { configFolder } from './account.js';
 import type { Env } from './git.js';
-import { limitEvent, type LimitReading, type PauseWindow, type WindowReading } from './limit.js';
+import {
+	limitEvent,
+	type LimitReading,
+	type PausedLogin,
+	type PauseWindow,
+	type WindowReading
+} from './limit.js';
+import type { LoginStart } from './login-moves.js';
 import { call } from './session-render.js';
 import { withoutSecrets } from './say.js';
 import type { Spend } from './spend.js';
@@ -24,6 +31,8 @@ export interface SessionRequest {
 	// the id of a new session, or the one a fix round resumes
 	readonly sessionId: string;
 	readonly resume?: string;
+	// the absolute path of the resumed Session's transcript, where the login that runs it is not the one that keeps it
+	readonly transcript?: string;
 	readonly model?: string;
 	readonly effort?: string;
 	// plugin directories (absolute) to load; --restricted leaves the repo's own skills out
@@ -41,6 +50,8 @@ export interface SessionRequest {
 	readonly useOverage?: boolean;
 	// called with the reading of each limit event that says the Session spends past the plan, when `useOverage` lets it
 	readonly onOverage?: (reading: LimitReading) => void;
+	// called on a Login pool as the Session starts on a login, again for each it goes on with
+	readonly onLogin?: (start: LoginStart) => void;
 }
 
 // Why a Session failed: `passing` may go away on its own, `budget` is its budget or time limit, `lasting` is anything else.
@@ -49,6 +60,7 @@ export type Failure = 'passing' | 'budget' | 'lasting';
 // `models`: what each model did, when the `result` line said; absent otherwise
 // `refused`: each tool call the Session's settings refused, as one line (`Bash: npm test`), in order; absent when none was
 // `effort`: the effort it was started with, or `default` when none was named and Claude Code chose; absent from a stand-in that does not say
+// `notResumed`: the run was to resume a Session and ended, on no Passing fault, before the agent said anything, so the Session cannot be resumed
 export type Settled =
 	| {
 			readonly kind: 'done';
@@ -66,6 +78,7 @@ export type Settled =
 			readonly effort?: string;
 			readonly why: string;
 			readonly failure: Failure;
+			readonly notResumed?: true;
 	  }
 	| { readonly kind: 'api-key' }
 	// the limit rejected it: which, the window and its fill where the event said, and when it resets (epoch seconds) where it said; `reserve` is the Usage reserve held, where the Session never started because the person's reserve was reached
@@ -78,13 +91,20 @@ export type Settled =
 			readonly reserve?: number;
 			// true where paid overage itself is used up or refused (a rejected `rateLimitType` `overage`), which `useOverage` cannot go past
 			readonly overageUsedUp?: true;
+			// where every login of the run's Login pool holds a Pause: each login's own (docs/adr/0076); `resetsAt` is then when the first of them ends
+			readonly logins?: readonly PausedLogin[];
+			// true where they all did before the Session started, so it cut nothing off
+			readonly refused?: true;
+			// true where its login signed out while the others all held a Pause, so it was cut off and its work is kept, whichever limit it names
+			readonly cutOff?: true;
 	  }
-	// Claude Code's login failed to authenticate: expired, signed out, or a token the API refused
-	| { readonly kind: 'signed-out' }
+	// Claude Code's login failed to authenticate: expired, signed out, or a token the API refused; `logins` on a run on a Login pool, whose every login is then signed out: each by its entry
+	| { readonly kind: 'signed-out'; readonly logins?: readonly string[] }
 	// it never started: the day's spend reached the limit while it waited for room beside the Sessions running in other Slots, or a person stopped the run
 	| { readonly kind: 'day-over'; readonly why: string };
 
-export type SessionResult = Settled & { readonly sessionId: string };
+// `login`: the login of the run's Login pool it ran on last, by its entry; absent without a pool, and where it never started
+export type SessionResult = Settled & { readonly sessionId: string; readonly login?: string };
 
 export type Session = (req: SessionRequest) => Promise<SessionResult>;
 
@@ -143,28 +163,42 @@ export function sessionArgs(req: SessionRequest): string[] {
 		req.budgetUsd.toFixed(2)
 	];
 	for (const plugin of req.plugins ?? []) args.push('--plugin-dir', plugin);
-	if (req.resume) args.push('--resume', req.resume);
+	if (req.resume) args.push('--resume', req.transcript ?? req.resume);
 	else args.push('--session-id', req.sessionId);
 	if (req.model) args.push('--model', req.model);
 	if (req.effort) args.push('--effort', req.effort);
 	return args;
 }
 
-// Whether Claude Code keeps a Session of this id on this machine, which `--resume` needs. The id comes from a commit trailer, so only a plain one is looked up.
-export function sessionExists(
-	id: string,
-	env: Env = process.env,
-	home: string = homedir()
-): boolean {
-	if (!/^[\w-]+$/.test(id)) return false;
-	const projects = join(env.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), 'projects');
-	try {
-		return readdirSync(projects, { withFileTypes: true }).some(
-			(d) => d.isDirectory() && existsSync(join(projects, d.name, `${id}.jsonl`))
-		);
-	} catch {
-		return false;
+// The file Claude Code keeps the Session `id` in, under the first of the config folders `folders` that has it; null when none does, and the Session cannot be resumed on this machine. The id comes from a commit trailer, so only a plain one is looked up.
+export function transcriptOf(id: string, folders: readonly string[]): string | null {
+	if (!/^[\w-]+$/.test(id)) return null;
+	for (const folder of folders) {
+		const projects = join(folder, 'projects');
+		try {
+			const held = readdirSync(projects, { withFileTypes: true }).find(
+				(d) => d.isDirectory() && existsSync(join(projects, d.name, `${id}.jsonl`))
+			);
+			if (held !== undefined) return join(projects, held.name, `${id}.jsonl`);
+		} catch {
+			// a login that has run no Session has no such folder
+		}
 	}
+	return null;
+}
+
+// What `--resume` takes for the Session `id` on the login of the config folder `own`: the id where that login keeps the Session, else its transcript's path in one of `folders`, as Claude Code finds an id only in its own folder and goes on writing in the file it was given; null when no folder has it.
+export function resumeName(id: string, own: string, folders: readonly string[]): string | null {
+	return transcriptOf(id, [own]) === null ? transcriptOf(id, folders) : id;
+}
+
+// A Session that resumes one another login started by its transcript's path, looked up in `folders` as it starts, by the login its own environment names; one no folder has is asked for by its id, which Claude Code refuses.
+export function resumedAcross(run: Session, folders: readonly string[]): Session {
+	return (req) => {
+		if (req.resume === undefined) return run(req);
+		const name = resumeName(req.resume, configFolder(req.env), folders);
+		return run(name === null || name === req.resume ? req : { ...req, transcript: name });
+	};
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -254,7 +288,26 @@ function usedSince(models: readonly ModelUsage[], before: readonly ModelUsage[])
 	});
 }
 
-// What this run of the Session spent, by its `result` line. A run that resumes a Session (`before` given) reports in `total_cost_usd` and `modelUsage` the whole Session's spend so far, its earlier runs' too: its own is `model_usage_since_last_result`, where Claude Code gives it, else the whole less what the Session had spent `before`. A total below `before` is the run's own already, from a Claude Code that did not carry the Session's cost over.
+// Whether a resumed run's figures hold what the Session had spent `before`: neither its total nor a model's tokens are below it. Another login, or an older Claude Code, may not carry the Session's cost over.
+const carries = (
+	total: number,
+	models: readonly ModelUsage[] | undefined,
+	before: SpentBefore
+): boolean =>
+	total >= before.costUsd &&
+	(models === undefined ||
+		before.models.every((was) => {
+			const now = models.find((m) => m.model === was.model);
+			return (
+				now !== undefined &&
+				now.inputTokens >= was.inputTokens &&
+				now.outputTokens >= was.outputTokens &&
+				now.cacheReadTokens >= was.cacheReadTokens &&
+				now.cacheWriteTokens >= was.cacheWriteTokens
+			);
+		}));
+
+// What this run of the Session spent, by its `result` line. A run that resumes a Session (`before` given) reports in `total_cost_usd` and `modelUsage` the whole Session's spend so far, its earlier runs' too: its own is `model_usage_since_last_result`, where Claude Code gives it, else the whole less what the Session had spent `before`. Figures that do not hold `before` are the run's own already.
 export function ownSpend(
 	line: Record<string, unknown>,
 	before: SpentBefore | undefined
@@ -267,7 +320,7 @@ export function ownSpend(
 	if (since !== undefined) {
 		return { costUsd: tidy(since.reduce((sum, m) => sum + m.costUsd, 0)), models: since };
 	}
-	if (total < before.costUsd) return reported;
+	if (!carries(total, models, before)) return reported;
 	const own = models === undefined ? [] : usedSince(models, before.models);
 	return {
 		costUsd: minus(total, before.costUsd),
@@ -412,6 +465,13 @@ export function overageOf(line: unknown): LimitReading | null {
 
 const TAIL = 2000;
 
+// Whether a line is the agent's own words or Tool call: Claude Code also writes an `assistant` line of its own for an API error, with an `error` or the model `<synthetic>`.
+const isAgents = (line: unknown): boolean =>
+	isObject(line) &&
+	line.type === 'assistant' &&
+	line.error === undefined &&
+	!(isObject(line.message) && line.message.model === '<synthetic>');
+
 // The effort a ledger line names for a Session started with none: Claude Code's own default for the model.
 export const DEFAULT_EFFORT = 'default';
 
@@ -450,6 +510,7 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 		let stderr = '';
 		let settled: Settled | null = null;
 		let finished = false;
+		let spoke = false;
 		const end = (outcome: Settled) => {
 			if (finished) return;
 			finished = true;
@@ -491,6 +552,7 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 			} catch {
 				return;
 			}
+			spoke ||= isAgents(line);
 			for (const warned of warningsOf(line)) req.onLimit?.(warned);
 			for (const read of readingsOf(line)) req.onReading?.(read);
 			if (req.useOverage === true) {
@@ -528,15 +590,22 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 				end({ kind: 'signed-out' });
 				return;
 			}
-			const last = stderr.trim().split('\n').pop() ?? '';
-			end(
-				settled ?? {
-					kind: 'stopped',
-					costUsd: 0,
-					why: `claude exited with code ${String(code)} and no result${last ? `: ${last}` : ''}`,
-					failure: PASSING_LINE.test(last) ? 'passing' : 'lasting'
-				}
-			);
+			let last = stderr.trim().split('\n').pop() ?? '';
+			// a path that holds a number such as 512 would read as a 5xx error
+			if (req.transcript !== undefined && req.resume !== undefined)
+				last = last.replaceAll(req.transcript, req.resume);
+			const outcome: Settled = settled ?? {
+				kind: 'stopped',
+				costUsd: 0,
+				why: `claude exited with code ${String(code)} and no result${last ? `: ${last}` : ''}`,
+				failure: PASSING_LINE.test(last) ? 'passing' : 'lasting'
+			};
+			const refused =
+				req.resume !== undefined &&
+				!spoke &&
+				outcome.kind === 'stopped' &&
+				outcome.failure === 'lasting';
+			end(refused ? { ...outcome, notResumed: true } : outcome);
 		});
 	});
 }

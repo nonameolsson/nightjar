@@ -52,10 +52,11 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 ## Sessions and money
 
 - `src/session-runner.ts` runs one piece of work's Session, with another Try after a passing fault. Everything that starts a Session in a build goes through it.
-- `src/session.ts` is one headless `claude -p`. A resumed Session reports its whole cost, so this module works out the run's own. `src/session-cap.ts` says what each kind may cost.
+- `src/session.ts` is one headless `claude -p`. A resumed Session reports its whole cost, so this module works out the run's own. It finds a Session in the folder of any login of the Login pool, and resumes one another login started by its transcript's path. `src/session-cap.ts` says what each kind may cost.
 - `src/prompt.ts` holds the prompts and answer schemas. `src/answer-limits.ts` puts a schema's length limits into words, as Claude Code ends a Session whose answer stays too long.
 - `src/spend.ts` holds a reservation for each running Session's cap, so two Slots never spend the same dollars. `src/ledger.ts` writes the ledger, and `src/ledger-repair.ts` mends one from an old version.
 - `src/limit.ts` reads usage limits and words a Pause. `src/login-pause.ts` shares it between runs on one Claude account and holds the rule for whose Pause holds a run, `src/pause-account.ts` words whose limit it is and how to go on with another account, for this machine only, `src/cut.ts` lets the next build resume the Session it cut off, and `src/reserve.ts` keeps the person's share. ADR 0019, ADR 0075.
+- `src/pool-session.ts` runs each Session of a run on a Login pool. It picks the first login no Pause holds, stores the Pause of one that reaches a limit, and goes on with the same Session on the next. One that fails to authenticate it skips for the rest of the run, which ends once all have. Once none is free it lets one spend paid overage, where `useOverage` is on, and else the run pauses. `src/login-moves.ts` tells when a Session starts on another login than the work's last, and why, for the terminal and the Logbook. ADR 0076.
 - `src/fault.ts` names where a fault stopped a build. `src/rate-limit.ts`, `src/secret-refused.ts` and `src/passing-fault.ts` are the errors an Adapter throws for the build to tell apart.
 - `plugin/nightjar-session/` holds Nightjar's own Helpers. Working Sessions load it, then the repo's `plugins`. The reading ones, such as the Review and the Preflight, load none. ADR 0018.
 
@@ -99,7 +100,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 - `src/skill-copies.ts` copies the plugin's skills into a repo's `.claude/skills`. `src/stamp.ts` is the release and hash that each copy, and the agent section, records.
 - `src/upgrade-command.ts` is `nightjar upgrade`: it brings untouched copies up to the running release.
 - `src/doctor.ts` runs the checks that `src/checks.ts` lists, in order. A build runs the same ones and stops at the first that fails. `src/sandbox.ts` tells whether the machine can sandbox. `src/guardrails.ts` reads what the repo's check runs, so `doctor` can warn when it verifies little.
-- `src/account.ts` reads which Claude account a login is, and `src/profiles.ts` asks each profile on the machine for its own, for `doctor`, the start of a run and a Pause on the login's limit. It asks only a folder Claude was started with, as asking writes files there.
+- `src/account.ts` reads which Claude account a login is, and `src/profiles.ts` asks each profile on the machine for its own, for `doctor`, the start of a run and a Pause on the login's limit. It asks only a folder Claude was started with, as asking writes files there. `src/login-pool.ts` asks each login of the person's Login pool, tells which are one account, and picks the first that is signed in for the checks before a run.
 - `src/explore.ts` is an Exploration. It works in a worktree thrown away afterwards, and pushes nothing. ADR 0033.
 - `src/retro.ts` and `src/survey.ts` are one reading Session each, and propose a Feature file through `src/plan-file.ts`. `src/survey-measures.ts` measures the repo from git alone.
 - `src/preflight-command.ts` runs the Preflight alone.

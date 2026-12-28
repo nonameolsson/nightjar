@@ -5799,6 +5799,15 @@ describe('nightjar ui Session page', () => {
 		expect(page).not.toContain('outcome of another Session');
 	});
 
+	it('names the login of the pool a Session ran on, and none for one without a pool', () => {
+		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+		logged({ login: 'home' });
+		expect(rendered('sess-1')).toContain('<dt>Login</dt><dd>home</dd>');
+		transcript('sess-2', [assistant({ type: 'text', text: 'hello' })]);
+		logged({ session: 'sess-2' });
+		expect(rendered('sess-2')).not.toContain('<dt>Login</dt>');
+	});
+
 	it("names the axis of a Review's Session, and none for a Review from before the axes", () => {
 		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 		logged({ ticket: null, step: 'review', outcome: 'changes', axis: 'standards' });

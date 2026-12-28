@@ -73,6 +73,7 @@ const NAMES: Readonly<Record<PersonKey, { readonly label: string; readonly unit:
 	costlyShare: { label: 'Costly past', unit: 'of its cap' },
 	assignee: { label: 'Assignee', unit: '' },
 	profile: { label: 'Claude login', unit: '' },
+	profiles: { label: 'Login pool', unit: '' },
 	usageReserve: { label: 'Usage reserve', unit: '%' },
 	useOverage: { label: 'Paid overage', unit: '' },
 	pauseMinutes: { label: 'Pause with no reset time', unit: 'minutes' },
@@ -108,6 +109,7 @@ function waitsForRestart(key: PersonKey, set: SetByPerson, run: Status): boolean
 	const started = run.startedWith;
 	if (started === undefined) return false;
 	if (key === 'profile') return started.profile !== set.profile;
+	if (key === 'profiles') return JSON.stringify(started.profiles) !== JSON.stringify(set.profiles);
 	if (key === 'assignee') return started.assignee !== set.assignee;
 	if (key === 'app')
 		return started.app?.id !== set.app?.id || started.app?.keyFile !== set.app?.keyFile;
@@ -130,7 +132,9 @@ function runNote(key: PersonKey, set: SetByPerson, run: Status | null): Html | n
 	const flags: Partial<Record<PersonKey, readonly [Flag, Value, Value]>> = {
 		parallel: ['--parallel', parallel, set.parallel ?? DEFAULT_PARALLEL],
 		pollSeconds: ['--poll', poll, set.pollSeconds ?? DEFAULT_POLL_SECONDS],
-		profile: ['--profile', profile, set.profile]
+		profile: ['--profile', profile, set.profile],
+		// with no pool in the file, the flag wins over none, and `profile` says it alone
+		...(set.profiles === undefined ? {} : { profiles: ['--profile', profile, undefined] })
 	};
 	const [flag, given, filed] = flags[key] ?? [];
 	let why: Html;
@@ -158,6 +162,7 @@ const DEFAULTS: Readonly<
 	costlyShare: DEFAULT_COSTLY_SHARE,
 	assignee: { words: 'the person signed in to the Tracker' },
 	profile: { words: "the terminal's own Claude login" },
+	profiles: { words: 'none: every Session uses one login' },
 	usageReserve: { words: 'none kept' },
 	useOverage: false,
 	pauseMinutes: PAUSE_MS / 60_000,
@@ -191,10 +196,10 @@ function appFromEnv(env: Env): Html {
 const hasField = ({ key, kind }: (typeof PERSON_KEYS)[number], away: boolean): boolean =>
 	kind !== 'other' && (!away || LIMITS_AND_PACE.has(key));
 
-// A key's field, holding what the file sets and empty where the file is silent. What the script needs to say a change stands on it: the value the file holds, the default in words, and a switch's default. `noted` is a field with the run's note beside it, which describes it too.
+// A key's field, holding what the file sets and empty where the file is silent; a list has a line for each item, and one to spare for the next. What the script needs to say a change stands on it: the value the file holds, the default in words, and a switch's default. `noted` is a field with the run's note beside it, which describes it too.
 function field(
 	{ key, kind }: (typeof PERSON_KEYS)[number],
-	was: string | number | boolean | undefined,
+	was: string | number | boolean | readonly string[] | undefined,
 	noted: boolean
 ): Html {
 	const { label, unit } = NAMES[key];
@@ -205,7 +210,12 @@ function field(
 		const on = was ?? base === true;
 		return html`<span class="set-field"><input type="checkbox" role="switch" ${facts} data-base="${base === true ? 'true' : 'false'}"${on === true ? ' checked' : ''}></span>`;
 	}
-	const typed = html`value="${escape(String(was ?? ''))}" autocomplete="off" autocapitalize="none" spellcheck="false"`;
+	const plain = html`autocomplete="off" autocapitalize="none" spellcheck="false"`;
+	if (kind === 'list') {
+		const lines = typeof was === 'object' ? was : [];
+		return html`<span class="set-field set-wide"><textarea ${facts} ${plain} rows="${lines.length + 1}">${escape(lines.join('\n'))}</textarea></span>`;
+	}
+	const typed = html`value="${escape(String(was ?? ''))}" ${plain}`;
 	if (kind === 'string')
 		return html`<span class="set-field"><input type="text" ${facts} ${typed}></span>`;
 	// text, not type="number": a browser gives a number field's half-typed value as empty, which would read as cleared
@@ -240,9 +250,13 @@ const GROUPS: readonly {
 	},
 	{
 		name: 'Who Nightjar acts as',
-		about: 'The App, the assignee and the Claude login count once you start Nightjar again.',
-		docs: [['nightjar-app', '', 'What the Nightjar App is']],
-		keys: ['assignee', 'profile', 'app']
+		about:
+			'The App, the assignee, the Claude login and the Login pool count once you start Nightjar again.',
+		docs: [
+			['unattended', 'use-more-than-one-claude-login', 'What a Login pool is'],
+			['nightjar-app', '', 'What the Nightjar App is']
+		],
+		keys: ['assignee', 'profile', 'profiles', 'app']
 	}
 ];
 
@@ -254,7 +268,8 @@ function yourGroups(env: Env, away: boolean, run: Status | null): Html {
 		const was = set[key];
 		const mine = was !== undefined;
 		const { label, unit } = NAMES[key];
-		const editable = hasField(known, away) && typeof was !== 'object';
+		const isApp = typeof was === 'object' && 'keyFile' in was;
+		const editable = hasField(known, away) && !isApp;
 		// an empty number field shows its default as the placeholder, so the word beside it is enough
 		const hinted = editable && kind === 'number' && typeof DEFAULTS[key] === 'number';
 		let aside = hinted ? '' : defaultText(key);
@@ -273,7 +288,8 @@ function yourGroups(env: Env, away: boolean, run: Status | null): Html {
 			);
 		}
 		let shown = html``;
-		if (typeof was === 'object') shown = html`${appValue(was)} `;
+		if (isApp) shown = html`${appValue(was)} `;
+		else if (typeof was === 'object') shown = joinHtml(was.map((item) => html`${codeText(item)} `));
 		else if (was !== undefined) shown = html`${codeText(settingText(was, unit))} `;
 		const locked = away ? html` <span class="set-locked">read-only here</span>` : html``;
 		return yourRow(
@@ -326,7 +342,10 @@ function yourSettings(env: Env, away: boolean, run: Status | null): Html {
 
 const Save = z.strictObject({
 	held: z.string(),
-	changes: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
+	changes: z.record(
+		z.string(),
+		z.union([z.string(), z.number(), z.boolean(), z.array(z.string()), z.null()])
+	)
 });
 
 function saveIn(raw: string): z.infer<typeof Save> | null {

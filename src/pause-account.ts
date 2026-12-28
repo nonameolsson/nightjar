@@ -69,7 +69,10 @@ export function pauseAside(
 	zone?: string
 ): PauseAside {
 	const { account, profiles } = pause;
-	const whose = whoseWords(account);
+	const whose =
+		pause.pool === true
+			? 'These are the limits of every login in your Login pool.'
+			: whoseWords(account);
 	if (profiles === undefined) return { whose, lead: null, commands: [] };
 	const another = account.kind === 'known';
 	const start = how.stopFirst ? 'stop this run and start it' : 'start it';
@@ -114,12 +117,17 @@ export const asideLines = ({ whose, lead, commands }: PauseAside): readonly stri
 	...commands.map((c) => `  ${c.command}${c.note === '' ? '' : ` (${c.note})`}`)
 ];
 
+// A Pause of the whole Login pool, before the run found the profiles outside it: the Pause's own words name each login by its entry
+const POOL: PauseAccount = { account: { kind: 'unknown' }, pool: true };
+
 // What to say beside the Pause of the run that is going, from its status.json; null while it is on no limit of a Claude login. A Pause the run has not yet said whose it is, as while a build that reached the limit still ends, is the run's own account's, but one on the Usage reserve is whose the stored one that holds the run is.
 export function runPauseAside(view: FactoryView, now: Date, zone?: string): PauseAside | null {
 	const { status, loginPause } = view;
-	const limit = pauseOf(view)?.limit;
+	const paused = pauseOf(view);
+	const limit = paused?.limit;
 	if (status === null || !running(view) || !isLoginLimit(limit)) return null;
 	if (status.pauseAccount !== undefined) return pauseAside(status.pauseAccount, now, WATCH, zone);
+	if (paused?.logins != null && paused.logins.length > 0) return pauseAside(POOL, now, WATCH, zone);
 	if (limit === 'reserve' && loginPause?.limit === 'reserve') return storedPauseAside(view, now);
 	return status.claudeAccount === undefined
 		? null
@@ -130,4 +138,9 @@ export function runPauseAside(view: FactoryView, now: Date, zone?: string): Paus
 export const storedPauseAside = (view: FactoryView, now: Date): PauseAside | null =>
 	view.loginPause === undefined
 		? null
-		: pauseAside({ account: ownerAccount(view.loginPause.owner) }, now);
+		: pauseAside(
+				view.loginPause.logins === undefined
+					? { account: ownerAccount(view.loginPause.owner) }
+					: POOL,
+				now
+			);

@@ -5,7 +5,7 @@ import type { Args } from './args.js';
 import { limitsOf } from './build.js';
 import { runCheck, type RunCheck } from './check.js';
 import type { Ready } from './checks.js';
-import { codingAgent, type CodingAgent, type ExploreOutcome } from './coding-agent.js';
+import { codingAgent, pauseFacts, type CodingAgent, type ExploreOutcome } from './coding-agent.js';
 import { DEFAULT_EXPLORE, serveReadyMs } from './config.js';
 import { footer } from './footer.js';
 import { fingerprinter, type Fingerprinter, type FingerprintSetup } from './fingerprint.js';
@@ -17,6 +17,7 @@ import { leasePorts } from './ports.js';
 import { fenced, type EarlierWriteUp, type ExploreAnswer } from './prompt.js';
 import { say, why } from './say.js';
 import { startServe, type Serve, type Served } from './serve.js';
+import { NOT_RESUMED } from './session-runner.js';
 import { runSession } from './session.js';
 import type { SignalNames } from './signals.js';
 import type { Entry, Spend } from './spend.js';
@@ -208,6 +209,8 @@ export interface ExploreEnd {
 	readonly resetsAt?: number;
 	// the limit a pause is on, by which `--watch` tells whether the person's changed settings end it
 	readonly limit?: LimitFacts;
+	// the Sessions' login failed, or every login of the Login pool, which no wait mends, so `--watch` ends as it does after a build
+	readonly signedOut?: true;
 }
 
 // 0 when the write-up is posted, 1 when the day's limit leaves no room, the Session paused on the plan's usage limit (no comment, the explore Signal stays) or the Exploration gave no answer, 2 when the issue may not be explored. A fault of the Tracker after the claim is thrown, and leaves the working Signal on, as a build's does.
@@ -252,58 +255,68 @@ export async function exploreIssue(d: ExploreDeps, id: ItemId): Promise<ExploreE
 	let answer: ExploreAnswer | null = null;
 	let scratch: Scratch | null = null;
 	let served: Served | null = null;
-	// the plan's usage limit stopped the Session: a pause, not an answer, so the issue keeps the explore Signal
-	let paused: {
-		readonly why: string;
-		readonly resetsAt?: number;
-		readonly limit?: LimitFacts;
-	} | null = null;
+	// the plan's usage limit or a failed login stopped the Session: a pause, not an answer, so the issue keeps the explore Signal
+	let paused: ({ readonly why: string } & ReturnType<typeof pauseFacts>) | null = null;
 	try {
 		scratch = await d.openScratch(id);
 		const prepared = await prepare(d, id, scratch);
 		if (!prepared.ok) reason = prepared.reason;
 		else {
 			served = prepared.served;
-			const sessionId = d.newId();
-			const got = await d.agent.explore({
-				kind: 'explore',
-				sessionId,
-				folder: scratch.folder,
-				base: scratch.base,
-				budgetUsd,
-				minutes: d.minutes,
-				issue,
-				comments,
-				referenced,
-				...(earlier === undefined ? {} : { earlier }),
-				...(d.setupCommand === undefined ? {} : { setupCommand: d.setupCommand }),
-				...(d.serveCommand === undefined ? {} : { serve: d.serveCommand })
-			});
-			const end = d.now();
-			const { reason: said, line } = ended(got);
-			const fingerprint = await d.fingerprint?.();
-			d.spend.record({
-				...(fingerprint === undefined ? {} : { fingerprint }),
-				at: end.toISOString(),
-				repo: d.repo,
-				feature: id,
-				ticket: null,
-				branch: '',
-				step: 'explore',
-				session: got.sessionId,
-				costUsd: got.costUsd,
-				...line,
-				...(got.models === undefined ? {} : { models: got.models }),
-				durationMs: Math.max(0, end.getTime() - start.getTime())
-			});
-			reason = said;
+			const { folder, base } = scratch;
+			// one Session, from `from`, and its ledger line
+			const session = async (from: Date, usd: number, minutes: number) => {
+				const got = await d.agent.explore({
+					kind: 'explore',
+					sessionId: d.newId(),
+					folder,
+					base,
+					budgetUsd: usd,
+					minutes,
+					issue,
+					comments,
+					referenced,
+					...(earlier === undefined ? {} : { earlier }),
+					...(d.setupCommand === undefined ? {} : { setupCommand: d.setupCommand }),
+					...(d.serveCommand === undefined ? {} : { serve: d.serveCommand })
+				});
+				const end = d.now();
+				const fingerprint = await d.fingerprint?.();
+				d.spend.record({
+					...(fingerprint === undefined ? {} : { fingerprint }),
+					at: end.toISOString(),
+					repo: d.repo,
+					feature: id,
+					ticket: null,
+					branch: '',
+					step: 'explore',
+					session: got.sessionId,
+					costUsd: got.costUsd,
+					...ended(got).line,
+					...(got.models === undefined ? {} : { models: got.models }),
+					...(got.login === undefined ? {} : { login: got.login }),
+					durationMs: Math.max(0, end.getTime() - from.getTime())
+				});
+				return got;
+			};
+			const began = d.now();
+			let got = await session(start, budgetUsd, d.minutes);
+			// it moved to the next login of the Login pool and could not be resumed there: one more starts, in what is left of the caps (docs/adr/0076)
+			if (got.kind === 'failed' && got.notResumed === true) {
+				const now = d.now();
+				const minutes = d.minutes - (now.getTime() - began.getTime()) / 60_000;
+				const usd = budgetUsd - got.costUsd;
+				if (minutes > 0 && d.spend.allowance(usd, 0).enough) {
+					d.say(
+						`#${id}: Session ${got.sessionId} was not resumed: ${NOT_RESUMED}, starting a new one`
+					);
+					got = await session(now, usd, minutes);
+				}
+			}
+			reason = ended(got).reason;
 			if (got.kind === 'explored') answer = got.answer;
 			if (got.kind === 'paused') {
-				paused = {
-					why: got.why,
-					...(got.resetsAt === undefined ? {} : { resetsAt: got.resetsAt }),
-					...(got.limit === undefined ? {} : { limit: got.limit })
-				};
+				paused = { why: got.why, ...pauseFacts(got) };
 			}
 		}
 	} catch (fault) {
@@ -313,17 +326,13 @@ export async function exploreIssue(d: ExploreDeps, id: ItemId): Promise<ExploreE
 		await scratch?.remove().catch(() => undefined);
 	}
 	if (paused !== null) {
-		// no comment and the explore Signal stays, so the issue is explored again once the limit resets
+		// no comment and the explore Signal stays, so the issue is explored again once the limit resets, or a person signed in again
 		await d.tracker.removeSignal(id, 'working');
+		const again = paused.signedOut === true ? 'by the next run' : 'once the limit resets';
 		d.error(
-			`#${id}: the Exploration paused: ${paused.why}. The explore Signal stays on, so it is explored again once the limit resets.`
+			`#${id}: the Exploration paused: ${paused.why}. The explore Signal stays on, so it is explored again ${again}.`
 		);
-		return {
-			code: 1,
-			paused: paused.why,
-			...(paused.resetsAt === undefined ? {} : { resetsAt: paused.resetsAt }),
-			...(paused.limit === undefined ? {} : { limit: paused.limit })
-		};
+		return { code: 1, paused: paused.why, ...pauseFacts(paused) };
 	}
 	const body =
 		answer === null

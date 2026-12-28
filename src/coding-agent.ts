@@ -6,6 +6,7 @@ import { ConfigError } from './config.js';
 import type { Env } from './git.js';
 import type { ChoiceQuestion, Feedback } from './code-host.js';
 import { DAILY_LIMIT, isoOf, pauseWords, type LimitFacts, type LimitReading } from './limit.js';
+import type { LoginStart } from './login-moves.js';
 import {
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
@@ -146,6 +147,8 @@ export interface AgentSetup {
 	readonly useOverage?: boolean;
 	// told each reading of spending past the plan a Session reads, for the status file
 	readonly onOverage?: (reading: LimitReading) => void;
+	// told the login of the Login pool each Session starts on
+	readonly onLogin?: (start: LoginStart) => void;
 }
 
 // What every session and command of the run sees: the machine's environment and the reserved ports.
@@ -412,7 +415,13 @@ export interface ExploreRequest {
 
 // How any Session can end besides its answer.
 export type Ended =
-	| { readonly kind: 'failed'; readonly why: string; readonly failure: Failure }
+	// `notResumed`: it was to resume a Session that could not be resumed, so its piece of work starts again from the beginning (docs/adr/0019)
+	| {
+			readonly kind: 'failed';
+			readonly why: string;
+			readonly failure: Failure;
+			readonly notResumed?: true;
+	  }
 	// a reason of the machine or the plan: the run goes on later, at `resetsAt` (epoch seconds) when the plan's usage limit gave one; `limit` says which limit it was, none for a pause that is no limit's (an API key in use, a failed login); `signedOut` when the Sessions' login failed to authenticate, which no wait mends
 	| {
 			readonly kind: 'paused';
@@ -434,12 +443,13 @@ export const pauseFacts = (pause: {
 	...(pause.signedOut === true ? { signedOut: true as const } : {})
 });
 
-// `models`: what each model did in the Session, when it reported that; `refused`: each tool call its settings refused, when any was
+// `models`: what each model did in the Session, when it reported that; `refused`: each tool call its settings refused, when any was; `login`: the login of the Login pool it ran on
 type Outcome<T> = (T | Ended) & {
 	readonly sessionId: string;
 	readonly costUsd: number;
 	readonly models?: readonly ModelUsage[];
 	readonly refused?: readonly string[];
+	readonly login?: string;
 };
 
 export type BuildOutcome = Outcome<
@@ -590,18 +600,24 @@ function signedOutPause(env: Env): string {
 	return `${SIGNED_OUT_PAUSE}; sign in again with \`claude auth login\`, or for unattended runs set CLAUDE_CODE_OAUTH_TOKEN to a token from \`claude setup-token\``;
 }
 
+// The same once every login of the run's Login pool is signed out. These words reach the Tracker, so they name each login by its entry and hold no folder: the terminal gives the commands (`signedOutLines`, src/login-pool.ts).
+const poolSignedOutPause = (logins: readonly string[]): string =>
+	`no login in your Login pool is signed in any more (${logins.join(', ')}); sign one in on the machine that runs Nightjar, then start Nightjar again`;
+
 // Why a session that could not go on pauses the run: the limit's words (limit.ts) with no work in them, as the build loop adds the work in flight.
 const pauseWhy = (
 	result:
 		| { readonly kind: 'api-key' }
 		| (Extract<SessionResult, { kind: 'rate-limited' }> & { readonly now: Date })
-		| { readonly kind: 'signed-out' },
+		| Extract<SessionResult, { kind: 'signed-out' }>,
 	env: Env
 ) =>
 	result.kind === 'api-key'
 		? API_KEY_PAUSE
 		: result.kind === 'signed-out'
-			? signedOutPause(env)
+			? result.logins === undefined
+				? signedOutPause(env)
+				: poolSignedOutPause(result.logins)
 			: pauseWords(
 					{
 						limit: result.limit,
@@ -609,6 +625,7 @@ const pauseWhy = (
 						fill: result.fill,
 						...(result.reserve === undefined ? {} : { reserve: result.reserve }),
 						...(result.overageUsedUp === true ? { overageUsedUp: true } : {}),
+						...(result.logins === undefined ? {} : { logins: result.logins }),
 						reset: isoOf(result.resetsAt),
 						work: null
 					},
@@ -647,6 +664,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			...(setup.onLimit === undefined ? {} : { onLimit: setup.onLimit }),
 			...(setup.useOverage === true ? { useOverage: true } : {}),
 			...(setup.onOverage === undefined ? {} : { onOverage: setup.onOverage }),
+			...(setup.onLogin === undefined ? {} : { onLogin: setup.onLogin }),
 			...over,
 			...cut
 		};
@@ -662,7 +680,10 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		const ended = {
 			sessionId: result.sessionId,
 			costUsd: 'costUsd' in result ? result.costUsd : 0,
-			...(result.kind === 'done' || result.kind === 'stopped' ? sessionFactsOf(result) : {})
+			// a Session that a limit or a failed login ended has no facts of its own but the login it ran on
+			...sessionFactsOf(
+				result.kind === 'done' || result.kind === 'stopped' ? result : { login: result.login }
+			)
 		};
 		if (setup.signal?.aborted === true) return { kind: 'aborted', ...ended };
 		if (result.kind === 'day-over') {
@@ -674,7 +695,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			return { kind: 'paused', why: pauseWhy(result, req.env), signedOut: true, ...ended };
 		}
 		if (result.kind === 'rate-limited') {
-			const { limit, window, fill, resetsAt, reserve, overageUsedUp } = result;
+			const { limit, window, fill, resetsAt, reserve, overageUsedUp, logins } = result;
+			const { refused, cutOff } = result;
 			return {
 				kind: 'paused',
 				why: pauseWhy({ ...result, now: (setup.now ?? (() => new Date()))() }, req.env),
@@ -684,13 +706,18 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					window,
 					fill,
 					...(reserve === undefined ? {} : { reserve }),
-					...(overageUsedUp === true ? { overageUsedUp } : {})
+					...(overageUsedUp === true ? { overageUsedUp } : {}),
+					...(logins === undefined ? {} : { logins }),
+					...(refused === true ? { refused } : {}),
+					...(cutOff === true ? { cutOff } : {})
 				},
 				...ended
 			};
 		}
-		if (result.kind === 'stopped')
-			return { kind: 'failed', why: result.why, failure: result.failure, ...ended };
+		if (result.kind === 'stopped') {
+			const { why, failure, notResumed } = result;
+			return { kind: 'failed', why, failure, ...(notResumed ? { notResumed } : {}), ...ended };
+		}
 		const answer = read(result.output);
 		if (answer === null) {
 			return {

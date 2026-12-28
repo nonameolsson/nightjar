@@ -1,4 +1,4 @@
-// What the Session page's header says of where the Session sits (src/session-where.ts): the repo, the base branch and the Feature's branch, which Build of the Feature it belongs to, its try, its model and effort, and the links on from it: its Feature's Logbook at that Build, its commit on the Code host (or the branch's compare view while it builds) and the draft pull request. A fact the page does not have leaves its field out, an effort a ledger line from before it was recorded included.
+// What the Session page's header says of where the Session sits (src/session-where.ts): the repo, the base branch and the Feature's branch, which Build of the Feature it belongs to, its try, its model and effort, the login of the Login pool it runs on, and the links on from it: its Feature's Logbook at that Build, its commit on the Code host (or the branch's compare view while it builds) and the draft pull request. A fact the page does not have leaves its field out, an effort a ledger line from before it was recorded included.
 import { escape, html, joinHtml, type Html } from './html.js';
 import { DEFAULT_EFFORT } from './session.js';
 import type { SessionWhere } from './session-where.js';
@@ -93,7 +93,8 @@ export function whereFields(where: SessionWhere): (readonly [string, Html])[] {
 			where.attempt === null ? html`` : field('Try', html`${escape(ordinal(where.attempt))} try`)
 		],
 		['Model', where.model === null ? html`` : field('Model', code(where.model))],
-		['Effort', effortField(where.effort)]
+		['Effort', effortField(where.effort)],
+		['Login', where.login == null ? html`` : field('Login', code(where.login))]
 	];
 	return all.filter(([, h]) => h !== '');
 }

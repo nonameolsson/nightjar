@@ -8,7 +8,7 @@ A Feature's folder there that git no longer knows as a worktree (its `.git` file
 
 ## The run
 
-- **`status.json`**: what Nightjar is doing now and what it did last. It is rewritten at every change.
+- **`status.json`**: what Nightjar is doing now and what it did last. It is rewritten at every change. With a [Login pool](unattended.md#use-more-than-one-claude-login) it holds each login, with its account and its Pause, and the login of each running Session. A file from an older Nightjar lacks these, and still reads.
 - **`base-runs.json`**: the run's Base runs, one per base commit, while the run lasts.
 - **`replies.json`**: each reply [`nightjar ui`](reference/cli.md#nightjar-ui)'s Send posted on a Feature's Open issues, so its page says it was sent ([The Logbook](logbook.md#when-a-build-hands-a-feature-back-and-when-it-merges)).
 - **`logbook/<id>.jsonl`**: each Feature's Logbook, the decisions Nightjar made between its Sessions ([The Logbook](logbook.md)).
@@ -16,7 +16,7 @@ A Feature's folder there that git no longer knows as a worktree (its `.git` file
 
 ## `runs.jsonl`, the ledger
 
-One line per Session, with its outcome in words, its cost and its effort. Its `end` says how the Session ended: `done`, `failed`, `paused`, `stopped`, `questions` or `gaveUp`. A line written before `end` existed has none.
+One line per Session, with its outcome in words, its cost and its effort. Its `end` says how the Session ended: `done`, `failed`, `paused`, `stopped`, `questions` or `gaveUp`. A line written before `end` existed has none. With a [Login pool](unattended.md#use-more-than-one-claude-login), its `login` is the login the Session ran on, as you wrote it in `profiles`.
 
 Each line also holds a `fingerprint` of the setup its Session ran under. It names the model, the effort and Nightjar's version, with a hash of the Workflow and of each guidance file. Its `own` holds the model and effort `factory.json` gives the Review, the Preflight and the Verifier. [Measures](measures.md#see-whether-a-change-helped) compares the Builds before and after a change to it. A line written by an older Nightjar has none, and reads as unknown.
 

@@ -1,5 +1,8 @@
 // The Coding agent module over a fake Session: the request each kind of work sends, and how each Session's end reads.
-import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { defined } from './fakes/defined.js';
 import { z } from 'zod';
 import { withAnswerLimits } from './answer-limits.js';
@@ -23,6 +26,7 @@ import {
 	type SurveyRequest
 } from './coding-agent.js';
 import {
+	resumedAcross,
 	sessionArgs,
 	type Session,
 	type SessionRequest,
@@ -2505,6 +2509,70 @@ const kinds: [string, Call, string][] = [
 	["a Review round's fix round", (agent) => agent.fix(fixRequest({ kind: 'reviewRound' })), 's-1']
 ];
 
+describe('the login of the pool a Session runs on', () => {
+	const onHome = (settled: Settled): Session => {
+		const { session } = fakeSession(settled);
+		return async (req) => ({ ...(await session(req)), login: 'home' });
+	};
+
+	it('is told to the listener of the run as the Session starts', async () => {
+		const { sent, session } = fakeSession(done({}));
+		const onLogin = () => undefined;
+		await codingAgent({ ...SETUP, onLogin }, session).build(buildRequest());
+		expect(sent[0]?.onLogin).toBe(onLogin);
+	});
+
+	it.each<[string, Settled]>([
+		['its answer', done({ outcome: 'built', summary: 'Shared it.' })],
+		['a Pause', { kind: 'rate-limited', resetsAt: null, limit: 'usage', window: null, fill: null }]
+	])('comes with %s', async (_name, settled) => {
+		const agent = codingAgent(SETUP, onHome(settled));
+		expect(await agent.build(buildRequest())).toMatchObject({ login: 'home' });
+	});
+
+	it('is left out where there is no pool', async () => {
+		const { session } = fakeSession(done({ outcome: 'built', summary: 'Shared it.' }));
+		const got = await codingAgent(SETUP, session).build(buildRequest());
+		expect(got).not.toHaveProperty('login');
+	});
+});
+
+describe('a round that resumes a Session another login of the pool started', () => {
+	let home: string;
+	beforeEach(() => {
+		home = mkdtempSync(join(tmpdir(), 'nightjar-logins-'));
+	});
+	afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+	it.each<[string, Call]>([
+		['a build cut off', (agent) => agent.build({ ...buildRequest(), cut: 's-1' })],
+		['a fix round', (agent) => agent.fix(fixRequest())],
+		[
+			'a Proof round',
+			(agent) => agent.fix({ ...fixRequest(), proof: { files: ['src/a.spec.ts'] } })
+		],
+		[
+			'a Review round cut off',
+			(agent) => agent.reviewRound({ ...reviewRoundRequest(), sessionId: 's-1', cut: 's-1' })
+		],
+		["a Review round's fix round", (agent) => agent.fix(fixRequest({ kind: 'reviewRound' }))]
+	])('gives the path of its transcript: %s', async (_name, call) => {
+		const project = join(home, '.claude-work', 'projects', '-w-1-one-escape');
+		mkdirSync(project, { recursive: true });
+		writeFileSync(join(project, 's-1.jsonl'), '{}\n');
+		const { sent, session } = fakeSession(done({}));
+		const folders = [join(home, '.claude'), join(home, '.claude-work')];
+		const resumedBy = async (config: string) => {
+			const env = { ...SETUP.env, CLAUDE_CONFIG_DIR: join(home, config) };
+			await call(codingAgent({ ...SETUP, env }, resumedAcross(session, folders)));
+			const args = sessionArgs(defined(sent.at(-1), 'request'));
+			return args[args.indexOf('--resume') + 1];
+		};
+		expect(await resumedBy('.claude')).toBe(join(project, 's-1.jsonl'));
+		expect(await resumedBy('.claude-work')).toBe('s-1');
+	});
+});
+
 const pullChecksFix = (fresh: boolean): FixRequest => ({
 	...fixRequest({
 		kind: 'pullChecks',
@@ -2575,6 +2643,13 @@ describe.each(kinds)('how %s ends besides its answer', (_name, call, sessionId) 
 			sessionId,
 			costUsd: 15.2
 		});
+	});
+
+	it('says that the Session it resumes could not be resumed', async () => {
+		const stopped = { kind: 'stopped', costUsd: 0, why: 'no such Session' } as const;
+		const settled: Settled = { ...stopped, failure: 'lasting', notResumed: true };
+		expect(await ended(settled)).toMatchObject({ kind: 'failed', notResumed: true });
+		expect(await ended({ ...stopped, failure: 'lasting' })).not.toHaveProperty('notResumed');
 	});
 
 	// three hours before the reset these specs give
@@ -2717,6 +2792,17 @@ describe.each(kinds)('how %s ends besides its answer', (_name, call, sessionId) 
 		expect(await ended({ kind: 'signed-out' }, both)).toMatchObject({
 			kind: 'paused',
 			why: refused
+		});
+	});
+
+	it('names each login of a signed-out Login pool by its entry, and no folder, as these words reach the Tracker', async () => {
+		const setup = { ...SETUP, env: { ...SETUP.env, CLAUDE_CONFIG_DIR: '/home/ann/.claude-work' } };
+		expect(await ended({ kind: 'signed-out', logins: ['work', 'home'] }, setup)).toEqual({
+			kind: 'paused',
+			why: 'no login in your Login pool is signed in any more (work, home); sign one in on the machine that runs Nightjar, then start Nightjar again',
+			signedOut: true,
+			sessionId,
+			costUsd: 0
 		});
 	});
 

@@ -21,6 +21,7 @@ import {
 	type FixWork,
 	type StepConfig,
 	type StepLog,
+	type StepCut,
 	type StepsRun,
 	type StepsTree,
 	type WorkflowConfig
@@ -273,6 +274,8 @@ describe('the Steps of a Workflow', () => {
 		fixer: (work: FixWork) => FixEnd;
 		dailyPause: string | null;
 		aborted: boolean;
+		// the Step's Session an earlier run kept, and what drops it; left out, none is kept
+		held?: Pick<StepsRun, 'resume' | 'notResumed'>;
 	}
 
 	// the fix rounds' stand-in runs the check as the build loop's do after a Session: its result is the bench's `checkOk`
@@ -370,7 +373,8 @@ describe('the Steps of a Workflow', () => {
 				b.shown.push({ ticket: t, session, ...rounds, step }),
 			dailyPause: () => b.dailyPause,
 			allowance: (cap, spent) => memorySpend().allowance(cap, spent),
-			aborted: () => b.aborted
+			aborted: () => b.aborted,
+			...b.held
 		};
 		return openWorkflow({ name: 'w', workflow }, run);
 	};
@@ -445,6 +449,33 @@ describe('the Steps of a Workflow', () => {
 		expect(b.said).toEqual(['w/critique: session session-1', 'w/polish: session session-2']);
 		const section = steps.section([], ref);
 		expect(section).toBe('## Workflow `w`\n\n- `critique`: done\n- `polish`: done');
+	});
+
+	it('starts a Step again from its first round when its cut Session cannot be resumed', async () => {
+		const b = bench();
+		const counts = { spent: 2, rounds: 0, quickRounds: 0, summaries: ['started'] };
+		let cut: StepCut | null = { session: 's-cut', round: 2, ...counts };
+		b.held = {
+			resume: () => Promise.resolve(cut),
+			notResumed: () => {
+				cut = null;
+				return Promise.resolve();
+			}
+		};
+		b.agent = (req) => {
+			if (req.cut === undefined) return stepDone(req);
+			const { sessionId } = req;
+			const lost = { failure: 'lasting', notResumed: true } as const;
+			return { kind: 'failed', why: 'No conversation found', sessionId, costUsd: 0, ...lost };
+		};
+		const steps = await open(b, { steps: [tidy(3)] });
+		expect(await steps.runAt('afterAllTickets', null)).toEqual({ kind: 'next' });
+		expect(b.asked.map((r) => [r.sessionId, r.cut, r.round])).toEqual([
+			['s-cut', 's-cut', 2],
+			['session-1', undefined, 1]
+		]);
+		expect(b.commits).toMatchObject([{ summary: 'did it', session: 'session-1' }]);
+		expect(steps.section([], ref)).toContain('- `tidy`: done');
 	});
 
 	describe('a Step that ends its answer `Changelog: none, <why>`', () => {

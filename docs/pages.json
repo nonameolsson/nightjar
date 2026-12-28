@@ -421,6 +421,7 @@
 		"every-limit-its-default-and-its-key",
 		"limits",
 		"other-sessions",
+		"paid-overage-past-your-plan",
 		"the-day-and-tries-after-a-fault",
 		"the-review-and-the-draft",
 		"what-no-setting-changes",
@@ -449,6 +450,7 @@
 		"when-the-logbook-is-not-enough",
 		"when-the-record-has-gaps",
 		"where-a-build-ended",
+		"which-login-a-session-ran-on",
 		"while-a-build-runs"
 	],
 	"many-repos": [
@@ -698,10 +700,12 @@
 		"openissue",
 		"overagewords",
 		"pausedata",
+		"pausedlogin",
 		"pauselimit",
 		"pausewindow",
 		"pausewords",
 		"pausework",
+		"poolloginstate",
 		"readrepos",
 		"readrun",
 		"recordedrepo",
@@ -1089,7 +1093,13 @@
 		"go-on-with-another-account",
 		"keep-the-login",
 		"run-unattended",
-		"which-account-each-profile-uses"
+		"see-which-login-a-session-runs-on",
+		"use-more-than-one-claude-login",
+		"what-to-know-about-the-pool",
+		"when-a-login-is-signed-out",
+		"when-a-login-reaches-its-limit",
+		"which-account-each-profile-uses",
+		"who-the-pool-is-for"
 	],
 	"upgrade": [
 		"update-an-edited-copy-by-hand",
