@@ -1,5 +1,6 @@
 // The Measures tab of `nightjar ui` (`/#measures`), and the line of it the Overview keeps: how the factory worked over 7, 30 or 90 days beside the days before, or since a change to its setup beside as long before it, led by what was lost or reworked, and under them whether each Retro's Feature helped. Every window is drawn at once and the page shows the one picked, so the choice needs nothing stored and survives each swap of the panels; the page script keeps it in the URL (`#measures/90`).
 import { escape, html, joinHtml, type Html } from './html.js';
+import { conflictWorkWords } from './conflict-work.js';
 import { MEASURE_DAYS, type Autonomy } from './measures.js';
 import {
 	FEWEST_BUILDS,
@@ -585,6 +586,35 @@ const barOf = (usd: number, spent: number) => {
 	};
 };
 
+// A pull request by its number, linked where its Logbook names it over https
+const pullNumber = (url: string | null): Html => {
+	if (url === null || !url.startsWith('https://')) return html``;
+	const number = /(\d+)\/?$/.exec(url)?.[1];
+	return html` <a class="open" href="${escape(url)}" target="_blank" rel="noopener noreferrer">pull request${number === undefined ? '' : escape(` #${number}`)}</a>`;
+};
+
+// Under the Conflict fixes row, beside its Features' Sessions: the period's costliest pull requests with their Conflict work, and its most conflicted files.
+function conflictListsHtml(w: Compared): Html {
+	if (w.conflictPulls.length === 0) return html``;
+	const pulls = joinHtml(
+		w.conflictPulls
+			.slice(0, ITEMS_SHOWN)
+			.map(
+				(p) =>
+					html`<li>${featureLink(p)}${pullNumber(p.url)} <span class="said">${escape(conflictWorkWords(p.work))}</span></li>`
+			)
+	);
+	const files = joinHtml(
+		w.conflictFiles
+			.slice(0, ITEMS_SHOWN)
+			.map(
+				(f) =>
+					html`<li>${code(f.file)} <span class="said">in ${plural(f.fixes, 'Conflict fix', 'Conflict fixes')}</span></li>`
+			)
+	);
+	return html`<h4>Costliest pull requests</h4><ul class="items conflictpulls">${pulls}</ul>${files === '' ? html`` : html`<h4>Most conflicted files</h4><ul class="items conflictfiles">${files}</ul>`}`;
+}
+
 function lostRowHtml(row: LostRow, w: Compared, scope: Scope): Html {
 	const kind = LOST[row.kind];
 	const mark = LOST_MARK[row.kind];
@@ -641,7 +671,7 @@ function lostRowHtml(row: LostRow, w: Compared, scope: Scope): Html {
 	const back = w.changeFirst.includes(row.kind)
 		? html`<a class="open back" href="#first-${scope.key}" data-back="${key}">Back to Change first</a>`
 		: html``;
-	return html`<details class="lost" id="${key}" data-key="${key}"><summary data-fold="${key}"><span class="what">${mark === undefined ? html`` : factMark(mark)}${escape(kind.name)}</span>${amount}${note}${share}${before}${bar}</summary><div class="body"><p class="fix">${fixOf(row, w)}</p><ul class="items">${items(row.items.slice(0, ITEMS_SHOWN))}</ul>${more}${back}</div></details>`;
+	return html`<details class="lost" id="${key}" data-key="${key}"><summary data-fold="${key}"><span class="what">${mark === undefined ? html`` : factMark(mark)}${escape(kind.name)}</span>${amount}${note}${share}${before}${bar}</summary><div class="body"><p class="fix">${fixOf(row, w)}</p><ul class="items">${items(row.items.slice(0, ITEMS_SHOWN))}</ul>${more}${row.kind === 'conflicts' ? conflictListsHtml(w) : html``}${back}</div></details>`;
 }
 
 // A row's key, its id and the key its fold keeps across a swap; the kind's name is kebab-cased, so no code name reaches the page's text or attributes

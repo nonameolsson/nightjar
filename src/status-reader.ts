@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
 import { buildCost, type BuildCost, type Stage } from './build-cost.js';
 import { aliveOf, foldEvery, latestBuilds, type FoldedBuild, type LatestBuild } from './builds.js';
+import { conflictWork, latestPullBuilds, type ConflictWork } from './conflict-work.js';
 import {
 	buildStages,
 	neverRun,
@@ -91,6 +92,8 @@ export interface FactoryView {
 	readonly completed: readonly Completed[];
 	// how each Feature's latest Build stands by the fold (src/builds.ts), from its Logbook, the ledger and the Slots; with `completed` it gives the Feature's History. Absent in a hand-made view
 	readonly latest?: ReadonlyMap<ItemId, LatestBuild>;
+	// the Conflict work of each Feature's latest pull request (src/conflict-work.ts); a Feature no Conflict fix ran on is left out. Absent in a hand-made view
+	readonly conflicts?: ReadonlyMap<ItemId, ConflictWork>;
 	// the draft pull requests each Feature's Logbook says its builds opened, which with `completed` give the draft it holds; absent in a hand-made view
 	readonly drafts?: ReadonlyMap<ItemId, readonly Draft[]>;
 	// the Features whose latest Build on this machine was never let go, and that no live process holds (docs/adr/0024): each with that Build, whose `pushed` is left false, as the page does not look at the branch. The Tracker says which of them are Stranded (`strandedOf`); absent when there is none, and in a hand-made view
@@ -256,6 +259,16 @@ export function endedFeatures(root: string): ItemId[] {
 		.map(([feature]) => feature);
 }
 
+const conflictsOf = (
+	folded: ReadonlyMap<ItemId, readonly FoldedBuild[]>
+): Map<ItemId, ConflictWork> =>
+	new Map(
+		[...folded].flatMap(([feature, builds]) => {
+			const work = conflictWork(latestPullBuilds(builds));
+			return work === null ? [] : [[feature, work] as const];
+		})
+	);
+
 // What a view shows, read from the repo root's .factory/ and nothing else.
 export function readFactory(root: string, options: ReadOptions = {}): FactoryView {
 	const status = readStatus(statusPath(root));
@@ -309,6 +322,7 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 			? null
 			: stored;
 	const folded = foldedOf(books, spent, status, stopped);
+	const conflicts = conflictsOf(folded);
 	const retrying = new Map<ItemId, Retrying>();
 	for (const [feature, entries] of books) {
 		const waits = retryingOf(entries, now);
@@ -321,6 +335,7 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 		...(retrying.size === 0 ? {} : { retrying }),
 		...(stoppedByPreflight.size === 0 ? {} : { preflightStopped: stoppedByPreflight }),
 		latest: latestBuilds(folded),
+		...(conflicts.size === 0 ? {} : { conflicts }),
 		drafts: new Map([...books].map(([feature, entries]) => [feature, draftsOf(entries)])),
 		...(unended.size === 0 ? {} : { unended }),
 		featureCostUsd: oldest?.costUsd ?? 0,

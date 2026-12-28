@@ -1,5 +1,11 @@
 // The Measures tab of `nightjar ui`: how the factory worked over a window of 7, 30 or 90 days, beside the window before it, or since a change to its setup, beside as long before it. Where the spend leaked (Lost or reworked), where the money went, how the Builds flowed to merged pull requests, and how the Sessions ended. A pure function of the ledger, the Logbooks, the Builds and what the Code host said of the pull requests; it reads and sends nothing.
 import type { Build } from './builds.js';
+import {
+	conflictedFiles,
+	conflictWork,
+	type ConflictedFile,
+	type ConflictWork
+} from './conflict-work.js';
 import { setupChanges, type SetupChange } from './measures-changes.js';
 import {
 	median,
@@ -255,8 +261,21 @@ export function comparisons(now: Headline, before: Headline | null): Record<Figu
 	};
 }
 
+// A pull request a Conflict fix ran on in a period, with its whole Conflict work, fixes from before the period too, so it reads as its drawer does.
+export interface ConflictPull {
+	readonly feature: ItemId;
+	readonly title: string | null;
+	// null where the Logbook names none
+	readonly url: string | null;
+	readonly work: ConflictWork;
+}
+
 // A period beside an earlier one.
 export interface Compared {
+	// the period's pull requests with Conflict work, the costliest first
+	readonly conflictPulls: readonly ConflictPull[];
+	// the files the merges of the period's Conflict fixes stopped on, the most conflicted first
+	readonly conflictFiles: readonly ConflictedFile[];
 	readonly now: Headline;
 	// the period before; null when the ledger reaches no further back than this one
 	readonly before: Headline | null;
@@ -794,6 +813,38 @@ const reading = (o: Omit<WindowInput, 'days'>): Reading => ({
 	grouped: byFeature(o.builds)
 });
 
+// The pull requests a Conflict fix ran on in a period, and the files those fixes were in, by the one fold of Conflict work.
+function conflictsIn(
+	builds: ReadonlyMap<ItemId, readonly Build[]>,
+	p: Period,
+	nameOf: (feature: ItemId, recorded: string | null) => string | null,
+	placing: Placing
+): Pick<Compared, 'conflictPulls' | 'conflictFiles'> {
+	const pulls: ConflictPull[] = [];
+	const inPeriod: ConflictWork[] = [];
+	for (const [feature, own] of builds) {
+		for (const url of new Set(own.map((b) => b.pullUrl))) {
+			const pull = own.filter((b) => b.pullUrl === url);
+			const ran = conflictWork(
+				pull.filter((b) => {
+					const t = b.startedAt === null ? null : timeOf(b.startedAt);
+					return t !== null && within(placing.record(feature, t), p);
+				})
+			);
+			const work = conflictWork(pull);
+			if (ran === null || work === null) continue;
+			inPeriod.push(ran);
+			pulls.push({ feature, title: nameOf(feature, null), url, work });
+		}
+	}
+	return {
+		conflictPulls: pulls.sort(
+			(a, b) => b.work.costUsd - a.work.costUsd || b.work.fixes - a.work.fixes
+		),
+		conflictFiles: conflictedFiles(inPeriod)
+	};
+}
+
 // A period beside the one before it; `earlier` is null when the records reach no further back than `current`.
 function compared(o: Reading, current: Period, earlier: Period | null, placing: Placing): Compared {
 	const { entries, logbooks, pullStates, opened, grouped } = o;
@@ -806,7 +857,14 @@ function compared(o: Reading, current: Period, earlier: Period | null, placing: 
 	const lostNow = lostIn(entries, logbooks, grouped, current, nameOf, placing);
 	const lostBefore =
 		earlier === null ? null : lostIn(entries, logbooks, grouped, earlier, nameOf, placing);
-	const kinds = new Set<LostKind>([...lostNow.keys(), ...(lostBefore?.keys() ?? [])]);
+	const conflicts = conflictsIn(grouped, current, nameOf, placing);
+	// Conflict fixes that all gave up spent their dollars in Builds that did not land, and their row still lists what they came to
+	const conflicted = conflicts.conflictPulls.length > 0;
+	const kinds = new Set<LostKind>([
+		...lostNow.keys(),
+		...(lostBefore?.keys() ?? []),
+		...(conflicted ? (['conflicts'] as const) : [])
+	]);
 	const lost: LostRow[] = [...kinds].map((kind) => {
 		const t = lostNow.get(kind);
 		const b = lostBefore?.get(kind);
@@ -826,7 +884,8 @@ function compared(o: Reading, current: Period, earlier: Period | null, placing: 
 		return (b.usd ?? 0) - (a.usd ?? 0) || b.count - a.count || a.kind.localeCompare(b.kind);
 	});
 	// a kind with nothing now, kept for what it had before, goes to its own list
-	const shown = lost.filter((r) => r.count > 0);
+	const listed = (r: LostRow) => r.count > 0 || (r.kind === 'conflicts' && conflicted);
+	const shown = lost.filter(listed);
 	const head = withLost(headline(entries, opened, pullStates, current, placing), lostNow);
 	const prior =
 		earlier === null || lostBefore === null
@@ -841,9 +900,10 @@ function compared(o: Reading, current: Period, earlier: Period | null, placing: 
 		before: prior,
 		compare: comparisons(head, prior),
 		lost: shown,
+		...conflicts,
 		quickCheck: o.quickCheck === true || quickRound,
-		quiet: lost.filter((r) => r.count === 0),
-		changeFirst: changeFirst(shown)
+		quiet: lost.filter((r) => !listed(r)),
+		changeFirst: changeFirst(shown.filter((r) => r.count > 0))
 	};
 }
 

@@ -10293,3 +10293,117 @@ describe('the Feature page’s replies sent together', () => {
 		expect(reads).toBe(1);
 	});
 });
+
+// These draw the page in this process, so none opens a port
+describe('the Conflict work of a pull request', () => {
+	const ago = (minutes: number) => new Date(at.getTime() - minutes * 60_000).toISOString();
+	const spent = (minutes: number, session: string, costUsd: number) =>
+		record(ledgerFile(), {
+			at: ago(minutes),
+			repo: 'o/app',
+			feature: '5',
+			ticket: null,
+			branch: 'factory/5-x',
+			step: 'conflicts',
+			session,
+			costUsd,
+			outcome: 'done'
+		});
+	const fixed = (
+		minutes: number,
+		round: number,
+		end: 'pushed' | 'gaveUp' | 'paused',
+		session: string
+	) =>
+		fileLogbook(root).write({
+			at: ago(minutes),
+			feature: '5',
+			kind: 'conflictFix',
+			round,
+			rounds: 3,
+			conflicting: ['src/a.ts'],
+			end,
+			session
+		});
+
+	// #5's draft, which conflicts with its base
+	async function conflicting() {
+		const host = new FakeCodeHost();
+		const pull = await host.createDraft({
+			title: 'Feature 5',
+			head: 'factory/5-x',
+			base: 'main',
+			body: `Nightjar built #5.\n\n${featureMarker('5')}`
+		});
+		host.setConflict(pull, 'yes');
+		const watch = watchPulls({
+			root,
+			codeHost: () => Promise.resolve(host),
+			onLists: () => new Set(['5']),
+			changed: () => {},
+			every: () => () => {},
+			now: () => at
+		});
+		await watch.looking();
+		watch.stop();
+		const book = fileLogbook(root);
+		book.write({
+			at: ago(310),
+			feature: '5',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/5-x',
+			workflow: null
+		});
+		book.write({ at: ago(299), feature: '5', kind: 'pullOpened', url: pull.url, created: true });
+		return watch.known();
+	}
+
+	const view = () => readFactory(root, { now: () => at, alive: () => true });
+
+	const drawn = async (known: Awaited<ReturnType<typeof conflicting>>) => {
+		const tracker = new FakeTracker('ann', () => at);
+		tracker.add({ id: '5', title: 'Feature 5', assignees: ['ann'], signals: [] });
+		const page = renderPanels(
+			root,
+			view(),
+			NO_LINKS,
+			{ last: await readUpcoming({ tracker, person: 'ann' }, () => at), fault: null },
+			true,
+			undefined,
+			pullsView(root, known, at)
+		);
+		return {
+			page,
+			drawer:
+				page.split('<div class="drawers" hidden>')[1]?.split('<div data-drawer="5">')[1] ?? '',
+			logbook: logbookPage(readLogbook(root, '5'), view())
+		};
+	};
+
+	it('is said in the drawer and on the Logbook page, and in the tooltip of the row’s conflict mark', async () => {
+		const known = await conflicting();
+		spent(250, 'c1', 1);
+		// the check's fix round resumes the fix's Session
+		spent(245, 'c1', 0.5);
+		fixed(244, 1, 'pushed', 'c1');
+		spent(200, 'c2', 0.7);
+		fixed(199, 2, 'paused', 'c2');
+		spent(150, 'c3', 0.8);
+		fixed(149, 2, 'pushed', 'c3');
+		spent(100, 'c4', 1.2);
+		fixed(99, 3, 'gaveUp', 'c4');
+		const line = '3 Conflict fixes, $4.20, 1 gave up';
+		const got = await drawn(known);
+		expect(got.drawer).toContain(`Conflict work: ${line}</p>`);
+		expect(got.logbook).toContain(`Conflict work: ${line}</p>`);
+		expect(got.page).toContain(`<span class="pf cf" title="${line}">`);
+	});
+
+	it('has no line and no tooltip with no Conflict fix', async () => {
+		const got = await drawn(await conflicting());
+		expect(got.page).toContain('<span class="pf cf">');
+		expect(got.page).not.toContain('Conflict work');
+		expect(got.logbook).not.toContain('Conflict work');
+	});
+});

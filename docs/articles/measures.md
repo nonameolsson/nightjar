@@ -81,6 +81,17 @@ Each row is one kind of loss, the costliest first. Open a row to see the Feature
 
 A Session counts in one row only. The first row holds every Session of the Builds in it, their Fix rounds and Review rounds too.
 
+### Which pull requests and files conflict most
+
+Open the **Conflict fixes** row. Under its Features are two lists:
+
+- **Costliest pull requests** of the period, each with its Conflict work, such as `3 Conflict fixes, $4.20, 1 gave up`. The costliest is first.
+- **Most conflicted files** of the period, each with how many Conflict fixes it was in. The one in most fixes is first.
+
+Each list shows up to eight. A pull request's Conflict work counts all its Conflict fixes, those from before the period too, so it matches [the drawer](ui.md#conflict-work). The files count only the period's fixes. A [Base merge](run.md#when-the-base-has-moved-on) costs nothing and is in neither list.
+
+A Conflict fix that gave up counts its dollars in the first row, with the Builds that did not land. Its pull request and files are still listed here.
+
 ## Where the money went, and Flow
 
 **Where the money went** splits the spend by kind of work and by model. A chart draws each day against your Daily limit, with a day over it in amber.

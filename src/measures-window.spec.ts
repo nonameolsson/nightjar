@@ -162,6 +162,82 @@ const measure = (
 		dailyUsd: over.dailyUsd ?? null
 	});
 
+describe('the Conflict work of a period', () => {
+	const fix = (
+		feature: string,
+		days: number,
+		conflictUsd: number,
+		conflicting: string[],
+		over: Partial<Build> = {}
+	) =>
+		build(feature, 1, 'draftOpened', ago(days), {
+			kind: 'conflictFix',
+			pullUrl: url(feature),
+			conflictUsd,
+			conflictFix: { gaveUp: false, conflicting },
+			...over
+		});
+	const period = (...builds: Build[]) =>
+		windowMeasures({
+			entries: [],
+			logbooks: new Map(),
+			builds,
+			pullStates: null,
+			now: NOW,
+			days: 30
+		});
+
+	it('lists the costliest pull requests first, each with its whole Conflict work, and counts the files of the period’s fixes', () => {
+		const got = period(
+			fix('1', 5, 0.5, ['src/a.ts']),
+			// before the period: in #2's Conflict work, but its file is not one of the period's
+			fix('2', 45, 2, ['src/old.ts']),
+			fix('2', 4, 1, ['src/b.ts', 'src/a.ts']),
+			// no fix of #3's ran in the period
+			fix('3', 50, 9, ['src/c.ts'])
+		);
+		expect(got.conflictPulls.map((p) => [p.feature, p.work.fixes, p.work.costUsd])).toEqual([
+			['2', 2, 3],
+			['1', 1, 0.5]
+		]);
+		expect(got.conflictFiles).toEqual([
+			{ file: 'src/a.ts', fixes: 2 },
+			{ file: 'src/b.ts', fixes: 1 }
+		]);
+	});
+
+	it('keeps the Conflict fixes row when every one gave up, so what they came to is still listed', () => {
+		const got = period(
+			fix('1', 5, 1, ['src/a.ts'], {
+				state: 'handedBack',
+				conflictFix: { gaveUp: true, conflicting: ['src/a.ts'] }
+			})
+		);
+		expect(got.lost.map((r) => r.kind)).toContain('conflicts');
+		expect(got.conflictPulls[0]?.work.gaveUp).toBe(1);
+	});
+
+	it('is changed by no Base merge', () => {
+		const fixes = [fix('1', 5, 0.5, ['src/a.ts'])];
+		const merged = windowMeasures({
+			entries: [],
+			logbooks: booksOf({
+				at: ago(3),
+				feature: '1',
+				kind: 'baseMerge',
+				end: 'merged',
+				base: 'origin/main'
+			}),
+			builds: fixes,
+			pullStates: null,
+			now: NOW,
+			days: 30
+		});
+		expect(merged.conflictPulls).toEqual(period(...fixes).conflictPulls);
+		expect(merged.conflictFiles).toEqual(period(...fixes).conflictFiles);
+	});
+});
+
 describe('changeMeasures', () => {
 	const sonnet = { model: 'sonnet', effort: 'high', nightjar: '1.0.0' };
 	const opus = { ...sonnet, model: 'opus' };

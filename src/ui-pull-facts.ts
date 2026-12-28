@@ -50,9 +50,13 @@ export const PULL_MARKS = [
 	'green'
 ] as const satisfies readonly PullMark[];
 
-// A fact as the page draws it: its mark and its words (by default its own), on its hue's wash where it stands in the way
-export const factChip = (kind: PullMark, text: string = PULL_FACT_WORDS[kind]): Html =>
-	html`<span class="pf ${PULL_FACT_CLASS[kind]}">${factMark(kind)}${escape(text)}</span>`;
+// A fact as the page draws it: its mark and its words (by default its own), on its hue's wash where it stands in the way; `tip` is its tooltip
+export const factChip = (
+	kind: PullMark,
+	text: string = PULL_FACT_WORDS[kind],
+	tip?: string
+): Html =>
+	html`<span class="pf ${PULL_FACT_CLASS[kind]}"${tip === undefined ? html`` : html` title="${escape(tip)}"`}>${factMark(kind)}${escape(text)}</span>`;
 
 // What the Code host's last read says of an open pull request, as its marks, worst first: none where it says nothing that has one
 export function marksOf(read: {

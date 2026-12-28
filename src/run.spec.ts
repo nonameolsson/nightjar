@@ -283,6 +283,8 @@ describe('readRun', () => {
 				startedAt: '2026-11-30T10:30:00.000Z',
 				durationMs: 600_000,
 				costUsd: 0.75,
+				conflictUsd: 0.75,
+				conflictFix: { gaveUp: false, conflicting: ['src/search.ts'] },
 				base: 'main',
 				branch: 'factory/14-search',
 				lastStep: null,

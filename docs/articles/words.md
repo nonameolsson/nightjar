@@ -70,6 +70,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 - **Pull checks**: the checks your Code host runs on the draft pull request, apart from your repo's check. See [Talk back on the draft](learn/talk-back.md#pull-checks-your-ci-on-the-draft).
 - **Pull-check fix**: a Session that fixes failed Pull checks on Nightjar's own draft, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on. See [Talk back on the draft](learn/talk-back.md#a-pull-check-fix-nightjar-mends-its-own-red-draft).
 - **Conflict fix**: a Session that resolves merge conflicts between Nightjar's own draft and its base, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on. See [Talk back on the draft](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in).
+- **Conflict work**: what a pull request's Conflict fixes came to: how many ran, what they cost, and how many gave up. See [Conflict work](ui.md#conflict-work).
 - **Merged**: a Feature whose pull request a person merged, so its work is on the base and nothing waits on anyone. See [Talk back on the draft](learn/talk-back.md#merged-the-wait-is-over).
 
 ## The Review

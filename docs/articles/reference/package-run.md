@@ -22,6 +22,50 @@ A Cause's label and move.
 const causeWords: (cause: Cause) => CauseWords
 ```
 
+### `conflictedFiles`
+
+Unreleased.
+
+The files of several pieces of Conflict work as one list, the most conflicted first and then by name.
+
+```ts
+function conflictedFiles(works: readonly Pick<ConflictWork, 'files'>[]): ConflictedFile[]
+```
+
+### `conflictWork`
+
+Unreleased.
+
+The Conflict work of one pull request, from its Builds in the order they began; null when no Conflict fix ran. A Conflict fix that paused goes on in the next one, and the two count as one. One still Building is not counted until it ends. The cost takes every Build's Conflict fix Sessions, their check's fix rounds too, and those of a fix that a Rate limit cut off before it wrote its entry. A Base merge is no Conflict fix and costs nothing.
+
+```ts
+function conflictWork(builds: readonly ConflictBuild[]): ConflictWork | null
+```
+
+### `conflictWorkWords`
+
+Unreleased.
+
+Conflict work in one line, in the page's words, such as "3 Conflict fixes, $4.20, 1 gave up".
+
+```ts
+function conflictWorkWords(
+	work: Pick<ConflictWork, 'fixes' | 'costUsd' | 'gaveUp'>
+): string
+```
+
+### `latestPullBuilds`
+
+Unreleased.
+
+Of one Feature's Builds in the order they began, those on the pull request its latest Build is on: what `conflictWork` takes to say what the drawer and the Logbook page say.
+
+```ts
+function latestPullBuilds<B extends { readonly pullUrl: string | null }>(
+	builds: readonly B[]
+): B[]
+```
+
 ### `overageWords`
 
 Spending past the plan in words, for a run that goes on into paid overage because `useOverage` is set: what it spends, when the window resets, and how old the reading is.
@@ -238,6 +282,64 @@ interface CompletedBuild {
 }
 ```
 
+### `ConflictBuild`
+
+Unreleased.
+
+What `conflictWork` reads of one Build, which a Build of `readRun` has.
+
+```ts
+interface ConflictBuild {
+	readonly kind: BuildKind;
+	readonly state: BuildState;
+	// what the Build's Conflict fix Sessions cost
+	readonly conflictUsd?: number;
+	// set on a Conflict fix Build that wrote its Logbook entry
+	readonly conflictFix?: ConflictFixEnd;
+}
+```
+
+### `ConflictedFile`
+
+Unreleased.
+
+A file Conflict fixes' merges stopped on, with how many of the fixes it was in.
+
+```ts
+interface ConflictedFile {
+	readonly file: string;
+	readonly fixes: number;
+}
+```
+
+### `ConflictFixEnd`
+
+Unreleased.
+
+What a Conflict fix's own Logbook entry says of it, on that Build's `conflictFix`: whether it gave up, and the files its merge stopped on, none for a merge with no conflict.
+
+```ts
+interface ConflictFixEnd {
+	readonly gaveUp: boolean;
+	readonly conflicting: readonly string[];
+}
+```
+
+### `ConflictWork`
+
+Unreleased.
+
+What a pull request's Conflict fixes came to (GLOSSARY.md: Conflict work): how many ran, what they cost in total, how many gave up, and the files their merges stopped on, most first.
+
+```ts
+interface ConflictWork {
+	readonly fixes: number;
+	readonly costUsd: number;
+	readonly gaveUp: number;
+	readonly files: readonly ConflictedFile[];
+}
+```
+
 ### `HandBackStep`
 
 One Hand-back step (GLOSSARY.md): one move a hand-back asks of a person, with its Cause and what it points at. A hand-back carries its steps in the fixed order of `STEP_RANK` (src/cause.ts), and the first one's Cause is the hand-back's.
@@ -389,6 +491,10 @@ interface RepoBuild {
 	// how long it ran, so far while Building; null while Queued and where no file says
 	readonly durationMs: number | null;
 	readonly costUsd: number;
+	// of `costUsd`, what Conflict fix Sessions cost; absent where they cost nothing
+	readonly conflictUsd?: number;
+	// set on a Conflict fix Build that wrote its Logbook entry: whether it gave up, and the files its merge stopped on. `conflictWork` reads it with `conflictUsd`.
+	readonly conflictFix?: ConflictFixEnd;
 	// the branch its Feature's branch is cut from, and the Feature's branch; null where the Logbook names none
 	readonly base: string | null;
 	readonly branch: string | null;

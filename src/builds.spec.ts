@@ -198,6 +198,35 @@ describe('the Builds of a repo', () => {
 		expect(of('2').map((b) => [b.nth, b.costUsd])).toEqual([[1, 5]]);
 	});
 
+	it('keeps on each Build what its Conflict fix Sessions cost and how its Conflict fix ended, on a fix a Rate limit cut off too', () => {
+		started('1', 0);
+		session('1', 10, 'build', { usd: 2, took: 9 });
+		log('1', 30, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/9', created: true });
+		// cut off before it wrote its entry: its cost stays on the Build before it
+		session('1', 40, 'conflicts', { id: 'c1', usd: 0.5, took: 2 });
+		log('1', 41, { kind: 'paused', why: 'the usage limit' });
+		session('1', 60, 'conflicts', { id: 'c2', usd: 1, took: 2 });
+		log(
+			'1',
+			61,
+			{
+				kind: 'conflictFix',
+				round: 1,
+				rounds: 3,
+				conflicting: ['src/a.ts'],
+				end: 'gaveUp'
+			},
+			{ session: 'c2' }
+		);
+		const got = of('1');
+		expect(got.map((b) => [b.kind, b.conflictUsd])).toEqual([
+			['build', 0.5],
+			['conflictFix', 1]
+		]);
+		expect(got[0]).not.toHaveProperty('conflictFix');
+		expect(got[1]?.conflictFix).toEqual({ gaveUp: true, conflicting: ['src/a.ts'] });
+	});
+
 	it('marks a Build that failed on a Passing fault, as its fault entry says, and no other', () => {
 		started('2', 0);
 		log('2', 12, {
