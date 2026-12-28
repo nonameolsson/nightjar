@@ -15,11 +15,13 @@ import { overageStands, readingStands, type LimitReading, type LimitWarning } fr
 import type { Spend } from './spend.js';
 import type {
 	Building,
+	ClaudeAccount,
 	Doing,
 	Event,
 	HandBack,
 	Happened,
 	Named,
+	PauseAccount,
 	PauseState,
 	Queued,
 	RunFlags,
@@ -33,6 +35,7 @@ import type {
 
 export type {
 	Building,
+	ClaudeAccount,
 	Doing,
 	RunFlags,
 	RunState,
@@ -41,6 +44,7 @@ export type {
 	HandBack,
 	Happened,
 	Named,
+	PauseAccount,
 	PauseDetail,
 	PauseState,
 	Queued,
@@ -242,9 +246,33 @@ const Counts = optional(z.looseObject({ total: z.number(), closed: z.number() })
 const Pull = optional(
 	z.looseObject({ id: z.number(), url: z.string(), built: z.array(z.string()) })
 );
+const Account = z.discriminatedUnion('kind', [
+	z.looseObject({
+		kind: z.literal('known'),
+		email: z.string().min(1),
+		organization: z.string().nullable()
+	}),
+	z.looseObject({ kind: z.literal('token') }),
+	z.looseObject({ kind: z.literal('unknown') })
+]);
+const WhosePause = z.looseObject({
+	account: Account,
+	profiles: optional(
+		known(
+			z.looseObject({
+				name: z.string().min(1),
+				account: Account,
+				pausedUntil: z.string().nullable().catch(null)
+			})
+		)
+	)
+});
 const StatusSchema: z.ZodType<Status> = z.looseObject({
 	format: optional(z.number()),
 	trackerAccount: optional(z.looseObject({ name: z.string(), id: z.string().nullable() })),
+	claudeAccount: optional(Account),
+	tokenFingerprint: optional(z.string()),
+	login: optional(z.string()),
 	at: z.string(),
 	pid: z.number(),
 	spentTodayUsd: z.number(),
@@ -280,6 +308,7 @@ const StatusSchema: z.ZodType<Status> = z.looseObject({
 	run: optional(z.enum(['idle', 'paused', 'building', 'off'])),
 	builds: optional(known(BuildingSchema)),
 	pause: optional(Pause),
+	pauseAccount: optional(WhosePause),
 	warnings: optional(known(Warning)),
 	recent: known(z.intersection(EventSchema, Seq)),
 	handedBack: optional(known(HandBackSchema)),
@@ -332,6 +361,8 @@ export class StatusFile implements StatusReport {
 	private rest: Extract<Doing, { kind: 'idle' | 'off' }> = { kind: 'off' };
 	// the pause the run is under, which running builds do not end
 	private paused: PauseState | null = null;
+	// whose limit that pause is on, which goes with it
+	private whose: PauseAccount | null = null;
 	// the latest warning reading of each usage window, until that window resets
 	private warnings: LimitWarning[];
 	// the latest reading that said the run spends past the plan, while it still does
@@ -351,7 +382,11 @@ export class StatusFile implements StatusReport {
 			readonly pid: number;
 			// the Tracker account the run is signed in as, written on every rewrite; left out when it could not be read
 			readonly trackerAccount?: TrackerAccount;
-			// the Claude login (its config folder) the run's Sessions use; readings of another login are not kept
+			// the Claude account the run's Sessions bill, written on every rewrite; left out on a run that bills the API key
+			readonly claudeAccount?: ClaudeAccount;
+			// the fingerprint of the saved token the run's Sessions use, written on every rewrite; left out on a run whose account is known or that has no token
+			readonly tokenFingerprint?: string;
+			// the Claude login the run's Sessions use, by the path of the file its Pause is kept in, written on every rewrite; readings of another login are not kept
 			readonly login?: string;
 			// under --watch
 			readonly watching?: boolean;
@@ -482,6 +517,13 @@ export class StatusFile implements StatusReport {
 		this.write();
 	};
 
+	// Whose limit the pause under way is on, and the profiles found to go on with; said of no pause, it is not kept.
+	readonly pausedOn = (whose: PauseAccount) => {
+		if (this.paused === null) return;
+		this.whose = whose;
+		this.write();
+	};
+
 	readonly unpaused = () => {
 		this.paused = null;
 		// with every Slot empty the run looks for work at once
@@ -509,6 +551,7 @@ export class StatusFile implements StatusReport {
 		// a pause whose time has passed no longer holds the run, even if a build still runs
 		const until = this.paused?.until ?? null;
 		if (until !== null && Date.parse(until) <= now.getTime()) this.paused = null;
+		if (this.paused === null) this.whose = null;
 		// a window that has reset no longer has a reading to warn by, nor one read five hours ago that gave no reset
 		this.warnings = this.warnings.filter((w) => readingStands(w, now));
 		if (this.overage !== null && !overageStands(this.overage, now)) this.overage = null;
@@ -534,10 +577,16 @@ export class StatusFile implements StatusReport {
 			...(this.o.startedWith === undefined ? {} : { startedWith: this.o.startedWith }),
 			...(this.o.factoryAtStart === undefined ? {} : { factoryAtStart: this.o.factoryAtStart }),
 			...(this.o.trackerAccount === undefined ? {} : { trackerAccount: this.o.trackerAccount }),
+			...(this.o.claudeAccount === undefined ? {} : { claudeAccount: this.o.claudeAccount }),
+			...(this.o.tokenFingerprint === undefined
+				? {}
+				: { tokenFingerprint: this.o.tokenFingerprint }),
+			...this.loginTag(),
 			doing,
 			run,
 			builds,
 			...(this.paused === null ? {} : { pause: this.paused }),
+			...(this.whose === null ? {} : { pauseAccount: this.whose }),
 			...(this.warnings.length === 0 ? {} : { warnings: this.warnings }),
 			...(this.o.watching === true ? { watching: true } : {}),
 			recent: this.recent,

@@ -1047,6 +1047,20 @@ interface DraftsWorld {
 	readonly checks: (pull: Pull, checks: PullChecks) => Promise<void>;
 	// one Pull check finishes green on the pull request's head commit
 	readonly passed: (pull: Pull) => Promise<void>;
+	// one Pull check, and no other, is finished red on the pull request's head commit, its detail in annotations on lines of files, as code scanning reports its alerts; left out for a Code host that reads none
+	readonly annotated?: (
+		pull: Pull,
+		failed: {
+			readonly check: string;
+			readonly summary: string;
+			readonly annotations: readonly {
+				readonly path: string;
+				readonly line: number;
+				readonly title: string;
+				readonly message: string;
+			}[];
+		}
+	) => Promise<void>;
 	// an account other than the one the Adapter is signed in as reviews or comments on it
 	readonly engage: (pull: Pull) => Promise<void>;
 	// a person marks it ready for review
@@ -1380,7 +1394,7 @@ interface NightjarDraft {
 	readonly headCommit: string;
 	readonly body: string;
 	readonly checks: PullChecks;
-	// whether an account other than the signed-in one reviewed or commented on it
+	// whether an account other than the signed-in one reviewed or commented on it; a code scanner's review that reports an alert counts for none (docs/adr/0004)
 	readonly personEngaged: boolean;
 	// the login that opened it; Publish asks no review of it, as a Code host refuses a request to a pull request's author (docs/adr/0051). Absent from a Code host module written before it, and Publish then asks as before
 	readonly author?: string;
@@ -1407,6 +1421,8 @@ interface OpenPull {
 	// its title, which Nightjar sets to its Feature's; optional, so a Code host module written before it still loads
 	readonly title?: string;
 	readonly body: string;
+	// the commit its head branch points at, which a Status note written over it names; optional, so a Code host module written before it still loads, and the note then names no commit
+	readonly headCommit?: string;
 	// the commits on its branch that its base lacks, oldest first
 	readonly commits: readonly PullCommit[];
 	// every review that requested changes on it, oldest first

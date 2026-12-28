@@ -25,7 +25,7 @@ Words are in [GLOSSARY.md](../GLOSSARY.md), and decisions in [docs/adr/](adr/).
 1. **Claim** (`src/claim.ts`). A Feature that cannot be built, fails the Ticket contract, or whose every open Ticket waits on another Feature is handed back before anything runs. ADR 0007.
 2. **Worktree and `setup`** (`src/worktree.ts`). A branch behind its base takes the base in first. ADR 0034, ADR 0017. A merged branch that cannot take it in is handed back. ADR 0062.
 3. **Preflight** (`src/preflight.ts`), when it is on and no Ticket is built.
-4. **Each Ticket, in Build order** (`src/plan.ts`): its body held to `src/ticket-contract.ts`, a Session, Quick rounds, the check (`src/check.ts`, `src/gate.ts`) and its fix rounds (`src/fix-rounds.ts`), the Proof run (`src/proof.ts`), then one commit. Takes (`src/takes.ts`) repeat this and keep one. ADR 0027.
+4. **Each Ticket, in Build order** (`src/plan.ts`): its body held to `src/ticket-contract.ts`, a Session, Quick rounds, the check (`src/branch-check.ts`, `src/check.ts`, `src/gate.ts`) and its fix rounds (`src/fix-rounds.ts`), the Proof run (`src/proof.ts`), then one commit. Takes (`src/takes.ts`) repeat this and keep one. ADR 0027.
 5. **The Workflow's Steps** (`src/workflow.ts`), after each Ticket or after them all, with `serve` up (`src/serve.ts`).
 6. **Feedback round** (`src/feedback-round.ts`), when the open pull request has unanswered trusted feedback.
 7. **Evidence** (`src/evidence.ts`, `src/capture.ts`), on a complete Feature. ADR 0025.
@@ -55,14 +55,15 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 - `src/session.ts` is one headless `claude -p`. A resumed Session reports its whole cost, so this module works out the run's own. `src/session-cap.ts` says what each kind may cost.
 - `src/prompt.ts` holds the prompts and answer schemas. `src/answer-limits.ts` puts a schema's length limits into words, as Claude Code ends a Session whose answer stays too long.
 - `src/spend.ts` holds a reservation for each running Session's cap, so two Slots never spend the same dollars. `src/ledger.ts` writes the ledger, and `src/ledger-repair.ts` mends one from an old version.
-- `src/limit.ts` reads usage limits and words a Pause. `src/login-pause.ts` shares it between runs on one Claude login, `src/cut.ts` lets the next build resume the Session it cut off, and `src/reserve.ts` keeps the person's share. ADR 0019.
+- `src/limit.ts` reads usage limits and words a Pause. `src/login-pause.ts` shares it between runs on one Claude account and holds the rule for whose Pause holds a run, `src/pause-account.ts` words whose limit it is and how to go on with another account, for this machine only, `src/cut.ts` lets the next build resume the Session it cut off, and `src/reserve.ts` keeps the person's share. ADR 0019, ADR 0075.
 - `src/fault.ts` names where a fault stopped a build. `src/rate-limit.ts`, `src/secret-refused.ts` and `src/passing-fault.ts` are the errors an Adapter throws for the build to tell apart.
 - `plugin/nightjar-session/` holds Nightjar's own Helpers. Working Sessions load it, then the repo's `plugins`. The reading ones, such as the Review and the Preflight, load none. ADR 0018.
 
 ## The check and the base
 
 - `src/check.ts` runs the check and the quick check, and saves their whole output. `src/gate.ts` cuts a red one into the fix round's report, and tells whether two reds are the same failure.
-- `src/fix-rounds.ts` is the loop on a red check: Quick rounds, a second run for a flake, the fix rounds, and the judgement by the Base run. The build and the revisit passes call it. ADR 0029.
+- `src/branch-check.ts` is the one place that runs the check on a Feature's branch, writes its Logbook entry, and skips it on files already green. The Base run, the Proof run, `nightjar init` and `nightjar doctor` do not go through it. ADR 0070.
+- `src/fix-rounds.ts` is the loop on a red check: Quick rounds, a second run for a flake, the fix rounds, and the judgement by the Base run. A Base failure excuses no test in a file the branch changed. The build and the revisit passes call it. ADR 0029, ADR 0070.
 - `src/base-run.ts` runs the check on a base commit once per run, so a test that fails there too is not the Feature's fault. `src/base-turns.ts` queues the use of the one base worktree, and `src/base-report.ts` keeps a Feature that says the base is red. ADR 0029.
 - `src/base-rules.ts` reads the Review's rules from the base branch, never from the branch under review.
 - `src/touched-tests.ts` flags an edited test no Ticket named. It changes no Signal.
@@ -98,6 +99,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 - `src/skill-copies.ts` copies the plugin's skills into a repo's `.claude/skills`. `src/stamp.ts` is the release and hash that each copy, and the agent section, records.
 - `src/upgrade-command.ts` is `nightjar upgrade`: it brings untouched copies up to the running release.
 - `src/doctor.ts` runs the checks that `src/checks.ts` lists, in order. A build runs the same ones and stops at the first that fails. `src/sandbox.ts` tells whether the machine can sandbox.
+- `src/account.ts` reads which Claude account a login is, and `src/profiles.ts` asks each profile on the machine for its own, for `doctor`, the start of a run and a Pause on the login's limit. It asks only a folder Claude was started with, as asking writes files there.
 - `src/explore.ts` is an Exploration. It works in a worktree thrown away afterwards, and pushes nothing. ADR 0033.
 - `src/retro.ts` and `src/survey.ts` are one reading Session each, and propose a Feature file through `src/plan-file.ts`. `src/survey-measures.ts` measures the repo from git alone.
 - `src/preflight-command.ts` runs the Preflight alone.
@@ -136,7 +138,7 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 - `src/standing.ts` is the one rule for where a Feature stands. `src/stranded.ts` tells a build whose run died. ADR 0024.
 - `src/logbook-reader.ts` joins the Logbook with its Sessions, and `src/logbook-text.ts` puts an entry into words.
 - `src/passages.ts` reads a Transcript as Passages. `src/failures.ts` classes each failed Tool call.
-- `src/measures.ts` and `src/measures-window.ts` count how well it all works. `src/build-cost.ts` and `src/build-stages.ts` do it for one build, and `src/live-cost.ts` estimates a Session still running.
+- `src/measures.ts` and `src/measures-window.ts` count how well it all works. `src/fingerprint.ts` says what setup a Session ran under, for its ledger line, and `src/measures-changes.ts` finds each change to it. `src/build-cost.ts` and `src/build-stages.ts` do it for one build, and `src/live-cost.ts` estimates a Session still running.
 - `src/run.ts` and `src/tickets.ts` are the package's `/run` and `/tickets`, for a client on the machine. They load no Adapter. ADR 0015, ADR 0016.
 - `src/live.ts` and `src/live-view.ts` draw the terminal. `plugin/nightjar-status/` shows the run in Claude Code, and loads no package, as it runs where none is installed.
 

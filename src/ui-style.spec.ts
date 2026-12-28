@@ -777,6 +777,15 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.days > summary \{[^}]*min-height: 28px;/m);
 	});
 
+	it('draws a change picked in the Measures’ Since switch in the period’s place, the switch 44px tall to a finger', () => {
+		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(touch).toMatch(/\.windows button, \.mpick select, [^{]*\{ min-height: 44px; \}/);
+		expect(STYLE).toContain(
+			'#panels[data-compared] .mwin[data-window]:not([data-on]) { display: none; }'
+		);
+		expect(STYLE).toContain('#panels[data-compared] .mwin[data-on] { display: grid; }');
+	});
+
 	it('draws the Fleet’s More filters as a chip with a chevron that turns when it opens, 44px tall to a finger, and a later shelf’s column heads at no height', () => {
 		expect(STYLE).toMatch(
 			/^\.fleet \.fleetfilters > summary \{[^}]*border-radius: 9999px;[^}]*min-height: 24px;/m
@@ -1788,6 +1797,7 @@ describe('a rule moved from a bare `span` descendant to `>`', () => {
 					now: at
 				}),
 				windows: windowsOf,
+				changes: [],
 				note: null,
 				fault: null,
 				readAt: at.toISOString(),

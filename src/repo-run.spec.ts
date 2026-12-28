@@ -69,7 +69,9 @@ const run = (argv: string[]) =>
 		os: { platform: 'linux', kernel: '' },
 		cwd: m.root,
 		env: m.env,
-		request: ado.request
+		request: ado.request,
+		// the run lock is read, not the machine's uptime
+		bootedAt: 0
 	});
 
 // the calls that wrote something: the work item query and its read-back are POSTs that change nothing
@@ -114,6 +116,8 @@ describe('a run in one repo and a Feature’s Repo line', () => {
 	it('skips a Feature that names a repo of another project: it keeps its Go and Signals, and nothing is pushed or commented', async () => {
 		const feature = world(`**Repo:** ${ELSEWHERE}`);
 		expect(await run(['--once'])).toBe(0);
+		// the person by the name of their Tracker, beside the Claude account
+		expect(out[0]).toBe(`nightjar: ${OWN}, Azure DevOps Boards: ${ANN}, Claude: ann@x.io (Acme)`);
 		const why = elsewhere;
 		expect(out).toContain(`nightjar: skipped #1 One escape: ${why}`);
 		expect(ado.tagsOf(feature)).toEqual(['factory-go']);

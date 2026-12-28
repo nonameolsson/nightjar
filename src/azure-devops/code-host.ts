@@ -1014,11 +1014,13 @@ export class AzureReposCodeHost implements CodeHost {
 			const pull: Pull = { id, url: this.pullUrl(id) };
 			// the list cuts a description short
 			const { title, description } = await this.read(pull);
+			const headCommit = (await this.headPush(id))?.sourceRefCommit?.commitId;
 			found.push({
 				pull,
 				branch,
 				...(title == null ? {} : { title }),
 				body: description ?? '',
+				...(headCommit === undefined ? {} : { headCommit }),
 				commits: await this.commits(pull),
 				changesRequested: await this.changesRequested(pull)
 			});

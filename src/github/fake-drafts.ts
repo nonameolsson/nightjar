@@ -51,6 +51,18 @@ export function gitHubDrafts(github: FakeGitHub): DraftsWorld {
 			done(() => {
 				github.checkRun(github.headOf(pull.id), { name: 'lint', conclusion: 'success' });
 			}),
+		annotated: (pull, { check, summary, annotations }) =>
+			done(() => {
+				const head = github.headOf(pull.id);
+				github.clearChecks(head);
+				github.checkRun(head, {
+					name: check,
+					conclusion: 'failure',
+					app: 'github-advanced-security',
+					output: { title: summary },
+					annotations
+				});
+			}),
 		engage: (pull) => done(() => github.say(pull.id, 'bea', 'Why this change?')),
 		ready: (pull) => done(() => github.markReady(pull.id)),
 		closePull: (pull) => done(() => github.close(pull.id)),

@@ -70,6 +70,29 @@ describe('a run’s status across its repos', () => {
 		expect(told.get('/third')).toEqual([]);
 	});
 
+	it('tells every repo whose limit the run is Paused on, one opened later too, until the Pause ends', () => {
+		const told = new Map<string, string[]>();
+		const status = new RunStatus('/home', (root) => {
+			const calls: string[] = [];
+			told.set(root, calls);
+			return {
+				doing: (d) => calls.push(d.kind),
+				finished: () => undefined,
+				happened: () => undefined,
+				codeMoved: () => undefined,
+				refreshed: () => undefined,
+				pausedOn: (whose) => calls.push(whose.account.kind)
+			};
+		});
+		status.doing({ kind: 'paused', why: 'the plan is used up', until: null });
+		status.pausedOn({ account: { kind: 'token' } });
+		status.place('1', '/other');
+		for (const root of ['/home', '/other']) expect(told.get(root)).toEqual(['paused', 'token']);
+		status.unpaused();
+		status.place('2', '/third');
+		expect(told.get('/third')).toEqual([]);
+	});
+
 	it('keeps the Queue and Waiting on you in the Home repo’s status, and an event with no Feature too', () => {
 		const { status, told } = world();
 		status.place('1', '/other');

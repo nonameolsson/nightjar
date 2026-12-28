@@ -17,7 +17,7 @@ Reference for the commands `CLAUDE.md` points here for: the docs site, the `nigh
 
 ## The showcase page
 
-`website/` is one static page that shows Nightjar to people who have not met it: `index.html` with its script and its drawings (inline SVG), `style.css` and its fonts. It has no build step; open `website/index.html` in a browser. `npm run site` puts it at the site's root, with the docs under `docs/` (ADR 0060), and each push to `main` deploys both. An entry of `website/` may not share its name with a docs page's folder: the build fails one that does. Its look is its own, not `DESIGN.md`'s: read `.impeccable/surfaces/website-index-html.md` before you change it.
+`website/` is one static page that shows Nightjar to people who have not met it: `index.html` with its script and its drawings (inline SVG), `style.css` and its fonts. It has no build step; open `website/index.html` in a browser. `npm run site` puts it at the site's root, with the docs under `docs/` (ADR 0060), and each push to `main` deploys both. `website/inside/` is a second page there, at `inside/`: it follows one Feature through the factory, and has a technical map of the modules. Its bird is the docs' own (`docs/bird.svg`), so look at it in the built site. `scripts/site/inside.spec.ts` holds its limits and its links to the code, and `npm run inside:check` asks for a look at it when what it is drawn from changes (`CLAUDE.md`, "Keeping docs current"); its brief is `.impeccable/surfaces/website-inside.md`. An entry of `website/` may not share its name with a docs page's folder: the build fails one that does. Its look is its own, not `DESIGN.md`'s: read `.impeccable/surfaces/website-index-html.md` before you change it.
 
 ## The `nightjar ui` dev page
 
@@ -28,7 +28,7 @@ Reference for the commands `CLAUDE.md` points here for: the docs site, the `nigh
 A Property holds for every input the code can get, such as "a Feature file reads back as written", and in a property test fast-check makes up inputs to break it. The tests sit beside their code as `src/<module>.properties.spec.ts`. The `properties` Step of the `release` Workflow in `factory.json` writes them for the Properties of a Feature's code.
 
 - State the Property with `holds` from `src/fakes/property.ts`: `await holds(fc.property(...))`. Always await it: fast-check 5 answers later, and a broken Property nobody waits for fails no test by name.
-- `npm test` runs each property test with 200 inputs from a fixed seed, so it gives the same answer every time.
+- `npm test` runs each property test with 200 inputs by default, from a fixed seed, so it gives the same answer every time. A property that starts several processes for each input passes `holds` a lower number as its third argument, `runs`, so `npm test` stays quick.
 - `npm run properties` hunts: 5,000 inputs from a new seed each time. A property that starts a process for each input passes `holds` a lower number as its second argument, so the hunt ends within a test's time limit. Run it after you write or change a property test, or the code under one. To hunt in another time zone, set `TZ`.
 - A failure prints its `Counterexample`, the smallest input that broke the Property. Keep it as an ordinary test in `src/<module>.spec.ts`, then fix the code.
 - Import fast-check as `import * as fc from 'fast-check'`: it has no default export.

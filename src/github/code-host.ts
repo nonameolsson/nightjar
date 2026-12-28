@@ -383,6 +383,19 @@ const RED = new Set(['failure', 'timed_out', 'cancelled', 'startup_failure', 'ac
 // The app that runs GitHub Actions; its check run's id is the job's id.
 const ACTIONS = 'github-actions';
 
+// GitHub's code-scanning bot, which reviews a pull request to report its alerts: its review is no person engaging (docs/adr/0004).
+const CODE_SCANNING = 'github-advanced-security[bot]';
+
+// What a check run marks on a line of a file, such as a code-scanning alert; `end_line` is where GitHub shows it.
+const AnnotationsSchema = z.array(
+	z.looseObject({
+		path: z.string(),
+		end_line: z.int(),
+		title: z.string().nullish(),
+		message: z.string().nullish()
+	})
+);
+
 const lines = (...texts: (string | null | undefined)[]) =>
 	texts.filter((t): t is string => typeof t === 'string' && t.trim() !== '').join('\n');
 
@@ -740,12 +753,12 @@ export class GitHubCodeHost implements CodeHost {
 			if (want.asked === true && stale('asked', p) && node.reviews.totalCount <= PAGE_SIZE) {
 				put('asked', await this.requestsIn(reviews));
 			}
-			if (want.engaged === true && stale('engaged', p)) {
+			if (want.engaged === true && stale('engaged', p) && node.reviews.totalCount <= PAGE_SIZE) {
 				const comments = node.comments.nodes.map((c) => ({
 					body: c.body,
 					user: c.author === null ? null : { login: restLogin(c.author) }
 				}));
-				put('engaged', await this.engagedBy([...reviews, ...comments]));
+				put('engaged', await this.engagedBy(reviews, comments));
 			}
 			const glanced = want.checks?.(p);
 			const head = node.head.nodes[0]?.commit;
@@ -1431,6 +1444,7 @@ export class GitHubCodeHost implements CodeHost {
 				branch: p.head.ref,
 				...(p.title == null ? {} : { title: p.title }),
 				body: p.body ?? '',
+				headCommit: p.head.sha,
 				commits: await this.ofPull('commits', p, () => this.commits(pull)),
 				changesRequested: await this.ofPull('asked', p, () => this.changesRequested(pull))
 			});
@@ -1625,7 +1639,7 @@ export class GitHubCodeHost implements CodeHost {
 		};
 	}
 
-	// An Actions job names its workflow, failed step and log; any other app's check run only itself.
+	// An Actions job names its workflow, failed step and log; any other app's check run only itself, with what it says and its annotations.
 	private async failedRun(r: CheckRun): Promise<FailedCheck> {
 		const alone = {
 			check: r.name,
@@ -1633,7 +1647,9 @@ export class GitHubCodeHost implements CodeHost {
 			step: '',
 			logTail: lines(r.output?.title, r.output?.summary)
 		};
-		if (r.app?.slug !== ACTIONS) return alone;
+		if (r.app?.slug !== ACTIONS) {
+			return { ...alone, logTail: lines(alone.logTail, ...(await this.annotations(r.id))) };
+		}
 		const known = this.jobs.get(r.id);
 		if (known) return known;
 		const job = await this.read(`repos/${this.repo}/actions/jobs/${String(r.id)}`, JobSchema);
@@ -1651,6 +1667,18 @@ export class GitHubCodeHost implements CodeHost {
 		};
 		this.jobs.set(r.id, failure);
 		return failure;
+	}
+
+	// The first hundred annotations of check run `id`, each as `path:line  title` over its message; none when they cannot be read.
+	private async annotations(id: number): Promise<string[]> {
+		const found = await this.read(
+			`repos/${this.repo}/check-runs/${String(id)}/annotations?${PAGE}`,
+			AnnotationsSchema
+		);
+		return (found ?? []).map((a) => {
+			const title = a.title == null || a.title === '' ? '' : `  ${a.title}`;
+			return lines(`${a.path}:${String(a.end_line)}${title}`, a.message);
+		});
 	}
 
 	// A call whose failure leaves the Pull check named less fully, not the pass stopped.
@@ -1685,26 +1713,31 @@ export class GitHubCodeHost implements CodeHost {
 		return this.owner !== undefined && login === this.owner && endsWithFooter(a.body ?? '');
 	}
 
-	// A review or comment by any login but the one Nightjar acts as; an inline comment is part of a review. Under a Nightjar App that is its bot, so the owner's own words engage the draft too (docs/adr/0004, 0051), save what the owner's login posted ending with the footer, which is Nightjar's (`nightjars`).
+	// A review or comment by any login but the one Nightjar acts as, save a review by the code-scanning bot; an inline comment is part of a review. Under a Nightjar App that is its bot, so the owner's own words engage the draft too (docs/adr/0004, 0051), save what the owner's login posted ending with the footer, which is Nightjar's (`nightjars`).
 	private async personEngaged(pull: Pull): Promise<boolean> {
-		const me = await this.login();
 		const n = String(pull.id);
-		const reviews = await this.api.parse(
+		// every page, as a hundred of the code scanner's reviews, which count for none, may come before a person's
+		const reviews = await this.api.everyPage(
 			`read the reviews of pull request #${n}`,
-			[`repos/${this.repo}/pulls/${n}/reviews?${PAGE}`],
-			AuthoredSchema
+			`repos/${this.repo}/pulls/${n}/reviews`,
+			AuthoredSchema,
+			(page) => page
 		);
 		const comments = await this.api.parse(
 			`read the comments on pull request #${n}`,
 			[`repos/${this.repo}/issues/${n}/comments?${PAGE}`],
 			AuthoredSchema
 		);
-		return [...reviews, ...comments].some((a) => !this.nightjars(a, me));
+		return this.engagedBy(reviews, comments);
 	}
 
-	// Whether any of `said`, a pull request's reviews and comments, is a person's, as `personEngaged` reads them.
-	private async engagedBy(said: z.infer<typeof AuthoredSchema>): Promise<boolean> {
+	// Whether any of a pull request's `reviews` and `comments` is a person's, as `personEngaged` reads them.
+	private async engagedBy(
+		reviews: z.infer<typeof AuthoredSchema>,
+		comments: z.infer<typeof AuthoredSchema>
+	): Promise<boolean> {
 		const me = await this.login();
+		const said = [...reviews.filter((r) => r.user?.login !== CODE_SCANNING), ...comments];
 		return said.some((a) => !this.nightjars(a, me));
 	}
 

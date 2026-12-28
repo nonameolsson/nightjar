@@ -317,7 +317,7 @@ describe('nightjar init on GitHub', () => {
 		await init(['github', '', 'github', '', 'make check', '', '']);
 		expect(out).toContain('  ok    Tracker: gh as ann on o/r');
 		expect(out).toContain(
-			`  ok    claude: 2.1.314 (Claude Code), ann@x.io, Acme, max plan, claude.ai login, config ${m.env.HOME}/.claude`
+			`  ok    claude: 2.1.314 (Claude Code), ann@x.io (Acme), max plan, claude.ai login, config ${m.env.HOME}/.claude`
 		);
 	});
 

@@ -1,4 +1,5 @@
 // The live terminal view's block: a pure function from what the reader found, the clock and a width to lines.
+import { asideLines, runPauseAside } from './pause-account.js';
 import type { BuildView, FactoryView } from './status-reader.js';
 import { featureStart, type Building, type Status, type TicketProgress } from './status.js';
 import {
@@ -138,10 +139,28 @@ function recent(view: FactoryView): string[] {
 	];
 }
 
+// A line over as many lines as it takes at `width`, broken at spaces, each keeping its indent: a command cut short could not be copied.
+function wrapped(line: string, width: number): string[] {
+	const indent = /^ */.exec(line)?.[0] ?? '';
+	const out: string[] = [];
+	let now = indent;
+	for (const word of line.trim().split(' ')) {
+		const next = now === indent ? `${indent}${word}` : `${now} ${word}`;
+		if (now !== indent && Array.from(next).length > width) {
+			out.push(now);
+			now = `${indent}${word}`;
+		} else now = next;
+	}
+	return [...out, now];
+}
+
 // The block a view shows, one string per line, none wider than `width`.
 export function renderBlock(view: FactoryView, o: BlockOptions): string[] {
 	const out: string[] = [header(o, view)];
 	const { status } = view;
+	// a run that ends on the Pause says this as it ends, when the block no longer redraws
+	const aside = status?.watching === true ? runPauseAside(view, o.now) : null;
+	if (aside !== null) out.push('', ...asideLines(aside).flatMap((l) => wrapped(l, o.width)));
 	if (status !== null) {
 		// one panel per busy Slot, oldest first
 		const paused = pauseOf(view) !== null;

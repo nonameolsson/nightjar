@@ -44,7 +44,7 @@ Give a Feature the Go, start Nightjar, and review the draft pull request it open
 
 Nightjar builds each Ticket in a sandboxed Session, runs your check on it and commits it, then opens a draft pull request. [One build, start to finish](learn/one-build.md) walks through it.
 
-- A test that also fails on your base branch costs the Feature no round: see [A Base run](learn/trusting-the-check.md#a-base-run-was-it-red-before).
+- A test that also fails on your base branch, in a file the Feature did not change, costs it no round: see [A Base run](learn/trusting-the-check.md#a-base-run-was-it-red-before).
 - A Ticket that waits on another Feature's Ticket waits for that Feature to merge: see [Troubleshooting](troubleshooting.md#a-feature-that-waits-on-another-feature).
 
 ## When the base has moved on
@@ -60,6 +60,19 @@ The [Logbook](logbook.md) records each Base merge, merged or undone.
 Nightjar checks your machine first: Node, `factory.json`, your logins, `claude` and commit signing. It stops at the first check that fails, and says why.
 
 To see every check at once, run [`nightjar doctor`](reference/cli.md#nightjar-doctor). It builds nothing, and says how to fix each `FAIL`.
+
+The first line a run prints names the two accounts it uses: the one on your Tracker, and the Claude account its Sessions bill.
+
+```text
+nightjar: acme/widgets, GitHub: ann, Claude: ann@work.example (Acme)
+```
+
+On Azure DevOps, `Azure DevOps Boards` stands in place of `GitHub`. Two runs show no Claude account by name:
+
+- **On a saved token**, Claude does not say whose it is, so the line reads `Claude: a saved token, account not known`. To pick an account by name, start the run with [`--profile NAME`](reference/cli.md#nightjar-build).
+- **With [`--use-api-key`](reference/cli.md#nightjar-build)**, the line reads `billing ANTHROPIC_API_KEY`.
+
+Your Claude email and organization stay on your machine. Nightjar never writes them to your Tracker, a pull request or the Logbook.
 
 ## One run at a time
 

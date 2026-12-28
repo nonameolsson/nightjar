@@ -10,6 +10,8 @@ import {
 	realpathSync,
 	renameSync,
 	rmSync,
+	statSync,
+	utimesSync,
 	writeFileSync
 } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -417,6 +419,10 @@ export interface Worktree {
 	// Everything in the worktree now, committed or not, as an opaque mark `restore` goes back to; a try of a fix round starts from what the build left, which no commit holds.
 	snapshot(): Promise<string>;
 	restore(mark: string): Promise<void>;
+	// One id for every file in the worktree now, committed or not, but those git ignores: the same files give the same id, whatever commits hold them. It leaves what is staged as it is, as a check may read that.
+	fingerprint(): Promise<string>;
+	// The commit the head commit was made on, when the head is Nightjar's own commit of the files `files` (a `fingerprint`). Null for any other head: a merge, a commit with no change in it, one of other files, or one with no trailer of Nightjar's.
+	committedOn(files: string): Promise<string | null>;
 	// Throws away what a Step left, keeping nothing: the Step is listed as not done.
 	revert(before: string): Promise<void>;
 	// Keeps what the session left on a side branch, which it names; null when it left nothing.
@@ -467,17 +473,17 @@ export interface Worktree {
 	baseMerge(): Promise<BaseMerge>;
 	// Whether the base holds commits the branch lacks, as the worktree last fetched it.
 	behindBase(): Promise<boolean>;
-	// The base commit the branch holds: its merge-base with the base, where a Base run checks the base.
+	// The base commit the branch holds, where a Base run checks the base: its merge-base with the base, or, while a merge of the base is pending, the commit being merged in, as the files hold that one's work already.
 	baseCommit(): Promise<string>;
 	// The files the worktree now changes against the branch's head commit, a pending merge's and those not yet added too, sorted.
 	changed(): Promise<string[]>;
-	// The files the branch changes against its base, in its commits and in the worktree now, sorted.
+	// The files the branch changes against its base, in its commits and in the worktree now, sorted. A file that a pending merge took from the base as it is there is the base's change, so it is not one.
 	branchFiles(): Promise<string[]>;
 	// The files the branch's commits change or delete that its base already had, sorted: an added file is not one.
 	branchEdits(): Promise<string[]>;
 	// The files the worktree now changes against `before`, a mark `head` gave: in the commits since and in the worktree, sorted. A Ticket's own files, which its Proof run reads.
 	filesSince(before: string): Promise<string[]>;
-	// What the branch's commits change against its base, as the Tripwire check reads it: each file, sorted, with the id of its content at the head (null for one deleted), and each line the diff adds.
+	// What the branch's commits change against its base, as the Tripwire check reads it: each file, sorted, with the id of its content at the head (null for one deleted), and each line the diff adds. A file that stands as the base has it now is no change, though the branch was cut before the base wrote it: merging the branch would leave the base's file as it is.
 	branchChanges(): Promise<BranchChanges>;
 	// One commit that puts each of `files` back as its base has it (`baseCommit`), deleting one the base lacks, as a person's Undo it on a Tripwire asks (docs/adr/0066); its short id, or null when every file already stood as its base.
 	undoFiles(files: readonly string[]): Promise<string | null>;
@@ -872,6 +878,40 @@ export class GitWorktree implements Worktree {
 		return (await this.git(['write-tree'])).trim();
 	}
 
+	// Git's own tree of the files, as `snapshot` makes, but in an index of its own beside the worktree's.
+	async fingerprint(): Promise<string> {
+		const pathOf = async (name: string) =>
+			resolve(this.at.folder, (await this.git(['rev-parse', '--git-path', name])).trim());
+		const index = await pathOf('index');
+		const own = await pathOf('nightjar-index');
+		// a run killed here leaves git's lock on this index behind, which would fail every later one
+		rmSync(`${own}.lock`, { force: true });
+		if (existsSync(index)) {
+			// a copy, so git reads again only the files that changed since it was written
+			copyFileSync(index, own);
+			// git takes a file as unchanged by its size and time, and reads one again when the index is no newer than it; the copy keeps the index's age, to the second before, so an edit made just after the index was written is still seen
+			const wrote = Math.floor(statSync(index).mtimeMs / 1000);
+			utimesSync(own, wrote, wrote);
+		}
+		try {
+			const apart = new GitWorktree(this.at, { ...this.env, GIT_INDEX_FILE: own });
+			return await apart.snapshot();
+		} finally {
+			rmSync(own, { force: true });
+		}
+	}
+
+	async committedOn(files: string): Promise<string | null> {
+		const heads = (await this.git(['rev-list', '--parents', '-n', '1', 'HEAD'])).trim().split(' ');
+		const [, parent] = heads;
+		if (parent === undefined || heads.length > 2) return null;
+		const trees = await this.git(['rev-parse', 'HEAD^{tree}', `${parent}^{tree}`]);
+		const [now, before] = trees.trim().split('\n');
+		if (now !== files || before === files) return null;
+		const trailers = [...(await this.headTrailers()).keys()];
+		return trailers.some((key) => key.startsWith(TRAILER_PREFIX)) ? parent : null;
+	}
+
 	// The commit a pending merge is merging in, or null when none is pending.
 	private async mergeHead(): Promise<string | null> {
 		const got = await run(
@@ -1206,21 +1246,34 @@ export class GitWorktree implements Worktree {
 		return (await this.git(['rev-list', '--count', `HEAD..${this.at.base}`])).trim() !== '0';
 	}
 
-	baseCommit = async () => (await this.git(['merge-base', 'HEAD', this.at.base])).trim();
+	async baseCommit(): Promise<string> {
+		const merging = await this.mergeHead();
+		return merging ?? (await this.git(['merge-base', 'HEAD', this.at.base])).trim();
+	}
 
-	// The files the branch changed against its base, committed or not, which the flake re-run reads.
+	// The paths a git command that takes `-z` lists: without it git writes a path with a character outside ASCII between quotes, with escapes, which matches no file's name.
+	private async paths(command: string, ...args: readonly string[]): Promise<string[]> {
+		const out = await this.git([command, '-z', ...args], FILE_LIST);
+		return out.split('\0').filter((path) => path !== '');
+	}
+
 	async branchFiles(): Promise<string[]> {
-		const committed = await this.git(['diff', '--name-only', `${this.at.base}...HEAD`], FILE_LIST);
-		const files = [...committed.split('\n').filter((l) => l !== ''), ...(await this.changed())];
-		return [...new Set(files)].sort();
+		const committed = await this.paths('diff', '--name-only', `${this.at.base}...HEAD`);
+		// against HEAD, a pending merge would list every file it brings in from the base
+		const now = await this.filesSince((await this.mergeHead()) ?? 'HEAD');
+		return [...new Set([...committed, ...now])].sort();
 	}
 
 	async branchEdits(): Promise<string[]> {
-		const out = await this.git(
-			['diff', '--name-only', '--no-renames', '--diff-filter=MDT', `${this.at.base}...HEAD`],
-			FILE_LIST
+		const range = `${this.at.base}...HEAD`;
+		const edits = await this.paths(
+			'diff',
+			'--name-only',
+			'--no-renames',
+			'--diff-filter=MDT',
+			range
 		);
-		return [...new Set(out.split('\n').filter((l) => l !== ''))].sort();
+		return [...new Set(edits)].sort();
 	}
 
 	async changed(): Promise<string[]> {
@@ -1228,10 +1281,9 @@ export class GitWorktree implements Worktree {
 	}
 
 	async filesSince(before: string): Promise<string[]> {
-		const tracked = await this.git(['diff', '--name-only', before], FILE_LIST);
-		const untracked = await this.git(['ls-files', '--others', '--exclude-standard'], FILE_LIST);
-		const files = `${tracked}\n${untracked}`.split('\n').filter((l) => l !== '');
-		return [...new Set(files)].sort();
+		const tracked = await this.paths('diff', '--name-only', before);
+		const untracked = await this.paths('ls-files', '--others', '--exclude-standard');
+		return [...new Set([...tracked, ...untracked])].sort();
 	}
 
 	// The prefixes and quoting are set here, so a person's diff.noprefix or core.quotePath does not change what is parsed; renames are a delete and an add, so a renamed guarded file still counts.
@@ -1250,7 +1302,13 @@ export class GitWorktree implements Worktree {
 			[...quiet, '-U0', '--src-prefix=a/', '--dst-prefix=b/', range],
 			FILE_LIST
 		);
-		return { changed: rawDiffFiles(raw), added: addedLinesOf(diff) };
+		// `range` starts at the commit the branch was cut from, so a file copied from the base since is in it; this diff is with the base's own head.
+		const apart = await this.git([...quiet, '--name-only', '-z', this.at.base, 'HEAD'], FILE_LIST);
+		const differs = new Set(apart.split('\0'));
+		return {
+			changed: rawDiffFiles(raw).filter((c) => differs.has(c.file)),
+			added: addedLinesOf(diff).filter((l) => differs.has(l.file))
+		};
 	}
 
 	// Each path is taken literally, so a name with `*` or `:` is one file; only those files are staged, so nothing else in the folder rides along.
@@ -1328,6 +1386,24 @@ export async function branchPushed(root: string, branch: string, env: Env): Prom
 	const local = `refs/heads/${branch}`;
 	if (!(await hasRef(root, local, env))) return true;
 	return (await inRoot(root, ['merge-base', '--is-ancestor', local, remote], env)).ok;
+}
+
+// The head of the local branch `branch`, when it holds a commit that `base`, as git last fetched it from the remote, does not; undefined with no such commit, and when either branch is not there. Nothing is fetched.
+export async function branchHead(
+	root: string,
+	branch: string,
+	base: string,
+	env: Env
+): Promise<string | undefined> {
+	const local = `refs/heads/${branch}`;
+	const ahead = await inRoot(
+		root,
+		['rev-list', '--count', `refs/remotes/origin/${base}..${local}`],
+		env
+	);
+	if (!ahead.ok || Number(ahead.out) === 0) return undefined;
+	const head = await inRoot(root, ['rev-parse', '--verify', '--quiet', `${local}^{commit}`], env);
+	return head.ok ? head.out.trim() : undefined;
 }
 
 // Reuses the worktree a run before left, else the pushed branch; a worktree a stopped run left dirty is cleaned. One that keeps a Session the usage limit cut off (`cutNote`) is left as it stands, the remote branch not taken in either, so the work that Session left waits for it to go on; the next open after it takes the remote in.

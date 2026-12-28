@@ -44,6 +44,8 @@ You need not wait for the Go to fix red CI. With [`pullChecks.enabled`](../refer
 
 A Pull-check fix is a Session that gets the failed checks and their logs. It picks up the Session that made the draft's latest commit, where it still can, so it knows the work. It fixes what failed, your check runs, and it lands as one commit.
 
+A code scanner such as CodeQL marks lines and writes no log. On GitHub, the Session gets each alert's file, line, title and message, after the check's summary. It fixes the alert in the code. It never dismisses or suppresses one: that is your decision. When it thinks an alert is wrong, it asks you.
+
 It leaves a draft alone when the latest commit is not Nightjar's, such as one you pushed. [`nightjar ui`](../reference/cli.md#nightjar-ui) then [names the failed checks](../ui.md#failed-pull-checks).
 
 A draft gets only a few ([Limits](../limits.md#every-limit-its-default-and-its-key)). If they do not turn it green, the Feature comes back to you with [needs a person](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back) and the Cause Pull checks red ([Five families](the-cause.md#five-families-what-kind-of-move)).
@@ -80,6 +82,8 @@ Base failures mark the pull request not complete, as they do after a build. A pu
 ## Until you step in
 
 A Pull-check fix and a Conflict fix stop for good once a person engages with the draft: reviews it, comments on it, or pushes to it. From then on, the code under review is yours, and Nightjar does not move it under you.
+
+GitHub's code scanning reviews the draft when it finds an alert. That review, from `github-advanced-security[bot]`, is not a person engaging. Every other account's review is, other bots and Copilot included.
 
 To have Nightjar change it again, ask: request changes, or give the Go. A Feedback round answers, and it answers a red Pull check too.
 

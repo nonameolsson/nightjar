@@ -173,6 +173,7 @@ Export `codeHostHarness`, a function with no arguments. The module may export `t
 | --- | --- | --- |
 | `checks(pull, { pending, failed })` | Sets the Pull checks on the head commit. | every `drafts` |
 | `passed(pull)` | Finishes one Pull check green. | every `drafts` |
+| `annotated(pull, failed)` | Makes one check red, with its detail in annotations. Without it, that case is skipped. | `nightjarDrafts`, on a host that reads annotations |
 | `engage(pull)` | Has another account comment. | every `drafts` |
 | `ready(pull)` | Marks it ready for review. | every `drafts` |
 | `closePull(pull)` | Closes it. | every `drafts` |
@@ -352,10 +353,12 @@ Add `nightjarDrafts(listing)` for [`pullChecks.enabled`](articles/reference/fact
 | `checks.failed` | Every check that finished red, as `{ check, job, step, logTail, log }`. |
 | `logTail` | The end of the failed job's log, without the time of each line. The last 2,000 lines is plenty. |
 | `log` | The whole log, when you could read it. The Session can then search it. |
-| `personEngaged` | `true` once another account reviewed or commented. |
+| `personEngaged` | `true` once another account reviewed or commented. A review your code scanner posts to report an alert does not count. |
 | `openedAt`, `checkCount`, `commits` | What [Publish](#publish-a-draft) reads. List the commits only when called with `{ commits: true }`. |
 | `conflicts` | What [`conflicts`](#fix-conflicts-with-the-base) answers. |
 | `author` | The login that opened it. Publish then asks no review of its own author. |
+
+A check such as code scanning may mark lines of files and have no log. Put each mark in its `logTail`, after the check's summary: `path:line  title`, then the message.
 
 Leave out a pull request that is closed, merged or marked ready. Keep one whose body holds `<!-- nightjar-published -->`, as Nightjar published that one itself.
 
@@ -407,6 +410,7 @@ It lists the open pull requests, draft or not, on this repo's own branches that 
 
 - `commits` holds those the base lacks, oldest first, each with its whole message, trailers too. Give each its `id`, the full hash, so the page can tell whether a red draft's [head commit is Nightjar's](articles/ui.md#failed-pull-checks).
 - `changesRequested` holds every review that requested changes, oldest first, with the same `id` and `trusted` as in `feedback`.
+- `headCommit` is the commit the branch points at on your host. When Nightjar answers no more requests for changes, its Status note names this commit. Leave it out and the note names none.
 
 The Settings page of [`nightjar ui`](articles/reference/cli.md#nightjar-ui) calls it too, with `nightjar-settings/`, to find an open pull request that [changes Repo settings](articles/ui.md#change-repo-settings). The next save goes into that one, and `body` must hold its whole description, as the page rewrites the list in it. Without `openPulls`, each save opens a new pull request.
 

@@ -122,6 +122,10 @@ _Avoid_: approved comment
 The one comment Nightjar keeps on a Feature and rewrites as its build goes on: its state, a headline, its Tickets, its pull request and the Next step. It never notifies anyone; a person who is needed is told by a new comment.
 _Avoid_: tracking comment, sticky comment, progress comment
 
+**Notification**:
+A short message Nightjar sends to a person's own device when something needs them: a **Hand back**, a draft pull request ready for review, or a run that has stopped until they act. It points at the page, where **Your move** stays the only list of what needs them.
+_Avoid_: alert, reminder, inbox item, message
+
 **Merged**:
 The state of a **Feature** whose pull request from Nightjar a person merged: nothing waits on anyone. A Feature closed without a merge is not Merged (ADR 0048).
 _Avoid_: done, landed, shipped, completed
@@ -145,7 +149,7 @@ What a person lets Nightjar spend in one day in one repo, in their own settings.
 _Avoid_: budget, cap (a cap is one piece of work's), quota
 
 **Usage limit**:
-What a Claude login may spend in a window, five hours or a week, set by its plan and not by Nightjar. Everything signed in with that login spends against it: Nightjar's Sessions, and the person's own use of Claude beside it.
+What a **Claude account** may spend in a window, five hours or a week, set by its plan and not by Nightjar. Everything signed in to that account spends against it, whichever profile it uses: Nightjar's Sessions, and the person's own use of Claude beside it.
 _Avoid_: rate limit, quota, tokens, 5-hour window, daily limit
 
 **Usage reserve**:
@@ -153,15 +157,15 @@ The part of each Usage limit window a person keeps for their own use of Claude, 
 _Avoid_: headroom, buffer, margin, reserve (alone)
 
 **Overage**:
-What a Claude login is billed past its plan once a Usage limit window is full, where the plan allows it. Nightjar pauses before it spends there unless the person's own config says `useOverage: true`, and the page says so while it does.
+What a **Claude account** is billed past its plan once a Usage limit window is full, where the plan allows it. Nightjar pauses before it spends there unless the person's own config says `useOverage: true`, and the page says so while it does.
 _Avoid_: extra usage, pay-as-you-go, overflow
 
 **Rate limit**:
 How many requests the **Tracker** or the **Code host** takes from one person's login in a window, set by the host. Everything signed in as that person spends against it, and the run **Pauses** once it is spent. It is never a fault in the **Feature**.
-_Avoid_: quota, throttling, API limit, usage limit (that is the Claude login's)
+_Avoid_: quota, throttling, API limit, usage limit (that is the Claude account's)
 
 **Pause**:
-The whole run taking no new work until a limit resets, a login works again, or the person changes their **Daily limit** or **Usage reserve** so that it leaves room, or turns on `useOverage` (ADR 0067). **Sessions** already running finish, and a **Feature** keeps its **Go**. It is neither a failure nor a **Hand back** (ADR 0019).
+The whole run taking no new work until a limit resets, a login works again, or the person changes their **Daily limit** or **Usage reserve** so that it leaves room, or turns on `useOverage` (ADR 0067). **Sessions** already running finish, and a **Feature** keeps its **Go**. It is neither a failure nor a **Hand back** (ADR 0019). One on a limit of Claude's belongs to the **Claude account** that reached it, and holds no run on another (ADR 0075).
 _Avoid_: stop, stopped, blocked, waiting, throttled
 
 **Retry**:
@@ -219,8 +223,12 @@ One **Workflow**'s drawing on its own page of `nightjar ui`: the build loop in o
 _Avoid_: pipeline, flowchart, diagram, catalog, timeline, build plan
 
 **Measures**:
-The view of `nightjar ui` that says how well Nightjar worked over a period, beside the same number of days before.
+The view of `nightjar ui` that says how well Nightjar worked over a period, beside the same number of days before, or since a change to the setup, beside as long before it.
 _Avoid_: metrics, stats, analytics, dashboard, insights
+
+**Fingerprint**:
+What a ledger line says its Session ran under: the model and effort, those the Review, the Preflight and the Verifier have of their own, Nightjar's version, and a hash of the Workflow and of each guidance file. The **Measures** find each change to the setup in it.
+_Avoid_: snapshot, config hash
 
 **Autonomy**:
 The share of a period's merged pull requests whose commits are all Nightjar's. One commit a person added counts the pull request against it.
@@ -232,6 +240,14 @@ _Avoid_: automation rate, hands-off rate, success rate, merge rate
 The system that holds Features, Tickets, Signals and comments, such as GitHub Issues or Azure DevOps Boards.
 _Avoid_: board, backlog, issue system
 
+**Tracker account**:
+The person a run is signed in to the **Tracker** as, said by the Tracker's name: `GitHub: ann`. It is not the **Claude account**, and the two may be different people's.
+_Avoid_: account (alone), signed in as, user
+
+**Claude account**:
+The account a run's **Sessions** bill, known by the email and organization Claude Code names: `Claude: ann@work.example (Acme)`. On a saved token Claude names none, so the account is not known, and Nightjar never guesses it. It is said only on the person's own machine, never on the **Tracker**, the **Code host**, in the **Logbook** or in a **Case file**.
+_Avoid_: account (alone), login (the config folder a profile picks), Anthropic account, subscription
+
 **Code host**:
 The system the Feature's branch is pushed to and its draft pull request opened on, such as GitHub or Azure Repos. Set independently of the Tracker.
 _Avoid_: repo host, forge, remote
@@ -241,7 +257,7 @@ The GitHub App, owned by a person or their organization, that Nightjar acts thro
 _Avoid_: bot, bot account, Nightjar account, machine user
 
 **Check**:
-The repo's own command, `check` in `factory.json`, that Nightjar runs outside the sandbox after each piece of work. A red one gets **Fix rounds**.
+The repo's own command, `check` in `factory.json`, that Nightjar runs outside the sandbox after each piece of work. A red one gets **Fix rounds**. It is skipped, and the work counts as green, when no file changed since the build's last green one (ADR 0070).
 _Avoid_: CI, tests, gate (the gate is how its output is read)
 
 **Quick round**:
@@ -257,11 +273,11 @@ The whole **Check** run once more on the same commit, when it is red only on tes
 _Avoid_: retry, rerun of a test
 
 **Base run**:
-The **Check** run once on the base commit a **Feature**'s branch holds, after a red **Flake re-run**, to tell the base's failures from the Feature's own. One serves every Feature on that commit (ADR 0029).
+The **Check** run once on the base commit a **Feature**'s branch holds, after a red **Flake re-run** or a **Fix round** that leaves only failures outside the Feature's change, to tell the base's failures from the Feature's own. One serves every Feature on that commit (ADR 0029).
 _Avoid_: baseline, main check, control run
 
 **Base failures**:
-The failing tests the **Base run** shows on one base commit. A **Check** red only on them passes, but the **Feature** is not complete while any remain.
+The failing tests the **Base run** shows on one base commit, in files the **Feature** did not change. A **Check** red only on them passes, but the Feature is not complete while any remain. A test in a file it changed, or whose name gives no file, is the Feature's to fix even when the base fails it (ADR 0070).
 _Avoid_: known failures, pre-existing failures, main failures, red base (as a noun for the tests)
 
 **Report Feature**:

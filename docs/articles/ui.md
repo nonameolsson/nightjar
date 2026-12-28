@@ -63,7 +63,7 @@ On Today, the Board and the Table:
 
 Today ([`/#today`](reference/cli.md#today), the page that opens) is what needs you now, what builds, and what got done today.
 
-When the run is paused, a notice at the top says why. If a limit of yours caused it, it links to that setting.
+When the run is paused, a notice at the top says why. If a limit of yours caused it, it links to that setting. If it is a limit on your Claude account, it says whose, with a command to copy for each [other account you can go on with](unattended.md#go-on-with-another-account).
 
 ### Your move
 
@@ -138,7 +138,11 @@ The conflict is still a step of yours when [`conflicts.enabled`](reference/facto
 
 ### The run's header
 
-The header over every view says whether Nightjar is watching, when it next looks for work and when the page last read your Tracker. If a read failed, click that to see why. Under it are today's spend, Tickets built and **your move**, the count of what waits on you. On Today it says how many Features are **building now** instead: click it to go there.
+The header over every view says whether Nightjar is watching, when it next looks for work and when the page last read your Tracker. If a read failed, click that to see why.
+
+The header also names the two accounts of the run, such as `GitHub: ann` and `Claude: ann@work.example (Acme)`. They are the same as in [the first line of the run](run.md#before-it-builds). With no run going, they are the last run's. A run with [`--use-api-key`](reference/cli.md#nightjar-build) uses no Claude account, so the header names only the Tracker's.
+
+Under the header are today's spend, Tickets built and **your move**, the count of what waits on you. On Today it says how many Features are **building now** instead: click it to go there.
 
 ## The Board
 

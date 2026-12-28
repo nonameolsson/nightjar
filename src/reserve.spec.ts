@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LimitReading } from './limit.js';
-import { fileLoginPauses, type LoginPause, type LoginPauses } from './login-pause.js';
+import {
+	fileLoginPauses,
+	readLoginPause,
+	type LoginPause,
+	type LoginPauses
+} from './login-pause.js';
 import { liftOverage, liftReserve, reservedSession } from './reserve.js';
 import type { Session, SessionRequest, SessionResult } from './session.js';
 
@@ -210,6 +215,36 @@ describe('reservedSession', () => {
 		});
 		expect(await session(request())).toEqual(DONE);
 		expect(login.read(start)).toMatchObject({ limit: 'reserve', fill: 91, reserve: 20 });
+	});
+});
+
+describe("another account's Pause on the reserve", () => {
+	const known = (email: string) => ({ kind: 'account', email, organization: 'Acme' }) as const;
+	const stored = async () => {
+		const folder = mkdtempSync(join(tmpdir(), 'nightjar-reserve-'));
+		folders.push(folder);
+		const path = join(folder, 'nightjar-pause.json');
+		await reserved(reading([weekly(85)]).run, fileLoginPauses(path, known('ann@x.io')))(request());
+		return path;
+	};
+
+	it('starts a Session, is not lifted, and gives way to the reserve of the account that reached it', async () => {
+		const path = await stored();
+		const own = fileLoginPauses(path, known('bob@x.io'));
+		liftReserve(undefined, { login: own, now: () => start, say: () => undefined });
+		expect(readLoginPause(path, start)).toMatchObject({ owner: known('ann@x.io'), fill: 85 });
+		const { run, seen } = reading([weekly(81, later(60).getTime() / 1000)]);
+		await reserved(run, own)(request());
+		expect(seen.started).toBe(1);
+		expect(readLoginPause(path, start)).toMatchObject({ owner: known('bob@x.io'), fill: 81 });
+	});
+
+	it('starts no Session on a saved token, which may be the same account', async () => {
+		const token = { kind: 'token', fingerprint: 'abc123' } as const;
+		const { run, seen } = reading([]);
+		const got = await reserved(run, fileLoginPauses(await stored(), token))(request());
+		expect(seen.started).toBe(0);
+		expect(got).toMatchObject({ kind: 'rate-limited', limit: 'reserve' });
 	});
 });
 

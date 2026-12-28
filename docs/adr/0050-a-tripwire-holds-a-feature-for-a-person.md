@@ -6,6 +6,7 @@ So a **Tripwire** is a change that no Ticket asked for to a guarded file or patt
 
 - **What it does.** It refuses nothing: the Review still runs and the draft still opens, so the person reads the Review and the Tripwires together. The Feature gets needs a person with the Cause *tripwire*, and Publish is withheld while one holds.
 - **When.** Over the branch's whole diff with its base, before every push Nightjar makes: a build, a Feedback round, a Review round, a Pull-check fix, a Conflict fix. It runs whether the Review or Publish is on or off.
+- **What is no change.** A file that stands as the base has it now, though the branch was cut before the base wrote it. Merging the branch leaves the base's file as it is, so there is nothing for a person to judge.
 - **What lifts it.** A Ticket or the Feature naming the file, before the build. After a hand-back, a file whose content is the same as when the person was shown it does not fire again on their next Go; the Logbook records each Tripwire shown. A Feedback round that starts with no Go lifts none (ADR 0066).
 - **Tests.** An edit or delete of an existing test stays a flag, as #463 had it: a Ticket can rightly change a test, and the Proof run and the Spec axis judge what the tests show.
 

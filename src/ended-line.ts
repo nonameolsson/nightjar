@@ -1,10 +1,7 @@
 // The line a draft pull request body opens with (docs/adr/0049): why Nightjar's work on it ended, in the past tense and at the commit it ended on, so the line stays true once a person moves the branch or merges the pull request. The Feature's state is its Status note's to say, never the body's.
-import { isHeadline } from './status-note.js';
+import { isHeadline, shortCommit } from './status-note.js';
 
 const LINE = /^Nightjar's build ended at `[^`]+`: /;
-
-// A commit as the body names it, short as git prints one.
-export const shortCommit = (commit: string): string => commit.slice(0, 7);
 
 // "Nightjar's build ended at `abc1234`: <clause>", the clause in the past tense, saying why.
 export const endedLine = (commit: string, clause: string): string =>

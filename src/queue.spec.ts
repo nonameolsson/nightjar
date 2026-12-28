@@ -1,10 +1,10 @@
 // --once, --watch and --dry-run over the in-memory Tracker, with the build loop scripted.
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { termLink, withoutTermLinks } from './footer.js';
-import { fileLoginPauses } from './login-pause.js';
+import { fileLoginPauses, type LoginPause } from './login-pause.js';
 import { pauseWords } from './limit.js';
 import {
 	conflictsHandedOver,
@@ -300,7 +300,8 @@ describe('a build stopped on a passing fault (docs/adr/0038)', () => {
 					place: { kind: 'review' },
 					tickets: [],
 					session: 'session-4',
-					pull: null
+					pull: null,
+					commit: 'd7c8d4c9f0a1'
 				}
 			);
 		};
@@ -381,6 +382,18 @@ describe('a build stopped on a passing fault (docs/adr/0038)', () => {
 		expect(comments).toHaveLength(3);
 		expect(comments[2]).toContain('the tries ran out');
 		expect(comments[2]).toContain('tried this Feature 3 times in a row');
+	});
+
+	it('names the commit the build ended on in the Paused note of a try, and in the Waiting on you note once the tries ran out', async () => {
+		const r = retrying();
+		const written = '\n\nWritten for `d7c8d4c`. ';
+		await r.runAt(0);
+		expect(r.w.tracker.note('2')).toContain('**Paused**');
+		expect(r.w.tracker.note('2')).toContain(written);
+		await r.runAt(5);
+		await r.runAt(20);
+		expect(r.w.tracker.note('2')).toContain('**Waiting on you**');
+		expect(r.w.tracker.note('2')).toContain(written);
 	});
 
 	it('starts the count again after a build that ends any other way', async () => {
@@ -2331,6 +2344,171 @@ describe('queue with several Slots', () => {
 				expect(w.built).toEqual(['2']);
 			});
 
+			it("takes work past another account's Pause and leaves its file, until a limit of its own takes its place", async () => {
+				const { file } = login();
+				const owner = (email: string) => ({ kind: 'account', email, organization: null }) as const;
+				const ends = (minutes: number) => ({
+					...FIVE_HOUR,
+					reset: at(minutes).toISOString(),
+					until: at(minutes).toISOString(),
+					at: at(0).toISOString()
+				});
+				fileLoginPauses(file, owner('ann@x.io')).write(ends(5000), at(0));
+				const stored = readFileSync(file, 'utf8');
+				const w = world();
+				const s = slotted(w, 1);
+				const store = fileLoginPauses(file, owner('bob@x.io'));
+				w.deps = { ...w.deps, login: store };
+				const run = queue(w.deps, false);
+				await settle();
+				expect(s.running()).toEqual(['2']);
+				expect(readFileSync(file, 'utf8')).toBe(stored);
+				// its own limit ends sooner, and is stored all the same
+				await s.end('2', {
+					kind: 'paused',
+					why: LIMIT,
+					resetsAt: epoch(45),
+					limit: FIVE_HOUR
+				});
+				expect(store.read(at(1))).toMatchObject({
+					owner: owner('bob@x.io'),
+					until: at(45).toISOString()
+				});
+				s.stop.abort();
+				await run;
+			});
+
+			describe('whose limit it is, said beside the Pause', () => {
+				// a run that says a line, and notes each Pause it is asked about
+				const teller = (w: { deps: QueueDeps }) => {
+					const asked: (LoginPause | null)[] = [];
+					w.deps = {
+						...w.deps,
+						pausedOn: (held) => {
+							asked.push(held);
+							return Promise.resolve(["This is ann's limit."]);
+						}
+					};
+					return asked;
+				};
+				const stored = {
+					...FIVE_HOUR,
+					reset: at(45).toISOString(),
+					until: at(45).toISOString(),
+					at: at(0).toISOString()
+				};
+
+				it.each([
+					['--once', true],
+					['--watch', false]
+				])('is said by %s after a stored Pause that holds the run', async (_flag, once) => {
+					const { store } = login();
+					store.write(stored, at(0));
+					const w = world();
+					const s = slotted(w, 1);
+					w.deps = { ...w.deps, login: store };
+					const asked = teller(w);
+					const run = queue(w.deps, once);
+					await settle();
+					expect(asked).toEqual([stored]);
+					expect(w.lines).toHaveLength(2);
+					expect(w.lines[0]).toContain("paused: Claude's five-hour usage limit was reached");
+					expect(w.lines[1]).toBe("This is ann's limit.");
+					s.stop.abort();
+					await run;
+				});
+
+				it('is said once for a limit two Slots reach, and never put in what the Tracker is told', async () => {
+					const { store } = login();
+					const w = world();
+					const s = slotted(w, 2);
+					w.deps = { ...w.deps, login: store };
+					const asked = teller(w);
+					const run = queue(w.deps, false);
+					await settle();
+					const paused = {
+						kind: 'paused',
+						why: LIMIT,
+						resetsAt: epoch(45),
+						limit: FIVE_HOUR
+					} as const;
+					await s.end('2', paused);
+					await s.end('4', paused);
+					expect(asked).toEqual([null]);
+					expect(w.lines.filter((l) => l === "This is ann's limit.")).toHaveLength(1);
+					expect(JSON.stringify(w.doing)).not.toContain('ann');
+					s.stop.abort();
+					await run;
+				});
+
+				it.each([
+					['--once', true],
+					['--watch', false]
+				])(
+					"is a saved token's when its Pause on the Usage reserve refuses a Session of a known account's build, with %s, and its file stays as it is",
+					async (_flag, once) => {
+						const { file } = login();
+						// no reset, so a Pause stored again would last longer and take its place
+						const RESERVE = { limit: 'reserve', window: 'weekly', fill: 85, reserve: 20 } as const;
+						const w = world();
+						const s = slotted(w, 1);
+						w.deps = {
+							...w.deps,
+							now: () => at(10),
+							login: fileLoginPauses(file, {
+								kind: 'account',
+								email: 'ann@x.io',
+								organization: null
+							})
+						};
+						const asked = teller(w);
+						const run = queue(w.deps, once);
+						await settle();
+						expect(s.running()).toEqual(['2']);
+						const token = { kind: 'token', fingerprint: '0123456789ab' } as const;
+						const until = at(3000).toISOString();
+						const pause = { ...RESERVE, reset: null, until, at: at(5).toISOString() };
+						fileLoginPauses(file, token).write(pause, at(5));
+						const kept = readFileSync(file, 'utf8');
+						await s.end('2', { kind: 'paused', why: LIMIT, limit: RESERVE });
+						expect(asked).toEqual([{ ...pause, owner: token }]);
+						expect(readFileSync(file, 'utf8')).toBe(kept);
+						s.stop.abort();
+						await run;
+					}
+				);
+
+				it('is not said of a Pause on the Daily limit', async () => {
+					const w = world();
+					const s = slotted(w, 1);
+					const asked = teller(w);
+					const run = queue(w.deps, false);
+					await settle();
+					await s.end('2', {
+						kind: 'paused',
+						why: 'the daily limit was reached',
+						resetsAt: epoch(45),
+						limit: { limit: 'daily', window: null, fill: null }
+					});
+					expect(asked).toEqual([]);
+					s.stop.abort();
+					await run;
+				});
+
+				it('leaves the run going when it cannot be found', async () => {
+					const { store } = login();
+					store.write(stored, at(0));
+					const w = world();
+					w.deps = {
+						...w.deps,
+						login: store,
+						pausedOn: () => Promise.reject(new Error('disk full'))
+					};
+					expect(await queue(w.deps, true)).toBe(1);
+					expect(w.lines.at(-1)).toBe('could not say whose limit the pause is on: disk full');
+				});
+			});
+
 			it("stores the daily limit's Pause nowhere: it is the repo's", async () => {
 				const { file, store } = login();
 				const w = world();
@@ -3599,7 +3777,8 @@ describe('--once with picks on every person’s issue', () => {
 		commits: OpenPull['commits'] = [],
 		human = false,
 		ownersNote?: string,
-		handed?: { readonly logbook: Logbook; readonly note: string }
+		handed?: { readonly logbook: Logbook; readonly note: string; readonly localHead?: string },
+		headCommit?: string
 	) {
 		w = ownersNote === undefined ? world() : world({ app: true });
 		await w.tracker.removeSignal('2', 'go');
@@ -3612,13 +3791,18 @@ describe('--once with picks on every person’s issue', () => {
 		if (human) await w.tracker.addSignal('30', 'human');
 		if (handed !== undefined) {
 			await w.tracker.statusNote('30', handed.note);
-			w.deps = { ...w.deps, logbook: handed.logbook };
+			w.deps = {
+				...w.deps,
+				logbook: handed.logbook,
+				branchHead: () => Promise.resolve(handed.localHead)
+			};
 		}
 		const asked: { id: string; asked: string }[] = [];
 		const open: OpenPull = {
 			pull: { id: 30, url: 'https://example.test/o/app/pull/30' },
 			branch: branchFor('30', 'Asked'),
 			body: `Nightjar built it.\n\n${featureMarker('30')}`,
+			...(headCommit === undefined ? {} : { headCommit }),
 			commits,
 			changesRequested: []
 		};
@@ -3722,6 +3906,32 @@ describe('--once with picks on every person’s issue', () => {
 
 		await queue(w.deps, true);
 		expect(limit()).toHaveLength(1);
+	});
+
+	it("at the limit, names the pull request's head in the Status note, never this machine's branch, and none when the Code host gives none", async () => {
+		const commits = [1, 2, 3, 4, 5].map((n) => ({
+			message: `Answer\n\nFactory-Feedback: comment:${String(n)}\nFactory-Feedback-Asked: comment:${String(n)}`,
+			at: early
+		}));
+		// a Build on this machine, whose branch is behind what a person pushed
+		const atLimit = async (headCommit?: string) => {
+			const logbook = memoryLogbook();
+			const branch = branchFor('30', 'Asked');
+			const built = { by: 'go', branch, base: 'main', workflow: null } as const;
+			noteFor(logbook, '30', w.deps.now)({ kind: 'buildStarted', ...built });
+			const note = `${STATUS_MARKER}\nAn older note.`;
+			const handed = { logbook, note, localHead: 'aaaaaaa00000' };
+			await run([{ id: 'comment:7', at: late }], commits, true, undefined, handed, headCommit);
+			return w.tracker.note('30') ?? '';
+		};
+
+		const named = await atLimit('d7c8d4c9f0a1');
+		expect(named).toContain('**Waiting on you**');
+		expect(named).toContain('\n\nWritten for `d7c8d4c`. ');
+
+		const none = await atLimit();
+		expect(none).toContain('**Waiting on you**');
+		expect(none).not.toContain('Written for');
 	});
 
 	it("at the limit, under a Nightjar App, reads the owner's Status note from before the App as saying so already", async () => {
@@ -4934,6 +5144,32 @@ describe('the Stranded Features', () => {
 				pushed: false
 			})
 		]);
+	});
+
+	it('names the head of the branch the Build left in its Status note', async () => {
+		const w = await strandedWorld(['working'], {
+			entries: [
+				{
+					kind: 'buildStarted',
+					by: 'go',
+					branch: 'factory/10-dropped',
+					base: 'main',
+					workflow: null
+				},
+				{ kind: 'signal', signal: 'working', on: true, pid: 4242 }
+			]
+		});
+		const asked: string[][] = [];
+		await takeInStranded({
+			...w.deps,
+			branchHead: (branch, base) => {
+				asked.push([branch, base]);
+				return Promise.resolve('d7c8d4c9f0a1');
+			}
+		});
+
+		expect(asked).toEqual([['factory/10-dropped', 'main']]);
+		expect(w.tracker.note('10')).toContain('\n\nWritten for `d7c8d4c`. ');
 	});
 
 	it('says the branch was pushed when its head is on the remote', async () => {

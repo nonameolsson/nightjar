@@ -340,4 +340,30 @@ describe('ledgerWriter', () => {
 			}
 		]);
 	});
+
+	it('puts what the work there runs under on each line', () => {
+		const entries: Entry[] = [];
+		const fingerprint = { model: 'opus', effort: 'high', nightjar: '1.0.0' };
+		const ledger = ledgerWriter(
+			{ now: () => new Date(T0), record: (e) => entries.push(e) },
+			{ repo: 'o/app', feature: '1', branch: 'factory/1-x', fingerprint }
+		);
+		const line = {
+			step: 'build',
+			ticket: '2',
+			session: 's-1',
+			costUsd: 1,
+			outcome: 'built',
+			end: 'done'
+		} as const;
+		ledger.write(line);
+		ledger.write(line);
+		expect(entries.map((e) => e.fingerprint)).toEqual([fingerprint, fingerprint]);
+		// where none could be read, the line says nothing, as an older line does
+		ledgerWriter(
+			{ now: () => new Date(T0), record: (e) => entries.push(e) },
+			{ repo: 'o/app', feature: '1', branch: 'factory/1-x', fingerprint: undefined }
+		).write(line);
+		expect(Object.keys(entries.at(-1) ?? {})).not.toContain('fingerprint');
+	});
 });

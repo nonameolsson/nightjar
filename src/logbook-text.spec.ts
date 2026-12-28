@@ -178,6 +178,22 @@ describe('decisionText', () => {
 				"Base run on abc1234: 1 test red on the base too, 1 test the Feature's own",
 				"Verdicts: src/a.spec.ts > one: red on the base too\nsrc/b.spec.ts > two: the Feature's own, as the base passes it"
 			],
+			// red on the base too, but in a file the Feature changed; the run on the branch printed another time
+			[
+				{
+					kind: 'baseRun',
+					base: 'abc1234def',
+					outcome: 'red',
+					tests: ['src/a.spec.ts > one', 'src/b.spec.ts > two 12ms'],
+					verdicts: [
+						{ test: 'src/a.spec.ts > one', on: 'base' },
+						{ test: 'src/b.spec.ts > two 9ms', on: 'feature' }
+					],
+					shared: true
+				},
+				"Base run on abc1234, shared: 2 tests red on the base too, 1 test the Feature's own, 1 of them both",
+				"Verdicts: src/a.spec.ts > one: red on the base too\nsrc/b.spec.ts > two 9ms: the Feature's own, though red on the base too, as it is in the Feature's change"
+			],
 			[
 				{
 					kind: 'baseRun',
@@ -213,6 +229,57 @@ describe('decisionText', () => {
 					shared: true
 				},
 				'Base run on abc1234, shared, gave no answer: it named no failing test, so the fix rounds go on'
+			],
+			[
+				{
+					kind: 'baseRun',
+					base: 'abc1234def',
+					outcome: 'green',
+					tests: [],
+					verdicts: [{ test: 'src/b.spec.ts > two', on: 'feature' }],
+					shared: false,
+					durationMs: 310_000
+				},
+				"Base run on abc1234, took 5m 10s: green, so 1 test the Feature's own",
+				"Verdicts: src/b.spec.ts > two: the Feature's own, as the base passes it"
+			],
+			[
+				{
+					kind: 'baseRun',
+					base: 'abc1234def',
+					outcome: 'none',
+					reason: 'setup',
+					tests: [],
+					verdicts: [],
+					shared: false,
+					durationMs: 12_000
+				},
+				'Base run on abc1234, took 0m 12s, gave no answer: its setup failed, so the fix rounds go on'
+			],
+			[
+				{ kind: 'check', run: 'work', end: 'green', durationMs: 401_000 },
+				'Check: green, took 6m 41s'
+			],
+			[
+				{ kind: 'check', run: 'afterSetup', end: 'red', durationMs: 95_000 },
+				'Check after setup ran again: red, took 1m 35s'
+			],
+			[
+				{ kind: 'check', run: 'flakeRerun', end: 'green', durationMs: 60_000 },
+				'Flake re-run: green, took 1m 00s'
+			],
+			[
+				{ kind: 'check', run: 'work', end: 'broken', durationMs: 2000 },
+				'Check: could not run, took 0m 02s'
+			],
+			[
+				{
+					kind: 'check',
+					run: 'work',
+					end: 'green',
+					skipped: 'no file changed since it last passed'
+				},
+				'Check: skipped, as no file changed since it last passed'
 			],
 			[
 				{

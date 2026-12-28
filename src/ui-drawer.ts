@@ -1,12 +1,12 @@
 // The parts of a Feature's drawer in `nightjar ui` that hold no card of the page's: the box that says whose move it is, as a short version of the Feature page's own (numbered steps, Give the Go last), the Open issues under it, the joined line of stages, and the facts of the build. src/ui.ts picks what each holds from the Feature's card.
 import { causeMove, type Cause, type HandBackStep } from './cause.js';
-import { shortCommit } from './ended-line.js';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import { inline } from './markdown.js';
 import { HAND_BACK, pageStepLine } from './next-step.js';
 import { AXIS_NAMES } from './prompt.js';
 import type { GuardedChange } from './guarded-change.js';
 import type { HandBack, OpenIssue, SteppedTripwire } from './status-shape.js';
+import { shortCommit } from './status-note.js';
 import { stepIssues, stepName, stepWhy, personsOf, stepFiles } from './step-words.js';
 import { EXTERNAL, fileDiffHref, safeUrl } from './ui-links.js';
 import { callHtml, CHECK_SVG, stepState, type GoAction } from './ui-logbook-map.js';

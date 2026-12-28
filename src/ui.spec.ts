@@ -28,7 +28,7 @@ import { featureAfterRunStep, ticketStep } from './next-step.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { StatusFile, type Building } from './status.js';
-import type { HandBack } from './status-shape.js';
+import type { HandBack, Status } from './status-shape.js';
 import { statusNoteText } from './status-note.js';
 import { noteStepsOf } from './step-ticks.js';
 import { readFactory } from './status-reader.js';
@@ -201,26 +201,63 @@ describe('nightjar ui page', () => {
 		}
 	);
 
-	it('says which Tracker account the run is signed in as, by its name, as text', async () => {
-		const file = new StatusFile({
-			path: join(root, '.factory', 'status.json'),
-			spend: fileSpend(ledgerFile()),
-			now: () => at,
-			pid: 42,
-			dailyUsd: 8,
-			trackerAccount: { name: 'ann <bot>', id: '583231' }
-		});
-		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
-		await open();
-		const header = (await get('/')).text.split('<header>')[1]?.split('</header>')[0] ?? '';
-		expect(header).toContain('signed in as ann &#60;bot&#62;');
-		expect(header).not.toContain('<bot>');
-	});
+	describe('the accounts in the header', () => {
+		// each account the header shows, as its markup holds it, for a run that wrote `accounts`
+		const shown = (accounts: Pick<Status, 'trackerAccount' | 'claudeAccount'>) => {
+			new StatusFile({
+				path: join(root, '.factory', 'status.json'),
+				spend: fileSpend(ledgerFile()),
+				now: () => at,
+				pid: 42,
+				dailyUsd: 8,
+				...accounts
+			}).doing({ kind: 'idle', nextPollAt: at.toISOString() });
+			const page = renderPanels(root, readFactory(root, { alive: () => true, now: () => at }));
+			const header = page.split('<header>')[1]?.split('</header>')[0] ?? '';
+			return [...header.matchAll(/<span class="account">(.*?)<\/span>/g)].map((found) => found[1]);
+		};
+		const tracker = (type: Record<string, string>) =>
+			writeFileSync(
+				join(root, 'factory.json'),
+				JSON.stringify({
+					tracker: type,
+					codeHost: { type: 'github' },
+					check: 'make check',
+					allowedCommands: ['make check']
+				})
+			);
+		const trackerAccount = { name: 'ann <bot>', id: '583231' };
+		const known = { kind: 'known', email: 'ann@work.example', organization: 'A & B' } as const;
 
-	it('says nothing of an account while the run has none, as in a file from an older Nightjar', async () => {
-		status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
-		await open();
-		expect((await get('/')).text).not.toContain('signed in as');
+		it('names the Tracker account and the Claude account, each by what it is, as text', () => {
+			tracker({ type: 'github' });
+			expect(shown({ trackerAccount, claudeAccount: known })).toEqual([
+				'GitHub: ann &#60;bot&#62;',
+				'Claude: ann@work.example (A &#38; B)'
+			]);
+			tracker({
+				type: 'azure-devops',
+				organization: 'contoso',
+				project: 'Fabrikam',
+				featureType: 'Feature'
+			});
+			expect(shown({ trackerAccount: { name: 'ann@contoso.com', id: null } })).toEqual([
+				'Azure DevOps Boards: ann@contoso.com'
+			]);
+		});
+
+		it('says a token’s account is not known', () => {
+			tracker({ type: 'github' });
+			expect(shown({ trackerAccount, claudeAccount: { kind: 'token' } })[1]).toBe(
+				'Claude: a saved token, account not known'
+			);
+		});
+
+		it('shows only what a file from an older Nightjar holds: the Tracker account, or neither', () => {
+			tracker({ type: 'github' });
+			expect(shown({ trackerAccount })).toEqual(['GitHub: ann &#60;bot&#62;']);
+			expect(shown({})).toEqual([]);
+		});
 	});
 
 	it('shows a queued Feature with its Ticket count, its closed Tickets built, and its eggs', async () => {
@@ -3039,6 +3076,119 @@ describe('nightjar ui board', () => {
 		const plain = load('#measures', false);
 		plain.panels.onclick?.({ target: plain.buttons[2] });
 		expect(plain.location.hash).toBe('#measures/90');
+	});
+
+	it('keeps the change picked in the Since switch in the URL, shows its section, and drops it when a period is picked', async () => {
+		await open();
+		const page = (await get('/')).text;
+		const script = page.split('<script>')[2]?.split('</script>')[0] ?? '';
+		const load = (hash: string) => {
+			const panels: {
+				dataset: Record<string, string>;
+				onclick?: (e: unknown) => void;
+				onchange?: (e: unknown) => void;
+			} = { dataset: {} };
+			const attrs = () => ({
+				attrs: new Map<string, string>(),
+				setAttribute(name: string, value: string) {
+					this.attrs.set(name, value);
+				},
+				removeAttribute(name: string) {
+					this.attrs.delete(name);
+				}
+			});
+			// an element that only `selector` reaches, as the script asks of a click's or a change's target
+			class Element {
+				constructor(readonly selector: string) {}
+				closest(sel: string) {
+					return sel === this.selector ? this : null;
+				}
+			}
+			const buttons = ['7', '30', '90'].map((w) =>
+				Object.assign(new Element('button[data-window]'), { dataset: { window: w }, ...attrs() })
+			);
+			const sections = ['111', '222', '444'].map((change) => ({
+				dataset: { change },
+				...attrs()
+			}));
+			// no change in the last 7 days, so that period has no switch; 444 is older than 30 days
+			const switchOf = (msince: string, changes: string[]) =>
+				Object.assign(new Element('select[data-msince]'), {
+					dataset: { msince },
+					options: ['', ...changes].map((value) => ({ value })),
+					value: ''
+				});
+			const menu = switchOf('30', ['222', '111']);
+			const longest = switchOf('90', ['222', '111', '444']);
+			const link = { dataset: { view: 'measures' }, ...attrs() };
+			const location = { hash };
+			const replaced: string[] = [];
+			runInStandIn(script, {
+				Element,
+				matchMedia: noMedia,
+				location,
+				history: { replaceState: (_s: unknown, _t: string, u: string) => replaced.push(u) },
+				addEventListener: () => {},
+				document: {
+					getElementById: () => panels,
+					querySelector: () => null,
+					querySelectorAll: (sel: string) =>
+						({
+							'button[data-window]': buttons,
+							'.side [data-view]': [link],
+							'.msince': sections,
+							'select[data-msince]': [menu, longest]
+						})[sel] ?? []
+				},
+				localStorage: { getItem: () => null, setItem: () => {} },
+				Idiomorph,
+				EventSource: function EventSource() {
+					return {};
+				},
+				setInterval: () => 0
+			});
+			const shown = () =>
+				sections.filter((s) => s.attrs.has('data-on')).map((s) => s.dataset.change);
+			const pressed = () =>
+				buttons.filter((b) => b.attrs.get('aria-pressed') === 'true').map((b) => b.dataset.window);
+			const tabHref = () => link.attrs.get('href');
+			return { panels, buttons, menu, longest, replaced, shown, pressed, tabHref };
+		};
+		// a bookmarked change opens shown, its switch and the bar's link carrying it
+		const bookmarked = load('#measures/30/222');
+		expect(bookmarked.shown()).toEqual(['222']);
+		expect(bookmarked.panels.dataset).toMatchObject({ window: '30', compared: 'true' });
+		expect(bookmarked.menu.value).toBe('222');
+		expect(bookmarked.tabHref()).toBe('#measures/30/222');
+		// one picked writes the URL
+		bookmarked.menu.value = '111';
+		bookmarked.panels.onchange?.({ target: bookmarked.menu });
+		expect(bookmarked.shown()).toEqual(['111']);
+		expect(bookmarked.replaced).toEqual(['#measures/30/111']);
+		// a period picked leaves it behind
+		bookmarked.panels.onclick?.({ target: bookmarked.buttons[2] });
+		expect(bookmarked.shown()).toEqual([]);
+		expect(bookmarked.panels.dataset['compared']).toBeUndefined();
+		expect(bookmarked.replaced.at(-1)).toBe('#measures/90');
+		// a bookmark whose change is now older than its period opens the shortest period that lists it
+		const aged = load('#measures/7/222');
+		expect(aged.shown()).toEqual(['222']);
+		expect(aged.panels.dataset['window']).toBe('30');
+		expect(aged.pressed()).toEqual(['30']);
+		expect(aged.menu.value).toBe('222');
+		expect(aged.longest.value).toBe('');
+		expect(aged.tabHref()).toBe('#measures/30/222');
+		const older = load('#measures/30/444');
+		expect(older.pressed()).toEqual(['90']);
+		expect(older.longest.value).toBe('444');
+		// a longer period that lists it is kept
+		expect(load('#measures/90/222').pressed()).toEqual(['90']);
+		// a change the page no longer lists shows the period
+		const gone = load('#measures/30/333');
+		expect(gone.pressed()).toEqual(['30']);
+		expect(gone.shown()).toEqual([]);
+		expect(gone.panels.dataset['compared']).toBeUndefined();
+		expect(gone.menu.value).toBe('');
 	});
 
 	it('picks a Measures period by its first digit on the Measures view alone, as its button does, never while typing or with a modifier', async () => {
@@ -7242,6 +7392,18 @@ describe('nightjar ui Logbook page', () => {
 		// both belong to the part the build starts in, and make no part of their own
 		const titles = [...page.matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]).slice(1);
 		expect(titles).toEqual(['Start']);
+	});
+
+	it('shows a check as one plain line in its Ticket, with nothing folded beneath it', () => {
+		note(0, { kind: 'buildStarted', by: 'go', branch: 'factory/261-logbook', workflow: null });
+		note(0, { kind: 'ticketStarted', ticket: '266' });
+		const place = { ticket: '266', session: 'sess-1' };
+		note(4, { kind: 'check', run: 'work', end: 'red', durationMs: 401_000, ...place });
+		const page = drawn();
+		const list = page.slice(page.indexOf('<ol class="book" aria-label="Logbook">'));
+		const [line = ''] = /<li class="decision check">.*?<\/li>/s.exec(list) ?? [];
+		expect(line).toContain('Ticket #266: Check: red, took 6m 41s</p></li>');
+		expect(line).not.toContain('<details');
 	});
 
 	it('says how many Logbook lines could not be read, and nothing when all were', () => {
