@@ -173,11 +173,11 @@ describe('pauseWords', () => {
 		const paused = pause({ logins, work: { feature: '7', ticket: '9', kept: true } });
 		const words = pauseWords(paused, NOW, 'UTC');
 		expect(words).toContain(
-			"Every login in your Login pool is paused: work on Claude's weekly usage limit until Thu 3 Dec 09:00; default on your Usage reserve of the five-hour window until 14:50; spare on paid overage past its plan until 15:00. The login default is free first, at 14:50 (in 2 h 55 min), and the run goes on then."
+			"No login in your Login pool is free: work on Claude's weekly usage limit until Thu 3 Dec 09:00; default on your Usage reserve of the five-hour window until 14:50; spare on paid overage past its plan until 15:00. The login default is free first, at 14:50 (in 2 h 55 min), and the run goes on then."
 		);
 		expect(words.endsWith(workWords({ feature: '7', ticket: '9', kept: true }))).toBe(true);
 		expect(alsoWords(paused, NOW, 'UTC')).toBe(
-			'Every login in your Login pool is paused too, until 14:50.'
+			'No login in your Login pool is free either, until 14:50.'
 		);
 	});
 

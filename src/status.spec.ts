@@ -854,6 +854,11 @@ describe('StatusFile', () => {
 				['/w', 'work', 90]
 			]);
 			expect(readStatus(path)?.pool).toEqual(pool);
+			// a login the run found signed out is marked, on every rewrite after it too
+			const skips = pool.map((l) => (l.name === 'work' ? { ...l, signedOut: true } : l));
+			status.poolRead(skips);
+			status.doing({ kind: 'off' });
+			expect(readStatus(path)?.pool).toEqual(skips);
 			// a restarted run on the pool keeps both, one on a single login its own alone
 			new StatusFile({ ...o, pool }).doing({ kind: 'off' });
 			expect(fills()).toHaveLength(2);

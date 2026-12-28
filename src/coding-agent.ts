@@ -596,6 +596,10 @@ function signedOutPause(env: Env): string {
 	return `${SIGNED_OUT_PAUSE}; sign in again with \`claude auth login\`, or for unattended runs set CLAUDE_CODE_OAUTH_TOKEN to a token from \`claude setup-token\``;
 }
 
+// The same once every login of the run's Login pool is signed out. These words reach the Tracker, so they name each login by its entry and hold no folder: the terminal gives the commands (`signedOutLines`, src/login-pool.ts).
+const poolSignedOutPause = (logins: readonly string[]): string =>
+	`no login in your Login pool is signed in any more (${logins.join(', ')}); sign one in on the machine that runs Nightjar, then start Nightjar again`;
+
 // Why a session that could not go on pauses the run: the limit's words (limit.ts) with no work in them, as the build loop adds the work in flight.
 const pauseWhy = (
 	result:
@@ -607,7 +611,9 @@ const pauseWhy = (
 	result.kind === 'api-key'
 		? API_KEY_PAUSE
 		: result.kind === 'signed-out'
-			? signedOutPause(result.env ?? env)
+			? result.logins === undefined
+				? signedOutPause(env)
+				: poolSignedOutPause(result.logins)
 			: pauseWords(
 					{
 						limit: result.limit,
@@ -681,7 +687,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			return { kind: 'paused', why: pauseWhy(result, req.env), signedOut: true, ...ended };
 		}
 		if (result.kind === 'rate-limited') {
-			const { limit, window, fill, resetsAt, reserve, overageUsedUp, logins, refused } = result;
+			const { limit, window, fill, resetsAt, reserve, overageUsedUp, logins } = result;
+			const { refused, cutOff } = result;
 			return {
 				kind: 'paused',
 				why: pauseWhy({ ...result, now: (setup.now ?? (() => new Date()))() }, req.env),
@@ -693,7 +700,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					...(reserve === undefined ? {} : { reserve }),
 					...(overageUsedUp === true ? { overageUsedUp } : {}),
 					...(logins === undefined ? {} : { logins }),
-					...(refused === true ? { refused } : {})
+					...(refused === true ? { refused } : {}),
+					...(cutOff === true ? { cutOff } : {})
 				},
 				...ended
 			};

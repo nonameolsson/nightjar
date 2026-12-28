@@ -4887,10 +4887,10 @@ class FeatureRun {
 		return resetsAt !== undefined && resetsAt * 1000 > this.deps.now().getTime();
 	}
 
-	// When a paused run tries the Feature again, as an ISO date: the limit's reset time when it gave one still ahead, else now + pauseMs, or the window's full length for a Pause on the Usage reserve, as the queue waits it out (`noResetWaitMs`); nothing when nothing does so on its own.
-	private pausedUntil({ resetsAt, limit }: Pause): string | undefined {
+	// When a paused run tries the Feature again, as an ISO date: the limit's reset time when it gave one still ahead, else now + pauseMs, or the window's full length for a Pause on the Usage reserve, as the queue waits it out (`noResetWaitMs`); nothing when nothing does so on its own, as for a signed-out login, which ends --watch.
+	private pausedUntil({ resetsAt, limit, signedOut }: Pause): string | undefined {
 		const { pauseMs, now } = this.deps;
-		if (pauseMs === undefined) return undefined;
+		if (pauseMs === undefined || signedOut === true) return undefined;
 		if (this.resetAhead(resetsAt)) return new Date(resetsAt * 1000).toISOString();
 		return new Date(now().getTime() + noResetWaitMs(limit, pauseMs)).toISOString();
 	}

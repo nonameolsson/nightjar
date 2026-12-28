@@ -8,8 +8,10 @@ import {
 	firstSignedIn,
 	noneSignedInWords,
 	poolLoginWords,
+	poolEntries,
 	poolWarnings,
-	sameLoginWords
+	sameLoginWords,
+	signedOutLines
 } from './login-pool.js';
 
 const ACME = { email: 'ann@x.io', organization: 'Acme' };
@@ -117,6 +119,22 @@ describe('the words on a login', () => {
 		expect(poolLoginWords(login, { ...m.env, CLAUDE_CONFIG_DIR: '/elsewhere' })).toMatch(
 			/To sign it in: env -u CLAUDE_CONFIG_DIR claude auth login$/
 		);
+	});
+
+	it('say how to sign in one that fails as a run goes, and each once none is left, two on one account once', async () => {
+		const work = addProfile(m, 'work', GLOBEX);
+		addProfile(m, 'twin', GLOBEX);
+		addProfile(m, 'default', 'signed out');
+		const pool = await ask(['work', 'twin', 'default']);
+		expect(poolEntries(pool).map((login) => login.name)).toEqual(['work', 'default']);
+		expect(signedOutLines(pool, 'work', true, m.env)).toEqual([
+			`the login work failed to authenticate, so this run skips it from now on. Sign it in again, and the next run you start uses it: CLAUDE_CONFIG_DIR=${work} claude auth login`
+		]);
+		expect(signedOutLines(pool, 'work', false, m.env)).toEqual([
+			'the login work failed to authenticate, and no other login in your Login pool is signed in. Sign one in, then start Nightjar again:',
+			`  work: CLAUDE_CONFIG_DIR=${work} claude auth login`,
+			'  default: claude auth login'
+		]);
 	});
 
 	it('name each login and its command when none is signed in', async () => {

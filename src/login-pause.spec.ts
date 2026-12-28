@@ -157,6 +157,34 @@ describe('the Pauses of a Login pool', () => {
 		expect(pickLogin(held.slice(0, 3), true)).toBeNull();
 	});
 
+	it('pass over a login the run found signed out, which neither holds the pool nor frees it, and hold nobody once all are', () => {
+		const [work, home] = [store(), store()];
+		const out = new Set(['work']);
+		const useOverage = { on: false };
+		const pool = poolPauses(
+			[
+				{ name: 'work', pauses: work },
+				{ name: 'default', pauses: home }
+			],
+			() => useOverage.on,
+			(name) => out.has(name)
+		);
+		expect(pool.read(now)).toBeNull();
+		home.write({ ...pause(60), limit: 'overage' }, now);
+		// the one login left is named, as the pool holds more than it
+		expect(pool.read(now)?.logins?.map((login) => login.name)).toEqual(['default']);
+		work.write(pause(30), now);
+		expect(pool.read(now)?.until).toBe(later(60).toISOString());
+		useOverage.on = true;
+		expect(pool.read(now)).toBeNull();
+		useOverage.on = false;
+		out.add('default');
+		expect(pool.read(now)).toBeNull();
+		const signedOut = { pause: null, signedOut: true };
+		expect(pickLogin([signedOut, { pause: null }], false)).toEqual({ index: 1, spends: false });
+		expect(pickLogin([signedOut, signedOut], true)).toBeNull();
+	});
+
 	it('of one login are that login’s own, with no list', () => {
 		expect(poolPause([{ name: 'work', pause: pause(30) }])).toEqual(pause(30));
 		expect(poolPause([])).toBeNull();
@@ -206,6 +234,16 @@ describe('the logins a reader looks at', () => {
 		// a run on one login is held by that login's alone
 		const login = path('work');
 		expect(readPausedLogins(pausedLogins({ login }, true, env), now)).toBeNull();
+	});
+
+	it('leave out one the run that goes found signed out, and none once it has ended, as another run may use it', () => {
+		const { env, path, pool } = setUp();
+		fileLoginPauses(path('home'), pauseOwner(bo, null)).write(pause(90), now);
+		const skips = pool.map((l) => (l.name === 'work' ? { ...l, signedOut: true } : l));
+		const held = (going: boolean) =>
+			readPausedLogins(pausedLogins({ pool: skips, ...started }, going, env), now);
+		expect(held(true)?.logins?.map((login) => login.name)).toEqual(['home']);
+		expect(held(false)).toBeNull();
 	});
 
 	it('hold no Pause while one may spend paid overage, by the run’s useOverage while it goes and else the person’s', () => {

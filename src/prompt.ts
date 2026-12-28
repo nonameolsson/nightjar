@@ -856,6 +856,9 @@ export const CUT_PROMPT = `Claude's usage limit cut this Session off before you 
 // The same for a Session that goes on at once on a Login pool (docs/adr/0076): on the next login, or on paid overage once none is free, which may be the same one.
 export const MOVED_PROMPT = `Claude's usage limit cut this Session off before you answered, and it goes on now, with no wait for the reset. ${GO_ON}`;
 
+// The same where the login it ran on failed to authenticate.
+export const SIGNED_OUT_PROMPT = `The Claude login this Session ran on failed to authenticate before you answered, and it goes on now on another login. ${GO_ON}`;
+
 // The output of factory.json's quickCheck, `quick`, that was still red after the Quick rounds, put before the check's own report in the first fix round.
 export const quickSection = (quick: string, report: string) =>
 	`## The quick command, ${code(quick)}, still fails\n\nIt was red after the Quick rounds, so the check ran anyway. Its last output:\n\n${report}\n\n## The check`;

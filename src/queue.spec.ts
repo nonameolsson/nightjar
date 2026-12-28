@@ -865,6 +865,16 @@ describe('queue --watch with Explorations', () => {
 		expect(w.lines).toContain('#10: the Exploration stopped on a fault: the Tracker is down');
 	});
 
+	it('ends --watch on an Exploration whose login failed, which no wait mends', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const explored = exploring(w, () => ({ code: 1, paused: 'the login failed', signedOut: true }));
+		expect(await queue(w.deps, false)).toBe(1);
+		expect(explored).toEqual(['10']);
+		expect(w.built).toEqual([]);
+		expect(w.lines).toContain('stopped: the login failed');
+	});
+
 	it("waits out a pause the day's limit asks, and explores the issue after it, with no comment on the issue", async () => {
 		const w = world();
 		w.tracker.add(issue('10'));
@@ -2255,7 +2265,7 @@ describe('queue with several Slots', () => {
 					until: at(minutes).toISOString(),
 					at: at(0).toISOString()
 				});
-				const onPool = () => {
+				const onPool = (signedOut: readonly string[] = []) => {
 					const [work, home] = [login().store, login().store];
 					const w = four();
 					const c = clock(at(10));
@@ -2263,10 +2273,14 @@ describe('queue with several Slots', () => {
 					const asked: (LoginPause | null)[] = [];
 					w.deps = {
 						...w.deps,
-						login: poolPauses([
-							{ name: 'work', pauses: work },
-							{ name: 'default', pauses: home }
-						]),
+						login: poolPauses(
+							[
+								{ name: 'work', pauses: work },
+								{ name: 'default', pauses: home }
+							],
+							() => false,
+							(name) => signedOut.includes(name)
+						),
 						pausedOn: (held) => {
 							asked.push(held);
 							return Promise.resolve([]);
@@ -2306,6 +2320,28 @@ describe('queue with several Slots', () => {
 					await s.end('10');
 					await s.end('12');
 					await run;
+				});
+
+				it('pauses, and does not end, while a login is signed out and the others are held, until the first of those frees', async () => {
+					const { w, c, s, home } = onPool(['work']);
+					const run = queue(w.deps, false);
+					await settle();
+					home.write(ends(45), at(10));
+					await s.end('2', { ...cut, limit: { ...FIVE_HOUR, cutOff: true } });
+					expect(s.naps.map((n) => n.ms)).toEqual([35 * 60_000]);
+					expect(w.doing.at(-1)).toMatchObject({
+						kind: 'paused',
+						logins: [{ name: 'default', until: at(45).toISOString() }]
+					});
+					await s.end('4');
+					c.time.at = at(46);
+					s.naps[0]?.wake();
+					await settle();
+					expect(s.running()).toEqual(['10', '12']);
+					s.stop.abort();
+					await s.end('10');
+					await s.end('12');
+					expect(await run).toBe(130);
 				});
 
 				it('does not pause on work that ends on a limit once a login is free again', async () => {

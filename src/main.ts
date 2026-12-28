@@ -48,7 +48,13 @@ import {
 	type LoginPause,
 	type LoginPauses
 } from './login-pause.js';
-import { pooledSession, readingsFrom, runLogins } from './pool-session.js';
+import {
+	onlyLogin,
+	pooledSession,
+	readingsFrom,
+	runLogins,
+	signedOutLogins
+} from './pool-session.js';
 import { leasePorts, type PortLease } from './ports.js';
 import {
 	buildNamed,
@@ -103,7 +109,7 @@ import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
 import { billedWords, configFolder, tokenFingerprint } from './account.js';
-import { firstSignedIn, poolWarnings } from './login-pool.js';
+import { firstSignedIn, poolEntries, poolWarnings, signedOutLines } from './login-pool.js';
 import { ownSharedWarning, pauseTeller } from './profiles.js';
 import { shellQuote } from './session-copy.js';
 import { readTrackerAccount, trackerAccountWords } from './tracker-account.js';
@@ -116,6 +122,7 @@ import {
 	type SettingsInForce,
 	type StartSettings
 } from './status.js';
+import type { RunLoginAt } from './status-shape.js';
 import { pidAlive } from './status-reader.js';
 import { FLEET_STOP, watchStops } from './stop-request.js';
 import type { ItemId } from './tracker.js';
@@ -461,6 +468,26 @@ async function runBuild(
 	const runSay = live?.say ?? say;
 	// the logins of the Login pool the Sessions may use; none on a run with no pool
 	const pool = runLogins(asked ?? [], runSay);
+	// The lines to print whole once the block has stopped, which cuts a line said to its width; empty when there is no block.
+	const afterBlock: string[] = [];
+	// the logins of the pool a Session found signed out, which the run skips from then on
+	const signedOut = signedOutLogins(
+		pool,
+		poolEntries(asked ?? []).map((one) => one.name),
+		(name, left) => {
+			const lines = signedOutLines(asked ?? [], name, left, env);
+			for (const line of lines) runSay(line);
+			if (live !== null) afterBlock.push(...lines);
+			if (pool.length > 1) status.poolRead(shownPool());
+		}
+	);
+	const shownPool = (): readonly RunLoginAt[] =>
+		pool.map(({ name, paths, account }) => ({
+			name,
+			paths,
+			account,
+			...(signedOut.has(name) ? { signedOut: true } : {})
+		}));
 	// the person's settings the run goes by: those it started with, and under --watch each change the person makes to the limits and the pace (docs/adr/0067)
 	const watching = args.mode === 'watch';
 	const settings = liveSettings({
@@ -516,9 +543,7 @@ async function runBuild(
 				...(ready.claudeAccount === null ? {} : { claudeAccount: ready.claudeAccount }),
 				...(owner?.kind === 'token' ? { tokenFingerprint: owner.fingerprint } : {}),
 				login: loginPath,
-				...(pool.length > 1
-					? { pool: pool.map(({ name, paths, account }) => ({ name, paths, account })) }
-					: {})
+				...(pool.length > 1 ? { pool: shownPool() } : {})
 			})
 	);
 	// Each Slot claims its own block of ports when it takes work, as the factory.json of the repo the work runs in reserves it, and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
@@ -542,11 +567,11 @@ async function runBuild(
 	const stop = new AbortController();
 	if (host.stopRun?.aborted === true) stop.abort();
 	host.stopRun?.addEventListener('abort', () => stop.abort(), { once: true });
-	// The Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`). On a Login pool it is the pool's: each login keeps its own, and the run is held while every one of them is and none may spend paid overage (docs/adr/0076).
+	// The Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`). On a Login pool it is the pool's: each login keeps its own, and the run is held while every one of them that is signed in is and none may spend paid overage (docs/adr/0076).
 	const mayOverage = () => settings.inForce().useOverage === true;
 	const login =
 		pool.length > 1
-			? poolPauses(pool, mayOverage)
+			? poolPauses(pool, mayOverage, signedOut.has)
 			: (pool[0]?.pauses ?? fileLoginPauses(loginPath, owner));
 	// a Pause an earlier run stored for a larger Usage reserve, or on paid overage this one may spend, does not hold this one
 	const lift = () =>
@@ -569,7 +594,6 @@ async function runBuild(
 		record: status.pausedOn
 	});
 	// The lines said beside a Pause: printed as they come, but on a terminal, where the block says them itself while --watch waits, and cuts a line said to its width: a run that ends on the Pause prints them once the block has stopped.
-	const afterBlock: string[] = [];
 	const pausedOn = async (held: LoginPause | null): Promise<readonly string[]> => {
 		const lines = await tellPause(held);
 		if (live === null) return lines;
@@ -607,6 +631,8 @@ async function runBuild(
 			say: runSay
 		});
 	// On a Login pool the login is picked once the Session has its room, and its cap is held once, whichever logins it goes on with.
+	const single = reserved(capped(spending(onAnyLogin)), login);
+	const [only] = pool;
 	const session =
 		pool.length > 1
 			? capped(
@@ -616,6 +642,7 @@ async function runBuild(
 							session: reserved(readingsFrom(onAnyLogin, one), one.pauses)
 						})),
 						{
+							signedOut,
 							now: clock,
 							pauseMs: () => pauseMsOf(settings.inForce()),
 							say: runSay,
@@ -626,7 +653,9 @@ async function runBuild(
 						}
 					)
 				)
-			: reserved(capped(spending(onAnyLogin)), login);
+			: only === undefined
+				? single
+				: onlyLogin(single, only, signedOut);
 	// each repo's Base runs, held by the run for its whole life and shared by its Slots; dropped when it ends (docs/adr/0029)
 	const bases: BaseRuns[] = [];
 	// each repo's report Feature (docs/adr/0029), told of every Base run its store records

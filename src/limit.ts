@@ -42,6 +42,8 @@ export interface LimitFacts {
 	readonly logins?: readonly PausedLogin[];
 	// true where every login of the pool held a Pause before the Session started, so it cut nothing off, whichever limit it names
 	readonly refused?: true;
+	// true where the Session was cut off as its login signed out while every other login of the pool held a Pause: its work is kept, whichever limit it names
+	readonly cutOff?: true;
 }
 
 // One login of a paused Login pool: its entry in the person's `profiles`, the limit its own Pause is on, and when that ends (an ISO time). These words reach the Tracker and the Logbook, so it holds no email or organization.
@@ -404,7 +406,7 @@ const firstFree = (logins: readonly PausedLogin[]): PausedLogin | undefined =>
 		undefined
 	);
 
-// The Pause of a whole Login pool: each login's limit and when it frees, then which frees first, as the run goes on then.
+// The Pause of a whole Login pool: each paused login's limit and when it frees, then which frees first, as the run goes on then. A login the run found signed out is not among them, so the words do not say that every login is paused.
 function poolWords(
 	logins: readonly PausedLogin[],
 	first: PausedLogin,
@@ -417,7 +419,7 @@ function poolWords(
 			`${login.name} on ${loginLimitWords(login)} until ${localTime(new Date(login.until), now, zone)}`
 	);
 	return [
-		`Every login in your Login pool is paused: ${each.join('; ')}.`,
+		`No login in your Login pool is free: ${each.join('; ')}.`,
 		whenWords(first.until, now, zone, daySpent, {
 			ahead: `The login ${first.name} is free first,`,
 			past: `The login ${first.name} was free first,`
@@ -445,7 +447,7 @@ export function pauseWords(pause: PauseData, now: Date, zone?: string, daySpent 
 export function alsoWords(pause: PauseData, now: Date, zone?: string): string {
 	const first = firstFree(pause.logins ?? []);
 	if (first !== undefined)
-		return `Every login in your Login pool is paused too, until ${localTime(new Date(first.until), now, zone)}.`;
+		return `No login in your Login pool is free either, until ${localTime(new Date(first.until), now, zone)}.`;
 	const at = pause.reset === null ? null : new Date(pause.reset);
 	const name =
 		pause.limit === 'reserve'

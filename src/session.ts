@@ -92,9 +92,11 @@ export type Settled =
 			readonly logins?: readonly PausedLogin[];
 			// true where they all did before the Session started, so it cut nothing off
 			readonly refused?: true;
+			// true where its login signed out while the others all held a Pause, so it was cut off and its work is kept, whichever limit it names
+			readonly cutOff?: true;
 	  }
-	// Claude Code's login failed to authenticate: expired, signed out, or a token the API refused; `env` is the login's own, where the run picked it from its Login pool
-	| { readonly kind: 'signed-out'; readonly env?: Env }
+	// Claude Code's login failed to authenticate: expired, signed out, or a token the API refused; `logins` on a run on a Login pool, whose every login is then signed out: each by its entry
+	| { readonly kind: 'signed-out'; readonly logins?: readonly string[] }
 	// it never started: the day's spend reached the limit while it waited for room beside the Sessions running in other Slots, or a person stopped the run
 	| { readonly kind: 'day-over'; readonly why: string };
 

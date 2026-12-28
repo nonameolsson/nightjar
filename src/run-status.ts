@@ -9,6 +9,7 @@ import type {
 	StatusReport,
 	WaitingOnYou
 } from './status.js';
+import type { RunLoginAt } from './status-shape.js';
 import type { ItemId } from './tracker.js';
 
 type RunDoing = Exclude<Doing, { readonly kind: 'building' }>;
@@ -19,6 +20,7 @@ type RepoStatus = StatusReport & {
 	readonly overageRead?: (reading: LimitReading) => void;
 	readonly overageEnded?: () => void;
 	readonly settingsRead?: (settings: SettingsInForce) => void;
+	readonly poolRead?: (pool: readonly RunLoginAt[]) => void;
 	readonly pausedOn?: (whose: PauseAccount) => void;
 };
 
@@ -96,6 +98,11 @@ export class RunStatus implements StatusReport {
 	// the run goes by one person's settings in every repo; a repo's status opened later is opened with those in force then
 	readonly settingsRead = (settings: SettingsInForce) => {
 		for (const file of this.files.values()) file.settingsRead?.(settings);
+	};
+
+	// the Login pool is the whole run's; a repo's status opened later is opened with its logins as they stand then
+	readonly poolRead = (pool: readonly RunLoginAt[]) => {
+		for (const file of this.files.values()) file.poolRead?.(pool);
 	};
 
 	// the Pause is the whole run's, so every repo's status says whose limit it is on

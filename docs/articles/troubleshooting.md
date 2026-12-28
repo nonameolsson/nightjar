@@ -155,6 +155,8 @@ Each look at GitHub then takes longer. The calls are counted by files in `~/.nig
 
 **The Claude Code login failed to authenticate.** It expired or was signed out, and a [`--watch`](reference/cli.md#nightjar-build) run stops on it. Your labels are as they were. Run `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login](unattended.md#keep-the-login).
 
+**No login in your Login pool is signed in any more.** Each one expired or was signed out, so the run ended. The terminal gives the command for each. Sign one in, then start Nightjar again. While only some are signed out, the run goes on with the others: see [When a login is signed out](unattended.md#when-a-login-is-signed-out).
+
 **It names a limit you think your account has not reached.** See [Nightjar says my usage is out, but it is not](#nightjar-says-my-usage-is-out-but-it-is-not).
 
 ## Nightjar says my usage is out, but it is not

@@ -249,7 +249,7 @@ The account a run's **Sessions** bill, known by the email and organization Claud
 _Avoid_: account (alone), login (the config folder a profile picks), Anthropic account, subscription
 
 **Login pool**:
-The Claude logins one person lists, in order of preference, for their runs to use: `profiles` in their own config. Each is a profile, never a saved token or an API key. Two signed in to one **Claude account** count as one login, the first of them. Each **Session** starts on the first login that no **Pause** holds. It holds only logins the person is entitled to use for this work.
+The Claude logins one person lists, in order of preference, for their runs to use: `profiles` in their own config. Each is a profile, never a saved token or an API key. Two signed in to one **Claude account** count as one login, the first of them. Each **Session** starts on the first login that no **Pause** holds. A login that fails to authenticate is skipped for the rest of the run. It holds only logins the person is entitled to use for this work.
 _Avoid_: account pool, profile list, fallback logins, rotation
 
 **Code host**:

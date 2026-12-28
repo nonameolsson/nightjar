@@ -52,11 +52,11 @@ export const cutState = (cut: Cut): CutState => ({
 	summaries: cut.summaries
 });
 
-// Whether a halt is Claude's usage limit, or its paid overage, cutting a running Session off: its work is kept for the Session to go on after the reset. A Pause on the daily limit comes before a Session starts, and one on an API key is no limit's, so their work goes as before; so does one where every login of the Login pool was paused before the Session (`refused`), whichever limit it names.
+// Whether a halt is Claude's usage limit, or its paid overage, cutting a running Session off: its work is kept for the Session to go on after the reset. A Pause on the daily limit comes before a Session starts, and one on an API key is no limit's, so their work goes as before; so does one where every login of the Login pool was paused before the Session (`refused`), whichever limit it names. One whose login signed out while the pool's others were all paused is cut off as by a limit (`cutOff`), whichever limit those are on.
 export const cutsSession = (halt: Halt): boolean =>
 	halt.kind === 'paused' &&
 	halt.limit?.refused !== true &&
-	(halt.limit?.limit === 'usage' || halt.limit?.limit === 'overage');
+	(halt.limit?.cutOff === true || halt.limit?.limit === 'usage' || halt.limit?.limit === 'overage');
 
 // Whether a halt is a Claude login's limit refusing to start a Session, the Usage reserve's or a whole Login pool's: it comes before the Session, as the daily limit's does, but it is no limit of the repo's, so work whose own Session already ran is kept for it to go on after the reset.
 const loginRefuses = (halt: Halt): boolean =>

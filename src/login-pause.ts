@@ -86,6 +86,8 @@ export interface LoginFiles {
 	readonly name: string;
 	readonly paths: readonly string[];
 	readonly owner: PauseOwner | null;
+	// whether the run that is going skips it, as it failed to authenticate there
+	readonly signedOut?: boolean;
 }
 
 // The logins a reader (a page, a client) looks at, with no run to say: the person's own `profile`, or each of their `profiles`, else the terminal's, as a run with no `--profile` takes it. Which of them is signed in, and to what, only a claude can say. A config.json that does not read leaves the terminal's.
@@ -118,16 +120,17 @@ type StatusLogins = Pick<
 	'login' | 'pool' | 'claudeAccount' | 'tokenFingerprint' | 'startedWith'
 >;
 
-// The logins whose Pause holds what `status` tells of. A run that is `going` names its own, which may be others than the person's, as under `--profile`. With none going they are the person's; where the last run's pool was the same list, as that run found it, since it knew which entries are signed in and which are one account.
+// The logins whose Pause holds what `status` tells of. A run that is `going` names its own, which may be others than the person's, as under `--profile`. With none going they are the person's; where the last run's pool was the same list, as that run found it, since it knew which entries are signed in and which are one account. A login a run skips since it failed to authenticate is skipped only while that run is going, as another run may use it.
 export function pausedLogins(
 	status: StatusLogins | null,
 	going: boolean,
 	env: Env
 ): readonly LoginFiles[] {
-	const pool = (status?.pool ?? []).map(({ name, paths, account }) => ({
+	const pool = (status?.pool ?? []).map(({ name, paths, account, signedOut }) => ({
 		name,
 		paths,
-		owner: pauseOwner(account, null)
+		owner: pauseOwner(account, null),
+		signedOut: going && signedOut === true
 	}));
 	if (going && status !== null) {
 		if (pool.length > 0) return pool;
@@ -152,8 +155,9 @@ export const readPausedLogins = (
 	useOverage = false
 ): LoginPause | null =>
 	poolPause(
-		logins.map(({ name, paths, owner }) => ({
+		logins.map(({ name, paths, owner, signedOut }) => ({
 			name,
+			signedOut: signedOut === true,
 			pause: sharedLoginPauses(paths.map((path) => fileLoginPauses(path, owner))).read(now)
 		})),
 		useOverage
@@ -329,27 +333,36 @@ export function sharedLoginPauses(stores: readonly LoginPauses[]): LoginPauses {
 export const canSpendOverage = (pause: LoginPause): boolean =>
 	pause.limit === 'overage' && pause.overageUsedUp !== true;
 
-// The login of a Login pool the next Session starts on, by the Pause each holds in the pool's order (docs/adr/0076): the first that holds none, on its plan's own room. With every login held, `useOverage` lets the first that can still spend paid overage go on, and it keeps its Pause, so a login whose window resets is picked before it. Null when none can take a Session.
+// What the pool's rules read of one login: the Pause it holds, and whether the run skips it, as it failed to authenticate there.
+interface HeldLogin {
+	readonly pause: LoginPause | null;
+	readonly signedOut?: boolean;
+}
+
+// The login of a Login pool the next Session starts on, by the Pause each holds in the pool's order (docs/adr/0076): the first that holds none, on its plan's own room. With every login held, `useOverage` lets the first that can still spend paid overage go on, and it keeps its Pause, so a login whose window resets is picked before it. One that is signed out is never picked. Null when none can take a Session.
 export function pickLogin(
-	held: readonly { readonly pause: LoginPause | null }[],
+	held: readonly HeldLogin[],
 	useOverage: boolean
 ): { readonly index: number; readonly spends: boolean } | null {
-	const free = held.findIndex(({ pause }) => pause === null);
+	const free = held.findIndex(({ pause, signedOut }) => signedOut !== true && pause === null);
 	if (free !== -1) return { index: free, spends: false };
 	if (!useOverage) return null;
-	const over = held.findIndex(({ pause }) => pause !== null && canSpendOverage(pause));
+	const over = held.findIndex(
+		({ pause, signedOut }) => signedOut !== true && pause !== null && canSpendOverage(pause)
+	);
 	return over === -1 ? null : { index: over, spends: true };
 }
 
-// The Pause of a whole Login pool (docs/adr/0076), from the one each login holds, in the pool's order: null while a login can take a Session (`pickLogin`). It is the one that ends first, as the run goes on then on that login, with every login's own beside it; its reset is that end, whether or not the limit gave one. A pool of one login is paused as that login is, whatever `useOverage` says: a run on one login takes its Pause on overage away instead (`liftOverage`).
+// The Pause of a whole Login pool (docs/adr/0076), from the one each login holds, in the pool's order: null while a login can take a Session (`pickLogin`), and when all are signed out, which no wait mends. A signed-out login neither holds the pool nor frees it. It is the one that ends first, as the run goes on then on that login, with every login's own beside it; its reset is that end, whether or not the limit gave one. A pool of one login is paused as that login is, whatever `useOverage` says: a run on one login takes its Pause on overage away instead (`liftOverage`).
 export function poolPause(
-	held: readonly { readonly name: string; readonly pause: LoginPause | null }[],
+	held: readonly (HeldLogin & { readonly name: string })[],
 	useOverage = false
 ): LoginPause | null {
-	const paused = held.flatMap(({ name, pause }) => (pause === null ? [] : [{ name, pause }]));
+	const usable = held.filter((login) => login.signedOut !== true);
+	const paused = usable.flatMap(({ name, pause }) => (pause === null ? [] : [{ name, pause }]));
 	const [one] = paused;
-	if (one === undefined || paused.length < held.length) return null;
-	if (paused.length === 1) return one.pause;
+	if (one === undefined || paused.length < usable.length) return null;
+	if (held.length === 1) return one.pause;
 	if (pickLogin(held, useOverage) !== null) return null;
 	const first = paused.reduce((a, b) =>
 		Date.parse(b.pause.until) < Date.parse(a.pause.until) ? b : a
@@ -366,15 +379,20 @@ export function poolPause(
 	};
 }
 
-// The Pauses of a Login pool as its run sees them, under the person's `useOverage` in force. Nothing is stored for the pool itself: it is paused by what its logins hold.
+// The Pauses of a Login pool as its run sees them, under the person's `useOverage` in force and with the logins the run found `signedOut`. Nothing is stored for the pool itself: it is paused by what its logins hold.
 export const poolPauses = (
 	logins: readonly { readonly name: string; readonly pauses: LoginPauses }[],
-	useOverage: () => boolean = () => false
+	useOverage: () => boolean = () => false,
+	signedOut: (name: string) => boolean = () => false
 ): LoginPauses => ({
 	pooled: true,
 	read: (now) =>
 		poolPause(
-			logins.map(({ name, pauses }) => ({ name, pause: pauses.read(now) })),
+			logins.map(({ name, pauses }) => ({
+				name,
+				pause: pauses.read(now),
+				signedOut: signedOut(name)
+			})),
 			useOverage()
 		),
 	write: () => undefined,

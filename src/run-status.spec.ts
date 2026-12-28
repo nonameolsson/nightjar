@@ -82,14 +82,21 @@ describe('a run’s status across its repos', () => {
 				codeMoved: () => undefined,
 				refreshed: () => undefined,
 				overageRead: (reading) => calls.push(`spends ${String(reading.loginName)}`),
-				overageEnded: () => calls.push('ended')
+				overageEnded: () => calls.push('ended'),
+				poolRead: (pool) =>
+					calls.push(`skips ${pool.flatMap((l) => (l.signedOut ? [l.name] : [])).join()}`)
 			};
 		});
 		status.place('1', '/other');
 		status.overageRead({ window: 'fiveHour', fill: 100, resetsAt: null, loginName: 'work' });
 		status.overageEnded();
+		const login = { paths: ['/w'], account: { kind: 'unknown' } } as const;
+		status.poolRead([
+			{ ...login, name: 'work', signedOut: true },
+			{ ...login, name: 'home' }
+		]);
 		for (const root of ['/home', '/other'])
-			expect(told.get(root)).toEqual(['spends work', 'ended']);
+			expect(told.get(root)).toEqual(['spends work', 'ended', 'skips work']);
 	});
 
 	it('tells every repo whose limit the run is Paused on, one opened later too, until the Pause ends', () => {

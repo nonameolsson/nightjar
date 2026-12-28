@@ -112,6 +112,31 @@ export const poolWarnings = (pool: readonly PoolLogin[], terminal: Env): readonl
 	...sameLoginWords(pool)
 ];
 
+// The entries a run counts as a login of their own, those on an earlier one's account left out.
+export const poolEntries = (pool: readonly PoolLogin[]): readonly PoolLogin[] =>
+	pool.filter((login) => login.sameAs === null);
+
+// What a run says, once, as a Session finds the login of the entry `name` signed out: that it is skipped and the command that signs it in again; or, with none `left`, the command for each login of the pool. They hold folders, so they are for the person's own machine only.
+export function signedOutLines(
+	pool: readonly PoolLogin[],
+	name: string,
+	left: boolean,
+	terminal: Env
+): readonly string[] {
+	const failed = `the login ${name} failed to authenticate`;
+	if (left) {
+		const own = pool.find((login) => login.name === name);
+		const command = own === undefined ? '' : `: ${signInCommand(own, terminal)}`;
+		return [
+			`${failed}, so this run skips it from now on. Sign it in again, and the next run you start uses it${command}`
+		];
+	}
+	return [
+		`${failed}, and no other login in your Login pool is signed in. Sign one in, then start Nightjar again:`,
+		...poolEntries(pool).map((login) => `  ${login.name}: ${signInCommand(login, terminal)}`)
+	];
+}
+
 // Why a run whose whole pool is signed out does not start.
 export const noneSignedInWords = (pool: readonly PoolLogin[], terminal: Env): string =>
 	[

@@ -512,6 +512,26 @@ describe('nightjar explore', () => {
 		expect(scratches[0]?.removed).toBe(true);
 	});
 
+	it('after a Session whose login failed, says so to a `--watch` run, and keeps the explore Signal for the next run', async () => {
+		const tracker = ready();
+		const { errors, deps } = exploring(tracker, {
+			kind: 'paused',
+			why: 'the login failed',
+			signedOut: true,
+			sessionId: 's-explore',
+			costUsd: 0
+		});
+		expect(await exploreIssue(deps, '42')).toEqual({
+			code: 1,
+			paused: 'the login failed',
+			signedOut: true
+		});
+		expect(tracker.signalsOf('42')).toEqual(['explore']);
+		expect(errors).toEqual([
+			'#42: the Exploration paused: the login failed. The explore Signal stays on, so it is explored again by the next run.'
+		]);
+	});
+
 	it('says why when setup fails, starting no Session, and takes both Signals off', async () => {
 		const tracker = ready();
 		const { run, asked, spend, scratches } = exploring(tracker, explored(), {

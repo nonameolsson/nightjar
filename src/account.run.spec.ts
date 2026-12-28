@@ -1,6 +1,6 @@
 // Which Claude account a run says it uses, and where that never goes, through runNightjar over a fake GitHub and the machine of stand-ins, whose claude names an account by its config folder and none for a token.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { oneEscape } from './fakes/github.js';
@@ -266,7 +266,7 @@ describe('a run with a Login pool', () => {
 		const limit = { FAKE_CLAUDE_LIMIT: String(RESETS_AT) };
 		expect(await run(['1'], limit)).toBe(1);
 		const words =
-			/Every login in your Login pool is paused: work on Claude's five-hour usage limit until [^;]+; personal on [^;]+; third on [^;]+\. The login work is free first/;
+			/No login in your Login pool is free: work on Claude's five-hour usage limit until [^;]+; personal on [^;]+; third on [^;]+\. The login work is free first/;
 		expect(out.join('\n')).toMatch(words);
 		expect(out.join('\n')).toContain('These are the limits of every login in your Login pool.');
 		expect(logbook()).toMatch(words);
@@ -291,6 +291,101 @@ describe('a run with a Login pool', () => {
 		expect(await run(['1'])).toBe(0);
 		expect(logbook()).toContain('sessionResumed');
 		expect(m.calls('claude')).toMatch(/--resume [^]*\[dir=\S*\.claude-personal token=\]\n?[^]*$/);
+	});
+
+	describe('and a login that fails to authenticate', () => {
+		// the logins whose Sessions fail, by a pattern over their config folders
+		const expired = (dir: string) => ({ FAKE_CLAUDE_EXPIRED: '1', FAKE_CLAUDE_EXPIRED_DIR: dir });
+		const signIn = (name: string) => `CLAUDE_CONFIG_DIR=${folder(name)} claude auth login`;
+		// the login each Session ran on, in order
+		const ranOn = () =>
+			[...m.calls('claude').matchAll(/^-p [^]*?\[dir=\S*\.claude-(\S*) token=/gm)].map(
+				([, name]) => name
+			);
+		// what others read holds no account, and no login's folder
+		const expectPrivate = () => {
+			for (const text of [JSON.stringify(github.calls), logbook()]) {
+				expect(text).not.toMatch(PRIVATE);
+				expect(text).not.toMatch(/\.claude-/);
+			}
+		};
+
+		it('goes on with its Session on the next login, starts none on it again, and says once how to sign it in', async () => {
+			threeLogins();
+			expect(await run(['1'], expired('claude-work$'))).toBe(0);
+			const [first, ...later] = ranOn();
+			expect(first).toBe('work');
+			expect(later.length).toBeGreaterThan(1);
+			expect(new Set(later)).toEqual(new Set(['personal']));
+			expect(m.calls('claude')).toContain(`--resume ${join(folder('work'), 'projects', 'p')}`);
+			expect(out.filter((l) => l.includes('failed to authenticate'))).toEqual([
+				`nightjar: the login work failed to authenticate, so this run skips it from now on. Sign it in again, and the next run you start uses it: ${signIn('work')}`
+			]);
+			expect(out).toContain(
+				'nightjar: a Session of the login work goes on with the login personal'
+			);
+			expect(logbook()).not.toMatch(/thrownAway|sessionResumed/);
+			expect(existsSync(join(folder('work'), 'nightjar-pause.json'))).toBe(false);
+			expect(readStatus(statusPath(m.root))?.pool?.map((l) => [l.name, l.signedOut])).toEqual([
+				['work', true],
+				['personal', undefined],
+				['third', undefined]
+			]);
+			expectPrivate();
+		});
+
+		it('pauses, its work kept, when a Pause holds the others, and uses it again once started again', async () => {
+			threeLogins();
+			const others = {
+				FAKE_CLAUDE_LIMIT: String(RESETS_AT),
+				FAKE_CLAUDE_LIMIT_DIR: 'claude-(personal|third)$'
+			};
+			expect(await run(['1'], { ...expired('claude-work$'), ...others })).toBe(1);
+			expect(out.join('\n')).toMatch(
+				/No login in your Login pool is free: personal on [^;]+; third on [^;]+\. The login personal is free first/
+			);
+			expect(out.join('\n')).not.toContain('is signed in any more');
+			expectPrivate();
+
+			// signed in again, it is the free one
+			const before = ranOn().length;
+			expect(await run(['1'])).toBe(0);
+			expect(new Set(ranOn().slice(before))).toEqual(new Set(['work']));
+			expect(logbook()).toContain('sessionResumed');
+		});
+
+		it.each([['--watch'], ['--once'], ['1']])(
+			'ends the run once every login is signed out, the Go back on, and says how to sign each in, with %s',
+			async (arg) => {
+				threeLogins();
+				addProfile(m, 'third', 'signed out');
+				expect(await run([arg], expired('.*'))).toBe(1);
+				expect(ranOn()).toEqual(['work', 'personal']);
+				const words =
+					'no login in your Login pool is signed in any more (work, personal, third); sign one in on the machine that runs Nightjar, then start Nightjar again';
+				expect(out.join('\n')).toContain(words);
+				expect(out.includes(`nightjar: stopped: ${words}`)).toBe(arg === '--watch');
+				const last = out.findIndex((l) => l.includes('the login personal failed'));
+				expect(out[last]).toContain('no other login in your Login pool is signed in');
+				expect(out.slice(last + 1, last + 4)).toEqual(
+					['work', 'personal', 'third'].map((name) => `nightjar:   ${name}: ${signIn(name)}`)
+				);
+				expect(github.labelsOf(1)).toEqual(['nightjar', 'factory-go']);
+				// the Status note opens with them
+				expect(JSON.stringify(github.calls)).toContain(`**Paused**: N${words.slice(1)}.`);
+				expectPrivate();
+			}
+		);
+
+		it('ends the same way where the run could use no other login of the pool from its start', async () => {
+			addProfile(m, 'work', GLOBEX);
+			addProfile(m, 'out', 'signed out');
+			pool('out', 'work');
+			expect(await run(['1'], expired('.*'))).toBe(1);
+			expect(out.join('\n')).toContain('is signed in any more (out, work);');
+			expect(out).toContain(`nightjar:   out: ${signIn('out')}`);
+			expectPrivate();
+		});
 	});
 
 	describe('and useOverage', () => {

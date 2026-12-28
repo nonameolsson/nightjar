@@ -309,6 +309,8 @@ export interface RunLoginAt {
 	readonly name: string;
 	readonly paths: readonly string[];
 	readonly account: ClaudeAccount;
+	// true once a Session of the run found it signed out: the run starts no more Sessions on it, and its Pause no longer counts
+	readonly signedOut?: boolean;
 }
 
 // The command-line flags a run was started with that win over Your settings (docs/adr/0067), each by the flag's name

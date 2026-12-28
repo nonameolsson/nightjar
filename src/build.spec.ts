@@ -15010,6 +15010,17 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			expect(world.tracker.said('2')).toEqual([]);
 		});
 
+		it('gives no time and promises no try on a signed-out login, which ends --watch', async () => {
+			const world = makeWorld();
+			world.settle = (req) =>
+				req.kind === 'build' ? { ...paused(LIMIT_WHY), signedOut: true } : undefined;
+			await buildFeature({ ...deps(world), pauseMs: HALF_HOUR }, setup(world), '1');
+
+			const note = world.tracker.note('1');
+			expect(headlineOf(note)).toMatch(/^\*\*Paused\*\*: /);
+			expect(note).toContain(nextStepText(pausedStep(false)));
+		});
+
 		it("says the limit's reset time, three hours ahead, as the time the pause lasts until", async () => {
 			const world = makeWorld();
 			const resetsAt = (NOW.getTime() + 3 * 60 * 60_000) / 1000;

@@ -1082,6 +1082,7 @@
 		"run-unattended",
 		"use-more-than-one-claude-login",
 		"what-to-know-about-the-pool",
+		"when-a-login-is-signed-out",
 		"when-a-login-reaches-its-limit",
 		"which-account-each-profile-uses",
 		"who-the-pool-is-for"

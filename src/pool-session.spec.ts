@@ -1,5 +1,5 @@
 // The Sessions of a run on a Login pool: which login each starts on, and what a limit does to one (docs/adr/0076).
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -7,8 +7,14 @@ import { configFolder, profileEnv } from './account.js';
 import type { LimitReading } from './limit.js';
 import { fileLoginPauses, loginPausePath, pauseOwner, readLoginPause } from './login-pause.js';
 import type { PoolLogin } from './login-pool.js';
-import { pooledSession, readingsFrom, runLogins } from './pool-session.js';
-import { MOVED_PROMPT } from './prompt.js';
+import {
+	onlyLogin,
+	pooledSession,
+	readingsFrom,
+	runLogins,
+	signedOutLogins
+} from './pool-session.js';
+import { MOVED_PROMPT, SIGNED_OUT_PROMPT } from './prompt.js';
 import { reservedSession } from './reserve.js';
 import type { Session, SessionRequest, SessionResult, Settled } from './session.js';
 
@@ -76,6 +82,9 @@ function world(
 		kept.add(sessionId);
 		return { ...(await ends(login, req)), sessionId };
 	};
+	// each login the run was told is signed out, with whether another was left
+	const out: [string, boolean][] = [];
+	const signedOut = signedOutLogins(logins, names, (name, left) => out.push([name, left]));
 	const session = pooledSession(
 		logins.map((login) => ({
 			login,
@@ -87,6 +96,7 @@ function world(
 			})
 		})),
 		{
+			signedOut,
 			now: () => clock.at,
 			pauseMs: () => 30 * 60_000,
 			say: (line) => said.push(line),
@@ -116,9 +126,11 @@ function world(
 		// each Session by its login, `+` on one that may spend paid overage
 		spent: () => ran.map(({ login, req }) => `${login}${req.useOverage === true ? '+' : ''}`),
 		said,
+		out,
 		ran,
 		kept,
 		logins,
+		request,
 		start: (id: string, over: Partial<SessionRequest> = {}) => session({ ...request(id), ...over }),
 		on: () => ran.map(({ login }) => login),
 		stored: (name: string) => readLoginPause(loginPausePath(env, name), clock.at),
@@ -490,18 +502,149 @@ describe('the login a Session starts on', () => {
 		expect(w.on()).toEqual(['home']);
 	});
 
-	it('marks its limit readings, and names its own folder when it is signed out', async () => {
+	it('marks its limit readings', async () => {
 		const reading: LimitReading = { window: 'weekly', fill: 90, resetsAt: epoch(500) };
 		const read: LimitReading[] = [];
 		const w = world(['work', 'home'], (_login, req) => {
 			req.onLimit?.(reading);
-			return { kind: 'signed-out' };
+			return done;
 		});
-		const got = await w.start('a-1', { onLimit: (one) => read.push(one) });
+		await w.start('a-1', { onLimit: (one) => read.push(one) });
 		expect(read).toEqual([{ ...reading, login: w.path('work'), loginName: 'work' }]);
-		expect(got).toMatchObject({
-			kind: 'signed-out',
-			env: { CLAUDE_CONFIG_DIR: join(w.path('work'), '..') }
+	});
+});
+
+describe('a login that fails to authenticate', () => {
+	const failed: Settled = { kind: 'signed-out' };
+
+	it('is skipped for the rest of the run, and its Session goes on on the next login, resumed', async () => {
+		const w = world(['work', 'home'], (login) => {
+			w.clock.at = inMinutes(20);
+			return login === 'work' ? failed : done;
 		});
+		expect(await w.start('a-1')).toEqual({ ...done, sessionId: 'a-1' });
+		await w.start('a-2');
+		expect(w.on()).toEqual(['work', 'home', 'home']);
+		expect(w.ran[1]?.req).toMatchObject({ resume: 'a-1', sessionId: 'a-1', minutes: 40 });
+		expect(w.ran[1]?.req.prompt).toContain(SIGNED_OUT_PROMPT);
+		expect(w.out).toEqual([['work', true]]);
+		expect(w.said).toEqual(['a Session of the login work goes on with the login home']);
+		// the login's folder says nothing of it, for another run to use
+		expect(existsSync(join(w.path('work'), '..'))).toBe(false);
+	});
+
+	it('has its Session start again on the next login when no transcript of it was kept', async () => {
+		const w = world(['work', 'home'], (login) => {
+			w.kept.clear();
+			return login === 'work' ? failed : done;
+		});
+		await w.start('a-1');
+		expect(w.ran[1]?.req).toMatchObject({ prompt: 'Build it.', sessionId: 'a-1' });
+		expect(w.said).toEqual(['a Session of the login work starts again on the login home']);
+	});
+
+	it('is told once when the Sessions of several Slots meet it together', async () => {
+		let fail = (): void => undefined;
+		const both = new Promise<void>((resolve) => {
+			fail = resolve;
+		});
+		const w = world(['work', 'home'], async (login) => {
+			if (login === 'home') return done;
+			await both;
+			return failed;
+		});
+		const slots = [w.start('a-1'), w.start('b-1')];
+		while (w.ran.length < 2) await Promise.resolve();
+		fail();
+		expect((await Promise.all(slots)).map((got) => got.kind)).toEqual(['done', 'done']);
+		expect(w.on()).toEqual(['work', 'work', 'home', 'home']);
+		expect(w.out).toEqual([['work', true]]);
+	});
+
+	it.each(['usage', 'reserve'] as const)(
+		'leaves the Session to the Pause that ends first, its work kept, when the others are paused on %s',
+		async (limit) => {
+			const w = world(['work', 'home', 'spare'], () => failed);
+			for (const [at, minutes] of [
+				[1, 180],
+				[2, 90]
+			] as const) {
+				const until = inMinutes(minutes).toISOString();
+				w.logins[at]?.pauses.write(
+					{
+						limit,
+						window: 'fiveHour',
+						fill: 100,
+						reset: until,
+						until,
+						at: START.toISOString()
+					},
+					START
+				);
+			}
+			const got = await w.start('a-1');
+			expect(got).toMatchObject({
+				kind: 'rate-limited',
+				limit,
+				resetsAt: epoch(90),
+				cutOff: true,
+				logins: [{ name: 'home' }, { name: 'spare' }]
+			});
+			expect(got).not.toHaveProperty('refused');
+			// the next one starts on no login, and cuts nothing off
+			expect(await w.start('a-2')).toMatchObject({ kind: 'rate-limited', refused: true });
+			expect(w.on()).toEqual(['work']);
+			expect(w.out).toEqual([['work', true]]);
+		}
+	);
+
+	it('lets a login that is held spend paid overage, as it is no free one', async () => {
+		const w = world(
+			['work', 'home'],
+			(login, req) => {
+				if (login === 'work') return failed;
+				if (req.useOverage === true) return done;
+				return {
+					kind: 'rate-limited',
+					limit: 'overage',
+					window: 'fiveHour',
+					fill: 100,
+					resetsAt: epoch(90)
+				};
+			},
+			{ useOverage: true }
+		);
+		expect(await w.start('a-1')).toMatchObject({ kind: 'done' });
+		expect(w.spent()).toEqual(['work', 'home', 'home+']);
+	});
+
+	it('ends the Session as signed out, naming each entry, only once every login is', async () => {
+		const w = world(['work', 'home'], () => failed);
+		const all = { kind: 'signed-out', logins: ['work', 'home'] };
+		expect(await w.start('a-1')).toEqual({ ...all, sessionId: 'a-1' });
+		expect(w.out).toEqual([
+			['work', true],
+			['home', false]
+		]);
+		expect(await w.start('a-2')).toEqual({ ...all, sessionId: 'a-2' });
+		expect(w.on()).toEqual(['work', 'home']);
+	});
+
+	it('is the whole pool where the run can use no other', async () => {
+		const w = world(['work'], () => done);
+		const [login] = w.logins;
+		if (login === undefined) throw new Error('the pool has a login');
+		const told: [string, boolean][] = [];
+		const signedOut = signedOutLogins(w.logins, ['work', 'gone'], (...one) => told.push(one));
+		const ends = (got: Settled) =>
+			onlyLogin((req) => Promise.resolve({ ...got, sessionId: req.sessionId }), login, signedOut);
+		const req = w.request('a-1');
+		expect(await ends(done)(req)).toEqual({ ...done, sessionId: 'a-1' });
+		expect(await ends(failed)(req)).toEqual({
+			kind: 'signed-out',
+			logins: ['work', 'gone'],
+			sessionId: 'a-1'
+		});
+		expect(told).toEqual([['work', false]]);
 	});
 });

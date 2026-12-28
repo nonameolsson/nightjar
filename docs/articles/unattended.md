@@ -4,7 +4,7 @@ Keep a run going overnight: the login that must not expire, and the Pause when C
 
 ## Keep the login
 
-Nightjar runs Claude Code as you, on your Claude login. A login can expire. When it does, Nightjar **pauses**: it leaves the labels as they were, and the terminal and [`nightjar logbook 42`](reference/cli.md#nightjar-logbook) say how to sign in again. Run `claude auth login`, then start Nightjar again.
+Nightjar runs Claude Code as you, on your Claude login. A login can expire. When it does, Nightjar **pauses**: it leaves the labels as they were, and the terminal and [`nightjar logbook 42`](reference/cli.md#nightjar-logbook) say how to sign in again. Run `claude auth login`, then start Nightjar again. With a Login pool, the work goes on with your other logins: see [When a login is signed out](#when-a-login-is-signed-out).
 
 For a run nobody watches, such as [`--watch`](reference/cli.md#nightjar-build) overnight, give Claude Code a long-lived token instead:
 
@@ -87,10 +87,25 @@ Once that login's window resets, new Sessions start on it again. The run itself 
 - **Paid overage comes last.** With `useOverage`, Nightjar spends it only once every login is paused: see [Paid overage](limits.md#paid-overage-past-your-plan).
 - **Your Daily limit is the repo's.** It pauses the run even while a login has room.
 
+### When a login is signed out
+
+A login in the pool can expire while a run is going. The run then skips it, and the work goes on at once on the next free login. A Session that was running on it is resumed there where it can be. The terminal says so once, with the command that signs the login in again:
+
+```text
+the login work failed to authenticate, so this run skips it from now on. Sign it in again, and the next run you start uses it: CLAUDE_CONFIG_DIR=/home/ann/.claude-work claude auth login
+```
+
+1. Run the command it gives.
+2. [Stop the run and start it again](run.md#stop-and-restart-a-run) when it suits you. A run that is going does not take the login back.
+
+- **While the other logins are paused**, the run pauses too, until the first of them is free. The Pause names only the logins that are still signed in.
+- **Once every login is signed out**, the run ends, and the Feature keeps its Go. The terminal gives the command for each login. Sign one in, then start Nightjar again.
+- **Only this run skips it.** Nightjar writes nothing to the login's folder, so another run may still use it.
+
 ### What to know about the pool
 
-- **A signed-out login is a warning.** `doctor` and a run refuse only when no login in the pool is signed in.
-- **Two logins on one account count as one.** Nightjar uses the first, and says so in `doctor` and as a run starts. A Pause in either folder holds both. The same email in two organizations is two accounts.
+- **A login that is signed out from the start is a warning.** `doctor` and a run refuse only when no login in the pool is signed in.
+- **Two logins on one account count as one.** Nightjar uses the first, and says so in `doctor` and as a run starts. A Pause in either folder holds both, and a run that skips the first does not use the second. The same email in two organizations is two accounts.
 - **A Session goes on under another login.** Claude Code keeps each Session in the folder of the login that started it. Nightjar looks for it in the folder of every login in the pool, so keep a login in the list while its work is unfinished. A Session that cannot be resumed [starts its work again](learn/spending-and-waiting.md#the-usage-limit-what-your-claude-plan-allows).
 - **A saved token is not in the pool.** If you only have a token from `claude setup-token`, sign a profile in to that account first. A run on the pool does not use `CLAUDE_CODE_OAUTH_TOKEN` or the Keychain's token.
 - **A flag wins.** [`--profile`](reference/cli.md#nightjar-build) uses the one login it names, and [`--use-api-key`](reference/cli.md#nightjar-build) your API key. Both ignore the pool.
@@ -108,7 +123,7 @@ A run that reaches Claude's usage limit pauses until the limit resets, loses no 
 With a [Login pool](#use-more-than-one-claude-login), the run pauses only when every login in it is paused, and goes on when the first one is free. The Pause names each login as you wrote it in `profiles`, never by email:
 
 ```text
-Every login in your Login pool is paused: work on Claude's weekly usage limit until Thu 3 Dec 09:00; default on Claude's five-hour usage limit until 14:05. The login default is free first, at 14:05 (in 2 h 10 min), and the run goes on then.
+No login in your Login pool is free: work on Claude's weekly usage limit until Thu 3 Dec 09:00; default on Claude's five-hour usage limit until 14:05. The login default is free first, at 14:05 (in 2 h 10 min), and the run goes on then.
 ```
 
 ### Go on with another account

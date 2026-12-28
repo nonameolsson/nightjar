@@ -67,7 +67,7 @@ echo '{"accessToken":"fake-azure-devops"}'`;
 // and a For Nightjar text, or with FAKE_CLAUDE_RETRO_NOTHING proposes nothing and labels F1 none. A Preflight's session (its schema names buildable) writes nothing and says buildable, or with
 // FAKE_CLAUDE_OUT_OF_REACH says out of reach. A session Nightjar starts in a folder whose path holds FAKE_CLAUDE_LIMITED_IN
 // meets the plan's usage limit, which resets at FAKE_CLAUDE_RESETS_AT (epoch seconds), and does nothing. With FAKE_CLAUDE_REFUSED, a
-// session's result line lists one refused Bash call, of that command (plain text: no quote or backslash), in its permission_denials. With FAKE_CLAUDE_EXPIRED, every session's login has expired: it says so on stderr, as Claude Code
+// session's result line lists one refused Bash call, of that command (plain text: no quote or backslash), in its permission_denials. With FAKE_CLAUDE_EXPIRED, every session's login has expired (or only one FAKE_CLAUDE_EXPIRED_DIR picks, as FAKE_CLAUDE_LIMIT_DIR does): it says so on stderr, as Claude Code
 // does, and ends with an error result that names no reason. Where a spec made the folder projects/p in its config folder, it keeps each session there as Claude Code does
 // (the file holds the folder the session started in), and refuses to resume one that is not there, or not at the path given, or was started in another folder.
 const CLAUDE = String.raw`#!/bin/bash
@@ -92,7 +92,13 @@ case "$*" in
     echo "{\"type\":\"system\",\"subtype\":\"init\",\"apiKeySource\":\"none\",\"skills\":[$skills]}"
     case "$*" in
       *--session-id*|*--resume*)
-        if [ -n "$FAKE_CLAUDE_EXPIRED" ]; then
+        if [ -n "$FAKE_CLAUDE_EXPIRED" ] && [[ "$CLAUDE_CONFIG_DIR" =~ @{FAKE_CLAUDE_EXPIRED_DIR:-.*} ]]; then
+          kept="@{CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/p"
+          before=""
+          for a in "$@"; do
+            if [ -d "$kept" ] && [ "$before" = "--session-id" ]; then echo "$PWD" > "$kept/$a.jsonl"; fi
+            before="$a"
+          done
           echo 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run claude auth login to sign in again' >&2
           echo '{"type":"result","subtype":"success","is_error":true,"total_cost_usd":0}'
           exit 1

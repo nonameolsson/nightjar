@@ -2767,6 +2767,17 @@ describe.each(kinds)('how %s ends besides its answer', (_name, call, sessionId) 
 		});
 	});
 
+	it('names each login of a signed-out Login pool by its entry, and no folder, as these words reach the Tracker', async () => {
+		const setup = { ...SETUP, env: { ...SETUP.env, CLAUDE_CONFIG_DIR: '/home/ann/.claude-work' } };
+		expect(await ended({ kind: 'signed-out', logins: ['work', 'home'] }, setup)).toEqual({
+			kind: 'paused',
+			why: 'no login in your Login pool is signed in any more (work, home); sign one in on the machine that runs Nightjar, then start Nightjar again',
+			signedOut: true,
+			sessionId,
+			costUsd: 0
+		});
+	});
+
 	it('is aborted by a stop, whatever the Session said, and keeps its cost', async () => {
 		const stop = new AbortController();
 		const setup = { ...SETUP, signal: stop.signal };

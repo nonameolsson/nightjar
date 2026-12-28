@@ -287,7 +287,14 @@ const StatusSchema: z.ZodType<Status> = z.looseObject({
 	tokenFingerprint: optional(z.string()),
 	login: optional(z.string()),
 	pool: optional(
-		z.array(z.looseObject({ name: z.string(), paths: z.array(z.string()), account: Account }))
+		z.array(
+			z.looseObject({
+				name: z.string(),
+				paths: z.array(z.string()),
+				account: Account,
+				signedOut: optional(z.boolean())
+			})
+		)
 	),
 	at: z.string(),
 	pid: z.number(),
@@ -390,6 +397,8 @@ export class StatusFile implements StatusReport {
 	private refresh: { queue: Queued[]; waitingOnYou: WaitingOnYou; at: string } | null = null;
 	// the person's settings the run goes by now
 	private settings: SettingsInForce;
+	// the logins of the run's Login pool, by which of them it still uses now
+	private pool: readonly RunLoginAt[] | undefined;
 
 	constructor(
 		private readonly o: {
@@ -417,6 +426,7 @@ export class StatusFile implements StatusReport {
 		} & SettingsInForce
 	) {
 		this.settings = o;
+		this.pool = o.pool;
 		const last = readStatus(o.path);
 		// the events go on from the last run's, so a reader that saw them does not toast them again
 		this.recent = last?.recent ?? [];
@@ -548,6 +558,12 @@ export class StatusFile implements StatusReport {
 		this.write();
 	};
 
+	// The run found a login of its Login pool signed out: `pool` is its logins as they stand now.
+	readonly poolRead = (pool: readonly RunLoginAt[]) => {
+		this.pool = pool;
+		this.write();
+	};
+
 	// Whose limit the pause under way is on, and the profiles found to go on with; said of no pause, it is not kept.
 	readonly pausedOn = (whose: PauseAccount) => {
 		if (this.paused === null) return;
@@ -613,7 +629,7 @@ export class StatusFile implements StatusReport {
 				? {}
 				: { tokenFingerprint: this.o.tokenFingerprint }),
 			...this.loginTag(),
-			...(this.o.pool === undefined ? {} : { pool: this.o.pool }),
+			...(this.pool === undefined ? {} : { pool: this.pool }),
 			doing,
 			run,
 			builds,

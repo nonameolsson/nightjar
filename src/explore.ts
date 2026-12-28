@@ -5,7 +5,7 @@ import type { Args } from './args.js';
 import { limitsOf } from './build.js';
 import { runCheck, type RunCheck } from './check.js';
 import type { Ready } from './checks.js';
-import { codingAgent, type CodingAgent, type ExploreOutcome } from './coding-agent.js';
+import { codingAgent, pauseFacts, type CodingAgent, type ExploreOutcome } from './coding-agent.js';
 import { DEFAULT_EXPLORE, serveReadyMs } from './config.js';
 import { footer } from './footer.js';
 import { fingerprinter, type Fingerprinter, type FingerprintSetup } from './fingerprint.js';
@@ -208,6 +208,8 @@ export interface ExploreEnd {
 	readonly resetsAt?: number;
 	// the limit a pause is on, by which `--watch` tells whether the person's changed settings end it
 	readonly limit?: LimitFacts;
+	// the Sessions' login failed, or every login of the Login pool, which no wait mends, so `--watch` ends as it does after a build
+	readonly signedOut?: true;
 }
 
 // 0 when the write-up is posted, 1 when the day's limit leaves no room, the Session paused on the plan's usage limit (no comment, the explore Signal stays) or the Exploration gave no answer, 2 when the issue may not be explored. A fault of the Tracker after the claim is thrown, and leaves the working Signal on, as a build's does.
@@ -252,12 +254,8 @@ export async function exploreIssue(d: ExploreDeps, id: ItemId): Promise<ExploreE
 	let answer: ExploreAnswer | null = null;
 	let scratch: Scratch | null = null;
 	let served: Served | null = null;
-	// the plan's usage limit stopped the Session: a pause, not an answer, so the issue keeps the explore Signal
-	let paused: {
-		readonly why: string;
-		readonly resetsAt?: number;
-		readonly limit?: LimitFacts;
-	} | null = null;
+	// the plan's usage limit or a failed login stopped the Session: a pause, not an answer, so the issue keeps the explore Signal
+	let paused: ({ readonly why: string } & ReturnType<typeof pauseFacts>) | null = null;
 	try {
 		scratch = await d.openScratch(id);
 		const prepared = await prepare(d, id, scratch);
@@ -299,11 +297,7 @@ export async function exploreIssue(d: ExploreDeps, id: ItemId): Promise<ExploreE
 			reason = said;
 			if (got.kind === 'explored') answer = got.answer;
 			if (got.kind === 'paused') {
-				paused = {
-					why: got.why,
-					...(got.resetsAt === undefined ? {} : { resetsAt: got.resetsAt }),
-					...(got.limit === undefined ? {} : { limit: got.limit })
-				};
+				paused = { why: got.why, ...pauseFacts(got) };
 			}
 		}
 	} catch (fault) {
@@ -313,17 +307,13 @@ export async function exploreIssue(d: ExploreDeps, id: ItemId): Promise<ExploreE
 		await scratch?.remove().catch(() => undefined);
 	}
 	if (paused !== null) {
-		// no comment and the explore Signal stays, so the issue is explored again once the limit resets
+		// no comment and the explore Signal stays, so the issue is explored again once the limit resets, or a person signed in again
 		await d.tracker.removeSignal(id, 'working');
+		const again = paused.signedOut === true ? 'by the next run' : 'once the limit resets';
 		d.error(
-			`#${id}: the Exploration paused: ${paused.why}. The explore Signal stays on, so it is explored again once the limit resets.`
+			`#${id}: the Exploration paused: ${paused.why}. The explore Signal stays on, so it is explored again ${again}.`
 		);
-		return {
-			code: 1,
-			paused: paused.why,
-			...(paused.resetsAt === undefined ? {} : { resetsAt: paused.resetsAt }),
-			...(paused.limit === undefined ? {} : { limit: paused.limit })
-		};
+		return { code: 1, paused: paused.why, ...pauseFacts(paused) };
 	}
 	const body =
 		answer === null

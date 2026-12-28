@@ -185,7 +185,7 @@ describe('runBanners', () => {
 			'UTC'
 		);
 		expect(banners.map((b) => b.kind)).toEqual(['pause', 'warning']);
-		expect(banners[0]?.text).toContain('Every login in your Login pool is paused');
+		expect(banners[0]?.text).toContain('No login in your Login pool is free');
 		expect(banners[1]?.text).toContain('on the login home');
 	});
 

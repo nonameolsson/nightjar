@@ -1679,7 +1679,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 									paused: {
 										why: end.paused,
 										...(end.resetsAt === undefined ? {} : { resetsAt: end.resetsAt }),
-										...(end.limit === undefined ? {} : { limit: end.limit })
+										...(end.limit === undefined ? {} : { limit: end.limit }),
+										...(end.signedOut === true ? { signedOut: end.signedOut } : {})
 									}
 								})
 					};
@@ -1920,7 +1921,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 						pauseAll(end.paused);
 					} else if (once) takesMore = false;
 					else if (end.paused.signedOut === true) {
-						// the Sessions' login failed: every Session would fail the same way, so --watch ends, the Go back on the Feature
+						// the Sessions' login failed, or on a Login pool every login of it: every Session would fail the same way, so --watch ends, the Go back on the Feature
 						run.ends ??= end.paused.why;
 					} else if (pool?.hold === null) {
 						// a login is free: the work keeps its Go, and the next tick takes it again
