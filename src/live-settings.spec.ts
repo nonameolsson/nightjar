@@ -103,6 +103,20 @@ describe('liveSettings', () => {
 		}
 	);
 
+	it('keeps the Login pool it started with, and says once that a changed one, its order included, counts after a restart', () => {
+		const start = { profiles: ['work', 'default'] };
+		const w = world(start);
+		w.write({ profiles: ['work', 'default'] });
+		expect(w.lines).toEqual([]);
+		w.write({ profiles: ['default', 'work'] });
+		w.settings.reread();
+		expect(w.settings.inForce()).toEqual({ ...PERSON_DEFAULTS, ...start });
+		expect(w.told).toEqual([]);
+		expect(w.lines).toEqual([
+			'profiles changed in your settings; it counts after a restart of this run'
+		]);
+	});
+
 	it('says nothing of a key only the page reads', () => {
 		const w = world();
 		w.write({ stuckMinutes: 5, costlyShare: 0.5 });

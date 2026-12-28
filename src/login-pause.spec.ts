@@ -65,6 +65,9 @@ describe('where a login keeps its Pause', () => {
 		mkdirSync(join(config, 'nightjar'));
 		writeFileSync(join(config, 'nightjar', 'config.json'), '{ "profile": "work" }');
 		expect(readerPausePath(env)).toBe('/home/ann/.claude-work/nightjar-pause.json');
+		// or the login their Login pool prefers
+		writeFileSync(join(config, 'nightjar', 'config.json'), '{ "profiles": ["home", "work"] }');
+		expect(readerPausePath(env)).toBe('/home/ann/.claude-home/nightjar-pause.json');
 		// a config.json that does not read leaves the terminal's login, never a fault
 		writeFileSync(join(config, 'nightjar', 'config.json'), '{ "profile": ');
 		expect(readerPausePath(env)).toBe('/srv/claude/nightjar-pause.json');

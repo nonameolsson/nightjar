@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import type { IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HTMLElement, HTMLInputElement, Window } from 'happy-dom';
+import { HTMLElement, HTMLInputElement, HTMLTextAreaElement, Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { configJsonSchema } from './config.js';
@@ -36,6 +36,7 @@ const KEYS = [
 	'costlyShare',
 	'assignee',
 	'profile',
+	'profiles',
 	'usageReserve',
 	'useOverage',
 	'pauseMinutes',
@@ -55,6 +56,7 @@ const DRAWN = [
 	'costlyShare',
 	'assignee',
 	'profile',
+	'profiles',
 	'app'
 ];
 
@@ -115,6 +117,8 @@ const originOf = (doc: Doc, key: string) =>
 const valueOf = (doc: Doc, key: string) =>
 	rowOf(doc, key)?.querySelector('.set-value')?.textContent ?? '';
 const fieldOf = (doc: Doc, key: string) => rowOf(doc, key)?.querySelector('input') ?? null;
+// the box of a key that takes a list, one item on each line
+const boxOf = (doc: Doc, key: string) => rowOf(doc, key)?.querySelector('textarea') ?? null;
 
 const PORT = 4545;
 const NAME = 'box.tail1.ts.net';
@@ -153,7 +157,7 @@ describe('Your settings', () => {
 		const doc = page();
 		const kinds = Object.fromEntries(
 			KEYS.map((key) => {
-				const field = fieldOf(doc, key);
+				const field = fieldOf(doc, key) ?? boxOf(doc, key);
 				return [
 					key,
 					field?.getAttribute('role') ?? field?.getAttribute('inputmode') ?? field?.type
@@ -169,13 +173,14 @@ describe('Your settings', () => {
 			costlyShare: 'decimal',
 			assignee: 'text',
 			profile: 'text',
+			profiles: 'textarea',
 			usageReserve: 'decimal',
 			useOverage: 'switch',
 			pauseMinutes: 'decimal',
 			backoffSeconds: 'decimal'
 		});
 		for (const key of KEYS.filter((k) => k !== 'app')) {
-			const field = fieldOf(doc, key);
+			const field = fieldOf(doc, key) ?? boxOf(doc, key);
 			const label = rowOf(doc, key)?.querySelector('label');
 			expect(label?.textContent, key).toMatch(/\S/);
 			expect(label?.getAttribute('for'), key).toBe(field?.id);
@@ -189,6 +194,14 @@ describe('Your settings', () => {
 		expect(valueOf(doc, 'stuckMinutes')).toMatch(/minutes\s+default\s*$/);
 		// a default in words has no number to stand in the field, so it is said beside it
 		expect(valueOf(doc, 'usageReserve')).toMatch(/default:\s+none kept/);
+	});
+
+	it('shows the Login pool beside the Claude login, one login on each line in its order', () => {
+		writeMine(JSON.stringify({ profiles: ['work', 'default'] }));
+		const doc = page();
+		expect(boxOf(doc, 'profiles')?.value).toBe('work\ndefault');
+		expect(originOf(doc, 'profiles')).toBe('set by you');
+		expect(rowOf(doc, 'profile')?.nextElementSibling.getAttribute('data-key')).toBe('profiles');
 	});
 
 	it('draws them in four groups, by what a person comes to change', () => {
@@ -361,10 +374,11 @@ describe('Your settings through the --allow-host name', () => {
 	];
 
 	it('has a field for limits and pace alone, shows the other keys with their values, and says why', () => {
-		writeMine(JSON.stringify({ assignee: 'ann', useOverage: true }));
+		writeMine(JSON.stringify({ assignee: 'ann', useOverage: true, profiles: ['work', 'default'] }));
 		const doc = documentOf(settingsPage(root, env(), undefined, undefined, { away: true }));
 		expect(keysOf(doc, 'your-settings')).toEqual(DRAWN);
-		expect(KEYS.filter((key) => fieldOf(doc, key) !== null)).toEqual(LIMITS);
+		expect(KEYS.filter((key) => (fieldOf(doc, key) ?? boxOf(doc, key)) !== null)).toEqual(LIMITS);
+		expect(valueOf(doc, 'profiles')).toMatch(/^work default .*read-only here/);
 		expect(valueOf(doc, 'assignee')).toMatch(/ann.*read-only here/);
 		expect(valueOf(doc, 'useOverage')).toMatch(/^on .*read-only here/);
 		expect(part(doc, 'your-settings')?.textContent).toContain(
@@ -374,7 +388,7 @@ describe('Your settings through the --allow-host name', () => {
 	});
 
 	it('saves a limit, and refuses any other key with 403, writing nothing, one no list names yet included', () => {
-		for (const key of ['app', 'assignee', 'profile', 'useOverage', 'owners']) {
+		for (const key of ['app', 'assignee', 'profile', 'profiles', 'useOverage', 'owners']) {
 			const { status, body } = post({ held: held(), changes: { dailyUsd: 80, [key]: null } }, AWAY);
 			expect(status, key).toBe(403);
 			expect(body.why).toContain(`${key} cannot be changed through the --allow-host name`);
@@ -573,6 +587,47 @@ describe('the form in the browser', () => {
 		expect(p.field('usageReserve').value).toBe('');
 		expect(p.changes()).toEqual(['Stuck after 10 minutes → 5 minutes']);
 		expect(p.find('[data-set-undo]').hidden).toBe(true);
+	});
+
+	it('saves a Login pool from its lines, says its change whole as its order counts, and takes the key out when it is cleared', async () => {
+		writeMine(JSON.stringify({ profiles: ['work', 'default'] }));
+		const p = open();
+		const typePool = (text: string) => {
+			const box = p.find('#set-profiles');
+			if (!(box instanceof HTMLTextAreaElement)) throw new Error('no box for profiles');
+			box.value = text;
+			box.dispatchEvent(new p.window.Event('input', { bubbles: true }));
+		};
+		typePool('default\n\n work \n');
+		expect(p.changes()).toEqual(['Login pool work, default → default, work']);
+		p.save();
+		await vi.waitFor(() => expect(p.said()).toMatch(/^Saved: /));
+		expect(mine()).toEqual({ profiles: ['default', 'work'] });
+		expect(p.changes()).toEqual([]);
+		p.undo();
+		await vi.waitFor(() => expect(p.said()).toMatch(/^Put back: /));
+		expect(mine()).toEqual({ profiles: ['work', 'default'] });
+		typePool('');
+		p.save();
+		await vi.waitFor(() => expect(p.said()).toMatch(/^Saved: /));
+		expect(mine()).toEqual({});
+	});
+
+	it('says beside the Login pool that profile is set already', async () => {
+		writeMine(JSON.stringify({ profile: 'work' }));
+		const p = open();
+		const box = p.find('#set-profiles');
+		if (!(box instanceof HTMLTextAreaElement)) throw new Error('no box for profiles');
+		box.value = 'work';
+		box.dispatchEvent(new p.window.Event('input', { bubbles: true }));
+		p.save();
+		await vi.waitFor(() =>
+			expect(p.said()).toBe('Nothing was saved: give Login pool another value')
+		);
+		expect(p.find('#set-profiles-wrong').textContent).toBe(
+			'Needs profile or profiles, not both: take one of the two out.'
+		);
+		expect(mine()).toEqual({ profile: 'work' });
 	});
 
 	it('says the schema’s words beside the field it refused, tied to it, till the value is changed', async () => {
@@ -774,6 +829,20 @@ describe('what the run going says beside Your settings', () => {
 		).toEqual({ assignee: RESTART });
 	});
 
+	it('marks a Login pool changed since the run started, its order included, and says --profile wins over it', () => {
+		const startedWith = { profiles: ['work', 'default'] };
+		writeMine(JSON.stringify(startedWith));
+		run({ startedWith });
+		expect(notes(page())).toEqual({});
+		writeMine(JSON.stringify({ profiles: ['default', 'work'] }));
+		expect(notes(page())).toEqual({ profiles: RESTART });
+		expect(
+			notes(documentOf(settingsPage(root, env(), undefined, undefined, { away: true })))
+		).toEqual({ profiles: RESTART });
+		run({ startedWith, flags: { profile: 'personal' } });
+		expect(notes(page()).profiles).toBe(`This run was started with --profile personal${WINS}`);
+	});
+
 	it('marks every changed setting a run outside --watch goes by, which picks up none', () => {
 		run({ watching: false, usageReserve: 20 });
 		writeMine(JSON.stringify({ dailyUsd: 80, parallel: 2, useOverage: true, usageReserve: 20 }));
@@ -851,7 +920,7 @@ describe('a file that does not load', () => {
 		);
 		expect(about[0]).toContain('A running Nightjar picks up a changed limit or pace by itself');
 		expect(about[3]).toContain(
-			'The App, the assignee and the Claude login count once you start Nightjar again'
+			'The App, the assignee, the Claude login and the Login pool count once you start Nightjar again'
 		);
 	});
 

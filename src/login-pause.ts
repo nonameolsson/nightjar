@@ -78,10 +78,11 @@ export function loginPausePath(env: Env, profile?: string): string {
 	return join(configFolder(profileEnv(profile, env)), 'nightjar-pause.json');
 }
 
-// The login a reader (a page, a client) looks at, with no run to say: the person's own `profile`, else the terminal's, as a run with no `--profile` takes it. A config.json that does not read leaves the terminal's.
+// The login a reader (a page, a client) looks at, with no run to say: the person's own `profile`, or the first of their `profiles` (which of them is signed in only a claude can say), else the terminal's, as a run with no `--profile` takes it. A config.json that does not read leaves the terminal's.
 export function readerPausePath(env: Env): string {
 	try {
-		return loginPausePath(env, loadPersonConfig(env).profile);
+		const { profile, profiles } = loadPersonConfig(env);
+		return loginPausePath(env, profile ?? profiles?.[0]);
 	} catch {
 		return loginPausePath(env);
 	}

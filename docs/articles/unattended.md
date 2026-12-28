@@ -42,6 +42,48 @@ To sign a profile in again, or to another account, run `CLAUDE_CONFIG_DIR=<its f
 
 If two profiles are signed in to one account, `doctor` warns: see [Two profiles are one Claude account](troubleshooting.md#two-profiles-are-one-claude-account).
 
+## Use more than one Claude login
+
+List the Claude logins you may use for this work, the one you prefer first. This list is your **Login pool**. A run uses the first login in it that is signed in, so one that is signed out no longer keeps a run from starting.
+
+1. Sign each login in to a profile of its own, with a name you choose:
+
+   ```bash
+   CLAUDE_CONFIG_DIR=~/.claude-work claude auth login
+   ```
+
+   Your login in `~/.claude` is the profile `default`. Sign it in with `claude auth login` alone.
+
+2. List them as `profiles` in [your own settings](settings.md), and take `profile` out if you set it:
+
+   ```json not factory.json: your own settings, config.json
+   {
+   	"profiles": ["work", "default"]
+   }
+   ```
+
+3. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor). It lists each login with its account:
+
+   ```text
+     ok    login work: ann@work.example (Acme), config /home/ann/.claude-work
+     warn  login default: not signed in, config /home/ann/.claude, so a run passes over it. To sign it in: claude auth login
+   ```
+
+4. If a run is going, [stop it and start it again](run.md#stop-and-restart-a-run). It keeps the logins it started with.
+
+A run picks its login once, as it starts, and every Session uses it. When that login reaches its usage limit, the run [pauses](#a-pause-on-the-usage-limit).
+
+- **A signed-out login is a warning.** `doctor` and a run refuse only when no login in the pool is signed in.
+- **Two logins on one account count as one.** Nightjar uses the first, and says so in `doctor` and as a run starts. The same email in two organizations is two accounts.
+- **A saved token is not in the pool.** If you only have a token from `claude setup-token`, sign a profile in to that account first. A run on the pool does not use `CLAUDE_CODE_OAUTH_TOKEN` or the Keychain's token.
+- **A flag wins.** [`--profile`](reference/cli.md#nightjar-build) uses the one login it names, and [`--use-api-key`](reference/cli.md#nightjar-build) your API key. Both ignore the pool.
+
+### Who the pool is for
+
+List only logins you are entitled to use for this work, such as your personal plan and your seat in a work Team or Enterprise plan. The pool is not for stacking personal subscriptions.
+
+Anthropic's [Claude Code legal page](https://code.claude.com/docs/en/legal-and-compliance.md) says the advertised Pro and Max limits "assume ordinary, individual usage". It says nothing about one person who uses several accounts. Nightjar cannot tell you that it is allowed, so check the terms of each plan you list.
+
 ## A Pause on the usage limit
 
 A run that reaches Claude's usage limit pauses until the limit resets, loses no work, and goes on by itself: see [The Usage limit](learn/spending-and-waiting.md#the-usage-limit-what-your-claude-plan-allows).

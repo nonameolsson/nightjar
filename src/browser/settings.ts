@@ -55,7 +55,9 @@ function setWas(field: SettingField): SettingValue {
 const setPoint = (text: string): string =>
 	/^[1-9]\d{0,2},\d{3}$/.test(text) ? text : text.replace(/^(\d*),(\d+)$/, '$1.$2');
 
-// The value a save would give the field's key; null takes the key out of the file. A number that does not read as one goes as it was typed, for the schema to refuse. A list is one item on each line.
+const setIsPerson = (field: SettingField): boolean => field.form?.dataset.setForm === 'person';
+
+// The value a save would give the field's key; null takes the key out of the file. A number that does not read as one goes as it was typed, for the schema to refuse. A list is one item on each line; one of Your settings left empty goes back to its default, as every field there does.
 function setNow(field: SettingField): SettingValue {
 	const was = setWas(field);
 	if (field instanceof HTMLInputElement && field.dataset.kind === 'boolean') {
@@ -63,11 +65,13 @@ function setNow(field: SettingField): SettingValue {
 		return String(field.checked) === field.dataset.base ? null : field.checked;
 	}
 	if (field.value === field.defaultValue) return was;
-	if (field.dataset.kind === 'list')
-		return field.value
+	if (field.dataset.kind === 'list') {
+		const items = field.value
 			.split('\n')
 			.map((line) => line.trim())
 			.filter((line) => line !== '');
+		return items.length === 0 && setIsPerson(field) ? null : items;
+	}
 	const text = field.value.trim();
 	if (text === '') return null;
 	const n = Number(setPoint(text));
@@ -105,18 +109,21 @@ function setChange(field: SettingField): SettingChange[] {
 	if (setSame(value, was)) return [];
 	const { label = '', unit = '', fallback = '' } = field.dataset;
 	const change = { key: field.name, label, was, value };
-	if (setIsList(value)) {
+	// a list of Your settings is short and in an order that counts, so it is said whole, old and new
+	if (setIsList(value) && !setIsPerson(field)) {
 		const before = setIsList(was) ? was : [];
 		const pieces = setListSaid(before, value);
 		const back = setWords(setListSaid(value, before));
 		return [{ ...change, pieces, said: setWords(pieces), back }];
 	}
-	const words = (v: SettingValue, silent: string) =>
-		v === null || typeof v === 'object' ? silent : settingText(v, unit);
+	const words = (v: SettingValue, silent: string) => {
+		if (v === null) return silent;
+		return typeof v === 'object' ? v.join(', ') : settingText(v, unit);
+	};
 	const from = words(was, fallback);
 	// a key the file must set has no default to fall back to
 	const to = words(value, fallback === '' ? 'nothing' : `${fallback} (default)`);
-	const by = field.form?.dataset.setForm === 'person' ? 'you' : 'the repo';
+	const by = setIsPerson(field) ? 'you' : 'the repo';
 	const note = to === from ? ` (set by ${by})` : '';
 	// a command is code; the words that stand for a default or for nothing are not
 	const piece = (v: SettingValue, text: string): SettingPiece =>
@@ -262,11 +269,13 @@ function setUp(form: HTMLFormElement): SettingForm {
 	const redraw = (rows: string, sent: ReadonlyMap<string, unknown>) => {
 		const list = find('[data-set-rows]');
 		if (list === null) return;
+		const wasSent = (key: string, now: SettingValue) =>
+			sent.has(key) && JSON.stringify(sent.get(key)) === JSON.stringify(now);
 		const typed = new Map(
 			fields()
 				.filter((f) => {
 					const now = setNow(f);
-					return !setSame(now, setWas(f)) && !(sent.has(f.name) && sent.get(f.name) === now);
+					return !setSame(now, setWas(f)) && !wasSent(f.name, now);
 				})
 				.map((f) => [f.name, { text: f.value, on: setIsOn(f) }])
 		);

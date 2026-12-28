@@ -292,6 +292,7 @@ const StatusSchema: z.ZodType<Status> = z.looseObject({
 	startedWith: optional(
 		z.looseObject({
 			profile: optional(z.string()),
+			profiles: optional(z.array(z.string())),
 			assignee: optional(z.string()),
 			app: optional(z.looseObject({ id: z.number(), keyFile: z.string() }))
 		})

@@ -248,6 +248,10 @@ _Avoid_: account (alone), signed in as, user
 The account a run's **Sessions** bill, known by the email and organization Claude Code names: `Claude: ann@work.example (Acme)`. On a saved token Claude names none, so the account is not known, and Nightjar never guesses it. It is said only on the person's own machine, never on the **Tracker**, the **Code host**, in the **Logbook** or in a **Case file**.
 _Avoid_: account (alone), login (the config folder a profile picks), Anthropic account, subscription
 
+**Login pool**:
+The Claude logins one person lists, in order of preference, for their runs to use: `profiles` in their own config. Each is a profile, never a saved token or an API key. Two signed in to one **Claude account** count as one login, the first of them. It holds only logins the person is entitled to use for this work.
+_Avoid_: account pool, profile list, fallback logins, rotation
+
 **Code host**:
 The system the Feature's branch is pushed to and its draft pull request opened on, such as GitHub or Azure Repos. Set independently of the Tracker.
 _Avoid_: repo host, forge, remote

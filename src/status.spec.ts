@@ -236,7 +236,11 @@ describe('StatusFile', () => {
 	it('writes the flags the run was started with and what it took only then, and keeps both on every rewrite', () => {
 		const path = join(dir, 'status.json');
 		const flags = { parallel: 3, poll: 45, profile: 'work' };
-		const startedWith = { assignee: 'ann', app: { id: 1, keyFile: '/home/ann/app.pem' } };
+		const startedWith = {
+			assignee: 'ann',
+			profiles: ['work', 'default'],
+			app: { id: 1, keyFile: '/home/ann/app.pem' }
+		};
 		const factoryAtStart = { check: 'npm test', publish: false, allowedCommands: ['npm test'] };
 		const status = new StatusFile({
 			path,
@@ -251,6 +255,16 @@ describe('StatusFile', () => {
 		status.settingsRead({ dailyUsd: 80 });
 		status.doing({ kind: 'off' });
 		expect(readStatus(path)).toMatchObject({ flags, startedWith, factoryAtStart });
+	});
+
+	it('reads a Login pool a run started with that is no list of names as none, and keeps the rest', () => {
+		const path = join(dir, 'status.json');
+		file(path).doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		const raw = z.record(z.string(), z.unknown()).parse(JSON.parse(readFileSync(path, 'utf8')));
+		for (const profiles of ['work', [7]]) {
+			writeFileSync(path, JSON.stringify({ ...raw, startedWith: { assignee: 'ann', profiles } }));
+			expect(readStatus(path)?.startedWith).toEqual({ assignee: 'ann' });
+		}
 	});
 
 	it('reads a file without the flags and what a run started with as before', () => {

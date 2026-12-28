@@ -1078,7 +1078,9 @@
 		"go-on-with-another-account",
 		"keep-the-login",
 		"run-unattended",
-		"which-account-each-profile-uses"
+		"use-more-than-one-claude-login",
+		"which-account-each-profile-uses",
+		"who-the-pool-is-for"
 	],
 	"upgrade": [
 		"update-an-edited-copy-by-hand",

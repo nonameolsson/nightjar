@@ -312,6 +312,7 @@ export interface RunFlags {
 // The settings a run takes only as it starts, as the person's file gave them then; a key the file left out is left out
 export interface StartSettings {
 	readonly profile?: string;
+	readonly profiles?: readonly string[];
 	readonly assignee?: string;
 	readonly app?: { readonly id: number; readonly keyFile: string };
 }

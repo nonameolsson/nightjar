@@ -99,7 +99,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 - `src/skill-copies.ts` copies the plugin's skills into a repo's `.claude/skills`. `src/stamp.ts` is the release and hash that each copy, and the agent section, records.
 - `src/upgrade-command.ts` is `nightjar upgrade`: it brings untouched copies up to the running release.
 - `src/doctor.ts` runs the checks that `src/checks.ts` lists, in order. A build runs the same ones and stops at the first that fails. `src/sandbox.ts` tells whether the machine can sandbox. `src/guardrails.ts` reads what the repo's check runs, so `doctor` can warn when it verifies little.
-- `src/account.ts` reads which Claude account a login is, and `src/profiles.ts` asks each profile on the machine for its own, for `doctor`, the start of a run and a Pause on the login's limit. It asks only a folder Claude was started with, as asking writes files there.
+- `src/account.ts` reads which Claude account a login is, and `src/profiles.ts` asks each profile on the machine for its own, for `doctor`, the start of a run and a Pause on the login's limit. It asks only a folder Claude was started with, as asking writes files there. `src/login-pool.ts` asks each login of the person's Login pool, tells which are one account, and picks the first that is signed in for the run's Sessions.
 - `src/explore.ts` is an Exploration. It works in a worktree thrown away afterwards, and pushes nothing. ADR 0033.
 - `src/retro.ts` and `src/survey.ts` are one reading Session each, and propose a Feature file through `src/plan-file.ts`. `src/survey-measures.ts` measures the repo from git alone.
 - `src/preflight-command.ts` runs the Preflight alone.

@@ -100,6 +100,7 @@ import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { capture } from './capture.js';
 import { billedWords, tokenFingerprint } from './account.js';
+import { firstSignedIn, poolWarnings } from './login-pool.js';
 import { ownSharedWarning, pauseTeller } from './profiles.js';
 import { shellQuote } from './session-copy.js';
 import { readTrackerAccount, trackerAccountWords } from './tracker-account.js';
@@ -193,8 +194,13 @@ async function preflight(args: Args, host: Host): Promise<Ready> {
 	say(
 		`${adapters.repo}, ${trackerAccountWords(config.tracker.type, me)}, ${billedWords(claudeAccount)}`
 	);
-	const shared = await ownSharedWarning(ready.env, claudeAccount, ready.root);
-	if (shared !== null) say(shared);
+	const pool = ready.loginPool ?? [];
+	for (const line of poolWarnings(pool, host.env)) say(line);
+	// two entries of the pool on one account have been said to be one login
+	if (!pool.some((login) => login.sameAs !== null && login.sameAs === firstSignedIn(pool)?.name)) {
+		const shared = await ownSharedWarning(ready.env, claudeAccount, ready.root);
+		if (shared !== null) say(shared);
+	}
 	// with the build ready, a line that failed is a Workflow's own; a Source's is for `nightjar intake`, which may run on another machine
 	for (const l of lines) {
 		if (l.status === 'fail' && l.source === undefined) say(`${l.name} cannot run: ${l.detail}`);
@@ -470,9 +476,10 @@ async function runBuild(
 		...(args.poll === undefined ? {} : { poll: args.poll }),
 		...(args.profile === undefined ? {} : { profile: args.profile })
 	};
-	const { profile, assignee, app } = ready.person;
+	const { profile, profiles, assignee, app } = ready.person;
 	const startedWith: StartSettings = {
 		...(profile === undefined ? {} : { profile }),
+		...(profiles === undefined ? {} : { profiles }),
 		...(assignee === undefined ? {} : { assignee }),
 		...(app === undefined ? {} : { app })
 	};

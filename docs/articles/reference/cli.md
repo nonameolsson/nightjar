@@ -163,7 +163,7 @@ usage: nightjar build <FEATURE | --watch | --once> [--poll SECONDS] [--parallel 
   --model M       the model of every Session, over a Ticket's own line and factory.json
   --effort LEVEL  the effort of every Session, over a Ticket's own line and factory.json
   --use-api-key   bill ANTHROPIC_API_KEY instead of your Claude plan
-  --profile NAME  run the Sessions as the Claude login in ~/.claude-NAME (a path is the folder itself; default is ~/.claude), over your config.json's profile
+  --profile NAME  run the Sessions as the Claude login in ~/.claude-NAME (a path is the folder itself; default is ~/.claude), over your config.json's profile or its profiles, the Login pool
 ```
 
 ## `nightjar doctor`
@@ -174,7 +174,7 @@ usage: nightjar doctor [FEATURE] [--use-api-key] [--profile NAME]
   doctor          check this machine and list the Features it would build, building nothing (--dry-run is the old name)
   doctor FEATURE  check that Feature's open Tickets against the Ticket contract, changing nothing; exits 1 when one fails
   --use-api-key   check with ANTHROPIC_API_KEY instead of your Claude plan
-  --profile NAME  check the Claude login in ~/.claude-NAME (a path is the folder itself; default is ~/.claude)
+  --profile NAME  check the Claude login in ~/.claude-NAME (a path is the folder itself; default is ~/.claude), and not those of your config.json's profiles, the Login pool
 ```
 
 ## `nightjar init`

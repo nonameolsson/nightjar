@@ -182,6 +182,8 @@ Once one of them reaches Claude's usage limit, the other has reached it too. If 
 3. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) again. The warning is gone.
 4. If a run is going on that profile, [stop it and start it again](run.md#stop-and-restart-a-run). A run keeps the account it started with.
 
+When both are in your [Login pool](unattended.md#use-more-than-one-claude-login), the warning says instead that they count as one login, and which is used.
+
 If you meant them to share an account, leave it: a `warn` stops nothing. The same email in two organizations is two accounts, so it gets no warning.
 
 ## Nightjar won't start

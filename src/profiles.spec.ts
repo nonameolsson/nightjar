@@ -126,6 +126,16 @@ describe('the warning on profiles that share an account', () => {
 		expect(warnings[1]).toContain('the profiles a and d are signed in');
 	});
 
+	it('is left to the Login pool where all of them are in it, and given where one is not', () => {
+		const profiles = [
+			profile('a', known('ann@x.io', 'Acme')),
+			profile('b', known('ann@x.io', 'Acme'))
+		];
+		const pooled = profiles.map((p) => p.folder);
+		expect(sharedWarnings(profiles, new Set(pooled))).toEqual([]);
+		expect(sharedWarnings(profiles, new Set(pooled.slice(1)))).toHaveLength(1);
+	});
+
 	it('is not given for one email in two organizations, or for accounts that are not known', () => {
 		expect(
 			sharedWarnings([

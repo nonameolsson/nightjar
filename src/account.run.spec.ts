@@ -145,6 +145,80 @@ describe('a run where two profiles are signed in to one account', () => {
 	});
 });
 
+describe('a run with a Login pool', () => {
+	const ACME = { email: 'ann@x.io', organization: 'Acme' };
+	const GLOBEX = { email: 'ann@work.example', organization: 'Globex' };
+	const folder = (name: string) => join(m.env.HOME ?? '', `.claude-${name}`);
+	const pool = (...profiles: string[]) => {
+		const config = join(m.env.HOME ?? '', '.config', 'nightjar');
+		mkdirSync(config, { recursive: true });
+		writeFileSync(join(config, 'config.json'), JSON.stringify({ profiles }));
+	};
+	// the config folder and the token each Session ran with, each pair once
+	const sessions = () => {
+		const calls = m.calls('claude').matchAll(/^(.*) \[dir=(.*) token=(.*)\]$/gm);
+		const ran = [...calls].filter(([, args = '']) => !/^(auth status|--version)/.test(args));
+		return [...new Set(ran.map(([, , dir = '', token = '']) => `${dir} ${token}`))];
+	};
+	const TOKEN = { CLAUDE_CODE_OAUTH_TOKEN: 'tok-1' };
+
+	it('starts its Sessions on the first login that is signed in, with no saved token, and says which it passed over', async () => {
+		const out1 = addProfile(m, 'out', 'signed out');
+		addProfile(m, 'work', GLOBEX);
+		addProfile(m, 'personal', ACME);
+		pool('out', 'work', 'personal');
+		expect(await run(['1'], TOKEN)).toBe(0);
+		expect(out[0]).toBe('nightjar: o/r, GitHub: ann, Claude: ann@work.example (Globex)');
+		expect(sessions()).toEqual([`${folder('work')} `]);
+		expect(out.filter((l) => l.startsWith('nightjar: login '))).toEqual([
+			`nightjar: login out: not signed in, config ${out1}, so a run passes over it. To sign it in: CLAUDE_CONFIG_DIR=${out1} claude auth login`
+		]);
+		const status = readStatus(statusPath(m.root));
+		expect(status?.login).toBe(join(folder('work'), 'nightjar-pause.json'));
+		expect(status?.startedWith?.profiles).toEqual(['out', 'work', 'personal']);
+		expect(JSON.stringify(github.calls)).not.toMatch(/ann@work\.example|Globex/);
+	});
+
+	it('does not start when none is signed in, and says how to sign each in', async () => {
+		addProfile(m, 'out', 'signed out');
+		addProfile(m, 'gone', 'signed out');
+		pool('out', 'gone');
+		expect(await run(['1'], TOKEN)).toBe(2);
+		expect(out.join('\n')).toContain('no login of your Login pool (profiles in config.json)');
+		expect(out.join('\n')).toContain(`CLAUDE_CONFIG_DIR=${folder('gone')} claude auth login`);
+		expect(sessions()).toEqual([]);
+	});
+
+	it('says once that two logins on one account count as one', async () => {
+		addProfile(m, 'personal', ACME);
+		addProfile(m, 'twin', ACME);
+		pool('twin', 'personal');
+		expect(await run(['1'])).toBe(0);
+		expect(out.filter((l) => l.includes('signed in to one Claude account'))).toEqual([
+			'nightjar: twin and personal in your Login pool are signed in to one Claude account, ann@x.io (Acme), so they count as one login: twin is used'
+		]);
+		expect(sessions()).toEqual([`${folder('twin')} `]);
+	});
+
+	it('is ignored under --profile, which runs the one login it names', async () => {
+		addProfile(m, 'work', GLOBEX);
+		addProfile(m, 'personal', ACME);
+		addProfile(m, 'out', 'signed out');
+		pool('out', 'work');
+		expect(await run(['1', '--profile', 'personal'], TOKEN)).toBe(0);
+		expect(sessions()).toEqual([`${folder('personal')} `]);
+		expect(out.join('\n')).not.toMatch(/login out|Login pool/);
+	});
+
+	it('is ignored under --use-api-key, which asks no login', async () => {
+		pool('out', 'work');
+		expect(await run(['1', '--use-api-key'], { ANTHROPIC_API_KEY: 'sk-test' })).toBe(0);
+		expect(out[0]).toBe('nightjar: o/r, GitHub: ann, billing ANTHROPIC_API_KEY');
+		expect(sessions()).toEqual([' ']);
+		expect(m.calls('claude')).not.toContain('auth status');
+	});
+});
+
 describe('a Pause stored in the config folder', () => {
 	const until = new Date(now.getTime() + 3 * 24 * 3600_000).toISOString();
 	const file = () => join(m.env.HOME ?? '', '.claude', 'nightjar-pause.json');

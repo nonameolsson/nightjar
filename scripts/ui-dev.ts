@@ -2796,6 +2796,7 @@ writeFileSync(
 		app: { id: 123456, keyFile: '/home/ann/.config/nightjar/app.pem' },
 		dailyUsd: 25,
 		parallel: 2,
+		profiles: ['work', 'default'],
 		usageReserve: 20
 	})
 );

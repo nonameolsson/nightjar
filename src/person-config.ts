@@ -40,8 +40,15 @@ const AppSchema = z.strictObject({
 		.refine(isAbsolute, "the absolute path of the App's private key file")
 });
 
+const PROFILE_WORDS = 'a Claude profile: a name, a path, or default';
+const ProfileSchema = z.string(PROFILE_WORDS).regex(/\S/, PROFILE_WORDS);
+const POOL_WORDS = 'a list of Claude profiles, such as ["work", "default"]';
+
+// The keys of which a file may set one alone.
+const ONE_LOGIN_KEY = ['profile', 'profiles'] as const;
+
 // Each key's description is its one line on the Settings page of `nightjar ui`; its `meta` comes last, so the key's own schema carries it.
-const PersonConfigSchema = z.strictObject({
+const PersonKeysSchema = z.strictObject({
 	app: AppSchema.optional().meta({
 		description:
 			'The Nightjar App Nightjar acts on GitHub through: its ID and the absolute path of its private key file. Change it with `nightjar app`.'
@@ -90,8 +97,13 @@ const PersonConfigSchema = z.strictObject({
 	assignee: z.string().regex(/\S/, 'a login on the Tracker').optional().meta({
 		description: 'The login on the Tracker whose Features a run builds.'
 	}),
-	profile: z.string().regex(/\S/, 'a Claude profile: a name, a path, or default').optional().meta({
-		description: 'The Claude login the Sessions use: a name, a path, or `default`.'
+	profile: ProfileSchema.optional().meta({
+		description:
+			'The one Claude login the Sessions use: a name, a path, or `default`. Set this or `profiles`, not both.'
+	}),
+	profiles: z.array(ProfileSchema, POOL_WORDS).min(1, POOL_WORDS).optional().meta({
+		description:
+			'The Login pool: the Claude logins a run may use, the one you prefer first, each as `profile` names one. In the field, one on each line. A run uses the first that is signed in.'
 	}),
 	usageReserve: z
 		.number(`a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
@@ -124,16 +136,26 @@ const PersonConfigSchema = z.strictObject({
 		})
 });
 
+// The fault is the whole file's, and names both keys: a save says it beside the one of `params.keys` it changed.
+const PersonConfigSchema = PersonKeysSchema.refine(
+	(config) => ONE_LOGIN_KEY.some((key) => config[key] === undefined),
+	{
+		error: 'profile or profiles, not both: take one of the two out',
+		params: { keys: ONE_LOGIN_KEY }
+	}
+);
+
 // A key config.json may set.
 export type PersonKey = keyof z.infer<typeof PersonConfigSchema>;
 
-// The one value a key takes, where a field of a form can hold it; `other` is one no field can, such as `app`'s two parts.
-export type PersonKind = 'number' | 'boolean' | 'string' | 'other';
+// The one value a key takes, where a field of a form can hold it: `list` is one text on each line; `other` is one no field can, such as `app`'s two parts.
+export type PersonKind = 'number' | 'boolean' | 'string' | 'list' | 'other';
 
 function kindOf(key: PersonKey): PersonKind {
 	const inner = PersonConfigSchema.shape[key].unwrap();
 	if (inner instanceof z.ZodNumber) return 'number';
 	if (inner instanceof z.ZodBoolean) return 'boolean';
+	if (inner instanceof z.ZodArray) return 'list';
 	return inner instanceof z.ZodString ? 'string' : 'other';
 }
 
@@ -165,6 +187,8 @@ export interface PersonConfig {
 	readonly assignee?: string;
 	// the Claude login of the sessions: a name, a path, or `default`; left out, the terminal's own
 	readonly profile?: string;
+	// the Login pool: the Claude logins a run may use, the preferred one first, each as `profile` names one; never set beside `profile`
+	readonly profiles?: readonly string[];
 	// the Usage reserve: the percent of each usage limit window (five-hour and weekly) Nightjar leaves for the person's own use of Claude, 0 to 99; left out, none is kept
 	readonly usageReserve?: number;
 	// whether Nightjar may spend past the plan into paid overage, which is billed; left out or false, a run pauses where Claude moves the login into overage
@@ -319,7 +343,18 @@ const markOf = (text: string | null): string =>
 export const personConfigMark = (env: Env): string => markOf(configText(personConfigPath(env)));
 
 // The values a save gives, by key; null takes the key out of the file, so its default applies.
-export type PersonChanges = Readonly<Partial<Record<PersonKey, string | number | boolean | null>>>;
+export type PersonChanges = Readonly<
+	Partial<Record<PersonKey, string | number | boolean | readonly string[] | null>>
+>;
+
+// The key a fault is about: the first of its path, or for one that names the keys it is between, the one of them the save changed.
+function faultyKey(issue: z.core.$ZodIssue, changed: ReadonlyMap<string, unknown>): string {
+	const between: unknown = issue.code === 'custom' ? issue.params?.keys : undefined;
+	const key: unknown = Array.isArray(between)
+		? between.find((name) => changed.has(String(name)))
+		: issue.path[0];
+	return String(key);
+}
 
 export type PersonSave =
 	// written: the file's new mark, and the values that put back what the changed keys held before
@@ -348,7 +383,7 @@ export function savePersonConfig(env: Env, held: string, changes: PersonChanges)
 		const faults: Record<string, string> = {};
 		const elsewhere: string[] = [];
 		for (const issue of parsed.error.issues) {
-			const key = String(issue.path[0]);
+			const key = faultyKey(issue, given);
 			if (given.has(key)) faults[key] ??= issue.message;
 			else elsewhere.push(`${path}: ${where(issue.path)}${issue.message}`);
 		}
@@ -387,6 +422,7 @@ function withDefaults({
 	costlyShare = DEFAULT_COSTLY_SHARE,
 	assignee,
 	profile,
+	profiles,
 	usageReserve,
 	useOverage,
 	pauseMinutes,
@@ -401,6 +437,7 @@ function withDefaults({
 		...(app === undefined ? {} : { app }),
 		...(assignee === undefined ? {} : { assignee }),
 		...(profile === undefined ? {} : { profile }),
+		...(profiles === undefined ? {} : { profiles }),
 		...(usageReserve === undefined ? {} : { usageReserve }),
 		...(pauseMinutes === undefined ? {} : { pauseMinutes }),
 		...(backoffSeconds === undefined ? {} : { backoffSeconds }),

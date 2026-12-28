@@ -147,10 +147,14 @@ function sharedWords(shared: readonly Profile[]): string | null {
 	return `the profiles ${names} are signed in to one Claude account, ${claudeAccountWords(last.account)}, so they share one limit. To give ${last.name} another account, sign it in again: ${command}`;
 }
 
-// A warning for each account that two or more of `profiles` are signed in to: which, that they share one limit, and how to sign one in again.
-export function sharedWarnings(profiles: readonly Profile[]): readonly string[] {
+// A warning for each account that two or more of `profiles` are signed in to: which, that they share one limit, and how to sign one in again. Those that are all in the Login pool, by the config folders `pooled`, count as one login there, which the pool says itself.
+export function sharedWarnings(
+	profiles: readonly Profile[],
+	pooled: ReadonlySet<string> = new Set()
+): readonly string[] {
 	return profiles.flatMap((profile) => {
 		const shared = sharingWith(profile, profiles);
+		if (shared.every(({ folder }) => pooled.has(folder))) return [];
 		const words = shared[0] === profile ? sharedWords(shared) : null;
 		return words === null ? [] : [words];
 	});
