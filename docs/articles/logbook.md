@@ -16,7 +16,9 @@ The box on top says how the Feature stands, why, and what your next move is. It 
 
 The box calls a draft ready only once the page has read the pull request from the Code host. Until then it says the state is not read yet. A pull request closed without merging says so, and there is nothing to review.
 
-Under it are the tabs:
+When the Pull checks on the open draft are red, [the failed ones](ui.md#failed-pull-checks) are listed under the box.
+
+Then come the tabs:
 
 - **Summary** opens first. It tells [the whole story of the Feature](#what-the-summary-says), across every Build.
 - **To settle** is there only while something waits for your answer. It holds [your Choices, your calls on a Tripwire, and the Go](#when-a-build-hands-a-feature-back-and-when-it-merges). Its label says how many answers are still needed: one for each question and each guarded file. With none, as when only a note is left to read, the label has no number.

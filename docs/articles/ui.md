@@ -26,7 +26,7 @@ The **?** button on every view opens **How this works**, which explains that vie
 **A Feature's drawer.** Click a Feature's title in any list to open its drawer. From top to bottom it shows:
 
 - **Your move**: each step in order, with Give the Go last. You can press Keep, Undo and Give the Go right there. What Nightjar does by itself is no step: [the Go's line says it](#what-the-drawer-leaves-to-nightjar).
-- **[Failed Pull checks](#failed-pull-checks)**, when the draft's are red.
+- **[Failed Pull checks](#failed-pull-checks)**, when the draft's are red and no build is running on it.
 - **Open issues**: what the Review left, yours first, and who can fix each.
 - **Where it is** and **The build**: how far the Feature has come, and what its last run took and cost.
 - **Tickets that would not build**, when there are any, with what each lacks.
@@ -372,7 +372,9 @@ When the Pull checks on an open draft are red, the Feature's drawer and its page
 - **Each failed check**, with the job and the step that failed, where your Code host names them.
 - **The commit** they ran on, in short form.
 
-Sometimes that commit is not Nightjar's, such as one you pushed yourself. The page then says so: Nightjar leaves the draft to you, and will not fix it by itself. The log is on the pull request.
+Sometimes that commit is not Nightjar's, such as one you pushed yourself. The page then says so: Nightjar leaves the draft to you, and will not fix it by itself. When the page cannot tell which commit it is, or whose, it says that is not known. The log is on the pull request.
+
+While Nightjar builds on the draft, only the Feature's page has the list. The drawer has it again once the build ends.
 
 The list is what the page last read from your Code host. It goes away once the checks are green or running again. It shows whether [`pullChecks.enabled`](reference/factory-json.md#pullchecksenabled) is on or off.
 

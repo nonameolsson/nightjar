@@ -392,7 +392,7 @@ export function drawerIssues(
 	return html`<section class="dissues"><h3>Open issues <small>${escape(issuesSummary(open))}</small></h3><ul>${joinHtml(sorted.map((i, n) => row(i, n + 1)))}</ul></section>`;
 }
 
-// The Pull checks the last read of the Code host found failed on an open pull request, each with the job and step it names, on which commit; and, where that commit is not Nightjar's, that Nightjar leaves it to the person. Nothing while none failed.
+// The Pull checks the last read of the Code host found failed on an open pull request, each with the job and step it names, on which commit; and, where that commit is not Nightjar's, that Nightjar leaves it to the person. A commit the read did not name, or whose it is, is said to be not known. Nothing while none failed.
 export function failedChecksHtml(
 	read: Pick<OpenFact, 'failed' | 'head' | 'nightjarHead' | 'draft'> | undefined
 ): Html {
@@ -400,14 +400,16 @@ export function failedChecksHtml(
 	if (read === undefined || failed.length === 0) return html``;
 	const on =
 		read.head === undefined
-			? html``
+			? html` <small>on a commit not known</small>`
 			: html` <small>on commit <code>${escape(shortCommit(read.head))}</code></small>`;
-	const theirs =
-		read.nightjarHead === false
-			? line(
-					html`Its head commit is not Nightjar's, so Nightjar will not fix these checks by itself: it leaves the ${read.draft === false ? 'pull request' : 'draft'} to you.`
-				)
-			: html``;
+	const whose =
+		read.nightjarHead === undefined
+			? line(html`It is not known whether its head commit is Nightjar's.`)
+			: read.nightjarHead
+				? html``
+				: line(
+						html`Its head commit is not Nightjar's, so Nightjar will not fix these checks by itself: it leaves the ${read.draft === false ? 'pull request' : 'draft'} to you.`
+					);
 	const rows = failed.map(({ check, job, step }) => {
 		const where = [
 			...(job === '' ? [] : [html`Job ${escape(job)}`]),
@@ -415,7 +417,7 @@ export function failedChecksHtml(
 		];
 		return html`<li><span>${escape(check)}</span>${where.length === 0 ? html`` : html`<span class="diwhere">${joinHtml(where, html` · `)}</span>`}</li>`;
 	});
-	return html`<section class="dfailed"><h3>Failed Pull checks${on}</h3>${theirs}<ul>${joinHtml(rows)}</ul></section>`;
+	return html`<section class="dfailed"><h3>Failed Pull checks${on}</h3>${whose}<ul>${joinHtml(rows)}</ul></section>`;
 }
 
 // The stages a Feature moves through on its way to a merge. Waiting on you is none of them: a person's turn comes up in any stage, so the current one says it.

@@ -43,7 +43,7 @@ const OpenSchema = z.object({
 	checks: z.enum(['green', 'red', 'running']).optional(),
 	// while they are red: the Pull checks that failed on `head`
 	failed: z.array(z.object({ check: z.string(), job: z.string(), step: z.string() })).optional(),
-	// while they are red: whether the head commit is Nightjar's, as its message carries a `Factory-` trailer; absent when the Code host lists no commit
+	// while they are red: whether the head commit is Nightjar's, as its message carries a `Factory-` trailer; absent when the Code host does not list that commit by its id
 	nightjarHead: z.boolean().optional(),
 	// whether it conflicts with its base; absent when the Code host cannot say
 	conflict: z.boolean().optional(),
@@ -124,9 +124,9 @@ const conflictFact = (
 ): Pick<OpenFact, 'conflict' | 'branch'> =>
 	said === 'yes' ? { conflict: true, branch } : said === 'no' ? { conflict: false } : {};
 
-// What the page keeps of red Pull checks. The head commit is the last of the pull request's commits, which are listed oldest first.
+// What the page keeps of red Pull checks. The head commit is found by its id, never by its place: Azure Repos' commits are sorted by time, which a rebase makes the same for all of them.
 const failedFact = (p: OpenPull, d: NightjarDraft): Pick<OpenFact, 'failed' | 'nightjarHead'> => {
-	const head = p.commits.at(-1);
+	const head = p.commits.find((c) => c.id !== undefined && c.id === d.headCommit);
 	return {
 		failed: d.checks.failed.map(({ check, job, step }) => ({ check, job, step })),
 		...(head === undefined ? {} : { nightjarHead: hasTrailer(head.message) })

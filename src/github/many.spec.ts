@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { GitHubApi, GitHubFailure } from './api.js';
 import { fakeGh, failed, ok, on } from './fake-gh.js';
-import { keyOf, MANY, manyQuery, readIssues } from './many.js';
+import { keyOf, MANY, manyQuery, PULL, PULL_FIELDS, PullNodeSchema, readIssues } from './many.js';
 
 const NumberSchema = z.looseObject({ number: z.int() });
 
@@ -54,6 +54,21 @@ describe('readIssues', () => {
 		const issues = Array.from({ length: MANY + 1 }, (_, i) => ({ repo: 'o/r', n: String(i + 1) }));
 		await readIssues(api(gh), 'read', issues, 'number', NumberSchema);
 		expect(calls).toHaveLength(2);
+	});
+
+	it('asks for the id of each commit of a pull request, and reads it', async () => {
+		const node = {
+			number: 1,
+			commits: { totalCount: 1, nodes: [{ commit: { oid: 'c1', message: 'Build it' } }] },
+			reviews: { totalCount: 0, nodes: [] },
+			comments: { nodes: [] },
+			head: { nodes: [{ commit: { oid: 'c1', statusCheckRollup: null } }] }
+		};
+		const { gh, calls } = fakeGh(on('POST', 'graphql', ok({ data: { r0: { p1: node } } })));
+		const at = { repo: 'o/r', n: '1' };
+		const found = await readIssues(api(gh), 'read', [at], PULL_FIELDS, PullNodeSchema, PULL);
+		expect(JSON.stringify(calls)).toContain('nodes { commit { oid message');
+		expect(found.get(keyOf(at))?.commits.nodes[0]?.commit.oid).toBe('c1');
 	});
 
 	it('asks nothing for no issue', async () => {

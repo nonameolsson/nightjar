@@ -513,6 +513,7 @@ const ReviewSchema = z.looseObject({
 const DatedSchema = z.looseObject({ date: z.string() }).nullable().optional();
 
 const PullCommitSchema = z.looseObject({
+	sha: z.string(),
 	commit: z.looseObject({ message: z.string(), author: DatedSchema, committer: DatedSchema })
 });
 
@@ -722,6 +723,7 @@ export class GitHubCodeHost implements CodeHost {
 				put(
 					'commits',
 					node.commits.nodes.map(({ commit }): PullCommit => ({
+						id: commit.oid,
 						message: commit.message,
 						at: commit.committedDate ?? commit.authoredDate ?? ''
 					}))
@@ -1480,7 +1482,8 @@ export class GitHubCodeHost implements CodeHost {
 			z.array(PullCommitSchema),
 			(page) => page
 		);
-		return raw.map(({ commit }) => ({
+		return raw.map(({ sha, commit }) => ({
+			id: sha,
 			message: commit.message,
 			at: commit.committer?.date ?? commit.author?.date ?? ''
 		}));

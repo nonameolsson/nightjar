@@ -320,12 +320,18 @@ describe('the failed Pull checks', () => {
 		expect(String(failedChecksHtml({ failed: [] }))).toBe('');
 	});
 
-	it('leaves out a commit no read names, and calls a published pull request by that name', () => {
+	it('says a commit no read names is not known, and calls a published pull request by that name', () => {
 		const said = String(failedChecksHtml({ failed, nightjarHead: false, draft: false }));
-		expect(said).not.toContain('on commit');
+		expect(said).toContain('on a commit not known');
 		expect(said).toContain('it leaves the pull request to you');
-		// nor the sentence where the Code host could not tell whose the commit is
-		expect(String(failedChecksHtml({ failed }))).not.toContain('not Nightjar');
+	});
+
+	it('says it is not known whose the commit is where the Code host could not tell', () => {
+		const said = String(failedChecksHtml({ failed, head: 'abc1234def5678' }));
+		expect(said).toContain("It is not known whether its head commit is Nightjar's.");
+		expect(said).not.toContain('will not fix');
+		const known = String(failedChecksHtml({ failed, head: 'abc1234def5678', nightjarHead: true }));
+		expect(known).not.toContain('not known');
 	});
 });
 

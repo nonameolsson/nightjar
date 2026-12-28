@@ -405,7 +405,7 @@ Add `openPulls(prefix)` beside `feedback` and `reply`. A trusted request for cha
 
 It lists the open pull requests, draft or not, on this repo's own branches that start with `prefix`, oldest first, each as an [`OpenPull`](articles/reference/package.md#openpull):
 
-- `commits` holds those the base lacks, oldest first, each with its whole message, trailers too.
+- `commits` holds those the base lacks, oldest first, each with its whole message, trailers too. Give each its `id`, the full hash, so the page can tell whether a red draft's [head commit is Nightjar's](articles/ui.md#failed-pull-checks).
 - `changesRequested` holds every review that requested changes, oldest first, with the same `id` and `trusted` as in `feedback`.
 
 The Settings page of [`nightjar ui`](articles/reference/cli.md#nightjar-ui) calls it too, with `nightjar-settings/`, to find an open pull request that [changes Repo settings](articles/ui.md#change-repo-settings). The next save goes into that one, and `body` must hold its whole description, as the page rewrites the list in it. Without `openPulls`, each save opens a new pull request.

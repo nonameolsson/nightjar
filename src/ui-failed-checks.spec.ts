@@ -140,6 +140,27 @@ describe('the failed Pull checks of an open draft', () => {
 		expect(await both(host)).toBe('Failed Pull checks on commit abc1234 CI / test Job test');
 	});
 
+	it('finds the head commit by its id, wherever the Code host lists it, and says whose it is is not known without one', async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, [BUILT, PERSON]);
+		host.setChecks(pull, { pending: false, failed: [failed()] });
+		const listed = host.openPulls;
+		// a tie in time can put an older commit last
+		host.openPulls = async (prefix) =>
+			(await listed(prefix)).map((p) => ({ ...p, commits: [...p.commits].reverse() }));
+		expect(await both(host)).toContain(NOT_NIGHTJARS);
+
+		// a Code host module written before the id
+		host.openPulls = async (prefix) =>
+			(await listed(prefix)).map((p) => ({
+				...p,
+				commits: p.commits.map(({ message, at }) => ({ message, at }))
+			}));
+		const said = await both(host);
+		expect(said).toContain("It is not known whether its head commit is Nightjar's.");
+		expect(said).not.toContain('will not fix');
+	});
+
 	it('drops what it showed once a read finds the checks green or running, and follows a new commit', async () => {
 		const host = new FakeCodeHost();
 		const pull = await drafted(host, [BUILT]);

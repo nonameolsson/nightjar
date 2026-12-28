@@ -1311,7 +1311,7 @@ export class FakeGitHub {
 			commits: {
 				totalCount: commits.length,
 				nodes: commits.slice(0, 100).map((c) => ({
-					commit: { message: c.message, committedDate: c.date, authoredDate: c.date }
+					commit: { oid: c.sha, message: c.message, committedDate: c.date, authoredDate: c.date }
 				}))
 			},
 			reviews: {

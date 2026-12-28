@@ -283,6 +283,20 @@ describe('AzureReposCodeHost openPulls', () => {
 		expect(open?.commits.map((c) => c.message)).toEqual([message]);
 	});
 
+	it('names each commit by its id, so the head is found where a rebase dated every commit the same', async () => {
+		const { ado, host } = await world();
+		const date = '2026-11-02T10:00:00Z';
+		const head = 'e'.repeat(40);
+		ado.pushed('factory/1-a', head, [
+			{ sha: 'd'.repeat(40), message: 'Build #2 It\n\nFactory-Ticket: 2', date },
+			{ sha: head, message: 'Fix a typo', date }
+		]);
+		const [open] = await host.openPulls('factory/');
+		const [draft] = await host.nightjarDrafts();
+		expect(draft?.headCommit).toBe(head);
+		expect(open?.commits.find((c) => c.id === draft?.headCommit)?.message).toBe('Fix a typo');
+	});
+
 	it('leaves out pull requests of other branches and abandoned ones', async () => {
 		const { ado, host, pull } = await world();
 		ado.pushed('person/fix', 'd'.repeat(40));
