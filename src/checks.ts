@@ -33,7 +33,8 @@ import {
 	publishOn,
 	type Config
 } from './config.js';
-import { installs } from './install-commands.js';
+import { detectInstalls, joinInstalls } from './detect-check.js';
+import { installedByCheck, installs } from './install-commands.js';
 import { narrowRunner } from './test-commands.js';
 import { localTime, nextDue, parseCron } from './cron.js';
 import type { GhRunner } from './github/api.js';
@@ -655,6 +656,29 @@ export const installsCheck = check({
 	}
 });
 
+// a warning only: a new worktree holds only committed files, so with no `setup` the check of a Node or Python repo finds nothing installed. It reads the files at the root and runs nothing.
+export const setupCheck = check({
+	name: 'setup',
+	needs: ['loaded', 'root'],
+	unmet: null,
+	run: ({ loaded, root }) => {
+		if (loaded.config.setup !== undefined) return {};
+		const done = installedByCheck(loaded.config.check);
+		const wanted = joinInstalls(detectInstalls(root).filter((i) => !done.has(i.stack)));
+		if (wanted === undefined) return {};
+		return {
+			lines: [
+				{
+					name: 'setup',
+					status: 'warn',
+					detail: `found ${wanted.source}, and factory.json has no "setup". A new worktree holds only committed files, so the check can fail there with nothing installed; add "setup": "${wanted.command}".`,
+					summary: null
+				}
+			]
+		};
+	}
+});
+
 // a warning only: a `tests` glob that matches no file turns Proof off for its entry without a word, but the build still runs
 export const testsCheck = check({
 	name: 'tests',
@@ -1133,6 +1157,7 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	pushProtectionCheck,
 	captureCheck,
 	installsCheck,
+	setupCheck,
 	testsCheck,
 	guardrailsCheck,
 	standardsCheck,
