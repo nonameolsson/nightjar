@@ -105,13 +105,16 @@ export const openPullsContract: readonly ContractCase<CodeHostHarness>[] = [
 			assert.ok(commits.length >= 2, `two commits at least; got ${String(commits.length)}`);
 			const [built, answered] = commits.slice(-2);
 			assert.ok(built?.message.startsWith('Build #2 Share the function'), built?.message);
-			assert.equal(answered?.message.trim(), ANSWERED);
+			assert.ok(answered !== undefined);
+			assert.equal(answered.message.trim(), ANSWERED);
 			const times = commits.map((c, i) => time(c.at, `commit ${String(i + 1)}`));
 			assert.deepEqual(
 				times,
 				[...times].sort((x, y) => x - y),
 				'the commits are oldest first'
 			);
+			// a Code host written before the optional id gives none
+			if (answered.id !== undefined) assert.equal(answered.id, later.commit);
 		}
 	),
 

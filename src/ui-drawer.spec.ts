@@ -22,6 +22,7 @@ import {
 	conflictStep,
 	conflictTaken,
 	drawerIssues,
+	failedChecksHtml,
 	issuesSummary,
 	moveHeadline,
 	reasonHtml,
@@ -311,6 +312,29 @@ describe('the drawer of each Feature', () => {
 		expect(drawer).toContain('<h2 class="dt">');
 		expect(drawer).toContain('Shelved &#60;b&#62;</h2>');
 		expect(page(await read(t)).split('<div data-drawer="1">')).toHaveLength(2);
+	});
+});
+
+describe('the failed Pull checks', () => {
+	const failed = [{ check: 'lint', job: '', step: '' }];
+
+	it('draws nothing where no read has a failed check', () => {
+		expect(String(failedChecksHtml(undefined))).toBe('');
+		expect(String(failedChecksHtml({ failed: [] }))).toBe('');
+	});
+
+	it('says a commit no read names is not known, and calls a published pull request by that name', () => {
+		const said = String(failedChecksHtml({ failed, nightjarHead: false, draft: false }));
+		expect(said).toContain('on a commit not known');
+		expect(said).toContain('it leaves the pull request to you');
+	});
+
+	it('says it is not known whose the commit is where the Code host could not tell', () => {
+		const said = String(failedChecksHtml({ failed, head: 'abc1234def5678' }));
+		expect(said).toContain("It is not known whether its head commit is Nightjar's.");
+		expect(said).not.toContain('will not fix');
+		const known = String(failedChecksHtml({ failed, head: 'abc1234def5678', nightjarHead: true }));
+		expect(known).not.toContain('not known');
 	});
 });
 

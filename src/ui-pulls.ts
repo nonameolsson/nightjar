@@ -13,7 +13,7 @@ import {
 import { newRequest } from './feedback-round.js';
 import { everyLogbook } from './logbook-reader.js';
 import { pullOfUrl } from './measures-cache.js';
-import { markPublishable, publishedByNightjar, publishMarkOf } from './publish.js';
+import { hasTrailer, markPublishable, publishedByNightjar, publishMarkOf } from './publish.js';
 import { why } from './say.js';
 import { MERGED_DAYS, draftOf, draftsOf, type History, type PullFact } from './standing.js';
 import { handedSteps } from './step-ticks.js';
@@ -41,6 +41,10 @@ const OpenSchema = z.object({
 	draft: z.boolean().optional(),
 	openedAt: z.string().optional(),
 	checks: z.enum(['green', 'red', 'running']).optional(),
+	// while they are red: the Pull checks that failed on `head`
+	failed: z.array(z.object({ check: z.string(), job: z.string(), step: z.string() })).optional(),
+	// while they are red: whether the head commit is Nightjar's, as its message carries a `Factory-` trailer; absent when the Code host does not list that commit by its id
+	nightjarHead: z.boolean().optional(),
 	// whether it conflicts with its base; absent when the Code host cannot say
 	conflict: z.boolean().optional(),
 	// its head branch, kept where it conflicts, as the drawer names the branch to merge the base into
@@ -120,6 +124,15 @@ const conflictFact = (
 ): Pick<OpenFact, 'conflict' | 'branch'> =>
 	said === 'yes' ? { conflict: true, branch } : said === 'no' ? { conflict: false } : {};
 
+// What the page keeps of red Pull checks. The head commit is found by its id, never by its place: Azure Repos' commits are sorted by time, which a rebase makes the same for all of them.
+const failedFact = (p: OpenPull, d: NightjarDraft): Pick<OpenFact, 'failed' | 'nightjarHead'> => {
+	const head = p.commits.find((c) => c.id !== undefined && c.id === d.headCommit);
+	return {
+		failed: d.checks.failed.map(({ check, job, step }) => ({ check, job, step })),
+		...(head === undefined ? {} : { nightjarHead: hasTrailer(head.message) })
+	};
+};
+
 // One open pull request as the page keeps it. `drafts` is undefined when the Code host cannot list drafts: the pull request's kind and checks are then unknown. A pull request that is no draft of Nightjar's, and that Nightjar did not publish, is one a person published.
 function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): OpenFact {
 	const d = drafts?.find((x) => x.pull.id === p.pull.id);
@@ -141,6 +154,7 @@ function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): Op
 		...(drafts === undefined ? {} : { draft: d !== undefined && !publishedByNightjar(d.body) }),
 		...(d?.openedAt === undefined ? {} : { openedAt: d.openedAt }),
 		...(checks === undefined ? {} : { checks }),
+		...(d === undefined || checks !== 'red' ? {} : failedFact(p, d)),
 		...conflictFact(d?.conflicts, p.branch),
 		...(d?.conflicts === 'yes' && !d.personEngaged && !conflictsHandedOver(d.body)
 			? { fixable: true as const }

@@ -138,6 +138,8 @@ export type QuestionScope = 'last' | 'every';
 
 // A commit on a pull request's branch, as the Code host shows it.
 export interface PullCommit {
+	// its full hash, as `headCommit` gives one: `nightjar ui` finds the head commit by it, as times can tie; optional, so a Code host module written before it still loads, and the page then says it is not known whose the head commit is
+	readonly id?: string;
 	// its whole message, trailers too
 	readonly message: string;
 	// when it was made

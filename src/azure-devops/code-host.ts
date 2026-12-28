@@ -1044,6 +1044,7 @@ export class AzureReposCodeHost implements CodeHost {
 		for (const c of got.value) {
 			const cut = c.commentTruncated === true;
 			commits.push({
+				id: c.commitId,
 				message: cut ? await this.wholeMessage(c.commitId) : (c.comment ?? ''),
 				at: c.committer?.date ?? c.author?.date ?? ''
 			});
