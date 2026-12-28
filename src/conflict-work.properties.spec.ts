@@ -26,7 +26,9 @@ const other = fc.oneof(
 	fc.record({ is: fc.constant('pullFix' as const), usd: cents }),
 	fc.record({ is: fc.constant('feedbackRound' as const), usd: cents }),
 	// a Conflict fix a Rate limit cut off: it writes a pause, never its own entry
-	fc.record({ is: fc.constant('rateLimit' as const), usd: cents })
+	fc.record({ is: fc.constant('rateLimit' as const), usd: cents }),
+	// a fault before any Conflict fix began, as when the worktree would not open
+	fc.record({ is: fc.constant('faultBefore' as const) })
 );
 const others = fc.array(other, { maxLength: 2 });
 
@@ -42,6 +44,8 @@ const fix = fc.record({
 		'diverged',
 		'stopped',
 		'faultedPush',
+		// a fault after the fix's own entry said it pushed
+		'pushedThenFault',
 		// a fault in the Session, which leaves no Conflict fix entry
 		'faultedSession'
 	)
@@ -57,13 +61,13 @@ const pull = fc.record({
 type Part = typeof part extends fc.Arbitrary<infer T> ? T : never;
 type Pull = typeof pull extends fc.Arbitrary<infer T> ? T : never;
 
-const fault: Decision = {
+const fault = {
 	kind: 'fault',
 	why: 'boom',
 	place: 'in Conflict fix 1',
 	passing: false,
 	where: { kind: 'conflictFix', round: 1 }
-};
+} satisfies Decision;
 
 // the Logbook and the ledger those pull requests leave, one after the other, as the builds write them
 function history(pulls: readonly Pull[]) {
@@ -108,6 +112,8 @@ function history(pulls: readonly Pull[]) {
 	const happen = (url: string, all: Pull['after']) => {
 		for (const o of all) {
 			if (o.is === 'baseMerge') note({ kind: 'baseMerge', end: 'merged', base: 'origin/main' });
+			else if (o.is === 'faultBefore')
+				note({ ...fault, place: 'in a Conflict fix', where: { kind: 'conflictFix', round: null } });
 			else if (o.is === 'feedbackRound') build(url, 'feedback', o.usd);
 			else if (o.is === 'rateLimit') {
 				session('conflicts', [o.usd]);
@@ -122,6 +128,7 @@ function history(pulls: readonly Pull[]) {
 	const ran = (p: Part, end: 'pushed' | 'gaveUp' | 'diverged' | 'stopped' | 'paused') => {
 		const id = session('conflicts', p.runs);
 		note({ kind: 'conflictFix', round: 1, rounds: 3, conflicting: p.conflicting, end }, id);
+		return id;
 	};
 	for (const [n, p] of pulls.entries()) {
 		const url = `https://example.test/pull/${String(n)}`;
@@ -140,7 +147,8 @@ function history(pulls: readonly Pull[]) {
 				const entry = { kind: 'conflictFix', round: 1, rounds: 3 } as const;
 				note({ ...entry, conflicting: f.last.conflicting, end: 'faulted', why: 'push' }, id);
 				note(fault, id);
-			} else ran(f.last, f.end);
+			} else if (f.end === 'pushedThenFault') note(fault, ran(f.last, 'pushed'));
+			else ran(f.last, f.end);
 		}
 		if (p.left !== null) {
 			happen(url, p.left.before);

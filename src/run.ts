@@ -189,7 +189,7 @@ export interface RepoBuild {
 	readonly costUsd: number;
 	// of `costUsd`, what Conflict fix Sessions cost; absent where they cost nothing
 	readonly conflictUsd?: number;
-	// set on a Conflict fix Build that wrote its Logbook entry: whether it gave up, and the files its merge stopped on. `conflictWork` reads it with `conflictUsd`.
+	// set on a Build in which a Conflict fix ran, and absent while it runs: whether it gave up, and the files its merge stopped on, none where a fault ended it before it wrote its Logbook entry. `conflictWork` reads it with `conflictUsd`.
 	readonly conflictFix?: ConflictFixEnd;
 	// the branch its Feature's branch is cut from, and the Feature's branch; null where the Logbook names none
 	readonly base: string | null;

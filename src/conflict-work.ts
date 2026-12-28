@@ -1,8 +1,8 @@
 // Conflict work (GLOSSARY.md): what a pull request's Conflict fixes came to. The one fold every view reads it from, so no two differ. It reads no file and loads no Adapter, so @nonameolsson/nightjar/run exports it as it is.
-import type { BuildKind, BuildState } from './builds.js';
+import type { BuildState } from './builds.js';
 import { dollars } from './view-text.js';
 
-// What a Conflict fix's own Logbook entry says of it, on that Build's `conflictFix`: whether it gave up, and the files its merge stopped on, none for a merge with no conflict.
+// How a Conflict fix that ran ended, on its Build's `conflictFix`: whether it gave up, and the files its merge stopped on, none for a merge with no conflict or a fix a fault ended before it wrote its Logbook entry.
 export interface ConflictFixEnd {
 	readonly gaveUp: boolean;
 	readonly conflicting: readonly string[];
@@ -10,11 +10,10 @@ export interface ConflictFixEnd {
 
 // What `conflictWork` reads of one Build, which a Build of `readRun` has.
 export interface ConflictBuild {
-	readonly kind: BuildKind;
 	readonly state: BuildState;
 	// what the Build's Conflict fix Sessions cost
 	readonly conflictUsd?: number;
-	// set on a Conflict fix Build that wrote its Logbook entry
+	// set on a Build in which a Conflict fix ran
 	readonly conflictFix?: ConflictFixEnd;
 }
 
@@ -46,24 +45,23 @@ export function conflictedFiles(works: readonly Pick<ConflictWork, 'files'>[]): 
 		);
 }
 
-// The Conflict work of one pull request, from its Builds in the order they began; null when no Conflict fix ran. A Conflict fix that paused goes on in the next one, and the two count as one. One still Building is not counted until it ends, nor is its cost, unless it goes on from one that paused. The cost takes every Build's Conflict fix Sessions, their check's fix rounds too, and those of a fix that a Rate limit cut off before it wrote its entry. A Base merge is no Conflict fix and costs nothing.
+// The Conflict work of one pull request, from its Builds in the order they began; null when no Conflict fix ran. A Conflict fix that paused goes on in the next one, and the two count as one. One still Building is not counted until it ends, nor is its cost, unless it goes on from one that paused. A fault before a Conflict fix began, or after it wrote its Logbook entry, is no fix of its own. The cost takes every Build's Conflict fix Sessions, their check's fix rounds too, and those of a fix that a Rate limit cut off before it wrote its entry. A Base merge is no Conflict fix and costs nothing.
 export function conflictWork(builds: readonly ConflictBuild[]): ConflictWork | null {
 	const ran: { paused: boolean; gaveUp: boolean; files: Set<string> }[] = [];
 	let costUsd = 0;
 	for (const b of builds) {
 		let fix = ran.at(-1);
-		const running = b.kind === 'conflictFix' && b.state === 'building';
-		// the count and the cost speak of the same fixes: a running one is in neither, but the paused one it goes on from is already counted
-		if (running && fix?.paused !== true) continue;
+		// the count and the cost speak of the same fixes: a running one is in neither, but the paused one it goes on from is already counted. Whatever kind the running Build says it is: a Conflict fix in its quick command or its check's re-run reads as a build
+		if (b.state === 'building' && fix?.paused !== true) continue;
 		costUsd += b.conflictUsd ?? 0;
-		if (running || b.kind !== 'conflictFix') continue;
+		if (b.state === 'building' || b.conflictFix === undefined) continue;
 		if (fix?.paused !== true) {
 			fix = { paused: false, gaveUp: false, files: new Set() };
 			ran.push(fix);
 		}
 		fix.paused = b.state === 'paused';
-		fix.gaveUp = b.conflictFix?.gaveUp === true;
-		for (const file of b.conflictFix?.conflicting ?? []) fix.files.add(file);
+		fix.gaveUp = b.conflictFix.gaveUp;
+		for (const file of b.conflictFix.conflicting) fix.files.add(file);
 	}
 	if (ran.length === 0) return null;
 	return {

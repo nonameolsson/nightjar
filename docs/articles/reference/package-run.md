@@ -36,7 +36,7 @@ function conflictedFiles(works: readonly Pick<ConflictWork, 'files'>[]): Conflic
 
 Unreleased.
 
-The Conflict work of one pull request, from its Builds in the order they began; null when no Conflict fix ran. A Conflict fix that paused goes on in the next one, and the two count as one. One still Building is not counted until it ends, nor is its cost, unless it goes on from one that paused. The cost takes every Build's Conflict fix Sessions, their check's fix rounds too, and those of a fix that a Rate limit cut off before it wrote its entry. A Base merge is no Conflict fix and costs nothing.
+The Conflict work of one pull request, from its Builds in the order they began; null when no Conflict fix ran. A Conflict fix that paused goes on in the next one, and the two count as one. One still Building is not counted until it ends, nor is its cost, unless it goes on from one that paused. A fault before a Conflict fix began, or after it wrote its Logbook entry, is no fix of its own. The cost takes every Build's Conflict fix Sessions, their check's fix rounds too, and those of a fix that a Rate limit cut off before it wrote its entry. A Base merge is no Conflict fix and costs nothing.
 
 ```ts
 function conflictWork(builds: readonly ConflictBuild[]): ConflictWork | null
@@ -290,11 +290,10 @@ What `conflictWork` reads of one Build, which a Build of `readRun` has.
 
 ```ts
 interface ConflictBuild {
-	readonly kind: BuildKind;
 	readonly state: BuildState;
 	// what the Build's Conflict fix Sessions cost
 	readonly conflictUsd?: number;
-	// set on a Conflict fix Build that wrote its Logbook entry
+	// set on a Build in which a Conflict fix ran
 	readonly conflictFix?: ConflictFixEnd;
 }
 ```
@@ -316,7 +315,7 @@ interface ConflictedFile {
 
 Unreleased.
 
-What a Conflict fix's own Logbook entry says of it, on that Build's `conflictFix`: whether it gave up, and the files its merge stopped on, none for a merge with no conflict.
+How a Conflict fix that ran ended, on its Build's `conflictFix`: whether it gave up, and the files its merge stopped on, none for a merge with no conflict or a fix a fault ended before it wrote its Logbook entry.
 
 ```ts
 interface ConflictFixEnd {
@@ -493,7 +492,7 @@ interface RepoBuild {
 	readonly costUsd: number;
 	// of `costUsd`, what Conflict fix Sessions cost; absent where they cost nothing
 	readonly conflictUsd?: number;
-	// set on a Conflict fix Build that wrote its Logbook entry: whether it gave up, and the files its merge stopped on. `conflictWork` reads it with `conflictUsd`.
+	// set on a Build in which a Conflict fix ran, and absent while it runs: whether it gave up, and the files its merge stopped on, none where a fault ended it before it wrote its Logbook entry. `conflictWork` reads it with `conflictUsd`.
 	readonly conflictFix?: ConflictFixEnd;
 	// the branch its Feature's branch is cut from, and the Feature's branch; null where the Logbook names none
 	readonly base: string | null;

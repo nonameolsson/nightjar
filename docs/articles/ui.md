@@ -208,7 +208,7 @@ The first three stand in the way, so those rows come first. The Board, Done toda
 
 A pull request's **Conflict work** is what its [Conflict fixes](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) came to: how many ran, what they cost in total, and how many gave up. It reads such as `3 Conflict fixes, $4.20, 1 gave up`:
 
-- **The count** is of Conflict fixes that ended. One that a Pause cut off and a later run finished counts once.
+- **The count** is of Conflict fixes that ended. One that a Pause cut off and a later run finished counts once. One that a fault stopped before it began does not count.
 - **The cost** is all they spent, the fix rounds of their checks too. A Conflict fix still running adds its cost when it ends, unless it goes on from one that paused.
 - **Gave up** counts those that could not resolve the conflicts. It is left out when none did.
 

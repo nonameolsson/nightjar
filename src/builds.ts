@@ -41,7 +41,7 @@ export interface Build {
 	readonly durationMs: number | null;
 	// what its Sessions cost
 	readonly costUsd: number;
-	// of `costUsd`, what Conflict fix Sessions cost, and what a Conflict fix Build's entry says of it: what `conflictWork` reads
+	// of `costUsd`, what Conflict fix Sessions cost, and how the Conflict fix that ran in it ended: what `conflictWork` reads
 	readonly conflictUsd?: number;
 	readonly conflictFix?: ConflictFixEnd;
 	// the branch its Feature's branch is cut from, where the Logbook names it
@@ -137,6 +137,23 @@ function fixOfFault(e: FaultEntry): FixKind | null {
 	const named = FIX_FAULT.exec(e.place)?.[1];
 	if (named === undefined) return null;
 	return named === 'Conflict fix' ? 'conflictFix' : 'pullCheckFix';
+}
+
+// Whether a Conflict fix's fault came after its round was counted. One before it, as when the worktree would not open, stopped a pass that ran no fix. An entry from before a fault had its `where` says the round in its sentence.
+const faultedInRound = (e: FaultEntry): boolean =>
+	e.where === undefined
+		? /^in Conflict fix \d/.test(e.place)
+		: e.where.kind === 'conflictFix' && e.where.round !== null;
+
+// What a piece says of the Conflict fix that ran in it, for `conflictWork`; undefined where none ran, and for a fault that followed the fix's own entry (the pull request's body could not be written after the push, say), as the piece before is that fix.
+function conflictFixIn(piece: Piece, before: Piece | undefined): ConflictFixEnd | undefined {
+	const e = piece.opener;
+	if (e?.kind === 'conflictFix') return { gaveUp: e.end === 'gaveUp', conflicting: e.conflicting };
+	if (piece.kind !== 'conflictFix' || e?.kind !== 'fault' || !faultedInRound(e)) return undefined;
+	const told = before?.opener;
+	if (told?.kind === 'conflictFix' && told.session !== undefined && told.session === e.session)
+		return undefined;
+	return { gaveUp: false, conflicting: [] };
 }
 
 const fixKindOf = (e: FixEntry): FixKind => (e.kind === 'pullFix' ? 'pullCheckFix' : 'conflictFix');
@@ -469,7 +486,7 @@ export interface FoldedBuild {
 	readonly costUsd: number;
 	// of `costUsd`, what its Sessions of Conflict fix work cost, their check's fix rounds too; absent where they cost nothing
 	readonly conflictUsd?: number;
-	// set on a Conflict fix Build that wrote its Logbook entry
+	// set on a Build in which a Conflict fix ran, one that faulted in its round too (`conflictFixIn`)
 	readonly conflictFix?: ConflictFixEnd;
 	readonly reason: string | null;
 	// set on a Failed Build whose fault the Logbook marks as passing (GLOSSARY.md: Passing fault)
@@ -590,7 +607,7 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 				? endSessionOf(endEntry, piece.entries, lines)
 				: undefined;
 		const conflictUsd = lines.reduce((sum, s) => sum + (s.step === 'conflicts' ? s.costUsd : 0), 0);
-		const fix = piece.opener?.kind === 'conflictFix' ? piece.opener : undefined;
+		const conflictFix = conflictFixIn(piece, pieces[i - 1]);
 		return {
 			kind: piece.kind,
 			state,
@@ -598,9 +615,7 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 			durationMs,
 			costUsd: lines.reduce((sum, s) => sum + s.costUsd, 0),
 			...(conflictUsd > 0 ? { conflictUsd } : {}),
-			...(fix === undefined
-				? {}
-				: { conflictFix: { gaveUp: fix.end === 'gaveUp', conflicting: fix.conflicting } }),
+			...(conflictFix === undefined ? {} : { conflictFix }),
 			reason,
 			...(passing ? { passingFault: true as const } : {}),
 			...(handed === undefined ? {} : { handed }),

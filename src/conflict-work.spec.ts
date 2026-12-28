@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ledgerPath, record } from './ledger.js';
+import { aliveOf, foldBuilds } from './builds.js';
+import { ledgerPath, record, type Spent } from './ledger.js';
 import { fileLogbook, type LogbookEntry } from './logbook.js';
 import {
 	conflictedFiles,
@@ -77,6 +78,19 @@ const fixed = (
 		conflicting,
 		end,
 		session
+	});
+};
+
+const faulted = (minutes: number, round: number | null, session?: string) => {
+	write({
+		at: ago(minutes),
+		feature: '5',
+		kind: 'fault',
+		place: round === null ? 'in a Conflict fix' : `in Conflict fix ${String(round)}`,
+		why: 'it broke',
+		passing: false,
+		where: { kind: 'conflictFix', round },
+		...(session === undefined ? {} : { session })
 	});
 };
 
@@ -173,6 +187,83 @@ describe('conflictWork', () => {
 		const running = { kind: 'conflictFix', state: 'building', conflictUsd: 2 } as const;
 		expect(conflictWork([paused, running])).toMatchObject({ fixes: 1, costUsd: 3 });
 	});
+
+	it.each(['pushed', 'gaveUp'] as const)(
+		'counts a Conflict fix once when a fault follows its entry, which says it %s',
+		(end) => {
+			built();
+			spent(250, 'c1', 1);
+			fixed(249, 1, end, 'c1', ['src/a.ts']);
+			faulted(248, 1, 'c1');
+			expect(work()).toMatchObject({ fixes: 1, costUsd: 1, gaveUp: end === 'gaveUp' ? 1 : 0 });
+		}
+	);
+
+	it('counts a Conflict fix that faulted in its Session, also after one that pushed', () => {
+		built();
+		spent(250, 'c1', 1);
+		fixed(249, 1, 'pushed', 'c1', ['src/a.ts']);
+		spent(200, 'c2', 0.5);
+		faulted(199, 2, 'c2');
+		expect(words()).toBe('2 Conflict fixes, $1.50');
+	});
+
+	it('counts no Conflict fix for a fault before one began', () => {
+		built();
+		faulted(250, null);
+		expect(work()).toBeNull();
+		spent(200, 'c1', 1);
+		fixed(199, 1, 'pushed', 'c1', ['src/a.ts']);
+		faulted(150, null);
+		expect(words()).toBe('1 Conflict fix, $1.00');
+	});
+
+	it.each(['conflicts', 'quick', 'rerun'] as const)(
+		'leaves out the cost of a running Conflict fix while its Slot is in the step %s',
+		(step) => {
+			const url = 'https://github.com/o/app/pull/7';
+			const place = { feature: '1', at: ago(300) };
+			const line = (minutes: number, session: string, costUsd: number): Spent => ({
+				feature: '1',
+				branch: 'factory/1-x',
+				ticket: null,
+				at: Date.parse(ago(minutes)),
+				costUsd,
+				built: false,
+				step: 'conflicts',
+				session,
+				outcome: 'done'
+			});
+			const builds = foldBuilds({
+				entries: [
+					{ ...place, kind: 'buildStarted', by: 'go', branch: 'factory/1-x', workflow: null },
+					{ ...place, at: ago(290), kind: 'pullOpened', url, created: true },
+					{
+						...place,
+						at: ago(199),
+						kind: 'conflictFix',
+						round: 1,
+						rounds: 3,
+						conflicting: ['src/a.ts'],
+						end: 'pushed',
+						session: 'c1'
+					}
+				],
+				lines: [line(200, 'c1', 1), line(5, 'c2', 2)],
+				alive: aliveOf({
+					kind: 'building',
+					feature: '1',
+					ticket: null,
+					step,
+					round: null,
+					rounds: null,
+					startedAt: ago(10),
+					session: 'c2'
+				})
+			});
+			expect(conflictWork(latestPullBuilds(builds))).toMatchObject({ fixes: 1, costUsd: 1 });
+		}
+	);
 
 	it('is changed by no Base merge', () => {
 		built();
