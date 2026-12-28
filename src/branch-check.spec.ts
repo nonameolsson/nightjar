@@ -271,6 +271,42 @@ describe('skipping a check on files already green', () => {
 		}
 	);
 
+	it('names the green check and the commit that holds the files it ran on', async () => {
+		const got = await greenOn();
+		await commit(got);
+		const head = await got.tree.head();
+		const known = { command: 'make check', commit: head, forTicket: true };
+		expect(await got.checks.greenAtHead()).toEqual(known);
+		expect(await got.checks.greenAtHead()).toEqual(known);
+		// asking says and logs nothing, as no check is skipped
+		expect(got.said).toEqual([]);
+		expect(got.logged()).toHaveLength(1);
+	});
+
+	it.each<[string, (got: Checking) => unknown]>([
+		['the checked work is not committed', () => undefined],
+		[
+			'a file changed since',
+			async (got) => {
+				await commit(got);
+				got.trees.write(got.folder, 'a.txt', 'two\n');
+			}
+		],
+		['a person committed', (got) => got.trees.commitAsPerson(got.folder, 'By hand', 'a.txt')],
+		[
+			'the last check was red',
+			async (got) => {
+				await commit(got);
+				got.script.result = RED;
+				await got.checks.run(WORK);
+			}
+		]
+	])('names no green check when %s', async (_why, change) => {
+		const got = await greenOn();
+		await change(got);
+		expect(await got.checks.greenAtHead()).toBeNull();
+	});
+
 	it('knows of no green check before its first, as a new build’s', async () => {
 		const { checks } = await checking({ result: GREEN });
 		expect(await checks.skips(WORK, '#2')).toBe(false);
