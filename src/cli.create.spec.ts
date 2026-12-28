@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const PACKAGE = join(import.meta.dirname, '..');
 const TSX = join(PACKAGE, 'node_modules', '.bin', 'tsx');
@@ -22,7 +22,10 @@ let base: string;
 beforeEach(() => {
 	base = realpathSync(mkdtempSync(join(tmpdir(), 'nightjar-create-')));
 });
-afterEach(() => rmSync(base, { recursive: true, force: true }));
+afterEach(() => {
+	vi.unstubAllEnvs();
+	rmSync(base, { recursive: true, force: true });
+});
 
 // gh: opens issues numbered from 1, each with the id 1000 + its number; every call is kept in $FAKE_GH_CALLS
 const GH = String.raw`
@@ -67,10 +70,12 @@ function world(tracker: Record<string, unknown> = { type: 'github', repo: 'o/r' 
 	mkdirSync(bin);
 	writeFileSync(join(bin, 'gh'), `#!/usr/bin/env bash\n${GH}\n`);
 	chmodSync(join(bin, 'gh'), 0o755);
+	// XDG_CONFIG_HOME and NIGHTJAR_* lead to the person's own settings, past the HOME below
 	const env: Record<string, string> = {
 		...Object.fromEntries(
 			Object.entries(process.env).filter(
-				(e): e is [string, string] => e[1] !== undefined && !e[0].startsWith('GIT_')
+				(e): e is [string, string] =>
+					e[1] !== undefined && !/^(GIT_|NIGHTJAR_|XDG_CONFIG_HOME$)/.test(e[0])
 			)
 		),
 		PATH: `${bin}:${process.env.PATH ?? ''}`,
@@ -200,6 +205,26 @@ describe('nightjar create', () => {
 		);
 		expect(run.status).toBe(1);
 	});
+
+	it.each(['config.json', 'environment'])(
+		"acts through no Nightjar App that the person's %s names",
+		(from) => {
+			const own = join(base, 'own');
+			mkdirSync(join(own, 'nightjar'), { recursive: true });
+			const app = { id: 1234, keyFile: join(own, 'gone.pem') };
+			if (from === 'config.json') {
+				writeFileSync(join(own, 'nightjar', 'config.json'), JSON.stringify({ app }));
+				vi.stubEnv('XDG_CONFIG_HOME', own);
+			} else {
+				vi.stubEnv('NIGHTJAR_APP_ID', String(app.id));
+				vi.stubEnv('NIGHTJAR_APP_KEY_FILE', app.keyFile);
+			}
+			const { nightjar } = world();
+			const run = nightjar(['create', 'escape.md']);
+			expect(run.stderr).toBe('');
+			expect(run.status).toBe(0);
+		}
+	);
 
 	it('says how to call it when the file is missing', () => {
 		const { nightjar } = world();
