@@ -1371,6 +1371,25 @@ describe('a build run whose branch is behind its base', () => {
 		return seen;
 	}
 
+	it('trips no Tripwire on a guarded file a Session copied from the base, when the Base merge clashed and was undone', async () => {
+		const world = makeWorld();
+		await behindBy(world, 'ticket-2.txt');
+		const text = '{"scripts":{"quick:fix":"true"}}\n';
+		world.trees.moveBase('main', 'package.json', text);
+		world.settle = (req) => {
+			if (req.kind === 'build') world.trees.write(req.at.folder, 'package.json', text);
+			return undefined;
+		};
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(mergeMessages(world)).toEqual([]);
+		expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+		const body = world.host.pulls[0]?.body ?? '';
+		expect(body).not.toContain('## Tripwires');
+		expect(publishMarkOf(body)).toMatchObject({ tripwire: false });
+		expect((world.logbook.read('1') ?? []).filter((e) => e.kind === 'tripwire')).toEqual([]);
+	});
+
 	it('merges the base into the branch before the first Ticket, as one commit with a Factory-Base trailer, and pushes it with the next push', async () => {
 		const world = makeWorld();
 		await behindBy(world);

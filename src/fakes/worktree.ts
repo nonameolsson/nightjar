@@ -722,7 +722,7 @@ class MemoryWorktree implements Worktree {
 		return onBase;
 	}
 
-	// Each file the branch's commits write, with a hash of its latest text as its content id, and each line of that text its base's text of the file lacks, numbered where it stands; a file a later commit put back as the base has it, or deleted where the base lacks it, is no change.
+	// Each file the branch's commits write, with a hash of its latest text as its content id, and each line of that text its base's text of the file lacks, numbered where it stands; a file a later commit put back as the base has it, or deleted where the base lacks it, is no change, and nor is one that stands as the base has it now.
 	branchChanges = (): Promise<BranchChanges> => {
 		const onBase = this.onBase();
 		const latest = new Map<string, string>();
@@ -733,7 +733,8 @@ class MemoryWorktree implements Worktree {
 			}
 			for (const file of c.deletes ?? []) latest.delete(file);
 		}
-		const files = [...latest.keys()].sort();
+		const baseNow = new Map(this.base.slice(0, this.seen).flatMap((c) => [...c]));
+		const files = [...latest.keys()].filter((f) => baseNow.get(f) !== latest.get(f)).sort();
 		return Promise.resolve({
 			changed: files.map((file) => ({
 				file,
