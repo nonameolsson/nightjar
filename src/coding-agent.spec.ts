@@ -574,6 +574,19 @@ describe('a fix round', () => {
 		expect(step.sent[0]?.prompt).not.toContain('Assumption');
 	});
 
+	it('tells a fix round whose a failing test outside the change is: its own when the base passes it, and to judge for itself with no answer', async () => {
+		const outside = ['src/other.spec.ts > other > works'];
+		const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Fixed it' }));
+		const agent = codingAgent(SETUP, session);
+		await agent.fix({ ...fixRequest(), outside, onBase: { red: [] } });
+		await agent.fix({ ...fixRequest(), outside });
+		const [answered, unanswered] = sent.map((s) => s.prompt);
+		for (const prompt of [answered, unanswered])
+			expect(prompt).toContain(`  - ${outside[0] ?? ''}`);
+		expect(answered).toContain('So your change caused them: fix them');
+		expect(unanswered).toContain('Fix them only if your change caused them');
+	});
+
 	describe('offers the check reader', () => {
 		const READER = 'nightjar-session:check-reader';
 		const promptOf = async (req: FixRequest): Promise<string> => {

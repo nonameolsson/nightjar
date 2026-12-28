@@ -1533,6 +1533,8 @@ describe('fixPrompt after a Base run', () => {
 		expect(fix).toContain('passes them on the base commit your branch holds');
 		expect(fix).toContain(`  - ${OTHER}`);
 		expect(fix).toContain('So your change caused them: fix them');
+		// a test a fix round broke was never run again on the same commit
+		expect(fix).not.toContain('second time');
 		expect(fix).not.toContain('Fix them only if your change caused them');
 		expect(fix).not.toContain('already red');
 	});

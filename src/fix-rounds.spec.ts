@@ -391,6 +391,36 @@ describe('what a Base failure excuses', () => {
 		expect(ran).toEqual(['work', 'work', 'base']);
 	});
 
+	it('tells the next round that a test outside the change which a round broke is its to fix, as the base passes it', async () => {
+		// round 1 mends the Feature's own test and breaks one elsewhere, so the first check had no re-run and no Base run
+		const { world, ctx, ran } = await fixing({
+			checks: [redOn(INSIDE), redOn(OUTSIDE), GREEN],
+			base: GREEN
+		});
+		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ check: { ok: true }, rounds: 2 });
+		expect(ran).toEqual(['work', 'work', 'base', 'work']);
+		expect(askedOf(world, 'fix').map((f) => [f.outside, f.onBase])).toEqual([
+			[undefined, undefined],
+			[[OUTSIDE], { red: [] }]
+		]);
+	});
+
+	it.each<[string, CheckResult]>([
+		['the base passes them', GREEN],
+		['the Base run gives no answer', { ok: false, tail: 'not found', broken: true }]
+	])(
+		'names to a round only the tests outside the change that still fail, when %s',
+		async (_when, base) => {
+			const mended = 'src/other.spec.ts > other > works';
+			const { world, ctx } = await fixing({
+				checks: [redOn(OUTSIDE, mended), redOn(OUTSIDE, mended), redOn(OUTSIDE), GREEN],
+				base
+			});
+			await fixUntilGreen(ctx, WORK);
+			expect(askedOf(world, 'fix').map((f) => f.outside)).toEqual([[OUTSIDE, mended], [OUTSIDE]]);
+		}
+	);
+
 	it('excuses a Base failure no longer once a fix round changes its file', async () => {
 		const { world, ctx } = await onRecord([OUTSIDE], {
 			checks: [redOn(INSIDE, OUTSIDE), redOn(OUTSIDE), GREEN]

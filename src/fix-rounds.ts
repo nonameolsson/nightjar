@@ -503,8 +503,12 @@ export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd
 		const onBase = judge.answered
 			? { onBase: { red, ...(ownRed.length === 0 ? {} : { ownRed }) } }
 			: {};
-		// the failing tests outside the Feature's change that stayed red on the re-run: with the base's answer, only the ones it passes, which the Session's change caused; without one, for the Session to fix only if its change caused them
-		const outside = judge.passedByBase(reran.outside);
+		// the tests outside the Feature's change that this round's red check fails: with the base's answer, the ones it passes, which the Session's change caused, a round before this one's too; without one, those that stayed red on the re-run, for the Session to fix only if its change caused them
+		const failing = check.failing ?? [];
+		const stayed = new Set(reran.outside.map(untimed));
+		const outside = judge.passedByBase(
+			judge.answered ? failing : failing.filter((test) => stayed.has(untimed(test)))
+		);
 		const { answer: got, usd } = await runSession<FixOutcome>(runnerOf(deps, setup, tree), {
 			name: o.name,
 			start: { kind: 'resume', sessionId: o.sessionId },

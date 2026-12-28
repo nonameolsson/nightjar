@@ -735,7 +735,7 @@ const cutRule = (whole: string | readonly string[] | undefined) => {
 	}`;
 };
 
-// The rules a fix round and a Quick round both spell out, for a red `report`; `quick` is factory.json's quickCheck, when it is set; `outside` are the failing tests in files the Feature did not change, which stayed red when the check ran again; `whole` is the file holding the whole output, when the report cut the output and names it.
+// The rules a fix round and a Quick round both spell out, for a red `report`; `quick` is factory.json's quickCheck, when it is set; `outside` are the failing tests in files the Feature did not change: with `onBase`, the ones the base passes, and without it, the ones that stayed red when the check ran again; `whole` is the file holding the whole output, when the report cut the output and names it.
 function redRules(
 	report: string,
 	quick: string | undefined,
@@ -751,7 +751,7 @@ function redRules(
 			? ''
 			: onBase === undefined
 				? `\n- These failing tests are in files your Feature's change did not touch, and they failed again when Nightjar ran the check a second time on the same commit:\n${list(outside)}\n  Fix them only if your change caused them. Otherwise leave them alone and name them in your answer.`
-				: `\n- These failing tests are in files your Feature's change did not touch, and they failed again when Nightjar ran the check a second time on the same commit, but Nightjar's check passes them on the base commit your branch holds:\n${list(outside)}\n  So your change caused them: fix them, perhaps through an import, a fixture or a shared file it changed.`;
+				: `\n- These failing tests are in files your Feature's change did not touch, but Nightjar's check passes them on the base commit your branch holds:\n${list(outside)}\n  So your change caused them: fix them, perhaps through an import, a fixture or a shared file it changed.`;
 	const baseRed =
 		onBase === undefined || onBase.red.length === 0
 			? ''
@@ -781,7 +781,7 @@ function redRules(
 ${cutRule(whole)}`;
 }
 
-// `quick` is factory.json's quickCheck, when it is set: the fix round runs it before it answers. `outside` names the failing tests the Feature's change did not touch, when the check's re-run left them red; `onBase`, what the Base run said of them, when it answered. `whole` is the check's output log, when the report cut the output and names that file: the round is offered the check reader for it.
+// `quick` is factory.json's quickCheck, when it is set: the fix round runs it before it answers. `outside` names failing tests the Feature's change did not touch: the ones the base passes when `onBase`, what the Base run said, is given, else the ones the check's re-run left red. `whole` is the check's output log, when the report cut the output and names that file: the round is offered the check reader for it.
 export function fixPrompt(
 	round: number,
 	rounds: number,
