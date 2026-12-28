@@ -37,6 +37,8 @@ export interface LoggedSession {
 	readonly refused?: readonly string[];
 	// the effort it was started with, `default` where none was named; absent in an older line
 	readonly effort?: string;
+	// the login of the Login pool it ran on, by its entry there; absent without a pool and in an older line
+	readonly login?: string;
 }
 
 // One axis of one Review: its Sessions (a Session retried after a Passing fault comes before the one that counts), and what Nightjar logged of it.
@@ -107,7 +109,8 @@ const sessionOf = (root: string, e: Entry): LoggedSession => ({
 		? {}
 		: { models: e.models.map((m) => m.model) }),
 	...(e.refused === undefined || e.refused.length === 0 ? {} : { refused: e.refused }),
-	...(e.effort === undefined ? {} : { effort: e.effort })
+	...(e.effort === undefined ? {} : { effort: e.effort }),
+	...(e.login === undefined ? {} : { login: e.login })
 });
 
 // Both lists are oldest first. At the same moment a decision comes before a Session, unless it is about that Session, as a Review's verdict or a red check after it is.

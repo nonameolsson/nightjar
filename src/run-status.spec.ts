@@ -99,6 +99,27 @@ describe('a run’s status across its repos', () => {
 			expect(told.get(root)).toEqual(['spends work', 'ended', 'skips work']);
 	});
 
+	it('tells the login of a Session to the repo its Feature is in, and knows the Ticket the Slot works on', () => {
+		const told: string[] = [];
+		const status = new RunStatus('/home', (root) => ({
+			doing: () => undefined,
+			finished: () => undefined,
+			happened: () => undefined,
+			codeMoved: () => undefined,
+			refreshed: () => undefined,
+			sessionOn: (...on) => told.push([root, ...on].join(' '))
+		}));
+		status.place('1', '/other');
+		status.doing({ ...building('1'), ticket: '3' });
+		status.doing({ ...building('2'), ticket: null });
+		status.sessionOn('1', 'a', 'work');
+		status.sessionOn('2', 'b', 'home');
+		expect(told).toEqual(['/other 1 a work', '/home 2 b home']);
+		expect([status.ticketOf('1'), status.ticketOf('2')]).toEqual(['3', null]);
+		status.finished('1');
+		expect(status.ticketOf('1')).toBeNull();
+	});
+
 	it('tells every repo whose limit the run is Paused on, one opened later too, until the Pause ends', () => {
 		const told = new Map<string, string[]>();
 		const status = new RunStatus('/home', (root) => {

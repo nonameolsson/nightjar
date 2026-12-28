@@ -161,6 +161,8 @@ interface BusySlot {
 	readonly rounds: number | null;
 	// set while the Session is tried again after a Passing fault: its Try, of how many
 	readonly retry: { readonly attempt: number; readonly of: number } | null;
+	// the login of the run's Login pool the Session runs on, by its entry in the person's `profiles`; null on a run without a pool, before the Session has started, and in a file from before Nightjar wrote it
+	readonly login: string | null;
 	readonly sessionStartedAt: string;
 	// the last readable lines of the Session, oldest first
 	readonly tail: readonly string[];
@@ -374,6 +376,22 @@ interface PauseWork {
 	readonly feature: string;
 	readonly ticket: string | null;
 	readonly kept: boolean;
+}
+```
+
+### `PoolLoginState`
+
+Unreleased.
+
+One login of a Login pool as a page or a client shows it: its entry in the person's `profiles`, its account (null where nothing says whose it is) and what it is now: `free`, `paused` with its own Pause, or `signedOut` where the run that is going found it so.
+
+```ts
+interface PoolLoginState {
+	readonly name: string;
+	readonly account: ClaudeAccount | null;
+	readonly state: 'free' | 'paused' | 'signedOut';
+	// its Pause: the limit, its usage window where known, and when it ends (an ISO time); null for a login that holds none, and for one that is signed out
+	readonly pause: PausedLogin | null;
 }
 ```
 
@@ -605,6 +623,8 @@ interface RunView {
 	readonly warnings: readonly LimitWarning[];
 	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; the login is the one a run that is going uses, else the person's own; null when it holds none, its reset has passed, or a run is going on another Claude account, which it does not hold (docs/adr/0075). On a Login pool it is the whole pool's, with each login's own in `logins`, and null while one of its logins is free or may spend paid overage (docs/adr/0076). A run that waits on it also shows it as `run`'s own Pause.
 	readonly loginPause: RunPause | null;
+	// the logins of the Login pool, in its order, each free, paused with its own Pause, or signed out (docs/adr/0076): the pool of the run that is going, else the person's `profiles`; empty with no pool of several, on a run on one login, and for a run from before Nightjar wrote it. An account in it is the person's own, as `claudeAccount` is
+	readonly pool: readonly PoolLoginState[];
 	// the Usage reserve the run keeps, in percent of each usage limit window (the person's `usageReserve`); null when it keeps none, and in a file from before Nightjar wrote it
 	readonly usageReserve: number | null;
 	// whether the person's `useOverage` lets the run spend past the plan into paid overage; false when it does not, and in a file from before Nightjar wrote it

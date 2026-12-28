@@ -36,6 +36,7 @@ export interface Tried {
 	readonly costUsd: number;
 	readonly models?: readonly ModelUsage[];
 	readonly refused?: readonly string[];
+	readonly login?: string;
 }
 
 type Failed = Tried & { readonly kind: 'failed'; readonly why: string; readonly failure: Failure };

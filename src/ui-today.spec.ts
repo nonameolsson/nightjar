@@ -1,5 +1,5 @@
 // Today, the landing view of `nightjar ui`: Your move, Done since you left, Building, over a Code host stand-in.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1089,6 +1089,97 @@ describe('Today', () => {
 				resetsAt: Math.floor(at.getTime() / 1000) + 2 * 24 * 3600
 			});
 			expect(notices(await page())).toEqual(['pause', 'warning']);
+		});
+
+		describe('a Login pool', () => {
+			const known = (email: string) => ({ kind: 'known', email, organization: 'Acme' }) as const;
+			const path = (name: string) => join(login, name, 'nightjar-pause.json');
+			const until = new Date(at.getTime() + 3 * 3600_000).toISOString();
+			const pool = () => [
+				{ name: 'work', paths: [path('work')], account: known('ann@work.example') },
+				{ name: 'home', paths: [path('home')], account: known('ann@home.example') },
+				{ name: 'out', paths: [path('out')], account: known('ann@out.example'), signedOut: true }
+			];
+			const hold = (name: string, email: string) =>
+				fileLoginPauses(path(name), { kind: 'account', email, organization: 'Acme' }).write(
+					{
+						limit: 'usage',
+						window: 'fiveHour',
+						fill: 100,
+						reset: until,
+						until,
+						at: at.toISOString()
+					},
+					at
+				);
+			const build = {
+				kind: 'building',
+				feature: '5',
+				title: 'Saved filters',
+				ticket: null,
+				step: 'review',
+				round: null,
+				rounds: null,
+				session: 's-5',
+				startedAt: hoursAgo(1)
+			} as const;
+			// the pool's part of the Building band, a login on each line, without its tags
+			const poolOf = (html: string) =>
+				[...bandOf(html, 'running').matchAll(/<li data-login="(\w+)">(.*?)<\/li>/g)].map(
+					([, state, line = '']) => [state, line.replace(/<[^>]+>/g, '')]
+				);
+
+			it('shows the login of a build and what each login is, and no Paused notice while one is free', async () => {
+				hold('work', 'ann@work.example');
+				const on = { ...build, login: 'home' };
+				statusFile(root, {
+					pid: process.pid,
+					claudeAccount: known('ann@work.example'),
+					login: path('work'),
+					pool: pool(),
+					doing: on,
+					builds: [on]
+				});
+				const html = await page();
+				expect(poolOf(html)).toEqual([
+					[
+						'paused',
+						expect.stringMatching(
+							/^work Paused on Claude&#39;s five-hour usage limit until .+ ann@work\.example \(Acme\)$/
+						)
+					],
+					['free', 'home Free ann@home.example (Acme)'],
+					['signedOut', 'out Signed out, so this run skips it ann@out.example (Acme)']
+				]);
+				expect(html).toContain(`datetime="${until}"`);
+				expect(bandOf(html, 'running')).toContain('<p class="ticket-now">Login: home</p>');
+				expect(html).toContain('on the login home');
+				expect(html).toContain('Claude: Login pool (work, home, out)');
+				expect(notices(html)).toEqual([]);
+				hold('home', 'ann@home.example');
+				expect(notices(await page())).toEqual(['pause']);
+			});
+
+			it('is the person’s own with no run going, and nothing at all without one', async () => {
+				mkdirSync(join(login, 'nightjar'));
+				const config = join(login, 'nightjar', 'config.json');
+				writeFileSync(config, '{ "profiles": ["work", "home"] }');
+				expect(poolOf(await page())).toEqual([
+					['free', 'work Free'],
+					['free', 'home Free']
+				]);
+				writeFileSync(config, '{}');
+				statusFile(root, { claudeAccount: known('ann@work.example'), doing: build });
+				const html = await page();
+				expect(html).not.toContain('class="pool"');
+				expect(html).not.toMatch(/Login: |on the login|Login pool \(/);
+				expect(html).toContain('Claude: ann@work.example (Acme)');
+			});
+
+			it('wraps its lines, and breaks a long email inside one, so a phone shows all of it', () => {
+				expect(STYLE).toMatch(/\.pool li \{[^}]*flex-wrap: wrap/);
+				expect(STYLE).toMatch(/\.pool li > span \{[^}]*overflow-wrap: anywhere/);
+			});
 		});
 
 		describe("the Claude login's Pause, with no run going", () => {

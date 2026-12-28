@@ -178,6 +178,32 @@ describe('readFactory', () => {
 			]);
 		});
 
+		it('stands beside what each login of the pool is: free, paused until when, or signed out', () => {
+			const path = (name: string) => join(root, `.claude-${name}`, 'nightjar-pause.json');
+			const pool = [
+				{ name: 'work', paths: [path('work')], account: ann },
+				{ name: 'out', paths: [path('out')], account: bob, signedOut: true, fromStart: true },
+				{ name: 'home', paths: [path('home')], account: bob }
+			];
+			store(pauseOwner(ann, null), 'usage', path('work'));
+			const read = (run: Partial<Status>) => {
+				statusFile(root, run);
+				return readFactory(root, { alive: live, now: () => at }).pool;
+			};
+			expect(read({ claudeAccount: ann, login: path('work'), pool })).toEqual([
+				{
+					name: 'work',
+					account: ann,
+					state: 'paused',
+					pause: { name: 'work', limit: 'usage', window: 'weekly', until }
+				},
+				{ name: 'out', account: bob, state: 'signedOut', pause: null },
+				{ name: 'home', account: bob, state: 'free', pause: null }
+			]);
+			// a run on one login, and one of an older Nightjar, says nothing of a pool
+			expect(read({ claudeAccount: ann })).toBeUndefined();
+		});
+
 		it('is left out while the run spends paid overage on a login of its Login pool, whose Pause stands', () => {
 			const path = (name: string) => join(root, `.claude-${name}`, 'nightjar-pause.json');
 			const pool = [

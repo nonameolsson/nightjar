@@ -6,9 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { oneEscape } from './fakes/github.js';
 import { addProfile, machine, type Machine } from './fakes/machine.js';
 import type { FakeGitHub } from './github/fake-github.js';
+import { ledgerPath, readEntries } from './ledger.js';
+import { logbookLines } from './logbook-command.js';
+import { readLogbook } from './logbook-reader.js';
+import { fileLogbook } from './logbook.js';
 import { readLoginPause, type PauseOwner } from './login-pause.js';
 import { runNightjar } from './main.js';
 import { readRun } from './run.js';
+import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { readStatus, statusPath } from './status.js';
 
 // the run's clock and every read's
@@ -220,6 +225,48 @@ describe('a run with a Login pool', () => {
 			.join('\n');
 	};
 
+	// each move the Logbook holds: the login left, the login taken and why
+	const moves = () =>
+		(fileLogbook(m.root).read('1') ?? []).flatMap((e) =>
+			e.kind === 'loginMoved' ? [[e.from, e.to, e.why]] : []
+		);
+
+	it('names each login by its entry in the Logbook, the ledger and status.json, and shows no email or organization to anyone else', async () => {
+		threeLogins();
+		// the first login's limit moves the first Session; the pull request, its comments and the Status note follow
+		const limit = { FAKE_CLAUDE_LIMIT: String(RESETS_AT), FAKE_CLAUDE_LIMIT_DIR: 'claude-work$' };
+		expect(await run(['1'], limit)).toBe(0);
+		expect(moves()).toEqual([['work', 'personal', 'usage']]);
+		const ran = readEntries(ledgerPath(m.root)).map((e) => e.login);
+		expect(new Set(ran)).toEqual(new Set(['personal']));
+		const book = logbookLines(readLogbook(m.root, '1'), DEFAULT_SIGNAL_NAMES).join('\n');
+		expect(book).toMatch(
+			/Moved from the login work to the login personal: the login work is paused on Claude's five-hour usage limit until /
+		);
+		expect(book).toContain(', login personal');
+		// the state of each login, which stays on the person's machine
+		expect(view().pool.map((l) => [l.name, l.state])).toEqual([
+			['work', 'paused'],
+			['personal', 'free'],
+			['third', 'free']
+		]);
+		expect(readStatus(statusPath(m.root))?.pool?.map((l) => l.pause?.limit ?? null)).toEqual([
+			'usage',
+			null,
+			null
+		]);
+
+		const posted = JSON.stringify(github.calls);
+		expect(posted).toContain('repos/o/r/pulls');
+		const kept = join(m.base, 'case.md');
+		expect(await run(['diagnose', '1', '--offline', '--out', kept])).toBe(0);
+		const caseFile = readFileSync(kept, 'utf8');
+		expect(caseFile).toContain('login personal');
+		const ledger = readFileSync(ledgerPath(m.root), 'utf8');
+		for (const text of [posted, logbook(), book, caseFile, ledger])
+			expect(text).not.toMatch(PRIVATE);
+	});
+
 	it('goes on at once with a Session a limit cuts off on the next login, by its transcript’s path, in its worktree and its fix round too', async () => {
 		threeLogins();
 		// red until a second Session of the Ticket has added its line, so one fix round runs
@@ -322,8 +369,9 @@ describe('a run with a Login pool', () => {
 				`nightjar: the login work failed to authenticate, so this run skips it from now on. Sign it in again, and the next run you start uses it: ${signIn('work')}`
 			]);
 			expect(out).toContain(
-				'nightjar: a Session of the login work goes on with the login personal'
+				'nightjar: the login work is signed out; its Session goes on with the login personal'
 			);
+			expect(moves()).toEqual([['work', 'personal', 'signedOut']]);
 			expect(logbook()).not.toMatch(/thrownAway|sessionResumed/);
 			expect(existsSync(join(folder('work'), 'nightjar-pause.json'))).toBe(false);
 			expect(readStatus(statusPath(m.root))?.pool?.map((l) => [l.name, l.signedOut])).toEqual([
@@ -386,6 +434,47 @@ describe('a run with a Login pool', () => {
 			expect(out).toContain(`nightjar:   out: ${signIn('out')}`);
 			expectPrivate();
 		});
+	});
+
+	it('says a move between two Sessions on the terminal and in the Logbook, with the Usage reserve that made it', async () => {
+		threeLogins();
+		settings({ profiles: ['work', 'personal', 'third'], usageReserve: 20 });
+		await run(['1'], { FAKE_CLAUDE_WARNING: String(RESETS_AT) });
+		expect(moves()[0]).toEqual(['work', 'personal', 'reserve']);
+		expect(out.join('\n')).toMatch(
+			/the login work is paused on your Usage reserve of the five-hour window until .+; the work goes on from the login work to the login personal/
+		);
+		expect(out.join('\n').replace(out[0] ?? '', '')).not.toMatch(PRIVATE);
+	});
+
+	it('offers beside a Pause no login of the pool, one signed in again since the run started too', async () => {
+		threeLogins();
+		addProfile(m, 'third', 'signed out');
+		addProfile(m, 'spare', { email: 'ann@spare.example', organization: '' });
+		pool('work', 'third');
+		// the run has asked its pool by its first line
+		vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => {
+			if (out.length === 0)
+				addProfile(m, 'third', { email: 'ann@third.example', organization: '' });
+			out.push(a.join(' '));
+		});
+		expect(await run(['1'], { FAKE_CLAUDE_LIMIT: String(RESETS_AT) })).toBe(1);
+		const said = out.join('\n');
+		expect(said).toContain('--profile spare');
+		expect(said).not.toMatch(/--profile (work|third)/);
+		// the page shows the last run's pool, once no run goes, by the person's own list
+		expect(view().pool.map((l) => [l.name, l.state])).toEqual([
+			['work', 'paused'],
+			['third', 'free']
+		]);
+	});
+
+	it('is in no Logbook, ledger or status.json of a run without one', async () => {
+		expect(await run(['1'])).toBe(0);
+		expect(logbook()).not.toContain('loginMoved');
+		expect(readFileSync(ledgerPath(m.root), 'utf8')).not.toContain('"login"');
+		expect(readStatus(statusPath(m.root))).not.toHaveProperty('pool');
+		expect(view().pool).toEqual([]);
 	});
 
 	describe('and useOverage', () => {

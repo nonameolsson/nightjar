@@ -197,6 +197,7 @@ const BuildingSchema = z.looseObject({
 	round: z.number().nullable(),
 	rounds: z.number().nullable(),
 	session: z.string().nullable(),
+	login: optional(z.string()),
 	retry: optional(z.looseObject({ attempt: z.number(), of: z.number() })),
 	startedAt: z.string(),
 	featureStartedAt: optional(z.string()),
@@ -292,7 +293,17 @@ const StatusSchema: z.ZodType<Status> = z.looseObject({
 				name: z.string(),
 				paths: z.array(z.string()),
 				account: Account,
-				signedOut: optional(z.boolean())
+				signedOut: optional(z.boolean()),
+				fromStart: optional(z.boolean()),
+				pause: optional(
+					z
+						.looseObject({
+							limit: z.enum(['usage', 'reserve', 'overage']),
+							window: Window.nullable().catch(null),
+							until: z.iso.datetime()
+						})
+						.nullable()
+				)
 			})
 		)
 	),
@@ -399,6 +410,8 @@ export class StatusFile implements StatusReport {
 	private settings: SettingsInForce;
 	// the logins of the run's Login pool, by which of them it still uses now
 	private pool: readonly RunLoginAt[] | undefined;
+	// the login of the pool each Session of a busy Slot started on last, by the Session, with its Feature
+	private readonly logins = new Map<string, { readonly feature: string; readonly login: string }>();
 
 	constructor(
 		private readonly o: {
@@ -433,7 +446,8 @@ export class StatusFile implements StatusReport {
 		this.handedBack = last?.handedBack ?? [];
 		// the read leaves out a warning edited by hand into something else
 		// a reading of another login, or of none known, says nothing of this login's windows
-		const logins = o.pool?.flatMap((login) => login.paths) ?? [o.login];
+		const used = o.pool?.filter((login) => login.fromStart !== true);
+		const logins = used?.flatMap((login) => login.paths) ?? [o.login];
 		const ours = (w: LimitWarning) => o.login === undefined || logins.includes(w.login);
 		this.warnings = (last?.warnings ?? []).filter(ours);
 		const lastOverage = last?.spendingOverage ?? null;
@@ -504,11 +518,13 @@ export class StatusFile implements StatusReport {
 			case 'idle':
 				// idle comes only with every Slot empty
 				this.builds.clear();
+				this.logins.clear();
 				this.paused = null;
 				this.rest = doing;
 				break;
 			case 'off':
 				this.builds.clear();
+				this.logins.clear();
 				this.paused = null;
 				this.rest = doing;
 				// with no run going there is no Queue
@@ -520,8 +536,21 @@ export class StatusFile implements StatusReport {
 
 	// A Slot's work ended: its entry goes, and no other Slot's changes.
 	readonly finished = (feature: string) => {
+		for (const [session, on] of this.logins)
+			if (on.feature === feature) this.logins.delete(session);
 		if (this.builds.delete(feature)) this.write();
 	};
+
+	// A Session of the Feature's work started on a login of the run's Login pool, or goes on with another.
+	readonly sessionOn = (feature: string, session: string, login: string) => {
+		this.logins.set(session, { feature, login });
+		this.write();
+	};
+
+	private withLogin(build: Building): Building {
+		const on = build.session === null ? undefined : this.logins.get(build.session);
+		return on === undefined ? build : { ...build, login: on.login };
+	}
 
 	readonly happened = (event: Happened) => {
 		const seq = (this.recent.at(-1)?.seq ?? 0) + 1;
@@ -558,7 +587,7 @@ export class StatusFile implements StatusReport {
 		this.write();
 	};
 
-	// The run found a login of its Login pool signed out: `pool` is its logins as they stand now.
+	// A login of the run's Login pool was paused, is free again or was found signed out: `pool` is its logins as they stand now.
 	readonly poolRead = (pool: readonly RunLoginAt[]) => {
 		this.pool = pool;
 		this.write();
@@ -602,7 +631,13 @@ export class StatusFile implements StatusReport {
 		// a window that has reset no longer has a reading to warn by, nor one read five hours ago that gave no reset
 		this.warnings = this.warnings.filter((w) => readingStands(w, now));
 		if (this.overage !== null && !overageStands(this.overage, now)) this.overage = null;
-		const builds = [...this.builds.values()];
+		const builds = [...this.builds.values()].map((build) => this.withLogin(build));
+		// a login whose Pause has ended since it was read is free
+		const pool = this.pool?.map((login) =>
+			login.pause != null && Date.parse(login.pause.until) <= now.getTime()
+				? { ...login, pause: null }
+				: login
+		);
 		const oldest = builds[0];
 		let run: RunState = this.rest.kind;
 		if (this.paused !== null) run = 'paused';
@@ -629,7 +664,7 @@ export class StatusFile implements StatusReport {
 				? {}
 				: { tokenFingerprint: this.o.tokenFingerprint }),
 			...this.loginTag(),
-			...(this.pool === undefined ? {} : { pool: this.pool }),
+			...(pool === undefined ? {} : { pool }),
 			doing,
 			run,
 			builds,

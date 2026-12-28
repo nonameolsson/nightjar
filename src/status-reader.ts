@@ -26,7 +26,7 @@ import {
 } from './ledger.js';
 import type { Env } from './git.js';
 import { lastWeek, type Week, type WeekSource } from './last-week.js';
-import { pauseHeld, type LoginPause } from './login-pause.js';
+import { pauseHeld, poolStates, type LoginPause, type PoolLoginState } from './login-pause.js';
 import { everyLogbook } from './logbook-reader.js';
 import { retryingOf, type Retrying } from './passing-retry.js';
 import { stepsEndedIn, type StepEnded } from './step-standing.js';
@@ -107,6 +107,8 @@ export interface FactoryView {
 	readonly medianTicketMs?: number | null;
 	// the Pause the Claude login holds (docs/adr/0019), of the login a run that is going uses, else the person's own, and shared by every repo on the login; absent when there is none, it has reset, or a run is going that it does not hold (docs/adr/0075). On a Login pool it is the whole pool's, absent while one of its logins is free or may spend paid overage (docs/adr/0076)
 	readonly loginPause?: LoginPause;
+	// each login of the Login pool and what it is now, of the run that is going, else of the person's `profiles`; absent with no pool of several
+	readonly pool?: readonly PoolLoginState[];
 }
 
 export interface ReadOptions {
@@ -292,7 +294,9 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	const stopped = status !== null && !alive(status.pid);
 	const going = status !== null && !stopped && status.doing.kind !== 'off';
 	// a run that is going may be on another login than the person's own, as with --profile, and only a Pause that holds that run says anything of it
-	const loginPause = pauseHeld(status, going, options.env ?? process.env, now);
+	const env = options.env ?? process.env;
+	const loginPause = pauseHeld(status, going, env, now);
+	const pool = poolStates(status, going, env, now);
 	const folded = foldedOf(books, spent, status, stopped);
 	const retrying = new Map<ItemId, Retrying>();
 	for (const [feature, entries] of books) {
@@ -303,6 +307,7 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 		status,
 		builds,
 		...(loginPause === null ? {} : { loginPause }),
+		...(pool.length === 0 ? {} : { pool }),
 		...(retrying.size === 0 ? {} : { retrying }),
 		...(stoppedByPreflight.size === 0 ? {} : { preflightStopped: stoppedByPreflight }),
 		latest: latestBuilds(folded),

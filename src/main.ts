@@ -36,8 +36,9 @@ import type { Env } from './git.js';
 import type { MergedNightjarPull, NightjarDraft, OpenPull } from './code-host.js';
 import { fileLookedAt, mergesPass, type MergesPass } from './merges.js';
 import { fingerprinter } from './fingerprint.js';
-import { fileSpend, ledgerPath } from './ledger.js';
-import { fileLogbook } from './logbook.js';
+import { fileSpend, ledgerPath, loginOfSession } from './ledger.js';
+import { fileLogbook, noteFor } from './logbook.js';
+import { loginMoves, moveLine, type LoginStart } from './login-moves.js';
 import {
 	fileLoginPauses,
 	isLoginLimit,
@@ -53,6 +54,7 @@ import {
 	pooledSession,
 	readingsFrom,
 	runLogins,
+	shownPool,
 	signedOutLogins
 } from './pool-session.js';
 import { leasePorts, type PortLease } from './ports.js';
@@ -122,7 +124,6 @@ import {
 	type SettingsInForce,
 	type StartSettings
 } from './status.js';
-import type { RunLoginAt } from './status-shape.js';
 import { pidAlive } from './status-reader.js';
 import { FLEET_STOP, watchStops } from './stop-request.js';
 import type { ItemId } from './tracker.js';
@@ -467,7 +468,9 @@ async function runBuild(
 	// the run's own lines: into the block on a terminal, else printed as say prints them
 	const runSay = live?.say ?? say;
 	// the logins of the Login pool the Sessions may use; none on a run with no pool
-	const pool = runLogins(asked ?? [], runSay);
+	const pool = runLogins(asked ?? [], runSay, () => showPool());
+	// whether status.json shows the pool: one of a single login has nothing to choose between
+	const severalLogins = poolEntries(asked ?? []).length > 1;
 	// The lines to print whole once the block has stopped, which cuts a line said to its width; empty when there is no block.
 	const afterBlock: string[] = [];
 	// the logins of the pool a Session found signed out, which the run skips from then on
@@ -478,16 +481,13 @@ async function runBuild(
 			const lines = signedOutLines(asked ?? [], name, left, env);
 			for (const line of lines) runSay(line);
 			if (live !== null) afterBlock.push(...lines);
-			if (pool.length > 1) status.poolRead(shownPool());
+			showPool();
 		}
 	);
-	const shownPool = (): readonly RunLoginAt[] =>
-		pool.map(({ name, paths, account }) => ({
-			name,
-			paths,
-			account,
-			...(signedOut.has(name) ? { signedOut: true } : {})
-		}));
+	const poolNow = () => shownPool(asked ?? [], pool, signedOut.has, clock());
+	const showPool = () => {
+		if (severalLogins) status.poolRead(poolNow());
+	};
 	// the person's settings the run goes by: those it started with, and under --watch each change the person makes to the limits and the pace (docs/adr/0067)
 	const watching = args.mode === 'watch';
 	const settings = liveSettings({
@@ -543,7 +543,7 @@ async function runBuild(
 				...(ready.claudeAccount === null ? {} : { claudeAccount: ready.claudeAccount }),
 				...(owner?.kind === 'token' ? { tokenFingerprint: owner.fingerprint } : {}),
 				login: loginPath,
-				...(pool.length > 1 ? { pool: shownPool() } : {})
+				...(severalLogins ? { pool: poolNow() } : {})
 			})
 	);
 	// Each Slot claims its own block of ports when it takes work, as the factory.json of the repo the work runs in reserves it, and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
@@ -588,7 +588,8 @@ async function runBuild(
 		env: ready.env,
 		cwd: root,
 		account: ready.claudeAccount,
-		...(pool.length > 1 && asked !== null ? { pool: asked } : {}),
+		// also where one login of it is left to the run: signed in again, another is the pool's, not one to go on with by hand
+		...(asked === null ? {} : { pool: asked }),
 		now: clock,
 		how: { command: startAgain(), stopFirst: watching },
 		record: status.pausedOn
@@ -787,15 +788,45 @@ async function runBuild(
 	const spans = adapters.sibling !== undefined;
 	// the Features being built, so a fault that escapes every catch can still hand them back
 	const building = new Set<Named>();
+	// Hears the login each Session of one Slot's work starts on: status.json shows it, and a move is said and kept in the Feature's Logbook.
+	const followLogins = (work: RepoWork, feature: ItemId | null, say: Say) => {
+		const moved = loginMoves((session) => loginOfSession(ledgerPath(work.setup.root), session));
+		return (start: LoginStart) => {
+			const move = moved(start);
+			if (feature !== null) status.sessionOn(feature, start.session, start.login);
+			showPool();
+			if (move === null) return;
+			if (!start.said) say(moveLine(move, clock()));
+			if (feature === null) return;
+			const ticket = status.ticketOf(feature);
+			noteFor(
+				work.deps.logbook,
+				feature,
+				clock
+			)({
+				kind: 'loginMoved',
+				...move,
+				...(ticket === null ? {} : { ticket }),
+				session: start.session
+			});
+		};
+	};
 	// What one Slot's work in a repo runs on: its own say, the block of ports the Slot claimed, which its Sessions and commands see, and its own stop, which a Stop from the Fleet ends that Slot's work by and Ctrl-C ends every Slot's by.
 	const slotWork = (
 		work: RepoWork,
+		// null for an Exploration, which has no Logbook and no build in status.json
+		feature: ItemId | null,
 		say: Say,
 		portEnv: PortEnv | undefined,
 		signal: AbortSignal
 	): { deps: Deps; setup: Setup } => {
 		const deps = { ...work.deps, say, ...pausing() };
-		const own: Setup = { ...work.setup, signal, ...(portEnv === undefined ? {} : { portEnv }) };
+		const own: Setup = {
+			...work.setup,
+			signal,
+			...(portEnv === undefined ? {} : { portEnv }),
+			...(pool.length === 0 ? {} : { onLogin: followLogins(work, feature, say) })
+		};
 		return { deps: { ...deps, codingAgent: codingAgent(own, session) }, setup: own };
 	};
 	// A Stop from the Fleet (docs/adr/0021): each Slot's work has a stop of its own, by its Feature, which the page reaches through a request under the .factory/ of the repo the Build is in (src/stop-request.ts).
@@ -834,7 +865,7 @@ async function runBuild(
 		pullChecksPass(work.config.pullChecks, work.codeHost, (red, say, portEnv) => {
 			status.place(red.feature, work.root);
 			return inSlot(red.feature, (signal) => {
-				const slot = slotWork(work, say, portEnv, signal);
+				const slot = slotWork(work, red.feature, say, portEnv, signal);
 				return fixPullChecks(slot.deps, slot.setup, red);
 			});
 		})
@@ -843,7 +874,7 @@ async function runBuild(
 		conflictsPass(work.config.conflicts, work.codeHost, (conflicting, say, portEnv) => {
 			status.place(conflicting.feature, work.root);
 			return inSlot(conflicting.feature, (signal) => {
-				const slot = slotWork(work, say, portEnv, signal);
+				const slot = slotWork(work, conflicting.feature, say, portEnv, signal);
 				return fixConflicts(slot.deps, slot.setup, conflicting);
 			});
 		})
@@ -912,7 +943,7 @@ async function runBuild(
 				say(`${idMark(feature.id)} builds in ${work.name}`);
 			}
 			return await inSlot(feature.id, async (signal) => {
-				const slot = slotWork(work, say, portEnv, signal);
+				const slot = slotWork(work, feature.id, say, portEnv, signal);
 				const got = await buildFeature(slot.deps, slot.setup, feature.id, started);
 				// a Build a person stopped from the Fleet frees its Slot for the next Feature, as work that was never taken does
 				return got.kind === 'stopped' && signal.aborted && !stop.signal.aborted
@@ -1020,7 +1051,7 @@ async function runBuild(
 								{
 									// an Exploration runs in the Home repo, the one whose Tracker listed it
 									agent: codingAgent(
-										slotWork(repos.home, say, portEnv, stop.signal).setup,
+										slotWork(repos.home, null, say, portEnv, stop.signal).setup,
 										session
 									),
 									spend,

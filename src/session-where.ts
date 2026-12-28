@@ -36,6 +36,8 @@ export interface SessionWhere {
 	readonly model: string | null;
 	// the effort its latest ledger line names, `value` null where that line is older than the record; null where the ledger has no line for it yet
 	readonly effort: { readonly value: string | null } | null;
+	// the login of the run's Login pool it runs on now; null, or left out, once it has ended, as each ledger line names its own, and without a pool
+	readonly login?: string | null;
 	// the commit its Ticket built
 	readonly commit: string | null;
 	// the draft pull request its Feature has by then
@@ -189,6 +191,7 @@ export function sessionWhere(input: WhereInput): SessionWhere {
 		attempt,
 		model,
 		effort: run === undefined ? null : { value: run.effort ?? null },
+		login: slot?.login ?? null,
 		commit,
 		pullUrl: build?.pullUrl ?? null,
 		running,

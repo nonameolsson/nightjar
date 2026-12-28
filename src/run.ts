@@ -6,6 +6,7 @@ import { readBuilds, type BuildKind, type BuildState } from './builds.js';
 import { loadConfig, type Config } from './config.js';
 import { watchFactory } from './factory-watch.js';
 import type { LimitWarning } from './limit.js';
+import type { PoolLoginState } from './login-pause.js';
 import {
 	lifeOf,
 	loginPauseOfView,
@@ -51,6 +52,8 @@ export type { RecordedRepo } from './repo-record.js';
 export type { HandedReview, OpenIssue, ReviewRounds } from './status-shape.js';
 // The Claude account a run's Sessions bill (GLOSSARY.md: Claude account), on the view's `claudeAccount`. An email and an organization are the person's own: a client shows them on the person's machine only.
 export type { ClaudeAccount } from './status-shape.js';
+// One login of the Login pool and what it is now (GLOSSARY.md: Login pool), on the view's `pool`.
+export type { PoolLoginState } from './login-pause.js';
 // Every move a hand-back asks of a person, in order (GLOSSARY.md: Hand-back step): each with its Cause and what it points at, on a Build's `handBackSteps`.
 export type { HandBackStep, SteppedTripwire } from './status-shape.js';
 // The choices a person has when a Review still asks for changes, each with its label and the one line that says what it starts, in the order to list them for the Open issues (a Session's to fix, or a person's to settle).
@@ -114,6 +117,8 @@ export interface BusySlot {
 	readonly rounds: number | null;
 	// set while the Session is tried again after a Passing fault: its Try, of how many
 	readonly retry: { readonly attempt: number; readonly of: number } | null;
+	// the login of the run's Login pool the Session runs on, by its entry in the person's `profiles`; null on a run without a pool, before the Session has started, and in a file from before Nightjar wrote it
+	readonly login: string | null;
 	readonly sessionStartedAt: string;
 	// the last readable lines of the Session, oldest first
 	readonly tail: readonly string[];
@@ -218,6 +223,8 @@ export interface RunView {
 	readonly warnings: readonly LimitWarning[];
 	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; the login is the one a run that is going uses, else the person's own; null when it holds none, its reset has passed, or a run is going on another Claude account, which it does not hold (docs/adr/0075). On a Login pool it is the whole pool's, with each login's own in `logins`, and null while one of its logins is free or may spend paid overage (docs/adr/0076). A run that waits on it also shows it as `run`'s own Pause.
 	readonly loginPause: RunPause | null;
+	// the logins of the Login pool, in its order, each free, paused with its own Pause, or signed out (docs/adr/0076): the pool of the run that is going, else the person's `profiles`; empty with no pool of several, on a run on one login, and for a run from before Nightjar wrote it. An account in it is the person's own, as `claudeAccount` is
+	readonly pool: readonly PoolLoginState[];
 	// the Usage reserve the run keeps, in percent of each usage limit window (the person's `usageReserve`); null when it keeps none, and in a file from before Nightjar wrote it
 	readonly usageReserve: number | null;
 	// whether the person's `useOverage` lets the run spend past the plan into paid overage; false when it does not, and in a file from before Nightjar wrote it
@@ -376,6 +383,7 @@ function slotOf({ build, tail, costUsd }: BuildView): BusySlot {
 		round: build.round,
 		rounds: build.rounds,
 		retry: build.retry === undefined ? null : { attempt: build.retry.attempt, of: build.retry.of },
+		login: build.login ?? null,
 		sessionStartedAt: build.startedAt,
 		tail: [...tail],
 		featureCostUsd: costUsd
@@ -416,6 +424,7 @@ function project(
 		claudeAccount: status?.claudeAccount ?? null,
 		warnings: warningsOf(status?.warnings),
 		loginPause: loginPauseOfView(view),
+		pool: view.pool ?? [],
 		usageReserve: typeof status?.usageReserve === 'number' ? status.usageReserve : null,
 		useOverage: status?.useOverage === true,
 		// a run that has stopped spends nothing

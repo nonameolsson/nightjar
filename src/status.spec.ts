@@ -867,6 +867,48 @@ describe('StatusFile', () => {
 			expect(readStatus(path)).not.toHaveProperty('pool');
 		});
 
+		it('gives each login of the pool its Pause until that ends, and each running Session its login', () => {
+			const path = join(dir, 'status.json');
+			const account = { kind: 'unknown' } as const;
+			let now = at;
+			const status = new StatusFile({ path, spend, now: () => now, pid: 42, dailyUsd: 60 });
+			const until = new Date(at.getTime() + 3_600_000).toISOString();
+			const pause = { limit: 'usage', window: 'fiveHour', until } as const;
+			status.poolRead([
+				{ name: 'work', paths: ['/w'], account, pause },
+				{ name: 'home', paths: ['/h'], account, pause: null }
+			]);
+			const build = (feature: string, session: string) =>
+				status.doing({
+					kind: 'building',
+					feature,
+					ticket: null,
+					step: 'review',
+					round: null,
+					rounds: null,
+					session,
+					startedAt: at.toISOString()
+				});
+			build('1', 'a');
+			build('2', 'b');
+			status.sessionOn('1', 'a', 'work');
+			status.sessionOn('2', 'b', 'work');
+			status.sessionOn('1', 'a', 'home');
+			const read = () => readStatus(path);
+			expect(read()?.pool?.map((l) => l.pause)).toEqual([pause, null]);
+			expect(read()?.builds?.map((b) => b.login)).toEqual(['home', 'work']);
+			expect(read()?.doing).toMatchObject({ feature: '1', login: 'home' });
+			// a Session that has not started on a login names none
+			build('1', 'c');
+			expect(read()?.builds?.[0]).not.toHaveProperty('login');
+			status.finished('2');
+			build('2', 'b');
+			expect(read()?.builds?.[1]).not.toHaveProperty('login');
+			now = new Date(at.getTime() + 3_600_001);
+			status.unpaused();
+			expect(read()?.pool?.map((l) => l.pause)).toEqual([null, null]);
+		});
+
 		it('carries a warning to the next run, and drops it once its window has reset', () => {
 			const path = join(dir, 'status.json');
 			const resetsAt = (at.getTime() + 2 * 3_600_000) / 1000;

@@ -12,6 +12,7 @@ import {
 	type PauseWindow,
 	type WindowReading
 } from './limit.js';
+import type { LoginStart } from './login-moves.js';
 import { call } from './session-render.js';
 import { withoutSecrets } from './say.js';
 import type { Spend } from './spend.js';
@@ -49,6 +50,8 @@ export interface SessionRequest {
 	readonly useOverage?: boolean;
 	// called with the reading of each limit event that says the Session spends past the plan, when `useOverage` lets it
 	readonly onOverage?: (reading: LimitReading) => void;
+	// called on a Login pool as the Session starts on a login, again for each it goes on with
+	readonly onLogin?: (start: LoginStart) => void;
 }
 
 // Why a Session failed: `passing` may go away on its own, `budget` is its budget or time limit, `lasting` is anything else.
@@ -100,7 +103,8 @@ export type Settled =
 	// it never started: the day's spend reached the limit while it waited for room beside the Sessions running in other Slots, or a person stopped the run
 	| { readonly kind: 'day-over'; readonly why: string };
 
-export type SessionResult = Settled & { readonly sessionId: string };
+// `login`: the login of the run's Login pool it ran on last, by its entry; absent without a pool, and where it never started
+export type SessionResult = Settled & { readonly sessionId: string; readonly login?: string };
 
 export type Session = (req: SessionRequest) => Promise<SessionResult>;
 

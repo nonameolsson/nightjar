@@ -333,6 +333,14 @@ describe('decisionText', () => {
 				'Session resumed after the usage limit reset, its work as the Pause left it'
 			],
 			[
+				{ kind: 'loginMoved', from: 'work', to: 'home', why: 'signedOut' },
+				'Moved from the login work to the login home: the login work failed to authenticate'
+			],
+			[
+				{ kind: 'loginMoved', from: 'work', to: 'home', why: 'reserve', window: 'weekly' },
+				'Moved from the login work to the login home: the login work is paused on your Usage reserve of the weekly window'
+			],
+			[
 				{
 					kind: 'stepVerdict',
 					workflow: 'default',

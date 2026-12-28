@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { CAUSES } from './cause.js';
 import { STOP_CAUSES } from './fix-stop.js';
 import { handedBlockedShape, handedReviewShape, handedStepsShape } from './handed-review.js';
+import { MOVE_REASONS } from './login-moves.js';
 import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
 import { PROOF_VERDICTS } from './proof.js';
 import { SIGNALS } from './signals.js';
@@ -325,6 +326,15 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('paused'), why: z.string(), until: z.string().optional() }),
 	// the entry's Session, which Claude's usage limit cut off, goes on after the reset as the same piece of work: the Logbook's Pause stands between its two halves
 	z.object({ kind: z.literal('sessionResumed') }),
+	// the Feature's work moved on the person's Login pool as the entry's Session started, from the login `from` to `to`, each by its entry in the pool and never its account; `why` is what holds the login left (src/login-moves.ts), with its Pause's usage window and end where a Pause does
+	z.object({
+		kind: z.literal('loginMoved'),
+		from: z.string(),
+		to: z.string(),
+		why: z.enum(MOVE_REASONS),
+		window: z.enum(['fiveHour', 'weekly']).nullable().optional(),
+		until: z.string().optional()
+	}),
 	// a Feedback round of the Session in the entry: the Feedback ids it answered, and those it left with the reason for each
 	z.object({
 		kind: z.literal('feedbackRound'),

@@ -22,6 +22,7 @@ type RepoStatus = StatusReport & {
 	readonly settingsRead?: (settings: SettingsInForce) => void;
 	readonly poolRead?: (pool: readonly RunLoginAt[]) => void;
 	readonly pausedOn?: (whose: PauseAccount) => void;
+	readonly sessionOn?: (feature: ItemId, session: string, login: string) => void;
 };
 
 export class RunStatus implements StatusReport {
@@ -34,6 +35,8 @@ export class RunStatus implements StatusReport {
 	// whose limit that state is Paused on, for the same
 	private whose: PauseAccount | null = null;
 	private moved: string | null = null;
+	// the Ticket each busy Slot works on, by its Feature; none while it works on the Feature as a whole
+	private readonly tickets = new Map<ItemId, ItemId>();
 	private readonly home: RepoStatus;
 
 	constructor(
@@ -64,6 +67,8 @@ export class RunStatus implements StatusReport {
 
 	readonly doing = (doing: Doing) => {
 		if (doing.kind === 'building') {
+			if (doing.ticket === null) this.tickets.delete(doing.feature);
+			else this.tickets.set(doing.feature, doing.ticket);
 			this.of(doing.feature).doing(doing);
 			return;
 		}
@@ -72,7 +77,17 @@ export class RunStatus implements StatusReport {
 		for (const file of this.files.values()) file.doing(doing);
 	};
 
-	readonly finished = (feature: ItemId) => this.of(feature).finished(feature);
+	readonly finished = (feature: ItemId) => {
+		this.tickets.delete(feature);
+		this.of(feature).finished(feature);
+	};
+
+	// The Ticket the Feature's Slot works on now; null while it works on the Feature as a whole, or on nothing.
+	readonly ticketOf = (feature: ItemId): ItemId | null => this.tickets.get(feature) ?? null;
+
+	// A Session of the Feature's work started on a login of the run's Login pool, which the status of the repo it is in shows.
+	readonly sessionOn = (feature: ItemId, session: string, login: string) =>
+		this.of(feature).sessionOn?.(feature, session, login);
 
 	readonly happened = (event: Happened) =>
 		('feature' in event ? this.of(event.feature) : this.home).happened(event);

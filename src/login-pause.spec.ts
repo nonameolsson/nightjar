@@ -19,6 +19,7 @@ import {
 	poolPause,
 	poolPauses,
 	readLoginPause,
+	poolStates,
 	readPausedLogins,
 	readerPausePaths,
 	reservePauseOf,
@@ -264,6 +265,43 @@ describe('the logins a reader looks at', () => {
 		expect(pauseHeld({ login: path('work'), useOverage: true }, true, env, now)?.limit).toBe(
 			'overage'
 		);
+	});
+
+	it('leave out one that was signed out as the run started, and are the run’s one login where no other is left', () => {
+		const { env, path, pool } = setUp();
+		fileLoginPauses(path('home'), pauseOwner(bo, null)).write(pause(90), now);
+		const [work, home] = pool.map((l) =>
+			l.name === 'work' ? { ...l, signedOut: true, fromStart: true } : l
+		);
+		if (work === undefined || home === undefined) throw new Error('the pool has two logins');
+		const run = { pool: [work, home], login: path('home'), claudeAccount: bo };
+		const held = readPausedLogins(pausedLogins(run, true, env), now);
+		// as the run itself is paused: on that login alone, with no list
+		expect(held?.until).toBe(later(90).toISOString());
+		expect(held?.logins).toBeUndefined();
+		expect(poolStates(run, true, env, now).map((l) => l.state)).toEqual(['signedOut', 'paused']);
+	});
+
+	it('are the person’s own pool, each with what it is, once no run goes', () => {
+		const { env, path, pool } = setUp();
+		fileLoginPauses(path('home'), pauseOwner(bo, null)).write(pause(90), now);
+		const skips = pool.map((l) => (l.name === 'work' ? { ...l, signedOut: true } : l));
+		const states = poolStates({ pool: skips }, false, env, now);
+		expect(states.map((l) => [l.name, l.state, l.account])).toEqual([
+			['work', 'free', ann],
+			['again', 'free', null],
+			['home', 'paused', bo]
+		]);
+		expect(states[2]?.pause).toEqual({
+			name: 'home',
+			limit: pause(90).limit,
+			window: pause(90).window,
+			until: later(90).toISOString()
+		});
+		// a run with --profile has no pool, whatever the person's config says, nor has a person with one login
+		expect(poolStates({ login: path('work') }, true, env, now)).toEqual([]);
+		writeFileSync(join(env.HOME, 'nightjar', 'config.json'), '{ "profile": "work" }');
+		expect(poolStates({ pool }, false, env, now)).toEqual([]);
 	});
 
 	it('are each entry of `profiles` when no run says otherwise', () => {

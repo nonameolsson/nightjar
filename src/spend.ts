@@ -28,19 +28,22 @@ export interface ModelUsage {
 	readonly costUsd: number;
 }
 
-// The `models`, `refused` and `effort` a ledger line gets from a Session's outcome, each only when the Session had it.
+// The `models`, `refused`, `effort` and `login` a ledger line gets from a Session's outcome, each only when the Session had it.
 export const sessionFactsOf = (from: {
 	readonly models?: readonly ModelUsage[] | undefined;
 	readonly refused?: readonly string[] | undefined;
 	readonly effort?: string | undefined;
+	readonly login?: string | undefined;
 }): {
 	readonly models?: readonly ModelUsage[];
 	readonly refused?: readonly string[];
 	readonly effort?: string;
+	readonly login?: string;
 } => ({
 	...(from.models === undefined ? {} : { models: from.models }),
 	...(from.refused === undefined ? {} : { refused: from.refused }),
-	...(from.effort === undefined ? {} : { effort: from.effort })
+	...(from.effort === undefined ? {} : { effort: from.effort }),
+	...(from.login === undefined ? {} : { login: from.login })
 });
 
 // How a Session ended, as the ledger records it beside the outcome's words (docs/adr/0030), so no reader has to match them: `done` is any end that is none of the others (built, a verdict, a round that fixed, a proposal); `questions` a Session that asked instead of building; `gaveUp` a fix or a merge that gave up or was blocked.
@@ -102,6 +105,8 @@ export interface Entry {
 	readonly refused?: readonly string[];
 	// the effort it was started with, or `default` when none was named; older lines lack it
 	readonly effort?: string;
+	// the login of the person's Login pool it ran on last, by its entry there and never its account; absent without a pool, and in older lines
+	readonly login?: string;
 	// what a Preflight answered, when it gave an answer; absent for one that gave none and for every other kind
 	readonly answer?: PreflightAnswer['answer'];
 	// the Review's axis, on a Review's line; older lines lack it

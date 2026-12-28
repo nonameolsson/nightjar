@@ -450,6 +450,7 @@
 		"when-the-logbook-is-not-enough",
 		"when-the-record-has-gaps",
 		"where-a-build-ended",
+		"which-login-a-session-ran-on",
 		"while-a-build-runs"
 	],
 	"many-repos": [
@@ -695,6 +696,7 @@
 		"pausewindow",
 		"pausewords",
 		"pausework",
+		"poolloginstate",
 		"readrepos",
 		"readrun",
 		"recordedrepo",
@@ -1080,6 +1082,7 @@
 		"go-on-with-another-account",
 		"keep-the-login",
 		"run-unattended",
+		"see-which-login-a-session-runs-on",
 		"use-more-than-one-claude-login",
 		"what-to-know-about-the-pool",
 		"when-a-login-is-signed-out",

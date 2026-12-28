@@ -6,6 +6,7 @@ import { ConfigError } from './config.js';
 import type { Env } from './git.js';
 import type { ChoiceQuestion, Feedback } from './code-host.js';
 import { DAILY_LIMIT, isoOf, pauseWords, type LimitFacts, type LimitReading } from './limit.js';
+import type { LoginStart } from './login-moves.js';
 import {
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
@@ -146,6 +147,8 @@ export interface AgentSetup {
 	readonly useOverage?: boolean;
 	// told each reading of spending past the plan a Session reads, for the status file
 	readonly onOverage?: (reading: LimitReading) => void;
+	// told the login of the Login pool each Session starts on
+	readonly onLogin?: (start: LoginStart) => void;
 }
 
 // What every session and command of the run sees: the machine's environment and the reserved ports.
@@ -440,12 +443,13 @@ export const pauseFacts = (pause: {
 	...(pause.signedOut === true ? { signedOut: true as const } : {})
 });
 
-// `models`: what each model did in the Session, when it reported that; `refused`: each tool call its settings refused, when any was
+// `models`: what each model did in the Session, when it reported that; `refused`: each tool call its settings refused, when any was; `login`: the login of the Login pool it ran on
 type Outcome<T> = (T | Ended) & {
 	readonly sessionId: string;
 	readonly costUsd: number;
 	readonly models?: readonly ModelUsage[];
 	readonly refused?: readonly string[];
+	readonly login?: string;
 };
 
 export type BuildOutcome = Outcome<
@@ -660,6 +664,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			...(setup.onLimit === undefined ? {} : { onLimit: setup.onLimit }),
 			...(setup.useOverage === true ? { useOverage: true } : {}),
 			...(setup.onOverage === undefined ? {} : { onOverage: setup.onOverage }),
+			...(setup.onLogin === undefined ? {} : { onLogin: setup.onLogin }),
 			...over,
 			...cut
 		};
@@ -675,7 +680,10 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		const ended = {
 			sessionId: result.sessionId,
 			costUsd: 'costUsd' in result ? result.costUsd : 0,
-			...(result.kind === 'done' || result.kind === 'stopped' ? sessionFactsOf(result) : {})
+			// a Session that a limit or a failed login ended has no facts of its own but the login it ran on
+			...sessionFactsOf(
+				result.kind === 'done' || result.kind === 'stopped' ? result : { login: result.login }
+			)
 		};
 		if (setup.signal?.aborted === true) return { kind: 'aborted', ...ended };
 		if (result.kind === 'day-over') {

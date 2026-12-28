@@ -141,6 +141,22 @@ The line for the check on your base branch, a *Base run*, says how long that too
 
 Builds from before Nightjar logged this show no such lines.
 
+## Which login a Session ran on
+
+With a [Login pool](unattended.md#use-more-than-one-claude-login), each Session in the Logbook names the login it ran on. When the work moves to another login, an entry gives both logins and the reason:
+
+```text
+Ticket #43: Moved from the login work to the login default: the login work is paused on Claude's five-hour usage limit until 14:05
+```
+
+The reason is one of these:
+
+- a limit the login is paused on: Claude's usage limit, your [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself) or [paid overage](limits.md#paid-overage-past-your-plan);
+- the login failed to authenticate;
+- a login earlier in your list is free again.
+
+A login is named only as you wrote it in `profiles`, never by its email or organization. A Logbook from before Nightjar recorded this, or from a run without a pool, names no login.
+
 ## On a terminal: `nightjar logbook`
 
 Run it from anywhere in the repo. It reads `.factory/` only, so it needs no login.
@@ -187,7 +203,7 @@ On the page, the sentence links to that tool call. It is also on the Fleet and i
 
 Click a Session in the Logbook to open its page, `/sessions/<id>`. It shows the Session's [Transcript](learn/watching.md#the-transcript-what-the-agent-did): what the Coding agent said, then a line for each tool call it made.
 
-- **The header** says what the Session was, how it ended, its cost, model and branch. A running Session says how long it has run, and shows **Stuck** once it has written nothing for a while ([`stuckMinutes`](settings.md#every-key)).
+- **The header** says what the Session was, how it ended, its cost, model and branch. With a [Login pool](unattended.md#use-more-than-one-claude-login) it names the login too. A running Session says how long it has run, and shows **Stuck** once it has written nothing for a while ([`stuckMinutes`](settings.md#every-key)).
 - **Context**, above the timeline, shows the prompt the Session was given and the tools it was allowed. Read it to tell a bad instruction from a bad tool call.
 - **Results**, under the timeline, shows what the check said of the Session's work.
 

@@ -2,7 +2,7 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { builtOn, fileSpend, readEntries, record, spends } from './ledger.js';
+import { builtOn, fileSpend, loginOfSession, readEntries, record, spends } from './ledger.js';
 import type { Entry } from './spend.js';
 
 let dir: string;
@@ -221,6 +221,24 @@ describe('fileSpend', () => {
 		expect(withEffort).toEqual(high);
 		expect(malformed?.effort).toBeUndefined();
 		expect(malformed?.costUsd).toBe(1);
+	});
+
+	it('reads back a line with its login, an older one as without, and says the login a Session ran on last', () => {
+		const path = join(dir, 'runs.jsonl');
+		const morning = new Date(2026, 9, 30, 8, 0);
+		const older = { ...entry(morning, 1), session: 'older' };
+		record(path, older);
+		record(path, { ...entry(morning, 2), session: 'a', login: 'work' });
+		record(path, { ...entry(morning, 2), session: 'a', login: 'home' });
+		record(path, { ...entry(morning, 2), session: 'a' });
+		appendFileSync(path, `${JSON.stringify({ ...older, login: 3 })}\n`);
+		const read = readEntries(path);
+		expect(read[0]).toEqual(older);
+		expect(read[1]?.login).toBe('work');
+		expect(read[4]?.login).toBeUndefined();
+		expect(read[4]?.costUsd).toBe(1);
+		expect(loginOfSession(path, 'a')).toBe('home');
+		expect(loginOfSession(path, 'older')).toBeNull();
 	});
 
 	it('counts a line written when ids were numbers', () => {

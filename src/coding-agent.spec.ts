@@ -2509,6 +2509,34 @@ const kinds: [string, Call, string][] = [
 	["a Review round's fix round", (agent) => agent.fix(fixRequest({ kind: 'reviewRound' })), 's-1']
 ];
 
+describe('the login of the pool a Session runs on', () => {
+	const onHome = (settled: Settled): Session => {
+		const { session } = fakeSession(settled);
+		return async (req) => ({ ...(await session(req)), login: 'home' });
+	};
+
+	it('is told to the listener of the run as the Session starts', async () => {
+		const { sent, session } = fakeSession(done({}));
+		const onLogin = () => undefined;
+		await codingAgent({ ...SETUP, onLogin }, session).build(buildRequest());
+		expect(sent[0]?.onLogin).toBe(onLogin);
+	});
+
+	it.each<[string, Settled]>([
+		['its answer', done({ outcome: 'built', summary: 'Shared it.' })],
+		['a Pause', { kind: 'rate-limited', resetsAt: null, limit: 'usage', window: null, fill: null }]
+	])('comes with %s', async (_name, settled) => {
+		const agent = codingAgent(SETUP, onHome(settled));
+		expect(await agent.build(buildRequest())).toMatchObject({ login: 'home' });
+	});
+
+	it('is left out where there is no pool', async () => {
+		const { session } = fakeSession(done({ outcome: 'built', summary: 'Shared it.' }));
+		const got = await codingAgent(SETUP, session).build(buildRequest());
+		expect(got).not.toHaveProperty('login');
+	});
+});
+
 describe('a round that resumes a Session another login of the pool started', () => {
 	let home: string;
 	beforeEach(() => {

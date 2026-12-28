@@ -247,6 +247,19 @@ describe('nightjar logbook FEATURE', () => {
 		]);
 	});
 
+	it('names the login of the Login pool each Session ran on, and nothing for a line without one', async () => {
+		record(ledgerPath(dir), ran(4, { login: 'work' }));
+		record(ledgerPath(dir), ran(6, { step: 'fix', outcome: 'round 1' }));
+		expect(await runNightjar(['logbook', '1'], host(dir))).toBe(0);
+		const said = untimed(out.join('\n')).split('\n');
+		expect(said).toContain(
+			'<time>  Session session-1: build, Ticket #2, built, $3.00, 1m 02s, login work'
+		);
+		expect(said).toContain(
+			'<time>  Session session-1: fix round, Ticket #2, round 1, $3.00, 1m 02s'
+		);
+	});
+
 	it('says a Feature built before the Logbook existed shows its Sessions only', async () => {
 		record(ledgerPath(dir), ran(4, {}));
 		expect(await runNightjar(['logbook', '1'], host(dir))).toBe(0);

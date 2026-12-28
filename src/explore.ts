@@ -292,6 +292,7 @@ export async function exploreIssue(d: ExploreDeps, id: ItemId): Promise<ExploreE
 				costUsd: got.costUsd,
 				...line,
 				...(got.models === undefined ? {} : { models: got.models }),
+				...(got.login === undefined ? {} : { login: got.login }),
 				durationMs: Math.max(0, end.getTime() - start.getTime())
 			});
 			reason = said;

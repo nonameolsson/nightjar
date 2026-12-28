@@ -126,7 +126,9 @@ export function pausedLogins(
 	going: boolean,
 	env: Env
 ): readonly LoginFiles[] {
-	const pool = (status?.pool ?? []).map(({ name, paths, account, signedOut }) => ({
+	// a login that was signed out as the run started was never the run's; with one other left, the run is on that one login
+	const had = (status?.pool ?? []).filter((login) => login.fromStart !== true);
+	const pool = (had.length > 1 ? had : []).map(({ name, paths, account, signedOut }) => ({
 		name,
 		paths,
 		owner: pauseOwner(account, null),
@@ -184,6 +186,42 @@ export const pauseHeld = (
 		now,
 		going && status !== null ? status.useOverage === true : readerUseOverage(env)
 	);
+
+// One login of a Login pool as a page or a client shows it: its entry in the person's `profiles`, its account (null where nothing says whose it is) and what it is now: `free`, `paused` with its own Pause, or `signedOut` where the run that is going found it so.
+export interface PoolLoginState {
+	readonly name: string;
+	readonly account: ClaudeAccount | null;
+	readonly state: 'free' | 'paused' | 'signedOut';
+	// its Pause: the limit, its usage window where known, and when it ends (an ISO time); null for a login that holds none, and for one that is signed out
+	readonly pause: PausedLogin | null;
+}
+
+// The Login pool `status` tells of, each login as it stands at `now` by the file its Pause is kept in: a run's own pool while it is `going`, else the person's `profiles`. Empty with no pool, on a run on one login, and for a file from before Nightjar wrote the pool. With none going, whether a login is signed in is not known; its account is the one the last run found.
+export function poolStates(
+	status: StatusLogins | null,
+	going: boolean,
+	env: Env,
+	now: Date
+): readonly PoolLoginState[] {
+	const ran = status?.pool ?? [];
+	const own = going ? [] : readerLogins(env);
+	const logins = going
+		? ran.map((login) => ({ ...login, owner: pauseOwner(login.account, null) }))
+		: own.length < 2
+			? []
+			: own.map((login) => {
+					const known = ran.find((one) => one.name === login.name);
+					if (known === undefined) return { ...login, account: null };
+					return { ...login, paths: known.paths, account: known.account, signedOut: false };
+				});
+	return logins.map(({ name, paths, owner, account, signedOut }) => {
+		if (signedOut === true) return { name, account, state: 'signedOut', pause: null };
+		const held = sharedLoginPauses(paths.map((path) => fileLoginPauses(path, owner))).read(now);
+		if (held === null) return { name, account, state: 'free', pause: null };
+		const { limit, window, until } = held;
+		return { name, account, state: 'paused', pause: { name, limit, window, until } };
+	});
+}
 
 // Whether a Pause's limit is a login's, not the repo's Daily limit or no limit at all.
 export const isLoginLimit = (value: unknown): value is LoginLimit =>

@@ -113,7 +113,7 @@ export function pauseTeller(o: {
 	readonly env: Env;
 	readonly cwd: string;
 	readonly account: ClaudeAccount | null;
-	// the logins of the run's Login pool, where it is on several: none of them is another account to go on with
+	// the logins of the run's Login pool, a signed-out one too: none of them is another account to go on with
 	readonly pool?: readonly { readonly folder: string; readonly account: ClaudeAccount }[];
 	readonly now: () => Date;
 	readonly how: HowToStart;

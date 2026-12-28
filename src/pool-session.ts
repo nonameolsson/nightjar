@@ -14,11 +14,12 @@ import {
 	type LoginPause,
 	type LoginPauses
 } from './login-pause.js';
-import type { PoolLogin } from './login-pool.js';
+import type { HeldLogin } from './login-moves.js';
+import { poolEntries, type PoolLogin } from './login-pool.js';
 import { MOVED_PROMPT, SIGNED_OUT_PROMPT } from './prompt.js';
 import { why } from './say.js';
 import type { Session, SessionRequest, SessionResult } from './session.js';
-import type { ClaudeAccount } from './status-shape.js';
+import type { ClaudeAccount, RunLoginAt } from './status-shape.js';
 
 // One login of the pool as a run uses it. Entries signed in to one account are one login, the first of them.
 export interface RunLogin {
@@ -31,7 +32,12 @@ export interface RunLogin {
 }
 
 // A login's store on a pool. It remembers a Pause whose file could not be written, which holds the login for this run all the same, so no Session is sent to it again and again. And on a pool of `several`, of a Pause on the Usage reserve and one on paid overage it keeps the reserve's, whichever came first, so a login past the person's reserve is never picked to spend overage.
-function poolStore(store: LoginPauses, several: boolean, say: (line: string) => void): LoginPauses {
+function poolStore(
+	store: LoginPauses,
+	several: boolean,
+	say: (line: string) => void,
+	changed: () => void
+): LoginPauses {
 	let own: LoginPause | null = null;
 	const read = (now: Date) =>
 		own !== null && Date.parse(own.until) > now.getTime() ? own : store.read(now);
@@ -49,27 +55,59 @@ function poolStore(store: LoginPauses, several: boolean, say: (line: string) => 
 				own = pause;
 				say(`could not store the pause for the Claude login's other runs: ${why(error)}`);
 			}
+			changed();
 		},
 		forget: (now) => store.forget(now),
 		lift: (now, limit) => {
 			if (own?.limit === limit) own = null;
 			store.lift(now, limit);
+			changed();
 		}
 	};
 }
 
-// The logins of `pool` a run can use, in its order: each signed-in entry, one for those on one account.
+// The logins of `pool` a run can use, in its order: each signed-in entry, one for those on one account. `changed` hears that a login may have been paused or freed.
 export function runLogins(
 	pool: readonly PoolLogin[],
-	say: (line: string) => void
+	say: (line: string) => void,
+	changed: () => void = () => undefined
 ): readonly RunLogin[] {
 	const usable = pool.filter((login) => login.signedOut === null && login.sameAs === null);
-	return usable.map(({ name, env, account }) => {
-		const again = pool.filter((login) => login.sameAs === name);
-		const paths = [env, ...again.map((login) => login.env)].map((of) => loginPausePath(of));
+	return usable.map((login) => {
+		const { name, account } = login;
+		const paths = pausePathsOf(pool, login);
 		const owner = pauseOwner(account, null);
 		const store = sharedLoginPauses(paths.map((path) => fileLoginPauses(path, owner)));
-		return { name, account, paths, pauses: poolStore(store, usable.length > 1, say) };
+		return { name, account, paths, pauses: poolStore(store, usable.length > 1, say, changed) };
+	});
+}
+
+// The files a login's Pause is kept in: its own, then those of the entries on the same account.
+const pausePathsOf = (pool: readonly PoolLogin[], login: PoolLogin): readonly string[] =>
+	[login, ...pool.filter((one) => one.sameAs === login.name)].map((one) => loginPausePath(one.env));
+
+// The whole pool as status.json shows it, in its order, one for those on one account: each entry with its Pause at `now` or that it is free, and one that is signed out, from the start or since.
+export function shownPool(
+	pool: readonly PoolLogin[],
+	logins: readonly RunLogin[],
+	signedOut: (name: string) => boolean,
+	now: Date
+): readonly RunLoginAt[] {
+	return poolEntries(pool).map((entry): RunLoginAt => {
+		const { name, account } = entry;
+		const own = logins.find((login) => login.name === name);
+		if (own === undefined) {
+			const paths = pausePathsOf(pool, entry);
+			return { name, paths, account, signedOut: true, fromStart: true };
+		}
+		const held = own.pauses.read(now);
+		return {
+			name,
+			paths: own.paths,
+			account,
+			...(signedOut(name) ? { signedOut: true } : {}),
+			pause: held === null ? null : { limit: held.limit, window: held.window, until: held.until }
+		};
 	});
 }
 
@@ -122,12 +160,16 @@ export function signedOutLogins(
 // `run` on the only login of a Login pool the run can use: once it is signed out, so is the pool.
 export function onlyLogin(run: Session, login: RunLogin, signedOut: SignedOutLogins): Session {
 	return async (req) => {
-		const got = await run(req);
+		req.onLogin?.({ session: idOf(req), login: login.name, held: [], said: false });
+		const got = { ...(await run(req)), login: login.name };
 		if (got.kind !== 'signed-out') return got;
 		signedOut.skip(login.name);
 		return { ...got, logins: signedOut.entries };
 	};
 }
+
+// The id a request's Session goes by: the one it resumes, else its new one.
+const idOf = (req: SessionRequest) => req.resume ?? req.sessionId;
 
 export interface PoolOptions {
 	readonly signedOut: SignedOutLogins;
@@ -240,21 +282,31 @@ export function pooledSession(
 				signedOut: o.signedOut.has(login.name)
 			}));
 			const useOverage = o.useOverage();
-			const id = next.resume ?? next.sessionId;
+			const id = idOf(next);
 			const held = poolPause(read, useOverage);
 			if (held !== null) {
 				const cutOff = cut?.by.kind === 'signed-out' && o.resumable(id);
-				return allPaused(held, limited, id, cutOff);
+				const ended = allPaused(held, limited, id, cutOff);
+				return cut === null ? ended : { ...ended, login: cut.login.name };
 			}
 			const picked = pickLogin(read, useOverage);
 			const on = picked === null ? undefined : logins[picked.index];
 			// with none paused and none to pick, every login is signed out
-			if (picked === null || on === undefined)
-				return { kind: 'signed-out', logins: o.signedOut.entries, sessionId: id };
+			if (picked === null || on === undefined) {
+				const last = cut === null ? {} : { login: cut.login.name };
+				return { kind: 'signed-out', logins: o.signedOut.entries, sessionId: id, ...last };
+			}
 			const { login, session } = on;
 			if (cut !== null) o.say(movedWords(cut, { login, ...picked }, next, now));
+			req.onLogin?.({
+				session: id,
+				login: login.name,
+				held: read.flatMap(heldLogin).filter((one) => one.name !== login.name),
+				said: cut !== null
+			});
 			const env = profileEnv(login.name, req.env);
-			const got = await started(session, { ...next, env }, picked.spends);
+			const ended = await started(session, { ...next, env }, picked.spends);
+			const got = { ...ended, login: login.name };
 			if (got.kind !== 'rate-limited' && got.kind !== 'signed-out') return got;
 			const at = o.now();
 			if (got.kind === 'signed-out') o.signedOut.skip(login.name);
@@ -270,6 +322,18 @@ export function pooledSession(
 	};
 }
 
+// Why a Session cannot start on a login now; nothing for a free one.
+function heldLogin(read: {
+	readonly name: string;
+	readonly pause: LoginPause | null;
+	readonly signedOut: boolean;
+}): HeldLogin[] {
+	const { name, pause, signedOut } = read;
+	if (signedOut) return [{ name, why: 'signedOut' }];
+	if (pause === null) return [];
+	return [{ name, why: pause.limit, window: pause.window, until: pause.until }];
+}
+
 function movedWords(
 	cut: { readonly by: Limited | SignedOut; readonly login: RunLogin },
 	to: { readonly login: RunLogin; readonly spends: boolean },
@@ -278,8 +342,9 @@ function movedWords(
 ): string {
 	const from = cut.login;
 	const goesOn = goesWords(to, next);
-	// that the login is signed out was said once, as the run began to skip it
-	if (cut.by.kind === 'signed-out') return `a Session of the login ${from.name} ${goesOn}`;
+	// how to sign it in again was said once, as the run began to skip it
+	if (cut.by.kind === 'signed-out')
+		return `the login ${from.name} is signed out; its Session ${goesOn}`;
 	const held = from.pauses.read(now);
 	const paused =
 		held === null

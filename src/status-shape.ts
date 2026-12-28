@@ -1,6 +1,6 @@
 // The shape of .factory/status.json, defined once for the writer and the plugin; types only, so the plugin can import it.
 
-import type { LimitWarning, PauseData } from './limit.js';
+import type { LimitWarning, PauseData, PausedLogin } from './limit.js';
 
 // Why a Feature was handed to a person (GLOSSARY.md: Cause); `cause.ts` holds the list and each one's words.
 export type Cause =
@@ -102,6 +102,8 @@ export interface Building {
 	readonly round: number | null;
 	readonly rounds: number | null;
 	readonly session: string | null;
+	// the login of the run's Login pool that Session runs on, by its entry in the pool; absent without a pool, before the Session starts and in older files
+	readonly login?: string;
 	// set while a Session is tried again after a Passing fault: its Try, of how many
 	readonly retry?: { readonly attempt: number; readonly of: number };
 	// when the step began
@@ -311,6 +313,10 @@ export interface RunLoginAt {
 	readonly account: ClaudeAccount;
 	// true once a Session of the run found it signed out: the run starts no more Sessions on it, and its Pause no longer counts
 	readonly signedOut?: boolean;
+	// true on a login that was signed out as the run started, so the run never had it: its Pause says nothing of the run's
+	readonly fromStart?: boolean;
+	// the Pause that holds it: the limit, its usage window where known, and when it ends (an ISO time); null while it is free, and absent in older files
+	readonly pause?: Pick<PausedLogin, 'limit' | 'window' | 'until'> | null;
 }
 
 // The command-line flags a run was started with that win over Your settings (docs/adr/0067), each by the flag's name
@@ -339,7 +345,7 @@ export interface Status {
 	readonly tokenFingerprint?: string;
 	// the Claude login the run's Sessions use, by the path of the file its Pause is kept in, which `--profile` picks: a reader of a run that is going reads the login's Pause there, not in the person's own login (docs/adr/0075); absent in older files
 	readonly login?: string;
-	// the logins of the Login pool the run's Sessions may use, in the pool's order (docs/adr/0076): written by a run on several, and absent on any other and in older files. It names accounts, so it stays on the person's machine as `claudeAccount` does.
+	// the logins of the run's Login pool, in the pool's order, each with its Pause or that it is free (docs/adr/0076): written by a run on a pool of several, and absent on any other and in older files. It names accounts, so it stays on the person's machine as `claudeAccount` does.
 	readonly pool?: readonly RunLoginAt[];
 	readonly at: string;
 	readonly pid: number;

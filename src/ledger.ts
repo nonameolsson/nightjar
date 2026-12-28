@@ -59,6 +59,8 @@ const EntrySchema = z.looseObject({
 	refused: z.array(z.string()).optional().catch(undefined),
 	// the effort the session was started with; absent in older lines, and one not a string is read as absent, so the line still counts
 	effort: z.string().optional().catch(undefined),
+	// the login of the Login pool it ran on; absent without a pool and in older lines, and one not a string is read as absent, so the line still counts
+	login: z.string().optional().catch(undefined),
 	// a Preflight's answer; a word not known is read as absent, so the line still counts
 	answer: z.enum(PREFLIGHT_ANSWERS).optional().catch(undefined),
 	// a Review's axis; older lines lack it, and an axis not known is read as absent, so the line still counts
@@ -102,6 +104,10 @@ export function readEntries(path: string): readonly Entry[] {
 		return [];
 	}
 }
+
+// The login of the Login pool the Session ran on last, as its latest line that names one says; null when none does.
+export const loginOfSession = (path: string, session: string): string | null =>
+	readEntries(path).findLast((e) => e.session === session && e.login !== undefined)?.login ?? null;
 
 function parseEntries(text: string): Entry[] {
 	const entries: Entry[] = [];

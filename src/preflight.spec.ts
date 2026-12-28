@@ -110,6 +110,13 @@ describe('the Preflight', () => {
 		expect(b.reverts).toEqual([]);
 	});
 
+	it('logs the login of the pool its Session ran on', async () => {
+		const answer = answering({ answer: 'buildable' });
+		const { b, ctx } = bench((req) => ({ ...answer(req), login: 'home' }));
+		await preflight(ctx);
+		expect(b.logged[0]).toMatchObject({ step: 'preflight', login: 'home' });
+	});
+
 	it('runs on the caps factory.json names', async () => {
 		const { b, ctx } = bench(answering({ answer: 'buildable' }));
 		await preflight({ ...ctx, caps: { usd: 0.25, minutes: 3 } });

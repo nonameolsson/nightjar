@@ -15,7 +15,13 @@ import { defined } from './fakes/defined.js';
 import { memorySpend } from './fakes/spend.js';
 
 type Answer =
-	| { kind: 'done'; sessionId: string; costUsd: number; models?: readonly ModelUsage[] }
+	| {
+			kind: 'done';
+			sessionId: string;
+			costUsd: number;
+			models?: readonly ModelUsage[];
+			login?: string;
+	  }
 	| { kind: 'failed'; why: string; failure: Failure; sessionId: string; costUsd: number }
 	| { kind: 'paused'; why: string; resetsAt?: number; sessionId: string; costUsd: number }
 	| { kind: 'aborted'; sessionId: string; costUsd: number };
@@ -134,6 +140,15 @@ describe('runSession', () => {
 			[2, 14],
 			[3, 13]
 		]);
+	});
+
+	it('names on its ledger line the login of the pool the Session ran on, and none without a pool', async () => {
+		const pooled = bench([(t) => ({ ...done(t), login: 'home' })]);
+		await pooled.run();
+		expect(pooled.lines.map((l) => l.login)).toEqual(['home']);
+		const alone = bench([done]);
+		await alone.run();
+		expect(alone.lines[0]).not.toHaveProperty('login');
 	});
 
 	it('ends on the third Passing fault, naming each Try', async () => {

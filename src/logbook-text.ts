@@ -5,6 +5,7 @@ import type { LogbookEntry, OwedWrite } from './logbook.js';
 import { AXIS_NAMES, problemText, SKIPPED_TEXT, type IssueFixer } from './prompt.js';
 import type { SignalNames } from './signals.js';
 import { STOPPED_BY } from './standing.js';
+import { moveReason } from './login-moves.js';
 import { STATE_WORDS, untilText } from './status-note.js';
 import { takeModelText, takeOutcomeText, takesFrom, wonText } from './takes.js';
 import { GUARD_WORDS } from './tripwires.js';
@@ -367,6 +368,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 		case 'sessionResumed':
 			return {
 				line: 'Session resumed after the usage limit reset, its work as the Pause left it'
+			};
+		case 'loginMoved':
+			return {
+				line: `Moved from the login ${entry.from} to the login ${entry.to}: ${moveReason(entry, untilText)}`
 			};
 		case 'feedbackRound': {
 			const commit = entry.commit === undefined ? '' : ` in commit ${entry.commit}`;

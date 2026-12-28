@@ -118,7 +118,8 @@ import {
 	type PullMark
 } from './ui-pull-facts.js';
 import { copyCommandForSession } from './session-copy.js';
-import { alsoWords, localTime, workWords } from './limit.js';
+import { alsoWords, localTime, loginLimitWords, workWords } from './limit.js';
+import type { PoolLoginState } from './login-pause.js';
 import type { PauseAside } from './pause-account.js';
 import { bannersOf, loginPauseOfView, type PageBanner, type RunBanner } from './run-banner.js';
 import { NO_WEEK } from './last-week.js';
@@ -156,7 +157,6 @@ import type {
 	HandBack,
 	OpenIssue,
 	Queued,
-	Status,
 	SteppedTripwire,
 	TicketCounts,
 	TicketProgress,
@@ -654,14 +654,17 @@ function trackerType(root: string): Config['tracker']['type'] | undefined {
 	}
 }
 
-// The accounts the run uses, each by what it is: the Tracker account it builds as and the Claude account its Sessions bill. One that is not in the file, as in one from an older Nightjar, is left out.
-function accountsHtml(root: string, status: Status | null): Html {
+// The accounts the run uses, each by what it is: the Tracker account it builds as and the Claude account its Sessions bill, or on a Login pool, whose Sessions may each bill another, its logins by their entries. One that is not in the file, as in one from an older Nightjar, is left out.
+function accountsHtml(root: string, { status, pool }: FactoryView): Html {
 	const name = status?.trackerAccount?.name ?? '';
 	const claude = status?.claudeAccount;
-	const words = [
-		...(name === '' ? [] : [trackerAccountWords(trackerType(root), name)]),
-		...(claude === undefined ? [] : [`Claude: ${claudeAccountWords(claude)}`])
-	];
+	const billed =
+		pool === undefined
+			? claude === undefined
+				? []
+				: [`Claude: ${claudeAccountWords(claude)}`]
+			: [`Claude: Login pool (${pool.map((login) => login.name).join(', ')})`];
+	const words = [...(name === '' ? [] : [trackerAccountWords(trackerType(root), name)]), ...billed];
 	return joinHtml(words.map((w) => html` <span class="account">${escape(w)}</span>`));
 }
 
@@ -685,7 +688,7 @@ function header(
 				: pause !== null && running(view) && held === null
 					? html` <span class="pausewhy">${escape(pause.why)}</span>${pause.until === null ? html`` : html` <span>until <time datetime="${escape(pause.until)}">${escape(localTime(new Date(pause.until), now))}</time></span>`}`
 					: html``;
-	return html`<header><h1>${VIEW_HEADS}</h1> <span class="repo">${escape(repo)}</span> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${poll}${accountsHtml(root, view.status)}<span class="reads">${trackerRead(tracker)}${pullsRead(code)}</span>${HOW_BUTTONS}</header>${heldHtml(held, held === 'dailyLimit' ? alsoPaused(view, now) : '')}`;
+	return html`<header><h1>${VIEW_HEADS}</h1> <span class="repo">${escape(repo)}</span> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${poll}${accountsHtml(root, view)}<span class="reads">${trackerRead(tracker)}${pullsRead(code)}</span>${HOW_BUTTONS}</header>${heldHtml(held, held === 'dailyLimit' ? alsoPaused(view, now) : '')}`;
 }
 
 // What holds a run until the person acts: off or stopped builds nothing until they start it, and a Pause on the Daily limit starts nothing new before tomorrow unless they raise it. A Pause on a Usage limit or a Rate limit goes on by itself, so it is not theirs.
@@ -979,7 +982,7 @@ function current(view: FactoryView, links: Links, cards: readonly FeatureCard[] 
 			card?.lastBuild === undefined ? html`` : html` ${lastBuildHtml(card, links, 'span')}`;
 		return joinHtml([
 			html`<p>${idHtml(doing.feature, links)}${doing.title === undefined ? html`` : html` ${escape(doing.title)}`}${last} <small><time data-since="${escape(featureStart(doing))}"></time> ${escape(dollars(costUsd))}</small></p>`,
-			html`<p>${finishingText(paused)}${stepLine(doing)}</p>`,
+			html`<p>${finishingText(paused)}${stepLine(doing)}${doing.login === undefined ? html`` : html`, on the login ${escape(doing.login)}`}</p>`,
 			progress === '' ? html`` : html`<ul>${progress}</ul>`,
 			lines === '' ? html`` : html`<pre>${lines}</pre>`
 		]);
@@ -2720,12 +2723,16 @@ function buildingCard(card: BuildingCard, links: Links): Html {
 		parts.ticket === '' || parts.now === ''
 			? html``
 			: html`<p class="ticket-now">Now: ${parts.now}</p>`;
+	const login =
+		doing.login === undefined
+			? html``
+			: html`<p class="ticket-now">Login: ${escape(doing.login)}</p>`;
 	return nest(
 		html`building`,
 		card,
 		links,
 		card.progress === null ? html`` : progressHtml(card.progress, tickets),
-		html`<p class="label">${card.progress === null ? html`` : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing: ' : '<span class="sr">Building </span>'}<span class="tk">${lead}</span></p>${ticket}${now}${earlierHtml(card)}`,
+		html`<p class="label">${card.progress === null ? html`` : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing: ' : '<span class="sr">Building </span>'}<span class="tk">${lead}</span></p>${ticket}${now}${login}${earlierHtml(card)}`,
 		html`<time data-since="${escape(featureStart(doing))}"></time>`,
 		'',
 		waitingTicketsHtml(card, links),
@@ -4223,7 +4230,24 @@ function retryLines(all: Features, links: Links): Html {
 	);
 }
 
-// Today's second band: each build in flight as its Board card, what the run is doing where no card says it, then the Queue in a line
+// What a login of the Login pool is now; a paused one says its limit and until when
+function loginStateHtml({ state, pause }: PoolLoginState): Html {
+	if (state === 'signedOut') return html`Signed out, so this run skips it`;
+	if (pause === null) return html`Free`;
+	return html`Paused on ${escape(loginLimitWords(pause))} until ${stampHtml(pause.until)}`;
+}
+
+// The Login pool, a line for each login in the pool's order: its entry, what it is now and whose it is. Nothing with no pool.
+function poolHtml(pool: FactoryView['pool']): Html {
+	if (pool === undefined) return html``;
+	const lines = pool.map(
+		(login) =>
+			html`<li data-login="${escape(login.state)}"><b>${escape(login.name)}</b> <span>${loginStateHtml(login)}</span>${login.account === null ? html`` : html` <span class="onto">${escape(claudeAccountWords(login.account))}</span>`}</li>`
+	);
+	return html`<div class="pool"><h3 id="login-pool">Login pool</h3><ul aria-labelledby="login-pool">${joinHtml(lines)}</ul></div>`;
+}
+
+// Today's second band: each build in flight as its Board card, what the run is doing where no card says it, the Login pool where there is one, then the Queue in a line
 function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Links): Html {
 	const on = running(view);
 	const cards = joinHtml(all.building.map((b) => buildingCard(b, links)));
@@ -4237,6 +4261,7 @@ function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Lin
 		),
 		runSaid(view, all.building.length),
 		cards === '' ? html`` : html`<div class="lines">${cards}</div>`,
+		poolHtml(view.pool),
 		lists.known ? retryLines(all, links) : html``,
 		queueLine(all, lists, links),
 		html`</section>`
@@ -5547,6 +5572,7 @@ function endFields(run: SessionView['runs'][number], hide: (text: string) => str
 		run.durationMs === undefined
 			? html``
 			: headField(html`Duration`, escape(elapsed(run.durationMs))),
+		run.login === undefined ? html`` : headField(html`Login`, escape(run.login)),
 		refusedField(run.refused, hide)
 	]);
 }
@@ -6011,6 +6037,7 @@ function logbookSession(
 		session.durationMs === undefined
 			? html``
 			: field(html`Duration`, escape(elapsed(session.durationMs))),
+		session.login === undefined ? html`` : field(html`Login`, escape(session.login)),
 		refusedField(session.refused),
 		html`</dl>${shown}</section></li>`
 	]);

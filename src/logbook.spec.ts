@@ -408,6 +408,32 @@ describe('the Logbook file', () => {
 		expect(fileLogbook(root).read('1')).toEqual([untitled, titled]);
 	});
 
+	it('keeps a move between two logins of the pool, reads a Logbook from before it as before, and skips a move whose reason it does not know', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const move = {
+			at: at(8),
+			feature: '1',
+			kind: 'loginMoved' as const,
+			from: 'work',
+			to: 'home',
+			session: 'session-2'
+		};
+		const limit = {
+			...move,
+			why: 'usage' as const,
+			window: 'weekly' as const,
+			until: '2026-12-03T09:00:00.000Z'
+		};
+		const signedOut = { ...move, why: 'signedOut' as const };
+		logbook.write(started);
+		expect(logbook.read('1')).toEqual([started]);
+		logbook.write(limit);
+		logbook.write(signedOut);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...move, why: 'bored' })}\n`);
+		expect(fileLogbook(root).read('1')).toEqual([started, limit, signedOut]);
+	});
+
 	it('keeps an id that is no plain file name to one file of its own', () => {
 		const root = join(dir, 'app');
 		const entry = { ...started, feature: '../a/b' };

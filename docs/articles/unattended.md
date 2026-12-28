@@ -81,18 +81,34 @@ When a login reaches its usage limit or your [Usage reserve](learn/spending-and-
 the login work is paused on Claude's five-hour usage limit until 14:05; its Session goes on with the login default
 ```
 
+A Session can also start on another login than the work's last one did. The terminal then says why, once:
+
+```text
+the login work is paused on Claude's five-hour usage limit until 14:05; the work goes on from the login work to the login default
+```
+
 Once that login's window resets, new Sessions start on it again. The run itself [pauses](#a-pause-on-the-usage-limit) only when every login in the pool is paused.
 
 - **The reserve holds for each login.** One `usageReserve` is kept on every login in the pool.
 - **Paid overage comes last.** With `useOverage`, Nightjar spends it only once every login is paused: see [Paid overage](limits.md#paid-overage-past-your-plan).
 - **Your Daily limit is the repo's.** It pauses the run even while a login has room.
 
+### See which login a Session runs on
+
+- **Today, in [`nightjar ui`](reference/cli.md#nightjar-ui)**: under **Building**, the **Login pool** lists each login: free, paused until when, or signed out. Each build says the login its Session runs on.
+- **The Session's page**: its header names the login under **Login**.
+- **[The Logbook](logbook.md#which-login-a-session-ran-on)**: each Session names its login, and each move says why the work moved.
+- **Your own code**: [`readRun`](client.md) gives the pool and each running Session's login.
+
+Your Tracker, pull requests and the Logbook name a login only as you wrote it in `profiles`. Its email and organization stay on your machine: in the terminal, on the page and in `.factory/status.json`.
+
 ### When a login is signed out
 
-A login in the pool can expire while a run is going. The run then skips it, and the work goes on at once on the next free login. A Session that was running on it is resumed there where it can be. The terminal says so once, with the command that signs the login in again:
+A login in the pool can expire while a run is going. The run then skips it, and the work goes on at once on the next free login. A Session that was running on it is resumed there where it can be. The terminal says so, with the command that signs the login in again:
 
 ```text
 the login work failed to authenticate, so this run skips it from now on. Sign it in again, and the next run you start uses it: CLAUDE_CONFIG_DIR=/home/ann/.claude-work claude auth login
+the login work is signed out; its Session goes on with the login default
 ```
 
 1. Run the command it gives.
@@ -141,7 +157,7 @@ This is ann@work.example's limit (Acme). To go on now, stop this run and start i
 What it says depends on what is signed in on the machine:
 
 - **A profile has a Pause of its own.** Its line says when that ends.
-- **The run is on a Login pool.** It lists only accounts outside the pool, as the run goes on with those in it by itself.
+- **The run is on a Login pool.** It lists only accounts outside the pool, as the run goes on with those in it by itself. It leaves out a login of the pool that you signed in again too.
 - **No other account is signed in.** It gives the command that signs one in to a new profile, then the one that starts the run there. Put a name of your own in place of `NAME`, the same in both.
 - **The Sessions use a saved token.** It says the limit is a saved token's, whose account is not known, and lists every signed-in profile. One of them may be the token's own account.
 

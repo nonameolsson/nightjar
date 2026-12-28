@@ -23,6 +23,7 @@ import type { Entry } from '../src/spend.js';
 import { promptLine } from '../src/session.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { pauseWords } from '../src/limit.js';
+import { fileLoginPauses } from '../src/login-pause.js';
 import { writeRetroRecord } from '../src/retro-record.js';
 import { writeSurveyFile } from '../src/survey-file.js';
 import type { SurveyCandidate } from '../src/prompt.js';
@@ -1945,6 +1946,29 @@ if (
 					{ id: '4', title: 'Share links', state: 'waiting', why: 'waits for #3' }
 				]
 	});
+	// the default scenario's run is on a Login pool: the first login is paused on the five-hour limit, so the Session is on the next
+	if (scenario === 'building') {
+		const paths = (name: string) => [join(root, name, 'nightjar-pause.json')];
+		const [work, home] = [paths('login-work'), paths('login-default')];
+		const held = { limit: 'usage', window: 'fiveHour', until: ago(-95) } as const;
+		for (const path of work)
+			fileLoginPauses(path).write({ ...held, fill: null, reset: held.until, at: ago(9) }, now);
+		file.poolRead([
+			{
+				name: 'work',
+				paths: work,
+				account: { kind: 'known', email: 'ann@work.example', organization: 'Acme' },
+				pause: held
+			},
+			{
+				name: 'default',
+				paths: home,
+				account: { kind: 'known', email: 'ann@home.example', organization: null },
+				pause: null
+			}
+		]);
+		file.sessionOn('272', 'dev', 'default');
+	}
 	if (scenario === 'two-builds') {
 		// the second Slot's build, newer than the first, with its own Session
 		log('dev-2', [
