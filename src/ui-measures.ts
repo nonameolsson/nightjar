@@ -14,6 +14,7 @@ import {
 import { retroMeasures, type RetroMeasures } from './measures-retros.js';
 import {
 	changeMeasures,
+	DEFAULT_WINDOW,
 	WINDOW_DAYS,
 	windowMeasures,
 	type ChangeMeasures,
@@ -60,6 +61,12 @@ export interface MeasuresView {
 	readonly retros: RetroMeasures;
 }
 
+// What a page that does not have the tab open draws of the Measures: the Overview's line, of the one window it reads. The rest is most of the page and of the work of drawing it, so only an open tab brings it.
+export interface MeasuresGlance {
+	readonly glance: true;
+	readonly windows: readonly WindowMeasures[];
+}
+
 // Whether the repo's factory.json names a quickCheck, so the page never advises adding one it has; false for a config that cannot be read.
 function hasQuickCheck(root: string): boolean {
 	try {
@@ -79,6 +86,44 @@ function titlesOf(
 	return found;
 }
 
+// The Overview's line of the Measures at `now`, from the reads `measuresView` makes.
+export function measuresGlance(
+	root: string,
+	known: CodeHostKnown,
+	now: Date,
+	view?: FactoryView,
+	titles?: ReadonlyMap<string, string>
+): MeasuresGlance {
+	const { read, dailyUsd } = readFor(root, known, now, view, titles);
+	return { glance: true, windows: [windowMeasures({ ...read, days: DEFAULT_WINDOW, dailyUsd })] };
+}
+
+// What every window is measured from.
+function readFor(
+	root: string,
+	known: CodeHostKnown,
+	now: Date,
+	view: FactoryView | undefined,
+	titles: ReadonlyMap<string, string> | undefined
+) {
+	const cache = readPullStates(measuresPath(root));
+	const pullStates: PullStates =
+		known.reader === 'none' || known.reader === 'nohost'
+			? null
+			: new Map(Object.entries(cache?.states ?? {}));
+	const factory = view ?? readFactory(root, { now: () => now });
+	const read = {
+		entries: readEntries(ledgerPath(root)),
+		logbooks: everyLogbook(root),
+		builds: readBuilds(root, factory, {}),
+		pullStates,
+		now,
+		quickCheck: hasQuickCheck(root),
+		...(titles === undefined ? {} : { titles })
+	};
+	return { read, cache, dailyUsd: factory.status?.dailyUsd ?? null };
+}
+
 // The Measures at `now`, read from .factory/ and factory.json alone: the Code host is asked by the watch, never here. `view` is what the page read of status.json, for the Builds and the Daily limit; left out, it is read here. `titles`: each Feature's title as the page knows it, for one whose Builds recorded none.
 export function measuresView(
 	root: string,
@@ -87,29 +132,10 @@ export function measuresView(
 	view?: FactoryView,
 	titles?: ReadonlyMap<string, string>
 ): MeasuresView {
-	const cache = readPullStates(measuresPath(root));
-	const pullStates: PullStates =
-		known.reader === 'none' || known.reader === 'nohost'
-			? null
-			: new Map(Object.entries(cache?.states ?? {}));
-	const entries = readEntries(ledgerPath(root));
-	const logbooks = everyLogbook(root);
-	const factory = view ?? readFactory(root, { now: () => now });
-	const builds = readBuilds(root, factory, {});
+	const { read, cache, dailyUsd } = readFor(root, known, now, view, titles);
+	const { entries, logbooks, builds, pullStates } = read;
 	const result = measures({ entries, logbooks, pullStates, now });
-	const quickCheck = hasQuickCheck(root);
-	const read = {
-		entries,
-		logbooks,
-		builds,
-		pullStates,
-		now,
-		quickCheck,
-		...(titles === undefined ? {} : { titles })
-	};
-	const windows = WINDOW_DAYS.map((days) =>
-		windowMeasures({ ...read, days, dailyUsd: factory.status?.dailyUsd ?? null })
-	);
+	const windows = WINDOW_DAYS.map((days) => windowMeasures({ ...read, days, dailyUsd }));
 	const fault = known.fault ?? cache?.fault;
 	let note: string | null = null;
 	let faultNote: string | null = null;
