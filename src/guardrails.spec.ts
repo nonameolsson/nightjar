@@ -50,6 +50,15 @@ describe('unrunGuards', () => {
 		expect(unrunGuards(root, [check])).toEqual([]);
 	});
 
+	it.each(['CI="true" vitest run', "A='x y' vitest run", 'vitest run --reporter="a>b"'])(
+		'reads the quoted part of a word in `%s` as part of that word',
+		(check) => {
+			scripts();
+			expect(unrunGuards(root, [check, 'eslint . && tsc'])).toEqual([]);
+			expect(unrunGuards(root, [check])).toEqual(['npm run lint', 'npm run typecheck']);
+		}
+	);
+
 	it.each(['yarn ci', 'pnpm ci'])('takes `%s` for the script, not an install', (check) => {
 		scripts({ ci: 'vitest run && eslint . && tsc' });
 		expect(unrunGuards(root, [check])).toEqual([]);
@@ -58,6 +67,11 @@ describe('unrunGuards', () => {
 	it('follows the pre and post scripts of a script', () => {
 		scripts({ pretest: 'npm run lint', posttest: 'npm run typecheck' });
 		expect(unrunGuards(root, ['npm test'])).toEqual([]);
+	});
+
+	it('follows the hooks of a script called by name after it ran as a hook', () => {
+		scripts({ a: 'echo done', prea: 'echo done', preprea: 'tsc --noEmit' });
+		expect(unrunGuards(root, ['npm run a', 'npm run prea'])).toEqual(['npm test', 'npm run lint']);
 	});
 
 	it('follows the names `run-s` matches', () => {

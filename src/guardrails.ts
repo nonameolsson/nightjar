@@ -10,6 +10,8 @@ export const neverFails = (command: string) => command === 'true' || command ===
 interface Reach {
 	// the scripts and targets followed, such as `script lint` or `make lint`
 	readonly names: Set<string>;
+	// the scripts called by name, each followed once with its hooks; one that ran only as a hook is not among them
+	readonly called: Set<string>;
 	// the known tools run, such as `eslint` or `cargo test`
 	readonly tools: Set<string>;
 	// something runs that cannot be read through, such as a shell script
@@ -61,8 +63,14 @@ const INERT = new Set([
 const ELSEWHERE =
 	/^(-C|-F|-r|-w|-ws|--cwd|--dir|--directory|--file|--filter|--justfile|--prefix|--recursive|--workspaces?|-f)(=|$)/;
 
+// an operator, a comment, or a word, whose quoted and bare parts run together, as in `CI="true"`
 const TOKEN =
-	/"(?:\\.|[^"\\])*"|'[^']*'|\$\(|&&|\|\||\d*>{1,2}&\d*|&>{1,2}|\d*>{1,2}|<|[;|&\n()`]|#[^\n]*|[^\s"';|&<>()`]+/g;
+	/\$\(|&&|\|\||\d*>{1,2}&\d*|&>{1,2}|\d*>{1,2}|<|[;|&\n()`]|#[^\n]*|(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s"';|&<>()`]+)+/g;
+const REDIRECT = /^(\d*|&)[<>]/;
+const QUOTED = /"(?:\\.|[^"\\])*"|'[^']*'/g;
+// a substitution inside double quotes still runs
+const substitutes = (word: string) =>
+	(word.match(QUOTED) ?? []).some((q) => q.startsWith('"') && /\$\(|`/.test(q));
 
 // The simple commands of a line, each as its words; a subshell or a substitution cannot be read.
 function commandsIn(line: string, reach: Reach): string[][] {
@@ -72,11 +80,11 @@ function commandsIn(line: string, reach: Reach): string[][] {
 		if (token.startsWith('#')) continue;
 		if (['&&', '||', ';', '|', '&', '\n'].includes(token)) {
 			commands.push([]);
-		} else if (['(', ')', '`', '$('].includes(token) || /^".*(\$\(|`)/.test(token)) {
+		} else if (['(', ')', '`', '$('].includes(token) || substitutes(token)) {
 			reach.opaque = true;
 		} else if (/^\d*>{1,2}&\d+$/.test(token)) {
 			continue;
-		} else if (/[<>]/.test(token) && !/^["']/.test(token)) {
+		} else if (REDIRECT.test(token)) {
 			redirected = true;
 		} else if (redirected) {
 			redirected = false;
@@ -178,7 +186,8 @@ function script(repo: Repo, name: string, reach: Reach): void {
 		reach.opaque = true;
 		return;
 	}
-	if (reach.names.has(`script ${name}`)) return;
+	if (reach.called.has(name)) return;
+	reach.called.add(name);
 	for (const each of [name, `pre${name}`, `post${name}`]) {
 		const body = repo.scripts.get(each);
 		if (body === undefined) continue;
@@ -250,7 +259,7 @@ function ruleOf(text: string | null, name: string) {
 }
 
 function reachOf(repo: Repo, commands: readonly string[]): Reach {
-	const reach: Reach = { names: new Set(), tools: new Set(), opaque: false };
+	const reach: Reach = { names: new Set(), called: new Set(), tools: new Set(), opaque: false };
 	for (const command of commands) followLine(repo, command, reach);
 	return reach;
 }
