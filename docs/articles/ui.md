@@ -294,7 +294,14 @@ After you upgrade, the sidebar's link shows **New** until you open the page, and
 
 ## Settings
 
-The **Settings** page (`/settings`) shows what Nightjar runs with here, and lets you change your own settings and [the repo's](#change-repo-settings).
+The **Settings** page (`/settings`) shows what Nightjar runs with here, and lets you change it. It has two tabs:
+
+| Tab | Whom a change is for | What **Save** does |
+| --- | --- | --- |
+| **Your settings** | Only you, in every repo | Writes your own file at once |
+| **Repo settings** | Everyone in this repo | Opens [a draft pull request](#change-repo-settings) |
+
+Each tab opens with where its settings are kept and when a change counts. Links beside a group lead to the page of this guide that explains it. A tab says **not saved** while it holds a change you have not saved. The Repo settings tab also says when a settings pull request is open, or merged and not in use yet.
 
 **Your settings** lists every key of [your own settings](settings.md), with its value, its default and what it does. To change them:
 
@@ -315,7 +322,7 @@ If you cannot save:
 
 ### Change Repo settings
 
-**Repo settings** are what your [`factory.json`](configure.md) sets for everyone who works in the repo. A change to them is reviewed like any code, so the page saves it as a draft pull request.
+Open the **Repo settings** tab. It holds what your [`factory.json`](configure.md) sets for everyone who works in the repo. A change to them is reviewed like any code, so the page saves it as a draft pull request.
 
 1. Change the fields you want. Clear a field to take the key out of the file.
 2. Read the list of changes beside **Save as a draft pull request**. To drop them all, press **Discard changes**.
@@ -338,7 +345,7 @@ These have a field:
 - each key of [`limits`](reference/factory-json.md#limits)
 - a switch for [`review`](reference/factory-json.md#review), [`preflight`](reference/factory-json.md#preflight), [`verifier`](reference/factory-json.md#verifier), [`pullChecks`](reference/factory-json.md#pullchecks), [`conflicts`](reference/factory-json.md#conflicts) and [`publish`](reference/factory-json.md#publish), which keeps their other keys
 
-The other keys your file sets are listed under **Read-only here**. To change one, edit the file and commit it.
+The other keys your file sets are listed under **Read-only here**, each linked to what it does. To change one, edit the file and commit it.
 
 If you cannot save:
 

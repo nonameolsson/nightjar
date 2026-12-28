@@ -75,7 +75,7 @@ type Doc = ReturnType<typeof documentOf>;
 const markup = (repo: Partial<RepoState> = {}) =>
 	settingsPage(root, env(), undefined, undefined, { saves: true, ...repo });
 const page = (repo?: Partial<RepoState>) => documentOf(markup(repo));
-const PART = 'section[aria-labelledby="repo-settings"]';
+const PART = 'section[aria-labelledby="repo-settings-tab"]';
 const partOf = (doc: Doc) => doc.querySelector(PART);
 const rowOf = (doc: Doc, key: string) => partOf(doc)?.querySelector(`.set-row[data-key="${key}"]`);
 const fieldOf = (doc: Doc, key: string) => {
@@ -261,9 +261,27 @@ describe('Repo settings as a form', () => {
 		expect(text).not.toContain('Once it is merged');
 	});
 
+	it('says on its tab, seen from Your settings, that a pull request is open or merged and not in use', () => {
+		const note = (repo?: Partial<RepoState>) =>
+			page(repo).querySelector('[data-tab="repo-settings"] [data-set-note]')?.textContent;
+		expect(note()).toBe('');
+		expect(note({ open: OURS })).toBe('#7 open');
+		expect(note({ open: { kind: 'theirs', pull: PULL } })).toBe('#7 open');
+		expect(note({ merged: [PULL] })).toBe('merged, not in use yet');
+	});
+
 	it('promises no change and no save where the page allows none', () => {
-		const lead = (repo: Partial<RepoState>) => page(repo).querySelector('.set-lead')?.textContent;
-		expect(lead({ open: { kind: 'theirs', pull: PULL } })).toBe('Repo settings are further down.');
+		const scope = (repo: Partial<RepoState>) =>
+			page(repo).querySelector(`${PART} .set-scope`)?.textContent;
+		expect(scope({})).toContain('Save opens a draft pull request');
+		for (const repo of [
+			{ open: { kind: 'theirs', pull: PULL } },
+			{ away: true },
+			{ saves: false }
+		] as const)
+			expect(scope(repo)).not.toContain('Save');
+		// a page that opens no pull request says how to change them by hand
+		expect(scope({ saves: false })).toContain('edit it and commit');
 		for (const open of [OURS, { kind: 'theirs', pull: PULL }] as const)
 			expect(partOf(page({ open, away: true }))?.textContent).not.toMatch(
 				/change Repo settings here again|add to it/
@@ -510,6 +528,9 @@ describe('the Repo settings form in the browser', () => {
 			}
 		]);
 		expect(p.doc.activeElement).toBe(p.find('[data-set-saved]'));
+		expect(p.doc.querySelector('[data-tab="repo-settings"] [data-set-note]')?.textContent).toBe(
+			'#7 open'
+		);
 		// what is saved is no change the browser asks about, and one typed after it is
 		const asks = () => {
 			const leave = new p.window.Event('beforeunload', { cancelable: true });
