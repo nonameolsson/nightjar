@@ -1,5 +1,5 @@
 // .factory/runs.jsonl, the Spend module's file adapter: one line per session with its cost.
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
@@ -82,14 +82,28 @@ export function record(path: string, entry: Entry): void {
 	appendFileSync(path, `${JSON.stringify(entry)}\n`);
 }
 
-// The lines of the ledger that parse; a line that does not, or the missing file, gives none.
-export function readEntries(path: string): Entry[] {
-	let text: string;
+// each ledger as it was last parsed: a page of `nightjar ui` reads it many times over, and it changes once a Session
+const parsed = new Map<
+	string,
+	{ readonly mtimeMs: number; readonly size: number; readonly entries: readonly Entry[] }
+>();
+
+// The lines of the ledger that parse; a line that does not, or the missing file, gives none. Parsed again only once the file's time or size has changed, so its readers share the entries.
+export function readEntries(path: string): readonly Entry[] {
 	try {
-		text = readFileSync(path, 'utf8');
+		const { mtimeMs, size } = statSync(path);
+		const known = parsed.get(path);
+		if (known?.mtimeMs === mtimeMs && known.size === size) return known.entries;
+		const entries = parseEntries(readFileSync(path, 'utf8'));
+		parsed.set(path, { mtimeMs, size, entries });
+		return entries;
 	} catch {
+		parsed.delete(path);
 		return [];
 	}
+}
+
+function parseEntries(text: string): Entry[] {
 	const entries: Entry[] = [];
 	for (const line of text.split('\n')) {
 		if (line.trim() === '') continue;

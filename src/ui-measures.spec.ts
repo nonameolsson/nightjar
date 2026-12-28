@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { defined } from './fakes/defined.js';
 import { ownLogin } from './fakes/login.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
@@ -529,6 +531,41 @@ describe('the Measures tab of nightjar ui', () => {
 		const got = await fetch(`http://127.0.0.1:${String(ui?.port)}${path}`);
 		return got.text();
 	};
+	// the tab as the page has it once it is open: the first event of the stream it then listens to
+	const tabOpen = async () => {
+		const events = await fetch(`http://127.0.0.1:${String(ui?.port)}/events?view=measures`);
+		const reader: ReadableStreamDefaultReader<Uint8Array> = defined(
+			events.body,
+			'event stream'
+		).getReader();
+		const decoder = new TextDecoder();
+		let text = '';
+		while (!text.endsWith('\n\n')) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			text += decoder.decode(value, { stream: true });
+		}
+		await reader.cancel();
+		return z.string().parse(JSON.parse(text.slice('data: '.length)));
+	};
+
+	it('sends the figures only to a page that has the tab open, and the Overview its line at once', async () => {
+		await opened(new FakeCodeHost());
+		ui = await startUi({ root, port: 0, now: () => at, alive: () => true });
+		const page = await get('/');
+		expect(page).toContain('<section id="measures-line">');
+		expect(page).toContain(
+			'<div class="measures"><h2 class="sr">Measures</h2><p class="empty">Loading the Measures</p></div>'
+		);
+		expect(page).not.toContain('<section class="mwin"');
+		const open = await tabOpen();
+		expect(open.match(/<section class="mwin" data-window="\d+"/g)).toHaveLength(3);
+		expect(open).not.toContain('Loading the Measures');
+		// the line reads the same either way
+		const line = (html: string) =>
+			html.split('<section id="measures-line">')[1]?.split('</section>')[0];
+		expect(line(open)).toBe(line(page));
+	});
 
 	it('is a view of its own, with both costs and Autonomy read from the Code host', async () => {
 		const host = new FakeCodeHost();
@@ -544,10 +581,10 @@ describe('the Measures tab of nightjar ui', () => {
 			codeHost: () => slowly(host)
 		});
 		await vi.waitFor(async () => {
-			expect(await get('/')).toMatch(term('Autonomy', '<dd><b>50%</b>'));
+			expect(await tabOpen()).toMatch(term('Autonomy', '<dd><b>50%</b>'));
 		}, READ_WAIT);
-		const page = await get('/');
-		expect(page).toContain('<a href="#measures" data-view="measures">Measures</a>');
+		const page = await tabOpen();
+		expect(await get('/')).toContain('<a href="#measures" data-view="measures">Measures</a>');
 		expect(page).toMatch(term('Spend per merged pull request', '<dd><b>$1.50</b>'));
 		expect(page).toMatch(/<dt>Time to pull request<\/dt><dd><b>30 min<\/b>/);
 		expect(page).toContain('<b>2 Sessions</b>: 2 done.');
@@ -564,9 +601,9 @@ describe('the Measures tab of nightjar ui', () => {
 			codeHost: () => Promise.resolve({})
 		});
 		await vi.waitFor(async () => {
-			expect(await get('/')).toContain('this Code host cannot say which pull requests merged');
+			expect(await tabOpen()).toContain('this Code host cannot say which pull requests merged');
 		}, READ_WAIT);
-		const page = await get('/');
+		const page = await tabOpen();
 		expect(page).not.toContain('>Autonomy</summary>');
 		expect(page).toMatch(term('Median cost per pull request', '<dd><b>$1.50</b>'));
 	});
@@ -575,7 +612,7 @@ describe('the Measures tab of nightjar ui', () => {
 		const host = new FakeCodeHost();
 		await opened(host);
 		ui = await startUi({ root, port: 0, now: () => at, alive: () => true });
-		const page = await get('/');
+		const page = await tabOpen();
 		expect(page).toContain('<div class="measures">');
 		expect(page).not.toContain('>Autonomy</summary>');
 		expect(page).toContain('this page has no Code host');
@@ -596,11 +633,11 @@ describe('the Measures tab of nightjar ui', () => {
 			codeHost: () => Promise.resolve(host)
 		});
 		await vi.waitFor(async () => {
-			expect(retrosOf(await get('/'))).toContain(
+			expect(retrosOf(await tabOpen())).toContain(
 				'<small>from <code>retro-2026-10-30</code>, merged Oct 30</small></h4>'
 			);
 		}, READ_WAIT);
-		const r = retrosOf(await get('/'));
+		const r = retrosOf(await tabOpen());
 		expect(r).toContain('After <small>under a day so far, 0 Builds</small>');
 		expect(r).toContain('<li><code>retro-2026-10-29</code> <code class="paste">');
 	});
@@ -609,7 +646,7 @@ describe('the Measures tab of nightjar ui', () => {
 		mkdirSync(join(root, '.factory'), { recursive: true });
 		writeFileSync(ledgerFile(), '');
 		ui = await startUi({ root, port: 0, now: () => at, alive: () => true });
-		const page = await get('/');
+		const page = await tabOpen();
 		expect(page).toContain('No Session is recorded yet.');
 	});
 });

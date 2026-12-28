@@ -233,6 +233,26 @@ describe('fileSpend', () => {
 		expect(spend.entries()[0]).toMatchObject({ feature: '1', ticket: '2' });
 	});
 
+	it('does not parse the ledger again while its file is unchanged, and does once it grows', () => {
+		const path = join(dir, 'runs.jsonl');
+		const morning = new Date(2026, 9, 30, 8, 0);
+		record(path, entry(morning, 4.5));
+		const first = readEntries(path);
+		expect(readEntries(path)).toBe(first);
+		record(path, entry(morning, 1.25));
+		expect(readEntries(path).map((e) => e.costUsd)).toEqual([4.5, 1.25]);
+		// what an earlier reader holds stays as it was
+		expect(first).toHaveLength(1);
+	});
+
+	it('reads a ledger that is gone as nothing spent, whatever it held before', () => {
+		const path = join(dir, 'runs.jsonl');
+		record(path, entry(new Date(2026, 9, 30, 8, 0), 4.5));
+		expect(readEntries(path)).toHaveLength(1);
+		rmSync(path);
+		expect(readEntries(path)).toEqual([]);
+	});
+
 	it('reads no file as nothing spent', () => {
 		expect(fileSpend(join(dir, 'none.jsonl')).today(new Date())).toBe(0);
 	});
