@@ -73,6 +73,7 @@ import {
 	type PreflightAnswer,
 	type Review,
 	type ReviewAxis,
+	type GreenCheck,
 	type ReviewEvidence
 } from './prompt.js';
 import type { ProofResult } from './proof.js';
@@ -316,6 +317,8 @@ export interface ReviewRequest extends Work {
 	readonly settled?: readonly Settled[];
 	// the build's per-file Proof results, given to the Spec axis only; the Standards axis is never given them
 	readonly proofs?: readonly ProofResult[];
+	// the Spec axis only: the check that passed on the commit under review; left out when none is known
+	readonly check?: GreenCheck;
 	// the Spec axis only, on the build's first Review: the screenshots the capture took, and the pages it did not; never on the Standards axis or after a Review round
 	readonly evidence?: ReviewEvidence;
 }
@@ -1228,7 +1231,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 						req.declined,
 						req.evidence,
 						req.proofs,
-						req.settled
+						req.settled,
+						req.check
 					),
 					true
 				);
