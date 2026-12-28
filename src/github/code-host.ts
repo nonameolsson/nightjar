@@ -753,7 +753,12 @@ export class GitHubCodeHost implements CodeHost {
 			if (want.asked === true && stale('asked', p) && node.reviews.totalCount <= PAGE_SIZE) {
 				put('asked', await this.requestsIn(reviews));
 			}
-			if (want.engaged === true && stale('engaged', p) && node.reviews.totalCount <= PAGE_SIZE) {
+			if (
+				want.engaged === true &&
+				stale('engaged', p) &&
+				node.reviews.totalCount <= PAGE_SIZE &&
+				node.comments.totalCount <= PAGE_SIZE
+			) {
 				const comments = node.comments.nodes.map((c) => ({
 					body: c.body,
 					user: c.author === null ? null : { login: restLogin(c.author) }
@@ -1716,17 +1721,18 @@ export class GitHubCodeHost implements CodeHost {
 	// A review or comment by any login but the one Nightjar acts as, save a review by the code-scanning bot; an inline comment is part of a review. Under a Nightjar App that is its bot, so the owner's own words engage the draft too (docs/adr/0004, 0051), save what the owner's login posted ending with the footer, which is Nightjar's (`nightjars`).
 	private async personEngaged(pull: Pull): Promise<boolean> {
 		const n = String(pull.id);
-		// every page, as a hundred of the code scanner's reviews, which count for none, may come before a person's
+		// every page of both, as a hundred of the code scanner's reviews or Nightjar's comments, which count for none, may come before a person's
 		const reviews = await this.api.everyPage(
 			`read the reviews of pull request #${n}`,
 			`repos/${this.repo}/pulls/${n}/reviews`,
 			AuthoredSchema,
 			(page) => page
 		);
-		const comments = await this.api.parse(
+		const comments = await this.api.everyPage(
 			`read the comments on pull request #${n}`,
-			[`repos/${this.repo}/issues/${n}/comments?${PAGE}`],
-			AuthoredSchema
+			`repos/${this.repo}/issues/${n}/comments`,
+			AuthoredSchema,
+			(page) => page
 		);
 		return this.engagedBy(reviews, comments);
 	}

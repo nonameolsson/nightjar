@@ -913,6 +913,16 @@ describe('the review', () => {
 		expect(sent[0]?.prompt).toContain('- `.factory/evidence/1-desktop.png`: `/` at desktop');
 	});
 
+	it("puts the request's green check in the Spec axis's prompt", async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		await codingAgent(SETUP, session).review({
+			...reviewRequest('spec'),
+			check: { command: 'make check', commit: 'abc1234def', forTicket: false }
+		});
+		expect(sent[0]?.prompt).toContain('# The check Nightjar ran');
+		expect(sent[0]?.prompt).toContain('`make check`');
+	});
+
 	it('gives the Standards axis the rules, and neither the Feature nor its Tickets', async () => {
 		const { sent, session } = fakeSession(done(verdict));
 		await codingAgent({ ...SETUP, readBase: baseWith({ 'CLAUDE.md': 'Tabs.' }) }, session).review(

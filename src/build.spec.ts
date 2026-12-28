@@ -12485,6 +12485,28 @@ describe('a Review round', () => {
 			costUsd: 2
 		});
 
+		it('gives the Spec axis of each Review the green check of the commit it reads, and the Standards axis none', async () => {
+			const world = makeWorld();
+			changesFor(world, 1, [ISSUE]);
+			const heads: string[] = [];
+			const review = world.reviewAgent;
+			world.reviewAgent = (req) => {
+				// the in-memory worktree names its head by how many commits it holds
+				heads.push(String(world.trees.messages(tree()).length));
+				return review(req);
+			};
+			world.standardsAgent = (req) => reviewed(req, 'approve');
+
+			await buildFeature(deps(world), setup(world), '1');
+			const of = (axis: string) => askedOf(world, 'review').filter((r) => r.axis === axis);
+			expect(of('spec')).toHaveLength(2);
+			expect(of('spec').map((r) => r.check)).toEqual(
+				// a Review round's check is of the whole Feature, not of a Ticket's work
+				heads.map((commit, n) => ({ command: 'make check', commit, forTicket: n === 0 }))
+			);
+			expect(of('standards').map((r) => r.check)).toEqual(of('standards').map(() => undefined));
+		});
+
 		it('gives the next Review every issue declined, with its reason', async () => {
 			const world = makeWorld();
 			changesFor(world, 1, [ISSUE, OTHER]);

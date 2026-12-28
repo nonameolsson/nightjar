@@ -3,6 +3,7 @@ import type { Deps, Setup } from './build.js';
 import type { CheckResult } from './check.js';
 import { envOf } from './coding-agent.js';
 import type { Decision, Note } from './logbook.js';
+import type { GreenCheck } from './prompt.js';
 import { checkEnv } from './ticket-check.js';
 import type { ItemId } from './tracker.js';
 import type { Worktree } from './worktree.js';
@@ -25,6 +26,8 @@ export interface BranchCheck {
 	run(work: CheckedWork): Promise<CheckResult>;
 	// Whether the check on `work`, which the run calls `name`, is skipped, as a green one, because it could tell nothing new; a skip is said in the terminal and the Logbook. Asked before `quickCheck`, which a skip leaves out too.
 	skips(work: CheckedWork, name: string): Promise<boolean>;
+	// The last check, when it was green and on the very files the head commit holds, for the Review to cite; null when none is known. One that passed on Base failures is none, as it was red.
+	greenAtHead(): Promise<GreenCheck | null>;
 	// `setup` ran in the worktree, so the next check runs.
 	setupRan(): void;
 }
@@ -47,7 +50,7 @@ const endOf = (check: CheckResult): CheckEntry['end'] =>
 export function branchCheck(
 	deps: Pick<Deps, 'runCheck' | 'now' | 'say'>,
 	setup: Pick<Setup, 'check' | 'env' | 'portEnv' | 'signal'>,
-	tree: Pick<Worktree, 'at' | 'head' | 'fingerprint' | 'committedOn'>,
+	tree: Pick<Worktree, 'at' | 'head' | 'fingerprint' | 'committedOn' | 'changed'>,
 	note: Note
 ): BranchCheck {
 	let green: Green | null = null;
@@ -56,6 +59,13 @@ export function branchCheck(
 		...(session === undefined ? {} : { session })
 	});
 	const stopped = () => setup.signal?.aborted === true;
+	// The head commit, when the files are still those `on` was green on; null once they differ, or a commit but Nightjar's own of them was made.
+	const stillAt = async (on: Green): Promise<string | null> => {
+		if ((await tree.fingerprint()) !== on.files) return null;
+		const head = await tree.head();
+		// a repo's check may read commit messages, so any commit but Nightjar's own of the checked files means a new check
+		return head === on.commit || (await tree.committedOn(on.files)) === on.commit ? head : null;
+	};
 	return {
 		async run(work) {
 			const { run, forTicket } = work;
@@ -82,15 +92,20 @@ export function branchCheck(
 		async skips(work, name) {
 			if (green === null || stopped()) return false;
 			if (green.command !== setup.check || green.forTicket !== work.forTicket) return false;
-			if ((await tree.fingerprint()) !== green.files) return false;
-			const head = await tree.head();
-			// a repo's check may read commit messages, so any commit but Nightjar's own of the checked files means a new check
-			if (head !== green.commit && (await tree.committedOn(green.files)) !== green.commit)
-				return false;
+			const head = await stillAt(green);
+			if (head === null) return false;
 			green = { ...green, commit: head };
 			deps.say(`${name}: the check is skipped, as ${UNCHANGED}`);
 			note({ kind: 'check', run: work.run, end: 'green', skipped: UNCHANGED, ...place(work) });
 			return true;
+		},
+		async greenAtHead() {
+			if (green === null) return null;
+			const { command, forTicket } = green;
+			const commit = await stillAt(green);
+			// files not committed yet are not the commit the Review reads
+			if (commit === null || (await tree.changed()).length > 0) return null;
+			return { command, commit, forTicket };
 		},
 		setupRan() {
 			green = null;

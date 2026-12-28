@@ -1586,10 +1586,40 @@ describe('nightjar ui events', () => {
 		await reader.cancel();
 	});
 
+	it('draws an open page again only when something changed, not on each slow look', async () => {
+		status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		let drawings = 0;
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => alive,
+			env: {},
+			// read once for each drawing
+			limits: () => {
+				drawings += 1;
+				return { stuckMs: 600_000, costlyShare: 0.8 };
+			}
+		});
+		const events = await fetch(`http://127.0.0.1:${String(ui.port)}/events`);
+		const reader = defined(events.body, 'event stream').getReader();
+		await nextPanels(reader);
+		// the files the spec just wrote may still bring one
+		await new Promise((done) => setTimeout(done, 1000));
+		const before = drawings;
+		// two slow looks at the least
+		await new Promise((done) => setTimeout(done, 4500));
+		expect(drawings).toBe(before);
+		// no file says the run's process died: the slow look finds it
+		alive = false;
+		expect(await nextPanels(reader)).toContain('stopped');
+		await reader.cancel();
+	}, 15_000);
+
 	it('serves the page with the script that opens /events and ticks its own clocks', async () => {
 		await open();
 		const page = (await get('/')).text;
-		expect(page).toContain("new EventSource('/events')");
+		expect(page).toContain("'/events'");
 		expect(page).toContain('data-since');
 	});
 });
@@ -2417,6 +2447,48 @@ describe('nightjar ui board', () => {
 		expect(yours).not.toContain('Nothing needs you');
 	});
 
+	it('heads a drawer’s box “Your move” only for a Feature that Today’s Your move holds', () => {
+		const tracker: TrackerLists = {
+			last: {
+				queue: [{ id: '4', title: 'Saved filters' }],
+				waiting: [{ kind: 'feature', id: '1', title: 'Audit log', why: 'needs info' }],
+				trackerCannotList: false,
+				// #3 has an open draft, which moves it off the Shelf
+				shelf: {
+					features: ['3', '5'].map((id) => ({
+						id,
+						title: `Feature ${id}`,
+						body: '',
+						updated: at.toISOString(),
+						hasTickets: false
+					})),
+					total: 2
+				},
+				person: 'ann',
+				at: at.toISOString()
+			},
+			fault: null
+		};
+		status().happened({ kind: 'pull', feature: '3', url: 'https://example.test/pull/3' });
+		const off = readFactory(root, { alive: () => false, now: () => at });
+		const page = renderPanels(root, off, NO_LINKS, tracker);
+		const yours = page.split('data-band="yours"')[1]?.split('data-band="')[0] ?? '';
+		const heads = ['1', '3', '4', '5'].map((id) => {
+			const drawer = page.split(`<div data-drawer="${id}">`)[1]?.split('</h3>')[0] ?? '';
+			return [
+				id,
+				drawer.split('<span>').at(-1)?.split('</span>')[0],
+				yours.includes(`yrow-${id}"`)
+			];
+		});
+		expect(heads).toEqual([
+			['1', 'Your move: 1 step, then the Go', true],
+			['3', 'Ready for your review', false],
+			['4', 'Start Nightjar', false],
+			['5', 'Yours to start', false]
+		]);
+	});
+
 	it('cuts a long first line of the reason on the card, and folds the whole of it beneath', async () => {
 		const file = status();
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
@@ -3031,7 +3103,7 @@ describe('nightjar ui board', () => {
 				localStorage: { getItem: () => null, setItem: () => {} },
 				Idiomorph,
 				EventSource: function EventSource() {
-					return {};
+					return { close: () => {} };
 				},
 				setInterval: () => 0
 			});
@@ -3227,7 +3299,7 @@ describe('nightjar ui board', () => {
 				localStorage: { getItem: () => null, setItem: () => {} },
 				Idiomorph,
 				EventSource: function EventSource() {
-					return {};
+					return { close: () => {} };
 				},
 				setInterval: () => 0
 			});
@@ -4753,6 +4825,48 @@ describe('nightjar ui audit fixes', () => {
 		media.matches = false;
 		change?.();
 		expect(scroller.tabIndex).toBe(0);
+	});
+
+	it('listens with the figures of the Measures only while their tab is open, on one stream at a time', async () => {
+		await open();
+		const page = (await get('/')).text;
+		const window = new Window({
+			url: 'http://127.0.0.1/#today',
+			settings: { enableJavaScriptEvaluation: true }
+		});
+		const streams: { url: string; open: boolean }[] = [];
+		class EventSource {
+			private readonly stream: { url: string; open: boolean };
+			onmessage: unknown = null;
+			constructor(url: string) {
+				this.stream = { url, open: true };
+				streams.push(this.stream);
+			}
+			close() {
+				this.stream.open = false;
+			}
+		}
+		const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
+		Object.assign(window, { EventSource, Idiomorph: morph });
+		const listening = () => streams.filter((s) => s.open).map((s) => s.url);
+		const go = (hash: string) => {
+			window.location.hash = hash;
+			window.dispatchEvent(new window.Event('hashchange'));
+		};
+		try {
+			window.document.write(page);
+			expect(listening()).toEqual(['/events']);
+			go('#board');
+			expect(streams).toHaveLength(1);
+			go('#measures/90');
+			expect(listening()).toEqual(['/events?view=measures']);
+			go('#measures/7');
+			expect(streams).toHaveLength(2);
+			go('#today');
+			expect(listening()).toEqual(['/events']);
+		} finally {
+			await window.happyDOM.close();
+		}
 	});
 
 	it('changes only what an event changed, so the button with focus stays the same element and keeps its focus', async () => {

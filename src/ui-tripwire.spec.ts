@@ -180,6 +180,31 @@ describe('a press of Keep this change or Undo it in the browser', () => {
 		p.window.close();
 	});
 
+	it('says why a call was refused beside its own file alone, and keeps what an earlier press on another said', async () => {
+		const p = page();
+		const post = '/features/8/tripwire';
+		const file = (name: string) =>
+			`<div id="${name}"><button type="button" data-tripwire-call="keep" data-file="${name}" data-post="${post}">keep</button><p role="status" data-call-said="${post}" data-file="${name}"></p></div>`;
+		p.find('#step').outerHTML = file('a') + file('b');
+		const said = () => ['a', 'b'].map((name) => p.find(`#${name} > [role="status"]`).textContent);
+		const why = (name: string) => `Could not save the call on ${name}: no ${name}`;
+		const refuse = async (name: string) => {
+			p.find(`#${name} > button`).click();
+			p.answer(answers(409, { ok: false, why: `no ${name}` }));
+			await vi.waitFor(() => {
+				expect(p.disabled()).toEqual([false, false]);
+			});
+		};
+		await refuse('b');
+		expect(said()).toEqual(['', why('b')]);
+		await refuse('a');
+		expect(said()).toEqual([why('a'), why('b')]);
+		// a new press on a file takes its own last word away, and no other's
+		p.find('#b > button').click();
+		expect(said()).toEqual([why('a'), 'Saving…']);
+		p.window.close();
+	});
+
 	it('posts the file and the call as JSON, holds both buttons while it saves, then says what the call did', async () => {
 		const p = page();
 		p.find('[data-tripwire-call="keep"]').focus();

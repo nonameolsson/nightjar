@@ -11,6 +11,7 @@ import { configJsonSchema } from './config.js';
 import { ownLogin } from './fakes/login.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { loadPersonConfig, PERSON_KEYS, personConfigMark } from './person-config.js';
+import { readHandbook, sectionOf } from './handbook/handbook.js';
 import { REPO_KEYS } from './repo-settings.js';
 import { StatusFile, statusPath } from './status.js';
 import { settingsPage, startUi, workflowsPage, type Ui } from './ui.js';
@@ -105,7 +106,7 @@ type Doc = ReturnType<typeof documentOf>;
 const page = (more: Record<string, string> = {}) => documentOf(settingsPage(root, env(more)));
 
 const part = (doc: Doc, id: 'your-settings' | 'repo-settings') =>
-	doc.querySelector(`section[aria-labelledby="${id}"]`);
+	doc.querySelector(`section[aria-labelledby="${id}-tab"]`);
 const keysOf = (doc: Doc, id: 'your-settings' | 'repo-settings') =>
 	[...(part(doc, id)?.querySelectorAll('.set-row') ?? [])].map((r) => r.getAttribute('data-key'));
 const rowOf = (doc: Doc, key: string) => doc.querySelector(`.set-row[data-key="${key}"]`);
@@ -453,6 +454,64 @@ describe('the form in the browser', () => {
 		};
 	}
 
+	const openTab = (p: ReturnType<typeof open>) =>
+		p.doc.querySelector('.set-tabs [aria-selected="true"]')?.getAttribute('data-tab');
+	const shown = (p: ReturnType<typeof open>) =>
+		[...p.doc.querySelectorAll('[role="tabpanel"]')]
+			.filter((el) => !el.hasAttribute('hidden'))
+			.map((el) => el.getAttribute('aria-labelledby')?.replace('-tab', ''));
+
+	it('opens a tab by a press and by the arrow keys, and names it in the address', () => {
+		const p = open();
+		expect(shown(p)).toEqual(['your-settings']);
+		p.find('#repo-settings-tab').click();
+		expect(openTab(p)).toBe('repo-settings');
+		expect(shown(p)).toEqual(['repo-settings']);
+		expect(p.window.location.hash).toBe('#repo-settings');
+		const key = (name: string, more = {}) =>
+			p.doc.activeElement.dispatchEvent(
+				new p.window.KeyboardEvent('keydown', {
+					key: name,
+					bubbles: true,
+					cancelable: true,
+					...more
+				})
+			);
+		p.find('#repo-settings-tab').focus();
+		// Alt and the left arrow are the browser's Back
+		key('ArrowLeft', { altKey: true });
+		expect(openTab(p)).toBe('repo-settings');
+		key('ArrowLeft');
+		expect(shown(p)).toEqual(['your-settings']);
+		expect(p.doc.activeElement.id).toBe('your-settings-tab');
+		expect(p.find('#repo-settings-tab').tabIndex).toBe(-1);
+	});
+
+	it('opens the tab an address names, or the one with the setting it names', () => {
+		expect(shown(open(undefined, `${SETTINGS_PATH}#repo-settings`))).toEqual(['repo-settings']);
+		const p = open(undefined, settingPath('dailyUsd'));
+		expect(shown(p)).toEqual(['your-settings']);
+		expect(p.doc.activeElement.id).toBe('set-dailyUsd');
+		p.window.location.hash = '#repo-settings';
+		p.window.dispatchEvent(new p.window.Event('hashchange'));
+		expect(shown(p)).toEqual(['repo-settings']);
+		// an address that names nothing here leaves the tab as it is
+		p.window.location.hash = '#nothing';
+		p.window.dispatchEvent(new p.window.Event('hashchange'));
+		expect(shown(p)).toEqual(['repo-settings']);
+	});
+
+	it('marks a tab while it holds a change not saved, so one left behind is not forgotten', () => {
+		const p = open();
+		const mark = p.find('[data-tab="your-settings"] [data-set-unsaved]');
+		expect(mark.hidden).toBe(true);
+		p.type('dailyUsd', '80');
+		p.find('#repo-settings-tab').click();
+		expect(mark.hidden).toBe(false);
+		p.type('dailyUsd', '');
+		expect(mark.hidden).toBe(true);
+	});
+
 	it('lists each change, old and new, before Save is pressed, and posts nothing till then', () => {
 		writeMine(JSON.stringify({ dailyUsd: 60, assignee: 'ann' }));
 		const p = open();
@@ -761,10 +820,10 @@ describe('Repo settings', () => {
 		}
 		expect(valueOf(doc, 'check')).toContain('npm test');
 		expect(valueOf(doc, 'tracker')).toContain('"repo": "o/app"');
-		const link = rowOf(doc, 'workflows')?.querySelector('a');
+		const link = rowOf(doc, 'workflows')?.querySelector('dd a');
 		expect(link?.getAttribute('href')).toBe('/workflows');
 		expect(link?.textContent).toBe('See the Workflows');
-		expect(rowOf(doc, 'workflows')?.querySelectorAll('a')).toHaveLength(1);
+		expect(rowOf(doc, 'workflows')?.querySelectorAll('dd a')).toHaveLength(1);
 		expect(valueOf(doc, 'workflows')).toContain('design');
 	});
 });
@@ -807,6 +866,63 @@ describe('a file that does not load', () => {
 });
 
 describe('the Settings page', () => {
+	const tabsOf = (doc: Doc) => [...doc.querySelectorAll('.set-tabs [role="tab"]')];
+
+	it('is two tabs, each saying whom it changes Nightjar for, with Your settings open', () => {
+		const doc = page();
+		expect(tabsOf(doc).map((t) => t.querySelector('.set-tab-who')?.textContent)).toEqual([
+			'Only you, in every repo',
+			'Everyone in this repo'
+		]);
+		expect(tabsOf(doc).map((t) => t.getAttribute('aria-selected'))).toEqual(['true', 'false']);
+		for (const tab of tabsOf(doc)) {
+			const panel = doc.getElementById(tab.getAttribute('aria-controls') ?? '');
+			expect(panel?.getAttribute('role')).toBe('tabpanel');
+			expect(panel?.getAttribute('aria-labelledby')).toBe(tab.id);
+			expect(panel?.hasAttribute('hidden')).toBe(tab.id !== 'your-settings-tab');
+		}
+	});
+
+	it('answers the same two questions first in both: where they are kept, and when a change counts', () => {
+		const doc = page();
+		const facts = (id: 'your-settings' | 'repo-settings') =>
+			[...(part(doc, id)?.querySelectorAll('.set-scope dt') ?? [])].map((dt) => dt.textContent);
+		expect(facts('your-settings')).toEqual(['Kept in', 'A change counts']);
+		expect(facts('repo-settings')).toEqual(facts('your-settings'));
+		const scope = (id: 'your-settings' | 'repo-settings') =>
+			part(doc, id)?.querySelector('.set-scope')?.textContent;
+		expect(scope('your-settings')).toContain(myFile());
+		expect(scope('repo-settings')).toContain('factory.json');
+	});
+
+	it('links to Articles and headings the Handbook has, with a way back to the same tab', () => {
+		const book = readHandbook();
+		// every key factory.json may set, but the editor's own, is linked where the page only shows it
+		const keys = Object.keys(
+			z.looseObject({ properties: z.object({}).loose() }).parse(configJsonSchema()).properties
+		);
+		expect(keys).toContain('tracker');
+		const doc = page();
+		for (const id of ['your-settings', 'repo-settings'] as const) {
+			const links = [...(part(doc, id)?.querySelectorAll('a[href^="/handbook/"]') ?? [])];
+			expect(links.length, id).toBeGreaterThan(5);
+			for (const link of links) {
+				const url = new URL(link.getAttribute('href') ?? '', 'http://x');
+				expect(url.searchParams.get('from')).toBe(`/settings#${id}`);
+				const article = book.articles.get(url.pathname.replace('/handbook/', ''));
+				expect(article, url.pathname).toBeDefined();
+				if (article && url.hash !== '')
+					expect(sectionOf(article, url.hash.slice(1)), url.href).not.toBeNull();
+			}
+		}
+		const reference = book.articles.get('factory-json');
+		for (const key of keys.filter((k) => k !== '$schema'))
+			expect(reference && sectionOf(reference, key.toLowerCase()), key).toBeTruthy();
+		expect(rowOf(doc, 'tracker')?.querySelector('dt a')?.getAttribute('href')).toMatch(
+			/^\/handbook\/factory-json\?.*#tracker$/
+		);
+	});
+
 	it('says Your settings and Repo settings, and calls neither a config', () => {
 		const doc = page();
 		const headings = [...doc.querySelectorAll('main h1, main h2')].map((h) => h.textContent);

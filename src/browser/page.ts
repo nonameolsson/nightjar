@@ -673,8 +673,21 @@ function follow(route: Route) {
 	else delete panels.dataset.change;
 	applyWindow();
 }
+// the page's one stream of events, and the address it listens to; none until the script has run through
+let stream: EventSource | null = null;
+let heard = '';
+// The figures of the Measures are most of what the server draws, so they are asked for only while their tab is open: a view that needs another stream takes the place of the one before.
+function listen() {
+	const url = panels.dataset.view === 'measures' ? '/events?view=measures' : '/events';
+	if (url === heard) return;
+	if (stream) stream.close();
+	heard = url;
+	stream = new EventSource(url);
+	stream.onmessage = drawEvent;
+}
 function show(view: string) {
 	panels.dataset.view = view;
+	if (stream) listen();
 	for (const b of document.querySelectorAll<HTMLElement>('.side [data-view]')) {
 		if (!b.dataset) continue;
 		b.dataset.on = String(b.dataset.view === view);
@@ -749,7 +762,7 @@ function tick() {
 					: 'under a minute';
 	}
 }
-new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
+function drawEvent(e: MessageEvent<string>) {
 	const drawn: unknown = JSON.parse(e.data);
 	if (typeof drawn !== 'string') return;
 	// a swap that changes the focused sort header, chip, Open all, Fleet switch, help, copy or Feature button, fold or link loses its focus; put focus back on its twin. A Fleet line's action is put back by the Fleet's own script (`restoreFleetFocus`), on its own line, as two lines' buttons share their action
@@ -844,7 +857,8 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 	if (typeof fitScrollers === 'function') fitScrollers();
 	// the glance script, when the page has it, marks what this event moved
 	if (typeof glanceAfter === 'function') glanceAfter(before);
-};
+}
+listen();
 applyTable();
 applyFleet();
 applyWindow();

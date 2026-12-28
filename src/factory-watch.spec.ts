@@ -52,6 +52,17 @@ describe('watchFactory', () => {
 		await vi.waitFor(() => expect(looks.count).toBeGreaterThan(0), { timeout: 1000 });
 	});
 
+	it('says whether a file or the slow look brought it, as the slow look may find nothing new', async () => {
+		const root = repo(true);
+		const whys: string[] = [];
+		watches.push(watchFactory(root, (why) => whys.push(why), login(true).env));
+		await vi.waitFor(() => expect(whys).toContain('slow'), { timeout: 4000 });
+		await sleep(100);
+		whys.length = 0;
+		writeFileSync(join(root, '.factory', 'status.json'), '1');
+		await vi.waitFor(() => expect(whys).toContain('file'), { timeout: 1000 });
+	}, 10_000);
+
 	it('looks within a second of a write to a file in a folder under .factory/', async () => {
 		const root = repo(true);
 		mkdirSync(join(root, '.factory', 'logs'));

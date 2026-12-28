@@ -967,6 +967,122 @@ describe('nightjar doctor over install commands in allowedCommands', () => {
 	});
 });
 
+describe('nightjar doctor over guardrails', () => {
+	const SCRIPTS = { test: 'vitest run', lint: 'eslint .', typecheck: 'tsc --noEmit' };
+
+	// a repo whose base branch holds `files`, and its checkout `uncommitted` too, with `config` over GITHUB's
+	async function over(
+		config: Record<string, unknown>,
+		files: Record<string, string> = { 'CLAUDE.md': 'Rules.' },
+		uncommitted: Record<string, string> = {}
+	) {
+		m = machine();
+		const git = (...args: string[]) =>
+			spawnSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@x.io', ...args], {
+				cwd: m.root,
+				env: m.env
+			});
+		for (const [file, text] of Object.entries(files)) writeFileSync(join(m.root, file), text);
+		git('add', '-A');
+		git('commit', '-q', '--allow-empty', '-m', 'base');
+		git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+		for (const [file, text] of Object.entries(uncommitted)) writeFileSync(join(m.root, file), text);
+		m.writeConfig({ ...GITHUB, ...config });
+		return start();
+	}
+	const warned = (name: 'check' | 'Review') => out.filter((l) => l.startsWith(`  warn  ${name}: `));
+	const withScripts = {
+		'CLAUDE.md': 'Rules.',
+		'package.json': JSON.stringify({ scripts: SCRIPTS })
+	};
+
+	it.each(['true', ':'])('warns once of a check of `%s`, and still passes', async (check) => {
+		expect(await over({ check }, withScripts)).toBe(0);
+		expect(err).toEqual([]);
+		expect(warned('check')).toHaveLength(1);
+		expect(warned('check')[0]).toContain(`\`${check}\`, which can never fail`);
+		expect(warned('check')[0]).toContain('set "check" in factory.json');
+	});
+
+	it('names each command that neither check nor quickCheck runs', async () => {
+		expect(await over({ check: 'npm test' }, withScripts)).toBe(0);
+		expect(err).toEqual([]);
+		expect(warned('check')).toEqual([
+			'  warn  check: Nightjar never runs `npm run lint` and `npm run typecheck`: neither "check" nor "quickCheck" reaches them; add them to "quickCheck" or "check" in factory.json.'
+		]);
+	});
+
+	it.each([
+		['quickCheck', { check: 'npm test', quickCheck: 'npm run typecheck && npm run lint' }],
+		['a check that cannot be read through', { check: 'sh ci.sh' }]
+	])('says nothing with %s', async (_what, config) => {
+		expect(await over(config, withScripts)).toBe(0);
+		expect(warned('check')).toEqual([]);
+	});
+
+	it('says nothing of a command the check reaches through another script', async () => {
+		const scripts = { ...SCRIPTS, all: 'npm run lint && npm run typecheck && npm test' };
+		const files = { 'CLAUDE.md': 'Rules.', 'package.json': JSON.stringify({ scripts }) };
+		expect(await over({ check: 'npm run all' }, files)).toBe(0);
+		expect(warned('check')).toEqual([]);
+	});
+
+	it('warns once when the base branch has nothing for the Standards axis to read', async () => {
+		expect(await over({}, {})).toBe(0);
+		expect(err).toEqual([]);
+		expect(warned('Review')).toHaveLength(1);
+		expect(warned('Review')[0]).toContain(
+			'origin/main has none of CODING_STANDARDS.md, CLAUDE.md, AGENTS.md'
+		);
+	});
+
+	it.each([
+		['CODING_STANDARDS.md', {}],
+		['CLAUDE.md', {}],
+		['AGENTS.md', {}],
+		['rules.md', { rules: 'rules.md' }],
+		['style.md', { review: { standards: 'style.md' } }]
+	])('says nothing of the Review with %s on the base branch', async (file, config) => {
+		expect(await over(config, { [file]: 'Rules.' })).toBe(0);
+		expect(warned('Review')).toEqual([]);
+	});
+
+	it.each([
+		['nothing else', {}],
+		['CLAUDE.md', { 'CLAUDE.md': 'Rules.' }]
+	])(
+		'warns that the Review fails when the base branch has %s but lacks the review.standards file',
+		async (_what, files) => {
+			const config = { review: { standards: 'style.md' } };
+			expect(await over(config, files, { 'style.md': 'Rules.' })).toBe(0);
+			expect(err).toEqual([]);
+			expect(warned('Review')).toEqual([
+				'  warn  Review: "review.standards" names style.md, which origin/main lacks, so the Review fails; commit style.md to main, or take "review.standards" out of factory.json.'
+			]);
+		}
+	);
+
+	it('says nothing of the Review when it is off', async () => {
+		expect(await over({ review: { enabled: false } }, {})).toBe(0);
+		expect(warned('Review')).toEqual([]);
+	});
+
+	it('reads the base branch, not the checkout', async () => {
+		m = machine();
+		const git = (...args: string[]) =>
+			spawnSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@x.io', ...args], {
+				cwd: m.root,
+				env: m.env
+			});
+		git('commit', '-q', '--allow-empty', '-m', 'base');
+		git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+		writeFileSync(join(m.root, 'CLAUDE.md'), 'Rules.');
+		m.writeConfig(GITHUB);
+		expect(await start()).toBe(0);
+		expect(warned('Review')).toHaveLength(1);
+	});
+});
+
 describe('nightjar doctor over Sources', () => {
 	const SOURCES = {
 		sentry: {

@@ -14,8 +14,15 @@ export interface FactoryWatch {
 	readonly close: () => void;
 }
 
+// What brought a look: a file that changed, or the slow look, which may find nothing new.
+export type LookFor = 'file' | 'slow';
+
 // Calls `look` within about 50 ms of a change anywhere under `root`'s .factory/ and of the Claude login's Pause file being written or removed (the login `env` names; the process's own by default), and every two seconds, which also starts a file watch once its folder appears. It does not look at the start: the caller does.
-export function watchFactory(root: string, look: () => void, env: Env = process.env): FactoryWatch {
+export function watchFactory(
+	root: string,
+	look: (why: LookFor) => void,
+	env: Env = process.env
+): FactoryWatch {
 	let closed = false;
 	let timer: NodeJS.Timeout | undefined;
 	let watcher: FSWatcher | null = null;
@@ -24,7 +31,7 @@ export function watchFactory(root: string, look: () => void, env: Env = process.
 
 	const soon = () => {
 		clearTimeout(timer);
-		timer = setTimeout(look, DEBOUNCE_MS);
+		timer = setTimeout(() => look('file'), DEBOUNCE_MS);
 	};
 
 	// a watched folder that goes away ends its watch; the slow look starts it again
@@ -84,7 +91,7 @@ export function watchFactory(root: string, look: () => void, env: Env = process.
 	const slow = setInterval(() => {
 		watcher ??= start();
 		login ??= startLogin();
-		look();
+		look('slow');
 	}, SLOW_MS);
 
 	return {

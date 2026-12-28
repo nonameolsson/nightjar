@@ -1,6 +1,5 @@
 // What a view says of one Logbook decision: one line, and what it folds beneath it. Plain text; a Signal's name and a command sit in backticks, which the page sets as code.
 import { stopSentence } from './fix-stop.js';
-import { untimed } from './gate.js';
 import type { ReviewAxisRun, ReviewPass } from './logbook-reader.js';
 import type { LogbookEntry, OwedWrite } from './logbook.js';
 import { AXIS_NAMES, problemText, SKIPPED_TEXT, type IssueFixer } from './prompt.js';
@@ -50,9 +49,8 @@ function baseRunText(entry: Extract<LogbookEntry, { kind: 'baseRun' }>): Decisio
 	const base = entry.verdicts.filter((v) => v.on === 'base').length;
 	const own = entry.verdicts.length - base;
 	// the Feature's own though the base fails it too, as its branch changed the test's file
-	const failed = new Set(entry.tests.map(untimed));
-	const both = (v: (typeof entry.verdicts)[number]) =>
-		v.on === 'feature' && failed.has(untimed(v.test));
+	const failed = new Set(entry.tests);
+	const both = (v: (typeof entry.verdicts)[number]) => v.on === 'feature' && failed.has(v.test);
 	const ownRed = entry.verdicts.filter(both).length;
 	const line =
 		entry.outcome === 'green'

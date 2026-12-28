@@ -165,7 +165,7 @@ export async function readIssues<T>(
 
 // What the GitHub Code host reads of a pull request whose kept answers are stale: its commits, its reviews and comments, and the check runs and commit statuses on its head commit; each list's totalCount says when a hundred did not hold it all
 export const PULL_FIELDS =
-	'number commits(first: 100) { totalCount nodes { commit { oid message committedDate authoredDate } } } reviews(first: 100) { totalCount nodes { databaseId state body submittedAt authorAssociation author { __typename login } } } comments(first: 100) { nodes { body author { __typename login } } } head: commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) { totalCount nodes { __typename ... on CheckRun { databaseId name status conclusion title summary checkSuite { app { slug } } } ... on StatusContext { context state description } } } } } } }';
+	'number commits(first: 100) { totalCount nodes { commit { oid message committedDate authoredDate } } } reviews(first: 100) { totalCount nodes { databaseId state body submittedAt authorAssociation author { __typename login } } } comments(first: 100) { totalCount nodes { body author { __typename login } } } head: commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) { totalCount nodes { __typename ... on CheckRun { databaseId name status conclusion title summary checkSuite { app { slug } } } ... on StatusContext { context state description } } } } } } }';
 
 // A check run or a commit status in a commit's roll-up
 const RollupContextSchema = z.looseObject({
@@ -216,7 +216,10 @@ export const PullNodeSchema = z.looseObject({
 			})
 		)
 	}),
-	comments: Nodes(z.looseObject({ body: z.string(), author: Login })),
+	comments: z.looseObject({
+		totalCount: z.int(),
+		nodes: z.array(z.looseObject({ body: z.string(), author: Login }))
+	}),
 	head: Nodes(
 		z.looseObject({
 			commit: z.looseObject({

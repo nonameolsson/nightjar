@@ -166,7 +166,14 @@ import type {
 } from './status-shape.js';
 import { buildOfSession, featureStart, readStatus, statusPath } from './status.js';
 import { DEFAULT_WINDOW, WINDOW_DAYS } from './measures-window.js';
-import { measuresView, NO_CODE_HOST, watchMeasures, type MeasuresView } from './ui-measures.js';
+import {
+	measuresGlance,
+	measuresView,
+	NO_CODE_HOST,
+	watchMeasures,
+	type MeasuresGlance,
+	type MeasuresView
+} from './ui-measures.js';
 import { measuresLine, measuresTab } from './ui-measures-tab.js';
 import { readNewestSurvey } from './survey-file.js';
 import { NO_MAKER, NO_MAKING, SURVEY_SCRIPT, surveyTab, type SurveyMaking } from './ui-survey.js';
@@ -405,6 +412,7 @@ import {
 import { sessionContext, sessionResults, type CheckResult } from './session-context.js';
 import { contextHtml, resultsHtml, verdictHtml } from './ui-session-context.js';
 import { compareWith, triesOf } from './session-compare.js';
+import { pageMark, pacedRedraws } from './ui-redraw.js';
 import { pageStreams } from './ui-streams.js';
 import { sendText, streamTo } from './ui-gzip.js';
 import { viewPatch, viewPatched } from './view-patch.js';
@@ -2844,7 +2852,7 @@ function detail(card: BuildingCard, links: Links): Html {
 	]);
 }
 
-// The one move of a Feature that waits on nobody's answer, as the drawer's box says it: what happens next, and its action where the person has one
+// The one move of a Feature that is not in Your move, as its box says it in the drawer and on the factory: what happens next, and its action where the person has one. Its headline never says "Your move", which is kept for a Feature Today counts there.
 function plainMove(
 	card: Card,
 	links: Links,
@@ -2855,7 +2863,7 @@ function plainMove(
 	switch (card.answer?.standing) {
 		case 'shelf':
 			return {
-				headline: 'Your move',
+				headline: 'Yours to start',
 				body: html`${said('Nothing builds until you give it the Go.')}${notRunning(halt)}<div class="dacts">${giveTheGo(card, links)}</div>`
 			};
 		case 'queue': {
@@ -2865,7 +2873,7 @@ function plainMove(
 			if (halt === 'off' || halt === 'stopped')
 				return {
 					who: 'you',
-					headline: 'Your move: start Nightjar',
+					headline: 'Start Nightjar',
 					body: html`${said(`${halt === 'off' ? 'Nightjar is off, so it builds this only once you start it.' : 'Nightjar stopped, so it builds this only once you start it again.'}${queued}`)}<p>${startIt()}</p>`
 				};
 			if (halt === 'dailyLimit')
@@ -2904,7 +2912,10 @@ function plainMove(
 							'Nightjar still has work on it: its Pull checks, a request for changes or a Publish.'
 						)
 					}
-				: { headline: 'Your move', body: said('Review the pull request, then merge it.') };
+				: {
+						headline: 'Ready for your review',
+						body: said('Review the pull request, then merge it.')
+					};
 	}
 }
 
@@ -3039,7 +3050,9 @@ function askedMove(
 	const why = handed?.why ?? (card.state === 'pull' ? (card.failed?.why ?? '') : '');
 	// the sentence for Blocking Features says what its reason says, in full words
 	const reason =
-		blocked === null ? reasonHtml(why, card.id, stranded ? 'Last recorded: ' : '') : html``;
+		blocked === null
+			? reasonHtml(why, card.id, stranded ? 'Last recorded: ' : '', here !== undefined)
+			: html``;
 	// the recorded lines are the whole hand-back's, so a lone step says them and several say their Causes' moves
 	const recorded = asked.length > 1 ? [] : nextLines(handed, reason !== '');
 	const lines = [
@@ -4996,7 +5009,7 @@ export function renderPanels(
 	links: Links = NO_LINKS,
 	tracker?: TrackerLists,
 	opens = false,
-	measures?: MeasuresView,
+	measures?: MeasuresView | MeasuresGlance,
 	code?: PullsView,
 	fleet: FleetOptions = { repos: [], now: new Date() }
 ): Html {
@@ -5010,7 +5023,7 @@ function drawPanels(
 	given: Links,
 	tracker: TrackerLists | undefined,
 	opens: boolean,
-	measures: MeasuresView | undefined,
+	measures: MeasuresView | MeasuresGlance | undefined,
 	code: PullsView | undefined,
 	fleet: FleetOptions,
 	survey: Omit<SurveyMaking, 'links'> = NO_MAKING
@@ -6771,7 +6784,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					strayed: () => [...unendedRuns(o.root, o.alive).keys()],
 					// the Features the Fleet lists as Failed, Handed back or Stopped, in the Home repo and each other repo the runs built in, which the Tracker every repo shares (docs/adr/0022) says are closed or not
 					endedHere: () => endedInEvery(o.root, o.repos?.() ?? []),
-					changed: () => refresh(),
+					changed: () => redraws.changed(),
 					...(o.every === undefined ? {} : { every: o.every }),
 					...(o.now === undefined ? {} : { now: o.now })
 				});
@@ -6783,7 +6796,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			: watchMeasures({
 					root: o.root,
 					codeHost,
-					changed: () => refresh(),
+					changed: () => redraws.changed(),
 					...(o.every === undefined ? {} : { every: o.every }),
 					...(o.now === undefined ? {} : { now: o.now })
 				});
@@ -6795,7 +6808,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					root: o.root,
 					codeHost,
 					onLists: () => featuresListed(tracker?.lists().last ?? null),
-					changed: () => refresh(),
+					changed: () => redraws.changed(),
 					...(o.every === undefined ? {} : { every: o.every }),
 					...(o.now === undefined ? {} : { now: o.now })
 				});
@@ -6805,14 +6818,14 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			? null
 			: watchSweeps({
 					read: o.sweeps,
-					changed: () => refresh(),
+					changed: () => redraws.changed(),
 					...(o.every === undefined ? {} : { every: o.every }),
 					...(o.now === undefined ? {} : { now: o.now })
 				});
 	const clockNow = () => (o.now ?? (() => new Date()))();
 	// the Measures name a Feature as the rest of the page does: by the title .factory/, the Tracker or its pull request gives
-	const measuresNow = (view: FactoryView, code: PullsView) =>
-		measuresView(
+	const measuresNow = (view: FactoryView, code: PullsView, tabOpen: boolean) =>
+		(tabOpen ? measuresView : measuresGlance)(
 			o.root,
 			pulls?.known() ?? NO_CODE_HOST,
 			clockNow(),
@@ -6837,7 +6850,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 							root: at,
 							codeHost: () => codeHostOf(name),
 							onLists: () => featuresListed(tracker?.lists().last ?? null),
-							changed: () => refresh(),
+							changed: () => redraws.changed(),
 							...(o.every === undefined ? {} : { every: o.every }),
 							...(o.now === undefined ? {} : { now: o.now })
 						});
@@ -6863,7 +6876,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		(host) => {
 			canPost = typeof host !== 'string';
 			// a factory opened before it was known draws the Choices to pick
-			if (canPost) refresh();
+			if (canPost) redraws.changed();
 		},
 		() => {}
 	);
@@ -6899,7 +6912,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			// a Tracker that cannot be opened now leaves the button drawn; a press opens it again
 		});
 	const surveyNow = (): Omit<SurveyMaking, 'links'> => ({ can: canMake ?? true, presses });
-	const drawNow = () => {
+	// `tabOpen`: the page has the Measures tab open, so its figures are drawn too
+	const drawNow = (tabOpen = false) => {
 		const view = factoryNow();
 		const code = pullsNow();
 		return drawPanels(
@@ -6908,7 +6922,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			linksFor(o.root, origin),
 			tracker?.lists(),
 			o.feature !== undefined,
-			measuresNow(view, code),
+			measuresNow(view, code, tabOpen),
 			code,
 			fleetOptions(),
 			surveyNow()
@@ -6927,7 +6941,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	// whether the Feature carries the Go, as the Fleet's last read of the Tracker says
 	const featureGo = (feature: string): boolean =>
 		o.signals !== undefined && fleetRead().goes.has(feature);
-	const panelsNow = () => drawNow().panels;
+	const panelsNow = (tabOpen: boolean) => drawNow(tabOpen).panels;
 	const drawFactoryNow = (ask: FactoryAsk) =>
 		drawFactory(
 			o.root,
@@ -7014,6 +7028,16 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	};
 	// each page that listens, pushed to only when what it shows has changed, and held back while it does not read (src/ui-streams.ts)
 	const { listen, refresh } = pageStreams();
+	// what the page read or a file says changed is drawn at a pace; what the person just did on the page is drawn at once, by `refresh`
+	const redraws = pacedRedraws({
+		draw: refresh,
+		mark: () =>
+			pageMark([...new Set([o.root, ...(o.repos?.() ?? []).map((r) => r.root)])], {
+				env: o.env ?? process.env,
+				alive: o.alive ?? pidAlive,
+				now: clockNow()
+			})
+	});
 	// The Passages are read with the machine's environment, whose secrets they hide, and the repo's check commands.
 	const passagesOptions = (at: string): PassagesOptions => ({
 		env: o.env ?? process.env,
@@ -7597,8 +7621,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				'x-content-type-options': 'nosniff'
 			});
 			res.end(req.method === 'HEAD' ? undefined : file?.body);
-		} else if (req.url === '/events') {
-			listen(streamTo(req, res), '/', panelsNow);
+		} else if (pathOf(req.url) === '/events') {
+			const tabOpen = searchOf(req.url).get('view') === 'measures';
+			listen(streamTo(req, res), tabOpen ? '/#measures' : '/', () => panelsNow(tabOpen));
 		} else if (pathOf(req.url) === FACTORY_EVENTS) {
 			const ask = factoryAsk(searchOf(req.url));
 			listen(streamTo(req, res), `${FACTORY_PATH}${askQuery(ask)}`, () =>
@@ -7952,7 +7977,14 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	});
 
 	// The file change brings the event; the slow look also catches what no file says, a run whose process died. The watch is the one `watchRun` uses.
-	const watcher = watchFactory(o.root, refresh, o.env);
+	const watcher = watchFactory(
+		o.root,
+		(why) => {
+			if (why === 'file') redraws.changed();
+			else redraws.slowLook();
+		},
+		o.env
+	);
 
 	return new Promise((done, fail) => {
 		// a port that is taken leaves nothing running behind it
@@ -7963,6 +7995,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			stopOthers();
 			sweeps?.stop();
 			watcher.close();
+			redraws.stop();
 			fail(fault);
 		});
 		server.listen(o.port, HOST, () => {
@@ -7987,6 +8020,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						stopOthers();
 						sweeps?.stop();
 						watcher.close();
+						redraws.stop();
 						server.closeAllConnections();
 						server.close(() => ended());
 					})

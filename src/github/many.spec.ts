@@ -23,6 +23,15 @@ describe('manyQuery', () => {
 	});
 });
 
+describe('PULL_FIELDS', () => {
+	it.each(['commits', 'reviews', 'comments'])(
+		'asks how many %s there are beside the first hundred, so a longer list is read whole',
+		(list) => {
+			expect(PULL_FIELDS).toContain(`${list}(first: 100) { totalCount nodes`);
+		}
+	);
+});
+
 describe('readIssues', () => {
 	const api = (gh: ReturnType<typeof fakeGh>['gh']) => new GitHubApi('o/r', gh);
 
@@ -61,7 +70,7 @@ describe('readIssues', () => {
 			number: 1,
 			commits: { totalCount: 1, nodes: [{ commit: { oid: 'c1', message: 'Build it' } }] },
 			reviews: { totalCount: 0, nodes: [] },
-			comments: { nodes: [] },
+			comments: { totalCount: 0, nodes: [] },
 			head: { nodes: [{ commit: { oid: 'c1', statusCheckRollup: null } }] }
 		};
 		const { gh, calls } = fakeGh(on('POST', 'graphql', ok({ data: { r0: { p1: node } } })));

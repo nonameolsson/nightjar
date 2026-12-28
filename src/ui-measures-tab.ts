@@ -32,7 +32,7 @@ import type { StaysDenied } from './settings.js';
 import type { Entry } from './spend.js';
 import { featureHref, sessionHref } from './ui-links.js';
 import { factMark, type PullMark } from './ui-pull-facts.js';
-import type { MeasuresView } from './ui-measures.js';
+import type { MeasuresGlance, MeasuresView } from './ui-measures.js';
 import { dollars, idText } from './view-text.js';
 
 // A median length of time as a person reads it, to no finer than it means over weeks: whole minutes under an hour ("38 min"), hours and minutes under a day ("15h 21m"), then days and hours ("1d 12h").
@@ -1112,8 +1112,11 @@ function retrosHtml(r: RetroMeasures): Html {
 const FIRST_RUN = html`<p class="empty firstrun">No Session is recorded yet. The numbers fill in as Nightjar builds: the first draft pull request gives the median cost and time to a pull request, and the first merge gives Autonomy and the spend per merged pull request.</p>`;
 
 // The Measures tab: the window switch, then one section per window, the picked one shown, and the Retros under them, the same in each.
-export function measuresTab(view: MeasuresView | undefined): Html {
+export function measuresTab(view: MeasuresView | MeasuresGlance | undefined): Html {
 	if (view === undefined) return html``;
+	// the page script asks for the figures as the tab opens
+	if ('glance' in view)
+		return html`<div class="measures"><h2 class="sr">Measures</h2><p class="empty">Loading the Measures</p></div>`;
 	const windows = view.windows;
 	// each period has a key, its first digit (7, 3, 9), which the page script takes on this view alone
 	const switcher = joinHtml(
@@ -1144,7 +1147,7 @@ export function measuresTab(view: MeasuresView | undefined): Html {
 }
 
 // The Overview's line of the Measures, under its counts of the last seven days: the last 30 days' Lost or reworked first, with its share of that month's spend, then the merged pull requests, Autonomy and both costs, named as the tab names them, and the way to the tab.
-export function measuresLine(view: MeasuresView): Html {
+export function measuresLine(view: Pick<MeasuresView, 'windows'>): Html {
 	const w = view.windows.find((x) => x.days === DEFAULT_WINDOW);
 	const h: Headline | undefined = w?.now;
 	const stat = (name: Html, value: Html, small: Html | '' = '') =>

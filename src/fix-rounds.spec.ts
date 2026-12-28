@@ -319,6 +319,16 @@ describe('what a Base failure excuses', () => {
 		return got;
 	}
 
+	it('excuses no test whose name differs from the base’s only in a time it names', async () => {
+		const { ctx } = await fixing({
+			checks: Array.from({ length: 3 }, () => redOn('src/date.spec.ts > waits 10s')),
+			base: redOn('src/date.spec.ts > waits 5s')
+		});
+		const end = await fixUntilGreen(ctx, WORK);
+		expect(end).toMatchObject({ check: { ok: false }, rounds: 1 });
+		expect(end).not.toHaveProperty('base');
+	});
+
 	it.each([
 		['in a file the Feature changed', INSIDE],
 		['whose name gives no file', NAMELESS]
