@@ -111,8 +111,11 @@ export const readerPausePaths = (env: Env): readonly string[] => [
 	...new Set(readerLogins(env).flatMap((login) => login.paths))
 ];
 
-const sameNames = (a: readonly string[] | undefined, b: readonly string[]): boolean =>
-	a !== undefined && a.length === b.length && a.every((name, i) => name === b[i]);
+// Whether the person's logins `own` are the list the last run was started with, an entry written twice counted once, as the run counts it.
+const sameList = (status: StatusLogins | null, own: readonly LoginFiles[]): boolean => {
+	const started = [...new Set(status?.startedWith?.profiles)];
+	return started.length === own.length && own.every((login, i) => login.name === started[i]);
+};
 
 // What a run's status.json says of the logins it is on.
 type StatusLogins = Pick<
@@ -141,13 +144,7 @@ export function pausedLogins(
 		return readerLogins(env).map((login) => ({ ...login, owner }));
 	}
 	const own = readerLogins(env);
-	return pool.length > 0 &&
-		sameNames(
-			status?.startedWith?.profiles,
-			own.map((login) => login.name)
-		)
-		? pool
-		: own;
+	return pool.length > 0 && sameList(status, own) ? pool : own;
 }
 
 // The Pause those logins hold together at `now`, null while one of them is free or, with `useOverage`, may spend paid overage. It reads only.
@@ -205,8 +202,14 @@ export function poolStates(
 ): readonly PoolLoginState[] {
 	const ran = status?.pool ?? [];
 	const own = going ? [] : readerLogins(env);
-	const logins = going
-		? ran.map((login) => ({ ...login, owner: pauseOwner(login.account, null) }))
+	// with the list unchanged, the last run's logins are the pool: it left out an entry on an earlier one's account
+	const asRan = going || (ran.length > 0 && sameList(status, own));
+	const logins = asRan
+		? ran.map((login) => ({
+				...login,
+				owner: pauseOwner(login.account, null),
+				signedOut: going && login.signedOut === true
+			}))
 		: own.length < 2
 			? []
 			: own.map((login) => {

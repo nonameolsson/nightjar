@@ -304,6 +304,29 @@ describe('the logins a reader looks at', () => {
 		expect(poolStates({ pool }, false, env, now)).toEqual([]);
 	});
 
+	it('list one login for two entries on one account once the run has stopped, as while it went', () => {
+		const { env, path, pool } = setUp();
+		fileLoginPauses(path('work'), pauseOwner(ann, null)).write(pause(60), now);
+		const run = { pool, ...started };
+		const states = poolStates(run, false, env, now);
+		expect(states.map((l) => [l.name, l.state])).toEqual([
+			['work', 'paused'],
+			['home', 'free']
+		]);
+	});
+
+	it('are the last run’s when `profiles` writes an entry twice', () => {
+		const { env, path, pool } = setUp();
+		writeFileSync(
+			join(env.HOME, 'nightjar', 'config.json'),
+			'{ "profiles": ["work", "again", "home", "work"] }'
+		);
+		fileLoginPauses(path('work'), pauseOwner(ann, null)).write(pause(60), now);
+		fileLoginPauses(path('home'), pauseOwner(bo, null)).write(pause(90), now);
+		const run = { pool, startedWith: { profiles: ['work', 'again', 'home', 'work'] } };
+		expect(pauseHeld(run, false, env, now)?.logins?.map((l) => l.name)).toEqual(['work', 'home']);
+	});
+
 	it('are each entry of `profiles` when no run says otherwise', () => {
 		const { env, path } = setUp();
 		for (const name of ['work', 'home']) fileLoginPauses(path(name)).write(pause(60), now);
