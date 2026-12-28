@@ -7,6 +7,7 @@ import { sandboxBlockedIn } from './gate.js';
 import type { ProofResult } from './proof.js';
 import { NOTES_FOLDER, type SandboxFacts } from './settings.js';
 import { PAYLOAD_HEADING } from './template.js';
+import { TICKET_CHECK } from './ticket-check.js';
 import { withoutModelAndTakesLines } from './ticket-contract.js';
 import type { Comment, Feature, ReferencedItem, Ticket } from './tracker.js';
 import type { VerifierAnswer, VerifierCriterion, VerifierResult } from './verifier.js';
@@ -1453,7 +1454,29 @@ Before this Review, Nightjar served the branch's app and opened each page below 
 ${taken.join('\n')}${notTaken}`;
 }
 
-// The Review's Spec axis: the diff against the Feature and its Tickets, and the screenshots the build took when there are any. It carries no rules text: the Standards axis holds the code to the rules.
+// A check of the branch that passed, as the Spec axis is told of it.
+export interface GreenCheck {
+	readonly command: string;
+	// the commit that holds the files it passed on
+	readonly commit: string;
+	// whether it ran marked as on a Ticket's work (src/ticket-check.ts)
+	readonly forTicket: boolean;
+}
+
+// The Spec prompt's green check, which the axis, running nothing, could not know of; empty when none is known.
+function checkEvidence(check: GreenCheck | undefined): string {
+	if (check === undefined) return '';
+	const mark = check.forTicket
+		? ` It ran with \`${TICKET_CHECK}=1\` set, which a repo's check may read to leave a fault for a later check: do not cite it for a part that mark leaves out.`
+		: '';
+	return `\n\n# The check Nightjar ran
+
+Nightjar itself ran this repo's check, outside the sandbox: \`${check.command}\`. It passed on the files of the head commit, \`${check.commit.slice(0, 7)}\`.${mark}
+- A criterion that asks that this command passes, or a command it runs, is "met" though nothing in the diff shows it: give this check as its evidence. To see what it runs, read the file that defines it, such as \`package.json\`, and name the line.
+- It shows nothing of any other criterion: that the check passed does not say that a test covers what the criterion asks. A command it does not run stays "unverified".`;
+}
+
+// The Review's Spec axis: the diff against the Feature and its Tickets, the check that passed on it, and the screenshots the build took when there are any. It carries no rules text: the Standards axis holds the code to the rules.
 export function specPrompt(
 	feature: Feature,
 	base: string,
@@ -1461,7 +1484,8 @@ export function specPrompt(
 	declined: readonly Declined[] = [],
 	evidence?: ReviewEvidence,
 	proofs: readonly ProofResult[] = [],
-	settled: readonly Settled[] = []
+	settled: readonly Settled[] = [],
+	check?: GreenCheck
 ): string {
 	const list = ticketList(tickets);
 	return `You review a Feature branch that Nightjar built with nobody at the keyboard, on the Review's Spec axis: you hold it to the Feature and its Tickets below. Another Session holds the code to the repo's rules, so leave conventions and style to it. You only read: change no file, and run nothing but git diff, git log, git show and git ls-tree.
@@ -1481,7 +1505,7 @@ ${feature.body}
 
 # Its Tickets built on this branch
 
-${list}${proofEvidence(proofs)}${screenshots(evidence)}${declinedEarlier(declined)}${settledEarlier(settled)}`;
+${list}${checkEvidence(check)}${proofEvidence(proofs)}${screenshots(evidence)}${declinedEarlier(declined)}${settledEarlier(settled)}`;
 }
 
 // The Proof results the Spec axis is shown: each test file with its verdict and the criterion it shows, and what each verdict counts as. Nothing when no file was run, so a build without Proof gets the prompt it always had.

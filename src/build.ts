@@ -166,6 +166,7 @@ import {
 	type Review,
 	type ReviewAxis,
 	type TestNamed,
+	type GreenCheck,
 	type ReviewEvidence,
 	verdictOf
 } from './prompt.js';
@@ -4952,6 +4953,8 @@ class FeatureRun {
 		this.place = { kind: 'review' };
 		// the Spec axis is shown the Proof results
 		const proofs = await this.proofsFor(done);
+		// and the check that passed on this commit, as it can run none
+		const check = await this.checks.greenAtHead();
 		// the Verifier's specs run before each Review, so a Review round's change is held to them again
 		const verified = await this.verify(done);
 		if (verified.kind === 'paused') return { paused: verified.pause };
@@ -4969,7 +4972,8 @@ class FeatureRun {
 			this.note,
 			evidence,
 			proofs,
-			verified.results
+			verified.results,
+			check
 		);
 	}
 
@@ -6727,7 +6731,9 @@ async function reviewFeature(
 	evidence?: ReviewEvidence,
 	proofs: readonly ProofResult[] = [],
 	// the Verifier's result for each acceptance criterion, when it ran; they join the Review as the Proof results do
-	verified: readonly VerifierResult[] = []
+	verified: readonly VerifierResult[] = [],
+	// the check that passed on the commit under review, for the Spec axis alone
+	check: GreenCheck | null = null
 ): Promise<Review | null | { readonly paused: Pause }> {
 	const before = await tree.head();
 	const review = (axis: ReviewAxis) =>
@@ -6748,7 +6754,8 @@ async function reviewFeature(
 			axis,
 			proofs,
 			// Standards judges the code against the rules, never what the app looks like
-			...(axis === 'spec' && evidence !== undefined ? { evidence } : {})
+			...(axis === 'spec' && evidence !== undefined ? { evidence } : {}),
+			...(axis === 'spec' && check !== null ? { check } : {})
 		});
 	const [standards, spec] = await Promise.all([review('standards'), review('spec')]);
 	if (standards.kind === 'paused') return { paused: standards.pause };
@@ -6775,6 +6782,7 @@ async function reviewAxis(o: {
 	readonly axis: ReviewAxis;
 	// the Proof results; only the Spec axis's request carries them
 	readonly proofs: readonly ProofResult[];
+	readonly check?: GreenCheck;
 	readonly evidence?: ReviewEvidence;
 }): Promise<AxisReview | { readonly kind: 'paused'; readonly pause: Pause }> {
 	const {
@@ -6829,6 +6837,7 @@ async function reviewAxis(o: {
 				declined,
 				...(settled.length === 0 ? {} : { settled }),
 				...(axis === 'spec' && o.proofs.length > 0 ? { proofs: o.proofs } : {}),
+				...(o.check === undefined ? {} : { check: o.check }),
 				...(o.evidence === undefined ? {} : { evidence: o.evidence }),
 				...(minutes === undefined ? {} : { minutes }),
 				budgetUsd

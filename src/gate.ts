@@ -73,10 +73,16 @@ interface Block {
 }
 
 // Each failing test in `lines` the pattern names, once each, in order, with the error block after its line; a block Vitest's rule ends is preferred to one it does not, as the run's own early FAIL lines carry none.
-function failuresIn(lines: readonly string[], pattern: RegExp, into: Map<string, Block | null>) {
+function failuresIn(
+	lines: readonly string[],
+	pattern: RegExp,
+	into: Map<string, Block | null>,
+	nameOf = (printed: string) => printed
+) {
 	lines.forEach((line, at) => {
-		const name = pattern.exec(line)?.[1];
-		if (name === undefined) return;
+		const printed = pattern.exec(line)?.[1];
+		if (printed === undefined) return;
+		const name = nameOf(printed);
 		let end = at + 1;
 		while (end < lines.length && !pattern.test(lines[end] ?? '') && !RULE.test(lines[end] ?? '')) {
 			end += 1;
@@ -209,13 +215,19 @@ const CLOCK = /(?<![:\w.])\d{1,2}:\d\d(?::\d\d)?(?:\.\d+)?(?![:\d])/g;
 const DURATION =
 	/\b\d+(?:\.\d+)?\s?(?:ns|µs|us|ms|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\b/gi;
 
-// A line without its clock times, dates and durations, so two runs of one test name it alike.
-export const untimed = (line: string) =>
+// How long a test took, where a runner prints it after the name: `12ms`, `(0.00s)`, `[0.12ms]`.
+const RUN_TIME = /\s+[([]?\d+(?:\.\d+)?\s?(?:ns|µs|us|ms|s|m)[)\]]?$/;
+
+// A failing test's name without the run time a configured pattern took in at its end. A time anywhere else is part of the name, which tells two tests apart.
+const withoutRunTime = (name: string) => name.replace(RUN_TIME, '');
+
+// A line without its clock times, dates and durations, so two runs print it alike.
+const untimed = (line: string) =>
 	line.replace(DATE, '#').replace(CLOCK, '#').replace(DURATION, '#').replace(/\s+/g, ' ').trim();
 
-// The failing tests, else the red stages, else the end of the output, each without its timings; sorted, so the order a run prints them in does not count.
+// The failing tests, else the red stages, else the end of the output without its timings; sorted, so the order a run prints them in does not count.
 function fingerprintOf(lines: readonly string[], found: Found): string {
-	if (found.failing.length > 0) return `tests:\n${found.failing.map(untimed).sort().join('\n')}`;
+	if (found.failing.length > 0) return `tests:\n${[...found.failing].sort().join('\n')}`;
 	if (found.red.length > 0) return `stages:\n${[...found.red].sort().join('\n')}`;
 	return `output:\n${lines.slice(-TAIL).map(untimed).join('\n')}`;
 }
@@ -256,11 +268,15 @@ export function gateReport(
 	if (gate !== undefined) {
 		const failingTest = new RegExp(gate.failingTest ?? DEFAULT_FAILING_TEST);
 		red = gate.stages === undefined ? [] : firstGroups(lines, gate.stages.red);
-		failuresIn(lines, failingTest, failures);
+		// Vitest's FAIL lines, which the default pattern reads, hold no run time
+		const nameOf = gate.failingTest === undefined ? undefined : withoutRunTime;
+		failuresIn(lines, failingTest, failures, nameOf);
 		const logPath = gate.stages?.log;
 		for (const stage of logPath === undefined ? [] : red) {
 			const log = readLog((logPath ?? '').replaceAll('{stage}', stage));
-			if (log !== null) failuresIn(keep(plain(log).trimEnd().split('\n')), failingTest, failures);
+			if (log !== null) {
+				failuresIn(keep(plain(log).trimEnd().split('\n')), failingTest, failures, nameOf);
+			}
 		}
 	}
 	const found: Found = {

@@ -2,7 +2,173 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-28 — Fixed — No Tripwire on a file your base already has
+
+Version: 0.10.11
+
+A guarded file that is the same as on your base branch no longer holds a Feature for you.
+
+It happened when the base changed the file after the branch was cut, and a Session copied that change. You were asked to keep or undo a change your base already had. [Tripwires](docs/articles/pull-request.md#what-trips-one) says what trips one.
+
+## 2026-12-28 — Added — See how Nightjar works inside
+
+Version: 0.10.11
+
+Follow one Feature through the factory on the website, from the spec to the draft pull request.
+
+You step through a build where everything passes, one where a test fails, one with a question and one that waits for your Claude plan. Under it, a map shows which part of Nightjar does what, and links each part to its code. Open it from the front page, or from [One build, start to finish](docs/articles/learn/one-build.md).
+
+## 2026-12-27 — Added — The Claude account of a run
+
+Version: 0.10.11
+
+See which Claude account a run uses, and go on with another account when one reaches its limit.
+
+The first line of a run, `nightjar doctor` and the header of `nightjar ui` name the account apart from your Tracker account, or say that a saved token's account is not known. A Pause on a Claude limit says whose limit it is and how to [go on with another account](docs/articles/unattended.md#go-on-with-another-account). Such a Pause no longer holds a run on a different known account, so you need not move any file by hand. `nightjar doctor` also lists the account of each profile, and warns when two profiles share one account and so one limit.
+
+Feature: #1525. Decision: `docs/adr/0075-a-pause-belongs-to-the-account-that-reached-the-limit.md`.
+
+## 2026-12-27 — Added — See whether a setup change helped
+
+Version: 0.10.11
+
+The Measures in `nightjar ui` now compare your Builds before and after a change to your setup, such as a new model.
+
+Pick a period, then pick a change under **Since**, such as a new model, effort, Workflow, `CLAUDE.md` or Nightjar version. Both sides cover equal lengths of time, and the address holds your pick, so you can bookmark it. Sessions from an older Nightjar did not record their setup, so no change is found among them. [Measures](docs/articles/measures.md#see-whether-a-change-helped) says what counts as a change.
+
+Feature: #970.
+
+## 2026-12-27 — Improved — The Status note names its commit
+
+Version: 0.10.11
+
+A Feature's Status note now says which commit it was written for.
+
+It also says that a newer commit on the pull request may have settled what it says. So you and your teammates can tell an old note from a current one. You see the line on a Waiting on you, Paused, Stopped or Pull request note.
+
+Feature: #802. Decision: `docs/adr/0012-one-status-note-per-feature-edited-in-place.md`.
+
+## 2026-12-27 — Fixed — Code-scanning alerts in a Pull-check fix
+
+Version: 0.10.11
+
+A Pull-check fix now mends a GitHub draft that a code scanner such as CodeQL turns red.
+
+The review that reports an alert no longer counts as you engaging, so the fix and Publish go on. The Session gets each alert's file, line and message, and fixes it in the code. Dismissing or suppressing an alert stays your decision.
+
+Feature: #329. Decision: `docs/adr/0004-nightjar-fixes-pull-checks-until-a-person-engages.md`.
+
+## 2026-12-27 — Added — Warnings for a check that verifies little
+
+Version: 0.10.11
+
+`nightjar doctor` now warns you when your repo's guardrails check little or nothing.
+
+You see a warning when your check can never fail, or when nothing runs a test, lint or typecheck command your repo has. You also see one when the Review has no standards file to read, or when the one you named is not on the base branch. Each line [names the fix](docs/articles/troubleshooting.md#doctor-warns-that-your-check-verifies-little).
+
+Feature: #189.
+
+## 2026-12-26 — Improved — The drawer counts only the steps you must do
+
+Version: 0.10.11
+
+See in a Feature's drawer only what you must do before the Go, and what Nightjar does after it.
+
+Open issues that a Session can fix are no longer a step of yours, and neither is a merge conflict that a Conflict fix may take. Both are told under **Give the Go**, which is filled once nothing is left before it. A guarded file you kept no longer stands out more than the Go. See [what the drawer leaves to Nightjar](docs/articles/ui.md#what-the-drawer-leaves-to-nightjar).
+
+## 2026-12-26 — Improved — A clearer factory page
+
+Version: 0.10.11
+
+The factory page now shows more clearly what needs you, why a build stopped and when the page is cut off.
+
+On a phone, Pull request, Queue, Shelf and Merged are only a name and a count, so your list starts higher. Why a build stopped, such as a failed check's log, is open in full. Only a Feature in Your move has a box headed "Your move", on this page and in the drawer. If `nightjar ui` stops, the page says so and when it last heard from it. See [Try the factory](docs/articles/ui.md#try-the-factory).
+
+Feature: #1519.
+
+## 2026-12-26 — Improved — Fewer repeated checks
+
+Version: 0.10.11
+
+Nightjar now skips the check when no file changed since it last passed, and the Logbook shows how long each check took.
+
+A commit other than Nightjar's own commit of the checked work still gets a [new check](docs/articles/red-check.md#when-nightjar-skips-the-check), and the terminal says when one is skipped. Your `setup` command now runs again only when a red check names no failing test. A failing test in a file the Feature changed is now always the Feature's to fix, even when it fails on the base branch too.
+
+Feature: #1496. Decision: `docs/adr/0070-a-check-is-skipped-on-files-already-green-and-a-known-red-base-excuses-less.md`.
+
+## 2026-12-26 — Added — Change Repo settings from the page
+
+Version: 0.10.11
+
+Change your repo's settings on the Settings page of `nightjar ui`, and save them as a draft pull request.
+
+The page has fields for the commands Nightjar runs, the model, the effort, the limits and several on/off switches in `factory.json`. Your checkout is never touched, and a second save adds to the open pull request unless someone else pushed to it. After you merge it, pull and restart a running Nightjar. On your phone these settings are read-only. See [Change Repo settings](docs/articles/ui.md#change-repo-settings).
+
+Feature: #1450. Decision: `docs/adr/0067-the-page-edits-settings-and-a-running-nightjar-picks-up-the-persons-own.md`.
+
+## 2026-12-26 — Added — Upgrade what Nightjar copied into your repo
+
+Version: 0.10.11
+
+After you upgrade Nightjar, one command updates the skills and agent section an older release copied into your repo.
+
+Run `nightjar upgrade`, or `nightjar upgrade --dry-run` to see the changes with nothing written. It rewrites only copies it can tell you never edited, and says how to update by hand an older one you edited. Skills copied before this release carry no record, so you update those by hand once. `nightjar doctor` now warns about each copied skill that is out of date. See [Upgrade Nightjar](docs/articles/upgrade.md).
+
+Feature: #1199.
+
+## 2026-12-26 — Improved — Format in the quick check
+
+Version: 0.10.11
+
+Put your formatter first in `quickCheck`, and badly formatted work no longer costs a fix round.
+
+The files it rewrites are what the check runs on, and they go into the commit. `nightjar init` suggests your `format` script or target first when your repo can also check the format. Format the whole repo once before you turn this on, as [the Configure page](docs/articles/configure.md#quickcheck-a-fast-check-first) explains.
+
+Feature: #445.
+
+## 2026-12-25 — Added — Try the factory
+
+Version: 0.10.11
+
+Try the factory in `nightjar ui`: see every Feature as a window on one wall, and answer what waits on you in one place.
+
+Press **Try the factory** at the foot of the sidebar, and **Today's page** to go back. The first Feature in Your move is open under the wall, where you pick Choices, keep or undo a guarded change and give the Go. After a Go, the next Feature that waits on you opens. It works on a phone too. See [Try the factory](docs/articles/ui.md#try-the-factory).
+
+Feature: #1503. Decision: `docs/adr/0072-the-factory-is-a-second-structure-beside-the-first-until-it-replaces-it.md`.
+
+## 2026-12-25 — Fixed — Two open pull requests with a Changelog entry
+
+Version: 0.10.11
+
+Two open pull requests on Nightjar that each add a Changelog entry no longer conflict.
+
+Each entry is now a file in `changelog/`, which a release moves into `CHANGELOG.md`. If your open branch adds an entry to `CHANGELOG.md`, move it into a file of its own once. The changelog of your own repo stays as it is.
+
+Feature: #1482. Decision: `docs/adr/0071-a-changelog-entry-is-a-file-of-its-own-until-its-release.md`.
+
+## 2026-12-25 — Fixed — A merge conflict that is gone no longer asks for you
+
+Version: 0.10.11
+
+See in `nightjar ui` a merge conflict only while there is one for you to resolve.
+
+Once your Code host says a pull request no longer conflicts, the page stops asking you to resolve it or to give the Go for it. Anything else the Feature asks of you stays. A draft that conflicts again after its last Conflict fix is now handed back saying just that, not that Nightjar could not resolve it. See [when a merge conflict is gone](docs/articles/ui.md#when-a-merge-conflict-is-gone).
+
+Feature: #1481.
+
+## 2026-12-25 — Improved — The Logbook page opens with a summary of the Feature
+
+Version: 0.10.11
+
+See how a Feature stands, your next move and what happened across every Build when you open its Logbook in `nightjar ui`.
+
+The box on top says how the Feature stands and why, with one button for your next move. The **Summary** tab opens first, with cost and time, the problems left and solved, and a row for each Ticket, the Review and the pull request. What waits for your answer is under **To settle**, while the map, the entries and the Builds have tabs of their own. Ticket titles are recorded from now on, and `nightjar logbook` names them too. See [The Logbook](docs/articles/logbook.md).
+
+Feature: #1475.
+
 ## 2026-12-25 — Fixed — A fix's draft says what its check passed on
+
+Version: 0.10.11
 
 See in the pull request body when a Pull-check fix or Conflict fix passed its check only on flaky or already failing tests.
 

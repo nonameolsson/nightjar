@@ -11,7 +11,9 @@ A red check is not always the Feature's fault. Before Nightjar spends a fix roun
 
 Only what is left goes to the fix rounds, up to [the limit](limits.md#every-limit-its-default-and-its-key). Why it asks, and what each answer means, is in [Is the check telling the truth?](learn/trusting-the-check.md).
 
-Nightjar finds the failing tests in the check's output, with [`gate.failingTest`](reference/factory-json.md#gatefailingtest). The default reads Vitest's output. So set the pattern if your check runs another test runner.
+Nightjar finds the failing tests in the check's output, with [`gate.failingTest`](reference/factory-json.md#gatefailingtest). The default reads Vitest's output. So set the pattern if your check runs another test runner. A run time at the end of a name your pattern finds, such as `(12 ms)`, is left out.
+
+Two failing tests are the same test only when their names are the same. `waits 5s` and `waits 10s` are two tests.
 
 ## Setup runs again
 
