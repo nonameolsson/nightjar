@@ -168,7 +168,8 @@
 		"retro",
 		"survey",
 		"sweep",
-		"ui"
+		"ui",
+		"upgrade"
 	],
 	"signals": [
 		"agent-working",
@@ -344,6 +345,7 @@
 		"./run#Cause",
 		"./run#CauseAct",
 		"./run#CauseWords",
+		"./run#ClaudeAccount",
 		"./run#CompletedBuild",
 		"./run#HandBackStep",
 		"./run#HandedReview",

@@ -214,8 +214,6 @@ interface CauseWords {
 
 ### `ClaudeAccount`
 
-Unreleased.
-
 The Claude account a run's Sessions bill, as Claude Code names it: `known` by its email and organization (null where Claude gave none), `token` for a saved token, whose account Claude does not name, or `unknown` where Claude names no email, as an older one does.
 
 ```ts
