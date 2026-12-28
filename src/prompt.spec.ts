@@ -1104,6 +1104,28 @@ describe('specPrompt', () => {
 		expect(prompt).toContain('neither is evidence');
 	});
 
+	const green = { command: 'npm run check', commit: 'abc1234def5678', forTicket: false };
+	const withCheck = (check: typeof green) =>
+		specPrompt(feature, 'main', tickets, [], undefined, [], [], check);
+
+	it('gives the check that passed as evidence for a criterion that a command passes, and for no other', () => {
+		const prompt = withCheck(green);
+		expect(prompt).toContain('# The check Nightjar ran');
+		expect(prompt).toContain('`npm run check`');
+		expect(prompt).toContain('It passed on the files of the head commit, `abc1234`');
+		expect(prompt).toContain('"met" though nothing in the diff shows it');
+		expect(prompt).toContain('It shows nothing of any other criterion');
+		expect(prompt).not.toContain('NIGHTJAR_TICKET_CHECK');
+	});
+
+	it('says a check on a Ticket’s work ran with the mark that may hold a fault back', () => {
+		expect(withCheck({ ...green, forTicket: true })).toContain('`NIGHTJAR_TICKET_CHECK=1`');
+	});
+
+	it('names no check when none is known to be green', () => {
+		expect(specPrompt(feature, 'main', tickets)).not.toContain('# The check Nightjar ran');
+	});
+
 	it('is the same prompt with no Proof results', () => {
 		expect(specPrompt(feature, 'main', tickets, [], undefined, [])).toBe(
 			specPrompt(feature, 'main', tickets)

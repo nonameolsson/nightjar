@@ -6,7 +6,7 @@ import type { CheckResult } from './check.js';
 import { envOf, pauseFacts, type FixOutcome } from './coding-agent.js';
 import { SetupFailure } from './fault.js';
 import type { FixStop } from './fix-stop.js';
-import { testFile, untimed } from './gate.js';
+import { testFile } from './gate.js';
 import type { Note } from './logbook.js';
 import { quickSection } from './prompt.js';
 import { runSession, type Runner } from './session-runner.js';
@@ -190,14 +190,14 @@ async function rerunBeforeFixing(
 // What a check red only on Base failures ends as, and one skipped on files already green: passed, with no fix round.
 const GREEN: CheckResult = { ok: true, tail: '' };
 
-// The failing tests split by a Base run and the files the Feature's branch changes (docs/adr/0070): `red`, the Base failures, which the base fails too and which are outside those files; `own`, the rest, the Feature's; and `ownRed`, those of `own` the base fails too, which nothing excuses as they are inside those files. A test's timings do not tell two runs of it apart.
+// The failing tests split by a Base run and the files the Feature's branch changes (docs/adr/0070): `red`, the Base failures, which the base fails too and which are outside those files; `own`, the rest, the Feature's; and `ownRed`, those of `own` the base fails too, which nothing excuses as they are inside those files. A test is the base's too only under the very same name.
 export function byBase(
 	failing: readonly string[],
 	run: BaseRun | null,
 	changed: ReadonlySet<string>
 ): { red: string[]; own: string[]; ownRed: string[] } {
-	const base = new Set(run?.outcome === 'red' ? run.tests.map(untimed) : []);
-	const onBase = (test: string) => base.has(untimed(test));
+	const base = new Set(run?.outcome === 'red' ? run.tests : []);
+	const onBase = (test: string) => base.has(test);
 	const excused = (test: string) => onBase(test) && !inChange(test, changed);
 	const own = failing.filter((test) => !excused(test));
 	return { red: failing.filter(excused), own, ownRed: own.filter(onBase) };
@@ -326,7 +326,7 @@ class BaseJudge {
 
 	// Whether two red checks fail the Feature's own tests alike, the Base failures aside.
 	sameOwn(a: CheckResult, b: CheckResult): boolean {
-		const key = (c: CheckResult) => this.split(c).own.map(untimed).sort().join('\n');
+		const key = (c: CheckResult) => this.split(c).own.sort().join('\n');
 		return named(a) && named(b) && key(a) === key(b);
 	}
 
@@ -505,9 +505,9 @@ export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd
 			: {};
 		// the tests outside the Feature's change that this round's red check fails: with the base's answer, the ones it passes, which the Session's change caused, a round before this one's too; without one, those that stayed red on the re-run, for the Session to fix only if its change caused them
 		const failing = check.failing ?? [];
-		const stayed = new Set(reran.outside.map(untimed));
+		const stayed = new Set(reran.outside);
 		const outside = judge.passedByBase(
-			judge.answered ? failing : failing.filter((test) => stayed.has(untimed(test)))
+			judge.answered ? failing : failing.filter((test) => stayed.has(test))
 		);
 		const { answer: got, usd } = await runSession<FixOutcome>(runnerOf(deps, setup, tree), {
 			name: o.name,
