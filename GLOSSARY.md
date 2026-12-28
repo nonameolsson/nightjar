@@ -122,6 +122,10 @@ _Avoid_: approved comment
 The one comment Nightjar keeps on a Feature and rewrites as its build goes on: its state, a headline, its Tickets, its pull request and the Next step. It never notifies anyone; a person who is needed is told by a new comment.
 _Avoid_: tracking comment, sticky comment, progress comment
 
+**Notification**:
+A short message Nightjar sends to a person's own device when something needs them: a **Hand back**, a draft pull request ready for review, or a run that has stopped until they act. It points at the page, where **Your move** stays the only list of what needs them.
+_Avoid_: alert, reminder, inbox item, message
+
 **Merged**:
 The state of a **Feature** whose pull request from Nightjar a person merged: nothing waits on anyone. A Feature closed without a merge is not Merged (ADR 0048).
 _Avoid_: done, landed, shipped, completed
@@ -161,7 +165,7 @@ How many requests the **Tracker** or the **Code host** takes from one person's l
 _Avoid_: quota, throttling, API limit, usage limit (that is the Claude account's)
 
 **Pause**:
-The whole run taking no new work until a limit resets, a login works again, or the person changes their **Daily limit** or **Usage reserve** so that it leaves room, or turns on `useOverage` (ADR 0067). **Sessions** already running finish, and a **Feature** keeps its **Go**. It is neither a failure nor a **Hand back** (ADR 0019). One on a limit of Claude's belongs to the **Claude account** that reached it, and holds no run on another (ADR 0074).
+The whole run taking no new work until a limit resets, a login works again, or the person changes their **Daily limit** or **Usage reserve** so that it leaves room, or turns on `useOverage` (ADR 0067). **Sessions** already running finish, and a **Feature** keeps its **Go**. It is neither a failure nor a **Hand back** (ADR 0019). One on a limit of Claude's belongs to the **Claude account** that reached it, and holds no run on another (ADR 0075).
 _Avoid_: stop, stopped, blocked, waiting, throttled
 
 **Retry**:

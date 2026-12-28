@@ -429,7 +429,7 @@ async function runBuild(
 	const lastPid = readStatus(statusPath(root))?.pid ?? null;
 	// the Claude login by its config folder, from the Sessions' own environment, which --profile picks: its Pause and its limit readings go by the one path
 	const loginPath = loginPausePath(ready.env);
-	// whom the run's Sessions bill, which a stored Pause has to be of to hold the run (docs/adr/0074)
+	// whom the run's Sessions bill, which a stored Pause has to be of to hold the run (docs/adr/0075)
 	const owner = pauseOwner(ready.claudeAccount, tokenFingerprint(ready.env));
 	// printed before the block starts, which would cut the line to its width and lose whose the Pause is
 	const passed = passedPauseWords(loginPath, owner, clock());

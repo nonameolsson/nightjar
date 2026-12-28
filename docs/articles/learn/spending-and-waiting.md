@@ -84,7 +84,7 @@ The Session the limit cut off is not thrown away. After the reset, Nightjar resu
 - When you [merge the pull request or close the Feature](../the-go.md#when-you-merge-the-pull-request) before the cut-off run ends, the Session is not resumed. Its work goes onto a local attempt branch, which the Status note names.
 - The Daily limit and the Usage reserve pause before a Session starts, so they cut nothing off. When the reserve refuses a fix round or a quick round of work whose Session already ran, that work is kept and resumed after the reset, as a cut-off Session is.
 
-Why it was built this way: [ADR 0019](../../adr/0019-a-pause-is-the-limit-owners-and-loses-nothing.md) and [ADR 0074](../../adr/0074-a-pause-belongs-to-the-account-that-reached-the-limit.md).
+Why it was built this way: [ADR 0019](../../adr/0019-a-pause-is-the-limit-owners-and-loses-nothing.md) and [ADR 0075](../../adr/0075-a-pause-belongs-to-the-account-that-reached-the-limit.md).
 
 </details>
 
