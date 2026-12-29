@@ -1,8 +1,8 @@
-// A Shortlist's file, `.factory/plans/shortlist-<date>.json`: what the Shortlist said, and how each issue stood then, so a reader can tell which rows have changed since. Its shape and how it is written.
+// A Shortlist's file, `.factory/plans/shortlist-<date>.json`: what the Shortlist said, and how each issue stood then, so the Shortlist tab of `nightjar ui` can tell which rows have changed since. Its shape, how it is written and how the newest is read.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { planFile, plansPath } from './plan-file.js';
+import { planFile, plansPath, readNewestPlan, type NewestPlan } from './plan-file.js';
 import { SHORTLIST_CLOSE_KINDS } from './prompt.js';
 
 // Nightjar's own count, as `Evidence` in src/shortlist-gather.ts
@@ -77,6 +77,15 @@ export const ShortlistFileSchema = z.object({
 
 export type ShortlistFile = z.infer<typeof ShortlistFileSchema>;
 export type ShortlistRow = z.infer<typeof RowSchema>;
+
+export type ShortlistRead = NewestPlan<ShortlistFile>;
+
+// The Shortlist file of a Shortlist's name, from the repo's root.
+export const shortlistFile = (name: string) => `.factory/plans/${name}.json`;
+
+// The newest Shortlist, or that there is none, or why the newest cannot be read.
+export const readNewestShortlist = (root: string): ShortlistRead =>
+	readNewestPlan(root, 'shortlist', 'Shortlist', ShortlistFileSchema);
 
 // Writes a Shortlist to a file of its own, and gives its name from the repo's root. `now` names the day.
 export function writeShortlistFile(root: string, now: Date, shortlist: ShortlistFile): string {

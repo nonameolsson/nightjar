@@ -214,6 +214,18 @@ export interface ManyAsk {
 	readonly comments?: boolean;
 	readonly tickets?: boolean;
 	readonly featureOf?: boolean;
+	// the item's `ItemState`; a Tracker that cannot say it leaves it out of the answer
+	readonly state?: boolean;
+}
+
+// What tells whether an item has changed since `openItems` listed it: the same values, as they are now.
+export interface ItemState {
+	readonly updatedAt: string;
+	readonly labels: readonly string[];
+	// the milestone's title, or null
+	readonly milestone: string | null;
+	// its open Tickets, whose changes do not show in the item's own `updatedAt`; none for a lone item
+	readonly tickets: readonly { readonly id: ItemId; readonly updatedAt: string }[];
 }
 
 // One item as `readMany` read it; `comments` and `tickets` are there when asked for.
@@ -224,6 +236,8 @@ export interface ManyRead {
 	readonly tickets?: readonly TicketOutline[];
 	// the id of the Feature that owns the item, as `featureOf` gives it: its own when it is a Feature; null when it has none
 	readonly featureOf?: ItemId | null;
+	// left out also when it was asked for and the Tracker cannot say it
+	readonly state?: ItemState;
 }
 
 // A Ticket without its body and Signals: what the Blocking Features reader reads of it.

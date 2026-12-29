@@ -261,6 +261,8 @@ On the Shelf, `hasTickets` says whether a Feature has Tickets, open or closed. `
 
 In `readMany`, `feature` and `standing` are what those methods give. Give `comments`, `tickets` and `featureOf` (an id, or `null`) only when `ask` has them `true`. A Ticket here needs only `{ id, title, open, blockedBy }`. Leave out an item you cannot read, and reject only when you can read none.
 
+When `ask` has `state` true, also give `state`: `{ updatedAt, labels, milestone, tickets }`, as `openItems` gives them. `tickets` holds the open ones, each `{ id, updatedAt }`. The [Shortlist tab](articles/shortlist.md#the-shortlist-tab) tells from it what changed. Without it, the tab marks only a closed issue and a new Signal.
+
 ### Keep a Status note
 
 Add `statusNote(id, body)`, and each Feature gets one comment that Nightjar rewrites as the build goes on ([ADR 0012](adr/0012-one-status-note-per-feature-edited-in-place.md)).

@@ -40,6 +40,10 @@ export const COMMENT_FIELDS =
 export const TICKET_FIELDS =
 	'issueDependenciesSummary { totalBlockedBy } subIssues(first: 100) { nodes { number title state repository { nameWithOwner } issueDependenciesSummary { totalBlockedBy } } }';
 
+// When it and each sub-issue last changed, and its milestone. A query that asks for TICKET_FIELDS too has its sub-issues named twice, which GraphQL reads as one list with the fields of both
+export const STATE_FIELDS =
+	'updatedAt milestone { title } subIssues(first: 100) { nodes { number title state updatedAt repository { nameWithOwner } issueDependenciesSummary { totalBlockedBy } } }';
+
 // The issues that block it, open and closed
 export const BLOCKER_FIELDS =
 	'blockedBy(first: 100) { nodes { number state repository { nameWithOwner } } }';
@@ -73,11 +77,14 @@ export const IssueNodeSchema = z.looseObject({
 	subIssuesSummary: z.looseObject({ total: z.int() }),
 	comments: CommentNodes.optional(),
 	issueDependenciesSummary: BlockedSchema.optional(),
+	updatedAt: z.string().optional(),
+	milestone: z.looseObject({ title: z.string() }).nullish(),
 	subIssues: Nodes(
 		z.looseObject({
 			number: z.int(),
 			title: z.string(),
 			state: z.string(),
+			updatedAt: z.string().optional(),
 			repository: RepoSchema,
 			issueDependenciesSummary: BlockedSchema
 		})

@@ -54,6 +54,7 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { TRANSCRIPT_SCRIPT, transcriptDetail } from './ui-transcript.js';
 import { sessionPassages } from './passages.js';
 import { STYLE } from './ui-style.js';
+import { VIEWS } from './ui-views.js';
 import {
 	detailFrom,
 	listsFrom,
@@ -2956,7 +2957,7 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		expect(page).toContain(
-			'<ul id="views" aria-label="Views"><li><a href="#today" data-view="today" data-on="true" aria-current="page">Today<span data-count="today"></span></a></li><li><a href="#board" data-view="board">Board</a></li><li><a href="#table" data-view="table">Table</a></li><li><a href="#overview" data-view="overview">Overview</a></li><li><a href="#fleet" data-view="fleet">Fleet<span data-count="fleet"></span></a></li><li><a href="#measures" data-view="measures">Measures</a></li><li><a href="#survey" data-view="survey">Survey</a></li></ul>'
+			'<ul id="views" aria-label="Views"><li><a href="#today" data-view="today" data-on="true" aria-current="page">Today<span data-count="today"></span></a></li><li><a href="#board" data-view="board">Board</a></li><li><a href="#table" data-view="table">Table</a></li><li><a href="#overview" data-view="overview">Overview</a></li><li><a href="#fleet" data-view="fleet">Fleet<span data-count="fleet"></span></a></li><li><a href="#measures" data-view="measures">Measures</a></li><li><a href="#survey" data-view="survey">Survey</a></li><li><a href="#shortlist" data-view="shortlist">Shortlist</a></li></ul>'
 		);
 		const script = page.split('<script>')[2]?.split('</script>')[0] ?? '';
 		const load = (hash: string) => {
@@ -8503,7 +8504,7 @@ describe('nightjar ui Logbook page', () => {
 		await open();
 		const page = (await get('/')).text;
 		const header = /<header>.*?<\/header>/s.exec(page)?.[0] ?? '';
-		for (const v of ['today', 'board', 'table', 'overview', 'fleet', 'measures', 'survey']) {
+		for (const [v] of VIEWS) {
 			expect(header).toContain(`popovertarget="how-${v}" data-how="${v}"`);
 			expect(page).toContain(`<div class="how" id="how-${v}" popover`);
 		}

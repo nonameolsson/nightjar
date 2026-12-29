@@ -334,6 +334,12 @@ Its address is `/#measures`.
 
 Its address is `/#survey`.
 
+### Shortlist
+
+Unreleased.
+
+Its address is `/#shortlist`.
+
 ## `nightjar sweep`
 
 ```text

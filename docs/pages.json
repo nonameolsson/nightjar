@@ -62,6 +62,7 @@
 		"nightjar-ui",
 		"nightjar-upgrade",
 		"overview",
+		"shortlist",
 		"survey",
 		"table",
 		"today"
@@ -929,8 +930,11 @@
 	"shortlist": [
 		"act-on-it",
 		"decide-what-to-do-next-nightjar-shortlist",
+		"give-the-go",
 		"how-it-ranks",
 		"read-a-ranked-issue",
+		"see-what-changed-since",
+		"the-shortlist-tab",
 		"what-it-costs",
 		"what-it-leaves-out",
 		"what-it-writes",
@@ -1151,6 +1155,7 @@
 		"nightjar-ui",
 		"running",
 		"settings",
+		"shortlist",
 		"start-it",
 		"survey",
 		"templates",

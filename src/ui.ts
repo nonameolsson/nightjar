@@ -201,7 +201,9 @@ import {
 	type MeasuresView
 } from './ui-measures.js';
 import { measuresLine, measuresTab } from './ui-measures-tab.js';
+import { readNewestShortlist } from './shortlist-file.js';
 import { readNewestSurvey } from './survey-file.js';
+import { shortlistAsk, shortlistTab } from './ui-shortlist.js';
 import { NO_MAKER, NO_MAKING, SURVEY_SCRIPT, surveyTab, type SurveyMaking } from './ui-survey.js';
 import {
 	makeCandidate,
@@ -333,6 +335,7 @@ import {
 	watchTracker,
 	type FeatureDetail,
 	type NotBuildingRead,
+	type ShortlistAsk,
 	type Taken,
 	type SignalWriter,
 	type TrackerLists,
@@ -533,7 +536,12 @@ export interface UiOptions {
 	// reads the Queue and Waiting on you from the Tracker; left out, the page knows them only from a run's status.json
 	// `candidates` are the Features a run took on this machine and left unended, which the read says what the Tracker shows of
 	// `ended` are the Features whose latest Build here Failed, was Handed back or was Stopped, which the read says are closed on the Tracker or not
-	readonly tracker?: (candidates: readonly ItemId[], ended: readonly ItemId[]) => Promise<Upcoming>;
+	// `shortlist` are the issues of the newest Shortlist, which the read says how they stand now
+	readonly tracker?: (
+		candidates: readonly ItemId[],
+		ended: readonly ItemId[],
+		shortlist?: ShortlistAsk
+	) => Promise<Upcoming>;
 	// reads one Feature for its detail panel, when the panel opens; left out, no Feature opens one
 	readonly feature?: (id: ItemId) => Promise<FeatureDetail>;
 	// the Tracker and the Code host a Feature's Case file reads, read-only, as `nightjar diagnose` reads them; a read that throws is a Case file whose Tracker and Pull request sections say it could not read. Left out, those sections say the page holds neither.
@@ -2565,7 +2573,7 @@ const GO_ASKS: Partial<Record<Cause, string>> = {
 
 // Give the Go, one look and one behaviour wherever a Feature is drawn: a button that asks on the first press and gives the Go on the second (src/browser/go.ts), as the Fleet's does, with its result beneath it. Where the page cannot give it (it writes nothing to the Tracker, or the Feature may not take it now) it is a link to the Feature on the Tracker that says where it leads; none for a Tracker the page cannot link to.
 function giveTheGo(
-	card: FeatureCard,
+	card: Pick<FeatureCard, 'id' | 'title'>,
 	links: Links,
 	cause: Cause | null = null,
 	// whether giving it is all that is left to do, so the button is filled
@@ -5299,6 +5307,15 @@ function drawPanels(
 			measuresTab(measures),
 			// the newest Survey, read again on each drawing, so one written while the page is open shows at the next
 			surveyTab(readNewestSurvey(root), { ...survey, links }),
+			shortlistTab(readNewestShortlist(root), {
+				now: fleet.now,
+				tracker,
+				pulls: code?.cache ?? null,
+				home: homeNameOf(root, fleet),
+				links,
+				standingOf: (id) => all.placeOf(id).standing,
+				giveGo: (issue) => giveTheGo(issue, links)
+			}),
 			// the drawer's content for every Feature, after the views, so it takes no room from the columns
 			drawers(all, links, haltOf(view))
 		],
@@ -7091,6 +7108,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					strayed: () => [...unendedRuns(o.root, o.alive).keys()],
 					// the Features the Fleet lists as Failed, Handed back or Stopped, in the Home repo and each other repo the runs built in, which the Tracker every repo shares (docs/adr/0022) says are closed or not
 					endedHere: () => endedInEvery(o.root, o.repos?.() ?? []),
+					shortlist: () => shortlistAsk(readNewestShortlist(o.root)),
 					changed: () => redraws.changed(),
 					...(o.every === undefined ? {} : { every: o.every }),
 					...(o.now === undefined ? {} : { now: o.now })

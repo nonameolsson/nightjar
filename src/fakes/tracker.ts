@@ -9,6 +9,8 @@ import type {
 	GoCarrier,
 	ItemId,
 	ItemText,
+	ManyAsk,
+	ManyRead,
 	MirroredStanding,
 	OpenItem,
 	ReferencedItem,
@@ -300,6 +302,40 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 				})
 			)
 		);
+
+	// absent until `answerMany` puts it there, so a reader that can do without it is read both ways
+	readMany?: (ids: readonly ItemId[], ask: ManyAsk) => Promise<Map<ItemId, ManyRead>>;
+
+	// From now on it has `readMany`, each part what the read of it alone gives; an item it does not hold is left out.
+	answerMany(): this {
+		this.readMany = async (ids, ask) => {
+			const found = new Map<ItemId, ManyRead>();
+			for (const id of ids) {
+				const item = this.items.get(id);
+				if (item === undefined) continue;
+				const open = item.children.map((c) => this.get(c)).filter((c) => c.open);
+				found.set(id, {
+					feature: await this.feature(id),
+					standing: await this.standing(id),
+					...(ask.comments === true ? { comments: await this.comments(id) } : {}),
+					...(ask.tickets === true ? { tickets: await this.tickets(id) } : {}),
+					...(ask.featureOf === true ? { featureOf: (await this.featureOf(id))?.id ?? null } : {}),
+					...(ask.state === true
+						? {
+								state: {
+									updatedAt: item.updated ?? '',
+									labels: [...(item.labels ?? [])],
+									milestone: item.milestone ?? null,
+									tickets: open.map((t) => ({ id: t.id, updatedAt: t.updated ?? '' }))
+								}
+							}
+						: {})
+				});
+			}
+			return found;
+		};
+		return this;
+	}
 
 	// a Ticket of another item is no Feature, so it is on no Shelf
 	shelf = (person: string, max: number): Promise<Shelf> => {

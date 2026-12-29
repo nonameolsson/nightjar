@@ -8,6 +8,8 @@
 	.mark { flex: none; padding: 0; }
 	/* the main views stay in the bar, as many as the window holds, and More, pinned at the bar's end, opens every entry the wide window's sidebar has, the switches among them, as a sheet under it */
 	.side ul.side-quick { display: flex; flex: 0 1 auto; flex-direction: row; gap: var(--space-0_5); min-width: 0; }
+	.side-quick li:nth-child(n + 8) { display: none; }
+	.side:has(.side-quick li:nth-child(n + 8) [aria-current="page"]) .side-menu { border-color: var(--ink); font-weight: 600; }
 	.side a { flex: none; }
 	.side-menu { align-items: center; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); cursor: pointer; display: inline-flex; flex: none; font: inherit; font-weight: 500; gap: var(--space-1_5); height: 30px; margin-left: auto; padding: 0 var(--space-2_5); }
 	.side-menu::before { background: currentColor; content: ""; height: 14px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M2.5 4h11M2.5 8h11M2.5 12h11'/%3E%3C/svg%3E") center / contain no-repeat; width: 14px; }

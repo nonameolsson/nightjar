@@ -1,6 +1,7 @@
-// The Feature file a Retro or a Survey proposes: written to .factory/plans/, checked as `nightjar create` would, and with --create made on the Tracker with no Signal. Also what the two commands share: the ledger's words for how their Session ended, and the Coding agent they run it on.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+// The Feature file a Retro or a Survey proposes: written to .factory/plans/, checked as `nightjar create` would, and with --create made on the Tracker with no Signal. Also how the newest Survey's or Shortlist's own file is read, and what the commands share: the ledger's words for how their Session ended, and the Coding agent they run it on.
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { z } from 'zod';
 import type { Args } from './args.js';
 import { limitsOf } from './build.js';
 import type { Ready } from './checks.js';
@@ -28,6 +29,52 @@ export function planFile(root: string, prefix: PlanPrefix, now: Date): string {
 		const name = `.factory/plans/${prefix}-${day}${n === 1 ? '' : `-${String(n)}`}.${end}`;
 		if (!existsSync(join(root, name))) return name;
 	}
+}
+
+// What the newest .json of a prefix holds: none when there is no file, unreadable (with why) when it does not parse or its shape is refused, else its `plan`; `name` is the file's, without its ending.
+export type NewestPlan<T> =
+	| { readonly kind: 'none' }
+	| { readonly kind: 'unreadable'; readonly name: string; readonly why: string }
+	| { readonly kind: 'read'; readonly name: string; readonly plan: T };
+
+// The newest `.factory/plans/<prefix>-*.json`, by its day and then its number; an older one is never read. `what` names such a file in the words of one that is refused.
+export function readNewestPlan<T>(
+	root: string,
+	prefix: 'survey' | 'shortlist',
+	what: string,
+	schema: z.ZodType<T>
+): NewestPlan<T> {
+	let files: string[];
+	try {
+		files = readdirSync(plansPath(root));
+	} catch {
+		return { kind: 'none' };
+	}
+	const pattern = new RegExp(`^(${prefix}-(\\d{4}-\\d{2}-\\d{2})(?:-(\\d+))?)\\.json$`);
+	const named = files.flatMap((file) => {
+		const [, name, day, n] = pattern.exec(file) ?? [];
+		return name === undefined || day === undefined ? [] : [{ name, day, n: Number(n ?? 1) }];
+	});
+	named.sort((a, b) => a.day.localeCompare(b.day) || a.n - b.n);
+	const newest = named.at(-1);
+	if (newest === undefined) return { kind: 'none' };
+	const { name } = newest;
+	const file = `.factory/plans/${name}.json`;
+	let json: unknown;
+	try {
+		json = JSON.parse(readFileSync(join(root, file), 'utf8'));
+	} catch (fault) {
+		return { kind: 'unreadable', name, why: `${file} could not be read as JSON: ${why(fault)}` };
+	}
+	const parsed = schema.safeParse(json);
+	if (parsed.success) return { kind: 'read', name, plan: parsed.data };
+	const issue = parsed.error.issues[0];
+	const at = issue === undefined || issue.path.length === 0 ? '' : ` at ${issue.path.join('.')}`;
+	return {
+		kind: 'unreadable',
+		name,
+		why: `${file} is not a ${what} file: ${issue?.message ?? 'it does not match'}${at}`
+	};
 }
 
 // How the Session ended, in the ledger's words.

@@ -14,7 +14,7 @@ import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { makeFeature } from './create.js';
 import { readFeatureFile } from './feature-file.js';
 import { FakeTracker } from './fakes/tracker.js';
-import { oneRepo } from './repo-line.js';
+import { oneRepo, repoLine } from './repo-line.js';
 import { SHELF_MAX } from './tracker.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { readFactory, unendedRuns } from './status-reader.js';
@@ -34,6 +34,7 @@ import {
 	repoNamed,
 	TRACKER_EVERY_MS,
 	watchTracker,
+	type PageTracker,
 	type ReadingTracker,
 	type TrackerLists,
 	type Upcoming
@@ -688,6 +689,76 @@ describe('readUpcoming over GitHub', () => {
 	});
 });
 
+describe('the issues of the newest Shortlist', () => {
+	const read = (tracker: FakeTracker, more: Partial<PageTracker> = {}) =>
+		readUpcoming(
+			{
+				tracker,
+				person: 'ann',
+				hosts: { tracker, codeHost: new FakeCodeHost() },
+				workflows: [],
+				...more
+			},
+			() => at,
+			[],
+			[],
+			{ next: ['1', '2', '99'], others: ['3', '2'] }
+		);
+	const world = () =>
+		new FakeTracker('ann')
+			.add({ id: '1', title: 'Ready', assignees: ['ann'], milestone: 'Next', updated: 'u1' })
+			.add({ id: '2', title: 'Theirs', assignees: ['bob'], updated: 'u2' })
+			.add({ id: '3', title: 'Done', updated: 'u3' });
+
+	it('are given as they stand now, the ranked ones with what they lack, and one not found left out', async () => {
+		const tracker = world().close('3').answerMany();
+		const { shortlisted } = await read(tracker);
+		expect([...(shortlisted?.keys() ?? [])].sort()).toEqual(['1', '2', '3']);
+		expect(shortlisted?.get('1')).toEqual({
+			closed: false,
+			signals: [],
+			state: { updatedAt: 'u1', labels: [], milestone: 'Next', tickets: [] },
+			lacks: []
+		});
+		expect(shortlisted?.get('2')?.lacks).toEqual([
+			'is assigned to @bob; a run of theirs builds it'
+		]);
+		expect(shortlisted?.get('3')).toMatchObject({ closed: true });
+		expect(shortlisted?.get('3')).not.toHaveProperty('lacks');
+	});
+
+	it('carry no state where the Tracker cannot say it, and no `lacks` where the page could not check', async () => {
+		const plain = await read(world());
+		expect(plain.shortlisted?.get('1')).toEqual({ closed: false, signals: [], lacks: [] });
+		const { shortlisted } = await readUpcoming(
+			{ tracker: world(), person: 'ann' },
+			() => at,
+			[],
+			[],
+			{
+				next: ['1', '2'],
+				others: []
+			}
+		);
+		expect(shortlisted?.get('1')).not.toHaveProperty('lacks');
+		// whose it is needs no more than the issue itself
+		expect(shortlisted?.get('2')?.lacks).toHaveLength(1);
+	});
+
+	it('name the repo a run here does not build in', async () => {
+		const tracker = world();
+		tracker.add({ id: '1', title: 'Away', assignees: ['ann'], body: `${repoLine('o/other')}\n` });
+		const { shortlisted } = await read(tracker, { reach: oneRepo('o/app') });
+		expect(shortlisted?.get('1')?.lacks?.[0]).toMatch(/^would be skipped: /);
+	});
+
+	it('are left out when none are asked about', async () => {
+		expect(await readUpcoming({ tracker: world(), person: 'ann' }, () => at)).not.toHaveProperty(
+			'shortlisted'
+		);
+	});
+});
+
 describe('openOnce', () => {
 	it('opens the Tracker once, and again after an open that failed', async () => {
 		let opens = 0;
@@ -940,6 +1011,32 @@ describe('watchTracker', () => {
 		ticks[0]?.tick();
 		await watch.reading();
 		expect(asked).toEqual([['10'], ['10', '12']]);
+	});
+
+	it('tells each read the issues of the Shortlist that is newest then', async () => {
+		let next = ['1'];
+		const asked: unknown[] = [];
+		const watch = watchTracker({
+			read: (_candidates, _ended, shortlist) => {
+				asked.push(shortlist);
+				return upcoming();
+			},
+			shortlist: () => ({ next, others: [] }),
+			changed: () => {},
+			every: (ms, tick) => {
+				ticks.push({ ms, tick });
+				return () => {};
+			},
+			now: () => at
+		});
+		await watch.reading();
+		next = ['4'];
+		ticks[0]?.tick();
+		await watch.reading();
+		expect(asked).toEqual([
+			{ next: ['1'], others: [] },
+			{ next: ['4'], others: [] }
+		]);
 	});
 
 	it('tells no change once stopped, and reads no more', async () => {

@@ -1,0 +1,408 @@
+// The Shortlist tab of `nightjar ui` (`/#shortlist`): the newest Shortlist's file, `.factory/plans/shortlist-<date>.json`, drawn as finished work, the issues to build next and the issues that look done, replaced or doubled. The file says how each stood when the Shortlist was made; what the page last read of the Tracker and the Code host marks each row that has closed, merged or changed since. The counts are Nightjar's and the reasons the Session's, and all of it, a stranger's title included, reaches the page through `escape` (docs/adr/0032). A ranked issue a run would build ends in Give the Go, which the page draws as it does everywhere else.
+import { causeWords, type Cause } from './cause.js';
+import { escape, html, joinHtml, type Html } from './html.js';
+import { sameRepo } from './repo-line.js';
+import { shortlistFile, type ShortlistFile, type ShortlistRead } from './shortlist-file.js';
+import type { Signal } from './signals.js';
+import type { Standing } from './standing.js';
+import type { ItemId } from './tracker.js';
+import { EXTERNAL, idHtml, namedId, NO_LINKS, safeUrl, type Links } from './ui-links.js';
+import type { PullsCache } from './ui-pulls.js';
+import type { ShortlistAsk, ShortlistedItem, TrackerLists } from './ui-tracker.js';
+import { ago, dollars } from './view-text.js';
+
+type Pull = ShortlistFile['pulls'][number];
+type Ranked = ShortlistFile['next'][number];
+type Closing = ShortlistFile['close'][number];
+type Row = Omit<Ranked, 'reason'>;
+
+// What the page knows now, which the rows are held against.
+export interface ShortlistNow {
+	readonly now: Date;
+	// undefined on a page that reads no Tracker
+	readonly tracker: TrackerLists | undefined;
+	// the Home repo's pull requests as its Code host last gave them; null when none were read
+	readonly pulls: PullsCache | null;
+	// the Home repo's name
+	readonly home: string;
+	readonly links: Links;
+	readonly standingOf: (feature: ItemId) => Standing | null;
+	// Give the Go as the rest of the page draws it
+	readonly giveGo: (issue: { readonly id: ItemId; readonly title: string }) => Html;
+}
+
+export const NOTHING_KNOWN: ShortlistNow = {
+	now: new Date(0),
+	tracker: undefined,
+	pulls: null,
+	home: '',
+	links: NO_LINKS,
+	standingOf: () => null,
+	giveGo: () => html``
+};
+
+// What a row's issue or pull request came to since the Shortlist was made. `unread`: the page asked and could not tell.
+type Since =
+	| { readonly kind: 'merged' | 'closed' | 'unread' }
+	| { readonly kind: 'changed'; readonly how: readonly string[] };
+
+const RUN = html`<code>nightjar shortlist</code>`;
+
+const count = (n: number, one: string, many = `${one}s`) => `${String(n)} ${n === 1 ? one : many}`;
+
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+// What a chip's edge says to the eye, for a screen reader
+const COLON = html`<span class="sr">:</span>`;
+
+// A time in the reader's words, or the file's own where it is none.
+function timeHtml(at: string, format: Intl.DateTimeFormatOptions): Html {
+	const t = Date.parse(at);
+	const words = Number.isNaN(t) ? at : new Date(t).toLocaleString('en-US', format);
+	return html`<time datetime="${escape(at)}">${escape(words)}</time>`;
+}
+
+const DAY = { year: 'numeric', month: 'short', day: 'numeric' } as const;
+const MINUTE = { ...DAY, hour: '2-digit', minute: '2-digit' } as const;
+
+// Whether `at` is later than the Shortlist, so what was read then can say what changed since.
+const after = (at: string | undefined, s: ShortlistFile) =>
+	Date.parse(at ?? '') >= Date.parse(s.at);
+
+const finished = (s: ShortlistFile) => [
+	...s.pulls.filter((p) => p.standing.kind === 'ready'),
+	...s.pulls.filter((p) => p.standing.kind === 'waiting')
+];
+
+// The issues of the newest Shortlist, for the next read of the Tracker; undefined with no Shortlist to ask about.
+export function shortlistAsk(read: ShortlistRead): ShortlistAsk | undefined {
+	if (read.kind !== 'read') return undefined;
+	const s = read.plan;
+	return {
+		next: s.next.map((r) => r.issue),
+		others: [
+			...s.close.map((r) => r.issue),
+			...finished(s).flatMap((p) => (p.feature === null ? [] : [p.feature]))
+		]
+	};
+}
+
+// The Tracker's read of the Shortlist's issues, where it is later than the Shortlist.
+function readSince(
+	s: ShortlistFile,
+	now: ShortlistNow
+): ReadonlyMap<ItemId, ShortlistedItem> | null {
+	const last = now.tracker?.last ?? null;
+	return last !== null && after(last.at, s) ? (last.shortlisted ?? null) : null;
+}
+
+const mergedSince = (feature: ItemId, s: ShortlistFile, now: ShortlistNow) =>
+	Object.values(now.pulls?.settled ?? {}).some(
+		(p) => p.feature === feature && p.state === 'merged' && after(p.at, s)
+	);
+
+const SIGNAL_GIVEN: Readonly<Record<Signal, string>> = {
+	go: 'it was given the Go',
+	ready: 'it was marked ready to build',
+	working: 'a run took it',
+	needsInfo: 'it needs info now',
+	human: 'it needs a person now',
+	explore: 'it was given to an Exploration'
+};
+
+const sameWords = (a: readonly string[], b: readonly string[]) =>
+	a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
+
+const sameTime = (a: string, b: string) => a === b || Date.parse(a) === Date.parse(b);
+
+// What differs between an issue as the Shortlist read it and as it is now, each a clause of its own; empty when nothing does.
+export function issueChanges(then: Row['state'], now: ShortlistedItem): string[] {
+	const given = now.signals.filter((s) => !then.signals.includes(s));
+	const taken = then.signals.filter((s) => !now.signals.some((n) => n === s));
+	const how = given.map((s) => SIGNAL_GIVEN[s]);
+	if (given.length === 0 && taken.length > 0) how.push('a Signal was taken off it');
+	const { state } = now;
+	if (state === undefined) return how;
+	if (state.milestone !== then.milestone)
+		how.push(
+			state.milestone === null
+				? 'it left its milestone'
+				: `it moved to the milestone ${state.milestone}`
+		);
+	// a Signal is a label on some Trackers, and is said above
+	if (how.length === 0 && !sameWords(state.labels, then.labels)) how.push('its labels changed');
+	const open = new Map(state.tickets.map((t) => [t.id, t.updatedAt]));
+	const gone = then.tickets.filter((t) => !open.has(t.id)).length;
+	const moved = then.tickets.filter((t) => {
+		const at = open.get(t.id);
+		return at !== undefined && !sameTime(at, t.updatedAt);
+	}).length;
+	const added = state.tickets.filter((t) => !then.tickets.some((o) => o.id === t.id)).length;
+	if (gone > 0) how.push(`${count(gone, 'Ticket')} closed or left it`);
+	if (added > 0) how.push(`${count(added, 'Ticket')} came to it`);
+	if (moved > 0) how.push(`${count(moved, 'Ticket')} changed`);
+	if (how.length === 0 && !sameTime(state.updatedAt, then.updatedAt))
+		how.push('it was edited or commented on');
+	return how;
+}
+
+function issueSince(row: Row, s: ShortlistFile, now: ShortlistNow): Since | null {
+	if (mergedSince(row.issue, s, now)) return { kind: 'merged' };
+	const read = readSince(s, now);
+	if (read === null) return null;
+	const item = read.get(row.issue);
+	if (item === undefined) return { kind: 'unread' };
+	if (item.closed) return { kind: 'closed' };
+	const how = issueChanges(row.state, item);
+	return how.length === 0 ? null : { kind: 'changed', how };
+}
+
+// The things a pull request waits on that the page reads again every minute, and what it says when one came or went.
+const FACTS = [
+	{ cause: 'pullChecks', came: 'its Pull checks are red', went: 'its Pull checks are green' },
+	{ cause: 'conflict', came: 'it conflicts with its base', went: 'its conflict is gone' },
+	{ cause: 'changes', came: 'changes were requested', went: 'its request for changes is answered' }
+] as const satisfies readonly { cause: Cause; came: string; went: string }[];
+
+function factsSince(pull: Pull, open: PullsCache['open'][number]): string[] {
+	const recorded = pull.standing.kind === 'waiting' ? pull.standing.for : [];
+	// undefined where the Code host does not say, which tells of no change
+	const stands: Record<(typeof FACTS)[number]['cause'], boolean | undefined> = {
+		pullChecks: open.checks === undefined ? undefined : open.checks === 'red',
+		conflict: open.conflict,
+		changes: open.changes === true
+	};
+	return FACTS.flatMap(({ cause, came, went }) => {
+		const had = recorded.some((w) => w.startsWith(causeWords(cause).label));
+		const has = stands[cause];
+		// checks that run again are neither red nor green
+		if (has === undefined || has === had || (cause === 'pullChecks' && open.checks === 'running'))
+			return [];
+		return [has ? came : went];
+	});
+}
+
+function pullSince(pull: Pull, s: ShortlistFile, now: ShortlistNow): Since | null {
+	const settled = now.pulls?.settled[pull.url];
+	if (settled !== undefined) return { kind: settled.state };
+	const feature = pull.feature === null ? undefined : readSince(s, now)?.get(pull.feature);
+	const how = (feature?.signals ?? []).flatMap((signal) =>
+		signal === 'go' || signal === 'working'
+			? [signal === 'go' ? 'its Feature was given the Go' : 'a run took its Feature']
+			: []
+	);
+	if (now.pulls !== null && after(now.pulls.readAt, s)) {
+		const open = now.pulls.open.find((p) => p.url === pull.url);
+		if (open !== undefined) how.push(...factsSince(pull, open));
+		// only the Home repo's list is read, so another repo's pull request is missing from it either way
+		else if (sameRepo(pull.repo, now.home)) return { kind: 'closed' };
+	}
+	if (feature?.closed === true) return { kind: 'closed' };
+	return how.length === 0 ? null : { kind: 'changed', how };
+}
+
+const SINCE_WORDS: Readonly<Record<Since['kind'], string>> = {
+	merged: 'Merged since',
+	closed: 'Closed since',
+	changed: 'Changed since',
+	unread: 'Not read'
+};
+
+function sinceHtml(since: Since | null): Html {
+	if (since === null) return html``;
+	const words =
+		since.kind === 'changed'
+			? html`${COLON} ${escape(sentence(capital(since.how.join(', '))))}`
+			: since.kind === 'unread'
+				? html`${COLON} The Tracker could not say how it stands now.`
+				: html``;
+	return html`<p class="slsince" data-since="${since.kind}"><b>${escape(SINCE_WORDS[since.kind])}</b>${words}</p>`;
+}
+
+const isOver = (since: Since | null) => since?.kind === 'merged' || since?.kind === 'closed';
+
+// A row's list item: what was settled since steps back.
+const rowHtml = (since: Since | null, kind: 'pull' | 'next' | 'close', body: Html): Html =>
+	html`<li class="slrow" data-row="${kind}"${isOver(since) ? html` data-over` : html``}>${body}</li>`;
+
+// One finished pull request: its title opens it, over the whole row.
+function pullHtml(pull: Pull, since: Since | null, links: Links): Html {
+	const name = pull.title ?? `Pull request #${String(pull.number)}`;
+	const title = safeUrl(pull.url)
+		? html`<a class="slopen" href="${escape(pull.url)}" ${EXTERNAL}>${escape(name)}</a>`
+		: escape(name);
+	const of = pull.feature === null ? html`` : html`, of Feature ${idHtml(pull.feature, links)}`;
+	const standing =
+		pull.standing.kind === 'waiting'
+			? html`<p class="slwhy"><b>Waits on you.</b> ${escape(sentence(pull.standing.for.join('; ')))}</p>`
+			: html`<p class="slwhy"><b>Ready to merge.</b></p>`;
+	return rowHtml(
+		since,
+		'pull',
+		html`<div class="slbody"><h4>${title}</h4><p class="meta">Pull request #${pull.number} in ${escape(pull.repo)}${of}</p>${standing}${sinceHtml(since)}</div>`
+	);
+}
+
+// The issue's id and title, and whose words the title is where its author is not trusted.
+function titleHtml(row: Row, links: Links): Html {
+	const by = row.author === '' ? 'a deleted account' : row.author;
+	const stranger = row.trusted
+		? html``
+		: html`<p class="slstranger"><b>Not trusted</b>${COLON} This title is the text of ${escape(by)}, who is not trusted.</p>`;
+	return html`<h4><span class="slid">${idHtml(row.issue, links)}</span> ${escape(row.title)}</h4>${stranger}`;
+}
+
+// What the ranking stands on: this machine's own count of what went wrong and what it cost, then the milestone.
+function evidenceHtml(row: Row): Html {
+	const { evidence: e } = row;
+	const { milestone } = row.state;
+	const recorded =
+		e === null
+			? html`<b>No evidence.</b> This machine recorded no Build of it that failed or was handed back.`
+			: html`${escape(count(e.handedBack, 'Build'))} handed back, ${e.failed} failed, <b>${escape(dollars(e.costUsd))}</b> spent, ${timeHtml(e.since, DAY)} to ${timeHtml(e.until, DAY)}.`;
+	return html`<dl class="slfacts"><div><dt>Recorded</dt><dd>${recorded}</dd></div><div><dt>Milestone</dt><dd>${escape(milestone ?? 'none')}</dd></div></dl>`;
+}
+
+// Whether a ranked issue can be built now: Give the Go, what it lacks, or that it has the Go already. Nothing for one that is over.
+function moveHtml(row: Ranked, since: Since | null, s: ShortlistFile, now: ShortlistNow): Html {
+	if (isOver(since)) return html``;
+	const said = (words: Html) => html`<p class="sllacks">${words}</p>`;
+	const item = readSince(s, now)?.get(row.issue);
+	const standing = now.standingOf(row.issue);
+	if (standing === 'building' || item?.signals.includes('working') === true)
+		return said(html`A run builds it now.`);
+	if (standing === 'queue' || item?.signals.includes('go') === true)
+		return said(html`It has the Go.`);
+	const lacks = item?.lacks;
+	if (lacks !== undefined && lacks.length > 0) {
+		const why = lacks.map((l) => sentence(`It ${l}`)).join(' ');
+		return said(html`<b>Can't be built yet.</b> ${escape(why)}`);
+	}
+	const go = html`<div class="act-row">${now.giveGo({ id: row.issue, title: row.title })}</div>`;
+	return lacks === undefined
+		? html`${said(html`The page has not checked whether a run would build it.`)}${go}`
+		: go;
+}
+
+function nextHtml(row: Ranked, rank: number, s: ShortlistFile, now: ShortlistNow): Html {
+	const since = issueSince(row, s, now);
+	return rowHtml(
+		since,
+		'next',
+		html`<span class="slrank"><span class="sr">Rank </span>${rank}</span><div class="slbody">${titleHtml(row, now.links)}<p class="slwhy">${escape(row.reason)}</p>${evidenceHtml(row)}${sinceHtml(since)}${moveHtml(row, since, s, now)}</div>`
+	);
+}
+
+const LOOKS: Readonly<Record<Closing['as'], string>> = {
+	done: 'Looks done',
+	replaced: 'Looks replaced',
+	doubled: 'Looks doubled'
+};
+
+function closeHtml(row: Closing, s: ShortlistFile, now: ShortlistNow): Html {
+	const since = issueSince(row, s, now);
+	return rowHtml(
+		since,
+		'close',
+		html`<div class="slbody">${titleHtml(row, now.links)}<p class="slwhy"><b>${escape(LOOKS[row.as])}.</b> ${escape(row.why)}</p>${sinceHtml(since)}</div>`
+	);
+}
+
+// Why the rows can't say what changed since, or can say only part of it; null where they can say it all.
+function blindTo(s: ShortlistFile, now: ShortlistNow): string | null {
+	if (s.next.length === 0 && s.close.length === 0) return null;
+	const { tracker } = now;
+	if (tracker === undefined)
+		return 'This page reads no Tracker, so it can’t say which issues have changed since.';
+	const { last, fault } = tracker;
+	if (last === null || !after(last.at, s))
+		return fault === null
+			? 'The Tracker has not been read since, so no issue is marked as changed yet.'
+			: 'The Tracker could not be read since, so an issue may have changed with no mark here.';
+	if (last.shortlisted === undefined)
+		return 'The Tracker could not say how these issues stand now, so one may have changed with no mark here.';
+	return [...last.shortlisted.values()].some((i) => i.state !== undefined)
+		? null
+		: 'This Tracker does not say when an issue last changed, so only a closed issue and a new Signal are marked.';
+}
+
+function headHtml(name: string, s: ShortlistFile, now: ShortlistNow): Html {
+	const age = Date.parse(s.at);
+	const old = Number.isNaN(age) ? html`` : html`, ${escape(ago(now.now.getTime() - age))}`;
+	const rows = [
+		...finished(s).map((p) => pullSince(p, s, now)),
+		...[...s.next, ...s.close].map((r) => issueSince(r, s, now))
+	];
+	const changed = rows.filter((r) => r !== null && r.kind !== 'unread').length;
+	const stale =
+		changed === 0
+			? html``
+			: html`<p class="slede"><b>${changed} of ${escape(count(rows.length, 'row'))}</b> closed, merged or changed since. Run ${RUN} for a new one.</p>`;
+	const blind = blindTo(s, now);
+	return html`<div class="slhead"><h2 class="sr">Shortlist</h2><ul class="slmade" aria-label="How the Shortlist was made"><li>made <b>${timeHtml(s.at, MINUTE)}</b>${old}</li><li>cost <b>${escape(dollars(s.costUsd))}</b></li><li>from <code>${escape(shortlistFile(name))}</code></li></ul>${s.summary === '' ? html`` : html`<p class="slsummary">${escape(s.summary)}</p>`}${stale}${blind === null ? html`` : html`<p class="slede">${escape(blind)}</p>`}<p class="meta slede">Every count here is Nightjar's, from this machine's own records; every reason is the Session's. It is advice: you give the Go.</p></div>`;
+}
+
+const section = (key: string, title: string, note: string, body: Html): Html =>
+	html`<section data-shortlist="${escape(key)}" aria-labelledby="shortlist-${escape(key)}"><h3 id="shortlist-${escape(key)}">${escape(title)} <small>${escape(note)}</small></h3>${body}</section>`;
+
+const none = (words: string) => html`<p class="empty">${escape(words)}</p>`;
+
+function finishedHtml(s: ShortlistFile, now: ShortlistNow): Html {
+	const pulls = finished(s);
+	const building = s.pulls.length - pulls.length;
+	const more = [
+		...(building === 0
+			? []
+			: [
+					`${count(building, 'more pull request is', 'more pull requests are')} still Nightjar's to work on.`
+				]),
+		...(s.pullsUnread.length === 0
+			? []
+			: [
+					`Not listed, as the Code host can't list their pull requests: ${s.pullsUnread.join(', ')}.`
+				])
+	];
+	const rows =
+		pulls.length === 0
+			? none('No finished pull request waited on you.')
+			: html`<ul class="slrows">${joinHtml(pulls.map((p) => pullHtml(p, pullSince(p, s, now), now.links)))}</ul>`;
+	return section(
+		'finished',
+		'Finished work',
+		'merge or settle this first',
+		html`${rows}${more.length === 0 ? html`` : html`<p class="meta slede">${escape(more.join(' '))}</p>`}`
+	);
+}
+
+// What Nightjar left out of the Session's answer, folded away.
+function droppedHtml(name: string, s: ShortlistFile, links: Links): Html {
+	if (s.dropped.length === 0) return html``;
+	const key = escape(`${name}-dropped`);
+	const known = new Set([...s.next, ...s.close].map((r) => r.issue));
+	const items = s.dropped.map(
+		(d) =>
+			html`<li><b>${escape(known.has(d.issue) ? namedId(d.issue, links) : d.issue)}</b>: ${escape(d.why)}</li>`
+	);
+	return html`<details class="sldropped" data-key="${key}"><summary data-fold="${key}">${escape(count(s.dropped.length, 'proposal'))} left out</summary><ul>${joinHtml(items)}</ul></details>`;
+}
+
+// The Shortlist tab: the newest Shortlist, or that there is none yet and the command that makes one, or why the newest cannot be read.
+export function shortlistTab(read: ShortlistRead, now: ShortlistNow = NOTHING_KNOWN): Html {
+	const bare = html`<h2 class="sr">Shortlist</h2>`;
+	if (read.kind === 'none')
+		return html`<div class="shortlist">${bare}<p class="empty">No Shortlist yet. Run ${RUN} to have one read-only Session read the open issues and say what to do next; the newest shows here once it is written.</p></div>`;
+	if (read.kind === 'unreadable')
+		return html`<div class="shortlist">${bare}<p class="slfault"><span>The newest Shortlist cannot be read: ${escape(sentence(read.why))} Run ${RUN} again to write a new one.</span></p></div>`;
+	const s = read.plan;
+	const next =
+		s.next.length === 0
+			? none('No issue was ranked.')
+			: html`<ol class="slrows">${joinHtml(s.next.map((r, i) => nextHtml(r, i + 1, s, now)))}</ol>`;
+	const close =
+		s.close.length === 0
+			? none('No issue looked done, replaced or doubled.')
+			: html`<ul class="slrows">${joinHtml(s.close.map((r) => closeHtml(r, s, now)))}</ul>`;
+	return html`<div class="shortlist">${headHtml(read.name, s, now)}${finishedHtml(s, now)}${section('next', 'Build next', 'the first one first', next)}${section('close', 'Look done, replaced or doubled', 'close each on the Tracker if you agree', close)}${droppedHtml(read.name, s, now.links)}</div>`;
+}

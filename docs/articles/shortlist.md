@@ -14,6 +14,8 @@ It prints three lists, in this order:
 
 A Shortlist runs only when you start it. [`--watch`](reference/cli.md#nightjar-build) never runs one.
 
+The **Shortlist** tab of [`nightjar ui`](reference/cli.md#nightjar-ui) shows the newest one, and [marks what has changed since](#the-shortlist-tab).
+
 ## Act on it
 
 1. Merge or answer the finished pull requests first.
@@ -33,6 +35,32 @@ nightjar:    recorded on this machine: 2 Builds handed back, 1 Build failed, $7.
 - **The reason** is the Session's own words. Weigh it as you would a colleague's opinion.
 - **The numbers** are Nightjar's own count, from the builds it ran on this machine. The Session never supplies one.
 - **`recorded on this machine: nothing`** means there is no evidence here. Nightjar never built the issue on this machine, so the rank rests on the rest.
+
+## The Shortlist tab
+
+The tab ([`/#shortlist`](reference/cli.md#shortlist)) shows the newest Shortlist, with the same three lists. Older ones stay as files in `.factory/plans/`.
+
+- **Finished work**: click a row to open its pull request.
+- **Build next**: each issue has its reason, what this machine recorded and its milestone. **No evidence** means nothing was recorded.
+- **Look done, replaced or doubled**: each issue says why. Close it on the Tracker if you agree.
+
+The top says when the Shortlist was made and what it cost. A title by an author your repo does not [trust](reference/factory-json.md#trusted) is marked **Not trusted**.
+
+### Give the Go
+
+**Give the Go** stands on each ranked issue a run would build. It works [as on the rest of the page](the-go.md).
+
+An issue with no button says why. For example, it is assigned to nobody, or its Ticket misses a part. Fix that on the Tracker, and the button comes within a minute or so.
+
+### See what changed since
+
+The page reads the Tracker again every minute, and marks each row that no longer stands as it did:
+
+- **Merged since** or **Closed since**: there is nothing left to do.
+- **Changed since**: what changed follows, such as a new milestone or a new comment.
+- **Not read**: the Tracker could not say how the issue stands now.
+
+When many rows are marked, run [`nightjar shortlist`](reference/cli.md#nightjar-shortlist) again.
 
 ## How it ranks
 
@@ -54,7 +82,7 @@ Nightjar checks the answer before you see it, and drops:
 - **an issue Nightjar did not give the Session**
 - **an issue named twice**
 
-The terminal says which one was dropped, and why.
+The terminal and the Shortlist tab say which one was dropped, and why.
 
 ## What it writes
 

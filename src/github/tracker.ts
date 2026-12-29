@@ -19,6 +19,7 @@ import type {
 	FeatureWriter,
 	GoCarrier,
 	ItemId,
+	ItemState,
 	ItemText,
 	ManyAsk,
 	ManyRead,
@@ -65,6 +66,7 @@ import {
 	restLogin,
 	TALK_FIELDS,
 	TalkSchema,
+	STATE_FIELDS,
 	TICKET_FIELDS,
 	type CommentNode,
 	type IssueAt,
@@ -853,7 +855,8 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		const fields = [
 			ISSUE_FIELDS,
 			...(ask.comments === true ? [COMMENT_FIELDS] : []),
-			...(ask.tickets === true ? [TICKET_FIELDS] : [])
+			...(ask.tickets === true ? [TICKET_FIELDS] : []),
+			...(ask.state === true ? [STATE_FIELDS] : [])
 		].join(' ');
 		const nodes = await readIssues(
 			this.api,
@@ -879,10 +882,28 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 				standing: this.standingOfNode(node),
 				...(ask.comments === true ? { comments: await this.commentsOfNode(node, at.repo) } : {}),
 				...(tickets === undefined ? {} : { tickets }),
-				...(ask.featureOf === true ? { featureOf: this.ownerOfNode(node, at) } : {})
+				...(ask.featureOf === true ? { featureOf: this.ownerOfNode(node, at) } : {}),
+				...(ask.state === true ? this.stateOfNode(node) : {})
 			});
 		}
 		return found;
+	}
+
+	// as `openItems` gives the same values
+	private stateOfNode(node: IssueNode): { state?: ItemState } {
+		if (node.updatedAt === undefined) return {};
+		const open = (node.subIssues?.nodes ?? []).filter((s) => s.state === 'OPEN');
+		return {
+			state: {
+				updatedAt: node.updatedAt,
+				labels: (node.labels?.nodes ?? []).map((l) => l.name),
+				milestone: node.milestone?.title ?? null,
+				tickets: open.map((s) => ({
+					id: this.idOf(s.repository.nameWithOwner, s.number),
+					updatedAt: s.updatedAt ?? ''
+				}))
+			}
+		};
 	}
 
 	// as `featureOf` reads it from REST: the issue itself when it has sub-issues, else its sub-issue parent, else none

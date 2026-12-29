@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { FakeTracker } from './fakes/tracker.js';
-import { planFile, planLedgerLine, writePlan, type PlanDeps } from './plan-file.js';
+import { planFile, planLedgerLine, readNewestPlan, writePlan, type PlanDeps } from './plan-file.js';
 
 // Local noon, so the plan's local date is the 26th in any time zone.
 const NOW = new Date(2026, 10, 26, 12);
@@ -65,6 +66,44 @@ describe('the name of a plan', () => {
 		writeFileSync(join(root, '.factory', 'plans', 'survey-2026-11-26-2.md'), 'edited');
 		expect(planFile(root, 'survey', NOW)).toBe('.factory/plans/survey-2026-11-26-3.md');
 		expect(planFile(root, 'retro', NOW)).toBe('.factory/plans/retro-2026-11-26.md');
+	});
+});
+
+describe('the newest plan of a prefix', () => {
+	const Plan = z.object({ n: z.number() });
+	const plans = (files: Record<string, string>) => {
+		mkdirSync(join(root, '.factory', 'plans'), { recursive: true });
+		for (const [name, text] of Object.entries(files))
+			writeFileSync(join(root, '.factory', 'plans', name), text);
+		return readNewestPlan(root, 'shortlist', 'Shortlist', Plan);
+	};
+
+	it('is the last day’s, by its number and not its letters, and no other prefix’s', () => {
+		expect(readNewestPlan(root, 'shortlist', 'Shortlist', Plan)).toEqual({ kind: 'none' });
+		expect(
+			plans({
+				'shortlist-2026-11-25-11.json': '{"n":1}',
+				'shortlist-2026-11-26-2.json': '{"n":2}',
+				'shortlist-2026-11-26-10.json': '{"n":10}',
+				'shortlist-2026-11-26-10.json.bak': '{"n":4}',
+				'survey-2026-11-27.json': '{"n":3}'
+			})
+		).toEqual({ kind: 'read', name: 'shortlist-2026-11-26-10', plan: { n: 10 } });
+	});
+
+	it('says why it cannot be read, and reads no older one in its place', () => {
+		const json = plans({
+			'shortlist-2026-11-25.json': '{"n":1}',
+			'shortlist-2026-11-26.json': '{'
+		});
+		expect(json).toMatchObject({ kind: 'unreadable', name: 'shortlist-2026-11-26' });
+		expect(json.kind === 'unreadable' && json.why).toContain(
+			'.factory/plans/shortlist-2026-11-26.json could not be read as JSON: '
+		);
+		const shape = plans({ 'shortlist-2026-11-27.json': '{"n":"x"}' });
+		expect(shape.kind === 'unreadable' && shape.why).toMatch(
+			/shortlist-2026-11-27\.json is not a Shortlist file: .* at n$/
+		);
 	});
 });
 

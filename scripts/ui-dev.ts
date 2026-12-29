@@ -26,6 +26,7 @@ import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { pauseWords } from '../src/limit.js';
 import { fileLoginPauses } from '../src/login-pause.js';
 import { writeRetroRecord } from '../src/retro-record.js';
+import { writeShortlistFile } from '../src/shortlist-file.js';
 import { writeSurveyFile } from '../src/survey-file.js';
 import type { SurveyCandidate } from '../src/prompt.js';
 import { StatusFile } from '../src/status.js';
@@ -50,6 +51,7 @@ import { FINISHED, RUNNING, streamJson } from './ui-dev-stream.js';
 import { MOCK_GATE_REPORT, MOCK_HOOK_REASON } from './ui-dev-logs.js';
 import { uiDevClock } from './ui-dev-clock.js';
 import { mockSettings, type MockSettings } from './ui-dev-settings.js';
+import { mockShortlist } from './ui-dev-shortlist.js';
 import {
 	BUILDING,
 	DRAFTS,
@@ -89,6 +91,7 @@ const SCENARIOS = [
 	'blocked',
 	'merge-order',
 	'survey',
+	'shortlist',
 	'not-building',
 	'settings-open',
 	'settings-theirs',
@@ -2063,7 +2066,8 @@ if (
 	scenario === 'causes' ||
 	scenario === 'blocked' ||
 	scenario === 'merge-order' ||
-	scenario === 'survey'
+	scenario === 'survey' ||
+	scenario === 'shortlist'
 ) {
 	file.doing({ kind: 'idle', nextPollAt: new Date(now.getTime() + 120_000).toISOString() });
 } else if (scenario === 'paused') {
@@ -2550,6 +2554,10 @@ if (scenario === 'survey') {
 	});
 }
 
+// `shortlist` and the default `building`: the newest Shortlist for the Shortlist tab (/#shortlist), over a Tracker that says when an issue last changed (scripts/ui-dev-shortlist.ts)
+if (scenario === 'shortlist' || scenario === 'building')
+	writeShortlistFile(root, now, await mockShortlist(tracker.answerMany(), ago));
+
 // #275's open pull request, whose branch built #277: its Tracker issue stays open until the pull request merges
 const codeHost = new FakeCodeHost();
 codeHost.commitsAt = () => [ticketCommitMessage('277', 'Ticket 277', 'Built it.', 'dev')];
@@ -2868,6 +2876,7 @@ const ui = await startUi({
 	repos: () => repos,
 	// the scenarios that ask for the Go write their Signals to the fake Tracker, so their lines offer Stop, Give the Go and Take over and a press changes what the page shows
 	...(scenario === 'fleet' ||
+	scenario === 'shortlist' ||
 	scenario === 'causes' ||
 	scenario === 'blocked' ||
 	scenario === 'many-repos' ||

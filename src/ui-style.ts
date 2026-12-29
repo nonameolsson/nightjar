@@ -21,6 +21,7 @@ export const SHEETS = [
 	'overview', // the Overview
 	'measures', // the Measures tab
 	'survey', // the Survey tab
+	'shortlist', // the Shortlist tab
 	'drawer', // actions, the Feature drawer, Markdown and the Steps bar
 	'session', // a Session's page: its head, its log and its Transcript, and Compare
 	'book', // a Logbook's entries

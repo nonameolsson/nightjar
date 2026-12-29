@@ -43,7 +43,8 @@ export const HOW_VIEWS = [
 	'overview',
 	'fleet',
 	'measures',
-	'survey'
+	'survey',
+	'shortlist'
 ] as const;
 export type HowPlace =
 	| (typeof HOW_VIEWS)[number]
@@ -70,6 +71,7 @@ export const HOW_AT: Readonly<Record<HowPlace, HowAt>> = {
 	fleet: { slug: 'fleet', anchor: '', said: 'the Fleet' },
 	measures: { slug: 'measures', anchor: '', said: 'Measures' },
 	survey: { slug: 'survey', anchor: 'the-survey-tab', said: 'the Survey tab' },
+	shortlist: { slug: 'shortlist', anchor: 'the-shortlist-tab', said: 'the Shortlist tab' },
 	workflows: { slug: 'workflows', anchor: '', said: 'the Workflows page' },
 	changelog: { slug: 'ui', anchor: 'changelog', said: 'the Changelog' },
 	settings: { slug: 'settings-page', anchor: '', said: 'Settings' },

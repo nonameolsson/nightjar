@@ -1,0 +1,468 @@
+// The Shortlist tab, from a Shortlist's file to its markup, over a stand-in Tracker and Code host.
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Window } from 'happy-dom';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { FakeCodeHost } from './fakes/code-host.js';
+import { ownLogin } from './fakes/login.js';
+import { FakeTracker, type NewItem } from './fakes/tracker.js';
+import { escape, html } from './html.js';
+import {
+	readNewestShortlist,
+	writeShortlistFile,
+	type ShortlistFile,
+	type ShortlistRow
+} from './shortlist-file.js';
+import { readFactory } from './status-reader.js';
+import { NO_LINKS, type Links } from './ui-links.js';
+import type { PullsCache } from './ui-pulls.js';
+import {
+	issueChanges,
+	NOTHING_KNOWN,
+	shortlistAsk,
+	shortlistTab,
+	type ShortlistNow
+} from './ui-shortlist.js';
+import { readUpcoming } from './ui-tracker.js';
+import { renderPanels } from './ui.js';
+
+ownLogin();
+const MADE = new Date(Date.UTC(2026, 10, 26, 9));
+const NOW = new Date(Date.UTC(2026, 10, 26, 12));
+
+let root: string;
+beforeEach(() => {
+	root = mkdtempSync(join(tmpdir(), 'nightjar-ui-shortlist-'));
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const LINKS: Links = { ...NO_LINKS, issue: (id) => `https://tracker.example/${id}` };
+
+const row = (issue: string, more: Partial<ShortlistRow> = {}): ShortlistRow => ({
+	issue,
+	title: `Issue ${issue}`,
+	author: 'ann',
+	trusted: true,
+	state: { updatedAt: 'then', labels: [], signals: [], milestone: null, tickets: [] },
+	evidence: null,
+	...more
+});
+
+const pull = (
+	number: number,
+	feature: string | null,
+	standing: ShortlistFile['pulls'][number]['standing'] = { kind: 'ready' }
+): ShortlistFile['pulls'][number] => ({
+	repo: 'o/app',
+	number,
+	url: `https://example.com/pull/${String(number)}`,
+	title: `Pull ${String(number)}`,
+	feature,
+	standing
+});
+
+const shortlist = (more: Partial<ShortlistFile> = {}): ShortlistFile => ({
+	at: MADE.toISOString(),
+	session: 's-1',
+	costUsd: 1.5,
+	summary: 'What failed most first.',
+	pulls: [],
+	pullsUnread: [],
+	next: [],
+	close: [],
+	dropped: [],
+	...more
+});
+
+// What a read of the Tracker makes of the Shortlist's issues, as the page reads them for `ann`.
+async function readNow(tracker: FakeTracker, s: ShortlistFile, at = NOW) {
+	const codeHost = new FakeCodeHost();
+	const last = await readUpcoming(
+		{ tracker, person: 'ann', hosts: { tracker, codeHost }, workflows: [] },
+		() => at,
+		[],
+		[],
+		shortlistAsk({ kind: 'read', name: 'shortlist-2026-11-26', plan: s })
+	);
+	return { last, fault: null };
+}
+
+const draw = (s: ShortlistFile, now: Partial<ShortlistNow> = {}) => {
+	const { document } = new Window();
+	document.body.innerHTML = String(
+		shortlistTab(
+			{ kind: 'read', name: 'shortlist-2026-11-26', plan: s },
+			{
+				...NOTHING_KNOWN,
+				now: NOW,
+				home: 'o/app',
+				links: LINKS,
+				giveGo: ({ id }) => html`<button data-cgo="${escape(id)}">Give the Go</button>`,
+				...now
+			}
+		)
+	);
+	return document;
+};
+
+type Doc = ReturnType<typeof draw>;
+const rows = (doc: Doc, key: string) => [
+	...doc.querySelectorAll(`[data-shortlist="${key}"] .slrow`)
+];
+const text = (doc: Doc, selector: string) =>
+	(doc.querySelector(selector)?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+// a Tracker whose issues say when they last changed, and the row of each as it stands
+const tracked = async (...items: NewItem[]) => {
+	const tracker = new FakeTracker('ann').answerMany();
+	for (const item of items) tracker.add(item);
+	const open = await tracker.openItems();
+	const rowOf = (id: string): ShortlistRow => {
+		const item = open.find((i) => i.id === id);
+		if (item === undefined) throw new Error(`no item ${id}`);
+		const { title, author, trusted, updatedAt, labels, signals, milestone } = item;
+		const tickets = open
+			.filter((t) => t.parent === id)
+			.map((t) => ({ id: t.id, updatedAt: t.updatedAt }));
+		return {
+			...row(id),
+			title,
+			author,
+			trusted,
+			state: { updatedAt, labels, signals, milestone, tickets }
+		};
+	};
+	return { tracker, rowOf };
+};
+
+describe('the Shortlist tab', () => {
+	it('says there is none and the command that makes one, or why the newest cannot be read', () => {
+		expect(String(shortlistTab(readNewestShortlist(root)))).toContain(
+			'No Shortlist yet. Run <code>nightjar shortlist</code>'
+		);
+		const file = writeShortlistFile(root, MADE, shortlist());
+		writeFileSync(join(root, file), '{"at":3}');
+		const page = String(shortlistTab(readNewestShortlist(root)));
+		expect(page).toContain('The newest Shortlist cannot be read:');
+		expect(page).toContain('Run <code>nightjar shortlist</code> again');
+	});
+
+	it('shows finished work, then the ranked issues with their reason and evidence, then those to close', () => {
+		const doc = draw(
+			shortlist({
+				pulls: [
+					pull(3, null, { kind: 'building', why: 'Its Pull checks still run' }),
+					pull(2, '20', { kind: 'waiting', for: ['Merge conflict', 'Pull checks red: lint'] }),
+					pull(1, '10')
+				],
+				pullsUnread: ['o/lib'],
+				next: [
+					{
+						...row('30', {
+							evidence: {
+								handedBack: 2,
+								failed: 1,
+								costUsd: 6.5,
+								since: '2026-11-01T12:00:00Z',
+								until: '2026-11-20T12:00:00Z'
+							}
+						}),
+						state: { ...row('30').state, milestone: 'Stability' },
+						reason: 'It failed most.'
+					},
+					{ ...row('31'), reason: 'It is small.' }
+				],
+				close: [{ ...row('40'), as: 'replaced', why: 'Issue 41 took its place.' }],
+				dropped: [{ issue: '99', why: 'unknown <issue>' }]
+			})
+		);
+		expect(
+			[...doc.querySelectorAll('[data-shortlist]')].map((s) => s.getAttribute('data-shortlist'))
+		).toEqual(['finished', 'next', 'close']);
+		// ready first, and what is still Nightjar's only counted
+		expect(rows(doc, 'finished').map((r) => r.querySelector('h4')?.textContent)).toEqual([
+			'Pull 1',
+			'Pull 2'
+		]);
+		expect(rows(doc, 'finished')[1]?.textContent).toContain(
+			'Waits on you. Merge conflict; Pull checks red: lint.'
+		);
+		expect(text(doc, '[data-shortlist="finished"]')).toContain(
+			"1 more pull request is still Nightjar's to work on. Not listed, as the Code host can't list their pull requests: o/lib."
+		);
+		const [first, second] = rows(doc, 'next');
+		expect(first?.querySelector('.slrank')?.textContent).toBe('Rank 1');
+		expect(first?.querySelector('.slwhy')?.textContent).toBe('It failed most.');
+		expect(first?.querySelector('.slfacts')?.textContent).toContain(
+			'2 Builds handed back, 1 failed, $6.50 spent, Nov 1, 2026 to Nov 20, 2026.'
+		);
+		expect(first?.querySelector('.slfacts')?.textContent).toContain('MilestoneStability');
+		expect(second?.querySelector('.slfacts')?.textContent).toContain('No evidence.');
+		expect(rows(doc, 'close')[0]?.querySelector('.slwhy')?.textContent).toBe(
+			'Looks replaced. Issue 41 took its place.'
+		);
+		expect(text(doc, '.sldropped')).toBe('1 proposal left out99: unknown <issue>');
+	});
+
+	it('opens a finished row’s pull request from its title, and links no address that is not a page', () => {
+		const odd = { ...pull(2, null), url: 'javascript:alert(1)' };
+		const doc = draw(shortlist({ pulls: [pull(1, '10'), odd] }));
+		const [link, ...more] = [...doc.querySelectorAll('.slopen')];
+		expect(link?.getAttribute('href')).toBe('https://example.com/pull/1');
+		expect(link?.getAttribute('target')).toBe('_blank');
+		expect(more).toEqual([]);
+	});
+
+	it('marks what an untrusted author wrote and escapes it, and says nothing of a trusted one', () => {
+		const doc = draw(
+			shortlist({
+				next: [
+					{
+						...row('30', { title: '<img src=x>', author: 'eve', trusted: false }),
+						reason: 'Why.'
+					},
+					{ ...row('31'), reason: 'Why.' }
+				],
+				close: [{ ...row('40', { author: '', trusted: false }), as: 'done', why: 'Built.' }]
+			})
+		);
+		expect(doc.querySelector('img')).toBeNull();
+		const strangers = [...doc.querySelectorAll('.slstranger')].map((p) => p.textContent);
+		expect(strangers).toEqual([
+			'Not trusted: This title is the text of eve, who is not trusted.',
+			'Not trusted: This title is the text of a deleted account, who is not trusted.'
+		]);
+		expect(rows(doc, 'next')[1]?.querySelector('.slstranger')).toBeNull();
+	});
+
+	it('says when it was made, how long ago, what it cost and its file', () => {
+		const doc = draw(shortlist());
+		expect(doc.querySelector('.slmade time')?.getAttribute('datetime')).toBe(MADE.toISOString());
+		expect(text(doc, '.slmade')).toMatch(
+			/2026.*, 3h ago.*\$1\.50.*\.factory\/plans\/shortlist-2026-11-26\.json/
+		);
+	});
+});
+
+describe('Give the Go on a ranked issue', () => {
+	const moves = (doc: Doc) =>
+		rows(doc, 'next').map((r) => ({
+			go: r.querySelector('[data-cgo]')?.getAttribute('data-cgo') ?? null,
+			said: r.querySelector('.sllacks')?.textContent ?? null
+		}));
+
+	it('is there on one a run would build, and one that a run would not says what it lacks', async () => {
+		const { tracker, rowOf } = await tracked(
+			{ id: '1', title: 'Ready', assignees: ['ann'] },
+			{ id: '2', title: 'Nobody', body: 'No criteria.' },
+			{ id: '3', title: 'Bare', body: 'No criteria.', assignees: ['ann'] },
+			{ id: '4', title: 'Parent', assignees: ['ann'], children: ['5'] },
+			{ id: '5', title: 'Child', assignees: ['ann'] }
+		);
+		const next = ['1', '2', '3', '5'].map((id) => ({ ...rowOf(id), reason: 'Why.' }));
+		const s = shortlist({ next });
+		const [ready, nobody, bare, child] = moves(draw(s, { tracker: await readNow(tracker, s) }));
+		expect(ready).toEqual({ go: '1', said: null });
+		expect(nobody?.go).toBeNull();
+		expect(nobody?.said).toMatch(
+			/^Can't be built yet\. It is assigned to nobody; assign it to yourself\. It would be handed back: .*[Aa]cceptance criteria/
+		);
+		expect(bare?.go).toBeNull();
+		expect(bare?.said).toMatch(/^Can't be built yet\. It would be handed back: /);
+		expect(child).toEqual({
+			go: null,
+			said: "Can't be built yet. It is a Ticket of Feature #4, and the Go goes on the whole Feature."
+		});
+	});
+
+	it('gives way to what is so already: the Go, a run on it, or a closed issue', async () => {
+		const { tracker, rowOf } = await tracked(
+			{ id: '1', title: 'Go', assignees: ['ann'] },
+			{ id: '2', title: 'Working', assignees: ['ann'] },
+			{ id: '3', title: 'Closed', assignees: ['ann'] }
+		);
+		const s = shortlist({ next: ['1', '2', '3'].map((id) => ({ ...rowOf(id), reason: 'Why.' })) });
+		await tracker.addSignal('1', 'go');
+		await tracker.addSignal('2', 'working');
+		tracker.close('3');
+		expect(moves(draw(s, { tracker: await readNow(tracker, s) }))).toEqual([
+			{ go: null, said: 'It has the Go.' },
+			{ go: null, said: 'A run builds it now.' },
+			{ go: null, said: null }
+		]);
+	});
+
+	it('says it did not check where the Tracker was not read, and leaves the Go to the person', () => {
+		const s = shortlist({ next: [{ ...row('1'), reason: 'Why.' }] });
+		expect(moves(draw(s))).toEqual([
+			{ go: '1', said: 'The page has not checked whether a run would build it.' }
+		]);
+	});
+
+	it('is the page’s own button, which its script answers wherever it stands', async () => {
+		const { tracker, rowOf } = await tracked({ id: '1', title: 'Ready', assignees: ['ann'] });
+		const s = shortlist({ next: [{ ...rowOf('1'), reason: 'Why.' }] });
+		writeShortlistFile(root, MADE, s);
+		const panels = renderPanels(
+			root,
+			readFactory(root),
+			NO_LINKS,
+			await readNow(tracker, s),
+			false,
+			undefined,
+			undefined,
+			{ repos: [{ name: 'o/app', root }], now: NOW, actions: true }
+		);
+		const { document } = new Window();
+		document.body.innerHTML = String(panels);
+		const button = document.querySelector('.shortlist button.act.go');
+		expect(button?.getAttribute('data-cgo')).toBe('1');
+		expect(button?.hasAttribute('data-alone')).toBe(false);
+	});
+});
+
+describe('what changed since', () => {
+	const since = (doc: Doc, key: string) =>
+		rows(doc, key).map((r) => r.querySelector('.slsince')?.textContent ?? null);
+
+	it('marks an issue that closed or changed, and leaves one that did not', async () => {
+		const { tracker, rowOf } = await tracked(
+			{ id: '1', title: 'Same' },
+			{ id: '2', title: 'Said' },
+			{ id: '3', title: 'Closed' }
+		);
+		const s = shortlist({
+			next: ['1', '2'].map((id) => ({ ...rowOf(id), reason: 'Why.' })),
+			close: [{ ...rowOf('3'), as: 'done', why: 'Built.' }]
+		});
+		tracker.say('2', { author: 'bob', body: 'Hm.', trusted: false }).close('3');
+		const doc = draw(s, { tracker: await readNow(tracker, s) });
+		expect(since(doc, 'next')).toEqual([null, 'Changed since: It was edited or commented on.']);
+		expect(since(doc, 'close')).toEqual(['Closed since']);
+		expect(rows(doc, 'close')[0]?.hasAttribute('data-over')).toBe(true);
+		expect(text(doc, '.slhead')).toContain('2 of 3 rows closed, merged or changed since.');
+	});
+
+	it('names each thing that changed of an issue', () => {
+		const then = {
+			updatedAt: '2026-11-26T09:00:00Z',
+			labels: ['bug'],
+			signals: ['needsInfo'],
+			milestone: 'Next',
+			tickets: [
+				{ id: '5', updatedAt: 'a' },
+				{ id: '6', updatedAt: 'a' }
+			]
+		};
+		const as = (more: object, signals: ('needsInfo' | 'go')[] = ['needsInfo']) =>
+			issueChanges(then, { closed: false, signals, state: { ...then, ...more } });
+		expect(as({})).toEqual([]);
+		// the same moment, written another way
+		expect(as({ updatedAt: '2026-11-26T09:00:00.000Z' })).toEqual([]);
+		expect(as({ labels: ['bug', 'ui'], updatedAt: 'later' })).toEqual(['its labels changed']);
+		expect(as({ milestone: null })).toEqual(['it left its milestone']);
+		expect(as({ milestone: 'Later' }, ['go'])).toEqual([
+			'it was given the Go',
+			'it moved to the milestone Later'
+		]);
+		expect(as({}, [])).toEqual(['a Signal was taken off it']);
+		expect(
+			as({
+				tickets: [
+					{ id: '6', updatedAt: 'b' },
+					{ id: '7', updatedAt: 'a' }
+				]
+			})
+		).toEqual(['1 Ticket closed or left it', '1 Ticket came to it', '1 Ticket changed']);
+	});
+
+	it('marks a pull request that merged, closed, or stands otherwise than it did', () => {
+		const url = (n: number) => pull(n, null).url;
+		const open = (n: number, more: Partial<PullsCache['open'][number]> = {}) => ({
+			url: url(n),
+			id: n,
+			...more
+		});
+		const cache = (readAt: Date): PullsCache => ({
+			readAt: readAt.toISOString(),
+			open: [
+				open(3),
+				open(4, { conflict: true, checks: 'green' }),
+				open(5, { conflict: false, checks: 'green' }),
+				open(6, { checks: 'running' })
+			],
+			unsettled: [],
+			settled: { [url(1)]: { state: 'merged', at: NOW.toISOString(), feature: '10' } }
+		});
+		const s = shortlist({
+			pulls: [
+				pull(1, '10'),
+				pull(2, null),
+				pull(3, null),
+				pull(4, null),
+				pull(5, null, { kind: 'waiting', for: ['Merge conflict'] }),
+				pull(6, null, { kind: 'waiting', for: ['Pull checks red: lint'] }),
+				{ ...pull(7, null, { kind: 'waiting', for: ['Merge conflict'] }), repo: 'o/lib' }
+			],
+			next: [{ ...row('10'), reason: 'Why.' }]
+		});
+		const doc = draw(s, { pulls: cache(NOW) });
+		expect(since(doc, 'finished')).toEqual([
+			'Merged since',
+			'Closed since',
+			null,
+			'Changed since: It conflicts with its base.',
+			'Changed since: Its conflict is gone.',
+			null,
+			// another repo's list is not read, so nothing is known of it
+			null
+		]);
+		expect(since(doc, 'next')).toEqual(['Merged since']);
+		// a list read before the Shortlist says nothing of what changed since
+		const early = draw(s, { pulls: cache(new Date(MADE.getTime() - 1)) });
+		expect(since(early, 'finished').filter((w) => w !== null)).toEqual(['Merged since']);
+	});
+
+	it('says what the page could not tell, rather than show an issue as unchanged', async () => {
+		const { tracker, rowOf } = await tracked({ id: '1', title: 'Kept' });
+		const s = shortlist({
+			next: [
+				{ ...rowOf('1'), reason: 'Why.' },
+				{ ...row('77'), reason: 'Why.' }
+			]
+		});
+		const head = (now: Partial<ShortlistNow>) => text(draw(s, now), '.slhead');
+		expect(since(draw(s, { tracker: await readNow(tracker, s) }), 'next')).toEqual([
+			null,
+			'Not read: The Tracker could not say how it stands now.'
+		]);
+		expect(head({})).toContain('This page reads no Tracker');
+		expect(head({ tracker: { last: null, fault: null } })).toContain(
+			'The Tracker has not been read since'
+		);
+		const early = await readNow(tracker, s, new Date(MADE.getTime() - 1));
+		expect(
+			head({ tracker: { ...early, fault: { at: NOW.toISOString(), why: 'down' } } })
+		).toContain('The Tracker could not be read since');
+		const plain = new FakeTracker('ann').add({ id: '1', title: 'Kept' });
+		expect(head({ tracker: await readNow(plain, s) })).toContain(
+			'This Tracker does not say when an issue last changed'
+		);
+	});
+});
+
+describe('the issues the page asks the Tracker about', () => {
+	it('are the ranked ones, those to close and the finished pull requests’ Features; none with no Shortlist', () => {
+		expect(shortlistAsk({ kind: 'none' })).toBeUndefined();
+		const s = shortlist({
+			pulls: [pull(1, '10'), pull(2, null), pull(3, '12', { kind: 'building', why: 'x' })],
+			next: [{ ...row('30'), reason: 'Why.' }],
+			close: [{ ...row('40'), as: 'done', why: 'Built.' }]
+		});
+		expect(shortlistAsk({ kind: 'read', name: 'n', plan: s })).toEqual({
+			next: ['30'],
+			others: ['40', '10']
+		});
+	});
+});

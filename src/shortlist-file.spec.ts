@@ -3,7 +3,13 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { ShortlistFileSchema, writeShortlistFile, type ShortlistFile } from './shortlist-file.js';
+import {
+	readNewestShortlist,
+	shortlistFile,
+	ShortlistFileSchema,
+	writeShortlistFile,
+	type ShortlistFile
+} from './shortlist-file.js';
 
 // Local noon, so the file's local date is the 26th in any time zone.
 const NOW = new Date(2026, 10, 26, 12);
@@ -52,4 +58,13 @@ it('is written under .factory/plans by its local date, and reads back as it was'
 	expect(writeShortlistFile(root, NOW, SHORTLIST)).toBe(
 		'.factory/plans/shortlist-2026-11-26-2.json'
 	);
+});
+
+it('is found as the newest one, by the file it is in', () => {
+	expect(readNewestShortlist(root)).toEqual({ kind: 'none' });
+	writeShortlistFile(root, NOW, { ...SHORTLIST, summary: 'The first.' });
+	const file = writeShortlistFile(root, NOW, SHORTLIST);
+	const read = readNewestShortlist(root);
+	expect(read).toEqual({ kind: 'read', name: 'shortlist-2026-11-26-2', plan: SHORTLIST });
+	expect(shortlistFile('shortlist-2026-11-26-2')).toBe(file);
 });

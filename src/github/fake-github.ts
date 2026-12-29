@@ -1424,6 +1424,8 @@ export class FakeGitHub {
 			state: state(issue),
 			labels: { nodes: issue.labels.map((name) => ({ name })) },
 			assignees: { nodes: issue.assignees.map((login) => ({ login })) },
+			updatedAt: this.updatedAt(issue.number),
+			milestone: issue.milestone === undefined ? null : { title: issue.milestone },
 			parent:
 				parent === undefined
 					? null
@@ -1449,6 +1451,7 @@ export class FakeGitHub {
 									number: sub.number,
 									title: sub.title,
 									state: state(sub),
+									updatedAt: r.fake.updatedAt(sub.number),
 									repository: { nameWithOwner: r.fake.repo },
 									issueDependenciesSummary: { totalBlockedBy: sub.blockedBy.length }
 								}

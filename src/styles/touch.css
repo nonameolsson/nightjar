@@ -40,6 +40,9 @@
 	:is(.who, .yrow, .table td, .building, .mo-list) a.ext:not(.act)::after, .lastbuild a.lb::after { content: ""; height: 44px; left: 50%; min-width: 44px; position: absolute; top: 50%; transform: translate(-50%, -50%); width: 100%; }
 	dialog.case-file-copy a { align-items: center; display: inline-flex; min-height: 44px; }
 	dialog.case-file-copy div { gap: var(--space-4); }
+	/* a Shortlist row's issue id is a short word on the title's line, and its fold a line of its own */
+	.shortlist .slid a { align-items: center; display: inline-flex; justify-content: center; min-height: 44px; min-width: 44px; }
+	.shortlist .sldropped > summary { min-height: 44px; }
 }
 /* an issue or pull request link in a card's head or a table cell reaches 24px tall to a finger without moving the line; a link inside a sentence keeps its own line (WCAG 2.5.8's inline exception) */
 @media (pointer: coarse), (max-width: 760px) {

@@ -57,8 +57,8 @@ const hrefs = (nav: string) => [...nav.matchAll(/<a [^>]*href="([^"]*)"/g)].map(
 const current = (nav: string) =>
 	[...nav.matchAll(/<a [^>]*aria-current="page"[^>]*>([^<]*)/g)].map((m) => m[1]);
 
-const VIEWS = ['Today', 'Board', 'Table', 'Overview', 'Fleet', 'Measures', 'Survey'];
-const HASHES = ['#today', '#board', '#table', '#overview', '#fleet', '#measures', '#survey'];
+const VIEWS = ['Today', 'Board', 'Table', 'Overview', 'Fleet', 'Measures', 'Survey', 'Shortlist'];
+const HASHES = VIEWS.map((v) => `#${v.toLowerCase()}`);
 const EMPTY_SESSION = { id: 's-1', runs: [], lines: [], transcript: [] };
 
 // every page of its own, drawn as the server draws it for its route
@@ -211,7 +211,11 @@ describe('the sidebar of nightjar ui', () => {
 		expect(bar).toContain('grid-template-columns: minmax(0, 1fr);');
 		expect(bar).toMatch(/\.side \{[^}]*flex-direction: row;/);
 		expect(bar).toMatch(/\.side ul\.side-quick \{[^}]*flex-direction: row;/);
-		// as many as fit, the first ones first: never a row cut at its edge
+		// as many as fit, the first ones first: never a row cut at its edge. Seven at most, and More marks itself for the one it leaves out
+		expect(bar).toContain('.side-quick li:nth-child(n + 8) { display: none; }');
+		expect(bar).toMatch(
+			/\.side:has\(\.side-quick li:nth-child\(n \+ 8\) \[aria-current="page"\]\) \.side-menu \{/
+		);
 		for (const [width, first] of [
 			[900, 6],
 			[679, 4],

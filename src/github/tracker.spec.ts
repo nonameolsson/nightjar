@@ -1297,6 +1297,31 @@ describe('GitHubTracker readMany', () => {
 		});
 	});
 
+	it('gives the state of an issue as `openItems` lists it, with its open Tickets, in the same query', async () => {
+		const { github, t } = world();
+		const planned = github.issue({ ...issue('Planned', ['bug']), milestone: 'Stability' });
+		const listed = await t.openItems();
+		const from = graphql(github).length;
+		const many = await t.readMany(['1', '4', String(planned)], { state: true });
+		expect(graphql(github)).toHaveLength(from + 1);
+		for (const id of ['1', '4', String(planned)]) {
+			const item = listed.find((i) => i.id === id);
+			expect(many.get(id)?.state).toEqual({
+				updatedAt: item?.updatedAt,
+				labels: item?.labels,
+				milestone: item?.milestone,
+				tickets: listed
+					.filter((i) => i.parent === id)
+					.map((i) => ({ id: i.id, updatedAt: i.updatedAt }))
+			});
+		}
+		expect(many.get('1')?.state?.tickets.map((k) => k.id)).toEqual(['2']);
+		// asked with the Tickets, both parts come whole
+		const both = await t.readMany(['1'], { state: true, tickets: true });
+		expect(both.get('1')?.state).toEqual(many.get('1')?.state);
+		expect(both.get('1')?.tickets).toHaveLength(2);
+	});
+
 	it('leaves out an issue GitHub has none of, a pull request and an id of no issue, and reads the rest', async () => {
 		const { github, t } = world();
 		await github.gh(['api', '-X', 'POST', 'repos/o/r/pulls', '-f', 'title=P', '-f', 'head=x']);
