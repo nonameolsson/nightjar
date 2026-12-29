@@ -1,0 +1,24 @@
+/* the Merge order over Pull request's cards: words on the Mat's own field, with no box, so the cards under it stay the Mat's cards; a long file name breaks inside its line, so a phone never scrolls sideways */
+.morder { font-size: var(--text-xs); min-width: 0; overflow-wrap: anywhere; }
+.morder h3 { font-size: var(--text-sm); font-weight: 600; margin: 0 0 var(--space-1); }
+.morder :is(ul, ol) { margin: 0; padding: 0; }
+.morder ul { list-style: none; }
+.mo-parts { display: grid; gap: var(--space-2); }
+.morder .mo-part { color: var(--muted); font-weight: 500; margin: 0 0 var(--space-0_5); }
+.mo-list > li + li { margin-top: var(--space-1_5); }
+/* the numbers hang in the gutter the words of the other parts do not need */
+.morder ol.mo-list { list-style: decimal; padding-left: var(--space-5); }
+.mo-title { font-weight: 500; }
+.mo-title .untitled { color: var(--muted); font-weight: 400; }
+/* the one to act on now stands out by weight, not by a hue */
+li:is([data-place-in-order="next"], [data-place-in-order="resolve"]) .mo-title { font-weight: 600; }
+.mo-list a.ext { position: relative; text-decoration: underline 1px color-mix(in oklab, var(--muted) 50%, transparent); text-underline-offset: 3px; white-space: nowrap; }
+.mo-list a.ext:hover { text-decoration-color: currentColor; }
+.morder .mo-why { color: var(--muted); margin: var(--space-0_5) 0 0; }
+.mat .lines > .mo-unknown { color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+:is(.mo-why, .dorder) .cf .fm { vertical-align: -2px; }
+/* the same in the drawer, with every file */
+.dorder { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.dorder p { margin: 0; }
+.dorder ul { color: var(--muted); list-style: none; margin: var(--space-1) 0 0; padding: 0; }
+.dorder li + li { margin-top: var(--space-1); }

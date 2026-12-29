@@ -269,7 +269,7 @@ When a build hands the Feature back, the box on top of the Logbook says what to 
 
   When you have questions to answer too, **To settle** lists the conflict after them.
 
-With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled), a conflict can wait. If the next build leaves nothing for you, a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) resolves it. Nightjar still leaves it to you [once a person has engaged with the pull request](learn/talk-back.md#until-you-step-in).
+With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled), a conflict can wait. If the next build leaves nothing for you, a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) resolves it at its turn. Nightjar still leaves it to you [once a person has engaged with the pull request](learn/talk-back.md#until-you-step-in).
 
 When the repo's check still failed, press **See what failed** to read its last recorded output. The box names the branch that holds the work, with a button to copy it. Fix the check, then give the Go.
 

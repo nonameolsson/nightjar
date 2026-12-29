@@ -8,6 +8,9 @@ import type { Remote } from './case-file-remote.js';
 import { gatherCaseFile, renderCaseFile } from './case-file.js';
 import { watchFactory } from './factory-watch.js';
 import type { Env } from './git.js';
+import type { TestMergesOf } from './queue.js';
+import { testMerges } from './test-merges.js';
+import { defaultBranch } from './worktree.js';
 import { lastRepo, ledgerPath, readEntries } from './ledger.js';
 import { localDay, onNoFeature, sessionEndOf, type Entry } from './spend.js';
 import { inProject, namesRepo, repoOfItem, sameRepo } from './repo-line.js';
@@ -131,6 +134,15 @@ import {
 	marksOf,
 	type PullMark
 } from './ui-pull-facts.js';
+import {
+	mergeOrderHtml,
+	mergeOrderShown,
+	waitsWords,
+	mergePlaceHtml,
+	type MergeOrderShown,
+	type PlacedPull,
+	type PullInLine
+} from './ui-merge-order.js';
 import { copyCommandForSession } from './session-copy.js';
 import { alsoWords, localTime, loginLimitWords, workWords } from './limit.js';
 import type { PoolLoginState } from './login-pause.js';
@@ -532,6 +544,8 @@ export interface UiOptions {
 	readonly codeHost?: () => Promise<CodeHostReader | undefined>;
 	// the Code host of another repo the person's runs build in, by its recorded name, read as `codeHost` is and kept in that repo's .factory/, so its Features on the Fleet read Pull request and Merged; left out, or undefined for a repo, the Fleet knows its pull requests only from its Logbook
 	readonly codeHostOf?: (repo: string) => Promise<CodeHostReader | undefined>;
+	// the test merges of the open pull requests of the repo at `root`, the Home repo's and each other's, made after each read of its Code host; git's own unless a spec passes a stand-in
+	readonly testMergesIn?: (root: string) => TestMergesOf;
 	// calls `read` every `ms` and gives back how to stop; setInterval unless a spec passes its own
 	readonly every?: (ms: number, read: () => void) => () => void;
 	// the repos the person's runs build in (~/.nightjar/repos.json), read again for each drawing, so a repo a run fetched shows at once; the Fleet lists the Builds of each beside the Home repo's `root`. Left out, the Fleet lists `root` alone.
@@ -1519,6 +1533,8 @@ interface PullCard extends FeatureCard {
 	readonly back?: WaitingCard;
 	// set where its Feature's latest Build Failed after the draft opened (a Feedback round, a Pull-check fix that ended without an outcome): the Cause its Logbook recorded and why, so Today puts it in Your move as the Fleet counts it
 	readonly failed?: { readonly cause: Cause; readonly why: string | null };
+	// its place in the Merge order; absent for one that is not in line, and where there is no order to show
+	readonly inOrder?: PlacedPull;
 }
 // A pull request's state as a card shows it: what the Code host said of it while it is open, or `unsure` while the page knows it only from a Logbook
 interface PullState {
@@ -1773,6 +1789,8 @@ interface Features {
 	readonly trackerCannotList: boolean;
 	// the latest run first
 	readonly pull: readonly PullCard[];
+	// the Merge order of those in line; undefined with fewer than two, and before the first test merges
+	readonly mergeOrder: MergeOrderShown | undefined;
 	// those whose pull request merged in the last 7 days, newest first; `unavailable` when the Code host cannot say which merged, `unread` before it was read
 	readonly merged: readonly MergedCard[] | 'unavailable' | 'unread';
 	// newest update first; undefined while the Tracker has not been read
@@ -2318,6 +2336,31 @@ function features(
 	const newest = (a: FeatureCard, b: FeatureCard) =>
 		lastAt(b) - lastAt(a) || runs.indexOf(b.id) - runs.indexOf(a.id);
 	const shelf = shelfCards?.filter(standsIn('shelf'));
+	// the Tracker's list says which Features were handed back; without it, the Logbook's latest Build does
+	const handedBack = (id: string) =>
+		found === undefined || found.trackerCannotList
+			? view.latest?.get(id)?.state === 'handedBack'
+			: listedWaiting.has(id);
+	// in line: open on this repo's Code host, its Feature not handed back, and its latest Build not Failed; one that builds stands in Building
+	const inLine = pulls.flatMap((c): PullInLine[] => {
+		const open = code?.cache?.open.find((o) => o.url === c.url);
+		if (open === undefined || handedBack(c.id) || c.failed !== undefined) return [];
+		return [
+			{
+				number: open.id,
+				conflicting: open.conflict === true,
+				url: c.url,
+				feature: c.id,
+				...(c.title === undefined ? {} : { title: c.title })
+			}
+		];
+	});
+	const order = mergeOrderShown(inLine, code?.cache?.merges);
+	const places = new Map(order?.kind === 'order' ? order.pulls.map((p) => [p.feature, p]) : []);
+	const withPlace = (c: PullCard): PullCard => {
+		const inOrder = places.get(c.id);
+		return inOrder === undefined ? c : { ...c, inOrder };
+	};
 	// the Tracker counts its Shelf, which held those the rule moved off it, and lists at most SHELF_MAX of it
 	const total = shelved?.total ?? 0;
 	const moved = (shelfCards?.length ?? 0) - (shelf?.length ?? 0);
@@ -2329,7 +2372,8 @@ function features(
 			waiting: [...waiting.filter(standsIn('waiting')).map(placed), ...failed.sort(newest)],
 			waitingRead: found !== undefined,
 			trackerCannotList: found?.trackerCannotList ?? false,
-			pull: pulls.sort(newest),
+			pull: pulls.sort(newest).map(withPlace),
+			mergeOrder: order,
 			merged,
 			// the Tracker's order, newest update first, which its contract suite holds it to
 			shelf: shelf?.map(placed),
@@ -2980,18 +3024,22 @@ function plainMove(
 			return { headline: nightjar, body: said('Nightjar is building it now.') };
 		case 'merged':
 			return { headline: 'Nothing left to do', body: said('Its pull request merged.') };
-		default:
-			return card.answer?.next === 'nightjar'
+		default: {
+			if (card.answer?.next === 'nightjar')
+				return {
+					headline: nightjar,
+					body: said(
+						'Nightjar still has work on it: its Pull checks, a request for changes or a Publish.'
+					)
+				};
+			const first = card.state === 'pull' ? card.inOrder?.waitsFor : undefined;
+			return first === undefined
 				? {
-						headline: nightjar,
-						body: said(
-							'Nightjar still has work on it: its Pull checks, a request for changes or a Publish.'
-						)
-					}
-				: {
 						headline: 'Ready for your review',
 						body: said('Review the pull request, then merge it.')
-					};
+					}
+				: { headline: 'Waits its turn', body: said(`${waitsWords(first)}.`) };
+		}
 	}
 }
 
@@ -3164,7 +3212,9 @@ function askedMove(
 				)
 			);
 	const read = card.state === 'pull' ? card.open : card.pullState?.open;
-	const conflicts = read?.conflict === true;
+	// a conflict that waits its turn in the Merge order is no step yet
+	const conflicts =
+		read?.conflict === true && (card.state !== 'pull' || card.inOrder?.waitsFor === undefined);
 	const unsaid = conflicts && !asked.some((s) => s.cause === 'conflict');
 	const builds = !asked.every((s) => endsWithoutGo(s.cause));
 	const taken =
@@ -3390,7 +3440,8 @@ function underTheMove(
 	const lines = card.state === 'pull' ? card.open : card.pullState?.open;
 	const checks = failedChecksHtml(lines?.failing);
 	const waits = standing === 'waiting' || (card.state === 'pull' && asksOfYou(card));
-	return html`${checks}${issues}${trackHtml(stageOf(card, standing), waits, STANDING_WORDS)}${build}${conflictWorkLine(card.conflictWork)}`;
+	const place = mergePlaceHtml(card.state === 'pull' ? card.inOrder : undefined);
+	return html`${checks}${issues}${place}${trackHtml(stageOf(card, standing), waits, STANDING_WORDS)}${build}${conflictWorkLine(card.conflictWork)}`;
 }
 
 // What a pull request's Conflict fixes came to, on a line of its own; nothing when none ran
@@ -3615,7 +3666,12 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = '', don
 	const inline = done
 		? html`<p class="merged-pr">${pullLinkHtml(card.url, pullNumberHtml(card.url))}</p>`
 		: html``;
-	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${inline}${pullStatusHtml(card)}`;
+	const first = card.inOrder?.waitsFor;
+	const turn =
+		first === undefined
+			? html``
+			: html`<p class="meta" data-waits-for="${first}">${escape(waitsWords(first))}</p>`;
+	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${inline}${pullStatusHtml(card)}${turn}`;
 	// its link stands before the Go, which is last on every row
 	const leaves = reviewLeaves(card, links);
 	const at: ActsAt = {
@@ -3624,7 +3680,7 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = '', don
 			: { opens: false, pull: card.url, alwaysPull: true, quietPull: true }),
 		...(leaves === undefined ? {} : { leaves })
 	};
-	// a pull request Today counts in Your move with no hand-back (a conflict, red Pull checks, a request for changes) says so on the Board too, with its Cause and the move, so the Board's moves add up to the header's (Laws of UX: Mental Model)
+	// a pull request Today counts in Your move with no hand-back (a conflict at its turn, red Pull checks, a request for changes) says so on the Board too, with its Cause and the move, so the Board's moves add up to the header's (Laws of UX: Mental Model)
 	const asks = !done && back === undefined && asksOfYou(card);
 	// no Open the Feature: the row's title opens the drawer (Laws of UX: Occam's Razor)
 	const actions =
@@ -3740,7 +3796,7 @@ const STANDING_SENTENCES = {
 const STARTS_FOLDED: Standing = 'merged';
 
 // A Mat: its dot, name, count, for Pull request how many of its cards have each fact (by its mark), and fold control, the sentence, and its Features. The fold control is a button; its state is `aria-expanded`.
-// `also`: a line under the Mat's head, before its Features, as Waiting on you's count of those handed back that stand in Pull request
+// `also`: a line under the Mat's head, before its Features, as Waiting on you's count of those handed back that stand in Pull request, or Pull request's Merge order
 function group(
 	state: Standing,
 	count: number | null,
@@ -3951,7 +4007,8 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): Ht
 			'pull',
 			all.pull.length,
 			pulls === '' ? none(html`none`) : pulls,
-			pullTally(all.pull, true)
+			pullTally(all.pull, true),
+			mergeOrderHtml(all.mergeOrder)
 		),
 		queue: group('queue', known ? (all.queue?.length ?? null) : null, queued),
 		shelf: group('shelf', shelfTally(all, lists), shelf),
@@ -4599,7 +4656,9 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		});
 	}
 	for (const card of all.pull) {
-		const said = [pullSaid(card), ...notesOf(card)].filter((s) => s !== '').join(', ');
+		const first = card.inOrder?.waitsFor;
+		const turn = first === undefined ? '' : waitsWords(first);
+		const said = [pullSaid(card), turn, ...notesOf(card)].filter((s) => s !== '').join(', ');
 		const runs = card.runs === undefined ? html`` : html` <small>${runsText(card.runs)}</small>`;
 		// each fact by its mark, so a conflict or red Pull checks stand out from green ones without reading; what the page cannot tell stays words
 		const facts =
@@ -4624,7 +4683,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			outcome: yours === undefined ? said : [yours.said, said].filter((x) => x !== '').join('; '),
 			outcomeText:
 				yours === undefined
-					? html`<span class="pfs">${facts}${notesText(card)}${runs}</span>`
+					? html`<span class="pfs">${facts}${turn === '' ? html`` : html` <small>${escape(turn)}</small>`}${notesText(card)}${runs}</span>`
 					: yours.html,
 			...(yours === undefined ? {} : { action: yours.action }),
 			link: pullCardLink(card),
@@ -6968,7 +7027,18 @@ function featuresListed(last: Upcoming | null): Set<string> {
 	return new Set(ids);
 }
 
+// Git's own test merges of the repo at `root`, against the branch its origin's HEAD names, `main` when it names none, as a run takes it. The name is read once, so a later look where no branch moved runs only `git ls-remote`.
+export function gitTestMerges(root: string, env: Env): TestMergesOf {
+	let base: Promise<string> | undefined;
+	return async (pulls, before) => {
+		base ??= defaultBranch(root, env).then((branch) => branch ?? 'main');
+		return testMerges(root, await base, pulls, env, before);
+	};
+}
+
 export function startUi(o: UiOptions): Promise<Ui> {
+	const testMergesIn =
+		o.testMergesIn ?? ((root: string) => gitTestMerges(root, o.env ?? process.env));
 	const origin = originOf(o.root);
 	// each other repo's origin remote, read once, as the Home repo's is; its factory.json is read again on each drawing
 	const origins = new Map<string, string | null>();
@@ -7044,6 +7114,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			: watchPulls({
 					root: o.root,
 					codeHost,
+					testMerges: testMergesIn(o.root),
 					onLists: () => featuresListed(tracker?.lists().last ?? null),
 					changed: () => redraws.changed(),
 					...(o.every === undefined ? {} : { every: o.every }),
@@ -7086,6 +7157,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						watch = watchPulls({
 							root: at,
 							codeHost: () => codeHostOf(name),
+							testMerges: testMergesIn(at),
 							onLists: () => featuresListed(tracker?.lists().last ?? null),
 							changed: () => redraws.changed(),
 							...(o.every === undefined ? {} : { every: o.every }),

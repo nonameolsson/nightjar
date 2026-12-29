@@ -470,7 +470,7 @@ function reviewed(
 		};
 	const later =
 		page.pull?.conflict === true
-			? ' The conflict with the base branch can wait: `nightjar --watch` resolves it next, if the build leaves nothing for you.'
+			? ' The conflict with the base branch can wait: `nightjar --watch` resolves it when its turn comes, if the build leaves nothing for you.'
 			: '';
 	if (person.length > 0) {
 		const also =

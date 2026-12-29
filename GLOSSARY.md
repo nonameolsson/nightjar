@@ -325,8 +325,12 @@ A **Session** that fixes the failed **Pull checks** on Nightjar's own draft pull
 _Avoid_: CI fix, autofix, red fix
 
 **Conflict fix**:
-A **Session** that resolves the merge conflicts between Nightjar's own draft pull request and its base, landed as one merge commit. A branch that is only behind its base gets a **Base merge** instead (ADR 0011).
+A **Session** that resolves the merge conflicts between Nightjar's own draft pull request and its base, landed as one merge commit. In each repo one runs at a time, on the draft whose turn it is in the **Merge order**, and none while a clean pull request is there to merge (ADR 0079). A branch that is only behind its base gets a **Base merge** instead (ADR 0011).
 _Avoid_: rebase, sync, update branch, merge fix
+
+**Merge order**:
+The order in which Nightjar suggests a repo's open Nightjar pull requests are merged, worked out from test merges. It also says whose turn a **Conflict fix** is. It is a suggestion: Nightjar merges none of them (ADR 0079).
+_Avoid_: merge queue, merge train, merge plan
 
 **Conflict work**:
 What a pull request's **Conflict fixes** came to: how many ran, what they cost in total, and how many gave up. A Conflict fix that paused and went on later is one, and its cost includes the fix rounds of its check. A **Base merge** is no part of it.

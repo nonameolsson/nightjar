@@ -1119,6 +1119,7 @@
 		"a-features-drawer",
 		"a-features-page-copy-case-file",
 		"a-features-page-its-steps",
+		"a-handed-back-pull-request",
 		"a-pull-request-row",
 		"a-waiting-on-you-card",
 		"building",
@@ -1145,6 +1146,7 @@
 		"the-handbook",
 		"the-list",
 		"the-marks-of-a-pull-request",
+		"the-merge-order",
 		"the-open-feature",
 		"the-overview",
 		"the-page-in-a-window-of-its-own",
@@ -1157,6 +1159,7 @@
 		"what-the-drawer-leaves-to-nightjar",
 		"what-the-page-changes",
 		"what-the-page-shows",
+		"when-a-conflict-is-your-move",
 		"when-a-merge-conflict-is-gone",
 		"your-answers",
 		"your-move"

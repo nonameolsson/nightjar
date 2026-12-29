@@ -771,6 +771,16 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.days > summary \{[^}]*min-height: 28px;/m);
 	});
 
+	it('breaks a long name inside the Merge order, marks the one to act on by weight, and gives an item 44px to a finger', () => {
+		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(STYLE).toMatch(/^\.morder \{[^}]*overflow-wrap: anywhere;/m);
+		expect(STYLE).toMatch(/^\.dorder \{[^}]*overflow-wrap: anywhere;/m);
+		expect(STYLE).toContain(
+			'li:is([data-place-in-order="next"], [data-place-in-order="resolve"]) .mo-title { font-weight: 600; }'
+		);
+		expect(touch).toContain('.mo-list > li { min-height: 44px; }');
+	});
+
 	it('draws a change picked in the Measures’ Since switch in the period’s place, the switch 44px tall to a finger', () => {
 		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
 		expect(touch).toMatch(/\.windows button, \.mpick select, [^{]*\{ min-height: 44px; \}/);

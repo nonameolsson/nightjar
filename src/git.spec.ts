@@ -43,4 +43,9 @@ describe('run', () => {
 		const got = await sh('exit 3');
 		expect(got).toMatchObject({ ok: false, err: 'it exited with code 3 and wrote nothing' });
 	});
+
+	it('gives the exit code of a command that failed with a word, too', async () => {
+		const got = await sh('echo "usage: git merge-tree" >&2; exit 129');
+		expect(got).toMatchObject({ ok: false, code: 129 });
+	});
 });
