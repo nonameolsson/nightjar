@@ -1,13 +1,13 @@
 // The Turns, through what a caller sees: which command starts next, what it gets back, and how many wait ahead of it. Each command is a promise the spec ends by hand, so nothing here waits on a clock.
 import { describe, expect, it } from 'vitest';
-import { LeftLine, turns, type TurnKind, type Turns } from './turns.js';
+import { LeftLine, turns, type TurnKind } from './turns.js';
 
 // Everything already settled has been passed on once this answers.
 const settled = () => new Promise<void>((done) => setImmediate(done));
 
 // The commands of one spec over `count` Turns: which started, in order, and each one's end in the spec's hand.
 function line(count: number) {
-	const on: Turns = turns(count);
+	const on = turns(count);
 	const started: string[] = [];
 	const ends = new Map<string, { green: (answer: string) => void; fault: (why: Error) => void }>();
 	const ask = (name: string, kind: TurnKind = 'other') => {
@@ -125,6 +125,33 @@ describe('the Turns', () => {
 		await end('a');
 		expect(await a.got).toBe('a ended');
 		expect(started).toEqual(['a', 'b']);
+	});
+
+	it('starts those that wait at once when the number is raised', () => {
+		const { on, ask, started } = line(1);
+		ask('a');
+		ask('b');
+		ask('c');
+		const d = ask('d');
+		// with nothing ended
+		on.resize(3);
+		expect(started).toEqual(['a', 'b', 'c']);
+		expect(d.ahead).toEqual([2, 0]);
+	});
+
+	it('lets those that run finish when the number is lowered, and starts no other until fewer than the new number run', async () => {
+		const { on, ask, started, end } = line(3);
+		for (const name of ['a', 'b', 'c', 'd']) ask(name);
+		on.resize(2);
+		ask('e');
+		expect(started).toEqual(['a', 'b', 'c']);
+		// two run, which is the new number
+		await end('a');
+		expect(started).toEqual(['a', 'b', 'c']);
+		await end('b');
+		expect(started).toEqual(['a', 'b', 'c', 'd']);
+		await end('c');
+		expect(started).toEqual(['a', 'b', 'c', 'd', 'e']);
 	});
 
 	it('tells each command how many wait ahead of it, each time that changes', async () => {

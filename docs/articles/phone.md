@@ -63,7 +63,7 @@ You can turn your phone while you answer. The Feature stays open, and so does a 
 Open **Settings** to change your own limits and pace. Change a field, read what will change, and press **Save** ([Settings](settings-page.md)). These keys have fields on your phone:
 
 - `dailyUsd`, the Daily limit, and `usageReserve`, the Usage reserve
-- `parallel`, how many Features are built at once
+- `parallel`, how many Features are built at once, and `parallelChecks`, how many checks run at once
 - `pollSeconds`, `pauseMinutes` and `backoffSeconds`, how long a run waits
 - `stuckMinutes` and `costlyShare`, when the Fleet shows a Build as Stuck or Costly
 

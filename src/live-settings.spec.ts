@@ -50,6 +50,7 @@ describe('liveSettings', () => {
 			dailyUsd: 80,
 			useOverage: true,
 			parallel: 2,
+			parallelChecks: 5,
 			pollSeconds: 60,
 			pauseMinutes: 5,
 			backoffSeconds: 10
@@ -62,6 +63,7 @@ describe('liveSettings', () => {
 				'usageReserve',
 				'useOverage',
 				'parallel',
+				'parallelChecks',
 				'pollSeconds',
 				'pauseMinutes',
 				'backoffSeconds'
@@ -79,7 +81,6 @@ describe('liveSettings', () => {
 	it.each([
 		['assignee', { assignee: 'zed' }],
 		['profile', { profile: 'work' }],
-		['parallelChecks', { parallelChecks: 5 }],
 		['app', { app: { id: 2, keyFile: '/home/ann/other.pem' } }]
 	] as const)(
 		'changes nothing for a changed %s, and says once that it counts after a restart',

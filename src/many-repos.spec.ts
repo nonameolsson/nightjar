@@ -493,6 +493,43 @@ describe('the checks of a run with one Turn', () => {
 		expect(draftsOn('fabrikam-app')).toHaveLength(1);
 	});
 
+	it('start a waiting one at once when parallelChecks is raised in the person’s file under --watch, and the run says so', async () => {
+		world(undefined, { parallel: 2, parallelChecks: 1 }, { check: holding('fabrikam-app') });
+		feature('One escape', `**Repo:** ${HOME_REPO}`);
+		feature('Two escapes', `**Repo:** ${HOME_REPO}`);
+		const stopRun = new AbortController();
+		const running = run(['--watch'], {
+			stopRun: stopRun.signal,
+			sleep: (ms, signal) =>
+				new Promise<void>((done) => {
+					if (signal?.aborted === true) done();
+					signal?.addEventListener('abort', () => done(), { once: true });
+					setTimeout(done, Math.min(ms, 20));
+				})
+		});
+		await until(() => {
+			expect(sessions()).toHaveLength(2);
+			expect(checks()).toHaveLength(1);
+		});
+		await aWhile();
+		expect(checks()).toHaveLength(1);
+		writeFileSync(
+			join(home(), '.config', 'nightjar', 'config.json'),
+			json({ parallel: 2, parallelChecks: 2 })
+		);
+		// the second starts while the first still runs
+		await until(() => expect(checks()).toHaveLength(2));
+		expect(checks().every((l) => l.startsWith('start'))).toBe(true);
+		expect(out.filter((l) => l.includes('your settings changed'))).toEqual([
+			'nightjar: your settings changed: parallelChecks 1 → 2'
+		]);
+		expect(readStatus(statusPath(m.root))?.turns).toBe(2);
+		free();
+		await until(() => expect(draftsOn('fabrikam-app')).toHaveLength(2));
+		stopRun.abort();
+		await running;
+	});
+
 	it('still run while the run is Paused on a limit, those that waited for the Turn too', async () => {
 		world(undefined, { parallel: 3, parallelChecks: 1 }, { check: holding('fabrikam-app') });
 		env = {

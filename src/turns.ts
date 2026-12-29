@@ -24,18 +24,25 @@ export interface Turns {
 	run<T>(ask: TurnAsk, command: () => Promise<T>): Promise<T>;
 }
 
+// The Turns as the run that made them holds them: it alone changes their number.
+export interface ResizableTurns extends Turns {
+	// Runs `count` commands at once from now on. A higher number starts those that wait at once; a lower one stops none that runs, and starts no other until fewer than `count` run.
+	resize(count: number): void;
+}
+
 interface Waiting {
 	readonly place: number;
 	readonly start: () => void;
 	readonly tell: (ahead: number) => void;
 }
 
-// `count` is how many commands run at once.
-export function turns(count: number): Turns {
+// `count` is how many commands run at once, until `resize` gives another number.
+export function turns(count: number): ResizableTurns {
 	const line: Waiting[] = [];
+	let most = count;
 	let running = 0;
 	const move = () => {
-		while (running < count) {
+		while (running < most) {
 			const next = line.shift();
 			if (next === undefined) break;
 			next.start();
@@ -81,6 +88,10 @@ export function turns(count: number): Turns {
 				line.splice(behind === -1 ? line.length : behind, 0, own);
 				move();
 			});
+		},
+		resize(next) {
+			most = next;
+			move();
 		}
 	};
 }

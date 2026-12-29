@@ -229,12 +229,13 @@ describe('StatusFile', () => {
 			dailyUsd: 60,
 			usageReserve: 20,
 			useOverage: true,
-			slots: 1
+			slots: 1,
+			turns: 3
 		});
 		status.overageRead({ window: 'fiveHour', fill: 100, resetsAt: at.getTime() / 1000 + 3600 });
-		status.settingsRead({ dailyUsd: 80, usageReserve: 10, slots: 2 });
+		status.settingsRead({ dailyUsd: 80, usageReserve: 10, slots: 2, turns: 5 });
 		const changed = readStatus(path);
-		expect(changed).toMatchObject({ dailyUsd: 80, usageReserve: 10, slots: 2 });
+		expect(changed).toMatchObject({ dailyUsd: 80, usageReserve: 10, slots: 2, turns: 5 });
 		// a run that may no longer spend past the plan does not say that it does
 		expect(changed).not.toHaveProperty('useOverage');
 		expect(changed).not.toHaveProperty('spendingOverage');

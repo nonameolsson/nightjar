@@ -51,13 +51,20 @@ On a server you can give the App in two environment variables instead ([Set it u
 
 ### Slots and Turns
 
-`parallel` sets your Slots and `parallelChecks` your **Turns**. A Slot holds a build, which mostly waits for Claude and loads your machine little. A Turn runs one check, which can load the whole machine.
+`parallel` sets your Slots and `parallelChecks` your **Turns**. They limit different things:
 
-When every Turn is taken, the next check waits in line. Sessions in the other Slots go on meanwhile. All the repos a run builds in share its Turns.
+- A **Slot** holds one build from start to end. A build mostly waits for Claude, and loads your machine little.
+- A **Turn** runs one check. A check can load the whole machine.
 
-- Raise `parallel` to build more Features at once.
-- Lower `parallelChecks` if your machine is slow while several builds check.
-- With one Slot, `parallelChecks` changes nothing.
+When every Turn is taken, the next check waits in line and its build keeps its Slot. Sessions in the other Slots go on meanwhile. All the repos a run builds in share its Turns.
+
+To choose the two numbers:
+
+1. Set `parallel` to how many Features you want built at once. More Slots spend more money at once.
+2. Leave `parallelChecks` at `3` to begin with.
+3. Lower it if your machine is slow while several builds check. Raise it if checks wait while your machine has room to spare.
+
+With one Slot, `parallelChecks` changes nothing.
 
 [`quickCheck`](reference/factory-json.md#quickcheck) and [`setup`](reference/factory-json.md#setup) never wait for a Turn. Checks of the base branch go to the front of the line, as one answer can help several builds.
 
@@ -99,11 +106,12 @@ A run that is going with [`--watch`](reference/cli.md#nightjar-build) picks up m
 | Key | What a running [`--watch`](reference/cli.md#nightjar-build) does |
 | --- | --- |
 | `dailyUsd`, `usageReserve`, `useOverage` | uses the new value |
-| `parallel`, `pollSeconds`, `pauseMinutes`, `backoffSeconds` | uses the new value |
-| `parallelChecks`, `assignee`, `profile`, `profiles`, `app` | keeps the old value until you [stop it and start it again](run.md#stop-and-restart-a-run), and says so |
+| `parallel`, `parallelChecks`, `pollSeconds`, `pauseMinutes`, `backoffSeconds` | uses the new value |
+| `assignee`, `profile`, `profiles`, `app` | keeps the old value until you [stop it and start it again](run.md#stop-and-restart-a-run), and says so |
 | `stuckMinutes`, `costlyShare` | nothing: the Fleet uses the new value at once |
 
 - **Work in progress finishes.** A Session keeps the settings it started with. If you lower `parallel`, no new Feature starts until enough of the running ones are done.
+- **Turns change at once.** Raise `parallelChecks`, and waiting checks start. Lower it, and running checks finish; no other starts until fewer than the new number run.
 - **A flag wins.** If you started the run with [`--parallel`](reference/cli.md#nightjar-build), [`--poll`](reference/cli.md#nightjar-build), [`--profile`](reference/cli.md#nightjar-build) or [`--use-api-key`](reference/cli.md#nightjar-build), that beats the file until the run ends.
 - **A mistake in the file changes nothing.** The run keeps the last settings that worked, but a new run refuses to start. Today and the Settings page say what is wrong until you fix it.
 

@@ -57,6 +57,7 @@ const LIMITS_AND_PACE: ReadonlySet<PersonKey> = new Set<PersonKey>([
 	'dailyUsd',
 	'usageReserve',
 	'parallel',
+	'parallelChecks',
 	'pollSeconds',
 	'pauseMinutes',
 	'backoffSeconds',
@@ -122,6 +123,8 @@ function waitsForRestart(key: PersonKey, set: SetByPerson, run: Status): boolean
 	if (key === 'useOverage') return (run.useOverage === true) !== (set.useOverage === true);
 	if (key === 'parallel')
 		return run.slots !== undefined && run.slots !== (set.parallel ?? DEFAULT_PARALLEL);
+	if (key === 'parallelChecks')
+		return run.turns !== undefined && run.turns !== (set.parallelChecks ?? DEFAULT_PARALLEL_CHECKS);
 	return false;
 }
 

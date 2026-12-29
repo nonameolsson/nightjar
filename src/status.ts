@@ -113,6 +113,8 @@ export interface SettingsInForce {
 	readonly useOverage?: boolean;
 	// the run's number of Slots, from `parallel`
 	readonly slots?: number;
+	// the run's number of Turns, from `parallelChecks`
+	readonly turns?: number;
 	// why the person's file does not load, while the run goes on with the last settings that did; left out while it loads
 	readonly settingsFault?: string;
 }
@@ -315,6 +317,7 @@ const StatusSchema: z.ZodType<Status> = z.looseObject({
 	useOverage: optional(z.boolean()),
 	spendingOverage: optional(Warning),
 	slots: optional(z.number()),
+	turns: optional(z.number()),
 	settingsFault: optional(z.string()),
 	flags: optional(
 		z.looseObject({
@@ -654,6 +657,7 @@ export class StatusFile implements StatusReport {
 			...(settings.useOverage === true ? { useOverage: true } : {}),
 			...(this.overage === null ? {} : { spendingOverage: this.overage }),
 			...(settings.slots === undefined ? {} : { slots: settings.slots }),
+			...(settings.turns === undefined ? {} : { turns: settings.turns }),
 			...(settings.settingsFault === undefined ? {} : { settingsFault: settings.settingsFault }),
 			...(this.o.flags === undefined ? {} : { flags: this.o.flags }),
 			...(this.o.startedWith === undefined ? {} : { startedWith: this.o.startedWith }),

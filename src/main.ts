@@ -504,13 +504,14 @@ async function runBuild(
 		}
 	});
 	const shownSettings = (): SettingsInForce => {
-		const { dailyUsd, usageReserve, useOverage, parallel } = settings.inForce();
+		const { dailyUsd, usageReserve, useOverage, parallel, parallelChecks } = settings.inForce();
 		const settingsFault = settings.fault();
 		return {
 			dailyUsd,
 			...(usageReserve === undefined ? {} : { usageReserve }),
 			...(useOverage === true ? { useOverage } : {}),
 			slots: parallel,
+			turns: parallelChecks,
 			...(settingsFault === null ? {} : { settingsFault })
 		};
 	};
@@ -666,7 +667,9 @@ async function runBuild(
 	// each repo's report Feature (docs/adr/0029), told of every Base run its store records
 	const reports: BaseReport[] = [];
 	// how many checks run at once: one line for the machine, over every Slot and every repo (docs/adr/0069)
-	const checkTurns = turns(ready.person.parallelChecks);
+	const checkTurns = turns(settings.inForce().parallelChecks);
+	// a changed parallelChecks counts at once, for the checks that wait too
+	settings.onChange(() => checkTurns.resize(settings.inForce().parallelChecks));
 	// how long a pause with no reset time lasts under --watch, as the settings in force have it
 	const pausing = () => (watching ? { pauseMs: pauseMsOf(settings.inForce()) } : {});
 	// A repo's Setup and Deps: its own checkout, factory.json and Code host, under the run's Tracker, Signal names, spend and status.

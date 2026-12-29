@@ -17,6 +17,7 @@ export const TAKEN_UP = [
 	'usageReserve',
 	'useOverage',
 	'parallel',
+	'parallelChecks',
 	'pollSeconds',
 	'pauseMinutes',
 	'backoffSeconds'
@@ -61,12 +62,12 @@ export function liveSettings(o: LiveSettingsOptions): LiveSettings {
 	// `from`'s limits and pace, with the command line's over them; its other keys stay the start's
 	const taken = (from: PersonConfig): PersonConfig => {
 		const { usageReserve, useOverage, pauseMinutes, backoffSeconds } = from;
-		const { app, assignee, parallelChecks, profile, profiles } = o.start;
+		const { app, assignee, profile, profiles } = o.start;
 		return {
-			parallelChecks,
 			dailyUsd: from.dailyUsd,
 			pollSeconds: flags.pollSeconds ?? from.pollSeconds,
 			parallel: slotsFor(flags.parallel, from),
+			parallelChecks: from.parallelChecks,
 			stuckMinutes: from.stuckMinutes,
 			costlyShare: from.costlyShare,
 			...(app === undefined ? {} : { app }),
