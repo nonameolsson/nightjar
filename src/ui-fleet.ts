@@ -9,7 +9,7 @@ import { offlineWords } from './offline.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
 import { firstOpenIssueLine, REVIEW_FOR_SESSION } from './review-choices.js';
 import { isSessions } from './step-words.js';
-import { sameRepo } from './repo-line.js';
+import { repoOfItem, sameRepo } from './repo-line.js';
 import { NOT_ON_BOARD, REASON_MORE, reasonText, type Placed } from './ui-reasons.js';
 import type { Standing } from './standing.js';
 import type { ChecksWord, DraftWord, SweepRead, SweepRow, SweepsKnown } from './ui-sweeps.js';
@@ -32,6 +32,7 @@ import {
 	endedInHtml,
 	featureHref,
 	idHtml,
+	namedId,
 	safeUrl,
 	UNTITLED,
 	type Links
@@ -140,6 +141,10 @@ function knownTitle(feature: string, recorded: string | null, input: FleetInput)
 	const read = input.titles?.get(feature);
 	return read === undefined || read === '' ? null : read;
 }
+
+// A Feature's id on its line under the repo its Builds are in. A bare number in another repo's .factory/ is an issue of whichever Home repo its run started in, which nothing there says, so it names no repo.
+const lineId = (feature: string, repo: FleetRepo, links: Links): string =>
+	!repo.home && repoOfItem(feature) === null ? idText(feature) : namedId(feature, links);
 
 // The name a Feature goes by where a word must stand for it (a tooltip, a screen reader's label): its title, else its id, so a Feature never reads as a word that is not its name
 const titleOf = (feature: string, recorded: string | null, input: FleetInput): string =>
@@ -599,8 +604,8 @@ function whyLine(why: Why): Html {
 }
 
 // A Feature's id on its line, a link to the Tracker that opens in a new tab, which a screen reader hears and the opens-elsewhere arrow shows
-function idLink(feature: string, links: Links): Html {
-	const text = escape(idText(feature));
+function idLink(feature: string, repo: FleetRepo, links: Links): Html {
+	const text = escape(lineId(feature, repo, links));
 	const href = links.issue(feature);
 	return href === null
 		? text
@@ -713,7 +718,7 @@ function featureLines(
 	return joinHtml([
 		html`<tr class="fline" data-fline="${escape(s.key)}" data-lstate="${b.state}" data-repo="${escape(repo.name)}" data-feature="${escape(b.feature)}" data-nth="${b.nth}"${troubles.length === 0 ? html`` : html` data-trouble="${escape(troubles.join(' '))}"`}${toLookAt(s.latest) ? ' data-look' : ''}${standing === null ? html`` : html` data-standing="${standing}"`}${bases.length === 0 ? html`` : html` data-bases="${escape(bases.join(' '))}"`}${b.startedAt === null ? html`` : html` data-started="${escape(b.startedAt)}"`}${sweep === null ? html`` : html` data-sweep="${escape(sweep)}"`}>`,
 		html`<td class="col-bstate"><div class="cell">${toggle}<span>${stateHtml(b, troubles, input)}</span></div></td>`,
-		html`<td class="col-id">${idLink(b.feature, input.links)}</td>`,
+		html`<td class="col-id">${idLink(b.feature, repo, input.links)}</td>`,
 		html`<td class="col-title"><div class="cell">${nameHtml(b.feature, b.title, input, book)}${subtitle}</div></td>`,
 		html`<td class="col-run">${runHtml(s)}</td>`,
 		html`<td${said === null ? (stepsStand ? ' class="col-steps"' : '') : ' class="col-state"'}>${said === null ? (stepsStand ? steps : html``) : standingHtml(b.state, said, input, factsHtml, s.lines)}${said === null ? factsHtml : html``}</td>`,
@@ -888,7 +893,9 @@ function filters(
 	const features = [...titles]
 		.map(([id, title]): [string, string] => [
 			id,
-			title === '' ? `${idText(id)} (${UNTITLED})` : `${idText(id)} ${title}`
+			title === ''
+				? `${namedId(id, input.links)} (${UNTITLED})`
+				: `${namedId(id, input.links)} ${title}`
 		])
 		.sort((a, b) => natural(a[1], b[1]));
 	const bases = [
@@ -902,7 +909,10 @@ function filters(
 					html`sweep`,
 					html`Sweep`,
 					html`Any Sweep`,
-					sweeps.map((s): [string, string] => [s.id, `${idText(s.id)} ${s.title}`.trim()])
+					sweeps.map((s): [string, string] => [
+						s.id,
+						`${namedId(s.id, input.links)} ${s.title}`.trim()
+					])
 				);
 	const repoMenu = menu(
 		html`repo`,
@@ -1045,13 +1055,13 @@ function sweepGrid(sweep: SweepRead, lines: readonly Line[], input: FleetInput):
 			(name) => html`<th>${name}</th>`
 		)
 	);
-	const title = sweep.title === '' ? idText(sweep.id) : sweep.title;
+	const title = sweep.title === '' ? namedId(sweep.id, input.links) : sweep.title;
 	return joinHtml([
-		html`<section class="sweepgrid" data-sweepgrid="${escape(sweep.id)}" aria-label="Sweep ${escape(idText(sweep.id))}">`,
+		html`<section class="sweepgrid" data-sweepgrid="${escape(sweep.id)}" aria-label="Sweep ${escape(namedId(sweep.id, input.links))}">`,
 		html`<h3>${idHtml(sweep.id, input.links)} <span class="clip" title="${escape(title)}">${escape(title)}</span> <small>${count}${out === 0 ? html`` : html`, ${out} no longer in the Sweep`}</small></h3>`,
 		sweep.rows.length === 0
 			? html`<p class="empty">no Feature under it yet: run <code>nightjar sweep</code></p>`
-			: html`<div class="scroll" tabindex="0" role="region" aria-label="Sweep ${escape(idText(sweep.id))} by repo"><table><thead><tr>${head}</tr></thead><tbody>${joinHtml(
+			: html`<div class="scroll" tabindex="0" role="region" aria-label="Sweep ${escape(namedId(sweep.id, input.links))} by repo"><table><thead><tr>${head}</tr></thead><tbody>${joinHtml(
 					entries.map((e) => gridRow(e.row, e.latest, e.repo, input))
 				)}</tbody></table></div>`,
 		html`</section>`

@@ -32,7 +32,7 @@ import type { SweepRead } from './ui-sweeps.js';
 import { StatusFile, type Building } from './status.js';
 import { startUi, type Ui } from './ui.js';
 import { readUpcoming } from './ui-tracker.js';
-import { NO_LINKS } from './ui-links.js';
+import { namedIn, NO_LINKS } from './ui-links.js';
 
 let root: string;
 let ui: Ui | null;
@@ -531,6 +531,32 @@ describe('the Fleet', () => {
 		});
 		const count = (r: FleetRepo) =>
 			toLookAtOf({ repos: [r], now: at, limits: DEFAULT_FLEET_LIMITS });
+
+		it('names the repo in each id where its lists span repos, but in no bare number under another repo, whose Home repo nothing says', () => {
+			const drawn = (r: FleetRepo) =>
+				String(
+					fleetPanel({
+						repos: [r],
+						standingWords: {
+							shelf: 'Shelf',
+							queue: 'Queue',
+							building: 'Building',
+							waiting: 'Waiting on you',
+							pull: 'Pull request',
+							merged: 'Merged'
+						},
+						links: { ...NO_LINKS, named: namedIn('o/app') },
+						now: at,
+						limits: DEFAULT_FLEET_LIMITS
+					})
+				);
+			const ids = (html: string) =>
+				[...html.matchAll(/<td class="col-id">([^<]*)</g)].map((m) => m[1]).sort();
+			const builds = [build('1', 'failed'), build('o/other#2', 'failed')];
+			const r = repo(builds, { '1': 'waiting', 'o/other#2': 'waiting' });
+			expect(ids(drawn(r))).toEqual(['app#1', 'other#2']);
+			expect(ids(drawn({ ...r, name: 'o/other', home: false }))).toEqual(['#1', 'other#2']);
+		});
 
 		it('counts what Today’s Your move counts: Waiting on you, and a pull request that asks more than a review', () => {
 			const r = repo(
