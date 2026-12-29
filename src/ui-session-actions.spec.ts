@@ -745,6 +745,20 @@ describe('the Feature page’s Give the Go', () => {
 		expect(res.headers.get('content-security-policy')).toContain("connect-src 'self'");
 	});
 
+	it('gives the Go to a Feature on the Shelf that was never built here', async () => {
+		world();
+		const mine = tracker();
+		mine.add({ id: '77', title: 'Never built', assignees: ['ann'], signals: [] });
+		await open(mine);
+		const box = boxOf(await get('/features/77'));
+		expect(box).toContain('Yours to start</h2>');
+		expect(box).toContain('data-saction="giveGo" data-starget="77"');
+		expect((await send('POST', '/fleet/giveGo?feature=77')).status).toBe(200);
+		await vi.waitFor(async () => {
+			expect(boxOf(await get('/features/77'))).toContain('In the Queue</h2>');
+		});
+	});
+
 	it('says in words that a second press is still to come, where only the Go is left', async () => {
 		world();
 		started('8', 0);

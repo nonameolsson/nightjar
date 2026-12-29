@@ -35,6 +35,7 @@ import { noteStepsOf } from './step-ticks.js';
 import { readFactory } from './status-reader.js';
 import {
 	changelogPage,
+	logbookMain,
 	logbookPage,
 	logbookSection,
 	renderPanels,
@@ -8327,6 +8328,27 @@ describe('nightjar ui Logbook page', () => {
 		expect(gap.indexOf('1 Logbook line unreadable')).toBeLessThan(
 			gap.indexOf('<div class="lb-tabs"')
 		);
+	});
+
+	it('says how to start Nightjar where the Go is on and it is off, but not on another repo’s page, whose files cannot tell', () => {
+		note(1, { kind: 'buildStarted', by: 'go', branch: 'factory/261', workflow: null });
+		note(2, { kind: 'handed', to: 'human', why: 'the check failed', cause: 'check' });
+		const box = (links: Links) =>
+			String(
+				logbookMain(
+					readLogbook(root, '261'),
+					readFactory(root, { alive: () => false }),
+					links,
+					undefined,
+					undefined,
+					[],
+					undefined,
+					true
+				)
+			).split('<div class="lb-body">')[0];
+		expect(box(NO_LINKS)).toContain('data-copy="nightjar --watch"');
+		expect(box(NO_LINKS)).not.toContain('Nothing waits on you');
+		expect(box({ ...NO_LINKS, otherRun: true })).toContain('Nothing waits on you');
 	});
 
 	it('shows the note alone, and no empty tabs, for a Feature with nothing recorded', () => {
