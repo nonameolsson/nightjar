@@ -205,7 +205,7 @@ describe('the factory', () => {
 			['Settings', '/settings'],
 			['Changelog', '/changelog'],
 			['Fleet', '/#fleet'],
-			['Handbook', '/handbook']
+			['Docs', '/docs']
 		]);
 		// a phone has them behind one Menu button: a popover, which the browser opens by keyboard, closes with Escape and gives the focus back from
 		const pages = doc.getElementById('fy-pages');

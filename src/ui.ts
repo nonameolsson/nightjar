@@ -437,7 +437,7 @@ import { pageStreams } from './ui-streams.js';
 import { sendText, streamTo } from './ui-gzip.js';
 import { viewPatch, viewPatched } from './view-patch.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
-import { HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
+import { HANDBOOK_PATH, OLD_HANDBOOK_PATH, shippedHandbook } from './handbook/handbook.js';
 import { CHANGELOG_PATH, changelogMain, shippedChangelog } from './ui-changelog.js';
 import {
 	goingRun,
@@ -6776,14 +6776,14 @@ const caseFileHref = (feature: string, repo?: string) =>
 const caseFileButton = (href: string) =>
 	html`<button type="button" class="copy" data-case-file="${escape(href)}">Copy Case file</button><span class="hint sr" role="status"></span>`;
 
-// `/handbook` and `/handbook/<slug>`: an Article shipped with Nightjar, with the Handbook's own sidebar in place of the page's, its way back leading to `from` (src/ui-handbook.ts)
+// `/docs` and `/docs/<slug>`: an Article shipped with Nightjar, with the Handbook's own sidebar in place of the page's, its way back leading to `from` (src/ui-handbook.ts)
 export function handbookPage(
 	slug: string,
 	from: string | null,
 	links: Links = NO_LINKS
 ): { status: number; page: string } {
 	const got = handbookContent(shippedHandbook(), slug, from ?? '/', SWITCHES);
-	// the content is named for what it holds, the Article, so it is not a second landmark called Handbook beside the sidebar
+	// the content is named for what it holds, the Article, so it is not a second landmark called Docs beside the sidebar
 	const page = shell(got.title, html`Article`, got.main, links, {
 		side: got.side,
 		after: got.dialog,
@@ -7910,6 +7910,15 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				const { panels, counts } = drawNow();
 				sendPage(req, res, 200, true, PAGE(panels, linksFor(o.root, origin), counts));
 			}
+		} else if (
+			pathOf(req.url) === OLD_HANDBOOK_PATH ||
+			pathOf(req.url).startsWith(`${OLD_HANDBOOK_PATH}/`)
+		) {
+			// the browser keeps the address's anchor
+			const url = urlOf(req.url);
+			const rest = url.pathname.slice(OLD_HANDBOOK_PATH.length);
+			res.writeHead(301, { location: `${HANDBOOK_PATH}${rest}${url.search}` });
+			res.end();
 		} else if (
 			pathOf(req.url) === HANDBOOK_PATH ||
 			pathOf(req.url).startsWith(`${HANDBOOK_PATH}/`)

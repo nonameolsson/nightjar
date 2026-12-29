@@ -87,7 +87,7 @@ describe('settingsTabs', () => {
 describe('the links to the Handbook', () => {
 	it('lead back to the tab they are in', () => {
 		expect(String(docsLink('repo-settings', 'configure', 'review', html`Review`))).toBe(
-			'<a href="/handbook/configure?from=%2Fsettings%23repo-settings#review">Review</a>'
+			'<a href="/docs/configure?from=%2Fsettings%23repo-settings#review">Review</a>'
 		);
 	});
 
