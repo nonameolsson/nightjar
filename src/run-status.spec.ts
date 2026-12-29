@@ -70,6 +70,79 @@ describe('a run’s status across its repos', () => {
 		expect(told.get('/third')).toEqual([]);
 	});
 
+	it('tells every repo that the run spends past the plan, and that it no longer does', () => {
+		const told = new Map<string, string[]>();
+		const status = new RunStatus('/home', (root) => {
+			const calls: string[] = [];
+			told.set(root, calls);
+			return {
+				doing: () => undefined,
+				finished: () => undefined,
+				happened: () => undefined,
+				codeMoved: () => undefined,
+				refreshed: () => undefined,
+				overageRead: (reading) => calls.push(`spends ${String(reading.loginName)}`),
+				overageEnded: () => calls.push('ended'),
+				poolRead: (pool) =>
+					calls.push(`skips ${pool.flatMap((l) => (l.signedOut ? [l.name] : [])).join()}`)
+			};
+		});
+		status.place('1', '/other');
+		status.overageRead({ window: 'fiveHour', fill: 100, resetsAt: null, loginName: 'work' });
+		status.overageEnded();
+		const login = { paths: ['/w'], account: { kind: 'unknown' } } as const;
+		status.poolRead([
+			{ ...login, name: 'work', signedOut: true },
+			{ ...login, name: 'home' }
+		]);
+		for (const root of ['/home', '/other'])
+			expect(told.get(root)).toEqual(['spends work', 'ended', 'skips work']);
+	});
+
+	it('tells the login of a Session to the repo its Feature is in, and knows the Ticket the Slot works on', () => {
+		const told: string[] = [];
+		const status = new RunStatus('/home', (root) => ({
+			doing: () => undefined,
+			finished: () => undefined,
+			happened: () => undefined,
+			codeMoved: () => undefined,
+			refreshed: () => undefined,
+			sessionOn: (...on) => told.push([root, ...on].join(' '))
+		}));
+		status.place('1', '/other');
+		status.doing({ ...building('1'), ticket: '3' });
+		status.doing({ ...building('2'), ticket: null });
+		status.sessionOn('1', 'a', 'work');
+		status.sessionOn('2', 'b', 'home');
+		expect(told).toEqual(['/other 1 a work', '/home 2 b home']);
+		expect([status.ticketOf('1'), status.ticketOf('2')]).toEqual(['3', null]);
+		status.finished('1');
+		expect(status.ticketOf('1')).toBeNull();
+	});
+
+	it('tells every repo whose limit the run is Paused on, one opened later too, until the Pause ends', () => {
+		const told = new Map<string, string[]>();
+		const status = new RunStatus('/home', (root) => {
+			const calls: string[] = [];
+			told.set(root, calls);
+			return {
+				doing: (d) => calls.push(d.kind),
+				finished: () => undefined,
+				happened: () => undefined,
+				codeMoved: () => undefined,
+				refreshed: () => undefined,
+				pausedOn: (whose) => calls.push(whose.account.kind)
+			};
+		});
+		status.doing({ kind: 'paused', why: 'the plan is used up', until: null });
+		status.pausedOn({ account: { kind: 'token' } });
+		status.place('1', '/other');
+		for (const root of ['/home', '/other']) expect(told.get(root)).toEqual(['paused', 'token']);
+		status.unpaused();
+		status.place('2', '/third');
+		expect(told.get('/third')).toEqual([]);
+	});
+
 	it('keeps the Queue and Waiting on you in the Home repo’s status, and an event with no Feature too', () => {
 		const { status, told } = world();
 		status.place('1', '/other');

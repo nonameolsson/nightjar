@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { styleOf } from './fakes/page-style.js';
 import { featureMarker } from './build.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
@@ -18,6 +19,7 @@ import {
 	FLEET_SCRIPT,
 	fleetOffers,
 	fleetPanel,
+	reposByName,
 	toLookAtByRepo,
 	toLookAtOf,
 	stampHtml,
@@ -30,7 +32,7 @@ import type { SweepRead } from './ui-sweeps.js';
 import { StatusFile, type Building } from './status.js';
 import { startUi, type Ui } from './ui.js';
 import { readUpcoming } from './ui-tracker.js';
-import { NO_LINKS } from './ui-links.js';
+import { namedIn, NO_LINKS } from './ui-links.js';
 
 let root: string;
 let ui: Ui | null;
@@ -218,7 +220,7 @@ describe('the Fleet', () => {
 			'const VIEWS = ["today","board","table","overview","fleet","measures","survey"];'
 		);
 		expect(page).toContain('<div class="fleet">');
-		expect(page).toContain('#panels[data-view="fleet"]');
+		expect(styleOf(page)).toContain('#panels[data-view="fleet"]');
 	});
 
 	it('says so when the repo has no Build yet', async () => {
@@ -306,14 +308,18 @@ describe('the Fleet', () => {
 		const glyphs = (
 			['queued', 'building', 'handedBack', 'draftOpened', 'failed', 'stopped', 'paused'] as const
 		).map((s) => {
-			const rule = new RegExp(`\\.bmark\\[data-bstate="${s}"\\] \\{[^\\n]*`).exec(page)?.[0];
+			const rule = new RegExp(`\\.bmark\\[data-bstate="${s}"\\] \\{[^\\n]*`).exec(
+				styleOf(page)
+			)?.[0];
 			expect(rule, s).toBeDefined();
 			return /--glyph: (url\("data:image\/svg\+xml,[^"]*"\))/.exec(rule ?? '')?.[1];
 		});
 		expect(glyphs.every((g) => g !== undefined)).toBe(true);
 		expect(new Set(glyphs).size).toBe(7);
-		expect(page).toContain('.bmark::before { background: var(--bh);');
-		expect(page).not.toMatch(/\.bmark\[data-bstate[^\n]*(?:conic-gradient|clip-path|rotate\()/);
+		expect(styleOf(page)).toContain('.bmark::before { background: var(--bh);');
+		expect(styleOf(page)).not.toMatch(
+			/\.bmark\[data-bstate[^\n]*(?:conic-gradient|clip-path|rotate\()/
+		);
 		// the Handed back Build counts in the health strip as one that needs the person
 		expect(page).toMatch(
 			/data-stat="lookat"[^>]* data-ask[^>]*><span>to look at<\/span> <b><i class="held-mark" aria-hidden="true"><\/i>[1-9]/
@@ -336,6 +342,16 @@ describe('the Fleet', () => {
 		});
 		started('8', 0);
 		log('8', 5, { kind: 'handed', to: 'needsInfo', why: reason });
+		// a Review whose issues a Session can all fix asks nothing but the Go
+		started('9', 0);
+		log('9', 5, {
+			kind: 'handed',
+			to: 'human',
+			why: reason,
+			cause: 'review',
+			open: [{ axis: 'spec', text: 'No test', fix: 'agent' }],
+			rounds: { used: 2, limit: 2 }
+		});
 		await open();
 		const page = await get();
 		expect(lineOf(page, '7')).toContain(
@@ -346,6 +362,9 @@ describe('the Fleet', () => {
 			`<small class="why" title="${reason}"><b>Cause unknown:</b> ${reason}</small><small class="fmove">Open its Logbook to see what failed, fix it, then give the Go again.</small>`
 		);
 		expect(lineOf(page, '8')).not.toContain('open-issue');
+		expect(lineOf(page, '9')).toContain(
+			'<small class="fmove">A Session can fix what the Review left open: give the Go again.</small>'
+		);
 	});
 
 	it('says a reason once in a Feature’s history: an older Build that ended the same way names the newer one', async () => {
@@ -513,6 +532,32 @@ describe('the Fleet', () => {
 		const count = (r: FleetRepo) =>
 			toLookAtOf({ repos: [r], now: at, limits: DEFAULT_FLEET_LIMITS });
 
+		it('names the repo in each id where its lists span repos, but in no bare number under another repo, whose Home repo nothing says', () => {
+			const drawn = (r: FleetRepo) =>
+				String(
+					fleetPanel({
+						repos: [r],
+						standingWords: {
+							shelf: 'Shelf',
+							queue: 'Queue',
+							building: 'Building',
+							waiting: 'Waiting on you',
+							pull: 'Pull request',
+							merged: 'Merged'
+						},
+						links: { ...NO_LINKS, named: namedIn('o/app') },
+						now: at,
+						limits: DEFAULT_FLEET_LIMITS
+					})
+				);
+			const ids = (html: string) =>
+				[...html.matchAll(/<td class="col-id">([^<]*)</g)].map((m) => m[1]).sort();
+			const builds = [build('1', 'failed'), build('o/other#2', 'failed')];
+			const r = repo(builds, { '1': 'waiting', 'o/other#2': 'waiting' });
+			expect(ids(drawn(r))).toEqual(['app#1', 'other#2']);
+			expect(ids(drawn({ ...r, name: 'o/other', home: false }))).toEqual(['#1', 'other#2']);
+		});
+
 		it('counts what Today’s Your move counts: Waiting on you, and a pull request that asks more than a review', () => {
 			const r = repo(
 				[
@@ -527,6 +572,13 @@ describe('the Fleet', () => {
 			// 2's pull request asks only a review of the person, so it does not need them
 			expect(count(r)).toBe(3);
 			expect(count({ ...r, pullAsksOf: () => true })).toBe(4);
+		});
+
+		it('takes two folders of one repo as one repo, in the order first met', () => {
+			const [one, two] = [repo([], {}), { ...repo([], {}), root: '/clone', home: false }];
+			const other = { ...repo([], {}), name: 'o/other', home: false };
+			expect(reposByName([one, other, two])).toEqual([[one, two], [other]]);
+			expect(reposByName([])).toEqual([]);
 		});
 
 		it('counts a Failed Feature until it is back in the Queue or building, and nothing that waits in the Queue', () => {
@@ -1280,8 +1332,10 @@ describe('the Fleet puts problems first', () => {
 		await open();
 		const page = await get();
 		// Stuck an hourglass, so it never reads as Paused's two strokes
-		expect(page).toContain('.tmark[data-trouble="stuck"] { clip-path: polygon(');
-		expect(page).toContain('.tmark[data-trouble="costly"] { background: linear-gradient(90deg');
+		expect(styleOf(page)).toContain('.tmark[data-trouble="stuck"] { clip-path: polygon(');
+		expect(styleOf(page)).toContain(
+			'.tmark[data-trouble="costly"] { background: linear-gradient(90deg'
+		);
 		const state = (f: string) =>
 			/<td class="col-bstate"[^>]*>(.*?)<\/td>/.exec(lineOf(page, f))?.[1] ?? '';
 		expect(state('74')).toContain('Building');

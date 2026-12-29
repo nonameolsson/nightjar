@@ -16,15 +16,25 @@ The box on top says how the Feature stands, why, and what your next move is. It 
 
 The box calls a draft ready only once the page has read the pull request from the Code host. Until then it says the state is not read yet. A pull request closed without merging says so, and there is nothing to review.
 
-Under it are the tabs:
+When the Pull checks on the open draft are red, [the failed ones](feature-page.md#failed-pull-checks) are listed under the box.
+
+Then come the tabs:
 
 - **Summary** opens first. It tells [the whole story of the Feature](#what-the-summary-says), across every Build.
-- **To settle** is there only while something waits for your answer. It holds [your Choices, your calls on a Tripwire, and the Go](#when-a-build-hands-a-feature-back-and-when-it-merges). Its label says how many answers are still needed: one for each question and each guarded file. With none, as when only a note is left to read, the label has no number.
-- **Map** draws the build's parts, such as each Ticket and the Review. Click a part to read its entries: none is open until you pick one. Click it again, or press Escape, to close it. A loop over a part means it went round again inside one Session, as a Ticket does on a red check.
+- **To settle** is there only while something waits for your answer. It holds [your Choices and your calls on a Tripwire](#when-a-build-hands-a-feature-back-and-when-it-merges).
+
+  Its label says how many answers are still needed: one for each question and each guarded file. When only a note is left to read, it has no number.
+- **Map** draws the build's parts, such as each Ticket and the Review. Click a part to read its entries, and click it again, or press Escape, to close it.
+
+  A loop over a part means it went round again inside one Session, as a Ticket does on a red check.
 - **Entries** holds every entry of the Logbook, in order. Its label says how many there are.
-- **Details** lists each Build of the Feature: what started it, when it ran, how it ended and what it cost. Click a Build to go to its first entry. Below the list are the branch, the [Workflow](workflows.md) and its Steps, the pull request, and the cost by kind of Session.
+- **Details** lists each Build of the Feature: what started it, when it ran, how it ended and what it cost. Click a Build to go to its first entry.
+
+  Below the list are the branch, the [Workflow](workflows.md) and its Steps, the pull request, and the cost by kind of Session.
 
 The address names the open tab, such as `#entries`, so a reload or a link you send opens the same one. A link to a Build, a part or a round opens the tab that holds it. With the keyboard, Tab to the row, then use the arrow keys, Home and End.
+
+When a Conflict fix ran on the Feature's pull request, a line under the title says its [Conflict work](feature-page.md#conflict-work).
 
 ## What the Summary says
 
@@ -34,7 +44,7 @@ Under it is one row for each part of the work: each Ticket, each [Workflow](work
 
 Click a row's name to open its part on the **Map**. The pull request's name opens the pull request, so its row has **on the map** beside it. A row whose part the map does not draw has no such link.
 
-- **A problem left** is one nothing has settled, such as a Step whose condition was not met, an Open issue, or a Tripwire waiting for your call. It is in bold. An open pull request that conflicts, or whose Pull checks are red, is one too.
+- **A problem left** is one nothing has settled, such as a Step whose condition was not met, an Open issue, or a Tripwire waiting for your call. An open pull request that conflicts, or whose Pull checks are red, is one too, and all are in bold.
 - **A problem solved** was settled later, in the same Build or in a later one. A red check that a fix round turned green is one, however many rounds it took.
 - **Tickets built without problems** fold into one line when there are two or more. Click it to list them.
 - **The pull request's row** also tells of Pull-check fixes, Conflict fixes and Feedback rounds.
@@ -47,7 +57,7 @@ Some events are no problem and are left out: a flaky test that passed on its re-
 The rows and the figures stay in the same places, and change as the build goes on.
 
 - **The part in flight** says so, and since when, such as "Building now since" and a time.
-- **A part the build has not started** says "Not started". These are the Tickets and Steps still to come, and the Review. A pull request not opened yet says "No draft yet".
+- **A part the build has not started** says "Not started", such as a Ticket or Step still to come, or the Review. A pull request not opened yet says "No draft yet".
 - **Earlier Builds** stay in the story. A Ticket that was handed back and waits its turn says "Not started again yet", and still tells of the hand-back.
 - **The cost, the time and the solved problems** say "so far". The cost counts only Sessions that have ended, so the running one is not guessed.
 
@@ -75,6 +85,8 @@ Here the draft conflicts with its base branch, and a Conflict fix is running:
 ![The map of a Feature's build in nightjar ui while a Conflict fix runs on its pull request](https://nonameolsson.github.io/nightjar/pictures/conflict-fix.png)
 
 Once every Ticket is built, they fold into one box: "3 of 3 built". Click a Ticket's line in it to read its entries.
+
+After a hand-back, the map opens with your part in view. The draft pull request says how many questions and Open issues are left. A setup that failed and then passed is green, and its words say both.
 
 ## How the Review reads on the map
 
@@ -109,12 +121,53 @@ A Step with no `until` runs once, and is one box. A Step that runs after each Ti
 
 Click a round or a fix on the map, and its entries open under it. Press Esc or click it again to close it.
 
-- **A round** lists every issue from both sides, with its file and line. "yours to decide" marks one only you can settle. "Unverified criteria" lists the acceptance criteria nothing shows yet.
+- **A round** lists every issue from both sides, with its file and line. "yours to decide" marks one only you can settle, and "Unverified criteria" lists the acceptance criteria nothing shows yet.
 - **A fix** lists the issues it was given, the ones it declined and why, and its commit.
 
 Both link to their Sessions and Transcripts. To send someone the round you have open, copy the page's address.
 
 On a phone, the map is a list on the same tab. Tap a row to open the same entries.
+
+## What each check did
+
+Every time Nightjar runs your [`check`](reference/factory-json.md#check) on a Feature's branch, the Logbook gets one line. It says how the check ended and how long it took:
+
+```text
+Check: red, took 6m 41s
+Flake re-run: green, took 6m 35s
+```
+
+- **Check** is the check on a piece of work, such as a Ticket or a fix round.
+- **Check after setup ran again** is the repeat after your [`setup`](reference/factory-json.md#setup) ran again on a red check that named no failing test.
+- **The repeat with no change between** is a Flake re-run: the check once more on the same commit ([when it runs](red-check.md#the-flake-re-run)).
+
+A check ends *green*, *red* or *could not run*. One you stopped has no line.
+
+When no file changed since the check last passed, Nightjar skips it. The line then says so in place of a length ([when it skips one](red-check.md#when-nightjar-skips-the-check)):
+
+```text
+Check: skipped, as no file changed since it last passed
+```
+
+The line for the check on your base branch, a *Base run*, says how long that took too. It says *shared* instead when another Ticket or build already ran it.
+
+Builds from before Nightjar logged this show no such lines.
+
+## Which login a Session ran on
+
+With a [Login pool](unattended.md#use-more-than-one-claude-login), each Session in the Logbook names the login it ran on. When the work moves to another login, an entry gives both logins and the reason:
+
+```text
+Ticket #43: Moved from the login work to the login default: the login work is paused on Claude's five-hour usage limit until 14:05
+```
+
+The reason is one of these:
+
+- a limit the login is paused on: Claude's usage limit, your [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself) or [paid overage](learn/spending-and-waiting.md#paid-overage-past-your-plan);
+- the login is signed out: it was when the run started, or it failed to authenticate since;
+- a login earlier in your list is free again.
+
+A login is named only as you wrote it in `profiles`, never by its email or organization. A Logbook from before Nightjar recorded this, or from a run without a pool, names no login.
 
 ## On a terminal: `nightjar logbook`
 
@@ -162,7 +215,9 @@ On the page, the sentence links to that tool call. It is also on the Fleet and i
 
 Click a Session in the Logbook to open its page, `/sessions/<id>`. It shows the Session's [Transcript](learn/watching.md#the-transcript-what-the-agent-did): what the Coding agent said, then a line for each tool call it made.
 
-- **The header** says what the Session was, how it ended, its cost, model and branch. A running Session says how long it has run, and shows **Stuck** once it has written nothing for a while ([`stuckMinutes`](settings.md#every-key)).
+- **The header** says what the Session was, how it ended, its cost, model and branch. With a [Login pool](unattended.md#use-more-than-one-claude-login) it names the login too.
+
+  A running Session says how long it has run, and shows **Stuck** once it has written nothing for a while ([`stuckMinutes`](settings.md#every-key)).
 - **Context**, above the timeline, shows the prompt the Session was given and the tools it was allowed. Read it to tell a bad instruction from a bad tool call.
 - **Results**, under the timeline, shows what the check said of the Session's work.
 
@@ -175,7 +230,7 @@ A failed tool call names its **Failure class**, so you can see what to fix:
 | Class | What happened | What to change |
 | --- | --- | --- |
 | refused by the sandbox | it reached for a port, the network or a path outside the worktree | your guidance: Sessions have no network or port ([Serve the app](running-app.md#serve-the-app-and-reach-localhost)) |
-| not allowed | the command is not in [`allowedCommands`](reference/factory-json.md#allowedcommands), or uses a pipe, `;` or `&&` | [`allowedCommands`](reference/factory-json.md#allowedcommands) |
+| not allowed | the command is not in [`allowedCommands`](reference/factory-json.md#allowedcommands), uses a pipe, `;` or `&&`, or writes to a file with `>` | [`allowedCommands`](reference/factory-json.md#allowedcommands). For `>`, nothing: see [Refused tool calls](#refused-tool-calls) |
 | edit missed | an Edit's old text was not in the file, or matched twice | usually nothing: the agent retries |
 | not found | a path that does not exist | your guidance, if it names a stale path |
 | check red | the check or the quick command failed | the code, or [When the check is red](red-check.md) |
@@ -192,17 +247,39 @@ A failure is **Recovered** when a later tool call of the same kind on the same t
 
 A Session runs with nobody to ask, so a tool call its settings do not allow is refused. The Session's page lists each one under **Refused**, and [`nightjar logbook 42`](reference/cli.md#nightjar-logbook) prints a `refused:` line for it. To allow a command, add it to [`allowedCommands`](reference/factory-json.md#allowedcommands).
 
+A command that writes its output to a file, such as `npm test > out.log`, is refused even when the list has `npm test *`. You cannot allow it, and need not: Nightjar tells each Session to run the command without the `>`.
+
 ## When a build hands a Feature back, and when it merges
 
-When a build hands the Feature back, the box on top of the Logbook says **Waiting on you**, and its button is your first move. When the Review still asks for changes after its Review rounds:
+A Feature that Nightjar has not built on this machine has the box too. It says where the Feature stands, such as **Yours to start** or **In the Queue**, and what you do next.
 
-1. **Answer each Open issue that is yours.** Press **Pick a Choice**, which opens the **To settle** tab. Pick a Choice there and press **Send**. Nightjar posts it as your reply on the pull request ([Pick a Choice](pull-request.md#pick-a-choice)).
-2. **Merge the base branch in**, if the page shows a conflict. Nightjar does not fix a conflict while the Feature waits on you. With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled) you can leave it: give the Go, and if the build leaves nothing for you, a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) resolves it next.
-3. **Give the Go.** Once nothing is left to settle, the box's button gives it. A Session fixes what it can, then the Review runs again. With a [`--watch`](reference/cli.md#nightjar-build) run on, a round starts by itself once every issue of yours has a pick.
+When a build hands the Feature back, the box on top of the Logbook says what to do, and its button is your first move. When the Review still asks for changes after its Review rounds, the box says one of these:
 
-The issues a Session can fix are folded under yours. **Fix it by hand** and **Accept** are under "Other ways to finish it".
+- **Ready for the Go**: nothing needs an answer from you, so press **Give the Go**. The new build [starts with the issues the Review left](learn/the-review.md#when-rounds-run-out), then the Review runs again.
+- **Waiting on you**, with a question: press **Answer the question**, pick a Choice on the **To settle** tab and press **Send**. Nightjar posts it as your reply on the pull request ([Pick a Choice](pull-request.md#pick-a-choice)).
 
-When the build left you more than one move, such as a Review question and a Tripwire, **To settle** lists them as numbered steps, with the Go last ([A Feature's page: its steps](ui.md#a-features-page-its-steps)).
+  Some questions have no Choices. Write your answer in the box instead, and Nightjar posts it as a comment under the question.
+
+  **Pick the recommended ones** picks the recommended Choice of every question you have not picked on. It sends nothing until you press **Send**.
+
+  The box then moves on to the Go. With a [`--watch`](reference/cli.md#nightjar-build) run on, a round starts by itself once every issue of yours has a pick.
+- **Waiting on you**, with a conflict: Nightjar leaves this merge conflict to you. Press **Resolve on GitHub**, then give the Go.
+
+  When you have questions to answer too, **To settle** lists the conflict after them.
+
+With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled), a conflict can wait. If the next build leaves nothing for you, a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) resolves it. Nightjar still leaves it to you [once a person has engaged with the pull request](learn/talk-back.md#until-you-step-in).
+
+When the repo's check still failed, press **See what failed** to read its last recorded output. The box names the branch that holds the work, with a button to copy it. Fix the check, then give the Go.
+
+When the Go is on but Nightjar is off, the box gives you the command that starts it.
+
+An answer you have not sent stays when you reload the page. If you press **Give the Go** before you send it, the button says so and asks again.
+
+**Take it back** is in the box after you give the Go from this page, until a build starts. It takes the Go off again.
+
+Two folds at the end of the box hold the rest. One lists the issues a Session can fix. **Other ways to finish it** has **Fix it by hand** and **Accept**.
+
+When the build left you more than one move, such as a Review question and a Tripwire, **To settle** lists them as numbered steps, with the Go last ([A Feature's page: its steps](feature-page.md#settle-its-steps)).
 
 Once the pull request merges, the Logbook leads with **Merged** and asks nothing of you. An earlier hand-back is history, told in the **Summary**.
 

@@ -2,6 +2,7 @@
 import type { PushProtection } from '../code-host.js';
 import type { Run } from '../git.js';
 import type { GhRunner } from './api.js';
+import { APP_PERMISSIONS } from './app-manifest.js';
 import { failed, ok, readCall, type GhCall } from './fake-gh.js';
 
 export interface NewIssue {
@@ -101,6 +102,17 @@ export interface NewCheckRun {
 		readonly summary?: string;
 		readonly text?: string;
 	};
+	// what it marks on lines of files; none by default, and 'unreadable' has GitHub refuse to list them
+	readonly annotations?: readonly NewAnnotation[] | 'unreadable';
+}
+
+// An annotation of a check run, on the lines `startLine` to `line`; GitHub shows it at the last one.
+export interface NewAnnotation {
+	readonly path: string;
+	readonly line: number;
+	readonly startLine?: number;
+	readonly title?: string;
+	readonly message: string;
 }
 
 // A GitHub Actions job, reported as a check run whose id is the job's id.
@@ -323,6 +335,8 @@ export class FakeGitHub {
 	readonly calls: GhCall[] = [];
 	// the Nightjar App's bot a call carrying an installation token writes as; null, such a call writes as the person
 	private bot: string | null = null;
+	// what an installation token may do, by permission: what `nightjar app` asks for
+	private permits: Readonly<Record<string, string>> = APP_PERMISSIONS;
 
 	constructor(
 		readonly repo: string,
@@ -333,6 +347,45 @@ export class FakeGitHub {
 	// From now on a call that carries an installation token comments, reviews, replies and edits as `bot`, a Nightjar App's (docs/adr/0051).
 	asApp(bot: string): void {
 		this.bot = bot;
+	}
+
+	// From now on an installation token may do `permissions` alone, as an App made with fewer.
+	permitApp(permissions: Readonly<Record<string, string>>): void {
+		this.permits = permissions;
+	}
+
+	// What GitHub refuses an installation token, whatever the repo; undefined for a call it answers as a person's.
+	private refusedToApp(call: GhCall): Run | undefined {
+		if (call.token === undefined || call.method !== 'GET') return undefined;
+		// the lists of the signed-in user's own, which an App has none of
+		if (call.path === 'issues') return NOT_FOUND;
+		const needs = [
+			{ path: /^repos\/[^/]+\/[^/]+\/(commits\/[^/]+\/check-runs|check-runs\/.+)$/, of: 'checks' },
+			{ path: /^repos\/[^/]+\/[^/]+\/commits\/[^/]+\/status$/, of: 'statuses' },
+			{ path: /^repos\/[^/]+\/[^/]+\/actions\//, of: 'actions' }
+		].find(({ path }) => path.test(call.path));
+		const refused =
+			call.path === 'user' ||
+			call.path === 'user/repos' ||
+			(needs !== undefined && this.permits[needs.of] === undefined);
+		return refused ? failed('gh: Resource not accessible by integration (HTTP 403)') : undefined;
+	}
+
+	// `GET /installation/repositories`: every repo of the owner, private ones too, as the App is installed on them all; a person's token is refused it.
+	private installed(call: GhCall): Run {
+		if (call.token === undefined) {
+			return failed('gh: You must authenticate with an installation access token (HTTP 403)');
+		}
+		const ownerOf = (repo: string) => repo.split('/')[0]?.toLowerCase();
+		const all = [this, ...this.siblings.values()]
+			.filter((fake) => ownerOf(fake.repo) === ownerOf(this.repo))
+			.map((fake) => ({
+				full_name: fake.repo,
+				archived: fake.archived,
+				has_issues: true,
+				open_issues_count: [...fake.issues.values()].filter((i) => i.state === 'open').length
+			}));
+		return ok({ total_count: all.length, repositories: page(all, call.query) });
 	}
 
 	// the login call `call` writes as
@@ -839,6 +892,13 @@ export class FakeGitHub {
 
 	// A call on another repo goes to that repo's fake; the list across repos reads them all.
 	private route(call: GhCall): Run {
+		if (!this.signedOut) {
+			const refused = this.refusedToApp(call);
+			if (refused !== undefined) return refused;
+			if (call.method === 'GET' && call.path === 'installation/repositories') {
+				return this.installed(call);
+			}
+		}
 		const named = /^repos\/([^/]+\/[^/]+)(?:\/|$)/.exec(call.path)?.[1];
 		const graphqlRepo =
 			call.path === 'graphql' &&
@@ -890,10 +950,6 @@ export class FakeGitHub {
 			return failed('To get started with GitHub CLI, please run:  gh auth login');
 		}
 		if (method === 'GET' && path === 'user') {
-			// an installation token reads no `user` (docs/adr/0051)
-			if (call.token !== undefined) {
-				return failed('gh: Resource not accessible by integration (HTTP 403)');
-			}
 			return ok({ login: this.person, id: this.personId });
 		}
 		if (method === 'GET' && path === repo) {
@@ -946,6 +1002,10 @@ export class FakeGitHub {
 		const checked = new RegExp(`^${repo}/commits/([^/]+)/(check-runs|status)$`).exec(path);
 		if (method === 'GET' && checked) {
 			return this.renderChecks(checked[1] ?? '', checked[2] ?? '', call.query);
+		}
+		const annotated = new RegExp(`^${repo}/check-runs/(\\d+)/annotations$`).exec(path);
+		if (method === 'GET' && annotated) {
+			return this.renderAnnotations(Number(annotated[1]), call.query);
 		}
 		const job = new RegExp(`^${repo}/actions/jobs/(\\d+)(/logs)?$`).exec(path);
 		if (method === 'GET' && job) return this.renderJob(Number(job[1]), job[2] !== undefined);
@@ -1311,7 +1371,7 @@ export class FakeGitHub {
 			commits: {
 				totalCount: commits.length,
 				nodes: commits.slice(0, 100).map((c) => ({
-					commit: { message: c.message, committedDate: c.date, authoredDate: c.date }
+					commit: { oid: c.sha, message: c.message, committedDate: c.date, authoredDate: c.date }
 				}))
 			},
 			reviews: {
@@ -1326,6 +1386,7 @@ export class FakeGitHub {
 				}))
 			},
 			comments: {
+				totalCount: (this.comments.get(issue.number) ?? []).length,
 				nodes: (this.comments.get(issue.number) ?? [])
 					.slice(0, 100)
 					.map((c) => ({ body: c.body, author: graphAuthor(c.login) }))
@@ -1564,6 +1625,27 @@ export class FakeGitHub {
 		}
 		const runs = this.checkRuns.filter((r) => r.commit === commit);
 		return ok({ total_count: runs.length, check_runs: page(runs, query).map(renderCheck) });
+	}
+
+	// The annotations of a check run; an 'unreadable' one is refused as a token that may not read it is.
+	private renderAnnotations(id: number, query: URLSearchParams): Run {
+		const run = this.checkRuns.find((r) => r.id === id);
+		if (run === undefined) return NOT_FOUND;
+		const annotations = run.annotations ?? [];
+		if (annotations === 'unreadable') {
+			return failed('gh: Resource not accessible by integration (HTTP 403)');
+		}
+		return ok(
+			page(annotations, query).map((a) => ({
+				path: a.path,
+				start_line: a.startLine ?? a.line,
+				end_line: a.line,
+				annotation_level: 'failure',
+				title: a.title ?? null,
+				message: a.message,
+				raw_details: null
+			}))
+		);
 	}
 
 	// A job, or its log as plain text; GitHub answers 410 for a log that has expired.

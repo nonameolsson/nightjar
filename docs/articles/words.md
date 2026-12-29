@@ -1,6 +1,15 @@
 # Words you'll meet
 
-Nightjar uses a few words in an exact sense. You will see them in the terminal, on your Tracker and in [`nightjar ui`](reference/cli.md#nightjar-ui), so here they are in one line each, with a link to the Article that explains them. On the docs site and in the Handbook of [`nightjar ui`](reference/cli.md#nightjar-ui), each of these words has a dotted underline the first time a section uses it: point at it, focus it or tap it to see what it means, and follow it to land on its entry here. Your browser's Back button returns you to where you were reading. A word you have looked up before turns quieter, so the new ones stand out. A new reader starts with [What Nightjar solves](learn/what-nightjar-solves.md). The full list is in [GLOSSARY.md](../../GLOSSARY.md).
+Nightjar uses a few words in an exact sense. You will see them in the terminal, on your Tracker and in [`nightjar ui`](reference/cli.md#nightjar-ui). Each has a short entry here, with a link to the Article that explains it.
+
+If you are new, start with [What Nightjar solves](learn/what-nightjar-solves.md). The full list of words is in [GLOSSARY.md](../../GLOSSARY.md).
+
+On the web and in the docs of [`nightjar ui`](reference/cli.md#nightjar-ui), a word has a dotted underline the first time a section uses it:
+
+- **To see what it means**, point at it, focus it or tap it.
+- **To read its entry here**, follow it. Your browser's Back button returns you to where you were reading.
+
+A word you have looked up before turns quieter, so the new ones stand out.
 
 The entries follow the order of the Learn Articles, so a word sits with the Article that explains it.
 
@@ -8,14 +17,14 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 
 - **Feature**: one piece of work you want built, written as an issue (or an Azure DevOps work item) with a spec. It becomes one branch and one draft pull request. See [Features and Tickets](learn/features-and-tickets.md).
 - **Ticket**: one small step of a Feature, written as a sub-issue (a child work item on Azure DevOps). Nightjar builds each Ticket as one commit. See [Features and Tickets](learn/features-and-tickets.md).
-- **Lone issue**: an issue with no sub-issues. Nightjar builds it as a Feature of one Ticket. Handy for small jobs. See [Features and Tickets](learn/features-and-tickets.md#a-lone-issue-for-a-small-job).
+- **Lone issue**: an issue with no sub-issues, handy for a small job. Nightjar builds it as a Feature of one Ticket. See [Features and Tickets](learn/features-and-tickets.md#a-lone-issue-for-a-small-job).
 - **Build order**: the order Nightjar builds a Feature's Tickets in. Tickets that block others come first. See [Features and Tickets](learn/features-and-tickets.md#the-build-order).
 - **Tracker**: where your Features and Tickets live: GitHub Issues or Azure DevOps Boards. See [Features and Tickets](learn/features-and-tickets.md#where-the-work-lives-the-tracker-and-the-code-host).
 - **Code host**: where the branch is pushed and the draft pull request opens: GitHub or Azure Repos. It can differ from the Tracker. See [Features and Tickets](learn/features-and-tickets.md#where-the-work-lives-the-tracker-and-the-code-host).
 
 ## Signals and the Go
 
-- **Signal**: a mark on a Feature or Ticket. On GitHub it is a label; on Azure DevOps, a tag. You and Nightjar steer a build with them. See [Signals and the Go](learn/signals-and-the-go.md).
+- **Signal**: a mark on a Feature or Ticket: a label on GitHub, a tag on Azure DevOps. You and Nightjar steer a build with them. See [Signals and the Go](learn/signals-and-the-go.md).
 - **Go**: the Signal you put on a Feature to say "build this". See [Signals and the Go](learn/signals-and-the-go.md#the-go-build-this).
 - **hand back**: what Nightjar does when it puts needs info or needs a person on a Feature and stops, so the Feature waits on you. See [Signals and the Go](learn/signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back).
 - **Trusted comment**: a comment on a Feature or Ticket from an author Nightjar trusts, so it reaches the Coding agent. No other comment does. See [Signals and the Go](learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent).
@@ -57,9 +66,10 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 ## What it may spend, and when it waits
 
 - **Daily limit**: how much Nightjar may spend in a day in one repo. It has a default you can change. See [What it may spend, and when it waits](learn/spending-and-waiting.md#the-daily-limit-what-one-day-may-spend).
-- **Pause**: Nightjar waiting, because it hit the daily limit or your Claude plan's limit. It picks up again on its own. See [What it may spend, and when it waits](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing).
-- **Usage limit**: what your Claude login may spend in a window, set by your Claude plan and not by Nightjar. Your own use of Claude counts against it too. See [What it may spend, and when it waits](learn/spending-and-waiting.md#the-usage-limit-what-your-claude-plan-allows).
+- **Pause**: Nightjar waiting, because it hit the daily limit or your Claude plan's limit, on every login when you list several. It picks up again on its own. See [What it may spend, and when it waits](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing).
+- **Usage limit**: what your Claude account may spend in a window, set by your Claude plan and not by Nightjar. Your own use of Claude counts against it too. See [What it may spend, and when it waits](learn/spending-and-waiting.md#the-usage-limit-what-your-claude-plan-allows).
 - **Usage reserve**: the part of each Usage limit window you keep for your own use of Claude, which Nightjar pauses before it spends. See [What it may spend, and when it waits](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself).
+- **Login pool**: the Claude logins you list for your runs to use, the one you prefer first. See [Run unattended](unattended.md#use-more-than-one-claude-login).
 - **Passing fault**: a Session that stopped for a reason that says nothing about its work, such as an overloaded model. Nightjar tries the work again on its own. See [What it may spend, and when it waits](learn/spending-and-waiting.md#a-passing-fault-a-session-tries-again).
 - **Retry**: Nightjar trying a build again on its own when it stopped because GitHub or the network could not be reached. It waits and says so on the Status note, with no comment. After a few such stops in a row it hands the Feature to you with needs info. See [What it may spend, and when it waits](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later).
 
@@ -70,6 +80,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 - **Pull checks**: the checks your Code host runs on the draft pull request, apart from your repo's check. See [Talk back on the draft](learn/talk-back.md#pull-checks-your-ci-on-the-draft).
 - **Pull-check fix**: a Session that fixes failed Pull checks on Nightjar's own draft, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on. See [Talk back on the draft](learn/talk-back.md#a-pull-check-fix-nightjar-mends-its-own-red-draft).
 - **Conflict fix**: a Session that resolves merge conflicts between Nightjar's own draft and its base, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on. See [Talk back on the draft](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in).
+- **Conflict work**: what a pull request's Conflict fixes came to: how many ran, what they cost, and how many gave up. See [Conflict work](feature-page.md#conflict-work).
 - **Merged**: a Feature whose pull request a person merged, so its work is on the base and nothing waits on anyone. See [Talk back on the draft](learn/talk-back.md#merged-the-wait-is-over).
 
 ## The Review
@@ -84,7 +95,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 
 - **Flake re-run**: the check run a second time after a red result whose failing tests are all outside the change, to see whether it was a fluke. See [Is the check telling the truth?](learn/trusting-the-check.md#a-flake-re-run-red-once-green-again).
 - **Base run**: your check, run once on the code the Feature started from, to tell the Feature's failing tests from ones that already failed. See [Is the check telling the truth?](learn/trusting-the-check.md#a-base-run-was-it-red-before).
-- **Base failure**: a test that fails on the code the Feature started from. A check whose only failures are Base failures still passes. See [Is the check telling the truth?](learn/trusting-the-check.md#base-failures-red-on-the-base-too).
+- **Base failure**: a test that fails on the code the Feature started from, in a file the Feature did not change. A check whose only failures are Base failures still passes. See [Is the check telling the truth?](learn/trusting-the-check.md#base-failures-red-on-the-base-too).
 - **report Feature**: the one Feature per repo that tells you the base is red, made by Nightjar with no Go and rewritten as the failures change. See [Is the check telling the truth?](learn/trusting-the-check.md#the-report-feature-a-red-base-told-once).
 - **Proof run**: a Ticket's new tests, run on the code before the change, to show they fail without it. See [Is the check telling the truth?](learn/trusting-the-check.md#a-proof-run-does-the-new-test-fail-without-the-change).
 - **Verifier**: a Session that never saw the build and writes a spec for each acceptance criterion, which Nightjar runs on the base and on the branch and then throws away. See [Verifier](verifier.md).

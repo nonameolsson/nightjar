@@ -1,0 +1,1134 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Inside Nightjar</title>
+		<meta
+			name="claude:search"
+			content="How Nightjar, a command-line software factory, works inside. Follow one issue through seven stations, from the spec to a draft pull request, and pick a story such as a failing test or a question. A clickable technical map shows modules, processes, files and services."
+		/>
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta
+			name="description"
+			content="Follow one issue through Nightjar, from the spec to a draft pull request, and see which parts of the program do the work."
+		/>
+		<link rel="stylesheet" href="style.css" />
+	</head>
+	<body>
+		<a class="skip" href="#main">Skip to main content</a>
+		<header class="top">
+			<div class="in">
+				<div class="bar">
+					<a class="mark" href="../">Nightjar</a>
+					<nav aria-label="Site">
+						<a href="../#start">Install</a><a href="../docs/">Docs</a
+						><a href="https://github.com/nonameolsson/nightjar">GitHub</a>
+					</nav>
+				</div>
+				<h1>How Nightjar turns an issue into a draft pull request</h1>
+				<p class="lead">
+					Nightjar is a software factory you run from the command line, on your own machine, with
+					nobody at the keyboard. An agent writes the code, and Nightjar’s own code does the rest:
+					it runs the tests, makes the commits and opens the pull request.
+				</p>
+				<p class="lead">
+					It builds one <b>Feature</b> at a time: an issue with a spec, split into
+					<b>Tickets</b> that each become one commit. Pick a story to step through, or press a
+					station to read about it.
+				</p>
+				<noscript
+					><p>
+						The factory and the map below need JavaScript.
+						<a href="../docs/one-build/">One build, start to finish</a> says the same in words.
+					</p></noscript
+				>
+				<div class="tabs" id="tabs" role="group" aria-label="Story"></div>
+				<div class="story">
+					<div aria-live="polite">
+						<small id="count"></small>
+						<h3 id="what"></h3>
+						<p id="tell"></p>
+					</div>
+					<div class="go"><button id="back">Back</button><button id="next">Next step</button></div>
+				</div>
+				<div class="line" id="line">
+					<div class="roof">
+						<img
+							class="bird"
+							src="../docs/bird.svg"
+							width="650"
+							height="352"
+							alt="A nightjar resting on the factory roof"
+						/>
+						<svg class="saw" viewBox="0 0 500 84" preserveAspectRatio="none" aria-hidden="true">
+							<path
+								fill="#2233c4"
+								d="M0 84V20L100 70V20L200 70V20L300 70V20L400 70V20L500 70V84Z"
+							/>
+							<path
+								fill="#1a2799"
+								d="M8 34l72 36H8zm100 0l72 36h-72zm100 0l72 36h-72zm100 0l72 36h-72zm100 0l72 36h-72z"
+							/>
+						</svg>
+					</div>
+					<div class="wall"></div>
+				</div>
+				<div class="key">
+					<span
+						><i style="background: var(--ox); box-shadow: 0 0 0 1px currentColor"></i>The agent
+						works, inside a sandbox</span
+					><span
+						><i style="background: var(--pen); box-shadow: 0 0 0 1px currentColor"></i>Nightjar’s
+						own code works</span
+					><span>Outside the factory: you</span>
+				</div>
+			</div>
+		</header>
+
+		<main id="main" tabindex="-1">
+			<section class="band" id="follow">
+				<div class="in">
+					<div class="panel" id="panel"></div>
+				</div>
+			</section>
+
+			<section class="night band" id="trust">
+				<div class="in">
+					<h2>What the agent is allowed to do</h2>
+					<p class="lead">
+						The agent writes the code, and Nightjar or you do everything else in this table. No
+						setting in the repo can let the agent commit, push or reach the internet.
+					</p>
+					<table>
+						<thead>
+							<tr>
+								<td></td>
+								<th>Agent</th>
+								<th>Nightjar</th>
+								<th>You</th>
+							</tr>
+						</thead>
+						<tbody id="can"></tbody>
+					</table>
+					<div class="after">
+						<details open>
+							<summary>Why Nightjar can reach the internet and the agent can’t</summary>
+							<p>
+								The agent reads text and code that could contain bad instructions, and nobody is
+								watching. Without internet access, it can’t send your code anywhere or download
+								something unexpected. Commands such as <code>npm install</code> and
+								<code>curl</code> fail in its sandbox, and web search is turned off. Claude Code
+								itself still talks to the Claude API, because the model runs there.
+							</p>
+							<p>
+								Nightjar runs outside the sandbox and does the online steps itself: it installs
+								dependencies before the agent starts, reads the issues, pushes the branch and opens
+								the draft. It also runs your tests there, so code the agent wrote can reach the
+								internet while the tests run.
+							</p>
+						</details>
+						<details>
+							<summary>How the sandbox holds</summary>
+							<ul>
+								<li>
+									It is Claude Code’s own sandbox: Seatbelt on macOS, bubblewrap on Linux and WSL2.
+								</li>
+								<li>
+									The agent can change only the Feature’s own copy of the repo. It runs only the
+									commands your repo lists, such as <code>npm test</code>.
+								</li>
+								<li>
+									It can’t read your credentials, such as <code>~/.ssh</code> and
+									<code>~/.aws</code>.
+								</li>
+								<li>
+									If a command can’t be sandboxed, it doesn’t run. If the machine can’t sandbox at
+									all, Nightjar refuses to build.
+								</li>
+								<li>
+									There is one exception: a Workflow can let its extra Steps reach your app on
+									localhost.
+								</li>
+							</ul>
+						</details>
+						<details>
+							<summary>If the agent weakens the tests instead</summary>
+							<p>
+								On every push, Nightjar looks for changes to CI files or the lint config, and for
+								added lines such as <code>.skip(</code>. If no Ticket asked for the change, it is a
+								<b>Tripwire</b>. The draft still opens, but the Feature waits until a person keeps
+								or undoes the change.
+							</p>
+						</details>
+						<details>
+							<summary>If a stranger comments on the issue</summary>
+							<p>
+								The agent never sees the comment. It only gets comments from people you trust, which
+								by default means people who can already change your code.
+							</p>
+						</details>
+					</div>
+					<p class="src after">
+						Decisions:
+						<a
+							href="https://github.com/nonameolsson/nightjar/blob/main/docs/adr/0005-every-session-runs-in-the-sandbox-with-no-network.md"
+							>the sandbox</a
+						>,
+						<a
+							href="https://github.com/nonameolsson/nightjar/blob/main/docs/adr/0050-a-tripwire-holds-a-feature-for-a-person.md"
+							>Tripwires</a
+						>
+					</p>
+				</div>
+			</section>
+
+			<section class="band" id="stops">
+				<div class="in">
+					<h2>What happens when a build can’t go on</h2>
+					<div class="outs">
+						<div>
+							<h3>Pause</h3>
+							<p>
+								The run has reached your Claude plan’s limit or the daily limit you set, so all of
+								it waits. If you list more than one Claude login, the work goes on with the next
+								one, also when a login is signed out, and the run waits only when none is free.
+							</p>
+							<strong>You do nothing. It goes on when the limit resets.</strong>
+						</div>
+						<div>
+							<h3>Retry</h3>
+							<p>
+								GitHub, the network or another service failed. That Feature waits 5 minutes and
+								tries again, then 15, while the rest of the run goes on.
+							</p>
+							<strong>You do nothing, unless the third try fails too.</strong>
+						</div>
+						<div>
+							<h3>Hand-back</h3>
+							<p>
+								The work needs a person. Nightjar labels the issue and leaves a comment that says
+								why it stopped and what to do next.
+							</p>
+							<strong>You do what the comment asks, then give the Go again.</strong>
+						</div>
+					</div>
+					<details>
+						<summary>The reasons a Feature is handed back</summary>
+						<p>
+							Each hand-back names a <b>Cause</b> from a fixed list. The Causes are grouped by what
+							you need to do.
+						</p>
+						<ul>
+							<li><b>Held for safety:</b> a Tripwire, or a secret in the branch.</li>
+							<li>
+								<b>Answer or decide:</b> a question, a Ticket too big or unclear, or something the
+								Review left for you.
+							</li>
+							<li><b>Fix the code:</b> tests still red, red CI, or a merge conflict.</li>
+							<li>
+								<b>Fix the machine:</b> setup, git or signing failed, or the computer shut down
+								mid-build.
+							</li>
+							<li><b>Cause unknown:</b> Nightjar has no record of why, so read the comment.</li>
+						</ul>
+					</details>
+					<details>
+						<summary>How it picks up where it stopped</summary>
+						<p>
+							Each commit names its Ticket in a trailer, such as <code>Factory-Ticket: #43</code>.
+							The next build reads the trailers on the branch and builds only the Tickets that are
+							missing.
+						</p>
+					</details>
+					<p class="src after">
+						Read more: <a href="../docs/the-cause/">why a build stopped</a>,
+						<a href="../docs/spending-and-waiting/">what it may spend, and when it waits</a>
+					</p>
+				</div>
+			</section>
+
+			<section class="nums band">
+				<div class="in">
+					<h2>The default limits</h2>
+					<dl>
+						<div>
+							<dt>most a Ticket may spend</dt>
+							<dd>$15</dd>
+						</div>
+						<div>
+							<dt>minutes a Ticket may run</dt>
+							<dd>60</dd>
+						</div>
+						<div>
+							<dt>fix rounds when tests are red</dt>
+							<dd>3</dd>
+						</div>
+						<div>
+							<dt>Review rounds per build</dt>
+							<dd>3</dd>
+						</div>
+						<div>
+							<dt>most a day may spend in a repo</dt>
+							<dd>$60</dd>
+						</div>
+					</dl>
+					<p class="after">
+						A repo can change the first four. The daily limit is in your own settings, so no repo
+						can raise it. <a href="../docs/limits/">Every limit</a>
+					</p>
+				</div>
+			</section>
+
+			<section class="band" id="parts">
+				<div class="in">
+					<h2>Technical architecture map</h2>
+					<p class="lead">
+						A run is one Node process on your machine. It starts Claude Code as a separate process
+						for each piece of work, and reaches your issues and your code host through two adapters.
+						You choose the two separately, so you can keep issues in Azure DevOps and code on
+						GitHub.
+					</p>
+					<div class="scroll" tabindex="0" role="region" aria-label="Technical map">
+						<svg
+							id="map"
+							viewBox="0 0 1200 868"
+							aria-label="How Nightjar's modules, processes, files and outside services connect"
+						></svg>
+					</div>
+					<p class="src hint">
+						Press a box to see what it does and where its code is. On a small screen, swipe the map
+						sideways.
+					</p>
+					<div class="panel" id="part" aria-live="polite"></div>
+					<details>
+						<summary>How you steer it from the issue: Signals</summary>
+						<p>
+							A <b>Signal</b> is a label on GitHub or a tag on Azure DevOps. To start a build, you
+							assign the Feature to yourself and add the <code>factory-go</code> label. Nightjar
+							answers with <code>agent-working</code>, <code>needs-info</code> or
+							<code>ready-for-human</code>. A repo can rename any of them.
+						</p>
+					</details>
+					<details>
+						<summary>Where a run keeps its records</summary>
+						<ul>
+							<li><b>The branch</b> holds what is built.</li>
+							<li>
+								<b><code>.factory/</code></b> in your checkout holds the decisions Nightjar made,
+								and the transcript and cost of every Session.
+							</li>
+							<li>
+								<b><code>nightjar ui</code></b> is a local web page that shows those records: what
+								is building, and what waits on you.
+							</li>
+						</ul>
+					</details>
+					<details>
+						<summary>How a repo adds its own steps</summary>
+						<p>
+							A <b>Workflow</b> adds work to the line, such as reproducing a bug first or writing a
+							changelog entry. A Workflow can’t skip your tests or loosen the sandbox.
+						</p>
+					</details>
+					<details>
+						<summary>Building more than one Feature at a time</summary>
+						<p>
+							A run has one <b>Slot</b> until you set more, and each Slot builds a Feature in a
+							worktree of its own. A Session starts only if its full cap still fits under the daily
+							limit, counting the ones already running.
+						</p>
+					</details>
+					<p class="src after">
+						Decisions:
+						<a
+							href="https://github.com/nonameolsson/nightjar/blob/main/docs/adr/0001-tracker-and-code-host-are-separate-adapters.md"
+							>separate adapters</a
+						>,
+						<a
+							href="https://github.com/nonameolsson/nightjar/blob/main/docs/adr/0002-signals-are-labels-or-tags-never-states.md"
+							>Signals</a
+						>,
+						<a
+							href="https://github.com/nonameolsson/nightjar/blob/main/docs/adr/0008-one-run-holds-several-slots.md"
+							>Slots</a
+						>. For the code:
+						<a href="https://github.com/nonameolsson/nightjar/blob/main/docs/architecture.md"
+							>the module map</a
+						>, or <a href="../docs/install/">install Nightjar</a>
+					</p>
+				</div>
+			</section>
+		</main>
+		<script>
+			{
+				const $ = (i) => document.getElementById(i),
+					ADR = 'https://github.com/nonameolsson/nightjar/blob/main/docs/adr/',
+					DOCS = '../docs/';
+				const ic = (p) =>
+					`<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+				const STATIONS = [
+					{
+						id: 'write',
+						n: 'Write',
+						w: 'you',
+						by: 'You',
+						i: '<path d="M10 6h20l8 8v28H10z"/><path d="M17 20h14M17 27h14M17 34h8"/>',
+						h: 'You write the work down and give the Go',
+						t: 'You write a spec as an issue and split it into Tickets, each with criteria anyone could check. Then you assign the issue to yourself and add the <code>factory-go</code> label. This is called giving the <b>Go</b>, and Nightjar builds nothing without it.',
+						s: 'If a Ticket has no acceptance criteria, Nightjar hands the Feature back before it spends anything.',
+						d: [
+							[
+								'What a good Ticket holds',
+								[
+									'Acceptance criteria, which the Review later answers one by one.',
+									'Links to the Tickets that must be built before it.',
+									'If it needs one, its own model and effort.'
+								]
+							],
+							[
+								'Features you didn’t write yourself',
+								[
+									'A schedule, a webhook, a dependency bot or an alert can also create Features.',
+									'You can give such a source a standing Go, so its Features build without waiting for you.'
+								]
+							]
+						],
+						l: [
+							[DOCS + 'write-a-feature/', 'write a Feature'],
+							[DOCS + 'the-go/', 'the Go']
+						]
+					},
+					{
+						id: 'take',
+						n: 'Take',
+						w: 'fac',
+						by: 'Nightjar',
+						i: '<circle cx="14" cy="10" r="5"/><circle cx="14" cy="38" r="5"/><circle cx="35" cy="17" r="5"/><path d="M14 15v18M35 22c0 8-21 4-21 11"/>',
+						h: 'Nightjar takes the Feature and sets up a workspace',
+						t: 'It picks the oldest Feature with your Go, swaps the label for <code>agent-working</code>, and checks that the Tickets can be built. Then it opens a <b>worktree</b>, a separate copy of the repo on the Feature’s own branch, and runs your setup command there.',
+						s: 'If setup fails, you get the Feature back with the Cause “Machine problem”. No agent has run yet.',
+						d: [
+							[
+								'Why setup runs here',
+								[
+									'The agent has no network, so it can’t install anything. Nightjar runs <code>npm ci</code>, or whatever your repo needs, before the agent starts.',
+									'Your own checkout is never touched.'
+								]
+							],
+							[
+								'Checking the Tickets before building',
+								[
+									'A <b>Preflight</b> is one read-only Session that asks whether the Tickets can be built at all. It is off by default.'
+								]
+							]
+						],
+						l: [
+							[DOCS + 'signals-and-the-go/', 'Signals and the Go'],
+							[
+								ADR + '0007-a-feature-never-builds-on-another-features-unmerged-branch.md',
+								'why Features never build on each other'
+							]
+						]
+					},
+					{
+						id: 'build',
+						n: 'Build',
+						w: 'agent',
+						by: 'Agent, sandboxed',
+						i: '<path d="M6 10h36v28H6z"/><path d="M13 19l6 5-6 5M24 30h10"/>',
+						h: 'The agent builds one Ticket',
+						t: 'Each Ticket gets a fresh <b>Session</b>: one run of Claude Code with nobody at the keyboard. It reads the repo, the spec and its Ticket, edits files, and runs the commands you allow. At the end it says the Ticket is built, or asks a question.',
+						s: 'If it has a question, you get a comment on the Ticket. Nightjar goes on with the Tickets that don’t depend on it.',
+						d: [
+							[
+								'When the Ticket leaves a choice open',
+								[
+									'The agent writes down what it chose as an <b>Assumption</b>. The draft lists them so you can check them first.'
+								]
+							],
+							[
+								'Why one Session per Ticket',
+								[
+									'A new Session starts from the last commit, without the earlier conversation.',
+									'If one Ticket goes wrong, the Tickets already committed are safe.'
+								]
+							],
+							[
+								'Building a hard Ticket more than once',
+								[
+									'A Ticket can ask for several <b>Takes</b>. Each is built separately, and a judge Session picks among the ones that pass.'
+								]
+							]
+						],
+						l: [
+							[DOCS + 'one-build/', 'one build, start to finish'],
+							[
+								ADR + '0027-a-judge-session-picks-among-a-tickets-green-takes.md',
+								'why Takes are judged'
+							]
+						]
+					},
+					{
+						id: 'check',
+						n: 'Check',
+						w: 'fac',
+						by: 'Nightjar',
+						i: '<path d="M8 34a17 17 0 1 1 32 0"/><path d="M24 31l8-12"/><circle cx="24" cy="32" r="2.5"/>',
+						h: 'Nightjar runs your tests itself',
+						t: 'The <b>check</b> is your repo’s own command, such as <code>npm test</code>. Nightjar runs it outside the sandbox and goes by the exit code. If it passes, Nightjar commits the Ticket. If it fails, the same Session gets the failing tests to fix, which is called a <b>fix round</b>.',
+						s: 'If the check still fails after 3 fix rounds, or a round changes nothing about the failure, you get the Ticket back.',
+						d: [
+							[
+								'When the failure isn’t the Feature’s fault',
+								[
+									'If the failing test is in a file the branch didn’t change, Nightjar runs the check once more. Green the second time means a flaky test.',
+									'Still red: it runs the check on the base branch too. If it fails there as well, the Feature isn’t blamed, and the draft says so.'
+								]
+							],
+							[
+								'When a new test passes too easily',
+								[
+									'If your repo sets a test command for it, Nightjar runs each new test against the old code. A test that passes there doesn’t show that the change works, so the agent gets one round to fix it.'
+								]
+							]
+						],
+						l: [
+							[DOCS + 'trusting-the-check/', 'is the check telling the truth?'],
+							[
+								ADR + '0029-a-check-red-only-on-the-base-passes-and-the-base-is-run-to-tell.md',
+								'why the base is checked too'
+							]
+						]
+					},
+					{
+						id: 'review',
+						n: 'Review',
+						w: 'agent',
+						by: 'Other agents, sandboxed',
+						i: '<circle cx="21" cy="21" r="13"/><path d="M31 31l11 11M15 21l5 5 8-9"/>',
+						h: 'Two fresh Sessions review the whole change',
+						t: 'Neither Session wrote the code. <b>Standards</b> compares it with your repo’s rules and never sees the spec. <b>Spec</b> compares it with the Feature and never sees the rules. Both list the issues they find, and Nightjar approves the change only when there are none.',
+						s: 'An agent fixes what it can in a <b>Review round</b>, up to 3 per build. You get the issues that need a decision.',
+						d: [
+							[
+								'Why there are two reviewers',
+								[
+									'Standards still catches a broken rule when the spec asked for a shortcut, and Spec still catches a missing behaviour when the code looks tidy.',
+									'The rules are read from the base branch, so a Feature can’t loosen its own Review.'
+								]
+							],
+							[
+								'A test for each criterion',
+								[
+									'An optional <b>Verifier</b> writes a test for each criterion without seeing the code. Nightjar runs it before and after the change. It is off by default.'
+								]
+							]
+						],
+						l: [
+							[DOCS + 'the-review/', 'the Review'],
+							[
+								ADR + '0058-the-verifier-proves-each-criterion-with-a-spec-nightjar-runs.md',
+								'why the Verifier works this way'
+							]
+						]
+					},
+					{
+						id: 'draft',
+						n: 'Draft',
+						w: 'fac',
+						by: 'Nightjar',
+						i: '<path d="M9 5h30v38H9z" stroke-dasharray="6 5"/><path d="M17 17l4 4 7-8M17 32h14"/>',
+						h: 'Nightjar pushes and opens one draft pull request',
+						t: 'Each Feature gets one draft, with a commit for each Ticket. The description starts with what you need to do, followed by the agent’s Assumptions, the Review and what the build cost.',
+						s: 'If you pushed to the branch in the meantime, Nightjar stops. It never overwrites a person’s commits.',
+						d: [
+							[
+								'Keeping the draft healthy',
+								[
+									'Nightjar can fix red CI and merge conflicts on its own drafts. Both are off by default, and both stop once you review, comment or push.'
+								]
+							],
+							[
+								'When only some Tickets were built',
+								['The draft opens with the ones that are done, and the Feature stays open.']
+							]
+						],
+						l: [
+							[DOCS + 'pull-request/', 'the pull request'],
+							[
+								ADR + '0010-a-rejected-push-means-a-person-engaged.md',
+								'why a rejected push stops the build'
+							]
+						]
+					},
+					{
+						id: 'merge',
+						n: 'Merge',
+						w: 'you',
+						by: 'You',
+						i: '<circle cx="14" cy="10" r="5"/><circle cx="14" cy="38" r="5"/><circle cx="35" cy="28" r="5"/><path d="M14 15v18M14 17c2 8 8 11 16 11"/>',
+						h: 'You read it and decide',
+						t: 'If you merge it, the Tickets close. If you want something changed, comment on the draft, then request changes or give the Go again. Nightjar answers in a <b>Feedback round</b>: one commit on the same branch, and a reply to each comment.',
+						s: 'Nightjar never merges a pull request.',
+						d: [
+							[
+								'How many times it will answer',
+								[
+									'A request for changes starts a Feedback round by itself, up to 5 per pull request. After that you have to give the Go again.'
+								]
+							]
+						],
+						l: [[DOCS + 'talk-back/', 'talk back on the draft']]
+					}
+				];
+				const STORIES = [
+					[
+						'Everything passes',
+						[
+							[
+								0,
+								'You give #42 the Go',
+								'Feature #42 is “Add a dark mode toggle”. Ticket #43 adds the dark theme and #44 adds the toggle. You add the label, leave the computer running, and go home.'
+							],
+							[
+								1,
+								'A workspace opens',
+								'Nightjar takes #42, makes a branch for it and installs the dependencies.'
+							],
+							[
+								2,
+								'Ticket #43 is built',
+								'A Session writes the dark theme and a test for it, then says it is done.'
+							],
+							[
+								3,
+								'The check is green',
+								'Nightjar runs <code>npm test</code>, sees it pass, and commits #43.'
+							],
+							[
+								2,
+								'Ticket #44 is built',
+								'A new Session starts from that commit and adds the toggle.',
+								'la'
+							],
+							[3, 'Green again', 'The branch now has two commits, one for each Ticket.'],
+							[
+								4,
+								'The Review finds nothing',
+								'Both reviewers read the whole change. Neither lists an issue, so it is approved.'
+							],
+							[
+								5,
+								'The draft opens',
+								'Nightjar pushes the branch and opens one draft pull request for #42.'
+							],
+							[
+								6,
+								'You merge it',
+								'You read it in the morning and merge. Both Tickets and the Feature close.'
+							]
+						]
+					],
+					[
+						'A test fails',
+						[
+							[
+								2,
+								'The agent says it is done',
+								'The Session for #44 has added the toggle and says the Ticket is built.'
+							],
+							[
+								3,
+								'The check is red',
+								'The toggle’s own test fails, so the Feature broke it. Nightjar commits nothing.'
+							],
+							[
+								2,
+								'A fix round',
+								'The same Session gets the failing test and its error, and corrects the code.',
+								'la'
+							],
+							[3, 'Green', 'Now Nightjar commits #44.'],
+							[
+								4,
+								'The Review finds a gap',
+								'Spec sees that no test covers whether the choice survives a reload. An agent can fix that.'
+							],
+							[2, 'A Review round', 'A Session adds the missing test.', 'lb'],
+							[
+								3,
+								'The check runs again',
+								'The new test passes, and Nightjar commits it separately.'
+							],
+							[
+								4,
+								'A second Review',
+								'Both reviewers read the whole change again, and find nothing.'
+							],
+							[
+								5,
+								'The draft opens',
+								'Its description shows both Reviews and the round between them.'
+							]
+						]
+					],
+					[
+						'The agent has a question',
+						[
+							[
+								2,
+								'#44 leaves something open',
+								'Ticket #43 is built. The Session on #44 asks: should the choice be kept per device, or per account?'
+							],
+							[
+								5,
+								'A draft with one Ticket',
+								'Nightjar posts the question on #44, marks it <code>needs-info</code>, and opens a draft that holds #43.'
+							],
+							[
+								6,
+								'You answer',
+								'You reply on #44: “Per device.” Then you swap the labels as the comment says, and give #42 the Go again.'
+							],
+							[
+								1,
+								'Nightjar takes #42 again',
+								'Nightjar reads the commits, sees that #43 is built, and skips it.',
+								'lc'
+							],
+							[2, '#44 is built', 'A new Session reads the Ticket with your answer.'],
+							[3, 'The check is green', 'Nightjar commits #44.'],
+							[
+								4,
+								'The Review reads all of it',
+								'Both Tickets are built now. The reviewers read the whole change and find nothing.'
+							],
+							[
+								5,
+								'The same draft gets #44',
+								'Nightjar pushes the new commit to the pull request that is already open.'
+							]
+						]
+					],
+					[
+						'The Claude plan runs out',
+						[
+							[
+								2,
+								'Cut off mid-Ticket',
+								'The Session on #43 reaches your Claude plan’s usage limit halfway through its work.'
+							],
+							[
+								2,
+								'The run pauses',
+								'You list no other Claude login with room, so no new work starts. The half-finished files stay where they are, and #42 is not handed back to you.'
+							],
+							[
+								2,
+								'The same Session goes on',
+								'When the limit resets, Nightjar resumes that Session where it stopped. It costs no fix round.'
+							],
+							[3, 'The check is green', 'Nightjar commits #43, and the line goes on with #44.'],
+							[5, 'The draft opens', 'The build took longer, but no work was lost.']
+						]
+					]
+				];
+				const LOOPS = [
+					['la', 'If it fails: a fix round. If it passes: the next Ticket'],
+					['lb', 'The Review found something an agent can fix: a Review round'],
+					['lc', 'You answer or ask for changes, and Nightjar goes on from the same branch']
+				];
+				const loop = (k) =>
+					`<div class="loop ${k}" id="${k}">${LOOPS.find((x) => x[0] === k)[1]}</div>`;
+				const roof = $('line').firstElementChild,
+					st = STATIONS.map(
+						(s, i) =>
+							`<button class="st ${s.w === 'agent' ? 'agent fac' : s.w}" id="s${i}" style="grid-column:${i + 1}">${ic(s.i)}<b>${s.n}</b><span>${s.by}</span></button>`
+					);
+				roof.insertAdjacentHTML('beforebegin', st[0]);
+				$('line').insertAdjacentHTML(
+					'beforeend',
+					st[1] + st[2] + st[3] + loop('la') + st[4] + loop('lb') + st[5] + st[6] + loop('lc')
+				);
+				$('tabs').innerHTML = STORIES.map((t, i) => `<button id="t${i}">${t[0]}</button>`).join('');
+				$('can').innerHTML = [
+					['Write the code', 1, 0, 1],
+					['Reach the internet', 0, 1, 1],
+					['Decide if the check is green', 0, 1, 0],
+					['Commit and push', 0, 1, 1],
+					['Change labels, comment, open the draft', 0, 1, 1],
+					['Merge', 0, 0, 1]
+				]
+					.map(
+						(r) =>
+							`<tr><th>${r[0]}</th>${r
+								.slice(1)
+								.map((v) => `<td class="${v ? 'yes' : 'no'}">${v ? 'Yes' : 'No'}</td>`)
+								.join('')}</tr>`
+					)
+					.join('');
+				let a = 0,
+					b = 0,
+					shown = -1;
+				const draw = (hash) => {
+					const t = STORIES[a][1],
+						x = t[b],
+						s = STATIONS[x[0]];
+					STATIONS.forEach((_, i) =>
+						i === x[0]
+							? $('s' + i).setAttribute('aria-current', 'step')
+							: $('s' + i).removeAttribute('aria-current')
+					);
+					LOOPS.forEach(([k]) => $(k).classList.toggle('on', x[3] === k));
+					STORIES.forEach((_, i) => $('t' + i).setAttribute('aria-pressed', i === a));
+					$('count').textContent = `Step ${b + 1} of ${t.length}, at ${s.n}`;
+					$('what').textContent = x[1];
+					$('tell').innerHTML = x[2];
+					$('back').disabled = b === 0;
+					$('next').disabled = b === t.length - 1;
+					if (shown !== x[0]) {
+						shown = x[0];
+						$('panel').innerHTML =
+							`<div class="say"><h2>${s.h}</h2><p>${s.t}</p><p class="stop">${s.s}</p></div><div>${s.d.map((d) => `<details><summary>${d[0]}</summary><ul>${d[1].map((l) => `<li>${l}</li>`).join('')}</ul></details>`).join('')}<p class="src" style="margin-top:14px">Read more: ${s.l.map((l) => `<a href="${l[0]}">${l[1]}</a>`).join(', ')}</p></div>`;
+					}
+					if (hash)
+						try {
+							history.replaceState(null, '', '#' + s.id);
+						} catch {}
+				};
+				const to = (i) => {
+					let k = STORIES[a][1].findIndex((x) => x[0] === i);
+					if (k < 0) {
+						a = 0;
+						k = STORIES[0][1].findIndex((x) => x[0] === i);
+					}
+					b = k;
+					draw(true);
+				};
+				STATIONS.forEach((_, i) => $('s' + i).addEventListener('click', () => to(i)));
+				STORIES.forEach((_, i) =>
+					$('t' + i).addEventListener('click', () => {
+						a = i;
+						b = 0;
+						draw(true);
+					})
+				);
+				$('back').addEventListener('click', () => {
+					b--;
+					draw(true);
+					if (b === 0) $('next').focus();
+				});
+				$('next').addEventListener('click', () => {
+					b++;
+					draw(true);
+					if (b === STORIES[a][1].length - 1) $('back').focus();
+				});
+				const CODE = 'https://github.com/nonameolsson/nightjar/blob/main/',
+					WIDE = 170;
+				const PARTS = [
+					[
+						'ts',
+						280,
+						20,
+						'o',
+						'Tracker service',
+						'GitHub or Azure DevOps',
+						'Where the Features and Tickets are written: GitHub Issues or Azure DevOps Boards. Nightjar reads specs and trusted comments here, and writes labels, comments and one Status note.',
+						[]
+					],
+					[
+						'cs',
+						510,
+						20,
+						'o',
+						'Code host service',
+						'GitHub or Azure Repos',
+						'Where the branch and the draft pull request end up. Your CI runs here too, and Nightjar can read its results.',
+						[]
+					],
+					[
+						'ai',
+						1000,
+						20,
+						'o',
+						'Claude API',
+						'your own Claude plan',
+						'The model behind Claude Code. Sessions use your own Claude login, so they count against your plan’s usage limits.',
+						[]
+					],
+					[
+						'ta',
+						280,
+						180,
+						'',
+						'Tracker adapter',
+						'src/github, src/azure-devops',
+						'Turns the vendor’s labels or tags into Signals, and its issues into Features and Tickets. The rest of the code uses only the <code>Tracker</code> interface. You can load your own module instead, and a contract suite tests that it behaves like the built-in ones.',
+						[
+							'src/tracker.ts',
+							'src/github/tracker.ts',
+							'src/azure-devops/tracker.ts',
+							'src/adapter-module.ts'
+						]
+					],
+					[
+						'ca',
+						510,
+						180,
+						'',
+						'Code host adapter',
+						'src/github, src/azure-devops',
+						'Pushes the branch, opens and updates the draft, and reads review comments and CI results. A push that finds a person’s commits stops. The rest of the code uses only the <code>CodeHost</code> interface.',
+						['src/code-host.ts', 'src/github/code-host.ts', 'src/azure-devops/code-host.ts']
+					],
+					[
+						'li',
+						740,
+						180,
+						'',
+						'Spend and limits',
+						'spend.ts, limit.ts',
+						'Reserves a Session’s full cap before it starts, so two Sessions never spend the same dollars. It also reads Claude’s usage limits, moves work to your next Claude login when one is at its limit, and decides when the run pauses.',
+						[
+							'src/spend.ts',
+							'src/session-cap.ts',
+							'src/limit.ts',
+							'src/reserve.ts',
+							'src/pool-session.ts',
+							'src/login-moves.ts'
+						]
+					],
+					[
+						'cl',
+						50,
+						320,
+						'',
+						'Command line',
+						'cli.ts, main.ts',
+						'Reads the arguments and config, checks the machine, builds the two adapters and starts the run. <code>--once</code> builds what is waiting, and <code>--watch</code> keeps going.',
+						['src/cli.ts', 'src/main.ts', 'src/checks.ts']
+					],
+					[
+						'qu',
+						280,
+						320,
+						'',
+						'Queue and Slots',
+						'queue.ts',
+						'Finds the Features that are assigned to you and have the Go, oldest first, and puts them in the free Slots. Under <code>--watch</code> it also goes back to Nightjar’s own drafts, to fix conflicts or red CI if you turned that on. A lock file keeps it to one building run per person on a machine.',
+						['src/queue.ts', 'src/run-lock.ts', 'src/merges.ts']
+					],
+					[
+						'bu',
+						510,
+						320,
+						'',
+						'Build loop',
+						'build.ts',
+						'Takes one Feature from the Go to a draft: each Ticket, the Workflow’s Steps, the Review and its rounds, then the push. It decides what runs next and why a build stops. It calls no vendor directly.',
+						['src/build.ts', 'src/claim.ts', 'src/plan.ts', 'src/workflow.ts', 'src/cause.ts']
+					],
+					[
+						'se',
+						740,
+						320,
+						'',
+						'Session runner',
+						'coding-agent.ts, session.ts',
+						'Every Session starts here. It puts together the prompt, the answer schema, the tools and the sandbox settings, starts <code>claude -p</code>, and reads what it prints. After a passing fault, such as an overloaded model, it tries again.',
+						[
+							'src/session-runner.ts',
+							'src/coding-agent.ts',
+							'src/settings.ts',
+							'src/prompt.ts',
+							'src/session.ts'
+						]
+					],
+					[
+						'co',
+						50,
+						460,
+						'',
+						'Config',
+						'config.ts, person-config.ts',
+						'Checks <code>factory.json</code> against its schema and reads your own settings beside it. The daily limit is only accepted from your own file.',
+						['src/config.ts', 'src/person-config.ts']
+					],
+					[
+						're',
+						280,
+						460,
+						'',
+						'Records',
+						'logbook.ts, ledger.ts',
+						'Writes each decision to the Logbook, each Session’s cost to the ledger, and the current state to <code>status.json</code>.',
+						['src/logbook.ts', 'src/ledger.ts', 'src/status.ts']
+					],
+					[
+						'gi',
+						510,
+						460,
+						'',
+						'Git worktree',
+						'worktree.ts',
+						'Creates the Feature’s worktree and makes every commit, with trailers that say which Ticket or round it holds. Sessions can’t commit.',
+						['src/worktree.ts', 'src/git.ts']
+					],
+					[
+						'ch',
+						740,
+						460,
+						'',
+						'Check',
+						'check.ts, fix-rounds.ts',
+						'Runs your repo’s own commands outside the sandbox: the check, the quick check and the Proof runs. It works out which failures belong to the Feature, by running the check on the base branch when it needs to.',
+						['src/check.ts', 'src/gate.ts', 'src/fix-rounds.ts', 'src/base-run.ts', 'src/proof.ts']
+					],
+					[
+						'cc',
+						1000,
+						320,
+						'a',
+						'Claude Code',
+						'one process per Session',
+						'A separate <code>claude -p</code> process for each Ticket, fix round, reviewer or Step. Its commands have no network, and it can’t commit, push or read your credentials. It ends with a structured answer that the Session runner checks.',
+						[
+							'src/settings.ts',
+							'docs/adr/' + '0005-every-session-runs-in-the-sandbox-with-no-network.md'
+						]
+					],
+					[
+						'fc',
+						50,
+						630,
+						'o',
+						'Config files',
+						'factory.json, config.json',
+						'<code>factory.json</code> is in the repo and shared by the team. <code>~/.config/nightjar/config.json</code> is yours, and holds the daily limit among other things.',
+						['schema/factory.schema.json']
+					],
+					[
+						'fd',
+						280,
+						630,
+						'o',
+						'.factory/',
+						'in your checkout',
+						'Holds <code>logbook/</code> (decisions), <code>runs.jsonl</code> (costs), <code>logs/</code> (transcripts) and <code>status.json</code> (what is running now).',
+						['docs/articles/factory-folder.md']
+					],
+					[
+						'wt',
+						510,
+						630,
+						'o',
+						'Feature’s worktree',
+						'~/.nightjar/worktrees/',
+						'A copy of the repo on the Feature’s branch. Sessions edit it, your check runs in it, and Nightjar commits it. The trailers on its commits tell a later build what is done.',
+						['src/worktree.ts']
+					],
+					[
+						'ik',
+						50,
+						778,
+						'',
+						'nightjar intake',
+						'its own process',
+						'An optional process that listens for webhooks, schedules, dependency bots and alerts, and creates Features on the Tracker. It never builds.',
+						['src/intake.ts', 'src/template.ts']
+					],
+					[
+						'ui',
+						280,
+						778,
+						'',
+						'nightjar ui',
+						'its own process',
+						'A local web server that draws its page from <code>.factory/</code>, the Tracker and the Code host. You can give the Go or answer a question from it, and it passes a Stop to the run through a file.',
+						['src/ui.ts', 'src/status-reader.ts', 'src/builds.ts', 'src/standing.ts']
+					],
+					[
+						'br',
+						510,
+						778,
+						'o',
+						'Your browser',
+						'127.0.0.1:4545',
+						'Shows the page. The server pushes each change to it, so you don’t need to reload.',
+						['src/browser/']
+					]
+				];
+				// from, to, path, label, label x, label y, anchor, two-way
+				const LINKS = [
+					['ts', 'ta', 'M365 82V180', 'issues, labels, comments', 373, 112, 'start', 1],
+					['cs', 'ca', 'M595 82V180', 'push, draft, reviews', 603, 112, 'start', 1],
+					['ai', 'cc', 'M1150 82V320', 'the model', 1142, 112, 'end', 1],
+					['ta', 'qu', 'M340 242V320', 'Features with the Go', 332, 285, 'end'],
+					['ta', 'bu', 'M400 242V270H560V320', 'Tickets, Signals', 408, 263, 'start', 1],
+					['ca', 'bu', 'M610 242V320', 'branch, feedback', 618, 300, 'start', 1],
+					['li', 'se', 'M825 242V320', 'may it start?', 833, 285, 'start', 1],
+					['cl', 'qu', 'M220 351H280', 'starts', 250, 343, 'middle'],
+					['qu', 'bu', 'M450 351H510', 'Feature', 480, 343, 'middle'],
+					['bu', 'se', 'M680 351H740', 'Session', 710, 343, 'middle', 1],
+					['se', 'cc', 'M910 351H1000', 'spawns', 949, 343, 'middle', 1],
+					['co', 'cl', 'M135 460V382', 'settings', 143, 425, 'start'],
+					['bu', 're', 'M530 382V415H365V460', 'decisions, costs', 373, 408, 'start'],
+					['bu', 'gi', 'M595 382V460', 'commit', 603, 440, 'start'],
+					['bu', 'ch', 'M660 382V415H825V460', 'run the check', 833, 440, 'start', 1],
+					['fc', 'co', 'M135 630V522', 'read', 143, 580, 'start'],
+					['re', 'fd', 'M365 522V630', 'write', 373, 580, 'start'],
+					['gi', 'wt', 'M595 522V630', 'create, commit', 603, 580, 'start'],
+					['ch', 'wt', 'M825 522V650H680', 'runs in', 752, 642, 'middle'],
+					['cc', 'wt', 'M1085 382V674H680', 'edits files here only', 1077, 666, 'end'],
+					['fd', 'ui', 'M365 692V778', 'read', 373, 760, 'start'],
+					['ui', 'br', 'M450 809H510', 'live', 480, 801, 'middle', 1],
+					['ik', 'ts', 'M50 809H16V51H280', 'creates Features', 30, 43, 'start']
+				];
+				const zone = (x, y, w, h, t, f, d) =>
+					`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="${f}" stroke="currentColor" stroke-opacity=".45" ${d ? 'stroke-dasharray="7 6"' : ''}/><text class="z" x="${x + (d ? 26 : 14)}" y="${y + 22}">${t}</text>`;
+				$('map').innerHTML =
+					`<defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" style="fill:context-stroke;stroke:none;opacity:1"/></marker></defs>
+<g>${zone(4, 124, 1192, 740, 'Your machine', 'none', 1)}${zone(34, 154, 892, 384, 'A run: one Node process', 'light-dark(#e6e8fb,#26103a)')}${zone(972, 282, 220, 130, 'Sandboxed Session', 'light-dark(#f9dbe1,#4a1428)')}${zone(34, 600, 662, 108, 'On disk', 'light-dark(#fbf0d3,#33220f)')}</g>
+${LINKS.map((e, i) => `<g class="e" id="e${i}"><path d="${e[2]}" marker-end="url(#ah)" ${e[7] ? 'marker-start="url(#ah)"' : ''}/></g>`).join('')}
+${LINKS.map((e, i) => `<g class="e" id="l${i}"><text x="${e[4]}" y="${e[5]}" text-anchor="${e[6]}">${e[3]}</text></g>`).join('')}
+${PARTS.map((n) => `<g class="n ${n[3]}" id="n-${n[0]}" role="button" tabindex="0" aria-label="${n[4]}"><rect x="${n[1]}" y="${n[2]}" width="${WIDE}" height="62" rx="6"/><text class="t" x="${n[1] + WIDE / 2}" y="${n[2] + 27}" text-anchor="middle">${n[4]}</text><text x="${n[1] + WIDE / 2}" y="${n[2] + 47}" text-anchor="middle" font-size="12">${n[5]}</text></g>`).join('')}`;
+				const name = (k) => PARTS.find((n) => n[0] === k)[4];
+				const pick = (k) => {
+					const n = PARTS.find((n) => n[0] === k);
+					PARTS.forEach((m) => {
+						$('n-' + m[0]).classList.toggle('on', m === n);
+						$('n-' + m[0]).setAttribute('aria-pressed', m === n);
+					});
+					LINKS.forEach((e, i) => {
+						const on = e[0] === k || e[1] === k;
+						$('e' + i).classList.toggle('on', on);
+						$('l' + i).classList.toggle('on', on);
+					});
+					const near = LINKS.filter((e) => e[0] === k || e[1] === k)
+						.map((e) => `<li><b>${name(e[0] === k ? e[1] : e[0])}:</b> ${e[3]}</li>`)
+						.join('');
+					$('part').innerHTML =
+						`<div class="say"><h3>${n[4]}</h3><p>${n[6]}</p>${n[7].length ? `<p class="src">${n[7].map((f) => `<a href="${CODE + f}"><code>${f}</code></a>`).join(', ')}</p>` : ''}</div><div class="say"><h3>Connects to</h3><ul>${near}</ul></div>`;
+				};
+				PARTS.forEach((n) => {
+					const g = $('n-' + n[0]);
+					g.addEventListener('click', () => pick(n[0]));
+					g.addEventListener('keydown', (e) => {
+						if (e.key === 'Enter' || e.key === ' ') {
+							e.preventDefault();
+							pick(n[0]);
+						}
+					});
+				});
+				pick('bu');
+				const read = () => {
+					const i = STATIONS.findIndex((s) => '#' + s.id === location.hash);
+					if (i >= 0) to(i);
+				};
+				addEventListener('hashchange', read);
+				draw();
+				read();
+			}
+		</script>
+	</body>
+</html>

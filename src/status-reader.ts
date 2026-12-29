@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
 import { buildCost, type BuildCost, type Stage } from './build-cost.js';
 import { aliveOf, foldEvery, latestBuilds, type FoldedBuild, type LatestBuild } from './builds.js';
+import { conflictWork, latestPullBuilds, type ConflictWork } from './conflict-work.js';
 import {
 	buildStages,
 	neverRun,
@@ -26,7 +27,7 @@ import {
 } from './ledger.js';
 import type { Env } from './git.js';
 import { lastWeek, type Week, type WeekSource } from './last-week.js';
-import { readLoginPause, readerPausePath, type LoginPause } from './login-pause.js';
+import { pauseHeld, poolStates, type LoginPause, type PoolLoginState } from './login-pause.js';
 import { everyLogbook } from './logbook-reader.js';
 import { retryingOf, type Retrying } from './passing-retry.js';
 import { stepsEndedIn, type StepEnded } from './step-standing.js';
@@ -85,6 +86,8 @@ export interface FactoryView {
 	readonly completed: readonly Completed[];
 	// how each Feature's latest Build stands by the fold (src/builds.ts), from its Logbook, the ledger and the Slots; with `completed` it gives the Feature's History. Absent in a hand-made view
 	readonly latest?: ReadonlyMap<ItemId, LatestBuild>;
+	// the Conflict work of each Feature's latest pull request (src/conflict-work.ts); a Feature no Conflict fix ran on is left out. Absent in a hand-made view
+	readonly conflicts?: ReadonlyMap<ItemId, ConflictWork>;
 	// the draft pull requests each Feature's Logbook says its builds opened, which with `completed` give the draft it holds; absent in a hand-made view
 	readonly drafts?: ReadonlyMap<ItemId, readonly Draft[]>;
 	// the Features whose latest Build on this machine was never let go, and that no live process holds (docs/adr/0024): each with that Build, whose `pushed` is left false, as the page does not look at the branch. The Tracker says which of them are Stranded (`strandedOf`); absent when there is none, and in a hand-made view
@@ -105,8 +108,10 @@ export interface FactoryView {
 	readonly week?: Week;
 	// the median duration of a recorded Ticket build; null with none recorded; absent in a hand-made view
 	readonly medianTicketMs?: number | null;
-	// the Pause the Claude login holds (docs/adr/0019), read whether or not a run is going and shared by every repo on the login; absent when there is none or it has reset
+	// the Pause the Claude login holds (docs/adr/0019), of the login a run that is going uses, else the person's own, and shared by every repo on the login; absent when there is none, it has reset, or a run is going that it does not hold (docs/adr/0075). On a Login pool it is the whole pool's, absent while one of its logins is free or may spend paid overage (docs/adr/0076)
 	readonly loginPause?: LoginPause;
+	// each login of the Login pool and what it is now, of the run that is going, else of the person's `profiles`; absent with no pool of several
+	readonly pool?: readonly PoolLoginState[];
 }
 
 export interface ReadOptions {
@@ -114,7 +119,7 @@ export interface ReadOptions {
 	// how many lines of the session to keep
 	readonly tail?: number;
 	readonly now?: () => Date;
-	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read; the process's own by default
+	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read, as the person's `profile` setting then picks; the process's own by default. A run that is going names its own login in status.json, which is read instead.
 	readonly env?: Env;
 }
 
@@ -250,6 +255,16 @@ export function endedFeatures(root: string): ItemId[] {
 		.map(([feature]) => feature);
 }
 
+const conflictsOf = (
+	folded: ReadonlyMap<ItemId, readonly FoldedBuild[]>
+): Map<ItemId, ConflictWork> =>
+	new Map(
+		[...folded].flatMap(([feature, builds]) => {
+			const work = conflictWork(latestPullBuilds(builds));
+			return work === null ? [] : [[feature, work] as const];
+		})
+	);
+
 // What a view shows, read from the repo root's .factory/ and nothing else.
 export function readFactory(root: string, options: ReadOptions = {}): FactoryView {
 	const status = readStatus(statusPath(root));
@@ -288,10 +303,15 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	// the oldest build's, which an older reader follows
 	const oldest = builds[0];
 	const stoppedByPreflight = preflightStopped(spent, done, never);
-	const loginPause = readLoginPause(readerPausePath(options.env ?? process.env), now);
 	const unended = unendedIn(books, spent, status, alive);
 	const stopped = status !== null && !alive(status.pid);
+	const going = status !== null && !stopped && status.doing.kind !== 'off';
+	// a run that is going may be on another login than the person's own, as with --profile, and only a Pause that holds that run says anything of it
+	const env = options.env ?? process.env;
+	const loginPause = pauseHeld(status, going, env, now);
+	const pool = poolStates(status, going, env, now);
 	const folded = foldedOf(books, spent, status, stopped);
+	const conflicts = conflictsOf(folded);
 	const retrying = new Map<ItemId, Retrying>();
 	for (const [feature, entries] of books) {
 		const waits = retryingOf(entries, now);
@@ -301,9 +321,11 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 		status,
 		builds,
 		...(loginPause === null ? {} : { loginPause }),
+		...(pool.length === 0 ? {} : { pool }),
 		...(retrying.size === 0 ? {} : { retrying }),
 		...(stoppedByPreflight.size === 0 ? {} : { preflightStopped: stoppedByPreflight }),
 		latest: latestBuilds(folded),
+		...(conflicts.size === 0 ? {} : { conflicts }),
 		drafts: new Map([...books].map(([feature, entries]) => [feature, draftsOf(entries)])),
 		...(unended.size === 0 ? {} : { unended }),
 		featureCostUsd: oldest?.costUsd ?? 0,

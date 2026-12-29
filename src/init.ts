@@ -57,6 +57,7 @@ import {
 import { failures, printLines } from './doctor.js';
 import { firstFeature, sentenceProblem, shownFeature, suggestedSentence } from './first-feature.js';
 import { run, type Env } from './git.js';
+import { neverFails } from './guardrails.js';
 import { repoFromRemote, type GhRunner } from './github/api.js';
 import { appSetting } from './person-config.js';
 import { heldRun } from './run-lock.js';
@@ -533,9 +534,9 @@ function checkProblem(text: string): string | null {
 	return null;
 }
 
-// `true` and `:` always exit zero; the warning is printed, and the command is still taken.
+// The warning is printed, and the command is still taken.
 function warnIfNeverFails(command: string): void {
-	if (command === 'true' || command === ':')
+	if (neverFails(command))
 		say(`warning: \`${command}\` can never fail, so nothing will verify the work`);
 }
 
@@ -549,7 +550,7 @@ const SETUP_HELP: Help = {
 	]
 };
 
-// The setup command: --setup, else the install the lockfile names, else none; asked only where the flag or a lockfile gives a reason to, so a repo with no install is not asked.
+// The setup command: --setup, else the installs the repo's files name, else none; asked only where the flag or those files give a reason to, so a repo with no install is not asked.
 async function askSetup(o: InitOptions): Promise<string | undefined> {
 	const found = detectSetup(o.root);
 	if (!o.flags.has('setup') && found === undefined) return undefined;
@@ -1172,7 +1173,7 @@ async function settleAtTerminal(
 
 // what a dry run says of the tour's skills offer
 const SKILLS_OFFER_DRY =
-	'the tour would offer to copy the skills nightjar-setup, nightjar-feature and nightjar-diagnose into .claude/skills, keeping one that is there already';
+	'the tour would offer to copy the skills nightjar-setup, nightjar-feature, nightjar-diagnose and nightjar-today into .claude/skills, keeping one that is there already';
 
 // What this run would do without --dry-run, each answer taken as --yes takes it: nothing is asked, written or created. `known` is the pair whose logins were checked.
 async function showDryRun(
@@ -1242,7 +1243,7 @@ const SKILLS_QUESTION = 'Copy the Nightjar skills into .claude/skills?';
 // The tour's offer of the skills that let an agent write Features: asked once of a person at a terminal, and on a yes copied as `--skills` copies them; a no changes nothing.
 async function offerSkills(root: string, prompter: Prompter): Promise<void> {
 	prompter.note(
-		'The skills nightjar-setup, nightjar-feature and nightjar-diagnose teach your Coding agent to set up Nightjar, to write Features and to diagnose a stuck one. A skill already in .claude/skills is kept as it is.'
+		'The skills nightjar-setup, nightjar-feature, nightjar-diagnose and nightjar-today teach your Coding agent to set up Nightjar, to write Features, to diagnose a stuck one and to go through what waits on you. A skill already in .claude/skills is kept as it is.'
 	);
 	if (orCancel(await prompter.confirm(SKILLS_QUESTION, true), SKILLS_QUESTION)) copySkills(root);
 	else say('left .claude/skills as it is; `nightjar init --skills` copies the skills later');
@@ -1624,14 +1625,14 @@ export const INIT_USAGE = `usage: nightjar init [--yes] [--dry-run] [--no-tour] 
                      [--code-host TYPE] [--code-host-repo R] [--code-host-organization O]
                      [--code-host-project P] [--code-host-path PATH]
 
-  --skills   copy the nightjar plugin's skills into .claude/skills as nightjar-setup, nightjar-feature and nightjar-diagnose, and stop
+  --skills   copy the nightjar plugin's skills into .claude/skills as nightjar-setup, nightjar-feature, nightjar-diagnose and nightjar-today, and stop
   --yes, -y  take every default and ask nothing; a value with no default must be given by its flag
   --dry-run  check the machine, show what init would write and create, taking each answer as --yes does,
              and name each value that lacks a flag; asks, writes and creates nothing
   --no-tour  stop once factory.json and .gitignore are written, with the recap of how to go on,
              making no first Feature
   a flag sets its answer and skips its question; --allowed-commands is comma separated, or none;
-  --setup is the install a new worktree needs, such as npm ci; init offers the one the lockfile names;
+  --setup is the install a new worktree needs, such as npm ci; init offers what your files name;
   --quick-check is a fast typecheck or lint run before the check, a formatter first if you like; init offers
   the repo's typecheck and lint scripts, after its format script where it has a format check too`;
 

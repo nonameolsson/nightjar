@@ -400,6 +400,15 @@ describe('nightjar explore', () => {
 		expect(said.at(-1)).toBe('#42: cause found, written up on #42');
 	});
 
+	it('records on the ledger line what the Session ran under', async () => {
+		const fingerprint = { model: 'opus', effort: 'high', nightjar: '1.0.0' };
+		const { run, spend } = exploring(ready(), explored(), {
+			fingerprint: () => Promise.resolve(fingerprint)
+		});
+		expect(await run()).toBe(0);
+		expect(spend.entries()[0]?.fingerprint).toEqual(fingerprint);
+	});
+
 	it('says what was ruled out when the cause is not found', async () => {
 		const tracker = ready();
 		const { run, spend } = exploring(tracker, explored(NOT_FOUND));
@@ -453,6 +462,43 @@ describe('nightjar explore', () => {
 		}
 	);
 
+	it('starts again, once, in a new Session when its own could not be resumed on another login of the Login pool', async () => {
+		const lost = (sessionId: string): ExploreOutcome => ({
+			kind: 'failed',
+			why: 'No conversation found',
+			failure: 'lasting',
+			notResumed: true,
+			sessionId,
+			costUsd: 0.5
+		});
+		for (const times of [1, 2]) {
+			const tracker = ready();
+			const asked: ExploreRequest[] = [];
+			let ids = 0;
+			const { run, spend, scratches } = exploring(tracker, explored(), {
+				newId: () => `s-${String((ids += 1))}`,
+				agent: {
+					explore: (req) => {
+						asked.push(req);
+						return Promise.resolve(
+							asked.length <= times
+								? lost(req.sessionId)
+								: { ...explored(), sessionId: req.sessionId }
+						);
+					}
+				}
+			});
+			expect(await run()).toBe(times === 1 ? 0 : 1);
+			expect(asked.map((r) => [r.sessionId, r.budgetUsd])).toEqual([
+				['s-1', 3],
+				['s-2', 2.5]
+			]);
+			expect(spend.entries().map((e) => e.session)).toEqual(['s-1', 's-2']);
+			expect(tracker.said('42')).toHaveLength(1);
+			expect(scratches).toHaveLength(1);
+		}
+	});
+
 	it('pauses on the daily limit until the next local midnight, and names the limit, so --watch goes on once a raised one leaves room (docs/adr/0067)', async () => {
 		// noon on the machine's own clock, so the next midnight is the 2nd's in any time zone
 		const noon = new Date(2026, 11, 1, 12);
@@ -501,6 +547,26 @@ describe('nightjar explore', () => {
 		]);
 		expect(spend.entries()[0]?.outcome).toBe("paused: the plan's usage limit was reached");
 		expect(scratches[0]?.removed).toBe(true);
+	});
+
+	it('after a Session whose login failed, says so to a `--watch` run, and keeps the explore Signal for the next run', async () => {
+		const tracker = ready();
+		const { errors, deps } = exploring(tracker, {
+			kind: 'paused',
+			why: 'the login failed',
+			signedOut: true,
+			sessionId: 's-explore',
+			costUsd: 0
+		});
+		expect(await exploreIssue(deps, '42')).toEqual({
+			code: 1,
+			paused: 'the login failed',
+			signedOut: true
+		});
+		expect(tracker.signalsOf('42')).toEqual(['explore']);
+		expect(errors).toEqual([
+			'#42: the Exploration paused: the login failed. The explore Signal stays on, so it is explored again by the next run.'
+		]);
 	});
 
 	it('says why when setup fails, starting no Session, and takes both Signals off', async () => {

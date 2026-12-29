@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+	DRAWINGS,
+	DRAWINGS_URL,
 	PICTURES,
 	PICTURES_URL,
 	VIEWPORT,
+	drawingAt,
 	pictureAt,
 	pictureFiles,
 	type Picture
@@ -30,12 +33,24 @@ describe('pictureAt', () => {
 	});
 });
 
+describe('drawingAt', () => {
+	it('finds a listed drawing, says why another name is none, and leaves other addresses alone', () => {
+		expect(drawingAt(`${DRAWINGS_URL}one-build.svg`)).toEqual({ picture: DRAWINGS[0] });
+		expect(drawingAt(`${DRAWINGS_URL}gone.svg`)).toEqual({
+			unlisted:
+				'a drawing gone.svg that src/handbook/pictures.ts does not list: name one of one-build.svg'
+		});
+		expect(drawingAt(`${PICTURES_URL}board.png`)).toBeNull();
+	});
+});
+
 describe('PICTURES', () => {
 	it('shoots the Summary where a Logbook page opens on it, and the map by its tab’s address', () => {
 		const route = (name: string) => PICTURES.find((p) => p.name === name)?.route;
 		expect(route('summary')).toBe('/features/294');
 		expect(route('review-round')).toBe('/features/272#map');
 		expect(route('conflict-fix')).toBe('/features/272#map');
+		expect(route('to-settle')).toBe('/features/264#settle');
 	});
 
 	it('shoots the Summary at a desktop’s width and at a phone’s, of the same Feature', () => {

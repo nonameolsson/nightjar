@@ -23,6 +23,7 @@ import type { Entry } from '../src/spend.js';
 import { promptLine } from '../src/session.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { pauseWords } from '../src/limit.js';
+import { fileLoginPauses } from '../src/login-pause.js';
 import { writeRetroRecord } from '../src/retro-record.js';
 import { writeSurveyFile } from '../src/survey-file.js';
 import type { SurveyCandidate } from '../src/prompt.js';
@@ -226,6 +227,13 @@ const models = (costUsd: number) => [
 		costUsd: costUsd * 0.1
 	}
 ];
+// the setup a line says it ran under: CLAUDE.md changed an hour ago, so the Measures have a change to list
+const under = (minutes: number): Entry['fingerprint'] => ({
+	model: 'default',
+	effort: 'medium',
+	guidance: { 'CLAUDE.md': minutes > 60 ? 'a1' : 'b2' },
+	nightjar: '0.0.0'
+});
 // a Session's ledger line; `recorded` lines name their models, as a line written since #337 does
 const session = (
 	feature: string,
@@ -235,7 +243,7 @@ const session = (
 	recorded = true
 ) =>
 	record(ledger, {
-		...(recorded ? { models: models(costUsd) } : {}),
+		...(recorded ? { models: models(costUsd), fingerprint: under(minutes) } : {}),
 		at: ago(minutes),
 		repo: 'o/app',
 		feature,
@@ -266,6 +274,7 @@ const ran = (
 		models: models(costUsd),
 		// a review runs on Claude Code's default effort, the rest on the one factory.json names
 		effort: step === 'review' ? 'default' : 'medium',
+		fingerprint: under(minutes),
 		at: ago(minutes),
 		repo: 'o/app',
 		feature,
@@ -550,6 +559,14 @@ note(56, { kind: 'signal', signal: 'working', on: true });
 note(55, { kind: 'setup', command: 'npm ci', ok: true });
 note(55, { kind: 'ticketStarted', ticket: '1' });
 note(50, {
+	kind: 'check',
+	run: 'work',
+	end: 'red',
+	durationMs: 74_000,
+	ticket: '1',
+	session: 's-270-1'
+});
+note(50, {
 	kind: 'checkRed',
 	report: 'src/filters.ts:12:3 error  owner is possibly undefined\n1 problem',
 	round: 1,
@@ -725,6 +742,29 @@ entry('264', 65, {
 	title: 'Sign in through the company <IdP>',
 	ticket: '1'
 });
+// a check with a flake: red, then green when it ran again
+entry('264', 62, {
+	kind: 'check',
+	run: 'work',
+	end: 'red',
+	durationMs: 81_000,
+	ticket: '1',
+	session: 's-264-1'
+});
+entry('264', 61, {
+	kind: 'check',
+	run: 'flakeRerun',
+	end: 'green',
+	durationMs: 78_000,
+	ticket: '1',
+	session: 's-264-1'
+});
+entry('264', 61, {
+	kind: 'flaky',
+	tests: ['src/sso/login.spec.ts > login > waits for the provider'],
+	ticket: '1',
+	session: 's-264-1'
+});
 entry('264', 60, { kind: 'ticketBuilt', commit: 'e21a5c4', ticket: '1' });
 entry('264', 57, {
 	kind: 'review',
@@ -734,6 +774,21 @@ entry('264', 57, {
 		{ file: 'src/sso/callback.ts', line: 22, problem: 'state is not checked against the session' }
 	],
 	session: 's-264-r1'
+});
+// the Review round's check, and one skipped after a Session that changed no file since
+entry('264', 50, {
+	kind: 'check',
+	run: 'work',
+	end: 'green',
+	durationMs: 80_000,
+	session: 's-264-rr'
+});
+entry('264', 49, {
+	kind: 'check',
+	run: 'work',
+	end: 'green',
+	skipped: 'no file changed since it last passed',
+	session: 's-264-rr'
 });
 entry('264', 45, {
 	kind: 'review',
@@ -1283,6 +1338,8 @@ const file = new StatusFile({
 	pid: scenario === 'stopped' ? 2 ** 22 : process.pid,
 	dailyUsd: 8,
 	watching: scenario === 'idle' || settings !== null,
+	trackerAccount: { name: 'ann', id: '583231' },
+	claudeAccount: { kind: 'known', email: 'ann@work.example', organization: 'Acme' },
 	...(settings === null ? {} : { factoryAtStart: settings.factoryAtStart }),
 	// the default scenario's run was started with a flag over the mock config.json's `parallel`, so Settings says so beside Slots
 	...(scenario === 'building' ? { flags: { parallel: 3 } } : {})
@@ -1970,6 +2027,29 @@ if (
 					{ id: '4', title: 'Share links', state: 'waiting', why: 'waits for #3' }
 				]
 	});
+	// the default scenario's run is on a Login pool: the first login is paused on the five-hour limit, so the Session is on the next
+	if (scenario === 'building') {
+		const paths = (name: string) => [join(root, name, 'nightjar-pause.json')];
+		const [work, home] = [paths('login-work'), paths('login-default')];
+		const held = { limit: 'usage', window: 'fiveHour', until: ago(-95) } as const;
+		for (const path of work)
+			fileLoginPauses(path).write({ ...held, fill: null, reset: held.until, at: ago(9) }, now);
+		file.poolRead([
+			{
+				name: 'work',
+				paths: work,
+				account: { kind: 'known', email: 'ann@work.example', organization: 'Acme' },
+				pause: held
+			},
+			{
+				name: 'default',
+				paths: home,
+				account: { kind: 'known', email: 'ann@home.example', organization: null },
+				pause: null
+			}
+		]);
+		file.sessionOn('272', 'dev', 'default');
+	}
 	if (scenario === 'two-builds') {
 		// the second Slot's build, newer than the first, with its own Session
 		log('dev-2', [
@@ -2071,6 +2151,22 @@ if (
 		work: { feature: '275', ticket: '277', kept: true }
 	} as const;
 	file.doing({ kind: 'paused', why: pauseWords(pause, now), until: pause.reset, ...pause });
+	// whose limit it is, with one account to go on with and one that is Paused too
+	file.pausedOn({
+		account: { kind: 'known', email: 'ann@work.example', organization: 'Acme' },
+		profiles: [
+			{
+				name: 'personal',
+				account: { kind: 'known', email: 'ann@home.example', organization: null },
+				pausedUntil: null
+			},
+			{
+				name: 'side',
+				account: { kind: 'known', email: 'ann@side.example', organization: null },
+				pausedUntil: ago(-26 * 60)
+			}
+		]
+	});
 	file.limitRead({
 		window: 'weekly',
 		fill: 82,
@@ -2805,6 +2901,7 @@ writeFileSync(
 		app: { id: 123456, keyFile: '/home/ann/.config/nightjar/app.pem' },
 		dailyUsd: 25,
 		parallel: 2,
+		profiles: ['work', 'default'],
 		usageReserve: 20
 	})
 );
@@ -2857,6 +2954,10 @@ const ui = await startUi({
 						answer: (_pull: unknown, _question: string, body: string) =>
 							slowly(1000).then(() => {
 								console.log(`posted on the pull request: ${body}`);
+							}),
+						comment: (_pull: unknown, body: string) =>
+							slowly(1000).then(() => {
+								console.log(`commented on the pull request: ${body}`);
 							})
 					})
 			}

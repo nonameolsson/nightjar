@@ -4,13 +4,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import type { IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HTMLElement, HTMLInputElement, Window } from 'happy-dom';
+import { HTMLElement, HTMLInputElement, HTMLTextAreaElement, Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { configJsonSchema } from './config.js';
 import { ownLogin } from './fakes/login.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { loadPersonConfig, PERSON_KEYS, personConfigMark } from './person-config.js';
+import { readHandbook, sectionOf } from './handbook/handbook.js';
 import { REPO_KEYS } from './repo-settings.js';
 import { StatusFile, statusPath } from './status.js';
 import { settingsPage, startUi, workflowsPage, type Ui } from './ui.js';
@@ -35,6 +36,7 @@ const KEYS = [
 	'costlyShare',
 	'assignee',
 	'profile',
+	'profiles',
 	'usageReserve',
 	'useOverage',
 	'pauseMinutes',
@@ -54,6 +56,7 @@ const DRAWN = [
 	'costlyShare',
 	'assignee',
 	'profile',
+	'profiles',
 	'app'
 ];
 
@@ -105,7 +108,7 @@ type Doc = ReturnType<typeof documentOf>;
 const page = (more: Record<string, string> = {}) => documentOf(settingsPage(root, env(more)));
 
 const part = (doc: Doc, id: 'your-settings' | 'repo-settings') =>
-	doc.querySelector(`section[aria-labelledby="${id}"]`);
+	doc.querySelector(`section[aria-labelledby="${id}-tab"]`);
 const keysOf = (doc: Doc, id: 'your-settings' | 'repo-settings') =>
 	[...(part(doc, id)?.querySelectorAll('.set-row') ?? [])].map((r) => r.getAttribute('data-key'));
 const rowOf = (doc: Doc, key: string) => doc.querySelector(`.set-row[data-key="${key}"]`);
@@ -114,6 +117,8 @@ const originOf = (doc: Doc, key: string) =>
 const valueOf = (doc: Doc, key: string) =>
 	rowOf(doc, key)?.querySelector('.set-value')?.textContent ?? '';
 const fieldOf = (doc: Doc, key: string) => rowOf(doc, key)?.querySelector('input') ?? null;
+// the box of a key that takes a list, one item on each line
+const boxOf = (doc: Doc, key: string) => rowOf(doc, key)?.querySelector('textarea') ?? null;
 
 const PORT = 4545;
 const NAME = 'box.tail1.ts.net';
@@ -152,7 +157,7 @@ describe('Your settings', () => {
 		const doc = page();
 		const kinds = Object.fromEntries(
 			KEYS.map((key) => {
-				const field = fieldOf(doc, key);
+				const field = fieldOf(doc, key) ?? boxOf(doc, key);
 				return [
 					key,
 					field?.getAttribute('role') ?? field?.getAttribute('inputmode') ?? field?.type
@@ -168,13 +173,14 @@ describe('Your settings', () => {
 			costlyShare: 'decimal',
 			assignee: 'text',
 			profile: 'text',
+			profiles: 'textarea',
 			usageReserve: 'decimal',
 			useOverage: 'switch',
 			pauseMinutes: 'decimal',
 			backoffSeconds: 'decimal'
 		});
 		for (const key of KEYS.filter((k) => k !== 'app')) {
-			const field = fieldOf(doc, key);
+			const field = fieldOf(doc, key) ?? boxOf(doc, key);
 			const label = rowOf(doc, key)?.querySelector('label');
 			expect(label?.textContent, key).toMatch(/\S/);
 			expect(label?.getAttribute('for'), key).toBe(field?.id);
@@ -188,6 +194,14 @@ describe('Your settings', () => {
 		expect(valueOf(doc, 'stuckMinutes')).toMatch(/minutes\s+default\s*$/);
 		// a default in words has no number to stand in the field, so it is said beside it
 		expect(valueOf(doc, 'usageReserve')).toMatch(/default:\s+none kept/);
+	});
+
+	it('shows the Login pool beside the Claude login, one login on each line in its order', () => {
+		writeMine(JSON.stringify({ profiles: ['work', 'default'] }));
+		const doc = page();
+		expect(boxOf(doc, 'profiles')?.value).toBe('work\ndefault');
+		expect(originOf(doc, 'profiles')).toBe('set by you');
+		expect(rowOf(doc, 'profile')?.nextElementSibling.getAttribute('data-key')).toBe('profiles');
 	});
 
 	it('draws them in four groups, by what a person comes to change', () => {
@@ -360,10 +374,11 @@ describe('Your settings through the --allow-host name', () => {
 	];
 
 	it('has a field for limits and pace alone, shows the other keys with their values, and says why', () => {
-		writeMine(JSON.stringify({ assignee: 'ann', useOverage: true }));
+		writeMine(JSON.stringify({ assignee: 'ann', useOverage: true, profiles: ['work', 'default'] }));
 		const doc = documentOf(settingsPage(root, env(), undefined, undefined, { away: true }));
 		expect(keysOf(doc, 'your-settings')).toEqual(DRAWN);
-		expect(KEYS.filter((key) => fieldOf(doc, key) !== null)).toEqual(LIMITS);
+		expect(KEYS.filter((key) => (fieldOf(doc, key) ?? boxOf(doc, key)) !== null)).toEqual(LIMITS);
+		expect(valueOf(doc, 'profiles')).toMatch(/^work default .*read-only here/);
 		expect(valueOf(doc, 'assignee')).toMatch(/ann.*read-only here/);
 		expect(valueOf(doc, 'useOverage')).toMatch(/^on .*read-only here/);
 		expect(part(doc, 'your-settings')?.textContent).toContain(
@@ -373,7 +388,7 @@ describe('Your settings through the --allow-host name', () => {
 	});
 
 	it('saves a limit, and refuses any other key with 403, writing nothing, one no list names yet included', () => {
-		for (const key of ['app', 'assignee', 'profile', 'useOverage', 'owners']) {
+		for (const key of ['app', 'assignee', 'profile', 'profiles', 'useOverage', 'owners']) {
 			const { status, body } = post({ held: held(), changes: { dailyUsd: 80, [key]: null } }, AWAY);
 			expect(status, key).toBe(403);
 			expect(body.why).toContain(`${key} cannot be changed through the --allow-host name`);
@@ -453,6 +468,64 @@ describe('the form in the browser', () => {
 		};
 	}
 
+	const openTab = (p: ReturnType<typeof open>) =>
+		p.doc.querySelector('.set-tabs [aria-selected="true"]')?.getAttribute('data-tab');
+	const shown = (p: ReturnType<typeof open>) =>
+		[...p.doc.querySelectorAll('[role="tabpanel"]')]
+			.filter((el) => !el.hasAttribute('hidden'))
+			.map((el) => el.getAttribute('aria-labelledby')?.replace('-tab', ''));
+
+	it('opens a tab by a press and by the arrow keys, and names it in the address', () => {
+		const p = open();
+		expect(shown(p)).toEqual(['your-settings']);
+		p.find('#repo-settings-tab').click();
+		expect(openTab(p)).toBe('repo-settings');
+		expect(shown(p)).toEqual(['repo-settings']);
+		expect(p.window.location.hash).toBe('#repo-settings');
+		const key = (name: string, more = {}) =>
+			p.doc.activeElement.dispatchEvent(
+				new p.window.KeyboardEvent('keydown', {
+					key: name,
+					bubbles: true,
+					cancelable: true,
+					...more
+				})
+			);
+		p.find('#repo-settings-tab').focus();
+		// Alt and the left arrow are the browser's Back
+		key('ArrowLeft', { altKey: true });
+		expect(openTab(p)).toBe('repo-settings');
+		key('ArrowLeft');
+		expect(shown(p)).toEqual(['your-settings']);
+		expect(p.doc.activeElement.id).toBe('your-settings-tab');
+		expect(p.find('#repo-settings-tab').tabIndex).toBe(-1);
+	});
+
+	it('opens the tab an address names, or the one with the setting it names', () => {
+		expect(shown(open(undefined, `${SETTINGS_PATH}#repo-settings`))).toEqual(['repo-settings']);
+		const p = open(undefined, settingPath('dailyUsd'));
+		expect(shown(p)).toEqual(['your-settings']);
+		expect(p.doc.activeElement.id).toBe('set-dailyUsd');
+		p.window.location.hash = '#repo-settings';
+		p.window.dispatchEvent(new p.window.Event('hashchange'));
+		expect(shown(p)).toEqual(['repo-settings']);
+		// an address that names nothing here leaves the tab as it is
+		p.window.location.hash = '#nothing';
+		p.window.dispatchEvent(new p.window.Event('hashchange'));
+		expect(shown(p)).toEqual(['repo-settings']);
+	});
+
+	it('marks a tab while it holds a change not saved, so one left behind is not forgotten', () => {
+		const p = open();
+		const mark = p.find('[data-tab="your-settings"] [data-set-unsaved]');
+		expect(mark.hidden).toBe(true);
+		p.type('dailyUsd', '80');
+		p.find('#repo-settings-tab').click();
+		expect(mark.hidden).toBe(false);
+		p.type('dailyUsd', '');
+		expect(mark.hidden).toBe(true);
+	});
+
 	it('lists each change, old and new, before Save is pressed, and posts nothing till then', () => {
 		writeMine(JSON.stringify({ dailyUsd: 60, assignee: 'ann' }));
 		const p = open();
@@ -514,6 +587,47 @@ describe('the form in the browser', () => {
 		expect(p.field('usageReserve').value).toBe('');
 		expect(p.changes()).toEqual(['Stuck after 10 minutes → 5 minutes']);
 		expect(p.find('[data-set-undo]').hidden).toBe(true);
+	});
+
+	it('saves a Login pool from its lines, says its change whole as its order counts, and takes the key out when it is cleared', async () => {
+		writeMine(JSON.stringify({ profiles: ['work', 'default'] }));
+		const p = open();
+		const typePool = (text: string) => {
+			const box = p.find('#set-profiles');
+			if (!(box instanceof HTMLTextAreaElement)) throw new Error('no box for profiles');
+			box.value = text;
+			box.dispatchEvent(new p.window.Event('input', { bubbles: true }));
+		};
+		typePool('default\n\n work \n');
+		expect(p.changes()).toEqual(['Login pool work, default → default, work']);
+		p.save();
+		await vi.waitFor(() => expect(p.said()).toMatch(/^Saved: /));
+		expect(mine()).toEqual({ profiles: ['default', 'work'] });
+		expect(p.changes()).toEqual([]);
+		p.undo();
+		await vi.waitFor(() => expect(p.said()).toMatch(/^Put back: /));
+		expect(mine()).toEqual({ profiles: ['work', 'default'] });
+		typePool('');
+		p.save();
+		await vi.waitFor(() => expect(p.said()).toMatch(/^Saved: /));
+		expect(mine()).toEqual({});
+	});
+
+	it('says beside the Login pool that profile is set already', async () => {
+		writeMine(JSON.stringify({ profile: 'work' }));
+		const p = open();
+		const box = p.find('#set-profiles');
+		if (!(box instanceof HTMLTextAreaElement)) throw new Error('no box for profiles');
+		box.value = 'work';
+		box.dispatchEvent(new p.window.Event('input', { bubbles: true }));
+		p.save();
+		await vi.waitFor(() =>
+			expect(p.said()).toBe('Nothing was saved: give Login pool another value')
+		);
+		expect(p.find('#set-profiles-wrong').textContent).toBe(
+			'Needs profile or profiles, not both: take one of the two out.'
+		);
+		expect(mine()).toEqual({ profile: 'work' });
 	});
 
 	it('says the schema’s words beside the field it refused, tied to it, till the value is changed', async () => {
@@ -715,6 +829,20 @@ describe('what the run going says beside Your settings', () => {
 		).toEqual({ assignee: RESTART });
 	});
 
+	it('marks a Login pool changed since the run started, its order included, and says --profile wins over it', () => {
+		const startedWith = { profiles: ['work', 'default'] };
+		writeMine(JSON.stringify(startedWith));
+		run({ startedWith });
+		expect(notes(page())).toEqual({});
+		writeMine(JSON.stringify({ profiles: ['default', 'work'] }));
+		expect(notes(page())).toEqual({ profiles: RESTART });
+		expect(
+			notes(documentOf(settingsPage(root, env(), undefined, undefined, { away: true })))
+		).toEqual({ profiles: RESTART });
+		run({ startedWith, flags: { profile: 'personal' } });
+		expect(notes(page()).profiles).toBe(`This run was started with --profile personal${WINS}`);
+	});
+
 	it('marks every changed setting a run outside --watch goes by, which picks up none', () => {
 		run({ watching: false, usageReserve: 20 });
 		writeMine(JSON.stringify({ dailyUsd: 80, parallel: 2, useOverage: true, usageReserve: 20 }));
@@ -761,10 +889,10 @@ describe('Repo settings', () => {
 		}
 		expect(valueOf(doc, 'check')).toContain('npm test');
 		expect(valueOf(doc, 'tracker')).toContain('"repo": "o/app"');
-		const link = rowOf(doc, 'workflows')?.querySelector('a');
+		const link = rowOf(doc, 'workflows')?.querySelector('dd a');
 		expect(link?.getAttribute('href')).toBe('/workflows');
 		expect(link?.textContent).toBe('See the Workflows');
-		expect(rowOf(doc, 'workflows')?.querySelectorAll('a')).toHaveLength(1);
+		expect(rowOf(doc, 'workflows')?.querySelectorAll('dd a')).toHaveLength(1);
 		expect(valueOf(doc, 'workflows')).toContain('design');
 	});
 });
@@ -792,7 +920,7 @@ describe('a file that does not load', () => {
 		);
 		expect(about[0]).toContain('A running Nightjar picks up a changed limit or pace by itself');
 		expect(about[3]).toContain(
-			'The App, the assignee and the Claude login count once you start Nightjar again'
+			'The App, the assignee, the Claude login and the Login pool count once you start Nightjar again'
 		);
 	});
 
@@ -807,6 +935,63 @@ describe('a file that does not load', () => {
 });
 
 describe('the Settings page', () => {
+	const tabsOf = (doc: Doc) => [...doc.querySelectorAll('.set-tabs [role="tab"]')];
+
+	it('is two tabs, each saying whom it changes Nightjar for, with Your settings open', () => {
+		const doc = page();
+		expect(tabsOf(doc).map((t) => t.querySelector('.set-tab-who')?.textContent)).toEqual([
+			'Only you, in every repo',
+			'Everyone in this repo'
+		]);
+		expect(tabsOf(doc).map((t) => t.getAttribute('aria-selected'))).toEqual(['true', 'false']);
+		for (const tab of tabsOf(doc)) {
+			const panel = doc.getElementById(tab.getAttribute('aria-controls') ?? '');
+			expect(panel?.getAttribute('role')).toBe('tabpanel');
+			expect(panel?.getAttribute('aria-labelledby')).toBe(tab.id);
+			expect(panel?.hasAttribute('hidden')).toBe(tab.id !== 'your-settings-tab');
+		}
+	});
+
+	it('answers the same two questions first in both: where they are kept, and when a change counts', () => {
+		const doc = page();
+		const facts = (id: 'your-settings' | 'repo-settings') =>
+			[...(part(doc, id)?.querySelectorAll('.set-scope dt') ?? [])].map((dt) => dt.textContent);
+		expect(facts('your-settings')).toEqual(['Kept in', 'A change counts']);
+		expect(facts('repo-settings')).toEqual(facts('your-settings'));
+		const scope = (id: 'your-settings' | 'repo-settings') =>
+			part(doc, id)?.querySelector('.set-scope')?.textContent;
+		expect(scope('your-settings')).toContain(myFile());
+		expect(scope('repo-settings')).toContain('factory.json');
+	});
+
+	it('links to Articles and headings the Handbook has, with a way back to the same tab', () => {
+		const book = readHandbook();
+		// every key factory.json may set, but the editor's own, is linked where the page only shows it
+		const keys = Object.keys(
+			z.looseObject({ properties: z.object({}).loose() }).parse(configJsonSchema()).properties
+		);
+		expect(keys).toContain('tracker');
+		const doc = page();
+		for (const id of ['your-settings', 'repo-settings'] as const) {
+			const links = [...(part(doc, id)?.querySelectorAll('a[href^="/docs/"]') ?? [])];
+			expect(links.length, id).toBeGreaterThan(5);
+			for (const link of links) {
+				const url = new URL(link.getAttribute('href') ?? '', 'http://x');
+				expect(url.searchParams.get('from')).toBe(`/settings#${id}`);
+				const article = book.articles.get(url.pathname.replace('/docs/', ''));
+				expect(article, url.pathname).toBeDefined();
+				if (article && url.hash !== '')
+					expect(sectionOf(article, url.hash.slice(1)), url.href).not.toBeNull();
+			}
+		}
+		const reference = book.articles.get('factory-json');
+		for (const key of keys.filter((k) => k !== '$schema'))
+			expect(reference && sectionOf(reference, key.toLowerCase()), key).toBeTruthy();
+		expect(rowOf(doc, 'tracker')?.querySelector('dt a')?.getAttribute('href')).toMatch(
+			/^\/docs\/factory-json\?.*#tracker$/
+		);
+	});
+
 	it('says Your settings and Repo settings, and calls neither a config', () => {
 		const doc = page();
 		const headings = [...doc.querySelectorAll('main h1, main h2')].map((h) => h.textContent);
@@ -828,7 +1013,7 @@ describe('the Settings page', () => {
 			'how-settings'
 		);
 		expect(doc.querySelector('#how-settings .how-more')?.getAttribute('href')).toBe(
-			'/handbook/ui?from=%2Fsettings#settings'
+			'/docs/settings-page?from=%2Fsettings'
 		);
 	});
 });

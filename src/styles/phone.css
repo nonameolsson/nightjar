@@ -17,6 +17,8 @@
 	.wf-row .wf-sum dt { margin: 1px 0 0; }
 	/* a setting on a phone: its key on a line of its own, over its value */
 	.set-row { grid-template-columns: minmax(0, 1fr); }
+	.set-scope > div { grid-template-columns: minmax(0, 1fr); }
+	.set-tabs [role="tab"] { align-content: start; flex: 1 1 0; padding-inline: var(--space-2); }
 	/* the Save bar's buttons go under its words, and a field the keyboard reaches scrolls clear of the taller bar */
 	.set-save { grid-template-columns: minmax(0, 1fr); }
 	/* more than three changes fold behind their count, and a bar whose words are one short line keeps its buttons beside them */
@@ -136,11 +138,16 @@
 	.lb-body .lb-table td:nth-child(3)::before { content: "Sessions "; }
 	.lb-body .lb-table td:nth-child(4)::before { content: "Cost "; }
 	.lb-body .lb-table td:empty { display: none; }
+	/* on a phone a question shows whole in the checklist, open or closed, and where it stands ("To pick", "B picked, not sent") has a line of its own under it, before a pick as after it, so a pick never makes the row taller and the Choices stay under the thumb */
+	.lb-list > li > details > summary { display: grid; gap: var(--space-0_5) var(--space-2_5); grid-template-columns: auto minmax(0, 1fr) auto; }
+	.lb-list > li > details > summary .lb-q, .lb-hsteps .lb-list details:not([open]) .lb-q { white-space: normal; }
+	.lb-list > li > details > summary > .lb-st { grid-column: 2; grid-row: 2; max-width: none; overflow: visible; white-space: normal; }
 	/* the map gives way to the stacked list of the parts, a Review's rounds and fixes as rows (src/ui-logbook-review-open.ts); the Table view keeps its own */
 	.lb-body .wf-loop[data-view="map"] .wf-map { display: none; }
 	.lb-body .wf-loop[data-view="map"] .lb-stack { display: block; }
-	/* the status box's button, the tabs, the Map and Table switch and a Build's link are a finger tall, and a Build's line wraps: its place and what started it, then how it ended, then its cost */
-	.lb-standing .lb-do :is(a, button).act, .lb-standing .lb-do button.fact, .lb-body .lb-tabs [role="tab"], .lb-body .wf-views button { min-height: 44px; }
+	/* the status box's button and folds, the tabs, the Map and Table switch and a Build's link are a finger tall, and a Build's line wraps: its place and what started it, then how it ended, then its cost */
+	.lb-standing .lb-do :is(a, button).act, .lb-standing .lb-do button.fact, .lb-body .lb-tabs [role="tab"], .lb-body .wf-views button, .lb-folds summary { min-height: 44px; }
+	.lb-standing .lb-do > .lb-after, .lb-standing .lb-do :is(a, button).act, .lb-standing .lb-do .sactions, .lb-standing .lb-do button.fact.go { justify-content: center; width: 100%; }
 	.lb-body .lb-smooth > summary { min-height: 44px; padding-block: var(--space-2_5); }
 	/* a row's state goes under its title, and its links are a finger tall */
 	.lb-body .lb-part { align-items: flex-start; flex-direction: column; gap: 0; }
@@ -151,11 +158,16 @@
 	.lb-body .lb-builds a.lb-nth { align-items: center; display: inline-flex; min-height: 44px; }
 	.lb-body .lb-builds .lb-end { flex-basis: 100%; }
 }
+/* the trail gives way, so a page's own button and its ? stay on the bar's one row; narrower than this no room would be left for the trail's middle part */
+@media (min-width: 361px) and (max-width: 760px) {
+	.pagebar:has(> .pagebar-do) { flex-wrap: nowrap; }
+	.pagebar button.copy { white-space: nowrap; }
+}
 /* on a phone the mark keeps its bird and gives its word's room to the bar's links */
 @media (max-width: 480px) {
-	/* all five tabs of a Logbook with something to settle stand on one row at 390px, and wrap where a longer count would push one off */
+	/* all five tabs of a Logbook with something to settle stand on one row at 390px in every look, Dusk 2 with its larger type included, and wrap where a longer count would push one off */
 	.lb-body .lb-tabs { flex-wrap: wrap; gap: 0; }
-	.lb-body .lb-tabs [role="tab"] { padding-inline: var(--space-1_5); }
+	.lb-body .lb-tabs [role="tab"] { padding-inline: var(--space-1); }
 	.hb-side .mark { font-size: 0; gap: 0; }
 	/* the Contents keep their drawn lines and name themselves to a screen reader alone, so the way back and the Handbook keep their words */
 	.hb-side .hb-toc > summary { justify-content: center; min-width: 44px; padding: 0; }

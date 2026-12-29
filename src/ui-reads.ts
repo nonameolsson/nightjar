@@ -11,6 +11,12 @@ export const clock = (iso: string) =>
 const staleHtml = (host: 'Tracker' | 'Code host', last: string | null, why: string): Html =>
 	html` <details class="read stale" data-key="read-${host === 'Tracker' ? 'tracker' : 'code'}"><summary>Could not read the ${host}${last === null ? html`` : html` since <time datetime="${escape(last)}">${escape(clock(last))}</time>`}</summary><p>${escape(offlineWords(why))}</p></details>`;
 
+// Why the Tracker, or the Code host, could not be read, where no read of it has gone well yet, so the page has no answer of it to show; null otherwise
+export const trackerFirstFault = (tracker: TrackerLists | undefined): string | null =>
+	tracker?.last === null && tracker.fault !== null ? offlineWords(tracker.fault.why) : null;
+export const codeFirstFault = (code: PullsView | undefined): string | null =>
+	code?.cache === null && code.known.fault !== null ? offlineWords(code.known.fault.why) : null;
+
 // When the page last read the Tracker; after a failed read, the lists it kept are marked with their age.
 export function trackerRead(tracker: TrackerLists | undefined): Html {
 	if (tracker === undefined) return html``;

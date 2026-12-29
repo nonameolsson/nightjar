@@ -20,6 +20,7 @@ import { REDIRECT_SCRIPT, STYLE, redirectPage, redirectScript } from './redirect
 import { PAGES, checkPages, writePages } from './pages.js';
 import { REDIRECTS, lineOf, readRedirects, type Redirects } from '../../src/handbook/redirects.js';
 import { browserScript } from '../../src/browser-script.js';
+import { DRAWINGS_URL } from '../../src/handbook/pictures.js';
 import { PICTURES_URL, VIEWPORT, pictureFiles } from './pictures.js';
 import {
 	CHANGELOG,
@@ -197,7 +198,7 @@ export function buildSite(
 		path: `${CHANGELOG_DIR}/index.html`,
 		// an entry file's links are written as from CHANGELOG.md, where a release moves them; a fault names its own file
 		html: changelogPage(releases, layout, logUpdated, (file) =>
-			siteRender(resolver(root, CHANGELOG, CHANGELOG_DIR, targets, null, file))
+			siteRender(resolver(root, CHANGELOG, CHANGELOG_DIR, targets, null, file, moves.aliases))
 		)
 	};
 	const moved = moves.gone;
@@ -332,7 +333,9 @@ function resolver(
 	targets: ReadonlyMap<string, Target>,
 	dictionary: Dictionary | null,
 	// the file a fault names, where it is not the one the links are written from
-	written: string = file
+	written: string = file,
+	// each page's moved anchors (`readMoves`), for the Changelog alone: a shipped entry is never edited, so its link to a heading that moved leads to where it went. An Article's own link must name the heading that is there.
+	moved: Moves['aliases'] = new Map()
 ): Resolve {
 	const home = folder === '' ? '' : '../';
 	return (href, line) => {
@@ -341,6 +344,8 @@ function resolver(
 		// a `nightjar ui` picture is served from this deploy, beside the docs (the reader checked its name)
 		if (href.startsWith(PICTURES_URL))
 			return `${home}../pictures/${href.slice(PICTURES_URL.length)}`;
+		if (href.startsWith(DRAWINGS_URL))
+			return `${home}../drawings/${href.slice(DRAWINGS_URL.length)}`;
 		if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return href;
 		const fail = (why: string) => new ArticleError(written, line, why);
 		const hash = href.indexOf('#');
@@ -354,7 +359,10 @@ function resolver(
 			throw fail(`a link to ${href}, outside the repo`);
 		const known = targets.get(path);
 		if (known !== undefined) {
-			if (anchor !== '' && !known.anchors.has(anchor))
+			// where the heading went, as an address relative to its old page: the Changelog's page is as deep
+			const went = known.anchors.has(anchor) ? undefined : moved.get(known.folder)?.[anchor];
+			if (went !== undefined && !went.startsWith('#')) return went;
+			if (anchor !== '' && went === undefined && !known.anchors.has(anchor))
 				throw fail(`a link to ${href}, a heading ${path} does not have`);
 			const page =
 				known.folder === folder
@@ -362,7 +370,7 @@ function resolver(
 					: known.folder === ''
 						? home || './'
 						: `${home}${known.folder}/`;
-			return `${page}${anchor === '' ? '' : `#${anchor}`}`;
+			return `${page}${went ?? (anchor === '' ? '' : `#${anchor}`)}`;
 		}
 		const found = join(root, path);
 		if (!existsSync(found)) throw fail(`a link to ${href}, which does not exist`);
@@ -916,7 +924,6 @@ export function gitDate(root: string): (file: string) => string | null {
 const KINDS: ReadonlyMap<string, Html> = new Map([
 	['bash', html`Shell`],
 	['sh', html`Shell`],
-	['json', html`JSON`],
 	['js', html`JavaScript`],
 	['ts', html`TypeScript`],
 	['markdown', html`Markdown`],
@@ -929,13 +936,20 @@ const dotted = (text: string): Html =>
 		? joinHtml(text.split('.').map(escape), html`.<wbr>`)
 		: escape(text);
 
-// A block of code in its box: a command or a file has a Copy button, which page.js shows, and a file its kind above it. `text` is what a command prints, which nobody copies.
+// Which file a `json` block is: factory.json, unless its fence says `not factory.json: <which>` (scripts/docs-examples.ts). One with no outer braces is a part to add to the file.
+function jsonFile(b: CodeBlock): Html {
+	const other = /^not factory\.json:\s*(\S.*)$/.exec(b.info ?? '')?.[1];
+	if (other !== undefined) return escape(other.charAt(0).toUpperCase() + other.slice(1));
+	return b.code.trimStart().startsWith('{') ? html`factory.json` : html`Part of factory.json`;
+}
+
+// A block of code in its box: a command or a file has a Copy button, which page.js shows, and a file its kind above it, or its name where the block says which file it is. `text` is what a command prints, which nobody copies.
 function codeBox(b: CodeBlock): Html {
 	const one = b.code.trim().includes('\n') ? '' : ' one';
 	const pre = html`<pre tabindex="0">${codeHtml(b)}</pre>`;
 	return b.lang === 'text'
 		? html`<div class="code${one}">${pre}</div>`
-		: html`<div class="code file${one}" data-kind="${KINDS.get(b.lang) ?? html`Text`}">${pre}<button type="button" class="copy" hidden>Copy</button></div>`;
+		: html`<div class="code file${one}" data-kind="${b.lang === 'json' ? jsonFile(b) : (KINDS.get(b.lang) ?? html`Text`)}">${pre}<button type="button" class="copy" hidden>Copy</button></div>`;
 }
 
 // The site's way to show an Article: its links resolved for this page, a term's link marked with its definition, a term's definition given its anchor on the dictionary's own page, and a `nightjar ui` picture as this deploy's copy, its dark twin for a dark scheme, sized as shot so the page does not move as it loads.
@@ -955,6 +969,10 @@ const siteRender = (resolve: Resolve, dictionary = false): Render => ({
 	table: (table) =>
 		html`<div class="scroll" tabindex="0" role="region" aria-label="Table">${table}</div>`,
 	picture: (b) => {
+		if ('drawing' in b.picture) {
+			const { width, height } = b.picture.viewport;
+			return html`<p><img class="drawing" src="${escape(resolve(b.src, b.line))}" alt="${escape(b.alt)}" width="${width}" height="${height}"></p>`;
+		}
 		const files = pictureFiles(b.picture.name);
 		const { width, height } = b.picture.viewport ?? VIEWPORT;
 		const dark = resolve(`${PICTURES_URL}${files.dark}`, b.line);

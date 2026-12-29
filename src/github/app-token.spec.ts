@@ -67,6 +67,19 @@ describe('AppTokens', () => {
 		expect(await tokens().login()).toBe('nightjar-ann[bot]');
 	});
 
+	it("links to the App's permissions, under its owner's settings", async () => {
+		const linkOf = (owner: object) =>
+			new AppTokens({ id: 1234, keyFile, from: 'config.json' }, () =>
+				Promise.resolve({ status: 200, text: JSON.stringify({ slug: 'nightjar-ann', owner }) })
+			).permissionsLink();
+		expect(await linkOf({ login: 'ann', type: 'User' })).toBe(
+			'https://github.com/settings/apps/nightjar-ann/permissions'
+		);
+		expect(await linkOf({ login: 'acme', type: 'Organization' })).toBe(
+			'https://github.com/organizations/acme/settings/apps/nightjar-ann/permissions'
+		);
+	});
+
 	it('says where to install the App on a repo it is not installed on, and asks again next time', async () => {
 		const app = tokens();
 		await expect(app.token('o/other')).rejects.toThrow(

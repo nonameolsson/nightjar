@@ -14,8 +14,15 @@
 .windows button:hover { color: var(--ink); }
 /* the picked period as the Table's chips show a pressed one, on Surface 3, with a Muted edge at least 3:1 on both fills in both schemes; no outline of its own, so the page focus ring shows on it */
 .windows button[aria-pressed="true"] { background: var(--surface-3); border-color: var(--muted); color: var(--ink); font-weight: 500; }
+/* the Since switch of the period on show: the changes to the setup found in it, as the Fleet's picks are drawn */
+.mpick { align-items: center; color: var(--muted); display: none; gap: var(--space-1_5); }
+#panels:not([data-window]) .mpick[data-window="30"], #panels[data-window="7"] .mpick[data-window="7"], #panels[data-window="30"] .mpick[data-window="30"], #panels[data-window="90"] .mpick[data-window="90"] { display: inline-flex; }
+.mpick select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font: inherit; max-width: 20rem; min-height: 24px; padding: var(--space-0_5) var(--space-1_5); }
 .mwin { display: none; }
 #panels:not([data-window]) .mwin[data-window="30"], #panels[data-window="7"] .mwin[data-window="7"], #panels[data-window="30"] .mwin[data-window="30"], #panels[data-window="90"] .mwin[data-window="90"] { display: grid; }
+/* a change picked in the Since switch stands in the period's place */
+#panels[data-compared] .mwin[data-window]:not([data-on]) { display: none; }
+#panels[data-compared] .mwin[data-on] { display: grid; }
 /* a window is one column of sections; from 900px the lead and Change first share a row, each its own washed region, the lead the wider */
 .mwin { column-gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
 .mwin > * { grid-column: 1 / -1; min-width: 0; }
@@ -91,6 +98,7 @@
 .measures .fix code.paste { overflow-wrap: anywhere; white-space: normal; }
 /* why the other refused calls cannot be added starts a line of its own, so the copy button ends the list it copies rather than sitting mid-sentence */
 .lost .fix .denied { display: block; margin-top: var(--space-1); }
+.lost .body h4 { font-size: var(--text-base); margin: var(--space-3) 0 var(--space-0_5); }
 /* an item's dollars end where the row's amount does: under a capped name, its 25rem, the bar's 6rem and two 16px gaps past the 28px the body is indented, the amount's 9.5rem on; and where the name is squeezed, 15.5rem and 32px of the share and change columns short of the row's end */
 .lost .items { margin: 0; }
 .lost .body > .items, .lost .rest { max-width: min(calc(40.5rem + 32px), calc(100% - 15.5rem - 32px)); }

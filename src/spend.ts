@@ -28,19 +28,22 @@ export interface ModelUsage {
 	readonly costUsd: number;
 }
 
-// The `models`, `refused` and `effort` a ledger line gets from a Session's outcome, each only when the Session had it.
+// The `models`, `refused`, `effort` and `login` a ledger line gets from a Session's outcome, each only when the Session had it.
 export const sessionFactsOf = (from: {
 	readonly models?: readonly ModelUsage[] | undefined;
 	readonly refused?: readonly string[] | undefined;
 	readonly effort?: string | undefined;
+	readonly login?: string | undefined;
 }): {
 	readonly models?: readonly ModelUsage[];
 	readonly refused?: readonly string[];
 	readonly effort?: string;
+	readonly login?: string;
 } => ({
 	...(from.models === undefined ? {} : { models: from.models }),
 	...(from.refused === undefined ? {} : { refused: from.refused }),
-	...(from.effort === undefined ? {} : { effort: from.effort })
+	...(from.effort === undefined ? {} : { effort: from.effort }),
+	...(from.login === undefined ? {} : { login: from.login })
 });
 
 // How a Session ended, as the ledger records it beside the outcome's words (docs/adr/0030), so no reader has to match them: `done` is any end that is none of the others (built, a verdict, a round that fixed, a proposal); `questions` a Session that asked instead of building; `gaveUp` a fix or a merge that gave up or was blocked.
@@ -61,6 +64,21 @@ export function sessionEndOf(line: {
 	if (/^questions\b/.test(o)) return 'questions';
 	if (/\bgave up\b|\bblocked\b/.test(o)) return 'gaveUp';
 	return 'done';
+}
+
+// What a Session ran under, as its ledger line records it for the Measures to compare (src/fingerprint.ts).
+export interface Fingerprint {
+	// --model, else factory.json's, else `default`; the effort likewise
+	readonly model: string;
+	readonly effort: string;
+	// the model and effort factory.json gives the Review, the Preflight and the Verifier in their place, by key (`review.model`); one a flag overrides is left out, as it is not used
+	readonly own?: Readonly<Record<string, string>>;
+	// the Feature's Workflow and a hash of what it says; absent on none, and when a prompt file it names could not be read
+	readonly workflow?: { readonly name: string; readonly hash: string };
+	// a hash of each guidance file the base branch holds, by its path, the skills folders together as `skills`; absent when the base could not be read
+	readonly guidance?: Readonly<Record<string, string>>;
+	// Nightjar's version
+	readonly nightjar: string;
 }
 
 // One Session's line in the ledger.
@@ -87,10 +105,14 @@ export interface Entry {
 	readonly refused?: readonly string[];
 	// the effort it was started with, or `default` when none was named; older lines lack it
 	readonly effort?: string;
+	// the login of the person's Login pool it ran on last, by its entry there and never its account; absent without a pool, and in older lines
+	readonly login?: string;
 	// what a Preflight answered, when it gave an answer; absent for one that gave none and for every other kind
 	readonly answer?: PreflightAnswer['answer'];
 	// the Review's axis, on a Review's line; older lines lack it
 	readonly axis?: ReviewAxis;
+	// what it ran under; older lines lack it
+	readonly fingerprint?: Fingerprint;
 }
 
 // A Retro's or a Survey's step: a Session that works on no Feature, so its line names none and no Feature's total holds it.
@@ -100,7 +122,7 @@ export const onNoFeature = (step: Entry['step']): step is 'retro' | 'survey' =>
 // A ledger line as a piece of work gives it: the run adds where and when. A Retro's line goes through the Session runner too, though no build runs it; a Survey writes its own.
 export interface LogEntry extends Omit<
 	Entry,
-	'at' | 'repo' | 'feature' | 'branch' | 'step' | 'end'
+	'at' | 'repo' | 'feature' | 'branch' | 'step' | 'end' | 'fingerprint'
 > {
 	readonly step: BuildStep | 'retro';
 	// every writer that sets an outcome sets how it ended too

@@ -1,15 +1,16 @@
-.book { margin: var(--space-3) 0 0; }
+/* a mark is centred on its entry's first line, which is as tall as the link in it (`--row`, 44px to a finger in touch.css) */
+.book { --row: 24px; margin: var(--space-3) 0 0; }
 .book > li { border-top: 1px solid var(--line); overflow-wrap: anywhere; padding: var(--space-2) 0 var(--space-2) var(--space-6); position: relative; }
 .book > li:first-child { border-top: 0; }
 .book > li::before { background: var(--gray); border-radius: 50%; box-sizing: border-box; content: ""; height: 6px; left: 4px; position: absolute; top: 14px; width: 6px; }
-.book > li.review::before { background: none; border: 1.5px solid var(--gray); height: 10px; left: 2px; top: 15px; width: 10px; }
-.book > li.session::before { background: none; border: 1.5px solid var(--gray); height: 10px; left: 2px; top: 15px; width: 10px; }
+.book > li.review::before { background: none; border: 1.5px solid var(--gray); height: 10px; left: 2px; top: 12px; width: 10px; }
+.book > li.session::before { background: none; border: 1.5px solid var(--gray); height: 10px; left: 2px; top: calc(var(--space-2) + var(--row) / 2 - 5px); width: 10px; }
 .book > li.handed::before { background: linear-gradient(var(--on-fill), var(--on-fill)) 6px 3px / 2px 5px no-repeat, linear-gradient(var(--on-fill), var(--on-fill)) 6px 9px / 2px 2px no-repeat, var(--ask); height: 14px; left: 0; top: 10px; width: 14px; }
-.book > li.live::before { background: conic-gradient(var(--blue) 0 50%, transparent 0); border: 1.5px solid var(--blue); box-shadow: inset 0 0 0 1.5px var(--bg); height: 14px; left: 0; top: 13px; width: 14px; }
-.book > li > p { font-size: var(--text-sm); margin: 0; }
+.book > li.live::before { background: conic-gradient(var(--blue) 0 50%, transparent 0); border: 1.5px solid var(--blue); box-shadow: inset 0 0 0 1.5px var(--bg); height: 14px; left: 0; top: calc(var(--space-2) + var(--row) / 2 - 7px); width: 14px; }
+.book > li > p { font-size: var(--text-sm); margin: 0; max-width: 75ch; }
 /* where a Failed or Handed back Build ended, under its decision */
 .book > li.decision > p.endat-line { color: var(--muted); margin: var(--space-0_5) 0 0; }
-.book .endat { color: inherit; display: block; font-size: var(--text-xs); max-width: 100%; overflow: hidden; text-decoration: underline 1px color-mix(in oklab, currentColor 40%, transparent); text-overflow: ellipsis; text-underline-offset: 3px; white-space: nowrap; }
+.book .endat { color: inherit; display: block; font-size: var(--text-xs); text-decoration: underline 1px color-mix(in oklab, currentColor 40%, transparent); text-underline-offset: 3px; }
 .book .endat:hover { color: var(--ink); text-decoration-color: currentColor; }
 .book time { color: var(--muted); font-size: var(--text-xs); margin-right: var(--space-2); }
 .book .when { margin: 0 0 var(--space-1_5); }

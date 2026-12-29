@@ -123,6 +123,24 @@ describe('the Verifier’s Session', () => {
 		expect(reverts).toEqual(['c1']);
 	});
 
+	it('starts again at once when its Session could not be resumed on another login of the Login pool', async () => {
+		const { ctx, asked, waits } = bench((req) =>
+			req.sessionId === 's-1'
+				? {
+						kind: 'failed',
+						why: 'No conversation found',
+						failure: 'lasting',
+						notResumed: true,
+						sessionId: req.sessionId,
+						costUsd: 0
+					}
+				: answering(req)
+		);
+		expect(await verifierSession(ctx)).toEqual({ kind: 'answered', answer });
+		expect(asked.map((r) => r.sessionId)).toEqual(['s-1', 's-2']);
+		expect(waits).toEqual([]);
+	});
+
 	it('hands back a pause or a stop, logged as such', async () => {
 		const paused = bench((req) => ({
 			kind: 'paused',

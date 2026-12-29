@@ -163,7 +163,7 @@ usage: nightjar build <FEATURE | --watch | --once> [--poll SECONDS] [--parallel 
   --model M       the model of every Session, over a Ticket's own line and factory.json
   --effort LEVEL  the effort of every Session, over a Ticket's own line and factory.json
   --use-api-key   bill ANTHROPIC_API_KEY instead of your Claude plan
-  --profile NAME  run the Sessions as the Claude login in ~/.claude-NAME (a path is the folder itself; default is ~/.claude), over your config.json's profile
+  --profile NAME  run the Sessions as the Claude login in ~/.claude-NAME (a path is the folder itself; default is ~/.claude), over your config.json's profile or its profiles, the Login pool
 ```
 
 ## `nightjar doctor`
@@ -174,7 +174,7 @@ usage: nightjar doctor [FEATURE] [--use-api-key] [--profile NAME]
   doctor          check this machine and list the Features it would build, building nothing (--dry-run is the old name)
   doctor FEATURE  check that Feature's open Tickets against the Ticket contract, changing nothing; exits 1 when one fails
   --use-api-key   check with ANTHROPIC_API_KEY instead of your Claude plan
-  --profile NAME  check the Claude login in ~/.claude-NAME (a path is the folder itself; default is ~/.claude)
+  --profile NAME  check the Claude login in ~/.claude-NAME (a path is the folder itself; default is ~/.claude), and not those of your config.json's profiles, the Login pool
 ```
 
 ## `nightjar init`
@@ -187,21 +187,19 @@ usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [--use-api-key] 
                      [--code-host TYPE] [--code-host-repo R] [--code-host-organization O]
                      [--code-host-project P] [--code-host-path PATH]
 
-  --skills   copy the nightjar plugin's skills into .claude/skills as nightjar-setup, nightjar-feature and nightjar-diagnose, and stop
+  --skills   copy the nightjar plugin's skills into .claude/skills as nightjar-setup, nightjar-feature, nightjar-diagnose and nightjar-today, and stop
   --yes, -y  take every default and ask nothing; a value with no default must be given by its flag
   --dry-run  check the machine, show what init would write and create, taking each answer as --yes does,
              and name each value that lacks a flag; asks, writes and creates nothing
   --no-tour  stop once factory.json and .gitignore are written, with the recap of how to go on,
              making no first Feature
   a flag sets its answer and skips its question; --allowed-commands is comma separated, or none;
-  --setup is the install a new worktree needs, such as npm ci; init offers the one the lockfile names;
+  --setup is the install a new worktree needs, such as npm ci; init offers what your files name;
   --quick-check is a fast typecheck or lint run before the check, a formatter first if you like; init offers
   the repo's typecheck and lint scripts, after its format script where it has a format check too
 ```
 
 ## `nightjar upgrade`
-
-Unreleased.
 
 ```text
 usage: nightjar upgrade [--dry-run]

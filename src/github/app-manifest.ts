@@ -8,18 +8,46 @@ const API = 'https://api.github.com';
 // where the App's homepage points: Nightjar's docs
 const HOMEPAGE = 'https://nonameolsson.github.io/nightjar/';
 
-// What a Nightjar App may do: read and write the issues, pull requests and contents it acts on, and read the metadata every App reads. Nothing more (a later permission arrives as GitHub's own request to approve it).
+// what the App's own page on GitHub says it is
+const DESCRIPTION =
+	'Nightjar builds GitHub issues into draft pull requests. It comments on the issues it works on and never merges on its own.';
+
+// What a Nightjar App may do: read and write the issues, pull requests and contents it acts on; read the checks, commit statuses and Actions logs on its drafts, for the Pull-check pass; and read the metadata every App reads. Nothing more. An App made before a permission was added lacks it until its owner adds it, which `missingPermissions` tells.
 export const APP_PERMISSIONS = {
 	issues: 'write',
 	pull_requests: 'write',
 	contents: 'write',
+	checks: 'read',
+	statuses: 'read',
+	actions: 'read',
 	metadata: 'read'
 } as const;
+
+// GitHub's own names of the permissions, as an App's settings page lists them.
+const PERMISSION_NAMES: Readonly<Record<string, string>> = {
+	issues: 'Issues',
+	pull_requests: 'Pull requests',
+	contents: 'Contents',
+	checks: 'Checks',
+	statuses: 'Commit statuses',
+	actions: 'Actions',
+	metadata: 'Metadata'
+};
+
+const LEVELS = ['read', 'write', 'admin'];
+
+// The permissions Nightjar needs that `granted`, what GitHub says a token may do, lacks, as the App's settings page names them with the level to pick: `Checks: read`.
+export function missingPermissions(granted: Readonly<Record<string, string>>): string[] {
+	return Object.entries(APP_PERMISSIONS)
+		.filter(([key, level]) => LEVELS.indexOf(granted[key] ?? '') < LEVELS.indexOf(level))
+		.map(([key, level]) => `${PERMISSION_NAMES[key] ?? key}: ${level}`);
+}
 
 // The manifest GitHub reads to make the App. It names no webhook and no events: Nightjar asks GitHub, nothing calls it.
 export interface AppManifest {
 	readonly name: string;
 	readonly url: string;
+	readonly description: string;
 	// where GitHub sends the person back with the code, once the App is made
 	readonly redirect_url: string;
 	readonly public: false;
@@ -30,6 +58,7 @@ export function appManifest(name: string, callback: string): AppManifest {
 	return {
 		name,
 		url: HOMEPAGE,
+		description: DESCRIPTION,
 		redirect_url: callback,
 		public: false,
 		default_permissions: APP_PERMISSIONS
@@ -44,6 +73,10 @@ export function newAppPage(org: string | undefined, state: string): string {
 			: `https://github.com/organizations/${encodeURIComponent(org)}/settings/apps/new`;
 	return `${page}?state=${encodeURIComponent(state)}`;
 }
+
+// The App's General settings page, under the person's account or the organization `org`: the only place its logo can be set, as GitHub's manifest and API take none.
+export const settingsPage = (org: string | undefined, slug: string): string =>
+	`https://github.com/${org === undefined ? '' : `organizations/${encodeURIComponent(org)}/`}settings/apps/${encodeURIComponent(slug)}`;
 
 // The App GitHub made, as the conversion gives it.
 export interface MadeApp {

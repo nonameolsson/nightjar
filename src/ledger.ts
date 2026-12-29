@@ -1,5 +1,5 @@
 // .factory/runs.jsonl, the Spend module's file adapter: one line per session with its cost.
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
@@ -59,10 +59,24 @@ const EntrySchema = z.looseObject({
 	refused: z.array(z.string()).optional().catch(undefined),
 	// the effort the session was started with; absent in older lines, and one not a string is read as absent, so the line still counts
 	effort: z.string().optional().catch(undefined),
+	// the login of the Login pool it ran on; absent without a pool and in older lines, and one not a string is read as absent, so the line still counts
+	login: z.string().optional().catch(undefined),
 	// a Preflight's answer; a word not known is read as absent, so the line still counts
 	answer: z.enum(PREFLIGHT_ANSWERS).optional().catch(undefined),
 	// a Review's axis; older lines lack it, and an axis not known is read as absent, so the line still counts
-	axis: z.enum(REVIEW_AXES).optional().catch(undefined)
+	axis: z.enum(REVIEW_AXES).optional().catch(undefined),
+	// what the session ran under; older lines lack it, and one not in this shape is read as absent, so the line still counts
+	fingerprint: z
+		.object({
+			model: z.string(),
+			effort: z.string(),
+			own: z.record(z.string(), z.string()).optional(),
+			workflow: z.object({ name: z.string(), hash: z.string() }).optional(),
+			guidance: z.record(z.string(), z.string()).optional(),
+			nightjar: z.string()
+		})
+		.optional()
+		.catch(undefined)
 });
 
 export function record(path: string, entry: Entry): void {
@@ -70,14 +84,32 @@ export function record(path: string, entry: Entry): void {
 	appendFileSync(path, `${JSON.stringify(entry)}\n`);
 }
 
-// The lines of the ledger that parse; a line that does not, or the missing file, gives none.
-export function readEntries(path: string): Entry[] {
-	let text: string;
+// each ledger as it was last parsed: a page of `nightjar ui` reads it many times over, and it changes once a Session
+const parsed = new Map<
+	string,
+	{ readonly mtimeMs: number; readonly size: number; readonly entries: readonly Entry[] }
+>();
+
+// The lines of the ledger that parse; a line that does not, or the missing file, gives none. Parsed again only once the file's time or size has changed, so its readers share the entries.
+export function readEntries(path: string): readonly Entry[] {
 	try {
-		text = readFileSync(path, 'utf8');
+		const { mtimeMs, size } = statSync(path);
+		const known = parsed.get(path);
+		if (known?.mtimeMs === mtimeMs && known.size === size) return known.entries;
+		const entries = parseEntries(readFileSync(path, 'utf8'));
+		parsed.set(path, { mtimeMs, size, entries });
+		return entries;
 	} catch {
+		parsed.delete(path);
 		return [];
 	}
+}
+
+// The login of the Login pool the Session ran on last, as its latest line that names one says; null when none does.
+export const loginOfSession = (path: string, session: string): string | null =>
+	readEntries(path).findLast((e) => e.session === session && e.login !== undefined)?.login ?? null;
+
+function parseEntries(text: string): Entry[] {
 	const entries: Entry[] = [];
 	for (const line of text.split('\n')) {
 		if (line.trim() === '') continue;

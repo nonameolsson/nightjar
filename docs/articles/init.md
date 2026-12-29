@@ -27,11 +27,13 @@ On a terminal, `init` guesses the setup from your `origin` and your repo's files
 | Tracker | GitHub Issues or Azure DevOps Boards, from `origin`; or [a module of your own](another-tracker.md) |
 | Code host | GitHub or Azure Repos, from `origin`; or a module |
 | Check command | What your repo names: a `package.json` script, a `Makefile` target, a CI workflow and others |
-| Setup command | The install your lockfile names, such as `npm ci` |
+| Setup command | The install your Node or Python files name, such as `npm ci` or `uv sync`, joined with `&&` for both |
 | Quick check | Your `format` script, then your typecheck and lint scripts |
 | Commands the Coding agent may run | The check, plus the test, lint and build commands it found |
 
 `init` offers `format` only when your repo can also check the format: a `format:check` script in `package.json`, or a `format-check` target in a `Makefile` or `justfile`. Why a formatter helps: [`quickCheck`: a fast check first](configure.md#quickcheck-a-fast-check-first).
+
+`init` offers no Python install when only `pyproject.toml` names your dependencies. The command for that, `pip install -e .`, points the Python environment at one worktree, so two Features that share it could test each other's code. If each worktree has its own environment, set the command with [`--setup`](reference/cli.md#nightjar-init).
 
 It asks for the check command even before the summary when your repo names none, or several. What each answer means is in [Change `factory.json`](configure.md).
 
@@ -40,7 +42,9 @@ It asks for the check command even before the summary when your repo names none,
 - **`factory.json`**, which you commit. In a repo with Prettier installed, `init` formats it.
 - **`.factory/` in `.gitignore`**, when run on a terminal. Otherwise it tells you to add the line.
 - **A Nightjar section in your agent file**, after asking ([The agent file](#the-agent-file)).
-- **The Signal labels and the [Nightjar mark](configure.md#mark-the-nightjar-mark)'s label**, on GitHub. Labels that exist stay as they are. GitHub keeps labels per repo, so run `init` in each repo that holds Features. Azure DevOps uses tags, which need no setup.
+- **The Signal labels and the [Nightjar mark](configure.md#mark-the-nightjar-mark)'s label**, on GitHub. Labels that exist stay as they are.
+
+  GitHub keeps labels per repo, so run `init` in each repo that holds Features. Azure DevOps uses tags, which need no setup.
 
 Then `init` runs the setup command and your check once on this checkout. If the check fails, it prints the last 30 lines. Fix that before you build: a check that fails now stops every Ticket.
 

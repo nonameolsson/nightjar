@@ -21,7 +21,7 @@ import type { View } from './ui-views.js';
 import { AXIS_NAMES } from './prompt.js';
 import { GO_AFTER_REPLY, handedForReview, reviewChoices } from './review-choices.js';
 import type { Building } from './status.js';
-import type { HandedReview, OpenChoice, OpenIssue, ReviewRounds } from './status-shape.js';
+import type { HandedReview, OpenChoice, OpenIssue } from './status-shape.js';
 import { BUILD_STATE_WORDS, buildAnchor, stampHtml } from './ui-fleet.js';
 import {
 	arrowSvg,
@@ -34,13 +34,14 @@ import {
 	wrapLines
 } from './ui-map.js';
 import { dollars, elapsed, KIND_TEXT, ordinal, took } from './view-text.js';
-import { factChip } from './ui-pull-facts.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
 import type { SentReply } from './ui-reply.js';
 import { goWaitsFor, heldGoHtml, stepFiles, stepIssues, stepName } from './ui-feature.js';
 import {
+	answerKey,
 	atFeedbackLimit,
 	hasChoices,
+	isPicked,
 	picksAreEnough,
 	stepStands,
 	type CallMade,
@@ -79,7 +80,7 @@ export interface Part {
 	state: PartState;
 	// how it stands, in a few words
 	said: string;
-	// a part that failed which the build got past: a later part was done, handed to a person or is building now
+	// a part still failed which the build got past: a later part was done, handed to a person or is building now. One that ran again and passed is `done`
 	past: boolean;
 	// what came of a failure the build got past, in words: `then passed` when the part itself ran again and passed (a setup run again), else `then went on`; null for any other part
 	then: string | null;
@@ -93,9 +94,24 @@ export interface Part {
 	steps?: StepModel;
 	// a Review the run building now has not reached yet, or a Step that goes round, drawn dashed with the rounds it may run
 	ahead?: true;
-	// a second line under how it stands: the draft pull request of a Review handed back counts the issues Still open
-	also?: string;
+	// the draft pull request of a Review handed back: the Open issues left on it, a person's (its questions) apart from those a Session can fix, as the Summary counts them. Its box says them on a second line
+	left?: { readonly questions: number; readonly issues: number };
 }
+
+// What the hand-back left on the draft, in the Summary's words
+function leftText({ questions, issues }: NonNullable<Part['left']>): string {
+	const count = (n: number, one: string) =>
+		n === 0 ? [] : [`${String(n)} ${one}${n === 1 ? '' : 's'}`];
+	return [...count(questions, 'question'), ...count(issues, 'Open issue')].join(', ');
+}
+
+// The parts with the questions the page knows a person answered taken off the draft's count, as the Summary and the To settle tab take them off
+export const withAnswers = (parts: readonly Part[], answered: number): Part[] =>
+	parts.map((p) =>
+		p.left === undefined
+			? p
+			: { ...p, left: { ...p.left, questions: Math.max(0, p.left.questions - answered) } }
+	);
 
 // The parts with the merge drawn last, where the Code host says the Feature's pull request merged: the build ended there, not at a hand-back the merge settled.
 export function withMerge(parts: readonly Part[], merged: MergedPull | null): Part[] {
@@ -106,7 +122,7 @@ export function withMerge(parts: readonly Part[], merged: MergedPull | null): Pa
 			if (p.state !== 'handed' || (p.kind !== 'pull' && p.kind !== 'review')) return p;
 			if (p.kind === 'review') return { ...p, state: 'neutral' };
 			const settled: Part = { ...p, state: 'done', said: 'opened' };
-			delete settled.also;
+			delete settled.left;
 			return settled;
 		}),
 		{
@@ -206,6 +222,9 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'proof':
 		case 'fixStopped':
 			return e.ticket === undefined ? null : `ticket:${e.ticket}`;
+		// a check stays with the work it ran on: a Step's after a Ticket names that Ticket, which the build did not go back to
+		case 'check':
+			return null;
 		case 'stepVerdict':
 		case 'stepRound':
 			return `step:${e.step}`;
@@ -580,7 +599,7 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 		);
 		if (part.review.end.kind === 'approved' && part.ahead !== true) part.state = 'done';
 	}
-	// the last run's Review handed back (its rounds ran out, a fix failed, or it left a person's issues), with nothing building since, is the person's move: it and its draft pull request, which counts the issues Still open on it. Only the last run's own: a later run that failed or paused before its Review ended elsewhere, and the earlier run's hand-back is no longer what the person is asked
+	// the last run's Review handed back (its rounds ran out, a fix failed, or it left a person's issues), with nothing building since, is the person's move: it and its draft pull request, which counts the questions and the Open issues left on it. Only the last run's own: a later run that failed or paused before its Review ended elsewhere, and the earlier run's hand-back is no longer what the person is asked
 	const ownReview = parts.get(own);
 	const lastReview = ownReview?.ahead === true ? undefined : ownReview;
 	const draft = parts.get('pull');
@@ -589,10 +608,9 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 		lastReview.state = 'handed';
 	}
 	if (draft !== undefined && ended?.kind === 'handedBack' && live === null) {
-		const open = ended.person.length + ended.rest.length;
 		draft.state = 'handed';
 		draft.said = 'opened: your move';
-		if (open > 0) draft.also = `${String(open)} ${open === 1 ? 'issue' : 'issues'} Still open`;
+		draft.left = { questions: ended.person.length, issues: ended.rest.length };
 	}
 	const all = [...parts.values()];
 	for (const part of all) {
@@ -611,6 +629,11 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 				at > failedAt && item.kind === 'decision' && item.entry.kind === 'setup' && item.entry.ok
 		);
 		part.then = passed ? 'then passed' : 'then went on';
+		// a part that recovered stands as done, as its row on the Summary does; its words still say it failed first
+		if (passed) {
+			part.state = 'done';
+			part.past = false;
+		}
 	}
 	return all;
 }
@@ -674,6 +697,7 @@ function noteText(part: Part, sessions: readonly LoggedSession[]): string {
 // The words of a part's box, each line measured to fit it: its name in two lines at most, how it stands (with what came of a failure the build got past, and its second line), and its Sessions.
 function boxText(part: Part, width: number) {
 	const inner = width - PAD * 2;
+	const left = part.left === undefined ? '' : leftText(part.left);
 	const who = (text: string, cls: 'wm-who' | 'wm-who wm-then' | 'wm-who wm-also') =>
 		wrapLines(text, SMALL, inner - MARK_W, 2, true).map((line) => ({ cls, line }));
 	return {
@@ -681,7 +705,7 @@ function boxText(part: Part, width: number) {
 		who: [
 			...who(part.then === null ? part.said : `${part.said},`, 'wm-who'),
 			...(part.then === null ? [] : who(part.then, 'wm-who wm-then')),
-			...(part.also === undefined ? [] : who(part.also, 'wm-who wm-also'))
+			...(left === '' ? [] : who(left, 'wm-who wm-also'))
 		],
 		note: fitLine(noteText(part, sessionsIn(part)), SMALL, inner)
 	};
@@ -1200,23 +1224,26 @@ const ENDED_MARK: Readonly<Record<Exclude<BuildState, 'queued' | 'building'>, Pa
 	paused: 'neutral'
 };
 
-// What the To settle tab holds: all a hand-back asks of the person here, which the status box's button opens (src/feature-status.ts says whether there is any). A hand-back that asks more than one move lists them all, numbered, with the Go after them, and so does a lone Tripwire, whose step holds Keep this change and Undo it (docs/adr/0066). One for its Review reads in the order it is done: the Open issues, a person's first and open, each with its Choices and where to reply, a Session's folded, and whether the branch moved since; and last the person's move, as numbered steps.
+// What the To settle tab holds: all a hand-back asks of the person here, which the status box's button opens (src/feature-status.ts says whether there is any). A hand-back that asks more than one move lists them all, numbered, with the Go after them, and so does a lone Tripwire, whose step holds Keep this change and Undo it (docs/adr/0066). One for its Review holds the person's questions alone, each with its Choices and where to reply: the status box says what comes after them and folds the rest (`reviewFoldsHtml`).
 export function settleHtml(
 	latest: LatestBuild,
 	// the Give the Go button and the place its result shows, of a page that can write; left out, the choice is only words
 	go: GoAction = {},
-	// the draft pull request as the Code host read it live: whether it conflicts with its base, and its head commit; null where the page has no read of it
-	draft: DraftRead | null = null
+	// the draft pull request as the Code host read it live: its head commit; null where the page has no read of it
+	draft: DraftRead | null = null,
+	// where a merge conflict of the person's is resolved, which comes after the steps and before the Go
+	conflict: { readonly href: string; readonly words: string } | null = null
 ): Html {
 	const handed = latest.handed ?? null;
+	const clash = conflict === null ? html`` : conflictSection(conflict);
 	const steps = latest.handBackSteps ?? [];
 	const loneTripwire =
 		steps.length === 1 && steps[0] !== undefined && stepFiles(steps[0]).length > 0;
 	const open = handed?.open ?? [];
 	const body =
 		steps.length > 1 || loneTripwire
-			? stepsHtml(steps, latest.pullUrl, handed, go, draft)
-			: html`${issuesHtml(open, latest.pullUrl, go)}${open.length === 0 ? '' : staleLine(handed?.head, draft)}${moveHtml(open, latest.pullUrl, go, draft, handed?.feedback)}`;
+			? stepsHtml(steps, latest.pullUrl, handed, go, draft, clash)
+			: questionsHtml(open, latest.pullUrl, go, handed, clash);
 	return html`<div class="lb-settle lb-is-handed">${body}</div>`;
 }
 
@@ -1246,7 +1273,8 @@ function stepsHtml(
 	pullUrl: string | null,
 	handed: HandedReview | null,
 	go: GoAction,
-	draft: DraftRead | null
+	draft: DraftRead | null,
+	clash: Html
 ): Html {
 	const open = handed?.open ?? [];
 	const states = steps.map((s) => stepState(s, open, go));
@@ -1257,7 +1285,7 @@ function stepsHtml(
 		const standing = state === 'todo' ? causeWords(s.cause).label : STEP_STANDING[state];
 		return html`<li data-step="${state}" data-cause="${s.cause}"><details name="lb-hsteps" data-key="${escape(`lb-hstep-${String(i + 1)}`)}"${i === first ? html` open` : html``}><summary><span class="lb-ix" aria-hidden="true"><span>${i + 1}</span>${CHECK_SVG}</span><span class="lb-q">${withCode(stepName(s, open))}</span><span class="lb-st">${escape(standing)}</span></summary><div class="lb-row">${body}</div></details></li>`;
 	});
-	return html`<ol class="lb-list lb-hsteps" aria-label="Your steps, in order">${joinHtml(rows)}</ol>${goAfterSteps(steps, open, go)}`;
+	return html`<ol class="lb-list lb-hsteps" aria-label="Your steps, in order">${joinHtml(rows)}</ol>${clash}${goAfterSteps(steps, open, go)}`;
 }
 
 // Where a step is acted on, as its row opens to: a Review's Open issues for the person, each with its Choices and where to reply, and whether the branch moved since; each file a Tripwire guards, linked to its change on the pull request; else what its Cause asks.
@@ -1330,36 +1358,38 @@ function goAfterSteps(
 	open: readonly OpenIssue[],
 	go: GoAction
 ): Html {
-	const { button = '', result = '', on = false, tracker } = go;
-	const label = 'Give the Go';
 	const waits = goWaitsFor(steps, open, settledOf(go));
-	const item = (name: Html, line: string) =>
-		html`<li><span class="lb-step">${name}</span><span class="lb-line">${escape(line)}</span></li>`;
-	const step =
-		waits !== null
-			? item(
-					heldGoHtml(waits),
-					'The Go comes after the steps above: a build before them goes without your answer.'
-				)
-			: on
-				? item(
-						html`<strong>${escape(label)}</strong> <small class="lb-given">on</small>`,
-						'The Go is on already: the next run builds it again.'
-					)
-				: item(
-						button !== ''
-							? button
-							: tracker !== undefined && /^https:\/\//.test(tracker.url)
-								? html`<a class="ext lb-to" href="${escape(tracker.url)}" target="_blank" rel="noopener noreferrer" data-place="tracker">${escape(`${label} on ${tracker.name}`)}<span class="sr"> (opens in a new tab)</span></a>`
-								: html`<strong>${escape(label)}</strong>`,
-						'A new build takes the Feature on from the steps above.'
-					);
-	return html`<section class="lb-move" aria-labelledby="lb-move"><h3 class="lb-label" id="lb-move">Then the Go</h3><ul class="lb-steps lb-one" aria-label="Then the Go">${step}</ul>${result}</section>`;
+	if (waits !== null)
+		return goSection(
+			heldGoHtml(waits),
+			'The Go comes after the steps above: a build before them goes without your answer.',
+			go.result
+		);
+	return go.on === true
+		? goSection(
+				html`<strong>Give the Go</strong> <small class="lb-given">on</small>`,
+				'The Go is on already: the next run builds it again.',
+				go.result
+			)
+		: goSection(goName(go), 'A new build takes the Feature on from the steps above.', go.result);
 }
 
-// Each of the person's Open issues has a reply the page posted
-const allSent = (person: readonly OpenIssue[], go: GoAction) =>
-	person.every((i) => go.post !== undefined && postable(i) && go.sent?.has(i.question) === true);
+// Give the Go as the page can offer it: its button, else its name, linked to the Feature on the Tracker where it is given there
+const goName = ({ button = '', tracker }: GoAction): Html =>
+	button !== ''
+		? button
+		: tracker !== undefined && /^https:\/\//.test(tracker.url)
+			? html`<a class="ext lb-to" href="${escape(tracker.url)}" target="_blank" rel="noopener noreferrer" data-place="tracker">${escape(`Give the Go on ${tracker.name}`)}<span class="sr"> (opens in a new tab)</span></a>`
+			: html`<strong>Give the Go</strong>`;
+
+const goSection = (name: Html, line: string, result: Html | '' = ''): Html =>
+	html`<section class="lb-move" aria-labelledby="lb-move"><h3 class="lb-label" id="lb-move">Then the Go</h3><ul class="lb-steps" aria-label="Then the Go"><li><span class="lb-step">${name}</span><span class="lb-line">${withCode(line)}</span></li></ul>${result}</section>`;
+
+// The person's merge conflict, before the Go: where it is resolved, in the words of the status box
+function conflictSection(to: { readonly href: string; readonly words: string }): Html {
+	const name = html`<a class="ext lb-to" href="${escape(to.href)}" target="_blank" rel="noopener noreferrer" data-place="pull">${escape(to.words)}<span class="sr"> (opens in a new tab)</span></a>`;
+	return html`<section class="lb-move" aria-labelledby="lb-conflict"><h3 class="lb-label" id="lb-conflict">Then the conflict</h3><ul class="lb-steps" aria-label="Then the conflict"><li><span class="lb-step">${name}</span><span class="lb-line">The draft conflicts with its base branch, and Nightjar leaves that to you.</span></li></ul></section>`;
+}
 
 // The pull request of the Feature merged, as the Code host's read says (the Board's Merged Standing)
 export interface MergedPull {
@@ -1368,156 +1398,90 @@ export interface MergedPull {
 	readonly at: string;
 }
 
-// The person's move, under its heading, as numbered steps in the order they are done (DESIGN.md, The One Button Rule): reply to a person's Open issues, where any is open; merge the base in, where the draft conflicts with it; then give the Go, the one button where the page offers it, drawn quiet after a reply step, as a Go before the reply only raises the issue again. Where the reply alone moves the Feature on (`picksAreEnough`) the last step says so instead, with no button. Where the Go is on already the step says the next run takes it; where the page cannot write to the Tracker, its name links to the Feature there. The other ways to finish fold under "Other ways to finish it".
-function moveHtml(
+// The person's questions of a lone Review, with what Send does; then the Go, only where the page cannot see each one answered and so never moves it to the status box: an issue with no Choices, or a page that reads no pick. It is drawn quiet, as a Go before the reply only raises the issue again.
+function questionsHtml(
 	open: readonly OpenIssue[],
 	pullUrl: string | null,
 	go: GoAction,
-	draft: DraftRead | null,
-	feedback?: ReviewRounds
+	handed: HandedReview | null,
+	clash: Html
 ): Html {
-	const { button = '', result = '', on = false, tracker } = go;
 	const person = open.filter((i) => i.fix === 'person');
-	const pull = pullUrl !== null && /^https:\/\//.test(pullUrl) ? pullUrl : null;
-	const step = (name: Html, line: Html | '', cls = '') =>
-		html`<li${cls === '' ? html`` : html` class="${escape(cls)}"`}><span class="lb-step">${name}</span>${line === '' ? '' : html`<span class="lb-line">${line}</span>`}</li>`;
-	const steps: Html[] = [];
-	if (person.length > 0 && go.post !== undefined && person.some(postable)) {
-		// the page posts the pick on some or all of them: say how many are sent, that every one needs its pick (the folded ones too), and where the rest are answered
-		const forms = person.filter(postable);
-		const sentCount = forms.filter((i) => go.sent?.has(i.question) === true).length;
-		const others = person.length - forms.length;
-		const done = sentCount === forms.length && others === 0;
-		const name = done
-			? person.length === 1
-				? 'Your reply is sent'
-				: 'Your replies are sent'
-			: others > 0
-				? `Settle each of the ${String(person.length)} above`
-				: person.length === 1
-					? 'Pick a Choice above and send it'
-					: `Pick a Choice on each of the ${String(person.length)} above, then send`;
-		const said = done
-			? person.length === 1
-				? 'Pick again and send to change it.'
-				: 'Pick again on one and send to change it.'
-			: [
-					others > 0
-						? `Send a pick on the ${forms.length === 1 ? 'one' : String(forms.length)} with Choices, and reply to ${others === 1 ? 'the other in its thread' : `the other ${String(others)} in their threads`}.`
-						: '',
-					`Send posts ${forms.length === 1 ? 'it' : 'every pick at once'} as your reply, through the account Nightjar signs in with.`,
-					forms.length > 1 && sentCount > 0
-						? `${String(sentCount)} of ${String(forms.length)} sent.`
-						: ''
-				]
-					.filter((line) => line !== '')
-					.join(' ');
-		steps.push(step(html`<strong>${escape(name)}</strong>`, escape(said), done ? 'lb-sent' : ''));
-	} else if (person.length > 0) {
-		const placed = person.every((i) => i.replyUrl !== undefined || i.decision !== undefined);
-		const name = escape(
-			person.length === 1 ? 'Reply to your Open issue' : 'Reply to each of your Open issues'
-		);
-		steps.push(
-			placed || pull === null
-				? step(
-						html`<strong>${name}</strong>`,
-						escape(
-							placed
-								? 'Each one above says where to reply and what to write.'
-								: 'Reply in its Review thread on the pull request.'
-						)
-					)
-				: step(
-						html`<a class="ext lb-to" href="${escape(pull)}" target="_blank" rel="noopener noreferrer" data-place="pull">${name}<span class="sr"> (opens the pull request in a new tab)</span></a>`,
-						escape(
-							person.every(hasChoices)
-								? 'In each Review thread, start your reply with the letter of your Choice.'
-								: 'Reply in each Review thread, in your own words.'
-						)
-					)
-		);
-	}
-	if (draft?.conflict === true)
-		steps.push(
-			step(
-				html`${factChip('conflict')} <strong>Merge the base branch into the branch</strong>`,
-				escape(
-					'The draft conflicts with its base branch, so it cannot merge as it is. Nightjar does not merge it in while the Feature waits on you.'
-				)
-			)
-		);
-	const label = 'Give the Go';
-	if (picksAreEnough(person, go, feedback))
-		steps.push(
-			step(
-				html`<strong>Nightjar takes it from there</strong>`,
-				withCode(
-					'The running `--watch` starts a Feedback round by itself once each of your Open issues has its pick: no Go needed.'
-				)
-			)
-		);
-	else if (on)
-		steps.push(
-			step(
-				html`<strong>${escape(label)}</strong> <small class="lb-given">on</small>`,
-				escape(
-					person.length > 0
-						? 'The Go is on already: the next run builds it again and acts on the replies in by then.'
-						: 'The Go is on already: the next run builds it again.'
-				)
-			)
-		);
-	else {
-		// a Go before each Choice has its pick builds without the person's answer (docs/adr/0066), so it is held here as in the drawer
-		const waits = goWaitsFor([{ cause: 'review' }], open, settledOf(go));
-		const name =
-			waits !== null
-				? heldGoHtml(waits)
-				: button !== ''
-					? button
-					: tracker !== undefined && /^https:\/\//.test(tracker.url)
-						? html`<a class="ext lb-to" href="${escape(tracker.url)}" target="_blank" rel="noopener noreferrer" data-place="tracker">${escape(`${label} on ${tracker.name}`)}<span class="sr"> (opens in a new tab)</span></a>`
-						: html`<strong>${escape(label)}</strong>`;
-		const line = reviewChoices(open).find((c) => c.id === 'giveGo')?.line ?? '';
-		// at the limit a `--watch` run would start a round from the picks but for it, so the Go's line says why it is needed
-		const limited =
-			person.length > 0 && go.watching === true && atFeedbackLimit(feedback)
-				? ` Its pull request has had its ${String(feedback?.limit ?? 0)} automatic Feedback rounds, so your picks start none by themselves.`
-				: '';
-		// every reply sent from the page: the Go is the move now, drawn as the one button
-		const replied = allSent(person, go);
-		steps.push(
-			step(
-				name,
-				withCode(
-					`${person.length === 0 ? line : replied ? goOnReplies(person.length) : GO_AFTER_REPLY}${limited}`
-				),
-				person.length > 0 && !replied && button !== '' ? 'lb-after' : ''
-			)
-		);
-	}
-	// a hand-back from before Open issues were recorded may hold a person's issue the page cannot see, so its fold keeps the reply too
-	const rest = reviewChoices(open).filter(
-		(c) => c.id === 'byHand' || c.id === 'accept' || (c.id === 'replyThenGo' && open.length === 0)
-	);
-	const more = html`<details class="lb-more" data-key="lb-ways"><summary>Other ways to finish it</summary><ul class="lb-choices" aria-label="Other ways to finish it">${joinHtml(rest.map(({ label: l, line }) => html`<li><strong>${escape(l)}</strong><span class="sr">: </span> <span>${withCode(line)}</span></li>`))}</ul></details>`;
-	const list =
-		steps.length === 1
-			? html`<ul class="lb-steps lb-one" aria-label="Your move">${steps[0] ?? ''}</ul>`
-			: html`<ol class="lb-steps" aria-label="Your move, in order">${joinHtml(steps)}</ol>`;
-	return html`<section class="lb-move" aria-labelledby="lb-move"><h3 class="lb-label" id="lb-move">Your move</h3>${list}${more}${result}</section>`;
+	const forms = go.post === undefined ? [] : person.filter(postable);
+	const answered = person.filter((i) => isPicked(i, pickedOf(go))).length;
+	const note =
+		forms.length === 0
+			? html``
+			: html`<p class="lb-note">${escape(
+					[
+						`Send posts ${forms.length === 1 ? 'it' : 'every answer at once'} as your reply, through the account Nightjar signs in with.`,
+						person.length > 1 && answered > 0
+							? `${String(answered)} of ${String(person.length)} answered.`
+							: ''
+					]
+						.filter((line) => line !== '')
+						.join(' ')
+				)}</p>`;
+	const lone = [{ cause: 'review' }] as const;
+	const free =
+		goWaitsFor(lone, open, settledOf(go)) === null &&
+		!picksAreEnough(person, go, handed?.feedback) &&
+		go.on !== true;
+	// at the limit a `--watch` run would start a round from the picks but for it, so the Go's line says why it is needed
+	const limited =
+		go.watching === true && atFeedbackLimit(handed?.feedback)
+			? ` Its pull request has had its ${String(handed?.feedback?.limit ?? 0)} automatic Feedback rounds, so your picks start none by themselves.`
+			: '';
+	return html`${issuesHtml(person, pullUrl, go)}${note}${clash}${free ? goSection(html`<span class="lb-after">${goName(go)}</span>`, `${GO_AFTER_REPLY}${limited}`, go.result) : ''}`;
 }
+
+// What the status box of a hand-back for its Review folds under its move: the Open issues a Session can fix, and the other ways to finish it, where the person has any left. Where a merge conflict of the person's comes before the Go, the Go is one of those ways.
+export function reviewFoldsHtml(
+	open: readonly OpenIssue[],
+	which: 'issues' | 'ways',
+	conflict: boolean,
+	go: GoAction,
+	// whether the branch moved since the Review (`staleLine`)
+	stale: Html = html``
+): Html {
+	const agent = open.filter((i) => i.fix === 'agent');
+	const issues =
+		agent.length === 0
+			? ''
+			: html`<details class="lb-more" data-key="lb-agent"><summary>${agent.length === 1 ? 'Read the Open issue' : `Read the ${String(agent.length)} Open issues`}</summary>${openIssuesHtml(agent, 'Open issues a Session can fix')}${stale}</details>`;
+	const way = (name: Html, line: string) =>
+		html`<li>${name}<span class="sr">: </span> <span>${withCode(line)}</span></li>`;
+	const first = conflict
+		? way(
+				html`<span class="lb-after">${goName(go)}</span>`,
+				'Before you resolve the conflict: the build goes on, and the conflict still waits on you after it.'
+			)
+		: '';
+	// a hand-back from before Open issues were recorded may hold a person's issue the page cannot see, so its fold keeps the reply too
+	const rest = reviewChoices(open)
+		.filter(
+			(c) => c.id === 'byHand' || c.id === 'accept' || (c.id === 'replyThenGo' && open.length === 0)
+		)
+		.map(({ label, line }) => way(html`<strong>${escape(label)}</strong>`, line));
+	const ways =
+		which === 'issues'
+			? ''
+			: html`<details class="lb-more" data-key="lb-ways"><summary>Other ways to finish it</summary><ul class="lb-choices" aria-label="Other ways to finish it">${first}${joinHtml(rest)}</ul></details>`;
+	return html`<div class="lb-folds">${issues}${ways}</div>`;
+}
+
+// What the list of the person's Open issues is called, here and in the factory: the status box calls each a question too
+export const questionsFor = (n: number) => (n === 1 ? 'Question for you' : 'Questions for you');
 
 // The Open issues by who clears them, each group in the Review's order: a person's first, under their heading, each with its Choices and where to reply, the first two open and the rest folded; a Session's folded, as Give the Go hands them to one.
 function issuesHtml(open: readonly OpenIssue[], pullUrl: string | null, go: GoAction = {}): Html {
 	const person = open.filter((i) => i.fix === 'person');
 	const agent = open.filter((i) => i.fix === 'agent');
-	const label = 'Open issues for you to settle';
+	const label = questionsFor(person.length);
 	const yours =
 		person.length === 0
 			? ''
-			: html`<section class="lb-issues" aria-labelledby="lb-yours"><h3 class="lb-label" id="lb-yours">For you to settle</h3>${yoursHtml(person, label, pullUrl, go)}</section>`;
+			: html`<section class="lb-issues" aria-labelledby="lb-yours"><h3 class="lb-label" id="lb-yours">${escape(label)}</h3>${yoursHtml(person, label, pullUrl, go)}</section>`;
 	const count = `${String(agent.length)} ${agent.length === 1 ? 'Open issue' : 'Open issues'}`;
 	const sessions =
 		agent.length === 0
@@ -1569,22 +1533,16 @@ export function yoursHtml(
 	go: GoAction
 ): Html {
 	const { post } = go;
-	const formed = (i: OpenIssue): i is OpenIssue & { readonly question: string } =>
-		post !== undefined && postable(i);
-	// picked on the Code host rather than here
-	const readBack = (i: OpenIssue) =>
-		i.question !== undefined && go.picked?.has(i.question) === true;
+	const formed = (i: OpenIssue) => post !== undefined && postable(i);
+	const sentOn = (i: OpenIssue) => (formed(i) ? go.sent?.get(answerKey(i)) : undefined);
 	const stateOf = (i: OpenIssue) =>
-		(formed(i) && go.sent?.has(i.question) === true) || readBack(i)
-			? 'sent'
-			: hasChoices(i)
-				? 'todo'
-				: 'words';
+		// sent from here, or picked on the Code host
+		sentOn(i) !== undefined || isPicked(i, go.picked) ? 'sent' : hasChoices(i) ? 'todo' : 'words';
 	const first =
 		person.find((i) => stateOf(i) === 'todo') ?? person.find((i) => stateOf(i) === 'words');
 	const row = (issue: OpenIssue, n: number) => {
 		const state = stateOf(issue);
-		const sent = formed(issue) ? go.sent?.get(issue.question) : undefined;
+		const sent = sentOn(issue);
 		const where =
 			issue.path === undefined
 				? ''
@@ -1594,9 +1552,13 @@ export function yoursHtml(
 			state === 'sent'
 				? sent === undefined
 					? 'Picked on the pull request'
-					: `Sent: ${sent.said}`
+					: hasChoices(issue)
+						? `Sent: ${sent.said}`
+						: 'Sent'
 				: state === 'words'
-					? 'Reply in its thread'
+					? formed(issue)
+						? 'To answer'
+						: 'Reply in its thread'
 					: formed(issue)
 						? 'To pick'
 						: `Reply with ${(issue.choices ?? []).map((c) => c.letter).join(' or ')}`;
@@ -1606,10 +1568,13 @@ export function yoursHtml(
 		return html`<li data-state="${state}"><details name="lb-yours" data-key="${escape(`lb-yours-${String(n)}`)}"${issue === first ? html` open` : html``}><summary><span class="lb-ix" aria-hidden="true"><span>${escape(String(n))}</span>${CHECK_SVG}</span><span class="lb-q">${axis}${escape(issue.text)}</span><span class="lb-st" data-st>${escape(standing)}</span></summary><div class="lb-row">${where}${body}</div></details></li>`;
 	};
 	const forms = person.filter(formed);
+	const toPick = forms.filter((i) => stateOf(i) === 'todo');
+	// from two up: on one question a press here is no shorter than the pick itself
+	const quick = toPick.filter((i) => i.choices?.some((c) => c.recommended) === true).length > 1;
 	const sendAll =
 		forms.length === 0
 			? ''
-			: html`<div class="lb-sendall"><button type="button" class="fact go" data-send-all disabled>Send replies</button> <span class="lb-said" role="status" data-said></span></div>`;
+			: html`<div class="lb-sendall"><button type="button" class="fact go" data-send-all disabled>${forms.length === 1 ? 'Send reply' : 'Send replies'}</button>${quick ? html` <button type="button" class="act" data-pick-recommended>Pick the recommended ones</button>` : ''} <span class="lb-hint" data-pick-first${forms.some((i) => stateOf(i) !== 'sent') ? html`` : html` hidden`}>${toPick.length > 0 ? 'Pick a Choice first.' : 'Write your answer first.'}</span> <span class="lb-said" role="status" data-said></span></div>`;
 	return html`<ol class="lb-list" aria-label="${escape(label)}">${joinHtml(person.map((i, at) => row(i, at + 1)))}</ol>${sendAll}`;
 }
 
@@ -1624,26 +1589,30 @@ function choicesOf(choices: readonly OpenChoice[] | undefined): Html | '' {
 	return html`<ol class="lb-picks" aria-label="Choices">${joinHtml(choices.map(item))}</ol>`;
 }
 
-// A person's issue the page can post a pick on: it has Choices, and the hand-back recorded the question the Code host names it by
-const postable = (issue: OpenIssue): issue is OpenIssue & { readonly question: string } =>
-	issue.fix === 'person' && hasChoices(issue) && issue.question !== undefined;
+// A person's issue the page can post an answer to: a pick where it has Choices and the hand-back recorded the question the Code host names it by, and words where it has none
+const postable = (issue: OpenIssue): boolean =>
+	issue.fix === 'person' && (!hasChoices(issue) || issue.question !== undefined);
 
-// A person's issue's Choices as a form the page posts (src/browser/reply.ts): one radio for each Choice, none picked, so the pick is the person's, or the one sent checked; a note, if they want one; and the link to write it on the Code host. The checklist's one Send button posts every form whose pick is not yet sent (`yoursHtml`).
+// A person's issue's Choices as a form the page posts (src/browser/reply.ts): one radio for each Choice, none picked, so the pick is the person's, or the one sent checked; a note, if they want one; and the link to write it on the Code host. The checklist's one Send button posts every form whose pick is not yet sent (`yoursHtml`). An issue with no Choices is a box for the answer alone.
 function answerForm(
-	issue: OpenIssue & { readonly question: string },
+	issue: OpenIssue,
 	pullUrl: string | null,
 	post: string,
 	// the reply the page posted on it already: its pick is checked, its note filled in, and the form says it was sent
 	sent?: SentReply
 ): Html {
 	const item = (c: OpenChoice) =>
-		html`<li><label><input type="radio" name="pick" value="${escape(c.letter)}"${sent?.letter === c.letter ? html` checked data-was` : html``}> <b>${escape(c.letter)}</b><span class="sr">:</span> ${escape(c.label.replace(/[\s.]+$/, ''))}${c.recommended ? html` <small class="lb-rec">recommended</small>` : html``}<span class="sr">.</span> <span>${escape(c.consequence)}</span></label></li>`;
-	return html`<form class="lb-answer" data-reply="${escape(`${post}?question=${encodeURIComponent(issue.question)}`)}"${sent === undefined ? html`` : html` data-sent="true"`}><fieldset><legend class="sr">Your Choice</legend><ol class="lb-picks">${joinHtml((issue.choices ?? []).map(item))}</ol></fieldset><label class="lb-note-field"><span>Note, if you want one</span><textarea name="note" rows="2" maxlength="2000" placeholder="Why, or what the next build should know"${sent === undefined ? html`` : html` data-was="${escape(sent.note)}"`}>${escape(sent?.note ?? '')}</textarea></label><p class="lb-via">${replyLine(issue, pullUrl, true)}</p></form>`;
+		html`<li><label><input type="radio" name="pick" value="${escape(c.letter)}"${sent?.letter === c.letter ? html` checked data-was` : html``}${c.recommended ? html` data-rec` : html``}> <b>${escape(c.letter)}</b><span class="sr">:</span> ${escape(c.label.replace(/[\s.]+$/, ''))}${c.recommended ? html` <small class="lb-rec">recommended</small>` : html``}<span class="sr">.</span> <span>${escape(c.consequence)}</span></label></li>`;
+	const words = !hasChoices(issue);
+	const picks = words
+		? ''
+		: html`<fieldset><legend class="sr">Your Choice</legend><ol class="lb-picks">${joinHtml((issue.choices ?? []).map(item))}</ol></fieldset>`;
+	const label = words ? 'Your answer' : 'Note, if you want one';
+	const hint = words
+		? 'What the next build should do about it'
+		: 'Why, or what the next build should know';
+	return html`<form class="lb-answer" data-reply="${escape(`${post}?question=${encodeURIComponent(answerKey(issue))}`)}"${words ? html` data-words` : html``}${sent === undefined ? html`` : html` data-sent="true"`}>${picks}<label class="lb-note-field"><span>${escape(label)}</span><textarea name="note" rows="${words ? 3 : 2}" maxlength="2000" placeholder="${escape(hint)}"${sent === undefined ? html`` : html` data-was="${escape(sent.note)}"`}>${escape(sent?.note ?? '')}</textarea></label><p class="lb-via">${replyLine(issue, pullUrl, true)}</p></form>`;
 }
-
-// The Go's line once every reply is sent from the page
-const goOnReplies = (n: number) =>
-	`A new build acts on your ${n === 1 ? 'reply' : 'replies'}, then runs the Review again.`;
 
 // Where and how a person replies to one of their Open issues: a Decision (an issue with no line) by commenting its number and a Choice's letter on the pull request, with the recommended pick to copy; one in a Review thread by replying there with the letter; one with no Choices in its own words. The link goes to its thread or Decision comment where the hand-back recorded it, else to the pull request.
 function replyLine(issue: OpenIssue, pullUrl: string | null, inline = false): Html {
@@ -1662,7 +1631,7 @@ function replyLine(issue: OpenIssue, pullUrl: string | null, inline = false): Ht
 			: html`<a class="ext" href="${escape(url)}" target="_blank" rel="noopener noreferrer" data-place="pull">${escape(words)}<span class="sr"> (opens in a new tab)</span></a>`;
 	// under the page's own form: only where to write it by hand
 	if (inline)
-		return html`<span>Or ${to(issue.decision === undefined ? 'reply in its thread' : 'comment on the pull request')} yourself.</span>`;
+		return html`<span>Or ${to(issue.decision !== undefined || (choices.length === 0 && issue.replyUrl === undefined) ? 'comment on the pull request' : 'reply in its thread')} yourself.</span>`;
 	if (issue.decision !== undefined && choices.length > 0) {
 		const n = String(issue.decision);
 		const pick = `${n}${(choices.find((c) => c.recommended) ?? choices[0])?.letter ?? 'A'}`;
@@ -1674,14 +1643,13 @@ function replyLine(issue: OpenIssue, pullUrl: string | null, inline = false): Ht
 		: html`<p class="lb-reply">${to(where)}, in your own words<span class="sr">.</span></p>`;
 }
 
-// What the page's live read of the draft pull request tells the To settle tab. `conflict` is set only where the Code host said the draft conflicts with its base; a Code host that cannot tell leaves it out, as it leaves out `head`.
+// What the page's live read of the draft pull request tells the To settle tab. A Code host that cannot tell leaves `head` out.
 export interface DraftRead {
-	readonly conflict?: true;
 	readonly head?: string;
 }
 
 // The branch moved since the Review the hand-back records: with no head recorded, or none read, nothing is known to have changed.
-const staleLine = (recorded: string | undefined, draft: DraftRead | null): Html =>
+export const staleLine = (recorded: string | undefined, draft: DraftRead | null): Html =>
 	recorded !== undefined && draft?.head !== undefined && draft.head !== recorded
 		? html`<p class="lb-note">The branch changed after this Review, so some of these Open issues may be fixed already: the next build's Review says which.</p>`
 		: html``;

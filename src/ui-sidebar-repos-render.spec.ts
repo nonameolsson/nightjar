@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Window } from 'happy-dom';
 import { afterEach, describe, expect, it } from 'vitest';
+import { styleOf } from './fakes/page-style.js';
 import { html } from './html.js';
 import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
@@ -206,7 +207,7 @@ describe('the Repos section on a page of its own', () => {
 	});
 
 	it('scrolls the list on its own, ahead of Views and Pages, and is a select below 1100px, the list itself under More', () => {
-		const page = noSessionPage('s-1', NO_LINKS, counts([]));
+		const page = styleOf(noSessionPage('s-1', NO_LINKS, counts([])));
 		expect(page).toMatch(/\.side-repos \{[^}]*overflow-y: auto;/);
 		expect(page).toMatch(/\.side-in \{[^}]*min-height: 0;/);
 		expect(page).toMatch(/\.side-pick \{ display: none; \}/);

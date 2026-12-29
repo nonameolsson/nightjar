@@ -152,13 +152,15 @@ export async function preflight(ctx: PreflightContext): Promise<PreflightEnd> {
 						sessionId: got.sessionId,
 						costUsd: got.costUsd,
 						...(got.models === undefined ? {} : { models: got.models }),
-						...(got.refused === undefined ? {} : { refused: got.refused })
+						...(got.refused === undefined ? {} : { refused: got.refused }),
+						...(got.login === undefined ? {} : { login: got.login })
 					}
 				: got;
 		},
 		building: (session, attempt) => ctx.building(session, attempt),
 		outcome: wordedOf,
 		log: ctx.log,
+		again: () => undefined,
 		...(ctx.retrying === undefined ? {} : { retrying: ctx.retrying })
 	});
 	const { answer: got } = ran;

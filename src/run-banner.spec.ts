@@ -133,12 +133,62 @@ describe('bannersOf, the page’s read of a run', () => {
 		}
 	});
 
+	it('says whose limit a Pause is on beside its words, on the page alone', () => {
+		const file = status();
+		file.doing({ kind: 'paused', why: 'x', until: usage.reset, ...usage });
+		file.pausedOn({
+			account: { kind: 'known', email: 'ann@work.example', organization: 'Acme' },
+			profiles: []
+		});
+		const [banner] = bannersOf(view(), at, 'UTC');
+		expect(banner?.aside?.whose).toBe("This is ann@work.example's limit (Acme).");
+		expect(banner?.aside?.commands).toHaveLength(2);
+		expect(banner?.text).toBe(pauseWords(usage, at, 'UTC'));
+		file.doing({ kind: 'paused', why: 'x', until: usage.reset, ...usage, limit: 'daily' });
+		expect(bannersOf(view(), at, 'UTC')[0]).not.toHaveProperty('aside');
+	});
+
 	it('says nothing with no status.json at all', () => {
 		expect(bannersOf(view(), at, 'UTC')).toEqual([]);
 	});
 });
 
 describe('runBanners', () => {
+	it('says a Login pool’s Pause once, and beside it only the warnings of windows no login of it is paused on', () => {
+		const readAt = at.toISOString();
+		const until = '2026-11-10T12:00:00.000Z';
+		const logins = [
+			{ name: 'work', limit: 'usage', window: 'weekly', until },
+			{ name: 'home', limit: 'reserve', window: 'fiveHour', until }
+		] as const;
+		const paused = {
+			why: '',
+			until,
+			window: 'weekly',
+			fill: 100,
+			reset: until,
+			work: null,
+			logins
+		} as const;
+		const warning = { window: 'weekly', fill: 90, resetsAt, readAt } as const;
+		const banners = runBanners(
+			{
+				run: { state: 'paused', wroteAt: readAt, pause: { ...paused, limit: 'usage' } },
+				// whichever login frees first, it is the one Pause
+				loginPause: { ...paused, limit: 'reserve' },
+				warnings: [
+					{ ...warning, loginName: 'work' },
+					{ ...warning, loginName: 'home' }
+				]
+			},
+			at,
+			'UTC'
+		);
+		expect(banners.map((b) => b.kind)).toEqual(['pause', 'warning']);
+		expect(banners[0]?.text).toContain('No login in your Login pool is free');
+		expect(banners[1]?.text).toContain('on the login home');
+	});
+
 	it('drops a warning whose window has reset since it was read', () => {
 		const readAt = at.toISOString();
 		const reset = {

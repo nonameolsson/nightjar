@@ -5,14 +5,17 @@ import { APP_PORT } from '../src/app-command.js';
 import { LIMITS } from '../src/build.js';
 import { SECTION_BYTES } from '../src/case-file.js';
 import {
+	DEFAULT_CONFLICTS,
 	DEFAULT_EXPLORE,
 	DEFAULT_PREFLIGHT,
+	DEFAULT_PULL_CHECKS,
 	DEFAULT_REACH,
 	DEFAULT_REVIEW_FIX_ROUNDS,
 	DEFAULT_VERIFIER
 } from '../src/config.js';
 import { MAX_REFERENCED } from '../src/explore.js';
 import { RENEW_MS } from '../src/github/app-token.js';
+import { CHANGES_LISTED } from '../src/measures-window.js';
 import {
 	DEFAULT_DAILY_USD,
 	DEFAULT_PARALLEL,
@@ -24,6 +27,7 @@ import { RETRO_DAYS } from '../src/retro.js';
 import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal } from '../src/signals.js';
 import { MERGED_DAYS } from '../src/standing.js';
 import { SURVEY_USD } from '../src/survey.js';
+import { ITEMS_SHOWN } from '../src/ui-measures-tab.js';
 import { WINDOWS_SHOWN } from '../src/ui-wall.js';
 import { UI_PORT } from '../src/ui.js';
 
@@ -80,6 +84,16 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		'LIMITS.ticketMinutes',
 		`\`ticketMinutes\` (default ${String(LIMITS.ticketMinutes)})`
 	],
+	[
+		'configure.md',
+		'LIMITS.ticketUsd, LIMITS.ticketMinutes, LIMITS.fixRounds',
+		`$${String(LIMITS.ticketUsd)}, ${String(LIMITS.ticketMinutes)} minutes and ${String(LIMITS.fixRounds)} fix rounds`
+	],
+	[
+		'learn/talk-back.md',
+		'LIMITS.feedbackRounds, DEFAULT_PULL_CHECKS, DEFAULT_CONFLICTS',
+		`| ${String(LIMITS.feedbackRounds)} without a Go, any number with one | ${String(DEFAULT_PULL_CHECKS.fixRounds)} | ${String(DEFAULT_CONFLICTS.fixRounds)} that worked |`
+	],
 	['configure.md', 'LIMITS.fixRounds', `(0 to 10, default ${String(LIMITS.fixRounds)})`],
 	[
 		'configure.md',
@@ -92,13 +106,19 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		`, and Nightjar runs them. \`usd\` (default ${String(DEFAULT_VERIFIER.usd)}) and \`minutes\` (default ${String(DEFAULT_VERIFIER.minutes)}) cap it`
 	],
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
-	['ui.md', 'WINDOWS_SHOWN', `Each shows at most ${String(WINDOWS_SHOWN)} windows`],
+	['measures.md', 'CHANGES_LISTED', `The list shows up to ${String(CHANGES_LISTED)} changes`],
+	['measures.md', 'ITEMS_SHOWN', `Each list shows up to ${String(ITEMS_SHOWN)}.`],
+	['try-the-factory.md', 'WINDOWS_SHOWN', `Each shows at most ${String(WINDOWS_SHOWN)} windows`],
 	['learn/one-build.md', 'UI_PORT', `The page links use port ${String(UI_PORT)}.`],
-	['nightjar-app.md', 'APP_PORT', `serves a page on \`http://127.0.0.1:${String(APP_PORT)}\``],
 	[
 		'nightjar-app.md',
 		'APP_PORT',
-		`\`ssh -L ${String(APP_PORT)}:127.0.0.1:${String(APP_PORT)} server\`), then open \`http://127.0.0.1:${String(APP_PORT)}\``
+		`a page on your own machine, \`http://127.0.0.1:${String(APP_PORT)}\``
+	],
+	[
+		'nightjar-app.md',
+		'APP_PORT',
+		`\`ssh -L ${String(APP_PORT)}:127.0.0.1:${String(APP_PORT)} server\`. Then open \`http://127.0.0.1:${String(APP_PORT)}\``
 	],
 	[
 		'nightjar-app.md',
@@ -108,7 +128,7 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	[
 		'preflight.md',
 		'DEFAULT_PREFLIGHT',
-		`($${String(DEFAULT_PREFLIGHT.usd)} and ${String(DEFAULT_PREFLIGHT.minutes)} by default)`
+		`By default it may spend $${String(DEFAULT_PREFLIGHT.usd)} and ${String(DEFAULT_PREFLIGHT.minutes)} minutes.`
 	],
 	['retro.md', 'RETRO_DAYS', `the last ${String(RETRO_DAYS)} days`],
 	['the-go.md', 'MERGED_DAYS', `with nothing kept it looks ${String(MERGED_DAYS)} days back`],
@@ -124,15 +144,25 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		`| Tries of a build a Passing fault stops (a Retry) | ${String(PASSING_TRIES)} (the next ${firstWait} min later, then ${secondWait} min) |`
 	],
 	[
-		'limits.md',
+		'troubleshooting.md',
 		'FIRST_WAIT_MS, WAIT_GROWTH',
-		`its next try comes ${firstWait} minutes later, then ${secondWait}.`
+		`tries the Feature again on its own, ${firstWait} and then ${secondWait} minutes later`
 	],
-	['limits.md', 'PASSING_TRIES', `The ${lastTry} passing fault in a row hands the Feature back`],
+	['troubleshooting.md', 'PASSING_TRIES', `If the ${lastTry} try fails too`],
 	[
 		'limits.md',
 		'DEFAULT_VERIFIER',
 		`| Spend and minutes per Verifier | $${String(DEFAULT_VERIFIER.usd)}, ${String(DEFAULT_VERIFIER.minutes)} | [\`verifier.usd\`](reference/factory-json.md#verifierusd), [\`verifier.minutes\`](reference/factory-json.md#verifierminutes) |`
+	],
+	[
+		'limits.md',
+		'DEFAULT_CONFLICTS.fixUsd, DEFAULT_CONFLICTS.fixMinutes',
+		`| Spend and minutes per Conflict fix | $${String(DEFAULT_CONFLICTS.fixUsd)}, ${String(DEFAULT_CONFLICTS.fixMinutes)} | [\`conflicts.fixUsd\`](reference/factory-json.md#conflictsfixusd), \`fixMinutes\` |`
+	],
+	[
+		'limits.md',
+		'DEFAULT_CONFLICTS.fixRounds',
+		`| Conflict fixes that worked, per pull request | ${String(DEFAULT_CONFLICTS.fixRounds)} | [\`conflicts.fixRounds\`](reference/factory-json.md#conflictsfixrounds) |`
 	],
 	['survey.md', 'SURVEY_USD', `one session of at most $${String(SURVEY_USD)} and 10 minutes`],
 	['explore.md', 'MAX_REFERENCED', `puts up to ${String(MAX_REFERENCED)} of them in the prompt`],

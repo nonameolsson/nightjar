@@ -37,6 +37,8 @@ export interface ReviewRoundContext {
 	readonly issues: Review['issues'];
 	// the issues earlier rounds of the build declined, each with its reason
 	readonly declined: readonly Declined[];
+	// the issues are an earlier build's, handed over by its hand-back, so the branch may have changed since
+	readonly carried?: true;
 	// "note": the Feature's Workflow writes a note, so the round may revise only the note
 	readonly output?: 'note';
 	// why the day is over, once it is
@@ -49,6 +51,8 @@ export interface ReviewRoundContext {
 	readonly note: Note;
 	// the round's Session a run before kept when the usage limit cut it off, which goes on in place of a new one; none for a new round
 	readonly resumed?: CutState;
+	// puts what that Session left onto an attempt branch when it could not be resumed; the round then starts again in a new one
+	readonly notResumed?: (session: string) => Promise<void>;
 	// keeps the round's Session the usage limit cut off, with the work it left in the worktree, for the next build to resume
 	readonly keep?: (state: CutState) => Promise<void>;
 }
@@ -94,6 +98,7 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 				issues: ctx.issues,
 				declined: ctx.declined,
 				diff,
+				...(ctx.carried === undefined ? {} : { carried: ctx.carried }),
 				...(ctx.output === undefined ? {} : { output: ctx.output }),
 				...(resumed === null ? {} : { cut: resumed.session }),
 				budgetUsd: t.budgetUsd,
@@ -171,8 +176,12 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 			});
 		case 'aborted':
 			return halted(got);
-		case 'failed':
-			return failed(got.why);
+		case 'failed': {
+			if (got.notResumed !== true || ctx.notResumed === undefined) return failed(got.why);
+			await ctx.notResumed(got.sessionId);
+			const { resumed: _lost, ...fresh } = ctx;
+			return reviewRound(fresh);
+		}
 		case 'blocked':
 			return failed(`it reports itself blocked: ${got.blocker}`);
 		case 'fixed':

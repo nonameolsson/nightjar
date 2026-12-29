@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flakeSection, redOnBaseSection, withPassedOn } from './check-sections.js';
+import { flakeSection, ownOnBaseText, redOnBaseSection, withPassedOn } from './check-sections.js';
 
 const ref = (id: string) => `#${id}`;
 const COST = '<!-- nightjar-cost -->\n<details>\n<summary>Cost: $1.00</summary>\n\n</details>';
@@ -65,6 +65,22 @@ describe('withPassedOn', () => {
 		expect(twice.split('## Red on the base too')).toHaveLength(2);
 		expect(twice).toContain('- 1 test:\n  - d\n- 1 test:\n  - f');
 		expect(twice).toContain('2 tests:\n\n- e\n- g');
+	});
+
+	it('takes no test the failing check’s section names as red on the base for an excused one', () => {
+		const fails = `## The check fails\n\n${ownOnBaseText({ commit: 'abc', tests: ['mine'] })}`;
+		const got = withPassedOn(bodyOf(fails), 'make check', {
+			base: { commit: 'abc', tests: ['e'] }
+		});
+		expect(got).toBe(
+			[
+				'Ended.',
+				fails,
+				redOnBaseSection('make check', [{ commit: 'abc', tests: ['e'] }]),
+				COST,
+				mark('no')
+			].join('\n\n')
+		);
 	});
 
 	it('lists a test whose name holds a publish mark under the name it has', () => {

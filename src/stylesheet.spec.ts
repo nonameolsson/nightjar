@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { styleElement } from './html.js';
-import { PAGE_STYLESHEET, withTokens } from './stylesheet.js';
+import { PAGE_STYLE_LINK, PAGE_STYLE_PATH, withTokens } from './stylesheet.js';
 import { STYLE } from './ui-style.js';
 
 const root = (scheme: string) =>
@@ -23,9 +22,9 @@ describe('withTokens', () => {
 	});
 });
 
-describe('PAGE_STYLESHEET', () => {
-	it("is nightjar ui's stylesheet, the files of src/styles/ joined, inlined whole in one style element", () => {
-		expect(PAGE_STYLESHEET.css).toBe(STYLE);
-		expect(styleElement(PAGE_STYLESHEET)).toBe(`<style>${STYLE}</style>`);
+describe('the page’s own stylesheet', () => {
+	it('has an address named for what it holds, which its link points at', () => {
+		expect(PAGE_STYLE_PATH).toMatch(/^\/style-[0-9a-f]{16}\.css$/);
+		expect(PAGE_STYLE_LINK).toBe(`<link rel="stylesheet" href="${PAGE_STYLE_PATH}">`);
 	});
 });

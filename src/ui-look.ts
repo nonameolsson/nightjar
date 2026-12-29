@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 const LOOK_PATH = '/look/';
 
 // Beside this module in a built package (dist/look/, which `npm run build` fills); from a checkout, where the showcase page and the docs site keep them.
-function lookFile(name: string, home: string): Buffer {
+export function lookFile(name: string, home: string): Buffer {
 	const built = new URL(`./look/${name}`, import.meta.url);
 	return readFileSync(existsSync(built) ? built : new URL(`../${home}/${name}`, import.meta.url));
 }

@@ -130,6 +130,21 @@ describe('nightjar logbook FEATURE', () => {
 		]);
 	});
 
+	it('prints each check as one line, with its Ticket, how it ended and how long it took', async () => {
+		const place = { ticket: '2', session: 'session-1' };
+		decided(4, { kind: 'check', run: 'work', end: 'red', durationMs: 401_000, ...place });
+		decided(9, { kind: 'check', run: 'flakeRerun', end: 'green', durationMs: 395_000, ...place });
+		decided(20, { kind: 'check', run: 'work', end: 'green', durationMs: 390_000 });
+
+		expect(await runNightjar(['logbook', '1'], host(dir))).toBe(0);
+
+		expect(untimed(out.join('\n')).split('\n').slice(1)).toEqual([
+			'<time>  Ticket #2: Check: red, took 6m 41s',
+			'<time>  Ticket #2: Flake re-run: green, took 6m 35s',
+			'<time>  Check: green, took 6m 30s'
+		]);
+	});
+
 	it("names a Ticket's title with its number where the start recorded one", async () => {
 		decided(0, { kind: 'ticketStarted', ticket: '2', title: 'Retry a `failed` payment' });
 		decided(1, { kind: 'ticketStarted', ticket: '3' });
@@ -230,6 +245,19 @@ describe('nightjar logbook FEATURE', () => {
 			'<time>  Session session-2: fix round, Ticket #2, round 1, $3.00, 1m 02s',
 			`    transcript: ${join(dir, '.factory', 'logs', 'session-2.jsonl')}`
 		]);
+	});
+
+	it('names the login of the Login pool each Session ran on, and nothing for a line without one', async () => {
+		record(ledgerPath(dir), ran(4, { login: 'work' }));
+		record(ledgerPath(dir), ran(6, { step: 'fix', outcome: 'round 1' }));
+		expect(await runNightjar(['logbook', '1'], host(dir))).toBe(0);
+		const said = untimed(out.join('\n')).split('\n');
+		expect(said).toContain(
+			'<time>  Session session-1: build, Ticket #2, built, $3.00, 1m 02s, login work'
+		);
+		expect(said).toContain(
+			'<time>  Session session-1: fix round, Ticket #2, round 1, $3.00, 1m 02s'
+		);
 	});
 
 	it('says a Feature built before the Logbook existed shows its Sessions only', async () => {

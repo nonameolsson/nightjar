@@ -6,9 +6,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ownLogin } from './fakes/login.js';
 import { fileSpend, record } from './ledger.js';
 import { type Decision, fileLogbook, type LogbookEntry, type Place } from './logbook.js';
+import {
+	fileLoginPauses,
+	loginPausePath,
+	pauseOwner,
+	type LoginPause,
+	type PauseOwner
+} from './login-pause.js';
 import type { Entry } from './spend.js';
 import { endedFeatures, faultsNoLogbookHolds, readFactory } from './status-reader.js';
-import { StatusFile } from './status.js';
+import { StatusFile, type Status } from './status.js';
 import { statusFile } from './fakes/status.js';
 
 // the machine's own Claude login and its Pause never reach a read
@@ -95,6 +102,124 @@ describe('readFactory', () => {
 			builtToday: 0,
 			week: { completed: 0, failed: 0, handed: 0, spentUsd: 0 },
 			medianTicketMs: null
+		});
+	});
+
+	describe("the Claude login's Pause while a run is going", () => {
+		const ann = { kind: 'known', email: 'ann@x.io', organization: 'Acme' } as const;
+		const bob = { ...ann, email: 'bob@x.io' };
+		const token = { kind: 'token' } as const;
+		const until = new Date(at.getTime() + 3_600_000).toISOString();
+		const shown = (run: Partial<Status>, alive = live) => {
+			statusFile(root, run);
+			return readFactory(root, { alive, now: () => at }).loginPause !== undefined;
+		};
+		const store = (
+			by: PauseOwner | null,
+			limit: LoginPause['limit'] = 'usage',
+			path = loginPausePath(process.env)
+		) =>
+			fileLoginPauses(path, by).write(
+				{ limit, window: 'weekly', fill: 100, reset: until, until, at: at.toISOString() },
+				at
+			);
+
+		it('is that of the login the run uses, not of the person’s own, though that one would hold the run', () => {
+			const login = join(root, '.claude-work', 'nightjar-pause.json');
+			const run = { claudeAccount: bob, login };
+			for (const [by, limit] of [
+				[null, 'usage'],
+				[pauseOwner(token, 'abc'), 'reserve']
+			] as const) {
+				rmSync(loginPausePath(process.env), { force: true });
+				store(by, limit);
+				expect(shown(run)).toBe(false);
+				// an older Nightjar's run did not say its login, and with no run going the page is the person's own
+				expect(shown({ claudeAccount: bob })).toBe(true);
+				expect(shown({ ...run, doing: { kind: 'off' } })).toBe(true);
+				expect(shown(run, dead)).toBe(true);
+			}
+			rmSync(loginPausePath(process.env));
+			store(pauseOwner(bob, null), 'usage', login);
+			expect(shown(run)).toBe(true);
+			expect(shown(run, dead)).toBe(false);
+		});
+
+		it('is left out when it does not hold that run, and shown when it does', () => {
+			store(pauseOwner(ann, null));
+			expect(shown({ claudeAccount: bob })).toBe(false);
+			expect(shown({ claudeAccount: token, tokenFingerprint: 'abc' })).toBe(false);
+			expect(shown({ claudeAccount: ann })).toBe(true);
+			// a run on the API key, or of an older Nightjar, names nobody
+			expect(shown({})).toBe(true);
+		});
+
+		it('goes by the fingerprint of the token the run uses', () => {
+			store(pauseOwner(token, 'abc'));
+			expect(shown({ claudeAccount: token, tokenFingerprint: 'abc' })).toBe(true);
+			expect(shown({ claudeAccount: token, tokenFingerprint: 'def' })).toBe(false);
+		});
+
+		it('is that of the run’s whole Login pool, left out while one of its logins is free', () => {
+			const path = (name: string) => join(root, `.claude-${name}`, 'nightjar-pause.json');
+			const pool = [
+				{ name: 'work', paths: [path('work')], account: ann },
+				{ name: 'home', paths: [path('home')], account: bob }
+			];
+			const run = { claudeAccount: ann, login: path('work'), pool };
+			store(pauseOwner(ann, null), 'usage', path('work'));
+			expect(shown(run)).toBe(false);
+			store(pauseOwner(bob, null), 'reserve', path('home'));
+			expect(shown(run)).toBe(true);
+			const { loginPause } = readFactory(root, { alive: live, now: () => at });
+			expect(loginPause?.logins?.map((login) => [login.name, login.limit])).toEqual([
+				['work', 'usage'],
+				['home', 'reserve']
+			]);
+		});
+
+		it('stands beside what each login of the pool is: free, paused until when, or signed out', () => {
+			const path = (name: string) => join(root, `.claude-${name}`, 'nightjar-pause.json');
+			const pool = [
+				{ name: 'work', paths: [path('work')], account: ann },
+				{ name: 'out', paths: [path('out')], account: bob, signedOut: true, fromStart: true },
+				{ name: 'home', paths: [path('home')], account: bob }
+			];
+			store(pauseOwner(ann, null), 'usage', path('work'));
+			const read = (run: Partial<Status>) => {
+				statusFile(root, run);
+				return readFactory(root, { alive: live, now: () => at }).pool;
+			};
+			expect(read({ claudeAccount: ann, login: path('work'), pool })).toEqual([
+				{
+					name: 'work',
+					account: ann,
+					state: 'paused',
+					pause: { name: 'work', limit: 'usage', window: 'weekly', until }
+				},
+				{ name: 'out', account: bob, state: 'signedOut', pause: null },
+				{ name: 'home', account: bob, state: 'free', pause: null }
+			]);
+			// a run on one login, and one of an older Nightjar, says nothing of a pool
+			expect(read({ claudeAccount: ann })).toBeUndefined();
+		});
+
+		it('is left out while the run spends paid overage on a login of its Login pool, whose Pause stands', () => {
+			const path = (name: string) => join(root, `.claude-${name}`, 'nightjar-pause.json');
+			const pool = [
+				{ name: 'work', paths: [path('work')], account: ann },
+				{ name: 'home', paths: [path('home')], account: bob }
+			];
+			store(pauseOwner(ann, null), 'overage', path('work'));
+			store(pauseOwner(bob, null), 'usage', path('home'));
+			expect(shown({ claudeAccount: ann, pool })).toBe(true);
+			expect(shown({ claudeAccount: ann, pool, useOverage: true })).toBe(false);
+		});
+
+		it('is shown whoever stored it with no run going', () => {
+			store(pauseOwner(ann, null));
+			expect(shown({ claudeAccount: bob, doing: { kind: 'off' } })).toBe(true);
+			expect(shown({ claudeAccount: bob }, dead)).toBe(true);
 		});
 	});
 
@@ -613,6 +738,45 @@ describe('readFactory', () => {
 			['pull', '4', 0.25],
 			['pull', '5', 0]
 		]);
+	});
+});
+
+describe('the Conflict work of each Feature', () => {
+	it('is that of the pull request its latest Build is on, with none for a Feature no Conflict fix ran on', () => {
+		const book = fileLogbook(root);
+		const when = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
+		const opened = (feature: string, pull: number, m: number) =>
+			book.write({
+				kind: 'pullOpened',
+				url: `https://example.test/pull/${String(pull)}`,
+				created: true,
+				feature,
+				at: when(m)
+			});
+		const fixed = (session: string, m: number, usd: number) => {
+			record(runs(), { ...entry('1', usd, new Date(when(m))), step: 'conflicts', session });
+			book.write({
+				kind: 'conflictFix',
+				round: 1,
+				rounds: 3,
+				conflicting: ['src/a.ts'],
+				end: 'pushed',
+				session,
+				feature: '1',
+				at: when(m)
+			});
+		};
+		for (const f of ['1', '2']) began(f, at);
+		opened('1', 3, 1);
+		opened('2', 4, 1);
+		fixed('c1', 2, 5);
+		// built again, on a pull request of its own
+		began('1', new Date(when(3)));
+		opened('1', 6, 4);
+		fixed('c2', 5, 1);
+		const { conflicts } = readFactory(root, { alive: dead });
+		expect([...(conflicts?.keys() ?? [])]).toEqual(['1']);
+		expect(conflicts?.get('1')).toMatchObject({ fixes: 1, costUsd: 1 });
 	});
 });
 

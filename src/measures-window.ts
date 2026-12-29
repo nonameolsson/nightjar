@@ -1,5 +1,12 @@
-// The Measures tab of `nightjar ui`: how the factory worked over a window of 7, 30 or 90 days, beside the window before it. Where the spend leaked (Lost or reworked), where the money went, how the Builds flowed to merged pull requests, and how the Sessions ended. A pure function of the ledger, the Logbooks, the Builds and what the Code host said of the pull requests; it reads and sends nothing.
+// The Measures tab of `nightjar ui`: how the factory worked over a window of 7, 30 or 90 days, beside the window before it, or since a change to its setup, beside as long before it. Where the spend leaked (Lost or reworked), where the money went, how the Builds flowed to merged pull requests, and how the Sessions ended. A pure function of the ledger, the Logbooks, the Builds and what the Code host said of the pull requests; it reads and sends nothing.
 import type { Build } from './builds.js';
+import {
+	conflictedFiles,
+	conflictWork,
+	type ConflictedFile,
+	type ConflictWork
+} from './conflict-work.js';
+import { setupChanges, type SetupChange } from './measures-changes.js';
 import {
 	median,
 	openedPulls,
@@ -254,21 +261,50 @@ export function comparisons(now: Headline, before: Headline | null): Record<Figu
 	};
 }
 
-export interface WindowMeasures {
-	readonly days: WindowDays;
+// A pull request a Conflict fix ran on in a period, with its whole Conflict work, fixes from before the period too, so it reads as its drawer does.
+export interface ConflictPull {
+	readonly feature: ItemId;
+	readonly title: string | null;
+	// null where the Logbook names none
+	readonly url: string | null;
+	readonly work: ConflictWork;
+}
+
+// A period beside an earlier one.
+export interface Compared {
+	// the period's pull requests with Conflict work, the costliest first
+	readonly conflictPulls: readonly ConflictPull[];
+	// the files the merges of the period's Conflict fixes stopped on, the most conflicted first
+	readonly conflictFiles: readonly ConflictedFile[];
 	readonly now: Headline;
-	// the window before; null when the ledger reaches no further back than this window
+	// the period before; null when the ledger reaches no further back than this one
 	readonly before: Headline | null;
-	// for each figure, whether its change against the window before is drawn
+	// for each figure, whether its change against the period before is drawn
 	readonly compare: Readonly<Record<Figure, Comparison>>;
-	// the rows that have something in this window, dollar rows first, then the costliest or most frequent
+	// the rows that have something in this period, dollar rows first, then the costliest or most frequent
 	readonly lost: readonly LostRow[];
-	// whether the repo has a quick command: factory.json names a quickCheck, or a Quick round ran in the window, which only one makes
+	// whether the repo has a quick command: factory.json names a quickCheck, or a Quick round ran in the period, which only one makes
 	readonly quickCheck: boolean;
-	// the kinds that had something in the window before and nothing in this one, in the same order
+	// the kinds that had something in the period before and nothing in this one, in the same order
 	readonly quiet: readonly LostRow[];
 	// the one or two rows to change first: the rows with the most dollars a change to the repo could save, else the most frequent row
 	readonly changeFirst: readonly LostKind[];
+}
+
+// The most changes the page lists, the newest ones.
+export const CHANGES_LISTED = 20;
+
+// The Builds that began after a change to the setup beside those that began before it, over two equal spans.
+export interface ChangeMeasures extends Compared {
+	readonly change: SetupChange;
+	// each of the two spans: from the change to now, or to the earliest record when that is nearer
+	readonly spanMs: number;
+	// how long ago the change was, by which a window lists it
+	readonly ageMs: number;
+}
+
+export interface WindowMeasures extends Compared {
+	readonly days: WindowDays;
 	readonly money: Money;
 	readonly flow: Flow;
 	readonly sessions: SessionsSummary;
@@ -308,16 +344,25 @@ export function dayKey(t: number): string {
 	return `${String(d.getFullYear())}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+// The time that places a record in a period. A window places each at its own time; a change places it at the start of its Build, so a Build counts wholly before or wholly after.
+interface Placing {
+	readonly record: (feature: ItemId, t: number) => number;
+	readonly pull: (pull: OpenedPull) => number;
+}
+
+const BY_OWN_TIME: Placing = { record: (_, t) => t, pull: (pull) => pull.at };
+
 function headline(
 	entries: readonly Entry[],
 	opened: readonly OpenedPull[],
 	states: PullStates,
-	p: Period
+	p: Period,
+	placing: Placing
 ): Headline {
-	const pulls = opened.filter((o) => within(o.at, p));
+	const pulls = opened.filter((o) => within(placing.pull(o), p));
 	const lines = entries.filter((e) => {
 		const t = timeOf(e.at);
-		return t !== null && within(t, p);
+		return t !== null && within(placing.record(e.feature, t), p);
 	});
 	const spentUsd = lines.reduce((sum, e) => sum + e.costUsd, 0);
 	let merged: number | null = null;
@@ -410,9 +455,15 @@ const lostState = (state: Build['state']) =>
 	state === 'failed' || state === 'handedBack' || state === 'stopped' ? state : null;
 
 // The Build each Session belongs to: its Feature's latest Build that began at or before it, as `readBuilds` splits the ledger between them.
-function buildOf(builds: ReadonlyMap<ItemId, readonly Build[]>, e: Entry): Build | null {
-	const own = builds.get(e.feature);
-	const t = Date.parse(e.at);
+const buildOf = (builds: ReadonlyMap<ItemId, readonly Build[]>, e: Entry): Build | null =>
+	buildAt(builds, e.feature, Date.parse(e.at));
+
+function buildAt(
+	builds: ReadonlyMap<ItemId, readonly Build[]>,
+	feature: ItemId,
+	t: number
+): Build | null {
+	const own = builds.get(feature);
 	if (own === undefined) return null;
 	let found: Build | null = null;
 	for (const b of own) {
@@ -472,7 +523,8 @@ function lostIn(
 	books: Logbooks,
 	builds: ReadonlyMap<ItemId, readonly Build[]>,
 	p: Period,
-	nameOf: (feature: ItemId, recorded: string | null) => string | null
+	nameOf: (feature: ItemId, recorded: string | null) => string | null,
+	placing: Placing
 ): Map<LostKind, Tally> {
 	const tallies = new Map<LostKind, Tally>();
 	const tally = (kind: LostKind) => {
@@ -486,7 +538,7 @@ function lostIn(
 	const unlanded = new Set<string>();
 	for (const e of entries) {
 		const t = timeOf(e.at);
-		if (t === null || !within(t, p)) continue;
+		if (t === null || !within(placing.record(e.feature, t), p)) continue;
 		for (const call of e.refused ?? []) {
 			const denied = staysDenied(oneLine(call));
 			tally('refused').add(
@@ -557,7 +609,7 @@ function lostIn(
 	for (const [feature, book] of books) {
 		for (const entry of book) {
 			const t = timeOf(entry.at);
-			if (t === null || !within(t, p)) continue;
+			if (t === null || !within(placing.record(feature, t), p)) continue;
 			const place = { feature, title: nameOf(feature, null), session: entry.session ?? null };
 			if (entry.kind === 'flaky') {
 				for (const test of entry.tests)
@@ -749,26 +801,70 @@ function byFeature(builds: readonly Build[]): Map<ItemId, Build[]> {
 	return map;
 }
 
-// How the factory worked in the `days` up to `now`, and in the `days` before them.
-export function windowMeasures(o: WindowInput): WindowMeasures {
-	const { entries, logbooks, builds, pullStates, now, days } = o;
-	const until = now.getTime();
-	const span = days * DAY_MS;
-	const current: Period = { from: until - span, until };
-	const earlier: Period = { from: until - 2 * span, until: until - span };
-	const opened = openedPulls(entries, logbooks);
-	const first = earliest(entries, logbooks);
-	const reaches = first !== null && first <= earlier.until;
-	const grouped = byFeature(builds);
+// What every period of one page is read from.
+interface Reading extends Omit<WindowInput, 'days' | 'dailyUsd'> {
+	readonly opened: readonly OpenedPull[];
+	readonly grouped: ReadonlyMap<ItemId, readonly Build[]>;
+}
+
+const reading = (o: Omit<WindowInput, 'days'>): Reading => ({
+	...o,
+	opened: openedPulls(o.entries, o.logbooks),
+	grouped: byFeature(o.builds)
+});
+
+// The pull requests a Conflict fix ran on in a period, and the files those fixes were in, by the one fold of Conflict work.
+function conflictsIn(
+	builds: ReadonlyMap<ItemId, readonly Build[]>,
+	p: Period,
+	nameOf: (feature: ItemId, recorded: string | null) => string | null,
+	placing: Placing
+): Pick<Compared, 'conflictPulls' | 'conflictFiles'> {
+	const pulls: ConflictPull[] = [];
+	const inPeriod: ConflictWork[] = [];
+	for (const [feature, own] of builds) {
+		for (const url of new Set(own.map((b) => b.pullUrl))) {
+			const pull = own.filter((b) => b.pullUrl === url);
+			const ran = conflictWork(
+				pull.filter((b) => {
+					const t = b.startedAt === null ? null : timeOf(b.startedAt);
+					return t !== null && within(placing.record(feature, t), p);
+				})
+			);
+			const work = conflictWork(pull);
+			if (ran === null || work === null) continue;
+			inPeriod.push(ran);
+			pulls.push({ feature, title: nameOf(feature, null), url, work });
+		}
+	}
+	return {
+		conflictPulls: pulls.sort(
+			(a, b) => b.work.costUsd - a.work.costUsd || b.work.fixes - a.work.fixes
+		),
+		conflictFiles: conflictedFiles(inPeriod)
+	};
+}
+
+// A period beside the one before it; `earlier` is null when the records reach no further back than `current`.
+function compared(o: Reading, current: Period, earlier: Period | null, placing: Placing): Compared {
+	const { entries, logbooks, pullStates, opened, grouped } = o;
 	// an item's Feature by the title its Build recorded, else one any of its Builds recorded, else the one the page knows
 	const nameOf = (feature: ItemId, recorded: string | null) =>
 		(recorded !== null && recorded !== '' ? recorded : null) ??
 		grouped.get(feature)?.find((b) => b.title !== null && b.title !== '')?.title ??
 		o.titles?.get(feature) ??
 		null;
-	const lostNow = lostIn(entries, logbooks, grouped, current, nameOf);
-	const lostBefore = reaches ? lostIn(entries, logbooks, grouped, earlier, nameOf) : null;
-	const kinds = new Set<LostKind>([...lostNow.keys(), ...(lostBefore?.keys() ?? [])]);
+	const lostNow = lostIn(entries, logbooks, grouped, current, nameOf, placing);
+	const lostBefore =
+		earlier === null ? null : lostIn(entries, logbooks, grouped, earlier, nameOf, placing);
+	const conflicts = conflictsIn(grouped, current, nameOf, placing);
+	// Conflict fixes that all gave up spent their dollars in Builds that did not land, and their row still lists what they came to
+	const conflicted = conflicts.conflictPulls.length > 0;
+	const kinds = new Set<LostKind>([
+		...lostNow.keys(),
+		...(lostBefore?.keys() ?? []),
+		...(conflicted ? (['conflicts'] as const) : [])
+	]);
 	const lost: LostRow[] = [...kinds].map((kind) => {
 		const t = lostNow.get(kind);
 		const b = lostBefore?.get(kind);
@@ -788,24 +884,83 @@ export function windowMeasures(o: WindowInput): WindowMeasures {
 		return (b.usd ?? 0) - (a.usd ?? 0) || b.count - a.count || a.kind.localeCompare(b.kind);
 	});
 	// a kind with nothing now, kept for what it had before, goes to its own list
-	const shown = lost.filter((r) => r.count > 0);
-	const head = withLost(headline(entries, opened, pullStates, current), lostNow);
+	const listed = (r: LostRow) => r.count > 0 || (r.kind === 'conflicts' && conflicted);
+	const shown = lost.filter(listed);
+	const head = withLost(headline(entries, opened, pullStates, current, placing), lostNow);
 	const prior =
-		lostBefore === null
+		earlier === null || lostBefore === null
 			? null
-			: withLost(headline(entries, opened, pullStates, earlier), lostBefore);
-	const spend = money(entries, grouped, current, days, now, o.dailyUsd ?? null);
+			: withLost(headline(entries, opened, pullStates, earlier, placing), lostBefore);
+	const quickRound = entries.some((e) => {
+		const t = timeOf(e.at);
+		return e.step === 'quick' && t !== null && within(placing.record(e.feature, t), current);
+	});
 	return {
-		days,
 		now: head,
 		before: prior,
 		compare: comparisons(head, prior),
 		lost: shown,
-		quickCheck: o.quickCheck === true || spend.bySteps.some((s) => s.step === 'quick'),
-		quiet: lost.filter((r) => r.count === 0),
-		changeFirst: changeFirst(shown),
-		money: spend,
+		...conflicts,
+		quickCheck: o.quickCheck === true || quickRound,
+		quiet: lost.filter((r) => !listed(r)),
+		changeFirst: changeFirst(shown.filter((r) => r.count > 0))
+	};
+}
+
+// How the factory worked in the `days` up to `now`, and in the `days` before them.
+export function windowMeasures(o: WindowInput): WindowMeasures {
+	const { entries, logbooks, builds, pullStates, now, days } = o;
+	const until = now.getTime();
+	const span = days * DAY_MS;
+	const current: Period = { from: until - span, until };
+	const earlier: Period = { from: until - 2 * span, until: until - span };
+	const read = reading(o);
+	const first = earliest(entries, logbooks);
+	const reaches = first !== null && first <= earlier.until;
+	return {
+		days,
+		...compared(read, current, reaches ? earlier : null, BY_OWN_TIME),
+		money: money(entries, read.grouped, current, days, now, o.dailyUsd ?? null),
 		flow: flow(builds, pullStates, current),
 		sessions: sessionsOf(entries, current)
 	};
+}
+
+// Every change to the setup within the longest window, the newest first and CHANGES_LISTED at most, each with the Builds that began after it beside those before it.
+export function changeMeasures(o: Omit<WindowInput, 'days' | 'dailyUsd'>): ChangeMeasures[] {
+	const until = o.now.getTime();
+	const oldest = until - Math.max(...WINDOW_DAYS) * DAY_MS;
+	const read = reading(o);
+	const first = earliest(o.entries, o.logbooks);
+	if (first === null) return [];
+	const startOfBuild = (feature: ItemId, t: number) => {
+		const started = buildAt(read.grouped, feature, t)?.startedAt;
+		return started == null ? null : timeOf(started);
+	};
+	const placing: Placing = {
+		record: (feature, t) => startOfBuild(feature, t) ?? t,
+		pull: (pull) => pull.startedAt ?? pull.at
+	};
+	const changes = setupChanges(o.entries, (e, started) =>
+		Math.min(started, startOfBuild(e.feature, Date.parse(e.at)) ?? started)
+	);
+	return changes
+		.filter((change) => change.at > oldest && change.at <= until)
+		.slice(0, CHANGES_LISTED)
+		.map((change) => {
+			// what began at the change itself is after it
+			const from = change.at - 1;
+			const spanMs = Math.max(0, Math.min(until - from, from - first + 1));
+			return {
+				change,
+				spanMs,
+				ageMs: until - change.at,
+				...compared(
+					read,
+					{ from, until: from + spanMs },
+					{ from: from - spanMs, until: from },
+					placing
+				)
+			};
+		});
 }

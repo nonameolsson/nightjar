@@ -177,8 +177,9 @@ export class FakeCodeHost implements CodeHost {
 			);
 		}
 		this.pushes.push({ folder, branch });
-		this.heads.set(branch, this.commitAt(folder, this.pushes.length));
-		this.branchCommits.set(branch, this.dated(branch, this.commitsAt(folder)));
+		const head = this.commitAt(folder, this.pushes.length);
+		this.heads.set(branch, head);
+		this.branchCommits.set(branch, this.dated(branch, this.commitsAt(folder), head));
 		const queued = (p: FakePull): FakePull => ({
 			...p,
 			checks: { pending: true, failed: [] },
@@ -380,14 +381,18 @@ export class FakeCodeHost implements CodeHost {
 	// in the order they were opened, which is the order of their ids
 	openPulls = (prefix: string): Promise<OpenPull[]> => {
 		const open = this.pulls.filter((p) => p.open && p.head.startsWith(prefix));
-		const listed = open.map((p): OpenPull => ({
-			pull: { id: p.id, url: p.url },
-			branch: p.head,
-			title: p.title,
-			body: p.body,
-			commits: this.branchCommits.get(p.head) ?? [],
-			changesRequested: this.asked.get(p.id) ?? []
-		}));
+		const listed = open.map((p): OpenPull => {
+			const headCommit = this.heads.get(p.head);
+			return {
+				pull: { id: p.id, url: p.url },
+				branch: p.head,
+				title: p.title,
+				body: p.body,
+				...(headCommit === undefined ? {} : { headCommit }),
+				commits: this.branchCommits.get(p.head) ?? [],
+				changesRequested: this.asked.get(p.id) ?? []
+			};
+		});
 		return Promise.resolve(listed);
 	};
 
@@ -406,15 +411,18 @@ export class FakeCodeHost implements CodeHost {
 		return Promise.resolve(listed);
 	};
 
-	// The branch's commits after a push: those it had keep their dates, while they come first in the same order; the rest are dated now.
-	private dated(branch: string, messages: readonly string[]): PullCommit[] {
+	// The branch's commits after a push that leaves it at `head`: those it had keep their ids and dates, while they come first in the same order; the rest are dated now. The last one is `head`.
+	private dated(branch: string, messages: readonly string[], head: string): PullCommit[] {
 		const had = this.branchCommits.get(branch) ?? [];
 		const out: PullCommit[] = [];
 		let same = true;
 		for (const [i, message] of messages.entries()) {
 			const before = had[i];
 			same = same && before?.message === message;
-			out.push(same && before !== undefined ? before : { message, at: this.tick() });
+			const back = messages.length - 1 - i;
+			const id = back === 0 ? head : `${head}~${String(back)}`;
+			const kept = same && before !== undefined ? before : { id, message, at: this.tick() };
+			out.push(back === 0 ? { ...kept, id } : kept);
 		}
 		return out;
 	}
@@ -446,7 +454,10 @@ export class FakeCodeHost implements CodeHost {
 	// a person pushes a commit of their own to a branch, which may have no pull request yet
 	branchMovedByPerson(branch: string, message = 'Fix a typo'): void {
 		const had = this.branchCommits.get(branch) ?? [];
-		this.branchCommits.set(branch, [...had, { message, at: this.tick() }]);
+		const at = this.tick();
+		const id = `person@${at}`;
+		this.heads.set(branch, id);
+		this.branchCommits.set(branch, [...had, { id, message, at }]);
 	}
 
 	// what the host says of a conflict between the pull request and its base

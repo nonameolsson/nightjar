@@ -141,8 +141,8 @@
 .yrow .act .act { margin-left: 0; }
 /* the outline goes to what the person does first; Give the Go after it is plain, in the accent, until it is the only move (filled), asks for its second press, or is held on its dashed edge (.go-held) */
 .yrow .act > .act:not(.go, .go-held):not(:first-child) { background: none; border-color: transparent; box-shadow: none; }
-.yrow .act > :not(:first-child) .act.go:not([data-armed="true"]), .yrow .act > a.act.go:not(:first-child) { background: none; border-color: transparent; box-shadow: none; }
-.yrow .act > :not(:first-child) .act.go:not([data-armed="true"]):hover, .yrow .act > a.act.go:not(:first-child):hover { background: color-mix(in oklab, var(--accent) 8%, var(--bg)); }
+.yrow .act > :not(:first-child) .act.go:not([data-alone], [data-armed="true"]), .yrow .act > a.act.go:not(:first-child, [data-alone]) { background: none; border-color: transparent; box-shadow: none; }
+.yrow .act > :not(:first-child) .act.go:not([data-alone], [data-armed="true"]):hover, .yrow .act > a.act.go:not(:first-child, [data-alone]):hover { background: color-mix(in oklab, var(--accent) 8%, var(--bg)); }
 /* what a press that failed said, on a line of its own under the row, so the row keeps its columns and the button its place */
 .yrow .goact .fresult { display: none; }
 .yrow > .fresult { grid-column: 2 / -1; max-width: none; }
@@ -153,11 +153,28 @@
 .notice[data-notice="warning"] { color: var(--muted); font-size: var(--text-sm); }
 .notice p { margin: 0; max-width: 75ch; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .notice b { font-weight: 600; }
+.notice > div { min-width: 0; }
+/* whose limit the Pause is on and how to go on with another Claude account: a paragraph of its own, then a line per command, its copy button and account kept beside it and wrapping under it on a phone, where a long command breaks rather than runs off */
+.notice div > :is(p, ul) + p { margin-top: var(--space-2); }
+.goon { display: grid; gap: var(--space-1_5); list-style: none; margin: var(--space-1_5) 0 0; padding: 0; }
+.goon li { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); min-width: 0; }
+.goon code { background: var(--surface-3); min-width: 0; overflow-wrap: anywhere; }
+.goon button.copy { background: var(--bg); margin-left: 0; }
+.goon button.copy:hover { background: var(--surface-2); }
+.goon .onto { color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .notice-bar { flex: none; margin-top: var(--space-1); }
 .notice[data-notice="pause"] .notice-bar { border-inline: 2px solid var(--ink); height: 9px; margin-inline: 3px; width: 7px; }
 .notice[data-notice="warning"] .notice-bar { background: var(--muted); border-radius: 1px; height: 3px; margin-top: 7px; width: 10px; }
 .band .said { color: var(--muted); font-size: var(--text-sm); margin: 0 var(--space-0_5) var(--space-1); text-wrap: pretty; }
 .band .said:empty { display: none; }
+/* the Login pool under the builds: a line for each login in the pool's order, its entry in Ink semibold, then what it is now in words and whose it is in Muted, with no hue and no mark, as the page asks nothing of the person for it. The facts wrap under the name on a phone, where a long email breaks rather than runs off */
+.band .pool { margin: var(--space-2_5) var(--space-0_5) 0; }
+.pool h3 { font-size: var(--text-sm); font-weight: 600; margin: 0; }
+.pool ul { display: grid; gap: var(--space-1); list-style: none; margin: var(--space-1) 0 0; padding: 0; }
+.pool li { display: flex; flex-wrap: wrap; font-size: var(--text-sm); gap: 0 var(--space-2); min-width: 0; }
+.pool b { font-weight: 600; overflow-wrap: anywhere; }
+.pool li > span { min-width: 0; overflow-wrap: anywhere; }
+.pool .onto { color: var(--muted); }
 .band .queue { align-items: center; display: flex; flex-wrap: wrap; font-size: var(--text-sm); gap: var(--space-1) var(--space-2); margin: var(--space-2_5) var(--space-0_5) 0; }
 .band .queue a.open { color: var(--muted); }
 .band .queue.retry { margin-top: var(--space-1_5); }

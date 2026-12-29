@@ -366,14 +366,46 @@ function copied(button: HTMLElement) {
 		button.textContent = was;
 	}, 1500);
 }
-// the Measures tab's window, kept on the panels element as the view is, so a swap of its content keeps it, and in the URL (#measures/90), so a period can be bookmarked; 30 days until one is picked. The sidebar's Measures link carries it too, so leaving the tab and coming back keeps it.
-function applyWindow() {
+// the Measures tab's window, kept on the panels element as the view is, so a swap of its content keeps it, and in the URL (#measures/90), so a period can be bookmarked; 30 days until one is picked. A change to the setup picked in its Since switch is kept the same way (#measures/30/1764752400000). The sidebar's Measures link carries both, so leaving the tab and coming back keeps them.
+function measuresHash(w: string) {
+	const change = panels.dataset.change;
+	if (change) return '#measures/' + w + '/' + change;
+	return w === DEFAULT_WINDOW ? '#measures' : '#measures/' + w;
+}
+// the period to show: the one picked, or, once the picked change is older than it (an aged bookmark, a page left open), the shortest whose Since switch lists the change
+function windowOnShow() {
 	const w = panels.dataset.window || DEFAULT_WINDOW;
+	const change = panels.dataset.change;
+	if (!change) return w;
+	// the switches are drawn from the shortest period to the longest
+	const listing = Array.from(document.querySelectorAll<HTMLSelectElement>('select[data-msince]'))
+		.filter((m) => Array.from(m.options).some((o) => o.value === change))
+		.map((m) => m.dataset.msince);
+	return listing.includes(w) ? w : (listing[0] ?? w);
+}
+function applyWindow() {
+	const w = windowOnShow();
+	if (panels.dataset.change) panels.dataset.window = w;
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-window]'))
 		attr(b, 'aria-pressed', String(b.dataset.window === w));
 	for (const a of document.querySelectorAll<HTMLElement>('.side [data-view]'))
-		if (a.dataset && a.dataset.view === 'measures')
-			attr(a, 'href', w === DEFAULT_WINDOW ? '#measures' : '#measures/' + w);
+		if (a.dataset && a.dataset.view === 'measures') attr(a, 'href', measuresHash(w));
+	applyChange(w);
+}
+// the picked change's section in place of the period's; a change the page no longer lists, as a bookmark may name, leaves the period on show
+function applyChange(w: string) {
+	const change = panels.dataset.change;
+	let found = false;
+	for (const s of document.querySelectorAll<HTMLElement>('.msince')) {
+		const on = s.dataset.change === change;
+		if (on) found = true;
+		if (on) attr(s, 'data-on', '');
+		else s.removeAttribute('data-on');
+	}
+	if (found) panels.dataset.compared = 'true';
+	else delete panels.dataset.compared;
+	for (const m of document.querySelectorAll<HTMLSelectElement>('select[data-msince]'))
+		m.value = found && m.dataset.msince === w ? (change ?? '') : '';
 }
 // on a wide window only the content scrolls, so move that alone, never the page with its sidebar; on a narrow one the page scrolls
 function bringIntoView(el: Element) {
@@ -403,23 +435,35 @@ function applyOpenAll() {
 }
 // a fold opened or closed by hand, by Open all or by a jump; toggle does not bubble, so it is heard on the way down
 if (panels.addEventListener) panels.addEventListener('toggle', applyOpenAll, true);
-// a period picked, by its button or its key: shown, and the URL follows it in place, so Back still returns to the view before, not to each period
-function pickWindow(w: string) {
+// a period picked, by its button or its key, or a change in its Since switch: shown, and the URL follows it in place, so Back still returns to the view before, not to each period. A period picked leaves any change behind
+function pickWindow(w: string, change = '') {
 	panels.dataset.window = w;
+	if (change) panels.dataset.change = change;
+	else delete panels.dataset.change;
 	applyWindow();
 	// its bars drawn from nothing, so the eye reads the new period's money as new; taken off first so a second pick draws it again, and gone with the next live swap, which redraws none
-	const win = document.querySelector<HTMLElement>('.mwin[data-window="' + w + '"]');
+	const shown = change ? 'since-' + change : w;
+	const win = document.querySelector<HTMLElement>('.mwin[data-window="' + shown + '"]');
 	if (win) {
 		win.removeAttribute('data-drawn');
 		// reading its box makes the browser lay it out, so the animation starts again
 		win.getBoundingClientRect();
 		win.setAttribute('data-drawn', '');
 	}
-	const url = '#measures/' + w;
+	const url = change ? measuresHash(w) : '#measures/' + w;
 	try {
 		if (typeof history === 'object' && history.replaceState) history.replaceState(null, '', url);
 		else location.hash = url;
 	} catch {}
+}
+// a change picked in a period's Since switch, or "no change picked", which shows the period again; whether the event was that switch's
+function changePicked(e: Event): boolean {
+	const target = e.target;
+	const menu =
+		target instanceof Element ? target.closest<HTMLSelectElement>('select[data-msince]') : null;
+	if (!menu) return false;
+	pickWindow(menu.dataset.msince || DEFAULT_WINDOW, menu.value);
+	return true;
 }
 // on the Measures view, a period's first digit picks it (7, 3, 9), as its button does; never while typing, with a modifier held, or before there is a period to pick
 const WINDOW_KEYS: Readonly<Record<string, string | undefined>> = Object.fromEntries(
@@ -597,13 +641,15 @@ panels.onclick = (e: MouseEvent) => {
 	saveTable();
 	applyTable();
 };
-panels.onchange = fleetChange;
-// Each view has its own URL, its name after the #: the bar's links set it, Back and Forward move between them, and a bare URL opens the first view. The Measures add their period after a slash (#measures/7, #measures/90; #measures alone is 30 days). The choice lives on the panels element, so a refresh of its content keeps it.
-// a view and, on the Measures, its period
-type Route = { view: string; window: string | null };
+panels.onchange = (e: Event) => {
+	if (!changePicked(e)) fleetChange(e);
+};
+// Each view has its own URL, its name after the #: the bar's links set it, Back and Forward move between them, and a bare URL opens the first view. The Measures add their period after a slash (#measures/7, #measures/90; #measures alone is 30 days), and a change to the setup after a second. The choice lives on the panels element, so a refresh of its content keeps it.
+// a view and, on the Measures, its period and the change picked
+type Route = { view: string; window: string | null; change?: string };
 function routeOfUrl(): Route | null {
 	try {
-		const [view = '', period] = decodeURIComponent(location.hash.slice(1)).split('/');
+		const [view = '', period, change] = decodeURIComponent(location.hash.slice(1)).split('/');
 		if (!VIEWS.includes(view)) return null;
 		return {
 			view,
@@ -612,7 +658,8 @@ function routeOfUrl(): Route | null {
 					? period !== undefined && WINDOWS.includes(period)
 						? period
 						: DEFAULT_WINDOW
-					: null
+					: null,
+			...(change !== undefined && /^\d+$/.test(change) ? { change } : {})
 		};
 	} catch {
 		return null;
@@ -622,10 +669,25 @@ function follow(route: Route) {
 	show(route.view);
 	if (route.window === null) return;
 	panels.dataset.window = route.window;
+	if (route.change) panels.dataset.change = route.change;
+	else delete panels.dataset.change;
 	applyWindow();
+}
+// the page's one stream of events, and the address it listens to; none until the script has run through
+let stream: EventSource | null = null;
+let heard = '';
+// The figures of the Measures are most of what the server draws, so they are asked for only while their tab is open: a view that needs another stream takes the place of the one before.
+function listen() {
+	const url = panels.dataset.view === 'measures' ? '/events?view=measures' : '/events';
+	if (url === heard) return;
+	if (stream) stream.close();
+	heard = url;
+	stream = new EventSource(url);
+	stream.onmessage = drawEvent;
 }
 function show(view: string) {
 	panels.dataset.view = view;
+	if (stream) listen();
 	for (const b of document.querySelectorAll<HTMLElement>('.side [data-view]')) {
 		if (!b.dataset) continue;
 		b.dataset.on = String(b.dataset.view === view);
@@ -666,7 +728,7 @@ function announce() {
 	const moved = was === null ? [] : rows.filter((r) => !was.includes(r.dataset.id));
 	if (moved.length) {
 		const names = moved.map((r) =>
-			[r.dataset.id ? idText(r.dataset.id) : '', r.dataset.title || ''].filter(Boolean).join(' ')
+			[r.dataset.named || '', r.dataset.title || ''].filter(Boolean).join(' ')
 		);
 		const said = names.join(', ') + ' moved to Waiting on you';
 		// clear first so an identical message is read again
@@ -700,7 +762,7 @@ function tick() {
 					: 'under a minute';
 	}
 }
-new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
+function drawEvent(e: MessageEvent<string>) {
 	const drawn: unknown = JSON.parse(e.data);
 	if (typeof drawn !== 'string') return;
 	// a swap that changes the focused sort header, chip, Open all, Fleet switch, help, copy or Feature button, fold or link loses its focus; put focus back on its twin. A Fleet line's action is put back by the Fleet's own script (`restoreFleetFocus`), on its own line, as two lines' buttons share their action
@@ -714,6 +776,7 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 			'chip',
 			'pick',
 			'window',
+			'msince',
 			'openall',
 			'fchip',
 			'fopen',
@@ -794,7 +857,8 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 	if (typeof fitScrollers === 'function') fitScrollers();
 	// the glance script, when the page has it, marks what this event moved
 	if (typeof glanceAfter === 'function') glanceAfter(before);
-};
+}
+listen();
 applyTable();
 applyFleet();
 applyWindow();

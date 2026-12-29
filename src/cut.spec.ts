@@ -55,6 +55,22 @@ describe('which halts keep a piece of work for its Session to go on', () => {
 		);
 	});
 
+	it('does the same when every login of the Login pool was paused before the Session, whichever limit is named', () => {
+		const refused = { ...usage, limit: { ...usage.limit, refused: true } } as const;
+		expect(cutsSession(refused)).toBe(false);
+		expect(keepsWork(refused, false)).toBe(false);
+		expect(keepsWork(refused, false, true)).toBe(true);
+		expect(keepsWork(refused, true)).toBe(true);
+	});
+
+	it('keeps it when its login signed out and the others of the Login pool were paused, whichever limit is named', () => {
+		for (const limit of ['usage', 'reserve'] as const) {
+			const cutOff = { ...usage, limit: { ...usage.limit, limit, cutOff: true } } as const;
+			expect(cutsSession(cutOff)).toBe(true);
+			expect(keepsWork(cutOff, false)).toBe(true);
+		}
+	});
+
 	it('never keeps it through a person’s stop', () => {
 		expect(keepsWork({ kind: 'aborted' }, true)).toBe(false);
 	});

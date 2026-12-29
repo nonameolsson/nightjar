@@ -1,5 +1,5 @@
 // Today, the landing view of `nightjar ui`: Your move, Done since you left, Building, over a Code host stand-in.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,11 +7,12 @@ import { runInStandIn } from './fakes/browser.js';
 import { featureMarker } from './build.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
+import { statusFile } from './fakes/status.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { causeOf, causeWords } from './cause.js';
 import { escape } from './html.js';
 import { fileSpend, ledgerPath } from './ledger.js';
-import { fileLoginPauses, loginPausePath } from './login-pause.js';
+import { fileLoginPauses, loginPausePath, type PauseOwner } from './login-pause.js';
 import { overageWords, pauseWords, warningWords } from './run.js';
 import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
@@ -579,6 +580,57 @@ describe('Today', () => {
 			expect(review).toContain('Give the Go on GitHub');
 		});
 
+		it('is ready for the Go where a Session can fix all a Review left, after the conflict that is the person’s', async () => {
+			const t = new FakeTracker('ann', () => at);
+			const s = status();
+			const host = new FakeCodeHost();
+			const left = (feature: string, fix: 'agent' | 'person') => {
+				t.add({ id: feature, title: `F ${feature}`, assignees: ['ann'], signals: ['human'] });
+				s.happened({
+					kind: 'needs-info',
+					feature,
+					ticket: null,
+					why: 'its Review still asks for changes',
+					cause: 'review',
+					open: [{ text: 'no test', fix, axis: 'spec' }]
+				});
+			};
+			left('31', 'agent');
+			left('32', 'person');
+			left('33', 'agent');
+			host.setConflict(await drafted(host, '33', 2), 'yes');
+			const rowsOf = async () => {
+				const yours = bandOf(await page(host, t, ['31', '32', '33'], GITHUB), 'yours');
+				return (id: string) =>
+					yours.split(`<article class="yrow" data-id="${id}" `)[1]?.split('</article>')[0] ?? '';
+			};
+			const row = await rowsOf();
+			// the Go is all that is left, so its button is the filled one and nothing leads it
+			expect(row('31')).toContain('Ready for the Go: a Session can fix what the Review left open.');
+			expect(row('31')).toMatch(/<a class="act ext go" data-alone [^>]*>Give the Go on GitHub</);
+			expect(row('31')).not.toContain('See the Review');
+			// one the person settles keeps its move
+			expect(row('32')).toContain('Settle what the Review left open');
+			expect(row('32')).not.toContain('data-alone');
+			expect(row('33')).toContain('Resolve the conflict with the base branch, then give the Go');
+			expect(row('33')).toContain('Give the Go on GitHub');
+			expect(row('33')).not.toContain('data-alone');
+			// a conflict that a Conflict fix takes is not the person's
+			writeFileSync(
+				join(root, 'factory.json'),
+				JSON.stringify({
+					tracker: { type: 'github', repo: 'o/app' },
+					codeHost: { type: 'github', repo: 'o/app' },
+					check: 'npm test',
+					allowedCommands: ['npm test'],
+					conflicts: { enabled: true }
+				})
+			);
+			const taken = await rowsOf();
+			expect(taken('33')).toContain('Ready for the Go:');
+			expect(taken('33')).toContain('data-alone');
+		});
+
 		it('cuts a long recorded reason after a whole word, and never inside a name set as code', async () => {
 			const t = new FakeTracker('ann', () => at);
 			t.add({ id: '34', title: 'Keys', assignees: ['ann'], signals: ['human'] });
@@ -1022,6 +1074,64 @@ describe('Today', () => {
 			expect(banner).not.toContain('<a ');
 		});
 
+		describe('whose limit a Pause is on', () => {
+			const known = (email: string, organization: string | null = null) =>
+				({ kind: 'known', email, organization }) as const;
+			const soon = new Date(at.getTime() + 26 * 3600_000).toISOString();
+
+			it('names the account and gives each command on a line of its own, with a button that copies it', async () => {
+				pause().pausedOn({
+					account: known('ann@work.example', 'Acme'),
+					profiles: [
+						{ name: 'personal', account: known('ann@home.example'), pausedUntil: null },
+						{ name: 'side', account: known('ann@side.example'), pausedUntil: soon }
+					]
+				});
+				const banner = bannerOf(await page());
+				expect(banner).toContain(
+					'<p class="whose">This is ann@work.example&#39;s limit (Acme). To go on now, stop this run and start it on another account:</p>'
+				);
+				const command = 'nightjar --watch --profile personal';
+				expect(banner).toContain(
+					`<li><code>${command}</code> <button type="button" class="copy" data-copy="${command}" aria-label="Copy ${command}">copy</button> <span class="onto">ann@home.example</span></li>`
+				);
+				expect(banner).toMatch(
+					/--profile side<\/code>.*ann@side\.example, its own Pause ends \w+ \d+ \w+ \d\d:\d\d</
+				);
+				// the Pause's own words are as they were
+				expect(banner).toContain(escape(pauseWords(usage, at)));
+			});
+
+			it('says how to sign another account in, with both commands to copy, when there is none', async () => {
+				pause().pausedOn({ account: known('ann@work.example'), profiles: [] });
+				const banner = bannerOf(await page());
+				expect(banner).toContain('No other account is signed in on this machine.');
+				expect([...banner.matchAll(/data-copy="([^"]*)"/g)].map((c) => c[1])).toEqual([
+					'CLAUDE_CONFIG_DIR=~/.claude-NAME claude auth login',
+					'nightjar --watch --profile NAME'
+				]);
+			});
+
+			it('says a saved token’s limit is a token’s', async () => {
+				pause().pausedOn({ account: { kind: 'token' } });
+				expect(bannerOf(await page())).toContain('This is a saved token&#39;s limit');
+			});
+
+			it('is not said of a Pause on the Daily limit', async () => {
+				pausedOn('daily');
+				const banner = bannerOf(await page());
+				expect(banner).toContain('Paused.');
+				expect(banner).not.toContain('class="whose"');
+				expect(banner).not.toContain('data-copy');
+			});
+
+			it('keeps the copy button a full target to a finger', () => {
+				const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n')[1] ?? '';
+				expect(touch).toContain('button.copy,');
+				expect(touch).toContain('min-height: 44px');
+			});
+		});
+
 		it('puts the Pause before the warning when both stand', async () => {
 			const file = pause();
 			file.limitRead({
@@ -1032,10 +1142,110 @@ describe('Today', () => {
 			expect(notices(await page())).toEqual(['pause', 'warning']);
 		});
 
+		describe('a Login pool', () => {
+			const known = (email: string) => ({ kind: 'known', email, organization: 'Acme' }) as const;
+			const path = (name: string) => join(login, name, 'nightjar-pause.json');
+			const until = new Date(at.getTime() + 3 * 3600_000).toISOString();
+			const pool = () => [
+				{ name: 'work', paths: [path('work')], account: known('ann@work.example') },
+				{ name: 'home', paths: [path('home')], account: known('ann@home.example') },
+				{ name: 'out', paths: [path('out')], account: known('ann@out.example'), signedOut: true }
+			];
+			const hold = (name: string, email: string) =>
+				fileLoginPauses(path(name), { kind: 'account', email, organization: 'Acme' }).write(
+					{
+						limit: 'usage',
+						window: 'fiveHour',
+						fill: 100,
+						reset: until,
+						until,
+						at: at.toISOString()
+					},
+					at
+				);
+			const build = {
+				kind: 'building',
+				feature: '5',
+				title: 'Saved filters',
+				ticket: null,
+				step: 'review',
+				round: null,
+				rounds: null,
+				session: 's-5',
+				startedAt: hoursAgo(1)
+			} as const;
+			// the pool's part of the Building band, a login on each line, without its tags
+			const poolOf = (html: string) =>
+				[...bandOf(html, 'running').matchAll(/<li data-login="(\w+)">(.*?)<\/li>/g)].map(
+					([, state, line = '']) => [state, line.replace(/<[^>]+>/g, '')]
+				);
+
+			it('shows the login of a build and what each login is, and no Paused notice while one is free', async () => {
+				hold('work', 'ann@work.example');
+				const on = { ...build, login: 'home' };
+				statusFile(root, {
+					pid: process.pid,
+					claudeAccount: known('ann@work.example'),
+					login: path('work'),
+					pool: pool(),
+					doing: on,
+					builds: [on]
+				});
+				const html = await page();
+				expect(poolOf(html)).toEqual([
+					[
+						'paused',
+						expect.stringMatching(
+							/^work Paused on Claude&#39;s five-hour usage limit until .+ ann@work\.example \(Acme\)$/
+						)
+					],
+					['free', 'home Free ann@home.example (Acme)'],
+					['signedOut', 'out Signed out, so this run skips it ann@out.example (Acme)']
+				]);
+				expect(html).toContain(`datetime="${until}"`);
+				expect(bandOf(html, 'running')).toContain('<p class="ticket-now">Login: home</p>');
+				expect(html).toContain('on the login home');
+				expect(html).toContain('Claude: Login pool (work, home, out)');
+				expect(notices(html)).toEqual([]);
+				hold('home', 'ann@home.example');
+				expect(notices(await page())).toEqual(['pause']);
+			});
+
+			it('is the person’s own with no run going, and nothing at all without one', async () => {
+				mkdirSync(join(login, 'nightjar'));
+				const config = join(login, 'nightjar', 'config.json');
+				// each entry a folder of its own, as one by name is in the person's home folder
+				const [work, home] = [join(login, 'work'), join(login, 'home')];
+				writeFileSync(config, JSON.stringify({ profiles: [work, home] }));
+				// no run says whose a login is or whether it is signed in, so the page says it does not know
+				hold('work', 'ann@work.example');
+				expect(poolOf(await page())).toEqual([
+					[
+						'paused',
+						expect.stringMatching(
+							/work Paused on Claude&#39;s five-hour usage limit until .+, sign-in not known account not known$/
+						)
+					],
+					['free', `${home} Not paused, sign-in not known account not known`]
+				]);
+				writeFileSync(config, '{}');
+				statusFile(root, { claudeAccount: known('ann@work.example'), doing: build });
+				const html = await page();
+				expect(html).not.toContain('class="pool"');
+				expect(html).not.toMatch(/Login: |on the login|Login pool \(/);
+				expect(html).toContain('Claude: ann@work.example (Acme)');
+			});
+
+			it('wraps its lines, and breaks a long email inside one, so a phone shows all of it', () => {
+				expect(STYLE).toMatch(/\.pool li \{[^}]*flex-wrap: wrap/);
+				expect(STYLE).toMatch(/\.pool li > span \{[^}]*overflow-wrap: anywhere/);
+			});
+		});
+
 		describe("the Claude login's Pause, with no run going", () => {
 			// stored as a run does, in the login the page reads
-			const store = (reset: Date) =>
-				fileLoginPauses(loginPausePath(process.env)).write(
+			const store = (reset: Date, owner: PauseOwner | null = null) =>
+				fileLoginPauses(loginPausePath(process.env), owner).write(
 					{
 						limit: 'usage',
 						window: 'weekly',
@@ -1077,6 +1287,23 @@ describe('Today', () => {
 					work: null
 				});
 				expect(notices(await page())).toEqual(['pause']);
+			});
+
+			it('says nothing of a Pause that does not hold the run that is going, and says it once the run stops', async () => {
+				const owner = { kind: 'account', email: 'bob@x.io', organization: 'Acme' } as const;
+				store(weekly, owner);
+				const claudeAccount = { kind: 'known', email: 'ann@x.io', organization: 'Acme' } as const;
+				statusFile(root, { claudeAccount });
+				expect(notices(await page())).toEqual([]);
+				statusFile(root, { claudeAccount, doing: { kind: 'off' } });
+				expect(notices(await page())).toEqual(['pause']);
+			});
+
+			it('names the account the file says it is on, and gives no command', async () => {
+				store(weekly, { kind: 'account', email: 'bob@x.io', organization: 'Acme' });
+				const named = bannerOf(await page());
+				expect(named).toContain('<p class="whose">This is bob@x.io&#39;s limit (Acme).</p>');
+				expect(named).not.toContain('data-copy');
 			});
 
 			it('says nothing once its reset has passed', async () => {

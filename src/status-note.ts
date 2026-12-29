@@ -78,6 +78,8 @@ export interface StatusNote {
 	readonly next: NextStep | null;
 	// the Hand-back steps of a Waiting on you note that asks more than one: the note then opens with how many are left and lists each with a box, and its Next step is that list, with the step of `next` that hands the Feature back after it. One step, or none, leaves the note as it is
 	readonly steps?: readonly NoteStep[];
+	// the head of the Feature's branch the run ended on, which the note names under its headline, as a newer commit may have settled what it says; left out where the branch holds no commit of its own. Only the states of `COMMIT_STATES` name it.
+	readonly commit?: string;
 	// oldest first
 	readonly earlier: readonly EarlierRun[];
 	readonly logbook: LogbookPointer;
@@ -96,6 +98,15 @@ export const headline = (
 	zone?: string
 ): string =>
 	`**${STATE_WORDS[state]}**${until === undefined ? '' : ` until ${untilText(until, zone)}`}: ${sentence}`;
+
+// A commit as a person reads it, short as git prints one.
+export const shortCommit = (commit: string): string => commit.slice(0, 7);
+
+// The states a run ends a Feature in that a person's newer commit may settle: Building is still being written, and Merged is settled already.
+const COMMIT_STATES: ReadonlySet<NoteState> = new Set(['waiting', 'paused', 'pull', 'stopped']);
+
+const commitText = (commit: string) =>
+	`Written for \`${shortCommit(commit)}\`. If the pull request has a newer commit, some of this may already be settled.`;
 
 // The Building sentence: which Ticket the run is on, as "Ticket 3 of 5: <title>", and the Try when a Passing fault has the Session run again. `ticket` is null for a Lone issue, which is its own Ticket and has no place in a list. While a Feedback round runs it names the pull request and how many replies the round answers.
 export function buildingSentence(at: {
@@ -125,10 +136,19 @@ export function buildingSentence(at: {
 	return at.built === true ? `${which} built: ${title}` : `${which}: ${title}${retry}`;
 }
 
-// The sentence of the note a Feedback round ends on when it landed: how many of the replies it answered, and how many it left, which the pull request lists.
+// What follows the count of what a Feedback round answered when `noChange` of the `answered` needed no change; nothing when each had a change.
+export function noChangeClause(answered: number, noChange: number): string {
+	if (noChange === 0) return '';
+	return noChange === answered
+		? ': no change was needed'
+		: `; no change was needed for ${String(noChange)} of them`;
+}
+
+// The sentence of the note a Feedback round ends on when it landed: how many of the replies it answered, how many of those needed no change, and how many it left, which the pull request lists.
 export function feedbackAnsweredSentence(o: {
 	readonly pull: number;
 	readonly answered: number;
+	readonly noChange?: number;
 	readonly left: number;
 }): string {
 	const total = o.answered + o.left;
@@ -139,7 +159,8 @@ export function feedbackAnsweredSentence(o: {
 			: `answered ${String(o.answered)} of ${String(total)} replies`;
 	const rest =
 		o.left === 0 ? '' : `; ${String(o.left)} left unanswered, listed in the pull request`;
-	return `Feedback round on #${String(o.pull)} ${done}${rest}.`;
+	const none = noChangeClause(o.answered, o.noChange ?? 0);
+	return `Feedback round on #${String(o.pull)} ${done}${none}${rest}.`;
 }
 
 // The Waiting on you sentence of a Stranded Feature (docs/adr/0024): the run that took it at `startedAt`, an ISO date, said nothing of how it ended. The hour and minute are UTC, as every time a note gives.
@@ -360,6 +381,9 @@ export function statusNoteText(note: StatusNote, zone?: string): string {
 		note.state === undefined ? sentence : headline(note.state, sentence, note.until, zone);
 	const next = steps === undefined ? plainSection(note) : stepsSection(steps, note.next);
 	const lead = [`${STATUS_MARKER}\n${top}${written}${named}${reason}`];
+	if (note.commit !== undefined && note.state !== undefined && COMMIT_STATES.has(note.state)) {
+		lead.push(commitText(note.commit));
+	}
 	if (note.cause !== undefined) lead.push(causeText(note.cause));
 	if (note.faults !== undefined && note.faults.length > 0) {
 		lead.push(note.faults.map((f) => `- ${f}`).join('\n'));

@@ -119,8 +119,8 @@ const oneLine = (what: string) => z.string().regex(/^[^\r\n]*\S[^\r\n]*$/, `${wh
 // The Pull-check pass's limits when factory.json names none.
 export const DEFAULT_PULL_CHECKS = { fixRounds: 2, fixUsd: 5, fixMinutes: 30 } as const;
 
-// The Conflict fix's limits when factory.json names none: the Pull-check pass's.
-export const DEFAULT_CONFLICTS = DEFAULT_PULL_CHECKS;
+// The Conflict fix's limits when factory.json names none: the Pull-check pass's money and minutes, and more rounds, as only fixes that worked count and a moving base alone uses them up.
+export const DEFAULT_CONFLICTS = { ...DEFAULT_PULL_CHECKS, fixRounds: 6 } as const;
 
 // How long after a draft opened Publish takes a head commit with no Pull checks as green, when factory.json's publish names none.
 export const DEFAULT_NO_CHECKS_MINUTES = 10;
@@ -1137,7 +1137,7 @@ export const ConfigSchema = z
 					.max(10)
 					.optional()
 					.meta({
-						description: `How many Conflict fixes one pull request may get, counted from its branch's commits; ${String(DEFAULT_CONFLICTS.fixRounds)} when left out`
+						description: `How many Conflict fixes that worked one pull request may get, counted from its branch's commits; one that gives up hands the Feature back at once; ${String(DEFAULT_CONFLICTS.fixRounds)} when left out`
 					}),
 				fixUsd: z
 					.number()

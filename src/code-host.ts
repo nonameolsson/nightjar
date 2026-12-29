@@ -60,7 +60,7 @@ export interface NightjarDraft {
 	readonly headCommit: string;
 	readonly body: string;
 	readonly checks: PullChecks;
-	// whether an account other than the signed-in one reviewed or commented on it
+	// whether an account other than the signed-in one reviewed or commented on it; a code scanner's review that reports an alert counts for none (docs/adr/0004)
 	readonly personEngaged: boolean;
 	// the login that opened it; Publish asks no review of it, as a Code host refuses a request to a pull request's author (docs/adr/0051). Absent from a Code host module written before it, and Publish then asks as before
 	readonly author?: string;
@@ -138,6 +138,8 @@ export type QuestionScope = 'last' | 'every';
 
 // A commit on a pull request's branch, as the Code host shows it.
 export interface PullCommit {
+	// its full hash, as `headCommit` gives one: `nightjar ui` finds the head commit by it, as times can tie; optional, so a Code host module written before it still loads, and the page then says it is not known whose the head commit is
+	readonly id?: string;
 	// its whole message, trailers too
 	readonly message: string;
 	// when it was made
@@ -161,6 +163,8 @@ export interface OpenPull {
 	// its title, which Nightjar sets to its Feature's; optional, so a Code host module written before it still loads
 	readonly title?: string;
 	readonly body: string;
+	// the commit its head branch points at, which a Status note written over it names; optional, so a Code host module written before it still loads, and the note then names no commit
+	readonly headCommit?: string;
 	// the commits on its branch that its base lacks, oldest first
 	readonly commits: readonly PullCommit[];
 	// every review that requested changes on it, oldest first

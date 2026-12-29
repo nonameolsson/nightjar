@@ -297,12 +297,6 @@ describe('the page stylesheet', () => {
 		for (const file of files) expect(lookAnswer(file), file).not.toBeNull();
 	});
 
-	it('cuts the repo named after a title with an ellipsis, in one line', () => {
-		expect(STYLE).toMatch(
-			/\.listrepo \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/
-		);
-	});
-
 	it("sets a Helper's Moves apart with a tint, not a side stripe", () => {
 		expect(STYLE).toMatch(/^\.tx-helper \{[^}]*background: color-mix/m);
 		expect(STYLE).toMatch(/^\.log \.call > \.helper \{[^}]*background: color-mix/m);
@@ -556,6 +550,13 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain('.lb-note .pf { margin-right: var(--space-1); }');
 	});
 
+	it('draws the failed Pull checks’ heading on the Feature page as in the drawer', () => {
+		expect(STYLE).toMatch(/^:is\(#feature, \.fy-open, \.dfailed\) h3 \{[^}]*var\(--text-md\)/m);
+		expect(STYLE).toMatch(/^:is\(#feature, \.fy-open, \.dfailed\) h3 small,/m);
+		expect(STYLE).toContain('[data-look="dusk2"] :is(#feature, .fy-open, .dfailed) h3 {');
+		expect(STYLE).toMatch(/section, \.dfailed \{ margin-top: var\(--space-5\); \}/);
+	});
+
 	it('marks a Lost row that answered a pull request’s fact in Fault Red, set off from its name', () => {
 		expect(STYLE).toContain(
 			'.lost .what .fm { color: var(--fault); margin-right: var(--space-1_5); vertical-align: -2px; }'
@@ -683,7 +684,7 @@ describe('the page stylesheet', () => {
 		// a phone: 44px tall, and a Build's line wraps rather than run off the side
 		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
 		expect(phone).toContain(
-			'.lb-body .lb-tabs [role="tab"], .lb-body .wf-views button { min-height: 44px; }'
+			'.lb-body .lb-tabs [role="tab"], .lb-body .wf-views button, .lb-folds summary { min-height: 44px; }'
 		);
 		expect(phone).toMatch(/\.lb-body \.lb-builds a\.lb-nth \{[^}]*min-height: 44px;/);
 		expect(phone).toMatch(/\.lb-body \.lb-builds > li \{[^}]*flex-wrap: wrap;/);
@@ -768,6 +769,15 @@ describe('the page stylesheet', () => {
 		);
 		expect(touch).toMatch(/\.days > summary, button\.why \{ min-height: 44px; \}/);
 		expect(STYLE).toMatch(/^\.days > summary \{[^}]*min-height: 28px;/m);
+	});
+
+	it('draws a change picked in the Measures’ Since switch in the period’s place, the switch 44px tall to a finger', () => {
+		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(touch).toMatch(/\.windows button, \.mpick select, [^{]*\{ min-height: 44px; \}/);
+		expect(STYLE).toContain(
+			'#panels[data-compared] .mwin[data-window]:not([data-on]) { display: none; }'
+		);
+		expect(STYLE).toContain('#panels[data-compared] .mwin[data-on] { display: grid; }');
 	});
 
 	it('draws the Fleet’s More filters as a chip with a chevron that turns when it opens, 44px tall to a finger, and a later shelf’s column heads at no height', () => {
@@ -1047,7 +1057,7 @@ describe('the page stylesheet', () => {
 				new RegExp(`^\\${selector} \\{[^}]*overflow-wrap: anywhere;`, 'm')
 			);
 		expect(STYLE).toMatch(
-			/^\.fy-work \{[^}]*grid-template-columns: minmax\(17rem, 24rem\) minmax\(0, 1fr\);/m
+			/^\.fy-work \{[^}]*grid-template-columns: clamp\(17rem, 30vw, 24rem\) minmax\(0, 1fr\);/m
 		);
 		// a phone has the list over the open Feature, and the pages behind one Menu button
 		const own = STYLE.slice(STYLE.indexOf('body.factory {'));
@@ -1059,7 +1069,9 @@ describe('the page stylesheet', () => {
 		expect(phone).toMatch(/\.fy-bar \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto auto;/);
 		expect(phone).toMatch(/\.fy-bar \{ align-items: start;/);
 		// the bar is seen in the order it is read: nothing in it is placed out of its source order
-		expect(phone).not.toMatch(/grid-row|grid-column|(?<![-\w])order:/);
+		const bar = phone.split('\n').filter((l) => /^\t\.fy-(?:bar|whose|menu|pages)/.test(l));
+		expect(bar.length).toBeGreaterThan(3);
+		expect(bar.join('\n')).not.toMatch(/grid-row|grid-column|(?<![-\w])order:/);
 		expect(phone).toMatch(
 			/\.fy-pages\[popover\]:popover-open \{[^}]*max-height: calc\(100dvh - 76px\);[^}]*overflow-y: auto;/
 		);
@@ -1067,6 +1079,145 @@ describe('the page stylesheet', () => {
 		expect(phone).toMatch(
 			/main\[data-screen="open"\] > :is\(\.fy-head, \.fy-wall\), [^{]*main\[data-screen="open"\] \.fy-side, [^{]*main\[data-screen="list"\] \.fy-open \{ display: none; \}/
 		);
+	});
+
+	it('takes the quiet groups’ windows off the factory’s wall on a phone alone, and gives their names 44px there', () => {
+		const own = STYLE.slice(STYLE.indexOf('body.factory {'));
+		const phone = own.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		// gone from the Tab order and from a screen reader too, which a clip or an opacity would not do
+		const rules = [
+			'.fy-group[data-quiet] > :is(.fy-windows, .fy-more) { display: none; }',
+			'.fy-group[data-quiet] > h2 > a { min-height: 44px; text-decoration-line: underline; }',
+			// the wall's foot tells of no window where none is in sight
+			'.fy-groups:not(:has(> :not([data-quiet]) .fy-win)) + .fy-hint { display: none; }'
+		];
+		for (const rule of rules) expect(phone).toContain(rule);
+		// a wider window hides none of them: a mouse only has them closer
+		const wider = own.replace(phone, '').split('\n');
+		expect(wider.filter((l) => l.includes('data-quiet')).map((l) => l.trim())).toEqual([
+			'.fy-group[data-quiet] > .fy-windows { column-gap: var(--space-0_5); }'
+		]);
+	});
+
+	// The factory's own rules, and what a width is worked out from: Dusk 2's spacing steps and the page's gutter, which has a value for each width of window
+	const FACTORY = STYLE.slice(STYLE.indexOf('body.factory {'));
+	const step = (name: string) =>
+		Number(new RegExp(`--space-${name}: ([\\d.]+)px;`).exec(DUSK2)?.[1]);
+	const gutter = (window: number) => {
+		const gut = (css: string, rule: RegExp) => Number(rule.exec(css)?.[1]);
+		if (window <= 760) return gut(STYLE, /^\tbody \{ --gut: (12)px; \}/m);
+		return window < 1100
+			? gut(STYLE, /^body \{[^}]*--gut: (\d+)px;/m)
+			: gut(DUSK2, /body \{ --gut: (\d+)px;/);
+	};
+	// the list's column and the open Feature's, side by side in a window this wide
+	const columns = (window: number): [number, number] => {
+		const [, least, share, most] = (
+			/^\.fy-work \{[^}]*gap: 0 var\(--space-8\); grid-template-columns: clamp\((\d+)rem, (\d+)vw, (\d+)rem\) minmax\(0, 1fr\);/m.exec(
+				FACTORY
+			) ?? []
+		).map(Number);
+		const list = Math.min(
+			Math.max((least ?? NaN) * 16, (window * (share ?? NaN)) / 100),
+			(most ?? NaN) * 16
+		);
+		return [list, window - 2 * gutter(window) - step('8') - list];
+	};
+
+	it('gives the open Feature at least 390px beside the list from 761px of window, and the list 24rem in a wide one', () => {
+		expect(columns(768)).toEqual([272, 400]);
+		expect(columns(1440)[0]).toBe(24 * 16);
+		for (const window of [761, 768, 850, 960, 1100, 1440])
+			expect(columns(window)[1], String(window)).toBeGreaterThanOrEqual(390);
+	});
+
+	it('stacks the five stages by the width of their own section, which never takes it from what it holds', () => {
+		expect(FACTORY).toMatch(/^\.fy-open \.where \{ container: stages \/ inline-size; \}$/m);
+		expect(FACTORY).toMatch(
+			/^@container stages \(max-width: 336px\) \{\n\t\.fy-open \.track \{ grid-template-columns: minmax\(0, 1fr\);/m
+		);
+		// a section is a block of the pane, whose column is the page's to size
+		expect(STYLE).not.toMatch(/\.where \{[^}]*(?:display|float|position|width):/);
+		expect(FACTORY).not.toContain('(max-width: 360px)');
+		// the drawer's stages stay in line, as they were
+		expect(STYLE.match(/\.track \{[^}]*grid-template-columns: minmax\(0, 1fr\)/g)).toHaveLength(1);
+	});
+
+	it('fits 12 Shelf windows and 12 Merged ones in one row at 960px for a fine pointer', () => {
+		const fine = FACTORY.split('@media (pointer: fine) {')[1]?.split('\n}')[0] ?? '';
+		const quiet =
+			'.fy-win:is([data-window="pull"], [data-window="queue"], [data-window="shelf"], [data-window="merged"])';
+		const width = Number(fine.split(`${quiet} { min-width: `)[1]?.split('px')[0]);
+		expect(width).toBe(32);
+		expect(fine).toContain('.fy-group[data-quiet] > .fy-windows { column-gap: var(--space-0_5); }');
+		const group = 12 * width + 11 * step('0_5');
+		expect(FACTORY).toMatch(/^\.fy-groups \{[^}]*gap: var\(--space-5\) var\(--space-8\);/m);
+		expect(2 * group + step('8')).toBeLessThanOrEqual(960 - 2 * gutter(960));
+	});
+
+	it('lets another repo’s name under a window be 64px wide for a mouse and a finger, so acme-web and acme-api are told apart', () => {
+		expect(FACTORY).toMatch(/^\.fy-short \{[^}]*max-width: 64px;/m);
+		// no pointer has it narrower
+		expect(FACTORY.match(/\.fy-short \{[^}]*max-width/g)).toHaveLength(1);
+	});
+
+	it('shows a question whole on a phone, with where it stands on a line of its own under it, on every page', () => {
+		const phone =
+			STYLE.split('@media (max-width: 760px) {').find((s) =>
+				s.includes('.lb-list > li > details > summary')
+			) ?? '';
+		const summary = '.lb-list > li > details > summary';
+		expect(phone).toMatch(
+			/\.lb-list > li > details > summary \{ display: grid;[^}]*grid-template-columns: auto minmax\(0, 1fr\) auto; \}/
+		);
+		// the row is the same whatever the issue's state, so a pick moves nothing
+		expect(phone).toContain(
+			`${summary} > .lb-st { grid-column: 2; grid-row: 2; max-width: none; overflow: visible; white-space: normal; }`
+		);
+		expect(phone).toContain(`${summary} .lb-q,`);
+		expect(STYLE).not.toMatch(/\.lb-q \{[^}]*line-clamp/);
+		// wider, it stands at the question's right
+		expect(STYLE).toMatch(
+			/^\.lb-st \{[^}]*flex: none;[^}]*max-width: 40%;[^}]*white-space: nowrap; \}$/m
+		);
+		expect(STYLE.match(/\.lb-st \{[^}]*grid-row/g)).toHaveLength(1);
+	});
+
+	it('draws the note’s edge at 3:1 or more in both schemes, on the factory alone', () => {
+		expect(FACTORY).toMatch(
+			/^\.fy-open \.lb-note-field textarea \{ border: 2px solid var\(--ink\); \}$/m
+		);
+		expect(STYLE).toMatch(
+			/^\.lb-note-field textarea \{[^}]*border: 1px solid var\(--line-strong\);/m
+		);
+		// the open issue's ground is the accent over Paper, at the share the stylesheet gives it
+		const share = Number(
+			/^\.lb-list details\[open\] \{ background: color-mix\(in oklab, var\(--accent\) (\d+)%, var\(--bg\)\); \}$/m.exec(
+				STYLE
+			)?.[1]
+		);
+		expect(share).toBeGreaterThan(0);
+		for (const [base, own] of [
+			[DUSK_LIGHT, DUSK2_LIGHT],
+			[DUSK_DARK, DUSK2_DARK]
+		] as const) {
+			const t = { ...hexes(dusk(base)), ...hexes(dusk2(own)) };
+			t['open-issue'] = mixOklab(t.accent, t.bg, share / 100);
+			for (const ground of ['bg', 'open-issue'])
+				for (const edge of ['ink', 'accent']) least(t, edge, ground, 3);
+		}
+	});
+
+	it('asks for no weight or letter spacing on the open Feature’s heading that the look overrides', () => {
+		const heading = /^\.fy-open > h2 \{([^}]*)\}$/m.exec(FACTORY)?.[1] ?? '';
+		expect(heading).toContain('font-size: var(--text-2xl);');
+		expect(heading).not.toMatch(/font-weight|letter-spacing/);
+	});
+
+	it('scrolls a long reason in its own box on the factory alone, with a ring for the keyboard', () => {
+		expect(STYLE).toMatch(/^\.fy-open \.cause\.whole \{[^}]*max-height: 16rem; overflow-y: auto;/m);
+		expect(STYLE).toMatch(/^\.fy-open \.cause\.whole:focus-visible \{ outline: 2px solid/m);
+		expect(STYLE.match(/\.cause\.whole/g)).toHaveLength(2);
 	});
 
 	it('gives every control of the factory 44px to a finger', () => {
@@ -1271,6 +1422,10 @@ describe('the page stylesheet', () => {
 	it("shows a Your move row's actions at rest, says why it stopped in Muted, and makes the whole row the target", () => {
 		// no button is found only by pointing at its row
 		expect(STYLE).not.toContain('.yrow .act { opacity: 0;');
+		// a Go that is all that is left stays filled, also beside a link to its pull request
+		expect(STYLE).toContain(
+			'.yrow .act > :not(:first-child) .act.go:not([data-alone], [data-armed="true"])'
+		);
 		expect(STYLE).toContain('.yrow .move .cdo + .cwhy { color: var(--muted);');
 		// a class the drawer's move box shares lays a row's words out as one sentence, not one line each
 		expect(STYLE).toMatch(/^\.yrow \.move \{[^}]*display: block;/m);
@@ -1524,10 +1679,57 @@ describe('the Settings page', () => {
 	});
 });
 
+describe('the tabs of the Settings page', () => {
+	it('stay in sight as the page scrolls, but not in a short window, where they would cover the field', () => {
+		expect(STYLE).toMatch(/^\.set-tabs \{[^}]*position: sticky; top: 0/m);
+		expect(STYLE).toMatch(/@media \(max-height: 480px\) \{[^@]*\.set-tabs \{ position: static/);
+	});
+
+	it('mark the open one by an edge, in a forced palette too', () => {
+		expect(STYLE).toContain(
+			'.set-tabs [role="tab"][aria-selected="true"] { border-bottom-color: var(--accent);'
+		);
+		expect(STYLE).toContain(
+			'.set-tabs [role="tab"][aria-selected="true"] { border-bottom-color: Highlight; }'
+		);
+	});
+});
+
 describe('the Save bar of the Settings page', () => {
 	it('leaves the window’s foot in a short window, so it never covers the field being typed in', () => {
 		expect(STYLE).toMatch(/^\.set-save \{[^}]*position: sticky/m);
 		expect(STYLE).toMatch(/@media \(max-height: 480px\) \{\s*\.set-save \{ position: static; \}/);
+	});
+});
+
+describe('the Entries of a Logbook', () => {
+	it('centres a Session’s mark on its first line, which a finger’s link makes taller', () => {
+		expect(STYLE).toMatch(/^\.book \{ --row: 24px;/m);
+		expect(STYLE).toMatch(/^\t\.book \{ --row: 44px; \}$/m);
+		// a Session's ring is 10px, the running one's 14px
+		for (const half of [5, 7])
+			expect(STYLE).toContain(
+				`top: calc(var(--space-2) + var(--row) / 2 - ${String(half)}px); width: ${String(half * 2)}px; }`
+			);
+	});
+
+	it('wraps where a Build ended, a finger tall on a phone, and keeps a paragraph to a readable line', () => {
+		const rule = STYLE.split('\n').find((l) => l.startsWith('.book .endat {')) ?? '';
+		expect(rule).not.toMatch(/nowrap|ellipsis/);
+		expect(STYLE).toMatch(/^\t\.book \.endat \{[^}]*min-height: 44px; \}$/m);
+		expect(STYLE).toMatch(/^\.book > li > p \{[^}]*max-width: 75ch; \}$/m);
+	});
+});
+
+describe('a page’s bar on a phone', () => {
+	it('keeps the page’s button and its ? on the trail’s row, but on the narrowest', () => {
+		expect(STYLE).toMatch(
+			/@media \(min-width: 361px\) and \(max-width: 760px\) \{\n\t\.pagebar:has\(> \.pagebar-do\) \{ flex-wrap: nowrap; \}/
+		);
+	});
+
+	it('underlines the link to a question’s thread, as it stands among words of its own colour', () => {
+		expect(STYLE).toMatch(/^\.lb-via a\.ext \{[^}]*text-decoration: underline/m);
 	});
 });
 
@@ -1781,6 +1983,7 @@ describe('a rule moved from a bare `span` descendant to `>`', () => {
 					now: at
 				}),
 				windows: windowsOf,
+				changes: [],
 				note: null,
 				fault: null,
 				readAt: at.toISOString(),

@@ -55,6 +55,10 @@ The package is ES modules only: name your file `.mjs`, or set `"type": "module"`
 
 [`readRun`](reference/package-run.md#readrun) reads the repo's `.factory/` and `factory.json`, and never throws. Check [`supported`](reference/package-run.md#runread) first: a `.factory/` written by a newer Nightjar is one this reader does not know. The rest is a [`RunView`](reference/package-run.md#runview): the run's [`state`](reference/package-run.md#runlife), the busy [Slots](words.md), each building one Feature, and the repo's [Builds](reference/package-run.md#repobuild). [`runBanners`](reference/package-run.md#runbanners) says a Pause or a warning in the words [`nightjar ui`](reference/cli.md#nightjar-ui) uses.
 
+The view also names the run's two accounts: `trackerAccount`, which it builds as, and [`claudeAccount`](reference/package-run.md#claudeaccount), which its Sessions bill. The second can hold a person's email and organization, so show it only on their own machine.
+
+With a [Login pool](unattended.md#use-more-than-one-claude-login), [`pool`](reference/package-run.md#poolloginstate) gives each login in order: free, paused with its own Pause, or signed out. Each busy Slot's [`login`](reference/package-run.md#busyslot) is the one its Session runs on. An `account` in the pool is as private as `claudeAccount`; a login's `name` is not.
+
 ## Follow a run as it changes
 
 Swap `readRun` for [`watchRun`](reference/package-run.md#watchrun). It calls you with the run state at the start, then each time it changes:

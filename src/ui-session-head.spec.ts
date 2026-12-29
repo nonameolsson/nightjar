@@ -65,6 +65,13 @@ describe('where a Session sits, as the header says it', () => {
 		expect(field(null)).toBeUndefined();
 	});
 
+	it('names the login of the Login pool the Session runs on, and leaves it out with none', () => {
+		expect(whereHtml({ ...nothing, login: '<home>' }, links)).toContain(
+			'<dt>Login</dt><dd><code>&#60;home&#62;</code></dd>'
+		);
+		expect(whereHtml({ ...nothing, login: null, repo: 'o/app' }, links)).not.toContain('Login');
+	});
+
 	it('says each field it has, in words, as text and never as markup', () => {
 		const html = whereHtml(
 			{

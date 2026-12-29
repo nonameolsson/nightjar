@@ -11,6 +11,7 @@ import { FakeTracker } from './fakes/tracker.js';
 import { nextOf, noteWords, reviewWords, severalWords, tripwireWords } from './hand-back.js';
 import { fileLogbook } from './logbook.js';
 import { fileSpend, ledgerPath } from './ledger.js';
+import { REVIEW_READY } from './review-choices.js';
 import { inline } from './markdown.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { readFactory } from './status-reader.js';
@@ -22,11 +23,14 @@ import {
 	askedFirst,
 	causeStep,
 	changeHtml,
+	conflictLink,
 	conflictStep,
 	conflictTaken,
 	drawerIssues,
+	failedChecksHtml,
 	issuesSummary,
 	moveHeadline,
+	reasonHtml,
 	trackHtml
 } from './ui-drawer.js';
 import { html } from './html.js';
@@ -166,16 +170,17 @@ describe('the drawer of each Feature', () => {
 		const you = 'Your move';
 		const nightjar = 'Nightjar&#39;s move';
 		const cases = [
-			['1', 'Shelf', you, 'Nothing builds until you give it the Go.'],
+			['1', 'Shelf', 'Yours to start', 'Nothing builds until you give it the Go.'],
 			['3', 'Queue', nightjar, 'Nightjar builds it when a Slot is free: 1st in the Queue.'],
 			['4', 'Building', nightjar, 'Nightjar is building it now.'],
 			['2', 'Shelf', you, 'Nightjar could not go on without an answer: answer what it asked.'],
-			['5', 'Pull request', you, 'Review the pull request, then merge it.']
+			['5', 'Pull request', 'Ready for your review', 'Review the pull request, then merge it.']
 		] as const;
-		for (const [id, standing, who, action] of cases) {
+		for (const [id, standing, headline, action] of cases) {
 			const drawer = drawerOf(html, id);
 			expect(here(drawer), id).toBe(standing);
-			expect(mover(drawer), id).toBe(who);
+			// "Your move" is kept for the one Today counts there
+			expect(mover(drawer), id).toBe(headline);
 			expect(drawer, id).toContain(action);
 		}
 		// the action links are the card's own
@@ -232,7 +237,7 @@ describe('the drawer of each Feature', () => {
 		// no status file: nothing runs
 		const off = page(lists);
 		const queued = drawerOf(off, '3');
-		expect(queued).toContain('Your move: start Nightjar');
+		expect(mover(queued)).toBe('Start Nightjar');
 		expect(queued).toContain('Nightjar is off, so it builds this only once you start it.');
 		expect(queued).toContain('It is 1st in the Queue.');
 		expect(queued).toContain('data-copy="nightjar --watch"');
@@ -247,6 +252,7 @@ describe('the drawer of each Feature', () => {
 			lists
 		);
 		expect(drawerOf(stopped, '3')).toContain('Nightjar stopped, so it builds this only once');
+		expect(mover(drawerOf(stopped, '3'))).toBe('Start Nightjar');
 	});
 
 	it('holds the build in flight in the drawer of the Feature a Slot holds, and in no other', async () => {
@@ -314,6 +320,29 @@ describe('the drawer of each Feature', () => {
 	});
 });
 
+describe('the failed Pull checks', () => {
+	const failed = [{ check: 'lint', job: '', step: '' }];
+
+	it('draws nothing where no read has a failed check', () => {
+		expect(String(failedChecksHtml(undefined))).toBe('');
+		expect(String(failedChecksHtml({ failed: [] }))).toBe('');
+	});
+
+	it('says a commit no read names is not known, and calls a published pull request by that name', () => {
+		const said = String(failedChecksHtml({ failed, nightjarHead: false, draft: false }));
+		expect(said).toContain('on a commit not known');
+		expect(said).toContain('it leaves the pull request to you');
+	});
+
+	it('says it is not known whose the commit is where the Code host could not tell', () => {
+		const said = String(failedChecksHtml({ failed, head: 'abc1234def5678' }));
+		expect(said).toContain("It is not known whether its head commit is Nightjar's.");
+		expect(said).not.toContain('will not fix');
+		const known = String(failedChecksHtml({ failed, head: 'abc1234def5678', nightjarHead: true }));
+		expect(known).not.toContain('not known');
+	});
+});
+
 describe('the move of a step', () => {
 	it('says a Review with no pull request in the words of its row, never sending a person to one', () => {
 		const at = { open: [], go: {}, page: html`/features/5` };
@@ -362,7 +391,9 @@ describe('a hand-back whose comment says what to do', () => {
 				atLimit: false
 			}),
 			step: { cause: 'review', issues: [0] },
-			open: [{ text: 'the token is logged', fix: 'agent' }]
+			open: [{ text: 'the token is logged', fix: 'agent' }],
+			// with only the Go left, the card says so in one line, and the drawer keeps the options
+			card: REVIEW_READY
 		},
 		{
 			stop: 'a note to read',
@@ -373,8 +404,8 @@ describe('a hand-back whose comment says what to do', () => {
 	] as const;
 
 	it.each(stops)(
-		'says each sentence of the comment in the drawer, and every option on the card: $stop',
-		async ({ words, step, open }) => {
+		'says each sentence of the comment in the drawer, and every option on the card or that only the Go is left: $stop',
+		async ({ words, step, open, ...stop }) => {
 			const next = nextOf(words);
 			statusFile().happened({
 				kind: 'needs-info',
@@ -393,10 +424,39 @@ describe('a hand-back whose comment says what to do', () => {
 			for (const line of next) expect(drawer).toContain(`<p class="dline">${inline(line)}</p>`);
 			const card = board(html);
 			const listed = words.kind === 'options' ? next : next.slice(0, 1);
-			for (const line of listed) expect(card).toContain(inline(line));
+			if ('card' in stop) expect(card).toContain(stop.card);
+			else for (const line of listed) expect(card).toContain(inline(line));
 			expect(card).not.toContain('**');
 		}
 	);
+});
+
+describe('why the build stopped', () => {
+	const log = 'The check `npm test` is red.\n FAIL  src/a.spec.ts\n  got <b> `x\n';
+
+	it('folds what the first line does not hold behind Full reason in the drawer', () => {
+		expect(reasonHtml(log, '5')).toBe(
+			'<p class="cause">The check <code>npm test</code> is red.</p><details class="raw" data-key="drawer-why-5"><summary>Full reason</summary><p>The check `npm test` is red.\n FAIL  src/a.spec.ts\n  got &#60;b&#62; `x</p></details>'
+		);
+		const long = reasonHtml('x'.repeat(200), '5');
+		expect(long).toContain(`<p class="cause">${'x'.repeat(159)}…</p>`);
+		expect(long).toContain(`<summary>Full reason</summary><p>${'x'.repeat(200)}</p>`);
+	});
+
+	it('stands whole and open on the factory, in one box, and a short one is the same line in both', () => {
+		const open = reasonHtml(log, '5', 'Last recorded: ', true);
+		expect(open).toMatch(/^<div class="cause whole" id="why-5" tabindex="0" role="region"/);
+		expect(open).toContain(
+			'>Last recorded: The check <code>npm test</code> is red.\n FAIL  src/a.spec.ts\n  got &#60;b&#62; `x</div>'
+		);
+		expect(reasonHtml('x'.repeat(200), '5', '', true)).toContain(`>${'x'.repeat(200)}</div>`);
+		const short = '<p class="cause">it is red</p>';
+		expect([reasonHtml('it is red', '5'), reasonHtml('it is red', '5', '', true)]).toEqual([
+			short,
+			short
+		]);
+		expect(reasonHtml(' \n', '5', '', true)).toBe('');
+	});
 });
 
 describe('the steps of the box', () => {
@@ -452,7 +512,7 @@ describe('the steps of the box', () => {
 		question: 'comment:1'
 	} as const;
 	// #5's draft was handed back over a Review question and a Tripwire, and conflicts with its base; the page takes calls and gives the Go where `writes`
-	const handed = async (writes: boolean) => {
+	const handed = async (writes: boolean, files = ['package.json']) => {
 		const host = new FakeCodeHost();
 		host.setConflict(await drafted(host, '5'), 'yes');
 		statusFile().happened({
@@ -474,7 +534,7 @@ describe('the steps of the box', () => {
 			],
 			steps: [
 				{ cause: 'review', issues: [0, 1] },
-				{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] }
+				{ cause: 'tripwire', tripwires: files.map((file) => ({ file, content: 'abc' })) }
 			]
 		});
 		const t = tracker();
@@ -517,6 +577,21 @@ describe('the steps of the box', () => {
 		const takes = await handed(true);
 		expect(takes).toContain('data-tripwire-call="keep" data-file="package.json"');
 		expect(takes).toContain('data-call-said="/features/5/tripwire"');
+		// each of two files has its own line, right under its own buttons
+		const two = await handed(true, ['package.json', 'tsconfig.json']);
+		expect(
+			[...two.matchAll(/<div class="dfile">.*?<\/p><\/div>/g)].map(([file]) =>
+				[...file.matchAll(/data-(tripwire-call|call-said)="[^"]*" data-file="([^"]*)"/g)].map((m) =>
+					m.slice(1)
+				)
+			)
+		).toEqual(
+			['package.json', 'tsconfig.json'].map((file) => [
+				['tripwire-call', file],
+				['tripwire-call', file],
+				['call-said', file]
+			])
+		);
 		const reads = await handed(false);
 		expect(reads).not.toContain('data-tripwire-call');
 		expect(reads).toContain('name the file in the Feature, which lifts its Tripwire');
@@ -785,5 +860,18 @@ describe('the drawer’s stylesheet', () => {
 
 	it('shows the Feature’s own title once: the fetched panel’s is hidden under the drawer’s', () => {
 		expect(rule('#feature-body > h2')).toContain('display: none');
+	});
+});
+
+describe('where a conflict is settled', () => {
+	it('is GitHub’s own page for it, else the pull request, and nowhere without a web address', () => {
+		expect(conflictLink('https://github.com/o/app/pull/9')).toMatchObject({
+			href: 'https://github.com/o/app/pull/9/conflicts',
+			words: 'Resolve on GitHub'
+		});
+		const other = 'https://example.test/pullrequest/9';
+		expect(conflictLink(other)).toMatchObject({ href: other, words: 'See the conflict' });
+		expect(conflictLink(undefined)).toBeNull();
+		expect(conflictLink('javascript:alert(1)')).toBeNull();
 	});
 });

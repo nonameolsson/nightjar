@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { CAUSES } from './cause.js';
 import { STOP_CAUSES } from './fix-stop.js';
 import { handedBlockedShape, handedReviewShape, handedStepsShape } from './handed-review.js';
+import { MOVE_REASONS } from './login-moves.js';
 import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
 import { PROOF_VERDICTS } from './proof.js';
 import { SIGNALS } from './signals.js';
@@ -59,6 +60,8 @@ const OwedNote = z.object({
 	pull: z.object({ url: z.string() }).nullable(),
 	next: z.array(z.string()).readonly().nullable(),
 	session: z.string().nullable(),
+	// the commit the note names (`StatusNote.commit`)
+	commit: z.string().optional(),
 	cause: CauseField,
 	faults: z.array(z.string()).readonly().optional(),
 	// the Hand-back steps the note lists (`NoteStep`)
@@ -119,7 +122,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		// `review.fixRounds` as this run saw it: the fixes its Review may make, so at most one more round than that; left out where the Review is off, and in an entry from before builds recorded it
 		reviewFixRounds: z.number().optional()
 	}),
-	// factory.json's setup command ran in a new worktree; with `again: 'check'` it ran again in the Feature's worktree because the run's first check was red, and `checkAfter` says whether the check then passed (`green`) or was still red, so the fix rounds went on; `checkAfter` is left out when the setup failed and no check ran
+	// factory.json's setup command ran in a new worktree; with `again: 'check'` it ran again in the Feature's worktree because a red check named no failing test, at most once in a build, and `checkAfter` says whether the check then passed (`green`) or was still red; `checkAfter` is left out when the setup failed and no check ran
 	z.object({
 		kind: z.literal('setup'),
 		command: z.string(),
@@ -169,6 +172,14 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		reason: z.string().optional(),
 		unjudged: z.string().optional()
 	}),
+	// one run of the check on the Feature's branch (src/branch-check.ts), whatever came of it: `run` says whether it was a check of the work, the repeat after `setup` ran again (`afterSetup`) or a Flake re-run, `end` how it ended (`broken` for a check that could not run), and `durationMs` how long it took. One that was skipped counts as `green`, and has why in `skipped` in place of `durationMs`. One a person's stop cut short writes none, and neither did a run from before checks were logged.
+	z.object({
+		kind: z.literal('check'),
+		run: z.enum(['work', 'afterSetup', 'flakeRerun']),
+		end: z.enum(['green', 'red', 'broken']),
+		durationMs: z.number().optional(),
+		skipped: z.string().optional()
+	}),
 	// the check failed, and `report`, the gate report as handed over, starts fix round `round` of `rounds`
 	z.object({
 		kind: z.literal('checkRed'),
@@ -186,7 +197,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	}),
 	// the check was red on failing tests none in a file the Feature changed, and its re-run on the same commit was green: `tests` are the flaky ones, and no fix round was spent
 	z.object({ kind: z.literal('flaky'), tests: z.array(z.string()) }),
-	// the check on the base commit the branch holds, `base`, after a red re-run whose failing tests were all outside the Feature's change (docs/adr/0029): `tests` are the tests it failed, the Base failures; `reason` says why it gave no answer; `verdicts` judge each failing test the base's (red on the base too, no fix round) or the Feature's own; `shared` when another Ticket or Feature on that commit ran it
+	// the check on the base commit the branch holds, `base`, as a red check on the Feature's work was first judged by it (docs/adr/0029): one on record judges any red check that names failing tests, and one is run when a Flake re-run or a fix round leaves only tests outside the Feature's change red. `tests` are the tests it failed, whichever files they are in; `reason` says why it gave no answer; `verdicts` judge each failing test the base's (red on the base too, outside the Feature's change, no fix round) or the Feature's own (one the base passes, or any inside its change); `shared` when another Ticket or Feature on that commit ran it; `durationMs` is how long it took, its `setup` too, left out of a shared one and of entries logged before it was kept
 	z.object({
 		kind: z.literal('baseRun'),
 		base: z.string(),
@@ -194,7 +205,8 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		reason: z.enum(['setup', 'broken', 'unnamed']).optional(),
 		tests: z.array(z.string()),
 		verdicts: z.array(z.object({ test: z.string(), on: z.enum(['base', 'feature']) })),
-		shared: z.boolean()
+		shared: z.boolean(),
+		durationMs: z.number().optional()
 	}),
 	// the entry's Ticket's Proof run on the base commit `base`: how many of its test files were proven, not proven and not run, and each file's verdict, with why one was not run
 	z.object({
@@ -314,6 +326,15 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('paused'), why: z.string(), until: z.string().optional() }),
 	// the entry's Session, which Claude's usage limit cut off, goes on after the reset as the same piece of work: the Logbook's Pause stands between its two halves
 	z.object({ kind: z.literal('sessionResumed') }),
+	// the Feature's work moved on the person's Login pool as the entry's Session started, from the login `from` to `to`, each by its entry in the pool and never its account; `why` is what holds the login left (src/login-moves.ts), with its Pause's usage window and end where a Pause does
+	z.object({
+		kind: z.literal('loginMoved'),
+		from: z.string(),
+		to: z.string(),
+		why: z.enum(MOVE_REASONS),
+		window: z.enum(['fiveHour', 'weekly']).nullable().optional(),
+		until: z.string().optional()
+	}),
 	// a Feedback round of the Session in the entry: the Feedback ids it answered, and those it left with the reason for each
 	z.object({
 		kind: z.literal('feedbackRound'),
@@ -323,6 +344,8 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		// why the round was thrown away, paused or stopped
 		why: z.string().optional(),
 		answered: z.array(z.string()),
+		// the ids among `answered` whose piece the Session said needed no change; left out when none did
+		noChange: z.array(z.string()).optional(),
 		// what each answered piece said, so a person and the Retro can read it after the pull request is gone: its id, author and text cut to 500 characters; left out of an entry logged before it was kept, and of a round that answered nothing
 		feedback: z
 			.array(z.object({ id: z.string(), author: z.string(), text: z.string() }))

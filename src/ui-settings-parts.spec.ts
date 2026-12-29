@@ -1,7 +1,16 @@
 // What the Settings page's two forms share: which requests came through the `--allow-host` name, how a value and a description are said, and a Save bar whose ids are its own.
 import { describe, expect, it } from 'vitest';
 import { html } from './html.js';
-import { originHtml, said, saveBar, settingText, throughAllowHost } from './ui-settings-parts.js';
+import {
+	docsLink,
+	groupHead,
+	originHtml,
+	said,
+	saveBar,
+	settingsTabs,
+	settingText,
+	throughAllowHost
+} from './ui-settings-parts.js';
 
 describe('throughAllowHost', () => {
 	const here = { host: '127.0.0.1:4545' };
@@ -61,5 +70,31 @@ describe('saveBar', () => {
 		const ids = (bar: string) => [...bar.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
 		expect(ids(yours)).toHaveLength(2);
 		expect(ids(repo).filter((id) => ids(yours).includes(id))).toEqual([]);
+	});
+});
+
+describe('settingsTabs', () => {
+	it('draws a tab for each part, and says on Repo settings what waits there, escaped', () => {
+		const tabs = String(settingsTabs('#7 <open>'));
+		expect(tabs.match(/role="tab"/g)).toHaveLength(2);
+		// an address names a tab by this, and no element has it as its id, so the browser does not scroll there
+		expect(tabs).toContain('data-tab="repo-settings"');
+		expect(tabs).not.toContain(' id="repo-settings"');
+		expect(tabs).toContain('#7 &#60;open&#62;');
+	});
+});
+
+describe('the links to the Handbook', () => {
+	it('lead back to the tab they are in', () => {
+		expect(String(docsLink('repo-settings', 'configure', 'review', html`Review`))).toBe(
+			'<a href="/docs/configure?from=%2Fsettings%23repo-settings#review">Review</a>'
+		);
+	});
+
+	it('stand beside a group’s name, and a group with none has only its name', () => {
+		const head = String(groupHead('your-settings', 'Fleet', [['fleet', '', 'The Fleet']]));
+		expect(head).toContain('<h3>Fleet</h3>');
+		expect(head).toContain('>The Fleet</a>');
+		expect(String(groupHead('your-settings', 'Fleet'))).not.toContain('set-docs');
 	});
 });

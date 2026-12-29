@@ -19,6 +19,15 @@ describe('USAGE', () => {
 	});
 });
 
+describe('the usage of build and doctor', () => {
+	it.each(['build', 'doctor'])('says --profile of %s wins over the Login pool', (command) => {
+		const line = usageFor([command])
+			.split('\n')
+			.find((l) => l.startsWith('  --profile NAME'));
+		expect(line).toMatch(/config\.json's .*profiles, the Login pool$/);
+	});
+});
+
 describe('parseArgs', () => {
 	it('reads each mode and the flags', () => {
 		expect(parseArgs(['--watch'])).toEqual({ mode: 'watch', useApiKey: false });

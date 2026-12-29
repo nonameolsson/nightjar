@@ -4,8 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LimitReading } from './limit.js';
-import { fileLoginPauses, type LoginPause, type LoginPauses } from './login-pause.js';
-import { liftOverage, liftReserve, reservedSession } from './reserve.js';
+import {
+	fileLoginPauses,
+	readLoginPause,
+	type LoginPause,
+	type LoginPauses
+} from './login-pause.js';
+import { liftOverage, liftPauses, liftReserve, reservedSession } from './reserve.js';
 import type { Session, SessionRequest, SessionResult } from './session.js';
 
 const folders: string[] = [];
@@ -213,6 +218,36 @@ describe('reservedSession', () => {
 	});
 });
 
+describe("another account's Pause on the reserve", () => {
+	const known = (email: string) => ({ kind: 'account', email, organization: 'Acme' }) as const;
+	const stored = async () => {
+		const folder = mkdtempSync(join(tmpdir(), 'nightjar-reserve-'));
+		folders.push(folder);
+		const path = join(folder, 'nightjar-pause.json');
+		await reserved(reading([weekly(85)]).run, fileLoginPauses(path, known('ann@x.io')))(request());
+		return path;
+	};
+
+	it('starts a Session, is not lifted, and gives way to the reserve of the account that reached it', async () => {
+		const path = await stored();
+		const own = fileLoginPauses(path, known('bob@x.io'));
+		liftReserve(undefined, { login: own, now: () => start, say: () => undefined });
+		expect(readLoginPause(path, start)).toMatchObject({ owner: known('ann@x.io'), fill: 85 });
+		const { run, seen } = reading([weekly(81, later(60).getTime() / 1000)]);
+		await reserved(run, own)(request());
+		expect(seen.started).toBe(1);
+		expect(readLoginPause(path, start)).toMatchObject({ owner: known('bob@x.io'), fill: 81 });
+	});
+
+	it('starts no Session on a saved token, which may be the same account', async () => {
+		const token = { kind: 'token', fingerprint: 'abc123' } as const;
+		const { run, seen } = reading([]);
+		const got = await reserved(run, fileLoginPauses(await stored(), token))(request());
+		expect(seen.started).toBe(0);
+		expect(got).toMatchObject({ kind: 'rate-limited', limit: 'reserve' });
+	});
+});
+
 describe('liftReserve', () => {
 	const at = { now: () => start, say: () => undefined };
 	const held = async () => {
@@ -308,5 +343,38 @@ describe('liftOverage', () => {
 		};
 		liftOverage(true, { login: { ...login, lift }, now: at.now, say: (l) => lines.push(l) });
 		expect(lines).toEqual(["could not end the Claude login's pause on paid overage: disk full"]);
+	});
+});
+
+describe('liftPauses', () => {
+	const at = { now: () => start, say: () => undefined };
+	const held = (limit: LoginPause['limit'], fill: number) => {
+		const login = store();
+		const until = later(60).toISOString();
+		login.write(
+			{ limit, window: 'fiveHour', fill, reset: until, until, at: start.toISOString() },
+			start
+		);
+		return login;
+	};
+
+	it('ends a Pause on paid overage of a run on one login, and leaves each on a Login pool, whether or not a login is free', () => {
+		const settings = { usageReserve: 20, useOverage: true };
+		const only = held('overage', 100);
+		liftPauses([only], settings, at);
+		expect(only.read(start)).toBeNull();
+		for (const other of [store(), held('usage', 100), held('overage', 100)]) {
+			const work = held('overage', 100);
+			const before = other.read(start);
+			liftPauses([work, other], settings, at);
+			expect(work.read(start)?.limit).toBe('overage');
+			expect(other.read(start)).toEqual(before);
+		}
+	});
+
+	it('ends each login’s Pause on the reserve that a lowered reserve leaves room under', () => {
+		const logins = [held('reserve', 85), held('reserve', 95)];
+		liftPauses(logins, { usageReserve: 10 }, at);
+		expect(logins.map((login) => login.read(start)?.fill)).toEqual([undefined, 95]);
 	});
 });

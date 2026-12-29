@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { AzureDevOpsCall } from '../azure-devops/api.js';
 import {
 	APP_PERMISSIONS,
+	missingPermissions,
 	appManifest,
 	ConversionFailure,
 	convertManifest,
 	installLink,
-	newAppPage
+	newAppPage,
+	settingsPage
 } from './app-manifest.js';
 import type { AppRequest } from './app-token.js';
 
@@ -31,13 +33,16 @@ const CONVERTED = {
 };
 
 describe('the App manifest', () => {
-	it('names the callback, write on issues, pull requests and contents, read on metadata, and no webhook', () => {
+	it('names the callback, write on issues, pull requests and contents, read on checks, statuses, Actions and metadata, and no webhook', () => {
 		const manifest = appManifest('nightjar-ann', 'http://127.0.0.1:4547/callback');
 		expect(manifest.redirect_url).toBe('http://127.0.0.1:4547/callback');
 		expect(manifest.default_permissions).toEqual({
 			issues: 'write',
 			pull_requests: 'write',
 			contents: 'write',
+			checks: 'read',
+			statuses: 'read',
+			actions: 'read',
 			metadata: 'read'
 		});
 		expect(APP_PERMISSIONS).toBe(manifest.default_permissions);
@@ -46,10 +51,31 @@ describe('the App manifest', () => {
 		expect(manifest).not.toHaveProperty('default_events');
 	});
 
+	it('names each permission an App made earlier lacks, and none of an App with them all or more', () => {
+		expect(
+			missingPermissions({
+				issues: 'write',
+				pull_requests: 'read',
+				contents: 'write',
+				metadata: 'read'
+			})
+		).toEqual(['Pull requests: write', 'Checks: read', 'Commit statuses: read', 'Actions: read']);
+		expect(missingPermissions({ ...APP_PERMISSIONS, checks: 'write' })).toEqual([]);
+	});
+
 	it("posts to the person's new-App page, or the organization's with one, carrying the state", () => {
 		expect(newAppPage(undefined, 's1')).toBe('https://github.com/settings/apps/new?state=s1');
 		expect(newAppPage('acme', 's2')).toBe(
 			'https://github.com/organizations/acme/settings/apps/new?state=s2'
+		);
+	});
+
+	it("links to the App's settings page, under the person or the organization", () => {
+		expect(settingsPage(undefined, 'nightjar-ann')).toBe(
+			'https://github.com/settings/apps/nightjar-ann'
+		);
+		expect(settingsPage('acme', 'nightjar-acme')).toBe(
+			'https://github.com/organizations/acme/settings/apps/nightjar-acme'
 		);
 	});
 

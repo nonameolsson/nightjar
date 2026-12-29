@@ -25,12 +25,16 @@ import { fromAnotherSite } from './ui-fleet-actions.js';
 import { EXTERNAL, safeUrl } from './ui-links.js';
 import {
 	codeText,
+	docsLink,
 	fault,
+	groupHead,
 	originHtml,
 	said,
 	saveBar,
+	scopeFacts,
 	settingText,
-	throughAllowHost
+	throughAllowHost,
+	type GroupDocs
 } from './ui-settings-parts.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
 
@@ -107,11 +111,27 @@ const KNOWN: Readonly<Record<RepoKey, Known>> = {
 };
 
 // The form's groups, by what a person comes to change
-const GROUPS: readonly { readonly name: string; readonly keys: readonly RepoKey[] }[] = [
-	{ name: 'Commands', keys: ['check', 'quickCheck', 'setup', 'allowedCommands'] },
-	{ name: 'Model and effort', keys: ['model', 'effort'] },
+const GROUPS: readonly {
+	readonly name: string;
+	readonly docs: GroupDocs;
+	readonly keys: readonly RepoKey[];
+}[] = [
+	{
+		name: 'Commands',
+		docs: [
+			['configure', 'decide-when-work-is-good', 'Choose a check'],
+			['configure', 'set-up-the-agent', 'Set up the agent']
+		],
+		keys: ['check', 'quickCheck', 'setup', 'allowedCommands']
+	},
+	{
+		name: 'Model and effort',
+		docs: [['configure', 'model-and-effort-how-hard-the-agent-works', 'Choose a model and effort']],
+		keys: ['model', 'effort']
+	},
 	{
 		name: 'Limits of a Ticket',
+		docs: [['limits', 'a-ticket', 'What each limit stops']],
 		keys: [
 			'limits.ticketUsd',
 			'limits.ticketMinutes',
@@ -123,10 +143,16 @@ const GROUPS: readonly { readonly name: string; readonly keys: readonly RepoKey[
 	},
 	{
 		name: 'Parts of a build',
+		docs: [
+			['preflight', '', 'Preflight'],
+			['verifier', '', 'Verifier'],
+			['configure', 'review', 'Review']
+		],
 		keys: ['preflight.enabled', 'verifier.enabled', 'review.enabled']
 	},
 	{
 		name: "Nightjar's own drafts",
+		docs: [['configure', 'decide-what-happens-to-a-draft', 'What can happen to a draft']],
 		keys: ['pullChecks.enabled', 'conflicts.enabled', 'publish']
 	}
 ];
@@ -198,8 +224,9 @@ const readRows = (
 		const note = unfit.has(key)
 			? html`<p class="set-note">It has a line break, which a field here would lose.</p>`
 			: html``;
+		const name = docsLink('repo-settings', 'factory-json', key.toLowerCase(), codeText(key));
 		return [
-			html`<div class="set-row" data-key="${escape(key)}"><dt><code>${escape(key)}</code></dt><dd><div class="set-value">${shownValue(key, left)}${note}</div><p class="set-about">${said(about[key]?.description ?? '')}</p></dd></div>`
+			html`<div class="set-row" data-key="${escape(key)}"><dt>${name}</dt><dd><div class="set-value">${shownValue(key, left)}${note}</div><p class="set-about">${said(about[key]?.description ?? '')}</p></dd></div>`
 		];
 	});
 
@@ -314,9 +341,9 @@ function wordRow(key: RepoKey, value: RepoValue, about: string, away: boolean): 
 
 const grouped = (row: (key: RepoKey) => Html | null): Html =>
 	joinHtml(
-		GROUPS.map(({ name, keys }) => {
+		GROUPS.map(({ name, docs, keys }) => {
 			const rows = keys.flatMap((key) => row(key) ?? []);
-			return html`<div class="set-group"><h3>${escape(name)}</h3><dl class="set-list">${joinHtml(rows)}</dl></div>`;
+			return html`<div class="set-group">${groupHead('repo-settings', name, docs)}<dl class="set-list">${joinHtml(rows)}</dl></div>`;
 		})
 	);
 
@@ -324,7 +351,7 @@ const grouped = (row: (key: RepoKey) => Html | null): Html =>
 const otherKeys = (head: string, line: Html, rows: Html[]): Html =>
 	rows.length === 0
 		? html``
-		: html`<div class="set-group"><h3>${escape(head)}</h3>${line}<dl class="set-list">${joinHtml(rows)}</dl></div>`;
+		: html`<div class="set-group">${groupHead('repo-settings', head)}${line}<dl class="set-list">${joinHtml(rows)}</dl></div>`;
 
 // Every key in words, in the form's groups
 function repoWords(file: RepoFile, about: Descriptions, away: boolean): Html {
@@ -333,13 +360,8 @@ function repoWords(file: RepoFile, about: Descriptions, away: boolean): Html {
 	return html`<div class="set-read">${groups}${otherKeys('Other keys', html``, rest)}</div>`;
 }
 
-// The form over a file: the checkout's, or that of the open pull request `ours`, which its Save goes into. `merged` is whether the steps after a merge stand above it, a pull among them.
-function repoForm(
-	file: RepoFile,
-	about: Descriptions,
-	ours: OurSettings | null,
-	merged: boolean
-): Html {
+// The form over a file: the checkout's, or that of the open pull request `ours`, which its Save goes into
+function repoForm(file: RepoFile, about: Descriptions, ours: OurSettings | null): Html {
 	const values = new Map(REPO_KEYS.map((key) => [key, repoValueOf(file, key)]));
 	const drawn = new Set<string>(REPO_KEYS.filter((key) => fitsField(values.get(key) ?? null)));
 	const groups = grouped((key) =>
@@ -351,17 +373,12 @@ function repoForm(
 		html`<p class="wm-line">To change one of these, edit <code>factory.json</code> and commit it.</p>`,
 		readRows(file, about, drawn, unfit)
 	);
-	const after = merged ? html`` : html` Once it is merged, pull, and restart a running Nightjar.`;
-	const lead =
-		ours === null
-			? html`<p class="wm-line">Save opens a draft pull request, so your change is reviewed like any code, and leaves this checkout as it is.${after}</p>`
-			: html``;
 	const into = ours === null ? html`` : html` data-pull="${ours.pull.id}"`;
 	const save =
 		ours === null
 			? html`Save as a draft pull request`
 			: html`Save to pull request #${ours.pull.id}`;
-	return html`${lead}<form class="set-form" method="post" action="${REPO_SETTINGS_PATH}" data-set-form="repo"${into}><div data-set-rows>${groups}</div>${saveBar('repo', save, 'discard')}</form>${others}`;
+	return html`<p class="wm-line">Clear a field to go back to its default.</p><form class="set-form" method="post" action="${REPO_SETTINGS_PATH}" data-set-form="repo"${into}><div data-set-rows>${groups}</div>${saveBar('repo', save, 'discard')}</form>${others}`;
 }
 
 // A settings pull request by its number, linked where its address may be; `mark` is what the script finds the open one's link by
@@ -388,7 +405,7 @@ interface JustSaved {
 	readonly unlisted?: string | undefined;
 }
 
-// Where the open settings pull request is, and what may be done with it from here. `merged` is whether the steps after a merge stand above it with a pull among them, which say to pull and restart.
+// Where the open settings pull request is, and what may be done with it from here. `merged` is whether the steps after a merge stand above it with a pull among them, which say to pull and restart. Only the line a save brings says so itself, as the keyboard goes to it.
 function openLine(
 	open: OpenSettings,
 	away: boolean,
@@ -407,11 +424,11 @@ function openLine(
 		);
 	}
 	if (away)
-		return html`<p class="wm-line set-open">Changed Repo settings wait in an open pull request: ${link}.${after}</p>`;
+		return html`<p class="wm-line set-open">Changed Repo settings wait in an open pull request: ${link}.</p>`;
 	if (open.kind === 'unread')
 		return html`${blockedLine(html`Changed Repo settings wait in an open pull request: ${link}. The page cannot read its branch, so you cannot add to it here now. Reload the page to try again.`, true)}<pre class="set-fault">${escape(open.why)}</pre>`;
 	if (saved === null)
-		return html`<p class="wm-line set-open">Changed Repo settings wait in an open pull request: ${link}. The fields show its values, and Save adds to it.${after}</p>`;
+		return html`<p class="wm-line set-open">Changed Repo settings wait in an open pull request: ${link}. The fields show its values, and Save adds to it.</p>`;
 	const unlisted =
 		saved.unlisted === undefined
 			? html``
@@ -477,9 +494,7 @@ function repoPart(root: string, state: RepoState, saved: JustSaved | null = null
 	try {
 		const file = ours === null ? repoFile(root) : RepoFileSchema.parse(ours.file);
 		const { properties } = SchemaDescriptions.parse(configJsonSchema());
-		body = fields
-			? repoForm(file, properties, ours, toPull(merged))
-			: repoWords(file, properties, away);
+		body = fields ? repoForm(file, properties, ours) : repoWords(file, properties, away);
 		if (ours === null) shown = fields ? 'fields' : 'values';
 	} catch (caught) {
 		body = fault(
@@ -490,12 +505,25 @@ function repoPart(root: string, state: RepoState, saved: JustSaved | null = null
 	const line = open === null ? html`` : openLine(open, away, toPull(merged), saved);
 	const waiting = html`${unaskedLine(state)}${mergedSteps(merged, shown)}${line}`;
 	const from = ours === null ? html`in this checkout` : html`on the branch of an open pull request`;
-	const clear = fields ? html` Clear a field to go back to its default.` : html``;
-	return html`<h2 id="repo-settings">Repo settings</h2><p class="wm-line">The repo's own, shared by everyone who works in it, from <code>factory.json</code> ${from}. A key it leaves out keeps its default.${clear}</p>${waiting}${locked}${body}`;
+	let change = html``;
+	if (shown === 'fields')
+		change = html` <strong>Save</strong> opens a draft pull request, so your change is reviewed like any code, and leaves this checkout as it is.`;
+	else if (!saves && !away) change = html` To change one, edit it and commit.`;
+	const scope = scopeFacts(
+		html`<code>factory.json</code> ${from}.${change} ${docsLink('repo-settings', 'factory-json', '', html`See every key`)}`,
+		html`${toPull(merged) ? html`After the two steps below.` : html`Once it is merged, pull, and restart a running Nightjar.`} ${docsLink('repo-settings', 'settings-page', 'change-repo-settings', html`See each step`)}`
+	);
+	return html`<h2 class="sr" data-note="${escape(repoNote(state))}">Repo settings</h2>${scope}${waiting}${locked}${body}`;
+}
+
+// What waits in Repo settings, in the few words its tab has room for; '' for nothing
+export function repoNote({ open, merged }: Pick<RepoState, 'open' | 'merged'>): string {
+	if (open !== null) return `#${String(open.pull.id)} open`;
+	return merged.length === 0 ? '' : 'merged, not in use yet';
 }
 
 export const repoSettings = (root: string, state: RepoState): Html =>
-	html`<section class="set-part" data-set-part aria-labelledby="repo-settings">${repoPart(root, state)}</section>`;
+	html`<section class="set-part" data-set-part role="tabpanel" id="repo-settings-panel" aria-labelledby="repo-settings-tab" hidden>${repoPart(root, state)}</section>`;
 
 const Save = z.strictObject({
 	changes: z.record(z.string(), z.strictObject({ was: RepoValueSchema, value: RepoValueSchema }))

@@ -6,6 +6,7 @@ import {
 	ACTION_PATH,
 	ACTION_WORDS,
 	FLEET_ACTIONS,
+	TAKE_BACK_WORDS,
 	unansweredWhy,
 	type FleetAction
 } from './ui-fleet-actions.js';
@@ -34,19 +35,37 @@ export function sessionActionsHtml(
 	return html`<div class="sactions" role="group" aria-label="Actions on the Build of ${id}">${joinHtml(buttons, html` `)}</div>`;
 }
 
+// Take it back, beside a Go this page gave while no run has taken the Feature: one press, as giving the Go again undoes it. It posts to the Fleet's own write (`TAKE_BACK_PATH`), through the same script.
+export const takeBackAct = (feature: string): Html =>
+	html`<div class="sactions" role="group" aria-label="The Go of ${escape(idText(feature))}"><button type="button" class="fact" data-saction="takeBack" data-starget="${escape(feature)}" aria-label="${escape(`${TAKE_BACK_WORDS.button} ${idText(feature)}`)}">${TAKE_BACK_WORDS.button}</button></div>`;
+
 // Give the Go's second-press ask on a Review hand-back whose person's issue waits for its reply
 export const GO_BEFORE_REPLY = 'Replied? Press again';
 
-// Where a press's result shows: outside the head, which a running Session's push draws again, so what a press said stays when its button goes
-export const SESSION_ACTION_RESULT = html`<p class="fresult sresult" data-sresult role="status" hidden></p>`;
+// Its second-press ask on the Feature's page otherwise, which says that a press is still to come
+export const GO_AGAIN = 'Press again to give the Go';
+
+// Where a press's result shows: outside the head, which a running Session's push draws again, so what a press said stays when its button goes; and where a screen reader hears that a press waits for its second
+export const SESSION_ACTION_RESULT = html`<p class="fresult sresult" data-sresult role="status" hidden></p><p class="sr" data-sasked role="status"></p>`;
 
 // The page script's half, src/browser/session-actions.ts, with the words of each action and where a press posts written ahead of it.
 export const SESSION_ACTIONS_SCRIPT = joinScripts(
 	serverValues({
-		SACT_DONE: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].done])),
-		SACT_FAILED: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].failed])),
-		SACT_BUTTON: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].button])),
+		SACT_DONE: {
+			...Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].done])),
+			takeBack: TAKE_BACK_WORDS.done
+		},
+		SACT_FAILED: {
+			...Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].failed])),
+			takeBack: TAKE_BACK_WORDS.failed
+		},
+		SACT_BUTTON: {
+			...Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].button])),
+			takeBack: TAKE_BACK_WORDS.button
+		},
 		SACT_ASK: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].ask])),
+		SACT_AGAIN: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].again])),
+		idText,
 		unansweredWhy,
 		ACTION_PATH
 	}),

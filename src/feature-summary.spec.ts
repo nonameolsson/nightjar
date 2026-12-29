@@ -176,6 +176,16 @@ const overFourBuilds: Given = {
 };
 
 describe('a Feature built over several Builds', () => {
+	it('tells a Feedback round with no change needed from one with a change', () => {
+		const s = summary({
+			entries: logged(
+				[go, ...smooth('1'), approved, opened()],
+				[{ kind: 'feedbackRound', end: 'answered', answered: ['1'], noChange: ['1'], left: [] }]
+			)
+		});
+		expect(story(s).at(-1)).toContain('A Feedback round answered 1 comment: no change was needed.');
+	});
+
 	it('tells a Ticket handed back in one Build and built in the next on one row, as one solved problem', () => {
 		const s = summary({
 			entries: logged(
@@ -234,6 +244,21 @@ describe('a Feature built over several Builds', () => {
 		});
 		expect(problems(s)).toEqual({ left: 1, solved: 0 });
 		expect(s.rows[1]).toMatchObject({ state: 'handed', said: 'Handed back' });
+	});
+
+	it('says how many of the questions the page knows are answered, and counts only the rest as left', () => {
+		const second: OpenIssue = { ...question, text: 'Which day bills?', question: 'comment:2' };
+		const first: OpenIssue = { ...question, question: 'comment:1' };
+		const s = (...picked: string[]) =>
+			summary({
+				entries: logged([go, ...smooth('1'), asked, opened(), handedReview(first, second)]),
+				page: { settled: { picked: new Set(picked) } }
+			});
+		expect(problems(s())).toEqual({ left: 2, solved: 0 });
+		expect(problems(s('comment:1'))).toEqual({ left: 1, solved: 1 });
+		expect(story(s('comment:1'))[1]).toContain('Asked you 2 questions, 1 answered.');
+		expect(problems(s('comment:1', 'comment:2'))).toEqual({ left: 0, solved: 2 });
+		expect(story(s('comment:1', 'comment:2'))[1]).toContain('Asked you 2 questions, answered.');
 	});
 
 	describe('a Feedback round that answered a comment but no pick', () => {

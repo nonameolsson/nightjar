@@ -135,6 +135,16 @@ describe('readLogbook', () => {
 		]);
 	});
 
+	it('gives each Session the login of the pool it ran on, and a line from before it was recorded none', () => {
+		record(ledgerPath(root), session(4, { login: 'work' }));
+		record(ledgerPath(root), session(6, { step: 'fix', session: 'session-2' }));
+		const sessions = readLogbook(root, '1').items.flatMap((i) =>
+			i.kind === 'session' ? [i.session] : []
+		);
+		expect(sessions[0]).toMatchObject({ id: 'session-1', login: 'work' });
+		expect(sessions[1]).not.toHaveProperty('login');
+	});
+
 	it("gives each Session its kind, Ticket, outcome, cost, duration and Transcript's path", () => {
 		record(ledgerPath(root), session(4, {}));
 		// a line written before durations were

@@ -6,6 +6,7 @@ import {
 	PULL_FIX_TRAILER,
 	SETUP_INPUTS,
 	BASE_WORKTREE,
+	TRAILER_PREFIX,
 	attemptBranch,
 	baseMergeCommitMessage,
 	catchUpCommitMessage,
@@ -433,6 +434,32 @@ class MemoryWorktree implements Worktree {
 		return Promise.resolve();
 	}
 
+	// Every file as `commits`, and then what is written and not committed in `dirty`, leave it, in one text.
+	private filesAt(commits: readonly Commit[], dirty: ReadonlyMap<string, string>): string {
+		const now = this.onBase();
+		for (const c of commits) {
+			for (const [file, text] of c.files) now.set(file, text);
+			for (const file of c.deletes ?? []) now.delete(file);
+		}
+		for (const [file, text] of dirty) now.set(file, text);
+		return JSON.stringify([...now].sort(([a], [b]) => (a < b ? -1 : 1)));
+	}
+
+	fingerprint = () => Promise.resolve(this.filesAt(this.folder.commits, this.folder.dirty));
+
+	committedOn(files: string) {
+		const { commits } = this.folder;
+		const head = commits.at(-1);
+		const before = commits.slice(0, -1);
+		const own =
+			head !== undefined &&
+			head.mergedBase === undefined &&
+			[...trailersOf(head.message).keys()].some((key) => key.startsWith(TRAILER_PREFIX)) &&
+			this.filesAt(commits, new Map()) === files &&
+			this.filesAt(before, new Map()) !== files;
+		return Promise.resolve(own ? String(before.length) : null);
+	}
+
 	revert(before: string) {
 		this.reset(before);
 		return Promise.resolve();
@@ -681,19 +708,25 @@ class MemoryWorktree implements Worktree {
 	behindBase = () => Promise.resolve(this.seen > this.holdsOfBase());
 
 	// the model's base commits have no hash: one is named by the base and how many of its commits it is
-	baseCommit = () => Promise.resolve(`${this.at.base}@${String(this.holdsOfBase())}`);
+	baseCommit = () =>
+		Promise.resolve(`${this.at.base}@${String(this.folder.merge?.upTo ?? this.holdsOfBase())}`);
 
 	changed = () => Promise.resolve([...this.folder.dirty.keys()].sort());
 
-	branchFiles = () =>
-		Promise.resolve(
-			[
-				...new Set([
-					...this.folder.commits.flatMap((c) => [...c.files.keys()]),
-					...this.folder.dirty.keys()
-				])
-			].sort()
-		);
+	branchFiles = () => {
+		const { commits, dirty, merge } = this.folder;
+		// of what a merge wrote, a file that stands as the base commits it took in have it is the base's change
+		const written = (files: ReadonlyMap<string, string>, upTo: number | undefined) => {
+			if (upTo === undefined) return [...files.keys()];
+			const onBase = this.onBase(upTo);
+			return [...files].filter(([file, text]) => onBase.get(file) !== text).map(([file]) => file);
+		};
+		const files = [
+			...commits.flatMap((c) => written(c.files, c.mergedBase)),
+			...written(dirty, merge?.upTo)
+		];
+		return Promise.resolve([...new Set(files)].sort());
+	};
 
 	filesSince = (before: string) =>
 		Promise.resolve(
@@ -714,15 +747,14 @@ class MemoryWorktree implements Worktree {
 		);
 	};
 
-	// The base's text of each file, as the branch holds the base.
-	private onBase(): Map<string, string> {
+	// The base's text of each file at its first `upTo` commits, those the branch holds unless it is given.
+	private onBase(upTo = this.holdsOfBase()): Map<string, string> {
 		const onBase = new Map<string, string>();
-		for (const c of this.base.slice(0, this.holdsOfBase()))
-			for (const [file, text] of c) onBase.set(file, text);
+		for (const c of this.base.slice(0, upTo)) for (const [file, text] of c) onBase.set(file, text);
 		return onBase;
 	}
 
-	// Each file the branch's commits write, with a hash of its latest text as its content id, and each line of that text its base's text of the file lacks, numbered where it stands; a file a later commit put back as the base has it, or deleted where the base lacks it, is no change.
+	// Each file the branch's commits write, with a hash of its latest text as its content id, and each line of that text its base's text of the file lacks, numbered where it stands; a file a later commit put back as the base has it, or deleted where the base lacks it, is no change, and nor is one that stands as the base has it now.
 	branchChanges = (): Promise<BranchChanges> => {
 		const onBase = this.onBase();
 		const latest = new Map<string, string>();
@@ -733,7 +765,8 @@ class MemoryWorktree implements Worktree {
 			}
 			for (const file of c.deletes ?? []) latest.delete(file);
 		}
-		const files = [...latest.keys()].sort();
+		const baseNow = new Map(this.base.slice(0, this.seen).flatMap((c) => [...c]));
+		const files = [...latest.keys()].filter((f) => baseNow.get(f) !== latest.get(f)).sort();
 		return Promise.resolve({
 			changed: files.map((file) => ({
 				file,

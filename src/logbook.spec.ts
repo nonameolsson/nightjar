@@ -94,6 +94,37 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		expect(logbook.read('1')).toEqual([again]);
 	});
 
+	it('gives back a check with how it ended and its length, or why it was skipped, and a Base run with a length or, as one from before had, none', () => {
+		const logbook = make();
+		const place = { at: at(6), feature: '1', ticket: '2', session: 'session-1' };
+		const check: LogbookEntry = {
+			...place,
+			kind: 'check',
+			run: 'flakeRerun',
+			end: 'broken',
+			durationMs: 401_000
+		};
+		const before: LogbookEntry = {
+			...place,
+			kind: 'baseRun',
+			base: 'abc1234',
+			outcome: 'green',
+			tests: [],
+			verdicts: [],
+			shared: false
+		};
+		const timed: LogbookEntry = { ...before, durationMs: 310_000 };
+		const skipped: LogbookEntry = {
+			...place,
+			kind: 'check',
+			run: 'work',
+			end: 'green',
+			skipped: 'no file changed since it last passed'
+		};
+		for (const entry of [check, before, timed, skipped]) logbook.write(entry);
+		expect(logbook.read('1')).toEqual([check, before, timed, skipped]);
+	});
+
 	it('gives back an owed write with the Status note it would make, and the paid entry that clears it', () => {
 		const logbook = make();
 		const note = noteFor(logbook, '1', () => new Date(2026, 9, 30, 9, 3));
@@ -171,6 +202,28 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		});
 		expect(logbook.read('1')).toMatchObject([
 			{ kind: 'owed', what: 'note', note: { cause: 'contract', faults } }
+		]);
+	});
+
+	it('gives back the commit an owed Status note names', () => {
+		const logbook = make();
+		const note = noteFor(logbook, '1', () => new Date(2026, 9, 30, 9, 3));
+		note({
+			kind: 'owed',
+			what: 'note',
+			why: 'the Tracker is down',
+			note: {
+				state: 'pull',
+				sentence: 'Nightjar built 2 of 2 Tickets into a draft pull request.',
+				tickets: [],
+				pull: null,
+				next: null,
+				session: null,
+				commit: 'd7c8d4c9f0a1'
+			}
+		});
+		expect(logbook.read('1')).toMatchObject([
+			{ kind: 'owed', what: 'note', note: { commit: 'd7c8d4c9f0a1' } }
 		]);
 	});
 
@@ -353,6 +406,32 @@ describe('the Logbook file', () => {
 		logbook.write(titled);
 		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...untitled, title: 7 })}\n`);
 		expect(fileLogbook(root).read('1')).toEqual([untitled, titled]);
+	});
+
+	it('keeps a move between two logins of the pool, reads a Logbook from before it as before, and skips a move whose reason it does not know', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const move = {
+			at: at(8),
+			feature: '1',
+			kind: 'loginMoved' as const,
+			from: 'work',
+			to: 'home',
+			session: 'session-2'
+		};
+		const limit = {
+			...move,
+			why: 'usage' as const,
+			window: 'weekly' as const,
+			until: '2026-12-03T09:00:00.000Z'
+		};
+		const signedOut = { ...move, why: 'signedOut' as const };
+		logbook.write(started);
+		expect(logbook.read('1')).toEqual([started]);
+		logbook.write(limit);
+		logbook.write(signedOut);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...move, why: 'bored' })}\n`);
+		expect(fileLogbook(root).read('1')).toEqual([started, limit, signedOut]);
 	});
 
 	it('keeps an id that is no plain file name to one file of its own', () => {
@@ -672,6 +751,22 @@ describe('the Logbook file', () => {
 		logbook.write(kept);
 		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(old)}\n`);
 		expect(logbook.read('1')).toEqual([kept, old]);
+	});
+
+	it("reads a Feedback round's entry that names the pieces that needed no change", () => {
+		const none: LogbookEntry = {
+			at: at(1),
+			feature: '1',
+			kind: 'feedbackRound',
+			end: 'answered',
+			commit: 'c0ffee3',
+			answered: ['comment:1'],
+			noChange: ['comment:1'],
+			left: []
+		};
+		const logbook = fileLogbook(join(dir, 'app'));
+		logbook.write(none);
+		expect(logbook.read('1')).toEqual([none]);
 	});
 
 	it("reads a Preflight's entry with its questions or reason, and one written before it kept them", () => {

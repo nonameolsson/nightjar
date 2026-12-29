@@ -124,22 +124,22 @@ describe('the Handbook', () => {
 		);
 		const { moved } = readHandbook(root);
 		expect(moved.get('old')).toEqual({
-			to: '/handbook',
+			to: '/docs',
 			anchors: {
-				a: '/handbook/install',
-				b: '/handbook/cli#flags',
-				c: '/handbook/ticket-contract',
-				d: '/handbook'
+				a: '/docs/install',
+				b: '/docs/cli#flags',
+				c: '/docs/ticket-contract',
+				d: '/docs'
 			}
 		});
 		// an Article the Handbook still has keeps its page, and moves its anchors alone
-		expect(moved.get('install')).toEqual({ to: null, anchors: { npm: '/handbook/install' } });
+		expect(moved.get('install')).toEqual({ to: null, anchors: { npm: '/docs/install' } });
 	});
 
 	it('addresses an Article, and a heading of it', () => {
-		expect(handbookHref('')).toBe('/handbook');
-		expect(handbookHref('ui')).toBe('/handbook/ui');
-		expect(handbookHref('ui', 'the-board')).toBe('/handbook/ui#the-board');
+		expect(handbookHref('')).toBe('/docs');
+		expect(handbookHref('ui')).toBe('/docs/ui');
+		expect(handbookHref('ui', 'the-board')).toBe('/docs/ui#the-board');
 	});
 });
 

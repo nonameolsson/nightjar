@@ -1,31 +1,47 @@
 # The `.factory/` folder
 
-What Nightjar keeps on disk in each repo, and where its worktrees live.
+Find what Nightjar keeps on your disk: what each file holds, and where it builds.
 
-Add `.factory/` to the repo's `.gitignore`. Nightjar never touches your checkout: it builds in worktrees under `~/.nightjar/worktrees/`, with one base worktree per repo, `.base`, where a [Base run](red-check.md) checks a base commit.
+Nightjar keeps its files in a `.factory/` folder in each repo. Add `.factory/` to the repo's `.gitignore`, as the files are for your machine only.
 
-A Feature's folder there that git no longer knows as a worktree (its `.git` file is gone, as when `git worktree remove --force` ran while a Build wrote in it) does not stop the next Build. Nightjar moves the folder whole to `~/.nightjar/worktrees/<repo>-<hash>/.set-aside/<folder>-<time>`, says so in the run's output, and makes the worktree again from the branch. Delete the set-aside folder when you no longer need it.
+## Where Nightjar builds
+
+Nightjar never touches your own checkout. It builds in separate copies of the repo (git worktrees) under `~/.nightjar/worktrees/`. One more copy per repo, `.base`, is for a [Base run](red-check.md), which checks the code as it was before the Feature.
+
+**If a worktree breaks**, the next build repairs it. This can happen when someone removes it with `git worktree remove --force` while a build writes in it. Nightjar moves the broken folder aside, makes a new worktree from the branch, and says so in the terminal.
+
+You find the old folder at `~/.nightjar/worktrees/<repo>-<hash>/.set-aside/<folder>-<time>`. Delete it when you no longer need it.
 
 ## The run
 
-- **`status.json`**: what Nightjar is doing now and what it did last. It is rewritten at every change.
-- **`base-runs.json`**: the run's Base runs, one per base commit, while the run lasts.
-- **`replies.json`**: each reply [`nightjar ui`](reference/cli.md#nightjar-ui)'s Send posted on a Feature's Open issues, so its page says it was sent ([The Logbook](logbook.md#when-a-build-hands-a-feature-back-and-when-it-merges)).
-- **`logbook/<id>.jsonl`**: each Feature's Logbook, the decisions Nightjar made between its Sessions ([The Logbook](logbook.md)).
-- **`logs/`**: each Session's Transcript, what Claude Code printed. Its first line is Nightjar's own (`"type": "nightjar"`) and holds the prompt, since Claude Code does not print it.
+| File in `.factory/` | What it holds |
+| --- | --- |
+| `status.json` | What Nightjar is doing now, and what it did last. With a [Login pool](unattended.md#use-more-than-one-claude-login), it also says which logins are paused and which one each Session uses. |
+| `base-runs.json` | The results of the run's Base runs. It is there only while the run lasts. |
+| `replies.json` | The answers you sent from [`nightjar ui`](reference/cli.md#nightjar-ui) on a Feature's Open issues, so the page can show them as sent. |
+| `logbook/<id>.jsonl` | One Feature's [Logbook](logbook.md): what Nightjar decided, step by step. |
+| `logs/` | The Transcript of each Session: the prompt Nightjar gave, on the first line, then all that Claude Code printed. |
 
 ## `runs.jsonl`, the ledger
 
-One line per Session, with its outcome in words, its cost and its effort. Its `end` says how the Session ended: `done`, `failed`, `paused`, `stopped`, `questions` or `gaveUp`. A line written before `end` existed has none.
+The ledger lists every Session with what it cost. Nightjar reads it to keep [your daily limit](settings.md#money). Each Session has one line. These are the fields you may want:
 
-A Quick round or a fix round resumes the Session it mends, and gets a line of its own with only what that round spent. Claude Code reports a resumed Session's whole cost so far, so Nightjar takes the round's own use from its result line (`model_usage_since_last_result`). With a Claude Code that does not give it, Nightjar subtracts what the Transcript last reported. A round's `--max-budget-usd` is the round's own.
+| Field | What it says |
+| --- | --- |
+| `end` | How the Session ended: `done`, `failed`, `paused`, `stopped`, `questions` or `gaveUp`. |
+| `login` | With a [Login pool](unattended.md#use-more-than-one-claude-login), the login it ran on, as you wrote it in `profiles`. |
+| `fingerprint` | The setup it ran with: the model, the effort, Nightjar's version, the Workflow and your guidance files. [Measures](measures.md#see-whether-a-change-helped) uses it to compare builds before and after you change something. |
 
-A ledger written before this counts each round's Session again. [`nightjar repair-ledger`](diagnose.md#repair-an-older-ledger-nightjar-repair-ledger) repairs it.
+The line also holds the outcome in words, the cost and the effort. Lines from an older Nightjar can lack some of these fields, and still work.
+
+**When a Session goes on for another round**, such as a fix after a red check, that round gets a line of its own with only its own cost. An older Nightjar counted some costs twice: see [Repair an older ledger](diagnose.md#repair-an-older-ledger-nightjar-repair-ledger).
 
 ## Measures, Retros and Surveys
 
-- **`measures.json`**: what the Code host last said of each pull request opened in the last 180 days: merged or not, when, and its commits. [`nightjar ui`](reference/cli.md#nightjar-ui) writes it at most once an hour for its [Measures](measures.md) tab, and [`nightjar retro`](reference/cli.md#nightjar-retro) before its Session, for the Corrections.
-- **`plans/retro-<date>.md`**: the Feature file a Retro proposes ([Learn from failures](retro.md)).
-- **`retros/retro-<date>.json`**: what each Retro found, whether it proposed a change or not. It holds the summary, each piece of evidence with its category, the proposals, the For Nightjar text, the Feature made from it, and whether the last merged Retro Feature helped.
-- **`plans/survey-<date>.md`**: the Feature file of the top candidate a Survey proposes ([Find code that is hard to change](survey.md)).
-- **`plans/survey-<date>.json`**: what a Survey measured (each file's lines and recent commits, whether a test names it, and which files change together), its Session's summary and cost, and every candidate it kept, best first, with its title, kind, files, why, ADR and Feature file. It is written whenever the Session answers, even when it proposes nothing.
+| File in `.factory/` | What it holds |
+| --- | --- |
+| `measures.json` | The pull requests of the last 180 days: whether each was merged, when, and its commits. [`nightjar ui`](reference/cli.md#nightjar-ui) updates it at most once an hour for [Measures](measures.md), and [`nightjar retro`](reference/cli.md#nightjar-retro) updates it when it starts. |
+| `plans/retro-<date>.md` | The Feature file that a [Retro](retro.md) proposes. |
+| `retros/retro-<date>.json` | What the Retro found, with its evidence and proposals. It also says whether the last Retro's Feature helped. |
+| `plans/survey-<date>.md` | The Feature file for the best candidate of a [Survey](survey.md). |
+| `plans/survey-<date>.json` | Everything the Survey measured, what it cost, and each candidate, best first. It is there even when the Survey proposes nothing. |

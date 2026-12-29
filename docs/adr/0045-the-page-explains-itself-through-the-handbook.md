@@ -18,3 +18,7 @@ So the page explains nothing in place. Every view and page has a **?** button at
 ## Consequences
 
 The package grows by the Articles (some 300 KB of Markdown). A change to what a view shows changes its section of the ui Article, as it did before, and How this works follows it with no other edit. A section must open on a paragraph whose first sentence says what the page is for.
+
+## Later: the page calls it Docs
+
+Since 2026-12-29 the page calls the Handbook **Docs** and serves it at `/docs`; `/handbook` leads there. "Handbook" read as another set of documents than the docs site, though both show the same Articles. So each page now opens on a line that names the version it is for and links to the same page on the docs site, which shows the newest. The code keeps the name `handbook`.

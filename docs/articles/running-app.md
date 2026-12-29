@@ -19,7 +19,7 @@ Add `serve` to a [Workflow](workflows.md), with a port for it:
 Nightjar starts the command before the Workflow's Steps and stops it after them. What you can add to it:
 
 - [`capture`](#screenshots-as-evidence-capture) takes screenshots, on every machine.
-- `localNetwork` lets the Steps reach the app on localhost, and nothing else. **It works on macOS.** On Linux and WSL2 a Step may not reach the app, and [`nightjar doctor`](reference/cli.md#nightjar-doctor) warns about it.
+- `localNetwork` lets the Steps reach the app on localhost, and nothing else. **It works on macOS**, but on Linux and WSL2 a Step may not reach the app, and [`nightjar doctor`](reference/cli.md#nightjar-doctor) warns about it.
 - `allowedCommands` and `allowedTools` are what the Steps may use besides the usual, such as Playwright.
 
 None of them loosens [the sandbox's fixed rules](learn/one-build.md#the-sandbox-what-the-agent-can-reach): no commits, no pushes and no outside network.

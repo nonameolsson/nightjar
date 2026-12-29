@@ -662,6 +662,39 @@ const CHECKS: readonly Check[] = [
 		}
 	},
 	{
+		name: 'the page of how Nightjar works inside tells each story to its end, opens a box of its map, and fits its window',
+		run: async (site) => {
+			for (const width of [390, 768, 1280]) {
+				const page = await newPage(site, { viewport: { width, height: 900 } });
+				const faults: string[] = [];
+				page.on('pageerror', (e) => faults.push(e.message));
+				page.on('response', (r) => {
+					if (r.status() >= 400) faults.push(`${String(r.status())} ${r.url()}`);
+				});
+				await page.goto(site.root('inside/'));
+				const next = page.locator('#next');
+				const stories = page.locator('#tabs button');
+				assert.equal(await stories.count(), 4);
+				for (const story of await stories.all()) {
+					await story.click();
+					while (await next.isEnabled()) await next.click();
+				}
+				await page.locator('#n-ch').click();
+				assert.equal(await page.locator('#part h3').first().textContent(), 'Check');
+				assert.equal(
+					await page.evaluate('document.documentElement.scrollWidth <= innerWidth'),
+					true,
+					`the page scrolls sideways at ${String(width)}px`
+				);
+				assert.deepEqual(faults, []);
+			}
+			// a link to a station opens on it
+			const page = await newPage(site);
+			await page.goto(site.root('inside/#check'));
+			await page.locator('#s3[aria-current]').waitFor();
+		}
+	},
+	{
 		name: "a docs page's address from before the docs moved lands on it, anchor kept, and with JavaScript off too",
 		run: async (site) => {
 			const page = await newPage(site);
@@ -726,6 +759,12 @@ const CHECKS: readonly Check[] = [
 				await page.goto(site.root(''));
 				const front = Samples.parse(await page.evaluate(SAMPLE));
 				found.push(...shortfalls(front).map((s) => `${scheme} showcase: ${s}`));
+				await page.goto(site.root('inside/'));
+				// the map's words stand on its drawn boxes, whose color the check cannot see
+				const inside = Samples.parse(await page.evaluate(SAMPLE)).filter(
+					(s) => !/> text(\.|$)/.test(s.where)
+				);
+				found.push(...shortfalls(inside).map((s) => `${scheme} inside: ${s}`));
 				await page.setViewportSize({ width: 1280, height: 720 });
 				// the search dialog, open with results
 				await page.goto(site.url(''));

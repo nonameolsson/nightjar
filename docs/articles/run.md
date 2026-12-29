@@ -18,7 +18,7 @@ Give a Feature the Go, start Nightjar, and review the draft pull request it open
    | [`nightjar --once`](reference/cli.md#nightjar-build)   | Builds the oldest Feature in your Queue, then stops. |
    | [`nightjar --watch`](reference/cli.md#nightjar-build)  | Builds your Queue, oldest first, and looks again every 2 minutes. Leave it running overnight. |
 
-   Not sure your machine is ready? Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) first. Every command and flag is in [CLI commands](reference/cli.md).
+   If you are not sure your machine is ready, run [`nightjar doctor`](reference/cli.md#nightjar-doctor) first. Every command and flag is in [CLI commands](reference/cli.md).
 
 3. **Follow along**, if you like:
 
@@ -26,7 +26,7 @@ Give a Feature the Go, start Nightjar, and review the draft pull request it open
    nightjar ui
    ```
 
-   This opens a page at <http://127.0.0.1:4545> with what is building, your Queue, what is **waiting on you**, and your Shelf. It works even when Nightjar is not running. See [`nightjar ui`](ui.md), or [open it on your phone](phone.md).
+   This opens a page at <http://127.0.0.1:4545> with what is building, your Queue, what is **waiting on you**, and your Shelf. It works even when Nightjar is not running: see [`nightjar ui`](ui.md), or [open it on your phone](phone.md).
 
    ![Today in nightjar ui while a Feature builds](https://nonameolsson.github.io/nightjar/pictures/today.png)
 
@@ -38,13 +38,13 @@ Give a Feature the Go, start Nightjar, and review the draft pull request it open
 
    ![The detail panel of a building Feature in nightjar ui, over the Board](https://nonameolsson.github.io/nightjar/pictures/drawer.png)
 
-4. **Review the draft pull request** when it opens. Read its **Your move** box first, then **Check these choices**, where the agent guessed. See [The draft pull request](pull-request.md).
+4. **Review the [draft pull request](pull-request.md)** when it opens. Read its **Your move** box first, then **Check these choices**, where the agent guessed.
 
 ## What Nightjar does
 
 Nightjar builds each Ticket in a sandboxed Session, runs your check on it and commits it, then opens a draft pull request. [One build, start to finish](learn/one-build.md) walks through it.
 
-- A test that also fails on your base branch costs the Feature no round: see [A Base run](learn/trusting-the-check.md#a-base-run-was-it-red-before).
+- A test that also fails on your base branch, in a file the Feature did not change, costs it no round: see [A Base run](learn/trusting-the-check.md#a-base-run-was-it-red-before).
 - A Ticket that waits on another Feature's Ticket waits for that Feature to merge: see [Troubleshooting](troubleshooting.md#a-feature-that-waits-on-another-feature).
 
 ## When the base has moved on
@@ -60,6 +60,21 @@ The [Logbook](logbook.md) records each Base merge, merged or undone.
 Nightjar checks your machine first: Node, `factory.json`, your logins, `claude` and commit signing. It stops at the first check that fails, and says why.
 
 To see every check at once, run [`nightjar doctor`](reference/cli.md#nightjar-doctor). It builds nothing, and says how to fix each `FAIL`.
+
+The first line a run prints names the two accounts it uses: the one on your Tracker, and the Claude account its Sessions bill.
+
+```text
+nightjar: acme/widgets, GitHub: ann, Claude: ann@work.example (Acme)
+```
+
+On Azure DevOps, `Azure DevOps Boards` stands in place of `GitHub`. Two runs show no Claude account by name:
+
+- **On a saved token**, Claude does not say whose it is, so the line reads `Claude: a saved token, account not known`. To pick an account by name, start the run with [`--profile NAME`](reference/cli.md#nightjar-build).
+- **With [`--use-api-key`](reference/cli.md#nightjar-build)**, the line reads `billing ANTHROPIC_API_KEY`.
+
+With a [Login pool](unattended.md#use-more-than-one-claude-login), the line names the first login that is signed in. Each time the work moves to another login, the terminal [names both and says why](unattended.md#when-a-login-reaches-its-limit). The run [pauses](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) only when every login in the pool is paused, or on your Daily limit.
+
+Your Claude email and organization stay on your machine. Nightjar never writes them to your Tracker, a pull request or the Logbook.
 
 ## One run at a time
 

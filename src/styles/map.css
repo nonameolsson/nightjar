@@ -24,6 +24,6 @@
 	.lb-review .wm-col[aria-expanded="true"] > .wm-round, .lb-review .wm-fix[aria-expanded="true"] > .wm-pill { fill: Canvas; stroke: Highlight; }
 	.lb-rr button[aria-expanded="true"] { background: Canvas; outline: 2px solid Highlight; outline-offset: -2px; }
 }
-.lb-standing { background: color-mix(in oklab, var(--h, var(--muted)) var(--wash), var(--bg)); border: 1px solid color-mix(in oklab, var(--h, var(--muted)) var(--edge), var(--line)); border-radius: 8px; padding: var(--space-2) var(--space-3); width: fit-content; }
+.lb-standing { background: color-mix(in oklab, var(--h, var(--muted)) var(--wash), var(--bg)); border: 1px solid color-mix(in oklab, var(--h, var(--muted)) var(--edge), var(--line)); border-radius: 8px; padding: var(--space-2) var(--space-3); }
 /* Merged is nobody's move, so it takes no wash: its mark carries the state */
 .lb-standing.lb-merged { background: var(--bg); border-color: var(--line); }

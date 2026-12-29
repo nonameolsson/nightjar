@@ -24,6 +24,7 @@ import {
 	watchRun,
 	type BusySlot,
 	type CauseAct,
+	type ClaudeAccount,
 	type RunRead,
 	type RunView,
 	type RunWatch
@@ -100,8 +101,10 @@ describe('readRun', () => {
 			builds: [],
 			configuration: NEVER_CONFIGURATION,
 			trackerAccount: null,
+			claudeAccount: null,
 			warnings: [],
 			loginPause: null,
+			pool: [],
 			usageReserve: null,
 			useOverage: false,
 			spendingOverage: null,
@@ -136,8 +139,10 @@ describe('readRun', () => {
 			builds: [],
 			configuration: github(),
 			trackerAccount: null,
+			claudeAccount: null,
 			warnings: [],
 			loginPause: null,
+			pool: [],
 			usageReserve: null,
 			useOverage: false,
 			spendingOverage: null,
@@ -157,8 +162,10 @@ describe('readRun', () => {
 			builds: [],
 			configuration: github(),
 			trackerAccount: null,
+			claudeAccount: null,
 			warnings: [],
 			loginPause: null,
+			pool: [],
 			usageReserve: null,
 			useOverage: false,
 			spendingOverage: null,
@@ -279,6 +286,8 @@ describe('readRun', () => {
 				startedAt: '2026-11-30T10:30:00.000Z',
 				durationMs: 600_000,
 				costUsd: 0.75,
+				conflictUsd: 0.75,
+				conflictFix: { gaveUp: false, conflicting: ['src/search.ts'] },
 				base: 'main',
 				branch: 'factory/14-search',
 				lastStep: null,
@@ -652,6 +661,7 @@ describe('readRun', () => {
 				round: null,
 				rounds: null,
 				retry: { attempt: 2, of: 3 },
+				login: null,
 				sessionStartedAt: '2026-11-30T11:40:00.000Z',
 				tail: ['Reading the sign-in form.', 'Adding the email field.'],
 				featureCostUsd: 2
@@ -666,6 +676,7 @@ describe('readRun', () => {
 				round: 2,
 				rounds: 3,
 				retry: null,
+				login: null,
 				sessionStartedAt: '2026-11-30T11:42:00.000Z',
 				tail: [],
 				featureCostUsd: 0.75
@@ -762,6 +773,47 @@ describe('readRun', () => {
 				configuration: github(),
 				trackerAccount: { name: 'ann', id: '1234567' }
 			});
+		});
+	});
+
+	describe('the Claude account the run’s Sessions bill', () => {
+		// the fixture's status.json with a `claudeAccount` that is none written into it
+		const broken = (claudeAccount: unknown) => {
+			const root = fixture('with-account');
+			const path = join(root, '.factory', 'status.json');
+			const status = z
+				.record(z.string(), z.unknown())
+				.parse(JSON.parse(readFileSync(path, 'utf8')));
+			writeFileSync(path, JSON.stringify({ ...status, claudeAccount }));
+			return root;
+		};
+
+		it('gives what the run wrote, with the run alive or stopped', () => {
+			const accounts: readonly ClaudeAccount[] = [
+				{ kind: 'known', email: 'ann@work.example', organization: 'Acme' },
+				{ kind: 'token' }
+			];
+			for (const claudeAccount of accounts) {
+				const root = fixture('never');
+				statusFile(root, { claudeAccount });
+				for (const alive of [live, dead])
+					expect(supported(readRun(root, { alive, now })).claudeAccount).toEqual(claudeAccount);
+			}
+		});
+
+		it('reads as null, and the rest as it is, in a file without it or with one that is no account', () => {
+			const roots = [
+				fixture('with-account'),
+				...['ann@work.example', { kind: 'known' }, { kind: 'known', email: '' }, 7, null].map(
+					broken
+				)
+			];
+			for (const root of roots) {
+				const read = supported(readRun(root, { alive: live, now }));
+				expect(read.claudeAccount).toBeNull();
+				expect(read.run.state).toBe('off');
+				expect(read.trackerAccount?.name).toBe('ann');
+			}
 		});
 	});
 

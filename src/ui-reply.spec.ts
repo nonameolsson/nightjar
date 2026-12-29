@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { answerKey } from './step-state.js';
 import type { ChoiceQuestion, Pull } from './code-host.js';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,6 +7,7 @@ import { join } from 'node:path';
 import {
 	NOTE_MOST,
 	postReply,
+	postWords,
 	pullOf,
 	recordSent,
 	replyInput,
@@ -31,6 +33,10 @@ const host = () => {
 		questions: () => Promise.resolve(questions),
 		answer: (_pull, question, body) => {
 			posted.push({ question, body });
+			return Promise.resolve();
+		},
+		comment: (_pull, body) => {
+			posted.push({ question: 'the pull request', body });
 			return Promise.resolve();
 		}
 	};
@@ -121,6 +127,46 @@ describe('a person’s pick, posted from the page', () => {
 	});
 });
 
+describe('an answer in words, to an issue with no Choices', () => {
+	const issue = { text: 'Is 30 days right?\nSay why.', fix: 'person' } as const;
+	const key = answerKey(issue);
+
+	it('is posted on the pull request under a quote of the issue, with no footer', async () => {
+		const { poster, posted } = host();
+		expect(await postWords(poster, pull, [issue], key, ' Yes, keep it. ')).toEqual({
+			status: 200,
+			body: { ok: true, said: 'Yes, keep it.' }
+		});
+		expect(posted).toEqual([
+			{ question: 'the pull request', body: '> Is 30 days right?\n> Say why.\n\nYes, keep it.' }
+		]);
+	});
+
+	it('is not posted empty, too long, or to an issue the last hand-back does not leave the person in words', async () => {
+		const { poster, posted } = host();
+		const status = async (open: Parameters<typeof postWords>[2], note: string) =>
+			(await postWords(poster, pull, open, key, note)).status;
+		expect(await status([issue], '  ')).toBe(400);
+		expect(await status([issue], 'x'.repeat(NOTE_MOST + 1))).toBe(400);
+		expect(await status([], 'Yes.')).toBe(409);
+		expect(await status([{ ...issue, fix: 'agent' }], 'Yes.')).toBe(409);
+		expect(await status([{ ...issue, choices }], 'Yes.')).toBe(409);
+		expect(posted).toEqual([]);
+	});
+
+	it('is left out once a later hand-back came, which asks anew, while a pick stays', () => {
+		const root = mkdtempSync(join(tmpdir(), 'replies-'));
+		const at = '2026-01-02T00:00:00Z';
+		recordSent(root, '9', key, { said: 'Yes.', letter: '', note: 'Yes.', at });
+		recordSent(root, '9', 'comment:1', { said: 'A', letter: 'A', note: '', at });
+		expect([...sentReplies(root, '9', () => '2026-01-01T00:00:00Z').keys()]).toEqual([
+			key,
+			'comment:1'
+		]);
+		expect([...sentReplies(root, '9', () => '2026-01-03T00:00:00Z').keys()]).toEqual(['comment:1']);
+	});
+});
+
 describe('the picks sent together', () => {
 	// a Code host that counts its reads of the questions, and fails the first when told to
 	const counted = (failFirst = false) => {
@@ -132,7 +178,8 @@ describe('the picks sent together', () => {
 					? Promise.reject(new Error('gh could not list the reviews'))
 					: Promise.resolve([{ id: 'comment:1', problem: 'Pick a size.', choices }]);
 			},
-			answer: () => Promise.resolve()
+			answer: () => Promise.resolve(),
+			comment: () => Promise.resolve()
 		};
 		return { poster, reads: () => reads };
 	};

@@ -312,6 +312,15 @@ describe('feedbackAnsweredSentence', () => {
 			'Feedback round on #12 answered 1 of 3 replies; 2 left unanswered, listed in the pull request.'
 		);
 	});
+
+	it('says no change was needed, and for how many when only some needed none', () => {
+		expect(feedbackAnsweredSentence({ pull: 12, answered: 1, noChange: 1, left: 0 })).toBe(
+			'Feedback round on #12 answered 1 reply: no change was needed.'
+		);
+		expect(feedbackAnsweredSentence({ pull: 12, answered: 2, noChange: 1, left: 1 })).toBe(
+			'Feedback round on #12 answered 2 of 3 replies; no change was needed for 1 of them; 1 left unanswered, listed in the pull request.'
+		);
+	});
 });
 
 describe('strandedSentence', () => {
@@ -1085,6 +1094,58 @@ describe('a note with a step list', () => {
 		expect(waitingOfNote(body, at)?.next).toEqual([...said, restart]);
 		const ticked = tickedNote(body, new Set(['review']));
 		expect(waitingOfNote(ticked, at)?.next).toEqual([said[1], restart]);
+	});
+});
+
+describe('the commit a note was written for', () => {
+	const at = '2026-12-18T00:00:00Z';
+	const commit = 'd7c8d4c9f0a1b2c3';
+	const line =
+		'Written for `d7c8d4c`. If the pull request has a newer commit, some of this may already be settled.';
+	const handed: Partial<StatusNote> = {
+		state: 'waiting',
+		sentence: 'Its Review still asks for changes.',
+		cause: 'review',
+		next: ['Fix the issues on the branch.', 'Then hand it back: add `go`.'],
+		earlier: [{ at: '2026-01-02T00:00:00Z', state: 'stopped', sentence: 'by a person.' }],
+		at
+	};
+
+	it.each(['waiting', 'paused', 'pull', 'stopped'] as const)(
+		'is named under the headline of a %s note, short, in one sentence',
+		(state) => {
+			const body = text({ state, commit, at });
+			expect(body.split('\n\n')[1]).toBe(line);
+		}
+	);
+
+	it.each(['building', 'merged', 'queue', 'shelf', undefined] as const)(
+		'is not named on a %s note, which is worded as with no commit',
+		(state) => {
+			const { state: _, ...stateless } = BARE;
+			const note = state === undefined ? stateless : { ...stateless, state };
+			expect(statusNoteText({ ...note, commit })).toBe(statusNoteText(note));
+		}
+	);
+
+	it('is left out of a note with no commit to name', () => {
+		expect(text(handed)).not.toContain('Written for');
+	});
+
+	it('is read back as no part of the reason, Cause, Next step or Earlier runs', () => {
+		const old = text(handed);
+		const body = text({ ...handed, commit });
+		expect(body).toContain(line);
+		expect(readStatusNote(body, at)).toEqual(readStatusNote(old, at));
+		expect(waitingOfNote(body, at)).toEqual(waitingOfNote(old, at));
+		expect(waitingOfNote(body.replaceAll('\n', '\r\n'), at)).toEqual(waitingOfNote(old, at));
+	});
+
+	it('stays as it was when a step is ticked', () => {
+		const listed = text({ ...handed, steps: STEPS, commit });
+		const ticked = tickedNote(listed, new Set(['review']));
+		expect(ticked).not.toBe(listed);
+		expect(ticked.split('\n\n')[1]).toBe(line);
 	});
 });
 

@@ -1,4 +1,4 @@
-// What a person can do when a Feature was handed back because its Review still asks for changes, each choice with the one line that says what it starts (a flag in it as a `backticked` code span). `nightjar ui` shows them in the Feature page's To settle tab and, for Give the Go, on the Session page; they are exported through `@nonameolsson/nightjar/run` so another UI says the same words.
+// What a person can do when a Feature was handed back because its Review still asks for changes, each choice with the one line that says what it starts (a flag in it as a `backticked` code span). `nightjar ui` shows the ones by hand in the Feature page's status box and Give the Go on the Session page; they are exported through `@nonameolsson/nightjar/run` so another UI says the same words.
 import { AXIS_NAMES } from './prompt.js';
 import type { HandedReview, OpenIssue } from './status-shape.js';
 
@@ -40,6 +40,13 @@ const CHOICES: Readonly<Record<ReviewChoiceId, ReviewChoice>> = {
 // Give the Go's line where a person's issue is open: a Go before the reply runs the Review again, which raises the same issue, as a Review round is never given a person's issues
 export const GO_AFTER_REPLY =
 	'Once you have replied: a new build acts on your reply, then runs the Review again.';
+
+// A card's move for a hand-back whose Review left nothing for the person to answer, in the words of the Feature page's status box (src/feature-status.ts), so no view sends the person to settle what a Session fixes: the Go, after the merge conflict where that is the person's
+export const REVIEW_READY = 'Ready for the Go: a Session can fix what the Review left open.';
+// the same on a Build of the Fleet, which reads no pull request and so cannot tell of its conflict
+export const REVIEW_FOR_SESSION = 'A Session can fix what the Review left open: give the Go again.';
+export const REVIEW_AFTER_CONFLICT =
+	'Resolve the conflict with the base branch, then give the Go: a Session can fix what the Review left open.';
 
 // The choices in the order to list them: Give the Go first when every Open issue is a Session's to fix (also when none was recorded), the reply in the Review thread first when any is a person's to settle, so the question is answered before a build is spent.
 export function reviewChoices(

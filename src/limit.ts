@@ -38,6 +38,20 @@ export interface LimitFacts {
 	readonly reserve?: number;
 	// true on a Pause on overage whose paid overage is itself used up or refused (a rejected `rateLimitType` `overage`): `useOverage` cannot go past it, and the run waits for the reset
 	readonly overageUsedUp?: boolean;
+	// on a Pause of the whole Login pool: each login's own (docs/adr/0076)
+	readonly logins?: readonly PausedLogin[];
+	// true where every login of the pool held a Pause before the Session started, so it cut nothing off, whichever limit it names
+	readonly refused?: true;
+	// true where the Session was cut off as its login signed out while every other login of the pool held a Pause: its work is kept, whichever limit it names
+	readonly cutOff?: true;
+}
+
+// One login of a paused Login pool: its entry in the person's `profiles`, the limit its own Pause is on, and when that ends (an ISO time). These words reach the Tracker and the Logbook, so it holds no email or organization.
+export interface PausedLogin {
+	readonly name: string;
+	readonly limit: Exclude<PauseLimit, 'daily'>;
+	readonly window: PauseWindow | null;
+	readonly until: string;
 }
 
 // The daily limit's Pause: no window, no fill. Its amount and its reset (the next local midnight) are added where the Pause is settled.
@@ -99,6 +113,9 @@ export interface LimitReading {
 	readonly fill: number | null;
 	// when the window resets, in epoch seconds; null where the event gave none
 	readonly resetsAt: number | null;
+	// the Claude login whose Session gave the reading, by the path of the file its Pause is kept in, and its entry in the Login pool; a Session's own reading names neither, and `loginName` is set only by a run on several logins
+	readonly login?: string;
+	readonly loginName?: string;
 }
 
 export type LimitStatus = 'allowed' | 'allowed_warning' | 'rejected';
@@ -222,12 +239,10 @@ export function limitEvent(info: unknown): LimitEvent | null {
 	};
 }
 
-// The latest `allowed_warning` reading of a window, and when Nightjar read it.
+// The latest `allowed_warning` reading of a login's window, and when Nightjar read it.
 export interface LimitWarning extends LimitReading {
 	// an ISO time
 	readonly readAt: string;
-	// the Claude login (its config folder) whose Session gave the reading; left out of a file from before Nightjar wrote it
-	readonly login?: string;
 }
 
 // The facts of a Pause as data: what `status.json` holds and `@nonameolsson/nightjar/run` gives. `reset` is an ISO time, null where the limit did not say.
@@ -243,6 +258,8 @@ export interface PauseData {
 	readonly reserve?: number | null;
 	// true on a Pause on overage whose paid overage is itself used up or refused, which `useOverage` cannot go past; a file from before Nightjar wrote it has none
 	readonly overageUsedUp?: boolean | null;
+	// on a Pause of the whole Login pool, each login's own, in the pool's order; `reset` is then when the first of them ends. Left out of a Pause on one login, and of a file from before Nightjar wrote it
+	readonly logins?: readonly PausedLogin[] | null;
 }
 
 const NAMES: Readonly<Record<PauseWindow, string>> = {
@@ -295,16 +312,22 @@ export function localTime(at: Date, now: Date, zone?: string): string {
 	return localStamp(at, zone);
 }
 
-// What a Pause says of when the run goes on. `daySpent`: the day's spend is at its Daily limit too, so a reset later today frees nothing before tomorrow, and the words say so.
-function whenWords(reset: string | null, now: Date, zone?: string, daySpent = false): string {
+// What a Pause says of when the run goes on. `daySpent`: the day's spend is at its Daily limit too, so a reset later today frees nothing before tomorrow, and the words say so. `says` is what happens at `reset`, before it and after it.
+function whenWords(
+	reset: string | null,
+	now: Date,
+	zone?: string,
+	daySpent = false,
+	says: { readonly ahead: string; readonly past: string } = { ahead: 'It resets', past: 'It reset' }
+): string {
 	const at = reset === null ? null : new Date(reset);
 	if (at === null || Number.isNaN(at.getTime())) {
 		return 'The limit did not say when it resets, so Nightjar looks again later.';
 	}
 	const away = at.getTime() - now.getTime();
 	if (away <= 0)
-		return `It reset at ${localTime(at, now, zone)}; the run goes on at its next look.`;
-	const resets = `It resets at ${localTime(at, now, zone)} (${fromNow(away)})`;
+		return `${says.past} at ${localTime(at, now, zone)}; the run goes on at its next look.`;
+	const resets = `${says.ahead} at ${localTime(at, now, zone)} (${fromNow(away)})`;
 	const day = zoned({ year: 'numeric', month: 'numeric', day: 'numeric' }, zone);
 	return daySpent && day.format(at) === day.format(now)
 		? `${resets}, but your Daily limit is reached too, so no new build starts before tomorrow.`
@@ -363,6 +386,47 @@ const limitWords = ({
 	}
 };
 
+// The limit a login of the Login pool is paused on, in a few words.
+export function loginLimitWords({ limit, window }: Pick<PausedLogin, 'limit' | 'window'>): string {
+	switch (limit) {
+		case 'usage':
+			return window === null ? "Claude's usage limit" : NAMES[window];
+		case 'reserve':
+			return `your Usage reserve${window === null ? '' : ` of the ${SHORT[window]} window`}`;
+		case 'overage':
+			return 'paid overage past its plan';
+	}
+}
+
+// The login whose Pause ends first, the first in the pool's order of those that end together.
+const firstFree = (logins: readonly PausedLogin[]): PausedLogin | undefined =>
+	logins.reduce<PausedLogin | undefined>(
+		(first, login) =>
+			first === undefined || Date.parse(login.until) < Date.parse(first.until) ? login : first,
+		undefined
+	);
+
+// The Pause of a whole Login pool: each paused login's limit and when it frees, then which frees first, as the run goes on then. A login the run found signed out is not among them, so the words do not say that every login is paused.
+function poolWords(
+	logins: readonly PausedLogin[],
+	first: PausedLogin,
+	now: Date,
+	zone: string | undefined,
+	daySpent: boolean
+): readonly string[] {
+	const each = logins.map(
+		(login) =>
+			`${login.name} on ${loginLimitWords(login)} until ${localTime(new Date(login.until), now, zone)}`
+	);
+	return [
+		`No login in your Login pool is free: ${each.join('; ')}.`,
+		whenWords(first.until, now, zone, daySpent, {
+			ahead: `The login ${first.name} is free first,`,
+			past: `The login ${first.name} was free first,`
+		})
+	];
+}
+
 // A Pause in words: which limit, whose, when the run goes on, and the work it kept. The terminal, the Status note, the Logbook and the page all say a Pause with this one function, from the same data, so they never differ. `now` dates "from now"; `zone` is an IANA time zone, the machine's by default. The text ends with a full stop.
 export function pauseWords(pause: PauseData, now: Date, zone?: string, daySpent = false): string {
 	// a Pause on the reserve with no reset waits its window out, and says so, rather than looking again
@@ -370,13 +434,20 @@ export function pauseWords(pause: PauseData, now: Date, zone?: string, daySpent 
 		pause.limit === 'reserve' && pause.window !== null && pause.reset === null
 			? `Claude did not say when the window resets, so Nightjar waits out its full length, ${WINDOW_LENGTH[pause.window]}, and starts no Session to look sooner.`
 			: whenWords(pause.reset, now, zone, daySpent && pause.limit !== 'daily');
-	const parts = [limitWords(pause), when];
+	const first = firstFree(pause.logins ?? []);
+	const parts =
+		first === undefined
+			? [limitWords(pause), when]
+			: [...poolWords(pause.logins ?? [], first, now, zone, daySpent)];
 	if (pause.work !== null) parts.push(workWords(pause.work));
 	return parts.join(' ');
 }
 
 // A Pause on another limit beside the Daily one that holds the run, in one sentence: that it is reached too, and when it resets. The Daily limit is said first, as it holds the longest.
 export function alsoWords(pause: PauseData, now: Date, zone?: string): string {
+	const first = firstFree(pause.logins ?? []);
+	if (first !== undefined)
+		return `No login in your Login pool is free either, until ${localTime(new Date(first.until), now, zone)}.`;
 	const at = pause.reset === null ? null : new Date(pause.reset);
 	const name =
 		pause.limit === 'reserve'
@@ -389,9 +460,13 @@ export function alsoWords(pause: PauseData, now: Date, zone?: string): string {
 		: `${name} is reached too, until ${localTime(at, now, zone)}.`;
 }
 
+// The usage limit a reading is of, with the login of the Login pool it came from where the run is on several.
+const readingName = ({ window, loginName }: LimitReading): string =>
+	`${window === null ? "Claude's usage limit" : NAMES[window]}${loginName === undefined ? '' : ` on the login ${loginName}`}`;
+
 // A warning in words: how full the window is, when it resets, and how old the reading is.
 export function warningWords(warning: LimitWarning, now: Date, zone?: string): string {
-	const name = warning.window === null ? "Claude's usage limit" : NAMES[warning.window];
+	const name = readingName(warning);
 	const fill = warning.fill === null ? 'nearly full' : `${String(warning.fill)}% used`;
 	const reset =
 		warning.resetsAt === null
@@ -416,7 +491,7 @@ export const overageStands = readingStands;
 
 // Spending past the plan in words, for a run that goes on into paid overage because `useOverage` is set: what it spends, when the window resets, and how old the reading is.
 export function overageWords(reading: LimitWarning, now: Date, zone?: string): string {
-	const name = reading.window === null ? "Claude's usage limit" : NAMES[reading.window];
+	const name = readingName(reading);
 	const reset =
 		reading.resetsAt === null
 			? ` Claude did not say when ${name} resets.`

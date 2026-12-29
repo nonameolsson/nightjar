@@ -22,6 +22,50 @@ A Cause's label and move.
 const causeWords: (cause: Cause) => CauseWords
 ```
 
+### `conflictedFiles`
+
+Unreleased.
+
+The files of several pieces of Conflict work as one list, the most conflicted first and then by name.
+
+```ts
+function conflictedFiles(works: readonly Pick<ConflictWork, 'files'>[]): ConflictedFile[]
+```
+
+### `conflictWork`
+
+Unreleased.
+
+The Conflict work of one pull request, from its Builds in the order they began; null when no Conflict fix ran. A Conflict fix that paused goes on in the next one, and the two count as one. One still Building is not counted until it ends, nor is its cost, unless it goes on from one that paused. A fault before a Conflict fix began, or after it wrote its Logbook entry, is no fix of its own. The cost takes every Build's Conflict fix Sessions, their check's fix rounds too, and those of a fix that a Rate limit cut off before it wrote its entry. A Base merge is no Conflict fix and costs nothing.
+
+```ts
+function conflictWork(builds: readonly ConflictBuild[]): ConflictWork | null
+```
+
+### `conflictWorkWords`
+
+Unreleased.
+
+Conflict work in one line, in the page's words, such as "3 Conflict fixes, $4.20, 1 gave up".
+
+```ts
+function conflictWorkWords(
+	work: Pick<ConflictWork, 'fixes' | 'costUsd' | 'gaveUp'>
+): string
+```
+
+### `latestPullBuilds`
+
+Unreleased.
+
+Of one Feature's Builds in the order they began, those on the pull request its latest Build is on: what `conflictWork` takes to say what the drawer and the Logbook page say.
+
+```ts
+function latestPullBuilds<B extends { readonly pullUrl: string | null }>(
+	builds: readonly B[]
+): B[]
+```
+
 ### `overageWords`
 
 Spending past the plan in words, for a run that goes on into paid overage because `useOverage` is set: what it spends, when the window resets, and how old the reading is.
@@ -161,6 +205,8 @@ interface BusySlot {
 	readonly rounds: number | null;
 	// set while the Session is tried again after a Passing fault: its Try, of how many
 	readonly retry: { readonly attempt: number; readonly of: number } | null;
+	// the login of the run's Login pool the Session runs on, by its entry in the person's `profiles`; null on a run without a pool, before the Session has started, and in a file from before Nightjar wrote it
+	readonly login: string | null;
 	readonly sessionStartedAt: string;
 	// the last readable lines of the Session, oldest first
 	readonly tail: readonly string[];
@@ -212,6 +258,17 @@ interface CauseWords {
 }
 ```
 
+### `ClaudeAccount`
+
+The Claude account a run's Sessions bill, as Claude Code names it: `known` by its email and organization (null where Claude gave none), `token` for a saved token, whose account Claude does not name, or `unknown` where Claude names no email, as an older one does.
+
+```ts
+type ClaudeAccount =
+	| { readonly kind: 'known'; readonly email: string; readonly organization: string | null }
+	| { readonly kind: 'token' }
+	| { readonly kind: 'unknown' };
+```
+
 ### `CompletedBuild`
 
 A build that ended: in a draft pull request, or in a failure.
@@ -224,6 +281,63 @@ interface CompletedBuild {
 	readonly costUsd: number;
 	// a pull request's: the Feature's Tickets its branch holds, of all of them; a failure's, or an older pull request's: the Tickets this build built, of a total not known
 	readonly tickets: { readonly built: number; readonly total: number | null };
+}
+```
+
+### `ConflictBuild`
+
+Unreleased.
+
+What `conflictWork` reads of one Build, which a Build of `readRun` has.
+
+```ts
+interface ConflictBuild {
+	readonly state: BuildState;
+	// what the Build's Conflict fix Sessions cost
+	readonly conflictUsd?: number;
+	// set on a Build in which a Conflict fix ran
+	readonly conflictFix?: ConflictFixEnd;
+}
+```
+
+### `ConflictedFile`
+
+Unreleased.
+
+A file Conflict fixes' merges stopped on, with how many of the fixes it was in.
+
+```ts
+interface ConflictedFile {
+	readonly file: string;
+	readonly fixes: number;
+}
+```
+
+### `ConflictFixEnd`
+
+Unreleased.
+
+How a Conflict fix that ran ended, on its Build's `conflictFix`: whether it gave up, and the files its merge stopped on, none for a merge with no conflict or a fix a fault ended before it wrote its Logbook entry.
+
+```ts
+interface ConflictFixEnd {
+	readonly gaveUp: boolean;
+	readonly conflicting: readonly string[];
+}
+```
+
+### `ConflictWork`
+
+Unreleased.
+
+What a pull request's Conflict fixes came to (GLOSSARY.md: Conflict work): how many ran, what they cost in total, how many gave up, and the files their merges stopped on, most first.
+
+```ts
+interface ConflictWork {
+	readonly fixes: number;
+	readonly costUsd: number;
+	readonly gaveUp: number;
+	readonly files: readonly ConflictedFile[];
 }
 ```
 
@@ -267,14 +381,12 @@ interface HandedReview {
 
 ### `LimitWarning`
 
-The latest `allowed_warning` reading of a window, and when Nightjar read it.
+The latest `allowed_warning` reading of a login's window, and when Nightjar read it.
 
 ```ts
 interface LimitWarning extends LimitReading {
 	// an ISO time
 	readonly readAt: string;
-	// the Claude login (its config folder) whose Session gave the reading; left out of a file from before Nightjar wrote it
-	readonly login?: string;
 }
 ```
 
@@ -320,6 +432,23 @@ interface PauseData {
 	readonly reserve?: number | null;
 	// true on a Pause on overage whose paid overage is itself used up or refused, which `useOverage` cannot go past; a file from before Nightjar wrote it has none
 	readonly overageUsedUp?: boolean | null;
+	// on a Pause of the whole Login pool, each login's own, in the pool's order; `reset` is then when the first of them ends. Left out of a Pause on one login, and of a file from before Nightjar wrote it
+	readonly logins?: readonly PausedLogin[] | null;
+}
+```
+
+### `PausedLogin`
+
+Unreleased.
+
+One login of a paused Login pool: its entry in the person's `profiles`, the limit its own Pause is on, and when that ends (an ISO time). These words reach the Tracker and the Logbook, so it holds no email or organization.
+
+```ts
+interface PausedLogin {
+	readonly name: string;
+	readonly limit: Exclude<PauseLimit, 'daily'>;
+	readonly window: PauseWindow | null;
+	readonly until: string;
 }
 ```
 
@@ -351,6 +480,22 @@ interface PauseWork {
 }
 ```
 
+### `PoolLoginState`
+
+Unreleased.
+
+One login of a Login pool as a page or a client shows it: its entry in the person's `profiles`, its account (null where nothing says whose it is) and what it is now: `free`, `paused` with its own Pause, or `signedOut` where the run that is going found it so.
+
+```ts
+interface PoolLoginState {
+	readonly name: string;
+	readonly account: ClaudeAccount | null;
+	readonly state: 'free' | 'paused' | 'signedOut';
+	// its Pause: the limit, its usage window where known, and when it ends (an ISO time); null for a login that holds none, and for one that is signed out
+	readonly pause: PausedLogin | null;
+}
+```
+
 ### `RecordedRepo`
 
 A repo a run built in: its name as its Code host spells it (`organization/project/repo`, `owner/name`), and its root.
@@ -378,6 +523,10 @@ interface RepoBuild {
 	// how long it ran, so far while Building; null while Queued and where no file says
 	readonly durationMs: number | null;
 	readonly costUsd: number;
+	// of `costUsd`, what Conflict fix Sessions cost; absent where they cost nothing
+	readonly conflictUsd?: number;
+	// set on a Build in which a Conflict fix ran, and absent while it runs: whether it gave up, and the files its merge stopped on, none where a fault ended it before it wrote its Logbook entry. `conflictWork` reads it with `conflictUsd`.
+	readonly conflictFix?: ConflictFixEnd;
 	// the branch its Feature's branch is cut from, and the Feature's branch; null where the Logbook names none
 	readonly base: string | null;
 	readonly branch: string | null;
@@ -509,6 +658,8 @@ interface RunPause {
 	readonly reserve?: number;
 	// true on a Pause on overage whose paid overage is itself used up or refused, which `useOverage` cannot go past; left out of any other Pause
 	readonly overageUsedUp?: boolean;
+	// on a Pause of the whole Login pool, each login's own: its entry in `profiles`, its limit and when it frees; left out of a Pause on one login
+	readonly logins?: readonly PausedLogin[];
 }
 ```
 
@@ -529,7 +680,7 @@ interface RunReadOptions {
 	// whether a process is alive; the run's pid is checked by default
 	readonly alive?: (pid: number) => boolean;
 	readonly now?: () => Date;
-	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read, as the person's `profile` setting then picks; the process's own by default
+	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read, as the person's `profile` setting, or each of their `profiles`, then picks; the process's own by default. While a run is going, the Pause of the login or the Login pool that run uses is read instead, where its status.json names it.
 	readonly env?: Readonly<Record<string, string | undefined>>;
 }
 ```
@@ -569,17 +720,21 @@ interface RunView {
 	// the repo's Builds: those that ended or are Building, each Feature's in the order they began, then the Queued ones; read from the Logbooks and the ledger, so they reach back past `completed`
 	readonly builds: readonly RepoBuild[];
 	readonly configuration: RunConfiguration;
-	// the account the run is signed in as; the last run's when none is alive; null in a file that has none
+	// the Tracker account the run is signed in as; the last run's when none is alive; null in a file that has none
 	readonly trackerAccount: TrackerAccount | null;
+	// the Claude account the run's Sessions bill, as it was when the run started; the last run's when none is alive; null on a run that bills the API key, and in a file from before Nightjar wrote it
+	readonly claudeAccount: ClaudeAccount | null;
 	// the latest warning reading of each usage window the run read from a Session before it was full, until that window resets; none in a file from before Nightjar wrote them
 	readonly warnings: readonly LimitWarning[];
-	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; null when it holds none, or its reset has passed. A run that waits on it also shows it as `run`'s own Pause.
+	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; the login is the one a run that is going uses, else the person's own; null when it holds none, its reset has passed, or a run is going on another Claude account, which it does not hold (docs/adr/0075). On a Login pool it is the whole pool's, with each login's own in `logins`, and null while one of its logins is free or may spend paid overage (docs/adr/0076). A run that waits on it also shows it as `run`'s own Pause.
 	readonly loginPause: RunPause | null;
+	// the logins of the Login pool, in its order, each free, paused with its own Pause, or signed out (docs/adr/0076): the pool of the run that is going, else the person's `profiles`; empty with no pool of several, on a run on one login, and for a run from before Nightjar wrote it. An account in it is the person's own, as `claudeAccount` is
+	readonly pool: readonly PoolLoginState[];
 	// the Usage reserve the run keeps, in percent of each usage limit window (the person's `usageReserve`); null when it keeps none, and in a file from before Nightjar wrote it
 	readonly usageReserve: number | null;
 	// whether the person's `useOverage` lets the run spend past the plan into paid overage; false when it does not, and in a file from before Nightjar wrote it
 	readonly useOverage: boolean;
-	// the run's latest reading of a limit event that said it spends past the plan, until the window it moved past resets; null when it does not spend past the plan, and in a file from before Nightjar wrote it. `overageWords` says it, and `runBanners` carries it as a warning.
+	// the run's latest reading of a limit event that said it spends past the plan, until the window it moved past resets, or on a Login pool until its Sessions start on a free login again; null when it does not spend past the plan, and in a file from before Nightjar wrote it. `overageWords` says it, and `runBanners` carries it as a warning.
 	readonly spendingOverage: LimitWarning | null;
 	// why the person's `config.json` does not load, in one line, while a run goes on with the last settings that did; null once it loads, with no run going, and in a file from before Nightjar wrote it. `runBanners` carries it as a warning.
 	readonly settingsFault: string | null;

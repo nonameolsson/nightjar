@@ -7,6 +7,7 @@ import type { Ready } from './checks.js';
 import { codingAgent, type CodingAgent, type PlanOutcome } from './coding-agent.js';
 import { makeFeature } from './create.js';
 import { FeatureFileError, readFeatureFile, type FeaturePlan } from './feature-file.js';
+import type { Fingerprinter } from './fingerprint.js';
 import { why } from './say.js';
 import { runSession } from './session.js';
 import type { LogEntry } from './spend.js';
@@ -55,6 +56,8 @@ export interface PlanDeps {
 	readonly say: (line: string) => void;
 	readonly error: (line: string) => void;
 	readonly create?: PlanCreate;
+	// what the ledger line says the Session ran under
+	readonly fingerprint?: Fingerprinter;
 }
 
 // Writes the Session's Feature file, checks it as `nightjar create` would, and makes it with --create. 0 when it is written (and made), 1 when `nightjar create` would refuse it or the Tracker fails.

@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memorySpend } from './fakes/spend.js';
-import { fileLoginPauses, type LoginPause } from './login-pause.js';
+import { fileLoginPauses, poolPauses, type LoginPause } from './login-pause.js';
 import { leavesRoom, liveSettings, SETTINGS_LOOK_MS, watchSettings } from './live-settings.js';
 import { PERSON_DEFAULTS, type PersonConfig, type PersonKey } from './person-config.js';
-import { liftReserve } from './reserve.js';
+import { liftPauses, liftReserve } from './reserve.js';
 
 // The settings of a run that started with `start`, over a file a spec writes and breaks.
 function world(
@@ -102,6 +102,20 @@ describe('liveSettings', () => {
 			expect(w.lines).toHaveLength(2);
 		}
 	);
+
+	it('keeps the Login pool it started with, and says once that a changed one, its order included, counts after a restart', () => {
+		const start = { profiles: ['work', 'default'] };
+		const w = world(start);
+		w.write({ profiles: ['work', 'default'] });
+		expect(w.lines).toEqual([]);
+		w.write({ profiles: ['default', 'work'] });
+		w.settings.reread();
+		expect(w.settings.inForce()).toEqual({ ...PERSON_DEFAULTS, ...start });
+		expect(w.told).toEqual([]);
+		expect(w.lines).toEqual([
+			'profiles changed in your settings; it counts after a restart of this run'
+		]);
+	});
 
 	it('says nothing of a key only the page reads', () => {
 		const w = world();
@@ -229,6 +243,52 @@ describe('leavesRoom', () => {
 		expect(room('reserve', 60, null)).toBe(true);
 	});
 
+	it('has room past a Login pool’s Pause once any of its logins is free, and never past the Daily limit by one', () => {
+		const pooled = (limit: LoginPause['limit'] | 'daily', held: LoginPause['limit'] | null) =>
+			leavesRoom(
+				{ limit },
+				{
+					now,
+					dailyUsd: 60,
+					spend,
+					login: { ...holding(held), pooled: true },
+					lift: () => undefined
+				}
+			);
+		expect([pooled('usage', null), pooled('usage', 'reserve')]).toEqual([true, false]);
+		expect(pooled('daily', null)).toBe(false);
+	});
+
+	it('has room past a Login pool’s Pause once useOverage is on and a login can spend paid overage, and lifts no login’s Pause for it', () => {
+		const folder = mkdtempSync(join(tmpdir(), 'nightjar-live-settings-'));
+		try {
+			const until = new Date(now.getTime() + 3_600_000).toISOString();
+			const logins = (['usage', 'overage'] as const).map((limit) => {
+				const pauses = fileLoginPauses(join(folder, limit, 'nightjar-pause.json'));
+				const at = now.toISOString();
+				pauses.write({ limit, window: 'fiveHour', fill: 100, reset: until, until, at }, now);
+				return { name: limit, pauses };
+			});
+			const stores = logins.map((login) => login.pauses);
+			const room = (useOverage: boolean) =>
+				leavesRoom(
+					{ limit: 'usage' },
+					{
+						now,
+						dailyUsd: 60,
+						useOverage,
+						spend,
+						login: poolPauses(logins, () => useOverage),
+						lift: () => liftPauses(stores, { useOverage }, { now: () => now, say: () => undefined })
+					}
+				);
+			expect([room(false), room(true)]).toEqual([false, true]);
+			expect(stores.map((store) => store.read(now)?.limit)).toEqual(['usage', 'overage']);
+		} finally {
+			rmSync(folder, { recursive: true, force: true });
+		}
+	});
+
 	it('has room past a Pause on the old reserve that a build refused before the change stored again as it ended', () => {
 		const folder = mkdtempSync(join(tmpdir(), 'nightjar-live-settings-'));
 		try {
@@ -253,6 +313,28 @@ describe('leavesRoom', () => {
 			expect(roomUnder(15)).toBe(false);
 			expect(roomUnder(10)).toBe(true);
 			expect(login.read(now)).toBeNull();
+		} finally {
+			rmSync(folder, { recursive: true, force: true });
+		}
+	});
+
+	it("counts another account's Pause on the reserve as none of the run's, and leaves its file", () => {
+		const folder = mkdtempSync(join(tmpdir(), 'nightjar-live-settings-'));
+		try {
+			const path = join(folder, 'nightjar-pause.json');
+			const of = (email: string) =>
+				fileLoginPauses(path, { kind: 'account', email, organization: null });
+			const until = new Date(now.getTime() + 60 * 60_000).toISOString();
+			of('ann@x.io').write(
+				{ limit: 'reserve', window: 'weekly', fill: 85, reset: until, until, at: until },
+				now
+			);
+			const room = (login: ReturnType<typeof of>) => {
+				const lift = () => liftReserve(20, { login, now: () => now, say: () => undefined });
+				return leavesRoom({ limit: 'reserve' }, { now, dailyUsd: 60, spend, login, lift });
+			};
+			expect(room(of('bob@x.io'))).toBe(true);
+			expect(room(of('ann@x.io'))).toBe(false);
 		} finally {
 			rmSync(folder, { recursive: true, force: true });
 		}

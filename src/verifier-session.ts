@@ -91,7 +91,8 @@ export async function verifierSession(ctx: VerifierSessionContext): Promise<Veri
 			}),
 		building: (session, attempt) => ctx.building(session, attempt),
 		outcome: wordedOf,
-		log: ctx.log
+		log: ctx.log,
+		again: () => undefined
 	});
 	const { answer: got } = ran;
 	switch (got.kind) {

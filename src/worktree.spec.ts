@@ -23,6 +23,7 @@ import {
 	isFeatureBranch,
 	exploreFolder,
 	openScratch,
+	branchHead,
 	branchPushed,
 	evidenceBranchFor,
 	openBaseWorktree,
@@ -789,6 +790,53 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(world.has(tree, 'built.txt')).toBe(true);
 	});
 
+	it('gives the same files one fingerprint, which each file added or changed moves and its own commit does not', async () => {
+		const { world, tree } = await fresh();
+		const empty = await tree.fingerprint();
+		world.write(tree, 'a.txt', 'one\n');
+		const one = await tree.fingerprint();
+		expect(one).not.toBe(empty);
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		expect(await tree.fingerprint()).toBe(one);
+		world.write(tree, 'a.txt', 'two\n');
+		expect(await tree.fingerprint()).not.toBe(one);
+		world.write(tree, 'a.txt', 'one\n');
+		expect(await tree.fingerprint()).toBe(one);
+	});
+
+	it('names the commit its own commit of the files was made on, and none for any other head', async () => {
+		const { world, branch, tree } = await fresh();
+		const start = await tree.head();
+		expect(await tree.committedOn(await tree.fingerprint())).toBeNull();
+		const other = await tree.fingerprint();
+		world.write(tree, 'a.txt');
+		const files = await tree.fingerprint();
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		expect(await tree.committedOn(files)).toBe(start);
+		expect(await tree.committedOn(other)).toBeNull();
+
+		// a commit with no change in it, such as one that holds an excuse line
+		await tree.commitStep({
+			workflow: 'w',
+			step: 'changelog',
+			key: 'w/changelog',
+			after: null,
+			summary: 'Changelog: none, nothing to see',
+			session: 's2',
+			empty: true
+		});
+		expect(await tree.fingerprint()).toBe(files);
+		expect(await tree.committedOn(files)).toBeNull();
+
+		world.personCommit(tree, 'mine.txt');
+		expect(await tree.committedOn(await tree.fingerprint())).toBeNull();
+
+		world.moveBase('main', `print-${branch.replace(/\W/g, '-')}.txt`, 'from the base\n');
+		const reopened = await world.open('/unused', world.worktrees, branch, 'main', {});
+		expect(await reopened.baseMerge()).toBe('merged');
+		expect(await reopened.committedOn(await reopened.fingerprint())).toBeNull();
+	});
+
 	it('discards nothing, and keeps no branch, when the session left nothing', async () => {
 		const { tree } = await fresh();
 		expect(await tree.discard(await tree.head(), '2')).toBeNull();
@@ -1061,6 +1109,25 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		return { world, branch, reopen, moveBase };
 	};
 
+	it('counts no change to a file that stands as the base has it now, though the branch was cut before the base wrote it', async () => {
+		const { world, reopen, moveBase } = await forked();
+		const line = '// eslint-disable-next-line\n';
+		moveBase('seed.txt', 'grown\n');
+		moveBase('copied.ts', line);
+		moveBase('differs.ts', 'from the base\n');
+		// one the branch leaves as it was cut is the base's change, not the branch's
+		moveBase('base.txt', 'from the base\n');
+		const tree = await reopen();
+		world.write(tree, 'seed.txt', 'grown\n');
+		world.write(tree, 'copied.ts', line);
+		world.write(tree, 'differs.ts', line);
+		await tree.commitTicket('3', 'Copy it', 'Done.', 's2');
+
+		const { changed, added } = await tree.branchChanges();
+		expect(changed.map((c) => c.file)).toEqual(['differs.ts', 'shared.txt']);
+		expect(added.map((l) => l.file)).toEqual(['differs.ts', 'shared.txt']);
+	});
+
 	it('merges a base that wrote the same file differently, naming the conflicting file and not the others', async () => {
 		const { world, reopen, moveBase } = await forked();
 		moveBase('base.txt', 'from the base\n');
@@ -1221,6 +1288,56 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await merging.changed()).toEqual(['base.txt', 'new.txt', 'shared.txt']);
 	});
 
+	it("keeps the files only the base wrote out of the branch's own, while their merge is pending and once it is committed", async () => {
+		const { world, reopen, moveBase } = await forked();
+		moveBase('base.txt', 'from the base\n');
+		moveBase('edited.txt', 'from the base\n');
+		moveBase('shared.txt', 'from the base\n');
+		const merging = await reopen();
+		await merging.mergeBase();
+		// the Session resolves the conflict, and changes one of the base's files too
+		world.write(merging, 'shared.txt', 'both\n');
+		world.write(merging, 'edited.txt', 'both\n');
+		world.write(merging, 'new.txt');
+		const own = ['edited.txt', 'new.txt', 'shared.txt'];
+		expect(await merging.branchFiles()).toEqual(own);
+		await merging.commitConflictFix(1, 'Kept both.', 's5');
+		expect(await merging.branchFiles()).toEqual(own);
+	});
+
+	it('names the base commit a pending merge takes in as the one the branch holds, as it is once that is committed', async () => {
+		const { reopen, moveBase } = await forked();
+		const held = await (await reopen()).baseCommit();
+		moveBase('base.txt', 'from the base\n');
+		const tree = await reopen();
+		expect(await tree.baseCommit()).toBe(held);
+		await tree.mergeBase();
+		const merging = await tree.baseCommit();
+		expect(merging).not.toBe(held);
+		await tree.commitConflictFix(1, 'Took it.', 's5');
+		expect(await tree.baseCommit()).toBe(merging);
+	});
+
+	it('lists a file by its name as it is, though the name holds a character outside ASCII, a quote or a space', async () => {
+		const world = make();
+		const base = `names-${String((n += 1))}`;
+		world.moveBase(base, 'größe.txt', 'from the base\n');
+		const tree = await world.open('/unused', world.worktrees, `factory/${base}`, base, {});
+		const before = await tree.head();
+		world.write(tree, 'größe.txt');
+		world.write(tree, 'prüf.spec.ts');
+		const names = ['größe.txt', 'prüf.spec.ts'];
+		// not yet committed, one of them untracked
+		expect(await tree.branchFiles()).toEqual(names);
+		expect(await tree.filesSince(before)).toEqual(names);
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		world.write(tree, 'a "b" c.txt');
+		expect(await tree.changed()).toEqual(['a "b" c.txt']);
+		expect(await tree.branchFiles()).toEqual(['a "b" c.txt', ...names]);
+		expect(await tree.filesSince(before)).toEqual(['a "b" c.txt', ...names]);
+		expect(await tree.branchEdits()).toEqual(['größe.txt']);
+	});
+
 	it('reads no base commits when the branch holds the base', async () => {
 		const { reopen } = await forked();
 		expect(await (await reopen()).baseCommits(10_000)).toEqual({ text: '', truncated: false });
@@ -1341,6 +1458,81 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 
 		world.personCommit(tree, 'mine.txt');
 		expect(await tree.headTrailers()).toEqual(new Map());
+	});
+});
+
+describe('the git worktree’s fingerprint', () => {
+	let n = 0;
+	// a worktree whose branch holds the committed files .gitignore, kept.txt and gone.txt, with the fingerprint of them
+	const opened = async () => {
+		const world = gitHarness();
+		const base = `print-${String((n += 1))}`;
+		world.moveBase(base, '.gitignore', 'node_modules/\n*.log\n');
+		const tree = await world.open('/unused', world.worktrees, `factory/${base}`, base, {});
+		world.write(tree, 'kept.txt', 'one\n');
+		world.write(tree, 'gone.txt', 'one\n');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		return { world, tree, before: await tree.fingerprint() };
+	};
+	const path = (tree: Worktree, file: string) => join(tree.at.folder, file);
+
+	it.each<[string, (tree: Worktree) => void]>([
+		['an untracked file', (tree) => writeFileSync(path(tree, 'new.txt'), 'new\n')],
+		[
+			'a file added',
+			(tree) => {
+				writeFileSync(path(tree, 'new.txt'), 'new\n');
+				inTree(tree, 'add', 'new.txt');
+			}
+		],
+		['a file changed', (tree) => writeFileSync(path(tree, 'kept.txt'), 'two\n')],
+		['a file removed', (tree) => rmSync(path(tree, 'gone.txt'))]
+	])('changes with %s, and stays the same once Nightjar commits it', async (_what, change) => {
+		const { tree, before } = await opened();
+		change(tree);
+		const after = await tree.fingerprint();
+		expect(after).not.toBe(before);
+		await tree.commitReview(1, 'Fixed.', 's2');
+		expect(await tree.fingerprint()).toBe(after);
+	});
+
+	it('does not change with a file git ignores', async () => {
+		const { tree, before } = await opened();
+		mkdirSync(path(tree, 'node_modules'));
+		writeFileSync(path(tree, 'node_modules/pkg'), 'x\n');
+		writeFileSync(path(tree, 'check.log'), 'x\n');
+		expect(await tree.fingerprint()).toBe(before);
+	});
+
+	it('leaves what is staged as it was, and nothing of its own behind', async () => {
+		const { tree } = await opened();
+		writeFileSync(path(tree, 'staged.txt'), 'x\n');
+		inTree(tree, 'add', 'staged.txt');
+		writeFileSync(path(tree, 'kept.txt'), 'two\n');
+		writeFileSync(path(tree, 'new.txt'), 'x\n');
+		const status = inTree(tree, 'status', '--porcelain');
+		await tree.fingerprint();
+		expect(inTree(tree, 'status', '--porcelain')).toBe(status);
+		const gitFolder = resolve(tree.at.folder, inTree(tree, 'rev-parse', '--git-dir'));
+		expect(readdirSync(gitFolder).filter((f) => f.startsWith('nightjar-index'))).toEqual([]);
+	});
+
+	it('still answers after a run killed while taking it left its lock behind', async () => {
+		const { tree, before } = await opened();
+		const gitFolder = resolve(tree.at.folder, inTree(tree, 'rev-parse', '--git-dir'));
+		writeFileSync(join(gitFolder, 'nightjar-index.lock'), '');
+		expect(await tree.fingerprint()).toBe(before);
+	});
+
+	it('sees an edit of the same length made at once after git last read the file', async () => {
+		const { tree } = await opened();
+		for (const text of ['aaa\n', 'bbb\n', 'ccc\n']) {
+			writeFileSync(path(tree, 'kept.txt'), text);
+			inTree(tree, 'add', '-A');
+			const was = await tree.fingerprint();
+			writeFileSync(path(tree, 'kept.txt'), 'xxx\n');
+			expect(await tree.fingerprint()).not.toBe(was);
+		}
 	});
 });
 
@@ -1687,6 +1879,16 @@ describe('the git worktree against its remote', () => {
 		writeFileSync(join(local.at.folder, 'a.txt'), 'work\n');
 		await local.commitTicket('2', 'Share it', 'Done.', 's1');
 		expect(await branchPushed(app, local.at.branch, env)).toBe(false);
+	});
+
+	// what the Status note of a Stranded Feature names
+	it("gives the branch's head only when it holds a commit its base does not", async () => {
+		const app = join(repo, 'app');
+		const { branch, tree } = await pushed();
+		expect(await branchHead(app, branch, 'main', env)).toBe(await tree.head());
+		expect(await branchHead(app, 'factory/never-made', 'main', env)).toBeUndefined();
+		const empty = await open(`factory/r${String((n += 1))}-empty`);
+		expect(await branchHead(app, empty.at.branch, 'main', env)).toBeUndefined();
 	});
 
 	it('stays where it is when it is at the remote', async () => {

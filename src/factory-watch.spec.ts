@@ -52,6 +52,17 @@ describe('watchFactory', () => {
 		await vi.waitFor(() => expect(looks.count).toBeGreaterThan(0), { timeout: 1000 });
 	});
 
+	it('says whether a file or the slow look brought it, as the slow look may find nothing new', async () => {
+		const root = repo(true);
+		const whys: string[] = [];
+		watches.push(watchFactory(root, (why) => whys.push(why), login(true).env));
+		await vi.waitFor(() => expect(whys).toContain('slow'), { timeout: 4000 });
+		await sleep(100);
+		whys.length = 0;
+		writeFileSync(join(root, '.factory', 'status.json'), '1');
+		await vi.waitFor(() => expect(whys).toContain('file'), { timeout: 1000 });
+	}, 10_000);
+
 	it('looks within a second of a write to a file in a folder under .factory/', async () => {
 		const root = repo(true);
 		mkdirSync(join(root, '.factory', 'logs'));
@@ -87,6 +98,25 @@ describe('watchFactory', () => {
 			const before = looks.count;
 			rmSync(join(folder, PAUSE));
 			await vi.waitFor(() => expect(looks.count).toBeGreaterThan(before), { timeout: 1000 });
+		});
+
+		it('looks within a second of the Pause file of any login of the Login pool being written', async () => {
+			const home = mkdtempSync(join(tmpdir(), 'nightjar-watch-pool-'));
+			roots.push(home);
+			for (const folder of ['nightjar', '.claude-work', '.claude-home'])
+				mkdirSync(join(home, folder));
+			writeFileSync(
+				join(home, 'nightjar', 'config.json'),
+				JSON.stringify({ profiles: ['work', 'home'] })
+			);
+			const { looks } = watching(repo(true), { HOME: home, XDG_CONFIG_HOME: home });
+			await sleep(300);
+			for (const folder of ['.claude-work', '.claude-home']) {
+				const before = looks.count;
+				writeFileSync(join(home, folder, PAUSE), '{}');
+				await vi.waitFor(() => expect(looks.count).toBeGreaterThan(before), { timeout: 1000 });
+				await sleep(200);
+			}
 		});
 
 		it('brings no look for another file in the login folder, which holds much besides the Pause', async () => {

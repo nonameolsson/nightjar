@@ -4,6 +4,7 @@ import {
 	sessionFactsOf,
 	type Allowance,
 	type Entry,
+	type Fingerprint,
 	type LogEntry,
 	type ModelUsage
 } from './spend.js';
@@ -35,6 +36,7 @@ export interface Tried {
 	readonly costUsd: number;
 	readonly models?: readonly ModelUsage[];
 	readonly refused?: readonly string[];
+	readonly login?: string;
 }
 
 type Failed = Tried & { readonly kind: 'failed'; readonly why: string; readonly failure: Failure };
@@ -91,13 +93,18 @@ export interface SessionWork<R extends Tried> {
 	readonly request: (t: Try) => Promise<R>;
 	// marks the work building, as Try `attempt`
 	readonly building: (sessionId: string, attempt: number) => void;
-	// the ledger outcome of an answer, or of a Stop during the wait before a Try; `retried` when it is a Passing fault another Try follows. Null writes no line, for an answer no Session ran for.
+	// the ledger outcome of an answer, or of a Stop during the wait before a Try; `retried` when it is a failure another Session of the work follows. Null writes no line, for an answer no Session ran for.
 	readonly outcome: (answer: R | Stopped, retried: boolean) => Worded | null;
 	// where the work's ledger lines go
 	readonly log: (entry: LogEntry) => void;
 	// says on the Status note that Try `attempt` is about to start, for work that has a Status note of its own
 	readonly retrying?: (attempt: number) => void | Promise<void>;
+	// for work that starts again, once, in another new Session when its new Session moved to the next login of the Login pool and could not be resumed there (docs/adr/0076): keeps what the Session `sessionId` left, for `why`, before the worktree goes back; work that only reads has nothing to keep. Left out, the answer says `notResumed` and the caller starts the work again itself.
+	readonly again?: (sessionId: string, why: string) => void | Promise<void>;
 }
+
+// Why a Session that Claude Code refused to resume was not.
+export const NOT_RESUMED = 'Claude Code could not resume it';
 
 // What a round's module hands the run's runner: its work, less what the run adds to every Session (its building mark and its ledger lines).
 export type RoundWork<R extends Tried> = Omit<SessionWork<R>, 'building' | 'log'>;
@@ -136,11 +143,14 @@ const failureOf = (a: Tried | Stopped): Failure | undefined =>
 
 const passing = <R extends Tried>(r: R): r is R & Failed => failureOf(r) === 'passing';
 
+const notResumed = (a: Tried): boolean =>
+	a.kind === 'failed' && 'notResumed' in a && a.notResumed === true;
+
 // What is left of the minutes before `deadline`, at `at`; nothing for work without one.
 const minutesLeft = (at: number, deadline: number | undefined) =>
 	deadline === undefined ? undefined : (deadline - at) / 60_000;
 
-// Runs the work's Session, and again after each wait while it ends on a Passing fault and the work's money and minutes leave room; each Try gets its own ledger line.
+// Runs the work's Session, and again after each wait while it ends on a Passing fault and the work's money and minutes leave room; each Try gets its own ledger line. A new Session lost on its way to another login is no Try spent: work with `again` starts over at once.
 export async function runSession<R extends Tried>(
 	runner: Runner,
 	work: SessionWork<R>
@@ -172,12 +182,15 @@ export async function runSession<R extends Tried>(
 		if (work.reset.to === 'commit') await runner.tree.revert(work.reset.commit);
 		if (work.reset.to === 'snapshot') await runner.tree.restore(work.reset.mark);
 	};
-	for (let attempt = 1; ; attempt += 1) {
+	let attempt = 1;
+	// whether the work started again after a Session that was not resumed, which it does once
+	let lost = false;
+	for (;;) {
 		const { start } = work;
 		const sessionId =
 			start.kind === 'resume'
 				? start.sessionId
-				: attempt === 1 && start.first !== undefined
+				: attempt === 1 && !lost && start.first !== undefined
 					? start.first
 					: runner.newId();
 		if (start.kind === 'fresh' && start.said !== undefined) runner.say(start.said(sessionId));
@@ -190,6 +203,16 @@ export async function runSession<R extends Tried>(
 			attempt
 		});
 		usd += got.costUsd;
+		const { again } = work;
+		if (again !== undefined && start.kind === 'fresh' && !lost && notResumed(got) && room(0)) {
+			lost = true;
+			write(sessionId, got, true);
+			const why = `Session ${sessionId} was not resumed: ${NOT_RESUMED}`;
+			runner.say(`${work.name}: ${why}, starting a new one`);
+			await again(sessionId, why);
+			await reset();
+			continue;
+		}
 		if (!passing(got)) {
 			write(sessionId, got, false);
 			return { answer: got, sessionId, usd };
@@ -216,14 +239,16 @@ export async function runSession<R extends Tried>(
 			write(sessionId, stopped, false);
 			return { answer: stopped, sessionId, usd };
 		}
+		attempt += 1;
 	}
 }
 
-// Where a ledger line was written from: the repo, and the Feature and its branch.
+// Where a ledger line was written from: the repo, the Feature and its branch, and what the work there runs under.
 export interface LedgerPlace {
 	readonly repo: string;
 	readonly feature: string;
 	readonly branch: string;
+	readonly fingerprint?: Fingerprint | undefined;
 }
 
 // The one place a ledger line is built: a piece of work's line, where it ran, and how long its Session took, from `startedAt` to `at`.
@@ -232,12 +257,16 @@ export const ledgerEntry = (
 	logged: LogEntry,
 	startedAt: Date,
 	at: Date
-): Entry => ({
-	at: at.toISOString(),
-	...place,
-	durationMs: Math.max(0, at.getTime() - startedAt.getTime()),
-	...logged
-});
+): Entry => {
+	const { fingerprint, ...where } = place;
+	return {
+		at: at.toISOString(),
+		...where,
+		durationMs: Math.max(0, at.getTime() - startedAt.getTime()),
+		...logged,
+		...(fingerprint === undefined ? {} : { fingerprint })
+	};
+};
 
 // Writes a piece of work's ledger lines: each Session's line, timed from when it started.
 export interface LedgerWriter {

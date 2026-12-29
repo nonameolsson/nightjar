@@ -2,6 +2,7 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
+import type { ConflictFixEnd } from './conflict-work.js';
 import { forgetLogsExcept, liveUsd } from './live-cost.js';
 import { handedReviewOf } from './handed-review.js';
 import { everyLogbook, type LogbookEntry } from './logbook.js';
@@ -40,6 +41,9 @@ export interface Build {
 	readonly durationMs: number | null;
 	// what its Sessions cost
 	readonly costUsd: number;
+	// of `costUsd`, what Conflict fix Sessions cost, and how the Conflict fix that ran in it ended: what `conflictWork` reads
+	readonly conflictUsd?: number;
+	readonly conflictFix?: ConflictFixEnd;
 	// the branch its Feature's branch is cut from, where the Logbook names it
 	readonly base: string | null;
 	// the Feature's branch, where the Logbook names it
@@ -133,6 +137,23 @@ function fixOfFault(e: FaultEntry): FixKind | null {
 	const named = FIX_FAULT.exec(e.place)?.[1];
 	if (named === undefined) return null;
 	return named === 'Conflict fix' ? 'conflictFix' : 'pullCheckFix';
+}
+
+// Whether a Conflict fix's fault came after its round was counted. One before it, as when the worktree would not open, stopped a pass that ran no fix. An entry from before a fault had its `where` says the round in its sentence.
+const faultedInRound = (e: FaultEntry): boolean =>
+	e.where === undefined
+		? /^in Conflict fix \d/.test(e.place)
+		: e.where.kind === 'conflictFix' && e.where.round !== null;
+
+// What a piece says of the Conflict fix that ran in it, for `conflictWork`; undefined where none ran, and for a fault that followed the fix's own entry (the pull request's body could not be written after the push, say), as the piece before is that fix.
+function conflictFixIn(piece: Piece, before: Piece | undefined): ConflictFixEnd | undefined {
+	const e = piece.opener;
+	if (e?.kind === 'conflictFix') return { gaveUp: e.end === 'gaveUp', conflicting: e.conflicting };
+	if (piece.kind !== 'conflictFix' || e?.kind !== 'fault' || !faultedInRound(e)) return undefined;
+	const told = before?.opener;
+	if (told?.kind === 'conflictFix' && told.session !== undefined && told.session === e.session)
+		return undefined;
+	return { gaveUp: false, conflicting: [] };
 }
 
 const fixKindOf = (e: FixEntry): FixKind => (e.kind === 'pullFix' ? 'pullCheckFix' : 'conflictFix');
@@ -463,6 +484,10 @@ export interface FoldedBuild {
 	// the milliseconds it ran; null while Building and where no file says
 	readonly durationMs: number | null;
 	readonly costUsd: number;
+	// of `costUsd`, what its Sessions of Conflict fix work cost, their check's fix rounds too; absent where they cost nothing
+	readonly conflictUsd?: number;
+	// set on a Build in which a Conflict fix ran, one that faulted in its round too (`conflictFixIn`)
+	readonly conflictFix?: ConflictFixEnd;
 	readonly reason: string | null;
 	// set on a Failed Build whose fault the Logbook marks as passing (GLOSSARY.md: Passing fault)
 	readonly passingFault?: true;
@@ -581,12 +606,16 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 			state === 'failed' || state === 'handedBack'
 				? endSessionOf(endEntry, piece.entries, lines)
 				: undefined;
+		const conflictUsd = lines.reduce((sum, s) => sum + (s.step === 'conflicts' ? s.costUsd : 0), 0);
+		const conflictFix = conflictFixIn(piece, pieces[i - 1]);
 		return {
 			kind: piece.kind,
 			state,
 			startedAt: Number.isNaN(piece.start) ? null : new Date(piece.start).toISOString(),
 			durationMs,
 			costUsd: lines.reduce((sum, s) => sum + s.costUsd, 0),
+			...(conflictUsd > 0 ? { conflictUsd } : {}),
+			...(conflictFix === undefined ? {} : { conflictFix }),
 			reason,
 			...(passing ? { passingFault: true as const } : {}),
 			...(handed === undefined ? {} : { handed }),
@@ -724,6 +753,8 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 				startedAt: b.startedAt,
 				durationMs: b.durationMs,
 				costUsd: b.costUsd,
+				...(b.conflictUsd === undefined ? {} : { conflictUsd: b.conflictUsd }),
+				...(b.conflictFix === undefined ? {} : { conflictFix: b.conflictFix }),
 				base: b.base,
 				branch: b.branch,
 				lastStep: live ? lastStepOf(slot.lastCall, entries, signals) : null,

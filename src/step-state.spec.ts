@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HandBackStep } from './cause.js';
 import type { OpenIssue } from './status-shape.js';
-import { picksAreEnough, stepsHolding, stepStands } from './step-state.js';
+import { answerKey, picksAreEnough, stepsHolding, stepStands } from './step-state.js';
 
 // which step holds the Go, in the words a held Go says, is ui-feature.spec.ts's (`goWaitsFor`)
 const question: OpenIssue = {
@@ -33,12 +33,13 @@ describe('where a Hand-back step stands', () => {
 		expect(stepStands(review, [question], {})).toBe('todo');
 		expect(stepStands(review, [question], { picked: null })).toBe('todo');
 		expect(stepStands(review, [question], { picked: new Set(['q1']) })).toBe('done');
-		// an issue with no question can't be seen picked
-		expect(
-			stepStands({ cause: 'review' }, [question, { text: 'Say why', fix: 'person' }], {
-				picked: new Set(['q1'])
-			})
-		).toBe('todo');
+		// an issue with no Choices has no pick, and is done once the page posted the person's words on it
+		const words: OpenIssue = { text: 'Say why', fix: 'person' };
+		const both = (...picked: string[]) =>
+			stepStands({ cause: 'review' }, [question, words], { picked: new Set(picked) });
+		expect(both('q1')).toBe('todo');
+		expect(both('q1', answerKey({ ...words, path: 'src/a.ts' }))).toBe('todo');
+		expect(both('q1', answerKey(words))).toBe('done');
 	});
 
 	it('is done for a Tripwire once every file is kept, and asked for once one is to undo', () => {

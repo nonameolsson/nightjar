@@ -15,14 +15,17 @@ import { overageStands, readingStands, type LimitReading, type LimitWarning } fr
 import type { Spend } from './spend.js';
 import type {
 	Building,
+	ClaudeAccount,
 	Doing,
 	Event,
 	HandBack,
 	Happened,
 	Named,
+	PauseAccount,
 	PauseState,
 	Queued,
 	RunFlags,
+	RunLoginAt,
 	RunState,
 	StartSettings,
 	Status,
@@ -33,6 +36,7 @@ import type {
 
 export type {
 	Building,
+	ClaudeAccount,
 	Doing,
 	RunFlags,
 	RunState,
@@ -41,6 +45,7 @@ export type {
 	HandBack,
 	Happened,
 	Named,
+	PauseAccount,
 	PauseDetail,
 	PauseState,
 	Queued,
@@ -139,7 +144,8 @@ const Warning = z.looseObject({
 	fill: z.number().nullable().catch(null),
 	resetsAt: z.number().nullable(),
 	readAt: z.string(),
-	login: optional(z.string())
+	login: optional(z.string()),
+	loginName: optional(z.string())
 });
 const Pause = z.looseObject({
 	why: z.string(),
@@ -155,7 +161,17 @@ const Pause = z.looseObject({
 	),
 	usd: optional(z.number().nullable()),
 	reserve: optional(z.number().nullable()),
-	overageUsedUp: optional(z.boolean().nullable())
+	overageUsedUp: optional(z.boolean().nullable()),
+	logins: optional(
+		known(
+			z.looseObject({
+				name: z.string(),
+				limit: z.enum(['usage', 'reserve', 'overage']),
+				window: Window.nullable().catch(null),
+				until: z.iso.datetime()
+			})
+		)
+	)
 });
 const BuildingSchema = z.looseObject({
 	kind: z.literal('building'),
@@ -181,6 +197,7 @@ const BuildingSchema = z.looseObject({
 	round: z.number().nullable(),
 	rounds: z.number().nullable(),
 	session: z.string().nullable(),
+	login: optional(z.string()),
 	retry: optional(z.looseObject({ attempt: z.number(), of: z.number() })),
 	startedAt: z.string(),
 	featureStartedAt: optional(z.string()),
@@ -242,9 +259,54 @@ const Counts = optional(z.looseObject({ total: z.number(), closed: z.number() })
 const Pull = optional(
 	z.looseObject({ id: z.number(), url: z.string(), built: z.array(z.string()) })
 );
+const Account = z.discriminatedUnion('kind', [
+	z.looseObject({
+		kind: z.literal('known'),
+		email: z.string().min(1),
+		organization: z.string().nullable()
+	}),
+	z.looseObject({ kind: z.literal('token') }),
+	z.looseObject({ kind: z.literal('unknown') })
+]);
+const WhosePause = z.looseObject({
+	account: Account,
+	profiles: optional(
+		known(
+			z.looseObject({
+				name: z.string().min(1),
+				account: Account,
+				pausedUntil: z.string().nullable().catch(null)
+			})
+		)
+	),
+	pool: optional(z.boolean())
+});
 const StatusSchema: z.ZodType<Status> = z.looseObject({
 	format: optional(z.number()),
 	trackerAccount: optional(z.looseObject({ name: z.string(), id: z.string().nullable() })),
+	claudeAccount: optional(Account),
+	tokenFingerprint: optional(z.string()),
+	login: optional(z.string()),
+	pool: optional(
+		z.array(
+			z.looseObject({
+				name: z.string(),
+				paths: z.array(z.string()),
+				account: Account,
+				signedOut: optional(z.boolean()),
+				fromStart: optional(z.boolean()),
+				pause: optional(
+					z
+						.looseObject({
+							limit: z.enum(['usage', 'reserve', 'overage']),
+							window: Window.nullable().catch(null),
+							until: z.iso.datetime()
+						})
+						.nullable()
+				)
+			})
+		)
+	),
 	at: z.string(),
 	pid: z.number(),
 	spentTodayUsd: z.number(),
@@ -264,6 +326,7 @@ const StatusSchema: z.ZodType<Status> = z.looseObject({
 	startedWith: optional(
 		z.looseObject({
 			profile: optional(z.string()),
+			profiles: optional(z.array(z.string())),
 			assignee: optional(z.string()),
 			app: optional(z.looseObject({ id: z.number(), keyFile: z.string() }))
 		})
@@ -280,6 +343,7 @@ const StatusSchema: z.ZodType<Status> = z.looseObject({
 	run: optional(z.enum(['idle', 'paused', 'building', 'off'])),
 	builds: optional(known(BuildingSchema)),
 	pause: optional(Pause),
+	pauseAccount: optional(WhosePause),
 	warnings: optional(known(Warning)),
 	recent: known(z.intersection(EventSchema, Seq)),
 	handedBack: optional(known(HandBackSchema)),
@@ -332,7 +396,9 @@ export class StatusFile implements StatusReport {
 	private rest: Extract<Doing, { kind: 'idle' | 'off' }> = { kind: 'off' };
 	// the pause the run is under, which running builds do not end
 	private paused: PauseState | null = null;
-	// the latest warning reading of each usage window, until that window resets
+	// whose limit that pause is on, which goes with it
+	private whose: PauseAccount | null = null;
+	// the latest warning reading of each login's usage windows, until that window resets
 	private warnings: LimitWarning[];
 	// the latest reading that said the run spends past the plan, while it still does
 	private overage: LimitWarning | null;
@@ -342,6 +408,10 @@ export class StatusFile implements StatusReport {
 	private refresh: { queue: Queued[]; waitingOnYou: WaitingOnYou; at: string } | null = null;
 	// the person's settings the run goes by now
 	private settings: SettingsInForce;
+	// the logins of the run's Login pool, by which of them it still uses now
+	private pool: readonly RunLoginAt[] | undefined;
+	// the login of the pool each Session of a busy Slot started on last, by the Session, with its Feature
+	private readonly logins = new Map<string, { readonly feature: string; readonly login: string }>();
 
 	constructor(
 		private readonly o: {
@@ -351,8 +421,14 @@ export class StatusFile implements StatusReport {
 			readonly pid: number;
 			// the Tracker account the run is signed in as, written on every rewrite; left out when it could not be read
 			readonly trackerAccount?: TrackerAccount;
-			// the Claude login (its config folder) the run's Sessions use; readings of another login are not kept
+			// the Claude account the run's Sessions bill, written on every rewrite; left out on a run that bills the API key
+			readonly claudeAccount?: ClaudeAccount;
+			// the fingerprint of the saved token the run's Sessions use, written on every rewrite; left out on a run whose account is known or that has no token
+			readonly tokenFingerprint?: string;
+			// the Claude login the run's Sessions use, by the path of the file its Pause is kept in, written on every rewrite; readings of another login are not kept
 			readonly login?: string;
+			// the logins of the run's Login pool, written on every rewrite; left out on a run on one login. A reading names the one it came from
+			readonly pool?: readonly RunLoginAt[];
 			// under --watch
 			readonly watching?: boolean;
 			// what the run was started with, written on every rewrite: the flags that win over Your settings, and the settings it takes only at start
@@ -363,13 +439,16 @@ export class StatusFile implements StatusReport {
 		} & SettingsInForce
 	) {
 		this.settings = o;
+		this.pool = o.pool;
 		const last = readStatus(o.path);
 		// the events go on from the last run's, so a reader that saw them does not toast them again
 		this.recent = last?.recent ?? [];
 		this.handedBack = last?.handedBack ?? [];
 		// the read leaves out a warning edited by hand into something else
 		// a reading of another login, or of none known, says nothing of this login's windows
-		const ours = (w: LimitWarning) => o.login === undefined || w.login === o.login;
+		const used = o.pool?.filter((login) => login.fromStart !== true);
+		const logins = used?.flatMap((login) => login.paths) ?? [o.login];
+		const ours = (w: LimitWarning) => o.login === undefined || logins.includes(w.login);
 		this.warnings = (last?.warnings ?? []).filter(ours);
 		const lastOverage = last?.spendingOverage ?? null;
 		this.overage =
@@ -382,20 +461,31 @@ export class StatusFile implements StatusReport {
 
 	// A Session read that the run spends past the plan into paid overage, as `useOverage` allows: it stands, with the time it was read, until the window resets.
 	readonly overageRead = (reading: LimitReading) => {
-		this.overage = { ...reading, readAt: this.o.now().toISOString(), ...this.loginTag() };
+		this.overage = this.readNow(reading);
 		this.write();
 	};
 
-	// A Session read a warning of a usage window: it stands as that window's latest reading, with the time it was read, until the window resets.
-	readonly limitRead = (reading: LimitReading) => {
-		const warning: LimitWarning = {
-			...reading,
-			readAt: this.o.now().toISOString(),
-			...this.loginTag()
-		};
-		this.warnings = [...this.warnings.filter((w) => w.window !== reading.window), warning];
+	// No Session of the run spends past the plan any more, as one starts on another login's own room (src/pool-session.ts), before the window the reading is of resets.
+	readonly overageEnded = () => {
+		if (this.overage === null) return;
+		this.overage = null;
 		this.write();
 	};
+
+	// A Session read a warning of a usage window: it stands as the latest reading of that window of its login, with the time it was read, until the window resets. Another login's reading of the same window stays.
+	readonly limitRead = (reading: LimitReading) => {
+		const warning = this.readNow(reading);
+		const others = this.warnings.filter(
+			(w) => w.window !== warning.window || w.login !== warning.login
+		);
+		this.warnings = [...others, warning];
+		this.write();
+	};
+
+	// a reading that names no login is of the run's one login
+	private readNow(reading: LimitReading): LimitWarning {
+		return { ...this.loginTag(), ...reading, readAt: this.o.now().toISOString() };
+	}
 
 	readonly doing = (doing: Doing) => {
 		switch (doing.kind) {
@@ -428,11 +518,13 @@ export class StatusFile implements StatusReport {
 			case 'idle':
 				// idle comes only with every Slot empty
 				this.builds.clear();
+				this.logins.clear();
 				this.paused = null;
 				this.rest = doing;
 				break;
 			case 'off':
 				this.builds.clear();
+				this.logins.clear();
 				this.paused = null;
 				this.rest = doing;
 				// with no run going there is no Queue
@@ -444,8 +536,21 @@ export class StatusFile implements StatusReport {
 
 	// A Slot's work ended: its entry goes, and no other Slot's changes.
 	readonly finished = (feature: string) => {
+		for (const [session, on] of this.logins)
+			if (on.feature === feature) this.logins.delete(session);
 		if (this.builds.delete(feature)) this.write();
 	};
+
+	// A Session of the Feature's work started on a login of the run's Login pool, or goes on with another.
+	readonly sessionOn = (feature: string, session: string, login: string) => {
+		this.logins.set(session, { feature, login });
+		this.write();
+	};
+
+	private withLogin(build: Building): Building {
+		const on = build.session === null ? undefined : this.logins.get(build.session);
+		return on === undefined ? build : { ...build, login: on.login };
+	}
 
 	readonly happened = (event: Happened) => {
 		const seq = (this.recent.at(-1)?.seq ?? 0) + 1;
@@ -482,6 +587,19 @@ export class StatusFile implements StatusReport {
 		this.write();
 	};
 
+	// A login of the run's Login pool was paused, is free again or was found signed out: `pool` is its logins as they stand now.
+	readonly poolRead = (pool: readonly RunLoginAt[]) => {
+		this.pool = pool;
+		this.write();
+	};
+
+	// Whose limit the pause under way is on, and the profiles found to go on with; said of no pause, it is not kept.
+	readonly pausedOn = (whose: PauseAccount) => {
+		if (this.paused === null) return;
+		this.whose = whose;
+		this.write();
+	};
+
 	readonly unpaused = () => {
 		this.paused = null;
 		// with every Slot empty the run looks for work at once
@@ -509,10 +627,17 @@ export class StatusFile implements StatusReport {
 		// a pause whose time has passed no longer holds the run, even if a build still runs
 		const until = this.paused?.until ?? null;
 		if (until !== null && Date.parse(until) <= now.getTime()) this.paused = null;
+		if (this.paused === null) this.whose = null;
 		// a window that has reset no longer has a reading to warn by, nor one read five hours ago that gave no reset
 		this.warnings = this.warnings.filter((w) => readingStands(w, now));
 		if (this.overage !== null && !overageStands(this.overage, now)) this.overage = null;
-		const builds = [...this.builds.values()];
+		const builds = [...this.builds.values()].map((build) => this.withLogin(build));
+		// a login whose Pause has ended since it was read is free
+		const pool = this.pool?.map((login) =>
+			login.pause != null && Date.parse(login.pause.until) <= now.getTime()
+				? { ...login, pause: null }
+				: login
+		);
 		const oldest = builds[0];
 		let run: RunState = this.rest.kind;
 		if (this.paused !== null) run = 'paused';
@@ -534,10 +659,17 @@ export class StatusFile implements StatusReport {
 			...(this.o.startedWith === undefined ? {} : { startedWith: this.o.startedWith }),
 			...(this.o.factoryAtStart === undefined ? {} : { factoryAtStart: this.o.factoryAtStart }),
 			...(this.o.trackerAccount === undefined ? {} : { trackerAccount: this.o.trackerAccount }),
+			...(this.o.claudeAccount === undefined ? {} : { claudeAccount: this.o.claudeAccount }),
+			...(this.o.tokenFingerprint === undefined
+				? {}
+				: { tokenFingerprint: this.o.tokenFingerprint }),
+			...this.loginTag(),
+			...(pool === undefined ? {} : { pool }),
 			doing,
 			run,
 			builds,
 			...(this.paused === null ? {} : { pause: this.paused }),
+			...(this.whose === null ? {} : { pauseAccount: this.whose }),
 			...(this.warnings.length === 0 ? {} : { warnings: this.warnings }),
 			...(this.o.watching === true ? { watching: true } : {}),
 			recent: this.recent,

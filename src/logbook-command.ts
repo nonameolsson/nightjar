@@ -120,15 +120,22 @@ const copyLines = (copy: string | null) =>
 const refusedLines = (s: LoggedSession, by: string) =>
 	(s.refused ?? []).map((c) => `${by}refused: ${c}`);
 
+// How a Session ended: its outcome, what it cost, how long it took and the login of the Login pool it ran on, each where its ledger line has it.
+const endFacts = (s: LoggedSession): string[] => [
+	s.outcome,
+	dollars(s.costUsd),
+	...(s.durationMs === undefined ? [] : [elapsed(s.durationMs)]),
+	...(s.login === undefined ? [] : [`login ${s.login}`])
+];
+
 // Where the Logbook's Sessions find their command: Claude Code's Sessions and the worktree, read as each line is printed.
 type CopyOf = (feature: string, id: string) => string | null;
 
 function sessionLines(s: LoggedSession, copy: string | null = null): string[] {
 	const kind = KIND_TEXT[s.kind];
 	const ticket = s.ticket === null ? 'the whole Feature' : `Ticket ${idText(s.ticket)}`;
-	const took = s.durationMs === undefined ? [] : [elapsed(s.durationMs)];
 	return [
-		`${stamp(s.at)}  Session ${s.id}: ${[kind, ticket, s.outcome, dollars(s.costUsd), ...took].join(', ')}`,
+		`${stamp(s.at)}  Session ${s.id}: ${[kind, ticket, ...endFacts(s)].join(', ')}`,
 		`    transcript: ${s.transcript}`,
 		...refusedLines(s, '    '),
 		...copyLines(copy)
@@ -149,9 +156,8 @@ function reviewLines(pass: ReviewPass): string[] {
 			lines.push(`      ${label}:`, indent(issuesText(issues), '        '));
 		}
 		for (const s of run.sessions) {
-			const took = s.durationMs === undefined ? [] : [elapsed(s.durationMs)];
 			lines.push(
-				`      Session ${s.id}: ${[s.outcome, dollars(s.costUsd), ...took].join(', ')}`,
+				`      Session ${s.id}: ${endFacts(s).join(', ')}`,
 				`        transcript: ${s.transcript}`,
 				...refusedLines(s, '        ')
 			);
@@ -217,8 +223,7 @@ export function sessionPrint(
 				? KIND_TEXT[ran.kind]
 				: `${KIND_TEXT[ran.kind]}, ${AXIS_NAMES[ran.axis]} axis`;
 		const ticket = ran.ticket === null ? 'the whole Feature' : `Ticket ${idText(ran.ticket)}`;
-		const took = ran.durationMs === undefined ? [] : [elapsed(ran.durationMs)];
-		const end = [ran.outcome, dollars(ran.costUsd), ...took];
+		const end = endFacts(ran);
 		// a Retro or a Survey works on no Feature, so its line names none
 		const line = onNoFeature(ran.kind)
 			? [kind, ...end].join(', ')

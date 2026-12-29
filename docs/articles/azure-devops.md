@@ -17,7 +17,7 @@ Set up Nightjar in a repo on Azure Repos and watch it build one small Feature fr
    az login
    ```
 
-   No Azure CLI? Set a personal access token in `AZURE_DEVOPS_EXT_PAT` instead. The README lists [the scopes it needs](../../README.md#platforms-and-requirements).
+   Without the Azure CLI, set a personal access token in `AZURE_DEVOPS_EXT_PAT` instead. The README lists [the scopes it needs](../../README.md#platforms-and-requirements).
 
 2. Start the setup in your repo:
 
@@ -26,11 +26,13 @@ Set up Nightjar in a repo on Azure Repos and watch it build one small Feature fr
    nightjar init
    ```
 
-3. **Confirm the setup.** `init` reads the organization, project and repo from `origin`, and the work item types from your project's process. In a Scrum project, a Feature is a Feature and a Ticket is a Product Backlog Item. The other processes are in [this table](init.md#an-azure-devops-origin). Check the summary and answer **yes**.
+3. **Confirm the setup.** `init` reads the organization, project and repo from `origin`, and the work item types from your project's process. Check the summary and answer **yes**.
+
+   In a Scrum project, a Feature is a Feature and a Ticket is a Product Backlog Item. The other processes are in [this table](init.md#an-azure-devops-origin).
 
 4. **Answer two more questions.** `init` offers a Nightjar section for your agent file, then the Nightjar skills. Either answer is fine.
 
-5. **Type one sentence**, or press Enter to take the one `init` suggests. Then say yes to make the Feature. `init` creates one work item for it, with one child work item as its Ticket.
+5. **Type one sentence**, or press Enter to take the one `init` suggests. When you say yes, `init` creates one work item for it, with one child work item as its Ticket.
 
 6. **Give the Go.** Open the link `init` prints. On the Feature, not on its child:
    - assign it to yourself;

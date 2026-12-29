@@ -83,7 +83,7 @@ Reported on {{ date }} by {{ source }}.
 
 - A placeholder is a plain path into the event. There is no logic.
 - A `**Workflow:**` line must name one of `factory.json`'s [`workflows`](reference/factory-json.md#workflows).
-- What the event holds is untrusted. Nightjar escapes each value and cuts it to 200 characters. It adds the whole event, up to 8 KB, in a block marked as untrusted data.
+- What the event holds is untrusted, so Nightjar escapes each value and cuts it to 200 characters. It adds the whole event, up to 8 KB, in a block marked as untrusted data.
 
 ### Shipped templates
 
@@ -120,7 +120,8 @@ With `"go": true` and an `owner`, each Feature a Source makes gets the Go at onc
 }
 ```
 
-**This spends money with nobody asked.** What bounds it is the Source's `maxPerDay`, the [limits](limits.md) of each Ticket and the owner's own `dailyUsd`. Read a few of the Source's Features before you turn it on.
+> [!WARNING]
+> **This spends money with nobody asked.** What bounds it is the Source's `maxPerDay`, the [limits](limits.md) of each Ticket and the owner's own `dailyUsd`. Read a few of the Source's Features before you turn it on.
 
 The owner must be [trusted](configure.md#trusted-whose-comments-and-go-count). If assigning a Feature fails, it waits for a person to give the Go.
 

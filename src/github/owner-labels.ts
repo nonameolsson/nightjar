@@ -31,8 +31,46 @@ export async function committedFile(
 	return Buffer.from(found.content, 'base64').toString('utf8');
 }
 
-// Every repo of `owner` that is not archived, which cannot take a label: the organization's, the signed-in person's own (private ones too), or another user's public ones.
-export async function reposOfOwner(gh: GhRunner, owner: string, me: string): Promise<string[]> {
+const InstalledSchema = z.looseObject({
+	repositories: z.array(
+		z.looseObject({
+			full_name: z.string(),
+			archived: z.boolean().optional(),
+			has_issues: z.boolean().optional(),
+			open_issues_count: z.int().optional()
+		})
+	)
+});
+
+export interface InstalledRepo {
+	readonly name: string;
+	// false only when GitHub says that the repo has no open issue; its count takes in pull requests
+	readonly mayHoldIssues: boolean;
+}
+
+// Every repo of `owner` that is not archived and that a Nightjar App is installed on, private ones too; `gh` carries an installation token (docs/adr/0051).
+export async function installedRepos(gh: GhRunner, owner: string): Promise<InstalledRepo[]> {
+	const repos = await new GitHubApi(owner, gh).everyPage(
+		`list the repos of ${owner} that the Nightjar App is installed on`,
+		'installation/repositories',
+		InstalledSchema,
+		(page) => page.repositories
+	);
+	return repos
+		.filter((r) => r.archived !== true && same(r.full_name.split('/')[0] ?? '', owner))
+		.map((r) => ({
+			name: r.full_name,
+			mayHoldIssues: r.has_issues !== false && r.open_issues_count !== 0
+		}));
+}
+
+// Every repo of `owner` that is not archived, which cannot take a label: the organization's, the signed-in person's own (private ones too), or another user's public ones. `me` is null for a Nightjar App, which is no person: the repos it is installed on.
+export async function reposOfOwner(
+	gh: GhRunner,
+	owner: string,
+	me: string | null
+): Promise<string[]> {
+	if (me === null) return (await installedRepos(gh, owner)).map((r) => r.name);
 	const api = new GitHubApi(owner, gh);
 	const account = await api.parse(`read the account ${owner}`, [`users/${owner}`], AccountSchema);
 	const path =
@@ -62,7 +100,8 @@ export interface LabelAudit {
 export async function auditSignalLabels(
 	gh: GhRunner,
 	owner: string,
-	me: string,
+	// the signed-in login; null for a Nightjar App
+	me: string | null,
 	names: SignalNames,
 	// the file that makes a repo one that holds Features
 	configFile: string

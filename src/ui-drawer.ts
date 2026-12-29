@@ -6,10 +6,12 @@ import { HAND_BACK, handsBack, pageStepLine, SWAP_BACK } from './next-step.js';
 import { AXIS_NAMES } from './prompt.js';
 import type { GuardedChange } from './guarded-change.js';
 import type { HandBack, OpenIssue, SteppedTripwire } from './status-shape.js';
+import { shortCommit } from './status-note.js';
 import { stepIssues, stepName, stepWhy, personsOf, stepFiles } from './step-words.js';
 import { EXTERNAL, fileDiffHref, safeUrl } from './ui-links.js';
 import { callHtml, CHECK_SVG, stepState, type GoAction } from './ui-logbook-map.js';
 import { factChip } from './ui-pull-facts.js';
+import type { OpenFact } from './ui-pulls.js';
 
 // One step of the box: its name, what stands beside the name (a chip, how it stands), what is under it in Muted, and the buttons that act on it
 export interface DrawerStep {
@@ -119,17 +121,18 @@ export function stepLines(back: HandBack | undefined): ReadonlyMap<Cause, string
 // The longest line of a recorded reason a step says whole
 const REASON_MAX = 160;
 
-// Why the build stopped, as it recorded it: the first line, and the whole, often a raw log, folded under it when that line does not hold it all
-export function reasonHtml(why: string, id: string, lead = ''): Html {
+// Why the build stopped, as it recorded it: the first line, and the whole, often a raw log, folded under it when that line does not hold it all. `open` is the factory's: the whole stands open instead, in a box that scrolls once it is long (factory.css), which the keyboard reaches.
+export function reasonHtml(why: string, id: string, lead = '', open = false): Html {
 	const raw = why.trim();
 	if (raw === '') return html``;
-	const head = raw.split('\n')[0]?.trim() ?? '';
+	const first = raw.split('\n')[0] ?? '';
+	const head = first.trim();
 	const cut = head.length > REASON_MAX ? `${head.slice(0, REASON_MAX - 1).trimEnd()}…` : head;
-	const whole =
-		cut === raw
-			? html``
-			: html`<details class="raw" data-key="drawer-why-${escape(id)}"><summary>Full reason</summary><p>${escape(raw)}</p></details>`;
-	return html`<p class="cause">${escape(lead)}${withCode(cut)}</p>${whole}`;
+	if (cut === raw) return html`<p class="cause">${escape(lead)}${withCode(raw)}</p>`;
+	// the lines under the first are a log's, so a backtick in them is no mark of code
+	if (open)
+		return html`<div class="cause whole" id="why-${escape(id)}" tabindex="0" role="region" aria-label="Why the build stopped">${escape(lead)}${withCode(first)}${escape(raw.slice(first.length))}</div>`;
+	return html`<p class="cause">${escape(lead)}${withCode(cut)}</p><details class="raw" data-key="drawer-why-${escape(id)}"><summary>Full reason</summary><p>${escape(raw)}</p></details>`;
 }
 
 // What a step's words are made from, besides the step: the hand-back's Open issues, its pull request, and what the person did since
@@ -210,6 +213,12 @@ function tripwireStep(
 	const state = stepState(step, at.open, at.go);
 	// in the drawer a kept file needs no reason any more: its step says who kept it, so the step still open stands out
 	const settled = state === 'done' && at.inPlace === undefined;
+	const post = at.go.tripwire;
+	// what a press on a file's buttons did, or why it was refused, which the page's script writes beside that file (src/browser/tripwire.ts)
+	const told = (f: string) =>
+		post === undefined
+			? html``
+			: html`<p class="lb-said" role="status" data-call-said="${escape(post)}" data-file="${escape(f)}"></p>`;
 	const file = (f: string) => {
 		const href = at.pull === undefined ? null : fileDiffHref(at.pull, f);
 		const change =
@@ -218,20 +227,17 @@ function tripwireStep(
 				: html` <a class="ext" href="${escape(href)}" ${EXTERNAL} data-place="pull">See the change${many ? html` to <code>${escape(f)}</code>` : html`<span class="sr"> to ${escape(f)}</span>`}</a>`;
 		const tripwire = (step.tripwires ?? []).find((t) => t.file === f);
 		const shown = tripwire === undefined ? html`` : (at.inPlace?.change(tripwire) ?? html``);
-		return html`<div class="dfile">${line(html`${many ? html`<code>${escape(f)}</code>` : settled ? '' : 'The branch changes a guarded file that neither the Feature nor any of its Tickets names.'}${change}`)}${shown}${callHtml(f, at.go)}</div>`;
+		return html`<div class="dfile">${line(html`${many ? html`<code>${escape(f)}</code>` : settled ? '' : 'The branch changes a guarded file that neither the Feature nor any of its Tickets names.'}${change}`)}${shown}${callHtml(f, at.go)}${told(f)}</div>`;
 	};
-	const post = at.go.tripwire;
 	// what the comment says, but for a page whose buttons settle the step where it stands, and for a step that is settled
 	const settles = at.inPlace !== undefined && post !== undefined;
 	const said = state === 'todo' && !settles ? sentences : [];
 	const end =
-		post !== undefined
-			? html`${linesHtml(said)}<p class="lb-said" role="status" data-call-said="${escape(post)}"></p>`
-			: said.length > 0
-				? linesHtml(said)
-				: line(
-						html`Undo the change on the branch if you do not want it, or name the file in the Feature, which lifts its Tripwire.`
-					);
+		post !== undefined || said.length > 0
+			? linesHtml(said)
+			: line(
+					html`Undo the change on the branch if you do not want it, or name the file in the Feature, which lifts its Tripwire.`
+				);
 	return {
 		name: withCode(stepName(step, at.open)),
 		body: joinHtml([
@@ -337,7 +343,7 @@ export const conflictTaken = (pull: string): Html => {
 };
 
 // Where a conflict is settled: GitHub's own page for it, else the pull request, which lists the files; nothing with no pull request known
-function conflictLink(
+export function conflictLink(
 	pull: string | undefined
 ): { href: string; words: string; also: string } | null {
 	if (pull === undefined || !safeUrl(pull)) return null;
@@ -429,6 +435,34 @@ export function drawerIssues(
 		return html`<li><details data-key="drawer-issue-${escape(id)}-${n}"><summary><span class="ditext">${where.length === 0 ? html`` : html`<span class="diwhere">${joinHtml(where, html` · `)}</span>`}<span class="dione">${issueText(issue.text)}</span></span></summary>${more}</details></li>`;
 	};
 	return html`<section class="dissues"><h3>Open issues <small>${escape(issuesSummary(open))}</small></h3><ul>${joinHtml(sorted.map((i, n) => row(i, n + 1)))}</ul></section>`;
+}
+
+// The Pull checks the last read of the Code host found failed on an open pull request, each with the job and step it names, on which commit; and, where that commit is not Nightjar's, that Nightjar leaves it to the person. A commit the read did not name, or whose it is, is said to be not known. Nothing while none failed.
+export function failedChecksHtml(
+	read: Pick<OpenFact, 'failed' | 'head' | 'nightjarHead' | 'draft'> | undefined
+): Html {
+	const failed = read?.failed ?? [];
+	if (read === undefined || failed.length === 0) return html``;
+	const on =
+		read.head === undefined
+			? html` <small>on a commit not known</small>`
+			: html` <small>on commit <code>${escape(shortCommit(read.head))}</code></small>`;
+	const whose =
+		read.nightjarHead === undefined
+			? line(html`It is not known whether its head commit is Nightjar's.`)
+			: read.nightjarHead
+				? html``
+				: line(
+						html`Its head commit is not Nightjar's, so Nightjar will not fix these checks by itself: it leaves the ${read.draft === false ? 'pull request' : 'draft'} to you.`
+					);
+	const rows = failed.map(({ check, job, step }) => {
+		const where = [
+			...(job === '' ? [] : [html`Job ${escape(job)}`]),
+			...(step === '' ? [] : [html`Step ${escape(step)}`])
+		];
+		return html`<li><span>${escape(check)}</span>${where.length === 0 ? html`` : html`<span class="diwhere">${joinHtml(where, html` · `)}</span>`}</li>`;
+	});
+	return html`<section class="dfailed"><h3>Failed Pull checks${on}</h3>${whose}<ul>${joinHtml(rows)}</ul></section>`;
 }
 
 // The stages a Feature moves through on its way to a merge. Waiting on you is none of them: a person's turn comes up in any stage, so the current one says it.

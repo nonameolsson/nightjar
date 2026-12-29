@@ -43,11 +43,11 @@ describe('the plugin marketplace', () => {
 describe('the nightjar plugin', () => {
 	const skills = join('plugin', 'nightjar', 'skills');
 
-	it('holds the diagnose, feature and setup skills', () => {
-		expect(readdirSync(skills).sort()).toEqual(['diagnose', 'feature', 'setup']);
+	it('holds the diagnose, feature, setup and today skills', () => {
+		expect(readdirSync(skills).sort()).toEqual(['diagnose', 'feature', 'setup', 'today']);
 	});
 
-	it.each(['setup', 'feature', 'diagnose'])(
+	it.each(['setup', 'feature', 'diagnose', 'today'])(
 		'states the runner rule once in the %s skill, before its first command',
 		(folder) => {
 			const text = readFileSync(join(skills, folder, 'SKILL.md'), 'utf8').replace(
@@ -140,6 +140,36 @@ describe('the nightjar plugin', () => {
 			]);
 			const named = [...text.matchAll(/`(--[a-z-]+)/g)].map((m) => m[1] ?? '');
 			expect(named.filter((flag) => !known.has(flag))).toEqual([]);
+		});
+	});
+
+	describe('today skill', () => {
+		const text = readFileSync(join(skills, 'today', 'SKILL.md'), 'utf8');
+
+		it('writes nothing in the person’s name, the Go included, without their yes to that item', () => {
+			expect(text).toContain(
+				'each write (a comment, a Signal, the Go) needs their yes to that item'
+			);
+		});
+
+		it('checks whether each wait is over before it lists it', () => {
+			const step = /## 1\. Gather([\s\S]*?)## 2\./.exec(text)?.[1] ?? '';
+			expect(step).toContain('**An answer**');
+			expect(step).toContain('**A blocker**');
+		});
+
+		it('lists what needs only the Go in a group of its own, and settles it without asking again', () => {
+			const show = /## 2\. Show Your move([\s\S]*?)## 3\./.exec(text)?.[1] ?? '';
+			expect(show).toMatch(/^1\. \*\*Only the Go\*\*/m);
+			const settle = /## 3\. Settle one item([\s\S]*?)## 4\./.exec(text)?.[1] ?? '';
+			expect(settle).toContain('- **Only the Go**');
+		});
+
+		it('hands a Ticket back before it gives its Feature the Go', () => {
+			const step = /## 4\. Hand it back([\s\S]*?)## 5\./.exec(text)?.[1] ?? '';
+			const ticket = step.indexOf('On each Ticket that was handed back');
+			expect(ticket).toBeGreaterThan(-1);
+			expect(step.indexOf('Give the Go with the `give_go` tool')).toBeGreaterThan(ticket);
 		});
 	});
 

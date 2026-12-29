@@ -99,6 +99,7 @@ describe('PERSON_KEYS', () => {
 			costlyShare: 'number',
 			assignee: 'string',
 			profile: 'string',
+			profiles: 'list',
 			useOverage: 'boolean'
 		});
 	});
@@ -160,6 +161,26 @@ describe('savePersonConfig', () => {
 			faults: { dailyUsd: 'a dollar amount above 0', parallel: 'a whole number from 1 to 8' }
 		});
 		expect(readFileSync(file(), 'utf8')).toBe(before);
+	});
+
+	it('refuses profile beside profiles on whichever of the two the save sets, and takes a save that swaps them', () => {
+		const words = 'profile or profiles, not both: take one of the two out';
+		const save = (changes: Parameters<typeof savePersonConfig>[2]) =>
+			savePersonConfig(env(), personConfigMark(env()), changes);
+		write(join(dir, '.config'), { profile: 'work' });
+		expect(save({ profiles: ['work', 'default'] })).toEqual({
+			kind: 'refused',
+			faults: { profiles: words }
+		});
+		expect(save({ profile: null, profiles: ['work', 'default'] })).toMatchObject({
+			kind: 'saved',
+			undo: { profile: 'work', profiles: null }
+		});
+		expect(save({ profile: 'work' })).toEqual({ kind: 'refused', faults: { profile: words } });
+		expect(inFile()).toEqual({ profiles: ['work', 'default'] });
+		// a save of another key finds the two in the file already, which is the person's to put right
+		write(join(dir, '.config'), { profile: 'work', profiles: ['work'] });
+		expect(() => save({ dailyUsd: 80 })).toThrow(words);
 	});
 
 	it('writes nothing over a file that has a fault of its own, and names it', () => {
@@ -247,6 +268,22 @@ describe('loadPersonConfig', () => {
 			costlyShare: 0.8,
 			profile: 'work'
 		});
+	});
+
+	it('reads the Login pool in its order, and refuses an empty one, an entry that is no profile, and one beside profile, naming both keys', () => {
+		write(join(dir, '.config'), { profiles: ['work', '~/claude/home', 'default'] });
+		expect(loadPersonConfig({ HOME: dir }).profiles).toEqual(['work', '~/claude/home', 'default']);
+		for (const bad of [[], 'work', ['work', ' '], ['work', 5]]) {
+			write(join(dir, '.config'), { profiles: bad });
+			expect(() => loadPersonConfig({ HOME: dir }), JSON.stringify(bad)).toThrow(
+				/config\.json: profiles\S*: a (list of )?Claude profile/
+			);
+		}
+		write(join(dir, '.config'), { profile: 'work', profiles: ['work'] });
+		expect(() => loadPersonConfig({ HOME: dir })).toThrow(ConfigError);
+		expect(() => loadPersonConfig({ HOME: dir })).toThrow(
+			/config\.json: profile or profiles, not both/
+		);
 	});
 
 	it('keeps no Usage reserve when usageReserve is left out, reads a whole percent from 0 to 99, and refuses the rest naming the field', () => {

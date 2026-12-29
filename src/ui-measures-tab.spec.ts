@@ -4,7 +4,7 @@ import type { Build } from './builds.js';
 import type { LogbookEntry } from './logbook.js';
 import { measures, type Logbooks, type PullStates } from './measures.js';
 import type { MergedRetro, RetroMeasures, RetroSide } from './measures-retros.js';
-import { WINDOW_DAYS, windowMeasures } from './measures-window.js';
+import { changeMeasures, WINDOW_DAYS, windowMeasures } from './measures-window.js';
 import type { Entry } from './spend.js';
 import type { MeasuresView } from './ui-measures.js';
 import { measuresLine, measuresTab, spanText } from './ui-measures-tab.js';
@@ -118,6 +118,13 @@ const view = (
 				days
 			})
 		),
+		changes: changeMeasures({
+			entries,
+			logbooks,
+			builds: o.entries === undefined ? BUILDS : [],
+			pullStates,
+			now: NOW
+		}),
 		note: null,
 		fault: null,
 		readAt: o.readAt === undefined ? NOW.toISOString() : o.readAt,
@@ -152,6 +159,81 @@ const windowOf = (html: string, days: number) =>
 describe('measuresTab', () => {
 	it('draws nothing without a view', () => {
 		expect(measuresTab(undefined)).toBe('');
+	});
+
+	it('lists under Conflict fixes the costliest pull requests, costliest first, and the most conflicted files, most first', () => {
+		const fix = (feature: string, days: number, conflictUsd: number, conflicting: string[]) =>
+			build(feature, 'draftOpened', ago(days), {
+				kind: 'conflictFix',
+				pullUrl: url(feature),
+				conflictUsd,
+				conflictFix: { gaveUp: false, conflicting }
+			});
+		const tab = windowOf(
+			measuresTab({
+				...view(),
+				windows: WINDOW_DAYS.map((days) =>
+					windowMeasures({
+						entries: ENTRIES,
+						logbooks: BOOKS,
+						builds: [fix('6', 3, 0.25, ['src/b.ts']), fix('5', 2, 4, ['src/a.ts', 'src/b.ts'])],
+						pullStates: null,
+						now: NOW,
+						days
+					})
+				)
+			}),
+			30
+		);
+		const listed = (name: string) =>
+			(tab.split(`<ul class="items ${name}">`)[1]?.split('</ul>')[0] ?? '')
+				.split('</li>')
+				.map((item) =>
+					item
+						.replace(/<[^>]*>/g, ' ')
+						.replace(/\s+/g, ' ')
+						.trim()
+				)
+				.filter((item) => item !== '');
+		expect(listed('conflictpulls')).toEqual([
+			'#5 Feature 5 pull request #5 1 Conflict fix, $4.00',
+			'#6 Feature 6 pull request #6 1 Conflict fix, $0.25'
+		]);
+		expect(listed('conflictfiles')).toEqual([
+			'src/b.ts in 2 Conflict fixes',
+			'src/a.ts in 1 Conflict fix'
+		]);
+	});
+
+	it('links a costly pull request over http too, and says one its Logbook does not name is not known', () => {
+		const fix = (feature: string, pullUrl: string | null) =>
+			build(feature, 'draftOpened', ago(2), {
+				kind: 'conflictFix',
+				pullUrl,
+				conflictUsd: 1,
+				conflictFix: { gaveUp: false, conflicting: ['src/a.ts'] }
+			});
+		const rowOf = (pullUrl: string | null) => {
+			const tab = measuresTab({
+				...view(),
+				windows: [
+					windowMeasures({
+						entries: ENTRIES,
+						logbooks: BOOKS,
+						builds: [fix('5', pullUrl)],
+						pullStates: null,
+						now: NOW,
+						days: 30
+					})
+				]
+			});
+			return tab.split('<ul class="items conflictpulls">')[1]?.split('</ul>')[0] ?? '';
+		};
+		expect(rowOf('http://code.example/pull/5')).toContain('href="http://code.example/pull/5"');
+		expect(rowOf(null)).toContain('pull request not known');
+		// an address that is no web page is named, never linked
+		expect(rowOf('javascript:alert(5)')).toContain('<span class="said">pull request</span>');
+		expect(rowOf('javascript:alert(5)')).not.toContain('javascript:');
 	});
 
 	it('offers 7, 30 and 90 days, 30 pressed, and draws every window for the page script to pick', () => {
@@ -880,6 +962,7 @@ describe('measuresTab', () => {
 					...(o.quickCheck === undefined ? {} : { quickCheck: o.quickCheck })
 				})
 			),
+			changes: [],
 			note: null,
 			fault: null,
 			readAt: null,
@@ -965,6 +1048,15 @@ describe('measuresTab', () => {
 		expect(denied).not.toContain('class="copy"');
 	});
 
+	it('offers no command that writes its output to a file for allowedCommands, and says why', () => {
+		const refused = ['Bash: npm test > out.log 2>&1', 'Bash: npm run e2e'];
+		const win = windowOf(measuresTab(viewOf({ entries: [line('1', ago(3), 1, { refused })] })), 30);
+		const row = win.split('id="lost-30-refused"')[1]?.split('</details>')[0] ?? '';
+		expect(row).toContain('1 time, stays denied: writes to a file</span>');
+		expect(row).toContain('data-copy="&#34;npm run e2e&#34;"');
+		expect(row).toContain('writes its output to a file with <code>&#62;</code> is refused');
+	});
+
 	it('points Fix rounds at the repo guidance, not at a quickCheck, once the repo has one', () => {
 		const entries = [
 			line('1', ago(3), 1),
@@ -1022,6 +1114,44 @@ describe('measuresTab', () => {
 		expect(html).not.toContain('<section class="mwin"');
 		expect(html).not.toContain('aria-label="Period"');
 		expect(html).not.toContain('<button');
+	});
+});
+
+describe('the Since switch', () => {
+	const under = (model: string) => ({ model, effort: 'high', guidance: {}, nightjar: '1.0.0' });
+	const changed = [
+		line('9', ago(40, 30), 1, { fingerprint: under('sonnet') }),
+		line('1', ago(10, 30), 2, { fingerprint: under('opus') })
+	];
+	const shown = () =>
+		measuresTab(
+			view({
+				entries: changed,
+				pullStates: new Map()
+			})
+		);
+	const id = String(Date.parse(ago(10, 20)));
+
+	it('lists each change in the periods that reach it, and draws its section beside the periods', () => {
+		const html = shown();
+		const option = `<option value="${id}">model changed on Nov 16</option>`;
+		// a change 10 days back is in the 30 and the 90, not in the 7
+		expect(html).toContain('<span class="mpick" data-window="7">No setup change found</span>');
+		expect(html).toContain(
+			`<select data-msince="30"><option value="">no change picked</option>${option}`
+		);
+		expect(html).toContain(
+			`<select data-msince="90"><option value="">no change picked</option>${option}`
+		);
+		const section = html.split(`<section class="mwin msince" data-window="since-${id}"`)[1] ?? '';
+		expect(section).toContain(`data-change="${id}"`);
+		expect(section).toContain('Builds that began since model changed on Nov 16');
+	});
+
+	it('says why a figure has no arrow', () => {
+		const section = shown().split('class="mwin msince"')[1] ?? '';
+		expect(section).toContain('no drafts, too few to compare');
+		expect(section).not.toContain('data-way=');
 	});
 });
 

@@ -35,7 +35,7 @@ Done when `nightjar init --dry-run` exits 0.
 
 A value it could not guess shows as `<missing>` with the flag to pass (a check command, or on Azure DevOps the two work item types). Ask the person for each. Each answer has a flag: `--check`, `--setup` (the install a fresh worktree needs; `none` for no setup), `--allowed-commands` (comma separated, or `none`), `--tracker` and `--code-host` (the type), and a field of either as `--tracker-` or `--code-host-` then `repo`, `organization`, `project`, `path`, and on the Tracker `feature-type` and `ticket-type`. Run `nightjar init --dry-run` again with the flags until it shows no `<missing>` and the person has nothing to change.
 
-Detect the install command yourself: `npm ci` for `package-lock.json`, `pnpm install --frozen-lockfile` for `pnpm-lock.yaml`, `yarn install --frozen-lockfile` for `yarn.lock`, `bun install --frozen-lockfile` for `bun.lock`. A fresh Session worktree has no packages, so without `--setup` the first check fails. Installs belong in `setup`, never in `--allowed-commands`. Show the person the `setup:` line of the dry run and pass `--setup` when you chose a command the CLI did not guess.
+Detect the install command yourself: `npm ci` for `package-lock.json`, `pnpm install --frozen-lockfile` for `pnpm-lock.yaml`, `yarn install --frozen-lockfile` for `yarn.lock`, `bun install --frozen-lockfile` for `bun.lock`, `npm install` for a `package.json` with dependencies and no lockfile, `uv sync` for `uv.lock`, `poetry install` for `poetry.lock`, `pip install -r requirements.txt` for `requirements.txt`, and both joined with `&&` in a repo with Node and Python. A fresh Session worktree has no packages, so without `--setup` the first check fails. Installs belong in `setup`, never in `--allowed-commands`. Show the person the `setup:` line of the dry run and pass `--setup` when you chose a command the CLI did not guess.
 
 Then run `nightjar init --yes` with the same flags. It writes `factory.json`, creates the Signal labels, runs the check once and prints a recap. A `factory.json` already in the repo is kept, and the rest runs as before.
 
@@ -76,7 +76,10 @@ When it hands a Ticket back (the check stayed red, or the Ticket needs info), gi
 
 ### Whether the build runs from inside Claude Code
 
-Not yet confirmed by a run: no one has tried `nightjar --once` from inside a Claude Code session. The code says to expect a failure where the Bash tool's sandbox is on. Every Session runs `claude` with its own sandbox, and a sandbox does not start inside another. `nightjar` itself needs the network (Tracker, Code host, `git push`, Claude), the `~/.nightjar/worktrees` folder and the `~/.claude` login, which that sandbox blocks by default.
+It depends on the Bash tool's sandbox. Tried on macOS with Nightjar 0.10.11 and Claude Code 2.1.358:
+
+- **Sandbox on: it does not build.** The Bash tool runs the command, and `nightjar --once` stops in its first checks with exit 2, before a Session starts, because the sandbox blocks the network: `could not reach GitHub to read the Nightjar App: fetch failed` (the words differ with the Tracker and the login). Allowing the network is not enough: every Session runs `claude` with its own sandbox, and a sandbox does not start inside another (`sandbox_apply: Operation not permitted`).
+- **Sandbox off: its checks pass.** It reaches the Tracker, the Code host and the Claude login, and a `claude` with its own sandbox starts from there. A whole build to a draft pull request has not been seen yet.
 
 Run it the ordinary way and leave the sandbox settings as the person has them: they are the person's to change. When the Bash tool refuses the command, or the run stops on a sandbox, network or permission error before a Session starts, say so and give the person this for a terminal in the repo:
 

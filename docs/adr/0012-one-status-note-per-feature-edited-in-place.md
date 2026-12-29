@@ -4,6 +4,10 @@ Nightjar used to post a new comment on a Feature for every event, so a Feature b
 
 ADR 0073 changes what the new comment says: it opens with the person's move and not with the note's headline.
 
+The note says what was true when Nightjar last wrote it, and a person may change the facts with no run, by hand or on the Code host (#802). So a Waiting on you, Paused, Stopped or Pull request note names the commit it was written for, the head of the Feature's branch, and says in one sentence that a newer commit on the pull request may have settled what it says. The line is in the note's own text, so it holds with no Nightjar process running and for a teammate who never installed it. A note with no commit of the Feature's to name leaves it out, as do a Building note, which the run is still writing, and a Merged note (docs/adr/0048). Nothing reads the line back: the headline, the Cause and the Next step are read as before.
+
+Rewriting the note when the branch moves was not chosen. A CI workflow would narrow the gap without closing it, the reason docs/adr/0049 rejected one for the pull request body, and a push made while no run watches would still go unseen.
+
 ## Considered Options
 
 - **A new comment for every event.** Rejected: the current state is buried under every past one, and a reader has to work out which comment still holds.
