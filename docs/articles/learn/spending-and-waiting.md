@@ -27,7 +27,7 @@ A Ticket that reaches a cap stops, and comes back to you with the Cause [Out of 
 
 Your **Daily limit** is what Nightjar may spend in one day, in one repo. It is yours, not the repo's: set `dailyUsd` in [your own settings](../settings.md#every-key). No `factory.json` can raise it.
 
-Nightjar starts a Session only when the day's spend, plus that Session's cap, fits under the limit. So a day keeps to it. Once the day is full, the run pauses until midnight, and [`--watch`](../reference/cli.md#nightjar-build) goes on then. To go on sooner, raise the limit: a running [`--watch`](../reference/cli.md#nightjar-build) [picks it up](../settings.md#when-a-change-counts) and ends the Pause.
+Nightjar starts a Session only when the day's spend, plus that Session's cap, fits under the limit. So a day keeps to it. Once the day is full, the run [pauses](#a-pause-the-run-waits-and-loses-nothing) until midnight.
 
 Your spend is your own. Your run spends on your Claude plan, against your Daily limit. A teammate who builds in the same repo spends on theirs.
 
@@ -48,22 +48,32 @@ A **Pause** is the whole run waiting until a limit it reached resets, or until y
 
 A Pause is not a failure, and nothing comes back to you. The terminal, and the banner at the top of Today in [`nightjar ui`](../reference/cli.md#nightjar-ui), say which limit it is, whose, and when the run goes on. At that time, [`--watch`](../reference/cli.md#nightjar-build) goes on by itself.
 
-A run pauses on:
+| The run paused on | It goes on | To go on sooner |
+| --- | --- | --- |
+| your [Daily limit](#the-daily-limit-what-one-day-may-spend) | at midnight | Raise `dailyUsd` to at least a dollar more than today's spend. |
+| Claude's [Usage limit](#the-usage-limit-what-your-claude-plan-allows) | when its window resets | [Go on with another account](../unattended.md#go-on-with-another-account). No setting ends this Pause. |
+| your [Usage reserve](#the-usage-reserve-room-you-keep-for-yourself) | when its window resets | Lower `usageReserve` until the window has room again. |
+| the end of your plan, with [paid overage](#paid-overage-past-your-plan) off | when its window resets | Set `useOverage` to `true`. The run then spends extra money. |
+| paid overage that is used up | when its window resets | Go on with another account, as for the Usage limit. |
 
-- your Daily limit, until midnight or until you raise it ([above](#the-daily-limit-what-one-day-may-spend));
-- your Claude plan's Usage limit, until its window resets ([below](#the-usage-limit-what-your-claude-plan-allows));
-- your Usage reserve, until its window resets or until you lower it ([below](#the-usage-reserve-room-you-keep-for-yourself));
-- spending past your plan into paid overage, until its window resets or until you allow it with `useOverage` in [your own settings](../settings.md#every-key).
+The three keys are in [your own settings](../settings.md#every-key). A running [`--watch`](../reference/cli.md#nightjar-build) picks a change up within seconds.
 
-With a [Login pool](../unattended.md#use-more-than-one-claude-login), each of the last three is one login's, and the work goes on with the next. The run pauses only once every login in the pool is paused. With `useOverage` it then spends [paid overage](../limits.md#paid-overage-past-your-plan) on the first login that still can, and pauses when none can.
+If you list several Claude logins, a limit on one of them pauses only that login, and the work goes on with the next. The run pauses once every login is paused. Your Daily limit is the repo's, so it pauses the run whatever the logins have left. See [Use more than one Claude login](../unattended.md#use-more-than-one-claude-login).
 
-A Claude login that failed, or a key that would bill per token, needs you before any Session can go on: see [When the run pauses](../limits.md#when-the-run-pauses). On a Login pool, a failed login does not stop the run: it skips that login and goes on with the next. It needs you only once [every login is signed out](../unattended.md#when-a-login-is-signed-out).
+### Two stops that need you
+
+These do not end by themselves:
+
+- **Your Claude login failed.** It expired, you signed out, or the API refused your token. [Sign in again](../unattended.md#sign-in-again), then start Nightjar again.
+- **`ANTHROPIC_API_KEY` is set.** It would bill per token. Unset it, or pass [`--use-api-key`](../reference/cli.md#nightjar-build) to pay that way on purpose.
+
+After a failed login, a [`--watch`](../reference/cli.md#nightjar-build) run lets its other Slots finish, says `stopped:` with the reason, and exits 1. If you list several logins, the run skips the failed one, and stops only once [every login is signed out](../unattended.md#when-a-login-is-signed-out).
 
 ## The Usage limit: what your Claude plan allows
 
 Your Claude plan has its own **Usage limit**: what your Claude account may spend in a window of hours, and in a week. Your plan sets it, not Nightjar. Nightjar's Sessions and your own use of Claude both spend against it.
 
-When a Session reaches it, the whole run pauses until the window resets, unless another login of your [Login pool](../unattended.md#when-a-login-reaches-its-limit) has room. The Pause belongs to your Claude account, not to the repo. So every repo's run on that account waits, and [`nightjar ui`](../reference/cli.md#nightjar-ui) shows it even with no run going. A run on another account goes on past it, so you can [go on with another account](../unattended.md#go-on-with-another-account).
+When a Session reaches it, the run [pauses](#a-pause-the-run-waits-and-loses-nothing) until the window resets. The Pause belongs to your Claude account, not to the repo. So every repo's run on that account waits, and [`nightjar ui`](../reference/cli.md#nightjar-ui) shows it even with no run going. A run on another account goes on past it, so you can [go on with another account](../unattended.md#go-on-with-another-account).
 
 The Session the limit cut off is not thrown away. After the reset, Nightjar resumes that same Session where it stopped, under what is left of its cap. It costs the Ticket no extra fix round. On a Login pool the Session goes on at once on the next free login, with no wait.
 
@@ -110,7 +120,7 @@ Why it was built this way: [ADR 0019](../../adr/0019-a-pause-is-the-limit-owners
 
 A run that spends your whole window overnight leaves you none in the morning. A **Usage reserve** is the part of each window you keep for your own use of Claude. Set `usageReserve` in [your own settings](../settings.md#every-key), as a percent. Nightjar keeps none unless you set one.
 
-Once a window is full up to your reserve, the run pauses until that window resets, or until you [lower the reserve](../settings.md#when-a-change-counts). It starts no Session to look sooner, as a look would spend what you keep. The Pause says it is your reserve, such as `Your weekly usage is at 80%, you keep 20%`, and when the run goes on.
+Once a window is full up to your reserve, the run [pauses](#a-pause-the-run-waits-and-loses-nothing) until that window resets. It starts no Session to look sooner, as a look would spend what you keep. The Pause says it is your reserve, such as `Your weekly usage is at 80%, you keep 20%`, and when the run goes on.
 
 <details>
 <summary>How Nightjar reads the window</summary>
@@ -123,13 +133,45 @@ Once a window is full up to your reserve, the run pauses until that window reset
 
 </details>
 
+## Paid overage: past your plan
+
+Your Claude plan may let you go on past a full usage window, for money. That is **paid overage**. Nightjar spends none unless you set `useOverage` to `true` in [your own settings](../settings.md#every-key).
+
+| | One Claude login | A [Login pool](../unattended.md#use-more-than-one-claude-login) |
+| --- | --- | --- |
+| **Without `useOverage`** | The run pauses until the window resets. | The work goes on with the next login. No login spends overage. |
+| **With `useOverage`** | The Session goes on, and the run spends overage until the window resets. | The plan's room on every login is spent first, then overage. |
+
+<details>
+<summary>The order on a Login pool, once overage is allowed</summary>
+
+1. While another login is free, a Session that moves into overage stops there and goes on with the free one. Its work is kept.
+2. Once every login is paused, the first in your list that can still spend overage spends it. The terminal says which when a Session goes on there.
+3. A login whose overage is used up or refused is passed over for the next. With none left, the run pauses until the first window resets.
+4. When a login's window resets, new Sessions start on it, off paid overage. A Session that is running finishes where it is.
+
+Starting a run or changing a setting does not skip a step.
+
+Two kinds of login in a pool never spend overage:
+
+- one paused on your [Usage reserve](#the-usage-reserve-room-you-keep-for-yourself), as the room it keeps is yours;
+- one that Claude's own usage limit stopped without offering overage.
+
+A command that runs one Session on its own, such as [`nightjar retro`](../reference/cli.md#nightjar-retro), uses only the first signed-in login of the pool. With `useOverage` it may spend that login's overage while another is free.
+
+</details>
+
 ## A Passing fault: a Session tries again
 
 Some faults say nothing about the work. The model was overloaded, a server failed, the network dropped on the way to Claude, or `claude` could not start. That is a **Passing fault**.
 
 A Session that ends on a Passing fault gets another **Try**: the same work, from the same starting point, after a short wait. It gets a few Tries in all ([Limits](../limits.md#every-limit-its-default-and-its-key)). The Tries spend from the work's own caps, so they never cost more than the work may.
 
-A Session that reached its cap, or failed for any other reason, gets no Try. If every Try ends on a Passing fault, the Ticket comes back to you with the Cause Passing fault.
+The terminal says each new Try. A Session that reached its cap, that you stopped, or that failed for any other reason gets none. If every Try ends on a Passing fault, what happens depends on the work:
+
+- **A Ticket** comes back to you with the Cause Passing fault, and the reason of each Try.
+- **A Feedback round or a Review round** is thrown away.
+- **A Pull-check fix or a Conflict fix** gives up, with the reason of each Try.
 
 <details>
 <summary>What counts as a Passing fault</summary>
@@ -138,7 +180,7 @@ A Session that reached its cap, or failed for any other reason, gets no Try. If 
 - `claude` ends with an error whose text names one of those.
 - `claude` cannot start.
 
-How each kind of work counts its Tries: [A Session that fails for a passing reason](../limits.md#a-session-that-fails-for-a-passing-reason).
+Each Try has its own line in `.factory/runs.jsonl`.
 
 </details>
 

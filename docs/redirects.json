@@ -111,5 +111,23 @@
 		"anchors": {
 			"a-features-workflow": "ticket-contract.md#lines-on-a-feature"
 		}
+	},
+	"limits": {
+		"anchors": {
+			"a-session-that-fails-for-a-passing-reason": "articles/learn/spending-and-waiting.md#a-passing-fault-a-session-tries-again",
+			"when-the-run-pauses": "articles/learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing",
+			"paid-overage-past-your-plan": "articles/learn/spending-and-waiting.md#paid-overage-past-your-plan",
+			"when-one-build-waits": "articles/learn/spending-and-waiting.md#a-retry-the-build-tries-again-later"
+		}
+	},
+	"settings": {
+		"anchors": {
+			"end-a-pause-early": "articles/learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing"
+		}
+	},
+	"unattended": {
+		"anchors": {
+			"a-pause-on-the-usage-limit": "articles/learn/spending-and-waiting.md#the-usage-limit-what-your-claude-plan-allows"
+		}
 	}
 }
