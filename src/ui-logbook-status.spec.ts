@@ -70,6 +70,27 @@ describe('the status box', () => {
 		expect(box({ move: { kind: 'conflict', url } })).not.toContain('lb-below');
 	});
 
+	it('draws the Go outlined after what comes first, and the branch to copy', () => {
+		const tracker = { url: 'https://example.test/issues/9', name: 'GitHub' };
+		const [first, second] = [
+			...box({ move: { kind: 'failed' }, thenGo: true, toSettle: 0 }, { tracker }).matchAll(
+				/<a [^>]*>/g
+			)
+		].map((m) => m[0]);
+		expect(first).toBe('<a class="act go" data-alone href="#red-check">');
+		expect(second).toContain('class="act ext"');
+		expect(second).not.toContain('data-alone');
+		expect(box({ workOn: 'factory/9' }, { work: html`It is on <code>factory/9</code>` })).toContain(
+			'<p class="lb-then">It is on <code>factory/9</code></p></div>'
+		);
+	});
+
+	it('says how to start Nightjar where that is the move', () => {
+		expect(box({ move: { kind: 'start' } }, { start: html`Run <code>it</code>` })).toContain(
+			'<div class="lb-do"><p class="lb-why">Run <code>it</code></p>'
+		);
+	});
+
 	it('leads a sentence on the open pull request with the fact’s chip', () => {
 		expect(box({ fact: 'conflict', why: 'It conflicts with its base branch.' })).toMatch(
 			/<p class="lb-why"><span class="pf cf">.*?conflict<\/span> It conflicts with its base branch\.<\/p>/

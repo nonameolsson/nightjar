@@ -162,7 +162,7 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 
 ## The docs
 
-- `src/handbook/` reads the Articles as data, for the docs site and the page's Handbook alike. ADR 0041, ADR 0045.
+- `src/handbook/` reads the Articles as data, for the docs site and the page's Handbook alike. ADR 0041, ADR 0045, ADR 0078.
 - `src/changelog.ts` is the one reader of the Changelog: `CHANGELOG.md`, and the entry files in `changelog/` that no release holds yet. ADR 0057, ADR 0071.
 - `scripts/site/` builds the site and generates the Reference. The checks on the docs are in `scripts/`.
 

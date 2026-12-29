@@ -143,7 +143,7 @@
 	.lb-body .wf-loop[data-view="map"] .lb-stack { display: block; }
 	/* the status box's button and folds, the tabs, the Map and Table switch and a Build's link are a finger tall, and a Build's line wraps: its place and what started it, then how it ended, then its cost */
 	.lb-standing .lb-do :is(a, button).act, .lb-standing .lb-do button.fact, .lb-body .lb-tabs [role="tab"], .lb-body .wf-views button, .lb-folds summary { min-height: 44px; }
-	.lb-standing .lb-do > :is(a, button).act, .lb-standing .lb-do .sactions, .lb-standing .lb-do button.fact.go { justify-content: center; width: 100%; }
+	.lb-standing .lb-do > .lb-after, .lb-standing .lb-do :is(a, button).act, .lb-standing .lb-do .sactions, .lb-standing .lb-do button.fact.go { justify-content: center; width: 100%; }
 	.lb-body .lb-smooth > summary { min-height: 44px; padding-block: var(--space-2_5); }
 	/* a row's state goes under its title, and its links are a finger tall */
 	.lb-body .lb-part { align-items: flex-start; flex-direction: column; gap: 0; }

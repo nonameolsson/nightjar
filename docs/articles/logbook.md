@@ -249,6 +249,8 @@ A command that writes its output to a file, such as `npm test > out.log`, is ref
 
 ## When a build hands a Feature back, and when it merges
 
+A Feature that Nightjar has not built on this machine has the box too. It says where the Feature stands, such as **Yours to start** or **In the Queue**, and what you do next.
+
 When a build hands the Feature back, the box on top of the Logbook says what to do, and its button is your first move. When the Review still asks for changes after its Review rounds, the box says one of these:
 
 - **Ready for the Go**: nothing needs an answer from you, so press **Give the Go**. The new build [starts with the issues the Review left](learn/the-review.md#when-rounds-run-out), then the Review runs again.
@@ -257,7 +259,13 @@ When a build hands the Feature back, the box on top of the Logbook says what to 
   The box then moves on to the Go. With a [`--watch`](reference/cli.md#nightjar-build) run on, a round starts by itself once every issue of yours has a pick.
 - **Waiting on you**, with a conflict: Nightjar leaves this merge conflict to you. Press **Resolve on GitHub**, then give the Go.
 
+  When you have questions to answer too, **To settle** lists the conflict after them.
+
 With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled), a conflict can wait. If the next build leaves nothing for you, a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) resolves it. Nightjar still leaves it to you [once a person has engaged with the pull request](learn/talk-back.md#until-you-step-in).
+
+When the repo's check still failed, press **See what failed** to read its last recorded output. The box names the branch that holds the work, with a button to copy it. Fix the check, then give the Go.
+
+When the Go is on but Nightjar is off, the box gives you the command that starts it.
 
 Two folds at the end of the box hold the rest. One lists the issues a Session can fix. **Other ways to finish it** has **Fix it by hand** and **Accept**.
 

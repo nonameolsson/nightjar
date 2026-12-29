@@ -37,6 +37,8 @@ export interface Links {
 	readonly canCall?: boolean;
 	// whether a Conflict fix may take the merge conflict of the pull request at `url`, once its Feature waits on nobody (docs/adr/0011); left out where the page cannot tell
 	readonly fixesConflict?: (url: string) => boolean;
+	// the page is of another repo, whose files do not say whether the run that builds in it is on
+	readonly otherRun?: boolean;
 }
 
 export const NO_LINKS: Links = {

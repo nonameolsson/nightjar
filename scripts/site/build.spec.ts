@@ -298,13 +298,28 @@ describe('the layout', () => {
 			),
 			'run/index.html'
 		);
-		expect(code).toContain('<div class="code file" data-kind="JSON"><pre tabindex="0">');
+		expect(code).toContain('<div class="code file" data-kind="factory.json"><pre tabindex="0">');
 		expect(code).toContain(
 			'<div class="code file one" data-kind="Shell"><pre tabindex="0"><code class="language-bash">npm i</code></pre><button type="button" class="copy" hidden>Copy</button></div>'
 		);
 		expect(code).toContain(
 			'<div class="code one"><pre tabindex="0"><code class="language-text">done</code></pre></div>'
 		);
+	});
+
+	it('names the file a json block is, or is a part of', () => {
+		const code = pageAt(
+			buildSite(
+				repo(
+					docs(
+						'# Run it\n\n## The page\n\n```json\n"limits": {\n}\n```\n\n```json not factory.json: your own settings, config.json\n{\n}\n```\n'
+					)
+				)
+			),
+			'run/index.html'
+		);
+		expect(code).toContain('data-kind="Part of factory.json"');
+		expect(code).toContain('data-kind="Your own settings, config.json"');
 	});
 
 	it('gives a narrow screen a Contents <details> holding the sidebar list', () => {

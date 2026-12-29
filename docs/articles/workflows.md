@@ -43,7 +43,8 @@ A Workflow can add a prompt to every Ticket, Steps after them, or both. This one
 
 `point` says when the Step runs: `afterEachTicket`, or `afterAllTickets` with the whole Feature's diff. Every key a Step takes, such as its `model` and `budgetUsd`, is under [`workflows`](reference/factory-json.md#workflows) in the Reference.
 
-Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) after you change a Workflow. It also checks that a skill you name in a prompt, such as `/impeccable critique`, loads with nobody at the keyboard.
+> [!TIP]
+> Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) after you change a Workflow. It also checks that a skill you name in a prompt, such as `/impeccable critique`, loads with nobody at the keyboard.
 
 ### What happens when a Step runs
 

@@ -101,7 +101,7 @@ export const STANDING_REASONS = [
 	'stranded',
 	// Waiting on you: it carries needs info or needs a person
 	'signal',
-	// Waiting on you: it carries no Signal and its last Build failed
+	// Waiting on you: it carries no Signal and its last Build failed, unless its pull request merged and the Tracker does not list it
 	'lastFailed',
 	// Queue: it carries the Go
 	'go',
@@ -242,8 +242,11 @@ function standingIn(i: StandingInput): StandingAnswer | null {
 			...pr
 		};
 	if (i.signal === 'waiting') return { standing: 'waiting', because: 'signal', ...notes, ...pr };
-	if (i.signal === null && last?.state === 'failed')
+	if (i.signal === null && last?.state === 'failed') {
+		// a merge closes its Feature, so a Build that failed around the merge asks nothing of the person unless the Tracker still lists the Feature
+		if (pull?.state === 'merged' && i.listed !== true) return recentMerge ? merged : null;
 		return { standing: 'waiting', because: 'lastFailed', ...notes, ...pr };
+	}
 	if (i.signal === 'go') return { standing: 'queue', because: 'go', ...notes, ...pr };
 	// open, or a Logbook's draft the page cannot tell the state of; an open one the Code host does not say is out of draft is the draft Nightjar opened
 	if (pull !== null && (pull.state === 'open' || pull.state === 'unknown')) {

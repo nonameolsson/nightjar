@@ -1755,6 +1755,25 @@ describe('the run card', () => {
 		});
 	});
 
+	it('lists the person’s merge conflict after the steps and before the Go', () => {
+		const to = { href: 'https://example.test/pull/9/conflicts', words: 'Resolve on GitHub' };
+		const handed = { open: [{ axis: 'spec', text: 'Keep it?', fix: 'person' }] } as const;
+		const steps = [
+			{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: null }] },
+			{ cause: 'note' }
+		] as const;
+		for (const last of [
+			{ ...latest('handedBack'), handed },
+			{ ...latest('handedBack'), handBackSteps: steps }
+		]) {
+			const drawn = settleHtml(last, {}, null, to);
+			const heads = [...drawn.matchAll(/<h3 [^>]*>(.*?)<\/h3>/g)].map((m) => m[1]);
+			expect(heads.slice(-2)).toEqual(['Then the conflict', 'Then the Go']);
+			expect(drawn).toContain(`href="${to.href}"`);
+			expect(settleHtml(last)).not.toContain('Then the conflict');
+		}
+	});
+
 	describe('a Feature whose pull request merged', () => {
 		const merged = { url: 'https://example.test/pull/9', at: '2026-01-02T09:00:00.000Z' };
 

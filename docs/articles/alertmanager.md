@@ -2,7 +2,8 @@
 
 Get a Feature for each group of alerts your Prometheus Alertmanager fires. Its Ticket looks for the cause and writes down what it found. It changes no code.
 
-**Use a private Tracker.** Alert labels and links name your namespaces, pods, hosts and internal addresses. On a public Tracker, match only alerts whose labels you are willing to publish.
+> [!WARNING]
+> **Use a private Tracker.** Alert labels and links name your namespaces, pods, hosts and internal addresses. On a public Tracker, match only alerts whose labels you are willing to publish.
 
 ## Set it up
 

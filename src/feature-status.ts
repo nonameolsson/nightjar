@@ -17,13 +17,13 @@ import {
 import { personsOf, stepFiles, stepName, stepWhy } from './step-words.js';
 import { idText, ordinal } from './view-text.js';
 
-// The person's next move, as the box's one button: open the To settle tab (`below` in its place while that tab is open), give the Go (`alone` where giving it is all that is left to do, not a fix first), open the pull request, settle its merge conflict on the Code host, or go to the Tracker, to answer there or to change what it holds
+// The person's next move, as the box's one button: open the To settle tab (`below` in its place while that tab is open), give the Go (`alone` where giving it is all that is left to do, not a fix first), open the pull request, settle its merge conflict on the Code host, go to the Tracker, to answer there or to change what it holds, read in Entries what failed, or start Nightjar, which is off with the Go on
 export type Move =
 	| { readonly kind: 'settle'; readonly words: string; readonly below: string }
 	| { readonly kind: 'giveGo'; readonly alone: boolean }
 	| { readonly kind: 'pull'; readonly words: string; readonly url: string }
 	| { readonly kind: 'conflict'; readonly url: string }
-	| { readonly kind: 'answer' | 'tracker' };
+	| { readonly kind: 'answer' | 'tracker' | 'failed' | 'start' };
 
 export interface FeatureStatus {
 	// each the mark of the same name on the Logbook's map
@@ -45,6 +45,12 @@ export interface FeatureStatus {
 	readonly fact?: 'conflict' | 'red' | 'changes';
 	// what folds under the move of a hand-back for its Review: the Open issues a Session can fix, alone or with the other ways to finish it
 	readonly folds?: 'issues' | 'ways';
+	// the Go drawn outlined after the move, where the move is only to read what the person fixes before it
+	readonly thenGo?: true;
+	// the branch that holds the work a failed check stopped, for the person to copy
+	readonly workOn?: string;
+	// a merge conflict that is the person's comes after the steps of To settle and before the Go, so that tab lists it too
+	readonly thenConflict?: true;
 	// which Build is going on, where the Feature has had several: the sentence's end where the page shows the step it is on
 	readonly place?: string;
 }
@@ -57,6 +63,14 @@ export interface PageKnows {
 	readonly go?: 'offered' | 'elsewhere' | 'on' | undefined;
 	// a `--watch` run is on
 	readonly watching?: boolean | undefined;
+	// no run is on, so a Go is taken only once the person starts Nightjar; left out while one is on, and where the page cannot tell
+	readonly halted?: 'off' | 'stopped' | undefined;
+	// where the Board has the Feature, which is all that is known of one with no Build recorded here
+	readonly stands?:
+		| { readonly at: 'shelf' }
+		| { readonly at: 'queue'; readonly place?: number | undefined }
+		| { readonly at: 'waiting'; readonly why: string; readonly cause: Cause }
+		| undefined;
 	// the Feature waits on the person on the Tracker, which the page can link to
 	readonly asks?: boolean | undefined;
 	// what the person did on the last hand-back's steps
@@ -122,13 +136,28 @@ const TAB_EMPTY = {
 	settled: 'Everything here is settled. The box at the top of the page says what comes next.'
 } as const;
 
+// What is left where the Go is on: nothing, or to start Nightjar, which is off
+function onNext(page: PageKnows): Pick<FeatureStatus, 'move' | 'after'> {
+	if (page.halted === undefined) return { move: null, after: NOTHING };
+	return {
+		move: { kind: 'start' },
+		after:
+			page.halted === 'off'
+				? 'Nightjar is off, so it builds this only once you start it.'
+				: 'Nightjar stopped, so it builds this only once you start it again.'
+	};
+}
+
 // The Go as the person's next move, with what to say after it, or, where it is on already or can be given nowhere, no move
 function goNext(
 	page: PageKnows,
 	after: string,
 	alone = true
 ): Pick<FeatureStatus, 'move' | 'after'> {
-	if (page.go === 'on') return { move: null, after: `${ON} ${NOTHING}` };
+	if (page.go === 'on') {
+		const next = onNext(page);
+		return { ...next, after: `${ON} ${next.after}` };
+	}
 	if (page.go === undefined) return { move: null, after };
 	return { move: { kind: 'giveGo', alone }, after };
 }
@@ -172,6 +201,28 @@ function failedAt(e: LogbookEntry | undefined): string {
 // A status without what concerns the To settle tab, which `statusOf` adds
 type Said = Omit<FeatureStatus, 'toSettle' | 'answers' | 'settled'>;
 
+// The red check to read, where a failed check stopped the Build: the last one whose output the Logbook holds
+export const redCheckOf = (last: FoldedBuild | undefined): LogbookEntry | undefined =>
+	last?.cause === 'check'
+		? last.entries.findLast((e) => e.kind === 'checkRed' || e.kind === 'quickRed')
+		: undefined;
+
+// A Build a failed check stopped: what failed comes first, then the Go. Null where the Logbook holds no output to read, or the Go is on.
+function checkFailed(
+	last: FoldedBuild,
+	page: PageKnows
+): Pick<FeatureStatus, 'move' | 'after' | 'thenGo' | 'workOn'> | null {
+	if (redCheckOf(last) === undefined || page.go === 'on') return null;
+	const aside = last.entries.findLast((e) => e.kind === 'thrownAway' && e.branch !== null);
+	const workOn = aside?.kind === 'thrownAway' ? aside.branch : last.branch;
+	return {
+		move: { kind: 'failed' },
+		after: causeMove('check', last.pullUrl !== null),
+		...(page.go === undefined ? {} : { thenGo: true }),
+		...(workOn === null ? {} : { workOn })
+	};
+}
+
 function failed(last: FoldedBuild, page: PageKnows): Said {
 	const fault = last.entries.findLast((e) => e.kind === 'fault' || (e.kind === 'setup' && !e.ok));
 	const passing = last.passingFault === true || last.cause === 'passing';
@@ -180,15 +231,16 @@ function failed(last: FoldedBuild, page: PageKnows): Said {
 		mark: 'failed',
 		headline: `Failed${failedAt(fault)}`,
 		why: closed(`Its last Build stopped${because(last.reason)}`),
-		...goNext(
-			page,
-			passing
-				? causeMove('passing', false)
-				: known
-					? causeMove(last.cause, last.pullUrl !== null)
-					: 'Fix what stopped it first, or the next build stops there again.',
-			passing
-		)
+		...(checkFailed(last, page) ??
+			goNext(
+				page,
+				passing
+					? causeMove('passing', false)
+					: known
+						? causeMove(last.cause, last.pullUrl !== null)
+						: 'Fix what stopped it first, or the next build stops there again.',
+				passing
+			))
 	};
 }
 
@@ -235,11 +287,9 @@ function drafted(o: StatusInput): Said {
 			mark: 'neutral',
 			headline: 'Pull request closed',
 			why: 'Its pull request closed without merging.',
-			move: null,
-			after:
-				page.go === 'on'
-					? `${ON} ${NOTHING}`
-					: `${NOTHING} Give the Go again if you want it built again.`
+			...(page.go === 'on'
+				? goNext(page, '')
+				: { move: null, after: `${NOTHING} Give the Go again if you want it built again.` })
 		};
 	const unread = page.pull === undefined;
 	const trouble = pullTrouble(page.pull);
@@ -261,11 +311,13 @@ function drafted(o: StatusInput): Said {
 	const yet = figures.left > 0 ? yetLeft(o.rows, figures.left) : '';
 	const built =
 		tickets === null
-			? `${approved ? 'The Review approved it' : 'Its last Build ended with the pull request open'}${yet}.`
+			? `${approved ? 'The Review approved it' : o.builds.length === 0 ? 'Nightjar has no Build of it on record here' : 'Its last Build ended with the pull request open'}${yet}.`
 			: `${tickets}${approved ? `${yet === '' ? ',' : ''} and the Review approved it` : ''}${yet}.`;
 	const after =
 		page.go === 'on'
-			? ON
+			? page.halted === undefined
+				? ON
+				: 'The Go is on. Start Nightjar to build it: run `nightjar --watch` in this repo.'
 			: trouble !== null
 				? rowsLeft(o.rows).some((r) => r.kind !== 'pull')
 					? 'Settle that before you merge it. The Summary says what else is left.'
@@ -295,6 +347,15 @@ function drafted(o: StatusInput): Said {
 // A merge conflict that no Conflict fix takes is the person's to settle before the Go
 const conflictIsYours = (pull: PageKnows['pull']) =>
 	pull?.conflict === true && pull.fixesConflict !== true;
+
+const conflictFirst = (url: string, after: string) =>
+	({
+		headline: 'Waiting on you',
+		why: 'The draft conflicts with its base branch, and Nightjar leaves that to you.',
+		fact: 'conflict',
+		move: { kind: 'conflict', url },
+		after
+	}) as const;
 
 // `the 3 Open issues`, or `the Open issue` where there is one
 const theIssues = (n: number, other = '') =>
@@ -375,12 +436,22 @@ function goDoes(answers: number, issues: number, used: ReviewRounds | undefined)
 		: `A new build ${does.join(' and ')}, then the Review runs again.`;
 }
 
+// How many questions the Review that handed the Build back asked the person, by its own entries, one for each axis: those after its last Review round. For a hand-back that did not record its Open issues.
+export function askedIn(last: FoldedBuild): number {
+	const at = last.entries.findLastIndex((e) => e.kind === 'reviewRound');
+	const issues = last.entries
+		.slice(at + 1)
+		.flatMap((e) => (e.kind === 'review' ? e.issues : []))
+		.filter((i) => i.fix === 'person');
+	return new Set(issues.map((i) => i.problem)).size;
+}
+
 // A hand-back for its Review with no question of the person's left in it
 function reviewed(
 	last: FoldedBuild,
 	person: readonly OpenIssue[],
 	page: PageKnows
-): Pick<FeatureStatus, 'headline' | 'why' | 'move' | 'after' | 'fact'> {
+): Pick<FeatureStatus, 'headline' | 'why' | 'move' | 'after' | 'fact' | 'thenGo'> {
 	const { open = [], rounds: used, feedback } = last.handed ?? {};
 	const issues = open.length - person.length;
 	const enough = picksAreEnough(
@@ -389,13 +460,7 @@ function reviewed(
 		feedback
 	);
 	if (conflictIsYours(page.pull) && page.go !== 'on' && linkable(last.pullUrl))
-		return {
-			headline: 'Waiting on you',
-			why: 'The draft conflicts with its base branch, and Nightjar leaves that to you.',
-			fact: 'conflict',
-			move: { kind: 'conflict', url: last.pullUrl },
-			after: enough ? afterSteps([], true, false) : 'Then give the Go.'
-		};
+		return conflictFirst(last.pullUrl, enough ? afterSteps([], true, false) : 'Then give the Go.');
 	if (enough)
 		return {
 			headline: 'Your picks are in',
@@ -422,7 +487,19 @@ function reviewed(
 			...goNext(page, `${goDoes(person.length, issues, used)}${limited}${later}`)
 		};
 	}
-	// a hand-back from before Open issues were recorded may hold a question the page cannot see
+	// a hand-back from before Open issues were recorded holds its questions in the Review's own entry: the page cannot take the answer, and a Go before it only raises them again
+	const asked = last.handed?.open === undefined ? askedIn(last) : 0;
+	if (asked > 0 && page.go !== 'on' && linkable(last.pullUrl))
+		return {
+			headline: 'Waiting on you',
+			why: `The Review asks you ${count(asked, 'question')}.`,
+			move: { kind: 'pull', words: pullWords('Reply on', last.pullUrl), url: last.pullUrl },
+			after:
+				page.go === undefined
+					? 'Then fix it there, or mark the pull request ready as it is.'
+					: 'Give the Go once you have replied: before that, the next Review only asks again.',
+			...(page.go === undefined ? {} : { thenGo: true })
+		};
 	if (open.length === 0) {
 		const other =
 			last.handed?.open === undefined
@@ -456,7 +533,7 @@ function reviewed(
 
 // A hand-back of one step made somewhere else than on this page: on the Tracker, on the pull request or on the machine
 function elsewhere(
-	last: FoldedBuild,
+	last: Pick<FoldedBuild, 'reason' | 'pullUrl'>,
 	step: HandBackStep,
 	page: PageKnows
 ): Pick<FeatureStatus, 'headline' | 'why' | 'move' | 'after'> {
@@ -512,6 +589,8 @@ function handedBack(last: FoldedBuild, page: PageKnows): Omit<FeatureStatus, 'se
 	const on = page.go === 'on';
 	const issues = open.length - person.length;
 	const forReview = !settledHere && cause === 'review';
+	// a conflict of the person's that no step says already
+	const clash = !on && conflictIsYours(page.pull) && !steps.some((s) => s.cause === 'conflict');
 	const folds = forReview
 		? !on
 			? ({ folds: 'ways' } as const)
@@ -541,29 +620,32 @@ function handedBack(last: FoldedBuild, page: PageKnows): Omit<FeatureStatus, 'se
 						: 'Answer them below.'
 			},
 			after: `${afterSteps(
-				[
-					...rest.map((s) => s.name),
-					...(forReview && !on && conflictIsYours(page.pull) ? ['Resolve the conflict'] : [])
-				],
+				[...rest.map((s) => s.name), ...(clash ? ['Resolve the conflict'] : [])],
 				enough,
 				on
 			)}${also}`,
+			...(clash ? { thenConflict: true } : {}),
 			...folds,
 			toSettle: todo.length,
 			answers: todo.reduce((n, s) => n + s.answers, 0)
 		};
 	}
 	const said = settledHere
-		? {
-				headline: 'Ready for the Go',
-				why: 'You settled what its last Build asked: a new build goes on from there.',
-				...goNext(page, 'Nothing else waits on you.')
-			}
+		? clash && linkable(last.pullUrl)
+			? conflictFirst(last.pullUrl, 'Then give the Go.')
+			: {
+					headline: 'Ready for the Go',
+					why: 'You settled what its last Build asked: a new build goes on from there.',
+					...goNext(page, 'Nothing else waits on you.')
+				}
 		: cause === 'review' || lone === undefined
 			? reviewed(last, person, page)
-			: elsewhere(last, lone, page);
+			: {
+					...elsewhere(last, lone, page),
+					...(cause === 'check' ? checkFailed(last, page) : null)
+				};
 	return {
-		mark: on ? 'neutral' : 'handed',
+		mark: on && page.halted === undefined ? 'neutral' : 'handed',
 		toSettle: 0,
 		answers: 0,
 		...said,
@@ -571,7 +653,7 @@ function handedBack(last: FoldedBuild, page: PageKnows): Omit<FeatureStatus, 'se
 		...(on
 			? {
 					headline: 'The Go is on',
-					after: NOTHING,
+					...onNext(page),
 					why:
 						forReview && issues > 0 && last.handed?.rounds?.limit !== 0
 							? `The next run builds it, and starts with ${theIssues(issues)}.`
@@ -581,7 +663,48 @@ function handedBack(last: FoldedBuild, page: PageKnows): Omit<FeatureStatus, 'se
 	};
 }
 
-// How the Feature stands; null where nothing is known of a Build of it
+// A Feature with no Build recorded here, by what else the page knows of it: where the Board has it, else its pull request; null where it knows neither
+function unbuilt(o: StatusInput, lost: <T extends { readonly headline: string }>(said: T) => T) {
+	const { page, pullUrl } = o;
+	const { stands } = page;
+	const rest = { toSettle: 0, answers: 0, settled: TAB_EMPTY.settled };
+	if (stands?.at === 'waiting' && page.go !== 'on') {
+		const step = { cause: stands.cause };
+		const clash = stands.cause === 'conflict' && linkable(pullUrl);
+		return {
+			mark: 'handed',
+			...lost(
+				clash
+					? conflictFirst(pullUrl, 'Then give the Go.')
+					: elsewhere({ reason: null, pullUrl }, step, { ...page, stranded: stands.why })
+			),
+			...rest
+		} as const;
+	}
+	if (stands?.at === 'queue' || page.go === 'on') {
+		const place = stands?.at === 'queue' ? stands.place : undefined;
+		return {
+			mark: page.halted === undefined ? 'neutral' : 'handed',
+			headline: 'In the Queue',
+			why: `It has the Go${place === undefined ? '' : `, and is ${ordinal(place)} in the Queue`}.`,
+			...(page.halted === undefined
+				? { move: null, after: `Nightjar builds it when its turn comes. ${NOTHING}` }
+				: onNext(page)),
+			...rest
+		} as const;
+	}
+	if (stands?.at === 'shelf')
+		return {
+			mark: 'neutral',
+			headline: 'Yours to start',
+			why: 'Nothing builds until you give it the Go.',
+			...goNext(page, 'Then it waits in the Queue, and Nightjar builds it when its turn comes.'),
+			...rest
+		} as const;
+	return pullUrl === null && page.pull === undefined ? null : { ...drafted(o), ...rest };
+}
+
+// How the Feature stands; null where nothing is known of it but its id
 export function statusOf(o: StatusInput): FeatureStatus | null {
 	const { builds, merged, page, where } = o;
 	const last = builds.at(-1);
@@ -602,7 +725,7 @@ export function statusOf(o: StatusInput): FeatureStatus | null {
 			...none,
 			settled: TAB_EMPTY.merged
 		};
-	if (last === undefined) return null;
+	if (last === undefined) return unbuilt(o, lost);
 	const settled = page.go === 'on' ? TAB_EMPTY.on : TAB_EMPTY.settled;
 	// the hand-back asked for a conflict that is gone, so it says that in the hand-back's place, with no move to make on the conflict
 	if (page.conflictGone === true && last.state === 'handedBack')
@@ -663,7 +786,9 @@ export function statusOf(o: StatusInput): FeatureStatus | null {
 				headline: `Paused${at}`,
 				why: closed(`Its last Build paused${because(last.reason)}`),
 				...(page.go === 'on'
-					? { move: null, after: `The run goes on with it by itself. ${NOTHING}` }
+					? page.halted === undefined
+						? { move: null, after: `The run goes on with it by itself. ${NOTHING}` }
+						: onNext(page)
 					: goNext(page, goOnWords(page))),
 				...none,
 				settled
