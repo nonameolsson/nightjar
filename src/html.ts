@@ -69,6 +69,18 @@ export const splitHtml = (whole: Html, at: Html): Html[] => whole.split(at).map(
 export const withPlaces = (whole: Html, to: (name: string) => Html): Html =>
 	markup(whole.replace(/(?<= )href="#([^"]+)"/g, (_, name: string) => to(name)));
 
+// Markup whose links to a Session's own page (`href="/sessions/<id>"`, at a line of it or not) lead elsewhere: `to` gives the attributes that stand for the `href`. A link to two tries compared (`?with=`) stays as it is.
+export const withSessions = (
+	whole: Html,
+	to: (session: string, line: string | null) => Html
+): Html =>
+	markup(
+		whole.replace(
+			/(?<= )href="\/sessions\/([\w-]+)(?:\?from=[a-z]+)?(?:#((?:passage|call)-\d+))?"/g,
+			(_, session: string, line: string | undefined) => to(session, line ?? null)
+		)
+	);
+
 // Text with its `backticked` words as code; a backtick with no partner stays as it is.
 export const withCode = (text: string): Html => {
 	const parts: Html[] = [];

@@ -7,7 +7,7 @@ import { fromPartial } from '@total-typescript/shoehorn';
 import { Element as DomElement, HTMLElement as DomHTMLElement, Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withStyles } from './fakes/page-style.js';
-import { browserScript, joinScripts, MORPH_SCRIPT, serverValues } from './browser-script.js';
+import { MORPH_SCRIPT } from './browser-script.js';
 import { featureMarker } from './build.js';
 import { CAUSES } from './cause.js';
 import { FakeCodeHost } from './fakes/code-host.js';
@@ -46,10 +46,8 @@ import { SHELF_MAX } from './tracker.js';
 import { readUpcoming, type TrackerLists } from './ui-tracker.js';
 import { sessionPassages } from './passages.js';
 import type { SessionWhere } from './session-where.js';
-import { SESSION_ACTIONS_PART } from './ui-session-actions.js';
-import { TRANSCRIPT_SCRIPT, transcriptDetail } from './ui-transcript.js';
+import { transcriptDetail } from './ui-transcript.js';
 import { factoryAsk, wallOf } from './ui-wall.js';
-import { viewPatched } from './view-patch.js';
 
 // the machine's own Claude login and its Pause never reach a page
 ownLogin();
@@ -435,8 +433,17 @@ describe('the factory', () => {
 				},
 				{ known: true, notBuilding: [], gap: null }
 			),
-			ask: { group: null, feature: null, tab: null, part: null, find: null, after: [] },
+			ask: {
+				group: null,
+				feature: null,
+				tab: null,
+				part: null,
+				session: null,
+				find: null,
+				after: []
+			},
 			opened: () => undefined,
+			session: () => null,
 			links,
 			run: 'idle',
 			building: 0,
@@ -2126,7 +2133,7 @@ describe('the script of the factory', () => {
 		});
 		const HOLDER = `
 			const at = document.createElement('div');
-			at.id = 'session';
+			at.id = 'holder';
 			document.getElementById('open').append(at);
 			const line = () => new URLSearchParams(location.search).get('line');
 			const go = (to) => {
@@ -2160,13 +2167,7 @@ describe('the script of the factory', () => {
 			const page = open((q) => {
 				const { page: whole, main } = draw(q);
 				const end = '</script>\n</body>';
-				const scripts = joinScripts(
-					serverValues({ viewPatched }),
-					TRANSCRIPT_SCRIPT,
-					browserScript('session'),
-					SESSION_ACTIONS_PART
-				).source;
-				return { page: () => whole().replace(end, () => `${scripts}{${HOLDER}}${end}`), main };
+				return { page: () => whole().replace(end, () => `{${HOLDER}}${end}`), main };
 			}, '?group=yours&feature=1');
 			// each line's detail as the server gives it; `held` keeps the answers until they are let go
 			const transcripts = new Map<string, readonly string[]>();
@@ -2203,20 +2204,20 @@ describe('the script of the factory', () => {
 					never(timer);
 				}
 			});
-			const el = page.element('session');
+			const el = page.element('holder');
 			let height = 1000;
 			Object.defineProperties(el, {
 				scrollHeight: { get: () => height },
 				clientHeight: { value: 400 }
 			});
 			const one = (selector: string) => {
-				const found = page.doc.querySelector(`#session ${selector}`);
+				const found = page.doc.querySelector(`#holder ${selector}`);
 				if (!(found instanceof page.window.HTMLElement)) throw new Error(`no ${selector}`);
 				return found;
 			};
 			// the stream that carries the Session, and what it has brought so far
 			let changes = sessionChanges();
-			const shown = (id: string) => page.doc.querySelector(`#session [data-at="${id}"]`);
+			const shown = (id: string) => page.doc.querySelector(`#holder [data-at="${id}"]`);
 			return {
 				...page,
 				one,
@@ -2261,7 +2262,7 @@ describe('the script of the factory', () => {
 					page.window.eval(`take(${JSON.stringify(event)})`);
 				},
 				press: (selector: string, detail = 1) => {
-					page.click(`#session ${selector}`, detail);
+					page.click(`#holder ${selector}`, detail);
 				},
 				scroll: (to: number) => {
 					el.scrollTop = to;
@@ -2291,7 +2292,7 @@ describe('the script of the factory', () => {
 		it('runs beside the factory’s own scripts, with no clash, and takes its events from another stream', async () => {
 			const page = await holding();
 			// the page has the scripts and starts none of them itself
-			expect(page.element('session').innerHTML).toBe('');
+			expect(page.element('holder').innerHTML).toBe('');
 			page.hold('s-1', '1', FIRST);
 			expect([page.line(), page.follows(), page.el.scrollTop]).toEqual(['call-1', true, 1000]);
 			// it opens no stream of its own

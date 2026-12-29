@@ -41,15 +41,15 @@
 		phone.matches && el.matches('[data-quiet] .fy-win, [data-quiet] .fy-more');
 	const nameOver = (el: Element) =>
 		document.getElementById(`name-${el.closest<HTMLElement>('[data-group]')?.dataset.group ?? ''}`);
-	// What this entry of the browser's history is to a phone, which shows the list and the open Feature each on a screen of its own: `list`, the wall and the list, whose address names no Feature; `over`, a Feature with that list one step back; null, a Feature with none. It is kept in the entry, so a reload and a turn of the phone find it again. A wider window shows both, and only keeps it.
-	type Seat = 'list' | 'over' | null;
+	// What this entry of the browser's history is to a phone, which shows the list and the open Feature each on a screen of its own: `list`, the wall and the list, whose address names no Feature; `over`, a Feature with that list one step back; null, a Feature with none. `session`, at every width, is a Session with the tab it was opened from one step back. It is kept in the entry, so a reload and a turn of the phone find it again. A wider window shows both, and only keeps it.
+	type Seat = 'list' | 'over' | 'session' | null;
 	const opensOne = (query: string) => {
 		const asked = new URLSearchParams(query);
 		return asked.has('feature') || asked.has('after');
 	};
 	const seatOf = (): Seat => {
 		const kept: unknown = history.state;
-		if (kept === 'list' || kept === 'over') return kept;
+		if (kept === 'list' || kept === 'over' || kept === 'session') return kept;
 		return phone.matches && !opensOne(location.search) ? 'list' : null;
 	};
 	let seat = seatOf();
@@ -57,12 +57,26 @@
 	// an address of these values, in the order the server writes one
 	const addressOf = (valueOf: (key: string) => string | null | undefined) => {
 		const to = new URLSearchParams();
-		for (const key of ['group', 'feature', 'tab', 'part', 'find']) {
+		for (const key of ['group', 'feature', 'tab', 'part', 'session', 'line', 'find']) {
 			const value = valueOf(key);
 			if (value) to.set(key, value);
 		}
 		const words = to.toString();
 		return words === '' ? '' : `?${words}`;
+	};
+	// The line of the open Session that is chosen. The address the browser shows names it, and the one the page listens at (`at`) does not: the server draws every line, so choosing one asks for no drawing.
+	const lineOf = (query: string) =>
+		/^(?:passage|call)-\d+$/.exec(new URLSearchParams(query).get('line') ?? '')?.[0] ?? null;
+	const lineless = (query: string) => {
+		const from = new URLSearchParams(query);
+		return from.has('line') ? addressOf((key) => (key === 'line' ? null : from.get(key))) : query;
+	};
+	let line = lineOf(location.search);
+	const sessionOf = (query: string) => new URLSearchParams(query).get('session');
+	// the same address with this Session open in the Feature, or none
+	const withSession = (query: string, session: string | null) => {
+		const from = new URLSearchParams(query);
+		return addressOf((key) => (key === 'session' ? session : from.get(key)));
 	};
 	// the same list with this Feature open, or none; the Feature on the page keeps its tab
 	const withFeature = (query: string, feature?: string) => {
@@ -72,6 +86,7 @@
 		return addressOf((key) => {
 			if (key === 'feature') return feature;
 			if (key === 'tab' || key === 'part') return kept ? now.get(key) : null;
+			if (key === 'session' || key === 'line') return null;
 			return from.get(key);
 		});
 	};
@@ -80,7 +95,12 @@
 		const from = new URLSearchParams(query);
 		return addressOf((key) => (key === 'part' ? part : from.get(key)));
 	};
-	const shownAs = (query: string) => (listAlone() ? withFeature(query) : query);
+	const shownAs = (query: string) => {
+		if (listAlone()) return withFeature(query);
+		if (line === null || sessionOf(query) === null) return query;
+		const from = new URLSearchParams(query);
+		return addressOf((key) => (key === 'line' ? line : from.get(key)));
+	};
 
 	// the open Feature's tabs, and the one that is open
 	const tabRow = () => document.getElementById('tabs');
@@ -108,9 +128,16 @@
 		if (push) history.pushState(seat, '', url);
 		else history.replaceState(seat, '', url);
 	};
+	// The address the page goes to by a step back in the browser's history, until it is there: the entry it leaves keeps its own address, and the one before takes this one.
+	let leaving: string | null = null;
+	const stepBack = (to: string) => {
+		leaving = to;
+		history.back();
+	};
 	// the entry's address, and what it is to a phone, made to say where the page is
-	const rename = () => {
-		if (location.search !== shownAs(at) || history.state !== seat) setAddress(at);
+	const rename = (to = at) => {
+		if (leaving !== null) return;
+		if (location.search !== shownAs(to) || history.state !== seat) setAddress(to);
 	};
 	// a Feature a phone shows with no list under it, as it was opened at its own address or in a wider window, gets one, so the phone's Back leads there
 	const seatOver = () => {
@@ -119,6 +146,10 @@
 		if (!opensOne(at)) return;
 		setAddress(at);
 		seat = 'over';
+		setAddress(withSession(at, null), true);
+		// a Session has its Feature under it too
+		if (sessionOf(at) === null) return;
+		seat = 'session';
 		setAddress(at, true);
 	};
 	// How long a stream that failed may stay silent before the head says that the page lost `nightjar ui`, and to a screen reader once. The line outlives a press, which asks for another stream, and goes at the next message of any.
@@ -151,7 +182,17 @@
 		source.onmessage = (e: MessageEvent<string>) => {
 			hear();
 			const drawn: unknown = JSON.parse(e.data);
-			if (typeof drawn === 'string') draw(drawn);
+			if (typeof drawn === 'string') draw(drawn, null);
+			// with a Session open an event brings the page, the Session or both, each only where it changed
+			else if (
+				typeof drawn === 'object' &&
+				drawn !== null &&
+				'main' in drawn &&
+				'session' in drawn
+			) {
+				if (typeof drawn.main === 'string') draw(drawn.main, drawn.session);
+				else if (drawn.session !== null) session.take(drawn.session);
+			}
 		};
 		source.onerror = () => {
 			silence ??= setTimeout(lose, LOST_MS);
@@ -210,6 +251,62 @@
 		map = null;
 		mapIn = null;
 		mapX = undefined;
+	};
+	// The open Session, run by the Session page's own scripts (src/browser/factory-session.ts)
+	const session = factorySession({
+		line: () => line,
+		name: (chosen) => {
+			line = chosen;
+			rename();
+		},
+		say
+	});
+	const sessionPlace = () => document.getElementById('session');
+	// The tab a Session was opened from as the person left it: its folds, the page's scroll, and which of its links to that Session was pressed. The way back brings them again, from however many Sessions further.
+	interface Came {
+		readonly feature: string | undefined;
+		readonly tab: string | undefined;
+		readonly folds: ReadonlyMap<string, boolean>;
+		readonly top: number;
+		readonly to: string;
+		readonly nth: number;
+	}
+	let came: Came | null = null;
+	const linksTo = (id: string) =>
+		Array.from(
+			pane()?.querySelectorAll<HTMLElement | SVGElement>(
+				`.lb-body [data-session="${CSS.escape(id)}"]`
+			) ?? []
+		);
+	const leaveTab = (to: string, by?: Element): Came => ({
+		feature: pane()?.dataset.open,
+		tab: openTab()?.id,
+		folds: new Map(
+			Array.from(pane()?.querySelectorAll<HTMLDetailsElement>('details[data-key]') ?? []).map(
+				(d) => [d.dataset.key ?? '', d.open]
+			)
+		),
+		top: scrollY,
+		to,
+		nth: Math.max(
+			0,
+			linksTo(to).findIndex((l) => l === by)
+		)
+	});
+	// a Session that opens has the open Feature at the top of the window and its heading in focus; one a run is writing goes on to its end
+	const showSession = (place: HTMLElement, event: unknown) => {
+		if (phone.matches) scrollTo(0, 0);
+		else pane()?.scrollIntoView({ block: 'start' });
+		session.start(place, event);
+		document.getElementById('session-name')?.focus({ preventScroll: true });
+	};
+	// back in the tab, the focus is on the link that opened the Session, or on the tab where that link is gone or the page never had it
+	const showTabAgain = (from: Came | null) => {
+		if (from !== null) scrollTo(0, from.top);
+		const link = from === null ? undefined : (linksTo(from.to)[from.nth] ?? linksTo(from.to)[0]);
+		const to = link ?? openTab();
+		to?.focus({ preventScroll: true });
+		if (from === null) to?.scrollIntoView({ block: 'nearest' });
 	};
 	// an address that left something open to the page (which Feature opens first) is made to name it, so an event, a reload and Back all keep it
 	const pin = () => {
@@ -623,10 +720,11 @@
 
 	// the tab the last drawing had open
 	let shownTab = openTab()?.id;
-	const draw = (markup: string) => {
+	// `event`: what the stream brought of the open Session with it
+	const draw = (markup: string, event: unknown) => {
 		const on = document.activeElement;
 		const was = on !== null && factory.contains(on) ? on : null;
-		const place = was === null ? -1 : controls().findIndex((c) => c === was);
+		const nth = was === null ? -1 : controls().findIndex((c) => c === was);
 		const group = was?.closest<HTMLElement>('[data-group]')?.dataset.group;
 		const before = pane()?.dataset.open;
 		const waited = pane()?.dataset.yours !== undefined;
@@ -634,8 +732,25 @@
 		const found = document.getElementById('list-name')?.textContent;
 		mapX = mapPanel()?.querySelector('[data-view="map"] > .wf-map')?.scrollLeft ?? mapX;
 		const next = withKept(markup);
+		const held = session.keep(next.content);
+		const read = sessionPlace()?.dataset.sessionId;
+		// the same Feature's tabs come back where its Session stood: as they were left, where they are the ones it was opened from
+		const returns =
+			read !== undefined &&
+			next.content.querySelector('#session') === null &&
+			next.content.querySelector<HTMLElement>('#open')?.dataset.open === before;
+		const from =
+			returns &&
+			came?.feature === before &&
+			came?.tab === next.content.querySelector('#tabs [aria-selected="true"]')?.id
+				? came
+				: null;
+		for (const d of next.content.querySelectorAll<HTMLElement>('#open details[data-key]')) {
+			const open = from?.folds.get(d.dataset.key ?? '');
+			if (open !== undefined) d.toggleAttribute('open', open);
+		}
 		const put = () => {
-			swapIn(factory, next.innerHTML);
+			swapIn(factory, next.innerHTML, held);
 		};
 		// the Map moves only where the same Feature's stays open through the drawing
 		const goesOn =
@@ -653,9 +768,14 @@
 		for (const id of settled) if (!waits(id)) settled.delete(id);
 		const open = pane();
 		const same = open?.dataset.open === before;
+		const place = sessionPlace();
+		// the person went to it; one whose Transcript turned up, or that a fix round took up again, moves nobody
+		const opens = place !== null && !(same && place.dataset.sessionId === read);
+		if (place === null) session.stop();
 		// a field of an Open issue is found by the issue it answers, as the steps before it may have changed
 		const answering = was?.closest('form[data-reply]') != null;
-		if (!arriving && !lands && !(answering && replyRefocus())) focusBack(was, place, group, same);
+		if (!arriving && !lands && !opens && !returns && !(answering && replyRefocus()))
+			focusBack(was, nth, group, same);
 		// a phone on its list hears of what the person did, not of a Feature that is not on the screen
 		const away = listAlone();
 		const news = [
@@ -678,12 +798,16 @@
 		const finds = document.getElementById('list-name')?.textContent;
 		if (on !== null && on === search() && finds !== found) say(finds ?? '');
 		showScreen();
-		if (reveals !== null) reveal(reveals);
+		if (reveals !== null && !opens && !returns) reveal(reveals);
 		reveals = null;
-		if (arriving) document.getElementById('open-name')?.focus({ preventScroll: true });
+		if (arriving && !opens) document.getElementById('open-name')?.focus({ preventScroll: true });
 		arriving = false;
 		if (!same || shownTab !== tab) showTab();
+		if (place !== null && opens) showSession(place, event);
+		else if (place !== null && place !== held) session.start(place, event);
+		else if (place !== null) session.take(event);
 		if (lands) land();
+		else if (returns) showTabAgain(from);
 		void readOpen();
 		pin();
 		if (opensFirst && drawnFind() === (search()?.value.trim() ?? '')) {
@@ -709,11 +833,51 @@
 	// Puts a Feature at its address. A phone holds one Feature over its list, whichever led there, so its Back leads to the list and not through every Feature a Go went on from; a wider window has an entry for each.
 	const goTo = (query: string) => {
 		if (phone.matches) {
-			setAddress(query);
+			// a Session is a screen over its Feature's, whose entry takes the address
+			if (seat === 'session') stepBack(query);
+			else setAddress(query);
 			return;
 		}
-		if (seat === 'over') seat = null;
+		if (seat === 'over' || seat === 'session') seat = null;
 		if (query !== location.search) setAddress(query, true);
+	};
+	// Opens a Session where the tabs are. It is one step of the browser's history from the tab it was opened from, however many Sessions Before and After go through, so Back always leads to that tab.
+	const goSession = (id: string, chosen: string | null, by: Element) => {
+		const onTab = sessionOf(at) === null;
+		if (onTab) came = leaveTab(id, by);
+		settle();
+		moved = false;
+		stepped = false;
+		reveals = null;
+		line = chosen;
+		const query = withSession(at, id);
+		if (onTab) seat = 'session';
+		setAddress(query, onTab);
+		listen(query);
+	};
+	// From a Session to a tab of its Feature: the link back is the browser's own Back where that leads to the tab
+	const leaveSession = (to: string, back: boolean) => {
+		settle();
+		moved = false;
+		stepped = false;
+		reveals = null;
+		line = null;
+		if (back && seat === 'session') stepBack(to);
+		else goTo(to);
+		listen(to);
+	};
+	// the Session a link leads to, at a line of it or not; a link that came with a Feature's spec (`readOpen`) names it as its own page does
+	const sessionBy = (link: Element) => {
+		if (link.closest('#open') === null) return null;
+		const named = link.getAttribute('data-session');
+		if (named !== null) return { id: named, line: link.getAttribute('data-line') };
+		const [, id, chosen] =
+			/^\/sessions\/([\w-]+)(?:\?from=[a-z]+)?(?:#((?:passage|call)-\d+))?$/.exec(
+				link.getAttribute('href') ?? ''
+			) ?? [];
+		return id === undefined || link.closest('.fy-session') !== null
+			? null
+			: { id, line: chosen ?? null };
 	};
 	// a person at work in the open Feature of a wider window means to have it open, so a phone turned back shows it, not its list
 	const atWork = (e: Event) => {
@@ -752,9 +916,20 @@
 	};
 	factory.addEventListener('click', (e) => {
 		// a part on the Map opens in place, by the Map's own script
-		const link = pressOn(e, 'a[data-go]:not([data-box])');
+		const link = pressOn(e, 'a[data-go]:not([data-box]), #open a[href^="/sessions/"]');
 		if (!link) return;
+		const opened = sessionBy(link);
+		// two tries compared open on a page of their own, and so does a Session of no Feature
+		if (opened === null && link.dataset.go === undefined) return;
 		e.preventDefault();
+		if (opened !== null) {
+			goSession(opened.id, opened.line, link);
+			return;
+		}
+		if (link.id === 'session-back' || link.id === 'session-go') {
+			leaveSession(link.search, link.id === 'session-back');
+			return;
+		}
 		if (link.closest('.lb-body') !== null) {
 			goTab(link.search, link.matches('[role="tab"]') ? 'press' : 'link');
 			return;
@@ -771,8 +946,14 @@
 			pressed = { id: link.id, feature };
 			seat = 'over';
 			setAddress(link.search, true);
-		} else if (opens) goTo(link.search);
-		else if (shownAs(link.search) !== location.search) setAddress(link.search, true);
+		} else if (opens) {
+			line = null;
+			goTo(link.search);
+		} else if (shownAs(link.search) !== location.search) {
+			// another group listed beside an open Session is a step of its own, so the tab is no longer one step back
+			if (seat === 'session') seat = null;
+			setAddress(link.search, true);
+		}
 		listen(link.search);
 	});
 	// the way back on a phone is its own Back, so the two never disagree
@@ -789,10 +970,24 @@
 	});
 	addEventListener('popstate', () => {
 		seat = seatOf();
+		if (leaving !== null) {
+			const to = leaving;
+			leaving = null;
+			rename(to);
+			return;
+		}
 		const list = listAlone();
 		// a phone's list names no Feature, so the one that was open stays drawn for the way forward and for a turned phone
-		const to = list ? withFeature(location.search, pane()?.dataset.open) : location.search;
-		const same = list ? withFeature(at) === withFeature(to) : to === at;
+		const to = list
+			? withFeature(location.search, pane()?.dataset.open)
+			: lineless(location.search);
+		const reading = sessionOf(at);
+		const same = list ? reading === null && withFeature(at) === withFeature(to) : to === at;
+		line = lineOf(location.search);
+		if (same && reading !== null) session.moved();
+		// forward to a Session from the tab it was opened from
+		const next = sessionOf(to);
+		if (reading === null && next !== null) came = leaveTab(next);
 		if (list) {
 			settle();
 			reveals = null;
@@ -807,7 +1002,8 @@
 		moved = true;
 		stepped = false;
 		if (phone.matches && !list) reveals = 'open';
-		lands = !list && partOf(to) !== null;
+		// a tab a Session was opened from comes back as it was left, not at the part its address names
+		lands = !list && partOf(to) !== null && next === null && (reading === null || came === null);
 		listen(to);
 	});
 	// The tabs' own keys: the left and right arrows go round the row, Home and End to its ends, and each opens the tab it comes to. `j`, `k` and the other arrows are the list's (below).
@@ -918,7 +1114,8 @@
 		stepping = setTimeout(() => {
 			stepping = undefined;
 			stepped = true;
-			if (!phone.matches && seat === 'list') seat = null;
+			if ((!phone.matches && seat === 'list') || seat === 'session') seat = null;
+			line = null;
 			if (phone.matches) reveals = 'open';
 			setAddress(row.search);
 			listen(row.search);
@@ -932,7 +1129,9 @@
 	showScreen();
 	showTab();
 	showMap();
-	if (partOf(at) !== null && !listAlone()) land();
+	const opened = sessionPlace();
+	if (opened !== null) showSession(opened, null);
+	else if (partOf(at) !== null && !listAlone()) land();
 	pin();
 	void readOpen();
 })();

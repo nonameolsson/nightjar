@@ -66,9 +66,21 @@ Summary, Map, Entries and Details say the same as on [the Logbook page](logbook.
 
 **Stop** and **Take over** are there when [the Fleet](fleet.md#stop-give-the-go-take-over) has them for the Feature.
 
+### Read a Session
+
+Press a Session in any tab to read it there, in place of the tabs. It shows the same as [its own page](logbook.md#a-sessions-page): how it ended, what it cost, its results and its Transcript.
+
+- **To go back**, press the link at the top, such as **Back to Entries**, or use the browser's Back. The tab is as you left it.
+- **To read the Feature's other Sessions**, press **Before** or **After**. They follow the order in which the Sessions started.
+- **To read one line whole**, press it. Its detail opens under it, and the up and down arrows go to the next line.
+
+**While a Session runs**, the page follows its end. Scroll up or press a line to stop that, and press **Follow** to go on. **Stop** and **Take over** are here too, and each asks for a second press.
+
+**Give the Go** is not here, so you give it beside the questions it depends on. **Compare with…** opens on its own page, where **Factory** leads back to the Session.
+
 ## Your answers
 
-A pick or a note you have not sent stays, also while you look at another tab or another Feature. The Feature itself stays open until you give the Go.
+A pick or a note you have not sent stays, also while you look at another tab, a Session or another Feature. The Feature itself stays open until you give the Go.
 
 - **If an answer can't be sent**, your pick stays, and the reason shows beside it. The same goes for **Keep this change** and **Undo it**.
 - **If the page can't post at all**, as for a Feature of another repo, each step links to where you can answer.
@@ -77,7 +89,7 @@ A pick or a note you have not sent stays, also while you look at another tab or 
 
 After the last Feature, the page says that nothing waits on you. It also names what is building and which pull requests are ready to read.
 
-You can bookmark a group, an open Feature, one of its tabs or a part of its Map, as each has an address of its own. The browser's Back button works too. The address of a Feature merged long ago still opens it, though the wall no longer has a window for it.
+You can bookmark a group, an open Feature, one of its tabs, a part of its Map or a line of a Session, as each has an address of its own. The browser's Back button works too. The address of a Feature merged long ago still opens it, though the wall no longer has a window for it.
 
 **On a phone**, or in a narrow window, the open Feature has a screen of its own, and the other pages are behind **Menu**. See [Try the factory on your phone](phone.md#try-the-factory-on-your-phone).
 

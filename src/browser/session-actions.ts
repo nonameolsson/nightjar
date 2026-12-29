@@ -144,7 +144,8 @@ function startSessionActions(
 		sactHeld = null;
 		const on = document.activeElement;
 		if (on !== null && on !== document.body) return;
-		const headline = within.querySelector<HTMLElement>('#lb-status');
+		// the Logbook page's headline, or the Session's own heading in another page
+		const headline = within.querySelector<HTMLElement>('#lb-status, #session-name');
 		if (headline === null) return;
 		headline.tabIndex = -1;
 		headline.focus({ preventScroll: true });

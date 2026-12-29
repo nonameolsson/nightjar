@@ -10,6 +10,7 @@
 		"shell.ts",
 		"fleet-post.ts",
 		"factory-acts.ts",
+		"factory-session.ts",
 		"reply.ts",
 		"tripwire.ts",
 		"factory.ts",

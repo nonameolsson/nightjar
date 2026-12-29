@@ -31,6 +31,9 @@ const start = (from: View | undefined): Crumb => {
 	const view = from ?? TRAIL_START;
 	return { text: viewWord(view), href: html`/#${view}`, place: view };
 };
+// The page the person came from: `back`, a page that is no view, stands where the view would
+const startOf = ({ from, back }: Links): Crumb =>
+	back === undefined ? start(from) : { text: back.text, href: escape(back.href) };
 
 // The Feature, by its id and its title where the page knows one
 const featureText = (feature: string, title: string | undefined, links: Links) =>
@@ -43,11 +46,9 @@ export function logbookTrail(
 	links: Links,
 	repo?: string
 ): Html {
-	// `back` is the way back to a page that is no view, which stands where the view would
-	const { from, back } = links;
 	return trail([
-		back === undefined ? start(from) : { text: back.text, href: escape(back.href) },
-		{ text: featureText(feature, title, links), href: featureHref(feature, repo, from) },
+		startOf(links),
+		{ text: featureText(feature, title, links), href: featureHref(feature, repo, links.from) },
 		{ text: 'Logbook' }
 	]);
 }
@@ -69,7 +70,7 @@ export function sessionTrail(
 	]);
 }
 
-// Two tries compared go through the first one's page: `Board › #264 SSO › Logbook › Session › Compare`, its Session the way back to the try the person compared from.
+// Two tries compared go through the first one's page: `Board › #264 SSO › Logbook › Session › Compare`, its Session the way back to the try the person compared from. One opened in the factory starts at that Session there.
 export function compareTrail(
 	where: SessionWhere | null,
 	title: string | undefined,
@@ -79,9 +80,9 @@ export function compareTrail(
 	const { from } = links;
 	const feature = where?.feature ?? null;
 	const own = { text: 'Session', href: sessionHref(session, from) };
-	if (feature === null) return trail([start(from), own, { text: 'Compare' }]);
+	if (feature === null) return trail([startOf(links), own, { text: 'Compare' }]);
 	return trail([
-		start(from),
+		startOf(links),
 		{ text: featureText(feature, title, links), href: sessionFeatureLink(feature, where, from) },
 		{ text: 'Logbook', href: sessionLogbookLink(feature, where, from) },
 		own,

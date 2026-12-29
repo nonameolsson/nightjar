@@ -1,0 +1,837 @@
+// A Session open inside the factory's Feature: what the page has at its address, what the stream brings of it, and the page's script over both in a simulated DOM.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Window } from 'happy-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { MORPH_SCRIPT } from './browser-script.js';
+import { defined } from './fakes/defined.js';
+import { ownLogin } from './fakes/login.js';
+import { withStyles } from './fakes/page-style.js';
+import { FakeTracker } from './fakes/tracker.js';
+import { fileSpend, ledgerPath, record } from './ledger.js';
+import { fileLogbook } from './logbook.js';
+import { sessionPassages } from './passages.js';
+import { followSession } from './session-follow.js';
+import { readFactory } from './status-reader.js';
+import { StatusFile } from './status.js';
+import type { HandBackStep, OpenIssue } from './status-shape.js';
+import { drawFactory, factorySessionEvents, sessionPage, startUi } from './ui.js';
+import { NO_LINKS, type Links } from './ui-links.js';
+import { transcriptDetail } from './ui-transcript.js';
+import { readUpcoming, type TrackerLists } from './ui-tracker.js';
+import { factoryAsk } from './ui-wall.js';
+
+// the machine's own Claude login and its Pause never reach a page
+ownLogin();
+const at = new Date(Date.UTC(2026, 10, 10, 9, 0));
+const minutesAgo = (m: number) => new Date(at.getTime() - m * 60_000).toISOString();
+const links: Links = { ...NO_LINKS, tracker: 'GitHub' };
+let root: string;
+beforeEach(() => {
+	root = mkdtempSync(join(tmpdir(), 'nightjar-factory-session-'));
+});
+afterEach(() => {
+	rmSync(root, { recursive: true, force: true });
+});
+
+const said = (content: object) =>
+	JSON.stringify({ type: 'assistant', message: { content: [content] } });
+const words = (text: string) => said({ type: 'text', text });
+const reads = (id: string, file: string) =>
+	said({ type: 'tool_use', id, name: 'Read', input: { file_path: file } });
+const result = (id: string, content: string) =>
+	JSON.stringify({
+		type: 'user',
+		message: { content: [{ type: 'tool_result', tool_use_id: id, content }] }
+	});
+const FIRST = [words('Reading the log'), reads('a', 'a.ts'), result('a', 'one')];
+
+const transcribe = (id: string, lines: readonly string[], where = root) => {
+	mkdirSync(join(where, '.factory', 'logs'), { recursive: true });
+	writeFileSync(join(where, '.factory', 'logs', `${id}.jsonl`), `${lines.join('\n')}\n`);
+};
+// a ledger line of a Session that ended `ended` minutes ago after `took`
+const spent = (
+	session: string,
+	ended: number,
+	took: number,
+	{
+		feature = '1',
+		step = 'build',
+		outcome = 'done',
+		where = root
+	}: {
+		feature?: string;
+		step?: 'build' | 'fix';
+		outcome?: string;
+		where?: string;
+	} = {}
+) => {
+	record(ledgerPath(where), {
+		at: minutesAgo(ended),
+		repo: 'o/app',
+		feature,
+		ticket: '71',
+		branch: `factory/${feature}-x`,
+		step,
+		session,
+		costUsd: 1.5,
+		outcome,
+		durationMs: took * 60_000
+	});
+};
+const status = () =>
+	new StatusFile({
+		path: join(root, '.factory', 'status.json'),
+		spend: fileSpend(ledgerPath(root)),
+		now: () => at,
+		pid: 42,
+		dailyUsd: 8
+	});
+const began = (feature: string, minutes: number) => {
+	fileLogbook(root).write({
+		at: minutesAgo(minutes),
+		feature,
+		kind: 'buildStarted',
+		by: 'go',
+		branch: `factory/${feature}-x`,
+		base: 'main',
+		workflow: null
+	});
+};
+// #1 as built: three Sessions that ended, `one` and `two` and `three` in the order they started
+const built = () => {
+	began('1', 90);
+	spent('one', 70, 10);
+	spent('two', 40, 25);
+	spent('three', 45, 5, { step: 'fix', outcome: 'round 1' });
+	for (const id of ['one', 'two', 'three']) transcribe(id, [...FIRST, words(`I am ${id}`)]);
+};
+// #7 as a run builds it now, with its Session `live`
+const running = (session = 'live') => {
+	began('7', 9);
+	transcribe(session, FIRST);
+	status().doing({
+		kind: 'building',
+		feature: '7',
+		title: 'Imports',
+		ticket: null,
+		step: 'build',
+		round: 0,
+		rounds: 0,
+		session,
+		startedAt: minutesAgo(5),
+		featureStartedAt: minutesAgo(9),
+		tickets: [{ id: '71', title: 'Read a file', state: 'waiting' }]
+	});
+};
+const ends = (session: string, outcome = 'done') => {
+	spent(session, 0, 5, { feature: '7', outcome });
+};
+
+const tracker = () =>
+	new FakeTracker('ann', () => at)
+		.add({ id: '1', title: 'Audit log', assignees: ['ann'], signals: ['needsInfo'] })
+		.add({ id: '2', title: 'Reports', assignees: ['ann'], signals: ['needsInfo'] })
+		.add({ id: '5', title: 'Exports', assignees: ['ann'] });
+type Fleet = Parameters<typeof drawFactory>[6];
+const listed = async (): Promise<TrackerLists> => ({
+	last: await readUpcoming({ tracker: tracker(), person: 'ann' }, () => at),
+	fault: null
+});
+const drawer =
+	(lists: TrackerLists, more: Partial<Fleet> = {}) =>
+	(query: string, cursor: Parameters<typeof drawFactory>[8] = null) =>
+		drawFactory(
+			root,
+			readFactory(root, { now: () => at, alive: () => true }),
+			links,
+			lists,
+			true,
+			undefined,
+			{ repos: [], now: at, alive: () => true, actions: true, env: {}, ...more },
+			factoryAsk(new URLSearchParams(query)),
+			cursor
+		);
+const documentOf = (markup: string) => {
+	const window = new Window({ url: 'http://127.0.0.1/factory' });
+	window.document.write(withStyles(markup));
+	return window.document;
+};
+const wordsOf = (el: { textContent: string } | null | undefined) =>
+	(el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+const pageAt = async (query: string, more: Partial<Fleet> = {}) =>
+	documentOf(drawer(await listed(), more)(query).page());
+const hrefOf = (doc: ReturnType<typeof documentOf>, id: string) =>
+	doc.getElementById(id)?.getAttribute('href') ?? null;
+
+describe('a Session open in the factory, at its address', () => {
+	it('says of a Session what its own page says: its head, its results and its Transcript', async () => {
+		built();
+		fileLogbook(root).write({
+			at: minutesAgo(60),
+			feature: '1',
+			ticket: '71',
+			kind: 'checkRed',
+			report: 'src/a.spec.ts is red',
+			round: 1,
+			rounds: 3
+		});
+		const followed = followSession(root, 'one', null, () => true);
+		if (followed === null) throw new Error('no Transcript');
+		const own = documentOf(sessionPage(followed.session, links, { live: false }));
+		for (const tab of ['', '&tab=summary', '&tab=map', '&tab=entries', '&tab=details']) {
+			const doc = await pageAt(`feature=1${tab}&session=one`);
+			const place = doc.getElementById('session');
+			expect(wordsOf(place?.querySelector('header > h2'))).toBe('Session one');
+			for (const part of ['.tx-context', '.tx-timeline'])
+				expect(wordsOf(place?.querySelector(part)), part).toBe(wordsOf(own.querySelector(part)));
+			const head = wordsOf(place?.querySelector('#session-head'));
+			for (const fact of ['Outcomedone', 'Cost$1.50', 'Duration10m', 'Build1st Build'])
+				expect(head).toContain(fact);
+			expect(place?.querySelector('.tx-results')).not.toBeNull();
+			// the Feature stays named over it, and the tabs are gone
+			expect(doc.getElementById('open')?.getAttribute('data-open')).toBe('1');
+			expect(doc.querySelector('#open .fy-at, #open > h2')).not.toBeNull();
+			expect(doc.getElementById('tabs')).toBeNull();
+		}
+	});
+
+	it('leads every link to a Session in a tab to its place here, with the way back in its address', async () => {
+		built();
+		const doc = await pageAt('group=yours&feature=1&tab=entries&part=build-1');
+		const hrefs = [...doc.querySelectorAll('#open [data-session]')].map((a) =>
+			a.getAttribute('href')
+		);
+		expect(hrefs).toContain('/factory?group=yours&feature=1&tab=entries&part=build-1&session=one');
+		expect(doc.querySelector('#open a[href^="/sessions/"]')).toBeNull();
+	});
+
+	it('names the tab it came from in the link back, and the Feature’s first tab where the address names none', async () => {
+		built();
+		const back = async (query: string) => {
+			const doc = await pageAt(query);
+			return [wordsOf(doc.getElementById('session-back')), hrefOf(doc, 'session-back')];
+		};
+		expect(await back('group=yours&feature=1&tab=entries&part=build-1&session=one')).toEqual([
+			'Back to Entries',
+			'/factory?group=yours&feature=1&tab=entries&part=build-1'
+		]);
+		expect(await back('group=yours&feature=1&tab=summary&session=one')).toEqual([
+			'Back to Summary',
+			'/factory?group=yours&feature=1&tab=summary'
+		]);
+		expect(await back('group=yours&feature=1&session=one')).toEqual([
+			'Back to Your move',
+			'/factory?group=yours&feature=1'
+		]);
+	});
+
+	it('goes before and after in the order the Sessions started, and has no link past either end', async () => {
+		built();
+		const beside = async (id: string) => {
+			const doc = await pageAt(`group=yours&feature=1&tab=map&session=${id}`);
+			return ['session-before', 'session-after'].map(
+				(link) => new URLSearchParams(hrefOf(doc, link)?.split('?')[1]).get('session') ?? null
+			);
+		};
+		expect(await beside('one')).toEqual([null, 'two']);
+		// `two` started before `three` and ended after it
+		expect(await beside('two')).toEqual(['one', 'three']);
+		expect(await beside('three')).toEqual(['two', null]);
+	});
+
+	it('says of an id with no Transcript, or of another Feature, what it is, with the way back', async () => {
+		built();
+		rmSync(join(root, '.factory', 'logs', 'two.jsonl'));
+		transcribe('other', FIRST);
+		spent('other', 20, 5, { feature: '2' });
+		const gone = await pageAt('group=yours&feature=1&tab=map&session=two');
+		expect(wordsOf(gone.getElementById('session'))).toBe(
+			'Session not found twoThere is no Transcript for this Session on this machine.'
+		);
+		// it still stands between the ones beside it
+		expect(hrefOf(gone, 'session-before')).toContain('session=one');
+		for (const id of ['no-such', '../../secret']) {
+			const doc = await pageAt(`feature=1&tab=map&session=${encodeURIComponent(id)}`);
+			expect(wordsOf(doc.querySelector('#session h2'))).toBe(`Session not found ${id}`);
+			expect(wordsOf(doc.getElementById('session-back'))).toBe('Back to Map');
+		}
+		const doc = await pageAt('feature=1&tab=map&session=other');
+		expect(wordsOf(doc.getElementById('session'))).toBe(
+			'Session otherIt worked on #2, not on this Feature. Open it in #2'
+		);
+		expect(doc.querySelector('#session a')?.getAttribute('href')).toBe(
+			'/factory?feature=2&session=other'
+		);
+		expect(doc.querySelector('#session .tx-timeline')).toBeNull();
+	});
+
+	it('reads a Session of a Feature built in another repo from there', async () => {
+		const other = mkdtempSync(join(tmpdir(), 'nightjar-other-'));
+		fileLogbook(other).write({
+			at: minutesAgo(50),
+			feature: 'o/other#12',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/12-x',
+			base: 'main',
+			workflow: null
+		});
+		spent('far', 30, 5, { feature: 'o/other#12', where: other });
+		transcribe('far', [words('Over here')], other);
+		const doc = await pageAt(`feature=${encodeURIComponent('o/other#12')}&session=far`, {
+			repos: [{ name: 'o/other', root: other }]
+		});
+		expect(wordsOf(doc.getElementById('session'))).toContain('Over here');
+		expect(wordsOf(doc.getElementById('session-back'))).toBe('Back to Summary');
+		rmSync(other, { recursive: true, force: true });
+	});
+
+	it('offers Take over and Stop on a running Session’s Build, and never the Go, whose tab a link names', async () => {
+		running();
+		const live = await pageAt('feature=7&session=live');
+		expect(
+			[...live.querySelectorAll('#session [data-saction]')].map((b) =>
+				b.getAttribute('data-saction')
+			)
+		).toEqual(['takeOver', 'stop']);
+		expect(wordsOf(live.querySelector('.fy-stands'))).toBe('running');
+
+		began('5', 90);
+		spent('done', 70, 10, { feature: '5' });
+		transcribe('done', FIRST);
+		fileLogbook(root).write({
+			at: minutesAgo(60),
+			feature: '5',
+			kind: 'handed',
+			to: 'human',
+			why: 'x'
+		});
+		const away = await pageAt('feature=5&tab=details&session=done');
+		expect(away.querySelector('#session [data-saction="giveGo"]')).toBeNull();
+		expect(wordsOf(away.getElementById('session-go'))).toBe('Give the Go in Summary');
+		// the way back leads there itself
+		const there = await pageAt('feature=5&tab=summary&session=done');
+		expect(there.getElementById('session-go')).toBeNull();
+		// and no press at all on a page that writes nothing
+		const reading = await pageAt('feature=7&session=live', { actions: false });
+		expect(reading.querySelector('#session [data-saction]')).toBeNull();
+	});
+
+	it('links two tries compared with the way back to this Session, and the command that opens a copy', async () => {
+		built();
+		spent('again', 20, 5);
+		transcribe('again', FIRST);
+		const doc = await pageAt('group=yours&feature=1&tab=map&session=again');
+		expect(doc.querySelector('.tx-compare a')?.getAttribute('href')).toMatch(
+			/^\/sessions\/again\?with=\w+&from=factory&group=yours&feature=1&tab=map$/
+		);
+	});
+});
+
+describe('the stream of an open Session', () => {
+	const eventShape = z.object({
+		main: z.string().nullable(),
+		session: z
+			.object({ view: z.array(z.union([z.number(), z.string()])), done: z.boolean() })
+			.nullable()
+	});
+	const eventOf = (sent: string) => eventShape.parse(JSON.parse(sent));
+	// the markup an event brings of the Transcript, without the numbers that stand for what the page has
+	const broughtBy = (event: ReturnType<typeof eventOf>) =>
+		(event.session?.view ?? []).filter((piece) => typeof piece === 'string').join('');
+
+	it('brings the Session whole, then only what changed, and nothing more once it ended', async () => {
+		running();
+		const draw = drawer(await listed());
+		const next = factorySessionEvents((cursor) => draw('feature=7&session=live', cursor));
+		const first = eventOf(next());
+		expect(first.main).toContain('<div id="session-view" class="live"></div>');
+		expect(broughtBy(first)).toContain('a.ts');
+		// the same again is not sent
+		const still = next();
+		expect(next()).toBe(still);
+
+		transcribe('live', [...FIRST, words('Now the report')]);
+		const second = eventOf(next());
+		expect(second.main).toBeNull();
+		expect(broughtBy(second)).toContain('Now the report');
+		expect(broughtBy(second).length).toBeLessThan(broughtBy(first).length);
+
+		ends('live');
+		expect(eventOf(next()).session?.done).toBe(true);
+		// what changes beside it later says nothing of the Session
+		fileLogbook(root).write({ at: minutesAgo(0), feature: '7', kind: 'paused', why: 'spent' });
+		transcribe('live', [...FIRST, words('Written after the end')]);
+		status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		expect(eventOf(next()).session).toBeNull();
+	});
+
+	it('does not carry the Logbook’s Entries', async () => {
+		running();
+		for (let i = 0; i < 300; i++)
+			fileLogbook(root).write({
+				at: minutesAgo(8),
+				feature: '7',
+				kind: 'paused',
+				why: `why ${String(i)}`
+			});
+		const draw = drawer(await listed());
+		const event = factorySessionEvents((c) => draw('feature=7&tab=entries&session=live', c))();
+		expect(event).not.toContain('why 250');
+	});
+});
+
+describe('the script over an open Session', () => {
+	// The page at an address with its scripts run, each stream answered as the server answers it
+	const open = async (
+		query: string,
+		{
+			width = 1024,
+			more = {},
+			refuses
+		}: { width?: number; more?: Partial<Fleet>; refuses?: string } = {}
+	) => {
+		const draw = drawer(await listed(), more);
+		const window = new Window({
+			width,
+			url: `http://127.0.0.1/factory${query}`,
+			settings: {
+				enableJavaScriptEvaluation: true,
+				suppressInsecureJavaScriptEnvironmentWarning: true
+			}
+		});
+		const listens: EventSource[] = [];
+		class EventSource {
+			static readonly CLOSED = 2;
+			readyState = 1;
+			onmessage?: (e: { data: string }) => void;
+			closed = false;
+			last = '';
+			readonly render: () => string;
+			constructor(readonly url: string) {
+				const asked = url.split('/events')[1] ?? '';
+				this.render = new URLSearchParams(asked).has('session')
+					? factorySessionEvents((cursor) => draw(asked, cursor))
+					: () => JSON.stringify(draw(asked).main());
+				listens.push(this);
+			}
+			close() {
+				this.closed = true;
+			}
+		}
+		const posts: string[] = [];
+		const fetch = (url: string, init?: { method?: string }) => {
+			if (init?.method === 'POST') {
+				posts.push(url);
+				const ok = refuses === undefined;
+				return Promise.resolve({
+					ok,
+					status: ok ? 200 : 409,
+					json: () => Promise.resolve({ ok, why: refuses })
+				});
+			}
+			const [, id = '', line = ''] = /^\/sessions\/([^/]+)\/lines\/(.+)$/.exec(url) ?? [];
+			const followed = followSession(root, id, null, () => true);
+			const found = sessionPassages(followed?.session.transcript ?? [], { env: {}, check: [] });
+			return Promise.resolve({
+				ok: true,
+				text: () => Promise.resolve(id === '' ? '' : String(transcriptDetail(found, [], id, line)))
+			});
+		};
+		// happy-dom runs each script in a scope of its own, where a browser shares one
+		const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
+		// the page scrolls as a browser's does, which happy-dom lays nothing out for
+		let top = 0;
+		let height = 5000;
+		const scrolled = () => window.dispatchEvent(new window.Event('scroll'));
+		const scroller = {
+			get scrollTop() {
+				return top;
+			},
+			set scrollTop(to: number) {
+				top = Math.min(to, height - 800);
+				scrolled();
+			},
+			get scrollHeight() {
+				return height;
+			},
+			clientHeight: 800
+		};
+		Object.defineProperty(window.document, 'scrollingElement', { get: () => scroller });
+		Object.defineProperty(window, 'scrollY', { get: () => top });
+		Object.assign(window, {
+			EventSource,
+			Idiomorph: morph,
+			fetch,
+			Date,
+			scrollTo: (_: number, to: number) => {
+				top = to;
+				scrolled();
+			}
+		});
+		window.document.write(withStyles(draw(query).page()));
+		window.dispatchEvent(new window.Event('resize'));
+		const event = () => {
+			const [now] = listens.filter((l) => !l.closed);
+			if (now === undefined) throw new Error('the page has no stream');
+			const data = now.render();
+			if (data === now.last) return;
+			now.last = data;
+			now.onmessage?.({ data });
+		};
+		const one = (selector: string) => {
+			const el = window.document.querySelector(selector);
+			if (!(el instanceof window.HTMLElement)) throw new Error(`the page has no ${selector}`);
+			return el;
+		};
+		const page = {
+			doc: window.document,
+			window,
+			posts,
+			one,
+			event,
+			click: (selector: string, detail = 1) => {
+				const el = one(selector);
+				el.focus();
+				el.dispatchEvent(
+					new window.MouseEvent('click', { bubbles: true, cancelable: true, detail })
+				);
+			},
+			// a press on a link that asks for another drawing, which the stream then brings
+			go: (selector: string) => {
+				page.click(selector);
+				event();
+			},
+			back: async () => {
+				const from = window.location.href;
+				window.history.back();
+				await vi.waitFor(() => {
+					expect(window.location.href).not.toBe(from);
+				});
+				event();
+			},
+			key: (key: string) =>
+				window.document.activeElement.dispatchEvent(
+					new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+				),
+			scroll: (to: number) => {
+				scroller.scrollTop = to;
+			},
+			grow: () => {
+				height += 500;
+			},
+			top: () => top,
+			address: () => window.location.search,
+			steps: () => window.history.length,
+			focused: () => window.document.activeElement.id,
+			session: () =>
+				window.document.getElementById('session')?.getAttribute('data-session-id') ?? null,
+			tab: () => window.document.querySelector('#tabs [aria-selected="true"]')?.id ?? null,
+			line: () => one('#session .tx-list a[aria-current="true"]').dataset.at,
+			follows: () => one('#follow-said').textContent.startsWith('Following'),
+			said: () => window.document.getElementById('fy-said')?.textContent,
+			close: () => window.happyDOM.close()
+		};
+		page.event();
+		return page;
+	};
+	const LINK = '#open [data-session="one"]';
+
+	it.each([
+		['the link back', 'link'],
+		['Back', 'back']
+	] as const)(
+		'comes back by %s to the tab as it was: its folds, its scroll, and the focus on the link that opened it',
+		async (_, by) => {
+			built();
+			for (let i = 0; i < 3; i++)
+				fileLogbook(root).write({
+					at: minutesAgo(30 - i),
+					feature: '1',
+					kind: 'checkRed',
+					report: `lint\nred ${String(i)}`,
+					round: i,
+					rounds: 3
+				});
+			const page = await open('?group=yours&feature=1&tab=entries');
+			const folds = () =>
+				[...page.doc.querySelectorAll('#open details[data-key]')].map((d) =>
+					d.hasAttribute('open')
+				);
+			const first = page.one('#open details[data-key]');
+			first.toggleAttribute('open', !first.hasAttribute('open'));
+			const were = folds();
+			page.scroll(700);
+			const steps = page.steps();
+			page.go(LINK);
+			expect(page.session()).toBe('one');
+			expect(page.address()).toBe('?group=yours&feature=1&tab=entries&session=one');
+			expect(page.steps()).toBe(steps + 1);
+			expect(page.focused()).toBe('session-name');
+			// from however many Sessions further
+			page.go('#session-after');
+			expect([page.session(), page.steps(), page.focused()]).toEqual([
+				'two',
+				steps + 1,
+				'session-name'
+			]);
+			page.scroll(100);
+
+			if (by === 'back') await page.back();
+			else {
+				page.click('#session-back');
+				await vi.waitFor(() => {
+					expect(page.address()).toBe('?group=yours&feature=1&tab=entries');
+				});
+				page.event();
+			}
+			expect([page.session(), page.tab(), page.top()]).toEqual([null, 'tab-entries', 700]);
+			expect(folds()).toEqual(were);
+			expect(page.doc.activeElement).toBe(page.one(LINK));
+			expect(page.steps()).toBe(steps + 1);
+			await page.close();
+		}
+	);
+
+	it('opens again at its address on the chosen line, and leads from there to the Feature’s first tab', async () => {
+		built();
+		const page = await open('?group=yours&feature=1&session=one&line=call-1');
+		expect([page.session(), page.line(), page.focused()]).toEqual([
+			'one',
+			'call-1',
+			'session-name'
+		]);
+		await vi.waitFor(() => {
+			expect(page.one('#tx-pane').textContent).toContain('a.ts');
+		});
+		// a line that is chosen is in the address, with no step for Back and no new drawing asked for
+		const steps = page.steps();
+		page.click('#session a[data-at="passage-2"]');
+		expect(page.address()).toBe('?group=yours&feature=1&session=one&line=passage-2');
+		expect(page.steps()).toBe(steps);
+		page.event();
+		expect(page.line()).toBe('passage-2');
+
+		page.go('#session-back');
+		expect([page.session(), page.tab(), page.address()]).toEqual([
+			null,
+			'tab-yours',
+			'?group=yours&feature=1'
+		]);
+		await page.close();
+	});
+
+	it('follows a running Session, pauses on a scroll up or a chosen line, and goes on with Follow', async () => {
+		running();
+		const page = await open('?group=building&feature=7&tab=summary&session=live');
+		expect([page.follows(), page.line(), page.top()]).toEqual([true, 'call-1', 4200]);
+		const grows = (text: string) => {
+			transcribe('live', [...FIRST, words('More'), words(text)]);
+			page.grow();
+			page.event();
+		};
+		grows('Now the report');
+		expect([page.line(), page.top()]).toEqual(['passage-3', 4700]);
+
+		page.scroll(1000);
+		expect(page.follows()).toBe(false);
+		const place = page.one('#session');
+		grows('And its tests');
+		expect([page.top(), page.one('#session')]).toEqual([1000, place]);
+		page.click('#follow');
+		expect([page.follows(), page.top()]).toEqual([true, 5200]);
+
+		page.click('#session a[data-at="passage-1"]');
+		expect(page.follows()).toBe(false);
+		grows('And the docs');
+		expect(page.line()).toBe('passage-1');
+		page.click('#follow');
+		// the address names no line any more
+		expect(page.address()).toBe('?group=building&feature=7&tab=summary&session=live');
+
+		ends('live', 'gave up');
+		page.event();
+		expect(page.said()).toBe('The Session ended: gave up.');
+		expect(page.one('#follow-bar').hidden).toBe(true);
+		expect(page.one('#session-head').textContent).toContain('gave up');
+		expect(wordsOf(page.doc.querySelector('.fy-stands'))).toBe('gave up');
+		await page.close();
+	});
+
+	it('stops the Build with a second press, and says why one was refused', async () => {
+		running();
+		const page = await open('?group=building&feature=7&session=live', { refuses: 'it ended' });
+		const stop = '#session [data-saction="stop"]';
+		page.click(stop);
+		expect([page.one(stop).textContent, page.posts]).toEqual(['Stop it?', []]);
+		// an event leaves the press waiting
+		transcribe('live', [...FIRST, words('More')]);
+		page.event();
+		expect(page.one(stop).textContent).toBe('Stop it?');
+		page.click(stop, 0);
+		await vi.waitFor(() => {
+			expect(page.one('#session [data-sresult]').textContent).toContain('it ended');
+		});
+		expect(page.posts).toEqual(['/fleet/stop?feature=7']);
+		await page.close();
+	});
+
+	it('keeps a pick that is not sent, for the way back', async () => {
+		built();
+		const issue: OpenIssue = {
+			text: 'Pick a cache size.',
+			fix: 'person',
+			choices: [
+				{ letter: 'A', label: 'Keep 1 MB', consequence: 'Slower.', recommended: true },
+				{ letter: 'B', label: 'Use 8 MB', consequence: 'More memory.', recommended: false }
+			],
+			question: 'comment:1',
+			replyUrl: 'https://github.com/o/app/pull/1#r1'
+		};
+		const why = 'its Review still asks for changes';
+		const steps: HandBackStep[] = [{ cause: 'review', issues: [0] }];
+		const handed = { why, cause: 'review' as const, steps, open: [issue] };
+		fileLogbook(root).write({
+			at: minutesAgo(5),
+			feature: '1',
+			kind: 'handed',
+			to: 'human',
+			...handed
+		});
+		status().happened({ kind: 'needs-info', feature: '1', ticket: null, ...handed });
+		const page = await open('?group=yours&feature=1', { more: { replies: true } });
+		page.click('form[data-reply] input[value="B"]');
+		expect(page.one('[data-send-all]').textContent).toBe('Send 1 reply');
+		page.go('#tab-entries');
+		page.go(LINK);
+		expect(page.session()).toBe('one');
+		await page.back();
+		page.go('#tab-yours');
+		const radio = page.one('form[data-reply] input[value="B"]');
+		expect(radio instanceof page.window.HTMLInputElement && radio.checked).toBe(true);
+		page.click('[data-send-all]');
+		await vi.waitFor(() => {
+			expect(page.posts).toEqual(['/features/1/reply?question=comment%3A1']);
+		});
+		await page.close();
+	});
+
+	it('moves in the Transcript with the arrows while the focus is there, and steps the list with j and k', async () => {
+		built();
+		const page = await open('?group=yours&feature=1&tab=map&session=one');
+		page.click('#session a[data-at="passage-1"]');
+		page.key('ArrowDown');
+		expect([page.line(), page.session()]).toEqual(['call-1', 'one']);
+		page.key('ArrowUp');
+		expect(page.line()).toBe('passage-1');
+		page.key('j');
+		expect(page.focused()).toBe('row-2');
+		await vi.waitFor(() => {
+			expect(page.address()).toBe('?group=yours&feature=2');
+		});
+		page.event();
+		expect([page.session(), page.focused()]).toEqual([null, 'row-2']);
+		await page.close();
+	});
+
+	it('keeps the Session open while another group is listed, and as the same element', async () => {
+		built();
+		const page = await open('?group=yours&feature=1&tab=map&session=one');
+		const place = page.one('#session');
+		page.go('#name-shelf');
+		expect(page.address()).toBe('?group=shelf&feature=1&tab=map&session=one');
+		expect(page.one('#session')).toBe(place);
+		page.go('#session-back');
+		expect([page.session(), page.tab()]).toEqual([null, 'tab-map']);
+		await page.close();
+	});
+
+	it('is a screen of its own on a phone, one Back from its Feature and two from the list', async () => {
+		built();
+		const page = await open('?group=yours', { width: 390 });
+		const screen = () => page.one('#factory').dataset.screen;
+		page.go('#row-1');
+		page.go('#tab-entries');
+		page.go(LINK);
+		expect([screen(), page.session(), page.top(), page.focused()]).toEqual([
+			'open',
+			'one',
+			0,
+			'session-name'
+		]);
+		await page.back();
+		expect([screen(), page.session(), page.tab()]).toEqual(['open', null, 'tab-entries']);
+		await page.back();
+		expect(screen()).toBe('list');
+		await page.close();
+
+		// one opened at its own address has both under it
+		const direct = await open('?group=yours&feature=1&tab=map&session=one', { width: 390 });
+		await direct.back();
+		expect([direct.session(), direct.tab()]).toEqual([null, 'tab-map']);
+		await direct.back();
+		expect(direct.one('#factory').dataset.screen).toBe('list');
+		await direct.close();
+	});
+
+	it.each([1440, 960, 390])(
+		'has nothing at %i px that scrolls the page sideways',
+		async (width) => {
+			running();
+			transcribe('live', [
+				...FIRST,
+				words('x'.repeat(400)),
+				reads('b', `src/${'y'.repeat(400)}.ts`)
+			]);
+			const page = await open('?group=building&feature=7&session=live', { width });
+			const style = (selector: string) => page.window.getComputedStyle(page.one(selector));
+			// one column, in which a word of any length breaks, and output scrolls in its own box
+			expect(style('#session .tx-view').display).toBe('block');
+			expect(style('#open').overflowWrap).toBe('anywhere');
+			expect([style('#open').minWidth, style('#session').minWidth]).toEqual(['0', '0']);
+			expect(style('#session .tx-pane').position).toBe('static');
+			expect(style('.fy-sbar').flexWrap).toBe('wrap');
+			await page.close();
+		}
+	);
+});
+
+describe('nightjar ui serving an open Session', () => {
+	it('serves it at its address and on its stream, and leads two tries compared back to it', async () => {
+		built();
+		spent('again', 20, 5);
+		transcribe('again', FIRST);
+		const ui = await startUi({ root, port: 0, env: {} });
+		try {
+			const base = `http://127.0.0.1:${String(ui.port)}`;
+			const page = await (await fetch(`${base}/factory?feature=1&tab=map&session=one`)).text();
+			expect(page).toContain('I am one');
+			const stream = await fetch(`${base}/factory/events?feature=1&tab=map&session=one`);
+			const reader = defined(stream.body, 'event stream')
+				.pipeThrough(new TextDecoderStream())
+				.getReader();
+			let text = '';
+			while (!text.endsWith('\n\n')) {
+				const { value, done } = await reader.read();
+				if (done) break;
+				text += value;
+			}
+			await reader.cancel();
+			expect(text).toContain('"session":{"head"');
+			const both = documentOf(
+				await (await fetch(`${base}/sessions/one?with=again&from=factory&feature=1&tab=map`)).text()
+			);
+			const crumb = both.querySelector('.trail a');
+			expect([wordsOf(crumb), crumb?.getAttribute('href')]).toEqual([
+				'Factory',
+				'/factory?feature=1&tab=map&session=one'
+			]);
+		} finally {
+			await ui.close();
+		}
+	});
+});

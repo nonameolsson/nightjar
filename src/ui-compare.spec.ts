@@ -81,6 +81,15 @@ describe('comparing Sessions on their page', () => {
 		expect(html).toContain('round 2, $1.25, 1m');
 	});
 
+	it('says in each link where the page it stands on is, for the way back there', () => {
+		const tries = triesOf(readEntries(ledgerPath(root)), session('try-1'));
+		const html = compareHtml('try-1', tries, 'from=factory&tab="map');
+		expect([...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual([
+			'/sessions/try-1?with=try-3&#38;from=factory&#38;tab=&#34;map',
+			'/sessions/try-1?with=try-2&#38;from=factory&#38;tab=&#34;map'
+		]);
+	});
+
 	it('is on the Session page under its header, and left out where there is no other try', () => {
 		const tries = triesOf(readEntries(ledgerPath(root)), session('try-1'));
 		const page = sessionPage(session('try-1'), NO_LINKS, { tries });

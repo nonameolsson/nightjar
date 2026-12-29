@@ -1,7 +1,7 @@
 // The factory, a page of `nightjar ui` beside today's (docs/adr/0072): every Feature as one window on the wall (a phone has the quiet groups as counts), what waits on the person in butter, and under it the list of one group beside the open Feature. It draws the wall, the list and the place src/ui-wall.ts worked out, and the open Feature, in tabs, from the drawer's parts and its Logbook page's, which src/ui.ts hands it with its reads. It wears Dusk 2 whichever look today's page has.
 import { browserScript, joinScripts, MORPH_SCRIPT, serverValues } from './browser-script.js';
 import { HANDBOOK_PATH, handbookHref } from './handbook/handbook.js';
-import { escape, html, joinHtml, scriptElement, type Html } from './html.js';
+import { escape, html, joinHtml, scriptElement, withSessions, type Html } from './html.js';
 import { PAGE_STYLE_LINK } from './stylesheet.js';
 import { CHANGELOG_PATH } from './ui-changelog.js';
 import { FEATURE_PATH } from './ui-feature.js';
@@ -12,8 +12,10 @@ import { EXTERNAL, safeUrl, UNTITLED, namedId, type Links } from './ui-links.js'
 import { repoOfItem } from './repo-line.js';
 import { clock, codeFirstFault, pullsRead, trackerFirstFault, trackerRead } from './ui-reads.js';
 import type { PullsView } from './ui-pulls.js';
+import { SESSION_ACTIONS_PART } from './ui-session-actions.js';
 import { SETTINGS_PATH } from './ui-settings.js';
 import type { TrackerLists } from './ui-tracker.js';
+import { TRANSCRIPT_SCRIPT } from './ui-transcript.js';
 import {
 	askQuery,
 	findIn,
@@ -34,6 +36,7 @@ import {
 	type WallWindow
 } from './ui-wall.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
+import { viewPatched } from './view-patch.js';
 import { ago, elapsed, two, type RunState } from './view-text.js';
 
 export const FACTORY_PATH = '/factory';
@@ -76,6 +79,28 @@ export interface OpenBook {
 	readonly draw: Readonly<Record<'summary' | 'map' | 'entries' | 'details', () => Html>>;
 }
 
+// A Session open in the Feature, drawn from its own page's parts (`drawFactory` in src/ui.ts)
+export interface OpenSession {
+	readonly id: string;
+	// a run is writing it now, so the page follows it
+	readonly live: boolean;
+	// it is this Feature's, with its Transcript on this machine; else `body` says what the page knows of the id
+	readonly found: boolean;
+	// how it stands, for the row that stays in sight: that it runs, or how it ended; empty where nothing says
+	readonly stands: string;
+	// the Feature's Sessions that started right before and right after it; null at each end
+	readonly before: string | null;
+	readonly after: string | null;
+	// Give the Go is offered on the Feature, in its first tab
+	readonly go: boolean;
+	// what stands in the Session's place; with `filled` false its head and its Transcript are left empty, as the stream brings them (`factorySessionEvents` in src/ui.ts)
+	readonly body: (filled: boolean) => Html;
+}
+
+// The attributes of a link that opens a Session in the Feature open at `ask`, at one of its lines or not. The tab and the part stay in the address, as the way back.
+const sessionHere = (ask: Partial<FactoryAsk>, session: string, line: string | null): Html =>
+	html`data-go data-session="${escape(session)}"${line === null ? html`` : html` data-line="${escape(line)}"`} href="${escape(`${FACTORY_PATH}${askQuery({ ...ask, session, line })}`)}"`;
+
 // Where a link to a place on the Logbook page (`#build-2`) leads from the Feature open at `ask`: the red check and each Build to Entries, To settle to Your move, and any other, a part, a round or a fix of the Review, to the Map
 export function placeHere(ask: Partial<FactoryAsk>, name: string): Html {
 	const to: Pick<FactoryAsk, 'tab' | 'part'> =
@@ -91,6 +116,8 @@ export interface FactoryShown {
 	readonly ask: FactoryAsk;
 	// a Feature's own parts; undefined for one the page holds no card of and no Logbook
 	readonly opened: (id: string) => OpenFeature | undefined;
+	// the Session the address names in its Feature, null where it names none; `back` is the query of the way back to the tabs, with no `?`
+	readonly session: (back: string) => OpenSession | null;
 	readonly links: Links;
 	readonly run: RunState;
 	// how many Slots are building
@@ -206,7 +233,13 @@ function groupHtml(group: WallGroup, place: Place, shown: FactoryShown): Html {
 		.slice(0, group.shown)
 		.map((w) => windowHtml(w, key, open, shown.links));
 	const holds = group.windows.slice(group.shown).some((w) => w.id !== '' && w.id === open);
-	const href = placeHref({ group: key, feature: open, tab: place.tab, part: place.part });
+	const href = placeHref({
+		group: key,
+		feature: open,
+		tab: place.tab,
+		part: place.part,
+		session: place.session?.id ?? null
+	});
 	// a search looks in every group, so none is the one listed
 	const listed = place.find === null && place.group.key === key;
 	return html`<div class="fy-group" role="group" aria-labelledby="group-${key}" data-group="${key}"${group.quiet ? html` data-quiet` : ''}><h2 id="group-${key}"><a id="name-${key}" data-go href="${href}"${current(listed)}>${escape(group.name)}${count === null ? html`` : html` <b>${count}</b>`}</a></h2>${count === null ? html`<p class="fy-note">${escape(missingWords(group, shown))}</p>` : html``}${windows.length === 0 ? html`` : html`<ul class="fy-windows">${joinHtml(windows)}</ul>`}${more > 0 ? html`<a class="fy-more" id="more-${key}" data-go href="${href}"${holds ? html` data-holds` : html``}>and ${more} more<span class="sr"> in ${escape(group.name)}${holds ? ', the open Feature among them' : ''}</span></a>` : html``}</div>`;
@@ -318,7 +351,7 @@ function sideHtml(shown: FactoryShown, place: Place): Html {
 		leftOut <= 0
 			? (skipped ?? html``)
 			: html`<p class="fy-empty">${leftOutHtml(`and ${String(leftOut)} more on the Tracker`, links)}</p>`;
-	return html`<div class="fy-side"><form class="fy-find" role="search" action="${FACTORY_PATH}"><label for="find">Find a Feature</label><input type="search" id="find" name="find" value="${escape(find ?? '')}" placeholder="Title or number" autocomplete="off" spellcheck="false">${kept('group', group.key)}${feature === null ? html`` : kept('feature', feature)}${place.tab === null ? html`` : kept('tab', place.tab)}</form><p class="fy-keys"><kbd>j</kbd> and <kbd>k</kbd>, or the arrow keys, step through the list.</p><section class="fy-list" id="list" tabindex="-1" aria-labelledby="list-name" data-group="${group.key}"><h2 id="list-name">${escape(name)}</h2>${body}${rest}</section></div>`;
+	return html`<div class="fy-side"><form class="fy-find" role="search" action="${FACTORY_PATH}"><label for="find">Find a Feature</label><input type="search" id="find" name="find" value="${escape(find ?? '')}" placeholder="Title or number" autocomplete="off" spellcheck="false">${kept('group', group.key)}${feature === null ? html`` : kept('feature', feature)}${place.tab === null ? html`` : kept('tab', place.tab)}${place.session === null ? html`` : kept('session', place.session.id)}</form><p class="fy-keys"><kbd>j</kbd> and <kbd>k</kbd>, or the arrow keys, step through the list.</p><section class="fy-list" id="list" tabindex="-1" aria-labelledby="list-name" data-group="${group.key}"><h2 id="list-name">${escape(name)}</h2>${body}${rest}</section></div>`;
 }
 
 // The open Feature's own pages: its issue on the Tracker and its pull request, each where it has one. Its Logbook is in the tabs under them.
@@ -420,7 +453,35 @@ function tabsHtml(tabs: readonly OpenTab[], open: OpenTab, place: Place, lacks: 
 				: html` <small>${t.count}<span class="sr"> ${t.count === 1 ? 'entry' : 'entries'}</span></small>`;
 		return html`<a role="tab" id="tab-${t.name}" data-tab="${t.name}" data-go href="${placeHref({ group: group.key, feature, tab: name, find })}" aria-selected="${on ? 'true' : 'false'}" tabindex="${on ? 0 : -1}"${on ? html` aria-controls="panel-${t.name}"` : html``}>${asks ? html`<i class="fy-asks" aria-hidden="true"></i>` : html``}<span data-text="${escape(t.label)}">${escape(t.label)}</span>${asks ? html` <small><span class="sr">: </span>asks you</small>` : html``}${count}</a>`;
 	};
-	return html`<div class="lb-body"><div class="lb-tabs" id="tabs" role="tablist" aria-label="The open Feature">${joinHtml(tabs.map(tab))}</div>${lacks}<div class="lb-panel" role="tabpanel" id="panel-${open.name}" aria-labelledby="tab-${open.name}" tabindex="0">${open.body()}</div></div>`;
+	const at = { group: group.key, feature, tab: place.tab, part: place.part, find };
+	const here = (part: Html) => withSessions(part, (id, line) => sessionHere(at, id, line));
+	const body = here(open.body());
+	const under = here(lacks);
+	return html`<div class="lb-body"><div class="lb-tabs" id="tabs" role="tablist" aria-label="The open Feature">${joinHtml(tabs.map(tab))}</div>${under}<div class="lb-panel" role="tabpanel" id="panel-${open.name}" aria-labelledby="tab-${open.name}" tabindex="0">${body}</div></div>`;
+}
+
+// The open Session, in the place of the tabs, under a row that stays in sight: the way back to the tab the address names, which is the one the person came from, and the Sessions before and after it. Where the Go is offered in another tab than that one, a link leads there too, as it is never given over a Session.
+function sessionHtml(
+	session: OpenSession,
+	tabs: readonly OpenTab[],
+	open: OpenTab,
+	place: Place,
+	filled: boolean
+): Html {
+	const { group, feature, find } = place;
+	const tab = { group: group.key, feature, tab: place.tab, part: place.part, find };
+	const first = tabs[0];
+	const go =
+		!session.go || first === undefined || first === open
+			? html``
+			: html`<a id="session-go" data-go href="${placeHref({ ...tab, tab: null, part: null })}">Give the Go in ${escape(first.label)}</a>`;
+	const beside = (id: string | null, key: 'before' | 'after', word: Html) =>
+		id === null
+			? html``
+			: html`<a id="session-${key}" ${sessionHere(tab, id, null)}>${word}<span class="sr">: the Session that started ${key} this one</span></a>`;
+	const stands =
+		session.stands === '' ? html`` : html`<span class="fy-stands">${escape(session.stands)}</span>`;
+	return html`<div class="fy-session"><nav class="fy-sbar" aria-label="The open Session"><a id="session-back" data-go href="${placeHref(tab)}">Back to ${escape(open.label)}</a>${go}${stands}<span class="fy-beside">${beside(session.before, 'before', html`Before`)}${beside(session.after, 'after', html`After`)}</span></nav><div id="session" data-session-id="${escape(session.id)}"${session.found ? html` data-found` : html``}${session.live ? html` data-live` : html``}>${session.body(filled)}</div></div>`;
 }
 
 // The pane of the open Feature. `said` is what a screen reader hears as it opens, `marks` what the script reads of it. Its first line is the script's: what the person just did (src/browser/factory.ts).
@@ -464,6 +525,7 @@ interface Place extends FactoryPlace {
 	readonly open: OpenTab | undefined;
 	readonly tab: FeatureTab | null;
 	readonly part: string | null;
+	readonly session: OpenSession | null;
 }
 function openAt(shown: FactoryShown, found: FactoryPlace): Place {
 	const { feature } = found;
@@ -477,20 +539,26 @@ function openAt(shown: FactoryShown, found: FactoryPlace): Place {
 		shown.ask.tab === null &&
 		shown.wall.groups.some((g) => g.key === 'yours' && g.lacks === 'unread');
 	const named = unread || open?.name === 'yours' ? undefined : open?.name;
+	const tab = named ?? null;
+	const part = named === 'entries' || named === 'map' ? shown.ask.part : null;
+	const { group, find } = found;
+	const back = askQuery({ group: group.key, feature, tab, part, find }).slice(1);
 	return {
 		...found,
 		window,
 		parts,
 		tabs,
 		open,
-		tab: named ?? null,
-		part: named === 'entries' || named === 'map' ? shown.ask.part : null
+		tab,
+		part,
+		// a Session of a Feature the page does not know has no tabs to go back to
+		session: open === undefined ? null : shown.session(back)
 	};
 }
 
 // The right of the page: the open Feature. One in Your move is headed by what it asks, any other by its title, and the heading, where it stands and its links stay over every tab.
-function openHtml(shown: FactoryShown, place: Place): Html {
-	const { feature, window, parts, tabs, open } = place;
+function openHtml(shown: FactoryShown, place: Place, filled: boolean): Html {
+	const { feature, window, parts, tabs, open, session } = place;
 	const { wall } = shown;
 	if (feature === null) {
 		if (place.group.key === 'yours' && wall.moves !== undefined)
@@ -540,7 +608,12 @@ function openHtml(shown: FactoryShown, place: Place): Html {
 		],
 		html` `
 	);
-	const book = open === undefined ? html`` : tabsHtml(tabs, open, place, parts?.lacks ?? html``);
+	const book =
+		open === undefined
+			? html``
+			: session === null
+				? tabsHtml(tabs, open, place, parts?.lacks ?? html``)
+				: sessionHtml(session, tabs, open, place, filled);
 	return paneHtml(
 		feature,
 		asked ?? titleHtml(window),
@@ -561,6 +634,7 @@ const addressOf = (place: Place | null, ask: FactoryAsk): Html =>
 						feature: place.feature,
 						tab: place.tab,
 						part: place.part,
+						session: place.session?.id ?? null,
 						find: place.find,
 						after: place.after
 					}
@@ -577,8 +651,8 @@ const backOf = ({ wall, links }: FactoryShown): string =>
 // That the page hears no more from `nightjar ui`, which only the page's script can tell: it shows the line, with the time it last heard, and each event brings it hidden again
 const LOST = html`<p class="fy-lost" id="fy-lost" hidden>This page lost <code>nightjar ui</code>, so it shows what it knew at <time></time>. Is it still running?</p>`;
 
-// What stands in the page's <main>, which each event of its stream brings again
-export function factoryMain(shown: FactoryShown): Html {
+// What stands in the page's <main>, which each event of its stream brings again. `filled`: with the open Session in its place, as the page itself has it; an event brings that apart.
+export function factoryMain(shown: FactoryShown, filled = false): Html {
 	const { wall, ask, run, building, tracker, now } = shown;
 	const last = tracker?.last ?? null;
 	const age =
@@ -593,14 +667,14 @@ export function factoryMain(shown: FactoryShown): Html {
 			: html`<div class="fy-groups">${joinHtml(wall.groups.map((g) => groupHtml(g, place, shown)))}</div><p class="fy-hint" aria-hidden="true">Press a window to open its Feature.</p>`;
 	// with no Feature at all there is nothing to list, but an address that names one is still answered
 	const listed = place !== null && !(wall.none && place.feature === null);
-	const work = listed ? html`${sideHtml(shown, place)}${openHtml(shown, place)}` : html``;
+	const work = listed ? html`${sideHtml(shown, place)}${openHtml(shown, place, filled)}` : html``;
 	const jump = listed ? html`<a class="fy-jump" href="#list">Go to the list</a>` : html``;
 	const how = html`<a class="fy-how" href="${escape(HOW_HREF)}">How this works</a>`;
 	return html`<div class="fy-head"><div><h1>${escape(headline(wall))}</h1>${LOST}<p class="fy-run">${escape(runWords(run, building))}</p>${age}<div class="fy-reads">${trackerRead(tracker)}${pullsRead(shown.code)}</div>${how}${jump}</div><i class="fy-bird"${run === 'watching' ? ' data-awake' : ''} aria-hidden="true"></i></div><section class="fy-wall" aria-label="The wall">${body}</section><div class="fy-work" id="work" data-moves="${wall.moves ?? 0}" data-at="${addressOf(place, ask)}" data-back="${escape(backOf(shown))}">${work}</div>`;
 }
 
 const FACTORY_SCRIPT = joinScripts(
-	serverValues({ two, ago, elapsed, clock, FEATURE_PATH, tabTitle, tabIcon }),
+	serverValues({ two, ago, elapsed, clock, FEATURE_PATH, tabTitle, tabIcon, viewPatched }),
 	browserScript('morph'),
 	// the copy button beside a command a step names
 	browserScript('shell'),
@@ -612,6 +686,11 @@ const FACTORY_SCRIPT = joinScripts(
 	// the Map of the open Feature and its motion, as the Logbook page runs them
 	browserScript('logbook'),
 	browserScript('map'),
+	// the open Session, as its own page runs it
+	TRANSCRIPT_SCRIPT,
+	browserScript('session'),
+	SESSION_ACTIONS_PART,
+	browserScript('factory-session'),
 	browserScript('factory')
 );
 
@@ -631,7 +710,7 @@ ${PAGE_STYLE_LINK}
 <a class="skip" href="#list">Skip to the list</a>
 <a class="skip" href="#open">Skip to the open Feature</a>
 <header class="fy-bar"><div class="fy-whose"><p class="fy-name">nightjar <span>factory</span></p><span class="fy-repo">${escape(repo)}</span></div><a class="fy-back" href="/">Today’s page</a><button type="button" class="fy-menu" popovertarget="fy-pages">Menu</button><nav class="fy-pages" id="fy-pages" aria-label="Pages" popover><ul>${PAGES}</ul></nav></header>
-<main id="factory" tabindex="-1" data-events="${FACTORY_EVENTS}">${factoryMain(shown)}</main>
+<main id="factory" tabindex="-1" data-events="${FACTORY_EVENTS}">${factoryMain(shown, true)}</main>
 <p class="sr" id="fy-said" role="status"></p>
 ${scriptElement(MORPH_SCRIPT)}
 ${scriptElement(FACTORY_SCRIPT)}

@@ -24,12 +24,13 @@ import {
 } from './ui-transcript.js';
 import { dollars, elapsed } from './view-text.js';
 
-// The other tries of this Session's work, newest first, each a link to the two side by side; nothing at all where it has none.
-export function compareHtml(session: string, tries: readonly Entry[]): Html | '' {
+// The other tries of this Session's work, newest first, each a link to the two side by side; nothing at all where it has none. `back` is what a link says of the page it stands on, for the way back there (`from=factory&tab=entries`).
+export function compareHtml(session: string, tries: readonly Entry[], back = ''): Html | '' {
 	if (tries.length === 0) return '';
+	const from = back === '' ? '' : escape(`&${back}`);
 	const items = tries.map((e) => {
 		const took = e.durationMs === undefined ? '' : html`, ${escape(elapsed(e.durationMs))}`;
-		return html`<li><a class="open" href="/sessions/${escape(session)}?with=${escape(e.session)}">${stampHtml(e.at)} <code>${escape(e.session)}</code></a> <small>${escape(e.outcome)}, ${escape(dollars(e.costUsd))}${took}</small></li>`;
+		return html`<li><a class="open" href="/sessions/${escape(session)}?with=${escape(e.session)}${from}">${stampHtml(e.at)} <code>${escape(e.session)}</code></a> <small>${escape(e.outcome)}, ${escape(dollars(e.costUsd))}${took}</small></li>`;
 	});
 	return html`<details class="tx-compare"><summary>Compare with…</summary><ul aria-label="Other tries of this Ticket">${items}</ul></details>`;
 }

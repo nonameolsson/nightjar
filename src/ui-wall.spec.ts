@@ -402,7 +402,11 @@ describe('the place an address opens', () => {
 			find: 'a & b "c"',
 			after: ['1', 'o/other#1']
 		} as const;
-		expect(ask(askQuery(wanted))).toEqual(wanted);
+		expect(ask(askQuery(wanted))).toEqual({ ...wanted, session: null });
+		expect(ask('feature=1&tab=map&session=s-1&line=call-3')).toMatchObject({ session: 's-1' });
+		expect(askQuery({ feature: '1', tab: 'map', session: 's-1', line: 'call-3', find: 'a' })).toBe(
+			'?feature=1&tab=map&session=s-1&line=call-3&find=a'
+		);
 		expect(ask('feature=1&tab=map&part=review-2-fix-1')).toMatchObject({
 			tab: 'map',
 			part: 'review-2-fix-1'

@@ -25,6 +25,7 @@ import {
 import { inView, linksFor, namedIn, NO_LINKS, type Links } from './ui-links.js';
 import { STYLE } from './ui-style.js';
 import { readUpcoming, type TrackerLists } from './ui-tracker.js';
+import { compareTrail } from './ui-trail.js';
 
 // the machine's own Claude login and its Pause never reach a page
 ownLogin();
@@ -126,6 +127,23 @@ describe('the view a link to a Logbook names', () => {
 			withFrom(NO_LINKS, 'today')
 		);
 		expect(page).toContain('data-events="/features/1/events?from=today"');
+	});
+});
+
+describe('the trail of two tries compared', () => {
+	const words = (links: Links) => {
+		const { words, hrefs } = trailOf(compareTrail(null, undefined, links, 'one'));
+		return words.map((word, i) => [word, hrefs[i]]);
+	};
+
+	it('starts at the page that is no view where the link named one, and at the view elsewhere', () => {
+		const back = { text: 'Factory', href: '/factory?session=one' };
+		expect(words({ ...NO_LINKS, back })).toEqual([
+			['Factory', '/factory?session=one'],
+			['Session', '/sessions/one'],
+			['Compare', undefined]
+		]);
+		expect(words(withFrom(NO_LINKS, 'today'))[0]).toEqual(['Today', '/#today']);
 	});
 });
 

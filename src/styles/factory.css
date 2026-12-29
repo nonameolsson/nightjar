@@ -160,6 +160,28 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 	.fy-open .lb-body .lb-builds > li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
 	.fy-open .lb-body .lb-builds .lb-end { flex-basis: 100%; }
 }
+/* a Session where the tabs were, under a row that stays at the window's top as its Transcript is read: the way back, how the Session stands, and the ones before and after it */
+.fy-sbar { align-items: center; background: var(--bg); border-bottom: 3px solid var(--rule); display: flex; flex-wrap: wrap; gap: 0 var(--space-4); position: sticky; top: 0; z-index: 2; }
+.fy-sbar a { align-items: center; display: inline-flex; font-weight: 600; min-height: 36px; }
+.fy-stands { color: var(--muted); font-size: var(--text-sm); }
+.fy-beside { display: flex; gap: var(--space-4); margin-inline-start: auto; }
+/* with the way back to the tabs in sight, the one to the list would be a second Back */
+.fy-open:has(> .fy-session) > .fy-tolist { display: none; }
+.fy-session #session { min-width: 0; padding-top: var(--space-3); }
+.fy-session #session header h2 { font-size: var(--text-xl); }
+.fy-session #session header h2:focus { outline: 0; }
+/* a line or a result that is gone to stands under that row, never behind it */
+.fy-session #session :is(li, a, h3, section) { scroll-margin-top: 64px; }
+/* the Session page's own spaces, not those of the drawer's sections and headings (drawer.css) */
+.fy-open#open #session section { margin-top: 0; }
+.fy-open#open #session :is(.tx-context, .tx-results) { margin-top: var(--space-4); }
+.fy-open#open #session .tx-timeline { margin-top: var(--space-4); }
+.fy-open#open #session .run.where { container: none; }
+/* one column at every width: a chosen line's detail stands under its line, as long as it is, and a long line of it wraps */
+.fy-open#open #session .tx-view { display: block; }
+.fy-open#open #session .tx-timeline { padding-inline: 0; }
+.fy-open#open #session .tx-pane { border: 0; border-inline-start: 3px solid var(--line-strong); margin: var(--space-1) 0 var(--space-3); max-height: none; overflow: visible; padding: var(--space-1) 0 var(--space-1) var(--space-3); position: static; }
+.fy-session #session .tx-pane pre { max-width: 100%; overflow-x: auto; }
 /* a step settled where it stands: the Feature page's checklist of Open issues, set in no further than its step, and a guarded change as its lines over Keep and Undo. A long line wraps, so the page never scrolls sideways, and a long change scrolls in its own box */
 .fy-open .lb-row { padding-inline: var(--space-3); }
 /* a field to write in, so its edge is Ink as the search's is, and the accent's while the person is in it, as on the Feature's page */
@@ -237,7 +259,7 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 	.fy-keys { display: none; }
 }
 @media (pointer: coarse) {
-	.fy-row, .fy-links a, .fy-open .lb-body .lb-tabs [role="tab"], .fy-rest a, .fy-open :is(.move, .fy-acts, .fy-did) :is(a.act, button.act, button.fact), .fy-find > input { min-height: 44px; }
+	.fy-row, .fy-links a, .fy-sbar a, .fy-session #session .sactions button.fact, .fy-open .tx-follow button, .fy-open .lb-body .lb-tabs [role="tab"], .fy-rest a, .fy-open :is(.move, .fy-acts, .fy-did) :is(a.act, button.act, button.fact), .fy-find > input { min-height: 44px; }
 	.fy-reads summary, .fy-open .next > summary { min-height: 44px; }
 	/* a short link in a line of the open Feature (its pull request, a Ticket's number, a waiting Ticket's too, the change itself, the thread under a question's Choices) takes a finger's height too; one in the words of a spec keeps its line */
 	.fy-open :is(.dfacts, .dline, .fy-did, .more, .tickets, .lb-via) a:any-link:not(.act), .fy-read a:any-link:not(.act, .endat, .md a) { align-items: center; display: inline-flex; margin-block: 0; min-height: 44px; min-width: 44px; padding-block: 0; }

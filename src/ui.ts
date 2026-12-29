@@ -179,7 +179,8 @@ import type {
 	WaitingOnYou,
 	WorkflowShown
 } from './status-shape.js';
-import { buildOfSession, featureStart, readStatus, statusPath } from './status.js';
+import { buildOfSession, buildsOf, featureStart, readStatus, statusPath } from './status.js';
+import { sessionsInOrder } from './session-order.js';
 import { DEFAULT_WINDOW, WINDOW_DAYS } from './measures-window.js';
 import {
 	measuresGlance,
@@ -268,7 +269,8 @@ import {
 	factoryPage,
 	placeHere,
 	type OpenBook,
-	type OpenFeature
+	type OpenFeature,
+	type OpenSession
 } from './ui-factory.js';
 import { clock, pullsRead, trackerRead } from './ui-reads.js';
 import { PAGE_STYLE_LINK, PAGE_STYLE_PATH } from './stylesheet.js';
@@ -574,6 +576,8 @@ interface FleetOptions {
 	readonly linksOf?: (root: string) => Links;
 	// the pull requests of another repo the run builds in, as the last read of its Code host left them; left out, or undefined, its Features read Merged from nothing and stand by their Logbook alone
 	readonly pullsOf?: (root: string, name: string) => PullsView | undefined;
+	// the environment whose secrets a Session's Transcript hides; left out, this process's own
+	readonly env?: Env;
 }
 
 // The Queue, Waiting on you and the Shelf as the page shows them: the Tracker's last read when there is one, else what a running Nightjar wrote to status.json (which has no Shelf).
@@ -5307,7 +5311,75 @@ function repoElsewhere(
 	};
 }
 
-// The factory (src/ui-factory.ts), drawn from the reads the panels are drawn from: its whole page, and its <main> alone, which its event stream sends. `ask` is what its address asks to list, open and find. `opens`: the page reads a Feature's spec and Tickets from the Tracker.
+// The Session `id` in the first of `roots` that has its Transcript; null where none has. A Session id is the run's own and names one Session wherever it ran.
+function findSession(
+	roots: readonly string[],
+	id: string,
+	cursor: FollowCursor | null,
+	alive: (pid: number) => boolean
+): { readonly at: string; readonly followed: Followed } | null {
+	for (const at of new Set(roots)) {
+		const followed = followSession(at, id, cursor, alive);
+		if (followed !== null) return { at, followed };
+	}
+	return null;
+}
+
+// Where a Session sits: which Build of its Feature, in which repo, read from the .factory/ that holds it as the Fleet reads the Builds, on each drawing so a Build that began shows at once.
+function standsIn(
+	at: string,
+	followed: Followed,
+	home: string,
+	code: PullsView | undefined,
+	{ repos, now, alive = pidAlive, limits }: Pick<FleetOptions, 'repos' | 'now' | 'alive' | 'limits'>
+): SessionWhere {
+	const slot =
+		followed.state === 'going'
+			? (buildOfSession(readStatus(statusPath(at)), followed.session.id) ?? null)
+			: null;
+	const where = sessionWhere({
+		session: followed.session,
+		entries: readEntries(ledgerPath(at)),
+		builds: () => readBuilds(at, readFactory(at, { alive, now: () => now }), {}),
+		book: (feature) => fileLogbook(at).read(feature) ?? [],
+		slot,
+		repo: repos.find((r) => r.root === at)?.name ?? lastRepo(ledgerPath(at)),
+		home: at === home,
+		wroteAt: slot === null ? null : transcriptWrote(at, followed.session.id),
+		readAt: now.toISOString(),
+		...(limits === undefined ? {} : { stuckMs: limits.stuckMs })
+	});
+	// the draft's facts, as the Code host's last read of the Home repo has them, as its Logbook page reads them
+	const read =
+		at === home && where.pullUrl !== null
+			? code?.cache?.open.find((p) => p.url === where.pullUrl)
+			: undefined;
+	return read === undefined ? where : { ...where, pullFacts: marksOf(read) };
+}
+
+// The Feature's Logbook, which the results tab reads for the Session's work; empty for a Session that works on no Feature.
+const bookOfSession = (at: string, where: SessionWhere): readonly LogbookEntry[] =>
+	where.feature === null ? [] : (fileLogbook(at).read(where.feature) ?? []);
+
+// The Fleet's actions on the Session's Build, on the Builds its line offers them on: none for a Session of no Feature or no Build, or of a repo the Fleet does not list.
+function actionsOnSession(
+	at: string,
+	where: SessionWhere,
+	repos: readonly FleetRepo[],
+	goes: ReadonlySet<string>
+): FleetAction[] {
+	if (where.feature === null || where.build === null) return [];
+	const repo = repos.find((r) => r.root === at);
+	return repo === undefined ? [] : buildActions(where.feature, where.build, repo, repos, goes);
+}
+
+// The Sessions of the Feature `id` recorded at `at`, in the order they started, those a run has going now included
+function sessionsAt(at: string, id: string): readonly string[] {
+	const status = readStatus(statusPath(at));
+	return sessionsInOrder(readEntries(ledgerPath(at)), status === null ? [] : buildsOf(status), id);
+}
+
+// The factory (src/ui-factory.ts), drawn from the reads the panels are drawn from: its whole page, its <main> alone, which its event stream sends, and the Session its address names (`session`), as the stream brings it into the place <main> leaves for it (`factorySessionEvents`); null where it names none, or one that is not to be read there. `ask` is what its address asks to list, open and find. `opens`: the page reads a Feature's spec and Tickets from the Tracker. `cursor` is where a stream's follower of that Session is.
 export function drawFactory(
 	root: string,
 	view: FactoryView,
@@ -5316,8 +5388,13 @@ export function drawFactory(
 	opens: boolean,
 	code: PullsView | undefined,
 	fleet: FleetOptions,
-	ask: FactoryAsk
-): { readonly page: () => string; readonly main: () => string } {
+	ask: FactoryAsk,
+	cursor: FollowCursor | null = null
+): {
+	readonly page: () => string;
+	readonly main: () => string;
+	readonly session: () => { readonly update: SessionUpdate; readonly cursor: FollowCursor } | null;
+} {
 	const { lists, all, repos, goes, links } = drawnFrom(
 		root,
 		view,
@@ -5421,8 +5498,91 @@ export function drawFactory(
 				}
 			: undefined;
 	};
+	// The Session `id` in the open Feature, read where that Feature is built, else wherever it ran. `back` is the address the way back to the tabs leads to, which two tries compared keep.
+	const readSession = (feature: string, id: string) => {
+		const own = bookAt(feature)?.root;
+		const roots = [...(own === undefined ? [] : [own]), root, ...fleet.repos.map((r) => r.root)];
+		const found = findSession(roots, id, cursor, fleet.alive ?? pidAlive);
+		const order = own === undefined ? [] : sessionsAt(own, feature);
+		const nth = order.indexOf(id);
+		const beside = {
+			id,
+			before: nth === -1 ? null : (order[nth - 1] ?? null),
+			after: nth === -1 ? null : (order[nth + 1] ?? null)
+		};
+		const none = (heading: Html, words: Html) => ({
+			update: null,
+			drawn: (): OpenSession => ({
+				...beside,
+				live: false,
+				found: false,
+				stands: '',
+				go: false,
+				body: () => html`<header>${heading}</header><p class="empty">${words}</p>`
+			})
+		});
+		if (found === null)
+			return none(sessionHeading(id, html`Session not found`), html`${NO_SESSION_TEXT}`);
+		const { at, followed } = found;
+		const where = standsIn(at, followed, root, code, fleet);
+		if (where.feature !== feature) {
+			// a Session read under another Feature would say of this one what is not its own
+			const words =
+				where.feature === null
+					? html`It worked on no Feature. <a class="open" href="${sessionHref(id)}">Open it on its own page</a>`
+					: html`It worked on ${escape(namedId(where.feature, links))}, not on this Feature. <a class="open" data-go href="${FACTORY_PATH}${escape(askQuery({ feature: where.feature, session: id }))}">Open it in ${escape(namedId(where.feature, links))}</a>`;
+			return none(sessionHeading(id), words);
+		}
+		const live = followed.state === 'going';
+		const env = fleet.env ?? process.env;
+		const offered = fleet.actions === true ? actionsOnSession(at, where, repos, goes) : undefined;
+		const session = sessionShown(
+			followed.session,
+			at === root ? given : (fleet.linksOf?.(at) ?? linksFor(at, null)),
+			{
+				live,
+				passages: { env, check: checkCommands(at) },
+				where,
+				book: bookOfSession(at, where),
+				// the Go is given beside the questions it depends on, never over a Session
+				...(offered === undefined ? {} : { actions: offered.filter((a) => a !== 'giveGo') })
+			}
+		);
+		const head = sessionHeadPart(session, sessionHeading(id));
+		const view = sessionView(session, 'under');
+		return {
+			update: { update: { head, view, done: !live }, cursor: followed.cursor },
+			drawn: (back: string): OpenSession => {
+				const copy = copyCommandForSession(at, followed.session, env);
+				const tries = triesOf(readEntries(ledgerPath(at)), followed.session);
+				const lead = html`${offered === undefined ? '' : SESSION_ACTION_RESULT}${copy === null ? '' : resumeHtml(copy)}${compareHtml(id, tries, `from=factory&${back}`)}`;
+				const last = followed.session.runs.at(-1);
+				return {
+					...beside,
+					live,
+					found: true,
+					stands: live ? 'running' : last === undefined ? '' : outcomeText(last),
+					go: offered?.includes('giveGo') === true || links.canGo?.(feature) === true,
+					body: (filled) =>
+						html`<div id="session-head">${filled ? head : ''}</div>${lead}<div id="session-view"${live ? ' class="live"' : ''}>${filled ? view : ''}</div>${live ? FOLLOW_BAR : ''}`
+				};
+			}
+		};
+	};
+	// one drawing reads the Session once, whichever of its parts is asked for
+	let session: ReturnType<typeof readSession> | undefined;
+	// whether <main> has a place for it: a Feature the page does not know has none
+	let hasPlace = false;
+	const sessionAt = () =>
+		ask.feature === null || ask.session === null
+			? null
+			: (session ??= readSession(ask.feature, ask.session));
 	const shown = {
 		wall,
+		session: (back: string) => {
+			hasPlace = true;
+			return sessionAt()?.drawn(back) ?? null;
+		},
 		// a Go taken back settles nothing, whatever an address from before it says
 		ask: { ...ask, after: ask.after.filter((id) => fleet.given?.has(id) === true) },
 		opened: open,
@@ -5435,7 +5595,9 @@ export function drawFactory(
 	};
 	return {
 		page: () => factoryPage(home, APP_HEAD, shown),
-		main: () => factoryMain(shown)
+		main: () => factoryMain(shown),
+		// asked for after `main`, which has the place it goes into
+		session: () => (hasPlace ? (sessionAt()?.update ?? null) : null)
 	};
 }
 
@@ -6181,16 +6343,11 @@ export function sessionShown(
 type SessionShown = ReturnType<typeof sessionShown>;
 
 // The head alone, what `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, the Fleet's actions offered on its Build, the latest red Result, the line counting its failed Tool calls by class, the ledger's lines for it, and where it sits (its repo and branches, which Build and try it is, its model, and the links on from it). A fact `where` lacks is left out.
-export function sessionHeadPart({
-	session,
-	links,
-	live,
-	where,
-	env,
-	actions = [],
-	results,
-	found
-}: SessionShown): Html {
+export function sessionHeadPart(
+	{ session, links, live, where, env, actions = [], results, found }: SessionShown,
+	// the heading, which a page that shows more than the Session draws as one of its own (`sessionHeading`)
+	heading: Html = html`<h1>Session <span>${escape(session.id)}</span></h1>`
+): Html {
 	let runs: Html;
 	const last = session.runs.length - 1;
 	const hide = secretHider(env);
@@ -6218,8 +6375,12 @@ export function sessionHeadPart({
 	const act = feature === null ? '' : sessionActionsHtml(feature, actions, where?.review === true);
 	// the Fleet's actions stand on the heading's line, at its end, as the page's one move
 	// the id is in the heading, so a list of the page's headings says which Session it is
-	return html`<header><h1>Session <span>${escape(session.id)}</span></h1>${state}${act}</header>${verdictHtml(results)}${failuresLine(found)}${runs}${sits}`;
+	return html`<header>${heading}${state}${act}</header>${verdictHtml(results)}${failuresLine(found)}${runs}${sits}`;
 }
+
+// A Session's heading inside another page, which takes the focus as the Session opens
+const sessionHeading = (id: string, words = html`Session`): Html =>
+	html`<h2 id="session-name" tabindex="-1">${words} <span>${escape(id)}</span></h2>`;
 
 // Where the selected line's detail stands: beside the Transcript, as on the Session page, or under the line it belongs to, on a page too narrow for a second pane
 export type LineDetail = 'beside' | 'under';
@@ -6438,7 +6599,7 @@ export function sessionUpdate(
 ): SessionUpdate {
 	if (followed === null) {
 		return {
-			head: '<header><h1>Session not found</h1></header><p class="empty">There is no Transcript for this Session on this machine.</p>',
+			head: html`<header><h1>Session not found</h1></header><p class="empty">${NO_SESSION_TEXT}</p>`,
 			view: '',
 			done: true
 		};
@@ -6472,7 +6633,43 @@ export function sessionChanges(): (update: SessionUpdate) => SessionEvent | null
 	};
 }
 
-// A Session id with no Transcript on this machine
+// What a Session open in the factory brings: the page's <main> when that changed, else null, and what changed of the Session, else null
+interface FactoryEvent {
+	readonly main: string | null;
+	readonly session: SessionEvent | null;
+}
+
+// The events of one stream of the factory whose address names a Session: `draw` draws the page as it stands now, from where the stream's follower of the Session is. The page comes with the Session's place in it empty, and the Session as on its own page: whole in the first event, then what changed, and nothing more once it ended. Each is the event before it again while nothing changed, which `listen` does not send.
+export function factorySessionEvents(
+	draw: (cursor: FollowCursor | null) => ReturnType<typeof drawFactory>
+): () => string {
+	let changes = sessionChanges();
+	let cursor: FollowCursor | null = null;
+	let isOver = false;
+	let main = '';
+	let previous = '';
+	return () => {
+		const drawn = draw(cursor);
+		const now = drawn.main();
+		const read = drawn.session();
+		const goesOn = read?.update.done === false;
+		// a Transcript that went, or a fix round that took an ended Session up again, starts the Session's place in the page anew, so it comes whole
+		if (read === null || (isOver && goesOn)) changes = sessionChanges();
+		const session = read === null || (isOver && !goesOn) ? null : changes(read.update);
+		cursor = read?.cursor ?? null;
+		isOver = read?.update.done === true;
+		if (now !== main || session !== null) {
+			const event: FactoryEvent = { main: now === main ? null : now, session };
+			previous = JSON.stringify(event);
+			main = now;
+		}
+		return previous;
+	};
+}
+
+// What every page says of a Session id with no Transcript here
+const NO_SESSION_TEXT = 'There is no Transcript for this Session on this machine.';
+
 // An address the page serves nothing at: what happened, and the way back, in the page's own frame
 export function noSuchPage(
 	path: string,
@@ -6495,7 +6692,7 @@ export function noSessionPage(
 ): Html {
 	return sessionShell(
 		'nightjar: no such Session',
-		html`<header><h1>Session not found</h1> <span>${escape(id)}</span></header><p class="empty">There is no Transcript for this Session on this machine.</p>`,
+		html`<header><h1>Session not found</h1> <span>${escape(id)}</span></header><p class="empty">${NO_SESSION_TEXT}</p>`,
 		links,
 		[],
 		counts
@@ -7537,6 +7734,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	);
 	const changes = changeReader(o.root, clockNow);
 	const fleetOptions = (): FleetOptions => ({
+		env: o.env ?? process.env,
 		replies: canPost,
 		changes,
 		repos: o.repos?.() ?? [],
@@ -7599,7 +7797,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	const featureGo = (feature: string): boolean =>
 		o.signals !== undefined && fleetRead().goes.has(feature);
 	const panelsNow = (tabOpen: boolean) => drawNow(tabOpen).panels;
-	const drawFactoryNow = (ask: FactoryAsk) =>
+	const drawFactoryNow = (ask: FactoryAsk, cursor: FollowCursor | null = null) =>
 		drawFactory(
 			o.root,
 			factoryNow(),
@@ -7608,7 +7806,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			o.feature !== undefined,
 			pullsNow(),
 			fleetOptions(),
-			ask
+			ask,
+			cursor
 		);
 	// what the sidebar of a page that draws no panels counts, as of its request, from the reads the panels are drawn from
 	const sideNow = (): SideCounts =>
@@ -7720,41 +7919,20 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	const linksAt = (at: string) => (at === o.root ? linksFor(o.root, origin) : linksOf(at));
 	// whether the run's process is alive, which a followed Session asks; the machine's own answer unless a spec passes one
 	const pidIsAlive = o.alive ?? pidAlive;
-	// Where a Session sits: which Build of its Feature, in which repo, read from the .factory/ that holds it as the Fleet reads the Builds, on each drawing so a Build that began shows at once.
-	const whereOf = (at: string, followed: Followed): SessionWhere => {
-		const slot =
-			followed.state === 'going'
-				? (buildOfSession(readStatus(statusPath(at)), followed.session.id) ?? null)
-				: null;
-		const where = sessionWhere({
-			session: followed.session,
-			entries: readEntries(ledgerPath(at)),
-			builds: () => readBuilds(at, factoryAt(at), {}),
-			book: (feature) => fileLogbook(at).read(feature) ?? [],
-			slot,
-			repo: o.repos?.().find((r) => r.root === at)?.name ?? lastRepo(ledgerPath(at)),
-			home: at === o.root,
-			wroteAt: slot === null ? null : transcriptWrote(at, followed.session.id),
-			readAt: (o.now?.() ?? new Date()).toISOString(),
-			...(o.limits === undefined ? {} : { stuckMs: o.limits().stuckMs })
+	const whereOf = (at: string, followed: Followed): SessionWhere =>
+		standsIn(at, followed, o.root, pullsNow(), {
+			repos: o.repos?.() ?? [],
+			now: o.now?.() ?? new Date(),
+			alive: pidIsAlive,
+			...(o.limits === undefined ? {} : { limits: o.limits() })
 		});
-		// the draft's facts, as the Code host's last read of the Home repo has them, as its Logbook page reads them
-		const read =
-			at === o.root && where.pullUrl !== null
-				? pullsNow().cache?.open.find((p) => p.url === where.pullUrl)
-				: undefined;
-		return read === undefined ? where : { ...where, pullFacts: marksOf(read) };
-	};
-	// The Feature's Logbook, which the results tab reads for the Session's work; empty for a Session that works on no Feature.
-	const bookOf = (at: string, where: SessionWhere): readonly LogbookEntry[] =>
-		where.feature === null ? [] : (fileLogbook(at).read(where.feature) ?? []);
-	// The Fleet's actions on the Session's Build, read from the Fleet as it is drawn now, on the Builds its line offers them on: undefined where the page writes nothing to the Tracker, as the Fleet then offers none; none for a Session of no Feature or no Build, or of a repo the Fleet does not list.
+	// The Fleet's actions on the Session's Build, read from the Fleet as it is drawn now: undefined where the page writes nothing to the Tracker, as the Fleet then offers none.
 	const sessionActions = (at: string, where: SessionWhere): FleetAction[] | undefined => {
 		if (o.signals === undefined) return undefined;
+		// a Session of no Feature or no Build has none, with no read of the Fleet
 		if (where.feature === null || where.build === null) return [];
 		const { repos, goes } = fleetRead();
-		const repo = repos.find((r) => r.root === at);
-		return repo === undefined ? [] : buildActions(where.feature, where.build, repo, repos, goes);
+		return actionsOnSession(at, where, repos, goes);
 	};
 	const streamSession = (
 		req: IncomingMessage,
@@ -7779,7 +7957,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				fromView(linksAt(at), from),
 				passages,
 				where,
-				where === null ? [] : bookOf(at, where),
+				where === null ? [] : bookOfSession(at, where),
 				where === null ? [] : (sessionActions(at, where) ?? [])
 			);
 			if (followed !== null) cursor = followed.cursor;
@@ -8309,9 +8487,17 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			listen(streamTo(req, res), tabOpen ? '/#measures' : '/', () => panelsNow(tabOpen));
 		} else if (pathOf(req.url) === FACTORY_EVENTS) {
 			const ask = factoryAsk(searchOf(req.url));
-			listen(streamTo(req, res), `${FACTORY_PATH}${askQuery(ask)}`, () =>
-				drawFactoryNow(ask).main()
-			);
+			const key = `${FACTORY_PATH}${askQuery(ask)}`;
+			if (ask.feature === null || ask.session === null)
+				listen(streamTo(req, res), key, () => drawFactoryNow(ask).main());
+			// what an event brings of a Session is told from what this stream sent before, so its key is its own
+			else
+				listen(
+					streamTo(req, res),
+					`${key}#${String(followers++)}`,
+					factorySessionEvents((cursor) => drawFactoryNow(ask, cursor)),
+					{ json: true }
+				);
 		} else if (pathOf(req.url) === FACTORY_PATH) {
 			const page =
 				req.method === 'HEAD' ? '' : drawFactoryNow(factoryAsk(searchOf(req.url))).page();
@@ -8557,15 +8743,14 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				return;
 			}
 			// a Session of the Home repo, else of another repo the run builds in, whose Logbook links to it; a Session id is the run's own and names one Session wherever it ran
-			let at = o.root;
-			let followed = followSession(o.root, id, null, pidIsAlive);
-			for (const r of followed === null ? (o.repos?.() ?? []) : []) {
-				if (r.root === o.root) continue;
-				followed = followSession(r.root, id, null, pidIsAlive);
-				if (followed === null) continue;
-				at = r.root;
-				break;
-			}
+			const found = findSession(
+				[o.root, ...(o.repos?.() ?? []).map((r) => r.root)],
+				id,
+				null,
+				pidIsAlive
+			);
+			const at = found?.at ?? o.root;
+			const followed = found?.followed ?? null;
 			// `?from=<view>`: the view the link was in, where the page's trail starts, and which its link to the Logbook keeps
 			const from = viewOf(searchOf(req.url).get('from'));
 			// one line's pane detail, which the page's script asks for when the line is selected
@@ -8595,7 +8780,19 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				else streamSession(req, res, id, at, from);
 				return;
 			}
-			const links = fromView(linksAt(at), from);
+			// `?from=factory` on two tries compared: the way back is the Session open there, as the rest of the address says
+			const inFactory = factoryAsk(searchOf(req.url));
+			const links: Links = {
+				...fromView(linksAt(at), from),
+				...(searchOf(req.url).get('from') === 'factory' && inFactory.feature !== null
+					? {
+							back: {
+								text: 'Factory',
+								href: `${FACTORY_PATH}${askQuery({ ...inFactory, session: id })}`
+							}
+						}
+					: {})
+			};
 			// the sidebar is the Home repo's, whichever repo the Session ran in
 			const counts = sideNow();
 			const live = followed?.state === 'going';
@@ -8643,7 +8840,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 								copy: copyCommandForSession(at, followed.session),
 								passages: passagesOptions(at),
 								where,
-								book: bookOf(at, where),
+								book: bookOfSession(at, where),
 								tries: triesOf(readEntries(ledgerPath(at)), followed.session),
 								counts,
 								...(featureTitle === undefined ? {} : { title: featureTitle }),

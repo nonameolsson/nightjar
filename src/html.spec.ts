@@ -9,6 +9,7 @@ import {
 	splitHtml,
 	styleElement,
 	withPlaces,
+	withSessions,
 	type Html
 } from './html.js';
 import { withTokens } from './stylesheet.js';
@@ -88,6 +89,17 @@ describe('withPlaces', () => {
 		const whole = html`<a class="x" href="#build-2">2</a><a href="/docs#a">d</a>${escape(' href="#b"')}`;
 		expect(withPlaces(whole, (name) => html`href="/f?part=${escape(name)}" data-go`)).toBe(
 			'<a class="x" href="/f?part=build-2" data-go>2</a><a href="/docs#a">d</a> href=&#34;#b&#34;'
+		);
+	});
+});
+
+describe('withSessions', () => {
+	it('leads each link to a Session elsewhere, at its line, and leaves two tries compared and text', () => {
+		const whole = html`<a class="x" href="/sessions/s-1?from=fleet#call-3">1</a><a href="/sessions/s_2">2</a><a href="/sessions/s-1?with=s_2">3</a>${escape(' href="/sessions/s-1"')}`;
+		const to = (id: string, line: string | null) =>
+			html`data-to="${escape(`${id} ${line ?? '-'}`)}"`;
+		expect(withSessions(whole, to)).toBe(
+			'<a class="x" data-to="s-1 call-3">1</a><a data-to="s_2 -">2</a><a href="/sessions/s-1?with=s_2">3</a> href=&#34;/sessions/s-1&#34;'
 		);
 	});
 });
