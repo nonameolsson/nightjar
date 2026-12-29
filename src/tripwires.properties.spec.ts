@@ -49,8 +49,11 @@ const regex = fc
 // Text with no guarded pattern, for the places a line's reader does not leave out
 const unguarded = soup.map((s) => GUARDED_PATTERNS.reduce((t, p) => t.replaceAll(p, ' '), s));
 
+const quotingComment = literal.map((l) => `/* ${l.replaceAll('*/', '* /')} */`);
+
 // A statement that skips and quiets nothing as code, whatever its quotes hold
 const harmless = fc.oneof(
+	quotingComment,
 	literal.map((l) => `const a = ${l};`),
 	literal.map((l) => `log(${l});`),
 	fc.tuple(literal, literal).map(([a, b]) => `list = [${a}, ${b}];`),
@@ -94,8 +97,15 @@ const part = fc.oneof(
 		.constantFrom('', '<Row>', '<[string, number]>', '<Map<string, Row>>')
 		.chain((generic) => call.map((c) => `.each${generic}${c}`))
 );
+const grouped = name.chain((n) =>
+	fc.constantFrom(`(${n} as any)`, `(ok ? ${n} : queue)`, `((${n}))`, `(a < b ? queue : ${n})`)
+);
 const chain = fc
-	.tuple(name, fc.array(part, { maxLength: 4 }), fc.constantFrom('.skip(', '.only(', '?.skip('))
+	.tuple(
+		fc.oneof(name, grouped),
+		fc.array(part, { maxLength: 4 }),
+		fc.constantFrom('.skip(', '.only(', '?.skip(')
+	)
 	.map(([head, parts, end]) => `${head}${parts.join('')}${end}`);
 
 // A name that is not a test function's, the ones that end or start like one among them
@@ -116,8 +126,9 @@ describe('a guarded pattern', () => {
 		);
 	});
 
-	it('trips on nothing that stands only inside quotes, comments of quotes and regexes aside', async () => {
+	it('trips on nothing that stands only inside quotes, those in a comment too, regexes aside', async () => {
 		const quoting = fc.oneof(
+			quotingComment,
 			literal.map((l) => `const a = ${l};`),
 			literal.map((l) => `text: ${l},`),
 			literal.map((l) => `log(1, ${l});`),

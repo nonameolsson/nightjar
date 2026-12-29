@@ -43,7 +43,54 @@ describe('a quote in a regex literal', () => {
 	);
 });
 
+describe('a quote in a block comment', () => {
+	it.each([
+		'/** Counts `eslint-disable` lines. */',
+		"/* it's what '@ts-ignore' does */ run();",
+		'/* "it.skip(1)" */ const a = 1;'
+	])('leaves out the text it pairs around: %s', (text) => {
+		expect(inTest(text)).toBeUndefined();
+		expect(inCode(text)).toBeUndefined();
+	});
+
+	it.each([
+		'/* eslint-disable no-console -- the "old" one */',
+		"/* 'a' */ run(); // eslint-disable-line -- it's 'b'",
+		"/* a lone ' */ run('a'); /* eslint-disable */ // '"
+	])('hides nothing outside the pair: %s', (text) => {
+		expect(inTest(text)).toBe('eslint-disable');
+	});
+});
+
 describe('.skip( and .only( outside a test file', () => {
+	it.each([
+		"(it as any).skip('x')",
+		"(ok ? it : test).skip('x')",
+		"(a < b ? it : queue).skip('x')",
+		"((it) as any).skip('x')",
+		"(<any>it).skip('x')",
+		"(it.each(rows) as any)('a').skip('x')",
+		"if (ok) (it as any).skip('x')",
+		"return (it as any).skip('x')",
+		"const run = (it as any).skip('x')",
+		"it!.skip('x')",
+		"(it as any)!.skip('x')"
+	])('count on brackets that group a test function: %s', (text) => {
+		expect(inCode(text)).toBe('.skip(');
+	});
+
+	it.each([
+		'queue(it).skip(1);',
+		'(await queue(it)).skip(1);',
+		'queue<Row>(it).skip(1);',
+		'Array.of(it).skip(1);',
+		'queue?.(it).skip(1);',
+		'(ok ? queue : other).skip(1);',
+		'rows.map((it) => queue.skip(it));'
+	])('do not count on a call that is handed one: %s', (text) => {
+		expect(inCode(text)).toBeUndefined();
+	});
+
 	it.each([
 		"] as const).skip('x')",
 		"] satisfies Row[]).skip('x')",
@@ -98,7 +145,7 @@ function inWorker(line: string): Promise<unknown> {
 describe('a very long line', () => {
 	it.each([
 		...["'", '"', '`', '/*', '/', '(', 'it[', 'it(', ' ', '\\', "'a", 'it.a', '= /', ') /', '<'],
-		...['q.skip(', 'q<']
+		...['q.skip(', 'q<', '(it<', "/*'*/", "/*'a"]
 	])('of %j is read in time', { timeout: LONG_MS }, async (piece) => {
 		const long = piece.repeat(Math.ceil(20_000 / piece.length));
 		expect(await inWorker(`${long} // eslint-disable`)).toBe('eslint-disable');

@@ -21,22 +21,30 @@ const PATTERNS: readonly {
 // The guarded patterns, in the words the draft and the docs name them.
 export const GUARDED_PATTERNS: readonly string[] = PATTERNS.map((p) => p.pattern);
 
-// Where a `/` starts a regex literal rather than divides: at the line's start, after punctuation or a keyword a value follows, or after a `)` or an operator when it is spaced as no division is (`if (ok) /'/.test(s)`).
-const REGEX_START = String.raw`(?<=(?:^|[=(,:[!&|?{};>]|(?<![\w$.])(?:return|typeof|case|in|of|do|else|void|delete|throw|new|await|yield|instanceof))\s*\/|[)+*%~^\-]\s+\/(?!\s))`;
+// The keywords a value follows, so a `/` after one starts a regex literal and a `(` after one calls nothing.
+const KEYWORDS =
+	'return|typeof|case|in|of|do|else|void|delete|throw|new|await|yield|instanceof|default';
 
-// What the quotes of a line are part of, in turn: a block comment, a regex literal and a tagged template (a backtick right after a letter or digit), matched so that no quote in or at the end of one pairs with a later one and hides the code between; text between a pair of quotes, its quote in group 1; and a backtick with no partner, in group 2. A quote right after a letter or digit (an apostrophe) or a backslash opens nothing.
+// Where a `/` starts a regex literal rather than divides: at the line's start, after punctuation or a keyword a value follows, or after a `)` or an operator when it is spaced as no division is (`if (ok) /'/.test(s)`).
+const REGEX_START = String.raw`(?<=(?:^|[=(,:[!&|?{};>]|(?<![\w$.])(?:${KEYWORDS}))\s*\/|[)+*%~^\-]\s+\/(?!\s))`;
+
+// Text between a pair of quotes, its quote in group 1. A quote right after a letter or digit (an apostrophe) or a backslash opens nothing.
+const PAIR = '(?<![\\p{L}\\p{N}\\\\])([\'"`])(?:\\\\.|(?!\\1)[^\\\\])*\\1';
+const PAIRS = new RegExp(PAIR, 'gu');
+
+// What the quotes of a line are part of, in turn: a block comment, a regex literal and a tagged template (a backtick right after a letter or digit), matched so that no quote in or at the end of one pairs with a later one and hides the code between; a pair of quotes, in group 1; and a backtick with no partner, in group 2.
 const QUOTES = new RegExp(
 	[
 		String.raw`\/\*[^]*?\*\/`,
 		String.raw`\/${REGEX_START}(?![/*])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[])+\/`,
 		'(?<=[\\p{L}\\p{N}])`(?:\\\\.|[^`\\\\])*`',
-		'(?<![\\p{L}\\p{N}\\\\])([\'"`])(?:\\\\.|(?!\\1)[^\\\\])*\\1',
+		PAIR,
 		'(?<!\\\\)(`)'
 	].join('|'),
 	'gu'
 );
 
-// The line without its quoted text, and whether a backtick of it has no partner. A comment, regex or tagged template that holds a pattern stays, as it may be code misread as one.
+// The line without its quoted text, a comment's included, and whether a backtick of it has no partner. A comment, regex or tagged template that still holds a pattern stays, as it may be code misread as one.
 function unquoted(text: string): { readonly code: string; readonly open: boolean } {
 	let open = false;
 	const code = text.replace(QUOTES, (found: string, quote?: string, lone?: string) => {
@@ -44,7 +52,9 @@ function unquoted(text: string): { readonly code: string; readonly open: boolean
 			open = true;
 			return found;
 		}
-		return quote === undefined && PATTERNS.some((p) => p.re.test(found)) ? found : ' ';
+		if (quote !== undefined) return ' ';
+		const rest = found.startsWith('/*') ? found.replace(PAIRS, ' ') : found;
+		return PATTERNS.some((p) => p.re.test(rest)) ? rest : ' ';
 	});
 	return { code, open };
 }
@@ -59,31 +69,50 @@ const TEST_FUNCTIONS = new Set(['it', 'test', 'describe', 'suite', 'context', 'b
 const TOKENS = /[\w$]+|\.{3}|\??\.|=>|[^\s'"`]/g;
 // a line that starts inside a chain, whose head is on a line above
 const CARRIES_ON = /^[\s'"`]*(?:\??\.(?!\.)|>)/;
+const KEYWORD = new RegExp(`^(?:${KEYWORDS})$`);
 
-// Whether the code calls `method` on a chain a test function's name is in, through any members, calls, indexes and type arguments between (`test.describe.skip(`), or on one that began on a line above, whose head is not known. One pass, as a line can be megabytes long.
+// Where the reader of a chain is, inside one pair of brackets
+interface Place {
+	// what was just read is on a test function's chain
+	readonly chain: boolean;
+	// something read in these brackets was
+	readonly held: boolean;
+	// what was just read is a value, so a `(` after it calls it
+	readonly value: boolean;
+}
+const START: Place = { chain: false, held: false, value: false };
+
+// Whether the code calls `method` on a chain a test function's name is in, through any members, calls, indexes and type arguments between (`test.describe.skip(`), on brackets that group one (`(it as any).skip(`), or on a chain that began on a line above, whose head is not known. One pass, as a line can be megabytes long.
 function onTestChain(code: string, method: string): boolean {
-	const around: { readonly angle: boolean; readonly chain: boolean }[] = [];
-	let chain = CARRIES_ON.test(code);
+	const around: { readonly opener: string; readonly before: Place }[] = [];
+	let at: Place = { ...START, chain: CARRIES_ON.test(code) };
 	let dot = false;
 	for (const { 0: token, index } of code.matchAll(TOKENS)) {
 		const member = dot;
 		dot = token === '.' || token === '?.';
-		if (dot) continue;
+		// a `!` after a test function says it is not null
+		if (dot || (token === '!' && at.chain)) continue;
 		if (/^[\w$]/.test(token)) {
-			const onChain = member && chain;
+			const onChain = member && at.chain;
 			if (onChain && token === method && code[index + token.length] === '(') return true;
-			chain = onChain || TEST_FUNCTIONS.has(token);
+			const chain = onChain || TEST_FUNCTIONS.has(token);
+			at = { chain, held: at.held || chain, value: member || !KEYWORD.test(token) };
 		} else if ('([{<'.includes(token)) {
-			around.push({ angle: token === '<', chain });
-			chain = false;
+			around.push({ opener: token, before: { ...at, value: at.value || member } });
+			at = START;
 		} else if (token === '>') {
 			// one that closes nothing is a comparison, or ends type arguments from a line above
-			if (around.at(-1)?.angle === true) chain = around.pop()?.chain ?? chain;
+			at = around.at(-1)?.opener === '<' ? (around.pop()?.before ?? at) : { ...at, value: false };
 		} else if (')]}'.includes(token)) {
+			let held = at.held;
 			// a `<` still open in the brackets was a comparison
-			while (around.at(-1)?.angle === true) around.pop();
-			chain = around.pop()?.chain ?? true;
-		} else chain = false;
+			while (around.at(-1)?.opener === '<') held = around.pop()?.before.held === true || held;
+			const open = around.pop();
+			const { before } = open ?? { before: { ...START, chain: true } };
+			const chain = before.chain || (open?.opener === '(' && !before.value && held);
+			// a `(` after a `)` may call it or start a statement, as after `if (ok)`, so it is read as grouping
+			at = { chain, held: before.held || chain, value: token === ']' };
+		} else at = { ...at, chain: false, value: false };
 	}
 	return false;
 }
