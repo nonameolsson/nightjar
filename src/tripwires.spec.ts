@@ -116,6 +116,69 @@ describe('a guarded pattern', () => {
 		).toEqual([]);
 	});
 
+	const trips = (file: string, text: string) => tripwires(branch([file], [add(file, text)]));
+
+	it.each([
+		`text: "it.skip('x')",`,
+		`'// eslint-disable-next-line no-console\\n'`,
+		`const s = 'it\\'s it.skip(1)';`,
+		'const s = `@ts-ignore`;'
+	])('does not read quoted text: %s', (text) => {
+		expect(trips('src/list.spec.ts', text)).toEqual([]);
+	});
+
+	it.each([
+		"it.skip('sorts', () => {",
+		"describe.only('a')",
+		"it.each([['a']]).skip('x')",
+		"/* it's flaky */ it.skip('x')",
+		"// eslint-disable-next-line -- it's fine",
+		"const quote = /\\'/; it.skip('x')",
+		"const open = ' ; it.skip(1)"
+	])('still trips in a test file on %s', (text) => {
+		expect(trips('src/list.spec.ts', text)).toHaveLength(1);
+	});
+
+	// a quote in a comment or a regex literal pairs with none, so it hides no code after it
+	it.each([
+		"/* ' */ it.skip('x')",
+		"const re = /'/; it.skip('x')",
+		'name.replace(/["\']/g, ""); // eslint-disable-line -- "why"',
+		'it.each``.skip(`x`)',
+		'sql`a `; it.skip(`x`)'
+	])('reads the code after a lone quote: %s', (text) => {
+		expect(trips('src/list.spec.ts', text)).toHaveLength(1);
+	});
+
+	it.each([
+		"it.each(rows(rows(rows()))).skip('x')",
+		"it.each<Row>(rows).skip('x')",
+		"it.each`a | b`.only('x')"
+	])('follows a chain outside a test file: %s', (text) => {
+		expect(trips('src/helpers.ts', text)).toHaveLength(1);
+	});
+
+	it.each([
+		'signedOut.skip(login.name);',
+		"if (got.kind === 'signed-out') o.signedOut.skip(login.name);",
+		'if (re.test(name)) queue.only(name);',
+		'submit.skip(1);'
+	])('does not take another method for a test one outside a test file: %s', (text) => {
+		expect(trips('src/pool-session.ts', text)).toEqual([]);
+	});
+
+	it.each([
+		"it.skip('sorts', () => {",
+		"test.only('a')",
+		"test.describe.skip('a')",
+		"it.each([['a)']]).skip('x')",
+		"describe.each(rows()).only('x')",
+		"\t.skip('x')",
+		"]).skip('x')"
+	])('still trips outside a test file on %s', (text) => {
+		expect(trips('src/helpers.ts', text)).toHaveLength(1);
+	});
+
 	it('does not read prose, where a pattern is written about', () => {
 		expect(
 			tripwires(branch(['docs/testing.md'], [add('docs/testing.md', 'Never use `.skip(`.')]))

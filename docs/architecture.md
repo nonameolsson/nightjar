@@ -30,7 +30,7 @@ Words are in [GLOSSARY.md](../GLOSSARY.md), and decisions in [docs/adr/](adr/).
 6. **Feedback round** (`src/feedback-round.ts`), when the open pull request has unanswered trusted feedback.
 7. **Evidence** (`src/evidence.ts`, `src/capture.ts`), on a complete Feature. ADR 0025.
 8. **Verifier** (`src/verifier.ts`, `src/verifier-session.ts`), then the **Review**, then Review rounds (`src/review-round.ts`) while an issue is the agent's to fix. The test files a round changed get a Proof run (`src/proof.ts`) before the next Review reads the branch. Nightjar decides the verdict: approve exactly when there is no issue. ADR 0058, ADR 0020.
-9. **Push and draft.** `pullBody` writes the body, and `src/tripwires.ts` may hold the Feature for a person. ADR 0049, ADR 0050.
+9. **Push and draft.** `pullBody` writes the body, and `src/tripwires.ts` may hold the Feature for a person. `src/guarded-lines.ts` owns the guarded patterns and tells which one an added line holds as code. It imports nothing, so a spec can load it in a worker. ADR 0049, ADR 0050.
 10. **Let go.** `letGo` is the only code that takes the working Signal off a Feature, and it runs last. A write the Tracker refuses is owed (`src/owed.ts`). ADR 0024.
 
 A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a Pause (`src/limit.ts`, ADR 0019), or a Retry after a passing fault (`src/passing-retry.ts`, ADR 0038).
