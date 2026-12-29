@@ -69,6 +69,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 - `src/fix-rounds.ts` is the loop on a red check: Quick rounds, a second run for a flake, the fix rounds, and the judgement by the Base run. A Base failure excuses no test in a file the branch changed. The build and the revisit passes call it. ADR 0029, ADR 0070.
 - `src/base-run.ts` runs the check on a base commit once per run, so a test that fails there too is not the Feature's fault. `src/base-turns.ts` queues the use of the one base worktree, and `src/base-report.ts` keeps a Feature that says the base is red. ADR 0029.
 - `src/turns.ts` holds the run's Turns: how many checks run at once, and the line the rest wait in. A run makes one, and all its repos share it. The check, the Base run, the Proof run and the Verifier's specs take a Turn for each command, and `quickCheck` and `setup` take none. Work in the base worktree gets that worktree first and asks for a Turn after, so the two queues cannot block each other. ADR 0069.
+- `src/check-wait.ts` words what a build waits for before such a command. The status file holds the wait on the Slot's build, where every view reads it, and a build that waits is never Stuck.
 - `src/base-rules.ts` reads the Review's rules from the base branch, never from the branch under review.
 - `src/touched-tests.ts` flags an edited test no Ticket named. It changes no Signal.
 

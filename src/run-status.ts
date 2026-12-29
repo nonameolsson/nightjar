@@ -89,6 +89,9 @@ export class RunStatus implements StatusReport {
 	readonly sessionOn = (feature: ItemId, session: string, login: string) =>
 		this.of(feature).sessionOn?.(feature, session, login);
 
+	readonly waiting: NonNullable<StatusReport['waiting']> = (feature, wait) =>
+		this.of(feature).waiting?.(feature, wait);
+
 	readonly happened = (event: Happened) =>
 		('feature' in event ? this.of(event.feature) : this.home).happened(event);
 

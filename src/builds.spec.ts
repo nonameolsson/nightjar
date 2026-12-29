@@ -116,6 +116,29 @@ describe('the Builds of a repo', () => {
 		expect(builds()).toEqual([]);
 	});
 
+	it('carries what a build in a Slot waits for, and counts the end of the wait as its last activity', () => {
+		started('1', 100);
+		let clock = new Date(t(110));
+		const file = new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => clock,
+			pid: 42,
+			dailyUsd: 20
+		});
+		file.doing(slot('1', 'fix'));
+		file.waiting('1', { run: 'check', on: 'turn', ahead: 2 });
+		expect(of('1')[0]?.wait).toMatchObject({
+			words: 'Waiting to run the check, 2 ahead',
+			since: t(110)
+		});
+
+		clock = new Date(t(170));
+		file.waiting('1', null);
+		expect(of('1')[0]).toMatchObject({ lastActivityAt: t(170) });
+		expect(of('1')[0]?.wait).toBeUndefined();
+	});
+
 	it('reads a build from the Go that opened a draft: when it began, how long it ran, what its Sessions cost, its base, its branch and its draft', () => {
 		started('1', 0);
 		session('1', 10, 'build', { usd: 1, took: 9 });

@@ -1628,6 +1628,31 @@ describe('nightjar ui events', () => {
 });
 
 describe('nightjar ui board', () => {
+	it('reads a waiting build’s card with no Ticket as the wait alone, not as Building it', () => {
+		const file = status();
+		file.doing({
+			kind: 'building',
+			feature: '5',
+			title: 'Search',
+			ticket: null,
+			step: 'fix',
+			round: 1,
+			rounds: 3,
+			session: null,
+			startedAt: at.toISOString()
+		});
+		const card = () => {
+			const page = String(
+				renderPanels(root, readFactory(root, { alive: () => true, now: () => at }))
+			);
+			return page.split('<div class="board">')[1]?.split('<div class="table">')[0] ?? '';
+		};
+		expect(card()).toContain('<span class="sr">Building </span>');
+		file.waiting('5', { run: 'check', on: 'turn', ahead: 2 });
+		expect(card()).toContain('Waiting to run the check, 2 ahead');
+		expect(card()).not.toContain('<span class="sr">Building </span>');
+	});
+
 	it('opens on Today, and draws a Board of six Mats with a card per Feature, and keeps Overview', async () => {
 		const file = status();
 		file.doing({

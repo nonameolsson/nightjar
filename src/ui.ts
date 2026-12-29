@@ -949,6 +949,8 @@ function stepLine(doing: Building, links: Links): Html {
 			? html``
 			: html`, round ${doing.round} of ${doing.rounds}`;
 	const again = doing.retry === undefined ? '' : html`, ${escape(retryText(doing.retry))}`;
+	// while it waits to run a command, the wait is what it does, so it stands in the step's place
+	if (doing.wait !== undefined) return html`${where}${escape(doing.wait.words)}`;
 	return html`${where}${stepWord(doing)}${round}${again}`;
 }
 
@@ -958,11 +960,12 @@ const stepWord = (doing: Building): Html =>
 		? html`Step${doing.stepName === undefined ? '' : html` ${escape(doing.stepName)}`}`
 		: escape(stepText(doing.step));
 
-// The same on a card, in parts, so a Ticket never reads as a step of the build: `ticket` names which Ticket (`Ticket #3 (2 of 3)`), or is empty while no Ticket is in hand; `now` is what is done to it, or what the build does without one (`fix round 1 of 3`, `Review`). A Ticket's first build round says nothing more, as building it is what its card already says.
+// The same on a card, in parts, so a Ticket never reads as a step of the build: `ticket` names which Ticket (`Ticket #3 (2 of 3)`), or is empty while no Ticket is in hand; `now` is what is done to it, or what the build does without one (`fix round 1 of 3`, `Review`). A Ticket's first build round says nothing more, as building it is what its card already says. While the build waits to run a command, `now` is that wait.
 function stepParts(doing: Building, links: Links): { readonly ticket: Html; readonly now: Html } {
 	const tickets = doing.tickets ?? [];
 	const at = tickets.findIndex((t) => t.id === doing.ticket);
 	const plain =
+		doing.wait === undefined &&
 		doing.step === 'build' &&
 		(doing.round === null || doing.round === 1) &&
 		doing.retry === undefined;
@@ -978,9 +981,11 @@ function stepParts(doing: Building, links: Links): { readonly ticket: Html; read
 	const said = stepText(doing.step);
 	// a step that is itself a round counts it in its own name: `Review round 2 of 2`, never `Review round, round 2 of 2`
 	const now =
-		doing.step !== 'step' && said.endsWith(' round') && round !== ''
-			? html`${escape(said)} ${doing.round ?? ''} of ${doing.rounds ?? ''}${again}`
-			: html`${stepWord(doing)}${round}${again}`;
+		doing.wait !== undefined
+			? html`${escape(doing.wait.words)}`
+			: doing.step !== 'step' && said.endsWith(' round') && round !== ''
+				? html`${escape(said)} ${doing.round ?? ''} of ${doing.rounds ?? ''}${again}`
+				: html`${stepWord(doing)}${round}${again}`;
 	if (at < 0) return { ticket: html``, now };
 	return {
 		ticket: html`Ticket ${escape(ticketId(tickets[at]?.id ?? '', doing.feature, links))} (${at + 1} of ${tickets.length})`,
@@ -2853,7 +2858,7 @@ function buildingCard(card: BuildingCard, links: Links): Html {
 		card,
 		links,
 		card.progress === null ? html`` : progressHtml(card.progress, tickets),
-		html`<p class="label">${card.progress === null ? html`` : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing: ' : '<span class="sr">Building </span>'}<span class="tk">${lead}</span></p>${ticket}${now}${login}${earlierHtml(card)}`,
+		html`<p class="label">${card.progress === null ? html`` : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing: ' : doing.wait !== undefined && parts.ticket === '' ? '' : '<span class="sr">Building </span>'}<span class="tk">${lead}</span></p>${ticket}${now}${login}${earlierHtml(card)}`,
 		html`<time data-since="${escape(featureStart(doing))}"></time>`,
 		'',
 		waitingTicketsHtml(card, links),
@@ -4613,8 +4618,11 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			cost: card.costUsd,
 			split: { cost: card.cost, at: featureStart(card.doing) },
 			outcome: where.join('; '),
-			// the line has room for the Steps by name; where the build stands is in its tooltip, as its eggs and Steps bar show it
+			// the line has room for the Steps by name; where the build stands is in its tooltip, as its eggs and Steps bar show it, but for a wait to run a command, which nothing else on the row shows
 			outcomeText: joinHtml([
+				card.doing.wait === undefined
+					? html``
+					: html`${escape(card.doing.wait.words)}${steps.html === '' && waits === '' ? '' : '; '}`,
 				steps.html,
 				waits === '' ? html`` : html`${steps.html === '' ? '' : '; '}${escape(waits)}`,
 				earlierHtml(card)

@@ -1,5 +1,6 @@
 // The one place that runs the repo's check on a Feature's branch: after a piece of work and in its fix rounds, again after `setup` ran again, as a Flake re-run, on a Conflict fix's clean merge, and on a guarded file put back. Each one leaves a `check` entry in the Feature's Logbook: what it was, how it ended and how long it took, or why it was skipped. A build makes one of these, and so does each pass over an open draft, so what it remembers of the last green check goes with them (docs/adr/0070). The Base run, the Proof run and the Verifier's specs run on another commit or command, and `nightjar init` on no branch, so none of them goes through it.
 import type { Deps, Setup } from './build.js';
+import { inTurn, type TellWait } from './check-wait.js';
 import type { CheckResult } from './check.js';
 import { envOf } from './coding-agent.js';
 import type { Decision, Note } from './logbook.js';
@@ -31,6 +32,8 @@ export interface BranchCheck {
 	greenAtHead(): Promise<GreenCheck | null>;
 	// `setup` ran in the worktree, so the next check runs.
 	setupRan(): void;
+	// tells what this work waits for before a command (src/check-wait.ts), for the check and for what else the work waits to run
+	readonly waits: TellWait;
 }
 
 // The last green check, and what it was green on.
@@ -55,7 +58,8 @@ export function branchCheck(
 	deps: Pick<Deps, 'runCheck' | 'turns' | 'now' | 'say'>,
 	setup: Pick<Setup, 'check' | 'env' | 'portEnv' | 'signal'>,
 	tree: Pick<Worktree, 'at' | 'head' | 'fingerprint' | 'committedOn' | 'changed'>,
-	note: Note
+	note: Note,
+	waits: TellWait = () => undefined
 ): BranchCheck {
 	let green: Green | null = null;
 	const place = ({ ticket, session }: CheckedWork) => ({
@@ -83,13 +87,19 @@ export function branchCheck(
 			let check: CheckResult;
 			try {
 				const kind = run === 'flakeRerun' ? 'flakeRerun' : 'other';
-				check = await deps.turns.run({ kind, signal: setup.signal }, async () => {
-					// timed inside its Turn, so the wait for one is no part of how long the check took
-					const began = deps.now().getTime();
-					const got = await deps.runCheck(command, tree.at.folder, env);
-					durationMs = deps.now().getTime() - began;
-					return got;
-				});
+				check = await inTurn(
+					deps.turns,
+					{ kind, signal: setup.signal },
+					'check',
+					waits,
+					async () => {
+						// timed inside its Turn, so the wait for one is no part of how long the check took
+						const began = deps.now().getTime();
+						const got = await deps.runCheck(command, tree.at.folder, env);
+						durationMs = deps.now().getTime() - began;
+						return got;
+					}
+				);
 			} catch (fault) {
 				if (!(fault instanceof LeftLine)) throw fault;
 				return NEVER_RAN;
@@ -126,6 +136,7 @@ export function branchCheck(
 		},
 		setupRan() {
 			green = null;
-		}
+		},
+		waits
 	};
 }

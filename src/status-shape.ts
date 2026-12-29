@@ -75,6 +75,20 @@ export interface WaitingOnYou {
 	readonly trackerCannotList: boolean;
 }
 
+// What a Slot's piece of work waits for before a command of its own runs (src/check-wait.ts)
+export interface CheckWait {
+	// what it waits to run: the check, a Base run, a Proof run or the Verifier's specs
+	readonly run: 'check' | 'baseRun' | 'proofRun' | 'verifier';
+	// a Turn of the run's, the repo's base worktree, or another build's Base run of the same base commit
+	readonly on: 'turn' | 'worktree' | 'baseRun';
+	// how many wait ahead of it for a Turn, 0 when it is next; only while `on` is `turn`
+	readonly ahead?: number;
+	// when it began to wait
+	readonly since: string;
+	// the wait as every view says it, written here as the status line's plugin can run no code of Nightjar's
+	readonly words: string;
+}
+
 // One Slot's piece of work: a Feature's build, a Pull-check fix or a Feedback round.
 export interface Building {
 	readonly kind: 'building';
@@ -116,6 +130,10 @@ export interface Building {
 	readonly workflow?: WorkflowShown;
 	// the name of the Step whose round runs now, while `step` is `step`; older files lack it
 	readonly stepName?: string;
+	// set while the piece of work waits to run a command; absent once the command starts, and in older files
+	readonly wait?: CheckWait;
+	// when its last such wait ended, which counts as a sign of life; absent before it ever waited, and in older files
+	readonly waitedUntil?: string;
 }
 
 // A Workflow as a build shows it: its name and its Steps' names, each at its point

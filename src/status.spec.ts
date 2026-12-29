@@ -19,6 +19,55 @@ const file = (path: string, now = () => at) =>
 	new StatusFile({ path, spend, now, pid: 42, dailyUsd: 60 });
 
 describe('StatusFile', () => {
+	const slot = (feature: string): Doing => ({
+		kind: 'building',
+		feature,
+		ticket: null,
+		step: 'build',
+		round: null,
+		rounds: null,
+		session: null,
+		startedAt: at.toISOString()
+	});
+
+	it('keeps when a wait began while the number ahead changes, and keeps its end once the command starts', () => {
+		const path = join(dir, 'status.json');
+		let now = at;
+		const status = file(path, () => now);
+		status.doing(slot('1'));
+		status.waiting('1', { run: 'check', on: 'turn', ahead: 2 });
+		now = new Date(at.getTime() + 60_000);
+		status.waiting('1', { run: 'check', on: 'turn', ahead: 1 });
+		expect(readStatus(path)?.builds?.[0]?.wait).toEqual({
+			run: 'check',
+			on: 'turn',
+			ahead: 1,
+			since: at.toISOString(),
+			words: 'Waiting to run the check, 1 ahead'
+		});
+		status.waiting('1', null);
+		expect(readStatus(path)?.builds?.[0]).not.toHaveProperty('wait');
+		expect(readStatus(path)?.builds?.[0]?.waitedUntil).toBe(now.toISOString());
+		// a Slot's work ends with all it said of a wait
+		status.finished('1');
+		status.doing(slot('1'));
+		expect(readStatus(path)?.builds?.[0]).not.toHaveProperty('waitedUntil');
+	});
+
+	it('reads a status file without the wait as it did before, and one whose wait is no wait as none', () => {
+		const path = join(dir, 'status.json');
+		file(path).doing(slot('1'));
+		const written = readFileSync(path, 'utf8');
+		expect(written).not.toContain('wait');
+		expect(readStatus(path)?.doing).toEqual(slot('1'));
+		const broken = z.looseObject({ builds: z.array(z.looseObject({})) }).parse(JSON.parse(written));
+		writeFileSync(
+			path,
+			JSON.stringify({ ...broken, builds: [{ ...broken.builds[0], wait: 'soon' }] })
+		);
+		expect(readStatus(path)?.builds).toEqual([slot('1')]);
+	});
+
 	it('writes its format and its number of Slots, and keeps both on every rewrite', () => {
 		const path = join(dir, 'status.json');
 		const status = new StatusFile({ path, spend, now: () => at, pid: 42, dailyUsd: 60, slots: 3 });

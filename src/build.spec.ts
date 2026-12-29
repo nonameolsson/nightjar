@@ -109,6 +109,7 @@ import {
 import { FLEET_STOP } from './stop-request.js';
 import { pauseWords } from './limit.js';
 import { readStatusNote, STATE_WORDS, statusNoteText, untilText } from './status-note.js';
+import { readStatus, StatusFile } from './status.js';
 import { tickSteps } from './step-ticks.js';
 import { foldBuilds } from './builds.js';
 import { STOPPED_BY } from './standing.js';
@@ -18223,6 +18224,81 @@ describe('the Turns', () => {
 		expect(left(world)).toEqual([]);
 		expect(loggedOf(world, 'proof')).toEqual([]);
 		expect(loggedOf(world, 'ticketBuilt')).toEqual([]);
+	});
+
+	// `d` with a status file of its own and its output kept, so a spec reads what a build says it waits for
+	const shown = (world: World, d: Deps) => {
+		const path = join(world.root, '.factory', 'status.json');
+		const status = new StatusFile({ path, spend: d.spend, now: d.now, pid: 42, dailyUsd: 60 });
+		const said: string[] = [];
+		const waitOf = (feature: string) =>
+			readStatus(path)?.builds?.find((b) => b.feature === feature)?.wait?.words;
+		return { said, waitOf, deps: { ...d, status, say: (line: string) => said.push(line) } };
+	};
+
+	it('says how many are ahead of a waiting check as others finish, in the status file and the output, and drops the wait as the check starts', async () => {
+		const world = makeWorld();
+		const on = turns(1);
+		const ends: (() => void)[] = [];
+		for (let i = 0; i < 2; i += 1) {
+			void on.run({ kind: 'other' }, () => new Promise<void>((done) => ends.push(done)));
+		}
+		world.turns = on;
+		const run = shown(world, deps(world));
+		const atStart: (string | undefined)[] = [];
+		const d: Deps = {
+			...run.deps,
+			runCheck: (command, cwd, env) => {
+				atStart.push(run.waitOf('1'));
+				return run.deps.runCheck(command, cwd, env);
+			}
+		};
+		const got = buildFeature(d, setup(world), '1');
+		await until(() => run.waitOf('1') === 'Waiting to run the check, 1 ahead');
+		ends[0]?.();
+		await until(() => run.waitOf('1') === 'Waiting to run the check, next in line');
+		ends[1]?.();
+		expect(await got).toMatchObject({ kind: 'pull' });
+		expect(atStart).toEqual([undefined, undefined]);
+		expect(run.said.filter((line) => line.includes('Waiting'))).toEqual([
+			'#1: Waiting to run the check, 1 ahead',
+			'#1: Waiting to run the check, next in line'
+		]);
+	});
+
+	it('tells a build that waits for another build’s Base run so, while the one in line says it waits to run it', async () => {
+		const world = makeWorld();
+		redBase(world);
+		second(world);
+		const held = baseHeld();
+		world.turns = held.on;
+		const run = shown(world, deps(world));
+		const first = buildFeature(run.deps, setup(world), '1');
+		await until(() => held.waits() === 1);
+		const other = buildFeature(run.deps, setup(world), '4');
+		await until(() => run.waitOf('4') === "Waiting for another build's Base run");
+		expect(run.waitOf('1')).toBe('Waiting to run the Base run, next in line');
+		held.free();
+		expect(await Promise.all([first, other])).toMatchObject([{ kind: 'pull' }, { kind: 'pull' }]);
+		expect([run.waitOf('1'), run.waitOf('4')]).toEqual([undefined, undefined]);
+		expect(run.said).toContain("#4: Waiting for another build's Base run");
+	});
+
+	it.each<[string, (world: World) => void, Partial<Setup>]>([
+		['the Base run', redBase, {}],
+		['the Proof run', proving, { tests: TESTS }],
+		['the Verifier\u0027s specs', verifying, { verifier: { enabled: true }, tests: TESTS }]
+	])('says that %s waits for the base worktree', async (what, arrange, over) => {
+		const world = makeWorld();
+		arrange(world);
+		let free = () => {};
+		void world.baseTurns.take(() => new Promise<void>((done) => (free = done)));
+		const run = shown(world, deps(world));
+		const got = buildFeature(run.deps, setup(world, over), '1');
+		await until(() => run.waitOf('1') === `Waiting for the base worktree to run ${what}`);
+		free();
+		expect(await got).toMatchObject({ kind: 'pull' });
+		expect(run.waitOf('1')).toBeUndefined();
 	});
 
 	it('ends every Base run, Proof run and Verifier run that wants the one base worktree, with one Turn', async () => {

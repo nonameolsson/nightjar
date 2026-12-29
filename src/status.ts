@@ -10,6 +10,7 @@ import {
 	handedStepsOf,
 	handedStepsShape
 } from './handed-review.js';
+import { waitWords, type Wait } from './check-wait.js';
 import { needsAPerson } from './plan.js';
 import { overageStands, readingStands, type LimitReading, type LimitWarning } from './limit.js';
 import type { Spend } from './spend.js';
@@ -102,6 +103,8 @@ export interface StatusReport {
 	readonly refreshed: (queue: Queued[], waitingOnYou: WaitingOnYou) => void;
 	// the run's pause ended before its time, as the person's settings leave room again; builds may still run
 	readonly unpaused?: () => void;
+	// what the Feature's work waits for before its next command, and null as it waits no more (src/check-wait.ts)
+	readonly waiting?: (feature: string, wait: Wait | null) => void;
 }
 
 // The person's settings a run goes by, as status.json shows them (docs/adr/0067).
@@ -212,7 +215,17 @@ const BuildingSchema = z.looseObject({
 				why: optional(z.string())
 			})
 		)
-	)
+	),
+	wait: optional(
+		z.looseObject({
+			run: z.enum(['check', 'baseRun', 'proofRun', 'verifier']),
+			on: z.enum(['turn', 'worktree', 'baseRun']),
+			ahead: optional(z.number()),
+			since: z.string(),
+			words: z.string()
+		})
+	),
+	waitedUntil: optional(z.string())
 });
 const next = optional(z.array(z.string()));
 const EventSchema = z.discriminatedUnion('kind', [
@@ -415,6 +428,8 @@ export class StatusFile implements StatusReport {
 	private pool: readonly RunLoginAt[] | undefined;
 	// the login of the pool each Session of a busy Slot started on last, by the Session, with its Feature
 	private readonly logins = new Map<string, { readonly feature: string; readonly login: string }>();
+	// what each busy Slot's work waits for now, or when it last waited for something, by its Feature
+	private readonly waits = new Map<string, Pick<Building, 'wait' | 'waitedUntil'>>();
 
 	constructor(
 		private readonly o: {
@@ -522,12 +537,14 @@ export class StatusFile implements StatusReport {
 				// idle comes only with every Slot empty
 				this.builds.clear();
 				this.logins.clear();
+				this.waits.clear();
 				this.paused = null;
 				this.rest = doing;
 				break;
 			case 'off':
 				this.builds.clear();
 				this.logins.clear();
+				this.waits.clear();
 				this.paused = null;
 				this.rest = doing;
 				// with no run going there is no Queue
@@ -541,7 +558,24 @@ export class StatusFile implements StatusReport {
 	readonly finished = (feature: string) => {
 		for (const [session, on] of this.logins)
 			if (on.feature === feature) this.logins.delete(session);
+		this.waits.delete(feature);
 		if (this.builds.delete(feature)) this.write();
+	};
+
+	// A busy Slot's work waits to run a command, or waits no more: the wait keeps the time it began while what it says of it changes, and its end is kept as a sign of life.
+	readonly waiting = (feature: string, wait: Wait | null) => {
+		if (!this.builds.has(feature)) return;
+		const held = this.waits.get(feature)?.wait;
+		const now = this.o.now().toISOString();
+		if (wait === null) {
+			if (held === undefined) return;
+			this.waits.set(feature, { waitedUntil: now });
+		} else {
+			const words = waitWords(wait);
+			if (held?.words === words) return;
+			this.waits.set(feature, { wait: { ...wait, since: held?.since ?? now, words } });
+		}
+		this.write();
 	};
 
 	// A Session of the Feature's work started on a login of the run's Login pool, or goes on with another.
@@ -634,7 +668,10 @@ export class StatusFile implements StatusReport {
 		// a window that has reset no longer has a reading to warn by, nor one read five hours ago that gave no reset
 		this.warnings = this.warnings.filter((w) => readingStands(w, now));
 		if (this.overage !== null && !overageStands(this.overage, now)) this.overage = null;
-		const builds = [...this.builds.values()].map((build) => this.withLogin(build));
+		const builds = [...this.builds.values()].map((build) => ({
+			...this.withLogin(build),
+			...this.waits.get(build.feature)
+		}));
 		// a login whose Pause has ended since it was read is free
 		const pool = this.pool?.map((login) =>
 			login.pause != null && Date.parse(login.pause.until) <= now.getTime()

@@ -65,6 +65,7 @@ import {
 import type { BaseFailures, BaseRuns } from './base-run.js';
 import type { BaseTurns } from './base-turns.js';
 import { LeftLine, type Turns } from './turns.js';
+import { inTurn, waitTeller } from './check-wait.js';
 import {
 	flakeSection,
 	ownOnBaseText,
@@ -2256,7 +2257,13 @@ class FeatureRun {
 		);
 		this.note = noteFor(deps.logbook, feature.id, deps.now);
 		this.signals = signalsOf(deps.tracker, feature.id, this.note);
-		this.checks = branchCheck(deps, setup, tree, this.note);
+		this.checks = branchCheck(
+			deps,
+			setup,
+			tree,
+			this.note,
+			waitTeller(deps, feature.id, hash(feature.id))
+		);
 	}
 
 	private get aborted() {
@@ -2382,7 +2389,7 @@ class FeatureRun {
 				const got = await deps.baseRuns.of(
 					base,
 					(by) => checkBase(deps, setup, base, by),
-					askerOf(setup)
+					askerOf(setup, this.checks.waits)
 				);
 				run = got?.run ?? null;
 			}
@@ -4018,7 +4025,7 @@ class FeatureRun {
 		let ran: ProofRunEnd;
 		try {
 			ran = await proofRun(
-				{ ...this.inBaseWorktree(), say: this.deps.say },
+				{ ...this.inBaseWorktree('proofRun'), say: this.deps.say },
 				{
 					ticket,
 					tests,
@@ -4044,17 +4051,38 @@ class FeatureRun {
 		return ran.results.length === 0 ? null : { ...ran, commit };
 	}
 
-	// What a Proof run and the Verifier's specs run on: the base worktree in its turn and, with it held, a Turn of the run's for each `tests` command and none for `setup`. A stop ends a wait for either.
-	private inBaseWorktree() {
+	// What a Proof run and the Verifier's specs (`run`) run on: the base worktree in its turn and, with it held, a Turn of the run's for each `tests` command and none for `setup`. A stop ends a wait for either, and each wait is told.
+	private inBaseWorktree(run: 'proofRun' | 'verifier') {
 		const { deps, setup } = this;
 		const { signal } = setup;
+		const tell = this.checks.waits;
 		const runCheck: RunCheck = (command, cwd, env) =>
-			deps.turns.run({ kind: 'baseWorktree', signal }, () => deps.runProof(command, cwd, env));
+			inTurn(deps.turns, { kind: 'baseWorktree', signal }, run, tell, () =>
+				deps.runProof(command, cwd, env)
+			);
+		const turns: BaseTurns = {
+			take: async (use, stop) => {
+				try {
+					return await deps.baseTurns.take(
+						() => {
+							tell(null);
+							return use();
+						},
+						stop,
+						() => {
+							tell({ run, on: 'worktree' });
+						}
+					);
+				} finally {
+					tell(null);
+				}
+			}
+		};
 		return {
 			openBaseWorktree: deps.openBaseWorktree,
 			runSetup: deps.runSetup,
 			runCheck,
-			turns: deps.baseTurns,
+			turns,
 			signal
 		};
 	}
@@ -5208,7 +5236,7 @@ class FeatureRun {
 		try {
 			results = await verifyRun(
 				{
-					...this.inBaseWorktree(),
+					...this.inBaseWorktree('verifier'),
 					holds: deps.holds ?? holdsFile,
 					stage: deps.stage ?? stageFiles,
 					say: deps.say
@@ -6285,7 +6313,13 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		session = id;
 		where.run = { ...where.run, session: id };
 	};
-	const checks = branchCheck(deps, setup, tree, note);
+	const checks = branchCheck(
+		deps,
+		setup,
+		tree,
+		note,
+		waitTeller(deps, feature.id, hash(feature.id))
+	);
 	const before = await tree.head();
 	// Takes the branch back to `before`; what the round left is kept on its attempt branch, which the Logbook names with `why`.
 	const throwAway = async (why: string): Promise<string | null> => {

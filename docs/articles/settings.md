@@ -58,6 +58,8 @@ On a server you can give the App in two environment variables instead ([Set it u
 
 When every Turn is taken, the next check waits in line and its build keeps its Slot. Sessions in the other Slots go on meanwhile. All the repos a run builds in share its Turns.
 
+A build in line says so, such as `Waiting to run the check, 2 ahead`, or `next in line`. You read it in [`nightjar ui`](reference/cli.md#nightjar-ui), the terminal and the Claude Code status line. It is [never Stuck](troubleshooting.md#a-build-shows-as-stuck) while it waits.
+
 To choose the two numbers:
 
 1. Set `parallel` to how many Features you want built at once. More Slots spend more money at once.

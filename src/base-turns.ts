@@ -2,20 +2,28 @@
 import { LeftLine } from './turns.js';
 
 export interface BaseTurns {
-	// Runs `use` once every use asked before it has ended, and answers what it answers. A use that throws or rejects ends its turn too, so the next one starts; the fault goes to the asker alone. When `signal` stops the work before its use began, it rejects with LeftLine at once and the use never starts; a use that began goes on to its own end.
-	take<T>(use: () => Promise<T>, signal?: AbortSignal): Promise<T>;
+	// Runs `use` once every use asked before it has ended, and answers what it answers. A use that throws or rejects ends its turn too, so the next one starts; the fault goes to the asker alone. When `signal` stops the work before its use began, it rejects with LeftLine at once and the use never starts; a use that began goes on to its own end. `waiting` is called, before this returns, when a use asked before has not ended.
+	take<T>(use: () => Promise<T>, signal?: AbortSignal, waiting?: () => void): Promise<T>;
 }
 
 export function baseTurns(): BaseTurns {
 	let queue: Promise<unknown> = Promise.resolve();
+	// the uses asked that have not ended
+	let asked = 0;
 	return {
-		take<T>(use: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+		take<T>(use: () => Promise<T>, signal?: AbortSignal, waiting?: () => void): Promise<T> {
 			let began = false;
-			const started = queue.then(() => {
-				if (signal?.aborted === true) throw new LeftLine();
-				began = true;
-				return use();
-			});
+			if (asked > 0 && signal?.aborted !== true) waiting?.();
+			asked += 1;
+			const started = queue
+				.then(() => {
+					if (signal?.aborted === true) throw new LeftLine();
+					began = true;
+					return use();
+				})
+				.finally(() => {
+					asked -= 1;
+				});
 			queue = started.catch(() => undefined);
 			if (signal === undefined) return started;
 			return new Promise<T>((done, fail) => {

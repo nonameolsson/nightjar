@@ -1,6 +1,7 @@
 // The loop a piece of work goes through when its check fails: Quick rounds, the check run again, fix rounds, and the judgement by the Base run (docs/adr/0029). The build and the revisit passes in build.ts call it.
 import type { BaseAsker, BaseFailures, BaseRun, BaseRunFor } from './base-run.js';
 import type { BranchCheck, CheckedWork } from './branch-check.js';
+import { inTurn, type TellWait } from './check-wait.js';
 import type { Deps, Setup } from './build.js';
 import type { CheckResult } from './check.js';
 import { envOf, pauseFacts, type FixOutcome } from './coding-agent.js';
@@ -203,10 +204,14 @@ export function byBase(
 	return { red: failing.filter(excused), own, ownRed: own.filter(onBase) };
 }
 
-// The work `setup` is for, as it asks for a Base run.
-export const askerOf = (setup: Pick<Setup, 'env' | 'portEnv' | 'signal'>): BaseAsker => ({
+// The work `setup` is for, as it asks for a Base run; `waiting` is told what it waits for meanwhile.
+export const askerOf = (
+	setup: Pick<Setup, 'env' | 'portEnv' | 'signal'>,
+	waiting?: TellWait
+): BaseAsker => ({
 	env: envOf(setup),
-	signal: setup.signal
+	signal: setup.signal,
+	waiting
 });
 
 // The check once on `commit`, in the base worktree, outside the sandbox (ADR 0005): setup first when the worktree is fresh or a file setup installs from changed, and then the check in one of the run's Turns, which setup takes none of. It gets no re-run, so a test the base fails once is the base's. Each command runs for work that still waits for the answer (`by`); with none left it throws LeftLine, and what has not started never does.
@@ -238,10 +243,16 @@ export async function checkBase(
 		if (!got.ok) return none('setup');
 		await tree.markSetUp();
 	}
-	const check = await deps.turns.run({ kind: 'baseWorktree', signal: by.unasked }, () => {
-		deps.say(`base ${short}: running the check on the base`);
-		return by.as((env) => deps.runCheck(setup.check, folder, env));
-	});
+	const check = await inTurn(
+		deps.turns,
+		{ kind: 'baseWorktree', signal: by.unasked },
+		'baseRun',
+		by.waits,
+		() => {
+			deps.say(`base ${short}: running the check on the base`);
+			return by.as((env) => deps.runCheck(setup.check, folder, env));
+		}
+	);
 	if (check.ok) return { base: commit, outcome: 'green' };
 	if (check.broken === true) return none('broken');
 	const failing = check.failing ?? [];
@@ -298,7 +309,7 @@ class BaseJudge {
 		const got = await deps.baseRuns.of(
 			commit,
 			(by) => checkBase(deps, setup, commit, timed(by)),
-			askerOf(setup)
+			askerOf(setup, this.ctx.checks.waits)
 		);
 		if (got === null) return;
 		this.run = got.run;

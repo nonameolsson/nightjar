@@ -159,6 +159,43 @@ describe('the Base run store', () => {
 		expect(store.recorded('abc')).toEqual(RED);
 	});
 
+	it('tells the first asker what the Base run waits for, each other that it waits for that Base run, and the next one once the first is stopped', async () => {
+		const store = baseRuns();
+		const told: Record<'one' | 'two', (string | null)[]> = { one: [], two: [] };
+		const asker = (name: 'one' | 'two', signal?: AbortSignal) => ({
+			env: {},
+			signal,
+			waiting: (wait: { on: string; ahead?: number | undefined } | null) =>
+				void told[name].push(wait === null ? null : `${wait.on} ${String(wait.ahead ?? '')}`.trim())
+		});
+		let started = () => {};
+		let answer = () => {};
+		const stop = new AbortController();
+		const first = store.of(
+			'abc',
+			async (by) => {
+				by.waits({ run: 'baseRun', on: 'turn', ahead: 2 });
+				await new Promise<void>((done) => (started = done));
+				by.waits(null);
+				await new Promise<void>((done) => (answer = done));
+				return RED;
+			},
+			asker('one', stop.signal)
+		);
+		const second = store.of('abc', () => Promise.resolve(RED), asker('two'));
+		await new Promise((done) => setImmediate(done));
+		expect(told.one.at(-1)).toBe('turn 2');
+		expect(told.two.at(-1)).toBe('baseRun');
+		stop.abort();
+		expect(await first).toBeNull();
+		expect([told.one.at(-1), told.two.at(-1)]).toEqual([null, 'turn 2']);
+		started();
+		await new Promise((done) => setImmediate(done));
+		expect(told.two.at(-1)).toBeNull();
+		answer();
+		expect(await second).toEqual({ run: RED, shared: true });
+	});
+
 	it('drops a Base run nobody waits for any more, records nothing, and runs it on the next ask', async () => {
 		const { store, ranIn, ask, free } = waiting();
 		const seen: BaseRun[] = [];

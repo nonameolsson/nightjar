@@ -1067,6 +1067,7 @@
 		"when-a-ticket-breaks-the-contract"
 	],
 	"troubleshooting": [
+		"a-build-shows-as-stuck",
 		"a-feature-came-back-before-anything-was-built",
 		"a-feature-isnt-being-built",
 		"a-feature-stopped-because-github-or-the-network-was-unreachable",
