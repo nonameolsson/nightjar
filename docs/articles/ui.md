@@ -10,7 +10,10 @@ nightjar ui
 
 The page opens at `http://127.0.0.1:4545`, for your machine only. It works while Nightjar is off, and reads your Tracker once a minute.
 
-To open it on another device, see [Open the page on your phone](phone.md). The page has no sign-in: anyone who can reach it can give the Go and change your limits. So share it only on a network of your own devices.
+To open it on another device, see [Open the page on your phone](phone.md).
+
+> [!WARNING]
+> The page has no sign-in: anyone who can reach it can give the Go and change your limits. So share it only on a network of your own devices.
 
 Two switches at the foot of the sidebar set how it looks in this browser:
 

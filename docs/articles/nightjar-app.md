@@ -6,7 +6,8 @@ Without the App, Nightjar uses your own `gh` login, so GitHub sees its comments 
 
 A **Nightjar App** fixes that. It is a GitHub App that you or your organization own, and Nightjar uses it instead of your login. [`nightjar app`](reference/cli.md#nightjar-app) makes one for you ([Set it up on your laptop](#set-it-up-on-your-laptop)).
 
-You don't have to use the App. It works on GitHub only, not on Azure DevOps.
+> [!NOTE]
+> You don't have to use the App. It works on GitHub only, not on Azure DevOps.
 
 ## What changes on GitHub
 
