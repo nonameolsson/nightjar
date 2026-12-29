@@ -1423,6 +1423,10 @@ describe('the page stylesheet', () => {
 	it("shows a Your move row's actions at rest, says why it stopped in Muted, and makes the whole row the target", () => {
 		// no button is found only by pointing at its row
 		expect(STYLE).not.toContain('.yrow .act { opacity: 0;');
+		// a Go that is all that is left stays filled, also beside a link to its pull request
+		expect(STYLE).toContain(
+			'.yrow .act > :not(:first-child) .act.go:not([data-alone], [data-armed="true"])'
+		);
 		expect(STYLE).toContain('.yrow .move .cdo + .cwhy { color: var(--muted);');
 		// a class the drawer's move box shares lays a row's words out as one sentence, not one line each
 		expect(STYLE).toMatch(/^\.yrow \.move \{[^}]*display: block;/m);

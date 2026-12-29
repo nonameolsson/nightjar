@@ -141,8 +141,8 @@
 .yrow .act .act { margin-left: 0; }
 /* the outline goes to what the person does first; Give the Go after it is plain, in the accent, until it is the only move (filled), asks for its second press, or is held on its dashed edge (.go-held) */
 .yrow .act > .act:not(.go, .go-held):not(:first-child) { background: none; border-color: transparent; box-shadow: none; }
-.yrow .act > :not(:first-child) .act.go:not([data-armed="true"]), .yrow .act > a.act.go:not(:first-child) { background: none; border-color: transparent; box-shadow: none; }
-.yrow .act > :not(:first-child) .act.go:not([data-armed="true"]):hover, .yrow .act > a.act.go:not(:first-child):hover { background: color-mix(in oklab, var(--accent) 8%, var(--bg)); }
+.yrow .act > :not(:first-child) .act.go:not([data-alone], [data-armed="true"]), .yrow .act > a.act.go:not(:first-child, [data-alone]) { background: none; border-color: transparent; box-shadow: none; }
+.yrow .act > :not(:first-child) .act.go:not([data-alone], [data-armed="true"]):hover, .yrow .act > a.act.go:not(:first-child, [data-alone]):hover { background: color-mix(in oklab, var(--accent) 8%, var(--bg)); }
 /* what a press that failed said, on a line of its own under the row, so the row keeps its columns and the button its place */
 .yrow .goact .fresult { display: none; }
 .yrow > .fresult { grid-column: 2 / -1; max-width: none; }
