@@ -77,6 +77,22 @@ describe('an Article as HTML', () => {
 		);
 	});
 
+	it('draws a box with its name', () => {
+		expect(blocksHtml(article('> [!WARNING]\n> This **spends** money.').blocks, render())).toBe(
+			'<div class="callout callout-warning" role="note"><p class="callout-name">Warning</p><p>This <strong>spends</strong> money.</p></div>'
+		);
+	});
+
+	it('highlights code, and leaves what a command prints and Markdown as they are', () => {
+		expect(blocksHtml(article('```json\n"a": 1\n```').blocks, render())).toBe(
+			'<pre><code class="language-json"><span class="tk-key">&#34;a&#34;</span>: <span class="tk-number">1</span></code></pre>'
+		);
+		for (const lang of ['text', 'markdown'])
+			expect(blocksHtml(article(`\`\`\`${lang}\n# 1\n\`\`\``).blocks, render())).toBe(
+				`<pre><code class="language-${lang}"># 1</code></pre>`
+			);
+	});
+
 	it('draws a fenced block with its language, and a table with its alignment', () => {
 		expect(blocksHtml(article('```bash\nnightjar ui\n```').blocks, render())).toBe(
 			'<pre><code class="language-bash">nightjar ui</code></pre>'
