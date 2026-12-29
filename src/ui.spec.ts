@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
 	appendFileSync,
 	mkdirSync,
@@ -35,6 +36,7 @@ import { noteStepsOf } from './step-ticks.js';
 import { readFactory } from './status-reader.js';
 import {
 	changelogPage,
+	gitTestMerges,
 	logbookMain,
 	logbookPage,
 	logbookSection,
@@ -524,8 +526,8 @@ describe('nightjar ui page', () => {
 		expect(page).toContain('waits for #3');
 		// the newest 20 session lines, not the first five
 		expect(page).toContain('line 25');
-		expect(page).toContain('line 6\n');
-		expect(page).not.toContain('line 5\n');
+		expect(page).toContain('>line 6</span>');
+		expect(page).not.toContain('>line 5</span>');
 	});
 
 	it('shows a Feedback round while it runs, and what it has cost so far', async () => {
@@ -1972,7 +1974,7 @@ describe('nightjar ui board', () => {
 		);
 		// a failed build with no Next step and no Cause recorded, as an older run's: unknown, then its cause's first line, the whole log folded, and the plain sentence as its move
 		expect(under('Broke')).toMatch(
-			/^<p class="causelabel">Cause unknown<\/p><p class="cause">check red<\/p><details class="raw" data-key="why-5"><summary>Full reason<\/summary><p>check red\n FAIL src\/a\.spec\.ts\n Tests 1 failed<\/p><\/details><p class="plain">Look into why the last build failed, then give the Go again\.<\/p>/
+			/^<p class="causelabel">Cause unknown<\/p><p class="cause">check red<\/p><details class="raw" data-key="why-5"><summary>Full reason<\/summary><pre class="log-box">check red\n<span class="tx-err".*> FAIL src\/a\.spec\.ts<\/span>\n<span class="tx-err".*> Tests 1 failed<\/span><\/pre><\/details><p class="plain">Look into why the last build failed, then give the Go again\.<\/p>/
 		);
 		// the drawer keeps all the card leaves out: each step by its number, the whole reason under the first, the Go last
 		const drawer =
@@ -2807,7 +2809,7 @@ describe('nightjar ui board', () => {
 		expect(panel.indexOf('Second')).toBeLessThan(panel.indexOf('Third'));
 		expect(panel).toContain('waits for #2');
 		expect(panel).toContain('$1.18');
-		expect(panel).toContain('<pre>');
+		expect(panel).toContain('<pre class="log-tail">');
 		expect(panel).toContain('tail line &#60;one&#62;');
 	});
 
@@ -6171,7 +6173,7 @@ describe('nightjar ui Session page', () => {
 			expect(first).toContain(`TS2322: ${escape('<T>')} is not assignable`);
 			expect(first).not.toContain('<T>');
 			expect(first).toContain('Check red <small>fix round 1 of 3</small>');
-			expect(first).toContain('FAIL src/a.spec.ts\n  expected 1, got 2');
+			expect(first).toContain('FAIL src/a.spec.ts</span>\n  expected 1, got 2');
 			expect(first).toContain('Flake re-run');
 			expect(first).toContain(`<code>a ${escape('>')} flaky one</code>`);
 			expect(first).not.toContain('the other Ticket’s report');
@@ -7899,7 +7901,7 @@ describe('nightjar ui Logbook page', () => {
 		seed();
 		const page = drawn();
 		expect(page).toContain(
-			'Ticket #266: Check red, so fix round 1 of 3</p><details data-key="i3"><summary>Gate report <small>2 lines</small></summary><pre>lint: 1 problem\nsrc/x.ts:1 &#60;unused&#62;</pre></details>'
+			'Ticket #266: Check red, so fix round 1 of 3</p><details data-key="i3"><summary>Gate report <small>2 lines</small></summary><pre class="log-box">lint: 1 problem\nsrc/x.ts:1 &#60;unused&#62;</pre></details>'
 		);
 		expect(page).toContain(
 			'<summary>1 issue <small>1 line</small></summary><pre>src/x.ts:3 no test</pre>'
@@ -10619,5 +10621,126 @@ describe('the Conflict work of a pull request', () => {
 		expect(got.overview).toContain('<span class="pf cf">');
 		expect(got.page).not.toContain('Conflict work');
 		expect(got.logbook).not.toContain('Conflict work');
+	});
+});
+
+// These draw the page in this process, so none opens a port
+describe('a conflict in the drawer, by the Merge order', () => {
+	type Merges = NonNullable<PullsView['cache']>['merges'];
+	const url = (id: number) => `https://code.example/pull/${String(id)}`;
+	const HANDED = 99;
+	const CLEAN = 100;
+	const CONFLICTING = 101;
+	const tested: Merges = {
+		kind: 'merges',
+		tips: { base: 'base', branches: {} },
+		pulls: [
+			{ number: HANDED, branch: 'factory/9', conflicts: [] },
+			{ number: CLEAN, branch: 'factory/7', conflicts: [] },
+			{ number: CONFLICTING, branch: 'factory/8', conflicts: ['src/a.ts'] }
+		],
+		clashes: [],
+		unread: []
+	};
+	// #7's pull request is clean, #8's conflicts, and #9's is clean and the oldest, but its Feature was handed back
+	const drawerOf8 = async (merges: Merges) => {
+		const tracker = new FakeTracker('ann', () => at);
+		tracker
+			.add({ id: '7', title: 'Seven', assignees: ['ann'] })
+			.add({ id: '8', title: 'Eight', assignees: ['ann'] })
+			.add({ id: '9', title: 'Nine', assignees: ['ann'], signals: ['human'] });
+		const pull = (id: number, feature: string, conflict: boolean) => ({
+			url: url(id),
+			id,
+			feature,
+			mine: true as const,
+			draft: true,
+			conflict
+		});
+		const page = renderPanels(
+			root,
+			readFactory(root, { alive: () => true, now: () => at }),
+			NO_LINKS,
+			{ last: await readUpcoming({ tracker, person: 'ann' }, () => at), fault: null },
+			false,
+			undefined,
+			{
+				known: { reader: 'full', fault: null },
+				now: at,
+				cache: {
+					readAt: at.toISOString(),
+					open: [pull(HANDED, '9', false), pull(CLEAN, '7', false), pull(CONFLICTING, '8', true)],
+					unsettled: [],
+					settled: {},
+					merges
+				}
+			}
+		);
+		return (
+			page
+				.split('<div class="drawers" hidden>')[1]
+				?.split('<div data-drawer="8">')[1]
+				?.split('<div data-drawer=')[0] ?? ''
+		);
+	};
+
+	it('is no step of the person’s while it waits its turn, and names the clean one in line, not that of a Feature handed back', async () => {
+		const drawer = await drawerOf8(tested);
+		expect(drawer).toContain('Waits its turn');
+		expect(drawer).toContain(`Conflict waits its turn: merge pull request #${String(CLEAN)} first`);
+		expect(drawer).not.toContain('class="move asks"');
+	});
+
+	it('is the person’s move while git could not answer', async () => {
+		const drawer = await drawerOf8({ kind: 'fault', reason: 'no git', at: at.toISOString() });
+		expect(drawer).toContain('class="move asks"');
+		expect(drawer).not.toContain('aits its turn');
+	});
+});
+
+describe('gitTestMerges', () => {
+	it('compares with the branch origin’s HEAD names, which it reads once', async () => {
+		const env = {
+			...process.env,
+			GIT_CONFIG_GLOBAL: '/dev/null',
+			GIT_CONFIG_NOSYSTEM: '1',
+			GIT_AUTHOR_NAME: 'Test',
+			GIT_AUTHOR_EMAIL: 'test@example.com',
+			GIT_COMMITTER_NAME: 'Test',
+			GIT_COMMITTER_EMAIL: 'test@example.com'
+		};
+		const git = (cwd: string, ...args: string[]) =>
+			execFileSync('git', args, { cwd, env, stdio: 'pipe' });
+		const origin = join(root, 'origin.git');
+		const author = join(root, 'author');
+		const app = join(root, 'app');
+		git(root, 'init', '-q', '--bare', '-b', 'trunk', origin);
+		git(root, 'clone', '-q', origin, author);
+		const push = (branch: string, text: string) => {
+			git(author, 'checkout', '-q', '-B', branch);
+			writeFileSync(join(author, 'f.txt'), text);
+			git(author, 'add', '-A');
+			git(author, 'commit', '-q', '-m', branch);
+			git(author, 'push', '-q', 'origin', branch);
+		};
+		push('trunk', 'start\n');
+		push('one', 'one\n');
+		git(author, 'checkout', '-q', 'trunk');
+		push('two', 'two\n');
+		git(root, 'clone', '-q', origin, app);
+		const pulls = [
+			{ number: 1, branch: 'one' },
+			{ number: 2, branch: 'two' }
+		];
+
+		const ask = gitTestMerges(app, env);
+		const first = await ask(pulls, undefined);
+		expect(first).toMatchObject({
+			kind: 'merges',
+			clashes: [{ pulls: [1, 2], files: ['f.txt'] }]
+		});
+		// with no HEAD left to read, a second reading would name `main`, which this origin lacks
+		git(app, 'remote', 'set-head', 'origin', '--delete');
+		expect(await ask(pulls, undefined)).toEqual(first);
 	});
 });

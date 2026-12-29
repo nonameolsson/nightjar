@@ -392,6 +392,26 @@ describe('the Logbook file', () => {
 		expect(fileLogbook(root).read('1')).toEqual([plain, already]);
 	});
 
+	it('keeps the round of a Review round’s Proof run, and reads a Proof run written without one', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const plain = {
+			at: started.at,
+			feature: started.feature,
+			kind: 'proof' as const,
+			base: 'abc',
+			proven: 0,
+			notProven: 1,
+			notRun: 0,
+			files: [{ file: 'a.spec.ts', verdict: 'not proven' as const }],
+			ticket: '2'
+		};
+		const ofRound = { ...plain, round: 1 };
+		logbook.write(plain);
+		logbook.write(ofRound);
+		expect(fileLogbook(root).read('1')).toEqual([plain, ofRound]);
+	});
+
 	it("reads a Ticket's start with the title it recorded, one written before titles were as having none, and skips one whose title is no text", () => {
 		const root = join(dir, 'app');
 		const logbook = fileLogbook(root);

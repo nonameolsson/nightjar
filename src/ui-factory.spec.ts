@@ -913,8 +913,10 @@ describe('the open Feature of the factory', () => {
 		const why = ['The check is still red after 3 fix rounds.', ...lines].join('\n');
 		status().happened({ kind: 'needs-info', feature: '1', ticket: null, why, cause: 'check' });
 		const [here, drawer] = boxesOf('1', await read(tracker()));
+		// each line of the log is marked, in words for a screen reader too
+		const marked = why.replaceAll('\n FAIL', '\nlooks like an error:  FAIL');
 		const reason = here?.querySelector('.cause');
-		expect(reason?.textContent).toBe(why);
+		expect(reason?.textContent).toBe(marked);
 		expect(reason?.closest('details')).toBeNull();
 		expect(wordsOf(here)).not.toContain('Full reason');
 		expect(['tabindex', 'role', 'aria-label'].map((name) => reason?.getAttribute(name))).toEqual([
@@ -925,7 +927,7 @@ describe('the open Feature of the factory', () => {
 		expect(drawer?.querySelector('.cause')?.textContent).toBe(why.split('\n')[0]);
 		const fold = drawer?.querySelector('details.raw');
 		expect(fold?.hasAttribute('open')).toBe(false);
-		expect([...(fold?.children ?? [])].map((c) => c.textContent)).toEqual(['Full reason', why]);
+		expect([...(fold?.children ?? [])].map((c) => c.textContent)).toEqual(['Full reason', marked]);
 	});
 
 	// every control of Give the Go and Take it back in a box, whole: what it is, what it says and what it carries

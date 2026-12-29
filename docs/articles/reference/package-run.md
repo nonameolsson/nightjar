@@ -24,8 +24,6 @@ const causeWords: (cause: Cause) => CauseWords
 
 ### `conflictedFiles`
 
-Unreleased.
-
 The files of several pieces of Conflict work as one list, the most conflicted first and then by name.
 
 ```ts
@@ -34,8 +32,6 @@ function conflictedFiles(works: readonly Pick<ConflictWork, 'files'>[]): Conflic
 
 ### `conflictWork`
 
-Unreleased.
-
 The Conflict work of one pull request, from its Builds in the order they began; null when no Conflict fix ran. A Conflict fix that paused goes on in the next one, and the two count as one. One still Building is not counted until it ends, nor is its cost, unless it goes on from one that paused. A fault before a Conflict fix began, or after it wrote its Logbook entry, is no fix of its own. The cost takes every Build's Conflict fix Sessions, their check's fix rounds too, and those of a fix that a Rate limit cut off before it wrote its entry. A Base merge is no Conflict fix and costs nothing.
 
 ```ts
@@ -43,8 +39,6 @@ function conflictWork(builds: readonly ConflictBuild[]): ConflictWork | null
 ```
 
 ### `conflictWorkWords`
-
-Unreleased.
 
 Conflict work in one line, in the page's words, such as "3 Conflict fixes, $4.20, 1 gave up".
 
@@ -55,8 +49,6 @@ function conflictWorkWords(
 ```
 
 ### `latestPullBuilds`
-
-Unreleased.
 
 Of one Feature's Builds in the order they began, those on the pull request its latest Build is on: what `conflictWork` takes to say what the drawer and the Logbook page say.
 
@@ -286,8 +278,6 @@ interface CompletedBuild {
 
 ### `ConflictBuild`
 
-Unreleased.
-
 What `conflictWork` reads of one Build, which a Build of `readRun` has.
 
 ```ts
@@ -302,8 +292,6 @@ interface ConflictBuild {
 
 ### `ConflictedFile`
 
-Unreleased.
-
 A file Conflict fixes' merges stopped on, with how many of the fixes it was in.
 
 ```ts
@@ -315,8 +303,6 @@ interface ConflictedFile {
 
 ### `ConflictFixEnd`
 
-Unreleased.
-
 How a Conflict fix that ran ended, on its Build's `conflictFix`: whether it gave up, and the files its merge stopped on, none for a merge with no conflict or a fix a fault ended before it wrote its Logbook entry.
 
 ```ts
@@ -327,8 +313,6 @@ interface ConflictFixEnd {
 ```
 
 ### `ConflictWork`
-
-Unreleased.
 
 What a pull request's Conflict fixes came to (GLOSSARY.md: Conflict work): how many ran, what they cost in total, how many gave up, and the files their merges stopped on, most first.
 
@@ -439,8 +423,6 @@ interface PauseData {
 
 ### `PausedLogin`
 
-Unreleased.
-
 One login of a paused Login pool: its entry in the person's `profiles`, the limit its own Pause is on, and when that ends (an ISO time). These words reach the Tracker and the Logbook, so it holds no email or organization.
 
 ```ts
@@ -481,8 +463,6 @@ interface PauseWork {
 ```
 
 ### `PoolLoginState`
-
-Unreleased.
 
 One login of a Login pool as a page or a client shows it: its entry in the person's `profiles`, its account (null where nothing says whose it is) and what it is now: `free`, `paused` with its own Pause, or `signedOut` where the run that is going found it so.
 

@@ -19,10 +19,11 @@ import {
 	type PullFixOutcome,
 	type RedDraft
 } from './build.js';
-import type { ConflictState, OpenPull, PullChecks } from './code-host.js';
+import type { ConflictState, OpenPull, Pull, PullChecks } from './code-host.js';
 import type { ExploreEnd } from './explore.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { memoryLogbook } from './fakes/logbook.js';
+import { FakeTestMerges } from './fakes/test-merges.js';
 import { FakeTracker, type NewItem } from './fakes/tracker.js';
 import { BuildFault, SetupFailure } from './fault.js';
 import { FOOTER } from './fakes/footer.js';
@@ -1246,26 +1247,37 @@ function withConflicts(w: ReturnType<typeof world>) {
 			usd: 2
 		};
 	};
-	w.deps = {
-		...w.deps,
-		conflicts: {
-			drafts: d.host.nightjarDrafts,
-			fix: (c) => {
-				resolved.push(c.feature);
-				w.trail.push(`resolve ${c.feature}`);
-				return outcome(c);
-			}
-		}
-	};
+	// what git says of the drafts beside the Code host's word: each is clean until a spec says otherwise
+	const merges = new FakeTestMerges();
+	const pass = conflictsPass(
+		{ enabled: true },
+		d.host,
+		(c) => {
+			resolved.push(c.feature);
+			w.trail.push(`resolve ${c.feature}`);
+			return outcome(c);
+		},
+		{ name: 'o/app', testMerges: merges.of }
+	);
+	if (pass === null) throw new Error('the fake Code host cannot list drafts');
+	w.deps = { ...w.deps, conflicts: pass };
 	// a draft whose Pull checks passed, that the Code host says is in `conflict` with its base
 	const conflicting = async (feature: string | null, conflict: ConflictState = 'yes') => {
 		const pull = await d.open(feature, { pending: false, failed: [] });
 		d.host.setConflict(pull, conflict);
 		return pull;
 	};
+	// the Conflict fix pass gave up on it before this run, and handed it to a person
+	const handOver = async (pull: Pull) => {
+		const body = d.host.pulls.find((p) => p.id === pull.id)?.body ?? '';
+		await d.host.editBody(pull, markConflictsHandedOver(body));
+	};
 	return {
 		...d,
+		pass,
+		merges,
 		conflicting,
+		handOver,
 		resolved,
 		resolveWith: (o: (c: ConflictingDraft) => Promise<ConflictFixOutcome>) => {
 			outcome = o;
@@ -1349,17 +1361,19 @@ describe('a merged pull request in the Queue (docs/adr/0048)', () => {
 });
 
 describe('queue --watch with the Conflict fix pass', () => {
-	it('resolves the oldest conflicting draft before any red draft, both before Publish and the next Feature', async () => {
+	it('resolves the conflicting draft whose turn it is before any red draft, both before Publish and the next Feature', async () => {
 		const w = world();
 		const c = withConflicts(w);
 		c.done('20');
 		c.done('22');
-		c.done('24');
 		c.done('26');
-		await c.open('20');
+		// the pass leaves these two to a person, and they still conflict, so neither is one to merge first
+		const red = await c.conflicting('20');
+		await c.handOver(red);
+		c.host.setChecks(red, { pending: false, failed: [FAILURE] });
 		await c.conflicting('22');
-		await c.conflicting('24');
-		const ready = await c.open('26', { pending: false, failed: [] });
+		const ready = await c.conflicting('26');
+		await c.handOver(ready);
 		const body = c.host.pulls.find((p) => p.id === ready.id)?.body ?? '';
 		await c.host.editBody(
 			ready,
@@ -1378,14 +1392,7 @@ describe('queue --watch with the Conflict fix pass', () => {
 			}
 		};
 		await queue(w.deps, false);
-		expect(work(w.trail)).toEqual([
-			'resolve 22',
-			'resolve 24',
-			'fix 20',
-			'publish 26',
-			'build 2',
-			'build 4'
-		]);
+		expect(work(w.trail)).toEqual(['resolve 22', 'fix 20', 'publish 26', 'build 2', 'build 4']);
 	});
 
 	it('publishes no draft the Code host says conflicts, though it is ready otherwise', async () => {
@@ -1510,6 +1517,7 @@ describe('queue --watch with the Conflict fix pass', () => {
 		w.deps = {
 			...w.deps,
 			conflicts: {
+				...c.pass,
 				drafts: async () => (await listed()).map(({ conflicts: _unsaid, ...draft }) => draft),
 				fix: () => Promise.reject(new Error('never'))
 			}
@@ -1587,9 +1595,11 @@ describe('queue --watch with the Conflict fix pass', () => {
 
 	it('goes on to the Queue when the Code host cannot list the drafts, saying so', async () => {
 		const w = world();
+		const c = withConflicts(w);
 		w.deps = {
 			...w.deps,
 			conflicts: {
+				...c.pass,
 				drafts: () => Promise.reject(new Error('the Code host is down')),
 				fix: () => Promise.reject(new Error('never'))
 			}
@@ -1621,22 +1631,333 @@ describe('queue --watch with the Conflict fix pass', () => {
 	});
 });
 
+// Every wait and fault is over several looks: the world looks after each piece of work, and on two idle ticks.
+describe('whose turn a Conflict fix is (docs/adr/0079)', () => {
+	const setUp = (...features: readonly string[]) => {
+		const w = world();
+		const c = withConflicts(w);
+		for (const id of features) c.done(id);
+		return { w, c };
+	};
+	const clean = (c: ReturnType<typeof withConflicts>, feature: string) =>
+		c.conflicting(feature, 'no');
+	const waits = (feature: string, pull: Pull, until: Pull) =>
+		`#${feature}: ${pull.url} conflicts with its base, and its Conflict fix waits until ${until.url} is merged`;
+	const waitsOf = (w: ReturnType<typeof world>) =>
+		w.lines.filter((l) => l.includes('Conflict fix waits'));
+	// runs `then` once, on the first idle tick
+	const onFirstTick = (w: ReturnType<typeof world>, then: () => void) => {
+		const { sleep } = w.deps;
+		w.deps = {
+			...w.deps,
+			sleep: (ms, signal) => {
+				if (w.sleeps.length === 0) then();
+				return sleep(ms, signal);
+			}
+		};
+	};
+	const gaveUp = ({ draft }: ConflictingDraft): Promise<ConflictFixOutcome> =>
+		Promise.resolve({
+			kind: 'gaveUp',
+			pull: draft.pull,
+			round: 1,
+			why: 'still red',
+			usd: 1,
+			side: null,
+			conflicting: ['a.ts']
+		});
+
+	it('starts none while a clean pull request is in line, and says once for each draft which to merge first', async () => {
+		const { w, c } = setUp('20', '22', '24');
+		const first = await c.conflicting('20');
+		const second = await c.conflicting('22');
+		const free = await clean(c, '24');
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual([]);
+		expect(c.merges.asked.length).toBeGreaterThan(1);
+		expect(waitsOf(w)).toEqual([waits('20', first, free), waits('22', second, free)]);
+		// the Queue goes on meanwhile
+		expect(w.built).toEqual(['2', '4']);
+	});
+
+	it('says it again for a new head commit', async () => {
+		const { w, c } = setUp('20', '24');
+		const pull = await c.conflicting('20');
+		const free = await clean(c, '24');
+		onFirstTick(w, () => c.host.pushedByPerson(pull));
+		await queue(w.deps, false);
+		expect(waitsOf(w)).toEqual([waits('20', pull, free), waits('20', pull, free)]);
+	});
+
+	it('gives only the first a fix once the clean one has merged, and the second waits while the first is clean', async () => {
+		const { w, c } = setUp('20', '22', '24');
+		const first = await c.conflicting('20');
+		const second = await c.conflicting('22');
+		const free = await clean(c, '24');
+		onFirstTick(w, () => c.host.merge(free));
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['20']);
+		expect(waitsOf(w).at(-1)).toBe(waits('22', second, first));
+	});
+
+	it('takes the first in the Merge order, not the lowest number', async () => {
+		const { w, c } = setUp('20', '22', '24');
+		const a = await c.conflicting('20');
+		const b = await c.conflicting('22');
+		const d = await c.conflicting('24');
+		// the oldest clashes with both others, so either of them goes before it
+		c.merges.clashes.push([a.id, b.id], [a.id, d.id]);
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['22']);
+	});
+
+	it('fixes the one draft there is, as it conflicts', async () => {
+		const { w, c } = setUp('20');
+		await c.conflicting('20');
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['20']);
+		expect(waitsOf(w)).toEqual([]);
+	});
+
+	it.each([
+		['published', (c: ReturnType<typeof withConflicts>, pull: Pull) => c.host.markReady(pull)],
+		['commented on', (c: ReturnType<typeof withConflicts>, pull: Pull) => c.host.engage(pull)]
+	])('waits for a clean pull request a person %s', async (_what, act) => {
+		const { w, c } = setUp('20', '22');
+		const pull = await c.conflicting('20');
+		const theirs = await clean(c, '22');
+		act(c, theirs);
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual([]);
+		expect(waitsOf(w)).toEqual([waits('20', pull, theirs)]);
+	});
+
+	it('does not wait for one a person published that the Code host says conflicts too', async () => {
+		const { w, c } = setUp('20', '22');
+		await c.conflicting('20');
+		c.host.markReady(await c.conflicting('22'));
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['20']);
+	});
+
+	it('does not wait for one that conflicts by the test merge, though the Code host cannot say yet', async () => {
+		const { w, c } = setUp('20', '22');
+		await c.conflicting('20');
+		const unsaid = await c.conflicting('22', 'unknown');
+		c.merges.conflicts.set(unsaid.id, ['a.ts']);
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['20']);
+	});
+
+	it('passes over a conflicting draft a person engaged with, one handed over, and one tried at its head commit', async () => {
+		const { w, c } = setUp('20', '22', '24', '26');
+		c.host.engage(await c.conflicting('20'));
+		await c.handOver(await c.conflicting('22'));
+		await c.conflicting('24');
+		await c.conflicting('26');
+		c.resolveWith(gaveUp);
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['24', '26']);
+	});
+
+	it('does not wait for a clean draft whose Feature is not in line', async () => {
+		const { w, c } = setUp('20', '32');
+		await c.conflicting('20');
+		c.done('22', { signals: ['needsInfo'] });
+		c.done('24', { signals: ['human'] });
+		c.done('26', { signals: ['working'] });
+		c.done('28', { assignees: ['bob'] });
+		for (const id of ['22', '24', '26', '28', '32']) await clean(c, id);
+		await c.conflicting(null, 'no');
+		await w.tracker.closeFeature('32');
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['20']);
+		// the test merges compare what is in line alone
+		expect(c.merges.asked[0]?.numbers).toHaveLength(1);
+	});
+
+	it('leaves the Pull-check fix of a red draft to go on while a conflicting one waits', async () => {
+		const { w, c } = setUp('20', '22');
+		await c.conflicting('20');
+		await c.open('22');
+		await queue(w.deps, false);
+		expect(c.fixed).toEqual(['22']);
+		expect(c.resolved).toEqual([]);
+	});
+
+	it('runs no test merge, lists no pull request and reads no more standings than without the pass while no draft conflicts', async () => {
+		const standingsRead = async (on: boolean) => {
+			const { w, c } = setUp('20', '22', '24');
+			await clean(c, '20');
+			await c.open('22');
+			await c.handOver(await c.conflicting('24'));
+			let listings = 0;
+			const list = c.host.openPulls;
+			c.host.openPulls = (prefix) => ((listings += 1), list(prefix));
+			let reads = 0;
+			const read = w.tracker.standing;
+			w.tracker.standing = (id) => ((reads += 1), read(id));
+			const { conflicts, ...without } = w.deps;
+			const own = conflictsPass({ enabled: true }, c.host, c.pass.fix, {
+				name: 'o/app',
+				testMerges: c.merges.of
+			});
+			if (conflicts === undefined || own === null) throw new Error('no Conflict fix pass');
+			await queue(on ? { ...without, conflicts: own } : without, false);
+			expect(listings).toBe(0);
+			expect(c.merges.asked).toEqual([]);
+			return reads;
+		};
+		expect(await standingsRead(true)).toBe(await standingsRead(false));
+	});
+
+	it('goes by the Code host with the lowest number first when git cannot answer, and says why once', async () => {
+		const { w, c } = setUp('20', '22');
+		const first = await c.conflicting('20');
+		const second = await c.conflicting('22');
+		c.merges.fault = 'git merge-tree failed: usage: git merge-tree';
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['20']);
+		expect(c.merges.asked.length).toBeGreaterThan(1);
+		expect(w.lines.filter((l) => l.includes('test-merge'))).toEqual([
+			'could not test-merge the open pull requests of o/app, so its Conflict fixes go by what the Code host says: git merge-tree failed: usage: git merge-tree'
+		]);
+		expect(waitsOf(w)).toEqual([waits('22', second, first)]);
+	});
+
+	it('gives the test merges their last answer back on the next look', async () => {
+		const { w, c } = setUp('20', '22');
+		await c.conflicting('20');
+		await clean(c, '22');
+		await queue(w.deps, false);
+		const [one, two] = c.merges.asked;
+		expect(one?.before).toBeUndefined();
+		expect(two?.before).toMatchObject({
+			kind: 'merges',
+			pulls: [{ number: 100 }, { number: 101 }]
+		});
+	});
+
+	it('goes by the drafts alone over a Code host that cannot list its open pull requests', async () => {
+		const { w, c } = setUp('20', '22');
+		await c.conflicting('20');
+		c.host.markReady(await clean(c, '22'));
+		const { openPulls: _gone, ...older } = c.host;
+		const pass = conflictsPass({ enabled: true }, older, c.pass.fix, {
+			name: 'o/app',
+			testMerges: c.merges.of
+		});
+		if (pass === null) throw new Error('the Code host still lists its drafts');
+		await queue({ ...w.deps, conflicts: pass }, false);
+		expect(c.resolved).toEqual(['20']);
+	});
+
+	it('counts one whose conflict cannot be read as clean by the Code host, and says so', async () => {
+		const { w, c } = setUp('20', '22');
+		await c.conflicting('20');
+		c.host.markReady(await clean(c, '22'));
+		c.host.conflicts = () => Promise.reject(new Error('HTTP 502'));
+		const pass = conflictsPass({ enabled: true }, c.host, c.pass.fix, {
+			name: 'o/app',
+			testMerges: c.merges.of
+		});
+		if (pass === null) throw new Error('no Conflict fix pass');
+		await queue({ ...w.deps, conflicts: pass }, false);
+		expect(c.resolved).toEqual([]);
+		expect(w.lines.some((l) => l.includes('conflicts with its base: HTTP 502'))).toBe(true);
+	});
+
+	describe('with two Slots', () => {
+		// each Conflict fix held until the spec ends it, its draft carrying working meanwhile, as a real one's does
+		const heldFixes = (w: ReturnType<typeof world>, c: ReturnType<typeof withConflicts>) => {
+			const s = slotted(w, 2);
+			c.resolveWith(async ({ draft, feature }) => {
+				await w.tracker.addSignal(feature, 'working');
+				await s.hold(feature);
+				await w.tracker.removeSignal(feature, 'working');
+				return gaveUp({ draft, feature });
+			});
+			return s;
+		};
+
+		it('runs one Conflict fix at a time in a repo, and the free Slot takes other work', async () => {
+			const { w, c } = setUp('20', '22');
+			await c.conflicting('20');
+			await c.conflicting('22');
+			const s = heldFixes(w, c);
+			const run = queue(w.deps, false);
+			await settle();
+			expect(c.resolved).toEqual(['20']);
+			expect(s.running()).toEqual(['20', '2']);
+			await s.end('2');
+			await s.end('4');
+			await s.tick();
+			expect(c.resolved).toEqual(['20']);
+			await s.end('20');
+			expect(c.resolved).toEqual(['20', '22']);
+			s.stop.abort();
+			await s.end('22');
+			await run;
+		});
+
+		it('runs one in each of two repos', async () => {
+			const { w, c } = setUp('20', '22', '30', '32');
+			await c.conflicting('20');
+			await c.conflicting('22');
+			// another repo of the run, with a line of its own
+			const other = withConflicts(w);
+			await other.conflicting('30');
+			await other.conflicting('32');
+			const s = heldFixes(w, c);
+			const mine = new WeakSet<object>();
+			const elsewhere = conflictsPass({ enabled: true }, other.host, c.pass.fix, {
+				name: 'o/other',
+				testMerges: other.merges.of
+			});
+			if (elsewhere === null) throw new Error('no Conflict fix pass');
+			w.deps = {
+				...w.deps,
+				conflicts: {
+					drafts: async () => {
+						const here = await c.pass.drafts();
+						for (const draft of here) mine.add(draft);
+						return [...here, ...(await elsewhere.drafts())];
+					},
+					fix: c.pass.fix,
+					line: (draft) => (mine.has(draft) ? c.pass : elsewhere).line(draft)
+				}
+			};
+			const run = queue(w.deps, false);
+			await settle();
+			expect(s.running()).toEqual(['20', '30']);
+			expect(c.merges.asked[0]?.numbers).toEqual([100, 101]);
+			expect(other.merges.asked[0]?.numbers).toEqual([100, 101]);
+			s.stop.abort();
+			await s.end('20');
+			await s.end('30');
+			await run;
+			expect(c.resolved).toEqual(['20', '30']);
+		});
+	});
+});
+
 describe('conflictsPass', () => {
 	const fix = () => Promise.resolve<ConflictFixOutcome>({ kind: 'stopped' });
+	const repo = { name: 'o/app', testMerges: new FakeTestMerges().of };
 
 	it('is there when factory.json turns conflicts on and the Code host lists its drafts', () => {
-		expect(conflictsPass({ enabled: true }, new FakeCodeHost(), fix)).not.toBeNull();
+		expect(conflictsPass({ enabled: true }, new FakeCodeHost(), fix, repo)).not.toBeNull();
 	});
 
 	it('is off when factory.json leaves it out or off', () => {
-		expect(conflictsPass(undefined, new FakeCodeHost(), fix)).toBeNull();
-		expect(conflictsPass({}, new FakeCodeHost(), fix)).toBeNull();
-		expect(conflictsPass({ enabled: false }, new FakeCodeHost(), fix)).toBeNull();
+		expect(conflictsPass(undefined, new FakeCodeHost(), fix, repo)).toBeNull();
+		expect(conflictsPass({}, new FakeCodeHost(), fix, repo)).toBeNull();
+		expect(conflictsPass({ enabled: false }, new FakeCodeHost(), fix, repo)).toBeNull();
 	});
 
 	it('is off over a Code host without nightjarDrafts', () => {
 		const { nightjarDrafts: _gone, ...without } = new FakeCodeHost();
-		expect(conflictsPass({ enabled: true }, without, fix)).toBeNull();
+		expect(conflictsPass({ enabled: true }, without, fix, repo)).toBeNull();
 	});
 });
 
@@ -4130,7 +4451,37 @@ describe('dryRun with the Conflict fix', () => {
 			...(w.deps.publish === undefined ? {} : { publish: w.deps.publish })
 		});
 
-	it('lists a draft it would resolve conflicts on, ahead of a draft it would publish, and resolves nothing', async () => {
+	it('lists the one draft whose turn it is, and names each other as waiting for it', async () => {
+		const w = world();
+		const c = withConflicts(w);
+		c.done('20');
+		c.done('22');
+		const first = await c.conflicting('20');
+		const second = await c.conflicting('22');
+		await dry(w);
+		expect(w.lines.filter((l) => l.includes('resolve conflicts'))).toEqual([
+			`would resolve conflicts on #20 Done 20, on ${first.url}`,
+			`would wait to resolve conflicts on #22 Done 22, on ${second.url}, until ${first.url} is merged`
+		]);
+	});
+
+	it('lists none to resolve while a clean pull request is there to merge first', async () => {
+		const w = world();
+		await w.tracker.removeSignal('2', 'go');
+		await w.tracker.removeSignal('4', 'go');
+		const c = withConflicts(w);
+		c.done('20');
+		c.done('22');
+		const conflicting = await c.conflicting('20');
+		const clean = await c.conflicting('22', 'no');
+		await dry(w);
+		expect(w.lines).toEqual([
+			`would wait to resolve conflicts on #20 Done 20, on ${conflicting.url}, until ${clean.url} is merged`,
+			...NOT_MINE
+		]);
+	});
+
+	it('lists a conflicting draft ahead of a draft it would publish, and resolves nothing', async () => {
 		const w = world();
 		const c = withConflicts(w);
 		c.done('20');
@@ -4151,7 +4502,7 @@ describe('dryRun with the Conflict fix', () => {
 		expect(w.lines).toEqual([
 			'would build #2 Older',
 			'would build #4 Later',
-			`would resolve conflicts on #20 Done 20, on ${conflicting.url}`,
+			`would wait to resolve conflicts on #20 Done 20, on ${conflicting.url}, until ${ready.url} is merged`,
 			`would publish #22 Done 22, on ${ready.url}`,
 			...NOT_MINE
 		]);

@@ -22,27 +22,33 @@ export interface PullAsk {
 		readonly conflict?: boolean;
 		readonly changes?: boolean;
 	};
+	// its place in the Merge order, which says whether it waits for another to be merged first
+	readonly inOrder?: { readonly waitsFor?: number };
 }
 
-// What Your move adds to Waiting on you: a pull request that asks the person for more than a review (a request for changes, a conflict, red Pull checks), one whose Feature carries needs info or needs a person, and one whose latest Build Failed
+// Whether its conflict is the person's to see to now: one that waits behind another in the Merge order is not, as that one is merged first
+const conflictAsks = (c: PullAsk): boolean =>
+	c.open?.conflict === true && c.inOrder?.waitsFor === undefined;
+
+// What Your move adds to Waiting on you: a pull request that asks the person for more than a review (a request for changes, a conflict at its turn, red Pull checks), one whose Feature carries needs info or needs a person, and one whose latest Build Failed
 export const asksOfYou = (c: PullAsk): boolean =>
 	c.failed !== undefined ||
 	(c.answer?.next === 'you' &&
 		(c.answer.waitsOnYou === true ||
 			c.open?.changes === true ||
-			c.open?.conflict === true ||
+			conflictAsks(c) ||
 			c.open?.checks === 'red'));
 
 // Why a waiting Feature waits, as the build recorded it with its hand-back; a Stranded Feature the page found itself is Stranded; anything else nothing recorded a Cause for, as a hand-back from before Causes were, is unknown. Never read from the reason's text.
 export const cardCause = (card: WaitingAsk): Cause =>
 	card.handBack?.cause ?? (card.answer?.stranded === undefined ? 'unknown' : 'stranded');
 
-// Why a pull request is in Your move: its hand-back's Cause where its Feature carries needs info or needs a person and one was recorded; else from what the Code host says of it, a conflict, else red Pull checks, else a request for changes. A pull request neither tells is unknown.
+// Why a pull request is in Your move: its hand-back's Cause where its Feature carries needs info or needs a person and one was recorded; else from what the Code host says of it, a conflict at its turn, else red Pull checks, else a request for changes. A pull request neither tells is unknown.
 export function pullCause(card: PullAsk): Cause {
 	const back = card.back === undefined ? 'unknown' : cardCause(card.back);
 	if (back !== 'unknown') return back;
 	if (card.failed !== undefined && card.failed.cause !== 'unknown') return card.failed.cause;
-	if (card.open?.conflict === true) return 'conflict';
+	if (conflictAsks(card)) return 'conflict';
 	if (card.open?.checks === 'red') return 'pullChecks';
 	if (card.open?.changes === true) return 'changes';
 	return 'unknown';

@@ -107,6 +107,8 @@ The [Review](learn/the-review.md) reads the Feature's whole change before the dr
 - `fixRounds`: how many Review rounds a build gets. With `0`, the Review only advises.
 - `usd` (default 3) and `minutes` (default 10) cap the review's Sessions. It has two, so a Review can cost up to twice `usd`.
 
+With [`tests`](reference/factory-json.md#tests), a Review round's tests get a [Proof run](proof.md#a-review-rounds-tests) too. So the next Review sees what the round's tests show.
+
 ### `tripwires`: guard more of your files
 
 Add the files that matter in your repo. A change to one that no Ticket asked for then holds the Feature for you ([A Tripwire](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it)).

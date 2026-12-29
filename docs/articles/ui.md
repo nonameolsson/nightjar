@@ -105,13 +105,25 @@ Each row says what to do and why the build stopped. Click it to open [the drawer
 
 The outlined button is what to do first. After you give the Go, a line says where the Feature stands in the Queue.
 
-A pull request with a conflict, red Pull checks or a request for changes is listed here too, until [the conflict is gone](#when-a-merge-conflict-is-gone). On the Board, you find its Feature under Pull request ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)).
+A pull request with red Pull checks or a request for changes is listed here too. So is one with a conflict, [when it is its turn](#when-a-conflict-is-your-move), until [the conflict is gone](#when-a-merge-conflict-is-gone). On the Board, you find its Feature under Pull request ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)).
 
 A Feature that waits for another one names it. The drawer says what a Go would do before that one merges ([Troubleshooting](troubleshooting.md#a-feature-that-waits-on-another-feature)).
 
 Last comes **Not building**: items that have the Go, but that Nightjar will not build. Each says why, and how to fix it ([A Feature isn't being built](troubleshooting.md#a-feature-isnt-being-built)).
 
 A build can leave you [more than one step](feature-page.md#a-feature-with-more-than-one-step). The row then lists them in the order to do them.
+
+### When a conflict is your move
+
+A conflict that waits behind another pull request is not your move yet. If a pull request conflicts and is not first in [the Merge order](#the-merge-order), no view counts its conflict. Its card keeps the conflict mark and says which to merge first, as in `Conflict waits its turn: merge pull request #12 first`.
+
+A conflicting pull request is still your move in these cases:
+
+- It is first in the Merge order.
+- No Merge order is known: only one pull request is in line, or git could not compare the branches.
+- It also has a request for changes or red Pull checks. It is listed under that Cause.
+- Its Feature was handed back to you, such as with the Cause Merge conflict.
+- Its last build failed.
 
 ### When a merge conflict is gone
 
@@ -194,6 +206,28 @@ The card leads with its Cause, what it stopped on and the Next step, then the bu
 
 The card shows the Feature, whether its pull request is a draft, and how old it is. If something stands in the way, such as a conflict, [a mark](#the-marks-of-a-pull-request) shows the most serious one.
 
+One whose [conflict waits its turn](#when-a-conflict-is-your-move) also names the pull request to merge first.
+
+### The Merge order
+
+Each merge can give your other pull requests new conflicts. So when two or more could be merged, **Merge order** stands over the cards of Pull request and says which to merge first:
+
+- **In any order**: these clash with no other. Merge them when you like.
+- **Merge next**: merge this one first. Its line names each pull request it clashes with and the files, as in "clashes with #1036 in `docs/architecture.md`".
+- **Then**: the rest, numbered. Each line says what it waits for: the pull requests it clashes with, or its conflicts with your base branch.
+
+When every one of them conflicts with your base branch, there is nothing to merge yet. **Next in line** then names the first to resolve. With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled) on, that is the draft [a Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) looks at first.
+
+A line names two files at most, then "and 3 more". The Feature's drawer lists them all, under **Merge order**.
+
+**What is left out.** A Feature that was handed back to you, that is building or whose last build failed is not in the order. Nor is a pull request that Nightjar did not open. With fewer than two left, no order shows.
+
+The order is a suggestion, and it shows whether Conflict fixes are on or not. Nightjar works it out with git once a minute, and never merges a pull request itself. For how: [A Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in).
+
+**Merge order not known** means that git could not compare the branches. The line says why. The most common cause is a git that is too old. Update it to the version [the Merge order needs](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), and the order shows after the next read.
+
+### A handed-back pull request
+
 A Feature handed back with its pull request open stays here, since that is where you act ([ADR 0042](../adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md)). Its card leads with its Cause. The head of Waiting on you counts it, as in `+2 waiting on you, in Pull request`.
 
 ## The Table
@@ -205,7 +239,7 @@ The Table ([`/#table`](reference/cli.md#table)) lists every Feature as one row, 
 - **Filter** by Standing, by Outcome, or both. An Outcome is how the [Last Build](#last-build) ended: **Draft opened**, **Failed** or **Handed back**.
 - **Clear filters** shows every row again. On a phone, press **Filters** to see the filters.
 - **Progress** counts the Tickets built, as in "2 of 4 Tickets", or names the stage a build is in. A time that starts with `~` is an estimate.
-- **Outcome** names the Cause and the move when a row waits on you.
+- **Outcome** names the Cause and the move when a row waits on you. A row whose [conflict waits its turn](#when-a-conflict-is-your-move), and that asks nothing else, is not one of those: it shows the conflict mark and the pull request to merge first.
 
 Point at a row for its pull request and Logbook links.
 

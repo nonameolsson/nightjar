@@ -8,6 +8,7 @@ import type { GuardedChange } from './guarded-change.js';
 import type { HandBack, OpenIssue, SteppedTripwire } from './status-shape.js';
 import { shortCommit } from './status-note.js';
 import { stepIssues, stepName, stepWhy, personsOf, stepFiles } from './step-words.js';
+import { failureLog, reasonWhole } from './ui-log.js';
 import { EXTERNAL, fileDiffHref, safeUrl } from './ui-links.js';
 import { callHtml, CHECK_SVG, stepState, type GoAction } from './ui-logbook-map.js';
 import { factChip } from './ui-pull-facts.js';
@@ -129,10 +130,11 @@ export function reasonHtml(why: string, id: string, lead = '', open = false): Ht
 	const head = first.trim();
 	const cut = head.length > REASON_MAX ? `${head.slice(0, REASON_MAX - 1).trimEnd()}…` : head;
 	if (cut === raw) return html`<p class="cause">${escape(lead)}${withCode(raw)}</p>`;
-	// the lines under the first are a log's, so a backtick in them is no mark of code
+	// the lines under the first are a log's, drawn as one (ui-log.ts), so a backtick in them is no mark of code
+	const rest = raw.slice(first.length + 1);
 	if (open)
-		return html`<div class="cause whole" id="why-${escape(id)}" tabindex="0" role="region" aria-label="Why the build stopped">${escape(lead)}${withCode(first)}${escape(raw.slice(first.length))}</div>`;
-	return html`<p class="cause">${escape(lead)}${withCode(cut)}</p><details class="raw" data-key="drawer-why-${escape(id)}"><summary>Full reason</summary><p>${escape(raw)}</p></details>`;
+		return html`<div class="cause whole" id="why-${escape(id)}" tabindex="0" role="region" aria-label="Why the build stopped">${escape(lead)}${withCode(first)}${rest === '' ? html`` : html`\n${failureLog(rest)}`}</div>`;
+	return html`<p class="cause">${escape(lead)}${withCode(cut)}</p><details class="raw" data-key="drawer-why-${escape(id)}"><summary>Full reason</summary>${reasonWhole(raw)}</details>`;
 }
 
 // What a step's words are made from, besides the step: the hand-back's Open issues, its pull request, and what the person did since
@@ -338,7 +340,7 @@ export const conflictTaken = (pull: string): Html => {
 			? html``
 			: html` You can also <a class="ext" href="${escape(act.href)}" ${EXTERNAL} data-place="pull">${escape(act.also)}</a>`;
 	return line(
-		html`The pull request conflicts with its base. If the build leaves nothing for you, <code>nightjar --watch</code> resolves that next.${own}`
+		html`The pull request conflicts with its base. If the build leaves nothing for you, <code>nightjar --watch</code> resolves that when its turn comes.${own}`
 	);
 };
 

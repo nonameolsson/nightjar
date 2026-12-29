@@ -39,6 +39,16 @@ const read = (text: string) =>
 		.replaceAll('`', '')
 		.replaceAll('\0', '')
 		.replace(/[\r\n]+/g, '\n');
+// a log's marked lines say so to a screen reader in words that are the page's, not the reason's
+const reasonIn = (el: {
+	querySelectorAll: (s: string) => Iterable<{ remove(): void }>;
+	textContent: string;
+}) => {
+	for (const said of [...el.querySelectorAll('.sr')]) said.remove();
+	return el.textContent;
+};
+// what a log is drawn with: its box, its marked and Muted lines, and Nightjar's headings
+const LOG_TAGS = ['pre', 'span', 'i', 'b'];
 const tags = (body: ReturnType<typeof drawn>) =>
 	[...body.querySelectorAll('*')].map((el) => el.tagName.toLowerCase());
 
@@ -52,12 +62,12 @@ describe('reasonHtml', () => {
 					return;
 				}
 				expect(body.children).toHaveLength(1);
-				expect(read(body.textContent)).toBe(read(before + why.trim()));
 				expect(
 					tags(body)
 						.slice(1)
-						.filter((tag) => tag !== 'code')
+						.filter((tag) => !['code', ...LOG_TAGS].includes(tag))
 				).toEqual([]);
+				expect(read(reasonIn(body))).toBe(read(before + why.trim()));
 			}),
 			2_000
 		);
@@ -73,17 +83,19 @@ describe('reasonHtml', () => {
 					return;
 				}
 				const said = body.querySelector('p.cause')?.textContent ?? '';
-				const fold = body.querySelector('details > p');
+				const fold = body.querySelector('details > :is(p, pre)');
 				if (fold === null) expect(read(said)).toBe(read(before + whole));
 				else {
-					expect(read(fold.textContent)).toBe(read(whole));
+					expect(read(reasonIn(fold))).toBe(read(whole));
 					// the line over the fold is the start of the reason, and stays a line
 					expect(read(before + whole).startsWith(read(said).replace(/…$/, ''))).toBe(true);
 					expect(said.length).toBeLessThanOrEqual(before.length + 160);
 					expect(said).not.toContain('\n');
 				}
 				expect(
-					tags(body).filter((tag) => !['p', 'code', 'details', 'summary'].includes(tag))
+					tags(body).filter(
+						(tag) => !['p', 'code', 'details', 'summary', ...LOG_TAGS].includes(tag)
+					)
 				).toEqual([]);
 			}),
 			2_000

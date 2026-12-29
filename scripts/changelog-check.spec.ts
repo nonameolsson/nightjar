@@ -2,35 +2,23 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { allEntries, readChangelogSources } from '../src/changelog.js';
 import { TICKET_CHECK } from '../src/ticket-check.js';
 import { changelogCheck, excuses } from './changelog-check.js';
 
 const roots: string[] = [];
-// a spec runs as the check does, whatever check ran it: not on a Ticket's work unless it says so
-beforeEach(() => {
-	vi.stubEnv(TICKET_CHECK, '');
-});
 afterEach(() => {
 	vi.unstubAllEnvs();
 	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 const git = (root: string, ...args: string[]) =>
-	execFileSync(
-		'git',
-		[
-			'-c',
-			'user.name=Spec',
-			'-c',
-			'user.email=spec@example.com',
-			'-c',
-			'commit.gpgsign=false',
-			...args
-		],
-		{ cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
-	);
+	execFileSync('git', ['-c', 'user.name=Spec', '-c', 'user.email=spec@example.com', ...args], {
+		cwd: root,
+		encoding: 'utf8',
+		stdio: ['ignore', 'pipe', 'pipe']
+	});
 
 function write(root: string, files: Readonly<Record<string, string>>) {
 	for (const [path, text] of Object.entries(files)) {

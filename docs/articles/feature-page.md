@@ -11,6 +11,7 @@ Click a Feature's title in any list to open its drawer, a panel at the side of t
 - **Your move**: each step in order, with Give the Go last. You can press Keep, Undo and Give the Go right there.
 - **[Failed Pull checks](#failed-pull-checks)**, when the draft's are red and no build is running on it.
 - **Open issues**: what the Review left, yours first, and who can fix each.
+- **[Merge order](ui.md#the-merge-order)**, when its pull request is in it: its place, and every file it clashes in.
 - **Where it is** and **The build**: how far the Feature has come, and what its last run took and cost.
 - **Tickets that would not build**, when there are any, with what each lacks.
 - **Spec**, **Tickets** and **Logbook**, folded.
@@ -70,7 +71,7 @@ Do them in that order, with **Give the Go** last. While a Review question or a T
 The drawer counts only the steps you must do. It says two other things under **Give the Go**, as Nightjar can do them:
 
 - **Open issues that a Session can fix.** The next build fixes them, then the Review runs again.
-- **A merge conflict**, where a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) may take it. If the build leaves nothing for you, [`nightjar --watch`](reference/cli.md#nightjar-build) resolves the conflict next.
+- **A merge conflict**, where a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) may take it. If the build leaves nothing for you, [`nightjar --watch`](reference/cli.md#nightjar-build) resolves the conflict when the draft's turn comes.
 
 The conflict is still a step of yours when [`conflicts.enabled`](reference/factory-json.md#conflictsenabled) is off, when a person has engaged with the pull request, or when a Conflict fix gave up on it.
 

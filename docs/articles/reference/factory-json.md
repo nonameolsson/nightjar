@@ -237,7 +237,7 @@ Where a red stage leaves its whole log, relative to the worktree, with {stage} f
 
 Type: `array of object`
 
-The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). A file two entries match goes to the first. Left out, no Proof run.
+The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). It does the same with the test files a Review round added or changed, before the next Review. A file two entries match goes to the first. Left out, no Proof run.
 
 More in [Proof: a Ticket's tests run on the base](../proof.md). The idea behind it: [A Proof run: does the new test fail without the change?](../learn/trusting-the-check.md#a-proof-run-does-the-new-test-fail-without-the-change), in Is the check telling the truth?
 
@@ -1107,7 +1107,7 @@ The most minutes one Pull-check fix round may run, its check's fix rounds too; 3
 
 Type: `object`
 
-The pass over Nightjar's own draft pull requests that conflict with their base: it merges the base in and resolves the conflicts until a person engages with the pull request. Never a rebase, and a draft only behind its base is left alone
+The pass over Nightjar's own draft pull requests that conflict with their base: it merges the base in and resolves the conflicts until a person engages with the pull request. In each repo it takes one draft at a time, in the Merge order, and none while an open pull request of Nightjar's merges cleanly. Never a rebase, and a draft only behind its base is left alone
 
 More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 

@@ -400,7 +400,7 @@ describe('a Feature handed back for its Review', () => {
 		const said = read(forReview(agents), { go: 'offered', pull });
 		expect(said).toMatchObject({ headline: 'Ready for the Go', move: 'giveGo', toSettle: 0 });
 		expect(said.after).toMatch(
-			/^A new build fixes the Open issue, .* The conflict with the base branch can wait: `nightjar --watch` resolves it next, if the build leaves nothing for you\.$/
+			/^A new build fixes the Open issue, .* The conflict with the base branch can wait: `nightjar --watch` resolves it when its turn comes, if the build leaves nothing for you\.$/
 		);
 	});
 

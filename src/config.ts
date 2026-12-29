@@ -756,7 +756,7 @@ export const ConfigSchema = z
 		gate: Gate.optional(),
 		tests: z.array(TestsEntry).optional().meta({
 			description:
-				"The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). A file two entries match goes to the first. Left out, no Proof run."
+				"The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). It does the same with the test files a Review round added or changed, before the next Review. A file two entries match goes to the first. Left out, no Proof run."
 		}),
 		tripwires: z
 			.array(repoGlob('tripwire'), { error: missingOr('list the globs of the guarded files') })
@@ -1157,7 +1157,7 @@ export const ConfigSchema = z
 			.optional()
 			.meta({
 				description:
-					"The pass over Nightjar's own draft pull requests that conflict with their base: it merges the base in and resolves the conflicts until a person engages with the pull request. Never a rebase, and a draft only behind its base is left alone"
+					"The pass over Nightjar's own draft pull requests that conflict with their base: it merges the base in and resolves the conflicts until a person engages with the pull request. In each repo it takes one draft at a time, in the Merge order, and none while an open pull request of Nightjar's merges cleanly. Never a rebase, and a draft only behind its base is left alone"
 			}),
 		publish: z
 			.union([

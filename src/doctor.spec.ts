@@ -22,6 +22,7 @@ import {
 import { oneEscape } from './fakes/github.js';
 import { addProfile, machine, type Machine, type SandboxTool, type Tool } from './fakes/machine.js';
 import type { Adapters } from './adapters.js';
+import { FakeTestMerges } from './fakes/test-merges.js';
 import { FakeTracker } from './fakes/tracker.js';
 import {
 	checkMachine,
@@ -91,6 +92,12 @@ function start(over: { env?: Record<string, string>; argv?: string[]; realGh?: b
 		...(over.realGh === true ? {} : { gh: github.gh })
 	});
 }
+
+// the dry run over the machine's checkout; `merges` stands in for git's test merges
+const dryRunOn = (
+	ready: { adapters: Adapters; assignee: string; config: Config },
+	merges = new FakeTestMerges()
+) => dryRunReady({ ...ready, root: m.root, baseBranch: 'main', env: m.env }, merges.of);
 
 describe('nightjar doctor', () => {
 	it('names each check it passed, and what it would build', async () => {
@@ -2064,14 +2071,56 @@ describe('nightjar doctor over the Conflict fix pass', () => {
 		});
 		host.setConflict(pull, 'yes');
 		const adapters = fromPartial<Adapters>({ tracker, codeHost: host });
-		await dryRunReady({ adapters, assignee: 'ann', config });
+		await dryRunOn({ adapters, assignee: 'ann', config });
 		expect(out).toEqual([`nightjar: would resolve conflicts on #20 Done 20, on ${pull.url}`]);
 		expect(host.pulls.map((p) => p.draft)).toEqual([true]);
 		// the pass off: the draft is left out
 		out = [];
 		m.writeConfig(GITHUB);
-		await dryRunReady({ adapters, assignee: 'ann', config: loadConfig(m.root) });
+		await dryRunOn({ adapters, assignee: 'ann', config: loadConfig(m.root) });
 		expect(out.join('\n')).not.toContain('would resolve');
+	});
+
+	// drafts of two Features that both conflict, the older of which clashes with nothing the younger does not
+	async function twoConflicting() {
+		const config = on();
+		const tracker = new FakeTracker('ann');
+		const host = new FakeCodeHost();
+		const pulls = [];
+		for (const id of ['20', '22']) {
+			tracker.add({ id, title: `Done ${id}`, assignees: ['ann'] });
+			await host.push(`/work/${id}`, `factory/${id}-done`);
+			const pull = await host.createDraft({
+				title: 'Done',
+				head: `factory/${id}-done`,
+				base: 'main',
+				body: `Nightjar built all of it.\n\n${featureMarker(id)}`
+			});
+			host.setConflict(pull, 'yes');
+			pulls.push(pull.url);
+		}
+		const adapters = fromPartial<Adapters>({ tracker, codeHost: host, repo: 'o/r' });
+		return { ready: { adapters, assignee: 'ann', config }, pulls };
+	}
+
+	it('lists one draft to resolve and names the other as waiting for it', async () => {
+		const { ready, pulls } = await twoConflicting();
+		const [first = '', second = ''] = pulls;
+		await dryRunOn(ready);
+		expect(out).toEqual([
+			`nightjar: would resolve conflicts on #20 Done 20, on ${first}`,
+			`nightjar: would wait to resolve conflicts on #22 Done 22, on ${second}, until ${first} is merged`
+		]);
+	});
+
+	it('asks git in the checkout for the test merges, and says why when it cannot answer', async () => {
+		const { ready } = await twoConflicting();
+		// the machine's checkout has no such pull request branches to read
+		await dryRunReady({ ...ready, root: m.root, baseBranch: 'main', env: m.env });
+		expect(out[0]).toMatch(
+			/^nightjar: could not test-merge the open pull requests of o\/r, .*: (git ls-remote failed|origin has no branch)/
+		);
+		expect(out.filter((l) => l.includes('would resolve conflicts on'))).toHaveLength(1);
 	});
 
 	it('lists a ready draft that conflicts as one it would resolve, not one it would publish', async () => {
@@ -2092,7 +2141,7 @@ describe('nightjar doctor over the Conflict fix pass', () => {
 		host.setChecks(pull, { pending: false, failed: [] });
 		host.setConflict(pull, 'yes');
 		const adapters = fromPartial<Adapters>({ tracker, codeHost: host });
-		await dryRunReady({ adapters, assignee: 'ann', config });
+		await dryRunOn({ adapters, assignee: 'ann', config });
 		expect(out).toEqual([`nightjar: would resolve conflicts on #20 Done 20, on ${pull.url}`]);
 	});
 });
@@ -2134,7 +2183,7 @@ describe('nightjar doctor where the run reaches the other repos of its project',
 
 	it('would build a Feature with no Repo line though repos.json records another repo of the project', async () => {
 		const { ready } = recorded();
-		await dryRunReady(ready);
+		await dryRunOn(ready);
 		expect(out).toEqual(['nightjar: would build #20 No line (a lone issue)']);
 	});
 
@@ -2148,7 +2197,7 @@ describe('nightjar doctor where the run reaches the other repos of its project',
 			signals: ['go'],
 			body: `**Repo:** other-app\n**Workflow:** theirs\n\n${CRITERIA}`
 		});
-		await dryRunReady(ready);
+		await dryRunOn(ready);
 		expect(out).toEqual([`nightjar: would build #21 Elsewhere (a lone issue) in ${OTHER}`]);
 	});
 
@@ -2161,7 +2210,7 @@ describe('nightjar doctor where the run reaches the other repos of its project',
 			signals: ['go'],
 			body: `**Repo:** other-app\n\n${CRITERIA}`
 		});
-		await dryRunReady(ready);
+		await dryRunOn(ready);
 		expect(out).toEqual([
 			`nightjar: would build #21 Elsewhere (a lone issue) in ${OTHER}`,
 			'nightjar: Not building',
@@ -2174,7 +2223,7 @@ describe('nightjar doctor and a Feature a run would hand back as it takes it', (
 	const list = async (tracker: Adapters['tracker']) => {
 		m = machine();
 		m.writeConfig(GITHUB);
-		await dryRunReady({
+		await dryRunOn({
 			adapters: fromPartial<Adapters>({ tracker, codeHost: new FakeCodeHost() }),
 			assignee: 'ann',
 			config: loadConfig(m.root)
@@ -2254,7 +2303,7 @@ describe('nightjar doctor and Explorations', () => {
 		// being explored by another run, or someone else's
 		tracker.add({ id: '12', title: 'Busy', assignees: ['ann'], signals: ['explore', 'working'] });
 		tracker.add({ id: '13', title: 'Theirs', assignees: ['bob'], signals: ['explore'] });
-		await dryRunReady(ready(tracker));
+		await dryRunOn(ready(tracker));
 		expect(out).toEqual([
 			'nightjar: would explore #11 Flaky test',
 			'nightjar: would explore #10 Slow page'
@@ -2268,12 +2317,12 @@ describe('nightjar doctor and Explorations', () => {
 		tracker.add({ id: '1', title: 'One', assignees: ['ann'], signals: ['go'], children: ['2'] });
 		tracker.add({ id: '2', title: 'Ticket', signals: ['ready'] });
 		const { explorations: _gone, ...older } = tracker;
-		await dryRunReady(ready(older));
+		await dryRunOn(ready(older));
 		expect(out).toEqual(['nightjar: would build #1 One', 'nightjar: explore: not supported']);
 	});
 
 	it('says nothing of Explorations for a Tracker that finds none', async () => {
-		await dryRunReady(ready(new FakeTracker('ann')));
+		await dryRunOn(ready(new FakeTracker('ann')));
 		expect(out.join('\n')).not.toContain('explore');
 	});
 });

@@ -20,6 +20,7 @@ import {
 	EXPLORE_SCHEMA,
 	explorePrompt,
 	readSurveyAnswer,
+	surveyPrompt,
 	conflictsPrompt,
 	feedbackPrompt,
 	freshPullChecksPrompt,
@@ -619,7 +620,7 @@ describe('joinAxes criteria', () => {
 		ticket: '1',
 		file,
 		verdict,
-		criterion: '- [ ] c'
+		criteria: ['another', '- [ ] c']
 	});
 
 	it('approves when every criterion is met', () => {
@@ -657,10 +658,28 @@ describe('joinAxes criteria', () => {
 		).toBe('approve');
 	});
 
+	it('counts a Review round’s file not run as the verdict it replaced, and a new one as nothing either way', () => {
+		const spec = { ...clean, criteria: [met] } as const;
+		const join = (...proofs: ProofResult[]) => joinAxes({ standards: clean, spec }, proofs);
+		const unread = { ...proof('not run'), round: 1 };
+
+		const kept = join({ ...unread, before: 'not proven' });
+		expect(kept?.verdict).toBe('changes');
+		expect(kept?.issues[0]?.problem).toContain('is not shown to fail on the base');
+		// it opens no issue that was not there
+		expect(join(proof('not run'))?.verdict).toBe('approve');
+		expect(join({ ...unread, before: 'not run' })?.verdict).toBe('approve');
+		expect(join({ ...unread, before: 'proven' })?.verdict).toBe('approve');
+		expect(join(unread)?.verdict).toBe('approve');
+		// and a new file clears none
+		expect(join(unread, proof('not proven', 'b.spec.ts'))?.verdict).toBe('changes');
+		expect(join({ ...proof('proven'), round: 1 })?.verdict).toBe('approve');
+	});
+
 	it('adds no issue to a met criterion with no Proof result that names it', () => {
 		const spec = { ...clean, criteria: [met] } as const;
 		expect(joinAxes({ standards: clean, spec })?.verdict).toBe('approve');
-		const other = { ...proof('not proven'), criterion: 'another' };
+		const other = { ...proof('not proven'), criteria: ['another'] };
 		expect(joinAxes({ standards: clean, spec }, [other])?.verdict).toBe('approve');
 		expect(
 			joinAxes({ standards: clean, spec }, [{ ...proof('not proven'), ticket: '2' }])?.verdict
@@ -862,6 +881,50 @@ describe('the Bash rules every Session prompt carries', () => {
 		expect(rules).toContain('never say Bash is unavailable');
 		expect(bashBlock(prompt)).toBe(bashBlock(prompts.build));
 	});
+
+	// the prompts with command rules of their own
+	const ownRules = {
+		'Standards review': standardsPrompt('main', 'rules'),
+		'Spec review': specPrompt(feature, 'main', []),
+		judge: judgePrompt({
+			feature,
+			ticket: { id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] },
+			takes: []
+		}),
+		Exploration: explorePrompt({
+			issue: feature,
+			comments: [],
+			referenced: [],
+			allowed,
+			check: 'make check',
+			base: 'origin/main'
+		}),
+		Retro: retroPrompt({
+			days: 30,
+			failures: [],
+			more: 0,
+			failureCounts: { read: 0, left: 0, classes: [] },
+			issues: [],
+			issuesMore: 0,
+			preflights: [],
+			preflightsMore: 0,
+			corrections: [],
+			correctionsMore: 0,
+			correctionsNote: null,
+			base: 'main',
+			last: null
+		}),
+		Survey: surveyPrompt({ measures: 'none', path: null })
+	};
+
+	it.each(Object.entries({ ...prompts, ...ownRules }))(
+		'the %s prompt says a saved output file cannot be read',
+		(_, prompt) => {
+			expect(prompt).toContain(
+				'saved a long output or search result to a file, you cannot read that file here: run a narrower command'
+			);
+		}
+	);
 
 	it('says none when no command is listed', () => {
 		expect(feedbackPrompt({ ...shared, allowed: [], feedback: [] })).toContain(
@@ -1151,11 +1214,11 @@ describe('specPrompt', () => {
 
 	it('lists each Proof result with its verdict and criterion, and says what each verdict counts as', () => {
 		const prompt = specPrompt(feature, 'main', tickets, [], undefined, [
-			{ ticket: '2', file: 'a.spec.ts', verdict: 'proven', criterion: 'it saves' },
+			{ ticket: '2', file: 'a.spec.ts', verdict: 'proven', criteria: ['it saves', 'it loads'] },
 			{ ticket: '2', file: 'b.spec.ts', verdict: 'not proven', reason: 'a pure helper' },
 			{ ticket: '2', file: 'c.spec.ts', verdict: 'not run', reason: 'setup failed on the base' }
 		]);
-		expect(prompt).toContain('- #2 `a.spec.ts`: proven, shows: it saves');
+		expect(prompt).toContain('- #2 `a.spec.ts`: proven, shows: it saves; it loads');
 		expect(prompt).toContain('- #2 `b.spec.ts`: not proven (a pure helper)');
 		expect(prompt).toContain('- #2 `c.spec.ts`: not run (setup failed on the base)');
 		expect(prompt).toContain('evidence Nightjar produced');
@@ -1423,6 +1486,62 @@ describe.each([
 
 	it('lets the Session run git diff, git log, git show and git ls-tree, and nothing else', () => {
 		expect(prompt()).toContain('run nothing but git diff, git log, git show and git ls-tree.');
+	});
+});
+
+describe('the refused ways of writing a Bash command, which the Review is told', () => {
+	const reviewPrompts = {
+		Standards: standardsPrompt('main', 'Tabs.'),
+		Spec: specPrompt(feature, 'main', []),
+		judge: judgePrompt({
+			feature,
+			ticket: { id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] },
+			takes: []
+		})
+	};
+	const opening = 'Bash refuses a command written with any of these:';
+	const forms = [
+		'a `$` inside double quotes, as in `grep "x$"`',
+		'a variable or `$(…)`',
+		'a count in braces in a search pattern, as in `[0-9]{2,}`',
+		'`git grep` with the number joined to the flag (`-A25`) or with `-o`',
+		'a `for` or `while` loop',
+		'`awk`'
+	];
+	const rule = (prompt: string) => {
+		const from = prompt.slice(prompt.indexOf(opening));
+		return from.slice(0, from.indexOf('\n'));
+	};
+
+	it.each(Object.entries(reviewPrompts))(
+		'the %s prompt says it once, naming every form',
+		(_, prompt) => {
+			expect(prompt.split(opening)).toHaveLength(2);
+			for (const form of forms) expect(rule(prompt)).toContain(form);
+		}
+	);
+
+	it.each(Object.entries(reviewPrompts))(
+		'the %s prompt points to Grep for a search and Read for a file',
+		(_, prompt) => {
+			expect(rule(prompt)).toContain(
+				'Search with the Grep tool and read a file with the Read tool'
+			);
+		}
+	);
+
+	it.each(Object.entries(reviewPrompts))(
+		'the %s prompt does not forbid joining commands',
+		(_, prompt) => {
+			expect(prompt).not.toMatch(/\bchain|\bjoin commands|\bpipe|`;`|`\|`|`&&`|one command per/i);
+		}
+	);
+
+	it('says the worktree holds the branch to both axes, and not to the judge, whose worktree does not', () => {
+		const reason = 'holds the branch, so `git show HEAD:<file>` is seldom needed';
+		expect(rule(reviewPrompts.Standards)).toContain(reason);
+		expect(rule(reviewPrompts.Spec)).toContain(reason);
+		expect(reviewPrompts.judge).not.toContain(reason);
 	});
 });
 

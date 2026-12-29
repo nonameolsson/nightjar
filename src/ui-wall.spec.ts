@@ -452,4 +452,23 @@ describe('the rule for a pull request in Your move', () => {
 		expect(pullCause({})).toBe('unknown');
 		expect(cardCause({})).toBe('unknown');
 	});
+
+	it('leaves a conflict that waits behind another in the Merge order out, and keeps what else is asked', () => {
+		const you = { next: 'you' } as const;
+		const inOrder = { waitsFor: 1 };
+		const open = { conflict: true };
+		expect(asksOfYou({ answer: you, open, inOrder })).toBe(false);
+		// one with a place in the order that waits for no other is at its turn
+		expect(asksOfYou({ answer: you, open, inOrder: {} })).toBe(true);
+		expect(pullCause({ open, inOrder: {} })).toBe('conflict');
+		for (const [more, cause] of [
+			[{ checks: 'red' }, 'pullChecks'],
+			[{ changes: true }, 'changes']
+		] as const) {
+			const card = { answer: you, open: { ...open, ...more }, inOrder };
+			expect(asksOfYou(card), cause).toBe(true);
+			expect(pullCause(card)).toBe(cause);
+		}
+		expect(pullCause({ back: waitsFor('conflict'), open, inOrder })).toBe('conflict');
+	});
 });

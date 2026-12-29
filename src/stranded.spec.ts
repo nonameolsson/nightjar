@@ -276,6 +276,21 @@ describe('reasonOf', () => {
 		).toBe("the Proof run ran a Ticket's tests on the base commit while building Ticket #3");
 	});
 
+	it('names the Proof run of a Review round as the round’s', () => {
+		expect(
+			reason(started(), took, {
+				kind: 'proof',
+				round: 1,
+				base: 'abc1234',
+				proven: 1,
+				notProven: 0,
+				notRun: 0,
+				files: [{ file: 'a.spec.ts', verdict: 'proven' }],
+				ticket: '3'
+			})
+		).toContain("the Proof run ran a Review round's tests on the base commit");
+	});
+
 	it('names a Base merge a run ended after, merged or undone', () => {
 		expect(
 			reason(started(), took, { kind: 'baseMerge', end: 'merged', base: 'origin/main' })
