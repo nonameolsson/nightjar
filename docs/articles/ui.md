@@ -219,7 +219,7 @@ A line names two files at most, then "and 3 more". The Feature's drawer lists th
 
 The order is a suggestion, and it shows whether Conflict fixes are on or not. Nightjar works it out with git once a minute, and never merges a pull request itself. For how: [A Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in).
 
-**Merge order not known** means that git could not compare the branches. The line says why. The most common cause is a git older than 2.38: update it, and the order shows after the next read.
+**Merge order not known** means that git could not compare the branches. The line says why. The most common cause is a git that is too old. Update it to the version [the Merge order needs](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), and the order shows after the next read.
 
 ### A handed-back pull request
 

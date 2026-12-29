@@ -44,7 +44,6 @@ describe('testMerges over real git', () => {
 						sh(author, 'add', '-A');
 						sh(author, 'commit', '-q', '--allow-empty', '-m', body);
 					};
-					// the folders keep the two sets of names apart
 					const push = (branch: string, files: readonly string[]) => {
 						sh(author, 'checkout', '-q', '-B', branch, 'main');
 						commit(files, branch);
@@ -53,6 +52,7 @@ describe('testMerges over real git', () => {
 					};
 					commit([], 'start');
 					sh(author, 'push', '-q', 'origin', 'main');
+					// the prefix keeps these names apart from the clashing ones, which never start with it
 					const onBase = conflicting.map((f) => `base-${f}`);
 					push('one', [...clashing, ...onBase]);
 					push('two', clashing);

@@ -32,7 +32,7 @@ export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/azure-devops/tracker.ts':
 		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
 	'src/config.ts':
-		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
+		'#1386 only reworded the description of `conflicts`, which says when a Conflict fix runs; what the schema takes is unchanged, and src/queue.spec.ts holds the rule it describes.',
 	'src/github/code-host.ts':
 		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
 	'src/github/tracker.ts':

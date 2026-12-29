@@ -3636,7 +3636,7 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = '', don
 	const at: ActsAt = done
 		? { opens: false }
 		: { opens: false, pull: card.url, alwaysPull: true, quietPull: true };
-	// a pull request Today counts in Your move with no hand-back (a conflict, red Pull checks, a request for changes) says so on the Board too, with its Cause and the move, so the Board's moves add up to the header's (Laws of UX: Mental Model)
+	// a pull request Today counts in Your move with no hand-back (a conflict at its turn, red Pull checks, a request for changes) says so on the Board too, with its Cause and the move, so the Board's moves add up to the header's (Laws of UX: Mental Model)
 	const asks = !done && back === undefined && asksOfYou(card);
 	// no Open the Feature: the row's title opens the drawer (Laws of UX: Occam's Razor)
 	const actions =
@@ -6866,7 +6866,7 @@ function featuresListed(last: Upcoming | null): Set<string> {
 }
 
 // Git's own test merges of the repo at `root`, against the branch its origin's HEAD names, `main` when it names none, as a run takes it. The name is read once, so a later look where no branch moved runs only `git ls-remote`.
-function gitTestMerges(root: string, env: Env): TestMergesOf {
+export function gitTestMerges(root: string, env: Env): TestMergesOf {
 	let base: Promise<string> | undefined;
 	return async (pulls, before) => {
 		base ??= defaultBranch(root, env).then((branch) => branch ?? 'main');

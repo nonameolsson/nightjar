@@ -1627,7 +1627,7 @@ describe('queue --watch with the Conflict fix pass', () => {
 });
 
 // Every wait and fault is over several looks: the world looks after each piece of work, and on two idle ticks.
-describe('whose turn a Conflict fix is (docs/adr/0077)', () => {
+describe('whose turn a Conflict fix is (docs/adr/0079)', () => {
 	const setUp = (...features: readonly string[]) => {
 		const w = world();
 		const c = withConflicts(w);

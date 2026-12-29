@@ -90,7 +90,7 @@ Why it was built this way: [ADR 0011](../../adr/0011-nightjar-merges-the-base-in
 - It needs git 2.38 or later. Without it, the run says so once. It then goes by what your Code host says, the lowest number first.
 - [`nightjar doctor`](../reference/cli.md#nightjar-doctor) lists the draft whose turn it is, and what each other one waits for.
 
-Nightjar never merges a pull request itself. Why it goes one at a time: [ADR 0077](../../adr/0077-a-conflicting-draft-gets-its-conflict-fix-at-its-turn.md).
+Nightjar never merges a pull request itself. Why it goes one at a time: [ADR 0079](../../adr/0079-a-conflicting-draft-gets-its-conflict-fix-at-its-turn.md).
 
 </details>
 
