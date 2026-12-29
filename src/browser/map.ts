@@ -33,6 +33,8 @@ interface MapPart {
 	readonly mapReveal: () => void;
 	readonly mapEdge: () => void;
 	readonly mapRestore: (x?: number) => void;
+	// closes what is open, for an address that names none
+	readonly mapShut: () => void;
 	readonly stop: () => void;
 }
 
@@ -237,6 +239,7 @@ function startMap(within: PartRoot, address: PartAddress): MapPart {
 		mapReveal,
 		mapEdge,
 		mapRestore,
+		mapShut,
 		// ends it, and takes back what the person did to the map, as an element that is drawn anew in place keeps its scroll
 		stop: () => {
 			ended.abort();

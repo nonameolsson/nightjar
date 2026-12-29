@@ -44,16 +44,17 @@ At the right is one Feature. Its heading, its state and the links to its issue a
 
 - **Your move** is there, and opens first, while the Feature waits on you.
 - **Summary** opens first for any other Feature: where it is, its figures and [its story](logbook.md#what-the-summary-says).
+- **Map** draws [the build's parts](logbook.md#what-the-map-shows), such as each Ticket and the Review. Press a part, a Review round or a fix to read it under the Map.
 - **Entries** holds every entry of its Logbook, in order.
 - **Details** holds its Builds, its costs, its spec and its Tickets.
 
-Summary, Entries and Details say the same as on [the Logbook page](logbook.md#open-it). A part of the Map still opens there.
+Summary, Map, Entries and Details say the same as on [the Logbook page](logbook.md#open-it). Press a row's name in the Summary to open its part on the Map.
 
-**While you read another tab**, Your move keeps its mark and says **asks you**. A pick you have not sent waits for you there.
+**While you read another tab**, Your move keeps its mark and says **asks you**. A pick you have not sent waits for you there. The Map keeps the part you opened.
 
-**To move between tabs with the keyboard**, Tab to the row, then use the left and right arrows, Home and End.
+**To move between tabs with the keyboard**, Tab to the row, then use the left and right arrows, Home and End. Inside the Map, the arrow keys scroll it.
 
-**If a Feature has no Logbook here**, a line under the tabs says why. Entries is then left out.
+**If a Feature has no Logbook here**, a line under the tabs says why. Map and Entries are then left out.
 
 ### What Your move shows
 
@@ -76,7 +77,7 @@ A pick or a note you have not sent stays, also while you look at another tab or 
 
 After the last Feature, the page says that nothing waits on you. It also names what is building and which pull requests are ready to read.
 
-You can bookmark a group, an open Feature or one of its tabs, as each has an address of its own. The browser's Back button works too. The address of a Feature merged long ago still opens it, though the wall no longer has a window for it.
+You can bookmark a group, an open Feature, one of its tabs or a part of its Map, as each has an address of its own. The browser's Back button works too. The address of a Feature merged long ago still opens it, though the wall no longer has a window for it.
 
 **On a phone**, or in a narrow window, the open Feature has a screen of its own, and the other pages are behind **Menu**. See [Try the factory on your phone](phone.md#try-the-factory-on-your-phone).
 

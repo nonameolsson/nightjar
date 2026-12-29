@@ -12,7 +12,7 @@ On a phone, how each part stands moves under its name:
 
 In [`nightjar ui`](reference/cli.md#nightjar-ui), click a Feature's card on Today, the Board or the Table, or a Build on the [Fleet](fleet.md). The Logbook is at `/features/<id>`.
 
-In [the factory](try-the-factory.md#the-open-feature), its Summary, Entries and Details are tabs of the open Feature. The rest of this section is about the Logbook's own page.
+In [the factory](try-the-factory.md#the-open-feature), its Summary, Map, Entries and Details are tabs of the open Feature. The rest of this section is about the Logbook's own page.
 
 The box on top says how the Feature stands, why, and what your next move is. It has one button at most, for that move, and says what comes after it. When nothing waits on you, it says so. The box stays there whichever tab you open.
 

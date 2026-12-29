@@ -3559,16 +3559,14 @@ function openBook(
 			false,
 			reviewFixRounds(at.root)
 		));
-	const page = `/features/${encodeURIComponent(id)}?${at.repo === null ? '' : `repo=${encodeURIComponent(at.repo)}&`}from=factory`;
 	const here = (part: Html) =>
-		withPlaces(part, (name) =>
-			placeHere({ group: ask.group, feature: id, find: ask.find }, page, name)
-		);
+		withPlaces(part, (name) => placeHere({ group: ask.group, feature: id, find: ask.find }, name));
 	return {
 		tabs: {
 			entries: book.items.length,
 			draw: {
 				summary: () => here(summaryPart(shown())),
+				map: () => here(mapPart(shown())),
 				entries: () => here(entriesPart(shown())),
 				details: () => here(detailsPart(shown()))
 			}
@@ -5380,7 +5378,7 @@ export function drawFactory(
 				last === undefined || redCheckOf(last) === undefined
 					? null
 					: {
-							link: placeHere({ group: ask.group, feature: id, find: ask.find }, '', RED_CHECK),
+							link: placeHere({ group: ask.group, feature: id, find: ask.find }, RED_CHECK),
 							branch: workBranchOf(last)
 						}
 		};

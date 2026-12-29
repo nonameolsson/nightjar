@@ -73,16 +73,16 @@ export interface OpenFeature {
 // The parts of a Feature's Logbook, each as its own page draws it, with its links leading to their places here
 export interface OpenBook {
 	readonly entries: number;
-	readonly draw: Readonly<Record<'summary' | 'entries' | 'details', () => Html>>;
+	readonly draw: Readonly<Record<'summary' | 'map' | 'entries' | 'details', () => Html>>;
 }
 
-// Where a link to a place on the Logbook page (`#build-2`) leads from the Feature open at `ask`: the red check and each Build to Entries here, To settle to Your move, and a part of the Map to the Logbook page (`book`), as the factory has no Map
-export function placeHere(ask: Partial<FactoryAsk>, book: string, name: string): Html {
-	if (/^(?:red-check|build-\d+)$/.test(name))
-		return html`data-go href="${placeHref({ ...ask, tab: 'entries', part: name })}"`;
-	return name === 'settle'
-		? html`data-go href="${placeHref({ ...ask, tab: null, part: null })}"`
-		: html`href="${escape(`${book}#${name}`)}"`;
+// Where a link to a place on the Logbook page (`#build-2`) leads from the Feature open at `ask`: the red check and each Build to Entries, To settle to Your move, and any other, a part, a round or a fix of the Review, to the Map
+export function placeHere(ask: Partial<FactoryAsk>, name: string): Html {
+	const to: Pick<FactoryAsk, 'tab' | 'part'> =
+		name === 'settle'
+			? { tab: null, part: null }
+			: { tab: /^(?:red-check|build-\d+)$/.test(name) ? 'entries' : 'map', part: name };
+	return html`data-go href="${placeHref({ ...ask, ...to })}"`;
 }
 
 export interface FactoryShown {
@@ -232,7 +232,8 @@ function partHtml(part: ListPart, i: number, place: FactoryPlace, links: Links):
 	const rows = html`<ul class="fy-rows">${joinHtml(part.rows.map((w) => rowHtml(w, place, links)))}</ul>`;
 	return part.name === null
 		? rows
-		: html`<div class="fy-part" role="group" aria-labelledby="part-${i}"><h3 id="part-${i}" data-count="${part.rows.length}">${escape(part.name)}</h3>${rows}</div>`;
+		: // the Map's parts have `part-1` for their ids
+			html`<div class="fy-part" role="group" aria-labelledby="listed-${i}"><h3 id="listed-${i}" data-count="${part.rows.length}">${escape(part.name)}</h3>${rows}</div>`;
 }
 
 // The Features the Tracker counts and does not list, as a link to it
@@ -394,6 +395,7 @@ function tabsOf(
 		...(book === null
 			? []
 			: [
+					{ name: 'map', label: 'Map', body: book.draw.map } as const,
 					{
 						name: 'entries',
 						label: 'Entries',
@@ -482,7 +484,7 @@ function openAt(shown: FactoryShown, found: FactoryPlace): Place {
 		tabs,
 		open,
 		tab: named ?? null,
-		part: named === 'entries' ? shown.ask.part : null
+		part: named === 'entries' || named === 'map' ? shown.ask.part : null
 	};
 }
 
@@ -607,10 +609,13 @@ const FACTORY_SCRIPT = joinScripts(
 	// a pick on an Open issue and a call on a Tripwire, as the Feature page takes them
 	browserScript('reply'),
 	browserScript('tripwire'),
+	// the Map of the open Feature and its motion, as the Logbook page runs them
+	browserScript('logbook'),
+	browserScript('map'),
 	browserScript('factory')
 );
 
-// The whole page. `head` is what every page of nightjar ui has in its head, the theme's script among it, which leaves the look of a page that holds its own (`data-holds-look`). The scripts of the Logbook's parts start on no page that starts them itself (`data-holds-parts`, src/browser/map.ts).
+// The whole page. `head` is what every page of nightjar ui has in its head, the theme's script among it, which leaves the look of a page that holds its own (`data-holds-look`). The scripts of the Logbook's parts start on no page that starts them itself (`data-holds-parts`, src/browser/map.ts), as this one's script does.
 export function factoryPage(repo: string, head: Html, shown: FactoryShown): string {
 	return html`<!doctype html>
 <html lang="en" data-look="dusk2" data-holds-look>

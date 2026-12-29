@@ -144,6 +144,13 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 .fy-open#open .lb-panel > .wf-card + .wf-card { margin-top: var(--space-4); }
 .fy-open#open .lb-panel > .wf-card > h3 { margin-top: var(--space-3_5); }
 .fy-open .lb-panel > .where + :is(.lb-figures, .lb-story) { margin-top: var(--space-5); }
+/* the Map runs out to the pane's own edges and no further, as the list stands at its left, and scrolls sideways inside its box. Its parts and what one opens keep the Logbook's spaces and sizes too */
+.fy-open .lb-body .wf-map { margin-inline: calc(-1 * var(--space-1)); padding-inline: var(--space-1); }
+.fy-open#open :is(.wf-box, .lb-axis) { margin-top: 0; }
+.fy-open#open :is(.wf-box, .lb-sp) h3 { margin: 0; }
+.fy-open#open .lb-sp h3 { font-size: var(--text-base); }
+/* a cell of the Table never breaks a word to make room, as the Table scrolls inside itself */
+.fy-open .lb-table { overflow-wrap: break-word; }
 /* the pane is a column beside the list, so what a phone's window does to the Logbook's rows (phone.css) goes by the panel's own width here */
 .fy-open .lb-panel { container: book / inline-size; }
 @container book (max-width: 560px) {

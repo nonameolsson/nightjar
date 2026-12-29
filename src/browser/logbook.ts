@@ -32,14 +32,14 @@ function startLive(within: HTMLElement, beside: () => LiveBeside): LivePart {
 		'.lb-done, .lb-yours, .lb-handed, .lb-bang, .lb-loopmark, .lb-failed, .lb-cross';
 	const lbFxEase = 'cubic-bezier(0.16, 1, 0.3, 1)';
 	const lbFxLayout = 'cubic-bezier(0.2, 0, 0, 1)';
-	// where a mark sits on the map: the ids of the groups round it, and its place among the marks of that shape there
+	// where a mark sits on the map: the ids of the groups round it, never an address, which another list or search on the factory changes, and its place among the marks of that shape there
 	function lbFxKeys(map: Element): Map<Element, string> {
 		const seen = new Map<string, number>();
 		const keys = new Map<Element, string>();
 		for (const m of map.querySelectorAll(lbFxMarks)) {
 			const path: string[] = [];
 			for (let e: Element | null = m.parentElement; e && e !== map; e = e.parentElement) {
-				for (const a of ['data-round', 'data-fix', 'data-axis', 'href', 'data-box'])
+				for (const a of ['data-round', 'data-fix', 'data-axis', 'data-box'])
 					if (e.hasAttribute(a)) path.push(a + '=' + (e.getAttribute(a) ?? ''));
 			}
 			const base = path.join('/') + '|' + (m.getAttribute('class') ?? '');
@@ -187,7 +187,7 @@ function startLive(within: HTMLElement, beside: () => LiveBeside): LivePart {
 						.find((d) => d.dataset.key === fold)
 						?.querySelector('summary')
 				: null;
-		if (back) back.focus();
+		if (back) back.focus({ preventScroll: true });
 		tick();
 	}
 	tick();

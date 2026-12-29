@@ -54,23 +54,31 @@
 	};
 	let seat = seatOf();
 	const listAlone = () => phone.matches && seat === 'list';
-	// the same list with this Feature open, or none, in the order the server writes an address; the Feature on the page keeps its tab
-	const withFeature = (query: string, feature?: string) => {
-		const from = new URLSearchParams(query);
-		const now = new URLSearchParams(at);
-		const kept = feature !== undefined && now.get('feature') === feature;
+	// an address of these values, in the order the server writes one
+	const addressOf = (valueOf: (key: string) => string | null | undefined) => {
 		const to = new URLSearchParams();
 		for (const key of ['group', 'feature', 'tab', 'part', 'find']) {
-			const value =
-				key === 'feature'
-					? feature
-					: key === 'tab' || key === 'part'
-						? kept && now.get(key)
-						: from.get(key);
+			const value = valueOf(key);
 			if (value) to.set(key, value);
 		}
 		const words = to.toString();
 		return words === '' ? '' : `?${words}`;
+	};
+	// the same list with this Feature open, or none; the Feature on the page keeps its tab
+	const withFeature = (query: string, feature?: string) => {
+		const from = new URLSearchParams(query);
+		const now = new URLSearchParams(at);
+		const kept = feature !== undefined && now.get('feature') === feature;
+		return addressOf((key) => {
+			if (key === 'feature') return feature;
+			if (key === 'tab' || key === 'part') return kept ? now.get(key) : null;
+			return from.get(key);
+		});
+	};
+	// the same address with this part open on the Map, or none
+	const withPart = (query: string, part: string | null) => {
+		const from = new URLSearchParams(query);
+		return addressOf((key) => (key === 'part' ? part : from.get(key)));
 	};
 	const shownAs = (query: string) => (listAlone() ? withFeature(query) : query);
 
@@ -153,6 +161,55 @@
 				if (stream === source) listen(at);
 			}, LOST_MS);
 		};
+	};
+	// The Map of the open Feature, run by the Logbook page's own scripts: `map` for the part that is open, the Table and what a press does (src/browser/map.ts), `mapIn` for the panel it is drawn in and its motion there (src/browser/logbook.ts). A closed tab is not drawn, so `map` outlives its panel until another Feature opens, and `mapX` is how far it was scrolled.
+	let map: MapPart | null = null;
+	let mapIn: { readonly panel: HTMLElement; readonly live: LivePart } | null = null;
+	let mapX: number | undefined;
+	let mapMoved = () => {};
+	const mapPanel = () => document.getElementById('panel-map');
+	// whether the address is still the drawn Map's: a person who just pressed another tab or Feature has left it
+	const onMap = () => {
+		const now = new URLSearchParams(at);
+		return now.get('tab') === 'map' && now.get('feature') === pane()?.dataset.open;
+	};
+	const mapAddress: PartAddress = {
+		named: () => (onMap() ? partOf(at) : null) ?? '',
+		name: (name) => {
+			if (!onMap()) return;
+			const query = withPart(at, name === 'map' ? null : name);
+			setAddress(query);
+			listen(query);
+		},
+		follow: (moved) => {
+			mapMoved = moved;
+		}
+	};
+	// after a drawing: the Map as the person left it, with the part open that the address names
+	const showMap = () => {
+		const panel = mapPanel();
+		const opened = panel !== (mapIn?.panel ?? null);
+		if (opened) {
+			mapIn?.live.stop();
+			mapIn = panel === null ? null : { panel, live: startLive(panel, () => map ?? {}) };
+		}
+		if (panel === null) return;
+		if (map === null) {
+			map = startMap(factory, mapAddress);
+			return;
+		}
+		const goes = mapAddress.named() !== (map.chosen() ?? '');
+		if (goes) map.mapShut();
+		if (opened) map.mapRestore(mapX);
+		if (goes) mapMoved();
+	};
+	// nothing of one Feature's Map shows in the next one's
+	const leaveMap = () => {
+		map?.stop();
+		mapIn?.live.stop();
+		map = null;
+		mapIn = null;
+		mapX = undefined;
 	};
 	// an address that left something open to the page (which Feature opens first) is made to name it, so an event, a reload and Back all keep it
 	const pin = () => {
@@ -286,15 +343,24 @@
 		same: boolean
 	) => {
 		if (was === null) return;
+		// a link on the Map has its focus back already (`startLive`)
+		const held = document.activeElement;
+		if (held !== was && held !== null && mapPanel()?.contains(held) === true) return;
 		const fold = was.matches('summary') ? was.parentElement?.dataset.key : undefined;
+		// a round or a fix on the Map, which has no id of its own
+		const opens = was.matches('g, button') ? was.getAttribute('data-open') : null;
 		const now =
 			fold !== undefined && same
 				? (Array.from(factory.querySelectorAll<HTMLElement>('details[data-key]'))
 						.find((d) => d.dataset.key === fold)
 						?.querySelector<HTMLElement>('summary') ?? null)
-				: was.id === ''
-					? null
-					: document.getElementById(was.id);
+				: opens !== null && same
+					? (mapPanel()?.querySelector<HTMLElement>(
+							`${was.localName}[data-open="${CSS.escape(opens)}"]`
+						) ?? null)
+					: was.id === ''
+						? null
+						: document.getElementById(was.id);
 		if (now !== null && offWall(now)) {
 			nameOver(now)?.focus({ preventScroll: true });
 			return;
@@ -386,7 +452,7 @@
 	factory.addEventListener('focusin', caption);
 
 	// what the page holds that the server does not know: the words in the field, the folds the person opened, the picks and words not yet sent, what a press said, the line of what was just done, and the spec and Tickets read for the open Feature
-	const withKept = (markup: string): string => {
+	const withKept = (markup: string): HTMLTemplateElement => {
 		const next = document.createElement('template');
 		next.innerHTML = markup;
 		const field = search();
@@ -424,9 +490,18 @@
 				const now = factory.querySelector(`details[data-key="${d.dataset.key ?? ''}"]`);
 				if (now !== null) d.toggleAttribute('open', now.hasAttribute('open'));
 			}
+		// a press on the Map asks for a drawing at once, which cuts short neither the entrance of the part it opened nor what a screen reader is told of it
+		const part = same ? mapPanel()?.querySelector('.wf-box:not([hidden])') : null;
+		const again = part ? next.content.querySelector(`#${CSS.escape(part.id)}`) : null;
+		const showing = next.content.querySelector('[data-map-said]');
+		if (part && again && showing) {
+			again.className = part.className;
+			again.removeAttribute('hidden');
+			showing.textContent = mapPanel()?.querySelector('[data-map-said]')?.textContent ?? '';
+		}
 		replyHold(next.content);
 		callShow(next.content);
-		return next.innerHTML;
+		return next;
 	};
 
 	// Brings the open tab into its row's sight, which scrolls sideways inside itself on a phone, and never moves the page
@@ -453,7 +528,9 @@
 		const fold = place.matches('details') ? place : place.querySelector('details');
 		if (name === 'red-check') fold?.setAttribute('open', '');
 		if (!place.hasAttribute('tabindex')) place.setAttribute('tabindex', '-1');
-		place.scrollIntoView({ block: 'start' });
+		// a part opens under the Map, which stays in sight over it where both fit
+		const under = place.matches('.wf-box') && place.offsetHeight <= innerHeight;
+		place.scrollIntoView({ block: under ? 'nearest' : 'start' });
 		place.focus({ preventScroll: true });
 	};
 
@@ -555,7 +632,19 @@
 		const waited = pane()?.dataset.yours !== undefined;
 		const tab = shownTab;
 		const found = document.getElementById('list-name')?.textContent;
-		swapIn(factory, withKept(markup));
+		mapX = mapPanel()?.querySelector('[data-view="map"] > .wf-map')?.scrollLeft ?? mapX;
+		const next = withKept(markup);
+		const put = () => {
+			swapIn(factory, next.innerHTML);
+		};
+		// the Map moves only where the same Feature's stays open through the drawing
+		const goesOn =
+			next.content.querySelector<HTMLElement>('#open')?.dataset.open === before &&
+			next.content.querySelector('#panel-map') !== null;
+		if (goesOn && mapIn !== null) mapIn.live.redraw(put);
+		else put();
+		if (pane()?.dataset.open !== before) leaveMap();
+		showMap();
 		shownTab = openTab()?.id;
 		moved = false;
 		tickTimes();
@@ -640,8 +729,11 @@
 		e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 	const pressOn = (e: MouseEvent, selector: string) =>
 		e.target instanceof Element && plain(e) ? e.target.closest<HTMLAnchorElement>(selector) : null;
-	// Opens a tab of the open Feature, whose address is `query`: marked at once, drawn once its panel comes. The heading and the page's scroll stay, and a wider window has an entry in its history for it (`goTo`).
-	const goTab = (query: string, by: 'press' | 'link' | 'arrow') => {
+	// Opens a tab of the open Feature, whose address is `to`: marked at once, drawn once its panel comes. The heading and the page's scroll stay, and a wider window has an entry in its history for it (`goTo`). The Map opens on the part the person left open there.
+	const goTab = (to: string, by: 'press' | 'link' | 'arrow') => {
+		const name = new URLSearchParams(to).get('tab') ?? 'yours';
+		const left = name === 'map' && by !== 'link' ? map?.chosen() : null;
+		const query = left ? withPart(to, left) : to;
 		const again = roving;
 		settle();
 		moved = false;
@@ -649,7 +741,6 @@
 		reveals = null;
 		lands = by === 'link';
 		roving = by === 'arrow';
-		const name = new URLSearchParams(query).get('tab') ?? 'yours';
 		for (const tab of tabRow()?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []) {
 			const on = tab.dataset.tab === name;
 			tab.setAttribute('aria-selected', String(on));
@@ -660,7 +751,8 @@
 		listen(query);
 	};
 	factory.addEventListener('click', (e) => {
-		const link = pressOn(e, 'a[data-go]');
+		// a part on the Map opens in place, by the Map's own script
+		const link = pressOn(e, 'a[data-go]:not([data-box])');
 		if (!link) return;
 		e.preventDefault();
 		if (link.closest('.lb-body') !== null) {
@@ -839,6 +931,7 @@
 	seatOver();
 	showScreen();
 	showTab();
+	showMap();
 	if (partOf(at) !== null && !listAlone()) land();
 	pin();
 	void readOpen();

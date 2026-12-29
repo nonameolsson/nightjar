@@ -52,7 +52,9 @@ Answer everything that waits on you from one page. [The factory](try-the-factory
 
    Only **Your move** and **Building** have windows on a phone. **Pull request**, **Queue**, **Shelf** and **Merged** show a count: press the name to list its Features.
 3. Do its steps there: pick a Choice, keep or undo a guarded change, and give the Go. The next Feature that waits on you opens on the same screen.
-4. To read its record, press **Summary**, **Entries** or **Details** in the row of tabs. The row scrolls sideways.
+4. To read its record, press **Summary**, **Map**, **Entries** or **Details** in the row of tabs. The row scrolls sideways.
+
+   The Map is a list here: press a row to read that part under it.
 5. Press **Back to the list**, or use your phone's own Back. You return to the same place in the list.
 
 **Menu**, at the top, holds the other pages. **Today's page**, beside it, takes you back to the page you had.

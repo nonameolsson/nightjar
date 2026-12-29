@@ -3,10 +3,11 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Window } from 'happy-dom';
+import { fromPartial } from '@total-typescript/shoehorn';
+import { Element as DomElement, HTMLElement as DomHTMLElement, Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withStyles } from './fakes/page-style.js';
-import { browserScript, MORPH_SCRIPT } from './browser-script.js';
+import { MORPH_SCRIPT } from './browser-script.js';
 import { featureMarker } from './build.js';
 import { CAUSES } from './cause.js';
 import { FakeCodeHost } from './fakes/code-host.js';
@@ -35,7 +36,6 @@ import {
 import { factoryMain } from './ui-factory.js';
 import { namedIn, NO_LINKS, type Links } from './ui-links.js';
 import { TABS_SCRIPT, tabsHtml } from './ui-logbook-tabs.js';
-import { MAP_SCRIPT } from './ui-map.js';
 import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
 import { clock } from './ui-reads.js';
 import { SHELF_MAX } from './tracker.js';
@@ -1350,6 +1350,53 @@ describe('settling a hand-back in the factory', () => {
 	});
 });
 
+// a Feature whose Logbook has these entries, a minute apart
+function ran(feature: string, entries: readonly (Decision & { ticket?: string })[]): void {
+	for (const [i, entry] of entries.entries())
+		fileLogbook(root).write({ at: minutesAgo(89 - i), feature, ...entry });
+}
+const BEGAN: Decision = {
+	kind: 'buildStarted',
+	by: 'go',
+	branch: 'factory/x',
+	workflow: null,
+	reviewFixRounds: 2
+};
+const reviewed = (problem: string, fix: 'agent' | 'person' = 'agent'): Decision => ({
+	kind: 'review',
+	axis: 'standards',
+	verdict: 'changes',
+	summary: null,
+	issues: [{ file: 'src/a.ts', problem, fix, axis: 'standards' }]
+});
+const FIXED: Decision = {
+	kind: 'reviewRound',
+	round: 1,
+	end: 'fixed',
+	declined: [],
+	commit: 'def5678'
+};
+// two Builds, the second read, fixed and read again, with a red check whose report folds. Two Features built alike share each id and key a part goes by.
+const TWICE = (problem: string): Decision[] => [
+	BEGAN,
+	{ kind: 'handed', to: 'human', why: 'its check failed' },
+	BEGAN,
+	{ kind: 'checkRed', report: `lint\n${problem}`, round: 1, rounds: 3 },
+	reviewed(problem),
+	FIXED,
+	reviewed(problem)
+];
+// one Build of a Ticket, read, fixed, and handed back for what its Review left to the person
+const FOR_REVIEW: (Decision & { ticket?: string })[] = [
+	BEGAN,
+	{ kind: 'ticketStarted', ticket: '71' },
+	{ kind: 'ticketBuilt', commit: 'abc1234', ticket: '71' },
+	reviewed('no test'),
+	FIXED,
+	reviewed('which name?', 'person'),
+	{ kind: 'handed', to: 'human', why: 'its Review still asks for changes', cause: 'review' }
+];
+
 describe('the script of the factory', () => {
 	// The page at an address in a real DOM with its scripts run. `draw` answers its stream as the server does: at once with what the address asks for, and again for each `event`.
 	// `answer` is what the server says to a press, by its path.
@@ -1821,30 +1868,6 @@ describe('the script of the factory', () => {
 
 	// The Logbook's tabs, Map and live updates started inside the open Feature by a page that is not the Logbook page: their scripts run in one scope with the factory's own, and the address keeps what they name in its query
 	describe('with the parts of a Logbook inside the open Feature', () => {
-		// two Builds of one Ticket, the second read, fixed and read again, with a red check whose report folds. Two Features built alike share each id and key a part goes by.
-		const built = (feature: string, problem: string) => {
-			let minute = 90;
-			const write = (entry: Decision) => {
-				fileLogbook(root).write({ at: minutesAgo((minute -= 1)), feature, ...entry });
-			};
-			const review = (): Decision => ({
-				kind: 'review',
-				axis: 'standards',
-				verdict: 'changes',
-				summary: null,
-				issues: [{ file: 'src/a.ts', problem, fix: 'agent', axis: 'standards' }]
-			});
-			for (const entry of [
-				{ kind: 'buildStarted', by: 'go', branch: `factory/${feature}-x`, workflow: null },
-				{ kind: 'handed', to: 'human', why: 'its check failed' },
-				{ kind: 'buildStarted', by: 'go', branch: `factory/${feature}-x`, workflow: null },
-				{ kind: 'checkRed', report: `lint\n${problem}`, round: 1, rounds: 3 },
-				review(),
-				{ kind: 'reviewRound', round: 1, end: 'fixed', declined: [], commit: 'def5678' },
-				review()
-			] satisfies Decision[])
-				write(entry);
-		};
 		const tabsOf = (feature: string) => {
 			const shown = logbookShown(readLogbook(root, feature), seen());
 			return String(
@@ -1881,17 +1904,17 @@ describe('the script of the factory', () => {
 			};
 			window.again = (markup) => live.redraw(() => swapIn(at, markup));`;
 		beforeEach(() => {
-			built('1', 'no test');
-			built('2', 'no name');
+			ran('1', TWICE('no test'));
+			ran('2', TWICE('no name'));
 		});
 		const holding = async () => {
 			const draw = await drawn();
 			const page = open((q) => {
 				const { page: whole, main } = draw(q);
 				const end = '</script>\n</body>';
-				const parts = [browserScript('logbook'), MAP_SCRIPT, TABS_SCRIPT].map((s) => s.source);
+				// the page has the Map's script and the live updates' for its own Map
 				return {
-					page: () => whole().replace(end, () => `${parts.join('')}{${HOLDER}}${end}`),
+					page: () => whole().replace(end, () => `${TABS_SCRIPT.source}{${HOLDER}}${end}`),
 					main
 				};
 			}, '?group=yours&feature=1');
@@ -2202,6 +2225,260 @@ describe('the script of the factory', () => {
 			expect(page.line()).toBe(
 				'Exports #5 no longer waits on you. It is on the Shelf, with no Go yet.'
 			);
+			await page.close();
+		});
+	});
+
+	describe('the Map of the open Feature', () => {
+		// what the page animated, by the class of each mark
+		let played: string[] = [];
+		beforeEach(() => {
+			played = [];
+			vi.spyOn(DomElement.prototype, 'animate').mockImplementation(function (this: DomElement) {
+				played.push(this.getAttribute('class') ?? '');
+				return fromPartial({ onfinish: null });
+			});
+		});
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+		const mapOf = async (query: string, width?: number) => {
+			const page = open(await drawn(), query, undefined, width);
+			const one = (selector: string) => {
+				const el = page.doc.querySelector(`#open ${selector}`);
+				if (el === null) throw new Error(`no ${selector}`);
+				return el;
+			};
+			return {
+				...page,
+				one,
+				// presses what a selector finds, a shape of the drawing too, and the page's stream answers
+				tap: (selector: string) => {
+					const el = one(selector);
+					if (el instanceof page.window.HTMLElement || el instanceof page.window.SVGElement)
+						el.focus();
+					el.dispatchEvent(
+						new page.window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })
+					);
+					page.event();
+				},
+				// the parts, rounds and fixes that are open
+				parts: () =>
+					[...page.doc.querySelectorAll('#panel-map .wf-box:not([hidden])')].map((e) => e.id),
+				back: (to: string) => {
+					page.window.history.replaceState(null, '', `/factory${to}`);
+					page.window.dispatchEvent(new page.window.Event('popstate'));
+					page.event();
+				}
+			};
+		};
+		const AT = '?group=yours&feature=1&tab=map';
+
+		it.each([
+			['part-2', '.wf-map a[data-box="part-2"]'],
+			['review-round-2', '.wf-map g[data-open="review-round-2"]'],
+			['review-fix-1', '.wf-map g[data-open="review-fix-1"]']
+		])('opens %s under the Map, at an address that opens it again', async (part, control) => {
+			ran('1', FOR_REVIEW);
+			const page = await mapOf(AT);
+			expect(page.parts()).toEqual([]);
+			const steps = page.window.history.length;
+			page.tap(control);
+			expect(page.parts()).toEqual([part]);
+			expect(page.one('[data-map-said]').textContent).toMatch(/^Showing /);
+			expect(page.address()).toBe(`${AT}&part=${part}`);
+			// it takes the place of the part before it, with no step for Back
+			expect(page.window.history.length).toBe(steps);
+			expect(page.streams()).toEqual([`/factory/events${AT}&part=${part}`]);
+			const again = await mapOf(`${AT}&part=${part}`);
+			expect(again.parts()).toEqual([part]);
+			expect(again.focused()).toBe(part);
+			await again.close();
+			// a second press closes it
+			page.tap(control);
+			expect(page.parts()).toEqual(part === 'part-2' ? [] : ['part-3']);
+			page.key('Escape');
+			page.event();
+			expect([page.parts(), page.address()]).toEqual([[], AT]);
+			await page.close();
+		});
+
+		it('leads from a round to the whole Review, and Back to the round', async () => {
+			ran('1', FOR_REVIEW);
+			const page = await mapOf(`${AT}&part=review-round-1`);
+			page.tap('#review-round-1 .lb-back a');
+			expect([page.parts(), page.focused()]).toEqual([['part-3'], 'part-3']);
+			expect(page.address()).toBe(`${AT}&part=part-3`);
+			page.back(`${AT}&part=review-round-1`);
+			expect(page.parts()).toEqual(['review-round-1']);
+			page.back(AT);
+			expect(page.parts()).toEqual([]);
+			await page.close();
+		});
+
+		it('opens the part a row of the Summary names, with the focus on it, and keeps both through an event', async () => {
+			ran('1', FOR_REVIEW);
+			const page = await mapOf('?group=yours&feature=1&tab=summary');
+			page.tap('.lb-story a[href*="part=part-2"]');
+			for (const _ of [1, 2]) {
+				expect(page.doc.querySelector('#tabs [aria-selected="true"]')?.id).toBe('tab-map');
+				expect([page.parts(), page.focused()]).toEqual([['part-2'], 'part-2']);
+				page.event();
+			}
+			await page.close();
+		});
+
+		it('finds the same part, view and scroll after a look at another tab, by the tab and by Back', async () => {
+			ran('1', FOR_REVIEW);
+			const page = await mapOf(AT);
+			page.tap('.wf-table a[data-box="part-2"]');
+			page.one('.wf-map').scrollLeft = 240;
+			for (const back of [
+				() => {
+					page.press('tab-map');
+				},
+				() => {
+					page.back(`${AT}&part=part-2`);
+				}
+			]) {
+				page.press('tab-entries');
+				expect(page.doc.getElementById('panel-map')).toBeNull();
+				page.event();
+				back();
+				expect([page.parts(), page.one('.wf-map').scrollLeft]).toEqual([['part-2'], 240]);
+				expect(page.address()).toBe(`${AT}&part=part-2`);
+			}
+			page.tap('button[data-show="table"]');
+			expect([page.shows('.wf-table'), page.shows('.wf-map')]).toEqual([true, false]);
+			page.press('tab-summary');
+			page.press('tab-map');
+			expect([page.shows('.wf-table'), page.shows('.wf-map')]).toEqual([true, false]);
+			await page.close();
+		});
+
+		it('keeps the open part, the scroll and the focus as the build goes on, and moves only what changed', async () => {
+			ran('7', FOR_REVIEW.slice(0, 4));
+			building('7', 'Imports', ['built']);
+			const page = await mapOf('?group=building&feature=7&tab=map');
+			page.tap('.wf-map g[data-open="review-round-1"]');
+			page.one('.wf-map').scrollLeft = 120;
+			page.window.scrollTo(0, 300);
+			// another list, and a search, change every address on the page and nothing on the Map
+			page.press('name-shelf');
+			page.type('im');
+			await vi.waitFor(() => {
+				expect(page.address()).toContain('find=im');
+			});
+			page.event();
+			expect(played).toEqual([]);
+			const round = page.one('.wf-map g[data-open="review-round-1"]');
+			if (round instanceof page.window.SVGElement) round.focus();
+			fileLogbook(root).write({ at: minutesAgo(2), feature: '7', ...FIXED });
+			fileLogbook(root).write({ at: minutesAgo(1), feature: '7', ...reviewed('which name?') });
+			page.event();
+			expect(page.parts()).toEqual(['review-round-1']);
+			expect(page.one('.wf-map').scrollLeft).toBe(120);
+			expect(page.window.scrollY).toBe(300);
+			expect(page.doc.activeElement.getAttribute('data-open')).toBe('review-round-1');
+			expect(played.length).toBeGreaterThan(0);
+			await page.close();
+		});
+
+		it('plays nothing while another tab is open, and nothing late once the Map opens', async () => {
+			ran('7', FOR_REVIEW.slice(0, 4));
+			building('7', 'Imports', ['built']);
+			const page = await mapOf('?group=building&feature=7&tab=map');
+			page.press('tab-entries');
+			ran('7', FOR_REVIEW.slice(4));
+			page.event();
+			page.press('tab-map');
+			page.event();
+			expect(played).toEqual([]);
+			await page.close();
+		});
+
+		it('leaves the arrow keys to the Map while the focus is there, and steps the list with j', async () => {
+			ran('1', FOR_REVIEW);
+			const page = await mapOf(AT);
+			for (const selector of ['.wf-map', '.wf-map a[data-box="part-2"]', '.wf-map g[data-open]']) {
+				const el = page.one(selector);
+				if (el instanceof page.window.HTMLElement || el instanceof page.window.SVGElement)
+					el.focus();
+				expect(page.doc.activeElement).toBe(el);
+				for (const key of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'])
+					// not prevented, so the browser scrolls the Map with it
+					expect(page.key(key), `${selector} ${key}`).toBe(true);
+				expect(page.doc.activeElement).toBe(el);
+			}
+			page.key('j');
+			expect(page.focused()).toBe('row-2');
+			await page.close();
+		});
+
+		it.each([
+			['the part in flight while a build runs', '7', '.wm-run'],
+			['the person’s part with no build running', '1', '.lb-is-handed > a']
+		])('opens the Map on %s', async (_, id, selector) => {
+			ran(id, id === '7' ? FOR_REVIEW.slice(0, 4) : FOR_REVIEW);
+			if (id === '7') building('7', 'Imports', ['built']);
+			const page = await mapOf(`?feature=${id}&tab=summary`);
+			const { DOMRect } = page.window;
+			// a Map 1200 wide in a region of 400, with the part to be seen at 900
+			vi.spyOn(DomElement.prototype, 'scrollWidth', 'get').mockReturnValue(1200);
+			vi.spyOn(DomHTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400);
+			vi.spyOn(DomElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+				this: DomElement
+			) {
+				if (this.matches('.wf-map')) return new DOMRect(0, 0, 400, 10);
+				return this.matches(`.wf-map ${selector}`)
+					? new DOMRect(900, 0, 100, 10)
+					: new DOMRect(0, 0, 0, 0);
+			});
+			page.press('tab-map');
+			expect(page.one('.wf-map').scrollLeft).toBe(750);
+			await page.close();
+		});
+
+		it('shows nothing of one Feature’s Map in the next one’s', async () => {
+			ran('1', TWICE('no test'));
+			ran('2', TWICE('no name'));
+			const page = await mapOf(AT);
+			page.tap('.wf-table a[data-box="part-1"]');
+			page.tap('button[data-show="table"]');
+			page.one('.wf-map').scrollLeft = 240;
+			// by Back from one Map to the other, and by the list
+			page.back('?group=yours&feature=2&tab=map');
+			const fresh = () => {
+				expect(page.opened()).toBe('2');
+				expect(page.parts()).toEqual([]);
+				expect(page.one('.wf-loop').getAttribute('data-view')).toBe('map');
+				expect(page.one('.wf-map').scrollLeft).toBe(0);
+			};
+			fresh();
+			expect(played).toEqual([]);
+			page.back(`${AT}&part=part-1`);
+			expect(page.parts()).toEqual(['part-1']);
+			page.press('row-2');
+			page.press('tab-map');
+			fresh();
+			// each press is heard once: twice would open a round and close it again
+			page.tap('.lb-stack button[data-open="review-2-round-1"]');
+			expect(page.parts()).toEqual(['review-2-round-1']);
+			await page.close();
+		});
+
+		it('opens a row of the list a phone has in place of the Map, and Back leads to the list of Features', async () => {
+			ran('1', FOR_REVIEW);
+			const page = await mapOf('?group=yours&feature=1', 390);
+			page.press('tab-map');
+			expect([page.shows('.lb-stack'), page.shows('.wf-map')]).toEqual([true, false]);
+			page.tap('.lb-stack button[data-open="review-round-1"]');
+			expect(page.parts()).toEqual(['review-round-1']);
+			expect(page.one('.lb-stack [aria-expanded="true"]').getAttribute('data-open')).toBe(
+				'review-round-1'
+			);
+			page.window.history.back();
+			expect(page.screen()).toBe('list');
 			await page.close();
 		});
 	});
@@ -3296,7 +3573,7 @@ describe('the tabs of the open Feature', () => {
 		const lists = await read(tracker());
 		const code = await drafts('3');
 		const at1 = documentOf(factory(lists, code, 'feature=1').page());
-		expect(tabsOf(at1)).toEqual(['> Your move', 'Summary', 'Entries', 'Details']);
+		expect(tabsOf(at1)).toEqual(['> Your move', 'Summary', 'Map', 'Entries', 'Details']);
 		expect(panelOf(at1)?.querySelector('.move.asks')).not.toBeNull();
 		expect(panelOf(at1)?.querySelector('.lb-figures, .track')).toBeNull();
 		for (const [id, book, view] of [
@@ -3307,7 +3584,8 @@ describe('the tabs of the open Feature', () => {
 			['9', true, await mergedPull('9')]
 		] as const) {
 			const doc = documentOf(factory(lists, view, `feature=${id}`).page());
-			expect(tabsOf(doc), id).toEqual(['> Summary', ...(book ? ['Entries'] : []), 'Details']);
+			const record = book ? ['Map', 'Entries'] : [];
+			expect(tabsOf(doc), id).toEqual(['> Summary', ...record, 'Details']);
 			const parts = [...(panelOf(doc)?.children ?? [])];
 			const place = (selector: string) => parts.findIndex((el) => el.matches(selector));
 			expect(place('.move'), id).toBe(0);
@@ -3367,6 +3645,7 @@ describe('the tabs of the open Feature', () => {
 		).toEqual([
 			'/factory?group=yours&feature=1&find=a',
 			'/factory?group=yours&feature=1&tab=summary&find=a',
+			'/factory?group=yours&feature=1&tab=map&find=a',
 			'/factory?group=yours&feature=1&tab=entries&find=a',
 			'/factory?group=yours&feature=1&tab=details&find=a'
 		]);
@@ -3407,27 +3686,90 @@ describe('the tabs of the open Feature', () => {
 		expect(wordsOf(entries.getElementById('red-check'))).toContain('src/a.spec.ts is red');
 	});
 
-	it('has no link to To settle, and leads to a part of the Map on the Logbook page', async () => {
+	it('leads from every link to a place of the Logbook to the tab here that holds it, and never to To settle', async () => {
 		handedBack([{ cause: 'review', issues: [0, 1, 2] }]);
-		logged('3', []);
+		ran('3', TWICE('no test'));
 		const lists = await read(tracker());
 		const code = await drafts('3');
+		const page = (query: string) => documentOf(factory(lists, code, query).page());
+		const places = new Set<string>();
 		for (const id of ['1', '3'])
-			for (const tab of ['yours', 'summary', 'entries', 'details']) {
-				const doc = documentOf(factory(lists, code, `feature=${id}&tab=${tab}`).page());
+			for (const tab of ['yours', 'summary', 'map', 'entries', 'details']) {
+				const doc = page(`feature=${id}&tab=${tab}`);
 				const hrefs = [...doc.querySelectorAll('#open a')].map((a) => a.getAttribute('href') ?? '');
 				expect(
-					hrefs.filter((h) => h.includes('settle') || (h.startsWith('#') && h !== '#list')),
+					hrefs.filter((h) => /settle|^\/features\/[^/]+#/.test(h) || /^#(?!list$)/.test(h)),
 					`${id} ${tab}`
 				).toEqual([]);
+				for (const href of hrefs.filter((h) => h.includes('part='))) places.add(href);
 			}
-		const summary = panelOf(documentOf(factory(lists, code, 'feature=3&tab=summary').page()));
-		const rows = [...(summary?.querySelectorAll('.lb-story a:not([data-place])') ?? [])]
-			.map((a) => a.getAttribute('href') ?? '')
-			.filter((href) => !href.startsWith('https:'));
-		expect(rows.length).toBeGreaterThan(0);
-		for (const href of rows) expect(href).toMatch(/^\/features\/3\?from=factory#[a-z]/);
+		// the Summary's rows, the Details' Builds, and the Map's own parts
+		expect([...places]).toEqual(
+			expect.arrayContaining([
+				'/factory?feature=1&tab=map&part=part-1',
+				'/factory?feature=3&tab=entries&part=build-2',
+				'/factory?feature=3&tab=map&part=part-2'
+			])
+		);
+		for (const href of places) {
+			const query = new URL(href, 'http://127.0.0.1').searchParams;
+			const doc = page(query.toString());
+			expect(tabsOf(doc), href).toContain(query.get('tab') === 'map' ? '> Map' : '> Entries');
+			const place = doc.getElementById(query.get('part') ?? '');
+			expect(place?.closest('[role="tabpanel"]'), href).toBe(panelOf(doc));
+		}
 	});
+
+	it.each([
+		['built over several Builds', '3', () => ran('3', TWICE('no test'))],
+		['handed back for its Review', '1', () => ran('1', FOR_REVIEW)],
+		[
+			'building',
+			'7',
+			() => {
+				ran('7', FOR_REVIEW.slice(0, 5));
+				building('7', 'Imports', ['built', 'waiting']);
+			}
+		]
+	] as const)('draws the Map of a Feature %s as its Logbook page does', async (_, id, log) => {
+		log();
+		const lists = await read(tracker());
+		const code = await drafts('5');
+		const book = documentOf(
+			logbookMain(readLogbook(root, id), seen(), links, undefined, lists, ['giveGo'], code)
+		);
+		const page = documentOf(factory(lists, code, `feature=${id}&tab=map&find=a`).page());
+		// the same markup, each link leading to its place here
+		const there = book.getElementById('lb-map')?.innerHTML ?? '';
+		expect(there).toContain('data-box="part-2"');
+		expect(there.includes('wm-run')).toBe(id === '7');
+		expect(
+			panelOf(page)?.innerHTML.replace(
+				/data-go="" href="[^"]*[?;]part=([^"&]+)[^"]*"/g,
+				'href="#$1"'
+			)
+		).toBe(there);
+	});
+
+	it.each([1440, 960, 390])(
+		'scrolls the Map inside its own box at %i px, or lists its parts on a phone',
+		async (width) => {
+			ran('3', TWICE('no test'));
+			const window = new Window({ width, url: 'http://127.0.0.1/factory' });
+			const page = factory(await read(tracker()), undefined, 'feature=3&tab=map').page();
+			window.document.write(withStyles(page));
+			const styleOf = (selector: string) => {
+				const el = window.document.querySelector(`#panel-map ${selector}`);
+				if (el === null) throw new Error(`no ${selector}`);
+				return window.getComputedStyle(el);
+			};
+			expect(styleOf('.wf-map').overflowX).toBe('auto');
+			if (width !== 390) expect(styleOf('.lb-table').overflowX).toBe('auto');
+			expect(styleOf('.wf-map').display === 'none').toBe(width === 390);
+			expect(styleOf('.lb-stack').display).toBe(width === 390 ? 'block' : 'none');
+			await window.happyDOM.close();
+		}
+	);
 
 	// what the Logbook page's status box asks, beside the box of the factory's Your move
 	const asksOf = async (code?: PullsView, watching = false, query = 'feature=1') => {
@@ -3594,7 +3936,7 @@ describe('the tabs of the open Feature', () => {
 		expect(doc.getElementById('win-9')).toBeNull();
 		expect(marksOf(doc)).toEqual(['name-yours']);
 		expect(wordsOf(doc.querySelector('#open .mover'))).toBe('Nothing left to do');
-		expect(tabsOf(doc)).toEqual(['> Summary', 'Entries', 'Details']);
+		expect(tabsOf(doc)).toEqual(['> Summary', 'Map', 'Entries', 'Details']);
 	});
 
 	it('opens a Feature on no list from its Logbook, and says that no list names it', async () => {
@@ -3608,7 +3950,7 @@ describe('the tabs of the open Feature', () => {
 		expect(wordsOf(panelOf(doc)?.querySelector('.move'))).toContain(
 			'No list the page has read names this Feature: it may be closed, or not assigned to you. Its last Build: Failed.'
 		);
-		expect(tabsOf(doc)).toEqual(['> Summary', 'Entries', 'Details']);
+		expect(tabsOf(doc)).toEqual(['> Summary', 'Map', 'Entries', 'Details']);
 	});
 
 	it('says what a Feature lacks: a record at all, lines of it, or the repo that has it', async () => {
@@ -3658,8 +4000,10 @@ describe('the tabs of the open Feature', () => {
 			const hrefs = [...documentOf(summary.page()).querySelectorAll('.lb-story a')].map((a) =>
 				a.getAttribute('href')
 			);
-			expect(hrefs).toContainEqual(
-				expect.stringMatching(/^\/features\/12\?repo=o%2Fother&from=factory#/)
+			expect(hrefs).toContain('/factory?feature=12&tab=map&part=part-3');
+			const map = factory(theirs, undefined, 'feature=12&tab=map', true, undefined, { repos });
+			expect(wordsOf(documentOf(map.page()).getElementById('part-3'))).toContain(
+				'Draft pull request'
 			);
 		} finally {
 			rmSync(other, { recursive: true, force: true });
