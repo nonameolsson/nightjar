@@ -114,6 +114,20 @@ describe.each(withNote)('the read-only git list in %s', (_name, settings) => {
 	});
 });
 
+// a note Session runs git's read commands, so it may run Bash too, though it sets no sandbox
+const runsBash: [string, object][] = [...everySession, ['a note Workflow Session', noteSettings()]];
+
+describe.each(runsBash)('the output shown in %s', (_name, settings) => {
+	it('is up to 100,000 characters, as the file a longer one is saved to cannot be read', () => {
+		expect(settings).toMatchObject({ bashOutputMaxChars: 100_000 });
+		for (const path of CREDENTIAL_PATHS) {
+			expect(permissions(settings).deny).toEqual(
+				expect.arrayContaining([`Read(${path})`, `Read(${path}/**)`])
+			);
+		}
+	});
+});
+
 describe('the deny rules only grow', () => {
 	it('keeps the Read rules the first sandbox shipped with', () => {
 		expect(permissions(buildSettings([])).deny).toEqual(

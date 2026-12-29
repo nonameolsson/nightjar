@@ -137,7 +137,10 @@ const LOCAL_ONLY = {
 	network: { allowedDomains: ['localhost', '127.0.0.1'], allowLocalBinding: true }
 };
 
-// The one place every Session's settings come from; hooks run outside the sandbox, so none run.
+// How many characters of a command's output Claude Code shows before it saves the output to a file under `~/.claude*`, which CREDENTIAL_PATHS keeps a Session from reading. Held by every Session that may run Bash; Claude Code 2.1.261 or later reads it, up to 128,000.
+const SHOWN_OUTPUT = { bashOutputMaxChars: 100_000 };
+
+// The one place every sandboxed Session's settings come from; hooks run outside the sandbox, so none run.
 const sessionSettings = (permissions: object, sandbox: typeof SANDBOX): object => ({
 	permissions,
 	sandbox,
@@ -148,26 +151,29 @@ export const stepTools = (extras: StepExtras) => [...BUILD_TOOLS, ...(extras.all
 
 // `allowed` are factory.json's allowedCommands, as Bash permission patterns.
 export function buildSettings(allowed: readonly string[], extras: StepExtras = {}): object {
-	return sessionSettings(
-		{
-			defaultMode: 'dontAsk',
-			allow: [
-				'Read',
-				'Edit',
-				'Write',
-				'Glob',
-				'Grep',
-				'Skill',
-				'Agent',
-				'TodoWrite',
-				...(extras.allowedTools ?? []),
-				...[...allowed, ...(extras.allowedCommands ?? [])].map((command) => `Bash(${command})`),
-				...READ_GIT
-			],
-			deny: DENY
-		},
-		extras.localNetwork === true ? LOCAL_ONLY : SANDBOX
-	);
+	return {
+		...sessionSettings(
+			{
+				defaultMode: 'dontAsk',
+				allow: [
+					'Read',
+					'Edit',
+					'Write',
+					'Glob',
+					'Grep',
+					'Skill',
+					'Agent',
+					'TodoWrite',
+					...(extras.allowedTools ?? []),
+					...[...allowed, ...(extras.allowedCommands ?? [])].map((command) => `Bash(${command})`),
+					...READ_GIT
+				],
+				deny: DENY
+			},
+			extras.localNetwork === true ? LOCAL_ONLY : SANDBOX
+		),
+		...SHOWN_OUTPUT
+	};
 }
 
 // Where the Session of a Workflow with `output: "note"` writes its note, from the worktree's root.
@@ -192,7 +198,8 @@ export function noteSettings(): object {
 				...READ_GIT
 			],
 			deny: [...DENY, NOTE_DENY]
-		}
+		},
+		...SHOWN_OUTPUT
 	};
 }
 
@@ -244,12 +251,15 @@ export function sandboxFacts(allowed: readonly string[], extras: StepExtras = {}
 }
 
 export function reviewSettings(): object {
-	return sessionSettings(
-		{
-			defaultMode: 'dontAsk',
-			allow: ['Read', 'Glob', 'Grep', ...READ_GIT],
-			deny: [...DENY, 'Edit', 'Write']
-		},
-		SANDBOX
-	);
+	return {
+		...sessionSettings(
+			{
+				defaultMode: 'dontAsk',
+				allow: ['Read', 'Glob', 'Grep', ...READ_GIT],
+				deny: [...DENY, 'Edit', 'Write']
+			},
+			SANDBOX
+		),
+		...SHOWN_OUTPUT
+	};
 }

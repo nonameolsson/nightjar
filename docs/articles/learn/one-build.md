@@ -38,6 +38,8 @@ No key in `factory.json` loosens this, not even a list of domains. The one excep
 
 Inside the sandbox, the agent may run only the commands `factory.json`'s [`allowedCommands`](../reference/factory-json.md#allowedcommands) lists, such as `npm test`. That is enough to test its own work. Any other command is refused.
 
+A Session is shown up to 100,000 characters of a command's output, with Claude Code 2.1.261 or later. Claude Code saves a longer output to a file in its own folder, `~/.claude`. A Session cannot open it: your login and other Sessions' records are there too. The agent is told to run a narrower command instead.
+
 With no network, the agent cannot install anything: `npm install` fails. So Nightjar runs [`setup`](../reference/factory-json.md#setup) for it, outside the sandbox, before the first Session. Put your installs there, such as `npm ci`.
 
 <details>

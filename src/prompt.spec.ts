@@ -848,6 +848,16 @@ describe('the Bash rules every Session prompt carries', () => {
 		expect(bashBlock(prompt)).toBe(bashBlock(prompts.build));
 	});
 
+	it.each([
+		...Object.entries(prompts),
+		['Standards review', standardsPrompt('main', 'rules')] as const,
+		['Spec review', specPrompt(feature, 'main', [])] as const
+	])('the %s prompt says a saved output file cannot be read', (_, prompt) => {
+		expect(prompt).toContain(
+			'saved a long output or search result to a file, you cannot read that file here: run a narrower command'
+		);
+	});
+
 	it('says none when no command is listed', () => {
 		expect(feedbackPrompt({ ...shared, allowed: [], feedback: [] })).toContain(
 			'The commands you may run in Bash: none, and git status'
