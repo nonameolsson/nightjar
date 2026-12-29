@@ -200,7 +200,7 @@ describe('every card says who moves next', () => {
 		expect(plain[0]).toContain('.yrow .act > .act:not(.go, .go-held):not(:first-child) {');
 		// Give the Go after another act takes no outline either, until it asks for its second press
 		expect(STYLE).toContain(
-			'.yrow .act > :not(:first-child) .act.go:not([data-armed="true"]), .yrow .act > a.act.go:not(:first-child) { background: none; border-color: transparent;'
+			'.yrow .act > :not(:first-child) .act.go:not([data-alone], [data-armed="true"]), .yrow .act > a.act.go:not(:first-child, [data-alone]) { background: none; border-color: transparent;'
 		);
 	});
 

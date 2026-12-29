@@ -580,6 +580,57 @@ describe('Today', () => {
 			expect(review).toContain('Give the Go on GitHub');
 		});
 
+		it('is ready for the Go where a Session can fix all a Review left, after the conflict that is the person’s', async () => {
+			const t = new FakeTracker('ann', () => at);
+			const s = status();
+			const host = new FakeCodeHost();
+			const left = (feature: string, fix: 'agent' | 'person') => {
+				t.add({ id: feature, title: `F ${feature}`, assignees: ['ann'], signals: ['human'] });
+				s.happened({
+					kind: 'needs-info',
+					feature,
+					ticket: null,
+					why: 'its Review still asks for changes',
+					cause: 'review',
+					open: [{ text: 'no test', fix, axis: 'spec' }]
+				});
+			};
+			left('31', 'agent');
+			left('32', 'person');
+			left('33', 'agent');
+			host.setConflict(await drafted(host, '33', 2), 'yes');
+			const rowsOf = async () => {
+				const yours = bandOf(await page(host, t, ['31', '32', '33'], GITHUB), 'yours');
+				return (id: string) =>
+					yours.split(`<article class="yrow" data-id="${id}" `)[1]?.split('</article>')[0] ?? '';
+			};
+			const row = await rowsOf();
+			// the Go is all that is left, so its button is the filled one and nothing leads it
+			expect(row('31')).toContain('Ready for the Go: a Session can fix what the Review left open.');
+			expect(row('31')).toMatch(/<a class="act ext go" data-alone [^>]*>Give the Go on GitHub</);
+			expect(row('31')).not.toContain('See the Review');
+			// one the person settles keeps its move
+			expect(row('32')).toContain('Settle what the Review left open');
+			expect(row('32')).not.toContain('data-alone');
+			expect(row('33')).toContain('Resolve the conflict with the base branch, then give the Go');
+			expect(row('33')).toContain('Give the Go on GitHub');
+			expect(row('33')).not.toContain('data-alone');
+			// a conflict that a Conflict fix takes is not the person's
+			writeFileSync(
+				join(root, 'factory.json'),
+				JSON.stringify({
+					tracker: { type: 'github', repo: 'o/app' },
+					codeHost: { type: 'github', repo: 'o/app' },
+					check: 'npm test',
+					allowedCommands: ['npm test'],
+					conflicts: { enabled: true }
+				})
+			);
+			const taken = await rowsOf();
+			expect(taken('33')).toContain('Ready for the Go:');
+			expect(taken('33')).toContain('data-alone');
+		});
+
 		it('cuts a long recorded reason after a whole word, and never inside a name set as code', async () => {
 			const t = new FakeTracker('ann', () => at);
 			t.add({ id: '34', title: 'Keys', assignees: ['ann'], signals: ['human'] });

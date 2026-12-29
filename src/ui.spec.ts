@@ -1030,6 +1030,18 @@ describe('nightjar ui reads the Tracker', () => {
 				open: [{ text: 'Pick a cache size', fix: 'person' }]
 			});
 			expect(cardOf(await read())).not.toContain('Pick a Choice');
+			// one a Session can fix asks nothing: the card gives the Go, in the words its page has
+			status().happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'its Review still asks for changes',
+				cause: 'review',
+				open: [{ text: 'No test', fix: 'agent' }]
+			});
+			const ready = cardOf(await read());
+			expect(ready).toContain('Ready for the Go: a Session can fix what the Review left open.');
+			expect(ready).not.toContain('Settle');
 		});
 
 		it("keeps the note's reason when the run recorded no Open issues", async () => {
@@ -5849,6 +5861,20 @@ describe('nightjar ui Session page', () => {
 		transcript('sess-2', [assistant({ type: 'text', text: 'hello' })]);
 		logged({ session: 'sess-2' });
 		expect(rendered('sess-2')).not.toContain('<dt>Refused</dt>');
+	});
+
+	it('says a refused call that writes to a file cannot be allowed, and names the list only for the others', () => {
+		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+		const toFile = 'Bash: npm test -- src/a.spec.ts > a.log 2>&1';
+		logged({ refused: [toFile] });
+		const alone = rendered('sess-1');
+		expect(alone).toContain("may not write a command's output to a file with <code>&gt;</code>");
+		expect(alone).not.toContain('in <code>factory.json</code>');
+		transcript('sess-2', [assistant({ type: 'text', text: 'hello' })]);
+		logged({ session: 'sess-2', refused: [toFile, 'Bash: make x'] });
+		const both = rendered('sess-2');
+		expect(both).toContain("may not write a command's output to a file");
+		expect(both).toContain('. The rest: not allowed by this Session');
 	});
 
 	it('hides a secret in a refused tool call with the environment its Passages are read with', () => {
