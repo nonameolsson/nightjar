@@ -12,7 +12,6 @@ import {
 	type Handbook
 } from './handbook/handbook.js';
 import { searchFor, segmentsOf, type SearchEntry } from './handbook/search.js';
-import { PICTURES_URL, pictureFiles } from './handbook/pictures.js';
 import { plain, type Article, type Inline } from './handbook/reader.js';
 import {
 	blocksHtml,
@@ -180,7 +179,7 @@ function handbookRender(handbook: Handbook, article: Article, from: string): Ren
 			return link(href);
 		},
 		picture: (b) =>
-			html`<p class="hb-picture"><a href="${escape(`${PICTURES_URL}${pictureFiles(b.picture.name).light}`)}" ${EXTERNAL}>Picture: ${escape(b.alt)}</a></p>`,
+			html`<p class="hb-picture"><a href="${escape(b.src)}" ${EXTERNAL}>Picture: ${escape(b.alt)}</a></p>`,
 		linkAttrs: (href) =>
 			/^https?:/.test(href)
 				? EXTERNAL

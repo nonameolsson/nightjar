@@ -1,5 +1,5 @@
-// An Article read into a typed tree of blocks, which the docs site, its search and its link check read as data rather than as Markdown (docs/adr/0041-an-article-is-markdown-read-by-nightjars-own-reader.md). It reads the Markdown the Articles are written in, as GitHub shows it: a title, `##` and `###` headings with GitHub's anchors, paragraphs, lists and task lists, fenced code, tables, quotes and images, with inline code, links, bold and emphasis, and a closed `<details>` with its `<summary>`, the one HTML it reads (docs/adr/0059-an-article-may-hold-a-closed-details-block.md). Any other block, such as other raw HTML, fails with the file and line, so the site never shows a page GitHub would show another way. An image or link to a `nightjar ui` picture on the site must name one src/handbook/pictures.ts lists, or it fails the same way.
-import { pictureAt, type Picture } from './pictures.js';
+// An Article read into a typed tree of blocks, which the docs site, its search and its link check read as data rather than as Markdown (docs/adr/0041-an-article-is-markdown-read-by-nightjars-own-reader.md). It reads the Markdown the Articles are written in, as GitHub shows it: a title, `##` and `###` headings with GitHub's anchors, paragraphs, lists and task lists, fenced code, tables, quotes and images, with inline code, links, bold and emphasis, and a closed `<details>` with its `<summary>`, the one HTML it reads (docs/adr/0059-an-article-may-hold-a-closed-details-block.md). Any other block, such as other raw HTML, fails with the file and line, so the site never shows a page GitHub would show another way. An image or link to a `nightjar ui` picture or a drawing on the site must name one src/handbook/pictures.ts lists, or it fails the same way.
+import { drawingAt, pictureAt, type Drawing, type Picture } from './pictures.js';
 
 export class ArticleError extends Error {
 	constructor(
@@ -87,13 +87,13 @@ export type Block =
 			readonly alt: string;
 			readonly src: string;
 	  }
-	// an image of a `nightjar ui` picture the site shoots (scripts/site/pictures.ts), by its name in that list
+	// an image of a `nightjar ui` picture the site shoots (scripts/site/pictures.ts), or of a drawing it serves, by its name in their list
 	| {
 			readonly kind: 'picture';
 			readonly line: number;
 			readonly alt: string;
 			readonly src: string;
-			readonly picture: Picture;
+			readonly picture: Picture | Drawing;
 	  };
 
 export interface Article {
@@ -154,9 +154,9 @@ interface Context {
 
 const fail = (ctx: Context, line: number, why: string) => new ArticleError(ctx.file, line, why);
 
-// The `nightjar ui` picture an image or a link points at, or null for any other address; a name the pictures' list lacks fails.
-function pictureOf(ctx: Context, line: number, href: string): Picture | null {
-	const at = pictureAt(href);
+// The `nightjar ui` picture or the drawing an image or a link points at, or null for any other address; a name their list lacks fails.
+function pictureOf(ctx: Context, line: number, href: string): Picture | Drawing | null {
+	const at = pictureAt(href) ?? drawingAt(href);
 	if (at === null) return null;
 	if ('unlisted' in at) throw fail(ctx, line, at.unlisted);
 	return at.picture;
