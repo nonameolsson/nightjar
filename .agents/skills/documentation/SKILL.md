@@ -36,6 +36,35 @@ To audit or restructure the docs site as a whole (which pages exist, where each 
 - **Link every mention of a command, flag, `factory.json` key, Signal or view address (`/#fleet`)** in inline code to its entry in `docs/articles/reference/`: every mention, not only the first. `scripts/docs-links.spec.ts` holds this, and its fault gives the link to write. It reads a key that is one ordinary word (`check`, `model`) as a key only right beside `factory.json` ("`factory.json`'s `trusted`"), so link those yourself.
 - **Give every code block its language**: `bash` for a command, `json` for `factory.json`, `text` for output. A `factory.json` block holds keys and values the schema accepts. Show a nested key under its parent (`"sources": { "deps": { ... } }`), not on its own. A `json` block that is another file says so after its language, with why: ```` ```json not factory.json: your own settings, config.json ````. `scripts/docs-examples.spec.ts` holds all of this. A number the code defines (a limit, a port, a default) is pinned by `scripts/guide-values.spec.ts`; add it there when you quote a new one.
 
+## Plain language
+
+Write in plain language (ISO 24495-1:2023): main point first, short sentences, familiar words, easy-to-find structure, technical choices explained concretely, and no detail the reader doesn't need. The reader is a colleague who is new to Nightjar and whose first language may not be English. They find what they need, understand it on the first read, and can act on it.
+
+- **Use familiar words.** "Nightjar could not get a token", not "a token cannot be had". "You don't need a label", not "no ready label needed".
+- **Pay for each Nightjar term.** At its first use on a page, say in a few plain words what it is, beside the link: "a **Preflight**: a quick check, before the build, that the Feature can be built". When plain words do the job alone, use those.
+- **Say who does what.** Name the actor and use an active verb: "Nightjar runs each spec twice", not "each spec is run twice". Start with the actor again rather than with an "it" that could mean two things.
+- **Put the condition first, then the result**: "If the key is missing, the run stops."
+- **Say what happens, then why**, in two sentences.
+- **Explain a technical choice by what it changes for the reader**, with an example: "It may spend $1 and 10 minutes", not "it runs on its own caps".
+- **One action per numbered step.** What the reader sees goes on its own line under the step.
+- **Turn a run of cases into a table or a list**, one case per row, each with what the reader does about it.
+
+Leave out detail, never facts the reader needs. Keep every command, number, limit and warning the reader acts on. When you rewrite a page, go through the old text fact by fact: each one is on the new page, in its other home, or left out for a reason you can name.
+
+Before, from `preflight.md`:
+
+> It prints the answer: buildable exits 0; questions (numbered) and out of reach (the reason, and where a fix usually goes) exit 1, as do a Preflight that gives no answer, a `setup` that fails, and a day whose limit is spent.
+
+After:
+
+> | Answer | What it means | What to do |
+> | --- | --- | --- |
+> | **buildable** | The build has what it needs. | Give the Go. |
+> | **questions** | The Tickets leave something open. | Answer the numbered questions in the Tickets. |
+> | **out of reach** | The sandbox lacks something the build needs. | Read the reason. It says where the fix usually goes. |
+>
+> In a script, read the exit code: 0 means buildable, and 1 means anything else.
+
 ## Phrases that make a page read as machine-written
 
 Cut or rewrite these when you see them:
@@ -66,4 +95,5 @@ The rest (failed checks, the side branch, the trailers) goes in Reference or Tro
 2. No sentence is over 35 words, and few are over 25. `scripts/long-sentences.spec.ts` fails a page with more than `docs/long-sentences.json` counts for it. After you shorten a page, run `npm run sentences` to lower its count.
 3. `npm run site` builds, and `npx vitest run scripts/` passes (links, pictures, the default values the guide quotes).
 4. Grep the docs for the old name or behaviour and update every hit (`CLAUDE.md`, "Keeping docs current").
-5. Every inline mention of a command, flag, key, Signal or view address (`/#fleet`) on the pages you changed links to its Reference entry.
+5. Read the page once as the colleague in [Plain language](#plain-language). Every term is explained or linked at its first use, and no sentence needs a second read.
+6. Every inline mention of a command, flag, key, Signal or view address (`/#fleet`) on the pages you changed links to its Reference entry.
