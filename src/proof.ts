@@ -20,8 +20,12 @@ export interface ProofResult {
 	readonly verdict: ProofVerdict;
 	// why a file was not run; for one not proven, why the Session says it cannot fail on the base
 	readonly reason?: string;
-	// the acceptance criterion the Session says the file shows
-	readonly criterion?: string;
+	// the acceptance criteria the Sessions say the file shows, never empty
+	readonly criteria?: readonly string[];
+	// the Review round whose Proof run gave the result; left out for a Ticket's
+	readonly round?: number;
+	// for a Review round's file not run: the verdict that stood for the file before, past any other round that did not run it; left out when it had none
+	readonly before?: ProofVerdict;
 }
 
 // Why a file was not run, as the draft and the Logbook say it.
@@ -49,7 +53,14 @@ export function testsToProve(
 	const own = changed.filter(
 		(file) => entryOf(file, tests) === undefined && !matches(file, support)
 	);
-	if (own.length === 0) return [];
+	return own.length === 0 ? [] : testsByEntry(changed, tests);
+}
+
+// The test files among `changed`, by entry, whatever else changed: a Review round's, which may add a test and nothing more.
+export function testsByEntry(
+	changed: readonly string[],
+	tests: readonly TestsConfig[]
+): { readonly entry: TestsConfig; readonly files: readonly string[] }[] {
 	return tests
 		.map((entry) => ({ entry, files: changed.filter((file) => entryOf(file, tests) === entry) }))
 		.filter((group) => group.files.length > 0);
@@ -71,39 +82,89 @@ export function keptTests(
 	return [...kept.values()];
 }
 
-// The results with the criterion from the branch's `Factory-Test` trailers; the last one wins.
+// The results with every criterion the branch's `Factory-Test` trailers name for their file, each once.
 export function withCriteria(
 	results: readonly ProofResult[],
 	shown: readonly TicketTest[]
 ): ProofResult[] {
 	return results.map((r) => {
-		const found = shown.findLast((t) => t.ticket === r.ticket && t.file === r.file);
-		return found === undefined ? r : { ...r, criterion: found.criterion };
+		const criteria = new Map(
+			shown
+				.filter((t) => t.ticket === r.ticket && t.file === r.file)
+				.map((t) => [criterionKey(t.criterion), t.criterion])
+		);
+		return criteria.size === 0 ? r : { ...r, criteria: [...criteria.values()] };
 	});
 }
 
-// The Proof results a draft and the Spec axis show: this run's for the Tickets it proved, and for each other Ticket built on the branch the last Proof run the Feature's Logbook holds, in the order built, so a later run that writes the draft again keeps them.
+// The Proof results a draft and the Spec axis show: this run's for the Tickets it proved, and for each other Ticket built on the branch the last Proof run the Feature's Logbook holds, in the order built, so a later run that writes the draft again keeps them. A Review round's result replaces the one for its file alone, and every other stands. `other` is the Feature, which holds a round's files that no Ticket is named for.
 export function proofsOf(
 	current: readonly ProofResult[],
 	entries: readonly LogbookEntry[],
-	built: readonly ItemId[]
+	built: readonly ItemId[],
+	other?: ItemId
 ): ProofResult[] {
-	const ran = new Set(current.map((r) => r.ticket));
-	const last = new Map<ItemId, ProofResult[]>();
+	// a Ticket's own Proof run in this run stands for all the Logbook holds of it
+	const proved = new Set(current.filter((r) => r.round === undefined).map((r) => r.ticket));
+	const held = new Map<ItemId, Map<string, ProofResult>>();
+	const put = (r: ProofResult) => {
+		const files = held.get(r.ticket) ?? new Map<string, ProofResult>();
+		const was = files.get(r.file);
+		const unread = (o: ProofResult) => o.round !== undefined && o.verdict === 'not run';
+		const before = was !== undefined && unread(was) ? was.before : was?.verdict;
+		held.set(r.ticket, files.set(r.file, unread(r) && before !== undefined ? { ...r, before } : r));
+	};
 	for (const e of entries) {
 		const ticket = e.ticket;
-		if (e.kind !== 'proof' || ticket === undefined || ran.has(ticket)) continue;
-		last.set(
-			ticket,
-			e.files.map((f) => ({
+		if (e.kind !== 'proof' || ticket === undefined || proved.has(ticket)) continue;
+		// a Ticket's Proof run is the whole of it; a round's is merged in file by file
+		if (e.round === undefined) held.delete(ticket);
+		for (const f of e.files) {
+			put({
 				ticket,
 				file: f.file,
 				verdict: f.verdict,
-				...(f.reason === undefined ? {} : { reason: f.reason })
-			}))
-		);
+				...(f.reason === undefined ? {} : { reason: f.reason }),
+				...(e.round === undefined ? {} : { round: e.round })
+			});
+		}
 	}
-	return [...built.flatMap((id) => last.get(id) ?? []), ...current];
+	for (const r of current) put(r);
+	const ids = new Set([
+		...built.filter((id) => !proved.has(id)),
+		...current.map((r) => r.ticket),
+		...built,
+		...(other === undefined ? [] : [other])
+	]);
+	const all = [...ids].flatMap((id) => [...(held.get(id)?.values() ?? [])]);
+	// a file a later round named a Ticket for is that Ticket's, not the Feature's too
+	return all.filter(
+		(r) => r.ticket !== other || !all.some((o) => o.ticket !== other && o.file === r.file)
+	);
+}
+
+// A Review round's results by Ticket: each file under every Ticket that has a result for it or that a trailer of the branch names it for, and under `other` when none does.
+export function roundResults(
+	results: readonly ProofResult[],
+	earlier: readonly ProofResult[],
+	shown: readonly TicketTest[],
+	round: number,
+	other: ItemId
+): ProofResult[] {
+	return results.flatMap(({ file, verdict, reason }) => {
+		const tickets = new Set(
+			[...earlier, ...shown]
+				.filter((t) => t.file === file && t.ticket !== other)
+				.map((t) => t.ticket)
+		);
+		return (tickets.size === 0 ? [other] : [...tickets]).map((ticket) => ({
+			ticket,
+			file,
+			verdict,
+			...(reason === undefined ? {} : { reason }),
+			round
+		}));
+	});
 }
 
 // A path quoted for the shell.
@@ -170,6 +231,8 @@ export interface ProofWork {
 	readonly tests: readonly TestsConfig[];
 	// the files the Ticket's work changed since its starting commit
 	readonly changed: readonly string[];
+	// a Review round's: its test files run though it changed nothing but test and support files
+	readonly testsAlone?: true;
 	// the files the Feature's branch changes, whose support files are copied with the tests
 	readonly featureFiles: readonly string[];
 	// the Feature's worktree, which the files are copied from
@@ -186,9 +249,9 @@ export interface ProofWork {
 	readonly loadFailure?: string;
 }
 
-// The Ticket's Proof run, in its turn in the base worktree, which is put back before the next turn.
+// The Proof run of a Ticket or a Review round, in its turn in the base worktree, which is put back before the next turn.
 export async function proofRun(seams: ProofSeams, work: ProofWork): Promise<ProofRunEnd> {
-	const groups = testsToProve(work.changed, work.tests);
+	const groups = (work.testsAlone === true ? testsByEntry : testsToProve)(work.changed, work.tests);
 	if (groups.length === 0) return NOTHING;
 	const all = groups.flatMap((g) => g.files);
 	const short = work.commit.slice(0, 9);
@@ -307,10 +370,10 @@ export function proofSection(
 			.filter((r) => r.ticket === ticket)
 			.map((r) => {
 				const reason = r.reason === undefined ? '' : `: ${r.reason}`;
-				const shows = r.criterion === undefined ? '' : ` (shows: ${r.criterion})`;
+				const shows = r.criteria === undefined ? '' : ` (shows: ${r.criteria.join('; ')})`;
 				return `- \`${r.file}\`: ${r.verdict}${reason}${shows}`;
 			});
 		return `${head}\n\n${lines.join('\n')}`;
 	});
-	return `## Proof\n\nNightjar ran each Ticket's new and changed test files on the base commit this branch holds, outside the sandbox. A file that fails there is **proven**: it shows what the Feature changed. One that passes there is **not proven**: it passes without the change, and where the Session said why it cannot fail there, its reason follows. One that failed with no failing test named in it is **not run**. Proof changes no verdict.\n\n${each.join('\n\n')}`;
+	return `## Proof\n\nNightjar ran the new and changed test files of each Ticket and Review round on the base commit this branch holds, outside the sandbox. A file that fails there is **proven**: it shows what the Feature changed. One that passes there is **not proven**: it passes without the change, and where the Session said why it cannot fail there, its reason follows. One that failed with no failing test named in it is **not run**. Proof changes no verdict.\n\n${each.join('\n\n')}`;
 }

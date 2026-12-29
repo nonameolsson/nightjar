@@ -264,7 +264,8 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 		case 'baseRun':
 			return baseRunText(entry);
 		case 'proof': {
-			const line = `Proof run on ${entry.base.slice(0, 7)}: ${String(entry.proven)} proven, ${String(entry.notProven)} not proven, ${String(entry.notRun)} not run`;
+			const of = entry.round === undefined ? '' : ` of Review round ${String(entry.round)}`;
+			const line = `Proof run${of} on ${entry.base.slice(0, 7)}: ${String(entry.proven)} proven, ${String(entry.notProven)} not proven, ${String(entry.notRun)} not run`;
 			const text = entry.files
 				.map((f) => `${f.file}: ${f.verdict}${f.reason === undefined ? '' : `: ${f.reason}`}`)
 				.join('\n');

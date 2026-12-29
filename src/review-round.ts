@@ -3,12 +3,12 @@ import type { CodingAgent, ReviewRoundOutcome } from './coding-agent.js';
 import type { Note } from './logbook.js';
 import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
-import type { Declined, Review } from './prompt.js';
+import type { Declined, Review, RoundTestNamed } from './prompt.js';
 import type { RunRound } from './session-runner.js';
 import type { Allowance } from './spend.js';
 import type { Feature, Ticket } from './tracker.js';
 import { DIFF_CHARS, type FixEnd, type FixWork, type Halt } from './workflow.js';
-import type { Worktree } from './worktree.js';
+import type { TicketTest, Worktree } from './worktree.js';
 
 export type ReviewRoundEnd =
 	// one commit on the branch, not pushed yet; none when the round declined every issue and changed no file
@@ -51,6 +51,11 @@ export interface ReviewRoundContext {
 	readonly note: Note;
 	// the round's Session a run before kept when the usage limit cut it off, which goes on in place of a new one; none for a new round
 	readonly resumed?: CutState;
+	// given in a repo with `tests` whose Workflow writes code: the round is asked to name its test files, and of those it names, these are kept on its commit; `before` is the commit the round started from
+	readonly shown?: (
+		before: string,
+		named: readonly RoundTestNamed[]
+	) => Promise<readonly TicketTest[]>;
 	// puts what that Session left onto an attempt branch when it could not be resumed; the round then starts again in a new one
 	readonly notResumed?: (session: string) => Promise<void>;
 	// keeps the round's Session the usage limit cut off, with the work it left in the worktree, for the next build to resume
@@ -100,6 +105,7 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 				diff,
 				...(ctx.carried === undefined ? {} : { carried: ctx.carried }),
 				...(ctx.output === undefined ? {} : { output: ctx.output }),
+				...(ctx.shown === undefined ? {} : { tests: true as const }),
 				...(resumed === null ? {} : { cut: resumed.session }),
 				budgetUsd: t.budgetUsd,
 				...(t.minutes === undefined ? {} : { minutes: t.minutes })
@@ -223,7 +229,8 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 	}
 	const summary = summaries.join('\n\n');
 	const { declined } = got;
-	if (!(await tree.commitReview(ctx.round, summary, got.sessionId))) {
+	const shown = (await ctx.shown?.(before, got.tests ?? [])) ?? [];
+	if (!(await tree.commitReview(ctx.round, summary, got.sessionId, shown))) {
 		// a round that declines every issue has nothing to change: the Review is wrong, not the round
 		if (declined.length < ctx.issues.length) {
 			return failed('it said it fixed the issues but changed no file');

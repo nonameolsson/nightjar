@@ -11,6 +11,7 @@ import {
 	proofRun,
 	proofSection,
 	proofsOf,
+	roundResults,
 	testsToProve,
 	verdictsOf,
 	withCriteria,
@@ -113,6 +114,78 @@ describe('proofsOf', () => {
 		expect(proofsOf(current, entries, ['2'])).toEqual(current);
 		expect(proofsOf([], [], ['2'])).toEqual([]);
 	});
+
+	it("replaces a file's result with a Review round's and lets every other stand, the Ticket's own Proof run read before or in this run", () => {
+		const entries: LogbookEntry[] = [
+			proof('2', [
+				{ file: 'a.spec.ts', verdict: 'not proven' },
+				{ file: 'b.spec.ts', verdict: 'proven' }
+			]),
+			{ ...proof('2', [{ file: 'a.spec.ts', verdict: 'proven' }]), round: 1 }
+		];
+		const merged = [
+			{ ticket: '2', file: 'a.spec.ts', verdict: 'proven', round: 1 },
+			{ ticket: '2', file: 'b.spec.ts', verdict: 'proven' }
+		];
+		expect(proofsOf([], entries, ['2'])).toEqual(merged);
+
+		const current: ProofResult[] = [
+			{ ticket: '2', file: 'b.spec.ts', verdict: 'not run', round: 2 }
+		];
+		expect(proofsOf(current, entries, ['2'])).toEqual([
+			merged[0],
+			{ ...current[0], before: 'proven' }
+		]);
+	});
+
+	it('keeps the verdict that stood before the rounds that did not run a file, and none for a file that had none', () => {
+		const round = (n: number, file: string, verdict: ProofResult['verdict']) => ({
+			...proof('2', [{ file, verdict }]),
+			round: n
+		});
+		const entries = [
+			proof('2', [{ file: 'a.spec.ts', verdict: 'not proven' }]),
+			round(1, 'a.spec.ts', 'not run'),
+			round(2, 'a.spec.ts', 'not run'),
+			round(1, 'new.spec.ts', 'not run'),
+			round(2, 'new.spec.ts', 'not run')
+		];
+		expect(proofsOf([], entries, ['2'])).toEqual([
+			{ ticket: '2', file: 'a.spec.ts', verdict: 'not run', round: 2, before: 'not proven' },
+			{ ticket: '2', file: 'new.spec.ts', verdict: 'not run', round: 2 }
+		]);
+	});
+
+	it('keeps a round’s file that no Ticket is named for under the Feature, until a Ticket is', () => {
+		const unnamed = { ...proof('1', [{ file: 'n.spec.ts', verdict: 'not proven' }]), round: 1 };
+		expect(proofsOf([], [unnamed], ['2'], '1')).toEqual([
+			{ ticket: '1', file: 'n.spec.ts', verdict: 'not proven', round: 1 }
+		]);
+		const named = { ...proof('2', [{ file: 'n.spec.ts', verdict: 'proven' }]), round: 2 };
+		expect(proofsOf([], [unnamed, named], ['2'], '1')).toEqual([
+			{ ticket: '2', file: 'n.spec.ts', verdict: 'proven', round: 2 }
+		]);
+	});
+});
+
+describe('roundResults', () => {
+	const ran = (file: string): ProofResult => ({ ticket: '1', file, verdict: 'proven' });
+
+	it('puts each file under every Ticket that has it or is named for it, else under the Feature', () => {
+		expect(
+			roundResults(
+				[ran('a.spec.ts'), ran('n.spec.ts')],
+				[{ ticket: '2', file: 'a.spec.ts', verdict: 'not proven' }],
+				[{ ticket: '3', file: 'a.spec.ts', criterion: 'it works' }],
+				2,
+				'1'
+			)
+		).toEqual([
+			{ ticket: '2', file: 'a.spec.ts', verdict: 'proven', round: 2 },
+			{ ticket: '3', file: 'a.spec.ts', verdict: 'proven', round: 2 },
+			{ ticket: '1', file: 'n.spec.ts', verdict: 'proven', round: 2 }
+		]);
+	});
 });
 
 describe('withCriteria', () => {
@@ -122,18 +195,19 @@ describe('withCriteria', () => {
 		verdict: 'proven'
 	});
 
-	it('puts the criterion a Ticket’s commit names beside that Ticket’s file alone, the last entry winning', () => {
+	it('puts each criterion the trailers name once beside that Ticket’s file alone', () => {
 		expect(
 			withCriteria(
 				[result('2', 'a.spec.ts'), result('3', 'a.spec.ts'), result('3', 'b.spec.ts')],
 				[
-					{ ticket: '2', file: 'a.spec.ts', criterion: 'old' },
-					{ ticket: '2', file: 'a.spec.ts', criterion: 'new' },
+					{ ticket: '2', file: 'a.spec.ts', criterion: 'one' },
+					{ ticket: '2', file: 'a.spec.ts', criterion: 'two' },
+					{ ticket: '2', file: 'a.spec.ts', criterion: 'one' },
 					{ ticket: '9', file: 'b.spec.ts', criterion: 'another Ticket’s' }
 				]
 			)
 		).toEqual([
-			{ ...result('2', 'a.spec.ts'), criterion: 'new' },
+			{ ...result('2', 'a.spec.ts'), criteria: ['one', 'two'] },
 			result('3', 'a.spec.ts'),
 			result('3', 'b.spec.ts')
 		]);
@@ -386,7 +460,7 @@ describe('proofSection', () => {
 
 	it('lists each Ticket with its files and verdicts, the reason and the criterion where it has them', () => {
 		const results: ProofResult[] = [
-			{ ticket: '2', file: 'a.spec.ts', verdict: 'proven', criterion: 'It escapes quotes' },
+			{ ticket: '2', file: 'a.spec.ts', verdict: 'proven', criteria: ['It escapes quotes'] },
 			{ ticket: '2', file: 'b.spec.ts', verdict: 'not run', reason: NOT_RUN.setup },
 			{ ticket: '3', file: 'c.spec.ts', verdict: 'not proven' }
 		];

@@ -805,6 +805,7 @@
 		"what-it-does"
 	],
 	"proof": [
+		"a-review-rounds-tests",
 		"a-runner-other-than-vitest",
 		"proof-a-tickets-tests-run-on-the-base",
 		"turn-it-on",
