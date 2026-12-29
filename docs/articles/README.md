@@ -62,6 +62,7 @@ Nightjar builds your repo's Features while nobody is at the keyboard, and opens 
 
 - [Check a Feature before the Go](preflight.md): whether a Feature can be built, before it spends
 - [Learn from failures](retro.md): fixes to your repo's guidance, proposed from failed Sessions
+- [Decide what to do next](shortlist.md): the finished work that waits on you, and the few issues to build next
 - [Find code that is hard to change](survey.md): refactors of your repo, ranked
 - [Find a bug's cause](explore.md): an issue investigated and its cause posted, building nothing
 

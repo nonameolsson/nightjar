@@ -71,7 +71,7 @@ Your repo can add its own Helpers, from a plugin that `factory.json`'s [`plugins
 
 Every Session that builds gets them: a Ticket's build and its rounds, Steps, Feedback rounds, Pull-check fixes, Conflict fixes and Review rounds.
 
-The Review's own readers and the judge of Takes load none. Neither do the [Preflight](../preflight.md), the [Verifier](../verifier.md), the [Retro](../retro.md) or the [Survey](../survey.md). So the branch under review has no say in how it is reviewed.
+The Review's own readers and the judge of Takes load none. Neither do the [Preflight](../preflight.md), the [Verifier](../verifier.md), the [Retro](../retro.md), the [Survey](../survey.md) or the [Shortlist](../shortlist.md). So the branch under review has no say in how it is reviewed.
 
 </details>
 
@@ -167,7 +167,7 @@ Nightjar ships Workflows ready to copy, from `bug` to `design-review`: [Workflow
 
 ## Where next
 
-Learn ends here. Four topics keep their own pages, each for a problem Learn leaves open.
+Learn ends here. These topics keep their own pages, each for a problem Learn leaves open.
 
 Work that starts outside a person's head:
 
@@ -177,6 +177,7 @@ An answer before you spend, from a Session that builds nothing:
 
 - [Check a Feature before the Go](../preflight.md): learn whether its Tickets can build in the sandbox.
 - [Find a bug's cause](../explore.md): have an issue investigated and its cause posted as a comment.
+- [Decide what to do next](../shortlist.md): get the few open issues to build next, each with its evidence.
 - [Find code that is hard to change](../survey.md): get a few refactors ranked, each as a Feature file.
 - [Learn from failures](../retro.md): get changes to your repo's guidance, so later Sessions fail less.
 

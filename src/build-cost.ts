@@ -56,9 +56,10 @@ const OWN: Readonly<Record<Exclude<Entry['step'], 'quick' | 'fix' | 'proof'>, St
 	conflicts: 'pullChecks',
 	feedback: 'feedback',
 	preflight: 'preflight',
-	// a Retro or a Survey works on no Feature, so no build's lines hold one; the entry only keeps the table total
+	// a Retro, a Survey or a Shortlist works on no Feature, so no build's lines hold one; the entry only keeps the table total
 	retro: 'tickets',
 	survey: 'tickets',
+	shortlist: 'tickets',
 	// an Exploration builds nothing, and its line sits on the issue before any build of it; the entry only keeps the table total
 	explore: 'tickets'
 };

@@ -15,16 +15,17 @@ import type { FeatureWriter, Tracker } from './tracker.js';
 
 export const plansPath = (root: string) => join(root, '.factory', 'plans');
 
-// What proposed the file, and so the first word of its name.
-export type PlanPrefix = 'retro' | 'survey';
+// What wrote the file, and so the first word of its name.
+export type PlanPrefix = 'retro' | 'survey' | 'shortlist';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-// .factory/plans/<prefix>-<local date>.md, from the repo's root; a later one on the same day gets -2, -3, so a file a person may have edited is never written over.
+// .factory/plans/<prefix>-<local date>.md, from the repo's root, or .json for a Shortlist, which proposes no Feature; a later one on the same day gets -2, -3, so a file a person may have edited is never written over.
 export function planFile(root: string, prefix: PlanPrefix, now: Date): string {
 	const day = `${String(now.getFullYear())}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+	const end = prefix === 'shortlist' ? 'json' : 'md';
 	for (let n = 1; ; n += 1) {
-		const name = `.factory/plans/${prefix}-${day}${n === 1 ? '' : `-${String(n)}`}.md`;
+		const name = `.factory/plans/${prefix}-${day}${n === 1 ? '' : `-${String(n)}`}.${end}`;
 		if (!existsSync(join(root, name))) return name;
 	}
 }

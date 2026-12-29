@@ -22,6 +22,7 @@ import {
 	type RetroRequest,
 	type ReviewRequest,
 	type ReviewRoundRequest,
+	type ShortlistRequest,
 	type StepRequest,
 	type SurveyRequest
 } from './coding-agent.js';
@@ -46,6 +47,7 @@ import {
 	RETRO_CATEGORIES,
 	RETRO_SCHEMA,
 	REVIEW_AXES,
+	SHORTLIST_SCHEMA,
 	STEP_SCHEMA,
 	SURVEY_SCHEMA,
 	type ReviewAxis
@@ -2131,6 +2133,56 @@ describe('the Survey', () => {
 	});
 });
 
+const shortlistRequest = (): ShortlistRequest => ({
+	kind: 'shortlist',
+	sessionId: 's-20',
+	folder: '/repo',
+	budgetUsd: 5,
+	minutes: 15,
+	issues: '## Issue 7',
+	pulls: '- o/app pull request 3'
+});
+
+describe('the Shortlist', () => {
+	it("starts one Session in the main checkout that only reads, on the review's tools and settings", async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent({ ...SETUP, plugins: ['plugins/x'] }, session).shortlist(shortlistRequest());
+		expect(sent).toHaveLength(1);
+		const req = defined(sent[0], 'request');
+		expect(req).toMatchObject({
+			cwd: '/repo',
+			sessionId: 's-20',
+			tools: REVIEW_TOOLS,
+			settings: reviewSettings(),
+			budgetUsd: 5,
+			minutes: 15,
+			plugins: [],
+			log: '/repo/.factory/logs/s-20.jsonl'
+		});
+		expect(req.schema).toEqual(SHORTLIST_SCHEMA);
+		expect(permissions(req).deny).toEqual(expect.arrayContaining(['Edit', 'Write']));
+		expect(req.prompt).toContain('## Issue 7');
+		expect(req.prompt).toContain('- o/app pull request 3');
+	});
+
+	it('gives the answer as the Session wrote it, and fails one out of shape', async () => {
+		const answer = {
+			summary: 's',
+			next: [{ issue: '7', reason: 'It is next.' }],
+			close: [{ issue: '8', as: 'doubled', why: 'Issue 7 asks the same.' }]
+		};
+		const ask = (output: object) =>
+			codingAgent(SETUP, fakeSession(done(output)).session).shortlist(shortlistRequest());
+		expect(await ask(answer)).toEqual({
+			kind: 'ranked',
+			answer,
+			sessionId: 's-20',
+			costUsd: 2.5
+		});
+		expect(await ask({ summary: 's' })).toMatchObject({ kind: 'failed' });
+	});
+});
+
 const exploreRequest = (over: Partial<ExploreRequest> = {}): ExploreRequest => ({
 	kind: 'explore',
 	sessionId: 's-17',
@@ -2622,6 +2674,7 @@ const sandboxed: [string, Call, object][] = [
 	['a fresh Pull-check fix', (agent) => agent.fix(pullChecksFix(true)), SEALED],
 	['the Retro', (agent) => agent.retro(retroRequest()), SEALED],
 	['the Survey', (agent) => agent.survey(surveyRequest()), SEALED],
+	['the Shortlist', (agent) => agent.shortlist(shortlistRequest()), SEALED],
 	[
 		'a Step round of a Workflow without localNetwork',
 		(agent) => agent.step(stepRequest({ extras: { ...extras, localNetwork: false } })),

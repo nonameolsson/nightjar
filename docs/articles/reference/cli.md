@@ -59,7 +59,7 @@ BUILD
   nightjar build --once [--parallel N]
       Build the oldest Feature assigned to you with the Go, then exit.
 
-  Options for build, preflight, retro, survey and explore:
+  Options for build, preflight, retro, survey, shortlist and explore:
     --model M         The model of every Session, over a Ticket's own line
                       and factory.json.
     --effort LEVEL    The effort of every Session, over a Ticket's own line
@@ -107,6 +107,11 @@ INVESTIGATE
       10 minutes).
       PATH          narrow it to a folder or file
       --create      make the top one on the Tracker, with no Signal
+  nightjar shortlist
+      Say what to do next: the finished work that waits on you, the next
+      three to five issues to build, and the issues that look done,
+      replaced or doubled. One read-only Session reads the open issues (at
+      most $5 and 15 minutes). Changes nothing on the Tracker.
 
 CONNECT
   nightjar mcp
@@ -248,6 +253,16 @@ usage: nightjar survey [PATH] [--create] [--model M] [--effort LEVEL] [--use-api
   survey    measure this repo from git (the largest files, the most changed of the last 90 days, the pairs that change together, the source files no test names), and have one read-only Session (at most $3 and 10 minutes) rank up to five refactors of code that is hard to change, each a Feature file, the top one in .factory/plans/
   PATH      narrow it to a folder or file
   --create  make the top one on the Tracker, with no Signal
+```
+
+## `nightjar shortlist`
+
+Unreleased.
+
+```text
+usage: nightjar shortlist [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
+
+  shortlist  read the open issues, Nightjar's open pull requests and what this machine recorded, and have one read-only Session (at most $5 and 15 minutes) say what to do next: the finished work that waits on you, the next three to five issues to build, and the issues that look done, replaced or doubled; it is written to .factory/plans/, and nothing changes on the Tracker or the Code host
 ```
 
 ## `nightjar explore`

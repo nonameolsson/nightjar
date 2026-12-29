@@ -70,6 +70,7 @@ describe('nightjar COMMAND --help', () => {
 		['preflight', 'usage: nightjar preflight FEATURE'],
 		['retro', 'usage: nightjar retro [--create]'],
 		['survey', 'usage: nightjar survey [PATH] [--create]'],
+		['shortlist', 'usage: nightjar shortlist [--model M]'],
 		['explore', 'usage: nightjar explore ISSUE'],
 		['mcp', 'usage: nightjar mcp'],
 		['app', 'usage: nightjar app [--org ORG] [--replace] [--port PORT]']

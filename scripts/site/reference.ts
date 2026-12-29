@@ -9,6 +9,7 @@ import {
 	INTAKE_USAGE,
 	PREFLIGHT_USAGE,
 	RETRO_USAGE,
+	SHORTLIST_USAGE,
 	SURVEY_USAGE,
 	USAGE
 } from '../../src/args.js';
@@ -252,6 +253,7 @@ export const COMMANDS: readonly (readonly [string, string])[] = [
 	['`nightjar preflight`', PREFLIGHT_USAGE],
 	['`nightjar retro`', RETRO_USAGE],
 	['`nightjar survey`', SURVEY_USAGE],
+	['`nightjar shortlist`', SHORTLIST_USAGE],
 	['`nightjar explore`', EXPLORE_USAGE],
 	['`nightjar create`', CREATE_USAGE],
 	['`nightjar logbook`', LOGBOOK_USAGE],

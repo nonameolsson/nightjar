@@ -10,6 +10,10 @@ describe('the Verifier’s words', () => {
 	});
 });
 
+it('names a Shortlist by its word, and never by the ledger’s own', () => {
+	expect(KIND_TEXT.shortlist).toBe('Shortlist');
+});
+
 describe('pollAfter', () => {
 	it('names the Feature the next poll waits for, in the form the caller writes ids', () => {
 		const at = '2026-10-30T09:00:00.000Z';

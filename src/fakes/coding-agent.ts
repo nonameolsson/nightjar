@@ -44,7 +44,10 @@ export type SessionName =
 	| 'preflight'
 	| 'verify';
 
-export class FakeCodingAgent implements Omit<CodingAgent, 'retro' | 'survey' | 'explore'> {
+export class FakeCodingAgent implements Omit<
+	CodingAgent,
+	'retro' | 'survey' | 'shortlist' | 'explore'
+> {
 	// the Session a run dies in, after it wrote what it writes, as one killed mid-Session leaves its files
 	readonly dies = new DiePoint<SessionName>();
 	// every Session started, by name, in order

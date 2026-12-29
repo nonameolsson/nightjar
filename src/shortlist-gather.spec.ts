@@ -428,7 +428,7 @@ describe("an issue's file", () => {
 			'- Milestone: Stability',
 			'- Holds up: 4',
 			'- Tickets: 2, 1 open',
-			`- Recorded on this machine: 0 Builds handed back, 1 Builds failed, $2.50 spent, from ${t(0)} to ${t(6)}`,
+			`- Recorded on this machine: 0 Builds handed back, 1 Build failed, $2.50 spent, from ${t(0)} to ${t(6)}`,
 			`### ann, a trusted person, ${t(1)}\n\n\`\`\`text\nTwo ideas here are not built.\n\`\`\``,
 			'## Ticket 2',
 			'- Blocked by: 4 (open)',

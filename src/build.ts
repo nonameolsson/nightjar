@@ -442,8 +442,8 @@ export function conflictFixLimits(
 export interface Deps {
 	readonly tracker: Tracker;
 	readonly codeHost: CodeHost;
-	// the build loop starts no Retro, no Survey and no Exploration
-	readonly codingAgent: Omit<CodingAgent, 'retro' | 'survey' | 'explore'>;
+	// the build loop starts no Retro, no Survey, no Shortlist and no Exploration
+	readonly codingAgent: Omit<CodingAgent, 'retro' | 'survey' | 'shortlist' | 'explore'>;
 	readonly runCheck: RunCheck;
 	// factory.json's quickCheck, run through the same shell and environment as the check, outside the sandbox
 	readonly runQuick: RunCheck;

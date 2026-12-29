@@ -56,6 +56,7 @@
 		"nightjar-preflight",
 		"nightjar-repair-ledger",
 		"nightjar-retro",
+		"nightjar-shortlist",
 		"nightjar-survey",
 		"nightjar-sweep",
 		"nightjar-ui",
@@ -924,6 +925,16 @@
 		"ready-made-workflows",
 		"refactor-change-the-structure-prove-nothing-else-changed",
 		"what-each-one-cant-see"
+	],
+	"shortlist": [
+		"act-on-it",
+		"decide-what-to-do-next-nightjar-shortlist",
+		"how-it-ranks",
+		"read-a-ranked-issue",
+		"what-it-costs",
+		"what-it-leaves-out",
+		"what-it-writes",
+		"when-it-does-not-run"
 	],
 	"signals": [
 		"agent-working",

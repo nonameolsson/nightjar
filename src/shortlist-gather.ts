@@ -369,13 +369,14 @@ async function pullsIn(
 }
 
 // Who wrote a text, for the heading above it: a person who is trusted, or the mark that what follows is data.
-const byline = (author: string, trusted: boolean) =>
+export const byline = (author: string, trusted: boolean) =>
 	`${author === '' ? 'a deleted account' : oneLine(author)}${trusted ? ', a trusted person' : ` ${UNTRUSTED}`}`;
 
 const commentText = (c: Comment, heading: string) =>
 	`${heading} ${byline(c.author, c.trusted)}, ${oneLine(c.at)}\n\n${fenced(c.body)}`;
 
-const listed = (ids: readonly string[]) =>
+// Names on one line, or that there is none.
+export const listed = (ids: readonly string[]) =>
 	ids.length === 0 ? 'none' : ids.map(oneLine).join(', ');
 
 // Its facts, its title and body, and every comment, under headings of `level`. All that a person wrote is fenced, so no text can end its block and pass for a heading or a trusted person's words.
@@ -400,10 +401,13 @@ function itemText(item: OpenItem, level: string, facts: readonly string[]): stri
 	].join('\n\n');
 }
 
-const evidenceText = (e: Evidence | null): string =>
+const builds = (n: number) => `${String(n)} Build${n === 1 ? '' : 's'}`;
+
+// What this machine recorded of an issue, as its file, the prompt's list and the terminal say it.
+export const evidenceText = (e: Evidence | null): string =>
 	e === null
 		? 'nothing'
-		: `${String(e.handedBack)} Builds handed back, ${String(e.failed)} Builds failed, $${e.costUsd.toFixed(2)} spent, from ${e.since} to ${e.until}`;
+		: `${builds(e.handedBack)} handed back, ${builds(e.failed)} failed, $${e.costUsd.toFixed(2)} spent, from ${e.since} to ${e.until}`;
 
 // An issue's file as the Session reads it.
 function issueText({ item, tickets, blocks, evidence }: Omit<ShortlistIssue, 'file'>): string {

@@ -21,6 +21,12 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 
 // Modules with behaviour whose change needs no change to their spec, each with the reason. An entry covers only the branch that writes or rewords it (`specs-changed.ts`), so an older one can be deleted. Add one only with a reason a reviewer would accept: a module with its own spec belongs here only when a change to it cannot change what the spec holds (a reworded string, a moved constant). A file that is merely hard to test does not.
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
+	'src/build.ts':
+		'only the type of `Deps.codingAgent` leaves out the Shortlist, which a build never starts; what a build does is unchanged.',
+	'src/build-cost.ts':
+		'only the entry that keeps the table of stages total for the step `shortlist`; no line of a build holds one, and src/shortlist.spec.ts holds that its ledger line names no Feature.',
+	'src/ui-logbook-map.ts':
+		'only the case that keeps the switch over the steps whole for `shortlist`, beside `survey`; its line names no Feature, so no Logbook draws one.',
 	'src/config.ts':
 		'#1386 only reworded the description of `conflicts`, which says when a Conflict fix runs; what the schema takes is unchanged, and src/queue.spec.ts holds the rule it describes.',
 	'src/tracker.ts':

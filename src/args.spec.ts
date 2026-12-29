@@ -4,12 +4,14 @@ import {
 	parseArgs,
 	platformProblem,
 	RETRO_USAGE,
+	SHORTLIST_USAGE,
 	SURVEY_USAGE,
 	USAGE,
 	usageFor
 } from './args.js';
 import { repoFromRemote, siblingRemote } from './github/api.js';
 import { RETRO_MINUTES, RETRO_USD } from './retro.js';
+import { SHORTLIST_MINUTES, SHORTLIST_USD } from './shortlist.js';
 
 describe('USAGE', () => {
 	it('lists upgrade under MAINTAIN, with what --dry-run does', () => {
@@ -156,6 +158,39 @@ describe('parseArgs', () => {
 		}
 		expect(SURVEY_USAGE).toContain('--create  make the top one on the Tracker, with no Signal');
 		expect(USAGE).toContain('--create      make the top one on the Tracker, with no Signal');
+	});
+
+	it('reads shortlist with the flags a Session takes, and nothing else', () => {
+		expect(parseArgs(['shortlist'])).toEqual({ mode: 'shortlist', useApiKey: false });
+		expect(
+			parseArgs(['shortlist', '--model', 'opus', '--effort', 'high', '--profile', 'work'])
+		).toEqual({
+			mode: 'shortlist',
+			useApiKey: false,
+			model: 'opus',
+			effort: 'high',
+			profile: 'work'
+		});
+		const alone =
+			'shortlist goes alone, with no --watch, --once, Feature, doctor, retro, survey, explore or preflight';
+		for (const other of ['--once', '42', 'doctor', 'retro', 'survey', 'explore', 'preflight'])
+			expect(parseArgs(['shortlist', other])).toBe(alone);
+		expect(parseArgs(['shortlist', '--create'])).toBe('--create goes with retro or survey only');
+		expect(parseArgs(['shortlist', '--poll', '60'])).toBe('--poll goes with --watch only');
+		expect(parseArgs(['shortlist', '--parallel', '2'])).toBe(
+			'--parallel goes with --watch and --once only'
+		);
+		// a folder of that name is still a Survey's PATH
+		expect(parseArgs(['survey', 'shortlist'])).toMatchObject({ mode: 'survey', path: 'shortlist' });
+	});
+
+	it('says what a Shortlist may spend, as src/shortlist.ts caps it', () => {
+		const caps = `at most $${String(SHORTLIST_USD)} and ${String(SHORTLIST_MINUTES)} minutes)`;
+		expect(usageFor(['shortlist', '--bad'])).toBe(SHORTLIST_USAGE);
+		expect(SHORTLIST_USAGE).toContain(caps);
+		expect(USAGE.replace(/\s+/g, ' ')).toContain(
+			`One read-only Session reads the open issues (${caps}`
+		);
 	});
 
 	it('says what a Retro may spend, as src/retro.ts caps it', () => {

@@ -27,6 +27,7 @@ import { RETRO_DAYS } from '../src/retro.js';
 import { SHOWN_OUTPUT } from '../src/settings.js';
 import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal } from '../src/signals.js';
 import { MERGED_DAYS } from '../src/standing.js';
+import { SHORTLIST_MINUTES, SHORTLIST_USD } from '../src/shortlist.js';
 import { SURVEY_USD } from '../src/survey.js';
 import { ITEMS_SHOWN } from '../src/ui-measures-tab.js';
 import { WINDOWS_SHOWN } from '../src/ui-wall.js';
@@ -171,6 +172,16 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		`| Conflict fixes that worked, per pull request | ${String(DEFAULT_CONFLICTS.fixRounds)} | [\`conflicts.fixRounds\`](reference/factory-json.md#conflictsfixrounds) |`
 	],
 	['survey.md', 'SURVEY_USD', `one session of at most $${String(SURVEY_USD)} and 10 minutes`],
+	[
+		'shortlist.md',
+		'SHORTLIST_USD, SHORTLIST_MINUTES',
+		`one session of at most $${String(SHORTLIST_USD)} and ${String(SHORTLIST_MINUTES)} minutes`
+	],
+	[
+		'limits.md',
+		'SHORTLIST_USD, SHORTLIST_MINUTES',
+		`| Spend and minutes per Shortlist | $${String(SHORTLIST_USD)}, ${String(SHORTLIST_MINUTES)} | none: fixed |`
+	],
 	['explore.md', 'MAX_REFERENCED', `puts up to ${String(MAX_REFERENCED)} of them in the prompt`],
 	[
 		'explore.md',

@@ -52,6 +52,13 @@ describe('the name of a plan', () => {
 		expect(planFile(root, 'survey', NOW)).toBe('.factory/plans/survey-2026-11-26.md');
 	});
 
+	it('ends in .json for a Shortlist, which proposes no Feature, and takes the next number there too', () => {
+		expect(planFile(root, 'shortlist', NOW)).toBe('.factory/plans/shortlist-2026-11-26.json');
+		mkdirSync(join(root, '.factory', 'plans'), { recursive: true });
+		writeFileSync(join(root, '.factory', 'plans', 'shortlist-2026-11-26.json'), '{}');
+		expect(planFile(root, 'shortlist', NOW)).toBe('.factory/plans/shortlist-2026-11-26-2.json');
+	});
+
 	it("takes the next number rather than write over that day's file, whoever proposed the other", () => {
 		mkdirSync(join(root, '.factory', 'plans'), { recursive: true });
 		writeFileSync(join(root, '.factory', 'plans', 'survey-2026-11-26.md'), 'edited');

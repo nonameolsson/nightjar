@@ -54,7 +54,7 @@ BUILD
   nightjar build --once [--parallel N]
       Build the oldest Feature assigned to you with the Go, then exit.
 
-  Options for build, preflight, retro, survey and explore:
+  Options for build, preflight, retro, survey, shortlist and explore:
     --model M         The model of every Session, over a Ticket's own line
                       and factory.json.
     --effort LEVEL    The effort of every Session, over a Ticket's own line
@@ -102,6 +102,11 @@ INVESTIGATE
       10 minutes).
       PATH          narrow it to a folder or file
       --create      make the top one on the Tracker, with no Signal
+  nightjar shortlist
+      Say what to do next: the finished work that waits on you, the next
+      three to five issues to build, and the issues that look done,
+      replaced or doubled. One read-only Session reads the open issues (at
+      most $5 and 15 minutes). Changes nothing on the Tracker.
 
 CONNECT
   nightjar mcp
@@ -143,7 +148,7 @@ Exit codes: 0 done, 1 a build that did not end well or a check that failed,
 2 bad arguments or a machine that cannot run it.
 More: docs/articles/ and README.md in the repo.`;
 
-// What `nightjar build`, `doctor`, `preflight`, `retro`, `survey` and `explore` print for --help, and after a bad argument.
+// What `nightjar build`, `doctor`, `preflight`, `retro`, `survey`, `shortlist` and `explore` print for --help, and after a bad argument.
 export const BUILD_USAGE = `usage: nightjar build <FEATURE | --watch | --once> [--poll SECONDS] [--parallel N]
                      [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
 
@@ -179,6 +184,10 @@ export const SURVEY_USAGE = `usage: nightjar survey [PATH] [--create] [--model M
   PATH      narrow it to a folder or file
   --create  make the top one on the Tracker, with no Signal`;
 
+export const SHORTLIST_USAGE = `usage: nightjar shortlist [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
+
+  shortlist  read the open issues, Nightjar's open pull requests and what this machine recorded, and have one read-only Session (at most $5 and 15 minutes) say what to do next: the finished work that waits on you, the next three to five issues to build, and the issues that look done, replaced or doubled; it is written to .factory/plans/, and nothing changes on the Tracker or the Code host`;
+
 export const EXPLORE_USAGE = `usage: nightjar explore ISSUE [--model M] [--effort LEVEL] [--use-api-key] [--profile NAME]
 
   ISSUE  investigate that issue, assigned to you and carrying the explore Signal, in one sandboxed Session (at most $3 and 20 minutes; explore in factory.json raises them) in a worktree thrown away after it, and post its cause as one comment; builds nothing`;
@@ -188,6 +197,7 @@ export function usageFor(argv: readonly string[]): string {
 	if (argv.includes('explore')) return EXPLORE_USAGE;
 	if (argv.includes('retro')) return RETRO_USAGE;
 	if (argv.includes('survey')) return SURVEY_USAGE;
+	if (argv.includes('shortlist')) return SHORTLIST_USAGE;
 	if (argv.includes('preflight')) return PREFLIGHT_USAGE;
 	if (argv.includes('doctor')) return DOCTOR_USAGE;
 	if (argv.includes('build') || argv.includes('--watch') || argv.includes('--once'))
@@ -231,7 +241,15 @@ export function parseIntakeArgs(argv: readonly string[]): IntakeArgs | string {
 
 export interface Args {
 	readonly mode:
-		'watch' | 'once' | 'feature' | 'doctor' | 'retro' | 'survey' | 'preflight' | 'explore';
+		| 'watch'
+		| 'once'
+		| 'feature'
+		| 'doctor'
+		| 'retro'
+		| 'survey'
+		| 'shortlist'
+		| 'preflight'
+		| 'explore';
 	// the Feature to build or check, or with explore, the issue to explore
 	readonly feature?: string;
 	// with survey only: the folder or file to survey, as given
@@ -265,6 +283,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
 	let survey = false;
 	// with survey, what follows it that is no option is its PATH
 	const paths: string[] = [];
+	let shortlist = false;
 	let explore = false;
 	let build = false;
 	let create = false;
@@ -292,6 +311,8 @@ export function parseArgs(argv: readonly string[]): Args | string {
 		else if (a === 'doctor' || a === '--dry-run') fault = pick('doctor');
 		else if (a === 'retro') retro = true;
 		else if (a === 'survey' && !survey) survey = true;
+		// after survey it is a PATH, as a folder may have that name
+		else if (a === 'shortlist' && !survey) shortlist = true;
 		else if (a === 'explore' && !explore) explore = true;
 		// the verb of a build: `build 42`, `build --once`, `build --watch`; the bare forms still work
 		else if (a === 'build') build = true;
@@ -333,6 +354,19 @@ export function parseArgs(argv: readonly string[]): Args | string {
 		if (fault) return fault;
 	}
 	if (create && !retro && !survey) return '--create goes with retro or survey only';
+	if (shortlist) {
+		if (survey || retro || explore || build || preflight || chosen.mode !== null || chosen.doctor)
+			return 'shortlist goes alone, with no --watch, --once, Feature, doctor, retro, survey, explore or preflight';
+		if (poll !== undefined) return '--poll goes with --watch only';
+		if (parallel !== undefined) return '--parallel goes with --watch and --once only';
+		return {
+			mode: 'shortlist',
+			useApiKey,
+			...(profile === undefined ? {} : { profile }),
+			...(model === undefined ? {} : { model }),
+			...(effort === undefined ? {} : { effort })
+		};
+	}
 	if (survey) {
 		if (retro || explore || build || preflight || chosen.mode !== null || chosen.doctor)
 			return 'survey goes alone, with no --watch, --once, Feature, doctor, retro, explore or preflight';

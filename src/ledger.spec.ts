@@ -109,6 +109,22 @@ describe('fileSpend', () => {
 		expect(fileSpend(path).today(morning)).toBe(2.5);
 	});
 
+	it('reads back a Shortlist as its own kind of work, on no Feature, and counts it in the day', () => {
+		const path = join(dir, 'runs.jsonl');
+		const morning = new Date(2026, 9, 30, 8, 0);
+		const line: Entry = {
+			...entry(morning, 1.5),
+			feature: '',
+			ticket: null,
+			branch: '',
+			step: 'shortlist',
+			outcome: 'ranked'
+		};
+		fileSpend(path).record(line);
+		expect(fileSpend(path).entries()).toEqual([line]);
+		expect(fileSpend(path).today(morning)).toBe(1.5);
+	});
+
 	it('reads back a line with its models, and one without', () => {
 		const path = join(dir, 'runs.jsonl');
 		const morning = new Date(2026, 9, 30, 8, 0);

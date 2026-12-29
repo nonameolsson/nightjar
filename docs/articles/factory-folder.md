@@ -45,3 +45,5 @@ The line also holds the outcome in words, the cost and the effort. Lines from an
 | `retros/retro-<date>.json` | What the Retro found, with its evidence and proposals. It also says whether the last Retro's Feature helped. |
 | `plans/survey-<date>.md` | The Feature file for the best candidate of a [Survey](survey.md). |
 | `plans/survey-<date>.json` | Everything the Survey measured, what it cost, and each candidate, best first. It is there even when the Survey proposes nothing. |
+| `plans/shortlist-<date>.json` | What a [Shortlist](shortlist.md) said to do next, and how each issue it names stood then. |
+| `shortlist/issues/` | Each open issue with its comments, as the last Shortlist read it. The next one writes them again. |

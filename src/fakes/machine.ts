@@ -63,7 +63,7 @@ echo '{"accessToken":"fake-azure-devops"}'`;
 // prints an allowed_warning one of the five-hour window that resets then and goes on; the review session approves. A Feedback round's session (its schema
 // asks for a feedbackId) writes answered.txt and answers the first feedback id its prompt names, as do its fix rounds.
 // A Survey's session (its schema asks for candidates) writes nothing and ranks one candidate on README.md, with a Feature file of one Ticket, or with FAKE_CLAUDE_RETRO_NOTHING
-// proposes nothing. A Retro's session (its schema asks for a featureFile) writes nothing and answers with a Feature file of one Ticket, its ref F1 labelled navigation
+// proposes nothing. A Shortlist's session (its schema names doubled) reads no file, ranks issue 1 and proposes to close issue 2. A Retro's session (its schema asks for a featureFile) writes nothing and answers with a Feature file of one Ticket, its ref F1 labelled navigation
 // and a For Nightjar text, or with FAKE_CLAUDE_RETRO_NOTHING proposes nothing and labels F1 none. A Preflight's session (its schema names buildable) writes nothing and says buildable, or with
 // FAKE_CLAUDE_OUT_OF_REACH says out of reach. A session Nightjar starts in a folder whose path holds FAKE_CLAUDE_LIMITED_IN
 // meets the plan's usage limit, which resets at FAKE_CLAUDE_RESETS_AT (epoch seconds), and does nothing. With FAKE_CLAUDE_REFUSED, a
@@ -131,6 +131,8 @@ case "$*" in
             else
               out='{"answer":"buildable","questions":[],"reason":""}'
             fi ;;
+          *'"doubled"'*)
+            out='{"summary":"What failed most.","next":[{"issue":"1","reason":"It is next."}],"close":[{"issue":"2","as":"done","why":"It is built."}]}' ;;
           *'"candidates"'*)
             if [ -n "$FAKE_CLAUDE_RETRO_NOTHING" ]; then
               out='{"outcome":"nothing","summary":"The code is sound.","candidates":[]}'

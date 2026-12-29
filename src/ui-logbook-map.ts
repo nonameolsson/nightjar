@@ -272,6 +272,7 @@ function sessionKey(
 		case 'build':
 		case 'retro':
 		case 'survey':
+		case 'shortlist':
 		case 'explore':
 			return current ?? 'start';
 		default:
