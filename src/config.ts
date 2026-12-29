@@ -756,7 +756,7 @@ export const ConfigSchema = z
 		gate: Gate.optional(),
 		tests: z.array(TestsEntry).optional().meta({
 			description:
-				"The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). A file two entries match goes to the first. Left out, no Proof run."
+				"The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). It does the same with the test files a Review round added or changed, before the next Review. A file two entries match goes to the first. Left out, no Proof run."
 		}),
 		tripwires: z
 			.array(repoGlob('tripwire'), { error: missingOr('list the globs of the guarded files') })

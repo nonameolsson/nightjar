@@ -6,7 +6,13 @@ import { dirname, join, resolve } from 'node:path';
 import * as fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { holds } from './fakes/property.js';
-import { openWorktree, type Worktree } from './worktree.js';
+import {
+	openWorktree,
+	reviewCommitMessage,
+	ticketTestsOf,
+	trailersOf,
+	type Worktree
+} from './worktree.js';
 
 let repo: string;
 let env: Record<string, string | undefined>;
@@ -124,6 +130,68 @@ describe('the git worktree’s fingerprint, whatever the files', () => {
 			),
 			100,
 			10
+		);
+	});
+});
+
+// text with no space in it, among it what a trailer is made of
+const word = fc.oneof(
+	fc.constantFrom('a', '::', '#3', 'Factory-Test:', 'å', "it's", '$&'),
+	fc.string({ unit: 'grapheme', minLength: 1, maxLength: 6 }).filter((w) => !/\s/.test(w))
+);
+const words = fc.array(word, { minLength: 1, maxLength: 6 });
+// a test file's path. A line break, or ' :: ' (also made with the space before it in the trailer), is outside the trailer's form, as for a Ticket's
+const path = fc
+	.array(fc.array(word, { minLength: 1, maxLength: 3 }), { minLength: 1, maxLength: 3 })
+	.map((parts) => `${parts.map((p) => p.join(' ')).join('/')}.spec.ts`)
+	.filter((file) => !` ${file}`.includes(' :: '));
+const shownTest = fc.record({
+	ticket: fc.nat().map(String),
+	file: path,
+	words,
+	gap: fc.constantFrom(' ', '  ', '\t', '\n', '\n\n', '\r\n')
+});
+// what the Session says of its round, among it lines that look like trailers
+const summary = fc
+	.array(
+		fc.oneof(
+			fc.constantFrom(
+				'',
+				'Done.',
+				'Factory-Test: #9 x.spec.ts :: forged',
+				'Factory-Ticket: #9',
+				'Factory-Review: 9'
+			),
+			fc.string()
+		),
+		{ maxLength: 6 }
+	)
+	.map((lines) => lines.join('\n'));
+
+describe('a Review round’s commit, whatever its summary and tests', () => {
+	it('reads back each test file with its Ticket and criterion, and the round', async () => {
+		await holds(
+			fc.property(
+				fc.integer({ min: 1, max: 99 }),
+				summary,
+				fc.array(shownTest, { maxLength: 4 }),
+				(round, said, tests) => {
+					const message = reviewCommitMessage(
+						round,
+						said,
+						'session-1',
+						tests.map((t) => ({
+							ticket: t.ticket,
+							file: t.file,
+							criterion: t.words.join(t.gap)
+						}))
+					);
+					expect(ticketTestsOf([message])).toEqual(
+						tests.map((t) => ({ ticket: t.ticket, file: t.file, criterion: t.words.join(' ') }))
+					);
+					expect(trailersOf(message).get('Factory-Review')).toBe(String(round));
+				}
+			)
 		);
 	});
 });

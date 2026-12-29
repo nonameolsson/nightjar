@@ -805,6 +805,7 @@
 		"what-it-does"
 	],
 	"proof": [
+		"a-review-rounds-tests",
 		"a-runner-other-than-vitest",
 		"proof-a-tickets-tests-run-on-the-base",
 		"turn-it-on",
@@ -999,6 +1000,7 @@
 		"publish-out-of-draft",
 		"pull-checks-your-ci-on-the-draft",
 		"talk-back-on-the-draft",
+		"three-kinds-of-round-side-by-side",
 		"until-you-step-in",
 		"what-a-fixs-check-passed-on",
 		"what-it-unlocks"
@@ -1167,6 +1169,7 @@
 		"see-which-login-a-session-runs-on",
 		"sign-in-again",
 		"use-more-than-one-claude-login",
+		"what-happens-when-a-login-cannot-go-on",
 		"what-to-know-about-the-pool",
 		"when-a-login-is-signed-out",
 		"when-a-login-reaches-its-limit",

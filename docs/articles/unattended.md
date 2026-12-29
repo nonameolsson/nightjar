@@ -87,6 +87,18 @@ List the Claude logins you may use for this work, the one you prefer first. This
 
 4. If a run is going, [stop it and start it again](run.md#stop-and-restart-a-run). It keeps the logins it started with.
 
+### What happens when a login cannot go on
+
+| What happened | What the run does | What you do |
+| --- | --- | --- |
+| One login reached its limit or your Usage reserve | Goes on at once on the next login, and uses this one again once its limit resets | Nothing |
+| Every login reached one | Pauses until the first of them is free | Nothing |
+| One login is signed out | Goes on at once on the next login, and skips this one from then on | Sign it in, then start the run again when it suits you |
+| Every login is signed out | Ends, and the Feature keeps its Go | Sign one in, then start the run again |
+| Your Daily limit is reached | Pauses, even while a login has room: the limit is the repo's | [Go on sooner](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing), or wait |
+
+What the terminal shows you is under [When a login reaches its limit](#when-a-login-reaches-its-limit) and [When a login is signed out](#when-a-login-is-signed-out).
+
 ### When a login reaches its limit
 
 Nightjar picks the login as each Session starts: the first in your list that is not paused. So two [Slots](learn/watching.md#a-slot-one-feature-at-a-time) may work on two logins at once.
@@ -113,7 +125,6 @@ No login in your Login pool is free: work on Claude's weekly usage limit until T
 
 - **The reserve holds for each login.** One `usageReserve` is kept on every login in the pool.
 - **Paid overage comes last.** With `useOverage`, Nightjar spends it only once every login is paused: see [Paid overage](learn/spending-and-waiting.md#paid-overage-past-your-plan).
-- **Your Daily limit is the repo's.** It pauses the run even while a login has room.
 
 ### See which login a Session runs on
 
@@ -137,7 +148,6 @@ the login work is signed out; its Session goes on with the login default
 2. [Stop the run and start it again](run.md#stop-and-restart-a-run) when it suits you. A run that is going does not take the login back.
 
 - **While the other logins are paused**, the run pauses too, until the first of them is free. The Pause names only the logins that are still signed in.
-- **Once every login is signed out**, the run ends, and the Feature keeps its Go. Sign one in with the command the terminal gives, then start Nightjar again.
 - **Only this run skips it.** Nightjar writes nothing to the login's folder, so another run may still use it.
 
 ### What to know about the pool

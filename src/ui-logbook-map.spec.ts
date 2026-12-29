@@ -222,6 +222,23 @@ describe('a Ticket that needed a Quick round', () => {
 		expect(card).not.toContain('2 Proof rounds');
 	});
 
+	it('keeps a Review round’s Proof run in the Review, adding no part for the Feature it may name', () => {
+		const reviewed = book(
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' }),
+			decision({
+				kind: 'proof',
+				round: 1,
+				base: 'abc',
+				proven: 1,
+				notProven: 0,
+				notRun: 0,
+				files: [{ file: 'src/a.spec.ts', verdict: 'proven' }],
+				ticket: '9'
+			})
+		);
+		expect(shape(reviewed).map((p) => p.name)).toEqual(['Ticket #1', 'Review']);
+	});
+
 	it('shows a running Proof round in its Ticket', () => {
 		const live: Building = {
 			kind: 'building',

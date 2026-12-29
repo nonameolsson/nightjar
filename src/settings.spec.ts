@@ -121,6 +121,18 @@ describe.each(gitSessions)('the read-only git list in %s', (_name, settings) => 
 	});
 });
 
+// the Sessions that run git are the ones that may run Bash
+describe.each(gitSessions)('the output shown in %s', (_name, settings) => {
+	it('is up to 100,000 characters, as the file a longer one is saved to cannot be read', () => {
+		expect(settings).toMatchObject({ bashOutputMaxChars: 100_000 });
+		for (const path of CREDENTIAL_PATHS) {
+			expect(permissions(settings).deny).toEqual(
+				expect.arrayContaining([`Read(${path})`, `Read(${path}/**)`])
+			);
+		}
+	});
+});
+
 describe('the deny rules only grow', () => {
 	it('keeps the Read rules the first sandbox shipped with', () => {
 		expect(permissions(buildSettings([])).deny).toEqual(

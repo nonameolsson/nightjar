@@ -36,6 +36,7 @@ import {
 	type StepCommit,
 	type TakeOf,
 	type TestShown,
+	type TicketTest,
 	type BranchChanges,
 	type Worktree
 } from '../worktree.js';
@@ -582,8 +583,10 @@ class MemoryWorktree implements Worktree {
 		return Promise.resolve(made ? `c0ffee${String(this.folder.commits.length)}` : null);
 	}
 
-	commitReview(round: number, summary: string, session: string) {
-		return Promise.resolve(this.commit({ message: reviewCommitMessage(round, summary, session) }));
+	commitReview(round: number, summary: string, session: string, shown?: readonly TicketTest[]) {
+		return Promise.resolve(
+			this.commit({ message: reviewCommitMessage(round, summary, session, shown) })
+		);
 	}
 
 	// How many commits of the base the branch holds: those it forked from, and those a merge commit took in.

@@ -1389,6 +1389,27 @@ const fixedIt = { outcome: 'fixed', summary: 'Escaped once.', blocker: '' };
 const answering = (issues: unknown[]) => ({ ...fixedIt, issues });
 
 describe('a Review round', () => {
+	it('asks for the tests it wrote only in a repo with `tests`, and reads them with their Ticket', async () => {
+		const tests = [{ ticket: '#2', file: ' src/a.spec.ts ', criterion: 'it works' }];
+		const asked = async (over: Partial<ReviewRoundRequest>) => {
+			const { sent, session } = fakeSession(done({ ...fixedIt, issues: [], tests }));
+			const got = await codingAgent(SETUP, session).reviewRound(reviewRoundRequest(over));
+			return { sent: sent[0], got };
+		};
+
+		const without = await asked({});
+		expect(without.sent?.prompt).not.toContain('in the `tests` list');
+		expect(without.sent?.schema).not.toHaveProperty('properties.tests');
+		expect(without.got).not.toHaveProperty('tests');
+
+		const withTests = await asked({ tests: true });
+		expect(withTests.sent?.prompt).toContain('in the `tests` list');
+		expect(withTests.sent?.schema).toHaveProperty('properties.tests');
+		expect(withTests.got).toMatchObject({
+			tests: [{ ticket: '2', file: 'src/a.spec.ts', criterion: 'it works' }]
+		});
+	});
+
 	it("starts a new Session given each of the Review's issues with its place, and the branch's diff", async () => {
 		const { sent, session } = fakeSession(done(fixedIt));
 		await codingAgent({ ...SETUP, rules: 'Tabs.' }, session).reviewRound(reviewRoundRequest());
