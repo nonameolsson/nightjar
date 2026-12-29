@@ -26,6 +26,7 @@ import type { SessionWhere } from './session-where.js';
 import { folderFor, worktreesFor } from './worktree.js';
 import { featureAfterRunStep, ticketStep } from './next-step.js';
 import { FakeTracker } from './fakes/tracker.js';
+import { styleOf } from './fakes/page-style.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { StatusFile, type Building } from './status.js';
 import type { HandBack, Status } from './status-shape.js';
@@ -613,7 +614,7 @@ describe('nightjar ui page', () => {
 		expect(page).toContain('<span class="state">watching</span>');
 		expect(page).toContain('Pull-check fix, round 1 of 2');
 		// the Step's key is no word the page says (a Your move row's icon rule names the Cause of that key in the stylesheet)
-		expect(page.replace(/<style>[^]*?<\/style>/, '')).not.toContain('pullChecks');
+		expect(page).not.toContain('pullChecks');
 		expect(page).toContain('$1.50');
 	});
 
@@ -3900,7 +3901,7 @@ describe('nightjar ui last seven days', () => {
 
 	it('has a style for the counts and the filter, and keeps their targets large on a phone', async () => {
 		await open();
-		const page = (await get('/')).text;
+		const page = styleOf((await get('/')).text);
 		expect(page).toMatch(/@media \(pointer: coarse\) \{[^}]*a\.count[^}]*min-height: 44px/);
 		expect(page).toContain('.week {');
 		expect(page).toContain('.filters {');
@@ -4059,7 +4060,7 @@ describe('nightjar ui audit fixes', () => {
 	const css = async () => {
 		await open();
 		const page = (await get('/')).text;
-		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
+		const style = styleOf(page);
 		return { page, style };
 	};
 	// the rule a selector leads, alone or first in a list (`a.act, button.act {`)
@@ -4222,7 +4223,7 @@ describe('nightjar ui audit fixes', () => {
 			expect(mat, state).toContain(`<p class="sentence">${sentence}</p>`);
 		}
 		// the dot is drawn in the Mat's hue
-		const sheet = page.split('<style>')[1]?.split('</style>')[0] ?? '';
+		const sheet = styleOf(page);
 		expect(rule(sheet, '.tab::before')).toContain('background: var(--h)');
 		const building = board.split('<section class="mat" data-state="building"')[1] ?? '';
 		expect(building.split('</section>')[0]).toContain('<p class="empty">none</p>');
@@ -4676,7 +4677,8 @@ describe('nightjar ui audit fixes', () => {
 
 	it('has one stylesheet, no banner, and one theme script in the head, which sets a held theme and look before the body is drawn', async () => {
 		const { page } = await css();
-		expect(page.match(/<style/g)).toHaveLength(1);
+		expect(page.match(/<link rel="stylesheet"/g)).toHaveLength(1);
+		expect(page).not.toContain('<style');
 		for (const gone of ['id="themes"', 'banner', 'THEMES']) expect(page, gone).not.toContain(gone);
 		const head = page.split('</head>')[0] ?? '';
 		expect(head.match(/<script data-head>/g)).toHaveLength(1);
@@ -5386,7 +5388,7 @@ describe('nightjar ui Session page', () => {
 		expect(page.indexOf('<section class="tx-timeline"')).toBeLessThan(
 			page.indexOf('<section id="tx-pane"')
 		);
-		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
+		const style = styleOf(page);
 		const wide = style.split('@media (min-width: 900px) {')[1]?.split('\n}')[0] ?? '';
 		expect(wide).toContain(
 			'.tx-view { align-items: start; gap: 0; grid-template-columns: minmax(22rem, 1fr) minmax(0, 1fr); }'
@@ -5402,7 +5404,7 @@ describe('nightjar ui Session page', () => {
 		expect(live.indexOf('<div id="session-view" class="live">')).toBeLessThan(
 			live.indexOf('<p class="tx-follow" id="follow-bar">')
 		);
-		const style = live.split('<style>')[1]?.split('</style>')[0] ?? '';
+		const style = styleOf(live);
 		expect(style).toMatch(/\.tx-follow \{[^}]*bottom: 0;[^}]*position: sticky;/);
 		expect(style).toContain('.tx-follow[hidden] { display: none; }');
 		expect(style.split('@media (pointer: coarse)')[1]).toContain('.tx-follow button');
@@ -5701,7 +5703,7 @@ describe('nightjar ui Session page', () => {
 		);
 		expect(detailOf(page, 3)).toContain('<span class="tx-unrecovered">Not recovered</span>');
 		// the quiet mark is muted, not the failure's colour
-		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
+		const style = styleOf(page);
 		expect(style).toMatch(/\.tx-mended \{[^}]*border: 1\.5px solid var\(--muted\)/);
 		expect(style).not.toMatch(/\.tx-mended[^{]*\{[^}]*--fault/);
 	});
@@ -5956,7 +5958,7 @@ describe('nightjar ui Session page', () => {
 		expect(page).toContain('<a href="/#board" data-view="board">Board</a>');
 		expect(page).toContain('id="scroll" role="region" aria-label="Session" tabindex="0"');
 		expect(page).toContain('<main id="panels" tabindex="-1">');
-		expect(page).toContain('grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr))');
+		expect(styleOf(page)).toContain('grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr))');
 	});
 
 	it('links the Building now tail to the Session being built, and to none when it has no Session yet', async () => {
@@ -6536,7 +6538,7 @@ describe('nightjar ui Session page', () => {
 				'<pre class="tx-diff"><span class="tx-add">+ first</span><span class="tx-add">+ second</span></pre>'
 		);
 		// the lines tell removed from added by their sign, not by colour alone
-		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
+		const style = styleOf(page);
 		expect(style).toContain('.tx-diff .tx-add {');
 		expect(style).toContain('.tx-diff .tx-remove {');
 		// only a diff line is a padded block; the token spans inside it stay inline
@@ -7338,7 +7340,7 @@ describe('nightjar ui Session page', () => {
 			expect(other).not.toContain('Second try');
 			expect(mine).toContain('<div class="cmp-tl">');
 			expect(got.text).not.toContain('cmp-scroll');
-			const style = got.text.split('<style>')[1]?.split('</style>')[0] ?? '';
+			const style = styleOf(got.text);
 			expect(style).not.toMatch(/\.cmp-tl \{[^}]*overflow/);
 			expect(style.split('@media (min-width: 900px) {')[1]).toContain(
 				'.cmp { align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }'
@@ -8612,12 +8614,13 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain('<a href="/#board" data-view="board">Board</a>');
 		expect(page).toContain('id="scroll" role="region" aria-label="Logbook" tabindex="0"');
 		expect(page).toContain('<ol class="book" aria-label="Logbook">');
-		expect(page).toMatch(/@media \(pointer: coarse\) \{[^}]*\.book summary[^}]*min-height: 44px/);
+		expect(styleOf(page)).toMatch(
+			/@media \(pointer: coarse\) \{[^}]*\.book summary[^}]*min-height: 44px/
+		);
 	});
 });
 
 describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () => {
-	const styleOf = (page: string) => page.split('<style>')[1]?.split('</style>')[0] ?? '';
 	// the rule a selector leads, alone or first in a list (`a.act, button.act {`)
 	const rule = (style: string, selector: string) =>
 		style.split('\n').find((l) => l.startsWith(`${selector} {`) || l.startsWith(`${selector}, `)) ??
@@ -8687,11 +8690,27 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 		};
 	};
 
+	it('serves the stylesheet once for every page, at an address the browser keeps, and no other', async () => {
+		await open();
+		const base = `http://127.0.0.1:${String(ui?.port)}`;
+		const page = await fetch(base);
+		expect(page.headers.get('content-security-policy')).toContain("style-src 'self' ");
+		const href = /<link rel="stylesheet" href="([^"]+)">/.exec(await page.text())?.[1] ?? '';
+		const sheet = await fetch(base + href);
+		expect(sheet.status).toBe(200);
+		expect(sheet.headers.get('content-type')).toBe('text/css; charset=utf-8');
+		expect(sheet.headers.get('cache-control')).toBe('max-age=31536000, immutable');
+		expect(sheet.headers.get('content-encoding')).toBe('gzip');
+		expect(await sheet.text()).toBe(STYLE);
+		// the styles of another version are not these
+		expect((await fetch(`${base}/style-0000000000000000.css`)).status).toBe(404);
+	});
+
 	it('serves every page in the one stylesheet, one of it, and nothing of the banner', async () => {
 		seed();
 		await open();
 		const served = (await get('/')).text;
-		const board = served.split('<style>')[1]?.split('</style>')[0];
+		const board = styleOf(served);
 		expect(board).toBe(STYLE);
 		const found = {
 			session: (await get('/sessions/sess-1')).text,
@@ -8701,12 +8720,13 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 		expect(found.logbook).toContain('<li class="decision handed">');
 		expect(found.logbook).toContain('<li class="live">');
 		for (const page of Object.values(found)) {
-			expect(page.match(/<style[\s>]/g)).toHaveLength(1);
+			expect(page.match(/<link rel="stylesheet"/g)).toHaveLength(1);
+			expect(page).not.toMatch(/<style[\s>]/);
 			expect(styleOf(page)).toBe(board);
 			expect(page).not.toContain('class="banner"');
 			expect(page).not.toContain('data:image/webp');
-			expect(page).not.toContain('--void');
-			expect(page).not.toContain('--drift');
+			expect(styleOf(page)).not.toContain('--void');
+			expect(styleOf(page)).not.toContain('--drift');
 		}
 	});
 
@@ -9102,9 +9122,11 @@ describe('nightjar ui cost by stage and model', () => {
 	it('works by keyboard and at phone width: a fold kept open across a live swap, focus on its summary, 44px on touch', async () => {
 		await open();
 		const page = (await get('/')).text;
-		expect(page).toMatch(/@media \(pointer: coarse\) \{[^}]*\.cost summary[^}]*min-height: 44px/);
+		expect(styleOf(page)).toMatch(
+			/@media \(pointer: coarse\) \{[^}]*\.cost summary[^}]*min-height: 44px/
+		);
 		// at phone width a stage or model stacks its dollars under its name
-		expect(page).toContain('\t.split dl div { grid-template-columns: 1fr; }');
+		expect(styleOf(page)).toContain('\t.split dl div { grid-template-columns: 1fr; }');
 		const script = page.split('<script>')[2]?.split('</script>')[0] ?? '';
 		const summary = { dataset: { fold: 'card:7:x' }, focus: vi.fn(), getAttribute: () => null };
 		const opened = { dataset: { key: 'card:7:x' }, open: true, closest: () => null };
@@ -9565,7 +9587,6 @@ describe('nightjar ui Steps bar', () => {
 			expect(article).toContain(`**${word}**`);
 	});
 
-	const styleOf = (page: string) => page.split('<style>')[1]?.split('</style>')[0] ?? '';
 	it.each(['Board', 'Logbook page', 'Session page'])(
 		'draws each state from tokens, each with its own shape as well as its hue (%s)',
 		async (on) => {

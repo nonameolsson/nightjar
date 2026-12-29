@@ -23,6 +23,8 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/plan-file.ts':
 		'#970 added only the optional `PlanDeps.fingerprint` type, which this module never calls; src/retro.spec.ts and src/survey.spec.ts hold what their ledger lines carry.',
+	'src/ui-style.ts':
+		'only the comment on how a page gets the stylesheet; src/stylesheet.spec.ts holds its address and src/ui.spec.ts that the page serves it.',
 	'src/azure-devops/api.ts':
 		'only a doc comment above an export, which the package’s Reference shows; scripts/site/reference.spec.ts holds that every export has one.',
 	'src/azure-devops/code-host.ts':
