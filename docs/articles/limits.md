@@ -86,7 +86,9 @@ To go on sooner:
 
 These two need you:
 
-- **Your Claude login failed.** It expired, you signed out, or the API refused your token. Sign in with `claude auth login`. For a [`--profile`](reference/cli.md#nightjar-build), run `CLAUDE_CONFIG_DIR=<its folder> claude auth login`. To keep it from happening overnight, see [Keep the login](unattended.md#keep-the-login). With a Login pool, only [every login signed out](unattended.md#when-a-login-is-signed-out) stops the run.
+- **Your Claude login failed.** It expired, you signed out, or the API refused your token. With a Login pool, only [every login signed out](unattended.md#when-a-login-is-signed-out) stops the run.
+
+  Sign in with `claude auth login`, or for a [`--profile`](reference/cli.md#nightjar-build), `CLAUDE_CONFIG_DIR=<its folder> claude auth login`. To keep it from happening overnight, see [Keep the login](unattended.md#keep-the-login).
 - **`ANTHROPIC_API_KEY` is set.** It would bill per token. Unset it, or pass `--use-api-key` to pay that way on purpose.
 
 After a failed login, a [`--watch`](reference/cli.md#nightjar-build) run lets its other Slots finish, says `stopped:` with the reason, and exits 1. Start it again once you have signed in.

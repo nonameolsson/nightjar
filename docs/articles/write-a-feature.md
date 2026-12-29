@@ -46,7 +46,9 @@ Write the whole Feature as one Markdown file, then let Nightjar put it on your T
    nightjar create --dry-run plans/dark-mode.md
    ```
 
-   The first line shows the Feature and its [Workflow](learn/shape-the-build.md), such as `would make the Feature Dark mode, on the Workflow bug`. If the Workflow sets a model and effort, you see those too. Then each Ticket has a line with its own model, effort and Takes.
+   The first line shows the Feature and its [Workflow](learn/shape-the-build.md), such as `would make the Feature Dark mode, on the Workflow bug`. If the Workflow sets a model and effort, you see those too.
+
+   Then each Ticket has a line with its own model, effort and Takes.
 
    If the file names a Workflow that `factory.json` does not have, Nightjar says so and makes nothing. It can only check this inside your repo.
 
@@ -58,7 +60,7 @@ Write the whole Feature as one Markdown file, then let Nightjar put it on your T
 
    Nightjar makes the Feature and its Tickets, links the Tickets that wait on each other, and prints their numbers. Nothing builds yet: the Feature has no Go.
 
-   This works on GitHub Issues. On Azure DevOps Boards, set [`tracker.ticketType`](reference/factory-json.md#trackertickettype) first. For another tracker, see [Custom Adapter modules](../custom-adapters.md).
+   This works on GitHub Issues, and on Azure DevOps Boards once you set [`tracker.ticketType`](reference/factory-json.md#trackertickettype). For another tracker, see [Custom Adapter modules](../custom-adapters.md).
 
 4. Check it before you give the Go:
 
@@ -113,10 +115,12 @@ A Feature can name the repo to build in, and one piece of work can cover many re
 
 The `nightjar` plugin for Claude Code has four skills:
 
-- `/nightjar:feature` turns an idea from your conversation into a Feature file, then runs [`nightjar create`](reference/cli.md#nightjar-create). It suggests a Workflow, and a model and effort where a Ticket needs its own. It adds those lines when you say yes.
+- `/nightjar:feature` turns an idea from your conversation into a Feature file, then runs [`nightjar create`](reference/cli.md#nightjar-create). It suggests a Workflow, and a model and effort where a Ticket needs its own, and adds them when you say yes.
 - `/nightjar:setup` takes you from install to your first build. You give the Go yourself.
-- `/nightjar:diagnose 42` finds why Feature 42 is stuck. It tells you the cause, the fix, and which labels to set so that Nightjar takes the Feature again ([Diagnose](diagnose.md)). In a cloud session it can't reach the machine that builds, so it asks you to run a command there and paste the result.
-- `/nightjar:today` lists what waits on you across your Features, then goes through it with you one item at a time. It can answer a question, go through a draft or give the Go again. It asks you before it posts anything or gives a Go.
+- `/nightjar:diagnose 42` finds why Feature 42 is stuck. It tells you the cause, the fix, and which labels to set so that Nightjar takes the Feature again ([Diagnose](diagnose.md)).
+
+  In a cloud session it can't reach the machine that builds, so it asks you to run a command there and paste the result.
+- `/nightjar:today` lists what waits on you across your Features, then goes through it with you one item at a time. It can answer a question, go through a draft or give the Go again, and asks you before it posts anything or gives a Go.
 
 Install them from inside Claude Code:
 

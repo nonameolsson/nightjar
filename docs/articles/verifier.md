@@ -28,14 +28,18 @@ The Review section lists each criterion with its spec and its result:
 ```
 
 - **met**: the spec failed on the old code and passes on the new code. The Feature made the difference.
-- **not met**: the spec fails on the new code. The Review then asks for changes. Nightjar gives the spec's output to a [Review round](learn/the-review.md), a Session that fixes what the Review found. The draft still opens.
-- **not verified**: no spec could tell. Check this criterion yourself. It is not a failure, and it asks for nothing.
+- **not met**: the spec fails on the new code. The Review then asks for changes, and the draft still opens.
+
+  Nightjar gives the spec's output to a [Review round](learn/the-review.md), a Session that fixes what the Review found.
+- **not verified**: no spec could tell, so check this criterion yourself. It is not a failure.
 
 ## What it does
 
 The Verifier runs once in a build, after the last Ticket and its Steps and before the Review.
 
-1. A new Session, a single run of the agent, reads the Tickets' acceptance criteria and your repo. It can read and search files, but not change them or run commands. It does not get the diff, the Review or anything from the Sessions that built the code.
+1. A new Session, a single run of the agent, reads the Tickets' acceptance criteria and your repo. It can read and search files, but not change them or run commands.
+
+   It does not get the diff, the Review or anything from the Sessions that built the code.
 2. It writes a spec for each criterion that a test can show.
 3. Nightjar runs each spec twice, outside the sandbox: on the code before the Feature, then on the Feature's branch.
 4. Nightjar throws the specs away. It never commits or pushes them.

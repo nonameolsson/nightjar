@@ -83,7 +83,7 @@ Reported on {{ date }} by {{ source }}.
 
 - A placeholder is a plain path into the event. There is no logic.
 - A `**Workflow:**` line must name one of `factory.json`'s [`workflows`](reference/factory-json.md#workflows).
-- What the event holds is untrusted. Nightjar escapes each value and cuts it to 200 characters. It adds the whole event, up to 8 KB, in a block marked as untrusted data.
+- What the event holds is untrusted, so Nightjar escapes each value and cuts it to 200 characters. It adds the whole event, up to 8 KB, in a block marked as untrusted data.
 
 ### Shipped templates
 

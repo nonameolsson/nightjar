@@ -154,9 +154,13 @@ Each look at GitHub then takes longer. The calls are counted by files in `~/.nig
 
 **The daily limit, or your Claude plan's limit, was reached.** Nightjar [pauses](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) and carries on by itself. To let it spend more each day, raise `dailyUsd` in [your own settings](settings.md). A running [`--watch`](reference/cli.md#nightjar-build) [picks the change up](settings.md#when-a-change-counts) and goes on.
 
-**The Claude Code login failed to authenticate.** It expired or was signed out, and a [`--watch`](reference/cli.md#nightjar-build) run stops on it. Your labels are as they were. Run `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login](unattended.md#keep-the-login).
+**The Claude Code login failed to authenticate.** It expired or was signed out, and a [`--watch`](reference/cli.md#nightjar-build) run stops on it. Your labels are as they were.
 
-**No login in your Login pool is signed in any more.** Each one expired or was signed out, so the run ended. The terminal gives the command for each. Sign one in, then start Nightjar again. While only some are signed out, the run goes on with the others: see [When a login is signed out](unattended.md#when-a-login-is-signed-out).
+Run `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login](unattended.md#keep-the-login).
+
+**No login in your Login pool is signed in any more.** Each one expired or was signed out, so the run ended.
+
+The terminal gives the command for each. Sign one in, then start Nightjar again. While only some are signed out, the run goes on with the others: see [When a login is signed out](unattended.md#when-a-login-is-signed-out).
 
 **It names a limit you think your account has not reached.** See [Nightjar says my usage is out, but it is not](#nightjar-says-my-usage-is-out-but-it-is-not).
 

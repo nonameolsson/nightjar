@@ -4,7 +4,7 @@ Is a Feature that keeps stopping the Feature, the machine or the factory? The **
 
 ## Read the tab in a minute
 
-1. Pick a period. On the tab, the keys 7, 3 and 9 pick 7, 30 and 90 days. The period is in the URL, so you can bookmark it.
+1. Pick a period: on the tab, the keys 7, 3 and 9 pick 7, 30 and 90 days. The period is in the URL, so you can bookmark it.
 2. Read the top line: how much was lost or reworked, and how much of that is yours to fix.
 3. Follow **Change first** to the row that costs you most, and do what it says.
 

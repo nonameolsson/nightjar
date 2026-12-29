@@ -42,7 +42,9 @@ It asks for the check command even before the summary when your repo names none,
 - **`factory.json`**, which you commit. In a repo with Prettier installed, `init` formats it.
 - **`.factory/` in `.gitignore`**, when run on a terminal. Otherwise it tells you to add the line.
 - **A Nightjar section in your agent file**, after asking ([The agent file](#the-agent-file)).
-- **The Signal labels and the [Nightjar mark](configure.md#mark-the-nightjar-mark)'s label**, on GitHub. Labels that exist stay as they are. GitHub keeps labels per repo, so run `init` in each repo that holds Features. Azure DevOps uses tags, which need no setup.
+- **The Signal labels and the [Nightjar mark](configure.md#mark-the-nightjar-mark)'s label**, on GitHub. Labels that exist stay as they are.
+
+  GitHub keeps labels per repo, so run `init` in each repo that holds Features. Azure DevOps uses tags, which need no setup.
 
 Then `init` runs the setup command and your check once on this checkout. If the check fails, it prints the last 30 lines. Fix that before you build: a check that fails now stops every Ticket.
 
