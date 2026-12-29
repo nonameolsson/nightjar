@@ -210,6 +210,16 @@ describe('replyText', () => {
 	it('says the commit that answers the feedback, then the note', () => {
 		expect(replyText('abc1234', 'renamed it')).toBe('Answered in abc1234: renamed it');
 	});
+
+	it('says no change was needed, after the Choice for a pick', () => {
+		expect(replyText('abc1234', 'nothing to do', undefined, true)).toBe(
+			'Answered in abc1234, no change was needed: nothing to do'
+		);
+		const choice = { letter: 'A', label: 'Accept it', consequence: 'It stays.', recommended: true };
+		expect(replyText('abc1234', 'It stays.', choice, true)).toBe(
+			'Answered in abc1234: A, Accept it. No change was needed. It stays.'
+		);
+	});
 });
 
 describe('thrownAwayAsk', () => {
@@ -354,8 +364,8 @@ describe('feedbackRound', () => {
 				return Promise.resolve(changed ? `${BRANCH}-feedback` : null);
 			},
 			answeredFeedback: () => Promise.resolve(new Set(options.answered ?? [])),
-			commitFeedback: (ids, summary, session, asked) => {
-				if (!changed) return Promise.resolve(null);
+			commitFeedback: (ids, summary, session, asked, empty) => {
+				if (!changed && empty !== true) return Promise.resolve(null);
 				commits.push({ ids, summary, session, asked });
 				return Promise.resolve('abc1234');
 			}
@@ -582,6 +592,43 @@ describe('feedbackRound', () => {
 				fix: () => Promise.resolve({ check: green, spent: 1, summaries: ['Fixed the lint.'] })
 			});
 			expect(h.commits.map((c) => c.summary)).toEqual(['Renamed it.\n\nFixed the lint.']);
+		});
+	});
+
+	describe('a round whose every answered piece needs no change', () => {
+		const needsNone = (req: FeedbackRequest): Promise<FeedbackOutcome> =>
+			Promise.resolve({
+				...answersAll(req),
+				items: req.feedback.map((f) => ({
+					id: f.id,
+					answered: true,
+					noChange: true,
+					note: 'nothing to do'
+				}))
+			});
+
+		it('lands with no file changed, naming the pieces that needed none', async () => {
+			const h = await harness({ changed: false });
+			const id = h.give('thanks');
+			const end = await h.run({ codingAgent: { feedback: needsNone } });
+			expect(end).toMatchObject({ kind: 'answered', answered: [{ noChange: true }] });
+			expect(h.commits.map((c) => c.ids)).toEqual([[id]]);
+			expect(h.discards).toEqual([]);
+			expect(h.notes).toMatchObject([{ kind: 'feedbackRound', end: 'answered', noChange: [id] }]);
+		});
+
+		it('still fails on a red check', async () => {
+			const h = await harness({ changed: false });
+			h.give('thanks');
+			const end = await h.run({
+				codingAgent: { feedback: needsNone },
+				fix: () => Promise.resolve({ check: red, spent: 2, summaries: [] })
+			});
+			expect(end).toMatchObject({
+				kind: 'failed',
+				why: '`npm run check` still fails after the fix rounds'
+			});
+			expect(h.commits).toEqual([]);
 		});
 	});
 

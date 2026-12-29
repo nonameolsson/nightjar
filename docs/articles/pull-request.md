@@ -88,6 +88,7 @@ Comment on the draft as you would for a colleague, then give the Feature the Go 
 
 - **Only trusted people's comments count:** the [`trusted`](configure.md#every-key) list when it is set, else people with write access. On Azure Repos that is the project's Contributors group.
 - **A comment in a resolved thread does not count**, nor does a reply such as "fixed in abc1234" there. Reopen the thread, and it counts again. In a thread left open, such a reply starts a round.
+- **A comment may need no change**, such as "thanks". The round then replies that none was needed, and the Feature does not come back to you. Your check still has to pass.
 
 When a round cannot be finished, the Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment that says what is unanswered. The work is kept on the side branch that ends in `-attempt-feedback`.
 

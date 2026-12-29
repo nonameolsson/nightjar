@@ -35,6 +35,7 @@ import {
 	readBuildAnswer,
 	readConflictsAnswer,
 	readCriteria,
+	readFeedbackAnswer,
 	readVerifierAnswer,
 	readReview,
 	joinAxes,
@@ -848,6 +849,42 @@ describe('the Bash rules every Session prompt carries', () => {
 		expect(feedbackPrompt({ ...shared, allowed: [], feedback: [] })).toContain(
 			'The commands you may run in Bash: none, and git status'
 		);
+	});
+});
+
+describe('a Feedback piece that needs no change', () => {
+	it('is something the prompt says when to use', () => {
+		const prompt = feedbackPrompt({
+			feature,
+			base: 'main',
+			diff: { text: '', truncated: false },
+			allowed: [],
+			check: 'make check',
+			feedback: []
+		});
+		expect(prompt).toContain('it asks for nothing');
+		expect(prompt).toContain('what it asks for is already on the branch');
+		expect(prompt).toContain('"noChange" true');
+	});
+
+	it('is read from the answer, and an answer that does not say keeps reading as before', () => {
+		const item = (o: object) => ({ feedbackId: 'comment:1', answered: true, note: 'n', ...o });
+		const read = (o: object) =>
+			readFeedbackAnswer({ outcome: 'answered', summary: 's', items: [item(o)] });
+		const items = (o: object) => ({ items: [{ id: 'comment:1', note: 'n', ...o }] });
+
+		expect(read({ noChange: true })).toMatchObject(items({ answered: true, noChange: true }));
+		expect(read({})).toStrictEqual({
+			outcome: 'answered',
+			summary: 's',
+			items: [{ id: 'comment:1', answered: true, note: 'n' }]
+		});
+		// a piece left unanswered never counts as one that needed no change
+		expect(read({ answered: false, noChange: true })).toStrictEqual({
+			outcome: 'answered',
+			summary: 's',
+			items: [{ id: 'comment:1', answered: false, note: 'n' }]
+		});
 	});
 });
 

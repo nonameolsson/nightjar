@@ -375,9 +375,18 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			};
 		case 'feedbackRound': {
 			const commit = entry.commit === undefined ? '' : ` in commit ${entry.commit}`;
-			const line = `Feedback round ${FEEDBACK_END[entry.end]}${commit}${why(entry.why)}: ${String(entry.answered.length)} answered, ${String(entry.left.length)} left`;
+			const none = entry.noChange ?? [];
+			const needed =
+				none.length === 0
+					? ''
+					: none.length === entry.answered.length
+						? ', no change needed'
+						: `, ${String(none.length)} needing no change`;
+			const line = `Feedback round ${FEEDBACK_END[entry.end]}${commit}${why(entry.why)}: ${String(entry.answered.length)} answered, ${String(entry.left.length)} left${needed}`;
 			const text = [
-				...entry.answered.map((id) => `answered ${id}`),
+				...entry.answered.map(
+					(id) => `answered ${id}${none.includes(id) ? ', no change needed' : ''}`
+				),
 				...entry.left.map((l) => `left ${l.id}: ${l.why}`)
 			].join('\n');
 			return text === '' ? { line } : { line, more: { label: 'Feedback', text } };

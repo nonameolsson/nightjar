@@ -2708,8 +2708,9 @@ class FeatureRun {
 			);
 			return;
 		}
-		for (const { feedback, note, choice } of round.answered) {
-			await codeHost.reply(round.pull, feedback.id, replyText(round.commit, note, choice));
+		for (const { feedback, note, choice, noChange } of round.answered) {
+			const text = replyText(round.commit, note, choice, noChange);
+			await codeHost.reply(round.pull, feedback.id, text);
 		}
 	}
 
@@ -4910,6 +4911,7 @@ class FeatureRun {
 			return feedbackAnsweredSentence({
 				pull: this.answered.pull.id,
 				answered: this.answered.answered.length,
+				noChange: this.answered.answered.filter((a) => a.noChange === true).length,
 				left: this.answered.left.length
 			});
 		}
