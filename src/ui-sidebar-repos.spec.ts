@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { styleOf } from './fakes/page-style.js';
 import { browserScript, MORPH_SCRIPT } from './browser-script.js';
 import { runInStandIn } from './fakes/browser.js';
 import { FakeTracker } from './fakes/tracker.js';
@@ -328,7 +329,7 @@ describe('the Repos section of the sidebar', () => {
 
 	it('scrolls a long list inside its own section, so the views and the pages stay in reach', async () => {
 		await five();
-		const style = await get('/');
+		const style = styleOf(await get('/'));
 		expect(style).toMatch(/\.side-repos \{[^}]*overflow-y: auto;/);
 		expect(style).toMatch(/\.side-in \{[^}]*min-height: 0;/);
 	});

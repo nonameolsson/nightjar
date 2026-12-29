@@ -57,7 +57,6 @@ import {
 	joinHtml,
 	scriptElement,
 	splitHtml,
-	styleElement,
 	withCode,
 	type Html
 } from './html.js';
@@ -264,7 +263,8 @@ import {
 	type OpenFeature
 } from './ui-factory.js';
 import { clock, pullsRead, trackerRead } from './ui-reads.js';
-import { PAGE_STYLESHEET } from './stylesheet.js';
+import { PAGE_STYLE_LINK, PAGE_STYLE_PATH } from './stylesheet.js';
+import { STYLE } from './ui-style.js';
 import { pageStepLine, saysBranchMoved } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
 import { requestWake } from './stop-request.js';
@@ -5486,7 +5486,7 @@ const PAGE = (panels: Html, links: Links, counts: SideCounts) => {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${APP_HEAD}
 <title>nightjar</title>
-${styleElement(PAGE_STYLESHEET)}
+${PAGE_STYLE_LINK}
 </head>
 <body>
 <a class="skip" href="#panels">Skip to content</a>
@@ -5616,7 +5616,7 @@ function shell(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${APP_HEAD}
 <title>${escape(title)}</title>
-${styleElement(PAGE_STYLESHEET)}
+${PAGE_STYLE_LINK}
 </head>
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>
@@ -7364,7 +7364,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			{
 				'content-type': 'text/html; charset=utf-8',
 				'cache-control': 'no-store',
-				'content-security-policy': html`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src 'self' data:; font-src 'self'; manifest-src 'self'`
+				'content-security-policy': html`default-src 'none'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src 'self' data:; font-src 'self'; manifest-src 'self'`
 			},
 			page
 		);
@@ -7839,6 +7839,19 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				'x-content-type-options': 'nosniff'
 			});
 			res.end(req.method === 'HEAD' ? undefined : icon(pathOf(req.url)));
+		} else if (pathOf(req.url) === PAGE_STYLE_PATH) {
+			// kept for good: other styles have another address
+			sendText(
+				req,
+				res,
+				200,
+				{
+					'content-type': 'text/css; charset=utf-8',
+					'cache-control': 'max-age=31536000, immutable',
+					'x-content-type-options': 'nosniff'
+				},
+				STYLE
+			);
 		} else if (lookAnswer(pathOf(req.url)) !== null) {
 			const file = lookAnswer(pathOf(req.url));
 			res.writeHead(200, {
