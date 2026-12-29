@@ -22,6 +22,10 @@ Give the Feature the Go again, and the next Build runs a **Feedback round**. A S
 
 The round lands as one commit on the same branch. Nightjar replies to each comment with that commit, and you resolve the threads. It runs before the [Review](the-review.md), so the Review reads your changes too.
 
+Some Feedback needs no change. It asks for nothing, such as "thanks", or what it asks for is already on the branch. The reply then says that no change was needed, and why.
+
+A round where nothing needs to change still lands once your check passes, as a commit with no file in it. The Feature does not come back to you for it.
+
 A round that cannot answer is thrown away. That is a check that stays red, a Session that says it is blocked, or one that answers nothing. The Feature comes back to you with [needs info](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back), and a comment says what was left unanswered.
 
 Every rule of a Feedback round, such as which threads count: [Ask for changes](../pull-request.md#ask-for-changes).

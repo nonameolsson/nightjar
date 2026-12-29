@@ -87,7 +87,7 @@ Nightjar does not scan for secrets itself, so [turn push protection on](troubles
 Comment on the draft as you would for a colleague, then give the Feature the Go again. A [Feedback round](learn/talk-back.md#a-feedback-round-nightjar-answers-you) answers your comments in one commit and replies to each. You resolve the threads.
 
 - **Only trusted people's comments count:** the [`trusted`](configure.md#every-key) list when it is set, else people with write access. On Azure Repos that is the project's Contributors group.
-- **A comment in a resolved thread does not count**, nor does a reply such as "fixed in abc1234" there. Reopen the thread, and it counts again and starts a round.
+- **A comment in a resolved thread does not count**, nor does a reply such as "fixed in abc1234" there. Reopen the thread, and it counts again and starts a round. See [Feedback that needs no change](learn/talk-back.md#a-feedback-round-nightjar-answers-you).
 
 When a round cannot be finished, the Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment that says what is unanswered. The work is kept on the side branch that ends in `-attempt-feedback`.
 

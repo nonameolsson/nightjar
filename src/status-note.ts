@@ -134,10 +134,19 @@ export function buildingSentence(at: {
 	return at.built === true ? `${which} built: ${title}` : `${which}: ${title}${retry}`;
 }
 
-// The sentence of the note a Feedback round ends on when it landed: how many of the replies it answered, and how many it left, which the pull request lists.
+// What follows the count of what a Feedback round answered when `noChange` of the `answered` needed no change; nothing when each had a change.
+export function noChangeClause(answered: number, noChange: number): string {
+	if (noChange === 0) return '';
+	return noChange === answered
+		? ': no change was needed'
+		: `; no change was needed for ${String(noChange)} of them`;
+}
+
+// The sentence of the note a Feedback round ends on when it landed: how many of the replies it answered, how many of those needed no change, and how many it left, which the pull request lists.
 export function feedbackAnsweredSentence(o: {
 	readonly pull: number;
 	readonly answered: number;
+	readonly noChange?: number;
 	readonly left: number;
 }): string {
 	const total = o.answered + o.left;
@@ -148,7 +157,8 @@ export function feedbackAnsweredSentence(o: {
 			: `answered ${String(o.answered)} of ${String(total)} replies`;
 	const rest =
 		o.left === 0 ? '' : `; ${String(o.left)} left unanswered, listed in the pull request`;
-	return `Feedback round on #${String(o.pull)} ${done}${rest}.`;
+	const none = noChangeClause(o.answered, o.noChange ?? 0);
+	return `Feedback round on #${String(o.pull)} ${done}${none}${rest}.`;
 }
 
 // The Waiting on you sentence of a Stranded Feature (docs/adr/0024): the run that took it at `startedAt`, an ISO date, said nothing of how it ended. The hour and minute are UTC, as every time a note gives.

@@ -210,6 +210,15 @@ describe('feedbackAnsweredSentence', () => {
 			'Feedback round on #12 answered 1 of 3 replies; 2 left unanswered, listed in the pull request.'
 		);
 	});
+
+	it('says no change was needed, and for how many when only some needed none', () => {
+		expect(feedbackAnsweredSentence({ pull: 12, answered: 1, noChange: 1, left: 0 })).toBe(
+			'Feedback round on #12 answered 1 reply: no change was needed.'
+		);
+		expect(feedbackAnsweredSentence({ pull: 12, answered: 2, noChange: 1, left: 1 })).toBe(
+			'Feedback round on #12 answered 2 of 3 replies; no change was needed for 1 of them; 1 left unanswered, listed in the pull request.'
+		);
+	});
 });
 
 describe('strandedSentence', () => {

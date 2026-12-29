@@ -558,6 +558,18 @@ describe('decisionText', () => {
 			],
 			[
 				{
+					kind: 'feedbackRound',
+					end: 'answered',
+					commit: 'def5678',
+					answered: ['c-1'],
+					noChange: ['c-1'],
+					left: []
+				},
+				'Feedback round answered in commit def5678: 1 answered, 0 left, no change needed',
+				'Feedback: answered c-1, no change needed'
+			],
+			[
+				{
 					kind: 'pullFix',
 					round: 1,
 					rounds: 2,
