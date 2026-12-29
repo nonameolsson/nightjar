@@ -194,11 +194,17 @@ header span.stuck:empty { display: none; }
 .tx-prose { margin: var(--space-2) 0 0; max-width: 75ch; overflow-wrap: anywhere; white-space: pre-wrap; }
 .tx-prose.md { white-space: normal; }
 .tx-detail .md :is(h3, h4, h5, h6) { color: var(--ink); font-size: var(--text-md); font-weight: 600; margin: var(--space-3_5) 0 var(--space-1); }
-.tx-detail .md pre { color: var(--ink); }
 .tx-detail .md pre code { background: none; padding: 0; }
 .tx-detail pre { max-height: none; overflow-wrap: anywhere; }
-.tx-detail pre:is(.tx-term, .tx-code) { color: var(--ink); }
-.tx-err { background: color-mix(in oklab, var(--fault) 16%, transparent); border-radius: 2px; }
+.tx-err { background: color-mix(in oklab, var(--fault) 16%, transparent); border-radius: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+/* a failure's log: its lines keep their columns, as the fault mark stands in the box's gutter; Nightjar's own headings in it in semibold, a stack frame or a pass in Muted */
+.log-box, pre:has(> .tx-err, > span > .tx-err) { padding-inline-start: var(--space-6); position: relative; }
+:is(.log-box, pre) .tx-err > .tx-fail { margin: var(--space-0_5) 0 0 calc(-1 * var(--space-5)); position: absolute; }
+.log-box b { font-weight: 600; }
+.log-noise { color: var(--muted); }
+/* the end of a running Session's Transcript: the Coding agent's words in the page's face, its Tool calls in monospace with the tool's name in Muted, so the two are told apart at a glance */
+.log-tail .log-said { font-family: var(--sans); font-size: var(--text-sm); line-height: 1; }
+.log-tail b { color: var(--muted); font-weight: 400; }
 .tx-jump { font-size: var(--text-xs); margin: var(--space-1) 0 0; }
 .tx-jump a { align-items: center; display: inline-flex; min-height: 24px; }
 .tx-jump small { color: var(--muted); margin-left: var(--space-1_5); }
@@ -228,7 +234,8 @@ header span.stuck:empty { display: none; }
 .tx-results [role="tab"] { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: var(--text-base); min-height: 28px; padding: var(--space-0_5) var(--space-2_5); }
 .tx-results [role="tab"][aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 500; }
 .tx-results [role="tab"]:focus-visible, .tx-results [role="tabpanel"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.tx-results [role="tabpanel"] { max-height: 20rem; overflow: auto; padding: var(--space-1) var(--space-0_5); }
+/* a long report scrolls in its own box, never in a second scroller round it */
+.tx-results [role="tabpanel"] { padding: var(--space-1) var(--space-0_5); }
 .tx-results-list { margin: 0; }
 .tx-results-list > li + li { border-top: 1px solid var(--line); margin-top: var(--space-2); padding-top: var(--space-1); }
 .tx-results-list h3 small { font-weight: 400; }
@@ -238,4 +245,4 @@ header span.stuck:empty { display: none; }
 .tx-results-list > li > h3 { color: var(--ink); }
 .tx-results-list p { margin: var(--space-1) 0 0; }
 .tx-results-list ul { margin: var(--space-1) 0 0; padding-inline-start: 18px; }
-.tx-results-list pre { max-height: 14rem; }
+.tx-results-list pre { max-height: 28rem; }

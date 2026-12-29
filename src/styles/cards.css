@@ -173,6 +173,8 @@ p.hsteps { margin: var(--space-0_5) 0; }
 .go-why { color: var(--muted); font-size: var(--text-xs); }
 .raw p, .move .cause { margin: var(--space-0_5) 0 var(--space-1); overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-wrap; }
 .move .cause { font-size: var(--text-sm); }
+/* a whole reason that is a log, in its box on Paper, as it can stand on a wash */
+.raw .log-box { background: var(--bg); margin: var(--space-1) 0 var(--space-2); max-height: 20rem; }
 .nexts .first { color: var(--ink); font-size: var(--text-sm); margin-top: var(--space-1); text-wrap: pretty; }
 .nexts .first > span { color: var(--muted); font-weight: 500; margin-right: var(--space-0_5); }
 .next, .raw { color: var(--muted); font-size: var(--text-sm); margin: 0; }

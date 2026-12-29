@@ -524,8 +524,8 @@ describe('nightjar ui page', () => {
 		expect(page).toContain('waits for #3');
 		// the newest 20 session lines, not the first five
 		expect(page).toContain('line 25');
-		expect(page).toContain('line 6\n');
-		expect(page).not.toContain('line 5\n');
+		expect(page).toContain('>line 6</span>');
+		expect(page).not.toContain('>line 5</span>');
 	});
 
 	it('shows a Feedback round while it runs, and what it has cost so far', async () => {
@@ -1965,7 +1965,7 @@ describe('nightjar ui board', () => {
 		);
 		// a failed build with no Next step and no Cause recorded, as an older run's: unknown, then its cause's first line, the whole log folded, and the plain sentence as its move
 		expect(under('Broke')).toMatch(
-			/^<p class="causelabel">Cause unknown<\/p><p class="cause">check red<\/p><details class="raw" data-key="why-5"><summary>Full reason<\/summary><p>check red\n FAIL src\/a\.spec\.ts\n Tests 1 failed<\/p><\/details><p class="plain">Look into why the last build failed, then give the Go again\.<\/p>/
+			/^<p class="causelabel">Cause unknown<\/p><p class="cause">check red<\/p><details class="raw" data-key="why-5"><summary>Full reason<\/summary><pre class="log-box">check red\n<span class="tx-err".*> FAIL src\/a\.spec\.ts<\/span>\n<span class="tx-err".*> Tests 1 failed<\/span><\/pre><\/details><p class="plain">Look into why the last build failed, then give the Go again\.<\/p>/
 		);
 		// the drawer keeps all the card leaves out: each step by its number, the whole reason under the first, the Go last
 		const drawer =
@@ -2766,7 +2766,7 @@ describe('nightjar ui board', () => {
 		expect(panel.indexOf('Second')).toBeLessThan(panel.indexOf('Third'));
 		expect(panel).toContain('waits for #2');
 		expect(panel).toContain('$1.18');
-		expect(panel).toContain('<pre>');
+		expect(panel).toContain('<pre class="log-tail">');
 		expect(panel).toContain('tail line &#60;one&#62;');
 	});
 
@@ -6130,7 +6130,7 @@ describe('nightjar ui Session page', () => {
 			expect(first).toContain(`TS2322: ${escape('<T>')} is not assignable`);
 			expect(first).not.toContain('<T>');
 			expect(first).toContain('Check red <small>fix round 1 of 3</small>');
-			expect(first).toContain('FAIL src/a.spec.ts\n  expected 1, got 2');
+			expect(first).toContain('FAIL src/a.spec.ts</span>\n  expected 1, got 2');
 			expect(first).toContain('Flake re-run');
 			expect(first).toContain(`<code>a ${escape('>')} flaky one</code>`);
 			expect(first).not.toContain('the other Ticket’s report');
@@ -7858,7 +7858,7 @@ describe('nightjar ui Logbook page', () => {
 		seed();
 		const page = drawn();
 		expect(page).toContain(
-			'Ticket #266: Check red, so fix round 1 of 3</p><details data-key="i3"><summary>Gate report <small>2 lines</small></summary><pre>lint: 1 problem\nsrc/x.ts:1 &#60;unused&#62;</pre></details>'
+			'Ticket #266: Check red, so fix round 1 of 3</p><details data-key="i3"><summary>Gate report <small>2 lines</small></summary><pre class="log-box">lint: 1 problem\nsrc/x.ts:1 &#60;unused&#62;</pre></details>'
 		);
 		expect(page).toContain(
 			'<summary>1 issue <small>1 line</small></summary><pre>src/x.ts:3 no test</pre>'
