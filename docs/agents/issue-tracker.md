@@ -17,6 +17,10 @@ with more than one line goes in through a heredoc into `-F body=@-`.
   Work for Nightjar to build starts from `docs/articles/write-a-feature.md`: a Feature
   file made with `nightjar create`, or a spec from `/to-spec` split by `/to-tickets`.
 - **A Ticket's body** holds what `docs/ticket-contract.md` asks: an `Acceptance criteria` checklist, its blocking links set natively (below), optional `**Model:**` and `**Effort:**` lines, and the `ready-for-agent` label. A Feature gets no Signal: the person gives it the Go.
+  Name each guarded file the work has to change, in the body: a change to one that neither the Feature nor a Ticket names is a Tripwire, which holds the Feature. The list is in [What trips one](../articles/pull-request.md#what-trips-one). This repo's usual ones are `package.json` and the `tsconfig` file of a page in `src/browser/` (a new page of `nightjar ui` needs its own, and a line in `package.json` that checks it).
+  - Write the exact path or file name, such as `src/browser/tsconfig.notes.json` for a new page called notes. A path with a `*` in it names no file.
+  - When the work is about the guarded words themselves (such as `.skip(`), name the spec files that will hold them as examples, new ones included.
+  - Name a file only when the work needs it, as a named file trips nothing.
 - **Read an issue**: `gh api repos/{owner}/{repo}/issues/<n>`, and its comments with
   `gh api repos/{owner}/{repo}/issues/<n>/comments`. Then read its state and the
   pull requests that name it: Nightjar may already have built it, or be building it.
