@@ -2,6 +2,306 @@
 
 What each release of Nightjar added, improved and fixed. Each entry is one Feature, newest first, under a heading of its date, its kind and its name. An entry with no `Version:` line is Unreleased: it is on `main` and no release holds it yet. How to write one is in `docs/agents/changelog.md`.
 
+## 2026-12-29 — Improved — A Feature's page says your next step in more states
+
+Version: 0.10.12
+
+The box on top of a Feature's page now gives the right next step in five states where it was wrong or missing.
+
+After a red check, **See what failed** opens the check's output, and the box names the branch that holds the work. With the Go on and Nightjar off, the box gives you the command that starts Nightjar.
+
+A merge conflict that is yours, and a question the page cannot send your answer to, now come before the Go. A Feature with no Build on this machine now has the box, with **Give the Go** when it is yours to start.
+
+See [When a build hands a Feature back](docs/articles/logbook.md#when-a-build-hands-a-feature-back-and-when-it-merges).
+
+## 2026-12-29 — Improved — The Map agrees with the Summary, and Entries reads well on a phone
+
+Version: 0.10.12
+
+The Map now marks and counts a build as the Summary does, and a phone shows each question whole.
+
+A setup that failed and then passed is now green on the Map. The draft pull request says how many questions and Open issues are left, and the Map opens with your part in view.
+
+With the keyboard, following a row of the Summary now puts the focus on the part it opens. See [What the map shows](docs/articles/logbook.md#what-the-map-shows).
+
+## 2026-12-29 — Improved — The Go fixes what the last Review left
+
+Version: 0.10.12
+
+Give the Go on a handed back Feature, and the new build starts with the issues its last Review left for a Session.
+
+Before, the new build reviewed the whole branch afresh, and could miss an issue you had already seen. If you fixed one yourself, the build notes that and moves on. See [When rounds run out](docs/articles/learn/the-review.md#when-rounds-run-out).
+
+Decision: `docs/adr/0077-a-new-build-starts-its-review-with-the-issues-the-last-one-left.md`.
+
+## 2026-12-29 — Improved — A logo and a description for your Nightjar App
+
+Version: 0.10.12
+
+`nightjar app` now gives your Nightjar App a description, and hands you Nightjar's logo to upload.
+
+With the logo, you can tell the App's comments on GitHub from your own at a glance. GitHub takes a logo only by hand, so the last page of the setup has the picture and a link to where it goes. If you have an App already, see [Change how it looks on GitHub](docs/articles/nightjar-app.md#change-how-it-looks-on-github), which also says how to rename one.
+
+## 2026-12-29 — Improved — Smaller pages in nightjar ui
+
+Version: 0.10.12
+
+Each page of `nightjar ui` is about a third of its old size, so it opens sooner over a slow link.
+
+The browser now keeps the page's styles instead of getting them again with every page. After an upgrade it gets the new ones by itself.
+
+## 2026-12-29 — Fixed — Sessions told they could write output to a file
+
+Version: 0.10.12
+
+Sessions no longer lose calls to commands that write their output to a file, which Claude Code refuses.
+
+Nightjar told each Session that this was fine. Now it says to run the command alone. In `nightjar ui`, a Session's page and the Measures tab say why such a call was refused, and no longer point you to `allowedCommands` for it. See [Refused tool calls](docs/articles/logbook.md#refused-tool-calls).
+
+## 2026-12-29 — Improved — A Feature's page says when only the Go is left
+
+Version: 0.10.12
+
+When a Review leaves only issues a Session can fix, the box on a Feature's page now says **Ready for the Go**, with the button.
+
+Before, it said "Waiting on you" and could send you to merge the base branch by hand, also where Nightjar resolves the conflict itself. The **To settle** tab is now there only when something needs your answer. The issues and the other ways to finish are folded in the box. A conflict that is yours gets a button to where you resolve it. See [When a build hands a Feature back](docs/articles/logbook.md#when-a-build-hands-a-feature-back-and-when-it-merges).
+
+## 2026-12-29 — Improved — Today and the Board say when only the Go is left
+
+Version: 0.10.12
+
+When a Session can fix all that a Review left, Today, the Board and the Fleet now tell you to give the Go.
+
+Before, they told you to settle what the Review left, while the Feature's own page said nothing needed an answer. Today, the Board and the Table also have **Give the Go** on such a Feature. If its pull request has a merge conflict that is yours, that comes first. See [Your move](docs/articles/ui.md#your-move).
+
+## 2026-12-29 — Fixed — A repo listed twice in the sidebar
+
+Version: 0.10.12
+
+A repo that Nightjar built in from two folders is now listed once in `nightjar ui`, in the sidebar and in the Fleet.
+
+This happened when a run had started in your own checkout and another run had built the same repo in Nightjar's clone. The Fleet's spend and shelf for the repo now cover both folders, and a Feature's Logbook opens from the folder that holds it.
+
+## 2026-12-29 — Improved — One form for Feature ids
+
+Version: 0.10.12
+
+When `nightjar ui` lists Features of many repos, every id now names its repo the same way, such as `app#7` and `other#12`.
+
+Before, a Feature of the repo you started Nightjar in showed only its number, while one of another repo showed its owner, repo and number, with the repo again after its title. The Tickets listed under a Feature show their number alone. With one repo, ids stay as they were, such as `#7`. See [GitHub: one run, many repos](docs/articles/many-repos.md).
+
+## 2026-12-29 — Fixed — A merged Feature is not shown as Failed
+
+Version: 0.10.12
+
+`nightjar ui` no longer lists a Feature as Failed when its pull request has merged and the page cannot read the Tracker.
+
+Before, when the page could not read your issues, a merged Feature whose last Build had stopped on a fault came back under Waiting on you. It now stands in Merged for 7 days after its merge, then leaves the page.
+
+## 2026-12-29 — Improved — Logs that read as logs
+
+Version: 0.10.12
+
+Find the error in a failed build's log at a glance in `nightjar ui`, with its error lines marked.
+
+A long reason why a build stopped now stands in a box of its own, in monospace, and no longer reads as the page's own text. Stack frames and passed tests are dimmed, there and in a [Session's Results](docs/articles/logbook.md#a-sessions-page). While a Session runs, its last lines tell the agent's words from the commands it ran.
+
+## 2026-12-29 — Fixed — A double-click no longer gives the Go on a Feature's page
+
+Version: 0.10.12
+
+On a Feature's page and a Session's page, a double-click now counts as one press, so it cannot start or stop a build by itself.
+
+Escape calls the ask off there too, as it does on Today. A screen reader hears that a second press is still to come, and once the Go is on the keyboard's focus moves to the headline that says so. See [Give the Go](docs/articles/ui.md#give-the-go-from-any-view).
+
+## 2026-12-29 — Improved — The Handbook is now called Docs
+
+Version: 0.10.12
+
+See at once that the docs in `nightjar ui` are the docs you find on the web, for the version you run.
+
+The page used to call them the Handbook. Now each page of them says which version of Nightjar it is for, and links to the newest version of the same page on the web. They open at `/docs`, and an old `/handbook` address still works. See [The docs, on your machine](docs/articles/ui.md#the-docs-on-your-machine).
+
+## 2026-12-29 — Improved — Code and warnings that stand out in the docs
+
+Version: 0.10.12
+
+You can read the code in the docs more easily, and see at once what to be careful with.
+
+Code is highlighted on the docs site and in the docs of `nightjar ui`, and a long command wraps instead of running out of its box. On the docs site, a JSON example names the file it belongs in. Notes, tips and warnings stand in a box with an icon.
+
+Decision: `docs/adr/0078-an-article-may-hold-a-note-a-tip-or-a-warning.md`.
+
+## 2026-12-29 — Improved — Answer every question on a Feature's page
+
+Version: 0.10.12
+
+You can now answer a Review question with no Choices on the Feature's page, and an unsent answer survives a reload.
+
+**Pick the recommended ones** picks the recommended Choice of each question you have not picked on, and sends nothing by itself. **Give the Go** says when you have replies that are not sent, and asks before it goes without them. The Summary now counts a question you answered as answered.
+
+**Take it back** is now on the Feature's page too, until a build starts. See [When a build hands a Feature back](docs/articles/logbook.md#when-a-build-hands-a-feature-back-and-when-it-merges).
+
+## 2026-12-29 — Fixed — Note Workflows run in the sandbox
+
+Version: 0.10.12
+
+The Sessions of a note Workflow, such as `exploration`, now run in the sandbox with their hooks off.
+
+Before, they ran outside it, unlike every other Session. What they may read, write and run is set by the same rules as before, and you change nothing to get this.
+
+Feature: #1627. Decision: `docs/adr/0005-every-session-runs-in-the-sandbox-with-no-network.md`.
+
+## 2026-12-29 — Improved — The Review knows which commands are refused
+
+Version: 0.10.12
+
+The Review is now told which ways of writing a command are refused, so it can avoid them.
+
+Before, each of its Sessions found out by trying, and about 1 in 20 of its Bash calls was refused. The judge of a Ticket's Takes is told too. You change nothing: what a Session may run stays the same.
+
+Feature: #1618.
+
+## 2026-12-29 — Fixed — Acknowledging replies no longer fail a Feature
+
+Version: 0.10.12
+
+A reply such as "thanks" or "fixed in abc123" on a draft no longer fails its Feature.
+
+When a Feedback round finds that nothing needs to change, it replies that no change was needed and why. The Feature does not come back to you, and the next Go does not answer the same reply again.
+
+Feature: #1202.
+
+## 2026-12-29 — Fixed — A Review round's tests are Proof-run
+
+Version: 0.10.12
+
+A test that a Review round writes can now clear a criterion the Review counted as unverified.
+
+With `tests` in `factory.json`, Nightjar runs the test files a Review round added or changed on the base commit, before the next Review. The draft's Proof section shows those results beside each Ticket's. Before, the next Review saw only the old results and asked for the same test again.
+
+Feature: #1166.
+
+## 2026-12-29 — Fixed — Long command output reaches the Session
+
+Version: 0.10.12
+
+A Session now sees up to 100,000 characters of a command's output, such as a large diff.
+
+Before, a long output was saved to a file the Session may not read. This needs Claude Code 2.1.261 or later. A longer output still cannot be opened, so the Session is told to run a narrower command.
+
+Feature: #963.
+
+## 2026-12-28 — Added — Go through what waits on you in Claude Code
+
+Version: 0.10.12
+
+Type `/nightjar:today` in Claude Code to see what waits on you across your Features, and settle it one item at a time.
+
+Claude suggests an answer to each question, goes through a draft with you, and gives the Go again when you say yes. It posts nothing in your name without your yes to that item. To get it, update the `nightjar` plugin, or run `nightjar init --skills` in a repo that holds copies of the skills. See [The Nightjar skills](docs/articles/write-a-feature.md#the-nightjar-skills).
+
+## 2026-12-28 — Fixed — The Review knows your check passed
+
+Version: 0.10.12
+
+You are no longer asked to check by hand that a command passes when Nightjar's own check already ran it.
+
+The Review runs nothing, so it called a criterion such as "`npm test` passes" unverified, though the check had just passed. Nightjar now tells it which check passed, and on which commit. [Standards and Spec](docs/articles/learn/the-review.md#standards-and-spec-two-readers-who-never-meet) says how each criterion is answered.
+
+## 2026-12-28 — Improved — Your settings and Repo settings in two tabs
+
+Version: 0.10.12
+
+The Settings page of `nightjar ui` now keeps what is yours apart from what everyone in the repo shares.
+
+Each tab says whom a change is for, where it is kept and when it counts, and stays in sight as you scroll. A tab is marked while it holds a change you have not saved, and Repo settings while a settings pull request waits. Links beside the settings open the guide, and its way back brings you to the same tab. [Settings](docs/articles/settings-page.md) says what each tab does.
+
+## 2026-12-28 — Improved — Faster pages while Nightjar builds
+
+Version: 0.10.12
+
+Move between the pages of `nightjar ui` with a shorter wait, also while a build runs.
+
+The page used to draw everything again every two seconds. It now draws again only when something changed, and less often while a build writes a lot. The figures of the [Measures](docs/articles/measures.md) load when you open their tab, so the first page is much smaller.
+
+## 2026-12-28 — Fixed — Builds through a Nightjar App
+
+Version: 0.10.12
+
+A run for every repo of an owner now finds your Features when Nightjar acts through a Nightjar App.
+
+Before, each poll failed with `Not Found (HTTP 404)` and nothing was built. New Apps also ask to read checks, so Nightjar can read and fix the checks on its drafts. If your App is older, `nightjar doctor` names the permissions it lacks and [where to add them](docs/articles/nightjar-app.md#add-a-permission-the-app-lacks).
+
+Decision: `docs/adr/0051-nightjar-acts-on-github-through-a-nightjar-app.md`.
+
+## 2026-12-28 — Fixed — A time in a test's name
+
+Version: 0.10.12
+
+A failing test no longer passes as red on your base when only a time in its name differs.
+
+A base that failed `waits 5s` used to excuse a Feature that failed `waits 10s`, so the check could pass on a real failure. Each is now a test of its own, as [When the check fails](docs/articles/red-check.md) says.
+
+## 2026-12-28 — Fixed — Your comment on a long pull request
+
+Version: 0.10.12
+
+Nightjar sees your comment on its draft on GitHub, however many comments came before it.
+
+It read only the first hundred comments. When all of those were its own, it could go on with fixes, or Publish the draft, after you had joined in.
+
+## 2026-12-28 — Improved — More Conflict fixes for a draft
+
+Version: 0.10.12
+
+A draft whose base keeps moving now gets up to six Conflict fixes that work before it is handed back to you.
+
+The default was two. If you set `conflicts.fixRounds` in `factory.json`, your number still wins, and a Conflict fix that gives up still hands the Feature back at once. See [`conflicts.fixRounds`](docs/articles/reference/factory-json.md#conflictsfixrounds).
+
+Feature: #1565.
+
+## 2026-12-28 — Added — Conflict work
+
+Version: 0.10.12
+
+See what a pull request's Conflict fixes cost, and which pull requests and files conflict most.
+
+The drawer and the Feature's Logbook page show a line such as `3 Conflict fixes, $4.20, 1 gave up`, and so does the conflict mark on a Pull request row when you point at it. On Measures, open the Conflict fixes row for the lists. A client of `@nonameolsson/nightjar/run` gets the same numbers. See [Conflict work](docs/articles/feature-page.md#conflict-work).
+
+Feature: #1101.
+
+## 2026-12-28 — Added — The Login pool
+
+Version: 0.10.12
+
+List several Claude logins as `profiles`, and Nightjar goes on with the next one when a login reaches its limit.
+
+Set the list in [your own settings](docs/articles/settings.md), in order of preference, then check each login with `nightjar doctor`. A run pauses only once every login in the list is paused, and with `useOverage` it spends paid overage only then. It skips a login that fails to authenticate, and `nightjar ui` and the Logbook show which login each Session ran on.
+
+See [Use more than one Claude login](docs/articles/unattended.md#use-more-than-one-claude-login), which also says who the pool is for.
+
+Feature: #1099. Decision: `docs/adr/0076-a-logins-pause-stays-that-logins-and-the-runs-pause-is-the-pools.md`.
+
+## 2026-12-28 — Improved — A red draft names its failed Pull checks
+
+Version: 0.10.12
+
+See which Pull checks failed on a draft, and on which commit, without opening the pull request first.
+
+A Feature's drawer and its page list each failed check, with its job and step where your Code host names them. When the latest commit is not Nightjar's, they say so: Nightjar leaves the draft to you. See [failed Pull checks](docs/articles/feature-page.md#failed-pull-checks).
+
+Feature: #328.
+
+## 2026-12-28 — Improved — Doctor warns about a missing setup
+
+Version: 0.10.12
+
+`nightjar doctor` now warns when your repo has dependencies to install and `factory.json` has no `setup`.
+
+The warning names the files it found and a command to put in [`setup`](docs/articles/configure.md#setup-install-what-the-build-needs). `nightjar init` also offers that install for Python repos, and for a `package.json` with no lockfile. It offers no Python install when only `pyproject.toml` names the dependencies.
+
+Feature: #171.
+
 ## 2026-12-28 — Fixed — No Tripwire on a file your base already has
 
 Version: 0.10.11
