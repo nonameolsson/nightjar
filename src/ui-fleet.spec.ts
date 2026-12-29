@@ -341,6 +341,16 @@ describe('the Fleet', () => {
 		});
 		started('8', 0);
 		log('8', 5, { kind: 'handed', to: 'needsInfo', why: reason });
+		// a Review whose issues a Session can all fix asks nothing but the Go
+		started('9', 0);
+		log('9', 5, {
+			kind: 'handed',
+			to: 'human',
+			why: reason,
+			cause: 'review',
+			open: [{ axis: 'spec', text: 'No test', fix: 'agent' }],
+			rounds: { used: 2, limit: 2 }
+		});
 		await open();
 		const page = await get();
 		expect(lineOf(page, '7')).toContain(
@@ -351,6 +361,9 @@ describe('the Fleet', () => {
 			`<small class="why" title="${reason}"><b>Cause unknown:</b> ${reason}</small><small class="fmove">Open its Logbook to see what failed, fix it, then give the Go again.</small>`
 		);
 		expect(lineOf(page, '8')).not.toContain('open-issue');
+		expect(lineOf(page, '9')).toContain(
+			'<small class="fmove">A Session can fix what the Review left open: give the Go again.</small>'
+		);
 	});
 
 	it('says a reason once in a Feature’s history: an older Build that ended the same way names the newer one', async () => {

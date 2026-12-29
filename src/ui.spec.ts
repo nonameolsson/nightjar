@@ -1031,6 +1031,18 @@ describe('nightjar ui reads the Tracker', () => {
 				open: [{ text: 'Pick a cache size', fix: 'person' }]
 			});
 			expect(cardOf(await read())).not.toContain('Pick a Choice');
+			// one a Session can fix asks nothing: the card gives the Go, in the words its page has
+			status().happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'its Review still asks for changes',
+				cause: 'review',
+				open: [{ text: 'No test', fix: 'agent' }]
+			});
+			const ready = cardOf(await read());
+			expect(ready).toContain('Ready for the Go: a Session can fix what the Review left open.');
+			expect(ready).not.toContain('Settle');
 		});
 
 		it("keeps the note's reason when the run recorded no Open issues", async () => {

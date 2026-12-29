@@ -7,7 +7,8 @@ import type { EndedIn } from './ended-in.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import { offlineWords } from './offline.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
-import { firstOpenIssueLine } from './review-choices.js';
+import { firstOpenIssueLine, REVIEW_FOR_SESSION } from './review-choices.js';
+import { isSessions } from './step-words.js';
 import { sameRepo } from './repo-line.js';
 import { NOT_ON_BOARD, REASON_MORE, reasonText, type Placed } from './ui-reasons.js';
 import type { Standing } from './standing.js';
@@ -544,10 +545,13 @@ const UNKNOWN_MOVE = 'Open its Logbook to see what failed, fix it, then give the
 function causeWhy(b: Build, told: string, openIssue: boolean, kin: Kin): Why {
 	const cause = causeOfBuild(b);
 	const batch = cause === null ? undefined : batchButton(cause.cause, kin);
+	const [step, ...more] = b.handBackSteps ?? [];
+	const forSession =
+		step !== undefined && more.length === 0 && isSessions(step, b.handed?.open ?? []);
 	return {
 		label: cause?.label ?? causeWords('unknown').label,
 		text: told,
-		move: cause?.move ?? UNKNOWN_MOVE,
+		move: forSession ? REVIEW_FOR_SESSION : (cause?.move ?? UNKNOWN_MOVE),
 		openIssue,
 		...(batch === undefined ? {} : { batch })
 	};
