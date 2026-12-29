@@ -10,7 +10,9 @@ So Nightjar never takes the agent's word. It walls the agent in, runs your own c
 
 A **Build** is one go at one Feature: the work that starts when Nightjar takes the Go. It ends with a draft pull request, or with the Feature handed back to you. Each Go starts a new Build, which goes on from the branch the last one left.
 
-Here is a Build, from start to finish. You can also [follow one through the factory](https://nonameolsson.github.io/nightjar/inside/), step by step, and look at a map of the parts that do the work.
+![The steps of one build. You give the Go, and Nightjar copies your repo. For each Ticket, the agent writes the code and Nightjar runs your check: red goes back to the agent to fix, green becomes a commit. Then the Review reads it all, Nightjar opens a draft pull request, and you read it and merge it.](https://nonameolsson.github.io/nightjar/drawings/one-build.svg)
+
+Yellow is you, blue is Nightjar and pink is the agent. Here is the same Build in words. You can also [follow one through the factory](https://nonameolsson.github.io/nightjar/inside/), step by step, and look at a map of the parts that do the work.
 
 1. Nightjar makes the Feature its own copy of your repo, a worktree on the Feature's branch, under `~/.nightjar/worktrees/`. Your checkout is never touched.
 2. It runs `factory.json`'s [`setup`](../reference/factory-json.md#setup) there, to install what the build needs.

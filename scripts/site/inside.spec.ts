@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { DEFAULT_LIMITS, DEFAULT_REVIEW_FIX_ROUNDS } from '../../src/config.js';
 import { DEFAULT_DAILY_USD } from '../../src/person-config.js';
 import { UI_PORT } from '../../src/ui.js';
@@ -33,6 +34,10 @@ describe('website/inside', () => {
 	it('links only to Articles the docs have', () => {
 		const folders = [...all(/href="\.\.\/docs\/([^"#]+)\//g), ...all(/DOCS \+ '([^'#]+)\//g)];
 		expect(folders.length).toBeGreaterThan(8);
-		expect(folders.filter((f) => !existsSync(`docs/articles/${f}.md`))).toEqual([]);
+		// a page's folder is its Article's name alone, also for one under learn/
+		const pages = z
+			.record(z.string(), z.unknown())
+			.parse(JSON.parse(readFileSync('docs/pages.json', 'utf8')));
+		expect(folders.filter((f) => !Object.hasOwn(pages, f))).toEqual([]);
 	});
 });

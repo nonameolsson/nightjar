@@ -15,6 +15,7 @@ import {
 	byScenario,
 	pictureFiles
 } from './pictures.js';
+import { DRAWINGS, DRAWINGS_URL } from '../../src/handbook/pictures.js';
 
 const PACKAGE = join(import.meta.dirname, '..', '..');
 const TSX = join(PACKAGE, 'node_modules', '.bin', 'tsx');
@@ -238,5 +239,22 @@ describe('docs/articles', () => {
 			.map((f) => readFileSync(`docs/articles/${f}`, 'utf8'))
 			.join('\n');
 		for (const p of PICTURES) expect(articles).toContain(`](${PICTURES_URL}${p.name}.png)`);
+	});
+
+	it('shows every listed drawing, whose file has the listed size and loads nothing', () => {
+		const articles = readdirSync('docs/articles', { recursive: true, encoding: 'utf8' })
+			.filter((f) => f.endsWith('.md'))
+			.map((f) => readFileSync(`docs/articles/${f}`, 'utf8'))
+			.join('\n');
+		expect(readdirSync('website/drawings')).toEqual(DRAWINGS.map((d) => `${d.drawing}.svg`));
+		for (const { drawing, viewport } of DRAWINGS) {
+			expect(articles).toContain(`](${DRAWINGS_URL}${drawing}.svg)`);
+			const svg = readFileSync(`website/drawings/${drawing}.svg`, 'utf8');
+			expect(svg).toContain(
+				`width="${String(viewport.width)}" height="${String(viewport.height)}"`
+			);
+			expect(svg).toContain('prefers-color-scheme: dark');
+			expect(svg).not.toMatch(/(?:href=|url\()["']?(?:https?:|\.)/);
+		}
 	});
 });

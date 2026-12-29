@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+	DRAWINGS,
+	DRAWINGS_URL,
 	PICTURES,
 	PICTURES_URL,
 	VIEWPORT,
+	drawingAt,
 	pictureAt,
 	pictureFiles,
 	type Picture
@@ -27,6 +30,17 @@ describe('pictureAt', () => {
 	it('leaves any other address alone', () => {
 		expect(pictureAt('https://example.com/board.png', list)).toBeNull();
 		expect(pictureAt('board.png', list)).toBeNull();
+	});
+});
+
+describe('drawingAt', () => {
+	it('finds a listed drawing, says why another name is none, and leaves other addresses alone', () => {
+		expect(drawingAt(`${DRAWINGS_URL}one-build.svg`)).toEqual({ picture: DRAWINGS[0] });
+		expect(drawingAt(`${DRAWINGS_URL}gone.svg`)).toEqual({
+			unlisted:
+				'a drawing gone.svg that src/handbook/pictures.ts does not list: name one of one-build.svg'
+		});
+		expect(drawingAt(`${PICTURES_URL}board.png`)).toBeNull();
 	});
 });
 

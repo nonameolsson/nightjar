@@ -866,6 +866,9 @@ kbd {
 	border: 1px solid var(--rule);
 	margin-block: 24px;
 }
+.article img.drawing {
+	border: 0;
+}
 .article blockquote {
 	margin: 18px 0;
 	padding: 14px 18px;

@@ -322,4 +322,12 @@ describe('a page of the Handbook', () => {
 		);
 		expect(got.main).not.toContain('<img');
 	});
+
+	it('links to a drawing the same way', () => {
+		const got = handbookPage(book, 'one-build', '/');
+		expect(got.main).toContain(
+			'<a href="https://nonameolsson.github.io/nightjar/drawings/one-build.svg" target="_blank"'
+		);
+		expect(got.main).not.toContain('<img');
+	});
 });

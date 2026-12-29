@@ -150,6 +150,19 @@ describe('buildSite', () => {
 		);
 	});
 
+	it('shows a listed drawing as one image of this deploy, at its size', () => {
+		const pages = buildSite(
+			repo(
+				docs(
+					'# Run it\n\n## The page\n\n![One build](https://nonameolsson.github.io/nightjar/drawings/one-build.svg)\n'
+				)
+			)
+		);
+		expect(pageAt(pages, 'run/index.html')).toContain(
+			'<p><img class="drawing" src="../../drawings/one-build.svg" alt="One build" width="510" height="765"></p>'
+		);
+	});
+
 	it('fails a picture the list lacks, with its file and line', () => {
 		expect(() =>
 			buildSite(

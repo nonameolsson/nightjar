@@ -20,6 +20,7 @@ import { REDIRECT_SCRIPT, STYLE, redirectPage, redirectScript } from './redirect
 import { PAGES, checkPages, writePages } from './pages.js';
 import { REDIRECTS, lineOf, readRedirects, type Redirects } from '../../src/handbook/redirects.js';
 import { browserScript } from '../../src/browser-script.js';
+import { DRAWINGS_URL } from '../../src/handbook/pictures.js';
 import { PICTURES_URL, VIEWPORT, pictureFiles } from './pictures.js';
 import {
 	CHANGELOG,
@@ -343,6 +344,8 @@ function resolver(
 		// a `nightjar ui` picture is served from this deploy, beside the docs (the reader checked its name)
 		if (href.startsWith(PICTURES_URL))
 			return `${home}../pictures/${href.slice(PICTURES_URL.length)}`;
+		if (href.startsWith(DRAWINGS_URL))
+			return `${home}../drawings/${href.slice(DRAWINGS_URL.length)}`;
 		if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return href;
 		const fail = (why: string) => new ArticleError(written, line, why);
 		const hash = href.indexOf('#');
@@ -966,6 +969,10 @@ const siteRender = (resolve: Resolve, dictionary = false): Render => ({
 	table: (table) =>
 		html`<div class="scroll" tabindex="0" role="region" aria-label="Table">${table}</div>`,
 	picture: (b) => {
+		if ('drawing' in b.picture) {
+			const { width, height } = b.picture.viewport;
+			return html`<p><img class="drawing" src="${escape(resolve(b.src, b.line))}" alt="${escape(b.alt)}" width="${width}" height="${height}"></p>`;
+		}
 		const files = pictureFiles(b.picture.name);
 		const { width, height } = b.picture.viewport ?? VIEWPORT;
 		const dark = resolve(`${PICTURES_URL}${files.dark}`, b.line);
