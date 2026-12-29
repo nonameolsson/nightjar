@@ -138,6 +138,10 @@
 	.lb-body .lb-table td:nth-child(3)::before { content: "Sessions "; }
 	.lb-body .lb-table td:nth-child(4)::before { content: "Cost "; }
 	.lb-body .lb-table td:empty { display: none; }
+	/* on a phone a question shows whole in the checklist, open or closed, and where it stands ("To pick", "B picked, not sent") has a line of its own under it, before a pick as after it, so a pick never makes the row taller and the Choices stay under the thumb */
+	.lb-list > li > details > summary { display: grid; gap: var(--space-0_5) var(--space-2_5); grid-template-columns: auto minmax(0, 1fr) auto; }
+	.lb-list > li > details > summary .lb-q, .lb-hsteps .lb-list details:not([open]) .lb-q { white-space: normal; }
+	.lb-list > li > details > summary > .lb-st { grid-column: 2; grid-row: 2; max-width: none; overflow: visible; white-space: normal; }
 	/* the map gives way to the stacked list of the parts, a Review's rounds and fixes as rows (src/ui-logbook-review-open.ts); the Table view keeps its own */
 	.lb-body .wf-loop[data-view="map"] .wf-map { display: none; }
 	.lb-body .wf-loop[data-view="map"] .lb-stack { display: block; }
@@ -153,6 +157,11 @@
 	.lb-body .lb-builds > li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
 	.lb-body .lb-builds a.lb-nth { align-items: center; display: inline-flex; min-height: 44px; }
 	.lb-body .lb-builds .lb-end { flex-basis: 100%; }
+}
+/* the trail gives way, so a page's own button and its ? stay on the bar's one row; narrower than this no room would be left for the trail's middle part */
+@media (min-width: 361px) and (max-width: 760px) {
+	.pagebar:has(> .pagebar-do) { flex-wrap: nowrap; }
+	.pagebar button.copy { white-space: nowrap; }
 }
 /* on a phone the mark keeps its bird and gives its word's room to the bar's links */
 @media (max-width: 480px) {

@@ -121,7 +121,7 @@ body:has(#lb-settle-tab[aria-selected="true"]) .lb-below { display: inline; }
 .lb-said:empty { display: none; }
 .lb-said[data-ok="true"] { color: var(--ink); font-weight: 600; }
 .lb-said[data-ok="false"] { color: var(--fault); }
-.lb-via a.ext { color: var(--muted); }
+.lb-via a.ext { color: var(--muted); text-decoration: underline 1px color-mix(in oklab, currentColor 40%, transparent); text-underline-offset: 3px; }
 .lb-note { color: var(--muted); font-size: var(--text-xs); margin: 0; }
 .lb-note .pf { margin-right: var(--space-1); }
 .lb-settle .lb-note { line-height: 1.6; max-width: 72ch; }
@@ -159,10 +159,8 @@ body:has(#lb-settle-tab[aria-selected="true"]) .lb-below { display: inline; }
 @media (max-width: 600px) {
 	.lb-standing .lb-head { font-size: var(--text-lg); }
 	.lb-picks li > span:not(.sr) { -webkit-box-orient: vertical; -webkit-line-clamp: 3; display: -webkit-box; overflow: hidden; }
-	/* the checklist's open row is the one being read: its Choices show whole, and a closed row keeps two lines of its issue */
+	/* the checklist's open row is the one being read, so its Choices show whole */
 	.lb-list .lb-picks li > span:not(.sr) { display: inline; -webkit-line-clamp: none; }
-	.lb-list .lb-q { -webkit-box-orient: vertical; -webkit-line-clamp: 2; display: -webkit-box; white-space: normal; }
-	.lb-list details[open] .lb-q { -webkit-line-clamp: none; }
 }
 .lb-more .lb-choices, .lb-more .lb-open { padding-left: var(--space-3_5); }
 .lb-done { fill: var(--built); }

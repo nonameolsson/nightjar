@@ -19,6 +19,7 @@ import {
 	settleHtml,
 	staleLine,
 	standingOf,
+	withAnswers,
 	withMerge,
 	yoursHtml,
 	type GoAction
@@ -1245,15 +1246,37 @@ describe('the Review as one part with its rounds', () => {
 			expect(reviewSaid(first)).not.toContain('your move');
 			const draft = parts.find((p) => p.kind === 'pull');
 			expect(draft?.said).not.toContain('your move');
-			expect(draft?.also).toBeUndefined();
+			expect(draft?.left).toBeUndefined();
 		}
 		// with the run itself the last, its Review handed back is still the person's move
 		const still = partsOf(book(...run1), null, 2);
 		expect(still.find((p) => p.kind === 'review')?.state).toBe('handed');
 		expect(still.find((p) => p.kind === 'pull')).toMatchObject({
 			said: 'opened: your move',
-			also: '1 issue Still open'
+			left: { questions: 1, issues: 0 }
 		});
+	});
+
+	it('counts the questions and the Open issues left on the draft as the Summary does, less the ones answered', () => {
+		const settle = issue('Pick a cache size.', 'person');
+		const parts = partsOf(
+			book(
+				started(),
+				...built(),
+				pass([issue('It escapes twice.')], [settle, issue('Name it.', 'person')]),
+				opened(),
+				decision({ kind: 'handed', to: 'human', why: 'its Review asks', cause: 'review' })
+			),
+			null,
+			2
+		);
+		const said = (answered: number) =>
+			String(runCard(withAnswers(parts, answered), () => html``)).replace(/<[^>]+>/g, '');
+		expect(said(0)).toContain('2 questions, 1 Open issue');
+		expect(said(1)).toContain('1 question, 1 Open issue');
+		const none = withAnswers(parts, 2);
+		expect(none.find((p) => p.kind === 'pull')?.left).toEqual({ questions: 0, issues: 1 });
+		expect(said(2)).not.toContain('question');
 	});
 
 	it('says a merge or a close ended the Review, and leaves it with no one', () => {
@@ -1289,7 +1312,7 @@ describe('the Review as one part with its rounds', () => {
 					to: 'human',
 					why: 'its Review left issues for a person to settle',
 					cause: 'review',
-					// a hand-back that recorded no Open issues counts none Still open on its draft
+					// a hand-back that recorded no Open issues counts none on its draft
 					...(open
 						? {
 								open: [
@@ -1319,7 +1342,7 @@ describe('the Review as one part with its rounds', () => {
 			expect(reviewSaid(review)).not.toContain('your move');
 			const draft = after.find((p) => p.kind === 'pull');
 			expect(draft).toMatchObject({ state: 'done', said: 'opened' });
-			expect(draft?.also).toBeUndefined();
+			expect(draft?.left).toBeUndefined();
 			expect(after.at(-1)?.kind).toBe('merged');
 			// the drawn map says it too
 			expect(runCard(after, () => html``)).not.toContain('your move');
@@ -1516,7 +1539,8 @@ describe('the run card', () => {
 			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' })
 		);
 		const passed = partsOf(rerun, null);
-		expect(passed[0]?.then).toBe('then passed');
+		// what recovered stands as done, as on the Summary
+		expect(passed[0]).toMatchObject({ state: 'done', past: false, then: 'then passed' });
 		expect(passed[1]?.then).toBeNull();
 		const card = runCard(passed, entries);
 		// the box says it on a line of its own, the row and the panel in one
