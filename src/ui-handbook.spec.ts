@@ -15,6 +15,7 @@ import {
 	howTitle,
 	type HowPlace
 } from './ui-handbook.js';
+import { packageVersion } from './version.js';
 
 const book = readHandbook(process.cwd());
 
@@ -38,8 +39,7 @@ describe('How this works', () => {
 	it('explains every Cause at a section its Article has, keeping the way back', () => {
 		for (const cause of CAUSES) {
 			const [, slug = '', anchor = ''] =
-				/^\/handbook\/([a-z-]+)\?from=%2F%23board#([a-z-]+)$/.exec(causeHelp(cause, '/#board')) ??
-				[];
+				/^\/docs\/([a-z-]+)\?from=%2F%23board#([a-z-]+)$/.exec(causeHelp(cause, '/#board')) ?? [];
 			const article = book.articles.get(slug);
 			expect(article, cause).toBeDefined();
 			if (article !== undefined) expect(sectionOf(article, anchor), cause).not.toBeNull();
@@ -72,11 +72,11 @@ describe('How this works', () => {
 			'<div class="how" id="how-today" popover role="dialog" aria-label="How Today works">'
 		);
 		expect(box).toContain(
-			'<p class="how-lead">Today (<a href="/handbook/cli?from=%2F%23today#today"><code>/#today</code></a>, the page that opens) is what needs you now, what builds, and what got done today.</p>'
+			'<p class="how-lead">Today (<a href="/docs/cli?from=%2F%23today#today"><code>/#today</code></a>, the page that opens) is what needs you now, what builds, and what got done today.</p>'
 		);
-		expect(box).toContain('<a href="/handbook/ui?from=%2F%23today#your-move">Your move</a>');
+		expect(box).toContain('<a href="/docs/ui?from=%2F%23today#your-move">Your move</a>');
 		expect(box).toContain(
-			'<a class="how-more" href="/handbook/ui?from=%2F%23today#today" aria-label="Read more in the nightjar ui Article">Read more</a>'
+			'<a class="how-more" href="/docs/ui?from=%2F%23today#today" aria-label="Read more in the nightjar ui Article">Read more</a>'
 		);
 		// a view's title takes its icon and hue, as the sidebar's entry does
 		expect(box).toContain('<p class="how-title" data-place="today">How Today works</p>');
@@ -111,7 +111,7 @@ describe('the way back from the Handbook', () => {
 			'',
 			'https://evil.example',
 			'//evil.example',
-			'/handbook/ui',
+			'/docs/ui',
 			'/a"b',
 			'/a b'
 		])
@@ -124,24 +124,24 @@ describe('a gone Article of the Handbook', () => {
 		const got = handbookPage(book, 'going-further', '/#board');
 		expect(got.status).toBe(200);
 		expect(got.title).toBe('nightjar: Moved');
-		expect(got.main).toContain('data-moved-to="/handbook?from=%2F%23board#go-further"');
+		expect(got.main).toContain('data-moved-to="/docs?from=%2F%23board#go-further"');
 		expect(got.main).toContain(
-			'&#34;tune-the-review&#34;:&#34;/handbook/configure?from=%2F%23board#review&#34;'
+			'&#34;tune-the-review&#34;:&#34;/docs/configure?from=%2F%23board#review&#34;'
 		);
 		expect(got.main).toContain(
-			'<a href="/handbook?from=%2F%23board#go-further">Go to where it went</a>'
+			'<a href="/docs?from=%2F%23board#go-further">Go to where it went</a>'
 		);
 	});
 
 	it('marks an Article whose heading moved with where it went, and an Article with none not at all', () => {
 		const moved = {
 			...book,
-			moved: new Map([['ui', { to: null, anchors: { 'old-board': '/handbook/ui#the-board' } }]])
+			moved: new Map([['ui', { to: null, anchors: { 'old-board': '/docs/ui#the-board' } }]])
 		};
 		const got = handbookPage(moved, 'ui', '/');
 		expect(got.status).toBe(200);
 		expect(got.main).toContain(
-			'<article class="prose" data-moved-anchors="{&#34;old-board&#34;:&#34;/handbook/ui?from=%2F#the-board&#34;}">'
+			'<article class="prose" data-moved-anchors="{&#34;old-board&#34;:&#34;/docs/ui?from=%2F#the-board&#34;}">'
 		);
 		expect(handbookPage(moved, 'run', '/').main).not.toContain('data-moved');
 	});
@@ -157,14 +157,25 @@ describe('a page of the Handbook', () => {
 		expect(got.status).toBe(200);
 		expect(got.title).toBe('nightjar: nightjar ui');
 		expect(got.main).toMatch(
-			/<article class="prose"[^>]*><h1 id="nightjar-ui"><code>nightjar ui<\/code><\/h1>/
+			/<article class="prose"[^>]*><p class="hb-version">.*?<\/p><h1 id="nightjar-ui"><code>nightjar ui<\/code><\/h1>/
 		);
 		// docs/redirects.json moves the old Running heading to Building
 		expect(got.main).toMatch(/data-moved-anchors="[^"]*&#34;running&#34;:&#34;[^"]*#building&#34;/);
-		expect(got.main).toContain('href="/handbook/phone?from=%2F%23board"');
+		expect(got.main).toContain('href="/docs/phone?from=%2F%23board"');
 		expect(got.main).toContain(
 			'href="https://github.com/nonameolsson/nightjar/blob/main/docs/adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md" target="_blank" rel="noreferrer noopener"'
 		);
+	});
+
+	it('opens on the version it is for, linking the same page on the docs site', () => {
+		expect(handbookPage(book, 'ui', '/').main).toContain(
+			`<p class="hb-version">Docs for Nightjar ${packageVersion()}, the version you run. <a href="https://nonameolsson.github.io/nightjar/docs/ui/" target="_blank" rel="noreferrer noopener">Newest version on the web</a></p>`
+		);
+		// the index is the site's own front page of the docs
+		expect(handbookPage(book, '', '/').main).toContain(
+			'href="https://nonameolsson.github.io/nightjar/docs/" target="_blank"'
+		);
+		expect(handbookPage(book, 'gone', '/').main).not.toContain('hb-version');
 	});
 
 	it('draws its own sidebar: the way back, the Handbook, every Article by group with the open one marked and its sections under it', () => {
@@ -172,12 +183,12 @@ describe('a page of the Handbook', () => {
 		expect(side).toContain(
 			'<a class="hb-back" href="/#board"><span><span class="hb-back-to">Back to </span>Board</span></a>'
 		);
-		expect(side).toContain('<a class="hb-home" href="/handbook?from=%2F%23board">Handbook</a>');
+		expect(side).toContain('<a class="hb-home" href="/docs?from=%2F%23board">Docs</a>');
 		expect(side).toContain(
 			'<p class="hb-group" id="hb-g-get-started">Get started</p><ul aria-labelledby="hb-g-get-started">'
 		);
 		expect(side).toContain(
-			'<a href="/handbook/ui?from=%2F%23board" title="The page, its Fleet and its Measures" aria-describedby="hb-w-ui" aria-current="page"><span><code>nightjar ui</code></span></a><span class="hb-when" id="hb-w-ui">The page, its Fleet and its Measures</span><ul class="hb-sections" id="hb-on-page" aria-label="On this page">'
+			'<a href="/docs/ui?from=%2F%23board" title="The page, its Fleet and its Measures" aria-describedby="hb-w-ui" aria-current="page"><span><code>nightjar ui</code></span></a><span class="hb-when" id="hb-w-ui">The page, its Fleet and its Measures</span><ul class="hb-sections" id="hb-on-page" aria-label="On this page">'
 		);
 		expect(side).toContain('<li><a href="#the-board"><span>The Board</span></a></li>');
 		expect(handbookPage(book, 'run', '/features/42').side).toContain(
@@ -197,11 +208,11 @@ describe('a page of the Handbook', () => {
 		);
 		expect(side).toContain('<div class="side-foot hb-foot"><div class="theme"></div></div>');
 		expect(side).toContain(
-			'<button type="button" class="hb-search-open" aria-keyshortcuts="/ Control+K Meta+K" aria-label="Search the Handbook" hidden>'
+			'<button type="button" class="hb-search-open" aria-keyshortcuts="/ Control+K Meta+K" aria-label="Search the docs" hidden>'
 		);
 		// the dialog stands outside the sidebar, whose narrow layout lays its lists in a row
 		expect(side).not.toContain('<dialog');
-		expect(dialog).toContain('<dialog class="hb-search" aria-label="Search the Handbook">');
+		expect(dialog).toContain('<dialog class="hb-search" aria-label="Search the docs">');
 		expect(dialog).toContain(
 			'<button type="button" class="hb-search-close" aria-label="Close Search" title="Close (Esc)"></button>'
 		);
@@ -218,15 +229,15 @@ describe('a page of the Handbook', () => {
 			kind: 'title',
 			text: 'Install',
 			article: 'Install',
-			url: '/handbook/install?from=%2F',
+			url: '/docs/install?from=%2F',
 			when: 'what your machine needs, then one command'
 		});
 		expect(search.filter((e) => e.kind === 'title')).toHaveLength(
 			book.groups.reduce((n, g) => n + g.items.length, 0)
 		);
-		expect(
-			search.some((e) => e.kind === 'heading' && e.url.startsWith('/handbook/ui?from=%2F#'))
-		).toBe(true);
+		expect(search.some((e) => e.kind === 'heading' && e.url.startsWith('/docs/ui?from=%2F#'))).toBe(
+			true
+		);
 	});
 
 	it('keeps the code spans of a section and an Article in the sidebar, and nothing else of their marks', () => {
@@ -264,18 +275,18 @@ describe('a page of the Handbook', () => {
 	it('names an Article it lacks, and a Handbook it could not read, and links every Article', () => {
 		const gone = handbookPage(book, 'gone', '/');
 		expect(gone.status).toBe(404);
-		expect(gone.main).toContain('The Handbook has no such Article.');
+		expect(gone.main).toContain('These docs have no such page.');
 		// and shows what Search finds for the words of the name asked for, with a button the script shows for every result
 		const near = handbookPage(book, 'stuck-build', '/').main;
 		expect(near).toContain('<p>Closest to “stuck build”:</p><ul class="hb-found">');
 		expect(near).toContain(
-			'<li><a href="/handbook/diagnose?from=%2F">Diagnose a stuck Feature: <code>nightjar diagnose</code></a></li>'
+			'<li><a href="/docs/diagnose?from=%2F">Diagnose a stuck Feature: <code>nightjar diagnose</code></a></li>'
 		);
 		expect(near).toContain(
 			'<button type="button" class="hb-find" data-find="stuck build" hidden>See every result for “stuck build”</button>'
 		);
 		expect(handbookPage(book, 'qqq', '/').main).toContain(
-			'<button type="button" class="hb-find" data-find="qqq" hidden>Search the Handbook for “qqq”</button>'
+			'<button type="button" class="hb-find" data-find="qqq" hidden>Search the docs for “qqq”</button>'
 		);
 		const none = handbookPage(null, 'ui', '/');
 		expect(none.status).toBe(404);
@@ -286,7 +297,7 @@ describe('a page of the Handbook', () => {
 		const got = handbookPage(book, 'pull-request', '/#board');
 		const tripwires = got.main.slice(got.main.indexOf('id="tripwires"'));
 		expect(tripwires).toContain(
-			'<a href="/handbook/words?from=%2F%23board#term-ticket" class="term" aria-describedby="def-term-ticket">Ticket</a>'
+			'<a href="/docs/words?from=%2F%23board#term-ticket" class="term" aria-describedby="def-term-ticket">Ticket</a>'
 		);
 		expect(got.main).toContain('<div class="term-defs" hidden>');
 		expect(got.main).toContain('<p id="def-term-ticket"><strong>Ticket</strong>:');

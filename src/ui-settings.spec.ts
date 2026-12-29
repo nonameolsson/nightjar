@@ -973,12 +973,12 @@ describe('the Settings page', () => {
 		expect(keys).toContain('tracker');
 		const doc = page();
 		for (const id of ['your-settings', 'repo-settings'] as const) {
-			const links = [...(part(doc, id)?.querySelectorAll('a[href^="/handbook/"]') ?? [])];
+			const links = [...(part(doc, id)?.querySelectorAll('a[href^="/docs/"]') ?? [])];
 			expect(links.length, id).toBeGreaterThan(5);
 			for (const link of links) {
 				const url = new URL(link.getAttribute('href') ?? '', 'http://x');
 				expect(url.searchParams.get('from')).toBe(`/settings#${id}`);
-				const article = book.articles.get(url.pathname.replace('/handbook/', ''));
+				const article = book.articles.get(url.pathname.replace('/docs/', ''));
 				expect(article, url.pathname).toBeDefined();
 				if (article && url.hash !== '')
 					expect(sectionOf(article, url.hash.slice(1)), url.href).not.toBeNull();
@@ -988,7 +988,7 @@ describe('the Settings page', () => {
 		for (const key of keys.filter((k) => k !== '$schema'))
 			expect(reference && sectionOf(reference, key.toLowerCase()), key).toBeTruthy();
 		expect(rowOf(doc, 'tracker')?.querySelector('dt a')?.getAttribute('href')).toMatch(
-			/^\/handbook\/factory-json\?.*#tracker$/
+			/^\/docs\/factory-json\?.*#tracker$/
 		);
 	});
 
@@ -1013,7 +1013,7 @@ describe('the Settings page', () => {
 			'how-settings'
 		);
 		expect(doc.querySelector('#how-settings .how-more')?.getAttribute('href')).toBe(
-			'/handbook/ui?from=%2Fsettings#settings'
+			'/docs/ui?from=%2Fsettings#settings'
 		);
 	});
 });

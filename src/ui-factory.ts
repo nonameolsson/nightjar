@@ -83,7 +83,7 @@ const PAGES = joinHtml(
 			[SETTINGS_PATH, 'Settings'],
 			[CHANGELOG_PATH, 'Changelog'],
 			['/#fleet', 'Fleet'],
-			[HANDBOOK_PATH, 'Handbook']
+			[HANDBOOK_PATH, 'Docs']
 		] as const
 	).map(([href, word]) => html`<li><a href="${href}">${word}</a></li>`)
 );

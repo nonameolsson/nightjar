@@ -39,7 +39,8 @@
 	},
 	"ui": {
 		"anchors": {
-			"running": "articles/ui.md#building"
+			"running": "articles/ui.md#building",
+			"the-handbook": "articles/ui.md#the-docs-on-your-machine"
 		}
 	},
 	"init": {

@@ -492,9 +492,9 @@ _Avoid_: guide page, doc page, post
 The Articles that each teach one idea a user must hold, in the order a reader needs them: the home of what an idea is and why it exists.
 _Avoid_: concepts, explanation, overview
 
-**Handbook**:
-The **Articles** as `nightjar ui` shows them, read from the copy installed with Nightjar (ADR 0045).
-_Avoid_: help center, docs page, manual
+**Docs**:
+The **Articles** as `nightjar ui` shows them at `/docs`, read from the copy installed with Nightjar, so they match the version that runs (ADR 0045). The docs site is the same Articles on the web, from the newest `main`. The code and older ADRs call the Docs the Handbook.
+_Avoid_: Handbook, help center, manual
 
 **How this works**:
 The box a page's **?** button opens: what that page is for, read from the **Articles** and never written apart from them (ADR 0045).

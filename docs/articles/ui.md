@@ -494,9 +494,11 @@ While Nightjar builds on the draft, only the Feature's page has the list. The dr
 
 The list goes away once the checks are green or running again. You see it also when [`pullChecks.enabled`](reference/factory-json.md#pullchecksenabled) is off. A pull request that you marked ready for review has no list, as the page does not read its Pull checks.
 
-## The Handbook
+## The docs, on your machine
 
-The Handbook (`/handbook`) is these Articles, in the version you run, with no network needed. Open it with **Read more** in **How this works**.
+The page has a copy of these docs at `/docs`, for the version of Nightjar you run. It needs no network. Open it with **Read more** in **How this works**.
+
+The docs on the web are the same pages for the newest Nightjar, so they can describe something your version does not have yet. A link at the top of each page opens it there.
 
 - **Search** with `/` or Cmd/Ctrl+K. It finds Articles, headings and key terms.
 - **A word with a dotted underline** is one of Nightjar's own. Point at it, or tap it, to see what it means.

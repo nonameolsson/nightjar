@@ -2656,7 +2656,7 @@ describe('nightjar ui board', () => {
 
 	it('serves the Handbook: an Article with its own sidebar, its way back only to a page of its own, a 404 for one it lacks', async () => {
 		await open();
-		const got = await fetch(`http://127.0.0.1:${String(ui?.port)}/handbook/ui?from=%2F%23board`);
+		const got = await fetch(`http://127.0.0.1:${String(ui?.port)}/docs/ui?from=%2F%23board`);
 		const page = await got.text();
 		expect(got.status).toBe(200);
 		expect(got.headers.get('content-security-policy')).toContain("default-src 'none'");
@@ -2671,14 +2671,21 @@ describe('nightjar ui board', () => {
 		expect(page).toContain('class="term" aria-describedby="def-term-');
 		expect(page).toContain("closest('a.term')");
 		// the index is the Handbook, as its sidebar link names it, whatever the docs site calls its front page
-		const index = (await get('/handbook')).text;
-		expect(index).toContain('<h1 id="the-nightjar-guide">Handbook</h1>');
-		expect(index).toContain('<title>nightjar: Handbook</title>');
-		expect((await get('/handbook/ui?from=https://evil.example')).text).toContain(
+		const index = (await get('/docs')).text;
+		expect(index).toContain('<h1 id="the-nightjar-guide">Docs</h1>');
+		expect(index).toContain('<title>nightjar: Docs</title>');
+		expect((await get('/docs/ui?from=https://evil.example')).text).toContain(
 			'<a class="hb-back" href="/"><span><span class="hb-back-to">Back to </span>Today</span></a>'
 		);
-		expect((await get('/handbook/gone')).status).toBe(404);
-		expect((await get('/handbook/..%2Fpackage')).status).toBe(404);
+		// an address kept from when the page called it the Handbook
+		const old = await fetch(`http://127.0.0.1:${String(ui?.port)}/handbook/ui?from=%2F%23board`, {
+			redirect: 'manual'
+		});
+		expect(old.status).toBe(301);
+		expect(old.headers.get('location')).toBe('/docs/ui?from=%2F%23board');
+		expect((await get('/handbook')).status).toBe(200);
+		expect((await get('/docs/gone')).status).toBe(404);
+		expect((await get('/docs/..%2Fpackage')).status).toBe(404);
 	});
 
 	it('can be installed as an app: each page links the manifest, which it serves with its icons', async () => {

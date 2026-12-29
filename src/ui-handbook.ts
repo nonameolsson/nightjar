@@ -1,5 +1,7 @@
-// The Handbook in `nightjar ui` (GLOSSARY.md): the Articles shipped with Nightjar, shown at /handbook with a sidebar of their own, and How this works, the box a page's ? button opens, read from them (src/handbook/handbook.ts). The page explains none of its marks in place; this is where it says what they mean.
+// The Handbook in `nightjar ui`, which the page calls Docs (GLOSSARY.md): the Articles shipped with Nightjar, shown at /docs with a sidebar of their own, and How this works, the box a page's ? button opens, read from them (src/handbook/handbook.ts). The page explains none of its marks in place; this is where it says what they mean.
 import type { Cause } from './cause.js';
+import { DOCS_SITE } from './footer.js';
+import { packageVersion } from './version.js';
 import { posix } from 'node:path';
 import { escape, html, joinHtml, type Html } from './html.js';
 import {
@@ -219,8 +221,10 @@ export function howBox(handbook: Handbook | null, place: HowPlace, from: string)
 		(h) => html`<li><a href="${escape(href(h.anchor))}">${escape(h.text)}</a></li>`
 	);
 	const title = howTitle(place);
-	return html`<div class="how" id="how-${place}" popover role="dialog" aria-label="${escape(title)}"><p class="how-title"${placed(place) ? html` data-place="${place}"` : ''}>${escape(title)}</p>${section.lead === null ? '' : html`<p class="how-lead">${inlineHtml(section.lead, r)}</p>`}${links.length === 0 ? '' : html`<ul class="how-links" aria-label="In the Handbook">${joinHtml(links)}</ul>`}${keysHtml(place)}<a class="how-more" href="${escape(href(at.anchor))}" aria-label="Read more in ${escape(articleName(plain(article.title)))}">Read more</a></div>`;
+	return html`<div class="how" id="how-${place}" popover role="dialog" aria-label="${escape(title)}"><p class="how-title"${placed(place) ? html` data-place="${place}"` : ''}>${escape(title)}</p>${section.lead === null ? '' : html`<p class="how-lead">${inlineHtml(section.lead, r)}</p>`}${links.length === 0 ? '' : html`<ul class="how-links" aria-label="In the docs">${joinHtml(links)}</ul>`}${keysHtml(place)}<a class="how-more" href="${escape(href(at.anchor))}" aria-label="Read more in ${escape(articleName(plain(article.title)))}">Read more</a></div>`;
 }
+
+const RUNNING = escape(packageVersion());
 
 export interface HandbookPage {
 	readonly status: 200 | 404;
@@ -308,12 +312,12 @@ export function handbookPage(
 	const search =
 		handbook === null
 			? html``
-			: html`<button type="button" class="hb-search-open" aria-keyshortcuts="/ Control+K Meta+K" aria-label="Search the Handbook" hidden><span class="hb-search-word">Search</span><kbd>/</kbd></button>`;
+			: html`<button type="button" class="hb-search-open" aria-keyshortcuts="/ Control+K Meta+K" aria-label="Search the docs" hidden><span class="hb-search-word">Search</span><kbd>/</kbd></button>`;
 	const dialog =
 		handbook === null
 			? html``
-			: html`<dialog class="hb-search" aria-label="Search the Handbook"><div class="hb-search-head"><input type="search" placeholder="${SEARCH_PLACEHOLDER}" aria-label="Search the Handbook" role="combobox" aria-expanded="false" aria-controls="hb-results" aria-autocomplete="list" autocomplete="off" spellcheck="false"><button type="button" class="hb-search-close" aria-label="Close Search" title="Close (Esc)"></button></div><p class="hb-lead" hidden></p><ul id="hb-results" role="listbox" aria-label="Results" tabindex="-1"></ul><p class="hb-said sr" role="status"></p><p class="hb-search-foot"><span class="hb-search-keys"><kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Enter</kbd> to open, <kbd>Esc</kbd> to <span class="hb-esc">close</span></span><span class="hb-count" aria-hidden="true"></span></p></dialog>`;
-	const side = html`<nav class="side hb-side" aria-label="Handbook"><div class="hb-head"><p class="mark">nightjar</p><div class="side-in"><a class="hb-back" href="${escape(back)}"><span><span class="hb-back-to">Back to </span>${escape(backPlace(back))}</span></a><a class="hb-home" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Handbook</a></div>${search}</div>${contents}</nav>`;
+			: html`<dialog class="hb-search" aria-label="Search the docs"><div class="hb-search-head"><input type="search" placeholder="${SEARCH_PLACEHOLDER}" aria-label="Search the docs" role="combobox" aria-expanded="false" aria-controls="hb-results" aria-autocomplete="list" autocomplete="off" spellcheck="false"><button type="button" class="hb-search-close" aria-label="Close Search" title="Close (Esc)"></button></div><p class="hb-lead" hidden></p><ul id="hb-results" role="listbox" aria-label="Results" tabindex="-1"></ul><p class="hb-said sr" role="status"></p><p class="hb-search-foot"><span class="hb-search-keys"><kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Enter</kbd> to open, <kbd>Esc</kbd> to <span class="hb-esc">close</span></span><span class="hb-count" aria-hidden="true"></span></p></dialog>`;
+	const side = html`<nav class="side hb-side" aria-label="Docs"><div class="hb-head"><p class="mark">nightjar</p><div class="side-in"><a class="hb-back" href="${escape(back)}"><span><span class="hb-back-to">Back to </span>${escape(backPlace(back))}</span></a><a class="hb-home" href="${escape(withFrom(HANDBOOK_PATH, back))}"${current('')}>Docs</a></div>${search}</div>${contents}</nav>`;
 	const found =
 		handbook === null
 			? []
@@ -367,26 +371,28 @@ export function handbookPage(
 					)}</ul>`;
 		return {
 			status: 404,
-			title: 'nightjar: Not in the Handbook',
+			title: 'nightjar: Not in the docs',
 			side,
 			dialog,
-			main: html`<article class="prose"><h1>Not in the Handbook</h1><p>${handbook === null ? 'The Articles installed with Nightjar could not be read.' : 'The Handbook has no such Article.'} <a href="${escape(withFrom(HANDBOOK_PATH, back))}">See every Article</a>.</p>${hits}${got === null ? '' : html`<p><button type="button" class="hb-find" data-find="${escape(asked)}" hidden>${got.total > got.hits.length ? 'See every result' : 'Search the Handbook'} for “${escape(asked)}”</button></p>`}</article>`,
+			main: html`<article class="prose"><h1>Not in the docs</h1><p>${handbook === null ? 'The Articles installed with Nightjar could not be read.' : 'These docs have no such page.'} <a href="${escape(withFrom(HANDBOOK_PATH, back))}">See every Article</a>.</p>${hits}${got === null ? '' : html`<p><button type="button" class="hb-find" data-find="${escape(asked)}" hidden>${got.total > got.hits.length ? 'See every result' : 'Search the docs'} for “${escape(asked)}”</button></p>`}</article>`,
 			search: found
 		};
 	}
 	const r = handbookRender(handbook, article, back);
 	const [anchor = ''] = article.anchors;
 	// the index is the Handbook itself, by the name its sidebar link and GLOSSARY.md give it, whatever the docs site calls its front page
-	const heading = slug === '' ? html`Handbook` : inlineHtml(article.title, r);
+	const heading = slug === '' ? html`Docs` : inlineHtml(article.title, r);
 	// the first use of each term links to its definition (ADR 0053); the dictionary's own entries link to each other
 	const body = markArticle(article, handbook.terms);
 	const described = slug === handbook.words ? [] : linkedTerms(body);
+	// which version these are for, and the same page on the docs site, which shows the newest
+	const version = html`<p class="hb-version">Docs for Nightjar ${RUNNING}, the version you run. <a href="${escape(`${DOCS_SITE}/${slug === '' ? '' : `${slug}/`}`)}" ${EXTERNAL}>Newest version on the web</a></p>`;
 	return {
 		status: 200,
-		title: `nightjar: ${slug === '' ? 'Handbook' : plain(article.title)}`,
+		title: `nightjar: ${slug === '' ? 'Docs' : plain(article.title)}`,
 		side,
 		dialog,
-		main: html`<article class="prose"${movedAttr}><h1 id="${escape(anchor)}">${heading}</h1>${blocksHtml(body, r)}${termDefinitions(described, handbook.terms)}</article>`,
+		main: html`<article class="prose"${movedAttr}>${version}<h1 id="${escape(anchor)}">${heading}</h1>${blocksHtml(body, r)}${termDefinitions(described, handbook.terms)}</article>`,
 		search: found
 	};
 }

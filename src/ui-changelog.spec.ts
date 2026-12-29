@@ -158,7 +158,7 @@ describe('the Changelog page', () => {
 		const links = [...mainOf(SAMPLE).querySelectorAll('.cl-entry p a')].map((a) =>
 			a.getAttribute('href')
 		);
-		expect(links).toContain('/handbook/fleet?from=%2Fchangelog#the-health-strip');
+		expect(links).toContain('/docs/fleet?from=%2Fchangelog#the-health-strip');
 		expect(links).toContain(
 			'https://github.com/nonameolsson/nightjar/blob/main/docs/agents/changelog.md'
 		);
@@ -264,7 +264,7 @@ describe('the Changelog’s ? button', () => {
 		expect(box?.querySelector('.how-title')?.getAttribute('data-place')).toBe('changelog');
 		expect(box?.querySelector('.how-lead')?.textContent).toContain('/changelog');
 		expect(box?.querySelector('.how-more')?.getAttribute('href')).toBe(
-			'/handbook/ui?from=%2Fchangelog#changelog'
+			'/docs/ui?from=%2Fchangelog#changelog'
 		);
 	});
 });

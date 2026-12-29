@@ -438,7 +438,7 @@
 				leads.push(`Nothing matches “${typed}”.`);
 				if (got.suggest !== undefined) leads.push(' Did you mean ', offer(got.suggest), '?');
 				const a = document.createElement('a');
-				a.href = document.querySelector<HTMLAnchorElement>('.hb-home')?.href ?? '/handbook';
+				a.href = document.querySelector<HTMLAnchorElement>('.hb-home')?.href ?? '/docs';
 				a.textContent = 'See every Article';
 				leads.push(' ', a);
 			} else {

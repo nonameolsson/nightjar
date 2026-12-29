@@ -4,7 +4,7 @@ Nightjar uses a few words in an exact sense. You will see them in the terminal, 
 
 If you are new, start with [What Nightjar solves](learn/what-nightjar-solves.md). The full list of words is in [GLOSSARY.md](../../GLOSSARY.md).
 
-On the docs site and in the Handbook of [`nightjar ui`](reference/cli.md#nightjar-ui), a word has a dotted underline the first time a section uses it:
+On the web and in the docs of [`nightjar ui`](reference/cli.md#nightjar-ui), a word has a dotted underline the first time a section uses it:
 
 - **To see what it means**, point at it, focus it or tap it.
 - **To read its entry here**, follow it. Your browser's Back button returns you to where you were reading.
