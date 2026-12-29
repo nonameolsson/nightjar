@@ -8,6 +8,7 @@ import {
 	DEFAULT_CONFLICTS,
 	DEFAULT_EXPLORE,
 	DEFAULT_PREFLIGHT,
+	DEFAULT_PULL_CHECKS,
 	DEFAULT_REACH,
 	DEFAULT_REVIEW_FIX_ROUNDS,
 	DEFAULT_VERIFIER
@@ -82,6 +83,16 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		'configure.md',
 		'LIMITS.ticketMinutes',
 		`\`ticketMinutes\` (default ${String(LIMITS.ticketMinutes)})`
+	],
+	[
+		'configure.md',
+		'LIMITS.ticketUsd, LIMITS.ticketMinutes, LIMITS.fixRounds',
+		`$${String(LIMITS.ticketUsd)}, ${String(LIMITS.ticketMinutes)} minutes and ${String(LIMITS.fixRounds)} fix rounds`
+	],
+	[
+		'learn/talk-back.md',
+		'LIMITS.feedbackRounds, DEFAULT_PULL_CHECKS, DEFAULT_CONFLICTS',
+		`| ${String(LIMITS.feedbackRounds)} without a Go, any number with one | ${String(DEFAULT_PULL_CHECKS.fixRounds)} | ${String(DEFAULT_CONFLICTS.fixRounds)} that worked |`
 	],
 	['configure.md', 'LIMITS.fixRounds', `(0 to 10, default ${String(LIMITS.fixRounds)})`],
 	[

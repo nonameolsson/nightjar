@@ -84,6 +84,18 @@ Why it was built this way: [ADR 0011](../../adr/0011-nightjar-merges-the-base-in
 
 </details>
 
+## Three kinds of round, side by side
+
+| | Feedback round | Pull-check fix | Conflict fix |
+| --- | --- | --- | --- |
+| **What starts it** | You give the Go again, or request changes | CI is red on the draft | The draft conflicts with its base |
+| **What turns it on** | Nothing: always on | [`pullChecks.enabled`](../reference/factory-json.md#pullchecksenabled) | [`conflicts.enabled`](../reference/factory-json.md#conflictsenabled) |
+| **How many a pull request gets** | 5 without a Go, any number with one | 2 | 6 that worked |
+| **When it can't go on** | The Feature gets needs info | It gets needs a person | It gets needs a person |
+| **Once you engage with the draft** | Goes on: it is how Nightjar answers you | Stops for good | Stops for good |
+
+[Limits](../limits.md#every-limit-its-default-and-its-key) has the key that changes each number.
+
 ## What a fix's check passed on
 
 When Nightjar pushes a Pull-check fix or a Conflict fix, it adds the [flaky tests](../red-check.md#the-flake-re-run) and the [Base failures](../red-check.md#the-base-run) of the fix's check to the pull request body. They join the ones the build listed.

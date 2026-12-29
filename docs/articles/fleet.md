@@ -33,17 +33,30 @@ A Feature leaves once its latest Build opened a draft, or its draft merged. It a
 
 ## What each Build state leads to
 
-A Build's mark is a line shape. A filled shape is always a Standing. The Board's cards show the same Build as [Last Build](ui.md#last-build). Which Standing follows depends on the Feature's Signal and its pull request.
+A Build's mark is a line shape. A filled shape is always a Standing. The Board's cards show the same Build as [Last Build](ui.md#last-build).
 
 | Build state | Mark | Standings it can lead to |
-|---|---|---|
-| Queued | three dots in a row | **Queue** while it carries the Go |
-| Building | an open arc | **Building** while a Slot holds it |
-| Handed back | a return arrow | **Waiting on you** while a Signal asks for you and no pull request is open. **Pull request** while its pull request is open. **Queue** once it carries the Go. **Merged** once its pull request merges. **Shelf** when no Signal is on it |
-| Draft opened | an arrow up from a line | **Pull request** while its draft is open. **Merged** once it merges. **Waiting on you** when a Signal asks for you and no pull request is open. **Queue** once it carries the Go. **Shelf** once its pull request closed unmerged |
-| Failed | a cross | **Waiting on you** while it has no Go. **Queue** once it carries the Go. **Pull request** when a Signal asks for you and its pull request is open. **Merged** once its pull request merges |
-| Stopped | a short bar | **Waiting on you** while a Signal asks for you and no pull request is open. **Pull request** while its pull request is open. **Queue** once it carries the Go. **Merged** once its pull request merges. **Shelf** when no Signal is on it |
-| Paused | two strokes | **Waiting on you** while a Signal asks for you and no pull request is open. **Pull request** while its pull request is open. **Queue** once it carries the Go. **Merged** once its pull request merges. **Shelf** when no Signal is on it |
+| --- | --- | --- |
+| Queued | three dots in a row | **Queue** |
+| Building | an open arc | **Building** |
+| Handed back | a return arrow | **Waiting on you**, **Pull request**, **Queue**, **Merged**, **Shelf** |
+| Draft opened | an arrow up from a line | **Pull request**, **Merged**, **Waiting on you**, **Queue**, **Shelf** |
+| Failed | a cross | **Waiting on you**, **Queue**, **Pull request**, **Merged** |
+| Stopped | a short bar | **Waiting on you**, **Pull request**, **Queue**, **Merged**, **Shelf** |
+| Paused | two strokes | **Waiting on you**, **Pull request**, **Queue**, **Merged**, **Shelf** |
+
+Which of them it is depends on the Feature's Signal and its pull request:
+
+| Standing | When |
+| --- | --- |
+| **Queue** | It carries the Go |
+| **Building** | A Slot holds it |
+| **Pull request** | Its pull request is open |
+| **Merged** | Its pull request merged |
+| **Waiting on you** | A Signal asks for you, and no pull request is open |
+| **Shelf** | No Signal is on it, or its draft closed unmerged |
+
+After a **Failed** Build two of these differ. The Feature is **Waiting on you** as long as it has no Go, and **Pull request** only when a Signal asks for you too.
 
 ## Why a Build ended, and what to do
 
