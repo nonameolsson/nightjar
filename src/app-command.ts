@@ -12,6 +12,7 @@ import {
 	convertManifest,
 	installLink,
 	newAppPage,
+	settingsPage,
 	type MadeApp
 } from './github/app-manifest.js';
 import type { AppRequest } from './github/app-token.js';
@@ -26,6 +27,7 @@ import {
 } from './person-config.js';
 import { say, why } from './say.js';
 import { withTokens } from './stylesheet.js';
+import { lookFile } from './ui-look.js';
 
 export const APP_PORT = 4547;
 
@@ -92,6 +94,8 @@ export interface Saved {
 	readonly keyFile: string;
 	readonly configPath: string;
 	readonly link: string;
+	// its settings on GitHub, where its logo goes
+	readonly settings: string;
 }
 
 export interface AppFlowOptions {
@@ -119,6 +123,11 @@ h1 { font-size: 1.5rem; margin: 0 0 1rem; }
 button, .button { display: inline-block; font: inherit; color: var(--ink); background: var(--surface-2); border: 1px solid var(--accent); border-radius: 6px; padding: 0.5rem 1rem; text-decoration: none; cursor: pointer; }
 button:hover, .button:hover { background: var(--surface-3); }
 code { font-size: 0.9em; }
+a { color: inherit; text-underline-offset: 2px; }
+.steps { padding-left: 1.5rem; }
+.steps > li { margin-top: 2rem; }
+.steps p { margin: 0.5rem 0 0; }
+.logo { display: block; width: 96px; height: 96px; margin-top: 0.75rem; border-radius: 6px; }
 `);
 
 const page = (title: string, body: Html): Html => html`<!doctype html>
@@ -138,14 +147,21 @@ ${body}
 // GitHub limits an App's name to 34 characters.
 const MAX_NAME = 34;
 
-// The headers the page is sent with: no script, no referrer, and a form that may post only to GitHub.
+// The headers the page is sent with: no script, no referrer, no picture but one the page itself holds, and a form that may post only to GitHub.
 export const PAGE_HEADERS: Readonly<Record<string, string>> = {
 	'Content-Type': 'text/html; charset=utf-8',
 	'Cache-Control': 'no-store',
 	'Referrer-Policy': 'no-referrer',
 	'Content-Security-Policy':
-		"default-src 'none'; style-src 'unsafe-inline'; form-action https://github.com; frame-ancestors 'none'"
+		"default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action https://github.com; frame-ancestors 'none'"
 };
+
+const LOGO = 'nightjar-logo.png';
+// the same file on the site, whose root is website/
+const LOGO_LINK = `https://nonameolsson.github.io/nightjar/${LOGO}`;
+
+// The logo inside the page itself, as the server stops once this page is sent.
+const logoData = () => `data:image/png;base64,${lookFile(LOGO, 'website').toString('base64')}`;
 
 const randomState = () => randomBytes(16).toString('hex');
 
@@ -175,6 +191,8 @@ export function saveApp(
 // The manifest flow, apart from the server that carries it: each manifest page holds a new state, which GitHub's callback must hand back, once.
 export function appFlow(o: AppFlowOptions): AppFlow {
 	const newState = o.state ?? randomState;
+	// read before anything is made on GitHub, so a missing file cannot fail a page after the App is saved
+	const logo = escape(logoData());
 	// the states of pages served and not yet called back, and those called back
 	const open = new Set<string>();
 	const used = new Set<string>();
@@ -266,7 +284,8 @@ export function appFlow(o: AppFlowOptions): AppFlow {
 			app,
 			keyFile: where.keyFile,
 			configPath: where.configPath,
-			link: installLink(app.slug)
+			link: installLink(app.slug),
+			settings: settingsPage(o.org, app.slug)
 		};
 		sayMade(made, o.env, where.assignee);
 		settle(made);
@@ -276,9 +295,17 @@ export function appFlow(o: AppFlowOptions): AppFlow {
 				'Nightjar App made',
 				html`<h1>Nightjar App made</h1>
 <p>GitHub made <strong>${escape(app.name)}</strong> under ${escape(app.owner)}, and Nightjar saved its private key to <code>${escape(where.keyFile)}</code>.</p>
-<p>Now install it on the repos Nightjar builds in:</p>
-<p><a class="button" href="${escape(made.link)}">Install the App on GitHub</a></p>
-<p class="muted">Then run <code>nightjar doctor</code>. You can close this page.</p>`
+<p>Three steps are left. You can close this page after them.</p>
+<ol class="steps">
+<li><strong>Install it on the repos Nightjar builds in.</strong>
+<p><a class="button" href="${escape(made.link)}" target="_blank">Install the App on GitHub</a></p></li>
+<li><strong>Give it Nightjar's logo (optional).</strong>
+<p>Without one, GitHub shows the owner's picture beside the App's comments. GitHub takes a logo only by hand.</p>
+<img class="logo" src="${logo}" alt="Nightjar's logo, a nightjar in front of a yellow moon" width="96" height="96">
+<p><a href="${logo}" download="${LOGO}">Download the logo</a>, then upload it under <strong>Display information</strong> in <a href="${escape(made.settings)}" target="_blank">the App's settings</a>.</p></li>
+<li><strong>Check the setup.</strong>
+<p>Run <code>nightjar doctor</code> in a repo Nightjar builds in.</p></li>
+</ol>`
 			)
 		};
 	};
@@ -303,7 +330,7 @@ function onSignals(): AbortSignal {
 
 // The lines said once the App is saved: where it went, and what is left for the person to do.
 function sayMade(saved: Saved, env: Env, assignee: string | undefined): void {
-	const { app, keyFile, configPath, link } = saved;
+	const { app, keyFile, configPath, link, settings } = saved;
 	say(`made the Nightjar App ${app.slug} (ID ${String(app.id)}) under ${app.owner}`);
 	say(`wrote its private key to ${keyFile}, readable only by you`);
 	say(`wrote "app" to ${configPath}`);
@@ -316,6 +343,9 @@ function sayMade(saved: Saved, env: Env, assignee: string | undefined): void {
 			`add "assignee", your GitHub login, to ${configPath}: with the App a run needs it to know whose Features it builds`
 		);
 	say(`next: install the App on the repos Nightjar builds in: ${link}`);
+	say(
+		`optional: give the App Nightjar's logo, ${LOGO_LINK}, under Display information: ${settings}`
+	);
 	say('then run `nightjar doctor`');
 }
 

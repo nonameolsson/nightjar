@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { appFlow, saveApp, type AppFlow } from './app-command.js';
+import { appFlow, PAGE_HEADERS, saveApp, type AppFlow } from './app-command.js';
 import type { AppRequest } from './github/app-token.js';
 import { runNightjar } from './main.js';
 
@@ -105,6 +105,8 @@ describe('nightjar app: the manifest page', () => {
 		expect(action).toBe(`https://github.com/settings/apps/new?state=${state}`);
 		expect(manifest).toMatchObject({
 			redirect_url: `${ORIGIN}/callback`,
+			description:
+				'Nightjar builds GitHub issues into draft pull requests. It comments on the issues it works on and never merges on its own.',
 			public: false,
 			default_permissions: {
 				issues: 'write',
@@ -167,6 +169,29 @@ describe('nightjar app: the callback', () => {
 		expect(out.join('\n')).not.toContain('add "assignee"');
 		expect(page.body).toContain(`href="${link}"`);
 		await expect(flowing.saved).resolves.toMatchObject({ link, keyFile: keyPath() });
+	});
+
+	it("holds the logo in the page, to download, and links to the App's settings, where it goes", async () => {
+		const settingsOf = async (org?: string) => {
+			const flowing = flow(org);
+			const { state } = formOf((await flowing.answer('/')).body);
+			const { body } = await callback(flowing, state);
+			const logo = /<a href="data:image\/png;base64,([^"]+)" download="nightjar-logo.png">/.exec(
+				body
+			);
+			expect(Buffer.from(logo?.[1] ?? '', 'base64')).toEqual(
+				readFileSync(new URL('../website/nightjar-logo.png', import.meta.url))
+			);
+			return /href="(https:[^"]*settings\/apps[^"]*)"/.exec(body)?.[1];
+		};
+		expect(await settingsOf()).toBe('https://github.com/settings/apps/nightjar-ann');
+		expect(out.join('\n')).toContain(
+			'under Display information: https://github.com/settings/apps/nightjar-ann'
+		);
+		expect(await settingsOf('acme')).toBe(
+			'https://github.com/organizations/acme/settings/apps/nightjar-ann'
+		);
+		expect(PAGE_HEADERS['Content-Security-Policy']).toContain('img-src data:');
 	});
 
 	it('makes the config folder and config.json when there are none, and asks for assignee', async () => {

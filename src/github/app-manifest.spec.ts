@@ -8,7 +8,8 @@ import {
 	ConversionFailure,
 	convertManifest,
 	installLink,
-	newAppPage
+	newAppPage,
+	settingsPage
 } from './app-manifest.js';
 import type { AppRequest } from './app-token.js';
 
@@ -66,6 +67,15 @@ describe('the App manifest', () => {
 		expect(newAppPage(undefined, 's1')).toBe('https://github.com/settings/apps/new?state=s1');
 		expect(newAppPage('acme', 's2')).toBe(
 			'https://github.com/organizations/acme/settings/apps/new?state=s2'
+		);
+	});
+
+	it("links to the App's settings page, under the person or the organization", () => {
+		expect(settingsPage(undefined, 'nightjar-ann')).toBe(
+			'https://github.com/settings/apps/nightjar-ann'
+		);
+		expect(settingsPage('acme', 'nightjar-acme')).toBe(
+			'https://github.com/organizations/acme/settings/apps/nightjar-acme'
 		);
 	});
 
