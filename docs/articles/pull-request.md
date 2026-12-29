@@ -67,6 +67,8 @@ Without the page, you can also:
   - `factory.json`;
   - the rules the Review reads: `CODING_STANDARDS.md` (or the file [`review.standards`](reference/factory-json.md#reviewstandards) names), `CLAUDE.md`, `AGENTS.md` and the [`rules`](reference/factory-json.md#rules) file.
 - **An added line that skips a test or quiets a check:** `.skip(`, `.only(`, `xit(`, `xdescribe(`, `@pytest.mark.skip`, `t.Skip`, `eslint-disable`, `@ts-expect-error` or `@ts-ignore`. Lines in `.md` and `.txt` files do not count.
+  - Text inside quotes on the line does not count.
+  - Outside a test file, `.skip(` and `.only(` count only after `it`, `test`, `describe`, `suite`, `context` or `bench`, as in `test.describe.skip(`. They also count at the start of a line that carries on from the one above.
 
 A file that is the same as on the base branch now never trips one, even when the base got it after the branch was cut.
 

@@ -4,7 +4,7 @@ import { costStart } from './build-cost.js';
 import { termLink } from './footer.js';
 import type { LogbookEntry } from './logbook.js';
 import { withTripwireMark } from './publish.js';
-import { isCheckFile, namesFile } from './touched-tests.js';
+import { isCheckFile, isTestFile, namesFile } from './touched-tests.js';
 
 // Why a path is guarded: a file the check reads, a CI workflow, factory.json, a rules file the Review reads, or one of the repo's own globs.
 export const GUARDS = ['check', 'workflow', 'factory', 'rules', 'repo'] as const;
@@ -108,9 +108,14 @@ export type Tripwire =
 	  };
 
 // The added lines that skip a test or quiet a check, each by the words the draft names it with. `xit(` and `t.Skip` stand on their own, so `exit(` and `last.Skip` are not them.
-const PATTERNS: readonly { readonly pattern: string; readonly re: RegExp }[] = [
-	{ pattern: '.skip(', re: /\.skip\(/ },
-	{ pattern: '.only(', re: /\.only\(/ },
+const PATTERNS: readonly {
+	readonly pattern: string;
+	readonly re: RegExp;
+	// a method name other code has too, read as a test's by `AFTER_TEST` outside a test file
+	readonly testCall?: true;
+}[] = [
+	{ pattern: '.skip(', re: /\.skip\(/, testCall: true },
+	{ pattern: '.only(', re: /\.only\(/, testCall: true },
 	{ pattern: 'xit(', re: /(^|[^\w.$])xit\(/ },
 	{ pattern: 'xdescribe(', re: /(^|[^\w.$])xdescribe\(/ },
 	{ pattern: '@pytest.mark.skip', re: /@pytest\.mark\.skip/ },
@@ -125,6 +130,20 @@ export const GUARDED_PATTERNS: readonly string[] = PATTERNS.map((p) => p.pattern
 
 // Prose, where a guarded pattern is written about rather than used: its added lines are not read.
 const PROSE = /\.(md|mdx|markdown|rst|txt|adoc)$/i;
+
+// Text between a pair of quotes on one line, which skips and quiets nothing. A quote right after a letter or digit (an apostrophe) or a backslash opens nothing, and one with no partner stays, so the rest of its line is still read.
+const QUOTED = /(?<![\p{L}\p{N}\\])(['"`])(?:\\.|(?!\1)[^\\])*\1/gu;
+
+// Outside a test file, `.skip(` and `.only(` are often a method of the code's own, so they count only after a test function's name, through any members, calls and indexes between (`test.describe.skip(`), or where the line starts with the end of a chain whose head is on a line above.
+const AFTER_TEST =
+	/(?:(?<![\w$])(?:it|test|describe|suite|context|bench)(?:\??\.[\w$]+|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|\[[^\]]*\]|``)*|^\s*[\])}`]*)\??\.(?:skip|only)\(/;
+
+// The first pattern an added line of `file` holds outside its quoted text.
+function patternOf(file: string, text: string): string | undefined {
+	const code = text.replace(QUOTED, '$1$1');
+	const anywhere = isTestFile(file) || AFTER_TEST.test(code);
+	return PATTERNS.find((p) => p.re.test(code) && (anywhere || !p.testCall))?.pattern;
+}
 
 const WORKFLOWS = '.github/workflows/';
 const FACTORY = 'factory.json';
@@ -174,15 +193,15 @@ export function tripwires(input: TripwireInput): Tripwire[] {
 	}
 	for (const { file, line, text } of input.added) {
 		if (PROSE.test(file) || lifted(file)) continue;
-		const hit = PATTERNS.find((p) => p.re.test(text));
-		if (hit === undefined) continue;
+		const pattern = patternOf(file, text);
+		if (pattern === undefined) continue;
 		found.push({
 			kind: 'pattern',
 			file,
 			content: content.get(file) ?? null,
 			line,
 			text: text.trim(),
-			pattern: hit.pattern
+			pattern
 		});
 	}
 	return found.sort(

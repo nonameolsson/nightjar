@@ -114,7 +114,7 @@ The check judges the branch. But the branch can change the check: loosen a lint 
 A **Tripwire** is a change no Ticket asked for to what judges the branch. Two things trip one:
 
 - **A guarded file** that the branch changes, adds or deletes: your check's config, the CI workflows, `factory.json`, or a rules file the Review reads. Add your own with [`tripwires`](../reference/factory-json.md#tripwires).
-- **An added line that skips a test or quiets a check**, such as `.skip(` or `eslint-disable`.
+- **An added line that skips a test or quiets a check**, such as `.skip(` or `eslint-disable`. Text inside quotes does not count, and outside a test file `.skip(` and `.only(` count only after a test function's name, such as `it` or `describe`.
 
 Nightjar's own code looks for them on every push. No Session decides it, so nothing in the diff can talk Nightjar out of one.
 
