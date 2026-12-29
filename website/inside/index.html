@@ -155,7 +155,8 @@
 							<summary>If the agent weakens the tests instead</summary>
 							<p>
 								On every push, Nightjar looks for changes to CI files or the lint config, and for
-								added lines such as <code>.skip(</code>. If no Ticket asked for the change, it is a
+								added lines that skip a test or quiet a check, such as <code>.skip(</code>. Text
+								inside quotes does not count. If no Ticket asked for the change, it is a
 								<b>Tripwire</b>. The draft still opens, but the Feature waits until a person keeps
 								or undoes the change.
 							</p>
