@@ -18,7 +18,7 @@ export interface LongSentence {
 }
 
 // The words of inline text with each code span as one word, so a command counts once and a stop inside code ends no sentence.
-const prose = (inlines: readonly Inline[]): string =>
+export const prose = (inlines: readonly Inline[]): string =>
 	inlines
 		.map((i) => (i.kind === 'text' ? i.text : i.kind === 'code' ? 'code' : prose(i.children)))
 		.join('');
@@ -26,7 +26,7 @@ const prose = (inlines: readonly Inline[]): string =>
 const wordsIn = (text: string): number => text.split(/\s+/).filter((w) => w !== '').length;
 
 // Each ends at a `.`, `!` or `?` (and any closing quote or bracket) before a space or the end, and none at "e.g." or "i.e.".
-const sentences = (text: string): string[] =>
+export const sentences = (text: string): string[] =>
 	text
 		.replace(/\b(?:e\.g|i\.e)\./gi, 'eg')
 		.replace(/\s+/g, ' ')
