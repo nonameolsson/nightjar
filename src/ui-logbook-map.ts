@@ -80,7 +80,7 @@ export interface Part {
 	state: PartState;
 	// how it stands, in a few words
 	said: string;
-	// a part that failed which the build got past: a later part was done, handed to a person or is building now
+	// a part still failed which the build got past: a later part was done, handed to a person or is building now. One that ran again and passed is `done`
 	past: boolean;
 	// what came of a failure the build got past, in words: `then passed` when the part itself ran again and passed (a setup run again), else `then went on`; null for any other part
 	then: string | null;
@@ -94,9 +94,24 @@ export interface Part {
 	steps?: StepModel;
 	// a Review the run building now has not reached yet, or a Step that goes round, drawn dashed with the rounds it may run
 	ahead?: true;
-	// a second line under how it stands: the draft pull request of a Review handed back counts the issues Still open
-	also?: string;
+	// the draft pull request of a Review handed back: the Open issues left on it, a person's (its questions) apart from those a Session can fix, as the Summary counts them. Its box says them on a second line
+	left?: { readonly questions: number; readonly issues: number };
 }
+
+// What the hand-back left on the draft, in the Summary's words
+function leftText({ questions, issues }: NonNullable<Part['left']>): string {
+	const count = (n: number, one: string) =>
+		n === 0 ? [] : [`${String(n)} ${one}${n === 1 ? '' : 's'}`];
+	return [...count(questions, 'question'), ...count(issues, 'Open issue')].join(', ');
+}
+
+// The parts with the questions the page knows a person answered taken off the draft's count, as the Summary and the To settle tab take them off
+export const withAnswers = (parts: readonly Part[], answered: number): Part[] =>
+	parts.map((p) =>
+		p.left === undefined
+			? p
+			: { ...p, left: { ...p.left, questions: Math.max(0, p.left.questions - answered) } }
+	);
 
 // The parts with the merge drawn last, where the Code host says the Feature's pull request merged: the build ended there, not at a hand-back the merge settled.
 export function withMerge(parts: readonly Part[], merged: MergedPull | null): Part[] {
@@ -107,7 +122,7 @@ export function withMerge(parts: readonly Part[], merged: MergedPull | null): Pa
 			if (p.state !== 'handed' || (p.kind !== 'pull' && p.kind !== 'review')) return p;
 			if (p.kind === 'review') return { ...p, state: 'neutral' };
 			const settled: Part = { ...p, state: 'done', said: 'opened' };
-			delete settled.also;
+			delete settled.left;
 			return settled;
 		}),
 		{
@@ -584,7 +599,7 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 		);
 		if (part.review.end.kind === 'approved' && part.ahead !== true) part.state = 'done';
 	}
-	// the last run's Review handed back (its rounds ran out, a fix failed, or it left a person's issues), with nothing building since, is the person's move: it and its draft pull request, which counts the issues Still open on it. Only the last run's own: a later run that failed or paused before its Review ended elsewhere, and the earlier run's hand-back is no longer what the person is asked
+	// the last run's Review handed back (its rounds ran out, a fix failed, or it left a person's issues), with nothing building since, is the person's move: it and its draft pull request, which counts the questions and the Open issues left on it. Only the last run's own: a later run that failed or paused before its Review ended elsewhere, and the earlier run's hand-back is no longer what the person is asked
 	const ownReview = parts.get(own);
 	const lastReview = ownReview?.ahead === true ? undefined : ownReview;
 	const draft = parts.get('pull');
@@ -593,10 +608,9 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 		lastReview.state = 'handed';
 	}
 	if (draft !== undefined && ended?.kind === 'handedBack' && live === null) {
-		const open = ended.person.length + ended.rest.length;
 		draft.state = 'handed';
 		draft.said = 'opened: your move';
-		if (open > 0) draft.also = `${String(open)} ${open === 1 ? 'issue' : 'issues'} Still open`;
+		draft.left = { questions: ended.person.length, issues: ended.rest.length };
 	}
 	const all = [...parts.values()];
 	for (const part of all) {
@@ -615,6 +629,11 @@ export function partsOf(book: LogbookView, live: Building | null, fixRounds?: nu
 				at > failedAt && item.kind === 'decision' && item.entry.kind === 'setup' && item.entry.ok
 		);
 		part.then = passed ? 'then passed' : 'then went on';
+		// a part that recovered stands as done, as its row on the Summary does; its words still say it failed first
+		if (passed) {
+			part.state = 'done';
+			part.past = false;
+		}
 	}
 	return all;
 }
@@ -678,6 +697,7 @@ function noteText(part: Part, sessions: readonly LoggedSession[]): string {
 // The words of a part's box, each line measured to fit it: its name in two lines at most, how it stands (with what came of a failure the build got past, and its second line), and its Sessions.
 function boxText(part: Part, width: number) {
 	const inner = width - PAD * 2;
+	const left = part.left === undefined ? '' : leftText(part.left);
 	const who = (text: string, cls: 'wm-who' | 'wm-who wm-then' | 'wm-who wm-also') =>
 		wrapLines(text, SMALL, inner - MARK_W, 2, true).map((line) => ({ cls, line }));
 	return {
@@ -685,7 +705,7 @@ function boxText(part: Part, width: number) {
 		who: [
 			...who(part.then === null ? part.said : `${part.said},`, 'wm-who'),
 			...(part.then === null ? [] : who(part.then, 'wm-who wm-then')),
-			...(part.also === undefined ? [] : who(part.also, 'wm-who wm-also'))
+			...(left === '' ? [] : who(left, 'wm-who wm-also'))
 		],
 		note: fitLine(noteText(part, sessionsIn(part)), SMALL, inner)
 	};

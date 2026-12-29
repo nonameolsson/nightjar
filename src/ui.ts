@@ -374,6 +374,7 @@ import {
 	stateIcon,
 	settledOf,
 	settleHtml,
+	withAnswers,
 	withMerge,
 	questionsFor,
 	yoursHtml,
@@ -6596,7 +6597,11 @@ export function logbookMain(
 	if (parts.length === 0) {
 		return html`${head}${lost}${box}${note}${failing}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`;
 	}
-	const mapped = withMerge(parts, merged);
+	const { picked } = settledOf(go);
+	const answered = (last?.handed?.open ?? []).filter(
+		(i) => i.fix === 'person' && isPicked(i, picked)
+	).length;
+	const mapped = withAnswers(withMerge(parts, merged), answered);
 	return joinHtml([
 		head,
 		// over the tabs, so a gap shows whichever is open

@@ -11,10 +11,14 @@ function mapEdge() {
 		region.scrollWidth - 1 > region.scrollLeft + region.clientWidth
 	);
 }
-// scrolls the map sideways so the open box, or with none open the ring of the part in flight, shows clear of the edges' fades, in the middle of the region, unless it shows already
+// scrolls the map sideways so the open box, or with none open the ring of the part in flight, or else the last part that is the person's move, shows clear of the edges' fades, in the middle of the region, unless it shows already
 function mapReveal() {
 	const region = document.querySelector('.wf-map');
-	const box = region?.querySelector('a.wm-on') ?? region?.querySelector('.wm-run');
+	const yours = region?.querySelectorAll('.lb-is-handed > a');
+	const box =
+		region?.querySelector('a.wm-on') ??
+		region?.querySelector('.wm-run') ??
+		yours?.item(yours.length - 1);
 	if (!region || !box) return;
 	const b = box.getBoundingClientRect();
 	const r = region.getBoundingClientRect();

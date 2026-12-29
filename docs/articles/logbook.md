@@ -86,6 +86,8 @@ Here the draft conflicts with its base branch, and a Conflict fix is running:
 
 Once every Ticket is built, they fold into one box: "3 of 3 built". Click a Ticket's line in it to read its entries.
 
+After a hand-back, the map opens with your part in view. The draft pull request says how many questions and Open issues are left. A setup that failed and then passed is green, and its words say both.
+
 ## How the Review reads on the map
 
 The Review is one part of the map, with a column for each of its rounds.

@@ -343,6 +343,22 @@ describe('the tabs’ script', () => {
 		expect(page.doc.activeElement).toBe(red);
 	});
 
+	it('brings the last part that is the person’s into view as the Map opens, with nothing in flight', () => {
+		const page = open();
+		const map = page.one('.wf-map');
+		const box = (left: number, width: number) => new page.window.DOMRect(left, 0, width, 10);
+		map.getBoundingClientRect = () => box(0, 400);
+		const yours = [...page.doc.querySelectorAll('.wf-map .lb-is-handed > a')];
+		expect(yours.map((a) => a.querySelector('title')?.textContent)).toEqual([
+			'Review',
+			'Draft pull request'
+		]);
+		for (const [i, a] of yours.entries()) a.getBoundingClientRect = () => box(300 + i * 600, 100);
+		Object.defineProperties(map, { scrollWidth: { value: 1200 }, clientWidth: { value: 400 } });
+		page.tab('map').click();
+		expect(map.scrollLeft).toBe(750);
+	});
+
 	it('takes a row of the Summary to its part on the Map, open, with the focus on it', () => {
 		const page = open();
 		const link = page.one('#lb-summary .lb-story a.lb-on-map');
@@ -353,6 +369,17 @@ describe('the tabs’ script', () => {
 		expect(page.open()).toEqual(on('map'));
 		expect(page.parts()).toEqual([to.slice(1)]);
 		expect(page.one(to).getAttribute('aria-label')).toBe('Ticket #1');
+		expect(page.doc.activeElement).toBe(page.one(to));
+	});
+
+	it('keeps the focus on the part a followed row opened where the browser drops it from the link first', () => {
+		const page = open();
+		const link = page.one('#lb-summary .lb-story a.lb-on-map');
+		link.focus();
+		link.click();
+		link.blur();
+		const to = link.getAttribute('href') ?? '';
+		page.go(to);
 		expect(page.doc.activeElement).toBe(page.one(to));
 	});
 
