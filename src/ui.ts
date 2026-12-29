@@ -93,7 +93,7 @@ import {
 	readBuilds,
 	type Build,
 	type BuildState,
-	type LatestBuild
+	type FoldedBuild
 } from './builds.js';
 import {
 	conflictWork,
@@ -237,6 +237,7 @@ import {
 	handBackLine,
 	moveBoxHtml,
 	moveHeadline,
+	conflictLink,
 	nextLines,
 	reasonHtml,
 	trackHtml,
@@ -383,7 +384,8 @@ import {
 } from './ui-logbook-map.js';
 import { featureSummary } from './feature-summary.js';
 import { summaryHtml, ticketsKnown } from './ui-logbook-summary.js';
-import { statusHtml, type StatusParts } from './ui-logbook-status.js';
+import { askedIn, closed, redCheckOf, type PageKnows } from './feature-status.js';
+import { RED_CHECK, statusHtml, type StatusParts } from './ui-logbook-status.js';
 import { tabsHtml, TABS_SCRIPT, type LogbookTab } from './ui-logbook-tabs.js';
 import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
 import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
@@ -2517,7 +2519,8 @@ const goAlone = (cause: Cause | null) => cause === 'passing';
 // What the armed button asks for a Cause held for safety, so the second press answers for the hold itself (Laws of UX: Mental Model); every other Cause asks the plain "Give the Go?"
 const GO_ASKS: Partial<Record<Cause, string>> = {
 	tripwire: 'Tripwires read? Give the Go',
-	secretFound: 'Secret removed? Give the Go'
+	secretFound: 'Secret removed? Give the Go',
+	check: 'Check fixed? Give the Go'
 };
 
 // Give the Go, one look and one behaviour wherever a Feature is drawn: a button that asks on the first press and gives the Go on the second (src/browser/go.ts), as the Fleet's does, with its result beneath it. Where the page cannot give it (it writes nothing to the Tracker, or the Feature may not take it now) it is a link to the Feature on the Tracker that says where it leads; none for a Tracker the page cannot link to.
@@ -3842,13 +3845,33 @@ const trackerOf = (feature: string, links: Links): GoAction => {
 	return url === null || links.tracker === null ? {} : { tracker: { url, name: links.tracker } };
 };
 
-// The Board's Waiting on you card of a Feature, when it has one
-function waitingCardOf(
-	feature: string,
-	view: FactoryView,
-	tracker?: TrackerLists
-): WaitingCard | undefined {
-	return features(view, listsOf(view, tracker, false)).waiting.find((c) => c.id === feature);
+// Where the Board has a Feature that waits on somebody, for the status box of one with no Build recorded here
+function standsOf(feature: string, all: Features): PageKnows['stands'] {
+	const its = (c: FeatureCard) => c.id === feature;
+	const waits = all.waiting.find(its) ?? all.pull.find(its)?.back;
+	// the headline says that it waits, so its Signal is left out before the reason a hand-back gave
+	const said =
+		waits === undefined
+			? ''
+			: (waits.answer?.stranded === undefined && waits.handBack !== undefined
+					? waits.handBack.why
+					: waitingSaid(waits, ': ')
+				).replace(/[\s.]+$/, '');
+	if (waits !== undefined)
+		return {
+			at: 'waiting',
+			why: closed(said.charAt(0).toUpperCase() + said.slice(1)),
+			cause: cardCause(waits)
+		};
+	const queued = all.queue?.find(its);
+	if (queued !== undefined) return { at: 'queue', place: queued.place };
+	return all.shelf?.some(its) === true ? { at: 'shelf' } : undefined;
+}
+
+// Whether no run is on, so a Go waits until the person starts Nightjar
+function haltedOf(view: FactoryView): 'off' | 'stopped' | undefined {
+	const state = runState(view);
+	return state === 'off' || state === 'stopped' ? state : undefined;
 }
 
 // The label of a waiting Feature: a button that opens the steps to unblock it, when the page knows them
@@ -6208,7 +6231,9 @@ function logbookDecision(
 	// the number of the Build this decision opens, which the Fleet's row links to
 	build?: number,
 	// where the Build this decision ended, a Failed or Handed back one, went wrong
-	ended?: EndedIn
+	ended?: EndedIn,
+	// the red check the status box's button opens
+	red = false
 ): Html {
 	const said = decisionText(entry, links.signals);
 	// a Ticket's title is a person's text, so a backtick in it stays a backtick
@@ -6231,7 +6256,11 @@ function logbookDecision(
 		);
 	}
 	// a link to a Build brings the focus here, from the Details tab's list of Builds too
-	const anchor = build === undefined ? html`` : html` id="${buildAnchor(build)}" tabindex="-1"`;
+	const anchor = red
+		? html` id="${RED_CHECK}" tabindex="-1"`
+		: build === undefined
+			? html``
+			: html` id="${buildAnchor(build)}" tabindex="-1"`;
 	const failed = partStandingOf(entry)?.state === 'failed' ? ' failed' : '';
 	const where =
 		ended === undefined
@@ -6257,17 +6286,19 @@ function buildingNow(view: FactoryView, feature: string, from?: View): Html {
 // The Fleet's Give the Go on the Feature's own page, whose second press asks, where a Go now would miss what comes before it, whether that is done
 function goButton(
 	feature: string,
-	last: LatestBuild | undefined,
+	last: FoldedBuild | undefined,
 	sent: ReadonlyMap<string, SentReply>,
 	read: OpenFact | undefined
 ): Html | '' {
 	// a Go before the person's reply only raises their issue again
-	const unanswered = last?.handed?.open?.some(
-		(i) =>
-			i.fix === 'person' &&
-			(i.question === undefined ||
-				(!sent.has(i.question) && read?.picked?.includes(i.question) !== true))
-	);
+	const unanswered =
+		(last?.handed !== undefined && last.handed.open === undefined && askedIn(last) > 0) ||
+		last?.handed?.open?.some(
+			(i) =>
+				i.fix === 'person' &&
+				(i.question === undefined ||
+					(!sent.has(i.question) && read?.picked?.includes(i.question) !== true))
+		);
 	// a Tripwire has its two calls on this page, so its Go asks nothing more
 	const [step, ...more] = last?.handBackSteps ?? [];
 	const held =
@@ -6321,6 +6352,9 @@ export function logbookMain(
 			(entry, i) => [entry, i + 1]
 		)
 	);
+	const doing = liveBuild(view, book.feature);
+	const folded = buildsIn(book, doing === null ? null : aliveOf(doing));
+	const red = redCheckOf(folded.at(-1));
 	// only the Entries tab holds the anchors, as a part's entries show the same decisions again
 	const itemHtml = (item: LogbookView['items'][number], key: string, anchored = false) => {
 		if (item.kind === 'session')
@@ -6331,11 +6365,11 @@ export function logbookMain(
 			key,
 			links,
 			anchored ? opens.get(item.entry) : undefined,
-			book.ends?.get(item.entry)
+			book.ends?.get(item.entry),
+			anchored && item.entry === red
 		);
 	};
 	const items = joinHtml(book.items.map((item, i) => itemHtml(item, html`i${i}`, true)));
-	const doing = liveBuild(view, book.feature);
 	const live = buildingNow(view, book.feature, links.from);
 	let note = html``;
 	if (book.items.length === 0 && live === '') {
@@ -6354,7 +6388,6 @@ export function logbookMain(
 			: html``;
 	const list = joinHtml([items, live]);
 	const parts = partsOf(book, doing, fixRounds);
-	const folded = buildsIn(book, doing === null ? null : aliveOf(doing));
 	const conflicts = conflictWork(latestPullBuilds(folded)) ?? undefined;
 	// the failed checks are those of the pull request the drawer lists them for, which another machine may have opened since the Logbook's
 	const stands = pullFacts(code, historiesOf(view)).get(book.feature);
@@ -6372,9 +6405,6 @@ export function logbookMain(
 					html`<p class="meta">${countText(sessions, doing !== null, parts.length === 0)}</p>`,
 			conflictWorkLine(conflicts)
 		]);
-	if (parts.length === 0) {
-		return html`${head}${lost}${note}${failing}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`;
-	}
 	const entries: EntriesHtml = (part, key) =>
 		joinHtml(part.map(({ item, at }) => itemHtml(item, `${key}-${String(at)}`)));
 	// the open pull request the Feature's latest Build opened, as the Code host's last read has it
@@ -6415,7 +6445,9 @@ export function logbookMain(
 		handedForConflict(latest) &&
 		mergesSince(read, code, latest.endedAt);
 	const last = folded.at(-1);
-	const card = waitingCardOf(book.feature, view, tracker);
+	const placed = features(view, listsOf(view, tracker, false), code);
+	const card = placed.waiting.find((c) => c.id === book.feature);
+	const boardHas = standsOf(book.feature, placed);
 	const { tracker: onIt } = trackerOf(book.feature, links);
 	const go: GoAction =
 		actions === undefined
@@ -6474,10 +6506,13 @@ export function logbookMain(
 				: go.button !== undefined && go.button !== ''
 					? 'offered'
 					: // the Fleet offers no Go, yet the Board says the Feature waits for one
-						onIt !== undefined && (actions === undefined || card !== undefined)
+						onIt !== undefined &&
+						  (actions === undefined || card !== undefined || boardHas?.at === 'shelf')
 						? 'elsewhere'
 						: undefined,
 			watching: go.watching,
+			halted: links.otherRun === true ? undefined : haltedOf(view),
+			stands: boardHas,
 			asks: asks !== undefined,
 			settled: settledOf(go),
 			pull:
@@ -6509,6 +6544,12 @@ export function logbookMain(
 					go: go.button ?? '',
 					tracker: onIt,
 					asks,
+					start: startIt(),
+					...(status.workOn === undefined
+						? {}
+						: {
+								work: html`The work it stopped is on ${copyable(status.workOn, `Copy the branch ${status.workOn}`)}`
+							}),
 					...(status.folds === undefined
 						? {}
 						: {
@@ -6531,9 +6572,17 @@ export function logbookMain(
 						label: 'To settle',
 						// what is left may need no answer, as a note to read, and then there is no number
 						...(status.answers === 0 ? {} : { count: status.answers }),
-						body: settleHtml(last, go, draftRead)
+						body: settleHtml(
+							last,
+							go,
+							draftRead,
+							status.thenConflict === true ? conflictLink(last.pullUrl ?? undefined) : null
+						)
 					}
 				];
+	if (parts.length === 0) {
+		return html`${head}${lost}${box}${note}${failing}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`;
+	}
 	const mapped = withMerge(parts, merged);
 	return joinHtml([
 		head,
@@ -7080,7 +7129,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		const repo = repos.find((r) => r.root === at);
 		const latest =
 			repo === undefined ? undefined : newestBuilds(repo.builds).find((b) => b.feature === feature);
-		if (repo === undefined || latest === undefined) return [];
+		// one never built here is on no line of the Fleet, so it is offered the Go as its card on the Board is
+		if (repo === undefined || latest === undefined)
+			return goOffers(repos, goes)(feature) ? ['giveGo'] : [];
 		return buildActions(feature, latest.nth, repo, repos, goes).filter((a) => a === 'giveGo');
 	};
 	// whether the Feature carries the Go, as the Fleet's last read of the Tracker says
@@ -7118,7 +7169,12 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		from: View | null,
 		root: string,
 		code: PullsView | undefined
-	): Links => ({ ...fromView(links, from), fixesConflict: conflictsTaken(root, code) });
+	): Links => ({
+		...fromView(links, from),
+		fixesConflict: conflictsTaken(root, code),
+		// a run writes how it stands in the Home repo alone
+		...(root === o.root ? {} : { otherRun: true })
+	});
 	const logbookNow = (feature: string, from: View | null) =>
 		logbookMain(
 			readLogbook(o.root, feature),

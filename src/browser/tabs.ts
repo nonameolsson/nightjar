@@ -58,12 +58,15 @@ function tabFollow() {
 	const tab = tabButtons().find((t) => t.getAttribute('aria-controls') === panel?.id);
 	if (!named || !tab) return;
 	const from = document.activeElement;
+	const toRed = id === 'red-check';
 	const inMap = tab.dataset.tab === 'map';
 	tabShow(tab.dataset.tab ?? null);
 	if (inMap) mapReveal();
+	// the red check the status box leads to shows its output at once
+	if (toRed) named.querySelector('details')?.setAttribute('open', '');
 	named.scrollIntoView({ block: inMap ? 'nearest' : 'start' });
-	// a link followed out of the tab it was in takes the focus along, as it would be left on nothing
-	if (!from?.closest('[role="tabpanel"][hidden]')) return;
+	// a link followed out of the tab it was in takes the focus along, as it would be left on nothing, and so does the status box's to the red check
+	if (!toRed && !from?.closest('[role="tabpanel"][hidden]')) return;
 	// a part's detail on the map takes no focus of its own
 	if (named.tabIndex < 0) named.tabIndex = -1;
 	named.focus({ preventScroll: true });

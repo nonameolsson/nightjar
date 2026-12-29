@@ -327,6 +327,20 @@ describe('the tabs’ script', () => {
 		expect(page.parts()).toEqual(['review-2-round-1']);
 	});
 
+	it('opens the red check the status box leads to, its output shown and the focus on it', () => {
+		note(20, { kind: 'buildStarted', by: 'go', branch: 'factory/9-tabs', workflow: null });
+		note(21, { kind: 'checkRed', report: 'lint failed again', round: 1, rounds: 3, ticket: '1' });
+		note(22, { kind: 'handed', to: 'human', why: 'the check failed', cause: 'check' });
+		const page = open();
+		page.one('.lb-standing a[href="#red-check"]').focus();
+		page.go('#red-check');
+		expect(page.open()).toEqual(on('entries'));
+		const red = page.one('#red-check');
+		expect(red.querySelector('details')?.hasAttribute('open')).toBe(true);
+		expect(red.textContent).toContain('lint failed again');
+		expect(page.doc.activeElement).toBe(red);
+	});
+
 	it('takes a row of the Summary to its part on the Map, open, with the focus on it', () => {
 		const page = open();
 		const link = page.one('#lb-summary .lb-story a.lb-on-map');

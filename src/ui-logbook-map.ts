@@ -1208,17 +1208,20 @@ export function settleHtml(
 	// the Give the Go button and the place its result shows, of a page that can write; left out, the choice is only words
 	go: GoAction = {},
 	// the draft pull request as the Code host read it live: its head commit; null where the page has no read of it
-	draft: DraftRead | null = null
+	draft: DraftRead | null = null,
+	// where a merge conflict of the person's is resolved, which comes after the steps and before the Go
+	conflict: { readonly href: string; readonly words: string } | null = null
 ): Html {
 	const handed = latest.handed ?? null;
+	const clash = conflict === null ? html`` : conflictSection(conflict);
 	const steps = latest.handBackSteps ?? [];
 	const loneTripwire =
 		steps.length === 1 && steps[0] !== undefined && stepFiles(steps[0]).length > 0;
 	const open = handed?.open ?? [];
 	const body =
 		steps.length > 1 || loneTripwire
-			? stepsHtml(steps, latest.pullUrl, handed, go, draft)
-			: questionsHtml(open, latest.pullUrl, go, handed);
+			? stepsHtml(steps, latest.pullUrl, handed, go, draft, clash)
+			: questionsHtml(open, latest.pullUrl, go, handed, clash);
 	return html`<div class="lb-settle lb-is-handed">${body}</div>`;
 }
 
@@ -1248,7 +1251,8 @@ function stepsHtml(
 	pullUrl: string | null,
 	handed: HandedReview | null,
 	go: GoAction,
-	draft: DraftRead | null
+	draft: DraftRead | null,
+	clash: Html
 ): Html {
 	const open = handed?.open ?? [];
 	const states = steps.map((s) => stepState(s, open, go));
@@ -1259,7 +1263,7 @@ function stepsHtml(
 		const standing = state === 'todo' ? causeWords(s.cause).label : STEP_STANDING[state];
 		return html`<li data-step="${state}" data-cause="${s.cause}"><details name="lb-hsteps" data-key="${escape(`lb-hstep-${String(i + 1)}`)}"${i === first ? html` open` : html``}><summary><span class="lb-ix" aria-hidden="true"><span>${i + 1}</span>${CHECK_SVG}</span><span class="lb-q">${withCode(stepName(s, open))}</span><span class="lb-st">${escape(standing)}</span></summary><div class="lb-row">${body}</div></details></li>`;
 	});
-	return html`<ol class="lb-list lb-hsteps" aria-label="Your steps, in order">${joinHtml(rows)}</ol>${goAfterSteps(steps, open, go)}`;
+	return html`<ol class="lb-list lb-hsteps" aria-label="Your steps, in order">${joinHtml(rows)}</ol>${clash}${goAfterSteps(steps, open, go)}`;
 }
 
 // Where a step is acted on, as its row opens to: a Review's Open issues for the person, each with its Choices and where to reply, and whether the branch moved since; each file a Tripwire guards, linked to its change on the pull request; else what its Cause asks.
@@ -1359,6 +1363,12 @@ const goName = ({ button = '', tracker }: GoAction): Html =>
 const goSection = (name: Html, line: string, result: Html | '' = ''): Html =>
 	html`<section class="lb-move" aria-labelledby="lb-move"><h3 class="lb-label" id="lb-move">Then the Go</h3><ul class="lb-steps" aria-label="Then the Go"><li><span class="lb-step">${name}</span><span class="lb-line">${withCode(line)}</span></li></ul>${result}</section>`;
 
+// The person's merge conflict, before the Go: where it is resolved, in the words of the status box
+function conflictSection(to: { readonly href: string; readonly words: string }): Html {
+	const name = html`<a class="ext lb-to" href="${escape(to.href)}" target="_blank" rel="noopener noreferrer" data-place="pull">${escape(to.words)}<span class="sr"> (opens in a new tab)</span></a>`;
+	return html`<section class="lb-move" aria-labelledby="lb-conflict"><h3 class="lb-label" id="lb-conflict">Then the conflict</h3><ul class="lb-steps" aria-label="Then the conflict"><li><span class="lb-step">${name}</span><span class="lb-line">The draft conflicts with its base branch, and Nightjar leaves that to you.</span></li></ul></section>`;
+}
+
 // The pull request of the Feature merged, as the Code host's read says (the Board's Merged Standing)
 export interface MergedPull {
 	readonly url: string;
@@ -1371,7 +1381,8 @@ function questionsHtml(
 	open: readonly OpenIssue[],
 	pullUrl: string | null,
 	go: GoAction,
-	handed: HandedReview | null
+	handed: HandedReview | null,
+	clash: Html
 ): Html {
 	const person = open.filter((i) => i.fix === 'person');
 	const forms = go.post === undefined ? [] : person.filter(postable);
@@ -1397,7 +1408,7 @@ function questionsHtml(
 		go.watching === true && atFeedbackLimit(handed?.feedback)
 			? ` Its pull request has had its ${String(handed?.feedback?.limit ?? 0)} automatic Feedback rounds, so your picks start none by themselves.`
 			: '';
-	return html`${issuesHtml(person, pullUrl, go)}${note}${free ? goSection(html`<span class="lb-after">${goName(go)}</span>`, `${GO_AFTER_REPLY}${limited}`, go.result) : ''}`;
+	return html`${issuesHtml(person, pullUrl, go)}${note}${clash}${free ? goSection(html`<span class="lb-after">${goName(go)}</span>`, `${GO_AFTER_REPLY}${limited}`, go.result) : ''}`;
 }
 
 // What the status box of a hand-back for its Review folds under its move: the Open issues a Session can fix, and the other ways to finish it, where the person has any left. Where a merge conflict of the person's comes before the Go, the Go is one of those ways.
