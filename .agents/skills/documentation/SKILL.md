@@ -27,7 +27,7 @@ To audit or restructure the docs site as a whole (which pages exist, where each 
 
 - **Open each section with what the reader does or gets**, in one short sentence. Rules and exceptions come after, if at all.
 - **One idea per sentence. Aim for 20 words; split anything over 30.** A sentence with a semicolon, two colons or more than one "unless", "except" or "when" is two or three sentences.
-- **Paragraphs of at most four sentences. List items of at most two.** A list item that needs a paragraph is a section.
+- **Paragraphs of at most four sentences. List items of at most two, after the bold sentence that names one.** A list item that needs a paragraph is a section.
 - **Say "you", use verbs, and name the thing.** "Comment on the draft, then give the Go again", not "Feedback on that draft pull request is answered in a Feedback round".
 - **Show before you explain.** A command, its output or a picture first, then one line on what it means.
 - **Leave out what the reader cannot act on.** Internal field names, how Nightjar counts a resumed Session's cost, what a ledger written by an older version holds: link to Reference, a Troubleshooting entry or the ADR instead.
@@ -92,7 +92,7 @@ The rest (failed checks, the side branch, the trailers) goes in Reference or Tro
 ## Check before you finish
 
 1. Read only the headings and each section's first sentence. Do they tell the reader what the page does?
-2. No sentence is over 35 words, and few are over 25. `scripts/long-sentences.spec.ts` fails a page with more than `docs/long-sentences.json` counts for it. After you shorten a page, run `npm run sentences` to lower its count.
+2. No sentence is over 35 words, and few are over 25. `scripts/long-sentences.spec.ts` fails a page with more than `docs/long-sentences.json` counts for it. `scripts/long-blocks.spec.ts` does the same for paragraphs and list items over their limit, with `docs/long-blocks.json`. After you shorten a page, run `npm run sentences` to lower its counts.
 3. `npm run site` builds, and `npx vitest run scripts/` passes (links, pictures, the default values the guide quotes).
 4. Grep the docs for the old name or behaviour and update every hit (`CLAUDE.md`, "Keeping docs current").
 5. Read the page once as the colleague in [Plain language](#plain-language). Every term is explained or linked at its first use, and no sentence needs a second read.
