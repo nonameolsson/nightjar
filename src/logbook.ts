@@ -46,6 +46,8 @@ const OwedNote = z.object({
 	state: z.enum(NOTE_STATES).optional(),
 	until: z.string().optional(),
 	sentence: z.string(),
+	shown: z.string().optional(),
+	mergedAt: z.string().optional(),
 	tickets: z
 		.array(
 			z.object({
@@ -63,7 +65,6 @@ const OwedNote = z.object({
 	// the commit the note names (`StatusNote.commit`)
 	commit: z.string().optional(),
 	cause: CauseField,
-	faults: z.array(z.string()).readonly().optional(),
 	// the Hand-back steps the note lists (`NoteStep`)
 	steps: z
 		.array(
@@ -71,6 +72,7 @@ const OwedNote = z.object({
 				cause: z.enum(CAUSES),
 				title: z.string(),
 				why: z.string(),
+				said: z.string().optional(),
 				act: z.string(),
 				read: z.array(z.object({ text: z.string(), url: z.string() })).readonly()
 			})

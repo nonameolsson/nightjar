@@ -8,6 +8,7 @@ import {
 	type SignalNames
 } from '../signals.js';
 import { unfoldedDetails } from '../hand-back.js';
+import { unfoldedEarlier } from '../status-note.js';
 import { rankOrder } from '../ticket-making.js';
 import type {
 	Account,
@@ -665,7 +666,9 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 	}
 
 	// The note is found among the first page of comments, as `comments` reads them, by the signed-in person's identity id; an edit goes through the comment update call.
-	async statusNote(id: ItemId, body: string): Promise<void> {
+	async statusNote(id: ItemId, note: string): Promise<void> {
+		// a work item's comment folds nothing
+		const body = unfoldedEarlier(note);
 		const n = String(workItem(id));
 		const got = await this.api.parse(
 			`read the comments on work item ${n}`,

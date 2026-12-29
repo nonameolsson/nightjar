@@ -39,8 +39,18 @@ import {
 	redCheckWords,
 	setupWords,
 	strandedWords,
-	unfoldedDetails
+	questionsNote,
+	ticketsWords,
+	unfoldedDetails,
+	type TicketsFacts
 } from './hand-back.js';
+import {
+	CLAIMED,
+	contractWhy,
+	UNCHANGED,
+	type HandedKind,
+	type LeftTicket
+} from './handed-tickets.js';
 import type { ContractGap } from './ticket-contract.js';
 import type { Waiting } from './plan.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
@@ -90,15 +100,46 @@ const review = (
 const stopped = (over: Partial<StopFacts> = {}): StopFacts => ({
 	red: null,
 	check: { command: 'npm run check', branch: 'factory/1' },
-	repeated: false,
 	waiting: [],
-	contract: [],
-	loneContract: false,
-	blockers: [],
+	handed: [],
+	waits: [],
 	name: (id) => `#${id}`,
 	...over
 });
 const waits = (id: string, why: string): Waiting => ({ id, title: 'A Ticket', why });
+
+// what each kind of hand-back records in the Logbook
+const REASONS: Readonly<Record<HandedKind, string>> = {
+	budget: 'it ran past 60 minutes',
+	passing: 'the service was overloaded',
+	lasting: 'the login is rejected',
+	unchanged: UNCHANGED,
+	claimed: CLAIMED,
+	contract: contractWhy(['It has no list.']),
+	question: 'it asked 2 questions, round 1',
+	unclear: 'still unclear after 2 question rounds, so a person builds it'
+};
+const KINDS = Object.keys(REASONS).filter((k): k is HandedKind => Object.hasOwn(REASONS, k));
+const handedFor = (id: string, kind: HandedKind, over: Partial<LeftTicket> = {}): LeftTicket => ({
+	id,
+	kind,
+	why: REASONS[kind],
+	cause: 'unknown',
+	branch: `factory/1-attempt-${id}`,
+	...(kind === 'question' || kind === 'unclear' ? { link: `${PULL.url}#${id}` } : {}),
+	...(kind === 'contract' ? { gaps: [{ kind: 'criteria' }] } : {}),
+	...over
+});
+// a run that built 3 Tickets and handed `handed` back
+const handedBack = (handed: readonly LeftTicket[], lone = false): TicketsFacts => ({
+	...stopped({
+		handed,
+		waiting: handed.map((h) => waits(h.id, h.kind === 'unclear' ? 'needs a person' : 'needs info'))
+	}),
+	tickets: lone ? { built: 0, total: 1 } : { built: 3, total: 3 + handed.length },
+	lone,
+	signals: DEFAULT_SIGNAL_NAMES
+});
 
 const QUESTIONS = { issues: [QUESTION, QUESTION], end: { kind: 'person' } } as const;
 const GUARDED: HandBackStep = {
@@ -183,6 +224,8 @@ const BLOCKING_STATES: readonly BlockedTicket['state'][] = [
 	'no-feature',
 	null
 ];
+
+const handedStop = (handed: readonly LeftTicket[]) => stopped(handedBack(handed));
 
 // Feature #1's Tickets waiting on #11, a Ticket of Feature #10 with pull request #7
 const blockedOn = (waits: readonly Partial<BlockedTicket>[]): BlockedFacts => ({
@@ -317,7 +360,59 @@ const STOPS: readonly {
 	{
 		stop: 'several steps: Tickets that keep failing',
 		cause: 'tripwire',
-		words: several(['tripwire', 'machine'], stopped({ repeated: true }))
+		words: several(
+			['tripwire', 'machine'],
+			handedStop(['2', '3', '4'].map((id) => handedFor(id, 'lasting')))
+		)
+	},
+	...[false, true].flatMap((lone) =>
+		KINDS.map((kind) => ({
+			stop: `${lone ? 'a Lone issue' : 'a Ticket'} handed back: ${kind}`,
+			cause: 'unknown' as const,
+			words: ticketsWords(handedBack([handedFor('4', kind)], lone))
+		}))
+	),
+	...KINDS.map((kind) => ({
+		stop: `two Tickets handed back: ${kind}`,
+		cause: 'unknown' as const,
+		words: ticketsWords(handedBack([handedFor('4', kind), handedFor('5', kind)]))
+	})),
+	{
+		stop: 'Tickets handed back for three reasons',
+		cause: 'question',
+		words: ticketsWords(
+			handedBack([handedFor('4', 'budget'), handedFor('5', 'question'), handedFor('6', 'lasting')])
+		)
+	},
+	{
+		stop: 'a Ticket that waits on the person with no record of why',
+		cause: 'question',
+		words: ticketsWords({ ...handedBack([]), waiting: [waits('4', 'needs info')] })
+	},
+	{
+		stop: 'a Ticket not marked ready',
+		cause: 'question',
+		words: ticketsWords({ ...handedBack([]), waiting: [waits('4', 'not marked ready')] })
+	},
+	{
+		stop: 'Tickets the run did not reach',
+		cause: 'question',
+		words: ticketsWords({ ...handedBack([]), waiting: [waits('4', 'not reached')] })
+	},
+	{ stop: 'no Ticket left', cause: 'question', words: ticketsWords(handedBack([])) },
+	{
+		stop: 'a Ticket that waits on a Blocking Feature',
+		cause: 'question',
+		words: ticketsWords({
+			...handedBack([]),
+			waiting: [{ ...waits('4', 'blocked by'), blocker: '11', outside: true }],
+			waits: blockedOn([{ state: 'draft' }]).waits
+		})
+	},
+	{
+		stop: 'an interrupted run that handed a Ticket back',
+		cause: 'stranded',
+		words: strandedWords(handedBack([handedFor('4', 'budget')]))
 	},
 	{
 		stop: 'several steps: Tickets left for a person, for every reason',
@@ -330,15 +425,9 @@ const STOPS: readonly {
 					waits('3', 'needs a person'),
 					waits('4', 'not marked ready')
 				],
-				contract: ['2'],
-				blockers: [{ id: '10', feature: true }]
+				handed: [handedFor('2', 'contract'), handedFor('3', 'question')]
 			})
 		)
-	},
-	{
-		stop: 'several steps: a Lone issue that fails the Ticket contract',
-		cause: 'tripwire',
-		words: several(['tripwire', 'contract'], stopped({ loneContract: true }))
 	},
 	{
 		stop: 'a Lone issue with no acceptance criteria',
@@ -502,14 +591,11 @@ const STOPS: readonly {
 		words: redCheckWords({
 			...built(4, { tickets: { built: 3, total: 4 } }),
 			stop: {
-				red: { broken, failing },
-				check: { command: 'npm run check', branch: 'factory/1-a' },
-				repeated: false,
-				waiting: [{ id: '5', title: 'Ours', why: asks ? 'needs info' : 'not reached' }],
-				contract: [],
-				loneContract: false,
-				blockers: [],
-				name: named
+				...stopped({
+					waiting: [waits('5', asks ? 'needs info' : 'not reached')],
+					handed: asks ? [handedFor('5', 'budget')] : []
+				}),
+				red: { broken, failing }
 			},
 			ticket: '#4',
 			rounds,
@@ -554,14 +640,12 @@ const STOPS: readonly {
 			output: 'df: /work 100%'
 		})
 	})),
-	...[true, false].flatMap((clean) =>
-		[built(4), built(4, { tickets: { built: 0, total: 0 } }), built(1, { lone: true })].map(
-			(facts) => ({
-				stop: `a Stranded Feature, ${String(facts.tickets.total)} Tickets${facts.lone ? ', Lone' : ''}${clean ? '' : ', with a Ticket handed back'}`,
-				cause: 'stranded' as const,
-				words: strandedWords({ ...facts, clean })
-			})
-		)
+	...[built(4), built(4, { tickets: { built: 0, total: 0 } }), built(1, { lone: true })].map(
+		(facts) => ({
+			stop: `a Stranded Feature, ${String(facts.tickets.total)} Tickets${facts.lone ? ', Lone' : ''}`,
+			cause: 'stranded' as const,
+			words: strandedWords({ ...stopped(), ...facts })
+		})
 	)
 ];
 
@@ -580,7 +664,7 @@ const usesTerm = (text: string, term: string) =>
 
 // how a headline that is a move opens; a new stop may add its verb
 const MOVES =
-	/^(Add|Answer|Change|Choose|Close|Decide|Do|Finish|Fix|Get|Make|Merge|Read|Remove|Reply|Resolve|Restart|Say|See|Settle|Split|Start|Wait)\b/;
+	/^(Add|Answer|Change|Choose|Close|Decide|Do|Finish|Fix|Get|Let|Make|Merge|Read|Remove|Reply|Resolve|Restart|Say|See|Settle|Split|Start|Wait)\b/;
 
 // the approved wording's, where the words are plain English and not the term
 const PLAIN_PHRASES = ['Build it yourself', 'has already done'];
@@ -727,6 +811,65 @@ describe('handBackCommentText', () => {
 	});
 });
 
+describe('ticketsWords', () => {
+	it('names the Ticket, why, the other Tickets, its attempt branch, and each swap with what it leads to', () => {
+		const words = ticketsWords(handedBack([handedFor('4', 'budget')]));
+		expect(words).toEqual({
+			move: 'Make Ticket #4 smaller, or let Nightjar try again',
+			why: 'Nightjar worked on it for 60 minutes, its time limit, and did not finish. The other 3 Tickets are built. The unfinished work is saved on the local branch `factory/1-attempt-4`.',
+			kind: 'steps',
+			lines: [
+				'Split the Ticket or make it clearer. Skip this if you only want another try.',
+				'On #4, swap the label `needs-info` for `ready-for-agent`.',
+				'Here, swap the label `needs-info` for `factory-go`. Nightjar then continues from the branch.'
+			]
+		});
+	});
+
+	it('names Tickets that failed for one reason together, with the reason once', () => {
+		const words = ticketsWords(
+			handedBack([handedFor('4', 'lasting'), handedFor('5', 'lasting'), handedFor('6', 'lasting')])
+		);
+		expect(words.move).toBe('Fix what stopped Tickets #4, #5 and #6');
+		const comment = handBackCommentText({ words }, 'machine');
+		expect(comment.split('the login is rejected')).toHaveLength(2);
+		expect(comment).toContain('On each of #4, #5 and #6, swap the label');
+	});
+
+	it('lists one thing for each reason, and links the Ticket its questions are on', () => {
+		const words = ticketsWords(handedBack([handedFor('4', 'budget'), handedFor('5', 'question')]));
+		expect(words.move).toBe('Do 2 things before Nightjar can go on');
+		expect(words.lines.slice(0, 2)).toEqual([
+			'Make Ticket #4 smaller or clearer, as Nightjar reached its time limit on it. Saved work: `factory/1-attempt-4`.',
+			`Answer the questions on Ticket [#5](${PULL.url}#5). Saved work: \`factory/1-attempt-5\`.`
+		]);
+	});
+
+	it('asks a Lone issue for one swap, as it is its own Ticket', () => {
+		const words = ticketsWords(handedBack([handedFor('1', 'budget')], true));
+		expect(words.move).toBe('Make this issue smaller, or let Nightjar try again');
+		expect(words.lines.at(-1)).toMatch(/^Swap the label `needs-info` for `factory-go`\./);
+		expect(words.lines.join(' ')).not.toContain('ready-for-agent');
+	});
+
+	it('names what an interrupted run handed back before it ended', () => {
+		const words = strandedWords(handedBack([handedFor('4', 'budget')]));
+		expect(words.move).toContain('Ticket #4');
+		expect(words.why).toMatch(/^Nightjar was interrupted during the build\. .*60 minutes/);
+	});
+});
+
+describe('questionsNote', () => {
+	it('links one Ticket’s whole sentence, and each Ticket of several by its number', () => {
+		const one = questionsNote(handedBack([handedFor('4', 'question')]));
+		expect(one).toBe(`[answer 2 questions about Ticket #4](${PULL.url}#4)`);
+		const two = questionsNote(handedBack([handedFor('4', 'question'), handedFor('5', 'question')]));
+		expect(two).toBe(
+			`answer the questions about Tickets [#4](${PULL.url}#4) and [#5](${PULL.url}#5)`
+		);
+	});
+});
+
 describe('isOption', () => {
 	it('tells an option from a step', () => {
 		expect(isOption(`**Keep it:** review and merge ${LINK}.`)).toBe(true);
@@ -867,13 +1010,13 @@ describe('severalWords', () => {
 				'needsInfo'
 			).lines[0];
 		expect(line([waits('2', 'needs info')])).toBe(
-			'**Do what the comment on Ticket #2 asks.** Then swap the label `needs-info` there for `ready-for-agent`.'
+			'**Do what the last comment on Ticket #2 asks.** On #2, swap the label `needs-info` for `ready-for-agent`.'
 		);
 		expect(line([waits('2', 'needs info'), waits('3', 'needs a person')])).toBe(
-			'**Do what the comments on Tickets #2 and #3 ask.** Then swap the label `needs-info` or `ready-for-human` there for `ready-for-agent`.'
+			'**Do what the last comment on Tickets #2 and #3 asks.** On each of #2 and #3, swap the label `needs-info` or `ready-for-human` for `ready-for-agent`.'
 		);
 		expect(line([waits('4', 'not marked ready')])).toBe(
-			'**Add `ready-for-agent` to Ticket #4, or take it out of the Feature.**'
+			'**Add the label `ready-for-agent` to Ticket #4, or take it out of the Feature.**'
 		);
 		expect(line([waits('5', 'not reached')])).toBe(
 			'**Nothing to do for Ticket #5.** Nightjar builds it once you restart.'

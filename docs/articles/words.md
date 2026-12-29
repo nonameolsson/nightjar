@@ -43,7 +43,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 
 ## Why a build stopped: the Cause
 
-- **Cause**: why Nightjar handed a Feature back to you, such as a red check or a Tripwire. The Status note names it, with what to do next. See [Why a build stopped: the Cause](learn/the-cause.md).
+- **Cause**: why Nightjar handed a Feature back to you, such as a red check or a Tripwire. The page names it, with what to do next. See [Why a build stopped: the Cause](learn/the-cause.md).
 - **Stranded**: a Feature whose run ended without a word, so it still looks like it is being built. The next run hands it back to you. See [Why a build stopped: the Cause](learn/the-cause.md#stranded-a-run-that-ended-without-a-word).
 - **already done**: a Ticket that an earlier Ticket of the Feature already built, so it adds a commit with no change in it once the check is green. See [Why a build stopped: the Cause](learn/the-cause.md#already-done-a-ticket-an-earlier-one-built).
 

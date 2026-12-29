@@ -14,15 +14,13 @@ Every hand-back records its **Cause**: why the Feature or Ticket now waits on yo
 
 Nightjar picks the Cause where it hands back, from what it knows there. It never guesses it later from the reason's words. So one kind of stop always reads as one Cause.
 
-The [Status note](one-build.md#the-status-note-where-it-stands) names it under its headline. Here is #42's, after its setup failed:
+The [Status note](one-build.md#the-status-note-where-it-stands) keeps it in a hidden line, and shows your move instead. Here is #42's, after its setup failed:
 
 ```text
-**Waiting on you**: Nightjar built nothing: the setup command `npm ci` failed.
-
-**Cause**: Machine problem
+**Waiting on you:** fix `npm ci` on the machine that runs Nightjar
 ```
 
-The comment that reaches you [opens with your move](signals-and-the-go.md#when-the-draft-waits-on-you), such as **Fix `npm ci` on the machine that runs Nightjar**. It then says why, and what to do. A few hand-backs, such as a Ticket whose Session failed, still lead with the reason and the [Next step](signals-and-the-go.md#the-next-step).
+The comment that reaches you [opens with the same move](signals-and-the-go.md#when-the-draft-waits-on-you). It then says why, and what to do.
 
 ## Five families: what kind of move
 

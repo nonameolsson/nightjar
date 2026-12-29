@@ -25,7 +25,6 @@ import { copyCommand } from './session-copy.js';
 import type { SessionWhere } from './session-where.js';
 import { folderFor, worktreesFor } from './worktree.js';
 import { nextOf, ticketQuestionWords } from './hand-back.js';
-import { featureAfterRunStep } from './next-step.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { styleOf } from './fakes/page-style.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
@@ -1873,9 +1872,10 @@ describe('nightjar ui board', () => {
 			feature: '3',
 			ticket: null,
 			why: '1 Ticket waits',
-			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
-				waiting: [{ id: '8', title: 'Facets', why: 'needs info' }]
-			})
+			next: [
+				'Answer the questions on Ticket #8.',
+				'Here, swap the label `needs-info` for `factory-go`. Nightjar then continues from the branch.'
+			]
 		});
 		for (let t = 1; t <= 10; t++)
 			file.happened({ kind: 'built', feature: '9', ticket: String(100 + t) });

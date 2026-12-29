@@ -137,7 +137,7 @@ describe('faultAsk', () => {
 		]);
 		// the Status note keeps its sentence, and the Next step is the comment's lines
 		expect(ask().sentence).toBe('Nightjar stopped on a fault in the Review: the disk is full.');
-		expect(ask().next).toEqual(ask().words.lines);
+		expect(ask()).not.toHaveProperty('next');
 	});
 
 	it('says nothing is wrong with the Feature for a passing fault, and that a restart is enough', () => {

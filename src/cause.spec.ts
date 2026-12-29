@@ -12,7 +12,6 @@ import {
 	stepsOf
 } from './cause.js';
 import * as run from './run.js';
-import { causeText } from './status-note.js';
 
 describe('the Article of a Cause', () => {
 	it('is a docs Article for every Cause, which the footer of its comment links', () => {
@@ -86,8 +85,6 @@ describe('the Causes', () => {
 			move: "Remove the secret from the branch's history, then give the Go again.",
 			acts: ['go', 'feature']
 		});
-		expect(causeText('tripwire')).toBe('**Cause**: Tripwire');
-		expect(causeText('secretFound')).toBe('**Cause**: Secret found');
 	});
 
 	it('words a Ticket that fails the Ticket contract as Ticket to fix, in the Answer or decide family, with Open on the Tracker as its act', () => {
@@ -98,7 +95,7 @@ describe('the Causes', () => {
 		});
 		expect(CAUSE_FAMILIES.find((f) => f.family === 'decide')?.causes).toContain('contract');
 		expect(CAUSES).toContain('contract');
-		expect(causeText('contract')).toBe('**Cause**: Ticket to fix');
+		expect(causeWords('contract').label).toBe('Ticket to fix');
 		expect(causeOf('contract')).toBe('contract');
 		// Out of reach no longer names a Ticket that fails the contract
 		expect(causeWords('outOfReach').move).not.toMatch(/Ticket contract/);
@@ -116,7 +113,6 @@ describe('the Causes', () => {
 	it('is what @nonameolsson/nightjar/run exports, and the words the Status note uses', () => {
 		expect(run.causeWords).toBe(causeWords);
 		expect(run.CAUSES).toBe(CAUSES);
-		expect(causeText('passing')).toBe(`**Cause**: ${causeWords('passing').label}`);
 	});
 });
 

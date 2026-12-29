@@ -4,13 +4,14 @@ import { causeArticle, type Cause } from './cause.js';
 import type { FailedCheck, Pull } from './code-host.js';
 import type { FixStop } from './fix-stop.js';
 import { DOCS_SITE, footer, footerStart } from './footer.js';
+import type { HandedKind, LeftTicket } from './handed-tickets.js';
 import { SWAP_BACK, type NextStep } from './next-step.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, NOT_MARKED_READY, type Waiting } from './plan.js';
 import type { Asked, ReviewIssue } from './prompt.js';
 import { spotText, type SecretSpot } from './secret-refused.js';
 import type { SignalNames } from './signals.js';
 import type { HandBackStep } from './status-shape.js';
-import { quotedOutput } from './status-note.js';
+import { quotedOutput, thingsToDo } from './status-note.js';
 import type { ContractGap } from './ticket-contract.js';
 import type { ItemId } from './tracker.js';
 import type { Tripwire } from './tripwires.js';
@@ -39,6 +40,18 @@ export const nextOf = ({ lines, after }: HandBackWords): NextStep => [
 	...lines,
 	...(after === undefined ? [] : [after])
 ];
+
+// What a person is told when Nightjar needs them: the parts of the Hand-back comment, and what the Status note and a view say of it.
+export interface Ask {
+	// a hidden line the comment opens with, such as the one on a Ticket's questions
+	readonly mark?: string;
+	// the reason, which the Status note keeps for a view to read back
+	readonly sentence: string;
+	readonly words: HandBackWords;
+	readonly pull?: { readonly url: string };
+	// given where the questions on its Tickets are all a Feature waits on: the note's sentence, which links their comments, in place of a comment on the Feature
+	readonly onTickets?: string;
+}
 
 // An option opens with its choice in bold, which is how a page tells one from a step.
 const option = (choice: string, line: string) => `**${choice}:** ${line}`;
@@ -260,24 +273,24 @@ function settleWords(
 	};
 }
 
-// What stopped a build before its end, which the step of that stop says among the others.
-export interface StopFacts {
-	// the check that stopped the build, `broken` when it could not run, `failing` how many failing tests it named; null when none did
-	readonly red: { readonly broken: boolean; readonly failing?: number } | null;
+// The Tickets a run leaves unbuilt, and what is known of each.
+export interface LeftFacts {
+	// from `waiting()` (src/plan.ts)
+	readonly waiting: readonly Waiting[];
+	// those of `waiting` that this run, or one before it, handed back
+	readonly handed: readonly LeftTicket[];
+	// what Tickets of `waiting` wait on outside the Feature
+	readonly waits: readonly BlockedTicket[];
 	// the check's command, and the branch to run it on
 	readonly check: { readonly command: string; readonly branch: string };
-	// Tickets kept failing for one reason
-	readonly repeated: boolean;
-	// the Tickets left unbuilt, from `waiting()` (src/plan.ts)
-	readonly waiting: readonly Waiting[];
-	// those of `waiting` that fail the Ticket contract
-	readonly contract: readonly ItemId[];
-	// the Lone issue itself fails the Ticket contract
-	readonly loneContract: boolean;
-	// what Tickets of `waiting` wait on outside the Feature: a Blocking Feature, or a blocker that has none (`feature` false)
-	readonly blockers: readonly { readonly id: ItemId; readonly feature: boolean }[];
 	// an item as the Tracker spells it
 	readonly name: (id: ItemId) => string;
+}
+
+// What stopped a build before its end, which the step of that stop says among the others.
+export interface StopFacts extends LeftFacts {
+	// the check that stopped the build, `broken` when it could not run, `failing` how many failing tests it named; null when none did
+	readonly red: { readonly broken: boolean; readonly failing?: number } | null;
 }
 
 // What the steps of a hand-back that asks several moves are worded from.
@@ -295,51 +308,146 @@ const listed = (names: readonly string[]) =>
 const named = (noun: string, ids: readonly ItemId[], name: StopFacts['name']) =>
 	`${noun}${ids.length === 1 ? '' : 's'} ${listed(ids.map(name))}`;
 
-// What the person does about the Tickets a stop left, one sentence each.
-function ticketSentences(stop: StopFacts, signals: SignalNames): string[] {
-	const { waiting, contract, blockers, name } = stop;
-	const asked = waiting.filter((w) => w.why === NEEDS_A_PERSON || w.why === NEEDS_INFO);
-	const fix = asked.filter((w) => contract.includes(w.id)).map((w) => w.id);
-	const answer = asked.filter((w) => !contract.includes(w.id)).map((w) => w.id);
-	const unmarked = waiting.filter((w) => w.why === NOT_MARKED_READY).map((w) => w.id);
+// Tickets one thing stopped, which a comment names together: `fix` is what their text lacks where that is it. 'asked' is one that waits on the person with no record of why.
+interface Group {
+	readonly kind: HandedKind | 'asked';
+	readonly why: string;
+	readonly fix: string;
+	readonly tickets: readonly (Pick<LeftTicket, 'id' | 'branch' | 'link'> & {
+		readonly details?: string;
+	})[];
+}
+
+const waitsOnPerson = (w: Waiting) => w.why === NEEDS_A_PERSON || w.why === NEEDS_INFO;
+
+// The Tickets that wait on the person, by what stopped them: a fault's reason tells two groups apart, so each is said once.
+function groupsOf({ waiting, handed, name }: LeftFacts, signals: SignalNames): Group[] {
+	const groups = new Map<string, Group>();
+	for (const { id } of waiting.filter(waitsOnPerson)) {
+		const got = handed.find((h) => h.id === id);
+		const kind = got?.kind ?? 'asked';
+		const why = got?.why ?? '';
+		const fix = (got?.gaps ?? []).map((g) => fixFor(g, signals, name)).join(', and ');
+		const reason = kind === 'budget' || kind === 'passing' || kind === 'lasting' ? why : fix;
+		const key = `${kind} ${reason}`;
+		const tickets = [...(groups.get(key)?.tickets ?? []), got ?? { id }];
+		groups.set(key, { kind, why, fix, tickets });
+	}
+	return [...groups.values()];
+}
+
+// "Ticket #4" or "Tickets #4 and #5", linked to the comment that asks their questions; a Lone issue is "this issue"
+function whichOf(tickets: Group['tickets'], { lone, name }: TicketsNamed, linked = false): string {
+	if (lone) return 'this issue';
+	const names = tickets.map(({ id, link }) =>
+		linked && link !== undefined ? `[${name(id)}](${link})` : name(id)
+	);
+	return `Ticket${names.length === 1 ? '' : 's'} ${listed(names)}`;
+}
+
+interface TicketsNamed extends Pick<LeftFacts, 'name'> {
+	readonly lone: boolean;
+}
+
+// The first line of what a fault printed, as the end of a sentence
+const firstLine = (why: string) => sentence(why.trim().split('\n')[0] ?? '');
+
+// The minutes a build ran for, where its time limit ended it and not its money limit
+const minutesOf = (why: string) => /^it ran past (\d+ minutes?)/.exec(why)?.[1];
+
+// What the person does about one group, in a line of a comment that asks several things.
+function groupLine(group: Group, facts: TicketsNamed & Pick<LeftFacts, 'check'>): string {
+	const { kind, why, fix, tickets } = group;
+	const which = whichOf(tickets, facts);
+	const linked = whichOf(tickets, facts, true);
+	const one = tickets.length === 1;
+	switch (kind) {
+		case 'budget':
+			return `Make ${which} smaller or clearer, as Nightjar reached its ${minutesOf(why) === undefined ? 'money' : 'time'} limit on ${one ? 'it' : 'each'}.`;
+		case 'passing':
+			return `Let Nightjar try ${which} again: ${firstLine(why)}`;
+		case 'lasting':
+			return `Fix what stopped ${which}: ${firstLine(why)}`;
+		case 'unchanged':
+			return `Make ${which} clearer, or close ${one ? 'it' : 'them'}, as Nightjar changed no file.`;
+		case 'claimed':
+			return `Make ${code(facts.check.command)} pass on the branch, so ${which} ${one ? 'counts' : 'count'} as built.`;
+		case 'contract':
+			return facts.lone
+				? `${capital(fix)}.`
+				: `On ${one ? '' : 'each of '}${which}, ${fix === '' ? 'fix the text' : fix}.`;
+		case 'question':
+			return `Answer the questions on ${linked}.`;
+		case 'unclear':
+			return `Make ${linked} clearer, or build ${one ? 'it' : 'them'} yourself.`;
+		case 'asked':
+			return `Do what the last comment on ${which} asks.`;
+	}
+}
+
+// The swap that lets Nightjar build Tickets again, on each; none on a Lone issue, which its own restart covers.
+function relabel(
+	ids: readonly ItemId[],
+	{ waiting, name }: Pick<LeftFacts, 'waiting' | 'name'>,
+	signals: SignalNames,
+	lone: boolean
+): string[] {
+	const asked = waiting.filter((w) => ids.includes(w.id));
+	if (lone || asked.length === 0) return [];
 	const labels = [
 		...(asked.some((w) => w.why === NEEDS_INFO) ? [code(signals.needsInfo)] : []),
 		...(asked.some((w) => w.why === NEEDS_A_PERSON) ? [code(signals.human)] : [])
 	].join(' or ');
-	const features = blockers.filter((b) => b.feature).map((b) => b.id);
-	const loose = blockers.filter((b) => !b.feature).map((b) => b.id);
-	return [
-		...(fix.length === 0
-			? []
-			: [
-					`Fix the text of ${named('Ticket', fix, name)}, as ${fix.length === 1 ? 'its comment says' : 'their comments say'}.`
-				]),
-		...(answer.length === 0
-			? []
-			: [
-					`Do what the ${answer.length === 1 ? 'comment' : 'comments'} on ${named('Ticket', answer, name)} ${answer.length === 1 ? 'asks' : 'ask'}.`
-				]),
-		...(asked.length === 0
-			? []
-			: [`Then swap the label ${labels} there for ${code(signals.ready)}.`]),
-		...(unmarked.length === 0
-			? []
-			: [
-					`Add ${code(signals.ready)} to ${named('Ticket', unmarked, name)}, or take ${unmarked.length === 1 ? 'it' : 'them'} out of the Feature.`
-				]),
-		...(features.length === 0 ? [] : [`Get ${named('Feature', features, name)} merged.`]),
-		...(loose.length === 0 ? [] : [`Get ${listed(loose.map(name))} closed.`])
-	];
+	const on = `${asked.length === 1 ? '' : 'each of '}${listed(asked.map((w) => name(w.id)))}`;
+	return [`On ${on}, swap the label ${labels} for ${code(signals.ready)}.`];
 }
 
-// The step of a stop: what the check, the Tickets that keep failing or the Tickets left waiting ask, its first sentence in bold.
-function stopLine(_step: HandBackStep, { stop, pull, signals }: StepsFacts): string {
+// What the person does about the Tickets a run left, a line for each thing, and after them the swap on those handed back.
+function leftLines(
+	left: LeftFacts,
+	signals: SignalNames,
+	lone: boolean
+): { readonly asks: readonly string[]; readonly swaps: readonly string[] } {
+	const { waiting, waits, name } = left;
+	const groups = groupsOf(left, signals);
+	const unmarked = waiting.filter((w) => w.why === NOT_MARKED_READY).map((w) => w.id);
+	const blockers = blockersOf(waits);
+	const states = [...new Set(blockers.map((b) => b.state))];
+	return {
+		asks: [
+			...groups.map((g) => {
+				const kept = g.tickets.flatMap((t) => (t.branch === undefined ? [] : [code(t.branch)]));
+				const line = groupLine(g, { lone, name, check: left.check });
+				return kept.length === 0 ? line : `${line} Saved work: ${listed(kept)}.`;
+			}),
+			...(unmarked.length === 0
+				? []
+				: [
+						`Add the label ${code(signals.ready)} to ${named('Ticket', unmarked, name)}, or take ${unmarked.length === 1 ? 'it' : 'them'} out of the Feature.`
+					]),
+			...states.map((state) =>
+				waitLine(
+					state,
+					blockers.filter((b) => b.state === state),
+					{ signals, name }
+				)
+			)
+		],
+		swaps: relabel(
+			groups.flatMap((g) => g.tickets.map((t) => t.id)),
+			left,
+			signals,
+			lone
+		)
+	};
+}
+
+// The step of a stop: what the check or the Tickets left waiting ask, its first sentence in bold.
+function stopLine(_step: HandBackStep, { stop, pull, signals, lone }: StepsFacts): string {
 	const read = `**Read why Nightjar stopped** in ${pullLink(pull)}.`;
 	if (stop === undefined) return read;
-	if (stop.loneContract) {
-		return "**Fix the issue's text**, so Nightjar can tell when it is done. The note on this issue lists what is missing.";
-	}
-	const { red, check, repeated } = stop;
+	const { red, check } = stop;
+	const left = leftLines(stop, signals, lone);
 	const sentences = [
 		...(red === null
 			? []
@@ -354,16 +462,16 @@ function stopLine(_step: HandBackStep, { stop, pull, signals }: StepsFacts): str
 							: 'Make the check pass.',
 						`Run ${code(check.command)} on ${code(check.branch)}, fix what fails, and push.`
 					]),
-		...(repeated ? ['Fix why Tickets keep failing.', `Read why in ${pullLink(pull)}.`] : []),
-		...ticketSentences(stop, signals)
+		...left.asks,
+		...left.swaps
 	];
 	const [first, ...more] = sentences;
 	// only Tickets the next build reaches by itself are left
 	if (first === undefined) {
-		const left = stop.waiting.map((w) => w.id);
-		return left.length === 0
+		const next = stop.waiting.map((w) => w.id);
+		return next.length === 0
 			? read
-			: `**Nothing to do for ${named('Ticket', left, stop.name)}.** Nightjar builds ${left.length === 1 ? 'it' : 'them'} once you restart.`;
+			: `**Nothing to do for ${named('Ticket', next, stop.name)}.** Nightjar builds ${next.length === 1 ? 'it' : 'them'} once you restart.`;
 	}
 	return [`**${first}**`, ...more].join(' ');
 }
@@ -421,10 +529,9 @@ export function severalWords(
 ): HandBackWords {
 	const { signals, stop } = facts;
 	const answers =
-		steps.some((s) => s.cause === 'review') ||
-		stop?.waiting.some((w) => w.why === NEEDS_A_PERSON || w.why === NEEDS_INFO) === true;
+		steps.some((s) => s.cause === 'review') || stop?.waiting.some(waitsOnPerson) === true;
 	return {
-		move: `Do ${plural(steps.length, 'thing')} before Nightjar can go on`,
+		move: capital(thingsToDo(steps.length)),
 		why: `${builtText(facts)}, and the pull request is ${pullLink(facts.pull)}.`,
 		kind: 'steps',
 		lines: steps.map((step) => STEP_LINES[step.cause](step, facts)),
@@ -479,7 +586,8 @@ export function redCheckWords(facts: RedCheckFacts): HandBackWords {
 	const { broken, failing = 0 } = stop.red;
 	const command = code(stop.check.command);
 	const branch = code(stop.check.branch);
-	const others = ticketSentences(stop, signals);
+	const { asks, swaps } = leftLines(stop, signals, lone);
+	const others = [...asks, ...swaps];
 	const unbuilt = tickets.total - tickets.built;
 	let left = '';
 	if (unbuilt > 0 && others.length > 0) left = ` ${builtText(facts)}.`;
@@ -590,17 +698,190 @@ export function faultWords(
 	};
 }
 
-// A Stranded Feature (docs/adr/0024): the run that took it ended without an outcome. `clean`: that run handed none of its Tickets back, so nothing says the Feature is at fault.
-export function strandedWords(
-	facts: Pick<BuiltFacts, 'tickets' | 'lone' | 'signals'> & { readonly clean: boolean }
-): HandBackWords {
-	const { tickets, clean } = facts;
-	const fine = clean ? ', so nothing is wrong with the Feature' : '';
+export interface TicketsFacts extends LeftFacts, Pick<BuiltFacts, 'tickets' | 'lone' | 'signals'> {}
+
+// "The other 3 Tickets are built.", or how far the build is where more is left than the `asked` Tickets.
+function othersBuilt({ tickets: { built, total }, lone }: TicketsFacts, asked: number): string {
+	if (lone) return '';
+	if (built === 0) return ' No Ticket is built yet.';
+	if (built + asked < total) return ` ${builtText({ tickets: { built, total }, lone })}.`;
+	return built === 1
+		? ' The other Ticket is built.'
+		: ` The other ${String(built)} Tickets are built.`;
+}
+
+// Where the unfinished work of handed-back Tickets is, on the machine that ran the build
+function keptWork(tickets: Group['tickets'], opens = 'The unfinished work is saved'): string {
+	const branches = tickets.flatMap((t) => (t.branch === undefined ? [] : [code(t.branch)]));
+	if (branches.length === 0) return '';
+	return ` ${opens} on the local branch${branches.length === 1 ? '' : 'es'} ${listed(branches)}.`;
+}
+
+// The move, why and first step of a stop on one thing, whichever Tickets it stopped
+function groupParts(
+	group: Group,
+	facts: TicketsFacts
+): { readonly move: string; readonly why: string; readonly fix: string | null } {
+	const { kind, why, fix, tickets } = group;
+	const which = whichOf(tickets, facts);
+	const linked = whichOf(tickets, facts, true);
+	const one = tickets.length === 1;
+	const it = one ? 'it' : 'them';
+	const what = facts.lone ? 'issue' : 'Ticket';
+	const texts = one ? `the ${what}` : 'each';
+	const command = code(facts.check.command);
+	switch (kind) {
+		case 'budget':
+			return {
+				move: `Make ${which} smaller, or let Nightjar try again`,
+				why:
+					minutesOf(why) === undefined
+						? `Nightjar reached its money limit on ${one ? 'it' : 'each'} and did not finish.`
+						: `Nightjar worked on ${one ? 'it' : 'each'} for ${minutesOf(why) ?? ''}, its time limit, and did not finish.`,
+				fix: `Split ${texts} or make it clearer. Skip this if you only want another try.`
+			};
+		case 'passing':
+			return {
+				move: `Let Nightjar try ${which} again`,
+				why: `A fault that often goes away by itself stopped ${it}: ${firstLine(why)}`,
+				fix: null
+			};
+		case 'lasting':
+			return {
+				move: `Fix what stopped ${which}`,
+				why: `Nightjar could not build ${it}: ${firstLine(why)} It will probably happen again until that is fixed.`,
+				fix: 'Fix what that names, in the repo or on the machine that ran Nightjar.'
+			};
+		case 'unchanged':
+			return {
+				move: `Make ${which} clearer, or close ${it}`,
+				why: `Nightjar worked on ${it} but changed no file.`,
+				fix: `Say in ${texts} what is missing. If nothing is left to do, close it instead.`
+			};
+		case 'claimed':
+			return {
+				move: `Make the check pass, so ${which} ${one ? 'counts' : 'count'} as built`,
+				why: `Nightjar found the work of ${which} already on the branch, but ${command} fails there.`,
+				fix: `Run ${command} on the branch ${code(facts.check.branch)}, fix what fails, and push.`
+			};
+		case 'contract':
+			return {
+				move: fix.startsWith('add a heading')
+					? `Add acceptance criteria to ${which}`
+					: `Fix the text of ${which}`,
+				why: `Nightjar can't build ${it} as written, so it has not started ${it}.`,
+				fix: groupLine(group, facts)
+			};
+		case 'question': {
+			const count = /^it asked (\d+ questions?)/.exec(why)?.[1];
+			return {
+				move:
+					one && count !== undefined
+						? `Answer ${count} about ${which}`
+						: `Answer the questions about ${which}`,
+				why: `Nightjar has not built ${it} yet, because ${one ? `the ${what} leaves` : 'they leave'} something open.`,
+				fix: `Reply to the questions on ${linked}.`
+			};
+		}
+		case 'unclear':
+			return {
+				move: `Make ${which} clearer, or build ${it} yourself`,
+				why: `Nightjar asked about ${it} and still has questions.`,
+				fix: `Edit ${linked} to answer the questions there.`
+			};
+		case 'asked':
+			return {
+				move: `See to ${which}`,
+				why: `${one ? 'It waits' : 'They wait'} on you, so Nightjar has not built ${it}.`,
+				fix: groupLine(group, facts)
+			};
+	}
+}
+
+const swapHere = (facts: TicketsFacts, then: string) => {
+	const line = restartStep(facts, then);
+	return facts.lone ? line : line.replace('Swap', 'Here, swap');
+};
+
+// The Tickets a run left, with no draft or no red check to say first: each that needs the person is named, with why, where its attempt is and what to do, in the Feature's one comment (docs/adr/0073).
+export function ticketsWords(facts: TicketsFacts): HandBackWords {
+	const { waiting, waits, lone, signals, name } = facts;
+	const groups = groupsOf(facts, signals);
+	const { asks, swaps } = leftLines(facts, signals, lone);
+	const [group] = groups;
+	const saved = keptWork(groups.flatMap((g) => g.tickets));
+	const back = swapHere(facts, saved === '' ? 'continues' : 'continues from the branch');
+	if (group !== undefined && asks.length === 1) {
+		const { move, why, fix } = groupParts(group, facts);
+		const details = group.tickets.find((t) => t.details !== undefined)?.details;
+		return {
+			move,
+			why: `${why}${othersBuilt(facts, group.tickets.length)}${saved}`,
+			kind: 'steps',
+			lines: [...(fix === null ? [] : [fix]), ...swaps, back],
+			...(details === undefined ? {} : { details })
+		};
+	}
+	if (asks.length > 0) {
+		const [blocker, ...more] = blockersOf(waits);
+		const one = asks.length === 1 && blocker !== undefined && more.length === 0;
+		const on = one ? oneWait(blocker, name) : null;
+		return {
+			move: on?.move ?? capital(thingsToDo(asks.length)),
+			why: `${builtText(facts)}. ${on === null ? 'Nightjar needs you for the rest.' : `The rest builds on ${on.on}.`}`,
+			kind: 'steps',
+			lines: [...asks, ...swaps, back]
+		};
+	}
+	if (waiting.length === 0) {
+		return {
+			move: 'Add a Ticket, or close this Feature',
+			why: 'Nightjar found no Ticket left to build.',
+			kind: 'options',
+			lines: [
+				option(
+					'Something is left',
+					`add a Ticket for it, then ${swapNeedsInfo(signals)}. Nightjar then builds it.`
+				),
+				option('Nothing is left', 'close this Feature.')
+			]
+		};
+	}
+	return {
+		move: 'Restart this Feature',
+		why: `${builtText(facts)}. Nightjar did not get to the rest.`,
+		kind: 'plain',
+		lines: [restartStep(facts, 'builds the rest')]
+	};
+}
+
+// The headline of a note whose Feature waits on the questions of its Tickets alone, each linked to the comment that asks them: the Feature gets no comment of its own.
+export function questionsNote(facts: TicketsFacts): string {
+	const asked = facts.handed.filter((h) => facts.waiting.some((w) => w.id === h.id));
+	const [only, ...more] = asked;
+	const move = noteMove(ticketsWords(facts).move);
+	if (only?.link !== undefined && more.length === 0) return `[${move}](${only.link})`;
+	return `answer the questions about ${whichOf(asked, facts, true)}`;
+}
+
+// A Hand-back comment's move as its Status note says it, after the state word.
+export function noteMove(move: string): string {
+	const said = move.replace(/^Decide: /, '');
+	return `${said.charAt(0).toLowerCase()}${said.slice(1)}`;
+}
+
+// A Stranded Feature (docs/adr/0024): the run that took it ended without an outcome. The Tickets it handed back before that got no word of their own, so the comment names each (docs/adr/0073); with none, nothing says the Feature is at fault.
+export function strandedWords(facts: TicketsFacts): HandBackWords {
+	const { tickets, handed } = facts;
+	if (handed.length > 0) {
+		const words = ticketsWords(facts);
+		return { ...words, why: `Nightjar was interrupted during the build. ${words.why}` };
+	}
 	const work = 'any unfinished work is still on that machine.';
 	const saved = tickets.total === 0 ? capital(work) : `${builtText(facts)}, and ${work}`;
 	return {
 		move: 'Restart this Feature',
-		why: `Nightjar was interrupted during the build, perhaps because the machine was turned off${fine}. ${saved}`,
+		why: `Nightjar was interrupted during the build, perhaps because the machine was turned off, so nothing is wrong with the Feature. ${saved}`,
 		kind: 'plain',
 		lines: [restartStep(facts, 'continues where it stopped')]
 	};

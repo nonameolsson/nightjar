@@ -1,9 +1,9 @@
 // The Status note's words (docs/adr/0012, GLOSSARY.md): one pure function from a Feature's state to the Markdown Nightjar keeps on it.
-import { causeArticle, causeOf, causeWords, type Cause } from './cause.js';
+import { causeArticle, causeOf, type Cause } from './cause.js';
 import { footer, footerStart, linkTerms, withoutTermLinks } from './footer.js';
 import { plain } from './gate.js';
 import { localStamp } from './limit.js';
-import { HAND_BACK, handsBack, nextStepText, pullStepLine, type NextStep } from './next-step.js';
+import { HAND_BACK, handsBack, type NextStep } from './next-step.js';
 import type { TicketProgress } from './status-shape.js';
 import { STATUS_MARKER, type ItemId } from './tracker.js';
 
@@ -64,19 +64,20 @@ export interface StatusNote {
 	readonly state?: NoteState;
 	// when a paused run tries the Feature again, as an ISO date; left out when nothing tries it again on its own
 	readonly until?: string;
-	// one sentence that says what the state means for this Feature now
+	// one sentence that says what the state means for this Feature now: its reason, which a view reads back and Earlier runs keep
 	readonly sentence: string;
-	// why the Feature waits on a person (cause.ts), on a Waiting on you note, or why the run tries it again, on a Paused note after a passing fault (docs/adr/0038); left out on any other, and on one written before Causes were
+	// what the note shows a person after its state, where that is not `sentence`: on a hand-back the comment's headline (`noteMove`, src/hand-back.ts), else the reason with what happens next. The note then keeps `sentence` in a hidden line
+	readonly shown?: string;
+	// when a person merged the pull request, as an ISO date, which a Merged note opens with
+	readonly mergedAt?: string;
+	// why the Feature waits on a person (cause.ts), on a Waiting on you note, or why the run tries it again, on a Paused note after a passing fault (docs/adr/0038); kept in a hidden line. Left out on any other, and on one written before Causes were
 	readonly cause?: Cause;
-	// what a Lone issue, or a Feature as a run takes it, lacks against the Ticket contract, one fault a line, listed under the Cause; left out of any other note
-	readonly faults?: readonly string[];
 	// a Lone issue is its own Ticket, so it lists none
 	readonly tickets: readonly NoteTicket[];
-	// `yourMove`: the pull request body holds what the person does, in the Your move box at its top, so a Waiting on you note says its Next step in one line that points there
-	readonly pull: { readonly url: string; readonly yourMove?: boolean } | null;
-	// null when there is nothing for a person to do
+	readonly pull: { readonly url: string } | null;
+	// the Next step of a Waiting on you note, which it keeps in hidden lines, as the comment it links says it; null on any other
 	readonly next: NextStep | null;
-	// the Hand-back steps of a Waiting on you note that asks more than one: the note then opens with how many are left and lists each with a box, and its Next step is that list, with the step of `next` that hands the Feature back after it. One step, or none, leaves the note as it is
+	// the Hand-back steps of a Waiting on you note that asks more than one: the note then counts how many are left and lists each with a box, with the step of `next` that hands the Feature back after them. One step, or none, leaves the note as it is
 	readonly steps?: readonly NoteStep[];
 	// the head of the Feature's branch the run ended on, which the note names under its headline, as a newer commit may have settled what it says; left out where the branch holds no commit of its own. Only the states of `COMMIT_STATES` name it.
 	readonly commit?: string;
@@ -90,14 +91,24 @@ export interface StatusNote {
 // When a paused run goes on, in the person's local time with its weekday and date ("Tue 1 Dec 00:00"), as every Pause says it; the date is always there, as the note is read later than it was written. `zone` is an IANA name, the machine's by default.
 export const untilText = (at: string, zone?: string): string => localStamp(new Date(at), zone);
 
-// The state word and the sentence, the line the note opens with; a pause says until when, as "**Paused** until <time>: <why>". The pull request body never opens with it, as it says no state (docs/adr/0049).
+// The state word and the sentence, the line the note opens with; a pause says until when, as "**Paused until <time>:** <why>". The pull request body never opens with it, as it says no state (docs/adr/0049).
 export const headline = (
 	state: NoteState,
 	sentence: string,
 	until?: string,
 	zone?: string
 ): string =>
-	`**${STATE_WORDS[state]}**${until === undefined ? '' : ` until ${untilText(until, zone)}`}: ${sentence}`;
+	`**${STATE_WORDS[state]}${until === undefined ? '' : ` until ${untilText(until, zone)}`}:** ${sentence}`;
+
+// The line a Merged note opens with, "**Merged on 26 December.** Nothing is left to do.": the merge's day is in UTC, as every date a note gives.
+export const mergedHeadline = (mergedAt: string, sentence: string): string => {
+	const on = new Date(mergedAt).toLocaleDateString('en-GB', {
+		day: 'numeric',
+		month: 'long',
+		timeZone: 'UTC'
+	});
+	return `**${STATE_WORDS.merged} on ${on}.** ${sentence}`;
+};
 
 // A commit as a person reads it, short as git prints one.
 export const shortCommit = (commit: string): string => commit.slice(0, 7);
@@ -205,53 +216,15 @@ export function quotedOutput(output: string): string {
 	return excerpt === '' ? '' : codeBlock(excerpt);
 }
 
-// What a new comment on a Feature or Ticket says when it needs a person (docs/adr/0012): it stands on its own, so the notification alone says what happened and what to do.
-export interface WaitingComment {
-	// a hidden line the comment opens with, by which Nightjar finds it again, such as the one on a Ticket's questions
-	readonly mark?: string;
-	// the login the comment opens by @mentioning, so the Tracker notifies them: the owner a Nightjar App acts for (`Tracker.owner`, docs/adr/0051), whom GitHub notifies of an @mention by another login. Left out where Nightjar acts as the owner, who it would only mention to themselves; the Status note never mentions anyone.
-	readonly mention?: string;
-	// the sentence after "Waiting on you"
-	readonly sentence: string;
-	// why, in one to three plain lines
-	readonly cause: string;
-	// the raw output behind the cause, such as a failed command's end; quoted only when no pull request holds it
-	readonly output?: string;
-	// where the full output is when the Feature has a pull request: the link, and the section of its body. `yourMove`: the body the build just wrote holds what the person does, in the Your move box at its top, so the comment is the headline and the link alone: it lists no cause, repeats no Next step and names no section.
-	readonly pull?: { readonly url: string; readonly section?: string; readonly yourMove?: boolean };
-	readonly next: NextStep;
-	readonly logbook: LogbookPointer;
-}
+// The headline of a hand-back that asks several moves, `left` of them still open, as its Status note says it; the Hand-back comment opens with the same words.
+export const thingsToDo = (left: number): string =>
+	left === 0
+		? 'restart this Feature, as every step is done'
+		: `do ${String(left)} thing${left === 1 ? '' : 's'} before Nightjar can go on`;
 
-// How many steps a hand-back still asks, as its Status note's headline says it
+// How a note written before ADR 0073 counts them, which a tick keeps
 const stepsSentence = (left: number): string =>
 	left === 0 ? 'Ready for the Go' : `${String(left)} step${left === 1 ? '' : 's'}, then the Go`;
-
-// `cause`: why the Feature waits, whose Article (cause.ts) the footer links.
-export function waitingCommentText(c: WaitingComment, cause: Cause): string {
-	const signature = footer(causeArticle(cause));
-	const mention = c.mention === undefined ? '' : `@${c.mention} `;
-	const top = `${c.mark === undefined ? '' : `${c.mark}\n`}${mention}${headline('waiting', c.sentence)}`;
-	// the first use of each term in the comment links to the Words page; a quoted output and the hidden mark are left alone
-	if (c.pull?.yourMove === true) {
-		return `${linkTerms([top, `The pull request: ${c.pull.url}`, logbookLine(c.logbook)].join('\n\n'))}${signature}`;
-	}
-	const parts = [top, c.cause.trim()];
-	if (c.pull !== undefined) {
-		parts.push(
-			c.pull.section === undefined
-				? `The pull request: ${c.pull.url}`
-				: `More in the pull request ${c.pull.url}, in its “${c.pull.section}” section.`
-		);
-	}
-	if (c.pull === undefined) {
-		const quoted = quotedOutput(c.output ?? '');
-		if (quoted !== '') parts.push(quoted);
-	}
-	if (c.next.length > 0) parts.push(nextStepText(c.next));
-	parts.push(logbookLine(c.logbook));
-	return `${linkTerms(parts.join('\n\n'))}${signature}`;
-}
 
 const day = (at: string) => at.slice(0, 10);
 
@@ -259,14 +232,11 @@ const day = (at: string) => at.slice(0, 10);
 const AT_PREFIX = '<!-- nightjar:at ';
 const atLine = (at: string) => `${AT_PREFIX}${at} -->`;
 
-// the hidden line that names the Cause, by which a reader knows it whatever its label says; the label is the visible line a person reads
+// the hidden line that names the Cause, by which a reader knows it; the Article the comment links explains it to a person
 const CAUSE_PREFIX = '<!-- nightjar:cause ';
 const causeLine = (cause: Cause) => `${CAUSE_PREFIX}${cause} -->`;
 
-// The line a Waiting on you note names its Cause in, under its headline.
-export const causeText = (cause: Cause): string => `**Cause**: ${causeWords(cause).label}`;
-
-// The hidden lines of a Waiting on you note that keep what a view reads back, whatever the note shows: its reason, which a step list's headline counts the steps in place of, and the lines of its Next step, one each. A line for a step of a step list names its Cause, by which `tickedNote` drops it.
+// The hidden lines that keep what a view reads back and the note does not show: its reason, where the note shows another sentence, and on a Waiting on you note the lines of its Next step, one each. A line for a step of a step list names its Cause, by which `tickedNote` drops it.
 const WHY_PREFIX = '<!-- nightjar:why ';
 const NEXT_PREFIX = '<!-- nightjar:next ';
 const STEP_NEXT_PREFIX = '<!-- nightjar:next-step ';
@@ -304,36 +274,60 @@ const stepLine = (s: NoteStep, i: number): string => {
 // A step of a step list as a view says it, without its box and links
 const stepSaid = (title: string, why: string) => `${title}: ${why}`;
 
-// A note's Next step: the section it shows, and the hidden lines a view reads it back from, which only a Waiting on you note keeps.
-interface NextSection {
-	readonly shown: string;
-	readonly kept: readonly string[];
-}
-
-// The Next step of a note with a step list: the list, then the step of `next` that hands the Feature back, which gives the Go.
-function stepsSection(steps: readonly NoteStep[], next: NextStep | null): NextSection {
+// The list a note with several steps shows, then the step of `next` that hands the Feature back (docs/adr/0066). Any other note shows no Next step: the comment it links says it.
+function stepsSection(steps: readonly NoteStep[], next: NextStep | null): string {
 	const back = next?.findLast(handsBack);
 	const after = `The page links open \`nightjar ui\` on the machine that ran Nightjar.${back === undefined ? '' : ` ${back}`}`;
-	return {
-		shown: `**Next step**\n\n${steps.map(stepLine).join('\n')}\n\n${after}`,
-		kept: [...steps.map(stepNextLine), ...(back === undefined ? [] : [nextLine(back)])]
-	};
+	return `**Next step**\n\n${steps.map(stepLine).join('\n')}\n\n${after}`;
 }
 
-// The Next step of a note without a step list; null when there is nothing for a person to do.
-function plainSection(note: StatusNote): NextSection | null {
-	const { next, pull, state } = note;
-	if (next === null || next.length === 0) return null;
-	const waiting = state === 'waiting';
-	// a Waiting on you note whose pull request holds what the person does points there in one line
-	const one = waiting && pull?.yourMove === true ? pullStepLine(pull.url, next) : null;
-	return {
-		shown: one === null ? nextStepText(next) : `**Next step**\n\n${one}`,
-		kept: waiting ? (one === null ? next : [one]).map(nextLine) : []
-	};
+// The hidden lines a view reads a note's Next step back from, which only a Waiting on you note keeps.
+function keptLines(note: StatusNote, steps: readonly NoteStep[] | undefined): string[] {
+	if (note.state !== 'waiting') return [];
+	if (steps === undefined) return (note.next ?? []).map(nextLine);
+	const back = note.next?.findLast(handsBack);
+	return [...steps.map(stepNextLine), ...(back === undefined ? [] : [nextLine(back)])];
 }
 
-// A Status note with each of `done`'s steps ticked and its headline counting what is left, "Ready for the Go" once none is; the note as it is when it is not Waiting on you, or holds no open step of `done`.
+// the line a Waiting on you note opens with, up to its sentence; a note written before ADR 0073 has the colon outside the bold
+const WAITING_OPEN = `**${STATE_WORDS.waiting}:** `;
+
+const LINKED = /^\[(.*)\]\(([^()\s]+)\)$/;
+// The link that holds a whole sentence, as `linkedNote` wrote it: its words and its address; null for a sentence with none.
+function wholeLink(sentence: string): { readonly text: string; readonly url: string } | null {
+	const [, text, url] = LINKED.exec(sentence) ?? [];
+	// links side by side match too, but the first one ends inside
+	return text === undefined || url === undefined || text.includes('](') ? null : { text, url };
+}
+
+// a link can hold no other link
+const withoutLinks = (text: string) => text.replaceAll(/\[([^\]]*)\]\([^()\s]*\)/g, '$1');
+
+// A Waiting on you note with its sentence linked to the comment at `url`, which waits on the person (docs/adr/0073), in place of any link it had; any other note, and one written before ADR 0073, as it is.
+export function linkedNote(body: string, url: string): string {
+	const text = body.replaceAll('\r\n', '\n');
+	const lines = text.split('\n');
+	const top = lines.findIndex((l) => l.startsWith('**'));
+	const said = lines[top];
+	if (said?.startsWith(WAITING_OPEN) !== true) return body;
+	const sentence = said.slice(WAITING_OPEN.length);
+	const words = wholeLink(sentence)?.text ?? withoutLinks(sentence);
+	lines[top] = `${WAITING_OPEN}[${words}](${url})`;
+	const linked = lines.join('\n');
+	return linked === text ? body : linked;
+}
+
+// A step list's headline once `left` of its steps are open, in the form the note has: its link stays.
+function recounted(said: string, left: number): string {
+	if (!said.startsWith(WAITING_OPEN)) {
+		return linkTerms(`**${STATE_WORDS.waiting}**: ${stepsSentence(left)}`);
+	}
+	const link = wholeLink(said.slice(WAITING_OPEN.length));
+	const words = thingsToDo(left);
+	return `${WAITING_OPEN}${link === null ? words : `[${words}](${link.url})`}`;
+}
+
+// A Status note with each of `done`'s steps ticked and its headline counting what is left, or saying to restart once none is; the note as it is when it is not Waiting on you, or holds no open step of `done`.
 export function tickedNote(body: string, done: ReadonlySet<Cause>): string {
 	const text = body.replaceAll('\r\n', '\n');
 	if (readStatusNote(text, '').current?.state !== 'waiting') return body;
@@ -349,7 +343,7 @@ export function tickedNote(body: string, done: ReadonlySet<Cause>): string {
 	});
 	if (lines.join('\n') === text) return body;
 	const top = lines.findIndex((l) => l.startsWith('**'));
-	lines[top] = linkTerms(headline('waiting', stepsSentence(left)));
+	lines[top] = recounted(lines[top] ?? '', left);
 	const ticked = lines.flatMap((line) => {
 		const [, box, , , cause] = STEP_LINE.exec(line) ?? [];
 		return box === DONE_BOX && cause !== undefined ? [`${STEP_NEXT_PREFIX}${cause} `] : [];
@@ -362,42 +356,60 @@ const hidden = (lines: readonly string[], prefix: string): string | undefined =>
 	lines.find((l) => l.startsWith(prefix))?.slice(prefix.length, -' -->'.length);
 
 const earlierLine = (r: EarlierRun) =>
-	`- ${day(r.at)} · ${r.state === undefined ? r.sentence : headline(r.state, r.sentence)}`;
+	`- ${day(r.at)} · ${r.state === undefined ? r.sentence : `**${STATE_WORDS[r.state]}**: ${r.sentence}`}`;
 
+const EARLIER_CLOSE = '\n\n</details>';
+
+// The earlier runs, folded under how many there are, so the state now is not buried.
 const earlierSection = (earlier: readonly EarlierRun[]) =>
-	`**Earlier runs**\n\n${earlier.map(earlierLine).join('\n')}`;
+	`<details>\n<summary>Earlier runs: ${String(earlier.length)}</summary>\n\n${earlier.map(earlierLine).join('\n')}${EARLIER_CLOSE}`;
+
+// A pull request as the note links it, by its number where its address ends in one; Azure DevOps writes it with a "!".
+function pullText(url: string): string {
+	const [, kind, number] = /\/([^/]+)\/(\d+)\/?$/.exec(url) ?? [];
+	const named = number === undefined ? '' : ` ${kind === 'pullrequest' ? '!' : '#'}${number}`;
+	return `[Pull request${named}](${url})`;
+}
+
+// "4 of 4 Tickets built · Pull request #7": how far the build is; null on a note that has neither, as a Lone issue's before its draft.
+function countLine({ tickets, pull }: StatusNote): string | null {
+	const built = tickets.filter((t) => t.state === 'built').length;
+	const total = tickets.length;
+	const parts = [
+		...(total === 0
+			? []
+			: [`${String(built)} of ${String(total)} Ticket${total === 1 ? '' : 's'} built`]),
+		...(pull === null ? [] : [pullText(pull.url)])
+	];
+	return parts.length === 0 ? null : parts.join(' · ');
+}
 
 // `zone`: the IANA time zone the headline's "until" is said in, the machine's by default.
 export function statusNoteText(note: StatusNote, zone?: string): string {
-	const written = note.at === undefined ? '' : `\n${atLine(note.at)}`;
-	const named = note.cause === undefined ? '' : `\n${causeLine(note.cause)}`;
-	const steps = note.state === 'waiting' && (note.steps?.length ?? 0) > 1 ? note.steps : undefined;
-	const reason = note.state === 'waiting' ? `\n${whyLine(note.sentence)}` : '';
+	const { state, until, mergedAt } = note;
+	const steps = state === 'waiting' && (note.steps?.length ?? 0) > 1 ? note.steps : undefined;
+	const shown = steps === undefined ? (note.shown ?? note.sentence) : thingsToDo(steps.length);
 	// one line, so no text in it starts a line that reads as a hidden one
-	const sentence = oneLine(steps === undefined ? note.sentence : stepsSentence(steps.length));
-	const top =
-		note.state === undefined ? sentence : headline(note.state, sentence, note.until, zone);
-	const next = steps === undefined ? plainSection(note) : stepsSection(steps, note.next);
-	const lead = [`${STATUS_MARKER}\n${top}${written}${named}${reason}`];
-	if (note.commit !== undefined && note.state !== undefined && COMMIT_STATES.has(note.state)) {
-		lead.push(commitText(note.commit));
+	const sentence = oneLine(shown);
+	let top = sentence;
+	if (state === 'merged' && mergedAt !== undefined) top = mergedHeadline(mergedAt, sentence);
+	else if (state !== undefined) top = headline(state, sentence, until, zone);
+	const hiddenLines = [
+		...(note.at === undefined ? [] : [atLine(note.at)]),
+		...(note.cause === undefined ? [] : [causeLine(note.cause)]),
+		...(state === 'waiting' || (state !== undefined && shown !== note.sentence)
+			? [whyLine(note.sentence)]
+			: []),
+		...keptLines(note, steps)
+	];
+	const parts = [[STATUS_MARKER, top, ...hiddenLines].join('\n')];
+	if (note.commit !== undefined && state !== undefined && COMMIT_STATES.has(state)) {
+		parts.push(commitText(note.commit));
 	}
-	if (note.cause !== undefined) lead.push(causeText(note.cause));
-	if (note.faults !== undefined && note.faults.length > 0) {
-		lead.push(note.faults.map((f) => `- ${f}`).join('\n'));
-	}
-	// a note that hands the Feature to a person links the first use of each term in its headline, Cause and faults; `readStatusNote` reads the headline back without the links
-	const linked = note.state === 'waiting' ? linkTerms(lead.join('\n\n')) : lead.join('\n\n');
-	// the hidden Next step goes under the other hidden lines, after the links: a term it links must not count as linked in the text a person reads
-	const end = linked.indexOf('\n\n');
-	const under = end < 0 ? linked.length : end;
-	const kept = (next?.kept ?? []).map((line) => `\n${line}`).join('');
-	const parts = [`${linked.slice(0, under)}${kept}${linked.slice(under)}`];
-	if (note.tickets.length > 0) {
-		parts.push(`**Tickets**\n\n${note.tickets.map(ticketLine).join('\n')}`);
-	}
-	if (note.pull !== null) parts.push(`**Pull request**: ${note.pull.url}`);
-	if (next !== null) parts.push(next.shown);
+	const count = countLine(note);
+	if (count !== null) parts.push(count);
+	if (note.tickets.length > 0) parts.push(note.tickets.map(ticketLine).join('\n'));
+	if (steps !== undefined) parts.push(stepsSection(steps, note.next));
 	if (note.earlier.length > 0) parts.push(earlierSection(note.earlier));
 	parts.push(logbookLine(note.logbook));
 	// a note with no Cause is explained by the pull request's Article when it has a pull request, else the Go's
@@ -427,11 +439,21 @@ const NOTE_STATES = Object.keys(STATE_WORDS).filter((s): s is NoteState =>
 const stateOf = (word: string): NoteState | undefined =>
 	NOTE_STATES.find((s) => STATE_WORDS[s] === word);
 
-// a paused headline's time is local ("Tue 1 Dec 00:00"); a note written before said it in UTC ("2026-12-01 00:00 UTC"), and still reads
-const HEADLINE =
+// "**Paused until Tue 1 Dec 00:00:** why", "**Merged on 26 December.** why", or any other state as "**Building:** why"
+const HEADLINE = /^\*\*(\p{L}[\p{L} ]*?)(?: until [^*]+| on \d{1,2} \p{L}+)?[:.]\*\* (.*)$/u;
+// A note written before ADR 0073 has the colon outside the bold. A paused headline's time is local ("Tue 1 Dec 00:00"), and before that was in UTC ("2026-12-01 00:00 UTC").
+const OLD_HEADLINE =
 	/^\*\*([^*]+)\*\*(?: until (?:\d{4}-\d\d-\d\d \d\d:\d\d UTC|\p{L}+ \d{1,2} \p{L}+ \d\d:\d\d))?: (.*)$/u;
+const headlineOf = (line: string) => HEADLINE.exec(line) ?? OLD_HEADLINE.exec(line);
+
 const EARLIER_LINE = /^- (\d{4}-\d\d-\d\d) · (?:\*\*([^*]+)\*\*: )?(.*)$/;
-const EARLIER_SECTION = /\*\*Earlier runs\*\*\n\n- [^\n]*(?:\n- [^\n]*)*/;
+// folded, or under a plain heading, as a note written before ADR 0073 and one on a Tracker that can't fold have them
+const EARLIER_SECTION =
+	/(?:\*\*Earlier runs\*\*|<details>\n<summary>Earlier runs: \d+<\/summary>)\n\n(- [^\n]*(?:\n- [^\n]*)*)(?:\n\n<\/details>)?/;
+
+// A Status note for a Tracker that can't fold text: its earlier runs stand under a plain heading, which `readStatusNote` reads as well.
+export const unfoldedEarlier = (body: string): string =>
+	body.replace(EARLIER_SECTION, (_, lines: string) => `**Earlier runs**\n\n${lines}`);
 
 // `fallbackAt` dates a headline whose note carries no time, as one written before the note kept it.
 export function readStatusNote(body: string, fallbackAt: string): NoteRead {
@@ -439,7 +461,7 @@ export function readStatusNote(body: string, fallbackAt: string): NoteRead {
 	const lines = text.split('\n');
 	const at = hidden(lines, AT_PREFIX);
 	let current: EarlierRun | null = null;
-	const match = HEADLINE.exec(lines.find((l) => l.startsWith('**')) ?? '');
+	const match = headlineOf(lines.find((l) => l.startsWith('**')) ?? '');
 	const state = stateOf(match?.[1] ?? '');
 	if (match !== null && state !== undefined) {
 		const why = hidden(lines, WHY_PREFIX);
@@ -447,7 +469,7 @@ export function readStatusNote(body: string, fallbackAt: string): NoteRead {
 		current = { at: at ?? fallbackAt, state, sentence: withoutTermLinks(said) };
 	}
 	const earlier: EarlierRun[] = [];
-	for (const line of EARLIER_SECTION.exec(text)?.[0].split('\n').slice(2) ?? []) {
+	for (const line of EARLIER_SECTION.exec(text)?.[1]?.split('\n') ?? []) {
 		const m = EARLIER_LINE.exec(line);
 		if (m === null) continue;
 		const word = m[2];
@@ -463,7 +485,9 @@ export function readStatusNote(body: string, fallbackAt: string): NoteRead {
 	return { current, earlier };
 }
 
-const TICKETS_SECTION = /\*\*Tickets\*\*\n\n((?:- [^\n]*(?:\n|$))+)/;
+// the list stands under the line that counts what is built, or under a heading, as in a note written before ADR 0073
+const TICKETS_SECTION =
+	/^(?:\*\*Tickets\*\*|\d+ of \d+ Tickets? built[^\n]*)\n\n((?:- [^\n]*(?:\n|$))+)/m;
 // `- #<id> <title>: <state>`, then `, <why>` and ` ([why](<link>))` when the line has them; the title is the longest that leaves a state after it
 const TICKET_LINE =
 	/^- #(\S+) (.*): (built|building|waiting)(?:, (.*?))?(?: \(\[why\]\((\S+)\)\))?$/;
@@ -529,7 +553,7 @@ function shownNext(text: string): string[] {
 	return next;
 }
 
-// What a Status note in the Waiting on you state says to the person: its reason, its Next step's lines (of a step list, the steps still open, then the step that hands the Feature back), and its Cause, unknown on a note written before Causes were or naming one this code does not know. Each comes from the note's hidden lines; a note written before it kept the reason and the Next step there gives them by what it shows. Null for a note in any other state, or one whose headline cannot be read.
+// What a Status note in the Waiting on you state says to the person: its reason, its Next step's lines (of a step list, the steps still open, then the step that hands the Feature back), and its Cause, unknown on a note written before Causes were or naming one this code does not know. Each comes from the note's hidden lines, as the note shows only the comment's headline; a note written before it kept the reason and the Next step there gives them by what it shows. Null for a note in any other state, or one whose headline cannot be read.
 export function waitingOfNote(
 	body: string,
 	at: string
@@ -548,7 +572,7 @@ export function waitingOfNote(
 
 // Whether `line` is a headline: a state word in bold, then its sentence. A pull request body opened with one before it opened with the line of how the build ended (docs/adr/0049).
 export function isHeadline(line: string): boolean {
-	const match = HEADLINE.exec(line);
+	const match = headlineOf(line);
 	return match !== null && stateOf(match[1] ?? '') !== undefined;
 }
 

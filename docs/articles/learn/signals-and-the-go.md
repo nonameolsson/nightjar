@@ -55,19 +55,22 @@ When Nightjar cannot go on, it **hands back** the work to you. It takes working 
 - **needs info**: it has a question, or it got stuck. Answer it, and Nightjar goes on.
 - **needs a person**: a person must decide or finish this. Nightjar has done what it can.
 
-It comments on the Ticket to say why. When the run ends with a Ticket waiting, the Feature carries needs info too, so you see it from the Feature.
+A question is posted on the Ticket. Any other reason is in the Feature's one comment, which names the Ticket. When the run ends with a Ticket waiting, the Feature carries needs info too, so you see it from the Feature.
 
 Nightjar never takes needs info or needs a person off. You do, when you hand the work back to Nightjar. Until then no run builds the Feature.
 
 ## The Next step
 
-A comment that hands work back tells you what to do. Some end with a **Next step**, in numbered lines. Your task comes first. The last line says how to hand the work back: which Signal to take off, which to put on, and the Go to give again.
+A comment that hands work back opens with your move, then says why Nightjar stopped. Its steps follow, your task first. The last ones say which labels to swap, and what Nightjar then does.
 
 ```text
-**Next step**
+**Make Ticket #44 smaller, or let Nightjar try again**
 
-1. Read the reason above and fix what it names, or edit the Ticket.
-2. Then hand it back: on this Ticket, remove `needs-info` and add `ready-for-agent`; then on its Feature, remove `needs-info` and add `factory-go` (keep it assigned to you). Nightjar goes on from the branch.
+Nightjar worked on it for 60 minutes, its time limit, and did not finish. The other Ticket is built. The unfinished work is saved on the local branch `factory/42-dark-theme-attempt-44`.
+
+1. Split the Ticket or make it clearer. Skip this if you only want another try.
+2. On #44, swap the label `needs-info` for `ready-for-agent`.
+3. Here, swap the label `needs-info` for `factory-go`. Nightjar then continues from the branch.
 ```
 
 Both the comment and the Next step use the Signal names your repo set, so you can follow them word for word.

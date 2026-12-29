@@ -1,11 +1,11 @@
 // A fault that stops a build (docs/adr/0012): where in the build it happened, whether giving the Go again is likely to help, and what the Status note and the comment that asks a person say of it. Its stack trace goes only to the Logbook, never to the Tracker.
 import type { Cause } from './cause.js';
-import { faultWords, nextOf, passingWords, setupWords, type HandBackWords } from './hand-back.js';
+import { faultWords, passingWords, setupWords, type Ask, type HandBackWords } from './hand-back.js';
 import { PassingFault } from './passing-fault.js';
 import { why } from './say.js';
 import { PASSING_LINE } from './session.js';
 import type { SignalNames } from './signals.js';
-import type { NoteTicket, WaitingComment } from './status-note.js';
+import type { NoteTicket } from './status-note.js';
 import type { ItemId } from './tracker.js';
 import { GitFailure } from './worktree.js';
 
@@ -228,15 +228,12 @@ export function faultAsk(o: {
 	readonly signals: SignalNames;
 	// the tries the run made, each stopped on a passing fault, when they ran out (docs/adr/0038)
 	readonly ranOut?: number;
-}): Omit<WaitingComment, 'logbook'> & { readonly words: HandBackWords } {
+}): Ask {
 	const reason = faultLine(o.fault);
 	const where = o.place === null ? '' : ` ${placeText(o.place)}`;
-	const words = faultHandBack(o, reason, o.signals);
 	return {
 		sentence: `Nightjar stopped on a fault${where}${reason === '' ? '' : `: ${reason}`}.`,
-		cause: '',
 		...(o.pull === null ? {} : { pull: { url: o.pull } }),
-		words,
-		next: nextOf(words)
+		words: faultHandBack(o, reason, o.signals)
 	};
 }

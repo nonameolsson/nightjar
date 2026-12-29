@@ -1,6 +1,5 @@
 // --once, --watch, nightjar <id> and doctor: which Feature to build next, which conflicting or red draft pull request the revisit passes fix first, and what happens to a Feature whose build fails on a fault.
 import {
-	askAPerson,
 	askForReview,
 	conflictsHandedOver,
 	featureOfBody,
@@ -50,9 +49,10 @@ import {
 	type LoginPauses
 } from './login-pause.js';
 import { feedbackLimitWords, nextOf, PICKS_PAST_LIMIT, strandedWords } from './hand-back.js';
-import { retryStep } from './next-step.js';
+import { handedInLog, leftOf } from './handed-tickets.js';
+import { RETRY_NOTE } from './next-step.js';
 import { nextTryOf, passingNext, type PassingNext } from './passing-retry.js';
-import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
+import { NEEDS_A_PERSON, NEEDS_INFO, waiting } from './plan.js';
 import { noteFor, type Logbook, type LogbookEntry, type Note } from './logbook.js';
 import { owedOf } from './owed.js';
 import {
@@ -77,7 +77,7 @@ import {
 	type RepoReach
 } from './repo-line.js';
 import { DEFAULT_SIGNAL_NAMES, featureSignals, type Signal, type SignalNames } from './signals.js';
-import { readStatusNote, strandedSentence, untilText, type NoteState } from './status-note.js';
+import { readStatusNote, strandedSentence, type NoteState } from './status-note.js';
 import { pidAlive } from './status-reader.js';
 import { tickSteps } from './step-ticks.js';
 import { strandedOf, unendedBuildOf, type UnendedBuild } from './stranded.js';
@@ -197,6 +197,8 @@ export interface QueueDeps {
 	readonly newer?: Newer;
 	// factory.json's Signal names, for the Next step of a Feature handed back on a fault
 	readonly signals?: SignalNames;
+	// factory.json's `check`, which the comment of a Stranded Feature may name
+	readonly check?: string;
 	// factory.json's `issueStatus`: true has each Status note the queue writes with a state, a hand-back or a pause, also mirror the Feature's Standing to the Tracker's own status, as the build loop's do (docs/adr/0043)
 	readonly issueStatus?: boolean;
 	// the revisit pass, when factory.json turns it on and the Code host can list Nightjar's drafts
@@ -497,7 +499,7 @@ export async function handBack(
 		title,
 		why: reason,
 		...(startedAt === undefined ? {} : { startedAt }),
-		next: ask.next,
+		next: nextOf(ask.words),
 		cause
 	});
 	sayWords(deps.say, id, ask.words);
@@ -505,7 +507,7 @@ export async function handBack(
 	await letGo(
 		deps,
 		{ id },
-		handedEnd(deps.tracker, id, 'needsInfo', {
+		handedEnd(deps.tracker, 'needsInfo', {
 			ask,
 			cause,
 			tickets: at?.tickets ?? [],
@@ -529,11 +531,6 @@ export async function retryLater(
 	const reason = faultLine(fault);
 	const where = at === null ? '' : ` ${placeText(at.place)}`;
 	const attempt = `try ${String(next.attempt)} of ${String(next.of)}`;
-	const step = retryStep(deps.signals ?? DEFAULT_SIGNAL_NAMES, {
-		at: untilText(next.until),
-		attempt: next.attempt,
-		of: next.of
-	});
 	deps.say(
 		`${idMark(id)} stopped on a passing fault (${attempt}): ${reason}; the Go is back on, and the run tries it again at ${clock(new Date(next.until))}`
 	);
@@ -561,10 +558,11 @@ export async function retryLater(
 				state: 'paused',
 				until: next.until,
 				sentence,
+				shown: `${sentence} ${RETRY_NOTE}`,
 				cause: 'passing',
 				tickets: at?.tickets ?? [],
 				pull: pull === null ? null : { url: pull },
-				next: step,
+				next: null,
 				session,
 				...(at?.commit === undefined ? {} : { commit: at.commit })
 			}
@@ -751,15 +749,22 @@ async function takeIn(
 	const built = new Set(
 		entries.flatMap((e) => (e.kind === 'ticketBuilt' && e.ticket !== undefined ? [e.ticket] : []))
 	);
-	const tickets = noteTickets(feature, await tracker.tickets(id), built);
+	const all = await tracker.tickets(id);
+	const tickets = noteTickets(feature, all, built);
 	const pull = entries.findLast((e) => e.kind === 'pullOpened');
 	const session = run.entries.findLast((e) => e.session !== undefined)?.session ?? null;
+	const left = waiting(all, built);
+	// the Tickets handed back before the run ended got no comment of their own, so this one names them
 	const words = strandedWords({
 		signals: deps.signals ?? DEFAULT_SIGNAL_NAMES,
 		lone: feature.lone === true,
 		tickets: { built: tickets.filter((t) => t.state === 'built').length, total: tickets.length },
-		// a Ticket the run handed back before it ended is something to fix
-		clean: !run.entries.some((e) => e.kind === 'handed')
+		waiting: left,
+		handed: leftOf(left, handedInLog(entries), all),
+		// the next build reads what Tickets wait on outside the Feature
+		waits: [],
+		check: { command: deps.check ?? 'check', branch: run.branch ?? 'the branch' },
+		name: (n) => tracker.reference(n).text
 	});
 	const next = nextOf(words);
 	const log = noteFor(o.logbook, id, deps.now);
@@ -767,13 +772,11 @@ async function takeIn(
 	await letGo(
 		deps,
 		{ id },
-		handedEnd(deps.tracker, id, 'needsInfo', {
+		handedEnd(deps.tracker, 'needsInfo', {
 			ask: {
 				sentence: strandedSentence(stranded.startedAt),
-				cause: '',
 				...(pull?.kind === 'pullOpened' ? { pull: { url: pull.url } } : {}),
-				words,
-				next
+				words
 			},
 			cause: 'stranded',
 			tickets,
@@ -1264,31 +1267,29 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 		picks: a.start.picks
 	});
 	try {
-		await deps.tracker.addSignal(id, 'human');
 		const feature = await deps.tracker.feature(id);
 		const tickets = await deps.tracker.tickets(id);
 		// as the Code host lists it: this machine's branch may lack what a person pushed since
 		const { headCommit } = a.open;
-		await askAPerson(
+		await letGo(
 			deps,
 			feature,
-			{
+			handedEnd(deps.tracker, 'human', {
 				ask: {
 					sentence: a.start.picks
 						? `${PICKS_LIMIT} ${author} picked on its pull request.`
 						: `Nightjar did not answer the changes ${author} asked for on its pull request.`,
-					cause: '',
 					pull: { url },
-					words,
-					next: nextOf(words)
+					words
 				},
 				cause: 'changes',
 				tickets: noteTickets(feature, tickets, builtOn(a.open.commits)),
 				session: null,
 				...(headCommit === undefined ? {} : { commit: headCommit })
-			},
+			}),
 			noteOf(deps, id)
 		);
+		sayWords(deps.say, id, words);
 	} catch (fault) {
 		if (fault instanceof RateLimit) throw fault;
 		deps.say(`could not hand ${idMark(id)} to a person: ${why(fault)}`);

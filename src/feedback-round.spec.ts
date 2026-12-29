@@ -228,7 +228,6 @@ describe('thrownAwayAsk', () => {
 		expect(thrownAwayAsk({ pull, why: 'it answered none of the feedback' })).toEqual({
 			sentence:
 				'Nightjar could not answer the feedback on its pull request: it answered none of the feedback.',
-			cause: '',
 			pull: { url: 'https://code.example/pull/7' }
 		});
 	});

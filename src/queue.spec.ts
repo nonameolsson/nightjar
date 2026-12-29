@@ -28,7 +28,7 @@ import { BuildFault, SetupFailure } from './fault.js';
 import { FOOTER } from './fakes/footer.js';
 import { fileLogbook, noteFor, type Decision, type Logbook, type Place } from './logbook.js';
 import { mergesPass, type MergesPass } from './merges.js';
-import { nextStepText, pausedStep } from './next-step.js';
+import { nextStepText, pausedNote } from './next-step.js';
 import type { Waiting } from './plan.js';
 import {
 	buildNamed,
@@ -2760,7 +2760,7 @@ describe('queue with several Slots', () => {
 			expect(note).toContain(`**Paused** until ${untilText(at(45).toISOString())}: ${LIMIT}.`);
 			expect(note).toContain('- #3 Ticket 3: built');
 			expect(note).toContain(`**Pull request**: ${pull}`);
-			expect(note).toContain(nextStepText(pausedStep(true)));
+			expect(note).toContain(pausedNote(true));
 			expect(w.tracker.said('2')).toEqual([]);
 			s.stop.abort();
 			await s.end('2');

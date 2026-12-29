@@ -16,7 +16,7 @@ import type { Note } from './logbook.js';
 import { bareLabel, type Settled } from './prompt.js';
 import { latestPick } from './review-threads.js';
 import { TRIES, type RunRound, type Stopped } from './session-runner.js';
-import type { WaitingComment } from './status-note.js';
+import type { Ask } from './hand-back.js';
 import type { Allowance, Entry } from './spend.js';
 import type { Feature } from './tracker.js';
 import { DIFF_CHARS, type FixEnd, type FixWork, type Halt } from './workflow.js';
@@ -538,10 +538,9 @@ export const replyText = (commit: string, note: string, choice?: Choice, noChang
 // What the Status note of a Feature whose round was thrown away says, and the pull request it is about. Its comment is the Hand-back comment's (`thrownAwayWords`), and the pull request's Feedback section lists each piece left unanswered.
 export function thrownAwayAsk(
 	end: Pick<Extract<FeedbackRoundEnd, { kind: 'failed' }>, 'pull' | 'why'>
-): Pick<WaitingComment, 'sentence' | 'cause' | 'pull'> {
+): Pick<Ask, 'sentence' | 'pull'> {
 	return {
 		sentence: `Nightjar could not answer the feedback on its pull request: ${end.why}.`,
-		cause: '',
 		pull: { url: end.pull.url }
 	};
 }
