@@ -2,6 +2,7 @@
 import { posix } from 'node:path';
 import { costStart } from './build-cost.js';
 import { termLink } from './footer.js';
+import { guardedPattern } from './guarded-lines.js';
 import type { LogbookEntry } from './logbook.js';
 import { withTripwireMark } from './publish.js';
 import { isCheckFile, isTestFile, namesFile } from './touched-tests.js';
@@ -107,52 +108,8 @@ export type Tripwire =
 			readonly pattern: string;
 	  };
 
-// The added lines that skip a test or quiet a check, each by the words the draft names it with. `xit(` and `t.Skip` stand on their own, so `exit(` and `last.Skip` are not them.
-const PATTERNS: readonly {
-	readonly pattern: string;
-	readonly re: RegExp;
-	// a method name other code has too, read as a test's by `AFTER_TEST` outside a test file
-	readonly testCall?: true;
-}[] = [
-	{ pattern: '.skip(', re: /\.skip\(/, testCall: true },
-	{ pattern: '.only(', re: /\.only\(/, testCall: true },
-	{ pattern: 'xit(', re: /(^|[^\w.$])xit\(/ },
-	{ pattern: 'xdescribe(', re: /(^|[^\w.$])xdescribe\(/ },
-	{ pattern: '@pytest.mark.skip', re: /@pytest\.mark\.skip/ },
-	{ pattern: 't.Skip', re: /(^|[^\w.])t\.Skip/ },
-	{ pattern: 'eslint-disable', re: /eslint-disable/ },
-	{ pattern: '@ts-expect-error', re: /@ts-expect-error/ },
-	{ pattern: '@ts-ignore', re: /@ts-ignore/ }
-];
-
-// The guarded patterns, in the words the draft and the docs name them.
-export const GUARDED_PATTERNS: readonly string[] = PATTERNS.map((p) => p.pattern);
-
 // Prose, where a guarded pattern is written about rather than used: its added lines are not read.
 const PROSE = /\.(md|mdx|markdown|rst|txt|adoc)$/i;
-
-// Text between a pair of quotes on one line, which skips and quiets nothing. A quote right after a letter or digit (an apostrophe) or a backslash opens nothing, and one with no partner stays, so the rest of its line is still read. A block comment, a regex literal (a `/` where a value can start) and a tagged template (a backtick right after a letter or digit) are matched too, and kept whole, so no quote in or at the end of one pairs with a later one and hides the code between.
-const QUOTED =
-	/\/\*[^]*?\*\/|\/(?<=(?:^|[=(,:[!&|?{};>])\s*\/)(?![/*])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[])+\/|(?<=[\p{L}\p{N}])`(?:\\.|[^`\\])*`|(?<![\p{L}\p{N}\\])(['"`])(?:\\.|(?!\1)[^\\])*\1/gu;
-
-// A call's parentheses on a test chain, with others nested up to this deep in them
-const NESTED = 8;
-let call = String.raw`\([^()]*\)`;
-for (let deep = 0; deep < NESTED; deep++) call = String.raw`\((?:[^()]|${call})*\)`;
-
-// Outside a test file, `.skip(` and `.only(` are often a method of the code's own, so they count only after a test function's name, through any members, calls, indexes, type arguments and templates between (`test.describe.skip(`), or where the line starts with the end of a chain whose head is on a line above.
-const AFTER_TEST = new RegExp(
-	String.raw`(?:(?<![\w$])(?:it|test|describe|suite|context|bench)(?:\??\.[\w$]+|${call}|\[[^\]]*\]|<(?:[^<>]|<[^<>]*>)*>|${'`[^`]*`'})*|^\s*[\])}${'`'}]*)\??\.(?:skip|only)\(`
-);
-
-// The first pattern an added line of `file` holds outside its quoted text.
-function patternOf(file: string, text: string): string | undefined {
-	const code = text.replace(QUOTED, (found: string, quote?: string) =>
-		quote === undefined ? found : quote + quote
-	);
-	const anywhere = isTestFile(file) || AFTER_TEST.test(code);
-	return PATTERNS.find((p) => p.re.test(code) && (anywhere || !p.testCall))?.pattern;
-}
 
 const WORKFLOWS = '.github/workflows/';
 const FACTORY = 'factory.json';
@@ -202,7 +159,7 @@ export function tripwires(input: TripwireInput): Tripwire[] {
 	}
 	for (const { file, line, text } of input.added) {
 		if (PROSE.test(file) || lifted(file)) continue;
-		const pattern = patternOf(file, text);
+		const pattern = guardedPattern(text, isTestFile(file));
 		if (pattern === undefined) continue;
 		found.push({
 			kind: 'pattern',

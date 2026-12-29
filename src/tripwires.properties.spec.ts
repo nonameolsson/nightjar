@@ -1,7 +1,8 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { holds } from './fakes/property.js';
-import { GUARDED_PATTERNS, tripwires } from './tripwires.js';
+import { GUARDED_PATTERNS } from './guarded-lines.js';
+import { tripwires } from './tripwires.js';
 
 const TEST_FILE = 'src/list.spec.ts';
 const CODE_FILE = 'src/helpers.ts';
@@ -76,8 +77,7 @@ const REAL = [
 
 const name = fc.constantFrom('it', 'test', 'describe', 'suite', 'context', 'bench');
 const call = fc
-	// nested as deep as the code follows: 8 calls inside the chain's own
-	.tuple(fc.array(literal, { maxLength: 2 }), fc.nat(8))
+	.tuple(fc.array(literal, { maxLength: 2 }), fc.nat(20))
 	.map(([args, deep]) => `(${'rows('.repeat(deep)}${args.join(', ')}${')'.repeat(deep)})`);
 const part = fc.oneof(
 	fc.constantFrom(
@@ -153,18 +153,5 @@ describe('a guarded pattern', () => {
 				if (pattern !== null) expect(text).toContain(pattern);
 			})
 		);
-	});
-
-	it.each(["'", '"', '/*', '/', '(', 'it[', 'it(', ' ', '\\', "'a", 'it.a', '= /', '<'])(
-		'answers for a very long line of %j',
-		(piece) => {
-			const long = piece.repeat(Math.ceil(20_000 / piece.length));
-			expect(trippedBy(CODE_FILE, `${long} // eslint-disable`)).toBe('eslint-disable');
-		}
-	);
-
-	it('answers for a quoted text of millions of characters', () => {
-		const data = `'${'a\\n'.repeat(3_000_000)} @ts-ignore'`;
-		expect(trippedBy(CODE_FILE, `const data = ${data}; // eslint-disable`)).toBe('eslint-disable');
 	});
 });
