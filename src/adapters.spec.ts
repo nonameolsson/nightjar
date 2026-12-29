@@ -42,12 +42,7 @@ const config = (over: Partial<Config>): Config => ({
 
 // HOME is the spec's own, so its gh waits on no gh slot (gh-limit.ts) and reads no config.json of another process on the machine
 const env = () => {
-	const {
-		XDG_CONFIG_HOME: _x,
-		NIGHTJAR_APP_ID: _id,
-		NIGHTJAR_APP_KEY_FILE: _key,
-		...rest
-	} = process.env;
+	const { XDG_CONFIG_HOME: _x, ...rest } = process.env;
 	return { ...rest, HOME: dir, PATH: `${dir}:${process.env.PATH ?? ''}` };
 };
 
