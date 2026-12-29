@@ -103,6 +103,7 @@ import {
 import type { EndedIn } from './ended-in.js';
 import { capsOf } from './session-cap.js';
 import {
+	reposByName,
 	BUILD_STATE_WORDS,
 	buildAnchor,
 	DEFAULT_FLEET_LIMITS,
@@ -5291,11 +5292,12 @@ export interface SideRepo {
 
 const NO_SIDE_COUNTS: SideCounts = { moves: 0, look: 0 };
 
-// The repos as the section lists them: the Home repo first, then the others by their to-look-at count, highest first, then by name
+// The repos as the section lists them: the Home repo first, then the others by their to-look-at count, highest first, then by name. A repo built in from two folders, a checkout and Nightjar's own clone (docs/adr/0065), is one line, whose count is of both; it has a problem only where no folder of it can be read.
 function sideRepos(repos: readonly FleetRepo[], input: Parameters<typeof toLookAtByRepo>[0]) {
 	const looks = toLookAtByRepo(input);
 	const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
-	return [...repos]
+	return reposByName(repos)
+		.map((same) => same.find((r) => r.home) ?? same.find((r) => r.problem === null) ?? same[0])
 		.sort(
 			(a, b) =>
 				Number(b.home) - Number(a.home) ||
@@ -6959,8 +6961,15 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		return linksFor(at, origins.get(at) ?? null);
 	};
 	// Another repo the person's runs build in, by the name the Fleet gives it: only a recorded repo's root is ever read, never a path from the request. Null for a name no record holds.
-	const otherRoot = (name: string): string | null =>
-		(o.repos?.() ?? []).find((r) => r.root !== o.root && r.name === name)?.root ?? null;
+	// A repo built in from two folders has two roots by one name (docs/adr/0065): the one whose Logbook of `feature` was written last is read.
+	const otherRoot = (name: string, feature: string | null): string | null => {
+		const roots = (o.repos?.() ?? [])
+			.filter((r) => r.root !== o.root && r.name === name)
+			.map((r) => r.root);
+		if (feature === null || roots.length < 2) return roots[0] ?? null;
+		const lastAt = (root: string) => fileLogbook(root).read(feature)?.at(-1)?.at ?? '';
+		return roots.reduce((best, root) => (lastAt(root) > lastAt(best) ? root : best));
+	};
 	// The recorded repo a Feature of another repo of the GitHub owner lives and is built in, by its id `owner/name#N`; null for a Feature of the Home repo, or of a repo no run has recorded
 	const homeOf = (id: string): { readonly name: string; readonly root: string } | null => {
 		const named = repoOfItem(id)?.toLowerCase();
@@ -8004,7 +8013,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			// a Feature of another repo of the owner (an id `owner/name#N`, docs/adr/0026) is built, and recorded, in that repo, so its Logbook is read there when the run has recorded the repo
 			const repo =
 				searchOf(req.url).get('repo') ?? (id === null ? null : (homeOf(id)?.name ?? null));
-			const at = repo === null ? null : otherRoot(repo);
+			const at = repo === null ? null : otherRoot(repo, id);
 			// `?from=<view>`: the view the link was in, where the page's trail starts; none, or one the page does not have, starts it at the Board
 			const from = viewOf(searchOf(req.url).get('from'));
 			// `?from=factory`: the factory is no view, so its crumb is handed to the trail

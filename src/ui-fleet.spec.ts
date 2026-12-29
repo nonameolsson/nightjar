@@ -19,6 +19,7 @@ import {
 	FLEET_SCRIPT,
 	fleetOffers,
 	fleetPanel,
+	reposByName,
 	toLookAtByRepo,
 	toLookAtOf,
 	stampHtml,
@@ -545,6 +546,13 @@ describe('the Fleet', () => {
 			// 2's pull request asks only a review of the person, so it does not need them
 			expect(count(r)).toBe(3);
 			expect(count({ ...r, pullAsksOf: () => true })).toBe(4);
+		});
+
+		it('takes two folders of one repo as one repo, in the order first met', () => {
+			const [one, two] = [repo([], {}), { ...repo([], {}), root: '/clone', home: false }];
+			const other = { ...repo([], {}), name: 'o/other', home: false };
+			expect(reposByName([one, other, two])).toEqual([[one, two], [other]]);
+			expect(reposByName([])).toEqual([]);
 		});
 
 		it('counts a Failed Feature until it is back in the Queue or building, and nothing that waits in the Queue', () => {

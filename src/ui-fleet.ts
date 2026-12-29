@@ -305,6 +305,17 @@ interface Shelved {
 	readonly latest: Line;
 }
 
+// The repos the Fleet lists, one entry for each name with every folder of it: a repo built in from a checkout and from Nightjar's own clone has two (docs/adr/0065), and is one repo to the person
+export function reposByName(repos: readonly FleetRepo[]): (readonly [FleetRepo, ...FleetRepo[]])[] {
+	const by = new Map<string, [FleetRepo, ...FleetRepo[]]>();
+	for (const r of repos) {
+		const same = by.get(r.name);
+		if (same === undefined) by.set(r.name, [r]);
+		else same.push(r);
+	}
+	return [...by.values()];
+}
+
 // A Feature's Builds, one Shelved per Feature in each repo, in the problems-first order of their latest Builds
 function shelve(lines: readonly Line[]): Shelved[] {
 	const by = new Map<string, Line[]>();
@@ -795,12 +806,17 @@ function strip(shelved: readonly Shelved[], input: FleetInput): Html {
 	const toggle = (state: BuildState, words: Html) =>
 		html`<button type="button" class="stat" data-stat="${state}" data-fchip="${state}" aria-pressed="false"><span>${words}</span> <b>${count(state)}</b></button>`;
 	const total = input.repos.reduce((sum, r) => sum + r.spentTodayUsd, 0);
+	const named = reposByName(input.repos).map((same) => ({
+		name: same[0].name,
+		spentTodayUsd: same.reduce((sum, r) => sum + r.spentTodayUsd, 0),
+		missing: same.every((r) => r.problem === 'missing')
+	}));
 	const spent = joinHtml(
-		[...input.repos]
+		named
 			.sort((a, b) => b.spentTodayUsd - a.spentTodayUsd || a.name.localeCompare(b.name))
 			.map(
 				(r) =>
-					html`<li data-repo="${escape(r.name)}"><span class="clip" title="${escape(r.name)}">${escape(r.name)}</span> <b>${r.problem === 'missing' ? html`missing` : escape(dollars(r.spentTodayUsd))}</b></li>`
+					html`<li data-repo="${escape(r.name)}"><span class="clip" title="${escape(r.name)}">${escape(r.name)}</span> <b>${r.missing ? html`missing` : escape(dollars(r.spentTodayUsd))}</b></li>`
 			)
 	);
 	const noted = joinHtml(
@@ -822,9 +838,9 @@ function strip(shelved: readonly Shelved[], input: FleetInput): Html {
 		html`</div><div class="facts">`,
 		html`<div class="stat" data-stat="failed"${failed > 0 ? ' data-hot' : ''}><span>failed in the last 24 hours</span> <b>${failed > 0 ? html`<i class="bmark" data-bstate="failed" aria-hidden="true"></i>` : html``}${failed}</b></div>`,
 		// with one repo its spend is the total, so there is nothing to open
-		input.repos.length === 1
+		named.length === 1
 			? html`<div class="stat" data-stat="spent"><span>spent today</span> <b>${escape(dollars(total))}</b></div>`
-			: html`<div class="stat" data-stat="spent"><details class="spend" data-key="fleet-spend"><summary data-fold="fleet-spend"><span>spent today</span> <b>${escape(dollars(total))}</b> <small>across ${input.repos.length} repos</small></summary><ul>${spent}</ul></details></div>`,
+			: html`<div class="stat" data-stat="spent"><details class="spend" data-key="fleet-spend"><summary data-fold="fleet-spend"><span>spent today</span> <b>${escape(dollars(total))}</b> <small>across ${named.length} repos</small></summary><ul>${spent}</ul></details></div>`,
 		html`</div></div>${noted}</section>`
 	]);
 }
@@ -894,7 +910,7 @@ function filters(
 		html`Any repo`,
 		repos.map((r) => [r, r])
 	);
-	const outside = input.repos.length > 1;
+	const outside = repos.length > 1;
 	return {
 		repo: outside ? repoMenu : html``,
 		more: joinHtml([
@@ -1086,7 +1102,7 @@ function shelf(
 	);
 	return joinHtml([
 		html`<section class="shelf" data-shelf="${escape(repo.name)}" aria-label="${escape(repo.name)}">`,
-		input.repos.length === 1
+		reposByName(input.repos).length === 1
 			? html``
 			: html`<h3><span class="clip" title="${escape(repo.name)}">${escape(repo.name)}</span> <small>${said}</small></h3>`,
 		html`<div class="scroll" tabindex="0" role="region" aria-label="Features of ${escape(repo.name)}"><table><thead><tr>${head}</tr></thead><tbody>${lines}</tbody></table></div>`,
@@ -1131,10 +1147,10 @@ export function fleetPanel(input: FleetInput): Html {
 	// the Builds of the Features in play, which the filter menus list
 	const playing = shelved.flatMap((s) => s.lines);
 	// the repos in the order of their first Feature, which is the worst trouble each holds
-	const repos = [...new Set(shelved.map((s) => s.repo))];
+	const repos = reposByName(shelved.map((s) => s.repo)).map((same) => same[0]);
 	let start = 0;
 	const shelves = repos.map((repo) => {
-		const own = shelved.filter((s) => s.repo === repo);
+		const own = shelved.filter((s) => s.repo.name === repo.name);
 		const html = shelf(repo, own, start, input, sweepOf, context, kin);
 		start += own.length;
 		return html;
