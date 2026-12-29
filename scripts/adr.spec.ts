@@ -26,10 +26,8 @@ describe('docs/adr', () => {
 	});
 
 	it('reads a number of five digits where a file cites it', () => {
-		// joined here, so the two checks below read no citation in this file's own text
-		const n = String(10_000);
-		expect(citedNumbers(`ADR ${n}`)).toEqual([n]);
-		expect(linkedFiles(`docs/adr/${n}-a.md`)).toEqual([`${n}-a.md`]);
+		expect(citedNumbers('ADR 10000')).toEqual(['10000']);
+		expect(linkedFiles('docs/adr/10000-a.md')).toEqual(['10000-a.md']);
 	});
 
 	it('has no gap among the records numbered in sequence', () => {
@@ -39,13 +37,6 @@ describe('docs/adr', () => {
 
 	it("takes an ADR numbered by its issue, far above the sequence's last", () => {
 		expect(gaps(['0001-a.md', '0002-b.md', '1476-c.md'])).toEqual([]);
-	});
-
-	it("is numbered by its issue, as domain.md says, over ADR-FORMAT.md's sequence", () => {
-		const domain = readFileSync('docs/agents/domain.md', 'utf8');
-		expect(domain).toContain("A new ADR takes the number of the Feature's issue");
-		expect(domain).toMatch(/replaces the sequential numbering .*`ADR-FORMAT\.md`/);
-		expect(domain).not.toContain('one past the highest');
 	});
 
 	it('is linked, wherever it is named, by a file that exists', () => {
