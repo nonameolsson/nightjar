@@ -464,7 +464,7 @@ describe('the tabs’ script', () => {
 	describe('To settle', () => {
 		it('opens from the status box’s one button, a button of its own the keyboard reaches, with the focus on what the tab holds', () => {
 			const page = open('#details');
-			expect(page.box()).toEqual({ headline: 'Waiting on you', buttons: ['Pick a Choice'] });
+			expect(page.box()).toEqual({ headline: 'Waiting on you', buttons: ['Answer the question'] });
 			const button = page.one('.lb-standing [data-opens-tab]');
 			expect(button.tagName).toBe('BUTTON');
 			expect(button.tabIndex).toBe(0);
@@ -487,7 +487,7 @@ describe('the tabs’ script', () => {
 			expect(page.open()).toEqual(on('settle'));
 			const kept = page.one('input[name="pick"][value="B"]');
 			expect(kept instanceof HTMLInputElement && kept.checked).toBe(true);
-			expect(page.box().buttons).toEqual(['Pick a Choice']);
+			expect(page.box().buttons).toEqual(['Answer the question']);
 		});
 
 		it('says what happened when a live event settles the last thing while it is open, and goes once the person leaves it', () => {

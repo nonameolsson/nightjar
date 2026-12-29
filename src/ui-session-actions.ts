@@ -37,6 +37,9 @@ export function sessionActionsHtml(
 // Give the Go's second-press ask on a Review hand-back whose person's issue waits for its reply
 export const GO_BEFORE_REPLY = 'Replied? Press again';
 
+// Its second-press ask on the Feature's page otherwise, which says that a press is still to come
+export const GO_AGAIN = 'Press again to give the Go';
+
 // Where a press's result shows: outside the head, which a running Session's push draws again, so what a press said stays when its button goes
 export const SESSION_ACTION_RESULT = html`<p class="fresult sresult" data-sresult role="status" hidden></p>`;
 
