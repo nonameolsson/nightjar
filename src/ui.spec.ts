@@ -35,12 +35,17 @@ import { noteStepsOf } from './step-ticks.js';
 import { readFactory } from './status-reader.js';
 import {
 	changelogPage,
+	detailsPart,
+	entriesPart,
 	logbookMain,
 	logbookPage,
 	logbookSection,
+	logbookShown,
+	mapPart,
 	renderPanels,
 	sessionPage,
 	startUi,
+	summaryPart,
 	templatePage,
 	type Ui
 } from './ui.js';
@@ -7675,6 +7680,38 @@ describe('nightjar ui Logbook page', () => {
 		).toBe(true);
 		expect(scripts.some((c) => c.includes('function mapRestore(x)'))).toBe(true);
 		expect(scripts.some((c) => c.includes('function tabRestore('))).toBe(true);
+	});
+
+	it('draws the Summary, the Map, the Entries and the Details each alone, as its tab holds it', () => {
+		seed();
+		const shown = (feature = '261') =>
+			logbookShown(readLogbook(root, feature), readFactory(root, { alive: () => alive }));
+		const page = drawn();
+		const parts = {
+			summary: summaryPart(shown()),
+			map: mapPart(shown()),
+			entries: entriesPart(shown()),
+			details: detailsPart(shown())
+		};
+		for (const [name, alone] of Object.entries(parts)) {
+			const panel = new RegExp(`<div class="lb-panel" role="tabpanel" id="lb-${name}"[^>]*>`);
+			expect(page.split(panel)[1]?.startsWith(`${alone}</div>`), name).toBe(true);
+			// nothing of the page round it
+			expect(alone, name).not.toMatch(/<h1>|role="tab|lb-standing/);
+		}
+		// and nothing of another part, by what each alone draws
+		for (const [name, own] of [
+			['summary', '<ol class="lb-story"'],
+			['map', '<svg class="wm-svg"'],
+			['entries', '<ol class="book" aria-label="Logbook">'],
+			['details', '<h2 id="about">This Feature</h2>']
+		] as const)
+			expect(
+				Object.entries(parts).flatMap(([part, alone]) => (alone.includes(own) ? [part] : [])),
+				own
+			).toEqual([name]);
+		// with nothing recorded there is no map and no entry to draw
+		expect([mapPart(shown('7')), entriesPart(shown('7'))].map(String)).toEqual(['', '']);
 	});
 
 	const text = (s: string) =>

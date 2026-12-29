@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withStyles } from './fakes/page-style.js';
-import { MORPH_SCRIPT } from './browser-script.js';
+import { browserScript, MORPH_SCRIPT } from './browser-script.js';
 import { featureMarker } from './build.js';
 import { CAUSES } from './cause.js';
 import { FakeCodeHost } from './fakes/code-host.js';
@@ -21,9 +21,21 @@ import { readLogbook } from './logbook-reader.js';
 import { repoLine } from './repo-line.js';
 import type { HandBackStep, OpenIssue } from './status-shape.js';
 import { recordSent, sentReplies } from './ui-reply.js';
-import { drawFactory, logbookMain, renderPanels, startUi } from './ui.js';
+import {
+	detailsPart,
+	drawFactory,
+	entriesPart,
+	logbookMain,
+	logbookShown,
+	mapPart,
+	renderPanels,
+	startUi,
+	summaryPart
+} from './ui.js';
 import { factoryMain } from './ui-factory.js';
 import { namedIn, NO_LINKS, type Links } from './ui-links.js';
+import { TABS_SCRIPT, tabsHtml } from './ui-logbook-tabs.js';
+import { MAP_SCRIPT } from './ui-map.js';
 import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
 import { clock } from './ui-reads.js';
 import { SHELF_MAX } from './tracker.js';
@@ -1796,6 +1808,236 @@ describe('the script of the factory', () => {
 			});
 			page.event();
 			expect(page.one('[data-call-said]').getAttribute('data-ok')).toBe('false');
+			await page.close();
+		});
+	});
+
+	// The Logbook's tabs, Map and live updates started inside the open Feature by a page that is not the Logbook page: their scripts run in one scope with the factory's own, and the address keeps what they name in its query
+	describe('with the parts of a Logbook inside the open Feature', () => {
+		// two Builds of one Ticket, the second read, fixed and read again, with a red check whose report folds. Two Features built alike share each id and key a part goes by.
+		const built = (feature: string, problem: string) => {
+			let minute = 90;
+			const write = (entry: Decision) => {
+				fileLogbook(root).write({ at: minutesAgo((minute -= 1)), feature, ...entry });
+			};
+			const review = (): Decision => ({
+				kind: 'review',
+				axis: 'standards',
+				verdict: 'changes',
+				summary: null,
+				issues: [{ file: 'src/a.ts', problem, fix: 'agent', axis: 'standards' }]
+			});
+			for (const entry of [
+				{ kind: 'buildStarted', by: 'go', branch: `factory/${feature}-x`, workflow: null },
+				{ kind: 'handed', to: 'human', why: 'its check failed' },
+				{ kind: 'buildStarted', by: 'go', branch: `factory/${feature}-x`, workflow: null },
+				{ kind: 'checkRed', report: `lint\n${problem}`, round: 1, rounds: 3 },
+				review(),
+				{ kind: 'reviewRound', round: 1, end: 'fixed', declined: [], commit: 'def5678' },
+				review()
+			] satisfies Decision[])
+				write(entry);
+		};
+		const tabsOf = (feature: string) => {
+			const shown = logbookShown(readLogbook(root, feature), seen());
+			return String(
+				tabsHtml([
+					{ name: 'summary', label: 'Summary', body: summaryPart(shown) },
+					{ name: 'map', label: 'Map', body: mapPart(shown) },
+					{ name: 'entries', label: 'Entries', body: entriesPart(shown) },
+					{ name: 'details', label: 'Details', body: detailsPart(shown) }
+				])
+			);
+		};
+		// how a page holds the parts: `hold` puts a Feature's markup in and starts them, `again` is that Feature's next drawing
+		const HOLDER = `
+			const at = document.createElement('div');
+			at.id = 'book';
+			document.getElementById('open').append(at);
+			const address = {
+				named: () => new URLSearchParams(location.search).get('part') ?? '',
+				name: (name) => {
+					const query = new URLSearchParams(location.search);
+					query.set('part', name);
+					history.replaceState(history.state, '', '?' + query.toString());
+					at.dataset.named = ((at.dataset.named ?? '') + ' ' + name).trim();
+				},
+				follow: (moved, ended) => addEventListener('popstate', moved, { signal: ended })
+			};
+			let live;
+			window.hold = (markup) => {
+				delete at.dataset.named;
+				swapIn(at, markup);
+				const map = startMap(at, address);
+				const tabs = startTabs(at, address, map);
+				live = startLive(at, () => ({ ...map, ...tabs }));
+			};
+			window.again = (markup) => live.redraw(() => swapIn(at, markup));`;
+		beforeEach(() => {
+			built('1', 'no test');
+			built('2', 'no name');
+		});
+		const holding = async () => {
+			const draw = await drawn();
+			const page = open((q) => {
+				const { page: whole, main } = draw(q);
+				const end = '</script>\n</body>';
+				const parts = [browserScript('logbook'), MAP_SCRIPT, TABS_SCRIPT].map((s) => s.source);
+				return {
+					page: () => whole().replace(end, () => `${parts.join('')}{${HOLDER}}${end}`),
+					main
+				};
+			}, '?group=yours&feature=1');
+			const one = (selector: string) => {
+				const el = page.doc.querySelector(`#book ${selector}`);
+				if (!(el instanceof page.window.HTMLElement)) throw new Error(`no ${selector}`);
+				return el;
+			};
+			const shows = (selector: string) =>
+				[...page.doc.querySelectorAll(`#book ${selector}`)]
+					.filter((e) => e.closest('[hidden]') === null)
+					.map((e) => e.id);
+			return {
+				...page,
+				one,
+				hold: (feature: string) =>
+					void page.window.eval(`hold(${JSON.stringify(tabsOf(feature))})`),
+				again: (feature: string) =>
+					void page.window.eval(`again(${JSON.stringify(tabsOf(feature))})`),
+				press: (selector: string) => {
+					page.click(`#book ${selector}`, 1);
+				},
+				tab: () => shows('[role="tabpanel"]'),
+				part: () => shows('.wf-box'),
+				// each name the parts put in the address since the Feature was held
+				named: () => page.element('book').dataset.named?.split(' ') ?? [],
+				// the person goes to an address that names this, or, before a Feature is held, opens the page there
+				go: (part: string) => {
+					const to = new URLSearchParams(page.window.location.search);
+					to.set('part', part);
+					page.window.history.replaceState(null, '', `?${to.toString()}`);
+					page.window.dispatchEvent(new page.window.Event('popstate'));
+				}
+			};
+		};
+
+		it('runs the tabs and the Map beside the factory’s own scripts, with no clash', async () => {
+			const page = await holding();
+			// the page has their scripts and starts none of them itself
+			expect(page.doc.getElementById('book')?.innerHTML).toBe('');
+			page.hold('1');
+			expect(page.tab()).toEqual(['lb-summary']);
+			page.one('[data-tab="summary"]').focus();
+			page.key('ArrowRight');
+			expect(page.tab()).toEqual(['lb-map']);
+			expect(page.part()).toEqual([]);
+			page.press('.wf-table a[data-box="part-1"]');
+			expect(page.part()).toEqual(['part-1']);
+			page.press('.lb-stack button[data-open="review-2-round-2"]');
+			expect(page.part()).toEqual(['review-2-round-2']);
+			page.press('button[data-show="table"]');
+			expect(page.one('.wf-loop').dataset.view).toBe('table');
+			page.key('Escape');
+			page.key('Escape');
+			expect(page.part()).toEqual([]);
+			expect(page.named()).toEqual(['map', 'part-1', 'review-2-round-2', 'part-2', 'map']);
+			// the address is the page's own, with the open Feature still in it and nothing after a `#`
+			expect(page.address()).toBe('?group=yours&feature=1&part=map');
+			expect(page.window.location.hash).toBe('');
+
+			// the factory's own script still steps its list, and takes its stream
+			page.key('j');
+			expect(page.focused()).toBe('row-2');
+			await vi.waitFor(() => {
+				expect(page.streams()).toEqual(['/factory/events?group=yours&feature=2']);
+			});
+			page.event();
+			expect(page.opened()).toBe('2');
+			await page.close();
+		});
+
+		it.each([
+			['entries', 'lb-entries', []],
+			['build-2', 'lb-entries', []],
+			['part-1', 'lb-map', ['part-1']],
+			['review-2-round-1', 'lb-map', ['review-2-round-1']],
+			['review-2-fix-1', 'lb-map', ['review-2-fix-1']]
+		])(
+			'opens what the page’s own address names, %s, as it starts and as it moves',
+			async (name, tab, part) => {
+				const page = await holding();
+				page.go(name);
+				page.hold('1');
+				expect([page.tab(), page.part()]).toEqual([[tab], part]);
+				page.go('details');
+				expect(page.tab()).toEqual(['lb-details']);
+				page.go(name);
+				expect([page.tab(), page.part()]).toEqual([[tab], part]);
+				await page.close();
+			}
+		);
+
+		it('leaves no fold, open part, scroll or listener of the first Feature as a second takes its element', async () => {
+			const fresh = await holding();
+			fresh.hold('2');
+			const page = await holding();
+			page.hold('1');
+			page.press('[data-tab="entries"]');
+			page.one('#lb-entries details[data-key]').setAttribute('open', '');
+			page.press('[data-tab="map"]');
+			page.press('button[data-show="table"]');
+			page.press('.wf-table a[data-box="part-1"]');
+			page.one('.wf-map').scrollLeft = 240;
+			page.press('[data-tab="details"]');
+			page.press('[data-tab="map"]');
+			expect(page.one('.wf-map').scrollLeft).toBe(240);
+
+			// the second is held at an address that names none of its parts
+			page.window.history.replaceState(null, '', '?group=yours&feature=2');
+			page.hold('2');
+			expect(page.tab()).toEqual(['lb-summary']);
+			expect(page.part()).toEqual([]);
+			expect(page.one('.wf-loop').dataset.view).toBe('map');
+			expect(page.one('.wf-map').scrollLeft).toBe(0);
+			// each element as on a page that held only the second, its attributes in any order
+			const markup = (p: typeof page) =>
+				[...p.doc.querySelectorAll('#book .lb-body, #book .lb-body *')].map((e) =>
+					[e.tagName, ...[...e.attributes].map((a) => `${a.name}=${a.value}`).sort()].join(' ')
+				);
+			expect(markup(page)).toEqual(markup(fresh));
+
+			// each press is heard once: twice would open a round and close it again
+			page.press('[data-tab="map"]');
+			expect(page.one('.wf-map').scrollLeft).toBe(0);
+			page.press('.lb-stack button[data-open="review-2-round-1"]');
+			expect(page.part()).toEqual(['review-2-round-1']);
+			expect(page.named()).toEqual(['map', 'review-2-round-1']);
+			// and its next drawing brings back nothing of the first
+			page.again('2');
+			expect(page.part()).toEqual(['review-2-round-1']);
+			expect(page.one('.wf-loop').dataset.view).toBe('map');
+			expect(page.doc.querySelectorAll('#lb-entries details[open]')).toHaveLength(0);
+			await fresh.close();
+			await page.close();
+		});
+
+		it('keeps the open tab, part, fold and scroll through the Feature’s next drawing, and the focus outside it', async () => {
+			const page = await holding();
+			page.hold('1');
+			page.press('[data-tab="entries"]');
+			page.one('#lb-entries details[data-key]').setAttribute('open', '');
+			page.press('[data-tab="map"]');
+			page.press('.wf-table a[data-box="part-1"]');
+			page.one('.wf-map').scrollLeft = 240;
+			page.element('find').focus();
+			fileLogbook(root).write({ at: at.toISOString(), feature: '1', kind: 'paused', why: 'spent' });
+			page.again('1');
+			expect(page.one('#lb-entries').textContent).toContain('Paused: spent');
+			expect(page.tab()).toEqual(['lb-map']);
+			expect(page.part()).toEqual(['part-1']);
+			expect(page.one('.wf-map').scrollLeft).toBe(240);
+			expect(page.one('#lb-entries details[data-key]').hasAttribute('open')).toBe(true);
+			expect(page.focused()).toBe('find');
 			await page.close();
 		});
 	});

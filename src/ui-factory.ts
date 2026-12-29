@@ -479,7 +479,7 @@ const FACTORY_SCRIPT = joinScripts(
 	browserScript('factory')
 );
 
-// The whole page. `head` is what every page of nightjar ui has in its head, the theme's script among it, which leaves the look of a page that holds its own (`data-holds-look`).
+// The whole page. `head` is what every page of nightjar ui has in its head, the theme's script among it, which leaves the look of a page that holds its own (`data-holds-look`). The scripts of the Logbook's parts start on no page that starts them itself (`data-holds-parts`, src/browser/map.ts).
 export function factoryPage(repo: string, head: Html, shown: FactoryShown): string {
 	return html`<!doctype html>
 <html lang="en" data-look="dusk2" data-holds-look>
@@ -490,7 +490,7 @@ ${head}
 <title>nightjar: the factory</title>
 ${PAGE_STYLE_LINK}
 </head>
-<body class="factory">
+<body class="factory" data-holds-parts>
 <a class="skip" href="#factory">Skip to content</a>
 <a class="skip" href="#list">Skip to the list</a>
 <a class="skip" href="#open">Skip to the open Feature</a>

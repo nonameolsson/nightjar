@@ -88,6 +88,9 @@ describe('the drawing a map is made of', () => {
 		expect(MAP_SCRIPT.source).toContain('mapChosen = box');
 		expect(MAP_SCRIPT.source).toContain('mapView = show');
 		expect(MAP_SCRIPT.source).toContain('p.hidden = p !== panel');
+		expect(MAP_SCRIPT.source).toMatch(
+			/^[^<]*querySelectorAll\('\.wf-box'\)[^<]*p\.hidden = p !== panel[^<]*loop\.dataset\.view = view/
+		);
 		// the open box is scrolled into the map's region, and the region fades at its right edge while the map runs on past it
 		expect(MAP_SCRIPT.source).toContain('function mapReveal()');
 		expect(MAP_SCRIPT.source).toContain("region.classList.toggle('wf-more'");
@@ -97,6 +100,14 @@ describe('the drawing a map is made of', () => {
 		);
 		// it runs as written in the page: no backtick or template in it to break the string it lives in
 		expect(() => new Script(MAP_SCRIPT.source)).not.toThrow();
+	});
+
+	it('claims one name in the scope the page’s other scripts share', () => {
+		// what the script declares outside any function: its lines with no indent
+		const names = [
+			...MAP_SCRIPT.source.matchAll(/^(?:async )?(?:function|const|let|var|class) (\w+)/gm)
+		].map((m) => m[1]);
+		expect(names).toEqual(['startMap']);
 	});
 });
 

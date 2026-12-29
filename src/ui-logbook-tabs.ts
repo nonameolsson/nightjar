@@ -29,5 +29,5 @@ export function tabsHtml(tabs: readonly LogbookTab[]): Html {
 	return html`<div class="lb-body"><div class="lb-tabs" role="tablist" aria-label="The Logbook">${joinHtml(tabs.map(tab))}</div>${joinHtml(tabs.map(panel))}</div>`;
 }
 
-// Opens a tab on a press or a key and names it in the address, opens the one that holds what the address names, and keeps it open across a live event, also one that takes To settle away. It runs after the map's script, whose open part and sideways scroll it reads.
+// Opens a tab on a press or a key and names it in the address, opens the one that holds what the address names, and keeps it open across a live event, also one that takes To settle away. It runs after the map's script, whose open part it reads and whose map it scrolls.
 export const TABS_SCRIPT = browserScript('tabs');

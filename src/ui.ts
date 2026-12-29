@@ -5549,7 +5549,7 @@ const GLANCE_SCRIPT = joinScripts(
 	serverValues({ windowStart, sinceText, doneText, tabTitle, tabIcon, DONE_SHOWN }),
 	browserScript('glance')
 );
-// The Logbook page's own script: each event brings the page's content again, and the folds the person opened and the link they were on stay as they were.
+// The Logbook's live updates (src/browser/logbook.ts), which the Logbook page starts over its content: each event brings the page's content again, and the folds the person opened and the link they were on stay as they were.
 const LOGBOOK_SCRIPT = joinScripts(
 	serverValues({ two, elapsed }),
 	browserScript('morph'),
@@ -6346,8 +6346,8 @@ function goButton(
 	);
 }
 
-// What the Logbook page shows, which each event brings again while the Feature builds.
-export function logbookMain(
+// What a Feature's Logbook shows, worked out once from what the page read. Its Summary, Map, Entries and Details are each drawn from it alone (`summaryPart` and the three after it), so a page may draw one and not the rest; the Logbook page (`logbookMain`) is put together from the same four.
+export function logbookShown(
 	book: LogbookView,
 	view: FactoryView,
 	links: Links = NO_LINKS,
@@ -6368,10 +6368,9 @@ export function logbookMain(
 	canCall = false,
 	// the Review rounds factory.json gives a build (`reviewFixRounds`): the map's limit where the Logbook records none
 	fixRounds?: number
-): Html {
+) {
 	// a merged Feature is on none of the Tracker's lists: its pull request names it, as the Board does
 	const title = featureTitles(view, tracker?.last ?? null, code).get(book.feature);
-	const sessions = sessionsOfItems(book.items);
 	// a Session's summary shows in its part on the Map tab and in the Entries tab, read once
 	const summaries = new Map<LoggedSession, SessionView['lines']>();
 	const summary = (session: LoggedSession) => {
@@ -6402,44 +6401,7 @@ export function logbookMain(
 			anchored && item.entry === red
 		);
 	};
-	const items = joinHtml(book.items.map((item, i) => itemHtml(item, html`i${i}`, true)));
-	const live = buildingNow(view, book.feature, links);
-	let note = html``;
-	if (book.items.length === 0 && live === '') {
-		// with no title either, the page has never heard of the Feature: a wrong number, more often than one yet to be built
-		note =
-			title === undefined
-				? html`<p class="empty">Nightjar knows no Feature ${escape(namedId(book.feature, links))}: no list it read from the Tracker names it, and it has no Logbook on this machine. Check the number, or <a class="open" href="/#board">open the Board</a>.</p>`
-				: html`<p class="empty">Nightjar has recorded nothing for this Feature yet.</p>`;
-	} else if (book.items.length > 0 && !book.recorded) {
-		note = html`<p class="empty note">Builds before the Logbook did not record Nightjar's decisions, so this shows the Feature's Sessions only.</p>`;
-	}
-	// a gap in the history is never silent: shown up top, not in the list
-	const lost =
-		book.unreadable !== undefined && book.unreadable > 0
-			? html`<p class="empty note">${book.unreadable} Logbook ${book.unreadable === 1 ? 'line' : 'lines'} unreadable</p>`
-			: html``;
-	const list = joinHtml([items, live]);
 	const parts = partsOf(book, doing, fixRounds);
-	const conflicts = conflictWork(latestPullBuilds(folded)) ?? undefined;
-	// the failed checks are those of the pull request the drawer lists them for, which another machine may have opened since the Logbook's
-	const stands = pullFacts(code, historiesOf(view)).get(book.feature);
-	const failing = failedChecksHtml(
-		stands?.state === 'open' ? code?.cache?.open.find((o) => o.url === stands.url) : undefined
-	);
-	// with nothing recorded and nothing building, a count of nothing says no more than the note
-	const head =
-		// the Feature leads by its id, which links to it on the Tracker, and its title, as the Board names it; the trail above says the page is its Logbook
-		joinHtml([
-			html`<header><h1>${title === undefined ? idHtml(book.feature, links) : html`<b>${idHtml(book.feature, links)}</b> ${escape(title)}`}</h1></header>`,
-			book.items.length === 0 && live === ''
-				? html``
-				: // the cost is the Summary's figure and Details', so the line has it only where neither is drawn
-					html`<p class="meta">${countText(sessions, doing !== null, parts.length === 0)}</p>`,
-			conflictWorkLine(conflicts)
-		]);
-	const entries: EntriesHtml = (part, key) =>
-		joinHtml(part.map(({ item, at }) => itemHtml(item, `${key}-${String(at)}`)));
 	// the open pull request the Feature's latest Build opened, as the Code host's last read has it
 	// or, where no Build of the Feature is known, the pull request its Logbook last records opening
 	const pullUrl =
@@ -6502,27 +6464,6 @@ export function logbookMain(
 					...(goOn && !takesBack ? {} : { result: SESSION_ACTION_RESULT })
 				};
 	const asks = card === undefined ? undefined : asksAt(card, links);
-	const about = aboutCard(
-		book,
-		stampHtml,
-		doing !== null,
-		stepsNow(book, doing, stepsEndedOf(view, book.feature)),
-		joinHtml(
-			pullBits(
-				read === undefined
-					? undefined
-					: {
-							...(read.checks === undefined ? {} : { checks: read.checks }),
-							...(read.conflict === true ? { conflict: true } : {}),
-							...(read.changes === true ? { changes: true } : {})
-						},
-				true
-			).map((b) => b.html),
-			html` `
-		),
-		folded.length > 0
-	);
-	const builds = buildsCard(folded);
 	const { waiting = [], queue = [] } = tracker?.last ?? {};
 	const { status, ...story } = featureSummary({
 		builds: folded,
@@ -6564,6 +6505,138 @@ export function logbookMain(
 						}
 		}
 	});
+	const { picked } = settledOf(go);
+	const answered = (last?.handed?.open ?? []).filter(
+		(i) => i.fix === 'person' && isPicked(i, picked)
+	).length;
+	return {
+		book,
+		view,
+		links,
+		code,
+		title,
+		// the build in flight, and every Build of the Feature by the one fold
+		doing,
+		folded,
+		// the map's parts, the questions the person answered taken off and the merge last; none where nothing is recorded
+		parts: withAnswers(withMerge(parts, merged), answered),
+		// the Summary's figures and rows, and how the Feature stands
+		story,
+		status,
+		itemHtml,
+		// the open pull request as the Code host's last read has it, and the merged one
+		read,
+		draftRead,
+		merged,
+		// Give the Go and the person's answers, as the page can take them
+		go,
+		takesBack,
+		onIt,
+		asks
+	};
+}
+type LogbookShown = ReturnType<typeof logbookShown>;
+
+// The Summary alone: the Feature's figures and its story, each row linked to its part of the Map
+export const summaryPart = ({ story, parts }: Pick<LogbookShown, 'story' | 'parts'>): Html =>
+	summaryHtml(story, (key) => partIdOf(parts, key));
+
+// The Map alone, with the entries of each part and the table; nothing where nothing is recorded
+export function mapPart({
+	parts,
+	links,
+	itemHtml
+}: Pick<LogbookShown, 'parts' | 'links' | 'itemHtml'>): Html {
+	const entries: EntriesHtml = (part, key) =>
+		joinHtml(part.map(({ item, at }) => itemHtml(item, `${key}-${String(at)}`)));
+	return runCard(parts, entries, links.from);
+}
+
+// The Entries alone: every one the Logbook has, in order, and the build in flight after them; nothing where there is neither
+export function entriesPart({
+	book,
+	view,
+	links,
+	itemHtml
+}: Pick<LogbookShown, 'book' | 'view' | 'links' | 'itemHtml'>): Html {
+	const list = joinHtml([
+		...book.items.map((item, i) => itemHtml(item, html`i${i}`, true)),
+		buildingNow(view, book.feature, links)
+	]);
+	return list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`;
+}
+
+// The Details alone: the Feature's Builds, and what it is and what it cost
+export function detailsPart({
+	book,
+	view,
+	doing,
+	folded,
+	read
+}: Pick<LogbookShown, 'book' | 'view' | 'doing' | 'folded' | 'read'>): Html {
+	const facts = pullBits(
+		read === undefined
+			? undefined
+			: {
+					...(read.checks === undefined ? {} : { checks: read.checks }),
+					...(read.conflict === true ? { conflict: true } : {}),
+					...(read.changes === true ? { changes: true } : {})
+				},
+		true
+	);
+	const about = aboutCard(
+		book,
+		stampHtml,
+		doing !== null,
+		stepsNow(book, doing, stepsEndedOf(view, book.feature)),
+		joinHtml(
+			facts.map((b) => b.html),
+			html` `
+		),
+		folded.length > 0
+	);
+	return html`${buildsCard(folded)}${about}`;
+}
+
+// What the Logbook page shows, which each event brings again while the Feature builds: the heading, the status box, and the tabs over the four parts.
+export function logbookMain(...asked: Parameters<typeof logbookShown>): Html {
+	const shown = logbookShown(...asked);
+	const { book, view, links, code, title, doing, folded, parts, status, draftRead, merged } = shown;
+	const { go, takesBack, onIt, asks } = shown;
+	const last = folded.at(-1);
+	const nothing = book.items.length === 0 && doing === null;
+	let note = html``;
+	if (nothing) {
+		// with no title either, the page has never heard of the Feature: a wrong number, more often than one yet to be built
+		note =
+			title === undefined
+				? html`<p class="empty">Nightjar knows no Feature ${escape(namedId(book.feature, links))}: no list it read from the Tracker names it, and it has no Logbook on this machine. Check the number, or <a class="open" href="/#board">open the Board</a>.</p>`
+				: html`<p class="empty">Nightjar has recorded nothing for this Feature yet.</p>`;
+	} else if (book.items.length > 0 && !book.recorded) {
+		note = html`<p class="empty note">Builds before the Logbook did not record Nightjar's decisions, so this shows the Feature's Sessions only.</p>`;
+	}
+	// a gap in the history is never silent: shown up top, not in the list
+	const lost =
+		book.unreadable !== undefined && book.unreadable > 0
+			? html`<p class="empty note">${book.unreadable} Logbook ${book.unreadable === 1 ? 'line' : 'lines'} unreadable</p>`
+			: html``;
+	const conflicts = conflictWork(latestPullBuilds(folded)) ?? undefined;
+	// the failed checks are those of the pull request the drawer lists them for, which another machine may have opened since the Logbook's
+	const stands = pullFacts(code, historiesOf(view)).get(book.feature);
+	const failing = failedChecksHtml(
+		stands?.state === 'open' ? code?.cache?.open.find((o) => o.url === stands.url) : undefined
+	);
+	// with nothing recorded and nothing building, a count of nothing says no more than the note
+	const head =
+		// the Feature leads by its id, which links to it on the Tracker, and its title, as the Board names it; the trail above says the page is its Logbook
+		joinHtml([
+			html`<header><h1>${title === undefined ? idHtml(book.feature, links) : html`<b>${idHtml(book.feature, links)}</b> ${escape(title)}`}</h1></header>`,
+			nothing
+				? html``
+				: // the cost is the Summary's figure and Details', so the line has it only where neither is drawn
+					html`<p class="meta">${countText(sessionsOfItems(book.items), doing !== null, parts.length === 0)}</p>`,
+			conflictWorkLine(conflicts)
+		]);
 	const box =
 		status === null
 			? html``
@@ -6616,13 +6689,8 @@ export function logbookMain(
 					}
 				];
 	if (parts.length === 0) {
-		return html`${head}${lost}${box}${note}${failing}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`;
+		return html`${head}${lost}${box}${note}${failing}${entriesPart(shown)}`;
 	}
-	const { picked } = settledOf(go);
-	const answered = (last?.handed?.open ?? []).filter(
-		(i) => i.fix === 'person' && isPicked(i, picked)
-	).length;
-	const mapped = withAnswers(withMerge(parts, merged), answered);
 	return joinHtml([
 		head,
 		// over the tabs, so a gap shows whichever is open
@@ -6631,20 +6699,16 @@ export function logbookMain(
 		box,
 		failing,
 		tabsHtml([
-			{
-				name: 'summary',
-				label: 'Summary',
-				body: summaryHtml(story, (key) => partIdOf(mapped, key))
-			},
+			{ name: 'summary', label: 'Summary', body: summaryPart(shown) },
 			...settle,
-			{ name: 'map', label: 'Map', body: runCard(mapped, entries, links.from) },
+			{ name: 'map', label: 'Map', body: mapPart(shown) },
 			{
 				name: 'entries',
 				label: 'Entries',
 				count: book.items.length,
-				body: html`<ol class="book" aria-label="Logbook">${list}</ol>`
+				body: entriesPart(shown)
 			},
-			{ name: 'details', label: 'Details', body: html`${builds}${about}` }
+			{ name: 'details', label: 'Details', body: detailsPart(shown) }
 		])
 	]);
 }
