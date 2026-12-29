@@ -1,21 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { adrNumber, citedNumbers, gaps, linkedFiles, misnamed, repeated } from './adr-numbers.js';
 
 const adrs = readdirSync('docs/adr').filter((f) => f.endsWith('.md'));
-const number = (file: string) => file.slice(0, 4);
-
-// a number below this was taken in sequence; from it on, an ADR has its issue's number
-const firstIssueNumber = 1000;
-
-const repeated = (files: string[]) => files.map(number).filter((n, i, all) => all.indexOf(n) !== i);
-
-// the numbers missing from the sequential records
-const gaps = (files: string[]) => {
-	const taken = new Set(files.map(number).map(Number));
-	const last = Math.max(0, ...[...taken].filter((n) => n < firstIssueNumber));
-	return Array.from({ length: last }, (_, i) => i + 1).filter((n) => !taken.has(n));
-};
 
 const repoFiles = () =>
 	execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
@@ -28,6 +16,20 @@ describe('docs/adr', () => {
 	it('numbers each ADR once', () => {
 		expect(repeated(adrs)).toEqual([]);
 		expect(repeated(['1476-a.md', '1476-b.md'])).toEqual(['1476']);
+		// two issues, not one number read off their first four digits
+		expect(repeated(['19990-a.md', '19991-b.md'])).toEqual([]);
+	});
+
+	it('names each record by its number', () => {
+		expect(misnamed(adrs)).toEqual([]);
+		expect(misnamed(['new-decision.md'])).toEqual(['new-decision.md']);
+	});
+
+	it('reads a number of five digits where a file cites it', () => {
+		// joined here, so the two checks below read no citation in this file's own text
+		const n = String(10_000);
+		expect(citedNumbers(`ADR ${n}`)).toEqual([n]);
+		expect(linkedFiles(`docs/adr/${n}-a.md`)).toEqual([`${n}-a.md`]);
 	});
 
 	it('has no gap among the records numbered in sequence', () => {
@@ -50,29 +52,26 @@ describe('docs/adr', () => {
 		const dead: string[] = [];
 		for (const path of repoFiles()) {
 			if (path.startsWith('docs/adr/') || path === 'scripts/adr.spec.ts') continue;
-			for (const [, name] of readFileSync(path, 'utf8').matchAll(/adr\/(\d{4}-[\w-]+\.md)/g))
-				if (!adrs.includes(name ?? '')) dead.push(`${path}: ${name}`);
+			for (const name of linkedFiles(readFileSync(path, 'utf8')))
+				if (!adrs.includes(name)) dead.push(`${path}: ${name}`);
 		}
 		expect(dead).toEqual([]);
 	});
 
 	it('is named by a number, wherever it is named, that an ADR has', () => {
-		const numbers = new Set(adrs.map(number));
+		const numbers = new Set(adrs.map(adrNumber));
 		const dead: string[] = [];
 		for (const path of repoFiles()) {
 			if (path === 'scripts/adr.spec.ts') continue;
-			// as `ADR 0021` in prose, and as `docs/adr/0021` in a code comment
-			for (const [, n] of readFileSync(path, 'utf8').matchAll(
-				/\b(?:ADR[ -]|docs\/adr\/)(\d{4})\b/g
-			))
-				if (!numbers.has(n ?? '')) dead.push(`${path}: ADR ${n ?? ''}`);
+			for (const n of citedNumbers(readFileSync(path, 'utf8')))
+				if (!numbers.has(n)) dead.push(`${path}: ADR ${n}`);
 		}
 		expect(dead).toEqual([]);
 	});
 
 	it('is cited by its own number in the revisit-pass paragraph of architecture.md', () => {
 		const pullChecks = adrs.find((f) => f.includes('fixes-pull-checks'));
-		expect(pullChecks && number(pullChecks)).toBe('0004');
+		expect(pullChecks && adrNumber(pullChecks)).toBe('0004');
 		const line = readFileSync('docs/architecture.md', 'utf8')
 			.split('\n')
 			.find((l) => l.includes('revisit pass'));
@@ -81,6 +80,6 @@ describe('docs/adr', () => {
 	});
 
 	it('records the sandbox as ADR 0005', () => {
-		expect(adrs.find((f) => number(f) === '0005')).toMatch(/sandbox/);
+		expect(adrs.find((f) => adrNumber(f) === '0005')).toMatch(/sandbox/);
 	});
 });

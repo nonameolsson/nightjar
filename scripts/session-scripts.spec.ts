@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { named, reached, startsTsx } from './session-scripts.js';
 
 const scripts = z
 	.object({ scripts: z.record(z.string(), z.string()) })
@@ -24,31 +25,9 @@ const factory = Allowed.extend({ workflows: z.record(z.string(), Allowed).defaul
 	JSON.parse(readFileSync('factory.json', 'utf8'))
 );
 
-// the scripts a command line runs through npm
-const named = (command: string): string[] =>
-	[...command.matchAll(/\bnpm (?:run ([\w:.-]+)|(test)\b)/g)].map((m) => m[1] ?? m[2] ?? '');
-
-// every script `roots` run, themselves included, with the `pre` and `post` scripts npm runs around each
-function reached(roots: readonly string[]): string[] {
-	const found = new Set<string>();
-	const visit = (name: string): void => {
-		const command = scripts[name];
-		if (command === undefined || found.has(name)) return;
-		found.add(name);
-		for (const next of [`pre${name}`, `post${name}`, ...named(command)]) visit(next);
-	};
-	for (const root of roots) visit(root);
-	return [...found];
-}
-
-const startsTsx = (command: string): boolean =>
-	command
-		.split(/&&|\|\||[;|]/)
-		.some((part) => /^(?:\w+=\S*\s+)*(?:npx\s+)?(?:\S*\/)?tsx(?:\s|$)/.test(part.trim()));
-
 describe('the scripts a Session may run', () => {
 	const allowed = [factory, ...Object.values(factory.workflows)].flatMap((f) => f.allowedCommands);
-	const session = reached(['quick', 'quick:fix', ...allowed.flatMap(named)]);
+	const session = reached(scripts, ['quick', 'quick:fix', ...allowed.flatMap(named)]);
 
 	it('are found through the scripts that run them', () => {
 		expect(session).toEqual(
@@ -58,6 +37,15 @@ describe('the scripts a Session may run', () => {
 
 	it('start none with the tsx command, which listens on a pipe', () => {
 		expect(session.filter((name) => startsTsx(scripts[name] ?? ''))).toEqual([]);
+	});
+
+	it('are seen to start tsx through npx, in the background and in brackets', () => {
+		for (const command of ['npx --no-install tsx a.ts', 'vite & tsx a.ts', '(tsx a.ts)'])
+			expect(startsTsx(command)).toBe(true);
+	});
+
+	it('are found where npm gets a flag first', () => {
+		expect(named('npm run --silent quick && npm --silent run pages')).toEqual(['quick', 'pages']);
 	});
 });
 
