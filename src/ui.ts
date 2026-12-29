@@ -464,6 +464,7 @@ import {
 } from './ui-repo-settings.js';
 import { SettingsPulls, type SettingsHost, type SettingsStand } from './repo-settings.js';
 import { staysDenied } from './settings.js';
+import { failureLog, reasonLine, reasonWhole, tailHtml } from './ui-log.js';
 import { lookAnswer } from './ui-look.js';
 import { packageVersion, VERSION_FUNCTIONS } from './version.js';
 import * as docsSearch from './handbook/search.js';
@@ -1000,11 +1001,6 @@ function current(view: FactoryView, links: Links, cards: readonly FeatureCard[] 
 	// one block per busy Slot, oldest first, each with the end of its own Session's Transcript
 	const one = ({ build: doing, tail, costUsd }: BuildView) => {
 		const progress = ticketItems(doing.tickets ?? [], doing.feature, links);
-		const lines = joinHtml(
-			tail.map(escape),
-			html`
-`
-		);
 		const card = cards.find((c) => c.id === doing.feature);
 		const last =
 			card?.lastBuild === undefined ? html`` : html` ${lastBuildHtml(card, links, 'span')}`;
@@ -1012,7 +1008,7 @@ function current(view: FactoryView, links: Links, cards: readonly FeatureCard[] 
 			html`<p>${idHtml(doing.feature, links)}${doing.title === undefined ? html`` : html` ${escape(doing.title)}`}${last} <small><time data-since="${escape(featureStart(doing))}"></time> ${escape(dollars(costUsd))}</small></p>`,
 			html`<p>${finishingText(paused)}${stepLine(doing, links)}${doing.login === undefined ? html`` : html`, on the login ${escape(doing.login)}`}</p>`,
 			progress === '' ? html`` : html`<ul>${progress}</ul>`,
-			lines === '' ? html`` : html`<pre>${lines}</pre>`
+			tailHtml(tail)
 		]);
 	};
 	const body =
@@ -1024,7 +1020,7 @@ function current(view: FactoryView, links: Links, cards: readonly FeatureCard[] 
 
 // A reason, after a comma; nothing without one
 const andWhy = (back: HandBack | undefined) =>
-	back === undefined ? html`` : html`, ${escape(back.why)}`;
+	back === undefined ? html`` : html`, ${escape(reasonLine(back.why))}`;
 
 // What a waiting Feature says of itself with its reason after `join`. A Stranded Feature's sentence ends in a full stop, so its reason follows as a sentence of its own.
 const waitingSaid = (card: WaitingCard, join: string) =>
@@ -1034,8 +1030,8 @@ const waitingSaid = (card: WaitingCard, join: string) =>
 			? ''
 			: card.why
 		: card.answer?.stranded === undefined
-			? `${card.why}${join}${card.handBack.why}`
-			: `${card.why} Last recorded: ${card.handBack.why}`;
+			? `${card.why}${join}${reasonLine(card.handBack.why)}`
+			: `${card.why} Last recorded: ${reasonLine(card.handBack.why)}`;
 
 // Each Feature that waits, with why, and each of its Tickets that waits, with why Nightjar handed it back
 function overviewWaiting(all: Features, lists: Lists, links: Links): Html {
@@ -2466,7 +2462,7 @@ function causeHtml(card: WaitingCard, links: Links): Html {
 	const whole =
 		line === raw
 			? html``
-			: html`<details class="raw" data-key="why-${escape(card.id)}"><summary>Full reason</summary><p>${escape(raw)}</p></details>`;
+			: html`<details class="raw" data-key="why-${escape(card.id)}"><summary>Full reason</summary>${reasonWhole(raw)}</details>`;
 	return html`<p class="cause">${escape(said)}</p>${whole}`;
 }
 
@@ -2919,11 +2915,6 @@ function detail(card: BuildingCard, links: Links): Html {
 	const { doing } = card;
 	const tickets = doing.tickets ?? [];
 	const steps = ticketItems(tickets, card.id, links);
-	const tail = joinHtml(
-		card.tail.map(escape),
-		html`
-`
-	);
 	return joinHtml([
 		html`<aside class="detail" aria-label="Building now"><p class="dk"><i></i>Building now</p>`,
 		html`<h3>${feature(card, links)}</h3><p class="sub">${finishingText(card.finishing)}${stepLine(doing, links)}</p>`,
@@ -2931,7 +2922,7 @@ function detail(card: BuildingCard, links: Links): Html {
 		workflowList(doing.workflow, (s) => stepStands(s, doing, card.stepsEnded ?? [])),
 		html`<div class="meters"><div><small>Elapsed</small><b><time data-since="${escape(featureStart(doing))}"></time></b></div><div><small>Cost</small><b>${escape(dollars(card.costUsd))}</b></div></div>`,
 		costFold(card.cost, foldKey('now', doing.feature, featureStart(doing)), SPLIT_SUMMARY),
-		tail === '' ? html`` : html`<pre>${tail}</pre>`,
+		tailHtml(card.tail),
 		html`<p class="more">${sessionLink(doing.session)}<a class="open" href="${featureHref(doing.feature)}">Open its Logbook</a></p>`,
 		html`</aside>`
 	]);
@@ -6288,7 +6279,9 @@ function logbookDecision(
 		more = fold(
 			key,
 			html`${escape(said.more.label)} <small>${lines}</small>`,
-			html`<pre>${escape(said.more.text)}</pre>`
+			['checkRed', 'quickRed', 'fault'].includes(entry.kind)
+				? failureLog(said.more.text)
+				: html`<pre>${escape(said.more.text)}</pre>`
 		);
 	}
 	// a link to a Build brings the focus here, from the Details tab's list of Builds too

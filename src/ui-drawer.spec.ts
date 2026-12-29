@@ -355,7 +355,7 @@ describe('why the build stopped', () => {
 
 	it('folds what the first line does not hold behind Full reason in the drawer', () => {
 		expect(reasonHtml(log, '5')).toBe(
-			'<p class="cause">The check <code>npm test</code> is red.</p><details class="raw" data-key="drawer-why-5"><summary>Full reason</summary><p>The check `npm test` is red.\n FAIL  src/a.spec.ts\n  got &#60;b&#62; `x</p></details>'
+			'<p class="cause">The check <code>npm test</code> is red.</p><details class="raw" data-key="drawer-why-5"><summary>Full reason</summary><pre class="log-box">The check `npm test` is red.\n<span class="tx-err" title="looks like an error"><i class="tx-fail" aria-hidden="true"></i><span class="sr">looks like an error: </span> FAIL  src/a.spec.ts</span>\n  got &#60;b&#62; `x</pre></details>'
 		);
 		const long = reasonHtml('x'.repeat(200), '5');
 		expect(long).toContain(`<p class="cause">${'x'.repeat(159)}…</p>`);
@@ -366,7 +366,7 @@ describe('why the build stopped', () => {
 		const open = reasonHtml(log, '5', 'Last recorded: ', true);
 		expect(open).toMatch(/^<div class="cause whole" id="why-5" tabindex="0" role="region"/);
 		expect(open).toContain(
-			'>Last recorded: The check <code>npm test</code> is red.\n FAIL  src/a.spec.ts\n  got &#60;b&#62; `x</div>'
+			'>Last recorded: The check <code>npm test</code> is red.\n<pre class="log-box"><span class="tx-err" title="looks like an error"><i class="tx-fail" aria-hidden="true"></i><span class="sr">looks like an error: </span> FAIL  src/a.spec.ts</span>\n  got &#60;b&#62; `x</pre></div>'
 		);
 		expect(reasonHtml('x'.repeat(200), '5', '', true)).toContain(`>${'x'.repeat(200)}</div>`);
 		const short = '<p class="cause">it is red</p>';

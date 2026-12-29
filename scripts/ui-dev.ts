@@ -46,6 +46,7 @@ import { ownerSweep } from '../src/github/fake-owner-sweep.js';
 import { sweepsFrom, sweepsReader } from '../src/ui-sweeps.js';
 import { detailFrom, listsFrom, openPageTracker, remoteFrom } from '../src/ui-tracker.js';
 import { FINISHED, RUNNING, streamJson } from './ui-dev-stream.js';
+import { MOCK_GATE_REPORT, MOCK_HOOK_REASON } from './ui-dev-logs.js';
 import { uiDevClock } from './ui-dev-clock.js';
 import { mockSettings, type MockSettings } from './ui-dev-settings.js';
 import {
@@ -1586,14 +1587,16 @@ if (scenario === 'causes') {
 		'The check fails after #5131: the same failure twice in a row ended the fix rounds after 2 of 3.',
 		['Fix the failing check on the branch.', 'Then give the Go again.']
 	);
-	await handBack(
-		'514',
-		'Webhook log',
-		'needsInfo',
-		'machine',
-		'git commit failed: error: 1Password: agent returned an error',
-		['Fix what failed on this machine.', 'Then give the Go again.']
-	);
+	// its Status note could not be written, so its reason is the run's own, which holds the whole log
+	tracker.add({ id: '514', title: 'Webhook log', assignees: ['ann'], signals: ['needsInfo'] });
+	file.happened({
+		kind: 'needs-info',
+		feature: '514',
+		ticket: null,
+		why: MOCK_HOOK_REASON,
+		next: ['Fix what failed on this machine.', 'Then give the Go again.'],
+		cause: 'machine'
+	});
 	await handBack(
 		'515',
 		'Audit export',
@@ -1856,7 +1859,7 @@ if (
 	building(20, { kind: 'ticketStarted', ticket: '1' });
 	building(15, {
 		kind: 'checkRed',
-		report: 'src/models.ts:30:5 error  view.owner is possibly undefined\n1 problem',
+		report: MOCK_GATE_REPORT,
 		round: 1,
 		rounds: 3,
 		ticket: '1',

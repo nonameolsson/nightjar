@@ -61,9 +61,9 @@ describe('resultsHtml', () => {
 		expect(at('Check red')).toBeLessThan(at('Flake re-run'));
 		expect(html).toContain('Quick round 1 of 2');
 		expect(html).toContain('<code>npm run typecheck</code>');
-		expect(html).toContain('<pre class="tx-term">TS &#60;1&#62;</pre>');
+		expect(html).toContain('<pre class="log-box">TS &#60;1&#62;</pre>');
 		expect(html).toContain('Check red <small>fix round 2 of 3</small>');
-		expect(html).toContain('<pre class="tx-term">FAIL a.spec.ts</pre>');
+		expect(html).toContain('looks like an error: </span>FAIL a.spec.ts</span></pre>');
 		expect(html).toContain('<li><code>a &#62; b</code></li><li><code>c</code></li>');
 	});
 
