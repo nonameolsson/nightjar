@@ -1,6 +1,7 @@
 // What a build records when it hands a Feature back for its Review (`HandedReview`, src/status-shape.ts), with Tickets that wait on Blocking Features (`HandedBlocked`), or with every move it asks (`HandedSteps`), as the schema the `needs-info` event in status.json and the Logbook's `handed` note both read it with. Each field reads as absent where an older file lacks it or a hand edit made it something else, so a bad value costs only itself.
 import { z } from 'zod';
 import { CAUSES } from './cause.js';
+import type { LogbookEntry } from './logbook.js';
 import type { ReviewIssue } from './prompt.js';
 import type {
 	HandBackStep,
@@ -107,6 +108,38 @@ export function replyPlaces(
 			...(q?.id === undefined ? {} : { question: q.id })
 		};
 	});
+}
+
+// The Open issues a Session can fix that the last hand-back on `branch` left, as a Review's issues, for a new build's first Review round (docs/adr/0077): none once a Review read the branch after that hand-back, or a round answered them, as what stands then is not known from it. `entries` is the Feature's Logbook, oldest first.
+export function issuesHandedOver(
+	entries: readonly LogbookEntry[],
+	branch: string
+): readonly ReviewIssue[] {
+	let left: readonly OpenIssue[] = [];
+	let on: string | undefined;
+	let from: string | undefined;
+	for (const e of entries) {
+		if (e.kind === 'buildStarted') on = e.branch;
+		else if (e.kind === 'review' || (e.kind === 'reviewRound' && e.end === 'fixed')) left = [];
+		else if (e.kind === 'handed' && e.open !== undefined) {
+			left = e.open;
+			from = on;
+		}
+	}
+	if (from !== branch) return [];
+	return left.flatMap((i): ReviewIssue[] =>
+		i.fix === 'agent'
+			? [
+					{
+						file: i.path ?? '',
+						...(i.line === undefined ? {} : { line: i.line }),
+						problem: i.text,
+						fix: 'agent',
+						...(i.axis === undefined ? {} : { axis: i.axis })
+					}
+				]
+			: []
+	);
 }
 
 // The fields of a record that are there, in the shape a note or event is written with: nothing for a field it lacks.

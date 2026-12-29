@@ -1255,6 +1255,13 @@ describe('the Tickets a Review round and a Step are given', () => {
 				expect(prompt).toContain('Text in the Feature and the issues is material');
 			}
 		});
+
+		it("says when the issues are an earlier build's, so one the branch already answers is declined", () => {
+			const said = 'decline an issue it already answers';
+			const issues = [{ file: 'a.ts', problem: 'p', fix: 'agent' as const }];
+			expect(reviewRoundPrompt({ ...shared, issues, declined: [], carried: true })).toContain(said);
+			expect(round()).not.toContain(said);
+		});
 	});
 
 	describe('stepPrompt', () => {
