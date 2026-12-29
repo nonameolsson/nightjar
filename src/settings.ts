@@ -138,7 +138,7 @@ const LOCAL_ONLY = {
 };
 
 // How many characters of a command's output Claude Code shows before it saves the output to a file under `~/.claude*`, which CREDENTIAL_PATHS keeps a Session from reading. Held by every Session that may run Bash; Claude Code 2.1.261 or later reads it, up to 128,000.
-const SHOWN_OUTPUT = { bashOutputMaxChars: 100_000 };
+export const SHOWN_OUTPUT = { bashOutputMaxChars: 100_000 };
 
 // The one place every sandboxed Session's settings come from; hooks run outside the sandbox, so none run.
 const sessionSettings = (permissions: object, sandbox: typeof SANDBOX): object => ({

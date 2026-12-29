@@ -23,6 +23,7 @@ import {
 } from '../src/person-config.js';
 import { PASSING_TRIES, waitAfter } from '../src/passing-retry.js';
 import { RETRO_DAYS } from '../src/retro.js';
+import { SHOWN_OUTPUT } from '../src/settings.js';
 import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal } from '../src/signals.js';
 import { MERGED_DAYS } from '../src/standing.js';
 import { SURVEY_USD } from '../src/survey.js';
@@ -99,6 +100,11 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['measures.md', 'ITEMS_SHOWN', `Each list shows up to ${String(ITEMS_SHOWN)}.`],
 	['ui.md', 'WINDOWS_SHOWN', `Each shows at most ${String(WINDOWS_SHOWN)} windows`],
 	['learn/one-build.md', 'UI_PORT', `The page links use port ${String(UI_PORT)}.`],
+	[
+		'learn/one-build.md',
+		'SHOWN_OUTPUT',
+		`up to ${SHOWN_OUTPUT.bashOutputMaxChars.toLocaleString('en-US')} characters of a command's output`
+	],
 	[
 		'nightjar-app.md',
 		'APP_PORT',
