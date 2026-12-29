@@ -490,6 +490,7 @@
 	"nightjar-app": [
 		"add-a-permission-the-app-lacks",
 		"how-the-push-signs-in",
+		"if-something-goes-wrong",
 		"one-owner-per-run",
 		"set-it-up-on-a-company-server",
 		"set-it-up-on-your-laptop",
@@ -497,10 +498,17 @@
 		"the-servers-commits",
 		"what-changes-on-github",
 		"what-doctor-checks",
+		"what-stays-the-same",
 		"when-a-token-cannot-be-had",
 		"without-nightjar-app"
 	],
-	"onboard": ["agents-that-do-not-know-nightjar", "onboard-a-repo", "steps"],
+	"onboard": [
+		"agents-that-do-not-know-nightjar",
+		"check-the-feature",
+		"onboard-a-repo",
+		"steps",
+		"turn-an-old-issue-into-a-feature"
+	],
 	"one-build": [
 		"a-build-from-the-go-to-the-draft",
 		"assumptions-where-the-agent-guessed",
@@ -771,6 +779,7 @@
 		"before-the-preflight",
 		"check-a-feature-before-the-go-nightjar-preflight",
 		"run-it-before-every-build",
+		"run-it-once",
 		"what-it-answers",
 		"what-it-does"
 	],
@@ -1110,9 +1119,12 @@
 		"what-it-leaves-alone"
 	],
 	"verifier": [
+		"turn-it-on",
 		"verifier-each-acceptance-criterion-tested-by-a-spec",
+		"what-it-costs",
 		"what-it-does",
-		"what-the-draft-shows"
+		"what-the-draft-shows",
+		"when-a-criterion-has-no-spec"
 	],
 	"watching": [
 		"a-slot-one-feature-at-a-time",
@@ -1206,6 +1218,8 @@
 		"the-easy-way-one-file",
 		"the-nightjar-skills",
 		"tips",
+		"without-the-marketplace",
+		"without-the-plugin",
 		"write-a-feature"
 	]
 }
