@@ -11,19 +11,11 @@ afterEach(() => {
 });
 
 const git = (root: string, ...args: string[]) =>
-	execFileSync(
-		'git',
-		[
-			'-c',
-			'user.name=Spec',
-			'-c',
-			'user.email=spec@example.com',
-			'-c',
-			'commit.gpgsign=false',
-			...args
-		],
-		{ cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
-	);
+	execFileSync('git', ['-c', 'user.name=Spec', '-c', 'user.email=spec@example.com', ...args], {
+		cwd: root,
+		encoding: 'utf8',
+		stdio: ['ignore', 'pipe', 'pipe']
+	});
 
 function write(root: string, files: Readonly<Record<string, string>>) {
 	for (const [path, text] of Object.entries(files)) {
