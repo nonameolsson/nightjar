@@ -1283,6 +1283,8 @@ export interface ReviewRoundPromptContext {
 	readonly issues: Review['issues'];
 	// the issues earlier rounds of the build declined, each with its reason
 	readonly declined: readonly Declined[];
+	// the issues are an earlier build's, handed over by its hand-back, so the branch may have changed since
+	readonly carried?: true;
 	readonly allowed: readonly string[];
 	readonly check: string;
 	readonly rules?: string;
@@ -1366,9 +1368,13 @@ export function reviewRoundPrompt(c: ReviewRoundPromptContext): string {
 		c.output === 'note'
 			? `\n\n# Your output is a note, not code\n\nThis Feature's output is a note under ${code(`${NOTES_FOLDER}/`)}. Revise the note there and change no other file: every write outside ${code(`${NOTES_FOLDER}/`)} is refused, and Bash runs only git's read commands.`
 			: '';
+	const carried =
+		c.carried === true
+			? '\n- The issues are from the last Review of an earlier build, and the branch may have changed since. Read the code as it is now, and decline an issue it already answers, with that as the reason.'
+			: '';
 	return `Nobody is at the keyboard. This session runs headless under Nightjar, and no one can answer a question while it runs.
 
-- Nightjar's own Review read the Feature's whole diff and asked for changes. You fix the issues it found, below, in the current folder: the Feature's own worktree and branch, with its Tickets built and committed. Nightjar reviews the branch again after you.
+- Nightjar's own Review read the Feature's whole diff and asked for changes. You fix the issues it found, below, in the current folder: the Feature's own worktree and branch, with its Tickets built and committed. Nightjar reviews the branch again after you.${carried}
 - Do not commit, push, merge, rebase, reset or switch branches. Nightjar commits your work.
 - The Feature${hasTickets ? ', its Tickets' : ''} and the issues are below; do not try to fetch them, as you have no network.
 ${bashRules(c.allowed)}

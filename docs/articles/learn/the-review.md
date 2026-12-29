@@ -82,7 +82,7 @@ The draft opens anyway. Its Review section lists every issue still open under **
 
 If any issue is still open, the Feature gets [needs a person](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back) with the Cause **Review not satisfied** ([Every Cause](the-cause.md#five-families-what-kind-of-move)). A `person` issue goes straight there, with no round. An open issue also keeps the draft from being [Published](talk-back.md#publish-out-of-draft) on its own.
 
-Then the move is yours. Settle each `person` issue on the draft. For the `agent` issues left, give the Go: a Session fixes what it can, then the Review reads again.
+Then the move is yours. Settle each `person` issue on the draft. For the `agent` issues left, give the Go. The new build hands them to its first Review round, before any Review, and then the Review reads the whole change again. The round is told that the branch may have changed since. If you already fixed an issue, the round declines it and says so.
 
 ## Choices: a decision only you can make
 

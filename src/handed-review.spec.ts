@@ -7,9 +7,69 @@ import {
 	handedReviewShape,
 	handedStepsOf,
 	handedStepsShape,
+	issuesHandedOver,
 	openIssueOf,
 	replyPlaces
 } from './handed-review.js';
+import type { LogbookEntry } from './logbook.js';
+
+describe('issuesHandedOver', () => {
+	const at = '2026-12-28T18:36:00.000Z';
+	const base = { at, feature: '1' };
+	const BRANCH = 'factory/1-marks';
+	const started = (branch = BRANCH) =>
+		({ ...base, kind: 'buildStarted', by: 'go', branch, workflow: null }) as const;
+	const handed = {
+		...base,
+		kind: 'handed',
+		to: 'human',
+		why: 'its Review still asks for changes',
+		cause: 'review',
+		open: [
+			{ axis: 'spec', text: 'It escapes twice.', path: 'src/marks.ts', line: 3, fix: 'agent' },
+			{ text: 'Pick a cache size.', fix: 'person' },
+			{ text: 'No spec.', fix: 'agent' }
+		]
+	} as const;
+	const review: LogbookEntry = {
+		...base,
+		kind: 'review',
+		axis: 'spec',
+		verdict: 'changes',
+		summary: null,
+		issues: []
+	};
+	const round = (end: 'fixed' | 'thrownAway' | 'paused'): LogbookEntry => ({
+		...base,
+		kind: 'reviewRound',
+		round: 1,
+		end,
+		declined: []
+	});
+	const AGENT = [
+		{ file: 'src/marks.ts', line: 3, problem: 'It escapes twice.', fix: 'agent', axis: 'spec' },
+		{ file: '', problem: 'No spec.', fix: 'agent' }
+	];
+
+	it('gives the issues a Session can fix, and never a person’s', () => {
+		expect(issuesHandedOver([started(), review, handed, started()], BRANCH)).toEqual(AGENT);
+	});
+
+	it('gives none once a Review read the branch after the hand-back, or a round answered them', () => {
+		expect(issuesHandedOver([started(), handed, started(), review], BRANCH)).toEqual([]);
+		expect(issuesHandedOver([started(), handed, started(), round('fixed')], BRANCH)).toEqual([]);
+	});
+
+	it('gives them again after a round on them that was thrown away or paused', () => {
+		for (const end of ['thrownAway', 'paused'] as const)
+			expect(issuesHandedOver([started(), handed, started(), round(end)], BRANCH)).toEqual(AGENT);
+	});
+
+	it('gives none of another branch, and none with no hand-back', () => {
+		expect(issuesHandedOver([started('factory/1-old'), handed, started()], BRANCH)).toEqual([]);
+		expect(issuesHandedOver([started()], BRANCH)).toEqual([]);
+	});
+});
 
 const Record = z.object(handedReviewShape);
 
