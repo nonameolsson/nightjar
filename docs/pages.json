@@ -177,7 +177,8 @@
 		"measures-retros-and-surveys",
 		"runsjsonl-the-ledger",
 		"the-factory-folder",
-		"the-run"
+		"the-run",
+		"where-nightjar-builds"
 	],
 	"factory-json": [
 		"allowedcommands",
@@ -850,7 +851,18 @@
 		"set-it-up",
 		"when-no-feature-is-made"
 	],
-	"settings": ["change-a-setting", "every-key", "when-a-change-counts", "your-own-settings"],
+	"settings": [
+		"change-a-setting",
+		"end-a-pause-early",
+		"every-key",
+		"money",
+		"waiting-after-a-limit",
+		"warnings-in-the-fleet",
+		"what-a-run-builds-and-how-often-it-looks",
+		"when-a-change-counts",
+		"your-claude-login",
+		"your-own-settings"
+	],
 	"shape-the-build": [
 		"a-workflow-at-work",
 		"a-workflow-your-own-work-picked-per-feature",
