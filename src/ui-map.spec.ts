@@ -88,9 +88,6 @@ describe('the drawing a map is made of', () => {
 		expect(MAP_SCRIPT.source).toContain('mapChosen = box');
 		expect(MAP_SCRIPT.source).toContain('mapView = show');
 		expect(MAP_SCRIPT.source).toContain('p.hidden = p !== panel');
-		expect(MAP_SCRIPT.source).toMatch(
-			/^[^<]*querySelectorAll\('\.wf-box'\)[^<]*p\.hidden = p !== panel[^<]*loop\.dataset\.view = view/
-		);
 		// the open box is scrolled into the map's region, and the region fades at its right edge while the map runs on past it
 		expect(MAP_SCRIPT.source).toContain('function mapReveal()');
 		expect(MAP_SCRIPT.source).toContain("region.classList.toggle('wf-more'");

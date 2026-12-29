@@ -22,12 +22,17 @@ import { NO_LINKS, type Links } from './ui-links.js';
 import { transcriptDetail } from './ui-transcript.js';
 import { readUpcoming, type TrackerLists } from './ui-tracker.js';
 import { factoryAsk } from './ui-wall.js';
+import { folderFor, worktreesFor } from './worktree.js';
 
 // the machine's own Claude login and its Pause never reach a page
 ownLogin();
 const at = new Date(Date.UTC(2026, 10, 10, 9, 0));
 const minutesAgo = (m: number) => new Date(at.getTime() - m * 60_000).toISOString();
-const links: Links = { ...NO_LINKS, tracker: 'GitHub' };
+const links: Links = {
+	...NO_LINKS,
+	tracker: 'GitHub',
+	issue: (id) => (/^\d+$/.test(id) ? `https://github.com/o/app/issues/${id}` : null)
+};
 let root: string;
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), 'nightjar-factory-session-'));
@@ -41,10 +46,14 @@ const said = (content: object) =>
 const words = (text: string) => said({ type: 'text', text });
 const reads = (id: string, file: string) =>
 	said({ type: 'tool_use', id, name: 'Read', input: { file_path: file } });
-const result = (id: string, content: string) =>
+const result = (id: string, content: string, failed = false) =>
 	JSON.stringify({
 		type: 'user',
-		message: { content: [{ type: 'tool_result', tool_use_id: id, content }] }
+		message: {
+			content: [
+				{ type: 'tool_result', tool_use_id: id, content, ...(failed ? { is_error: true } : {}) }
+			]
+		}
 	});
 const FIRST = [words('Reading the log'), reads('a', 'a.ts'), result('a', 'one')];
 
@@ -321,14 +330,25 @@ describe('a Session open in the factory, at its address', () => {
 		expect(reading.querySelector('#session [data-saction]')).toBeNull();
 	});
 
-	it('links two tries compared with the way back to this Session, and the command that opens a copy', async () => {
+	it('links two tries compared with the way back to this Session, and has the command that opens a copy', async () => {
 		built();
 		spent('again', 20, 5);
 		transcribe('again', FIRST);
-		const doc = await pageAt('group=yours&feature=1&tab=map&session=again');
+		// Claude Code keeps the Session, and the Feature's worktree stands
+		const home = join(root, 'home');
+		const worktree = folderFor(worktreesFor(home, root), 'factory/1-x');
+		mkdirSync(worktree, { recursive: true });
+		mkdirSync(join(home, '.claude', 'projects', 'p'), { recursive: true });
+		writeFileSync(join(home, '.claude', 'projects', 'p', 'again.jsonl'), '');
+		const doc = await pageAt('group=yours&feature=1&tab=map&session=again', {
+			env: { HOME: home }
+		});
 		expect(doc.querySelector('.tx-compare a')?.getAttribute('href')).toMatch(
 			/^\/sessions\/again\?with=\w+&from=factory&group=yours&feature=1&tab=map$/
 		);
+		const command = `cd ${worktree} && claude --resume again --fork-session --permission-mode plan`;
+		expect(wordsOf(doc.querySelector('#session .resume code'))).toBe(command);
+		expect(doc.querySelector('#session .resume button')?.getAttribute('data-copy')).toBe(command);
 	});
 });
 
@@ -812,11 +832,23 @@ describe('the script over an open Session', () => {
 
 	it('says in the row what the Session worked on, which one it is and its failures, and names them in the title', async () => {
 		built();
-		const page = await open('?group=yours&feature=1&session=one');
-		const row = (part: string) => wordsOf(page.doc.querySelector(`.fy-sbar ${part}`));
-		expect(row('.fy-work-of')).not.toBe('');
-		expect(row('.fy-nth')).toMatch(/^\d of 3$/);
-		expect(page.doc.title).toContain(`, ${row('.fy-work-of')} · nightjar · `);
+		// `two` misses a file, and goes on to no other of that name
+		transcribe('two', [
+			...FIRST,
+			reads('b', 'gone.ts'),
+			result('b', '<tool_use_error>File does not exist.</tool_use_error>', true),
+			words('I am two')
+		]);
+		const page = await open('?group=yours&feature=1&session=two');
+		const row = () =>
+			['.fy-work-of', '.fy-nth', '.fy-failed'].map((part) =>
+				wordsOf(page.doc.querySelector(`.fy-sbar ${part}`))
+			);
+		expect(row()).toEqual(['Ticket #71', '2 of 3', '1 Tool call failed, 1 not recovered']);
+		expect(page.doc.title).toContain(', Ticket #71 · nightjar · ');
+		// one with no failed Tool call says nothing of failures
+		page.go('#session-before');
+		expect(row()).toEqual(['Ticket #71', '1 of 3', '']);
 		page.go('#session-back');
 		expect(page.doc.title).toContain(', Your move · nightjar · ');
 		// a pressed tab says what stands under it is on its way out until the drawing comes
@@ -889,6 +921,33 @@ describe('the script over an open Session', () => {
 		expect([page.top(), page.focused()]).toEqual([420, 'row-1']);
 		await page.close();
 	});
+
+	it.each([
+		['j', 'one', '1', '2'],
+		['k', 'other', '2', '1']
+	])(
+		'leads a phone’s Back to the list after %s over an open Session went on to another Feature',
+		async (key, session, from, to) => {
+			built();
+			transcribe('other', FIRST);
+			spent('other', 20, 5, { feature: '2' });
+			const page = await open('?group=yours', { width: 390 });
+			page.go(`#row-${from}`);
+			page.go('#tab-entries');
+			page.go(`#open [data-session="${session}"]`);
+			expect(page.session()).toBe(session);
+			page.key(key);
+			await vi.waitFor(() => {
+				expect(page.address()).toBe(`?group=yours&feature=${to}`);
+			});
+			page.event();
+			expect([page.screen(), page.session()]).toEqual(['open', null]);
+			expect(page.one('#open').dataset.open).toBe(to);
+			await page.back();
+			expect([page.screen(), page.address()]).toEqual(['list', '?group=yours']);
+			await page.close();
+		}
+	);
 
 	it('leaves a person who goes back twice at once where they were in the list', async () => {
 		built();
@@ -1037,18 +1096,18 @@ describe('the script over an open Session', () => {
 
 	it('gives a Session a phone’s screen under its Feature’s title and state, with the links left to the Feature', async () => {
 		built();
-		for (const [width, links] of [
+		for (const [width, display] of [
 			[390, 'none'],
 			[1024, 'flex']
 		] as const) {
 			const page = await open('?group=yours&feature=1&tab=map', { width });
-			// a Feature of the spec has no page elsewhere, so its links are put there
 			expect(page.style('#open-name').display).not.toBe('none');
+			expect(page.style('#open > .fy-links').display).toBe('flex');
 			page.go('[data-session]');
-			const list = page.doc.createElement('ul');
-			list.className = 'fy-links';
-			page.one('#open').append(list);
-			expect(page.window.getComputedStyle(list).display).toBe(links);
+			expect(page.one('#open > .fy-links a').getAttribute('href')).toBe(
+				'https://github.com/o/app/issues/1'
+			);
+			expect(page.style('#open > .fy-links').display).toBe(display);
 			expect(page.style('.fy-at').display).not.toBe('none');
 			// one way back at a time
 			expect(page.style('.fy-tolist').display).toBe('none');

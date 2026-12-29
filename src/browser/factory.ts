@@ -1194,10 +1194,15 @@
 		stepping = setTimeout(() => {
 			stepping = undefined;
 			stepped = true;
-			if ((!phone.matches && seat === 'list') || seat === 'session') seat = null;
 			line = null;
-			if (phone.matches) reveals = 'open';
-			setAddress(row.search);
+			if (phone.matches) {
+				reveals = 'open';
+				goTo(row.search);
+			} else {
+				// the steps through a wider window's list share one entry of its history
+				if (seat === 'list' || seat === 'session') seat = null;
+				setAddress(row.search);
+			}
 			listen(row.search);
 		}, STEP_MS);
 	});
