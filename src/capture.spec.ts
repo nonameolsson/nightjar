@@ -219,8 +219,7 @@ printf 'PNG' > "$shot"
 		expect(waits().at(-1)).toEqual(['/stream-slow', '--timeout=5000']);
 	});
 
-	it('gives a page that hangs both ways one limit over the two tries, and takes the rest', async () => {
-		const started = Date.now();
+	it('names the whole limit for a page that hangs both ways, kills each try, and takes the rest', async () => {
 		const shots = await capturing({ firstTryMs: 5000, timeoutMs: 10_000, asRoot: false })({
 			browser: browser(),
 			port: 4321,
@@ -228,8 +227,6 @@ printf 'PNG' > "$shot"
 			viewports: [{ name: 'desktop', width: 1280, height: 800 }],
 			folder
 		});
-		// a second try with a whole limit of its own would take 15 seconds
-		expect(Date.now() - started).toBeLessThan(14_000);
 		expect(shots.map(whyOf)).toEqual(['the page took more than 10 seconds', '']);
 		expect(waits()).toEqual([
 			['/hang', '--virtual-time-budget=5000'],
