@@ -8598,6 +8598,36 @@ describe('nightjar ui Logbook page', () => {
 		expect(focused).toBe(true);
 	});
 
+	it('reads a Logbook that two folders of one repo hold from the one written last', async () => {
+		const repos = (
+			[
+				['checkout', 60],
+				['clone', 10],
+				['older', 90]
+			] as const
+		).map(([folder, minutes]) => {
+			const own = join(root, folder);
+			fileLogbook(own).write({
+				at: new Date(at.getTime() - minutes * 60_000).toISOString(),
+				feature: '77',
+				kind: 'paused',
+				why: `held in ${folder}`
+			});
+			return { name: 'o/web', root: own };
+		});
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => alive,
+			env: {},
+			repos: () => repos
+		});
+		const { text } = await get('/features/77?repo=o%2Fweb');
+		expect(text).toContain('held in clone');
+		expect(text).not.toContain('held in checkout');
+	});
+
 	it('reads only a Feature id, and only through its Logbook file', async () => {
 		note(0, { kind: 'paused', why: 'slash in its id' }, 'a/b');
 		ran(0);
