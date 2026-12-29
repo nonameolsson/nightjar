@@ -1,3 +1,4 @@
+import { styleOf } from './fakes/page-style.js';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1283,7 +1284,7 @@ describe('nightjar ui Workflows page', () => {
 	it("is drawn in the Board's one stylesheet, with a rule for each class it draws", async () => {
 		write(ALL_ON);
 		const pages = [await page(), (await get('/workflows/design')).text];
-		for (const html of pages) expect(html.split('<style>')[1]?.split('</style>')[0]).toBe(STYLE);
+		for (const html of pages) expect(styleOf(html)).toBe(STYLE);
 		const classes = new Set(
 			pages.flatMap((html) =>
 				[...(html.split('<body>')[1] ?? '').matchAll(/class="([^"]+)"/g)].flatMap((m) =>
@@ -1521,7 +1522,7 @@ describe('nightjar ui Workflows page: the Workflow templates Nightjar ships', ()
 	it("draws a template's page in the Board's one stylesheet, with a rule for each class it draws", async () => {
 		write(ALL_ON);
 		const html = (await get('/workflows/templates/design-review')).text;
-		expect(html.split('<style>')[1]?.split('</style>')[0]).toBe(STYLE);
+		expect(styleOf(html)).toBe(STYLE);
 		const classes = new Set(
 			[...(html.split('<body>')[1] ?? '').matchAll(/class="([^"]+)"/g)].flatMap((m) =>
 				(m[1] ?? '').split(' ')

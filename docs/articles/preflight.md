@@ -1,31 +1,56 @@
 # Check a Feature before the Go: `nightjar preflight`
 
-Sometimes you want an answer before you spend: can this Feature's [Tickets](learn/features-and-tickets.md) be built at all? A **Preflight** is one read-only Session that tells you, [before the Go](learn/signals-and-the-go.md), whether the build can work in [the sandbox](learn/one-build.md#the-sandbox-what-the-agent-can-reach).
+Find out whether Nightjar can build a Feature before you spend money on the build.
 
-Run it once you have written a Feature and its Tickets. It finds a library the Tickets need that is not in the lockfile, a command `allowedCommands` does not allow, or a decision the Tickets leave open.
+A **Preflight** is a quick check by an agent that only reads. It looks at the Feature's [Tickets](learn/features-and-tickets.md) and your repo, and says whether the build can work in [the sandbox](learn/one-build.md#the-sandbox-what-the-agent-can-reach). It finds problems such as:
+
+- a library the Tickets need that is not in your lockfile
+- a command that `allowedCommands` does not allow
+- a decision the Tickets leave open
+
+## Run it once
+
+Write the Feature and its Tickets first. Then run the Preflight with the Feature's number:
 
 ```bash
 nightjar preflight 42
 ```
 
-It answers buildable, questions, or out of reach with the reason.
-
-## What it does
-
-It runs the same checks a build does, opens the worktree a build of the Feature would use, runs `setup` there, and then one Preflight Session: Read, Glob and Grep only, in the sandbox, on [`preflight.usd`](reference/factory-json.md#preflightusd) and [`preflight.minutes`](reference/factory-json.md#preflightminutes) ($1 and 10 by default) and the Preflight's `model` and `effort`. It runs whether or not [`preflight.enabled`](reference/factory-json.md#preflightenabled) is set. It changes no Signal, posts no comment and writes no Status note, so the Feature needs neither the Go nor an assignee. It refuses a Ticket (run it on its Feature) and a Feature a run is building now.
+You can do this before [the Go](learn/signals-and-the-go.md), and the Feature needs no assignee. The Preflight changes nothing on your Tracker.
 
 ## What it answers
 
-It prints the answer: buildable exits 0; questions (numbered) and out of reach (the reason, and where a fix usually goes) exit 1, as do a Preflight that gives no answer, a `setup` that fails, and a day whose limit is spent. A Preflight Session that ends on a Passing fault is tried again, within [`preflight.usd`](reference/factory-json.md#preflightusd) and [`preflight.minutes`](reference/factory-json.md#preflightminutes) (a retry starts with a quarter of its cap left, so the default $1 retries from $0.25). The Session is a ledger line like a build's, one per Try, so it counts against the day, and after buildable a build of the Feature on this machine does not run the Preflight again.
+| Answer | What it means | What to do |
+| --- | --- | --- |
+| **buildable** | The build has what it needs. | Give the Go. |
+| **questions** | The Tickets leave something open. | Answer the numbered questions in the Tickets. |
+| **out of reach** | The sandbox lacks something the build needs. | Read the reason. It says where the fix usually goes. |
+
+In a script, read the exit code: 0 means buildable, and 1 means anything else. You also get 1 when the Preflight gives no answer, when `setup` fails, or when the day's limit is spent.
 
 ## Run it before every build
 
-To have every build run it first, set [`preflight.enabled`](reference/factory-json.md#preflightenabled) in [`factory.json`](configure.md#every-key). A Workflow can't change it, and it is off by default.
+Set [`preflight.enabled`](reference/factory-json.md#preflightenabled) to `true` in [`factory.json`](configure.md#every-key). It is off by default, and a Workflow can't change it.
 
-The build then runs the Preflight after `setup` and before its first Ticket, only while no Ticket is built yet. Buildable goes on to the Tickets. A Preflight that gives no answer lets the build go on, and the draft says why. What each answer does to the Signals is in [the Ticket contract](../ticket-contract.md#signals-through-a-build).
+Each build then runs the Preflight after `setup`, before it builds the first Ticket. If a Ticket is already built, the build skips it.
+
+- **buildable**: the build goes on to the Tickets.
+- **questions** or **out of reach**: the Feature comes back to you, with nothing built. [The Ticket contract](../ticket-contract.md#signals-through-a-build) says which label it gets.
+- **No answer**: the build goes on, and the draft says why there was no answer.
+
+## What it does
+
+The Preflight starts like a build. It makes the same checks, opens the Feature's own copy of the repo (a worktree) and runs `setup` there. Then it starts one Session, a single run of the agent, in the sandbox. The Session can read and search files, but not change them or run commands.
+
+- **What it costs.** By default it may spend $1 and 10 minutes. Change that with [`preflight.usd`](reference/factory-json.md#preflightusd) and [`preflight.minutes`](reference/factory-json.md#preflightminutes); the cost counts against your day's limit.
+- **When the Session is cut off.** Nightjar tries again after a passing fault, such as a lost connection, while at least a quarter of the Preflight's limit is left.
+- **When the build comes.** After the answer buildable, a build of the Feature on the same machine does not run the Preflight again.
+- **What it refuses.** Run it on a Feature, not on one of its Tickets. It also refuses a Feature that is being built now.
 
 ## Before the Preflight
 
-A build checks the Feature against the [Ticket contract](../ticket-contract.md) before it runs the Preflight, so a Feature that fails it gets no Preflight ([A Ticket whose body fails the contract](the-go.md#a-ticket-whose-body-fails-the-contract)). [`nightjar preflight`](reference/cli.md#nightjar-preflight) runs the Preflight alone and does not check the contract.
+[`nightjar preflight`](reference/cli.md#nightjar-preflight) does not check that your Tickets are written in the right shape, the [Ticket contract](../ticket-contract.md). To check that, run [`nightjar doctor 42`](reference/cli.md#nightjar-doctor).
+
+A build checks the shape first. If a Ticket fails there, the Feature comes back to you before the Preflight runs ([A Ticket whose body fails the contract](the-go.md#a-ticket-whose-body-fails-the-contract)).
 
 Next: [Learn from failures](retro.md)

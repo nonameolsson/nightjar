@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { withStyles } from './fakes/page-style.js';
 import { MORPH_SCRIPT } from './browser-script.js';
 import { featureMarker } from './build.js';
 import { CAUSES } from './cause.js';
@@ -149,7 +150,7 @@ function building(feature: string, title: string, states: readonly ('built' | 'w
 // a page of the factory in a simulated DOM
 const documentOf = (markup: string) => {
 	const window = new Window({ url: 'http://127.0.0.1/factory' });
-	window.document.write(markup);
+	window.document.write(withStyles(markup));
 	return window.document;
 };
 type Doc = ReturnType<typeof documentOf>;
@@ -1383,7 +1384,7 @@ describe('the script of the factory', () => {
 			clearTimeout,
 			Date
 		});
-		window.document.write(draw(query).page());
+		window.document.write(withStyles(draw(query).page()));
 		// happy-dom takes every query for one that did not match until the first resize, so a phone's is said once here
 		window.dispatchEvent(new window.Event('resize'));
 		const element = (id: string) => {
@@ -1535,7 +1536,11 @@ describe('the script of the factory', () => {
 				picked('comment:1', 'B');
 				return { status: 200, said: 'B, it fits' };
 			});
+			// the button says why it is off until something is picked
+			const hidden = () => page.one('[data-pick-first]').hasAttribute('hidden');
+			expect(hidden()).toBe(false);
 			page.pick(1, 'B');
+			expect(hidden()).toBe(true);
 			page.note(1).value = 'it fits';
 			page.note(1).dispatchEvent(new page.window.Event('input', { bubbles: true }));
 			expect(page.one('[data-send-all]').textContent).toBe('Send 1 reply');
@@ -1552,6 +1557,8 @@ describe('the script of the factory', () => {
 			expect(page.opened()).toBe('1');
 			expect(page.address()).toBe('?group=yours&feature=1');
 			expect(page.told()).toEqual(['Sent B, it fits.', 'true']);
+			// and does not ask for a pick beside what was sent
+			expect(hidden()).toBe(true);
 			expect(wordsOf(page.one('.lb-list > li .lb-st'))).toBe('Sent: B');
 			expect(page.open()).toEqual(['lb-yours-2']);
 			expect(page.doc.activeElement.hasAttribute('data-send-all')).toBe(true);

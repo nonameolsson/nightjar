@@ -1,28 +1,37 @@
 # The Nightjar App
 
-Without setup, Nightjar makes every GitHub call through your own `gh` login, so its comments, labels and draft pull requests are yours. GitHub does not notify you of your own acts, and you cannot approve a pull request you opened. A **Nightjar App** fixes that: it is a GitHub App that you or your organization own, and Nightjar acts through it instead of your login. [`nightjar app`](reference/cli.md#nightjar-app) makes one for you ([Set it up on your laptop](#set-it-up-on-your-laptop)).
+Give Nightjar its own name on GitHub, so that you get notified of its work and can approve its pull requests.
 
-With the App set up, every GitHub read and write of a run goes through it: the Tracker, the Code host, [`nightjar ui`](reference/cli.md#nightjar-ui) and [`nightjar intake`](reference/cli.md#nightjar-intake). Nightjar uses a short-lived token for each repo, never your login. Without it, nothing changes. The App is for GitHub only; Azure DevOps is unchanged.
+Without the App, Nightjar uses your own `gh` login, so GitHub sees its comments and draft pull requests as yours. GitHub does not notify you of your own work, and you can't approve a pull request you opened.
+
+A **Nightjar App** fixes that. It is a GitHub App that you or your organization own, and Nightjar uses it instead of your login. [`nightjar app`](reference/cli.md#nightjar-app) makes one for you ([Set it up on your laptop](#set-it-up-on-your-laptop)).
+
+You don't have to use the App. It works on GitHub only, not on Azure DevOps.
 
 ## What changes on GitHub
 
-- Comments, labels and drafts read as the App's bot, such as `nightjar-ann[bot]`, not as you. Each comment still ends with Nightjar's footer.
-- Your own comments and reviews on a draft now count as a person engaging, as anyone else's do, so Publish and the Pull-check fix leave that draft to you. Nightjar's are the bot's.
-- You can approve the bot's draft, and your request for changes on it starts a Feedback round, as another trusted reviewer's does.
-- GitHub notifies you, as the bot's acts are not yours. Nightjar asks you for a review when it opens a draft, and asks again when Publish takes the draft out of draft, which GitHub shows in your inbox and on GitHub Mobile. The comment it posts when a Feature waits on you opens with an `@` mention of you. The Status note never mentions anyone, as GitHub does not notify of an edit. A refused review request is said in the run's output and written to the Feature's Logbook, and the build goes on. Without the App, Nightjar acts as you and does neither: GitHub refuses a review request to a pull request's author.
-- A Feature whose Status note Nightjar wrote as you before the App keeps its history. The App finds that note by its hidden marker and the footer, posts a note of its own that carries over its Earlier runs, and never edits yours. Each later write edits the App's note.
-- You still give the Go: assign the Feature to yourself and add [`factory-go`](reference/signals.md#factory-go) ([The Go](the-go.md)). GitHub cannot assign an issue to an App.
-- A run still builds one person's Features: `assignee` in your `config.json` ([Your own settings](settings.md)). With the App it is needed, as the bot is no person: without it a run, `doctor` and [`nightjar ui`](reference/cli.md#nightjar-ui) refuse and say to set it.
-- Trust is unchanged: people with write access, or your `trusted` list. The App is never trusted as a person.
-- Your commits keep your git name and signing key. The push goes through the App ([How the push signs in](#how-the-push-signs-in)).
-- Your browser and Nightjar no longer share one rate limit.
+- **Nightjar has its own name.** Its comments, labels and drafts come from the App's bot, such as `nightjar-ann[bot]`.
+- **GitHub notifies you.** Nightjar asks for your review when it opens a draft, and again when the draft becomes ready for review. When a Feature waits on you, Nightjar's comment mentions you with an `@`.
+- **You can approve the draft, or request changes on it.** A request for changes starts a [Feedback round](learn/talk-back.md), in which Nightjar answers your review.
+- **Your comments stop automatic changes.** After you comment on a draft or review it, Nightjar no longer fixes its red checks or publishes it by itself. It leaves that draft to you.
+- **You and Nightjar no longer share a rate limit.** Nightjar's calls to GitHub don't use up yours.
+
+### What stays the same
+
+- **You still give the Go.** Assign the Feature to yourself and add [`factory-go`](reference/signals.md#factory-go) ([The Go](the-go.md)). GitHub can't assign an issue to an App.
+- **A run still builds one person's Features.** With the App you must say whose: set `assignee` in your `config.json` ([Your own settings](settings.md)). Nightjar refuses to start without it.
+- **Nightjar trusts the same people**: those with write access, or your `trusted` list.
+- **Your commits keep your git name and signing key.** Only the push goes through the App ([How the push signs in](#how-the-push-signs-in)).
+- **A Feature keeps its history.** The Status note is the comment where Nightjar tells you how a Feature is going. The App can't edit one that Nightjar wrote under your name, so it posts a new note and copies the earlier runs into it.
 
 ## Set it up on your laptop
 
-1. Run [`nightjar app`](reference/cli.md#nightjar-app). It serves a page on `http://127.0.0.1:4547` (`--port` picks another port), and says so. [`nightjar init`](reference/cli.md#nightjar-init) offers it at the end of a setup on GitHub.
-2. Open the page, and choose **Create the App on GitHub**. The page sends GitHub the App's manifest: read and write on issues, pull requests and contents, read on checks, commit statuses, Actions and metadata, and no webhook.
-3. GitHub shows the App before it makes it, under a name such as `nightjar-3fa2c1`. Change the name if you like, as each App's name is unique on GitHub, then choose **Create GitHub App**.
-4. GitHub sends you back to the page. Nightjar fetches the App's private key, saves it in your Nightjar config folder as `app-<ID>.pem`, readable only by you, and writes the App to your `~/.config/nightjar/config.json` (it keeps your other settings):
+1. Run [`nightjar app`](reference/cli.md#nightjar-app). It prints the address of a page on your own machine, `http://127.0.0.1:4547`.
+
+   To use another port, add `--port`.
+2. Open the page and choose **Create the App on GitHub**.
+3. On GitHub, change the App's name if you like, then choose **Create GitHub App**. The name must be unique on GitHub.
+4. GitHub sends you back to the page, and Nightjar saves the App's private key in your Nightjar config folder, where only you can read it. It also adds the App to `~/.config/nightjar/config.json`:
 
    ```json not factory.json: your own settings, config.json
    {
@@ -31,59 +40,83 @@ With the App set up, every GitHub read and write of a run goes through it: the T
    }
    ```
 
-5. The page and the terminal give you the App's install link. Open it, pick your account, and choose the repos Nightjar builds in.
-6. If `config.json` has no `assignee`, add your GitHub login, as above. [`nightjar app`](reference/cli.md#nightjar-app) tells you when it is missing.
-7. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor). Its App lines are below.
+5. Open the install link that the page shows. Pick your account, then the repos that Nightjar builds in.
+6. If `config.json` has no `assignee`, add your GitHub login there. [`nightjar app`](reference/cli.md#nightjar-app) tells you when it is missing.
+7. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) to check it all ([What doctor checks](#what-doctor-checks)).
 
-[`nightjar app`](reference/cli.md#nightjar-app) refuses when your `config.json` names an App already. To make a new one in its place, run [`nightjar app --replace`](reference/cli.md#nightjar-app). The old App stays on GitHub, and its key stays on disk; delete them yourself if you no longer want them.
+The App can read and write issues, pull requests and your code (GitHub calls it contents). It can read checks, commit statuses, Actions and metadata. It uses no webhook.
 
-The page takes GitHub's answer once. If something goes wrong, such as a link that was used already, or GitHub refusing to give the key, the page and the terminal say why, Nightjar writes nothing, and **Start again** makes a new try. If GitHub had already made the App by then, delete it under **Settings → Developer settings → GitHub Apps** first. Ctrl-C stops [`nightjar app`](reference/cli.md#nightjar-app) without making anything.
+The App's ID and key never go in `factory.json` or the repo. Everyone who clones the repo has their own setup.
 
-The App's ID and key never go in `factory.json` or the repo, so everyone who clones the repo keeps their own setup.
+### If something goes wrong
+
+- **The page shows an error.** Nightjar has saved nothing, so choose **Start again**. If GitHub had already made the App, delete it first, under **Settings → Developer settings → GitHub Apps**.
+- **You want to stop.** Press Ctrl-C in the terminal. The page closes.
+- **Nightjar says you have an App already.** To replace it, run [`nightjar app --replace`](reference/cli.md#nightjar-app). The old App stays on GitHub and its key stays on your disk, so delete both yourself.
 
 ### Without `nightjar app`
 
-You can make the App by hand, too. On GitHub, open **Settings → Developer settings → GitHub Apps → New GitHub App**. Under **Webhook**, clear **Active**. Under **Repository permissions**, set **Contents**, **Issues** and **Pull requests** to **Read and write**. Set **Actions**, **Checks** and **Commit statuses** to **Read-only**. Leave every other permission at **No access**. Create it, note its **App ID**, and choose **Generate a private key**. Save the key where only you can read it (`chmod 600`), install the App, and write `app` to `config.json` as above.
+You can make the App by hand, too.
+
+1. On GitHub, open **Settings → Developer settings → GitHub Apps → New GitHub App**.
+2. Under **Webhook**, clear **Active**.
+3. Under **Repository permissions**, set **Contents**, **Issues** and **Pull requests** to **Read and write**.
+4. Set **Actions**, **Checks** and **Commit statuses** to **Read-only**. Leave every other permission at **No access**.
+5. Create the App and note its **App ID**.
+6. Choose **Generate a private key**. Save the key where only you can read it (`chmod 600`).
+7. Install the App on the repos that Nightjar builds in.
+8. Add `app` and `assignee` to your `config.json`, as in the example above.
 
 ## Set it up on a company server
 
-An organization makes one App for its server, so the whole company reads as one bot:
+An organization makes one App for its server, so the whole company shares one bot.
 
-1. An admin of the organization runs [`nightjar app --org acme`](reference/cli.md#nightjar-app), which makes the App under the organization `acme` rather than their own account. To run it on the server itself, forward its port to your laptop first (`ssh -L 4547:127.0.0.1:4547 server`), then open `http://127.0.0.1:4547` in your laptop's browser. The page lives on `127.0.0.1` alone.
-2. The key must end up on the server, readable only by the user that runs Nightjar (`chmod 600`). If you ran [`nightjar app`](reference/cli.md#nightjar-app) elsewhere, copy the key there, and leave no copy behind.
-3. Install the App on the organization's repos that Nightjar builds in, from the link [`nightjar app`](reference/cli.md#nightjar-app) gives.
-4. Give the service's environment the App, or keep the `app` that [`nightjar app`](reference/cli.md#nightjar-app) wrote in that user's `config.json`:
+1. Have an admin of the organization run [`nightjar app --org acme`](reference/cli.md#nightjar-app), with your organization's name in place of `acme`.
+
+   To run it on the server itself, first forward the page's port to your laptop with `ssh -L 4547:127.0.0.1:4547 server`. Then open `http://127.0.0.1:4547` in your laptop's browser.
+
+2. Open the install link that the page shows, and install the App on the repos that Nightjar builds in.
+3. Put the key on the server, where only the user that runs Nightjar can read it (`chmod 600`). If you copied it from another machine, delete the copy there.
+4. Tell Nightjar about the App. Use the `app` key in that user's `config.json`, or set these two variables for the service:
 
    ```sh
    NIGHTJAR_APP_ID=123456
    NIGHTJAR_APP_KEY_FILE=/srv/nightjar/app.pem
    ```
 
-   These two win over `config.json`'s `app`, and go as a pair: one without the other is a fault that names the missing one. The service's `config.json` still needs `assignee`, the person whose Features the server builds.
-5. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) as that user.
+   Set both or neither. They win over `config.json`.
+
+5. Set `assignee` in that user's `config.json`: the person whose Features the server builds.
+6. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) as that user.
 
 ### The server's commits
 
-Commits keep the git identity and signing key the server is given, not the App's. A Nightjar App makes no commits of its own: Nightjar commits as whoever `git config user.name` and `user.email` name on the server, and signs with the key `user.signingkey` names. For commits that GitHub ties to the App's bot, set `user.email` to the bot's noreply address, `<bot-id>+<slug>[bot]@users.noreply.github.com`. The `<bot-id>` is the bot user's own id, not the App ID. Read it with `gh api '/users/<slug>[bot]' --jq .id`.
+The App does not write the commits. Nightjar commits with the server's own git settings: `user.name`, `user.email` and `user.signingkey`.
 
-If the repo's branch rules (a ruleset, or classic branch protection) require signed commits, set `commit.gpgsign` to `true` on the server, with a key GitHub knows, such as a GPG or SSH key added to the account whose address the commits carry. [`nightjar doctor`](reference/cli.md#nightjar-doctor) reads those rules from GitHub, and when they require signing it fails the `git signing` line if git here is not set to sign or cannot sign (a locked or missing key), so a build does not stop at its first commit. A repo that does not require signed commits gets no failing line, whatever git does. A rule that GitHub does not show the App's token is counted as none.
+**To show the bot as the author**, set `user.email` to `<bot-id>+<slug>[bot]@users.noreply.github.com`. The `<bot-id>` is not the App ID. Look it up:
+
+```bash
+gh api '/users/<slug>[bot]' --jq .id
+```
+
+**If your repo requires signed commits**, set `commit.gpgsign` to `true` on the server. Use a GPG or SSH key that you have added to the GitHub account with the commits' email address. [`nightjar doctor`](reference/cli.md#nightjar-doctor) fails its `git signing` line when the repo requires signing and git can't sign. It can only see the rules that GitHub shows to the App.
 
 ### One owner per run
 
-A run on the server still builds one person's Features: the `assignee` in the service's `config.json`. Features assigned to anyone else are not built by it. Building many people's Features from one run or server is a separate piece of work, [#376](https://github.com/nonameolsson/nightjar/issues/376); this Article does not repeat it.
+A run on the server builds one person's Features: those of the `assignee` in `config.json`. It leaves everyone else's alone. Building many people's Features from one server is planned in [#376](https://github.com/nonameolsson/nightjar/issues/376).
 
 ## How the push signs in
 
-With the App set up, the push of a Feature's branch, and of the screenshots Nightjar shows in its draft, signs in with the repo's installation token, not with git's own credentials:
+With the App set up, Nightjar pushes with the App's token, not with your git credentials. If GitHub refuses the token, the push fails. Nightjar never tries again as you.
 
-- The push goes to `https://github.com/<owner>/<repo>.git`, whatever `origin` is. An `origin` that is an SSH remote would ignore the token and push with your SSH key.
-- git applies your `url.<base>.insteadOf` and `pushInsteadOf` rules to that address too, so a rule such as `insteadOf = https://github.com/` that sends GitHub to SSH would push with your key. Nightjar reads those rules first, and refuses to push while one sends the address anywhere else: the build fails with that reason, and pushes nothing. Remove the rule, or scope it to other hosts.
-- The token rides in git's environment as an `http.https://github.com/.extraHeader` for `github.com` alone, as Nightjar's Azure Repos push does for Azure DevOps. It is never written into a remote URL or a git config file, so no file in the checkout, the worktree or `~/.gitconfig` holds it.
-- No credential helper runs for the push. If GitHub refuses the token, git cannot ask your login instead.
-- A refused token fails the push, and says that GitHub refused the App's token, and that the App needs to be installed on the repo with write access to its contents. Nightjar does not push again as you.
-- With no App, the push is as it was: `git push -u origin` with the credentials git has on the machine.
+- **Your `origin` does not matter.** Nightjar always pushes to `https://github.com/<owner>/<repo>.git`, even when `origin` uses SSH.
+- **A git rule can block the push.** An `insteadOf` or `pushInsteadOf` rule in your git config can send GitHub addresses to SSH, which would use your key. Nightjar then refuses to push, and the build fails with that reason.
 
-The token comes from the same source as every other call, so one that cannot be had stops the build as a passing fault, as [below](#when-a-token-cannot-be-had).
+  Remove the rule, or limit it to other hosts.
+- **The token is never saved.** Nightjar passes it to git for that one push. It is in no remote URL and no git config file.
+- **When GitHub refuses the token**, check that the App is installed on the repo with write access to its contents.
+
+Without the App, Nightjar pushes to `origin` with your own git credentials.
 
 ## What doctor checks
 
@@ -111,8 +144,9 @@ An App keeps the permissions it was made with. When a newer Nightjar needs one m
 
 ## When a token cannot be had
 
-Nightjar never falls back to your `gh` login while the App is set up. At the start, a run refuses and says why: the key is missing or unreadable, the App is not installed on the repo, or GitHub refused. In the middle of a run, a token GitHub refuses stops the build as a passing fault: the Go goes back on, and the run tries the Feature again later, by which time the App may work again ([Troubleshooting](troubleshooting.md)).
+Nightjar signs in to GitHub with a token that lasts an hour, and renews it 10 minutes before it expires. If it can't get one, it never uses your `gh` login instead.
 
-Each token lasts an hour, and Nightjar renews it 10 minutes before it expires, so a long build never uses an old one.
+- **At the start of a run**, Nightjar refuses to start and says why: the key is missing or unreadable, the App is not installed on the repo, or GitHub refused.
+- **In the middle of a run**, the build stops, and the Go goes back on the Feature. The run tries the Feature again later ([Troubleshooting](troubleshooting.md)).
 
 Next: [Workflows](workflows.md)

@@ -247,9 +247,9 @@ describe('a Feature handed back for its Review', () => {
 	it('opens To settle for the person’s question, then the Go', () => {
 		expect(read(forReview(question(), agents), { go: 'offered' })).toEqual({
 			headline: 'Waiting on you',
-			why: 'After 2 of 2 Review rounds, the Review asks you 1 question.',
-			move: 'settle: Pick a Choice',
-			after: 'Then give the Go.',
+			why: 'The Review asks you 1 question.',
+			move: 'settle: Answer the question',
+			after: 'Then give the Go. A new build also fixes the other Open issue.',
 			toSettle: 1
 		});
 	});
@@ -257,14 +257,16 @@ describe('a Feature handed back for its Review', () => {
 	it('counts down as picks are in, and says the Go is all that is left once every one is', () => {
 		const entries = forReview(question(1), question(2));
 		expect(read(entries, { settled: { picked: new Set(['q1']) } })).toMatchObject({
-			why: 'After 2 of 2 Review rounds, the Review asked you 2 questions, and 1 still waits for you.',
-			move: 'settle: Pick a Choice',
+			why: 'The Review asked you 2 questions, and 1 still waits for you.',
+			move: 'settle: Answer the questions',
 			toSettle: 1
 		});
 		const all = { settled: { picked: new Set(['q1', 'q2']) }, go: 'offered' } as const;
 		expect(read(entries, all)).toMatchObject({
 			headline: 'Ready for the Go',
+			why: 'Your answers are in.',
 			move: 'giveGo',
+			after: 'A new build acts on your answers, then the Review runs again.',
 			toSettle: 0
 		});
 		expect(statusOf(entries, all)?.move).toEqual({ kind: 'giveGo', alone: true });
@@ -291,27 +293,90 @@ describe('a Feature handed back for its Review', () => {
 		});
 	});
 
-	it('is one Go away where a Session can fix all that is left', () => {
-		expect(read(forReview(agents), { go: 'offered' })).toMatchObject({
-			headline: 'Waiting on you',
-			why: 'After 2 of 2 Review rounds, the Review left 1 issue that a Session can fix.',
+	it('is ready for the Go where a Session can fix all that is left, and says what the Go does', () => {
+		expect(read(forReview(agents, agents), { go: 'offered' })).toEqual({
+			headline: 'Ready for the Go',
+			why: 'Nothing here needs an answer from you. The Review left 2 Open issues, and a Session can fix them all.',
 			move: 'giveGo',
+			after: 'A new build fixes the 2 Open issues, then the Review runs again.',
 			toSettle: 0
+		});
+		expect(statusOf(forReview(agents), { go: 'offered' })?.folds).toBe('ways');
+	});
+
+	it('promises no fix of the Open issues where the build has no Review rounds', () => {
+		const none = logged(go, opened, handed({ open: [agents], rounds: { used: 0, limit: 0 } }));
+		expect(read(none, { go: 'offered' }).after).toBe('A new build runs the Review again.');
+		expect(read(none, { go: 'on' }).why).toBe('The next run builds it again.');
+	});
+
+	it('is no Go away where the Go can be given nowhere', () => {
+		expect(read(forReview(agents))).toMatchObject({
+			headline: 'Waiting on you',
+			move: null,
+			after: 'Fix it on the branch yourself, or mark the pull request ready as it is.'
 		});
 	});
 
-	it('asks to merge the base in first where the draft conflicts with it', () => {
-		expect(read(forReview(agents), { go: 'offered', pull: { conflict: true } })).toMatchObject({
-			move: 'settle: Merge the base branch into the branch',
+	it('leaves a conflict a Conflict fix takes until after the Go', () => {
+		const pull = { conflict: true, fixesConflict: true };
+		const said = read(forReview(agents), { go: 'offered', pull });
+		expect(said).toMatchObject({ headline: 'Ready for the Go', move: 'giveGo', toSettle: 0 });
+		expect(said.after).toMatch(
+			/^A new build fixes the Open issue, .* The conflict with the base branch can wait: `nightjar --watch` resolves it next, if the build leaves nothing for you\.$/
+		);
+	});
+
+	it('says where the move is while To settle is open, in the word of what is asked', () => {
+		const below = (...open: readonly OpenIssue[]) => {
+			const move = statusOf(forReview(...open), { go: 'offered' })?.move;
+			return move?.kind === 'settle' ? move.below : null;
+		};
+		expect(below(question())).toBe('Answer it below.');
+		expect(below(question(1), question(2))).toBe('Answer them below.');
+	});
+
+	it('asks the person to resolve any other conflict before the Go, on the Code host', () => {
+		const pull = { conflict: true };
+		const clash = statusOf(forReview(agents), { go: 'offered', pull });
+		expect(clash).toMatchObject({
+			headline: 'Waiting on you',
+			fact: 'conflict',
+			move: { kind: 'conflict', url: PULL },
 			after: 'Then give the Go.',
+			toSettle: 0
+		});
+		// a question comes first, and says that the conflict follows
+		const asked = { go: 'offered', pull } as const;
+		expect(read(forReview(question()), asked)).toMatchObject({
+			move: 'settle: Answer the question',
+			after: 'Then resolve the conflict, then give the Go.',
 			toSettle: 1
+		});
+		const picked = { ...asked, settled: { picked: new Set(['q1']) } };
+		expect(read(forReview(question()), picked).move).toBe('conflict');
+		expect(read(forReview(question()), { ...picked, watching: true }).after).toBe(
+			'Then Nightjar goes on by itself, with no Go.'
+		);
+		// the person gave the Go all the same
+		expect(read(forReview(agents), { go: 'on', pull }).headline).toBe('The Go is on');
+	});
+
+	it('says the next run starts with the Open issues once the Go is on', () => {
+		const on = statusOf(forReview(agents, agents), { go: 'on' });
+		expect(on).toMatchObject({
+			headline: 'The Go is on',
+			why: 'The next run builds it, and starts with the 2 Open issues.',
+			move: null,
+			after: 'Nothing waits on you.',
+			folds: 'issues'
 		});
 	});
 
 	it('keeps a question open while the Go is on, as it holds the Go, and says nothing waits once it is picked', () => {
 		const entries = forReview(question());
 		expect(read(entries, { go: 'on' })).toMatchObject({
-			move: 'settle: Pick a Choice',
+			move: 'settle: Answer the question',
 			after: 'The Go is on already: the next run builds it and acts on what you settle by then.',
 			toSettle: 1
 		});
@@ -407,11 +472,6 @@ describe('the answers To settle still needs', () => {
 			})
 		);
 		expect(statusOf(entries)).toMatchObject({ toSettle: 2, answers: 1 });
-		// a conflict to merge is a step, and asks nothing
-		expect(statusOf(forReview(agents), { pull: { conflict: true } })).toMatchObject({
-			toSettle: 1,
-			answers: 0
-		});
 	});
 });
 

@@ -4,7 +4,12 @@ Green is not proof. A test can flake, the base can already be red, a new test ca
 
 Your check is red on a test the Feature never touched, and the agent spends its fix rounds on someone else's bug. Or it is green, and the new test would have passed without the change. Or the check is green because the branch quietly skipped the test that failed. Nobody was there to notice.
 
-So Nightjar asks the check's answer a few questions before it trusts it. Whose failure is this? Was it red before? Does the new test show anything? Did the branch change the judge?
+So Nightjar asks a few questions before it trusts the check's answer:
+
+- Whose failure is this?
+- Was it red before?
+- Does the new test show anything?
+- Did the branch change the check itself?
 
 ## A Flake re-run: red once, green again
 

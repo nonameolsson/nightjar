@@ -614,7 +614,7 @@ const codes = (items: readonly string[]) =>
 // Claude Code allows a Bash call only when every command in it matches a pattern, and a pattern without `*` matches that exact command; a Session that does not know it reads one refusal as Bash being off.
 const bashRules = (allowed: readonly string[]) =>
 	`- The commands you may run in Bash: ${codes(allowed)}, and git status, diff, log, show and ls-tree. Read files with Read, Grep and Glob. Anything else is refused.
-- Run each command as written, one command per Bash call. Add arguments only where its pattern ends in \`*\`: a pattern without \`*\` allows that exact command and nothing more. Do not chain commands with \`;\` or \`&&\`, or pipe them into another tool: such a call is refused unless every command in it is listed. Redirecting output is fine.
+- Run each command as written, one command per Bash call. Add arguments only where its pattern ends in \`*\`: a pattern without \`*\` allows that exact command and nothing more. Do not chain commands with \`;\` or \`&&\`, or pipe them into another tool: such a call is refused unless every command in it is listed. Do not redirect output to a file, such as \`> out.log\`: such a call is refused even when the command is listed. Run the command alone and read its output, and where that is too long, run a narrower part of it. \`2>&1\` is fine.
 - When a command is refused, the others still run: name the refused command in your answer, and never say Bash is unavailable.`;
 
 // The check passes for Nightjar, outside the sandbox; inside it a network call or an open port fails, so the Session runs only the part that covers its change.
@@ -1302,6 +1302,8 @@ export interface ReviewRoundPromptContext {
 	readonly issues: Review['issues'];
 	// the issues earlier rounds of the build declined, each with its reason
 	readonly declined: readonly Declined[];
+	// the issues are an earlier build's, handed over by its hand-back, so the branch may have changed since
+	readonly carried?: true;
 	readonly allowed: readonly string[];
 	readonly check: string;
 	readonly rules?: string;
@@ -1385,9 +1387,13 @@ export function reviewRoundPrompt(c: ReviewRoundPromptContext): string {
 		c.output === 'note'
 			? `\n\n# Your output is a note, not code\n\nThis Feature's output is a note under ${code(`${NOTES_FOLDER}/`)}. Revise the note there and change no other file: every write outside ${code(`${NOTES_FOLDER}/`)} is refused, and Bash runs only git's read commands.`
 			: '';
+	const carried =
+		c.carried === true
+			? '\n- The issues are from the last Review of an earlier build, and the branch may have changed since. Read the code as it is now, and decline an issue it already answers, with that as the reason.'
+			: '';
 	return `Nobody is at the keyboard. This session runs headless under Nightjar, and no one can answer a question while it runs.
 
-- Nightjar's own Review read the Feature's whole diff and asked for changes. You fix the issues it found, below, in the current folder: the Feature's own worktree and branch, with its Tickets built and committed. Nightjar reviews the branch again after you.
+- Nightjar's own Review read the Feature's whole diff and asked for changes. You fix the issues it found, below, in the current folder: the Feature's own worktree and branch, with its Tickets built and committed. Nightjar reviews the branch again after you.${carried}
 - Do not commit, push, merge, rebase, reset or switch branches. Nightjar commits your work.
 - The Feature${hasTickets ? ', its Tickets' : ''} and the issues are below; do not try to fetch them, as you have no network.
 ${bashRules(c.allowed)}
@@ -2264,7 +2270,7 @@ function failureClassesText(counts: RetroFailureCounts, days: number): string {
 			: ` ${times(counts.left, 'Session')} ${counts.left === 1 ? 'has' : 'have'} no Transcript on this machine and ${counts.left === 1 ? 'is' : 'are'} left out of these counts.`;
 	if (counts.read === 0)
 		return `${heading}\n\nNone counted: ${all === 1 ? 'the one Session has no Transcript' : `none of the ${String(all)} Sessions has a Transcript`} on this machine.`;
-	const intro = `Nightjar counted each Tool call that failed in the Transcripts of ${String(counts.read)} of the ${times(all, 'Session')} the ledger names in the window, those that ended well as well as those that failed, by class, with no model reading them: the sandbox refused it, the Coding agent's permissions refused it (${code('allowedCommands')}, a pipe, \`;\` or \`&&\`), an edit missed, a path was not found, the repo's check was red, any other command failed, or something else. A Session listed above goes by its F ref; any other by its Session id. A failed Tool call is recovered when the Session went on to a later one that succeeded, the same kind on the same target, or for the first two classes, a next one of the same kind that succeeded; a failure in a Session's last Passage never is. A recovered failure still spent the Session's budget: a Session that keeps meeting the sandbox and works round it wastes time even when it ends well, so a count of recovered failures is evidence for a line in ${code('CLAUDE.md')} or a change to ${code('allowedCommands')}.${left}`;
+	const intro = `Nightjar counted each Tool call that failed in the Transcripts of ${String(counts.read)} of the ${times(all, 'Session')} the ledger names in the window, those that ended well as well as those that failed, by class, with no model reading them: the sandbox refused it, the Coding agent's permissions refused it (${code('allowedCommands')}, a pipe, \`;\`, \`&&\` or output written to a file), an edit missed, a path was not found, the repo's check was red, any other command failed, or something else. A Session listed above goes by its F ref; any other by its Session id. A failed Tool call is recovered when the Session went on to a later one that succeeded, the same kind on the same target, or for the first two classes, a next one of the same kind that succeeded; a failure in a Session's last Passage never is. A recovered failure still spent the Session's budget: a Session that keeps meeting the sandbox and works round it wastes time even when it ends well, so a count of recovered failures is evidence for a line in ${code('CLAUDE.md')} or a change to ${code('allowedCommands')}.${left}`;
 	if (counts.classes.length === 0) return `${heading}\n\n${intro}\n\nNo Tool call failed in them.`;
 	return `${heading}\n\n${intro}\n\n${counts.classes.map(classLine).join('\n')}`;
 }

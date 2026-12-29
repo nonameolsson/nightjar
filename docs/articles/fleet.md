@@ -19,7 +19,7 @@ Each line is one Feature, on its repo's shelf. It names two states: how Nightjar
 - **Marks**: one for each Build, oldest first, the latest underlined. Each is **Queued**, **Building**, **Handed back**, **Draft opened**, **Failed**, **Stopped** or **Paused** ([what each leads to](#what-each-build-state-leads-to)).
 - **Builds history**: open the line with the arrow at its start. It gives each Build's length and the reason it ended, and links to the Session that ended it.
 - **When**: how long ago the latest Build ended, or how long it has run.
-- **Standing**: blank where it would only repeat the Build's state. A short grey phrase says why the Feature stands there, such as "Queue · it has the Go". While a Workflow runs, it names the Step.
+- **Standing**: a short grey phrase that says why the Feature stands there, such as "Queue · it has the Go". While a Workflow runs, it names the Step, and it is blank where it would only repeat the Build's state.
 - **Cost**: `~` marks an estimate that includes the Session in flight. "—" means no Session has a cost yet.
 - **Pull request** and the Feature's id: each opens in a new tab.
 
@@ -55,7 +55,7 @@ A line whose latest Build Failed or was Handed back has a row under it: the [Cau
 A Build that is still running gets a row when it may need you:
 
 - **Stuck**: it has written nothing for your [Stuck time](settings.md). Open its Logbook, and Stop it if it hangs.
-- **Costly**: it is close to its cap. Stop it, or let it run on. At its cap, Nightjar hands it back to you.
+- **Costly**: it is close to its cap, where Nightjar hands it back to you. Stop it, or let it run on.
 
 ## The health strip and filters
 

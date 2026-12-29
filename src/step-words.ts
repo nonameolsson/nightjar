@@ -34,6 +34,12 @@ export function stepIssues(step: HandBackStep, open: readonly OpenIssue[]): Open
 export const personsOf = (step: HandBackStep, open: readonly OpenIssue[]): OpenIssue[] =>
 	stepIssues(step, open).filter((i) => i.fix === 'person');
 
+// Whether a step is a Review's whose every Open issue a Session can fix: it asks the person nothing.
+export const isSessions = (step: HandBackStep, open: readonly OpenIssue[]): boolean =>
+	step.cause === 'review' &&
+	stepIssues(step, open).length > 0 &&
+	personsOf(step, open).length === 0;
+
 // Each file a Tripwire step points at, once, in the order it names them.
 export const stepFiles = (step: HandBackStep): string[] => [
 	...new Set((step.tripwires ?? []).map((t) => t.file))

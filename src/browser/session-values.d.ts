@@ -3,6 +3,8 @@ declare const SACT_DONE: Readonly<Record<string, string>>;
 declare const SACT_FAILED: Readonly<Record<string, string>>;
 declare const SACT_BUTTON: Readonly<Record<string, string>>;
 declare const SACT_ASK: Readonly<Record<string, string | undefined>>;
+declare const SACT_AGAIN: Readonly<Record<string, string | undefined>>;
+declare function idText(id: string): string;
 declare function unansweredWhy(status: number): string;
 declare const ACTION_PATH: string;
 // ahead of the Session's own script (SESSION_SCRIPT in src/ui.ts): how long a running Session has run and how long ago it last wrote

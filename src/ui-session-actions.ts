@@ -37,8 +37,11 @@ export function sessionActionsHtml(
 // Give the Go's second-press ask on a Review hand-back whose person's issue waits for its reply
 export const GO_BEFORE_REPLY = 'Replied? Press again';
 
-// Where a press's result shows: outside the head, which a running Session's push draws again, so what a press said stays when its button goes
-export const SESSION_ACTION_RESULT = html`<p class="fresult sresult" data-sresult role="status" hidden></p>`;
+// Its second-press ask on the Feature's page otherwise, which says that a press is still to come
+export const GO_AGAIN = 'Press again to give the Go';
+
+// Where a press's result shows: outside the head, which a running Session's push draws again, so what a press said stays when its button goes; and where a screen reader hears that a press waits for its second
+export const SESSION_ACTION_RESULT = html`<p class="fresult sresult" data-sresult role="status" hidden></p><p class="sr" data-sasked role="status"></p>`;
 
 // The page script's half, src/browser/session-actions.ts, with the words of each action and where a press posts written ahead of it.
 export const SESSION_ACTIONS_SCRIPT = joinScripts(
@@ -47,6 +50,8 @@ export const SESSION_ACTIONS_SCRIPT = joinScripts(
 		SACT_FAILED: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].failed])),
 		SACT_BUTTON: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].button])),
 		SACT_ASK: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].ask])),
+		SACT_AGAIN: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].again])),
+		idText,
 		unansweredWhy,
 		ACTION_PATH
 	}),

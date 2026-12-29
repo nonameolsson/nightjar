@@ -26,7 +26,9 @@ Some Tickets need others first. You mark that on the Tracker: a Ticket is **bloc
 
 The **Build order** is the order Nightjar builds a Feature's Tickets in. A Ticket comes after every Ticket that blocks it. Among the rest, the Feature's own order of its Tickets decides.
 
-Only a Ticket's own links count. A link on the Feature itself holds nothing back. A Ticket blocked by another Feature's Ticket waits until that other Feature's pull request merges. So keep work that depends on each other in one Feature. When it must wait for another Feature's work, put the link on the Ticket that needs it.
+Only a Ticket's own links count. A link on the Feature itself holds nothing back. A Ticket blocked by another Feature's Ticket waits until that other Feature's pull request merges.
+
+So keep work that depends on each other in one Feature. When it must wait for another Feature's work, put the link on the Ticket that needs it.
 
 ## A Lone issue, for a small job
 

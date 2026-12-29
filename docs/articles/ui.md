@@ -23,24 +23,46 @@ The sidebar lists the views: [Today](#today), the [Board](#the-board), the [Tabl
 
 The **?** button on every view opens **How this works**, which explains that view.
 
-**A Feature's drawer.** Click a Feature's title in any list to open its drawer. From top to bottom it shows:
+### A Feature's drawer
 
-- **Your move**: each step in order, with Give the Go last. You can press Keep, Undo and Give the Go right there. What Nightjar does by itself is no step: [the Go's line says it](#what-the-drawer-leaves-to-nightjar). A Feature that is not in [Your move](#your-move) has another heading here: **Yours to start** on the Shelf, **Ready for your review** on a pull request, or **Nightjar's move**. In the Queue while Nightjar is off or stopped, it is **Start Nightjar**.
+Click a Feature's title in any list to open its drawer, a panel at the side of the page. From top to bottom it shows:
+
+- **Your move**: each step in order, with Give the Go last. You can press Keep, Undo and Give the Go right there.
 - **[Failed Pull checks](#failed-pull-checks)**, when the draft's are red and no build is running on it.
 - **Open issues**: what the Review left, yours first, and who can fix each.
 - **Where it is** and **The build**: how far the Feature has come, and what its last run took and cost.
 - **Tickets that would not build**, when there are any, with what each lacks.
 - **Spec**, **Tickets** and **Logbook**, folded.
 
-The arrows at its top go to the previous and the next Feature of the list. Escape closes it.
+Press the arrows at its top for the previous or the next Feature of the list. Press Escape to close it.
 
-**What the page writes.** It writes to your Tracker only when you press a button that says so, such as Give the Go or Take over. A pick, a Keep or an Undo also ticks its step in the Status note. **Save** on [the Settings page](#settings) writes your own `config.json`, and **Save as a draft pull request** there [changes `factory.json`](#change-repo-settings) on your Code host.
+When a Feature asks nothing of you in [Your move](#your-move), the first heading says something else:
+
+| Heading | The Feature |
+| --- | --- |
+| **Yours to start** | is on the Shelf: it has no Go yet |
+| **Ready for your review** | has a pull request for you to read |
+| **Nightjar's move** | is with Nightjar |
+| **Start Nightjar** | is in the Queue, but Nightjar is off or stopped |
+
+What Nightjar does by itself is not a step of yours. The drawer says it [under Give the Go](#what-the-drawer-leaves-to-nightjar).
+
+### What the page changes
+
+The page changes something only when you press a button that says so:
+
+- **On your Tracker**: buttons such as Give the Go or Take over. A pick, a Keep or an Undo also ticks its step in the Status note, Nightjar's comment on the Feature.
+- **In your own settings**: **Save** on [the Settings page](#settings).
+- **In the repo's `factory.json`**: **Save as a draft pull request** on [the Settings page](#change-repo-settings).
 
 ### Give the Go from any view
 
 **Give the Go** starts a build. Today, the Board, the Table, the drawer, [the Fleet](fleet.md#stop-give-the-go-take-over) and [the factory](#try-the-factory) all have it.
 
-1. Press **Give the Go**. The button asks **Give the Go?** For a Tripwire or a found secret it asks about that first, as in **Secret removed? Give the Go**.
+1. Press **Give the Go**. The button asks **Give the Go?**, or on a Feature's page **Press again to give the Go**.
+
+   For a Tripwire (a change to a guarded file) or a found secret, it asks about that first, as in **Secret removed? Give the Go**.
+
 2. Press it again. Nightjar puts [`factory-go`](reference/signals.md#factory-go) on the Feature, in your name.
 
 Press Escape or click elsewhere to call it off. If your Tracker refuses, its reason shows by the button. When the page cannot write to your Tracker, the button is a link there instead.
@@ -67,7 +89,7 @@ When the run is paused, a notice at the top says why. If a limit of yours caused
 
 ### Your move
 
-**Your move** lists what waits on you, grouped by the family of its [Cause](learn/the-cause.md#five-families-what-kind-of-move):
+**Your move** lists what waits on you. The groups go by the [Cause](learn/the-cause.md#five-families-what-kind-of-move), the reason a build stopped:
 
 | Family | Colour | Causes |
 |---|---|---|
@@ -85,6 +107,7 @@ Each row says what to do and why the build stopped. Click it to open the drawer,
 | Out of reach | Open on the Tracker (as Open on GitHub), then Give the Go |
 | Ticket to fix | Open on the Tracker, then Give the Go |
 | Review not satisfied | Open pull request, or See the Review, then Give the Go when there is none |
+| Review not satisfied, and a Session can fix all it left | Give the Go, after the merge conflict if that is yours |
 | Pull checks red | Open pull request |
 | Note to read | Open pull request, or Read the note when there is none |
 | Changes requested | Open pull request, Give the Go |
@@ -95,19 +118,19 @@ Each row says what to do and why the build stopped. Click it to open the drawer,
 
 The outlined button is what to do first. After you give the Go, a line says where the Feature stands in the Queue.
 
-A pull request with a conflict, red Pull checks or a request for changes is listed here too. A Feature with an open pull request stands under Pull request on the Board, though its move is here ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)). The one exception is [a merge conflict that is gone](#when-a-merge-conflict-is-gone).
+A pull request with a conflict, red Pull checks or a request for changes is listed here too, until [the conflict is gone](#when-a-merge-conflict-is-gone). On the Board, you find its Feature under Pull request ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)).
 
 A Feature that waits for another one names it. The drawer says what a Go would do before that one merges ([Troubleshooting](troubleshooting.md#a-feature-that-waits-on-another-feature)).
 
-Last comes **Not building**: each open item that has the Go but that a run will not build, with the reason and the fix. [A Feature isn't being built](troubleshooting.md#a-feature-isnt-being-built) says more.
+Last comes **Not building**: items that have the Go, but that Nightjar will not build. Each says why, and how to fix it ([A Feature isn't being built](troubleshooting.md#a-feature-isnt-being-built)).
 
 ### When a merge conflict is gone
 
-Once your Code host says a pull request no longer conflicts, the page stops asking you to resolve the conflict, or to give the Go for it. The Feature leaves **Your move**, unless its pull request or a Ticket asks something else of you, such as red Pull checks. Its Logbook page says that there is no conflict now.
+When a pull request no longer conflicts, the page stops asking you to resolve the conflict. The Feature leaves **Your move**, unless something else waits on you, such as red Pull checks. Its Logbook page says that there is no conflict now.
 
 This holds for a draft and for a pull request that you marked ready for review. For a Feature that builds in another repo, the page asks that repo's Code host.
 
-The recorded hand-back stays in these cases:
+The page still asks you in these cases:
 
 - Your Code host cannot say yet whether the pull request conflicts.
 - The page has not read your Code host since the hand-back, such as while it is down.
@@ -117,11 +140,16 @@ The recorded hand-back stays in these cases:
 
 A build can leave you [more than one move](the-go.md#when-a-build-leaves-you-more-than-one-move). The Feature's row then lists them, numbered: "1 Pick a Choice · 2 Keep or undo `package.json`". The Board and the Table show the same line.
 
-Do them in that order, with **Give the Go** last. While a Review question or a Tripwire is still open, that button is greyed out, and says why. It frees up once you do those steps on the [Feature's page](#a-features-page-its-steps) or in [the factory](#try-the-factory), or pick on the pull request. The drawer takes a Keep or an Undo too.
+Do them in that order, with **Give the Go** last. While a Review question or a Tripwire is still open, that button is grey and says why. You can do those steps in any of these places:
+
+- the [Feature's page](#a-features-page-its-steps)
+- [the factory](#try-the-factory)
+- the pull request, for a pick
+- the drawer, for a Keep or an Undo
 
 ### What the drawer leaves to Nightjar
 
-The drawer counts only the steps you must do. Two things that a build can leave are told under **Give the Go** instead:
+The drawer counts only the steps you must do. It says two other things under **Give the Go**, as Nightjar can do them:
 
 - **Open issues that a Session can fix.** The next build fixes them, then the Review runs again.
 - **A merge conflict**, where a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) may take it. If the build leaves nothing for you, [`nightjar --watch`](reference/cli.md#nightjar-build) resolves the conflict next.
@@ -135,12 +163,14 @@ The conflict is still a step of yours when [`conflicts.enabled`](reference/facto
 With a [Login pool](unattended.md#use-more-than-one-claude-login), each build says the login its Session runs on. Under the builds, **Login pool** lists every login in your order, each with its account and one of these:
 
 - **Free**: a Session can start on it.
-- **Paused**, on which limit and until when. The run goes on with the others. The notice that the whole run is paused comes only when every login is held.
+- **Paused**: it reached a limit. The line says which, and until when.
 - **Signed out**: this run [skips it](unattended.md#when-a-login-is-signed-out).
 
-While a run is going, the list is that run's own pool. With no run going, it is the `profiles` in [your own settings](settings.md#every-key). Only a run finds out whether a login is signed in, so each line then says **sign-in not known**, and a login with no Pause reads **Not paused** in place of Free. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) to check each one.
+The run pauses only when every login is paused.
 
-A login whose Claude account the page does not know says **account not known**.
+When no run is going, the page lists the `profiles` from [your own settings](settings.md#every-key). It can't tell then whether each login is signed in, so it says **sign-in not known**, and **Not paused** in place of Free. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) to check them.
+
+**Account not known** means that the page does not know whose Claude account a login is.
 
 ### Done today
 
@@ -150,13 +180,18 @@ A login whose Claude account the page does not know says **account not known**.
 
 The header over every view says whether Nightjar is watching, when it next looks for work and when the page last read your Tracker. If a read failed, click that to see why.
 
-The header also names the two accounts of the run, such as `GitHub: ann` and `Claude: ann@work.example (Acme)`. They are the same as in [the first line of the run](run.md#before-it-builds). With no run going, they are the last run's. With a [Login pool](unattended.md#use-more-than-one-claude-login) it lists the logins in place of one account, such as `Claude: Login pool (work, default)`. A run with [`--use-api-key`](reference/cli.md#nightjar-build) uses no Claude account, so the header names only the Tracker's.
+The header also names the accounts the run uses, or the last run used:
+
+- **On your Tracker**, such as `GitHub: ann`.
+- **On Claude**, such as `Claude: ann@work.example (Acme)`. With a [Login pool](unattended.md#use-more-than-one-claude-login) it lists the logins, such as `Claude: Login pool (work, default)`.
+
+A run with [`--use-api-key`](reference/cli.md#nightjar-build) uses no Claude account, so the header names none.
 
 Under the header are today's spend, Tickets built and **your move**, the count of what waits on you. On Today it says how many Features are **building now** instead: click it to go there.
 
 ## The Board
 
-The Board ([`/#board`](reference/cli.md#board)) puts each Feature on the Mat of its [Standing](learn/watching.md#standing-where-each-feature-stands), where it stands now: Shelf, Queue, Building, Waiting on you, Pull request and Merged.
+The Board ([`/#board`](reference/cli.md#board)) shows each Feature as a card, on a Mat for its [Standing](learn/watching.md#standing-where-each-feature-stands): the one place it stands now. The Mats are Shelf, Queue, Building, Waiting on you, Pull request and Merged.
 
 - **The Shelf** holds your open Features with no Signal yet, up to 50.
 - **Merged** holds the last 7 days, and starts folded. Fold any Mat to make room, and the browser remembers.
@@ -166,9 +201,9 @@ When a read of your Tracker fails, the page keeps the last lists and marks their
 
 ### Last Build
 
-**Last Build** on a card is how its latest Build ended, such as `Last Build ↩ Handed back`. Click it to open the Logbook's **Entries** tab at that Build. The same mark is on Today, the Overview and the Table.
+**Last Build** on a card says how its latest Build ended, such as `Last Build ↩ Handed back`. Click it to open that Build in the Logbook. The same mark is on Today, the Overview and the Table.
 
-A Build is not a Standing: see [What a line shows](fleet.md#what-a-line-shows) and [What each Build state leads to](fleet.md#what-each-build-state-leads-to).
+[What each Build state leads to](fleet.md#what-each-build-state-leads-to) says what happens to the Feature after each ending.
 
 ### Its marks
 
@@ -178,7 +213,7 @@ A card that has built shows a **Steps bar**, one segment per part of the build: 
 
 ### A card with an open pull request outside Pull request
 
-A Feature in the Queue, or one whose run died, can have an open pull request already. Its card then shows the pull request's [marks](#the-marks-of-a-pull-request) too.
+A Feature in the Queue can have an open pull request already, and so can one whose run died. Its card then shows the pull request's [marks](#the-marks-of-a-pull-request) too.
 
 ### A Waiting on you card
 
@@ -186,7 +221,7 @@ The card leads with its Cause, what it stopped on and the Next step, then the bu
 
 ### A Pull request row
 
-The card shows the Feature, whether it is a draft, its worst fact from the Code host (see [the marks](#the-marks-of-a-pull-request)) and its age. The drawer has the rest.
+The card shows the Feature, whether its pull request is a draft, and how old it is. If something stands in the way, such as a conflict, [a mark](#the-marks-of-a-pull-request) shows the most serious one.
 
 A Feature handed back with its pull request open stays here, since that is where you act ([ADR 0042](../adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md)). Its card leads with its Cause. The head of Waiting on you counts it, as in `+2 waiting on you, in Pull request`.
 
@@ -194,7 +229,8 @@ A Feature handed back with its pull request open stays here, since that is where
 
 The Table ([`/#table`](reference/cli.md#table)) lists every Feature as one row, grouped by Standing. Fold a group by its head, or sort by a column to mix them.
 
-- **Filter** by Standing, by Outcome, or both. The Outcomes are how the [Last Build](#last-build) ended: **Draft opened**, **Failed** or **Handed back**, whatever the Standing. **Clear filters** shows every row again. On a phone, press **Filters** first.
+- **Filter** by Standing, by Outcome, or both. An Outcome is how the [Last Build](#last-build) ended: **Draft opened**, **Failed** or **Handed back**.
+- **Clear filters** shows every row again. On a phone, press **Filters** to see the filters.
 - **Progress** counts the Tickets built, as in "2 of 4 Tickets", or names the stage a build is in. A time that starts with `~` is an estimate.
 - **Outcome** names the Cause and the move when a row waits on you.
 
@@ -216,10 +252,10 @@ The first three stand in the way, so those rows come first. The Board, Done toda
 
 ### Conflict work
 
-A pull request's **Conflict work** is what its [Conflict fixes](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) came to: how many ran, what they cost in total, and how many gave up. It reads such as `3 Conflict fixes, $4.20, 1 gave up`:
+In a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), Nightjar resolves a merge conflict by itself. A pull request's **Conflict work** sums them up, such as `3 Conflict fixes, $4.20, 1 gave up`:
 
-- **The count** is of Conflict fixes that ended. One that a Pause cut off and a later run finished counts once. One that a fault stopped before it began does not count.
-- **The cost** is all they spent, the fix rounds of their checks too. A Conflict fix still running adds its cost when it ends, unless it goes on from one that paused.
+- **The count** is of Conflict fixes that ended. One that paused and went on later counts once.
+- **The cost** is all they spent. One that is still running adds its cost when it ends.
 - **Gave up** counts those that could not resolve the conflicts. It is left out when none did.
 
 You see it in these places:
@@ -233,7 +269,9 @@ No line shows when no Conflict fix ran. For the pull requests and files that con
 
 ## The Overview
 
-The Overview ([`/#overview`](reference/cli.md#overview)) is the whole run on one page: the last seven days, the last 30 days' measures, what waits, builds and merged, and every Logbook. Click a count of the last seven days to open the Table filtered to it. The Table then shows Features from any day, not only that week's.
+The Overview ([`/#overview`](reference/cli.md#overview)) puts everything on one page: the last seven days, the measures of the last 30 days, every Feature and every Logbook.
+
+Click a count of the last seven days to see such Features in the Table. The Table shows them from any day, not only from that week.
 
 ## The Fleet
 
@@ -263,54 +301,75 @@ Those you have already are marked **added**. A template that serves the app, suc
 
 ## Try the factory
 
-The factory is a new page of [`nightjar ui`](reference/cli.md#nightjar-ui) to try. It shows every Feature at once, and may one day replace the views above. Today's page stays as it is, so you can go back at any time.
+The factory is a new page to try. It shows every Feature at once, and may one day replace the views above. The other views stay as they are, so you can go back at any time.
 
-1. Press **Try the factory** at the foot of the sidebar, or open `/factory`. **How this works**, at the top of the factory, brings you back to this section.
+1. Press **Try the factory** at the foot of the sidebar, or open `/factory`.
 2. Read the line at the top: how many Features need you, and whether Nightjar builds.
 3. Read the open Feature under the wall. It is the first one that waits on you, and its heading says what it asks.
 4. Do its steps in order, right there. Pick a Choice for each Open issue and press **Send**, and press **Keep this change** or **Undo it** under each guarded change.
-5. Press **Give the Go**, and press it again to confirm. It is greyed out until you have picked each Choice. With several steps, it also waits until you kept or undid each guarded change. The next Feature that waits on you opens.
+5. Press **Give the Go**, and press it again to confirm. It is grey while a Choice, or one of several steps, still needs you.
+
+   The next Feature that waits on you then opens.
+
 6. Press another window or title to open that Feature instead.
 
 **Today's page**, in the top bar, takes you back.
 
-**The wall.** Every Feature is one window, in one group:
+### The wall
+
+Every Feature is one window, in one group:
 
 - **Your move** comes first. It counts the same Features as Your move on [Today](#today), and only its windows are butter yellow.
 - **Building**: the window fills as Tickets are built, and says how many, such as `1/3`.
-- **Pull request**, **Queue**, **Shelf** and **Merged** hold the rest. Each shows at most 12 windows, then **and 5 more**. On a phone, or in a narrow window, each is only its name and its count. Press the name to list its Features.
+- **Pull request**, **Queue**, **Shelf** and **Merged** hold the rest. Each shows at most 12 windows, then a link such as **and 5 more**.
 
-Point at a window, or reach it with the Tab key, to read its title and state under it. A window of another repo has the repo's name under its number.
+Point at a window, or reach it with the Tab key, to read its title and state. A window of another repo has the repo's name under its number.
 
-**The list.** Under the wall, at the left, is one group:
+On a phone, or in a narrow window, those last four groups show only their name and count. Press the name to list the Features.
 
-- It starts with Your move, in the same order as [Today](#today). Press a group's name on the wall, or **and 5 more**, to list that group instead.
-- Type in **Find a Feature** to find a title or a number in every group at once. Press Enter to open the first one found. Under the results, **Not searched** names what the page could not look through, such as a list it has not read.
-- Press `j` or the down arrow for the next Feature, and `k` or the up arrow for the one before. Press Enter to go into it.
+### The list
 
-**The open Feature.** At the right is one Feature, in the same words as on today's page:
+Under the wall, at the left, is the list of one group. It starts with Your move, in the same order as [Today](#today).
 
-- One that waits on you shows what it asks, then why it stopped and the steps in their order. A step you did shows your answer, and you can still change it.
-- The whole reason is open, such as the log of a failed check. A long one scrolls in its own box. In the drawer it is behind **Full reason**.
-- A guarded change is shown as its lines, read from your own clone. When the clone does not have it, **See the change** opens it on the pull request.
-- An Open issue that a Session can fix stands under the steps, marked **A Session can fix**. It asks nothing of you.
-- Any other shows where it is, its Tickets and what it has cost.
-- Each links to its Logbook, its issue and its pull request, where it has them.
-- **Stop** and **Take over** are there when [the Fleet](fleet.md#stop-give-the-go-take-over) lists the Feature with them.
+- **To list another group**, press its name on the wall, or its **and 5 more**.
+- **To find a Feature**, type its title or number in **Find a Feature**, and press Enter to open the first one found. It looks in every group, and names a list it could not read under **Not searched**.
+- **To move with the keyboard**, press `j` or the down arrow for the next Feature, and `k` or the up arrow for the one before. Press Enter to go into it.
 
-**Your answers.** The Feature stays open until you give the Go. A pick or a note you have not sent is kept while the page changes, and while you look at another Feature. If an answer cannot be sent, your pick stays and the reason shows beside it. If **Keep this change** or **Undo it** fails, the reason shows beside that file. Where the page cannot post, as for a Feature of another repo, each step links to where you can answer.
+### The open Feature
 
-**After a Go.** A line over the next Feature says which one got the Go. Press **Take it back** there if you gave it too soon. After the last Feature, the page says that nothing waits on you. It also names what is building and which pull requests are ready to read.
+At the right is one Feature. If it waits on you, it shows:
 
-When a Feature you have open stops waiting on you by itself, it stays open, and the line says where it stands now.
+- **What it asks**, then why it stopped, with the whole reason, such as the log of a failed check.
+- **The steps**, in their order. A step you did shows your answer, and you can still change it.
+- **Each guarded change**, line by line. If your clone of the repo does not have it, **See the change** opens it on the pull request.
+- **A Session can fix**, on an Open issue that asks nothing of you.
 
-The address names the group and the open Feature, so you can bookmark them, and Back works.
+If it does not wait on you, it shows where it is, its Tickets and what it has cost.
+
+Each Feature links to its Logbook, its issue and its pull request, where it has them. **Stop** and **Take over** are there when [the Fleet](fleet.md#stop-give-the-go-take-over) has them for the Feature.
+
+### Your answers
+
+A pick or a note you have not sent stays, also while you look at another Feature. The Feature itself stays open until you give the Go.
+
+- **If an answer can't be sent**, your pick stays, and the reason shows beside it. The same goes for **Keep this change** and **Undo it**.
+- **If the page can't post at all**, as for a Feature of another repo, each step links to where you can answer.
+- **If you gave the Go too soon**, press **Take it back**, on the line over the next Feature.
+- **If a Feature stops waiting on you by itself**, it stays open. The line says where it stands now.
+
+After the last Feature, the page says that nothing waits on you. It also names what is building and which pull requests are ready to read.
+
+You can bookmark a group or an open Feature, as each has an address of its own. The browser's Back button works too.
 
 **On a phone**, or in a narrow window, the open Feature has a screen of its own, and the other pages are behind **Menu**. See [Try the factory on your phone](phone.md#try-the-factory-on-your-phone).
 
-The page changes by itself as Features move, and keeps your Feature open, so you can leave it on. When your Tracker cannot be read, it keeps the last answer and says how old it is. With no answer yet to keep, the groups say **could not be read**, and the page says why. When it cannot tell which items with the Go will not build, the list says so under Your move. It also says so when your Tracker cannot list what waits on you. The page then says that nothing **is known to** need you, as there may be more.
+### Leave it open
 
-**When [`nightjar ui`](reference/cli.md#nightjar-ui) stops**, the page keeps what it last knew, and a press opens nothing. After about 2 seconds, a line under the headline says that the page lost it, and at what time it last heard from it. Start it again in your repo. The page connects by itself, and the line goes away.
+You can leave the page on. It follows the Features as they move, and keeps yours open.
+
+- **If your Tracker can't be read**, the page keeps the last answer and says how old it is. With no earlier answer, the groups say **could not be read**, and the page says why.
+- **If the page can't tell all that waits on you**, it says that nothing **is known to** need you. There may be more.
+- **If [`nightjar ui`](reference/cli.md#nightjar-ui) stops**, a line at the top says so after about 2 seconds, with the time the page last heard from it. Start it again in your repo, and the page connects by itself.
 
 The factory always has the colours of Dusk 2, and follows the theme you chose.
 
@@ -329,7 +388,7 @@ The **Settings** page (`/settings`) shows what Nightjar runs with here, and lets
 | **Your settings** | Only you, in every repo | Writes your own file at once |
 | **Repo settings** | Everyone in this repo | Opens [a draft pull request](#change-repo-settings) |
 
-Each tab opens with where its settings are kept and when a change counts. Links beside a group lead to the page of this guide that explains it. A tab says **not saved** while it holds a change you have not saved. The Repo settings tab also says when a settings pull request is open, or merged and not in use yet.
+Each tab says where its settings are kept, and when a change counts. A tab says **not saved** while it holds a change you have not saved.
 
 **Your settings** lists every key of [your own settings](settings.md), with its value, its default and what it does. To change them:
 
@@ -338,7 +397,7 @@ Each tab opens with where its settings are kept and when a change counts. Links 
 3. Press **Save**. Nothing is saved before that.
 4. Press **Undo** to put back the values from before. The page offers it until you save again or leave.
 
-Some keys reach a running Nightjar by themselves, and others need a restart ([When a change counts](settings.md#when-a-change-counts)). While a run goes, a note beside a setting says when the run uses another value, and why. That is a restart it still needs, or a flag that wins, such as [`--parallel 3`](reference/cli.md#nightjar-build).
+A running Nightjar picks up some keys by itself, and needs a restart for others ([When a change counts](settings.md#when-a-change-counts)). If the run uses another value than the page shows, a note beside the setting says why. Either the run needs a restart, or it was started with a flag that wins, such as [`--parallel 3`](reference/cli.md#nightjar-build).
 
 If you cannot save:
 
@@ -350,7 +409,7 @@ If you cannot save:
 
 ### Change Repo settings
 
-Open the **Repo settings** tab. It holds what your [`factory.json`](configure.md) sets for everyone who works in the repo. A change to them is reviewed like any code, so the page saves it as a draft pull request.
+The **Repo settings** tab holds what your [`factory.json`](configure.md) sets for everyone who works in the repo. The page saves a change as a draft pull request, so your team can review it like any code.
 
 1. Change the fields you want. Clear a field to take the key out of the file.
 2. Read the list of changes beside **Save as a draft pull request**. To drop them all, press **Discard changes**.
@@ -358,11 +417,20 @@ Open the **Repo settings** tab. It holds what your [`factory.json`](configure.md
 4. Review the pull request and merge it.
 5. Pull in the checkout Nightjar runs in, and restart a running Nightjar.
 
-Your checkout stays as it is: its branch, its files and what you have staged. The change is made from your base branch, on a new branch that starts with `nightjar-settings/`. Nightjar never fixes, publishes or builds on that pull request.
+Your checkout does not change. Nightjar makes the change on a new branch, whose name starts with `nightjar-settings/`. It never fixes, publishes or builds on that pull request.
 
-**To change more while the pull request is open**, use the same fields. They now show the pull request's values, and the button reads **Save to pull request #7**. A value the pull request changes says "changed in #7", with your base branch's value beside it, or "not known" when `factory.json` there cannot be read. Each save adds one commit to it and opens no other. The list in its description then holds every key that differs from your base branch. A key you put back leaves the list, and what you wrote around the list stays.
+**To change more while the pull request is open**, use the same fields:
 
-**After the merge**, the page says "Merged, not in use here yet" with the two steps left: pull, and restart a running Nightjar. A run reads `factory.json` from its checkout as it starts, so the new values count only then. The page does neither step for you. After you pull, the note asks only for the restart, while a run that started before the pull is still going. The note goes away once your checkout holds the new values and no run here goes by the old ones.
+- The fields show the pull request's values. One that it changes says "changed in #7", with your base branch's value beside it.
+- The button reads **Save to pull request #7**. Each save adds one commit to that pull request.
+- The pull request's description lists every key that differs from your base branch. What you wrote around that list stays.
+
+**After the merge**, the page says "Merged, not in use here yet", with the two steps left for you:
+
+1. Pull in the checkout Nightjar runs in.
+2. Restart a running Nightjar. It reads `factory.json` only when it starts.
+
+The note goes away once you have done both.
 
 If you close the pull request without merging it, your next save opens a new one.
 
@@ -377,18 +445,20 @@ The other keys your file sets are listed under **Read-only here**, each linked t
 
 If you cannot save:
 
-- **Someone else pushed to the settings pull request.** Nightjar never writes over their work, so the page links to the pull request and has no fields. Go on there, or merge or close it first. A push that comes in while you save counts too: nothing of yours is pushed.
+- **Someone else pushed to the settings pull request.** Nightjar never writes over their work, so the page has no fields. Go on in the pull request, or merge or close it first.
 - **The page cannot read the pull request's branch.** It shows what git said. Reload the page to try again.
 - **The Code host does not answer.** The page says so, and shows the pull request as it last read it. Reload the page to try again.
 - **A value is not allowed.** The reason shows under its field.
-- **The base branch has another value than the page.** Pull first, press **Reload**, then make your change again. A reload drops the changes you had not saved.
+- **The base branch has another value than the page.** Pull first and press **Reload**, which drops the changes you had not saved. Then make your change again.
 - **The open pull request has another value than the page.** Press **Reload**, then make your change again.
 - **The push or the pull request is refused.** The page shows what git or your Code host said. If the branch was pushed first, the page names it, so you can open the pull request yourself.
 - **You are on your phone.** Repo settings are read-only there, as they hold the commands Nightjar runs ([What your phone can change](phone.md#what-your-phone-can-change)).
 
 ## A Feature's page: Copy Case file
 
-On a Feature's page (`/features/42`), press **Copy Case file** to put everything Nightjar knows of the Feature on the clipboard, as its [Case file](diagnose.md). If the browser refuses the copy, the page shows the text selected, for you to copy with Ctrl+C (Cmd+C on a Mac).
+On a Feature's page (`/features/42`), press **Copy Case file**. It copies the [Case file](diagnose.md): everything Nightjar knows about the Feature, to paste where you ask for help.
+
+If the browser refuses to copy, the page selects the text for you. Copy it with Ctrl+C (Cmd+C on a Mac).
 
 ## A Feature's page: its steps
 
@@ -397,12 +467,12 @@ What waits for your answer is in the **To settle** tab of a Feature's page. [The
 When a build leaves you more than one move, or a Tripwire, the tab numbers the steps in the order to do them. Click one to open it:
 
 - **Pick a Choice** opens the Review's questions, each with its Choices and **Send**.
-- **Keep or undo** opens each guarded file, with a link to its change. **Keep this change** marks it done. **Undo it** has the next build put the file back first ([Tripwires](pull-request.md#tripwires)).
+- **Keep or undo** opens each guarded file, with a link to its change. **Keep this change** marks it done, and **Undo it** has the next build put the file back first ([Tripwires](pull-request.md#tripwires)).
 - Any other step says what its Cause asks.
 
-**Then the Go** comes last. It is greyed out until each question with Choices has a pick and each guarded file has your Keep or Undo. A pick you make on the pull request counts too, within about a minute. Any other step leaves the button free, as only a build can settle it.
+**Then the Go** comes last. The button is grey until each question with Choices has a pick, and each guarded file has your Keep or Undo. A pick you make on the pull request counts too, within about a minute.
 
-For a Feature of another repo, the button is never greyed out, but [a Go while a step is still open](the-go.md#a-go-while-a-step-is-still-open) starts no build there either.
+For a Feature of another repo, the button is never grey. But [a Go while a step is still open](the-go.md#a-go-while-a-step-is-still-open) starts no build there either.
 
 The Logbook and each Session's page are in [The Logbook](logbook.md).
 
@@ -413,20 +483,20 @@ When the Pull checks on an open draft are red, the Feature's drawer and its page
 - **Each failed check**, with the job and the step that failed, where your Code host names them.
 - **The commit** they ran on, in short form.
 
-Sometimes that commit is not Nightjar's, such as one you pushed yourself. The page then says so: Nightjar leaves the draft to you, and will not fix it by itself. When the page cannot tell which commit it is, or whose, it says that is not known. The log is on the pull request.
+The log is on the pull request.
+
+If the commit is not Nightjar's, such as one you pushed yourself, the page says so. Nightjar then leaves the draft to you, and does not fix it by itself.
 
 While Nightjar builds on the draft, only the Feature's page has the list. The drawer has it again once the build ends.
 
-The list is what the page last read from your Code host. It goes away once the checks are green or running again. It shows whether [`pullChecks.enabled`](reference/factory-json.md#pullchecksenabled) is on or off.
-
-A pull request that you marked ready for review has no list, as the page does not read its Pull checks.
+The list goes away once the checks are green or running again. You see it also when [`pullChecks.enabled`](reference/factory-json.md#pullchecksenabled) is off. A pull request that you marked ready for review has no list, as the page does not read its Pull checks.
 
 ## The Handbook
 
 The Handbook (`/handbook`) is these Articles, in the version you run, with no network needed. Open it with **Read more** in **How this works**.
 
 - **Search** with `/` or Cmd/Ctrl+K. It finds Articles, headings and key terms.
-- **A word with a dotted underline** is one of Nightjar's own. Point at it, or tap it, to see what it means. A word you have looked up loses its underline.
+- **A word with a dotted underline** is one of Nightjar's own. Point at it, or tap it, to see what it means.
 - **On a narrow window**, the list of Articles is under **Contents**.
 
 ## The page in a window of its own

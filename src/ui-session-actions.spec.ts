@@ -268,9 +268,8 @@ describe('the Session page’s actions', () => {
 		mine.add({ id: '12', title: 'Twelve', assignees: ['ann'], open: false });
 		await open(mine, mine, { codeHost: () => Promise.resolve(host) });
 		await vi.waitFor(async () => {
-			expect(await get('/')).toContain('data-standing="merged"');
+			expect(offered(await get('/sessions/s-12'))).toEqual([]);
 		});
-		expect(offered(await get('/sessions/s-12'))).toEqual([]);
 		expect(offered(await get('/sessions/s-1'))).toEqual(['takeOver']);
 	});
 
@@ -546,16 +545,24 @@ describe('the Session page’s script on a press', () => {
 		const pressed: Record<string, string> = { saction: action, starget: '3' };
 		const button = {
 			dataset: pressed,
-			disabled: false,
 			textContent: '',
+			attributes: new Map<string, string>(),
+			setAttribute: (name: string, value: string) => button.attributes.set(name, value),
 			closest: (sel: string) => (sel === 'button[data-saction]' ? button : null)
 		};
 		let drawn: (() => void) | null = null;
 		const posted: string[] = [];
+		const asked = { textContent: '' };
+		const all: Record<string, object[]> = {
+			'button[data-saction]': [button],
+			'[data-sresult]': [out],
+			'[data-sasked]': [asked]
+		};
 		const context = createContext({
 			document: {
-				querySelectorAll: (sel: string) =>
-					sel === 'button[data-saction]' ? [button] : sel === '[data-sresult]' ? [out] : [],
+				activeElement: button,
+				querySelectorAll: (sel: string) => all[sel] ?? [],
+				querySelector: (sel: string) => all[sel]?.[0] ?? null,
 				addEventListener: () => undefined,
 				getElementById: (id: string) =>
 					id === 'panels'
@@ -572,15 +579,18 @@ describe('the Session page’s script on a press', () => {
 			}
 		});
 		runInContext(SESSION_ACTIONS_SCRIPT.source, context);
-		const once = async () => {
+		// a press by the keyboard unless the click has a count and a time, as a pointer's has
+		const once = async (click = { detail: 0, timeStamp: 0 }) => {
 			context['pressed'] = button;
-			expect(runInContext('sactClick(pressed)', context)).toBe(true);
+			context['click'] = click;
+			expect(runInContext('sactClick(pressed, click)', context)).toBe(true);
 			await new Promise((done) => setImmediate(done));
 			await new Promise((done) => setImmediate(done));
 		};
 		const elsewhere = () => {
 			context['pressed'] = { closest: () => null };
-			expect(runInContext('sactClick(pressed)', context)).toBe(false);
+			context['click'] = { detail: 1, timeStamp: 0 };
+			expect(runInContext('sactClick(pressed, click)', context)).toBe(false);
 		};
 		// a push draws the head again: the button is new, with the words the server gave it
 		const push = () => {
@@ -588,7 +598,7 @@ describe('the Session page’s script on a press', () => {
 			button.dataset['armed'] = 'false';
 			drawn?.();
 		};
-		return { out, button, posted, once, elsewhere, push };
+		return { out, button, asked, posted, once, elsewhere, push };
 	}
 	const ok = () =>
 		Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) });
@@ -608,8 +618,30 @@ describe('the Session page’s script on a press', () => {
 			expect(s.out.hidden).toBe(false);
 			expect(s.out.textContent).toBe(done);
 			expect(s.out.dataset['ok']).toBe('true');
-			expect(s.button.disabled).toBe(false);
+			expect(s.button.attributes.get('aria-disabled')).toBe('false');
 		}
+	});
+
+	it('takes a double-click as one press, and a second click once it has settled', async () => {
+		const s = stage(ok);
+		await s.once({ detail: 1, timeStamp: 1000 });
+		await s.once({ detail: 2, timeStamp: 1120 });
+		// a second click too soon, which the browser did not count as a double one
+		await s.once({ detail: 1, timeStamp: 1400 });
+		expect(s.posted).toEqual([]);
+		expect(s.button.dataset['armed']).toBe('true');
+		await s.once({ detail: 1, timeStamp: 1600 });
+		expect(s.posted).toEqual(['POST /fleet/giveGo?feature=3']);
+	});
+
+	it('names the button by the words it shows, and tells a screen reader that a second press is still to come', async () => {
+		const s = stage(ok);
+		await s.once();
+		expect(s.button.attributes.get('aria-label')).toBe('Give the Go? #3');
+		expect(s.asked.textContent).toBe('Press again to give the Go, Escape to leave it');
+		s.elsewhere();
+		expect(s.button.attributes.get('aria-label')).toBe('Give the Go #3');
+		expect(s.asked.textContent).toBe('');
 	});
 
 	it('takes over on the second press, as the Fleet does: the first asks', async () => {
@@ -653,7 +685,7 @@ describe('the Session page’s script on a press', () => {
 		await gone.once();
 		await gone.once();
 		expect(gone.out.textContent).toBe(`Could not take over: ${unansweredWhy(0)}`);
-		expect(gone.button.disabled).toBe(false);
+		expect(gone.button.attributes.get('aria-disabled')).toBe('false');
 	});
 });
 
@@ -701,10 +733,11 @@ describe('the Feature page’s Give the Go', () => {
 		expect(settle).toContain(
 			'<button type="button" class="fact go" data-saction="giveGo" data-starget="8" data-sask="Replied? Press again" aria-label="Give the Go #8" title="A Session fixes what it can: a new build acts on any replies, then runs the Review again with fresh Review rounds.">Give the Go</button>'
 		);
-		expect(settle.indexOf('Reply to')).toBeLessThan(settle.indexOf('data-saction'));
+		expect(settle).toContain('Reply in its Review thread');
+		expect(settle.indexOf('Reply in its')).toBeLessThan(settle.indexOf('data-saction'));
 		// a person's issue waits for its reply, so the button is drawn quiet and says it comes after
 		expect(settle).toMatch(
-			/<li class="lb-after"><span class="lb-step"><div class="sactions"[^>]*><button[^]*?<\/div><\/span><span class="lb-line">Once you have replied/
+			/<span class="lb-step"><span class="lb-after"><div class="sactions"[^>]*><button[^]*?<\/div><\/span><\/span><span class="lb-line">Once you have replied/
 		);
 		expect(settle).toContain('data-sresult');
 		expect(page).toContain('function sactClick');
@@ -712,13 +745,35 @@ describe('the Feature page’s Give the Go', () => {
 		expect(res.headers.get('content-security-policy')).toContain("connect-src 'self'");
 	});
 
-	it('says the Go is on in the box, with no button and no To settle tab, and keeps the place a press’s result shows', async () => {
+	it('says in words that a second press is still to come, where only the Go is left', async () => {
+		world();
+		started('8', 0);
+		session('s-8', '8', 4);
+		log('8', 5, {
+			kind: 'handed',
+			to: 'human',
+			why: 'its Review still asks for changes',
+			open: [{ axis: 'standards', text: 'Name the constant.', fix: 'agent' }],
+			rounds: { used: 2, limit: 2 },
+			head: 'abc1234',
+			reviewUsd: 3.25
+		});
+		const mine = tracker();
+		mine.add({ id: '8', title: 'Feature 8', assignees: ['ann'], signals: ['human'] });
+		await open(mine);
+		const box = boxOf(await get('/features/8'));
+		expect(box).toContain('Ready for the Go</h2>');
+		expect(box).toContain('data-sask="Press again to give the Go"');
+	});
+
+	it('says the Go is on in the box, with no button and no To settle tab, and says it once', async () => {
 		await open(withReview(['go']));
 		const page = await get('/features/8');
 		const box = boxOf(page);
 		expect(box).toContain('The Go is on</h2>');
 		expect(box).not.toContain('<button');
-		expect(box).toContain('data-sresult');
+		// what a press said would say it again under the headline
+		expect(box).not.toContain('data-sresult');
 		expect(settleOf(page)).toBe('');
 	});
 
@@ -726,7 +781,7 @@ describe('the Feature page’s Give the Go', () => {
 		await open(withReview(['needsInfo', 'human']), null);
 		const page = await get('/features/8');
 		const settle = settleOf(page);
-		expect(settle).toContain('<ol class="lb-steps"');
+		expect(settle).toContain('Once you have replied');
 		expect(settle).not.toContain('<button');
 		expect(settle).not.toContain('data-sresult');
 		expect(page).not.toContain('function sactClick');

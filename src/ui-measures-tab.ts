@@ -166,7 +166,8 @@ const STATE_WORDS = { failed: 'Failed', handedBack: 'Handed back', stopped: 'Sto
 const DENIED_WORDS = {
 	network: 'stays denied: network',
 	git: 'stays denied: git writes',
-	tool: 'not a command'
+	tool: 'not a command',
+	redirect: 'stays denied: writes to a file'
 } as const satisfies Readonly<Record<StaysDenied, string>>;
 
 // The commands a row's refused calls name that allowedCommands could allow, each once, as Bash permission patterns; a call cut short is left out, as its pattern would be wrong.
@@ -188,10 +189,13 @@ function fixOf(row: LostRow, w: Compared): Html {
 	if (row.kind !== 'refused') return LOST[row.kind].fix;
 	const commands = addable(row.items);
 	const denied = row.items.some((i) => i.denied !== undefined);
+	const why = row.items.some((i) => i.denied === 'redirect')
+		? html`${OUTSIDE} A command that writes its output to a file with ${code('>')} is refused, even one the list holds.`
+		: OUTSIDE;
 	if (commands.length === 0)
-		return html`None of these can be added to ${code('allowedCommands')}: ${OUTSIDE} What Sessions keep reaching for belongs in the repo's guidance.`;
+		return html`None of these can be added to ${code('allowedCommands')}: ${why} What Sessions keep reaching for belongs in the repo's guidance.`;
 	const list = commands.map((c) => JSON.stringify(c)).join(', ');
-	return html`Add the commands Sessions need to ${code('allowedCommands')} in factory.json: <code class="paste">${escape(list)}</code> <button type="button" class="copy" data-copy="${escape(list)}" aria-label="Copy the commands for allowedCommands">copy</button>${denied ? html` <span class="denied">The calls marked as staying denied cannot be added: ${OUTSIDE}</span>` : html``}`;
+	return html`Add the commands Sessions need to ${code('allowedCommands')} in factory.json: <code class="paste">${escape(list)}</code> <button type="button" class="copy" data-copy="${escape(list)}" aria-label="Copy the commands for allowedCommands">copy</button>${denied ? html` <span class="denied">The calls marked as staying denied cannot be added: ${why}</span>` : html``}`;
 }
 
 // What of a row's dollars no change to the repo prevents, in words, such as "$14.00 of it stopped or failed on a passing fault"; empty when none of it is.

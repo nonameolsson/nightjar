@@ -75,6 +75,14 @@ function replyShow(root: ParentNode = document): void {
 	if (button === null) return;
 	const n = pending.length;
 	const busy = replyBusy.has(replyPlace(root));
+	// why the button is off, while a question still waits for its pick; not beside what the last send said, which a complaint would contradict
+	const hint = root.querySelector<HTMLElement>('[data-pick-first]');
+	if (hint !== null)
+		hint.hidden =
+			busy ||
+			n > 0 ||
+			replyTold.has(replyPlace(root)) ||
+			root.querySelector('li[data-state="todo"] form') === null;
 	const off = busy || n === 0;
 	// a button disabled under the person's focus would lose it, so while they are on it it only says it is off
 	const live = replyButton();
@@ -83,7 +91,9 @@ function replyShow(root: ParentNode = document): void {
 	button.textContent = busy
 		? 'Sending…'
 		: n === 0
-			? 'Send replies'
+			? replyForms(root).length === 1
+				? 'Send reply'
+				: 'Send replies'
 			: `Send ${String(n)} ${n === 1 ? 'reply' : 'replies'}`;
 }
 

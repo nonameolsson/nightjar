@@ -286,6 +286,8 @@ export interface ReviewRoundRequest extends Work {
 	readonly issues: Review['issues'];
 	// the issues a Review round declined earlier in the build, each with its reason
 	readonly declined: readonly Declined[];
+	// the issues are an earlier build's, handed over by its hand-back, so the branch may have changed since
+	readonly carried?: true;
 	readonly diff: { readonly text: string; readonly truncated: boolean };
 	// "note": the Feature's Workflow writes a note, so the round may revise only the note
 	readonly output?: 'note';
@@ -1010,6 +1012,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					diff: req.diff,
 					issues: req.issues,
 					declined: req.declined,
+					...(req.carried === undefined ? {} : { carried: req.carried }),
 					allowed: req.output === 'note' ? [] : setup.allowedCommands,
 					check: setup.check,
 					...(setup.rules === undefined ? {} : { rules: setup.rules }),

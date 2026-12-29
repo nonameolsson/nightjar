@@ -1048,6 +1048,15 @@ describe('measuresTab', () => {
 		expect(denied).not.toContain('class="copy"');
 	});
 
+	it('offers no command that writes its output to a file for allowedCommands, and says why', () => {
+		const refused = ['Bash: npm test > out.log 2>&1', 'Bash: npm run e2e'];
+		const win = windowOf(measuresTab(viewOf({ entries: [line('1', ago(3), 1, { refused })] })), 30);
+		const row = win.split('id="lost-30-refused"')[1]?.split('</details>')[0] ?? '';
+		expect(row).toContain('1 time, stays denied: writes to a file</span>');
+		expect(row).toContain('data-copy="&#34;npm run e2e&#34;"');
+		expect(row).toContain('writes its output to a file with <code>&#62;</code> is refused');
+	});
+
 	it('points Fix rounds at the repo guidance, not at a quickCheck, once the repo has one', () => {
 		const entries = [
 			line('1', ago(3), 1),

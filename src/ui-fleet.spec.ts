@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { styleOf } from './fakes/page-style.js';
 import { featureMarker } from './build.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
@@ -218,7 +219,7 @@ describe('the Fleet', () => {
 			'const VIEWS = ["today","board","table","overview","fleet","measures","survey"];'
 		);
 		expect(page).toContain('<div class="fleet">');
-		expect(page).toContain('#panels[data-view="fleet"]');
+		expect(styleOf(page)).toContain('#panels[data-view="fleet"]');
 	});
 
 	it('says so when the repo has no Build yet', async () => {
@@ -306,14 +307,18 @@ describe('the Fleet', () => {
 		const glyphs = (
 			['queued', 'building', 'handedBack', 'draftOpened', 'failed', 'stopped', 'paused'] as const
 		).map((s) => {
-			const rule = new RegExp(`\\.bmark\\[data-bstate="${s}"\\] \\{[^\\n]*`).exec(page)?.[0];
+			const rule = new RegExp(`\\.bmark\\[data-bstate="${s}"\\] \\{[^\\n]*`).exec(
+				styleOf(page)
+			)?.[0];
 			expect(rule, s).toBeDefined();
 			return /--glyph: (url\("data:image\/svg\+xml,[^"]*"\))/.exec(rule ?? '')?.[1];
 		});
 		expect(glyphs.every((g) => g !== undefined)).toBe(true);
 		expect(new Set(glyphs).size).toBe(7);
-		expect(page).toContain('.bmark::before { background: var(--bh);');
-		expect(page).not.toMatch(/\.bmark\[data-bstate[^\n]*(?:conic-gradient|clip-path|rotate\()/);
+		expect(styleOf(page)).toContain('.bmark::before { background: var(--bh);');
+		expect(styleOf(page)).not.toMatch(
+			/\.bmark\[data-bstate[^\n]*(?:conic-gradient|clip-path|rotate\()/
+		);
 		// the Handed back Build counts in the health strip as one that needs the person
 		expect(page).toMatch(
 			/data-stat="lookat"[^>]* data-ask[^>]*><span>to look at<\/span> <b><i class="held-mark" aria-hidden="true"><\/i>[1-9]/
@@ -336,6 +341,16 @@ describe('the Fleet', () => {
 		});
 		started('8', 0);
 		log('8', 5, { kind: 'handed', to: 'needsInfo', why: reason });
+		// a Review whose issues a Session can all fix asks nothing but the Go
+		started('9', 0);
+		log('9', 5, {
+			kind: 'handed',
+			to: 'human',
+			why: reason,
+			cause: 'review',
+			open: [{ axis: 'spec', text: 'No test', fix: 'agent' }],
+			rounds: { used: 2, limit: 2 }
+		});
 		await open();
 		const page = await get();
 		expect(lineOf(page, '7')).toContain(
@@ -346,6 +361,9 @@ describe('the Fleet', () => {
 			`<small class="why" title="${reason}"><b>Cause unknown:</b> ${reason}</small><small class="fmove">Open its Logbook to see what failed, fix it, then give the Go again.</small>`
 		);
 		expect(lineOf(page, '8')).not.toContain('open-issue');
+		expect(lineOf(page, '9')).toContain(
+			'<small class="fmove">A Session can fix what the Review left open: give the Go again.</small>'
+		);
 	});
 
 	it('says a reason once in a Feature’s history: an older Build that ended the same way names the newer one', async () => {
@@ -1280,8 +1298,10 @@ describe('the Fleet puts problems first', () => {
 		await open();
 		const page = await get();
 		// Stuck an hourglass, so it never reads as Paused's two strokes
-		expect(page).toContain('.tmark[data-trouble="stuck"] { clip-path: polygon(');
-		expect(page).toContain('.tmark[data-trouble="costly"] { background: linear-gradient(90deg');
+		expect(styleOf(page)).toContain('.tmark[data-trouble="stuck"] { clip-path: polygon(');
+		expect(styleOf(page)).toContain(
+			'.tmark[data-trouble="costly"] { background: linear-gradient(90deg'
+		);
 		const state = (f: string) =>
 			/<td class="col-bstate"[^>]*>(.*?)<\/td>/.exec(lineOf(page, f))?.[1] ?? '';
 		expect(state('74')).toContain('Building');
