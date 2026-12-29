@@ -236,6 +236,21 @@ describe('a Feature built over several Builds', () => {
 		expect(s.rows[1]).toMatchObject({ state: 'handed', said: 'Handed back' });
 	});
 
+	it('says how many of the questions the page knows are answered, and counts only the rest as left', () => {
+		const second: OpenIssue = { ...question, text: 'Which day bills?', question: 'comment:2' };
+		const first: OpenIssue = { ...question, question: 'comment:1' };
+		const s = (...picked: string[]) =>
+			summary({
+				entries: logged([go, ...smooth('1'), asked, opened(), handedReview(first, second)]),
+				page: { settled: { picked: new Set(picked) } }
+			});
+		expect(problems(s())).toEqual({ left: 2, solved: 0 });
+		expect(problems(s('comment:1'))).toEqual({ left: 1, solved: 1 });
+		expect(story(s('comment:1'))[1]).toContain('Asked you 2 questions, 1 answered.');
+		expect(problems(s('comment:1', 'comment:2'))).toEqual({ left: 0, solved: 2 });
+		expect(story(s('comment:1', 'comment:2'))[1]).toContain('Asked you 2 questions, answered.');
+	});
+
 	describe('a Feedback round that answered a comment but no pick', () => {
 		const after = (...rest: readonly Logged[]) =>
 			summary({

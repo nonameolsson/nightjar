@@ -256,6 +256,10 @@ When a build hands the Feature back, the box on top of the Logbook says what to 
 - **Ready for the Go**: nothing needs an answer from you, so press **Give the Go**. The new build [starts with the issues the Review left](learn/the-review.md#when-rounds-run-out), then the Review runs again.
 - **Waiting on you**, with a question: press **Answer the question**, pick a Choice on the **To settle** tab and press **Send**. Nightjar posts it as your reply on the pull request ([Pick a Choice](pull-request.md#pick-a-choice)).
 
+  Some questions have no Choices. Write your answer in the box instead, and Nightjar posts it as a comment under the question.
+
+  **Pick the recommended ones** picks the recommended Choice of every question you have not picked on. It sends nothing until you press **Send**.
+
   The box then moves on to the Go. With a [`--watch`](reference/cli.md#nightjar-build) run on, a round starts by itself once every issue of yours has a pick.
 - **Waiting on you**, with a conflict: Nightjar leaves this merge conflict to you. Press **Resolve on GitHub**, then give the Go.
 
@@ -266,6 +270,10 @@ With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled), a confli
 When the repo's check still failed, press **See what failed** to read its last recorded output. The box names the branch that holds the work, with a button to copy it. Fix the check, then give the Go.
 
 When the Go is on but Nightjar is off, the box gives you the command that starts it.
+
+An answer you have not sent stays when you reload the page. If you press **Give the Go** before you send it, the button says so and asks again.
+
+**Take it back** is in the box after you give the Go from this page, until a build starts. It takes the Go off again.
 
 Two folds at the end of the box hold the rest. One lists the issues a Session can fix. **Other ways to finish it** has **Fix it by hand** and **Accept**.
 

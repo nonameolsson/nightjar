@@ -608,7 +608,8 @@ describe('the tabs’ script', () => {
 			});
 			goOn = true;
 			page.live();
-			expect(page.box()).toEqual({ headline: 'The Go is on', buttons: [] });
+			// Nightjar is off here, so the box has the command that starts it, with its copy button
+			expect(page.box()).toEqual({ headline: 'The Go is on', buttons: ['copy'] });
 			expect(page.doc.activeElement).toBe(page.one('#lb-status'));
 		});
 	});

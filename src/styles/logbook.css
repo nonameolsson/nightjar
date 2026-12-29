@@ -57,7 +57,7 @@ body:has(#lb-settle-tab[aria-selected="true"]) .lb-below { display: inline; }
 .lb-note-field textarea { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); font: inherit; font-size: var(--text-sm); min-height: 2.6rem; padding: var(--space-1_5) var(--space-2); resize: vertical; }
 .lb-note-field textarea:focus-visible { border-color: var(--accent); outline: 2px solid color-mix(in oklab, var(--accent) 35%, transparent); }
 /* the note waits for a pick, so an issue not yet answered is its question and its Choices alone */
-.lb-answer:not(:has(input[name="pick"]:checked)) .lb-note-field { display: none; }
+.lb-answer:not([data-words], :has(input[name="pick"]:checked)) .lb-note-field { display: none; }
 /* a reply sent with no note keeps its note hidden while its pick stands; picking another Choice brings it back for the new reply */
 .lb-answer[data-sent="true"]:has(input[data-was]:checked):has(textarea:placeholder-shown) .lb-note-field { display: none; }
 .lb-answer[data-sent="true"] .lb-picks label:not(:has(input:checked)), .lb-answer[data-sent="true"] .lb-picks label:not(:has(input:checked)) * { color: var(--muted); }
@@ -116,6 +116,7 @@ body:has(#lb-settle-tab[aria-selected="true"]) .lb-below { display: inline; }
 /* off while no pick waits or while they go out: the one the person is on says so and stays reachable, so it keeps their focus */
 .lb-sendall button.fact:is(:disabled, [aria-disabled="true"]) { cursor: default; opacity: 0.55; }
 :is(.lb-calls, .sactions) button.fact[aria-disabled="true"] { cursor: progress; opacity: 0.55; }
+.lb-sendall button[hidden] { display: none; }
 .lb-hint, .lb-said { color: var(--muted); font-size: var(--text-xs); }
 .lb-said:empty { display: none; }
 .lb-said[data-ok="true"] { color: var(--ink); font-weight: 600; }

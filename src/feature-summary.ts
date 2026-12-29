@@ -6,6 +6,7 @@ import type { Spent } from './ledger.js';
 import type { LogbookEntry } from './logbook.js';
 import { readPick } from './review-threads.js';
 import { sessionEndOf } from './spend.js';
+import { isPicked, type Settled } from './step-state.js';
 import { STOPPED_BY, STOPPED_BY_A_PERSON } from './standing.js';
 import type { Building, OpenIssue, WorkflowShown } from './status-shape.js';
 import type { ItemId } from './tracker.js';
@@ -169,6 +170,8 @@ interface Ask {
 	readonly item: Item;
 	open: OpenIssue[];
 	readonly picks: string[];
+	// how many of the person's the page knows are answered, though no build has read the answers yet
+	answered: number;
 }
 
 const count = (n: number, one: string) => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
@@ -913,12 +916,30 @@ class Telling {
 					yours === 0
 						? `Left ${count(rest, 'Open issue')}`
 						: `Asked you ${count(yours, 'question')}${rest === 0 ? '' : ` and ${left}`}`;
-				const you = picks.length === 0 ? '' : `, and you picked ${listed(picks)}`;
+				const n = asked.answered;
+				const you =
+					picks.length > 0
+						? `, and you picked ${listed(picks)}`
+						: n === 0
+							? ''
+							: n === yours && rest === 0
+								? ', answered'
+								: `, ${String(n)} answered`;
 				return `${did}${inBuild(nth)}${you}.`;
 			},
 			issues.length
 		);
-		this.asks.push({ item, open: [...issues], picks });
+		const asked: Ask = { item, open: [...issues], picks, answered: 0 };
+		this.asks.push(asked);
+	}
+
+	// The answers the page sent, or read back from the Code host, which no build has acted on yet: the question is no longer left to the person, as the status box and the To settle tab count it
+	answersNow(picked: Settled['picked']): void {
+		for (const ask of this.asks) {
+			const given = ask.open.filter((i) => i.fix === 'person' && isPicked(i, picked));
+			ask.answered = given.length;
+			this.answer(ask, given);
+		}
 	}
 
 	private pullOpened(url: string, created: boolean): void {
@@ -1580,6 +1601,7 @@ export function featureSummary(input: SummaryInput): FeatureSummary {
 	telling.tell();
 	const last = builds.at(-1);
 	if (!merged && last !== undefined && last.state !== 'building') telling.pullNow(input.page?.pull);
+	if (!merged) telling.answersNow(input.page?.settled?.picked);
 	if (!merged && input.page?.conflictGone === true) telling.conflictGone();
 	const { parts, pullUrl, current, reached } = telling;
 	const draft = pullUrl !== null;

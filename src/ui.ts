@@ -268,9 +268,11 @@ import { PAGE_STYLESHEET } from './stylesheet.js';
 import { pageStepLine, saysBranchMoved } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
 import { requestWake } from './stop-request.js';
+import { isPicked, WORDS_KEY } from './step-state.js';
 import {
 	NOTE_MOST,
 	postReply,
+	postWords,
 	pullOf,
 	QUESTIONS_FRESH_MS,
 	recordSent,
@@ -424,7 +426,8 @@ import {
 	GO_BEFORE_REPLY,
 	SESSION_ACTION_RESULT,
 	SESSION_ACTIONS_SCRIPT,
-	sessionActionsHtml
+	sessionActionsHtml,
+	takeBackAct
 } from './ui-session-actions.js';
 import { sessionContext, sessionResults, type CheckResult } from './session-context.js';
 import { contextHtml, resultsHtml, verdictHtml } from './ui-session-context.js';
@@ -4990,6 +4993,17 @@ function placedFeatures(
 	return { lists, all: withSettled(root, home, code, all) };
 }
 
+// The replies the page posted on a Feature's Open issues that still answer its last hand-back
+const repliesNow = (root: string, id: string) =>
+	sentReplies(
+		root,
+		id,
+		() =>
+			(fileLogbook(root).read(id) ?? []).findLast(
+				(e) => e.kind === 'handed' && e.ticket === undefined
+			)?.at
+	);
+
 // Each waiting Feature whose steps a person settles on the page, with what the person has done on them, so its card frees or holds Give the Go as its page does: the picks the page sent or the Code host shows, and the files with a Keep or Undo in its Logbook. A Feature that builds or lives in another repo has neither here, and its page takes neither, so its card holds no Go (docs/adr/0066).
 function withSettled(
 	root: string,
@@ -5006,7 +5020,7 @@ function withSettled(
 			return card;
 		if (elsewhere(card)) return { ...card, settled: { picked: null, called: null } };
 		const picked = new Set([
-			...sentReplies(root, card.id).keys(),
+			...repliesNow(root, card.id).keys(),
 			...pickedOnCodeHost(code, card.id)
 		]);
 		const calls = callsOf(fileLogbook(root).read(card.id) ?? []);
@@ -5112,7 +5126,7 @@ export function drawFactory(
 	// what settles the steps of the Feature `id` in its box; a guarded file's change is read from the branch its last build worked on
 	const here = (id: string): SettlesHere => ({
 		posts: fleet.replies === true,
-		sent: sentReplies(root, id),
+		sent: repliesNow(root, id),
 		change: (tripwire) => {
 			const at = (fileLogbook(root).read(id) ?? []).findLast((e) => e.kind === 'buildStarted');
 			return at?.kind !== 'buildStarted' || at.base === undefined
@@ -6294,10 +6308,7 @@ function goButton(
 	const unanswered =
 		(last?.handed !== undefined && last.handed.open === undefined && askedIn(last) > 0) ||
 		last?.handed?.open?.some(
-			(i) =>
-				i.fix === 'person' &&
-				(i.question === undefined ||
-					(!sent.has(i.question) && read?.picked?.includes(i.question) !== true))
+			(i) => i.fix === 'person' && !isPicked(i, new Set([...sent.keys(), ...(read?.picked ?? [])]))
 		);
 	// a Tripwire has its two calls on this page, so its Go asks nothing more
 	const [step, ...more] = last?.handBackSteps ?? [];
@@ -6449,6 +6460,7 @@ export function logbookMain(
 	const card = placed.waiting.find((c) => c.id === book.feature);
 	const boardHas = standsOf(book.feature, placed);
 	const { tracker: onIt } = trackerOf(book.feature, links);
+	const takesBack = goOn && doing === null && links.canTakeBack?.(book.feature) === true;
 	const go: GoAction =
 		actions === undefined
 			? // a page that cannot write to the Tracker points to the Feature there, where the Go is given
@@ -6464,8 +6476,8 @@ export function logbookMain(
 					...(canReply
 						? { post: `/features/${encodeURIComponent(book.feature)}/reply`, sent }
 						: {}),
-					// with the Go on, the box itself says so
-					...(goOn ? {} : { result: SESSION_ACTION_RESULT })
+					// with the Go on, the box itself says so, and only a Go taken back has more to say
+					...(goOn && !takesBack ? {} : { result: SESSION_ACTION_RESULT })
 				};
 	const asks = card === undefined ? undefined : asksAt(card, links);
 	const about = aboutCard(
@@ -6542,6 +6554,7 @@ export function logbookMain(
 							}),
 					...(merged === null ? {} : { mergedAt: stampHtml(merged.at) }),
 					go: go.button ?? '',
+					...(takesBack ? { takeBack: takeBackAct(book.feature) } : {}),
 					tracker: onIt,
 					asks,
 					start: startIt(),
@@ -7172,8 +7185,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	): Links => ({
 		...fromView(links, from),
 		fixesConflict: conflictsTaken(root, code),
-		// a run writes how it stands in the Home repo alone
-		...(root === o.root ? {} : { otherRun: true })
+		// a run writes how it stands in the Home repo alone, and only the Home repo's page keeps the Go it gave
+		...(root === o.root
+			? { canTakeBack: (id: string) => given.has(id) && featureGo(id) }
+			: { otherRun: true })
 	});
 	const logbookNow = (feature: string, from: View | null) =>
 		logbookMain(
@@ -7186,7 +7201,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			pullsNow(),
 			featureGo(feature),
 			canPost,
-			sentReplies(o.root, feature),
+			repliesNow(o.root, feature),
 			true,
 			reviewFixRounds(o.root)
 		);
@@ -7529,7 +7544,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					entries: fileLogbook(o.root).read(id) ?? [],
 					picked: () =>
 						Promise.resolve(
-							new Set([...sentReplies(o.root, id).keys(), ...pickedOnCodeHost(pullsNow(), id)])
+							new Set([...repliesNow(o.root, id).keys(), ...pickedOnCodeHost(pullsNow(), id)])
 						)
 				})
 			)
@@ -7579,11 +7594,14 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				say({ status: 409, body: { ok: false, why: 'the Feature has no draft pull request' } });
 				return;
 			}
+			const openNow = factoryNow().latest?.get(id)?.handed?.open ?? [];
 			void replies()
 				.then((host) =>
 					typeof host === 'string'
 						? { status: 404, body: { ok: false, why: host } }
-						: postReply(askedOnce(host), pull, question, input)
+						: question.startsWith(WORDS_KEY)
+							? postWords(host, pull, openNow, question, input.note)
+							: postReply(askedOnce(host), pull, question, input)
 				)
 				.then(
 					(answer) => {
@@ -8050,7 +8068,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					sideNow(),
 					featureGo(id),
 					canPost,
-					sentReplies(o.root, id),
+					repliesNow(o.root, id),
 					true,
 					reviewFixRounds(o.root)
 				);

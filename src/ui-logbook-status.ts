@@ -18,6 +18,8 @@ export interface StatusParts {
 	readonly mergedAt?: Html;
 	// the Fleet's Give the Go, where the page can write it
 	readonly go?: Html | '';
+	// Take it back, while the Go this page gave can still come off (`takeBackAct`)
+	readonly takeBack?: Html;
 	// the Feature on the Tracker, where the Go is given on a page that cannot
 	readonly tracker?: { readonly url: string; readonly name: string } | undefined;
 	// the Feature or Ticket whose question waits on the Tracker
@@ -104,5 +106,5 @@ export function statusHtml(status: FeatureStatus, parts: StatusParts = {}): Html
 	const below =
 		move?.kind === 'settle' ? html`<span class="lb-below">${escape(move.below)} </span>` : '';
 	// the headline alone is announced as a live event changes it: the step line and its clocks change all the time
-	return html`<section class="lb-standing lb-is-${mark}${merged ? ' lb-merged' : ''}" aria-labelledby="lb-status" data-settled="${escape(settled)}"><h2 class="lb-head" id="lb-status" aria-live="polite">${mark === 'live' && ring !== '' ? ring : stateIcon(mark)}${escape(headline)}</h2><p class="lb-why">${sentence}</p><div class="lb-do">${button}${then}<p class="lb-then">${below}${withCode(after)}</p>${work}</div>${told}${folds ?? ''}</section>`;
+	return html`<section class="lb-standing lb-is-${mark}${merged ? ' lb-merged' : ''}" aria-labelledby="lb-status" data-settled="${escape(settled)}"><h2 class="lb-head" id="lb-status" aria-live="polite">${mark === 'live' && ring !== '' ? ring : stateIcon(mark)}${escape(headline)}</h2><p class="lb-why">${sentence}</p><div class="lb-do">${button}${then}${parts.takeBack ?? ''}<p class="lb-then">${below}${withCode(after)}</p>${work}</div>${told}${folds ?? ''}</section>`;
 }

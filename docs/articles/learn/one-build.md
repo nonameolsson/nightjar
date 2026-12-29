@@ -182,12 +182,12 @@ Under the list, the note says how to give the Go.
 
 Nightjar ticks a step (☑) once it learns that you did it:
 
-- A Review step, once each of your issues has a pick.
+- A Review step, once each of your issues has a pick, or an answer you sent from the page.
 - A Tripwire step, once each file has your Keep or Undo.
 
 The page ticks as you press. [`--watch`](../reference/cli.md#nightjar-build) ticks a pick you made on the pull request. Once every step is ticked, the headline says **Ready for the Go**.
 
-Any other step stays open until the next Build, and so does a Review issue with no Choices. The boxes are Nightjar's to tick, so you cannot click them.
+Any other step stays open until the next Build. So does a Review issue with no Choices, unless you answer it on the page. The boxes are Nightjar's to tick, so you cannot click them.
 
 A Go given while a step is still open starts no build ([A Go while a step is still open](../the-go.md#a-go-while-a-step-is-still-open)). Nightjar then also ticks a step whose file you changed on the branch, or named in the Feature or a Ticket.
 

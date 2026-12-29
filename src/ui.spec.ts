@@ -10272,7 +10272,8 @@ describe('the Feature page’s write to the Status note', () => {
 			replies: () =>
 				Promise.resolve({
 					questions: () => Promise.resolve([{ id: 'comment:1', problem: 'Pick.', choices }]),
-					answer: () => Promise.resolve()
+					answer: () => Promise.resolve(),
+					comment: () => Promise.resolve()
 				})
 		});
 		const answer = await fetch(
@@ -10332,7 +10333,8 @@ describe('the Feature page’s replies sent together', () => {
 					answer: (_pull, question) => {
 						posted.push(question);
 						return Promise.resolve();
-					}
+					},
+					comment: () => Promise.resolve()
 				})
 		});
 		const press = (n: string) =>

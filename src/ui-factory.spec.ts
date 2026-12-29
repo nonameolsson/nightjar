@@ -1545,7 +1545,10 @@ describe('the script of the factory', () => {
 			expect(page.one('[data-send-all]').textContent).toBe('Send 1 reply');
 			page.click('[data-send-all]');
 			await vi.waitFor(() => {
-				expect(page.told()).toEqual(['Sent B, it fits.', 'true']);
+				expect(page.told()).toEqual([
+					'Sent your reply to the pull request. 1 question still waits for you.',
+					'true'
+				]);
 			});
 			expect(page.posts).toEqual([REPLY]);
 			expect(page.bodies).toEqual([{ letter: 'B', note: 'it fits' }]);
@@ -1555,7 +1558,10 @@ describe('the script of the factory', () => {
 			page.event();
 			expect(page.opened()).toBe('1');
 			expect(page.address()).toBe('?group=yours&feature=1');
-			expect(page.told()).toEqual(['Sent B, it fits.', 'true']);
+			expect(page.told()).toEqual([
+				'Sent your reply to the pull request. 1 question still waits for you.',
+				'true'
+			]);
 			// and does not ask for a pick beside what was sent
 			expect(hidden()).toBe(true);
 			expect(wordsOf(page.one('.lb-list > li .lb-st'))).toBe('Sent: B');
@@ -1606,7 +1612,7 @@ describe('the script of the factory', () => {
 			const page = await settling([REVIEW], () => ({ status: 502, why: 'GitHub said no' }));
 			page.pick(2, 'B');
 			page.click('[data-send-all]');
-			const told = ['Could not send B on issue 2: GitHub said no', 'false'];
+			const told = ['Could not send the reply on issue 2: GitHub said no', 'false'];
 			await vi.waitFor(() => {
 				expect(page.told()).toEqual(told);
 			});
@@ -1615,6 +1621,20 @@ describe('the script of the factory', () => {
 			expect(page.isPicked(2, 'B')).toBe(true);
 			expect(page.one('[data-send-all]').textContent).toBe('Send 1 reply');
 			expect(page.opened()).toBe('1');
+			await page.close();
+		});
+
+		it('picks the recommended Choice of each issue with no pick, and sends nothing by itself', async () => {
+			const page = await settling([REVIEW]);
+			page.pick(2, 'B');
+			page.click('[data-pick-recommended]');
+			expect(page.isPicked(1, 'A')).toBe(true);
+			expect(page.isPicked(2, 'B')).toBe(true);
+			expect(page.one('[data-send-all]').textContent).toBe('Send 2 replies');
+			expect(page.doc.activeElement.hasAttribute('data-send-all')).toBe(true);
+			// nothing is left for it to pick
+			expect(page.one('[data-pick-recommended]').hasAttribute('hidden')).toBe(true);
+			expect(page.posts).toEqual([]);
 			await page.close();
 		});
 
@@ -1680,7 +1700,10 @@ describe('the script of the factory', () => {
 			page.pick(1, 'B');
 			page.click('[data-send-all]');
 			await vi.waitFor(() => {
-				expect(page.told()).toEqual(['Sent B.', 'true']);
+				expect(page.told()).toEqual([
+					'Sent your reply to the pull request. 1 question still waits for you.',
+					'true'
+				]);
 			});
 			page.event();
 			page.click('[data-tripwire-call="keep"]');
