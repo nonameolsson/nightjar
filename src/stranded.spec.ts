@@ -232,6 +232,18 @@ describe('reasonOf', () => {
 		).toBe('Review round 1 was thrown away: it changed no file');
 	});
 
+	it('says of an answered Feedback round that no change was needed', () => {
+		expect(
+			reason(started('feedback'), took, {
+				kind: 'feedbackRound',
+				end: 'answered',
+				answered: ['comment:1'],
+				noChange: ['comment:1'],
+				left: []
+			})
+		).toBe('the Feedback round answered 1 reply: no change was needed');
+	});
+
 	it('names a stop during a Feedback round', () => {
 		expect(
 			reason(started('feedback'), took, {

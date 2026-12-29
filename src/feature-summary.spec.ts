@@ -176,6 +176,16 @@ const overFourBuilds: Given = {
 };
 
 describe('a Feature built over several Builds', () => {
+	it('tells a Feedback round with no change needed from one with a change', () => {
+		const s = summary({
+			entries: logged(
+				[go, ...smooth('1'), approved, opened()],
+				[{ kind: 'feedbackRound', end: 'answered', answered: ['1'], noChange: ['1'], left: [] }]
+			)
+		});
+		expect(story(s).at(-1)).toContain('A Feedback round answered 1 comment: no change was needed.');
+	});
+
 	it('tells a Ticket handed back in one Build and built in the next on one row, as one solved problem', () => {
 		const s = summary({
 			entries: logged(
